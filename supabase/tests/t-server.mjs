@@ -72,7 +72,7 @@ await put('shopPrices/builtin', { p: { themes: { midnight_test: 100 } } });
 x = await call('admin', 'buy', { token: sumi, cat: 'themes', id: 'midnight_test' });
 check('buy: paid', x.ok && x.price === 100 && x.orbs === 210 + eggOrbs - 100, x);
 let sumiP = await doc('users/Sumi');
-check('buy: owned, worn and Orbs taken in one write', sumiP.ownedThemes.includes('midnight_test') && sumiP.equippedTheme === 'midnight_test' && sumiP.orbs === x.orbs, sumiP);
+check('buy: owned and Orbs taken in one write without auto-equipping', sumiP.ownedThemes.includes('midnight_test') && sumiP.equippedTheme !== 'midnight_test' && sumiP.orbs === x.orbs, sumiP);
 x = await call('admin', 'buy', { token: sumi, cat: 'themes', id: 'midnight_test' });
 check('buy: not twice', x.status === 409, x);
 

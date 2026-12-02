@@ -86,14 +86,25 @@ await buyShopItem('profile_effects', 'fx-blackhole');
 await buyShopItem('profile_frames', 'eventhorizon');
 await buyShopItem('decorations', 'pocket-blackhole');
 await buyShopItem('badges', 'blackhole');
+check('104: buying Shop items does not auto-equip them',
+  myProfile.equippedTheme !== 'blackhole' && myProfile.equippedNameplate !== 'blackhole'
+  && myProfile.equippedProfileEffect !== 'fx-blackhole' && myProfile.equippedProfileFrame !== 'eventhorizon'
+  && myProfile.equippedDecoration !== 'pocket-blackhole',
+  myProfile);
+await equipShopItem('themes', 'blackhole');
+await equipShopItem('nameplates', 'blackhole');
+await equipShopItem('profile_effects', 'fx-blackhole');
+await equipShopItem('profile_frames', 'eventhorizon');
+await equipShopItem('decorations', 'pocket-blackhole');
 check('egg: Lost in Space (wearing the whole black hole set at once)', !!(await until(() => eggFoundSet.has('lostinspace'), 8000)));
 const eggBonus = (hadEggs.has('smoothplate') ? 0 : 100) + (hadEggs.has('matchingset') ? 0 : 250) + (hadEggs.has('lostinspace') ? 0 : 500);
 const expectedOrbs = 20000 - (1500 + 800 + 3600 + 800 + 750 + 3000) + eggBonus;
 const afterBuy = await until(async () => {
   const d = await doc('users/Tester');
-  return d && (d.ownedBadges || []).includes('blackhole') && d.orbs === expectedOrbs ? d : null;
+  return d && (d.ownedBadges || []).includes('blackhole') && d.orbs === expectedOrbs
+    && d.equippedTheme === 'blackhole' && d.equippedDecoration === 'pocket-blackhole' ? d : null;
 }, 8000);
-check('84: buying the 6 Black Hole items through the server charges 10,450 Orbs (plus egg rewards) and equips them',
+check('84: buying the 6 Black Hole items charges 10,450 Orbs (plus egg rewards) and equipping wears all of them',
   !!afterBuy && afterBuy.orbs === expectedOrbs
   && afterBuy.equippedTheme === 'blackhole' && afterBuy.equippedNameplate === 'blackhole'
   && afterBuy.equippedProfileEffect === 'fx-blackhole' && afterBuy.equippedProfileFrame === 'eventhorizon'

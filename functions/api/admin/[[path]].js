@@ -553,7 +553,7 @@ async function buy(env, { token, cat, id }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || typeof id !== 'string' || !ITEM_ID.test(id)) fail(404, 'That item isn\'t in the Shop.');
   slowDown('buy:' + me.name, 20);
-  const [owned, equip, coll] = SHOP[cat];
+  const [owned, , coll] = SHOP[cat];
   for (let i = 0; i < 6; i++) {
     const [prof, builtin, custom] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', coll ? `${coll}/${id}` : 'config/customMusic']);
     const u = mine(prof, me);
@@ -562,10 +562,15 @@ async function buy(env, { token, cat, id }) {
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
     const inf = infinite(u);   // infinite Orbs (v4.64, and the infinity sign since v4.66): nothing is taken
     if (!inf && (Number(u.orbs) || 0) < price) fail(402, 'Not enough Orbs. Play games to earn more.');
-    // paid, owned and worn at once (like Discord's shop), only if the profile is still what was read
+    // paid and owned in one atomic write without auto-equipping, only if the profile is still what was read
     const done = await fsCommit(env, [{
-      update: { name: docName(env, `users/${me.name}`), fields: { [equip]: enc(id) } }, updateMask: { fieldPaths: [equip] },
-      updateTransforms: [...(inf ? [] : [{ fieldPath: 'orbs', increment: enc(-price) }]), { fieldPath: owned, appendMissingElements: { values: [enc(id)] } }],
+      transform: {
+        document: docName(env, `users/${me.name}`),
+        fieldTransforms: [
+          ...(inf ? [] : [{ fieldPath: 'orbs', increment: enc(-price) }]),
+          { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },
+        ],
+      },
       currentDocument: { updateTime: prof.updateTime },
     }]);
     if (done) return { ok: true, price, orbs: inf ? Number(u.orbs) || 0 : orbsAfter(done, 0) };

@@ -4563,6 +4563,20 @@ html[data-liquid-glass] body.is-mobile .setting-row {
 .glass-tune.is-off .gt-row:nth-child(-n+2) { opacity: .45; }
 body.is-mobile .glass-tune .gt-row { grid-template-columns: 1fr 48px; }
 body.is-mobile .glass-tune .gt-name { grid-column: 1 / -1; }
+/* custom ping sound uploader in Settings > Accessibility */
+.ping-sound-box { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; padding: 14px 16px; border-radius: 16px; background: rgba(255,255,255,.04); }
+.ping-sound-box .ps-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.ping-sound-box .ps-label { color: var(--text-muted); font-weight: 600; }
+.ping-sound-box .ps-name { color: var(--text-normal); font-weight: 600; word-break: break-word; }
+.ping-sound-box .ps-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ping-sound-box .ps-status { font-size: 12px; color: var(--text-muted); }
+.ping-sound-box .ps-status.hidden { display: none; }
+.ping-sound-box button:disabled { opacity: .45; cursor: not-allowed; }
+body.theme-light .ping-sound-box { background: rgba(0,0,0,.04); border: 1px solid rgba(0,0,0,.08); }
+html[data-liquid-glass] .ping-sound-box {
+  background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.18);
+}
 /* phone: the member list is opaque like the chat, and slides with the finger */
 body.is-mobile #app.member-list-open #member-panel { background: color-mix(in srgb, var(--bg-primary) 92%, #000); will-change: transform; }
 

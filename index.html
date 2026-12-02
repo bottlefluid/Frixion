@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=132">
+<link rel="stylesheet" href="style.css?v=133">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1380,6 +1380,25 @@
           <label class="gt-row"><span class="gt-name">Menu background blur</span><input type="range" id="a11y-menu-blur" min="0" max="30" step="1" value="8"><span class="gt-val" id="a11y-menu-blur-val">8px</span></label>
           <button type="button" class="btn-secondary slim" id="a11y-glass-reset">Reset to default</button>
         </div>
+        <div class="setting-row">
+          <div class="setting-row-text">
+            <div class="setting-row-title">Custom ping sound</div>
+            <div class="setting-row-desc">Upload your own audio file to play for DMs, group chats and @mentions. Saved to your account across devices.</div>
+          </div>
+        </div>
+        <div class="ping-sound-box" id="a11y-ping-sound-box">
+          <input type="file" id="a11y-ping-sound-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm" hidden>
+          <div class="ps-info">
+            <span class="ps-label">Current sound:</span>
+            <span class="ps-name" id="a11y-ping-sound-name">Default Frixion ping</span>
+          </div>
+          <div class="ps-actions">
+            <button type="button" class="btn-secondary slim" id="a11y-ping-sound-upload">Upload Audio</button>
+            <button type="button" class="btn-secondary slim" id="a11y-ping-sound-test">Test</button>
+            <button type="button" class="btn-secondary slim" id="a11y-ping-sound-reset" disabled>Reset to default</button>
+          </div>
+          <div class="ps-status hidden" id="a11y-ping-sound-status"></div>
+        </div>
       </div>
 
       <div class="settings-pane hidden" id="pane-notifications">
@@ -2166,7 +2185,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=3"></script>
-<script defer src="script.js?v=176"></script>
+<script defer src="script.js?v=177"></script>
 <script defer src="casino.js?v=4"></script>
 </body>
 </html>

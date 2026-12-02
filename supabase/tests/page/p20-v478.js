@@ -196,6 +196,11 @@ check('v4.78: UPDATES top is 4.78, EGGS total is 105, all 3 new eggs registered 
   const pf = profileFrameById('gsr_pf_0001');
   const orbsBefore = myProfile.orbs;
   await buyShopItem('profile_frames', 'gsr_pf_0001');
+  const boughtOnlyOk = await until(() => (myProfile.ownedProfileFrames || []).includes('gsr_pf_0001'), 5000);
+  check('#104: buying GSR Gradient Profile Frame gsr_pf_0001 does not auto-equip it',
+    !!boughtOnlyOk && myProfile.equippedProfileFrame !== 'gsr_pf_0001',
+    { boughtOnlyOk, equipped: myProfile.equippedProfileFrame });
+  await equipShopItem('profile_frames', 'gsr_pf_0001');
   const boughtOk = await until(() => (myProfile.ownedProfileFrames || []).includes('gsr_pf_0001') && myProfile.equippedProfileFrame === 'gsr_pf_0001', 5000);
   check('#98g: buying & equipping GSR Gradient Profile Frame gsr_pf_0001 works end-to-end with server pricing',
     !!boughtOk && myProfile.orbs === orbsBefore - pf.price, { boughtOk, orbsBefore, after: myProfile.orbs, price: pf.price });
