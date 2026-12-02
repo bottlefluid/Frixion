@@ -4125,6 +4125,18 @@ button.dev-chip:hover { background: var(--bg-modifier-hover); }
 @keyframes smp-eq-h { 0%, 100% { height: 6px; } 25% { height: 30px; } 50% { height: 14px; } 75% { height: 26px; } }
 @keyframes smp-eq-c { 0% { background: #fff; } 50% { background: #000; } }
 
+/* Pings tab: shares Music's banner card aesthetic with a clean default ping banner & quick preview button */
+.sic-ping-preview { background: radial-gradient(ellipse at 50% 45%, #16182b 0%, #090a12 65%, #040408 100%); }
+.sic-ping-preview.sic-default-ping-bg { background: radial-gradient(circle at 30% 25%, rgba(88,101,242,.38) 0%, transparent 55%), radial-gradient(circle at 75% 75%, rgba(168,85,247,.26) 0%, transparent 55%), linear-gradient(135deg, #101322 0%, #090a13 60%, #05050a 100%); }
+.sic-ping-preview .smp-title { font-family: 'Times New Roman', Georgia, 'Noto Serif', serif; font-size: 22px; letter-spacing: .12em; text-transform: uppercase; text-shadow: 0 0 10px rgba(0,0,0,.9), 0 2px 14px rgba(0,0,0,.8); }
+.sic-ping-preview.has-banner .smp-title { font-size: 24px; letter-spacing: .16em; }
+.sic-ping-actions { display: flex; align-items: stretch; gap: 6px; width: 100%; margin-top: auto; }
+.sic-ping-actions .sic-btn { flex: 1; margin-top: 0; }
+.sic-ping-test { flex: 0 0 auto; padding: 0 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: var(--text-normal); font-size: 12px; font-weight: 600; cursor: pointer; }
+.sic-ping-test:hover { background: rgba(255,255,255,.14); }
+body.theme-light .sic-ping-test { border-color: rgba(0,0,0,.14); background: rgba(0,0,0,.05); }
+body.theme-light .sic-ping-test:hover { background: rgba(0,0,0,.1); }
+
 /* ---------- Animated aura name text (EQUINOX) ----------
    The name itself stays steady and glows. Little words (.fx-echo) keep slipping out from behind it,
    drifting outward in every direction and fading away, like pulses leaving the title. */

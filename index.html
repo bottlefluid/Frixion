@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=134">
+<link rel="stylesheet" href="style.css?v=135">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -389,10 +389,11 @@
         <div class="shop-tabs">
           <button class="shop-tab on" data-shop-tab="featured">Featured</button>
           <button class="shop-tab" data-shop-tab="themes">Themes</button>
-          <button class="shop-tab" data-shop-tab="music">Music</button>
+          <button class="shop-tab" data-shop-tab="pings">Pings</button>
           <div class="shop-browse-wrap">
             <button class="shop-tab" id="shop-browse-toggle">Browse <span class="caret">▾</span></button>
             <div class="shop-browse-menu hidden" id="shop-browse-menu">
+              <div class="shop-browse-opt" data-shop-tab="music">Music</div>
               <div class="shop-browse-opt" data-shop-tab="banners">Banners</div>
               <div class="shop-browse-opt" data-shop-tab="decorations">Avatar Decorations</div>
               <div class="shop-browse-opt" data-shop-tab="masks">Avatar Masks</div>
@@ -412,6 +413,7 @@
       <div class="shop-body">
         <div class="shop-pane" id="shop-pane-featured"></div>
         <div class="shop-pane hidden" id="shop-pane-themes"></div>
+        <div class="shop-pane hidden" id="shop-pane-pings"></div>
         <div class="shop-pane hidden" id="shop-pane-music"></div>
         <div class="shop-pane hidden" id="shop-pane-banners"></div>
         <div class="shop-pane hidden" id="shop-pane-decorations"></div>
@@ -1413,25 +1415,6 @@
         <div class="notify-app-note hidden" id="notify-app-note">Restart the Frixion app to update it and get notifications over games.</div>
         <button type="button" class="btn-secondary slim" id="notify-test-btn">Send a test notification</button>
         <div class="notify-test-hint" id="notify-test-hint"></div>
-        <div class="setting-row">
-          <div class="setting-row-text">
-            <div class="setting-row-title">Custom ping sound</div>
-            <div class="setting-row-desc">Upload your own audio file to play for DMs, group chats and @mentions. Saved to your account across devices.</div>
-          </div>
-        </div>
-        <div class="ping-sound-box" id="a11y-ping-sound-box">
-          <input type="file" id="a11y-ping-sound-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm" hidden>
-          <div class="ps-info">
-            <span class="ps-label">Current sound:</span>
-            <span class="ps-name" id="a11y-ping-sound-name">Default Frixion ping</span>
-          </div>
-          <div class="ps-actions">
-            <button type="button" class="btn-secondary slim" id="a11y-ping-sound-upload">Upload Audio</button>
-            <button type="button" class="btn-secondary slim" id="a11y-ping-sound-test">Test</button>
-            <button type="button" class="btn-secondary slim" id="a11y-ping-sound-reset" disabled>Reset to default</button>
-          </div>
-          <div class="ps-status hidden" id="a11y-ping-sound-status"></div>
-        </div>
       </div>
 
       <div class="settings-pane hidden" id="pane-app">
@@ -1535,6 +1518,7 @@
         <button type="button" class="shop-mgr-tab" data-shop-section="effects">Profile Effects</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="frames">Profile Frames</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="music">Music</button>
+        <button type="button" class="shop-mgr-tab hidden" data-shop-section="pings" id="shop-mgr-pings-tab">Pings</button>
       </div>
       <small class="hint shop-mgr-hint">Click any item below (published or built-in) to edit it.</small>
       <div class="admin-block shop-mgr-section" data-shop-section="decorations masks">
@@ -1728,6 +1712,31 @@
         <div class="ab-title">Music</div>
         <div class="setting-desc" style="margin-bottom:8px;color:var(--text-muted);font-size:13px">Click a song to change its price or whether it is featured. Songs added here can also be renamed, and they can be disabled (hidden from the Shop) but not deleted. The built-in songs keep their audio and cutscenes, but their name, description, price, featured status and banner can be changed.</div>
         <div class="admin-emoji-list" id="admin-music-list"></div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="pings">
+        <div class="ab-title">Create a Ping Sound</div>
+        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Upload an audio file for DMs, group chats and @mentions, give it a name and a price, and optionally add a card banner image just like Music.</div>
+        <div class="music-creator">
+          <div class="field"><label class="fld-label">Name</label><input type="text" id="ping-name-input" maxlength="40" placeholder="e.g. Pure Vessel" class="fld-input"></div>
+          <div class="field"><label class="fld-label">Description (optional)</label><input type="text" id="ping-desc-input" maxlength="120" placeholder="Plays when you receive a DM, group message or @mention." class="fld-input"></div>
+          <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="ping-price-input" min="0" placeholder="5000" class="fld-input"></div>
+          <div class="field"><label class="fld-label">Ping audio (up to 15 MB)</label>
+            <div class="ab-row">
+              <input type="file" id="ping-audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm" class="music-file-input">
+              <button type="button" class="btn-secondary slim" id="ping-audio-preview-btn">Test</button>
+            </div>
+          </div>
+          <div class="field"><label class="fld-label">Banner image (optional, shown behind the name on its Shop card)</label><input type="file" id="ping-banner-input" accept="image/*" class="music-file-input"></div>
+          <div class="field"><label class="fld-label">Card preview</label><div id="ping-card-preview" class="music-card-preview"></div></div>
+          <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show on the Featured tab</div></div><label class="toggle-switch"><input type="checkbox" id="ping-featured-input"><span class="toggle-slider"></span></label></div>
+          <button class="btn-accent-inline" id="ping-publish-btn">Publish to Shop</button>
+          <div id="ping-publish-status" class="music-publish-status"></div>
+        </div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="pings">
+        <div class="ab-title">Published Pings</div>
+        <div class="setting-desc" style="margin-bottom:8px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Click any custom ping to edit its name, description, price, audio, banner, Featured status, disable it, or delete it.</div>
+        <div class="admin-emoji-list" id="admin-ping-list"></div>
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="banners">
         <div class="ab-title">Create a Gradient Banner</div>
@@ -2185,7 +2194,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=179"></script>
+<script defer src="script.js?v=180"></script>
 <script defer src="casino.js?v=4"></script>
 </body>
 </html>

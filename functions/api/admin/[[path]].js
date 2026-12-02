@@ -497,7 +497,7 @@ async function earn(env, { token, n }) {
 }
 
 // The Shop: [owned list, equipped field, the collection staff-made ones live in] for each tab (SHOP_CATEGORY_DEFS in
-// script.js). Staff songs are entries in config/customMusic instead.
+// script.js). Staff songs live in config/customMusic; custom ping sounds live in config/customPings.
 const SHOP = {
   decorations: ['ownedDecorations', 'equippedDecoration', 'shopDecorations'],
   masks: ['ownedDecorations', 'equippedMask', 'shopDecorations'],
@@ -508,7 +508,9 @@ const SHOP = {
   themes: ['ownedThemes', 'equippedTheme', 'shopThemes'],
   banners: ['ownedBanners', 'equippedBanner', 'shopBanners'],
   music: ['ownedMusic', 'equippedMusic', null],
+  pings: ['ownedPings', 'equippedPing', null],
 };
+const configDocFor = cat => (cat === 'pings' ? 'config/customPings' : 'config/customMusic');
 const ITEM_ID = /^(?!__)[A-Za-z0-9_-]{1,100}$/;
 const wholePrice = p => (Number.isInteger(p) && p >= 0 ? p : null);
 // Great Shop Rush (v4.78): deterministic price table for the 4,200 generated Shop items (gsr_<code_2>_<4-digit-index>),
@@ -555,7 +557,7 @@ async function buy(env, { token, cat, id }) {
   slowDown('buy:' + me.name, 20);
   const [owned, , coll] = SHOP[cat];
   for (let i = 0; i < 6; i++) {
-    const [prof, builtin, custom] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', coll ? `${coll}/${id}` : 'config/customMusic']);
+    const [prof, builtin, custom] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', coll ? `${coll}/${id}` : configDocFor(cat)]);
     const u = mine(prof, me);
     const price = priceOf(cat, id, builtin, custom);
     if (price == null) fail(404, 'That item isn\'t for sale right now.');
@@ -607,7 +609,7 @@ async function buyAll(env, { token, cat, ids }) {
   slowDown('buy:' + me.name, 20);
   const [owned, , coll] = SHOP[cat], want = [...new Set(ids)];
   for (let i = 0; i < 6; i++) {
-    const [prof, builtin, ...docs] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(coll ? want.map(id => `${coll}/${id}`) : ['config/customMusic'])]);
+    const [prof, builtin, ...docs] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(coll ? want.map(id => `${coll}/${id}`) : [configDocFor(cat)])]);
     const u = mine(prof, me), have = Array.isArray(u[owned]) ? u[owned] : [], inf = infinite(u);
     let total = 0;
     const bought = [];
@@ -643,7 +645,7 @@ async function buyShop(env, { token }) {
   const colls = [...new Set(Object.values(SHOP).map(x => x[2]).filter(Boolean))];
   const listed = Object.fromEntries(await Promise.all(colls.map(async c => [c, await fsList(env, c)])));
   for (let i = 0; i < 6; i++) {
-    const [prof, builtin, customMusicDoc] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/customMusic']);
+    const [prof, builtin, customMusicDoc, customPingsDoc] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/customMusic', 'config/customPings']);
     const u = mine(prof, me), inf = infinite(u);
     const byField = {};
     for (const [owned] of Object.values(SHOP)) {
@@ -652,6 +654,7 @@ async function buyShop(env, { token }) {
     let total = 0, count = 0;
     for (const cat of Object.keys(SHOP)) {
       const [owned, , coll] = SHOP[cat], slot = byField[owned];
+      const cfgDoc = cat === 'pings' ? customPingsDoc : customMusicDoc;
       const customMap = new Map();
       if (coll) {
         for (const d of (listed[coll] || [])) {
@@ -659,9 +662,9 @@ async function buyShop(env, { token }) {
           if (coll === 'shopDecorations' && (d.data.mask === true) !== (cat === 'masks')) continue;
           customMap.set(d.id, d.data);
         }
-      } else if (customMusicDoc && customMusicDoc.data) {
-        for (const id of Object.keys(customMusicDoc.data)) {
-          if (ITEM_ID.test(id)) customMap.set(id, customMusicDoc.data[id]);
+      } else if (cfgDoc && cfgDoc.data) {
+        for (const id of Object.keys(cfgDoc.data)) {
+          if (ITEM_ID.test(id)) customMap.set(id, cfgDoc.data[id]);
         }
       }
       const candidates = new Set();
@@ -675,7 +678,7 @@ async function buyShop(env, { token }) {
       for (const id of customMap.keys()) candidates.add(id);
       for (const id of candidates) {
         if (!ITEM_ID.test(id) || slot.have.has(id) || slot.seen.has(id)) continue;
-        const customDoc = coll ? (customMap.has(id) ? { data: customMap.get(id) } : null) : customMusicDoc;
+        const customDoc = coll ? (customMap.has(id) ? { data: customMap.get(id) } : null) : cfgDoc;
         const p = priceOf(cat, id, builtin, customDoc);
         if (p == null) continue;
         slot.seen.add(id);

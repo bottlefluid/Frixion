@@ -454,4 +454,50 @@ check('tick: lists the links and brings it over', x.ok === true && x.links === 1
 const ch = await doc('servers/pcs01/channels/general');
 check('the channel keeps where the bridge got to (a dotted field)', !!ch.discord && /^\d+$/.test(ch.discord.last || ''), ch.discord);
 
+// ---------------- Helper #107: Shop > Pings ----------------
+section('Helper #107: Shop Pings (Owner/Co-Owner only + buy + buyshop + cleanup trigger)');
+const rpcAs = (tok, name, args) => fetch(`${SB}/rest/v1/rpc/${name}`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', apikey: 'local-publishable-key', Authorization: 'Bearer ' + tok },
+  body: JSON.stringify(args),
+}).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+await call('admin', 'claims', { token: tester });
+const testerSub = await tokenOf('Tester');
+const tsNow = Date.now();
+const cp1 = { name: 'Pure Vessel Ping', desc: 'Crisp ping', price: 250, featured: true, src: 'https://res.cloudinary.com/demo/video/upload/v1/pv.mp3', createdBy: 'Tester', createdAt: tsNow };
+const cp2 = { name: 'Crystal Ping', desc: 'Second ping', price: 100, featured: false, src: 'https://res.cloudinary.com/demo/video/upload/v1/crystal.mp3', createdBy: 'Sumi', createdAt: tsNow + 1 };
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['op'], true], [['coowner'], false]] }] });
+await call('admin', 'claims', { token: await tokenOf('Sumi') });
+const sumiAdminTok = await tokenOf('Sumi');
+x = await rpcAs(sumiAdminTok, 'fx_commit', { writes: [{ path: 'config/customPings', set: { cp_test1: cp1 }, merge: true }] });
+check('107: regular Admin (op) cannot publish to config/customPings', x.status === 403, x);
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['op'], false], [['coowner'], true]] }] });
+const sumiCoTok = await tokenOf('Sumi');
+x = await rpcAs(sumiCoTok, 'fx_commit', { writes: [{ path: 'config/customPings', set: { cp_co: cp2 }, merge: true }] });
+check('107: Co-Owner can publish to config/customPings', x.status === 200, x);
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['op'], false], [['coowner'], false]] }] });
+await call('admin', 'claims', { token: await tokenOf('Sumi') });
+x = await rpcAs(testerSub, 'fx_commit', { writes: [{ path: 'config/customPings', set: { cp_test1: cp1 } }] });
+check('107: Owner can write config/customPings', x.status === 200, x);
+await rpc('fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['orbs'], 5000], [['ownedPings'], []], [['equippedPing'], null]] }] });
+const airTok0 = await tokenOf('Air');
+x = await call('admin', 'buy', { token: airTok0, cat: 'pings', id: 'cp_test1' });
+let airP = await doc('users/Air');
+check('107: /api/admin/buy works for pings without auto-equipping', x.status === 200 && x.orbs === 4750 && Array.isArray(airP.ownedPings) && airP.ownedPings.includes('cp_test1') && !airP.equippedPing, { x, airP });
+await call('admin', 'claims', { token: airTok0 });
+const airFreshTok = await tokenOf('Air');
+x = await rpcAs(airFreshTok, 'fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['equippedPing'], 'cp_unowned']] }] });
+check('107: cannot equip an unowned ping', x.status === 403, x);
+x = await rpcAs(airFreshTok, 'fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['equippedPing'], 'cp_test1']] }] });
+check('107: user can equip an owned ping', x.status === 200 && (await doc('users/Air')).equippedPing === 'cp_test1', x);
+await rpc('fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['orbs'], 1000000000000]] }] });
+await rpc('fx_commit', { writes: [{ path: 'config/customPings', set: { cp_test2: cp2 }, merge: true }] });
+x = await call('admin', 'buyshop', { token: airFreshTok });
+airP = await doc('users/Air');
+check('107: buyshop includes unowned pings without overwriting equippedPing', x.status === 200 && Array.isArray(airP.ownedPings) && airP.ownedPings.includes('cp_test2') && airP.equippedPing === 'cp_test1', { x, airP });
+await put('config/customPings', { cp_test2: cp2 });
+airP = await doc('users/Air');
+check('107: deleting a custom ping clears ownedPings and equippedPing via forget_owned_pings trigger', Array.isArray(airP.ownedPings) && !airP.ownedPings.includes('cp_test1') && airP.ownedPings.includes('cp_test2') && !airP.equippedPing, airP);
+await rpc('fx_commit', { writes: [{ path: 'config/customPings', delete: true }] });
+
 process.exit(summary() ? 1 : 0);
