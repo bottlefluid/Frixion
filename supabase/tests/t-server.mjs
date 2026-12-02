@@ -135,28 +135,30 @@ x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, sid
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
-check('the new eggs are known to the server (108 in all since v4.79)', x.ok && x.total === 108, x);
+check('the new eggs are known to the server (111 in all since v4.80)', x.ok && x.total === 111, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });
-check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 108, x);
+check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 111, x);
 const bhEggs = await Promise.all(['hawking', 'spaghetti', 'lostinspace'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 108) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
+check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 111) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
 const botEggs = await Promise.all(['autopilot', 'beepboop', 'arcadepro'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 108) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
+check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 111) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
 const oldSimon = await call('admin', 'egg', { token: nova, egg: 'simon15' });
 const newSimon = await call('admin', 'egg', { token: nova, egg: 'simon67' });
-check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 108, { oldSimon, newSimon });
+check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 111, { oldSimon, newSimon });
 const v474Eggs = await Promise.all(['liquiddash', 'pocketmaze', 'gdwave'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 108) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
+check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 111) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
 const v475Eggs = await Promise.all(['watchparty', 'screensaver', 'golive'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 108) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
+check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 111) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
 const v476Eggs = await Promise.all(['supernovae', 'coownerbot', 'cosmicwardrobe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 108) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
+check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 111) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
 const v477Eggs = await Promise.all(['centurion', 'savedforlater', 'passiton'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 108) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
+check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 111) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
 const v478Eggs = await Promise.all(['shoprush', 'cleandms', 'prismframe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 108) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
+check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 111) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
 const v479Eggs = await Promise.all(['lightspeed', 'timetravel', 'customping'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 108) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
+check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 111) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
+const v480Eggs = await Promise.all(['plastic', 'giftcard', 'bankrupt'].map(egg => call('admin', 'egg', { token: nova, egg })));
+check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 111) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
 
 // v4.78: Great Shop Rush (4,200 deterministic items) server pricing + buy & buyAll
 x = await call('admin', 'buy', { token: nova, cat: 'themes', id: 'gsr_th_0001' });
@@ -499,5 +501,145 @@ await put('config/customPings', { cp_test2: cp2 });
 airP = await doc('users/Air');
 check('107: deleting a custom ping clears ownedPings and equippedPing via forget_owned_pings trigger', Array.isArray(airP.ownedPings) && !airP.ownedPings.includes('cp_test1') && airP.ownedPings.includes('cp_test2') && !airP.equippedPing, airP);
 await rpc('fx_commit', { writes: [{ path: 'config/customPings', delete: true }] });
+
+// ---------------- v4.80: Frixion Bank, Cards, Interest & Account Bricking ----------------
+section('v4.80: Frixion Bank, 6-brand cards, +5%/day interest, Auto-Pay & bricking');
+await rpc('fx_commit', { writes: [
+  { path: 'users/Sumi', updatePaths: [[['orbs'], 20000], [['infOrbs'], false], [['bankBricked'], false], [['op'], false], [['coowner'], false], [['owner'], false], [['casino', 'games'], 0]] },
+  { path: 'users/Air', updatePaths: [[['orbs'], 15000], [['infOrbs'], false], [['bankBricked'], false], [['casino', 'games'], 0]] },
+  { path: 'referralCodes/bank_user_Sumi', delete: true },
+  { path: 'referralCodes/bank_user_Air', delete: true },
+  { path: 'referralCodes/bank_user_Tester', delete: true },
+] });
+const bankCall = (tok, action, body = {}) => call('admin', 'bank', { token: tok, action, ...body });
+const luhnOk = s => {
+  if (!/^\d{16}$/.test(s)) return false;
+  let sum = 0;
+  for (let i = 0; i < 16; i++) {
+    let d = Number(s[15 - i]);
+    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  return sum % 10 === 0;
+};
+
+let bSum = await bankCall(sumi, 'summary');
+const sumiMain = bSum.cards && bSum.cards.find(c => c.isMain);
+check('v4.80: summary auto-creates undeletable Main Frixion Bank Debit Card synced with orbs',
+  bSum.ok && !!sumiMain && sumiMain.type === 'debit' && sumiMain.brand === 'frixion_bank' && sumiMain.brandName === 'Frixion Bank'
+  && sumiMain.avail === 20000 && luhnOk(sumiMain.number) && /^\d{3}$/.test(sumiMain.cvv), { bSum, sumiMain });
+
+const delMain = await bankCall(sumi, 'delete', { targetCardId: sumiMain.id });
+const xferMain = await bankCall(sumi, 'transfer', { targetCardId: sumiMain.id, to: 'Air' });
+check('v4.80: Main Frixion Bank Debit Card cannot be deleted or transferred', delMain.status === 403 && xferMain.status === 403, { delMain, xferMain });
+
+const cVanilla = await bankCall(sumi, 'create', { type: 'gift', brand: 'vanilla_gift', amount: 1000, note: 'Bday' });
+const cEquinox = await bankCall(sumi, 'create', { type: 'debit', brand: 'equinox', amount: 2000, note: 'Mono' });
+const cMaster = await bankCall(sumi, 'create', { type: 'credit', brand: 'master_bait', limit: 5000, note: 'Line' });
+const cGoonity = await bankCall(sumi, 'create', { type: 'gift', brand: 'bank_of_goonity', amount: 100, note: 'Gift' });
+const cOrbex = await bankCall(sumi, 'create', { type: 'debit', brand: 'orb_express', amount: 0, note: 'Empty' });
+const cFrxGift = await bankCall(sumi, 'create', { type: 'gift', brand: 'frixion_bank', amount: 200, note: 'FrxG' });
+const allSix = [cVanilla, cEquinox, cMaster, cGoonity, cOrbex, cFrxGift];
+const expectedPfx = ['4097', '4888', '5419', '4217', '3782', '4532'];
+check('v4.80: Gift/Debit/Credit created across all 6 brands with Luhn PAN + 3-digit CVV',
+  allSix.every((r, idx) => r.ok && r.card && luhnOk(r.card.number) && r.card.number.startsWith(expectedPfx[idx]) && /^\d{3}$/.test(r.card.cvv))
+  && (await doc('users/Sumi')).orbs === 20000 - 1000 - 2000 - 100 - 200, { orbs: (await doc('users/Sumi')).orbs, brands: allSix.map(r => r.card && r.card.brand) });
+
+x = await bankCall(sumi, 'topup', { targetCardId: cEquinox.card.id, amount: 500 });
+const afterTop = x.ok && x.balance === 2500 && x.orbs === 16200;
+x = await bankCall(sumi, 'withdraw', { targetCardId: cEquinox.card.id, amount: 500 });
+check('v4.80: debit card topup and withdraw move Orbs cleanly with Main balance', afterTop && x.ok && x.balance === 2000 && x.orbs === 16700, x);
+
+const airBeforeGift = (await doc('users/Air')).orbs;
+x = await bankCall(airFreshTok, 'redeem_gift', { number: cGoonity.card.number, cvv: cGoonity.card.cvv });
+const giftAgain = await bankCall(airFreshTok, 'redeem_gift', { number: cGoonity.card.number, cvv: cGoonity.card.cvv });
+check('v4.80: gift card redeems once onto another user Main balance',
+  x.ok && x.redeemed === 100 && (await doc('users/Air')).orbs === airBeforeGift + 100 && giftAgain.status === 409, { x, giftAgain });
+
+const airOrbsPreThird = (await doc('users/Air')).orbs;
+x = await call('admin', 'casino', { token: airFreshTok, game: 'coinflip', bet: 100, side: 'h', card: { number: cVanilla.card.number, cvv: cVanilla.card.cvv } });
+const vanillaAfterSpend = (await doc('referralCodes/bank_card_' + cVanilla.card.id)).balance;
+const badCvv = cVanilla.card.cvv === '000' ? '001' : '000';
+const wrongCvvRes = await call('admin', 'casino', { token: airFreshTok, game: 'coinflip', bet: 100, side: 'h', card: { number: cVanilla.card.number, cvv: badCvv } });
+check('v4.80: anyone with 16-digit number + CVV can spend; wrong CVV declines with Code 82',
+  x.status === 200 && vanillaAfterSpend === 900 && (await doc('users/Air')).orbs === airOrbsPreThird + (Number(x.payout) || 0)
+  && wrongCvvRes.status === 400 && wrongCvvRes.declined === true && wrongCvvRes.code === '82', { x, vanillaAfterSpend, wrongCvvRes });
+
+x = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 1000, side: 'h', cardId: cMaster.card.id });
+const creditAfterBet = await doc('referralCodes/bank_card_' + cMaster.card.id);
+const xferOwed = await bankCall(sumi, 'transfer', { targetCardId: cMaster.card.id, to: 'Air' });
+const delOwed = await bankCall(sumi, 'delete', { targetCardId: cMaster.card.id });
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/bank_card_' + cMaster.card.id, updatePaths: [[['lastInterestAt'], Date.now() - 2 * 86400000 - 60000]] }] });
+const sumAfter2d = await bankCall(sumi, 'summary');
+const creditWithInt = sumAfter2d.cards.find(c => c.id === cMaster.card.id);
+const sumiBeforePay = (await doc('users/Sumi')).orbs;
+const paidBill = await bankCall(sumi, 'pay_credit', { targetCardId: cMaster.card.id, amount: 'full' });
+check('v4.80: credit card compounds +5%/real-day interest, blocks delete/transfer until paid, then pay_credit settles it',
+  x.status === 200 && creditAfterBet.owed === 1000 && xferOwed.status === 409 && delOwed.status === 409
+  && creditWithInt && creditWithInt.owed === Math.ceil(1000 * 1.05 * 1.05) && paidBill.ok && paidBill.owed === 0 && paidBill.orbs === sumiBeforePay - Math.ceil(1000 * 1.05 * 1.05),
+  { creditAfterBet, xferOwed, delOwed, creditWithInt, paidBill });
+
+x = await bankCall(sumi, 'transfer', { targetCardId: cEquinox.card.id, to: 'Air' });
+const airSummary = await bankCall(airFreshTok, 'summary');
+check('v4.80: non-main card transfers cleanly to another user',
+  x.ok && airSummary.cards.some(c => c.id === cEquinox.card.id), { x, airCardIds: airSummary.cards.map(c => c.id) });
+
+await bankCall(sumi, 'set_default_method', { cardId: null });
+const needCardRes = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 100, side: 'h' });
+const explicitOk = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 100, side: 'h', cardId: sumiMain.id });
+check('v4.80: turning Auto-Pay off returns needCard until a card/cardId is supplied',
+  needCardRes.needCard === true && explicitOk.status === 200, { needCardRes, explicitOk });
+
+await bankCall(sumi, 'set_default_method', { cardId: sumiMain.id });
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['orbs'], 5], [['bankBricked'], false]] }] });
+let brickRes = null;
+for (let i = 0; i < 42; i++) {
+  const r = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 5000, side: 'h' });
+  if (r.bricked) { brickRes = r; break; }
+}
+const blkEarn = await call('admin', 'earn', { token: sumi, n: 10 });
+const blkCasino = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 10, side: 'h' });
+const blkCode = await call('admin', 'code', { token: sumi, code: 'NOPE' });
+const blkLoan = await call('admin', 'loan', { token: sumi, action: 'ask', to: 'Air', amount: 100, time: '1d' });
+const zeroAdd = await bankCall(sumi, 'add_method', { number: cOrbex.card.number, cvv: cOrbex.card.cvv });
+check('v4.80: 30-40+ declines brick account & block earn/casino/code/loan (empty card cannot unbrick)',
+  !!brickRes && brickRes.bricked === true && brickRes.declines >= 30 && brickRes.declines <= 40 && /CARD DECLINED/.test(brickRes.error)
+  && blkEarn.status === 402 && blkEarn.bricked === true && blkCasino.bricked === true && blkCode.bricked === true && blkLoan.bricked === true && zeroAdd.bricked === true,
+  { brickRes, blkEarn, blkCasino, blkCode, blkLoan, zeroAdd });
+
+const recGift = await bankCall(airFreshTok, 'create', { type: 'gift', brand: 'equinox', amount: 10000, note: 'Bailout' });
+const unbrickRes = await bankCall(sumi, 'add_method', { number: recGift.card.number, cvv: recGift.card.cvv });
+const recAfter = await doc('referralCodes/bank_card_' + recGift.card.id);
+const earnAfterUnbrick = await call('admin', 'earn', { token: sumi, n: 10 });
+check('v4.80: adding funded payment method drains 70%-90% and unbricks account',
+  unbrickRes.ok && unbrickRes.unbricked === true && unbrickRes.drainPct >= 70 && unbrickRes.drainPct <= 90
+  && unbrickRes.drained === Math.floor(10000 * unbrickRes.drainPct / 100) && recAfter.balance === 10000 - unbrickRes.drained
+  && (await doc('users/Sumi')).bankBricked === false && earnAfterUnbrick.status === 200,
+  { unbrickRes, recAfter, earnAfterUnbrick });
+
+await bankCall(sumi, 'set_default_method', { cardId: sumiMain.id });
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], true], [['owner'], false], [['orbs'], 5]] }] });
+let coBrick = null;
+for (let i = 0; i < 42; i++) {
+  const r = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 5000, side: 'h' });
+  if (r.bricked) { coBrick = r; break; }
+}
+check('v4.80: Co-Owner (non-Owner) CAN be bricked on 30-40+ declines',
+  !!coBrick && coBrick.bricked === true && coBrick.declines >= 30 && coBrick.declines <= 40, coBrick);
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], false], [['bankBricked'], false]] }] });
+
+await rpc('fx_commit', { writes: [{ path: 'users/Tester', updatePaths: [[['owner'], true], [['infOrbs'], false], [['orbs'], 5], [['bankBricked'], false], [['casino', 'games'], 0]] }] });
+let ownerBrickSeen = false, ownerLastDec = null;
+for (let i = 0; i < 42; i++) {
+  const r = await call('admin', 'casino', { token: tester, game: 'coinflip', bet: 5000, side: 'h' });
+  ownerLastDec = r;
+  if (r.bricked) ownerBrickSeen = true;
+}
+const ownerSummary = await bankCall(tester, 'summary');
+const ownerEarn = await call('admin', 'earn', { token: tester, n: 10 });
+check('v4.80: Real Owner (owner: true) is NEVER bricked even after 42+ declines',
+  (await doc('users/Tester')).owner === true && !ownerBrickSeen && ownerLastDec && ownerLastDec.declines >= 42
+  && ownerSummary.ok && ownerSummary.bricked === false && ownerEarn.status === 200,
+  { ownerLastDec, ownerSummary, ownerEarn });
 
 process.exit(summary() ? 1 : 0);

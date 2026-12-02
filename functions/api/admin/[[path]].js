@@ -63,8 +63,8 @@ const fetch = (url, init) => firestoreFetch(ENV, url, init);
 const IDENTITY = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT}`;
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS } });
-class Fail extends Error { constructor(status, message) { super(message); this.status = status; } }
-const fail = (status, message) => { throw new Fail(status, message); };
+class Fail extends Error { constructor(status, message, extra = null) { super(message); this.status = status; this.extra = extra; } }
+const fail = (status, message, extra = null) => { throw new Fail(status, message, extra); };
 
 export async function onRequest({ request, env, params }) {
   ENV = env;
@@ -89,13 +89,14 @@ export async function onRequest({ request, env, params }) {
     if (route === 'code' && request.method === 'POST') return json(await redeemCode(env, await request.json().catch(() => ({}))));
     if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
     if (route === 'casino' && request.method === 'POST') return json(await casino(env, await request.json().catch(() => ({}))));
+    if (route === 'bank' && request.method === 'POST') return json(await bankRoute(env, await request.json().catch(() => ({}))));
     if (route === 'move' && request.method === 'POST') return json(await move(env, await request.json().catch(() => ({}))));
     if (route === 'unlink' && request.method === 'POST') return json(await unlink(env, await request.json().catch(() => ({}))));
     if (route === 'gagtrade' && request.method === 'POST') return json(await gardenTrade(env, await request.json().catch(() => ({}))));
     if (route.startsWith('hook/')) return json(await webhookPost(env, request, route.split('/').slice(1)));   // (from functions/api/webhooks)
     return json({ error: 'Not found.' }, 404);
   } catch (e) {
-    if (e instanceof Fail) return json({ error: e.message }, e.status);
+    if (e instanceof Fail) return json({ error: e.message, ...(e.extra || {}) }, e.status);
     console.error(e);
     return json({ error: 'Something went wrong.' }, 500);
   }
@@ -481,8 +482,10 @@ async function earn(env, { token, n }) {
   if (!(want >= 1)) fail(400, 'Nothing to add.');
   slowDown('earn:' + me.name, 40);
   for (let i = 0; i < 6; i++) {
-    const [prof, day] = await fsGetMany(env, [`users/${me.name}`, `orbDays/${me.name}`]);
-    const cap = earnCapOf(mine(prof, me));
+    const [prof, day, wDoc] = await fsGetMany(env, [`users/${me.name}`, `orbDays/${me.name}`, walletPath(me.name)]);
+    const u = mine(prof, me);
+    assertNotBricked(u, wDoc && wDoc.data);
+    const cap = earnCapOf(u);
     const today = utcDay(), got = day && day.data.day === today ? Math.max(0, Number(day.data.got) || 0) : 0;
     const add = Math.min(want, cap - got);
     if (add <= 0) return { added: 0, left: 0, cap, resetsAt: nextUtcDay() };
@@ -551,10 +554,10 @@ function priceOf(cat, id, builtin, custom) {
   if (!coll && !(typeof item.src === 'string' && /^https:\/\//i.test(item.src) && item.name)) return null;
   return wholePrice(Number(item.price));
 }
-async function buy(env, { token, cat, id }) {
+async function buy(env, { token, cat, id, card, cardId }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || typeof id !== 'string' || !ITEM_ID.test(id)) fail(404, 'That item isn\'t in the Shop.');
-  slowDown('buy:' + me.name, 20);
+  slowDown('buy:' + me.name, 60);
   const [owned, , coll] = SHOP[cat];
   for (let i = 0; i < 6; i++) {
     const [prof, builtin, custom] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', coll ? `${coll}/${id}` : configDocFor(cat)]);
@@ -562,20 +565,21 @@ async function buy(env, { token, cat, id }) {
     const price = priceOf(cat, id, builtin, custom);
     if (price == null) fail(404, 'That item isn\'t for sale right now.');
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
-    const inf = infinite(u);   // infinite Orbs (v4.64, and the infinity sign since v4.66): nothing is taken
-    if (!inf && (Number(u.orbs) || 0) < price) fail(402, 'Not enough Orbs. Play games to earn more.');
-    // paid and owned in one atomic write without auto-equipping, only if the profile is still what was read
-    const done = await fsCommit(env, [{
-      transform: {
-        document: docName(env, `users/${me.name}`),
-        fieldTransforms: [
-          ...(inf ? [] : [{ fieldPath: 'orbs', increment: enc(-price) }]),
-          { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },
-        ],
+    const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase' });
+    const done = await fsCommit(env, [
+      {
+        transform: {
+          document: docName(env, `users/${me.name}`),
+          fieldTransforms: [
+            ...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []),
+            { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },
+          ],
+        },
+        currentDocument: { updateTime: prof.updateTime },
       },
-      currentDocument: { updateTime: prof.updateTime },
-    }]);
-    if (done) return { ok: true, price, orbs: inf ? Number(u.orbs) || 0 : orbsAfter(done, 0) };
+      ...chg.extraWrites,
+    ]);
+    if (done) return { ok: true, price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -584,33 +588,36 @@ async function buy(env, { token, cat, id }) {
 // bannerImage (firestore.rules); the profile's owner may only take it off.
 const BANNER_PRICE = 5000;
 const BANNER_URL = /^https:\/\/res\.cloudinary\.com\/a97nqv9w\/image\/upload\/[A-Za-z0-9_./,-]{1,300}\.(png|jpe?g|webp|gif|avif)$/i;
-async function setBanner(env, { token, url }) {
+async function setBanner(env, { token, url, card, cardId }) {
   const me = await caller(env, token);
   if (typeof url !== 'string' || !BANNER_URL.test(url) || url.includes('..')) fail(400, 'That picture didn\'t upload right. Try again.');
   slowDown('banner:' + me.name, 6);
   for (let i = 0; i < 6; i++) {
     const [prof] = await fsGetMany(env, [`users/${me.name}`]);
-    const u = mine(prof, me), inf = infinite(u);
-    if (!inf && (Number(u.orbs) || 0) < BANNER_PRICE) fail(402, 'A banner picture costs 5,000 Orbs.');
-    const done = await fsCommit(env, [{
-      update: { name: docName(env, `users/${me.name}`), fields: { bannerImage: enc(url) } }, updateMask: { fieldPaths: ['bannerImage'] },
-      ...(inf ? {} : { updateTransforms: [{ fieldPath: 'orbs', increment: enc(-BANNER_PRICE) }] }),
-      currentDocument: { updateTime: prof.updateTime },
-    }]);
-    if (done) return { ok: true, bannerImage: url, orbs: inf ? Number(u.orbs) || 0 : orbsAfter(done, 0) };
+    const u = mine(prof, me);
+    const chg = await prepareCardCharge(env, me, prof, u, BANNER_PRICE, { card, cardId, label: 'Profile Banner' });
+    const done = await fsCommit(env, [
+      {
+        update: { name: docName(env, `users/${me.name}`), fields: { bannerImage: enc(url) } }, updateMask: { fieldPaths: ['bannerImage'] },
+        ...(chg.selfMainDelta ? { updateTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] } : {}),
+        currentDocument: { updateTime: prof.updateTime },
+      },
+      ...chg.extraWrites,
+    ]);
+    if (done) return { ok: true, bannerImage: url, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
 // Buy All (v4.64): every item in the list the buyer doesn't own yet, in one commit (one read of each item's price, one
 // write). Items that aren't for sale are skipped; nothing is equipped.
-async function buyAll(env, { token, cat, ids }) {
+async function buyAll(env, { token, cat, ids, card, cardId }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || !Array.isArray(ids) || !ids.length || ids.length > 60 || ids.some(id => typeof id !== 'string' || !ITEM_ID.test(id))) fail(400, 'Nothing to buy.');
-  slowDown('buy:' + me.name, 20);
+  slowDown('buy:' + me.name, 60);
   const [owned, , coll] = SHOP[cat], want = [...new Set(ids)];
   for (let i = 0; i < 6; i++) {
     const [prof, builtin, ...docs] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(coll ? want.map(id => `${coll}/${id}`) : [configDocFor(cat)])]);
-    const u = mine(prof, me), have = Array.isArray(u[owned]) ? u[owned] : [], inf = infinite(u);
+    const u = mine(prof, me), have = Array.isArray(u[owned]) ? u[owned] : [];
     let total = 0;
     const bought = [];
     want.forEach((id, k) => {
@@ -620,12 +627,15 @@ async function buyAll(env, { token, cat, ids }) {
       total += price; bought.push(id);
     });
     if (!bought.length) fail(409, 'You already own all of those.');
-    if (!inf && (Number(u.orbs) || 0) < total) fail(402, `That's ${total.toLocaleString('en-US')} Orbs. You don't have enough.`);
-    const done = await fsCommit(env, [{
-      transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [...(inf ? [] : [{ fieldPath: 'orbs', increment: enc(-total) }]), { fieldPath: owned, appendMissingElements: { values: bought.map(enc) } }] },
-      currentDocument: { updateTime: prof.updateTime },
-    }]);
-    if (done) return { ok: true, bought, total, orbs: inf ? Number(u.orbs) || 0 : orbsAfter(done, 0) };
+    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase' });
+    const done = await fsCommit(env, [
+      {
+        transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []), { fieldPath: owned, appendMissingElements: { values: bought.map(enc) } }] },
+        currentDocument: { updateTime: prof.updateTime },
+      },
+      ...chg.extraWrites,
+    ]);
+    if (done) return { ok: true, bought, total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -639,14 +649,14 @@ async function fsList(env, coll) {
   return (j.documents || []).map(d => ({ id: String(d.name || '').split('/').pop(), data: decFields(d.fields) }));
 }
 // Buy Entire Shop: buys every unowned item across ALL Shop categories (built-in, Great Shop Rush, and staff-made) in one atomic commit.
-async function buyShop(env, { token }) {
+async function buyShop(env, { token, card, cardId }) {
   const me = await caller(env, token);
-  slowDown('buy:' + me.name, 10);
+  slowDown('buy:' + me.name, 60);
   const colls = [...new Set(Object.values(SHOP).map(x => x[2]).filter(Boolean))];
   const listed = Object.fromEntries(await Promise.all(colls.map(async c => [c, await fsList(env, c)])));
   for (let i = 0; i < 6; i++) {
     const [prof, builtin, customMusicDoc, customPingsDoc] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/customMusic', 'config/customPings']);
-    const u = mine(prof, me), inf = infinite(u);
+    const u = mine(prof, me);
     const byField = {};
     for (const [owned] of Object.values(SHOP)) {
       if (!byField[owned]) byField[owned] = { have: new Set(Array.isArray(u[owned]) ? u[owned] : []), add: [], seen: new Set() };
@@ -688,7 +698,7 @@ async function buyShop(env, { token }) {
       }
     }
     if (!count) fail(409, 'You already own the entire Shop!');
-    if (!inf && (Number(u.orbs) || 0) < total) fail(402, `Buying the entire Shop costs ${total.toLocaleString('en-US')} Orbs. You don't have enough.`);
+    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Buy Entire Shop' });
     const fields = {};
     const added = {};
     for (const [owned, slot] of Object.entries(byField)) {
@@ -696,13 +706,16 @@ async function buyShop(env, { token }) {
       added[owned] = slot.add;
       fields[owned] = encAny([...slot.have, ...slot.add]);
     }
-    const done = await fsCommit(env, [{
-      update: { name: docName(env, `users/${me.name}`), fields },
-      updateMask: { fieldPaths: Object.keys(fields) },
-      ...(inf ? {} : { updateTransforms: [{ fieldPath: 'orbs', increment: enc(-total) }] }),
-      currentDocument: { updateTime: prof.updateTime },
-    }]);
-    if (done) return { ok: true, count, total, added, orbs: inf ? Number(u.orbs) || 0 : orbsAfter(done, 0) };
+    const done = await fsCommit(env, [
+      {
+        update: { name: docName(env, `users/${me.name}`), fields },
+        updateMask: { fieldPaths: Object.keys(fields) },
+        ...(chg.selfMainDelta ? { updateTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] } : {}),
+        currentDocument: { updateTime: prof.updateTime },
+      },
+      ...chg.extraWrites,
+    ]);
+    if (done) return { ok: true, count, total, added, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -734,6 +747,7 @@ const EGGS = {
   centurion: 'h', savedforlater: 'e', passiton: 'e',                       // v4.77: "century" (#100 milestone), bookmark a message, forward a message
   shoprush: 'e', cleandms: 'e', prismframe: 'm',                           // v4.78: "shoprush", close a DM, equip a gradient profile frame
   lightspeed: 'e', timetravel: 'e', customping: 'e',                       // v4.79: "lightspeed", scroll up to load older messages, test custom ping sound
+  plastic: 'e', giftcard: 'e', bankrupt: 'm',                              // v4.80: flip a bank card, issue a gift card, get a card declined
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -753,12 +767,13 @@ async function findEgg(env, { token, egg: id, answer }) {
   const me = await caller(env, token);
   const def = typeof id === 'string' && own(EGGS, id) ? [].concat(EGGS[id]) : null;
   if (!def) fail(404, 'That isn\'t an egg.');
-  slowDown('egg:' + me.name, 30);
+  slowDown('egg:' + me.name, 40);
   if (def[1] && await eggHash(answer) !== def[1]) fail(403, 'That isn\'t it.');
   const orbs = EGG_ORBS[def[0]];
   for (let i = 0; i < 6; i++) {
-    const [prof, rec] = await fsGetMany(env, [`users/${me.name}`, `eggs/${me.name}`]);
-    mine(prof, me);
+    const [prof, rec, wDoc] = await fsGetMany(env, [`users/${me.name}`, `eggs/${me.name}`, walletPath(me.name)]);
+    const u = mine(prof, me);
+    assertNotBricked(u, wDoc && wDoc.data);
     const found = rec && Array.isArray(rec.data.found) ? rec.data.found.filter(x => typeof x === 'string' && own(EGGS, x)) : [];
     if (found.includes(id)) return { ok: true, already: true, found, total: EGG_COUNT };
     if (id === 'riddle2' && !found.includes('riddle1')) fail(403, 'Solve the first riddle first.');
@@ -798,8 +813,9 @@ async function redeemCode(env, { token, code }) {
   const id = codeId(code);
   if (!id) fail(404, 'That code is invalid.');
   for (let i = 0; i < 6; i++) {
-    const [prof, c] = await fsGetMany(env, [`users/${me.name}`, `redeemCodes/${id}`]);
+    const [prof, c, wDoc] = await fsGetMany(env, [`users/${me.name}`, `redeemCodes/${id}`, walletPath(me.name)]);
     const u = mine(prof, me);
+    assertNotBricked(u, wDoc && wDoc.data);
     if (!c) fail(404, 'That code is invalid.');
     const usage = codeUsage(c.data), type = c.data.type;
     if (usage.usedBy.includes(me.name)) fail(409, 'You have already redeemed this code.');
@@ -902,7 +918,7 @@ const encAny = v => (v && typeof v === 'object' && !Array.isArray(v) && !(v inst
 // house edge on each bet, 5% of each win (the part over the bet), and 10,000 Orbs once this player has bet 10,000 Orbs
 // in all (casino.refPaid marks that it's been paid). Nothing from infinite Orbs, and nothing for an account that's gone.
 const REF_EDGE_CUT = 0.1, REF_WIN_CUT = 0.05, REF_BONUS = 10000, REF_BONUS_AT = 10000;
-async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0, paid = 0, win = 0, game = false }) {
+async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0, paid = 0, win = 0, game = false, extraWrites = [] }) {
   const fields = { at: enc(new Date()) }, paths = ['casino.at'];
   for (const [k, v] of Object.entries(set)) { paths.push('casino.' + k); if (v !== null) fields[k] = encAny(v); }
   const tf = [], writes = [];
@@ -921,7 +937,7 @@ async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0
   if (stake) tf.push({ fieldPath: 'casino.wagered', increment: enc(stake) });
   if (paid) tf.push({ fieldPath: 'casino.won', increment: enc(paid) }, { fieldPath: 'casino.best', maximum: enc(paid) });
   const done = await fsCommit(env, [{ update: { name: docName(env, `users/${name}`), fields: { casino: { mapValue: { fields } } } },
-    updateMask: { fieldPaths: paths }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } }, ...writes]);
+    updateMask: { fieldPaths: paths }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } }, ...writes, ...extraWrites]);
   if (!done) return null;
   const tr = done.writeResults && done.writeResults[0] && done.writeResults[0].transformResults;
   return { orbs: delta ? (tr && tr[0] ? dec(tr[0]) : null) : Number(u.orbs) || 0 };
@@ -935,7 +951,6 @@ function dayCount(c) {
 const gamesLeft = c => CASINO_DAY - (c.day === utcDay() ? Math.max(0, Number(c.n) || 0) : 0);
 async function readProfile(env, me) { const [prof] = await fsGetMany(env, [`users/${me.name}`]); return { prof, u: mine(prof, me) }; }
 const BUSY = 'Frixion is busy. Try again.';
-const hasOrbs = (u, n) => { if (!infinite(u) && (Number(u.orbs) || 0) < n) fail(400, 'You don\'t have enough Orbs for that.'); };
 
 async function casino(env, b) {
   const me = await caller(env, b.token);
@@ -945,7 +960,7 @@ async function casino(env, b) {
   if (game === 'fair') return fairRoute(env, me, action, b);
   if (action === 'forfeit') return forfeit(env, me);
   if (own(INSTANT, game)) return instantGame(env, me, game, b);
-  if (game === 'mega') return megaTicket(env, me, action);
+  if (game === 'mega') return megaTicket(env, me, action, b);
   if (game === 'crash') return crashGame(env, me, action, b);
   if (game === 'blackjack') return blackjack(env, me, action, b);
   if (own(STEP, game)) return stepGame(env, me, game, action, b);
@@ -1069,10 +1084,10 @@ async function instantGame(env, me, game, b) {
   for (let i = 0; i < 5; i++) {
     const { prof, u } = await readProfile(env, me);
     const f = fairFor(me.name, u), r = INSTANT[game](b, await fairR(env, f));   // this bet's numbers (Provably Fair)
-    hasOrbs(u, r.stake);
+    const chg = await prepareCardCharge(env, me, prof, u, r.stake, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game });
     const c = casinoOf(u), count = dayCount(c);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: r.payout - r.stake, set: { ...count, fair: fairNext(f) }, stake: r.stake, paid: r.payout, win: r.payout - r.stake, game: true });
-    if (done) { const { stake, payout, ...shown } = r; return { ok: true, game, stake, payout, orbs: done.orbs, left: CASINO_DAY - count.n, fair: await fairShown(env, f), ...shown }; }
+    const done = await casinoCommit(env, me.name, prof, u, { delta: r.payout + chg.selfMainDelta, set: { ...count, fair: fairNext(f) }, stake: r.stake, paid: r.payout, win: r.payout - r.stake, game: true, extraWrites: chg.extraWrites });
+    if (done) { const { stake, payout, ...shown } = r; return { ok: true, game, stake, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, f), ...shown }; }
   }
   fail(409, BUSY);
 }
@@ -1176,15 +1191,15 @@ async function stepStart(env, me, game, b) {
     const { prof, u } = await readProfile(env, me);
     const c = casinoOf(u), stale = await staleCrash(env, c.open);
     if (c.open && !stale) fail(409, openNote(c.open));
-    hasOrbs(u, bet - (stale ? stale.payout : 0));
+    const paid = stale ? stale.payout : 0;
+    const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, staleCredit: paid });
     const count = dayCount(c), id = newGameId(), f = fairFor(me.name, u);
     const open = { id, g: game, b: bet, p, f, at: Date.now() };
-    const paid = stale ? stale.payout : 0;
-    const done = await casinoCommit(env, me.name, prof, u, { delta: paid - bet, set: { ...count, open, fair: fairNext(f) }, stake: bet, paid, game: true });
+    const done = await casinoCommit(env, me.name, prof, u, { delta: paid + chg.selfMainDelta, set: { ...count, open, fair: fairNext(f) }, stake: bet, paid, game: true, extraWrites: chg.extraWrites });
     if (!done) continue;
     const ticket = await seal(env, { id, g: game, b: bet, p, u: me.name, f });
     const first = game === 'hilo' ? stepShown(game, await STEP.hilo.replay(env, { id, p, f }, ''), false) : {};
-    return { ok: true, ticket, bet, p, orbs: done.orbs, left: CASINO_DAY - count.n, ...first };
+    return { ok: true, ticket, bet, p, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, ...first };
   }
   fail(409, BUSY);
 }
@@ -1231,16 +1246,16 @@ async function forfeit(env, me) {
 }
 
 // ----- Mega ticket (from LiquidType): 1,000 Orbs, one at a time, drawn 24 hours later; 1 in 100 wins 97,000 -----
-async function megaTicket(env, me, action) {
+async function megaTicket(env, me, action, b = {}) {
   for (let i = 0; i < 5; i++) {
     const { prof, u } = await readProfile(env, me);
     const c = casinoOf(u), mega = c.mega && typeof c.mega === 'object' ? c.mega : null;
     if (action === 'buy') {
       if (mega) fail(409, 'You already have a Mega ticket.');
-      hasOrbs(u, MEGA_PRICE);
+      const chg = await prepareCardCharge(env, me, prof, u, MEGA_PRICE, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Mega Ticket' });
       const count = dayCount(c), f = fairFor(me.name, u), ticket = { id: newGameId(), at: Date.now(), f };
-      const done = await casinoCommit(env, me.name, prof, u, { delta: -MEGA_PRICE, set: { ...count, mega: ticket, fair: fairNext(f) }, stake: MEGA_PRICE, game: true });
-      if (done) return { ok: true, mega: ticket, drawAt: ticket.at + MEGA_WAIT, orbs: done.orbs, left: CASINO_DAY - count.n };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, mega: ticket, fair: fairNext(f) }, stake: MEGA_PRICE, game: true, extraWrites: chg.extraWrites });
+      if (done) return { ok: true, mega: ticket, drawAt: ticket.at + MEGA_WAIT, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
     } else if (action === 'claim') {
       if (!mega) fail(404, 'You don\'t have a Mega ticket.');
       if (Date.now() < mega.at + MEGA_WAIT) fail(409, 'It isn\'t drawn yet.');
@@ -1286,18 +1301,18 @@ async function blackjack(env, me, action, b) {
     const c = casinoOf(u), stale = await staleCrash(env, c.open);
     if (action === 'start') {
       if (c.open && !stale) fail(409, openNote(c.open));
-      const bet = betOf(b.bet);
-      hasOrbs(u, bet - (stale ? stale.payout : 0));
+      const bet = betOf(b.bet), extra = stale ? stale.payout : 0;
+      const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', staleCredit: extra });
       const count = dayCount(c), open = { id: newGameId(), g: 'blackjack', b: bet, a: '', f: fairFor(me.name, u), at: Date.now() };
-      const h = await bjDeal(env, open), pt = bjTotal(h.p), dt = bjTotal(h.d), extra = stale ? stale.payout : 0;
+      const h = await bjDeal(env, open), pt = bjTotal(h.p), dt = bjTotal(h.d);
       if (pt === 21 || dt === 21) {            // a blackjack on either side ends it now
         const payout = pt === 21 && dt === 21 ? bet : pt === 21 ? Math.floor(bet * 2.5) : 0;
-        const done = await casinoCommit(env, me.name, prof, u, { delta: payout + extra - bet, set: { ...count, open: null, fair: fairNext(open.f) }, stake: bet, paid: payout + extra, win: payout - bet, game: true });
-        if (done) return { ok: true, over: true, p: h.p, d: h.d, total: pt, dealer: dt, payout, orbs: done.orbs, left: CASINO_DAY - count.n, fair: await fairShown(env, open.f) };
+        const done = await casinoCommit(env, me.name, prof, u, { delta: payout + extra + chg.selfMainDelta, set: { ...count, open: null, fair: fairNext(open.f) }, stake: bet, paid: payout + extra, win: payout - bet, game: true, extraWrites: chg.extraWrites });
+        if (done) return { ok: true, over: true, p: h.p, d: h.d, total: pt, dealer: dt, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, open.f) };
         continue;
       }
-      const done = await casinoCommit(env, me.name, prof, u, { delta: extra - bet, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid: extra, game: true });
-      if (done) return { ok: true, p: h.p, d: [h.d[0]], total: pt, canDouble: true, orbs: done.orbs, left: CASINO_DAY - count.n };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: extra + chg.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid: extra, game: true, extraWrites: chg.extraWrites });
+      if (done) return { ok: true, p: h.p, d: [h.d[0]], total: pt, canDouble: true, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
       continue;
     }
     const open = c.open;
@@ -1305,7 +1320,8 @@ async function blackjack(env, me, action, b) {
     if (action === 'state') return { ok: true, ...(await bjShown(env, open, false)) };
     if (action === 'double' && open.a) fail(400, 'You can only double on your first two cards.');
     if (action !== 'hit' && action !== 'stand' && action !== 'double') fail(400, 'That isn\'t a move.');
-    if (action === 'double') hasOrbs(u, open.b);
+    let dblChg = null;
+    if (action === 'double') dblChg = await prepareCardCharge(env, me, prof, u, open.b, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack Double' });
     const a = String(open.a || '') + (action === 'hit' ? 'h' : action === 'double' ? 'd' : 's');
     const h = await bjDeal(env, { ...open, a }), pt = bjTotal(h.p);
     if (action === 'hit' && pt < 21) {          // still going: the card drawn is saved before it's shown
@@ -1314,7 +1330,7 @@ async function blackjack(env, me, action, b) {
       continue;
     }
     const stake = action === 'double' ? open.b * 2 : open.b, end = bjFinish(h), payout = Math.floor(stake * end.mult);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: payout - (action === 'double' ? open.b : 0), set: { open: null }, stake: action === 'double' ? open.b : 0, paid: payout, win: payout - stake });
+    const done = await casinoCommit(env, me.name, prof, u, { delta: payout + (dblChg ? dblChg.selfMainDelta : 0), set: { open: null }, stake: action === 'double' ? open.b : 0, paid: payout, win: payout - stake, extraWrites: dblChg ? dblChg.extraWrites : [] });
     if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
   }
   fail(409, BUSY);
@@ -1346,11 +1362,11 @@ async function crashGame(env, me, action, b) {
       const { prof, u } = await readProfile(env, me);
       const c = casinoOf(u), stale = await staleCrash(env, c.open);
       if (c.open && !stale) fail(409, openNote(c.open));
-      hasOrbs(u, bet - (stale ? stale.payout : 0));
-      const count = dayCount(c), open = { id: newGameId(), g: 'crash', b: bet, auto, f: fairFor(me.name, u), at: Date.now() + CRASH_LEAD };
       const paid = stale ? stale.payout : 0;
-      const done = await casinoCommit(env, me.name, prof, u, { delta: paid - bet, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid, game: true });
-      if (done) return { ok: true, id: open.id, startAt: open.at, now: Date.now(), rate: CRASH_RATE, auto, orbs: done.orbs, left: CASINO_DAY - count.n };
+      const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Crash', staleCredit: paid });
+      const count = dayCount(c), open = { id: newGameId(), g: 'crash', b: bet, auto, f: fairFor(me.name, u), at: Date.now() + CRASH_LEAD };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: paid + chg.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid, game: true, extraWrites: chg.extraWrites });
+      if (done) return { ok: true, id: open.id, startAt: open.at, now: Date.now(), rate: CRASH_RATE, auto, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
     }
     fail(409, BUSY);
   }
@@ -1546,26 +1562,27 @@ async function loanRoute(env, b) {
 // never more than you have (infinite Orbs give without running out). A gift is kept with the loans (status 'gift'), so
 // both people see it in the history on their profiles, and it never moves credit.
 const GIFT_MAX = 1e300;
-async function orbGift(env, me, { to, amount, note }) {
+async function orbGift(env, me, { to, amount, note, card, cardId }) {
   const n = Number(amount);
   if (typeof to !== 'string' || !USERNAME.test(to) || to === me.name) fail(400, 'Pick someone to gift Orbs to.');
   if (!Number.isInteger(n) || n < 1 || n > GIFT_MAX) fail(400, 'Gift at least 1 Orb.');
   const text = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   for (let i = 0; i < 5; i++) {
     const [prof, them] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`]);
-    const u = mine(prof, me), inf = infinite(u);
+    const u = mine(prof, me);
     if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
-    if (!inf && (Number(u.orbs) || 0) < n) fail(402, 'You don\'t have that many Orbs.');
+    const chg = await prepareCardCharge(env, me, prof, u, n, { card, cardId, label: `Orb Gift to ${to}` });
     const id = 'l' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
     const gift = { from: me.name, to, amount: n, paid: n, time: 'gift', note: text, status: 'gift', at: Date.now() };
     const done = await fsCommit(env, [
       { update: { name: docName(env, `loans/${id}`), fields: Object.fromEntries(Object.entries(gift).map(([k, v]) => [k, encAny(v)])) }, currentDocument: { exists: false } },
-      profileTransform(env, me.name, [...(inf ? [] : [{ fieldPath: 'orbs', increment: enc(-n) }]), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(to)] } }], prof.updateTime),
+      profileTransform(env, me.name, [...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(to)] } }], prof.updateTime),
       // (giftIn: the newest gift they got, so their app can say so once)
       { update: { name: docName(env, `users/${to}`), fields: { giftIn: encAny({ id, from: me.name, amount: n, at: gift.at }) } }, updateMask: { fieldPaths: ['giftIn'] },
         updateTransforms: [{ fieldPath: 'orbs', increment: enc(n) }, { fieldPath: 'loanWith', appendMissingElements: { values: [enc(me.name)] } }], currentDocument: { exists: true } },
+      ...chg.extraWrites,
     ]);
-    if (done) return { ok: true, gift: loanShown({ id, data: gift }), orbs: inf ? Number(u.orbs) || 0 : orbsAfter(done, 1) };
+    if (done) return { ok: true, gift: loanShown({ id, data: gift }), orbs: chg.selfMainDelta ? orbsAfter(done, 1) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -1575,8 +1592,9 @@ async function loanAsk(env, me, { to, amount, time, note }) {
   if (!Number.isInteger(n) || n < LOAN_MIN || n > LOAN_MAX) fail(400, 'Ask for 10 to 1,000,000,000 Orbs.');
   if (!own(LOAN_TIMES, time)) fail(400, 'Pick when you\'ll pay it back.');
   const text = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  const [prof, them] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`]);
-  mine(prof, me);
+  const [prof, them, wDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, walletPath(me.name)]);
+  const u = mine(prof, me);
+  assertNotBricked(u, wDoc && wDoc.data);
   if (!them) fail(404, 'No account has that username.');
   const id = 'l' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
   const loan = { from: to, to: me.name, amount: n, paid: 0, time, dueIn: LOAN_TIMES[time], note: text, status: 'asked', at: Date.now() };
@@ -1591,8 +1609,9 @@ async function loanAsk(env, me, { to, amount, time, note }) {
 async function loanAnswer(env, me, { id, yes, time }) {
   if (typeof id !== 'string' || !/^l[a-z0-9]{6,30}$/.test(id)) fail(404, 'That loan isn\'t there.');
   for (let i = 0; i < 5; i++) {
-    const [l, lender] = await fsGetMany(env, [`loans/${id}`, `users/${me.name}`]);
+    const [l, lender, wDoc] = await fsGetMany(env, [`loans/${id}`, `users/${me.name}`, walletPath(me.name)]);
     const u = mine(lender, me);
+    if (yes) assertNotBricked(u, wDoc && wDoc.data);
     if (!l || l.data.from !== me.name) fail(404, 'That loan isn\'t there.');
     if (l.data.status !== 'asked') fail(409, 'That request was already answered.');
     l.id = id;
@@ -1884,4 +1903,708 @@ async function move(env, { token, action, group, after, size }) {
     if (writes.length === 1) skipped.push(writes[0].path + ': ' + e.message);
   }
   return { group, read: docs.length, copied, skipped, last: docs.length ? docs[docs.length - 1].name : after || null, done: docs.length < take };
+}
+
+// ---------------- Frixion Bank, Cards, Payment Methods & Account Bricking (v4.80) ----------------
+// Stored in referralCodes/bank_user_<name> and referralCodes/bank_card_<16digits> so live Supabase rules protect
+// every record as server-only without requiring a separate SQL migration (referralCodes are [A-Z0-9]{3,16}).
+const BANK_BRANDS = {
+  frixion_bank: { id: 'frixion_bank', name: 'Frixion Bank', prefix: '4532', network: 'FRX' },
+  vanilla_gift: { id: 'vanilla_gift', name: 'Vanilla Gift', prefix: '4097', network: 'VNL' },
+  master_bait: { id: 'master_bait', name: 'Master Bait', prefix: '5419', network: 'MBT' },
+  equinox: { id: 'equinox', name: 'Equinox', prefix: '4888', network: 'EQX' },
+  bank_of_goonity: { id: 'bank_of_goonity', name: 'Bank of Goonity', prefix: '4217', network: 'BGN' },
+  orb_express: { id: 'orb_express', name: 'Orb Express', prefix: '3782', network: 'OXE' },
+};
+const BANK_CARD_TYPES = new Set(['gift', 'debit', 'credit']);
+const CARD_INTEREST_RATE = 0.05;
+const BANK_DAY_MS = 86400000;
+const walletPath = name => `referralCodes/bank_user_${name}`;
+const cardPath = pan => `referralCodes/bank_card_${pan}`;
+const panDigits = s => String(s || '').replace(/\D+/g, '');
+const cvvDigits = s => String(s || '').replace(/\s+/g, '');
+const brandNameOf = b => (BANK_BRANDS[b] && BANK_BRANDS[b].name) || 'Frixion Bank';
+const isRealOwner = u => !!(u && u.owner === true);   // ONLY the real Owner is immune to bricking (Co-Owners/Admins can be bricked)
+const bankRandInt = (min, max) => min + (crypto.getRandomValues(new Uint32Array(1))[0] % (max - min + 1));
+const creditLimitMax = u => (u && (u.owner === true || u.coowner === true) ? 1000000 : Math.min(1000000, 10000 + Math.max(0, Number(u && u.credit) || 0) * 200));
+const holderNameOf = (u, fb) => String((u && (u.displayName || u.username)) || fb || 'Frixion Member').replace(/[^\x20-\x7E]/g, '').trim().slice(0, 26) || String(fb || 'Frixion Member').slice(0, 26);
+const fmtOrbsNum = n => (Number(n) === Infinity ? '∞' : Math.floor(Number(n) || 0).toLocaleString('en-US'));
+const docFields = obj => Object.fromEntries(Object.entries(obj).filter(([, x]) => x !== undefined).map(([k, v]) => [k, encAny(v)]));
+const setDocWrite = (env, path, obj, pre = null) => ({ update: { name: docName(env, path), fields: docFields(obj) }, ...(pre ? { currentDocument: pre } : {}) });
+
+function makeCardExp(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  d.setUTCFullYear(d.getUTCFullYear() + 5);
+  return String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + String(d.getUTCFullYear()).slice(-2);
+}
+function genCardNumber(prefix) {
+  const bytes = crypto.getRandomValues(new Uint8Array(11));
+  const body = String(prefix || '4532') + Array.from(bytes, b => b % 10).join('');
+  let sum = 0;
+  for (let i = 0; i < 15; i++) {
+    let d = Number(body[14 - i]);
+    if (i % 2 === 0) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
+  }
+  const check = (10 - (sum % 10)) % 10;
+  return body + String(check);
+}
+const genCvv = () => String(100 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900));
+
+function accrueCardInterest(card, nowMs = Date.now()) {
+  if (!card || card.type !== 'credit') return { changed: false, days: 0, added: 0 };
+  const owed = Math.max(0, Number(card.owed) || 0);
+  if (owed <= 0) {
+    if (card.lastInterestAt != null) { card.lastInterestAt = null; return { changed: true, days: 0, added: 0 }; }
+    return { changed: false, days: 0, added: 0 };
+  }
+  const last = Number(card.lastInterestAt) || nowMs;
+  const days = Math.floor((nowMs - last) / BANK_DAY_MS);
+  if (days < 1) return { changed: false, days: 0, added: 0 };
+  const nextOwed = Math.ceil(owed * Math.pow(1 + CARD_INTEREST_RATE, days));
+  card.owed = nextOwed;
+  card.lastInterestAt = last + days * BANK_DAY_MS;
+  return { changed: true, days, added: Math.max(0, nextOwed - owed), nextOwed };
+}
+
+async function allocatePan(env, brand) {
+  const prefix = (BANK_BRANDS[brand] || BANK_BRANDS.frixion_bank).prefix;
+  for (let i = 0; i < 8; i++) {
+    const pan = genCardNumber(prefix);
+    const [hit] = await fsGetMany(env, [cardPath(pan)]);
+    if (!hit) return pan;
+  }
+  fail(503, 'Could not allocate a unique card number. Try again.');
+}
+
+async function ensureBankWallet(env, name, u) {
+  for (let i = 0; i < 5; i++) {
+    const [wDoc] = await fsGetMany(env, [walletPath(name)]);
+    if (wDoc) return { walletDoc: wDoc, wallet: wDoc.data };
+    const now = Date.now();
+    const pan = await allocatePan(env, 'frixion_bank');
+    const mainCard = {
+      id: pan, number: pan, cvv: genCvv(), exp: makeCardExp(now),
+      brand: 'frixion_bank', type: 'debit', isMain: true, owner: name,
+      holderName: holderNameOf(u, name), balance: 0, limit: 0, owed: 0, lastInterestAt: null,
+      note: 'Main Frixion Orbs Debit', createdAt: now, createdBy: name,
+    };
+    const wallet = {
+      mainCardId: pan, cardIds: [pan], savedMethods: [{ id: pan, addedAt: now }],
+      defaultMethodId: pan, declines: 0, brickAt: bankRandInt(30, 40),
+      bricked: false, brickedAt: null, history: [],
+    };
+    const done = await fsCommit(env, [
+      setDocWrite(env, cardPath(pan), mainCard, { exists: false }),
+      setDocWrite(env, walletPath(name), wallet, { exists: false }),
+    ]);
+    if (done) {
+      const [created] = await fsGetMany(env, [walletPath(name)]);
+      if (created) return { walletDoc: created, wallet: created.data };
+    }
+  }
+  fail(409, 'Frixion is busy. Try again.');
+}
+
+function assertNotBricked(u, wallet) {
+  if (!isRealOwner(u) && ((wallet && wallet.bricked === true) || (u && u.bankBricked === true))) {
+    fail(402, 'ACCOUNT BRICKED: Your account is restricted due to excessive declined payments. Add a valid payment method in Settings > Payment Methods or Bank to unlock it.', { bricked: true });
+  }
+}
+
+function withHistory(wallet, entry) {
+  const list = Array.isArray(wallet && wallet.history) ? wallet.history : [];
+  return [entry, ...list].slice(0, 30);
+}
+
+async function recordDecline(env, me, prof, u, walletDoc, wallet, code, reason, httpStatus = 402) {
+  const now = Date.now();
+  const nextDeclines = (Number(wallet.declines) || 0) + 1;
+  const threshold = Math.max(30, Math.min(40, Number(wallet.brickAt) || 35));
+  const nowBricked = !isRealOwner(u) && (wallet.bricked === true || nextDeclines >= threshold);
+  const entry = {
+    id: 'dec_' + now.toString(36) + bankRandInt(10, 99),
+    at: now, kind: 'decline', title: reason.slice(0, 140), amount: 0, ok: false, code,
+  };
+  const nextWallet = {
+    ...wallet,
+    declines: nextDeclines,
+    bricked: nowBricked,
+    brickedAt: nowBricked ? (wallet.brickedAt || now) : null,
+    history: withHistory(wallet, entry),
+  };
+  const writes = [setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })];
+  if (nowBricked && u.bankBricked !== true) {
+    writes.push({
+      update: { name: docName(env, `users/${me.name}`), fields: { bankBricked: enc(true) } },
+      updateMask: { fieldPaths: ['bankBricked'] },
+      currentDocument: { updateTime: prof.updateTime },
+    });
+  }
+  await fsCommit(env, writes).catch(() => null);
+  const fullMsg = nowBricked
+    ? `${reason} Your Frixion account is now BRICKED after ${nextDeclines} declined payments. Add a valid payment method to recover your account.`
+    : reason;
+  fail(httpStatus, fullMsg, { declined: true, code, declines: nextDeclines, bricked: nowBricked });
+}
+
+async function cardAvailable(env, card, me, prof, u, staleCredit = 0) {
+  if (card.isMain) {
+    if (card.owner === me.name) {
+      const inf = infinite(u);
+      return { avail: inf ? Infinity : Math.max(0, Number(u.orbs) || 0) + (Number(staleCredit) || 0), ownerProf: prof, ownerU: u, ownerInf: inf, isSelfMain: true };
+    }
+    const [ownerProf] = await fsGetMany(env, [`users/${card.owner}`]);
+    if (!ownerProf || ownerProf.data.terminated === true) return { closed: true, avail: 0, ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
+    const inf = infinite(ownerProf.data);
+    return { avail: inf ? Infinity : Math.max(0, Number(ownerProf.data.orbs) || 0), ownerProf, ownerU: ownerProf.data, ownerInf: inf, isSelfMain: false };
+  }
+  if (card.type === 'credit') {
+    return { avail: Math.max(0, (Number(card.limit) || 0) - (Number(card.owed) || 0)), ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
+  }
+  return { avail: Math.max(0, Number(card.balance) || 0), ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
+}
+
+async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
+  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', staleCredit = 0, skipWalletWrite = false, forbidCardId = null } = opts;
+  const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+  assertNotBricked(u, wallet);
+  const now = Date.now();
+  if (!(amount > 0)) {
+    return { walletDoc, wallet, isSelfMain: true, selfMainDelta: 0, extraWrites: [], paidWith: null, walletEntry: null };
+  }
+
+  let cDoc = null;
+  if (rawCard && typeof rawCard === 'object') {
+    const num = panDigits(rawCard.number), cvv = cvvDigits(rawCard.cvv);
+    if (!/^\d{16}$/.test(num)) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): Enter a valid 16-digit Frixion card number.', httpStatus);
+    const [got] = await fsGetMany(env, [cardPath(num)]);
+    if (!got) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): No Frixion card matches that number.', httpStatus);
+    if (!/^\d{3}$/.test(cvv) || cvv !== got.data.cvv) {
+      await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for ${brandNameOf(got.data.brand)} •••• ${num.slice(-4)}.`, httpStatus);
+    }
+    cDoc = got;
+  } else {
+    const targetId = reqCardId || wallet.defaultMethodId;
+    if (!targetId) fail(httpStatus, 'No payment method on file. Add a payment method or enter a card to pay.', { needCard: true });
+    const known = (Array.isArray(wallet.cardIds) && wallet.cardIds.includes(targetId))
+      || (Array.isArray(wallet.savedMethods) && wallet.savedMethods.some(m => m && m.id === targetId));
+    if (!known) fail(httpStatus, 'Saved payment method is unavailable. Pick or enter a card to pay.', { needCard: true });
+    const [got] = await fsGetMany(env, [cardPath(targetId)]);
+    if (!got) {
+      const cleaned = {
+        ...wallet,
+        cardIds: (wallet.cardIds || []).filter(id => id !== targetId),
+        savedMethods: (wallet.savedMethods || []).filter(m => m && m.id !== targetId),
+        defaultMethodId: wallet.defaultMethodId === targetId ? null : wallet.defaultMethodId,
+      };
+      await fsCommit(env, [setDocWrite(env, walletPath(me.name), cleaned, { updateTime: walletDoc.updateTime })]).catch(() => null);
+      fail(httpStatus, 'That saved card no longer exists. Pick or enter another card to pay.', { needCard: true });
+    }
+    cDoc = got;
+  }
+
+  const c = { ...cDoc.data };
+  if (forbidCardId && c.id === forbidCardId) fail(400, 'Choose a different card to fund that card.');
+  if (!allowCredit && c.type === 'credit') fail(400, 'You cannot pay a credit card bill with another credit card.');
+  const bName = brandNameOf(c.brand), last4 = c.number.slice(-4);
+  const intr = accrueCardInterest(c, now);
+  const { closed, avail, ownerProf, ownerInf, isSelfMain } = await cardAvailable(env, c, me, prof, u, staleCredit);
+  if (closed) {
+    await recordDecline(env, me, prof, u, walletDoc, wallet, '54', `CARD DECLINED (CODE 54 — CLOSED ACCOUNT): ${bName} •••• ${last4} is closed.`, httpStatus);
+  }
+  if (avail < amount) {
+    if (intr.changed && !c.isMain) {
+      await fsCommit(env, [setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime })]).catch(() => null);
+    }
+    const code = c.type === 'credit' ? '61' : '51';
+    const tag = c.type === 'credit' ? 'EXCEEDS CREDIT LIMIT' : 'INSUFFICIENT FUNDS';
+    await recordDecline(env, me, prof, u, walletDoc, wallet, code,
+      `CARD DECLINED (CODE ${code} — ${tag}): ${bName} •••• ${last4} declined — not enough Orbs on card (available: ${fmtOrbsNum(avail)}, needed: ${fmtOrbsNum(amount)}).`,
+      httpStatus);
+  }
+
+  const extraWrites = [];
+  if (!isSelfMain) {
+    if (c.isMain) {
+      if (!ownerInf) {
+        extraWrites.push({
+          transform: { document: docName(env, `users/${c.owner}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(-amount) }] },
+          currentDocument: { updateTime: ownerProf.updateTime },
+        });
+      }
+    } else if (c.type === 'credit') {
+      c.owed = (Number(c.owed) || 0) + amount;
+      if (!c.lastInterestAt) c.lastInterestAt = now;
+      extraWrites.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
+    } else {
+      c.balance = Math.max(0, (Number(c.balance) || 0) - amount);
+      extraWrites.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
+    }
+  }
+  const walletEntry = {
+    id: 'tx_' + now.toString(36) + bankRandInt(10, 99),
+    at: now, kind: 'charge', title: `${label} · ${bName} •••• ${last4}`,
+    amount: -amount, ok: true, brand: c.brand, last4,
+  };
+  if (!skipWalletWrite) {
+    const nextWallet = { ...wallet, history: withHistory(wallet, walletEntry) };
+    extraWrites.push(setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime }));
+  }
+  return {
+    walletDoc, wallet, cardDoc: cDoc, card: c,
+    isSelfMain, selfMainDelta: isSelfMain ? (ownerInf ? 0 : -amount) : 0,
+    extraWrites, walletEntry,
+    paidWith: { id: c.id, brand: c.brand, brandName: bName, type: c.type, isMain: !!c.isMain, last4, owner: c.owner },
+  };
+}
+
+function publicOwnedCard(c, u) {
+  const owed = Math.max(0, Number(c.owed) || 0), limit = Math.max(0, Number(c.limit) || 0);
+  const avail = c.isMain ? (infinite(u) ? Infinity : Math.max(0, Number(u.orbs) || 0))
+    : c.type === 'credit' ? Math.max(0, limit - owed) : Math.max(0, Number(c.balance) || 0);
+  return {
+    id: c.id, number: c.number, cvv: c.cvv, exp: c.exp,
+    brand: c.brand, brandName: brandNameOf(c.brand), type: c.type, isMain: !!c.isMain,
+    owner: c.owner, holderName: c.holderName, balance: c.isMain ? avail : (Number(c.balance) || 0),
+    limit, owed, avail, lastInterestAt: c.lastInterestAt || null,
+    nextInterestAt: c.type === 'credit' && owed > 0 && c.lastInterestAt ? c.lastInterestAt + BANK_DAY_MS : null,
+    note: c.note || '', createdAt: c.createdAt || 0,
+  };
+}
+
+async function bankRoute(env, b) {
+  const me = await caller(env, b.token);
+  const action = String(b.action || 'summary');
+  slowDown('bank:' + me.name, 80);
+
+  if (action === 'summary') {
+    const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+    const u = mine(prof, me);
+    const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+    const ownedIds = [...new Set((wallet.cardIds || []).filter(Boolean))];
+    const savedList = Array.isArray(wallet.savedMethods) ? wallet.savedMethods.filter(m => m && m.id) : [];
+    const allIds = [...new Set([...ownedIds, ...savedList.map(m => m.id), wallet.defaultMethodId].filter(Boolean))];
+    const cDocs = allIds.length ? await fsGetMany(env, allIds.map(cardPath)) : [];
+    const cardMap = new Map();
+    const interestWrites = [], interestHist = [];
+    const now = Date.now(), extMainOwners = [];
+    cDocs.forEach((d, idx) => {
+      if (!d) return;
+      const c = { ...d.data };
+      const intr = accrueCardInterest(c, now);
+      if (intr.changed) {
+        interestWrites.push(setDocWrite(env, cardPath(c.id), c, { updateTime: d.updateTime }));
+        if (intr.added > 0 && c.owner === me.name) {
+          interestHist.push({ id: 'int_' + now.toString(36) + '_' + idx, at: now, kind: 'interest', title: `+5% Daily Interest (${intr.days}d) · ${brandNameOf(c.brand)} •••• ${c.number.slice(-4)}`, amount: -intr.added, ok: true, brand: c.brand, last4: c.number.slice(-4) });
+        }
+      }
+      if (c.isMain && c.owner !== me.name) extMainOwners.push(c.owner);
+      cardMap.set(allIds[idx], c);
+    });
+    const extOwnerDocs = extMainOwners.length ? await fsGetMany(env, [...new Set(extMainOwners)].map(n => `users/${n}`)) : [];
+    const extOwnerMap = new Map();
+    [...new Set(extMainOwners)].forEach((n, i) => { if (extOwnerDocs[i]) extOwnerMap.set(n, extOwnerDocs[i].data); });
+
+    const cleanOwnedIds = ownedIds.filter(id => cardMap.has(id) && cardMap.get(id).owner === me.name);
+    const cleanSaved = savedList.filter(m => cardMap.has(m.id));
+    const nextDefault = wallet.defaultMethodId && cardMap.has(wallet.defaultMethodId) ? wallet.defaultMethodId : null;
+    if (interestWrites.length || interestHist.length || cleanOwnedIds.length !== ownedIds.length || cleanSaved.length !== savedList.length || nextDefault !== wallet.defaultMethodId) {
+      let nextHist = Array.isArray(wallet.history) ? wallet.history : [];
+      for (const h of interestHist) nextHist = [h, ...nextHist];
+      const nextWallet = { ...wallet, cardIds: cleanOwnedIds, savedMethods: cleanSaved, defaultMethodId: nextDefault, history: nextHist.slice(0, 30) };
+      await fsCommit(env, [...interestWrites, setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]).catch(() => null);
+    }
+
+    const cards = cleanOwnedIds.map(id => publicOwnedCard(cardMap.get(id), u));
+    const savedMethods = cleanSaved.map(m => {
+      const c = cardMap.get(m.id);
+      const extU = c.isMain && c.owner !== me.name ? extOwnerMap.get(c.owner) : u;
+      const avail = c.isMain ? (extU && infinite(extU) ? Infinity : Math.max(0, Number(extU && extU.orbs) || 0))
+        : c.type === 'credit' ? Math.max(0, (Number(c.limit) || 0) - (Number(c.owed) || 0)) : Math.max(0, Number(c.balance) || 0);
+      return {
+        id: c.id, brand: c.brand, brandName: brandNameOf(c.brand), type: c.type, isMain: !!c.isMain,
+        last4: c.number.slice(-4), exp: c.exp, holderName: c.holderName, owner: c.owner, own: c.owner === me.name, avail,
+      };
+    });
+    return {
+      ok: true, cards, savedMethods, defaultMethodId: nextDefault,
+      bricked: !isRealOwner(u) && !!wallet.bricked, brickedAt: wallet.brickedAt || null,
+      declines: Number(wallet.declines) || 0, creditLimitMax: creditLimitMax(u),
+      history: (wallet.history || []).slice(0, 30), brands: Object.values(BANK_BRANDS),
+    };
+  }
+
+  if (action === 'create') {
+    const type = String(b.type || ''), brand = String(b.brand || ''), note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!BANK_CARD_TYPES.has(type)) fail(400, 'Choose Gift Card, Debit Card, or Credit Card.');
+    if (!own(BANK_BRANDS, brand)) fail(400, 'Choose one of the 6 official card brands.');
+    const amount = b.amount == null ? 0 : Math.floor(Number(b.amount));
+    const limit = Math.floor(Number(b.limit) || 0);
+    if (type === 'gift' && (!Number.isInteger(amount) || amount < 10 || amount > 1e8)) fail(400, 'Gift cards must load 10 to 100,000,000 Orbs.');
+    if (type === 'debit' && (!Number.isInteger(amount) || amount < 0 || amount > 1e9)) fail(400, 'Enter an opening deposit from 0 to 1,000,000,000 Orbs.');
+    for (let i = 0; i < 5; i++) {
+      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const u = mine(prof, me);
+      const maxLim = creditLimitMax(u);
+      if (type === 'credit' && (!Number.isInteger(limit) || limit < 500 || limit > maxLim)) fail(400, `Credit limit must be between 500 and ${maxLim.toLocaleString('en-US')} Orbs.`);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
+      const ownDocs = (wallet.cardIds || []).length ? await fsGetMany(env, wallet.cardIds.map(cardPath)) : [];
+      const activeOwn = ownDocs.filter(Boolean).map(d => d.data);
+      if (activeOwn.length >= 15) fail(409, 'You can hold up to 15 cards at once. Delete an old card first.');
+      if (type === 'credit' && activeOwn.filter(c => c.type === 'credit').length >= 3) fail(409, 'You can have up to 3 credit cards at once.');
+
+      const now = Date.now(), pan = await allocatePan(env, brand);
+      const chg = type !== 'credit' && amount > 0
+        ? await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: `${type === 'gift' ? 'Issue Gift Card' : 'Fund Debit Card'} (${brandNameOf(brand)})`, skipWalletWrite: true })
+        : null;
+      const newCard = {
+        id: pan, number: pan, cvv: genCvv(), exp: makeCardExp(now),
+        brand, type, isMain: false, owner: me.name, holderName: holderNameOf(u, me.name),
+        balance: type === 'credit' ? 0 : amount, limit: type === 'credit' ? limit : 0,
+        owed: 0, lastInterestAt: null, note, createdAt: now, createdBy: me.name,
+      };
+      const createEntry = { id: 'mk_' + now.toString(36) + bankRandInt(10, 99), at: now, kind: 'create', title: `Issued ${brandNameOf(brand)} ${type.toUpperCase()} •••• ${pan.slice(-4)}`, amount: type === 'credit' ? 0 : -amount, ok: true, brand, last4: pan.slice(-4) };
+      const nextWallet = {
+        ...wallet,
+        cardIds: [...(wallet.cardIds || []), pan],
+        history: withHistory(wallet, createEntry),
+      };
+      const writes = [
+        ...(chg && chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
+        ...(chg ? chg.extraWrites : []),
+        setDocWrite(env, cardPath(pan), newCard, { exists: false }),
+        setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime }),
+      ];
+      const done = await fsCommit(env, writes);
+      if (done) {
+        const nextU = chg && chg.selfMainDelta ? { ...u, orbs: orbsAfter(done, 0) ?? u.orbs } : u;
+        return { ok: true, card: publicOwnedCard(newCard, nextU), orbs: Number(nextU.orbs) || 0 };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'topup') {
+    const targetId = panDigits(b.targetCardId);
+    const amount = Math.floor(Number(b.amount));
+    if (!/^\d{16}$/.test(targetId) || !Number.isInteger(amount) || amount < 1 || amount > 1e9) fail(400, 'Enter a valid top-up amount.');
+    for (let i = 0; i < 5; i++) {
+      const [prof, tDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId)]);
+      const u = mine(prof, me);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
+      if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
+      const t = { ...tDoc.data };
+      if (t.isMain || t.type !== 'debit') fail(400, 'You can only top up secondary Debit Cards.');
+      const chg = await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: `Top Up ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)}`, skipWalletWrite: true, forbidCardId: t.id });
+      const now = Date.now();
+      t.balance = (Number(t.balance) || 0) + amount;
+      const entry = { id: 'top_' + now.toString(36), at: now, kind: 'topup', title: `Loaded ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)}`, amount, ok: true, brand: t.brand, last4: t.number.slice(-4) };
+      const writes = [
+        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
+        ...chg.extraWrites,
+        setDocWrite(env, cardPath(t.id), t, { updateTime: tDoc.updateTime }),
+        setDocWrite(env, walletPath(me.name), { ...wallet, history: withHistory(wallet, entry) }, { updateTime: walletDoc.updateTime }),
+      ];
+      const done = await fsCommit(env, writes);
+      if (done) return { ok: true, balance: t.balance, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'withdraw') {
+    const targetId = panDigits(b.targetCardId);
+    const amount = Math.floor(Number(b.amount));
+    if (!/^\d{16}$/.test(targetId) || !Number.isInteger(amount) || amount < 1) fail(400, 'Enter a valid withdrawal amount.');
+    for (let i = 0; i < 5; i++) {
+      const [prof, tDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId)]);
+      const u = mine(prof, me);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
+      if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
+      const t = { ...tDoc.data };
+      if (t.isMain || t.type === 'credit') fail(400, 'Withdrawals apply to secondary Debit or Gift cards.');
+      if ((Number(t.balance) || 0) < amount) fail(402, 'Insufficient balance on that card.');
+      const now = Date.now();
+      t.balance = (Number(t.balance) || 0) - amount;
+      const entry = { id: 'wd_' + now.toString(36), at: now, kind: 'withdraw', title: `Moved from ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)} to Main`, amount, ok: true, brand: t.brand, last4: t.number.slice(-4) };
+      const writes = [
+        { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(amount) }] }, currentDocument: { updateTime: prof.updateTime } },
+        setDocWrite(env, cardPath(t.id), t, { updateTime: tDoc.updateTime }),
+        setDocWrite(env, walletPath(me.name), { ...wallet, history: withHistory(wallet, entry) }, { updateTime: walletDoc.updateTime }),
+      ];
+      const done = await fsCommit(env, writes);
+      if (done) return { ok: true, balance: t.balance, orbs: orbsAfter(done, 0) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'pay_credit') {
+    const targetId = panDigits(b.targetCardId);
+    if (!/^\d{16}$/.test(targetId)) fail(404, 'Credit card not found.');
+    for (let i = 0; i < 5; i++) {
+      const [prof, tDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId)]);
+      const u = mine(prof, me);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
+      if (!tDoc || tDoc.data.owner !== me.name || tDoc.data.type !== 'credit') fail(404, 'Credit card not found.');
+      const t = { ...tDoc.data }, now = Date.now();
+      accrueCardInterest(t, now);
+      const owed = Math.max(0, Number(t.owed) || 0);
+      if (owed <= 0) fail(409, 'This credit card has no balance owed.');
+      const want = b.amount === 'full' ? owed : Math.floor(Number(b.amount));
+      if (!Number.isInteger(want) || want < 1) fail(400, 'Enter at least 1 Orb.');
+      const pay = Math.min(owed, want);
+      const chg = await prepareCardCharge(env, me, prof, u, pay, { card: b.card, cardId: b.cardId, allowCredit: false, label: `Credit Payment (${brandNameOf(t.brand)} •••• ${t.number.slice(-4)})`, skipWalletWrite: true });
+      t.owed = owed - pay;
+      if (t.owed <= 0) { t.owed = 0; t.lastInterestAt = null; }
+      const entry = { id: 'cp_' + now.toString(36), at: now, kind: 'pay_credit', title: `Paid Credit Bill · ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)}`, amount: -pay, ok: true, brand: t.brand, last4: t.number.slice(-4) };
+      const writes = [
+        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
+        ...chg.extraWrites,
+        setDocWrite(env, cardPath(t.id), t, { updateTime: tDoc.updateTime }),
+        setDocWrite(env, walletPath(me.name), { ...wallet, history: withHistory(wallet, entry) }, { updateTime: walletDoc.updateTime }),
+      ];
+      const done = await fsCommit(env, writes);
+      if (done) return { ok: true, paid: pay, owed: t.owed, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'transfer') {
+    const targetId = panDigits(b.targetCardId), to = String(b.to || '').trim();
+    if (!/^\d{16}$/.test(targetId)) fail(404, 'Card not found.');
+    if (!USERNAME.test(to) || to === me.name) fail(400, 'Enter a valid recipient username (other than yourself).');
+    for (let i = 0; i < 5; i++) {
+      const [prof, them, tDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, cardPath(targetId)]);
+      const u = mine(prof, me);
+      if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+      const { walletDoc: sDoc, wallet: sWal } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, sWal);
+      const { walletDoc: rDoc, wallet: rWal } = await ensureBankWallet(env, to, them.data);
+      if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found on your account.');
+      const t = { ...tDoc.data }, now = Date.now();
+      if (t.isMain) fail(403, 'Your main Frixion Bank Debit Card cannot be transferred or deleted.');
+      accrueCardInterest(t, now);
+      if (t.type === 'credit' && (Number(t.owed) || 0) > 0) fail(409, 'Pay off the remaining credit card balance before transferring it.');
+      if ((rWal.cardIds || []).length >= 15) fail(409, `${to} already holds the maximum 15 cards.`);
+      t.owner = to;
+      t.holderName = holderNameOf(them.data, to);
+      const nextSWal = {
+        ...sWal,
+        cardIds: (sWal.cardIds || []).filter(id => id !== t.id),
+        savedMethods: (sWal.savedMethods || []).filter(m => m && m.id !== t.id),
+        defaultMethodId: sWal.defaultMethodId === t.id ? null : sWal.defaultMethodId,
+        history: withHistory(sWal, { id: 'xf_' + now.toString(36), at: now, kind: 'transfer_out', title: `Transferred ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)} to ${to}`, amount: 0, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
+      };
+      const nextRWal = {
+        ...rWal,
+        cardIds: [...new Set([...(rWal.cardIds || []), t.id])],
+        history: withHistory(rWal, { id: 'xfi_' + now.toString(36), at: now, kind: 'transfer_in', title: `Received ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)} from ${me.name}`, amount: t.balance || 0, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
+      };
+      const done = await fsCommit(env, [
+        setDocWrite(env, cardPath(t.id), t, { updateTime: tDoc.updateTime }),
+        setDocWrite(env, walletPath(me.name), nextSWal, { updateTime: sDoc.updateTime }),
+        setDocWrite(env, walletPath(to), nextRWal, { updateTime: rDoc.updateTime }),
+      ]);
+      if (done) return { ok: true, to, cardId: t.id };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'delete') {
+    const targetId = panDigits(b.targetCardId);
+    if (!/^\d{16}$/.test(targetId)) fail(404, 'Card not found.');
+    for (let i = 0; i < 5; i++) {
+      const [prof, tDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId)]);
+      const u = mine(prof, me);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
+      const t = { ...tDoc.data }, now = Date.now();
+      if (t.isMain) fail(403, 'Your main Frixion Bank Debit Card cannot be deleted.');
+      accrueCardInterest(t, now);
+      if (t.type === 'credit' && (Number(t.owed) || 0) > 0) fail(409, 'Pay off what you owe on this credit card before deleting it.');
+      const refund = t.type === 'credit' ? 0 : Math.max(0, Number(t.balance) || 0);
+      const nextWallet = {
+        ...wallet,
+        cardIds: (wallet.cardIds || []).filter(id => id !== t.id),
+        savedMethods: (wallet.savedMethods || []).filter(m => m && m.id !== t.id),
+        defaultMethodId: wallet.defaultMethodId === t.id ? null : wallet.defaultMethodId,
+        history: withHistory(wallet, { id: 'del_' + now.toString(36), at: now, kind: 'delete', title: `Closed ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)}${refund ? ` (refunded ${fmtOrbsNum(refund)})` : ''}`, amount: refund, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
+      };
+      const writes = [
+        ...(refund > 0 ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(refund) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
+        { delete: docName(env, cardPath(t.id)), currentDocument: { updateTime: tDoc.updateTime } },
+        setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime }),
+      ];
+      const done = await fsCommit(env, writes);
+      if (done) return { ok: true, refunded: refund, orbs: refund > 0 ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'redeem_gift') {
+    const num = panDigits(b.number), cvv = cvvDigits(b.cvv);
+    for (let i = 0; i < 5; i++) {
+      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const u = mine(prof, me);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
+      if (!/^\d{16}$/.test(num)) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID GIFT CARD NUMBER): Enter a valid 16-digit Gift Card number.', 402);
+      const [cDoc] = await fsGetMany(env, [cardPath(num)]);
+      if (!cDoc || cDoc.data.type !== 'gift') await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID GIFT CARD): No Frixion Gift Card matches that number.', 402);
+      if (!/^\d{3}$/.test(cvv) || cvv !== cDoc.data.cvv) {
+        await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for ${brandNameOf(cDoc.data.brand)} Gift Card •••• ${num.slice(-4)}.`, 402);
+      }
+      const c = { ...cDoc.data }, bal = Math.max(0, Number(c.balance) || 0), now = Date.now();
+      if (bal <= 0) fail(409, 'That gift card has already been redeemed or has 0 Orbs left.');
+      c.balance = 0;
+      c.redeemedBy = me.name;
+      c.redeemedAt = now;
+      const entry = { id: 'gc_' + now.toString(36), at: now, kind: 'gift_redeem', title: `Redeemed ${brandNameOf(c.brand)} Gift Card •••• ${num.slice(-4)}`, amount: bal, ok: true, brand: c.brand, last4: num.slice(-4) };
+      const done = await fsCommit(env, [
+        { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(bal) }] }, currentDocument: { updateTime: prof.updateTime } },
+        setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }),
+        setDocWrite(env, walletPath(me.name), { ...wallet, history: withHistory(wallet, entry) }, { updateTime: walletDoc.updateTime }),
+      ]);
+      if (done) return { ok: true, redeemed: bal, brand: c.brand, brandName: brandNameOf(c.brand), orbs: orbsAfter(done, 0) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'add_method') {
+    const reqCardId = panDigits(b.cardId), num = panDigits(b.number), cvv = cvvDigits(b.cvv);
+    for (let i = 0; i < 5; i++) {
+      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const u = mine(prof, me);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      let cDoc = null;
+      if (/^\d{16}$/.test(reqCardId) && (wallet.cardIds || []).includes(reqCardId)) {
+        [cDoc] = await fsGetMany(env, [cardPath(reqCardId)]);
+        if (!cDoc) fail(404, 'Card not found.');
+      } else {
+        if (!/^\d{16}$/.test(num)) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): Enter a valid 16-digit card number.', 402);
+        [cDoc] = await fsGetMany(env, [cardPath(num)]);
+        if (!cDoc) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): No card matches that number.', 402);
+        if (!/^\d{3}$/.test(cvv) || cvv !== cDoc.data.cvv) {
+          await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for •••• ${num.slice(-4)}.`, 402);
+        }
+      }
+      const c = { ...cDoc.data }, now = Date.now(), bName = brandNameOf(c.brand), last4 = c.number.slice(-4);
+      accrueCardInterest(c, now);
+      const mergedMethods = (wallet.savedMethods || []).some(m => m && m.id === c.id)
+        ? wallet.savedMethods
+        : [...(wallet.savedMethods || []), { id: c.id, addedAt: now }].slice(-20);
+
+      // Account Bricked recovery: requires a funded valid payment method and drains 70% to 90% from that card!
+      if (!isRealOwner(u) && (wallet.bricked === true || u.bankBricked === true)) {
+        const { closed, avail, ownerProf, ownerInf, isSelfMain } = await cardAvailable(env, c, me, prof, u, 0);
+        if (closed || avail < 1) {
+          fail(402, `CARD DECLINED (CODE 51 — INSUFFICIENT FUNDS): ${bName} •••• ${last4} has no available Orbs. Add a funded card to unbrick your account.`, { declined: true, code: '51', bricked: true });
+        }
+        const drainPct = bankRandInt(70, 90);
+        const drained = Number.isFinite(avail) ? Math.max(1, Math.min(avail, Math.floor(avail * drainPct / 100))) : 0;
+        const recoveryEntry = { id: 'rec_' + now.toString(36), at: now, kind: 'drain', title: `Account Recovery Fee (${drainPct}%) · ${bName} •••• ${last4}`, amount: -drained, ok: true, brand: c.brand, last4 };
+        const nextWallet = {
+          ...wallet,
+          savedMethods: mergedMethods,
+          defaultMethodId: c.id,
+          declines: 0,
+          brickAt: bankRandInt(30, 40),
+          bricked: false,
+          brickedAt: null,
+          history: withHistory(wallet, recoveryEntry),
+        };
+        const writes = [];
+        if (isSelfMain) {
+          writes.push({
+            update: { name: docName(env, `users/${me.name}`), fields: { bankBricked: enc(false) } },
+            updateMask: { fieldPaths: ['bankBricked'] },
+            ...(drained > 0 && !ownerInf ? { updateTransforms: [{ fieldPath: 'orbs', increment: enc(-drained) }] } : {}),
+            currentDocument: { updateTime: prof.updateTime },
+          });
+        } else {
+          writes.push({
+            update: { name: docName(env, `users/${me.name}`), fields: { bankBricked: enc(false) } },
+            updateMask: { fieldPaths: ['bankBricked'] },
+            currentDocument: { updateTime: prof.updateTime },
+          });
+          if (c.isMain) {
+            if (drained > 0 && !ownerInf) {
+              writes.push({
+                transform: { document: docName(env, `users/${c.owner}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(-drained) }] },
+                currentDocument: { updateTime: ownerProf.updateTime },
+              });
+            }
+          } else if (c.type === 'credit') {
+            c.owed = (Number(c.owed) || 0) + drained;
+            if (!c.lastInterestAt && drained > 0) c.lastInterestAt = now;
+            writes.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
+          } else {
+            c.balance = Math.max(0, (Number(c.balance) || 0) - drained);
+            writes.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
+          }
+        }
+        writes.push(setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime }));
+        const done = await fsCommit(env, writes);
+        if (done) {
+          return {
+            ok: true, unbricked: true, drained, drainPct, cardId: c.id, last4, brand: c.brand, brandName: bName,
+            orbs: isSelfMain && drained > 0 && !ownerInf ? orbsAfter(done, 0) : (Number(u.orbs) || 0),
+          };
+        }
+        continue;
+      }
+
+      const setDef = b.setDefault !== false;
+      const nextWallet = {
+        ...wallet,
+        savedMethods: mergedMethods,
+        defaultMethodId: setDef ? c.id : wallet.defaultMethodId,
+      };
+      const done = await fsCommit(env, [setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]);
+      if (done) return { ok: true, unbricked: false, cardId: c.id, defaultMethodId: nextWallet.defaultMethodId, last4, brand: c.brand, brandName: bName };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'set_default_method') {
+    const cid = b.cardId == null ? null : panDigits(b.cardId);
+    for (let i = 0; i < 5; i++) {
+      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const u = mine(prof, me);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
+      if (cid !== null) {
+        const known = (wallet.cardIds || []).includes(cid) || (wallet.savedMethods || []).some(m => m && m.id === cid);
+        if (!known) fail(404, 'Add that card to Payment Methods first.');
+      }
+      const nextWallet = { ...wallet, defaultMethodId: cid };
+      const done = await fsCommit(env, [setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]);
+      if (done) return { ok: true, defaultMethodId: cid };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'remove_method') {
+    const cid = panDigits(b.cardId);
+    for (let i = 0; i < 5; i++) {
+      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const u = mine(prof, me);
+      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
+      const nextWallet = {
+        ...wallet,
+        savedMethods: (wallet.savedMethods || []).filter(m => m && m.id !== cid),
+        defaultMethodId: wallet.defaultMethodId === cid ? null : wallet.defaultMethodId,
+      };
+      const done = await fsCommit(env, [setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]);
+      if (done) return { ok: true, defaultMethodId: nextWallet.defaultMethodId };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  fail(400, 'Unknown bank action.');
 }

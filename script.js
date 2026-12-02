@@ -1738,6 +1738,18 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.80', date: '2026-12-02', title: 'Frixion Bank, Gift Cards & Credit/Debit Cards',
+    notes: [
+      'Added Frixion Bank to the Home sidebar and moved Casino directly below Games.',
+      'Your existing Orbs balance now appears as an undeletable Frixion Bank Main Debit Card.',
+      'Create realistic front-and-back Debit Cards, Credit Cards, and Gift Cards across 6 brands: Frixion Bank, Vanilla Gift, Master Bait, Equinox (black & white), Bank of Goonity, and Orb Express.',
+      'Anyone who has a card\'s 16-digit number and 3-digit CVV security code can spend from it or save it as a Payment Method — and non-main cards can be transferred to other users.',
+      'Credit cards charge +5% compound interest per real-life day on unpaid balances until paid off.',
+      'Add a default Payment Method in Bank or Settings > Payment Methods for one-click Auto-Pay, or turn Auto-Pay off to enter a card manually at checkout.',
+      'Too many declined card payments (30-40+) will brick your account — blocking purchases, games, earning Orbs, Casino gambling, and DMs — until you add a valid funded payment method (which drains 70%-90% of that card to restore your account).',
+      '3 new easter eggs to find (111 total).',
+    ],
+  },
   { v: '4.79', date: '2026-12-01', title: 'Instant Loading, Scroll-Up Chat History & Custom Ping Sounds',
     notes: [
       'Instant Frixion loading: Cached sessions sign in right away while security checks run in parallel, sidebars paint from cache before background lists finish, duplicate initial database reads on connect are gone, and Shop/Emoji catalogs load in the background without slowing down startup.',
@@ -5628,6 +5640,7 @@ $('logout-btn').onclick = async () => {
   // Orbs a game just paid go out first (sent as this account, so they can't land on the next one)
   await Promise.race([flushEarn(), new Promise(r => setTimeout(r, 3000))]);
   cleanupAllListeners();
+  if (typeof bankResetOnLogout === 'function') bankResetOnLogout();
   setSession(null);
   await auth.signOut().catch(() => {});
   stopGameEngines();
@@ -5978,6 +5991,7 @@ function initAppForUser() {
     }
     syncGameState(myProfile);
     if (typeof casinoProfileChanged === 'function') casinoProfileChanged();   // the Casino's balance and games left (casino.js)
+    if (typeof bankProfileChanged === 'function') bankProfileChanged();       // Frixion Bank cards & brick banner (bank.js)
     scheduleLoanCheck();   // a loan of yours coming due (v4.64)
     if (myProfile.orbs === 0 && myProfile.infOrbs !== true && typeof eggFindOnce === 'function') eggFindOnce('equilibrium');   // exactly 0 Orbs (v4.66)
     showSecurityNotice();   // someone signed in to this account with a one-time password (v4.66)
@@ -6090,6 +6104,7 @@ function initAppForUser() {
     if (myProfile && myProfile.equippedPing) startCatalog('pings', subscribeCustomPings);
   }, 400);
   if (!OVERLAY_WINDOW) {
+    setTimeout(() => { if (myUid === bootUid && typeof bankSyncOnLogin === 'function') bankSyncOnLogin(); }, 350);
     setTimeout(() => { if (myUid === bootUid) ensureEggsLoaded(); }, 1000);
     setTimeout(() => { if (myUid === bootUid) subscribeBookmarks(); }, 1200);
   }
@@ -6699,6 +6714,7 @@ function hideMainPageViews() {
   $('shop-view').classList.add('hidden');
   $('casino-view').classList.add('hidden');
   if (typeof casinoLeave === 'function') casinoLeave();   // the Casino (casino.js) stops its timers
+  $('bank-view').classList.add('hidden');
 }
 
 function showHomeView() {
@@ -6762,6 +6778,7 @@ function openHomeMainView(which) {
   else if (which === 'codes') { currentView = 'codes'; $('chat-header-title').textContent = 'Codes'; $('codes-view').classList.remove('hidden'); }
   else if (which === 'shop') { currentView = 'shop'; $('chat-header-title').textContent = 'Shop'; $('shop-view').classList.remove('hidden'); openShop(); }
   else if (which === 'casino') { currentView = 'casino'; $('chat-header-title').textContent = 'Casino'; $('casino-view').classList.remove('hidden'); if (typeof openCasino === 'function') openCasino(); }
+  else if (which === 'bank') { currentView = 'bank'; $('chat-header-title').textContent = 'Bank'; $('bank-view').classList.remove('hidden'); if (typeof openBank === 'function') openBank(); }
   setMobilePane('chat');
   if (typeof ssSyncServerWatch === 'function') ssSyncServerWatch(null);
   renderDMRows();
@@ -8076,7 +8093,7 @@ const BANNER_PICTURE_PRICE = 5000;
 const BANNER_PIC_URL = new RegExp('^https://res\\.cloudinary\\.com/' + CLOUDINARY_CLOUD_NAME + '/image/upload/[A-Za-z0-9_./,-]{1,300}\\.(png|jpe?g|webp|gif|avif)$', 'i');
 function bannerImageUrl(p) { return p && typeof p.bannerImage === 'string' && BANNER_PIC_URL.test(p.bannerImage) && !p.bannerImage.includes('..') ? p.bannerImage : ''; }
 $('banner-image-btn').onclick = () => {
-  if (!hasOrbsFor(BANNER_PICTURE_PRICE)) { toast(`A banner picture costs ${fmtOrbs(BANNER_PICTURE_PRICE)} Orbs.`, 'error'); return; }
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('buy a banner picture')) return;
   $('banner-image-file').click();
 };
 $('banner-image-file').onchange = e => {
@@ -8092,12 +8109,14 @@ $('banner-image-file').onchange = e => {
         toast('Uploading your banner...');
         await flushEarn();
         const url = await uploadImageToCloudinary(await shrinkImage(file, 3 * 1024 * 1024));
-        const r = await orbsCall('banner', { url });
+        const r = typeof bankWithPayment === 'function'
+          ? await bankWithPayment('Banner Picture', BANNER_PICTURE_PRICE, pay => orbsCall('banner', { url, ...pay }))
+          : await orbsCall('banner', { url });
         myProfile.bannerImage = r.bannerImage;
         if (r.orbs != null) myProfile.orbs = r.orbs;
         toast('Banner picture set.');
         openProfileModal(myUid);
-      } catch (err) { toast(err.message || 'Could not set the picture.', 'error'); }
+      } catch (err) { if (!err.cancelled) toast(err.message || 'Could not set the picture.', 'error'); }
     },
   });
 };
@@ -8158,20 +8177,22 @@ function openOrbGiftModal(username) {
   setTimeout(() => $('orb-gift-amount').focus(), 50);
 }
 $('orb-gift-send').onclick = async () => {
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('gift Orbs')) return;
   const amount = Math.floor(Number($('orb-gift-amount').value)), to = orbGiftTo;
   if (!to) return;
   if (!(amount >= 1)) { toast('Gift at least 1 Orb.'); return; }
-  if (!hasOrbsFor(amount)) { toast('You don\'t have that many Orbs.', 'error'); return; }
   $('orb-gift-send').disabled = true;
   try {
-    const r = await orbsCall('loan', { action: 'gift', to, amount, note: $('orb-gift-note').value });
+    const r = typeof bankWithPayment === 'function'
+      ? await bankWithPayment(`Gift ${fmtOrbs(amount)} Orbs`, amount, pay => orbsCall('loan', { action: 'gift', to, amount, note: $('orb-gift-note').value, ...pay }))
+      : await orbsCall('loan', { action: 'gift', to, amount, note: $('orb-gift-note').value });
     if (r.orbs != null && !hasInfiniteOrbs(myProfile)) myProfile.orbs = r.orbs;
     myProfile.loanWith = [...new Set([...(myProfile.loanWith || []), to])];
     settleOrbs();
     closeModal('orb-gift-modal');
     toast(`Sent ${fmtOrbs(amount)} Orbs to ${displayNameOf(profileCache[to] || { username: to })}.`);
     if (amount === 67) eggFind('sixseven');   // (an easter egg)
-  } catch (e) { toast(e.message || 'Could not send the Orbs.', 'error'); }
+  } catch (e) { if (!e.cancelled) toast(e.message || 'Could not send the Orbs.', 'error'); }
   finally { $('orb-gift-send').disabled = false; }
 };
 // Someone gifted you Orbs (giftIn on your profile, which the server writes with the gift): said once per gift on each
@@ -13317,6 +13338,7 @@ function formatPingCooldown(ms) {
 
 async function sendMessage() {
   const input = $('composer-input');
+  if ((currentView === 'dm' || currentView === 'groupdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
   const sendChannel = currentView === 'channel' ? currentChannelObj() : null;
   if (sendChannel && currentServerData && !hasChannelPerm(sendChannel, currentServerData, myUid, 'sendMessages')) {
     toast('You do not have permission to send messages in this channel.');
@@ -15625,6 +15647,7 @@ const YOU_ICONS = {
   codes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.500 5.500l-3 13"/></svg>',
   privacy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z"/></svg>',
   casino: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Zm1.500 4a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM8.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Z"/></svg>',
+  bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/></svg>',
   egg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5C8.5 2.5 5 9.2 5 14.2a7 7 0 0 0 14 0C19 9.2 15.5 2.5 12 2.5Z"/></svg>',
 };
 function renderMobileYou() {
@@ -15649,10 +15672,10 @@ function renderMobileYou() {
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('shop', 'Shop', 'shop')}${page('casino', 'Casino', 'casino')}${page('quests', 'Games', 'activity')}${page('codes', 'Codes', 'codes')}</div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('casino', 'Casino', 'casino')}${page('codes', 'Codes', 'codes')}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
-    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
+    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
     <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}</div>
     <div class="myou-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
@@ -15719,6 +15742,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     document.querySelectorAll('.settings-pane').forEach(p => p.classList.add('hidden'));
     $(item.dataset.pane).classList.remove('hidden');
     if (item.dataset.pane === 'pane-updates') renderUpdates();
+    if (item.dataset.pane === 'pane-payments' && typeof renderPaymentSettings === 'function') renderPaymentSettings();
     if (item.dataset.pane === 'pane-quickopen') renderQuickOpen();
     if (item.dataset.pane === 'pane-eggguide') renderEggGuide();
     if (item.dataset.pane === 'pane-activity') populateRpc();
@@ -15758,6 +15782,7 @@ function populateSettings() {
   });
 
   $('orb-balance-amt').textContent = orbsLabel(myProfile);
+  if (typeof renderPaymentSettings === 'function') renderPaymentSettings();
   $('premium-action-area').innerHTML = buildPremiumActionHTML();
   wirePremiumActionButtons('premium-action-area');
 
@@ -15850,6 +15875,7 @@ async function buyPremiumCode(days, gift) {
   } finally { premiumPurchaseBusy = false; }
 }
 async function subscribeToPremium() {
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('buy Frixion Premium')) return;
   const days = Math.round(PREMIUM_DURATION_MS / 86400000);
   try {
     const code = await buyPremiumCode(days);
@@ -15862,6 +15888,7 @@ async function subscribeToPremium() {
 }
 
 async function giftPremiumTo(recipientUsername) {
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('gift Frixion Premium')) return;
   await flushEarn();
   const fresh = (await db.collection('users').doc(myUid).get()).data();
   if ((fresh.orbs || 0) < PREMIUM_COST_ORBS) { toast(`You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.`); return; }
@@ -15897,6 +15924,7 @@ async function giftPremiumTo(recipientUsername) {
 // ever pay out once, even if the button is pressed twice or two people try the same code at the same moment (v4.57: a
 // page can't add Orbs or Premium time to itself).
 async function redeemCode() {
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('redeem codes')) return;
   const code = ($('redeem-code-input').value || '').trim().toUpperCase();
   const btn = $('redeem-code-btn');
   $('redeem-code-error').textContent = '';
@@ -16582,9 +16610,9 @@ function updateBuyEntireShopBtn() {
 }
 function promptBuyEntireShop() {
   if (!myProfile || shopBuying) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   const { count, total } = shopUnownedSummary();
   if (!count) { toast('You already own the entire Shop!'); return; }
-  if (!hasOrbsFor(total)) { toast(`Buying the entire Shop costs ${fmtOrbs(total)} Orbs. You don't have enough.`, 'error'); return; }
   const body = hasInfiniteOrbs(myProfile)
     ? `Buy all ${count.toLocaleString()} remaining items across EVERY category in the Shop? Nothing gets equipped.`
     : `Buy all ${count.toLocaleString()} remaining items across EVERY category in the Shop for ${fmtOrbs(total)} Orbs (${total.toLocaleString()} Orbs)? Nothing gets equipped.`;
@@ -16592,11 +16620,15 @@ function promptBuyEntireShop() {
 }
 async function buyEntireShop() {
   if (shopBuying) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   shopBuying = true;
   try {
     await flushEarn();
     if (myProfile && platformRank(myProfile) >= 2) await syncShopPrices();
-    const r = await orbsCall('buyshop', {});
+    const { total } = shopUnownedSummary();
+    const r = typeof bankWithPayment === 'function'
+      ? await bankWithPayment('Buy Entire Shop', total, pay => orbsCall('buyshop', pay))
+      : await orbsCall('buyshop', {});
     Object.entries(r.added || {}).forEach(([field, ids]) => {
       myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])];
     });
@@ -16604,7 +16636,7 @@ async function buyEntireShop() {
     toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${fmtOrbs(r.total)} Orbs!`);
     checkAllBadges();
     refreshOpenShopPanes();
-  } catch (e) { toast(e.message || 'Could not buy the entire Shop.', 'error'); }
+  } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy the entire Shop.', 'error'); }
   finally { shopBuying = false; }
 }
 if ($('shop-buy-entire-btn')) $('shop-buy-entire-btn').onclick = promptBuyEntireShop;
@@ -16811,9 +16843,9 @@ function buyAllBtn(key, items) {
 function wireBuyAll(wrap) {
   wrap.querySelectorAll('[data-buyall]').forEach(b => {
     b.onclick = () => {
+      if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
       const key = b.dataset.buyall, def = SHOP_CATEGORY_DEFS[key], ids = b.dataset.ids.split(',').filter(Boolean);
       const total = ids.reduce((s, id) => s + (Number((def.catalog.find(i => i.id === id) || {}).price) || 0), 0);
-      if (!hasOrbsFor(total)) { toast(`That's ${fmtOrbs(total)} Orbs. You don't have enough.`, 'error'); return; }
       confirmAction({ title: 'Buy All', body: `Buy all ${ids.length} for ${fmtOrbs(total)} Orbs? Nothing gets equipped.`, confirmLabel: 'Buy All', danger: false, onConfirm: () => buyAllShopItems(key, ids) });
     };
   });
@@ -16822,16 +16854,20 @@ function checkAllBadges() { if (myProfile && SHOP_BADGES.every(b => (myProfile.o
 async function buyAllShopItems(key, ids) {
   const def = SHOP_CATEGORY_DEFS[key];
   if (shopBuying) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   shopBuying = true;
   try {
     await flushEarn();
-    const r = await orbsCall('buyall', { cat: key, ids });
+    const total = ids.reduce((s, id) => s + (Number((def.catalog.find(i => i.id === id) || {}).price) || 0), 0);
+    const r = typeof bankWithPayment === 'function'
+      ? await bankWithPayment(`Buy All ${def.label}`, total, pay => orbsCall('buyall', { cat: key, ids, ...pay }))
+      : await orbsCall('buyall', { cat: key, ids });
     myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
     if (r.orbs != null) myProfile.orbs = r.orbs;
     toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs.`);
     refreshOpenShopPanes();
     if (key === 'badges') checkAllBadges();
-  } catch (e) { toast(e.message || 'Could not buy them.', 'error'); }
+  } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy them.', 'error'); }
   finally { shopBuying = false; }
 }
 
@@ -16848,19 +16884,19 @@ async function buyShopItem(key, id) {
   const def = SHOP_CATEGORY_DEFS[key];
   const item = def && def.catalog.find(i => i.id === id);
   if (!item || shopBuying) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   if (item.disabled) { toast('That item is not available right now.', 'error'); return; }
   if ((myProfile[def.ownedField] || []).includes(id)) { toast('You already own this.'); return; }
-  if (!hasOrbsFor(item.price)) { toast('Not enough Orbs. Play games to earn more.'); return; }
   shopBuying = true;
   try {
     await flushEarn();   // Orbs a game just paid count too
-    // The first purchase of a track with a cutscene plays it, so hold the music back until it ends.
     const cuts = itemCutscenes(item);
     const showCut = cuts.length && !epilepsyMode();   // Epilepsy mode: not played automatically (it can be replayed from the Shop)
+    // The server (functions/api/admin/buy) charges the selected card or Auto-Pay card and adds it to owned* without auto-equipping.
+    const r = typeof bankWithPayment === 'function'
+      ? await bankWithPayment(`Buy ${item.name}`, Number(item.price) || 0, pay => orbsCall('buy', { cat: key, id, ...pay }))
+      : await orbsCall('buy', { cat: key, id });
     if (showCut) cutsceneActive = true;
-    // The server (functions/api/admin/buy) charges the database's price and adds it to owned* without auto-equipping
-    // (v4.57: a page can't add items or Orbs to itself).
-    const r = await orbsCall('buy', { cat: key, id });
     // The server adds it to owned*, and this page only hears about it when the profile next comes in, so the Shop
     // would still show the price (v4.64 fix): note ownership here straight away without auto-equipping it.
     myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), id])];
@@ -16876,7 +16912,7 @@ async function buyShopItem(key, id) {
       if (musicAudio && myProfile && myProfile.equippedMusic) musicAudio.play().catch(() => {});
       else musicSync((myProfile && myProfile.equippedMusic) || null);
     }
-  } catch (e) { cutsceneActive = false; toast(e.message || 'Purchase failed.', 'error'); }
+  } catch (e) { cutsceneActive = false; if (!e.cancelled) toast(e.message || 'Purchase failed.', 'error'); }
   finally { shopBuying = false; }
 }
 
@@ -19761,7 +19797,18 @@ async function orbsCall(route, body) {
   try { r = await fetch(`${ADMIN_API}/${route}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token, ...body }) }); }
   catch (e) { throw Object.assign(new Error('Could not reach Frixion. Check your connection and try again.'), { offline: true }); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'Something went wrong.'), { status: r.status });
+  if (!r.ok || j.error) {
+    const err = Object.assign(new Error(j.error || 'Something went wrong.'), {
+      status: r.status,
+      declined: !!j.declined,
+      bricked: !!j.bricked,
+      needCard: !!j.needCard,
+      code: j.code || '',
+      declines: j.declines,
+    });
+    if (typeof bankHandleApiError === 'function') bankHandleApiError(err);
+    throw err;
+  }
   return j;
 }
 // Orbs still on their way to the server count in the balance games show.
@@ -19775,6 +19822,7 @@ function settleOrbs() {
 }
 // What games pay is gathered for a moment and sent together, so a game that pays often makes one request.
 function queueEarn(n) {
+  if (typeof isAccountBricked === 'function' && isAccountBricked()) return;
   if (earnFor !== myUid) { earnQueued = 0; earnFor = myUid; }
   earnQueued += n;
   if (auth.currentUser) auth.currentUser.getIdToken().then(t => { lastIdToken = t; }).catch(() => {});
@@ -19790,6 +19838,7 @@ function flushEarn() {
 async function sendEarn() {
   const n = earnQueued, who = earnFor;
   if (!n || !who || who !== myUid) { earnQueued = 0; return; }
+  if (typeof isAccountBricked === 'function' && isAccountBricked()) { earnQueued = 0; return; }
   earnQueued = 0; earnSending += n;
   try {
     const res = await orbsCall('earn', { n });
@@ -23056,6 +23105,7 @@ function ensureGameWindow() {
 function openGame(id) {
   const game = GAME_TILES.find(g => g.id === id);
   if (!game || !myUid) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
   ensureGameWindow();
   gameBotSet(false);
   GAME_CLEANUPS().forEach(fn => fn());
@@ -24055,7 +24105,11 @@ function mountGameHubs() {
         `<span class="fg-ic">${g.ic}</span></span><span class="fg-name">${g.title}</span></button>`).join('') + '</div>';
     root.onclick = e => {
       const feature = e.target.closest('.fg-feature');
-      if (feature) { if (feature.dataset.sac) openSac(); else openOcrng(); return; }
+      if (feature) {
+        if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
+        if (feature.dataset.sac) openSac(); else openOcrng();
+        return;
+      }
       const tile = e.target.closest('.fg-tile');
       if (tile) openGame(tile.dataset.game);
     };
@@ -24089,6 +24143,7 @@ function setGameApi() {
 let ocrngOpenGen = 0, ocrngPending = false;
 function openOcrng() {
   if (!myUid || !myProfile) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('play Overcontrol RNG')) return;
   setGameApi();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
@@ -24261,6 +24316,10 @@ const EGGS = [
   { id: 'lightspeed', t: 'e', name: 'Lightspeed', how: 'Type "lightspeed" anywhere.', hint: 'As fast as Frixion loads now. One word.' },
   { id: 'timetravel', t: 'e', name: 'Time Traveler', how: 'Scroll to the top of a chat to load older messages.', hint: 'Scroll up in a busy chat to dig into the past.' },
   { id: 'customping', t: 'e', name: 'My Own Ringtone', how: 'Preview or equip a ping sound in Shop > Pings.', hint: 'Try out a ping sound in the Shop.' },
+  // v4.80 (Frixion Bank, Gift Cards & Credit/Debit Cards)
+  { id: 'plastic', t: 'e', name: 'Fresh Plastic', how: 'Flip any card in Frixion Bank to inspect its back & CVV security code.', hint: 'Turn over one of your cards in the Bank.' },
+  { id: 'giftcard', t: 'e', name: 'Thought That Counts', how: 'Issue a Frixion Gift Card in Frixion Bank.', hint: 'Generate a gift card in the Bank.' },
+  { id: 'bankrupt', t: 'm', name: 'Insufficient Funds', how: 'Get any card declined at checkout.', hint: 'Try paying with a card that cannot cover the bill.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -24545,6 +24604,9 @@ function eggEffect(id, first) {
     case 'lightspeed': eggToast('Lightspeed', 'Zero waiting, instant Frixion.'); return;
     case 'timetravel': eggToast('Time Traveler', 'Digging through old messages.'); return;
     case 'customping': eggToast('My Own Ringtone', 'Custom ping loud and clear.'); return;
+    case 'plastic': eggToast('Fresh Plastic', 'Always keep that 3-digit CVV secret.'); return;
+    case 'giftcard': eggToast('Thought That Counts', 'Ready to share or redeem.'); return;
+    case 'bankrupt': eggToast('Card Declined', 'Maybe check your balance next time.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -24676,6 +24738,7 @@ const EGG_GROUPS = [
   ['AutoMod, Forwarding, Bookmarks & #100 (v4.77)', ['centurion', 'savedforlater', 'passiton']],
   ['The Great Shop Rush, Closing DMs & Gradient Frames (v4.78)', ['shoprush', 'cleandms', 'prismframe']],
   ['Instant Loading & Custom Pings (v4.79)', ['lightspeed', 'timetravel', 'customping']],
+  ['Frixion Bank (v4.80)', ['plastic', 'giftcard', 'bankrupt']],
   ['Last', ['lastegg']],
 ];
 function renderEggGuide() {
@@ -24699,7 +24762,7 @@ function renderEggGuide() {
 // ============================================================
 const QO_MAX = 30;
 const QO_KINDS = [
-  { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'casino', label: 'Casino' }, { k: 'codes', label: 'Codes' },
+  { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'codes', label: 'Codes' },
   { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' },
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
   { k: 'server', label: 'A server', pick: true }, { k: 'game', label: 'A game', pick: true },
@@ -24837,7 +24900,7 @@ function qoOpen(x) {
   const gone = () => toast('That isn\'t there any more. Change the shortcut in Settings > Quick Open.', 'error');
   if (x.t === 'settings') { openSettings(); return; }
   if (x.t === 'panel') { if (isAdmin || isOwner) openAdminEntry(); else gone(); return; }
-  if (['friends', 'shop', 'casino', 'codes', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
+  if (['friends', 'shop', 'casino', 'bank', 'codes', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
   if (x.t === 'dm') {
     const d = (window.__myDMs || []).find(c => c.id === x.id);
     if (!d) { gone(); return; }
@@ -26977,6 +27040,7 @@ function renderForwardTargets() {
   });
 }
 async function sendForwardedMessage(target, fwd, note) {
+  if ((target.kind === 'dm' || target.kind === 'gdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return false;
   if (isSiteMuted()) { toast(siteMuteText(), 'error'); return false; }
   const cleanNote = note ? applyMessageFilter(note.slice(0, 400)) : '';
   const combinedCheck = [cleanNote, fwd.text || ''].filter(Boolean).join(' ');

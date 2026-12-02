@@ -5875,3 +5875,237 @@ body.is-mobile .shop-filter-select { flex: 1 1 130px; min-width: 0; }
     animation: none !important;
   }
 }
+
+/* ============================================================
+   FRIXION BANK, REALISTIC CARDS, PAYMENT METHODS & BRICKED BAR
+   ============================================================ */
+.bank-bricked-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 10px 16px; background: linear-gradient(90deg, #5c1015, #7f1d1d 55%, #450a0a);
+  color: #fef2f2; border-bottom: 1px solid rgba(254, 202, 202, .25); font-size: 13px; flex-shrink: 0;
+}
+.bank-bricked-bar.hidden { display: none !important; }
+.bbb-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; line-height: 1.35; }
+.bbb-copy b { letter-spacing: .6px; background: rgba(0, 0, 0, .38); padding: 2px 8px; border-radius: 5px; font-size: 11px; color: #fecaca; }
+.bbb-fix-btn {
+  flex-shrink: 0; border: 0; border-radius: 7px; padding: 7px 14px; font-weight: 700; font-size: 12px;
+  background: #fef2f2; color: #7f1d1d; cursor: pointer;
+}
+.bbb-fix-btn:hover { background: #ffffff; }
+
+#bank-view { overflow-y: auto; }
+.bank-wrap { max-width: 1040px; margin: 0 auto; padding: 22px 24px 48px; }
+.bank-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 18px 22px; border-radius: 14px; margin-bottom: 16px;
+  background: linear-gradient(135deg, rgba(24, 30, 56, .9), rgba(14, 18, 34, .95));
+  border: 1px solid rgba(255, 255, 255, .09);
+}
+.bank-kicker { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .9px; color: var(--accent); margin-bottom: 4px; }
+.bank-hero h2 { margin: 0; font-size: 22px; }
+.bank-hero-sub { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
+.bank-orb-chip { font-size: 14px; padding: 7px 14px; }
+
+.bank-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; border-bottom: 1px solid rgba(255, 255, 255, .08); padding-bottom: 10px; }
+.bank-tab {
+  border: 1px solid rgba(255, 255, 255, .1); background: var(--bg-secondary); color: var(--text-normal);
+  border-radius: 8px; padding: 8px 15px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.bank-tab:hover { background: var(--bg-modifier-hover); }
+.bank-tab.on { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+
+.bank-sec-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .7px; color: var(--text-muted); margin: 14px 0 10px; }
+.bank-subcopy { font-size: 13px; color: var(--text-muted); margin: 0 0 12px; line-height: 1.45; }
+.bank-empty { padding: 18px; border-radius: 10px; background: var(--bg-secondary); color: var(--text-muted); font-size: 13px; text-align: center; }
+
+.bank-alert-danger, .bank-alert-warn, .bank-alert-neutral {
+  padding: 12px 14px; border-radius: 10px; font-size: 13px; line-height: 1.45; margin-bottom: 14px;
+}
+.bank-alert-danger { background: rgba(237, 66, 69, .14); border: 1px solid rgba(237, 66, 69, .45); color: #fecaca; }
+.bank-alert-warn { background: rgba(240, 178, 50, .14); border: 1px solid rgba(240, 178, 50, .4); color: #fde68a; }
+.bank-alert-neutral { background: var(--bg-secondary); border: 1px solid rgba(255, 255, 255, .08); color: var(--text-normal); }
+
+.bank-main-wrap { max-width: 440px; margin-bottom: 20px; }
+.bank-cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+.bank-card-item {
+  background: var(--bg-secondary); border: 1px solid rgba(255, 255, 255, .08); border-radius: 14px;
+  padding: 14px; display: flex; flex-direction: column; gap: 10px;
+}
+.bank-card-item.is-main-item { border-color: rgba(88, 101, 242, .4); box-shadow: 0 10px 28px rgba(0, 0, 0, .28); }
+
+/* 3D Realistic ISO/IEC 7810 ID-1 Card (1.586:1 ratio) */
+.bank-card-scene { perspective: 1150px; width: 100%; max-width: 390px; aspect-ratio: 1.586 / 1; min-height: 196px; margin: 0 auto; }
+.bank-card {
+  position: relative; width: 100%; height: 100%; border-radius: 15px;
+  transform-style: preserve-3d; transition: transform .55s cubic-bezier(.22, .85, .3, 1);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .24);
+}
+.bank-card.is-flipped { transform: rotateY(180deg); }
+.bc-face {
+  position: absolute; inset: 0; border-radius: 15px; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .18); user-select: none;
+}
+.bc-back { transform: rotateY(180deg); padding: 10px 0 12px; }
+.bc-gloss {
+  position: absolute; inset: -40% -20% auto auto; width: 220px; height: 220px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, .14), transparent 70%); pointer-events: none;
+}
+
+/* Brand Finishes */
+.brand-frixion-bank .bc-face {
+  background: radial-gradient(circle at 85% 18%, rgba(88, 101, 242, .45), transparent 48%), linear-gradient(135deg, #0b1126 0%, #172554 52%, #0e1630 100%);
+  color: #f8fafc;
+}
+.brand-vanilla-gift .bc-face {
+  background: radial-gradient(circle at 82% 20%, rgba(255, 255, 255, .85), transparent 50%), linear-gradient(135deg, #fbf7ee 0%, #ece0c8 55%, #d6c39c 100%);
+  color: #1c1917; border-color: rgba(161, 128, 60, .45);
+}
+.brand-master-bait .bc-face {
+  background: repeating-linear-gradient(45deg, rgba(255, 255, 255, .02) 0 4px, transparent 4px 10px), linear-gradient(135deg, #131622 0%, #24293d 55%, #0e1018 100%);
+  color: #f3f4f6;
+}
+.brand-equinox .bc-face {
+  background: linear-gradient(122deg, #050505 0%, #050505 68%, #f4f4f5 68.25%, #ffffff 100%);
+  color: #ffffff; border: 1.5px solid #ffffff;
+}
+.brand-equinox .bc-back { background: #080808; color: #ffffff; }
+.brand-equinox .bc-top-right, .brand-equinox .bc-network, .brand-equinox .bc-live-bal {
+  background: #000000; color: #ffffff; padding: 2px 7px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .45);
+}
+.brand-equinox .bc-pan { text-shadow: 0 1px 4px rgba(0, 0, 0, .95), 0 0 2px rgba(0, 0, 0, .95); }
+.brand-equinox .bc-type-pill { background: #ffffff; color: #000000; border-color: #000000; }
+.brand-goonity .bc-face {
+  background: radial-gradient(circle at 18% 85%, rgba(240, 199, 94, .18), transparent 45%), linear-gradient(135deg, #2d0914 0%, #64152c 54%, #23060f 100%);
+  color: #fef3c7; border-color: rgba(240, 199, 94, .4);
+}
+.brand-orb-express .bc-face {
+  background: radial-gradient(circle at 80% 25%, rgba(94, 234, 212, .24), transparent 46%), linear-gradient(135deg, #062520 0%, #0d584b 54%, #051c18 100%);
+  color: #ecfdf5; border-color: rgba(153, 246, 228, .35);
+}
+
+.bc-front-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.bc-brand-wrap { display: flex; flex-direction: column; min-width: 0; }
+.bc-brand-name { font-size: 16px; font-weight: 800; letter-spacing: .5px; line-height: 1.1; }
+.bc-brand-sub { font-size: 9px; font-weight: 700; letter-spacing: 1px; opacity: .72; margin-top: 2px; text-transform: uppercase; }
+.bc-top-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.bc-type-pill {
+  font-size: 9px; font-weight: 800; letter-spacing: .8px; padding: 2px 7px; border-radius: 99px;
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .25);
+}
+.brand-vanilla-gift .bc-type-pill { background: rgba(28, 25, 23, .1); border-color: rgba(28, 25, 23, .28); }
+.bc-nfc { width: 19px; height: 19px; opacity: .82; }
+
+.bc-mid { display: flex; justify-content: space-between; align-items: center; }
+.bc-chip { width: 42px; height: 31px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35)); }
+.bc-live-bal { font-size: 12px; font-weight: 700; opacity: .92; font-variant-numeric: tabular-nums; }
+
+.bc-pan-block { display: flex; flex-direction: column; gap: 2px; }
+.bc-pan {
+  font-family: 'Consolas', 'Courier New', monospace; font-size: 17.5px; font-weight: 700; letter-spacing: 2px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .45); white-space: nowrap;
+}
+.brand-vanilla-gift .bc-pan { text-shadow: 0 1px 0 rgba(255, 255, 255, .75); }
+.bc-pan-meta { display: flex; align-items: center; gap: 26px; font-size: 10px; }
+.bc-bin { font-family: 'Consolas', monospace; font-size: 10px; opacity: .7; }
+.bc-valid { display: inline-flex; align-items: center; gap: 5px; font-family: 'Consolas', monospace; }
+.bc-valid small { font-size: 6.5px; line-height: 1; opacity: .72; font-family: inherit; }
+.bc-valid b { font-size: 11px; }
+
+.bc-front-bot { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.bc-holder { font-family: 'Consolas', monospace; font-size: 12.5px; font-weight: 700; letter-spacing: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-network-wrap { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.bc-emblem { width: 38px; height: 24px; flex-shrink: 0; }
+.bc-network { font-size: 9px; font-weight: 800; letter-spacing: .9px; opacity: .8; }
+
+.bc-fineprint { padding: 0 14px; font-size: 7px; letter-spacing: .45px; opacity: .72; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bc-magstripe { height: 34px; width: 100%; background: linear-gradient(180deg, #050507, #17171c 55%, #050507); margin: 4px 0; }
+.bc-sig-row { display: flex; align-items: stretch; gap: 6px; padding: 0 14px; }
+.bc-sig-strip {
+  flex: 1; height: 26px; border-radius: 3px; display: flex; align-items: center; padding: 0 8px;
+  background: repeating-linear-gradient(-45deg, #f3f4f6 0 4px, #e2e8f0 4px 8px);
+  color: #475569; font-size: 7px; font-weight: 700; letter-spacing: .6px; overflow: hidden;
+}
+.bc-cvv-box {
+  min-width: 60px; height: 26px; border-radius: 3px; background: #ffffff; color: #0f172a;
+  display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; border: 1px solid rgba(0, 0, 0, .2);
+}
+.bc-cvv-box span { font-size: 7px; font-weight: 800; opacity: .65; }
+.bc-cvv-box b { font-family: 'Consolas', monospace; font-size: 13px; letter-spacing: 1px; }
+.bc-legal { padding: 4px 14px 0; font-size: 8px; line-height: 1.3; opacity: .78; display: flex; flex-direction: column; gap: 3px; }
+.bc-back-bot { padding: 0 14px; display: flex; justify-content: space-between; align-items: center; }
+
+.bci-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); }
+.bci-badges { display: flex; gap: 5px; flex-wrap: wrap; }
+.bci-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 99px; background: rgba(255, 255, 255, .08); color: var(--text-normal); }
+.bci-badge.is-def { background: rgba(35, 165, 90, .2); color: #86efac; }
+.bci-badge.is-lock { background: rgba(88, 101, 242, .22); color: #c7d2fe; }
+.bc-int-warn { color: #fca5a5; }
+.bc-int-ok { color: var(--text-muted); }
+.bci-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.bc-drawer {
+  margin-top: 4px; padding: 10px; border-radius: 9px; background: rgba(0, 0, 0, .25);
+  border: 1px solid rgba(255, 255, 255, .1);
+}
+.bc-drawer-title { font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--text-normal); }
+.bc-drawer-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.bc-drawer-row .fld-input { flex: 1; min-width: 140px; }
+
+.bank-create-grid { display: grid; grid-template-columns: minmax(280px, 390px) 1fr; gap: 24px; align-items: start; }
+.bcp-actions { margin-top: 10px; text-align: center; }
+.bank-note-box { margin-top: 12px; padding: 10px 12px; border-radius: 9px; background: var(--bg-secondary); font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+.bank-type-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.bank-type-pill {
+  border: 1px solid rgba(255, 255, 255, .12); background: var(--bg-secondary); color: var(--text-normal);
+  border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.bank-type-pill.on { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.bank-brand-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.bank-brand-pick {
+  display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, .1); background: var(--bg-secondary); color: var(--text-normal);
+  font-size: 12px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.bank-brand-pick:hover { background: var(--bg-modifier-hover); }
+.bank-brand-pick.on { border-color: var(--accent); background: rgba(88, 101, 242, .18); }
+
+.bank-redeem-box { max-width: 460px; background: var(--bg-secondary); border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; padding: 18px; }
+.pm-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.pm-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 11px 14px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid rgba(255, 255, 255, .08);
+}
+.pm-row.is-def { border-color: rgba(35, 165, 90, .45); }
+.pm-title { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pm-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.pm-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.pm-add-box { padding: 14px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid rgba(255, 255, 255, .08); }
+.pm-add-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pm-add-row .fld-input { flex: 1; min-width: 180px; }
+.pm-add-row .pm-cvv { flex: 0 0 82px; min-width: 82px; }
+.ps-foot { margin-top: 14px; }
+
+.bh-list { display: flex; flex-direction: column; gap: 6px; }
+.bh-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 9px 12px; border-radius: 8px; background: var(--bg-secondary); font-size: 12.5px;
+}
+.bh-row.is-dec { border-left: 3px solid #ed4245; }
+.bh-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; font-size: 12px; }
+.bh-amt.pos { color: #4ade80; font-weight: 700; }
+.bh-amt.neg { color: #f87171; font-weight: 700; }
+.bh-time { color: var(--text-muted); font-size: 11px; }
+
+.cpay-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.cpay-qlabel { width: 100%; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted); }
+.cpay-save-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-normal); margin: 10px 0 8px; cursor: pointer; }
+.cpay-box .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+@media (max-width: 780px) {
+  .bank-wrap { padding: 14px 12px 36px; }
+  .bank-create-grid { grid-template-columns: 1fr; }
+  .bank-brand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bc-pan { font-size: 15px; letter-spacing: 1.4px; }
+  .bank-bricked-bar { flex-direction: column; align-items: flex-start; }
+}

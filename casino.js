@@ -34,14 +34,23 @@ const balance = () => (infinite() ? Infinity : typeof myProfile !== 'undefined' 
 
 // ---------- talking to the server ----------
 async function call(game, action, body) {
-  try {
-    const j = await orbsCall('casino', Object.assign({ game, action }, body || {}));
+  const send = pay => orbsCall('casino', Object.assign({ game, action }, body || {}, pay || {}));
+  const apply = j => {
     if (j.orbs != null && typeof myProfile !== 'undefined' && myProfile) myProfile.orbs = j.orbs;
     if (j.fair && game !== 'fair') rememberBet(game, body, j);
     if (body && Number(body.bet) >= 1e6 && typeof eggFind === 'function') eggFind('bigbet');   // (an easter egg: a million on one game)
     showTop();
     return j;
+  };
+  try {
+    return apply(await send());
   } catch (x) {
+    if (x && x.needCard && typeof bankWithPayment === 'function') {
+      const label = `Casino · ${GAME_BY_ID[game] ? GAME_BY_ID[game].name : game}`;
+      const amt = Number(body && (body.bet || (Array.isArray(body.bets) ? body.bets.reduce((s, r) => s + (Number(r.a) || 0), 0) : 0))) || 0;
+      try { return apply(await bankWithPayment(label, amt, send)); }
+      catch (x2) { if (!x2.cancelled) toast(x2.message || 'Something went wrong.', 'error'); throw x2; }
+    }
     toast(x.message || 'Something went wrong.', 'error');
     throw x;
   }
@@ -344,9 +353,9 @@ function wireBet(id, onChange) {
 }
 // the bet as a whole number of Orbs, or null (and a note) when it can't be bet
 function readBet(id, need) {
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return null;
   const box = el('cz-bet'), v = Number(box && box.value);
   if (!Number.isInteger(v) || v < BET_MIN || v > BET_MAX) { toast('Bets start at 10 Orbs.', 'error'); return null; }
-  if ((need || v) > balance()) { toast('You don\'t have enough Orbs for that.', 'error'); return null; }
   if (gamesLeft() <= 0) { toast('That\'s all 200 casino games for today. More after midnight UTC.', 'error'); return null; }
   store.set('bet_' + id, v);
   return v;
@@ -862,8 +871,7 @@ function cases() {
   odds();
   el('cz-go').onclick = async () => {
     if (busyNow) return;
-    const c = CASES[box];
-    if (c.price > balance()) { toast('You don\'t have enough Orbs for that.', 'error'); return; }
+    if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return;
     if (gamesLeft() <= 0) { toast('That\'s all 200 casino games for today. More after midnight UTC.', 'error'); return; }
     const mine = live;
     setBusy(true, ['cz-go']); clearResult();
@@ -942,7 +950,6 @@ function roulette() {
   const add = (k, v) => {
     if (spinning) return;
     if (total() + v > BET_MAX) { toast('The table takes up to 10,000 Orbs a spin.'); return; }
-    if (total() + v > balance()) { toast('You don\'t have enough Orbs for that.'); return; }
     bets[k] = (bets[k] || 0) + v; history.push([k, v]);
     document.querySelectorAll('.cz-rt .hit').forEach(x => x.classList.remove('hit'));
     paint();
@@ -974,24 +981,21 @@ function roulette() {
   el('cz-rt-clear').onclick = () => { if (!spinning) { bets = {}; history.length = 0; paint(); } };
   el('cz-rt-again').onclick = () => {
     if (spinning || !lastBets) return;
-    const sum = Object.values(lastBets).reduce((s, a) => s + a, 0);
-    if (sum > balance()) { toast('You don\'t have enough Orbs for that.'); return; }
     bets = Object.assign({}, lastBets); history.length = 0; paint();
   };
   el('cz-rt-x2').onclick = () => {
     if (spinning || !total()) return;
     if (total() * 2 > BET_MAX) { toast('The table takes up to 10,000 Orbs a spin.'); return; }
-    if (total() * 2 > balance()) { toast('You don\'t have enough Orbs for that.'); return; }
     Object.keys(bets).forEach(k => { bets[k] *= 2; }); history.length = 0; paint();
   };
   paint();
   paintRouletteRecent();
   el('cz-go').onclick = async () => {
     if (spinning) return;
+    if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return;
     const sum = total();
     if (!sum) { toast('Put some chips on the table first.'); return; }
     if (sum < BET_MIN) { toast('Put at least 10 Orbs on the table.'); return; }
-    if (sum > balance()) { toast('You don\'t have enough Orbs for that.', 'error'); return; }
     if (gamesLeft() <= 0) { toast('That\'s all 200 casino games for today. More after midnight UTC.', 'error'); return; }
     const mine = live, list = Object.entries(bets).map(([k, a]) => (k.startsWith('n:') ? { t: 'n', n: Number(k.slice(2)), a } : { t: k, a }));
     spinning = true; busyNow = true; setBusy(true, ['cz-go']); clearResult();
@@ -1428,7 +1432,7 @@ function blackjack() {
     el('cz-bj-moves').classList.toggle('hidden', !going);
     el('cz-bet').disabled = going;
     document.querySelectorAll('[data-cz-bet]').forEach(b => { b.disabled = going; });
-    el('cz-bj-double').disabled = !j.canDouble || bet > balance();
+    el('cz-bj-double').disabled = !j.canDouble;
   };
   const finish = j => {
     show(j, true);
@@ -1450,7 +1454,7 @@ function blackjack() {
   el('cz-go').onclick = () => { const b = readBet('blackjack'); if (b == null) return; bet = b; clearResult(); act('start', { bet: b }); };
   el('cz-bj-hit').onclick = () => act('hit');
   el('cz-bj-stand').onclick = () => act('stand');
-  el('cz-bj-double').onclick = () => { if (bet > balance()) { toast('You don\'t have enough Orbs to double.', 'error'); return; } act('double'); };
+  el('cz-bj-double').onclick = () => { if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return; act('double'); };
   wireBet('blackjack');
   const o = casinoRec().open;
   if (o && o.g === 'blackjack') {
@@ -1633,7 +1637,7 @@ function mega() {
   };
   el('cz-go').onclick = async () => {
     if (busyNow) return;
-    if (balance() < 1000) { toast('You don\'t have enough Orbs for that.', 'error'); return; }
+    if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return;
     busyNow = true;
     try {
       const j = await call('mega', 'buy');
@@ -1653,6 +1657,7 @@ function egg(id) { try { if (typeof eggFind === 'function') eggFind(id); } catch
 // ---------- opening and leaving ----------
 const OPENERS = { crash, mines, towers, cross, hilo, blackjack, roulette, dice, limbo, coinflip, rps, upgrader, plinko, slots, keno, cases, mega };
 function openGame(id) {
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return;
   if (!OPENERS[id]) { lobby(); return; }
   busyNow = false;
   clearInterval(megaTimer);
