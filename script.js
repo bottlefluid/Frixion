@@ -135,27 +135,37 @@ const SUPABASE_KEY = USING_EMULATORS ? 'local-publishable-key' : 'sb_publishable
 // Supabase only counts a Firebase sign-in as signed in when its token says role: 'authenticated', which only the server
 // can put on (functions/api/admin/claims). A sign-in without it asks once, before its first request (every request
 // waits for that); every token after that has it. If asking fails, the next try waits 30 seconds.
-let roleClaimAsk = null, roleClaimFailedAt = 0;
+let roleClaimAsk = null, roleClaimFailedAt = 0, sbTokenCache = null;
 async function supabaseToken() {
   const user = auth.currentUser;
-  if (!user) return null;
+  if (!user) { sbTokenCache = null; return null; }
+  if (sbTokenCache && sbTokenCache.uid === user.uid && Date.now() < sbTokenCache.exp - 120000) return sbTokenCache.token;
   const t = await user.getIdTokenResult();
-  if (t.claims.role === 'authenticated' || Date.now() - roleClaimFailedAt < 30000) return t.token;
+  if (t.claims.role === 'authenticated') {
+    sbTokenCache = { uid: user.uid, token: t.token, exp: Date.parse(t.expirationTime) || (Date.now() + 3000000) };
+    return t.token;
+  }
+  if (Date.now() - roleClaimFailedAt < 30000) return t.token;
   if (!roleClaimAsk) {
     roleClaimAsk = (async () => {
       const r = await fetch(`${ADMIN_API}/claims`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: t.token }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'claims ' + r.status);
+      sbTokenCache = null;
       await user.getIdToken(true);
     })().catch(e => { roleClaimFailedAt = Date.now(); console.warn('Could not finish signing in to the database:', e.message); })
       .finally(() => { roleClaimAsk = null; });
   }
   await roleClaimAsk;
-  return user.getIdToken();
+  const fresh = await user.getIdTokenResult();
+  if (fresh.claims.role === 'authenticated') {
+    sbTokenCache = { uid: user.uid, token: fresh.token, exp: Date.parse(fresh.expirationTime) || (Date.now() + 3000000) };
+  }
+  return fresh.token;
 }
 const sbClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { accessToken: supabaseToken });
 // Live updates carry the sign-in's token too: supabase-js gets the new one as soon as it changes (signing in or out,
 // Firebase's hourly refresh) instead of at its next heartbeat, 25 seconds later.
-auth.onIdTokenChanged(() => { sbClient.realtime.setAuth().catch(() => {}); });
+auth.onIdTokenChanged(() => { sbTokenCache = null; sbClient.realtime.setAuth().catch(() => {}); });
 // (v4.64's copy on this device is fdb's now: it keeps accounts and profiles between visits for logging in when the
 // database is out for the day, and answers get({ source: 'cache' }))
 const db = createFdb(sbClient);
@@ -1694,7 +1704,7 @@ const UPDATES = [
     notes: [
       'Instant Frixion loading: Cached sessions sign in right away while security checks run in parallel, sidebars paint from cache before background lists finish, duplicate initial database reads on connect are gone, and Shop/Emoji catalogs load in the background without slowing down startup.',
       'Instant DMs, Group Chats & Servers with scroll-up history: Conversations now open immediately with their newest 25 messages (or 0ms from memory when switching back), load 30 older messages at a time when you scroll up, fill avatars in without blocking text, and show a Retry button instead of spinning forever on slow connections.',
-      'Custom ping sounds (Settings > Accessibility): Upload your own audio file (MP3, WAV, OGG, M4A, AAC, FLAC or WEBM) for DM and @mention pings, test it right in Settings, or reset to default — saved to your account across devices.',
+      'Custom ping sounds (Settings > Notifications): Upload your own audio file (MP3, WAV, OGG, M4A, AAC, FLAC or WEBM) for DM and @mention pings, test it right in Settings, or reset to default — saved to your account across devices.',
       'Shop & command cluster since v4.78: Buying a Shop item no longer auto-equips it over what you are wearing (click Equip whenever you want it on), added "Buy Entire Shop" to buy every remaining Shop item in one click, and added /ping <message> to notify through Do Not Disturb (5-minute cooldown; no cooldown for the Owner).',
       'Other polish: Lifted message character cap for Co-Owners and added subtle pop-up animations on cards and menus.',
       '3 new easter eggs. That makes 108.',
@@ -11269,10 +11279,11 @@ function onMessagesUpdate(msgs) {
 }
 
 // ---------- message paging & cache (v4.79) ----------
-// Opens with the newest MSG_INITIAL messages immediately (or 0ms from in-memory cache), keeping a small live window
-// and fetching MSG_LOAD_MORE older messages incrementally when scrolling to the top.
-const MSG_INITIAL = 25;
-const MSG_LOAD_MORE = 30;
+// Opens with the newest MSG_INITIAL messages immediately (or 0ms from in-memory cache), keeps a small live window,
+// and silently prefetches MSG_LOAD_MORE older messages in the background so scrolling up prepends a full scrollback in 0ms.
+const MSG_INITIAL = 40;
+const MSG_LOAD_MORE = 120;
+const MSG_SCROLL_TRIGGER_PX = 1400;
 const CHAT_CACHE_MAX = 40;
 const chatMsgCache = new Map();
 const serverChannelsCache = new Map();
@@ -11286,7 +11297,16 @@ let msgHasMore = true;
 let msgForceBottom = true;
 let msgListenToken = 0;
 let msgWatchdog = null;
+let msgPrefetch = null;        // { path, items, hasMoreAfter } ready to prepend in 0ms
+let msgPrefetchPromise = null; // { path, promise } in-flight background fetch
+let msgPrefetchTimer = null;
+let lastMsgScrollTop = 0;
 
+function clearMsgPrefetch() {
+  if (msgPrefetchTimer) { clearTimeout(msgPrefetchTimer); msgPrefetchTimer = null; }
+  msgPrefetch = null;
+  msgPrefetchPromise = null;
+}
 function mergeChatMsgs(older, live) {
   const byId = new Map();
   for (const m of older) if (m && m.id) byId.set(m.id, m);
@@ -11301,7 +11321,9 @@ function mergeChatMsgs(older, live) {
 function saveChatCache(path) {
   if (!path) return;
   if (chatMsgCache.has(path)) chatMsgCache.delete(path);
-  chatMsgCache.set(path, { live: msgLive.slice(), older: msgOlder.slice(), hasMore: msgHasMore, updatedAt: Date.now() });
+  const prefetched = (msgPrefetch && msgPrefetch.path === path && msgPrefetch.items.length)
+    ? { items: msgPrefetch.items.slice(), hasMoreAfter: !!msgPrefetch.hasMoreAfter } : null;
+  chatMsgCache.set(path, { live: msgLive.slice(), older: msgOlder.slice(), hasMore: msgHasMore, prefetched, updatedAt: Date.now() });
   while (chatMsgCache.size > CHAT_CACHE_MAX) {
     const oldestKey = chatMsgCache.keys().next().value;
     chatMsgCache.delete(oldestKey);
@@ -11322,22 +11344,28 @@ function listenToMessages(coll, onSnap) {
   const samePath = !!(msgListen && msgListen.path === coll.path);
   if (msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
   if (unsub.messages) unsub.messages();
+  clearMsgPrefetch();
   msgKeepFromBottom = null;
   msgLoadingOlder = false;
-  if (!samePath) msgForceBottom = true;
+  if (!samePath) { msgForceBottom = true; lastMsgScrollTop = 0; }
   msgListen = { coll, onSnap, path: coll.path };
 
   const cached = chatMsgCache.get(coll.path);
+  const cachedOldestLiveTs = cached && cached.live.length ? (timeValue(cached.live[0] && cached.live[0].createdAt) || 0) : 0;
   if (cached) {
     msgLive = cached.live.slice();
     msgOlder = cached.older.slice();
     msgHasMore = !!cached.hasMore;
+    if (cached.prefetched && cached.prefetched.items && cached.prefetched.items.length) {
+      msgPrefetch = { path: coll.path, items: cached.prefetched.items.slice(), hasMoreAfter: !!cached.prefetched.hasMoreAfter };
+    }
     cancelMsgLoading();
     onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
   } else {
     msgLive = [];
     msgOlder = [];
     msgHasMore = true;
+    lastRawMessages = [];
   }
 
   let first = true;
@@ -11349,20 +11377,30 @@ function listenToMessages(coll, onSnap) {
     const nextLive = [];
     snap.forEach(d => nextLive.push({ id: d.id, ...d.data() }));
     // If new live messages push older ones out of the live window, retain those in msgOlder instead of losing scrollback.
-    if (!wasFirst && msgLive.length >= MSG_INITIAL && nextLive.length >= MSG_INITIAL) {
+    if (msgLive.length >= MSG_INITIAL && nextLive.length >= MSG_INITIAL) {
       const nextIds = new Set(nextLive.map(x => x.id));
       const oldestLiveT = timeValue(nextLive[0] && nextLive[0].createdAt) || Infinity;
       const olderMap = new Map(msgOlder.map(x => [x.id, x]));
+      let pushedOut = false;
       msgLive.forEach(oldItem => {
         const t = timeValue(oldItem && oldItem.createdAt);
-        if (!nextIds.has(oldItem.id) && t > 0 && t < oldestLiveT) olderMap.set(oldItem.id, oldItem);
+        if (oldItem && oldItem.id && !nextIds.has(oldItem.id) && t > 0 && t < oldestLiveT) {
+          if (!wasFirst || msgOlder.length > 0) olderMap.set(oldItem.id, oldItem);
+          pushedOut = true;
+        }
       });
-      msgOlder = [...olderMap.values()];
+      if (!wasFirst || msgOlder.length > 0) msgOlder = [...olderMap.values()];
+      else if (pushedOut) msgPrefetch = null;
+    }
+    if (wasFirst && cachedOldestLiveTs && msgOlder.length === 0) {
+      const freshOldestTs = nextLive.length ? (timeValue(nextLive[0] && nextLive[0].createdAt) || 0) : 0;
+      if (freshOldestTs > cachedOldestLiveTs) msgPrefetch = null;
     }
     msgLive = nextLive;
     if (wasFirst && msgOlder.length === 0 && nextLive.length < MSG_INITIAL) msgHasMore = false;
     saveChatCache(coll.path);
     onSnap(snap, wasFirst, mergeChatMsgs(msgOlder, msgLive));
+    if (wasFirst && hasOlderMessages() && !(msgPrefetch && msgPrefetch.path === coll.path)) scheduleOlderPrefetch(80);
   }, err => {
     if (tok !== msgListenToken) return;
     if (msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
@@ -11381,6 +11419,7 @@ function listenToMessages(coll, onSnap) {
         if (msgLive.length < MSG_INITIAL) msgHasMore = false;
         saveChatCache(coll.path);
         onSnap({ docChanges: () => [], forEach: fn => snap.forEach(fn) }, true, mergeChatMsgs(msgOlder, msgLive));
+        if (hasOlderMessages() && !(msgPrefetch && msgPrefetch.path === coll.path)) scheduleOlderPrefetch(80);
       } catch (e) {
         if (tok === msgListenToken && !msgLive.length && !msgOlder.length) renderMsgErrorRetry(coll, onSnap);
       }
@@ -11388,63 +11427,148 @@ function listenToMessages(coll, onSnap) {
   }
 }
 function hasOlderMessages() { return !!msgListen && !!unsub.messages && msgHasMore && (msgLive.length + msgOlder.length) > 0; }
-async function loadOlderMessages(batchSize) {
-  if (!hasOlderMessages() || msgLoadingOlder) return false;
+function oldestLoadedTimestamp() {
   const current = mergeChatMsgs(msgOlder, msgLive);
-  let oldestTs = null;
   for (const m of current) {
     const t = timeValue(m && m.createdAt);
-    if (t > 0) { oldestTs = db.Timestamp.fromMillis(t); break; }
+    if (t > 0) return db.Timestamp.fromMillis(t);
   }
-  if (!oldestTs) { msgHasMore = false; saveChatCache(msgListen && msgListen.path); return false; }
-
+  return null;
+}
+function warmProfilesForMsgs(list) {
+  if (!Array.isArray(list) || !list.length || typeof getProfile !== 'function') return;
+  const uids = [...new Set(list.flatMap(m => [m.uid, m.replyTo && m.replyTo.uid, ...(m.targets || [])]).filter(Boolean))];
+  const missing = uids.filter(u => !profileCache[u] && !String(u).startsWith('discord:') && !String(u).startsWith('webhook:'));
+  if (missing.length) Promise.allSettled(missing.map(u => getProfile(u)));
+}
+function scheduleOlderPrefetch(delayMs = 80) {
+  if (msgPrefetchTimer) { clearTimeout(msgPrefetchTimer); msgPrefetchTimer = null; }
+  if (!hasOlderMessages() || !msgListen) return;
+  if (msgPrefetch && msgPrefetch.path === msgListen.path) return;
+  if (msgPrefetchPromise && msgPrefetchPromise.path === msgListen.path) return;
   const tok = msgListenToken;
+  msgPrefetchTimer = setTimeout(() => {
+    msgPrefetchTimer = null;
+    prefetchOlderMessages(tok, MSG_LOAD_MORE);
+  }, delayMs);
+}
+function prefetchOlderMessages(tok, batchSize) {
+  if (tok !== msgListenToken || !hasOlderMessages() || !msgListen) return Promise.resolve(null);
+  const path = msgListen.path;
+  if (msgPrefetch && msgPrefetch.path === path && msgPrefetch.items.length) return Promise.resolve(msgPrefetch);
+  if (msgPrefetchPromise && msgPrefetchPromise.path === path) return msgPrefetchPromise.promise;
+  const oldestTs = oldestLoadedTimestamp();
+  if (!oldestTs) { msgHasMore = false; saveChatCache(path); return Promise.resolve(null); }
+
   const coll = msgListen.coll;
+  const n = Math.max(MSG_LOAD_MORE, batchSize || 0);
+  const p = (async () => {
+    try {
+      const snap = await coll.where('createdAt', '<', oldestTs).orderBy('createdAt', 'desc').limit(n).get();
+      if (tok !== msgListenToken) return null;
+      const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() })).reverse();
+      const hasMoreAfter = fetched.length >= n;
+      const seen = new Set([...msgOlder.map(m => m.id), ...msgLive.map(m => m.id)]);
+      const freshOlder = fetched.filter(m => !seen.has(m.id));
+      if (!freshOlder.length) {
+        msgHasMore = false;
+        saveChatCache(path);
+        const bar = $('messages') && $('messages').querySelector('.msg-load-more');
+        if (bar) bar.remove();
+        return null;
+      }
+      msgPrefetch = { path, items: freshOlder, hasMoreAfter };
+      saveChatCache(path);
+      warmProfilesForMsgs(freshOlder);
+      return msgPrefetch;
+    } catch (e) {
+      return null;
+    } finally {
+      if (msgPrefetchPromise && msgPrefetchPromise.promise === p) msgPrefetchPromise = null;
+    }
+  })();
+  msgPrefetchPromise = { path, promise: p };
+  p.then(ready => {
+    const w = $('messages');
+    if (ready && tok === msgListenToken && !searchActive && !msgLoadingOlder && w) {
+      const atBottom = (w.scrollHeight - w.scrollTop - w.clientHeight) < 80;
+      if (!atBottom && w.scrollTop < 300) loadOlderMessages();
+    }
+  });
+  return p;
+}
+function consumePrefetchedOlder(path, onSnap) {
+  if (!msgPrefetch || msgPrefetch.path !== path || !msgPrefetch.items.length) return false;
+  const ready = msgPrefetch;
+  msgPrefetch = null;
+  const wrap = $('messages');
+  const prevDist = wrap ? (wrap.scrollHeight - wrap.scrollTop) : 0;
+  const prevCount = lastRawMessages.length;
+  const seen = new Set([...msgOlder.map(m => m.id), ...msgLive.map(m => m.id)]);
+  const freshOlder = ready.items.filter(m => m && m.id && !seen.has(m.id));
+  msgHasMore = !!ready.hasMoreAfter;
+  if (!freshOlder.length) {
+    saveChatCache(path);
+    if (!hasOlderMessages()) {
+      const bar = wrap && wrap.querySelector('.msg-load-more');
+      if (bar) bar.remove();
+      return false;
+    }
+    scheduleOlderPrefetch(20);
+    return false;
+  }
+  msgOlder = freshOlder.concat(msgOlder);
+  saveChatCache(path);
+  msgKeepFromBottom = { dist: prevDist, count: prevCount };
+  const merged = mergeChatMsgs(msgOlder, msgLive);
+  onSnap({ docChanges: () => [], forEach: fn => merged.forEach(fn) }, true, merged);
+  if (typeof eggFindOnce === 'function') eggFindOnce('timetravel');
+  if (hasOlderMessages()) scheduleOlderPrefetch(60);
+  return true;
+}
+async function loadOlderMessages(batchSize) {
+  if (!hasOlderMessages() || msgLoadingOlder) return false;
+  const tok = msgListenToken;
   const path = msgListen.path;
   const onSnap = msgListen.onSnap;
+  if (msgPrefetch && msgPrefetch.path === path && msgPrefetch.items.length) {
+    return consumePrefetchedOlder(path, onSnap);
+  }
+  if (msgPrefetchTimer) { clearTimeout(msgPrefetchTimer); msgPrefetchTimer = null; }
   const n = Math.max(MSG_LOAD_MORE, batchSize || 0);
   const wrap = $('messages');
-  const prevDist = wrap.scrollHeight - wrap.scrollTop;
-  const prevCount = lastRawMessages.length;
 
   msgLoadingOlder = true;
-  const hintEl = wrap.querySelector('.msg-load-more');
+  const hintEl = wrap && wrap.querySelector('.msg-load-more');
   if (hintEl) { hintEl.classList.remove('is-hint'); hintEl.textContent = 'Loading older messages...'; }
 
-  try {
-    const snap = await coll.where('createdAt', '<', oldestTs).orderBy('createdAt', 'desc').limit(n).get();
-    if (tok !== msgListenToken) return false;
-    const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() })).reverse();
-    if (fetched.length < n) msgHasMore = false;
-    const seen = new Set([...msgOlder.map(m => m.id), ...msgLive.map(m => m.id)]);
-    const freshOlder = fetched.filter(m => !seen.has(m.id));
-    msgLoadingOlder = false;
-    if (freshOlder.length) {
-      msgOlder = freshOlder.concat(msgOlder);
-      saveChatCache(path);
-      msgKeepFromBottom = { dist: prevDist, count: prevCount };
-      const merged = mergeChatMsgs(msgOlder, msgLive);
-      onSnap({ docChanges: () => [], forEach: fn => merged.forEach(fn) }, true, merged);
-      if (typeof eggFindOnce === 'function') eggFindOnce('timetravel');
-      return true;
-    }
-    saveChatCache(path);
-    const bar = wrap.querySelector('.msg-load-more');
-    if (bar) bar.remove();
-    return false;
-  } catch (e) {
-    if (tok === msgListenToken) {
-      msgLoadingOlder = false;
-      const bar = wrap.querySelector('.msg-load-more');
-      if (bar) {
-        if (hasOlderMessages()) { bar.classList.add('is-hint'); bar.textContent = 'Scroll up to load older messages'; }
-        else bar.remove();
-      }
-    }
-    return false;
+  const pending = (msgPrefetchPromise && msgPrefetchPromise.path === path)
+    ? msgPrefetchPromise.promise
+    : prefetchOlderMessages(tok, n);
+  await pending;
+  if (tok !== msgListenToken) return false;
+  msgLoadingOlder = false;
+  if (msgPrefetch && msgPrefetch.path === path && msgPrefetch.items.length) {
+    return consumePrefetchedOlder(path, onSnap);
   }
+  const bar = wrap && wrap.querySelector('.msg-load-more');
+  if (bar) {
+    if (hasOlderMessages()) { bar.classList.add('is-hint'); bar.textContent = 'Scroll up to load older messages'; }
+    else bar.remove();
+  }
+  return false;
 }
-$('messages').addEventListener('scroll', () => { if (!searchActive && $('messages').scrollTop < 180) loadOlderMessages(); }, { passive: true });
+$('messages').addEventListener('scroll', () => {
+  const w = $('messages');
+  const st = w.scrollTop;
+  const scrollingUp = st < lastMsgScrollTop - 2;
+  lastMsgScrollTop = st;
+  if (searchActive || !scrollingUp) return;
+  const atBottom = (w.scrollHeight - st - w.clientHeight) < 40;
+  if (atBottom && st > 120) return;
+  const threshold = Math.min(MSG_SCROLL_TRIGGER_PX, Math.max(240, Math.round((w.scrollHeight - w.clientHeight) * 0.45)));
+  if (st < threshold) loadOlderMessages();
+}, { passive: true });
 
 // Pinned messages can be older than the loaded window, so they are fetched on their own.
 async function refreshPinnedList() {
@@ -12212,6 +12336,7 @@ async function renderMessages(rawMsgs) {
   const uids = [...new Set(msgs.flatMap(m => [m.uid, m.replyTo && m.replyTo.uid, ...(m.targets || [])]).filter(Boolean))];
   const missingProfiles = uids.filter(u => !profileCache[u] && !String(u).startsWith('discord:') && !String(u).startsWith('webhook:'));
   const wrap = $('messages');
+  const prevTop = wrap.scrollTop;
   const wasAtBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80;
   wrap.innerHTML = '';
   msgMediaUsed = new Set();
@@ -12236,7 +12361,10 @@ async function renderMessages(rawMsgs) {
     return;
   }
 
-  let lastUid = null, lastMillis = 0, lastDay = null, groupEl = null, blockedRun = null;
+  let lastUid = null, lastMillis = 0, lastDay = null, groupEl = null, groupBody = null, blockedRun = null;
+  const inChannel = currentView === 'channel' && !!currentServerData;
+  const canManageChannelMsgs = inChannel && hasServerPerm(currentServerData, myUid, 'manageMessages');
+  const roleColors = new Map();
   const frag = document.createDocumentFragment();
   if (!searching && msgs.length) {
     if (msgLoadingOlder) {
@@ -12280,13 +12408,13 @@ async function renderMessages(rawMsgs) {
       const ids = blockedRun.ids.slice(), n = ids.length;
       blockedRun.el.innerHTML = `<span class="blocked-msgs-text">${n} blocked message${n === 1 ? '' : 's'}</span><button type="button" class="blocked-msgs-show">Show message${n === 1 ? '' : 's'}</button>`;
       blockedRun.el.querySelector('button').onclick = () => { ids.forEach(id => revealedBlocked.add(id)); renderMessages(lastRawMessages); };
-      lastUid = null; groupEl = null;
+      lastUid = null; groupEl = null; groupBody = null;
       return;
     }
     blockedRun = null;
     if (m.system) {
       frag.appendChild(buildSystemMessageEl(m));
-      lastUid = null; groupEl = null;
+      lastUid = null; groupEl = null; groupBody = null;
       return;
     }
     const p = profileCache[m.uid] || { username: m.username || 'Unknown User', avatarColor: '#5865f2' };
@@ -12299,25 +12427,28 @@ async function renderMessages(rawMsgs) {
     // In a server channel, Manage Messages (and the owner) can delete
     // anyone's message, not just their own — everywhere else (DMs, group
     // DMs) it stays author-only, since there's no role system there.
-    const canDelete = m.uid === myUid ||
-      (currentView === 'channel' && currentServerData && hasServerPerm(currentServerData, myUid, 'manageMessages'));
+    const canDelete = m.uid === myUid || canManageChannelMsgs;
 
-    if (sameGroup && groupEl) {
-      groupEl.querySelector('.msg-body').appendChild(buildMessageLineEl(m, canDelete));
+    if (sameGroup && groupBody) {
+      groupBody.appendChild(buildMessageLineEl(m, canDelete));
     } else {
       groupEl = document.createElement('div');
       groupEl.className = 'msg-group';
       groupEl.dataset.uid = m.uid;
-      const body = document.createElement('div');
-      body.className = 'msg-body';
+      groupBody = document.createElement('div');
+      groupBody.className = 'msg-body';
       const meta = document.createElement('div');
       meta.className = 'msg-meta';
-      const roleColor = (currentView === 'channel' && currentServerData) ? roleColorFor(currentServerData, m.uid) : null;
+      let roleColor = null;
+      if (inChannel) {
+        if (roleColors.has(m.uid)) roleColor = roleColors.get(m.uid);
+        else { roleColor = roleColorFor(currentServerData, m.uid); roleColors.set(m.uid, roleColor); }
+      }
       meta.innerHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p))))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
-      body.appendChild(meta);
-      body.appendChild(buildMessageLineEl(m, canDelete));
+      groupBody.appendChild(meta);
+      groupBody.appendChild(buildMessageLineEl(m, canDelete));
       groupEl.innerHTML = avatarHTML(40, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask);
-      groupEl.appendChild(body);
+      groupEl.appendChild(groupBody);
       frag.appendChild(groupEl);
     }
     lastUid = m.uid; lastMillis = millis;
@@ -12329,10 +12460,13 @@ async function renderMessages(rawMsgs) {
     wrap.scrollTop = wrap.scrollHeight - msgKeepFromBottom.dist;   // older messages arrived above: stay where you were
     msgKeepFromBottom = null;
     msgForceBottom = false;
-  } else if (!searching && (msgForceBottom || wasAtBottom || msgs.length <= MSG_INITIAL)) {
+  } else if (!searching && (msgForceBottom || wasAtBottom || (!prevTop && msgs.length <= MSG_INITIAL))) {
     wrap.scrollTop = wrap.scrollHeight;
     if (msgs.length) msgForceBottom = false;
+  } else if (!searching && prevTop > 0) {
+    wrap.scrollTop = prevTop;
   }
+  lastMsgScrollTop = wrap.scrollTop;
   if (missingProfiles.length) {
     Promise.allSettled(missingProfiles.map(u => getProfile(u))).then(() => {
       if (seq === messagesRenderSeq && (currentView === 'channel' || currentView === 'dm' || currentView === 'groupdm')) {
@@ -15881,7 +16015,7 @@ function syncLiquidGlassFromProfile(p) {
 }
 
 // ============================================================
-// ACCESSIBILITY — CUSTOM PING SOUND (request 103)
+// NOTIFICATIONS — CUSTOM PING SOUND (request 103)
 // Saved on the user's account doc (a11yPingSound / a11yPingSoundName) via Cloudinary upload so it follows them across
 // devices without affecting other accounts on the same browser.
 // ============================================================
@@ -23943,7 +24077,7 @@ const EGGS = [
   // v4.79 (Instant Loading, Scroll-Up History & Custom Pings)
   { id: 'lightspeed', t: 'e', name: 'Lightspeed', how: 'Type "lightspeed" anywhere.', hint: 'As fast as Frixion loads now. One word.' },
   { id: 'timetravel', t: 'e', name: 'Time Traveler', how: 'Scroll to the top of a chat to load older messages.', hint: 'Scroll up in a busy chat to dig into the past.' },
-  { id: 'customping', t: 'e', name: 'My Own Ringtone', how: 'Upload a custom ping sound in Settings > Accessibility and click Test.', hint: 'Give your own ping sound a test in Accessibility.' },
+  { id: 'customping', t: 'e', name: 'My Own Ringtone', how: 'Upload a custom ping sound in Settings > Notifications and click Test.', hint: 'Give your own ping sound a test in Notifications.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
