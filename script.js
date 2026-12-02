@@ -1690,6 +1690,15 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.79', date: '2026-12-01', title: 'Instant Loading, Scroll-Up Chat History & Custom Ping Sounds',
+    notes: [
+      'Instant Frixion loading: Cached sessions sign in right away while security checks run in parallel, sidebars paint from cache before background lists finish, duplicate initial database reads on connect are gone, and Shop/Emoji catalogs load in the background without slowing down startup.',
+      'Instant DMs, Group Chats & Servers with scroll-up history: Conversations now open immediately with their newest 25 messages (or 0ms from memory when switching back), load 30 older messages at a time when you scroll up, fill avatars in without blocking text, and show a Retry button instead of spinning forever on slow connections.',
+      'Custom ping sounds (Settings > Accessibility): Upload your own audio file (MP3, WAV, OGG, M4A, AAC, FLAC or WEBM) for DM and @mention pings, test it right in Settings, or reset to default — saved to your account across devices.',
+      'Shop & command cluster since v4.78: Buying a Shop item no longer auto-equips it over what you are wearing (click Equip whenever you want it on), added "Buy Entire Shop" to buy every remaining Shop item in one click, and added /ping <message> to notify through Do Not Disturb (5-minute cooldown; no cooldown for the Owner).',
+      'Other polish: Lifted message character cap for Co-Owners and added subtle pop-up animations on cards and menus.',
+      '3 new easter eggs. That makes 108.',
+    ] },
   { v: '4.78', date: '2026-11-27', title: 'The Great Shop Rush (4,000+ Items), Closing DMs & Gradient Profile Frames',
     notes: [
       'THE GREAT SHOP RUSH: Added 4,200+ brand-new Shop items across Themes, Nameplates, Profile Frames, Banners, Avatar Decorations, Profile Effects, and Badges — with instant search across the whole catalog, collection & sort filters, and fast page-by-page loading.',
@@ -3735,21 +3744,53 @@ function dayStr(ts) {
   const d = ts.toDate ? ts.toDate() : new Date(ts);
   return d.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' });
 }
+const profileInFlight = new Map();
+function refreshProfileBg(uid) {
+  if (!uid || profileInFlight.has(uid) || !myUid) return;
+  const p = (async () => {
+    try {
+      const snap = await db.collection('users').doc(uid).get();
+      if (!snap.exists || !myUid) return profileCache[uid];
+      const data = snap.data();
+      profileCache[uid] = data;
+      profileFetchedAt[uid] = Date.now();
+      if (!presenceListeners[uid] && uid !== myUid) subscribePresence(uid);
+      return data;
+    } catch (e) { return profileCache[uid]; }
+  })().finally(() => profileInFlight.delete(uid));
+  profileInFlight.set(uid, p);
+  return p;
+}
 async function getProfile(uid) {
   if (profileCache[uid]) return profileCache[uid];
   if (String(uid).startsWith('discord:')) return discordProfile({});   // someone on Discord (see DISCORD BRIDGE): no Frixion profile
   if (String(uid).startsWith('webhook:')) return webhookProfile({});   // a webhook (v4.69): no profile either
   try {
-    const snap = await db.collection('users').doc(uid).get();
-    const data = snap.exists ? snap.data() : { username: uid, avatarColor: '#5865f2', status: 'offline', premiumUntil: null };
-    profileCache[uid] = data;
-    profileFetchedAt[uid] = Date.now();
-    // their presence also says when their look changes, so a profile loaded once stays up to date (v4.58)
-    if (snap.exists && uid !== myUid && !presenceListeners[uid]) subscribePresence(uid);
-    return data;
-  } catch (e) {
-    return { username: uid, avatarColor: '#5865f2', status: 'offline', premiumUntil: null };
-  }
+    const saved = await db.collection('users').doc(uid).get({ source: 'cache' }).catch(() => null);
+    if (saved && saved.exists) {
+      const data = saved.data();
+      profileCache[uid] = data;
+      if (uid !== myUid && !presenceListeners[uid]) subscribePresence(uid);
+      if (!profileFetchedAt[uid] || Date.now() - profileFetchedAt[uid] > 300000) refreshProfileBg(uid);
+      return data;
+    }
+  } catch (e) {}
+  if (profileInFlight.has(uid)) return profileInFlight.get(uid);
+  const p = (async () => {
+    try {
+      const snap = await db.collection('users').doc(uid).get();
+      const data = snap.exists ? snap.data() : { username: uid, avatarColor: '#5865f2', status: 'offline', premiumUntil: null };
+      profileCache[uid] = data;
+      profileFetchedAt[uid] = Date.now();
+      // their presence also says when their look changes, so a profile loaded once stays up to date (v4.58)
+      if (snap.exists && uid !== myUid && !presenceListeners[uid]) subscribePresence(uid);
+      return data;
+    } catch (e) {
+      return { username: uid, avatarColor: '#5865f2', status: 'offline', premiumUntil: null };
+    }
+  })().finally(() => profileInFlight.delete(uid));
+  profileInFlight.set(uid, p);
+  return p;
 }
 
 // ============================================================
@@ -4756,13 +4797,14 @@ async function initDeviceBan() {
   myDeviceId = await ensureDeviceId();
   const ref = db.collection('devices').doc(myDeviceId), vm = vmCheck().vm;
   const fromEntry = d => setBans({ doc: d && d.banned ? d.banReason || 'No reason given' : '', vm: vm && !(d && d.vmAllowed) ? vmBanReason(vm) : '' });
-  let first = null;
-  try { const snap = await ref.get(); first = snap.exists ? snap.data() : null; } catch (e) {}   // can't reach the database: only a virtual machine is turned away then
-  fromEntry(first);
   if (deviceBanUnsub) deviceBanUnsub();
   deviceBanUnsub = ref.onSnapshot(snap => fromEntry(snap.exists ? snap.data() : null), () => {});
-  await initHardwareBan();
-  await Promise.race([checkIpBan(), new Promise(r => setTimeout(r, 3000))]);   // a slow answer doesn't hold the page up
+  const [snap] = await Promise.all([
+    ref.get().catch(() => null),   // can't reach the database: only a virtual machine is turned away then
+    initHardwareBan().catch(() => {}),
+    Promise.race([checkIpBan(), new Promise(r => setTimeout(r, 3000))]).catch(() => {}),
+  ]);
+  fromEntry(snap && snap.exists ? snap.data() : null);
   setInterval(checkIpBan, 10 * 60000);
 }
 // IP bans (v4.55): a page can't see its own network address, so functions/api/admin/ip checks it (bannedIps/<id>),
@@ -5150,20 +5192,32 @@ async function loadUserDevicesBlock(username) {
 }
 
 async function boot() {
-  // Who is signed in is worked out at the same time as the device check instead of after it.
+  // Run sign-in resolution and security ban checks concurrently; only block on ban check before auth on VM browsers.
   const userP = authReady();
-  try { await initDeviceBan(); } catch (e) { console.warn('device check failed', e); }
-  if (deviceBan.banned) {                                // the device ban screen is already covering everything
-    showAuthScreen();
-    // a virtual machine with a saved session: recorded under that account for the Owner, then signed out
-    if (banSources.vm) userP.then(async u => {
-      if (!u) return;
-      const acc = await db.collection('accounts').doc(u.uid).get().catch(() => null);
-      recordVmBan(acc && acc.exists ? acc.data().username : '');
-    });
-    return;
+  const vmNow = vmCheck().vm;
+  const banP = initDeviceBan().catch(e => console.warn('device check failed', e));
+  if (vmNow) {
+    await banP;
+    if (deviceBan.banned) {
+      showAuthScreen();
+      // a virtual machine with a saved session: recorded under that account for the Owner, then signed out
+      if (banSources.vm) userP.then(async u => {
+        if (!u) return;
+        const acc = await db.collection('accounts').doc(u.uid).get().catch(() => null);
+        recordVmBan(acc && acc.exists ? acc.data().username : '');
+      });
+      return;
+    }
   }
   const user = await userP;
+  if (deviceBan.banned) {
+    showAuthScreen();
+    if (banSources.vm && user) {
+      const acc = await db.collection('accounts').doc(user.uid).get().catch(() => null);
+      recordVmBan(acc && acc.exists ? acc.data().username : '');
+    }
+    return;
+  }
   if (!user) {
     showAuthScreen();
     // someone signed in from before real sign-in (only their username was remembered): they log in once more
@@ -5191,9 +5245,14 @@ function showAuthScreen() {
 
 function enterApp() {
   if (deviceBan.banned) { if (banSources.vm) recordVmBan(myUid); return; }
-  if (!OVERLAY_WINDOW) { registerDevice(myUid); recordIp(); }
   ensureClaims();
-  syncShopPrices();
+  // Defer background device/IP logging and shop price sync so boot renders first without network contention
+  const bootUid = myUid;
+  setTimeout(() => {
+    if (myUid !== bootUid) return;
+    if (!OVERLAY_WINDOW) { registerDevice(bootUid); recordIp(); }
+    syncShopPrices();
+  }, 1500);
   // (a leftover from the first one-time passwords, which made people pick a new password: nothing asks for that now)
   if (myProfile && myProfile.mustChangePassword) db.collection('users').doc(myUid).update({ mustChangePassword: FieldValue.delete() }).catch(() => {});
   $('boot-screen').classList.add('hidden');
@@ -5243,10 +5302,56 @@ const SECURITY_CHECK_BLOCKED = 'Frixion can\'t reach its database from this brow
 // who is signed in when the page opens (Firebase keeps the sign-in between visits)
 function authReady() { return new Promise(r => { const off = auth.onAuthStateChanged(u => { off(); r(u); }); }); }
 
+async function verifySessionLive(user, username) {
+  try {
+    const acc = await getDocOrSaved(db.collection('accounts').doc(user.uid));
+    if (!acc.exists) {
+      if (myUid === username && $('logout-btn').onclick) Promise.resolve($('logout-btn').onclick()).catch(() => {});
+      return;
+    }
+    const realName = acc.data().username;
+    const snap = await getDocOrSaved(db.collection('users').doc(realName));
+    if (!snap.exists || snap.data().authUid !== user.uid) {
+      if (myUid === username && $('logout-btn').onclick) Promise.resolve($('logout-btn').onclick()).catch(() => {});
+      return;
+    }
+    const data = snap.data(), ban = banStatus(data);
+    if (ban.banned) { showBanScreen(ban, true); return; }
+    try {
+      if (ban.expired) { await db.collection('users').doc(realName).update({ banned: false, banReason: '', bannedUntil: null }); data.banned = false; }
+      await normalizeProfile(realName, data);
+    } catch (e) {}
+    if (myUid === realName) {
+      myProfile = data; profileCache[myUid] = data; profileFetchedAt[myUid] = Date.now();
+    }
+  } catch (e) {}
+}
+
 // After any sign-in: the Frixion account it is, checked against the profile, then into the app. false: a sign-in with no
 // Frixion account (a sign-up that stopped halfway; boot() signs it out); null: not let in (the reason is shown).
 async function enterAs(user, errEl) {
   dailyLimitHit = false;
+  // On auto-boot (no errEl), enter immediately from cached account+profile if available, then verify live in background.
+  if (!errEl) {
+    try {
+      const accC = await db.collection('accounts').doc(user.uid).get({ source: 'cache' }).catch(() => null);
+      if (accC && accC.exists) {
+        const uName = accC.data().username;
+        const profC = await db.collection('users').doc(uName).get({ source: 'cache' }).catch(() => null);
+        if (profC && profC.exists) {
+          const d = profC.data(), ban = banStatus(d);
+          if (d.authUid === user.uid && !ban.banned && !d.terminated) {
+            myUid = uName; myProfile = d; profileCache[myUid] = d;
+            setSession(uName);
+            enterApp();
+            googleOnlyNotice(user);
+            verifySessionLive(user, uName);
+            return true;
+          }
+        }
+      }
+    } catch (e) {}
+  }
   const acc = await getDocOrSaved(db.collection('accounts').doc(user.uid));
   if (!acc.exists) return false;
   const username = acc.data().username;
@@ -5258,13 +5363,11 @@ async function enterAs(user, errEl) {
   }
   const data = snap.data(), ban = banStatus(data);
   if (ban.banned) { showAuthScreen(); showBanScreen(ban, false); return null; }
-  try {
-    if (ban.expired) { await db.collection('users').doc(username).update({ banned: false, banReason: '', bannedUntil: null }); data.banned = false; }
-    await normalizeProfile(username, data);
-  } catch (e) { if (!isDailyLimit(e)) throw e; }
-  myUid = username; myProfile = data; profileCache[myUid] = data;
+  if (ban.expired) { db.collection('users').doc(username).update({ banned: false, banReason: '', bannedUntil: null }).catch(() => {}); data.banned = false; }
+  myUid = username; myProfile = data; profileCache[myUid] = data; profileFetchedAt[myUid] = Date.now();
   setSession(username);
   enterApp();
+  normalizeProfile(username, data).catch(() => {});
   googleOnlyNotice(user);
   if (dailyLimitHit) setTimeout(() => toast('Frixion used up its database for today, so you\'re seeing what this device saved. Sending, buying and saving won\'t work until it starts again at midnight Pacific time (US).', 'error'), 1200);
   return true;
@@ -5474,6 +5577,13 @@ $('logout-btn').onclick = async () => {
   stopGameEngines();
   claimsPromise = null;   // (the next account to log in here asks for its own)
   myUid = null; myProfile = null; profileCache = {}; profileFetchedAt = {}; myLookSig = null; isAdmin = false; isOwner = false; sfMode = false; ephemeralMsgs = []; seedBotProfiles();
+  profileInFlight.clear(); catalogsStarted.clear(); eggsLoadPromise = null; eggsLoaded = false;
+  if (typeof dmRenderRaf !== 'undefined' && dmRenderRaf) { cancelAnimationFrame(dmRenderRaf); dmRenderRaf = 0; }
+  if (typeof msgWatchdog !== 'undefined' && msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
+  if (typeof chatMsgCache !== 'undefined') chatMsgCache.clear();
+  if (typeof serverChannelsCache !== 'undefined') serverChannelsCache.clear();
+  if (typeof serverCategoriesCache !== 'undefined') serverCategoriesCache.clear();
+  if (typeof sweptAt !== 'undefined') sweptAt.clear();
   try { localStorage.removeItem(PING_SOUND_KEY); } catch (e) {}
   if (pingAudioEl) { try { pingAudioEl.pause(); } catch (e) {} }
   pingAudioEl = null; pingAudioSrc = '';
@@ -5728,11 +5838,66 @@ async function startTermination(info) {
 // ============================================================
 // APP INIT
 // ============================================================
+const BOOT_CACHE_PREFIX = 'frixion_boot_v1_';
+let bootCacheSaveT = 0;
+function loadBootCache(uid) {
+  if (!uid) return null;
+  try {
+    const raw = localStorage.getItem(BOOT_CACHE_PREFIX + uid);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function saveBootCache(uid) {
+  if (!uid || OVERLAY_WINDOW) return;
+  clearTimeout(bootCacheSaveT);
+  bootCacheSaveT = setTimeout(() => {
+    if (myUid !== uid) return;
+    try {
+      const data = {
+        servers: (window.__myServers || []).slice(0, 60),
+        dms: (window.__myDMs || []).slice(0, 40),
+        groupDMs: (window.__myGroupDMs || []).slice(0, 30),
+      };
+      localStorage.setItem(BOOT_CACHE_PREFIX + uid, JSON.stringify(data));
+    } catch (e) {}
+  }, 400);
+}
+const catalogsStarted = new Set();
+function startCatalog(key, fn) {
+  if (catalogsStarted.has(key)) return;
+  catalogsStarted.add(key);
+  try { fn(); } catch (e) {}
+}
+function ensureCatalogsLoaded() {
+  if (!myUid || OVERLAY_WINDOW) return;
+  startCatalog('filter', subscribeMessageFilter);
+  startCatalog('ranks', subscribeCustomRanks);
+  startCatalog('themes', subscribeCustomThemes);
+  startCatalog('emojis', subscribeCustomEmojis);
+  startCatalog('decos', subscribeCustomDecorations);
+  startCatalog('plates', subscribeCustomNameplates);
+  startCatalog('banners', subscribeCustomBanners);
+  startCatalog('effects', subscribeCustomProfileEffects);
+  startCatalog('frames', subscribeCustomProfileFrames);
+  startCatalog('overrides', subscribeShopOverrides);
+  startCatalog('music', subscribeCustomMusic);
+  startCatalog('stickers', subscribeStickers);
+}
+
 let lastSelfViewSig = '';
 function initAppForUser() {
   lastSelfViewSig = '';
   initPresence();
-  if (!OVERLAY_WINDOW) { subscribeBlocks(); loadEggs(); }   // (easter eggs you've found: one read, v4.62)
+  if (!OVERLAY_WINDOW) {
+    subscribeBlocks();
+    const cached = loadBootCache(myUid);
+    if (cached) {
+      if (Array.isArray(cached.servers)) { window.__myServers = cached.servers; renderServerRail(cached.servers); }
+      if (Array.isArray(cached.dms)) window.__myDMs = cached.dms;
+      if (Array.isArray(cached.groupDMs)) window.__myGroupDMs = cached.groupDMs;
+      if (Array.isArray(cached.dms) || Array.isArray(cached.groupDMs)) scheduleRenderDMRows();
+    }
+  }
   unsub.self = db.collection('users').doc(myUid).onSnapshot(snap => {
     if (!snap.exists) return;
     myProfile = snap.data();
@@ -5815,6 +5980,7 @@ function initAppForUser() {
     const servers = [];
     snap.forEach(d => servers.push({ id: d.id, ...d.data() }));
     window.__myServers = servers;
+    saveBootCache(myUid);
     servers.forEach(syncServerCard);
     if (typeof ovOnServersChanged === 'function') ovOnServersChanged();
     renderServerRail(servers);
@@ -5854,25 +6020,31 @@ function initAppForUser() {
   subscribeDMList();
   subscribeMentions();
   subscribeReadSync();
-  subscribeBookmarks();
   subscribeClosedDMs();
-  // Defer static admin/shop catalog subscriptions slightly so profile, servers, DMs and messages load first without contention
+  // Defer non-critical background reads & stagger Shop/Emoji catalogs so boot & active chats load without contention
   const bootUid = myUid;
   setTimeout(() => {
     if (myUid !== bootUid) return;
-    subscribeCustomEmojis();
-    subscribeCustomDecorations();
-    subscribeCustomThemes();
-    subscribeCustomNameplates();
-    subscribeCustomBanners();
-    subscribeCustomProfileEffects();
-    subscribeCustomProfileFrames();
-    subscribeShopOverrides();
-    subscribeCustomMusic();
-    subscribeMessageFilter();
-    subscribeCustomRanks();
-    subscribeStickers();
-  }, 350);
+    startCatalog('filter', subscribeMessageFilter);
+    startCatalog('ranks', subscribeCustomRanks);
+    if (myProfile && myProfile.equippedTheme && !SHOP_THEMES.some(t => t.id === myProfile.equippedTheme)) {
+      startCatalog('themes', subscribeCustomThemes);
+    }
+  }, 400);
+  if (!OVERLAY_WINDOW) {
+    setTimeout(() => { if (myUid === bootUid) ensureEggsLoaded(); }, 1000);
+    setTimeout(() => { if (myUid === bootUid) subscribeBookmarks(); }, 1200);
+  }
+  const catalogSteps = [
+    () => { startCatalog('themes', subscribeCustomThemes); startCatalog('emojis', subscribeCustomEmojis); },
+    () => { startCatalog('stickers', subscribeStickers); startCatalog('decos', subscribeCustomDecorations); },
+    () => { startCatalog('plates', subscribeCustomNameplates); startCatalog('banners', subscribeCustomBanners); },
+    () => { startCatalog('effects', subscribeCustomProfileEffects); startCatalog('frames', subscribeCustomProfileFrames); },
+    () => { startCatalog('overrides', subscribeShopOverrides); startCatalog('music', subscribeCustomMusic); },
+  ];
+  catalogSteps.forEach((step, idx) => {
+    setTimeout(() => { if (myUid === bootUid && !OVERLAY_WINDOW) step(); }, 2000 + idx * 350);
+  });
   showHomeView();
   handleInviteFromUrl();
 }
@@ -6561,37 +6733,49 @@ function subscribeDMList() {
   if (unsub.dms) unsub.dms();
   // (v4.64: with the local copy, the first list can come from it; the baseline is the first list the server confirms,
   // so messages from while you were away don't all ping at once)
-  unsub.dms = db.collection('dms').where('participants', 'array-contains', myUid).onSnapshot({ includeMetadataChanges: true }, async snap => {
+  unsub.dms = db.collection('dms').where('participants', 'array-contains', myUid).onSnapshot({ includeMetadataChanges: true }, snap => {
     maybePingForConversationSnapshot(snap, dmsFirstSync, 'dm');
     if (!snap.metadata.fromCache) dmsFirstSync = false;
     const dms = [];
     snap.forEach(d => dms.push({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
     window.__myDMs = dms;
+    saveBootCache(myUid);
     if (typeof ssSyncDmWatches === 'function') ssSyncDmWatches();
-    if (currentView !== 'channel') renderDMRows();    // draw the list straight away (names are the usernames); avatars fill in as profiles arrive
-    await Promise.all(dms.map(dm => getProfile(dm.participants.find(p => p !== myUid))));
-    hydrateConversationPreviews('dms', dms);
+    scheduleRenderDMRows();    // render immediately using usernames/cache; profiles pop in asynchronously
     ovRenderLists();
-    if (currentView !== 'channel') renderDMRows();
     refreshUnread();
+    Promise.allSettled(dms.map(dm => getProfile(dm.participants.find(p => p !== myUid)))).then(() => {
+      scheduleRenderDMRows();
+      ovRenderLists();
+      refreshUnread();
+    });
+    hydrateConversationPreviews('dms', dms);
   });
   let groupDmsFirstSync = true;
   if (unsub.groupDms) unsub.groupDms();
-  unsub.groupDms = db.collection('groupDMs').where('participants', 'array-contains', myUid).onSnapshot({ includeMetadataChanges: true }, async snap => {
+  unsub.groupDms = db.collection('groupDMs').where('participants', 'array-contains', myUid).onSnapshot({ includeMetadataChanges: true }, snap => {
     maybePingForConversationSnapshot(snap, groupDmsFirstSync, 'gdm');
     if (!snap.metadata.fromCache) groupDmsFirstSync = false;
     const gs = [];
     snap.forEach(d => gs.push({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
     window.__myGroupDMs = gs;
+    saveBootCache(myUid);
     if (typeof ssSyncDmWatches === 'function') ssSyncDmWatches();
-    await Promise.all(gs.flatMap(g => g.participants.filter(p => p !== myUid).map(p => getProfile(p))));
-    hydrateConversationPreviews('groupDMs', gs);
-    if (currentView !== 'channel') renderDMRows();
+    scheduleRenderDMRows();
     refreshUnread();
     if (currentView === 'groupdm') {
       const cg = gs.find(x => x.id === currentGroupDMId);
       if (cg) { renderMemberPanel(cg.participants || [], cg.ownerId); $('chat-header-title').textContent = groupDMDisplayName(cg); }
     }
+    Promise.allSettled(gs.flatMap(g => g.participants.filter(p => p !== myUid).map(p => getProfile(p)))).then(() => {
+      scheduleRenderDMRows();
+      refreshUnread();
+      if (currentView === 'groupdm') {
+        const cg = gs.find(x => x.id === currentGroupDMId);
+        if (cg) { renderMemberPanel(cg.participants || [], cg.ownerId); $('chat-header-title').textContent = groupDMDisplayName(cg); }
+      }
+    });
+    hydrateConversationPreviews('groupDMs', gs);
   });
 }
 
@@ -6627,12 +6811,16 @@ function timeValue(timestamp) {
   if (!timestamp) return 0;
   if (typeof timestamp.toMillis === 'function') return timestamp.toMillis();
   if (timestamp instanceof Date) return timestamp.getTime();
+  if (typeof timestamp === 'object' && typeof timestamp.seconds === 'number') return timestamp.seconds * 1000 + Math.round((timestamp.nanoseconds || 0) / 1e6);
   return typeof timestamp === 'number' ? timestamp : 0;
 }
 
 const conversationPreviewCache = new Map();
 async function hydrateConversationPreviews(collection, conversations) {
-  const missing = conversations.filter(conversation => !conversation.lastMessage && !conversationPreviewCache.has(`${collection}:${conversation.id}`));
+  const missing = conversations
+    .filter(conversation => !conversation.lastMessage && !conversationPreviewCache.has(`${collection}:${conversation.id}`))
+    .sort((a, b) => timeValue(b.updatedAt) - timeValue(a.updatedAt))
+    .slice(0, 8);   // cap preview hydration to most recent 8 to keep sidebar fast
   if (!missing.length) return;
   await Promise.all(missing.map(async conversation => {
     const key = `${collection}:${conversation.id}`;
@@ -6646,7 +6834,7 @@ async function hydrateConversationPreviews(collection, conversations) {
       if (e.code !== 'permission-denied') conversationPreviewCache.set(key, null);
     }
   }));
-  renderDMRows();
+  scheduleRenderDMRows();
 }
 
 // "now", "5m", "3h", "2d", or a short date: the little time on the right of each message row on a phone.
@@ -6804,29 +6992,40 @@ function updateChannelRowBadges() {
     setCountBadge(row, c ? channelMentionCount(currentServerId, c, row.dataset.tid) : 0, 'ch-badge');
   });
 }
-// One listener per server you're in, on its channels, for the dots (and @everyone notifications).
+// One listener per server you're in, on its channels, for the dots (and @everyone notifications), staggered at boot.
+const serverChannelWanted = new Set();
 function syncServerChannelListeners(servers) {
   if (OVERLAY_WINDOW) return;
   const ids = new Set(servers.map(s => s.id));
+  serverChannelWanted.clear();
+  ids.forEach(id => serverChannelWanted.add(id));
   Object.keys(serverChannelUnsubs).forEach(sid => {
     if (ids.has(sid)) return;
     serverChannelUnsubs[sid](); delete serverChannelUnsubs[sid]; delete serverChannels[sid];
   });
+  let delayIdx = 0;
+  const uid = myUid;
   servers.forEach(s => {
     if (serverChannelUnsubs[s.id]) return;
-    let first = true;
-    serverChannelUnsubs[s.id] = db.collection('servers').doc(s.id).collection('channels').onSnapshot(snap => {
-      const prev = serverChannels[s.id] || {}, map = {};
-      snap.forEach(d => { map[d.id] = { id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }; });
-      serverChannels[s.id] = map;
-      if (!first) Object.values(map).forEach(c => maybeNotifyEveryone(s.id, c, prev[c.id]));
-      first = false;
-      refreshUnread();
-    }, () => {});
+    const delay = (s.id === currentServerId) ? 0 : 600 + (delayIdx++ * 140);
+    setTimeout(() => {
+      if (myUid !== uid || !serverChannelWanted.has(s.id) || serverChannelUnsubs[s.id]) return;
+      let first = true;
+      serverChannelUnsubs[s.id] = db.collection('servers').doc(s.id).collection('channels').onSnapshot(snap => {
+        const prev = serverChannels[s.id] || {}, map = {};
+        snap.forEach(d => { map[d.id] = { id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }; });
+        serverChannels[s.id] = map;
+        serverChannelsCache.set(s.id, Object.values(map).sort((a, b) => timeValue(a.createdAt) - timeValue(b.createdAt)));
+        if (!first) Object.values(map).forEach(c => maybeNotifyEveryone(s.id, c, prev[c.id]));
+        first = false;
+        refreshUnread();
+      }, () => {});
+    }, delay);
   });
   refreshUnread();
 }
 function stopServerChannelListeners() {
+  serverChannelWanted.clear();
   Object.keys(serverChannelUnsubs).forEach(sid => { serverChannelUnsubs[sid](); delete serverChannelUnsubs[sid]; delete serverChannels[sid]; });
   myMentions = [];
 }
@@ -7392,6 +7591,14 @@ function closeDM(dmId) {
   renderDMRows();
   eggFindOnce('cleandms');
 }
+let dmRenderRaf = 0;
+function scheduleRenderDMRows() {
+  if (dmRenderRaf) return;
+  dmRenderRaf = requestAnimationFrame(() => {
+    dmRenderRaf = 0;
+    if (currentView !== 'channel') renderDMRows();
+  });
+}
 function renderDMRows() {
   const wrap = $('dm-rows');
   wrap.innerHTML = '';
@@ -7558,10 +7765,11 @@ async function selectDM(id, otherUid) {
   $('members-toggle').classList.add('hidden');
   $('app').classList.remove('member-list-open');
   hideMainPageViews();
-  const p = await getProfile(otherUid);
+  const cachedP = profileCache[otherUid];
+  const initName = (cachedP && cachedP.username) || otherUid;
   setChatHeaderHash('@', 'dm');
-  $('chat-header-title').textContent = p.username;
-  $('composer-input').placeholder = `Message @${p.username}`;
+  $('chat-header-title').textContent = initName;
+  $('composer-input').placeholder = `Message @${initName}`;
   refreshChannelComposerState();
   $('gift-btn').classList.remove('hidden');
   showHeaderActions();
@@ -7569,14 +7777,21 @@ async function selectDM(id, otherUid) {
   renderDMRows();
   showChat();
   setMobilePane('chat');
-  scheduleMsgLoading();
+  const dmColl = db.collection('dms').doc(id).collection('messages');
+  if (!chatMsgCache.has(dmColl.path)) scheduleMsgLoading();
   const dmDoc = (window.__myDMs || []).find(d => d.id === id);
-  if (!dmDoc || dmDoc.autoDelete !== false) sweepOldMessages(db.collection('dms').doc(id).collection('messages'));
-  listenToMessages(db.collection('dms').doc(id).collection('messages'), snap => {
-    const msgs = [];
-    snap.forEach(d => msgs.push({ id: d.id, ...d.data() }));
-    onMessagesUpdate(msgs);
+  if (!dmDoc || dmDoc.autoDelete !== false) sweepOldMessages(dmColl);
+  listenToMessages(dmColl, (snap, first, msgs) => {
+    const list = msgs || (() => { const a = []; snap.forEach(d => a.push({ id: d.id, ...d.data() })); return a; })();
+    onMessagesUpdate(list);
   });
+  if (!cachedP) {
+    getProfile(otherUid).then(p => {
+      if (currentView !== 'dm' || currentDMId !== id || !p) return;
+      $('chat-header-title').textContent = p.username;
+      $('composer-input').placeholder = `Message @${p.username}`;
+    });
+  }
 }
 
 async function selectGroupDM(id) {
@@ -7609,12 +7824,12 @@ async function selectGroupDM(id) {
   renderDMRows();
   showChat();
   setMobilePane('chat');
-  scheduleMsgLoading();
-  if (!g || g.autoDelete !== false) sweepOldMessages(db.collection('groupDMs').doc(id).collection('messages'));
-  listenToMessages(db.collection('groupDMs').doc(id).collection('messages'), snap => {
-    const msgs = [];
-    snap.forEach(d => msgs.push({ id: d.id, ...d.data() }));
-    onMessagesUpdate(msgs);
+  const gColl = db.collection('groupDMs').doc(id).collection('messages');
+  if (!chatMsgCache.has(gColl.path)) scheduleMsgLoading();
+  if (!g || g.autoDelete !== false) sweepOldMessages(gColl);
+  listenToMessages(gColl, (snap, first, msgs) => {
+    const list = msgs || (() => { const a = []; snap.forEach(d => a.push({ id: d.id, ...d.data() })); return a; })();
+    onMessagesUpdate(list);
   });
 }
 
@@ -8700,6 +8915,7 @@ function renderStickerGrid() {
 }
 $('sticker-btn').onclick = (e) => {
   e.stopPropagation();
+  ensureCatalogsLoaded();
   $('emoji-picker-panel').classList.add('hidden');
   $('gif-picker-panel').classList.add('hidden');
   $('custom-keyboard').classList.add('hidden');
@@ -9032,8 +9248,25 @@ async function selectServer(server) {
   maybeMigrateEveryonePerms(server);
   $('dm-list').classList.add('hidden');
   $('channel-list').classList.remove('hidden');
-  scheduleLoadingView();
   setMobilePane('list');
+  const cachedCh = serverChannelsCache.get(server.id)
+    || (serverChannels[server.id] ? Object.values(serverChannels[server.id]).sort((a, b) => timeValue(a.createdAt) - timeValue(b.createdAt)) : null);
+  if (cachedCh && cachedCh.length) {
+    lastChannelsList = cachedCh;
+    lastCategoriesList = serverCategoriesCache.get(server.id) || [];
+    renderChannelRows(lastChannelsList);
+    if (pendingChannelOpen && pendingChannelOpen.sid === server.id) {
+      const want = pendingChannelOpen;
+      if (lastChannelsList.some(c => c.id === want.cid)) { pendingChannelOpen = null; openChannelTarget(want); }
+      else scheduleLoadingView();
+    } else {
+      const firstVisible = lastChannelsList.find(c => canViewChannel(c, server, myUid));
+      if (firstVisible && !isMobile()) selectChannel(firstVisible);
+      else showWelcome();
+    }
+  } else {
+    scheduleLoadingView();
+  }
   subscribeChannels(server.id);
   renderMemberPanel(server.members || [], server.ownerId, server);
 }
@@ -10070,6 +10303,7 @@ function subscribeChannels(serverId) {
       const channels = [];
       snap.forEach(d => channels.push({ id: d.id, ...d.data() }));
       lastChannelsList = channels;
+      serverChannelsCache.set(serverId, channels);
       renderChannelRows(channels);
       // A notification asked for a channel in this server: open it now that the channels are here.
       if (pendingChannelOpen && pendingChannelOpen.sid === serverId) {
@@ -10091,13 +10325,17 @@ function subscribeChannels(serverId) {
         if (firstVisible && !isMobile()) selectChannel(firstVisible);
       } else if (currentView === 'channel') refreshChannelComposerState();
     });
-  subscribeThreads(serverId);
-  subscribeEvents(serverId);   // (v4.69)
+  setTimeout(() => {
+    if (currentServerId !== serverId || !myUid) return;
+    subscribeThreads(serverId);
+    subscribeEvents(serverId);   // (v4.69)
+  }, 200);
   unsub.categories = db.collection('servers').doc(serverId).collection('categories').orderBy('createdAt', 'asc')
     .onSnapshot(snap => {
       const cats = [];
       snap.forEach(d => cats.push({ id: d.id, ...d.data() }));
       lastCategoriesList = cats;
+      serverCategoriesCache.set(serverId, cats);
       renderChannelRows(lastChannelsList);
       populateCategorySelect();
     });
@@ -10539,13 +10777,14 @@ function selectChannel(channel) {
   renderChannelRows(lastChannelsList);
   showChat();
   setMobilePane('chat');
-  scheduleMsgLoading();
-  if (channel.autoDelete !== false) sweepOldMessages(db.collection('servers').doc(currentServerId).collection('channels').doc(channel.id).collection('messages'));
-  listenToMessages(db.collection('servers').doc(currentServerId).collection('channels').doc(channel.id).collection('messages'), channelSnapHandler(channel.id));
+  const chColl = db.collection('servers').doc(currentServerId).collection('channels').doc(channel.id).collection('messages');
+  if (!chatMsgCache.has(chColl.path)) scheduleMsgLoading();
+  if (channel.autoDelete !== false) sweepOldMessages(chColl);
+  listenToMessages(chColl, channelSnapHandler(channel.id));
 }
 // A channel's (or thread's) messages arriving: pings for mentions, read-aloud /tts messages, then the list is redrawn.
 function channelSnapHandler(channelId) {
-  return (snap, first) => {
+  return (snap, first, mergedMsgs) => {
     if (!first) {
       snap.docChanges().forEach(change => {
         if (change.type !== 'added') return;
@@ -10561,8 +10800,7 @@ function channelSnapHandler(channelId) {
         }
       });
     }
-    const msgs = [];
-    snap.forEach(d => msgs.push({ id: d.id, ...d.data() }));
+    const msgs = mergedMsgs || (() => { const a = []; snap.forEach(d => a.push({ id: d.id, ...d.data() })); return a; })();
     onMessagesUpdate(msgs);
     if (!first) refreshUnread();
   };
@@ -10614,9 +10852,10 @@ function selectThread(t) {
   renderChannelRows(lastChannelsList);
   showChat();
   setMobilePane('chat');
-  scheduleMsgLoading();
+  const thColl = threadRef(t.id).collection('messages');
+  if (!chatMsgCache.has(thColl.path)) scheduleMsgLoading();
   clearMentions(m => m.tid === t.id);
-  listenToMessages(threadRef(t.id).collection('messages'), channelSnapHandler(parent.id));
+  listenToMessages(thColl, channelSnapHandler(parent.id));
 }
 function openThreadById(tid) {
   const t = lastThreadsList.find(x => x.id === tid);
@@ -10936,16 +11175,24 @@ function msgCollectionRef() {
 // conversation's old messages only actually get swept the next time someone
 // with auto-delete turned on for it opens the conversation.
 const MESSAGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-async function sweepOldMessages(ref) {
+const SWEEP_COOLDOWN_MS = 30 * 60 * 1000;
+const sweptAt = new Map();
+function sweepOldMessages(ref) {
   if (!ref) return;
-  try {
-    const cutoff = firebase.firestore.Timestamp.fromMillis(Date.now() - MESSAGE_TTL_MS);
-    const snap = await ref.where('createdAt', '<', cutoff).get();
-    if (snap.empty) return;
-    const batch = db.batch();
-    snap.forEach(d => batch.delete(d.ref));
-    await batch.commit();
-  } catch (e) { console.warn('Auto-delete sweep failed', e); }
+  const now = Date.now(), last = sweptAt.get(ref.path) || 0;
+  if (now - last < SWEEP_COOLDOWN_MS) return;
+  sweptAt.set(ref.path, now);
+  setTimeout(async () => {
+    if (!myUid) return;
+    try {
+      const cutoff = firebase.firestore.Timestamp.fromMillis(Date.now() - MESSAGE_TTL_MS);
+      const snap = await ref.where('createdAt', '<', cutoff).get();
+      if (snap.empty) return;
+      const batch = db.batch();
+      snap.forEach(d => batch.delete(d.ref));
+      await batch.commit();
+    } catch (e) { console.warn('Auto-delete sweep failed', e); }
+  }, 4000);
 }
 async function togglePin(msgId, forceUnpin) {
   const msg = lastRawMessages.find(m => m.id === msgId);
@@ -10961,9 +11208,8 @@ $('search-toggle').onclick = () => {
   $('search-toggle').classList.toggle('on', searchActive);
   $('search-bar').classList.toggle('hidden', !searchActive);
   if (searchActive) { $('search-input').value = ''; $('search-input').focus(); }
-  // Search looks through more history than the normal view keeps loaded.
-  const SEARCH_WINDOW = 500;
-  if (searchActive && hasOlderMessages() && msgLimit < SEARCH_WINDOW) { msgLimit = SEARCH_WINDOW; listenToMessages(msgListen.coll, msgListen.onSnap); }
+  // Search looks through more history without tearing down the active live listener.
+  if (searchActive && hasOlderMessages() && lastRawMessages.length < 300) loadOlderMessages(150);
   renderMessages(lastRawMessages);
 };
 $('search-close').onclick = () => {
@@ -11022,36 +11268,183 @@ function onMessagesUpdate(msgs) {
   if (!$('pinned-modal').classList.contains('hidden')) refreshPinnedList();
 }
 
-// ---------- message paging ----------
-// A conversation opens with its newest MSG_PAGE messages and scrolling to the top loads MSG_PAGE more. Before, every
-// message ever sent was loaded (and read from the database) each time a conversation was opened.
-const MSG_PAGE = 100;
-let msgLimit = MSG_PAGE;
-let msgListen = null;          // { coll, onSnap } for the open conversation, so it can be re-subscribed with a bigger window
-let msgKeepFromBottom = null;  // { dist, count }: keeps the view still while older messages are added above it
+// ---------- message paging & cache (v4.79) ----------
+// Opens with the newest MSG_INITIAL messages immediately (or 0ms from in-memory cache), keeping a small live window
+// and fetching MSG_LOAD_MORE older messages incrementally when scrolling to the top.
+const MSG_INITIAL = 25;
+const MSG_LOAD_MORE = 30;
+const CHAT_CACHE_MAX = 40;
+const chatMsgCache = new Map();
+const serverChannelsCache = new Map();
+const serverCategoriesCache = new Map();
+let msgListen = null;          // { coll, onSnap, path } for the open conversation
+let msgKeepFromBottom = null;  // { dist, count }: keeps viewport anchored while older messages prepend
 let msgLoadingOlder = false;
-// onSnap(snap, first): `first` is true for the listener's first snapshot (what was already there, not new messages).
+let msgLive = [];
+let msgOlder = [];
+let msgHasMore = true;
+let msgForceBottom = true;
+let msgListenToken = 0;
+let msgWatchdog = null;
+
+function mergeChatMsgs(older, live) {
+  const byId = new Map();
+  for (const m of older) if (m && m.id) byId.set(m.id, m);
+  for (const m of live) if (m && m.id) byId.set(m.id, m);
+  return [...byId.values()].sort((a, b) => {
+    const ta = a.createdAt ? (timeValue(a.createdAt) || 0) : Date.now() + 1e9;
+    const tb = b.createdAt ? (timeValue(b.createdAt) || 0) : Date.now() + 1e9;
+    if (ta !== tb) return ta - tb;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+}
+function saveChatCache(path) {
+  if (!path) return;
+  if (chatMsgCache.has(path)) chatMsgCache.delete(path);
+  chatMsgCache.set(path, { live: msgLive.slice(), older: msgOlder.slice(), hasMore: msgHasMore, updatedAt: Date.now() });
+  while (chatMsgCache.size > CHAT_CACHE_MAX) {
+    const oldestKey = chatMsgCache.keys().next().value;
+    chatMsgCache.delete(oldestKey);
+  }
+}
+function renderMsgErrorRetry(coll, onSnap) {
+  cancelMsgLoading();
+  const wrap = $('messages');
+  if (!wrap) return;
+  wrap.innerHTML = `<div class="msg-load-retry"><span>Could not load messages right now.</span><button type="button" class="btn-secondary slim" id="msg-retry-btn">Retry</button></div>`;
+  const btn = $('msg-retry-btn');
+  if (btn) btn.onclick = () => listenToMessages(coll, onSnap);
+}
+
+// onSnap(snap, first, mergedMsgs): `first` is true for the listener's initial snapshot.
 function listenToMessages(coll, onSnap) {
-  if (!msgListen || msgListen.coll.path !== coll.path) { msgLimit = MSG_PAGE; msgKeepFromBottom = null; msgLoadingOlder = false; }
+  const tok = ++msgListenToken;
+  const samePath = !!(msgListen && msgListen.path === coll.path);
+  if (msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
   if (unsub.messages) unsub.messages();
-  msgListen = { coll, onSnap };
+  msgKeepFromBottom = null;
+  msgLoadingOlder = false;
+  if (!samePath) msgForceBottom = true;
+  msgListen = { coll, onSnap, path: coll.path };
+
+  const cached = chatMsgCache.get(coll.path);
+  if (cached) {
+    msgLive = cached.live.slice();
+    msgOlder = cached.older.slice();
+    msgHasMore = !!cached.hasMore;
+    cancelMsgLoading();
+    onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
+  } else {
+    msgLive = [];
+    msgOlder = [];
+    msgHasMore = true;
+  }
+
   let first = true;
-  unsub.messages = coll.orderBy('createdAt', 'asc').limitToLast(msgLimit).onSnapshot(snap => {
+  unsub.messages = coll.orderBy('createdAt', 'asc').limitToLast(MSG_INITIAL).onSnapshot(snap => {
+    if (tok !== msgListenToken) return;
+    if (msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
     const wasFirst = first;
     first = false;
-    onSnap(snap, wasFirst);
-  }, err => console.warn('Messages listener stopped.', err));
+    const nextLive = [];
+    snap.forEach(d => nextLive.push({ id: d.id, ...d.data() }));
+    // If new live messages push older ones out of the live window, retain those in msgOlder instead of losing scrollback.
+    if (!wasFirst && msgLive.length >= MSG_INITIAL && nextLive.length >= MSG_INITIAL) {
+      const nextIds = new Set(nextLive.map(x => x.id));
+      const oldestLiveT = timeValue(nextLive[0] && nextLive[0].createdAt) || Infinity;
+      const olderMap = new Map(msgOlder.map(x => [x.id, x]));
+      msgLive.forEach(oldItem => {
+        const t = timeValue(oldItem && oldItem.createdAt);
+        if (!nextIds.has(oldItem.id) && t > 0 && t < oldestLiveT) olderMap.set(oldItem.id, oldItem);
+      });
+      msgOlder = [...olderMap.values()];
+    }
+    msgLive = nextLive;
+    if (wasFirst && msgOlder.length === 0 && nextLive.length < MSG_INITIAL) msgHasMore = false;
+    saveChatCache(coll.path);
+    onSnap(snap, wasFirst, mergeChatMsgs(msgOlder, msgLive));
+  }, err => {
+    if (tok !== msgListenToken) return;
+    if (msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
+    console.warn('Messages listener stopped.', err);
+    if (!msgLive.length && !msgOlder.length) renderMsgErrorRetry(coll, onSnap);
+  });
+
+  if (!cached) {
+    msgWatchdog = setTimeout(async () => {
+      msgWatchdog = null;
+      if (tok !== msgListenToken || msgLive.length || msgOlder.length) return;
+      try {
+        const snap = await coll.orderBy('createdAt', 'asc').limitToLast(MSG_INITIAL).get();
+        if (tok !== msgListenToken || msgLive.length || msgOlder.length) return;
+        msgLive = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (msgLive.length < MSG_INITIAL) msgHasMore = false;
+        saveChatCache(coll.path);
+        onSnap({ docChanges: () => [], forEach: fn => snap.forEach(fn) }, true, mergeChatMsgs(msgOlder, msgLive));
+      } catch (e) {
+        if (tok === msgListenToken && !msgLive.length && !msgOlder.length) renderMsgErrorRetry(coll, onSnap);
+      }
+    }, 7000);
+  }
 }
-function hasOlderMessages() { return !!msgListen && !!unsub.messages && lastRawMessages.length >= msgLimit; }
-function loadOlderMessages(minimum) {
-  if (!hasOlderMessages() || msgLoadingOlder) return;
+function hasOlderMessages() { return !!msgListen && !!unsub.messages && msgHasMore && (msgLive.length + msgOlder.length) > 0; }
+async function loadOlderMessages(batchSize) {
+  if (!hasOlderMessages() || msgLoadingOlder) return false;
+  const current = mergeChatMsgs(msgOlder, msgLive);
+  let oldestTs = null;
+  for (const m of current) {
+    const t = timeValue(m && m.createdAt);
+    if (t > 0) { oldestTs = db.Timestamp.fromMillis(t); break; }
+  }
+  if (!oldestTs) { msgHasMore = false; saveChatCache(msgListen && msgListen.path); return false; }
+
+  const tok = msgListenToken;
+  const coll = msgListen.coll;
+  const path = msgListen.path;
+  const onSnap = msgListen.onSnap;
+  const n = Math.max(MSG_LOAD_MORE, batchSize || 0);
   const wrap = $('messages');
+  const prevDist = wrap.scrollHeight - wrap.scrollTop;
+  const prevCount = lastRawMessages.length;
+
   msgLoadingOlder = true;
-  msgKeepFromBottom = { dist: wrap.scrollHeight - wrap.scrollTop, count: lastRawMessages.length };
-  msgLimit = Math.max(msgLimit + MSG_PAGE, minimum || 0);
-  listenToMessages(msgListen.coll, msgListen.onSnap);
+  const hintEl = wrap.querySelector('.msg-load-more');
+  if (hintEl) { hintEl.classList.remove('is-hint'); hintEl.textContent = 'Loading older messages...'; }
+
+  try {
+    const snap = await coll.where('createdAt', '<', oldestTs).orderBy('createdAt', 'desc').limit(n).get();
+    if (tok !== msgListenToken) return false;
+    const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() })).reverse();
+    if (fetched.length < n) msgHasMore = false;
+    const seen = new Set([...msgOlder.map(m => m.id), ...msgLive.map(m => m.id)]);
+    const freshOlder = fetched.filter(m => !seen.has(m.id));
+    msgLoadingOlder = false;
+    if (freshOlder.length) {
+      msgOlder = freshOlder.concat(msgOlder);
+      saveChatCache(path);
+      msgKeepFromBottom = { dist: prevDist, count: prevCount };
+      const merged = mergeChatMsgs(msgOlder, msgLive);
+      onSnap({ docChanges: () => [], forEach: fn => merged.forEach(fn) }, true, merged);
+      if (typeof eggFindOnce === 'function') eggFindOnce('timetravel');
+      return true;
+    }
+    saveChatCache(path);
+    const bar = wrap.querySelector('.msg-load-more');
+    if (bar) bar.remove();
+    return false;
+  } catch (e) {
+    if (tok === msgListenToken) {
+      msgLoadingOlder = false;
+      const bar = wrap.querySelector('.msg-load-more');
+      if (bar) {
+        if (hasOlderMessages()) { bar.classList.add('is-hint'); bar.textContent = 'Scroll up to load older messages'; }
+        else bar.remove();
+      }
+    }
+    return false;
+  }
 }
-$('messages').addEventListener('scroll', () => { if (!searchActive && $('messages').scrollTop < 80) loadOlderMessages(); }, { passive: true });
+$('messages').addEventListener('scroll', () => { if (!searchActive && $('messages').scrollTop < 180) loadOlderMessages(); }, { passive: true });
 
 // Pinned messages can be older than the loaded window, so they are fetched on their own.
 async function refreshPinnedList() {
@@ -11548,7 +11941,7 @@ function attachmentHTML(m, canDelete) {
       const url = safeUrl(a && a.url, 'media');
       if (!url) return '';
       const delBtn = canDelete ? `<button type="button" class="msg-att-del" data-attidx="${i}" title="Delete this image">${icon('trash')}</button>` : '';
-      if (a.type === 'image') return `<div class="msg-att-item"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy">${delBtn}</div>`;
+      if (a.type === 'image') return `<div class="msg-att-item"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" decoding="async">${delBtn}</div>`;
       // a voice message (v4.69): a play button, how far along it is, and how long it is
       if (a.voice) return `<div class="msg-att-item is-voice"><div class="voice-msg" data-vurl="${esc(url)}" data-vdur="${Number(a.duration) || 0}">
           <button type="button" class="vm-play" aria-label="Play voice message">${VOICE_PLAY_SVG}</button>
@@ -11573,7 +11966,7 @@ function attachmentHTML(m, canDelete) {
     }).join('') + `</div>`;
   }
   if (m.gifUrl) {
-    return `<div class="msg-attachment"><img src="${esc(m.gifUrl)}" alt="GIF" loading="lazy"></div>`;
+    return `<div class="msg-attachment"><img src="${esc(m.gifUrl)}" alt="GIF" loading="lazy" decoding="async"></div>`;
   }
   return '';
 }
@@ -11817,8 +12210,7 @@ async function renderMessages(rawMsgs) {
     else if (m.ext && m.ext.src === 'webhook' && m.uid) profileCache[m.uid] = webhookProfile(m.ext);   // (a webhook's post, v4.69)
   });
   const uids = [...new Set(msgs.flatMap(m => [m.uid, m.replyTo && m.replyTo.uid, ...(m.targets || [])]).filter(Boolean))];
-  if (uids.some(u => !profileCache[u])) await Promise.all(uids.map(u => getProfile(u)));
-  if (seq !== messagesRenderSeq) return;
+  const missingProfiles = uids.filter(u => !profileCache[u] && !String(u).startsWith('discord:') && !String(u).startsWith('webhook:'));
   const wrap = $('messages');
   const wasAtBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80;
   wrap.innerHTML = '';
@@ -11831,6 +12223,7 @@ async function renderMessages(rawMsgs) {
   }
 
   if (!searching && !msgs.length) {
+    msgForceBottom = false;
     const inThread = currentView === 'channel' && !!currentThreadId;
     const name = currentView === 'channel' && !inThread ? `#${$('chat-header-title').textContent}` : $('chat-header-title').textContent;
     wrap.innerHTML = `
@@ -11845,6 +12238,20 @@ async function renderMessages(rawMsgs) {
 
   let lastUid = null, lastMillis = 0, lastDay = null, groupEl = null, blockedRun = null;
   const frag = document.createDocumentFragment();
+  if (!searching && msgs.length) {
+    if (msgLoadingOlder) {
+      const topBar = document.createElement('div');
+      topBar.className = 'msg-load-more';
+      topBar.textContent = 'Loading older messages...';
+      frag.appendChild(topBar);
+    } else if (hasOlderMessages()) {
+      const topBar = document.createElement('div');
+      topBar.className = 'msg-load-more is-hint';
+      topBar.textContent = 'Scroll up to load older messages';
+      topBar.onclick = () => loadOlderMessages();
+      frag.appendChild(topBar);
+    }
+  }
 
   msgs.forEach(m => {
     const millis = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : Date.now();
@@ -11921,12 +12328,24 @@ async function renderMessages(rawMsgs) {
   if (!searching && msgKeepFromBottom && rawMsgs.length > msgKeepFromBottom.count) {
     wrap.scrollTop = wrap.scrollHeight - msgKeepFromBottom.dist;   // older messages arrived above: stay where you were
     msgKeepFromBottom = null;
-  } else if (!searching && (wasAtBottom || msgs.length <= 20)) wrap.scrollTop = wrap.scrollHeight;
+    msgForceBottom = false;
+  } else if (!searching && (msgForceBottom || wasAtBottom || msgs.length <= MSG_INITIAL)) {
+    wrap.scrollTop = wrap.scrollHeight;
+    if (msgs.length) msgForceBottom = false;
+  }
+  if (missingProfiles.length) {
+    Promise.allSettled(missingProfiles.map(u => getProfile(u))).then(() => {
+      if (seq === messagesRenderSeq && (currentView === 'channel' || currentView === 'dm' || currentView === 'groupdm')) {
+        renderMessages(lastRawMessages);
+      }
+    });
+  }
 }
 
 // ---------- reaction popover (full emoji picker: standard + custom) ----------
 let openReactPopover = null;
 function toggleReactPopover(anchorEl, msgId) {
+  ensureCatalogsLoaded();
   closeReactPopover();
   const pop = document.createElement('div');
   pop.className = 'react-popover full-react-popover';
@@ -14781,6 +15200,7 @@ $('ep-poll-clear-btn').onclick = () => {
 };
 $('emoji-picker-btn').onclick = (e) => {
   e.stopPropagation();
+  ensureCatalogsLoaded();
   $('sticker-picker-panel').classList.add('hidden');
   $('gif-picker-panel').classList.add('hidden');
   $('composer-action-menu').classList.add('hidden');
@@ -15090,7 +15510,7 @@ function updateMobileUserPill() {
 // ============================================================
 $('open-my-settings').onclick = () => openProfileModal(myUid);
 $('open-settings-gear').onclick = openSettings;
-function openSettings() { populateSettings(); openModal('settings-modal'); eggCount('settings10', 10, 60000); }
+function openSettings() { ensureEggsLoaded(); populateSettings(); openModal('settings-modal'); eggCount('settings10', 10, 60000); }
 
 document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => {
   item.onclick = () => {
@@ -16353,6 +16773,7 @@ function shopEquipEggs(key, id) {
 }
 
 function openShop() {
+  ensureCatalogsLoaded();
   shopActiveTab = 'featured';
   Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
   $('shop-orb-amt').textContent = orbsLabel(myProfile);
@@ -16419,6 +16840,7 @@ function openAdminEntry() {
 
 let adminSelectedUser = null;
 function openAdminPanel() {
+  ensureCatalogsLoaded();
   $('admin-panel-title').textContent = isOwner ? ownerPanelName() : 'Admin Panel';
   // Players and System Hub are two faces of the same panel — the owner sees
   // System Hub in Players' place (it does everything Players did, plus the
@@ -18911,7 +19333,10 @@ $('a11y-glass-reset').onclick = () => { try { localStorage.removeItem(GLASS_TUNE
 applyLiquidGlass();
 $('a11y-ping-sound-upload').onclick = () => $('a11y-ping-sound-input').click();
 $('a11y-ping-sound-input').onchange = e => { const f = e.target.files && e.target.files[0]; if (f) uploadCustomPingSound(f); };
-$('a11y-ping-sound-test').onclick = () => playPingSound(true);
+$('a11y-ping-sound-test').onclick = () => {
+  playPingSound(true);
+  if (customPingSound() && typeof eggFindOnce === 'function') eggFindOnce('customping');
+};
 $('a11y-ping-sound-reset').onclick = () => resetCustomPingSound();
 applyPingSoundSetting();
 
@@ -23515,17 +23940,39 @@ const EGGS = [
   { id: 'shoprush', t: 'e', name: 'The Great Shop Rush', how: 'Type "shoprush" anywhere.', hint: '4,000+ items just landed in the Shop. Two words, no space.' },
   { id: 'cleandms', t: 'e', name: 'Clean Slate', how: 'Close a DM from your Direct Messages list.', hint: 'Tidy up your DMs like Discord.' },
   { id: 'prismframe', t: 'm', name: 'Prism Border', how: 'Equip any gradient profile frame in the Shop.', hint: 'Put a multi-color border around your profile card.' },
+  // v4.79 (Instant Loading, Scroll-Up History & Custom Pings)
+  { id: 'lightspeed', t: 'e', name: 'Lightspeed', how: 'Type "lightspeed" anywhere.', hint: 'As fast as Frixion loads now. One word.' },
+  { id: 'timetravel', t: 'e', name: 'Time Traveler', how: 'Scroll to the top of a chat to load older messages.', hint: 'Scroll up in a busy chat to dig into the past.' },
+  { id: 'customping', t: 'e', name: 'My Own Ringtone', how: 'Upload a custom ping sound in Settings > Accessibility and click Test.', hint: 'Give your own ping sound a test in Accessibility.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
-let eggFoundSet = new Set(), eggsLoaded = false;
+let eggFoundSet = new Set(), eggsLoaded = false, eggsLoadPromise = null;
 const eggBusy = new Set();
+function ensureEggsLoaded() {
+  if (eggsLoaded) return Promise.resolve();
+  return eggsLoadPromise || loadEggs();
+}
 async function loadEggs() {
-  eggFoundSet = new Set(); eggsLoaded = false;
-  try { const s = await db.collection('eggs').doc(myUid).get(); eggFoundSet = new Set(((s.exists && s.data().found) || []).filter(id => EGG_BY_ID[id])); } catch (e) {}
-  eggsLoaded = true;
-  if (!$('settings-modal').classList.contains('hidden')) renderEggSettings();
-  if (location.hash.toLowerCase() === '#egg') eggHashCheck();
+  if (eggsLoadPromise) return eggsLoadPromise;
+  const uid = myUid;
+  if (!uid) return;
+  eggsLoaded = false;
+  eggsLoadPromise = (async () => {
+    try {
+      const s = await db.collection('eggs').doc(uid).get();
+      if (myUid === uid) {
+        const remote = ((s.exists && s.data().found) || []).filter(id => EGG_BY_ID[id]);
+        eggFoundSet = new Set([...eggFoundSet, ...remote]);
+      }
+    } catch (e) {}
+    if (myUid === uid) {
+      eggsLoaded = true;
+      if (!$('settings-modal').classList.contains('hidden')) renderEggSettings();
+      if (location.hash.toLowerCase() === '#egg') eggHashCheck();
+    }
+  })().finally(() => { if (myUid !== uid) eggsLoadPromise = null; });
+  return eggsLoadPromise;
 }
 // SHA-256 of a secret answer, the same way functions/api/admin/egg works it out.
 async function eggHash(answer) {
@@ -23778,11 +24225,14 @@ function eggEffect(id, first) {
     case 'shoprush': eggToast('The Great Shop Rush!', '4,000+ items and counting.'); return;
     case 'cleandms': eggToast('Clean Slate', 'You can always reopen a DM whenever you want.'); return;
     case 'prismframe': eggToast('Prism Border', 'Looking sharp in full gradient.'); return;
+    case 'lightspeed': eggToast('Lightspeed', 'Zero waiting, instant Frixion.'); return;
+    case 'timetravel': eggToast('Time Traveler', 'Digging through old messages.'); return;
+    case 'customping': eggToast('My Own Ringtone', 'Custom ping loud and clear.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
 // ---- the triggers that live here (the rest are in the code they belong to: search for eggFind) ----
-const EGG_WORDS = { frixion: 'frixion', hello: 'hello', esrever: 'esrever', gravity: 'gravity', letitsnow: 'letitsnow', party: 'party', greencode: 'greencode', pi: '314159', jackpot: 'jackpot', hawking: 'hawking', autopilot: 'autopilot', beepboop: 'beepboop', gdwave: 'ninecircles', screensaver: 'screenshare', golive: 'golive', supernovae: 'supernova', coownerbot: 'coowner', centurion: 'century', shoprush: 'shoprush' };
+const EGG_WORDS = { frixion: 'frixion', hello: 'hello', esrever: 'esrever', gravity: 'gravity', letitsnow: 'letitsnow', party: 'party', greencode: 'greencode', pi: '314159', jackpot: 'jackpot', hawking: 'hawking', autopilot: 'autopilot', beepboop: 'beepboop', gdwave: 'ninecircles', screensaver: 'screenshare', golive: 'golive', supernovae: 'supernova', coownerbot: 'coowner', centurion: 'century', shoprush: 'shoprush', lightspeed: 'lightspeed' };
 const EGG_SEQS = {
   oldcode: ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'KeyB', 'KeyA'],
   spin: ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'],
@@ -23908,6 +24358,7 @@ const EGG_GROUPS = [
   ['Space Themes & Fixes (v4.76)', ['supernovae', 'coownerbot', 'cosmicwardrobe']],
   ['AutoMod, Forwarding, Bookmarks & #100 (v4.77)', ['centurion', 'savedforlater', 'passiton']],
   ['The Great Shop Rush, Closing DMs & Gradient Frames (v4.78)', ['shoprush', 'cleandms', 'prismframe']],
+  ['Instant Loading & Custom Pings (v4.79)', ['lightspeed', 'timetravel', 'customping']],
   ['Last', ['lastegg']],
 ];
 function renderEggGuide() {

@@ -318,13 +318,49 @@
       if (storage && KEEP.test(path)) { try { const s = storage.getItem('fdb:' + path); if (s) return JSON.parse(s); } catch (e) {} }
       return null;
     }
+    const ROUTES_KEY = 'fdb:fx_routes_v1';
+    let routesRefreshed = false;
     function routeFor(collPath) {   // a collection path -> { tbl, cols, ids }
-      routesP = routesP || rpc('fx_routes', {}).catch(e => { routesP = null; throw e; });
+      if (!routesP && storage) {
+        try {
+          const cached = JSON.parse(storage.getItem(ROUTES_KEY) || 'null');
+          if (Array.isArray(cached) && cached.length && cached[0].pattern) {
+            routesP = Promise.resolve(cached);
+            if (!routesRefreshed) {
+              routesRefreshed = true;
+              setTimeout(() => {
+                rpc('fx_routes', {}).then(list => {
+                  if (Array.isArray(list) && list.length) {
+                    routesP = Promise.resolve(list);
+                    try { storage.setItem(ROUTES_KEY, JSON.stringify(list)); } catch (e) {}
+                  }
+                }).catch(() => {});
+              }, 3000);
+            }
+          }
+        } catch (e) {}
+      }
+      routesP = routesP || rpc('fx_routes', {}).then(list => {
+        if (storage && Array.isArray(list) && list.length) {
+          try { storage.setItem(ROUTES_KEY, JSON.stringify(list)); } catch (e) {}
+        }
+        return list;
+      }).catch(e => { routesP = null; throw e; });
       return routesP.then(list => {
         const segs = collPath.split('/'), ids = segs.filter((_, i) => i % 2);
         const pattern = segs.map((s, i) => (i % 2 ? '*' : s)).join('/') + '/*';
-        const r = list.find(x => x.pattern === pattern);
-        if (!r) throw fail('invalid-argument', 'No table for ' + pattern);
+        let r = list.find(x => x.pattern === pattern);
+        if (!r) {
+          routesP = rpc('fx_routes', {}).catch(e => { routesP = null; throw e; });
+          return routesP.then(fresh => {
+            if (storage && Array.isArray(fresh) && fresh.length) {
+              try { storage.setItem(ROUTES_KEY, JSON.stringify(fresh)); } catch (e) {}
+            }
+            const hit = fresh.find(x => x.pattern === pattern);
+            if (!hit) throw fail('invalid-argument', 'No table for ' + pattern);
+            return { tbl: hit.tbl, cols: hit.cols, ids };
+          });
+        }
         return { tbl: r.tbl, cols: r.cols, ids };
       });
     }
@@ -501,7 +537,7 @@
     const ver = new Map();     // id -> the database's time for that, so an older answer never undoes a newer one
     const gone = new Map();    // id -> when the database deleted it, so a late answer doesn't bring it back
     let list = [], baseCount = 0, lastSaving = false;
-    let loadSeq = 0, appliedSeq = 0, emitted = false, lastDocKey;
+    let loadSeq = 0, appliedSeq = 0, emitted = false, lastDocKey, hasSubscribed = false, initialLoadAt = 0;
     const report = e => { if (!stopped && error) error(e); else if (!stopped) console.warn('fdb listener:', e && e.message); };
 
     // One thing the database says about a document: { id, raw (null: gone), updatedAt, deletedAt, live }. A read, a
@@ -581,6 +617,7 @@
     }
     async function load() {
       const mine = ++loadSeq;
+      if (!initialLoadAt) initialLoadAt = Date.now();
       ready = false;
       try {
         let rows;
@@ -643,7 +680,10 @@
         .on('postgres_changes', Object.assign({ event: '*', schema: 'public', table: route.tbl }, filter ? { filter } : {}), p => apply(p))
         .subscribe((status, err) => {
           if (stopped) return;
-          if (status === 'SUBSCRIBED') { if (emitted) load(); }   // (if initial load is still in flight it covers live state; otherwise reload for reconnect/gap)
+          if (status === 'SUBSCRIBED') {
+            if (hasSubscribed || (emitted && Date.now() - initialLoadAt > 5000)) load();
+            hasSubscribed = true;
+          }   // (skip redundant duplicate query on first subscribe; reload on reconnects or slow handshakes)
           else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('fdb: live updates for ' + collPath + ' stopped:', status, err && err.message);
         });
     }, report);
