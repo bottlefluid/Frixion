@@ -111,7 +111,7 @@ function syncBrickedBanner() {
   if (!bricked) { bar.innerHTML = ''; return; }
   bar.innerHTML = `<div class="bbb-copy">
       <b>ACCOUNT BRICKED</b>
-      <span>Too many payments were declined. Shop purchases, games, Casino bets, earning Orbs, and DMs are locked until you add a valid funded payment method (70%–90% recovery drain applies).</span>
+      <span>Add a valid payment method to unlock your account.</span>
     </div>
     <button type="button" class="bbb-fix-btn" id="bbb-fix-btn">Update Payment Method</button>`;
   const fix = $('bbb-fix-btn');
@@ -127,7 +127,7 @@ function openPaymentMethodSettings() {
 function bankGuardAction(label = 'do that') {
   if (!isAccountBricked()) return true;
   syncBrickedBanner();
-  toast(`Account bricked: you cannot ${label} until you add a valid payment method in Settings > Payment Methods.`, 'error');
+  toast(`Account bricked — add a payment method to ${label}.`, 'error');
   openPaymentMethodSettings();
   return false;
 }
@@ -220,8 +220,9 @@ function bankProfileChanged() {
 }
 
 function openBank(tab) {
-  if (tab) state.tab = tab;
-  if (!state.loaded && !state.loading) loadBankSummary(true);
+  if (tab && tab !== 'redeem') state.tab = tab;
+  if (state.tab === 'redeem') state.tab = 'cards';
+  if (!state.loading) loadBankSummary(true);
   renderBankView();
 }
 
@@ -233,9 +234,13 @@ function cardVisualHTML(c, opts = {}) {
   const numStr = rev ? fullPan(c.number || '') : maskPan(c.number || '');
   const bin4 = cleanDigits(c.number || '').slice(0, 4) || b.prefix;
   const cvvStr = (opts.showCvvWhenFlipped && flip) || rev ? (c.cvv || '•••') : '•••';
-  const balLine = c.type === 'credit'
-    ? `Avail ${fmt(c.avail)} · Owed ${fmt(c.owed)}`
-    : `${fmt(c.avail)} Orbs`;
+  const balLine = c.isMain
+    ? (c.unlimited ? '∞ Orbs' : `${fmt(c.avail)} Orbs`)
+    : c.type === 'credit'
+      ? (!c.limit
+        ? (c.owed > 0 ? `No Limit · Owed ${fmt(c.owed)}` : c.balance > 0 ? `No Limit · +${fmt(c.balance)}` : 'No Limit')
+        : `Avail ${fmt(c.avail)}${c.owed > 0 ? ` · Owed ${fmt(c.owed)}` : ''}`)
+      : `${fmt(c.avail)} Orbs`;
   return `<div class="bank-card-scene${opts.compact ? ' is-compact' : ''}">
     <div class="bank-card ${b.cls}${flip ? ' is-flipped' : ''}" data-card-face="${e(c.id || 'preview')}">
       <div class="bc-face bc-front">
@@ -274,7 +279,7 @@ function cardVisualHTML(c, opts = {}) {
           <div class="bc-cvv-box"><span>CVV</span><b>${e(cvvStr)}</b></div>
         </div>
         <div class="bc-legal">
-          <div>${c.type === 'credit' ? 'Credit subject to +5% compounded daily interest per real-life day on unpaid balances.' : c.type === 'gift' ? 'Redeemable once in Frixion Bank or usable directly at any checkout with number + CVV.' : 'Connected to Frixion Clearing House. Anyone with number and security code may charge this card.'}</div>
+          <div>${c.type === 'credit' ? '+5% daily interest applies to unpaid balances.' : c.type === 'gift' ? 'Prepaid gift card. Usable at checkout with card number and CVV.' : 'Frixion debit card. Usable at checkout with card number and CVV.'}</div>
           <div>${c.note ? 'Note: ' + e(c.note) : e(b.name) + ' · ' + e(b.network)}</div>
         </div>
         <div class="bc-back-bot">
@@ -287,13 +292,8 @@ function cardVisualHTML(c, opts = {}) {
 }
 
 function renderInterestNote(c) {
-  if (c.type !== 'credit') return '';
-  if (!(c.owed > 0)) return '<span class="bc-int-ok">0% owed · +5%/day interest applies when carrying a balance</span>';
-  const msLeft = c.nextInterestAt ? Math.max(0, c.nextInterestAt - Date.now()) : 0;
-  const hrs = Math.floor(msLeft / 3600000);
-  const mins = Math.floor((msLeft % 3600000) / 60000);
-  const nextDaily = Math.ceil(c.owed * 0.05);
-  return `<span class="bc-int-warn">Owed: <b>${fmtExact(c.owed)}</b> / ${fmtExact(c.limit)} · +5%/day (+${fmtExact(nextDaily)} in ${hrs}h ${mins}m)</span>`;
+  if (c.type !== 'credit' || !(c.owed > 0)) return '';
+  return `<span class="bc-int-warn">Owed: <b>${fmtExact(c.owed)}</b>${c.limit > 0 ? ` / ${fmtExact(c.limit)}` : ''} · +5%/day</span>`;
 }
 
 function renderCardDrawerHTML(c) {
@@ -405,29 +405,22 @@ function cardPanelHTML(c) {
   const rev = state.revealed.has(c.id);
   const flip = state.flipped.has(c.id);
   const isDefault = state.defaultMethodId === c.id;
-  const sub = c.isMain
-    ? 'Your original Orbs balance. Undeletable primary debit card.'
-    : c.type === 'credit'
-      ? renderInterestNote(c)
-      : c.type === 'gift'
-        ? `Gift balance: <b>${fmtExact(c.balance)}</b>`
-        : `Debit balance: <b>${fmtExact(c.balance)}</b>`;
+  const sub = c.type === 'credit' && c.owed > 0 ? renderInterestNote(c) : '';
   return `<div class="bank-card-item${c.isMain ? ' is-main-item' : ''}" data-card-item="${e(c.id)}">
     ${cardVisualHTML(c, { revealed: rev, flipped: flip, showCvvWhenFlipped: true })}
-    <div class="bci-meta">
-      <div class="bci-sub">${sub}</div>
+    ${sub || isDefault ? `<div class="bci-meta">
+      ${sub ? `<div class="bci-sub">${sub}</div>` : '<div></div>'}
       <div class="bci-badges">
-        ${isDefault ? '<span class="bci-badge is-def">Default Auto-Pay</span>' : ''}
-        ${c.isMain ? '<span class="bci-badge is-lock">Undeletable</span>' : ''}
+        ${isDefault ? '<span class="bci-badge is-def">Payment Method</span>' : ''}
       </div>
-    </div>
+    </div>` : ''}
     <div class="bci-actions">
       <button type="button" class="btn-secondary slim" data-bc-flip="${e(c.id)}">${flip ? 'Front' : 'Flip'}</button>
       <button type="button" class="btn-secondary slim" data-bc-rev="${e(c.id)}">${rev ? 'Hide' : 'Reveal'}</button>
       <button type="button" class="btn-secondary slim" data-bc-copy="${e(c.id)}">Copy Info</button>
-      ${isDefault ? '' : `<button type="button" class="btn-secondary slim" data-bc-def="${e(c.id)}">Set Auto-Pay</button>`}
+      ${isDefault ? '' : `<button type="button" class="btn-secondary slim" data-bc-def="${e(c.id)}">Set Payment Method</button>`}
       ${!c.isMain && c.type === 'debit' ? `<button type="button" class="btn-secondary slim" data-bc-mode="topup" data-bc-id="${e(c.id)}">Load Orbs</button>` : ''}
-      ${!c.isMain && (c.type === 'debit' || c.type === 'gift') && c.balance > 0 ? `<button type="button" class="btn-secondary slim" data-bc-mode="withdraw" data-bc-id="${e(c.id)}">To Main</button>` : ''}
+      ${!c.isMain && c.type === 'debit' && c.balance > 0 ? `<button type="button" class="btn-secondary slim" data-bc-mode="withdraw" data-bc-id="${e(c.id)}">To Main</button>` : ''}
       ${c.type === 'credit' && c.owed > 0 ? `<button type="button" class="btn-accent-inline slim" data-bc-mode="pay" data-bc-id="${e(c.id)}">Pay Bill</button>` : ''}
       ${c.isMain ? '' : `<button type="button" class="btn-secondary slim" data-bc-mode="transfer" data-bc-id="${e(c.id)}">Transfer</button>`}
       ${c.isMain ? '' : `<button type="button" class="btn-danger slim" data-bc-del="${e(c.id)}">Delete</button>`}
@@ -440,15 +433,13 @@ function renderBankCardsTab(wrap) {
   const main = state.cards.find(c => c.isMain);
   const others = state.cards.filter(c => !c.isMain);
   const brickNotice = isAccountBricked()
-    ? `<div class="bank-alert-danger"><b>Account Bricked (${state.declines} declined payments)</b> — Go to the <b>Payment Methods</b> tab or <b>Settings &gt; Payment Methods</b> and add a valid funded card (70%–90% balance recovery applies) to restore your account.</div>`
-    : state.declines > 0
-      ? `<div class="bank-alert-warn">Declined payment strikes: <b>${state.declines}</b> (accounts get bricked at 30–40+ declined charges until a valid payment method is added).</div>`
-      : '';
+    ? '<div class="bank-alert-danger"><b>Account Bricked</b> — Add a valid payment method to unlock.</div>'
+    : '';
   wrap.innerHTML = `${brickNotice}
-    ${main ? `<div class="bank-sec-title">Main Frixion Bank Account (Primary Orbs Balance)</div><div class="bank-main-wrap">${cardPanelHTML(main)}</div>` : '<div class="bank-empty">Loading your Frixion Bank account…</div>'}
-    <div class="bank-sec-title">Issued Debit, Credit &amp; Gift Cards (${others.length})</div>
+    ${main ? `<div class="bank-sec-title">Main Card</div><div class="bank-main-wrap">${cardPanelHTML(main)}</div>` : '<div class="bank-empty">Loading…</div>'}
+    <div class="bank-sec-title">Cards (${others.length})</div>
     ${others.length ? `<div class="bank-cards-grid">${others.map(cardPanelHTML).join('')}</div>`
-      : '<div class="bank-empty">No extra cards yet. Switch to <b>Create Card</b> to mint a Gift Card, Debit Card, or Credit Card from any of the 6 brands.</div>'}`;
+      : '<div class="bank-empty">No other cards yet.</div>'}`;
 
   wrap.querySelectorAll('[data-bc-flip]').forEach(btn => {
     btn.onclick = () => {
@@ -479,9 +470,9 @@ function renderBankCardsTab(wrap) {
       const id = btn.dataset.bcDef;
       try {
         await bankCall('add_method', { cardId: id, setDefault: true });
-        toast('Updated default Auto-Pay card.');
+        toast('Updated payment method.');
         await loadBankSummary(true);
-      } catch (err) { toast(err.message || 'Could not set Auto-Pay.', 'error'); }
+      } catch (err) { toast(err.message || 'Could not update payment method.', 'error'); }
     };
   });
   wrap.querySelectorAll('[data-bc-mode]').forEach(btn => {
@@ -527,35 +518,32 @@ function renderBankCreateTab(wrap) {
     isMain: false,
     holderName: (typeof displayNameOf === 'function' && myProfile) ? displayNameOf(myProfile) : (myUid || 'MEMBER'),
     balance: t === 'credit' ? 0 : 2500,
-    limit: t === 'credit' ? 10000 : 0,
+    limit: 0,
     owed: 0,
-    avail: t === 'credit' ? 10000 : 2500,
+    avail: t === 'credit' ? null : 2500,
   };
   const brandBtns = Object.values(BANK_BRANDS).map(br =>
     `<button type="button" class="bank-brand-pick${br.id === state.draftBrand ? ' on' : ''}" data-pick-brand="${e(br.id)}">${br.emblem}<span>${e(br.name)}</span></button>`
   ).join('');
   wrap.innerHTML = `<div class="bank-create-grid">
     <div class="bank-create-preview">
-      <div class="bank-sec-title">Live Card Preview</div>
       ${cardVisualHTML(previewCard, { revealed: true, flipped: state.flipped.has('draft_preview'), showCvvWhenFlipped: true })}
       <div class="bcp-actions">
-        <button type="button" class="btn-secondary slim" id="bc-draft-flip">${state.flipped.has('draft_preview') ? 'Show Front' : 'Flip Back (Preview CVV)'}</button>
+        <button type="button" class="btn-secondary slim" id="bc-draft-flip">Flip</button>
       </div>
-      <div class="bank-note-box">
-        ${t === 'gift' ? 'Gift cards are prepaid cards you can copy & share, transfer, spend directly with card number + CVV, or redeem back into Orbs.' : t === 'credit' ? 'Credit cards let you spend up to your credit limit. Any unpaid balance grows <b>+5% per real-life day</b> until paid off.' : 'Debit cards hold a separate Orb balance funded from your Main Debit Card or another payment method.'}
-      </div>
+      ${t === 'credit' ? '<div class="bank-note-box">+5% daily interest on unpaid balance.</div>' : ''}
     </div>
     <div class="bank-create-form">
-      <div class="bank-sec-title">1. Card Type</div>
+      <div class="bank-sec-title">Card Type</div>
       <div class="bank-type-pills">
         <button type="button" class="bank-type-pill${t === 'gift' ? ' on' : ''}" data-pick-type="gift">Gift Card</button>
         <button type="button" class="bank-type-pill${t === 'debit' ? ' on' : ''}" data-pick-type="debit">Debit Card</button>
         <button type="button" class="bank-type-pill${t === 'credit' ? ' on' : ''}" data-pick-type="credit">Credit Card</button>
       </div>
-      <div class="bank-sec-title">2. Brand (6 Official Issuers)</div>
+      <div class="bank-sec-title">Brand</div>
       <div class="bank-brand-grid">${brandBtns}</div>
       ${t === 'credit'
-        ? `<div class="field"><label for="bc-create-limit">Credit Limit (500 to ${state.creditLimitMax.toLocaleString()} Orbs)</label><input type="number" id="bc-create-limit" min="500" max="${state.creditLimitMax}" value="${Math.min(5000, state.creditLimitMax)}"></div>`
+        ? `<div class="field"><label for="bc-create-limit">Spending Limit (optional)</label><input type="number" id="bc-create-limit" min="1" placeholder="No limit (leave blank)"></div>`
         : `<div class="field"><label for="bc-create-amount">${t === 'gift' ? 'Gift Amount (min 10 Orbs)' : 'Opening Deposit (0+ Orbs)'}</label><input type="number" id="bc-create-amount" min="${t === 'gift' ? 10 : 0}" value="${t === 'gift' ? 500 : 1000}"></div>`}
       <div class="field"><label for="bc-create-note">Label / Memo (optional)</label><input type="text" id="bc-create-note" maxlength="60" placeholder="${t === 'gift' ? 'e.g. Birthday Gift' : 'e.g. Shopping Card'}"></div>
       <button type="button" class="btn-accent-inline" id="bc-issue-btn">Issue ${e(b.name)} ${t === 'gift' ? 'Gift Card' : t === 'credit' ? 'Credit Card' : 'Debit Card'}</button>
@@ -575,7 +563,8 @@ function renderBankCreateTab(wrap) {
     const payload = { type: state.draftType, brand: state.draftBrand, note };
     let chargeAmt = 0;
     if (state.draftType === 'credit') {
-      payload.limit = parseInt($('bc-create-limit').value, 10);
+      const rawLim = ($('bc-create-limit').value || '').trim();
+      payload.limit = rawLim ? parseInt(rawLim, 10) : 0;
     } else {
       payload.amount = parseInt($('bc-create-amount').value, 10) || 0;
       chargeAmt = payload.amount;
@@ -597,49 +586,27 @@ function renderBankCreateTab(wrap) {
   };
 }
 
-function renderBankRedeemTab(wrap) {
-  wrap.innerHTML = `<div class="bank-redeem-box">
-    <div class="bank-sec-title">Redeem a Frixion Gift Card</div>
-    <p class="bank-subcopy">Enter the 16-digit Gift Card number and 3-digit CVV security code (from any of the 6 brands) to deposit its balance directly onto your Main Frixion Bank Debit Card.</p>
-    <div class="field"><label for="bgc-number">16-Digit Card Number</label><input type="text" id="bgc-number" maxlength="19" placeholder="4097 0000 0000 0000" autocomplete="off"></div>
-    <div class="field"><label for="bgc-cvv">3-Digit Security Code (CVV)</label><input type="text" id="bgc-cvv" maxlength="3" placeholder="123" autocomplete="off"></div>
-    <button type="button" class="btn-accent-inline" id="bgc-redeem-btn">Redeem Gift Card</button>
-    <div class="auth-error" id="bgc-error"></div>
-  </div>`;
-  const numIn = $('bgc-number');
-  numIn.addEventListener('input', () => { numIn.value = formatPanInput(numIn.value); });
-  $('bgc-redeem-btn').onclick = async () => {
-    if (!bankGuardAction('redeem gift cards')) return;
-    const number = cleanDigits(numIn.value), cvv = cleanCvv($('bgc-cvv').value), errEl = $('bgc-error');
-    errEl.textContent = '';
-    try {
-      const res = await bankCall('redeem_gift', { number, cvv });
-      toast(`Redeemed ${fmtExact(res.redeemed)} from ${res.brandName}!`);
-      numIn.value = ''; $('bgc-cvv').value = '';
-      await loadBankSummary(true);
-    } catch (err) {
-      errEl.textContent = err.message || 'Could not redeem gift card.';
-    }
-  };
+function availMethodText(m) {
+  return m && m.noLimit ? 'No limit' : m && m.unlimited ? '∞ Orbs' : `${fmt(m ? m.avail : 0)} Orbs`;
 }
 
 function renderPaymentsSharedHTML(idPrefix) {
   const def = state.savedMethods.find(m => m.id === state.defaultMethodId);
   const brickBox = isAccountBricked()
-    ? `<div class="bank-alert-danger"><b>ACCOUNT BRICKED</b> — Your account is locked after ${state.declines} declined charges. Add a valid funded card below to unlock your account. Frixion will drain <b>70%–90%</b> of that card's available Orbs as recovery.</div>`
-    : `<div class="bank-alert-neutral">Auto-Pay status: ${def ? `<b>ON</b> — charging <b>${e(def.brandName)} •••• ${e(def.last4)}</b> (${fmt(def.avail)} avail) automatically without retyping.` : '<b>OFF</b> — Frixion will ask for a card number and CVV whenever you buy or bet.'} ${state.declines ? `· Declines on record: <b>${state.declines}</b>` : ''}</div>`;
+    ? '<div class="bank-alert-danger"><b>ACCOUNT BRICKED</b> — Add a funded card to unlock (70%–90% drain applies).</div>'
+    : `<div class="bank-alert-neutral">${def ? `Payment method: <b>${e(def.brandName)} •••• ${e(def.last4)}</b> (${availMethodText(def)})` : 'No payment method set.'}</div>`;
   const rows = state.savedMethods.length
     ? state.savedMethods.map(m => {
       const isDef = m.id === state.defaultMethodId;
       return `<div class="pm-row${isDef ? ' is-def' : ''}">
         <div class="pm-info">
-          <div class="pm-title">${e(m.brandName)} •••• ${e(m.last4)} <span class="bci-badge">${cardTypeLabel(m)}</span>${isDef ? '<span class="bci-badge is-def">Default Auto-Pay</span>' : ''}</div>
-          <div class="pm-sub">Holder: ${e(m.holderName)} · Exp ${e(m.exp)} · Available: ${fmt(m.avail)} Orbs</div>
+          <div class="pm-title">${e(m.brandName)} •••• ${e(m.last4)} <span class="bci-badge">${cardTypeLabel(m)}</span>${isDef ? '<span class="bci-badge is-def">Default</span>' : ''}</div>
+          <div class="pm-sub">${e(m.holderName)} · Exp ${e(m.exp)} · ${availMethodText(m)}</div>
         </div>
         <div class="pm-btns">
-          ${isDef ? `<button type="button" class="btn-secondary slim" data-pm-clear="${e(idPrefix)}">Turn Off Auto-Pay</button>`
-            : `<button type="button" class="btn-accent-inline slim" data-pm-def="${e(m.id)}">Use for Auto-Pay</button>`}
-          ${m.isMain && m.own ? '' : `<button type="button" class="btn-danger slim" data-pm-rm="${e(m.id)}">Remove</button>`}
+          ${isDef ? `<button type="button" class="btn-secondary slim" data-pm-clear="${e(idPrefix)}">Turn Off</button>`
+            : `<button type="button" class="btn-accent-inline slim" data-pm-def="${e(m.id)}">Set Default</button>`}
+          <button type="button" class="btn-danger slim" data-pm-rm="${e(m.id)}">Remove</button>
         </div>
       </div>`;
     }).join('')
@@ -648,8 +615,7 @@ function renderPaymentsSharedHTML(idPrefix) {
     <div class="bank-sec-title">Saved Payment Methods</div>
     <div class="pm-list">${rows}</div>
     <div class="pm-add-box">
-      <div class="bank-sec-title">${isAccountBricked() ? 'Unlock Account — Add Funded Card (Drains 70%–90%)' : 'Add Any Card as Payment Method'}</div>
-      <p class="bank-subcopy">Enter any valid 16-digit Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, or Orb Express card + CVV (even someone else's card if you have the details).</p>
+      <div class="bank-sec-title">${isAccountBricked() ? 'Unlock Account' : 'Add Payment Method'}</div>
       <div class="pm-add-row">
         <input type="text" id="${idPrefix}-num" class="fld-input" maxlength="19" placeholder="16-digit card number" autocomplete="off">
         <input type="text" id="${idPrefix}-cvv" class="fld-input pm-cvv" maxlength="3" placeholder="CVV" autocomplete="off">
@@ -736,9 +702,7 @@ function renderBankView() {
   root.innerHTML = `<div class="bank-wrap">
     <div class="bank-hero">
       <div class="bank-hero-left">
-        <div class="bank-kicker">Frixion Clearing House</div>
         <h2>Frixion Bank</h2>
-        <div class="bank-hero-sub">Official Debit Cards, +5%/day Credit Cards &amp; 6-Brand Gift Cards</div>
       </div>
       <div class="bank-hero-right">
         <span class="orb-chip bank-orb-chip"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="bank-main-bal">${fmt(bal)}</span></span>
@@ -747,7 +711,6 @@ function renderBankView() {
     <div class="bank-tabs">
       <button type="button" class="bank-tab${state.tab === 'cards' ? ' on' : ''}" data-btab="cards">My Cards</button>
       <button type="button" class="bank-tab${state.tab === 'create' ? ' on' : ''}" data-btab="create">Create Card</button>
-      <button type="button" class="bank-tab${state.tab === 'redeem' ? ' on' : ''}" data-btab="redeem">Redeem Gift Card</button>
       <button type="button" class="bank-tab${state.tab === 'payments' ? ' on' : ''}" data-btab="payments">Payment Methods</button>
     </div>
     <div id="bank-tab-body"></div>
@@ -756,10 +719,9 @@ function renderBankView() {
     b.onclick = () => { state.tab = b.dataset.btab; renderBankView(); };
   });
   const body = $('bank-tab-body');
-  if (state.tab === 'cards') renderBankCardsTab(body);
-  else if (state.tab === 'create') renderBankCreateTab(body);
-  else if (state.tab === 'redeem') renderBankRedeemTab(body);
-  else renderBankPaymentsTab(body);
+  if (state.tab === 'create') renderBankCreateTab(body);
+  else if (state.tab === 'payments') renderBankPaymentsTab(body);
+  else renderBankCardsTab(body);
 }
 
 function renderPaymentSettingsContent() {
@@ -775,7 +737,7 @@ function renderPaymentSettingsContent() {
 }
 
 function renderPaymentSettings() {
-  if (!state.loaded && !state.loading) loadBankSummary(true);
+  if (!state.loading) loadBankSummary(true);
   renderPaymentSettingsContent();
 }
 
@@ -785,19 +747,17 @@ function openCardCheckoutModal(label, amount, callFn) {
     const modal = $('card-pay-modal');
     if (!modal) { reject(new Error('No payment method on file.')); return; }
     $('cpay-title').textContent = label || 'Pay with Card';
-    $('cpay-sub').textContent = amount > 0
-      ? `Total: ${fmtExact(amount)}. Select a saved card or enter any 16-digit card number and 3-digit CVV.`
-      : 'Select a saved card or enter a card to authorize.';
+    $('cpay-sub').textContent = amount > 0 ? `Total: ${fmtExact(amount)}` : '';
     $('cpay-num').value = '';
     $('cpay-cvv').value = '';
-    $('cpay-save').checked = true;
+    $('cpay-save').checked = false;
     $('cpay-err').textContent = '';
 
     const qp = $('cpay-quick');
     if (qp) {
       qp.innerHTML = state.savedMethods.length
         ? `<div class="cpay-qlabel">Saved cards</div>` + state.savedMethods.map(m =>
-            `<button type="button" class="btn-secondary slim" data-cpay-id="${e(m.id)}">${e(m.brandName)} •••• ${e(m.last4)} (${fmt(m.avail)})</button>`
+            `<button type="button" class="btn-secondary slim" data-cpay-id="${e(m.id)}">${e(m.brandName)} •••• ${e(m.last4)} (${m.noLimit ? 'No limit' : m.unlimited ? '∞' : fmt(m.avail)})</button>`
           ).join('')
         : '';
       qp.querySelectorAll('[data-cpay-id]').forEach(b => {
@@ -822,11 +782,12 @@ function openCardCheckoutModal(label, amount, callFn) {
     const closeBtn = modal.querySelector('[data-close="card-pay-modal"]');
     const cancelBtn = $('cpay-cancel');
     const submitBtn = $('cpay-submit');
+    if (submitBtn) submitBtn.disabled = false;
     const cleanup = () => {
       modal.classList.add('hidden');
       if (closeBtn) closeBtn.onclick = null;
       if (cancelBtn) cancelBtn.onclick = null;
-      if (submitBtn) submitBtn.onclick = null;
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.onclick = null; }
     };
     const cancel = () => { cleanup(); reject(Object.assign(new Error('Payment cancelled.'), { cancelled: true })); };
     if (closeBtn) closeBtn.onclick = cancel;

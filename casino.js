@@ -37,6 +37,7 @@ async function call(game, action, body) {
   const send = pay => orbsCall('casino', Object.assign({ game, action }, body || {}, pay || {}));
   const apply = j => {
     if (j.orbs != null && typeof myProfile !== 'undefined' && myProfile) myProfile.orbs = j.orbs;
+    if (j.paidWith && !j.paidWith.isMain && typeof bankSyncOnLogin === 'function') bankSyncOnLogin();
     if (j.fair && game !== 'fair') rememberBet(game, body, j);
     if (body && Number(body.bet) >= 1e6 && typeof eggFind === 'function') eggFind('bigbet');   // (an easter egg: a million on one game)
     showTop();

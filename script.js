@@ -1740,7 +1740,7 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 const UPDATES = [
   { v: '4.80', date: '2026-12-02', title: 'Frixion Bank, Gift Cards & Credit/Debit Cards',
     notes: [
-      'Added Frixion Bank to the Home sidebar and moved Casino directly below Games.',
+      'Added Frixion Bank to the Home sidebar and moved Casino directly below Games in User Settings.',
       'Your existing Orbs balance now appears as an undeletable Frixion Bank Main Debit Card.',
       'Create realistic front-and-back Debit Cards, Credit Cards, and Gift Cards across 6 brands: Frixion Bank, Vanilla Gift, Master Bait, Equinox (black & white), Bank of Goonity, and Orb Express.',
       'Anyone who has a card\'s 16-digit number and 3-digit CVV security code can spend from it or save it as a Payment Method — and non-main cards can be transferred to other users.',
@@ -15672,10 +15672,10 @@ function renderMobileYou() {
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('casino', 'Casino', 'casino')}${page('codes', 'Codes', 'codes')}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('codes', 'Codes', 'codes')}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
-    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
+    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
     <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}</div>
     <div class="myou-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
@@ -15737,6 +15737,7 @@ function openSettings() { ensureEggsLoaded(); populateSettings(); openModal('set
 document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => {
   item.onclick = () => {
     if (item.dataset.pane === 'pane-themes') { openShopThemes(); return; }   // themes live in the Shop now (v4.62)
+    if (item.dataset.pane === 'pane-casino') { closeModal('settings-modal'); goHomePage('casino'); return; }
     document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(i => i.classList.remove('active'));
     item.classList.add('active');
     document.querySelectorAll('.settings-pane').forEach(p => p.classList.add('hidden'));
@@ -24605,7 +24606,7 @@ function eggEffect(id, first) {
     case 'timetravel': eggToast('Time Traveler', 'Digging through old messages.'); return;
     case 'customping': eggToast('My Own Ringtone', 'Custom ping loud and clear.'); return;
     case 'plastic': eggToast('Fresh Plastic', 'Always keep that 3-digit CVV secret.'); return;
-    case 'giftcard': eggToast('Thought That Counts', 'Ready to share or redeem.'); return;
+    case 'giftcard': eggToast('Thought That Counts', 'Ready to share.'); return;
     case 'bankrupt': eggToast('Card Declined', 'Maybe check your balance next time.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }

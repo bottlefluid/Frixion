@@ -936,8 +936,20 @@ async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0
   if (game) tf.push({ fieldPath: 'casino.games', increment: enc(1) });
   if (stake) tf.push({ fieldPath: 'casino.wagered', increment: enc(stake) });
   if (paid) tf.push({ fieldPath: 'casino.won', increment: enc(paid) }, { fieldPath: 'casino.best', maximum: enc(paid) });
+  let restWrites = extraWrites;
+  if (writes.length && extraWrites.length) {
+    const refPath = docName(env, `users/${refName}`);
+    const matchIdx = extraWrites.findIndex(w => w && w.transform && w.transform.document === refPath);
+    if (matchIdx >= 0) {
+      writes[0] = {
+        ...writes[0],
+        transform: { ...writes[0].transform, fieldTransforms: [...writes[0].transform.fieldTransforms, ...extraWrites[matchIdx].transform.fieldTransforms] },
+      };
+      restWrites = extraWrites.filter((_, idx) => idx !== matchIdx);
+    }
+  }
   const done = await fsCommit(env, [{ update: { name: docName(env, `users/${name}`), fields: { casino: { mapValue: { fields } } } },
-    updateMask: { fieldPaths: paths }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } }, ...writes, ...extraWrites]);
+    updateMask: { fieldPaths: paths }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } }, ...writes, ...restWrites]);
   if (!done) return null;
   const tr = done.writeResults && done.writeResults[0] && done.writeResults[0].transformResults;
   return { orbs: delta ? (tr && tr[0] ? dec(tr[0]) : null) : Number(u.orbs) || 0 };
@@ -1084,9 +1096,9 @@ async function instantGame(env, me, game, b) {
   for (let i = 0; i < 5; i++) {
     const { prof, u } = await readProfile(env, me);
     const f = fairFor(me.name, u), r = INSTANT[game](b, await fairR(env, f));   // this bet's numbers (Provably Fair)
-    const chg = await prepareCardCharge(env, me, prof, u, r.stake, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game });
+    const chg = await prepareCardCharge(env, me, prof, u, r.stake, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, payout: r.payout });
     const c = casinoOf(u), count = dayCount(c);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: r.payout + chg.selfMainDelta, set: { ...count, fair: fairNext(f) }, stake: r.stake, paid: r.payout, win: r.payout - r.stake, game: true, extraWrites: chg.extraWrites });
+    const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, fair: fairNext(f) }, stake: r.stake, paid: r.payout, win: r.payout - r.stake, game: true, extraWrites: chg.extraWrites });
     if (done) { const { stake, payout, ...shown } = r; return { ok: true, game, stake, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, f), ...shown }; }
   }
   fail(409, BUSY);
@@ -1191,11 +1203,12 @@ async function stepStart(env, me, game, b) {
     const { prof, u } = await readProfile(env, me);
     const c = casinoOf(u), stale = await staleCrash(env, c.open);
     if (c.open && !stale) fail(409, openNote(c.open));
-    const paid = stale ? stale.payout : 0;
-    const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, staleCredit: paid });
+    const paid = stale ? stale.payout : 0, staleCardId = stale && c.open ? c.open.cardId || null : null;
+    const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, staleCardId, stalePayout: paid });
+    const stalePay = paid > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, paid, staleCardId) : { selfMainDelta: 0, extraWrites: [] };
     const count = dayCount(c), id = newGameId(), f = fairFor(me.name, u);
-    const open = { id, g: game, b: bet, p, f, at: Date.now() };
-    const done = await casinoCommit(env, me.name, prof, u, { delta: paid + chg.selfMainDelta, set: { ...count, open, fair: fairNext(f) }, stake: bet, paid, game: true, extraWrites: chg.extraWrites });
+    const open = { id, g: game, b: bet, p, cardId: chg.card ? chg.card.id : null, f, at: Date.now() };
+    const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(f) }, stake: bet, paid, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites] });
     if (!done) continue;
     const ticket = await seal(env, { id, g: game, b: bet, p, u: me.name, f });
     const first = game === 'hilo' ? stepShown(game, await STEP.hilo.replay(env, { id, p, f }, ''), false) : {};
@@ -1203,7 +1216,7 @@ async function stepStart(env, me, game, b) {
   }
   fail(409, BUSY);
 }
-// Ends a step game: pays what it pays (0 for a loss) if it's still the open game; shows the board.
+// Ends a step game: pays what it pays (0 for a loss) onto the card used to bet; shows the board.
 async function closeStep(env, me, t, payout, res) {
   for (let i = 0; i < 5; i++) {
     const { prof, u } = await readProfile(env, me);
@@ -1212,7 +1225,8 @@ async function closeStep(env, me, t, payout, res) {
       if (payout) fail(409, 'That game is already over.');
       return { ok: true, over: true, lost: res.lost, payout: 0, ...stepShown(t.g, res, true) };
     }
-    const done = await casinoCommit(env, me.name, prof, u, { delta: payout, set: { open: null }, paid: payout, win: payout - t.b });
+    const pay = await prepareCardPayout(env, me, prof, u, payout, open.cardId || null);
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - t.b, extraWrites: pay.extraWrites });
     if (done) return { ok: true, over: true, lost: res.lost, k: res.k, mult: res.mult, payout, orbs: done.orbs, fair: await fairShown(env, t.f), p: t.p, ...stepShown(t.g, res, true) };
   }
   fail(409, BUSY);
@@ -1239,7 +1253,8 @@ async function forfeit(env, me) {
     const stale = await staleCrash(env, open);
     if (open.g === 'crash' && !stale) fail(409, 'A Crash round ends on its own.');
     const payout = stale ? stale.payout : 0;
-    const done = await casinoCommit(env, me.name, prof, u, { delta: payout, set: { open: null }, paid: payout });
+    const pay = await prepareCardPayout(env, me, prof, u, payout, open.cardId || null);
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, extraWrites: pay.extraWrites });
     if (done) return { ok: true, payout, orbs: done.orbs };
   }
   fail(409, BUSY);
@@ -1253,14 +1268,15 @@ async function megaTicket(env, me, action, b = {}) {
     if (action === 'buy') {
       if (mega) fail(409, 'You already have a Mega ticket.');
       const chg = await prepareCardCharge(env, me, prof, u, MEGA_PRICE, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Mega Ticket' });
-      const count = dayCount(c), f = fairFor(me.name, u), ticket = { id: newGameId(), at: Date.now(), f };
+      const count = dayCount(c), f = fairFor(me.name, u), ticket = { id: newGameId(), at: Date.now(), cardId: chg.card ? chg.card.id : null, f };
       const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, mega: ticket, fair: fairNext(f) }, stake: MEGA_PRICE, game: true, extraWrites: chg.extraWrites });
       if (done) return { ok: true, mega: ticket, drawAt: ticket.at + MEGA_WAIT, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
     } else if (action === 'claim') {
       if (!mega) fail(404, 'You don\'t have a Mega ticket.');
       if (Date.now() < mega.at + MEGA_WAIT) fail(409, 'It isn\'t drawn yet.');
       const won = mega.f ? DRAW.mega(await fairR(env, mega.f), { chance: MEGA_CHANCE }) : (await gameStream(env, mega.id))() < MEGA_CHANCE, payout = won ? MEGA_PRIZE : 0;
-      const done = await casinoCommit(env, me.name, prof, u, { delta: payout, set: { mega: null }, paid: payout, win: payout - MEGA_PRICE });
+      const pay = await prepareCardPayout(env, me, prof, u, payout, mega.cardId || null);
+      const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { mega: null }, paid: payout, win: payout - MEGA_PRICE, extraWrites: pay.extraWrites });
       if (done) return { ok: true, won, payout, orbs: done.orbs, fair: await fairShown(env, mega.f) };
     } else fail(400, 'That isn\'t a move.');
   }
@@ -1301,17 +1317,22 @@ async function blackjack(env, me, action, b) {
     const c = casinoOf(u), stale = await staleCrash(env, c.open);
     if (action === 'start') {
       if (c.open && !stale) fail(409, openNote(c.open));
-      const bet = betOf(b.bet), extra = stale ? stale.payout : 0;
-      const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', staleCredit: extra });
-      const count = dayCount(c), open = { id: newGameId(), g: 'blackjack', b: bet, a: '', f: fairFor(me.name, u), at: Date.now() };
-      const h = await bjDeal(env, open), pt = bjTotal(h.p), dt = bjTotal(h.d);
+      const bet = betOf(b.bet), extra = stale ? stale.payout : 0, staleCardId = stale && c.open ? c.open.cardId || null : null;
+      const openBase = { id: newGameId(), g: 'blackjack', b: bet, a: '', f: fairFor(me.name, u), at: Date.now() };
+      const h = await bjDeal(env, openBase), pt = bjTotal(h.p), dt = bjTotal(h.d);
       if (pt === 21 || dt === 21) {            // a blackjack on either side ends it now
         const payout = pt === 21 && dt === 21 ? bet : pt === 21 ? Math.floor(bet * 2.5) : 0;
-        const done = await casinoCommit(env, me.name, prof, u, { delta: payout + extra + chg.selfMainDelta, set: { ...count, open: null, fair: fairNext(open.f) }, stake: bet, paid: payout + extra, win: payout - bet, game: true, extraWrites: chg.extraWrites });
-        if (done) return { ok: true, over: true, p: h.p, d: h.d, total: pt, dealer: dt, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, open.f) };
+        const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', payout, staleCardId, stalePayout: extra });
+        const stalePay = extra > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, extra, staleCardId) : { selfMainDelta: 0, extraWrites: [] };
+        const count = dayCount(c);
+        const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open: null, fair: fairNext(openBase.f) }, stake: bet, paid: payout + extra, win: payout - bet, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites] });
+        if (done) return { ok: true, over: true, p: h.p, d: h.d, total: pt, dealer: dt, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, openBase.f) };
         continue;
       }
-      const done = await casinoCommit(env, me.name, prof, u, { delta: extra + chg.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid: extra, game: true, extraWrites: chg.extraWrites });
+      const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', staleCardId, stalePayout: extra });
+      const stalePay = extra > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, extra, staleCardId) : { selfMainDelta: 0, extraWrites: [] };
+      const count = dayCount(c), open = { ...openBase, cardId: chg.card ? chg.card.id : null };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid: extra, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites] });
       if (done) return { ok: true, p: h.p, d: [h.d[0]], total: pt, canDouble: true, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
       continue;
     }
@@ -1320,8 +1341,6 @@ async function blackjack(env, me, action, b) {
     if (action === 'state') return { ok: true, ...(await bjShown(env, open, false)) };
     if (action === 'double' && open.a) fail(400, 'You can only double on your first two cards.');
     if (action !== 'hit' && action !== 'stand' && action !== 'double') fail(400, 'That isn\'t a move.');
-    let dblChg = null;
-    if (action === 'double') dblChg = await prepareCardCharge(env, me, prof, u, open.b, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack Double' });
     const a = String(open.a || '') + (action === 'hit' ? 'h' : action === 'double' ? 'd' : 's');
     const h = await bjDeal(env, { ...open, a }), pt = bjTotal(h.p);
     if (action === 'hit' && pt < 21) {          // still going: the card drawn is saved before it's shown
@@ -1330,7 +1349,24 @@ async function blackjack(env, me, action, b) {
       continue;
     }
     const stake = action === 'double' ? open.b * 2 : open.b, end = bjFinish(h), payout = Math.floor(stake * end.mult);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: payout + (dblChg ? dblChg.selfMainDelta : 0), set: { open: null }, stake: action === 'double' ? open.b : 0, paid: payout, win: payout - stake, extraWrites: dblChg ? dblChg.extraWrites : [] });
+    const origCardId = open.cardId || null;
+    if (action === 'double') {
+      const dblChg = await prepareCardCharge(env, me, prof, u, open.b, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack Double', payout, staleCardId: origCardId });
+      // Note: if doubling used a different card from start and won, route payout cleanly back onto dblChg (same card) or split evenly if different.
+      let totalDelta = dblChg.selfMainDelta, extraWrites = dblChg.extraWrites;
+      if (origCardId && dblChg.card && dblChg.card.id !== origCardId && payout > 0) {
+        const halfA = Math.floor(payout / 2), halfB = payout - halfA;
+        const dblOnly = await prepareCardCharge(env, me, prof, u, open.b, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack Double', payout: halfB });
+        const origPay = await prepareCardPayout(env, me, prof, u, halfA, origCardId);
+        totalDelta = dblOnly.selfMainDelta + origPay.selfMainDelta;
+        extraWrites = [...dblOnly.extraWrites, ...origPay.extraWrites];
+      }
+      const done = await casinoCommit(env, me.name, prof, u, { delta: totalDelta, set: { open: null }, stake: open.b, paid: payout, win: payout - stake, extraWrites });
+      if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
+      continue;
+    }
+    const pay = await prepareCardPayout(env, me, prof, u, payout, origCardId);
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - stake, extraWrites: pay.extraWrites });
     if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
   }
   fail(409, BUSY);
@@ -1362,10 +1398,11 @@ async function crashGame(env, me, action, b) {
       const { prof, u } = await readProfile(env, me);
       const c = casinoOf(u), stale = await staleCrash(env, c.open);
       if (c.open && !stale) fail(409, openNote(c.open));
-      const paid = stale ? stale.payout : 0;
-      const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Crash', staleCredit: paid });
-      const count = dayCount(c), open = { id: newGameId(), g: 'crash', b: bet, auto, f: fairFor(me.name, u), at: Date.now() + CRASH_LEAD };
-      const done = await casinoCommit(env, me.name, prof, u, { delta: paid + chg.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid, game: true, extraWrites: chg.extraWrites });
+      const paid = stale ? stale.payout : 0, staleCardId = stale && c.open ? c.open.cardId || null : null;
+      const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Crash', staleCardId, stalePayout: paid });
+      const stalePay = paid > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, paid, staleCardId) : { selfMainDelta: 0, extraWrites: [] };
+      const count = dayCount(c), open = { id: newGameId(), g: 'crash', b: bet, auto, cardId: chg.card ? chg.card.id : null, f: fairFor(me.name, u), at: Date.now() + CRASH_LEAD };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites] });
       if (done) return { ok: true, id: open.id, startAt: open.at, now: Date.now(), rate: CRASH_RATE, auto, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
     }
     fail(409, BUSY);
@@ -1402,7 +1439,8 @@ async function settleCrash(env, me, id, t) {
       at = crashMultAt(Number.isFinite(t) && t <= now && t >= now - 800 ? t : now);
       payout = payOf(open.b, at);
     }
-    const done = await casinoCommit(env, me.name, prof, u, { delta: payout, set: { open: null, last: { id: open.id, point: end.point } }, paid: payout, win: payout - open.b });
+    const pay = await prepareCardPayout(env, me, prof, u, payout, open.cardId || null);
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null, last: { id: open.id, point: end.point } }, paid: payout, win: payout - open.b, extraWrites: pay.extraWrites });
     if (done) return { ok: true, over: true, point: end.point, at, payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
   }
   fail(409, BUSY);
@@ -1977,10 +2015,34 @@ async function allocatePan(env, brand) {
   fail(503, 'Could not allocate a unique card number. Try again.');
 }
 
+function normalizeWalletMethods(wallet) {
+  if (!wallet || wallet.methodSetup === true) return { wallet, migrated: false };
+  const mainId = wallet.mainCardId || '';
+  const saved = Array.isArray(wallet.savedMethods) ? wallet.savedMethods.filter(m => m && m.id) : [];
+  const def = wallet.defaultMethodId || null;
+  const onlyAutoMain = saved.every(m => m.id === mainId) && (!def || def === mainId);
+  if (onlyAutoMain) {
+    const changed = saved.length > 0 || def !== null || wallet.methodSetup === undefined;
+    return { wallet: { ...wallet, savedMethods: [], defaultMethodId: null, methodSetup: false }, migrated: changed };
+  }
+  return { wallet: { ...wallet, methodSetup: true }, migrated: true };
+}
+
 async function ensureBankWallet(env, name, u) {
   for (let i = 0; i < 5; i++) {
     const [wDoc] = await fsGetMany(env, [walletPath(name)]);
-    if (wDoc) return { walletDoc: wDoc, wallet: wDoc.data };
+    if (wDoc) {
+      const { wallet: normW, migrated } = normalizeWalletMethods(wDoc.data);
+      if (migrated) {
+        const mDone = await fsCommit(env, [setDocWrite(env, walletPath(name), normW, { updateTime: wDoc.updateTime })]).catch(() => null);
+        if (mDone) {
+          const [fresh] = await fsGetMany(env, [walletPath(name)]);
+          if (fresh) return { walletDoc: fresh, wallet: fresh.data };
+        }
+        continue;
+      }
+      return { walletDoc: wDoc, wallet: wDoc.data };
+    }
     const now = Date.now();
     const pan = await allocatePan(env, 'frixion_bank');
     const mainCard = {
@@ -1990,8 +2052,8 @@ async function ensureBankWallet(env, name, u) {
       note: 'Main Frixion Orbs Debit', createdAt: now, createdBy: name,
     };
     const wallet = {
-      mainCardId: pan, cardIds: [pan], savedMethods: [{ id: pan, addedAt: now }],
-      defaultMethodId: pan, declines: 0, brickAt: bankRandInt(30, 40),
+      mainCardId: pan, cardIds: [pan], savedMethods: [],
+      defaultMethodId: null, methodSetup: false, declines: 0, brickAt: bankRandInt(30, 40),
       bricked: false, brickedAt: null, history: [],
     };
     const done = await fsCommit(env, [
@@ -2048,30 +2110,68 @@ async function recordDecline(env, me, prof, u, walletDoc, wallet, code, reason, 
   fail(httpStatus, fullMsg, { declined: true, code, declines: nextDeclines, bricked: nowBricked });
 }
 
-async function cardAvailable(env, card, me, prof, u, staleCredit = 0) {
+async function cardAvailable(env, card, me, prof, u, staleBonus = 0) {
+  const bonus = Number(staleBonus) || 0;
   if (card.isMain) {
     if (card.owner === me.name) {
       const inf = infinite(u);
-      return { avail: inf ? Infinity : Math.max(0, Number(u.orbs) || 0) + (Number(staleCredit) || 0), ownerProf: prof, ownerU: u, ownerInf: inf, isSelfMain: true };
+      return { avail: inf ? Infinity : Math.max(0, Number(u.orbs) || 0) + bonus, ownerProf: prof, ownerU: u, ownerInf: inf, isSelfMain: true };
     }
     const [ownerProf] = await fsGetMany(env, [`users/${card.owner}`]);
     if (!ownerProf || ownerProf.data.terminated === true) return { closed: true, avail: 0, ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
     const inf = infinite(ownerProf.data);
-    return { avail: inf ? Infinity : Math.max(0, Number(ownerProf.data.orbs) || 0), ownerProf, ownerU: ownerProf.data, ownerInf: inf, isSelfMain: false };
+    return { avail: inf ? Infinity : Math.max(0, Number(ownerProf.data.orbs) || 0) + bonus, ownerProf, ownerU: ownerProf.data, ownerInf: inf, isSelfMain: false };
   }
   if (card.type === 'credit') {
-    return { avail: Math.max(0, (Number(card.limit) || 0) - (Number(card.owed) || 0)), ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
+    const bal = Math.max(0, Number(card.balance) || 0), lim = Math.max(0, Number(card.limit) || 0);
+    const avail = lim === 0 ? Infinity : bal + Math.max(0, lim - (Number(card.owed) || 0)) + bonus;
+    return { avail, ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
   }
-  return { avail: Math.max(0, Number(card.balance) || 0), ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
+  return { avail: Math.max(0, Number(card.balance) || 0) + bonus, ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
+}
+
+async function prepareCardPayout(env, me, prof, u, payout, cardId) {
+  const amt = Math.floor(Number(payout) || 0);
+  if (!(amt > 0)) return { selfMainDelta: 0, extraWrites: [] };
+  const cid = panDigits(cardId);
+  if (!/^\d{16}$/.test(cid)) return { selfMainDelta: infinite(u) ? 0 : amt, extraWrites: [] };
+  const [cDoc] = await fsGetMany(env, [cardPath(cid)]);
+  if (!cDoc) return { selfMainDelta: infinite(u) ? 0 : amt, extraWrites: [] };
+  const c = { ...cDoc.data }, now = Date.now();
+  if (c.isMain) {
+    if (c.owner === me.name) return { selfMainDelta: infinite(u) ? 0 : amt, extraWrites: [] };
+    const [ownerProf] = await fsGetMany(env, [`users/${c.owner}`]);
+    if (!ownerProf || ownerProf.data.terminated === true) return { selfMainDelta: infinite(u) ? 0 : amt, extraWrites: [] };
+    if (infinite(ownerProf.data)) return { selfMainDelta: 0, extraWrites: [] };
+    return {
+      selfMainDelta: 0,
+      extraWrites: [{
+        transform: { document: docName(env, `users/${c.owner}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(amt) }] },
+        currentDocument: { updateTime: ownerProf.updateTime },
+      }],
+    };
+  }
+  if (c.type === 'credit') {
+    accrueCardInterest(c, now);
+    const owed0 = Math.max(0, Number(c.owed) || 0);
+    const payOff = Math.min(owed0, amt);
+    c.owed = owed0 - payOff;
+    if (c.owed <= 0) { c.owed = 0; c.lastInterestAt = null; }
+    c.balance = Math.max(0, Number(c.balance) || 0) + (amt - payOff);
+    return { selfMainDelta: 0, extraWrites: [setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime })] };
+  }
+  c.balance = Math.max(0, Number(c.balance) || 0) + amt;
+  return { selfMainDelta: 0, extraWrites: [setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime })] };
 }
 
 async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
-  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', staleCredit = 0, skipWalletWrite = false, forbidCardId = null } = opts;
+  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', payout = 0, staleCardId = null, stalePayout = 0, skipWalletWrite = false, forbidCardId = null } = opts;
   const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
   assertNotBricked(u, wallet);
   const now = Date.now();
   if (!(amount > 0)) {
-    return { walletDoc, wallet, isSelfMain: true, selfMainDelta: 0, extraWrites: [], paidWith: null, walletEntry: null };
+    const net = Math.floor(Number(payout) || 0);
+    return { walletDoc, wallet, card: null, isSelfMain: true, selfMainDelta: infinite(u) ? 0 : net, staleHandled: false, extraWrites: [], paidWith: null, walletEntry: null };
   }
 
   let cDoc = null;
@@ -2109,7 +2209,8 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   if (!allowCredit && c.type === 'credit') fail(400, 'You cannot pay a credit card bill with another credit card.');
   const bName = brandNameOf(c.brand), last4 = c.number.slice(-4);
   const intr = accrueCardInterest(c, now);
-  const { closed, avail, ownerProf, ownerInf, isSelfMain } = await cardAvailable(env, c, me, prof, u, staleCredit);
+  const staleBonus = (stalePayout > 0 && staleCardId && c.id === staleCardId) ? Math.floor(Number(stalePayout) || 0) : 0;
+  const { closed, avail, ownerProf, ownerInf, isSelfMain } = await cardAvailable(env, c, me, prof, u, staleBonus);
   if (closed) {
     await recordDecline(env, me, prof, u, walletDoc, wallet, '54', `CARD DECLINED (CODE 54 — CLOSED ACCOUNT): ${bName} •••• ${last4} is closed.`, httpStatus);
   }
@@ -2124,21 +2225,35 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
       httpStatus);
   }
 
+  const totalCredit = Math.floor(Number(payout) || 0) + staleBonus;
+  const netDelta = totalCredit - amount;
   const extraWrites = [];
   if (!isSelfMain) {
     if (c.isMain) {
-      if (!ownerInf) {
+      if (!ownerInf && netDelta !== 0) {
         extraWrites.push({
-          transform: { document: docName(env, `users/${c.owner}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(-amount) }] },
+          transform: { document: docName(env, `users/${c.owner}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(netDelta) }] },
           currentDocument: { updateTime: ownerProf.updateTime },
         });
       }
     } else if (c.type === 'credit') {
-      c.owed = (Number(c.owed) || 0) + amount;
-      if (!c.lastInterestAt) c.lastInterestAt = now;
+      const bal0 = Math.max(0, Number(c.balance) || 0);
+      const fromBal = Math.min(bal0, amount);
+      const addOwed = amount - fromBal;
+      let nextBal = bal0 - fromBal;
+      let nextOwed = (Number(c.owed) || 0) + addOwed;
+      if (totalCredit > 0) {
+        const payOff = Math.min(nextOwed, totalCredit);
+        nextOwed -= payOff;
+        nextBal += (totalCredit - payOff);
+      }
+      c.balance = nextBal;
+      c.owed = nextOwed;
+      if (c.owed <= 0) { c.owed = 0; c.lastInterestAt = null; }
+      else if (!c.lastInterestAt) c.lastInterestAt = now;
       extraWrites.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
     } else {
-      c.balance = Math.max(0, (Number(c.balance) || 0) - amount);
+      c.balance = Math.max(0, (Number(c.balance) || 0) - amount) + totalCredit;
       extraWrites.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
     }
   }
@@ -2153,21 +2268,25 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   }
   return {
     walletDoc, wallet, cardDoc: cDoc, card: c,
-    isSelfMain, selfMainDelta: isSelfMain ? (ownerInf ? 0 : -amount) : 0,
+    isSelfMain, selfMainDelta: isSelfMain ? (ownerInf ? 0 : netDelta) : 0,
+    staleHandled: staleBonus > 0,
     extraWrites, walletEntry,
     paidWith: { id: c.id, brand: c.brand, brandName: bName, type: c.type, isMain: !!c.isMain, last4, owner: c.owner },
   };
 }
 
 function publicOwnedCard(c, u) {
-  const owed = Math.max(0, Number(c.owed) || 0), limit = Math.max(0, Number(c.limit) || 0);
+  const owed = Math.max(0, Number(c.owed) || 0), limit = Math.max(0, Number(c.limit) || 0), bal = Math.max(0, Number(c.balance) || 0);
+  const noLimit = c.type === 'credit' && limit === 0;
   const avail = c.isMain ? (infinite(u) ? Infinity : Math.max(0, Number(u.orbs) || 0))
-    : c.type === 'credit' ? Math.max(0, limit - owed) : Math.max(0, Number(c.balance) || 0);
+    : c.type === 'credit' ? (noLimit ? Infinity : bal + Math.max(0, limit - owed)) : bal;
   return {
     id: c.id, number: c.number, cvv: c.cvv, exp: c.exp,
     brand: c.brand, brandName: brandNameOf(c.brand), type: c.type, isMain: !!c.isMain,
-    owner: c.owner, holderName: c.holderName, balance: c.isMain ? avail : (Number(c.balance) || 0),
-    limit, owed, avail, lastInterestAt: c.lastInterestAt || null,
+    owner: c.owner, holderName: c.holderName,
+    balance: c.isMain ? (Number.isFinite(avail) ? avail : 0) : bal,
+    limit, owed, avail: Number.isFinite(avail) ? avail : null, unlimited: !Number.isFinite(avail), noLimit,
+    lastInterestAt: c.lastInterestAt || null,
     nextInterestAt: c.type === 'credit' && owed > 0 && c.lastInterestAt ? c.lastInterestAt + BANK_DAY_MS : null,
     note: c.note || '', createdAt: c.createdAt || 0,
   };
@@ -2220,11 +2339,13 @@ async function bankRoute(env, b) {
     const savedMethods = cleanSaved.map(m => {
       const c = cardMap.get(m.id);
       const extU = c.isMain && c.owner !== me.name ? extOwnerMap.get(c.owner) : u;
+      const noLimit = c.type === 'credit' && (Number(c.limit) || 0) === 0;
       const avail = c.isMain ? (extU && infinite(extU) ? Infinity : Math.max(0, Number(extU && extU.orbs) || 0))
-        : c.type === 'credit' ? Math.max(0, (Number(c.limit) || 0) - (Number(c.owed) || 0)) : Math.max(0, Number(c.balance) || 0);
+        : c.type === 'credit' ? (noLimit ? Infinity : Math.max(0, Number(c.balance) || 0) + Math.max(0, (Number(c.limit) || 0) - (Number(c.owed) || 0))) : Math.max(0, Number(c.balance) || 0);
       return {
         id: c.id, brand: c.brand, brandName: brandNameOf(c.brand), type: c.type, isMain: !!c.isMain,
-        last4: c.number.slice(-4), exp: c.exp, holderName: c.holderName, owner: c.owner, own: c.owner === me.name, avail,
+        last4: c.number.slice(-4), exp: c.exp, holderName: c.holderName, owner: c.owner, own: c.owner === me.name,
+        avail: Number.isFinite(avail) ? avail : null, unlimited: !Number.isFinite(avail), noLimit,
       };
     });
     return {
@@ -2240,14 +2361,14 @@ async function bankRoute(env, b) {
     if (!BANK_CARD_TYPES.has(type)) fail(400, 'Choose Gift Card, Debit Card, or Credit Card.');
     if (!own(BANK_BRANDS, brand)) fail(400, 'Choose one of the 6 official card brands.');
     const amount = b.amount == null ? 0 : Math.floor(Number(b.amount));
-    const limit = Math.floor(Number(b.limit) || 0);
+    const hasLimit = b.limit != null && b.limit !== '' && Number(b.limit) !== 0;
+    const limit = hasLimit ? Math.floor(Number(b.limit)) : 0;
     if (type === 'gift' && (!Number.isInteger(amount) || amount < 10 || amount > 1e8)) fail(400, 'Gift cards must load 10 to 100,000,000 Orbs.');
     if (type === 'debit' && (!Number.isInteger(amount) || amount < 0 || amount > 1e9)) fail(400, 'Enter an opening deposit from 0 to 1,000,000,000 Orbs.');
+    if (type === 'credit' && hasLimit && (!Number.isInteger(limit) || limit < 1 || limit > 1e12)) fail(400, 'Enter a valid spending limit or leave it blank for no limit.');
     for (let i = 0; i < 5; i++) {
       const [prof] = await fsGetMany(env, [`users/${me.name}`]);
       const u = mine(prof, me);
-      const maxLim = creditLimitMax(u);
-      if (type === 'credit' && (!Number.isInteger(limit) || limit < 500 || limit > maxLim)) fail(400, `Credit limit must be between 500 and ${maxLim.toLocaleString('en-US')} Orbs.`);
       const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
       assertNotBricked(u, wallet);
       const ownDocs = (wallet.cardIds || []).length ? await fsGetMany(env, wallet.cardIds.map(cardPath)) : [];
@@ -2325,7 +2446,7 @@ async function bankRoute(env, b) {
       assertNotBricked(u, wallet);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
       const t = { ...tDoc.data };
-      if (t.isMain || t.type === 'credit') fail(400, 'Withdrawals apply to secondary Debit or Gift cards.');
+      if (t.isMain || t.type !== 'debit') fail(400, 'Withdrawals apply to secondary Debit cards.');
       if ((Number(t.balance) || 0) < amount) fail(402, 'Insufficient balance on that card.');
       const now = Date.now();
       t.balance = (Number(t.balance) || 0) - amount;
@@ -2426,7 +2547,7 @@ async function bankRoute(env, b) {
       if (t.isMain) fail(403, 'Your main Frixion Bank Debit Card cannot be deleted.');
       accrueCardInterest(t, now);
       if (t.type === 'credit' && (Number(t.owed) || 0) > 0) fail(409, 'Pay off what you owe on this credit card before deleting it.');
-      const refund = t.type === 'credit' ? 0 : Math.max(0, Number(t.balance) || 0);
+      const refund = Math.max(0, Number(t.balance) || 0);
       const nextWallet = {
         ...wallet,
         cardIds: (wallet.cardIds || []).filter(id => id !== t.id),
@@ -2441,35 +2562,6 @@ async function bankRoute(env, b) {
       ];
       const done = await fsCommit(env, writes);
       if (done) return { ok: true, refunded: refund, orbs: refund > 0 ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
-    }
-    fail(409, 'Frixion is busy. Try again.');
-  }
-
-  if (action === 'redeem_gift') {
-    const num = panDigits(b.number), cvv = cvvDigits(b.cvv);
-    for (let i = 0; i < 5; i++) {
-      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
-      const u = mine(prof, me);
-      const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
-      assertNotBricked(u, wallet);
-      if (!/^\d{16}$/.test(num)) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID GIFT CARD NUMBER): Enter a valid 16-digit Gift Card number.', 402);
-      const [cDoc] = await fsGetMany(env, [cardPath(num)]);
-      if (!cDoc || cDoc.data.type !== 'gift') await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID GIFT CARD): No Frixion Gift Card matches that number.', 402);
-      if (!/^\d{3}$/.test(cvv) || cvv !== cDoc.data.cvv) {
-        await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for ${brandNameOf(cDoc.data.brand)} Gift Card •••• ${num.slice(-4)}.`, 402);
-      }
-      const c = { ...cDoc.data }, bal = Math.max(0, Number(c.balance) || 0), now = Date.now();
-      if (bal <= 0) fail(409, 'That gift card has already been redeemed or has 0 Orbs left.');
-      c.balance = 0;
-      c.redeemedBy = me.name;
-      c.redeemedAt = now;
-      const entry = { id: 'gc_' + now.toString(36), at: now, kind: 'gift_redeem', title: `Redeemed ${brandNameOf(c.brand)} Gift Card •••• ${num.slice(-4)}`, amount: bal, ok: true, brand: c.brand, last4: num.slice(-4) };
-      const done = await fsCommit(env, [
-        { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(bal) }] }, currentDocument: { updateTime: prof.updateTime } },
-        setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }),
-        setDocWrite(env, walletPath(me.name), { ...wallet, history: withHistory(wallet, entry) }, { updateTime: walletDoc.updateTime }),
-      ]);
-      if (done) return { ok: true, redeemed: bal, brand: c.brand, brandName: brandNameOf(c.brand), orbs: orbsAfter(done, 0) };
     }
     fail(409, 'Frixion is busy. Try again.');
   }
@@ -2500,7 +2592,8 @@ async function bankRoute(env, b) {
 
       // Account Bricked recovery: requires a funded valid payment method and drains 70% to 90% from that card!
       if (!isRealOwner(u) && (wallet.bricked === true || u.bankBricked === true)) {
-        const { closed, avail, ownerProf, ownerInf, isSelfMain } = await cardAvailable(env, c, me, prof, u, 0);
+        const { closed, avail: rawAvail, ownerProf, ownerInf, isSelfMain } = await cardAvailable(env, c, me, prof, u, 0);
+        const avail = c.type === 'credit' && (Number(c.limit) || 0) === 0 ? Math.max(0, Number(c.balance) || 0) : rawAvail;
         if (closed || avail < 1) {
           fail(402, `CARD DECLINED (CODE 51 — INSUFFICIENT FUNDS): ${bName} •••• ${last4} has no available Orbs. Add a funded card to unbrick your account.`, { declined: true, code: '51', bricked: true });
         }
@@ -2511,6 +2604,7 @@ async function bankRoute(env, b) {
           ...wallet,
           savedMethods: mergedMethods,
           defaultMethodId: c.id,
+          methodSetup: true,
           declines: 0,
           brickAt: bankRandInt(30, 40),
           bricked: false,
@@ -2539,8 +2633,12 @@ async function bankRoute(env, b) {
               });
             }
           } else if (c.type === 'credit') {
-            c.owed = (Number(c.owed) || 0) + drained;
-            if (!c.lastInterestAt && drained > 0) c.lastInterestAt = now;
+            const bal0 = Math.max(0, Number(c.balance) || 0);
+            const fromBal = Math.min(bal0, drained);
+            c.balance = bal0 - fromBal;
+            const addOwed = drained - fromBal;
+            c.owed = (Number(c.owed) || 0) + addOwed;
+            if (!c.lastInterestAt && c.owed > 0) c.lastInterestAt = now;
             writes.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
           } else {
             c.balance = Math.max(0, (Number(c.balance) || 0) - drained);
@@ -2563,6 +2661,7 @@ async function bankRoute(env, b) {
         ...wallet,
         savedMethods: mergedMethods,
         defaultMethodId: setDef ? c.id : wallet.defaultMethodId,
+        methodSetup: true,
       };
       const done = await fsCommit(env, [setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]);
       if (done) return { ok: true, unbricked: false, cardId: c.id, defaultMethodId: nextWallet.defaultMethodId, last4, brand: c.brand, brandName: bName };
@@ -2577,11 +2676,13 @@ async function bankRoute(env, b) {
       const u = mine(prof, me);
       const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
       assertNotBricked(u, wallet);
+      let nextSaved = Array.isArray(wallet.savedMethods) ? wallet.savedMethods : [];
       if (cid !== null) {
-        const known = (wallet.cardIds || []).includes(cid) || (wallet.savedMethods || []).some(m => m && m.id === cid);
+        const known = (wallet.cardIds || []).includes(cid) || nextSaved.some(m => m && m.id === cid);
         if (!known) fail(404, 'Add that card to Payment Methods first.');
+        if (!nextSaved.some(m => m && m.id === cid)) nextSaved = [...nextSaved, { id: cid, addedAt: Date.now() }].slice(-20);
       }
-      const nextWallet = { ...wallet, defaultMethodId: cid };
+      const nextWallet = { ...wallet, savedMethods: nextSaved, defaultMethodId: cid, methodSetup: true };
       const done = await fsCommit(env, [setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]);
       if (done) return { ok: true, defaultMethodId: cid };
     }
@@ -2599,6 +2700,7 @@ async function bankRoute(env, b) {
         ...wallet,
         savedMethods: (wallet.savedMethods || []).filter(m => m && m.id !== cid),
         defaultMethodId: wallet.defaultMethodId === cid ? null : wallet.defaultMethodId,
+        methodSetup: true,
       };
       const done = await fsCommit(env, [setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]);
       if (done) return { ok: true, defaultMethodId: nextWallet.defaultMethodId };

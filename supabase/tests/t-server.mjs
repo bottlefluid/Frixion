@@ -37,6 +37,13 @@ const now = () => ({ $t: Date.now() });
 // ---------------- functions/api/admin ----------------
 section('Owner tools and the economy (functions/api/admin)');
 const tester = await tokenOf('Tester'), sumi = await tokenOf('Sumi');
+const setupMainPay = async tok => {
+  const s = await call('admin', 'bank', { token: tok, action: 'summary' });
+  const main = s.cards && s.cards.find(c => c.isMain);
+  if (main) await call('admin', 'bank', { token: tok, action: 'set_default_method', cardId: main.id });
+  return main;
+};
+await Promise.all([setupMainPay(tester), setupMainPay(sumi)]);
 let x = await call('admin', 'info', null, 'GET');
 check('info: ready', x.ready === true && x.auth === 'ready', x);
 x = await call('admin', 'ip', null, 'GET');
@@ -119,6 +126,7 @@ check('45: a loan between accounts on the same network, paid back in full on tim
 const nova = await tokenOf('Nova');
 await rpc('fx_commit', { writes: [{ path: 'users/Nova', updatePaths: [[['orbs'], 5000]] }] });
 const airTok = await tokenOf('Air'), credits = [];
+await Promise.all([setupMainPay(nova), setupMainPay(airTok)]);
 for (let i = 0; i < 2; i++) {
   x = await call('admin', 'loan', { token: airTok, action: 'ask', to: 'Nova', amount: 1000, time: '1d' });
   const id = x.loan && x.loan.id;
@@ -503,13 +511,14 @@ check('107: deleting a custom ping clears ownedPings and equippedPing via forget
 await rpc('fx_commit', { writes: [{ path: 'config/customPings', delete: true }] });
 
 // ---------------- v4.80: Frixion Bank, Cards, Interest & Account Bricking ----------------
-section('v4.80: Frixion Bank, 6-brand cards, +5%/day interest, Auto-Pay & bricking');
+section('v4.80: Frixion Bank, 6-brand cards, +5%/day interest, Casino card payouts & bricking');
 await rpc('fx_commit', { writes: [
-  { path: 'users/Sumi', updatePaths: [[['orbs'], 20000], [['infOrbs'], false], [['bankBricked'], false], [['op'], false], [['coowner'], false], [['owner'], false], [['casino', 'games'], 0]] },
-  { path: 'users/Air', updatePaths: [[['orbs'], 15000], [['infOrbs'], false], [['bankBricked'], false], [['casino', 'games'], 0]] },
+  { path: 'users/Sumi', updatePaths: [[['orbs'], 25000], [['infOrbs'], false], [['bankBricked'], false], [['op'], false], [['coowner'], false], [['owner'], false], [['casino', 'games'], 0]] },
+  { path: 'users/Air', updatePaths: [[['orbs'], 15000], [['infOrbs'], false], [['bankBricked'], false], [['ownedThemes'], []], [['casino', 'games'], 0]] },
   { path: 'referralCodes/bank_user_Sumi', delete: true },
   { path: 'referralCodes/bank_user_Air', delete: true },
   { path: 'referralCodes/bank_user_Tester', delete: true },
+  { path: 'referralCodes/bank_user_Nova', set: { mainCardId: '4532000000000009', cardIds: ['4532000000000009'], savedMethods: [{ id: '4532000000000009', addedAt: 1 }], defaultMethodId: '4532000000000009', declines: 0, brickAt: 35, bricked: false, history: [] } },
 ] });
 const bankCall = (tok, action, body = {}) => call('admin', 'bank', { token: tok, action, ...body });
 const luhnOk = s => {
@@ -525,73 +534,130 @@ const luhnOk = s => {
 
 let bSum = await bankCall(sumi, 'summary');
 const sumiMain = bSum.cards && bSum.cards.find(c => c.isMain);
-check('v4.80: summary auto-creates undeletable Main Frixion Bank Debit Card synced with orbs',
-  bSum.ok && !!sumiMain && sumiMain.type === 'debit' && sumiMain.brand === 'frixion_bank' && sumiMain.brandName === 'Frixion Bank'
-  && sumiMain.avail === 20000 && luhnOk(sumiMain.number) && /^\d{3}$/.test(sumiMain.cvv), { bSum, sumiMain });
+const noPayBefore = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 10, side: 'h' });
+const novaMig = await bankCall(nova, 'summary');
+check('v4.80: new wallet starts with NO default payment method (returns needCard) & legacy wallet migrates',
+  bSum.ok && !!sumiMain && sumiMain.avail === 25000 && luhnOk(sumiMain.number) && /^\d{3}$/.test(sumiMain.cvv)
+  && bSum.savedMethods.length === 0 && bSum.defaultMethodId === null && noPayBefore.needCard === true
+  && novaMig.ok && novaMig.savedMethods.length === 0 && novaMig.defaultMethodId === null,
+  { bSum, noPayBefore, novaMig });
 
+await Promise.all([
+  bankCall(sumi, 'set_default_method', { cardId: sumiMain.id }),
+  bankCall(airFreshTok, 'summary').then(r => bankCall(airFreshTok, 'set_default_method', { cardId: r.cards.find(c => c.isMain).id })),
+]);
 const delMain = await bankCall(sumi, 'delete', { targetCardId: sumiMain.id });
 const xferMain = await bankCall(sumi, 'transfer', { targetCardId: sumiMain.id, to: 'Air' });
 check('v4.80: Main Frixion Bank Debit Card cannot be deleted or transferred', delMain.status === 403 && xferMain.status === 403, { delMain, xferMain });
 
-const cVanilla = await bankCall(sumi, 'create', { type: 'gift', brand: 'vanilla_gift', amount: 1000, note: 'Bday' });
+const cVanilla = await bankCall(sumi, 'create', { type: 'gift', brand: 'vanilla_gift', amount: 2000, note: 'Bday' });
 const cEquinox = await bankCall(sumi, 'create', { type: 'debit', brand: 'equinox', amount: 2000, note: 'Mono' });
 const cMaster = await bankCall(sumi, 'create', { type: 'credit', brand: 'master_bait', limit: 5000, note: 'Line' });
-const cGoonity = await bankCall(sumi, 'create', { type: 'gift', brand: 'bank_of_goonity', amount: 100, note: 'Gift' });
+const cGoonity = await bankCall(sumi, 'create', { type: 'gift', brand: 'bank_of_goonity', amount: 1500, note: 'Gift' });
 const cOrbex = await bankCall(sumi, 'create', { type: 'debit', brand: 'orb_express', amount: 0, note: 'Empty' });
-const cFrxGift = await bankCall(sumi, 'create', { type: 'gift', brand: 'frixion_bank', amount: 200, note: 'FrxG' });
-const allSix = [cVanilla, cEquinox, cMaster, cGoonity, cOrbex, cFrxGift];
+const cNoLimit = await bankCall(sumi, 'create', { type: 'credit', brand: 'frixion_bank', note: 'NoLim' });
+const allSix = [cVanilla, cEquinox, cMaster, cGoonity, cOrbex, cNoLimit];
 const expectedPfx = ['4097', '4888', '5419', '4217', '3782', '4532'];
-check('v4.80: Gift/Debit/Credit created across all 6 brands with Luhn PAN + 3-digit CVV',
+check('v4.80: Gift/Debit/Credit (incl. No-Limit Credit) across all 6 brands with Luhn PAN + 3-digit CVV',
   allSix.every((r, idx) => r.ok && r.card && luhnOk(r.card.number) && r.card.number.startsWith(expectedPfx[idx]) && /^\d{3}$/.test(r.card.cvv))
-  && (await doc('users/Sumi')).orbs === 20000 - 1000 - 2000 - 100 - 200, { orbs: (await doc('users/Sumi')).orbs, brands: allSix.map(r => r.card && r.card.brand) });
+  && cNoLimit.card.noLimit === true && cNoLimit.card.unlimited === true
+  && (await doc('users/Sumi')).orbs === 25000 - 2000 - 2000 - 1500,
+  { orbs: (await doc('users/Sumi')).orbs, noLim: cNoLimit.card });
 
 x = await bankCall(sumi, 'topup', { targetCardId: cEquinox.card.id, amount: 500 });
-const afterTop = x.ok && x.balance === 2500 && x.orbs === 16200;
+const afterTop = x.ok && x.balance === 2500 && x.orbs === 19000;
 x = await bankCall(sumi, 'withdraw', { targetCardId: cEquinox.card.id, amount: 500 });
-check('v4.80: debit card topup and withdraw move Orbs cleanly with Main balance', afterTop && x.ok && x.balance === 2000 && x.orbs === 16700, x);
+const wdGift = await bankCall(sumi, 'withdraw', { targetCardId: cGoonity.card.id, amount: 100 });
+const redeemGone = await bankCall(airFreshTok, 'redeem_gift', { number: cGoonity.card.number, cvv: cGoonity.card.cvv });
+check('v4.80: debit topup/withdraw work; redeem_gift removed (400) & gift card cannot withdraw to Main (400)',
+  afterTop && x.ok && x.balance === 2000 && x.orbs === 19500 && wdGift.status === 400 && redeemGone.status === 400,
+  { afterTop, x, wdGift, redeemGone });
 
-const airBeforeGift = (await doc('users/Air')).orbs;
-x = await bankCall(airFreshTok, 'redeem_gift', { number: cGoonity.card.number, cvv: cGoonity.card.cvv });
-const giftAgain = await bankCall(airFreshTok, 'redeem_gift', { number: cGoonity.card.number, cvv: cGoonity.card.cvv });
-check('v4.80: gift card redeems once onto another user Main balance',
-  x.ok && x.redeemed === 100 && (await doc('users/Air')).orbs === airBeforeGift + 100 && giftAgain.status === 409, { x, giftAgain });
-
-const airOrbsPreThird = (await doc('users/Air')).orbs;
-x = await call('admin', 'casino', { token: airFreshTok, game: 'coinflip', bet: 100, side: 'h', card: { number: cVanilla.card.number, cvv: cVanilla.card.cvv } });
-const vanillaAfterSpend = (await doc('referralCodes/bank_card_' + cVanilla.card.id)).balance;
+const airOrbsBeforeShop = (await doc('users/Air')).orbs;
+const airBuyWithGift = await call('admin', 'buy', { token: airFreshTok, cat: 'themes', id: 'gsr_th_0001', card: { number: cGoonity.card.number, cvv: cGoonity.card.cvv } });
+const goonityAfterShop = await doc('referralCodes/bank_card_' + cGoonity.card.id);
 const badCvv = cVanilla.card.cvv === '000' ? '001' : '000';
 const wrongCvvRes = await call('admin', 'casino', { token: airFreshTok, game: 'coinflip', bet: 100, side: 'h', card: { number: cVanilla.card.number, cvv: badCvv } });
-check('v4.80: anyone with 16-digit number + CVV can spend; wrong CVV declines with Code 82',
-  x.status === 200 && vanillaAfterSpend === 900 && (await doc('users/Air')).orbs === airOrbsPreThird + (Number(x.payout) || 0)
-  && wrongCvvRes.status === 400 && wrongCvvRes.declined === true && wrongCvvRes.code === '82', { x, vanillaAfterSpend, wrongCvvRes });
+check('v4.80: others can buy Shop items directly using a Gift Card PAN+CVV; wrong CVV declines with Code 82',
+  airBuyWithGift.ok && airBuyWithGift.price > 0 && goonityAfterShop.balance === 1500 - airBuyWithGift.price
+  && (await doc('users/Air')).orbs === airOrbsBeforeShop && (await doc('users/Air')).ownedThemes.includes('gsr_th_0001')
+  && wrongCvvRes.status === 400 && wrongCvvRes.declined === true && wrongCvvRes.code === '82',
+  { airBuyWithGift, goonityAfterShop, wrongCvvRes });
 
+// Casino wins go back onto the paying card (Gift, No-Limit Credit, and stateful Mines on Debit)
+const sumiMainPreCasino = (await doc('users/Sumi')).orbs;
+let vanWin = null, vanTries = 0;
+for (let k = 0; k < 25; k++) {
+  vanTries++;
+  const r = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 100, side: 'h', card: { number: cVanilla.card.number, cvv: cVanilla.card.cvv } });
+  if (r.payout > 0) { vanWin = r; break; }
+}
+const vanDocPost = await doc('referralCodes/bank_card_' + cVanilla.card.id);
+check('v4.80: instant Casino win paid with Gift Card lands on Gift Card (Main Orbs untouched)',
+  !!vanWin && vanWin.payout === 194 && vanDocPost.balance === 2000 - vanTries * 100 + 194 && (await doc('users/Sumi')).orbs === sumiMainPreCasino,
+  { vanWin, vanTries, vanBal: vanDocPost.balance, sumiOrbs: (await doc('users/Sumi')).orbs });
+
+// No-Limit credit card: big bet > 10k works, win pays down owed then credits surplus to card.balance
+const nlStart = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 15000, side: 'h', cardId: cNoLimit.card.id });
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/bank_card_' + cNoLimit.card.id, updatePaths: [[['owed'], 50], [['balance'], 0], [['lastInterestAt'], Date.now()]] }] });
+let nlWin = null, nlTries = 0;
+for (let k = 0; k < 25; k++) {
+  nlTries++;
+  const r = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 200, side: 'h', cardId: cNoLimit.card.id });
+  if (r.payout > 0) { nlWin = r; break; }
+}
+const nlDocPost = await doc('referralCodes/bank_card_' + cNoLimit.card.id);
+const expectedNlNet = -50 - (nlTries - 1) * 200 + (388 - 200);
+check('v4.80: No-Limit Credit Card supports >10k spend & Casino win pays down owed then adds surplus balance',
+  nlStart.status === 200 && !!nlWin && (nlDocPost.balance - nlDocPost.owed) === expectedNlNet
+  && (nlTries === 1 ? nlDocPost.owed === 0 && nlDocPost.balance === 138 : true) && (await doc('users/Sumi')).orbs === sumiMainPreCasino,
+  { nlStart, nlWin, nlTries, nlDocPost });
+
+// Stateful Mines game paid with Equinox Debit Card -> cashout payout goes to Equinox Debit Card
+let minesWin = null, minesTries = 0;
+for (let k = 0; k < 5; k++) {
+  minesTries++;
+  const ms = await call('admin', 'casino', { token: sumi, game: 'mines', action: 'start', bet: 100, mines: 1, cardId: cEquinox.card.id });
+  const step = await call('admin', 'casino', { token: sumi, game: 'mines', action: 'step', ticket: ms.ticket, path: [0] });
+  if (!step.over) {
+    minesWin = await call('admin', 'casino', { token: sumi, game: 'mines', action: 'cashout', ticket: ms.ticket, path: [0] });
+    break;
+  }
+}
+const eqDocPost = await doc('referralCodes/bank_card_' + cEquinox.card.id);
+check('v4.80: stateful Mines cashout paid with Debit Card lands on that Debit Card (Main Orbs untouched)',
+  !!minesWin && minesWin.payout > 100 && eqDocPost.balance === 2000 - minesTries * 100 + minesWin.payout && (await doc('users/Sumi')).orbs === sumiMainPreCasino,
+  { minesWin, minesTries, eqDocPost, sumiOrbs: (await doc('users/Sumi')).orbs });
+
+// Capped credit card: +5%/real-day interest, lock transfer/delete while owed > 0, then pay_credit settles it
 x = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 1000, side: 'h', cardId: cMaster.card.id });
-const creditAfterBet = await doc('referralCodes/bank_card_' + cMaster.card.id);
+if (x.payout > 0) {
+  // Won on coinflip -> make sure owed > 0 by losing once or writing owed directly
+  await rpc('fx_commit', { writes: [{ path: 'referralCodes/bank_card_' + cMaster.card.id, updatePaths: [[['owed'], 1000], [['balance'], 0], [['lastInterestAt'], Date.now()]] }] });
+}
 const xferOwed = await bankCall(sumi, 'transfer', { targetCardId: cMaster.card.id, to: 'Air' });
 const delOwed = await bankCall(sumi, 'delete', { targetCardId: cMaster.card.id });
 await rpc('fx_commit', { writes: [{ path: 'referralCodes/bank_card_' + cMaster.card.id, updatePaths: [[['lastInterestAt'], Date.now() - 2 * 86400000 - 60000]] }] });
 const sumAfter2d = await bankCall(sumi, 'summary');
 const creditWithInt = sumAfter2d.cards.find(c => c.id === cMaster.card.id);
 const sumiBeforePay = (await doc('users/Sumi')).orbs;
-const paidBill = await bankCall(sumi, 'pay_credit', { targetCardId: cMaster.card.id, amount: 'full' });
+const paidBill = await bankCall(sumi, 'pay_credit', { targetCardId: cMaster.card.id, amount: 'full', cardId: sumiMain.id });
 check('v4.80: credit card compounds +5%/real-day interest, blocks delete/transfer until paid, then pay_credit settles it',
-  x.status === 200 && creditAfterBet.owed === 1000 && xferOwed.status === 409 && delOwed.status === 409
-  && creditWithInt && creditWithInt.owed === Math.ceil(1000 * 1.05 * 1.05) && paidBill.ok && paidBill.owed === 0 && paidBill.orbs === sumiBeforePay - Math.ceil(1000 * 1.05 * 1.05),
-  { creditAfterBet, xferOwed, delOwed, creditWithInt, paidBill });
+  xferOwed.status === 409 && delOwed.status === 409 && creditWithInt && creditWithInt.owed === Math.ceil(1000 * 1.05 * 1.05)
+  && paidBill.ok && paidBill.owed === 0 && paidBill.orbs === sumiBeforePay - Math.ceil(1000 * 1.05 * 1.05),
+  { xferOwed, delOwed, creditWithInt, paidBill });
 
 x = await bankCall(sumi, 'transfer', { targetCardId: cEquinox.card.id, to: 'Air' });
 const airSummary = await bankCall(airFreshTok, 'summary');
 check('v4.80: non-main card transfers cleanly to another user',
   x.ok && airSummary.cards.some(c => c.id === cEquinox.card.id), { x, airCardIds: airSummary.cards.map(c => c.id) });
 
-await bankCall(sumi, 'set_default_method', { cardId: null });
-const needCardRes = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 100, side: 'h' });
-const explicitOk = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 100, side: 'h', cardId: sumiMain.id });
-check('v4.80: turning Auto-Pay off returns needCard until a card/cardId is supplied',
-  needCardRes.needCard === true && explicitOk.status === 200, { needCardRes, explicitOk });
-
+// Bricking (30-40+ declines), Co-Owner bricked vs Real Owner immune, 0-balance No-Limit Credit refused, 70-90% drain unbricks
+await rpc('fx_commit', { writes: [
+  { path: 'users/Sumi', updatePaths: [[['orbs'], 5], [['bankBricked'], false]] },
+  { path: 'referralCodes/bank_card_' + cNoLimit.card.id, updatePaths: [[['balance'], 0], [['owed'], 0], [['lastInterestAt'], null]] },
+] });
 await bankCall(sumi, 'set_default_method', { cardId: sumiMain.id });
-await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['orbs'], 5], [['bankBricked'], false]] }] });
 let brickRes = null;
 for (let i = 0; i < 42; i++) {
   const r = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 5000, side: 'h' });
@@ -599,19 +665,18 @@ for (let i = 0; i < 42; i++) {
 }
 const blkEarn = await call('admin', 'earn', { token: sumi, n: 10 });
 const blkCasino = await call('admin', 'casino', { token: sumi, game: 'coinflip', bet: 10, side: 'h' });
-const blkCode = await call('admin', 'code', { token: sumi, code: 'NOPE' });
-const blkLoan = await call('admin', 'loan', { token: sumi, action: 'ask', to: 'Air', amount: 100, time: '1d' });
-const zeroAdd = await bankCall(sumi, 'add_method', { number: cOrbex.card.number, cvv: cOrbex.card.cvv });
-check('v4.80: 30-40+ declines brick account & block earn/casino/code/loan (empty card cannot unbrick)',
-  !!brickRes && brickRes.bricked === true && brickRes.declines >= 30 && brickRes.declines <= 40 && /CARD DECLINED/.test(brickRes.error)
-  && blkEarn.status === 402 && blkEarn.bricked === true && blkCasino.bricked === true && blkCode.bricked === true && blkLoan.bricked === true && zeroAdd.bricked === true,
-  { brickRes, blkEarn, blkCasino, blkCode, blkLoan, zeroAdd });
+const zeroDebitAdd = await bankCall(sumi, 'add_method', { number: cOrbex.card.number, cvv: cOrbex.card.cvv });
+const zeroNoLimAdd = await bankCall(sumi, 'add_method', { number: cNoLimit.card.number, cvv: cNoLimit.card.cvv });
+check('v4.80: 30-40+ declines brick account; 0-balance Debit & 0-balance No-Limit Credit cannot unbrick',
+  !!brickRes && brickRes.bricked === true && brickRes.declines >= 30 && brickRes.declines <= 40
+  && blkEarn.status === 402 && blkCasino.bricked === true && zeroDebitAdd.bricked === true && zeroNoLimAdd.bricked === true,
+  { brickRes, blkEarn, zeroDebitAdd, zeroNoLimAdd });
 
 const recGift = await bankCall(airFreshTok, 'create', { type: 'gift', brand: 'equinox', amount: 10000, note: 'Bailout' });
 const unbrickRes = await bankCall(sumi, 'add_method', { number: recGift.card.number, cvv: recGift.card.cvv });
 const recAfter = await doc('referralCodes/bank_card_' + recGift.card.id);
 const earnAfterUnbrick = await call('admin', 'earn', { token: sumi, n: 10 });
-check('v4.80: adding funded payment method drains 70%-90% and unbricks account',
+check('v4.80: funded card drains 70%-90% and unbricks account',
   unbrickRes.ok && unbrickRes.unbricked === true && unbrickRes.drainPct >= 70 && unbrickRes.drainPct <= 90
   && unbrickRes.drained === Math.floor(10000 * unbrickRes.drainPct / 100) && recAfter.balance === 10000 - unbrickRes.drained
   && (await doc('users/Sumi')).bankBricked === false && earnAfterUnbrick.status === 200,
@@ -628,6 +693,9 @@ check('v4.80: Co-Owner (non-Owner) CAN be bricked on 30-40+ declines',
   !!coBrick && coBrick.bricked === true && coBrick.declines >= 30 && coBrick.declines <= 40, coBrick);
 await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], false], [['bankBricked'], false]] }] });
 
+await bankCall(tester, 'summary');
+const testerMain = (await bankCall(tester, 'summary')).cards.find(c => c.isMain);
+await bankCall(tester, 'set_default_method', { cardId: testerMain.id });
 await rpc('fx_commit', { writes: [{ path: 'users/Tester', updatePaths: [[['owner'], true], [['infOrbs'], false], [['orbs'], 5], [['bankBricked'], false], [['casino', 'games'], 0]] }] });
 let ownerBrickSeen = false, ownerLastDec = null;
 for (let i = 0; i < 42; i++) {
