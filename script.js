@@ -1747,6 +1747,7 @@ const UPDATES = [
       'Credit cards charge +5% compound interest per real-life day on unpaid balances until paid off.',
       'Add a default Payment Method in Bank or Settings > Payment Methods for one-click Auto-Pay, or turn Auto-Pay off to enter a card manually at checkout.',
       'Too many declined card payments (30-40+) will brick your account — blocking purchases, games, earning Orbs, Casino gambling, and DMs — until you add a valid funded payment method (which drains 70%-90% of that card to restore your account).',
+      'Grow a Garden & Shop fixes: gardens with infinite Sheckles now save and trade cleanly, instant-regrow crops no longer look stuck on cooldown, and the Shop counter now includes Default Ping and Avatar Masks.',
       '3 new easter eggs to find (111 total).',
     ],
   },
@@ -16574,7 +16575,7 @@ function shopCatalogCounts() {
   let total = 0;
   const counts = {};
   Object.entries(SHOP_CATEGORY_DEFS).forEach(([k, def]) => {
-    const n = def.catalog.filter(i => !i.disabled).length;
+    const n = def.catalog.filter(i => !i.disabled).length + (k === 'pings' ? 1 : 0);
     counts[k] = n; total += n;
   });
   return { total, counts };
@@ -16667,7 +16668,7 @@ function renderShopFeatured() {
   }
   const { total, counts } = shopCatalogCounts();
   const rem = shopUnownedSummary();
-  const pillOrder = ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'profile_effects', 'badges', 'pings', 'music'];
+  const pillOrder = ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'pings', 'music'];
   const rushBanner = `<div class="shop-rush-banner">
     <div class="shop-rush-head">
       <span class="shop-rush-title">THE GREAT SHOP RUSH</span>
@@ -17446,7 +17447,7 @@ async function gagPublish(kind) {
   let item;
   if (kind === 'seeds') {
     item = gagCommon('gag-seed');
-    item.grow = Math.max(1, gagNum('gag-seed-grow', 10)) * 1000;
+    item.grow = Math.max(0, gagNum('gag-seed-grow', 10)) * 1000;
     item.sell = Math.max(1, Math.floor(gagNum('gag-seed-sell', 10)));
     item.baseWeight = Math.max(0.01, gagNum('gag-seed-weight', 0.5));
     item.fn = $('gag-seed-fn').value;
@@ -20597,8 +20598,10 @@ let ggSel='carrot', ggSprSel='basic', ggPetSel='snail', ggEngine=null, _ggSaveAt
 let _ggPetStepAt=0;
 function ggInitState(){
   if(!UC) return;
-  if(typeof UC.ggSheckles!=='number') UC.ggSheckles=50;
-  if(typeof UC.ggShecklesAllTime!=='number') UC.ggShecklesAllTime=0;
+  if(UC.ggInfSheckles===true || UC.ggSheckles>=GG_MAX_FINITE) UC.ggSheckles=Infinity;
+  else if(typeof UC.ggSheckles!=='number') UC.ggSheckles=50;
+  if(UC.ggInfShecklesAllTime===true || UC.ggShecklesAllTime>=GG_MAX_FINITE) UC.ggShecklesAllTime=Infinity;
+  else if(typeof UC.ggShecklesAllTime!=='number') UC.ggShecklesAllTime=0;
   if(!Array.isArray(UC.ggPlots)) UC.ggPlots=[];
   if(!Array.isArray(UC.ggInventory)) UC.ggInventory=[];
   if(!Array.isArray(UC.ggPets)) UC.ggPets=[];
@@ -20671,27 +20674,57 @@ function ggOwnAllStatus(){
   const parts=[]; if(needSeeds.length) parts.push(needSeeds.length+' seed'+(needSeeds.length>1?'s':'')); if(needSprs.length) parts.push(needSprs.length+' sprinkler'+(needSprs.length>1?'s':'')); if(needPets.length) parts.push(needPets.length+' pet'+(needPets.length>1?'s':'')); if(needPlots) parts.push(needPlots+' plot'+(needPlots>1?'s':''));
   return { ok:!missing, have:total-missing, total, summary:parts.join(', ') };
 }
-function ggGrowMs(s,p){ return Math.max(50, ((s&&s.grow)||8000)/ggPlotSpeed(p)); }
+function ggGrowMs(s,p){
+  const base=(s&&typeof s.grow==='number'&&Number.isFinite(s.grow)&&s.grow>=0)?s.grow:8000;
+  if(base<=0) return 0;
+  const ms=base/Math.max(1,ggPlotSpeed(p));
+  return ms<=50?0:ms;
+}
 function ggRollW(){ return +(0.8+Math.random()*0.5).toFixed(3); }
-function ggPlotReady(p){ if(!p) return false; const s=GG_SEED_MAP[p.seed]; return s?Date.now()-p.at>=ggGrowMs(s,p):false; }
-function ggPlotProgress(p){ if(!p) return 0; const s=GG_SEED_MAP[p.seed]; return s?Math.min(1,(Date.now()-p.at)/ggGrowMs(s,p)):1; }
+function ggPlotReady(p){ if(!p) return false; const s=GG_SEED_MAP[p.seed]; if(!s) return false; const ms=ggGrowMs(s,p); return ms<=0||Date.now()-p.at>=ms; }
+function ggPlotProgress(p){ if(!p) return 0; const s=GG_SEED_MAP[p.seed]; if(!s) return 1; const ms=ggGrowMs(s,p); return ms<=0?1:Math.min(1,Math.max(0,(Date.now()-p.at)/ms)); }
 function ggPlotFactor(p){ const s=p&&GG_SEED_MAP[p.seed]; return (p&&typeof p.w==='number'?p.w:1)*ggPlotWeightMult(p)*((s&&s.fn==='weight')?(1+(s.fnVal||0)):1); }     // weight/value multiplier
 function ggPlotWeight(p){ const s=GG_SEED_MAP[p.seed]; return (s?(s.baseWeight||0.5):0.5)*ggPlotFactor(p); }  // kilograms
 function ggPlotValue(p){ const s=GG_SEED_MAP[p.seed]; if(!s) return 0; let sb=0; ggPlotSprs(p).forEach(x=>sb+=(x.sellBoost||0)); return Math.max(1, Math.floor(s.sell*ggPlotFactor(p)*(1+sb))); }
 function fmtWeight(kg){ return (kg<10?kg.toFixed(2):kg.toFixed(1))+' kg'; }
 function ggExpandCost(){ const extra=(UC.ggUnlocked||GG_START_PLOTS)-GG_START_PLOTS; return Math.floor(150*Math.pow(2.4, extra)); }
-function ggGrowLabel(ms){ const s=Math.round(ms/1000); if(s<60) return s+'s'; const m=Math.floor(s/60), r=s%60; return m+'m'+(r?(' '+r+'s'):''); }
+function ggGrowLabel(ms){ if(!(ms>0)) return 'Instant'; const s=Math.round(ms/1000); if(s<60) return s+'s'; const m=Math.floor(s/60), r=s%60; return m+'m'+(r?(' '+r+'s'):''); }
 function ggRollMut(bonus){ const k=1+(bonus||0), r=Math.random(); if(r<0.02*k) return {id:'rainbow',name:'Rainbow',badge:'🌈',mult:5}; if(r<0.12*k) return {id:'gold',name:'Gold',badge:'✨',mult:2}; return null; }
 // The garden is saved only when something in it changed (v4.62). It used to write the whole profile every 20 seconds
 // while the game was open, changed or not, which used up the free daily database allowance.
 let _ggSavedSig='';
-function ggSaveData(){ return {ggSheckles:UC.ggSheckles, ggShecklesAllTime:UC.ggShecklesAllTime, ggPlots:UC.ggPlots, ggUnlocked:UC.ggUnlocked, ggInventory:UC.ggInventory, ggPets:UC.ggPets, ggOwnedSeeds:UC.ggOwnedSeeds||[], ggOwnedSprinklers:UC.ggOwnedSprinklers||[], ggStock:UC.ggStock||null, ggQuests:UC.ggQuests||null, ggBackpack:ggBp()}; }
-async function saveGarden(){
+const GG_MAX_FINITE = 1e300;
+function ggFiniteNum(v){ return typeof v==='number' ? (Number.isFinite(v) ? v : (v>0 ? GG_MAX_FINITE : 0)) : 0; }
+function ggSafeVal(v){
+  if(typeof v==='number') return Number.isFinite(v) ? v : (v>0 ? GG_MAX_FINITE : 0);
+  if(Array.isArray(v)) return v.map(ggSafeVal);
+  if(v&&typeof v==='object'){ const o={}; for(const k of Object.keys(v)) if(v[k]!==undefined) o[k]=ggSafeVal(v[k]); return o; }
+  return v;
+}
+function ggSaveData(){
+  const inf=UC.ggSheckles===Infinity || UC.ggSheckles>=GG_MAX_FINITE;
+  const infAll=UC.ggShecklesAllTime===Infinity || UC.ggShecklesAllTime>=GG_MAX_FINITE;
+  return ggSafeVal({
+    ggSheckles:UC.ggSheckles, ggShecklesAllTime:UC.ggShecklesAllTime,
+    ggInfSheckles:inf, ggInfShecklesAllTime:infAll,
+    ggPlots:UC.ggPlots, ggUnlocked:UC.ggUnlocked, ggInventory:UC.ggInventory, ggPets:UC.ggPets,
+    ggOwnedSeeds:UC.ggOwnedSeeds||[], ggOwnedSprinklers:UC.ggOwnedSprinklers||[],
+    ggStock:UC.ggStock||null, ggQuests:UC.ggQuests||null, ggBackpack:ggBp()
+  });
+}
+async function saveGarden(strict){
   if(!UC||gameBotSilent) return; _ggSaveAt=Date.now();
   const data=ggSaveData(), sig=JSON.stringify(data);
   if(sig===_ggSavedSig) return;
   _ggSavedSig=sig;
-  try{ await dbUpdateUser(getU(), data); }catch(e){ _ggSavedSig=''; }
+  const keepInf=UC.ggSheckles===Infinity, keepInfAll=UC.ggShecklesAllTime===Infinity, keepInv=UC.ggInventory;
+  try{
+    const p=dbUpdateUser(getU(), data);
+    if(keepInf) UC.ggSheckles=Infinity;
+    if(keepInfAll) UC.ggShecklesAllTime=Infinity;
+    UC.ggInventory=keepInv;
+    await p;
+  }catch(e){ _ggSavedSig=''; if(strict) throw e; }
 }
 // Staff-started weather (Owner panel): config/gardenWeather = { events: [{ w, from, until, by }] }, read only while the
 // garden is open.
@@ -20847,7 +20880,7 @@ function ggVisitRender(){
   g.innerHTML=`
     <div class="gg-top">
       <div class="gg-bank">
-        <div class="gg-bank-amt">${SHK} ${fmtNum(Number(d.ggSheckles)||0)}</div>
+        <div class="gg-bank-amt">${SHK} ${fmtNum(d.ggInfSheckles===true?Infinity:(Number(d.ggSheckles)||0))}</div>
         <div class="gg-bank-sub">${escapeHtml(ggVisit.display)}'s Sheckles &middot; ${unlocked} of ${GG_MAX_PLOTS} plots</div>
       </div>
       <div class="gg-actions">
@@ -20974,9 +21007,12 @@ $('gg-trade-send').onclick=async()=>{
   if(!ggHas(give)){ showToast('Your backpack doesn\'t have all of that.'); return; }
   $('gg-trade-send').disabled=true;
   try{
-    _ggSavedSig=''; await saveGarden();   // (so the server sees your backpack as it is now)
+    _ggSavedSig='';
+    try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }   // (so the server sees your backpack as it is now)
     await orbsCall('gagtrade',{action:'offer', to, give, want, note:$('gg-trade-note').value});
-    ggMove(give,-1); _ggSavedSig=''; await saveGarden();   // the trade holds them now
+    ggMove(give,-1);
+    _ggSavedSig='';
+    try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }   // the trade holds them now
     closeModal('gg-trade-modal');
     showToast(`Offer sent to ${to}. It's in your Trades tab until they answer.`);
     if(currentGameId==='growgarden'){ if(!ggVisit) renderGGShop(); }
@@ -21036,10 +21072,23 @@ async function ggTradeAction(what,t){
   if(!t) return;
   if(what==='accept'&&!ggHas(t.want)){ showToast('Your backpack doesn\'t have what they want any more.'); return; }
   try{
-    if(what==='accept'){ _ggSavedSig=''; await saveGarden(); }
+    if(what==='accept'){
+      _ggSavedSig='';
+      try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }
+    }
     const r=await orbsCall('gagtrade',{action:what, id:t.id});
-    if(what==='accept'){ ggMove(r.trade.want,-1); ggMove(r.trade.give,1); _ggSavedSig=''; await saveGarden(); showToast('Trade done. Check your backpack.'); eggFind('firsttrade'); }
-    else if(what==='cancel'){ ggMove(r.trade.give,1); _ggSavedSig=''; await saveGarden(); showToast('Offer taken back. Your things are in your backpack again.'); }
+    if(what==='accept'){
+      ggMove(r.trade.want,-1); ggMove(r.trade.give,1);
+      _ggSavedSig='';
+      try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }
+      showToast('Trade done. Check your backpack.'); eggFind('firsttrade');
+    }
+    else if(what==='cancel'){
+      ggMove(r.trade.give,1);
+      _ggSavedSig='';
+      try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }
+      showToast('Offer taken back. Your things are in your backpack again.');
+    }
     else showToast('Offer turned down.');
   }catch(e){ showToast(e.message||'That didn\'t work.'); }
   if(currentGameId==='growgarden'&&ggShopTab==='trades') ggRenderTrades();
@@ -21318,8 +21367,12 @@ async function ggCashOut(){
   const room=await earnRoom();
   if(room<1){ showToast(earnCapText()); return; }
   caps=Math.min(caps, room);
-  UC.ggSheckles-=caps*GG_CASH_RATE; UC.coins=(UC.coins||0)+caps; trackQuest('caps',caps);
-  await dbUpdateUser(getU(), {ggSheckles:UC.ggSheckles, coins:UC.coins});
+  const isInf=UC.ggSheckles===Infinity || UC.ggInfSheckles===true || UC.ggSheckles>=GG_MAX_FINITE;
+  if(!isInf && Number.isFinite(UC.ggSheckles)) UC.ggSheckles-=caps*GG_CASH_RATE;
+  UC.coins=(UC.coins||0)+caps; trackQuest('caps',caps);
+  const p=dbUpdateUser(getU(), { ggSheckles:ggFiniteNum(UC.ggSheckles), ggInfSheckles:isInf, coins:UC.coins });
+  if(isInf) UC.ggSheckles=Infinity;
+  await p;
   refreshCaps(); updateGGBank(); renderGGShop();
   showToast('Cashed out '+fmtOrbs(caps)+' Orb'+(caps>1?'s':'')+'!');
 }
@@ -21338,8 +21391,8 @@ function startGGEngine(){ stopGGEngine(); ggEngine=setInterval(()=>{
     ggWeatherTick();
     if(Date.now()-_ggPetStepAt>2600){ _ggPetStepAt=Date.now(); ggPetStep(); }
   }
-  if(Date.now()-_ggSaveAt>20000) saveGarden();   // (only writes if something changed)
-}, 600); }
+    if(Date.now()-_ggSaveAt>20000) saveGarden();   // (only writes if something changed)
+}, 250); }
 function stopGGEngine(){ if(ggEngine){ clearInterval(ggEngine); ggEngine=null; } }
 function ggCleanup(){ stopGGEngine(); ggStopStaffWeather(); }
 
