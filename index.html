@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=136">
+<link rel="stylesheet" href="style.css?v=137">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1177,6 +1177,7 @@
       <div class="nav-item" data-pane="pane-app">Frixion App</div>
       <div class="nav-item" data-pane="pane-updates">Update Log</div>
       <div class="nav-item hidden" data-pane="pane-eggguide" id="egg-guide-nav">Easter Eggs</div>
+      <div class="nav-item" data-pane="pane-archive">Archive</div>
       <div class="nav-label">&nbsp;</div>
       <div class="nav-item hidden" id="open-admin-panel">Admin Panel</div>
       <div class="nav-item hidden" id="open-owner-panel">Owner Panel</div>
@@ -1441,6 +1442,19 @@
         <h2>Easter Eggs</h2>
         <p class="desc">Only you can see this. It's every egg and exactly how to get it.</p>
         <div id="egg-guide"></div>
+      </div>
+
+      <div class="settings-pane hidden" id="pane-archive">
+        <h2>Archive</h2>
+        <div class="archive-list">
+          <div class="archive-card">
+            <div class="archive-card-info">
+              <div class="archive-card-title">Frixion Firebase</div>
+              <div class="archive-card-desc">Frixion using Firebase instead of Supabase.</div>
+            </div>
+            <button type="button" class="btn-primary slim" id="archive-firebase-btn">Frixion Firebase</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -2219,7 +2233,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=183"></script>
+<script defer src="script.js?v=184"></script>
 <script defer src="bank.js?v=2"></script>
 <script defer src="casino.js?v=6"></script>
 </body>

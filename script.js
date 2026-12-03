@@ -1748,6 +1748,7 @@ const UPDATES = [
       'Add a default Payment Method in Bank or Settings > Payment Methods for one-click Auto-Pay, or turn Auto-Pay off to enter a card manually at checkout.',
       'Too many declined card payments (30-40+) will brick your account — blocking purchases, games, earning Orbs, Casino gambling, and DMs — until you add a valid funded payment method (which drains 70%-90% of that card to restore your account).',
       'Grow a Garden & Shop fixes: gardens with infinite Sheckles now save and trade cleanly, instant-regrow crops no longer look stuck on cooldown, and the Shop counter now includes Default Ping and Avatar Masks.',
+      'Added Archive under Settings > App with Frixion Firebase.',
       '3 new easter eggs to find (111 total).',
     ],
   },
@@ -15650,6 +15651,7 @@ const YOU_ICONS = {
   casino: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Zm1.500 4a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM8.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Z"/></svg>',
   bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/></svg>',
   egg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5C8.5 2.5 5 9.2 5 14.2a7 7 0 0 0 14 0C19 9.2 15.5 2.5 12 2.5Z"/></svg>',
+  archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg>',
 };
 function renderMobileYou() {
   const box = $('mobile-you-page');
@@ -15678,7 +15680,7 @@ function renderMobileYou() {
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
-    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}</div>
+    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-archive', 'Archive', 'archive')}</div>
     <div class="myou-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
   </div>`;
   $('myou-card').onclick = () => openProfileModal(myUid);
@@ -15755,6 +15757,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
 
 $('open-admin-panel').onclick = () => { closeModal('settings-modal'); openAdminEntry(); };
 $('open-owner-panel').onclick = () => { closeModal('settings-modal'); openAdminPanel(); };
+if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
 
 function populateSettings() {
   if (!myProfile) return;
