@@ -728,20 +728,24 @@ check('v4.81: standard user (Air) gets 20k/5k/5 limits, midnight ET reset, & all
   && airAi0.quota.limit === 20000 && airAi0.quota.remaining === 20000 && airAi0.quota.tier === 'standard'
   && (resetEtHour === 4 || resetEtHour === 5)
   && airAi0.limits && airAi0.limits.maxPromptChars === 5000 && airAi0.limits.maxChats === 5
-  && Array.isArray(airAi0.models) && airAi0.models.length === 3
-  && airAi0.models.some(m => m.id === 'sapphire-4-ultra' && m.name === 'Sapphire 4 Ultra' && m.premiumOnly)
-  && airAi0.models.some(m => m.id === 'sapphire-3.1-flash' && m.name === 'Sapphire 3.1 Flash' && m.default)
-  && airAi0.models.some(m => m.id === 'sapphire-2.8-flash-lite' && m.name === 'Sapphire 2.8 Flash-Lite' && m.tokenMultiplier === 0.4 && !m.costTag)
+  && Array.isArray(airAi0.models) && airAi0.models.length === 4
+  && airAi0.models.some(m => m.id === 'sapphire-4.6-ultra' && m.name === 'Sapphire 4.6 Ultra' && m.premiumOnly && !m.legacy)
+  && airAi0.models.some(m => m.id === 'sapphire-3.1-flash' && m.name === 'Sapphire 3.1 Flash' && m.default && !m.legacy)
+  && airAi0.models.some(m => m.id === 'sapphire-2.8-flash-lite' && m.name === 'Sapphire 2.8 Flash-Lite' && m.tokenMultiplier === 0.4 && !m.legacy)
+  && airAi0.models.some(m => m.id === 'sapphire-4-ultra' && m.name === 'Sapphire 4 Ultra' && m.legacy === true && m.premiumOnly === true)
   && airAi0.models.every(m => !m.costTag)
-  && Array.isArray(airAi0.efforts) && airAi0.efforts.some(e => e.id === 'max'),
+  && Array.isArray(airAi0.efforts) && airAi0.efforts.some(e => e.id === 'max')
+  && Array.isArray(airAi0.perms) && airAi0.perms.length === 3 && ['manual', 'auto', 'turbo'].every(id => airAi0.perms.some(p => p.id === id)),
   { airAi0, resetEtHour });
 
-const airUltraBlocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4-ultra', prompt: 'Try flagship' });
+const airUltra46Blocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4.6-ultra', prompt: 'Try 4.6 flagship' });
+const airUltraBlocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4-ultra', prompt: 'Try legacy flagship' });
 const airPromptTooLong = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'x'.repeat(5001) });
-check('v4.81: standard user is blocked from Sapphire 4 Ultra (403) and >5,000 char prompts (400 AI_PROMPT_LIMIT)',
-  airUltraBlocked.status === 403 && airUltraBlocked.code === 'AI_MODEL_PREMIUM'
+check('v4.81: standard user is blocked from Sapphire 4.6 Ultra & legacy Sapphire 4 Ultra (403) and >5,000 char prompts (400 AI_PROMPT_LIMIT)',
+  airUltra46Blocked.status === 403 && airUltra46Blocked.code === 'AI_MODEL_PREMIUM'
+  && airUltraBlocked.status === 403 && airUltraBlocked.code === 'AI_MODEL_PREMIUM'
   && airPromptTooLong.status === 400 && airPromptTooLong.code === 'AI_PROMPT_LIMIT',
-  { airUltraBlocked, airPromptTooLong });
+  { airUltra46Blocked, airUltraBlocked, airPromptTooLong });
 
 const aiFallback = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'Hello [MOCK_429_KEY1] [MOCK_THINK] [MOCK_TOKENS:500]' });
 const airLite = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-2.8-flash-lite', prompt: 'Cheaper run [MOCK_TOKENS:500]' });
@@ -932,6 +936,86 @@ check('v4.81: slow flag stays false on fast 429 retry / Sapphire 4 Ultra and fli
   fastRetryRes.status === 200 && fastRetryJson.slow === false
   && trueSlowRes.status === 200 && trueSlowJson.slow === true,
   { fastRetry: { status: fastRetryRes.status, fastRetryJson }, trueSlow: { status: trueSlowRes.status, trueSlowJson } });
+
+// 6c. Frixion knowledge check, perm modes & real-time streaming + mid-stream abort live billing
+const frxKnowledgeRes = await call('admin', 'ai', { token: tester, action: 'send', model: 'sapphire-4.6-ultra', perm: 'turbo', prompt: '[MOCK_CHECK_FRX] [MOCK_TOKENS:20]' });
+check('v4.81: Sapphire 4.6 Ultra carries Frixion knowledge in system prompt & stores Turbo perm mode',
+  frxKnowledgeRes.ok && frxKnowledgeRes.reply === 'FRX_KNOWLEDGE_OK' && frxKnowledgeRes.chat && frxKnowledgeRes.chat.perm === 'turbo',
+  frxKnowledgeRes);
+
+async function callAiStream(tok, body, abortAfterDeltas = 0) {
+  const ac = new AbortController();
+  const r = await fetch(`${API}/admin/ai`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ token: tok, stream: true, ...body }),
+    signal: ac.signal,
+  });
+  const events = [];
+  let abortedEarly = false;
+  if (!r.ok || !r.body) {
+    const j = await r.json().catch(() => ({}));
+    return { status: r.status, error: j.error, events, abortedEarly };
+  }
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let deltaCount = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const frames = buf.split(/\r?\n\r?\n/);
+      buf = frames.pop() || '';
+      for (const fr of frames) {
+        let ev = 'message';
+        let dataStr = '';
+        for (const ln of fr.split(/\r?\n/)) {
+          if (ln.startsWith('event:')) ev = ln.slice(6).trim();
+          else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+        }
+        if (!dataStr) continue;
+        const data = JSON.parse(dataStr);
+        events.push({ ev, data });
+        if (ev === 'delta') {
+          deltaCount++;
+          if (abortAfterDeltas > 0 && deltaCount >= abortAfterDeltas) {
+            abortedEarly = true;
+            ac.abort();
+            await reader.cancel().catch(() => {});
+            break;
+          }
+        }
+      }
+      if (abortedEarly) break;
+    }
+  } catch (_) {}
+  return { status: r.status, events, abortedEarly };
+}
+
+await rpc('fx_commit', { writes: [{ path: 'aiUsage/Air', set: { day: '2000-01-01', used: 0, totalAllTime: 0 } }, { path: 'aiChats/Air', set: { chats: [] } }] });
+const streamFull = await callAiStream(airTok, { action: 'send', model: 'sapphire-3.1-flash', perm: 'manual', prompt: 'Stream test [MOCK_STREAM_CHUNKS:5] [MOCK_THINK]' });
+const sStart = streamFull.events.find(x => x.ev === 'start');
+const sDeltas = streamFull.events.filter(x => x.ev === 'delta');
+const sDone = streamFull.events.find(x => x.ev === 'done');
+const streamedTxt = sDeltas.map(d => d.data.text || '').join('');
+check('v4.81: streaming subtracts tokens live across chunks, strips split <think>, and completes cleanly',
+  streamFull.status === 200 && !!sStart && sDeltas.length >= 2 && !!sDone && sDone.data.ok
+  && sDeltas[sDeltas.length - 1].data.quota.remaining < sDeltas[0].data.quota.remaining
+  && !streamedTxt.includes('<think>') && !streamedTxt.includes('Internal secret') && !streamedTxt.includes('[[TITLE:')
+  && sDone.data.chat && sDone.data.chat.perm === 'manual',
+  { start: sStart, deltasLen: sDeltas.length, firstRem: sDeltas[0] && sDeltas[0].data.quota, lastRem: sDeltas[sDeltas.length - 1] && sDeltas[sDeltas.length - 1].data.quota, done: sDone });
+
+const airBeforeAbort = await call('admin', 'ai', { token: airTok, action: 'status' });
+const streamAbort = await callAiStream(airTok, { action: 'send', model: 'sapphire-3.1-flash', prompt: 'Abort test [MOCK_STREAM_CHUNKS:12] [MOCK_THINK]' }, 2);
+await new Promise(r => setTimeout(r, 250));
+const airAfterAbort = await call('admin', 'ai', { token: airTok, action: 'status' });
+await call('admin', 'ai', { token: tester, action: 'clear_chats' });
+await call('admin', 'ai', { token: airTok, action: 'clear_chats' });
+check('v4.81: stopping a stream early persists already-subtracted tokens & partial reply cleanly',
+  streamAbort.abortedEarly && airAfterAbort.quota.used > airBeforeAbort.quota.used && airAfterAbort.chats.length > airBeforeAbort.chats.length,
+  { before: airBeforeAbort.quota, after: airAfterAbort.quota, chatsAfter: airAfterAbort.chats.length });
 
 // 7. Endless numbered secrets (> 10): NVIDIA_1..NVIDIA_8 + OPENROUTER_1..OPENROUTER_15 + GROQ_1 + GEMINI_12
 const multiEnv = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1', GROQ_1: 'g-sec-1', GEMINI_12: 'gem-sec-12', OPENROUTER_MODEL: 'openrouter/free' };

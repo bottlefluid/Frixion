@@ -413,10 +413,37 @@ async function api(fns, req, res) {
   const m = /^\/api\/(admin|push|discord|webhooks)(?:\/(.*))?$/.exec(u.pathname);
   if (!m) { res.writeHead(404, CORS); return res.end(); }
   const rest = m[2] || '';
-  const r = await fns[m[1]].onRequest({ request: new Request(url, { method: req.method, headers: req.headers, body }), env: ENVS[m[1]], params: { path: rest ? rest.split('/') : [] } });
+  const ac = new AbortController();
+  let reader = null;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      ac.abort();
+      if (reader) reader.cancel().catch(() => {});
+    }
+  });
+  const waitUntil = p => { Promise.resolve(p).catch(() => {}); };
+  const r = await fns[m[1]].onRequest({
+    request: new Request(url, { method: req.method, headers: req.headers, body, signal: ac.signal }),
+    env: ENVS[m[1]],
+    params: { path: rest ? rest.split('/') : [] },
+    waitUntil,
+  });
   const h = {};
   r.headers.forEach((v, k) => { h[k] = v; });
   res.writeHead(r.status, h);
+  if (r.body && typeof r.body.getReader === 'function' && /text\/event-stream/i.test(h['content-type'] || '')) {
+    reader = r.body.getReader();
+    try {
+      while (!ac.signal.aborted && !res.writableEnded) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength) res.write(Buffer.from(value));
+      }
+    } catch (_) {}
+    if (!res.writableEnded) res.end();
+    log('api', req.method, u.pathname, r.status);
+    return;
+  }
   res.end(Buffer.from(await r.arrayBuffer()));
   log('api', req.method, u.pathname, r.status);
 }
@@ -440,7 +467,8 @@ http.createServer(async (req, res) => {
   const key = authHdr.startsWith('Bearer ') ? authHdr.slice(7) : '';
   const msgs = Array.isArray(body.messages) ? body.messages : [];
   const sysMsg = msgs.find(m => m && m.role === 'system');
-  const wantTitle = !!(sysMsg && /\[\[TITLE:/i.test(String(sysMsg.content || '')));
+  const sysTxt = String((sysMsg && sysMsg.content) || '');
+  const wantTitle = /\[\[TITLE:/i.test(sysTxt);
   const last = [...msgs].reverse().find(m => m && m.role === 'user');
   const prompt = String((last && last.content) || '');
   const slowM = /\[MOCK_SLOW_MS:(\d+)\]/.exec(prompt);
@@ -451,11 +479,18 @@ http.createServer(async (req, res) => {
     return reply(res, 429, { error: { message: 'Mock rate limit on mock-key-1' } });
   }
   const tokM = /\[MOCK_TOKENS:(\d+)\]/.exec(prompt);
+  const streamM = /\[MOCK_STREAM_CHUNKS:(\d+)\]/.exec(prompt);
   const totalTokens = tokM ? Math.max(1, Number(tokM[1])) : Math.max(32, Math.ceil((prompt.length + 140) / 4));
   const cleanPrompt = prompt.replace(/\[MOCK_[^\]]+\]/g, '').trim();
-  const baseReply = /meaning of frixion|who made frixion/i.test(cleanPrompt)
-    ? 'Frixion is a real-time community built around servers, DMs, mini-games, Frixion Bank, and **Sapphire**!'
-    : `Hello from **Sapphire** (${key || 'key'}).\n\n\`\`\`js\nconst ai = "SapphireAI";\nconsole.log(ai);\n\`\`\`\n\n- Answered cleanly`;
+  let baseReply;
+  if (/\[MOCK_CHECK_FRX\]/.test(prompt)) {
+    const okFrx = /Frixion Bank/.test(sysTxt) && /Orbs/.test(sysTxt) && /SapphireAI/.test(sysTxt) && /MiniMax/i.test(sysTxt);
+    baseReply = okFrx ? 'FRX_KNOWLEDGE_OK' : 'FRX_KNOWLEDGE_MISSING';
+  } else if (/meaning of frixion|who made frixion/i.test(cleanPrompt)) {
+    baseReply = 'Frixion is a real-time community built around servers, DMs, mini-games, Frixion Bank, and **Sapphire**!';
+  } else {
+    baseReply = `Hello from **Sapphire** (${key || 'key'}).\n\n\`\`\`js\nconst ai = "SapphireAI";\nconsole.log(ai);\n\`\`\`\n\n- Answered cleanly`;
+  }
   const thinkPrefix = /\[MOCK_THINK\]/.test(prompt) ? '<think>Internal secret scratchpad about nemotron</think>\n' : '';
   const autoTitle = /quantum/i.test(cleanPrompt)
     ? 'Quantum Tunneling Basics'
@@ -465,6 +500,45 @@ http.createServer(async (req, res) => {
         ? 'Meaning of Frixion'
         : 'Smart Auto Title';
   const replyText = wantTitle ? `[[TITLE: ${autoTitle}]]\n\n${thinkPrefix}${baseReply}` : `${thinkPrefix}${baseReply}`;
+
+  if (body.stream === true) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+    let closed = false;
+    res.on('close', () => { closed = true; });
+    const pieces = [];
+    if (wantTitle) pieces.push(`[[TITLE: ${autoTitle}]]\n\n`);
+    if (thinkPrefix) {
+      pieces.push('<th');
+      pieces.push('ink>Internal secret scratchpad about ');
+      pieces.push('nemotron</thi');
+      pieces.push('nk>\n');
+    }
+    if (streamM) {
+      const nChunks = Math.min(20, Math.max(2, Number(streamM[1])));
+      for (let ci = 0; ci < nChunks; ci++) {
+        pieces.push(`Chunk ${ci + 1}: Checking Frixion servers, Orbs wallet, Frixion Bank cards, and Shop collections cleanly now. `);
+      }
+    } else {
+      const mid = Math.max(1, Math.floor(baseReply.length / 2));
+      pieces.push(baseReply.slice(0, mid));
+      pieces.push(baseReply.slice(mid));
+    }
+    const delayMs = streamM ? 70 : 15;
+    for (const part of pieces) {
+      if (closed) break;
+      res.write(`data: ${JSON.stringify({ id: 'mock_stream_' + Date.now(), choices: [{ delta: { content: part } }] })}\n\n`);
+      if (delayMs > 0) await new Promise(r => setTimeout(r, delayMs));
+    }
+    if (!closed) {
+      if (tokM) {
+        res.write(`data: ${JSON.stringify({ id: 'mock_stream_u', choices: [{ delta: {} }], usage: { prompt_tokens: Math.ceil(totalTokens / 2), completion_tokens: Math.floor(totalTokens / 2), total_tokens: totalTokens } })}\n\n`);
+      }
+      res.write('data: [DONE]\n\n');
+      res.end();
+    }
+    return;
+  }
+
   return reply(res, 200, {
     id: 'mock_ai_' + Date.now(),
     choices: [{ message: { role: 'assistant', content: replyText } }],

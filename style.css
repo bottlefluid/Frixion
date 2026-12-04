@@ -6418,10 +6418,19 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 .sai-send-btn {
   width: 34px; height: 34px; border-radius: 10px; border: none; flex-shrink: 0;
   background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; transition: background .12s, opacity .12s;
+  cursor: pointer; transition: background .12s, opacity .12s, border-radius .12s;
 }
 .sai-send-btn:hover:not(:disabled) { background: var(--accent-hover); }
 .sai-send-btn:disabled { background: var(--bg-modifier-hover); color: var(--text-faint); cursor: default; }
+.sai-send-btn.is-stop {
+  border-radius: 50%; background: var(--bg-modifier-hover); color: #e5534b;
+  border: 1px solid var(--divider);
+}
+.sai-send-btn.is-stop:hover { background: var(--bg-modifier-selected); border-color: #e5534b; }
+.sai-streaming-cursor::after {
+  content: '▍'; display: inline-block; margin-left: 2px; color: var(--accent);
+  animation: saiPulse .9s infinite ease-in-out;
+}
 
 .sai-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .sai-starter {
@@ -6438,9 +6447,10 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 }
 .sai-model-menu { width: 312px; max-width: calc(100vw - 16px); }
 .sai-effort-menu { width: 236px; max-width: calc(100vw - 16px); z-index: 122; }
-.sai-effort-menu::before { content: ''; position: absolute; top: -10px; bottom: -10px; left: -12px; width: 14px; }
-.sai-effort-menu.is-left::before { left: auto; right: -12px; }
-.sai-perm-menu { width: 254px; max-width: calc(100vw - 16px); }
+.sai-more-menu { width: 284px; max-width: calc(100vw - 16px); z-index: 122; }
+.sai-effort-menu::before, .sai-more-menu::before { content: ''; position: absolute; top: -10px; bottom: -10px; left: -12px; width: 14px; }
+.sai-effort-menu.is-left::before, .sai-more-menu.is-left::before { left: auto; right: -12px; }
+.sai-perm-menu { width: 268px; max-width: calc(100vw - 16px); }
 .sai-chat-menu { width: 222px; max-width: calc(100vw - 16px); }
 
 .sai-menu-div { height: 1px; background: var(--divider); margin: 5px 6px; }

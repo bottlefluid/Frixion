@@ -8,20 +8,32 @@
   const CROWD_HIDE_PREFIX = 'frixion.sapphire.crowdHideUntil.';
   const CROWD_HIDE_MIN_MS = 2 * 60 * 60 * 1000; // 2 hours
   const CROWD_HIDE_MAX_MS = 7 * 60 * 60 * 1000; // 7 hours
+  const PERM_STORAGE_KEY = 'frixion.sapphire.perm';
+  const SEND_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+  const STOP_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/></svg>';
 
   const DEFAULT_MODELS = [
     {
-      id: 'sapphire-4-ultra',
-      name: 'Sapphire 4 Ultra',
+      id: 'sapphire-4.6-ultra',
+      name: 'Sapphire 4.6 Ultra',
       desc: 'Deepest reasoning · Heavy token usage',
       badge: 'Premium',
       premiumOnly: true,
       tokenMultiplier: 5,
-      alwaysCrowded: true,
-      crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
     },
     { id: 'sapphire-3.1-flash', name: 'Sapphire 3.1 Flash', desc: 'Fast, sharp responses for everyday tasks', default: true, tokenMultiplier: 1 },
     { id: 'sapphire-2.8-flash-lite', name: 'Sapphire 2.8 Flash-Lite', desc: 'Cheapest on tokens · Quick replies', tokenMultiplier: 0.4 },
+    {
+      id: 'sapphire-4-ultra',
+      name: 'Sapphire 4 Ultra',
+      desc: 'Previous flagship · Heavy token usage',
+      badge: 'Premium',
+      premiumOnly: true,
+      legacy: true,
+      tokenMultiplier: 5,
+      alwaysCrowded: true,
+      crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
+    },
   ];
 
   const DEFAULT_EFFORTS = [
@@ -32,19 +44,38 @@
     { id: 'max', name: 'Max', desc: '5x or more usage' },
   ];
 
+  const DEFAULT_PERMS = [
+    { id: 'manual', name: 'Manual', desc: 'Ask for consent before big or risky actions' },
+    { id: 'auto', name: 'Auto', desc: 'Uses common sense to decide when to ask', default: true },
+    { id: 'turbo', name: 'Turbo', desc: 'Does everything right away without asking' },
+  ];
+
+  function loadSavedPerm() {
+    try {
+      const v = localStorage.getItem(PERM_STORAGE_KEY);
+      if (DEFAULT_PERMS.some(p => p.id === v)) return v;
+    } catch (_) {}
+    return 'auto';
+  }
+
   const state = {
     wired: false,
     loading: false,
     sending: false,
     waitingSlow: false,
+    streamingText: '',
+    streamingTokens: 0,
+    activeAbort: null,
     configured: true,
     needsSql: false,
     quota: null,
     limits: null,
     models: DEFAULT_MODELS.slice(),
     efforts: DEFAULT_EFFORTS.slice(),
+    perms: DEFAULT_PERMS.slice(),
     selectedModel: 'sapphire-3.1-flash',
     selectedEffort: 'medium',
+    selectedPerm: loadSavedPerm(),
     chats: [],
     activeChatId: null,
     pendingChatId: null,
@@ -58,6 +89,7 @@
     uidLoaded: null,
   };
   let effortCloseTimer = null;
+  let moreCloseTimer = null;
   let slowWaitTimer = null;
 
   const el = id => document.getElementById(id);
@@ -65,6 +97,7 @@
   const activeChat = () => state.chats.find(c => c.id === state.activeChatId) || null;
   const modelById = id => state.models.find(m => m.id === id) || state.models.find(m => m.default) || state.models[0];
   const effortById = id => state.efforts.find(e => e.id === id) || state.efforts.find(e => e.default) || state.efforts[0];
+  const permById = id => state.perms.find(p => p.id === id) || state.perms.find(p => p.default) || state.perms[1];
 
   function isCrowdDismissed(modelId) {
     if (!modelId) return false;
@@ -401,55 +434,75 @@
     }
   }
 
+  function bindModelMenuClicks(container) {
+    if (!container) return;
+    container.querySelectorAll('.sai-model-opt').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const m = modelById(btn.dataset.model);
+        if ((m.premiumOnly || m.legacy) && !hasPremiumAccess()) {
+          toast(`${m.name} requires Frixion Premium.`, 'info');
+          openPremiumUpgrade();
+          return;
+        }
+        state.selectedModel = m.id;
+        const active = activeChat();
+        if (active) active.model = m.id;
+        closeAllPopovers();
+        renderModelControls();
+        renderBanner();
+      };
+    });
+  }
+
+  function renderModelOptionBtn(m, selected, premOk) {
+    const locked = !!(m.premiumOnly || m.legacy) && !premOk;
+    const premBadge = (m.premiumOnly || m.legacy) ? '<span class="sai-badge-prem">Premium</span>' : '';
+    return `<button type="button" class="sai-model-opt${selected ? ' active' : ''}${locked ? ' is-locked' : ''}" data-model="${escHtml(m.id)}" role="menuitem">
+      <div class="sai-model-main">
+        <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${premBadge}</div>
+        <div class="sai-model-desc">${escHtml(m.desc)}</div>
+      </div>
+      <span class="sai-check">${selected ? '✓' : ''}</span>
+    </button>`;
+  }
+
   function renderModelControls() {
     const ch = activeChat();
     const curModelId = (ch && ch.model) || state.selectedModel;
     const curEffortId = (ch && ch.effort) || state.selectedEffort;
+    const curPermId = (ch && ch.perm) || state.selectedPerm;
     const mCfg = modelById(curModelId);
     const eCfg = effortById(curEffortId);
+    const pCfg = permById(curPermId);
     state.selectedModel = mCfg.id;
     state.selectedEffort = eCfg.id;
+    state.selectedPerm = pCfg.id;
 
     const mLab = el('sai-model-label');
     const eLab = el('sai-effort-label');
     const eCur = el('sai-effort-cur');
+    const pLab = el('sai-perm-label');
     if (mLab) mLab.textContent = mCfg.name;
     if (eLab) eLab.textContent = eCfg.name;
     if (eCur) eCur.textContent = eCfg.name;
+    if (pLab) pLab.textContent = pCfg.name;
 
     const list = el('sai-model-list');
+    const moreWrap = el('sai-more-wrap');
+    const moreMenu = el('sai-more-menu');
     const premOk = hasPremiumAccess();
-    if (list) {
-      list.innerHTML = state.models.map(m => {
-        const selected = m.id === state.selectedModel;
-        const locked = !!m.premiumOnly && !premOk;
-        const premBadge = m.premiumOnly ? '<span class="sai-badge-prem">Premium</span>' : '';
-        return `<button type="button" class="sai-model-opt${selected ? ' active' : ''}${locked ? ' is-locked' : ''}" data-model="${escHtml(m.id)}" role="menuitem">
-          <div class="sai-model-main">
-            <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${premBadge}</div>
-            <div class="sai-model-desc">${escHtml(m.desc)}</div>
-          </div>
-          <span class="sai-check">${selected ? '✓' : ''}</span>
-        </button>`;
-      }).join('');
+    const primaryModels = state.models.filter(m => !m.legacy);
+    const legacyModels = state.models.filter(m => !!m.legacy);
 
-      list.querySelectorAll('.sai-model-opt').forEach(btn => {
-        btn.onclick = () => {
-          const id = btn.dataset.model;
-          const m = modelById(id);
-          if (m.premiumOnly && !hasPremiumAccess()) {
-            toast(`${m.name} requires Frixion Premium.`, 'info');
-            openPremiumUpgrade();
-            return;
-          }
-          state.selectedModel = m.id;
-          const active = activeChat();
-          if (active) active.model = m.id;
-          closeAllPopovers();
-          renderModelControls();
-          renderBanner();
-        };
-      });
+    if (list) {
+      list.innerHTML = primaryModels.map(m => renderModelOptionBtn(m, m.id === state.selectedModel, premOk)).join('');
+      bindModelMenuClicks(list);
+    }
+    if (moreWrap) moreWrap.classList.toggle('hidden', !legacyModels.length);
+    if (moreMenu) {
+      moreMenu.innerHTML = legacyModels.map(m => renderModelOptionBtn(m, m.id === state.selectedModel, premOk)).join('');
+      bindModelMenuClicks(moreMenu);
     }
 
     const effMenu = el('sai-effort-menu');
@@ -477,6 +530,33 @@
         };
       });
     }
+
+    const permMenu = el('sai-perm-menu');
+    if (permMenu) {
+      permMenu.querySelectorAll('.sai-perm-opt').forEach(btn => {
+        const on = btn.dataset.perm === state.selectedPerm;
+        btn.classList.toggle('active', on);
+        const chk = btn.querySelector('.sai-perm-check');
+        if (chk) chk.textContent = on ? '✓' : '';
+      });
+    }
+  }
+
+  function updateStreamingDom() {
+    const bubble = el('sai-streaming-bubble');
+    if (!bubble) {
+      renderMessages();
+      return;
+    }
+    bubble.innerHTML = `${renderAiMarkdown(state.streamingText)}<span class="sai-streaming-cursor"></span>`;
+    const meta = el('sai-streaming-meta');
+    if (meta) {
+      const mCfg = modelById(state.selectedModel);
+      const tok = state.streamingTokens > 0 ? `${Number(state.streamingTokens).toLocaleString('en-US')} tokens` : '';
+      meta.textContent = [mCfg.name, tok].filter(Boolean).join(' · ');
+    }
+    const box = el('sai-messages');
+    if (box) box.scrollTop = box.scrollHeight;
   }
 
   function renderMessages() {
@@ -514,10 +594,17 @@
     }).join('');
 
     if (state.sending) {
-      const waitTxt = state.waitingSlow
-        ? 'Sorry! This model is currently being heavily used, so replies are taking a few minutes longer than usual…'
-        : 'Thinking…';
-      html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span class="sai-thinking-text">${waitTxt}</span></div></div></div>`;
+      if (state.streamingText) {
+        const mCfg = modelById(state.selectedModel);
+        const tok = state.streamingTokens > 0 ? `${Number(state.streamingTokens).toLocaleString('en-US')} tokens` : '';
+        const metaTxt = [mCfg.name, tok].filter(Boolean).join(' · ');
+        html += `<div class="sai-msg is-ai sai-streaming" id="sai-streaming-msg"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai" id="sai-streaming-bubble">${renderAiMarkdown(state.streamingText)}<span class="sai-streaming-cursor"></span></div><div class="sai-msg-meta" id="sai-streaming-meta">${escHtml(metaTxt)}</div></div></div>`;
+      } else {
+        const waitTxt = state.waitingSlow
+          ? 'Sorry! This model is currently being heavily used, so replies are taking a few minutes longer than usual…'
+          : 'Thinking…';
+        html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span class="sai-thinking-text">${waitTxt}</span></div></div></div>`;
+      }
     }
     html += '</div>';
     box.innerHTML = html;
@@ -557,9 +644,29 @@
       cnt.classList.toggle('is-over', over);
     }
 
+    if (state.sending) {
+      btn.classList.add('is-stop');
+      if (btn.dataset.mode !== 'stop') {
+        btn.dataset.mode = 'stop';
+        btn.innerHTML = STOP_SVG;
+      }
+      btn.setAttribute('aria-label', 'Stop generating');
+      btn.title = 'Stop generating';
+      btn.disabled = false;
+      return;
+    }
+
+    btn.classList.remove('is-stop');
+    if (btn.dataset.mode !== 'send') {
+      btn.dataset.mode = 'send';
+      btn.innerHTML = SEND_SVG;
+    }
+    btn.setAttribute('aria-label', 'Send message');
+    btn.removeAttribute('title');
+
     const blockedByQuota = state.quota && !state.quota.unlimited && state.quota.remaining <= 0;
     const blockedByChats = !activeChat() && lim.maxChats != null && state.chats.length >= lim.maxChats;
-    btn.disabled = state.sending || !inp.value.trim() || !state.configured || state.needsSql || blockedByQuota || blockedByChats || over;
+    btn.disabled = !inp.value.trim() || !state.configured || state.needsSql || blockedByQuota || blockedByChats || over;
   }
 
   function renderAll() {
@@ -600,18 +707,28 @@
   }
 
   function cancelEffortClose() {
-    if (effortCloseTimer) {
-      clearTimeout(effortCloseTimer);
-      effortCloseTimer = null;
-    }
+    if (effortCloseTimer) { clearTimeout(effortCloseTimer); effortCloseTimer = null; }
+  }
+
+  function cancelMoreClose() {
+    if (moreCloseTimer) { clearTimeout(moreCloseTimer); moreCloseTimer = null; }
+  }
+
+  function hideFlyout(menuId, trigId) {
+    const menu = el(menuId);
+    const trig = el(trigId);
+    if (menu) menu.classList.add('hidden');
+    if (trig) trig.setAttribute('aria-expanded', 'false');
   }
 
   function hideEffortFlyout() {
     cancelEffortClose();
-    const effMenu = el('sai-effort-menu');
-    const trig = el('sai-effort-trigger');
-    if (effMenu) effMenu.classList.add('hidden');
-    if (trig) trig.setAttribute('aria-expanded', 'false');
+    hideFlyout('sai-effort-menu', 'sai-effort-trigger');
+  }
+
+  function hideMoreModelsFlyout() {
+    cancelMoreClose();
+    hideFlyout('sai-more-menu', 'sai-more-trigger');
   }
 
   function scheduleCloseEffortFlyout(delay = 140) {
@@ -619,18 +736,22 @@
     effortCloseTimer = setTimeout(hideEffortFlyout, delay);
   }
 
+  function scheduleCloseMoreFlyout(delay = 140) {
+    cancelMoreClose();
+    moreCloseTimer = setTimeout(hideMoreModelsFlyout, delay);
+  }
+
   function closeAllPopovers() {
     cancelEffortClose();
-    for (const id of ['sai-model-menu', 'sai-effort-menu', 'sai-perm-menu', 'sai-chat-menu']) {
+    cancelMoreClose();
+    for (const id of ['sai-model-menu', 'sai-effort-menu', 'sai-more-menu', 'sai-perm-menu', 'sai-chat-menu']) {
       const node = el(id);
       if (node) node.classList.add('hidden');
     }
-    const mb = el('sai-model-btn');
-    const pb = el('sai-perm-btn');
-    const et = el('sai-effort-trigger');
-    if (mb) mb.setAttribute('aria-expanded', 'false');
-    if (pb) pb.setAttribute('aria-expanded', 'false');
-    if (et) et.setAttribute('aria-expanded', 'false');
+    for (const tid of ['sai-model-btn', 'sai-perm-btn', 'sai-effort-trigger', 'sai-more-trigger']) {
+      const tn = el(tid);
+      if (tn) tn.setAttribute('aria-expanded', 'false');
+    }
     state.menuChatId = null;
   }
 
@@ -651,31 +772,39 @@
     menu.style.visibility = '';
   }
 
-  function openEffortFlyout() {
-    cancelEffortClose();
-    const effMenu = el('sai-effort-menu');
-    const trig = el('sai-effort-trigger');
-    const modelMenu = el('sai-model-menu');
-    if (!effMenu || !trig || !modelMenu || modelMenu.classList.contains('hidden')) return;
-    effMenu.style.visibility = 'hidden';
-    effMenu.classList.remove('hidden');
+  function positionFlyoutMenu(flyMenu, trig, modelMenu) {
+    if (!flyMenu || !trig || !modelMenu || modelMenu.classList.contains('hidden')) return;
+    flyMenu.style.visibility = 'hidden';
+    flyMenu.classList.remove('hidden');
     trig.setAttribute('aria-expanded', 'true');
     const mRect = modelMenu.getBoundingClientRect();
     const tRect = trig.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const ew = effMenu.offsetWidth || 220;
-    const eh = effMenu.offsetHeight || 220;
+    const ew = flyMenu.offsetWidth || 236;
+    const eh = flyMenu.offsetHeight || 180;
 
     let placeLeft = false;
     let left = mRect.right + 4;
     if (left + ew > vw - 8) { left = mRect.left - ew - 4; placeLeft = true; }
     if (left < 8) { left = Math.max(8, Math.min(vw - ew - 8, mRect.left + 12)); placeLeft = false; }
-    effMenu.classList.toggle('is-left', placeLeft);
+    flyMenu.classList.toggle('is-left', placeLeft);
     const top = Math.min(Math.max(8, tRect.top - 6), Math.max(8, vh - eh - 8));
-    effMenu.style.left = `${Math.round(left)}px`;
-    effMenu.style.top = `${Math.round(top)}px`;
-    effMenu.style.visibility = '';
+    flyMenu.style.left = `${Math.round(left)}px`;
+    flyMenu.style.top = `${Math.round(top)}px`;
+    flyMenu.style.visibility = '';
+  }
+
+  function openEffortFlyout() {
+    cancelEffortClose();
+    hideMoreModelsFlyout();
+    positionFlyoutMenu(el('sai-effort-menu'), el('sai-effort-trigger'), el('sai-model-menu'));
+  }
+
+  function openMoreModelsFlyout() {
+    cancelMoreClose();
+    hideEffortFlyout();
+    positionFlyoutMenu(el('sai-more-menu'), el('sai-more-trigger'), el('sai-model-menu'));
   }
 
   function openChatMenu(cid, x, y, anchorEl) {
@@ -778,11 +907,13 @@
   }
 
   function selectChat(cid) {
+    if (state.sending) stopGeneration();
     state.activeChatId = cid || null;
     const ch = activeChat();
     if (ch) {
       if (ch.model) state.selectedModel = modelById(ch.model).id;
       if (ch.effort) state.selectedEffort = effortById(ch.effort).id;
+      if (ch.perm) state.selectedPerm = permById(ch.perm).id;
       if (ch.unread) commitChatPatch(ch.id, { unread: false });
     }
     renderAll();
@@ -799,6 +930,7 @@
       state.limits = res.limits || null;
       if (Array.isArray(res.models) && res.models.length) state.models = res.models;
       if (Array.isArray(res.efforts) && res.efforts.length) state.efforts = res.efforts;
+      if (Array.isArray(res.perms) && res.perms.length) state.perms = res.perms;
       state.chats = Array.isArray(res.chats) ? res.chats : [];
       state.uidLoaded = typeof myUid === 'string' ? myUid : null;
 
@@ -814,7 +946,7 @@
       if (state.activeChatId && !state.chats.some(c => c.id === state.activeChatId)) {
         state.activeChatId = null;
       }
-      if (!hasPremiumAccess() && modelById(state.selectedModel).premiumOnly) {
+      if (!hasPremiumAccess() && (modelById(state.selectedModel).premiumOnly || modelById(state.selectedModel).legacy)) {
         state.selectedModel = modelById(null).id;
       }
     } catch (err) {
@@ -880,6 +1012,13 @@
     }
   }
 
+  function stopGeneration() {
+    if (!state.sending) return;
+    const ac = state.activeAbort;
+    state.activeAbort = null;
+    if (ac) try { ac.abort(); } catch (_) {}
+  }
+
   async function sendPrompt() {
     if (state.sending || typeof orbsCall !== 'function') return;
     const inp = el('sai-input');
@@ -893,7 +1032,7 @@
     }
 
     const mCfg = modelById(state.selectedModel);
-    if (mCfg.premiumOnly && !hasPremiumAccess()) {
+    if ((mCfg.premiumOnly || mCfg.legacy) && !hasPremiumAccess()) {
       toast(`${mCfg.name} requires Frixion Premium.`, 'err');
       openPremiumUpgrade();
       return;
@@ -901,10 +1040,10 @@
 
     const hadChat = !!activeChat();
     const targetId = state.activeChatId || null;
+    let tempChatId = hadChat ? targetId : '__pending__';
     if (!hadChat) {
-      const tempId = '__pending__';
       state.chats.unshift({
-        id: tempId,
+        id: tempChatId,
         title: 'New Chat',
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -913,21 +1052,27 @@
         unread: false,
         model: state.selectedModel,
         effort: state.selectedEffort,
+        perm: state.selectedPerm,
         messages: [{ role: 'user', text: prompt, at: Date.now() }],
       });
-      state.activeChatId = tempId;
+      state.activeChatId = tempChatId;
     } else {
       const cur = activeChat();
       cur.messages.push({ role: 'user', text: prompt, at: Date.now() });
     }
 
     inp.value = '';
+    const ac = new AbortController();
+    state.activeAbort = ac;
     state.sending = true;
     state.waitingSlow = false;
+    state.streamingText = '';
+    state.streamingTokens = 0;
+
     const waitMs = (typeof window.__saiSlowWaitMs === 'number' && window.__saiSlowWaitMs > 0) ? window.__saiSlowWaitMs : SLOW_WAIT_MS;
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
     slowWaitTimer = setTimeout(() => {
-      if (!state.sending) return;
+      if (!state.sending || state.streamingText) return;
       state.waitingSlow = true;
       const tt = document.querySelector('#sai-messages .sai-thinking-text');
       if (tt) tt.textContent = 'Sorry! This model is currently being heavily used, so replies are taking a few minutes longer than usual…';
@@ -935,46 +1080,182 @@
     closeAllPopovers();
     renderAll();
 
+    let wasAborted = false;
+    let finalDone = null;
+
     try {
-      const res = await orbsCall('ai', {
+      const canStream = typeof ADMIN_API === 'string' && typeof auth === 'object' && auth && auth.currentUser;
+      const payload = {
         action: 'send',
         chatId: targetId,
         prompt,
         model: state.selectedModel,
         effort: state.selectedEffort,
-      });
-      state.configured = res.configured !== false;
-      state.quota = res.quota || state.quota;
-      state.limits = res.limits || state.limits;
-      state.chats = Array.isArray(res.chats) ? res.chats : state.chats;
-      state.activeChatId = res.chatId || (res.chat && res.chat.id) || state.activeChatId;
+        perm: state.selectedPerm,
+      };
 
-      if (typeof eggFindOnce === 'function') {
-        eggFindOnce('sapphirehi');
-        if (/\bfrixion\b|\borbs?\b|\bsapphire\b/i.test(prompt)) eggFindOnce('sapphirelore');
-        if (state.chats.length >= 3) eggFindOnce('sapphirechats');
+      if (!canStream) {
+        finalDone = await orbsCall('ai', payload);
+      } else {
+        const token = await auth.currentUser.getIdToken();
+        const r = await fetch(`${ADMIN_API}/ai`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: JSON.stringify({ token, stream: true, ...payload }),
+          signal: ac.signal,
+        });
+
+        const ct = String(r.headers.get('content-type') || '');
+        if (!r.ok || !r.body || !/text\/event-stream/i.test(ct)) {
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || j.error) {
+            const err = Object.assign(new Error(j.error || 'Sapphire could not answer right now.'), {
+              status: r.status,
+              declined: !!j.declined,
+              bricked: !!j.bricked,
+              needCard: !!j.needCard,
+              code: j.code || '',
+              declines: j.declines,
+              quota: j.quota,
+              limits: j.limits,
+              configured: j.configured,
+            });
+            if (typeof bankHandleApiError === 'function') bankHandleApiError(err);
+            throw err;
+          }
+          finalDone = j;
+        } else {
+          const reader = r.body.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+
+          const handleFrame = frame => {
+            if (!frame) return;
+            let evName = 'message';
+            let dataStr = '';
+            for (const ln of frame.split(/\r?\n/)) {
+              if (ln.startsWith('event:')) evName = ln.slice(6).trim();
+              else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+            }
+            if (!dataStr) return;
+            const ev = JSON.parse(dataStr);
+
+            if (evName === 'start') {
+              if (ev.chatId && !hadChat) {
+                const pending = state.chats.find(c => c.id === tempChatId);
+                if (pending) pending.id = ev.chatId;
+                tempChatId = ev.chatId;
+                state.activeChatId = ev.chatId;
+              }
+              if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
+              if (ev.quota) { state.quota = ev.quota; renderQuota(); }
+            } else if (evName === 'usage') {
+              if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
+              if (ev.quota) { state.quota = ev.quota; renderQuota(); }
+              if (state.streamingText) updateStreamingDom();
+            } else if (evName === 'delta') {
+              if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
+              if (ev.quota) { state.quota = ev.quota; renderQuota(); }
+              if (ev.title) {
+                const ch = activeChat();
+                if (ch) ch.title = ev.title;
+                if (el('sai-chat-title')) el('sai-chat-title').textContent = ev.title;
+                renderSidebar();
+              }
+              if (ev.text) {
+                const firstChunk = !state.streamingText;
+                state.streamingText += ev.text;
+                if (firstChunk) renderMessages();
+                else updateStreamingDom();
+              }
+            } else if (evName === 'done') {
+              finalDone = ev;
+            } else if (evName === 'error') {
+              throw new Error(ev.error || 'Sapphire could not answer right now.');
+            }
+          };
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            const frames = buf.split(/\r?\n\r?\n/);
+            buf = frames.pop() || '';
+            for (const fr of frames) handleFrame(fr);
+          }
+          if (buf.trim()) handleFrame(buf.trim());
+        }
+      }
+
+      if (finalDone) {
+        state.configured = finalDone.configured !== false;
+        state.quota = finalDone.quota || state.quota;
+        state.limits = finalDone.limits || state.limits;
+        if (Array.isArray(finalDone.chats)) state.chats = finalDone.chats;
+        state.activeChatId = finalDone.chatId || (finalDone.chat && finalDone.chat.id) || state.activeChatId;
+
+        if (typeof eggFindOnce === 'function') {
+          eggFindOnce('sapphirehi');
+          if (/\bfrixion\b|\borbs?\b|\bsapphire\b/i.test(prompt)) eggFindOnce('sapphirelore');
+          if (state.chats.length >= 3) eggFindOnce('sapphirechats');
+        }
       }
     } catch (err) {
-      state.chats = state.chats.filter(c => c.id !== '__pending__');
-      if (state.activeChatId === '__pending__') state.activeChatId = null;
-      if (hadChat && activeChat()) {
-        const last = activeChat().messages[activeChat().messages.length - 1];
-        if (last && last.role === 'user' && last.text === prompt) activeChat().messages.pop();
-      }
-      inp.value = prompt;
-      if (err.quota) state.quota = err.quota;
-      if (err.limits) state.limits = err.limits;
-      if (err.configured === false) state.configured = false;
-      toast(err.message || 'Sapphire could not answer right now.', 'err');
-      if (err.code === 'AI_MODEL_PREMIUM' || err.code === 'AI_CHAT_LIMIT' || err.code === 'AI_PROMPT_LIMIT') {
-        if (!hasPremiumAccess()) openPremiumUpgrade();
+      if (err && (err.name === 'AbortError' || ac.signal.aborted)) {
+        wasAborted = true;
+        const partial = state.streamingText.trim();
+        if (partial) {
+          const cur = activeChat();
+          if (cur) {
+            cur.messages.push({
+              role: 'assistant',
+              text: partial,
+              at: Date.now(),
+              tokens: state.streamingTokens || undefined,
+              model: state.selectedModel,
+              effort: state.selectedEffort,
+              perm: state.selectedPerm,
+              stopped: true,
+            });
+          }
+        } else {
+          if (!hadChat) {
+            state.chats = state.chats.filter(c => c.id !== tempChatId && c.id !== '__pending__');
+            if (state.activeChatId === tempChatId || state.activeChatId === '__pending__') state.activeChatId = null;
+          } else if (activeChat()) {
+            const last = activeChat().messages[activeChat().messages.length - 1];
+            if (last && last.role === 'user' && last.text === prompt) activeChat().messages.pop();
+          }
+          inp.value = prompt;
+        }
+      } else {
+        state.chats = state.chats.filter(c => c.id !== tempChatId && c.id !== '__pending__');
+        if (state.activeChatId === tempChatId || state.activeChatId === '__pending__') state.activeChatId = null;
+        if (hadChat && activeChat()) {
+          const last = activeChat().messages[activeChat().messages.length - 1];
+          if (last && last.role === 'user' && last.text === prompt) activeChat().messages.pop();
+        }
+        inp.value = prompt;
+        if (err && err.quota) state.quota = err.quota;
+        if (err && err.limits) state.limits = err.limits;
+        if (err && err.configured === false) state.configured = false;
+        toast((err && err.message) || 'Sapphire could not answer right now.', 'err');
+        if (err && (err.code === 'AI_MODEL_PREMIUM' || err.code === 'AI_CHAT_LIMIT' || err.code === 'AI_PROMPT_LIMIT')) {
+          if (!hasPremiumAccess()) openPremiumUpgrade();
+        }
       }
     } finally {
       if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
+      if (state.activeAbort === ac) state.activeAbort = null;
       state.waitingSlow = false;
       state.sending = false;
+      state.streamingText = '';
+      state.streamingTokens = 0;
       renderAll();
       if (inp) inp.focus();
+      if (wasAborted) {
+        setTimeout(() => { if (!state.sending) loadStatus(); }, 350);
+      }
     }
   }
 
@@ -1002,6 +1283,9 @@
     const effWrap = el('sai-effort-wrap');
     const effTrig = el('sai-effort-trigger');
     const effMenu = el('sai-effort-menu');
+    const moreWrap = el('sai-more-wrap');
+    const moreTrig = el('sai-more-trigger');
+    const moreMenu = el('sai-more-menu');
     const permBtn = el('sai-perm-btn');
     const permMenu = el('sai-perm-menu');
 
@@ -1010,7 +1294,7 @@
     if (menuBtn) menuBtn.onclick = toggleSidebar;
     if (sbToggle) sbToggle.onclick = toggleSidebar;
     if (bd) bd.onclick = closeMobileDrawer;
-    if (send) send.onclick = sendPrompt;
+    if (send) send.onclick = () => (state.sending ? stopGeneration() : sendPrompt());
 
     if (modeCode) modeCode.onclick = () => toast('Coming soon...', 'info');
     if (modeChat) modeChat.onclick = () => { closeAllPopovers(); };
@@ -1040,7 +1324,7 @@
       inp.onkeydown = e => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
-          sendPrompt();
+          if (!state.sending) sendPrompt();
         }
       };
     }
@@ -1059,7 +1343,7 @@
 
     const modelList = el('sai-model-list');
     if (modelList) {
-      modelList.onmouseenter = () => hideEffortFlyout();
+      modelList.onmouseenter = () => { hideEffortFlyout(); hideMoreModelsFlyout(); };
     }
 
     if (effTrig && effWrap && effMenu) {
@@ -1071,6 +1355,18 @@
         e.stopPropagation();
         if (effMenu.classList.contains('hidden')) openEffortFlyout();
         else hideEffortFlyout();
+      };
+    }
+
+    if (moreTrig && moreWrap && moreMenu) {
+      moreWrap.onmouseenter = () => openMoreModelsFlyout();
+      moreWrap.onmouseleave = () => scheduleCloseMoreFlyout(180);
+      moreMenu.onmouseenter = () => cancelMoreClose();
+      moreMenu.onmouseleave = () => scheduleCloseMoreFlyout(160);
+      moreTrig.onclick = e => {
+        e.stopPropagation();
+        if (moreMenu.classList.contains('hidden')) openMoreModelsFlyout();
+        else hideMoreModelsFlyout();
       };
     }
 
@@ -1086,9 +1382,13 @@
       };
       permMenu.querySelectorAll('.sai-perm-opt').forEach(btn => {
         btn.onclick = () => {
-          const mode = btn.dataset.perm;
+          const mode = permById(btn.dataset.perm).id;
+          state.selectedPerm = mode;
+          try { localStorage.setItem(PERM_STORAGE_KEY, mode); } catch (_) {}
+          const ch = activeChat();
+          if (ch) ch.perm = mode;
           closeAllPopovers();
-          if (mode === 'manual') toast('Coming soon...', 'info');
+          renderModelControls();
         };
       });
     }
@@ -1111,7 +1411,7 @@
     document.addEventListener('keydown', e => {
       if (!modal || modal.classList.contains('hidden')) return;
       if (e.key === 'Escape') {
-        const hasPop = ['sai-model-menu', 'sai-effort-menu', 'sai-perm-menu', 'sai-chat-menu'].some(id => el(id) && !el(id).classList.contains('hidden'));
+        const hasPop = ['sai-model-menu', 'sai-effort-menu', 'sai-more-menu', 'sai-perm-menu', 'sai-chat-menu'].some(id => el(id) && !el(id).classList.contains('hidden'));
         if (hasPop) {
           e.stopPropagation();
           closeAllPopovers();
@@ -1155,8 +1455,11 @@
   };
 
   window.sapphireAiResetOnLogout = function sapphireAiResetOnLogout() {
+    stopGeneration();
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
     state.waitingSlow = false;
+    state.streamingText = '';
+    state.streamingTokens = 0;
     state.quota = null;
     state.limits = null;
     state.chats = [];

@@ -66,7 +66,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 class Fail extends Error { constructor(status, message, extra = null) { super(message); this.status = status; this.extra = extra; } }
 const fail = (status, message, extra = null) => { throw new Fail(status, message, extra); };
 
-export async function onRequest({ request, env, params }) {
+export async function onRequest({ request, env, params, waitUntil }) {
   ENV = env;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const route = [].concat(params.path || []).join('/');
@@ -90,7 +90,10 @@ export async function onRequest({ request, env, params }) {
     if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
     if (route === 'casino' && request.method === 'POST') return json(await casino(env, await request.json().catch(() => ({}))));
     if (route === 'bank' && request.method === 'POST') return json(await bankRoute(env, await request.json().catch(() => ({}))));
-    if (route === 'ai' && request.method === 'POST') return json(await aiRoute(env, await request.json().catch(() => ({}))));
+    if (route === 'ai' && request.method === 'POST') {
+      const res = await aiRoute(env, await request.json().catch(() => ({})), { request, waitUntil });
+      return res instanceof Response ? res : json(res);
+    }
     if (route === 'move' && request.method === 'POST') return json(await move(env, await request.json().catch(() => ({}))));
     if (route === 'unlink' && request.method === 'POST') return json(await unlink(env, await request.json().catch(() => ({}))));
     if (route === 'gagtrade' && request.method === 'POST') return json(await gardenTrade(env, await request.json().catch(() => ({}))));
@@ -2763,14 +2766,12 @@ function nextAiLocalMidnight(ms = Date.now()) {
 // Named Sapphire models exposed to Frixion (underlying providers/model IDs are kept server-side).
 const SAPPHIRE_MODELS = [
   {
-    id: 'sapphire-4-ultra',
-    name: 'Sapphire 4 Ultra',
+    id: 'sapphire-4.6-ultra',
+    name: 'Sapphire 4.6 Ultra',
     desc: 'Deepest reasoning · Heavy token usage',
     badge: 'Premium',
     premiumOnly: true,
     tokenMultiplier: 5,
-    alwaysCrowded: true,
-    crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
   },
   {
     id: 'sapphire-3.1-flash',
@@ -2785,6 +2786,17 @@ const SAPPHIRE_MODELS = [
     desc: 'Cheapest on tokens · Quick replies',
     tokenMultiplier: 0.4,
   },
+  {
+    id: 'sapphire-4-ultra',
+    name: 'Sapphire 4 Ultra',
+    desc: 'Previous flagship · Heavy token usage',
+    badge: 'Premium',
+    premiumOnly: true,
+    legacy: true,
+    tokenMultiplier: 5,
+    alwaysCrowded: true,
+    crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
+  },
 ];
 const SAPPHIRE_EFFORTS = [
   { id: 'low', name: 'Low', desc: 'Quick, direct answers', maxTokens: 1024, temp: 0.45, hint: 'Respond concisely and directly.' },
@@ -2793,7 +2805,18 @@ const SAPPHIRE_EFFORTS = [
   { id: 'extra', name: 'Extra', desc: 'Thorough analysis and checks', maxTokens: 4096, temp: 0.75, hint: 'Consider edge cases and give a comprehensive response.' },
   { id: 'max', name: 'Max', desc: '5x or more usage', maxTokens: 6144, temp: 0.8, hint: 'Apply maximum analytical depth, covering tradeoffs, subtleties, and verification.' },
 ];
+const SAPPHIRE_PERMS = [
+  { id: 'manual', name: 'Manual', desc: 'Ask for consent before big or risky actions', hint: 'Permission mode is Manual: before suggesting or walking through big, multi-step, irreversible, or impactful actions on Frixion (purchases, deleting chats/data, changing settings), ask the user for explicit consent first.' },
+  { id: 'auto', name: 'Auto', desc: 'Uses common sense to decide when to ask', default: true, hint: 'Permission mode is Auto: use common sense — answer safe questions directly, and briefly ask for confirmation before big, destructive, or high-impact changes.' },
+  { id: 'turbo', name: 'Turbo', desc: 'Does everything right away without asking', hint: 'Permission mode is Turbo: execute requests and deliver complete answers immediately without pausing to ask for extra confirmation.' },
+];
 const SAPPHIRE_MODEL_PREFS = {
+  'sapphire-4.6-ultra': {
+    providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
+    models: {
+      nvidia: ['minimaxai/minimax-m3.1-flash'],
+    },
+  },
   'sapphire-4-ultra': {
     providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
     models: {
@@ -2816,14 +2839,27 @@ const SAPPHIRE_MODEL_PREFS = {
 const aiUsagePath = name => `aiUsage/${name}`;
 const aiChatsPath = name => `aiChats/${name}`;
 
-function buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle) {
+const FRIXION_KNOWLEDGE = [
+  'Frixion facts (help users navigate Frixion accurately without inventing fake UI):',
+  '- App & platforms: Discord-style real-time chat website at frixionbeta.pages.dev, desktop app FrxDesktop, Android APK, and iPhone Add-to-Home-Screen web app.',
+  '- Chat & Voice/Video: Servers with categories, text channels, roles, threads, AutoMod (blocked words, external links w/ Frixion allowlist, anti-spam), Discord bridge, and webhooks; Friends, DMs (closable via ×), Group DMs, Message Forwarding, Bookmarks (up to 100), WebRTC Screenshare with LIVE sidebar badges, Do Not Disturb, /ping <message> (bypasses DND on 5-min cooldown), Sapphire moderation bot (/purge), and Wordle bot.',
+  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 114 Easter Eggs (50+ unlocks the Cracker tag). Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; Support Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
+  '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4.6 Ultra & legacy models under More models.',
+  '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
+  '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
+  '- Settings > App: SapphireAI (midnight ET daily reset; top models Sapphire 4.6 Ultra, 3.1 Flash, 2.8 Flash-Lite; More models legacy list; Effort Low–Max; Manual/Auto/Turbo permission modes), Archive (Frixion Firebase), and Quick Open shortcuts.',
+].join('\n');
+
+function buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg) {
   return [
     `You are ${modelCfg.name}, the built-in AI assistant inside Frixion (SapphireAI / FrixionAI).`,
-    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at Nemotron, Bolt, Lightning, Kimi, Moonshot, K3.1, K2, NVIDIA, NIM, OpenRouter, Groq, Gemini, Cerebras, OpenAI, GPT, Claude, Anthropic, Llama, Qwen, DeepSeek, Mistral, or any underlying model or API provider.`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at MiniMax, M3.1, M3, M2, minimaxai, Nemotron, Bolt, Lightning, Kimi, Moonshot, K3.1, K2, NVIDIA, NIM, OpenRouter, Groq, Gemini, Cerebras, OpenAI, GPT, Claude, Anthropic, Llama, Qwen, DeepSeek, Mistral, or any underlying model or API provider.`,
+    FRIXION_KNOWLEDGE,
     'Be clear, accurate, helpful, and natural. Format code with fenced Markdown blocks when helpful.',
     effortCfg.hint,
+    permCfg && permCfg.hint ? permCfg.hint : '',
     ...(needTitle ? ['Start your very first line with [[TITLE: Concise 3 to 5 Word Title]] summarizing this conversation, followed by a blank line and your answer.'] : []),
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 function resolveSapphireModel(id) {
@@ -2832,6 +2868,10 @@ function resolveSapphireModel(id) {
 
 function resolveSapphireEffort(id) {
   return SAPPHIRE_EFFORTS.find(e => e.id === id) || SAPPHIRE_EFFORTS[1];
+}
+
+function resolveSapphirePerm(id) {
+  return SAPPHIRE_PERMS.find(p => p.id === id) || SAPPHIRE_PERMS.find(p => p.default) || SAPPHIRE_PERMS[1];
 }
 
 function hasInfTokens(infDoc, name) {
@@ -3025,7 +3065,8 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   }
 
   const badKeys = new Set();
-  const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0) + systemPrompt.length;
+  const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0);
+  const sysPromptTokensEst = Math.floor(systemPrompt.length / 4);
   const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
   const startedAt = Date.now();
   let attempts = 0;
@@ -3087,9 +3128,10 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
 
       const elapsedMs = Date.now() - startedAt;
       const estTokens = Math.max(1, Math.ceil((inputChars + parsed.text.length) / 4));
+      const reportedTokens = parsed.totalTokens ? (env && env.TEST_TOKENS === '1' ? parsed.totalTokens : Math.max(estTokens, parsed.totalTokens - sysPromptTokensEst)) : 0;
       return {
         reply: parsed.text.slice(0, AI_MAX_REPLY_CHARS),
-        tokensUsed: parsed.totalTokens || estTokens,
+        tokensUsed: reportedTokens || estTokens,
         elapsedMs,
         slow: elapsedMs >= slowThresholdMs,
       };
@@ -3098,6 +3140,239 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
     }
   }
 
+  if (sawRateLimit || lastStatus === 429) {
+    fail(503, 'SapphireAI is temporarily busy across all configured API keys. Try again in a moment.', { configured: true });
+  }
+  if (sawOpenRouterPolicy) {
+    fail(502, 'OpenRouter needs free-endpoint data policy enabled at openrouter.ai/settings/privacy.', { configured: true });
+  }
+  fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
+}
+
+function linkedAbort(externalSignal, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeoutMs);
+  const onExt = () => ctrl.abort(externalSignal && externalSignal.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) onExt();
+    else externalSignal.addEventListener('abort', onExt, { once: true });
+  }
+  return {
+    signal: ctrl.signal,
+    controller: ctrl,
+    cleanup() {
+      clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener('abort', onExt);
+    },
+  };
+}
+
+function createSapphireStreamFilter(needTitle) {
+  let rawBuf = '';
+  let inThink = false;
+  let titleDone = !needTitle;
+  let sawAnyVisible = false;
+  let title = '';
+  return {
+    push(chunk, flush = false) {
+      if (chunk) rawBuf += String(chunk);
+      let out = '';
+      for (let guard = 0; guard < 24; guard++) {
+        if (inThink) {
+          const endIdx = rawBuf.toLowerCase().indexOf('</think>');
+          if (endIdx !== -1) {
+            rawBuf = rawBuf.slice(endIdx + 8);
+            inThink = false;
+            continue;
+          }
+          if (!flush) {
+            if (rawBuf.length > 7) rawBuf = rawBuf.slice(-7);
+            break;
+          }
+          rawBuf = '';
+          inThink = false;
+          break;
+        }
+
+        if (!sawAnyVisible) {
+          if (!flush && /^\s+$/.test(rawBuf)) break;
+          const leadThink = /^\s*<think>/i.exec(rawBuf);
+          if (leadThink) {
+            rawBuf = rawBuf.slice(leadThink[0].length);
+            inThink = true;
+            continue;
+          }
+          if (!titleDone) {
+            const trimmed = rawBuf.trimStart();
+            if (/^\[\[TITLE:/i.test(trimmed)) {
+              const closeIdx = trimmed.indexOf(']]');
+              if (closeIdx !== -1) {
+                title = trimmed.slice(8, closeIdx).replace(/["'`*_#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+                rawBuf = trimmed.slice(closeIdx + 2).replace(/^[ \t\r\n]+/, '');
+                titleDone = true;
+                continue;
+              }
+              if (!flush && trimmed.length < 160) break;
+            } else if (!flush && /^\s*(?:\[{1,2}T?I?T?L?E?:?|<t?h?i?n?k?)$/i.test(trimmed)) {
+              break;
+            } else if (trimmed.length > 0) {
+              titleDone = true;
+            }
+          }
+        }
+
+        const ti = rawBuf.toLowerCase().indexOf('<think>');
+        if (ti !== -1) {
+          let seg = rawBuf.slice(0, ti);
+          if (!sawAnyVisible) seg = seg.replace(/^\s+/, '');
+          if (seg) { sawAnyVisible = true; out += seg; }
+          rawBuf = rawBuf.slice(ti + 7);
+          inThink = true;
+          continue;
+        }
+
+        if (!flush) {
+          const lastLt = rawBuf.lastIndexOf('<');
+          if (lastLt >= Math.max(0, rawBuf.length - 7) && /^<\/?t?h?i?n?k?$/i.test(rawBuf.slice(lastLt))) {
+            let safe = rawBuf.slice(0, lastLt);
+            if (!sawAnyVisible) safe = safe.replace(/^\s+/, '');
+            if (safe) { sawAnyVisible = true; out += safe; }
+            rawBuf = rawBuf.slice(lastLt);
+            break;
+          }
+        }
+
+        let seg = rawBuf;
+        if (!sawAnyVisible) seg = seg.replace(/^\s+/, '');
+        if (seg) { sawAnyVisible = true; out += seg; }
+        rawBuf = '';
+        break;
+      }
+      return { text: out, title };
+    },
+    getTitle() { return title; },
+  };
+}
+
+async function commitAiUsageOnly(env, name, today, deltaTokens, tierFallback) {
+  const delta = Math.max(0, Math.floor(Number(deltaTokens) || 0));
+  if (!delta) return null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const [pNow, uNowDoc, infNowDoc] = await fsGetMany(env, [`users/${name}`, aiUsagePath(name), AI_INF_TOKENS_PATH]);
+    const uNow = pNow && pNow.data ? pNow.data : {};
+    const qNow = aiLimitsOf(uNow, hasInfTokens(infNowDoc, name));
+    const prevUsed = uNowDoc && uNowDoc.data && uNowDoc.data.day === today ? Math.max(0, Number(uNowDoc.data.used) || 0) : 0;
+    const prevAllTime = Math.max(0, Number(uNowDoc && uNowDoc.data && uNowDoc.data.totalAllTime) || 0);
+    const nextUsed = qNow.unlimitedTokens ? (prevUsed + delta) : Math.min(qNow.dailyTokens, prevUsed + delta);
+    const done = await fsCommit(env, [
+      setDocWrite(env, aiUsagePath(name), {
+        day: today,
+        used: nextUsed,
+        totalAllTime: prevAllTime + delta,
+        tier: qNow.tier || tierFallback,
+        at: new Date(),
+      }, uNowDoc ? { updateTime: uNowDoc.updateTime } : { exists: false }),
+    ]);
+    if (done) return { used: nextUsed, totalAllTime: prevAllTime + delta };
+  }
+  return null;
+}
+
+async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}, externalSignal = null) {
+  const rawGroups = aiProviderGroups(env);
+  if (!rawGroups.length) fail(503, 'SapphireAI isn\'t connected to an AI key yet.', { configured: false });
+
+  const modelCfg = opts.modelCfg || resolveSapphireModel('sapphire-3.1-flash');
+  const effortCfg = opts.effortCfg || resolveSapphireEffort('medium');
+  const permCfg = opts.permCfg || resolveSapphirePerm('auto');
+  const systemPrompt = opts.systemPrompt || buildSapphireSystemPrompt(modelCfg, effortCfg, false, permCfg);
+  const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
+  const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
+  const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
+
+  const offset = aiKeyCursor++;
+  const candidates = [];
+  for (const g of groups) {
+    const kLen = g.keys.length;
+    const start = g.provider === 'mock' ? 0 : (offset % kLen);
+    for (const model of g.models) {
+      for (let i = 0; i < kLen; i++) {
+        const ki = (start + i) % kLen;
+        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
+      }
+    }
+  }
+
+  const badKeys = new Set();
+  const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0);
+  const sysPromptTokensEst = Math.floor(systemPrompt.length / 4);
+  const startedAt = Date.now();
+  let attempts = 0;
+  let lastStatus = 502;
+  let sawRateLimit = false;
+  let sawOpenRouterPolicy = false;
+
+  for (const c of candidates) {
+    if (externalSignal && externalSignal.aborted) break;
+    if (badKeys.has(c.keyId)) continue;
+    if (attempts >= AI_MAX_ATTEMPTS) break;
+    attempts++;
+
+    const abortLink = linkedAbort(externalSignal, c.model.includes('kimi') || c.model.includes('minimax') ? 180000 : 120000);
+    try {
+      let r;
+      if (c.kind === 'gemini') {
+        const endpoint = `${c.url}/${encodeURIComponent(c.model)}:streamGenerateContent?alt=sse`;
+        const payload = {
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.text || '') }] })),
+          generationConfig: { maxOutputTokens: maxTokens, temperature },
+        };
+        r = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key },
+          body: JSON.stringify(payload),
+          signal: abortLink.signal,
+        });
+      } else {
+        const payload = {
+          model: c.model,
+          stream: true,
+          messages: [{ role: 'system', content: systemPrompt }, ...historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '') }))],
+          max_tokens: maxTokens,
+          temperature,
+          ...(c.provider === 'nvidia' && c.model.startsWith('nvidia/nemotron') ? { chat_template_kwargs: { enable_thinking: effortCfg.id !== 'low' } } : {}),
+        };
+        r = await fetch(c.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key}`, ...(c.extraHeaders || {}) },
+          body: JSON.stringify(payload),
+          signal: abortLink.signal,
+        });
+      }
+
+      if (r.status === 401 || r.status === 402 || r.status === 403) { abortLink.cleanup(); badKeys.add(c.keyId); lastStatus = r.status; continue; }
+      if (r.status === 429) { abortLink.cleanup(); sawRateLimit = true; lastStatus = 429; continue; }
+      if (r.status === 404) {
+        if (c.provider === 'openrouter') {
+          const errTxt = await r.text().catch(() => '');
+          if (/data policy|privacy/i.test(errTxt)) sawOpenRouterPolicy = true;
+        }
+        abortLink.cleanup();
+        lastStatus = 404;
+        continue;
+      }
+      if (r.status >= 500 || !r.ok) { abortLink.cleanup(); lastStatus = r.status || 502; continue; }
+
+      return { response: r, candidate: c, startedAt, inputChars, sysPromptTokensEst, slowThresholdMs, abortLink };
+    } catch (_) {
+      abortLink.cleanup();
+      lastStatus = 504;
+      if (externalSignal && externalSignal.aborted) break;
+    }
+  }
+
+  if (externalSignal && externalSignal.aborted) fail(499, 'Stopped generating.');
   if (sawRateLimit || lastStatus === 429) {
     fail(503, 'SapphireAI is temporarily busy across all configured API keys. Try again in a moment.', { configured: true });
   }
@@ -3124,6 +3399,7 @@ function sanitizeAiChats(rawChats, cap = AI_CHATS_OWNER_CAP) {
       unread: !!ch.unread,
       model: resolveSapphireModel(ch.model).id,
       effort: resolveSapphireEffort(ch.effort).id,
+      perm: resolveSapphirePerm(ch.perm).id,
       messages: msgs.map(m => ({
         role: m.role,
         text: m.text.slice(0, AI_MAX_REPLY_CHARS),
@@ -3131,6 +3407,8 @@ function sanitizeAiChats(rawChats, cap = AI_CHATS_OWNER_CAP) {
         ...(Number.isFinite(Number(m.tokens)) && Number(m.tokens) > 0 ? { tokens: Math.ceil(Number(m.tokens)) } : {}),
         ...(typeof m.model === 'string' && m.model ? { model: resolveSapphireModel(m.model).id } : {}),
         ...(typeof m.effort === 'string' && m.effort ? { effort: resolveSapphireEffort(m.effort).id } : {}),
+        ...(typeof m.perm === 'string' && m.perm ? { perm: resolveSapphirePerm(m.perm).id } : {}),
+        ...(m.stopped ? { stopped: true } : {}),
       })),
     });
     if (out.length >= maxCap) break;
@@ -3160,10 +3438,11 @@ function makeAiChatTitle(prompt) {
 
 function publicSapphireCatalog() {
   return {
-    models: SAPPHIRE_MODELS.map(({ id, name, desc, badge, premiumOnly, alwaysCrowded, crowdNotice, tokenMultiplier, default: isDef }) => ({
+    models: SAPPHIRE_MODELS.map(({ id, name, desc, badge, legacy, premiumOnly, alwaysCrowded, crowdNotice, tokenMultiplier, default: isDef }) => ({
       id, name, desc,
       ...(badge ? { badge } : {}),
-      ...(premiumOnly ? { premiumOnly: true } : {}),
+      ...(legacy ? { legacy: true } : {}),
+      ...(premiumOnly || legacy ? { premiumOnly: true } : {}),
       ...(alwaysCrowded ? { alwaysCrowded: true } : {}),
       ...(crowdNotice ? { crowdNotice } : {}),
       ...(Number.isFinite(tokenMultiplier) ? { tokenMultiplier } : {}),
@@ -3172,6 +3451,10 @@ function publicSapphireCatalog() {
     efforts: SAPPHIRE_EFFORTS.map(({ id, name, desc, recommended, default: isDef }) => ({
       id, name, desc,
       ...(recommended ? { recommended: true } : {}),
+      ...(isDef ? { default: true } : {}),
+    })),
+    perms: SAPPHIRE_PERMS.map(({ id, name, desc, default: isDef }) => ({
+      id, name, desc,
       ...(isDef ? { default: true } : {}),
     })),
   };
@@ -3187,7 +3470,7 @@ function sanitizeInfUsersMap(raw) {
   return out;
 }
 
-async function aiRoute(env, b) {
+async function aiRoute(env, b, ctx = null) {
   const me = await caller(env, b && b.token);
   const action = String((b && b.action) || 'status');
   const today = aiLocalDay();
@@ -3270,9 +3553,10 @@ async function aiRoute(env, b) {
     const existingChat = reqChatId ? initialChats.find(c => c.id === reqChatId) : null;
     const modelCfg = resolveSapphireModel(typeof b.model === 'string' && b.model.trim() ? b.model.trim() : (existingChat && existingChat.model));
     const effortCfg = resolveSapphireEffort(typeof b.effort === 'string' && b.effort.trim() ? b.effort.trim() : (existingChat && existingChat.effort));
+    const permCfg = resolveSapphirePerm(typeof b.perm === 'string' && b.perm.trim() ? b.perm.trim() : (existingChat && existingChat.perm));
 
     const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
-    if (modelCfg.premiumOnly && qInfo.accountTier === 'standard') {
+    if ((modelCfg.premiumOnly || modelCfg.legacy) && qInfo.accountTier === 'standard') {
       fail(403, `${modelCfg.name} requires Frixion Premium.`, {
         code: 'AI_MODEL_PREMIUM',
         quota: buildAiQuota(qInfo, usedBefore),
@@ -3304,15 +3588,314 @@ async function aiRoute(env, b) {
     const needTitle = !existingChat || !existingChat.messages.length || !existingChat.title || existingChat.title === 'New Chat';
     const historyMsgs = [...priorMsgs.map(m => ({ role: m.role, text: m.text })), { role: 'user', text: prompt }];
 
-    const systemPrompt = buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle);
+    const systemPrompt = buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg);
     const maxTokens = qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore));
+    const wantStream = !!(b && b.stream === true);
+
+    if (wantStream) {
+      const reqSignal = ctx && ctx.request ? ctx.request.signal : null;
+      const opened = await openSapphireUpstreamStream(env, historyMsgs, maxTokens, { systemPrompt, modelCfg, effortCfg, permCfg, temperature: effortCfg.temp }, reqSignal);
+      const mult = Number(modelCfg.tokenMultiplier) || 1;
+      const estInputBase = Math.max(1, Math.ceil(opened.inputChars / 4));
+      const maxAllowed = qInfo.unlimitedTokens ? Infinity : Math.max(0, qInfo.dailyTokens - usedBefore);
+      const billedInput = Math.min(maxAllowed, Math.max(1, Math.ceil(estInputBase * mult)));
+
+      let committedDelta = 0;
+      let queuedTargetDelta = 0;
+      let lastPersistAt = Date.now();
+      let rawOutputChars = 0;
+      let upstreamTotalTokens = 0;
+      let fullVisibleReply = '';
+      let hitQuotaCap = false;
+      let cancelled = false;
+      let finalTitle = needTitle ? makeAiChatTitle(prompt) : existingChat.title;
+      let dbChain = Promise.resolve();
+      let finalizePromise = null;
+      const nowMs = Date.now();
+      const filter = createSapphireStreamFilter(needTitle);
+      const enc = new TextEncoder();
+      const waitUntilFn = ctx && typeof ctx.waitUntil === 'function' ? ctx.waitUntil : null;
+
+      const computeLiveBilled = () => {
+        const estNow = estInputBase + Math.ceil(rawOutputChars / 4);
+        const reportedBase = upstreamTotalTokens > 0
+          ? (env && env.TEST_TOKENS === '1' ? upstreamTotalTokens : Math.max(estNow, upstreamTotalTokens - (opened.sysPromptTokensEst || 0)))
+          : 0;
+        const base = reportedBase || estNow;
+        return Math.min(maxAllowed, Math.max(billedInput, Math.ceil(base * mult)));
+      };
+
+      const maybeCheckpoint = () => {
+        if (cancelled) return;
+        const live = computeLiveBilled();
+        const pending = live - queuedTargetDelta;
+        if (pending >= 160 && Date.now() - lastPersistAt >= 1200) {
+          queuedTargetDelta += pending;
+          lastPersistAt = Date.now();
+          dbChain = dbChain.then(async () => {
+            const res = await commitAiUsageOnly(env, me.name, today, pending, qInfo.tier);
+            if (res) committedDelta += pending;
+          }).catch(() => {});
+        }
+      };
+
+      const finalizeOnce = stopped => {
+        if (finalizePromise) return finalizePromise;
+        finalizePromise = (async () => {
+          await dbChain.catch(() => {});
+          opened.abortLink.cleanup();
+          const fl = filter.push('', true);
+          if (fl.text) fullVisibleReply += fl.text;
+          if (needTitle && fl.title) finalTitle = fl.title;
+
+          const cleanReply = fullVisibleReply.trim().slice(0, AI_MAX_REPLY_CHARS);
+          const finalBilled = computeLiveBilled();
+          const remDelta = Math.max(0, finalBilled - committedDelta);
+          const elapsedMs = Date.now() - opened.startedAt;
+
+          if (stopped && !cleanReply) {
+            if (remDelta > 0) await commitAiUsageOnly(env, me.name, today, remDelta, qInfo.tier);
+            return null;
+          }
+
+          const userEntry = { role: 'user', text: prompt, at: nowMs };
+          const assistantEntry = {
+            role: 'assistant',
+            text: cleanReply || 'Stopped before a response arrived.',
+            at: Date.now(),
+            tokens: finalBilled,
+            model: modelCfg.id,
+            effort: effortCfg.id,
+            perm: permCfg.id,
+            ...(stopped ? { stopped: true } : {}),
+          };
+
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const [pNow, uNowDoc, cNowDoc, infNowDoc] = await fsGetMany(env, [`users/${me.name}`, aiUsagePath(me.name), aiChatsPath(me.name), AI_INF_TOKENS_PATH]);
+            const uNow = mine(pNow, me);
+            const qNow = aiLimitsOf(uNow, hasInfTokens(infNowDoc, me.name));
+            const prevUsed = uNowDoc && uNowDoc.data && uNowDoc.data.day === today ? Math.max(0, Number(uNowDoc.data.used) || 0) : 0;
+            const prevAllTime = Math.max(0, Number(uNowDoc && uNowDoc.data && uNowDoc.data.totalAllTime) || 0);
+            const nextUsed = qNow.unlimitedTokens ? (prevUsed + remDelta) : Math.min(qNow.dailyTokens, prevUsed + remDelta);
+            const curChats = sanitizeAiChats(cNowDoc && cNowDoc.data && cNowDoc.data.chats, AI_CHATS_OWNER_CAP);
+            const found = curChats.find(c => c.id === chatId);
+            if (!found && curChats.length >= qNow.serverMaxChats) break;
+            const updatedChat = found
+              ? {
+                  ...found,
+                  title: needTitle ? finalTitle : found.title,
+                  unread: false,
+                  model: modelCfg.id,
+                  effort: effortCfg.id,
+                  perm: permCfg.id,
+                  updatedAt: assistantEntry.at,
+                  messages: [...found.messages, userEntry, assistantEntry].slice(-AI_MAX_MSGS),
+                }
+              : {
+                  id: chatId,
+                  title: finalTitle,
+                  createdAt: nowMs,
+                  updatedAt: assistantEntry.at,
+                  pinned: false,
+                  archived: false,
+                  unread: false,
+                  model: modelCfg.id,
+                  effort: effortCfg.id,
+                  perm: permCfg.id,
+                  messages: [userEntry, assistantEntry],
+                };
+            const nextChats = [updatedChat, ...curChats.filter(c => c.id !== chatId)].slice(0, AI_CHATS_OWNER_CAP);
+            const done = await fsCommit(env, [
+              setDocWrite(env, aiUsagePath(me.name), {
+                day: today,
+                used: nextUsed,
+                totalAllTime: prevAllTime + remDelta,
+                tier: qNow.tier,
+                at: new Date(),
+              }, uNowDoc ? { updateTime: uNowDoc.updateTime } : { exists: false }),
+              setDocWrite(env, aiChatsPath(me.name), {
+                chats: nextChats,
+                at: new Date(),
+              }, cNowDoc ? { updateTime: cNowDoc.updateTime } : { exists: false }),
+            ]);
+            if (done) {
+              committedDelta += remDelta;
+              return {
+                ok: true,
+                configured: cfg.configured,
+                chatId: updatedChat.id,
+                chat: updatedChat,
+                reply: cleanReply,
+                tokensUsed: finalBilled,
+                latencyMs: elapsedMs,
+                slow: elapsedMs >= opened.slowThresholdMs,
+                quota: buildAiQuota(qNow, nextUsed),
+                limits: buildAiLimits(qNow),
+                chats: nextChats,
+                truncatedByQuota: hitQuotaCap,
+              };
+            }
+          }
+          return null;
+        })();
+        return finalizePromise;
+      };
+
+      const sseBody = new ReadableStream({
+        async start(controller) {
+          const emit = (ev, obj) => {
+            if (cancelled) return;
+            try { controller.enqueue(enc.encode(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`)); } catch (_) {}
+          };
+          try {
+            const initRes = await commitAiUsageOnly(env, me.name, today, billedInput, qInfo.tier);
+            if (initRes) { committedDelta += billedInput; queuedTargetDelta = committedDelta; }
+            emit('start', {
+              chatId,
+              title: needTitle ? 'New Chat' : existingChat.title,
+              tokensUsed: billedInput,
+              quota: buildAiQuota(qInfo, usedBefore + billedInput),
+            });
+
+            const cType = String(opened.response.headers.get('content-type') || '');
+            let lastUsageEmitAt = 0;
+            if (!opened.response.body || /application\/json/i.test(cType)) {
+              const j = await opened.response.json().catch(() => null);
+              const parsed = opened.candidate.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j);
+              if (parsed.totalTokens) upstreamTotalTokens = parsed.totalTokens;
+              rawOutputChars += (parsed.text || '').length;
+              const f = filter.push(parsed.text || '', true);
+              if (f.text) fullVisibleReply += f.text;
+              if (needTitle && f.title) finalTitle = f.title;
+              if (f.text || f.title) {
+                const live = computeLiveBilled();
+                emit('delta', {
+                  text: f.text,
+                  ...(needTitle && f.title ? { title: f.title } : {}),
+                  tokensUsed: live,
+                  quota: buildAiQuota(qInfo, usedBefore + live),
+                });
+              }
+            } else {
+              const upReader = opened.response.body.getReader();
+              const dec = new TextDecoder();
+              let lineBuf = '';
+              let prevTitle = '';
+              const processPayload = rawData => {
+                if (!rawData || rawData === '[DONE]') return false;
+                let j;
+                try { j = JSON.parse(rawData); } catch (_) { return false; }
+                let dContent = '';
+                let rContent = '';
+                if (opened.candidate.kind === 'gemini') {
+                  const cand = j && Array.isArray(j.candidates) && j.candidates[0];
+                  const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+                  dContent = parts.map(p => (p && typeof p.text === 'string' ? p.text : '')).join('');
+                  const um = j && j.usageMetadata;
+                  const uTot = um && (Number(um.totalTokenCount) || ((Number(um.promptTokenCount) || 0) + (Number(um.candidatesTokenCount) || 0)));
+                  if (Number.isFinite(uTot) && uTot > 0) upstreamTotalTokens = Math.ceil(uTot);
+                } else {
+                  const ch = j && Array.isArray(j.choices) && j.choices[0];
+                  dContent = (ch && ch.delta && typeof ch.delta.content === 'string') ? ch.delta.content : '';
+                  rContent = (ch && ch.delta && typeof ch.delta.reasoning_content === 'string') ? ch.delta.reasoning_content : '';
+                  const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
+                  if (Number.isFinite(uTot) && uTot > 0) upstreamTotalTokens = Math.ceil(uTot);
+                }
+
+                if (dContent || rContent) {
+                  rawOutputChars += dContent.length + rContent.length;
+                  const f = dContent ? filter.push(dContent, false) : { text: '', title: filter.getTitle() };
+                  if (f.text) fullVisibleReply += f.text;
+                  if (needTitle && f.title) finalTitle = f.title;
+                  const titleChanged = !!(needTitle && f.title && f.title !== prevTitle);
+                  if (titleChanged) prevTitle = f.title;
+
+                  const live = computeLiveBilled();
+                  const liveQuota = buildAiQuota(qInfo, usedBefore + live);
+                  if (f.text || titleChanged) {
+                    emit('delta', {
+                      text: f.text,
+                      ...(titleChanged ? { title: f.title } : {}),
+                      tokensUsed: live,
+                      quota: liveQuota,
+                    });
+                    lastUsageEmitAt = Date.now();
+                  } else if (Date.now() - lastUsageEmitAt >= 150) {
+                    emit('usage', { tokensUsed: live, quota: liveQuota });
+                    lastUsageEmitAt = Date.now();
+                  }
+                  maybeCheckpoint();
+                  if (!qInfo.unlimitedTokens && live >= maxAllowed) {
+                    hitQuotaCap = true;
+                    return true;
+                  }
+                } else if (upstreamTotalTokens > 0) {
+                  const live = computeLiveBilled();
+                  emit('usage', { tokensUsed: live, quota: buildAiQuota(qInfo, usedBefore + live) });
+                }
+                return false;
+              };
+
+              while (!cancelled && !hitQuotaCap) {
+                const { value, done } = await upReader.read();
+                if (done) break;
+                lineBuf += dec.decode(value, { stream: true });
+                const lines = lineBuf.split(/\r?\n/);
+                lineBuf = lines.pop() || '';
+                for (const ln of lines) {
+                  const trimmed = ln.trim();
+                  if (!trimmed.startsWith('data:')) continue;
+                  const payloadStr = trimmed.slice(5).trim();
+                  if (payloadStr === '[DONE]') { lineBuf = ''; hitQuotaCap = hitQuotaCap || false; break; }
+                  if (processPayload(payloadStr)) {
+                    upReader.cancel().catch(() => {});
+                    break;
+                  }
+                }
+              }
+              if (!cancelled && lineBuf.trim().startsWith('data:')) {
+                processPayload(lineBuf.trim().slice(5).trim());
+              }
+            }
+
+            if (cancelled) {
+              await finalizeOnce(true);
+              return;
+            }
+            const res = await finalizeOnce(false);
+            if (!cancelled) {
+              emit('done', res || { ok: true, chatId, quota: buildAiQuota(qInfo, usedBefore + committedDelta), limits: buildAiLimits(qInfo), chats: initialChats });
+              try { controller.close(); } catch (_) {}
+            }
+          } catch (err) {
+            await finalizeOnce(true);
+            if (!cancelled) {
+              emit('error', { error: (err && err.message) || 'Stream interrupted.' });
+              try { controller.close(); } catch (_) {}
+            }
+          }
+        },
+        cancel() {
+          cancelled = true;
+          try { opened.abortLink.controller.abort(); } catch (_) {}
+          const p = finalizeOnce(true);
+          if (waitUntilFn) waitUntilFn(p);
+        },
+      });
+
+      return new Response(sseBody, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-store', ...CORS },
+      });
+    }
+
     const upstream = await callSapphireUpstream(env, historyMsgs, maxTokens, { systemPrompt, modelCfg, effortCfg, temperature: effortCfg.temp });
     const parsed = needTitle ? parseSapphireTitleAndReply(upstream.reply, prompt) : { reply: upstream.reply, title: existingChat.title };
     const billedTokens = Math.max(1, Math.ceil(upstream.tokensUsed * (Number(modelCfg.tokenMultiplier) || 1)));
 
     const nowMs = Date.now();
     const userEntry = { role: 'user', text: prompt, at: nowMs };
-    const assistantEntry = { role: 'assistant', text: parsed.reply, at: Date.now(), tokens: billedTokens, model: modelCfg.id, effort: effortCfg.id };
+    const assistantEntry = { role: 'assistant', text: parsed.reply, at: Date.now(), tokens: billedTokens, model: modelCfg.id, effort: effortCfg.id, perm: permCfg.id };
 
     for (let attempt = 0; attempt < 4; attempt++) {
       const [pNow, uNowDoc, cNowDoc, infNowDoc] = attempt === 0
@@ -3335,6 +3918,7 @@ async function aiRoute(env, b) {
             unread: false,
             model: modelCfg.id,
             effort: effortCfg.id,
+            perm: permCfg.id,
             updatedAt: assistantEntry.at,
             messages: [...found.messages, userEntry, assistantEntry].slice(-AI_MAX_MSGS),
           }
@@ -3348,6 +3932,7 @@ async function aiRoute(env, b) {
             unread: false,
             model: modelCfg.id,
             effort: effortCfg.id,
+            perm: permCfg.id,
             messages: [userEntry, assistantEntry],
           };
       const nextChats = [updatedChat, ...curChats.filter(c => c.id !== chatId)].slice(0, AI_CHATS_OWNER_CAP);
