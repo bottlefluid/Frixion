@@ -1,478 +1,1090 @@
-// ============================================================
-// SAPPHIRE AI — FRIXION AI ASSISTANT MODAL (v4.81)
-// Exposes openSapphireAI, sapphireAiResetOnLogout, sapphireAiProfileChanged
-// on window for script.js. Uses /api/admin/ai via orbsCall().
-// ============================================================
-(function () {
-'use strict';
+// SapphireAI (FrixionAI) — fullscreen Claude-inspired client UI for Frixion
+(() => {
+  const MAX_PROMPT_STD = 5000;
+  const MAX_PROMPT_PREM = 10000;
+  const MAX_CHATS_STD = 5;
+  const MAX_CHATS_PREM = 25;
 
-const $ = id => document.getElementById(id);
-const e = s => (typeof esc === 'function' ? esc(String(s == null ? '' : s)) : String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'));
+  const DEFAULT_MODELS = [
+    { id: 'sapphire-ultra', name: 'Sapphire Ultra 4.8', desc: 'For your toughest challenges', badge: 'Premium', premiumOnly: true },
+    { id: 'sapphire-pro', name: 'Sapphire Pro 4.5', desc: 'For complex work and everyday tasks', default: true },
+    { id: 'sapphire-flash', name: 'Sapphire Flash 4.5', desc: 'Most efficient for simpler tasks' },
+    { id: 'sapphire-mini', name: 'Sapphire Mini 4.5', desc: 'Fastest for quick answers' },
+  ];
 
-const STARTERS = [
-  'Explain quantum tunneling simply',
-  'Help me debug a JavaScript function',
-  'Give me a clever riddle',
-];
+  const DEFAULT_EFFORTS = [
+    { id: 'low', name: 'Low', desc: 'Quick, direct answers' },
+    { id: 'medium', name: 'Medium', desc: 'Balanced depth and clarity', recommended: true, default: true },
+    { id: 'high', name: 'High', desc: 'Deeper reasoning and detail' },
+    { id: 'extra', name: 'Extra', desc: 'Thorough analysis and checks' },
+    { id: 'max', name: 'Max', desc: '5x or more usage' },
+  ];
 
-const state = {
-  loaded: false,
-  loading: false,
-  sending: false,
-  configured: true,
-  needsSql: false,
-  quota: null,
-  chats: [],
-  activeChatId: null,
-  pendingPrompt: null,
-  sidebarOpen: false,
-};
-
-let wired = false;
-
-function sapphireAvatarSrc() {
-  return typeof SAPPHIRE_AVATAR_URL === 'string' && SAPPHIRE_AVATAR_URL ? SAPPHIRE_AVATAR_URL : 'default-avatar.png';
-}
-
-function fmtNum(n) {
-  return Math.max(0, Math.floor(Number(n) || 0)).toLocaleString('en-US');
-}
-
-function renderAiMarkdown(rawText) {
-  const clean = String(rawText == null ? '' : rawText).replace(/\r\n?/g, '\n').replace(/\u0000/g, '');
-  const codeBlocks = [];
-  const withCodePlaceholders = clean.replace(/```([a-zA-Z0-9_+-]*)[ \t]*\n?([\s\S]*?)```/g, (_, lang, code) => {
-    const idx = codeBlocks.length;
-    const label = lang ? e(lang) : 'code';
-    const trimmed = String(code || '').replace(/\n$/, '');
-    codeBlocks.push(
-      `<div class="sai-code"><div class="sai-code-head"><span>${label}</span><button type="button" class="sai-copy-btn">Copy</button></div><pre><code>${e(trimmed)}</code></pre></div>`
-    );
-    return `\n\u0000CB_${idx}\u0000\n`;
-  });
-
-  const inlineCodes = [];
-  const escaped = e(withCodePlaceholders).replace(/`([^`\n]+)`/g, (_, inner) => {
-    const idx = inlineCodes.length;
-    inlineCodes.push(`<code>${inner}</code>`);
-    return `\u0000IC_${idx}\u0000`;
-  });
-
-  const inlineFormat = s => s
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
-
-  const lines = escaped.split('\n');
-  const out = [];
-  let inUl = false;
-  let inOl = false;
-  const closeLists = () => {
-    if (inUl) { out.push('</ul>'); inUl = false; }
-    if (inOl) { out.push('</ol>'); inOl = false; }
+  const state = {
+    wired: false,
+    loading: false,
+    sending: false,
+    configured: true,
+    needsSql: false,
+    quota: null,
+    limits: null,
+    models: DEFAULT_MODELS.slice(),
+    efforts: DEFAULT_EFFORTS.slice(),
+    selectedModel: 'sapphire-pro',
+    selectedEffort: 'medium',
+    chats: [],
+    activeChatId: null,
+    pendingChatId: null,
+    search: '',
+    showArchived: false,
+    pinnedCollapsed: false,
+    recentsCollapsed: false,
+    sidebarCollapsed: false,
+    renamingChatId: null,
+    menuChatId: null,
+    uidLoaded: null,
   };
 
-  for (const line of lines) {
-    const cbMatch = /^\s*\u0000CB_(\d+)\u0000\s*$/.exec(line);
-    if (cbMatch) {
-      closeLists();
-      out.push(codeBlocks[Number(cbMatch[1])] || '');
-      continue;
+  const el = id => document.getElementById(id);
+  const escHtml = s => (typeof esc === 'function' ? esc(s) : String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  const activeChat = () => state.chats.find(c => c.id === state.activeChatId) || null;
+  const modelById = id => state.models.find(m => m.id === id) || state.models.find(m => m.default) || state.models[0];
+  const effortById = id => state.efforts.find(e => e.id === id) || state.efforts.find(e => e.default) || state.efforts[0];
+
+  function currentLimits() {
+    if (state.limits) return state.limits;
+    const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
+    if (p.owner === true) {
+      return { tier: 'owner', unlimited: true, dailyTokens: null, maxPromptChars: null, maxChats: null };
     }
-    const hMatch = /^(#{1,3})\s+(.+)$/.exec(line);
-    if (hMatch) {
-      closeLists();
-      const tag = hMatch[1].length === 1 ? 'h3' : 'h4';
-      out.push(`<${tag}>${inlineFormat(hMatch[2])}</${tag}>`);
-      continue;
+    if (Number(p.premiumUntil) > Date.now()) {
+      return { tier: 'premium', unlimited: false, dailyTokens: 100000, maxPromptChars: MAX_PROMPT_PREM, maxChats: MAX_CHATS_PREM };
     }
-    const ulMatch = /^\s*[-*]\s+(.+)$/.exec(line);
-    if (ulMatch) {
-      if (inOl) { out.push('</ol>'); inOl = false; }
-      if (!inUl) { out.push('<ul>'); inUl = true; }
-      out.push(`<li>${inlineFormat(ulMatch[1])}</li>`);
-      continue;
+    return { tier: 'standard', unlimited: false, dailyTokens: 20000, maxPromptChars: MAX_PROMPT_STD, maxChats: MAX_CHATS_STD };
+  }
+
+  function hasPremiumAccess() {
+    const lim = currentLimits();
+    return lim.unlimited || lim.tier === 'premium';
+  }
+
+  function applyAvatars() {
+    const src = typeof SAPPHIRE_AVATAR_URL === 'string' && SAPPHIRE_AVATAR_URL ? SAPPHIRE_AVATAR_URL : 'default-avatar.png';
+    for (const id of ['sai-head-avatar', 'sai-welcome-avatar']) {
+      const node = el(id);
+      if (node && node.src !== src) node.src = src;
     }
-    const olMatch = /^\s*\d+\.\s+(.+)$/.exec(line);
-    if (olMatch) {
-      if (inUl) { out.push('</ul>'); inUl = false; }
-      if (!inOl) { out.push('<ol>'); inOl = true; }
-      out.push(`<li>${inlineFormat(olMatch[1])}</li>`);
-      continue;
+  }
+
+  function syncUserCard() {
+    const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
+    const lim = currentLimits();
+    const nameEl = el('sai-user-name');
+    const tierEl = el('sai-user-tier');
+    const avEl = el('sai-user-avatar');
+    const displayName = String(p.displayName || p.username || 'Frixion User').trim();
+    if (nameEl) nameEl.textContent = displayName || 'Frixion User';
+    if (tierEl) tierEl.textContent = Number(p.premiumUntil) > Date.now() ? 'Premium' : 'Free';
+    if (avEl) {
+      if (p.avatarUrl) {
+        avEl.innerHTML = `<img src="${escHtml(p.avatarUrl)}" alt="">`;
+        avEl.style.background = '';
+      } else {
+        avEl.textContent = (displayName[0] || 'F').toUpperCase();
+        avEl.style.background = p.avatarColor || '#5865f2';
+      }
     }
-    closeLists();
-    if (!line.trim()) {
-      out.push('<div class="sai-gap"></div>');
+  }
+
+  function formatInline(raw) {
+    const inlineCode = [];
+    let s = String(raw || '').replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = inlineCode.length;
+      inlineCode.push(`<code>${escHtml(code)}</code>`);
+      return `\u0000IC${idx}\u0000`;
+    });
+    s = escHtml(s);
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>');
+    s = s.replace(/\u0000IC(\d+)\u0000/g, (_, idx) => inlineCode[Number(idx)] || '');
+    return s;
+  }
+
+  function renderAiMarkdown(raw) {
+    const blocks = [];
+    const text = String(raw || '').replace(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = blocks.length;
+      const safeLang = escHtml((lang || 'code').trim() || 'code');
+      const cleanCode = String(code || '').replace(/\n$/, '');
+      blocks.push(
+        `<div class="sai-code"><div class="sai-code-head"><span>${safeLang}</span><button type="button" class="sai-copy-btn">Copy</button></div><pre><code>${escHtml(cleanCode)}</code></pre></div>`
+      );
+      return `\n\u0000CB${idx}\u0000\n`;
+    });
+
+    const lines = text.split('\n');
+    let html = '';
+    let listType = '';
+    const closeList = () => { if (listType) { html += `</${listType}>`; listType = ''; } };
+
+    for (const line of lines) {
+      const cb = /^\s*\u0000CB(\d+)\u0000\s*$/.exec(line);
+      if (cb) {
+        closeList();
+        html += blocks[Number(cb[1])] || '';
+        continue;
+      }
+      const ul = /^\s*[-*]\s+(.+)$/.exec(line);
+      if (ul) {
+        if (listType !== 'ul') { closeList(); listType = 'ul'; html += '<ul>'; }
+        html += `<li>${formatInline(ul[1])}</li>`;
+        continue;
+      }
+      const ol = /^\s*\d+[.)]\s+(.+)$/.exec(line);
+      if (ol) {
+        if (listType !== 'ol') { closeList(); listType = 'ol'; html += '<ol>'; }
+        html += `<li>${formatInline(ol[1])}</li>`;
+        continue;
+      }
+      closeList();
+      const h = /^\s*(#{1,3})\s+(.+)$/.exec(line);
+      if (h) {
+        html += `<h4>${formatInline(h[2])}</h4>`;
+        continue;
+      }
+      if (!line.trim()) {
+        html += '<div class="sai-gap"></div>';
+        continue;
+      }
+      html += `<p>${formatInline(line)}</p>`;
+    }
+    closeList();
+    return html || `<p>${escHtml(raw)}</p>`;
+  }
+
+  function renderQuota() {
+    const box = el('sai-quota');
+    if (!box) return;
+    const q = state.quota;
+    if (!q) {
+      const lim = currentLimits();
+      if (lim.unlimited) {
+        box.innerHTML = '<span class="sai-q-pill is-inf">∞ tokens</span>';
+      } else {
+        const cap = Number(lim.dailyTokens || 20000).toLocaleString('en-US');
+        box.innerHTML = `<div class="sai-q-meta"><span class="sai-q-text">${cap} left</span></div>`;
+      }
+      return;
+    }
+    if (q.unlimited) {
+      box.innerHTML = '<span class="sai-q-pill is-inf" title="Unlimited daily SapphireAI tokens">∞ tokens</span>';
+      return;
+    }
+    const used = Math.max(0, Number(q.used) || 0);
+    const limit = Math.max(1, Number(q.limit) || 20000);
+    const rem = Math.max(0, limit - used);
+    const pct = Math.min(100, Math.round((rem / limit) * 100));
+    const low = rem <= Math.round(limit * 0.12);
+    const premTag = q.tier === 'premium' ? '<span class="sai-q-badge">5x</span>' : '';
+    box.innerHTML =
+      `<div class="sai-q-meta">${premTag}<span class="sai-q-text${low ? ' is-low' : ''}">${rem.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')}</span></div>` +
+      `<div class="sai-q-bar"><div class="sai-q-fill${low ? ' is-low' : ''}" style="width:${pct}%"></div></div>`;
+  }
+
+  function renderBanner() {
+    const b = el('sai-banner');
+    if (!b) return;
+    const lim = currentLimits();
+    if (state.needsSql) {
+      b.className = 'sai-banner is-warn';
+      b.innerHTML = '<span>SapphireAI database tables aren\'t initialized yet. Run <code>supabase/sql/018_sapphire_ai.sql</code> in Supabase.</span>';
+      return;
+    }
+    if (!state.configured) {
+      b.className = 'sai-banner';
+      b.innerHTML = '<span>SapphireAI isn\'t connected to an AI key yet.</span>';
+      return;
+    }
+    if (state.quota && !state.quota.unlimited && state.quota.remaining <= 0) {
+      b.className = 'sai-banner is-warn';
+      const upBtn = state.quota.tier === 'standard'
+        ? '<button type="button" class="btn-primary" id="sai-upgrade-btn">Get 5x Premium</button>'
+        : '';
+      b.innerHTML = `<span>You've reached your daily SapphireAI token limit. Resets at midnight UTC.</span>${upBtn}`;
+      const btn = el('sai-upgrade-btn');
+      if (btn) btn.onclick = openPremiumUpgrade;
+      return;
+    }
+    if (!lim.unlimited && state.chats.length >= (lim.maxChats || MAX_CHATS_STD) && !activeChat()) {
+      b.className = 'sai-banner';
+      const maxC = lim.maxChats || MAX_CHATS_STD;
+      const upBtn = lim.tier === 'standard'
+        ? '<button type="button" class="btn-primary" id="sai-cap-upgrade-btn">Upgrade for 25 chats</button>'
+        : '';
+      b.innerHTML = `<span>You've reached your ${maxC} saved conversation limit. Delete an existing chat to start a new one.</span>${upBtn}`;
+      const btn = el('sai-cap-upgrade-btn');
+      if (btn) btn.onclick = openPremiumUpgrade;
+      return;
+    }
+    b.className = 'sai-banner hidden';
+    b.innerHTML = '';
+  }
+
+  function openPremiumUpgrade() {
+    closeAllPopovers();
+    if (typeof openModal === 'function') openModal('premium-modal');
+  }
+
+  function renderGreeting() {
+    const g = el('sai-greeting');
+    if (!g) return;
+    const hr = new Date().getHours();
+    const part = hr < 12 ? 'Good morning' : (hr < 18 ? 'Good afternoon' : 'Good evening');
+    const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
+    const rawName = String(p.displayName || p.username || '').trim();
+    const shortName = rawName.length > 26 ? rawName.slice(0, 25).trimEnd() + '…' : rawName;
+    g.textContent = shortName ? `${part}, ${shortName}` : part;
+  }
+
+  function matchesSearch(chat, query) {
+    if (!query) return true;
+    if (String(chat.title || '').toLowerCase().includes(query)) return true;
+    return Array.isArray(chat.messages) && chat.messages.some(m => String(m.text || '').toLowerCase().includes(query));
+  }
+
+  function renderChatRows(container, list, emptyMsg) {
+    if (!container) return;
+    if (!list.length) {
+      container.innerHTML = emptyMsg ? `<div class="sai-empty-side">${escHtml(emptyMsg)}</div>` : '';
+      return;
+    }
+    container.innerHTML = list.map(c => {
+      const isAct = c.id === state.activeChatId;
+      const isRen = c.id === state.renamingChatId;
+      const dot = c.unread ? '<span class="sai-unread-dot" title="Unread"></span>' : '';
+      const body = isRen
+        ? `<input type="text" class="sai-chat-rename-inp" id="sai-rename-inp" maxlength="60" value="${escHtml(c.title || 'New Chat')}" aria-label="Rename conversation">`
+        : `<span class="sai-chat-name">${escHtml(c.title || 'New Chat')}</span>`;
+      const pinTag = c.pinned ? '<span class="sai-pin-ind" title="Pinned">★</span>' : '';
+      return `<div class="sai-chat-item${isAct ? ' active' : ''}${c.unread ? ' is-unread' : ''}" data-cid="${escHtml(c.id)}">${dot}${body}${pinTag}<button type="button" class="sai-chat-more-btn" data-more="${escHtml(c.id)}" aria-label="Conversation options" title="More options">•••</button></div>`;
+    }).join('');
+
+    container.querySelectorAll('.sai-chat-item').forEach(row => {
+      const cid = row.dataset.cid;
+      row.onclick = e => {
+        if (e.target.closest('.sai-chat-more-btn') || e.target.closest('.sai-chat-rename-inp')) return;
+        selectChat(cid);
+        closeMobileDrawer();
+      };
+      row.oncontextmenu = e => {
+        e.preventDefault();
+        openChatMenu(cid, e.clientX, e.clientY);
+      };
+    });
+
+    container.querySelectorAll('.sai-chat-more-btn').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const rect = btn.getBoundingClientRect();
+        openChatMenu(btn.dataset.more, rect.right, rect.bottom + 4, btn);
+      };
+    });
+
+    const rInp = el('sai-rename-inp');
+    if (rInp) {
+      rInp.focus();
+      rInp.select();
+      const finish = save => {
+        const cid = state.renamingChatId;
+        state.renamingChatId = null;
+        if (!cid) return;
+        const val = rInp.value.trim().slice(0, 60);
+        if (save && val) commitChatPatch(cid, { title: val });
+        else renderSidebar();
+      };
+      rInp.onkeydown = e => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+      };
+      rInp.onblur = () => finish(true);
+    }
+  }
+
+  function renderSidebar() {
+    const q = state.search.trim().toLowerCase();
+    const pinnedSec = el('sai-pinned-sec');
+    const recentsSec = el('sai-recents-sec');
+    const pinnedList = el('sai-pinned-list');
+    const recentsList = el('sai-recents-list');
+    const recLabel = el('sai-recents-label');
+    const filterBtn = el('sai-filter-btn');
+    const capEl = el('sai-chat-cap');
+    const clr = el('sai-clear-btn');
+    const lim = currentLimits();
+
+    if (clr) clr.disabled = !state.chats.length || state.sending;
+    if (filterBtn) {
+      filterBtn.classList.toggle('active', state.showArchived);
+      filterBtn.title = state.showArchived ? 'Showing archived · Click for active' : 'Show archived chats';
+    }
+    if (capEl) {
+      const count = state.chats.length;
+      capEl.textContent = lim.maxChats == null
+        ? `${count} conversation${count === 1 ? '' : 's'}`
+        : `${count} / ${lim.maxChats} conversations`;
+    }
+
+    const visible = state.chats.filter(c => (state.showArchived ? !!c.archived : !c.archived) && matchesSearch(c, q));
+    if (state.showArchived) {
+      if (pinnedSec) pinnedSec.classList.add('hidden');
+      if (recLabel) recLabel.textContent = 'Archived';
+      if (recentsSec) recentsSec.classList.toggle('is-collapsed', state.recentsCollapsed);
+      renderChatRows(recentsList, visible, q ? 'No archived matches.' : 'No archived conversations.');
     } else {
-      out.push(`<p>${inlineFormat(line)}</p>`);
+      const pinned = visible.filter(c => c.pinned);
+      const recents = visible.filter(c => !c.pinned);
+      if (pinnedSec) {
+        pinnedSec.classList.toggle('hidden', !pinned.length);
+        pinnedSec.classList.toggle('is-collapsed', state.pinnedCollapsed);
+      }
+      if (recLabel) recLabel.textContent = 'Recents';
+      if (recentsSec) recentsSec.classList.toggle('is-collapsed', state.recentsCollapsed);
+      renderChatRows(pinnedList, pinned, '');
+      renderChatRows(recentsList, recents, q ? 'No matching chats.' : (pinned.length ? '' : 'No conversations yet.'));
     }
   }
-  closeLists();
 
-  return out.join('').replace(/\u0000IC_(\d+)\u0000/g, (_, idx) => inlineCodes[Number(idx)] || '');
-}
+  function renderModelControls() {
+    const ch = activeChat();
+    const curModelId = (ch && ch.model) || state.selectedModel;
+    const curEffortId = (ch && ch.effort) || state.selectedEffort;
+    const mCfg = modelById(curModelId);
+    const eCfg = effortById(curEffortId);
+    state.selectedModel = mCfg.id;
+    state.selectedEffort = eCfg.id;
 
-function activeChat() {
-  if (!state.activeChatId) return null;
-  return state.chats.find(c => c && c.id === state.activeChatId) || null;
-}
+    const mLab = el('sai-model-label');
+    const eLab = el('sai-effort-label');
+    const eCur = el('sai-effort-cur');
+    if (mLab) mLab.textContent = mCfg.name;
+    if (eLab) eLab.textContent = eCfg.name;
+    if (eCur) eCur.textContent = eCfg.name;
 
-function setSidebarOpen(open) {
-  state.sidebarOpen = !!open;
-  const sb = $('sai-sidebar'), bd = $('sai-backdrop');
-  if (sb) sb.classList.toggle('open', state.sidebarOpen);
-  if (bd) bd.classList.toggle('hidden', !state.sidebarOpen);
-}
+    const list = el('sai-model-list');
+    const premOk = hasPremiumAccess();
+    if (list) {
+      list.innerHTML = state.models.map(m => {
+        const selected = m.id === state.selectedModel;
+        const locked = !!m.premiumOnly && !premOk;
+        const badge = m.premiumOnly
+          ? (locked ? '<span class="sai-badge-upgrade">Upgrade</span>' : '<span class="sai-badge-prem">Premium</span>')
+          : '';
+        return `<button type="button" class="sai-model-opt${selected ? ' active' : ''}${locked ? ' is-locked' : ''}" data-model="${escHtml(m.id)}" role="menuitem">
+          <div class="sai-model-main">
+            <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${badge}</div>
+            <div class="sai-model-desc">${escHtml(m.desc)}</div>
+          </div>
+          <span class="sai-check">${selected ? '✓' : ''}</span>
+        </button>`;
+      }).join('');
 
-function syncAvatars() {
-  const src = sapphireAvatarSrc();
-  const a1 = $('sai-brand-avatar'), a2 = $('sai-head-avatar');
-  if (a1 && a1.getAttribute('src') !== src) a1.src = src;
-  if (a2 && a2.getAttribute('src') !== src) a2.src = src;
-}
-
-function renderQuota() {
-  const box = $('sai-quota');
-  if (!box) return;
-  const q = state.quota;
-  if (!q) {
-    box.innerHTML = state.loading ? '<span class="sai-q-text">Loading tokens…</span>' : '';
-    return;
-  }
-  if (q.unlimited) {
-    box.innerHTML = '<span class="sai-q-pill is-inf">∞ Unlimited tokens</span>';
-    return;
-  }
-  const limit = Math.max(1, Number(q.limit) || 20000);
-  const used = Math.max(0, Number(q.used) || 0);
-  const left = Math.max(0, Number(q.remaining != null ? q.remaining : (limit - used)));
-  const pct = Math.min(100, Math.round((left / limit) * 100));
-  const low = left <= Math.floor(limit * 0.1);
-  const prem = q.tier === 'premium' ? '<span class="sai-q-badge">5x Premium</span>' : '';
-  box.innerHTML = `<div class="sai-q-meta">${prem}<span class="sai-q-text${low ? ' is-low' : ''}">${fmtNum(left)} / ${fmtNum(limit)} left</span><span class="sai-q-reset" title="Resets daily at 00:00 UTC">UTC daily</span></div>
-    <div class="sai-q-bar"><div class="sai-q-fill${low ? ' is-low' : ''}" style="width:${pct}%"></div></div>`;
-}
-
-function renderBanner() {
-  const box = $('sai-banner');
-  if (!box) return;
-  if (state.needsSql) {
-    box.className = 'sai-banner is-warn';
-    box.innerHTML = '<span>SapphireAI storage is not initialized yet. Run SQL 018 in Supabase to enable synced chats.</span>';
-    return;
-  }
-  if (!state.configured) {
-    box.className = 'sai-banner';
-    box.innerHTML = '<span>SapphireAI isn\'t connected to an AI key yet.</span>';
-    return;
-  }
-  const q = state.quota;
-  if (q && !q.unlimited && Number(q.remaining) <= 0) {
-    box.className = 'sai-banner is-warn';
-    if (q.tier === 'premium') {
-      box.innerHTML = '<span>You\'ve used all 100,000 SapphireAI tokens for today. Resets at 00:00 UTC.</span>';
-    } else {
-      box.innerHTML = '<span>Daily token limit reached (20,000 / 20,000). Resets at 00:00 UTC.</span><button type="button" class="btn-primary slim" id="sai-upgrade-btn">Get 5x Tokens (Premium)</button>';
-      const upBtn = $('sai-upgrade-btn');
-      if (upBtn) {
-        upBtn.onclick = () => {
-          if (typeof closeModal === 'function') closeModal('sapphire-ai-modal');
-          if (typeof openSettings === 'function') openSettings();
-          const premNav = document.querySelector('#settings-nav .nav-item[data-pane="pane-premium"]');
-          if (premNav) premNav.click();
+      list.querySelectorAll('.sai-model-opt').forEach(btn => {
+        btn.onclick = () => {
+          const id = btn.dataset.model;
+          const m = modelById(id);
+          if (m.premiumOnly && !hasPremiumAccess()) {
+            toast('Sapphire Ultra 4.8 requires Frixion Premium.', 'info');
+            openPremiumUpgrade();
+            return;
+          }
+          state.selectedModel = m.id;
+          const active = activeChat();
+          if (active) active.model = m.id;
+          closeAllPopovers();
+          renderModelControls();
         };
-      }
+      });
     }
-    return;
+
+    const effMenu = el('sai-effort-menu');
+    if (effMenu) {
+      effMenu.innerHTML = state.efforts.map(e => {
+        const selected = e.id === state.selectedEffort;
+        const rec = e.recommended ? '<span class="sai-rec-tag">Recommended</span>' : '';
+        return `<button type="button" class="sai-effort-opt${selected ? ' active' : ''}" data-effort="${escHtml(e.id)}" role="menuitem">
+          <div class="sai-eff-main">
+            <div class="sai-eff-row"><span>${escHtml(e.name)}</span>${rec}</div>
+            ${e.desc ? `<div class="sai-eff-desc">${escHtml(e.desc)}</div>` : ''}
+          </div>
+          <span class="sai-check">${selected ? '✓' : ''}</span>
+        </button>`;
+      }).join('');
+
+      effMenu.querySelectorAll('.sai-effort-opt').forEach(btn => {
+        btn.onclick = () => {
+          state.selectedEffort = effortById(btn.dataset.effort).id;
+          const active = activeChat();
+          if (active) active.effort = state.selectedEffort;
+          closeAllPopovers();
+          renderModelControls();
+        };
+      });
+    }
   }
-  box.className = 'sai-banner hidden';
-  box.innerHTML = '';
-}
 
-function renderSidebar() {
-  const list = $('sai-chat-list');
-  const clearBtn = $('sai-clear-btn');
-  if (!list) return;
-  if (clearBtn) clearBtn.disabled = state.sending || state.chats.length === 0;
-  if (!state.chats.length) {
-    list.innerHTML = '<div class="sai-empty-side">No saved chats yet.</div>';
-    return;
-  }
-  list.innerHTML = state.chats.map(c => {
-    const active = c.id === state.activeChatId ? ' active' : '';
-    const count = Array.isArray(c.messages) ? c.messages.length : 0;
-    return `<div class="sai-chat-item${active}" data-cid="${e(c.id)}">
-      <div class="sai-chat-main">
-        <div class="sai-chat-name">${e(c.title || 'New Chat')}</div>
-        <div class="sai-chat-sub">${count} msg${count === 1 ? '' : 's'}</div>
-      </div>
-      <button type="button" class="sai-chat-del" data-del-cid="${e(c.id)}" title="Delete chat" aria-label="Delete chat">×</button>
-    </div>`;
-  }).join('');
+  function renderMessages() {
+    const stage = el('sai-stage');
+    const box = el('sai-messages');
+    const sub = el('sai-chat-title');
+    const ch = activeChat();
+    const hasMsgs = !!(ch && Array.isArray(ch.messages) && ch.messages.length);
+    if (sub) sub.textContent = ch ? ch.title : 'New Chat';
 
-  list.querySelectorAll('.sai-chat-item').forEach(row => {
-    row.onclick = ev => {
-      if (ev.target && ev.target.closest('.sai-chat-del')) return;
-      state.activeChatId = row.dataset.cid;
-      setSidebarOpen(false);
-      renderAll();
-    };
-  });
-  list.querySelectorAll('.sai-chat-del').forEach(btn => {
-    btn.onclick = ev => {
-      ev.stopPropagation();
-      deleteChat(btn.dataset.delCid);
-    };
-  });
-}
+    renderGreeting();
+    if (!stage || !box) return;
 
-function renderMessages() {
-  const wrap = $('sai-messages');
-  const titleEl = $('sai-chat-title');
-  if (!wrap) return;
-  const chat = activeChat();
-  const baseMsgs = chat && Array.isArray(chat.messages) ? [...chat.messages] : [];
-  if (state.sending && state.pendingPrompt) {
-    baseMsgs.push({ role: 'user', text: state.pendingPrompt, pending: true });
-  }
-  if (titleEl) titleEl.textContent = chat ? (chat.title || 'New Chat') : 'New Chat';
+    if (!hasMsgs) {
+      stage.classList.add('is-home');
+      stage.classList.remove('is-chat');
+      box.innerHTML = '';
+      return;
+    }
 
-  if (!baseMsgs.length) {
-    wrap.innerHTML = `<div class="sai-welcome">
-      <img class="sai-avatar-lg" src="${e(sapphireAvatarSrc())}" alt="Sapphire">
-      <h3>Hi, I'm Sapphire</h3>
-      <p>Ask FrixionAI anything. Your chats and daily token budget sync across your devices.</p>
-      <div class="sai-starters">
-        ${STARTERS.map(s => `<button type="button" class="sai-starter" data-prompt="${e(s)}">${e(s)}</button>`).join('')}
-      </div>
-    </div>`;
-    wrap.querySelectorAll('.sai-starter').forEach(btn => {
-      btn.onclick = () => sendPrompt(btn.dataset.prompt);
+    stage.classList.remove('is-home');
+    stage.classList.add('is-chat');
+
+    const src = typeof SAPPHIRE_AVATAR_URL === 'string' && SAPPHIRE_AVATAR_URL ? SAPPHIRE_AVATAR_URL : 'default-avatar.png';
+    let html = '<div class="sai-thread">';
+    html += ch.messages.map(m => {
+      if (m.role === 'user') {
+        return `<div class="sai-msg is-user"><div class="sai-bubble is-user">${escHtml(m.text)}</div></div>`;
+      }
+      const mInfo = m.model ? modelById(m.model).name : '';
+      const tok = Number(m.tokens) > 0 ? `${Number(m.tokens).toLocaleString('en-US')} tokens` : '';
+      const metaParts = [mInfo, tok].filter(Boolean);
+      const meta = metaParts.length ? `<div class="sai-msg-meta">${escHtml(metaParts.join(' · '))}</div>` : '';
+      return `<div class="sai-msg is-ai"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai">${renderAiMarkdown(m.text)}</div>${meta}</div></div>`;
+    }).join('');
+
+    if (state.sending) {
+      html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span>Thinking…</span></div></div></div>`;
+    }
+    html += '</div>';
+    box.innerHTML = html;
+
+    box.querySelectorAll('.sai-copy-btn').forEach(btn => {
+      btn.onclick = () => {
+        const pre = btn.closest('.sai-code') && btn.closest('.sai-code').querySelector('pre code');
+        if (!pre) return;
+        navigator.clipboard.writeText(pre.textContent || '').then(() => {
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+        }).catch(() => toast('Could not copy code.', 'err'));
+      };
     });
-    return;
+
+    box.scrollTop = box.scrollHeight;
   }
 
-  const parts = baseMsgs.map(m => {
-    if (m.role === 'user') {
-      return `<div class="sai-msg is-user"><div class="sai-bubble is-user">${e(m.text).replace(/\n/g, '<br>')}</div></div>`;
+  function syncComposer() {
+    const inp = el('sai-input');
+    const btn = el('sai-send-btn');
+    const cnt = el('sai-char-count');
+    const lim = currentLimits();
+    const maxChars = lim.maxPromptChars;
+    if (!inp || !btn) return;
+
+    if (maxChars == null) inp.removeAttribute('maxlength');
+    else inp.maxLength = maxChars;
+
+    inp.style.height = 'auto';
+    inp.style.height = Math.min(180, Math.max(24, inp.scrollHeight)) + 'px';
+
+    const len = inp.value.length;
+    const over = maxChars != null && len > maxChars;
+    if (cnt) {
+      cnt.textContent = maxChars == null ? `${len.toLocaleString('en-US')} / ∞` : `${len.toLocaleString('en-US')} / ${maxChars.toLocaleString('en-US')}`;
+      cnt.classList.toggle('is-over', over);
     }
-    const tok = Number(m.tokens) > 0 ? `<div class="sai-msg-meta">${fmtNum(m.tokens)} tokens</div>` : '';
-    return `<div class="sai-msg is-ai">
-      <img class="sai-avatar-msg" src="${e(sapphireAvatarSrc())}" alt="Sapphire">
-      <div class="sai-msg-col">
-        <div class="sai-bubble is-ai">${renderAiMarkdown(m.text)}</div>
-        ${tok}
-      </div>
-    </div>`;
-  });
 
-  if (state.sending) {
-    parts.push(`<div class="sai-msg is-ai is-thinking">
-      <img class="sai-avatar-msg" src="${e(sapphireAvatarSrc())}" alt="Sapphire">
-      <div class="sai-msg-col">
-        <div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span> Sapphire is thinking...</div>
-      </div>
-    </div>`);
+    const blockedByQuota = state.quota && !state.quota.unlimited && state.quota.remaining <= 0;
+    const blockedByChats = !activeChat() && !lim.unlimited && state.chats.length >= (lim.maxChats || MAX_CHATS_STD);
+    btn.disabled = state.sending || !inp.value.trim() || !state.configured || state.needsSql || blockedByQuota || blockedByChats || over;
   }
 
-  wrap.innerHTML = parts.join('');
-  wrap.querySelectorAll('.sai-copy-btn').forEach(btn => {
-    btn.onclick = async () => {
-      const codeEl = btn.closest('.sai-code') && btn.closest('.sai-code').querySelector('code');
-      const txt = codeEl ? codeEl.textContent : '';
+  function renderAll() {
+    applyAvatars();
+    syncUserCard();
+    renderQuota();
+    renderBanner();
+    renderSidebar();
+    renderModelControls();
+    renderMessages();
+    syncComposer();
+  }
+
+  function closeMobileDrawer() {
+    const sb = el('sai-sidebar');
+    const bd = el('sai-backdrop');
+    if (sb) sb.classList.remove('open');
+    if (bd) bd.classList.add('hidden');
+  }
+
+  function openMobileDrawer() {
+    const sb = el('sai-sidebar');
+    const bd = el('sai-backdrop');
+    if (sb) sb.classList.add('open');
+    if (bd) bd.classList.remove('hidden');
+  }
+
+  function toggleSidebar() {
+    if (window.innerWidth <= 780 || document.body.classList.contains('is-mobile')) {
+      const sb = el('sai-sidebar');
+      if (sb && sb.classList.contains('open')) closeMobileDrawer();
+      else openMobileDrawer();
+      return;
+    }
+    state.sidebarCollapsed = !state.sidebarCollapsed;
+    const shell = el('sai-shell');
+    if (shell) shell.classList.toggle('sb-collapsed', state.sidebarCollapsed);
+  }
+
+  function closeAllPopovers() {
+    for (const id of ['sai-model-menu', 'sai-effort-menu', 'sai-perm-menu', 'sai-chat-menu']) {
+      const node = el(id);
+      if (node) node.classList.add('hidden');
+    }
+    const mb = el('sai-model-btn');
+    const pb = el('sai-perm-btn');
+    const et = el('sai-effort-trigger');
+    if (mb) mb.setAttribute('aria-expanded', 'false');
+    if (pb) pb.setAttribute('aria-expanded', 'false');
+    if (et) et.setAttribute('aria-expanded', 'false');
+    state.menuChatId = null;
+  }
+
+  function positionPopoverNear(menu, anchorRect, preferAbove = true) {
+    if (!menu) return;
+    menu.style.visibility = 'hidden';
+    menu.classList.remove('hidden');
+    const mw = menu.offsetWidth || 260;
+    const mh = menu.offsetHeight || 220;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let left = Math.min(Math.max(8, anchorRect.left), Math.max(8, vw - mw - 8));
+    let top = preferAbove ? (anchorRect.top - mh - 8) : (anchorRect.bottom + 6);
+    if (top < 8) top = Math.min(vh - mh - 8, anchorRect.bottom + 6);
+    if (top + mh > vh - 8) top = Math.max(8, vh - mh - 8);
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+    menu.style.visibility = '';
+  }
+
+  function positionEffortFlyout() {
+    const effMenu = el('sai-effort-menu');
+    const trig = el('sai-effort-trigger');
+    const modelMenu = el('sai-model-menu');
+    if (!effMenu || !trig || !modelMenu || modelMenu.classList.contains('hidden')) return;
+    effMenu.classList.remove('hidden');
+    trig.setAttribute('aria-expanded', 'true');
+    const mRect = modelMenu.getBoundingClientRect();
+    const tRect = trig.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const ew = effMenu.offsetWidth || 220;
+    const eh = effMenu.offsetHeight || 220;
+
+    let left = mRect.right + 6;
+    if (left + ew > vw - 8) left = mRect.left - ew - 6;
+    if (left < 8) left = Math.max(8, Math.min(vw - ew - 8, mRect.left + 12));
+    let top = Math.min(Math.max(8, tRect.top - 6), Math.max(8, vh - eh - 8));
+    effMenu.style.left = `${Math.round(left)}px`;
+    effMenu.style.top = `${Math.round(top)}px`;
+  }
+
+  function openChatMenu(cid, x, y, anchorEl) {
+    const chat = state.chats.find(c => c.id === cid);
+    if (!chat) return;
+    const wasSame = state.menuChatId === cid && el('sai-chat-menu') && !el('sai-chat-menu').classList.contains('hidden');
+    closeAllPopovers();
+    if (wasSame) return;
+
+    state.menuChatId = cid;
+    const menu = el('sai-chat-menu');
+    if (!menu) return;
+    menu.innerHTML = `
+      <button type="button" class="sai-menu-item" data-act="new_window" role="menuitem"><span>Open in new window</span></button>
+      <button type="button" class="sai-menu-item" data-act="unread" role="menuitem"><span>${chat.unread ? 'Mark as read' : 'Mark as unread'}</span><kbd>U</kbd></button>
+      <div class="sai-menu-div"></div>
+      <button type="button" class="sai-menu-item" data-act="pin" role="menuitem"><span>${chat.pinned ? 'Unpin' : 'Pin'}</span><kbd>P</kbd></button>
+      <button type="button" class="sai-menu-item" data-act="rename" role="menuitem"><span>Rename</span><kbd>R</kbd></button>
+      <div class="sai-menu-div"></div>
+      <button type="button" class="sai-menu-item" data-act="archive" role="menuitem"><span>${chat.archived ? 'Unarchive' : 'Archive'}</span><kbd>A</kbd></button>
+      <button type="button" class="sai-menu-item is-danger" data-act="delete" role="menuitem"><span>Delete</span><kbd>D</kbd></button>
+    `;
+
+    menu.style.visibility = 'hidden';
+    menu.classList.remove('hidden');
+    const mw = menu.offsetWidth || 216;
+    const mh = menu.offsetHeight || 260;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let left = anchorEl ? Math.min(anchorEl.getBoundingClientRect().left, vw - mw - 8) : Math.min(x, vw - mw - 8);
+    let top = anchorEl ? anchorEl.getBoundingClientRect().bottom + 4 : y;
+    if (left < 8) left = 8;
+    if (top + mh > vh - 8) top = Math.max(8, vh - mh - 8);
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+    menu.style.visibility = '';
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+
+    menu.querySelectorAll('.sai-menu-item').forEach(btn => {
+      btn.onclick = () => runChatMenuAction(cid, btn.dataset.act);
+    });
+  }
+
+  function runChatMenuAction(cid, act) {
+    const chat = state.chats.find(c => c.id === cid);
+    closeAllPopovers();
+    if (!chat) return;
+
+    if (act === 'new_window') {
+      const url = new URL(location.href);
+      url.searchParams.set('sapphire', chat.id);
+      const w = window.open(url.toString(), '_blank', 'noopener');
+      if (!w) toast('Allow popups to open this chat in a new window.', 'err');
+      return;
+    }
+    if (act === 'unread') {
+      commitChatPatch(cid, { unread: !chat.unread });
+      return;
+    }
+    if (act === 'pin') {
+      commitChatPatch(cid, { pinned: !chat.pinned });
+      return;
+    }
+    if (act === 'rename') {
+      state.renamingChatId = cid;
+      renderSidebar();
+      return;
+    }
+    if (act === 'archive') {
+      const nextArchived = !chat.archived;
+      if (state.activeChatId === cid && nextArchived !== state.showArchived) {
+        state.activeChatId = null;
+      }
+      commitChatPatch(cid, { archived: nextArchived });
+      return;
+    }
+    if (act === 'delete') {
+      deleteChat(cid);
+    }
+  }
+
+  async function commitChatPatch(cid, patch) {
+    const idx = state.chats.findIndex(c => c.id === cid);
+    if (idx === -1) return;
+    const prev = { ...state.chats[idx] };
+    state.chats[idx] = { ...prev, ...patch };
+    renderSidebar();
+    renderMessages();
+    try {
+      const res = await orbsCall('ai', { action: 'update_chat', chatId: cid, ...patch });
+      if (Array.isArray(res.chats)) state.chats = res.chats;
+      renderSidebar();
+      renderMessages();
+    } catch (err) {
+      state.chats[idx] = prev;
+      renderSidebar();
+      renderMessages();
+      toast(err.message || 'Could not update conversation.', 'err');
+    }
+  }
+
+  function selectChat(cid) {
+    state.activeChatId = cid || null;
+    const ch = activeChat();
+    if (ch) {
+      if (ch.model) state.selectedModel = modelById(ch.model).id;
+      if (ch.effort) state.selectedEffort = effortById(ch.effort).id;
+      if (ch.unread) commitChatPatch(ch.id, { unread: false });
+    }
+    renderAll();
+  }
+
+  async function loadStatus() {
+    if (state.loading || typeof orbsCall !== 'function') return;
+    state.loading = true;
+    try {
+      const res = await orbsCall('ai', { action: 'status' });
+      state.configured = !!res.configured;
+      state.needsSql = !!res.needsSql;
+      state.quota = res.quota || null;
+      state.limits = res.limits || null;
+      if (Array.isArray(res.models) && res.models.length) state.models = res.models;
+      if (Array.isArray(res.efforts) && res.efforts.length) state.efforts = res.efforts;
+      state.chats = Array.isArray(res.chats) ? res.chats : [];
+      state.uidLoaded = typeof myUid === 'string' ? myUid : null;
+
+      if (state.pendingChatId) {
+        const match = state.chats.find(c => c.id === state.pendingChatId);
+        state.pendingChatId = null;
+        if (match) {
+          state.activeChatId = match.id;
+          if (match.archived) state.showArchived = true;
+        }
+      }
+
+      if (state.activeChatId && !state.chats.some(c => c.id === state.activeChatId)) {
+        state.activeChatId = null;
+      }
+      if (!hasPremiumAccess() && modelById(state.selectedModel).premiumOnly) {
+        state.selectedModel = 'sapphire-pro';
+      }
+    } catch (err) {
+      toast(err.message || 'Could not load SapphireAI.', 'err');
+    } finally {
+      state.loading = false;
+      renderAll();
+    }
+  }
+
+  function startNewChat() {
+    if (state.sending) return;
+    closeAllPopovers();
+    state.activeChatId = null;
+    if (state.showArchived) state.showArchived = false;
+    closeMobileDrawer();
+    renderAll();
+    const inp = el('sai-input');
+    if (inp) inp.focus();
+  }
+
+  async function deleteChat(cid) {
+    const ch = state.chats.find(c => c.id === cid);
+    if (!ch) return;
+    const go = async () => {
       try {
-        await navigator.clipboard.writeText(txt);
-        btn.textContent = 'Copied!';
-        setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
-      } catch (_) {
-        if (typeof toast === 'function') toast('Could not copy code.', 'error');
+        const res = await orbsCall('ai', { action: 'delete_chat', chatId: cid });
+        state.chats = Array.isArray(res.chats) ? res.chats : state.chats.filter(c => c.id !== cid);
+        if (state.activeChatId === cid) state.activeChatId = null;
+        renderAll();
+      } catch (err) {
+        toast(err.message || 'Could not delete chat.', 'err');
       }
     };
-  });
-  wrap.scrollTop = wrap.scrollHeight;
-}
-
-function updateComposer() {
-  const input = $('sai-input'), sendBtn = $('sai-send-btn'), countEl = $('sai-char-count');
-  if (!input) return;
-  input.disabled = state.sending;
-  if (sendBtn) sendBtn.disabled = state.sending || !input.value.trim();
-  if (countEl) countEl.textContent = `${fmtNum(input.value.length)} / 4,000`;
-  input.style.height = 'auto';
-  input.style.height = Math.min(130, Math.max(38, input.scrollHeight)) + 'px';
-}
-
-function renderAll() {
-  syncAvatars();
-  renderQuota();
-  renderBanner();
-  renderSidebar();
-  renderMessages();
-  updateComposer();
-}
-
-async function loadAiStatus(quiet = false) {
-  if (!myUid) return;
-  state.loading = true;
-  renderQuota();
-  try {
-    const r = await orbsCall('ai', { action: 'status' });
-    state.loaded = true;
-    state.configured = r.configured !== false;
-    state.needsSql = !!r.needsSql;
-    state.quota = r.quota || null;
-    state.chats = Array.isArray(r.chats) ? r.chats : [];
-    if (state.activeChatId && !state.chats.some(c => c.id === state.activeChatId)) state.activeChatId = null;
-    renderAll();
-  } catch (err) {
-    if (!quiet && typeof toast === 'function') toast(err.message || 'Could not load SapphireAI.', 'error');
-  } finally {
-    state.loading = false;
-    renderQuota();
-  }
-}
-
-async function sendPrompt(rawText) {
-  if (state.sending) return;
-  const input = $('sai-input');
-  const prompt = String(rawText != null ? rawText : (input ? input.value : '')).trim();
-  if (!prompt) return;
-  if (prompt.length > 4000) {
-    if (typeof toast === 'function') toast('Prompts can be at most 4,000 characters.', 'error');
-    return;
+    if (typeof confirmAction === 'function') {
+      confirmAction({
+        title: 'Delete conversation?',
+        body: `Delete "${ch.title || 'this chat'}" from SapphireAI?`,
+        confirmLabel: 'Delete',
+        onConfirm: go,
+      });
+    } else await go();
   }
 
-  state.sending = true;
-  state.pendingPrompt = prompt;
-  if (input && rawText == null) input.value = '';
-  setSidebarOpen(false);
-  renderAll();
-
-  try {
-    const r = await orbsCall('ai', { action: 'send', chatId: state.activeChatId, prompt });
-    state.pendingPrompt = null;
-    state.sending = false;
-    state.loaded = true;
-    state.configured = r.configured !== false;
-    state.needsSql = false;
-    if (r.quota) state.quota = r.quota;
-    if (Array.isArray(r.chats)) state.chats = r.chats;
-    if (r.chatId) state.activeChatId = r.chatId;
-    renderAll();
-
-    if (typeof eggFindOnce === 'function') {
-      eggFindOnce('sapphirehi');
-      if (/\b(meaning of frixion|who made frixion)\b/i.test(prompt)) eggFindOnce('sapphirelore');
-      if (state.chats.length >= 3) eggFindOnce('sapphirechats');
+  function clearChats() {
+    if (!state.chats.length) return;
+    if (typeof confirmAction === 'function') {
+      confirmAction({
+        title: 'Clear all SapphireAI chats?',
+        body: 'Deletes all saved SapphireAI conversations. Your daily token count is unchanged.',
+        confirmLabel: 'Clear All',
+        onConfirm: async () => {
+          try {
+            await orbsCall('ai', { action: 'clear_chats' });
+            state.chats = [];
+            state.activeChatId = null;
+            renderAll();
+          } catch (err) {
+            toast(err.message || 'Could not clear chats.', 'err');
+          }
+        },
+      });
     }
-  } catch (err) {
-    const failedPrompt = state.pendingPrompt;
-    state.pendingPrompt = null;
-    state.sending = false;
-    if (input && !input.value && failedPrompt) input.value = failedPrompt;
-    if (err && err.quota) state.quota = err.quota;
-    if (err && err.configured !== undefined) state.configured = !!err.configured;
-    renderAll();
-    if (typeof toast === 'function') toast((err && err.message) || 'Sapphire could not reply right now.', 'error');
   }
-}
 
-async function deleteChat(chatId) {
-  if (!chatId || state.sending) return;
-  try {
-    const r = await orbsCall('ai', { action: 'delete_chat', chatId });
-    state.chats = Array.isArray(r.chats) ? r.chats : state.chats.filter(c => c.id !== chatId);
-    if (state.activeChatId === chatId) state.activeChatId = null;
+  async function sendPrompt() {
+    if (state.sending || typeof orbsCall !== 'function') return;
+    const inp = el('sai-input');
+    const prompt = String((inp && inp.value) || '').trim();
+    if (!prompt) return;
+
+    const lim = currentLimits();
+    if (lim.maxPromptChars != null && prompt.length > lim.maxPromptChars) {
+      toast(`Messages can be up to ${lim.maxPromptChars.toLocaleString('en-US')} characters.`, 'err');
+      return;
+    }
+
+    const mCfg = modelById(state.selectedModel);
+    if (mCfg.premiumOnly && !hasPremiumAccess()) {
+      toast('Sapphire Ultra 4.8 requires Frixion Premium.', 'err');
+      openPremiumUpgrade();
+      return;
+    }
+
+    const hadChat = !!activeChat();
+    const targetId = state.activeChatId || null;
+    if (!hadChat) {
+      const tempId = '__pending__';
+      state.chats.unshift({
+        id: tempId,
+        title: 'New Chat',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        pinned: false,
+        archived: false,
+        unread: false,
+        model: state.selectedModel,
+        effort: state.selectedEffort,
+        messages: [{ role: 'user', text: prompt, at: Date.now() }],
+      });
+      state.activeChatId = tempId;
+    } else {
+      const cur = activeChat();
+      cur.messages.push({ role: 'user', text: prompt, at: Date.now() });
+    }
+
+    inp.value = '';
+    state.sending = true;
+    closeAllPopovers();
     renderAll();
-  } catch (err) {
-    if (typeof toast === 'function') toast(err.message || 'Could not delete chat.', 'error');
-  }
-}
 
-function clearAllChats() {
-  if (state.sending || !state.chats.length) return;
-  const runClear = async () => {
     try {
-      const r = await orbsCall('ai', { action: 'clear_chats' });
-      state.chats = Array.isArray(r.chats) ? r.chats : [];
-      state.activeChatId = null;
-      setSidebarOpen(false);
-      renderAll();
-      if (typeof toast === 'function') toast('Cleared SapphireAI chats.');
+      const res = await orbsCall('ai', {
+        action: 'send',
+        chatId: targetId,
+        prompt,
+        model: state.selectedModel,
+        effort: state.selectedEffort,
+      });
+      state.configured = res.configured !== false;
+      state.quota = res.quota || state.quota;
+      state.limits = res.limits || state.limits;
+      state.chats = Array.isArray(res.chats) ? res.chats : state.chats;
+      state.activeChatId = res.chatId || (res.chat && res.chat.id) || state.activeChatId;
+
+      if (typeof eggFindOnce === 'function') {
+        eggFindOnce('sapphirehi');
+        if (/\bfrixion\b|\borbs?\b|\bsapphire\b/i.test(prompt)) eggFindOnce('sapphirelore');
+        if (state.chats.length >= 3) eggFindOnce('sapphirechats');
+      }
     } catch (err) {
-      if (typeof toast === 'function') toast(err.message || 'Could not clear chats.', 'error');
+      state.chats = state.chats.filter(c => c.id !== '__pending__');
+      if (state.activeChatId === '__pending__') state.activeChatId = null;
+      if (hadChat && activeChat()) {
+        const last = activeChat().messages[activeChat().messages.length - 1];
+        if (last && last.role === 'user' && last.text === prompt) activeChat().messages.pop();
+      }
+      inp.value = prompt;
+      if (err.quota) state.quota = err.quota;
+      if (err.limits) state.limits = err.limits;
+      if (err.configured === false) state.configured = false;
+      toast(err.message || 'Sapphire could not answer right now.', 'err');
+      if (err.code === 'AI_MODEL_PREMIUM' || err.code === 'AI_CHAT_LIMIT' || err.code === 'AI_PROMPT_LIMIT') {
+        if (!hasPremiumAccess()) openPremiumUpgrade();
+      }
+    } finally {
+      state.sending = false;
+      renderAll();
+      if (inp) inp.focus();
+    }
+  }
+
+  function wire() {
+    if (state.wired) return;
+    state.wired = true;
+
+    const modal = el('sapphire-ai-modal');
+    const inp = el('sai-input');
+    const send = el('sai-send-btn');
+    const newBtn = el('sai-new-btn');
+    const clrBtn = el('sai-clear-btn');
+    const menuBtn = el('sai-menu-btn');
+    const sbToggle = el('sai-sb-toggle');
+    const bd = el('sai-backdrop');
+    const searchInp = el('sai-search-input');
+    const searchClr = el('sai-search-clear');
+    const pinnedTog = el('sai-pinned-toggle');
+    const recentsTog = el('sai-recents-toggle');
+    const filterBtn = el('sai-filter-btn');
+    const modeCode = el('sai-mode-code');
+    const modeChat = el('sai-mode-chat');
+    const modelBtn = el('sai-model-btn');
+    const modelMenu = el('sai-model-menu');
+    const effWrap = el('sai-effort-wrap');
+    const effTrig = el('sai-effort-trigger');
+    const effMenu = el('sai-effort-menu');
+    const permBtn = el('sai-perm-btn');
+    const permMenu = el('sai-perm-menu');
+
+    if (newBtn) newBtn.onclick = startNewChat;
+    if (clrBtn) clrBtn.onclick = clearChats;
+    if (menuBtn) menuBtn.onclick = toggleSidebar;
+    if (sbToggle) sbToggle.onclick = toggleSidebar;
+    if (bd) bd.onclick = closeMobileDrawer;
+    if (send) send.onclick = sendPrompt;
+
+    if (modeCode) modeCode.onclick = () => toast('Coming soon...', 'info');
+    if (modeChat) modeChat.onclick = () => { closeAllPopovers(); };
+
+    if (pinnedTog) pinnedTog.onclick = () => { state.pinnedCollapsed = !state.pinnedCollapsed; renderSidebar(); };
+    if (recentsTog) recentsTog.onclick = () => { state.recentsCollapsed = !state.recentsCollapsed; renderSidebar(); };
+    if (filterBtn) filterBtn.onclick = () => { state.showArchived = !state.showArchived; renderSidebar(); };
+
+    if (searchInp) {
+      searchInp.oninput = () => {
+        state.search = searchInp.value;
+        if (searchClr) searchClr.classList.toggle('hidden', !state.search);
+        renderSidebar();
+      };
+    }
+    if (searchClr) {
+      searchClr.onclick = () => {
+        state.search = '';
+        if (searchInp) searchInp.value = '';
+        searchClr.classList.add('hidden');
+        renderSidebar();
+      };
+    }
+
+    if (inp) {
+      inp.oninput = syncComposer;
+      inp.onkeydown = e => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          sendPrompt();
+        }
+      };
+    }
+
+    if (modelBtn && modelMenu) {
+      modelBtn.onclick = e => {
+        e.stopPropagation();
+        const open = modelMenu.classList.contains('hidden');
+        closeAllPopovers();
+        if (open) {
+          modelBtn.setAttribute('aria-expanded', 'true');
+          positionPopoverNear(modelMenu, modelBtn.getBoundingClientRect(), true);
+        }
+      };
+    }
+
+    if (effTrig && effWrap) {
+      effWrap.onmouseenter = () => positionEffortFlyout();
+      effTrig.onclick = e => {
+        e.stopPropagation();
+        if (effMenu && !effMenu.classList.contains('hidden')) {
+          effMenu.classList.add('hidden');
+          effTrig.setAttribute('aria-expanded', 'false');
+        } else {
+          positionEffortFlyout();
+        }
+      };
+    }
+
+    if (permBtn && permMenu) {
+      permBtn.onclick = e => {
+        e.stopPropagation();
+        const open = permMenu.classList.contains('hidden');
+        closeAllPopovers();
+        if (open) {
+          permBtn.setAttribute('aria-expanded', 'true');
+          positionPopoverNear(permMenu, permBtn.getBoundingClientRect(), true);
+        }
+      };
+      permMenu.querySelectorAll('.sai-perm-opt').forEach(btn => {
+        btn.onclick = () => {
+          const mode = btn.dataset.perm;
+          closeAllPopovers();
+          if (mode === 'manual') toast('Coming soon...', 'info');
+        };
+      });
+    }
+
+    document.querySelectorAll('#sai-starters .sai-starter').forEach(btn => {
+      btn.onclick = () => {
+        if (!inp) return;
+        inp.value = btn.dataset.prompt || btn.textContent.trim();
+        syncComposer();
+        inp.focus();
+      };
+    });
+
+    document.addEventListener('click', e => {
+      if (!modal || modal.classList.contains('hidden')) return;
+      if (e.target.closest('.sai-popover') || e.target.closest('#sai-model-btn') || e.target.closest('#sai-perm-btn') || e.target.closest('.sai-chat-more-btn')) return;
+      closeAllPopovers();
+    });
+
+    document.addEventListener('keydown', e => {
+      if (!modal || modal.classList.contains('hidden')) return;
+      if (e.key === 'Escape') {
+        const hasPop = ['sai-model-menu', 'sai-effort-menu', 'sai-perm-menu', 'sai-chat-menu'].some(id => el(id) && !el(id).classList.contains('hidden'));
+        if (hasPop) {
+          e.stopPropagation();
+          closeAllPopovers();
+          return;
+        }
+      }
+      if (state.menuChatId && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        const k = e.key.toLowerCase();
+        const map = { u: 'unread', p: 'pin', r: 'rename', a: 'archive', d: 'delete' };
+        if (map[k]) {
+          e.preventDefault();
+          runChatMenuAction(state.menuChatId, map[k]);
+        }
+      }
+    });
+  }
+
+  window.openSapphireAI = async function openSapphireAI(initialChatId) {
+    if (typeof myUid !== 'string' || !myUid) {
+      toast('Sign in to use SapphireAI.', 'err');
+      return;
+    }
+    wire();
+    if (typeof initialChatId === 'string' && initialChatId.trim()) {
+      state.pendingChatId = initialChatId.trim().slice(0, 40);
+      const match = state.chats.find(c => c.id === state.pendingChatId);
+      if (match) {
+        state.activeChatId = match.id;
+        if (match.archived) state.showArchived = true;
+      }
+    }
+    closeAllPopovers();
+    closeMobileDrawer();
+    if (typeof openModal === 'function') openModal('sapphire-ai-modal');
+    renderAll();
+    const inp = el('sai-input');
+    if (inp) inp.focus();
+    await loadStatus();
+  };
+
+  window.sapphireAiResetOnLogout = function sapphireAiResetOnLogout() {
+    state.quota = null;
+    state.limits = null;
+    state.chats = [];
+    state.activeChatId = null;
+    state.pendingChatId = null;
+    state.configured = true;
+    state.needsSql = false;
+    state.uidLoaded = null;
+    state.search = '';
+    state.showArchived = false;
+    state.renamingChatId = null;
+    closeAllPopovers();
+  };
+
+  window.sapphireAiProfileChanged = function sapphireAiProfileChanged() {
+    const modal = el('sapphire-ai-modal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    renderAll();
+    if (state.uidLoaded && typeof myUid === 'string' && state.uidLoaded === myUid) {
+      state.limits = null;
+      loadStatus();
     }
   };
-  if (typeof confirmAction === 'function') {
-    confirmAction({ title: 'Clear All Chats', body: 'Delete all saved SapphireAI conversations?', confirmLabel: 'Clear All', onConfirm: runClear });
-  } else {
-    runClear();
-  }
-}
-
-function wireOnce() {
-  if (wired) return;
-  wired = true;
-  const newBtn = $('sai-new-btn');
-  const clearBtn = $('sai-clear-btn');
-  const menuBtn = $('sai-menu-btn');
-  const backdrop = $('sai-backdrop');
-  const sendBtn = $('sai-send-btn');
-  const input = $('sai-input');
-  const modal = $('sapphire-ai-modal');
-
-  if (newBtn) newBtn.onclick = () => { if (!state.sending) { state.activeChatId = null; setSidebarOpen(false); renderAll(); if (input) input.focus(); } };
-  if (clearBtn) clearBtn.onclick = clearAllChats;
-  if (menuBtn) menuBtn.onclick = () => setSidebarOpen(!state.sidebarOpen);
-  if (backdrop) backdrop.onclick = () => setSidebarOpen(false);
-  if (sendBtn) sendBtn.onclick = () => sendPrompt();
-  if (input) {
-    input.addEventListener('input', updateComposer);
-    input.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter' && !ev.shiftKey) {
-        ev.preventDefault();
-        sendPrompt();
-      }
-    });
-  }
-  if (modal) {
-    modal.addEventListener('click', ev => {
-      if (ev.target === modal && typeof closeModal === 'function') closeModal('sapphire-ai-modal');
-    });
-  }
-}
-
-async function openSapphireAI() {
-  wireOnce();
-  setSidebarOpen(false);
-  if (typeof openModal === 'function') openModal('sapphire-ai-modal');
-  renderAll();
-  await loadAiStatus(false);
-  const input = $('sai-input');
-  if (input && typeof isMobile === 'function' && !isMobile()) input.focus();
-}
-
-function sapphireAiResetOnLogout() {
-  state.loaded = false;
-  state.loading = false;
-  state.sending = false;
-  state.configured = true;
-  state.needsSql = false;
-  state.quota = null;
-  state.chats = [];
-  state.activeChatId = null;
-  state.pendingPrompt = null;
-  setSidebarOpen(false);
-  if (typeof closeModal === 'function' && $('sapphire-ai-modal') && !$('sapphire-ai-modal').classList.contains('hidden')) {
-    closeModal('sapphire-ai-modal');
-  }
-}
-
-function sapphireAiProfileChanged() {
-  const modal = $('sapphire-ai-modal');
-  if (modal && !modal.classList.contains('hidden') && !state.sending) loadAiStatus(true);
-}
-
-window.openSapphireAI = openSapphireAI;
-window.sapphireAiResetOnLogout = sapphireAiResetOnLogout;
-window.sapphireAiProfileChanged = sapphireAiProfileChanged;
 })();

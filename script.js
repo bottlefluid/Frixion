@@ -1740,11 +1740,11 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 const UPDATES = [
   { v: '4.81', date: '2026-12-03', title: 'SapphireAI (FrixionAI)',
     notes: [
-      'Added SapphireAI under Settings > App — open a dedicated AI chat prompt powered by Sapphire right inside Frixion.',
-      'Your SapphireAI conversations and daily token quota sync automatically across your devices.',
-      'Daily FrixionAI token limit: 20,000 tokens per day for standard accounts, and 100,000 tokens per day (5x) with Frixion Premium.',
-      'Added Quick Open shortcut support for SapphireAI in Settings > Quick Open.',
-      '3 new easter eggs to find (114 total).',
+      'Added fullscreen SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and Chat / Code switcher (Code mode coming soon).',
+      'Added Sapphire Models (Sapphire Ultra 4.8 for Premium, Sapphire Pro 4.5, Sapphire Flash 4.5, Sapphire Mini 4.5), Effort presets (Low to Max), Auto permission mode, and automatic conversation titles.',
+      'Per-chat menu: Open in new window, Mark as unread (U), Pin (P), Rename (R), Archive (A), and Delete (D), synced automatically across devices.',
+      'Standard limits: 20,000 daily tokens, 5,000-character prompts, and 5 saved chats. Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, 25 saved chats, and Sapphire Ultra 4.8.',
+      'Added Quick Open shortcut support for SapphireAI in Settings > Quick Open, plus 3 new easter eggs (114 total).',
     ],
   },
   { v: '4.80', date: '2026-12-02', title: 'Frixion Bank, Gift Cards & Credit/Debit Cards',
@@ -7566,6 +7566,20 @@ if (pushSupported()) {
   const url = new URL(location.href);
   url.searchParams.delete('open');
   history.replaceState(null, '', url.pathname + url.search + url.hash);
+})();
+// opened straight into a SapphireAI conversation via "Open in new window" (?sapphire=<chatId>)
+(() => {
+  const q = new URLSearchParams(location.search).get('sapphire');
+  if (!q || OVERLAY_WINDOW) return;
+  const url = new URL(location.href);
+  url.searchParams.delete('sapphire');
+  history.replaceState(null, '', url.pathname + url.search + url.hash);
+  let tries = 0;
+  const go = () => {
+    if (myUid && typeof openSapphireAI === 'function') openSapphireAI(q);
+    else if (++tries < 60) setTimeout(go, 400);
+  };
+  go();
 })();
 const pushOn = () => !!pushId;
 const pushKey = () => Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - VAPID_PUBLIC.length % 4) % 4)), c => c.charCodeAt(0));
@@ -15552,7 +15566,7 @@ function maybeShowAppPrompt() {
   appPromptDone = true;
   if (DESKTOP || ANDROID_APP || !appOS || appPromptOff()) return;
   setTimeout(async () => {
-    if (!myUid || appPromptOff()) return;
+    if (!myUid || appPromptOff() || ($('sapphire-ai-modal') && !$('sapphire-ai-modal').classList.contains('hidden'))) return;
     if (appOS === 'android') {
       const rel = await getAppRelease();
       if (!rel || !rel.android) return;
@@ -19825,6 +19839,7 @@ async function orbsCall(route, body) {
       code: j.code || '',
       declines: j.declines,
       quota: j.quota,
+      limits: j.limits,
       configured: j.configured,
     });
     if (typeof bankHandleApiError === 'function') bankHandleApiError(err);

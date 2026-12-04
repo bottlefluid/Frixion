@@ -439,6 +439,8 @@ http.createServer(async (req, res) => {
   const authHdr = String(req.headers.authorization || '');
   const key = authHdr.startsWith('Bearer ') ? authHdr.slice(7) : '';
   const msgs = Array.isArray(body.messages) ? body.messages : [];
+  const sysMsg = msgs.find(m => m && m.role === 'system');
+  const wantTitle = !!(sysMsg && /\[\[TITLE:/i.test(String(sysMsg.content || '')));
   const last = [...msgs].reverse().find(m => m && m.role === 'user');
   const prompt = String((last && last.content) || '');
   if (/\[MOCK_429_KEY1\]/.test(prompt) && key === 'mock-key-1') {
@@ -447,9 +449,17 @@ http.createServer(async (req, res) => {
   const tokM = /\[MOCK_TOKENS:(\d+)\]/.exec(prompt);
   const totalTokens = tokM ? Math.max(1, Number(tokM[1])) : Math.max(32, Math.ceil((prompt.length + 140) / 4));
   const cleanPrompt = prompt.replace(/\[MOCK_[^\]]+\]/g, '').trim();
-  const replyText = /meaning of frixion|who made frixion/i.test(cleanPrompt)
+  const baseReply = /meaning of frixion|who made frixion/i.test(cleanPrompt)
     ? 'Frixion is a real-time community built around servers, DMs, mini-games, Frixion Bank, and **Sapphire**!'
     : `Hello from **Sapphire** (${key || 'key'}).\n\n\`\`\`js\nconst ai = "SapphireAI";\nconsole.log(ai);\n\`\`\`\n\n- Answered cleanly`;
+  const autoTitle = /quantum/i.test(cleanPrompt)
+    ? 'Quantum Tunneling Basics'
+    : /async|race/i.test(cleanPrompt)
+      ? 'Async Race Debugging'
+      : /meaning of frixion|who made frixion/i.test(cleanPrompt)
+        ? 'Meaning of Frixion'
+        : 'Smart Auto Title';
+  const replyText = wantTitle ? `[[TITLE: ${autoTitle}]]\n\n${baseReply}` : baseReply;
   return reply(res, 200, {
     id: 'mock_ai_' + Date.now(),
     choices: [{ message: { role: 'assistant', content: replyText } }],
