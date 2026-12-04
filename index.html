@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=143">
+<link rel="stylesheet" href="style.css?v=144">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1173,6 +1173,7 @@
       <div class="nav-item" data-pane="pane-themes">Themes</div>
       <div class="nav-item" data-pane="pane-accessibility">Accessibility</div>
       <div class="nav-item" data-pane="pane-notifications">Notifications</div>
+      <div class="nav-item" data-pane="pane-applications">Applications</div>
       <div class="nav-label">App</div>
       <div class="nav-item" data-pane="pane-app">Frixion App</div>
       <div class="nav-item" data-pane="pane-updates">Update Log</div>
@@ -1428,6 +1429,12 @@
         <div class="notify-app-note hidden" id="notify-app-note">Restart the Frixion app to update it and get notifications over games.</div>
         <button type="button" class="btn-secondary slim" id="notify-test-btn">Send a test notification</button>
         <div class="notify-test-hint" id="notify-test-hint"></div>
+      </div>
+
+      <div class="settings-pane hidden" id="pane-applications">
+        <h2>Applications</h2>
+        <p class="desc">Connect external developer accounts so Sapphire Code can read, edit, and build your projects directly in the cloud.</p>
+        <div id="applications-pane-body"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-app">
@@ -2213,7 +2220,7 @@
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-2.9-.38-4.12-1.05L3 20.5l1.2-4.8A8.5 8.5 0 1 1 21 12Z"/></svg>
               <span>Chat</span>
             </button>
-            <button type="button" class="sai-mode-btn" id="sai-mode-code" role="tab" aria-selected="false" title="Code (Coming soon)">
+            <button type="button" class="sai-mode-btn" id="sai-mode-code" role="tab" aria-selected="false" title="Code">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 16-4-4 4-4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>
               <span>Code</span>
             </button>
@@ -2306,6 +2313,17 @@
             </div>
             <div class="sai-compose-bar">
               <div class="sai-bar-left">
+                <div class="sai-code-controls hidden" id="sai-code-controls">
+                  <button type="button" class="sai-pill-btn sai-env-pill" id="sai-env-btn" aria-haspopup="true" aria-expanded="false" title="Choose Code environment">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+                    <span id="sai-env-label">Cloud · Select repo</span>
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <button type="button" class="sai-ultra-btn" id="sai-ultracode-btn" aria-pressed="false" title="ULTRACODE: launch a multi-model Sapphire swarm in parallel">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
+                    <span>ULTRACODE</span>
+                  </button>
+                </div>
                 <span class="sai-char-count" id="sai-char-count">0 / 5,000</span>
               </div>
               <div class="sai-bar-right">
@@ -2331,6 +2349,38 @@
             <button type="button" class="sai-starter" data-prompt="Give me a clever logic riddle to solve">Clever riddle</button>
             <button type="button" class="sai-starter" data-prompt="Summarize what makes Frixion unique">About Frixion</button>
           </div>
+          <div class="sai-starters hidden" id="sai-code-starters">
+            <button type="button" class="sai-starter" data-prompt="Explore this repository and summarize its architecture">Audit codebase</button>
+            <button type="button" class="sai-starter" data-prompt="Ask me clarifying questions before planning the next feature">Clarify &amp; plan</button>
+            <button type="button" class="sai-starter" data-prompt="Add a concise README section documenting setup and usage">Update README</button>
+            <button type="button" class="sai-starter" data-prompt="Use the swarm to build a clean utility module and docs in parallel">ULTRACODE build</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Popover: Code Environment (Cloud GitHub / Local PC Folder) -->
+      <div class="sai-popover sai-env-menu hidden" id="sai-env-menu" role="dialog" aria-label="Code environment">
+        <div class="sai-env-tabs">
+          <button type="button" class="sai-env-tab active" data-env="cloud">Cloud (SSH / GitHub)</button>
+          <button type="button" class="sai-env-tab" data-env="local">Local (PC Folder)</button>
+        </div>
+        <div class="sai-env-pane" id="sai-env-cloud-pane">
+          <div class="sai-env-status" id="sai-gh-status-line">Checking GitHub connection...</div>
+          <div class="sai-env-field" id="sai-gh-repo-wrap">
+            <label for="sai-gh-repo">Repository</label>
+            <select id="sai-gh-repo"></select>
+          </div>
+          <div class="sai-env-field" id="sai-gh-branch-wrap">
+            <label for="sai-gh-branch">Branch</label>
+            <select id="sai-gh-branch"></select>
+          </div>
+          <div class="sai-env-foot">
+            <button type="button" class="btn-secondary slim" id="sai-open-gh-apps">Settings &gt; Applications</button>
+          </div>
+        </div>
+        <div class="sai-env-pane hidden" id="sai-env-local-pane">
+          <div class="sai-env-status" id="sai-local-status-line">No PC folder selected yet.</div>
+          <button type="button" class="btn-primary slim" id="sai-pick-local-btn">Choose PC Folder</button>
         </div>
       </div>
 
@@ -2434,9 +2484,9 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=189"></script>
+<script defer src="script.js?v=190"></script>
 <script defer src="bank.js?v=2"></script>
 <script defer src="casino.js?v=6"></script>
-<script defer src="sapphire-ai.js?v=6"></script>
+<script defer src="sapphire-ai.js?v=7"></script>
 </body>
 </html>

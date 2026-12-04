@@ -1,37 +1,33 @@
-// SapphireAI (FrixionAI) — fullscreen Claude-inspired client UI for Frixion
+// SapphireAI (FrixionAI) & Sapphire Code — fullscreen Claude-inspired client UI for Frixion
 (() => {
   const MAX_PROMPT_STD = 5000;
   const MAX_PROMPT_PREM = 10000;
   const MAX_CHATS_STD = 5;
   const MAX_CHATS_PREM = 25;
-  const SLOW_WAIT_MS = 120000; // 2 min (only triggers if ~5-6x slower than normal)
+  const SLOW_WAIT_MS = 120000;
   const CROWD_HIDE_PREFIX = 'frixion.sapphire.crowdHideUntil.';
-  const CROWD_HIDE_MIN_MS = 2 * 60 * 60 * 1000; // 2 hours
-  const CROWD_HIDE_MAX_MS = 7 * 60 * 60 * 1000; // 7 hours
+  const CROWD_HIDE_MIN_MS = 2 * 60 * 60 * 1000;
+  const CROWD_HIDE_MAX_MS = 7 * 60 * 60 * 1000;
   const PERM_STORAGE_KEY = 'frixion.sapphire.perm';
+  const ENV_STORAGE_KEY = 'frixion.sapphire.codeEnv';
+  const REPO_STORAGE_KEY = 'frixion.sapphire.ghRepo';
+  const BRANCH_STORAGE_KEY = 'frixion.sapphire.ghBranch';
+  const ULTRA_STORAGE_KEY = 'frixion.sapphire.ultracode';
+
   const SEND_SVG = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
   const STOP_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/></svg>';
+  const STEP_DONE_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3"/><path d="M5.2 8.2 7.1 10.1 11 6.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const STEP_ACTIVE_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><circle cx="5.2" cy="5.2" r="1.5"/><circle cx="10.8" cy="5.2" r="1.5"/><circle cx="5.2" cy="10.8" r="1.5"/><circle cx="10.8" cy="10.8" r="1.5"/></svg>';
+  const STEP_PENDING_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3"/></svg>';
+  const STEP_FAIL_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3"/><path d="M5.7 5.7 10.3 10.3M10.3 5.7 5.7 10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 
   const DEFAULT_MODELS = [
-    {
-      id: 'sapphire-4.6-ultra',
-      name: 'Sapphire 4.6 Ultra',
-      desc: 'Deepest reasoning · Heavy token usage',
-      badge: 'Premium',
-      premiumOnly: true,
-      tokenMultiplier: 5,
-    },
+    { id: 'sapphire-4.6-ultra', name: 'Sapphire 4.6 Ultra', desc: 'Deepest reasoning · Heavy token usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 5 },
     { id: 'sapphire-3.1-flash', name: 'Sapphire 3.1 Flash', desc: 'Fast, sharp responses for everyday tasks', default: true, tokenMultiplier: 1 },
     { id: 'sapphire-2.8-flash-lite', name: 'Sapphire 2.8 Flash-Lite', desc: 'Cheapest on tokens · Quick replies', tokenMultiplier: 0.4 },
     {
-      id: 'sapphire-4-ultra',
-      name: 'Sapphire 4 Ultra',
-      desc: 'Previous flagship · Heavy token usage',
-      badge: 'Premium',
-      premiumOnly: true,
-      legacy: true,
-      tokenMultiplier: 5,
-      alwaysCrowded: true,
+      id: 'sapphire-4-ultra', name: 'Sapphire 4 Ultra', desc: 'Previous flagship · Heavy token usage',
+      badge: 'Premium', premiumOnly: true, legacy: true, tokenMultiplier: 5, alwaysCrowded: true,
       crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
     },
   ];
@@ -50,13 +46,12 @@
     { id: 'turbo', name: 'Turbo', desc: 'Does everything right away without asking' },
   ];
 
-  function loadSavedPerm() {
-    try {
-      const v = localStorage.getItem(PERM_STORAGE_KEY);
-      if (DEFAULT_PERMS.some(p => p.id === v)) return v;
-    } catch (_) {}
-    return 'auto';
-  }
+  const loadLs = (k, def) => { try { const v = localStorage.getItem(k); return v || def; } catch (_) { return def; } };
+  const saveLs = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (_) {} };
+  const loadSavedPerm = () => {
+    const v = loadLs(PERM_STORAGE_KEY, 'auto');
+    return DEFAULT_PERMS.some(p => p.id === v) ? v : 'auto';
+  };
 
   const state = {
     wired: false,
@@ -65,7 +60,11 @@
     waitingSlow: false,
     streamingText: '',
     streamingTokens: 0,
+    liveSteps: [],
+    liveSwarm: [],
+    activeRunId: null,
     activeAbort: null,
+    pollTimer: null,
     configured: true,
     needsSql: false,
     quota: null,
@@ -76,6 +75,14 @@
     selectedModel: 'sapphire-3.1-flash',
     selectedEffort: 'medium',
     selectedPerm: loadSavedPerm(),
+    mode: 'chat',
+    env: loadLs(ENV_STORAGE_KEY, 'cloud') === 'local' ? 'local' : 'cloud',
+    ghStatus: null,
+    ghRepo: loadLs(REPO_STORAGE_KEY, ''),
+    ghBranch: loadLs(BRANCH_STORAGE_KEY, 'main'),
+    ghBranches: ['main'],
+    localFolder: null,
+    ultracode: loadLs(ULTRA_STORAGE_KEY, '0') === '1',
     chats: [],
     activeChatId: null,
     pendingChatId: null,
@@ -104,9 +111,7 @@
     try {
       const until = Number(localStorage.getItem(CROWD_HIDE_PREFIX + modelId) || 0);
       return Number.isFinite(until) && until > Date.now();
-    } catch (_) {
-      return false;
-    }
+    } catch (_) { return false; }
   }
 
   function dismissCrowdNotice(modelId) {
@@ -149,7 +154,6 @@
 
   function syncUserCard() {
     const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
-    const lim = currentLimits();
     const nameEl = el('sai-user-name');
     const tierEl = el('sai-user-tier');
     const avEl = el('sai-user-avatar');
@@ -187,9 +191,7 @@
       const idx = blocks.length;
       const safeLang = escHtml((lang || 'code').trim() || 'code');
       const cleanCode = String(code || '').replace(/\n$/, '');
-      blocks.push(
-        `<div class="sai-code"><div class="sai-code-head"><span>${safeLang}</span><button type="button" class="sai-copy-btn">Copy</button></div><pre><code>${escHtml(cleanCode)}</code></pre></div>`
-      );
+      blocks.push(`<div class="sai-code"><div class="sai-code-head"><span>${safeLang}</span><button type="button" class="sai-copy-btn">Copy</button></div><pre><code>${escHtml(cleanCode)}</code></pre></div>`);
       return `\n\u0000CB${idx}\u0000\n`;
     });
 
@@ -200,11 +202,7 @@
 
     for (const line of lines) {
       const cb = /^\s*\u0000CB(\d+)\u0000\s*$/.exec(line);
-      if (cb) {
-        closeList();
-        html += blocks[Number(cb[1])] || '';
-        continue;
-      }
+      if (cb) { closeList(); html += blocks[Number(cb[1])] || ''; continue; }
       const ul = /^\s*[-*]\s+(.+)$/.exec(line);
       if (ul) {
         if (listType !== 'ul') { closeList(); listType = 'ul'; html += '<ul>'; }
@@ -219,18 +217,42 @@
       }
       closeList();
       const h = /^\s*(#{1,3})\s+(.+)$/.exec(line);
-      if (h) {
-        html += `<h4>${formatInline(h[2])}</h4>`;
-        continue;
-      }
-      if (!line.trim()) {
-        html += '<div class="sai-gap"></div>';
-        continue;
-      }
+      if (h) { html += `<h4>${formatInline(h[2])}</h4>`; continue; }
+      if (!line.trim()) { html += '<div class="sai-gap"></div>'; continue; }
       html += `<p>${formatInline(line)}</p>`;
     }
     closeList();
     return html || `<p>${escHtml(raw)}</p>`;
+  }
+
+  function renderStepsHTML(steps) {
+    if (!Array.isArray(steps) || !steps.length) return '';
+    return `<div class="sai-checklist">${steps.map(s => {
+      const st = s.status === 'done' ? 'is-done' : (s.status === 'in_progress' ? 'is-active' : (s.status === 'failed' ? 'is-failed' : 'is-pending'));
+      const ico = s.status === 'done' ? STEP_DONE_SVG : (s.status === 'in_progress' ? STEP_ACTIVE_SVG : (s.status === 'failed' ? STEP_FAIL_SVG : STEP_PENDING_SVG));
+      return `<div class="sai-step ${st}"><span class="sai-step-ico">${ico}</span><span>${escHtml(s.title)}</span></div>`;
+    }).join('')}</div>`;
+  }
+
+  function renderSwarmHTML(swarm) {
+    if (!Array.isArray(swarm) || !swarm.length) return '';
+    return `<div class="sai-swarm-strip">${swarm.map(w => {
+      const cls = w.status === 'working' ? 'is-working' : (w.status === 'done' ? 'is-done' : (w.status === 'failed' ? 'is-failed' : ''));
+      const note = w.note ? ` · ${w.note}` : '';
+      return `<span class="sai-swarm-pill ${cls}"><span class="sai-swarm-dot"></span><strong>${escHtml(w.role)}</strong><span class="sai-swarm-model">${escHtml(w.modelName || '')}${escHtml(note)}</span></span>`;
+    }).join('')}</div>`;
+  }
+
+  function renderCommitsHTML(commits) {
+    if (!Array.isArray(commits) || !commits.length) return '';
+    return `<div class="sai-commit-list">${commits.map(c => {
+      const shortSha = c.sha ? ` · ${String(c.sha).slice(0, 7)}` : '';
+      const tag = c.deleted ? 'Deleted ' : 'Committed ';
+      if (c.url) {
+        return `<a class="sai-commit-chip" href="${escHtml(c.url)}" target="_blank" rel="noopener">${escHtml(tag + c.path + shortSha)}</a>`;
+      }
+      return `<span class="sai-commit-chip">${escHtml(tag + c.path + shortSha)}</span>`;
+    }).join('')}</div>`;
   }
 
   function renderQuota() {
@@ -276,11 +298,16 @@
       b.innerHTML = '<span>SapphireAI isn\'t connected to an AI key yet.</span>';
       return;
     }
+    if (state.mode === 'code' && state.env === 'cloud' && state.ghStatus && !state.ghStatus.connected) {
+      b.className = 'sai-banner';
+      b.innerHTML = '<span>Connect GitHub in <strong>Settings &gt; Applications</strong> to run Sapphire Code in the Cloud, or switch to Local PC Folder.</span><button type="button" class="btn-primary" id="sai-banner-apps-btn">Connect GitHub</button>';
+      const btn = el('sai-banner-apps-btn');
+      if (btn) btn.onclick = openGithubSettings;
+      return;
+    }
     if (state.quota && !state.quota.unlimited && state.quota.remaining <= 0) {
       b.className = 'sai-banner is-warn';
-      const upBtn = state.quota.tier === 'standard'
-        ? '<button type="button" class="btn-primary" id="sai-upgrade-btn">Get 5x Premium</button>'
-        : '';
+      const upBtn = state.quota.tier === 'standard' ? '<button type="button" class="btn-primary" id="sai-upgrade-btn">Get 5x Premium</button>' : '';
       b.innerHTML = `<span>You've reached your daily SapphireAI token limit. Resets at midnight ET.</span>${upBtn}`;
       const btn = el('sai-upgrade-btn');
       if (btn) btn.onclick = openPremiumUpgrade;
@@ -288,11 +315,8 @@
     }
     if (lim.maxChats != null && state.chats.length >= lim.maxChats && !activeChat()) {
       b.className = 'sai-banner';
-      const maxC = lim.maxChats;
-      const upBtn = lim.tier === 'standard'
-        ? '<button type="button" class="btn-primary" id="sai-cap-upgrade-btn">Upgrade for 25 chats</button>'
-        : '';
-      b.innerHTML = `<span>You've reached your ${maxC} saved conversation limit. Delete an existing chat to start a new one.</span>${upBtn}`;
+      const upBtn = lim.tier === 'standard' ? '<button type="button" class="btn-primary" id="sai-cap-upgrade-btn">Upgrade for 25 chats</button>' : '';
+      b.innerHTML = `<span>You've reached your ${lim.maxChats} saved conversation limit. Delete an existing chat to start a new one.</span>${upBtn}`;
       const btn = el('sai-cap-upgrade-btn');
       if (btn) btn.onclick = openPremiumUpgrade;
       return;
@@ -315,9 +339,23 @@
     if (typeof openModal === 'function') openModal('premium-modal');
   }
 
+  function openGithubSettings() {
+    closeAllPopovers();
+    if (typeof closeModal === 'function') closeModal('sapphire-ai-modal');
+    if (typeof openSettings === 'function') openSettings();
+    const nav = document.querySelector('#settings-nav .nav-item[data-pane="pane-applications"]');
+    if (nav) nav.click();
+  }
+
   function renderGreeting() {
     const g = el('sai-greeting');
     if (!g) return;
+    if (state.mode === 'code') {
+      if (state.env === 'local' && state.localFolder) g.textContent = `Code in ${state.localFolder.name}`;
+      else if (state.env === 'cloud' && state.ghRepo) g.textContent = `Code in ${state.ghRepo}`;
+      else g.textContent = 'Ready to build with Sapphire Code';
+      return;
+    }
     const hr = new Date().getHours();
     const part = hr < 12 ? 'Good morning' : (hr < 18 ? 'Good afternoon' : 'Good evening');
     const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
@@ -341,12 +379,16 @@
     container.innerHTML = list.map(c => {
       const isAct = c.id === state.activeChatId;
       const isRen = c.id === state.renamingChatId;
-      const dot = c.unread ? '<span class="sai-unread-dot" title="Unread"></span>' : '';
+      const isRunning = c.run && c.run.status === 'running';
+      const dot = isRunning
+        ? '<span class="sai-chat-running" title="Running in background"></span>'
+        : (c.unread ? '<span class="sai-unread-dot" title="Unread"></span>' : '');
+      const codeBadge = c.mode === 'code' ? '<span class="sai-mode-tag">Code</span>' : '';
       const body = isRen
         ? `<input type="text" class="sai-chat-rename-inp" id="sai-rename-inp" maxlength="60" value="${escHtml(c.title || 'New Chat')}" aria-label="Rename conversation">`
         : `<span class="sai-chat-name">${escHtml(c.title || 'New Chat')}</span>`;
       const pinTag = c.pinned ? '<span class="sai-pin-ind" title="Pinned">★</span>' : '';
-      return `<div class="sai-chat-item${isAct ? ' active' : ''}${c.unread ? ' is-unread' : ''}" data-cid="${escHtml(c.id)}">${dot}${body}${pinTag}<button type="button" class="sai-chat-more-btn" data-more="${escHtml(c.id)}" aria-label="Conversation options" title="More options">•••</button></div>`;
+      return `<div class="sai-chat-item${isAct ? ' active' : ''}${c.unread ? ' is-unread' : ''}" data-cid="${escHtml(c.id)}">${dot}${body}${codeBadge}${pinTag}<button type="button" class="sai-chat-more-btn" data-more="${escHtml(c.id)}" aria-label="Conversation options" title="More options">•••</button></div>`;
     }).join('');
 
     container.querySelectorAll('.sai-chat-item').forEach(row => {
@@ -356,10 +398,7 @@
         selectChat(cid);
         closeMobileDrawer();
       };
-      row.oncontextmenu = e => {
-        e.preventDefault();
-        openChatMenu(cid, e.clientX, e.clientY);
-      };
+      row.oncontextmenu = e => { e.preventDefault(); openChatMenu(cid, e.clientX, e.clientY); };
     });
 
     container.querySelectorAll('.sai-chat-more-btn').forEach(btn => {
@@ -431,6 +470,92 @@
       if (recentsSec) recentsSec.classList.toggle('is-collapsed', state.recentsCollapsed);
       renderChatRows(pinnedList, pinned, '');
       renderChatRows(recentsList, recents, q ? 'No matching chats.' : (pinned.length ? '' : 'No conversations yet.'));
+    }
+  }
+
+  function renderCodeControls() {
+    const modeChat = el('sai-mode-chat');
+    const modeCode = el('sai-mode-code');
+    const codeCtrls = el('sai-code-controls');
+    const chatStarters = el('sai-starters');
+    const codeStarters = el('sai-code-starters');
+    const titleEl = el('sai-title');
+    const inp = el('sai-input');
+    const envBtn = el('sai-env-btn');
+    const envLab = el('sai-env-label');
+    const ultraBtn = el('sai-ultracode-btn');
+
+    const isCode = state.mode === 'code';
+    if (modeChat) { modeChat.classList.toggle('active', !isCode); modeChat.setAttribute('aria-selected', String(!isCode)); }
+    if (modeCode) { modeCode.classList.toggle('active', isCode); modeCode.setAttribute('aria-selected', String(isCode)); }
+    if (codeCtrls) codeCtrls.classList.toggle('hidden', !isCode);
+    if (chatStarters) chatStarters.classList.toggle('hidden', isCode);
+    if (codeStarters) codeStarters.classList.toggle('hidden', !isCode);
+    if (titleEl) titleEl.textContent = isCode ? 'Sapphire Code' : 'Sapphire';
+    if (inp) inp.placeholder = isCode ? 'Describe what to build, inspect, or edit...' : 'How can I help you today?';
+
+    if (ultraBtn) {
+      ultraBtn.classList.toggle('is-on', !!state.ultracode);
+      ultraBtn.setAttribute('aria-pressed', String(!!state.ultracode));
+    }
+
+    if (envBtn && envLab) {
+      if (state.env === 'local') {
+        envLab.textContent = state.localFolder ? `Local · ${state.localFolder.name}` : 'Local · Pick folder';
+      } else {
+        envLab.textContent = state.ghRepo ? `Cloud · ${state.ghRepo.split('/').pop()} (${state.ghBranch || 'main'})` : 'Cloud · Select repo';
+      }
+    }
+
+    // Popover contents
+    const cloudTab = document.querySelector('#sai-env-menu .sai-env-tab[data-env="cloud"]');
+    const localTab = document.querySelector('#sai-env-menu .sai-env-tab[data-env="local"]');
+    const cloudPane = el('sai-env-cloud-pane');
+    const localPane = el('sai-env-local-pane');
+    if (cloudTab) cloudTab.classList.toggle('active', state.env === 'cloud');
+    if (localTab) localTab.classList.toggle('active', state.env === 'local');
+    if (cloudPane) cloudPane.classList.toggle('hidden', state.env !== 'cloud');
+    if (localPane) localPane.classList.toggle('hidden', state.env !== 'local');
+
+    const ghLine = el('sai-gh-status-line');
+    const repoWrap = el('sai-gh-repo-wrap');
+    const brWrap = el('sai-gh-branch-wrap');
+    const repoSel = el('sai-gh-repo');
+    const brSel = el('sai-gh-branch');
+
+    if (state.ghStatus && state.ghStatus.connected) {
+      const allowed = state.ghStatus.scopeMode === 'selected'
+        ? (state.ghStatus.repos || []).filter(r => (state.ghStatus.selectedRepos || []).includes(r.fullName))
+        : (state.ghStatus.repos || []);
+      if (ghLine) ghLine.textContent = allowed.length
+        ? `Connected as @${state.ghStatus.login} (${allowed.length} repo${allowed.length === 1 ? '' : 's'})`
+        : `Connected as @${state.ghStatus.login}, but 0 repos are enabled in Settings > Applications.`;
+      if (repoWrap) repoWrap.classList.toggle('hidden', !allowed.length);
+      if (brWrap) brWrap.classList.toggle('hidden', !allowed.length);
+      if (repoSel && allowed.length) {
+        if (!allowed.some(r => r.fullName === state.ghRepo)) {
+          state.ghRepo = allowed[0].fullName;
+          saveLs(REPO_STORAGE_KEY, state.ghRepo);
+        }
+        repoSel.innerHTML = allowed.map(r => `<option value="${escHtml(r.fullName)}"${r.fullName === state.ghRepo ? ' selected' : ''}>${escHtml(r.fullName)}</option>`).join('');
+      }
+      if (brSel && state.ghRepo) {
+        const brs = state.ghBranches.length ? state.ghBranches : [state.ghBranch || 'main'];
+        if (!brs.includes(state.ghBranch)) state.ghBranch = brs[0] || 'main';
+        brSel.innerHTML = brs.map(b => `<option value="${escHtml(b)}"${b === state.ghBranch ? ' selected' : ''}>${escHtml(b)}</option>`).join('');
+      }
+    } else {
+      if (ghLine) ghLine.textContent = 'GitHub not connected yet. Link your account in Settings > Applications.';
+      if (repoWrap) repoWrap.classList.add('hidden');
+      if (brWrap) brWrap.classList.add('hidden');
+    }
+
+    const locLine = el('sai-local-status-line');
+    if (locLine) {
+      const viaDesktop = !!(window.frixionDesktop && window.frixionDesktop.codeFs);
+      locLine.textContent = state.localFolder
+        ? `Selected folder: ${state.localFolder.name} (${state.localFolder.files.length} indexed files)`
+        : (viaDesktop ? 'Choose a folder on your PC via Frixion Desktop.' : 'Choose a folder on your PC (Chrome/Edge desktop or Frixion App).');
     }
   }
 
@@ -544,10 +669,7 @@
 
   function updateStreamingDom() {
     const bubble = el('sai-streaming-bubble');
-    if (!bubble) {
-      renderMessages();
-      return;
-    }
+    if (!bubble) { renderMessages(); return; }
     bubble.innerHTML = `${renderAiMarkdown(state.streamingText)}<span class="sai-streaming-cursor"></span>`;
     const meta = el('sai-streaming-meta');
     if (meta) {
@@ -559,13 +681,19 @@
     if (box) box.scrollTop = box.scrollHeight;
   }
 
+  function isChatActivelyRunning(ch) {
+    return !!(ch && ch.run && ch.run.status === 'running');
+  }
+
   function renderMessages() {
     const stage = el('sai-stage');
     const box = el('sai-messages');
     const sub = el('sai-chat-title');
     const ch = activeChat();
     const hasMsgs = !!(ch && Array.isArray(ch.messages) && ch.messages.length);
-    if (sub) sub.textContent = ch ? ch.title : 'New Chat';
+    if (sub) {
+      sub.textContent = ch ? ch.title : (state.mode === 'code' ? (state.env === 'local' && state.localFolder ? state.localFolder.name : (state.ghRepo || 'New Session')) : 'New Chat');
+    }
 
     renderGreeting();
     if (!stage || !box) return;
@@ -582,28 +710,65 @@
 
     const src = typeof SAPPHIRE_AVATAR_URL === 'string' && SAPPHIRE_AVATAR_URL ? SAPPHIRE_AVATAR_URL : 'default-avatar.png';
     let html = '<div class="sai-thread">';
-    html += ch.messages.map(m => {
+    ch.messages.forEach((m, idx) => {
       if (m.role === 'user') {
-        return `<div class="sai-msg is-user"><div class="sai-bubble is-user">${escHtml(m.text)}</div></div>`;
+        html += `<div class="sai-msg is-user"><div class="sai-bubble is-user">${escHtml(m.text)}</div></div>`;
+        return;
       }
       const mInfo = m.model ? modelById(m.model).name : '';
       const tok = Number(m.tokens) > 0 ? `${Number(m.tokens).toLocaleString('en-US')} tokens` : '';
-      const metaParts = [mInfo, tok].filter(Boolean);
+      const ultra = m.ultracode ? 'ULTRACODE' : '';
+      const metaParts = [ultra, mInfo, tok].filter(Boolean);
       const meta = metaParts.length ? `<div class="sai-msg-meta">${escHtml(metaParts.join(' · '))}</div>` : '';
-      return `<div class="sai-msg is-ai"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai">${renderAiMarkdown(m.text)}</div>${meta}</div></div>`;
-    }).join('');
+      const swarmHtml = renderSwarmHTML(m.swarm);
+      const stepsHtml = renderStepsHTML(m.steps);
+      const commitsHtml = renderCommitsHTML(m.commits);
 
-    if (state.sending) {
-      if (state.streamingText) {
-        const mCfg = modelById(state.selectedModel);
-        const tok = state.streamingTokens > 0 ? `${Number(state.streamingTokens).toLocaleString('en-US')} tokens` : '';
+      let qHtml = '';
+      if (m.question && m.question.prompt) {
+        const isLast = idx === ch.messages.length - 1;
+        if (m.question.answer) {
+          qHtml = `<div class="sai-question-answered"><strong>Question:</strong> ${escHtml(m.question.prompt)}<br><strong>Selected:</strong> ${escHtml(m.question.answer)}</div>`;
+        } else if (isLast && !state.sending && (!ch.run || ch.run.status === 'waiting_question')) {
+          const optsHtml = (m.question.options || []).map(o => `<button type="button" class="sai-q-opt" data-ans="${escHtml(o.label)}"><strong>${escHtml(o.label)}</strong>${o.desc ? `<span>${escHtml(o.desc)}</span>` : ''}</button>`).join('');
+          const custHtml = m.question.allowCustom !== false
+            ? `<div class="sai-q-custom-row"><input type="text" id="sai-q-custom-inp" placeholder="Or type your own answer..."><button type="button" class="btn-primary slim" id="sai-q-custom-btn">Answer</button></div>`
+            : '';
+          qHtml = `<div class="sai-question-card" id="sai-question-card"><div class="sai-q-prompt">${escHtml(m.question.prompt)}</div><div class="sai-q-opts">${optsHtml}</div>${custHtml}</div>`;
+        }
+      }
+
+      html += `<div class="sai-msg is-ai"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col">${swarmHtml}${stepsHtml}<div class="sai-bubble is-ai">${renderAiMarkdown(m.text)}</div>${commitsHtml}${qHtml}${meta}</div></div>`;
+    });
+
+    if (ch && ch.run && ch.run.status === 'waiting_approval' && ch.run.pendingApproval && !state.sending) {
+      const pa = ch.run.pendingApproval;
+      const list = (pa.changes || []).map(c => `<li><code>${escHtml(c.op === 'delete' ? 'DELETE ' : 'WRITE ') + escHtml(c.path)}</code></li>`).join('');
+      html += `<div class="sai-approval-card" id="sai-approval-card"><div class="sai-q-prompt">${escHtml(pa.title || 'Approve Changes')}</div><div class="sai-model-desc">${escHtml(pa.summary || '')}</div><ul>${list}</ul><div class="apps-actions"><button type="button" class="btn-primary slim" id="sai-approve-yes">Approve &amp; Apply</button><button type="button" class="btn-secondary slim" id="sai-approve-no">Decline</button></div></div>`;
+    }
+
+    const bgRunning = !state.sending && isChatActivelyRunning(ch);
+    const showLive = state.sending || bgRunning;
+    if (showLive) {
+      const liveText = state.sending ? state.streamingText : String((ch.run && ch.run.partialText) || '');
+      const liveTok = state.sending ? state.streamingTokens : Number((ch.run && ch.run.tokensUsed) || 0);
+      const liveSteps = (state.sending && state.liveSteps.length) ? state.liveSteps : ((ch.run && ch.run.steps) || []);
+      const liveSwarm = (state.sending && state.liveSwarm.length) ? state.liveSwarm : ((ch.run && ch.run.swarm) || []);
+      const swarmHtml = renderSwarmHTML(liveSwarm);
+      const stepsHtml = renderStepsHTML(liveSteps);
+
+      if (liveText) {
+        const mCfg = modelById((ch && ch.run && ch.run.model) || state.selectedModel);
+        const tok = liveTok > 0 ? `${Number(liveTok).toLocaleString('en-US')} tokens` : '';
         const metaTxt = [mCfg.name, tok].filter(Boolean).join(' · ');
-        html += `<div class="sai-msg is-ai sai-streaming" id="sai-streaming-msg"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai" id="sai-streaming-bubble">${renderAiMarkdown(state.streamingText)}<span class="sai-streaming-cursor"></span></div><div class="sai-msg-meta" id="sai-streaming-meta">${escHtml(metaTxt)}</div></div></div>`;
+        html += `<div class="sai-msg is-ai sai-streaming" id="sai-streaming-msg"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col">${swarmHtml}${stepsHtml}<div class="sai-bubble is-ai" id="sai-streaming-bubble">${renderAiMarkdown(liveText)}<span class="sai-streaming-cursor"></span></div><div class="sai-msg-meta" id="sai-streaming-meta">${escHtml(metaTxt)}</div></div></div>`;
       } else {
         const waitTxt = state.waitingSlow
           ? 'Sorry! This model is currently being heavily used, so replies are taking a few minutes longer than usual…'
-          : 'Thinking…';
-        html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span class="sai-thinking-text">${waitTxt}</span></div></div></div>`;
+          : (state.mode === 'code' || (ch && ch.mode === 'code')
+            ? (state.ultracode || (ch && ch.ultracode) ? 'ULTRACODE swarm working in the background…' : 'Running Sapphire Code…')
+            : (bgRunning ? 'Continuing reply in background…' : 'Thinking…'));
+        html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col">${swarmHtml}${stepsHtml}<div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span class="sai-thinking-text">${escHtml(waitTxt)}</span></div></div></div>`;
       }
     }
     html += '</div>';
@@ -619,6 +784,20 @@
         }).catch(() => toast('Could not copy code.', 'err'));
       };
     });
+
+    box.querySelectorAll('.sai-q-opt').forEach(btn => {
+      btn.onclick = () => submitQuestionAnswer(ch.id, btn.dataset.ans || '');
+    });
+    const custBtn = el('sai-q-custom-btn');
+    const custInp = el('sai-q-custom-inp');
+    if (custBtn && custInp) {
+      custBtn.onclick = () => submitQuestionAnswer(ch.id, custInp.value.trim());
+      custInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submitQuestionAnswer(ch.id, custInp.value.trim()); } };
+    }
+    const appYes = el('sai-approve-yes');
+    const appNo = el('sai-approve-no');
+    if (appYes) appYes.onclick = () => submitApprovalDecision(ch.id, true);
+    if (appNo) appNo.onclick = () => submitApprovalDecision(ch.id, false);
 
     box.scrollTop = box.scrollHeight;
   }
@@ -644,12 +823,11 @@
       cnt.classList.toggle('is-over', over);
     }
 
-    if (state.sending) {
+    const ch = activeChat();
+    const isGenerating = state.sending || isChatActivelyRunning(ch);
+    if (isGenerating) {
       btn.classList.add('is-stop');
-      if (btn.dataset.mode !== 'stop') {
-        btn.dataset.mode = 'stop';
-        btn.innerHTML = STOP_SVG;
-      }
+      if (btn.dataset.mode !== 'stop') { btn.dataset.mode = 'stop'; btn.innerHTML = STOP_SVG; }
       btn.setAttribute('aria-label', 'Stop generating');
       btn.title = 'Stop generating';
       btn.disabled = false;
@@ -657,15 +835,12 @@
     }
 
     btn.classList.remove('is-stop');
-    if (btn.dataset.mode !== 'send') {
-      btn.dataset.mode = 'send';
-      btn.innerHTML = SEND_SVG;
-    }
+    if (btn.dataset.mode !== 'send') { btn.dataset.mode = 'send'; btn.innerHTML = SEND_SVG; }
     btn.setAttribute('aria-label', 'Send message');
     btn.removeAttribute('title');
 
     const blockedByQuota = state.quota && !state.quota.unlimited && state.quota.remaining <= 0;
-    const blockedByChats = !activeChat() && lim.maxChats != null && state.chats.length >= lim.maxChats;
+    const blockedByChats = !ch && lim.maxChats != null && state.chats.length >= lim.maxChats;
     btn.disabled = !inp.value.trim() || !state.configured || state.needsSql || blockedByQuota || blockedByChats || over;
   }
 
@@ -675,9 +850,11 @@
     renderQuota();
     renderBanner();
     renderSidebar();
+    renderCodeControls();
     renderModelControls();
     renderMessages();
     syncComposer();
+    ensureBgPoll();
   }
 
   function closeMobileDrawer() {
@@ -706,49 +883,27 @@
     if (shell) shell.classList.toggle('sb-collapsed', state.sidebarCollapsed);
   }
 
-  function cancelEffortClose() {
-    if (effortCloseTimer) { clearTimeout(effortCloseTimer); effortCloseTimer = null; }
-  }
-
-  function cancelMoreClose() {
-    if (moreCloseTimer) { clearTimeout(moreCloseTimer); moreCloseTimer = null; }
-  }
-
+  function cancelEffortClose() { if (effortCloseTimer) { clearTimeout(effortCloseTimer); effortCloseTimer = null; } }
+  function cancelMoreClose() { if (moreCloseTimer) { clearTimeout(moreCloseTimer); moreCloseTimer = null; } }
   function hideFlyout(menuId, trigId) {
     const menu = el(menuId);
     const trig = el(trigId);
     if (menu) menu.classList.add('hidden');
     if (trig) trig.setAttribute('aria-expanded', 'false');
   }
-
-  function hideEffortFlyout() {
-    cancelEffortClose();
-    hideFlyout('sai-effort-menu', 'sai-effort-trigger');
-  }
-
-  function hideMoreModelsFlyout() {
-    cancelMoreClose();
-    hideFlyout('sai-more-menu', 'sai-more-trigger');
-  }
-
-  function scheduleCloseEffortFlyout(delay = 140) {
-    cancelEffortClose();
-    effortCloseTimer = setTimeout(hideEffortFlyout, delay);
-  }
-
-  function scheduleCloseMoreFlyout(delay = 140) {
-    cancelMoreClose();
-    moreCloseTimer = setTimeout(hideMoreModelsFlyout, delay);
-  }
+  function hideEffortFlyout() { cancelEffortClose(); hideFlyout('sai-effort-menu', 'sai-effort-trigger'); }
+  function hideMoreModelsFlyout() { cancelMoreClose(); hideFlyout('sai-more-menu', 'sai-more-trigger'); }
+  function scheduleCloseEffortFlyout(delay = 140) { cancelEffortClose(); effortCloseTimer = setTimeout(hideEffortFlyout, delay); }
+  function scheduleCloseMoreFlyout(delay = 140) { cancelMoreClose(); moreCloseTimer = setTimeout(hideMoreModelsFlyout, delay); }
 
   function closeAllPopovers() {
     cancelEffortClose();
     cancelMoreClose();
-    for (const id of ['sai-model-menu', 'sai-effort-menu', 'sai-more-menu', 'sai-perm-menu', 'sai-chat-menu']) {
+    for (const id of ['sai-model-menu', 'sai-effort-menu', 'sai-more-menu', 'sai-perm-menu', 'sai-chat-menu', 'sai-env-menu']) {
       const node = el(id);
       if (node) node.classList.add('hidden');
     }
-    for (const tid of ['sai-model-btn', 'sai-perm-btn', 'sai-effort-trigger', 'sai-more-trigger']) {
+    for (const tid of ['sai-model-btn', 'sai-perm-btn', 'sai-effort-trigger', 'sai-more-trigger', 'sai-env-btn']) {
       const tn = el(tid);
       if (tn) tn.setAttribute('aria-expanded', 'false');
     }
@@ -783,7 +938,6 @@
     const vh = window.innerHeight;
     const ew = flyMenu.offsetWidth || 236;
     const eh = flyMenu.offsetHeight || 180;
-
     let placeLeft = false;
     let left = mRect.right + 4;
     if (left + ew > vw - 8) { left = mRect.left - ew - 4; placeLeft = true; }
@@ -795,17 +949,8 @@
     flyMenu.style.visibility = '';
   }
 
-  function openEffortFlyout() {
-    cancelEffortClose();
-    hideMoreModelsFlyout();
-    positionFlyoutMenu(el('sai-effort-menu'), el('sai-effort-trigger'), el('sai-model-menu'));
-  }
-
-  function openMoreModelsFlyout() {
-    cancelMoreClose();
-    hideEffortFlyout();
-    positionFlyoutMenu(el('sai-more-menu'), el('sai-more-trigger'), el('sai-model-menu'));
-  }
+  function openEffortFlyout() { cancelEffortClose(); hideMoreModelsFlyout(); positionFlyoutMenu(el('sai-effort-menu'), el('sai-effort-trigger'), el('sai-model-menu')); }
+  function openMoreModelsFlyout() { cancelMoreClose(); hideEffortFlyout(); positionFlyoutMenu(el('sai-more-menu'), el('sai-more-trigger'), el('sai-model-menu')); }
 
   function openChatMenu(cid, x, y, anchorEl) {
     const chat = state.chats.find(c => c.id === cid);
@@ -843,16 +988,13 @@
     menu.style.visibility = '';
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 
-    menu.querySelectorAll('.sai-menu-item').forEach(btn => {
-      btn.onclick = () => runChatMenuAction(cid, btn.dataset.act);
-    });
+    menu.querySelectorAll('.sai-menu-item').forEach(btn => { btn.onclick = () => runChatMenuAction(cid, btn.dataset.act); });
   }
 
   function runChatMenuAction(cid, act) {
     const chat = state.chats.find(c => c.id === cid);
     closeAllPopovers();
     if (!chat) return;
-
     if (act === 'new_window') {
       const url = new URL(location.href);
       url.searchParams.set('sapphire', chat.id);
@@ -860,30 +1002,16 @@
       if (!w) toast('Allow popups to open this chat in a new window.', 'err');
       return;
     }
-    if (act === 'unread') {
-      commitChatPatch(cid, { unread: !chat.unread });
-      return;
-    }
-    if (act === 'pin') {
-      commitChatPatch(cid, { pinned: !chat.pinned });
-      return;
-    }
-    if (act === 'rename') {
-      state.renamingChatId = cid;
-      renderSidebar();
-      return;
-    }
+    if (act === 'unread') { commitChatPatch(cid, { unread: !chat.unread }); return; }
+    if (act === 'pin') { commitChatPatch(cid, { pinned: !chat.pinned }); return; }
+    if (act === 'rename') { state.renamingChatId = cid; renderSidebar(); return; }
     if (act === 'archive') {
       const nextArchived = !chat.archived;
-      if (state.activeChatId === cid && nextArchived !== state.showArchived) {
-        state.activeChatId = null;
-      }
+      if (state.activeChatId === cid && nextArchived !== state.showArchived) state.activeChatId = null;
       commitChatPatch(cid, { archived: nextArchived });
       return;
     }
-    if (act === 'delete') {
-      deleteChat(cid);
-    }
+    if (act === 'delete') deleteChat(cid);
   }
 
   async function commitChatPatch(cid, patch) {
@@ -907,10 +1035,19 @@
   }
 
   function selectChat(cid) {
-    if (state.sending) stopGeneration();
+    if (state.sending && state.activeChatId !== cid) {
+      const ac = state.activeAbort;
+      state.activeAbort = null;
+      if (ac) try { ac.abort(); } catch (_) {}
+    }
     state.activeChatId = cid || null;
     const ch = activeChat();
     if (ch) {
+      state.mode = ch.mode === 'code' ? 'code' : 'chat';
+      if (ch.env) { state.env = ch.env; saveLs(ENV_STORAGE_KEY, ch.env); }
+      if (ch.repo) { state.ghRepo = ch.repo; saveLs(REPO_STORAGE_KEY, ch.repo); }
+      if (ch.branch) { state.ghBranch = ch.branch; saveLs(BRANCH_STORAGE_KEY, ch.branch); }
+      if (ch.ultracode != null) { state.ultracode = !!ch.ultracode; saveLs(ULTRA_STORAGE_KEY, state.ultracode ? '1' : '0'); }
       if (ch.model) state.selectedModel = modelById(ch.model).id;
       if (ch.effort) state.selectedEffort = effortById(ch.effort).id;
       if (ch.perm) state.selectedPerm = permById(ch.perm).id;
@@ -919,11 +1056,179 @@
     renderAll();
   }
 
+  async function refreshGithubState() {
+    if (typeof orbsCall !== 'function') return;
+    try {
+      const res = await orbsCall('github', { action: 'status' });
+      state.ghStatus = res;
+      const allowed = res.scopeMode === 'selected'
+        ? (res.repos || []).filter(r => (res.selectedRepos || []).includes(r.fullName))
+        : (res.repos || []);
+      if (allowed.length && !allowed.some(r => r.fullName === state.ghRepo)) {
+        state.ghRepo = allowed[0].fullName;
+        saveLs(REPO_STORAGE_KEY, state.ghRepo);
+      }
+      if (state.ghRepo) loadBranchesForRepo(state.ghRepo).catch(() => {});
+    } catch (_) {}
+    renderCodeControls();
+    renderBanner();
+  }
+
+  async function loadBranchesForRepo(repo) {
+    if (!repo || typeof orbsCall !== 'function') return;
+    try {
+      const r = await orbsCall('github', { action: 'branches', repo });
+      if (Array.isArray(r.branches) && r.branches.length) {
+        state.ghBranches = r.branches;
+        if (!r.branches.includes(state.ghBranch)) {
+          state.ghBranch = r.branches[0];
+          saveLs(BRANCH_STORAGE_KEY, state.ghBranch);
+        }
+        renderCodeControls();
+      }
+    } catch (_) {}
+  }
+
+  async function pickLocalFolder() {
+    try {
+      if (window.frixionDesktop && window.frixionDesktop.codeFs) {
+        const res = await window.frixionDesktop.codeFs.pickFolder();
+        if (!res || !res.ok || !res.folderId) return;
+        const files = await window.frixionDesktop.codeFs.listFiles(res.folderId);
+        state.localFolder = { kind: 'electron', folderId: res.folderId, name: res.name, files: Array.isArray(files) ? files : [] };
+        state.env = 'local';
+        saveLs(ENV_STORAGE_KEY, 'local');
+        toast(`Opened local folder "${res.name}" (${state.localFolder.files.length} files).`);
+        renderAll();
+        return;
+      }
+      if (typeof window.showDirectoryPicker === 'function') {
+        const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        const files = await walkDirectoryHandle(dirHandle);
+        state.localFolder = { kind: 'fsa', handle: dirHandle, name: dirHandle.name, files };
+        state.env = 'local';
+        saveLs(ENV_STORAGE_KEY, 'local');
+        toast(`Opened local folder "${dirHandle.name}" (${files.length} files).`);
+        renderAll();
+        return;
+      }
+      toast('Local folder access requires Chrome/Edge or the Frixion Desktop App. Use Cloud (GitHub) anywhere!', 'info');
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      toast((err && err.message) || 'Could not open PC folder.', 'err');
+    }
+  }
+
+  async function walkDirectoryHandle(rootHandle) {
+    const out = [];
+    const skip = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '.cache']);
+    async function walk(dir, prefix) {
+      if (out.length >= 300) return;
+      for await (const [name, handle] of dir.entries()) {
+        if (out.length >= 300) break;
+        if (skip.has(name)) continue;
+        const rel = prefix ? `${prefix}/${name}` : name;
+        if (handle.kind === 'directory') await walk(handle, rel);
+        else if (handle.kind === 'file') out.push(rel);
+      }
+    }
+    await walk(rootHandle, '');
+    return out.sort();
+  }
+
+  async function resolveFsaPath(rootHandle, relPath, createDirs = false) {
+    const segs = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '').split('/').filter(Boolean);
+    if (!segs.length || segs.some(s => s === '.' || s === '..')) throw new Error('Invalid local path');
+    let cur = rootHandle;
+    for (let i = 0; i < segs.length - 1; i++) {
+      cur = await cur.getDirectoryHandle(segs[i], createDirs ? { create: true } : undefined);
+    }
+    return { dir: cur, name: segs[segs.length - 1] };
+  }
+
+  async function executeLocalClientTool(clientTool) {
+    const lf = state.localFolder;
+    if (!lf) throw new Error('Pick a Local PC folder first.');
+    if (clientTool.type === 'read_files') {
+      const files = [];
+      for (const fp of (clientTool.files || [])) {
+        try {
+          if (lf.kind === 'electron') {
+            files.push(await window.frixionDesktop.codeFs.readFile(lf.folderId, fp));
+          } else {
+            const { dir, name } = await resolveFsaPath(lf.handle, fp, false);
+            const fh = await dir.getFileHandle(name);
+            const f = await fh.getFile();
+            files.push({ path: fp, content: (await f.text()).slice(0, 80000) });
+          }
+        } catch (e) {
+          files.push({ path: fp, error: e.message || 'Read failed' });
+        }
+      }
+      return { files };
+    }
+    if (clientTool.type === 'write_files') {
+      const applied = [];
+      for (const ch of (clientTool.changes || [])) {
+        if (lf.kind === 'electron') {
+          if (ch.op === 'delete') await window.frixionDesktop.codeFs.deleteFile(lf.folderId, ch.path);
+          else await window.frixionDesktop.codeFs.writeFile(lf.folderId, ch.path, ch.content || '');
+        } else {
+          if (ch.op === 'delete') {
+            try {
+              const { dir, name } = await resolveFsaPath(lf.handle, ch.path, false);
+              await dir.removeEntry(name);
+            } catch (_) {}
+          } else {
+            const { dir, name } = await resolveFsaPath(lf.handle, ch.path, true);
+            const fh = await dir.getFileHandle(name, { create: true });
+            const wr = await fh.createWritable();
+            await wr.write(ch.content || '');
+            await wr.close();
+          }
+        }
+        applied.push(ch.path);
+      }
+      if (lf.kind === 'electron') lf.files = await window.frixionDesktop.codeFs.listFiles(lf.folderId);
+      else lf.files = await walkDirectoryHandle(lf.handle);
+      return { applied };
+    }
+    return {};
+  }
+
+  function ensureBgPoll() {
+    const modal = el('sapphire-ai-modal');
+    const isOpen = !!(modal && !modal.classList.contains('hidden'));
+    const anyBgRunning = isOpen && !state.sending && state.chats.some(c => isChatActivelyRunning(c));
+    if (anyBgRunning && !state.pollTimer) {
+      state.pollTimer = setInterval(async () => {
+        const m = el('sapphire-ai-modal');
+        if (!m || m.classList.contains('hidden') || state.sending || typeof orbsCall !== 'function') {
+          if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+          return;
+        }
+        try {
+          const res = await orbsCall('ai', { action: 'poll', chatId: state.activeChatId });
+          if (res.quota) state.quota = res.quota;
+          if (res.limits) state.limits = res.limits;
+          if (Array.isArray(res.chats)) state.chats = res.chats;
+          renderAll();
+        } catch (_) {}
+      }, 1800);
+    } else if (!anyBgRunning && state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+  }
+
   async function loadStatus() {
     if (state.loading || typeof orbsCall !== 'function') return;
     state.loading = true;
     try {
-      const res = await orbsCall('ai', { action: 'status' });
+      const [res, gh] = await Promise.all([
+        orbsCall('ai', { action: 'status' }),
+        orbsCall('github', { action: 'status' }).catch(() => null),
+      ]);
       state.configured = !!res.configured;
       state.needsSql = !!res.needsSql;
       state.quota = res.quota || null;
@@ -934,11 +1239,24 @@
       state.chats = Array.isArray(res.chats) ? res.chats : [];
       state.uidLoaded = typeof myUid === 'string' ? myUid : null;
 
+      if (gh) {
+        state.ghStatus = gh;
+        const allowed = gh.scopeMode === 'selected'
+          ? (gh.repos || []).filter(r => (gh.selectedRepos || []).includes(r.fullName))
+          : (gh.repos || []);
+        if (allowed.length && !allowed.some(r => r.fullName === state.ghRepo)) {
+          state.ghRepo = allowed[0].fullName;
+          saveLs(REPO_STORAGE_KEY, state.ghRepo);
+        }
+        if (state.ghRepo) loadBranchesForRepo(state.ghRepo).catch(() => {});
+      }
+
       if (state.pendingChatId) {
         const match = state.chats.find(c => c.id === state.pendingChatId);
         state.pendingChatId = null;
         if (match) {
           state.activeChatId = match.id;
+          state.mode = match.mode === 'code' ? 'code' : 'chat';
           if (match.archived) state.showArchived = true;
         }
       }
@@ -982,12 +1300,7 @@
       }
     };
     if (typeof confirmAction === 'function') {
-      confirmAction({
-        title: 'Delete conversation?',
-        body: `Delete "${ch.title || 'this chat'}" from SapphireAI?`,
-        confirmLabel: 'Delete',
-        onConfirm: go,
-      });
+      confirmAction({ title: 'Delete conversation?', body: `Delete "${ch.title || 'this chat'}" from SapphireAI?`, confirmLabel: 'Delete', onConfirm: go });
     } else await go();
   }
 
@@ -1013,10 +1326,148 @@
   }
 
   function stopGeneration() {
-    if (!state.sending) return;
+    const ch = activeChat();
+    const cid = state.activeChatId || (ch && ch.id);
+    const runId = state.activeRunId || (ch && ch.run && ch.run.id) || undefined;
     const ac = state.activeAbort;
     state.activeAbort = null;
     if (ac) try { ac.abort(); } catch (_) {}
+    if (cid && typeof orbsCall === 'function' && (state.sending || isChatActivelyRunning(ch))) {
+      orbsCall('ai', { action: 'stop', chatId: cid, runId }).then(res => {
+        if (res && res.quota) state.quota = res.quota;
+        if (res && Array.isArray(res.chats)) state.chats = res.chats;
+        renderAll();
+      }).catch(() => {});
+    }
+  }
+
+  async function streamAiAction(payload, ac) {
+    const canStream = typeof ADMIN_API === 'string' && typeof auth === 'object' && auth && auth.currentUser;
+    if (!canStream) return { finalDone: await orbsCall('ai', payload), pendingTool: null };
+
+    const token = await auth.currentUser.getIdToken();
+    const r = await fetch(`${ADMIN_API}/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ token, stream: true, ...payload }),
+      signal: ac.signal,
+    });
+
+    const ct = String(r.headers.get('content-type') || '');
+    if (!r.ok || !r.body || !/text\/event-stream/i.test(ct)) {
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.error) {
+        const err = Object.assign(new Error(j.error || 'Sapphire could not answer right now.'), {
+          status: r.status, declined: !!j.declined, bricked: !!j.bricked, needCard: !!j.needCard,
+          code: j.code || '', declines: j.declines, quota: j.quota, limits: j.limits, configured: j.configured,
+        });
+        if (typeof bankHandleApiError === 'function') bankHandleApiError(err);
+        throw err;
+      }
+      return { finalDone: j, pendingTool: null };
+    }
+
+    let finalDone = null;
+    let pendingTool = null;
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+
+    const handleFrame = frame => {
+      if (!frame) return;
+      let evName = 'message';
+      let dataStr = '';
+      for (const ln of frame.split(/\r?\n/)) {
+        if (ln.startsWith('event:')) evName = ln.slice(6).trim();
+        else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+      }
+      if (!dataStr) return;
+      const ev = JSON.parse(dataStr);
+
+      if (evName === 'start') {
+        if (ev.runId) state.activeRunId = ev.runId;
+        if (ev.chatId) {
+          const pendingIdx = state.chats.findIndex(c => c.id === '__pending__');
+          if (pendingIdx !== -1 && ev.chat) state.chats[pendingIdx] = ev.chat;
+          state.activeChatId = ev.chatId;
+        }
+        if (Array.isArray(ev.chats)) state.chats = ev.chats;
+        if (Array.isArray(ev.steps)) state.liveSteps = ev.steps;
+        if (Array.isArray(ev.swarm)) state.liveSwarm = ev.swarm;
+        if (ev.quota) state.quota = ev.quota;
+        if (ev.limits) state.limits = ev.limits;
+        renderAll();
+      } else if (evName === 'usage') {
+        if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
+        if (ev.quota) { state.quota = ev.quota; renderQuota(); }
+        if (state.streamingText) updateStreamingDom();
+      } else if (evName === 'steps') {
+        if (Array.isArray(ev.steps)) { state.liveSteps = ev.steps; renderMessages(); }
+      } else if (evName === 'swarm') {
+        if (Array.isArray(ev.swarm)) { state.liveSwarm = ev.swarm; renderMessages(); }
+      } else if (evName === 'question' || evName === 'approval') {
+        if (ev.chat) {
+          state.chats = [ev.chat, ...state.chats.filter(c => c.id !== ev.chat.id)];
+          state.activeChatId = ev.chat.id;
+        }
+        finalDone = ev;
+      } else if (evName === 'client_tool') {
+        pendingTool = ev;
+      } else if (evName === 'delta') {
+        if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
+        if (ev.quota) { state.quota = ev.quota; renderQuota(); }
+        if (ev.title) {
+          const ch = activeChat();
+          if (ch) ch.title = ev.title;
+          if (el('sai-chat-title')) el('sai-chat-title').textContent = ev.title;
+          renderSidebar();
+        }
+        if (ev.text) {
+          const firstChunk = !state.streamingText;
+          state.streamingText += ev.text;
+          if (firstChunk) renderMessages();
+          else updateStreamingDom();
+        }
+      } else if (evName === 'done') {
+        finalDone = ev;
+      } else if (evName === 'error') {
+        throw new Error(ev.error || 'Sapphire could not answer right now.');
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const frames = buf.split(/\r?\n\r?\n/);
+      buf = frames.pop() || '';
+      for (const fr of frames) handleFrame(fr);
+    }
+    if (buf.trim()) handleFrame(buf.trim());
+    return { finalDone, pendingTool };
+  }
+
+  async function runStreamWithLocalTools(initialPayload, ac) {
+    let payload = initialPayload;
+    for (let hop = 0; hop < 8; hop++) {
+      const { finalDone, pendingTool } = await streamAiAction(payload, ac);
+      if (pendingTool && pendingTool.clientTool) {
+        if (Array.isArray(pendingTool.steps)) state.liveSteps = pendingTool.steps;
+        if (Array.isArray(pendingTool.swarm)) state.liveSwarm = pendingTool.swarm;
+        renderMessages();
+        const toolResults = await executeLocalClientTool(pendingTool.clientTool);
+        payload = {
+          action: 'code_tool_result',
+          chatId: pendingTool.chatId || state.activeChatId,
+          runId: pendingTool.runId || state.activeRunId,
+          results: toolResults,
+          localTree: state.localFolder ? state.localFolder.files : [],
+        };
+        continue;
+      }
+      return finalDone;
+    }
+    return null;
   }
 
   async function sendPrompt() {
@@ -1030,12 +1481,28 @@
       toast(`Messages can be up to ${lim.maxPromptChars.toLocaleString('en-US')} characters.`, 'err');
       return;
     }
-
     const mCfg = modelById(state.selectedModel);
     if ((mCfg.premiumOnly || mCfg.legacy) && !hasPremiumAccess()) {
       toast(`${mCfg.name} requires Frixion Premium.`, 'err');
       openPremiumUpgrade();
       return;
+    }
+
+    if (state.mode === 'code') {
+      if (state.env === 'cloud') {
+        if (!state.ghStatus || !state.ghStatus.connected) {
+          toast('Connect GitHub in Settings > Applications first (or switch to Local PC Folder).', 'err');
+          openGithubSettings();
+          return;
+        }
+        if (!state.ghRepo) {
+          toast('Select a GitHub repository in the Environment menu first.', 'err');
+          return;
+        }
+      } else if (!state.localFolder) {
+        await pickLocalFolder();
+        if (!state.localFolder) return;
+      }
     }
 
     const hadChat = !!activeChat();
@@ -1044,12 +1511,14 @@
     if (!hadChat) {
       state.chats.unshift({
         id: tempChatId,
-        title: 'New Chat',
+        title: prompt.length > 42 ? prompt.slice(0, 39).trimEnd() + '...' : prompt,
         createdAt: Date.now(),
         updatedAt: Date.now(),
         pinned: false,
         archived: false,
         unread: false,
+        mode: state.mode,
+        ...(state.mode === 'code' ? { env: state.env, repo: state.ghRepo, branch: state.ghBranch, ultracode: state.ultracode } : {}),
         model: state.selectedModel,
         effort: state.selectedEffort,
         perm: state.selectedPerm,
@@ -1068,6 +1537,9 @@
     state.waitingSlow = false;
     state.streamingText = '';
     state.streamingTokens = 0;
+    state.liveSteps = [];
+    state.liveSwarm = [];
+    state.activeRunId = null;
 
     const waitMs = (typeof window.__saiSlowWaitMs === 'number' && window.__saiSlowWaitMs > 0) ? window.__saiSlowWaitMs : SLOW_WAIT_MS;
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
@@ -1081,10 +1553,7 @@
     renderAll();
 
     let wasAborted = false;
-    let finalDone = null;
-
     try {
-      const canStream = typeof ADMIN_API === 'string' && typeof auth === 'object' && auth && auth.currentUser;
       const payload = {
         action: 'send',
         chatId: targetId,
@@ -1092,105 +1561,21 @@
         model: state.selectedModel,
         effort: state.selectedEffort,
         perm: state.selectedPerm,
+        mode: state.mode,
+        ...(state.mode === 'code' ? {
+          env: state.env,
+          repo: state.env === 'cloud' ? state.ghRepo : '',
+          branch: state.env === 'cloud' ? (state.ghBranch || 'main') : '',
+          localFolderName: state.env === 'local' && state.localFolder ? state.localFolder.name : '',
+          localTree: state.env === 'local' && state.localFolder ? state.localFolder.files : [],
+          ultracode: !!state.ultracode,
+        } : {}),
       };
-
-      if (!canStream) {
-        finalDone = await orbsCall('ai', payload);
-      } else {
-        const token = await auth.currentUser.getIdToken();
-        const r = await fetch(`${ADMIN_API}/ai`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain' },
-          body: JSON.stringify({ token, stream: true, ...payload }),
-          signal: ac.signal,
-        });
-
-        const ct = String(r.headers.get('content-type') || '');
-        if (!r.ok || !r.body || !/text\/event-stream/i.test(ct)) {
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok || j.error) {
-            const err = Object.assign(new Error(j.error || 'Sapphire could not answer right now.'), {
-              status: r.status,
-              declined: !!j.declined,
-              bricked: !!j.bricked,
-              needCard: !!j.needCard,
-              code: j.code || '',
-              declines: j.declines,
-              quota: j.quota,
-              limits: j.limits,
-              configured: j.configured,
-            });
-            if (typeof bankHandleApiError === 'function') bankHandleApiError(err);
-            throw err;
-          }
-          finalDone = j;
-        } else {
-          const reader = r.body.getReader();
-          const dec = new TextDecoder();
-          let buf = '';
-
-          const handleFrame = frame => {
-            if (!frame) return;
-            let evName = 'message';
-            let dataStr = '';
-            for (const ln of frame.split(/\r?\n/)) {
-              if (ln.startsWith('event:')) evName = ln.slice(6).trim();
-              else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
-            }
-            if (!dataStr) return;
-            const ev = JSON.parse(dataStr);
-
-            if (evName === 'start') {
-              if (ev.chatId && !hadChat) {
-                const pending = state.chats.find(c => c.id === tempChatId);
-                if (pending) pending.id = ev.chatId;
-                tempChatId = ev.chatId;
-                state.activeChatId = ev.chatId;
-              }
-              if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
-              if (ev.quota) { state.quota = ev.quota; renderQuota(); }
-            } else if (evName === 'usage') {
-              if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
-              if (ev.quota) { state.quota = ev.quota; renderQuota(); }
-              if (state.streamingText) updateStreamingDom();
-            } else if (evName === 'delta') {
-              if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
-              if (ev.quota) { state.quota = ev.quota; renderQuota(); }
-              if (ev.title) {
-                const ch = activeChat();
-                if (ch) ch.title = ev.title;
-                if (el('sai-chat-title')) el('sai-chat-title').textContent = ev.title;
-                renderSidebar();
-              }
-              if (ev.text) {
-                const firstChunk = !state.streamingText;
-                state.streamingText += ev.text;
-                if (firstChunk) renderMessages();
-                else updateStreamingDom();
-              }
-            } else if (evName === 'done') {
-              finalDone = ev;
-            } else if (evName === 'error') {
-              throw new Error(ev.error || 'Sapphire could not answer right now.');
-            }
-          };
-
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buf += dec.decode(value, { stream: true });
-            const frames = buf.split(/\r?\n\r?\n/);
-            buf = frames.pop() || '';
-            for (const fr of frames) handleFrame(fr);
-          }
-          if (buf.trim()) handleFrame(buf.trim());
-        }
-      }
-
+      const finalDone = await runStreamWithLocalTools(payload, ac);
       if (finalDone) {
-        state.configured = finalDone.configured !== false;
-        state.quota = finalDone.quota || state.quota;
-        state.limits = finalDone.limits || state.limits;
+        if (finalDone.configured != null) state.configured = finalDone.configured !== false;
+        if (finalDone.quota) state.quota = finalDone.quota;
+        if (finalDone.limits) state.limits = finalDone.limits;
         if (Array.isArray(finalDone.chats)) state.chats = finalDone.chats;
         state.activeChatId = finalDone.chatId || (finalDone.chat && finalDone.chat.id) || state.activeChatId;
 
@@ -1203,35 +1588,11 @@
     } catch (err) {
       if (err && (err.name === 'AbortError' || ac.signal.aborted)) {
         wasAborted = true;
-        const partial = state.streamingText.trim();
-        if (partial) {
-          const cur = activeChat();
-          if (cur) {
-            cur.messages.push({
-              role: 'assistant',
-              text: partial,
-              at: Date.now(),
-              tokens: state.streamingTokens || undefined,
-              model: state.selectedModel,
-              effort: state.selectedEffort,
-              perm: state.selectedPerm,
-              stopped: true,
-            });
-          }
-        } else {
-          if (!hadChat) {
-            state.chats = state.chats.filter(c => c.id !== tempChatId && c.id !== '__pending__');
-            if (state.activeChatId === tempChatId || state.activeChatId === '__pending__') state.activeChatId = null;
-          } else if (activeChat()) {
-            const last = activeChat().messages[activeChat().messages.length - 1];
-            if (last && last.role === 'user' && last.text === prompt) activeChat().messages.pop();
-          }
-          inp.value = prompt;
-        }
       } else {
-        state.chats = state.chats.filter(c => c.id !== tempChatId && c.id !== '__pending__');
-        if (state.activeChatId === tempChatId || state.activeChatId === '__pending__') state.activeChatId = null;
-        if (hadChat && activeChat()) {
+        if (!hadChat) {
+          state.chats = state.chats.filter(c => c.id !== tempChatId && c.id !== '__pending__');
+          if (state.activeChatId === tempChatId || state.activeChatId === '__pending__') state.activeChatId = null;
+        } else if (activeChat()) {
           const last = activeChat().messages[activeChat().messages.length - 1];
           if (last && last.role === 'user' && last.text === prompt) activeChat().messages.pop();
         }
@@ -1251,11 +1612,71 @@
       state.sending = false;
       state.streamingText = '';
       state.streamingTokens = 0;
+      state.liveSteps = [];
+      state.liveSwarm = [];
+      state.activeRunId = null;
       renderAll();
       if (inp) inp.focus();
-      if (wasAborted) {
-        setTimeout(() => { if (!state.sending) loadStatus(); }, 350);
+      if (wasAborted) setTimeout(() => { if (!state.sending) loadStatus(); }, 250);
+    }
+  }
+
+  async function submitQuestionAnswer(cid, answer) {
+    if (state.sending || !answer || !cid) return;
+    const ch = state.chats.find(c => c.id === cid);
+    if (ch) {
+      const last = ch.messages[ch.messages.length - 1];
+      if (last && last.question) last.question.answer = answer;
+      ch.messages.push({ role: 'user', text: `Answer: ${answer}`, at: Date.now() });
+    }
+    const ac = new AbortController();
+    state.activeAbort = ac;
+    state.sending = true;
+    state.liveSteps = (ch && ch.run && ch.run.steps) || [];
+    state.liveSwarm = (ch && ch.run && ch.run.swarm) || [];
+    renderAll();
+    try {
+      const done = await runStreamWithLocalTools({ action: 'answer', chatId: cid, answer }, ac);
+      if (done) {
+        if (done.quota) state.quota = done.quota;
+        if (done.limits) state.limits = done.limits;
+        if (Array.isArray(done.chats)) state.chats = done.chats;
       }
+    } catch (err) {
+      if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not submit answer.', 'err');
+    } finally {
+      if (state.activeAbort === ac) state.activeAbort = null;
+      state.sending = false;
+      state.liveSteps = [];
+      state.liveSwarm = [];
+      renderAll();
+    }
+  }
+
+  async function submitApprovalDecision(cid, approved) {
+    if (state.sending || !cid) return;
+    const ch = state.chats.find(c => c.id === cid);
+    const ac = new AbortController();
+    state.activeAbort = ac;
+    state.sending = true;
+    state.liveSteps = (ch && ch.run && ch.run.steps) || [];
+    state.liveSwarm = (ch && ch.run && ch.run.swarm) || [];
+    renderAll();
+    try {
+      const done = await runStreamWithLocalTools({ action: 'answer', chatId: cid, approved }, ac);
+      if (done) {
+        if (done.quota) state.quota = done.quota;
+        if (done.limits) state.limits = done.limits;
+        if (Array.isArray(done.chats)) state.chats = done.chats;
+      }
+    } catch (err) {
+      if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not apply changes.', 'err');
+    } finally {
+      if (state.activeAbort === ac) state.activeAbort = null;
+      state.sending = false;
+      state.liveSteps = [];
+      state.liveSwarm = [];
+      renderAll();
     }
   }
 
@@ -1278,6 +1699,13 @@
     const filterBtn = el('sai-filter-btn');
     const modeCode = el('sai-mode-code');
     const modeChat = el('sai-mode-chat');
+    const envBtn = el('sai-env-btn');
+    const envMenu = el('sai-env-menu');
+    const ultraBtn = el('sai-ultracode-btn');
+    const repoSel = el('sai-gh-repo');
+    const brSel = el('sai-gh-branch');
+    const openAppsBtn = el('sai-open-gh-apps');
+    const pickLocalBtn = el('sai-pick-local-btn');
     const modelBtn = el('sai-model-btn');
     const modelMenu = el('sai-model-menu');
     const effWrap = el('sai-effort-wrap');
@@ -1294,10 +1722,62 @@
     if (menuBtn) menuBtn.onclick = toggleSidebar;
     if (sbToggle) sbToggle.onclick = toggleSidebar;
     if (bd) bd.onclick = closeMobileDrawer;
-    if (send) send.onclick = () => (state.sending ? stopGeneration() : sendPrompt());
+    if (send) send.onclick = () => ((state.sending || isChatActivelyRunning(activeChat())) ? stopGeneration() : sendPrompt());
 
-    if (modeCode) modeCode.onclick = () => toast('Coming soon...', 'info');
-    if (modeChat) modeChat.onclick = () => { closeAllPopovers(); };
+    const switchMode = m => {
+      if (state.sending) return;
+      state.mode = m;
+      const cur = activeChat();
+      if (cur && cur.mode !== m) state.activeChatId = null;
+      closeAllPopovers();
+      renderAll();
+    };
+    if (modeCode) modeCode.onclick = () => switchMode('code');
+    if (modeChat) modeChat.onclick = () => switchMode('chat');
+
+    if (envBtn && envMenu) {
+      envBtn.onclick = e => {
+        e.stopPropagation();
+        const open = envMenu.classList.contains('hidden');
+        closeAllPopovers();
+        if (open) {
+          envBtn.setAttribute('aria-expanded', 'true');
+          positionPopoverNear(envMenu, envBtn.getBoundingClientRect(), true);
+        }
+      };
+      envMenu.querySelectorAll('.sai-env-tab').forEach(tab => {
+        tab.onclick = e => {
+          e.stopPropagation();
+          state.env = tab.dataset.env === 'local' ? 'local' : 'cloud';
+          saveLs(ENV_STORAGE_KEY, state.env);
+          renderAll();
+        };
+      });
+    }
+    if (repoSel) {
+      repoSel.onchange = () => {
+        state.ghRepo = repoSel.value;
+        saveLs(REPO_STORAGE_KEY, state.ghRepo);
+        loadBranchesForRepo(state.ghRepo);
+        renderAll();
+      };
+    }
+    if (brSel) {
+      brSel.onchange = () => {
+        state.ghBranch = brSel.value;
+        saveLs(BRANCH_STORAGE_KEY, state.ghBranch);
+        renderAll();
+      };
+    }
+    if (openAppsBtn) openAppsBtn.onclick = openGithubSettings;
+    if (pickLocalBtn) pickLocalBtn.onclick = pickLocalFolder;
+    if (ultraBtn) {
+      ultraBtn.onclick = () => {
+        state.ultracode = !state.ultracode;
+        saveLs(ULTRA_STORAGE_KEY, state.ultracode ? '1' : '0');
+        renderCodeControls();
+      };
+    }
 
     if (pinnedTog) pinnedTog.onclick = () => { state.pinnedCollapsed = !state.pinnedCollapsed; renderSidebar(); };
     if (recentsTog) recentsTog.onclick = () => { state.recentsCollapsed = !state.recentsCollapsed; renderSidebar(); };
@@ -1342,20 +1822,14 @@
     }
 
     const modelList = el('sai-model-list');
-    if (modelList) {
-      modelList.onmouseenter = () => { hideEffortFlyout(); hideMoreModelsFlyout(); };
-    }
+    if (modelList) modelList.onmouseenter = () => { hideEffortFlyout(); hideMoreModelsFlyout(); };
 
     if (effTrig && effWrap && effMenu) {
       effWrap.onmouseenter = () => openEffortFlyout();
       effWrap.onmouseleave = () => scheduleCloseEffortFlyout(180);
       effMenu.onmouseenter = () => cancelEffortClose();
       effMenu.onmouseleave = () => scheduleCloseEffortFlyout(160);
-      effTrig.onclick = e => {
-        e.stopPropagation();
-        if (effMenu.classList.contains('hidden')) openEffortFlyout();
-        else hideEffortFlyout();
-      };
+      effTrig.onclick = e => { e.stopPropagation(); if (effMenu.classList.contains('hidden')) openEffortFlyout(); else hideEffortFlyout(); };
     }
 
     if (moreTrig && moreWrap && moreMenu) {
@@ -1363,11 +1837,7 @@
       moreWrap.onmouseleave = () => scheduleCloseMoreFlyout(180);
       moreMenu.onmouseenter = () => cancelMoreClose();
       moreMenu.onmouseleave = () => scheduleCloseMoreFlyout(160);
-      moreTrig.onclick = e => {
-        e.stopPropagation();
-        if (moreMenu.classList.contains('hidden')) openMoreModelsFlyout();
-        else hideMoreModelsFlyout();
-      };
+      moreTrig.onclick = e => { e.stopPropagation(); if (moreMenu.classList.contains('hidden')) openMoreModelsFlyout(); else hideMoreModelsFlyout(); };
     }
 
     if (permBtn && permMenu) {
@@ -1393,7 +1863,7 @@
       });
     }
 
-    document.querySelectorAll('#sai-starters .sai-starter').forEach(btn => {
+    document.querySelectorAll('#sai-starters .sai-starter, #sai-code-starters .sai-starter').forEach(btn => {
       btn.onclick = () => {
         if (!inp) return;
         inp.value = btn.dataset.prompt || btn.textContent.trim();
@@ -1404,44 +1874,46 @@
 
     document.addEventListener('click', e => {
       if (!modal || modal.classList.contains('hidden')) return;
-      if (e.target.closest('.sai-popover') || e.target.closest('#sai-model-btn') || e.target.closest('#sai-perm-btn') || e.target.closest('.sai-chat-more-btn')) return;
+      if (e.target.closest('.sai-popover') || e.target.closest('#sai-model-btn') || e.target.closest('#sai-perm-btn') || e.target.closest('#sai-env-btn') || e.target.closest('.sai-chat-more-btn')) return;
       closeAllPopovers();
     });
 
     document.addEventListener('keydown', e => {
       if (!modal || modal.classList.contains('hidden')) return;
       if (e.key === 'Escape') {
-        const hasPop = ['sai-model-menu', 'sai-effort-menu', 'sai-more-menu', 'sai-perm-menu', 'sai-chat-menu'].some(id => el(id) && !el(id).classList.contains('hidden'));
-        if (hasPop) {
-          e.stopPropagation();
-          closeAllPopovers();
-          return;
-        }
+        const hasPop = ['sai-model-menu', 'sai-effort-menu', 'sai-more-menu', 'sai-perm-menu', 'sai-chat-menu', 'sai-env-menu'].some(id => el(id) && !el(id).classList.contains('hidden'));
+        if (hasPop) { e.stopPropagation(); closeAllPopovers(); return; }
       }
       if (state.menuChatId && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const tag = document.activeElement && document.activeElement.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA') return;
         const k = e.key.toLowerCase();
         const map = { u: 'unread', p: 'pin', r: 'rename', a: 'archive', d: 'delete' };
-        if (map[k]) {
-          e.preventDefault();
-          runChatMenuAction(state.menuChatId, map[k]);
-        }
+        if (map[k]) { e.preventDefault(); runChatMenuAction(state.menuChatId, map[k]); }
       }
     });
   }
 
-  window.openSapphireAI = async function openSapphireAI(initialChatId) {
+  window.openSapphireAI = async function openSapphireAI(initialChatId, opts = null) {
     if (typeof myUid !== 'string' || !myUid) {
       toast('Sign in to use SapphireAI.', 'err');
       return;
     }
     wire();
+    if (opts && typeof opts === 'object') {
+      if (opts.mode === 'code' || opts.mode === 'chat') {
+        state.mode = opts.mode;
+        if (!initialChatId) state.activeChatId = null;
+      }
+      if (opts.env === 'cloud' || opts.env === 'local') { state.env = opts.env; saveLs(ENV_STORAGE_KEY, state.env); }
+      if (typeof opts.repo === 'string' && opts.repo) { state.ghRepo = opts.repo; saveLs(REPO_STORAGE_KEY, state.ghRepo); }
+    }
     if (typeof initialChatId === 'string' && initialChatId.trim()) {
       state.pendingChatId = initialChatId.trim().slice(0, 40);
       const match = state.chats.find(c => c.id === state.pendingChatId);
       if (match) {
         state.activeChatId = match.id;
+        state.mode = match.mode === 'code' ? 'code' : 'chat';
         if (match.archived) state.showArchived = true;
       }
     }
@@ -1454,14 +1926,22 @@
     await loadStatus();
   };
 
+  window.sapphireAiGithubUpdated = refreshGithubState;
+
   window.sapphireAiResetOnLogout = function sapphireAiResetOnLogout() {
-    stopGeneration();
+    if (state.activeAbort) { try { state.activeAbort.abort(); } catch (_) {} state.activeAbort = null; }
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
+    if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     state.waitingSlow = false;
     state.streamingText = '';
     state.streamingTokens = 0;
+    state.liveSteps = [];
+    state.liveSwarm = [];
+    state.activeRunId = null;
     state.quota = null;
     state.limits = null;
+    state.ghStatus = null;
+    state.localFolder = null;
     state.chats = [];
     state.activeChatId = null;
     state.pendingChatId = null;

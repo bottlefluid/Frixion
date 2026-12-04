@@ -94,6 +94,8 @@ export async function onRequest({ request, env, params, waitUntil }) {
       const res = await aiRoute(env, await request.json().catch(() => ({})), { request, waitUntil });
       return res instanceof Response ? res : json(res);
     }
+    if (route === 'github' && request.method === 'POST') return json(await githubRoute(env, await request.json().catch(() => ({})), { request }));
+    if (route === 'github/callback' && request.method === 'GET') return await githubOAuthCallback(env, request);
     if (route === 'move' && request.method === 'POST') return json(await move(env, await request.json().catch(() => ({}))));
     if (route === 'unlink' && request.method === 'POST') return json(await unlink(env, await request.json().catch(() => ({}))));
     if (route === 'gagtrade' && request.method === 'POST') return json(await gardenTrade(env, await request.json().catch(() => ({}))));
@@ -2839,15 +2841,21 @@ const SAPPHIRE_MODEL_PREFS = {
 const aiUsagePath = name => `aiUsage/${name}`;
 const aiChatsPath = name => `aiChats/${name}`;
 
+const AI_GITHUB_PREFIX = 'aiUsage/!github_';
+const AI_GH_STATE_PREFIX = 'aiUsage/!ghstate_';
+const VALID_GH_REPO = /^[A-Za-z0-9._-]{1,60}\/[A-Za-z0-9._-]{1,100}$/;
+const ACTIVE_RUNS = new Map();
+
 const FRIXION_KNOWLEDGE = [
   'Frixion facts (help users navigate Frixion accurately without inventing fake UI):',
   '- App & platforms: Discord-style real-time chat website at frixionbeta.pages.dev, desktop app FrxDesktop, Android APK, and iPhone Add-to-Home-Screen web app.',
   '- Chat & Voice/Video: Servers with categories, text channels, roles, threads, AutoMod (blocked words, external links w/ Frixion allowlist, anti-spam), Discord bridge, and webhooks; Friends, DMs (closable via ×), Group DMs, Message Forwarding, Bookmarks (up to 100), WebRTC Screenshare with LIVE sidebar badges, Do Not Disturb, /ping <message> (bypasses DND on 5-min cooldown), Sapphire moderation bot (/purge), and Wordle bot.',
-  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 114 Easter Eggs (50+ unlocks the Cracker tag). Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; Support Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
+  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 114 Easter Eggs (50+ unlocks the Cracker tag). Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
   '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4.6 Ultra & legacy models under More models.',
   '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
   '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
-  '- Settings > App: SapphireAI (midnight ET daily reset; top models Sapphire 4.6 Ultra, 3.1 Flash, 2.8 Flash-Lite; More models legacy list; Effort Low–Max; Manual/Auto/Turbo permission modes), Archive (Frixion Firebase), and Quick Open shortcuts.',
+  '- Settings > Applications: Connect your GitHub account and choose All repositories or Only selected repositories so Sapphire Code can read, edit, and commit directly to GitHub.',
+  '- Settings > App: SapphireAI (Chat + Code modes, midnight ET daily reset; top models Sapphire 4.6 Ultra, 3.1 Flash, 2.8 Flash-Lite; More models legacy list; Effort Low–Max; Manual/Auto/Turbo permission modes; ULTRACODE multi-model swarm; Local PC folder via browser or FrxDesktop & Cloud GitHub environments; instant chat creation & 24/7 background Chat/Cloud execution), Archive (Frixion Firebase), and Quick Open shortcuts.',
 ].join('\n');
 
 function buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg) {
@@ -3382,6 +3390,141 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
 }
 
+function sanitizeStepList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const s of raw.slice(0, 14)) {
+    if (!s || typeof s.title !== 'string') continue;
+    const title = s.title.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!title) continue;
+    const st = ['pending', 'in_progress', 'done', 'failed'].includes(s.status) ? s.status : 'pending';
+    out.push({ title, status: st });
+  }
+  return out;
+}
+
+function sanitizeSwarmList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const w of raw.slice(0, 8)) {
+    if (!w || typeof w !== 'object') continue;
+    const id = String(w.id || '').trim().slice(0, 40);
+    if (!id) continue;
+    const st = ['pending', 'working', 'done', 'failed'].includes(w.status) ? w.status : 'pending';
+    out.push({
+      id,
+      role: String(w.role || id).trim().slice(0, 48),
+      modelId: resolveSapphireModel(w.modelId).id,
+      modelName: String(w.modelName || resolveSapphireModel(w.modelId).name).trim().slice(0, 48),
+      status: st,
+      ...(typeof w.note === 'string' && w.note.trim() ? { note: w.note.trim().slice(0, 120) } : {}),
+    });
+  }
+  return out;
+}
+
+function sanitizeQuestionObj(q) {
+  if (!q || typeof q !== 'object' || typeof q.prompt !== 'string' || !q.prompt.trim()) return null;
+  const opts = Array.isArray(q.options) ? q.options.slice(0, 6).map(o => {
+    if (typeof o === 'string') return { label: o.trim().slice(0, 80), desc: '' };
+    if (o && typeof o.label === 'string' && o.label.trim()) {
+      return { label: o.label.trim().slice(0, 80), desc: typeof o.desc === 'string' ? o.desc.trim().slice(0, 140) : '' };
+    }
+    return null;
+  }).filter(Boolean) : [];
+  return {
+    prompt: q.prompt.trim().slice(0, 400),
+    options: opts,
+    allowCustom: q.allowCustom !== false,
+    ...(typeof q.answer === 'string' && q.answer.trim() ? { answer: q.answer.trim().slice(0, 1000) } : {}),
+  };
+}
+
+function sanitizeCodeChanges(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const ch of raw.slice(0, 16)) {
+    if (!ch || typeof ch.path !== 'string') continue;
+    const cleanPath = normalizeRelRepoPath(ch.path);
+    if (!cleanPath) continue;
+    const op = ch.op === 'delete' ? 'delete' : 'upsert';
+    const content = op === 'delete' ? '' : String(ch.content || '').slice(0, 120000);
+    out.push({ path: cleanPath, op, ...(op === 'upsert' ? { content } : {}) });
+  }
+  return out;
+}
+
+function sanitizeCommits(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const c of raw.slice(0, 24)) {
+    if (!c || typeof c.path !== 'string') continue;
+    out.push({
+      path: String(c.path).slice(0, 180),
+      ...(typeof c.sha === 'string' && c.sha ? { sha: c.sha.slice(0, 64) } : {}),
+      ...(typeof c.url === 'string' && c.url ? { url: c.url.slice(0, 300) } : {}),
+      ...(typeof c.message === 'string' && c.message ? { message: c.message.slice(0, 140) } : {}),
+      ...(c.deleted ? { deleted: true } : {}),
+    });
+  }
+  return out;
+}
+
+function sanitizeApprovalObj(a) {
+  if (!a || typeof a !== 'object') return null;
+  const changes = sanitizeCodeChanges(a.changes);
+  if (!changes.length) return null;
+  return {
+    title: String(a.title || 'Apply Code Changes').trim().slice(0, 80),
+    summary: String(a.summary || '').trim().slice(0, 500),
+    changes,
+    commitMessage: String(a.commitMessage || 'Update via Sapphire Code').trim().slice(0, 140),
+  };
+}
+
+function sanitizeClientToolObj(ct) {
+  if (!ct || typeof ct !== 'object' || typeof ct.type !== 'string') return null;
+  if (ct.type === 'read_files') {
+    const files = Array.isArray(ct.files) ? ct.files.map(normalizeRelRepoPath).filter(Boolean).slice(0, 12) : [];
+    return files.length ? { type: 'read_files', files } : null;
+  }
+  if (ct.type === 'write_files') {
+    const changes = sanitizeCodeChanges(ct.changes);
+    return changes.length ? { type: 'write_files', changes, commitMessage: String(ct.commitMessage || 'Apply local changes').slice(0, 140) } : null;
+  }
+  return null;
+}
+
+function sanitizeRunObj(r) {
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id) return null;
+  const validStatus = ['running', 'waiting_question', 'waiting_approval', 'waiting_local', 'done', 'stopped', 'error'].includes(r.status) ? r.status : 'done';
+  return {
+    id: r.id.slice(0, 48),
+    status: validStatus,
+    startedAt: Number(r.startedAt) || Date.now(),
+    updatedAt: Number(r.updatedAt) || Date.now(),
+    model: resolveSapphireModel(r.model).id,
+    effort: resolveSapphireEffort(r.effort).id,
+    perm: resolveSapphirePerm(r.perm).id,
+    mode: r.mode === 'code' ? 'code' : 'chat',
+    ...(r.env === 'cloud' || r.env === 'local' ? { env: r.env } : {}),
+    ...(typeof r.repo === 'string' && r.repo ? { repo: r.repo.slice(0, 120) } : {}),
+    ...(typeof r.branch === 'string' && r.branch ? { branch: r.branch.slice(0, 80) } : {}),
+    ...(r.ultracode ? { ultracode: true } : {}),
+    ...(typeof r.partialText === 'string' && r.partialText ? { partialText: r.partialText.slice(0, AI_MAX_REPLY_CHARS) } : {}),
+    ...(Number.isFinite(Number(r.tokensUsed)) && Number(r.tokensUsed) > 0 ? { tokensUsed: Math.ceil(Number(r.tokensUsed)) } : {}),
+    ...(Array.isArray(r.steps) && r.steps.length ? { steps: sanitizeStepList(r.steps) } : {}),
+    ...(Array.isArray(r.swarm) && r.swarm.length ? { swarm: sanitizeSwarmList(r.swarm) } : {}),
+    ...(r.pendingQuestion ? { pendingQuestion: sanitizeQuestionObj(r.pendingQuestion) } : {}),
+    ...(r.pendingApproval ? { pendingApproval: sanitizeApprovalObj(r.pendingApproval) } : {}),
+    ...(r.clientTool ? { clientTool: sanitizeClientToolObj(r.clientTool) } : {}),
+    ...(Array.isArray(r.commits) && r.commits.length ? { commits: sanitizeCommits(r.commits) } : {}),
+    ...(r.continuation && typeof r.continuation === 'object' && validStatus === 'running' ? { continuation: r.continuation } : {}),
+    ...(typeof r.error === 'string' && r.error ? { error: r.error.slice(0, 300) } : {}),
+    ...(r.stopRequested ? { stopRequested: true } : {}),
+  };
+}
+
 function sanitizeAiChats(rawChats, cap = AI_CHATS_OWNER_CAP) {
   if (!Array.isArray(rawChats)) return [];
   const maxCap = Math.max(1, Number(cap) || AI_CHATS_OWNER_CAP);
@@ -3389,6 +3532,7 @@ function sanitizeAiChats(rawChats, cap = AI_CHATS_OWNER_CAP) {
   for (const ch of rawChats) {
     if (!ch || typeof ch.id !== 'string' || !ch.id) continue;
     const msgs = Array.isArray(ch.messages) ? ch.messages.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string').slice(-AI_MAX_MSGS) : [];
+    const cleanRun = sanitizeRunObj(ch.run);
     out.push({
       id: ch.id.slice(0, 40),
       title: String(ch.title || 'New Chat').trim().slice(0, 60) || 'New Chat',
@@ -3397,9 +3541,16 @@ function sanitizeAiChats(rawChats, cap = AI_CHATS_OWNER_CAP) {
       pinned: !!ch.pinned,
       archived: !!ch.archived,
       unread: !!ch.unread,
+      mode: ch.mode === 'code' ? 'code' : 'chat',
+      ...(ch.env === 'cloud' || ch.env === 'local' ? { env: ch.env } : {}),
+      ...(typeof ch.repo === 'string' && ch.repo ? { repo: ch.repo.slice(0, 120) } : {}),
+      ...(typeof ch.branch === 'string' && ch.branch ? { branch: ch.branch.slice(0, 80) } : {}),
+      ...(typeof ch.localFolderName === 'string' && ch.localFolderName ? { localFolderName: ch.localFolderName.slice(0, 80) } : {}),
+      ...(ch.ultracode ? { ultracode: true } : {}),
       model: resolveSapphireModel(ch.model).id,
       effort: resolveSapphireEffort(ch.effort).id,
       perm: resolveSapphirePerm(ch.perm).id,
+      ...(cleanRun ? { run: cleanRun } : {}),
       messages: msgs.map(m => ({
         role: m.role,
         text: m.text.slice(0, AI_MAX_REPLY_CHARS),
@@ -3409,12 +3560,25 @@ function sanitizeAiChats(rawChats, cap = AI_CHATS_OWNER_CAP) {
         ...(typeof m.effort === 'string' && m.effort ? { effort: resolveSapphireEffort(m.effort).id } : {}),
         ...(typeof m.perm === 'string' && m.perm ? { perm: resolveSapphirePerm(m.perm).id } : {}),
         ...(m.stopped ? { stopped: true } : {}),
+        ...(m.ultracode ? { ultracode: true } : {}),
+        ...(Array.isArray(m.steps) && m.steps.length ? { steps: sanitizeStepList(m.steps) } : {}),
+        ...(Array.isArray(m.swarm) && m.swarm.length ? { swarm: sanitizeSwarmList(m.swarm) } : {}),
+        ...(m.question ? { question: sanitizeQuestionObj(m.question) } : {}),
+        ...(Array.isArray(m.commits) && m.commits.length ? { commits: sanitizeCommits(m.commits) } : {}),
       })),
     });
     if (out.length >= maxCap) break;
   }
   out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   return out;
+}
+
+function publicAiChats(chats) {
+  return (Array.isArray(chats) ? chats : []).map(ch => {
+    if (!ch || !ch.run || !ch.run.continuation) return ch;
+    const { continuation: _drop, ...safeRun } = ch.run;
+    return { ...ch, run: safeRun };
+  });
 }
 
 async function readAiStateDocs(env, name) {
@@ -3470,11 +3634,658 @@ function sanitizeInfUsersMap(raw) {
   return out;
 }
 
-async function aiRoute(env, b, ctx = null) {
+// ---------------- GitHub Applications Linking & Cloud Repo Helpers ----------------
+const aiGithubPath = name => `${AI_GITHUB_PREFIX}${name}`;
+const aiGhStatePath = nonce => `${AI_GH_STATE_PREFIX}${nonce}`;
+
+function githubApiBase(env) {
+  return (env && env.TEST_TOKENS === '1' && typeof env.GITHUB_API_URL === 'string' && env.GITHUB_API_URL.trim())
+    ? env.GITHUB_API_URL.trim().replace(/\/+$/, '')
+    : 'https://api.github.com';
+}
+
+function githubWebBase(env) {
+  return (env && env.TEST_TOKENS === '1' && typeof env.GITHUB_WEB_URL === 'string' && env.GITHUB_WEB_URL.trim())
+    ? env.GITHUB_WEB_URL.trim().replace(/\/+$/, '')
+    : 'https://github.com';
+}
+
+function normalizeRelRepoPath(raw) {
+  const clean = String(raw || '').replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '').replace(/\/{2,}/g, '/').trim();
+  if (!clean || clean.includes('\0') || clean.startsWith('/')) return '';
+  const segs = clean.split('/');
+  if (segs.some(s => !s || s === '.' || s === '..')) return '';
+  return segs.join('/');
+}
+
+function sanitizeRepoList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const r of raw) {
+    const s = String(r || '').trim();
+    if (!VALID_GH_REPO.test(s) || seen.has(s)) continue;
+    seen.add(s);
+    out.push(s);
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
+function sanitizeReposCache(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const r of raw) {
+    if (!r || typeof r.fullName !== 'string') continue;
+    const fullName = r.fullName.trim();
+    if (!VALID_GH_REPO.test(fullName) || seen.has(fullName)) continue;
+    seen.add(fullName);
+    out.push({
+      fullName,
+      name: String(r.name || fullName.split('/')[1] || fullName).slice(0, 100),
+      owner: String(r.owner || fullName.split('/')[0] || '').slice(0, 60),
+      private: !!r.private,
+      defaultBranch: String(r.defaultBranch || 'main').slice(0, 80),
+    });
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+function publicGithubStatus(env, ghData) {
+  const connected = !!(ghData && ghData.connected && typeof ghData.token === 'string' && ghData.token.trim());
+  return {
+    ok: true,
+    connected,
+    login: connected ? String(ghData.login || '') : '',
+    name: connected ? String(ghData.name || ghData.login || '') : '',
+    avatarUrl: connected ? String(ghData.avatarUrl || '') : '',
+    authMethod: connected ? String(ghData.authMethod || 'pat') : '',
+    scopeMode: connected && ghData.scopeMode === 'selected' ? 'selected' : 'all',
+    selectedRepos: connected ? sanitizeRepoList(ghData.selectedRepos) : [],
+    repos: connected ? sanitizeReposCache(ghData.reposCache) : [],
+    oauthEnabled: !!(env && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
+  };
+}
+
+function assertGithubRepoAllowed(ghData, repo) {
+  if (!ghData || !ghData.connected || !ghData.token) {
+    fail(403, 'Connect your GitHub account in Settings > Applications first.');
+  }
+  const clean = String(repo || '').trim();
+  if (!VALID_GH_REPO.test(clean)) fail(400, 'Choose a valid GitHub repository.');
+  if (ghData.scopeMode === 'selected') {
+    const allowed = sanitizeRepoList(ghData.selectedRepos);
+    if (!allowed.includes(clean)) {
+      fail(403, `Frixion does not have access to "${clean}". Enable it in Settings > Applications.`);
+    }
+  }
+  return clean;
+}
+
+function utf8ToBase64(str) {
+  const bytes = new TextEncoder().encode(String(str || ''));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(bin);
+}
+
+function base64ToUtf8(b64) {
+  const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+async function ghFetch(env, token, relUrl, init = {}) {
+  const base = githubApiBase(env);
+  const r = await fetch(`${base}${relUrl}`, {
+    ...init,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${token}`,
+      'User-Agent': 'Frixion-SapphireCode',
+      ...(init.headers || {}),
+    },
+    signal: AbortSignal.timeout(20000),
+  });
+  return r;
+}
+
+async function fetchGithubUserAndRepos(env, token) {
+  const ur = await ghFetch(env, token, '/user');
+  if (ur.status === 401 || ur.status === 403) fail(401, 'GitHub token is invalid or missing permissions.');
+  if (!ur.ok) fail(502, 'Could not reach GitHub right now.');
+  const uJson = await ur.json().catch(() => null);
+  if (!uJson || !uJson.login) fail(502, 'Invalid GitHub account response.');
+
+  const rr = await ghFetch(env, token, '/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member');
+  const rList = rr.ok ? await rr.json().catch(() => []) : [];
+  const reposCache = sanitizeReposCache((Array.isArray(rList) ? rList : []).map(r => ({
+    fullName: r && r.full_name,
+    name: r && r.name,
+    owner: r && r.owner && r.owner.login,
+    private: !!(r && r.private),
+    defaultBranch: (r && r.default_branch) || 'main',
+  })));
+  return {
+    login: String(uJson.login).slice(0, 80),
+    name: String(uJson.name || uJson.login).slice(0, 100),
+    avatarUrl: String(uJson.avatar_url || '').slice(0, 300),
+    reposCache,
+  };
+}
+
+async function ghListTree(env, token, repo, branch) {
+  const b = String(branch || 'main').trim() || 'main';
+  const r = await ghFetch(env, token, `/repos/${repo}/git/trees/${encodeURIComponent(b)}?recursive=1`);
+  if (r.ok) {
+    const j = await r.json().catch(() => ({}));
+    const raw = Array.isArray(j.tree) ? j.tree : [];
+    const skipRe = /^(?:\.git|node_modules|dist|build|\.next|\.cache)\/|\.(?:png|jpe?g|gif|webp|ico|mp4|mp3|wav|ogg|woff2?|ttf|wasm|glb|zip|exe|apk|pdf|exe)$/i;
+    const files = [];
+    for (const item of raw) {
+      if (!item || item.type !== 'blob' || typeof item.path !== 'string') continue;
+      if (skipRe.test(item.path)) continue;
+      files.push(item.path);
+      if (files.length >= 250) break;
+    }
+    return files;
+  }
+  const cr = await ghFetch(env, token, `/repos/${repo}/contents?ref=${encodeURIComponent(b)}`);
+  if (!cr.ok) return [];
+  const items = await cr.json().catch(() => []);
+  return Array.isArray(items) ? items.filter(x => x && x.type === 'file' && x.path).map(x => String(x.path)).slice(0, 250) : [];
+}
+
+async function ghReadFile(env, token, repo, branch, rawPath) {
+  const filePath = normalizeRelRepoPath(rawPath);
+  if (!filePath) return { path: rawPath, error: 'Invalid path' };
+  const encPath = filePath.split('/').map(encodeURIComponent).join('/');
+  const b = String(branch || 'main').trim() || 'main';
+  const r = await ghFetch(env, token, `/repos/${repo}/contents/${encPath}?ref=${encodeURIComponent(b)}`);
+  if (r.status === 404) return { path: filePath, error: 'File not found' };
+  if (!r.ok) return { path: filePath, error: `GitHub returned ${r.status}` };
+  const j = await r.json().catch(() => null);
+  if (!j || Array.isArray(j)) return { path: filePath, error: 'Path is a directory' };
+  let text = '';
+  if (typeof j.content === 'string') {
+    try { text = base64ToUtf8(j.content); } catch (_) { text = ''; }
+  }
+  return { path: filePath, content: text.slice(0, 80000), sha: String(j.sha || '') };
+}
+
+async function ghWriteFile(env, token, repo, branch, rawPath, content, commitMessage) {
+  const filePath = normalizeRelRepoPath(rawPath);
+  if (!filePath) throw new Fail(400, `Invalid file path: ${rawPath}`);
+  const encPath = filePath.split('/').map(encodeURIComponent).join('/');
+  const b = String(branch || 'main').trim() || 'main';
+  let sha = '';
+  const cur = await ghFetch(env, token, `/repos/${repo}/contents/${encPath}?ref=${encodeURIComponent(b)}`);
+  if (cur.ok) {
+    const cj = await cur.json().catch(() => null);
+    if (cj && !Array.isArray(cj) && cj.sha) sha = String(cj.sha);
+  }
+  const msg = String(commitMessage || `Update ${filePath} via Sapphire Code`).slice(0, 140);
+  const put = await ghFetch(env, token, `/repos/${repo}/contents/${encPath}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: msg,
+      content: utf8ToBase64(content),
+      branch: b,
+      ...(sha ? { sha } : {}),
+    }),
+  });
+  if (!put.ok) {
+    const errJ = await put.json().catch(() => ({}));
+    throw new Fail(502, `GitHub could not save ${filePath}: ${(errJ && errJ.message) || put.status}`);
+  }
+  const pj = await put.json().catch(() => ({}));
+  return {
+    path: filePath,
+    sha: String((pj.commit && pj.commit.sha) || (pj.content && pj.content.sha) || ''),
+    url: String((pj.commit && pj.commit.html_url) || (pj.content && pj.content.html_url) || ''),
+    message: msg,
+  };
+}
+
+async function ghDeleteFile(env, token, repo, branch, rawPath, commitMessage) {
+  const filePath = normalizeRelRepoPath(rawPath);
+  if (!filePath) throw new Fail(400, `Invalid file path: ${rawPath}`);
+  const encPath = filePath.split('/').map(encodeURIComponent).join('/');
+  const b = String(branch || 'main').trim() || 'main';
+  const cur = await ghFetch(env, token, `/repos/${repo}/contents/${encPath}?ref=${encodeURIComponent(b)}`);
+  if (!cur.ok) return { path: filePath, deleted: true };
+  const cj = await cur.json().catch(() => null);
+  const sha = cj && cj.sha ? String(cj.sha) : '';
+  if (!sha) return { path: filePath, deleted: true };
+  const msg = String(commitMessage || `Delete ${filePath} via Sapphire Code`).slice(0, 140);
+  const del = await ghFetch(env, token, `/repos/${repo}/contents/${encPath}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: msg, sha, branch: b }),
+  });
+  if (!del.ok) {
+    const errJ = await del.json().catch(() => ({}));
+    throw new Fail(502, `GitHub could not delete ${filePath}: ${(errJ && errJ.message) || del.status}`);
+  }
+  const dj = await del.json().catch(() => ({}));
+  return {
+    path: filePath,
+    deleted: true,
+    sha: String((dj.commit && dj.commit.sha) || ''),
+    url: String((dj.commit && dj.commit.html_url) || ''),
+    message: msg,
+  };
+}
+
+async function githubRoute(env, b, ctx = null) {
   const me = await caller(env, b && b.token);
+  const action = String((b && b.action) || 'status');
+  const ghPath = aiGithubPath(me.name);
+  const [prof, ghDoc] = await fsGetMany(env, [`users/${me.name}`, ghPath]);
+  const u = mine(prof, me);
+  if (bannedNow(u)) fail(403, 'Account is suspended.');
+
+  if (action === 'status') {
+    return publicGithubStatus(env, ghDoc && ghDoc.data);
+  }
+
+  if (action === 'connect_pat') {
+    const pat = String((b && b.pat) || '').trim();
+    if (pat.length < 8 || pat.length > 300) fail(400, 'Paste a valid GitHub Personal Access Token.');
+    const info = await fetchGithubUserAndRepos(env, pat);
+    for (let i = 0; i < 4; i++) {
+      const [curDoc] = i === 0 ? [ghDoc] : await fsGetMany(env, [ghPath]);
+      const prev = curDoc && curDoc.data ? curDoc.data : {};
+      const nextData = {
+        connected: true,
+        token: pat,
+        authMethod: 'pat',
+        login: info.login,
+        name: info.name,
+        avatarUrl: info.avatarUrl,
+        scopeMode: prev.login === info.login && prev.scopeMode === 'selected' ? 'selected' : 'all',
+        selectedRepos: prev.login === info.login ? sanitizeRepoList(prev.selectedRepos) : [],
+        reposCache: info.reposCache,
+        updatedAt: Date.now(),
+      };
+      const done = await fsCommit(env, [setDocWrite(env, ghPath, nextData, curDoc ? { updateTime: curDoc.updateTime } : { exists: false })]);
+      if (done) return publicGithubStatus(env, nextData);
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'oauth_start') {
+    if (!env || !env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
+      fail(400, 'GitHub OAuth is not configured on this server; paste a GitHub Personal Access Token instead.');
+    }
+    const nonce = [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
+    const origin = (ctx && ctx.request) ? new URL(ctx.request.url).origin : 'https://frixionbeta.pages.dev';
+    const done = await fsCommit(env, [setDocWrite(env, aiGhStatePath(nonce), { name: me.name, origin, exp: Date.now() + 600000 }, { exists: false })]);
+    if (!done) fail(502, 'Could not start GitHub sign-in.');
+    const redirectUri = `${origin}/api/admin/github/callback`;
+    const authUrl = `${githubWebBase(env)}/login/oauth/authorize?client_id=${encodeURIComponent(env.GITHUB_CLIENT_ID)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent('repo read:user')}&state=${encodeURIComponent(nonce)}`;
+    return { ok: true, url: authUrl };
+  }
+
+  if (action === 'refresh_repos') {
+    const cur = ghDoc && ghDoc.data;
+    if (!cur || !cur.connected || !cur.token) fail(400, 'GitHub is not connected yet.');
+    const info = await fetchGithubUserAndRepos(env, cur.token);
+    for (let i = 0; i < 4; i++) {
+      const [curDoc] = i === 0 ? [ghDoc] : await fsGetMany(env, [ghPath]);
+      const data = curDoc && curDoc.data ? curDoc.data : {};
+      const nextData = { ...data, login: info.login, name: info.name, avatarUrl: info.avatarUrl, reposCache: info.reposCache, updatedAt: Date.now() };
+      const done = await fsCommit(env, [setDocWrite(env, ghPath, nextData, curDoc ? { updateTime: curDoc.updateTime } : { exists: false })]);
+      if (done) return publicGithubStatus(env, nextData);
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'save_repos') {
+    const scopeMode = b && b.scopeMode === 'selected' ? 'selected' : 'all';
+    const selectedRepos = sanitizeRepoList(b && b.selectedRepos);
+    for (let i = 0; i < 4; i++) {
+      const [curDoc] = i === 0 ? [ghDoc] : await fsGetMany(env, [ghPath]);
+      const data = curDoc && curDoc.data;
+      if (!data || !data.connected || !data.token) fail(400, 'Connect your GitHub account first.');
+      const nextData = { ...data, scopeMode, selectedRepos, updatedAt: Date.now() };
+      const done = await fsCommit(env, [setDocWrite(env, ghPath, nextData, { updateTime: curDoc.updateTime })]);
+      if (done) return publicGithubStatus(env, nextData);
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'branches') {
+    const cur = ghDoc && ghDoc.data;
+    const repo = assertGithubRepoAllowed(cur, b && b.repo);
+    const br = await ghFetch(env, cur.token, `/repos/${repo}/branches?per_page=50`);
+    if (!br.ok) fail(502, `Could not load branches for ${repo}.`);
+    const list = await br.json().catch(() => []);
+    return {
+      ok: true,
+      repo,
+      branches: (Array.isArray(list) ? list : []).map(x => String((x && x.name) || '')).filter(Boolean),
+    };
+  }
+
+  if (action === 'disconnect') {
+    for (let i = 0; i < 4; i++) {
+      const [curDoc] = i === 0 ? [ghDoc] : await fsGetMany(env, [ghPath]);
+      if (!curDoc) return publicGithubStatus(env, null);
+      const nextData = { connected: false, token: '', selectedRepos: [], reposCache: [], updatedAt: Date.now() };
+      const done = await fsCommit(env, [setDocWrite(env, ghPath, nextData, { updateTime: curDoc.updateTime })]);
+      if (done) return publicGithubStatus(env, null);
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  fail(400, 'Unknown GitHub action.');
+}
+
+async function githubOAuthCallback(env, request) {
+  const html = (title, bodyHtml, ok = false) => new Response(
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:system-ui,sans-serif;background:#11131a;color:#eef1f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}div{max-width:420px;padding:24px;border-radius:14px;background:#1b1e28;border:1px solid rgba(255,255,255,.12);text-align:center}</style></head><body><div>${bodyHtml}<script>try{if(window.opener){window.opener.postMessage({type:'frixion-github-linked',ok:${ok}},'*');setTimeout(function(){window.close();},600);}}catch(_){}</script></div></body></html>`,
+    { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+  );
+  try {
+    const u = new URL(request.url);
+    const code = u.searchParams.get('code') || '';
+    const stateNonce = u.searchParams.get('state') || '';
+    if (!code || !/^[a-f0-9]{16,64}$/i.test(stateNonce)) {
+      return html('GitHub Link Failed', '<h2>GitHub link cancelled or invalid.</h2><p>You can close this window.</p>');
+    }
+    const [stDoc] = await fsGetMany(env, [aiGhStatePath(stateNonce)]);
+    const st = stDoc && stDoc.data;
+    if (!st || !st.name || Number(st.exp) < Date.now()) {
+      return html('Session Expired', '<h2>This GitHub sign-in link expired.</h2><p>Close this window and try again from Settings &gt; Applications.</p>');
+    }
+    const tr = await fetch(`${githubWebBase(env)}/login/oauth/access_token`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code }),
+    });
+    const tj = await tr.json().catch(() => null);
+    const token = tj && typeof tj.access_token === 'string' ? tj.access_token.trim() : '';
+    if (!token) return html('GitHub Error', '<h2>GitHub did not return a token.</h2><p>You can close this window.</p>');
+    const info = await fetchGithubUserAndRepos(env, token);
+    const ghPath = aiGithubPath(st.name);
+    for (let i = 0; i < 4; i++) {
+      const [curDoc] = await fsGetMany(env, [ghPath]);
+      const prev = curDoc && curDoc.data ? curDoc.data : {};
+      const nextData = {
+        connected: true,
+        token,
+        authMethod: 'oauth',
+        login: info.login,
+        name: info.name,
+        avatarUrl: info.avatarUrl,
+        scopeMode: prev.login === info.login && prev.scopeMode === 'selected' ? 'selected' : 'all',
+        selectedRepos: prev.login === info.login ? sanitizeRepoList(prev.selectedRepos) : [],
+        reposCache: info.reposCache,
+        updatedAt: Date.now(),
+      };
+      const done = await fsCommit(env, [
+        setDocWrite(env, ghPath, nextData, curDoc ? { updateTime: curDoc.updateTime } : { exists: false }),
+        setDocWrite(env, aiGhStatePath(stateNonce), { used: true, exp: 0 }, { updateTime: stDoc.updateTime }),
+      ]);
+      if (done) break;
+    }
+    return html('GitHub Connected', `<h2>Connected to @${info.login}</h2><p>Frixion now has access to your GitHub account. This window will close automatically.</p>`, true);
+  } catch (err) {
+    return html('GitHub Error', `<h2>Could not finish linking GitHub</h2><p>${String((err && err.message) || 'Unknown error')}</p>`);
+  }
+}
+
+// ---------------- 24/7 Background State Mutation & Code / ULTRACODE Engine ----------------
+async function mutateAiState(env, name, today, fn, opts = {}) {
+  const includeUsage = opts.includeUsage !== false;
+  const includeProf = opts.includeProf !== false;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const paths = [aiChatsPath(name)];
+    if (includeUsage) paths.push(aiUsagePath(name), AI_INF_TOKENS_PATH);
+    if (includeProf) paths.push(`users/${name}`);
+    const docs = await fsGetMany(env, paths);
+    let idx = 0;
+    const cDoc = docs[idx++];
+    const uDoc = includeUsage ? docs[idx++] : null;
+    const infDoc = includeUsage ? docs[idx++] : null;
+    const pDoc = includeProf ? docs[idx++] : null;
+
+    const uData = pDoc && pDoc.data ? pDoc.data : {};
+    const qNow = aiLimitsOf(uData, hasInfTokens(infDoc, name));
+    const prevUsed = uDoc && uDoc.data && uDoc.data.day === today ? Math.max(0, Number(uDoc.data.used) || 0) : 0;
+    const prevAllTime = Math.max(0, Number(uDoc && uDoc.data && uDoc.data.totalAllTime) || 0);
+    const chats = sanitizeAiChats(cDoc && cDoc.data && cDoc.data.chats, AI_CHATS_OWNER_CAP);
+
+    const out = await fn({ uData, qNow, prevUsed, prevAllTime, chats, uDoc, cDoc, pDoc });
+    if (!out || out.abort) return out;
+
+    const writes = [];
+    if (out.chats) {
+      writes.push(setDocWrite(env, aiChatsPath(name), { chats: out.chats, at: new Date() }, cDoc ? { updateTime: cDoc.updateTime } : { exists: false }));
+    }
+    if (includeUsage && Number.isFinite(out.usageDelta) && out.usageDelta > 0) {
+      const d = Math.floor(out.usageDelta);
+      const nextUsed = qNow.unlimitedTokens ? (prevUsed + d) : Math.min(qNow.dailyTokens, prevUsed + d);
+      writes.push(setDocWrite(env, aiUsagePath(name), {
+        day: today,
+        used: nextUsed,
+        totalAllTime: prevAllTime + d,
+        tier: qNow.tier,
+        at: new Date(),
+      }, uDoc ? { updateTime: uDoc.updateTime } : { exists: false }));
+      out.nextUsed = nextUsed;
+    } else {
+      out.nextUsed = prevUsed;
+    }
+
+    if (!writes.length) return { ...out, ok: true, qNow };
+    const committed = await fsCommit(env, writes);
+    if (committed) return { ...out, ok: true, qNow };
+  }
+  return null;
+}
+
+function randHex(bytes = 3) {
+  return [...crypto.getRandomValues(new Uint8Array(bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+async function signContinueToken(env, name, chatId, runId) {
+  const secret = String((env && (env.FIREBASE_SERVICE_ACCOUNT || env.SUPABASE_SECRET_KEY || env.FIRESTORE_BEARER)) || 'sapphire-bg');
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret.slice(0, 128)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${name}:${chatId}:${runId}`));
+  return [...new Uint8Array(sig)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function buildSapphireCodeSystemPrompt({ modelCfg, effortCfg, permCfg, needTitle, envType, repo, branch, localFolderName, fileTree, ultracodeRole }) {
+  const treePreview = (Array.isArray(fileTree) && fileTree.length)
+    ? fileTree.slice(0, 160).join('\n')
+    : '(No files listed yet — inspect or ask if needed)';
+  const envLine = envType === 'cloud'
+    ? `Workspace Environment: Cloud SSH / GitHub repository "${repo}" on branch "${branch || 'main'}".`
+    : `Workspace Environment: Local PC folder "${localFolderName || 'workspace'}".`;
+  const permRule = permCfg.id === 'manual'
+    ? 'Permission Mode is MANUAL: whenever you have file edits ready in "changes", use action "write_files" — Sapphire will pause and ask the user for explicit approval before applying those edits.'
+    : permCfg.id === 'turbo'
+      ? 'Permission Mode is TURBO: execute safe reads and edits immediately without pausing to ask unnecessary questions.'
+      : 'Permission Mode is AUTO: make clear edits directly, and only use "ask_question" when requirements are genuinely ambiguous or destructive.';
+
+  return [
+    `You are ${modelCfg.name} in Sapphire Code mode inside Frixion (SapphireAI / FrixionAI).`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. NEVER mention MiniMax, M3.1, Nemotron, Kimi, Moonshot, NVIDIA, NIM, OpenRouter, Groq, Gemini, Cerebras, OpenAI, GPT, Claude, Anthropic, Llama, Qwen, DeepSeek, or Mistral.`,
+    FRIXION_KNOWLEDGE,
+    envLine,
+    ultracodeRole ? `Swarm Role: You are running inside an ULTRACODE multi-model swarm as "${ultracodeRole}". Focus sharply on your assigned responsibility.` : '',
+    effortCfg.hint,
+    permRule,
+    'Workspace files:\n' + treePreview,
+    [
+      'CRITICAL RESPONSE PROTOCOL: Reply ONLY with one valid JSON object matching:',
+      '{',
+      needTitle ? '  "title": "Concise 3-5 word session title",' : '',
+      '  "steps": [{"title": "Short imperative step", "status": "done|in_progress|pending"}],',
+      '  "action": "read_files | write_files | ask_question | done",',
+      '  "files": ["relative/path.js"],',
+      '  "changes": [{"path": "relative/path.js", "op": "upsert|delete", "content": "COMPLETE file text for upsert"}],',
+      '  "commitMessage": "Short commit message when writing files",',
+      '  "question": {"prompt": "Question text", "options": [{"label": "Choice 1", "desc": "Short reason"}, {"label": "Choice 2", "desc": "Short reason"}], "allowCustom": true},',
+      '  "tasks": [{"role": "Builder 1", "focus": "Exact file/module assignment"}],',
+      '  "message": "Clear markdown explanation or final summary for the user"',
+      '}',
+      'Rules:',
+      '- Use "read_files" (up to 6 paths) before editing unfamiliar files.',
+      '- Use "ask_question" (with 2-4 crisp options) when clarification improves the implementation or when asked a question.',
+      '- Use "write_files" with complete updated file contents inside "changes".',
+      '- Use "done" once changes are applied/verified or for pure analysis answers, with all checklist steps marked "done".',
+    ].filter(Boolean).join('\n'),
+  ].filter(Boolean).join('\n\n');
+}
+
+function parseCodeAgentTurn(rawText) {
+  let clean = String(rawText || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '').trim();
+  const tryJson = s => {
+    try {
+      const v = JSON.parse(s);
+      return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+    } catch (_) { return null; }
+  };
+  let parsed = tryJson(clean);
+  if (!parsed) {
+    const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(clean);
+    if (fenced) parsed = tryJson(fenced[1].trim());
+  }
+  if (!parsed) {
+    const firstBrace = clean.indexOf('{');
+    const lastBrace = clean.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      parsed = tryJson(clean.slice(firstBrace, lastBrace + 1));
+    }
+  }
+  if (!parsed) {
+    return {
+      action: 'done',
+      steps: [],
+      files: [],
+      changes: [],
+      tasks: [],
+      question: null,
+      message: clean || 'Completed.',
+    };
+  }
+  const action = ['read_files', 'write_files', 'ask_question', 'done'].includes(parsed.action) ? parsed.action : 'done';
+  const files = Array.isArray(parsed.files) ? parsed.files.map(normalizeRelRepoPath).filter(Boolean).slice(0, 8) : [];
+  const changes = sanitizeCodeChanges(parsed.changes);
+  const steps = sanitizeStepList(parsed.steps);
+  const question = sanitizeQuestionObj(parsed.question);
+  const tasks = Array.isArray(parsed.tasks) ? parsed.tasks.slice(0, 4).filter(t => t && typeof t === 'object') : [];
+  const title = typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.replace(/["'`*_#]/g, '').trim().slice(0, 60) : '';
+  const commitMessage = typeof parsed.commitMessage === 'string' && parsed.commitMessage.trim() ? parsed.commitMessage.trim().slice(0, 140) : '';
+  const message = typeof parsed.message === 'string' ? parsed.message.trim() : '';
+  return { title, action, files, changes, steps, question, tasks, commitMessage, message };
+}
+
+async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts = {}, externalSignal = null) {
+  const opened = await openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts, externalSignal);
+  try {
+    const cType = String(opened.response.headers.get('content-type') || '');
+    let text = '';
+    let upstreamTokens = 0;
+    if (!opened.response.body || /application\/json/i.test(cType)) {
+      const j = await opened.response.json().catch(() => null);
+      const parsed = opened.candidate.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j);
+      text = parsed.text || '';
+      upstreamTokens = parsed.totalTokens || 0;
+    } else {
+      const reader = opened.response.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        if (externalSignal && externalSignal.aborted) break;
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop() || '';
+        for (const ln of lines) {
+          const t = ln.trim();
+          if (!t.startsWith('data:')) continue;
+          const payload = t.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          let j;
+          try { j = JSON.parse(payload); } catch (_) { continue; }
+          if (opened.candidate.kind === 'gemini') {
+            const cand = j && Array.isArray(j.candidates) && j.candidates[0];
+            const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+            text += parts.map(p => (p && typeof p.text === 'string' ? p.text : '')).join('');
+            const um = j && j.usageMetadata;
+            const uTot = um && (Number(um.totalTokenCount) || ((Number(um.promptTokenCount) || 0) + (Number(um.candidatesTokenCount) || 0)));
+            if (Number.isFinite(uTot) && uTot > 0) upstreamTokens = Math.ceil(uTot);
+          } else {
+            const ch = j && Array.isArray(j.choices) && j.choices[0];
+            if (ch && ch.delta && typeof ch.delta.content === 'string') text += ch.delta.content;
+            const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
+            if (Number.isFinite(uTot) && uTot > 0) upstreamTokens = Math.ceil(uTot);
+          }
+        }
+      }
+    }
+    const cleanReply = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '').trim().slice(0, AI_MAX_REPLY_CHARS);
+    const estTokens = Math.max(1, Math.ceil((opened.inputChars + cleanReply.length) / 4));
+    const reportedTokens = upstreamTokens ? (env && env.TEST_TOKENS === '1' ? upstreamTokens : Math.max(estTokens, upstreamTokens - (opened.sysPromptTokensEst || 0))) : 0;
+    const elapsedMs = Date.now() - opened.startedAt;
+    return {
+      reply: cleanReply,
+      tokensUsed: reportedTokens || estTokens,
+      elapsedMs,
+      slow: elapsedMs >= opened.slowThresholdMs,
+    };
+  } finally {
+    opened.abortLink.cleanup();
+  }
+}
+
+function buildUltracodeRoster(accountTier) {
+  const highModel = (accountTier && accountTier !== 'standard') ? 'sapphire-4.6-ultra' : 'sapphire-3.1-flash';
+  return [
+    { id: 'architect', role: 'Architect', modelId: highModel, modelName: resolveSapphireModel(highModel).name, status: 'working', note: 'Planning architecture' },
+    { id: 'builder-1', role: 'Builder 1', modelId: 'sapphire-3.1-flash', modelName: resolveSapphireModel('sapphire-3.1-flash').name, status: 'pending', note: 'Queued' },
+    { id: 'builder-2', role: 'Builder 2', modelId: 'sapphire-2.8-flash-lite', modelName: resolveSapphireModel('sapphire-2.8-flash-lite').name, status: 'pending', note: 'Queued' },
+    { id: 'reviewer', role: 'Reviewer', modelId: highModel, modelName: resolveSapphireModel(highModel).name, status: 'pending', note: 'Queued' },
+  ];
+}
+
+function markStoppedSteps(steps) {
+  return (Array.isArray(steps) ? steps : []).map(s => (s.status === 'in_progress' ? { ...s, status: 'failed' } : s));
+}
+
+function finishSteps(steps) {
+  return (Array.isArray(steps) ? steps : []).map(s => (s.status === 'done' ? s : { ...s, status: 'done' }));
+}
+
+async function aiRoute(env, b, ctx = null) {
   const action = String((b && b.action) || 'status');
   const today = aiLocalDay();
   const cfg = aiConfiguredSummary(env);
+  const waitUntilFn = ctx && typeof ctx.waitUntil === 'function' ? ctx.waitUntil : null;
+
+  let me;
+  if (action === 'continue_bg') {
+    const reqSig = ctx && ctx.request ? String(ctx.request.headers.get('X-Sapphire-Continue') || '') : '';
+    const bgName = String((b && b.name) || '');
+    const bgChatId = String((b && b.chatId) || '');
+    const bgRunId = String((b && b.runId) || '');
+    const expectedSig = await signContinueToken(env, bgName, bgChatId, bgRunId);
+    if (!reqSig || reqSig !== expectedSig) fail(403, 'Forbidden continuation.');
+    me = { name: bgName, uid: '' };
+  } else {
+    me = await caller(env, b && b.token);
+  }
 
   if (action === 'inf_list') {
     const { prof, infDoc, needsSql } = await readAiStateDocs(env, me.name);
@@ -3511,12 +4322,15 @@ async function aiRoute(env, b, ctx = null) {
     fail(409, 'Frixion is busy. Try again.');
   }
 
-  if (action === 'status') {
+  if (action === 'status' || action === 'poll') {
     const { prof, usageDoc, chatsDoc, infDoc, needsSql } = await readAiStateDocs(env, me.name);
     const u = mine(prof, me);
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
     const used = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
-    const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
+    const rawChats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
+    const chats = publicAiChats(rawChats);
+    const reqCid = typeof (b && b.chatId) === 'string' ? b.chatId.trim() : '';
+    const focusChat = reqCid ? (chats.find(c => c.id === reqCid) || null) : null;
     return {
       ok: true,
       configured: cfg.configured,
@@ -3524,9 +4338,891 @@ async function aiRoute(env, b, ctx = null) {
       needsSql,
       quota: buildAiQuota(qInfo, used),
       limits: buildAiLimits(qInfo),
-      ...publicSapphireCatalog(),
+      ...(action === 'status' ? publicSapphireCatalog() : {}),
+      chat: focusChat,
       chats,
     };
+  }
+
+  if (action === 'stop') {
+    const cid = String((b && b.chatId) || '').trim().slice(0, 40);
+    if (!cid) fail(400, 'Missing chat id.');
+    const runKey = `${me.name}:${cid}`;
+    const memRun = ACTIVE_RUNS.get(runKey);
+    const memPartial = (memRun && (!b.runId || memRun.runId === b.runId) && typeof memRun.getPartial === 'function')
+      ? String(memRun.getPartial() || '').trim()
+      : '';
+    const memTokens = (memRun && (!b.runId || memRun.runId === b.runId) && typeof memRun.getTokens === 'function')
+      ? Math.max(0, Number(memRun.getTokens()) || 0)
+      : 0;
+    if (memRun && (!b.runId || memRun.runId === b.runId)) {
+      memRun.stopped = true;
+      try { memRun.controller.abort(); } catch (_) {}
+    }
+    const res = await mutateAiState(env, me.name, today, ({ chats }) => {
+      const target = chats.find(c => c.id === cid);
+      if (!target) return { chats };
+      const r = target.run;
+      const isStopping = r && (!b.runId || r.id === b.runId) && ['running', 'waiting_question', 'waiting_approval', 'waiting_local'].includes(r.status);
+      if (!isStopping) return { chats, stoppedChat: target };
+      const partial = memPartial || String((r && r.partialText) || '').trim();
+      const usedTok = memTokens || (r && r.tokensUsed) || undefined;
+      const lastMsg = target.messages[target.messages.length - 1];
+      const alreadyHasStopReply = lastMsg && lastMsg.role === 'assistant' && lastMsg.stopped && (Date.now() - (lastMsg.at || 0) < 10000);
+      const nextMsgs = alreadyHasStopReply
+        ? target.messages
+        : [...target.messages, {
+            role: 'assistant',
+            text: partial || 'Stopped generating.',
+            at: Date.now(),
+            tokens: usedTok,
+            model: r.model || target.model,
+            effort: r.effort || target.effort,
+            perm: r.perm || target.perm,
+            stopped: true,
+            ...(r.steps && r.steps.length ? { steps: markStoppedSteps(r.steps) } : {}),
+            ...(r.swarm && r.swarm.length ? { swarm: r.swarm } : {}),
+            ...(r.ultracode ? { ultracode: true } : {}),
+          }].slice(-AI_MAX_MSGS);
+      const nextChat = {
+        ...target,
+        updatedAt: Date.now(),
+        run: { ...r, status: 'stopped', stopRequested: true, steps: markStoppedSteps(r.steps), updatedAt: Date.now(), pendingQuestion: null, pendingApproval: null, clientTool: null },
+        messages: nextMsgs,
+      };
+      return { chats: [nextChat, ...chats.filter(c => c.id !== cid)], stoppedChat: nextChat };
+    });
+    if (!res) fail(409, 'Frixion is busy. Try again.');
+    const safeChats = publicAiChats(res.chats);
+    return {
+      ok: true,
+      chat: res.stoppedChat ? publicAiChats([res.stoppedChat])[0] : null,
+      chats: safeChats,
+      quota: buildAiQuota(res.qNow, res.nextUsed),
+      limits: buildAiLimits(res.qNow),
+    };
+  }
+
+  // Helper for Chat mode streaming + 24/7 background execution
+  async function executeChatRun({ chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, emit, bgAbort, isStreamClosed, markCancelledWait }) {
+    let opened;
+    try {
+      opened = await openSapphireUpstreamStream(env, historyMsgs, qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore)), {
+        systemPrompt: buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg),
+        modelCfg, effortCfg, permCfg, temperature: effortCfg.temp,
+      }, bgAbort.signal);
+    } catch (err) {
+      await mutateAiState(env, me.name, today, ({ chats }) => {
+        const cur = chats.find(c => c.id === chatId);
+        if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+        const errMsg = {
+          role: 'assistant',
+          text: (err && err.message) || 'Could not reach an AI model right now.',
+          at: Date.now(),
+          model: modelCfg.id,
+          effort: effortCfg.id,
+          perm: permCfg.id,
+        };
+        const updated = {
+          ...cur,
+          updatedAt: Date.now(),
+          run: { ...cur.run, status: 'error', error: errMsg.text, updatedAt: Date.now() },
+          messages: [...cur.messages, errMsg].slice(-AI_MAX_MSGS),
+        };
+        return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
+      });
+      throw err;
+    }
+
+    const mult = Number(modelCfg.tokenMultiplier) || 1;
+    const estInputBase = Math.max(1, Math.ceil(opened.inputChars / 4));
+    const maxAllowed = qInfo.unlimitedTokens ? Infinity : Math.max(0, qInfo.dailyTokens - usedBefore);
+    const billedInput = Math.min(maxAllowed, Math.max(1, Math.ceil(estInputBase * mult)));
+
+    let committedDelta = 0;
+    let queuedTargetDelta = 0;
+    let lastPersistAt = Date.now();
+    let rawOutputChars = 0;
+    let upstreamTotalTokens = 0;
+    let fullVisibleReply = '';
+    let hitQuotaCap = false;
+    let finalTitle = initialTitle;
+    let dbChain = Promise.resolve();
+    const filter = createSapphireStreamFilter(needTitle);
+
+    const computeLiveBilled = () => {
+      const estNow = estInputBase + Math.ceil(rawOutputChars / 4);
+      const reportedBase = upstreamTotalTokens > 0
+        ? (env && env.TEST_TOKENS === '1' ? upstreamTotalTokens : Math.max(estNow, upstreamTotalTokens - (opened.sysPromptTokensEst || 0)))
+        : 0;
+      const base = reportedBase || estNow;
+      return Math.min(maxAllowed, Math.max(billedInput, Math.ceil(base * mult)));
+    };
+    const activeEntry = ACTIVE_RUNS.get(`${me.name}:${chatId}`);
+    if (activeEntry && activeEntry.runId === runId) {
+      activeEntry.getPartial = () => fullVisibleReply;
+      activeEntry.getTokens = computeLiveBilled;
+    }
+
+    const isStopped = () => {
+      const m = ACTIVE_RUNS.get(`${me.name}:${chatId}`);
+      return bgAbort.signal.aborted || !!(m && m.runId === runId && m.stopped);
+    };
+
+    const initUsage = await commitAiUsageOnly(env, me.name, today, billedInput, qInfo.tier);
+    if (initUsage) { committedDelta += billedInput; queuedTargetDelta = committedDelta; }
+
+    const checkpointBoth = (forceChat = false) => {
+      if (isStopped()) return;
+      const live = computeLiveBilled();
+      const pending = live - queuedTargetDelta;
+      const due = Date.now() - lastPersistAt >= 1200;
+      if ((pending >= 160 && due) || (forceChat && due)) {
+        queuedTargetDelta += Math.max(0, pending);
+        lastPersistAt = Date.now();
+        const snapText = fullVisibleReply;
+        const snapTitle = finalTitle;
+        dbChain = dbChain.then(async () => {
+          const r = await mutateAiState(env, me.name, today, ({ chats }) => {
+            const cur = chats.find(c => c.id === chatId);
+            if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested || cur.run.status !== 'running') return { abort: true };
+            const updated = {
+              ...cur,
+              ...(needTitle && snapTitle ? { title: snapTitle } : {}),
+              run: { ...cur.run, partialText: snapText, tokensUsed: live, updatedAt: Date.now() },
+            };
+            return { chats: [updated, ...chats.filter(c => c.id !== chatId)], usageDelta: Math.max(0, pending) };
+          });
+          if (r && r.ok) committedDelta += Math.max(0, pending);
+        }).catch(() => {});
+      }
+    };
+
+    try {
+      const cType = String(opened.response.headers.get('content-type') || '');
+      let lastUsageEmitAt = 0;
+      if (!opened.response.body || /application\/json/i.test(cType)) {
+        const j = await opened.response.json().catch(() => null);
+        const parsed = opened.candidate.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j);
+        if (parsed.totalTokens) upstreamTotalTokens = parsed.totalTokens;
+        rawOutputChars += (parsed.text || '').length;
+        const f = filter.push(parsed.text || '', true);
+        if (f.text) fullVisibleReply += f.text;
+        if (needTitle && f.title) finalTitle = f.title;
+        if ((f.text || f.title) && !isStreamClosed()) {
+          const live = computeLiveBilled();
+          emit('delta', { text: f.text, ...(needTitle && f.title ? { title: f.title } : {}), tokensUsed: live, quota: buildAiQuota(qInfo, usedBefore + live) });
+        }
+      } else {
+        const upReader = opened.response.body.getReader();
+        const dec = new TextDecoder();
+        let lineBuf = '';
+        let prevTitle = '';
+        const processPayload = rawData => {
+          if (!rawData || rawData === '[DONE]') return false;
+          let j;
+          try { j = JSON.parse(rawData); } catch (_) { return false; }
+          let dContent = '';
+          let rContent = '';
+          if (opened.candidate.kind === 'gemini') {
+            const cand = j && Array.isArray(j.candidates) && j.candidates[0];
+            const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+            dContent = parts.map(p => (p && typeof p.text === 'string' ? p.text : '')).join('');
+            const um = j && j.usageMetadata;
+            const uTot = um && (Number(um.totalTokenCount) || ((Number(um.promptTokenCount) || 0) + (Number(um.candidatesTokenCount) || 0)));
+            if (Number.isFinite(uTot) && uTot > 0) upstreamTotalTokens = Math.ceil(uTot);
+          } else {
+            const ch = j && Array.isArray(j.choices) && j.choices[0];
+            dContent = (ch && ch.delta && typeof ch.delta.content === 'string') ? ch.delta.content : '';
+            rContent = (ch && ch.delta && typeof ch.delta.reasoning_content === 'string') ? ch.delta.reasoning_content : '';
+            const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
+            if (Number.isFinite(uTot) && uTot > 0) upstreamTotalTokens = Math.ceil(uTot);
+          }
+
+          if (dContent || rContent) {
+            rawOutputChars += dContent.length + rContent.length;
+            const f = dContent ? filter.push(dContent, false) : { text: '', title: filter.getTitle() };
+            if (f.text) fullVisibleReply += f.text;
+            if (needTitle && f.title) finalTitle = f.title;
+            const titleChanged = !!(needTitle && f.title && f.title !== prevTitle);
+            if (titleChanged) prevTitle = f.title;
+
+            const live = computeLiveBilled();
+            const liveQuota = buildAiQuota(qInfo, usedBefore + live);
+            if (!isStreamClosed()) {
+              if (f.text || titleChanged) {
+                emit('delta', { text: f.text, ...(titleChanged ? { title: f.title } : {}), tokensUsed: live, quota: liveQuota });
+                lastUsageEmitAt = Date.now();
+              } else if (Date.now() - lastUsageEmitAt >= 150) {
+                emit('usage', { tokensUsed: live, quota: liveQuota });
+                lastUsageEmitAt = Date.now();
+              }
+            }
+            checkpointBoth(isStreamClosed());
+            if (!qInfo.unlimitedTokens && live >= maxAllowed) { hitQuotaCap = true; return true; }
+          } else if (upstreamTotalTokens > 0 && !isStreamClosed()) {
+            const live = computeLiveBilled();
+            emit('usage', { tokensUsed: live, quota: buildAiQuota(qInfo, usedBefore + live) });
+          }
+          return false;
+        };
+
+        while (!isStopped() && !hitQuotaCap) {
+          const { value, done } = await upReader.read();
+          if (done) break;
+          lineBuf += dec.decode(value, { stream: true });
+          const lines = lineBuf.split(/\r?\n/);
+          lineBuf = lines.pop() || '';
+          for (const ln of lines) {
+            const trimmed = ln.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const payloadStr = trimmed.slice(5).trim();
+            if (payloadStr === '[DONE]') { lineBuf = ''; break; }
+            if (processPayload(payloadStr)) { upReader.cancel().catch(() => {}); break; }
+          }
+        }
+        if (!isStopped() && lineBuf.trim().startsWith('data:')) {
+          processPayload(lineBuf.trim().slice(5).trim());
+        }
+      }
+    } finally {
+      await dbChain.catch(() => {});
+      opened.abortLink.cleanup();
+    }
+
+    const fl = filter.push('', true);
+    if (fl.text) fullVisibleReply += fl.text;
+    if (needTitle && fl.title) finalTitle = fl.title;
+    const cleanReply = fullVisibleReply.trim().slice(0, AI_MAX_REPLY_CHARS);
+    const finalBilled = computeLiveBilled();
+    const remDelta = Math.max(0, finalBilled - committedDelta);
+    const elapsedMs = Date.now() - opened.startedAt;
+    const stoppedNow = isStopped();
+
+    const finalOut = await mutateAiState(env, me.name, today, ({ chats }) => {
+      const cur = chats.find(c => c.id === chatId);
+      if (!cur) return { usageDelta: remDelta };
+      if (cur.run && cur.run.stopRequested && cur.run.id === runId) {
+        return { usageDelta: remDelta, chats, wasStopped: true, updatedChat: cur };
+      }
+      if (stoppedNow && !cleanReply) {
+        const stoppedChat = {
+          ...cur,
+          run: { ...(cur.run || { id: runId }), status: 'stopped', stopRequested: true, updatedAt: Date.now() },
+        };
+        return { usageDelta: remDelta, chats: [stoppedChat, ...chats.filter(c => c.id !== chatId)], wasStopped: true, updatedChat: stoppedChat };
+      }
+      const assistantEntry = {
+        role: 'assistant',
+        text: cleanReply || 'Stopped before a response arrived.',
+        at: Date.now(),
+        tokens: finalBilled,
+        model: modelCfg.id,
+        effort: effortCfg.id,
+        perm: permCfg.id,
+        ...(stoppedNow ? { stopped: true } : {}),
+      };
+      const updatedChat = {
+        ...cur,
+        title: needTitle ? finalTitle : cur.title,
+        unread: isStreamClosed(),
+        updatedAt: assistantEntry.at,
+        run: {
+          id: runId,
+          status: stoppedNow ? 'stopped' : 'done',
+          startedAt: (cur.run && cur.run.startedAt) || Date.now(),
+          updatedAt: assistantEntry.at,
+          model: modelCfg.id,
+          effort: effortCfg.id,
+          perm: permCfg.id,
+          mode: 'chat',
+          tokensUsed: finalBilled,
+        },
+        messages: [...cur.messages, assistantEntry].slice(-AI_MAX_MSGS),
+      };
+      return { usageDelta: remDelta, chats: [updatedChat, ...chats.filter(c => c.id !== chatId)], updatedChat };
+    });
+
+    if (markCancelledWait) markCancelledWait();
+    if (!finalOut || finalOut.wasStopped) return null;
+    const safeChats = publicAiChats(finalOut.chats);
+    const safeChat = finalOut.updatedChat ? publicAiChats([finalOut.updatedChat])[0] : null;
+    return {
+      ok: true,
+      configured: cfg.configured,
+      chatId,
+      runId,
+      chat: safeChat,
+      reply: cleanReply,
+      tokensUsed: finalBilled,
+      latencyMs: elapsedMs,
+      slow: elapsedMs >= opened.slowThresholdMs,
+      quota: buildAiQuota(finalOut.qNow, finalOut.nextUsed),
+      limits: buildAiLimits(finalOut.qNow),
+      chats: safeChats,
+      truncatedByQuota: hitQuotaCap,
+    };
+  }
+
+  // Helper for Code + ULTRACODE background agentic loop
+  async function executeCodeRun({ chatId, runId, envType, repo, branch, localFolderName, ultracode, initialTree, initialHistory, initialSteps, initialSwarm, initialCommits, modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed, reqUrl, approvedNow = false }) {
+    const startWall = Date.now();
+    let totalBilled = 0;
+    let steps = sanitizeStepList(initialSteps);
+    let swarm = sanitizeSwarmList(initialSwarm);
+    let commits = sanitizeCommits(initialCommits);
+    let fileTree = Array.isArray(initialTree) ? initialTree.slice(0, 250) : [];
+    let history = Array.isArray(initialHistory) ? initialHistory.slice() : [];
+    let ghData = null;
+    const emitIfOpen = (ev, data) => { if (!isStreamClosed() && emit) emit(ev, data); };
+    const isStopped = async () => {
+      const m = ACTIVE_RUNS.get(`${me.name}:${chatId}`);
+      if (bgAbort.signal.aborted || (m && m.runId === runId && m.stopped)) return true;
+      return false;
+    };
+
+    if (envType === 'cloud') {
+      const [ghDoc] = await fsGetMany(env, [aiGithubPath(me.name)]);
+      ghData = ghDoc && ghDoc.data;
+      assertGithubRepoAllowed(ghData, repo);
+      if (!fileTree.length) {
+        fileTree = await ghListTree(env, ghData.token, repo, branch || 'main');
+      }
+    }
+
+    const pushProgress = async (nextRunPatch = {}) => {
+      await mutateAiState(env, me.name, today, ({ chats }) => {
+        const cur = chats.find(c => c.id === chatId);
+        if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+        const updated = {
+          ...cur,
+          updatedAt: Date.now(),
+          run: {
+            ...cur.run,
+            steps,
+            swarm,
+            commits,
+            tokensUsed: (cur.run.tokensUsed || 0) + (nextRunPatch.deltaTok || 0),
+            updatedAt: Date.now(),
+            ...nextRunPatch,
+          },
+        };
+        if (nextRunPatch.deltaTok) delete updated.run.deltaTok;
+        return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
+      });
+    };
+
+    const runOneModel = async (mCfg, roleName, extraMsg, histOverride) => {
+      const [uDocNow, infDocNow, pDocNow] = await fsGetMany(env, [aiUsagePath(me.name), AI_INF_TOKENS_PATH, `users/${me.name}`]);
+      const uNow = pDocNow && pDocNow.data ? pDocNow.data : {};
+      const qNow = aiLimitsOf(uNow, hasInfTokens(infDocNow, me.name));
+      const usedNow = uDocNow && uDocNow.data && uDocNow.data.day === today ? Math.max(0, Number(uDocNow.data.used) || 0) : 0;
+      const maxAllowedNow = qNow.unlimitedTokens ? Infinity : Math.max(0, qNow.dailyTokens - usedNow);
+      if (!qNow.unlimitedTokens && usedNow >= qNow.dailyTokens) {
+        throw new Fail(429, 'Daily SapphireAI token budget reached during Code run.');
+      }
+      const sysPrompt = buildSapphireCodeSystemPrompt({
+        modelCfg: mCfg,
+        effortCfg,
+        permCfg,
+        needTitle: false,
+        envType,
+        repo,
+        branch,
+        localFolderName,
+        fileTree,
+        ultracodeRole: roleName,
+      });
+      const sendMsgs = extraMsg ? [...(histOverride || history), { role: 'user', text: extraMsg }] : (histOverride || history);
+      const maxTok = qNow.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(256, maxAllowedNow));
+      const res = await callSapphireUpstreamWithAbort(env, sendMsgs, maxTok, {
+        systemPrompt: sysPrompt, modelCfg: mCfg, effortCfg, permCfg, temperature: Math.min(0.55, effortCfg.temp),
+      }, bgAbort.signal);
+      const mult = Number(mCfg.tokenMultiplier) || 1;
+      const billed = Math.min(maxAllowedNow, Math.max(1, Math.ceil(res.tokensUsed * mult)));
+      totalBilled += billed;
+      const usageRes = await commitAiUsageOnly(env, me.name, today, billed, qNow.tier);
+      const curQuota = buildAiQuota(qNow, usageRes ? usageRes.used : usedNow + billed);
+      emitIfOpen('usage', { tokensUsed: totalBilled, quota: curQuota });
+      return { raw: res.reply, billed, quota: curQuota };
+    };
+
+    const applyOrPauseWrites = async (changes, commitMsg, summaryMsg) => {
+      if (permCfg.id === 'manual' && !approvedNow) {
+        const pendingApproval = {
+          title: 'Apply Code Changes',
+          summary: summaryMsg || `Sapphire wants to apply ${changes.length} file change(s). Approve?`,
+          changes,
+          commitMessage: commitMsg || 'Update via Sapphire Code',
+        };
+        const pauseRes = await mutateAiState(env, me.name, today, ({ chats }) => {
+          const cur = chats.find(c => c.id === chatId);
+          if (!cur || !cur.run || cur.run.stopRequested) return { abort: true };
+          const msgObj = {
+            role: 'assistant',
+            text: pendingApproval.summary,
+            at: Date.now(),
+            tokens: totalBilled || cur.run.tokensUsed || undefined,
+            model: modelCfg.id,
+            effort: effortCfg.id,
+            perm: permCfg.id,
+            steps,
+            ...(swarm.length ? { swarm } : {}),
+            ...(ultracode ? { ultracode: true } : {}),
+          };
+          const updated = {
+            ...cur,
+            updatedAt: Date.now(),
+            run: {
+              ...cur.run,
+              status: 'waiting_approval',
+              pendingApproval,
+              steps,
+              swarm,
+              commits,
+              updatedAt: Date.now(),
+            },
+            messages: [...cur.messages, msgObj].slice(-AI_MAX_MSGS),
+          };
+          return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+        });
+        const safeChat = pauseRes && pauseRes.updated ? publicAiChats([pauseRes.updated])[0] : null;
+        emitIfOpen('approval', { chatId, pendingApproval, steps, swarm, chat: safeChat });
+        return { ok: true, paused: true, chatId, chat: safeChat, chats: pauseRes ? publicAiChats(pauseRes.chats) : [] };
+      }
+
+      if (envType === 'local') {
+        const clientTool = { type: 'write_files', changes, commitMessage: commitMsg || 'Apply local changes' };
+        const pauseRes = await mutateAiState(env, me.name, today, ({ chats }) => {
+          const cur = chats.find(c => c.id === chatId);
+          if (!cur || !cur.run || cur.run.stopRequested) return { abort: true };
+          const updated = {
+            ...cur,
+            updatedAt: Date.now(),
+            run: {
+              ...cur.run,
+              status: 'waiting_local',
+              clientTool,
+              pendingApproval: null,
+              steps,
+              swarm,
+              updatedAt: Date.now(),
+              continuation: { fileTree, history },
+            },
+          };
+          return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+        });
+        const safeChat = pauseRes && pauseRes.updated ? publicAiChats([pauseRes.updated])[0] : null;
+        emitIfOpen('client_tool', { chatId, runId, clientTool, steps, swarm, chat: safeChat });
+        return { ok: true, paused: true, chatId, chat: safeChat, chats: pauseRes ? publicAiChats(pauseRes.chats) : [] };
+      }
+
+      // Cloud GitHub commits
+      const newCommits = [];
+      for (const ch of changes) {
+        if (await isStopped()) return { stopped: true };
+        const cm = ch.op === 'delete'
+          ? await ghDeleteFile(env, ghData.token, repo, branch || 'main', ch.path, commitMsg)
+          : await ghWriteFile(env, ghData.token, repo, branch || 'main', ch.path, ch.content, commitMsg);
+        newCommits.push(cm);
+      }
+      commits = [...commits, ...newCommits];
+      return { paused: false, newCommits };
+    };
+
+    const finishCode = async (finalMessage, nextSteps, nextCommits) => {
+      const doneSteps = finishSteps(nextSteps);
+      const cleanTxt = String(finalMessage || 'Completed Code task.').trim().slice(0, AI_MAX_REPLY_CHARS);
+      const fin = await mutateAiState(env, me.name, today, ({ chats }) => {
+        const cur = chats.find(c => c.id === chatId);
+        if (!cur || (cur.run && cur.run.stopRequested && cur.run.id === runId)) return { abort: true };
+        const msgObj = {
+          role: 'assistant',
+          text: cleanTxt,
+          at: Date.now(),
+          tokens: totalBilled || (cur.run && cur.run.tokensUsed) || undefined,
+          model: modelCfg.id,
+          effort: effortCfg.id,
+          perm: permCfg.id,
+          steps: doneSteps,
+          ...(swarm.length ? { swarm } : {}),
+          ...(nextCommits.length ? { commits: nextCommits } : {}),
+          ...(ultracode ? { ultracode: true } : {}),
+        };
+        const updated = {
+          ...cur,
+          unread: isStreamClosed(),
+          updatedAt: Date.now(),
+          run: {
+            id: runId,
+            status: 'done',
+            startedAt: (cur.run && cur.run.startedAt) || Date.now(),
+            updatedAt: Date.now(),
+            model: modelCfg.id,
+            effort: effortCfg.id,
+            perm: permCfg.id,
+            mode: 'code',
+            env: envType,
+            ...(repo ? { repo } : {}),
+            ...(branch ? { branch } : {}),
+            ...(ultracode ? { ultracode: true } : {}),
+            tokensUsed: msgObj.tokens || 0,
+            steps: doneSteps,
+            swarm,
+            commits: nextCommits,
+          },
+          messages: [...cur.messages, msgObj].slice(-AI_MAX_MSGS),
+        };
+        return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+      });
+      if (!fin) return null;
+      const safeChat = fin.updated ? publicAiChats([fin.updated])[0] : null;
+      const safeChats = publicAiChats(fin.chats);
+      return {
+        ok: true,
+        configured: cfg.configured,
+        chatId,
+        runId,
+        chat: safeChat,
+        reply: cleanTxt,
+        tokensUsed: totalBilled,
+        steps: doneSteps,
+        swarm,
+        commits: nextCommits,
+        quota: buildAiQuota(fin.qNow, fin.nextUsed),
+        limits: buildAiLimits(fin.qNow),
+        chats: safeChats,
+      };
+    };
+
+    try {
+      if (ultracode && !approvedNow) {
+        if (!swarm.length) swarm = buildUltracodeRoster(qInfo.accountTier);
+        steps = [
+          { title: 'Architect scans workspace & shards work', status: 'in_progress' },
+          { title: 'Swarm builders implement changes in parallel', status: 'pending' },
+          { title: 'Reviewer merges & verifies updates', status: 'pending' },
+        ];
+        emitIfOpen('steps', { steps });
+        emitIfOpen('swarm', { swarm });
+        await pushProgress();
+
+        // Phase 1: Architect
+        const archCfg = resolveSapphireModel(swarm[0].modelId);
+        const archTurnRaw = await runOneModel(archCfg, 'Architect', 'Produce the ULTRACODE plan, checklist steps, any 2 parallel builder tasks, or directly provide changes/ask_question.');
+        if (await isStopped()) return null;
+        const archTurn = parseCodeAgentTurn(archTurnRaw.raw);
+        if (archTurn.steps.length) steps = archTurn.steps;
+        if (archTurn.action === 'ask_question' && archTurn.question) {
+          swarm = swarm.map((w, idx) => idx === 0 ? { ...w, status: 'done', note: 'Asked question' } : w);
+          emitIfOpen('swarm', { swarm });
+          const qPause = await mutateAiState(env, me.name, today, ({ chats }) => {
+            const cur = chats.find(c => c.id === chatId);
+            if (!cur || !cur.run || cur.run.stopRequested) return { abort: true };
+            const msgObj = {
+              role: 'assistant', text: archTurn.message || archTurn.question.prompt, at: Date.now(),
+              tokens: totalBilled, model: archCfg.id, effort: effortCfg.id, perm: permCfg.id,
+              steps, swarm, ultracode: true, question: archTurn.question,
+            };
+            const updated = {
+              ...cur, updatedAt: Date.now(),
+              run: { ...cur.run, status: 'waiting_question', pendingQuestion: archTurn.question, steps, swarm, tokensUsed: totalBilled, updatedAt: Date.now() },
+              messages: [...cur.messages, msgObj].slice(-AI_MAX_MSGS),
+            };
+            return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+          });
+          const safeChat = qPause && qPause.updated ? publicAiChats([qPause.updated])[0] : null;
+          emitIfOpen('question', { chatId, question: archTurn.question, steps, swarm, chat: safeChat });
+          return { ok: true, chatId, chat: safeChat, chats: qPause ? publicAiChats(qPause.chats) : [], waitingQuestion: archTurn.question };
+        }
+
+        // Gather initial files if Architect requested any (Cloud only in swarm init)
+        let extraCtx = '';
+        if (envType === 'cloud' && archTurn.action === 'read_files' && archTurn.files.length) {
+          const readRes = await Promise.all(archTurn.files.slice(0, 6).map(fp => ghReadFile(env, ghData.token, repo, branch || 'main', fp)));
+          extraCtx = '\nFetched files:\n' + readRes.map(x => `--- ${x.path} ---\n${x.error ? ('ERROR: ' + x.error) : x.content}`).join('\n');
+        }
+
+        // Phase 2: Parallel Builders (Builder 1 + Builder 2 simultaneously!)
+        swarm = swarm.map((w, idx) => idx === 0
+          ? { ...w, status: 'done', note: 'Sharded work' }
+          : (idx === 1 || idx === 2 ? { ...w, status: 'working', note: 'Writing code' } : w));
+        steps = steps.map((s, i) => i === 0 ? { ...s, status: 'done' } : (i === 1 ? { ...s, status: 'in_progress' } : s));
+        emitIfOpen('steps', { steps });
+        emitIfOpen('swarm', { swarm });
+        await pushProgress();
+
+        const b1Cfg = resolveSapphireModel(swarm[1].modelId);
+        const b2Cfg = resolveSapphireModel(swarm[2].modelId);
+        const t1Focus = (archTurn.tasks[0] && archTurn.tasks[0].focus) || 'Implement primary code changes cleanly.';
+        const t2Focus = (archTurn.tasks[1] && archTurn.tasks[1].focus) || 'Add complementary utilities, error guards, or tests/docs cleanly.';
+
+        const [b1Res, b2Res] = await Promise.all([
+          runOneModel(b1Cfg, 'Builder 1', `Architect summary: ${archTurn.message}\nAssigned focus: ${t1Focus}${extraCtx}`),
+          runOneModel(b2Cfg, 'Builder 2', `Architect summary: ${archTurn.message}\nAssigned focus: ${t2Focus}${extraCtx}`),
+        ]);
+        if (await isStopped()) return null;
+
+        const b1Turn = parseCodeAgentTurn(b1Res.raw);
+        const b2Turn = parseCodeAgentTurn(b2Res.raw);
+        swarm = swarm.map((w, idx) => {
+          if (idx === 1) return { ...w, status: 'done', note: `${b1Turn.changes.length} file(s)` };
+          if (idx === 2) return { ...w, status: 'done', note: `${b2Turn.changes.length} file(s)` };
+          if (idx === 3) return { ...w, status: 'working', note: 'Merging edits' };
+          return w;
+        });
+        steps = steps.map((s, i) => i <= 1 ? { ...s, status: 'done' } : { ...s, status: 'in_progress' });
+        emitIfOpen('steps', { steps });
+        emitIfOpen('swarm', { swarm });
+        await pushProgress();
+
+        // Phase 3: Reviewer merges parallel builder outputs
+        const revCfg = resolveSapphireModel(swarm[3].modelId);
+        const combinedChanges = new Map();
+        for (const ch of [...(archTurn.changes || []), ...(b1Turn.changes || []), ...(b2Turn.changes || [])]) {
+          combinedChanges.set(ch.path, ch);
+        }
+        const revPrompt = [
+          `Merge and review ULTRACODE swarm results:`,
+          `Builder 1 (${b1Cfg.name}) note: ${b1Turn.message} | changes: ${JSON.stringify(b1Turn.changes)}`,
+          `Builder 2 (${b2Cfg.name}) note: ${b2Turn.message} | changes: ${JSON.stringify(b2Turn.changes)}`,
+          `Return final unified JSON with action ("write_files" if any file edits apply, else "done"), merged changes, commitMessage, completed steps, and clear final message.`,
+        ].join('\n');
+        const revRes = await runOneModel(revCfg, 'Reviewer', revPrompt);
+        if (await isStopped()) return null;
+        const revTurn = parseCodeAgentTurn(revRes.raw);
+        const finalChanges = revTurn.changes.length ? revTurn.changes : [...combinedChanges.values()];
+        swarm = swarm.map((w, idx) => idx === 3 ? { ...w, status: 'done', note: `${finalChanges.length} merged` } : w);
+        emitIfOpen('swarm', { swarm });
+
+        if (finalChanges.length) {
+          const wr = await applyOrPauseWrites(finalChanges, revTurn.commitMessage || b1Turn.commitMessage || 'ULTRACODE swarm update', revTurn.message || 'ULTRACODE swarm prepared file updates.');
+          if (wr.paused || wr.stopped) return wr;
+        }
+        const summary = [revTurn.message, b1Turn.message, b2Turn.message].filter(Boolean)[0] || 'ULTRACODE swarm finished cleanly.';
+        return await finishCode(summary, revTurn.steps.length ? revTurn.steps : steps, commits);
+      }
+
+      // Standard single-agent iterative Code loop (or resuming right after Manual approval)
+      if (approvedNow) {
+        const [docNow] = await fsGetMany(env, [aiChatsPath(me.name)]);
+        const curChats = sanitizeAiChats(docNow && docNow.data && docNow.data.chats, AI_CHATS_OWNER_CAP);
+        const cur = curChats.find(c => c.id === chatId);
+        const pa = cur && cur.run && cur.run.pendingApproval;
+        if (pa && pa.changes && pa.changes.length) {
+          const wr = await applyOrPauseWrites(pa.changes, pa.commitMessage, pa.summary);
+          if (wr.paused || wr.stopped) return wr;
+          return await finishCode(`Applied ${pa.changes.length} approved change(s).`, steps, commits);
+        }
+      }
+
+      if (!steps.length) {
+        steps = [
+          { title: envType === 'cloud' ? `Scan ${repo}` : 'Scan local folder', status: 'in_progress' },
+          { title: 'Analyze & prepare edits', status: 'pending' },
+          { title: 'Apply & verify changes', status: 'pending' },
+        ];
+      }
+      emitIfOpen('steps', { steps });
+      await pushProgress();
+
+      for (let stepIdx = 0; stepIdx < 6; stepIdx++) {
+        if (await isStopped()) return null;
+        const modelTurn = await runOneModel(modelCfg, '', null);
+        if (await isStopped()) return null;
+        const turn = parseCodeAgentTurn(modelTurn.raw);
+        if (turn.steps.length) steps = turn.steps;
+        emitIfOpen('steps', { steps });
+        await pushProgress();
+
+        if (turn.action === 'ask_question' && turn.question) {
+          const qPause = await mutateAiState(env, me.name, today, ({ chats }) => {
+            const cur = chats.find(c => c.id === chatId);
+            if (!cur || !cur.run || cur.run.stopRequested) return { abort: true };
+            const msgObj = {
+              role: 'assistant',
+              text: turn.message || turn.question.prompt,
+              at: Date.now(),
+              tokens: totalBilled || undefined,
+              model: modelCfg.id, effort: effortCfg.id, perm: permCfg.id,
+              steps, question: turn.question,
+            };
+            const updated = {
+              ...cur,
+              ...(turn.title ? { title: turn.title } : {}),
+              updatedAt: Date.now(),
+              run: { ...cur.run, status: 'waiting_question', pendingQuestion: turn.question, steps, commits, updatedAt: Date.now(), continuation: { fileTree, history } },
+              messages: [...cur.messages, msgObj].slice(-AI_MAX_MSGS),
+            };
+            return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+          });
+          const safeChat = qPause && qPause.updated ? publicAiChats([qPause.updated])[0] : null;
+          emitIfOpen('question', { chatId, question: turn.question, steps, chat: safeChat });
+          return { ok: true, chatId, chat: safeChat, chats: qPause ? publicAiChats(qPause.chats) : [], waitingQuestion: turn.question };
+        }
+
+        if (turn.action === 'read_files' && turn.files.length) {
+          if (envType === 'local') {
+            const clientTool = { type: 'read_files', files: turn.files };
+            const pauseRes = await mutateAiState(env, me.name, today, ({ chats }) => {
+              const cur = chats.find(c => c.id === chatId);
+              if (!cur || !cur.run || cur.run.stopRequested) return { abort: true };
+              history = [...history, { role: 'assistant', text: JSON.stringify(turn) }];
+              const updated = {
+                ...cur,
+                updatedAt: Date.now(),
+                run: { ...cur.run, status: 'waiting_local', clientTool, steps, updatedAt: Date.now(), continuation: { fileTree, history } },
+              };
+              return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+            });
+            const safeChat = pauseRes && pauseRes.updated ? publicAiChats([pauseRes.updated])[0] : null;
+            emitIfOpen('client_tool', { chatId, runId, clientTool, steps, chat: safeChat });
+            return { ok: true, chatId, chat: safeChat, chats: pauseRes ? publicAiChats(pauseRes.chats) : [], clientTool };
+          }
+          const readRes = await Promise.all(turn.files.slice(0, 6).map(fp => ghReadFile(env, ghData.token, repo, branch || 'main', fp)));
+          const toolText = 'Read files result:\n' + readRes.map(x => `--- ${x.path} ---\n${x.error ? ('ERROR: ' + x.error) : x.content}`).join('\n');
+          history = [...history, { role: 'assistant', text: modelTurn.raw }, { role: 'user', text: toolText }];
+        } else if (turn.action === 'write_files' && turn.changes.length) {
+          const wr = await applyOrPauseWrites(turn.changes, turn.commitMessage, turn.message);
+          if (wr.paused || wr.stopped) return wr;
+          if (turn.message && (turn.steps.length && turn.steps.every(s => s.status === 'done'))) {
+            return await finishCode(turn.message, turn.steps, commits);
+          }
+          history = [...history, { role: 'assistant', text: modelTurn.raw }, { role: 'user', text: `Applied ${wr.newCommits.length} GitHub commit(s): ${wr.newCommits.map(c => c.path + ' (' + c.sha + ')').join(', ')}. Now return action "done" with final summary.` }];
+        } else {
+          return await finishCode(turn.message || 'Done.', turn.steps.length ? turn.steps : steps, commits);
+        }
+
+        // Self-chain across Cloudflare 35s slices for true 24/7 Cloud execution when browser is closed
+        if (envType === 'cloud' && isStreamClosed() && waitUntilFn && reqUrl && Date.now() - startWall > 35000 && stepIdx < 5) {
+          const contOk = await mutateAiState(env, me.name, today, ({ chats }) => {
+            const cur = chats.find(c => c.id === chatId);
+            if (!cur || !cur.run || cur.run.stopRequested) return { abort: true };
+            const updated = { ...cur, run: { ...cur.run, steps, commits, continuation: { fileTree, history }, updatedAt: Date.now() } };
+            return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
+          });
+          if (contOk) {
+            const sig = await signContinueToken(env, me.name, chatId, runId);
+            waitUntilFn(fetch(reqUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Sapphire-Continue': sig },
+              body: JSON.stringify({ action: 'continue_bg', name: me.name, chatId, runId }),
+            }).catch(() => {}));
+            return null;
+          }
+        }
+      }
+      return await finishCode('Finished Code execution steps.', steps, commits);
+    } catch (err) {
+      await mutateAiState(env, me.name, today, ({ chats }) => {
+        const cur = chats.find(c => c.id === chatId);
+        if (!cur || !cur.run || cur.run.stopRequested) return { abort: true };
+        const msg = (err && err.message) || 'Code run stopped with an error.';
+        const updated = {
+          ...cur,
+          updatedAt: Date.now(),
+          run: { ...cur.run, status: 'error', error: msg, steps: markStoppedSteps(steps), updatedAt: Date.now() },
+          messages: [...cur.messages, { role: 'assistant', text: msg, at: Date.now(), model: modelCfg.id, effort: effortCfg.id, perm: permCfg.id, steps: markStoppedSteps(steps) }].slice(-AI_MAX_MSGS),
+        };
+        return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
+      });
+      throw err;
+    }
+  }
+
+  // Launch helper shared by 'send', 'answer', 'code_tool_result', 'continue_bg'
+  async function launchStreamingOrBgRun(runnerFn, { wantStream, chatId, runId, initialStartPayload }) {
+    const runKey = `${me.name}:${chatId}`;
+    const prevRun = ACTIVE_RUNS.get(runKey);
+    if (prevRun && prevRun.runId !== runId) {
+      prevRun.stopped = true;
+      try { prevRun.controller.abort(); } catch (_) {}
+    }
+    const bgAbort = new AbortController();
+    ACTIVE_RUNS.set(runKey, { runId, controller: bgAbort, stopped: false });
+
+    const cleanupMap = () => {
+      const cur = ACTIVE_RUNS.get(runKey);
+      if (cur && cur.runId === runId) ACTIVE_RUNS.delete(runKey);
+    };
+
+    if (!wantStream) {
+      try {
+        return await runnerFn({ emit: () => {}, bgAbort, isStreamClosed: () => false });
+      } finally {
+        cleanupMap();
+      }
+    }
+
+    let streamClosed = false;
+    let finishResolve;
+    const bgPromise = new Promise(r => { finishResolve = r; });
+    if (waitUntilFn) waitUntilFn(bgPromise);
+
+    const enc = new TextEncoder();
+    const sseBody = new ReadableStream({
+      async start(controller) {
+        const emit = (ev, obj) => {
+          if (streamClosed) return;
+          try { controller.enqueue(enc.encode(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`)); } catch (_) {}
+        };
+        try {
+          if (initialStartPayload) emit('start', initialStartPayload);
+          const doneRes = await runnerFn({ emit, bgAbort, isStreamClosed: () => streamClosed });
+          if (!streamClosed) {
+            if (doneRes) emit('done', doneRes);
+            try { controller.close(); } catch (_) {}
+          }
+        } catch (err) {
+          if (!streamClosed) {
+            emit('error', { error: (err && err.message) || 'Stream interrupted.' });
+            try { controller.close(); } catch (_) {}
+          }
+        } finally {
+          cleanupMap();
+          finishResolve();
+        }
+      },
+      cancel() {
+        // IMPORTANT: User closing browser/Frixion cancels the HTTP stream, NOT the AI job!
+        streamClosed = true;
+        if (waitUntilFn) waitUntilFn(bgPromise);
+      },
+    });
+
+    return new Response(sseBody, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-store', ...CORS },
+    });
+  }
+
+  if (action === 'continue_bg') {
+    const cid = String((b && b.chatId) || '').trim();
+    const runId = String((b && b.runId) || '').trim();
+    const { prof, usageDoc, chatsDoc, infDoc } = await readAiStateDocs(env, me.name);
+    const u = prof && prof.data ? prof.data : {};
+    const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
+    const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
+    const ch = chats.find(c => c.id === cid);
+    if (!ch || !ch.run || ch.run.id !== runId || ch.run.status !== 'running' || ch.run.stopRequested) return { ok: true, skipped: true };
+    const cont = ch.run.continuation || {};
+    const bgAbort = new AbortController();
+    ACTIVE_RUNS.set(`${me.name}:${cid}`, { runId, controller: bgAbort, stopped: false });
+    try {
+      await executeCodeRun({
+        chatId: cid, runId,
+        envType: ch.env || 'cloud', repo: ch.repo || '', branch: ch.branch || 'main',
+        localFolderName: ch.localFolderName || '', ultracode: !!ch.ultracode,
+        initialTree: cont.fileTree || [], initialHistory: cont.history || ch.messages.map(m => ({ role: m.role, text: m.text })),
+        initialSteps: ch.run.steps || [], initialSwarm: ch.run.swarm || [], initialCommits: ch.run.commits || [],
+        modelCfg: resolveSapphireModel(ch.run.model), effortCfg: resolveSapphireEffort(ch.run.effort), permCfg: resolveSapphirePerm(ch.run.perm),
+        qInfo, emit: () => {}, bgAbort, isStreamClosed: () => true, reqUrl: ctx && ctx.request ? ctx.request.url : '',
+      });
+    } finally {
+      const m = ACTIVE_RUNS.get(`${me.name}:${cid}`);
+      if (m && m.runId === runId) ACTIVE_RUNS.delete(`${me.name}:${cid}`);
+    }
+    return { ok: true };
   }
 
   if (action === 'send') {
@@ -3551,20 +5247,28 @@ async function aiRoute(env, b, ctx = null) {
     const reqChatId = typeof b.chatId === 'string' && b.chatId.trim() ? b.chatId.trim().slice(0, 40) : '';
     const initialChats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
     const existingChat = reqChatId ? initialChats.find(c => c.id === reqChatId) : null;
+    const mode = (b && b.mode === 'code') || (existingChat && existingChat.mode === 'code') ? 'code' : 'chat';
+    const envType = mode === 'code' ? ((b && (b.env === 'local' || b.env === 'cloud')) ? b.env : ((existingChat && existingChat.env) || 'cloud')) : null;
+    const repo = mode === 'code' && envType === 'cloud' ? String((b && b.repo) || (existingChat && existingChat.repo) || '').trim() : '';
+    const branch = mode === 'code' && envType === 'cloud' ? String((b && b.branch) || (existingChat && existingChat.branch) || 'main').trim() : '';
+    const localFolderName = mode === 'code' && envType === 'local' ? String((b && b.localFolderName) || (existingChat && existingChat.localFolderName) || 'Local Folder').trim().slice(0, 80) : '';
+    const ultracode = mode === 'code' && !!(b && (b.ultracode === true || (b.ultracode !== false && existingChat && existingChat.ultracode)));
+
     const modelCfg = resolveSapphireModel(typeof b.model === 'string' && b.model.trim() ? b.model.trim() : (existingChat && existingChat.model));
     const effortCfg = resolveSapphireEffort(typeof b.effort === 'string' && b.effort.trim() ? b.effort.trim() : (existingChat && existingChat.effort));
     const permCfg = resolveSapphirePerm(typeof b.perm === 'string' && b.perm.trim() ? b.perm.trim() : (existingChat && existingChat.perm));
 
+    if (mode === 'code' && envType === 'cloud') {
+      const [ghDoc] = await fsGetMany(env, [aiGithubPath(me.name)]);
+      assertGithubRepoAllowed(ghDoc && ghDoc.data, repo);
+    }
+
     const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
     if ((modelCfg.premiumOnly || modelCfg.legacy) && qInfo.accountTier === 'standard') {
       fail(403, `${modelCfg.name} requires Frixion Premium.`, {
-        code: 'AI_MODEL_PREMIUM',
-        quota: buildAiQuota(qInfo, usedBefore),
-        limits: buildAiLimits(qInfo),
-        configured: cfg.configured,
+        code: 'AI_MODEL_PREMIUM', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured,
       });
     }
-
     if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
       const msg = qInfo.tier === 'owner'
         ? `You've used all ${AI_LIMIT_OWNER.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`
@@ -3575,7 +5279,6 @@ async function aiRoute(env, b, ctx = null) {
             : `You've used all ${AI_LIMIT_NORMAL.toLocaleString('en-US')} SapphireAI tokens for today. Upgrade to Frixion Premium for 5x more tokens (${AI_LIMIT_PREMIUM.toLocaleString('en-US')}/day) or wait until midnight ET.`;
       fail(429, msg, { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
     }
-
     if (!existingChat && initialChats.length >= qInfo.serverMaxChats) {
       const msg = qInfo.accountTier === 'standard'
         ? `You've reached the ${AI_CHATS_NORMAL} saved conversation limit. Delete an old chat or upgrade to Frixion Premium for up to ${AI_CHATS_PREMIUM}.`
@@ -3583,390 +5286,211 @@ async function aiRoute(env, b, ctx = null) {
       fail(409, msg, { code: 'AI_CHAT_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
     }
 
-    const chatId = existingChat ? existingChat.id : ('chat_' + Date.now().toString(36) + '_' + [...crypto.getRandomValues(new Uint8Array(3))].map(x => x.toString(16).padStart(2, '0')).join(''));
+    const chatId = existingChat ? existingChat.id : ('chat_' + Date.now().toString(36) + '_' + randHex(3));
+    const runId = 'run_' + Date.now().toString(36) + '_' + randHex(3);
+    const nowMs = Date.now();
     const priorMsgs = existingChat ? existingChat.messages.slice(-(AI_CONTEXT_MSGS - 1)) : [];
     const needTitle = !existingChat || !existingChat.messages.length || !existingChat.title || existingChat.title === 'New Chat';
-    const historyMsgs = [...priorMsgs.map(m => ({ role: m.role, text: m.text })), { role: 'user', text: prompt }];
-
-    const systemPrompt = buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg);
-    const maxTokens = qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore));
-    const wantStream = !!(b && b.stream === true);
-
-    if (wantStream) {
-      const reqSignal = ctx && ctx.request ? ctx.request.signal : null;
-      const opened = await openSapphireUpstreamStream(env, historyMsgs, maxTokens, { systemPrompt, modelCfg, effortCfg, permCfg, temperature: effortCfg.temp }, reqSignal);
-      const mult = Number(modelCfg.tokenMultiplier) || 1;
-      const estInputBase = Math.max(1, Math.ceil(opened.inputChars / 4));
-      const maxAllowed = qInfo.unlimitedTokens ? Infinity : Math.max(0, qInfo.dailyTokens - usedBefore);
-      const billedInput = Math.min(maxAllowed, Math.max(1, Math.ceil(estInputBase * mult)));
-
-      let committedDelta = 0;
-      let queuedTargetDelta = 0;
-      let lastPersistAt = Date.now();
-      let rawOutputChars = 0;
-      let upstreamTotalTokens = 0;
-      let fullVisibleReply = '';
-      let hitQuotaCap = false;
-      let cancelled = false;
-      let finalTitle = needTitle ? makeAiChatTitle(prompt) : existingChat.title;
-      let dbChain = Promise.resolve();
-      let finalizePromise = null;
-      const nowMs = Date.now();
-      const filter = createSapphireStreamFilter(needTitle);
-      const enc = new TextEncoder();
-      const waitUntilFn = ctx && typeof ctx.waitUntil === 'function' ? ctx.waitUntil : null;
-
-      const computeLiveBilled = () => {
-        const estNow = estInputBase + Math.ceil(rawOutputChars / 4);
-        const reportedBase = upstreamTotalTokens > 0
-          ? (env && env.TEST_TOKENS === '1' ? upstreamTotalTokens : Math.max(estNow, upstreamTotalTokens - (opened.sysPromptTokensEst || 0)))
-          : 0;
-        const base = reportedBase || estNow;
-        return Math.min(maxAllowed, Math.max(billedInput, Math.ceil(base * mult)));
-      };
-
-      const maybeCheckpoint = () => {
-        if (cancelled) return;
-        const live = computeLiveBilled();
-        const pending = live - queuedTargetDelta;
-        if (pending >= 160 && Date.now() - lastPersistAt >= 1200) {
-          queuedTargetDelta += pending;
-          lastPersistAt = Date.now();
-          dbChain = dbChain.then(async () => {
-            const res = await commitAiUsageOnly(env, me.name, today, pending, qInfo.tier);
-            if (res) committedDelta += pending;
-          }).catch(() => {});
-        }
-      };
-
-      const finalizeOnce = stopped => {
-        if (finalizePromise) return finalizePromise;
-        finalizePromise = (async () => {
-          await dbChain.catch(() => {});
-          opened.abortLink.cleanup();
-          const fl = filter.push('', true);
-          if (fl.text) fullVisibleReply += fl.text;
-          if (needTitle && fl.title) finalTitle = fl.title;
-
-          const cleanReply = fullVisibleReply.trim().slice(0, AI_MAX_REPLY_CHARS);
-          const finalBilled = computeLiveBilled();
-          const remDelta = Math.max(0, finalBilled - committedDelta);
-          const elapsedMs = Date.now() - opened.startedAt;
-
-          if (stopped && !cleanReply) {
-            if (remDelta > 0) await commitAiUsageOnly(env, me.name, today, remDelta, qInfo.tier);
-            return null;
-          }
-
-          const userEntry = { role: 'user', text: prompt, at: nowMs };
-          const assistantEntry = {
-            role: 'assistant',
-            text: cleanReply || 'Stopped before a response arrived.',
-            at: Date.now(),
-            tokens: finalBilled,
-            model: modelCfg.id,
-            effort: effortCfg.id,
-            perm: permCfg.id,
-            ...(stopped ? { stopped: true } : {}),
-          };
-
-          for (let attempt = 0; attempt < 4; attempt++) {
-            const [pNow, uNowDoc, cNowDoc, infNowDoc] = await fsGetMany(env, [`users/${me.name}`, aiUsagePath(me.name), aiChatsPath(me.name), AI_INF_TOKENS_PATH]);
-            const uNow = mine(pNow, me);
-            const qNow = aiLimitsOf(uNow, hasInfTokens(infNowDoc, me.name));
-            const prevUsed = uNowDoc && uNowDoc.data && uNowDoc.data.day === today ? Math.max(0, Number(uNowDoc.data.used) || 0) : 0;
-            const prevAllTime = Math.max(0, Number(uNowDoc && uNowDoc.data && uNowDoc.data.totalAllTime) || 0);
-            const nextUsed = qNow.unlimitedTokens ? (prevUsed + remDelta) : Math.min(qNow.dailyTokens, prevUsed + remDelta);
-            const curChats = sanitizeAiChats(cNowDoc && cNowDoc.data && cNowDoc.data.chats, AI_CHATS_OWNER_CAP);
-            const found = curChats.find(c => c.id === chatId);
-            if (!found && curChats.length >= qNow.serverMaxChats) break;
-            const updatedChat = found
-              ? {
-                  ...found,
-                  title: needTitle ? finalTitle : found.title,
-                  unread: false,
-                  model: modelCfg.id,
-                  effort: effortCfg.id,
-                  perm: permCfg.id,
-                  updatedAt: assistantEntry.at,
-                  messages: [...found.messages, userEntry, assistantEntry].slice(-AI_MAX_MSGS),
-                }
-              : {
-                  id: chatId,
-                  title: finalTitle,
-                  createdAt: nowMs,
-                  updatedAt: assistantEntry.at,
-                  pinned: false,
-                  archived: false,
-                  unread: false,
-                  model: modelCfg.id,
-                  effort: effortCfg.id,
-                  perm: permCfg.id,
-                  messages: [userEntry, assistantEntry],
-                };
-            const nextChats = [updatedChat, ...curChats.filter(c => c.id !== chatId)].slice(0, AI_CHATS_OWNER_CAP);
-            const done = await fsCommit(env, [
-              setDocWrite(env, aiUsagePath(me.name), {
-                day: today,
-                used: nextUsed,
-                totalAllTime: prevAllTime + remDelta,
-                tier: qNow.tier,
-                at: new Date(),
-              }, uNowDoc ? { updateTime: uNowDoc.updateTime } : { exists: false }),
-              setDocWrite(env, aiChatsPath(me.name), {
-                chats: nextChats,
-                at: new Date(),
-              }, cNowDoc ? { updateTime: cNowDoc.updateTime } : { exists: false }),
-            ]);
-            if (done) {
-              committedDelta += remDelta;
-              return {
-                ok: true,
-                configured: cfg.configured,
-                chatId: updatedChat.id,
-                chat: updatedChat,
-                reply: cleanReply,
-                tokensUsed: finalBilled,
-                latencyMs: elapsedMs,
-                slow: elapsedMs >= opened.slowThresholdMs,
-                quota: buildAiQuota(qNow, nextUsed),
-                limits: buildAiLimits(qNow),
-                chats: nextChats,
-                truncatedByQuota: hitQuotaCap,
-              };
-            }
-          }
-          return null;
-        })();
-        return finalizePromise;
-      };
-
-      const sseBody = new ReadableStream({
-        async start(controller) {
-          const emit = (ev, obj) => {
-            if (cancelled) return;
-            try { controller.enqueue(enc.encode(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`)); } catch (_) {}
-          };
-          try {
-            const initRes = await commitAiUsageOnly(env, me.name, today, billedInput, qInfo.tier);
-            if (initRes) { committedDelta += billedInput; queuedTargetDelta = committedDelta; }
-            emit('start', {
-              chatId,
-              title: needTitle ? 'New Chat' : existingChat.title,
-              tokensUsed: billedInput,
-              quota: buildAiQuota(qInfo, usedBefore + billedInput),
-            });
-
-            const cType = String(opened.response.headers.get('content-type') || '');
-            let lastUsageEmitAt = 0;
-            if (!opened.response.body || /application\/json/i.test(cType)) {
-              const j = await opened.response.json().catch(() => null);
-              const parsed = opened.candidate.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j);
-              if (parsed.totalTokens) upstreamTotalTokens = parsed.totalTokens;
-              rawOutputChars += (parsed.text || '').length;
-              const f = filter.push(parsed.text || '', true);
-              if (f.text) fullVisibleReply += f.text;
-              if (needTitle && f.title) finalTitle = f.title;
-              if (f.text || f.title) {
-                const live = computeLiveBilled();
-                emit('delta', {
-                  text: f.text,
-                  ...(needTitle && f.title ? { title: f.title } : {}),
-                  tokensUsed: live,
-                  quota: buildAiQuota(qInfo, usedBefore + live),
-                });
-              }
-            } else {
-              const upReader = opened.response.body.getReader();
-              const dec = new TextDecoder();
-              let lineBuf = '';
-              let prevTitle = '';
-              const processPayload = rawData => {
-                if (!rawData || rawData === '[DONE]') return false;
-                let j;
-                try { j = JSON.parse(rawData); } catch (_) { return false; }
-                let dContent = '';
-                let rContent = '';
-                if (opened.candidate.kind === 'gemini') {
-                  const cand = j && Array.isArray(j.candidates) && j.candidates[0];
-                  const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
-                  dContent = parts.map(p => (p && typeof p.text === 'string' ? p.text : '')).join('');
-                  const um = j && j.usageMetadata;
-                  const uTot = um && (Number(um.totalTokenCount) || ((Number(um.promptTokenCount) || 0) + (Number(um.candidatesTokenCount) || 0)));
-                  if (Number.isFinite(uTot) && uTot > 0) upstreamTotalTokens = Math.ceil(uTot);
-                } else {
-                  const ch = j && Array.isArray(j.choices) && j.choices[0];
-                  dContent = (ch && ch.delta && typeof ch.delta.content === 'string') ? ch.delta.content : '';
-                  rContent = (ch && ch.delta && typeof ch.delta.reasoning_content === 'string') ? ch.delta.reasoning_content : '';
-                  const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
-                  if (Number.isFinite(uTot) && uTot > 0) upstreamTotalTokens = Math.ceil(uTot);
-                }
-
-                if (dContent || rContent) {
-                  rawOutputChars += dContent.length + rContent.length;
-                  const f = dContent ? filter.push(dContent, false) : { text: '', title: filter.getTitle() };
-                  if (f.text) fullVisibleReply += f.text;
-                  if (needTitle && f.title) finalTitle = f.title;
-                  const titleChanged = !!(needTitle && f.title && f.title !== prevTitle);
-                  if (titleChanged) prevTitle = f.title;
-
-                  const live = computeLiveBilled();
-                  const liveQuota = buildAiQuota(qInfo, usedBefore + live);
-                  if (f.text || titleChanged) {
-                    emit('delta', {
-                      text: f.text,
-                      ...(titleChanged ? { title: f.title } : {}),
-                      tokensUsed: live,
-                      quota: liveQuota,
-                    });
-                    lastUsageEmitAt = Date.now();
-                  } else if (Date.now() - lastUsageEmitAt >= 150) {
-                    emit('usage', { tokensUsed: live, quota: liveQuota });
-                    lastUsageEmitAt = Date.now();
-                  }
-                  maybeCheckpoint();
-                  if (!qInfo.unlimitedTokens && live >= maxAllowed) {
-                    hitQuotaCap = true;
-                    return true;
-                  }
-                } else if (upstreamTotalTokens > 0) {
-                  const live = computeLiveBilled();
-                  emit('usage', { tokensUsed: live, quota: buildAiQuota(qInfo, usedBefore + live) });
-                }
-                return false;
-              };
-
-              while (!cancelled && !hitQuotaCap) {
-                const { value, done } = await upReader.read();
-                if (done) break;
-                lineBuf += dec.decode(value, { stream: true });
-                const lines = lineBuf.split(/\r?\n/);
-                lineBuf = lines.pop() || '';
-                for (const ln of lines) {
-                  const trimmed = ln.trim();
-                  if (!trimmed.startsWith('data:')) continue;
-                  const payloadStr = trimmed.slice(5).trim();
-                  if (payloadStr === '[DONE]') { lineBuf = ''; hitQuotaCap = hitQuotaCap || false; break; }
-                  if (processPayload(payloadStr)) {
-                    upReader.cancel().catch(() => {});
-                    break;
-                  }
-                }
-              }
-              if (!cancelled && lineBuf.trim().startsWith('data:')) {
-                processPayload(lineBuf.trim().slice(5).trim());
-              }
-            }
-
-            if (cancelled) {
-              await finalizeOnce(true);
-              return;
-            }
-            const res = await finalizeOnce(false);
-            if (!cancelled) {
-              emit('done', res || { ok: true, chatId, quota: buildAiQuota(qInfo, usedBefore + committedDelta), limits: buildAiLimits(qInfo), chats: initialChats });
-              try { controller.close(); } catch (_) {}
-            }
-          } catch (err) {
-            await finalizeOnce(true);
-            if (!cancelled) {
-              emit('error', { error: (err && err.message) || 'Stream interrupted.' });
-              try { controller.close(); } catch (_) {}
-            }
-          }
-        },
-        cancel() {
-          cancelled = true;
-          try { opened.abortLink.controller.abort(); } catch (_) {}
-          const p = finalizeOnce(true);
-          if (waitUntilFn) waitUntilFn(p);
-        },
-      });
-
-      return new Response(sseBody, {
-        status: 200,
-        headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-store', ...CORS },
-      });
-    }
-
-    const upstream = await callSapphireUpstream(env, historyMsgs, maxTokens, { systemPrompt, modelCfg, effortCfg, temperature: effortCfg.temp });
-    const parsed = needTitle ? parseSapphireTitleAndReply(upstream.reply, prompt) : { reply: upstream.reply, title: existingChat.title };
-    const billedTokens = Math.max(1, Math.ceil(upstream.tokensUsed * (Number(modelCfg.tokenMultiplier) || 1)));
-
-    const nowMs = Date.now();
+    const initialTitle = needTitle ? makeAiChatTitle(prompt) : existingChat.title;
     const userEntry = { role: 'user', text: prompt, at: nowMs };
-    const assistantEntry = { role: 'assistant', text: parsed.reply, at: Date.now(), tokens: billedTokens, model: modelCfg.id, effort: effortCfg.id, perm: permCfg.id };
+    const historyMsgs = [...priorMsgs.map(m => ({ role: m.role, text: m.text })), { role: 'user', text: prompt }];
+    const initialSteps = mode === 'code'
+      ? (ultracode
+          ? [{ title: 'Architect scans workspace & shards work', status: 'in_progress' }, { title: 'Swarm builders implement changes in parallel', status: 'pending' }, { title: 'Reviewer merges & verifies updates', status: 'pending' }]
+          : [{ title: envType === 'cloud' ? `Scan ${repo}` : 'Scan local folder', status: 'in_progress' }, { title: 'Analyze & prepare edits', status: 'pending' }, { title: 'Apply & verify changes', status: 'pending' }])
+      : [];
+    const initialSwarm = (mode === 'code' && ultracode) ? buildUltracodeRoster(qInfo.accountTier) : [];
 
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const [pNow, uNowDoc, cNowDoc, infNowDoc] = attempt === 0
-        ? [prof, usageDoc, chatsDoc, infDoc]
-        : await fsGetMany(env, [`users/${me.name}`, aiUsagePath(me.name), aiChatsPath(me.name), AI_INF_TOKENS_PATH]);
-      const uNow = mine(pNow, me);
-      const qNow = aiLimitsOf(uNow, hasInfTokens(infNowDoc, me.name));
-      const prevUsed = uNowDoc && uNowDoc.data && uNowDoc.data.day === today ? Math.max(0, Number(uNowDoc.data.used) || 0) : 0;
-      const prevAllTime = Math.max(0, Number(uNowDoc && uNowDoc.data && uNowDoc.data.totalAllTime) || 0);
-      const nextUsed = qNow.unlimitedTokens ? (prevUsed + billedTokens) : Math.min(qNow.dailyTokens, prevUsed + billedTokens);
-      const curChats = sanitizeAiChats(cNowDoc && cNowDoc.data && cNowDoc.data.chats, AI_CHATS_OWNER_CAP);
-      const found = curChats.find(c => c.id === chatId);
-      if (!found && curChats.length >= qNow.serverMaxChats) {
-        fail(409, `You've reached the ${qNow.serverMaxChats} saved conversation limit.`, { code: 'AI_CHAT_LIMIT', limits: buildAiLimits(qNow), quota: buildAiQuota(qNow, prevUsed) });
+    // Request #10: Create conversation IMMEDIATELY on send before calling any AI upstream
+    const initSave = await mutateAiState(env, me.name, today, ({ chats, qNow, prevUsed }) => {
+      const cur = chats.find(c => c.id === chatId);
+      if (!cur && chats.length >= qNow.serverMaxChats) {
+        fail(409, `You've reached the ${qNow.serverMaxChats} saved conversation limit.`);
       }
-      const updatedChat = found
-        ? {
-            ...found,
-            title: needTitle ? parsed.title : found.title,
-            unread: false,
-            model: modelCfg.id,
-            effort: effortCfg.id,
-            perm: permCfg.id,
-            updatedAt: assistantEntry.at,
-            messages: [...found.messages, userEntry, assistantEntry].slice(-AI_MAX_MSGS),
-          }
-        : {
-            id: chatId,
-            title: parsed.title,
-            createdAt: nowMs,
-            updatedAt: assistantEntry.at,
-            pinned: false,
-            archived: false,
-            unread: false,
-            model: modelCfg.id,
-            effort: effortCfg.id,
-            perm: permCfg.id,
-            messages: [userEntry, assistantEntry],
-          };
-      const nextChats = [updatedChat, ...curChats.filter(c => c.id !== chatId)].slice(0, AI_CHATS_OWNER_CAP);
+      const nextChat = {
+        ...(cur || { id: chatId, createdAt: nowMs, pinned: false, archived: false }),
+        title: needTitle ? initialTitle : cur.title,
+        unread: false,
+        mode,
+        ...(envType ? { env: envType } : {}),
+        ...(repo ? { repo } : {}),
+        ...(branch ? { branch } : {}),
+        ...(localFolderName ? { localFolderName } : {}),
+        ...(ultracode ? { ultracode: true } : {}),
+        model: modelCfg.id,
+        effort: effortCfg.id,
+        perm: permCfg.id,
+        updatedAt: nowMs,
+        run: {
+          id: runId,
+          status: 'running',
+          startedAt: nowMs,
+          updatedAt: nowMs,
+          model: modelCfg.id,
+          effort: effortCfg.id,
+          perm: permCfg.id,
+          mode,
+          ...(envType ? { env: envType } : {}),
+          ...(repo ? { repo } : {}),
+          ...(branch ? { branch } : {}),
+          ...(ultracode ? { ultracode: true } : {}),
+          partialText: '',
+          tokensUsed: 0,
+          steps: initialSteps,
+          swarm: initialSwarm,
+          stopRequested: false,
+        },
+        messages: [...(cur ? cur.messages : []), userEntry].slice(-AI_MAX_MSGS),
+      };
+      return { chats: [nextChat, ...chats.filter(c => c.id !== chatId)].slice(0, AI_CHATS_OWNER_CAP), createdChat: nextChat };
+    });
+    if (!initSave) fail(409, 'Frixion is busy. Try again.');
 
-      const done = await fsCommit(env, [
-        setDocWrite(env, aiUsagePath(me.name), {
-          day: today,
-          used: nextUsed,
-          totalAllTime: prevAllTime + billedTokens,
-          tier: qNow.tier,
-          at: new Date(),
-        }, uNowDoc ? { updateTime: uNowDoc.updateTime } : { exists: false }),
-        setDocWrite(env, aiChatsPath(me.name), {
-          chats: nextChats,
-          at: new Date(),
-        }, cNowDoc ? { updateTime: cNowDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) {
-        return {
-          ok: true,
-          configured: cfg.configured,
-          chatId: updatedChat.id,
-          chat: updatedChat,
-          reply: parsed.reply,
-          tokensUsed: billedTokens,
-          latencyMs: upstream.elapsedMs,
-          slow: upstream.slow,
-          quota: buildAiQuota(qNow, nextUsed),
-          limits: buildAiLimits(qNow),
-          chats: nextChats,
-        };
-      }
+    const wantStream = !!(b && b.stream === true);
+    const startPayload = {
+      chatId,
+      runId,
+      title: initialTitle,
+      chat: publicAiChats([initSave.createdChat])[0],
+      chats: publicAiChats(initSave.chats),
+      quota: buildAiQuota(qInfo, usedBefore),
+      limits: buildAiLimits(qInfo),
+      steps: initialSteps,
+      swarm: initialSwarm,
+    };
+
+    if (mode === 'code') {
+      const localTree = envType === 'local' && Array.isArray(b.localTree) ? b.localTree.map(normalizeRelRepoPath).filter(Boolean).slice(0, 250) : [];
+      return await launchStreamingOrBgRun(({ emit, bgAbort, isStreamClosed }) => executeCodeRun({
+        chatId, runId, envType, repo, branch, localFolderName, ultracode,
+        initialTree: localTree, initialHistory: historyMsgs,
+        initialSteps, initialSwarm, initialCommits: [],
+        modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed,
+        reqUrl: ctx && ctx.request ? ctx.request.url : '',
+      }), { wantStream, chatId, runId, initialStartPayload: startPayload });
     }
-    fail(409, 'Frixion is busy. Try again.');
+
+    // Chat mode (both wantStream true and wantStream false save instantly & complete)
+    if (!wantStream) {
+      const syncOut = await launchStreamingOrBgRun(({ emit, bgAbort, isStreamClosed }) => executeChatRun({
+        chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, emit, bgAbort, isStreamClosed,
+      }), { wantStream: false, chatId, runId, initialStartPayload: startPayload });
+      if (!syncOut) fail(502, 'Could not reach an AI model right now.');
+      return syncOut;
+    }
+
+    return await launchStreamingOrBgRun(({ emit, bgAbort, isStreamClosed }) => executeChatRun({
+      chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, emit, bgAbort, isStreamClosed,
+    }), { wantStream: true, chatId, runId, initialStartPayload: startPayload });
+  }
+
+  if (action === 'answer' || action === 'code_tool_result') {
+    const cid = String((b && b.chatId) || '').trim().slice(0, 40);
+    if (!cid) fail(400, 'Missing chat id.');
+    const { prof, usageDoc, chatsDoc, infDoc } = await readAiStateDocs(env, me.name);
+    const u = mine(prof, me);
+    const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
+    const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
+    const existingChat = chats.find(c => c.id === cid);
+    if (!existingChat || !existingChat.run) fail(404, 'Code session not found.');
+
+    const modelCfg = resolveSapphireModel(existingChat.run.model || existingChat.model);
+    const effortCfg = resolveSapphireEffort(existingChat.run.effort || existingChat.effort);
+    const permCfg = resolveSapphirePerm(existingChat.run.perm || existingChat.perm);
+    const wantStream = !!(b && b.stream === true);
+    const runId = 'run_' + Date.now().toString(36) + '_' + randHex(3);
+
+    if (action === 'answer' && existingChat.run.status === 'waiting_approval') {
+      const approved = b && b.approved === true;
+      if (!approved) {
+        const decl = await mutateAiState(env, me.name, today, ({ chats: cList }) => {
+          const cur = cList.find(x => x.id === cid);
+          if (!cur) return { abort: true };
+          const updated = {
+            ...cur,
+            updatedAt: Date.now(),
+            run: { ...cur.run, status: 'stopped', pendingApproval: null, updatedAt: Date.now() },
+            messages: [...cur.messages, { role: 'user', text: 'Declined proposed file changes.', at: Date.now() }].slice(-AI_MAX_MSGS),
+          };
+          return { chats: [updated, ...cList.filter(x => x.id !== cid)], updated };
+        });
+        return { ok: true, chat: decl && decl.updated ? publicAiChats([decl.updated])[0] : null, chats: decl ? publicAiChats(decl.chats) : [] };
+      }
+      const cont = existingChat.run.continuation || {};
+      const runSave = await mutateAiState(env, me.name, today, ({ chats: cList }) => {
+        const cur = cList.find(x => x.id === cid);
+        if (!cur) return { abort: true };
+        const updated = {
+          ...cur,
+          updatedAt: Date.now(),
+          run: { ...cur.run, id: runId, status: 'running', stopRequested: false, updatedAt: Date.now() },
+          messages: [...cur.messages, { role: 'user', text: 'Approved proposed changes.', at: Date.now() }].slice(-AI_MAX_MSGS),
+        };
+        return { chats: [updated, ...cList.filter(x => x.id !== cid)], updated };
+      });
+      return await launchStreamingOrBgRun(({ emit, bgAbort, isStreamClosed }) => executeCodeRun({
+        chatId: cid, runId, envType: existingChat.env || 'cloud', repo: existingChat.repo || '', branch: existingChat.branch || 'main',
+        localFolderName: existingChat.localFolderName || '', ultracode: !!existingChat.ultracode,
+        initialTree: cont.fileTree || [], initialHistory: cont.history || [], initialSteps: existingChat.run.steps || [],
+        initialSwarm: existingChat.run.swarm || [], initialCommits: existingChat.run.commits || [],
+        modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '', approvedNow: true,
+      }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
+    }
+
+    if (action === 'answer') {
+      const answerTxt = String((b && b.answer) || '').trim().slice(0, 1000);
+      if (!answerTxt) fail(400, 'Choose an option or enter your answer first.');
+      const cont = existingChat.run.continuation || {};
+      const runSave = await mutateAiState(env, me.name, today, ({ chats: cList }) => {
+        const cur = cList.find(x => x.id === cid);
+        if (!cur) return { abort: true };
+        const nextMsgs = cur.messages.map((m, idx) => (idx === cur.messages.length - 1 && m.question && !m.question.answer)
+          ? { ...m, question: { ...m.question, answer: answerTxt } } : m);
+        nextMsgs.push({ role: 'user', text: `Answer: ${answerTxt}`, at: Date.now() });
+        const updated = {
+          ...cur,
+          updatedAt: Date.now(),
+          run: { ...cur.run, id: runId, status: 'running', pendingQuestion: null, stopRequested: false, updatedAt: Date.now() },
+          messages: nextMsgs.slice(-AI_MAX_MSGS),
+        };
+        return { chats: [updated, ...cList.filter(x => x.id !== cid)], updated };
+      });
+      const baseHist = Array.isArray(cont.history) && cont.history.length ? cont.history : existingChat.messages.map(m => ({ role: m.role, text: m.text }));
+      const nextHistory = [...baseHist, { role: 'user', text: `User answered your clarifying question with: "${answerTxt}". Continue completing the request cleanly.` }];
+      return await launchStreamingOrBgRun(({ emit, bgAbort, isStreamClosed }) => executeCodeRun({
+        chatId: cid, runId, envType: existingChat.env || 'cloud', repo: existingChat.repo || '', branch: existingChat.branch || 'main',
+        localFolderName: existingChat.localFolderName || '', ultracode: !!existingChat.ultracode,
+        initialTree: cont.fileTree || [], initialHistory: nextHistory, initialSteps: existingChat.run.steps || [],
+        initialSwarm: existingChat.run.swarm || [], initialCommits: existingChat.run.commits || [],
+        modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '',
+      }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
+    }
+
+    // code_tool_result (for Local PC folder reads/writes)
+    const results = b && b.results ? b.results : {};
+    const cont = existingChat.run.continuation || {};
+    const toolType = existingChat.run.clientTool && existingChat.run.clientTool.type;
+    const runSave = await mutateAiState(env, me.name, today, ({ chats: cList }) => {
+      const cur = cList.find(x => x.id === cid);
+      if (!cur) return { abort: true };
+      const updated = {
+        ...cur,
+        updatedAt: Date.now(),
+        run: { ...cur.run, id: runId, status: 'running', clientTool: null, stopRequested: false, updatedAt: Date.now() },
+      };
+      return { chats: [updated, ...cList.filter(x => x.id !== cid)], updated };
+    });
+    const resultMsg = toolType === 'write_files'
+      ? `Applied local folder changes (${(results.applied || []).join(', ') || 'done'}). Return action "done" with final summary.`
+      : `Local files read:\n${JSON.stringify(results.files || results).slice(0, 60000)}`;
+    const nextHistory = [...(cont.history || []), { role: 'user', text: resultMsg }];
+    return await launchStreamingOrBgRun(({ emit, bgAbort, isStreamClosed }) => executeCodeRun({
+      chatId: cid, runId, envType: 'local', repo: '', branch: '',
+      localFolderName: existingChat.localFolderName || 'Local Folder', ultracode: !!existingChat.ultracode,
+      initialTree: Array.isArray(b.localTree) ? b.localTree : (cont.fileTree || []), initialHistory: nextHistory,
+      initialSteps: existingChat.run.steps || [], initialSwarm: existingChat.run.swarm || [], initialCommits: [],
+      modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed,
+    }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
   }
 
   if (action === 'update_chat' || action === 'rename_chat') {
@@ -3994,7 +5518,7 @@ async function aiRoute(env, b, ctx = null) {
       };
       const nextChats = chats.map(c => (c.id === cid ? updated : c));
       const done = await fsCommit(env, [setDocWrite(env, aiChatsPath(me.name), { chats: nextChats, at: new Date() }, chatsDoc ? { updateTime: chatsDoc.updateTime } : { exists: false })]);
-      if (done) return { ok: true, chat: updated, chats: nextChats };
+      if (done) return { ok: true, chat: publicAiChats([updated])[0], chats: publicAiChats(nextChats) };
     }
     fail(409, 'Frixion is busy. Try again.');
   }
@@ -4002,6 +5526,8 @@ async function aiRoute(env, b, ctx = null) {
   if (action === 'delete_chat') {
     const cid = String((b && b.chatId) || '').trim();
     if (!cid) fail(400, 'Missing chat id.');
+    const memRun = ACTIVE_RUNS.get(`${me.name}:${cid}`);
+    if (memRun) { memRun.stopped = true; try { memRun.controller.abort(); } catch (_) {} }
     for (let i = 0; i < 4; i++) {
       const { prof, chatsDoc, needsSql } = await readAiStateDocs(env, me.name);
       if (needsSql) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
@@ -4009,12 +5535,15 @@ async function aiRoute(env, b, ctx = null) {
       const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
       const nextChats = chats.filter(c => c.id !== cid);
       const done = await fsCommit(env, [setDocWrite(env, aiChatsPath(me.name), { chats: nextChats, at: new Date() }, chatsDoc ? { updateTime: chatsDoc.updateTime } : { exists: false })]);
-      if (done) return { ok: true, chats: nextChats };
+      if (done) return { ok: true, chats: publicAiChats(nextChats) };
     }
     fail(409, 'Frixion is busy. Try again.');
   }
 
   if (action === 'clear_chats') {
+    for (const [k, v] of ACTIVE_RUNS.entries()) {
+      if (k.startsWith(`${me.name}:`)) { v.stopped = true; try { v.controller.abort(); } catch (_) {} }
+    }
     for (let i = 0; i < 4; i++) {
       const { prof, chatsDoc, needsSql } = await readAiStateDocs(env, me.name);
       if (needsSql) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });

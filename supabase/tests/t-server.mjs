@@ -1035,4 +1035,127 @@ check('v4.81: supports endless numbered secrets (NVIDIA_1..8, OPENROUTER_1..15, 
   && !multiTxt.includes('nvapi-sec-') && !multiTxt.includes('or-sec-') && !multiTxt.includes('g-sec-') && !multiTxt.includes('gem-sec-'),
   { status: multiRes.status, multiJson });
 
+// 8. v4.81 Final Batch: GitHub Applications linking + repo scoping, Instant Chat Creation, 24/7 Background Runs, Stop vs Disconnect, Code Ask-Question, Manual Approval & ULTRACODE Swarm
+const badGh = await call('admin', 'github', { token: tester, action: 'connect_pat', pat: 'bad-token' });
+check('v4.81 Applications: rejects invalid GitHub PAT cleanly', badGh.status === 401, badGh);
+
+const linkGh = await call('admin', 'github', { token: tester, action: 'connect_pat', pat: 'ghp_mocktoken123456' });
+const linkGhRaw = JSON.stringify(linkGh);
+check('v4.81 Applications: connects GitHub PAT, returns repos, and never leaks raw token',
+  linkGh.status === 200 && linkGh.connected === true && linkGh.login === 'mockdev'
+  && Array.isArray(linkGh.repos) && linkGh.repos.some(r => r.fullName === 'mockdev/frixion-demo')
+  && !linkGhRaw.includes('ghp_mocktoken123456'),
+  linkGh);
+
+const scopeSaved = await call('admin', 'github', { token: tester, action: 'save_repos', scopeMode: 'selected', selectedRepos: ['mockdev/frixion-demo'] });
+const okBranches = await call('admin', 'github', { token: tester, action: 'branches', repo: 'mockdev/frixion-demo' });
+const blockedBranches = await call('admin', 'github', { token: tester, action: 'branches', repo: 'mockdev/private-app' });
+const blockedCodeSend = await call('admin', 'ai', { token: tester, action: 'send', mode: 'code', env: 'cloud', repo: 'mockdev/private-app', branch: 'main', prompt: 'Inspect private repo' });
+check('v4.81 Applications: selected-repo permissions allow enabled repo and block disabled repo (403)',
+  scopeSaved.status === 200 && scopeSaved.scopeMode === 'selected'
+  && okBranches.status === 200 && Array.isArray(okBranches.branches) && okBranches.branches.includes('main')
+  && blockedBranches.status === 403 && blockedCodeSend.status === 403,
+  { scopeSaved, okBranches, blockedBranches, blockedCodeSend });
+
+// 8b. Instant chat creation & 24/7 background Chat completion when client drops connection right after start (without Stop)
+await call('admin', 'ai', { token: airTok, action: 'clear_chats' });
+const bgDropAc = new AbortController();
+const bgResp = await fetch(`${API}/admin/ai`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'text/plain' },
+  body: JSON.stringify({ token: airTok, stream: true, action: 'send', model: 'sapphire-3.1-flash', prompt: 'Background persistence check [MOCK_STREAM_CHUNKS:8]' }),
+  signal: bgDropAc.signal,
+});
+const bgReader = bgResp.body.getReader();
+const bgDec = new TextDecoder();
+let bgBuf = '';
+let bgStartEv = null;
+while (true) {
+  const { value, done } = await bgReader.read();
+  if (done) break;
+  bgBuf += bgDec.decode(value, { stream: true });
+  const mStart = /event: start\ndata: ([^\n]+)\n/.exec(bgBuf);
+  if (mStart) { bgStartEv = JSON.parse(mStart[1]); break; }
+}
+// Immediately verify DB ALREADY contains the conversation right at 'start' BEFORE upstream finishes!
+const immediatePoll = await call('admin', 'ai', { token: airTok, action: 'poll', chatId: bgStartEv && bgStartEv.chatId });
+// Close HTTP connection cleanly WITHOUT calling Stop (simulating user closing Frixion)
+bgDropAc.abort();
+await bgReader.cancel().catch(() => {});
+await new Promise(r => setTimeout(r, 950));
+const afterClosePoll = await call('admin', 'ai', { token: airTok, action: 'poll', chatId: bgStartEv && bgStartEv.chatId });
+const lastBgMsg = afterClosePoll.chat && afterClosePoll.chat.messages[afterClosePoll.chat.messages.length - 1];
+check('v4.81 24/7: conversation is created instantaneously on send AND finishes in background after client closes',
+  !!(bgStartEv && bgStartEv.chatId)
+  && !!(immediatePoll.chat && immediatePoll.chat.id === bgStartEv.chatId && immediatePoll.chat.run && immediatePoll.chat.run.status === 'running')
+  && !!(afterClosePoll.chat && afterClosePoll.chat.run && afterClosePoll.chat.run.status === 'done'
+    && lastBgMsg && lastBgMsg.role === 'assistant' && lastBgMsg.text.includes('Chunk 8')),
+  { bgStartEv, immRun: immediatePoll.chat && immediatePoll.chat.run, afterRun: afterClosePoll.chat && afterClosePoll.chat.run, lastBgMsg });
+
+// 8c. Explicit server action 'stop' cancels running stream and preserves partial output
+const stopAc = new AbortController();
+const stopResp = await fetch(`${API}/admin/ai`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'text/plain' },
+  body: JSON.stringify({ token: airTok, stream: true, action: 'send', model: 'sapphire-3.1-flash', prompt: 'Explicit stop test [MOCK_STREAM_CHUNKS:14]' }),
+  signal: stopAc.signal,
+});
+const stReader = stopResp.body.getReader();
+const stDec = new TextDecoder();
+let stBuf = '', stChatId = '', stRunId = '', stDeltas = 0;
+while (true) {
+  const { value, done } = await stReader.read();
+  if (done) break;
+  stBuf += stDec.decode(value, { stream: true });
+  const sm = /event: start\ndata: ([^\n]+)\n/.exec(stBuf);
+  if (sm && !stChatId) { const j = JSON.parse(sm[1]); stChatId = j.chatId; stRunId = j.runId; }
+  stDeltas = (stBuf.match(/event: delta\n/g) || []).length;
+  if (stChatId && stDeltas >= 2) break;
+}
+const explicitStopRes = await call('admin', 'ai', { token: airTok, action: 'stop', chatId: stChatId, runId: stRunId });
+stopAc.abort();
+await stReader.cancel().catch(() => {});
+await new Promise(r => setTimeout(r, 350));
+const afterExplicitStopPoll = await call('admin', 'ai', { token: airTok, action: 'poll', chatId: stChatId });
+const stoppedReply = afterExplicitStopPoll.chat && afterExplicitStopPoll.chat.messages[afterExplicitStopPoll.chat.messages.length - 1];
+check('v4.81 Stop: explicit stop halts server generation & keeps partial reply marked stopped',
+  explicitStopRes.ok && afterExplicitStopPoll.chat && afterExplicitStopPoll.chat.run && afterExplicitStopPoll.chat.run.status === 'stopped'
+  && stoppedReply && stoppedReply.role === 'assistant' && stoppedReply.stopped === true && stoppedReply.text.includes('Chunk'),
+  { explicitStopRes, afterExplicitStopPoll });
+
+// 8d. Sapphire Code Cloud: Ask-Question -> Answer -> GitHub commit + Manual Approval + ULTRACODE Swarm
+const askRes = await call('admin', 'ai', { token: tester, action: 'send', mode: 'code', env: 'cloud', repo: 'mockdev/frixion-demo', branch: 'main', perm: 'auto', prompt: 'ASK_QUESTION_TEST [MOCK_ASK_QUESTION]' });
+check('v4.81 Sapphire Code: pauses on clarifying question card with options & checklist steps',
+  askRes.ok && askRes.waitingQuestion && Array.isArray(askRes.waitingQuestion.options) && askRes.waitingQuestion.options.length >= 2
+  && askRes.chat && askRes.chat.run && askRes.chat.run.status === 'waiting_question',
+  askRes);
+
+const ansRes = await call('admin', 'ai', { token: tester, action: 'answer', chatId: askRes.chatId, answer: 'Compact README update' });
+check('v4.81 Sapphire Code: answering question resumes, commits edit to GitHub, and completes checklist steps',
+  ansRes.ok && ansRes.chat && ansRes.chat.run && ansRes.chat.run.status === 'done'
+  && Array.isArray(ansRes.commits) && ansRes.commits.some(c => c.path === 'README.md' && c.sha)
+  && Array.isArray(ansRes.steps) && ansRes.steps.every(s => s.status === 'done'),
+  ansRes);
+
+const manPause = await call('admin', 'ai', { token: tester, action: 'send', mode: 'code', env: 'cloud', repo: 'mockdev/frixion-demo', branch: 'main', perm: 'manual', prompt: 'Edit README in manual permission mode' });
+const manApprove = manPause.chatId ? await call('admin', 'ai', { token: tester, action: 'answer', chatId: manPause.chatId, approved: true }) : {};
+check('v4.81 Sapphire Code Manual perm: pauses for consent before committing, then commits on approval',
+  manPause.ok && manPause.chat && manPause.chat.run && manPause.chat.run.status === 'waiting_approval'
+  && manApprove.ok && Array.isArray(manApprove.commits) && manApprove.commits.length >= 1,
+  { manPause, manApprove });
+
+const ultraRes = await call('admin', 'ai', { token: tester, action: 'send', mode: 'code', env: 'cloud', repo: 'mockdev/frixion-demo', branch: 'main', perm: 'turbo', ultracode: true, prompt: 'Build multi-file module via ULTRACODE' });
+check('v4.81 ULTRACODE: launches multi-model swarm (Architect + Builders + Reviewer), merges & commits multiple files cleanly',
+  ultraRes.ok && Array.isArray(ultraRes.swarm) && ultraRes.swarm.length === 4 && ultraRes.swarm.every(w => w.status === 'done')
+  && Array.isArray(ultraRes.commits) && ultraRes.commits.some(c => c.path === 'src/swarm-feature.js') && ultraRes.commits.some(c => c.path === 'docs/SWARM.md')
+  && Array.isArray(ultraRes.steps) && ultraRes.steps.every(s => s.status === 'done'),
+  ultraRes);
+
+const discGh = await call('admin', 'github', { token: tester, action: 'disconnect' });
+check('v4.81 Applications: disconnect removes GitHub connection cleanly', discGh.ok && discGh.connected === false, discGh);
+
+await call('admin', 'ai', { token: tester, action: 'clear_chats' });
+await call('admin', 'ai', { token: airTok, action: 'clear_chats' });
+
+
 process.exit(summary() ? 1 : 0);

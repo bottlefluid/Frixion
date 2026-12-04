@@ -29,6 +29,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PORT_SITE = +(process.env.PORT_SITE || 8124), PORT_SUPABASE = +(process.env.PORT_SUPABASE || 54321), PORT_API = +(process.env.PORT_API || 8788);
 const PORT_DISCORD = +(process.env.PORT_DISCORD || 8789);
 const PORT_AI_MOCK = +(process.env.PORT_AI_MOCK || 8792);
+const PORT_GH_MOCK = +(process.env.PORT_GH_MOCK || 8793);
 const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
 
 // ---------------- the database ----------------
@@ -403,10 +404,12 @@ const SB = { SUPABASE_URL: `http://127.0.0.1:${PORT_SUPABASE}`, SUPABASE_SECRET_
 const ENVS = {
   admin: { ...SB, FIRESTORE_URL: 'http://127.0.0.1:8080/v1/projects/liquidalt/databases/(default)/documents', FIRESTORE_BEARER: 'owner',
     AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1',
-    AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2' },
+    AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2',
+    GITHUB_API_URL: `http://127.0.0.1:${PORT_GH_MOCK}` },
   push: { ...SB },
   discord: { ...SB, DISCORD_BOT_TOKEN: DISCORD_TOKEN, DISCORD_API: `http://127.0.0.1:${PORT_DISCORD}/api/v10` },
 };
+const BG_WAIT_TASKS = new Set();
 async function api(fns, req, res) {
   const body = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? undefined : await readBody(req);
   const url = `http://127.0.0.1:${PORT_API}${req.url}`, u = new URL(url);
@@ -417,11 +420,14 @@ async function api(fns, req, res) {
   let reader = null;
   res.on('close', () => {
     if (!res.writableEnded) {
-      ac.abort();
+      // Closing the HTTP connection cancels the SSE pipe only; waitUntil tasks keep running in 24/7 background.
       if (reader) reader.cancel().catch(() => {});
     }
   });
-  const waitUntil = p => { Promise.resolve(p).catch(() => {}); };
+  const waitUntil = p => {
+    const prom = Promise.resolve(p).catch(() => {}).finally(() => BG_WAIT_TASKS.delete(prom));
+    BG_WAIT_TASKS.add(prom);
+  };
   const r = await fns[m[1]].onRequest({
     request: new Request(url, { method: req.method, headers: req.headers, body, signal: ac.signal }),
     env: ENVS[m[1]],
@@ -486,6 +492,116 @@ http.createServer(async (req, res) => {
   if (/\[MOCK_CHECK_FRX\]/.test(prompt)) {
     const okFrx = /Frixion Bank/.test(sysTxt) && /Orbs/.test(sysTxt) && /SapphireAI/.test(sysTxt) && /MiniMax/i.test(sysTxt);
     baseReply = okFrx ? 'FRX_KNOWLEDGE_OK' : 'FRX_KNOWLEDGE_MISSING';
+  } else if (/Sapphire Code mode/i.test(sysTxt)) {
+    const isArch = /Swarm Role:.*"Architect"/i.test(sysTxt);
+    const isB1 = /Swarm Role:.*"Builder 1"/i.test(sysTxt);
+    const isB2 = /Swarm Role:.*"Builder 2"/i.test(sysTxt);
+    const isRev = /Swarm Role:.*"Reviewer"/i.test(sysTxt);
+    if (/Applied \d+ GitHub commit|Applied local folder changes|Local files read:/i.test(cleanPrompt)) {
+      baseReply = JSON.stringify({
+        steps: [
+          { title: 'Scan workspace', status: 'done' },
+          { title: 'Implement requested edits', status: 'done' },
+          { title: 'Commit & verify changes', status: 'done' },
+        ],
+        action: 'done',
+        message: 'Changes applied and verified cleanly.',
+      });
+    } else if (/User answered your clarifying question with:/i.test(cleanPrompt)) {
+      baseReply = JSON.stringify({
+        steps: [
+          { title: 'Clarify requirements', status: 'done' },
+          { title: 'Update target files', status: 'in_progress' },
+          { title: 'Verify commit', status: 'pending' },
+        ],
+        action: 'write_files',
+        changes: [{ path: 'README.md', op: 'upsert', content: `# Frixion Demo\nAnswer selected: ${cleanPrompt.slice(0, 120)}\n` }],
+        commitMessage: 'Apply user answer via Sapphire Code',
+        message: 'Applied your chosen configuration to **README.md**.',
+      });
+    } else if (isArch) {
+      baseReply = JSON.stringify({
+        steps: [
+          { title: 'Architect scans workspace & shards work', status: 'done' },
+          { title: 'Swarm builders implement changes in parallel', status: 'in_progress' },
+          { title: 'Reviewer merges & verifies updates', status: 'pending' },
+        ],
+        action: 'done',
+        tasks: [
+          { role: 'Builder 1', focus: 'Create feature helper src/swarm-feature.js' },
+          { role: 'Builder 2', focus: 'Write parallel docs in docs/SWARM.md' },
+        ],
+        message: 'Architect planned 2 parallel tracks for Builder 1 and Builder 2.',
+      });
+    } else if (isB1) {
+      baseReply = JSON.stringify({
+        action: 'write_files',
+        changes: [{ path: 'src/swarm-feature.js', op: 'upsert', content: 'export const swarmFeature = () => "ultracode-ok";\n' }],
+        message: 'Builder 1 wrote `src/swarm-feature.js`.',
+      });
+    } else if (isB2) {
+      baseReply = JSON.stringify({
+        action: 'write_files',
+        changes: [{ path: 'docs/SWARM.md', op: 'upsert', content: '# ULTRACODE Swarm\nImplemented in parallel by multi-model swarm.\n' }],
+        message: 'Builder 2 wrote `docs/SWARM.md`.',
+      });
+    } else if (isRev) {
+      baseReply = JSON.stringify({
+        steps: [
+          { title: 'Architect scans workspace & shards work', status: 'done' },
+          { title: 'Swarm builders implement changes in parallel', status: 'done' },
+          { title: 'Reviewer merges & verifies updates', status: 'done' },
+        ],
+        action: 'write_files',
+        changes: [
+          { path: 'src/swarm-feature.js', op: 'upsert', content: 'export const swarmFeature = () => "ultracode-ok";\n' },
+          { path: 'docs/SWARM.md', op: 'upsert', content: '# ULTRACODE Swarm\nImplemented in parallel by multi-model swarm.\n' },
+        ],
+        commitMessage: 'ULTRACODE multi-model swarm commit',
+        message: 'ULTRACODE swarm merged **src/swarm-feature.js** and **docs/SWARM.md** with zero conflicts.',
+      });
+    } else if (/\[MOCK_ASK_QUESTION\]|ASK_QUESTION_TEST/i.test(prompt)) {
+      baseReply = JSON.stringify({
+        steps: [
+          { title: 'Inspect workspace', status: 'done' },
+          { title: 'Clarify preferences', status: 'in_progress' },
+          { title: 'Apply edit', status: 'pending' },
+        ],
+        action: 'ask_question',
+        question: {
+          prompt: 'Which file format should Sapphire Code write?',
+          options: [
+            { label: 'Compact README update', desc: 'Fast single-file edit' },
+            { label: 'Detailed setup guide', desc: 'Adds examples and headings' },
+          ],
+          allowCustom: true,
+        },
+        message: 'Before editing files, pick your preferred option:',
+      });
+    } else if (/\[MOCK_LOCAL_READ\]|LOCAL_READ_TEST/i.test(prompt)) {
+      baseReply = JSON.stringify({
+        steps: [
+          { title: 'Scan local folder', status: 'done' },
+          { title: 'Read package.json', status: 'in_progress' },
+        ],
+        action: 'read_files',
+        files: ['package.json'],
+        message: 'Inspecting package.json from local folder...',
+      });
+    } else {
+      baseReply = JSON.stringify({
+        title: 'Code Workspace Edit',
+        steps: [
+          { title: 'Scan workspace', status: 'done' },
+          { title: 'Update README.md', status: 'done' },
+          { title: 'Commit changes', status: 'done' },
+        ],
+        action: 'write_files',
+        changes: [{ path: 'README.md', op: 'upsert', content: '# Frixion Demo\nUpdated by Sapphire Code.\n' }],
+        commitMessage: 'Update README via Sapphire Code',
+        message: 'Updated **README.md** via Sapphire Code.',
+      });
+    }
   } else if (/meaning of frixion|who made frixion/i.test(cleanPrompt)) {
     baseReply = 'Frixion is a real-time community built around servers, DMs, mini-games, Frixion Bank, and **Sapphire**!';
   } else {
@@ -545,6 +661,75 @@ http.createServer(async (req, res) => {
     usage: { prompt_tokens: Math.ceil(totalTokens / 2), completion_tokens: Math.floor(totalTokens / 2), total_tokens: totalTokens },
   });
 }).listen(PORT_AI_MOCK, '127.0.0.1', () => log(`mock AI server on http://127.0.0.1:${PORT_AI_MOCK}`));
+
+// Mock GitHub REST API for local Settings > Applications & Sapphire Code Cloud tests
+const MOCK_GH_FILES = {
+  'mockdev/frixion-demo': {
+    'README.md': { content: '# frixion-demo\nMock GitHub repository.\n', sha: 'sha_readme_1' },
+    'index.js': { content: 'console.log("hello frixion");\n', sha: 'sha_index_1' },
+  },
+  'mockdev/private-app': {
+    'app.js': { content: 'export const secret = 42;\n', sha: 'sha_app_1' },
+  },
+};
+http.createServer(async (req, res) => {
+  const authHdr = String(req.headers.authorization || '');
+  const tok = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
+  if (!tok || tok === 'bad-token' || tok.length < 8) return reply(res, 401, { message: 'Bad credentials' });
+  const u = new URL(req.url, 'http://127.0.0.1');
+  const p = u.pathname;
+  if (req.method === 'GET' && p === '/user') {
+    return reply(res, 200, { login: 'mockdev', name: 'Mock Developer', avatar_url: 'default-avatar.png' });
+  }
+  if (req.method === 'GET' && p === '/user/repos') {
+    return reply(res, 200, [
+      { full_name: 'mockdev/frixion-demo', name: 'frixion-demo', owner: { login: 'mockdev' }, private: false, default_branch: 'main' },
+      { full_name: 'mockdev/private-app', name: 'private-app', owner: { login: 'mockdev' }, private: true, default_branch: 'main' },
+    ]);
+  }
+  const brM = /^\/repos\/([^/]+\/[^/]+)\/branches$/.exec(p);
+  if (req.method === 'GET' && brM) {
+    if (!MOCK_GH_FILES[brM[1]]) return reply(res, 404, { message: 'Not Found' });
+    return reply(res, 200, [{ name: 'main' }, { name: 'dev' }]);
+  }
+  const trM = /^\/repos\/([^/]+\/[^/]+)\/git\/trees\/(.+)$/.exec(p);
+  if (req.method === 'GET' && trM) {
+    const store = MOCK_GH_FILES[trM[1]];
+    if (!store) return reply(res, 404, { message: 'Not Found' });
+    return reply(res, 200, { tree: Object.keys(store).map(fp => ({ path: fp, type: 'blob', sha: store[fp].sha })) });
+  }
+  const cM = /^\/repos\/([^/]+\/[^/]+)\/contents(?:\/(.+))?$/.exec(p);
+  if (cM) {
+    const repo = cM[1];
+    const relPath = decodeURIComponent(cM[2] || '');
+    const store = MOCK_GH_FILES[repo];
+    if (!store) return reply(res, 404, { message: 'Not Found' });
+    if (req.method === 'GET') {
+      if (!relPath) {
+        return reply(res, 200, Object.keys(store).map(fp => ({ name: fp.split('/').pop(), path: fp, type: 'file', sha: store[fp].sha })));
+      }
+      const item = store[relPath];
+      if (!item) return reply(res, 404, { message: 'Not Found' });
+      return reply(res, 200, { path: relPath, sha: item.sha, content: Buffer.from(item.content, 'utf8').toString('base64') });
+    }
+    if (req.method === 'PUT') {
+      const b = JSON.parse((await readBody(req)) || '{}');
+      const txt = Buffer.from(String(b.content || ''), 'base64').toString('utf8');
+      const sha = 'sha_' + crypto.randomBytes(4).toString('hex');
+      store[relPath] = { content: txt, sha };
+      return reply(res, 200, {
+        content: { path: relPath, sha, html_url: `https://github.com/${repo}/blob/main/${relPath}` },
+        commit: { sha, html_url: `https://github.com/${repo}/commit/${sha}` },
+      });
+    }
+    if (req.method === 'DELETE') {
+      delete store[relPath];
+      const sha = 'sha_del_' + crypto.randomBytes(3).toString('hex');
+      return reply(res, 200, { commit: { sha, html_url: `https://github.com/${repo}/commit/${sha}` } });
+    }
+  }
+  return reply(res, 404, { message: 'Not Found' });
+}).listen(PORT_GH_MOCK, '127.0.0.1', () => log(`mock GitHub API on http://127.0.0.1:${PORT_GH_MOCK}`));
 const sbServer = http.createServer((req, res) => supabaseHttp(req, res).catch(e => { log('supabase:', e.message); if (!res.headersSent) reply(res, 500, { message: e.message }); }));
 sbServer.on('upgrade', wsAccept);
 sbServer.listen(PORT_SUPABASE, '127.0.0.1', () => log(`Supabase stand-in on http://127.0.0.1:${PORT_SUPABASE}`));

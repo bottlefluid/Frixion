@@ -1738,13 +1738,15 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
-  { v: '4.81', date: '2026-12-03', title: 'SapphireAI (FrixionAI)',
+  { v: '4.81', date: '2026-12-03', title: 'SapphireAI, Sapphire Code & Applications',
     notes: [
-      'Added fullscreen themed SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and Chat / Code switcher (Code mode coming soon).',
+      'Added fullscreen themed SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and live Chat / Code workspace switcher.',
+      'Sapphire Code lets you build in Cloud (SSH / GitHub repositories via Settings > Applications with All or Selected repo permissions) or Local PC folders (directly in Frixion Desktop or Chrome/Edge folder picker), with interactive clarifying questions, live SVG step checklists, and ULTRACODE multi-model parallel swarms.',
+      'Instant conversation creation & 24/7 background runs: chats save as soon as you hit Send and both Chat and Cloud Code sessions finish on the server even if you close Frixion.',
       'Added Sapphire 2.8 Flash-Lite, Sapphire 3.1 Flash (default), Sapphire 4.6 Ultra (Frixion Premium), and legacy Premium models under More models — plus Effort presets (Low to Max), Manual / Auto / Turbo permission modes, live streaming replies with a Stop button, real-time token tracking, Frixion knowledge, and automatic conversation titles.',
       'Per-chat menu: Open in new window, Mark as unread (U), Pin (P), Rename (R), Archive (A), and Delete (D), synced automatically across devices.',
       'Daily reset at midnight ET: standard accounts get 20,000 daily tokens, 5,000-character prompts, and 5 saved chats; Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, 25 saved chats, Sapphire 4.6 Ultra, and all legacy models.',
-      'Added Quick Open shortcut support for SapphireAI in Settings > Quick Open, plus 3 new easter eggs (114 total).',
+      'Fixed Gift Frixion Premium modal layering, removed the border ring around Sapphire icons, added Quick Open support, and added 3 new easter eggs (114 total).',
     ],
   },
   { v: '4.80', date: '2026-12-02', title: 'Frixion Bank, Gift Cards & Credit/Debit Cards',
@@ -15680,6 +15682,7 @@ const YOU_ICONS = {
   bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/></svg>',
   egg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5C8.5 2.5 5 9.2 5 14.2a7 7 0 0 0 14 0C19 9.2 15.5 2.5 12 2.5Z"/></svg>',
   archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg>',
+  apps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
   ai: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Zm0 3.1L7.8 9.2 12 16.9l4.2-7.7L12 5.6Z"/></svg>',
 };
 function renderMobileYou() {
@@ -15707,7 +15710,7 @@ function renderMobileYou() {
     <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('codes', 'Codes', 'codes')}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
-    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
+    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
     <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
@@ -15781,6 +15784,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     if (item.dataset.pane === 'pane-eggguide') renderEggGuide();
     if (item.dataset.pane === 'pane-activity') populateRpc();
     if (item.dataset.pane === 'pane-app') populateAppPane();
+    if (item.dataset.pane === 'pane-applications' && typeof renderApplicationsPane === 'function') renderApplicationsPane();
     try { item.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) {}   // keeps the chosen tab in view in the phone's swipeable row
   };
 });
@@ -15789,6 +15793,206 @@ $('open-admin-panel').onclick = () => { closeModal('settings-modal'); openAdminE
 $('open-owner-panel').onclick = () => { closeModal('settings-modal'); openAdminPanel(); };
 if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
 if ($('open-sapphire-ai')) $('open-sapphire-ai').onclick = () => { closeModal('settings-modal'); if (typeof openSapphireAI === 'function') openSapphireAI(); };
+
+let ghAppsState = null;
+let ghAppsFilter = '';
+let ghAppsSelectedDraft = null;
+let ghAppsScopeDraft = null;
+let ghAppsOAuthWired = false;
+
+async function renderApplicationsPane() {
+  const box = $('applications-pane-body');
+  if (!box) return;
+  if (!ghAppsOAuthWired) {
+    ghAppsOAuthWired = true;
+    window.addEventListener('message', ev => {
+      if (ev && ev.data && ev.data.type === 'frixion-github-linked' && ev.data.ok) {
+        toast('GitHub account linked!');
+        renderApplicationsPane();
+        if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
+      }
+    });
+  }
+  if (!myUid) {
+    box.innerHTML = '<div class="apps-card"><div class="apps-sub">Sign in to connect applications.</div></div>';
+    return;
+  }
+  box.innerHTML = '<div class="apps-card"><div class="apps-sub">Loading connected applications...</div></div>';
+  try {
+    ghAppsState = await orbsCall('github', { action: 'status' });
+    ghAppsScopeDraft = ghAppsState.scopeMode || 'all';
+    ghAppsSelectedDraft = new Set(Array.isArray(ghAppsState.selectedRepos) ? ghAppsState.selectedRepos : []);
+    drawApplicationsPane();
+  } catch (err) {
+    box.innerHTML = `<div class="apps-card"><div class="apps-sub">${esc(err.message || 'Could not load Applications.')}</div></div>`;
+  }
+}
+
+function drawApplicationsPane() {
+  const box = $('applications-pane-body');
+  if (!box || !ghAppsState) return;
+  const ghSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>';
+  if (!ghAppsState.connected) {
+    box.innerHTML = `<div class="apps-card">
+      <div class="apps-head">
+        <div class="apps-brand">
+          <div class="apps-brand-ico">${ghSvg}</div>
+          <div><div class="apps-title">GitHub</div><div class="apps-sub">Link your GitHub account to build &amp; commit with Sapphire Code.</div></div>
+        </div>
+        <span class="apps-badge">Not Connected</span>
+      </div>
+      ${ghAppsState.oauthEnabled ? `<div class="apps-actions"><button type="button" class="btn-primary slim" id="apps-gh-oauth-btn">Connect with GitHub</button></div>` : ''}
+      <div class="apps-pat-box">
+        <label class="field" style="margin:0"><span style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px">GitHub Personal Access Token (<code>repo</code> scope)</span></label>
+        <div class="apps-pat-row">
+          <input type="password" id="apps-gh-pat-inp" class="fld-input" placeholder="ghp_... or github_pat_..." autocomplete="off">
+          <button type="button" class="btn-primary slim" id="apps-gh-pat-btn">Connect GitHub</button>
+        </div>
+        <div class="apps-sub"><a href="https://github.com/settings/tokens/new?scopes=repo,read:user&description=Frixion%20Sapphire%20Code" target="_blank" rel="noopener">Create a GitHub token</a> (stored server-side only; never shared with other users).</div>
+      </div>
+    </div>`;
+    if ($('apps-gh-oauth-btn')) {
+      $('apps-gh-oauth-btn').onclick = async () => {
+        try {
+          const r = await orbsCall('github', { action: 'oauth_start' });
+          if (r && r.url) window.open(r.url, 'frixion_gh_oauth', 'width=640,height=740');
+        } catch (err) { toast(err.message || 'Could not start GitHub sign-in.', 'error'); }
+      };
+    }
+    $('apps-gh-pat-btn').onclick = async () => {
+      const pat = ($('apps-gh-pat-inp').value || '').trim();
+      if (!pat) { toast('Paste your GitHub Personal Access Token first.', 'error'); return; }
+      $('apps-gh-pat-btn').disabled = true;
+      try {
+        ghAppsState = await orbsCall('github', { action: 'connect_pat', pat });
+        ghAppsScopeDraft = ghAppsState.scopeMode || 'all';
+        ghAppsSelectedDraft = new Set(ghAppsState.selectedRepos || []);
+        toast(`Connected to @${ghAppsState.login}!`);
+        drawApplicationsPane();
+        if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
+      } catch (err) {
+        toast(err.message || 'Could not verify GitHub token.', 'error');
+      } finally {
+        if ($('apps-gh-pat-btn')) $('apps-gh-pat-btn').disabled = false;
+      }
+    };
+    return;
+  }
+
+  const repos = Array.isArray(ghAppsState.repos) ? ghAppsState.repos : [];
+  const q = ghAppsFilter.trim().toLowerCase();
+  const filteredRepos = repos.filter(r => !q || r.fullName.toLowerCase().includes(q));
+  box.innerHTML = `<div class="apps-card">
+    <div class="apps-head">
+      <div class="apps-brand">
+        <div class="apps-brand-ico">${ghSvg}</div>
+        <div><div class="apps-title">GitHub</div><div class="apps-sub">Choose which repositories Sapphire Code can read and commit to.</div></div>
+      </div>
+      <span class="apps-badge is-on">Connected</span>
+    </div>
+    <div class="apps-gh-profile">
+      <img src="${esc(ghAppsState.avatarUrl || 'default-avatar.png')}" alt="">
+      <div style="min-width:0;flex:1">
+        <div class="apps-gh-name">${esc(ghAppsState.name || ghAppsState.login)}</div>
+        <div class="apps-gh-login">@${esc(ghAppsState.login)} · ${ghAppsState.scopeMode === 'selected' ? `${ghAppsSelectedDraft.size} selected repo(s)` : `All repositories (${repos.length})`}</div>
+      </div>
+      <button type="button" class="btn-secondary slim" id="apps-gh-refresh-btn">Refresh</button>
+    </div>
+    <div class="apps-scope-tabs">
+      <button type="button" class="apps-scope-opt${ghAppsScopeDraft === 'all' ? ' active' : ''}" data-scope="all">
+        <strong>All repositories</strong>
+        <span>Access every repository linked to @${esc(ghAppsState.login)}</span>
+      </button>
+      <button type="button" class="apps-scope-opt${ghAppsScopeDraft === 'selected' ? ' active' : ''}" data-scope="selected">
+        <strong>Only selected repositories</strong>
+        <span>Restrict Sapphire Code to the repos checked below</span>
+      </button>
+    </div>
+    <div class="apps-repo-wrap${ghAppsScopeDraft === 'selected' ? '' : ' hidden'}" id="apps-repo-wrap">
+      <div class="apps-repo-tools">
+        <input type="text" id="apps-repo-search" class="fld-input" value="${esc(ghAppsFilter)}" placeholder="Search repositories...">
+        <button type="button" class="btn-secondary slim" id="apps-repo-all-btn">Select All</button>
+        <button type="button" class="btn-secondary slim" id="apps-repo-none-btn">Clear</button>
+      </div>
+      <div class="apps-repo-list" id="apps-repo-list">
+        ${filteredRepos.length ? filteredRepos.map(r => `<label class="apps-repo-row">
+          <span class="apps-repo-row-l"><input type="checkbox" class="apps-repo-chk" value="${esc(r.fullName)}" ${ghAppsSelectedDraft.has(r.fullName) ? 'checked' : ''}><span>${esc(r.fullName)}</span></span>
+          <span class="apps-repo-priv">${r.private ? 'Private' : 'Public'}</span>
+        </label>`).join('') : '<div class="apps-sub" style="padding:10px">No matching repositories.</div>'}
+      </div>
+    </div>
+    <div class="apps-actions">
+      <button type="button" class="btn-primary slim" id="apps-gh-save-btn">Save Repository Access</button>
+      <button type="button" class="btn-secondary slim" id="apps-gh-code-btn">Open Sapphire Code</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn-danger slim" id="apps-gh-disconnect-btn">Disconnect</button>
+    </div>
+  </div>`;
+
+  box.querySelectorAll('.apps-scope-opt').forEach(btn => {
+    btn.onclick = () => {
+      ghAppsScopeDraft = btn.dataset.scope === 'selected' ? 'selected' : 'all';
+      drawApplicationsPane();
+    };
+  });
+  if ($('apps-repo-search')) {
+    $('apps-repo-search').oninput = e => {
+      ghAppsFilter = e.target.value;
+      const list = $('apps-repo-list');
+      const ql = ghAppsFilter.trim().toLowerCase();
+      const sub = repos.filter(r => !ql || r.fullName.toLowerCase().includes(ql));
+      if (list) {
+        list.innerHTML = sub.length ? sub.map(r => `<label class="apps-repo-row">
+          <span class="apps-repo-row-l"><input type="checkbox" class="apps-repo-chk" value="${esc(r.fullName)}" ${ghAppsSelectedDraft.has(r.fullName) ? 'checked' : ''}><span>${esc(r.fullName)}</span></span>
+          <span class="apps-repo-priv">${r.private ? 'Private' : 'Public'}</span>
+        </label>`).join('') : '<div class="apps-sub" style="padding:10px">No matching repositories.</div>';
+        list.querySelectorAll('.apps-repo-chk').forEach(cb => {
+          cb.onchange = () => { if (cb.checked) ghAppsSelectedDraft.add(cb.value); else ghAppsSelectedDraft.delete(cb.value); };
+        });
+      }
+    };
+  }
+  box.querySelectorAll('.apps-repo-chk').forEach(cb => {
+    cb.onchange = () => { if (cb.checked) ghAppsSelectedDraft.add(cb.value); else ghAppsSelectedDraft.delete(cb.value); };
+  });
+  if ($('apps-repo-all-btn')) {
+    $('apps-repo-all-btn').onclick = () => { repos.forEach(r => ghAppsSelectedDraft.add(r.fullName)); drawApplicationsPane(); };
+  }
+  if ($('apps-repo-none-btn')) {
+    $('apps-repo-none-btn').onclick = () => { ghAppsSelectedDraft.clear(); drawApplicationsPane(); };
+  }
+  $('apps-gh-refresh-btn').onclick = async () => {
+    try {
+      ghAppsState = await orbsCall('github', { action: 'refresh_repos' });
+      drawApplicationsPane();
+      toast('Repository list refreshed.');
+    } catch (err) { toast(err.message || 'Could not refresh.', 'error'); }
+  };
+  $('apps-gh-save-btn').onclick = async () => {
+    try {
+      ghAppsState = await orbsCall('github', { action: 'save_repos', scopeMode: ghAppsScopeDraft, selectedRepos: [...ghAppsSelectedDraft] });
+      toast('Repository permissions saved!');
+      drawApplicationsPane();
+      if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
+    } catch (err) { toast(err.message || 'Could not save permissions.', 'error'); }
+  };
+  $('apps-gh-code-btn').onclick = () => {
+    closeModal('settings-modal');
+    if (typeof openSapphireAI === 'function') {
+      const firstRepo = ghAppsScopeDraft === 'selected' ? [...ghAppsSelectedDraft][0] : (repos[0] && repos[0].fullName);
+      openSapphireAI(null, { mode: 'code', env: 'cloud', repo: firstRepo || '' });
+    }
+  };
+  $('apps-gh-disconnect-btn').onclick = async () => {
+    try {
+      ghAppsState = await orbsCall('github', { action: 'disconnect' });
+      ghAppsSelectedDraft = new Set();
+      toast('GitHub disconnected.');
+      drawApplicationsPane();
+      if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
+    } catch (err) { toast(err.message || 'Could not disconnect.', 'error'); }
+  };
+}
 
 function populateSettings() {
   if (!myProfile) return;
@@ -15929,6 +16133,7 @@ async function giftPremiumTo(recipientUsername) {
   const fresh = (await db.collection('users').doc(myUid).get()).data();
   if ((fresh.orbs || 0) < PREMIUM_COST_ORBS) { toast(`You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.`); return; }
   const days = Math.round(PREMIUM_DURATION_MS / 86400000);
+  closeModal('gift-modal');
   confirmAction({
     title: 'Gift Frixion Premium', body: `Gift Frixion Premium to ${recipientUsername} for ${PREMIUM_COST_ORBS} Orbs?`,
     confirmLabel: 'Gift Premium', danger: false,
@@ -24947,7 +25152,7 @@ function renderEggGuide() {
 const QO_MAX = 30;
 const QO_KINDS = [
   { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'codes', label: 'Codes' },
-  { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'sapphireai', label: 'SapphireAI' },
+  { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'applications', label: 'Applications' }, { k: 'sapphireai', label: 'SapphireAI' },
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
   { k: 'server', label: 'A server', pick: true }, { k: 'game', label: 'A game', pick: true },
   { k: 'panel', label: 'My staff panel', staff: true },   // Admin, Co-Owner or Owner Panel (v4.64), staff only
@@ -25084,6 +25289,12 @@ function qoOpen(x) {
   if (x.t !== 'settings') closeModal('settings-modal');
   const gone = () => toast('That isn\'t there any more. Change the shortcut in Settings > Quick Open.', 'error');
   if (x.t === 'settings') { openSettings(); return; }
+  if (x.t === 'applications') {
+    openSettings();
+    const nav = document.querySelector('#settings-nav .nav-item[data-pane="pane-applications"]');
+    if (nav) nav.click();
+    return;
+  }
   if (x.t === 'sapphireai') { if (typeof openSapphireAI === 'function') openSapphireAI(); else gone(); return; }
   if (x.t === 'panel') { if (isAdmin || isOwner) openAdminEntry(); else gone(); return; }
   if (['friends', 'shop', 'casino', 'bank', 'codes', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
