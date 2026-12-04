@@ -1740,10 +1740,10 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 const UPDATES = [
   { v: '4.81', date: '2026-12-03', title: 'SapphireAI (FrixionAI)',
     notes: [
-      'Added fullscreen SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and Chat / Code switcher (Code mode coming soon).',
-      'Added Sapphire Models (Sapphire Ultra 4.8 for Premium, Sapphire Pro 4.5, Sapphire Flash 4.5, Sapphire Mini 4.5), Effort presets (Low to Max), Auto permission mode, and automatic conversation titles.',
+      'Added fullscreen themed SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and Chat / Code switcher (Code mode coming soon).',
+      'Powered by Sapphire 3.1 Flash with Effort presets (Low to Max), Auto permission mode, and automatic conversation titles.',
       'Per-chat menu: Open in new window, Mark as unread (U), Pin (P), Rename (R), Archive (A), and Delete (D), synced automatically across devices.',
-      'Standard limits: 20,000 daily tokens, 5,000-character prompts, and 5 saved chats. Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, 25 saved chats, and Sapphire Ultra 4.8.',
+      'Standard limits: 20,000 daily tokens, 5,000-character prompts, and 5 saved chats. Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, and 25 saved chats.',
       'Added Quick Open shortcut support for SapphireAI in Settings > Quick Open, plus 3 new easter eggs (114 total).',
     ],
   },
@@ -3164,6 +3164,9 @@ function applyAdminVisibility() {
   // The owner sees only "Owner Panel" (it's a strict superset), never both. A Co-Owner's says Co-Owner Panel (v4.63).
   if (adminEl) adminEl.classList.toggle('hidden', !isAdmin || isOwner);
   if (ownerEl) { ownerEl.classList.toggle('hidden', !isOwner); ownerEl.textContent = ownerPanelName(); }
+  for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai', 'admin-tab-move']) {
+    if ($(tid)) $(tid).classList.toggle('hidden', !realOwner());
+  }
   const pingsTab = $('shop-mgr-pings-tab');
   if (pingsTab) {
     pingsTab.classList.toggle('hidden', !isOwner);
@@ -17094,6 +17097,7 @@ function openAdminPanel() {
   $('admin-tab-devices').classList.toggle('hidden', !realOwner());
   $('admin-tab-ips').classList.toggle('hidden', !realOwner());
   $('admin-tab-purgeperms').classList.toggle('hidden', !realOwner());
+  if ($('admin-tab-infai')) $('admin-tab-infai').classList.toggle('hidden', !realOwner());
   $('admin-tab-move').classList.toggle('hidden', !realOwner());
   adminSelectedDevice = null; adminSelectedIp = null;
   document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('on'));
@@ -17105,46 +17109,129 @@ function openAdminPanel() {
   adminSelectedUser = null;
   renderAdminList();
 }
-// ---------- Purge Perms (v4.59): the Owner's alone ----------
-// Anyone on this list can use /purge in any chat they're in (servers, DMs and groups), the way Frixion staff can. It's
-// purgePerm on their profile, which only the Owner can change (firestore.rules: nobody can give it to themselves, and
-// Co-Owners can't hand it out either).
+// ---------- Purge Perms (v4.59) & Infinite AI Tokens (v4.81): the Owner's alone ----------
+// Anyone switched on can use /purge everywhere (purgePerm), or get unlimited daily SapphireAI tokens (server-only).
 function realOwner() { return !sfMode && !!(myProfile && myProfile.owner === true); }
 function hasPurgePerm() { return !!(myProfile && myProfile.purgePerm === true); }
+
+let purgePermCache = [];
+let infAiCacheUsers = [];
+let infAiCacheMap = {};
+
+function renderOwnerPermRows({ listEl, users, searchEl, isOn, onToggle, emptyMsg }) {
+  if (!listEl) return;
+  const q = ((searchEl && searchEl.value) || '').trim().toLowerCase();
+  const rows = users.filter(p => {
+    if (!p || !p.username) return false;
+    if (!q) return true;
+    return displayNameOf(p).toLowerCase().includes(q) || String(p.username).toLowerCase().includes(q);
+  });
+  rows.sort((a, b) => {
+    const ao = isOn(a) ? 1 : 0;
+    const bo = isOn(b) ? 1 : 0;
+    if (ao !== bo) return bo - ao;
+    return displayNameOf(a).localeCompare(displayNameOf(b)) || String(a.username).localeCompare(String(b.username));
+  });
+  if (!rows.length) {
+    listEl.innerHTML = `<div class="empty">${esc(q ? 'No matching people.' : (emptyMsg || 'No accounts found.'))}</div>`;
+    return;
+  }
+  listEl.innerHTML = rows.map(p => {
+    const on = !!isOn(p);
+    return `<div class="admin-row${on ? ' is-perm-on' : ''}">
+      ${avatarHTML(28, p.avatarColor, initials(p.username), null, p.avatarUrl)}
+      <span class="ar-name">${esc(displayNameOf(p))}<small class="dev-sub">@${esc(p.username)}</small></span>
+      <label class="toggle-switch"><input type="checkbox" data-perm-user="${esc(p.username)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
+    </div>`;
+  }).join('');
+  listEl.querySelectorAll('input[data-perm-user]').forEach(inp => {
+    inp.onchange = () => onToggle(inp.dataset.permUser, inp.checked, inp);
+  });
+}
+
+function drawPurgePermRows() {
+  renderOwnerPermRows({
+    listEl: $('purgeperm-list'),
+    users: purgePermCache,
+    searchEl: $('purgeperm-search'),
+    isOn: p => p.purgePerm === true,
+    onToggle: setPurgePerm,
+  });
+}
+
 async function renderPurgePerms() {
   const list = $('purgeperm-list');
   if (!realOwner()) { list.innerHTML = '<div class="empty">Only the Owner can manage purge perms.</div>'; return; }
   list.innerHTML = '<div class="empty">Loading...</div>';
   try {
-    const snap = await db.collection('users').where('purgePerm', '==', true).get();
-    const people = snap.docs.map(d => d.data()).sort((a, b) => displayNameOf(a).localeCompare(displayNameOf(b)));
-    list.innerHTML = people.length ? people.map(p => `<div class="admin-row">
-        ${avatarHTML(28, p.avatarColor, initials(p.username), null, p.avatarUrl)}
-        <span class="ar-name">${esc(displayNameOf(p))}<small class="dev-sub">@${esc(p.username)}</small></span>
-        <button type="button" class="btn-secondary slim" data-unpurge="${esc(p.username)}">Remove</button>
-      </div>`).join('') : '<div class="empty">Nobody has purge perms yet.</div>';
-    list.querySelectorAll('[data-unpurge]').forEach(b => { b.onclick = () => setPurgePerm(b.dataset.unpurge, false); });
-  } catch (e) { list.innerHTML = '<div class="empty">Could not load the list.</div>'; }
+    const snap = await db.collection('users').get();
+    purgePermCache = snap.docs.map(d => d.data());
+    drawPurgePermRows();
+  } catch (e) { list.innerHTML = '<div class="empty">Could not load accounts.</div>'; }
 }
-async function setPurgePerm(name, on) {
+
+async function setPurgePerm(name, on, inp) {
   if (!realOwner() || !name) return false;
+  if (inp) inp.disabled = true;
   try {
-    const ref = db.collection('users').doc(name);
-    const snap = await ref.get();
-    if (!snap.exists) { toast('No account has that username. Usernames are case-sensitive.', 'error'); return false; }
-    if (on && snap.data().purgePerm === true) { toast(`${name} already has purge perms.`); return false; }
-    await ref.update({ purgePerm: on ? true : FieldValue.delete() });
+    await db.collection('users').doc(name).update({ purgePerm: on ? true : FieldValue.delete() });
+    purgePermCache = purgePermCache.map(u => (u.username === name ? { ...u, purgePerm: on ? true : undefined } : u));
+    drawPurgePermRows();
     toast(on ? `${name} can use /purge now.` : `${name} can't use /purge any more.`);
-    renderPurgePerms();
     return true;
-  } catch (e) { toast('Could not change purge perms.', 'error'); return false; }
+  } catch (e) {
+    if (inp) { inp.checked = !on; inp.disabled = false; }
+    toast('Could not change purge perms.', 'error');
+    return false;
+  }
 }
-$('purgeperm-give').onclick = async () => {
-  const name = ($('purgeperm-name').value || '').trim().replace(/^@/, '');
-  if (!name) { toast('Type a username first.'); return; }
-  if (await setPurgePerm(name, true)) $('purgeperm-name').value = '';
-};
-$('purgeperm-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('purgeperm-give').click(); } });
+
+if ($('purgeperm-search')) $('purgeperm-search').addEventListener('input', drawPurgePermRows);
+
+function drawInfAiRows() {
+  renderOwnerPermRows({
+    listEl: $('infai-list'),
+    users: infAiCacheUsers,
+    searchEl: $('infai-search'),
+    isOn: p => infAiCacheMap[p.username] === true,
+    onToggle: setInfAiTokens,
+  });
+}
+
+async function renderInfAiTokens() {
+  const list = $('infai-list');
+  if (!list) return;
+  if (!realOwner()) { list.innerHTML = '<div class="empty">Only the Owner can manage Infinite AI Tokens.</div>'; return; }
+  list.innerHTML = '<div class="empty">Loading...</div>';
+  try {
+    const [snap, infRes] = await Promise.all([
+      db.collection('users').get(),
+      orbsCall('ai', { action: 'inf_list' }),
+    ]);
+    infAiCacheUsers = snap.docs.map(d => d.data());
+    infAiCacheMap = (infRes && infRes.users) || {};
+    drawInfAiRows();
+  } catch (e) { list.innerHTML = '<div class="empty">Could not load Infinite AI Tokens list.</div>'; }
+}
+
+async function setInfAiTokens(name, on, inp) {
+  if (!realOwner() || !name) return false;
+  if (inp) inp.disabled = true;
+  try {
+    const res = await orbsCall('ai', { action: 'inf_set', target: name, on: !!on });
+    infAiCacheMap = (res && res.users) || { ...infAiCacheMap, [name]: !!on };
+    drawInfAiRows();
+    if (name === myUid && typeof sapphireAiProfileChanged === 'function') sapphireAiProfileChanged();
+    toast(on ? `${name} now has infinite AI tokens.` : `${name}'s infinite AI tokens turned off.`);
+    return true;
+  } catch (e) {
+    if (inp) { inp.checked = !on; inp.disabled = false; }
+    toast((e && e.message) || 'Could not update infinite AI tokens.', 'error');
+    return false;
+  }
+}
+
+if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows);
 // ---------- Supabase: moving the data (the Owner's alone) ----------
 // Frixion is moving its database from Firestore to Supabase (supabase/PLAN.md on the supabase branch). This copies every
 // kind of document across through functions/api/admin/move, a page at a time (the server reads Firestore with the
@@ -17247,6 +17334,7 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
     if (tab.dataset.adminTab === 'devices') renderDevicesPane();
     if (tab.dataset.adminTab === 'ips') renderIpsPane();
     if (tab.dataset.adminTab === 'purgeperms') renderPurgePerms();
+    if (tab.dataset.adminTab === 'infai') renderInfAiTokens();
     if (tab.dataset.adminTab === 'move') renderMovePane();
     if (tab.dataset.adminTab === 'ranks') { rankMakerPreview(); renderRanksPane(); }
     if (tab.dataset.adminTab === 'emojis') renderAdminEmojiList();

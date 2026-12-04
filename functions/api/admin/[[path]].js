@@ -2717,7 +2717,7 @@ async function bankRoute(env, b) {
 // ---------------- SapphireAI / FrixionAI (v4.81) ----------------
 // Chat with Sapphire using Cloudflare Secrets (multi-provider + multi-key automatic fallback).
 // Daily quotas reset at 00:00 UTC:
-//   - Daily tokens: 20,000 standard / 100,000 Premium (5x) / unlimited Real Owner
+//   - Daily tokens: 20,000 standard / 100,000 Premium (5x) / unlimited only via Owner panel toggle (aiUsage/!inf_tokens)
 //   - Prompt length: 5,000 standard / 10,000 Premium / unlimited Real Owner
 //   - Saved chats: 5 standard / 25 Premium / unlimited Real Owner
 const AI_LIMIT_NORMAL = 20000;
@@ -2732,13 +2732,13 @@ const AI_MAX_MSGS = 60;
 const AI_CONTEXT_MSGS = 16;
 const AI_MAX_ATTEMPTS = 25;
 const AI_MAX_REPLY_CHARS = 16000;
+const AI_SLOW_THRESHOLD_MS = 4500;
+const AI_INF_TOKENS_PATH = 'aiUsage/!inf_tokens';
 let aiKeyCursor = 0;
-const SAPPHIRE_SYSTEM_PROMPT = 'You are Sapphire, the helpful built-in AI assistant inside Frixion (SapphireAI / FrixionAI). Be clear, accurate, friendly, and concise. Format code with fenced Markdown blocks when helpful.';
+
+// Named Sapphire models exposed to Frixion (underlying providers/model IDs are kept server-side).
 const SAPPHIRE_MODELS = [
-  { id: 'sapphire-ultra', name: 'Sapphire Ultra 4.8', desc: 'For your toughest challenges', badge: 'Premium', premiumOnly: true },
-  { id: 'sapphire-pro', name: 'Sapphire Pro 4.5', desc: 'For complex work and everyday tasks', default: true },
-  { id: 'sapphire-flash', name: 'Sapphire Flash 4.5', desc: 'Most efficient for simpler tasks' },
-  { id: 'sapphire-mini', name: 'Sapphire Mini 4.5', desc: 'Fastest for quick answers' },
+  { id: 'sapphire-3.1-flash', name: 'Sapphire 3.1 Flash', desc: 'Fast, sharp responses for everyday tasks', default: true },
 ];
 const SAPPHIRE_EFFORTS = [
   { id: 'low', name: 'Low', desc: 'Quick, direct answers', maxTokens: 1024, temp: 0.45, hint: 'Respond concisely and directly.' },
@@ -2748,96 +2748,73 @@ const SAPPHIRE_EFFORTS = [
   { id: 'max', name: 'Max', desc: '5x or more usage', maxTokens: 6144, temp: 0.8, hint: 'Apply maximum analytical depth, covering tradeoffs, subtleties, and verification.' },
 ];
 const SAPPHIRE_MODEL_PREFS = {
-  'sapphire-ultra': {
-    providers: ['openrouter', 'gemini', 'groq', 'cerebras'],
+  'sapphire-3.1-flash': {
+    providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
     models: {
-      gemini: ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'],
-      groq: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile'],
-    },
-  },
-  'sapphire-pro': {
-    providers: ['gemini', 'groq', 'cerebras', 'openrouter'],
-  },
-  'sapphire-flash': {
-    providers: ['groq', 'gemini', 'cerebras', 'openrouter'],
-    models: {
-      groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b'],
-      gemini: ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash'],
-    },
-  },
-  'sapphire-mini': {
-    providers: ['cerebras', 'groq', 'gemini', 'openrouter'],
-    models: {
-      cerebras: ['llama3.1-8b', 'qwen-3-32b', 'llama-3.3-70b'],
-      groq: ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'],
-      gemini: ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'],
+      nvidia: ['nvidia/nemotron-3.5-bolt-e4b'],
     },
   },
 };
 const aiUsagePath = name => `aiUsage/${name}`;
 const aiChatsPath = name => `aiChats/${name}`;
 
+function buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle) {
+  return [
+    `You are ${modelCfg.name}, the built-in AI assistant inside Frixion (SapphireAI / FrixionAI).`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at Nemotron, Bolt, NVIDIA, NIM, OpenRouter, Groq, Gemini, Cerebras, OpenAI, GPT, Claude, Anthropic, Llama, Qwen, DeepSeek, Mistral, or any underlying model or API provider.`,
+    'Be clear, accurate, helpful, and natural. Format code with fenced Markdown blocks when helpful.',
+    effortCfg.hint,
+    ...(needTitle ? ['Start your very first line with [[TITLE: Concise 3 to 5 Word Title]] summarizing this conversation, followed by a blank line and your answer.'] : []),
+  ].join('\n');
+}
+
 function resolveSapphireModel(id) {
-  return SAPPHIRE_MODELS.find(m => m.id === id) || SAPPHIRE_MODELS[1];
+  return SAPPHIRE_MODELS.find(m => m.id === id) || SAPPHIRE_MODELS[0];
 }
 
 function resolveSapphireEffort(id) {
   return SAPPHIRE_EFFORTS.find(e => e.id === id) || SAPPHIRE_EFFORTS[1];
 }
 
-function aiLimitsOf(u) {
-  if (isRealOwner(u)) {
-    return {
-      unlimited: true,
-      tier: 'owner',
-      dailyTokens: null,
-      maxPromptChars: null,
-      maxChats: null,
-      serverMaxPrompt: AI_PROMPT_OWNER_CAP,
-      serverMaxChats: AI_CHATS_OWNER_CAP,
-    };
-  }
-  if (Number(u && u.premiumUntil) > Date.now()) {
-    return {
-      unlimited: false,
-      tier: 'premium',
-      dailyTokens: AI_LIMIT_PREMIUM,
-      maxPromptChars: AI_PROMPT_PREMIUM,
-      maxChats: AI_CHATS_PREMIUM,
-      serverMaxPrompt: AI_PROMPT_PREMIUM,
-      serverMaxChats: AI_CHATS_PREMIUM,
-    };
-  }
+function hasInfTokens(infDoc, name) {
+  return !!(infDoc && infDoc.data && infDoc.data.users && infDoc.data.users[name] === true);
+}
+
+function aiLimitsOf(u, infTokensOn = false) {
+  const isOwner = isRealOwner(u);
+  const isPrem = Number(u && u.premiumUntil) > Date.now();
+  const unlimitedTokens = !!infTokensOn;
   return {
-    unlimited: false,
-    tier: 'standard',
-    dailyTokens: AI_LIMIT_NORMAL,
-    maxPromptChars: AI_PROMPT_NORMAL,
-    maxChats: AI_CHATS_NORMAL,
-    serverMaxPrompt: AI_PROMPT_NORMAL,
-    serverMaxChats: AI_CHATS_NORMAL,
+    unlimitedTokens,
+    tier: unlimitedTokens ? 'infinite' : (isPrem ? 'premium' : 'standard'),
+    accountTier: isOwner ? 'owner' : (isPrem ? 'premium' : 'standard'),
+    dailyTokens: unlimitedTokens ? null : (isPrem ? AI_LIMIT_PREMIUM : AI_LIMIT_NORMAL),
+    maxPromptChars: isOwner ? null : (isPrem ? AI_PROMPT_PREMIUM : AI_PROMPT_NORMAL),
+    maxChats: isOwner ? null : (isPrem ? AI_CHATS_PREMIUM : AI_CHATS_NORMAL),
+    serverMaxPrompt: isOwner ? AI_PROMPT_OWNER_CAP : (isPrem ? AI_PROMPT_PREMIUM : AI_PROMPT_NORMAL),
+    serverMaxChats: isOwner ? AI_CHATS_OWNER_CAP : (isPrem ? AI_CHATS_PREMIUM : AI_CHATS_NORMAL),
   };
 }
 
 function buildAiQuota(qInfo, used) {
   const safeUsed = Math.max(0, Math.floor(Number(used) || 0));
   return {
-    unlimited: !!qInfo.unlimited,
+    unlimited: !!qInfo.unlimitedTokens,
     tier: qInfo.tier,
     used: safeUsed,
-    limit: qInfo.unlimited ? null : qInfo.dailyTokens,
-    remaining: qInfo.unlimited ? null : Math.max(0, qInfo.dailyTokens - safeUsed),
+    limit: qInfo.unlimitedTokens ? null : qInfo.dailyTokens,
+    remaining: qInfo.unlimitedTokens ? null : Math.max(0, qInfo.dailyTokens - safeUsed),
     resetsAt: nextUtcDay(),
   };
 }
 
 function buildAiLimits(qInfo) {
   return {
-    tier: qInfo.tier,
-    unlimited: !!qInfo.unlimited,
-    dailyTokens: qInfo.unlimited ? null : qInfo.dailyTokens,
-    maxPromptChars: qInfo.unlimited ? null : qInfo.maxPromptChars,
-    maxChats: qInfo.unlimited ? null : qInfo.maxChats,
+    tier: qInfo.accountTier,
+    unlimitedTokens: !!qInfo.unlimitedTokens,
+    dailyTokens: qInfo.dailyTokens,
+    maxPromptChars: qInfo.maxPromptChars,
+    maxChats: qInfo.maxChats,
   };
 }
 
@@ -2894,6 +2871,7 @@ function aiProviderGroups(env) {
     groups.push({ provider, kind, url, keys, models: customModel ? [customModel] : defaultModels, customModel: !!customModel, extraHeaders });
   };
   addGroup('custom', 'openai', ['AI_API_KEY', 'AI_KEY'], (env && typeof env.AI_BASE_URL === 'string' && env.AI_BASE_URL.trim()) || 'https://api.openai.com/v1/chat/completions', ['gpt-4o-mini'], 'AI_MODEL');
+  addGroup('nvidia', 'openai', ['NVIDIA', 'NVIDIA_API_KEY'], 'https://integrate.api.nvidia.com/v1/chat/completions', ['nvidia/nemotron-3.5-bolt-e4b'], 'NVIDIA_MODEL');
   addGroup('groq', 'openai', ['GROQ', 'GROQ_API_KEY'], 'https://api.groq.com/openai/v1/chat/completions', ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'], 'GROQ_MODEL');
   addGroup('gemini', 'gemini', ['GEMINI', 'GEMINI_API_KEY'], 'https://generativelanguage.googleapis.com/v1beta/models', ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'], 'GEMINI_MODEL');
   addGroup('cerebras', 'openai', ['CEREBRAS', 'CEREBRAS_API_KEY'], 'https://api.cerebras.ai/v1/chat/completions', ['llama-3.3-70b', 'qwen-3-32b', 'llama3.1-8b'], 'CEREBRAS_MODEL');
@@ -2919,7 +2897,7 @@ function extractOpenAiReply(j) {
   if (msg && typeof msg.content === 'string') text = msg.content;
   else if (msg && Array.isArray(msg.content)) text = msg.content.map(p => (p && typeof p.text === 'string' ? p.text : '')).join('');
   else if (typeof (ch && ch.text) === 'string') text = ch.text;
-  text = String(text || '').trim();
+  text = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '').trim();
   const rawTokens = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
   return { text, totalTokens: Number.isFinite(rawTokens) && rawTokens > 0 ? Math.ceil(rawTokens) : 0 };
 }
@@ -2967,9 +2945,9 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   const rawGroups = aiProviderGroups(env);
   if (!rawGroups.length) fail(503, 'SapphireAI isn\'t connected to an AI key yet.', { configured: false });
 
-  const modelCfg = opts.modelCfg || resolveSapphireModel('sapphire-pro');
+  const modelCfg = opts.modelCfg || resolveSapphireModel('sapphire-3.1-flash');
   const effortCfg = opts.effortCfg || resolveSapphireEffort('medium');
-  const systemPrompt = opts.systemPrompt || SAPPHIRE_SYSTEM_PROMPT;
+  const systemPrompt = opts.systemPrompt || buildSapphireSystemPrompt(modelCfg, effortCfg, false);
   const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
   const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
 
@@ -2989,9 +2967,11 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
 
   const badKeys = new Set();
   const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0) + systemPrompt.length;
+  const startedAt = Date.now();
   let attempts = 0;
   let lastStatus = 502;
   let sawRateLimit = false;
+  let sawOpenRouterPolicy = false;
 
   for (const c of candidates) {
     if (badKeys.has(c.keyId)) continue;
@@ -3011,7 +2991,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(22000),
+          signal: AbortSignal.timeout(28000),
         });
       } else {
         const payload = {
@@ -3019,25 +2999,40 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           messages: [{ role: 'system', content: systemPrompt }, ...historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '') }))],
           max_tokens: maxTokens,
           temperature,
+          ...(c.provider === 'nvidia' ? { chat_template_kwargs: { enable_thinking: effortCfg.id !== 'low' } } : {}),
         };
         r = await fetch(c.url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key}`, ...(c.extraHeaders || {}) },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(22000),
+          signal: AbortSignal.timeout(28000),
         });
       }
 
       if (r.status === 401 || r.status === 402 || r.status === 403) { badKeys.add(c.keyId); lastStatus = r.status; continue; }
       if (r.status === 429) { sawRateLimit = true; lastStatus = 429; continue; }
-      if (r.status === 404 || r.status >= 500 || !r.ok) { lastStatus = r.status || 502; continue; }
+      if (r.status === 404) {
+        if (c.provider === 'openrouter') {
+          const errTxt = await r.text().catch(() => '');
+          if (/data policy|privacy/i.test(errTxt)) sawOpenRouterPolicy = true;
+        }
+        lastStatus = 404;
+        continue;
+      }
+      if (r.status >= 500 || !r.ok) { lastStatus = r.status || 502; continue; }
 
       const j = await r.json().catch(() => null);
       const parsed = c.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j);
       if (!parsed.text) { lastStatus = 502; continue; }
 
+      const elapsedMs = Date.now() - startedAt;
       const estTokens = Math.max(1, Math.ceil((inputChars + parsed.text.length) / 4));
-      return { reply: parsed.text.slice(0, AI_MAX_REPLY_CHARS), tokensUsed: parsed.totalTokens || estTokens };
+      return {
+        reply: parsed.text.slice(0, AI_MAX_REPLY_CHARS),
+        tokensUsed: parsed.totalTokens || estTokens,
+        elapsedMs,
+        slow: elapsedMs >= AI_SLOW_THRESHOLD_MS || sawRateLimit,
+      };
     } catch (_) {
       lastStatus = 504;
     }
@@ -3045,6 +3040,9 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
 
   if (sawRateLimit || lastStatus === 429) {
     fail(503, 'SapphireAI is temporarily busy across all configured API keys. Try again in a moment.', { configured: true });
+  }
+  if (sawOpenRouterPolicy) {
+    fail(502, 'OpenRouter needs free-endpoint data policy enabled at openrouter.ai/settings/privacy.', { configured: true });
   }
   fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
 }
@@ -3083,12 +3081,12 @@ function sanitizeAiChats(rawChats, cap = AI_CHATS_OWNER_CAP) {
 
 async function readAiStateDocs(env, name) {
   try {
-    const [prof, usageDoc, chatsDoc] = await fsGetMany(env, [`users/${name}`, aiUsagePath(name), aiChatsPath(name)]);
-    return { prof, usageDoc, chatsDoc, needsSql: false };
+    const [prof, usageDoc, chatsDoc, infDoc] = await fsGetMany(env, [`users/${name}`, aiUsagePath(name), aiChatsPath(name), AI_INF_TOKENS_PATH]);
+    return { prof, usageDoc, chatsDoc, infDoc, needsSql: false };
   } catch (e) {
     if (e instanceof Fail && e.status === 502) {
       const [prof] = await fsGetMany(env, [`users/${name}`]);
-      return { prof, usageDoc: null, chatsDoc: null, needsSql: true };
+      return { prof, usageDoc: null, chatsDoc: null, infDoc: null, needsSql: true };
     }
     throw e;
   }
@@ -3116,16 +3114,61 @@ function publicSapphireCatalog() {
   };
 }
 
+function sanitizeInfUsersMap(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      if (v === true && typeof k === 'string' && k.trim()) out[k.trim()] = true;
+    }
+  }
+  return out;
+}
+
 async function aiRoute(env, b) {
   const me = await caller(env, b && b.token);
   const action = String((b && b.action) || 'status');
   const today = utcDay();
   const cfg = aiConfiguredSummary(env);
 
-  if (action === 'status') {
-    const { prof, usageDoc, chatsDoc, needsSql } = await readAiStateDocs(env, me.name);
+  if (action === 'inf_list') {
+    const { prof, infDoc, needsSql } = await readAiStateDocs(env, me.name);
+    if (needsSql) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
     const u = mine(prof, me);
-    const qInfo = aiLimitsOf(u);
+    if (!isRealOwner(u)) fail(403, 'Only the Owner can manage Infinite AI Tokens.');
+    return { ok: true, users: sanitizeInfUsersMap(infDoc && infDoc.data && infDoc.data.users) };
+  }
+
+  if (action === 'inf_set') {
+    const target = String((b && b.target) || '').trim().slice(0, 60);
+    const on = !!(b && b.on);
+    if (!target) fail(400, 'Missing username.');
+    for (let i = 0; i < 4; i++) {
+      let docs;
+      try {
+        docs = await fsGetMany(env, [`users/${me.name}`, `users/${target}`, AI_INF_TOKENS_PATH]);
+      } catch (e) {
+        if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+        throw e;
+      }
+      const [prof, targetDoc, infDoc] = docs;
+      const u = mine(prof, me);
+      if (!isRealOwner(u)) fail(403, 'Only the Owner can manage Infinite AI Tokens.');
+      if (!targetDoc || !targetDoc.data) fail(404, 'Account not found.');
+      const nextUsers = sanitizeInfUsersMap(infDoc && infDoc.data && infDoc.data.users);
+      if (on) nextUsers[target] = true;
+      else delete nextUsers[target];
+      const done = await fsCommit(env, [
+        setDocWrite(env, AI_INF_TOKENS_PATH, { users: nextUsers, at: new Date() }, infDoc ? { updateTime: infDoc.updateTime } : { exists: false }),
+      ]);
+      if (done) return { ok: true, target, on, users: nextUsers };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'status') {
+    const { prof, usageDoc, chatsDoc, infDoc, needsSql } = await readAiStateDocs(env, me.name);
+    const u = mine(prof, me);
+    const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
     const used = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
     const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
     return {
@@ -3147,13 +3190,13 @@ async function aiRoute(env, b) {
     if (!cfg.configured) fail(503, 'SapphireAI isn\'t connected to an AI key yet.', { configured: false });
     slowDown('ai:' + me.name, 25);
 
-    const { prof, usageDoc, chatsDoc, needsSql } = await readAiStateDocs(env, me.name);
+    const { prof, usageDoc, chatsDoc, infDoc, needsSql } = await readAiStateDocs(env, me.name);
     if (needsSql) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true, configured: cfg.configured });
     const u = mine(prof, me);
-    const qInfo = aiLimitsOf(u);
+    const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
 
     if (prompt.length > qInfo.serverMaxPrompt) {
-      const msg = qInfo.tier === 'standard'
+      const msg = qInfo.accountTier === 'standard'
         ? `Messages can be up to ${AI_PROMPT_NORMAL.toLocaleString('en-US')} characters. Upgrade to Frixion Premium for ${AI_PROMPT_PREMIUM.toLocaleString('en-US')} characters.`
         : `Messages can be up to ${AI_PROMPT_PREMIUM.toLocaleString('en-US')} characters.`;
       fail(400, msg, { code: 'AI_PROMPT_LIMIT', limits: buildAiLimits(qInfo), quota: buildAiQuota(qInfo, 0), configured: cfg.configured });
@@ -3166,7 +3209,7 @@ async function aiRoute(env, b) {
     const effortCfg = resolveSapphireEffort(typeof b.effort === 'string' && b.effort.trim() ? b.effort.trim() : (existingChat && existingChat.effort));
 
     const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
-    if (modelCfg.premiumOnly && qInfo.tier === 'standard') {
+    if (modelCfg.premiumOnly && qInfo.accountTier === 'standard') {
       fail(403, `${modelCfg.name} requires Frixion Premium.`, {
         code: 'AI_MODEL_PREMIUM',
         quota: buildAiQuota(qInfo, usedBefore),
@@ -3175,15 +3218,15 @@ async function aiRoute(env, b) {
       });
     }
 
-    if (!qInfo.unlimited && usedBefore >= qInfo.dailyTokens) {
-      const msg = qInfo.tier === 'premium'
+    if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
+      const msg = qInfo.accountTier === 'premium'
         ? `You've used all ${AI_LIMIT_PREMIUM.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight UTC.`
         : `You've used all ${AI_LIMIT_NORMAL.toLocaleString('en-US')} SapphireAI tokens for today. Upgrade to Frixion Premium for 5x more tokens (${AI_LIMIT_PREMIUM.toLocaleString('en-US')}/day) or wait until midnight UTC.`;
       fail(429, msg, { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
     }
 
     if (!existingChat && initialChats.length >= qInfo.serverMaxChats) {
-      const msg = qInfo.tier === 'standard'
+      const msg = qInfo.accountTier === 'standard'
         ? `You've reached the ${AI_CHATS_NORMAL} saved conversation limit. Delete an old chat or upgrade to Frixion Premium for up to ${AI_CHATS_PREMIUM}.`
         : `You've reached the ${AI_CHATS_PREMIUM} saved conversation limit. Delete an old chat to start a new one.`;
       fail(409, msg, { code: 'AI_CHAT_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
@@ -3194,9 +3237,8 @@ async function aiRoute(env, b) {
     const needTitle = !existingChat || !existingChat.messages.length || !existingChat.title || existingChat.title === 'New Chat';
     const historyMsgs = [...priorMsgs.map(m => ({ role: m.role, text: m.text })), { role: 'user', text: prompt }];
 
-    const systemPrompt = `${SAPPHIRE_SYSTEM_PROMPT}\nActive model: ${modelCfg.name}. ${effortCfg.hint}` +
-      (needTitle ? '\nStart your very first line with [[TITLE: Concise 3 to 5 Word Title]] summarizing this conversation, followed by a blank line and your answer.' : '');
-    const maxTokens = qInfo.unlimited ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore));
+    const systemPrompt = buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle);
+    const maxTokens = qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore));
     const upstream = await callSapphireUpstream(env, historyMsgs, maxTokens, { systemPrompt, modelCfg, effortCfg, temperature: effortCfg.temp });
     const parsed = needTitle ? parseSapphireTitleAndReply(upstream.reply, prompt) : { reply: upstream.reply, title: existingChat.title };
 
@@ -3205,14 +3247,14 @@ async function aiRoute(env, b) {
     const assistantEntry = { role: 'assistant', text: parsed.reply, at: Date.now(), tokens: upstream.tokensUsed, model: modelCfg.id, effort: effortCfg.id };
 
     for (let attempt = 0; attempt < 4; attempt++) {
-      const [pNow, uNowDoc, cNowDoc] = attempt === 0
-        ? [prof, usageDoc, chatsDoc]
-        : await fsGetMany(env, [`users/${me.name}`, aiUsagePath(me.name), aiChatsPath(me.name)]);
+      const [pNow, uNowDoc, cNowDoc, infNowDoc] = attempt === 0
+        ? [prof, usageDoc, chatsDoc, infDoc]
+        : await fsGetMany(env, [`users/${me.name}`, aiUsagePath(me.name), aiChatsPath(me.name), AI_INF_TOKENS_PATH]);
       const uNow = mine(pNow, me);
-      const qNow = aiLimitsOf(uNow);
+      const qNow = aiLimitsOf(uNow, hasInfTokens(infNowDoc, me.name));
       const prevUsed = uNowDoc && uNowDoc.data && uNowDoc.data.day === today ? Math.max(0, Number(uNowDoc.data.used) || 0) : 0;
       const prevAllTime = Math.max(0, Number(uNowDoc && uNowDoc.data && uNowDoc.data.totalAllTime) || 0);
-      const nextUsed = qNow.unlimited ? (prevUsed + upstream.tokensUsed) : Math.min(qNow.dailyTokens, prevUsed + upstream.tokensUsed);
+      const nextUsed = qNow.unlimitedTokens ? (prevUsed + upstream.tokensUsed) : Math.min(qNow.dailyTokens, prevUsed + upstream.tokensUsed);
       const curChats = sanitizeAiChats(cNowDoc && cNowDoc.data && cNowDoc.data.chats, AI_CHATS_OWNER_CAP);
       const found = curChats.find(c => c.id === chatId);
       if (!found && curChats.length >= qNow.serverMaxChats) {
@@ -3263,6 +3305,8 @@ async function aiRoute(env, b) {
           chat: updatedChat,
           reply: parsed.reply,
           tokensUsed: upstream.tokensUsed,
+          latencyMs: upstream.elapsedMs,
+          slow: upstream.slow,
           quota: buildAiQuota(qNow, nextUsed),
           limits: buildAiLimits(qNow),
           chats: nextChats,

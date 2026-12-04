@@ -443,6 +443,10 @@ http.createServer(async (req, res) => {
   const wantTitle = !!(sysMsg && /\[\[TITLE:/i.test(String(sysMsg.content || '')));
   const last = [...msgs].reverse().find(m => m && m.role === 'user');
   const prompt = String((last && last.content) || '');
+  const slowM = /\[MOCK_SLOW_MS:(\d+)\]/.exec(prompt);
+  if (slowM) {
+    await new Promise(r => setTimeout(r, Math.min(8000, Math.max(50, Number(slowM[1])))));
+  }
   if (/\[MOCK_429_KEY1\]/.test(prompt) && key === 'mock-key-1') {
     return reply(res, 429, { error: { message: 'Mock rate limit on mock-key-1' } });
   }
@@ -452,6 +456,7 @@ http.createServer(async (req, res) => {
   const baseReply = /meaning of frixion|who made frixion/i.test(cleanPrompt)
     ? 'Frixion is a real-time community built around servers, DMs, mini-games, Frixion Bank, and **Sapphire**!'
     : `Hello from **Sapphire** (${key || 'key'}).\n\n\`\`\`js\nconst ai = "SapphireAI";\nconsole.log(ai);\n\`\`\`\n\n- Answered cleanly`;
+  const thinkPrefix = /\[MOCK_THINK\]/.test(prompt) ? '<think>Internal secret scratchpad about nemotron</think>\n' : '';
   const autoTitle = /quantum/i.test(cleanPrompt)
     ? 'Quantum Tunneling Basics'
     : /async|race/i.test(cleanPrompt)
@@ -459,7 +464,7 @@ http.createServer(async (req, res) => {
       : /meaning of frixion|who made frixion/i.test(cleanPrompt)
         ? 'Meaning of Frixion'
         : 'Smart Auto Title';
-  const replyText = wantTitle ? `[[TITLE: ${autoTitle}]]\n\n${baseReply}` : baseReply;
+  const replyText = wantTitle ? `[[TITLE: ${autoTitle}]]\n\n${thinkPrefix}${baseReply}` : `${thinkPrefix}${baseReply}`;
   return reply(res, 200, {
     id: 'mock_ai_' + Date.now(),
     choices: [{ message: { role: 'assistant', content: replyText } }],

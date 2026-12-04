@@ -719,27 +719,26 @@ check('v4.81: /api/admin/info reports AI configured without leaking keys',
   infoNow.status === 200 && infoNow.ai && infoNow.ai.configured === true && !JSON.stringify(infoNow).includes('mock-key'),
   infoNow);
 
-// 1. Multi-key 429 fallback + standard 20k quota + limits + auto-title + Ultra lock + prompt cap
+// 1. Multi-key 429 fallback + standard 20k quota + limits + Sapphire 3.1 Flash + <think> strip + prompt cap
 await rpc('fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['owner'], false], [['coowner'], false], [['premiumUntil'], null]] }] });
 const airAi0 = await call('admin', 'ai', { token: airTok, action: 'status' });
-check('v4.81: standard user (Air) starts with 20k tokens, 5k prompt limit & 5 chat limit',
+check('v4.81: standard user (Air) starts with 20k tokens, 5k prompt, 5 chats & only Sapphire 3.1 Flash',
   airAi0.ok && airAi0.configured === true && airAi0.quota && airAi0.quota.unlimited === false
   && airAi0.quota.limit === 20000 && airAi0.quota.remaining === 20000 && airAi0.quota.tier === 'standard'
   && airAi0.limits && airAi0.limits.maxPromptChars === 5000 && airAi0.limits.maxChats === 5
-  && Array.isArray(airAi0.models) && airAi0.models.some(m => m.id === 'sapphire-ultra' && m.premiumOnly)
+  && Array.isArray(airAi0.models) && airAi0.models.length === 1 && airAi0.models[0].id === 'sapphire-3.1-flash'
+  && airAi0.models[0].name === 'Sapphire 3.1 Flash'
   && Array.isArray(airAi0.efforts) && airAi0.efforts.some(e => e.id === 'max'),
   airAi0);
 
-const airUltraBlocked = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'Try ultra', model: 'sapphire-ultra' });
 const airPromptTooLong = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'x'.repeat(5001) });
-check('v4.81: standard user is blocked from Sapphire Ultra 4.8 (403) and >5,000 char prompts (400)',
-  airUltraBlocked.status === 403 && airUltraBlocked.code === 'AI_MODEL_PREMIUM'
-  && airPromptTooLong.status === 400 && airPromptTooLong.code === 'AI_PROMPT_LIMIT',
-  { airUltraBlocked, airPromptTooLong });
+check('v4.81: standard user is blocked from >5,000 char prompts (400 AI_PROMPT_LIMIT)',
+  airPromptTooLong.status === 400 && airPromptTooLong.code === 'AI_PROMPT_LIMIT',
+  airPromptTooLong);
 
-const aiFallback = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'Hello [MOCK_429_KEY1] [MOCK_TOKENS:500]' });
-check('v4.81: multi-key 429 falls back to mock-key-2, strips [[TITLE:]] & auto-renames chat',
-  aiFallback.ok && aiFallback.reply.includes('mock-key-2') && !aiFallback.reply.includes('[[TITLE:')
+const aiFallback = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'Hello [MOCK_429_KEY1] [MOCK_THINK] [MOCK_TOKENS:500]' });
+check('v4.81: multi-key 429 falls back to mock-key-2, strips [[TITLE:]] & <think> and auto-renames chat',
+  aiFallback.ok && aiFallback.reply.includes('mock-key-2') && !aiFallback.reply.includes('[[TITLE:') && !aiFallback.reply.includes('<think>') && !aiFallback.reply.includes('Internal secret scratchpad')
   && aiFallback.chat && aiFallback.chat.title === 'Smart Auto Title'
   && aiFallback.tokensUsed === 500 && aiFallback.quota.used === 500 && aiFallback.quota.remaining === 19500
   && aiFallback.chats.length === 1,
@@ -769,16 +768,16 @@ check('v4.81: Co-Owner without Premium stays on standard limits (20k / 5k / 5 ch
   coAi.ok && coAi.quota.unlimited === false && coAi.quota.limit === 20000 && coAi.quota.tier === 'standard'
   && coAi.limits.maxPromptChars === 5000 && coAi.limits.maxChats === 5, coAi);
 
-// 3. Premium user gets 5x daily tokens (100k), 10k char prompts, 25 saved chats & Sapphire Ultra 4.8
+// 3. Premium user gets 5x daily tokens (100k), 10k char prompts, 25 saved chats & Max effort
 await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], false], [['premiumUntil'], Date.now() + 86400000]] }] });
 const premAi0 = await call('admin', 'ai', { token: sumi, action: 'status' });
 const premPromptOver = await call('admin', 'ai', { token: sumi, action: 'send', prompt: 'p'.repeat(10001) });
-const premAi1 = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-ultra', effort: 'max', prompt: `${'a'.repeat(9500)} [MOCK_TOKENS:30000]` });
-check('v4.81: Premium gets 10k char prompts, rejects 10,001, and unlocks Sapphire Ultra 4.8 + Max effort',
+const premAi1 = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-3.1-flash', effort: 'max', prompt: `${'a'.repeat(9500)} [MOCK_TOKENS:30000]` });
+check('v4.81: Premium gets 10k char prompts, rejects 10,001, and works with Max effort',
   premAi0.quota.limit === 100000 && premAi0.quota.tier === 'premium'
   && premAi0.limits.maxPromptChars === 10000 && premAi0.limits.maxChats === 25
   && premPromptOver.status === 400 && premPromptOver.code === 'AI_PROMPT_LIMIT'
-  && premAi1.ok && premAi1.chat.model === 'sapphire-ultra' && premAi1.chat.effort === 'max'
+  && premAi1.ok && premAi1.chat.model === 'sapphire-3.1-flash' && premAi1.chat.effort === 'max'
   && premAi1.quota.used === 30000 && premAi1.quota.remaining === 70000,
   { premAi0, premPromptOver, premAi1 });
 
@@ -802,7 +801,7 @@ check('v4.81: Premium allows 25 saved chats & blocks 26th (409), and blocks past
   && premAiBlocked.status === 429 && premAiBlocked.code === 'AI_LIMIT',
   { premChat25, premChat26Blocked, premAi2, premAiBlocked });
 
-// 4. Real Owner has unlimited tokens (past 125k+), unlimited prompt chars (15k+), & >25 saved chats
+// 4. Real Owner does NOT auto-get infinite tokens; Owner Infinite AI Tokens panel controls who gets ∞ (incl. self)
 const seedOwner26 = Array.from({ length: 26 }, (_, idx) => ({
   id: `seed_o_${idx}`,
   title: `Owner Chat ${idx + 1}`,
@@ -810,16 +809,34 @@ const seedOwner26 = Array.from({ length: 26 }, (_, idx) => ({
   updatedAt: Date.now() - (idx + 1) * 1000,
   messages: [{ role: 'user', text: 'hi', at: Date.now() }],
 }));
-await rpc('fx_commit', { writes: [{ path: 'aiChats/Tester', set: { chats: seedOwner26, at: new Date().toISOString() } }] });
-const ownerAi0 = await call('admin', 'ai', { token: tester, action: 'status' });
-const ownerAi1 = await call('admin', 'ai', { token: tester, action: 'send', model: 'sapphire-ultra', prompt: `${'z'.repeat(15000)} [MOCK_TOKENS:150000]` });
-const ownerAi2 = await call('admin', 'ai', { token: tester, action: 'send', prompt: 'Chat #28 [MOCK_TOKENS:50000]' });
-check('v4.81: Real Owner (owner: true) has unlimited tokens, 15k+ char prompts & 26+ saved chats',
-  ownerAi0.ok && ownerAi0.quota.unlimited === true && ownerAi0.quota.limit === null && ownerAi0.quota.tier === 'owner'
-  && ownerAi0.limits.maxPromptChars === null && ownerAi0.limits.maxChats === null
+await rpc('fx_commit', { writes: [
+  { path: 'users/Tester', updatePaths: [[['premiumUntil'], null]] },
+  { path: 'aiChats/Tester', set: { chats: seedOwner26, at: new Date().toISOString() } },
+] });
+const ownerDefault = await call('admin', 'ai', { token: tester, action: 'status' });
+const airInfDenied = await call('admin', 'ai', { token: airTok, action: 'inf_set', target: 'Air', on: true });
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], true], [['owner'], false]] }] });
+const coInfDenied = await call('admin', 'ai', { token: sumi, action: 'inf_list' });
+const grantSelfInf = await call('admin', 'ai', { token: tester, action: 'inf_set', target: 'Tester', on: true });
+const grantAirInf = await call('admin', 'ai', { token: tester, action: 'inf_set', target: 'Air', on: true });
+const ownerAi1 = await call('admin', 'ai', { token: tester, action: 'send', prompt: `${'z'.repeat(15000)} [MOCK_TOKENS:150000]` });
+const ownerAi2 = await call('admin', 'ai', { token: tester, action: 'send', prompt: 'Chat #28 [MOCK_TOKENS:50000] [MOCK_SLOW_MS:4600]' });
+const airAfterInf = await call('admin', 'ai', { token: airTok, action: 'send', chatId: aiFallback.chatId, prompt: 'Now Air has inf [MOCK_TOKENS:100]' });
+const revokeSelfInf = await call('admin', 'ai', { token: tester, action: 'inf_set', target: 'Tester', on: false });
+const ownerAfterRevoke = await call('admin', 'ai', { token: tester, action: 'status' });
+check('v4.81: Owner defaults to finite tokens, Infinite AI Tokens is Owner-only, toggles self & others, and slow delay flags slow:true',
+  ownerDefault.ok && ownerDefault.quota.unlimited === false && ownerDefault.quota.limit === 20000
+  && ownerDefault.limits.maxPromptChars === null && ownerDefault.limits.maxChats === null
+  && airInfDenied.status === 403 && coInfDenied.status === 403
+  && grantSelfInf.ok && grantSelfInf.users.Tester === true && grantAirInf.users.Air === true
   && ownerAi1.ok && ownerAi1.quota.unlimited === true && ownerAi1.quota.used === 150000
-  && ownerAi2.ok && ownerAi2.quota.unlimited === true && ownerAi2.quota.used === 200000 && ownerAi2.chats.length === 28,
-  { ownerAi0, ownerAi1, ownerAi2 });
+  && ownerAi2.ok && ownerAi2.quota.used === 200000 && ownerAi2.slow === true && ownerAi2.chats.length === 28
+  && airAfterInf.ok && airAfterInf.quota.unlimited === true
+  && revokeSelfInf.ok && ownerAfterRevoke.quota.unlimited === false,
+  { ownerDefault, airInfDenied, coInfDenied, grantSelfInf, ownerAi1, ownerAi2, airAfterInf, revokeSelfInf, ownerAfterRevoke });
+
+// Reset !inf_tokens cleanly for subsequent tests
+await call('admin', 'ai', { token: tester, action: 'inf_set', target: 'Air', on: false });
 
 // 5. Chat CRUD (update_chat pin/archive/unread/title, rename_chat, cross-user isolation, delete_chat & clear_chats)
 const patched = await call('admin', 'ai', { token: tester, action: 'update_chat', chatId: ownerAi1.chatId, pinned: true, unread: true, archived: true, title: 'Patched Title' });
@@ -852,8 +869,9 @@ const noKeyJson = await noKeyRes.json().catch(() => ({}));
 check('v4.81: unconfigured AI keys fail cleanly with 503 and configured: false',
   noKeyRes.status === 503 && noKeyJson.configured === false, { status: noKeyRes.status, noKeyJson });
 
-// 7. Endless numbered secrets (> 10): OPENROUTER_1..OPENROUTER_15 + GROQ_1 + GEMINI_12
+// 7. Endless numbered secrets (> 10): NVIDIA_1..NVIDIA_8 + OPENROUTER_1..OPENROUTER_15 + GROQ_1 + GEMINI_12
 const multiEnv = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1', GROQ_1: 'g-sec-1', GEMINI_12: 'gem-sec-12', OPENROUTER_MODEL: 'openrouter/free' };
+for (let i = 1; i <= 8; i++) multiEnv[`NVIDIA_${i}`] = `nvapi-sec-${i}`;
 for (let i = 1; i <= 15; i++) multiEnv[`OPENROUTER_${i}`] = `or-sec-${i}`;
 const multiRes = await adminMod.onRequest({
   request: new Request('http://127.0.0.1:8788/api/admin/info', { method: 'GET' }),
@@ -862,10 +880,11 @@ const multiRes = await adminMod.onRequest({
 });
 const multiJson = await multiRes.json().catch(() => ({}));
 const multiTxt = JSON.stringify(multiJson);
-check('v4.81: supports endless numbered secrets (OPENROUTER_1..OPENROUTER_15, GROQ_1, GEMINI_12) without leaking keys',
-  multiRes.status === 200 && multiJson.ai && multiJson.ai.configured === true && multiJson.ai.keyCount === 17
-  && multiJson.ai.providers.includes('groq') && multiJson.ai.providers.includes('gemini') && multiJson.ai.providers.includes('openrouter')
-  && !multiTxt.includes('or-sec-') && !multiTxt.includes('g-sec-') && !multiTxt.includes('gem-sec-'),
+check('v4.81: supports endless numbered secrets (NVIDIA_1..8, OPENROUTER_1..15, GROQ_1, GEMINI_12) without leaking keys',
+  multiRes.status === 200 && multiJson.ai && multiJson.ai.configured === true && multiJson.ai.keyCount === 25
+  && multiJson.ai.providers.includes('nvidia') && multiJson.ai.providers.includes('groq')
+  && multiJson.ai.providers.includes('gemini') && multiJson.ai.providers.includes('openrouter')
+  && !multiTxt.includes('nvapi-sec-') && !multiTxt.includes('or-sec-') && !multiTxt.includes('g-sec-') && !multiTxt.includes('gem-sec-'),
   { status: multiRes.status, multiJson });
 
 process.exit(summary() ? 1 : 0);

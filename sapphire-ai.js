@@ -6,10 +6,7 @@
   const MAX_CHATS_PREM = 25;
 
   const DEFAULT_MODELS = [
-    { id: 'sapphire-ultra', name: 'Sapphire Ultra 4.8', desc: 'For your toughest challenges', badge: 'Premium', premiumOnly: true },
-    { id: 'sapphire-pro', name: 'Sapphire Pro 4.5', desc: 'For complex work and everyday tasks', default: true },
-    { id: 'sapphire-flash', name: 'Sapphire Flash 4.5', desc: 'Most efficient for simpler tasks' },
-    { id: 'sapphire-mini', name: 'Sapphire Mini 4.5', desc: 'Fastest for quick answers' },
+    { id: 'sapphire-3.1-flash', name: 'Sapphire 3.1 Flash', desc: 'Fast, sharp responses for everyday tasks', default: true },
   ];
 
   const DEFAULT_EFFORTS = [
@@ -24,13 +21,16 @@
     wired: false,
     loading: false,
     sending: false,
+    waitingSlow: false,
+    slowNotice: false,
+    slowDismissed: false,
     configured: true,
     needsSql: false,
     quota: null,
     limits: null,
     models: DEFAULT_MODELS.slice(),
     efforts: DEFAULT_EFFORTS.slice(),
-    selectedModel: 'sapphire-pro',
+    selectedModel: 'sapphire-3.1-flash',
     selectedEffort: 'medium',
     chats: [],
     activeChatId: null,
@@ -44,6 +44,8 @@
     menuChatId: null,
     uidLoaded: null,
   };
+  let effortCloseTimer = null;
+  let slowWaitTimer = null;
 
   const el = id => document.getElementById(id);
   const escHtml = s => (typeof esc === 'function' ? esc(s) : String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
@@ -54,18 +56,22 @@
   function currentLimits() {
     if (state.limits) return state.limits;
     const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
-    if (p.owner === true) {
-      return { tier: 'owner', unlimited: true, dailyTokens: null, maxPromptChars: null, maxChats: null };
-    }
-    if (Number(p.premiumUntil) > Date.now()) {
-      return { tier: 'premium', unlimited: false, dailyTokens: 100000, maxPromptChars: MAX_PROMPT_PREM, maxChats: MAX_CHATS_PREM };
-    }
-    return { tier: 'standard', unlimited: false, dailyTokens: 20000, maxPromptChars: MAX_PROMPT_STD, maxChats: MAX_CHATS_STD };
+    const isOwner = p.owner === true;
+    const isPrem = Number(p.premiumUntil) > Date.now();
+    const unlimitedTokens = !!(state.quota && state.quota.unlimited);
+    return {
+      tier: isOwner ? 'owner' : (isPrem ? 'premium' : 'standard'),
+      unlimitedTokens,
+      dailyTokens: unlimitedTokens ? null : (isPrem ? 100000 : 20000),
+      maxPromptChars: isOwner ? null : (isPrem ? MAX_PROMPT_PREM : MAX_PROMPT_STD),
+      maxChats: isOwner ? null : (isPrem ? MAX_CHATS_PREM : MAX_CHATS_STD),
+    };
   }
 
   function hasPremiumAccess() {
+    const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
     const lim = currentLimits();
-    return lim.unlimited || lim.tier === 'premium';
+    return p.owner === true || lim.tier === 'owner' || lim.tier === 'premium' || Number(p.premiumUntil) > Date.now();
   }
 
   function applyAvatars() {
@@ -168,7 +174,7 @@
     const q = state.quota;
     if (!q) {
       const lim = currentLimits();
-      if (lim.unlimited) {
+      if (lim.unlimitedTokens) {
         box.innerHTML = '<span class="sai-q-pill is-inf">∞ tokens</span>';
       } else {
         const cap = Number(lim.dailyTokens || 20000).toLocaleString('en-US');
@@ -215,15 +221,22 @@
       if (btn) btn.onclick = openPremiumUpgrade;
       return;
     }
-    if (!lim.unlimited && state.chats.length >= (lim.maxChats || MAX_CHATS_STD) && !activeChat()) {
+    if (lim.maxChats != null && state.chats.length >= lim.maxChats && !activeChat()) {
       b.className = 'sai-banner';
-      const maxC = lim.maxChats || MAX_CHATS_STD;
+      const maxC = lim.maxChats;
       const upBtn = lim.tier === 'standard'
         ? '<button type="button" class="btn-primary" id="sai-cap-upgrade-btn">Upgrade for 25 chats</button>'
         : '';
       b.innerHTML = `<span>You've reached your ${maxC} saved conversation limit. Delete an existing chat to start a new one.</span>${upBtn}`;
       const btn = el('sai-cap-upgrade-btn');
       if (btn) btn.onclick = openPremiumUpgrade;
+      return;
+    }
+    if (state.slowNotice && !state.slowDismissed) {
+      b.className = 'sai-banner is-slow';
+      b.innerHTML = '<span>Sorry! This model is currently being heavily used, so replies will be a little slower than usual.</span><button type="button" class="sai-banner-x" id="sai-slow-close" aria-label="Dismiss">✕</button>';
+      const x = el('sai-slow-close');
+      if (x) x.onclick = () => { state.slowDismissed = true; renderBanner(); };
       return;
     }
     b.className = 'sai-banner hidden';
@@ -467,7 +480,10 @@
     }).join('');
 
     if (state.sending) {
-      html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span>Thinking…</span></div></div></div>`;
+      const waitTxt = state.waitingSlow
+        ? "Sorry! This model is currently being heavily used, so it's taking a bit longer than usual…"
+        : 'Thinking…';
+      html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span class="sai-thinking-text">${waitTxt}</span></div></div></div>`;
     }
     html += '</div>';
     box.innerHTML = html;
@@ -508,7 +524,7 @@
     }
 
     const blockedByQuota = state.quota && !state.quota.unlimited && state.quota.remaining <= 0;
-    const blockedByChats = !activeChat() && !lim.unlimited && state.chats.length >= (lim.maxChats || MAX_CHATS_STD);
+    const blockedByChats = !activeChat() && lim.maxChats != null && state.chats.length >= lim.maxChats;
     btn.disabled = state.sending || !inp.value.trim() || !state.configured || state.needsSql || blockedByQuota || blockedByChats || over;
   }
 
@@ -549,7 +565,28 @@
     if (shell) shell.classList.toggle('sb-collapsed', state.sidebarCollapsed);
   }
 
+  function cancelEffortClose() {
+    if (effortCloseTimer) {
+      clearTimeout(effortCloseTimer);
+      effortCloseTimer = null;
+    }
+  }
+
+  function hideEffortFlyout() {
+    cancelEffortClose();
+    const effMenu = el('sai-effort-menu');
+    const trig = el('sai-effort-trigger');
+    if (effMenu) effMenu.classList.add('hidden');
+    if (trig) trig.setAttribute('aria-expanded', 'false');
+  }
+
+  function scheduleCloseEffortFlyout(delay = 140) {
+    cancelEffortClose();
+    effortCloseTimer = setTimeout(hideEffortFlyout, delay);
+  }
+
   function closeAllPopovers() {
+    cancelEffortClose();
     for (const id of ['sai-model-menu', 'sai-effort-menu', 'sai-perm-menu', 'sai-chat-menu']) {
       const node = el(id);
       if (node) node.classList.add('hidden');
@@ -580,7 +617,8 @@
     menu.style.visibility = '';
   }
 
-  function positionEffortFlyout() {
+  function openEffortFlyout() {
+    cancelEffortClose();
     const effMenu = el('sai-effort-menu');
     const trig = el('sai-effort-trigger');
     const modelMenu = el('sai-model-menu');
@@ -594,8 +632,8 @@
     const ew = effMenu.offsetWidth || 220;
     const eh = effMenu.offsetHeight || 220;
 
-    let left = mRect.right + 6;
-    if (left + ew > vw - 8) left = mRect.left - ew - 6;
+    let left = mRect.right + 2;
+    if (left + ew > vw - 8) left = mRect.left - ew - 2;
     if (left < 8) left = Math.max(8, Math.min(vw - ew - 8, mRect.left + 12));
     let top = Math.min(Math.max(8, tRect.top - 6), Math.max(8, vh - eh - 8));
     effMenu.style.left = `${Math.round(left)}px`;
@@ -739,7 +777,7 @@
         state.activeChatId = null;
       }
       if (!hasPremiumAccess() && modelById(state.selectedModel).premiumOnly) {
-        state.selectedModel = 'sapphire-pro';
+        state.selectedModel = modelById(null).id;
       }
     } catch (err) {
       toast(err.message || 'Could not load SapphireAI.', 'err');
@@ -847,6 +885,17 @@
 
     inp.value = '';
     state.sending = true;
+    state.waitingSlow = false;
+    if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
+    slowWaitTimer = setTimeout(() => {
+      if (!state.sending) return;
+      state.waitingSlow = true;
+      state.slowNotice = true;
+      state.slowDismissed = false;
+      renderBanner();
+      const tt = document.querySelector('#sai-messages .sai-thinking-text');
+      if (tt) tt.textContent = "Sorry! This model is currently being heavily used, so it's taking a bit longer than usual…";
+    }, 4500);
     closeAllPopovers();
     renderAll();
 
@@ -863,6 +912,12 @@
       state.limits = res.limits || state.limits;
       state.chats = Array.isArray(res.chats) ? res.chats : state.chats;
       state.activeChatId = res.chatId || (res.chat && res.chat.id) || state.activeChatId;
+      if (res.slow) {
+        state.slowNotice = true;
+        state.slowDismissed = false;
+      } else if (Number(res.latencyMs) > 0 && res.latencyMs < 3500) {
+        state.slowNotice = false;
+      }
 
       if (typeof eggFindOnce === 'function') {
         eggFindOnce('sapphirehi');
@@ -885,6 +940,8 @@
         if (!hasPremiumAccess()) openPremiumUpgrade();
       }
     } finally {
+      if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
+      state.waitingSlow = false;
       state.sending = false;
       renderAll();
       if (inp) inp.focus();
@@ -970,16 +1027,20 @@
       };
     }
 
-    if (effTrig && effWrap) {
-      effWrap.onmouseenter = () => positionEffortFlyout();
+    const modelList = el('sai-model-list');
+    if (modelList) {
+      modelList.onmouseenter = () => hideEffortFlyout();
+    }
+
+    if (effTrig && effWrap && effMenu) {
+      effWrap.onmouseenter = () => openEffortFlyout();
+      effWrap.onmouseleave = () => scheduleCloseEffortFlyout(140);
+      effMenu.onmouseenter = () => cancelEffortClose();
+      effMenu.onmouseleave = () => scheduleCloseEffortFlyout(140);
       effTrig.onclick = e => {
         e.stopPropagation();
-        if (effMenu && !effMenu.classList.contains('hidden')) {
-          effMenu.classList.add('hidden');
-          effTrig.setAttribute('aria-expanded', 'false');
-        } else {
-          positionEffortFlyout();
-        }
+        if (effMenu.classList.contains('hidden')) openEffortFlyout();
+        else hideEffortFlyout();
       };
     }
 
@@ -1064,6 +1125,10 @@
   };
 
   window.sapphireAiResetOnLogout = function sapphireAiResetOnLogout() {
+    if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
+    state.waitingSlow = false;
+    state.slowNotice = false;
+    state.slowDismissed = false;
     state.quota = null;
     state.limits = null;
     state.chats = [];
