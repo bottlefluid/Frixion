@@ -2726,7 +2726,8 @@ const AI_MAX_PROMPT_CHARS = 4000;
 const AI_MAX_CHATS = 20;
 const AI_MAX_MSGS = 60;
 const AI_CONTEXT_MSGS = 16;
-const AI_MAX_ATTEMPTS = 12;
+const AI_MAX_ATTEMPTS = 25;
+let aiKeyCursor = 0;
 const SAPPHIRE_SYSTEM_PROMPT = 'You are Sapphire, the helpful built-in AI assistant inside Frixion (SapphireAI / FrixionAI). Be clear, accurate, friendly, and concise. Format code with fenced Markdown blocks when helpful.';
 const aiUsagePath = name => `aiUsage/${name}`;
 const aiChatsPath = name => `aiChats/${name}`;
@@ -2749,15 +2750,33 @@ function buildAiQuota(qInfo, used) {
   };
 }
 
-function splitSecretKeys(env, base) {
+function splitSecretKeys(env, bases) {
   if (!env || typeof env !== 'object') return [];
-  const raw = [env[base]];
-  for (let i = 1; i <= 10; i++) raw.push(env[`${base}_${i}`]);
+  const list = Array.isArray(bases) ? bases : [bases];
+  const rawEntries = [];
+  for (const k of Object.keys(env)) {
+    const val = env[k];
+    if (typeof val !== 'string' || !val.trim()) continue;
+    for (let bi = 0; bi < list.length; bi++) {
+      const p = list[bi];
+      if (k === p) {
+        rawEntries.push({ bi, num: 0, val });
+        break;
+      }
+      if (k.startsWith(p + '_')) {
+        const tail = k.slice(p.length + 1);
+        if (/^\d+$/.test(tail)) {
+          rawEntries.push({ bi, num: Number(tail), val });
+          break;
+        }
+      }
+    }
+  }
+  rawEntries.sort((a, b) => (a.num - b.num) || (a.bi - b.bi));
   const out = [];
   const seen = new Set();
-  for (const val of raw) {
-    if (typeof val !== 'string' || !val.trim()) continue;
-    for (const part of val.split(/[\r\n,;]+/)) {
+  for (const entry of rawEntries) {
+    for (const part of entry.val.split(/[\r\n,;]+/)) {
       const k = part.trim();
       if (!k || seen.has(k)) continue;
       seen.add(k);
@@ -2777,17 +2796,17 @@ function aiProviderGroups(env) {
       models: [env.AI_TEST_MODEL && String(env.AI_TEST_MODEL).trim() || 'sapphire-test'],
     });
   }
-  const addGroup = (provider, kind, baseSecret, url, defaultModels, modelEnvKey, extraHeaders = null) => {
-    const keys = splitSecretKeys(env, baseSecret);
+  const addGroup = (provider, kind, baseSecrets, url, defaultModels, modelEnvKey, extraHeaders = null) => {
+    const keys = splitSecretKeys(env, baseSecrets);
     if (!keys.length) return;
     const customModel = modelEnvKey && typeof env[modelEnvKey] === 'string' ? env[modelEnvKey].trim() : '';
     groups.push({ provider, kind, url, keys, models: customModel ? [customModel] : defaultModels, extraHeaders });
   };
-  addGroup('custom', 'openai', 'AI_API_KEY', (env && typeof env.AI_BASE_URL === 'string' && env.AI_BASE_URL.trim()) || 'https://api.openai.com/v1/chat/completions', ['gpt-4o-mini'], 'AI_MODEL');
-  addGroup('groq', 'openai', 'GROQ_API_KEY', 'https://api.groq.com/openai/v1/chat/completions', ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'], 'GROQ_MODEL');
-  addGroup('gemini', 'gemini', 'GEMINI_API_KEY', 'https://generativelanguage.googleapis.com/v1beta/models', ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'], 'GEMINI_MODEL');
-  addGroup('cerebras', 'openai', 'CEREBRAS_API_KEY', 'https://api.cerebras.ai/v1/chat/completions', ['llama-3.3-70b', 'qwen-3-32b', 'llama3.1-8b'], 'CEREBRAS_MODEL');
-  addGroup('openrouter', 'openai', 'OPENROUTER_API_KEY', 'https://openrouter.ai/api/v1/chat/completions', ['openrouter/free'], 'OPENROUTER_MODEL', { 'HTTP-Referer': 'https://frixionbeta.pages.dev', 'X-Title': 'Frixion SapphireAI' });
+  addGroup('custom', 'openai', ['AI_API_KEY', 'AI_KEY'], (env && typeof env.AI_BASE_URL === 'string' && env.AI_BASE_URL.trim()) || 'https://api.openai.com/v1/chat/completions', ['gpt-4o-mini'], 'AI_MODEL');
+  addGroup('groq', 'openai', ['GROQ', 'GROQ_API_KEY'], 'https://api.groq.com/openai/v1/chat/completions', ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'], 'GROQ_MODEL');
+  addGroup('gemini', 'gemini', ['GEMINI', 'GEMINI_API_KEY'], 'https://generativelanguage.googleapis.com/v1beta/models', ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'], 'GEMINI_MODEL');
+  addGroup('cerebras', 'openai', ['CEREBRAS', 'CEREBRAS_API_KEY'], 'https://api.cerebras.ai/v1/chat/completions', ['llama-3.3-70b', 'qwen-3-32b', 'llama3.1-8b'], 'CEREBRAS_MODEL');
+  addGroup('openrouter', 'openai', ['OPENROUTER', 'OPENROUTER_API_KEY'], 'https://openrouter.ai/api/v1/chat/completions', ['openrouter/free'], 'OPENROUTER_MODEL', { 'HTTP-Referer': 'https://frixionbeta.pages.dev', 'X-Title': 'Frixion SapphireAI' });
   return groups;
 }
 
@@ -2827,11 +2846,15 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens) {
   const groups = aiProviderGroups(env);
   if (!groups.length) fail(503, 'SapphireAI isn\'t connected to an AI key yet.', { configured: false });
 
-  // Order candidates per provider: cycle through keys on best model before falling down to smaller fallback models.
+  // Order candidates per provider: rotate starting key across calls & try best model first before fallback models.
+  const offset = aiKeyCursor++;
   const candidates = [];
   for (const g of groups) {
+    const kLen = g.keys.length;
+    const start = g.provider === 'mock' ? 0 : (offset % kLen);
     for (const model of g.models) {
-      for (let ki = 0; ki < g.keys.length; ki++) {
+      for (let i = 0; i < kLen; i++) {
+        const ki = (start + i) % kLen;
         candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
       }
     }
@@ -2878,7 +2901,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens) {
         });
       }
 
-      if (r.status === 401 || r.status === 403) { badKeys.add(c.keyId); lastStatus = r.status; continue; }
+      if (r.status === 401 || r.status === 402 || r.status === 403) { badKeys.add(c.keyId); lastStatus = r.status; continue; }
       if (r.status === 429) { sawRateLimit = true; lastStatus = 429; continue; }
       if (r.status === 404 || r.status >= 500 || !r.ok) { lastStatus = r.status || 502; continue; }
 

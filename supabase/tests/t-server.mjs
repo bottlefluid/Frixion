@@ -797,4 +797,20 @@ const noKeyJson = await noKeyRes.json().catch(() => ({}));
 check('v4.81: unconfigured AI keys fail cleanly with 503 and configured: false',
   noKeyRes.status === 503 && noKeyJson.configured === false, { status: noKeyRes.status, noKeyJson });
 
+// 7. Endless numbered secrets (> 10): OPENROUTER_1..OPENROUTER_15 + GROQ_1 + GEMINI_12
+const multiEnv = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1', GROQ_1: 'g-sec-1', GEMINI_12: 'gem-sec-12', OPENROUTER_MODEL: 'openrouter/free' };
+for (let i = 1; i <= 15; i++) multiEnv[`OPENROUTER_${i}`] = `or-sec-${i}`;
+const multiRes = await adminMod.onRequest({
+  request: new Request('http://127.0.0.1:8788/api/admin/info', { method: 'GET' }),
+  env: multiEnv,
+  params: { path: ['info'] },
+});
+const multiJson = await multiRes.json().catch(() => ({}));
+const multiTxt = JSON.stringify(multiJson);
+check('v4.81: supports endless numbered secrets (OPENROUTER_1..OPENROUTER_15, GROQ_1, GEMINI_12) without leaking keys',
+  multiRes.status === 200 && multiJson.ai && multiJson.ai.configured === true && multiJson.ai.keyCount === 17
+  && multiJson.ai.providers.includes('groq') && multiJson.ai.providers.includes('gemini') && multiJson.ai.providers.includes('openrouter')
+  && !multiTxt.includes('or-sec-') && !multiTxt.includes('g-sec-') && !multiTxt.includes('gem-sec-'),
+  { status: multiRes.status, multiJson });
+
 process.exit(summary() ? 1 : 0);
