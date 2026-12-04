@@ -731,7 +731,8 @@ check('v4.81: standard user (Air) gets 20k/5k/5 limits, midnight ET reset, & all
   && Array.isArray(airAi0.models) && airAi0.models.length === 3
   && airAi0.models.some(m => m.id === 'sapphire-4-ultra' && m.name === 'Sapphire 4 Ultra' && m.premiumOnly)
   && airAi0.models.some(m => m.id === 'sapphire-3.1-flash' && m.name === 'Sapphire 3.1 Flash' && m.default)
-  && airAi0.models.some(m => m.id === 'sapphire-2.8-flash-lite' && m.name === 'Sapphire 2.8 Flash-Lite' && m.costTag === 'Cheaper')
+  && airAi0.models.some(m => m.id === 'sapphire-2.8-flash-lite' && m.name === 'Sapphire 2.8 Flash-Lite' && m.tokenMultiplier === 0.4 && !m.costTag)
+  && airAi0.models.every(m => !m.costTag)
   && Array.isArray(airAi0.efforts) && airAi0.efforts.some(e => e.id === 'max'),
   { airAi0, resetEtHour });
 
@@ -782,10 +783,10 @@ await rpc('fx_commit', { writes: [
 ] });
 const coAi = await call('admin', 'ai', { token: sumi, action: 'status' });
 const coUltra = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-4-ultra', prompt: 'Co-owner 28th chat on Ultra [MOCK_TOKENS:1000]' });
-check('v4.81: Co-Owner ALWAYS gets 1M tokens/day, infinite saved chats (28+) & Sapphire 4 Ultra (5x token cost + slow:true)',
+check('v4.81: Co-Owner ALWAYS gets 1M tokens/day, infinite saved chats (28+) & Sapphire 4 Ultra (5x token cost, fast reply -> slow:false)',
   coAi.ok && coAi.quota.unlimited === false && coAi.quota.limit === 1000000 && coAi.quota.tier === 'coowner'
   && coAi.limits.maxChats === null && coAi.limits.maxPromptChars === 5000
-  && coUltra.ok && coUltra.tokensUsed === 5000 && coUltra.slow === true
+  && coUltra.ok && coUltra.tokensUsed === 5000 && coUltra.slow === false
   && coUltra.quota.used === 5000 && coUltra.quota.remaining === 995000 && coUltra.chats.length === 28,
   { coAi, coUltra });
 
@@ -845,19 +846,19 @@ const coInfDenied = await call('admin', 'ai', { token: sumi, action: 'inf_list' 
 const grantSelfInf = await call('admin', 'ai', { token: tester, action: 'inf_set', target: 'Tester', on: true });
 const grantAirInf = await call('admin', 'ai', { token: tester, action: 'inf_set', target: 'Air', on: true });
 const ownerAi1 = await call('admin', 'ai', { token: tester, action: 'send', prompt: `${'z'.repeat(15000)} [MOCK_TOKENS:150000]` });
-const ownerAi2 = await call('admin', 'ai', { token: tester, action: 'send', prompt: 'Chat #28 [MOCK_TOKENS:50000] [MOCK_SLOW_MS:4600]' });
+const ownerAi2 = await call('admin', 'ai', { token: tester, action: 'send', prompt: 'Chat #28 [MOCK_TOKENS:50000]' });
 const airAfterInf = await call('admin', 'ai', { token: airTok, action: 'send', chatId: aiFallback.chatId, prompt: 'Now Air has inf [MOCK_TOKENS:100]' });
 const revokeSelfInf = await call('admin', 'ai', { token: tester, action: 'inf_set', target: 'Tester', on: false });
 const ownerAfterRevoke = await call('admin', 'ai', { token: tester, action: 'status' });
-check('v4.81: Owner defaults to finite tokens, Infinite AI Tokens is Owner-only, toggles self & others, and slow delay flags slow:true',
-  ownerDefault.ok && ownerDefault.quota.unlimited === false && ownerDefault.quota.limit === 20000
+check('v4.81: Owner defaults to 2.5M tokens, Infinite AI Tokens is Owner-only & toggles self/others, and normal responses have slow:false',
+  ownerDefault.ok && ownerDefault.quota.unlimited === false && ownerDefault.quota.limit === 2500000 && ownerDefault.quota.tier === 'owner'
   && ownerDefault.limits.maxPromptChars === null && ownerDefault.limits.maxChats === null
   && airInfDenied.status === 403 && coInfDenied.status === 403
   && grantSelfInf.ok && grantSelfInf.users.Tester === true && grantAirInf.users.Air === true
   && ownerAi1.ok && ownerAi1.quota.unlimited === true && ownerAi1.quota.used === 150000
-  && ownerAi2.ok && ownerAi2.quota.used === 200000 && ownerAi2.slow === true && ownerAi2.chats.length === 28
+  && ownerAi2.ok && ownerAi2.quota.used === 200000 && ownerAi2.slow === false && ownerAi2.chats.length === 28
   && airAfterInf.ok && airAfterInf.quota.unlimited === true
-  && revokeSelfInf.ok && ownerAfterRevoke.quota.unlimited === false,
+  && revokeSelfInf.ok && ownerAfterRevoke.quota.unlimited === false && ownerAfterRevoke.quota.limit === 2500000,
   { ownerDefault, airInfDenied, coInfDenied, grantSelfInf, ownerAi1, ownerAi2, airAfterInf, revokeSelfInf, ownerAfterRevoke });
 
 // Reset !inf_tokens cleanly for subsequent tests
@@ -893,6 +894,44 @@ const noKeyRes = await adminMod.onRequest({
 const noKeyJson = await noKeyRes.json().catch(() => ({}));
 check('v4.81: unconfigured AI keys fail cleanly with 503 and configured: false',
   noKeyRes.status === 503 && noKeyJson.configured === false, { status: noKeyRes.status, noKeyJson });
+
+// 6b. Slow detection requires ~5-6x slower latency (AI_SLOW_THRESHOLD_MS), NOT a fast 429 retry or alwaysCrowded model
+const slowTestEnv = {
+  SUPABASE_URL: SB,
+  SUPABASE_SECRET_KEY: SECRET,
+  FIRESTORE_URL: 'http://127.0.0.1:8080/v1/projects/liquidalt/databases/(default)/documents',
+  FIRESTORE_BEARER: 'owner',
+  AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt',
+  TEST_TOKENS: '1',
+  AI_TEST_URL: 'http://127.0.0.1:8792/v1/chat/completions',
+  AI_TEST_KEYS: 'mock-key-1,mock-key-2',
+  AI_SLOW_THRESHOLD_MS: '500',
+};
+const fastRetryRes = await adminMod.onRequest({
+  request: new Request('http://127.0.0.1:8788/api/admin/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ token: tester, action: 'send', model: 'sapphire-4-ultra', prompt: 'Fast failover [MOCK_429_KEY1] [MOCK_TOKENS:20]' }),
+  }),
+  env: slowTestEnv,
+  params: { path: ['ai'] },
+});
+const fastRetryJson = await fastRetryRes.json().catch(() => ({}));
+const trueSlowRes = await adminMod.onRequest({
+  request: new Request('http://127.0.0.1:8788/api/admin/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ token: tester, action: 'send', model: 'sapphire-3.1-flash', prompt: 'Truly slow [MOCK_SLOW_MS:650] [MOCK_TOKENS:20]' }),
+  }),
+  env: slowTestEnv,
+  params: { path: ['ai'] },
+});
+const trueSlowJson = await trueSlowRes.json().catch(() => ({}));
+await call('admin', 'ai', { token: tester, action: 'clear_chats' });
+check('v4.81: slow flag stays false on fast 429 retry / Sapphire 4 Ultra and flips true only past AI_SLOW_THRESHOLD_MS',
+  fastRetryRes.status === 200 && fastRetryJson.slow === false
+  && trueSlowRes.status === 200 && trueSlowJson.slow === true,
+  { fastRetry: { status: fastRetryRes.status, fastRetryJson }, trueSlow: { status: trueSlowRes.status, trueSlowJson } });
 
 // 7. Endless numbered secrets (> 10): NVIDIA_1..NVIDIA_8 + OPENROUTER_1..OPENROUTER_15 + GROQ_1 + GEMINI_12
 const multiEnv = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1', GROQ_1: 'g-sec-1', GEMINI_12: 'gem-sec-12', OPENROUTER_MODEL: 'openrouter/free' };

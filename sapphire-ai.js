@@ -4,6 +4,10 @@
   const MAX_PROMPT_PREM = 10000;
   const MAX_CHATS_STD = 5;
   const MAX_CHATS_PREM = 25;
+  const SLOW_WAIT_MS = 120000; // 2 min (only triggers if ~5-6x slower than normal)
+  const CROWD_HIDE_PREFIX = 'frixion.sapphire.crowdHideUntil.';
+  const CROWD_HIDE_MIN_MS = 2 * 60 * 60 * 1000; // 2 hours
+  const CROWD_HIDE_MAX_MS = 7 * 60 * 60 * 1000; // 7 hours
 
   const DEFAULT_MODELS = [
     {
@@ -17,7 +21,7 @@
       crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
     },
     { id: 'sapphire-3.1-flash', name: 'Sapphire 3.1 Flash', desc: 'Fast, sharp responses for everyday tasks', default: true, tokenMultiplier: 1 },
-    { id: 'sapphire-2.8-flash-lite', name: 'Sapphire 2.8 Flash-Lite', desc: 'Cheapest on tokens · Quick replies', costTag: 'Cheaper', tokenMultiplier: 0.4 },
+    { id: 'sapphire-2.8-flash-lite', name: 'Sapphire 2.8 Flash-Lite', desc: 'Cheapest on tokens · Quick replies', tokenMultiplier: 0.4 },
   ];
 
   const DEFAULT_EFFORTS = [
@@ -33,9 +37,6 @@
     loading: false,
     sending: false,
     waitingSlow: false,
-    slowNotice: false,
-    slowDismissed: false,
-    crowdDismissed: false,
     configured: true,
     needsSql: false,
     quota: null,
@@ -65,6 +66,24 @@
   const modelById = id => state.models.find(m => m.id === id) || state.models.find(m => m.default) || state.models[0];
   const effortById = id => state.efforts.find(e => e.id === id) || state.efforts.find(e => e.default) || state.efforts[0];
 
+  function isCrowdDismissed(modelId) {
+    if (!modelId) return false;
+    try {
+      const until = Number(localStorage.getItem(CROWD_HIDE_PREFIX + modelId) || 0);
+      return Number.isFinite(until) && until > Date.now();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function dismissCrowdNotice(modelId) {
+    if (!modelId) return 0;
+    const delayMs = Math.round(CROWD_HIDE_MIN_MS + Math.random() * (CROWD_HIDE_MAX_MS - CROWD_HIDE_MIN_MS));
+    const until = Date.now() + delayMs;
+    try { localStorage.setItem(CROWD_HIDE_PREFIX + modelId, String(until)); } catch (_) {}
+    return until;
+  }
+
   function currentLimits() {
     if (state.limits) return state.limits;
     const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
@@ -75,7 +94,7 @@
     return {
       tier: isOwner ? 'owner' : (isCoOwner ? 'coowner' : (isPrem ? 'premium' : 'standard')),
       unlimitedTokens,
-      dailyTokens: unlimitedTokens ? null : (isCoOwner ? 1000000 : (isPrem ? 100000 : 20000)),
+      dailyTokens: unlimitedTokens ? null : (isOwner ? 2500000 : (isCoOwner ? 1000000 : (isPrem ? 100000 : 20000))),
       maxPromptChars: isOwner ? null : (isPrem ? MAX_PROMPT_PREM : MAX_PROMPT_STD),
       maxChats: (isOwner || isCoOwner) ? null : (isPrem ? MAX_CHATS_PREM : MAX_CHATS_STD),
     };
@@ -246,19 +265,12 @@
       return;
     }
     const mCfg = modelById(state.selectedModel);
-    if (mCfg && mCfg.alwaysCrowded && !state.crowdDismissed) {
+    if (mCfg && mCfg.alwaysCrowded && !isCrowdDismissed(mCfg.id)) {
       b.className = 'sai-banner is-slow';
       const msg = mCfg.crowdNotice || `Heads up: ${mCfg.name} is heavily crowded right now, so replies take longer than usual.`;
       b.innerHTML = `<span>${escHtml(msg)}</span><button type="button" class="sai-banner-x" id="sai-crowd-close" aria-label="Dismiss">✕</button>`;
       const x = el('sai-crowd-close');
-      if (x) x.onclick = () => { state.crowdDismissed = true; renderBanner(); };
-      return;
-    }
-    if (state.slowNotice && !state.slowDismissed) {
-      b.className = 'sai-banner is-slow';
-      b.innerHTML = '<span>Sorry! This model is currently being heavily used, so replies will be a little slower than usual.</span><button type="button" class="sai-banner-x" id="sai-slow-close" aria-label="Dismiss">✕</button>';
-      const x = el('sai-slow-close');
-      if (x) x.onclick = () => { state.slowDismissed = true; renderBanner(); };
+      if (x) x.onclick = () => { dismissCrowdNotice(mCfg.id); renderBanner(); };
       return;
     }
     b.className = 'sai-banner hidden';
@@ -411,15 +423,10 @@
       list.innerHTML = state.models.map(m => {
         const selected = m.id === state.selectedModel;
         const locked = !!m.premiumOnly && !premOk;
-        const premBadge = m.premiumOnly
-          ? (locked ? '<span class="sai-badge-upgrade">Upgrade</span>' : '<span class="sai-badge-prem">Premium</span>')
-          : '';
-        const costBadge = m.costTag
-          ? `<span class="sai-badge-cheap">${escHtml(m.costTag)}</span>`
-          : (Number(m.tokenMultiplier) >= 2 ? `<span class="sai-badge-heavy">${Number(m.tokenMultiplier)}x tokens</span>` : '');
+        const premBadge = m.premiumOnly ? '<span class="sai-badge-prem">Premium</span>' : '';
         return `<button type="button" class="sai-model-opt${selected ? ' active' : ''}${locked ? ' is-locked' : ''}" data-model="${escHtml(m.id)}" role="menuitem">
           <div class="sai-model-main">
-            <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${premBadge}${costBadge}</div>
+            <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${premBadge}</div>
             <div class="sai-model-desc">${escHtml(m.desc)}</div>
           </div>
           <span class="sai-check">${selected ? '✓' : ''}</span>
@@ -436,8 +443,6 @@
             return;
           }
           state.selectedModel = m.id;
-          state.crowdDismissed = false;
-          state.slowNotice = false;
           const active = activeChat();
           if (active) active.model = m.id;
           closeAllPopovers();
@@ -462,7 +467,8 @@
       }).join('');
 
       effMenu.querySelectorAll('.sai-effort-opt').forEach(btn => {
-        btn.onclick = () => {
+        btn.onclick = e => {
+          e.stopPropagation();
           state.selectedEffort = effortById(btn.dataset.effort).id;
           const active = activeChat();
           if (active) active.effort = state.selectedEffort;
@@ -508,12 +514,9 @@
     }).join('');
 
     if (state.sending) {
-      const mCfg = modelById(state.selectedModel);
       const waitTxt = state.waitingSlow
-        ? "Sorry! This model is currently being heavily used, so it's taking a bit longer than usual…"
-        : (mCfg && mCfg.alwaysCrowded)
-          ? `${escHtml(mCfg.name)} is heavily crowded right now — waiting for a slot…`
-          : 'Thinking…';
+        ? 'Sorry! This model is currently being heavily used, so replies are taking a few minutes longer than usual…'
+        : 'Thinking…';
       html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span class="sai-thinking-text">${waitTxt}</span></div></div></div>`;
     }
     html += '</div>';
@@ -654,6 +657,7 @@
     const trig = el('sai-effort-trigger');
     const modelMenu = el('sai-model-menu');
     if (!effMenu || !trig || !modelMenu || modelMenu.classList.contains('hidden')) return;
+    effMenu.style.visibility = 'hidden';
     effMenu.classList.remove('hidden');
     trig.setAttribute('aria-expanded', 'true');
     const mRect = modelMenu.getBoundingClientRect();
@@ -663,12 +667,15 @@
     const ew = effMenu.offsetWidth || 220;
     const eh = effMenu.offsetHeight || 220;
 
-    let left = mRect.right + 2;
-    if (left + ew > vw - 8) left = mRect.left - ew - 2;
-    if (left < 8) left = Math.max(8, Math.min(vw - ew - 8, mRect.left + 12));
-    let top = Math.min(Math.max(8, tRect.top - 6), Math.max(8, vh - eh - 8));
+    let placeLeft = false;
+    let left = mRect.right + 4;
+    if (left + ew > vw - 8) { left = mRect.left - ew - 4; placeLeft = true; }
+    if (left < 8) { left = Math.max(8, Math.min(vw - ew - 8, mRect.left + 12)); placeLeft = false; }
+    effMenu.classList.toggle('is-left', placeLeft);
+    const top = Math.min(Math.max(8, tRect.top - 6), Math.max(8, vh - eh - 8));
     effMenu.style.left = `${Math.round(left)}px`;
     effMenu.style.top = `${Math.round(top)}px`;
+    effMenu.style.visibility = '';
   }
 
   function openChatMenu(cid, x, y, anchorEl) {
@@ -917,16 +924,14 @@
     inp.value = '';
     state.sending = true;
     state.waitingSlow = false;
+    const waitMs = (typeof window.__saiSlowWaitMs === 'number' && window.__saiSlowWaitMs > 0) ? window.__saiSlowWaitMs : SLOW_WAIT_MS;
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
     slowWaitTimer = setTimeout(() => {
       if (!state.sending) return;
       state.waitingSlow = true;
-      state.slowNotice = true;
-      state.slowDismissed = false;
-      renderBanner();
       const tt = document.querySelector('#sai-messages .sai-thinking-text');
-      if (tt) tt.textContent = "Sorry! This model is currently being heavily used, so it's taking a bit longer than usual…";
-    }, 4500);
+      if (tt) tt.textContent = 'Sorry! This model is currently being heavily used, so replies are taking a few minutes longer than usual…';
+    }, waitMs);
     closeAllPopovers();
     renderAll();
 
@@ -943,12 +948,6 @@
       state.limits = res.limits || state.limits;
       state.chats = Array.isArray(res.chats) ? res.chats : state.chats;
       state.activeChatId = res.chatId || (res.chat && res.chat.id) || state.activeChatId;
-      if (res.slow) {
-        state.slowNotice = true;
-        state.slowDismissed = false;
-      } else if (Number(res.latencyMs) > 0 && res.latencyMs < 3500) {
-        state.slowNotice = false;
-      }
 
       if (typeof eggFindOnce === 'function') {
         eggFindOnce('sapphirehi');
@@ -1065,9 +1064,9 @@
 
     if (effTrig && effWrap && effMenu) {
       effWrap.onmouseenter = () => openEffortFlyout();
-      effWrap.onmouseleave = () => scheduleCloseEffortFlyout(140);
+      effWrap.onmouseleave = () => scheduleCloseEffortFlyout(180);
       effMenu.onmouseenter = () => cancelEffortClose();
-      effMenu.onmouseleave = () => scheduleCloseEffortFlyout(140);
+      effMenu.onmouseleave = () => scheduleCloseEffortFlyout(160);
       effTrig.onclick = e => {
         e.stopPropagation();
         if (effMenu.classList.contains('hidden')) openEffortFlyout();
@@ -1158,8 +1157,6 @@
   window.sapphireAiResetOnLogout = function sapphireAiResetOnLogout() {
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
     state.waitingSlow = false;
-    state.slowNotice = false;
-    state.slowDismissed = false;
     state.quota = null;
     state.limits = null;
     state.chats = [];

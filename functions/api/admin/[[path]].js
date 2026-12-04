@@ -2717,12 +2717,13 @@ async function bankRoute(env, b) {
 // ---------------- SapphireAI / FrixionAI (v4.81) ----------------
 // Chat with Sapphire using Cloudflare Secrets (multi-provider + multi-key automatic fallback).
 // Daily quotas reset at 00:00 UTC:
-//   - Daily tokens (midnight America/New_York reset): 20k standard / 100k Premium (5x) / 1M Co-Owner / unlimited only via Owner panel toggle
+//   - Daily tokens (midnight America/New_York reset): 20k standard / 100k Premium (5x) / 1M Co-Owner / 2.5M Owner / unlimited via Owner panel toggle
 //   - Prompt length: 5,000 standard / 10,000 Premium / unlimited Real Owner
 //   - Saved chats: 5 standard / 25 Premium / unlimited Owner & Co-Owner
 const AI_LIMIT_NORMAL = 20000;
 const AI_LIMIT_PREMIUM = 100000;
 const AI_LIMIT_COOWNER = 1000000;
+const AI_LIMIT_OWNER = 2500000;
 const AI_PROMPT_NORMAL = 5000;
 const AI_PROMPT_PREMIUM = 10000;
 const AI_PROMPT_OWNER_CAP = 500000;
@@ -2733,7 +2734,7 @@ const AI_MAX_MSGS = 60;
 const AI_CONTEXT_MSGS = 16;
 const AI_MAX_ATTEMPTS = 25;
 const AI_MAX_REPLY_CHARS = 16000;
-const AI_SLOW_THRESHOLD_MS = 4500;
+const AI_SLOW_THRESHOLD_MS = 120000;
 const AI_RESET_TZ = 'America/New_York';
 const AI_INF_TOKENS_PATH = 'aiUsage/!inf_tokens';
 let aiKeyCursor = 0;
@@ -2782,7 +2783,6 @@ const SAPPHIRE_MODELS = [
     id: 'sapphire-2.8-flash-lite',
     name: 'Sapphire 2.8 Flash-Lite',
     desc: 'Cheapest on tokens · Quick replies',
-    costTag: 'Cheaper',
     tokenMultiplier: 0.4,
   },
 ];
@@ -2845,9 +2845,9 @@ function aiLimitsOf(u, infTokensOn = false) {
   const unlimitedTokens = !!infTokensOn;
   return {
     unlimitedTokens,
-    tier: unlimitedTokens ? 'infinite' : (isCoOwner ? 'coowner' : (isPrem ? 'premium' : 'standard')),
+    tier: unlimitedTokens ? 'infinite' : (isOwner ? 'owner' : (isCoOwner ? 'coowner' : (isPrem ? 'premium' : 'standard'))),
     accountTier: isOwner ? 'owner' : (isCoOwner ? 'coowner' : (isPrem ? 'premium' : 'standard')),
-    dailyTokens: unlimitedTokens ? null : (isCoOwner ? AI_LIMIT_COOWNER : (isPrem ? AI_LIMIT_PREMIUM : AI_LIMIT_NORMAL)),
+    dailyTokens: unlimitedTokens ? null : (isOwner ? AI_LIMIT_OWNER : (isCoOwner ? AI_LIMIT_COOWNER : (isPrem ? AI_LIMIT_PREMIUM : AI_LIMIT_NORMAL))),
     maxPromptChars: isOwner ? null : (isPrem ? AI_PROMPT_PREMIUM : AI_PROMPT_NORMAL),
     maxChats: (isOwner || isCoOwner) ? null : (isPrem ? AI_CHATS_PREMIUM : AI_CHATS_NORMAL),
     serverMaxPrompt: isOwner ? AI_PROMPT_OWNER_CAP : (isPrem ? AI_PROMPT_PREMIUM : AI_PROMPT_NORMAL),
@@ -3026,6 +3026,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
 
   const badKeys = new Set();
   const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0) + systemPrompt.length;
+  const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
   const startedAt = Date.now();
   let attempts = 0;
   let lastStatus = 502;
@@ -3050,7 +3051,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(28000),
+          signal: AbortSignal.timeout(120000),
         });
       } else {
         const payload = {
@@ -3064,7 +3065,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key}`, ...(c.extraHeaders || {}) },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(c.model.includes('kimi') ? 45000 : 28000),
+          signal: AbortSignal.timeout(c.model.includes('kimi') ? 180000 : 120000),
         });
       }
 
@@ -3090,7 +3091,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
         reply: parsed.text.slice(0, AI_MAX_REPLY_CHARS),
         tokensUsed: parsed.totalTokens || estTokens,
         elapsedMs,
-        slow: elapsedMs >= AI_SLOW_THRESHOLD_MS || sawRateLimit || !!modelCfg.alwaysCrowded,
+        slow: elapsedMs >= slowThresholdMs,
       };
     } catch (_) {
       lastStatus = 504;
@@ -3159,10 +3160,9 @@ function makeAiChatTitle(prompt) {
 
 function publicSapphireCatalog() {
   return {
-    models: SAPPHIRE_MODELS.map(({ id, name, desc, badge, costTag, premiumOnly, alwaysCrowded, crowdNotice, tokenMultiplier, default: isDef }) => ({
+    models: SAPPHIRE_MODELS.map(({ id, name, desc, badge, premiumOnly, alwaysCrowded, crowdNotice, tokenMultiplier, default: isDef }) => ({
       id, name, desc,
       ...(badge ? { badge } : {}),
-      ...(costTag ? { costTag } : {}),
       ...(premiumOnly ? { premiumOnly: true } : {}),
       ...(alwaysCrowded ? { alwaysCrowded: true } : {}),
       ...(crowdNotice ? { crowdNotice } : {}),
@@ -3282,11 +3282,13 @@ async function aiRoute(env, b) {
     }
 
     if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
-      const msg = qInfo.tier === 'coowner'
-        ? `You've used all ${AI_LIMIT_COOWNER.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`
-        : qInfo.tier === 'premium'
-          ? `You've used all ${AI_LIMIT_PREMIUM.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`
-          : `You've used all ${AI_LIMIT_NORMAL.toLocaleString('en-US')} SapphireAI tokens for today. Upgrade to Frixion Premium for 5x more tokens (${AI_LIMIT_PREMIUM.toLocaleString('en-US')}/day) or wait until midnight ET.`;
+      const msg = qInfo.tier === 'owner'
+        ? `You've used all ${AI_LIMIT_OWNER.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`
+        : qInfo.tier === 'coowner'
+          ? `You've used all ${AI_LIMIT_COOWNER.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`
+          : qInfo.tier === 'premium'
+            ? `You've used all ${AI_LIMIT_PREMIUM.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`
+            : `You've used all ${AI_LIMIT_NORMAL.toLocaleString('en-US')} SapphireAI tokens for today. Upgrade to Frixion Premium for 5x more tokens (${AI_LIMIT_PREMIUM.toLocaleString('en-US')}/day) or wait until midnight ET.`;
       fail(429, msg, { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
     }
 
