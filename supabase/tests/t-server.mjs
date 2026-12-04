@@ -143,30 +143,32 @@ x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, sid
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
-check('the new eggs are known to the server (111 in all since v4.80)', x.ok && x.total === 111, x);
+check('the new eggs are known to the server (114 in all since v4.81)', x.ok && x.total === 114, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });
-check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 111, x);
+check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 114, x);
 const bhEggs = await Promise.all(['hawking', 'spaghetti', 'lostinspace'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 111) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
+check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 114) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
 const botEggs = await Promise.all(['autopilot', 'beepboop', 'arcadepro'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 111) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
+check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 114) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
 const oldSimon = await call('admin', 'egg', { token: nova, egg: 'simon15' });
 const newSimon = await call('admin', 'egg', { token: nova, egg: 'simon67' });
-check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 111, { oldSimon, newSimon });
+check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 114, { oldSimon, newSimon });
 const v474Eggs = await Promise.all(['liquiddash', 'pocketmaze', 'gdwave'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 111) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
+check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 114) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
 const v475Eggs = await Promise.all(['watchparty', 'screensaver', 'golive'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 111) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
+check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 114) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
 const v476Eggs = await Promise.all(['supernovae', 'coownerbot', 'cosmicwardrobe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 111) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
+check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 114) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
 const v477Eggs = await Promise.all(['centurion', 'savedforlater', 'passiton'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 111) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
+check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 114) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
 const v478Eggs = await Promise.all(['shoprush', 'cleandms', 'prismframe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 111) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
+check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 114) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
 const v479Eggs = await Promise.all(['lightspeed', 'timetravel', 'customping'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 111) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
+check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 114) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
 const v480Eggs = await Promise.all(['plastic', 'giftcard', 'bankrupt'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 111) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
+check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 114) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
+const v481Eggs = await Promise.all(['sapphirehi', 'sapphirelore', 'sapphirechats'].map(egg => call('admin', 'egg', { token: nova, egg })));
+check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === 114) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
 
 // v4.78: Great Shop Rush (4,200 deterministic items) server pricing + buy & buyAll
 x = await call('admin', 'buy', { token: nova, cat: 'themes', id: 'gsr_th_0001' });
@@ -709,5 +711,90 @@ check('v4.80: Real Owner (owner: true) is NEVER bricked even after 42+ declines'
   (await doc('users/Tester')).owner === true && !ownerBrickSeen && ownerLastDec && ownerLastDec.declines >= 42
   && ownerSummary.ok && ownerSummary.bricked === false && ownerEarn.status === 200,
   { ownerLastDec, ownerSummary, ownerEarn });
+
+// ---------------- v4.81: SapphireAI (FrixionAI) ----------------
+section('v4.81 SapphireAI (FrixionAI)');
+const infoNow = await call('admin', 'info', null, 'GET');
+check('v4.81: /api/admin/info reports AI configured without leaking keys',
+  infoNow.status === 200 && infoNow.ai && infoNow.ai.configured === true && !JSON.stringify(infoNow).includes('mock-key'),
+  infoNow);
+
+// 1. Multi-key 429 fallback + standard 20k quota
+await rpc('fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['owner'], false], [['coowner'], false], [['premiumUntil'], null]] }] });
+const airAi0 = await call('admin', 'ai', { token: airTok, action: 'status' });
+check('v4.81: standard user (Air) starts with 20,000 daily SapphireAI tokens',
+  airAi0.ok && airAi0.configured === true && airAi0.quota && airAi0.quota.unlimited === false
+  && airAi0.quota.limit === 20000 && airAi0.quota.remaining === 20000 && airAi0.quota.tier === 'standard',
+  airAi0);
+
+const aiFallback = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'Hello [MOCK_429_KEY1] [MOCK_TOKENS:500]' });
+check('v4.81: multi-key 429 automatically falls back to mock-key-2 and persists chat + token count',
+  aiFallback.ok && aiFallback.reply.includes('mock-key-2') && aiFallback.tokensUsed === 500
+  && aiFallback.quota.used === 500 && aiFallback.quota.remaining === 19500 && aiFallback.chats.length === 1,
+  aiFallback);
+
+const aiExhaust = await call('admin', 'ai', { token: airTok, action: 'send', chatId: aiFallback.chatId, prompt: 'Spend the rest [MOCK_TOKENS:20000]' });
+const aiBlocked = await call('admin', 'ai', { token: airTok, action: 'send', chatId: aiFallback.chatId, prompt: 'One more' });
+check('v4.81: standard user hits 429 AI_LIMIT once 20,000 daily tokens are used',
+  aiExhaust.ok && aiExhaust.quota.used === 20000 && aiExhaust.quota.remaining === 0
+  && aiBlocked.status === 429 && aiBlocked.code === 'AI_LIMIT',
+  { aiExhaust, aiBlocked });
+
+// 2. Co-Owner (non-Owner, no Premium) is STILL capped at 20,000 (NOT unlimited)
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], true], [['owner'], false], [['premiumUntil'], null]] }] });
+const coAi = await call('admin', 'ai', { token: sumi, action: 'status' });
+check('v4.81: Co-Owner without Premium is capped at 20,000 (not unlimited)',
+  coAi.ok && coAi.quota.unlimited === false && coAi.quota.limit === 20000 && coAi.quota.tier === 'standard', coAi);
+
+// 3. Premium user (5x) gets 100,000 daily tokens
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], false], [['premiumUntil'], Date.now() + 86400000]] }] });
+const premAi0 = await call('admin', 'ai', { token: sumi, action: 'status' });
+const premAi1 = await call('admin', 'ai', { token: sumi, action: 'send', prompt: 'Big run [MOCK_TOKENS:30000]' });
+const premAi2 = await call('admin', 'ai', { token: sumi, action: 'send', chatId: premAi1.chatId, prompt: 'Fill cap [MOCK_TOKENS:75000]' });
+const premAiBlocked = await call('admin', 'ai', { token: sumi, action: 'send', prompt: 'Past 100k' });
+check('v4.81: Frixion Premium gets 5x daily limit (100,000 tokens/day) and blocks past 100,000',
+  premAi0.quota.limit === 100000 && premAi0.quota.tier === 'premium'
+  && premAi1.ok && premAi1.quota.used === 30000 && premAi1.quota.remaining === 70000
+  && premAi2.ok && premAi2.quota.used === 100000 && premAi2.quota.remaining === 0
+  && premAiBlocked.status === 429 && premAiBlocked.code === 'AI_LIMIT',
+  { premAi0, premAi1, premAi2, premAiBlocked });
+
+// 4. Real Owner has unlimited tokens (even past 125,000+)
+const ownerAi0 = await call('admin', 'ai', { token: tester, action: 'status' });
+const ownerAi1 = await call('admin', 'ai', { token: tester, action: 'send', prompt: 'Heavy ask [MOCK_TOKENS:150000]' });
+const ownerAi2 = await call('admin', 'ai', { token: tester, action: 'send', prompt: 'Second chat [MOCK_TOKENS:50000]' });
+check('v4.81: Real Owner (owner: true) has unlimited SapphireAI tokens past 100,000+',
+  ownerAi0.ok && ownerAi0.quota.unlimited === true && ownerAi0.quota.limit === null && ownerAi0.quota.tier === 'owner'
+  && ownerAi1.ok && ownerAi1.quota.unlimited === true && ownerAi1.quota.used === 150000
+  && ownerAi2.ok && ownerAi2.quota.unlimited === true && ownerAi2.quota.used === 200000,
+  { ownerAi0, ownerAi1, ownerAi2 });
+
+// 5. Chat CRUD + cross-user isolation
+const ren = await call('admin', 'ai', { token: tester, action: 'rename_chat', chatId: ownerAi1.chatId, title: 'Renamed Chat' });
+const crossDel = await call('admin', 'ai', { token: airTok, action: 'delete_chat', chatId: ownerAi1.chatId });
+const ownerStatusAfterCross = await call('admin', 'ai', { token: tester, action: 'status' });
+const delOne = await call('admin', 'ai', { token: tester, action: 'delete_chat', chatId: ownerAi2.chatId });
+const clrAll = await call('admin', 'ai', { token: tester, action: 'clear_chats' });
+check('v4.81: rename_chat, cross-user isolation, delete_chat & clear_chats work properly',
+  ren.ok && ren.chats.some(c => c.id === ownerAi1.chatId && c.title === 'Renamed Chat')
+  && crossDel.ok && ownerStatusAfterCross.chats.length === 2
+  && delOne.ok && delOne.chats.length === 1
+  && clrAll.ok && clrAll.chats.length === 0,
+  { ren, ownerStatusAfterCross, delOne, clrAll });
+
+// 6. Unconfigured key returns 503 configured: false directly via onRequest
+const adminMod = await import('../../functions/api/admin/[[path]].js');
+const noKeyRes = await adminMod.onRequest({
+  request: new Request('http://127.0.0.1:8788/api/admin/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ token: tester, action: 'send', prompt: 'hello' }),
+  }),
+  env: { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1' },
+  params: { path: ['ai'] },
+});
+const noKeyJson = await noKeyRes.json().catch(() => ({}));
+check('v4.81: unconfigured AI keys fail cleanly with 503 and configured: false',
+  noKeyRes.status === 503 && noKeyJson.configured === false, { status: noKeyRes.status, noKeyJson });
 
 process.exit(summary() ? 1 : 0);

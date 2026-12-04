@@ -71,4 +71,16 @@ check('only_removed: [a, b] -> [b] ok, [a] -> [a, c] not', await q('select fx.on
   && await q('select fx.only_removed($1, $2, $3) v', [{ f: ['a'] }, { f: ['a', 'c'] }, 'f']) === false);
 check('changed: {a:1,b:2} -> {a:1,b:3,c:4} is [b, c]', JSON.stringify(await q('select fx.changed($1, $2) v', [{ a: 1, b: 2 }, { a: 1, b: 3, c: 4 }])) === '["b","c"]');
 
+section('SapphireAI tables (018_sapphire_ai.sql)');
+await allow('server writes ai_usage', as(db, 'server', 'insert into public.ai_usage (id, data) values ($1, $2)', ['Alice', { day: '2026-12-03', used: 500 }]));
+await allow('server writes ai_chats', as(db, 'server', 'insert into public.ai_chats (id, data) values ($1, $2)', ['Alice', { chats: [{ id: 'c1', title: 'Hi', messages: [] }] }]));
+await allow('server reads ai_usage & ai_chats', as(db, 'server', 'select id from public.ai_usage'));
+for (const [label, whoArg] of [['signed out', null], ['regular user (Alice)', 'Alice'], ['Mod', 'Mod'], ['Co-Owner', 'Co'], ['Owner1', 'Owner1']]) {
+  await deny(`${label} cannot read ai_usage`, as(db, whoArg, 'select id from public.ai_usage'));
+  await deny(`${label} cannot read ai_chats`, as(db, whoArg, 'select id from public.ai_chats'));
+  await deny(`${label} cannot insert ai_usage`, as(db, whoArg, 'insert into public.ai_usage (id, data) values ($1, $2)', ['Hack_' + (whoArg || 'anon'), { used: 0 }]));
+  await deny(`${label} cannot update ai_usage`, as(db, whoArg, 'update public.ai_usage set data = $1 where id = $2', [{ used: 0 }, 'Alice']));
+  await deny(`${label} cannot delete ai_chats`, as(db, whoArg, 'delete from public.ai_chats where id = $1', ['Alice']));
+}
+
 process.exit(summary() ? 1 : 0);

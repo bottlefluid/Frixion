@@ -28,6 +28,7 @@ export const PUBLISHABLE = 'local-publishable-key';   // and its "publishable ke
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PORT_SITE = +(process.env.PORT_SITE || 8124), PORT_SUPABASE = +(process.env.PORT_SUPABASE || 54321), PORT_API = +(process.env.PORT_API || 8788);
 const PORT_DISCORD = +(process.env.PORT_DISCORD || 8789);
+const PORT_AI_MOCK = +(process.env.PORT_AI_MOCK || 8792);
 const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
 
 // ---------------- the database ----------------
@@ -401,7 +402,8 @@ function site(req, res) {
 const SB = { SUPABASE_URL: `http://127.0.0.1:${PORT_SUPABASE}`, SUPABASE_SECRET_KEY: SECRET };
 const ENVS = {
   admin: { ...SB, FIRESTORE_URL: 'http://127.0.0.1:8080/v1/projects/liquidalt/databases/(default)/documents', FIRESTORE_BEARER: 'owner',
-    AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1' },
+    AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1',
+    AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2' },
   push: { ...SB },
   discord: { ...SB, DISCORD_BOT_TOKEN: DISCORD_TOKEN, DISCORD_API: `http://127.0.0.1:${PORT_DISCORD}/api/v10` },
 };
@@ -431,6 +433,29 @@ if (ADMIN_FROM !== ROOT) log('admin routes from ' + ADMIN_FROM);
 const vapid = await crypto.webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
 ENVS.push.VAPID_PRIVATE_KEY = JSON.stringify(await crypto.webcrypto.subtle.exportKey('jwk', vapid.privateKey));
 startFakeDiscord(PORT_DISCORD);
+http.createServer(async (req, res) => {
+  if (req.method !== 'POST' || !req.url.startsWith('/v1/chat/completions')) return reply(res, 404, { error: 'not found' });
+  const body = JSON.parse((await readBody(req)) || '{}');
+  const authHdr = String(req.headers.authorization || '');
+  const key = authHdr.startsWith('Bearer ') ? authHdr.slice(7) : '';
+  const msgs = Array.isArray(body.messages) ? body.messages : [];
+  const last = [...msgs].reverse().find(m => m && m.role === 'user');
+  const prompt = String((last && last.content) || '');
+  if (/\[MOCK_429_KEY1\]/.test(prompt) && key === 'mock-key-1') {
+    return reply(res, 429, { error: { message: 'Mock rate limit on mock-key-1' } });
+  }
+  const tokM = /\[MOCK_TOKENS:(\d+)\]/.exec(prompt);
+  const totalTokens = tokM ? Math.max(1, Number(tokM[1])) : Math.max(32, Math.ceil((prompt.length + 140) / 4));
+  const cleanPrompt = prompt.replace(/\[MOCK_[^\]]+\]/g, '').trim();
+  const replyText = /meaning of frixion|who made frixion/i.test(cleanPrompt)
+    ? 'Frixion is a real-time community built around servers, DMs, mini-games, Frixion Bank, and **Sapphire**!'
+    : `Hello from **Sapphire** (${key || 'key'}).\n\n\`\`\`js\nconst ai = "SapphireAI";\nconsole.log(ai);\n\`\`\`\n\n- Answered cleanly`;
+  return reply(res, 200, {
+    id: 'mock_ai_' + Date.now(),
+    choices: [{ message: { role: 'assistant', content: replyText } }],
+    usage: { prompt_tokens: Math.ceil(totalTokens / 2), completion_tokens: Math.floor(totalTokens / 2), total_tokens: totalTokens },
+  });
+}).listen(PORT_AI_MOCK, '127.0.0.1', () => log(`mock AI server on http://127.0.0.1:${PORT_AI_MOCK}`));
 const sbServer = http.createServer((req, res) => supabaseHttp(req, res).catch(e => { log('supabase:', e.message); if (!res.headersSent) reply(res, 500, { message: e.message }); }));
 sbServer.on('upgrade', wsAccept);
 sbServer.listen(PORT_SUPABASE, '127.0.0.1', () => log(`Supabase stand-in on http://127.0.0.1:${PORT_SUPABASE}`));

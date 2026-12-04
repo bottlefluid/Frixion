@@ -1738,6 +1738,15 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.81', date: '2026-12-03', title: 'SapphireAI (FrixionAI)',
+    notes: [
+      'Added SapphireAI under Settings > App — open a dedicated AI chat prompt powered by Sapphire right inside Frixion.',
+      'Your SapphireAI conversations and daily token quota sync automatically across your devices.',
+      'Daily FrixionAI token limit: 20,000 tokens per day for standard accounts, and 100,000 tokens per day (5x) with Frixion Premium.',
+      'Added Quick Open shortcut support for SapphireAI in Settings > Quick Open.',
+      '3 new easter eggs to find (114 total).',
+    ],
+  },
   { v: '4.80', date: '2026-12-02', title: 'Frixion Bank, Gift Cards & Credit/Debit Cards',
     notes: [
       'Added Frixion Bank to the Home sidebar and moved Casino directly below Games in User Settings.',
@@ -5643,6 +5652,7 @@ $('logout-btn').onclick = async () => {
   await Promise.race([flushEarn(), new Promise(r => setTimeout(r, 3000))]);
   cleanupAllListeners();
   if (typeof bankResetOnLogout === 'function') bankResetOnLogout();
+  if (typeof sapphireAiResetOnLogout === 'function') sapphireAiResetOnLogout();
   setSession(null);
   await auth.signOut().catch(() => {});
   stopGameEngines();
@@ -5994,6 +6004,7 @@ function initAppForUser() {
     syncGameState(myProfile);
     if (typeof casinoProfileChanged === 'function') casinoProfileChanged();   // the Casino's balance and games left (casino.js)
     if (typeof bankProfileChanged === 'function') bankProfileChanged();       // Frixion Bank cards & brick banner (bank.js)
+    if (typeof sapphireAiProfileChanged === 'function') sapphireAiProfileChanged();   // SapphireAI token tier (sapphire-ai.js)
     scheduleLoanCheck();   // a loan of yours coming due (v4.64)
     if (myProfile.orbs === 0 && myProfile.infOrbs !== true && typeof eggFindOnce === 'function') eggFindOnce('equilibrium');   // exactly 0 Orbs (v4.66)
     showSecurityNotice();   // someone signed in to this account with a one-time password (v4.66)
@@ -15652,6 +15663,7 @@ const YOU_ICONS = {
   bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/></svg>',
   egg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5C8.5 2.5 5 9.2 5 14.2a7 7 0 0 0 14 0C19 9.2 15.5 2.5 12 2.5Z"/></svg>',
   archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg>',
+  ai: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Zm0 3.1L7.8 9.2 12 16.9l4.2-7.7L12 5.6Z"/></svg>',
 };
 function renderMobileYou() {
   const box = $('mobile-you-page');
@@ -15680,8 +15692,8 @@ function renderMobileYou() {
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
-    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-archive', 'Archive', 'archive')}</div>
-    <div class="myou-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
+    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
   </div>`;
   $('myou-card').onclick = () => openProfileModal(myUid);
   box.querySelectorAll('[data-ypane]').forEach(b => b.onclick = () => {
@@ -15690,6 +15702,7 @@ function renderMobileYou() {
     if (nav) nav.click();
   });
   box.querySelectorAll('[data-ystaff]').forEach(b => b.onclick = () => $(b.dataset.ystaff === 'owner' ? 'open-owner-panel' : 'open-admin-panel').click());
+  if ($('myou-sapphire-ai')) $('myou-sapphire-ai').onclick = () => { if (typeof openSapphireAI === 'function') openSapphireAI(); };
   box.querySelectorAll('[data-yview]').forEach(b => b.onclick = () => {
     const view = b.dataset.yview;
     setMobileTab('home');
@@ -15758,6 +15771,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
 $('open-admin-panel').onclick = () => { closeModal('settings-modal'); openAdminEntry(); };
 $('open-owner-panel').onclick = () => { closeModal('settings-modal'); openAdminPanel(); };
 if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
+if ($('open-sapphire-ai')) $('open-sapphire-ai').onclick = () => { closeModal('settings-modal'); if (typeof openSapphireAI === 'function') openSapphireAI(); };
 
 function populateSettings() {
   if (!myProfile) return;
@@ -19810,6 +19824,8 @@ async function orbsCall(route, body) {
       needCard: !!j.needCard,
       code: j.code || '',
       declines: j.declines,
+      quota: j.quota,
+      configured: j.configured,
     });
     if (typeof bankHandleApiError === 'function') bankHandleApiError(err);
     throw err;
@@ -24377,6 +24393,10 @@ const EGGS = [
   { id: 'plastic', t: 'e', name: 'Fresh Plastic', how: 'Flip any card in Frixion Bank to inspect its back & CVV security code.', hint: 'Turn over one of your cards in the Bank.' },
   { id: 'giftcard', t: 'e', name: 'Thought That Counts', how: 'Issue a Frixion Gift Card in Frixion Bank.', hint: 'Generate a gift card in the Bank.' },
   { id: 'bankrupt', t: 'm', name: 'Insufficient Funds', how: 'Get any card declined at checkout.', hint: 'Try paying with a card that cannot cover the bill.' },
+  // v4.81 (SapphireAI / FrixionAI)
+  { id: 'sapphirehi', t: 'e', name: 'Hello, Sapphire', how: 'Send your first message in SapphireAI.', hint: 'Say hello to Sapphire under Settings > App.' },
+  { id: 'sapphirelore', t: 'm', name: 'Silicon Soul', how: 'Ask SapphireAI about the meaning of Frixion or who made it.', hint: 'Ask Sapphire what Frixion means or who created it.' },
+  { id: 'sapphirechats', t: 'm', name: 'Deep Thinker', how: 'Have 3 or more saved conversations in SapphireAI.', hint: 'Keep a few different chats saved with Sapphire.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -24664,6 +24684,9 @@ function eggEffect(id, first) {
     case 'plastic': eggToast('Fresh Plastic', 'Always keep that 3-digit CVV secret.'); return;
     case 'giftcard': eggToast('Thought That Counts', 'Ready to share.'); return;
     case 'bankrupt': eggToast('Card Declined', 'Maybe check your balance next time.'); return;
+    case 'sapphirehi': eggToast('Hello, Sapphire', 'FrixionAI is awake.'); return;
+    case 'sapphirelore': eggToast('Silicon Soul', 'Every spark remembers where it came from.'); return;
+    case 'sapphirechats': eggToast('Deep Thinker', 'Full library of Sapphire chats.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -24796,6 +24819,7 @@ const EGG_GROUPS = [
   ['The Great Shop Rush, Closing DMs & Gradient Frames (v4.78)', ['shoprush', 'cleandms', 'prismframe']],
   ['Instant Loading & Custom Pings (v4.79)', ['lightspeed', 'timetravel', 'customping']],
   ['Frixion Bank (v4.80)', ['plastic', 'giftcard', 'bankrupt']],
+  ['SapphireAI (v4.81)', ['sapphirehi', 'sapphirelore', 'sapphirechats']],
   ['Last', ['lastegg']],
 ];
 function renderEggGuide() {
@@ -24820,7 +24844,7 @@ function renderEggGuide() {
 const QO_MAX = 30;
 const QO_KINDS = [
   { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'codes', label: 'Codes' },
-  { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' },
+  { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'sapphireai', label: 'SapphireAI' },
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
   { k: 'server', label: 'A server', pick: true }, { k: 'game', label: 'A game', pick: true },
   { k: 'panel', label: 'My staff panel', staff: true },   // Admin, Co-Owner or Owner Panel (v4.64), staff only
@@ -24935,6 +24959,7 @@ let qoFlips = [];
 function qoToggledShut(x) {
   let shut = false;
   if (x.t === 'settings' && !$('settings-modal').classList.contains('hidden')) { closeModal('settings-modal'); shut = true; }
+  else if (x.t === 'sapphireai' && $('sapphire-ai-modal') && !$('sapphire-ai-modal').classList.contains('hidden')) { closeModal('sapphire-ai-modal'); shut = true; }
   else if (x.t === 'panel' && $('admin-panel-modal') && !$('admin-panel-modal').classList.contains('hidden')) { closeModal('admin-panel-modal'); shut = true; }
   else if (x.t === 'game' && x.id === 'ocrng' && (ocrngPending || document.getElementById('ocrng'))) {
     ocrngOpenGen++; ocrngPending = false;
@@ -24956,6 +24981,7 @@ function qoOpen(x) {
   if (x.t !== 'settings') closeModal('settings-modal');
   const gone = () => toast('That isn\'t there any more. Change the shortcut in Settings > Quick Open.', 'error');
   if (x.t === 'settings') { openSettings(); return; }
+  if (x.t === 'sapphireai') { if (typeof openSapphireAI === 'function') openSapphireAI(); else gone(); return; }
   if (x.t === 'panel') { if (isAdmin || isOwner) openAdminEntry(); else gone(); return; }
   if (['friends', 'shop', 'casino', 'bank', 'codes', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
   if (x.t === 'dm') {

@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=137">
+<link rel="stylesheet" href="style.css?v=138">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1178,6 +1178,7 @@
       <div class="nav-item" data-pane="pane-updates">Update Log</div>
       <div class="nav-item hidden" data-pane="pane-eggguide" id="egg-guide-nav">Easter Eggs</div>
       <div class="nav-item" data-pane="pane-archive">Archive</div>
+      <div class="nav-item" id="open-sapphire-ai">SapphireAI</div>
       <div class="nav-label">&nbsp;</div>
       <div class="nav-item hidden" id="open-admin-panel">Admin Panel</div>
       <div class="nav-item hidden" id="open-owner-panel">Owner Panel</div>
@@ -1312,6 +1313,7 @@
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20"><defs><linearGradient id="pkName" x1="0" x2="1"><stop offset="0" stop-color="#5865f2"/><stop offset="1" stop-color="#eb459e"/></linearGradient></defs><path d="M4 20L10.5 4h3L20 20h-3.2l-1.5-4H8.7l-1.5 4zm5.8-7h4.4L12 7.3z" fill="url(#pkName)"/></svg></span><div><div class="t">Gradient Name</div><div class="d">Your name in up to 8 colors you pick, on messages and member lists</div></div></div>
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span><div><div class="t">Longer Messages</div><div class="d">Up to 4,000 characters per message (1,000 without Premium)</div></div></div>
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg></span><div><div class="t">More Orbs from Games</div><div class="d">Up to 100,000 Orbs a day from games (20,000 without Premium)</div></div></div>
+          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Zm0 3.1L7.8 9.2 12 16.9l4.2-7.7L12 5.6Z"/></svg></span><div><div class="t">5x FrixionAI Tokens</div><div class="d">100,000 SapphireAI tokens a day (20,000 without Premium)</div></div></div>
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2l1.8 5.6L19.5 9l-5.7 1.5L12 16l-1.8-5.5L4.5 9l5.7-1.4zM18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg></span><div><div class="t">Overcontrol RNG Perks</div><div class="d">1.25x luck, auto-roll and the premium pass</div></div></div>
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></span><div><div class="t">Top-Speed Messages</div><div class="d">Your messages load and send instantly</div></div></div>
         </div>
@@ -1477,6 +1479,7 @@
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20"><defs><linearGradient id="pkName" x1="0" x2="1"><stop offset="0" stop-color="#5865f2"/><stop offset="1" stop-color="#eb459e"/></linearGradient></defs><path d="M4 20L10.5 4h3L20 20h-3.2l-1.5-4H8.7l-1.5 4zm5.8-7h4.4L12 7.3z" fill="url(#pkName)"/></svg></span><div><div class="t">Gradient Name</div><div class="d">Your name in up to 8 colors you pick, on messages and member lists</div></div></div>
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span><div><div class="t">Longer Messages</div><div class="d">Up to 4,000 characters per message (1,000 without Premium)</div></div></div>
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg></span><div><div class="t">More Orbs from Games</div><div class="d">Up to 100,000 Orbs a day from games (20,000 without Premium)</div></div></div>
+          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Zm0 3.1L7.8 9.2 12 16.9l4.2-7.7L12 5.6Z"/></svg></span><div><div class="t">5x FrixionAI Tokens</div><div class="d">100,000 SapphireAI tokens a day (20,000 without Premium)</div></div></div>
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2l1.8 5.6L19.5 9l-5.7 1.5L12 16l-1.8-5.5L4.5 9l5.7-1.4zM18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg></span><div><div class="t">Overcontrol RNG Perks</div><div class="d">1.25x luck, auto-roll and the premium pass</div></div></div>
           <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></span><div><div class="t">Top-Speed Messages</div><div class="d">Your messages load and send instantly</div></div></div>
     </div>
@@ -2185,6 +2188,61 @@
 
 </div><!-- /#page-body -->
 
+<!-- ============ MODAL: SapphireAI (FrixionAI) ============ -->
+<div class="modal-overlay hidden" id="sapphire-ai-modal" role="dialog" aria-modal="true" aria-labelledby="sai-title">
+  <div class="modal-box sai-box">
+    <aside class="sai-sidebar" id="sai-sidebar">
+      <div class="sai-sb-top">
+        <div class="sai-brand">
+          <img class="sai-avatar-sm" id="sai-brand-avatar" alt="Sapphire" src="default-avatar.png">
+          <div class="sai-brand-txt">
+            <div class="sai-brand-name">Sapphire</div>
+            <div class="sai-brand-sub">FrixionAI</div>
+          </div>
+        </div>
+        <button type="button" class="sai-new-btn" id="sai-new-btn">+ New Chat</button>
+      </div>
+      <div class="sai-chat-list" id="sai-chat-list"></div>
+      <div class="sai-sb-foot">
+        <button type="button" class="sai-clear-btn" id="sai-clear-btn">Clear All Chats</button>
+      </div>
+    </aside>
+    <div class="sai-backdrop hidden" id="sai-backdrop"></div>
+    <main class="sai-main">
+      <div class="sai-head">
+        <div class="sai-head-left">
+          <button type="button" class="sai-menu-btn" id="sai-menu-btn" aria-label="Chats">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <img class="sai-avatar-xs" id="sai-head-avatar" alt="Sapphire" src="default-avatar.png">
+          <div class="sai-head-titles">
+            <h2 id="sai-title">SapphireAI</h2>
+            <div class="sai-head-sub" id="sai-chat-title">New Chat</div>
+          </div>
+        </div>
+        <div class="sai-head-right">
+          <div class="sai-quota" id="sai-quota"></div>
+          <span class="x sai-close" data-close="sapphire-ai-modal" aria-label="Close">✕</span>
+        </div>
+      </div>
+      <div class="sai-banner hidden" id="sai-banner"></div>
+      <div class="sai-messages" id="sai-messages"></div>
+      <div class="sai-compose-wrap">
+        <div class="sai-compose">
+          <textarea id="sai-input" rows="1" maxlength="4000" placeholder="Ask Sapphire anything..."></textarea>
+          <button type="button" class="sai-send-btn" id="sai-send-btn" aria-label="Send">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3.4 20.4l17.45-7.48a1 1 0 0 0 0-1.84L3.4 3.6a1 1 0 0 0-1.39.91L2 9.12c0 .5.37.93.87.99L14 11.5 2.87 12.88c-.5.06-.87.49-.87.99l.01 4.62a1 1 0 0 0 1.39.91Z"/></svg>
+          </button>
+        </div>
+        <div class="sai-compose-meta">
+          <span id="sai-hint">Enter to send · Shift+Enter for new line</span>
+          <span id="sai-char-count">0 / 4,000</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
 <div id="toast-stack"></div>
 
 <div class="modal-overlay hidden" id="card-pay-modal" role="dialog" aria-modal="true" aria-labelledby="cpay-title">
@@ -2233,8 +2291,9 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=184"></script>
+<script defer src="script.js?v=185"></script>
 <script defer src="bank.js?v=2"></script>
 <script defer src="casino.js?v=6"></script>
+<script defer src="sapphire-ai.js?v=1"></script>
 </body>
 </html>
