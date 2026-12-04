@@ -1741,9 +1741,9 @@ const UPDATES = [
   { v: '4.81', date: '2026-12-03', title: 'SapphireAI (FrixionAI)',
     notes: [
       'Added fullscreen themed SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and Chat / Code switcher (Code mode coming soon).',
-      'Powered by Sapphire 3.1 Flash with Effort presets (Low to Max), Auto permission mode, and automatic conversation titles.',
+      'Added 3 named models — Sapphire 2.8 Flash-Lite (cheaper on tokens), Sapphire 3.1 Flash (default), and Sapphire 4 Ultra (flagship, Frixion Premium) — plus Effort presets (Low to Max), Auto permission mode, and automatic conversation titles.',
       'Per-chat menu: Open in new window, Mark as unread (U), Pin (P), Rename (R), Archive (A), and Delete (D), synced automatically across devices.',
-      'Standard limits: 20,000 daily tokens, 5,000-character prompts, and 5 saved chats. Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, and 25 saved chats.',
+      'Daily reset at midnight ET: standard accounts get 20,000 daily tokens, 5,000-character prompts, and 5 saved chats; Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, 25 saved chats, and Sapphire 4 Ultra.',
       'Added Quick Open shortcut support for SapphireAI in Settings > Quick Open, plus 3 new easter eggs (114 total).',
     ],
   },

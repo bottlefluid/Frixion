@@ -6,7 +6,18 @@
   const MAX_CHATS_PREM = 25;
 
   const DEFAULT_MODELS = [
-    { id: 'sapphire-3.1-flash', name: 'Sapphire 3.1 Flash', desc: 'Fast, sharp responses for everyday tasks', default: true },
+    {
+      id: 'sapphire-4-ultra',
+      name: 'Sapphire 4 Ultra',
+      desc: 'Deepest reasoning · Heavy token usage',
+      badge: 'Premium',
+      premiumOnly: true,
+      tokenMultiplier: 5,
+      alwaysCrowded: true,
+      crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
+    },
+    { id: 'sapphire-3.1-flash', name: 'Sapphire 3.1 Flash', desc: 'Fast, sharp responses for everyday tasks', default: true, tokenMultiplier: 1 },
+    { id: 'sapphire-2.8-flash-lite', name: 'Sapphire 2.8 Flash-Lite', desc: 'Cheapest on tokens · Quick replies', costTag: 'Cheaper', tokenMultiplier: 0.4 },
   ];
 
   const DEFAULT_EFFORTS = [
@@ -24,6 +35,7 @@
     waitingSlow: false,
     slowNotice: false,
     slowDismissed: false,
+    crowdDismissed: false,
     configured: true,
     needsSql: false,
     quota: null,
@@ -57,21 +69,22 @@
     if (state.limits) return state.limits;
     const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
     const isOwner = p.owner === true;
+    const isCoOwner = !isOwner && p.coowner === true;
     const isPrem = Number(p.premiumUntil) > Date.now();
     const unlimitedTokens = !!(state.quota && state.quota.unlimited);
     return {
-      tier: isOwner ? 'owner' : (isPrem ? 'premium' : 'standard'),
+      tier: isOwner ? 'owner' : (isCoOwner ? 'coowner' : (isPrem ? 'premium' : 'standard')),
       unlimitedTokens,
-      dailyTokens: unlimitedTokens ? null : (isPrem ? 100000 : 20000),
+      dailyTokens: unlimitedTokens ? null : (isCoOwner ? 1000000 : (isPrem ? 100000 : 20000)),
       maxPromptChars: isOwner ? null : (isPrem ? MAX_PROMPT_PREM : MAX_PROMPT_STD),
-      maxChats: isOwner ? null : (isPrem ? MAX_CHATS_PREM : MAX_CHATS_STD),
+      maxChats: (isOwner || isCoOwner) ? null : (isPrem ? MAX_CHATS_PREM : MAX_CHATS_STD),
     };
   }
 
   function hasPremiumAccess() {
     const p = typeof myProfile === 'object' && myProfile ? myProfile : {};
     const lim = currentLimits();
-    return p.owner === true || lim.tier === 'owner' || lim.tier === 'premium' || Number(p.premiumUntil) > Date.now();
+    return p.owner === true || p.coowner === true || lim.tier === 'owner' || lim.tier === 'coowner' || lim.tier === 'premium' || Number(p.premiumUntil) > Date.now();
   }
 
   function applyAvatars() {
@@ -216,7 +229,7 @@
       const upBtn = state.quota.tier === 'standard'
         ? '<button type="button" class="btn-primary" id="sai-upgrade-btn">Get 5x Premium</button>'
         : '';
-      b.innerHTML = `<span>You've reached your daily SapphireAI token limit. Resets at midnight UTC.</span>${upBtn}`;
+      b.innerHTML = `<span>You've reached your daily SapphireAI token limit. Resets at midnight ET.</span>${upBtn}`;
       const btn = el('sai-upgrade-btn');
       if (btn) btn.onclick = openPremiumUpgrade;
       return;
@@ -230,6 +243,15 @@
       b.innerHTML = `<span>You've reached your ${maxC} saved conversation limit. Delete an existing chat to start a new one.</span>${upBtn}`;
       const btn = el('sai-cap-upgrade-btn');
       if (btn) btn.onclick = openPremiumUpgrade;
+      return;
+    }
+    const mCfg = modelById(state.selectedModel);
+    if (mCfg && mCfg.alwaysCrowded && !state.crowdDismissed) {
+      b.className = 'sai-banner is-slow';
+      const msg = mCfg.crowdNotice || `Heads up: ${mCfg.name} is heavily crowded right now, so replies take longer than usual.`;
+      b.innerHTML = `<span>${escHtml(msg)}</span><button type="button" class="sai-banner-x" id="sai-crowd-close" aria-label="Dismiss">✕</button>`;
+      const x = el('sai-crowd-close');
+      if (x) x.onclick = () => { state.crowdDismissed = true; renderBanner(); };
       return;
     }
     if (state.slowNotice && !state.slowDismissed) {
@@ -389,12 +411,15 @@
       list.innerHTML = state.models.map(m => {
         const selected = m.id === state.selectedModel;
         const locked = !!m.premiumOnly && !premOk;
-        const badge = m.premiumOnly
+        const premBadge = m.premiumOnly
           ? (locked ? '<span class="sai-badge-upgrade">Upgrade</span>' : '<span class="sai-badge-prem">Premium</span>')
           : '';
+        const costBadge = m.costTag
+          ? `<span class="sai-badge-cheap">${escHtml(m.costTag)}</span>`
+          : (Number(m.tokenMultiplier) >= 2 ? `<span class="sai-badge-heavy">${Number(m.tokenMultiplier)}x tokens</span>` : '');
         return `<button type="button" class="sai-model-opt${selected ? ' active' : ''}${locked ? ' is-locked' : ''}" data-model="${escHtml(m.id)}" role="menuitem">
           <div class="sai-model-main">
-            <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${badge}</div>
+            <div class="sai-model-row"><span class="sai-model-name">${escHtml(m.name)}</span>${premBadge}${costBadge}</div>
             <div class="sai-model-desc">${escHtml(m.desc)}</div>
           </div>
           <span class="sai-check">${selected ? '✓' : ''}</span>
@@ -406,15 +431,18 @@
           const id = btn.dataset.model;
           const m = modelById(id);
           if (m.premiumOnly && !hasPremiumAccess()) {
-            toast('Sapphire Ultra 4.8 requires Frixion Premium.', 'info');
+            toast(`${m.name} requires Frixion Premium.`, 'info');
             openPremiumUpgrade();
             return;
           }
           state.selectedModel = m.id;
+          state.crowdDismissed = false;
+          state.slowNotice = false;
           const active = activeChat();
           if (active) active.model = m.id;
           closeAllPopovers();
           renderModelControls();
+          renderBanner();
         };
       });
     }
@@ -480,9 +508,12 @@
     }).join('');
 
     if (state.sending) {
+      const mCfg = modelById(state.selectedModel);
       const waitTxt = state.waitingSlow
         ? "Sorry! This model is currently being heavily used, so it's taking a bit longer than usual…"
-        : 'Thinking…';
+        : (mCfg && mCfg.alwaysCrowded)
+          ? `${escHtml(mCfg.name)} is heavily crowded right now — waiting for a slot…`
+          : 'Thinking…';
       html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col"><div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span class="sai-thinking-text">${waitTxt}</span></div></div></div>`;
     }
     html += '</div>';
@@ -856,7 +887,7 @@
 
     const mCfg = modelById(state.selectedModel);
     if (mCfg.premiumOnly && !hasPremiumAccess()) {
-      toast('Sapphire Ultra 4.8 requires Frixion Premium.', 'err');
+      toast(`${mCfg.name} requires Frixion Premium.`, 'err');
       openPremiumUpgrade();
       return;
     }

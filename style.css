@@ -6468,6 +6468,14 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
   padding: 2px 7px; border-radius: 999px; background: var(--accent-soft);
   color: var(--accent); font-size: 10.5px; font-weight: 700;
 }
+.sai-badge-cheap {
+  padding: 2px 7px; border-radius: 999px; background: rgba(35, 165, 90, .16);
+  color: var(--online); font-size: 10.5px; font-weight: 700;
+}
+.sai-badge-heavy {
+  padding: 2px 7px; border-radius: 999px; background: rgba(240, 178, 50, .16);
+  color: var(--idle); font-size: 10.5px; font-weight: 700;
+}
 .sai-rec-tag {
   padding: 1px 7px; border-radius: 999px; background: var(--accent-soft);
   color: var(--accent); font-size: 10.5px; font-weight: 700;

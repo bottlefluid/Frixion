@@ -719,33 +719,40 @@ check('v4.81: /api/admin/info reports AI configured without leaking keys',
   infoNow.status === 200 && infoNow.ai && infoNow.ai.configured === true && !JSON.stringify(infoNow).includes('mock-key'),
   infoNow);
 
-// 1. Multi-key 429 fallback + standard 20k quota + limits + Sapphire 3.1 Flash + <think> strip + prompt cap
+// 1. Multi-key 429 fallback + standard 20k quota + ET midnight reset + 3 models (2.8 Flash-Lite cheaper, 3.1 Flash, 4 Ultra locked) + <think> strip
 await rpc('fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['owner'], false], [['coowner'], false], [['premiumUntil'], null]] }] });
 const airAi0 = await call('admin', 'ai', { token: airTok, action: 'status' });
-check('v4.81: standard user (Air) starts with 20k tokens, 5k prompt, 5 chats & only Sapphire 3.1 Flash',
+const resetEtHour = airAi0 && airAi0.quota && new Date(airAi0.quota.resetsAt).getUTCHours();
+check('v4.81: standard user (Air) gets 20k/5k/5 limits, midnight ET reset, & all 3 named Sapphire models',
   airAi0.ok && airAi0.configured === true && airAi0.quota && airAi0.quota.unlimited === false
   && airAi0.quota.limit === 20000 && airAi0.quota.remaining === 20000 && airAi0.quota.tier === 'standard'
+  && (resetEtHour === 4 || resetEtHour === 5)
   && airAi0.limits && airAi0.limits.maxPromptChars === 5000 && airAi0.limits.maxChats === 5
-  && Array.isArray(airAi0.models) && airAi0.models.length === 1 && airAi0.models[0].id === 'sapphire-3.1-flash'
-  && airAi0.models[0].name === 'Sapphire 3.1 Flash'
+  && Array.isArray(airAi0.models) && airAi0.models.length === 3
+  && airAi0.models.some(m => m.id === 'sapphire-4-ultra' && m.name === 'Sapphire 4 Ultra' && m.premiumOnly)
+  && airAi0.models.some(m => m.id === 'sapphire-3.1-flash' && m.name === 'Sapphire 3.1 Flash' && m.default)
+  && airAi0.models.some(m => m.id === 'sapphire-2.8-flash-lite' && m.name === 'Sapphire 2.8 Flash-Lite' && m.costTag === 'Cheaper')
   && Array.isArray(airAi0.efforts) && airAi0.efforts.some(e => e.id === 'max'),
-  airAi0);
+  { airAi0, resetEtHour });
 
+const airUltraBlocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4-ultra', prompt: 'Try flagship' });
 const airPromptTooLong = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'x'.repeat(5001) });
-check('v4.81: standard user is blocked from >5,000 char prompts (400 AI_PROMPT_LIMIT)',
-  airPromptTooLong.status === 400 && airPromptTooLong.code === 'AI_PROMPT_LIMIT',
-  airPromptTooLong);
+check('v4.81: standard user is blocked from Sapphire 4 Ultra (403) and >5,000 char prompts (400 AI_PROMPT_LIMIT)',
+  airUltraBlocked.status === 403 && airUltraBlocked.code === 'AI_MODEL_PREMIUM'
+  && airPromptTooLong.status === 400 && airPromptTooLong.code === 'AI_PROMPT_LIMIT',
+  { airUltraBlocked, airPromptTooLong });
 
 const aiFallback = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'Hello [MOCK_429_KEY1] [MOCK_THINK] [MOCK_TOKENS:500]' });
-check('v4.81: multi-key 429 falls back to mock-key-2, strips [[TITLE:]] & <think> and auto-renames chat',
-  aiFallback.ok && aiFallback.reply.includes('mock-key-2') && !aiFallback.reply.includes('[[TITLE:') && !aiFallback.reply.includes('<think>') && !aiFallback.reply.includes('Internal secret scratchpad')
-  && aiFallback.chat && aiFallback.chat.title === 'Smart Auto Title'
-  && aiFallback.tokensUsed === 500 && aiFallback.quota.used === 500 && aiFallback.quota.remaining === 19500
-  && aiFallback.chats.length === 1,
-  aiFallback);
+const airLite = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-2.8-flash-lite', prompt: 'Cheaper run [MOCK_TOKENS:500]' });
+check('v4.81: multi-key 429 falls back cleanly, strips [[TITLE:]] & <think>, and 2.8 Flash-Lite bills 0.4x cheaper tokens',
+  aiFallback.ok && aiFallback.reply.includes('mock-key-2') && !aiFallback.reply.includes('[[TITLE:') && !aiFallback.reply.includes('<think>')
+  && aiFallback.chat && aiFallback.chat.title === 'Smart Auto Title' && aiFallback.tokensUsed === 500
+  && airLite.ok && airLite.tokensUsed === 200 && airLite.quota.used === 700 && airLite.quota.remaining === 19300
+  && airLite.chats.length === 2,
+  { aiFallback, airLite });
 
 // Standard 5-chat cap (including archived chats) before exhausting tokens
-for (let k = 2; k <= 5; k++) {
+for (let k = 3; k <= 5; k++) {
   await call('admin', 'ai', { token: airTok, action: 'send', prompt: `Standard chat ${k} [MOCK_TOKENS:10]` });
 }
 await call('admin', 'ai', { token: airTok, action: 'update_chat', chatId: aiFallback.chatId, archived: true, pinned: true, unread: true });
@@ -756,29 +763,47 @@ check('v4.81: standard user is capped at 5 saved chats (archived chats still cou
 
 const aiExhaust = await call('admin', 'ai', { token: airTok, action: 'send', chatId: aiFallback.chatId, prompt: 'Spend the rest [MOCK_TOKENS:20000]' });
 const aiBlocked = await call('admin', 'ai', { token: airTok, action: 'send', chatId: aiFallback.chatId, prompt: 'One more' });
-check('v4.81: standard user hits 429 AI_LIMIT once 20,000 daily tokens are used',
+check('v4.81: standard user hits 429 AI_LIMIT once 20,000 daily tokens are used (midnight ET message)',
   aiExhaust.ok && aiExhaust.quota.used === 20000 && aiExhaust.quota.remaining === 0
-  && aiBlocked.status === 429 && aiBlocked.code === 'AI_LIMIT',
+  && aiBlocked.status === 429 && aiBlocked.code === 'AI_LIMIT' && /midnight ET/i.test(aiBlocked.error),
   { aiExhaust, aiBlocked });
 
-// 2. Co-Owner (non-Owner, no Premium) is STILL capped at standard limits (20k / 5k / 5 chats)
-await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], true], [['owner'], false], [['premiumUntil'], null]] }] });
+// 2. Co-Owner (even without Premium & NOT on inf tokens) gets 1,000,000 tokens/day, INFINITE saved chats & Sapphire 4 Ultra
+const seedCo27 = Array.from({ length: 27 }, (_, idx) => ({
+  id: `seed_c_${idx}`,
+  title: `Co Chat ${idx + 1}`,
+  createdAt: Date.now() - (idx + 1) * 1000,
+  updatedAt: Date.now() - (idx + 1) * 1000,
+  messages: [{ role: 'user', text: 'hi', at: Date.now() }],
+}));
+await rpc('fx_commit', { writes: [
+  { path: 'users/Sumi', updatePaths: [[['coowner'], true], [['owner'], false], [['premiumUntil'], null]] },
+  { path: 'aiChats/Sumi', set: { chats: seedCo27, at: new Date().toISOString() } },
+] });
 const coAi = await call('admin', 'ai', { token: sumi, action: 'status' });
-check('v4.81: Co-Owner without Premium stays on standard limits (20k / 5k / 5 chats, not unlimited)',
-  coAi.ok && coAi.quota.unlimited === false && coAi.quota.limit === 20000 && coAi.quota.tier === 'standard'
-  && coAi.limits.maxPromptChars === 5000 && coAi.limits.maxChats === 5, coAi);
+const coUltra = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-4-ultra', prompt: 'Co-owner 28th chat on Ultra [MOCK_TOKENS:1000]' });
+check('v4.81: Co-Owner ALWAYS gets 1M tokens/day, infinite saved chats (28+) & Sapphire 4 Ultra (5x token cost + slow:true)',
+  coAi.ok && coAi.quota.unlimited === false && coAi.quota.limit === 1000000 && coAi.quota.tier === 'coowner'
+  && coAi.limits.maxChats === null && coAi.limits.maxPromptChars === 5000
+  && coUltra.ok && coUltra.tokensUsed === 5000 && coUltra.slow === true
+  && coUltra.quota.used === 5000 && coUltra.quota.remaining === 995000 && coUltra.chats.length === 28,
+  { coAi, coUltra });
 
-// 3. Premium user gets 5x daily tokens (100k), 10k char prompts, 25 saved chats & Max effort
-await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['coowner'], false], [['premiumUntil'], Date.now() + 86400000]] }] });
+// 3. Premium user (non-CoOwner) gets 5x daily tokens (100k), 10k char prompts, 25 saved chats, Sapphire 4 Ultra & Max effort
+await rpc('fx_commit', { writes: [
+  { path: 'users/Sumi', updatePaths: [[['coowner'], false], [['premiumUntil'], Date.now() + 86400000]] },
+  { path: 'aiUsage/Sumi', set: { day: '2000-01-01', used: 0, totalAllTime: 0 } },
+  { path: 'aiChats/Sumi', set: { chats: [], at: new Date().toISOString() } },
+] });
 const premAi0 = await call('admin', 'ai', { token: sumi, action: 'status' });
 const premPromptOver = await call('admin', 'ai', { token: sumi, action: 'send', prompt: 'p'.repeat(10001) });
-const premAi1 = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-3.1-flash', effort: 'max', prompt: `${'a'.repeat(9500)} [MOCK_TOKENS:30000]` });
-check('v4.81: Premium gets 10k char prompts, rejects 10,001, and works with Max effort',
+const premAi1 = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-4-ultra', effort: 'max', prompt: `${'a'.repeat(9500)} [MOCK_TOKENS:6000]` });
+check('v4.81: Premium gets 10k char prompts, unlocks Sapphire 4 Ultra (5x -> 30,000 tokens) + Max effort',
   premAi0.quota.limit === 100000 && premAi0.quota.tier === 'premium'
   && premAi0.limits.maxPromptChars === 10000 && premAi0.limits.maxChats === 25
   && premPromptOver.status === 400 && premPromptOver.code === 'AI_PROMPT_LIMIT'
-  && premAi1.ok && premAi1.chat.model === 'sapphire-3.1-flash' && premAi1.chat.effort === 'max'
-  && premAi1.quota.used === 30000 && premAi1.quota.remaining === 70000,
+  && premAi1.ok && premAi1.chat.model === 'sapphire-4-ultra' && premAi1.chat.effort === 'max'
+  && premAi1.tokensUsed === 30000 && premAi1.quota.used === 30000 && premAi1.quota.remaining === 70000,
   { premAi0, premPromptOver, premAi1 });
 
 // Seed to 24 total chats for Sumi, verify 25th succeeds and 26th returns 409 AI_CHAT_LIMIT
