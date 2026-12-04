@@ -66,7 +66,10 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 class Fail extends Error { constructor(status, message, extra = null) { super(message); this.status = status; this.extra = extra; } }
 const fail = (status, message, extra = null) => { throw new Fail(status, message, extra); };
 
-export async function onRequest({ request, env, params, waitUntil }) {
+export async function onRequest(context) {
+  const { request, env, params } = context;
+  // (keep `this` bound: calling a detached context.waitUntil throws "Illegal invocation" on Cloudflare)
+  const waitUntil = p => { try { if (typeof context.waitUntil === 'function') context.waitUntil(p); } catch (_) {} };
   ENV = env;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const route = [].concat(params.path || []).join('/');
