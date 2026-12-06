@@ -1151,6 +1151,21 @@ check('v4.81 ULTRACODE: launches multi-model swarm (Architect + Builders + Revie
   && Array.isArray(ultraRes.steps) && ultraRes.steps.every(s => s.status === 'done'),
   ultraRes);
 
+const ultraStudyStream = await callAiStream(tester, {
+  action: 'send', model: 'sapphire-4.6-ultra', effort: 'max', mode: 'code', env: 'cloud',
+  repo: 'mockdev/frixion-demo', branch: 'main', perm: 'auto', ultracode: true,
+  prompt: 'This is frixion study it but do not make any changes',
+});
+const usStart = ultraStudyStream.events.find(x => x.ev === 'start');
+const usSwarm = [...ultraStudyStream.events].reverse().find(x => x.ev === 'swarm');
+const usDone = ultraStudyStream.events.find(x => x.ev === 'done');
+check('v4.81 ULTRACODE Streaming Read-Only Study: streams start/swarm/done cleanly with 0 commits & all 4 workers done',
+  ultraStudyStream.status === 200 && !!usStart && !!usSwarm && !!usDone && usDone.data.ok
+  && Array.isArray(usDone.data.swarm) && usDone.data.swarm.length === 4 && usDone.data.swarm.every(w => w.status === 'done')
+  && (!usDone.data.commits || usDone.data.commits.length === 0)
+  && usDone.data.reply && !/Error/i.test(usDone.data.reply),
+  { status: ultraStudyStream.status, eventsCount: ultraStudyStream.events.length, done: usDone });
+
 const discGh = await call('admin', 'github', { token: tester, action: 'disconnect' });
 check('v4.81 Applications: disconnect removes GitHub connection cleanly', discGh.ok && discGh.connected === false, discGh);
 

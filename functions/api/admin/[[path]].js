@@ -2819,13 +2819,13 @@ const SAPPHIRE_MODEL_PREFS = {
   'sapphire-4.6-ultra': {
     providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
     models: {
-      nvidia: ['minimaxai/minimax-m3.1-flash'],
+      nvidia: ['minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3.5-bolt-e4b'],
     },
   },
   'sapphire-4-ultra': {
     providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
     models: {
-      nvidia: ['moonshotai/kimi-k3.1-pro'],
+      nvidia: ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-bolt-e4b'],
     },
   },
   'sapphire-3.1-flash': {
@@ -3315,6 +3315,8 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   }
 
   const badKeys = new Set();
+  const badProviderModels = new Set();
+  const maxAttempts = Number(opts.maxAttempts) > 0 ? Number(opts.maxAttempts) : AI_MAX_ATTEMPTS;
   const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0);
   const sysPromptTokensEst = Math.floor(systemPrompt.length / 4);
   const startedAt = Date.now();
@@ -3326,10 +3328,14 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   for (const c of candidates) {
     if (externalSignal && externalSignal.aborted) break;
     if (badKeys.has(c.keyId)) continue;
-    if (attempts >= AI_MAX_ATTEMPTS) break;
+    if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
+    if (attempts >= maxAttempts) break;
     attempts++;
 
-    const abortLink = linkedAbort(externalSignal, c.model.includes('kimi') || c.model.includes('minimax') ? 180000 : 120000);
+    const reqTimeoutMs = Number(opts.timeoutMs) > 0
+      ? Number(opts.timeoutMs)
+      : (c.model.includes('kimi') || c.model.includes('minimax') ? 120000 : 90000);
+    const abortLink = linkedAbort(externalSignal, reqTimeoutMs);
     try {
       let r;
       if (c.kind === 'gemini') {
@@ -3364,13 +3370,14 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
 
       if (r.status === 401 || r.status === 402 || r.status === 403) { abortLink.cleanup(); badKeys.add(c.keyId); lastStatus = r.status; continue; }
       if (r.status === 429) { abortLink.cleanup(); sawRateLimit = true; lastStatus = 429; continue; }
-      if (r.status === 404) {
+      if (r.status === 400 || r.status === 404 || r.status === 422) {
         if (c.provider === 'openrouter') {
           const errTxt = await r.text().catch(() => '');
           if (/data policy|privacy/i.test(errTxt)) sawOpenRouterPolicy = true;
         }
         abortLink.cleanup();
-        lastStatus = 404;
+        badProviderModels.add(`${c.provider}:${c.model}`);
+        lastStatus = r.status;
         continue;
       }
       if (r.status >= 500 || !r.ok) { abortLink.cleanup(); lastStatus = r.status || 502; continue; }
@@ -4049,16 +4056,22 @@ async function githubOAuthCallback(env, request) {
 async function mutateAiState(env, name, today, fn, opts = {}) {
   const includeUsage = opts.includeUsage !== false;
   const includeProf = opts.includeProf !== false;
+  const initialDocs = opts.initialDocs || null;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const paths = [aiChatsPath(name)];
-    if (includeUsage) paths.push(aiUsagePath(name), AI_INF_TOKENS_PATH);
-    if (includeProf) paths.push(`users/${name}`);
-    const docs = await fsGetMany(env, paths);
-    let idx = 0;
-    const cDoc = docs[idx++];
-    const uDoc = includeUsage ? docs[idx++] : null;
-    const infDoc = includeUsage ? docs[idx++] : null;
-    const pDoc = includeProf ? docs[idx++] : null;
+    let cDoc, uDoc, infDoc, pDoc;
+    if (attempt === 0 && initialDocs) {
+      ({ cDoc = null, uDoc = null, infDoc = null, pDoc = null } = initialDocs);
+    } else {
+      const paths = [aiChatsPath(name)];
+      if (includeUsage) paths.push(aiUsagePath(name), AI_INF_TOKENS_PATH);
+      if (includeProf) paths.push(`users/${name}`);
+      const docs = await fsGetMany(env, paths);
+      let idx = 0;
+      cDoc = docs[idx++];
+      uDoc = includeUsage ? docs[idx++] : null;
+      infDoc = includeUsage ? docs[idx++] : null;
+      pDoc = includeProf ? docs[idx++] : null;
+    }
 
     const uData = pDoc && pDoc.data ? pDoc.data : {};
     const qNow = aiLimitsOf(uData, hasInfTokens(infDoc, name));
@@ -4106,18 +4119,20 @@ async function signContinueToken(env, name, chatId, runId) {
   return [...new Uint8Array(sig)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
-function buildSapphireCodeSystemPrompt({ modelCfg, effortCfg, permCfg, needTitle, envType, repo, branch, localFolderName, fileTree, ultracodeRole }) {
+function buildSapphireCodeSystemPrompt({ modelCfg, effortCfg, permCfg, needTitle, envType, repo, branch, localFolderName, fileTree, ultracodeRole, readOnly = false }) {
   const treePreview = (Array.isArray(fileTree) && fileTree.length)
     ? fileTree.slice(0, 160).join('\n')
     : '(No files listed yet — inspect or ask if needed)';
   const envLine = envType === 'cloud'
     ? `Workspace Environment: Cloud SSH / GitHub repository "${repo}" on branch "${branch || 'main'}".`
     : `Workspace Environment: Local PC folder "${localFolderName || 'workspace'}".`;
-  const permRule = permCfg.id === 'manual'
-    ? 'Permission Mode is MANUAL: whenever you have file edits ready in "changes", use action "write_files" — Sapphire will pause and ask the user for explicit approval before applying those edits.'
-    : permCfg.id === 'turbo'
-      ? 'Permission Mode is TURBO: execute safe reads and edits immediately without pausing to ask unnecessary questions.'
-      : 'Permission Mode is AUTO: make clear edits directly, and only use "ask_question" when requirements are genuinely ambiguous or destructive.';
+  const permRule = readOnly
+    ? 'READ-ONLY STUDY MODE: The user asked NOT to make any changes or commits. Leave "changes" empty ([]), never call write_files, and put your complete findings in "message" with action "done".'
+    : (permCfg.id === 'manual'
+      ? 'Permission Mode is MANUAL: whenever you have file edits ready in "changes", use action "write_files" — Sapphire will pause and ask the user for explicit approval before applying those edits.'
+      : permCfg.id === 'turbo'
+        ? 'Permission Mode is TURBO: execute safe reads and edits immediately without pausing to ask unnecessary questions.'
+        : 'Permission Mode is AUTO: make clear edits directly, and only use "ask_question" when requirements are genuinely ambiguous or destructive.');
 
   return [
     `You are ${modelCfg.name} in Sapphire Code mode inside Frixion (SapphireAI / FrixionAI).`,
@@ -4135,16 +4150,16 @@ function buildSapphireCodeSystemPrompt({ modelCfg, effortCfg, permCfg, needTitle
       '  "steps": [{"title": "Short imperative step", "status": "done|in_progress|pending"}],',
       '  "action": "read_files | write_files | ask_question | done",',
       '  "files": ["relative/path.js"],',
-      '  "changes": [{"path": "relative/path.js", "op": "upsert|delete", "content": "COMPLETE file text for upsert"}],',
-      '  "commitMessage": "Short commit message when writing files",',
+      readOnly ? '  "changes": [],' : '  "changes": [{"path": "relative/path.js", "op": "upsert|delete", "content": "COMPLETE file text for upsert"}],',
+      readOnly ? '' : '  "commitMessage": "Short commit message when writing files",',
       '  "question": {"prompt": "Question text", "options": [{"label": "Choice 1", "desc": "Short reason"}, {"label": "Choice 2", "desc": "Short reason"}], "allowCustom": true},',
       '  "tasks": [{"role": "Builder 1", "focus": "Exact file/module assignment"}],',
       '  "message": "Clear markdown explanation or final summary for the user"',
       '}',
       'Rules:',
-      '- Use "read_files" (up to 6 paths) before editing unfamiliar files.',
+      '- Use "read_files" (up to 6 paths) before editing unfamiliar files (in ULTRACODE Architect, you can also list key paths in "files" alongside "tasks"!).',
       '- Use "ask_question" (with 2-4 crisp options) when clarification improves the implementation or when asked a question.',
-      '- Use "write_files" with complete updated file contents inside "changes".',
+      readOnly ? '- READ-ONLY: ALWAYS keep "changes": [] and never commit.' : '- Use "write_files" with complete updated file contents inside "changes".',
       '- Use "done" once changes are applied/verified or for pure analysis answers, with all checklist steps marked "done".',
     ].filter(Boolean).join('\n'),
   ].filter(Boolean).join('\n\n');
@@ -4198,6 +4213,7 @@ async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts =
   try {
     const cType = String(opened.response.headers.get('content-type') || '');
     let text = '';
+    let reasoningText = '';
     let upstreamTokens = 0;
     if (!opened.response.body || /application\/json/i.test(cType)) {
       const j = await opened.response.json().catch(() => null);
@@ -4232,13 +4248,15 @@ async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts =
           } else {
             const ch = j && Array.isArray(j.choices) && j.choices[0];
             if (ch && ch.delta && typeof ch.delta.content === 'string') text += ch.delta.content;
+            if (ch && ch.delta && typeof ch.delta.reasoning_content === 'string') reasoningText += ch.delta.reasoning_content;
             const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
             if (Number.isFinite(uTot) && uTot > 0) upstreamTokens = Math.ceil(uTot);
           }
         }
       }
     }
-    const cleanReply = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '').trim().slice(0, AI_MAX_REPLY_CHARS);
+    let cleanReply = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '').trim().slice(0, AI_MAX_REPLY_CHARS);
+    if (!cleanReply && reasoningText.trim()) cleanReply = reasoningText.trim().slice(-AI_MAX_REPLY_CHARS);
     const estTokens = Math.max(1, Math.ceil((opened.inputChars + cleanReply.length) / 4));
     const reportedTokens = upstreamTokens ? (env && env.TEST_TOKENS === '1' ? upstreamTokens : Math.max(estTokens, upstreamTokens - (opened.sysPromptTokensEst || 0))) : 0;
     const elapsedMs = Date.now() - opened.startedAt;
@@ -4668,15 +4686,19 @@ async function aiRoute(env, b, ctx = null) {
   }
 
   // Helper for Code + ULTRACODE background agentic loop
-  async function executeCodeRun({ chatId, runId, envType, repo, branch, localFolderName, ultracode, initialTree, initialHistory, initialSteps, initialSwarm, initialCommits, modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed, reqUrl, approvedNow = false }) {
+  async function executeCodeRun({ chatId, runId, envType, repo, branch, localFolderName, ultracode, initialTree, initialHistory, initialSteps, initialSwarm, initialCommits, initialGhData = null, usedBefore = 0, modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed, reqUrl, approvedNow = false }) {
     const startWall = Date.now();
     let totalBilled = 0;
+    let uncommittedTok = 0;
+    let usedEst = Math.max(0, Number(usedBefore) || 0);
     let steps = sanitizeStepList(initialSteps);
     let swarm = sanitizeSwarmList(initialSwarm);
     let commits = sanitizeCommits(initialCommits);
     let fileTree = Array.isArray(initialTree) ? initialTree.slice(0, 250) : [];
     let history = Array.isArray(initialHistory) ? initialHistory.slice() : [];
-    let ghData = null;
+    let ghData = initialGhData;
+    const lastUserPrompt = [...history].reverse().find(m => m && m.role === 'user');
+    const readOnlyRequest = !!(lastUserPrompt && /\b(do not|don't|dont|no)\s+(make\s+)?(any\s+)?(changes|edits|commits|modifications|writes)\b|\bread[- ]?only\b|\bstudy\s+(it|this|the)\b/i.test(String(lastUserPrompt.text || '')));
     const emitIfOpen = (ev, data) => { if (!isStreamClosed() && emit) emit(ev, data); };
     const isStopped = async () => {
       const m = ACTIVE_RUNS.get(`${me.name}:${chatId}`);
@@ -4684,17 +4706,9 @@ async function aiRoute(env, b, ctx = null) {
       return false;
     };
 
-    if (envType === 'cloud') {
-      const [ghDoc] = await fsGetMany(env, [aiGithubPath(me.name)]);
-      ghData = ghDoc && ghDoc.data;
-      assertGithubRepoAllowed(ghData, repo);
-      if (!fileTree.length) {
-        fileTree = await ghListTree(env, ghData.token, repo, branch || 'main');
-      }
-    }
-
-    const pushProgress = async (nextRunPatch = {}) => {
-      await mutateAiState(env, me.name, today, ({ chats }) => {
+    const pushProgress = async (nextRunPatch = {}, usageDelta = 0) => {
+      const d = Math.max(0, Math.floor(Number(usageDelta) || 0));
+      const res = await mutateAiState(env, me.name, today, ({ chats }) => {
         const cur = chats.find(c => c.id === chatId);
         if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
         const updated = {
@@ -4705,23 +4719,22 @@ async function aiRoute(env, b, ctx = null) {
             steps,
             swarm,
             commits,
-            tokensUsed: (cur.run.tokensUsed || 0) + (nextRunPatch.deltaTok || 0),
+            tokensUsed: totalBilled || cur.run.tokensUsed || 0,
             updatedAt: Date.now(),
             ...nextRunPatch,
           },
         };
-        if (nextRunPatch.deltaTok) delete updated.run.deltaTok;
-        return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
-      });
+        return { chats: [updated, ...chats.filter(c => c.id !== chatId)], ...(d > 0 ? { usageDelta: d } : {}) };
+      }, { includeUsage: d > 0 });
+      if (d > 0 && res && res.ok) uncommittedTok = Math.max(0, uncommittedTok - d);
     };
 
-    const runOneModel = async (mCfg, roleName, extraMsg, histOverride) => {
-      const [uDocNow, infDocNow, pDocNow] = await fsGetMany(env, [aiUsagePath(me.name), AI_INF_TOKENS_PATH, `users/${me.name}`]);
-      const uNow = pDocNow && pDocNow.data ? pDocNow.data : {};
-      const qNow = aiLimitsOf(uNow, hasInfTokens(infDocNow, me.name));
-      const usedNow = uDocNow && uDocNow.data && uDocNow.data.day === today ? Math.max(0, Number(uDocNow.data.used) || 0) : 0;
-      const maxAllowedNow = qNow.unlimitedTokens ? Infinity : Math.max(0, qNow.dailyTokens - usedNow);
-      if (!qNow.unlimitedTokens && usedNow >= qNow.dailyTokens) {
+    const runOneModel = async (mCfg, roleName, extraMsg, histOverride, runOpts = {}) => {
+      const deferCommit = !!runOpts.deferCommit;
+      const maxAttempts = Number(runOpts.maxAttempts) > 0 ? Number(runOpts.maxAttempts) : (ultracode ? 6 : 10);
+      const timeoutMs = Number(runOpts.timeoutMs) > 0 ? Number(runOpts.timeoutMs) : (ultracode ? 45000 : 90000);
+      const maxAllowedNow = qInfo.unlimitedTokens ? Infinity : Math.max(0, qInfo.dailyTokens - usedEst);
+      if (!qInfo.unlimitedTokens && usedEst >= qInfo.dailyTokens) {
         throw new Fail(429, 'Daily SapphireAI token budget reached during Code run.');
       }
       const sysPrompt = buildSapphireCodeSystemPrompt({
@@ -4735,22 +4748,34 @@ async function aiRoute(env, b, ctx = null) {
         localFolderName,
         fileTree,
         ultracodeRole: roleName,
+        readOnly: readOnlyRequest,
       });
       const sendMsgs = extraMsg ? [...(histOverride || history), { role: 'user', text: extraMsg }] : (histOverride || history);
-      const maxTok = qNow.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(256, maxAllowedNow));
+      const maxTok = qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(256, maxAllowedNow));
       const res = await callSapphireUpstreamWithAbort(env, sendMsgs, maxTok, {
-        systemPrompt: sysPrompt, modelCfg: mCfg, effortCfg, permCfg, temperature: Math.min(0.55, effortCfg.temp),
+        systemPrompt: sysPrompt, modelCfg: mCfg, effortCfg, permCfg,
+        temperature: Math.min(0.55, effortCfg.temp), maxAttempts, timeoutMs,
       }, bgAbort.signal);
       const mult = Number(mCfg.tokenMultiplier) || 1;
       const billed = Math.min(maxAllowedNow, Math.max(1, Math.ceil(res.tokensUsed * mult)));
       totalBilled += billed;
-      const usageRes = await commitAiUsageOnly(env, me.name, today, billed, qNow.tier);
-      const curQuota = buildAiQuota(qNow, usageRes ? usageRes.used : usedNow + billed);
+      uncommittedTok += billed;
+      usedEst += billed;
+      const curQuota = buildAiQuota(qInfo, usedEst);
       emitIfOpen('usage', { tokensUsed: totalBilled, quota: curQuota });
-      return { raw: res.reply, billed, quota: curQuota };
+      if (!deferCommit && uncommittedTok > 0) {
+        const flushAmt = uncommittedTok;
+        const usageRes = await commitAiUsageOnly(env, me.name, today, flushAmt, qInfo.tier);
+        if (usageRes) {
+          uncommittedTok = Math.max(0, uncommittedTok - flushAmt);
+          usedEst = usageRes.used;
+        }
+      }
+      return { raw: res.reply, billed, quota: buildAiQuota(qInfo, usedEst) };
     };
 
     const applyOrPauseWrites = async (changes, commitMsg, summaryMsg) => {
+      if (readOnlyRequest || !Array.isArray(changes) || !changes.length) return { paused: false, newCommits: [] };
       if (permCfg.id === 'manual' && !approvedNow) {
         const pendingApproval = {
           title: 'Apply Code Changes',
@@ -4787,8 +4812,10 @@ async function aiRoute(env, b, ctx = null) {
             },
             messages: [...cur.messages, msgObj].slice(-AI_MAX_MSGS),
           };
-          return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+          const outDelta = uncommittedTok;
+          return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated, ...(outDelta > 0 ? { usageDelta: outDelta } : {}) };
         });
+        if (pauseRes && pauseRes.ok) uncommittedTok = 0;
         const safeChat = pauseRes && pauseRes.updated ? publicAiChats([pauseRes.updated])[0] : null;
         emitIfOpen('approval', { chatId, pendingApproval, steps, swarm, chat: safeChat });
         return { ok: true, paused: true, chatId, chat: safeChat, chats: pauseRes ? publicAiChats(pauseRes.chats) : [] };
@@ -4813,8 +4840,10 @@ async function aiRoute(env, b, ctx = null) {
               continuation: { fileTree, history },
             },
           };
-          return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+          const outDelta = uncommittedTok;
+          return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated, ...(outDelta > 0 ? { usageDelta: outDelta } : {}) };
         });
+        if (pauseRes && pauseRes.ok) uncommittedTok = 0;
         const safeChat = pauseRes && pauseRes.updated ? publicAiChats([pauseRes.updated])[0] : null;
         emitIfOpen('client_tool', { chatId, runId, clientTool, steps, swarm, chat: safeChat });
         return { ok: true, paused: true, chatId, chat: safeChat, chats: pauseRes ? publicAiChats(pauseRes.chats) : [] };
@@ -4876,9 +4905,11 @@ async function aiRoute(env, b, ctx = null) {
           },
           messages: [...cur.messages, msgObj].slice(-AI_MAX_MSGS),
         };
-        return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+        const outDelta = uncommittedTok;
+        return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated, ...(outDelta > 0 ? { usageDelta: outDelta } : {}) };
       });
       if (!fin) return null;
+      uncommittedTok = 0;
       const safeChat = fin.updated ? publicAiChats([fin.updated])[0] : null;
       const safeChats = publicAiChats(fin.chats);
       return {
@@ -4899,24 +4930,37 @@ async function aiRoute(env, b, ctx = null) {
     };
 
     try {
+      if (envType === 'cloud') {
+        if (!ghData) {
+          const [ghDoc] = await fsGetMany(env, [aiGithubPath(me.name)]);
+          ghData = ghDoc && ghDoc.data;
+        }
+        assertGithubRepoAllowed(ghData, repo);
+        if (!fileTree.length) {
+          fileTree = await ghListTree(env, ghData.token, repo, branch || 'main');
+        }
+      }
+
       if (ultracode && !approvedNow) {
         if (!swarm.length) swarm = buildUltracodeRoster(qInfo.accountTier);
         steps = [
           { title: 'Architect scans workspace & shards work', status: 'in_progress' },
-          { title: 'Swarm builders implement changes in parallel', status: 'pending' },
-          { title: 'Reviewer merges & verifies updates', status: 'pending' },
+          { title: readOnlyRequest ? 'Swarm builders analyze modules in parallel' : 'Swarm builders implement changes in parallel', status: 'pending' },
+          { title: readOnlyRequest ? 'Reviewer synthesizes complete study' : 'Reviewer merges & verifies updates', status: 'pending' },
         ];
         emitIfOpen('steps', { steps });
         emitIfOpen('swarm', { swarm });
-        await pushProgress();
 
         // Phase 1: Architect
         const archCfg = resolveSapphireModel(swarm[0].modelId);
-        const archTurnRaw = await runOneModel(archCfg, 'Architect', 'Produce the ULTRACODE plan, checklist steps, any 2 parallel builder tasks, or directly provide changes/ask_question.');
+        const archPrompt = readOnlyRequest
+          ? 'Produce a read-only ULTRACODE analysis plan: pick up to 4 key paths in "files" to inspect, provide checklist "steps", and 2 parallel analysis "tasks" for Builder 1 and Builder 2. Keep "changes": [].'
+          : 'Produce the ULTRACODE plan, checklist steps, optional key paths in "files" to inspect, and 2 parallel builder "tasks" (or ask_question if needed).';
+        const archTurnRaw = await runOneModel(archCfg, 'Architect', archPrompt, null, { deferCommit: true });
         if (await isStopped()) return null;
         const archTurn = parseCodeAgentTurn(archTurnRaw.raw);
         if (archTurn.steps.length) steps = archTurn.steps;
-        if (archTurn.action === 'ask_question' && archTurn.question) {
+        if (!readOnlyRequest && archTurn.action === 'ask_question' && archTurn.question) {
           swarm = swarm.map((w, idx) => idx === 0 ? { ...w, status: 'done', note: 'Asked question' } : w);
           emitIfOpen('swarm', { swarm });
           const qPause = await mutateAiState(env, me.name, today, ({ chats }) => {
@@ -4932,73 +4976,92 @@ async function aiRoute(env, b, ctx = null) {
               run: { ...cur.run, status: 'waiting_question', pendingQuestion: archTurn.question, steps, swarm, tokensUsed: totalBilled, updatedAt: Date.now() },
               messages: [...cur.messages, msgObj].slice(-AI_MAX_MSGS),
             };
-            return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
+            const outDelta = uncommittedTok;
+            return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated, ...(outDelta > 0 ? { usageDelta: outDelta } : {}) };
           });
+          if (qPause && qPause.ok) uncommittedTok = 0;
           const safeChat = qPause && qPause.updated ? publicAiChats([qPause.updated])[0] : null;
           emitIfOpen('question', { chatId, question: archTurn.question, steps, swarm, chat: safeChat });
           return { ok: true, chatId, chat: safeChat, chats: qPause ? publicAiChats(qPause.chats) : [], waitingQuestion: archTurn.question };
         }
 
-        // Gather initial files if Architect requested any (Cloud only in swarm init)
+        // Gather files requested by Architect (or key entry files on read-only study requests) in Cloud mode
         let extraCtx = '';
-        if (envType === 'cloud' && archTurn.action === 'read_files' && archTurn.files.length) {
-          const readRes = await Promise.all(archTurn.files.slice(0, 6).map(fp => ghReadFile(env, ghData.token, repo, branch || 'main', fp)));
-          extraCtx = '\nFetched files:\n' + readRes.map(x => `--- ${x.path} ---\n${x.error ? ('ERROR: ' + x.error) : x.content}`).join('\n');
+        if (envType === 'cloud') {
+          let readList = archTurn.files.slice(0, 4);
+          if (readOnlyRequest && !readList.length && fileTree.length) {
+            const preferred = ['README.md', 'package.json', 'index.html', 'sapphire-ai.js', 'script.js'];
+            readList = preferred.filter(p => fileTree.includes(p)).slice(0, 4);
+            if (!readList.length) readList = fileTree.slice(0, 3);
+          }
+          if (readList.length) {
+            const readRes = await Promise.all(readList.map(fp => ghReadFile(env, ghData.token, repo, branch || 'main', fp)));
+            extraCtx = '\nFetched files:\n' + readRes.map(x => `--- ${x.path} ---\n${x.error ? ('ERROR: ' + x.error) : String(x.content || '').slice(0, 14000)}`).join('\n');
+          }
         }
 
-        // Phase 2: Parallel Builders (Builder 1 + Builder 2 simultaneously!)
+        // Phase 2: Parallel Builders (Builder 1 + Builder 2 simultaneously, defer usage commit until merged!)
         swarm = swarm.map((w, idx) => idx === 0
-          ? { ...w, status: 'done', note: 'Sharded work' }
-          : (idx === 1 || idx === 2 ? { ...w, status: 'working', note: 'Writing code' } : w));
+          ? { ...w, status: 'done', note: 'Planned' }
+          : (idx === 1 || idx === 2 ? { ...w, status: 'working', note: readOnlyRequest ? 'Analyzing' : 'Writing code' } : w));
         steps = steps.map((s, i) => i === 0 ? { ...s, status: 'done' } : (i === 1 ? { ...s, status: 'in_progress' } : s));
         emitIfOpen('steps', { steps });
         emitIfOpen('swarm', { swarm });
-        await pushProgress();
+        await pushProgress({}, uncommittedTok);
 
         const b1Cfg = resolveSapphireModel(swarm[1].modelId);
         const b2Cfg = resolveSapphireModel(swarm[2].modelId);
-        const t1Focus = (archTurn.tasks[0] && archTurn.tasks[0].focus) || 'Implement primary code changes cleanly.';
-        const t2Focus = (archTurn.tasks[1] && archTurn.tasks[1].focus) || 'Add complementary utilities, error guards, or tests/docs cleanly.';
+        const t1Focus = (archTurn.tasks[0] && archTurn.tasks[0].focus) || (readOnlyRequest ? 'Analyze frontend architecture, key flows, and UI structure. Return changes: [].' : 'Implement primary code changes cleanly.');
+        const t2Focus = (archTurn.tasks[1] && archTurn.tasks[1].focus) || (readOnlyRequest ? 'Analyze backend APIs, data models, and configuration. Return changes: [].' : 'Add complementary utilities, error guards, or tests/docs cleanly.');
 
         const [b1Res, b2Res] = await Promise.all([
-          runOneModel(b1Cfg, 'Builder 1', `Architect summary: ${archTurn.message}\nAssigned focus: ${t1Focus}${extraCtx}`),
-          runOneModel(b2Cfg, 'Builder 2', `Architect summary: ${archTurn.message}\nAssigned focus: ${t2Focus}${extraCtx}`),
+          runOneModel(b1Cfg, 'Builder 1', `Architect summary: ${archTurn.message}\nAssigned focus: ${t1Focus}${extraCtx}`, null, { deferCommit: true }),
+          runOneModel(b2Cfg, 'Builder 2', `Architect summary: ${archTurn.message}\nAssigned focus: ${t2Focus}${extraCtx}`, null, { deferCommit: true }),
         ]);
         if (await isStopped()) return null;
 
         const b1Turn = parseCodeAgentTurn(b1Res.raw);
         const b2Turn = parseCodeAgentTurn(b2Res.raw);
         swarm = swarm.map((w, idx) => {
-          if (idx === 1) return { ...w, status: 'done', note: `${b1Turn.changes.length} file(s)` };
-          if (idx === 2) return { ...w, status: 'done', note: `${b2Turn.changes.length} file(s)` };
-          if (idx === 3) return { ...w, status: 'working', note: 'Merging edits' };
+          if (idx === 1) return { ...w, status: 'done', note: readOnlyRequest ? 'Analyzed' : `${b1Turn.changes.length} file(s)` };
+          if (idx === 2) return { ...w, status: 'done', note: readOnlyRequest ? 'Analyzed' : `${b2Turn.changes.length} file(s)` };
+          if (idx === 3) return { ...w, status: 'working', note: readOnlyRequest ? 'Synthesizing' : 'Merging edits' };
           return w;
         });
         steps = steps.map((s, i) => i <= 1 ? { ...s, status: 'done' } : { ...s, status: 'in_progress' });
         emitIfOpen('steps', { steps });
         emitIfOpen('swarm', { swarm });
-        await pushProgress();
+        await pushProgress({}, uncommittedTok);
 
         // Phase 3: Reviewer merges parallel builder outputs
         const revCfg = resolveSapphireModel(swarm[3].modelId);
         const combinedChanges = new Map();
-        for (const ch of [...(archTurn.changes || []), ...(b1Turn.changes || []), ...(b2Turn.changes || [])]) {
-          combinedChanges.set(ch.path, ch);
+        if (!readOnlyRequest) {
+          for (const ch of [...(archTurn.changes || []), ...(b1Turn.changes || []), ...(b2Turn.changes || [])]) {
+            combinedChanges.set(ch.path, ch);
+          }
         }
-        const revPrompt = [
-          `Merge and review ULTRACODE swarm results:`,
-          `Builder 1 (${b1Cfg.name}) note: ${b1Turn.message} | changes: ${JSON.stringify(b1Turn.changes)}`,
-          `Builder 2 (${b2Cfg.name}) note: ${b2Turn.message} | changes: ${JSON.stringify(b2Turn.changes)}`,
-          `Return final unified JSON with action ("write_files" if any file edits apply, else "done"), merged changes, commitMessage, completed steps, and clear final message.`,
-        ].join('\n');
-        const revRes = await runOneModel(revCfg, 'Reviewer', revPrompt);
+        const revPrompt = readOnlyRequest
+          ? [
+              'Synthesize ULTRACODE read-only findings WITHOUT making any edits or commits ("changes": [], "action": "done"):',
+              `Builder 1 (${b1Cfg.name}) findings: ${b1Turn.message}`,
+              `Builder 2 (${b2Cfg.name}) findings: ${b2Turn.message}`,
+              'Return final JSON with action "done", changes: [], completed steps, and a thorough Markdown study in "message".',
+            ].join('\n')
+          : [
+              'Merge and review ULTRACODE swarm results:',
+              `Builder 1 (${b1Cfg.name}) note: ${b1Turn.message} | changes: ${JSON.stringify(b1Turn.changes)}`,
+              `Builder 2 (${b2Cfg.name}) note: ${b2Turn.message} | changes: ${JSON.stringify(b2Turn.changes)}`,
+              'Return final unified JSON with action ("write_files" if any file edits apply, else "done"), merged changes, commitMessage, completed steps, and clear final message.',
+            ].join('\n');
+        const revRes = await runOneModel(revCfg, 'Reviewer', revPrompt, null, { deferCommit: true });
         if (await isStopped()) return null;
         const revTurn = parseCodeAgentTurn(revRes.raw);
-        const finalChanges = revTurn.changes.length ? revTurn.changes : [...combinedChanges.values()];
-        swarm = swarm.map((w, idx) => idx === 3 ? { ...w, status: 'done', note: `${finalChanges.length} merged` } : w);
+        const finalChanges = readOnlyRequest ? [] : (revTurn.changes.length ? revTurn.changes : [...combinedChanges.values()]);
+        swarm = swarm.map((w, idx) => idx === 3 ? { ...w, status: 'done', note: readOnlyRequest ? 'Complete' : `${finalChanges.length} merged` } : w);
         emitIfOpen('swarm', { swarm });
 
-        if (finalChanges.length) {
+        if (!readOnlyRequest && finalChanges.length) {
           const wr = await applyOrPauseWrites(finalChanges, revTurn.commitMessage || b1Turn.commitMessage || 'ULTRACODE swarm update', revTurn.message || 'ULTRACODE swarm prepared file updates.');
           if (wr.paused || wr.stopped) return wr;
         }
@@ -5027,7 +5090,6 @@ async function aiRoute(env, b, ctx = null) {
         ];
       }
       emitIfOpen('steps', { steps });
-      await pushProgress();
 
       for (let stepIdx = 0; stepIdx < 6; stepIdx++) {
         if (await isStopped()) return null;
@@ -5036,7 +5098,6 @@ async function aiRoute(env, b, ctx = null) {
         const turn = parseCodeAgentTurn(modelTurn.raw);
         if (turn.steps.length) steps = turn.steps;
         emitIfOpen('steps', { steps });
-        await pushProgress();
 
         if (turn.action === 'ask_question' && turn.question) {
           const qPause = await mutateAiState(env, me.name, today, ({ chats }) => {
@@ -5083,9 +5144,9 @@ async function aiRoute(env, b, ctx = null) {
             return { ok: true, chatId, chat: safeChat, chats: pauseRes ? publicAiChats(pauseRes.chats) : [], clientTool };
           }
           const readRes = await Promise.all(turn.files.slice(0, 6).map(fp => ghReadFile(env, ghData.token, repo, branch || 'main', fp)));
-          const toolText = 'Read files result:\n' + readRes.map(x => `--- ${x.path} ---\n${x.error ? ('ERROR: ' + x.error) : x.content}`).join('\n');
+          const toolText = 'Read files result:\n' + readRes.map(x => `--- ${x.path} ---\n${x.error ? ('ERROR: ' + x.error) : String(x.content || '').slice(0, 16000)}`).join('\n');
           history = [...history, { role: 'assistant', text: modelTurn.raw }, { role: 'user', text: toolText }];
-        } else if (turn.action === 'write_files' && turn.changes.length) {
+        } else if (!readOnlyRequest && turn.action === 'write_files' && turn.changes.length) {
           const wr = await applyOrPauseWrites(turn.changes, turn.commitMessage, turn.message);
           if (wr.paused || wr.stopped) return wr;
           if (turn.message && (turn.steps.length && turn.steps.every(s => s.status === 'done'))) {
@@ -5127,7 +5188,8 @@ async function aiRoute(env, b, ctx = null) {
           run: { ...cur.run, status: 'error', error: msg, steps: markStoppedSteps(steps), updatedAt: Date.now() },
           messages: [...cur.messages, { role: 'assistant', text: msg, at: Date.now(), model: modelCfg.id, effort: effortCfg.id, perm: permCfg.id, steps: markStoppedSteps(steps) }].slice(-AI_MAX_MSGS),
         };
-        return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
+        const outDelta = uncommittedTok;
+        return { chats: [updated, ...chats.filter(c => c.id !== chatId)], ...(outDelta > 0 ? { usageDelta: outDelta } : {}) };
       });
       throw err;
     }
@@ -5157,45 +5219,52 @@ async function aiRoute(env, b, ctx = null) {
       }
     }
 
+    const { readable, writable } = new TransformStream();
+    const writer = writable.getWriter();
+    const enc = new TextEncoder();
     let streamClosed = false;
-    let finishResolve;
-    const bgPromise = new Promise(r => { finishResolve = r; });
+    let writeChain = Promise.resolve();
+    writer.closed.catch(() => { streamClosed = true; });
+
+    const writeRaw = str => {
+      if (streamClosed) return;
+      const bytes = enc.encode(str);
+      writeChain = writeChain.then(() => {
+        if (streamClosed) return;
+        return writer.write(bytes).catch(() => { streamClosed = true; });
+      });
+    };
+    const emit = (ev, obj) => writeRaw(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`);
+    const heartbeat = setInterval(() => writeRaw(': keepalive\n\n'), 10000);
+
+    const bgPromise = (async () => {
+      try {
+        if (initialStartPayload) emit('start', initialStartPayload);
+        const doneRes = await runnerFn({ emit, bgAbort, isStreamClosed: () => streamClosed });
+        if (!streamClosed && doneRes) emit('done', doneRes);
+      } catch (err) {
+        if (!streamClosed) emit('error', { error: (err && err.message) || 'Stream interrupted.' });
+      } finally {
+        clearInterval(heartbeat);
+        cleanupMap();
+        await writeChain.catch(() => {});
+        if (!streamClosed) {
+          streamClosed = true;
+          try { await writer.close(); } catch (_) {}
+        }
+      }
+    })();
+
     if (waitUntilFn) waitUntilFn(bgPromise);
 
-    const enc = new TextEncoder();
-    const sseBody = new ReadableStream({
-      async start(controller) {
-        const emit = (ev, obj) => {
-          if (streamClosed) return;
-          try { controller.enqueue(enc.encode(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`)); } catch (_) {}
-        };
-        try {
-          if (initialStartPayload) emit('start', initialStartPayload);
-          const doneRes = await runnerFn({ emit, bgAbort, isStreamClosed: () => streamClosed });
-          if (!streamClosed) {
-            if (doneRes) emit('done', doneRes);
-            try { controller.close(); } catch (_) {}
-          }
-        } catch (err) {
-          if (!streamClosed) {
-            emit('error', { error: (err && err.message) || 'Stream interrupted.' });
-            try { controller.close(); } catch (_) {}
-          }
-        } finally {
-          cleanupMap();
-          finishResolve();
-        }
-      },
-      cancel() {
-        // IMPORTANT: User closing browser/Frixion cancels the HTTP stream, NOT the AI job!
-        streamClosed = true;
-        if (waitUntilFn) waitUntilFn(bgPromise);
-      },
-    });
-
-    return new Response(sseBody, {
+    return new Response(readable, {
       status: 200,
-      headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-store', ...CORS },
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store',
+        'X-Accel-Buffering': 'no',
+        ...CORS,
+      },
     });
   }
 
@@ -5235,8 +5304,19 @@ async function aiRoute(env, b, ctx = null) {
     if (!cfg.configured) fail(503, 'SapphireAI isn\'t connected to an AI key yet.', { configured: false });
     slowDown('ai:' + me.name, 25);
 
-    const { prof, usageDoc, chatsDoc, infDoc, needsSql } = await readAiStateDocs(env, me.name);
-    if (needsSql) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true, configured: cfg.configured });
+    const modeHint = b && b.mode === 'code' && b.env !== 'local' ? 'cloud_code' : '';
+    let docsBatch;
+    try {
+      const readList = [`users/${me.name}`, aiUsagePath(me.name), aiChatsPath(me.name), AI_INF_TOKENS_PATH];
+      if (modeHint) readList.push(aiGithubPath(me.name));
+      docsBatch = await fsGetMany(env, readList);
+    } catch (e) {
+      if (e instanceof Fail && e.status === 502) {
+        fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true, configured: cfg.configured });
+      }
+      throw e;
+    }
+    const [prof, usageDoc, chatsDoc, infDoc, ghDocFromBatch] = docsBatch;
     const u = mine(prof, me);
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
 
@@ -5261,9 +5341,13 @@ async function aiRoute(env, b, ctx = null) {
     const effortCfg = resolveSapphireEffort(typeof b.effort === 'string' && b.effort.trim() ? b.effort.trim() : (existingChat && existingChat.effort));
     const permCfg = resolveSapphirePerm(typeof b.perm === 'string' && b.perm.trim() ? b.perm.trim() : (existingChat && existingChat.perm));
 
+    let initialGhData = ghDocFromBatch && ghDocFromBatch.data ? ghDocFromBatch.data : null;
     if (mode === 'code' && envType === 'cloud') {
-      const [ghDoc] = await fsGetMany(env, [aiGithubPath(me.name)]);
-      assertGithubRepoAllowed(ghDoc && ghDoc.data, repo);
+      if (!initialGhData && !modeHint) {
+        const [ghDoc] = await fsGetMany(env, [aiGithubPath(me.name)]);
+        initialGhData = ghDoc && ghDoc.data;
+      }
+      assertGithubRepoAllowed(initialGhData, repo);
     }
 
     const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
@@ -5297,15 +5381,20 @@ async function aiRoute(env, b, ctx = null) {
     const initialTitle = needTitle ? makeAiChatTitle(prompt) : existingChat.title;
     const userEntry = { role: 'user', text: prompt, at: nowMs };
     const historyMsgs = [...priorMsgs.map(m => ({ role: m.role, text: m.text })), { role: 'user', text: prompt }];
+    const readOnlyPrompt = mode === 'code' && /\b(do not|don't|dont|no)\s+(make\s+)?(any\s+)?(changes|edits|commits|modifications|writes)\b|\bread[- ]?only\b|\bstudy\s+(it|this|the)\b/i.test(prompt);
     const initialSteps = mode === 'code'
       ? (ultracode
-          ? [{ title: 'Architect scans workspace & shards work', status: 'in_progress' }, { title: 'Swarm builders implement changes in parallel', status: 'pending' }, { title: 'Reviewer merges & verifies updates', status: 'pending' }]
-          : [{ title: envType === 'cloud' ? `Scan ${repo}` : 'Scan local folder', status: 'in_progress' }, { title: 'Analyze & prepare edits', status: 'pending' }, { title: 'Apply & verify changes', status: 'pending' }])
+          ? [
+              { title: 'Architect scans workspace & shards work', status: 'in_progress' },
+              { title: readOnlyPrompt ? 'Swarm builders analyze modules in parallel' : 'Swarm builders implement changes in parallel', status: 'pending' },
+              { title: readOnlyPrompt ? 'Reviewer synthesizes complete study' : 'Reviewer merges & verifies updates', status: 'pending' },
+            ]
+          : [{ title: envType === 'cloud' ? `Scan ${repo}` : 'Scan local folder', status: 'in_progress' }, { title: 'Analyze workspace', status: 'pending' }, { title: readOnlyPrompt ? 'Synthesize findings' : 'Apply & verify changes', status: 'pending' }])
       : [];
     const initialSwarm = (mode === 'code' && ultracode) ? buildUltracodeRoster(qInfo.accountTier) : [];
 
     // Request #10: Create conversation IMMEDIATELY on send before calling any AI upstream
-    const initSave = await mutateAiState(env, me.name, today, ({ chats, qNow, prevUsed }) => {
+    const initSave = await mutateAiState(env, me.name, today, ({ chats, qNow }) => {
       const cur = chats.find(c => c.id === chatId);
       if (!cur && chats.length >= qNow.serverMaxChats) {
         fail(409, `You've reached the ${qNow.serverMaxChats} saved conversation limit.`);
@@ -5346,7 +5435,7 @@ async function aiRoute(env, b, ctx = null) {
         messages: [...(cur ? cur.messages : []), userEntry].slice(-AI_MAX_MSGS),
       };
       return { chats: [nextChat, ...chats.filter(c => c.id !== chatId)].slice(0, AI_CHATS_OWNER_CAP), createdChat: nextChat };
-    });
+    }, { includeUsage: false, initialDocs: { cDoc: chatsDoc, pDoc: prof } });
     if (!initSave) fail(409, 'Frixion is busy. Try again.');
 
     const wantStream = !!(b && b.stream === true);
@@ -5368,6 +5457,7 @@ async function aiRoute(env, b, ctx = null) {
         chatId, runId, envType, repo, branch, localFolderName, ultracode,
         initialTree: localTree, initialHistory: historyMsgs,
         initialSteps, initialSwarm, initialCommits: [],
+        initialGhData, usedBefore,
         modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed,
         reqUrl: ctx && ctx.request ? ctx.request.url : '',
       }), { wantStream, chatId, runId, initialStartPayload: startPayload });

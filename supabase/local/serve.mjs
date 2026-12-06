@@ -520,46 +520,57 @@ http.createServer(async (req, res) => {
         message: 'Applied your chosen configuration to **README.md**.',
       });
     } else if (isArch) {
+      const ro = /READ-ONLY STUDY MODE/i.test(sysTxt);
       baseReply = JSON.stringify({
         steps: [
           { title: 'Architect scans workspace & shards work', status: 'done' },
-          { title: 'Swarm builders implement changes in parallel', status: 'in_progress' },
-          { title: 'Reviewer merges & verifies updates', status: 'pending' },
+          { title: ro ? 'Swarm builders analyze modules in parallel' : 'Swarm builders implement changes in parallel', status: 'in_progress' },
+          { title: ro ? 'Reviewer synthesizes complete study' : 'Reviewer merges & verifies updates', status: 'pending' },
         ],
         action: 'done',
-        tasks: [
-          { role: 'Builder 1', focus: 'Create feature helper src/swarm-feature.js' },
-          { role: 'Builder 2', focus: 'Write parallel docs in docs/SWARM.md' },
-        ],
-        message: 'Architect planned 2 parallel tracks for Builder 1 and Builder 2.',
+        files: ro ? ['README.md', 'index.js'] : [],
+        tasks: ro
+          ? [{ role: 'Builder 1', focus: 'Analyze frontend structure (read-only)' }, { role: 'Builder 2', focus: 'Analyze config and entrypoint (read-only)' }]
+          : [{ role: 'Builder 1', focus: 'Create feature helper src/swarm-feature.js' }, { role: 'Builder 2', focus: 'Write parallel docs in docs/SWARM.md' }],
+        message: ro ? 'Architect prepared read-only study plan.' : 'Architect planned 2 parallel tracks for Builder 1 and Builder 2.',
       });
     } else if (isB1) {
-      baseReply = JSON.stringify({
-        action: 'write_files',
-        changes: [{ path: 'src/swarm-feature.js', op: 'upsert', content: 'export const swarmFeature = () => "ultracode-ok";\n' }],
-        message: 'Builder 1 wrote `src/swarm-feature.js`.',
-      });
+      const ro = /READ-ONLY STUDY MODE/i.test(sysTxt);
+      baseReply = JSON.stringify(ro
+        ? { action: 'done', changes: [], message: 'Builder 1 studied frontend structure.' }
+        : { action: 'write_files', changes: [{ path: 'src/swarm-feature.js', op: 'upsert', content: 'export const swarmFeature = () => "ultracode-ok";\n' }], message: 'Builder 1 wrote `src/swarm-feature.js`.' });
     } else if (isB2) {
-      baseReply = JSON.stringify({
-        action: 'write_files',
-        changes: [{ path: 'docs/SWARM.md', op: 'upsert', content: '# ULTRACODE Swarm\nImplemented in parallel by multi-model swarm.\n' }],
-        message: 'Builder 2 wrote `docs/SWARM.md`.',
-      });
+      const ro = /READ-ONLY STUDY MODE/i.test(sysTxt);
+      baseReply = JSON.stringify(ro
+        ? { action: 'done', changes: [], message: 'Builder 2 studied entrypoint index.js.' }
+        : { action: 'write_files', changes: [{ path: 'docs/SWARM.md', op: 'upsert', content: '# ULTRACODE Swarm\nImplemented in parallel by multi-model swarm.\n' }], message: 'Builder 2 wrote `docs/SWARM.md`.' });
     } else if (isRev) {
-      baseReply = JSON.stringify({
-        steps: [
-          { title: 'Architect scans workspace & shards work', status: 'done' },
-          { title: 'Swarm builders implement changes in parallel', status: 'done' },
-          { title: 'Reviewer merges & verifies updates', status: 'done' },
-        ],
-        action: 'write_files',
-        changes: [
-          { path: 'src/swarm-feature.js', op: 'upsert', content: 'export const swarmFeature = () => "ultracode-ok";\n' },
-          { path: 'docs/SWARM.md', op: 'upsert', content: '# ULTRACODE Swarm\nImplemented in parallel by multi-model swarm.\n' },
-        ],
-        commitMessage: 'ULTRACODE multi-model swarm commit',
-        message: 'ULTRACODE swarm merged **src/swarm-feature.js** and **docs/SWARM.md** with zero conflicts.',
-      });
+      const ro = /READ-ONLY STUDY MODE/i.test(sysTxt);
+      baseReply = JSON.stringify(ro
+        ? {
+            steps: [
+              { title: 'Architect scans workspace & shards work', status: 'done' },
+              { title: 'Swarm builders analyze modules in parallel', status: 'done' },
+              { title: 'Reviewer synthesizes complete study', status: 'done' },
+            ],
+            action: 'done',
+            changes: [],
+            message: 'Complete read-only study of **frixion-demo** (no edits or commits made).',
+          }
+        : {
+            steps: [
+              { title: 'Architect scans workspace & shards work', status: 'done' },
+              { title: 'Swarm builders implement changes in parallel', status: 'done' },
+              { title: 'Reviewer merges & verifies updates', status: 'done' },
+            ],
+            action: 'write_files',
+            changes: [
+              { path: 'src/swarm-feature.js', op: 'upsert', content: 'export const swarmFeature = () => "ultracode-ok";\n' },
+              { path: 'docs/SWARM.md', op: 'upsert', content: '# ULTRACODE Swarm\nImplemented in parallel by multi-model swarm.\n' },
+            ],
+            commitMessage: 'ULTRACODE multi-model swarm commit',
+            message: 'ULTRACODE swarm merged **src/swarm-feature.js** and **docs/SWARM.md** with zero conflicts.',
+          });
     } else if (/\[MOCK_ASK_QUESTION\]|ASK_QUESTION_TEST/i.test(prompt)) {
       baseReply = JSON.stringify({
         steps: [

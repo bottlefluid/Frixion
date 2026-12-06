@@ -1357,7 +1357,9 @@
     if (!r.ok || !r.body || !/text\/event-stream/i.test(ct)) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.error) {
-        const err = Object.assign(new Error(j.error || 'Sapphire could not answer right now.'), {
+        const msg = j.error || `Sapphire could not answer right now (HTTP ${r.status || 502}).`;
+        console.error('[SapphireAI]', r.status, ct, msg, j);
+        const err = Object.assign(new Error(msg), {
           status: r.status, declined: !!j.declined, bricked: !!j.bricked, needCard: !!j.needCard,
           code: j.code || '', declines: j.declines, quota: j.quota, limits: j.limits, configured: j.configured,
         });
@@ -1382,7 +1384,8 @@
         else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
       }
       if (!dataStr) return;
-      const ev = JSON.parse(dataStr);
+      let ev;
+      try { ev = JSON.parse(dataStr); } catch (_) { return; }
 
       if (evName === 'start') {
         if (ev.runId) state.activeRunId = ev.runId;
@@ -1553,6 +1556,7 @@
     renderAll();
 
     let wasAborted = false;
+    let reloadAfterError = false;
     try {
       const payload = {
         action: 'send',
@@ -1589,14 +1593,19 @@
       if (err && (err.name === 'AbortError' || ac.signal.aborted)) {
         wasAborted = true;
       } else {
-        if (!hadChat) {
-          state.chats = state.chats.filter(c => c.id !== tempChatId && c.id !== '__pending__');
-          if (state.activeChatId === tempChatId || state.activeChatId === '__pending__') state.activeChatId = null;
-        } else if (activeChat()) {
-          const last = activeChat().messages[activeChat().messages.length - 1];
-          if (last && last.role === 'user' && last.text === prompt) activeChat().messages.pop();
+        const persistedOnServer = !!state.activeRunId;
+        if (persistedOnServer) {
+          reloadAfterError = true;
+        } else {
+          if (!hadChat) {
+            state.chats = state.chats.filter(c => c.id !== tempChatId && c.id !== '__pending__');
+            if (state.activeChatId === tempChatId || state.activeChatId === '__pending__') state.activeChatId = null;
+          } else if (activeChat()) {
+            const last = activeChat().messages[activeChat().messages.length - 1];
+            if (last && last.role === 'user' && last.text === prompt) activeChat().messages.pop();
+          }
+          inp.value = prompt;
         }
-        inp.value = prompt;
         if (err && err.quota) state.quota = err.quota;
         if (err && err.limits) state.limits = err.limits;
         if (err && err.configured === false) state.configured = false;
@@ -1617,7 +1626,7 @@
       state.activeRunId = null;
       renderAll();
       if (inp) inp.focus();
-      if (wasAborted) setTimeout(() => { if (!state.sending) loadStatus(); }, 250);
+      if (wasAborted || reloadAfterError) setTimeout(() => { if (!state.sending) loadStatus(); }, 250);
     }
   }
 
