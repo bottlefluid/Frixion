@@ -148,8 +148,21 @@ check('v4.78: UPDATES top is 4.78, EGGS total is 105, all 3 new eggs registered 
     gsrCount === 4200 && totalCount >= 4150 && noDupes && dupeBadgesHidden, { gsrCount, totalCount, noDupes, dupeBadgesHidden });
 
   goHomePage('shop');
-  await until(() => !$('shop-view').classList.contains('hidden') && !!document.querySelector('.shop-rush-banner'), 4000);
-  check('#98b: Shop Featured displays THE GREAT SHOP RUSH banner with live count & jump pills',
+  await until(() => !$('shop-view').classList.contains('hidden') && !!document.querySelector('#shop-sec-classic.on'), 4000);
+  const classicHero = document.querySelector('#shop-pane-featured .shop-rush-banner')?.textContent || '';
+  document.querySelector('#shop-pane-featured .shop-rush-pill[data-jump-tab="themes"]').click();
+  await wait(80);
+  const classicThemeIds = [...document.querySelectorAll('#shop-pane-themes .shop-item-card[data-item]')].map(el => el.dataset.item);
+  check('#114: Shop opens in Original Shop by default with zero generated gsr_* items in Themes',
+    classicHero.includes('ORIGINAL SHOP') && classicThemeIds.length > 0 && !classicThemeIds.some(id => String(id).startsWith('gsr_')),
+    { classicHero: classicHero.slice(0, 80), classicThemeIdsCount: classicThemeIds.length });
+
+  // Switch back to Featured & into Shop Rush section to verify the 4,000+ generated catalog
+  document.querySelector('.shop-tab[data-shop-tab="featured"]').click();
+  await wait(50);
+  document.querySelector('#shop-sec-rush').click();
+  await until(() => !!document.querySelector('#shop-sec-rush.on') && (document.querySelector('.shop-rush-banner')?.textContent || '').includes('THE GREAT SHOP RUSH'), 4000);
+  check('#98b: Shop Rush Featured displays THE GREAT SHOP RUSH banner with live count & jump pills',
     document.querySelector('.shop-rush-banner').textContent.includes('THE GREAT SHOP RUSH')
     && document.querySelectorAll('.shop-rush-pill').length >= 7);
 

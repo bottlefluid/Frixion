@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=145">
+<link rel="stylesheet" href="style.css?v=146">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -410,6 +410,13 @@
           <input type="text" id="shop-search" class="shop-search" placeholder="Search the Shop" autocomplete="off">
           <span class="orb-chip shop-orb-chip" title="Your Orbs. Counting them won't make more."><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="shop-orb-amt">0</span></span>
         </div>
+      </div>
+      <div class="shop-section-bar" id="shop-section-bar" role="tablist" aria-label="Shop section">
+        <div class="shop-sec-tabs">
+          <button type="button" class="shop-sec-btn on" id="shop-sec-classic" data-shop-section="classic" role="tab" aria-selected="true">Original Shop <span class="shop-sec-count" id="shop-sec-classic-cnt"></span></button>
+          <button type="button" class="shop-sec-btn" id="shop-sec-rush" data-shop-section="rush" role="tab" aria-selected="false">Shop Rush <span class="shop-sec-count" id="shop-sec-rush-cnt"></span></button>
+        </div>
+        <span class="shop-sec-desc" id="shop-sec-desc">Handcrafted &amp; pre-Rush items</span>
       </div>
       <div class="shop-body">
         <div class="shop-pane" id="shop-pane-featured"></div>
@@ -2484,7 +2491,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=193"></script>
+<script defer src="script.js?v=194"></script>
 <script defer src="bank.js?v=3"></script>
 <script defer src="casino.js?v=6"></script>
 <script defer src="sapphire-ai.js?v=10"></script>

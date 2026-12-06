@@ -17094,8 +17094,16 @@ const SHOP_FEATURED_ORDER = ['pings', 'music', 'themes', 'banners', 'decorations
 const SHOP_COLLECTIONS = [{ id: 'space', label: 'New: black hole and space' }];
 const SHOP_PAGE_SIZE = 48;
 let shopActiveTab = 'featured';
+let shopSectionMode = 'classic'; // 'classic' = Original Shop (handcrafted / pre-Rush), 'rush' = Great Shop Rush (gsr_*)
 const shopLimits = {};
 const shopFilters = {};
+function isShopRushItem(item) {
+  return !!(item && (item.gsr === true || (typeof item.id === 'string' && item.id.startsWith('gsr_'))));
+}
+function shopItemInSection(item, mode = shopSectionMode) {
+  if (mode === 'all') return true;
+  return mode === 'rush' ? isShopRushItem(item) : !isShopRushItem(item);
+}
 function shopGridClass(key) {
   return 'shop-grid' + ((key === 'music' || key === 'pings') ? ' music-shop-grid' : (key === 'themes' || key === 'banners') ? ' theme-shop-grid' : '');
 }
@@ -17109,14 +17117,49 @@ function shopItemMatchesQuery(item, q) {
     || (item.section && item.section.toLowerCase().includes(q))
     || (item.desc && item.desc.toLowerCase().includes(q));
 }
-function shopCatalogCounts() {
+function shopCatalogCounts(mode = 'all') {
   let total = 0;
   const counts = {};
   Object.entries(SHOP_CATEGORY_DEFS).forEach(([k, def]) => {
-    const n = def.catalog.filter(i => !i.disabled).length + (k === 'pings' ? 1 : 0);
+    const n = def.catalog.filter(i => !i.disabled && shopItemInSection(i, mode)).length + (k === 'pings' && mode !== 'rush' ? 1 : 0);
     counts[k] = n; total += n;
   });
   return { total, counts };
+}
+function syncShopSectionBar() {
+  const classicCounts = shopCatalogCounts('classic');
+  const rushCounts = shopCatalogCounts('rush');
+  if ($('shop-sec-classic-cnt')) $('shop-sec-classic-cnt').textContent = classicCounts.total.toLocaleString();
+  if ($('shop-sec-rush-cnt')) $('shop-sec-rush-cnt').textContent = rushCounts.total.toLocaleString();
+  const cBtn = $('shop-sec-classic'), rBtn = $('shop-sec-rush');
+  if (cBtn) { cBtn.classList.toggle('on', shopSectionMode === 'classic'); cBtn.setAttribute('aria-selected', String(shopSectionMode === 'classic')); }
+  if (rBtn) { rBtn.classList.toggle('on', shopSectionMode === 'rush'); rBtn.setAttribute('aria-selected', String(shopSectionMode === 'rush')); }
+  if ($('shop-sec-desc')) {
+    $('shop-sec-desc').textContent = shopSectionMode === 'rush'
+      ? 'Generated Great Shop Rush items'
+      : 'Handcrafted & pre-Rush items';
+  }
+  const activeCounts = shopSectionMode === 'rush' ? rushCounts.counts : classicCounts.counts;
+  document.querySelectorAll('.shop-browse-opt[data-shop-tab]').forEach(opt => {
+    if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent.trim();
+    const cnt = Number(activeCounts[opt.dataset.shopTab]) || 0;
+    opt.innerHTML = `${esc(opt.dataset.baseLabel)}<span class="shop-browse-opt-cnt">${cnt.toLocaleString()}</span>`;
+    opt.classList.toggle('is-empty', cnt === 0);
+  });
+}
+function switchShopSection(mode) {
+  shopSectionMode = mode === 'rush' ? 'rush' : 'classic';
+  Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
+  Object.values(shopFilters).forEach(f => { if (f) f.sec = 'all'; });
+  syncShopSectionBar();
+  if (shopActiveTab === 'featured') renderShopFeatured();
+  else if (SHOP_CATEGORY_DEFS[shopActiveTab]) renderShopCategoryPane(shopActiveTab);
+}
+function wireShopSectionSwitches(wrap) {
+  if (!wrap) return;
+  wrap.querySelectorAll('[data-switch-section]').forEach(btn => {
+    btn.onclick = () => switchShopSection(btn.dataset.switchSection);
+  });
 }
 function shopUnownedSummary() {
   let count = 0, total = 0;
@@ -17184,54 +17227,93 @@ function renderShopFeatured() {
   const wrap = $('shop-pane-featured');
   const keys = SHOP_FEATURED_ORDER.concat(Object.keys(SHOP_CATEGORY_DEFS).filter(k => !SHOP_FEATURED_ORDER.includes(k)));
   const q = ($('shop-search').value || '').trim().toLowerCase();
+  const sectionLabel = shopSectionMode === 'rush' ? 'Shop Rush' : 'Original Shop';
+  const otherMode = shopSectionMode === 'rush' ? 'classic' : 'rush';
+  const otherLabel = otherMode === 'rush' ? 'Shop Rush' : 'Original Shop';
   if (q) {
-    // Global search across all 4,300+ Shop items directly from Featured (v4.78)
+    // Search within the active section across all categories, while surfacing any hits in the other section
     const hits = [];
+    let otherHits = 0;
     keys.forEach(key => {
       const def = SHOP_CATEGORY_DEFS[key];
       if (!def) return;
-      def.catalog.forEach(item => { if (!item.disabled && shopItemMatchesQuery(item, q)) hits.push({ key, item }); });
+      def.catalog.forEach(item => {
+        if (item.disabled || !shopItemMatchesQuery(item, q)) return;
+        if (shopItemInSection(item, shopSectionMode)) hits.push({ key, item });
+        else otherHits++;
+      });
     });
     const lim = shopLimits.featured || SHOP_PAGE_SIZE;
     const shown = hits.slice(0, lim);
-    wrap.innerHTML = hits.length
-      ? `<div class="shop-section-label">Search results across the whole Shop (${hits.length.toLocaleString()} found)</div>`
+    const crossHint = otherHits > 0
+      ? `<div class="shop-cross-hint"><span>${hits.length ? `Also found ${otherHits.toLocaleString()} in ${otherLabel}.` : `No matches in ${sectionLabel}, but ${otherHits.toLocaleString()} matched in ${otherLabel}.`}</span><button type="button" class="shop-rush-switch-btn" data-switch-section="${otherMode}">View in ${otherLabel} (${otherHits.toLocaleString()})</button></div>`
+      : '';
+    wrap.innerHTML = (hits.length
+      ? `<div class="shop-section-label">Search results in ${sectionLabel} (${hits.length.toLocaleString()} found)</div>`
         + `<div class="shop-grid">${shown.map(h => shopItemCardHTML(h.key, h.item, true)).join('')}</div>`
         + (hits.length > shown.length ? `<div class="shop-load-more-wrap"><button type="button" class="shop-load-more-btn" data-shop-more="featured">Load ${Math.min(SHOP_PAGE_SIZE, hits.length - shown.length)} more</button><div class="shop-load-more-sub">Showing ${shown.length.toLocaleString()} of ${hits.length.toLocaleString()} results</div></div>` : '')
-      : '<div class="shop-empty-state"><b>Nothing found</b><span>Try a different search across the Shop.</span></div>';
+      : `<div class="shop-empty-state"><b>Nothing found in ${sectionLabel}</b><span>Try a different search or check ${otherLabel}.</span></div>`)
+      + crossHint;
     wireShopCardButtons(wrap);
+    wireShopSectionSwitches(wrap);
     const more = wrap.querySelector('[data-shop-more]');
     if (more) more.onclick = () => { shopLimits.featured = (shopLimits.featured || SHOP_PAGE_SIZE) + SHOP_PAGE_SIZE; renderShopFeatured(); };
     return;
   }
-  const { total, counts } = shopCatalogCounts();
+  const classicCounts = shopCatalogCounts('classic');
+  const rushCounts = shopCatalogCounts('rush');
+  const activeCounts = shopSectionMode === 'rush' ? rushCounts : classicCounts;
   const rem = shopUnownedSummary();
   const pillOrder = ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'pings', 'music'];
-  const rushBanner = `<div class="shop-rush-banner">
-    <div class="shop-rush-head">
-      <span class="shop-rush-title">THE GREAT SHOP RUSH</span>
-      <div class="shop-rush-actions">
-        <span class="shop-rush-count">${total.toLocaleString()} items in stock</span>
-        <button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : 'Entire Shop Owned'}</button>
-      </div>
-    </div>
-    <div class="shop-rush-sub">Over 4,000 new Themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations &amp; Profile Effects. Search everything above or jump straight to a category:</div>
-    <div class="shop-rush-pills">${pillOrder.filter(k => counts[k] > 0).map(k => `<button type="button" class="shop-rush-pill" data-jump-tab="${k}">${esc(SHOP_CATEGORY_DEFS[k].label)} <span>${counts[k].toLocaleString()}</span></button>`).join('')}</div>
-  </div>`;
-  const sections = [rushBanner];
-  // New sets first, every kind of item in one row (and not again below)
-  SHOP_COLLECTIONS.forEach(col => {
-    const cards = keys.flatMap(key => (SHOP_CATEGORY_DEFS[key] ? SHOP_CATEGORY_DEFS[key].catalog : [])
-      .filter(item => item.collection === col.id && !item.disabled).map(item => shopItemCardHTML(key, item, true)));
-    if (cards.length) sections.push(`<div class="shop-section-label">${esc(col.label)}</div><div class="shop-grid shop-collection" data-collection="${esc(col.id)}">${cards.join('')}</div>`);
-  });
-  keys.forEach(key => {
-    const def = SHOP_CATEGORY_DEFS[key];
-    if (!def) return;
-    const items = def.catalog.filter(item => item.featured && !item.disabled && !item.collection);
-    if (!items.length) return;
-    sections.push(`<div class="shop-section-label">${esc(def.label)}</div><div class="${shopGridClass(key)}">${items.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
-  });
+  const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : 'Entire Shop Owned'}</button>`;
+  const heroBanner = shopSectionMode === 'rush'
+    ? `<div class="shop-rush-banner">
+        <div class="shop-rush-head">
+          <span class="shop-rush-title">THE GREAT SHOP RUSH</span>
+          <div class="shop-rush-actions">
+            <span class="shop-rush-count">${rushCounts.total.toLocaleString()} generated items</span>
+            ${buyEntireHeroBtn}
+          </div>
+        </div>
+        <div class="shop-rush-sub">Generated variations across Themes, Nameplates, Profile Frames, Banners, Avatar Decorations &amp; Profile Effects. <button type="button" class="shop-rush-switch-btn" data-switch-section="classic">← Back to Original Shop (${classicCounts.total.toLocaleString()})</button></div>
+        <div class="shop-rush-pills">${pillOrder.filter(k => rushCounts.counts[k] > 0).map(k => `<button type="button" class="shop-rush-pill" data-jump-tab="${k}">${esc(SHOP_CATEGORY_DEFS[k].label)} <span>${rushCounts.counts[k].toLocaleString()}</span></button>`).join('')}</div>
+      </div>`
+    : `<div class="shop-rush-banner is-classic">
+        <div class="shop-rush-head">
+          <span class="shop-rush-title">ORIGINAL SHOP</span>
+          <div class="shop-rush-actions">
+            <span class="shop-rush-count">${classicCounts.total.toLocaleString()} handcrafted items</span>
+            ${buyEntireHeroBtn}
+          </div>
+        </div>
+        <div class="shop-rush-sub">Handcrafted items from before The Great Shop Rush, plus staff-made releases. <button type="button" class="shop-rush-switch-btn" data-switch-section="rush">Browse Shop Rush (${rushCounts.total.toLocaleString()}) →</button></div>
+        <div class="shop-rush-pills">${pillOrder.filter(k => classicCounts.counts[k] > 0).map(k => `<button type="button" class="shop-rush-pill" data-jump-tab="${k}">${esc(SHOP_CATEGORY_DEFS[k].label)} <span>${classicCounts.counts[k].toLocaleString()}</span></button>`).join('')}</div>
+      </div>`;
+  const sections = [heroBanner];
+  if (shopSectionMode === 'classic') {
+    SHOP_COLLECTIONS.forEach(col => {
+      const cards = keys.flatMap(key => (SHOP_CATEGORY_DEFS[key] ? SHOP_CATEGORY_DEFS[key].catalog : [])
+        .filter(item => item.collection === col.id && !item.disabled && shopItemInSection(item, 'classic'))
+        .map(item => shopItemCardHTML(key, item, true)));
+      if (cards.length) sections.push(`<div class="shop-section-label">${esc(col.label)}</div><div class="shop-grid shop-collection" data-collection="${esc(col.id)}">${cards.join('')}</div>`);
+    });
+    keys.forEach(key => {
+      const def = SHOP_CATEGORY_DEFS[key];
+      if (!def) return;
+      const items = def.catalog.filter(item => item.featured && !item.disabled && !item.collection && shopItemInSection(item, 'classic'));
+      if (!items.length) return;
+      sections.push(`<div class="shop-section-label">${esc(def.label)}</div><div class="${shopGridClass(key)}">${items.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
+    });
+  } else {
+    ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'profile_effects', 'badges'].forEach(key => {
+      const def = SHOP_CATEGORY_DEFS[key];
+      if (!def) return;
+      const items = def.catalog.filter(item => !item.disabled && shopItemInSection(item, 'rush'));
+      if (!items.length) return;
+      const preview = items.slice(0, 8);
+      sections.push(`<div class="shop-section-label">${esc(def.label)}<button type="button" class="shop-sec-more-link" data-jump-tab="${key}">See all ${items.length.toLocaleString()} →</button></div><div class="${shopGridClass(key)}">${preview.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
+    });
+  }
   wrap.innerHTML = sections.join('') || '<div class="shop-empty-state"><b>Nothing featured right now</b><span>Check the other tabs.</span></div>';
   const heroBuyAll = wrap.querySelector('#shop-buy-entire-hero');
   if (heroBuyAll) heroBuyAll.onclick = promptBuyEntireShop;
@@ -17242,6 +17324,7 @@ function renderShopFeatured() {
       switchShopTab(k, topTab);
     };
   });
+  wireShopSectionSwitches(wrap);
   wireShopCardButtons(wrap);
 }
 
@@ -17253,9 +17336,18 @@ function renderShopCategoryPane(key) {
   const f = shopFilterOf(key);
   const haveSet = new Set(myProfile[def.ownedField] || []);
   const gridCls = shopGridClass(key);
-  const allEnabled = def.catalog.filter(i => !i.disabled);
+  const otherMode = shopSectionMode === 'rush' ? 'classic' : 'rush';
+  const sectionLabel = shopSectionMode === 'rush' ? 'Shop Rush' : 'Original Shop';
+  const otherLabel = otherMode === 'rush' ? 'Shop Rush' : 'Original Shop';
+  const allEnabled = def.catalog.filter(i => !i.disabled && shopItemInSection(i, shopSectionMode));
+  const otherEnabled = def.catalog.filter(i => !i.disabled && shopItemInSection(i, otherMode));
 
   if (key === 'music') {
+    if (shopSectionMode === 'rush') {
+      wrap.innerHTML = `<div class="shop-empty-state"><b>No Shop Rush items in Music</b><span>All music tracks are handcrafted in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
+      wireShopSectionSwitches(wrap);
+      return;
+    }
     const list = allEnabled.filter(i => shopItemMatchesQuery(i, q));
     const now = def.catalog.find(t => t.id === myProfile.equippedMusic);
     wrap.innerHTML = `<div class="shop-section-label">Music${buyAllBtn(key, list)}</div>
@@ -17271,6 +17363,11 @@ function renderShopCategoryPane(key) {
     return;
   }
   if (key === 'pings') {
+    if (shopSectionMode === 'rush') {
+      wrap.innerHTML = `<div class="shop-empty-state"><b>No Shop Rush items in Pings</b><span>All ping sounds are in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
+      wireShopSectionSwitches(wrap);
+      return;
+    }
     const list = allEnabled.filter(i => shopItemMatchesQuery(i, q));
     const now = def.catalog.find(t => t.id === myProfile.equippedPing);
     const showDefault = !q || 'default ping classic frixion'.includes(q);
@@ -17283,6 +17380,12 @@ function renderShopCategoryPane(key) {
         : `<div class="shop-empty-state"><b>No ping sounds found</b><span>Try a different search.</span></div>`);
     wireShopCardButtons(wrap);
     wireBuyAll(wrap);
+    return;
+  }
+
+  if (!allEnabled.length && otherEnabled.length) {
+    wrap.innerHTML = `<div class="shop-empty-state"><b>No ${esc(def.label)} in ${sectionLabel}</b><span>Switch to ${otherLabel} to view ${otherEnabled.length.toLocaleString()} ${esc(def.label.toLowerCase())}.</span><button type="button" class="btn-accent-inline" data-switch-section="${otherMode}" style="margin-top:8px">Switch to ${otherLabel}</button></div>`;
+    wireShopSectionSwitches(wrap);
     return;
   }
 
@@ -17333,13 +17436,17 @@ function renderShopCategoryPane(key) {
   if (key === 'badges') {
     html += '<div class="shop-note">Badges you buy show on your profile next to the ones you earn (Account Age, Game Time, Gifting and more). Hover any badge on a profile to read it. Some people collect them all.</div>';
   }
-  if (key === 'themes' && f.owned !== 'owned' && f.sec === 'all') {
+  const hasFree = key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all'
+    && THEMES.some(t => !q || t.name.toLowerCase().includes(q));
+  if (key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all') {
     const free = THEMES.filter(t => !q || t.name.toLowerCase().includes(q));
     if (free.length) html += `<div class="shop-section-label">Free</div><div class="${gridCls}">${free.map(freeThemeCardHTML).join('')}</div>`;
   }
 
-  if (!shown.length) {
-    html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Nothing found' : 'Nothing here yet'}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will show up here.' : 'New items will show up here.'}</span></div>`;
+  if (!shown.length && !hasFree) {
+    html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Nothing found' : `Nothing in ${sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will show up here.' : 'New items will show up here.'}</span></div>`;
+  } else if (!shown.length) {
+    // Only Free themes matched search; no extra empty state needed
   } else if (SHOP_SECTIONED.includes(key) && f.sort === 'default') {
     // Group the visible page cleanly by section while keeping DOM capped at `shown.length`
     shopSectionsFor(key, shown).forEach(sec => {
@@ -17356,6 +17463,11 @@ function renderShopCategoryPane(key) {
   }
   html += moreHTML;
 
+  const otherMatches = q ? otherEnabled.filter(i => shopItemMatchesQuery(i, q)).length : 0;
+  if (otherMatches > 0) {
+    html += `<div class="shop-cross-hint"><span>${shown.length || hasFree ? `Also found ${otherMatches.toLocaleString()} in ${otherLabel}.` : `No matches in ${sectionLabel}, but ${otherMatches.toLocaleString()} matched in ${otherLabel}.`}</span><button type="button" class="shop-rush-switch-btn" data-switch-section="${otherMode}">View in ${otherLabel} (${otherMatches.toLocaleString()})</button></div>`;
+  }
+
   wrap.innerHTML = html;
   wrap.querySelectorAll('[data-sf]').forEach(sel => {
     sel.onchange = () => {
@@ -17366,6 +17478,7 @@ function renderShopCategoryPane(key) {
   });
   const more = wrap.querySelector('[data-shop-more]');
   if (more) more.onclick = () => { shopLimits[key] = (shopLimits[key] || SHOP_PAGE_SIZE) + SHOP_PAGE_SIZE; renderShopCategoryPane(key); };
+  wireShopSectionSwitches(wrap);
   wireShopCardButtons(wrap);
   wireFreeThemeButtons(wrap);
   wireBuyAll(wrap);
@@ -17414,6 +17527,7 @@ async function buyAllShopItems(key, ids) {
 function refreshOpenShopPanes() {
   if ($('shop-view').classList.contains('hidden')) return;
   $('shop-orb-amt').textContent = orbsLabel(myProfile);
+  syncShopSectionBar();
   updateBuyEntireShopBtn();
   if (shopActiveTab === 'featured') renderShopFeatured();
   else if (SHOP_CATEGORY_DEFS[shopActiveTab]) renderShopCategoryPane(shopActiveTab);
@@ -17524,8 +17638,10 @@ function shopEquipEggs(key, id) {
 function openShop() {
   ensureCatalogsLoaded();
   shopActiveTab = 'featured';
+  shopSectionMode = 'classic';
   Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
   $('shop-orb-amt').textContent = orbsLabel(myProfile);
+  syncShopSectionBar();
   updateBuyEntireShopBtn();
   document.querySelectorAll('.shop-tab').forEach(t => t.classList.remove('on'));
   document.querySelector('.shop-tab[data-shop-tab="featured"]').classList.add('on');
@@ -17542,9 +17658,13 @@ function switchShopTab(tabKey, tabEl) {
   document.querySelectorAll('.shop-pane').forEach(p => p.classList.add('hidden'));
   $('shop-pane-' + tabKey).classList.remove('hidden');
   $('shop-browse-menu').classList.add('hidden');
+  syncShopSectionBar();
   if (tabKey === 'featured') renderShopFeatured();
   else if (SHOP_CATEGORY_DEFS[tabKey]) renderShopCategoryPane(tabKey);
 }
+document.querySelectorAll('#shop-section-bar [data-shop-section]').forEach(btn => {
+  btn.onclick = () => switchShopSection(btn.dataset.shopSection);
+});
 document.querySelectorAll('.shop-tab[data-shop-tab]').forEach(tab => {
   tab.onclick = () => switchShopTab(tab.dataset.shopTab, tab);
 });
@@ -17564,6 +17684,8 @@ $('shop-search').addEventListener('input', () => {
 function openShopThemes() {
   closeModal('settings-modal');
   goHomePage('shop');
+  shopSectionMode = 'classic';
+  syncShopSectionBar();
   const tab = document.querySelector('.shop-tab[data-shop-tab="themes"]');
   if (tab) switchShopTab('themes', tab);
 }
