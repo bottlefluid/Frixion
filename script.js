@@ -8221,6 +8221,7 @@ $('orb-gift-send').onclick = async () => {
     if (r.orbs != null && !hasInfiniteOrbs(myProfile)) myProfile.orbs = r.orbs;
     myProfile.loanWith = [...new Set([...(myProfile.loanWith || []), to])];
     settleOrbs();
+    if (typeof bankRefresh === 'function') bankRefresh();
     closeModal('orb-gift-modal');
     toast(`Sent ${fmtOrbs(amount)} Orbs to ${displayNameOf(profileCache[to] || { username: to })}.`);
     if (amount === 67) eggFind('sixseven');   // (an easter egg)
@@ -8237,7 +8238,9 @@ function showGiftNotice() {
   try { seen = Number(localStorage.getItem(key)) || 0; } catch (e) {}
   if (Number(g.at) <= seen) return;
   try { localStorage.setItem(key, String(g.at)); } catch (e) {}
-  toast(`${displayNameOf(profileCache[g.from] || { username: g.from })} gifted you ${fmtOrbs(Number(g.amount) || 0)} Orbs.`);
+  const destTxt = typeof g.toCard === 'string' && g.toCard ? ` (sent to ${g.toCard})` : '';
+  toast(`${displayNameOf(profileCache[g.from] || { username: g.from })} gifted you ${fmtOrbs(Number(g.amount) || 0)} Orbs${destTxt}.`);
+  if (typeof bankRefresh === 'function') bankRefresh();
 }
 async function renderProfileLoans(username, isSelf, isBot) {
   const box = $('profile-loans'), label = $('profile-loans-label'), withList = Array.isArray(myProfile.loanWith) ? myProfile.loanWith : [];
@@ -8283,7 +8286,7 @@ async function renderProfileLoans(username, isSelf, isBot) {
     renderProfileLoans(username, isSelf, isBot);
   };
   const run = async (body, done) => {
-    try { const r = await orbsCall('loan', body); if (r.orbs != null) myProfile.orbs = r.orbs; toast(done(r)); }
+    try { const r = await orbsCall('loan', body); if (r.orbs != null) myProfile.orbs = r.orbs; if (typeof bankRefresh === 'function') bankRefresh(); toast(done(r)); }
     catch (e) { toast(e.message || 'That didn\'t work.', 'error'); }
     renderProfileLoans(username, isSelf, isBot);
   };

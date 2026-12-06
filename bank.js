@@ -832,6 +832,7 @@ window.openBank = openBank;
 window.bankSyncOnLogin = bankSyncOnLogin;
 window.bankResetOnLogout = bankResetOnLogout;
 window.bankProfileChanged = bankProfileChanged;
+window.bankRefresh = function bankRefresh() { if (state.loaded && !state.loading && myUid) loadBankSummary(true); };
 window.renderPaymentSettings = renderPaymentSettings;
 window.bankWithPayment = bankWithPayment;
 window.bankHandleApiError = bankHandleApiError;

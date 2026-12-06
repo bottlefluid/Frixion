@@ -1250,5 +1250,123 @@ check('v4.81 Applications: disconnect removes GitHub connection cleanly', discGh
 await call('admin', 'ai', { token: tester, action: 'clear_chats' });
 await call('admin', 'ai', { token: airTok, action: 'clear_chats' });
 
+// ---------------- Incoming Player Payments -> Default Payment Method (or Original/Main Debit) ----------------
+section('Incoming payments routing (default payment method or original Main Debit)');
+await rpc('fx_commit', { writes: [
+  { path: 'users/Tester', updatePaths: [[['orbs'], 30000], [['infOrbs'], false], [['bankBricked'], false], [['owner'], true]] },
+  { path: 'users/Sumi', updatePaths: [[['orbs'], 20000], [['infOrbs'], false], [['bankBricked'], false], [['coowner'], false]] },
+  { path: 'users/Air', updatePaths: [[['orbs'], 5000], [['infOrbs'], false], [['bankBricked'], false], [['referredBy'], 'Nova'], [['casino'], { games: 1, wagered: 0, won: 0, best: 0, refPaid: false }]] },
+  { path: 'users/Nova', updatePaths: [[['orbs'], 5000], [['infOrbs'], false], [['bankBricked'], false]] },
+  { path: 'referralCodes/bank_user_Tester', delete: true },
+  { path: 'referralCodes/bank_user_Sumi', delete: true },
+  { path: 'referralCodes/bank_user_Air', delete: true },
+  { path: 'referralCodes/bank_user_Nova', delete: true },
+] });
+
+const tPaySum = await bankCall(tester, 'summary');
+const sPaySum = await bankCall(sumi, 'summary');
+const tMainCard = tPaySum.cards.find(c => c.isMain);
+const sMainCard = sPaySum.cards.find(c => c.isMain);
+
+// 1. No default payment method on recipient (Air has no wallet yet; Tester has defaultMethodId: null) -> falls back to original Main Debit
+const gNoDef = await call('admin', 'loan', { token: sumi, action: 'gift', to: 'Air', amount: 500, cardId: sMainCard.id });
+const airAfterGiftNoDef = await doc('users/Air');
+const askNoDef = await call('admin', 'loan', { token: airTok, action: 'ask', to: 'Tester', amount: 300, time: '1d' });
+const ansNoDef = await call('admin', 'loan', { token: tester, action: 'answer', id: askNoDef.loan.id, yes: true });
+const airAfterLoanNoDef = await doc('users/Air');
+const payNoDef = await call('admin', 'loan', { token: airTok, action: 'pay', id: askNoDef.loan.id });
+const testerAfterRepayNoDef = await doc('users/Tester');
+const testerHistNoDef = (await bankCall(tester, 'summary')).history || [];
+check('Payment routing (no default method): Orb Gift, Loan lend, and Loan repayment all deposit into Main Debit + record Bank history',
+  gNoDef.ok && gNoDef.depositedTo && gNoDef.depositedTo.isMain === true && airAfterGiftNoDef.orbs === 5500
+  && !airAfterGiftNoDef.giftIn.toCard
+  && ansNoDef.ok && ansNoDef.depositedTo && ansNoDef.depositedTo.isMain === true && airAfterLoanNoDef.orbs === 5800
+  && payNoDef.ok && payNoDef.depositedTo && payNoDef.depositedTo.isMain === true && testerAfterRepayNoDef.orbs === 30000
+  && testerHistNoDef.some(h => h.kind === 'receive' && h.amount === 300),
+  { gNoDef, airOrbsGift: airAfterGiftNoDef.orbs, ansNoDef, airOrbsLoan: airAfterLoanNoDef.orbs, payNoDef, testerOrbs: testerAfterRepayNoDef.orbs });
+
+// 2. Secondary Debit card set as default payment method -> Gift, Loan lend, and Loan repayment go to that card
+const airSecDebit = (await bankCall(airTok, 'create', { type: 'debit', brand: 'equinox', amount: 0, note: 'PayRecv' })).card;
+await bankCall(airTok, 'set_default_method', { cardId: airSecDebit.id });
+const airMainPre2 = (await doc('users/Air')).orbs;
+const gToDebit = await call('admin', 'loan', { token: sumi, action: 'gift', to: 'Air', amount: 400, cardId: sMainCard.id });
+const askToDebit = await call('admin', 'loan', { token: airTok, action: 'ask', to: 'Tester', amount: 600, time: '1d' });
+const ansToDebit = await call('admin', 'loan', { token: tester, action: 'answer', id: askToDebit.loan.id, yes: true });
+const askSumiLoan = await call('admin', 'loan', { token: sumi, action: 'ask', to: 'Air', amount: 250, time: '1d' });
+await call('admin', 'loan', { token: airTok, action: 'answer', id: askSumiLoan.loan.id, yes: true });
+const airMainMid2 = (await doc('users/Air')).orbs;
+const repayToAirDebit = await call('admin', 'loan', { token: sumi, action: 'pay', id: askSumiLoan.loan.id });
+const airSecPost = await doc('referralCodes/bank_card_' + airSecDebit.id);
+const airUserPost2 = await doc('users/Air');
+check('Payment routing (Debit default): Orb Gift, Loan lend, and Loan repayment deposit into default Debit card & leave Main Debit untouched',
+  gToDebit.ok && gToDebit.depositedTo && gToDebit.depositedTo.id === airSecDebit.id && !gToDebit.depositedTo.isMain
+  && airUserPost2.giftIn && typeof airUserPost2.giftIn.toCard === 'string' && airUserPost2.giftIn.toCard.includes(airSecDebit.number.slice(-4))
+  && ansToDebit.ok && ansToDebit.depositedTo && ansToDebit.depositedTo.id === airSecDebit.id
+  && repayToAirDebit.ok && repayToAirDebit.depositedTo && repayToAirDebit.depositedTo.id === airSecDebit.id
+  && airMainMid2 === airMainPre2 - 250 && airUserPost2.orbs === airMainMid2
+  && airSecPost.balance === 400 + 600 + 250,
+  { gToDebit, ansToDebit, repayToAirDebit, airSecPost, airUserPost2 });
+
+// 3. Credit card with unpaid owed set as default -> incoming Gift pays owed off first, surplus to card balance
+const airCred = (await bankCall(airTok, 'create', { type: 'credit', brand: 'master_bait', limit: 5000, note: 'PayCred' })).card;
+await call('admin', 'loan', { token: airTok, action: 'gift', to: 'Sumi', amount: 300, card: { number: airCred.number, cvv: airCred.cvv } });
+await bankCall(airTok, 'set_default_method', { cardId: airCred.id });
+const airOrbsPre3 = (await doc('users/Air')).orbs;
+const gToCred = await call('admin', 'loan', { token: tester, action: 'gift', to: 'Air', amount: 500, cardId: tMainCard.id });
+const airCredPost = await doc('referralCodes/bank_card_' + airCred.id);
+check('Payment routing (Credit default): incoming Gift pays down unpaid credit owed & puts surplus onto card balance',
+  gToCred.ok && gToCred.depositedTo && gToCred.depositedTo.id === airCred.id
+  && airCredPost.owed === 0 && airCredPost.lastInterestAt === null && airCredPost.balance === 200
+  && (await doc('users/Air')).orbs === airOrbsPre3,
+  { gToCred, airCredPost, airOrbsAfter: (await doc('users/Air')).orbs });
+
+// 4. Gift Card set as default -> incoming Gift adds to Gift Card balance
+const airGiftCard = (await bankCall(airTok, 'create', { type: 'gift', brand: 'vanilla_gift', amount: 100, cardId: airSecDebit.id })).card;
+await bankCall(airTok, 'add_method', { number: airGiftCard.number, cvv: airGiftCard.cvv, setDefault: true });
+const airOrbsPre4 = (await doc('users/Air')).orbs;
+const gToGift = await call('admin', 'loan', { token: sumi, action: 'gift', to: 'Air', amount: 250, cardId: sMainCard.id });
+const airGiftPost = await doc('referralCodes/bank_card_' + airGiftCard.id);
+check('Payment routing (Gift Card default): incoming Gift adds to Gift Card balance without changing Main Debit',
+  gToGift.ok && gToGift.depositedTo && gToGift.depositedTo.id === airGiftCard.id
+  && airGiftPost.balance === 350 && (await doc('users/Air')).orbs === airOrbsPre4,
+  { gToGift, airGiftPost });
+
+// 5. Deleted saved external card as default -> cleanly falls back to recipient's original Main Debit
+const extCard = (await bankCall(tester, 'create', { type: 'gift', brand: 'orb_express', amount: 100, cardId: tMainCard.id })).card;
+await bankCall(airTok, 'add_method', { number: extCard.number, cvv: extCard.cvv, setDefault: true });
+await bankCall(tester, 'delete', { targetCardId: extCard.id });
+const airOrbsPre5 = (await doc('users/Air')).orbs;
+const gFallback = await call('admin', 'loan', { token: sumi, action: 'gift', to: 'Air', amount: 150, cardId: sMainCard.id });
+check('Payment routing (deleted default card): falls back cleanly to recipient original Main Debit',
+  gFallback.ok && gFallback.depositedTo && gFallback.depositedTo.isMain === true
+  && (await doc('users/Air')).orbs === airOrbsPre5 + 150,
+  { gFallback, airOrbsBefore: airOrbsPre5, airOrbsAfter: (await doc('users/Air')).orbs });
+
+// 6. Same-card collision safety: sender pays using the exact same non-main card set as recipient default
+await bankCall(airTok, 'set_default_method', { cardId: airSecDebit.id });
+const airSecPre6 = (await doc('referralCodes/bank_card_' + airSecDebit.id)).balance;
+const gSameCard = await call('admin', 'loan', { token: sumi, action: 'gift', to: 'Air', amount: 200, card: { number: airSecDebit.number, cvv: airSecDebit.cvv } });
+const airSecPost6 = (await doc('referralCodes/bank_card_' + airSecDebit.id)).balance;
+check('Payment routing (same card charge + deposit): single-write merge succeeds cleanly with net 0 balance change',
+  gSameCard.ok && airSecPost6 === airSecPre6,
+  { gSameCard, airSecPre6, airSecPost6 });
+
+// 7. Referral payout routing: Casino referral cut deposits onto referrer's default Debit card while referral.earned increments
+await rpc('fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['orbs'], 20000]] }] });
+const novaRefCard = (await bankCall(nova, 'create', { type: 'debit', brand: 'equinox', amount: 0, note: 'RefCard' })).card;
+await bankCall(nova, 'set_default_method', { cardId: novaRefCard.id });
+const airMainForBet = (await bankCall(airTok, 'summary')).cards.find(c => c.isMain);
+const novaMainPre = (await doc('users/Nova')).orbs;
+const novaRefPreEarned = ((await doc('users/Nova')).referral || {}).earned || 0;
+const refBetRes = await call('admin', 'casino', { token: airTok, game: 'coinflip', bet: 10000, side: 'h', cardId: airMainForBet.id });
+const expectedRefCut = Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, refBetRes.payout - 10000) * 0.05) + 10000;
+const novaPostDoc = await doc('users/Nova');
+const novaRefCardPost = await doc('referralCodes/bank_card_' + novaRefCard.id);
+check('Payment routing (Casino referral earnings): referral cut lands in referrer default Debit card while Main Debit stays untouched',
+  refBetRes.status === 200 && novaPostDoc.orbs === novaMainPre
+  && (novaPostDoc.referral.earned - novaRefPreEarned) === expectedRefCut
+  && novaRefCardPost.balance === expectedRefCut,
+  { refBetRes, expectedRefCut, novaMainPre, novaOrbsAfter: novaPostDoc.orbs, novaRefCardPost });
+
 
 process.exit(summary() ? 1 : 0);

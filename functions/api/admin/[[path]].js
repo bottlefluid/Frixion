@@ -934,12 +934,32 @@ async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0
   for (const [k, v] of Object.entries(set)) { paths.push('casino.' + k); if (v !== null) fields[k] = encAny(v); }
   const tf = [], writes = [];
   const refName = !infinite(u) && typeof u.referredBy === 'string' && USERNAME.test(u.referredBy) && u.referredBy !== name ? u.referredBy : null;
+  let restWrites = [...extraWrites];
   if (refName) {
     const c = casinoOf(u), before = Number(c.wagered) || 0;
     let cut = Math.floor(stake * (1 - CASINO_RTP) * REF_EDGE_CUT) + Math.floor(Math.max(0, win) * REF_WIN_CUT);
     if (c.refPaid !== true && before < REF_BONUS_AT && before + stake >= REF_BONUS_AT) { cut += REF_BONUS; fields.refPaid = enc(true); paths.push('casino.refPaid'); }
-    if (cut > 0 && Number.isFinite(cut) && await fsGet(env, `users/${refName}`)) {
-      writes.push({ transform: { document: docName(env, `users/${refName}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(cut) }, { fieldPath: 'referral.earned', increment: enc(cut) }] }, currentDocument: { exists: true } });
+    if (cut > 0 && Number.isFinite(cut)) {
+      const [refProf] = await fsGetMany(env, [`users/${refName}`]);
+      if (refProf && refProf.data && refProf.data.terminated !== true) {
+        const refDep = await prepareRecipientDeposit(env, refName, refProf, cut, {
+          senderName: name,
+          senderProf: prof,
+          existingWrites: restWrites,
+          recordHistory: false,
+          label: `Referral Earnings from ${name}`,
+        });
+        if (refDep.senderMainDelta) delta += refDep.senderMainDelta;
+        const refTf = [
+          ...(refDep.recipientMainDelta ? [{ fieldPath: 'orbs', increment: enc(refDep.recipientMainDelta) }] : []),
+          { fieldPath: 'referral.earned', increment: enc(cut) },
+        ];
+        writes.push({
+          transform: { document: docName(env, `users/${refName}`), fieldTransforms: refTf },
+          currentDocument: { updateTime: refProf.updateTime },
+        });
+        writes.push(...refDep.extraWrites);
+      }
     }
   }
   if (infinite(u)) delta = 0;            // infinite Orbs (v4.64; the infinity sign too, v4.66) never go up or down
@@ -947,18 +967,6 @@ async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0
   if (game) tf.push({ fieldPath: 'casino.games', increment: enc(1) });
   if (stake) tf.push({ fieldPath: 'casino.wagered', increment: enc(stake) });
   if (paid) tf.push({ fieldPath: 'casino.won', increment: enc(paid) }, { fieldPath: 'casino.best', maximum: enc(paid) });
-  let restWrites = extraWrites;
-  if (writes.length && extraWrites.length) {
-    const refPath = docName(env, `users/${refName}`);
-    const matchIdx = extraWrites.findIndex(w => w && w.transform && w.transform.document === refPath);
-    if (matchIdx >= 0) {
-      writes[0] = {
-        ...writes[0],
-        transform: { ...writes[0].transform, fieldTransforms: [...writes[0].transform.fieldTransforms, ...extraWrites[matchIdx].transform.fieldTransforms] },
-      };
-      restWrites = extraWrites.filter((_, idx) => idx !== matchIdx);
-    }
-  }
   const done = await fsCommit(env, [{ update: { name: docName(env, `users/${name}`), fields: { casino: { mapValue: { fields } } } },
     updateMask: { fieldPaths: paths }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } }, ...writes, ...restWrites]);
   if (!done) return null;
@@ -1621,17 +1629,33 @@ async function orbGift(env, me, { to, amount, note, card, cardId }) {
     const u = mine(prof, me);
     if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
     const chg = await prepareCardCharge(env, me, prof, u, n, { card, cardId, label: `Orb Gift to ${to}` });
+    const extra = [...chg.extraWrites];
+    const dep = await prepareRecipientDeposit(env, to, them, n, {
+      senderName: me.name,
+      senderProf: prof,
+      existingWrites: extra,
+      label: `Orb Gift from ${me.name}`,
+    });
+    const senderDelta = (chg.selfMainDelta || 0) + (dep.senderMainDelta || 0);
     const id = 'l' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
     const gift = { from: me.name, to, amount: n, paid: n, time: 'gift', note: text, status: 'gift', at: Date.now() };
+    const giftInObj = {
+      id,
+      from: me.name,
+      amount: n,
+      at: gift.at,
+      ...(dep.dest && !dep.dest.isMain && dep.dest.last4 ? { toCard: `${dep.dest.brandName} •••• ${dep.dest.last4}` } : {}),
+    };
     const done = await fsCommit(env, [
       { update: { name: docName(env, `loans/${id}`), fields: Object.fromEntries(Object.entries(gift).map(([k, v]) => [k, encAny(v)])) }, currentDocument: { exists: false } },
-      profileTransform(env, me.name, [...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(to)] } }], prof.updateTime),
+      profileTransform(env, me.name, [...(senderDelta ? [{ fieldPath: 'orbs', increment: enc(senderDelta) }] : []), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(to)] } }], prof.updateTime),
       // (giftIn: the newest gift they got, so their app can say so once)
-      { update: { name: docName(env, `users/${to}`), fields: { giftIn: encAny({ id, from: me.name, amount: n, at: gift.at }) } }, updateMask: { fieldPaths: ['giftIn'] },
-        updateTransforms: [{ fieldPath: 'orbs', increment: enc(n) }, { fieldPath: 'loanWith', appendMissingElements: { values: [enc(me.name)] } }], currentDocument: { exists: true } },
-      ...chg.extraWrites,
+      { update: { name: docName(env, `users/${to}`), fields: { giftIn: encAny(giftInObj) } }, updateMask: { fieldPaths: ['giftIn'] },
+        updateTransforms: [...(dep.recipientMainDelta ? [{ fieldPath: 'orbs', increment: enc(dep.recipientMainDelta) }] : []), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(me.name)] } }], currentDocument: { exists: true } },
+      ...extra,
+      ...dep.extraWrites,
     ]);
-    if (done) return { ok: true, gift: loanShown({ id, data: gift }), orbs: chg.selfMainDelta ? orbsAfter(done, 1) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { ok: true, gift: loanShown({ id, data: gift }), orbs: senderDelta ? orbsAfter(done, 1) : (Number(u.orbs) || 0), paidWith: chg.paidWith, depositedTo: dep.dest };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -1673,12 +1697,19 @@ async function loanAnswer(env, me, { id, yes, time }) {
     const amount = Number(l.data.amount) || 0, inf = infinite(u);
     if (!inf && (Number(u.orbs) || 0) < amount) fail(402, `You don't have ${amount.toLocaleString('en-US')} Orbs to lend.`);
     const dueAt = Date.now() + dueIn;
+    const dep = await prepareRecipientDeposit(env, l.data.to, null, amount, {
+      senderName: me.name,
+      senderProf: lender,
+      label: `Loan from ${me.name}`,
+    });
+    const senderDelta = (inf ? 0 : -amount) + (dep.senderMainDelta || 0);
     const done = await fsCommit(env, [
       loanUpdate(env, id, { status: 'active', time: t, dueIn, dueAt, decidedAt: Date.now() }, l.updateTime),
-      profileTransform(env, me.name, [...(inf ? [] : [{ fieldPath: 'orbs', increment: enc(-amount) }]), { fieldPath: 'loanNext', minimum: enc(dueAt) }], lender.updateTime),
-      profileTransform(env, l.data.to, [{ fieldPath: 'orbs', increment: enc(amount) }, { fieldPath: 'loanNext', minimum: enc(dueAt) }]),
+      profileTransform(env, me.name, [...(senderDelta ? [{ fieldPath: 'orbs', increment: enc(senderDelta) }] : []), { fieldPath: 'loanNext', minimum: enc(dueAt) }], lender.updateTime),
+      profileTransform(env, l.data.to, [...(dep.recipientMainDelta ? [{ fieldPath: 'orbs', increment: enc(dep.recipientMainDelta) }] : []), { fieldPath: 'loanNext', minimum: enc(dueAt) }]),
+      ...dep.extraWrites,
     ]);
-    if (done) return { ok: true, orbs: inf ? Number(u.orbs) || 0 : orbsAfter(done, 1), loan: loanShown({ id, data: { ...l.data, status: 'active', time: t, dueAt } }) };
+    if (done) return { ok: true, orbs: senderDelta ? orbsAfter(done, 1) : (Number(u.orbs) || 0), loan: loanShown({ id, data: { ...l.data, status: 'active', time: t, dueAt } }), depositedTo: dep.dest };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -1712,13 +1743,26 @@ async function loanPay(env, me, { id, amount }) {
       if (late && l.data.late !== true && factor > 0) credit -= 2 * w;   // it went past its due date and no check had counted that yet
       if (all) credit += Math.round((late ? Math.ceil(w / 2) : w) * factor);   // paid back: all of it on time, half after the due date
     }
+    const dep = await prepareRecipientDeposit(env, l.data.from, null, pay, {
+      senderName: me.name,
+      senderProf: prof,
+      label: `Loan Repayment from ${me.name}`,
+    });
+    const senderDelta = (inf ? 0 : -pay) + (dep.senderMainDelta || 0);
+    const senderTf = [
+      ...(senderDelta ? [{ fieldPath: 'orbs', increment: enc(senderDelta) }] : []),
+      ...(credit ? [{ fieldPath: 'credit', increment: enc(credit) }] : []),
+    ];
+    const senderWriteIdx = senderTf.length ? 1 : -1;
     const fields = { paid: paid + pay, ...(all ? { status: 'paid', paidAt: now } : {}), ...(late && l.data.late !== true ? { late: true } : {}) };
-    const done = await fsCommit(env, [
+    const writes = [
       loanUpdate(env, id, fields, l.updateTime),
-      profileTransform(env, me.name, [...(inf ? [] : [{ fieldPath: 'orbs', increment: enc(-pay) }]), ...(credit ? [{ fieldPath: 'credit', increment: enc(credit) }] : [])], prof.updateTime),
-      profileTransform(env, l.data.from, [{ fieldPath: 'orbs', increment: enc(pay) }]),
-    ]);
-    if (done) return { ok: true, paid: pay, owed: owed - pay, done: all, credit, late, orbs: inf ? Number(u.orbs) || 0 : orbsAfter(done, 1) };
+      ...(senderTf.length ? [profileTransform(env, me.name, senderTf, prof.updateTime)] : []),
+      ...(dep.recipientMainDelta ? [profileTransform(env, l.data.from, [{ fieldPath: 'orbs', increment: enc(dep.recipientMainDelta) }])] : []),
+      ...dep.extraWrites,
+    ];
+    const done = await fsCommit(env, writes);
+    if (done) return { ok: true, paid: pay, owed: owed - pay, done: all, credit, late, orbs: (senderDelta && senderWriteIdx >= 0) ? orbsAfter(done, senderWriteIdx) : (Number(u.orbs) || 0), depositedTo: dep.dest };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -2141,6 +2185,35 @@ async function cardAvailable(env, card, me, prof, u, staleBonus = 0) {
   return { avail: Math.max(0, Number(card.balance) || 0) + bonus, ownerProf: null, ownerU: null, ownerInf: false, isSelfMain: false };
 }
 
+function applyCardCredit(cardObj, amt, now) {
+  if (cardObj.type === 'credit') {
+    accrueCardInterest(cardObj, now);
+    const owed0 = Math.max(0, Number(cardObj.owed) || 0);
+    const payOff = Math.min(owed0, amt);
+    cardObj.owed = owed0 - payOff;
+    if (cardObj.owed <= 0) { cardObj.owed = 0; cardObj.lastInterestAt = null; }
+    cardObj.balance = Math.max(0, Number(cardObj.balance) || 0) + (amt - payOff);
+  } else {
+    cardObj.balance = Math.max(0, Number(cardObj.balance) || 0) + amt;
+  }
+}
+
+function extractUserOrbsWrite(existingWrites, docFullName) {
+  if (!Array.isArray(existingWrites)) return { delta: 0, hadWrite: false };
+  for (let i = existingWrites.length - 1; i >= 0; i--) {
+    const w = existingWrites[i];
+    if (w && w.transform && w.transform.document === docFullName && Array.isArray(w.transform.fieldTransforms)) {
+      const orbsTf = w.transform.fieldTransforms.find(t => t && t.fieldPath === 'orbs' && t.increment);
+      const delta = orbsTf ? Number(dec(orbsTf.increment)) || 0 : 0;
+      const restTf = w.transform.fieldTransforms.filter(t => !(t && t.fieldPath === 'orbs' && t.increment));
+      if (restTf.length) w.transform.fieldTransforms = restTf;
+      else existingWrites.splice(i, 1);
+      return { delta, hadWrite: true };
+    }
+  }
+  return { delta: 0, hadWrite: false };
+}
+
 async function prepareCardPayout(env, me, prof, u, payout, cardId) {
   const amt = Math.floor(Number(payout) || 0);
   if (!(amt > 0)) return { selfMainDelta: 0, extraWrites: [] };
@@ -2162,17 +2235,125 @@ async function prepareCardPayout(env, me, prof, u, payout, cardId) {
       }],
     };
   }
-  if (c.type === 'credit') {
-    accrueCardInterest(c, now);
-    const owed0 = Math.max(0, Number(c.owed) || 0);
-    const payOff = Math.min(owed0, amt);
-    c.owed = owed0 - payOff;
-    if (c.owed <= 0) { c.owed = 0; c.lastInterestAt = null; }
-    c.balance = Math.max(0, Number(c.balance) || 0) + (amt - payOff);
-    return { selfMainDelta: 0, extraWrites: [setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime })] };
-  }
-  c.balance = Math.max(0, Number(c.balance) || 0) + amt;
+  applyCardCredit(c, amt, now);
   return { selfMainDelta: 0, extraWrites: [setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime })] };
+}
+
+async function prepareRecipientDeposit(env, recipientName, recipientProf, amount, opts = {}) {
+  const { senderName = null, senderProf = null, existingWrites = null, label = '', recordHistory = true } = opts;
+  const amt = Math.floor(Number(amount) || 0);
+  if (!(amt > 0)) return { recipientMainDelta: 0, senderMainDelta: 0, extraWrites: [], dest: null, recipientProf };
+
+  const reads = [walletPath(recipientName)];
+  if (!recipientProf) reads.push(`users/${recipientName}`);
+  const got = await fsGetMany(env, reads);
+  const rWalDoc = got[0] || null;
+  const rProf = recipientProf || got[1] || null;
+  const rU = rProf && rProf.data ? rProf.data : null;
+
+  let recipientMainDelta = 0, senderMainDelta = 0;
+  const extraWrites = [], now = Date.now();
+  if (Array.isArray(existingWrites)) {
+    const prevRec = extractUserOrbsWrite(existingWrites, docName(env, `users/${recipientName}`));
+    recipientMainDelta += prevRec.delta;
+  }
+
+  const rWal = rWalDoc ? normalizeWalletMethods(rWalDoc.data).wallet : null;
+  const rawDef = rWal && typeof rWal.defaultMethodId === 'string' ? panDigits(rWal.defaultMethodId) : '';
+  const defKnown = /^\d{16}$/.test(rawDef) && (
+    (Array.isArray(rWal.cardIds) && rWal.cardIds.includes(rawDef))
+    || (Array.isArray(rWal.savedMethods) && rWal.savedMethods.some(m => m && m.id === rawDef))
+  );
+
+  let cDoc = null, ownerProf = null;
+  if (defKnown) {
+    [cDoc] = await fsGetMany(env, [cardPath(rawDef)]);
+    if (cDoc && cDoc.data && cDoc.data.isMain && cDoc.data.owner !== recipientName) {
+      ownerProf = cDoc.data.owner === senderName && senderProf
+        ? senderProf
+        : (await fsGetMany(env, [`users/${cDoc.data.owner}`]))[0];
+      if (!ownerProf || !ownerProf.data || ownerProf.data.terminated === true) {
+        cDoc = null;
+        ownerProf = null;
+      }
+    }
+  }
+
+  let dest;
+  if (!cDoc || !cDoc.data || (cDoc.data.isMain && cDoc.data.owner === recipientName)) {
+    if (!infinite(rU)) recipientMainDelta += amt;
+    const c = cDoc && cDoc.data;
+    const mainId = (c && c.id) || (rWal && rWal.mainCardId) || null;
+    dest = {
+      id: mainId,
+      brand: c ? c.brand : 'frixion_bank',
+      brandName: c ? brandNameOf(c.brand) : 'Frixion Bank',
+      type: 'debit',
+      isMain: true,
+      last4: mainId ? String(mainId).slice(-4) : '',
+    };
+  } else if (!cDoc.data.isMain) {
+    const c = cDoc.data, cFull = docName(env, cardPath(c.id));
+    const existing = Array.isArray(existingWrites)
+      ? existingWrites.find(w => w && w.update && w.update.name === cFull)
+      : null;
+    if (existing) {
+      const merged = decFields(existing.update.fields);
+      applyCardCredit(merged, amt, now);
+      existing.update.fields = docFields(merged);
+    } else {
+      const cardNext = { ...c };
+      applyCardCredit(cardNext, amt, now);
+      extraWrites.push(setDocWrite(env, cardPath(cardNext.id), cardNext, { updateTime: cDoc.updateTime }));
+    }
+    dest = {
+      id: c.id,
+      brand: c.brand,
+      brandName: brandNameOf(c.brand),
+      type: c.type,
+      isMain: false,
+      last4: c.number.slice(-4),
+    };
+  } else {
+    const c = cDoc.data;
+    if (c.owner === senderName) {
+      if (!(senderProf && infinite(senderProf.data))) senderMainDelta += amt;
+    } else if (!infinite(ownerProf.data)) {
+      const prevOwner = extractUserOrbsWrite(existingWrites, docName(env, `users/${c.owner}`));
+      const net = prevOwner.delta + amt;
+      if (net !== 0) {
+        extraWrites.push({
+          transform: { document: docName(env, `users/${c.owner}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(net) }] },
+          currentDocument: { updateTime: ownerProf.updateTime },
+        });
+      }
+    }
+    dest = {
+      id: c.id,
+      brand: c.brand,
+      brandName: brandNameOf(c.brand),
+      type: 'debit',
+      isMain: true,
+      last4: c.number.slice(-4),
+      owner: c.owner,
+    };
+  }
+
+  if (recordHistory && rWalDoc && label) {
+    const entry = {
+      id: 'rcv_' + now.toString(36) + bankRandInt(10, 99),
+      at: now,
+      kind: 'receive',
+      title: `${label} · ${dest.brandName}${dest.last4 ? ' •••• ' + dest.last4 : ''}`,
+      amount: amt,
+      ok: true,
+      brand: dest.brand,
+      last4: dest.last4 || '',
+    };
+    extraWrites.push(setDocWrite(env, walletPath(recipientName), { ...rWalDoc.data, history: withHistory(rWalDoc.data, entry) }, { updateTime: rWalDoc.updateTime }));
+  }
+
+  return { recipientMainDelta, senderMainDelta, extraWrites, dest, recipientProf: rProf };
 }
 
 async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
