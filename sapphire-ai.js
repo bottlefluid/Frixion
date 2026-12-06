@@ -22,14 +22,11 @@
   const STEP_FAIL_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3"/><path d="M5.7 5.7 10.3 10.3M10.3 5.7 5.7 10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 
   const DEFAULT_MODELS = [
-    { id: 'sapphire-4.6-ultra', name: 'Sapphire 4.6 Ultra', desc: 'Deepest reasoning · Heavy token usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 5 },
-    { id: 'sapphire-3.1-flash', name: 'Sapphire 3.1 Flash', desc: 'Fast, sharp responses for everyday tasks', default: true, tokenMultiplier: 1 },
-    { id: 'sapphire-2.8-flash-lite', name: 'Sapphire 2.8 Flash-Lite', desc: 'Cheapest on tokens · Quick replies', tokenMultiplier: 0.4 },
-    {
-      id: 'sapphire-4-ultra', name: 'Sapphire 4 Ultra', desc: 'Previous flagship · Heavy token usage',
-      badge: 'Premium', premiumOnly: true, legacy: true, tokenMultiplier: 5, alwaysCrowded: true,
-      crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
-    },
+    { id: 'sapphire-4-null', name: 'Sapphire 4 Null', desc: 'Flagship reasoning & deep coding · Heavy token usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 5 },
+    { id: 'sapphire-4-core', name: 'Sapphire 4 Core', desc: 'Powerful coding & complex work · Elevated usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 3 },
+    { id: 'sapphire-4-flux', name: 'Sapphire 4 Flux', desc: 'Fast, sharp responses for everyday tasks', default: true, tokenMultiplier: 1 },
+    { id: 'sapphire-4-bolt', name: 'Sapphire 4 Bolt', desc: 'Cheapest on tokens · Instant replies', tokenMultiplier: 0.4 },
+    { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark', desc: 'Legacy Spark model · Fast alternate style', badge: 'Premium', premiumOnly: true, legacy: true, tokenMultiplier: 1.5 },
   ];
 
   const DEFAULT_EFFORTS = [
@@ -72,11 +69,12 @@
     models: DEFAULT_MODELS.slice(),
     efforts: DEFAULT_EFFORTS.slice(),
     perms: DEFAULT_PERMS.slice(),
-    selectedModel: 'sapphire-3.1-flash',
+    selectedModel: 'sapphire-4-flux',
     selectedEffort: 'medium',
     selectedPerm: loadSavedPerm(),
     mode: 'chat',
     env: loadLs(ENV_STORAGE_KEY, 'cloud') === 'local' ? 'local' : 'cloud',
+    puter: null,
     ghStatus: null,
     ghRepo: loadLs(REPO_STORAGE_KEY, ''),
     ghBranch: loadLs(BRANCH_STORAGE_KEY, 'main'),
@@ -298,6 +296,15 @@
       b.innerHTML = '<span>SapphireAI isn\'t connected to an AI key yet.</span>';
       return;
     }
+    if (state.puter && !state.puter.connected && !state.puter.mockBypass) {
+      b.className = 'sai-banner';
+      b.innerHTML = '<span>Connect your free Puter account to power SapphireAI models.</span><button type="button" class="btn-primary" id="sai-banner-puter-btn">Connect Puter</button>';
+      const btn = el('sai-banner-puter-btn');
+      if (btn) btn.onclick = () => connectPuterFromSapphire(true).then(res => {
+        if (!res) toast('Allow the Puter sign-in popup or connect via Settings > Applications.', 'err');
+      });
+      return;
+    }
     if (state.mode === 'code' && state.env === 'cloud' && state.ghStatus && !state.ghStatus.connected) {
       b.className = 'sai-banner';
       b.innerHTML = '<span>Connect GitHub in <strong>Settings &gt; Applications</strong> to run Sapphire Code in the Cloud, or switch to Local PC Folder.</span><button type="button" class="btn-primary" id="sai-banner-apps-btn">Connect GitHub</button>';
@@ -337,6 +344,23 @@
   function openPremiumUpgrade() {
     closeAllPopovers();
     if (typeof openModal === 'function') openModal('premium-modal');
+  }
+
+  async function connectPuterFromSapphire(forceSignIn = false) {
+    if (typeof window.frixionConnectPuter !== 'function') {
+      openGithubSettings();
+      return null;
+    }
+    try {
+      const st = await window.frixionConnectPuter({ forceSignIn });
+      state.puter = st;
+      renderBanner();
+      syncComposer();
+      toast(st && st.username ? `Connected Puter as @${st.username}!` : 'Puter account connected!');
+      return st;
+    } catch (_) {
+      return null;
+    }
   }
 
   function openGithubSettings() {
@@ -1231,6 +1255,7 @@
       ]);
       state.configured = !!res.configured;
       state.needsSql = !!res.needsSql;
+      if (res.puter) state.puter = res.puter;
       state.quota = res.quota || null;
       state.limits = res.limits || null;
       if (Array.isArray(res.models) && res.models.length) state.models = res.models;
@@ -1342,14 +1367,16 @@
   }
 
   async function streamAiAction(payload, ac) {
+    const livePuterTok = (window.puter && typeof window.puter.authToken === 'string' && window.puter.authToken.trim()) ? window.puter.authToken.trim() : '';
+    const enrichedPayload = (livePuterTok && !payload.puterToken) ? { puterToken: livePuterTok, ...payload } : payload;
     const canStream = typeof ADMIN_API === 'string' && typeof auth === 'object' && auth && auth.currentUser;
-    if (!canStream) return { finalDone: await orbsCall('ai', payload), pendingTool: null };
+    if (!canStream) return { finalDone: await orbsCall('ai', enrichedPayload), pendingTool: null };
 
     const token = await auth.currentUser.getIdToken();
     const r = await fetch(`${ADMIN_API}/ai`, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ token, stream: true, ...payload }),
+      body: JSON.stringify({ token, stream: true, ...enrichedPayload }),
       signal: ac.signal,
     });
 
@@ -1434,7 +1461,10 @@
       } else if (evName === 'done') {
         finalDone = ev;
       } else if (evName === 'error') {
-        throw new Error(ev.error || 'Sapphire could not answer right now.');
+        throw Object.assign(new Error(ev.error || 'Sapphire could not answer right now.'), {
+          code: ev.code || '', puterNeedsAuth: !!ev.puterNeedsAuth,
+          quota: ev.quota, limits: ev.limits, configured: ev.configured,
+        });
       }
     };
 
@@ -1505,6 +1535,14 @@
       } else if (!state.localFolder) {
         await pickLocalFolder();
         if (!state.localFolder) return;
+      }
+    }
+
+    if (state.puter && !state.puter.connected && !state.puter.mockBypass && !(window.puter && window.puter.authToken)) {
+      const pRes = await connectPuterFromSapphire(false);
+      if (!pRes || !pRes.connected) {
+        toast('Connect your free Puter account first (or link a token in Settings > Applications).', 'err');
+        return;
       }
     }
 
@@ -1609,6 +1647,10 @@
         if (err && err.quota) state.quota = err.quota;
         if (err && err.limits) state.limits = err.limits;
         if (err && err.configured === false) state.configured = false;
+        if (err && err.code === 'PUTER_AUTH_REQUIRED') {
+          state.puter = { ...(state.puter || {}), connected: false, mockBypass: false };
+          renderBanner();
+        }
         toast((err && err.message) || 'Sapphire could not answer right now.', 'err');
         if (err && (err.code === 'AI_MODEL_PREMIUM' || err.code === 'AI_CHAT_LIMIT' || err.code === 'AI_PROMPT_LIMIT')) {
           if (!hasPremiumAccess()) openPremiumUpgrade();
@@ -1936,6 +1978,11 @@
   };
 
   window.sapphireAiGithubUpdated = refreshGithubState;
+  window.sapphireAiPuterUpdated = function sapphireAiPuterUpdated(st) {
+    state.puter = st || null;
+    renderBanner();
+    syncComposer();
+  };
 
   window.sapphireAiResetOnLogout = function sapphireAiResetOnLogout() {
     if (state.activeAbort) { try { state.activeAbort.abort(); } catch (_) {} state.activeAbort = null; }
@@ -1949,6 +1996,7 @@
     state.activeRunId = null;
     state.quota = null;
     state.limits = null;
+    state.puter = null;
     state.ghStatus = null;
     state.localFolder = null;
     state.chats = [];

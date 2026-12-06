@@ -2723,9 +2723,9 @@ async function bankRoute(env, b) {
 }
 
 // ---------------- SapphireAI / FrixionAI (v4.81) ----------------
-// Chat with Sapphire using Cloudflare Secrets (multi-provider + multi-key automatic fallback).
-// Daily quotas reset at 00:00 UTC:
-//   - Daily tokens (midnight America/New_York reset): 20k standard / 100k Premium (5x) / 1M Co-Owner / 2.5M Owner / unlimited via Owner panel toggle
+// Chat & Code with Sapphire powered by Puter (User-Pays per-user Puter session/token).
+// Daily quotas reset at midnight ET (America/New_York):
+//   - Daily tokens: 20k standard / 100k Premium (5x) / 1M Co-Owner / 2.5M Owner / unlimited via Owner panel toggle
 //   - Prompt length: 5,000 standard / 10,000 Premium / unlimited Real Owner
 //   - Saved chats: 5 standard / 25 Premium / unlimited Owner & Co-Owner
 const AI_LIMIT_NORMAL = 20000;
@@ -2768,39 +2768,45 @@ function nextAiLocalMidnight(ms = Date.now()) {
   return Math.ceil(hi / 1000) * 1000;
 }
 
-// Named Sapphire models exposed to Frixion (underlying providers/model IDs are kept server-side).
+// Named Sapphire models exposed to Frixion (backed by Puter AI models; underlying IDs stay server-side).
 const SAPPHIRE_MODELS = [
   {
-    id: 'sapphire-4.6-ultra',
-    name: 'Sapphire 4.6 Ultra',
-    desc: 'Deepest reasoning · Heavy token usage',
+    id: 'sapphire-4-null',
+    name: 'Sapphire 4 Null',
+    desc: 'Flagship reasoning & deep coding · Heavy token usage',
     badge: 'Premium',
     premiumOnly: true,
     tokenMultiplier: 5,
   },
   {
-    id: 'sapphire-3.1-flash',
-    name: 'Sapphire 3.1 Flash',
+    id: 'sapphire-4-core',
+    name: 'Sapphire 4 Core',
+    desc: 'Powerful coding & complex work · Elevated usage',
+    badge: 'Premium',
+    premiumOnly: true,
+    tokenMultiplier: 3,
+  },
+  {
+    id: 'sapphire-4-flux',
+    name: 'Sapphire 4 Flux',
     desc: 'Fast, sharp responses for everyday tasks',
     default: true,
     tokenMultiplier: 1,
   },
   {
-    id: 'sapphire-2.8-flash-lite',
-    name: 'Sapphire 2.8 Flash-Lite',
-    desc: 'Cheapest on tokens · Quick replies',
+    id: 'sapphire-4-bolt',
+    name: 'Sapphire 4 Bolt',
+    desc: 'Cheapest on tokens · Instant replies',
     tokenMultiplier: 0.4,
   },
   {
-    id: 'sapphire-4-ultra',
-    name: 'Sapphire 4 Ultra',
-    desc: 'Previous flagship · Heavy token usage',
+    id: 'sapphire-3.8-spark',
+    name: 'Sapphire 3.8 Spark',
+    desc: 'Legacy Spark model · Fast alternate style',
     badge: 'Premium',
     premiumOnly: true,
     legacy: true,
-    tokenMultiplier: 5,
-    alwaysCrowded: true,
-    crowdNotice: 'Heads up: Sapphire 4 Ultra is super crowded right now, so replies take a bit longer than usual.',
+    tokenMultiplier: 1.5,
   },
 ];
 const SAPPHIRE_EFFORTS = [
@@ -2816,34 +2822,46 @@ const SAPPHIRE_PERMS = [
   { id: 'turbo', name: 'Turbo', desc: 'Does everything right away without asking', hint: 'Permission mode is Turbo: execute requests and deliver complete answers immediately without pausing to ask for extra confirmation.' },
 ];
 const SAPPHIRE_MODEL_PREFS = {
-  'sapphire-4.6-ultra': {
-    providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
+  'sapphire-4-null': {
+    providers: ['puter'],
     models: {
-      nvidia: ['minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3.5-bolt-e4b'],
+      puter: ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'],
+      mock: ['claude-opus-5-5'],
     },
   },
-  'sapphire-4-ultra': {
-    providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
+  'sapphire-4-core': {
+    providers: ['puter'],
     models: {
-      nvidia: ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-bolt-e4b'],
+      puter: ['claude-sonnet-5-5', 'claude-sonnet-5', 'gemini-4-hydrogen'],
+      mock: ['claude-sonnet-5-5'],
     },
   },
-  'sapphire-3.1-flash': {
-    providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
+  'sapphire-4-flux': {
+    providers: ['puter'],
     models: {
-      nvidia: ['nvidia/nemotron-3.5-bolt-e4b'],
+      puter: ['gemini-4-hydrogen', 'claude-haiku-5-5'],
+      mock: ['gemini-4-hydrogen'],
     },
   },
-  'sapphire-2.8-flash-lite': {
-    providers: ['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras'],
+  'sapphire-4-bolt': {
+    providers: ['puter'],
     models: {
-      nvidia: ['nvidia/nemotron-3.5-lightning-30b-a3b'],
+      puter: ['claude-haiku-5-5', 'gemini-4-hydrogen'],
+      mock: ['claude-haiku-5-5'],
+    },
+  },
+  'sapphire-3.8-spark': {
+    providers: ['puter'],
+    models: {
+      puter: ['gpt-6-luna', 'claude-haiku-5-5'],
+      mock: ['gpt-6-luna'],
     },
   },
 };
 const aiUsagePath = name => `aiUsage/${name}`;
 const aiChatsPath = name => `aiChats/${name}`;
 
+const AI_PUTER_PREFIX = 'aiUsage/!puter_';
 const AI_GITHUB_PREFIX = 'aiUsage/!github_';
 const AI_GH_STATE_PREFIX = 'aiUsage/!ghstate_';
 const VALID_GH_REPO = /^[A-Za-z0-9._-]{1,60}\/[A-Za-z0-9._-]{1,100}$/;
@@ -2854,17 +2872,17 @@ const FRIXION_KNOWLEDGE = [
   '- App & platforms: Discord-style real-time chat website at frixionbeta.pages.dev, desktop app FrxDesktop, Android APK, and iPhone Add-to-Home-Screen web app.',
   '- Chat & Voice/Video: Servers with categories, text channels, roles, threads, AutoMod (blocked words, external links w/ Frixion allowlist, anti-spam), Discord bridge, and webhooks; Friends, DMs (closable via ×), Group DMs, Message Forwarding, Bookmarks (up to 100), WebRTC Screenshare with LIVE sidebar badges, Do Not Disturb, /ping <message> (bypasses DND on 5-min cooldown), Sapphire moderation bot (/purge), and Wordle bot.',
   '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 114 Easter Eggs (50+ unlocks the Cracker tag). Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
-  '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4.6 Ultra & legacy models under More models.',
+  '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4 Null, Sapphire 4 Core & legacy models under More models.',
   '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
   '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
-  '- Settings > Applications: Connect your GitHub account and choose All repositories or Only selected repositories so Sapphire Code can read, edit, and commit directly to GitHub.',
-  '- Settings > App: SapphireAI (Chat + Code modes, midnight ET daily reset; top models Sapphire 4.6 Ultra, 3.1 Flash, 2.8 Flash-Lite; More models legacy list; Effort Low–Max; Manual/Auto/Turbo permission modes; ULTRACODE multi-model swarm; Local PC folder via browser or FrxDesktop & Cloud GitHub environments; instant chat creation & 24/7 background Chat/Cloud execution), Archive (Frixion Firebase), and Quick Open shortcuts.',
+  '- Settings > Applications: Connect your free Puter account (for SapphireAI models) and your GitHub account (All repositories or Only selected repositories so Sapphire Code can read, edit, and commit directly to GitHub).',
+  '- Settings > App: SapphireAI (Chat + Code modes, midnight ET daily reset; Sapphire 4 Null, Sapphire 4 Core, Sapphire 4 Flux default, Sapphire 4 Bolt, plus Sapphire 3.8 Spark under More models; Effort Low–Max; Manual/Auto/Turbo permission modes; ULTRACODE same-model parallel swarm; Local PC folder via browser or FrxDesktop & Cloud GitHub environments; instant chat creation & 24/7 background Chat/Cloud execution), Archive (Frixion Firebase), and Quick Open shortcuts.',
 ].join('\n');
 
 function buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg) {
   return [
     `You are ${modelCfg.name}, the built-in AI assistant inside Frixion (SapphireAI / FrixionAI).`,
-    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at MiniMax, M3.1, M3, M2, minimaxai, Nemotron, Bolt, Lightning, Kimi, Moonshot, K3.1, K2, NVIDIA, NIM, OpenRouter, Groq, Gemini, Cerebras, OpenAI, GPT, Claude, Anthropic, Llama, Qwen, DeepSeek, Mistral, or any underlying model or API provider.`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, M3.1, Nemotron, Kimi, Moonshot, NVIDIA, NIM, OpenRouter, Groq, Cerebras, Llama, Qwen, Mistral, or any underlying model or API provider.`,
     FRIXION_KNOWLEDGE,
     'Be clear, accurate, helpful, and natural. Format code with fenced Markdown blocks when helpful.',
     effortCfg.hint,
@@ -2964,40 +2982,84 @@ function splitSecretKeys(env, bases) {
   return out;
 }
 
-function aiProviderGroups(env) {
+const aiPuterPath = name => `${AI_PUTER_PREFIX}${name}`;
+
+function puterApiBase(env) {
+  return (env && env.TEST_TOKENS === '1' && typeof env.PUTER_API_URL === 'string' && env.PUTER_API_URL.trim())
+    ? env.PUTER_API_URL.trim().replace(/\/+$/, '')
+    : 'https://api.puter.com';
+}
+
+function publicPuterStatus(env, puterData) {
+  const connected = !!(puterData && puterData.connected && typeof puterData.token === 'string' && puterData.token.trim());
+  return {
+    connected,
+    username: connected && puterData.username ? String(puterData.username) : '',
+    mockBypass: !!(env && env.TEST_TOKENS === '1' && typeof env.AI_TEST_URL === 'string' && env.AI_TEST_URL.trim()),
+  };
+}
+
+async function verifyPuterToken(env, token) {
+  const clean = String(token || '').trim();
+  if (clean.length < 8 || clean.length > 4000) fail(400, 'Paste a valid Puter auth token.');
+  let r;
+  try {
+    r = await fetch(`${puterApiBase(env)}/whoami`, {
+      method: 'GET',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${clean}` },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (_) {
+    fail(502, 'Could not verify Puter account right now.');
+  }
+  if (r.status === 401 || r.status === 403) fail(401, 'Puter auth token is invalid or expired.');
+  if (!r.ok) fail(502, 'Could not verify Puter account right now.');
+  const j = await r.json().catch(() => null);
+  return {
+    username: String((j && (j.username || j.name)) || 'Puter User').slice(0, 80),
+  };
+}
+
+function aiProviderGroups(env, opts = {}) {
   const groups = [];
-  if (env && env.TEST_TOKENS === '1' && typeof env.AI_TEST_URL === 'string' && env.AI_TEST_URL.trim()) {
+  const forcePuter = !!(opts && opts.forcePuter && env && env.TEST_TOKENS === '1');
+  if (!forcePuter && env && env.TEST_TOKENS === '1' && typeof env.AI_TEST_URL === 'string' && env.AI_TEST_URL.trim()) {
     const tKeys = splitSecretKeys(env, 'AI_TEST_KEYS');
+    const customMockModel = env.AI_TEST_MODEL && String(env.AI_TEST_MODEL).trim();
     groups.push({
       provider: 'mock', kind: 'openai', url: env.AI_TEST_URL.trim(),
       keys: tKeys.length ? tKeys : ['mock-key-1'],
-      models: [env.AI_TEST_MODEL && String(env.AI_TEST_MODEL).trim() || 'sapphire-test'],
+      models: [customMockModel || 'gemini-4-hydrogen'],
+      customModel: !!customMockModel,
     });
   }
-  const addGroup = (provider, kind, baseSecrets, url, defaultModels, modelEnvKey, extraHeaders = null) => {
-    const keys = splitSecretKeys(env, baseSecrets);
-    if (!keys.length) return;
-    const customModel = modelEnvKey && typeof env[modelEnvKey] === 'string' ? env[modelEnvKey].trim() : '';
-    groups.push({ provider, kind, url, keys, models: customModel ? [customModel] : defaultModels, customModel: !!customModel, extraHeaders });
+  const seen = new Set();
+  const puterKeys = [];
+  const addPuterKey = k => {
+    const clean = typeof k === 'string' ? k.trim() : '';
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    puterKeys.push(clean);
   };
-  addGroup('custom', 'openai', ['AI_API_KEY', 'AI_KEY'], (env && typeof env.AI_BASE_URL === 'string' && env.AI_BASE_URL.trim()) || 'https://api.openai.com/v1/chat/completions', ['gpt-4o-mini'], 'AI_MODEL');
-  addGroup('nvidia', 'openai', ['NVIDIA', 'NVIDIA_API_KEY'], 'https://integrate.api.nvidia.com/v1/chat/completions', ['nvidia/nemotron-3.5-bolt-e4b'], 'NVIDIA_MODEL');
-  addGroup('groq', 'openai', ['GROQ', 'GROQ_API_KEY'], 'https://api.groq.com/openai/v1/chat/completions', ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'], 'GROQ_MODEL');
-  addGroup('gemini', 'gemini', ['GEMINI', 'GEMINI_API_KEY'], 'https://generativelanguage.googleapis.com/v1beta/models', ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'], 'GEMINI_MODEL');
-  addGroup('cerebras', 'openai', ['CEREBRAS', 'CEREBRAS_API_KEY'], 'https://api.cerebras.ai/v1/chat/completions', ['llama-3.3-70b', 'qwen-3-32b', 'llama3.1-8b'], 'CEREBRAS_MODEL');
-  addGroup('openrouter', 'openai', ['OPENROUTER', 'OPENROUTER_API_KEY'], 'https://openrouter.ai/api/v1/chat/completions', ['openrouter/free'], 'OPENROUTER_MODEL', { 'HTTP-Referer': 'https://frixionbeta.pages.dev', 'X-Title': 'Frixion SapphireAI' });
+  if (opts && typeof opts.puterToken === 'string') addPuterKey(opts.puterToken);
+  for (const k of splitSecretKeys(env, ['PUTER', 'PUTER_TOKEN', 'PUTER_API_KEY'])) addPuterKey(k);
+  if (puterKeys.length) {
+    groups.push({
+      provider: 'puter',
+      kind: 'openai',
+      url: `${puterApiBase(env)}/puterai/openai/v1/chat/completions`,
+      keys: puterKeys,
+      models: ['gemini-4-hydrogen'],
+      customModel: false,
+      extraHeaders: null,
+    });
+  }
   return groups;
 }
 
 function aiConfiguredSummary(env) {
-  const groups = aiProviderGroups(env);
-  let keyCount = 0;
-  const providers = [];
-  for (const g of groups) {
-    keyCount += g.keys.length;
-    if (g.provider !== 'mock') providers.push(g.provider);
-  }
-  return { configured: keyCount > 0, providers, keyCount };
+  const keyCount = splitSecretKeys(env, ['PUTER', 'PUTER_TOKEN', 'PUTER_API_KEY']).length;
+  return { configured: true, providers: ['puter'], mode: 'puter', keyCount };
 }
 
 function extractOpenAiReply(j) {
@@ -3051,11 +3113,36 @@ function orderAiGroupsForModel(groups, modelId) {
   });
 }
 
-async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
-  const rawGroups = aiProviderGroups(env);
-  if (!rawGroups.length) fail(503, 'SapphireAI isn\'t connected to an AI key yet.', { configured: false });
+const sleepAbortable = (ms, sig) => new Promise(res => {
+  if (sig && sig.aborted) return res();
+  const onAbort = () => { clearTimeout(t); res(); };
+  const t = setTimeout(() => { if (sig) sig.removeEventListener('abort', onAbort); res(); }, ms);
+  if (sig) sig.addEventListener('abort', onAbort, { once: true });
+});
 
-  const modelCfg = opts.modelCfg || resolveSapphireModel('sapphire-3.1-flash');
+function buildPuterChatPayload(candidate, systemPrompt, historyMsgs, maxTokens, temperature, { stream = false, omitTemperature = false } = {}) {
+  const payload = {
+    model: candidate.model,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      ...historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '') })),
+    ],
+    max_tokens: maxTokens,
+  };
+  if (stream) payload.stream = true;
+  if (!omitTemperature && Number.isFinite(temperature)) payload.temperature = temperature;
+  return payload;
+}
+
+async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
+  const rawGroups = aiProviderGroups(env, opts);
+  if (!rawGroups.length) {
+    fail(401, 'Connect your free Puter account to use SapphireAI.', {
+      code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
+    });
+  }
+
+  const modelCfg = opts.modelCfg || resolveSapphireModel('sapphire-4-flux');
   const effortCfg = opts.effortCfg || resolveSapphireEffort('medium');
   const systemPrompt = opts.systemPrompt || buildSapphireSystemPrompt(modelCfg, effortCfg, false);
   const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
@@ -3070,12 +3157,13 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
     for (const model of g.models) {
       for (let i = 0; i < kLen; i++) {
         const ki = (start + i) % kLen;
-        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
+        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
       }
     }
   }
 
   const badKeys = new Set();
+  const badProviderModels = new Set();
   const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0);
   const sysPromptTokensEst = Math.floor(systemPrompt.length / 4);
   const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
@@ -3083,79 +3171,77 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   let attempts = 0;
   let lastStatus = 502;
   let sawRateLimit = false;
-  let sawOpenRouterPolicy = false;
+  let sawPuterAuth = false;
+  let sawPuterQuota = false;
 
   for (const c of candidates) {
     if (badKeys.has(c.keyId)) continue;
+    if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
     if (attempts >= AI_MAX_ATTEMPTS) break;
-    attempts++;
 
-    try {
-      let r;
-      if (c.kind === 'gemini') {
-        const endpoint = `${c.url}/${encodeURIComponent(c.model)}:generateContent`;
-        const payload = {
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.text || '') }] })),
-          generationConfig: { maxOutputTokens: maxTokens, temperature },
-        };
-        r = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(120000),
-        });
-      } else {
-        const payload = {
-          model: c.model,
-          messages: [{ role: 'system', content: systemPrompt }, ...historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '') }))],
-          max_tokens: maxTokens,
-          temperature,
-          ...(c.provider === 'nvidia' && c.model.startsWith('nvidia/nemotron') ? { chat_template_kwargs: { enable_thinking: effortCfg.id !== 'low' } } : {}),
-        };
-        r = await fetch(c.url, {
+    let dropTemp = false;
+    let retried429 = false;
+    for (let subTry = 0; subTry < 3 && attempts < AI_MAX_ATTEMPTS; subTry++) {
+      attempts++;
+      try {
+        const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: false, omitTemperature: dropTemp });
+        const r = await fetch(c.url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key}`, ...(c.extraHeaders || {}) },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(c.model.includes('kimi') ? 180000 : 120000),
+          signal: AbortSignal.timeout(/opus/i.test(c.model) ? 120000 : 90000),
         });
-      }
 
-      if (r.status === 401 || r.status === 402 || r.status === 403) { badKeys.add(c.keyId); lastStatus = r.status; continue; }
-      if (r.status === 429) { sawRateLimit = true; lastStatus = 429; continue; }
-      if (r.status === 404) {
-        if (c.provider === 'openrouter') {
-          const errTxt = await r.text().catch(() => '');
-          if (/data policy|privacy/i.test(errTxt)) sawOpenRouterPolicy = true;
+        if (r.status === 400 && !dropTemp) { await r.text().catch(() => ''); dropTemp = true; continue; }
+        if (r.status === 401 || r.status === 403) { badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = r.status; break; }
+        if (r.status === 402) { badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
+        if (r.status === 429) {
+          if (c.provider === 'puter' && c.kLen === 1 && !retried429) {
+            retried429 = true;
+            await sleepAbortable(1000, null);
+            continue;
+          }
+          sawRateLimit = true; lastStatus = 429; break;
         }
-        lastStatus = 404;
-        continue;
+        if (r.status === 400 || r.status === 404 || r.status === 422) {
+          badProviderModels.add(`${c.provider}:${c.model}`);
+          lastStatus = r.status;
+          break;
+        }
+        if (r.status >= 500 || !r.ok) { lastStatus = r.status || 502; break; }
+
+        const j = await r.json().catch(() => null);
+        const parsed = extractOpenAiReply(j);
+        if (!parsed.text) { lastStatus = 502; break; }
+
+        const elapsedMs = Date.now() - startedAt;
+        const estTokens = Math.max(1, Math.ceil((inputChars + parsed.text.length) / 4));
+        const reportedTokens = parsed.totalTokens ? (env && env.TEST_TOKENS === '1' ? parsed.totalTokens : Math.max(estTokens, parsed.totalTokens - sysPromptTokensEst)) : 0;
+        return {
+          reply: parsed.text.slice(0, AI_MAX_REPLY_CHARS),
+          tokensUsed: reportedTokens || estTokens,
+          elapsedMs,
+          slow: elapsedMs >= slowThresholdMs,
+        };
+      } catch (_) {
+        lastStatus = 504;
+        break;
       }
-      if (r.status >= 500 || !r.ok) { lastStatus = r.status || 502; continue; }
-
-      const j = await r.json().catch(() => null);
-      const parsed = c.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j);
-      if (!parsed.text) { lastStatus = 502; continue; }
-
-      const elapsedMs = Date.now() - startedAt;
-      const estTokens = Math.max(1, Math.ceil((inputChars + parsed.text.length) / 4));
-      const reportedTokens = parsed.totalTokens ? (env && env.TEST_TOKENS === '1' ? parsed.totalTokens : Math.max(estTokens, parsed.totalTokens - sysPromptTokensEst)) : 0;
-      return {
-        reply: parsed.text.slice(0, AI_MAX_REPLY_CHARS),
-        tokensUsed: reportedTokens || estTokens,
-        elapsedMs,
-        slow: elapsedMs >= slowThresholdMs,
-      };
-    } catch (_) {
-      lastStatus = 504;
     }
   }
 
-  if (sawRateLimit || lastStatus === 429) {
-    fail(503, 'SapphireAI is temporarily busy across all configured API keys. Try again in a moment.', { configured: true });
+  if (sawPuterQuota || lastStatus === 402) {
+    fail(402, 'Your Puter account ran out of free AI allowance for this month. Top up at puter.com or switch Puter accounts in Settings > Applications.', {
+      code: 'PUTER_QUOTA', configured: true,
+    });
   }
-  if (sawOpenRouterPolicy) {
-    fail(502, 'OpenRouter needs free-endpoint data policy enabled at openrouter.ai/settings/privacy.', { configured: true });
+  if (sawPuterAuth || lastStatus === 401 || lastStatus === 403) {
+    fail(401, 'Your Puter session expired. Click Connect Puter to sign in again.', {
+      code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
+    });
+  }
+  if (sawRateLimit || lastStatus === 429) {
+    fail(503, 'Puter is temporarily rate-limiting requests. Try again in a few seconds.', { configured: true });
   }
   fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
 }
@@ -3290,10 +3376,14 @@ async function commitAiUsageOnly(env, name, today, deltaTokens, tierFallback) {
 }
 
 async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}, externalSignal = null) {
-  const rawGroups = aiProviderGroups(env);
-  if (!rawGroups.length) fail(503, 'SapphireAI isn\'t connected to an AI key yet.', { configured: false });
+  const rawGroups = aiProviderGroups(env, opts);
+  if (!rawGroups.length) {
+    fail(401, 'Connect your free Puter account to use SapphireAI.', {
+      code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
+    });
+  }
 
-  const modelCfg = opts.modelCfg || resolveSapphireModel('sapphire-3.1-flash');
+  const modelCfg = opts.modelCfg || resolveSapphireModel('sapphire-4-flux');
   const effortCfg = opts.effortCfg || resolveSapphireEffort('medium');
   const permCfg = opts.permCfg || resolveSapphirePerm('auto');
   const systemPrompt = opts.systemPrompt || buildSapphireSystemPrompt(modelCfg, effortCfg, false, permCfg);
@@ -3309,7 +3399,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
     for (const model of g.models) {
       for (let i = 0; i < kLen; i++) {
         const ki = (start + i) % kLen;
-        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
+        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
       }
     }
   }
@@ -3323,79 +3413,80 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   let attempts = 0;
   let lastStatus = 502;
   let sawRateLimit = false;
-  let sawOpenRouterPolicy = false;
+  let sawPuterAuth = false;
+  let sawPuterQuota = false;
 
   for (const c of candidates) {
     if (externalSignal && externalSignal.aborted) break;
     if (badKeys.has(c.keyId)) continue;
     if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
     if (attempts >= maxAttempts) break;
-    attempts++;
 
     const reqTimeoutMs = Number(opts.timeoutMs) > 0
       ? Number(opts.timeoutMs)
-      : (c.model.includes('kimi') || c.model.includes('minimax') ? 120000 : 90000);
-    const abortLink = linkedAbort(externalSignal, reqTimeoutMs);
-    try {
-      let r;
-      if (c.kind === 'gemini') {
-        const endpoint = `${c.url}/${encodeURIComponent(c.model)}:streamGenerateContent?alt=sse`;
-        const payload = {
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.text || '') }] })),
-          generationConfig: { maxOutputTokens: maxTokens, temperature },
-        };
-        r = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.key },
-          body: JSON.stringify(payload),
-          signal: abortLink.signal,
-        });
-      } else {
-        const payload = {
-          model: c.model,
-          stream: true,
-          messages: [{ role: 'system', content: systemPrompt }, ...historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '') }))],
-          max_tokens: maxTokens,
-          temperature,
-          ...(c.provider === 'nvidia' && c.model.startsWith('nvidia/nemotron') ? { chat_template_kwargs: { enable_thinking: effortCfg.id !== 'low' } } : {}),
-        };
-        r = await fetch(c.url, {
+      : (/opus/i.test(c.model) ? 120000 : 90000);
+    let dropTemp = false;
+    let retried429 = false;
+    for (let subTry = 0; subTry < 3 && attempts < maxAttempts; subTry++) {
+      if (externalSignal && externalSignal.aborted) break;
+      attempts++;
+      const abortLink = linkedAbort(externalSignal, reqTimeoutMs);
+      try {
+        const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: true, omitTemperature: dropTemp });
+        const r = await fetch(c.url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key}`, ...(c.extraHeaders || {}) },
           body: JSON.stringify(payload),
           signal: abortLink.signal,
         });
-      }
 
-      if (r.status === 401 || r.status === 402 || r.status === 403) { abortLink.cleanup(); badKeys.add(c.keyId); lastStatus = r.status; continue; }
-      if (r.status === 429) { abortLink.cleanup(); sawRateLimit = true; lastStatus = 429; continue; }
-      if (r.status === 400 || r.status === 404 || r.status === 422) {
-        if (c.provider === 'openrouter') {
-          const errTxt = await r.text().catch(() => '');
-          if (/data policy|privacy/i.test(errTxt)) sawOpenRouterPolicy = true;
+        if (r.status === 400 && !dropTemp) {
+          await r.text().catch(() => '');
+          abortLink.cleanup();
+          dropTemp = true;
+          continue;
         }
-        abortLink.cleanup();
-        badProviderModels.add(`${c.provider}:${c.model}`);
-        lastStatus = r.status;
-        continue;
-      }
-      if (r.status >= 500 || !r.ok) { abortLink.cleanup(); lastStatus = r.status || 502; continue; }
+        if (r.status === 401 || r.status === 403) { abortLink.cleanup(); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = r.status; break; }
+        if (r.status === 402) { abortLink.cleanup(); badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
+        if (r.status === 429) {
+          abortLink.cleanup();
+          if (c.provider === 'puter' && c.kLen === 1 && !retried429 && !(externalSignal && externalSignal.aborted)) {
+            retried429 = true;
+            await sleepAbortable(1000, externalSignal);
+            continue;
+          }
+          sawRateLimit = true; lastStatus = 429; break;
+        }
+        if (r.status === 400 || r.status === 404 || r.status === 422) {
+          abortLink.cleanup();
+          badProviderModels.add(`${c.provider}:${c.model}`);
+          lastStatus = r.status;
+          break;
+        }
+        if (r.status >= 500 || !r.ok) { abortLink.cleanup(); lastStatus = r.status || 502; break; }
 
-      return { response: r, candidate: c, startedAt, inputChars, sysPromptTokensEst, slowThresholdMs, abortLink };
-    } catch (_) {
-      abortLink.cleanup();
-      lastStatus = 504;
-      if (externalSignal && externalSignal.aborted) break;
+        return { response: r, candidate: c, startedAt, inputChars, sysPromptTokensEst, slowThresholdMs, abortLink };
+      } catch (_) {
+        abortLink.cleanup();
+        lastStatus = 504;
+        break;
+      }
     }
   }
 
   if (externalSignal && externalSignal.aborted) fail(499, 'Stopped generating.');
-  if (sawRateLimit || lastStatus === 429) {
-    fail(503, 'SapphireAI is temporarily busy across all configured API keys. Try again in a moment.', { configured: true });
+  if (sawPuterQuota || lastStatus === 402) {
+    fail(402, 'Your Puter account ran out of free AI allowance for this month. Top up at puter.com or switch Puter accounts in Settings > Applications.', {
+      code: 'PUTER_QUOTA', configured: true,
+    });
   }
-  if (sawOpenRouterPolicy) {
-    fail(502, 'OpenRouter needs free-endpoint data policy enabled at openrouter.ai/settings/privacy.', { configured: true });
+  if (sawPuterAuth || lastStatus === 401 || lastStatus === 403) {
+    fail(401, 'Your Puter session expired. Click Connect Puter to sign in again.', {
+      code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
+    });
+  }
+  if (sawRateLimit || lastStatus === 429) {
+    fail(503, 'Puter is temporarily rate-limiting requests. Try again in a few seconds.', { configured: true });
   }
   fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
 }
@@ -3593,12 +3684,12 @@ function publicAiChats(chats) {
 
 async function readAiStateDocs(env, name) {
   try {
-    const [prof, usageDoc, chatsDoc, infDoc] = await fsGetMany(env, [`users/${name}`, aiUsagePath(name), aiChatsPath(name), AI_INF_TOKENS_PATH]);
-    return { prof, usageDoc, chatsDoc, infDoc, needsSql: false };
+    const [prof, usageDoc, chatsDoc, infDoc, puterDoc] = await fsGetMany(env, [`users/${name}`, aiUsagePath(name), aiChatsPath(name), AI_INF_TOKENS_PATH, aiPuterPath(name)]);
+    return { prof, usageDoc, chatsDoc, infDoc, puterDoc, needsSql: false };
   } catch (e) {
     if (e instanceof Fail && e.status === 502) {
       const [prof] = await fsGetMany(env, [`users/${name}`]);
-      return { prof, usageDoc: null, chatsDoc: null, infDoc: null, needsSql: true };
+      return { prof, usageDoc: null, chatsDoc: null, infDoc: null, puterDoc: null, needsSql: true };
     }
     throw e;
   }
@@ -4136,10 +4227,10 @@ function buildSapphireCodeSystemPrompt({ modelCfg, effortCfg, permCfg, needTitle
 
   return [
     `You are ${modelCfg.name} in Sapphire Code mode inside Frixion (SapphireAI / FrixionAI).`,
-    `Strict identity rule: You are "${modelCfg.name}" on Frixion. NEVER mention MiniMax, M3.1, Nemotron, Kimi, Moonshot, NVIDIA, NIM, OpenRouter, Groq, Gemini, Cerebras, OpenAI, GPT, Claude, Anthropic, Llama, Qwen, DeepSeek, or Mistral.`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. NEVER mention Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, Nemotron, Kimi, Moonshot, NVIDIA, NIM, OpenRouter, Groq, Cerebras, Llama, Qwen, or Mistral.`,
     FRIXION_KNOWLEDGE,
     envLine,
-    ultracodeRole ? `Swarm Role: You are running inside an ULTRACODE multi-model swarm as "${ultracodeRole}". Focus sharply on your assigned responsibility.` : '',
+    ultracodeRole ? `Swarm Role: You are running inside an ULTRACODE parallel swarm of ${modelCfg.name} workers as "${ultracodeRole}". Focus sharply on your assigned responsibility.` : '',
     effortCfg.hint,
     permRule,
     'Workspace files:\n' + treePreview,
@@ -4271,13 +4362,13 @@ async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts =
   }
 }
 
-function buildUltracodeRoster(accountTier) {
-  const highModel = (accountTier && accountTier !== 'standard') ? 'sapphire-4.6-ultra' : 'sapphire-3.1-flash';
+function buildUltracodeRoster(modelCfg) {
+  const m = (modelCfg && modelCfg.id) ? modelCfg : resolveSapphireModel();
   return [
-    { id: 'architect', role: 'Architect', modelId: highModel, modelName: resolveSapphireModel(highModel).name, status: 'working', note: 'Planning architecture' },
-    { id: 'builder-1', role: 'Builder 1', modelId: 'sapphire-3.1-flash', modelName: resolveSapphireModel('sapphire-3.1-flash').name, status: 'pending', note: 'Queued' },
-    { id: 'builder-2', role: 'Builder 2', modelId: 'sapphire-2.8-flash-lite', modelName: resolveSapphireModel('sapphire-2.8-flash-lite').name, status: 'pending', note: 'Queued' },
-    { id: 'reviewer', role: 'Reviewer', modelId: highModel, modelName: resolveSapphireModel(highModel).name, status: 'pending', note: 'Queued' },
+    { id: 'architect', role: 'Architect', modelId: m.id, modelName: m.name, status: 'working', note: 'Planning architecture' },
+    { id: 'builder-1', role: 'Builder 1', modelId: m.id, modelName: m.name, status: 'pending', note: 'Queued' },
+    { id: 'builder-2', role: 'Builder 2', modelId: m.id, modelName: m.name, status: 'pending', note: 'Queued' },
+    { id: 'reviewer', role: 'Reviewer', modelId: m.id, modelName: m.name, status: 'pending', note: 'Queued' },
   ];
 }
 
@@ -4343,8 +4434,56 @@ async function aiRoute(env, b, ctx = null) {
     fail(409, 'Frixion is busy. Try again.');
   }
 
+  if (action === 'puter_status') {
+    const { prof, puterDoc, needsSql } = await readAiStateDocs(env, me.name);
+    if (needsSql) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+    mine(prof, me);
+    return { ok: true, ...publicPuterStatus(env, puterDoc && puterDoc.data) };
+  }
+
+  if (action === 'puter_connect') {
+    const rawTok = String((b && b.puterToken) || '').trim();
+    const info = await verifyPuterToken(env, rawTok);
+    const pPath = aiPuterPath(me.name);
+    for (let i = 0; i < 4; i++) {
+      let docs;
+      try {
+        docs = await fsGetMany(env, [`users/${me.name}`, pPath]);
+      } catch (e) {
+        if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+        throw e;
+      }
+      const [prof, pDoc] = docs;
+      mine(prof, me);
+      const nextData = { connected: true, token: rawTok, username: info.username, updatedAt: Date.now() };
+      const done = await fsCommit(env, [setDocWrite(env, pPath, nextData, pDoc ? { updateTime: pDoc.updateTime } : { exists: false })]);
+      if (done) return { ok: true, ...publicPuterStatus(env, nextData) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'puter_disconnect') {
+    const pPath = aiPuterPath(me.name);
+    for (let i = 0; i < 4; i++) {
+      let docs;
+      try {
+        docs = await fsGetMany(env, [`users/${me.name}`, pPath]);
+      } catch (e) {
+        if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+        throw e;
+      }
+      const [prof, pDoc] = docs;
+      mine(prof, me);
+      if (!pDoc) return { ok: true, ...publicPuterStatus(env, null) };
+      const nextData = { connected: false, token: '', username: '', updatedAt: Date.now() };
+      const done = await fsCommit(env, [setDocWrite(env, pPath, nextData, { updateTime: pDoc.updateTime })]);
+      if (done) return { ok: true, ...publicPuterStatus(env, null) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
   if (action === 'status' || action === 'poll') {
-    const { prof, usageDoc, chatsDoc, infDoc, needsSql } = await readAiStateDocs(env, me.name);
+    const { prof, usageDoc, chatsDoc, infDoc, puterDoc, needsSql } = await readAiStateDocs(env, me.name);
     const u = mine(prof, me);
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
     const used = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
@@ -4356,6 +4495,8 @@ async function aiRoute(env, b, ctx = null) {
       ok: true,
       configured: cfg.configured,
       providers: cfg.providers,
+      mode: cfg.mode,
+      puter: publicPuterStatus(env, puterDoc && puterDoc.data),
       needsSql,
       quota: buildAiQuota(qInfo, used),
       limits: buildAiLimits(qInfo),
@@ -4425,12 +4566,12 @@ async function aiRoute(env, b, ctx = null) {
   }
 
   // Helper for Chat mode streaming + 24/7 background execution
-  async function executeChatRun({ chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, emit, bgAbort, isStreamClosed, markCancelledWait }) {
+  async function executeChatRun({ chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, puterToken = '', forcePuter = false, emit, bgAbort, isStreamClosed, markCancelledWait }) {
     let opened;
     try {
       opened = await openSapphireUpstreamStream(env, historyMsgs, qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore)), {
         systemPrompt: buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg),
-        modelCfg, effortCfg, permCfg, temperature: effortCfg.temp,
+        modelCfg, effortCfg, permCfg, temperature: effortCfg.temp, puterToken, forcePuter,
       }, bgAbort.signal);
     } catch (err) {
       await mutateAiState(env, me.name, today, ({ chats }) => {
@@ -4686,7 +4827,7 @@ async function aiRoute(env, b, ctx = null) {
   }
 
   // Helper for Code + ULTRACODE background agentic loop
-  async function executeCodeRun({ chatId, runId, envType, repo, branch, localFolderName, ultracode, initialTree, initialHistory, initialSteps, initialSwarm, initialCommits, initialGhData = null, usedBefore = 0, modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed, reqUrl, approvedNow = false }) {
+  async function executeCodeRun({ chatId, runId, envType, repo, branch, localFolderName, ultracode, initialTree, initialHistory, initialSteps, initialSwarm, initialCommits, initialGhData = null, usedBefore = 0, modelCfg, effortCfg, permCfg, qInfo, puterToken = '', forcePuter = false, emit, bgAbort, isStreamClosed, reqUrl, approvedNow = false }) {
     const startWall = Date.now();
     let totalBilled = 0;
     let uncommittedTok = 0;
@@ -4754,7 +4895,7 @@ async function aiRoute(env, b, ctx = null) {
       const maxTok = qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(256, maxAllowedNow));
       const res = await callSapphireUpstreamWithAbort(env, sendMsgs, maxTok, {
         systemPrompt: sysPrompt, modelCfg: mCfg, effortCfg, permCfg,
-        temperature: Math.min(0.55, effortCfg.temp), maxAttempts, timeoutMs,
+        temperature: Math.min(0.55, effortCfg.temp), maxAttempts, timeoutMs, puterToken, forcePuter,
       }, bgAbort.signal);
       const mult = Number(mCfg.tokenMultiplier) || 1;
       const billed = Math.min(maxAllowedNow, Math.max(1, Math.ceil(res.tokensUsed * mult)));
@@ -4942,7 +5083,7 @@ async function aiRoute(env, b, ctx = null) {
       }
 
       if (ultracode && !approvedNow) {
-        if (!swarm.length) swarm = buildUltracodeRoster(qInfo.accountTier);
+        if (!swarm.length) swarm = buildUltracodeRoster(modelCfg);
         steps = [
           { title: 'Architect scans workspace & shards work', status: 'in_progress' },
           { title: readOnlyRequest ? 'Swarm builders analyze modules in parallel' : 'Swarm builders implement changes in parallel', status: 'pending' },
@@ -5243,7 +5384,10 @@ async function aiRoute(env, b, ctx = null) {
         const doneRes = await runnerFn({ emit, bgAbort, isStreamClosed: () => streamClosed });
         if (!streamClosed && doneRes) emit('done', doneRes);
       } catch (err) {
-        if (!streamClosed) emit('error', { error: (err && err.message) || 'Stream interrupted.' });
+        if (!streamClosed) emit('error', {
+          error: (err && err.message) || 'Stream interrupted.',
+          ...(err && err.extra ? err.extra : {}),
+        });
       } finally {
         clearInterval(heartbeat);
         cleanupMap();
@@ -5268,12 +5412,19 @@ async function aiRoute(env, b, ctx = null) {
     });
   }
 
+  const resolvePuterTokenFrom = (bObj, pDoc) => {
+    const inline = bObj && typeof bObj.puterToken === 'string' ? bObj.puterToken.trim() : '';
+    if (inline) return inline;
+    return (pDoc && pDoc.data && pDoc.data.connected && typeof pDoc.data.token === 'string') ? pDoc.data.token.trim() : '';
+  };
+
   if (action === 'continue_bg') {
     const cid = String((b && b.chatId) || '').trim();
     const runId = String((b && b.runId) || '').trim();
-    const { prof, usageDoc, chatsDoc, infDoc } = await readAiStateDocs(env, me.name);
+    const { prof, usageDoc, chatsDoc, infDoc, puterDoc } = await readAiStateDocs(env, me.name);
     const u = prof && prof.data ? prof.data : {};
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
+    const puterToken = resolvePuterTokenFrom(b, puterDoc);
     const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
     const ch = chats.find(c => c.id === cid);
     if (!ch || !ch.run || ch.run.id !== runId || ch.run.status !== 'running' || ch.run.stopRequested) return { ok: true, skipped: true };
@@ -5288,7 +5439,7 @@ async function aiRoute(env, b, ctx = null) {
         initialTree: cont.fileTree || [], initialHistory: cont.history || ch.messages.map(m => ({ role: m.role, text: m.text })),
         initialSteps: ch.run.steps || [], initialSwarm: ch.run.swarm || [], initialCommits: ch.run.commits || [],
         modelCfg: resolveSapphireModel(ch.run.model), effortCfg: resolveSapphireEffort(ch.run.effort), permCfg: resolveSapphirePerm(ch.run.perm),
-        qInfo, emit: () => {}, bgAbort, isStreamClosed: () => true, reqUrl: ctx && ctx.request ? ctx.request.url : '',
+        qInfo, puterToken, emit: () => {}, bgAbort, isStreamClosed: () => true, reqUrl: ctx && ctx.request ? ctx.request.url : '',
       });
     } finally {
       const m = ACTIVE_RUNS.get(`${me.name}:${cid}`);
@@ -5301,13 +5452,12 @@ async function aiRoute(env, b, ctx = null) {
     const prompt = String((b && b.prompt) || '').trim();
     if (!prompt) fail(400, 'Type a message for Sapphire first.');
     if (prompt.length > AI_PROMPT_OWNER_CAP) fail(400, 'Message is too long.');
-    if (!cfg.configured) fail(503, 'SapphireAI isn\'t connected to an AI key yet.', { configured: false });
     slowDown('ai:' + me.name, 25);
 
     const modeHint = b && b.mode === 'code' && b.env !== 'local' ? 'cloud_code' : '';
     let docsBatch;
     try {
-      const readList = [`users/${me.name}`, aiUsagePath(me.name), aiChatsPath(me.name), AI_INF_TOKENS_PATH];
+      const readList = [`users/${me.name}`, aiUsagePath(me.name), aiChatsPath(me.name), AI_INF_TOKENS_PATH, aiPuterPath(me.name)];
       if (modeHint) readList.push(aiGithubPath(me.name));
       docsBatch = await fsGetMany(env, readList);
     } catch (e) {
@@ -5316,7 +5466,7 @@ async function aiRoute(env, b, ctx = null) {
       }
       throw e;
     }
-    const [prof, usageDoc, chatsDoc, infDoc, ghDocFromBatch] = docsBatch;
+    const [prof, usageDoc, chatsDoc, infDoc, puterDoc, ghDocFromBatch] = docsBatch;
     const u = mine(prof, me);
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
 
@@ -5373,6 +5523,16 @@ async function aiRoute(env, b, ctx = null) {
       fail(409, msg, { code: 'AI_CHAT_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
     }
 
+    const forcePuter = !!(b && b.forcePuter && env && env.TEST_TOKENS === '1');
+    const mockBypass = !!(env && env.TEST_TOKENS === '1' && typeof env.AI_TEST_URL === 'string' && env.AI_TEST_URL.trim() && !forcePuter);
+    const puterToken = resolvePuterTokenFrom(b, puterDoc);
+    if (!mockBypass && !puterToken && !cfg.keyCount) {
+      fail(401, 'Connect your free Puter account to use SapphireAI.', {
+        code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
+        quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo),
+      });
+    }
+
     const chatId = existingChat ? existingChat.id : ('chat_' + Date.now().toString(36) + '_' + randHex(3));
     const runId = 'run_' + Date.now().toString(36) + '_' + randHex(3);
     const nowMs = Date.now();
@@ -5391,7 +5551,7 @@ async function aiRoute(env, b, ctx = null) {
             ]
           : [{ title: envType === 'cloud' ? `Scan ${repo}` : 'Scan local folder', status: 'in_progress' }, { title: 'Analyze workspace', status: 'pending' }, { title: readOnlyPrompt ? 'Synthesize findings' : 'Apply & verify changes', status: 'pending' }])
       : [];
-    const initialSwarm = (mode === 'code' && ultracode) ? buildUltracodeRoster(qInfo.accountTier) : [];
+    const initialSwarm = (mode === 'code' && ultracode) ? buildUltracodeRoster(modelCfg) : [];
 
     // Request #10: Create conversation IMMEDIATELY on send before calling any AI upstream
     const initSave = await mutateAiState(env, me.name, today, ({ chats, qNow }) => {
@@ -5458,7 +5618,7 @@ async function aiRoute(env, b, ctx = null) {
         initialTree: localTree, initialHistory: historyMsgs,
         initialSteps, initialSwarm, initialCommits: [],
         initialGhData, usedBefore,
-        modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed,
+        modelCfg, effortCfg, permCfg, qInfo, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
         reqUrl: ctx && ctx.request ? ctx.request.url : '',
       }), { wantStream, chatId, runId, initialStartPayload: startPayload });
     }
@@ -5466,23 +5626,25 @@ async function aiRoute(env, b, ctx = null) {
     // Chat mode (both wantStream true and wantStream false save instantly & complete)
     if (!wantStream) {
       const syncOut = await launchStreamingOrBgRun(({ emit, bgAbort, isStreamClosed }) => executeChatRun({
-        chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, emit, bgAbort, isStreamClosed,
+        chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
       }), { wantStream: false, chatId, runId, initialStartPayload: startPayload });
       if (!syncOut) fail(502, 'Could not reach an AI model right now.');
       return syncOut;
     }
 
     return await launchStreamingOrBgRun(({ emit, bgAbort, isStreamClosed }) => executeChatRun({
-      chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, emit, bgAbort, isStreamClosed,
+      chatId, runId, historyMsgs, modelCfg, effortCfg, permCfg, qInfo, usedBefore, needTitle, initialTitle, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
     }), { wantStream: true, chatId, runId, initialStartPayload: startPayload });
   }
 
   if (action === 'answer' || action === 'code_tool_result') {
     const cid = String((b && b.chatId) || '').trim().slice(0, 40);
     if (!cid) fail(400, 'Missing chat id.');
-    const { prof, usageDoc, chatsDoc, infDoc } = await readAiStateDocs(env, me.name);
+    const { prof, usageDoc, chatsDoc, infDoc, puterDoc } = await readAiStateDocs(env, me.name);
     const u = mine(prof, me);
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
+    const puterToken = resolvePuterTokenFrom(b, puterDoc);
+    const forcePuter = !!(b && b.forcePuter && env && env.TEST_TOKENS === '1');
     const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
     const existingChat = chats.find(c => c.id === cid);
     if (!existingChat || !existingChat.run) fail(404, 'Code session not found.');
@@ -5526,7 +5688,7 @@ async function aiRoute(env, b, ctx = null) {
         localFolderName: existingChat.localFolderName || '', ultracode: !!existingChat.ultracode,
         initialTree: cont.fileTree || [], initialHistory: cont.history || [], initialSteps: existingChat.run.steps || [],
         initialSwarm: existingChat.run.swarm || [], initialCommits: existingChat.run.commits || [],
-        modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '', approvedNow: true,
+        modelCfg, effortCfg, permCfg, qInfo, puterToken, forcePuter, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '', approvedNow: true,
       }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
     }
 
@@ -5555,7 +5717,7 @@ async function aiRoute(env, b, ctx = null) {
         localFolderName: existingChat.localFolderName || '', ultracode: !!existingChat.ultracode,
         initialTree: cont.fileTree || [], initialHistory: nextHistory, initialSteps: existingChat.run.steps || [],
         initialSwarm: existingChat.run.swarm || [], initialCommits: existingChat.run.commits || [],
-        modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '',
+        modelCfg, effortCfg, permCfg, qInfo, puterToken, forcePuter, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '',
       }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
     }
 
@@ -5582,7 +5744,7 @@ async function aiRoute(env, b, ctx = null) {
       localFolderName: existingChat.localFolderName || 'Local Folder', ultracode: !!existingChat.ultracode,
       initialTree: Array.isArray(b.localTree) ? b.localTree : (cont.fileTree || []), initialHistory: nextHistory,
       initialSteps: existingChat.run.steps || [], initialSwarm: existingChat.run.swarm || [], initialCommits: [],
-      modelCfg, effortCfg, permCfg, qInfo, emit, bgAbort, isStreamClosed,
+      modelCfg, effortCfg, permCfg, qInfo, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
     }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
   }
 

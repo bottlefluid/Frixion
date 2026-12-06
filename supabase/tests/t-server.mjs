@@ -719,42 +719,48 @@ check('v4.81: /api/admin/info reports AI configured without leaking keys',
   infoNow.status === 200 && infoNow.ai && infoNow.ai.configured === true && !JSON.stringify(infoNow).includes('mock-key'),
   infoNow);
 
-// 1. Multi-key 429 fallback + standard 20k quota + ET midnight reset + 3 models (2.8 Flash-Lite cheaper, 3.1 Flash, 4 Ultra locked) + <think> strip
+// 1. Puter model lineup + standard 20k quota + ET midnight reset + 5 Sapphire models (Bolt 0.4x, Flux default 1x, Core/Null/Spark locked) + <think> strip
 await rpc('fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['owner'], false], [['coowner'], false], [['premiumUntil'], null]] }] });
 const airAi0 = await call('admin', 'ai', { token: airTok, action: 'status' });
 const resetEtHour = airAi0 && airAi0.quota && new Date(airAi0.quota.resetsAt).getUTCHours();
-check('v4.81: standard user (Air) gets 20k/5k/5 limits, midnight ET reset, & all 3 named Sapphire models',
-  airAi0.ok && airAi0.configured === true && airAi0.quota && airAi0.quota.unlimited === false
+check('v4.81: standard user (Air) gets 20k/5k/5 limits, midnight ET reset, Puter mode, & all 5 named Sapphire models',
+  airAi0.ok && airAi0.configured === true && airAi0.mode === 'puter'
+  && Array.isArray(airAi0.providers) && airAi0.providers.includes('puter')
+  && airAi0.puter && airAi0.puter.connected === false && airAi0.puter.mockBypass === true
+  && airAi0.quota && airAi0.quota.unlimited === false
   && airAi0.quota.limit === 20000 && airAi0.quota.remaining === 20000 && airAi0.quota.tier === 'standard'
   && (resetEtHour === 4 || resetEtHour === 5)
   && airAi0.limits && airAi0.limits.maxPromptChars === 5000 && airAi0.limits.maxChats === 5
-  && Array.isArray(airAi0.models) && airAi0.models.length === 4
-  && airAi0.models.some(m => m.id === 'sapphire-4.6-ultra' && m.name === 'Sapphire 4.6 Ultra' && m.premiumOnly && !m.legacy)
-  && airAi0.models.some(m => m.id === 'sapphire-3.1-flash' && m.name === 'Sapphire 3.1 Flash' && m.default && !m.legacy)
-  && airAi0.models.some(m => m.id === 'sapphire-2.8-flash-lite' && m.name === 'Sapphire 2.8 Flash-Lite' && m.tokenMultiplier === 0.4 && !m.legacy)
-  && airAi0.models.some(m => m.id === 'sapphire-4-ultra' && m.name === 'Sapphire 4 Ultra' && m.legacy === true && m.premiumOnly === true)
+  && Array.isArray(airAi0.models) && airAi0.models.length === 5
+  && airAi0.models.some(m => m.id === 'sapphire-4-null' && m.name === 'Sapphire 4 Null' && m.premiumOnly && !m.legacy && m.tokenMultiplier === 5)
+  && airAi0.models.some(m => m.id === 'sapphire-4-core' && m.name === 'Sapphire 4 Core' && m.premiumOnly && !m.legacy && m.tokenMultiplier === 3)
+  && airAi0.models.some(m => m.id === 'sapphire-4-flux' && m.name === 'Sapphire 4 Flux' && m.default && !m.legacy && m.tokenMultiplier === 1)
+  && airAi0.models.some(m => m.id === 'sapphire-4-bolt' && m.name === 'Sapphire 4 Bolt' && m.tokenMultiplier === 0.4 && !m.legacy)
+  && airAi0.models.some(m => m.id === 'sapphire-3.8-spark' && m.name === 'Sapphire 3.8 Spark' && m.legacy === true && m.premiumOnly === true && m.tokenMultiplier === 1.5)
   && airAi0.models.every(m => !m.costTag)
   && Array.isArray(airAi0.efforts) && airAi0.efforts.some(e => e.id === 'max')
   && Array.isArray(airAi0.perms) && airAi0.perms.length === 3 && ['manual', 'auto', 'turbo'].every(id => airAi0.perms.some(p => p.id === id)),
   { airAi0, resetEtHour });
 
-const airUltra46Blocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4.6-ultra', prompt: 'Try 4.6 flagship' });
-const airUltraBlocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4-ultra', prompt: 'Try legacy flagship' });
+const airNullBlocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4-null', prompt: 'Try Null flagship' });
+const airCoreBlocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4-core', prompt: 'Try Core model' });
+const airSparkBlocked = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-3.8-spark', prompt: 'Try legacy Spark' });
 const airPromptTooLong = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'x'.repeat(5001) });
-check('v4.81: standard user is blocked from Sapphire 4.6 Ultra & legacy Sapphire 4 Ultra (403) and >5,000 char prompts (400 AI_PROMPT_LIMIT)',
-  airUltra46Blocked.status === 403 && airUltra46Blocked.code === 'AI_MODEL_PREMIUM'
-  && airUltraBlocked.status === 403 && airUltraBlocked.code === 'AI_MODEL_PREMIUM'
+check('v4.81: standard user is blocked from Sapphire 4 Null, Core & legacy 3.8 Spark (403) and >5,000 char prompts (400 AI_PROMPT_LIMIT)',
+  airNullBlocked.status === 403 && airNullBlocked.code === 'AI_MODEL_PREMIUM'
+  && airCoreBlocked.status === 403 && airCoreBlocked.code === 'AI_MODEL_PREMIUM'
+  && airSparkBlocked.status === 403 && airSparkBlocked.code === 'AI_MODEL_PREMIUM'
   && airPromptTooLong.status === 400 && airPromptTooLong.code === 'AI_PROMPT_LIMIT',
-  { airUltra46Blocked, airUltraBlocked, airPromptTooLong });
+  { airNullBlocked, airCoreBlocked, airSparkBlocked, airPromptTooLong });
 
 const aiFallback = await call('admin', 'ai', { token: airTok, action: 'send', prompt: 'Hello [MOCK_429_KEY1] [MOCK_THINK] [MOCK_TOKENS:500]' });
-const airLite = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-2.8-flash-lite', prompt: 'Cheaper run [MOCK_TOKENS:500]' });
-check('v4.81: multi-key 429 falls back cleanly, strips [[TITLE:]] & <think>, and 2.8 Flash-Lite bills 0.4x cheaper tokens',
+const airBolt = await call('admin', 'ai', { token: airTok, action: 'send', model: 'sapphire-4-bolt', prompt: 'Cheaper run [MOCK_TOKENS:500]' });
+check('v4.81: multi-key 429 falls back cleanly, strips [[TITLE:]] & <think>, and Sapphire 4 Bolt bills 0.4x cheaper tokens',
   aiFallback.ok && aiFallback.reply.includes('mock-key-2') && !aiFallback.reply.includes('[[TITLE:') && !aiFallback.reply.includes('<think>')
   && aiFallback.chat && aiFallback.chat.title === 'Smart Auto Title' && aiFallback.tokensUsed === 500
-  && airLite.ok && airLite.tokensUsed === 200 && airLite.quota.used === 700 && airLite.quota.remaining === 19300
-  && airLite.chats.length === 2,
-  { aiFallback, airLite });
+  && airBolt.ok && airBolt.tokensUsed === 200 && airBolt.quota.used === 700 && airBolt.quota.remaining === 19300
+  && airBolt.chats.length === 2,
+  { aiFallback, airBolt });
 
 // Standard 5-chat cap (including archived chats) before exhausting tokens
 for (let k = 3; k <= 5; k++) {
@@ -773,7 +779,7 @@ check('v4.81: standard user hits 429 AI_LIMIT once 20,000 daily tokens are used 
   && aiBlocked.status === 429 && aiBlocked.code === 'AI_LIMIT' && /midnight ET/i.test(aiBlocked.error),
   { aiExhaust, aiBlocked });
 
-// 2. Co-Owner (even without Premium & NOT on inf tokens) gets 1,000,000 tokens/day, INFINITE saved chats & Sapphire 4 Ultra
+// 2. Co-Owner (even without Premium & NOT on inf tokens) gets 1,000,000 tokens/day, INFINITE saved chats & Sapphire 4 Null
 const seedCo27 = Array.from({ length: 27 }, (_, idx) => ({
   id: `seed_c_${idx}`,
   title: `Co Chat ${idx + 1}`,
@@ -786,15 +792,15 @@ await rpc('fx_commit', { writes: [
   { path: 'aiChats/Sumi', set: { chats: seedCo27, at: new Date().toISOString() } },
 ] });
 const coAi = await call('admin', 'ai', { token: sumi, action: 'status' });
-const coUltra = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-4-ultra', prompt: 'Co-owner 28th chat on Ultra [MOCK_TOKENS:1000]' });
-check('v4.81: Co-Owner ALWAYS gets 1M tokens/day, infinite saved chats (28+) & Sapphire 4 Ultra (5x token cost, fast reply -> slow:false)',
+const coNull = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-4-null', prompt: 'Co-owner 28th chat on Null [MOCK_TOKENS:1000]' });
+check('v4.81: Co-Owner ALWAYS gets 1M tokens/day, infinite saved chats (28+) & Sapphire 4 Null (5x token cost, fast reply -> slow:false)',
   coAi.ok && coAi.quota.unlimited === false && coAi.quota.limit === 1000000 && coAi.quota.tier === 'coowner'
   && coAi.limits.maxChats === null && coAi.limits.maxPromptChars === 5000
-  && coUltra.ok && coUltra.tokensUsed === 5000 && coUltra.slow === false
-  && coUltra.quota.used === 5000 && coUltra.quota.remaining === 995000 && coUltra.chats.length === 28,
-  { coAi, coUltra });
+  && coNull.ok && coNull.tokensUsed === 5000 && coNull.slow === false
+  && coNull.quota.used === 5000 && coNull.quota.remaining === 995000 && coNull.chats.length === 28,
+  { coAi, coNull });
 
-// 3. Premium user (non-CoOwner) gets 5x daily tokens (100k), 10k char prompts, 25 saved chats, Sapphire 4 Ultra & Max effort
+// 3. Premium user (non-CoOwner) gets 5x daily tokens (100k), 10k char prompts, 25 saved chats, Sapphire 4 Null & Max effort
 await rpc('fx_commit', { writes: [
   { path: 'users/Sumi', updatePaths: [[['coowner'], false], [['premiumUntil'], Date.now() + 86400000]] },
   { path: 'aiUsage/Sumi', set: { day: '2000-01-01', used: 0, totalAllTime: 0 } },
@@ -802,12 +808,12 @@ await rpc('fx_commit', { writes: [
 ] });
 const premAi0 = await call('admin', 'ai', { token: sumi, action: 'status' });
 const premPromptOver = await call('admin', 'ai', { token: sumi, action: 'send', prompt: 'p'.repeat(10001) });
-const premAi1 = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-4-ultra', effort: 'max', prompt: `${'a'.repeat(9500)} [MOCK_TOKENS:6000]` });
-check('v4.81: Premium gets 10k char prompts, unlocks Sapphire 4 Ultra (5x -> 30,000 tokens) + Max effort',
+const premAi1 = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-4-null', effort: 'max', prompt: `${'a'.repeat(9500)} [MOCK_TOKENS:6000]` });
+check('v4.81: Premium gets 10k char prompts, unlocks Sapphire 4 Null (5x -> 30,000 tokens) + Max effort',
   premAi0.quota.limit === 100000 && premAi0.quota.tier === 'premium'
   && premAi0.limits.maxPromptChars === 10000 && premAi0.limits.maxChats === 25
   && premPromptOver.status === 400 && premPromptOver.code === 'AI_PROMPT_LIMIT'
-  && premAi1.ok && premAi1.chat.model === 'sapphire-4-ultra' && premAi1.chat.effort === 'max'
+  && premAi1.ok && premAi1.chat.model === 'sapphire-4-null' && premAi1.chat.effort === 'max'
   && premAi1.tokensUsed === 30000 && premAi1.quota.used === 30000 && premAi1.quota.remaining === 70000,
   { premAi0, premPromptOver, premAi1 });
 
@@ -884,22 +890,29 @@ check('v4.81: update_chat (pin/unread/archived/title), rename_chat, cross-user i
   && clrAll.ok && clrAll.chats.length === 0,
   { patched, ren, crossDel, ownerStatusAfterCross, delOne, clrAll });
 
-// 6. Unconfigured key returns 503 configured: false directly via onRequest
+// 6. Unauthenticated Puter request returns 401 PUTER_AUTH_REQUIRED cleanly without creating a chat
 const adminMod = await import('../../functions/api/admin/[[path]].js');
-const noKeyRes = await adminMod.onRequest({
+const noPuterAuthRes = await adminMod.onRequest({
   request: new Request('http://127.0.0.1:8788/api/admin/ai', {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify({ token: tester, action: 'send', prompt: 'hello' }),
   }),
-  env: { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1' },
+  env: {
+    SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET,
+    FIRESTORE_URL: 'http://127.0.0.1:8080/v1/projects/liquidalt/databases/(default)/documents',
+    FIRESTORE_BEARER: 'owner',
+    AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt',
+    TEST_TOKENS: '1',
+  },
   params: { path: ['ai'] },
 });
-const noKeyJson = await noKeyRes.json().catch(() => ({}));
-check('v4.81: unconfigured AI keys fail cleanly with 503 and configured: false',
-  noKeyRes.status === 503 && noKeyJson.configured === false, { status: noKeyRes.status, noKeyJson });
+const noPuterAuthJson = await noPuterAuthRes.json().catch(() => ({}));
+check('v4.81: Puter-only mode fails cleanly with 401 PUTER_AUTH_REQUIRED when user has no Puter token',
+  noPuterAuthRes.status === 401 && noPuterAuthJson.code === 'PUTER_AUTH_REQUIRED' && noPuterAuthJson.puterNeedsAuth === true && noPuterAuthJson.configured === true,
+  { status: noPuterAuthRes.status, noPuterAuthJson });
 
-// 6b. Slow detection requires ~5-6x slower latency (AI_SLOW_THRESHOLD_MS), NOT a fast 429 retry or alwaysCrowded model
+// 6b. Slow detection requires ~5-6x slower latency (AI_SLOW_THRESHOLD_MS), NOT a fast 429 retry
 const slowTestEnv = {
   SUPABASE_URL: SB,
   SUPABASE_SECRET_KEY: SECRET,
@@ -915,7 +928,7 @@ const fastRetryRes = await adminMod.onRequest({
   request: new Request('http://127.0.0.1:8788/api/admin/ai', {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ token: tester, action: 'send', model: 'sapphire-4-ultra', prompt: 'Fast failover [MOCK_429_KEY1] [MOCK_TOKENS:20]' }),
+    body: JSON.stringify({ token: tester, action: 'send', model: 'sapphire-4-null', prompt: 'Fast failover [MOCK_429_KEY1] [MOCK_TOKENS:20]' }),
   }),
   env: slowTestEnv,
   params: { path: ['ai'] },
@@ -925,21 +938,21 @@ const trueSlowRes = await adminMod.onRequest({
   request: new Request('http://127.0.0.1:8788/api/admin/ai', {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ token: tester, action: 'send', model: 'sapphire-3.1-flash', prompt: 'Truly slow [MOCK_SLOW_MS:650] [MOCK_TOKENS:20]' }),
+    body: JSON.stringify({ token: tester, action: 'send', model: 'sapphire-4-flux', prompt: 'Truly slow [MOCK_SLOW_MS:650] [MOCK_TOKENS:20]' }),
   }),
   env: slowTestEnv,
   params: { path: ['ai'] },
 });
 const trueSlowJson = await trueSlowRes.json().catch(() => ({}));
 await call('admin', 'ai', { token: tester, action: 'clear_chats' });
-check('v4.81: slow flag stays false on fast 429 retry / Sapphire 4 Ultra and flips true only past AI_SLOW_THRESHOLD_MS',
+check('v4.81: slow flag stays false on fast 429 retry & flips true only past AI_SLOW_THRESHOLD_MS',
   fastRetryRes.status === 200 && fastRetryJson.slow === false
   && trueSlowRes.status === 200 && trueSlowJson.slow === true,
   { fastRetry: { status: fastRetryRes.status, fastRetryJson }, trueSlow: { status: trueSlowRes.status, trueSlowJson } });
 
 // 6c. Frixion knowledge check, perm modes & real-time streaming + mid-stream abort live billing
-const frxKnowledgeRes = await call('admin', 'ai', { token: tester, action: 'send', model: 'sapphire-4.6-ultra', perm: 'turbo', prompt: '[MOCK_CHECK_FRX] [MOCK_TOKENS:20]' });
-check('v4.81: Sapphire 4.6 Ultra carries Frixion knowledge in system prompt & stores Turbo perm mode',
+const frxKnowledgeRes = await call('admin', 'ai', { token: tester, action: 'send', model: 'sapphire-4-null', perm: 'turbo', prompt: '[MOCK_CHECK_FRX] [MOCK_TOKENS:20]' });
+check('v4.81: Sapphire 4 Null carries Frixion knowledge in system prompt & stores Turbo perm mode',
   frxKnowledgeRes.ok && frxKnowledgeRes.reply === 'FRX_KNOWLEDGE_OK' && frxKnowledgeRes.chat && frxKnowledgeRes.chat.perm === 'turbo',
   frxKnowledgeRes);
 
@@ -995,7 +1008,7 @@ async function callAiStream(tok, body, abortAfterDeltas = 0) {
 }
 
 await rpc('fx_commit', { writes: [{ path: 'aiUsage/Air', set: { day: '2000-01-01', used: 0, totalAllTime: 0 } }, { path: 'aiChats/Air', set: { chats: [] } }] });
-const streamFull = await callAiStream(airTok, { action: 'send', model: 'sapphire-3.1-flash', perm: 'manual', prompt: 'Stream test [MOCK_STREAM_CHUNKS:5] [MOCK_THINK]' });
+const streamFull = await callAiStream(airTok, { action: 'send', model: 'sapphire-4-flux', perm: 'manual', prompt: 'Stream test [MOCK_STREAM_CHUNKS:5] [MOCK_THINK]' });
 const sStart = streamFull.events.find(x => x.ev === 'start');
 const sDeltas = streamFull.events.filter(x => x.ev === 'delta');
 const sDone = streamFull.events.find(x => x.ev === 'done');
@@ -1008,7 +1021,7 @@ check('v4.81: streaming subtracts tokens live across chunks, strips split <think
   { start: sStart, deltasLen: sDeltas.length, firstRem: sDeltas[0] && sDeltas[0].data.quota, lastRem: sDeltas[sDeltas.length - 1] && sDeltas[sDeltas.length - 1].data.quota, done: sDone });
 
 const airBeforeAbort = await call('admin', 'ai', { token: airTok, action: 'status' });
-const streamAbort = await callAiStream(airTok, { action: 'send', model: 'sapphire-3.1-flash', prompt: 'Abort test [MOCK_STREAM_CHUNKS:12] [MOCK_THINK]' }, 2);
+const streamAbort = await callAiStream(airTok, { action: 'send', model: 'sapphire-4-flux', prompt: 'Abort test [MOCK_STREAM_CHUNKS:12] [MOCK_THINK]' }, 2);
 await new Promise(r => setTimeout(r, 250));
 const airAfterAbort = await call('admin', 'ai', { token: airTok, action: 'status' });
 await call('admin', 'ai', { token: tester, action: 'clear_chats' });
@@ -1017,10 +1030,8 @@ check('v4.81: stopping a stream early persists already-subtracted tokens & parti
   streamAbort.abortedEarly && airAfterAbort.quota.used > airBeforeAbort.quota.used && airAfterAbort.chats.length > airBeforeAbort.chats.length,
   { before: airBeforeAbort.quota, after: airAfterAbort.quota, chatsAfter: airAfterAbort.chats.length });
 
-// 7. Endless numbered secrets (> 10): NVIDIA_1..NVIDIA_8 + OPENROUTER_1..OPENROUTER_15 + GROQ_1 + GEMINI_12
-const multiEnv = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1', GROQ_1: 'g-sec-1', GEMINI_12: 'gem-sec-12', OPENROUTER_MODEL: 'openrouter/free' };
-for (let i = 1; i <= 8; i++) multiEnv[`NVIDIA_${i}`] = `nvapi-sec-${i}`;
-for (let i = 1; i <= 15; i++) multiEnv[`OPENROUTER_${i}`] = `or-sec-${i}`;
+// 7. Puter provider summary + secret hygiene
+const multiEnv = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1', PUTER_TOKEN: 'pt-sec-main', PUTER_1: 'pt-sec-1', PUTER_2: 'pt-sec-2', PUTER_3: 'pt-sec-3' };
 const multiRes = await adminMod.onRequest({
   request: new Request('http://127.0.0.1:8788/api/admin/info', { method: 'GET' }),
   env: multiEnv,
@@ -1028,12 +1039,47 @@ const multiRes = await adminMod.onRequest({
 });
 const multiJson = await multiRes.json().catch(() => ({}));
 const multiTxt = JSON.stringify(multiJson);
-check('v4.81: supports endless numbered secrets (NVIDIA_1..8, OPENROUTER_1..15, GROQ_1, GEMINI_12) without leaking keys',
-  multiRes.status === 200 && multiJson.ai && multiJson.ai.configured === true && multiJson.ai.keyCount === 25
-  && multiJson.ai.providers.includes('nvidia') && multiJson.ai.providers.includes('groq')
-  && multiJson.ai.providers.includes('gemini') && multiJson.ai.providers.includes('openrouter')
-  && !multiTxt.includes('nvapi-sec-') && !multiTxt.includes('or-sec-') && !multiTxt.includes('g-sec-') && !multiTxt.includes('gem-sec-'),
+check('v4.81: reports Puter mode cleanly on /api/admin/info without leaking Puter secrets',
+  multiRes.status === 200 && multiJson.ai && multiJson.ai.configured === true && multiJson.ai.mode === 'puter'
+  && multiJson.ai.keyCount === 4 && Array.isArray(multiJson.ai.providers) && multiJson.ai.providers.join(',') === 'puter'
+  && !multiTxt.includes('pt-sec-'),
   { status: multiRes.status, multiJson });
+
+// 7b. Exact Puter model mapping for all 5 Sapphire models + Puter Account Connect / ForcePuter / 402 / 401 / Disconnect
+const echoExpected = [
+  ['sapphire-4-null', 'claude-opus-5-5'],
+  ['sapphire-4-core', 'claude-sonnet-5-5'],
+  ['sapphire-4-flux', 'gemini-4-hydrogen'],
+  ['sapphire-4-bolt', 'claude-haiku-5-5'],
+  ['sapphire-3.8-spark', 'gpt-6-luna'],
+];
+const echoResults = [];
+for (const [sModel, pModel] of echoExpected) {
+  const er = await call('admin', 'ai', { token: tester, action: 'send', model: sModel, prompt: `[MOCK_ECHO_MODEL] test ${sModel}` });
+  echoResults.push({ sModel, pModel, ok: er.ok && String(er.reply || '').includes(`MODEL:${pModel}`) });
+}
+check('v4.81: maps all 5 Sapphire models to exact Puter model IDs', echoResults.every(x => x.ok), echoResults);
+
+const badPuterConn = await call('admin', 'ai', { token: tester, action: 'puter_connect', puterToken: 'bad-puter-token' });
+const okPuterConn = await call('admin', 'ai', { token: tester, action: 'puter_connect', puterToken: 'puter_mock_valid_tok_123' });
+const puterStatAfter = await call('admin', 'ai', { token: tester, action: 'status' });
+const forceNoTok = await call('admin', 'ai', { token: airTok, action: 'send', forcePuter: true, prompt: 'No puter token yet' });
+const forceWithTok = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, model: 'sapphire-4-null', prompt: '[MOCK_ECHO_MODEL] live puter path' });
+const force402 = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, prompt: '[MOCK_PUTER_402] out of credits' });
+const force401 = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, prompt: '[MOCK_PUTER_401] expired tok' });
+const discPuter = await call('admin', 'ai', { token: tester, action: 'puter_disconnect' });
+await call('admin', 'ai', { token: tester, action: 'clear_chats' });
+check('v4.81 Puter auth lifecycle: invalid rejected (401), connect verifies & hides token, forcePuter calls /puterai/openai/v1/chat/completions, handles 402/401 & disconnects',
+  badPuterConn.status === 401
+  && okPuterConn.ok && okPuterConn.connected === true && okPuterConn.username === 'mockputer'
+  && !JSON.stringify(okPuterConn).includes('puter_mock_valid_tok_123')
+  && puterStatAfter.puter && puterStatAfter.puter.connected === true && !JSON.stringify(puterStatAfter).includes('puter_mock_valid_tok_123')
+  && forceNoTok.status === 401 && forceNoTok.code === 'PUTER_AUTH_REQUIRED'
+  && forceWithTok.ok && forceWithTok.reply.includes('MODEL:claude-opus-5-5') && forceWithTok.reply.includes('PATH:/puterai/openai/v1/chat/completions')
+  && force402.status === 402 && force402.code === 'PUTER_QUOTA'
+  && force401.status === 401 && force401.code === 'PUTER_AUTH_REQUIRED'
+  && discPuter.ok && discPuter.connected === false,
+  { badPuterConn, okPuterConn, forceNoTok, forceWithTok, force402, force401, discPuter });
 
 // 8. v4.81 Final Batch: GitHub Applications linking + repo scoping, Instant Chat Creation, 24/7 Background Runs, Stop vs Disconnect, Code Ask-Question, Manual Approval & ULTRACODE Swarm
 const badGh = await call('admin', 'github', { token: tester, action: 'connect_pat', pat: 'bad-token' });
@@ -1063,7 +1109,7 @@ const bgDropAc = new AbortController();
 const bgResp = await fetch(`${API}/admin/ai`, {
   method: 'POST',
   headers: { 'Content-Type': 'text/plain' },
-  body: JSON.stringify({ token: airTok, stream: true, action: 'send', model: 'sapphire-3.1-flash', prompt: 'Background persistence check [MOCK_STREAM_CHUNKS:8]' }),
+  body: JSON.stringify({ token: airTok, stream: true, action: 'send', model: 'sapphire-4-flux', prompt: 'Background persistence check [MOCK_STREAM_CHUNKS:8]' }),
   signal: bgDropAc.signal,
 });
 const bgReader = bgResp.body.getReader();
@@ -1097,7 +1143,7 @@ const stopAc = new AbortController();
 const stopResp = await fetch(`${API}/admin/ai`, {
   method: 'POST',
   headers: { 'Content-Type': 'text/plain' },
-  body: JSON.stringify({ token: airTok, stream: true, action: 'send', model: 'sapphire-3.1-flash', prompt: 'Explicit stop test [MOCK_STREAM_CHUNKS:14]' }),
+  body: JSON.stringify({ token: airTok, stream: true, action: 'send', model: 'sapphire-4-flux', prompt: 'Explicit stop test [MOCK_STREAM_CHUNKS:14]' }),
   signal: stopAc.signal,
 });
 const stReader = stopResp.body.getReader();
@@ -1144,24 +1190,26 @@ check('v4.81 Sapphire Code Manual perm: pauses for consent before committing, th
   && manApprove.ok && Array.isArray(manApprove.commits) && manApprove.commits.length >= 1,
   { manPause, manApprove });
 
-const ultraRes = await call('admin', 'ai', { token: tester, action: 'send', mode: 'code', env: 'cloud', repo: 'mockdev/frixion-demo', branch: 'main', perm: 'turbo', ultracode: true, prompt: 'Build multi-file module via ULTRACODE' });
-check('v4.81 ULTRACODE: launches multi-model swarm (Architect + Builders + Reviewer), merges & commits multiple files cleanly',
-  ultraRes.ok && Array.isArray(ultraRes.swarm) && ultraRes.swarm.length === 4 && ultraRes.swarm.every(w => w.status === 'done')
+const ultraRes = await call('admin', 'ai', { token: tester, action: 'send', model: 'sapphire-4-null', mode: 'code', env: 'cloud', repo: 'mockdev/frixion-demo', branch: 'main', perm: 'turbo', ultracode: true, prompt: 'Build multi-file module via ULTRACODE' });
+check('v4.81 ULTRACODE: launches same-model swarm (all 4 workers run Sapphire 4 Null), merges & commits multiple files cleanly',
+  ultraRes.ok && Array.isArray(ultraRes.swarm) && ultraRes.swarm.length === 4
+  && ultraRes.swarm.every(w => w.status === 'done' && w.modelId === 'sapphire-4-null' && w.modelName === 'Sapphire 4 Null')
   && Array.isArray(ultraRes.commits) && ultraRes.commits.some(c => c.path === 'src/swarm-feature.js') && ultraRes.commits.some(c => c.path === 'docs/SWARM.md')
   && Array.isArray(ultraRes.steps) && ultraRes.steps.every(s => s.status === 'done'),
   ultraRes);
 
 const ultraStudyStream = await callAiStream(tester, {
-  action: 'send', model: 'sapphire-4.6-ultra', effort: 'max', mode: 'code', env: 'cloud',
+  action: 'send', model: 'sapphire-4-flux', effort: 'max', mode: 'code', env: 'cloud',
   repo: 'mockdev/frixion-demo', branch: 'main', perm: 'auto', ultracode: true,
   prompt: 'This is frixion study it but do not make any changes',
 });
 const usStart = ultraStudyStream.events.find(x => x.ev === 'start');
 const usSwarm = [...ultraStudyStream.events].reverse().find(x => x.ev === 'swarm');
 const usDone = ultraStudyStream.events.find(x => x.ev === 'done');
-check('v4.81 ULTRACODE Streaming Read-Only Study: streams start/swarm/done cleanly with 0 commits & all 4 workers done',
+check('v4.81 ULTRACODE Streaming Read-Only Study: streams start/swarm/done cleanly with 0 commits & all 4 workers on Sapphire 4 Flux',
   ultraStudyStream.status === 200 && !!usStart && !!usSwarm && !!usDone && usDone.data.ok
-  && Array.isArray(usDone.data.swarm) && usDone.data.swarm.length === 4 && usDone.data.swarm.every(w => w.status === 'done')
+  && Array.isArray(usDone.data.swarm) && usDone.data.swarm.length === 4
+  && usDone.data.swarm.every(w => w.status === 'done' && w.modelId === 'sapphire-4-flux' && w.modelName === 'Sapphire 4 Flux')
   && (!usDone.data.commits || usDone.data.commits.length === 0)
   && usDone.data.reply && !/Error/i.test(usDone.data.reply),
   { status: ultraStudyStream.status, eventsCount: ultraStudyStream.events.length, done: usDone });

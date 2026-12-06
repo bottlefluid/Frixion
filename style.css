@@ -6514,6 +6514,7 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 }
 
 /* ============ SETTINGS > APPLICATIONS & SAPPHIRE CODE ============ */
+#applications-pane-body { display: flex; flex-direction: column; gap: 14px; }
 .apps-card {
   background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 14px;
   padding: 18px; display: flex; flex-direction: column; gap: 14px;

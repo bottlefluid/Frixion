@@ -1741,11 +1741,11 @@ const UPDATES = [
   { v: '4.81', date: '2026-12-03', title: 'SapphireAI, Sapphire Code & Applications',
     notes: [
       'Added fullscreen themed SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and live Chat / Code workspace switcher.',
-      'Sapphire Code lets you build in Cloud (SSH / GitHub repositories via Settings > Applications with All or Selected repo permissions) or Local PC folders (directly in Frixion Desktop or Chrome/Edge folder picker), with interactive clarifying questions, live SVG step checklists, and ULTRACODE multi-model parallel swarms.',
+      'Sapphire Code lets you build in Cloud (SSH / GitHub repositories via Settings > Applications with All or Selected repo permissions) or Local PC folders (directly in Frixion Desktop or Chrome/Edge folder picker), with interactive clarifying questions, live SVG step checklists, and ULTRACODE parallel swarms of your selected Sapphire model.',
       'Instant conversation creation & 24/7 background runs: chats save as soon as you hit Send and both Chat and Cloud Code sessions finish on the server even if you close Frixion.',
-      'Added Sapphire 2.8 Flash-Lite, Sapphire 3.1 Flash (default), Sapphire 4.6 Ultra (Frixion Premium), and legacy Premium models under More models — plus Effort presets (Low to Max), Manual / Auto / Turbo permission modes, live streaming replies with a Stop button, real-time token tracking, Frixion knowledge, and automatic conversation titles.',
+      'Powered by Puter (connect your free Puter account in Settings > Applications or inside SapphireAI) with 5 Sapphire models: Sapphire 4 Bolt, Sapphire 4 Flux (default), Sapphire 4 Core & Sapphire 4 Null (Frixion Premium), and Sapphire 3.8 Spark under More models — plus Effort presets (Low to Max), Manual / Auto / Turbo permission modes, live streaming replies with a Stop button, real-time token tracking, Frixion knowledge, and automatic conversation titles.',
       'Per-chat menu: Open in new window, Mark as unread (U), Pin (P), Rename (R), Archive (A), and Delete (D), synced automatically across devices.',
-      'Daily reset at midnight ET: standard accounts get 20,000 daily tokens, 5,000-character prompts, and 5 saved chats; Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, 25 saved chats, Sapphire 4.6 Ultra, and all legacy models.',
+      'Daily reset at midnight ET: standard accounts get 20,000 daily tokens, 5,000-character prompts, and 5 saved chats; Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, 25 saved chats, Sapphire 4 Null, Sapphire 4 Core, and Sapphire 3.8 Spark under More models.',
       'Fixed Gift Frixion Premium modal layering, removed the border ring around Sapphire icons, added Quick Open support, and added 3 new easter eggs (114 total).',
     ],
   },
@@ -15794,11 +15794,50 @@ $('open-owner-panel').onclick = () => { closeModal('settings-modal'); openAdminP
 if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
 if ($('open-sapphire-ai')) $('open-sapphire-ai').onclick = () => { closeModal('settings-modal'); if (typeof openSapphireAI === 'function') openSapphireAI(); };
 
+let puterAppsState = null;
 let ghAppsState = null;
 let ghAppsFilter = '';
 let ghAppsSelectedDraft = null;
 let ghAppsScopeDraft = null;
 let ghAppsOAuthWired = false;
+let frixionPuterLoadPromise = null;
+
+window.frixionLoadPuter = function frixionLoadPuter() {
+  if (window.puter && window.puter.auth) return Promise.resolve(window.puter);
+  if (frixionPuterLoadPromise) return frixionPuterLoadPromise;
+  frixionPuterLoadPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://js.puter.com/v2/';
+    s.async = true;
+    s.onload = () => {
+      if (window.puter && window.puter.auth) resolve(window.puter);
+      else { frixionPuterLoadPromise = null; reject(new Error('Puter SDK did not initialize.')); }
+    };
+    s.onerror = () => {
+      frixionPuterLoadPromise = null;
+      reject(new Error('Could not load Puter SDK. Check your connection or ad blocker.'));
+    };
+    document.head.appendChild(s);
+  });
+  return frixionPuterLoadPromise;
+};
+
+window.frixionConnectPuter = async function frixionConnectPuter({ forceSignIn = false } = {}) {
+  const puter = await window.frixionLoadPuter();
+  if (!puter || !puter.auth || typeof puter.auth.signIn !== 'function') {
+    throw new Error('Could not start Puter sign-in.');
+  }
+  let tok = !forceSignIn && typeof puter.authToken === 'string' ? puter.authToken.trim() : '';
+  if (!tok) {
+    const res = await puter.auth.signIn();
+    tok = String((res && res.token) || puter.authToken || '').trim();
+  }
+  if (!tok) throw new Error('Puter sign-in was cancelled.');
+  const saved = await orbsCall('ai', { action: 'puter_connect', puterToken: tok });
+  puterAppsState = saved;
+  if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(saved);
+  return saved;
+};
 
 async function renderApplicationsPane() {
   const box = $('applications-pane-body');
@@ -15819,7 +15858,12 @@ async function renderApplicationsPane() {
   }
   box.innerHTML = '<div class="apps-card"><div class="apps-sub">Loading connected applications...</div></div>';
   try {
-    ghAppsState = await orbsCall('github', { action: 'status' });
+    const [pRes, gRes] = await Promise.all([
+      orbsCall('ai', { action: 'puter_status' }).catch(() => ({ ok: true, connected: false, username: '' })),
+      orbsCall('github', { action: 'status' }),
+    ]);
+    puterAppsState = pRes;
+    ghAppsState = gRes;
     ghAppsScopeDraft = ghAppsState.scopeMode || 'all';
     ghAppsSelectedDraft = new Set(Array.isArray(ghAppsState.selectedRepos) ? ghAppsState.selectedRepos : []);
     drawApplicationsPane();
@@ -15831,9 +15875,49 @@ async function renderApplicationsPane() {
 function drawApplicationsPane() {
   const box = $('applications-pane-body');
   if (!box || !ghAppsState) return;
+  const pState = puterAppsState || { connected: false, username: '' };
+  const puterSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 19.5 7v10L12 21.5 4.5 17V7L12 2.5Z"/><path d="m12 12 7.5-5M12 12v9.5M12 12 4.5 7"/></svg>';
+  const puterHtml = `<div class="apps-card" id="apps-puter-card">
+    <div class="apps-head">
+      <div class="apps-brand">
+        <div class="apps-brand-ico">${puterSvg}</div>
+        <div><div class="apps-title">Puter</div><div class="apps-sub">Sign in with your free Puter account to power all SapphireAI models.</div></div>
+      </div>
+      <span class="apps-badge${pState.connected ? ' is-on' : ''}">${pState.connected ? 'Connected' : 'Not Connected'}</span>
+    </div>
+    ${pState.connected ? `
+      <div class="apps-gh-profile">
+        <div class="apps-brand-ico" style="width:32px;height:32px;border-radius:50%">${esc((pState.username || 'P')[0].toUpperCase())}</div>
+        <div style="min-width:0;flex:1">
+          <div class="apps-gh-name">Puter Account</div>
+          <div class="apps-gh-login">@${esc(pState.username || 'puter')} · Powering SapphireAI &amp; Sapphire Code</div>
+        </div>
+        <button type="button" class="btn-secondary slim" id="apps-puter-signin-btn">Switch Account</button>
+      </div>
+      <div class="apps-actions">
+        <button type="button" class="btn-primary slim" id="apps-puter-open-btn">Open SapphireAI</button>
+        <span style="flex:1"></span>
+        <button type="button" class="btn-danger slim" id="apps-puter-disconnect-btn">Disconnect</button>
+      </div>
+    ` : `
+      <div class="apps-actions">
+        <button type="button" class="btn-primary slim" id="apps-puter-signin-btn">Sign in with Puter</button>
+      </div>
+      <div class="apps-pat-box">
+        <label class="field" style="margin:0"><span style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px">Or paste a Puter Auth Token</span></label>
+        <div class="apps-pat-row">
+          <input type="password" id="apps-puter-tok-inp" class="fld-input" placeholder="Paste Puter auth token..." autocomplete="off">
+          <button type="button" class="btn-primary slim" id="apps-puter-tok-btn">Connect Puter</button>
+        </div>
+        <div class="apps-sub"><a href="https://puter.com/dashboard" target="_blank" rel="noopener">Get a Puter auth token</a> (each user uses their own free monthly Puter allowance).</div>
+      </div>
+    `}
+  </div>`;
+
   const ghSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>';
+  let ghHtml = '';
   if (!ghAppsState.connected) {
-    box.innerHTML = `<div class="apps-card">
+    ghHtml = `<div class="apps-card" id="apps-github-card">
       <div class="apps-head">
         <div class="apps-brand">
           <div class="apps-brand-ico">${ghSvg}</div>
@@ -15851,6 +15935,114 @@ function drawApplicationsPane() {
         <div class="apps-sub"><a href="https://github.com/settings/tokens/new?scopes=repo,read:user&description=Frixion%20Sapphire%20Code" target="_blank" rel="noopener">Create a GitHub token</a> (stored server-side only; never shared with other users).</div>
       </div>
     </div>`;
+  } else {
+    const repos = Array.isArray(ghAppsState.repos) ? ghAppsState.repos : [];
+    const q = ghAppsFilter.trim().toLowerCase();
+    const filteredRepos = repos.filter(r => !q || r.fullName.toLowerCase().includes(q));
+    ghHtml = `<div class="apps-card" id="apps-github-card">
+      <div class="apps-head">
+        <div class="apps-brand">
+          <div class="apps-brand-ico">${ghSvg}</div>
+          <div><div class="apps-title">GitHub</div><div class="apps-sub">Choose which repositories Sapphire Code can read and commit to.</div></div>
+        </div>
+        <span class="apps-badge is-on">Connected</span>
+      </div>
+      <div class="apps-gh-profile">
+        <img src="${esc(ghAppsState.avatarUrl || 'default-avatar.png')}" alt="">
+        <div style="min-width:0;flex:1">
+          <div class="apps-gh-name">${esc(ghAppsState.name || ghAppsState.login)}</div>
+          <div class="apps-gh-login">@${esc(ghAppsState.login)} · ${ghAppsState.scopeMode === 'selected' ? `${ghAppsSelectedDraft.size} selected repo(s)` : `All repositories (${repos.length})`}</div>
+        </div>
+        <button type="button" class="btn-secondary slim" id="apps-gh-refresh-btn">Refresh</button>
+      </div>
+      <div class="apps-scope-tabs">
+        <button type="button" class="apps-scope-opt${ghAppsScopeDraft === 'all' ? ' active' : ''}" data-scope="all">
+          <strong>All repositories</strong>
+          <span>Access every repository linked to @${esc(ghAppsState.login)}</span>
+        </button>
+        <button type="button" class="apps-scope-opt${ghAppsScopeDraft === 'selected' ? ' active' : ''}" data-scope="selected">
+          <strong>Only selected repositories</strong>
+          <span>Restrict Sapphire Code to the repos checked below</span>
+        </button>
+      </div>
+      <div class="apps-repo-wrap${ghAppsScopeDraft === 'selected' ? '' : ' hidden'}" id="apps-repo-wrap">
+        <div class="apps-repo-tools">
+          <input type="text" id="apps-repo-search" class="fld-input" value="${esc(ghAppsFilter)}" placeholder="Search repositories...">
+          <button type="button" class="btn-secondary slim" id="apps-repo-all-btn">Select All</button>
+          <button type="button" class="btn-secondary slim" id="apps-repo-none-btn">Clear</button>
+        </div>
+        <div class="apps-repo-list" id="apps-repo-list">
+          ${filteredRepos.length ? filteredRepos.map(r => `<label class="apps-repo-row">
+            <span class="apps-repo-row-l"><input type="checkbox" class="apps-repo-chk" value="${esc(r.fullName)}" ${ghAppsSelectedDraft.has(r.fullName) ? 'checked' : ''}><span>${esc(r.fullName)}</span></span>
+            <span class="apps-repo-priv">${r.private ? 'Private' : 'Public'}</span>
+          </label>`).join('') : '<div class="apps-sub" style="padding:10px">No matching repositories.</div>'}
+        </div>
+      </div>
+      <div class="apps-actions">
+        <button type="button" class="btn-primary slim" id="apps-gh-save-btn">Save Repository Access</button>
+        <button type="button" class="btn-secondary slim" id="apps-gh-code-btn">Open Sapphire Code</button>
+        <span style="flex:1"></span>
+        <button type="button" class="btn-danger slim" id="apps-gh-disconnect-btn">Disconnect</button>
+      </div>
+    </div>`;
+  }
+
+  box.innerHTML = puterHtml + ghHtml;
+
+  if ($('apps-puter-signin-btn')) {
+    $('apps-puter-signin-btn').onclick = async () => {
+      $('apps-puter-signin-btn').disabled = true;
+      try {
+        await window.frixionConnectPuter({ forceSignIn: true });
+        toast(puterAppsState && puterAppsState.username ? `Connected Puter as @${puterAppsState.username}!` : 'Puter connected!');
+        drawApplicationsPane();
+      } catch (err) {
+        toast((err && err.message) || 'Could not sign in with Puter.', 'error');
+      } finally {
+        if ($('apps-puter-signin-btn')) $('apps-puter-signin-btn').disabled = false;
+      }
+    };
+  }
+  if ($('apps-puter-tok-btn')) {
+    $('apps-puter-tok-btn').onclick = async () => {
+      const tok = ($('apps-puter-tok-inp').value || '').trim();
+      if (!tok) { toast('Paste your Puter auth token first.', 'error'); return; }
+      $('apps-puter-tok-btn').disabled = true;
+      try {
+        puterAppsState = await orbsCall('ai', { action: 'puter_connect', puterToken: tok });
+        if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(puterAppsState);
+        toast(`Connected Puter as @${puterAppsState.username || 'puter'}!`);
+        drawApplicationsPane();
+      } catch (err) {
+        toast((err && err.message) || 'Could not verify Puter token.', 'error');
+      } finally {
+        if ($('apps-puter-tok-btn')) $('apps-puter-tok-btn').disabled = false;
+      }
+    };
+  }
+  if ($('apps-puter-open-btn')) {
+    $('apps-puter-open-btn').onclick = () => {
+      closeModal('settings-modal');
+      if (typeof openSapphireAI === 'function') openSapphireAI();
+    };
+  }
+  if ($('apps-puter-disconnect-btn')) {
+    $('apps-puter-disconnect-btn').onclick = async () => {
+      try {
+        if (window.puter && window.puter.auth && typeof window.puter.auth.signOut === 'function') {
+          await window.puter.auth.signOut().catch(() => {});
+        }
+        puterAppsState = await orbsCall('ai', { action: 'puter_disconnect' });
+        if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(puterAppsState);
+        toast('Puter disconnected.');
+        drawApplicationsPane();
+      } catch (err) {
+        toast((err && err.message) || 'Could not disconnect Puter.', 'error');
+      }
+    };
+  }
+
+  if (!ghAppsState.connected) {
     if ($('apps-gh-oauth-btn')) {
       $('apps-gh-oauth-btn').onclick = async () => {
         try {
@@ -15880,55 +16072,6 @@ function drawApplicationsPane() {
   }
 
   const repos = Array.isArray(ghAppsState.repos) ? ghAppsState.repos : [];
-  const q = ghAppsFilter.trim().toLowerCase();
-  const filteredRepos = repos.filter(r => !q || r.fullName.toLowerCase().includes(q));
-  box.innerHTML = `<div class="apps-card">
-    <div class="apps-head">
-      <div class="apps-brand">
-        <div class="apps-brand-ico">${ghSvg}</div>
-        <div><div class="apps-title">GitHub</div><div class="apps-sub">Choose which repositories Sapphire Code can read and commit to.</div></div>
-      </div>
-      <span class="apps-badge is-on">Connected</span>
-    </div>
-    <div class="apps-gh-profile">
-      <img src="${esc(ghAppsState.avatarUrl || 'default-avatar.png')}" alt="">
-      <div style="min-width:0;flex:1">
-        <div class="apps-gh-name">${esc(ghAppsState.name || ghAppsState.login)}</div>
-        <div class="apps-gh-login">@${esc(ghAppsState.login)} · ${ghAppsState.scopeMode === 'selected' ? `${ghAppsSelectedDraft.size} selected repo(s)` : `All repositories (${repos.length})`}</div>
-      </div>
-      <button type="button" class="btn-secondary slim" id="apps-gh-refresh-btn">Refresh</button>
-    </div>
-    <div class="apps-scope-tabs">
-      <button type="button" class="apps-scope-opt${ghAppsScopeDraft === 'all' ? ' active' : ''}" data-scope="all">
-        <strong>All repositories</strong>
-        <span>Access every repository linked to @${esc(ghAppsState.login)}</span>
-      </button>
-      <button type="button" class="apps-scope-opt${ghAppsScopeDraft === 'selected' ? ' active' : ''}" data-scope="selected">
-        <strong>Only selected repositories</strong>
-        <span>Restrict Sapphire Code to the repos checked below</span>
-      </button>
-    </div>
-    <div class="apps-repo-wrap${ghAppsScopeDraft === 'selected' ? '' : ' hidden'}" id="apps-repo-wrap">
-      <div class="apps-repo-tools">
-        <input type="text" id="apps-repo-search" class="fld-input" value="${esc(ghAppsFilter)}" placeholder="Search repositories...">
-        <button type="button" class="btn-secondary slim" id="apps-repo-all-btn">Select All</button>
-        <button type="button" class="btn-secondary slim" id="apps-repo-none-btn">Clear</button>
-      </div>
-      <div class="apps-repo-list" id="apps-repo-list">
-        ${filteredRepos.length ? filteredRepos.map(r => `<label class="apps-repo-row">
-          <span class="apps-repo-row-l"><input type="checkbox" class="apps-repo-chk" value="${esc(r.fullName)}" ${ghAppsSelectedDraft.has(r.fullName) ? 'checked' : ''}><span>${esc(r.fullName)}</span></span>
-          <span class="apps-repo-priv">${r.private ? 'Private' : 'Public'}</span>
-        </label>`).join('') : '<div class="apps-sub" style="padding:10px">No matching repositories.</div>'}
-      </div>
-    </div>
-    <div class="apps-actions">
-      <button type="button" class="btn-primary slim" id="apps-gh-save-btn">Save Repository Access</button>
-      <button type="button" class="btn-secondary slim" id="apps-gh-code-btn">Open Sapphire Code</button>
-      <span style="flex:1"></span>
-      <button type="button" class="btn-danger slim" id="apps-gh-disconnect-btn">Disconnect</button>
-    </div>
-  </div>`;
-
   box.querySelectorAll('.apps-scope-opt').forEach(btn => {
     btn.onclick = () => {
       ghAppsScopeDraft = btn.dataset.scope === 'selected' ? 'selected' : 'all';

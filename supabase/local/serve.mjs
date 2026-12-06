@@ -405,6 +405,7 @@ const ENVS = {
   admin: { ...SB, FIRESTORE_URL: 'http://127.0.0.1:8080/v1/projects/liquidalt/databases/(default)/documents', FIRESTORE_BEARER: 'owner',
     AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1',
     AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2',
+    PUTER_API_URL: `http://127.0.0.1:${PORT_AI_MOCK}`,
     GITHUB_API_URL: `http://127.0.0.1:${PORT_GH_MOCK}` },
   push: { ...SB },
   discord: { ...SB, DISCORD_BOT_TOKEN: DISCORD_TOKEN, DISCORD_API: `http://127.0.0.1:${PORT_DISCORD}/api/v10` },
@@ -467,10 +468,19 @@ const vapid = await crypto.webcrypto.subtle.generateKey({ name: 'ECDSA', namedCu
 ENVS.push.VAPID_PRIVATE_KEY = JSON.stringify(await crypto.webcrypto.subtle.exportKey('jwk', vapid.privateKey));
 startFakeDiscord(PORT_DISCORD);
 http.createServer(async (req, res) => {
-  if (req.method !== 'POST' || !req.url.startsWith('/v1/chat/completions')) return reply(res, 404, { error: 'not found' });
-  const body = JSON.parse((await readBody(req)) || '{}');
+  const u = new URL(req.url, 'http://127.0.0.1');
   const authHdr = String(req.headers.authorization || '');
-  const key = authHdr.startsWith('Bearer ') ? authHdr.slice(7) : '';
+  const key = authHdr.startsWith('Bearer ') ? authHdr.slice(7).trim() : '';
+  if (req.method === 'GET' && u.pathname === '/whoami') {
+    if (!key || key === 'bad-puter-token' || key.length < 8) {
+      return reply(res, 401, { error: 'Authentication failed', message: 'Authentication failed', code: 'token_auth_failed' });
+    }
+    return reply(res, 200, { username: 'mockputer', uuid: 'puter-uuid-1' });
+  }
+  if (req.method !== 'POST' || (u.pathname !== '/v1/chat/completions' && u.pathname !== '/puterai/openai/v1/chat/completions')) {
+    return reply(res, 404, { error: 'not found' });
+  }
+  const body = JSON.parse((await readBody(req)) || '{}');
   const msgs = Array.isArray(body.messages) ? body.messages : [];
   const sysMsg = msgs.find(m => m && m.role === 'system');
   const sysTxt = String((sysMsg && sysMsg.content) || '');
@@ -481,6 +491,12 @@ http.createServer(async (req, res) => {
   if (slowM) {
     await new Promise(r => setTimeout(r, Math.min(8000, Math.max(50, Number(slowM[1])))));
   }
+  if (/\[MOCK_PUTER_401\]/.test(prompt)) {
+    return reply(res, 401, { error: { message: 'Authentication failed', code: 'token_auth_failed' } });
+  }
+  if (/\[MOCK_PUTER_402\]/.test(prompt)) {
+    return reply(res, 402, { error: { message: 'Insufficient funds', code: 'insufficient_funds' } });
+  }
   if (/\[MOCK_429_KEY1\]/.test(prompt) && key === 'mock-key-1') {
     return reply(res, 429, { error: { message: 'Mock rate limit on mock-key-1' } });
   }
@@ -489,8 +505,10 @@ http.createServer(async (req, res) => {
   const totalTokens = tokM ? Math.max(1, Number(tokM[1])) : Math.max(32, Math.ceil((prompt.length + 140) / 4));
   const cleanPrompt = prompt.replace(/\[MOCK_[^\]]+\]/g, '').trim();
   let baseReply;
-  if (/\[MOCK_CHECK_FRX\]/.test(prompt)) {
-    const okFrx = /Frixion Bank/.test(sysTxt) && /Orbs/.test(sysTxt) && /SapphireAI/.test(sysTxt) && /MiniMax/i.test(sysTxt);
+  if (/\[MOCK_ECHO_MODEL\]/.test(prompt)) {
+    baseReply = `MODEL:${body.model || ''} PATH:${u.pathname}`;
+  } else if (/\[MOCK_CHECK_FRX\]/.test(prompt)) {
+    const okFrx = /Frixion Bank/.test(sysTxt) && /Orbs/.test(sysTxt) && /SapphireAI/.test(sysTxt) && /Sapphire 4 Null/.test(sysTxt) && /Claude/i.test(sysTxt);
     baseReply = okFrx ? 'FRX_KNOWLEDGE_OK' : 'FRX_KNOWLEDGE_MISSING';
   } else if (/Sapphire Code mode/i.test(sysTxt)) {
     const isArch = /Swarm Role:.*"Architect"/i.test(sysTxt);
