@@ -1081,6 +1081,36 @@ check('v4.81 Puter auth lifecycle: invalid rejected (401), connect verifies & hi
   && discPuter.ok && discPuter.connected === false,
   { badPuterConn, okPuterConn, forceNoTok, forceWithTok, force402, force401, discPuter });
 
+// 7c. Puter browser-handoff lifecycle (for Frixion Desktop external browser sign-in)
+const hStart = await call('admin', 'ai', { token: tester, action: 'puter_handoff_start' });
+const hPollPending = hStart.code ? await call('admin', 'ai', { token: tester, action: 'puter_handoff_poll', code: hStart.code }) : {};
+const hPollOther = hStart.code ? await call('admin', 'ai', { token: airTok, action: 'puter_handoff_poll', code: hStart.code }) : {};
+const hCompleteBadTok = hStart.code ? await call('admin', 'ai', { action: 'puter_handoff_complete', code: hStart.code, puterToken: 'bad-puter-token' }) : {};
+const hPollStillPending = hStart.code ? await call('admin', 'ai', { token: tester, action: 'puter_handoff_poll', code: hStart.code }) : {};
+const hCompleteOk = hStart.code ? await call('admin', 'ai', { action: 'puter_handoff_complete', code: hStart.code, puterToken: 'puter_mock_valid_tok_123' }) : {};
+const hCompleteReplay = hStart.code ? await call('admin', 'ai', { action: 'puter_handoff_complete', code: hStart.code, puterToken: 'puter_mock_valid_tok_123' }) : {};
+const hPollDone = hStart.code ? await call('admin', 'ai', { token: tester, action: 'puter_handoff_poll', code: hStart.code }) : {};
+const hPollAfterCleanup = hStart.code ? await call('admin', 'ai', { token: tester, action: 'puter_handoff_poll', code: hStart.code }) : {};
+const hStatusLinked = await call('admin', 'ai', { token: tester, action: 'puter_status' });
+const hStartCancel = await call('admin', 'ai', { token: tester, action: 'puter_handoff_start' });
+const hCancel = hStartCancel.code ? await call('admin', 'ai', { token: tester, action: 'puter_handoff_cancel', code: hStartCancel.code }) : {};
+const hCompleteCancelled = hStartCancel.code ? await call('admin', 'ai', { action: 'puter_handoff_complete', code: hStartCancel.code, puterToken: 'puter_mock_valid_tok_123' }) : {};
+await call('admin', 'ai', { token: tester, action: 'puter_disconnect' });
+check('v4.81 Puter browser handoff: start -> pending -> cross-user blocked (403) -> invalid token rejected -> unauthenticated complete saves token cleanly -> replay 410 -> poll returns & cleans up -> cancel invalidates',
+  hStart.ok && typeof hStart.code === 'string' && /^[a-f0-9]{64}$/i.test(hStart.code) && Number(hStart.expiresAt) > Date.now()
+  && hPollPending.ok && hPollPending.status === 'pending' && !hPollPending.connected
+  && hPollOther.status === 403
+  && hCompleteBadTok.status === 401
+  && hPollStillPending.ok && hPollStillPending.status === 'pending'
+  && hCompleteOk.ok && hCompleteOk.connected === true && hCompleteOk.username === 'mockputer'
+  && !JSON.stringify(hCompleteOk).includes('puter_mock_valid_tok_123') && !JSON.stringify(hCompleteOk).includes('Tester')
+  && hCompleteReplay.status === 410
+  && hPollDone.ok && hPollDone.status === 'done' && hPollDone.connected === true && hPollDone.username === 'mockputer'
+  && hPollAfterCleanup.ok && hPollAfterCleanup.status === 'expired'
+  && hStatusLinked.ok && hStatusLinked.connected === true && hStatusLinked.username === 'mockputer'
+  && hCancel.ok && hCancel.cancelled === true && hCompleteCancelled.status === 410,
+  { hStart, hPollPending, hPollOther, hCompleteBadTok, hCompleteOk, hCompleteReplay, hPollDone, hPollAfterCleanup, hStatusLinked, hCancel, hCompleteCancelled });
+
 // 8. v4.81 Final Batch: GitHub Applications linking + repo scoping, Instant Chat Creation, 24/7 Background Runs, Stop vs Disconnect, Code Ask-Question, Manual Approval & ULTRACODE Swarm
 const badGh = await call('admin', 'github', { token: tester, action: 'connect_pat', pat: 'bad-token' });
 check('v4.81 Applications: rejects invalid GitHub PAT cleanly', badGh.status === 401, badGh);

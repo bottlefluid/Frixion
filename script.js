@@ -15801,6 +15801,48 @@ let ghAppsSelectedDraft = null;
 let ghAppsScopeDraft = null;
 let ghAppsOAuthWired = false;
 let frixionPuterLoadPromise = null;
+let puterHandoffActive = null;
+
+function frixionFormatPuterErr(err, fallback) {
+  if (!err) return fallback || 'Could not sign in with Puter.';
+  if (typeof err === 'string') return err;
+  const msg = err.message || err.msg || err.error_description || (typeof err.error === 'string' ? err.error : '');
+  return msg ? String(msg) : (fallback || 'Could not sign in with Puter.');
+}
+
+window.frixionPuterPending = function frixionPuterPending() {
+  if (!puterHandoffActive || puterHandoffActive.cancelled || puterHandoffActive.done) return null;
+  return { url: puterHandoffActive.url };
+};
+
+window.frixionReopenPuterConnect = function frixionReopenPuterConnect() {
+  const cur = puterHandoffActive;
+  if (!cur || cur.cancelled || cur.done || !cur.url) return false;
+  window.open(cur.url, '_blank');
+  return true;
+};
+
+function frixionStopPuterHandoff(reasonMsg, { cancelled = true } = {}) {
+  const cur = puterHandoffActive;
+  if (!cur) return;
+  puterHandoffActive = null;
+  cur.cancelled = !!cancelled;
+  cur.done = true;
+  if (cur.timer) { clearTimeout(cur.timer); cur.timer = null; }
+  if (cancelled && cur.code && typeof orbsCall === 'function' && myUid) {
+    orbsCall('ai', { action: 'puter_handoff_cancel', code: cur.code }).catch(() => {});
+  }
+  if (typeof window.sapphireAiPuterPendingChanged === 'function') window.sapphireAiPuterPendingChanged(false, '');
+  if ($('apps-puter-card')) drawApplicationsPane();
+  if (cur.reject) {
+    const err = Object.assign(new Error(reasonMsg || 'Puter sign-in was cancelled.'), { cancelled: !!cancelled });
+    cur.reject(err);
+  }
+}
+
+window.frixionCancelPuterConnect = function frixionCancelPuterConnect() {
+  frixionStopPuterHandoff('Puter sign-in was cancelled.', { cancelled: true });
+};
 
 window.frixionLoadPuter = function frixionLoadPuter() {
   if (window.puter && window.puter.auth) return Promise.resolve(window.puter);
@@ -15822,17 +15864,101 @@ window.frixionLoadPuter = function frixionLoadPuter() {
   return frixionPuterLoadPromise;
 };
 
+async function frixionConnectPuterViaBrowser({ forceSignIn = false } = {}) {
+  frixionStopPuterHandoff('Started a new Puter sign-in attempt.', { cancelled: true });
+  const startRes = await orbsCall('ai', { action: 'puter_handoff_start' });
+  const code = startRes && startRes.code ? String(startRes.code).trim() : '';
+  if (!code) throw new Error('Could not start Puter sign-in.');
+  const origin = /^https?:/i.test(location.origin) ? location.origin : 'https://frixionbeta.pages.dev';
+  const url = `${origin}/puter-connect.html#code=${encodeURIComponent(code)}${forceSignIn ? '&switch=1' : ''}`;
+  window.open(url, '_blank');
+
+  return new Promise((resolve, reject) => {
+    const sessionObj = {
+      code,
+      url,
+      expiresAt: Number(startRes.expiresAt) || (Date.now() + 10 * 60 * 1000),
+      timer: null,
+      cancelled: false,
+      done: false,
+      resolve,
+      reject,
+    };
+    puterHandoffActive = sessionObj;
+    if (typeof window.sapphireAiPuterPendingChanged === 'function') window.sapphireAiPuterPendingChanged(true, url);
+    if ($('apps-puter-card')) drawApplicationsPane();
+    toast('Finish signing in to Puter in your browser…');
+
+    const scheduleNext = () => {
+      if (sessionObj.cancelled || sessionObj.done || puterHandoffActive !== sessionObj) return;
+      sessionObj.timer = setTimeout(tick, 1500);
+    };
+
+    const tick = async () => {
+      if (sessionObj.cancelled || sessionObj.done || puterHandoffActive !== sessionObj) return;
+      if (!myUid) {
+        frixionStopPuterHandoff('Signed out before completing Puter sign-in.', { cancelled: true });
+        return;
+      }
+      if (Date.now() > sessionObj.expiresAt + 5000) {
+        frixionStopPuterHandoff('Puter sign-in timed out. Try again.', { cancelled: false });
+        return;
+      }
+      try {
+        const pollRes = await orbsCall('ai', { action: 'puter_handoff_poll', code });
+        if (sessionObj.cancelled || sessionObj.done || puterHandoffActive !== sessionObj) return;
+        if (pollRes && pollRes.status === 'done' && pollRes.connected) {
+          sessionObj.done = true;
+          puterHandoffActive = null;
+          if (typeof window.sapphireAiPuterPendingChanged === 'function') window.sapphireAiPuterPendingChanged(false, '');
+          const saved = { ok: true, connected: true, username: pollRes.username || '' };
+          puterAppsState = saved;
+          if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(saved);
+          if ($('apps-puter-card')) drawApplicationsPane();
+          resolve(saved);
+          return;
+        }
+        if (pollRes && pollRes.status === 'expired') {
+          frixionStopPuterHandoff('Puter sign-in link expired. Try again.', { cancelled: false });
+          return;
+        }
+      } catch (err) {
+        if (sessionObj.cancelled || sessionObj.done || puterHandoffActive !== sessionObj) return;
+        if (err && (err.status === 401 || err.status === 403 || err.status === 404)) {
+          frixionStopPuterHandoff(frixionFormatPuterErr(err, 'Could not complete Puter sign-in.'), { cancelled: false });
+          return;
+        }
+      }
+      scheduleNext();
+    };
+
+    scheduleNext();
+  });
+}
+
 window.frixionConnectPuter = async function frixionConnectPuter({ forceSignIn = false } = {}) {
-  const puter = await window.frixionLoadPuter();
+  if (window.frixionDesktop && window.frixionDesktop.isDesktop) {
+    return frixionConnectPuterViaBrowser({ forceSignIn });
+  }
+  const puter = (window.puter && window.puter.auth && typeof window.puter.auth.signIn === 'function')
+    ? window.puter
+    : await window.frixionLoadPuter();
   if (!puter || !puter.auth || typeof puter.auth.signIn !== 'function') {
     throw new Error('Could not start Puter sign-in.');
   }
   let tok = !forceSignIn && typeof puter.authToken === 'string' ? puter.authToken.trim() : '';
   if (!tok) {
-    const res = await puter.auth.signIn();
+    let res;
+    try {
+      res = await puter.auth.signIn();
+    } catch (err) {
+      const code = err && err.error ? String(err.error) : '';
+      const msg = frixionFormatPuterErr(err, 'Could not sign in with Puter.');
+      throw Object.assign(new Error(msg), { cancelled: code === 'auth_window_closed' || /closed by the user/i.test(msg), code });
+    }
     tok = String((res && res.token) || puter.authToken || '').trim();
   }
-  if (!tok) throw new Error('Puter sign-in was cancelled.');
+  if (!tok) throw Object.assign(new Error('Puter sign-in was cancelled.'), { cancelled: true });
   const saved = await orbsCall('ai', { action: 'puter_connect', puterToken: tok });
   puterAppsState = saved;
   if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(saved);
@@ -15842,6 +15968,9 @@ window.frixionConnectPuter = async function frixionConnectPuter({ forceSignIn = 
 async function renderApplicationsPane() {
   const box = $('applications-pane-body');
   if (!box) return;
+  if (!(window.frixionDesktop && window.frixionDesktop.isDesktop)) {
+    window.frixionLoadPuter().catch(() => {});
+  }
   if (!ghAppsOAuthWired) {
     ghAppsOAuthWired = true;
     window.addEventListener('message', ev => {
@@ -15876,6 +16005,16 @@ function drawApplicationsPane() {
   const box = $('applications-pane-body');
   if (!box || !ghAppsState) return;
   const pState = puterAppsState || { connected: false, username: '' };
+  const pPending = typeof window.frixionPuterPending === 'function' ? window.frixionPuterPending() : null;
+  const puterPendingHtml = pPending ? `
+    <div class="apps-gh-profile" id="apps-puter-pending-box">
+      <div style="min-width:0;flex:1">
+        <div class="apps-gh-name">Finish signing in to Puter in your browser…</div>
+        <div class="apps-gh-login">Complete Puter sign-in in the browser tab that opened, and Frixion will connect automatically.</div>
+      </div>
+      <button type="button" class="btn-primary slim" id="apps-puter-reopen-btn">Open Browser</button>
+      <button type="button" class="btn-secondary slim" id="apps-puter-cancel-btn">Cancel</button>
+    </div>` : '';
   const puterSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 19.5 7v10L12 21.5 4.5 17V7L12 2.5Z"/><path d="m12 12 7.5-5M12 12v9.5M12 12 4.5 7"/></svg>';
   const puterHtml = `<div class="apps-card" id="apps-puter-card">
     <div class="apps-head">
@@ -15885,6 +16024,7 @@ function drawApplicationsPane() {
       </div>
       <span class="apps-badge${pState.connected ? ' is-on' : ''}">${pState.connected ? 'Connected' : 'Not Connected'}</span>
     </div>
+    ${puterPendingHtml}
     ${pState.connected ? `
       <div class="apps-gh-profile">
         <div class="apps-brand-ico" style="width:32px;height:32px;border-radius:50%">${esc((pState.username || 'P')[0].toUpperCase())}</div>
@@ -15989,6 +16129,17 @@ function drawApplicationsPane() {
 
   box.innerHTML = puterHtml + ghHtml;
 
+  if ($('apps-puter-reopen-btn')) {
+    $('apps-puter-reopen-btn').onclick = () => {
+      if (typeof window.frixionReopenPuterConnect === 'function') window.frixionReopenPuterConnect();
+    };
+  }
+  if ($('apps-puter-cancel-btn')) {
+    $('apps-puter-cancel-btn').onclick = () => {
+      if (typeof window.frixionCancelPuterConnect === 'function') window.frixionCancelPuterConnect();
+    };
+  }
+
   if ($('apps-puter-signin-btn')) {
     $('apps-puter-signin-btn').onclick = async () => {
       $('apps-puter-signin-btn').disabled = true;
@@ -15997,7 +16148,9 @@ function drawApplicationsPane() {
         toast(puterAppsState && puterAppsState.username ? `Connected Puter as @${puterAppsState.username}!` : 'Puter connected!');
         drawApplicationsPane();
       } catch (err) {
-        toast((err && err.message) || 'Could not sign in with Puter.', 'error');
+        if (!(err && err.cancelled)) {
+          toast(frixionFormatPuterErr(err, 'Could not sign in with Puter.'), 'error');
+        }
       } finally {
         if ($('apps-puter-signin-btn')) $('apps-puter-signin-btn').disabled = false;
       }

@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Connect Puter — Frixion</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%235865f2'/%3E%3Cpath d='M8 8h9a1 1 0 0 1 1 1v5.2a1 1 0 0 1-1 1h-4.6L9.8 18v-2.8H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='white'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #1e1f22;
+    --card: #2b2d31;
+    --surface: #1e1f22;
+    --border: rgba(255, 255, 255, 0.09);
+    --text: #f2f3f5;
+    --muted: #b5bac1;
+    --accent: #5865f2;
+    --accent-hover: #4752c4;
+    --green: #23a55a;
+    --green-soft: rgba(35, 165, 90, 0.16);
+    --red: #f23f43;
+    --red-soft: rgba(242, 63, 67, 0.14);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .pc-card {
+    width: 100%;
+    max-width: 440px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 26px 24px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .pc-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .pc-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .pc-title { font-size: 18px; font-weight: 700; line-height: 1.25; }
+  .pc-sub { font-size: 13.5px; color: var(--muted); line-height: 1.45; margin: 0; }
+  .pc-status {
+    padding: 12px 14px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    line-height: 1.45;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .pc-status.is-ok {
+    background: var(--green-soft);
+    border-color: rgba(35, 165, 90, 0.4);
+    color: #b7f5cf;
+  }
+  .pc-status.is-err {
+    background: var(--red-soft);
+    border-color: rgba(242, 63, 67, 0.4);
+    color: #ffd3d4;
+  }
+  .pc-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .pc-btn {
+    width: 100%;
+    height: 42px;
+    padding: 0 16px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: filter .14s ease, background .14s ease;
+  }
+  .pc-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .pc-btn-primary { background: var(--accent); color: #fff; }
+  .pc-btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .pc-btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
+  .pc-btn-secondary:hover:not(:disabled) { filter: brightness(1.12); }
+  details.pc-manual {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  details.pc-manual summary { cursor: pointer; user-select: none; color: var(--muted); font-weight: 600; }
+  .pc-row { display: flex; gap: 8px; margin-top: 10px; }
+  .pc-inp {
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+  }
+  .pc-inp:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .hidden { display: none !important; }
+  a { color: #8ea1ff; }
+</style>
+</head>
+<body>
+  <main class="pc-card" role="main">
+    <div class="pc-brand">
+      <div class="pc-logo" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-9.2L7 20.5V17H4A1.5 1.5 0 0 1 2.5 15.5v-9A1.5 1.5 0 0 1 4 5z" fill="#fff"/></svg>
+      </div>
+      <div>
+        <div class="pc-title">Connect Puter to Frixion</div>
+        <div class="pc-sub">Powers SapphireAI &amp; Sapphire Code with your free Puter account</div>
+      </div>
+    </div>
+
+    <div class="pc-status hidden" id="pc-status"></div>
+
+    <div class="pc-actions" id="pc-actions">
+      <button type="button" class="pc-btn pc-btn-primary hidden" id="pc-existing-btn">Connect Existing Puter Account</button>
+      <button type="button" class="pc-btn pc-btn-primary" id="pc-signin-btn" disabled>Loading Puter...</button>
+      <button type="button" class="pc-btn pc-btn-secondary hidden" id="pc-close-btn">Close This Tab</button>
+      <a href="/" class="pc-btn pc-btn-secondary hidden" id="pc-home-link">Back to Frixion</a>
+    </div>
+
+    <details class="pc-manual" id="pc-manual-box">
+      <summary>Or paste a Puter Auth Token manually</summary>
+      <div class="pc-row">
+        <input type="password" class="pc-inp" id="pc-tok-inp" placeholder="Paste Puter auth token..." autocomplete="off">
+        <button type="button" class="pc-btn pc-btn-primary" id="pc-tok-btn" style="width:auto;height:38px">Connect</button>
+      </div>
+      <p class="pc-sub" style="margin-top:8px;font-size:12px">You can copy your token from <a href="https://puter.com/dashboard" target="_blank" rel="noopener">puter.com/dashboard</a>.</p>
+    </details>
+  </main>
+
+  <script>
+  (() => {
+    const ADMIN_API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+      ? 'http://127.0.0.1:8788/api/admin'
+      : 'https://frixionbeta.pages.dev/api/admin';
+    const hashParams = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    const searchParams = new URLSearchParams(location.search || '');
+    const code = (hashParams.get('code') || searchParams.get('code') || '').trim();
+    const forceSwitch = (hashParams.get('switch') || searchParams.get('switch') || '') === '1';
+    if (location.hash || location.search) {
+      try { history.replaceState(null, '', location.pathname); } catch (_) {}
+    }
+
+    const statusEl = document.getElementById('pc-status');
+    const existingBtn = document.getElementById('pc-existing-btn');
+    const signinBtn = document.getElementById('pc-signin-btn');
+    const closeBtn = document.getElementById('pc-close-btn');
+    const homeLink = document.getElementById('pc-home-link');
+    const manualBox = document.getElementById('pc-manual-box');
+    const tokInp = document.getElementById('pc-tok-inp');
+    const tokBtn = document.getElementById('pc-tok-btn');
+
+    let busy = false;
+
+    function formatErr(err, fallback) {
+      if (!err) return fallback || 'Something went wrong.';
+      if (typeof err === 'string') return err;
+      return String(err.message || err.msg || err.error_description || (typeof err.error === 'string' ? err.error : '') || fallback || 'Something went wrong.');
+    }
+
+    function setStatus(kind, msg) {
+      statusEl.className = 'pc-status' + (kind === 'ok' ? ' is-ok' : kind === 'err' ? ' is-err' : '');
+      statusEl.textContent = msg;
+      statusEl.classList.remove('hidden');
+    }
+
+    function clearStatus() {
+      statusEl.className = 'pc-status hidden';
+      statusEl.textContent = '';
+    }
+
+    function setBusy(on, label) {
+      busy = !!on;
+      signinBtn.disabled = busy;
+      existingBtn.disabled = busy;
+      tokBtn.disabled = busy;
+      if (label) signinBtn.textContent = label;
+    }
+
+    function showDone(username) {
+      const label = username ? '@' + username : 'your Puter account';
+      setStatus('ok', `Connected Puter as ${label}! You can close this tab and return to Frixion.`);
+      existingBtn.classList.add('hidden');
+      signinBtn.classList.add('hidden');
+      manualBox.classList.add('hidden');
+      closeBtn.classList.remove('hidden');
+      homeLink.classList.remove('hidden');
+    }
+
+    async function completeHandoff(tok) {
+      const clean = String(tok || '').trim();
+      if (!clean) throw new Error('No Puter token received.');
+      const res = await fetch(`${ADMIN_API}/ai`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ action: 'puter_handoff_complete', code, puterToken: clean }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Could not finish connecting (${res.status}).`);
+      }
+      showDone(data.username || '');
+    }
+
+    function syncReadyButtons() {
+      const p = window.puter;
+      const hasExisting = !forceSwitch && p && p.auth && typeof p.auth.isSignedIn === 'function' && p.auth.isSignedIn() && typeof p.authToken === 'string' && p.authToken.trim();
+      if (hasExisting) {
+        existingBtn.classList.remove('hidden');
+        signinBtn.className = 'pc-btn pc-btn-secondary';
+        signinBtn.textContent = 'Sign in with a Different Account';
+      } else {
+        existingBtn.classList.add('hidden');
+        signinBtn.className = 'pc-btn pc-btn-primary';
+        signinBtn.textContent = 'Sign in with Puter';
+      }
+      signinBtn.disabled = false;
+      existingBtn.disabled = false;
+    }
+
+    function loadPuterSdk() {
+      if (window.puter && window.puter.auth && typeof window.puter.auth.signIn === 'function') {
+        return Promise.resolve(window.puter);
+      }
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://js.puter.com/v2/';
+        s.async = true;
+        s.onload = () => {
+          if (window.puter && window.puter.auth && typeof window.puter.auth.signIn === 'function') resolve(window.puter);
+          else reject(new Error('Puter SDK did not initialize.'));
+        };
+        s.onerror = () => reject(new Error('Could not load Puter SDK. Check your connection or ad blocker, or paste a token below.'));
+        document.head.appendChild(s);
+      });
+    }
+
+    // Call puter.auth.signIn() synchronously inside the click handler so userActivation stays intact.
+    signinBtn.addEventListener('click', () => {
+      if (busy) return;
+      const p = window.puter;
+      if (!p || !p.auth || typeof p.auth.signIn !== 'function') {
+        setStatus('err', 'Puter is still loading. Try again in a moment.');
+        return;
+      }
+      clearStatus();
+      setBusy(true, 'Waiting for Puter sign-in...');
+      let signInPromise;
+      try {
+        signInPromise = p.auth.signIn();
+      } catch (syncErr) {
+        setBusy(false);
+        syncReadyButtons();
+        setStatus('err', formatErr(syncErr, 'Could not start Puter sign-in.'));
+        return;
+      }
+      Promise.resolve(signInPromise)
+        .then(res => {
+          const tok = String((res && res.token) || p.authToken || '').trim();
+          if (!tok) throw new Error('Puter sign-in was cancelled.');
+          setStatus('', 'Linking your Puter account to Frixion...');
+          return completeHandoff(tok);
+        })
+        .catch(err => {
+          setBusy(false);
+          syncReadyButtons();
+          setStatus('err', formatErr(err, 'Could not sign in with Puter.'));
+        });
+    });
+
+    existingBtn.addEventListener('click', async () => {
+      if (busy) return;
+      const p = window.puter;
+      const tok = p && typeof p.authToken === 'string' ? p.authToken.trim() : '';
+      if (!tok) {
+        syncReadyButtons();
+        setStatus('err', 'Existing session expired. Click Sign in with Puter instead.');
+        return;
+      }
+      clearStatus();
+      setBusy(true, 'Connecting...');
+      try {
+        setStatus('', 'Linking your Puter account to Frixion...');
+        await completeHandoff(tok);
+      } catch (err) {
+        setBusy(false);
+        syncReadyButtons();
+        setStatus('err', formatErr(err, 'Could not link existing Puter session.'));
+      }
+    });
+
+    tokBtn.addEventListener('click', async () => {
+      if (busy) return;
+      const tok = (tokInp.value || '').trim();
+      if (!tok) {
+        setStatus('err', 'Paste your Puter auth token first.');
+        return;
+      }
+      clearStatus();
+      setBusy(true);
+      try {
+        setStatus('', 'Verifying Puter token...');
+        await completeHandoff(tok);
+      } catch (err) {
+        setBusy(false);
+        syncReadyButtons();
+        setStatus('err', formatErr(err, 'Could not verify Puter token.'));
+      }
+    });
+
+    closeBtn.addEventListener('click', () => {
+      window.close();
+      setStatus('ok', 'Connected! You can close this browser tab and return to the Frixion window.');
+    });
+
+    if (!code || !/^[a-f0-9]{64}$/i.test(code)) {
+      setStatus('err', 'This Puter sign-in link is invalid or expired. Go back to Frixion and click Connect Puter again.');
+      signinBtn.classList.add('hidden');
+      existingBtn.classList.add('hidden');
+      manualBox.classList.add('hidden');
+      homeLink.classList.remove('hidden');
+      return;
+    }
+
+    loadPuterSdk()
+      .then(() => {
+        syncReadyButtons();
+        setStatus('', 'Click below to sign in with Puter and automatically link your Frixion app.');
+      })
+      .catch(err => {
+        signinBtn.textContent = 'Puter SDK Unavailable';
+        signinBtn.disabled = true;
+        setStatus('err', formatErr(err));
+      });
+  })();
+  </script>
+</body>
+</html>

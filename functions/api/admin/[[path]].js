@@ -2983,6 +2983,10 @@ function splitSecretKeys(env, bases) {
 }
 
 const aiPuterPath = name => `${AI_PUTER_PREFIX}${name}`;
+const AI_PUTER_HANDOFF_PREFIX = 'aiUsage/!ph_';
+const AI_PUTER_HANDOFF_TTL_MS = 10 * 60 * 1000;
+const PUTER_HANDOFF_CODE_RE = /^[a-f0-9]{64}$/i;
+const aiPuterHandoffPath = hash => `${AI_PUTER_HANDOFF_PREFIX}${hash}`;
 
 function puterApiBase(env) {
   return (env && env.TEST_TOKENS === '1' && typeof env.PUTER_API_URL === 'string' && env.PUTER_API_URL.trim())
@@ -3018,6 +3022,59 @@ async function verifyPuterToken(env, token) {
   return {
     username: String((j && (j.username || j.name)) || 'Puter User').slice(0, 80),
   };
+}
+
+async function completePuterHandoff(env, request, b) {
+  const ip = (request && (request.headers.get('CF-Connecting-IP') || request.headers.get('X-Test-IP'))) || 'local';
+  slowDown('puter_handoff_complete:' + ip, 20);
+  const code = String((b && b.code) || '').trim();
+  if (!PUTER_HANDOFF_CODE_RE.test(code)) fail(400, 'Invalid or expired sign-in link.');
+  const hPath = aiPuterHandoffPath(await sha256Hex(code));
+  let initDocs;
+  try {
+    initDocs = await fsGetMany(env, [hPath]);
+  } catch (e) {
+    if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+    throw e;
+  }
+  const [hDoc] = initDocs;
+  if (!hDoc || !hDoc.data) fail(410, 'This Puter sign-in link has expired or was cancelled. Click Connect Puter in Frixion to try again.');
+  if (hDoc.data.status !== 'pending') fail(410, 'This Puter sign-in link has already been used.');
+  if (Number(hDoc.data.expiresAt || 0) < Date.now()) fail(410, 'This Puter sign-in link has expired. Click Connect Puter in Frixion to try again.');
+
+  const rawTok = String((b && b.puterToken) || '').trim();
+  const info = await verifyPuterToken(env, rawTok);
+
+  const targetUser = String(hDoc.data.username || '');
+  if (!USERNAME.test(targetUser)) fail(410, 'This Puter sign-in link has expired or was cancelled.');
+  const pPath = aiPuterPath(targetUser);
+  for (let i = 0; i < 4; i++) {
+    let docs;
+    try {
+      docs = await fsGetMany(env, [`users/${targetUser}`, pPath, hPath]);
+    } catch (e) {
+      if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+      throw e;
+    }
+    const [prof, pDoc, hCur] = docs;
+    if (!prof || !prof.data || bannedNow(prof.data)) fail(403, 'This account cannot connect Puter.');
+    if (!hCur || !hCur.data || hCur.data.status !== 'pending' || Number(hCur.data.expiresAt || 0) < Date.now()) {
+      fail(410, 'This Puter sign-in link is no longer active.');
+    }
+    const now = Date.now();
+    const done = await fsCommit(env, [
+      setDocWrite(env, pPath, { connected: true, token: rawTok, username: info.username, updatedAt: now }, pDoc ? { updateTime: pDoc.updateTime } : { exists: false }),
+      setDocWrite(env, hPath, {
+        username: targetUser,
+        status: 'done',
+        puterUsername: info.username,
+        completedAt: now,
+        expiresAt: Number(hCur.data.expiresAt),
+      }, { updateTime: hCur.updateTime }),
+    ]);
+    if (done) return { ok: true, connected: true, username: info.username };
+  }
+  fail(409, 'Frixion is busy. Try again.');
 }
 
 function aiProviderGroups(env, opts = {}) {
@@ -4386,6 +4443,10 @@ async function aiRoute(env, b, ctx = null) {
   const cfg = aiConfiguredSummary(env);
   const waitUntilFn = ctx && typeof ctx.waitUntil === 'function' ? ctx.waitUntil : null;
 
+  if (action === 'puter_handoff_complete') {
+    return await completePuterHandoff(env, ctx && ctx.request, b);
+  }
+
   let me;
   if (action === 'continue_bg') {
     const reqSig = ctx && ctx.request ? String(ctx.request.headers.get('X-Sapphire-Continue') || '') : '';
@@ -4480,6 +4541,79 @@ async function aiRoute(env, b, ctx = null) {
       if (done) return { ok: true, ...publicPuterStatus(env, null) };
     }
     fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'puter_handoff_start') {
+    slowDown('puter_handoff_start:' + me.name, 15);
+    let docs;
+    try {
+      docs = await fsGetMany(env, [`users/${me.name}`]);
+    } catch (e) {
+      if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+      throw e;
+    }
+    const [prof] = docs;
+    mine(prof, me);
+    const code = hexOf(crypto.getRandomValues(new Uint8Array(32)));
+    const hPath = aiPuterHandoffPath(await sha256Hex(code));
+    const now = Date.now();
+    const expiresAt = now + AI_PUTER_HANDOFF_TTL_MS;
+    let done = null;
+    try {
+      done = await fsCommit(env, [
+        setDocWrite(env, hPath, { username: me.name, status: 'pending', puterUsername: '', createdAt: now, expiresAt }, { exists: false }),
+      ]);
+    } catch (e) {
+      if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+      throw e;
+    }
+    if (!done) fail(409, 'Frixion is busy. Try again.');
+    return { ok: true, code, expiresAt };
+  }
+
+  if (action === 'puter_handoff_poll') {
+    const code = String((b && b.code) || '').trim();
+    if (!PUTER_HANDOFF_CODE_RE.test(code)) fail(400, 'Invalid sign-in session.');
+    const hPath = aiPuterHandoffPath(await sha256Hex(code));
+    let docs;
+    try {
+      docs = await fsGetMany(env, [`users/${me.name}`, hPath]);
+    } catch (e) {
+      if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+      throw e;
+    }
+    const [prof, hDoc] = docs;
+    mine(prof, me);
+    if (!hDoc || !hDoc.data) return { ok: true, status: 'expired', connected: false, username: '' };
+    if (hDoc.data.username !== me.name) fail(403, 'Not your sign-in session.');
+    if (hDoc.data.status === 'done') {
+      await fsCommit(env, [{ delete: docName(env, hPath), currentDocument: { updateTime: hDoc.updateTime } }]).catch(() => {});
+      return { ok: true, status: 'done', connected: true, username: String(hDoc.data.puterUsername || '') };
+    }
+    if (Number(hDoc.data.expiresAt || 0) < Date.now()) {
+      await fsCommit(env, [{ delete: docName(env, hPath), currentDocument: { updateTime: hDoc.updateTime } }]).catch(() => {});
+      return { ok: true, status: 'expired', connected: false, username: '' };
+    }
+    return { ok: true, status: 'pending', connected: false, username: '' };
+  }
+
+  if (action === 'puter_handoff_cancel') {
+    const code = String((b && b.code) || '').trim();
+    if (!PUTER_HANDOFF_CODE_RE.test(code)) return { ok: true, cancelled: true };
+    const hPath = aiPuterHandoffPath(await sha256Hex(code));
+    let docs;
+    try {
+      docs = await fsGetMany(env, [`users/${me.name}`, hPath]);
+    } catch (e) {
+      if (e instanceof Fail && e.status === 502) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
+      throw e;
+    }
+    const [prof, hDoc] = docs;
+    mine(prof, me);
+    if (hDoc && hDoc.data && hDoc.data.username === me.name) {
+      await fsCommit(env, [{ delete: docName(env, hPath), currentDocument: { updateTime: hDoc.updateTime } }]).catch(() => {});
+    }
+    return { ok: true, cancelled: true };
   }
 
   if (action === 'status' || action === 'poll') {

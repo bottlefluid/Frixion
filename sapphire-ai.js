@@ -75,6 +75,7 @@
     mode: 'chat',
     env: loadLs(ENV_STORAGE_KEY, 'cloud') === 'local' ? 'local' : 'cloud',
     puter: null,
+    puterPending: null,
     ghStatus: null,
     ghRepo: loadLs(REPO_STORAGE_KEY, ''),
     ghBranch: loadLs(BRANCH_STORAGE_KEY, 'main'),
@@ -296,13 +297,24 @@
       b.innerHTML = '<span>SapphireAI isn\'t connected to an AI key yet.</span>';
       return;
     }
+    if (state.puterPending) {
+      b.className = 'sai-banner';
+      b.innerHTML = '<span>Finish signing in to Puter in your browser…</span><button type="button" class="btn-primary" id="sai-banner-puter-reopen">Open Browser</button><button type="button" class="btn-secondary" id="sai-banner-puter-cancel">Cancel</button>';
+      const reopenBtn = el('sai-banner-puter-reopen');
+      const cancelBtn = el('sai-banner-puter-cancel');
+      if (reopenBtn) reopenBtn.onclick = () => {
+        if (typeof window.frixionReopenPuterConnect === 'function') window.frixionReopenPuterConnect();
+      };
+      if (cancelBtn) cancelBtn.onclick = () => {
+        if (typeof window.frixionCancelPuterConnect === 'function') window.frixionCancelPuterConnect();
+      };
+      return;
+    }
     if (state.puter && !state.puter.connected && !state.puter.mockBypass) {
       b.className = 'sai-banner';
       b.innerHTML = '<span>Connect your free Puter account to power SapphireAI models.</span><button type="button" class="btn-primary" id="sai-banner-puter-btn">Connect Puter</button>';
       const btn = el('sai-banner-puter-btn');
-      if (btn) btn.onclick = () => connectPuterFromSapphire(true).then(res => {
-        if (!res) toast('Allow the Puter sign-in popup or connect via Settings > Applications.', 'err');
-      });
+      if (btn) btn.onclick = () => connectPuterFromSapphire(true);
       return;
     }
     if (state.mode === 'code' && state.env === 'cloud' && state.ghStatus && !state.ghStatus.connected) {
@@ -346,19 +358,29 @@
     if (typeof openModal === 'function') openModal('premium-modal');
   }
 
-  async function connectPuterFromSapphire(forceSignIn = false) {
+  async function connectPuterFromSapphire(forceSignIn = false, cancelToast = '') {
     if (typeof window.frixionConnectPuter !== 'function') {
       openGithubSettings();
+      if (cancelToast) toast(cancelToast, 'err');
       return null;
     }
     try {
       const st = await window.frixionConnectPuter({ forceSignIn });
       state.puter = st;
+      state.puterPending = null;
       renderBanner();
       syncComposer();
       toast(st && st.username ? `Connected Puter as @${st.username}!` : 'Puter account connected!');
       return st;
-    } catch (_) {
+    } catch (err) {
+      state.puterPending = typeof window.frixionPuterPending === 'function' ? window.frixionPuterPending() : null;
+      renderBanner();
+      if (err && err.cancelled) {
+        if (cancelToast) toast(cancelToast, 'err');
+      } else {
+        const msg = err && (err.message || err.msg || err.error_description || (typeof err.error === 'string' ? err.error : ''));
+        toast(msg || 'Could not connect Puter. Try Settings > Applications.', 'err');
+      }
       return null;
     }
   }
@@ -1539,9 +1561,8 @@
     }
 
     if (state.puter && !state.puter.connected && !state.puter.mockBypass && !(window.puter && window.puter.authToken)) {
-      const pRes = await connectPuterFromSapphire(false);
+      const pRes = await connectPuterFromSapphire(false, 'Connect your free Puter account first (or link a token in Settings > Applications).');
       if (!pRes || !pRes.connected) {
-        toast('Connect your free Puter account first (or link a token in Settings > Applications).', 'err');
         return;
       }
     }
@@ -1970,6 +1991,10 @@
     }
     closeAllPopovers();
     closeMobileDrawer();
+    if (!(window.frixionDesktop && window.frixionDesktop.isDesktop) && typeof window.frixionLoadPuter === 'function') {
+      window.frixionLoadPuter().catch(() => {});
+    }
+    state.puterPending = typeof window.frixionPuterPending === 'function' ? window.frixionPuterPending() : null;
     if (typeof openModal === 'function') openModal('sapphire-ai-modal');
     renderAll();
     const inp = el('sai-input');
@@ -1978,13 +2003,19 @@
   };
 
   window.sapphireAiGithubUpdated = refreshGithubState;
+  window.sapphireAiPuterPendingChanged = function sapphireAiPuterPendingChanged(pending, url) {
+    state.puterPending = pending ? { url: url || '' } : null;
+    renderBanner();
+  };
   window.sapphireAiPuterUpdated = function sapphireAiPuterUpdated(st) {
     state.puter = st || null;
+    state.puterPending = null;
     renderBanner();
     syncComposer();
   };
 
   window.sapphireAiResetOnLogout = function sapphireAiResetOnLogout() {
+    if (typeof window.frixionCancelPuterConnect === 'function') window.frixionCancelPuterConnect();
     if (state.activeAbort) { try { state.activeAbort.abort(); } catch (_) {} state.activeAbort = null; }
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
@@ -1997,6 +2028,7 @@
     state.quota = null;
     state.limits = null;
     state.puter = null;
+    state.puterPending = null;
     state.ghStatus = null;
     state.localFolder = null;
     state.chats = [];
