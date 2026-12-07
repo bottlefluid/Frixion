@@ -77,7 +77,7 @@ check('egg: the second time pays nothing', x.already === true, x);
 
 await put('shopPrices/builtin', { p: { themes: { midnight_test: 100 } } });
 x = await call('admin', 'buy', { token: sumi, cat: 'themes', id: 'midnight_test' });
-check('buy: paid', x.ok && x.price === 100 && x.orbs === 210 + eggOrbs - 100, x);
+check('buy: paid', x.ok && x.price === 100 && x.fee === 1 && x.totalCharged === 101 && x.orbs === 210 + eggOrbs - 101, x);
 let sumiP = await doc('users/Sumi');
 check('buy: owned and Orbs taken in one write without auto-equipping', sumiP.ownedThemes.includes('midnight_test') && sumiP.equippedTheme !== 'midnight_test' && sumiP.orbs === x.orbs, sumiP);
 x = await call('admin', 'buy', { token: sumi, cat: 'themes', id: 'midnight_test' });
@@ -143,32 +143,32 @@ x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, sid
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
-check('the new eggs are known to the server (114 in all since v4.81)', x.ok && x.total === 114, x);
+check('the new eggs are known to the server (117 in all since v4.82)', x.ok && x.total === 117, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });
-check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 114, x);
+check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 117, x);
 const bhEggs = await Promise.all(['hawking', 'spaghetti', 'lostinspace'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 114) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
+check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 117) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
 const botEggs = await Promise.all(['autopilot', 'beepboop', 'arcadepro'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 114) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
+check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 117) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
 const oldSimon = await call('admin', 'egg', { token: nova, egg: 'simon15' });
 const newSimon = await call('admin', 'egg', { token: nova, egg: 'simon67' });
-check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 114, { oldSimon, newSimon });
+check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 117, { oldSimon, newSimon });
 const v474Eggs = await Promise.all(['liquiddash', 'pocketmaze', 'gdwave'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 114) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
+check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 117) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
 const v475Eggs = await Promise.all(['watchparty', 'screensaver', 'golive'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 114) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
+check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 117) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
 const v476Eggs = await Promise.all(['supernovae', 'coownerbot', 'cosmicwardrobe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 114) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
+check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 117) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
 const v477Eggs = await Promise.all(['centurion', 'savedforlater', 'passiton'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 114) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
+check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 117) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
 const v478Eggs = await Promise.all(['shoprush', 'cleandms', 'prismframe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 114) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
+check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 117) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
 const v479Eggs = await Promise.all(['lightspeed', 'timetravel', 'customping'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 114) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
+check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 117) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
 const v480Eggs = await Promise.all(['plastic', 'giftcard', 'bankrupt'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 114) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
+check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 117) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
 const v481Eggs = await Promise.all(['sapphirehi', 'sapphirelore', 'sapphirechats'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === 114) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
+check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === 117) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
 
 // v4.78: Great Shop Rush (4,200 deterministic items) server pricing + buy & buyAll
 x = await call('admin', 'buy', { token: nova, cat: 'themes', id: 'gsr_th_0001' });
@@ -495,7 +495,7 @@ await rpc('fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['orbs'], 
 const airTok0 = await tokenOf('Air');
 x = await call('admin', 'buy', { token: airTok0, cat: 'pings', id: 'cp_test1' });
 let airP = await doc('users/Air');
-check('107: /api/admin/buy works for pings without auto-equipping', x.status === 200 && x.orbs === 4750 && Array.isArray(airP.ownedPings) && airP.ownedPings.includes('cp_test1') && !airP.equippedPing, { x, airP });
+check('107: /api/admin/buy works for pings without auto-equipping', x.status === 200 && x.orbs === 4747 && x.fee === 3 && Array.isArray(airP.ownedPings) && airP.ownedPings.includes('cp_test1') && !airP.equippedPing, { x, airP });
 await call('admin', 'claims', { token: airTok0 });
 const airFreshTok = await tokenOf('Air');
 x = await rpcAs(airFreshTok, 'fx_commit', { writes: [{ path: 'users/Air', updatePaths: [[['equippedPing'], 'cp_unowned']] }] });
@@ -581,7 +581,8 @@ const goonityAfterShop = await doc('referralCodes/bank_card_' + cGoonity.card.id
 const badCvv = cVanilla.card.cvv === '000' ? '001' : '000';
 const wrongCvvRes = await call('admin', 'casino', { token: airFreshTok, game: 'coinflip', bet: 100, side: 'h', card: { number: cVanilla.card.number, cvv: badCvv } });
 check('v4.80: others can buy Shop items directly using a Gift Card PAN+CVV; wrong CVV declines with Code 82',
-  airBuyWithGift.ok && airBuyWithGift.price > 0 && goonityAfterShop.balance === 1500 - airBuyWithGift.price
+  airBuyWithGift.ok && airBuyWithGift.price > 0 && airBuyWithGift.fee === Math.ceil(airBuyWithGift.price * 2 / 100)
+  && goonityAfterShop.balance === 1500 - (airBuyWithGift.totalCharged || airBuyWithGift.price)
   && (await doc('users/Air')).orbs === airOrbsBeforeShop && (await doc('users/Air')).ownedThemes.includes('gsr_th_0001')
   && wrongCvvRes.status === 400 && wrongCvvRes.declined === true && wrongCvvRes.code === '82',
   { airBuyWithGift, goonityAfterShop, wrongCvvRes });
@@ -1368,5 +1369,158 @@ check('Payment routing (Casino referral earnings): referral cut lands in referre
   && novaRefCardPost.balance === expectedRefCut,
   { refBetRes, expectedRefCut, novaMainPre, novaOrbsAfter: novaPostDoc.orbs, novaRefCardPost });
 
+section('v4.82: Card Taxes, Custom Card Brands, GubbyCoin (Gubbys) & New Eggs');
+
+// 1. v4.82 Easter Eggs (venioneye, gubbyminer, taxseason) -> total 117
+const v482Eggs = await Promise.all(['venioneye', 'gubbyminer', 'taxseason'].map(egg => call('admin', 'egg', { token: nova, egg })));
+check('v4.82: Venion Eye, Gubby Miner and Tax Season pay their tiers (100, 100, 250) out of 117 eggs',
+  v482Eggs.every(r => r.ok && r.total === 117) && v482Eggs.map(r => r.orbs).join() === '100,100,250', v482Eggs);
+
+// 2. Card purchase taxes + Custom Bank Card Brands (Co-Owner + Owner)
+const airTokV482 = await tokenOf('Air');
+const sumiTokV482 = await tokenOf('Sumi');
+const testerTokV482 = await tokenOf('Tester');
+await rpc('fx_commit', { writes: [
+  { path: 'users/Air', updatePaths: [[['orbs'], 50000], [['coowner'], false], [['op'], true], [['owner'], false], [['bankBricked'], false]] },
+  { path: 'users/Sumi', updatePaths: [[['orbs'], 50000], [['coowner'], true], [['op'], false], [['owner'], false], [['bankBricked'], false]] },
+] });
+const airMainV482 = (await bankCall(airTokV482, 'summary')).cards.find(c => c.isMain);
+await bankCall(airTokV482, 'set_default_method', { cardId: airMainV482.id });
+const sumiMainV482 = (await bankCall(sumiTokV482, 'summary')).cards.find(c => c.isMain);
+await bankCall(sumiTokV482, 'set_default_method', { cardId: sumiMainV482.id });
+
+await put('shopThemes/tax_test_theme', { name: 'Tax Test Theme', desc: 'T', price: 1000, colors: ['#111111', '#222222'], angle: 90 });
+const buyMainTax = await call('admin', 'buy', { token: sumiTokV482, cat: 'themes', id: 'tax_test_theme' });
+check('v4.82: Frixion Bank Main Debit charges 1% Shop purchase tax (1000 -> 1010)',
+  buyMainTax.ok && buyMainTax.price === 1000 && buyMainTax.fee === 10 && buyMainTax.totalCharged === 1010 && buyMainTax.orbs === 50000 - 1010, buyMainTax);
+
+const sumiEqTaxCard = (await bankCall(sumiTokV482, 'create', { type: 'debit', brand: 'equinox', amount: 2000, note: 'TaxEq' })).card;
+await put('shopBanners/tax_test_banner', { name: 'Tax Test Banner', desc: 'T', price: 500, colors: ['#ff0000', '#0000ff'], angle: 45 });
+const buyEqBanner = await call('admin', 'buy', { token: sumiTokV482, cat: 'banners', id: 'tax_test_banner', cardId: sumiEqTaxCard.id });
+const eqAfterTax = (await bankCall(sumiTokV482, 'summary')).cards.find(c => c.id === sumiEqTaxCard.id);
+check('v4.82: Equinox debit card charges 4% Shop purchase tax (500 + 20 fee = 520)',
+  buyEqBanner.ok && buyEqBanner.fee === 20 && buyEqBanner.totalCharged === 520 && eqAfterTax.balance === 1480, { buyEqBanner, eqAfterTax });
+
+// Admin/User blocked from brand_save & brand_delete; Co-Owner + Owner allowed
+const airBrandDeny = await bankCall(airTokV482, 'brand_save', { name: 'Hacked Brand', feePct: 0 });
+check('v4.82: non-Owner/non-Co-Owner (even Admin) cannot create/edit custom card brands (403)',
+  airBrandDeny.status === 403, airBrandDeny);
+
+const badImgBrand = await bankCall(sumiTokV482, 'brand_save', {
+  name: 'Bad Image', bgType: 'image', bgImage: 'http://insecure.example/x.png', feePct: 2,
+});
+check('v4.82: brand_save rejects non-HTTPS custom card image URL (400)',
+  badImgBrand.status === 400, badImgBrand);
+
+const saveGradBrand = await bankCall(sumiTokV482, 'brand_save', {
+  name: 'Goon Platinum', tagline: 'CUSTOM RESERVE', network: 'GOONNET',
+  bgType: 'gradient', bgColor: '#ff0044', bgColor2: '#220044', bgAngle: 120, textColor: '#ffffff',
+  feePct: 5, createFeePct: 2, createFeeFlat: 25,
+});
+const saveImgBrand = await bankCall(sumiTokV482, 'brand_save', {
+  name: 'Photo Vault', tagline: 'CLOUDINARY ART', network: 'PHOTONET',
+  bgType: 'image', bgImage: 'https://res.cloudinary.com/demo/image/upload/sample.jpg', textColor: '#ffffff',
+  feePct: 3, createFeePct: 0, createFeeFlat: 10,
+});
+check('v4.82: Co-Owner can create custom gradient and HTTPS image card brands with creation + purchase fees',
+  saveGradBrand.ok && saveGradBrand.brand.id.startsWith('cb_') && saveGradBrand.brand.feePct === 5
+  && saveGradBrand.brand.createFeePct === 2 && saveGradBrand.brand.createFeeFlat === 25
+  && saveImgBrand.ok && saveImgBrand.brand.bgType === 'image' && saveImgBrand.brand.bgImage.includes('cloudinary.com'),
+  { saveGradBrand, saveImgBrand });
+
+// Override built-in fee & delete custom brand
+const ovEq = await bankCall(testerTokV482, 'brand_save', { id: 'equinox', feePct: 6, createFeePct: 0, createFeeFlat: 0 });
+const brandsAfterOv = await bankCall(airTokV482, 'brands_list');
+const eqUpdated = brandsAfterOv.brands.find(b => b.id === 'equinox');
+await bankCall(testerTokV482, 'brand_save', { id: 'equinox', feePct: 4, createFeePct: 0, createFeeFlat: 0 });
+check('v4.82: Owner can update built-in brand fees (e.g. equinox 4% -> 6% -> 4%)',
+  ovEq.ok && eqUpdated && eqUpdated.feePct === 6, { ovEq, eqUpdated });
+
+const airOrbsPreCustom = (await doc('users/Air')).orbs;
+const customCardRes = await bankCall(airTokV482, 'create', { type: 'debit', brand: saveGradBrand.brand.id, amount: 1000, note: 'Custom' });
+const airOrbsPostCustom = (await doc('users/Air')).orbs;
+await put('shopThemes/custom_brand_tax', { name: 'Custom Tax Item', desc: 'T', price: 200, colors: ['#abcdef', '#123456'], angle: 90 });
+const buyWithCustom = await call('admin', 'buy', { token: airTokV482, cat: 'themes', id: 'custom_brand_tax', cardId: customCardRes.card.id });
+const customCardPost = (await bankCall(airTokV482, 'summary')).cards.find(c => c.id === customCardRes.card.id);
+check('v4.82: custom brand charges creation fee (2% + 25 = 45) on create and 5% tax on Shop purchase (200 -> 210)',
+  customCardRes.ok && customCardRes.createFee === 45 && airOrbsPostCustom === airOrbsPreCustom - 1045
+  && customCardRes.card.balance === 1000
+  && buyWithCustom.ok && buyWithCustom.fee === 10 && buyWithCustom.totalCharged === 210 && customCardPost.balance === 790,
+  { customCardRes, airOrbsPreCustom, airOrbsPostCustom, buyWithCustom, customCardPost });
+
+const delBuiltin = await bankCall(sumiTokV482, 'brand_delete', { id: 'frixion_bank' });
+const delImgBrand = await bankCall(sumiTokV482, 'brand_delete', { id: saveImgBrand.brand.id });
+const createArchived = await bankCall(airTokV482, 'create', { type: 'debit', brand: saveImgBrand.brand.id, amount: 100, note: 'Dead' });
+check('v4.82: Co-Owner can delete custom brands (400 on built-in; deleted brand cannot mint new cards)',
+  delBuiltin.status === 400 && delImgBrand.ok && createArchived.status === 400,
+  { delBuiltin, delImgBrand, createArchived });
+
+// 3. GubbyCoin (Gubbys): 16-decimal BigInt mining, 9M cap, cards, peer give, Owner-only Give / Give No Limit
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/gubby_global', set: { capUnits: '90000000000000000000000', minedUnits: '0', offCapMintedUnits: '0', updatedAt: Date.now() } },
+  { path: 'referralCodes/gubby_user_Air', set: { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] } },
+  { path: 'referralCodes/gubby_user_Sumi', set: { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] } },
+] });
+const gSum0 = await bankCall(airTokV482, 'gubby_summary');
+check('v4.82: GubbyCoin summary reports exact value $653,353.053, 0.0000000000306113/sec rate, and 9,000,000 shared cap',
+  gSum0.ok && gSum0.priceUsd === 653353.053 && gSum0.perSec === '0.0000000000306113'
+  && gSum0.cap === '9,000,000' && gSum0.available === '9,000,000' && gSum0.mined === '0', gSum0);
+
+const mineOk = await bankCall(airTokV482, 'gubby_mine', { seconds: 3 });
+const mineFast = await bankCall(airTokV482, 'gubby_mine', { seconds: 1 });
+check('v4.82: holding MINE grants 0.0000000000306113/sec (3s = 918339 units) and rejects <1s spam with 429',
+  mineOk.ok && mineOk.grantedUnits === '918339' && mineOk.granted === '0.0000000000918339'
+  && mineOk.balanceUnits === '918339' && mineOk.minedUnits === '918339' && mineFast.status === 429,
+  { mineOk, mineFast });
+
+// Test shared 9,000,000 mining cap clamping & 409 once exhausted
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/gubby_global', set: { capUnits: '90000000000000000000000', minedUnits: '89999999999999999500000', offCapMintedUnits: '0', updatedAt: Date.now() } },
+] });
+const mineCapEdge = await bankCall(sumiTokV482, 'gubby_mine', { seconds: 5 });
+const mineCapFull = await bankCall(airTokV482, 'gubby_mine', { seconds: 1 });
+check('v4.82: GubbyCoin 9,000,000 limit clamps final tick to remaining 500000 units and returns 409 afterward',
+  mineCapEdge.ok && mineCapEdge.grantedUnits === '500000' && mineCapEdge.availableUnits === '0'
+  && mineCapFull.status === 409,
+  { mineCapEdge, mineCapFull });
+
+// Reset global minedUnits to 5,000,000 so 4,000,000 remain; verify Owner-only vs Co-Owner/Admin
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/gubby_global', set: { capUnits: '90000000000000000000000', minedUnits: '50000000000000000000000', offCapMintedUnits: '0', updatedAt: Date.now() } },
+] });
+const coOwnerGiveDeny = await bankCall(sumiTokV482, 'gubby_owner_give', { to: 'Air', amount: '10', countTowardLimit: true });
+const adminGiveDeny = await bankCall(airTokV482, 'gubby_owner_give', { to: 'Sumi', amount: '10', countTowardLimit: false });
+const coOwnerInspDeny = await bankCall(sumiTokV482, 'gubby_owner_inspect', { to: 'Air' });
+check('v4.82: Co-Owner and Admin are blocked (403) from Owner-only GubbyCoin Give & Inspect',
+  coOwnerGiveDeny.status === 403 && adminGiveDeny.status === 403 && coOwnerInspDeny.status === 403,
+  { coOwnerGiveDeny, adminGiveDeny, coOwnerInspDeny });
+
+const ownerGiveCap = await bankCall(testerTokV482, 'gubby_owner_give', { to: 'Sumi', amount: '1000000', countTowardLimit: true });
+const ownerGiveOver = await bankCall(testerTokV482, 'gubby_owner_give', { to: 'Sumi', amount: '3000001', countTowardLimit: true });
+const ownerGiveNoLim = await bankCall(testerTokV482, 'gubby_owner_give', { to: 'Sumi', amount: '5000000', countTowardLimit: false });
+check('v4.82: Owner Give (Limit) reduces 9M pool & blocks over-cap (409), while Give (No Limit) bypasses cap without consuming pool',
+  ownerGiveCap.ok && ownerGiveCap.mined === '6,000,000' && ownerGiveCap.available === '3,000,000'
+  && ownerGiveOver.status === 409
+  && ownerGiveNoLim.ok && ownerGiveNoLim.mined === '6,000,000' && ownerGiveNoLim.available === '3,000,000'
+  && ownerGiveNoLim.offCapMinted === '5,000,000',
+  { ownerGiveCap, ownerGiveOver, ownerGiveNoLim });
+
+// Card Gubby holding + card transfer keeps Gubbys + withdraw + card delete refunds Gubbys + peer give
+const toCardRes = await bankCall(sumiTokV482, 'gubby_card_move', { cardId: sumiEqTaxCard.id, direction: 'to_card', amount: '125.5' });
+const xferGubbyCard = await bankCall(sumiTokV482, 'transfer', { targetCardId: sumiEqTaxCard.id, to: 'Air' });
+const airCardsAfterXfer = await bankCall(airTokV482, 'summary');
+const airXferCard = airCardsAfterXfer.cards.find(c => c.id === sumiEqTaxCard.id);
+const fromCardRes = await bankCall(airTokV482, 'gubby_card_move', { cardId: sumiEqTaxCard.id, direction: 'to_wallet', amount: '25.5' });
+const airPreDel = (await bankCall(airTokV482, 'gubby_summary')).balanceUnits;
+const delGubbyCard = await bankCall(airTokV482, 'delete', { targetCardId: sumiEqTaxCard.id });
+const airPostDel = (await bankCall(airTokV482, 'gubby_summary')).balanceUnits;
+const peerGiveRes = await bankCall(airTokV482, 'gubby_give', { to: 'Sumi', amount: '25' });
+const airPostGive = await bankCall(airTokV482, 'gubby_summary');
+check('v4.82: cards store Gubbys, preserve on transfer, allow withdraw, refund to wallet on delete, and support peer Give',
+  toCardRes.ok && xferGubbyCard.ok && airXferCard && airXferCard.gubby === '125.5'
+  && fromCardRes.ok && delGubbyCard.ok && delGubbyCard.gubbyRefunded === '100'
+  && (BigInt(airPostDel) - BigInt(airPreDel)) === 1000000000000000000n
+  && peerGiveRes.ok && BigInt(airPostGive.balanceUnits) === BigInt(airPostDel) - 250000000000000000n,
+  { toCardRes, airXferCard, fromCardRes, delGubbyCard, peerGiveRes, airPostGive });
 
 process.exit(summary() ? 1 : 0);

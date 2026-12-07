@@ -575,7 +575,7 @@ async function buy(env, { token, cat, id, card, cardId }) {
     const price = priceOf(cat, id, builtin, custom);
     if (price == null) fail(404, 'That item isn\'t for sale right now.');
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
-    const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase' });
+    const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase', applyFee: true });
     const done = await fsCommit(env, [
       {
         transform: {
@@ -589,7 +589,7 @@ async function buy(env, { token, cat, id, card, cardId }) {
       },
       ...chg.extraWrites,
     ]);
-    if (done) return { ok: true, price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -605,7 +605,7 @@ async function setBanner(env, { token, url, card, cardId }) {
   for (let i = 0; i < 6; i++) {
     const [prof] = await fsGetMany(env, [`users/${me.name}`]);
     const u = mine(prof, me);
-    const chg = await prepareCardCharge(env, me, prof, u, BANNER_PRICE, { card, cardId, label: 'Profile Banner' });
+    const chg = await prepareCardCharge(env, me, prof, u, BANNER_PRICE, { card, cardId, label: 'Profile Banner', applyFee: true });
     const done = await fsCommit(env, [
       {
         update: { name: docName(env, `users/${me.name}`), fields: { bannerImage: enc(url) } }, updateMask: { fieldPaths: ['bannerImage'] },
@@ -614,7 +614,7 @@ async function setBanner(env, { token, url, card, cardId }) {
       },
       ...chg.extraWrites,
     ]);
-    if (done) return { ok: true, bannerImage: url, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { ok: true, bannerImage: url, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || BANNER_PRICE, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -637,7 +637,7 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
       total += price; bought.push(id);
     });
     if (!bought.length) fail(409, 'You already own all of those.');
-    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase' });
+    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase', applyFee: true });
     const done = await fsCommit(env, [
       {
         transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []), { fieldPath: owned, appendMissingElements: { values: bought.map(enc) } }] },
@@ -645,7 +645,7 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
       },
       ...chg.extraWrites,
     ]);
-    if (done) return { ok: true, bought, total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { ok: true, bought, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -708,7 +708,7 @@ async function buyShop(env, { token, card, cardId }) {
       }
     }
     if (!count) fail(409, 'You already own the entire Shop!');
-    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Buy Entire Shop' });
+    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Buy Entire Shop', applyFee: true });
     const fields = {};
     const added = {};
     for (const [owned, slot] of Object.entries(byField)) {
@@ -725,7 +725,7 @@ async function buyShop(env, { token, card, cardId }) {
       },
       ...chg.extraWrites,
     ]);
-    if (done) return { ok: true, count, total, added, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { ok: true, count, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, added, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -759,6 +759,7 @@ const EGGS = {
   lightspeed: 'e', timetravel: 'e', customping: 'e',                       // v4.79: "lightspeed", scroll up to load older messages, test custom ping sound
   plastic: 'e', giftcard: 'e', bankrupt: 'm',                              // v4.80: flip a bank card, issue a gift card, get a card declined
   sapphirehi: 'e', sapphirelore: 'm', sapphirechats: 'm',                  // v4.81: message SapphireAI, ask about Frixion, 3 saved AI chats
+  venioneye: 'e', gubbyminer: 'e', taxseason: 'm',                       // v4.82: enable Venion plugin, mine GubbyCoin, pay card purchase tax
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -1998,17 +1999,27 @@ async function move(env, { token, action, group, after, size }) {
   return { group, read: docs.length, copied, skipped, last: docs.length ? docs[docs.length - 1].name : after || null, done: docs.length < take };
 }
 
-// ---------------- Frixion Bank, Cards, Payment Methods & Account Bricking (v4.80) ----------------
-// Stored in referralCodes/bank_user_<name> and referralCodes/bank_card_<16digits> so live Supabase rules protect
-// every record as server-only without requiring a separate SQL migration (referralCodes are [A-Z0-9]{3,16}).
+// ---------------- Frixion Bank, Cards, Payment Methods, Fees & GubbyCoin (v4.80–v4.82) ----------------
+// Stored in referralCodes/bank_user_<name>, referralCodes/bank_card_<16digits>, referralCodes/bank_custom_brands,
+// referralCodes/gubby_global, and referralCodes/gubby_user_<name> so live Supabase rules protect every record as
+// server-only without requiring a separate SQL migration.
 const BANK_BRANDS = {
-  frixion_bank: { id: 'frixion_bank', name: 'Frixion Bank', prefix: '4532', network: 'FRX' },
-  vanilla_gift: { id: 'vanilla_gift', name: 'Vanilla Gift', prefix: '4097', network: 'VNL' },
-  master_bait: { id: 'master_bait', name: 'Master Bait', prefix: '5419', network: 'MBT' },
-  equinox: { id: 'equinox', name: 'Equinox', prefix: '4888', network: 'EQX' },
-  bank_of_goonity: { id: 'bank_of_goonity', name: 'Bank of Goonity', prefix: '4217', network: 'BGN' },
-  orb_express: { id: 'orb_express', name: 'Orb Express', prefix: '3782', network: 'OXE' },
+  frixion_bank: { id: 'frixion_bank', name: 'Frixion Bank', tagline: 'OFFICIAL RESERVE MEMBER', prefix: '4532', network: 'FRX RESERVE', feePct: 1, createFeePct: 0, createFeeFlat: 0, builtin: true },
+  vanilla_gift: { id: 'vanilla_gift', name: 'Vanilla Gift', tagline: 'PREPAID GIFT', prefix: '4097', network: 'VANILLA', feePct: 3, createFeePct: 0, createFeeFlat: 0, builtin: true },
+  master_bait: { id: 'master_bait', name: 'Master Bait', tagline: 'WORLDWIDE PREMIER', prefix: '5419', network: 'MASTERBAIT', feePct: 2.5, createFeePct: 0, createFeeFlat: 0, builtin: true },
+  equinox: { id: 'equinox', name: 'Equinox', tagline: 'EQUILIBRIUM INCARNATE', prefix: '4888', network: 'BLACK / WHITE', feePct: 4, createFeePct: 0, createFeeFlat: 0, builtin: true },
+  bank_of_goonity: { id: 'bank_of_goonity', name: 'Bank of Goonity', tagline: 'CHARTERED TREASURY', prefix: '4217', network: 'GOONITY', feePct: 2, createFeePct: 0, createFeeFlat: 0, builtin: true },
+  orb_express: { id: 'orb_express', name: 'Orb Express', tagline: 'PLATINUM NETWORK', prefix: '3782', network: 'ORBEX', feePct: 3.5, createFeePct: 0, createFeeFlat: 0, builtin: true },
 };
+const CUSTOM_BRANDS_PATH = 'referralCodes/bank_custom_brands';
+const GUBBY_GLOBAL_PATH = 'referralCodes/gubby_global';
+const gubbyUserPath = name => `referralCodes/gubby_user_${name}`;
+const GUBBY_SCALE = 10000000000000000n;          // 10^16 fixed-point precision for exact 0.0000000000306113 arithmetic
+const GUBBY_PER_SEC_UNITS = 306113n;              // 0.0000000000306113 Gubbys/sec (0.002 cents/sec at $653,353.053/Gubby)
+const GUBBY_PRICE_USD = 653353.053;
+const GUBBY_CAP_UNITS = 9000000n * GUBBY_SCALE;   // 9,000,000 Gubbys shared across everyone
+const GUBBY_MAX_INPUT_UNITS = 100000000n * GUBBY_SCALE;
+
 const BANK_CARD_TYPES = new Set(['gift', 'debit', 'credit']);
 const CARD_INTEREST_RATE = 0.05;
 const BANK_DAY_MS = 86400000;
@@ -2016,8 +2027,70 @@ const walletPath = name => `referralCodes/bank_user_${name}`;
 const cardPath = pan => `referralCodes/bank_card_${pan}`;
 const panDigits = s => String(s || '').replace(/\D+/g, '');
 const cvvDigits = s => String(s || '').replace(/\s+/g, '');
-const brandNameOf = b => (BANK_BRANDS[b] && BANK_BRANDS[b].name) || 'Frixion Bank';
-const isRealOwner = u => !!(u && u.owner === true);   // ONLY the real Owner is immune to bricking (Co-Owners/Admins can be bricked)
+const clampPct = n => { const v = Number(n); return Number.isFinite(v) ? Math.round(Math.max(0, Math.min(50, v)) * 100) / 100 : 0; };
+const clampFlatFee = n => { const v = Math.floor(Number(n) || 0); return Number.isFinite(v) ? Math.max(0, Math.min(10000000, v)) : 0; };
+const toBigIntUnits = v => {
+  if (typeof v === 'bigint') return v >= 0n ? v : 0n;
+  const s = String(v == null ? '0' : v).trim();
+  return /^\d+$/.test(s) ? BigInt(s) : 0n;
+};
+function parseGubbyUnits(v, { allowZero = false, max = GUBBY_MAX_INPUT_UNITS } = {}) {
+  const s = String(v == null ? '' : v).replace(/[,\s]/g, '');
+  if (!/^(?:\d+(?:\.\d{1,16})?|\.\d{1,16})$/.test(s)) fail(400, 'Enter a valid GubbyCoin amount (up to 16 decimals).');
+  const [wPart, fPart = ''] = s.split('.');
+  const units = BigInt(wPart || '0') * GUBBY_SCALE + BigInt(fPart.padEnd(16, '0'));
+  if (!allowZero && units <= 0n) fail(400, 'Enter an amount greater than 0 Gubbys.');
+  if (units > max) fail(400, 'Amount is too large.');
+  return units;
+}
+function formatGubbyUnits(v) {
+  const u = toBigIntUnits(v);
+  const whole = u / GUBBY_SCALE;
+  const frac = u % GUBBY_SCALE;
+  const wholeStr = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  if (frac === 0n) return wholeStr;
+  return `${wholeStr}.${frac.toString().padStart(16, '0').replace(/0+$/, '')}`;
+}
+const gubbyToUsd = v => (Number(toBigIntUnits(v)) / 1e16) * GUBBY_PRICE_USD;
+
+function mergeBankBrandsDoc(doc) {
+  const data = (doc && doc.data) || {};
+  const feeOverrides = data.feeOverrides && typeof data.feeOverrides === 'object' ? data.feeOverrides : {};
+  const customBrandsRaw = data.brands && typeof data.brands === 'object' ? data.brands : {};
+  const archivedRaw = data.archivedBrands && typeof data.archivedBrands === 'object' ? data.archivedBrands : {};
+  const allBrands = {};
+  for (const [id, b] of Object.entries(BANK_BRANDS)) {
+    const ov = own(feeOverrides, id) && feeOverrides[id] && typeof feeOverrides[id] === 'object' ? feeOverrides[id] : null;
+    allBrands[id] = {
+      ...b,
+      feePct: ov && ov.feePct != null ? clampPct(ov.feePct) : b.feePct,
+      createFeePct: ov && ov.createFeePct != null ? clampPct(ov.createFeePct) : b.createFeePct,
+      createFeeFlat: ov && ov.createFeeFlat != null ? clampFlatFee(ov.createFeeFlat) : b.createFeeFlat,
+      archived: false,
+    };
+  }
+  for (const [id, b] of Object.entries(customBrandsRaw)) {
+    if (!b || typeof b !== 'object' || own(BANK_BRANDS, id)) continue;
+    allBrands[id] = { ...b, id, builtin: false, archived: false };
+  }
+  const archivedBrands = {};
+  for (const [id, b] of Object.entries(archivedRaw)) {
+    if (!b || typeof b !== 'object' || own(allBrands, id)) continue;
+    archivedBrands[id] = { ...b, id, builtin: false, archived: true };
+  }
+  return { allBrands, customBrands: customBrandsRaw, archivedBrands, feeOverrides, doc };
+}
+async function loadBankBrands(env) {
+  const [doc] = await fsGetMany(env, [CUSTOM_BRANDS_PATH]);
+  return mergeBankBrandsDoc(doc);
+}
+const brandDefOf = (b, brandsState = null) => {
+  if (brandsState && own(brandsState.allBrands, b)) return brandsState.allBrands[b];
+  if (brandsState && own(brandsState.archivedBrands, b)) return brandsState.archivedBrands[b];
+  return (own(BANK_BRANDS, b) && BANK_BRANDS[b]) || BANK_BRANDS.frixion_bank;
+};
+const brandNameOf = (b, brandsState = null) => brandDefOf(b, brandsState).name || 'Frixion Bank';
+const isRealOwner = u => !!(u && u.owner === true);   // ONLY the real Owner is immune to bricking & holds Owner-only powers
 const bankRandInt = (min, max) => min + (crypto.getRandomValues(new Uint32Array(1))[0] % (max - min + 1));
 const creditLimitMax = u => (u && (u.owner === true || u.coowner === true) ? 1000000 : Math.min(1000000, 10000 + Math.max(0, Number(u && u.credit) || 0) * 200));
 const holderNameOf = (u, fb) => String((u && (u.displayName || u.username)) || fb || 'Frixion Member').replace(/[^\x20-\x7E]/g, '').trim().slice(0, 26) || String(fb || 'Frixion Member').slice(0, 26);
@@ -2060,8 +2133,8 @@ function accrueCardInterest(card, nowMs = Date.now()) {
   return { changed: true, days, added: Math.max(0, nextOwed - owed), nextOwed };
 }
 
-async function allocatePan(env, brand) {
-  const prefix = (BANK_BRANDS[brand] || BANK_BRANDS.frixion_bank).prefix;
+async function allocatePan(env, brand, brandsState = null) {
+  const prefix = brandDefOf(brand, brandsState).prefix || '4532';
   for (let i = 0; i < 8; i++) {
     const pan = genCardNumber(prefix);
     const [hit] = await fsGetMany(env, [cardPath(pan)]);
@@ -2244,11 +2317,12 @@ async function prepareRecipientDeposit(env, recipientName, recipientProf, amount
   const amt = Math.floor(Number(amount) || 0);
   if (!(amt > 0)) return { recipientMainDelta: 0, senderMainDelta: 0, extraWrites: [], dest: null, recipientProf };
 
-  const reads = [walletPath(recipientName)];
+  const reads = [walletPath(recipientName), CUSTOM_BRANDS_PATH];
   if (!recipientProf) reads.push(`users/${recipientName}`);
   const got = await fsGetMany(env, reads);
   const rWalDoc = got[0] || null;
-  const rProf = recipientProf || got[1] || null;
+  const brandsState = mergeBankBrandsDoc(got[1] || null);
+  const rProf = recipientProf || got[2] || null;
   const rU = rProf && rProf.data ? rProf.data : null;
 
   let recipientMainDelta = 0, senderMainDelta = 0;
@@ -2287,7 +2361,7 @@ async function prepareRecipientDeposit(env, recipientName, recipientProf, amount
     dest = {
       id: mainId,
       brand: c ? c.brand : 'frixion_bank',
-      brandName: c ? brandNameOf(c.brand) : 'Frixion Bank',
+      brandName: c ? brandNameOf(c.brand, brandsState) : 'Frixion Bank',
       type: 'debit',
       isMain: true,
       last4: mainId ? String(mainId).slice(-4) : '',
@@ -2309,7 +2383,7 @@ async function prepareRecipientDeposit(env, recipientName, recipientProf, amount
     dest = {
       id: c.id,
       brand: c.brand,
-      brandName: brandNameOf(c.brand),
+      brandName: brandNameOf(c.brand, brandsState),
       type: c.type,
       isMain: false,
       last4: c.number.slice(-4),
@@ -2331,7 +2405,7 @@ async function prepareRecipientDeposit(env, recipientName, recipientProf, amount
     dest = {
       id: c.id,
       brand: c.brand,
-      brandName: brandNameOf(c.brand),
+      brandName: brandNameOf(c.brand, brandsState),
       type: 'debit',
       isMain: true,
       last4: c.number.slice(-4),
@@ -2357,23 +2431,24 @@ async function prepareRecipientDeposit(env, recipientName, recipientProf, amount
 }
 
 async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
-  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', payout = 0, staleCardId = null, stalePayout = 0, skipWalletWrite = false, forbidCardId = null } = opts;
+  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', payout = 0, staleCardId = null, stalePayout = 0, skipWalletWrite = false, forbidCardId = null, applyFee = false } = opts;
   const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
   assertNotBricked(u, wallet);
   const now = Date.now();
   if (!(amount > 0)) {
     const net = Math.floor(Number(payout) || 0);
-    return { walletDoc, wallet, card: null, isSelfMain: true, selfMainDelta: infinite(u) ? 0 : net, staleHandled: false, extraWrites: [], paidWith: null, walletEntry: null };
+    return { walletDoc, wallet, card: null, isSelfMain: true, selfMainDelta: infinite(u) ? 0 : net, staleHandled: false, extraWrites: [], paidWith: null, walletEntry: null, fee: 0, feePct: 0, totalCharged: 0 };
   }
 
-  let cDoc = null;
+  let cDoc = null, brandsState = null;
   if (rawCard && typeof rawCard === 'object') {
     const num = panDigits(rawCard.number), cvv = cvvDigits(rawCard.cvv);
     if (!/^\d{16}$/.test(num)) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): Enter a valid 16-digit Frixion card number.', httpStatus);
-    const [got] = await fsGetMany(env, [cardPath(num)]);
+    const [got, bDoc] = await fsGetMany(env, [cardPath(num), CUSTOM_BRANDS_PATH]);
+    brandsState = mergeBankBrandsDoc(bDoc);
     if (!got) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): No Frixion card matches that number.', httpStatus);
     if (!/^\d{3}$/.test(cvv) || cvv !== got.data.cvv) {
-      await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for ${brandNameOf(got.data.brand)} •••• ${num.slice(-4)}.`, httpStatus);
+      await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for ${brandNameOf(got.data.brand, brandsState)} •••• ${num.slice(-4)}.`, httpStatus);
     }
     cDoc = got;
   } else {
@@ -2382,7 +2457,8 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
     const known = (Array.isArray(wallet.cardIds) && wallet.cardIds.includes(targetId))
       || (Array.isArray(wallet.savedMethods) && wallet.savedMethods.some(m => m && m.id === targetId));
     if (!known) fail(httpStatus, 'Saved payment method is unavailable. Pick or enter a card to pay.', { needCard: true });
-    const [got] = await fsGetMany(env, [cardPath(targetId)]);
+    const [got, bDoc] = await fsGetMany(env, [cardPath(targetId), CUSTOM_BRANDS_PATH]);
+    brandsState = mergeBankBrandsDoc(bDoc);
     if (!got) {
       const cleaned = {
         ...wallet,
@@ -2399,26 +2475,32 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   const c = { ...cDoc.data };
   if (forbidCardId && c.id === forbidCardId) fail(400, 'Choose a different card to fund that card.');
   if (!allowCredit && c.type === 'credit') fail(400, 'You cannot pay a credit card bill with another credit card.');
-  const bName = brandNameOf(c.brand), last4 = c.number.slice(-4);
+  const bDef = brandDefOf(c.brand, brandsState);
+  const bName = bDef.name || 'Frixion Bank', last4 = c.number.slice(-4);
+  const feePct = applyFee ? clampPct(bDef.feePct) : 0;
+  const fee = feePct > 0 ? Math.max(1, Math.ceil(amount * feePct / 100)) : 0;
+  const totalCharge = amount + fee;
+
   const intr = accrueCardInterest(c, now);
   const staleBonus = (stalePayout > 0 && staleCardId && c.id === staleCardId) ? Math.floor(Number(stalePayout) || 0) : 0;
   const { closed, avail, ownerProf, ownerInf, isSelfMain } = await cardAvailable(env, c, me, prof, u, staleBonus);
   if (closed) {
     await recordDecline(env, me, prof, u, walletDoc, wallet, '54', `CARD DECLINED (CODE 54 — CLOSED ACCOUNT): ${bName} •••• ${last4} is closed.`, httpStatus);
   }
-  if (avail < amount) {
+  if (avail < totalCharge) {
     if (intr.changed && !c.isMain) {
       await fsCommit(env, [setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime })]).catch(() => null);
     }
     const code = c.type === 'credit' ? '61' : '51';
     const tag = c.type === 'credit' ? 'EXCEEDS CREDIT LIMIT' : 'INSUFFICIENT FUNDS';
+    const feeTxt = fee > 0 ? ` incl. ${feePct}% tax (${fmtOrbsNum(fee)})` : '';
     await recordDecline(env, me, prof, u, walletDoc, wallet, code,
-      `CARD DECLINED (CODE ${code} — ${tag}): ${bName} •••• ${last4} declined — not enough Orbs on card (available: ${fmtOrbsNum(avail)}, needed: ${fmtOrbsNum(amount)}).`,
+      `CARD DECLINED (CODE ${code} — ${tag}): ${bName} •••• ${last4} declined — not enough Orbs on card (available: ${fmtOrbsNum(avail)}, needed: ${fmtOrbsNum(totalCharge)}${feeTxt}).`,
       httpStatus);
   }
 
   const totalCredit = Math.floor(Number(payout) || 0) + staleBonus;
-  const netDelta = totalCredit - amount;
+  const netDelta = totalCredit - totalCharge;
   const extraWrites = [];
   if (!isSelfMain) {
     if (c.isMain) {
@@ -2430,8 +2512,8 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
       }
     } else if (c.type === 'credit') {
       const bal0 = Math.max(0, Number(c.balance) || 0);
-      const fromBal = Math.min(bal0, amount);
-      const addOwed = amount - fromBal;
+      const fromBal = Math.min(bal0, totalCharge);
+      const addOwed = totalCharge - fromBal;
       let nextBal = bal0 - fromBal;
       let nextOwed = (Number(c.owed) || 0) + addOwed;
       if (totalCredit > 0) {
@@ -2445,14 +2527,15 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
       else if (!c.lastInterestAt) c.lastInterestAt = now;
       extraWrites.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
     } else {
-      c.balance = Math.max(0, (Number(c.balance) || 0) - amount) + totalCredit;
+      c.balance = Math.max(0, (Number(c.balance) || 0) - totalCharge) + totalCredit;
       extraWrites.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
     }
   }
+  const taxNote = fee > 0 ? ` (+${feePct}% tax: ${fmtOrbsNum(fee)})` : '';
   const walletEntry = {
     id: 'tx_' + now.toString(36) + bankRandInt(10, 99),
-    at: now, kind: 'charge', title: `${label} · ${bName} •••• ${last4}`,
-    amount: -amount, ok: true, brand: c.brand, last4,
+    at: now, kind: 'charge', title: `${label}${taxNote} · ${bName} •••• ${last4}`,
+    amount: -totalCharge, ok: true, brand: c.brand, last4,
   };
   if (!skipWalletWrite) {
     const nextWallet = { ...wallet, history: withHistory(wallet, walletEntry) };
@@ -2462,36 +2545,443 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
     walletDoc, wallet, cardDoc: cDoc, card: c,
     isSelfMain, selfMainDelta: isSelfMain ? (ownerInf ? 0 : netDelta) : 0,
     staleHandled: staleBonus > 0,
-    extraWrites, walletEntry,
-    paidWith: { id: c.id, brand: c.brand, brandName: bName, type: c.type, isMain: !!c.isMain, last4, owner: c.owner },
+    extraWrites, walletEntry, fee, feePct, totalCharged: totalCharge,
+    paidWith: { id: c.id, brand: c.brand, brandName: bName, type: c.type, isMain: !!c.isMain, last4, owner: c.owner, feePct, fee },
   };
 }
 
-function publicOwnedCard(c, u) {
+function publicOwnedCard(c, u, brandsState = null) {
+  const bDef = brandDefOf(c.brand, brandsState);
   const owed = Math.max(0, Number(c.owed) || 0), limit = Math.max(0, Number(c.limit) || 0), bal = Math.max(0, Number(c.balance) || 0);
   const noLimit = c.type === 'credit' && limit === 0;
   const avail = c.isMain ? (infinite(u) ? Infinity : Math.max(0, Number(u.orbs) || 0))
     : c.type === 'credit' ? (noLimit ? Infinity : bal + Math.max(0, limit - owed)) : bal;
+  const gu = toBigIntUnits(c.gubbyUnits);
   return {
     id: c.id, number: c.number, cvv: c.cvv, exp: c.exp,
-    brand: c.brand, brandName: brandNameOf(c.brand), type: c.type, isMain: !!c.isMain,
-    owner: c.owner, holderName: c.holderName,
+    brand: c.brand, brandName: bDef.name || 'Frixion Bank', feePct: clampPct(bDef.feePct),
+    createFeePct: clampPct(bDef.createFeePct), createFeeFlat: clampFlatFee(bDef.createFeeFlat),
+    type: c.type, isMain: !!c.isMain, owner: c.owner, holderName: c.holderName,
     balance: c.isMain ? (Number.isFinite(avail) ? avail : 0) : bal,
     limit, owed, avail: Number.isFinite(avail) ? avail : null, unlimited: !Number.isFinite(avail), noLimit,
     lastInterestAt: c.lastInterestAt || null,
     nextInterestAt: c.type === 'credit' && owed > 0 && c.lastInterestAt ? c.lastInterestAt + BANK_DAY_MS : null,
     note: c.note || '', createdAt: c.createdAt || 0,
+    gubbyUnits: gu.toString(), gubby: formatGubbyUnits(gu), gubbyUsd: gubbyToUsd(gu),
+  };
+}
+
+function gubbyStatsPayload(gData, guData) {
+  const capUnits = toBigIntUnits(gData && gData.capUnits ? gData.capUnits : GUBBY_CAP_UNITS);
+  const minedUnits = toBigIntUnits(gData && gData.minedUnits);
+  const offCapUnits = toBigIntUnits(gData && gData.offCapMintedUnits);
+  const availUnits = capUnits > minedUnits ? capUnits - minedUnits : 0n;
+  const balUnits = toBigIntUnits(guData && guData.balanceUnits);
+  const userMinedUnits = toBigIntUnits(guData && guData.totalMinedUnits);
+  return {
+    balanceUnits: balUnits.toString(),
+    balance: formatGubbyUnits(balUnits),
+    balanceUsd: gubbyToUsd(balUnits),
+    userMinedUnits: userMinedUnits.toString(),
+    userMined: formatGubbyUnits(userMinedUnits),
+    capUnits: capUnits.toString(),
+    cap: formatGubbyUnits(capUnits),
+    minedUnits: minedUnits.toString(),
+    mined: formatGubbyUnits(minedUnits),
+    minedUsd: gubbyToUsd(minedUnits),
+    availableUnits: availUnits.toString(),
+    available: formatGubbyUnits(availUnits),
+    availableUsd: gubbyToUsd(availUnits),
+    offCapMintedUnits: offCapUnits.toString(),
+    offCapMinted: formatGubbyUnits(offCapUnits),
+    priceUsd: GUBBY_PRICE_USD,
+    perSecUnits: GUBBY_PER_SEC_UNITS.toString(),
+    perSec: formatGubbyUnits(GUBBY_PER_SEC_UNITS),
+    perSecCents: 0.002,
+    history: Array.isArray(guData && guData.history) ? guData.history.slice(0, 30) : [],
   };
 }
 
 async function bankRoute(env, b) {
   const me = await caller(env, b.token);
   const action = String(b.action || 'summary');
-  slowDown('bank:' + me.name, 80);
+  slowDown('bank:' + me.name, 90);
 
-  if (action === 'summary') {
+  if (action === 'brands_list') {
+    const bs = await loadBankBrands(env);
+    return { ok: true, brands: [...Object.values(bs.allBrands), ...Object.values(bs.archivedBrands)] };
+  }
+
+  if (action === 'brand_save') {
     const [prof] = await fsGetMany(env, [`users/${me.name}`]);
     const u = mine(prof, me);
+    if (u.owner !== true && u.coowner !== true) fail(403, 'Owner or Co-Owner only.');
+    const reqId = typeof b.id === 'string' ? b.id.trim() : '';
+    const isBuiltin = own(BANK_BRANDS, reqId);
+    const feePct = clampPct(b.feePct);
+    const createFeePct = clampPct(b.createFeePct);
+    const createFeeFlat = clampFlatFee(b.createFeeFlat);
+
+    for (let i = 0; i < 5; i++) {
+      const bs = await loadBankBrands(env);
+      const data = bs.doc ? { ...bs.doc.data } : {};
+      const feeOverrides = { ...(bs.feeOverrides || {}) };
+      const customBrands = { ...(bs.customBrands || {}) };
+      const archivedBrands = { ...(bs.archivedBrands || {}) };
+      let savedBrand = null;
+
+      if (isBuiltin) {
+        feeOverrides[reqId] = { feePct, createFeePct, createFeeFlat };
+        savedBrand = { ...BANK_BRANDS[reqId], ...feeOverrides[reqId], archived: false };
+      } else {
+        const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 26);
+        if (name.length < 2) fail(400, 'Enter a card name (at least 2 characters).');
+        const tagline = String(b.tagline || 'CUSTOM MEMBER CARD').replace(/\s+/g, ' ').trim().slice(0, 28) || 'CUSTOM CARD';
+        const network = String(b.network || 'FRX CUSTOM').replace(/\s+/g, ' ').trim().slice(0, 14) || 'FRX CUSTOM';
+        const bgType = ['solid', 'gradient', 'image'].includes(b.bgType) ? b.bgType : 'gradient';
+        const HEX = /^#[0-9a-f]{6}$/i;
+        const bgColor = HEX.test(String(b.bgColor || '')) ? String(b.bgColor).toLowerCase() : '#1e293b';
+        const bgColor2 = HEX.test(String(b.bgColor2 || '')) ? String(b.bgColor2).toLowerCase() : '#0f172a';
+        const bgAngle = Math.max(0, Math.min(360, Math.round(Number(b.bgAngle) || 135)));
+        const textColor = String(b.textColor || '').toLowerCase() === '#111827' ? '#111827' : '#ffffff';
+        let bgImage = '';
+        if (bgType === 'image') {
+          bgImage = String(b.bgImage || '').trim().slice(0, 450);
+          if (!/^https:\/\/[^\s"'<>()]+$/i.test(bgImage) || bgImage.includes('..')) {
+            fail(400, 'Upload or enter a valid HTTPS card image URL.');
+          }
+        }
+        let id = reqId && /^cb_[a-z0-9_]{3,32}$/.test(reqId) ? reqId : '';
+        let prefix = '';
+        if (id && own(customBrands, id)) {
+          prefix = customBrands[id].prefix || '';
+        } else if (!id) {
+          id = 'cb_' + Date.now().toString(36) + bankRandInt(100, 999);
+        } else if (own(archivedBrands, id)) {
+          prefix = archivedBrands[id].prefix || '';
+          delete archivedBrands[id];
+        }
+        if (!/^\d{4}$/.test(prefix)) {
+          const usedPfx = new Set(Object.values(bs.allBrands).map(x => x.prefix));
+          for (let k = 0; k < 20; k++) {
+            const cand = String(bankRandInt(4100, 5999));
+            if (!usedPfx.has(cand)) { prefix = cand; break; }
+          }
+          if (!prefix) prefix = String(bankRandInt(4100, 5999));
+        }
+        savedBrand = {
+          id, name, tagline, network, prefix,
+          bgType, bgColor, bgColor2, bgAngle, bgImage, textColor,
+          feePct, createFeePct, createFeeFlat,
+          builtin: false, archived: false,
+          createdBy: (customBrands[id] && customBrands[id].createdBy) || me.name,
+          createdAt: (customBrands[id] && customBrands[id].createdAt) || Date.now(),
+          updatedAt: Date.now(),
+        };
+        customBrands[id] = savedBrand;
+      }
+
+      const nextDoc = { ...data, feeOverrides, brands: customBrands, archivedBrands };
+      const done = await fsCommit(env, [setDocWrite(env, CUSTOM_BRANDS_PATH, nextDoc, bs.doc ? { updateTime: bs.doc.updateTime } : { exists: false })]);
+      if (done) {
+        const merged = mergeBankBrandsDoc({ data: nextDoc });
+        return { ok: true, brand: savedBrand, brands: [...Object.values(merged.allBrands), ...Object.values(merged.archivedBrands)] };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'brand_delete') {
+    const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+    const u = mine(prof, me);
+    if (u.owner !== true && u.coowner !== true) fail(403, 'Owner or Co-Owner only.');
+    const reqId = typeof b.id === 'string' ? b.id.trim() : '';
+    if (!reqId || own(BANK_BRANDS, reqId)) fail(400, 'Built-in card brands cannot be deleted (you can set their fee to 0%).');
+    for (let i = 0; i < 5; i++) {
+      const bs = await loadBankBrands(env);
+      const customBrands = { ...(bs.customBrands || {}) };
+      const archivedBrands = { ...(bs.archivedBrands || {}) };
+      if (!own(customBrands, reqId)) fail(404, 'Custom card brand not found.');
+      archivedBrands[reqId] = { ...customBrands[reqId], archived: true, deletedAt: Date.now(), deletedBy: me.name };
+      delete customBrands[reqId];
+      const nextDoc = { ...(bs.doc ? bs.doc.data : {}), brands: customBrands, archivedBrands, feeOverrides: bs.feeOverrides || {} };
+      const done = await fsCommit(env, [setDocWrite(env, CUSTOM_BRANDS_PATH, nextDoc, bs.doc ? { updateTime: bs.doc.updateTime } : { exists: false })]);
+      if (done) {
+        const merged = mergeBankBrandsDoc({ data: nextDoc });
+        return { ok: true, brands: [...Object.values(merged.allBrands), ...Object.values(merged.archivedBrands)] };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'gubby_summary') {
+    const [prof, gDoc, guDoc, bs] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), CUSTOM_BRANDS_PATH]);
+    const u = mine(prof, me);
+    const { wallet } = await ensureBankWallet(env, me.name, u);
+    const brandsState = mergeBankBrandsDoc(bs);
+    const ownedIds = [...new Set((wallet.cardIds || []).filter(Boolean))];
+    const cDocs = ownedIds.length ? await fsGetMany(env, ownedIds.map(cardPath)) : [];
+    const cards = cDocs.filter(d => d && d.data && d.data.owner === me.name).map(d => publicOwnedCard(d.data, u, brandsState));
+    return {
+      ok: true,
+      ...gubbyStatsPayload(gDoc && gDoc.data, guDoc && guDoc.data),
+      cards,
+    };
+  }
+
+  if (action === 'gubby_mine') {
+    const reqSec = Math.floor(Number(b.seconds));
+    if (!Number.isInteger(reqSec) || reqSec < 1 || reqSec > 15) fail(400, 'Hold MINE for at least 1 second.');
+    for (let i = 0; i < 5; i++) {
+      const [prof, gDoc, guDoc, wDoc] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), walletPath(me.name)]);
+      const u = mine(prof, me);
+      assertNotBricked(u, wDoc && wDoc.data);
+      const now = Date.now();
+      const gData = gDoc ? gDoc.data : { capUnits: GUBBY_CAP_UNITS.toString(), minedUnits: '0', offCapMintedUnits: '0', updatedAt: 0 };
+      const guData = guDoc ? guDoc.data : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+      const capUnits = toBigIntUnits(gData.capUnits || GUBBY_CAP_UNITS);
+      const minedUnits = toBigIntUnits(gData.minedUnits);
+      const availUnits = capUnits > minedUnits ? capUnits - minedUnits : 0n;
+      if (availUnits <= 0n) fail(409, 'All 9,000,000 Gubbys have been mined!');
+
+      const lastMineAt = Number(guData.lastMineAt) || 0;
+      const maxElapsedSec = lastMineAt > 0 ? Math.floor((now - lastMineAt) / 850) : 5;
+      const grantSec = Math.min(reqSec, maxElapsedSec);
+      if (grantSec < 1) fail(429, 'Keep holding MINE for 1 full second per tick.');
+      const wantUnits = BigInt(grantSec) * GUBBY_PER_SEC_UNITS;
+      const grantUnits = wantUnits > availUnits ? availUnits : wantUnits;
+
+      const nextMined = minedUnits + grantUnits;
+      const nextBal = toBigIntUnits(guData.balanceUnits) + grantUnits;
+      const nextUserMined = toBigIntUnits(guData.totalMinedUnits) + grantUnits;
+      const entry = {
+        id: 'gm_' + now.toString(36) + bankRandInt(10, 99),
+        at: now, kind: 'mine',
+        title: `Mined Gubbys (${grantSec}s)`,
+        amountUnits: grantUnits.toString(), amount: '+' + formatGubbyUnits(grantUnits), ok: true,
+      };
+      const nextGlobal = { ...gData, capUnits: capUnits.toString(), minedUnits: nextMined.toString(), updatedAt: now };
+      const nextGu = {
+        ...guData,
+        balanceUnits: nextBal.toString(),
+        totalMinedUnits: nextUserMined.toString(),
+        lastMineAt: now,
+        history: [entry, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
+      };
+      const done = await fsCommit(env, [
+        setDocWrite(env, GUBBY_GLOBAL_PATH, nextGlobal, gDoc ? { updateTime: gDoc.updateTime } : { exists: false }),
+        setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
+      ]);
+      if (done) {
+        return {
+          ok: true,
+          grantedUnits: grantUnits.toString(),
+          granted: formatGubbyUnits(grantUnits),
+          secondsGranted: grantSec,
+          ...gubbyStatsPayload(nextGlobal, nextGu),
+        };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'gubby_card_move') {
+    const cid = panDigits(b.cardId), dir = String(b.direction || '');
+    if (!/^\d{16}$/.test(cid)) fail(404, 'Card not found.');
+    if (dir !== 'to_card' && dir !== 'to_wallet') fail(400, 'Choose to_card or to_wallet.');
+    const units = parseGubbyUnits(b.amount);
+    for (let i = 0; i < 5; i++) {
+      const [prof, cDoc, guDoc, gDoc, wDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(cid), gubbyUserPath(me.name), GUBBY_GLOBAL_PATH, walletPath(me.name)]);
+      const u = mine(prof, me);
+      assertNotBricked(u, wDoc && wDoc.data);
+      if (!cDoc || cDoc.data.owner !== me.name) fail(404, 'Card not found on your account.');
+      const c = { ...cDoc.data };
+      const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+      const walletUnits = toBigIntUnits(guData.balanceUnits);
+      const cardUnits = toBigIntUnits(c.gubbyUnits);
+      const now = Date.now();
+
+      let nextWalletUnits, nextCardUnits;
+      if (dir === 'to_card') {
+        if (walletUnits < units) fail(402, `Insufficient GubbyCoin in your wallet (have ${formatGubbyUnits(walletUnits)} Gubbys).`);
+        nextWalletUnits = walletUnits - units;
+        nextCardUnits = cardUnits + units;
+      } else {
+        if (cardUnits < units) fail(402, `Insufficient GubbyCoin on card •••• ${c.number.slice(-4)} (have ${formatGubbyUnits(cardUnits)} Gubbys).`);
+        nextWalletUnits = walletUnits + units;
+        nextCardUnits = cardUnits - units;
+      }
+      c.gubbyUnits = nextCardUnits.toString();
+      const entry = {
+        id: 'gcm_' + now.toString(36) + bankRandInt(10, 99),
+        at: now, kind: dir,
+        title: `${dir === 'to_card' ? 'Moved to' : 'Withdrew from'} •••• ${c.number.slice(-4)}`,
+        amountUnits: units.toString(),
+        amount: (dir === 'to_card' ? '-' : '+') + formatGubbyUnits(units), ok: true,
+      };
+      const nextGu = {
+        ...guData,
+        balanceUnits: nextWalletUnits.toString(),
+        history: [entry, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
+      };
+      const done = await fsCommit(env, [
+        setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }),
+        setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
+      ]);
+      if (done) {
+        return {
+          ok: true,
+          cardId: c.id,
+          cardGubbyUnits: nextCardUnits.toString(),
+          cardGubby: formatGubbyUnits(nextCardUnits),
+          ...gubbyStatsPayload(gDoc && gDoc.data, nextGu),
+        };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'gubby_give') {
+    const to = String(b.to || '').trim();
+    if (!USERNAME.test(to) || to === me.name) fail(400, 'Enter a valid recipient username (other than yourself).');
+    const units = parseGubbyUnits(b.amount);
+    const fromCardId = b.fromCardId ? panDigits(b.fromCardId) : '';
+    if (fromCardId && !/^\d{16}$/.test(fromCardId)) fail(404, 'Source card not found.');
+
+    for (let i = 0; i < 5; i++) {
+      const reads = [`users/${me.name}`, `users/${to}`, gubbyUserPath(me.name), gubbyUserPath(to), GUBBY_GLOBAL_PATH, walletPath(me.name)];
+      if (fromCardId) reads.push(cardPath(fromCardId));
+      const [prof, them, sGuDoc, rGuDoc, gDoc, wDoc, cDoc] = await fsGetMany(env, reads);
+      const u = mine(prof, me);
+      assertNotBricked(u, wDoc && wDoc.data);
+      if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+      const now = Date.now();
+      const sGu = sGuDoc ? { ...sGuDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+      const rGu = rGuDoc ? { ...rGuDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+      const writes = [];
+      let srcLabel = 'Wallet';
+
+      if (fromCardId) {
+        if (!cDoc || cDoc.data.owner !== me.name) fail(404, 'Source card not found on your account.');
+        const c = { ...cDoc.data };
+        const cardUnits = toBigIntUnits(c.gubbyUnits);
+        if (cardUnits < units) fail(402, `Insufficient Gubbys on card •••• ${c.number.slice(-4)} (have ${formatGubbyUnits(cardUnits)}).`);
+        c.gubbyUnits = (cardUnits - units).toString();
+        srcLabel = `Card •••• ${c.number.slice(-4)}`;
+        writes.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
+      } else {
+        const walUnits = toBigIntUnits(sGu.balanceUnits);
+        if (walUnits < units) fail(402, `Insufficient Gubbys in your wallet (have ${formatGubbyUnits(walUnits)}).`);
+        sGu.balanceUnits = (walUnits - units).toString();
+      }
+
+      const rNextUnits = toBigIntUnits(rGu.balanceUnits) + units;
+      const sEntry = {
+        id: 'ggo_' + now.toString(36) + bankRandInt(10, 99),
+        at: now, kind: 'give_out',
+        title: `Sent to ${to} (${srcLabel})`,
+        amountUnits: units.toString(), amount: '-' + formatGubbyUnits(units), ok: true,
+      };
+      const rEntry = {
+        id: 'ggi_' + now.toString(36) + bankRandInt(10, 99),
+        at: now, kind: 'give_in',
+        title: `Received from ${me.name}`,
+        amountUnits: units.toString(), amount: '+' + formatGubbyUnits(units), ok: true,
+      };
+      sGu.history = [sEntry, ...(Array.isArray(sGu.history) ? sGu.history : [])].slice(0, 30);
+      rGu.balanceUnits = rNextUnits.toString();
+      rGu.history = [rEntry, ...(Array.isArray(rGu.history) ? rGu.history : [])].slice(0, 30);
+      writes.push(
+        setDocWrite(env, gubbyUserPath(me.name), sGu, sGuDoc ? { updateTime: sGuDoc.updateTime } : { exists: false }),
+        setDocWrite(env, gubbyUserPath(to), rGu, rGuDoc ? { updateTime: rGuDoc.updateTime } : { exists: false }),
+      );
+      const done = await fsCommit(env, writes);
+      if (done) {
+        return {
+          ok: true, to,
+          sentUnits: units.toString(), sent: formatGubbyUnits(units),
+          ...gubbyStatsPayload(gDoc && gDoc.data, sGu),
+        };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'gubby_owner_inspect') {
+    const to = String(b.to || '').trim();
+    const [prof, them, guDoc, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, gubbyUserPath(to), GUBBY_GLOBAL_PATH]);
+    const u = mine(prof, me);
+    if (!isRealOwner(u)) fail(403, 'Owner only.');
+    if (!USERNAME.test(to) || !them) fail(404, 'No account has that username.');
+    const stats = gubbyStatsPayload(gDoc && gDoc.data, guDoc && guDoc.data);
+    return { ok: true, target: to, ...stats };
+  }
+
+  if (action === 'gubby_owner_give') {
+    const to = String(b.to || '').trim();
+    if (!USERNAME.test(to)) fail(400, 'Enter a valid username.');
+    const countTowardLimit = b.countTowardLimit !== false;
+    const units = parseGubbyUnits(b.amount);
+    for (let i = 0; i < 5; i++) {
+      const [prof, them, guDoc, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, gubbyUserPath(to), GUBBY_GLOBAL_PATH]);
+      const u = mine(prof, me);
+      if (!isRealOwner(u)) fail(403, 'Owner only.');
+      if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+      const now = Date.now();
+      const gData = gDoc ? { ...gDoc.data } : { capUnits: GUBBY_CAP_UNITS.toString(), minedUnits: '0', offCapMintedUnits: '0', updatedAt: 0 };
+      const capUnits = toBigIntUnits(gData.capUnits || GUBBY_CAP_UNITS);
+      const minedUnits = toBigIntUnits(gData.minedUnits);
+      const offCapUnits = toBigIntUnits(gData.offCapMintedUnits);
+      const availUnits = capUnits > minedUnits ? capUnits - minedUnits : 0n;
+
+      let nextMined = minedUnits;
+      let nextOffCap = offCapUnits;
+      if (countTowardLimit) {
+        if (units > availUnits) fail(409, `Only ${formatGubbyUnits(availUnits)} Gubbys remain in the 9,000,000 limit.`);
+        nextMined = minedUnits + units;
+      } else {
+        nextOffCap = offCapUnits + units;
+      }
+
+      const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+      const nextBal = toBigIntUnits(guData.balanceUnits) + units;
+      const entry = {
+        id: 'gog_' + now.toString(36) + bankRandInt(10, 99),
+        at: now, kind: countTowardLimit ? 'owner_give' : 'owner_give_uncapped',
+        title: countTowardLimit ? `Owner Grant (${me.name})` : `Owner Grant · Off-Limit (${me.name})`,
+        amountUnits: units.toString(), amount: '+' + formatGubbyUnits(units), ok: true,
+      };
+      const nextGlobal = {
+        ...gData,
+        capUnits: capUnits.toString(),
+        minedUnits: nextMined.toString(),
+        offCapMintedUnits: nextOffCap.toString(),
+        updatedAt: now,
+      };
+      const nextGu = {
+        ...guData,
+        balanceUnits: nextBal.toString(),
+        history: [entry, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
+      };
+      const done = await fsCommit(env, [
+        setDocWrite(env, GUBBY_GLOBAL_PATH, nextGlobal, gDoc ? { updateTime: gDoc.updateTime } : { exists: false }),
+        setDocWrite(env, gubbyUserPath(to), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
+      ]);
+      if (done) {
+        return {
+          ok: true, target: to, countTowardLimit,
+          givenUnits: units.toString(), given: formatGubbyUnits(units),
+          ...gubbyStatsPayload(nextGlobal, nextGu),
+        };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'summary') {
+    const [prof, bs] = await fsGetMany(env, [`users/${me.name}`, CUSTOM_BRANDS_PATH]);
+    const u = mine(prof, me);
+    const brandsState = mergeBankBrandsDoc(bs);
     const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
     const ownedIds = [...new Set((wallet.cardIds || []).filter(Boolean))];
     const savedList = Array.isArray(wallet.savedMethods) ? wallet.savedMethods.filter(m => m && m.id) : [];
@@ -2507,7 +2997,7 @@ async function bankRoute(env, b) {
       if (intr.changed) {
         interestWrites.push(setDocWrite(env, cardPath(c.id), c, { updateTime: d.updateTime }));
         if (intr.added > 0 && c.owner === me.name) {
-          interestHist.push({ id: 'int_' + now.toString(36) + '_' + idx, at: now, kind: 'interest', title: `+5% Daily Interest (${intr.days}d) · ${brandNameOf(c.brand)} •••• ${c.number.slice(-4)}`, amount: -intr.added, ok: true, brand: c.brand, last4: c.number.slice(-4) });
+          interestHist.push({ id: 'int_' + now.toString(36) + '_' + idx, at: now, kind: 'interest', title: `+5% Daily Interest (${intr.days}d) · ${brandNameOf(c.brand, brandsState)} •••• ${c.number.slice(-4)}`, amount: -intr.added, ok: true, brand: c.brand, last4: c.number.slice(-4) });
         }
       }
       if (c.isMain && c.owner !== me.name) extMainOwners.push(c.owner);
@@ -2527,15 +3017,16 @@ async function bankRoute(env, b) {
       await fsCommit(env, [...interestWrites, setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]).catch(() => null);
     }
 
-    const cards = cleanOwnedIds.map(id => publicOwnedCard(cardMap.get(id), u));
+    const cards = cleanOwnedIds.map(id => publicOwnedCard(cardMap.get(id), u, brandsState));
     const savedMethods = cleanSaved.map(m => {
       const c = cardMap.get(m.id);
+      const bDef = brandDefOf(c.brand, brandsState);
       const extU = c.isMain && c.owner !== me.name ? extOwnerMap.get(c.owner) : u;
       const noLimit = c.type === 'credit' && (Number(c.limit) || 0) === 0;
       const avail = c.isMain ? (extU && infinite(extU) ? Infinity : Math.max(0, Number(extU && extU.orbs) || 0))
         : c.type === 'credit' ? (noLimit ? Infinity : Math.max(0, Number(c.balance) || 0) + Math.max(0, (Number(c.limit) || 0) - (Number(c.owed) || 0))) : Math.max(0, Number(c.balance) || 0);
       return {
-        id: c.id, brand: c.brand, brandName: brandNameOf(c.brand), type: c.type, isMain: !!c.isMain,
+        id: c.id, brand: c.brand, brandName: bDef.name || 'Frixion Bank', feePct: clampPct(bDef.feePct), type: c.type, isMain: !!c.isMain,
         last4: c.number.slice(-4), exp: c.exp, holderName: c.holderName, owner: c.owner, own: c.owner === me.name,
         avail: Number.isFinite(avail) ? avail : null, unlimited: !Number.isFinite(avail), noLimit,
       };
@@ -2544,20 +3035,28 @@ async function bankRoute(env, b) {
       ok: true, cards, savedMethods, defaultMethodId: nextDefault,
       bricked: !isRealOwner(u) && !!wallet.bricked, brickedAt: wallet.brickedAt || null,
       declines: Number(wallet.declines) || 0, creditLimitMax: creditLimitMax(u),
-      history: (wallet.history || []).slice(0, 30), brands: Object.values(BANK_BRANDS),
+      history: (wallet.history || []).slice(0, 30),
+      brands: [...Object.values(brandsState.allBrands), ...Object.values(brandsState.archivedBrands)],
     };
   }
 
   if (action === 'create') {
     const type = String(b.type || ''), brand = String(b.brand || ''), note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!BANK_CARD_TYPES.has(type)) fail(400, 'Choose Gift Card, Debit Card, or Credit Card.');
-    if (!own(BANK_BRANDS, brand)) fail(400, 'Choose one of the 6 official card brands.');
+    const brandsState = await loadBankBrands(env);
+    if (!own(brandsState.allBrands, brand) || brandsState.allBrands[brand].archived) fail(400, 'Choose a valid active card brand.');
+    const bDef = brandDefOf(brand, brandsState);
     const amount = b.amount == null ? 0 : Math.floor(Number(b.amount));
     const hasLimit = b.limit != null && b.limit !== '' && Number(b.limit) !== 0;
     const limit = hasLimit ? Math.floor(Number(b.limit)) : 0;
     if (type === 'gift' && (!Number.isInteger(amount) || amount < 10 || amount > 1e8)) fail(400, 'Gift cards must load 10 to 100,000,000 Orbs.');
     if (type === 'debit' && (!Number.isInteger(amount) || amount < 0 || amount > 1e9)) fail(400, 'Enter an opening deposit from 0 to 1,000,000,000 Orbs.');
     if (type === 'credit' && hasLimit && (!Number.isInteger(limit) || limit < 1 || limit > 1e12)) fail(400, 'Enter a valid spending limit or leave it blank for no limit.');
+    const createPctFee = type !== 'credit' && amount > 0 && clampPct(bDef.createFeePct) > 0 ? Math.ceil(amount * clampPct(bDef.createFeePct) / 100) : 0;
+    const createFlatFee = clampFlatFee(bDef.createFeeFlat);
+    const createFee = createPctFee + createFlatFee;
+    const totalCharge = (type === 'credit' ? 0 : amount) + createFee;
+
     for (let i = 0; i < 5; i++) {
       const [prof] = await fsGetMany(env, [`users/${me.name}`]);
       const u = mine(prof, me);
@@ -2568,17 +3067,17 @@ async function bankRoute(env, b) {
       if (activeOwn.length >= 15) fail(409, 'You can hold up to 15 cards at once. Delete an old card first.');
       if (type === 'credit' && activeOwn.filter(c => c.type === 'credit').length >= 3) fail(409, 'You can have up to 3 credit cards at once.');
 
-      const now = Date.now(), pan = await allocatePan(env, brand);
-      const chg = type !== 'credit' && amount > 0
-        ? await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: `${type === 'gift' ? 'Issue Gift Card' : 'Fund Debit Card'} (${brandNameOf(brand)})`, skipWalletWrite: true })
+      const now = Date.now(), pan = await allocatePan(env, brand, brandsState);
+      const chg = totalCharge > 0
+        ? await prepareCardCharge(env, me, prof, u, totalCharge, { card: b.card, cardId: b.cardId, label: `${type === 'gift' ? 'Issue Gift Card' : type === 'credit' ? 'Open Credit Card' : 'Fund Debit Card'} (${bDef.name})${createFee > 0 ? ` (+${fmtOrbsNum(createFee)} card fee)` : ''}`, skipWalletWrite: true })
         : null;
       const newCard = {
         id: pan, number: pan, cvv: genCvv(), exp: makeCardExp(now),
         brand, type, isMain: false, owner: me.name, holderName: holderNameOf(u, me.name),
         balance: type === 'credit' ? 0 : amount, limit: type === 'credit' ? limit : 0,
-        owed: 0, lastInterestAt: null, note, createdAt: now, createdBy: me.name,
+        owed: 0, lastInterestAt: null, gubbyUnits: '0', note, createdAt: now, createdBy: me.name,
       };
-      const createEntry = { id: 'mk_' + now.toString(36) + bankRandInt(10, 99), at: now, kind: 'create', title: `Issued ${brandNameOf(brand)} ${type.toUpperCase()} •••• ${pan.slice(-4)}`, amount: type === 'credit' ? 0 : -amount, ok: true, brand, last4: pan.slice(-4) };
+      const createEntry = { id: 'mk_' + now.toString(36) + bankRandInt(10, 99), at: now, kind: 'create', title: `Issued ${bDef.name} ${type.toUpperCase()} •••• ${pan.slice(-4)}${createFee > 0 ? ` (fee ${fmtOrbsNum(createFee)})` : ''}`, amount: -totalCharge, ok: true, brand, last4: pan.slice(-4) };
       const nextWallet = {
         ...wallet,
         cardIds: [...(wallet.cardIds || []), pan],
@@ -2593,7 +3092,7 @@ async function bankRoute(env, b) {
       const done = await fsCommit(env, writes);
       if (done) {
         const nextU = chg && chg.selfMainDelta ? { ...u, orbs: orbsAfter(done, 0) ?? u.orbs } : u;
-        return { ok: true, card: publicOwnedCard(newCard, nextU), orbs: Number(nextU.orbs) || 0 };
+        return { ok: true, card: publicOwnedCard(newCard, nextU, brandsState), createFee, orbs: Number(nextU.orbs) || 0 };
       }
     }
     fail(409, 'Frixion is busy. Try again.');
@@ -2604,17 +3103,19 @@ async function bankRoute(env, b) {
     const amount = Math.floor(Number(b.amount));
     if (!/^\d{16}$/.test(targetId) || !Number.isInteger(amount) || amount < 1 || amount > 1e9) fail(400, 'Enter a valid top-up amount.');
     for (let i = 0; i < 5; i++) {
-      const [prof, tDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId)]);
+      const [prof, tDoc, bs] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH]);
       const u = mine(prof, me);
+      const brandsState = mergeBankBrandsDoc(bs);
       const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
       assertNotBricked(u, wallet);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
       const t = { ...tDoc.data };
       if (t.isMain || t.type !== 'debit') fail(400, 'You can only top up secondary Debit Cards.');
-      const chg = await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: `Top Up ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)}`, skipWalletWrite: true, forbidCardId: t.id });
+      const tName = brandNameOf(t.brand, brandsState);
+      const chg = await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: `Top Up ${tName} •••• ${t.number.slice(-4)}`, skipWalletWrite: true, forbidCardId: t.id });
       const now = Date.now();
       t.balance = (Number(t.balance) || 0) + amount;
-      const entry = { id: 'top_' + now.toString(36), at: now, kind: 'topup', title: `Loaded ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)}`, amount, ok: true, brand: t.brand, last4: t.number.slice(-4) };
+      const entry = { id: 'top_' + now.toString(36), at: now, kind: 'topup', title: `Loaded ${tName} •••• ${t.number.slice(-4)}`, amount, ok: true, brand: t.brand, last4: t.number.slice(-4) };
       const writes = [
         ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
         ...chg.extraWrites,
@@ -2632,17 +3133,18 @@ async function bankRoute(env, b) {
     const amount = Math.floor(Number(b.amount));
     if (!/^\d{16}$/.test(targetId) || !Number.isInteger(amount) || amount < 1) fail(400, 'Enter a valid withdrawal amount.');
     for (let i = 0; i < 5; i++) {
-      const [prof, tDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId)]);
+      const [prof, tDoc, bs] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH]);
       const u = mine(prof, me);
+      const brandsState = mergeBankBrandsDoc(bs);
       const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
       assertNotBricked(u, wallet);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
       const t = { ...tDoc.data };
       if (t.isMain || t.type !== 'debit') fail(400, 'Withdrawals apply to secondary Debit cards.');
       if ((Number(t.balance) || 0) < amount) fail(402, 'Insufficient balance on that card.');
-      const now = Date.now();
+      const now = Date.now(), tName = brandNameOf(t.brand, brandsState);
       t.balance = (Number(t.balance) || 0) - amount;
-      const entry = { id: 'wd_' + now.toString(36), at: now, kind: 'withdraw', title: `Moved from ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)} to Main`, amount, ok: true, brand: t.brand, last4: t.number.slice(-4) };
+      const entry = { id: 'wd_' + now.toString(36), at: now, kind: 'withdraw', title: `Moved from ${tName} •••• ${t.number.slice(-4)} to Main`, amount, ok: true, brand: t.brand, last4: t.number.slice(-4) };
       const writes = [
         { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(amount) }] }, currentDocument: { updateTime: prof.updateTime } },
         setDocWrite(env, cardPath(t.id), t, { updateTime: tDoc.updateTime }),
@@ -2658,22 +3160,23 @@ async function bankRoute(env, b) {
     const targetId = panDigits(b.targetCardId);
     if (!/^\d{16}$/.test(targetId)) fail(404, 'Credit card not found.');
     for (let i = 0; i < 5; i++) {
-      const [prof, tDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId)]);
+      const [prof, tDoc, bs] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), CUSTOM_BRANDS_PATH]);
       const u = mine(prof, me);
+      const brandsState = mergeBankBrandsDoc(bs);
       const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
       assertNotBricked(u, wallet);
       if (!tDoc || tDoc.data.owner !== me.name || tDoc.data.type !== 'credit') fail(404, 'Credit card not found.');
-      const t = { ...tDoc.data }, now = Date.now();
+      const t = { ...tDoc.data }, now = Date.now(), tName = brandNameOf(t.brand, brandsState);
       accrueCardInterest(t, now);
       const owed = Math.max(0, Number(t.owed) || 0);
       if (owed <= 0) fail(409, 'This credit card has no balance owed.');
       const want = b.amount === 'full' ? owed : Math.floor(Number(b.amount));
       if (!Number.isInteger(want) || want < 1) fail(400, 'Enter at least 1 Orb.');
       const pay = Math.min(owed, want);
-      const chg = await prepareCardCharge(env, me, prof, u, pay, { card: b.card, cardId: b.cardId, allowCredit: false, label: `Credit Payment (${brandNameOf(t.brand)} •••• ${t.number.slice(-4)})`, skipWalletWrite: true });
+      const chg = await prepareCardCharge(env, me, prof, u, pay, { card: b.card, cardId: b.cardId, allowCredit: false, label: `Credit Payment (${tName} •••• ${t.number.slice(-4)})`, skipWalletWrite: true });
       t.owed = owed - pay;
       if (t.owed <= 0) { t.owed = 0; t.lastInterestAt = null; }
-      const entry = { id: 'cp_' + now.toString(36), at: now, kind: 'pay_credit', title: `Paid Credit Bill · ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)}`, amount: -pay, ok: true, brand: t.brand, last4: t.number.slice(-4) };
+      const entry = { id: 'cp_' + now.toString(36), at: now, kind: 'pay_credit', title: `Paid Credit Bill · ${tName} •••• ${t.number.slice(-4)}`, amount: -pay, ok: true, brand: t.brand, last4: t.number.slice(-4) };
       const writes = [
         ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
         ...chg.extraWrites,
@@ -2691,31 +3194,34 @@ async function bankRoute(env, b) {
     if (!/^\d{16}$/.test(targetId)) fail(404, 'Card not found.');
     if (!USERNAME.test(to) || to === me.name) fail(400, 'Enter a valid recipient username (other than yourself).');
     for (let i = 0; i < 5; i++) {
-      const [prof, them, tDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, cardPath(targetId)]);
+      const [prof, them, tDoc, bs] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, cardPath(targetId), CUSTOM_BRANDS_PATH]);
       const u = mine(prof, me);
+      const brandsState = mergeBankBrandsDoc(bs);
       if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
       const { walletDoc: sDoc, wallet: sWal } = await ensureBankWallet(env, me.name, u);
       assertNotBricked(u, sWal);
       const { walletDoc: rDoc, wallet: rWal } = await ensureBankWallet(env, to, them.data);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found on your account.');
-      const t = { ...tDoc.data }, now = Date.now();
+      const t = { ...tDoc.data }, now = Date.now(), tName = brandNameOf(t.brand, brandsState);
       if (t.isMain) fail(403, 'Your main Frixion Bank Debit Card cannot be transferred or deleted.');
       accrueCardInterest(t, now);
       if (t.type === 'credit' && (Number(t.owed) || 0) > 0) fail(409, 'Pay off the remaining credit card balance before transferring it.');
       if ((rWal.cardIds || []).length >= 15) fail(409, `${to} already holds the maximum 15 cards.`);
       t.owner = to;
       t.holderName = holderNameOf(them.data, to);
+      const gu = toBigIntUnits(t.gubbyUnits);
+      const gNote = gu > 0n ? ` (+${formatGubbyUnits(gu)} Gubbys)` : '';
       const nextSWal = {
         ...sWal,
         cardIds: (sWal.cardIds || []).filter(id => id !== t.id),
         savedMethods: (sWal.savedMethods || []).filter(m => m && m.id !== t.id),
         defaultMethodId: sWal.defaultMethodId === t.id ? null : sWal.defaultMethodId,
-        history: withHistory(sWal, { id: 'xf_' + now.toString(36), at: now, kind: 'transfer_out', title: `Transferred ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)} to ${to}`, amount: 0, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
+        history: withHistory(sWal, { id: 'xf_' + now.toString(36), at: now, kind: 'transfer_out', title: `Transferred ${tName} •••• ${t.number.slice(-4)} to ${to}${gNote}`, amount: 0, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
       };
       const nextRWal = {
         ...rWal,
         cardIds: [...new Set([...(rWal.cardIds || []), t.id])],
-        history: withHistory(rWal, { id: 'xfi_' + now.toString(36), at: now, kind: 'transfer_in', title: `Received ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)} from ${me.name}`, amount: t.balance || 0, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
+        history: withHistory(rWal, { id: 'xfi_' + now.toString(36), at: now, kind: 'transfer_in', title: `Received ${tName} •••• ${t.number.slice(-4)} from ${me.name}${gNote}`, amount: t.balance || 0, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
       };
       const done = await fsCommit(env, [
         setDocWrite(env, cardPath(t.id), t, { updateTime: tDoc.updateTime }),
@@ -2731,29 +3237,40 @@ async function bankRoute(env, b) {
     const targetId = panDigits(b.targetCardId);
     if (!/^\d{16}$/.test(targetId)) fail(404, 'Card not found.');
     for (let i = 0; i < 5; i++) {
-      const [prof, tDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId)]);
+      const [prof, tDoc, guDoc, bs] = await fsGetMany(env, [`users/${me.name}`, cardPath(targetId), gubbyUserPath(me.name), CUSTOM_BRANDS_PATH]);
       const u = mine(prof, me);
+      const brandsState = mergeBankBrandsDoc(bs);
       const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
       if (!tDoc || tDoc.data.owner !== me.name) fail(404, 'Card not found.');
-      const t = { ...tDoc.data }, now = Date.now();
+      const t = { ...tDoc.data }, now = Date.now(), tName = brandNameOf(t.brand, brandsState);
       if (t.isMain) fail(403, 'Your main Frixion Bank Debit Card cannot be deleted.');
       accrueCardInterest(t, now);
       if (t.type === 'credit' && (Number(t.owed) || 0) > 0) fail(409, 'Pay off what you owe on this credit card before deleting it.');
       const refund = Math.max(0, Number(t.balance) || 0);
+      const gRefund = toBigIntUnits(t.gubbyUnits);
       const nextWallet = {
         ...wallet,
         cardIds: (wallet.cardIds || []).filter(id => id !== t.id),
         savedMethods: (wallet.savedMethods || []).filter(m => m && m.id !== t.id),
         defaultMethodId: wallet.defaultMethodId === t.id ? null : wallet.defaultMethodId,
-        history: withHistory(wallet, { id: 'del_' + now.toString(36), at: now, kind: 'delete', title: `Closed ${brandNameOf(t.brand)} •••• ${t.number.slice(-4)}${refund ? ` (refunded ${fmtOrbsNum(refund)})` : ''}`, amount: refund, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
+        history: withHistory(wallet, { id: 'del_' + now.toString(36), at: now, kind: 'delete', title: `Closed ${tName} •••• ${t.number.slice(-4)}${refund ? ` (refunded ${fmtOrbsNum(refund)})` : ''}${gRefund > 0n ? ` (+${formatGubbyUnits(gRefund)} Gubbys)` : ''}`, amount: refund, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
       };
       const writes = [
         ...(refund > 0 ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(refund) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
         { delete: docName(env, cardPath(t.id)), currentDocument: { updateTime: tDoc.updateTime } },
         setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime }),
       ];
+      if (gRefund > 0n) {
+        const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+        const nextGu = {
+          ...guData,
+          balanceUnits: (toBigIntUnits(guData.balanceUnits) + gRefund).toString(),
+          history: [{ id: 'gdel_' + now.toString(36), at: now, kind: 'card_close', title: `Returned from closed card •••• ${t.number.slice(-4)}`, amountUnits: gRefund.toString(), amount: '+' + formatGubbyUnits(gRefund), ok: true }, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
+        };
+        writes.push(setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }));
+      }
       const done = await fsCommit(env, writes);
-      if (done) return { ok: true, refunded: refund, orbs: refund > 0 ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
+      if (done) return { ok: true, refunded: refund, gubbyRefundedUnits: gRefund.toString(), gubbyRefunded: formatGubbyUnits(gRefund), orbs: refund > 0 ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
     }
     fail(409, 'Frixion is busy. Try again.');
   }
@@ -2761,8 +3278,9 @@ async function bankRoute(env, b) {
   if (action === 'add_method') {
     const reqCardId = panDigits(b.cardId), num = panDigits(b.number), cvv = cvvDigits(b.cvv);
     for (let i = 0; i < 5; i++) {
-      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const [prof, bs] = await fsGetMany(env, [`users/${me.name}`, CUSTOM_BRANDS_PATH]);
       const u = mine(prof, me);
+      const brandsState = mergeBankBrandsDoc(bs);
       const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
       let cDoc = null;
       if (/^\d{16}$/.test(reqCardId) && (wallet.cardIds || []).includes(reqCardId)) {
@@ -2776,7 +3294,7 @@ async function bankRoute(env, b) {
           await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for •••• ${num.slice(-4)}.`, 402);
         }
       }
-      const c = { ...cDoc.data }, now = Date.now(), bName = brandNameOf(c.brand), last4 = c.number.slice(-4);
+      const c = { ...cDoc.data }, now = Date.now(), bName = brandNameOf(c.brand, brandsState), last4 = c.number.slice(-4);
       accrueCardInterest(c, now);
       const mergedMethods = (wallet.savedMethods || []).some(m => m && m.id === c.id)
         ? wallet.savedMethods

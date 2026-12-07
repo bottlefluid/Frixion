@@ -41,38 +41,77 @@ const NFC_SVG = `<svg class="bc-nfc" viewBox="0 0 24 24" fill="none" stroke="cur
   <path d="M6.5 14.5a4.5 4.5 0 0 0 0-5"/><path d="M10 16.8a8 8 0 0 0 0-9.6"/><path d="M13.5 19a11.5 11.5 0 0 0 0-14"/>
 </svg>`;
 
+const safeCardBgUrl = u => {
+  const s = String(u || '').trim();
+  if (/^https:\/\/[^\s"'<>()]+$/i.test(s) && !s.includes('..')) return s;
+  if (/^blob:/i.test(s)) return s;
+  return '';
+};
+const escCssUrl = u => u.replace(/'/g, '%27');
+
 const BANK_BRANDS = {
   frixion_bank: {
-    id: 'frixion_bank', name: 'Frixion Bank', cls: 'brand-frixion-bank', tagline: 'OFFICIAL RESERVE MEMBER', network: 'FRX RESERVE', prefix: '4532',
+    id: 'frixion_bank', name: 'Frixion Bank', cls: 'brand-frixion-bank', tagline: 'OFFICIAL RESERVE MEMBER', network: 'FRX RESERVE', prefix: '4532', feePct: 1, createFeePct: 0, createFeeFlat: 0, builtin: true,
     chip: CHIP_SVG,
     emblem: `<svg viewBox="0 0 48 30" class="bc-emblem" aria-hidden="true"><circle cx="19" cy="15" r="11" fill="#5865f2"/><circle cx="29" cy="15" r="11" fill="#eb459e" opacity=".88"/><path d="M24 6.2a11 11 0 0 1 0 17.6 11 11 0 0 1 0-17.6Z" fill="#a855f7"/></svg>`,
   },
   vanilla_gift: {
-    id: 'vanilla_gift', name: 'Vanilla Gift', cls: 'brand-vanilla-gift', tagline: 'PREPAID GIFT', network: 'VANILLA', prefix: '4097',
+    id: 'vanilla_gift', name: 'Vanilla Gift', cls: 'brand-vanilla-gift', tagline: 'PREPAID GIFT', network: 'VANILLA', prefix: '4097', feePct: 3, createFeePct: 0, createFeeFlat: 0, builtin: true,
     chip: CHIP_SVG,
     emblem: `<svg viewBox="0 0 48 30" class="bc-emblem" aria-hidden="true"><rect x="4" y="4" width="40" height="22" rx="5" fill="#1f1b16"/><path d="M4 15h40M20 4v22" stroke="#d4af37" stroke-width="2.6"/><circle cx="20" cy="15" r="4.5" fill="#f7e7b4" stroke="#d4af37" stroke-width="1.5"/></svg>`,
   },
   master_bait: {
-    id: 'master_bait', name: 'Master Bait', cls: 'brand-master-bait', tagline: 'WORLDWIDE PREMIER', network: 'MASTERBAIT', prefix: '5419',
+    id: 'master_bait', name: 'Master Bait', cls: 'brand-master-bait', tagline: 'WORLDWIDE PREMIER', network: 'MASTERBAIT', prefix: '5419', feePct: 2.5, createFeePct: 0, createFeeFlat: 0, builtin: true,
     chip: CHIP_SVG,
     emblem: `<svg viewBox="0 0 48 30" class="bc-emblem" aria-hidden="true"><circle cx="18" cy="15" r="11.5" fill="#eb001b"/><circle cx="30" cy="15" r="11.5" fill="#f79e1b" opacity=".9"/><path d="M24 5.5a11.5 11.5 0 0 1 0 19 11.5 11.5 0 0 1 0-19Z" fill="#ff5f00"/></svg>`,
   },
   equinox: {
-    id: 'equinox', name: 'Equinox', cls: 'brand-equinox', tagline: 'EQUILIBRIUM INCARNATE', network: 'BLACK / WHITE', prefix: '4888',
+    id: 'equinox', name: 'Equinox', cls: 'brand-equinox', tagline: 'EQUILIBRIUM INCARNATE', network: 'BLACK / WHITE', prefix: '4888', feePct: 4, createFeePct: 0, createFeeFlat: 0, builtin: true,
     chip: CHIP_WHITE_SVG,
     emblem: `<svg viewBox="0 0 48 30" class="bc-emblem" aria-hidden="true"><circle cx="24" cy="15" r="11.5" fill="#ffffff" stroke="#000000" stroke-width="2"/><circle cx="24" cy="15" r="7.5" fill="#000000"/><circle cx="24" cy="15" r="3" fill="#ffffff"/></svg>`,
   },
   bank_of_goonity: {
-    id: 'bank_of_goonity', name: 'Bank of Goonity', cls: 'brand-goonity', tagline: 'CHARTERED TREASURY', network: 'GOONITY', prefix: '4217',
+    id: 'bank_of_goonity', name: 'Bank of Goonity', cls: 'brand-goonity', tagline: 'CHARTERED TREASURY', network: 'GOONITY', prefix: '4217', feePct: 2, createFeePct: 0, createFeeFlat: 0, builtin: true,
     chip: CHIP_SVG,
     emblem: `<svg viewBox="0 0 48 30" class="bc-emblem" aria-hidden="true"><path d="M24 3l16 6v8c0 6-6.8 9.6-16 11C14.8 26.6 8 23 8 17V9l16-6Z" fill="#8b1e3f" stroke="#f0c75e" stroke-width="1.8"/><path d="M16 14h16M18 14v7M24 14v7M30 14v7" stroke="#f0c75e" stroke-width="1.8"/></svg>`,
   },
   orb_express: {
-    id: 'orb_express', name: 'Orb Express', cls: 'brand-orb-express', tagline: 'PLATINUM NETWORK', network: 'ORBEX', prefix: '3782',
+    id: 'orb_express', name: 'Orb Express', cls: 'brand-orb-express', tagline: 'PLATINUM NETWORK', network: 'ORBEX', prefix: '3782', feePct: 3.5, createFeePct: 0, createFeeFlat: 0, builtin: true,
     chip: CHIP_WHITE_SVG,
     emblem: `<svg viewBox="0 0 48 30" class="bc-emblem" aria-hidden="true"><polygon points="24,2 44,15 24,28 4,15" fill="#0d9488" stroke="#ccfbf1" stroke-width="1.6"/><circle cx="24" cy="15" r="5" fill="#ffffff"/></svg>`,
   },
 };
+
+const GUBBY_SCALE = 10000000000000000n;
+const GUBBY_PER_SEC_UNITS = 306113n;
+const GUBBY_PRICE_USD = 653353.053;
+const GUBBY_CAP_UNITS = 9000000n * GUBBY_SCALE;
+const toUnits = v => {
+  if (typeof v === 'bigint') return v >= 0n ? v : 0n;
+  const s = String(v == null ? '0' : v).trim();
+  return /^\d+$/.test(s) ? BigInt(s) : 0n;
+};
+function fmtGubby(v) {
+  const u = toUnits(v);
+  const whole = (u / GUBBY_SCALE).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const frac = u % GUBBY_SCALE;
+  if (frac === 0n) return whole;
+  return `${whole}.${frac.toString().padStart(16, '0').replace(/0+$/, '')}`;
+}
+function fmtGubbyUsd(v) {
+  const usd = (Number(toUnits(v)) / 1e16) * GUBBY_PRICE_USD;
+  if (!(usd > 0)) return '$0.00';
+  if (usd < 0.01) {
+    const cents = usd * 100;
+    return `$${usd.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} (${cents < 0.01 ? cents.toFixed(4) : cents.toFixed(3)} cents)`;
+  }
+  return '$' + usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+}
+function customBrandEmblem(b) {
+  const col = (b && b.bgColor) || '#52525b';
+  const col2 = (b && b.bgType === 'gradient' && b.bgColor2) ? b.bgColor2 : col;
+  return `<svg viewBox="0 0 48 30" class="bc-emblem" aria-hidden="true"><rect x="6" y="4" width="36" height="22" rx="4" fill="${e(col)}" stroke="rgba(255,255,255,.45)" stroke-width="1.4"/><rect x="22" y="4" width="20" height="22" rx="4" fill="${e(col2)}" opacity=".72"/></svg>`;
+}
 
 const state = {
   loaded: false,
@@ -86,12 +125,85 @@ const state = {
   declines: 0,
   creditLimitMax: 10000,
   history: [],
+  brandsList: Object.values(BANK_BRANDS),
+  brandsMap: { ...BANK_BRANDS },
   revealed: new Set(),
   flipped: new Set(),
-  openDrawer: null,   // { cardId, mode: 'topup'|'withdraw'|'pay'|'transfer' }
+  openDrawer: null,   // { cardId, mode: 'topup'|'withdraw'|'pay'|'transfer'|'gubby' }
   draftType: 'gift',
   draftBrand: 'frixion_bank',
+  gubby: {
+    loaded: false,
+    loading: false,
+    balanceUnits: '0',
+    userMinedUnits: '0',
+    capUnits: GUBBY_CAP_UNITS.toString(),
+    minedUnits: '0',
+    availableUnits: GUBBY_CAP_UNITS.toString(),
+    history: [],
+  },
 };
+
+function syncBrandsFromList(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const nextMap = {};
+  for (const [k, def] of Object.entries(BANK_BRANDS)) nextMap[k] = { ...def };
+  for (const raw of list) {
+    if (!raw || !raw.id) continue;
+    const base = BANK_BRANDS[raw.id];
+    if (base) {
+      nextMap[raw.id] = {
+        ...base,
+        feePct: Number(raw.feePct) >= 0 ? Number(raw.feePct) : base.feePct,
+        createFeePct: Number(raw.createFeePct) >= 0 ? Number(raw.createFeePct) : 0,
+        createFeeFlat: Number(raw.createFeeFlat) >= 0 ? Number(raw.createFeeFlat) : 0,
+        archived: false,
+      };
+    } else {
+      const darkText = String(raw.textColor || '').toLowerCase() === '#111827';
+      nextMap[raw.id] = {
+        ...raw,
+        cls: 'brand-custom' + (darkText ? ' is-dark-text' : ''),
+        chip: darkText ? CHIP_SVG : CHIP_WHITE_SVG,
+        emblem: customBrandEmblem(raw),
+        builtin: false,
+      };
+    }
+  }
+  state.brandsMap = nextMap;
+  state.brandsList = Object.values(nextMap).filter(b => !b.archived);
+  if (!state.brandsMap[state.draftBrand] || state.brandsMap[state.draftBrand].archived) state.draftBrand = 'frixion_bank';
+}
+function getBrand(id, overrideBrand = null) {
+  if (overrideBrand && typeof overrideBrand === 'object') {
+    const darkText = String(overrideBrand.textColor || '').toLowerCase() === '#111827';
+    return {
+      tagline: 'CUSTOM CARD', network: 'FRX CUSTOM', prefix: '4500', feePct: 0, createFeePct: 0, createFeeFlat: 0,
+      ...overrideBrand,
+      cls: overrideBrand.cls || ('brand-custom' + (darkText ? ' is-dark-text' : '')),
+      chip: overrideBrand.chip || (darkText ? CHIP_SVG : CHIP_WHITE_SVG),
+      emblem: overrideBrand.emblem || customBrandEmblem(overrideBrand),
+    };
+  }
+  return state.brandsMap[id] || BANK_BRANDS[id] || BANK_BRANDS.frixion_bank;
+}
+function brandFaceStyle(b) {
+  if (!b || b.builtin) return '';
+  const txt = String(b.textColor || '').toLowerCase() === '#111827' ? '#111827' : '#ffffff';
+  if (b.bgType === 'image') {
+    const url = safeCardBgUrl(b.bgImage);
+    if (url) {
+      const sc = txt === '#ffffff' ? 'rgba(0,0,0,.38)' : 'rgba(255,255,255,.32)';
+      return `background-color:${e(b.bgColor || '#18181b')};background-image:linear-gradient(${sc},${sc}),url('${e(escCssUrl(url))}');background-size:cover;background-position:center;color:${txt};`;
+    }
+  }
+  if (b.bgType === 'gradient') {
+    const ang = Math.max(0, Math.min(360, Number(b.bgAngle) || 135));
+    const c1 = b.bgColor || '#1e293b', c2 = b.bgColor2 || '#0f172a';
+    return `background:linear-gradient(${ang}deg, ${e(c1)}, ${e(c2)});color:${txt};`;
+  }
+  return `background:${e(b.bgColor || '#18181b')};color:${txt};`;
+}
 
 function realOwnerClient() {
   return !!(typeof myProfile !== 'undefined' && myProfile && myProfile.owner === true);
@@ -163,6 +275,7 @@ async function loadBankSummary(quiet = false) {
     state.declines = Number(r.declines) || 0;
     state.creditLimitMax = Number(r.creditLimitMax) || 10000;
     state.history = Array.isArray(r.history) ? r.history : [];
+    if (Array.isArray(r.brands)) syncBrandsFromList(r.brands);
     syncBrickedBanner();
     refreshBankUi();
     return r;
@@ -176,7 +289,10 @@ async function loadBankSummary(quiet = false) {
 
 function refreshBankUi() {
   const bv = $('bank-view');
-  if (bv && !bv.classList.contains('hidden')) renderBankView();
+  if (bv && !bv.classList.contains('hidden')) {
+    if (state.tab === 'gubby' && mineHoldActive) updateGubbyStatsInPlace();
+    else renderBankView();
+  }
   const pp = $('pane-payments');
   if (pp && !pp.classList.contains('hidden')) renderPaymentSettingsContent();
   if (typeof renderSelfPanel === 'function') renderSelfPanel();
@@ -189,6 +305,7 @@ function bankSyncOnLogin() {
 }
 
 function bankResetOnLogout() {
+  stopMiningHold(true);
   state.loaded = false;
   state.cards = [];
   state.savedMethods = [];
@@ -197,6 +314,9 @@ function bankResetOnLogout() {
   state.brickedAt = null;
   state.declines = 0;
   state.history = [];
+  state.brandsList = Object.values(BANK_BRANDS);
+  state.brandsMap = { ...BANK_BRANDS };
+  state.gubby = { loaded: false, loading: false, balanceUnits: '0', userMinedUnits: '0', capUnits: GUBBY_CAP_UNITS.toString(), minedUnits: '0', availableUnits: GUBBY_CAP_UNITS.toString(), history: [] };
   state.revealed.clear();
   state.flipped.clear();
   state.openDrawer = null;
@@ -223,17 +343,21 @@ function openBank(tab) {
   if (tab && tab !== 'redeem') state.tab = tab;
   if (state.tab === 'redeem') state.tab = 'cards';
   if (!state.loading) loadBankSummary(true);
+  if (state.tab === 'gubby' && !state.gubby.loading) loadGubbySummary(true);
   renderBankView();
 }
 
 // ---------- Realistic 3D Flippable Card Component ----------
 function cardVisualHTML(c, opts = {}) {
-  const b = BANK_BRANDS[c.brand] || BANK_BRANDS.frixion_bank;
+  const b = getBrand(c.brand, opts.brandOverride);
   const rev = !!opts.revealed;
   const flip = !!opts.flipped;
   const numStr = rev ? fullPan(c.number || '') : maskPan(c.number || '');
   const bin4 = cleanDigits(c.number || '').slice(0, 4) || b.prefix;
   const cvvStr = (opts.showCvvWhenFlipped && flip) || rev ? (c.cvv || '•••') : '•••';
+  const gUnits = toUnits(c.gubbyUnits);
+  const gLine = gUnits > 0n ? `<div class="bc-live-gubby">${e(fmtGubby(gUnits))} Gubbys</div>` : '';
+  const fStyle = brandFaceStyle(b);
   const balLine = c.isMain
     ? (c.unlimited ? '∞ Orbs' : `${fmt(c.avail)} Orbs`)
     : c.type === 'credit'
@@ -242,8 +366,8 @@ function cardVisualHTML(c, opts = {}) {
         : `Avail ${fmt(c.avail)}${c.owed > 0 ? ` · Owed ${fmt(c.owed)}` : ''}`)
       : `${fmt(c.avail)} Orbs`;
   return `<div class="bank-card-scene${opts.compact ? ' is-compact' : ''}">
-    <div class="bank-card ${b.cls}${flip ? ' is-flipped' : ''}" data-card-face="${e(c.id || 'preview')}">
-      <div class="bc-face bc-front">
+    <div class="bank-card ${e(b.cls)}${flip ? ' is-flipped' : ''}" data-card-face="${e(c.id || 'preview')}">
+      <div class="bc-face bc-front"${fStyle ? ` style="${fStyle}"` : ''}>
         <div class="bc-gloss" aria-hidden="true"></div>
         <div class="bc-front-top">
           <div class="bc-brand-wrap">
@@ -257,7 +381,10 @@ function cardVisualHTML(c, opts = {}) {
         </div>
         <div class="bc-mid">
           ${b.chip}
-          <div class="bc-live-bal">${e(balLine)}</div>
+          <div class="bc-bal-col">
+            <div class="bc-live-bal">${e(balLine)}</div>
+            ${gLine}
+          </div>
         </div>
         <div class="bc-pan-block">
           <div class="bc-pan">${e(numStr)}</div>
@@ -271,7 +398,7 @@ function cardVisualHTML(c, opts = {}) {
           <div class="bc-network-wrap">${b.emblem}<span class="bc-network">${e(b.network)}</span></div>
         </div>
       </div>
-      <div class="bc-face bc-back">
+      <div class="bc-face bc-back"${fStyle ? ` style="${fStyle}"` : ''}>
         <div class="bc-fineprint">ISSUED BY ${e(b.name.toUpperCase())} · ELECTRONIC USE ONLY · AUTHORIZED BY 16-DIGIT NUMBER AND CVV</div>
         <div class="bc-magstripe"></div>
         <div class="bc-sig-row">
@@ -340,6 +467,18 @@ function renderCardDrawerHTML(c) {
       </div>
     </div>`;
   }
+  if (mode === 'gubby') {
+    const cg = toUnits(c.gubbyUnits);
+    return `<div class="bc-drawer" data-drawer="${e(c.id)}">
+      <div class="bc-drawer-title">Card GubbyCoin — Held on Card: ${e(fmtGubby(cg))} Gubbys</div>
+      <div class="bc-drawer-row">
+        <input type="text" id="bcd-gubby-amt" class="fld-input" inputmode="decimal" placeholder="Amount in Gubbys (e.g. 0.0000000000306113)">
+        <button type="button" class="btn-accent-inline slim" id="bcd-gubby-in">To Card</button>
+        <button type="button" class="btn-secondary slim" id="bcd-gubby-out"${cg > 0n ? '' : ' disabled'}>To Wallet</button>
+        <button type="button" class="btn-secondary slim" id="bcd-close">Cancel</button>
+      </div>
+    </div>`;
+  }
   return '';
 }
 
@@ -398,6 +537,20 @@ function wireCardDrawer(c) {
         await loadBankSummary(true);
       } catch (err) { toast(err.message || 'Transfer failed.', 'error'); }
     };
+  } else if (mode === 'gubby') {
+    const doMove = async direction => {
+      const amount = ($('bcd-gubby-amt').value || '').trim();
+      if (!amount) { toast('Enter an amount in Gubbys.'); return; }
+      try {
+        const res = await bankCall('gubby_card_move', { cardId: c.id, direction, amount });
+        applyGubbyPayload(res);
+        toast(direction === 'to_card' ? `Moved ${amount} Gubbys onto •••• ${c.number.slice(-4)}.` : `Withdrew ${amount} Gubbys to wallet.`);
+        state.openDrawer = null;
+        await loadBankSummary(true);
+      } catch (err) { toast(err.message || 'Could not move Gubbys.', 'error'); }
+    };
+    $('bcd-gubby-in').onclick = () => doMove('to_card');
+    $('bcd-gubby-out').onclick = () => doMove('to_wallet');
   }
 }
 
@@ -406,18 +559,23 @@ function cardPanelHTML(c) {
   const flip = state.flipped.has(c.id);
   const isDefault = state.defaultMethodId === c.id;
   const sub = c.type === 'credit' && c.owed > 0 ? renderInterestNote(c) : '';
+  const br = getBrand(c.brand);
+  const feePct = Number(c.feePct != null ? c.feePct : br.feePct) || 0;
+  const gUnits = toUnits(c.gubbyUnits);
   return `<div class="bank-card-item${c.isMain ? ' is-main-item' : ''}" data-card-item="${e(c.id)}">
     ${cardVisualHTML(c, { revealed: rev, flipped: flip, showCvvWhenFlipped: true })}
-    ${sub || isDefault ? `<div class="bci-meta">
-      ${sub ? `<div class="bci-sub">${sub}</div>` : '<div></div>'}
+    <div class="bci-meta">
+      <div class="bci-sub">${sub}${sub && gUnits > 0n ? ' · ' : ''}${gUnits > 0n ? `<span>${e(fmtGubby(gUnits))} Gubbys</span>` : ''}</div>
       <div class="bci-badges">
+        ${feePct > 0 ? `<span class="bci-badge">${e(feePct)}% tax</span>` : ''}
         ${isDefault ? '<span class="bci-badge is-def">Payment Method</span>' : ''}
       </div>
-    </div>` : ''}
+    </div>
     <div class="bci-actions">
       <button type="button" class="btn-secondary slim" data-bc-flip="${e(c.id)}">${flip ? 'Front' : 'Flip'}</button>
       <button type="button" class="btn-secondary slim" data-bc-rev="${e(c.id)}">${rev ? 'Hide' : 'Reveal'}</button>
       <button type="button" class="btn-secondary slim" data-bc-copy="${e(c.id)}">Copy Info</button>
+      <button type="button" class="btn-secondary slim" data-bc-mode="gubby" data-bc-id="${e(c.id)}">Gubbys</button>
       ${isDefault ? '' : `<button type="button" class="btn-secondary slim" data-bc-def="${e(c.id)}">Set Payment Method</button>`}
       ${!c.isMain && c.type === 'debit' ? `<button type="button" class="btn-secondary slim" data-bc-mode="topup" data-bc-id="${e(c.id)}">Load Orbs</button>` : ''}
       ${!c.isMain && c.type === 'debit' && c.balance > 0 ? `<button type="button" class="btn-secondary slim" data-bc-mode="withdraw" data-bc-id="${e(c.id)}">To Main</button>` : ''}
@@ -505,7 +663,7 @@ function renderBankCardsTab(wrap) {
 }
 
 function renderBankCreateTab(wrap) {
-  const b = BANK_BRANDS[state.draftBrand] || BANK_BRANDS.frixion_bank;
+  const b = getBrand(state.draftBrand);
   const t = state.draftType;
   const previewCard = {
     id: 'draft_preview',
@@ -522,15 +680,20 @@ function renderBankCreateTab(wrap) {
     owed: 0,
     avail: t === 'credit' ? null : 2500,
   };
-  const brandBtns = Object.values(BANK_BRANDS).map(br =>
-    `<button type="button" class="bank-brand-pick${br.id === state.draftBrand ? ' on' : ''}" data-pick-brand="${e(br.id)}">${br.emblem}<span>${e(br.name)}</span></button>`
+  const brandBtns = state.brandsList.map(br =>
+    `<button type="button" class="bank-brand-pick${br.id === state.draftBrand ? ' on' : ''}" data-pick-brand="${e(br.id)}">${br.emblem}<span class="bbp-txt"><span>${e(br.name)}</span><small class="bbp-fee">${br.feePct > 0 ? `${e(br.feePct)}% tax` : 'No tax'}${br.createFeePct > 0 || br.createFeeFlat > 0 ? ` · Fee` : ''}</small></span></button>`
   ).join('');
+  const createFeeNotes = [];
+  if (b.feePct > 0) createFeeNotes.push(`Purchase tax: ${b.feePct}%`);
+  if (b.createFeePct > 0) createFeeNotes.push(`Issue fee: ${b.createFeePct}% of deposit`);
+  if (b.createFeeFlat > 0) createFeeNotes.push(`Flat issue fee: ${fmtExact(b.createFeeFlat)}`);
   wrap.innerHTML = `<div class="bank-create-grid">
     <div class="bank-create-preview">
       ${cardVisualHTML(previewCard, { revealed: true, flipped: state.flipped.has('draft_preview'), showCvvWhenFlipped: true })}
       <div class="bcp-actions">
         <button type="button" class="btn-secondary slim" id="bc-draft-flip">Flip</button>
       </div>
+      ${createFeeNotes.length ? `<div class="bank-note-box">${e(createFeeNotes.join(' · '))}</div>` : ''}
       ${t === 'credit' ? '<div class="bank-note-box">+5% daily interest on unpaid balance.</div>' : ''}
     </div>
     <div class="bank-create-form">
@@ -561,14 +724,16 @@ function renderBankCreateTab(wrap) {
     if (!bankGuardAction('issue cards')) return;
     const note = ($('bc-create-note').value || '').trim();
     const payload = { type: state.draftType, brand: state.draftBrand, note };
-    let chargeAmt = 0;
+    let baseAmt = 0;
     if (state.draftType === 'credit') {
       const rawLim = ($('bc-create-limit').value || '').trim();
       payload.limit = rawLim ? parseInt(rawLim, 10) : 0;
     } else {
       payload.amount = parseInt($('bc-create-amount').value, 10) || 0;
-      chargeAmt = payload.amount;
+      baseAmt = payload.amount;
     }
+    const cPctFee = state.draftType !== 'credit' && baseAmt > 0 && b.createFeePct > 0 ? Math.ceil(baseAmt * b.createFeePct / 100) : 0;
+    const chargeAmt = baseAmt + cPctFee + (Number(b.createFeeFlat) || 0);
     const btn = $('bc-issue-btn');
     btn.disabled = true;
     try {
@@ -576,7 +741,7 @@ function renderBankCreateTab(wrap) {
         ? await bankWithPayment(`Issue ${b.name} ${state.draftType}`, chargeAmt, pay => bankCall('create', { ...payload, ...pay }))
         : await bankCall('create', payload);
       if (state.draftType === 'gift' && typeof eggFindOnce === 'function') eggFindOnce('giftcard');
-      toast(`Issued ${b.name} •••• ${res.card.number.slice(-4)}!`);
+      toast(`Issued ${b.name} •••• ${res.card.number.slice(-4)}!` + (res.createFee > 0 ? ` (Card fee: ${fmtExact(res.createFee)})` : ''));
       state.tab = 'cards';
       state.revealed.add(res.card.id);
       await loadBankSummary(true);
@@ -680,6 +845,290 @@ function wirePaymentsShared(root, idPrefix) {
   }
 }
 
+function applyGubbyPayload(r) {
+  if (!r || typeof r !== 'object') return;
+  if (r.balanceUnits != null) state.gubby.balanceUnits = String(r.balanceUnits);
+  if (r.userMinedUnits != null) state.gubby.userMinedUnits = String(r.userMinedUnits);
+  if (r.capUnits != null) state.gubby.capUnits = String(r.capUnits);
+  if (r.minedUnits != null) state.gubby.minedUnits = String(r.minedUnits);
+  if (r.availableUnits != null) state.gubby.availableUnits = String(r.availableUnits);
+  if (Array.isArray(r.history)) state.gubby.history = r.history;
+  if (Array.isArray(r.cards)) state.cards = r.cards;
+  state.gubby.loaded = true;
+}
+
+async function loadGubbySummary(quiet = false) {
+  if (!myUid) return null;
+  state.gubby.loading = true;
+  try {
+    const r = await bankCall('gubby_summary');
+    applyGubbyPayload(r);
+    if (!mineHoldActive && state.tab === 'gubby') renderBankView();
+    else updateGubbyStatsInPlace();
+    return r;
+  } catch (err) {
+    if (!quiet) toast(err.message || 'Could not load GubbyCoin.', 'error');
+    return null;
+  } finally {
+    state.gubby.loading = false;
+  }
+}
+
+let mineHoldActive = false;
+let mineHoldStartMs = 0;
+let mineCreditedSec = 0;
+let mineFlushedSec = 0;
+let mineTickTimer = 0;
+let mineInFlight = false;
+let minePointerId = null;
+
+function gubbyDisplayedUnits() {
+  const extraSec = mineHoldActive ? Math.max(0, mineCreditedSec - mineFlushedSec) : 0;
+  return {
+    myUnits: toUnits(state.gubby.balanceUnits) + BigInt(extraSec) * GUBBY_PER_SEC_UNITS,
+    minedUnits: toUnits(state.gubby.minedUnits) + BigInt(extraSec) * GUBBY_PER_SEC_UNITS,
+    capUnits: toUnits(state.gubby.capUnits || GUBBY_CAP_UNITS),
+    get availUnits() { return this.capUnits > this.minedUnits ? this.capUnits - this.minedUnits : 0n; },
+  };
+}
+
+function updateGubbyStatsInPlace() {
+  const bv = $('bank-view');
+  if (!bv || bv.classList.contains('hidden') || state.tab !== 'gubby') return;
+  const d = gubbyDisplayedUnits();
+  const availUnits = d.availUnits;
+  const myBalEl = $('gubby-my-bal');
+  const myUsdEl = $('gubby-my-usd');
+  const glMinedEl = $('gubby-global-mined');
+  const glAvailEl = $('gubby-global-avail');
+  const capFillEl = $('gubby-cap-fill');
+  if (myBalEl) myBalEl.textContent = fmtGubby(d.myUnits) + ' Gubbys';
+  if (myUsdEl) myUsdEl.textContent = fmtGubbyUsd(d.myUnits);
+  if (glMinedEl) glMinedEl.textContent = `${fmtGubby(d.minedUnits)} / 9,000,000`;
+  if (glAvailEl) glAvailEl.textContent = `${fmtGubby(availUnits)} Gubbys`;
+  if (capFillEl) {
+    const pct = d.capUnits > 0n ? Math.min(100, (Number(d.minedUnits / 1000000000000n) / Number(d.capUnits / 1000000000000n)) * 100) : 0;
+    capFillEl.style.width = pct.toFixed(6) + '%';
+  }
+}
+
+async function flushMining(force = false) {
+  if (mineInFlight) return;
+  const secToSend = Math.min(15, mineCreditedSec - mineFlushedSec);
+  if (secToSend < 1 || (!force && secToSend < 2)) return;
+  mineInFlight = true;
+  try {
+    const res = await bankCall('gubby_mine', { seconds: secToSend });
+    mineFlushedSec += Number(res.secondsGranted || secToSend);
+    applyGubbyPayload(res);
+    if (typeof eggFindOnce === 'function') eggFindOnce('gubbyminer');
+    updateGubbyStatsInPlace();
+    const histEl = $('gubby-hist-list');
+    if (histEl) histEl.innerHTML = gubbyHistoryHTML();
+  } catch (err) {
+    if (err && (err.status === 409 || err.status === 402 || err.status === 403)) {
+      stopMiningHold(true);
+      toast(err.message || 'Mining stopped.', 'error');
+    } else if (force && err && err.status !== 429) {
+      toast(err.message || 'Mining failed.', 'error');
+    }
+  } finally {
+    mineInFlight = false;
+    if (mineHoldActive && (mineCreditedSec - mineFlushedSec) >= 2) flushMining(false);
+  }
+}
+
+function stopMiningHold(skipFlush = false) {
+  if (!mineHoldActive) return;
+  mineHoldActive = false;
+  if (mineTickTimer) { clearInterval(mineTickTimer); mineTickTimer = 0; }
+  const btn = $('gubby-mine-btn');
+  if (btn) {
+    btn.classList.remove('holding');
+    const prog = btn.querySelector('.gubby-mine-prog');
+    if (prog) prog.style.width = '0%';
+  }
+  const stEl = $('gubby-mine-status');
+  if (stEl) stEl.textContent = 'Hold MINE to mine Gubbys (0.002 cents per second held).';
+  if (!skipFlush && (mineCreditedSec - mineFlushedSec) >= 1) flushMining(true);
+}
+
+function startMiningHold(pointerId = null) {
+  if (mineHoldActive) return;
+  if (!bankGuardAction('mine GubbyCoin')) return;
+  const d = gubbyDisplayedUnits();
+  if (d.availUnits <= 0n) { toast('All 9,000,000 Gubbys have been mined!', 'error'); return; }
+  mineHoldActive = true;
+  minePointerId = pointerId;
+  mineHoldStartMs = Date.now();
+  mineCreditedSec = 0;
+  mineFlushedSec = 0;
+  const btn = $('gubby-mine-btn');
+  if (btn) btn.classList.add('holding');
+  const stEl = $('gubby-mine-status');
+  if (stEl) stEl.textContent = 'Mining... Keep holding MINE.';
+  mineTickTimer = setInterval(() => {
+    if (!mineHoldActive) return;
+    const elapsed = Date.now() - mineHoldStartMs;
+    const wholeSec = Math.floor(elapsed / 1000);
+    const subPct = ((elapsed % 1000) / 10);
+    const bNow = $('bank-view');
+    if (!bNow || bNow.classList.contains('hidden') || state.tab !== 'gubby') { stopMiningHold(false); return; }
+    const prog = btn && btn.querySelector('.gubby-mine-prog');
+    if (prog) prog.style.width = subPct.toFixed(1) + '%';
+    if (wholeSec > mineCreditedSec) {
+      mineCreditedSec = wholeSec;
+      updateGubbyStatsInPlace();
+      if ((mineCreditedSec - mineFlushedSec) >= 2) flushMining(false);
+    }
+  }, 50);
+}
+
+function gubbyHistoryHTML() {
+  const hist = state.gubby.history || [];
+  if (!hist.length) return '<div class="bank-empty">No GubbyCoin activity yet.</div>';
+  return hist.map(h => `<div class="bh-row">
+    <div class="bh-title">${e(h.title || 'GubbyCoin')}</div>
+    <div class="bh-right">
+      <span class="bh-amt ${String(h.amount || '').startsWith('-') ? 'neg' : 'pos'}">${e(h.amount || '')} Gubbys</span>
+      <span class="bh-time">${new Date(h.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+    </div>
+  </div>`).join('');
+}
+
+function renderGubbyTab(wrap) {
+  const d = gubbyDisplayedUnits();
+  const availUnits = d.availUnits;
+  const pct = d.capUnits > 0n ? Math.min(100, (Number(d.minedUnits / 1000000000000n) / Number(d.capUnits / 1000000000000n)) * 100) : 0;
+  let cardGubbySum = 0n;
+  state.cards.forEach(c => { cardGubbySum += toUnits(c.gubbyUnits); });
+  const cardOpts = state.cards.map(c => {
+    const cg = toUnits(c.gubbyUnits);
+    return `<option value="${e(c.id)}">${e(c.brandName)} •••• ${e(c.number.slice(-4))}${c.isMain ? ' (Main)' : ''} — ${e(fmtGubby(cg))} Gubbys</option>`;
+  }).join('');
+  const srcOpts = `<option value="">GubbyCoin Wallet (${e(fmtGubby(d.myUnits))} Gubbys)</option>` +
+    state.cards.filter(c => toUnits(c.gubbyUnits) > 0n).map(c =>
+      `<option value="${e(c.id)}">${e(c.brandName)} •••• ${e(c.number.slice(-4))} (${e(fmtGubby(toUnits(c.gubbyUnits)))} Gubbys)</option>`
+    ).join('');
+
+  wrap.innerHTML = `<div class="gubby-wrap">
+    <div class="gubby-stats">
+      <div class="gubby-stat">
+        <div class="gubby-stat-lbl">1 Gubby</div>
+        <div class="gubby-stat-val">$653,353.053</div>
+      </div>
+      <div class="gubby-stat">
+        <div class="gubby-stat-lbl">Total Mined</div>
+        <div class="gubby-stat-val" id="gubby-global-mined">${e(fmtGubby(d.minedUnits))} / 9,000,000</div>
+      </div>
+      <div class="gubby-stat">
+        <div class="gubby-stat-lbl">Available</div>
+        <div class="gubby-stat-val" id="gubby-global-avail">${e(fmtGubby(availUnits))} Gubbys</div>
+      </div>
+    </div>
+    <div class="gubby-cap-bar"><div class="gubby-cap-fill" id="gubby-cap-fill" style="width:${pct.toFixed(6)}%"></div></div>
+
+    <div class="gubby-mine-card">
+      <div class="gubby-bal-col">
+        <div class="gubby-stat-lbl">Your GubbyCoin</div>
+        <div class="gubby-my-bal" id="gubby-my-bal">${e(fmtGubby(d.myUnits))} Gubbys</div>
+        <div class="gubby-my-usd" id="gubby-my-usd">${e(fmtGubbyUsd(d.myUnits))}</div>
+        ${cardGubbySum > 0n ? `<div class="gubby-card-sub">On your cards: ${e(fmtGubby(cardGubbySum))} Gubbys</div>` : ''}
+        <div class="gubby-mine-meta" id="gubby-mine-status">Hold MINE for 1 second per tick (+0.0000000000306113 Gubbys / 0.002 cents).</div>
+      </div>
+      <div class="gubby-mine-actions">
+        <button type="button" class="gubby-mine-btn" id="gubby-mine-btn">
+          <span class="gubby-mine-prog"></span>
+          <span class="gubby-mine-label">MINE</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="gubby-two-col">
+      <div class="gubby-panel">
+        <div class="bank-sec-title" style="margin-top:0;">Cards Hold GubbyCoin</div>
+        ${state.cards.length ? `
+          <div class="field"><label class="fld-label" for="gubby-card-sel">Card</label><select id="gubby-card-sel" class="fld-input">${cardOpts}</select></div>
+          <div class="field"><label class="fld-label" for="gubby-card-amt">Amount (Gubbys)</label><input type="text" id="gubby-card-amt" class="fld-input" inputmode="decimal" placeholder="0.0000000000306113"></div>
+          <div class="gubby-btn-row">
+            <button type="button" class="btn-secondary slim" id="gubby-to-card-btn">Deposit to Card</button>
+            <button type="button" class="btn-secondary slim" id="gubby-from-card-btn">Withdraw to Wallet</button>
+          </div>
+        ` : '<div class="bank-empty">Open Frixion Bank to load your cards.</div>'}
+      </div>
+
+      <div class="gubby-panel">
+        <div class="bank-sec-title" style="margin-top:0;">Give GubbyCoin</div>
+        <div class="field"><label class="fld-label" for="gubby-give-to">Username</label><input type="text" id="gubby-give-to" class="fld-input" maxlength="40" placeholder="Exact Frixion username"></div>
+        <div class="field"><label class="fld-label" for="gubby-give-from">From</label><select id="gubby-give-from" class="fld-input">${srcOpts}</select></div>
+        <div class="field"><label class="fld-label" for="gubby-give-amt">Amount (Gubbys)</label><input type="text" id="gubby-give-amt" class="fld-input" inputmode="decimal" placeholder="0.0000000000306113"></div>
+        <button type="button" class="btn-accent-inline slim" id="gubby-give-btn">Give Gubbys</button>
+      </div>
+    </div>
+
+    <div class="bank-sec-title" style="margin-top:18px;">Recent GubbyCoin Activity</div>
+    <div class="bh-list" id="gubby-hist-list">${gubbyHistoryHTML()}</div>
+  </div>`;
+
+  const mineBtn = $('gubby-mine-btn');
+  if (mineBtn) {
+    mineBtn.addEventListener('pointerdown', ev => {
+      if (ev.button != null && ev.button !== 0) return;
+      ev.preventDefault();
+      try { mineBtn.setPointerCapture(ev.pointerId); } catch (_) {}
+      startMiningHold(ev.pointerId);
+    });
+    const endPtr = () => stopMiningHold(false);
+    mineBtn.addEventListener('pointerup', endPtr);
+    mineBtn.addEventListener('pointercancel', endPtr);
+    mineBtn.addEventListener('lostpointercapture', endPtr);
+    mineBtn.addEventListener('keydown', ev => {
+      if ((ev.key === ' ' || ev.key === 'Enter') && !ev.repeat) { ev.preventDefault(); startMiningHold(); }
+    });
+    mineBtn.addEventListener('keyup', ev => {
+      if (ev.key === ' ' || ev.key === 'Enter') stopMiningHold(false);
+    });
+    mineBtn.addEventListener('contextmenu', ev => ev.preventDefault());
+  }
+
+  const moveFn = async direction => {
+    const sel = $('gubby-card-sel'), amtEl = $('gubby-card-amt');
+    if (!sel || !amtEl) return;
+    const cardId = sel.value, amount = amtEl.value.trim();
+    if (!cardId) { toast('Pick a card.'); return; }
+    if (!amount) { toast('Enter an amount in Gubbys.'); return; }
+    try {
+      const res = await bankCall('gubby_card_move', { cardId, direction, amount });
+      applyGubbyPayload(res);
+      await loadBankSummary(true);
+      await loadGubbySummary(true);
+      toast(direction === 'to_card' ? `Moved ${amount} Gubbys onto card.` : `Withdrew ${amount} Gubbys to wallet.`);
+    } catch (err) { toast(err.message || 'Could not move Gubbys.', 'error'); }
+  };
+  if ($('gubby-to-card-btn')) $('gubby-to-card-btn').onclick = () => moveFn('to_card');
+  if ($('gubby-from-card-btn')) $('gubby-from-card-btn').onclick = () => moveFn('to_wallet');
+
+  if ($('gubby-give-btn')) {
+    $('gubby-give-btn').onclick = async () => {
+      const to = ($('gubby-give-to').value || '').trim();
+      const fromCardId = $('gubby-give-from').value || '';
+      const amount = ($('gubby-give-amt').value || '').trim();
+      if (!to) { toast('Enter a username.'); return; }
+      if (!amount) { toast('Enter an amount in Gubbys.'); return; }
+      const btn = $('gubby-give-btn');
+      btn.disabled = true;
+      try {
+        const res = await bankCall('gubby_give', { to, amount, ...(fromCardId ? { fromCardId } : {}) });
+        applyGubbyPayload(res);
+        await loadBankSummary(true);
+        await loadGubbySummary(true);
+        toast(`Sent ${res.sent} Gubbys to ${to}.`);
+      } catch (err) { toast(err.message || 'Could not give Gubbys.', 'error'); }
+      finally { btn.disabled = false; }
+    };
+  }
+}
+
 function renderBankPaymentsTab(wrap) {
   const histHTML = state.history.length
     ? state.history.map(h => `<div class="bh-row${h.ok === false ? ' is-dec' : ''}">
@@ -697,6 +1146,7 @@ function renderBankPaymentsTab(wrap) {
 function renderBankView() {
   const root = $('bank-root');
   if (!root) return;
+  if (mineHoldActive && state.tab !== 'gubby') stopMiningHold(false);
   const inf = typeof hasInfiniteOrbs === 'function' && hasInfiniteOrbs(myProfile);
   const bal = myProfile ? (inf ? Infinity : Math.max(0, Number(myProfile.orbs) || 0)) : 0;
   root.innerHTML = `<div class="bank-wrap">
@@ -712,15 +1162,21 @@ function renderBankView() {
       <button type="button" class="bank-tab${state.tab === 'cards' ? ' on' : ''}" data-btab="cards">My Cards</button>
       <button type="button" class="bank-tab${state.tab === 'create' ? ' on' : ''}" data-btab="create">Create Card</button>
       <button type="button" class="bank-tab${state.tab === 'payments' ? ' on' : ''}" data-btab="payments">Payment Methods</button>
+      <button type="button" class="bank-tab${state.tab === 'gubby' ? ' on' : ''}" data-btab="gubby">GubbyCoin</button>
     </div>
     <div id="bank-tab-body"></div>
   </div>`;
   root.querySelectorAll('[data-btab]').forEach(b => {
-    b.onclick = () => { state.tab = b.dataset.btab; renderBankView(); };
+    b.onclick = () => {
+      state.tab = b.dataset.btab;
+      if (state.tab === 'gubby' && !state.gubby.loading) loadGubbySummary(true);
+      renderBankView();
+    };
   });
   const body = $('bank-tab-body');
   if (state.tab === 'create') renderBankCreateTab(body);
   else if (state.tab === 'payments') renderBankPaymentsTab(body);
+  else if (state.tab === 'gubby') renderGubbyTab(body);
   else renderBankCardsTab(body);
 }
 
@@ -756,9 +1212,11 @@ function openCardCheckoutModal(label, amount, callFn) {
     const qp = $('cpay-quick');
     if (qp) {
       qp.innerHTML = state.savedMethods.length
-        ? `<div class="cpay-qlabel">Saved cards</div>` + state.savedMethods.map(m =>
-            `<button type="button" class="btn-secondary slim" data-cpay-id="${e(m.id)}">${e(m.brandName)} •••• ${e(m.last4)} (${m.noLimit ? 'No limit' : m.unlimited ? '∞' : fmt(m.avail)})</button>`
-          ).join('')
+        ? `<div class="cpay-qlabel">Saved cards</div>` + state.savedMethods.map(m => {
+            const feePct = Number(m.feePct != null ? m.feePct : getBrand(m.brand).feePct) || 0;
+            const feeTag = feePct > 0 ? ` · ${feePct}% tax` : '';
+            return `<button type="button" class="btn-secondary slim" data-cpay-id="${e(m.id)}">${e(m.brandName)} •••• ${e(m.last4)} (${m.noLimit ? 'No limit' : m.unlimited ? '∞' : fmt(m.avail)}${e(feeTag)})</button>`;
+          }).join('')
         : '';
       qp.querySelectorAll('[data-cpay-id]').forEach(b => {
         b.onclick = async () => {
@@ -833,6 +1291,9 @@ window.bankSyncOnLogin = bankSyncOnLogin;
 window.bankResetOnLogout = bankResetOnLogout;
 window.bankProfileChanged = bankProfileChanged;
 window.bankRefresh = function bankRefresh() { if (state.loaded && !state.loading && myUid) loadBankSummary(true); };
+window.bankBrandsSync = syncBrandsFromList;
+window.bankGetBrands = () => Object.values(state.brandsMap);
+window.bankCardVisualHTML = cardVisualHTML;
 window.renderPaymentSettings = renderPaymentSettings;
 window.bankWithPayment = bankWithPayment;
 window.bankHandleApiError = bankHandleApiError;

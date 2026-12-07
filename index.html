@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=146">
+<link rel="stylesheet" href="style.css?v=147">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1184,6 +1184,7 @@
       <div class="nav-label">App</div>
       <div class="nav-item" data-pane="pane-app">Frixion App</div>
       <div class="nav-item" data-pane="pane-updates">Update Log</div>
+      <div class="nav-item" data-pane="pane-plugins">Plugins</div>
       <div class="nav-item hidden" data-pane="pane-eggguide" id="egg-guide-nav">Easter Eggs</div>
       <div class="nav-item" data-pane="pane-archive">Archive</div>
       <div class="nav-item" id="open-sapphire-ai">SapphireAI</div>
@@ -1455,6 +1456,12 @@
         <div id="updates-list"></div>
       </div>
 
+      <div class="settings-pane hidden" id="pane-plugins">
+        <h2>Plugins</h2>
+        <p class="desc">Optional add-ons saved locally in your browser.</p>
+        <div id="plugins-list"></div>
+      </div>
+
       <div class="settings-pane hidden" id="pane-eggguide">
         <h2>Easter Eggs</h2>
         <p class="desc">Only you can see this. It's every egg and exactly how to get it.</p>
@@ -1562,6 +1569,7 @@
         <button type="button" class="shop-mgr-tab" data-shop-section="frames">Profile Frames</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="music">Music</button>
         <button type="button" class="shop-mgr-tab hidden" data-shop-section="pings" id="shop-mgr-pings-tab">Pings</button>
+        <button type="button" class="shop-mgr-tab hidden" data-shop-section="bankcards" id="shop-mgr-bankcards-tab">Bank Cards</button>
       </div>
       <small class="hint shop-mgr-hint">Click any item below (published or built-in) to edit it.</small>
       <div class="admin-block shop-mgr-section" data-shop-section="decorations masks">
@@ -1780,6 +1788,66 @@
         <div class="ab-title">Published Pings</div>
         <div class="setting-desc" style="margin-bottom:8px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Click any custom ping to edit its name, description, price, audio, banner, Featured status, disable it, or delete it.</div>
         <div class="admin-emoji-list" id="admin-ping-list"></div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="bankcards">
+        <div class="ab-title" id="bc-mgr-title">Create a Bank Card Brand</div>
+        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Customize card design (color, gradient, or image upload) and set purchase tax &amp; card creation fees. Built-in card taxes can be edited below.</div>
+        <div class="bc-mgr-editor">
+          <div class="bc-mgr-preview-col">
+            <label class="fld-label">Preview</label>
+            <div id="bc-mgr-preview"></div>
+          </div>
+          <div class="bc-mgr-tools">
+            <div class="field"><label class="fld-label" for="bc-mgr-name">Card Name</label><input type="text" id="bc-mgr-name" maxlength="26" placeholder="e.g. Obsidian Reserve" class="fld-input"></div>
+            <div class="ab-row">
+              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-tagline">Tagline</label><input type="text" id="bc-mgr-tagline" maxlength="28" placeholder="CUSTOM MEMBER CARD" class="fld-input"></div>
+              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-network">Network Label</label><input type="text" id="bc-mgr-network" maxlength="14" placeholder="FRX CUSTOM" class="fld-input"></div>
+            </div>
+            <div id="bc-mgr-visual-fields">
+              <div class="field">
+                <label class="fld-label">Card Background</label>
+                <div class="ab-row">
+                  <button type="button" class="btn-secondary slim bc-mgr-bg-btn" data-bc-bg="solid">Solid Color</button>
+                  <button type="button" class="btn-secondary slim bc-mgr-bg-btn on" data-bc-bg="gradient">Gradient</button>
+                  <button type="button" class="btn-secondary slim bc-mgr-bg-btn" data-bc-bg="image">Upload Image</button>
+                </div>
+              </div>
+              <div class="ab-row" id="bc-mgr-color-row">
+                <div class="field"><label class="fld-label" for="bc-mgr-color1">Color 1</label><input type="color" id="bc-mgr-color1" value="#1e293b" class="deco-color-input"></div>
+                <div class="field" id="bc-mgr-color2-wrap"><label class="fld-label" for="bc-mgr-color2">Color 2</label><input type="color" id="bc-mgr-color2" value="#0f172a" class="deco-color-input"></div>
+                <div class="field" id="bc-mgr-angle-wrap" style="flex:1;"><label class="fld-label" for="bc-mgr-angle">Angle — <span id="bc-mgr-angle-lbl">135°</span></label><input type="range" id="bc-mgr-angle" min="0" max="360" step="5" value="135" class="banner-range"></div>
+              </div>
+              <div class="field hidden" id="bc-mgr-image-row">
+                <label class="fld-label" for="bc-mgr-image-file">Upload Card Background Image</label>
+                <input type="file" id="bc-mgr-image-file" accept="image/*" class="music-file-input">
+                <div id="bc-mgr-image-url-note" class="bc-mgr-img-note"></div>
+              </div>
+              <div class="field">
+                <label class="fld-label">Text Ink</label>
+                <div class="ab-row">
+                  <button type="button" class="btn-secondary slim bc-mgr-ink-btn on" data-bc-ink="#ffffff">Light Text</button>
+                  <button type="button" class="btn-secondary slim bc-mgr-ink-btn" data-bc-ink="#111827">Dark Text</button>
+                </div>
+              </div>
+            </div>
+            <div class="ab-row">
+              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-fee-pct">Purchase Tax (%)</label><input type="number" id="bc-mgr-fee-pct" min="0" max="50" step="0.5" value="2" class="fld-input"></div>
+              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-create-fee-pct">Creation Fee (%)</label><input type="number" id="bc-mgr-create-fee-pct" min="0" max="50" step="0.5" value="0" class="fld-input"></div>
+              <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-create-fee-flat">Flat Fee (Orbs)</label><input type="number" id="bc-mgr-create-fee-flat" min="0" max="10000000" step="1" value="0" class="fld-input"></div>
+            </div>
+            <div class="ab-row">
+              <button type="button" class="btn-accent-inline" id="bc-mgr-save-btn">Save Card Brand</button>
+              <button type="button" class="btn-danger slim hidden" id="bc-mgr-del-btn">Delete Brand</button>
+              <button type="button" class="btn-secondary slim hidden" id="bc-mgr-cancel-btn">Cancel Edit</button>
+            </div>
+            <div id="bc-mgr-status" class="music-publish-status"></div>
+          </div>
+        </div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="bankcards">
+        <div class="ab-title">Card Brands &amp; Taxes</div>
+        <div class="setting-desc" style="margin-bottom:8px;color:var(--text-muted);font-size:13px">Click any built-in or custom card brand to adjust its tax &amp; creation fee (or edit/delete custom designs).</div>
+        <div class="admin-emoji-list" id="admin-bankcards-list"></div>
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="banners">
         <div class="ab-title">Create a Gradient Banner</div>
@@ -2491,8 +2559,8 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=194"></script>
-<script defer src="bank.js?v=3"></script>
+<script defer src="script.js?v=195"></script>
+<script defer src="bank.js?v=4"></script>
 <script defer src="casino.js?v=6"></script>
 <script defer src="sapphire-ai.js?v=10"></script>
 </body>

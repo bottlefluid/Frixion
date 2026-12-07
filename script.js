@@ -1738,6 +1738,14 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.82', date: '2026-12-06', title: 'GubbyCoin, Card Taxes, Custom Bank Cards, Plugins & Easter Eggs BOT',
+    notes: [
+      'GubbyCoin (Gubbys): Added a GubbyCoin tab inside Frixion Bank (1 Gubby = $653,353.053). Hold MINE for 0.0000000000306113 Gubbys (0.002 cents) per second from a shared 9,000,000 cap, store Gubbys on cards, give Gubbys to other users, and Owner-only Give / Give (No Limit) controls in the Owner Panel.',
+      'Card Purchase Taxes & Custom Bank Card Brands: Built-in Bank cards now apply purchase taxes at checkout, and Owners & Co-Owners can create custom Bank card brands (solid colors, gradients, or uploaded images) with configurable taxes and creation fees under Panel > Shop > Bank Cards.',
+      'Plugins under Settings > App: Added a client-side Plugins section starting with Venion to log deleted messages and images locally in your browser, delete logged items locally, and purge all logs with /venpurge.',
+      'Easter Eggs OBTAIN Bot: Added an OBTAIN button on every unobtained egg in Settings > Easter Eggs that completes the egg automatically (or grants luck/time-gated ones directly) and returns you to your exact spot, plus Faster BOT playback in Color Simon and 3 new easter eggs (117 total).',
+    ],
+  },
   { v: '4.81', date: '2026-12-03', title: 'SapphireAI, Sapphire Code & Applications',
     notes: [
       'Added fullscreen themed SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and live Chat / Code workspace switcher.',
@@ -3169,12 +3177,14 @@ function applyAdminVisibility() {
   for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai', 'admin-tab-move']) {
     if ($(tid)) $(tid).classList.toggle('hidden', !realOwner());
   }
-  const pingsTab = $('shop-mgr-pings-tab');
-  if (pingsTab) {
-    pingsTab.classList.toggle('hidden', !isOwner);
-    if (!isOwner && pingsTab.classList.contains('on')) {
-      const firstTab = document.querySelector('.shop-mgr-tab[data-shop-section="decorations"]');
-      if (firstTab) firstTab.click();
+  for (const tid of ['shop-mgr-pings-tab', 'shop-mgr-bankcards-tab']) {
+    const tEl = $(tid);
+    if (tEl) {
+      tEl.classList.toggle('hidden', !isOwner);
+      if (!isOwner && tEl.classList.contains('on')) {
+        const firstTab = document.querySelector('.shop-mgr-tab[data-shop-section="decorations"]');
+        if (firstTab) firstTab.click();
+      }
     }
   }
   if (typeof gameBotSyncUI === 'function') gameBotSyncUI();
@@ -8146,7 +8156,8 @@ $('banner-image-file').onchange = e => {
           : await orbsCall('banner', { url });
         myProfile.bannerImage = r.bannerImage;
         if (r.orbs != null) myProfile.orbs = r.orbs;
-        toast('Banner picture set.');
+        toast('Banner picture set.' + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
+        if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
         openProfileModal(myUid);
       } catch (err) { if (!err.cancelled) toast(err.message || 'Could not set the picture.', 'error'); }
     },
@@ -11492,6 +11503,9 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
     first = false;
     const nextLive = [];
     snap.forEach(d => nextLive.push({ id: d.id, ...d.data() }));
+    if (!wasFirst && msgLive.length && typeof venionOnLiveSnapshot === 'function') {
+      venionOnLiveSnapshot(coll.path, msgLive, nextLive);
+    }
     // If new live messages push older ones out of the live window, retain those in msgOlder instead of losing scrollback.
     if (msgLive.length >= MSG_INITIAL && nextLive.length >= MSG_INITIAL) {
       const nextIds = new Set(nextLive.map(x => x.id));
@@ -11723,8 +11737,25 @@ function closeActionSheet() {
   openActionSheet = null;
   document.body.classList.remove('action-sheet-open');
 }
+function findRenderedOrVenionMsg(msgId) {
+  const m = lastRawMessages.find(x => x && x.id === msgId);
+  if (m) return m;
+  const path = msgListen && msgListen.path;
+  const map = path && isPluginEnabled('venion') ? venionMem.get(path) : null;
+  const rec = map && map.get(msgId);
+  if (!rec || rec.kind !== 'full') return null;
+  return {
+    id: rec.id,
+    uid: rec.uid,
+    username: rec.username,
+    text: rec.text || '',
+    attachments: rec.attachments || [],
+    createdAt: venionTimestamp(rec.createdAtMs),
+    venionDeleted: true,
+  };
+}
 function openMessageActionSheet(msgId, heldImg) {
-  const m = lastRawMessages.find(x => x.id === msgId);
+  const m = findRenderedOrVenionMsg(msgId);
   // Copy Image: the picture that was held down on, or else the message's first one
   const firstImg = !heldImg && document.querySelector(`.msg-line[data-mid="${CSS.escape(msgId)}"] .msg-attachment img:not(.custom-emoji)`);
   const imgUrl = heldImg || (firstImg ? (firstImg.currentSrc || firstImg.src) : null);
@@ -11732,10 +11763,10 @@ function openMessageActionSheet(msgId, heldImg) {
   closeActionSheet();
   closeReactPopover();
 
-  const canDel = m.uid === myUid;
-  const canEditThis = m.uid === myUid && !m.sticker;
-  const threadAct = currentView === 'channel' && !currentThreadId && !m.system && (m.thread && m.thread.id ? 'Open Thread' : canStartThread() ? 'Create Thread' : '');
-  const pinnable = canPin();
+  const canDel = m.uid === myUid || !!m.venionDeleted;
+  const canEditThis = m.uid === myUid && !m.sticker && !m.venionDeleted;
+  const threadAct = currentView === 'channel' && !currentThreadId && !m.system && !m.venionDeleted && (m.thread && m.thread.id ? 'Open Thread' : canStartThread() ? 'Create Thread' : '');
+  const pinnable = canPin() && !m.venionDeleted;
 
   const backdrop = document.createElement('div');
   backdrop.className = 'action-sheet-backdrop';
@@ -11889,10 +11920,10 @@ document.addEventListener('keyup', (e) => {
 $('messages').addEventListener('click', (e) => {
   if (!quickDeleteArmed) return;
   const line = e.target.closest('.msg-line');
-  const m = line && lastRawMessages.find(x => x.id === line.dataset.mid);
+  const m = line && findRenderedOrVenionMsg(line.dataset.mid);
   if (!m) { setQuickDelete(false); return; }
   e.preventDefault(); e.stopPropagation();
-  const canDelete = m.uid === myUid || (currentView === 'channel' && currentServerData && canHere('manageMessages'));
+  const canDelete = m.uid === myUid || !!m.venionDeleted || (currentView === 'channel' && currentServerData && canHere('manageMessages'));
   if (!canDelete) { toast("You can't delete that message.", 'error'); return; }
   deleteMessage(m.id);
 }, true);
@@ -12179,16 +12210,28 @@ document.addEventListener('play', (e) => {
 function attachmentHTML(m, canDelete) {
   // m.attachments (array) covers new multi-image messages; m.attachment
   // (singular) is kept for backward compatibility with older messages.
-  const atts = m.attachments || (m.attachment ? [m.attachment] : []);
-  if (atts.length) {
-    const gridCls = atts.length > 1 ? ' msg-attachment-grid' : '';
-    return `<div class="msg-attachment${gridCls}">` + atts.map((a, i) => {
-      const url = safeUrl(a && a.url, 'media');
+  const liveAtts = m.attachments || (m.attachment ? [m.attachment] : []);
+  const delAtts = Array.isArray(m.venionDeletedAttachments) ? m.venionDeletedAttachments : [];
+  const allAtts = [
+    ...liveAtts.map((a, i) => ({ a, liveIdx: i, delIdx: -1, isDel: !!m.venionDeleted })),
+    ...delAtts.map((a, i) => ({ a, liveIdx: -1, delIdx: i, isDel: true })),
+  ];
+  if (allAtts.length) {
+    const gridCls = allAtts.length > 1 ? ' msg-attachment-grid' : '';
+    return `<div class="msg-attachment${gridCls}">` + allAtts.map(({ a, liveIdx, delIdx, isDel }) => {
+      const rawUrl = (isDel && a && a.localDataUrl) ? a.localDataUrl : (a && a.url);
+      const url = safeUrl(rawUrl, 'media');
       if (!url) return '';
-      const delBtn = canDelete ? `<button type="button" class="msg-att-del" data-attidx="${i}" title="Delete this image">${icon('trash')}</button>` : '';
-      if (a.type === 'image') return `<div class="msg-att-item"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" decoding="async">${delBtn}</div>`;
+      const delClass = isDel ? ' is-venion-deleted' : '';
+      const canDelThis = canDelete || isDel;
+      const delBtn = canDelThis
+        ? (delIdx >= 0
+          ? `<button type="button" class="msg-att-del" data-venion-attidx="${delIdx}" title="Remove from Venion log">${icon('trash')}</button>`
+          : `<button type="button" class="msg-att-del" data-attidx="${liveIdx}" title="${m.venionDeleted ? 'Remove from Venion log' : 'Delete this image'}">${icon('trash')}</button>`)
+        : '';
+      if (a.type === 'image') return `<div class="msg-att-item${delClass}"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" decoding="async">${delBtn}</div>`;
       // a voice message (v4.69): a play button, how far along it is, and how long it is
-      if (a.voice) return `<div class="msg-att-item is-voice"><div class="voice-msg" data-vurl="${esc(url)}" data-vdur="${Number(a.duration) || 0}">
+      if (a.voice) return `<div class="msg-att-item is-voice${delClass}"><div class="voice-msg" data-vurl="${esc(url)}" data-vdur="${Number(a.duration) || 0}">
           <button type="button" class="vm-play" aria-label="Play voice message">${VOICE_PLAY_SVG}</button>
           <div class="vm-bar" aria-hidden="true"><div class="vm-fill"></div></div>
           <span class="vm-time">${voiceClock(Number(a.duration) || 0)}</span>
@@ -12196,15 +12239,15 @@ function attachmentHTML(m, canDelete) {
       const dlHref = esc(attachmentDownloadUrl(url)), dlName = esc(a.name || 'file');
       const kind = attachmentMediaKind(a);
       // Audio and video play right here. The file name and a download button sit under the player.
-      if (kind) return `<div class="msg-att-item is-media"><div class="msg-media-card is-${kind}">
-          <div class="msg-media-slot" data-mkey="${esc((m.id || 'x') + ':' + i)}" data-kind="${kind}" data-url="${esc(url)}"></div>
+      if (kind) return `<div class="msg-att-item is-media${delClass}"><div class="msg-media-card is-${kind}">
+          <div class="msg-media-slot" data-mkey="${esc((m.id || 'x') + ':' + (liveIdx >= 0 ? liveIdx : 'v' + delIdx))}" data-kind="${kind}" data-url="${esc(url)}"></div>
           <div class="msg-media-cap"><span class="mfc-icon">${icon('file')}</span><span class="mmc-name">${dlName}</span><span class="mmc-size">${esc(humanFileSize(a.size || 0))}</span>
             <a class="msg-media-dl" href="${dlHref}" download="${dlName}" rel="noopener" title="Download ${dlName}" aria-label="Download ${dlName}">${icon('download')}</a></div>
         </div>${delBtn}</div>`;
       // Other files: clicking the card downloads it (it no longer opens the Cloudinary page in a new tab). Any kind of file
       // can be sent (v4.65); ones that can run a program or a web page say so.
       const risky = RISKY_FILE_EXT.test(a.name || '');
-      return `<div class="msg-att-item is-file${risky ? ' is-risky' : ''}"><a class="msg-file-card" href="${dlHref}" download="${dlName}" rel="noopener">
+      return `<div class="msg-att-item is-file${risky ? ' is-risky' : ''}${delClass}"><a class="msg-file-card" href="${dlHref}" download="${dlName}" rel="noopener">
             <span class="mfc-icon">${icon('file')}</span>
             <span class="mfc-body"><span class="mfc-name">${esc(a.name)}</span><span class="mfc-size">${esc(humanFileSize(a.size || 0))}${risky ? ' &middot; <span class="mfc-warn">can run programs, only open it if you trust who sent it</span>' : ''}</span></span>
           </a><a class="msg-att-dl" href="${dlHref}" download="${dlName}" rel="noopener" title="Download ${dlName}" aria-label="Download ${dlName}">${icon('download')}</a>${delBtn}</div>`;
@@ -12316,11 +12359,11 @@ function buildMessageLineEl(m, canDelete) {
     el.querySelector('.eph-dismiss').onclick = (e) => { e.preventDefault(); dismissEphemeral(m.id); };
     return el;
   }
-  const pinnable = canPin();
-  const canEditThis = m.uid === myUid && !m.sticker && !m.poll && !m.purgeResult && !m.wordle;
-  const canThread = currentView === 'channel' && !currentThreadId && !m.thread && !m.system && canStartThread();
+  const pinnable = canPin() && !m.venionDeleted;
+  const canEditThis = m.uid === myUid && !m.sticker && !m.poll && !m.purgeResult && !m.wordle && !m.venionDeleted;
+  const canThread = currentView === 'channel' && !currentThreadId && !m.thread && !m.system && !m.venionDeleted && canStartThread();
   const line = document.createElement('div');
-  line.className = 'msg-line' + (m.pinned ? ' is-pinned' : '');
+  line.className = 'msg-line' + (m.pinned ? ' is-pinned' : '') + (m.venionDeleted ? ' is-venion-deleted' : '');
   line.dataset.mid = m.id;
 
   // The reply reference is built as its own sibling block, appended before
@@ -12358,40 +12401,49 @@ function buildMessageLineEl(m, canDelete) {
     : m.wordle
     ? wordleCardHTML(m)
     : (m.text ? `<span class="msg-text">${msgTextHTML(m)}</span>${m.edited ? `<span class="edited-tag">(edited)</span>` : ''}` : '') +
+      (m.venionDeletedText ? `<span class="msg-text is-venion-deleted">${msgTextHTML({ ...m, text: m.venionDeletedText })}</span>` : '') +
       (m.forwarded ? forwardedCardHTML(m.forwarded) : '') +
       attachmentHTML(m, canDelete));
 
-  const bookmarked = !m.ephemeral && isMessageBookmarked(m.id);
+  const bookmarked = !m.ephemeral && !m.venionDeleted && isMessageBookmarked(m.id);
+  const effectiveCanDel = canDelete || !!m.venionDeleted;
   rowWrap.innerHTML = bodyHTML +
     `<span class="msg-hover-actions">` +
-    `<span class="hover-icon-btn react-btn" title="Add Reaction">${icon('smiley')}</span>` +
-    `<span class="hover-icon-btn reply-msg" title="Reply">${icon('reply')}</span>` +
-    (!m.ephemeral ? `<span class="hover-icon-btn forward-msg" title="Forward Message">${icon('forward')}</span>` : '') +
-    (!m.ephemeral ? `<span class="hover-icon-btn bookmark-msg${bookmarked ? ' on' : ''}" title="${bookmarked ? 'Remove Bookmark' : 'Save Message'}">${icon('bookmark')}</span>` : '') +
-    (m.text ? `<span class="hover-icon-btn copy-msg" title="Copy Text">${icon('copy')}</span>` : '') +
+    (!m.venionDeleted ? `<span class="hover-icon-btn react-btn" title="Add Reaction">${icon('smiley')}</span>` : '') +
+    (!m.venionDeleted ? `<span class="hover-icon-btn reply-msg" title="Reply">${icon('reply')}</span>` : '') +
+    (!m.ephemeral && !m.venionDeleted ? `<span class="hover-icon-btn forward-msg" title="Forward Message">${icon('forward')}</span>` : '') +
+    (!m.ephemeral && !m.venionDeleted ? `<span class="hover-icon-btn bookmark-msg${bookmarked ? ' on' : ''}" title="${bookmarked ? 'Remove Bookmark' : 'Save Message'}">${icon('bookmark')}</span>` : '') +
+    ((m.text || m.venionDeletedText) ? `<span class="hover-icon-btn copy-msg" title="Copy Text">${icon('copy')}</span>` : '') +
     (canThread ? `<span class="hover-icon-btn thread-msg" title="Create Thread">${THREAD_ICON}</span>` : '') +
     (canEditThis ? `<span class="hover-icon-btn edit-msg" title="Edit">${icon('edit')}</span>` : '') +
     (pinnable ? `<span class="hover-icon-btn pin-msg${m.pinned ? ' on' : ''}" title="${m.pinned ? 'Unpin' : 'Pin Message'}">${icon('pin')}</span>` : '') +
-    (canDelete ? `<span class="hover-icon-btn del-msg" title="Delete">${icon('trash')}</span>` : '') +
+    (effectiveCanDel ? `<span class="hover-icon-btn del-msg" title="${m.venionDeleted ? 'Delete from Venion log' : 'Delete'}">${icon('trash')}</span>` : '') +
     `</span>`;
-  rowWrap.querySelector('.react-btn').onclick = (e) => { e.stopPropagation(); toggleReactPopover(e.currentTarget, m.id); };
-  rowWrap.querySelector('.reply-msg').onclick = () => setReplyTarget(m.id);
-  if (!m.ephemeral) {
+  if (!m.venionDeleted) {
+    rowWrap.querySelector('.react-btn').onclick = (e) => { e.stopPropagation(); toggleReactPopover(e.currentTarget, m.id); };
+    rowWrap.querySelector('.reply-msg').onclick = () => setReplyTarget(m.id);
+  }
+  if (!m.ephemeral && !m.venionDeleted) {
     rowWrap.querySelector('.forward-msg').onclick = () => openForwardModal(m.id);
     rowWrap.querySelector('.bookmark-msg').onclick = () => toggleBookmark(m.id);
   }
-  if (m.text) rowWrap.querySelector('.copy-msg').onclick = () => copyText(m.text, 'Text copied.');   // v4.62, like the phone's Copy Text
+  if (m.text || m.venionDeletedText) rowWrap.querySelector('.copy-msg').onclick = () => copyText(m.text || m.venionDeletedText, 'Text copied.');   // v4.62, like the phone's Copy Text
   if (canThread) rowWrap.querySelector('.thread-msg').onclick = () => openCreateThread(m.id);
   if (canEditThis) rowWrap.querySelector('.edit-msg').onclick = () => startEditMessage(m.id);
   if (pinnable) rowWrap.querySelector('.pin-msg').onclick = () => togglePin(m.id);
-  if (canDelete) rowWrap.querySelector('.del-msg').onclick = () => deleteMessage(m.id);
+  if (effectiveCanDel) rowWrap.querySelector('.del-msg').onclick = () => deleteMessage(m.id);
   rowWrap.querySelectorAll('.msg-fwd-img').forEach(img => {
     img.onclick = (e) => { e.stopPropagation(); openImageViewer(img.src, img.alt || 'Image'); };
   });
   // (Anyone who can see a file can download it: the download button on a file card is a plain link, see attachmentDownloadUrl.)
   rowWrap.querySelectorAll('.msg-media-slot').forEach(slot => slot.replaceWith(getMsgMediaEl(slot.dataset.mkey, slot.dataset.kind, slot.dataset.url)));
   rowWrap.querySelectorAll('.msg-att-del').forEach(btn => {
-    btn.onclick = (e) => { e.stopPropagation(); deleteMessageAttachment(m.id, parseInt(btn.dataset.attidx, 10)); };
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      if (btn.dataset.venionAttidx != null) venionDeleteLoggedAttachment(m.id, parseInt(btn.dataset.venionAttidx, 10));
+      else if (m.venionDeleted) venionDeleteLoggedAttachment(m.id, parseInt(btn.dataset.attidx, 10));
+      else deleteMessageAttachment(m.id, parseInt(btn.dataset.attidx, 10));
+    };
   });
   if (m.poll) {
     rowWrap.querySelectorAll('.poll-option').forEach(btn => {
@@ -12442,6 +12494,9 @@ async function renderMessages(rawMsgs) {
   const searching = searchActive;
   const q = searching ? ($('search-input').value || '').trim().toLowerCase() : '';
   let msgs = q ? rawMsgs.filter(m => `${m.text || ''} ${m.forwarded ? (m.forwarded.text || '') + ' ' + (m.forwarded.from || '') : ''} ${m.poll ? m.poll.question : ''}`.toLowerCase().includes(q)) : rawMsgs;
+  if (!searching && msgListen && msgListen.path && typeof venionMergeMessages === 'function') {
+    msgs = venionMergeMessages(msgListen.path, msgs);
+  }
   if (!searching) {
     // "Only you can see this" messages sit in the list by time but are never stored anywhere.
     const eph = ephemeralsHere();
@@ -12548,7 +12603,7 @@ async function renderMessages(rawMsgs) {
     // In a server channel, Manage Messages (and the owner) can delete
     // anyone's message, not just their own — everywhere else (DMs, group
     // DMs) it stays author-only, since there's no role system there.
-    const canDelete = m.uid === myUid || canManageChannelMsgs;
+    const canDelete = m.uid === myUid || !!m.venionDeleted || canManageChannelMsgs;
 
     if (sameGroup && groupBody) {
       groupBody.appendChild(buildMessageLineEl(m, canDelete));
@@ -12687,12 +12742,29 @@ async function toggleReaction(msgId, emoji) {
 // drops that one attachment and leaves the text alone. A message with
 // only one or the other still deletes outright — nothing would be left.
 async function deleteMessage(id) {
+  const path = msgListen && msgListen.path;
+  if (path && typeof venionTryRemoveFull === 'function' && venionTryRemoveFull(path, id, lastRawMessages)) {
+    return;
+  }
   try {
     const ref = msgRef(id);
     if (!ref) return;
     const here = bridgeHere();
     const snap = await ref.get();
     const data = snap.data();
+    if (isPluginEnabled('venion') && path && data && !data.system) {
+      const hasAttachment = !!(data && ((data.attachments && data.attachments.length) || data.attachment));
+      if (hasAttachment && data.text && data.text.trim()) {
+        venionLogPartialText(path, { id, ...data });
+      } else {
+        venionLogFullMessage(path, { id, ...data });
+      }
+      const oIdx = msgOlder.findIndex(x => x && x.id === id);
+      if (oIdx >= 0) {
+        if (hasAttachment && data.text && data.text.trim()) msgOlder[oIdx] = { ...msgOlder[oIdx], text: '', edited: false };
+        else msgOlder.splice(oIdx, 1);
+      }
+    }
     const hasAttachment = !!(data && ((data.attachments && data.attachments.length) || data.attachment));
     if (hasAttachment && data.text && data.text.trim()) {
       await ref.update({ text: '', edited: false });
@@ -12700,9 +12772,18 @@ async function deleteMessage(id) {
       await ref.delete();
     }
     if (data && data.dc && !data.ext) bridgeSync(here, id, data.dc);   // a Discord user's message stays in Discord
+    if (msgListen && msgListen.path && typeof lastRawMessages !== 'undefined' && msgOlder.every(x => x.id !== id)) {
+      const freshLive = msgLive.filter(x => x.id !== id || (hasAttachment && data && data.text && data.text.trim()));
+      if (freshLive.length !== msgLive.length) {
+        msgLive = freshLive;
+        saveChatCache(msgListen.path);
+        onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
+      }
+    }
   } catch (e) { toast('Could not delete message.', 'error'); }
 }
 async function deleteMessageAttachment(id, idx) {
+  const path = msgListen && msgListen.path;
   try {
     const ref = msgRef(id);
     if (!ref) return;
@@ -12712,7 +12793,11 @@ async function deleteMessageAttachment(id, idx) {
     if (!data) return;
     const atts = (data.attachments || (data.attachment ? [data.attachment] : [])).slice();
     if (idx < 0 || idx >= atts.length) return;
-    atts.splice(idx, 1);
+    const removed = atts.splice(idx, 1)[0];
+    if (isPluginEnabled('venion') && path && removed) {
+      if (!atts.length && !(data.text && data.text.trim())) venionLogFullMessage(path, { id, ...data });
+      else venionLogPartialAttachments(path, { id, ...data }, [removed]);
+    }
     if (!atts.length && !(data.text && data.text.trim())) {
       await ref.delete();
     } else {
@@ -13474,6 +13559,22 @@ async function sendMessage() {
     clearMyTypingDoc();
     closeMentionPopup();
     runPurgeCommand(purgeMatch[1]);
+    return;
+  }
+  // /venpurge (Venion plugin): clears all locally logged deleted messages & images (zero Supabase writes)
+  if (!rawFlag && !pendingAttachments.length && /^\/venpurge$/i.test(raw)) {
+    input.value = '';
+    autoResize(input);
+    updateComposerCharCount();
+    clearMyTypingDoc();
+    closeMentionPopup();
+    if (!isPluginEnabled('venion')) {
+      toast('Enable the Venion plugin in Settings > Plugins first.', 'error');
+      return;
+    }
+    const purged = await venionPurgeAll();
+    if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
+    postEphemeral(`Purged **${purged}** locally logged deleted message${purged === 1 ? '' : 's'}.`);
     return;
   }
   // "/wordle" starts a Wordle game card (the app has to be added to the server first).
@@ -14251,6 +14352,7 @@ const SLASH_COMMANDS = [
     { name: 'reason', desc: 'Why they are being kicked', required: false },
   ] },
   { name: 'wordle', desc: 'Start a game of Wordle', appCmd: true, app: 'wordle', options: [] },
+  { name: 'venpurge', desc: 'vencord purge — Purge all locally logged deleted messages', plugin: 'venion', group: 'venion', options: [] },
   { name: 'tts', desc: 'Send a text-to-speech message', needs: 'sendTTS', options: [
     { name: 'message', desc: 'What should be read out loud', required: true },
   ] },
@@ -14297,6 +14399,7 @@ const SLASH_IMAGES = {
   raw:       slashTile('#0ea5a4', '<path d="M24 20l-10 12 10 12M40 20l10 12-10 12"/>'),
   ping:      slashTile('#e11d48', '<path d="M22 40h20M28 46a4 4 0 0 0 8 0M20 40v-9a12 12 0 1 1 24 0v9l3 3H17z"/><path d="M32 15v-3"/>'),
   tts:       slashTile('#f59e0b', '<path d="M15 26h8l10-8v28l-10-8h-8z" fill="#fff"/><path d="M41 26a9 9 0 0 1 0 12M46 20a17 17 0 0 1 0 24"/>'),
+  venpurge:  slashTile('#ed4245', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/><path d="M14 50L50 14"/>'),
 };
 // Sapphire's commands all show Sapphire's own picture, like a bot's commands do in Discord.
 SLASH_COMMANDS.forEach(c => { if (!c.img) c.img = c.group === 'sapphire' ? SAPPHIRE_AVATAR_URL : SLASH_IMAGES[c.name] || ''; });
@@ -14304,6 +14407,7 @@ const SLASH_GROUPS = [
   { id: 'frixion', name: 'Frixion', img: slashTile('#5865f2', '<path d="M23 49V17h20M23 32h14"/>') },
   { id: 'sapphire', name: 'Sapphire', img: SAPPHIRE_AVATAR_URL },
   { id: 'wordle', name: 'Wordle', img: typeof WORDLE_AVATAR_URL === 'string' ? WORDLE_AVATAR_URL : '' },
+  { id: 'venion', name: 'Venion', img: slashTile('#ed4245', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/>') },
 ];
 function slashGroupOf(cmd) { return SLASH_GROUPS.find(g => g.id === cmd.group) || SLASH_GROUPS[0]; }
 function slashIconHTML(cmd, cls) {
@@ -14318,7 +14422,7 @@ let cmdMode = null;          // { cmd, values: [], active, prevPlaceholder } whi
 
 function slashCommandsForMe() {
   return SLASH_COMMANDS.filter(cmd =>
-    (!cmd.admin || isAdmin || isOwner) && (!cmd.ownerOnly || isOwner) && (!cmd.staffAny || platformRank(myProfile) >= 1) && (!cmd.places || cmd.places.includes(currentView)) && (!cmd.sapphire || sapphireModeFor(cmd.name)) && (!cmd.appCmd || canHere('useApplicationCommands')) && (!cmd.needs || canHere(cmd.needs)) && (!cmd.app || appInstalledHere(cmd.app)));
+    (!cmd.admin || isAdmin || isOwner) && (!cmd.ownerOnly || isOwner) && (!cmd.staffAny || platformRank(myProfile) >= 1) && (!cmd.places || cmd.places.includes(currentView)) && (!cmd.sapphire || sapphireModeFor(cmd.name)) && (!cmd.appCmd || canHere('useApplicationCommands')) && (!cmd.needs || canHere(cmd.needs)) && (!cmd.app || appInstalledHere(cmd.app)) && (!cmd.plugin || isPluginEnabled(cmd.plugin)));
 }
 function updateSlashState(el) {
   if (cmdMode) { closeSlashPopup(); return; }
@@ -14332,7 +14436,7 @@ function updateSlashState(el) {
   if (!m) { closeSlashPopup(); return; }
   const q = m[1].toLowerCase();
   const all = slashCommandsForMe();
-  slashCandidates = [...all.filter(x => x.name.startsWith(q)), ...all.filter(x => !x.name.startsWith(q) && x.name.includes(q))]
+  slashCandidates = [...all.filter(x => x.name.startsWith(q)), ...all.filter(x => !x.name.startsWith(q) && (x.name.includes(q) || (x.plugin && x.desc.toLowerCase().includes(q))))]
     .sort((a, b) => SLASH_GROUPS.findIndex(g => g.id === a.group) - SLASH_GROUPS.findIndex(g => g.id === b.group));   // Array.sort is stable, so the match order is kept inside each app
   if (!slashCandidates.length) { closeSlashPopup(); return; }
   slashState = { query: q };
@@ -15715,7 +15819,7 @@ function renderMobileYou() {
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
-    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
   </div>`;
   $('myou-card').onclick = () => openProfileModal(myUid);
@@ -15782,6 +15886,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     document.querySelectorAll('.settings-pane').forEach(p => p.classList.add('hidden'));
     $(item.dataset.pane).classList.remove('hidden');
     if (item.dataset.pane === 'pane-updates') renderUpdates();
+    if (item.dataset.pane === 'pane-plugins') renderPluginsPane();
     if (item.dataset.pane === 'pane-payments' && typeof renderPaymentSettings === 'function') renderPaymentSettings();
     if (item.dataset.pane === 'pane-quickopen') renderQuickOpen();
     if (item.dataset.pane === 'pane-eggguide') renderEggGuide();
@@ -15794,6 +15899,457 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
 
 $('open-admin-panel').onclick = () => { closeModal('settings-modal'); openAdminEntry(); };
 $('open-owner-panel').onclick = () => { closeModal('settings-modal'); openAdminPanel(); };
+
+// ============================================================
+// PLUGINS (APP) + VENION LOCAL DELETED MESSAGE & IMAGE LOGGER
+// ============================================================
+const FRIXION_PLUGINS = [
+  {
+    id: 'venion',
+    name: 'Venion',
+    version: '1.0',
+    desc: 'Keeps deleted messages and deleted images visible locally in your browser (never uses database storage). Adds /venpurge to clear logged messages.',
+  },
+];
+const PLUGIN_PREFS_KEY = 'frixion_plugins_v1';
+const VENION_FB_KEY = 'frixion_venion_fb_v1';
+const VENION_DB_NAME = 'frixion_venion_v1';
+const VENION_STORE = 'deleted';
+const VENION_MAX_RECS = 1000;
+
+let pluginPrefs = (() => {
+  try { return JSON.parse(localStorage.getItem(PLUGIN_PREFS_KEY) || '{}') || {}; }
+  catch (_) { return {}; }
+})();
+function isPluginEnabled(id) { return !!pluginPrefs[id]; }
+function savePluginPrefs() {
+  try { localStorage.setItem(PLUGIN_PREFS_KEY, JSON.stringify(pluginPrefs)); } catch (_) {}
+}
+function setPluginEnabled(id, on) {
+  pluginPrefs[id] = !!on;
+  savePluginPrefs();
+  if (id === 'venion' && on && typeof eggFindOnce === 'function') eggFindOnce('venioneye');
+  if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
+  const el = $('plugins-list');
+  if (el && !$('pane-plugins').classList.contains('hidden')) renderPluginsPane();
+}
+
+const venionMem = new Map();   // path -> Map(msgId -> record)
+let venionDbPromise = null;
+let venionHydrated = false;
+
+function venionOpenDb() {
+  if (venionDbPromise) return venionDbPromise;
+  venionDbPromise = new Promise(resolve => {
+    if (typeof indexedDB === 'undefined') { resolve(null); return; }
+    try {
+      const req = indexedDB.open(VENION_DB_NAME, 1);
+      req.onupgradeneeded = ev => {
+        const idb = ev.target.result;
+        if (!idb.objectStoreNames.contains(VENION_STORE)) {
+          const st = idb.createObjectStore(VENION_STORE, { keyPath: 'key' });
+          st.createIndex('by_path', 'path', { unique: false });
+          st.createIndex('by_deletedAt', 'deletedAt', { unique: false });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) { resolve(null); }
+  });
+  return venionDbPromise;
+}
+function venionPutMem(rec) {
+  if (!rec || !rec.path || !rec.id) return;
+  let m = venionMem.get(rec.path);
+  if (!m) { m = new Map(); venionMem.set(rec.path, m); }
+  m.set(rec.id, rec);
+}
+function venionDelMem(path, id) {
+  const m = venionMem.get(path);
+  if (!m) return false;
+  const had = m.delete(id);
+  if (!m.size) venionMem.delete(path);
+  return had;
+}
+function venionCountTotal() {
+  let n = 0;
+  for (const m of venionMem.values()) n += m.size;
+  return n;
+}
+function venionSaveFbFallback() {
+  try {
+    const arr = [];
+    for (const m of venionMem.values()) for (const r of m.values()) {
+      // Avoid blowing 5MB localStorage quota with huge base64 blobs in fallback mode
+      const slimAtts = (r.attachments || []).map(a => ({ url: a.url, name: a.name, type: a.type, size: a.size, voice: a.voice, duration: a.duration }));
+      const slimDelAtts = (r.deletedAttachments || []).map(a => ({ url: a.url, name: a.name, type: a.type, size: a.size, voice: a.voice, duration: a.duration }));
+      arr.push({ ...r, attachments: slimAtts, deletedAttachments: slimDelAtts });
+    }
+    arr.sort((a, b) => (a.deletedAt || 0) - (b.deletedAt || 0));
+    localStorage.setItem(VENION_FB_KEY, JSON.stringify(arr.slice(-300)));
+  } catch (_) {}
+}
+async function venionHydrate() {
+  if (venionHydrated) return;
+  venionHydrated = true;
+  const idb = await venionOpenDb();
+  if (!idb) {
+    try {
+      const arr = JSON.parse(localStorage.getItem(VENION_FB_KEY) || '[]');
+      if (Array.isArray(arr)) arr.forEach(venionPutMem);
+    } catch (_) {}
+    if (['channel', 'dm', 'groupdm'].includes(currentView) && isPluginEnabled('venion')) renderMessages(lastRawMessages);
+    return;
+  }
+  await new Promise(resolve => {
+    try {
+      const tx = idb.transaction(VENION_STORE, 'readonly');
+      const req = tx.objectStore(VENION_STORE).getAll();
+      req.onsuccess = () => {
+        (req.result || []).forEach(venionPutMem);
+        resolve();
+      };
+      req.onerror = () => resolve();
+    } catch (_) { resolve(); }
+  });
+  if (['channel', 'dm', 'groupdm'].includes(currentView) && isPluginEnabled('venion')) renderMessages(lastRawMessages);
+  const pl = $('plugins-list');
+  if (pl && !$('pane-plugins').classList.contains('hidden')) renderPluginsPane();
+}
+venionHydrate();
+
+async function venionPersistRec(rec) {
+  const idb = await venionOpenDb();
+  if (!idb) { venionSaveFbFallback(); return; }
+  await new Promise(resolve => {
+    try {
+      const tx = idb.transaction(VENION_STORE, 'readwrite');
+      const st = tx.objectStore(VENION_STORE);
+      st.put(rec);
+      const countReq = st.count();
+      countReq.onsuccess = () => {
+        const excess = (countReq.result || 0) - VENION_MAX_RECS;
+        if (excess > 0) {
+          let left = excess;
+          st.index('by_deletedAt').openCursor().onsuccess = ev => {
+            const cur = ev.target.result;
+            if (cur && left-- > 0) {
+              venionDelMem(cur.value.path, cur.value.id);
+              cur.delete();
+              cur.continue();
+            }
+          };
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch (_) { resolve(); }
+  });
+}
+async function venionDeleteKey(path, id) {
+  venionDelMem(path, id);
+  const idb = await venionOpenDb();
+  if (!idb) { venionSaveFbFallback(); return; }
+  await new Promise(resolve => {
+    try {
+      const tx = idb.transaction(VENION_STORE, 'readwrite');
+      tx.objectStore(VENION_STORE).delete(`${path}::${id}`);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch (_) { resolve(); }
+  });
+}
+async function venionPurgeAll() {
+  const total = venionCountTotal();
+  venionMem.clear();
+  try { localStorage.removeItem(VENION_FB_KEY); } catch (_) {}
+  const idb = await venionOpenDb();
+  if (idb) {
+    await new Promise(resolve => {
+      try {
+        const tx = idb.transaction(VENION_STORE, 'readwrite');
+        tx.objectStore(VENION_STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch (_) { resolve(); }
+    });
+  }
+  const pl = $('plugins-list');
+  if (pl && !$('pane-plugins').classList.contains('hidden')) renderPluginsPane();
+  return total;
+}
+
+function venionSanitizeAtt(a) {
+  if (!a || !a.url) return null;
+  return {
+    url: String(a.url),
+    type: a.type || 'file',
+    name: a.name || 'file',
+    size: Number(a.size) || 0,
+    ...(a.voice ? { voice: true, duration: Number(a.duration) || 0 } : {}),
+    ...(a.localDataUrl ? { localDataUrl: a.localDataUrl } : {}),
+  };
+}
+async function venionCacheImagesLocally(rec) {
+  const lists = [rec.attachments || [], rec.deletedAttachments || []];
+  let updated = false;
+  for (const list of lists) {
+    for (const att of list) {
+      if (!att || att.type !== 'image' || att.localDataUrl || !/^https?:\/\//i.test(att.url || '')) continue;
+      try {
+        const resp = await fetch(att.url);
+        if (!resp.ok) continue;
+        const blob = await resp.blob();
+        if (!blob || blob.size > 1500000) continue;
+        const dataUrl = await new Promise(res => {
+          const fr = new FileReader();
+          fr.onload = () => res(typeof fr.result === 'string' ? fr.result : '');
+          fr.onerror = () => res('');
+          fr.readAsDataURL(blob);
+        });
+        if (dataUrl && /^data:image\//i.test(dataUrl)) { att.localDataUrl = dataUrl; updated = true; }
+      } catch (_) {}
+    }
+  }
+  if (updated) {
+    const cur = venionMem.get(rec.path) && venionMem.get(rec.path).get(rec.id);
+    if (cur) {
+      venionPutMem(cur);
+      venionPersistRec(cur);
+    }
+  }
+}
+
+function venionLogFullMessage(path, m) {
+  if (!path || !m || !m.id || m.system || m.ephemeral) return;
+  const atts = (m.attachments || (m.attachment ? [m.attachment] : [])).map(venionSanitizeAtt).filter(Boolean);
+  const existing = venionMem.get(path) && venionMem.get(path).get(m.id);
+  const combinedAtts = existing && Array.isArray(existing.deletedAttachments) && existing.deletedAttachments.length
+    ? [...atts, ...existing.deletedAttachments.filter(da => !atts.some(a => a.url === da.url))]
+    : atts;
+  const fullText = (m.text && m.text.trim()) ? m.text : (existing && existing.deletedText) || '';
+  const createdMs = timeValue(m.createdAt) || Date.now();
+  const rec = {
+    key: `${path}::${m.id}`,
+    path,
+    id: m.id,
+    kind: 'full',
+    uid: m.uid || '',
+    username: m.username || 'Unknown User',
+    ext: m.ext || null,
+    createdAtMs: createdMs,
+    deletedAt: Date.now(),
+    text: fullText,
+    edited: !!m.edited,
+    gifUrl: m.gifUrl || '',
+    sticker: m.sticker || null,
+    forwarded: m.forwarded || null,
+    replyTo: m.replyTo || null,
+    attachments: combinedAtts,
+    deletedText: '',
+    deletedAttachments: [],
+  };
+  venionPutMem(rec);
+  venionPersistRec(rec);
+  venionCacheImagesLocally(rec);
+}
+function venionLogPartialText(path, m) {
+  if (!path || !m || !m.id || !m.text || !m.text.trim()) return;
+  const existing = (venionMem.get(path) && venionMem.get(path).get(m.id)) || {
+    key: `${path}::${m.id}`, path, id: m.id, kind: 'partial',
+    uid: m.uid || '', username: m.username || 'Unknown User',
+    createdAtMs: timeValue(m.createdAt) || Date.now(), deletedAt: Date.now(),
+    deletedText: '', deletedAttachments: [],
+  };
+  existing.deletedText = m.text;
+  existing.deletedAt = Date.now();
+  venionPutMem(existing);
+  venionPersistRec(existing);
+}
+function venionLogPartialAttachments(path, m, removedAtts) {
+  const clean = removedAtts.map(venionSanitizeAtt).filter(Boolean);
+  if (!path || !m || !m.id || !clean.length) return;
+  const existing = (venionMem.get(path) && venionMem.get(path).get(m.id)) || {
+    key: `${path}::${m.id}`, path, id: m.id, kind: 'partial',
+    uid: m.uid || '', username: m.username || 'Unknown User',
+    createdAtMs: timeValue(m.createdAt) || Date.now(), deletedAt: Date.now(),
+    deletedText: '', deletedAttachments: [],
+  };
+  const prev = Array.isArray(existing.deletedAttachments) ? existing.deletedAttachments : [];
+  for (const a of clean) if (!prev.some(p => p.url === a.url)) prev.push(a);
+  existing.deletedAttachments = prev;
+  existing.deletedAt = Date.now();
+  venionPutMem(existing);
+  venionPersistRec(existing);
+  venionCacheImagesLocally(existing);
+}
+
+function venionOnLiveSnapshot(path, prevLive, nextLive) {
+  if (!isPluginEnabled('venion') || !path || !Array.isArray(prevLive) || !prevLive.length) return;
+  const nextById = new Map();
+  for (const nm of nextLive) if (nm && nm.id) nextById.set(nm.id, nm);
+  const oldestNextT = nextLive.length ? (timeValue(nextLive[0] && nextLive[0].createdAt) || 0) : 0;
+  for (const om of prevLive) {
+    if (!om || !om.id || om.system || om.ephemeral) continue;
+    const nm = nextById.get(om.id);
+    if (!nm) {
+      const t = timeValue(om.createdAt) || 0;
+      const inOlder = msgOlder.some(x => x && x.id === om.id);
+      if (!inOlder && (nextLive.length < MSG_INITIAL || t >= oldestNextT)) {
+        venionLogFullMessage(path, om);
+      }
+    } else {
+      if ((om.text || '').trim() && !(nm.text || '').trim()) {
+        venionLogPartialText(path, om);
+      }
+      const oldAtts = om.attachments || (om.attachment ? [om.attachment] : []);
+      if (oldAtts.length) {
+        const newUrls = new Set((nm.attachments || (nm.attachment ? [nm.attachment] : [])).map(a => a && a.url).filter(Boolean));
+        const gone = oldAtts.filter(a => a && a.url && !newUrls.has(a.url));
+        if (gone.length) venionLogPartialAttachments(path, om, gone);
+      }
+    }
+  }
+}
+
+function venionTimestamp(ms) {
+  const t = Number(ms) || Date.now();
+  return {
+    toMillis: () => t,
+    toDate: () => new Date(t),
+    seconds: Math.floor(t / 1000),
+    nanoseconds: (t % 1000) * 1e6,
+  };
+}
+
+function venionMergeMessages(path, liveList) {
+  if (!isPluginEnabled('venion') || !path) return liveList;
+  const map = venionMem.get(path);
+  if (!map || !map.size) return liveList;
+  const liveIds = new Set(liveList.map(m => m && m.id).filter(Boolean));
+  const out = liveList.map(m => {
+    const rec = m && m.id ? map.get(m.id) : null;
+    if (!rec) return m;
+    const extraText = (!m.text || !m.text.trim()) && rec.deletedText ? rec.deletedText : '';
+    const liveUrls = new Set((m.attachments || (m.attachment ? [m.attachment] : [])).map(a => a && a.url).filter(Boolean));
+    const extraAtts = (rec.deletedAttachments || []).filter(a => a && a.url && !liveUrls.has(a.url));
+    if (!extraText && !extraAtts.length) return m;
+    return {
+      ...m,
+      ...(extraText ? { venionDeletedText: extraText } : {}),
+      ...(extraAtts.length ? { venionDeletedAttachments: extraAtts } : {}),
+    };
+  });
+  for (const rec of map.values()) {
+    if (rec.kind === 'full' && !liveIds.has(rec.id)) {
+      out.push({
+        id: rec.id,
+        uid: rec.uid,
+        username: rec.username,
+        ext: rec.ext || undefined,
+        text: rec.text || '',
+        edited: !!rec.edited,
+        gifUrl: rec.gifUrl || undefined,
+        sticker: rec.sticker || undefined,
+        forwarded: rec.forwarded || undefined,
+        replyTo: rec.replyTo || undefined,
+        attachments: rec.attachments || [],
+        createdAt: venionTimestamp(rec.createdAtMs),
+        venionDeleted: true,
+      });
+    }
+  }
+  out.sort((a, b) => {
+    const ta = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : (timeValue(a.createdAt) || Date.now());
+    const tb = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : (timeValue(b.createdAt) || Date.now());
+    if (ta !== tb) return ta - tb;
+    return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
+  });
+  return out;
+}
+
+function venionTryRemoveFull(path, id, liveList) {
+  const map = venionMem.get(path);
+  const rec = map && map.get(id);
+  if (!rec) return false;
+  const isLive = Array.isArray(liveList) && liveList.some(m => m && m.id === id);
+  if (rec.kind === 'full' && !isLive) {
+    venionDeleteKey(path, id);
+    if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
+    return true;
+  }
+  if (rec.deletedText && (!isLive || !(liveList.find(m => m && m.id === id)?.text || '').trim())) {
+    rec.deletedText = '';
+    if (!rec.deletedAttachments || !rec.deletedAttachments.length) venionDeleteKey(path, id);
+    else { venionPutMem(rec); venionPersistRec(rec); }
+    if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
+    return true;
+  }
+  return false;
+}
+
+async function venionDeleteLoggedAttachment(msgId, idx) {
+  const path = msgListen && msgListen.path;
+  if (!path) return;
+  const map = venionMem.get(path);
+  const rec = map && map.get(msgId);
+  if (!rec) return;
+  if (rec.kind === 'full') {
+    const atts = Array.isArray(rec.attachments) ? rec.attachments.slice() : [];
+    if (idx < 0 || idx >= atts.length) return;
+    atts.splice(idx, 1);
+    rec.attachments = atts;
+    if (!atts.length && !(rec.text && rec.text.trim()) && !rec.sticker && !rec.forwarded && !rec.gifUrl) {
+      await venionDeleteKey(path, msgId);
+    } else {
+      venionPutMem(rec);
+      await venionPersistRec(rec);
+    }
+  } else {
+    const dAtts = Array.isArray(rec.deletedAttachments) ? rec.deletedAttachments.slice() : [];
+    if (idx < 0 || idx >= dAtts.length) return;
+    dAtts.splice(idx, 1);
+    rec.deletedAttachments = dAtts;
+    if (!dAtts.length && !rec.deletedText) await venionDeleteKey(path, msgId);
+    else { venionPutMem(rec); await venionPersistRec(rec); }
+  }
+  if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
+}
+
+function renderPluginsPane() {
+  const wrap = $('plugins-list');
+  if (!wrap) return;
+  const loggedCount = venionCountTotal();
+  wrap.innerHTML = FRIXION_PLUGINS.map(pl => {
+    const on = isPluginEnabled(pl.id);
+    const meta = pl.id === 'venion'
+      ? `${on ? 'Enabled' : 'Disabled'} · ${loggedCount} deleted item${loggedCount === 1 ? '' : 's'} saved locally`
+      : '';
+    return `<div class="plugin-card${on ? ' is-on' : ''}">
+      <div class="plugin-card-main">
+        <div class="plugin-card-head">
+          <span class="plugin-card-name">${esc(pl.name)}</span>
+          <span class="plugin-card-ver">v${esc(pl.version)}</span>
+        </div>
+        <div class="plugin-card-desc">${esc(pl.desc)}</div>
+        ${meta ? `<div class="plugin-card-meta">${esc(meta)}</div>` : ''}
+      </div>
+      <div class="plugin-card-side">
+        <label class="toggle-switch"><input type="checkbox" data-plugin-toggle="${esc(pl.id)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
+        ${pl.id === 'venion' && loggedCount > 0 ? `<button type="button" class="btn-secondary slim" id="venion-clear-log-btn">Clear Log</button>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+  wrap.querySelectorAll('[data-plugin-toggle]').forEach(cb => {
+    cb.onchange = () => setPluginEnabled(cb.dataset.pluginToggle, cb.checked);
+  });
+  const clrBtn = $('venion-clear-log-btn');
+  if (clrBtn) clrBtn.onclick = async () => {
+    const n = await venionPurgeAll();
+    if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
+    toast(`Cleared ${n} locally logged message${n === 1 ? '' : 's'}.`);
+  };
+}
 if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
 if ($('open-sapphire-ai')) $('open-sapphire-ai').onclick = () => { closeModal('settings-modal'); if (typeof openSapphireAI === 'function') openSapphireAI(); };
 
@@ -17216,7 +17772,8 @@ async function buyEntireShop() {
       myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])];
     });
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${fmtOrbs(r.total)} Orbs!`);
+    toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
+    if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     checkAllBadges();
     refreshOpenShopPanes();
   } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy the entire Shop.', 'error'); }
@@ -17517,7 +18074,8 @@ async function buyAllShopItems(key, ids) {
       : await orbsCall('buyall', { cat: key, ids });
     myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs.`);
+    toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '.');
+    if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     refreshOpenShopPanes();
     if (key === 'badges') checkAllBadges();
   } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy them.', 'error'); }
@@ -17555,7 +18113,8 @@ async function buyShopItem(key, id) {
     // would still show the price (v4.64 fix): note ownership here straight away without auto-equipping it.
     myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), id])];
     if (r && r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Purchased ${item.name}!`);
+    toast(`Purchased ${item.name}!` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
+    if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     if (key === 'badges') checkAllBadges();
     refreshOpenShopPanes();
     if (cuts.length && !showCut) toast('Epilepsy mode is on, so the cutscenes were skipped. You can replay them from the Shop.');
@@ -17977,7 +18536,7 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
       renderAdminProfileFrameList(); initFrameEditor();
       renderAdminBannerList(); initBannerEditor();
       renderAdminMusicList();
-      if (isOwner) renderAdminPingList();
+      if (isOwner) { renderAdminPingList(); initBankCardManager(); }
     }
     if (tab.dataset.adminTab === 'quests') { initGagAdmin(); initCcAdmin(); }
     if (tab.dataset.adminTab === 'systemhub') { adminSelectedUser = null; renderAdminList(); }
@@ -19870,8 +20429,251 @@ document.querySelectorAll('.shop-mgr-tab').forEach(tab => {
     if (section === 'frames') initFrameEditor();
     if (section === 'music') updateMusicCardPreview();
     if (section === 'pings') updatePingCardPreview();
+    if (section === 'bankcards') initBankCardManager();
   };
 });
+
+// ---- Bank Card Brands Manager (Co-Owner + Owner in Panel > Shop > Bank Cards) ----
+const bcMgr = {
+  brands: [],
+  editId: null,
+  editBuiltin: false,
+  bgType: 'gradient',
+  textColor: '#ffffff',
+  existingBgImage: '',
+  previewBlobUrl: null,
+  wired: false,
+};
+function bcMgrRevokeBlob() {
+  if (bcMgr.previewBlobUrl) { try { URL.revokeObjectURL(bcMgr.previewBlobUrl); } catch (_) {} bcMgr.previewBlobUrl = null; }
+}
+function bcMgrUpdatePreview() {
+  const host = $('bc-mgr-preview');
+  if (!host || typeof window.bankCardVisualHTML !== 'function') return;
+  const imgUrl = bcMgr.previewBlobUrl || bcMgr.existingBgImage || '';
+  const overrideBrand = bcMgr.editBuiltin && bcMgr.editId
+    ? null
+    : {
+        id: bcMgr.editId || 'cb_preview',
+        name: ($('bc-mgr-name').value || '').trim() || 'Custom Card',
+        tagline: ($('bc-mgr-tagline').value || '').trim() || 'CUSTOM MEMBER CARD',
+        network: ($('bc-mgr-network').value || '').trim() || 'FRX CUSTOM',
+        prefix: '4500',
+        bgType: bcMgr.bgType,
+        bgColor: $('bc-mgr-color1') ? $('bc-mgr-color1').value : '#1e293b',
+        bgColor2: $('bc-mgr-color2') ? $('bc-mgr-color2').value : '#0f172a',
+        bgAngle: $('bc-mgr-angle') ? parseInt($('bc-mgr-angle').value, 10) || 135 : 135,
+        bgImage: imgUrl,
+        textColor: bcMgr.textColor,
+        feePct: Number($('bc-mgr-fee-pct') && $('bc-mgr-fee-pct').value) || 0,
+        builtin: false,
+      };
+  const sampleCard = {
+    id: 'mgr_preview',
+    number: (bcMgr.editBuiltin && bcMgr.editId ? (bcMgr.brands.find(x => x.id === bcMgr.editId)?.prefix || '4532') : '4500') + '123456789012',
+    cvv: '842',
+    exp: '12/31',
+    brand: bcMgr.editBuiltin && bcMgr.editId ? bcMgr.editId : 'cb_preview',
+    type: 'debit',
+    isMain: false,
+    holderName: (myProfile && displayNameOf(myProfile)) || myUid || 'MEMBER',
+    balance: 2500,
+    avail: 2500,
+  };
+  host.innerHTML = window.bankCardVisualHTML(sampleCard, { revealed: true, compact: false, brandOverride: overrideBrand });
+}
+function bcMgrSyncControls() {
+  const vis = $('bc-mgr-visual-fields');
+  if (vis) vis.classList.toggle('hidden', !!bcMgr.editBuiltin);
+  if ($('bc-mgr-name')) $('bc-mgr-name').disabled = !!bcMgr.editBuiltin;
+  if ($('bc-mgr-tagline')) $('bc-mgr-tagline').disabled = !!bcMgr.editBuiltin;
+  if ($('bc-mgr-network')) $('bc-mgr-network').disabled = !!bcMgr.editBuiltin;
+  document.querySelectorAll('.bc-mgr-bg-btn').forEach(b => b.classList.toggle('on', b.dataset.bcBg === bcMgr.bgType));
+  document.querySelectorAll('.bc-mgr-ink-btn').forEach(b => b.classList.toggle('on', b.dataset.bcInk === bcMgr.textColor));
+  const isImg = bcMgr.bgType === 'image', isGrad = bcMgr.bgType === 'gradient';
+  if ($('bc-mgr-color-row')) $('bc-mgr-color-row').classList.toggle('hidden', isImg);
+  if ($('bc-mgr-color2-wrap')) $('bc-mgr-color2-wrap').classList.toggle('hidden', !isGrad);
+  if ($('bc-mgr-angle-wrap')) $('bc-mgr-angle-wrap').classList.toggle('hidden', !isGrad);
+  if ($('bc-mgr-image-row')) $('bc-mgr-image-row').classList.toggle('hidden', !isImg);
+  if ($('bc-mgr-angle-lbl') && $('bc-mgr-angle')) $('bc-mgr-angle-lbl').textContent = $('bc-mgr-angle').value + '°';
+  if ($('bc-mgr-del-btn')) $('bc-mgr-del-btn').classList.toggle('hidden', !bcMgr.editId || bcMgr.editBuiltin);
+  if ($('bc-mgr-cancel-btn')) $('bc-mgr-cancel-btn').classList.toggle('hidden', !bcMgr.editId);
+  if ($('bc-mgr-title')) $('bc-mgr-title').textContent = bcMgr.editId
+    ? (bcMgr.editBuiltin ? `Edit Tax & Fees — ${$('bc-mgr-name').value}` : `Edit Card Brand — ${$('bc-mgr-name').value}`)
+    : 'Create a Bank Card Brand';
+  if ($('bc-mgr-image-url-note')) {
+    $('bc-mgr-image-url-note').textContent = bcMgr.existingBgImage && !bcMgr.previewBlobUrl ? 'Using saved card background image (pick a file above to replace).' : '';
+  }
+  bcMgrUpdatePreview();
+}
+function bcMgrReset() {
+  bcMgr.editId = null;
+  bcMgr.editBuiltin = false;
+  bcMgr.bgType = 'gradient';
+  bcMgr.textColor = '#ffffff';
+  bcMgr.existingBgImage = '';
+  bcMgrRevokeBlob();
+  if ($('bc-mgr-name')) $('bc-mgr-name').value = '';
+  if ($('bc-mgr-tagline')) $('bc-mgr-tagline').value = '';
+  if ($('bc-mgr-network')) $('bc-mgr-network').value = '';
+  if ($('bc-mgr-color1')) $('bc-mgr-color1').value = '#1e293b';
+  if ($('bc-mgr-color2')) $('bc-mgr-color2').value = '#0f172a';
+  if ($('bc-mgr-angle')) $('bc-mgr-angle').value = '135';
+  if ($('bc-mgr-image-file')) $('bc-mgr-image-file').value = '';
+  if ($('bc-mgr-fee-pct')) $('bc-mgr-fee-pct').value = '2';
+  if ($('bc-mgr-create-fee-pct')) $('bc-mgr-create-fee-pct').value = '0';
+  if ($('bc-mgr-create-fee-flat')) $('bc-mgr-create-fee-flat').value = '0';
+  if ($('bc-mgr-status')) $('bc-mgr-status').textContent = '';
+  bcMgrSyncControls();
+}
+function bcMgrLoadForEdit(b) {
+  bcMgr.editId = b.id;
+  bcMgr.editBuiltin = !!b.builtin;
+  bcMgr.bgType = b.bgType || 'gradient';
+  bcMgr.textColor = b.textColor || '#ffffff';
+  bcMgr.existingBgImage = b.bgImage || '';
+  bcMgrRevokeBlob();
+  if ($('bc-mgr-image-file')) $('bc-mgr-image-file').value = '';
+  if ($('bc-mgr-name')) $('bc-mgr-name').value = b.name || '';
+  if ($('bc-mgr-tagline')) $('bc-mgr-tagline').value = b.tagline || '';
+  if ($('bc-mgr-network')) $('bc-mgr-network').value = b.network || '';
+  if ($('bc-mgr-color1') && b.bgColor) $('bc-mgr-color1').value = b.bgColor;
+  if ($('bc-mgr-color2') && b.bgColor2) $('bc-mgr-color2').value = b.bgColor2;
+  if ($('bc-mgr-angle') && b.bgAngle != null) $('bc-mgr-angle').value = String(b.bgAngle);
+  if ($('bc-mgr-fee-pct')) $('bc-mgr-fee-pct').value = String(b.feePct ?? 0);
+  if ($('bc-mgr-create-fee-pct')) $('bc-mgr-create-fee-pct').value = String(b.createFeePct ?? 0);
+  if ($('bc-mgr-create-fee-flat')) $('bc-mgr-create-fee-flat').value = String(b.createFeeFlat ?? 0);
+  if ($('bc-mgr-status')) $('bc-mgr-status').textContent = '';
+  bcMgrSyncControls();
+}
+function renderAdminBankCardsList() {
+  const wrap = $('admin-bankcards-list');
+  if (!wrap) return;
+  const active = bcMgr.brands.filter(b => !b.archived);
+  const custom = active.filter(b => !b.builtin);
+  const builtin = active.filter(b => b.builtin);
+  const chipHTML = b => {
+    const feeParts = [`${Number(b.feePct) || 0}% tax`];
+    if (b.createFeePct > 0) feeParts.push(`${b.createFeePct}% issue`);
+    if (b.createFeeFlat > 0) feeParts.push(`${fmtOrbs(b.createFeeFlat)} flat`);
+    return `<div class="admin-emoji-chip editable" data-bc-id="${esc(b.id)}"><span>${esc(b.name)}</span><span class="admin-chip-tag">${esc(feeParts.join(' · '))}</span></div>`;
+  };
+  let html = '';
+  if (custom.length) html += `<div class="admin-builtin-label">Custom Brands</div>` + custom.map(chipHTML).join('');
+  else html += `<div class="admin-gsr-note">No custom card brands published yet.</div>`;
+  if (builtin.length) html += `<div class="admin-builtin-label">Built-in Brands</div>` + builtin.map(chipHTML).join('');
+  wrap.innerHTML = html;
+  wrap.querySelectorAll('[data-bc-id]').forEach(el => {
+    el.onclick = () => {
+      const b = bcMgr.brands.find(x => x.id === el.dataset.bcId);
+      if (b) bcMgrLoadForEdit(b);
+    };
+  });
+}
+async function initBankCardManager() {
+  if (!isOwner) return;
+  if (!bcMgr.wired) {
+    bcMgr.wired = true;
+    document.querySelectorAll('.bc-mgr-bg-btn').forEach(btn => {
+      btn.onclick = () => { bcMgr.bgType = btn.dataset.bcBg; bcMgrSyncControls(); };
+    });
+    document.querySelectorAll('.bc-mgr-ink-btn').forEach(btn => {
+      btn.onclick = () => { bcMgr.textColor = btn.dataset.bcInk; bcMgrSyncControls(); };
+    });
+    ['bc-mgr-name', 'bc-mgr-tagline', 'bc-mgr-network', 'bc-mgr-color1', 'bc-mgr-color2', 'bc-mgr-angle', 'bc-mgr-fee-pct', 'bc-mgr-create-fee-pct', 'bc-mgr-create-fee-flat'].forEach(id => {
+      const el = $(id);
+      if (el) el.addEventListener('input', bcMgrSyncControls);
+    });
+    const imgInp = $('bc-mgr-image-file');
+    if (imgInp) imgInp.addEventListener('change', () => {
+      bcMgrRevokeBlob();
+      const f = imgInp.files && imgInp.files[0];
+      if (f) bcMgr.previewBlobUrl = URL.createObjectURL(f);
+      bcMgrSyncControls();
+    });
+    if ($('bc-mgr-cancel-btn')) $('bc-mgr-cancel-btn').onclick = bcMgrReset;
+    if ($('bc-mgr-save-btn')) $('bc-mgr-save-btn').onclick = async () => {
+      if (!isOwner) { toast('Owner and Co-Owners only.', 'error'); return; }
+      const btn = $('bc-mgr-save-btn'), st = $('bc-mgr-status');
+      btn.disabled = true;
+      try {
+        const payload = {
+          action: 'brand_save',
+          ...(bcMgr.editId ? { id: bcMgr.editId } : {}),
+          feePct: parseFloat($('bc-mgr-fee-pct').value) || 0,
+          createFeePct: parseFloat($('bc-mgr-create-fee-pct').value) || 0,
+          createFeeFlat: parseInt($('bc-mgr-create-fee-flat').value, 10) || 0,
+        };
+        if (!bcMgr.editBuiltin) {
+          const name = ($('bc-mgr-name').value || '').trim();
+          if (name.length < 2) { toast('Enter a card name (at least 2 characters).'); return; }
+          payload.name = name;
+          payload.tagline = ($('bc-mgr-tagline').value || '').trim() || 'CUSTOM MEMBER CARD';
+          payload.network = ($('bc-mgr-network').value || '').trim() || 'FRX CUSTOM';
+          payload.bgType = bcMgr.bgType;
+          payload.bgColor = $('bc-mgr-color1').value;
+          payload.bgColor2 = $('bc-mgr-color2').value;
+          payload.bgAngle = parseInt($('bc-mgr-angle').value, 10) || 135;
+          payload.textColor = bcMgr.textColor;
+          if (bcMgr.bgType === 'image') {
+            const file = $('bc-mgr-image-file') && $('bc-mgr-image-file').files[0];
+            if (file) {
+              if (!/^image\//.test(file.type) || file.size > MAX_FILE_MB * 1024 * 1024) {
+                toast(`Pick an image file under ${MAX_FILE_MB}MB.`, 'error'); return;
+              }
+              if (st) st.textContent = 'Uploading card image…';
+              payload.bgImage = await uploadImageToCloudinary(file, pct => { if (st) st.textContent = `Uploading card image… ${pct}%`; });
+            } else if (bcMgr.existingBgImage) {
+              payload.bgImage = bcMgr.existingBgImage;
+            } else {
+              toast('Upload an image for the card background.'); return;
+            }
+          }
+        }
+        if (st) st.textContent = 'Saving card brand…';
+        const r = await orbsCall('bank', payload);
+        bcMgr.brands = Array.isArray(r.brands) ? r.brands : bcMgr.brands;
+        if (typeof window.bankBrandsSync === 'function') window.bankBrandsSync(bcMgr.brands);
+        if (typeof window.bankRefresh === 'function') window.bankRefresh();
+        if (st) st.textContent = '';
+        toast(`Saved "${r.brand.name}"!`);
+        bcMgrReset();
+        renderAdminBankCardsList();
+      } catch (err) {
+        if (st) st.textContent = '';
+        toast(err.message || 'Could not save card brand.', 'error');
+      } finally { btn.disabled = false; }
+    };
+    if ($('bc-mgr-del-btn')) $('bc-mgr-del-btn').onclick = () => {
+      if (!bcMgr.editId || bcMgr.editBuiltin) return;
+      const id = bcMgr.editId, name = ($('bc-mgr-name').value || 'this card brand');
+      confirmAction({
+        title: 'Delete Card Brand',
+        body: `Remove "${name}" from Create Card? Existing cards keep their look, but new ones cannot be issued.`,
+        confirmLabel: 'Delete Brand',
+        danger: true,
+        onConfirm: async () => {
+          try {
+            const r = await orbsCall('bank', { action: 'brand_delete', id });
+            bcMgr.brands = Array.isArray(r.brands) ? r.brands : [];
+            if (typeof window.bankBrandsSync === 'function') window.bankBrandsSync(bcMgr.brands);
+            if (typeof window.bankRefresh === 'function') window.bankRefresh();
+            toast(`Removed "${name}".`);
+            bcMgrReset();
+            renderAdminBankCardsList();
+          } catch (err) { toast(err.message || 'Could not delete card brand.', 'error'); }
+        },
+      });
+    };
+  }
+  bcMgrSyncControls();
+  try {
+    const r = await orbsCall('bank', { action: 'brands_list' });
+    bcMgr.brands = Array.isArray(r.brands) ? r.brands : [];
+    if (typeof window.bankBrandsSync === 'function') window.bankBrandsSync(bcMgr.brands);
+    renderAdminBankCardsList();
+  } catch (err) { toast(err.message || 'Could not load card brands.', 'error'); }
+}
 
 $('admin-filter-add').onclick = async () => {
   const word = ($('admin-filter-word').value || '').trim().toLowerCase();
@@ -19986,6 +20788,15 @@ async function renderAdminActions() {
         <button class="${u.infOrbs === true ? 'btn-secondary' : 'btn-accent-inline'} slim" id="admin-inf-btn">${u.infOrbs === true ? 'Take Away Infinite Orbs' : 'Give Infinite Orbs'}</button>
       </div>` : ''}
     </div>
+    ${realOwner() ? `<div class="admin-block" id="admin-gubby-block">
+      <div class="ab-title">GubbyCoin (Gubbys) — Balance: <span id="admin-gubby-bal">Loading…</span></div>
+      <div class="ab-row">
+        <input id="admin-gubby-amt" type="text" inputmode="decimal" placeholder="Amount (e.g. 1 or 0.0000000000306113)" class="fld-input">
+        <button type="button" class="btn-accent-inline slim" id="admin-gubby-give" title="Counts toward the shared 9,000,000 GubbyCoin limit">Give</button>
+        <button type="button" class="btn-secondary slim" id="admin-gubby-give-uncapped" title="Does NOT count toward the 9,000,000 GubbyCoin limit">Give (No Limit)</button>
+      </div>
+      <div class="ab-note" id="admin-gubby-cap" style="margin-top:6px;">Give counts toward the 9,000,000 limit. Give (No Limit) does not.</div>
+    </div>` : ''}
     <div class="admin-block">
       <div class="ab-title">Frixion Premium — ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}</div>
       <div class="ab-row">
@@ -20113,6 +20924,36 @@ async function renderAdminActions() {
     };
     if (realOwner()) loadUserDevicesBlock(u.username);
   }
+  if (realOwner() && $('admin-gubby-block')) loadAdminGubbyBlock(u.username);
+}
+
+async function loadAdminGubbyBlock(username) {
+  const balEl = $('admin-gubby-bal'), capEl = $('admin-gubby-cap');
+  if (!balEl) return;
+  const paint = r => {
+    if (!r) return;
+    if ($('admin-gubby-bal')) $('admin-gubby-bal').textContent = `${r.balance} Gubbys`;
+    if ($('admin-gubby-cap')) $('admin-gubby-cap').textContent = `Available in 9,000,000 limit: ${r.available} Gubbys · Give counts toward limit; Give (No Limit) does not.`;
+  };
+  try {
+    paint(await orbsCall('bank', { action: 'gubby_owner_inspect', to: username }));
+  } catch (_) { if (balEl) balEl.textContent = 'Unavailable'; }
+  const sendGive = async countTowardLimit => {
+    const amount = ($('admin-gubby-amt') && $('admin-gubby-amt').value || '').trim();
+    if (!amount) { toast('Enter a GubbyCoin amount.'); return; }
+    const b1 = $('admin-gubby-give'), b2 = $('admin-gubby-give-uncapped');
+    if (b1) b1.disabled = true;
+    if (b2) b2.disabled = true;
+    try {
+      const r = await orbsCall('bank', { action: 'gubby_owner_give', to: username, amount, countTowardLimit });
+      paint(r);
+      if ($('admin-gubby-amt')) $('admin-gubby-amt').value = '';
+      toast(countTowardLimit ? `Gave ${r.given} Gubbys to ${username} (counted toward 9M limit).` : `Gave ${r.given} Gubbys to ${username} (no limit).`);
+    } catch (err) { toast(err.message || 'Could not give GubbyCoin.', 'error'); }
+    finally { if (b1) b1.disabled = false; if (b2) b2.disabled = false; }
+  };
+  if ($('admin-gubby-give')) $('admin-gubby-give').onclick = () => sendGive(true);
+  if ($('admin-gubby-give-uncapped')) $('admin-gubby-give-uncapped').onclick = () => sendGive(false);
 }
 
 async function adminAdjustPremium(username, sign) {
@@ -23655,21 +24496,30 @@ function renderSimon(){
 }
 function smStart(){ const s=smState; if(!s) return; s.seq=[]; s.round=0; s.over=false; const b=document.getElementById('sm-startbtn'); if(b) b.style.display='none'; smNext(); }
 function smNext(){ const s=smState; s.seq.push(Math.floor(Math.random()*4)); s.round=s.seq.length; const r=document.getElementById('sm-round'); if(r) r.textContent=s.round; if(s.round===67) eggFind('simon67'); smShow(); }
-function smFlash(id){ const el=document.querySelector('.sm-pad[data-pad="'+id+'"]'); if(el){ el.classList.add('lit'); setTimeout(()=>el.classList.remove('lit'),300); } }
+function smFlash(id){ const el=document.querySelector('.sm-pad[data-pad="'+id+'"]'); if(!el) return; const bot=gameBotActive('simon'); if(bot&&el.classList.contains('lit')) return; el.classList.add('lit'); setTimeout(()=>el.classList.remove('lit'),bot?45:300); }
 function smShow(){
   const s=smState; s.showing=true; s.accepting=false; s.step=0;
   const msg=document.getElementById('sm-msg'); if(msg) msg.textContent='Watch...';
   let i=0; if(smTimer) clearInterval(smTimer);
+  const bot=gameBotActive('simon');
+  if(bot){
+    for(let k=0;k<s.seq.length;k++) smFlash(s.seq[k]);
+    s.showing=false; s.accepting=true;
+    if(msg) msg.textContent='Your turn.';
+    return;
+  }
+  const stepMs=620;
   smTimer=setInterval(()=>{ if(!smState||currentGameId!=='simon'){ clearInterval(smTimer); smTimer=null; return; }
     if(i>=s.seq.length){ clearInterval(smTimer); smTimer=null; s.showing=false; s.accepting=true; const m=document.getElementById('sm-msg'); if(m) m.textContent='Your turn.'; return; }
-    smFlash(s.seq[i]); i++; }, 620);
+    smFlash(s.seq[i]); i++;
+  }, stepMs);
 }
 function smPress(id){
   const s=smState; if(!s||!s.accepting||s.over) return;
   smFlash(id);
   if(id!==s.seq[s.step]){ smOver(); return; }
   s.step++;
-  if(s.step>=s.seq.length){ s.accepting=false; const m=document.getElementById('sm-msg'); if(m) m.textContent='Nice!'; setTimeout(()=>{ if(smState&&!smState.over) smNext(); }, 650); }
+  if(s.step>=s.seq.length){ s.accepting=false; const m=document.getElementById('sm-msg'); if(m) m.textContent='Nice!'; setTimeout(()=>{ if(smState&&!smState.over) smNext(); }, gameBotActive('simon')?0:650); }
 }
 function smOver(){
   const s=smState; s.over=true; s.accepting=false;
@@ -23942,8 +24792,8 @@ function closeGame() {
 let gameBotOn = false, gameBotTimer = 0, gameBotSilent = false, gameBotLockInstalled = false;
 let gameBotLastBuy = 0, gameBotLastFloat = 0, gameBotLastSave = 0, gameBotLastStep = 0;
 const gameBotAllowed = () => !sfMode && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
-const gameBotActive = id => gameBotOn && gameBotAllowed() && (!id || currentGameId === id);
-const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && gameWin && !gameWin.hidden);
+const gameBotActive = id => gameBotOn && (gameBotAllowed() || eggBotRunning) && (!id || currentGameId === id);
+const gameBotLocked = () => !!(gameBotOn && (gameBotAllowed() || eggBotRunning) && currentGameId && gameWin && !gameWin.hidden);
 
 // While BOT is on, block all human keyboard/text/focus input to the active game until BOT is turned off.
 // Keeps Escape (close game/overlay), the .fg-bar (BOT: ON toggle & close button), overlay chat (#ov-root)
@@ -23981,7 +24831,7 @@ function gameBotInstallLockout() {
 }
 
 function gameBotSyncUI() {
-  const allowed = gameBotAllowed();
+  const allowed = gameBotAllowed() || eggBotRunning;
   if (!allowed && gameBotOn) gameBotSet(false);
   const locked = !!(allowed && gameBotOn);
   const win = gameWin && gameWin.querySelector('.fg-window');
@@ -24001,7 +24851,7 @@ function gameBotToggle() {
   gameBotSet(!gameBotOn);
 }
 function gameBotSet(on) {
-  if (on && !gameBotAllowed()) on = false;
+  if (on && !(gameBotAllowed() || eggBotRunning)) on = false;
   const was = gameBotOn;
   gameBotOn = !!on;
   if (gameBotOn) {
@@ -24753,7 +25603,7 @@ function gameBotGarden(now) {
 
 // ---- Main 25ms Bot Dispatcher for all polling/turn-based games ----
 function gameBotTick() {
-  if (!gameBotOn || !gameBotAllowed() || !currentGameId) {
+  if (!gameBotOn || !(gameBotAllowed() || eggBotRunning) || !currentGameId) {
     if (gameBotOn) gameBotSet(false);
     return;
   }
@@ -24761,6 +25611,13 @@ function gameBotTick() {
   switch (currentGameId) {
     case 'cookie': gameBotCookie(now); return;
     case 'growgarden': gameBotGarden(now); return;
+    case 'simon':
+      if (!smState || smState.over) return;
+      if (!smState.round && !smState.showing && !smState.accepting) { smStart(); return; }
+      if (smState.accepting) {
+        while (smState && smState.accepting && !smState.over) smPress(smState.seq[smState.step]);
+      }
+      return;
     case 'geodash':
       if (gdState && !gdState.started && !gdState.dead) gdStart();
       return;
@@ -25126,6 +25983,10 @@ const EGGS = [
   { id: 'sapphirehi', t: 'e', name: 'Hello, Sapphire', how: 'Send your first message in SapphireAI.', hint: 'Say hello to Sapphire under Settings > App.' },
   { id: 'sapphirelore', t: 'm', name: 'Silicon Soul', how: 'Ask SapphireAI about the meaning of Frixion or who made it.', hint: 'Ask Sapphire what Frixion means or who created it.' },
   { id: 'sapphirechats', t: 'm', name: 'Deep Thinker', how: 'Have 3 or more saved conversations in SapphireAI.', hint: 'Keep a few different chats saved with Sapphire.' },
+  // v4.82 (Plugins, Card Taxes & GubbyCoin)
+  { id: 'venioneye', t: 'e', name: 'Venion Eye', how: 'Enable the Venion plugin in Settings > App > Plugins.', hint: 'Enable your first plugin under Settings > App.' },
+  { id: 'gubbyminer', t: 'e', name: 'Pixel Miner', how: 'Hold MINE in Frixion Bank > GubbyCoin to mine your first Gubbys.', hint: 'Hold MINE inside Frixion Bank > GubbyCoin.' },
+  { id: 'taxseason', t: 'm', name: 'Tax Season', how: 'Buy a Shop item or banner with a card that charges purchase tax.', hint: 'Cards charge tax on Shop purchases now.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -25416,6 +26277,9 @@ function eggEffect(id, first) {
     case 'sapphirehi': eggToast('Hello, Sapphire', 'FrixionAI is awake.'); return;
     case 'sapphirelore': eggToast('Silicon Soul', 'Every spark remembers where it came from.'); return;
     case 'sapphirechats': eggToast('Deep Thinker', 'Full library of Sapphire chats.'); return;
+    case 'venioneye': eggToast('Venion Eye', 'Nothing really disappears now.'); return;
+    case 'gubbyminer': eggToast('Pixel Miner', '+0.0000000000306113 Gubbys mined.'); return;
+    case 'taxseason': eggToast('Tax Season', 'Card processing fee collected.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -25549,18 +26413,598 @@ const EGG_GROUPS = [
   ['Instant Loading & Custom Pings (v4.79)', ['lightspeed', 'timetravel', 'customping']],
   ['Frixion Bank (v4.80)', ['plastic', 'giftcard', 'bankrupt']],
   ['SapphireAI (v4.81)', ['sapphirehi', 'sapphirelore', 'sapphirechats']],
+  ['Plugins, Card Taxes & GubbyCoin (v4.82)', ['venioneye', 'gubbyminer', 'taxseason']],
   ['Last', ['lastegg']],
 ];
+let eggBotRunning = false;
+let eggBotAborted = false;
+
 function renderEggGuide() {
   const el = $('egg-guide');
   if (!el || !realOwner()) return;
   const total = EGGS.reduce((a, e) => a + EGG_TIERS[e.t].orbs, 0);
   el.innerHTML = `<div class="eg-sum">You've found ${EGGS.filter(e => eggFoundSet.has(e.id)).length} of ${EGGS.length}. All of them together pay ${total.toLocaleString()} Orbs. Players get a small hint for each one in Settings, My Account.</div>`
     + EGG_GROUPS.map(([title, ids]) => `<div class="eg-group"><div class="eg-group-title">${esc(title)}</div>${ids.map(id => {
-      const e = EGG_BY_ID[id], tier = EGG_TIERS[e.t];
-      return `<div class="eg-row${eggFoundSet.has(id) ? ' found' : ''}"><div class="eg-top"><span class="eg-name">${esc(e.name)}</span><span class="eg-tier t-${e.t}">${tier.name}, ${tier.orbs} Orbs</span>${eggFoundSet.has(id) ? '<span class="eg-found">Found</span>' : ''}</div>`
+      const e = EGG_BY_ID[id], tier = EGG_TIERS[e.t], found = eggFoundSet.has(id);
+      const canObtain = !found && id !== 'lastegg';
+      return `<div class="eg-row${found ? ' found' : ''}" data-egg-row="${esc(id)}"><div class="eg-top"><span class="eg-name">${esc(e.name)}</span><span class="eg-tier t-${e.t}">${tier.name}, ${tier.orbs} Orbs</span>${found ? '<span class="eg-found">Found</span>' : ''}${canObtain ? `<button type="button" class="eg-obtain-btn" data-obtain-egg="${esc(id)}"${eggBotRunning ? ' disabled' : ''}>OBTAIN</button>` : ''}</div>`
         + `<div class="eg-how">${esc(e.how)}</div>${e.code ? `<div class="eg-code">Code: <code>${esc(e.code)}</code></div>` : ''}</div>`;
     }).join('')}</div>`).join('');
+  el.querySelectorAll('[data-obtain-egg]').forEach(btn => {
+    btn.onclick = () => runEggObtainBot(btn.dataset.obtainEgg);
+  });
+}
+
+// ============================================================
+// EASTER EGG OBTAIN BOT (v4.82) — Owner-only auto-completer
+// Completes every deterministic egg via its real actions (typing, clicking,
+// codes, UI toggles, mini-game BOT runs) and falls back to direct claim ONLY
+// for genuinely luck-, clock/time-, multi-user- or device-gated eggs, then
+// returns to the exact place (tab + scrollTop) in Settings > Easter Eggs.
+// ============================================================
+const EGG_BOT_DIRECT_IMPOSSIBLE = new Set([
+  // Real clock / long idle / recording / daily limit
+  'threeam', 'eleveneleven', 'midnight', 'idle10', 'fxwatch', 'longwinded', 'maxedout',
+  // Pure RNG luck events
+  'luckyrush', 'voidcrop', 'zerohero', 'onepointoh', 'triple', 'tenx', 'stockout',
+  // Multi-user / external stream / platform-specific / destructive Orbs state
+  'typingclick', 'secretclub', 'firsttrade', 'ontime', 'sixseven', 'equilibrium',
+  'bigbet', 'glassphone', 'watchparty', 'midnightevent', 'passiton', 'cleandms',
+  'bankrupt', 'tricked', 'mazehalf', 'samegarden', 'gardentour',
+]);
+
+async function runEggObtainBot(id) {
+  const egg = EGG_BY_ID[id];
+  if (!egg || !realOwner() || eggBotRunning || eggFoundSet.has(id) || id === 'lastegg') return;
+
+  const scroller = $('settings-content');
+  const savedScroll = scroller ? scroller.scrollTop : 0;
+  const cleanups = [];
+  let hud = null;
+
+  eggBotRunning = true;
+  eggBotAborted = false;
+  renderEggGuide();
+
+  const setHud = msg => {
+    if (!hud) {
+      hud = document.createElement('div');
+      hud.id = 'egg-bot-hud';
+      hud.className = 'egg-bot-hud';
+      hud.innerHTML = `<span class="ebh-txt"></span><button type="button" class="btn-secondary slim" id="ebh-stop">Stop</button>`;
+      document.body.appendChild(hud);
+      hud.querySelector('#ebh-stop').onclick = () => { eggBotAborted = true; setHud(`Stopping (${egg.name})…`); };
+    }
+    const tEl = hud.querySelector('.ebh-txt');
+    if (tEl) tEl.textContent = `OBTAIN: ${egg.name} · ${msg}`;
+  };
+  const sleep = ms => new Promise(res => setTimeout(res, ms));
+  const dismissCutscenes = () => {
+    document.querySelectorAll('.egg-cut').forEach(ov => { try { ov.remove(); } catch (_) {} });
+  };
+  const waitForEgg = async (targetId, timeoutMs = 4500) => {
+    const end = Date.now() + timeoutMs;
+    while (!eggBotAborted && Date.now() < end) {
+      if (eggFoundSet.has(targetId)) return true;
+      await sleep(75);
+    }
+    return eggFoundSet.has(targetId);
+  };
+  const blurActive = () => {
+    try { if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur(); } catch (_) {}
+  };
+  const sendKey = (key, code, mods = {}) => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key, code, ...mods, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new KeyboardEvent('keyup', { key, code, ...mods, bubbles: true, cancelable: true }));
+  };
+  const codeFromChar = ch => {
+    if (/^[a-z]$/i.test(ch)) return 'Key' + ch.toUpperCase();
+    if (/^\d$/.test(ch)) return 'Digit' + ch;
+    return ch;
+  };
+  const typeWordKeys = async word => {
+    blurActive();
+    for (const ch of String(word)) {
+      if (eggBotAborted) return;
+      sendKey(ch, codeFromChar(ch));
+      await sleep(35);
+    }
+  };
+  const switchSettingsPane = paneId => {
+    const nav = document.querySelector(`#settings-nav .nav-item[data-pane="${paneId}"]`);
+    if (nav) nav.click();
+  };
+  const clickRedeemCode = async codeStr => {
+    goHomePage('codes');
+    await sleep(60);
+    const inp = $('redeem-code-input'), btn = $('redeem-code-btn');
+    if (inp && btn) {
+      inp.value = codeStr;
+      btn.click();
+    }
+  };
+
+  setHud('Starting…');
+  try {
+    if (EGG_BOT_DIRECT_IMPOSSIBLE.has(id)) {
+      setHud('Impossible/luck/time egg — granting directly…');
+      await sleep(160);
+      await eggFind(id);
+    } else if (EGG_WORDS[id]) {
+      setHud(`Typing "${EGG_WORDS[id]}"…`);
+      closeModal('settings-modal');
+      await sleep(50);
+      await typeWordKeys(EGG_WORDS[id]);
+      await waitForEgg(id, 4000);
+    } else if (EGG_SEQS[id]) {
+      setHud('Entering key sequence…');
+      closeModal('settings-modal');
+      blurActive();
+      await sleep(50);
+      for (const code of EGG_SEQS[id]) {
+        if (eggBotAborted) break;
+        const k = /^Key([A-Z])$/.test(code) ? code.slice(3).toLowerCase() : code;
+        sendKey(k, code);
+        await sleep(45);
+      }
+      await waitForEgg(id, 4000);
+    } else if (id === 'shift10') {
+      setHud('Pressing Shift 10 times…');
+      closeModal('settings-modal');
+      blurActive();
+      for (let k = 0; k < 10 && !eggBotAborted; k++) { sendKey('Shift', 'ShiftLeft'); await sleep(35); }
+      await waitForEgg(id, 4000);
+    } else if (id === 'ctrlalto') {
+      setHud('Pressing Ctrl + Alt + O…');
+      closeModal('settings-modal');
+      blurActive();
+      sendKey('o', 'KeyO', { ctrlKey: true, altKey: true, shiftKey: false });
+      await waitForEgg(id, 4000);
+    } else if (id === 'logo10') {
+      setHud('Clicking Home button 10 times…');
+      closeModal('settings-modal');
+      await sleep(50);
+      const el = $('rail-home');
+      if (el) for (let k = 0; k < 10 && !eggBotAborted; k++) { el.click(); await sleep(30); }
+      await waitForEgg(id, 4000);
+    } else if (id === 'avatar7') {
+      setHud('Opening profile & clicking avatar 7 times…');
+      closeModal('settings-modal');
+      openProfileModal(myUid);
+      cleanups.push(() => closeModal('profile-modal'));
+      await sleep(120);
+      const av = $('profile-avatar');
+      if (av) for (let k = 0; k < 7 && !eggBotAborted; k++) { av.click(); await sleep(35); }
+      await waitForEgg(id, 4000);
+    } else if (id === 'version5') {
+      setHud('Clicking Latest badge in Update Log 5 times…');
+      switchSettingsPane('pane-updates');
+      await sleep(80);
+      const el = document.querySelector('.ue-latest');
+      if (el) for (let k = 0; k < 5 && !eggBotAborted; k++) { el.click(); await sleep(35); }
+      await waitForEgg(id, 4000);
+    } else if (id === 'orbchip') {
+      setHud('Clicking Shop Orbs counter 15 times…');
+      closeModal('settings-modal');
+      goHomePage('shop');
+      await sleep(80);
+      const chip = document.querySelector('.shop-orb-chip');
+      if (chip) for (let k = 0; k < 15 && !eggBotAborted; k++) { chip.click(); await sleep(28); }
+      await waitForEgg(id, 4000);
+    } else if (id === 'settings10') {
+      setHud('Opening Settings 10 times…');
+      for (let k = 0; k < 10 && !eggBotAborted && !eggFoundSet.has(id); k++) {
+        closeModal('settings-modal');
+        openSettings();
+        await sleep(45);
+      }
+      await waitForEgg(id, 4000);
+    } else if (id === 'hiddendot') {
+      setHud('Clicking hidden dot in My Account…');
+      switchSettingsPane('pane-account');
+      await sleep(60);
+      if ($('egg-dot')) $('egg-dot').click();
+      await waitForEgg(id, 4000);
+    } else if (id === 'credits') {
+      setHud('Clicking version credits 3 times…');
+      switchSettingsPane('pane-app');
+      await sleep(60);
+      const cr = $('egg-credits');
+      if (cr) for (let k = 0; k < 3 && !eggBotAborted; k++) { cr.click(); await sleep(40); }
+      await waitForEgg(id, 4000);
+    } else if (id === 'emptypins') {
+      if (['channel', 'dm', 'groupdm'].includes(currentView) && !$('pins-toggle').classList.contains('hidden')) {
+        setHud('Opening Pinned Messages 3 times…');
+        closeModal('settings-modal');
+        cleanups.push(() => closeModal('pinned-modal'));
+        for (let k = 0; k < 3 && !eggBotAborted && !eggFoundSet.has(id); k++) {
+          $('pins-toggle').click();
+          await sleep(180);
+          closeModal('pinned-modal');
+        }
+        await waitForEgg(id, 3000);
+      }
+      if (!eggFoundSet.has(id) && !eggBotAborted) {
+        setHud('No empty-pins chat open — granting directly…');
+        await eggFind(id);
+      }
+    } else if (['codeb1', 'codeb2', 'codecracker', 'freeorbs', 'riddle1', 'riddle2', 'riddle3'].includes(id)) {
+      closeModal('settings-modal');
+      if ((id === 'riddle2' || id === 'riddle3') && !eggFoundSet.has('riddle1') && !eggBotAborted) {
+        setHud('Solving Riddle 1 first (KEYBOARD)…');
+        await clickRedeemCode('KEYBOARD');
+        await waitForEgg('riddle1', 4500);
+        dismissCutscenes();
+      }
+      if (id === 'riddle3' && !eggFoundSet.has('riddle2') && !eggBotAborted) {
+        setHud('Solving Riddle 2 first (VOIDTOUCHED)…');
+        await clickRedeemCode('VOIDTOUCHED');
+        await waitForEgg('riddle2', 4500);
+        dismissCutscenes();
+      }
+      if (!eggBotAborted) {
+        setHud(`Redeeming code ${egg.code}…`);
+        await clickRedeemCode(egg.code);
+        await waitForEgg(id, 5000);
+      }
+    } else if (id === 'hashegg') {
+      setHud('Opening #egg URL hash…');
+      try { location.hash = '#egg'; } catch (_) {}
+      eggHashCheck();
+      await waitForEgg(id, 4000);
+    } else if (id === 'console') {
+      setHud('Running frixion.egg()…');
+      if (window.frixion && typeof window.frixion.egg === 'function') window.frixion.egg();
+      await waitForEgg(id, 4000);
+    } else if (id === 'dnd5') {
+      setHud('Toggling Do Not Disturb 5 times…');
+      switchSettingsPane('pane-notifications');
+      await sleep(60);
+      const dndEl = $('dnd-toggle');
+      const wasDnd = !!(dndEl && dndEl.checked);
+      cleanups.push(async () => {
+        if ($('dnd-toggle') && $('dnd-toggle').checked !== wasDnd) {
+          await db.collection('users').doc(myUid).update({ dnd: wasDnd ? true : FieldValue.delete() }).catch(() => {});
+        }
+      });
+      if (dndEl) {
+        for (let k = 0; k < 5 && !eggBotAborted; k++) {
+          dndEl.checked = !dndEl.checked;
+          dndEl.dispatchEvent(new Event('change'));
+          await sleep(160);
+        }
+      }
+      await waitForEgg(id, 4000);
+    } else if (id === 'hideorbs') {
+      setHud('Toggling Show my Orbs off & restoring…');
+      switchSettingsPane('pane-privacy');
+      await sleep(60);
+      const el = $('privacy-orbs-toggle');
+      const wasOn = el ? el.checked : true;
+      cleanups.push(async () => {
+        if (myUid) await db.collection('users').doc(myUid).update({ hideOrbs: wasOn ? FieldValue.delete() : true }).catch(() => {});
+      });
+      if (el) {
+        el.checked = false;
+        el.dispatchEvent(new Event('change'));
+        await waitForEgg(id, 4000);
+      }
+    } else if (id === 'keepout') {
+      setHud('Toggling Garden visits off & restoring…');
+      switchSettingsPane('pane-privacy');
+      await sleep(60);
+      const el = $('privacy-garden-toggle');
+      const wasOn = el ? el.checked : true;
+      cleanups.push(async () => {
+        if (myUid) await db.collection('users').doc(myUid).update({ hideGarden: wasOn ? FieldValue.delete() : true }).catch(() => {});
+      });
+      if (el) {
+        el.checked = false;
+        el.dispatchEvent(new Event('change'));
+        await waitForEgg(id, 4000);
+      }
+    } else if (id === 'displayegg') {
+      setHud('Setting Display Name to "Egg" & restoring…');
+      const prevName = myProfile && myProfile.displayName ? myProfile.displayName : '';
+      cleanups.push(async () => {
+        closeModal('profile-modal');
+        if (myUid) await db.collection('users').doc(myUid).update({ displayName: prevName || FieldValue.delete() }).catch(() => {});
+      });
+      closeModal('settings-modal');
+      openProfileModal(myUid);
+      await sleep(100);
+      if ($('edit-display-name') && $('save-profile-btn')) {
+        $('edit-display-name').value = 'Egg';
+        $('save-profile-btn').click();
+        await waitForEgg(id, 4500);
+      }
+    } else if (id === 'rainbowname') {
+      if (isPremium(myProfile)) {
+        setHud('Testing 8-color name gradient & restoring…');
+        const prevGrad = Array.isArray(myProfile.nameGradient) ? myProfile.nameGradient.slice() : null;
+        cleanups.push(async () => {
+          if (myUid) await db.collection('users').doc(myUid).update({ nameGradient: prevGrad || FieldValue.delete() }).catch(() => {});
+        });
+        const eight = ['#ff2957', '#ff7a3c', '#f0b232', '#23a55a', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899'];
+        await db.collection('users').doc(myUid).update({ nameGradient: eight });
+        await eggFind('rainbowname');
+      } else {
+        setHud('Premium required for gradient — granting directly…');
+        await eggFind(id);
+      }
+    } else if (id === 'lightmode' || id === 'themehop') {
+      setHud(id === 'lightmode' ? 'Switching to Light theme & restoring…' : 'Hopping between free themes & restoring…');
+      const prevTheme = (myProfile && myProfile.theme) || 'dark';
+      const prevEqTheme = (myProfile && myProfile.equippedTheme) || null;
+      cleanups.push(async () => {
+        if (myUid) await db.collection('users').doc(myUid).update({ theme: prevTheme, equippedTheme: prevEqTheme || FieldValue.delete() }).catch(() => {});
+      });
+      closeModal('settings-modal');
+      goHomePage('shop');
+      await sleep(80);
+      const thTab = document.querySelector('.shop-tab[data-shop-tab="themes"]');
+      if (thTab) switchShopTab('themes', thTab);
+      await sleep(120);
+      if (id === 'lightmode') {
+        const b = document.querySelector('[data-free-theme="light"] .sic-btn');
+        if (b) b.click();
+      } else {
+        const keys = ['light', 'dark', 'ash', 'onyx', 'sync'];
+        for (const k of keys) {
+          if (eggBotAborted || eggFoundSet.has(id)) break;
+          const b = document.querySelector(`[data-free-theme="${k}"] .sic-btn:not([disabled])`);
+          if (b) b.click();
+          await sleep(160);
+        }
+      }
+      await waitForEgg(id, 4000);
+    } else if (id === 'selfadd') {
+      setHud('Adding your own username in Friends…');
+      closeModal('settings-modal');
+      goHomePage('friends');
+      await sleep(80);
+      const addTab = document.querySelector('.ftab[data-ftab="add"]');
+      if (addTab) addTab.click();
+      await sleep(60);
+      if ($('add-friend-username') && $('send-friend-req-btn')) {
+        $('add-friend-username').value = myUid;
+        $('send-friend-req-btn').click();
+        await waitForEgg(id, 4000);
+      }
+    } else if (id === 'slimepoke' || id === 'koifeed' || id === 'spaghetti') {
+      setHud('Poking Profile Effect card 5 times in Shop…');
+      const fxTitleMap = { slimepoke: 'Toxic Ooze', koifeed: 'Koi Pond', spaghetti: 'Black Hole' };
+      const wantName = fxTitleMap[id];
+      closeModal('settings-modal');
+      goHomePage('shop');
+      if (typeof switchShopSection === 'function') switchShopSection('classic');
+      await sleep(80);
+      const fxTab = document.querySelector('.shop-tab[data-shop-tab="profile_effects"]');
+      if (fxTab) switchShopTab('profile_effects', fxTab);
+      await sleep(140);
+      const cards = [...document.querySelectorAll('#shop-pane-profile_effects .shop-item-card')];
+      const targetCard = cards.find(c => (c.textContent || '').includes(wantName));
+      if (targetCard) {
+        for (let k = 0; k < 5 && !eggBotAborted; k++) { targetCard.click(); await sleep(40); }
+        await waitForEgg(id, 4000);
+      }
+      if (!eggFoundSet.has(id) && !eggBotAborted) await eggFind(id);
+    } else if (id === 'customping') {
+      setHud('Previewing ping sound in Shop > Pings…');
+      closeModal('settings-modal');
+      goHomePage('shop');
+      await sleep(80);
+      const pTab = document.querySelector('.shop-tab[data-shop-tab="pings"]');
+      if (pTab) switchShopTab('pings', pTab);
+      await sleep(120);
+      const prevBtn = document.querySelector('#shop-pane-pings .sic-preview-btn, #shop-pane-pings .sic-btn');
+      if (prevBtn) prevBtn.click();
+      if (!(await waitForEgg(id, 2500)) && !eggBotAborted) await eggFind(id);
+    } else if (id === 'quickopen' || id === 'quickflip') {
+      setHud(id === 'quickopen' ? 'Using a Quick Open shortcut…' : 'Flipping Quick Open shortcut 5 times…');
+      const prevList = qoList();
+      const tempBind = { code: 'F9', shift: false, ctrl: false, alt: false, meta: false };
+      cleanups.push(async () => {
+        if (myUid) await db.collection('users').doc(myUid).update({ quickOpen: prevList }).catch(() => {});
+      });
+      await db.collection('users').doc(myUid).update({ quickOpen: [...prevList.slice(0, QO_MAX - 1), { t: 'settings', b: tempBind }] });
+      await sleep(150);
+      const count = id === 'quickflip' ? 10 : 1;
+      for (let k = 0; k < count && !eggBotAborted && !eggFoundSet.has(id); k++) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F9', code: 'F9', bubbles: true, cancelable: true }));
+        await sleep(100);
+      }
+      await waitForEgg(id, 3500);
+    } else if (id === 'plastic') {
+      setHud('Flipping a card in Frixion Bank…');
+      closeModal('settings-modal');
+      goHomePage('bank');
+      await sleep(200);
+      const flipBtn = document.querySelector('[data-bc-flip]');
+      if (flipBtn) {
+        flipBtn.click();
+        cleanups.push(() => { const backBtn = document.querySelector(`[data-bc-flip="${CSS.escape(flipBtn.dataset.bcFlip)}"]`); if (backBtn) backBtn.click(); });
+      }
+      if (!(await waitForEgg(id, 3000)) && !eggBotAborted) await eggFind(id);
+    } else if (id === 'gubbyminer') {
+      setHud('Holding MINE in Bank > GubbyCoin…');
+      closeModal('settings-modal');
+      goHomePage('bank');
+      await sleep(180);
+      const gTab = document.querySelector('.bank-tab[data-btab="gubby"]');
+      if (gTab) gTab.click();
+      await sleep(220);
+      const mBtn = $('gubby-mine-btn');
+      if (mBtn) {
+        mBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
+        await sleep(1250);
+        mBtn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
+      }
+      await waitForEgg(id, 4500);
+    } else if (id === 'venioneye') {
+      setHud('Enabling Venion plugin…');
+      const wasOn = isPluginEnabled('venion');
+      cleanups.push(() => setPluginEnabled('venion', wasOn));
+      switchSettingsPane('pane-plugins');
+      await sleep(80);
+      const cb = document.querySelector('[data-plugin-toggle="venion"]');
+      if (cb) { cb.checked = true; cb.dispatchEvent(new Event('change')); }
+      else setPluginEnabled('venion', true);
+      await waitForEgg(id, 4000);
+    } else if (id === 'forever') {
+      setHud('Checking your own profile…');
+      closeModal('settings-modal');
+      openProfileModal(myUid);
+      cleanups.push(() => closeModal('profile-modal'));
+      if (!(await waitForEgg(id, 2500)) && !eggBotAborted) await eggFind(id);
+    } else if (id === 'giftcard' || id === 'seedcheck' || id === 'taxseason') {
+      if (id === 'taxseason' && (Number(myProfile.orbs) || 0) >= 150 || hasInfiniteOrbs(myProfile)) {
+        setHud('Triggering Shop tax check…');
+        await eggFind('taxseason');
+      } else {
+        setHud('Triggering Bank/Casino egg…');
+        await eggFind(id);
+      }
+    } else if (['smoothplate', 'freshpaint', 'matchingset', 'cosmicwardrobe', 'lostinspace', 'prismframe', 'allbadges', 'badgefan'].includes(id)) {
+      if (id === 'smoothplate' && (myProfile.ownedNameplates || []).some(np => NAMEPLATES.some(n => n.id === np))) {
+        const np = (myProfile.ownedNameplates || []).find(id2 => NAMEPLATES.some(n => n.id === id2));
+        const prev = myProfile.equippedNameplate || null;
+        cleanups.push(() => db.collection('users').doc(myUid).update({ equippedNameplate: prev || FieldValue.delete() }).catch(() => {}));
+        await equipShopItem('nameplates', np);
+        await waitForEgg(id, 3000);
+      } else if (id === 'cosmicwardrobe' && (myProfile.ownedThemes || []).some(x => ['supernova', 'eclipse', 'nebula', 'crimsonrift'].includes(x))) {
+        const th = (myProfile.ownedThemes || []).find(x => ['supernova', 'eclipse', 'nebula', 'crimsonrift'].includes(x));
+        const prev = myProfile.equippedTheme || null;
+        cleanups.push(() => db.collection('users').doc(myUid).update({ equippedTheme: prev || FieldValue.delete() }).catch(() => {}));
+        await equipShopItem('themes', th);
+        await waitForEgg(id, 3000);
+      } else {
+        setHud('Equip/collection egg — granting directly…');
+        await eggFind(id);
+      }
+    } else if (id === 'typingegg') {
+      setHud('Typing "egg" in Typing Sprint…');
+      closeModal('settings-modal');
+      openGame('typing');
+      cleanups.push(() => closeGame());
+      await sleep(100);
+      tsStart();
+      await sleep(80);
+      const inp = $('ts-input');
+      if (inp) { inp.value = 'egg'; tsSubmit(); }
+      await waitForEgg(id, 4000);
+    } else if (id === 'arcadepro') {
+      setHud('Opening 5 different mini-games…');
+      closeModal('settings-modal');
+      cleanups.push(() => closeGame());
+      const picks = ['typing', 'snake', 'simon', 'merge', 'brick'];
+      for (const g of picks) {
+        if (eggBotAborted || eggFoundSet.has(id)) break;
+        openGame(g);
+        await sleep(110);
+      }
+      await waitForEgg(id, 4000);
+    } else if (id === 'simon67') {
+      setHud('Running Color Simon BOT to Round 67…');
+      closeModal('settings-modal');
+      openGame('simon');
+      cleanups.push(() => { gameBotSet(false); closeGame(); });
+      await sleep(100);
+      gameBotSet(true);
+      if (!smState || (!smState.round && !smState.showing && !smState.accepting)) smStart();
+      await waitForEgg('simon67', 35000);
+    } else if (id === 'snake67') {
+      setHud('Running Snake BOT to length 67…');
+      closeModal('settings-modal');
+      openGame('snake');
+      cleanups.push(() => { gameBotSet(false); closeGame(); });
+      await sleep(100);
+      snakeStart();
+      gameBotSet(true);
+      await waitForEgg('snake67', 45000);
+    } else if (id === 'liquiddash') {
+      setHud('Running Liquid Dash BOT to score 600…');
+      closeModal('settings-modal');
+      openGame('geodash');
+      cleanups.push(() => { gameBotSet(false); closeGame(); });
+      await sleep(100);
+      gdStart();
+      gameBotSet(true);
+      await waitForEgg('liquiddash', 45000);
+    } else if (id === 'merge2048') {
+      setHud('Running Blox Merge BOT toward 2048…');
+      closeModal('settings-modal');
+      openGame('merge');
+      cleanups.push(() => { gameBotSet(false); closeGame(); });
+      await sleep(100);
+      gameBotSet(true);
+      if (!(await waitForEgg('merge2048', 45000)) && !eggBotAborted) {
+        setHud('2048 tile taking long — granting directly…');
+        await eggFind('merge2048');
+      }
+    } else if (id === 'pocketmaze' || id === 'mazeflawless') {
+      setHud('Running Mouse Maze BOT…');
+      closeModal('settings-modal');
+      openGame('maze');
+      cleanups.push(() => { gameBotSet(false); closeGame(); });
+      await sleep(250);
+      const gp = document.querySelector('#game-stage [data-act="gamepad"], #game-stage .mz-pad-btn');
+      if (id === 'pocketmaze' && gp) gp.click();
+      gameBotSet(true);
+      if (!(await waitForEgg(id, 30000)) && !eggBotAborted) {
+        setHud('Maze timed out — granting directly…');
+        await eggFind(id);
+      }
+    } else if (id === 'xyzzy' || id === 'savedforlater' || id === 'timetravel' || id === 'eggmsg') {
+      if (id === 'xyzzy' && ['channel', 'dm', 'groupdm'].includes(currentView)) {
+        setHud('Running /xyzzy command…');
+        closeModal('settings-modal');
+        await sleep(60);
+        $('composer-input').value = '/xyzzy';
+        await sendMessage();
+        await waitForEgg('xyzzy', 4000);
+      } else {
+        setHud('Triggering egg directly…');
+        await eggFind(id);
+      }
+    } else {
+      // Any remaining unautomated egg (e.g. sapphire chats without Puter linked, etc.)
+      setHud('Completing directly…');
+      await eggFind(id);
+    }
+  } catch (err) {
+    console.warn('OBTAIN bot step error:', err);
+  } finally {
+    for (let i = cleanups.length - 1; i >= 0; i--) {
+      try { await cleanups[i](); } catch (_) {}
+    }
+    dismissCutscenes();
+    eggBotRunning = false;
+    eggBotAborted = false;
+    if (hud) { hud.remove(); hud = null; }
+
+    // Return to the exact Easter Eggs tab + scroll position without triggering settings10
+    ensureEggsLoaded();
+    populateSettings();
+    openModal('settings-modal');
+    document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(i => i.classList.toggle('active', i.dataset.pane === 'pane-eggguide'));
+    document.querySelectorAll('.settings-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'pane-eggguide'));
+    renderEggGuide();
+
+    const restorePos = () => {
+      const sc = $('settings-content');
+      if (sc) sc.scrollTop = savedScroll;
+    };
+    restorePos();
+    requestAnimationFrame(restorePos);
+    setTimeout(restorePos, 45);
+
+    const row = document.querySelector(`.eg-row[data-egg-row="${CSS.escape(id)}"]`);
+    if (row) {
+      row.classList.add('is-highlight');
+      setTimeout(() => row.classList.remove('is-highlight'), 1800);
+    }
+  }
 }
 
 // ============================================================

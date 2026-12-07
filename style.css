@@ -6725,7 +6725,110 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 }
 .sai-commit-chip:hover { filter: brightness(1.12); }
 
+.brand-custom.is-dark-text .bc-type-pill { background: rgba(17, 24, 39, .1); border-color: rgba(17, 24, 39, .28); }
+.brand-custom.is-dark-text .bc-pan { text-shadow: 0 1px 0 rgba(255, 255, 255, .65); }
+.bc-bal-col { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.bc-live-gubby { font-size: 10.5px; font-weight: 700; opacity: .88; font-variant-numeric: tabular-nums; font-family: 'Consolas', monospace; }
+.bbp-txt { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.25; }
+.bbp-fee { font-size: 10.5px; font-weight: 500; color: var(--text-muted); }
+
+/* Bank Cards Manager (Owner + Co-Owner Panel > Shop > Bank Cards) */
+.bc-mgr-editor { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 20px; align-items: start; }
+.bc-mgr-preview-col { display: flex; flex-direction: column; gap: 6px; }
+.bc-mgr-tools { display: flex; flex-direction: column; gap: 8px; }
+.bc-mgr-img-note { font-size: 11.5px; color: var(--text-muted); margin-top: 4px; }
+
+/* GubbyCoin (Bank tab — plain tabular utility, zero AI slop) */
+.gubby-wrap { display: flex; flex-direction: column; gap: 14px; }
+.gubby-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.gubby-stat {
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 10px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.gubby-stat-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--text-muted); }
+.gubby-stat-val { font-family: 'Consolas', monospace; font-size: 14px; font-weight: 700; color: var(--text-normal); font-variant-numeric: tabular-nums; word-break: break-all; }
+.gubby-cap-bar { height: 4px; border-radius: 99px; background: var(--bg-secondary); overflow: hidden; border: 1px solid var(--divider); }
+.gubby-cap-fill { height: 100%; background: var(--accent); transition: width .2s ease; }
+
+.gubby-mine-card {
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 10px;
+  padding: 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.gubby-bal-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.gubby-my-bal { font-family: 'Consolas', monospace; font-size: 20px; font-weight: 800; color: var(--text-normal); font-variant-numeric: tabular-nums; word-break: break-all; }
+.gubby-my-usd { font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.gubby-card-sub { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.gubby-mine-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+.gubby-mine-actions { display: flex; align-items: center; flex-shrink: 0; }
+.gubby-mine-btn {
+  position: relative; overflow: hidden; min-width: 144px; height: 46px; padding: 0 24px;
+  border-radius: 8px; border: 1px solid var(--divider); background: var(--bg-input);
+  color: var(--text-normal); font-size: 14px; font-weight: 800; letter-spacing: 1px; cursor: pointer;
+  user-select: none; -webkit-user-select: none; touch-action: none;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.gubby-mine-btn:hover { background: var(--bg-modifier-hover); }
+.gubby-mine-btn.holding { border-color: var(--accent); }
+.gubby-mine-prog {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+  background: var(--accent); opacity: .28; pointer-events: none;
+}
+.gubby-mine-label { position: relative; z-index: 1; }
+
+.gubby-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.gubby-panel {
+  background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 10px;
+  padding: 14px; display: flex; flex-direction: column; gap: 10px;
+}
+.gubby-btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Settings > Plugins & Venion Deleted Message Rendering */
+.plugin-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 16px; border-radius: 10px; background: var(--bg-secondary);
+  border: 1px solid var(--divider); margin-bottom: 10px;
+}
+.plugin-card.is-on { border-color: var(--accent); }
+.plugin-card-main { min-width: 0; flex: 1; }
+.plugin-card-head { display: flex; align-items: baseline; gap: 8px; }
+.plugin-card-name { font-size: 15px; font-weight: 700; color: var(--header-primary); }
+.plugin-card-ver { font-size: 11.5px; color: var(--text-muted); font-family: 'Consolas', monospace; }
+.plugin-card-desc { font-size: 13px; color: var(--text-muted); margin-top: 4px; line-height: 1.45; }
+.plugin-card-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 6px; opacity: .85; }
+.plugin-card-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+
+.msg-line.is-venion-deleted .msg-text,
+.msg-text.is-venion-deleted { color: #f04747; }
+.msg-line.is-venion-deleted .msg-att-item img,
+.msg-att-item.is-venion-deleted img { outline: 1.5px solid rgba(240, 71, 71, .58); border-radius: 6px; }
+
+/* Easter Eggs OBTAIN Button & Bot HUD */
+.eg-obtain-btn {
+  margin-left: auto; border: 1px solid var(--divider); background: var(--bg-input);
+  color: var(--text-normal); border-radius: 6px; padding: 3px 10px; font-size: 11px; font-weight: 800;
+  letter-spacing: .5px; cursor: pointer;
+}
+.eg-obtain-btn:hover:not([disabled]) { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.eg-obtain-btn[disabled] { opacity: .45; cursor: not-allowed; }
+.eg-row.is-highlight { outline: 1.5px solid var(--accent); }
+.egg-bot-hud {
+  position: fixed; right: 18px; bottom: 18px; z-index: 100005;
+  display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 9px;
+  background: var(--bg-secondary); border: 1px solid var(--divider);
+  color: var(--text-normal); font-size: 12.5px; font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+
 @media (max-width: 780px) {
   .sai-code-controls { max-width: 100%; }
   .sai-ultra-btn span { display: none; }
+  .bc-mgr-editor { grid-template-columns: 1fr; }
+  .gubby-stats { grid-template-columns: 1fr; }
+  .gubby-two-col { grid-template-columns: 1fr; }
+  .gubby-mine-btn { width: 100%; }
+  .gubby-mine-actions { width: 100%; }
+}
+#admin-gubby-give, #admin-gubby-give-uncapped {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
