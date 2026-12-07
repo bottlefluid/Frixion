@@ -562,11 +562,15 @@ function cardPanelHTML(c) {
   const br = getBrand(c.brand);
   const feePct = Number(c.feePct != null ? c.feePct : br.feePct) || 0;
   const gUnits = toUnits(c.gubbyUnits);
-  return `<div class="bank-card-item${c.isMain ? ' is-main-item' : ''}" data-card-item="${e(c.id)}">
+  const frozen = Boolean(c.frozenUntil && Number(c.frozenUntil) > Date.now());
+  const dynCvv = Boolean(c.cvvRotated || c.dynamicCvv);
+  return `<div class="bank-card-item${c.isMain ? ' is-main-item' : ''}${frozen ? ' is-frozen-item' : ''}" data-card-item="${e(c.id)}">
     ${cardVisualHTML(c, { revealed: rev, flipped: flip, showCvvWhenFlipped: true })}
     <div class="bci-meta">
       <div class="bci-sub">${sub}${sub && gUnits > 0n ? ' · ' : ''}${gUnits > 0n ? `<span>${e(fmtGubby(gUnits))} Gubbys</span>` : ''}</div>
       <div class="bci-badges">
+        ${frozen ? '<span class="bci-badge is-frozen">Frozen</span>' : ''}
+        ${dynCvv ? '<span class="bci-badge is-sec">Dynamic CVV</span>' : ''}
         ${feePct > 0 ? `<span class="bci-badge">${e(feePct)}% tax</span>` : ''}
         ${isDefault ? '<span class="bci-badge is-def">Payment Method</span>' : ''}
       </div>
@@ -576,6 +580,7 @@ function cardPanelHTML(c) {
       <button type="button" class="btn-secondary slim" data-bc-rev="${e(c.id)}">${rev ? 'Hide' : 'Reveal'}</button>
       <button type="button" class="btn-secondary slim" data-bc-copy="${e(c.id)}">Copy Info</button>
       <button type="button" class="btn-secondary slim" data-bc-mode="gubby" data-bc-id="${e(c.id)}">Gubbys</button>
+      ${(c.type === 'debit' || c.type === 'credit') ? `<button type="button" class="${frozen ? 'btn-accent-inline' : 'btn-secondary'} slim" data-bc-replace="${e(c.id)}">${frozen ? 'Replace Frozen Card' : 'Replace Card'}</button>` : ''}
       ${isDefault ? '' : `<button type="button" class="btn-secondary slim" data-bc-def="${e(c.id)}">Set Payment Method</button>`}
       ${!c.isMain && c.type === 'debit' ? `<button type="button" class="btn-secondary slim" data-bc-mode="topup" data-bc-id="${e(c.id)}">Load Orbs</button>` : ''}
       ${!c.isMain && c.type === 'debit' && c.balance > 0 ? `<button type="button" class="btn-secondary slim" data-bc-mode="withdraw" data-bc-id="${e(c.id)}">To Main</button>` : ''}
@@ -590,10 +595,14 @@ function cardPanelHTML(c) {
 function renderBankCardsTab(wrap) {
   const main = state.cards.find(c => c.isMain);
   const others = state.cards.filter(c => !c.isMain);
+  const anyFrozen = state.cards.some(c => c.frozenUntil && Number(c.frozenUntil) > Date.now());
   const brickNotice = isAccountBricked()
     ? '<div class="bank-alert-danger"><b>Account Bricked</b> — Add a valid payment method to unlock.</div>'
     : '';
-  wrap.innerHTML = `${brickNotice}
+  const freezeNotice = anyFrozen
+    ? '<div class="bank-alert-danger"><b>Card Frozen</b> — Auto-Freeze Tripwire detected a large hit. Issue a new card to replace compromised credentials.</div>'
+    : '';
+  wrap.innerHTML = `${brickNotice}${freezeNotice}
     ${main ? `<div class="bank-sec-title">Main Card</div><div class="bank-main-wrap">${cardPanelHTML(main)}</div>` : '<div class="bank-empty">Loading…</div>'}
     <div class="bank-sec-title">Cards (${others.length})</div>
     ${others.length ? `<div class="bank-cards-grid">${others.map(cardPanelHTML).join('')}</div>`
@@ -654,6 +663,11 @@ function renderBankCardsTab(wrap) {
       if (typeof confirmAction === 'function') {
         confirmAction({ title: 'Delete Card', body: `Close ${c.brandName} •••• ${c.number.slice(-4)}? Any leftover Debit/Gift balance returns to your Main Debit Card.`, confirmLabel: 'Delete Card', danger: true, onConfirm: runDel });
       } else runDel();
+    };
+  });
+  wrap.querySelectorAll('[data-bc-replace]').forEach(btn => {
+    btn.onclick = () => {
+      if (typeof window.hackReplaceCard === 'function') window.hackReplaceCard(btn.dataset.bcReplace);
     };
   });
   if (state.openDrawer) {
@@ -1163,6 +1177,7 @@ function renderBankView() {
       <button type="button" class="bank-tab${state.tab === 'create' ? ' on' : ''}" data-btab="create">Create Card</button>
       <button type="button" class="bank-tab${state.tab === 'payments' ? ' on' : ''}" data-btab="payments">Payment Methods</button>
       <button type="button" class="bank-tab${state.tab === 'gubby' ? ' on' : ''}" data-btab="gubby">GubbyCoin</button>
+      <button type="button" class="bank-tab${state.tab === 'security' ? ' on' : ''}" data-btab="security">Security</button>
     </div>
     <div id="bank-tab-body"></div>
   </div>`;
@@ -1170,6 +1185,7 @@ function renderBankView() {
     b.onclick = () => {
       state.tab = b.dataset.btab;
       if (state.tab === 'gubby' && !state.gubby.loading) loadGubbySummary(true);
+      if (state.tab === 'security' && typeof window.refreshHackStatus === 'function') window.refreshHackStatus();
       renderBankView();
     };
   });
@@ -1177,6 +1193,7 @@ function renderBankView() {
   if (state.tab === 'create') renderBankCreateTab(body);
   else if (state.tab === 'payments') renderBankPaymentsTab(body);
   else if (state.tab === 'gubby') renderGubbyTab(body);
+  else if (state.tab === 'security' && typeof window.renderBankSecurityTab === 'function') window.renderBankSecurityTab(body);
   else renderBankCardsTab(body);
 }
 

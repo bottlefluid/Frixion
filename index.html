@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=147">
+<link rel="stylesheet" href="style.css?v=148">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1227,6 +1227,10 @@
             <div class="setting-row-desc">Turn this off and nobody else can open your Grow a Garden or offer you a trade. You can still visit other gardens and offer trades yourself.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="privacy-garden-toggle" checked><span class="toggle-slider"></span></label>
+        </div>
+        <div id="privacy-vis-section"></div>
+        <div class="privacy-secret-wrap">
+          <button type="button" class="privacy-secret-btn" id="privacy-secret-btn" title="?" aria-label="?">?</button>
         </div>
       </div>
 
@@ -2559,9 +2563,10 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=195"></script>
-<script defer src="bank.js?v=4"></script>
+<script defer src="script.js?v=196"></script>
+<script defer src="bank.js?v=5"></script>
+<script defer src="hacker.js?v=1"></script>
 <script defer src="casino.js?v=6"></script>
-<script defer src="sapphire-ai.js?v=10"></script>
+<script defer src="sapphire-ai.js?v=11"></script>
 </body>
 </html>

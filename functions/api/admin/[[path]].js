@@ -56,6 +56,7 @@ const FIRESTORE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/datab
 // Supabase instead and is answered in Firestore's shapes (functions/_lib/firestore-on-supabase.js), so the code below
 // stays as it is. ENV is the site's settings, the same for every request.
 import { firestoreFetch } from '../../_lib/firestore-on-supabase.js';
+import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed } from '../../_lib/frixion-hack.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
 import { DRAW, fairStream, hiloCard, sha256Hex as fairHash, hex as hexOf, stream, SLOT_SYMS } from '../../../casino-fair.js';
 let ENV = null;
@@ -93,6 +94,15 @@ export async function onRequest(context) {
     if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
     if (route === 'casino' && request.method === 'POST') return json(await casino(env, await request.json().catch(() => ({}))));
     if (route === 'bank' && request.method === 'POST') return json(await bankRoute(env, await request.json().catch(() => ({}))));
+    if (route === 'hack' && request.method === 'POST') {
+      const b = await request.json().catch(() => ({}));
+      return json(await hackRoute(env, b, {
+        caller, mine, fsGetMany, fsCommit, setDocWrite, docName, enc, fail, slowDown,
+        prepareCardCharge, prepareRecipientDeposit, ensureBankWallet, loadBankBrands, brandDefOf,
+        cardPath, walletPath, luhnPan: genCardNumber, randCvv: genCvv, BANK_BRANDS, EGGS, infinite, orbsAfter,
+        externalFetch: globalThis.fetch,
+      }));
+    }
     if (route === 'ai' && request.method === 'POST') {
       const res = await aiRoute(env, await request.json().catch(() => ({})), { request, waitUntil });
       return res instanceof Response ? res : json(res);
@@ -492,9 +502,10 @@ async function earn(env, { token, n }) {
   if (!(want >= 1)) fail(400, 'Nothing to add.');
   slowDown('earn:' + me.name, 40);
   for (let i = 0; i < 6; i++) {
-    const [prof, day, wDoc] = await fsGetMany(env, [`users/${me.name}`, `orbDays/${me.name}`, walletPath(me.name)]);
+    const [prof, day, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `orbDays/${me.name}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'earn Orbs from games');
     const cap = earnCapOf(u);
     const today = utcDay(), got = day && day.data.day === today ? Math.max(0, Number(day.data.got) || 0) : 0;
     const add = Math.min(want, cap - got);
@@ -760,6 +771,7 @@ const EGGS = {
   plastic: 'e', giftcard: 'e', bankrupt: 'm',                              // v4.80: flip a bank card, issue a gift card, get a card declined
   sapphirehi: 'e', sapphirelore: 'm', sapphirechats: 'm',                  // v4.81: message SapphireAI, ask about Frixion, 3 saved AI chats
   venioneye: 'e', gubbyminer: 'e', taxseason: 'm',                       // v4.82: enable Venion plugin, mine GubbyCoin, pay card purchase tax
+  blackmarket: 'e', jailbreak: 'h', peekaboo: 'v', vpntrace: 'm',         // v4.83: Secret Black Market, Prison Escape, 1% Blacklist Bypass, VPN Masking Ping
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -825,9 +837,10 @@ async function redeemCode(env, { token, code }) {
   const id = codeId(code);
   if (!id) fail(404, 'That code is invalid.');
   for (let i = 0; i < 6; i++) {
-    const [prof, c, wDoc] = await fsGetMany(env, [`users/${me.name}`, `redeemCodes/${id}`, walletPath(me.name)]);
+    const [prof, c, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `redeemCodes/${id}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes');
     if (!c) fail(404, 'That code is invalid.');
     const usage = codeUsage(c.data), type = c.data.type;
     if (usage.usedBy.includes(me.name)) fail(409, 'You have already redeemed this code.');
@@ -1666,9 +1679,10 @@ async function loanAsk(env, me, { to, amount, time, note }) {
   if (!Number.isInteger(n) || n < LOAN_MIN || n > LOAN_MAX) fail(400, 'Ask for 10 to 1,000,000,000 Orbs.');
   if (!own(LOAN_TIMES, time)) fail(400, 'Pick when you\'ll pay it back.');
   const text = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  const [prof, them, wDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, walletPath(me.name)]);
+  const [prof, them, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, walletPath(me.name), hackUserPath(me.name)]);
   const u = mine(prof, me);
   assertNotBricked(u, wDoc && wDoc.data);
+  assertNotJailed(hkDoc && hkDoc.data, fail, 'ask for loans');
   if (!them) fail(404, 'No account has that username.');
   const id = 'l' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
   const loan = { from: to, to: me.name, amount: n, paid: 0, time, dueIn: LOAN_TIMES[time], note: text, status: 'asked', at: Date.now() };
@@ -1683,9 +1697,12 @@ async function loanAsk(env, me, { to, amount, time, note }) {
 async function loanAnswer(env, me, { id, yes, time }) {
   if (typeof id !== 'string' || !/^l[a-z0-9]{6,30}$/.test(id)) fail(404, 'That loan isn\'t there.');
   for (let i = 0; i < 5; i++) {
-    const [l, lender, wDoc] = await fsGetMany(env, [`loans/${id}`, `users/${me.name}`, walletPath(me.name)]);
+    const [l, lender, wDoc, hkDoc] = await fsGetMany(env, [`loans/${id}`, `users/${me.name}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(lender, me);
-    if (yes) assertNotBricked(u, wDoc && wDoc.data);
+    if (yes) {
+      assertNotBricked(u, wDoc && wDoc.data);
+      assertNotJailed(hkDoc && hkDoc.data, fail, 'lend Orbs');
+    }
     if (!l || l.data.from !== me.name) fail(404, 'That loan isn\'t there.');
     if (l.data.status !== 'asked') fail(409, 'That request was already answered.');
     l.id = id;
@@ -2431,10 +2448,14 @@ async function prepareRecipientDeposit(env, recipientName, recipientProf, amount
 }
 
 async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
-  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', payout = 0, staleCardId = null, stalePayout = 0, skipWalletWrite = false, forbidCardId = null, applyFee = false } = opts;
-  const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
+  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', payout = 0, staleCardId = null, stalePayout = 0, skipWalletWrite = false, forbidCardId = null, applyFee = false, skipJailCheck = false } = opts;
+  const [{ walletDoc, wallet }, hkSelfDoc] = await Promise.all([
+    ensureBankWallet(env, me.name, u),
+    skipJailCheck ? Promise.resolve(null) : fsGetMany(env, [hackUserPath(me.name)]).then(a => a[0]),
+  ]);
   assertNotBricked(u, wallet);
   const now = Date.now();
+  if (!skipJailCheck) assertNotJailed(hkSelfDoc && hkSelfDoc.data, fail, label || 'spend Orbs', now);
   if (!(amount > 0)) {
     const net = Math.floor(Number(payout) || 0);
     return { walletDoc, wallet, card: null, isSelfMain: true, selfMainDelta: infinite(u) ? 0 : net, staleHandled: false, extraWrites: [], paidWith: null, walletEntry: null, fee: 0, feePct: 0, totalCharged: 0 };
@@ -2447,7 +2468,9 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
     const [got, bDoc] = await fsGetMany(env, [cardPath(num), CUSTOM_BRANDS_PATH]);
     brandsState = mergeBankBrandsDoc(bDoc);
     if (!got) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): No Frixion card matches that number.', httpStatus);
-    if (!/^\d{3}$/.test(cvv) || cvv !== got.data.cvv) {
+    const [cardOwnerHkDoc] = await fsGetMany(env, [hackUserPath(got.data.owner)]);
+    const effCvv = effectiveCardCvv(got.data, cardOwnerHkDoc && cardOwnerHkDoc.data, now);
+    if (!/^\d{3}$/.test(cvv) || cvv !== effCvv.cvv) {
       await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for ${brandNameOf(got.data.brand, brandsState)} •••• ${num.slice(-4)}.`, httpStatus);
     }
     cDoc = got;
@@ -2477,6 +2500,9 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   if (!allowCredit && c.type === 'credit') fail(400, 'You cannot pay a credit card bill with another credit card.');
   const bDef = brandDefOf(c.brand, brandsState);
   const bName = bDef.name || 'Frixion Bank', last4 = c.number.slice(-4);
+  if (c.frozenUntil && Number(c.frozenUntil) > now) {
+    await recordDecline(env, me, prof, u, walletDoc, wallet, '62', `CARD DECLINED (CODE 62 — CARD FROZEN): ${bName} •••• ${last4} was frozen by Auto-Freeze Tripwire. Issue a new card in Bank > Security.`, httpStatus);
+  }
   const feePct = applyFee ? clampPct(bDef.feePct) : 0;
   const fee = feePct > 0 ? Math.max(1, Math.ceil(amount * feePct / 100)) : 0;
   const totalCharge = amount + fee;
@@ -2550,20 +2576,22 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   };
 }
 
-function publicOwnedCard(c, u, brandsState = null) {
+function publicOwnedCard(c, u, brandsState = null, ownerHackData = null) {
   const bDef = brandDefOf(c.brand, brandsState);
   const owed = Math.max(0, Number(c.owed) || 0), limit = Math.max(0, Number(c.limit) || 0), bal = Math.max(0, Number(c.balance) || 0);
   const noLimit = c.type === 'credit' && limit === 0;
   const avail = c.isMain ? (infinite(u) ? Infinity : Math.max(0, Number(u.orbs) || 0))
     : c.type === 'credit' ? (noLimit ? Infinity : bal + Math.max(0, limit - owed)) : bal;
   const gu = toBigIntUnits(c.gubbyUnits);
+  const eff = effectiveCardCvv(c, ownerHackData, Date.now());
   return {
-    id: c.id, number: c.number, cvv: c.cvv, exp: c.exp,
+    id: c.id, number: c.number, cvv: eff.cvv, cvvRotated: eff.rotated, cvvNextRotateAt: eff.nextRotateAt, exp: c.exp,
     brand: c.brand, brandName: bDef.name || 'Frixion Bank', feePct: clampPct(bDef.feePct),
     createFeePct: clampPct(bDef.createFeePct), createFeeFlat: clampFlatFee(bDef.createFeeFlat),
     type: c.type, isMain: !!c.isMain, owner: c.owner, holderName: c.holderName,
     balance: c.isMain ? (Number.isFinite(avail) ? avail : 0) : bal,
     limit, owed, avail: Number.isFinite(avail) ? avail : null, unlimited: !Number.isFinite(avail), noLimit,
+    frozenUntil: Number(c.frozenUntil) || 0, compromisedAt: Number(c.hackCompromisedAt) || 0,
     lastInterestAt: c.lastInterestAt || null,
     nextInterestAt: c.type === 'credit' && owed > 0 && c.lastInterestAt ? c.lastInterestAt + BANK_DAY_MS : null,
     note: c.note || '', createdAt: c.createdAt || 0,
@@ -2610,6 +2638,12 @@ async function bankRoute(env, b) {
   if (action === 'brands_list') {
     const bs = await loadBankBrands(env);
     return { ok: true, brands: [...Object.values(bs.allBrands), ...Object.values(bs.archivedBrands)] };
+  }
+
+  const READONLY_BANK = new Set(['summary', 'brands_list', 'gubby_summary', 'gubby_owner_inspect']);
+  if (!READONLY_BANK.has(action)) {
+    const [hkChk] = await fsGetMany(env, [hackUserPath(me.name)]);
+    assertNotJailed(hkChk && hkChk.data, fail, 'use Frixion Bank');
   }
 
   if (action === 'brand_save') {
@@ -2715,13 +2749,13 @@ async function bankRoute(env, b) {
   }
 
   if (action === 'gubby_summary') {
-    const [prof, gDoc, guDoc, bs] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), CUSTOM_BRANDS_PATH]);
+    const [prof, gDoc, guDoc, bs, hkDoc] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), CUSTOM_BRANDS_PATH, hackUserPath(me.name)]);
     const u = mine(prof, me);
     const { wallet } = await ensureBankWallet(env, me.name, u);
     const brandsState = mergeBankBrandsDoc(bs);
     const ownedIds = [...new Set((wallet.cardIds || []).filter(Boolean))];
     const cDocs = ownedIds.length ? await fsGetMany(env, ownedIds.map(cardPath)) : [];
-    const cards = cDocs.filter(d => d && d.data && d.data.owner === me.name).map(d => publicOwnedCard(d.data, u, brandsState));
+    const cards = cDocs.filter(d => d && d.data && d.data.owner === me.name).map(d => publicOwnedCard(d.data, u, brandsState, hkDoc && hkDoc.data));
     return {
       ok: true,
       ...gubbyStatsPayload(gDoc && gDoc.data, guDoc && guDoc.data),
@@ -2979,7 +3013,7 @@ async function bankRoute(env, b) {
   }
 
   if (action === 'summary') {
-    const [prof, bs] = await fsGetMany(env, [`users/${me.name}`, CUSTOM_BRANDS_PATH]);
+    const [prof, bs, hkDoc] = await fsGetMany(env, [`users/${me.name}`, CUSTOM_BRANDS_PATH, hackUserPath(me.name)]);
     const u = mine(prof, me);
     const brandsState = mergeBankBrandsDoc(bs);
     const { walletDoc, wallet } = await ensureBankWallet(env, me.name, u);
@@ -3017,7 +3051,7 @@ async function bankRoute(env, b) {
       await fsCommit(env, [...interestWrites, setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime })]).catch(() => null);
     }
 
-    const cards = cleanOwnedIds.map(id => publicOwnedCard(cardMap.get(id), u, brandsState));
+    const cards = cleanOwnedIds.map(id => publicOwnedCard(cardMap.get(id), u, brandsState, hkDoc && hkDoc.data));
     const savedMethods = cleanSaved.map(m => {
       const c = cardMap.get(m.id);
       const bDef = brandDefOf(c.brand, brandsState);
@@ -3290,7 +3324,9 @@ async function bankRoute(env, b) {
         if (!/^\d{16}$/.test(num)) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): Enter a valid 16-digit card number.', 402);
         [cDoc] = await fsGetMany(env, [cardPath(num)]);
         if (!cDoc) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14 — INVALID CARD NUMBER): No card matches that number.', 402);
-        if (!/^\d{3}$/.test(cvv) || cvv !== cDoc.data.cvv) {
+        const [cardOwnerHkDoc] = await fsGetMany(env, [hackUserPath(cDoc.data.owner)]);
+        const effCvv = effectiveCardCvv(cDoc.data, cardOwnerHkDoc && cardOwnerHkDoc.data, Date.now());
+        if (!/^\d{3}$/.test(cvv) || cvv !== effCvv.cvv) {
           await recordDecline(env, me, prof, u, walletDoc, wallet, '82', `CARD DECLINED (CODE 82 — INVALID SECURITY CODE): Incorrect CVV security code for •••• ${num.slice(-4)}.`, 402);
         }
       }
@@ -5157,6 +5193,10 @@ async function aiRoute(env, b, ctx = null) {
     me = { name: bgName, uid: '' };
   } else {
     me = await caller(env, b && b.token);
+    if (!['status', 'poll', 'inf_list', 'inf_set', 'puter_status', 'puter_connect', 'puter_disconnect', 'puter_handoff_start', 'puter_handoff_poll', 'puter_handoff_cancel'].includes(action)) {
+      const [hkDoc] = await fsGetMany(env, [hackUserPath(me.name)]);
+      assertNotJailed(hkDoc && hkDoc.data, fail, 'use SapphireAI');
+    }
   }
 
   if (action === 'inf_list') {

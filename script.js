@@ -1268,6 +1268,7 @@ function dimHexTo(hex, maxY) {
 // preference is active — Shop themes are a separate, independent layer,
 // so switching back to "no theme" here just falls back to that untouched.
 function applyShopTheme(themeId) {
+  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) themeId = null;
   const body = document.body;
   // These overrides live on <body> itself, not <html> — they used to be
   // on <html>, which seemed right ("inline style beats a class
@@ -1710,7 +1711,7 @@ const SHOP_CATEGORY_DEFS = {
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
 };
 const PREMIUM_DURATION_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
-function isPremium(p) { return !!(p && p.premiumUntil && p.premiumUntil > Date.now()); }
+function isPremium(p) { if (p && p === myProfile && typeof window.isJailedClient === 'function' && window.isJailedClient()) return false; return !!(p && p.premiumUntil && p.premiumUntil > Date.now()); }
 function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
 // ============================================================
@@ -1738,6 +1739,15 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
+    notes: [
+      'Black Market & Hacker Consoles: Discover the quiet ? corner in Settings > Privacy to unlock the movable, corner-resizable Black Market and 3 distinct Hacker Consoles — Tier 1 Greedy Noobz Hacks (125K daily cap), Tier 2 Card Overrider Plus+ (500K / 12h with configurable clock & timezone), and Tier 3 OV3RC0NTROL Console (unlimited, Untraceable toggle) — with 2FA timing security, CAPTCHA, byte cracking, card lockouts, and 1–5 account Orb laundering.',
+      'FBI, AI Judge Court & Solitary Jail: Getting caught by FBI heat, decoy traps, or citizen snitches brings you before an AI Judge. Convictions place you in white-theme Solitary Confinement (real-life days scaled by the haul) with limited DM texts and disabled Games, Codes, Shop, Casino, Servers, Bank & Premium — get bailed out with clean Orbs (or by a friend on your profile), or click the barred cell window in any DM 1,000 + 1 times to break out as a Wanted Criminal (1–5★ bounties).',
+      'Profile Visibility Controls: Set your profile to Open, Whitelist, or Blacklist with Friends, DMs, Servers, and custom user controls in Settings > Privacy — with a 1% chance blocked visitors still sneak through.',
+      'Frixion Bank Security & Fraud Refunds: Added a Security tab in Bank with Dynamic CVV Rotator, Honeypot Decoy Cards, Hardware 2FA Key, Auto-Freeze Tripwire, FBI Fraud Insurance Plus+ (raises bank refund cap from 250K to 750K on Credit & Debit cards and waives card replacement fees), VPN Masking Ping tracker, and one-click Card Replacement.',
+      'Bug Fixes & Easter Eggs: Fixed /purge speed and cleanup in large chats, prevented DM send errors when switching chats right after hitting Send, added Black Market to Quick Open once found, and added 4 new easter eggs (121 total).',
+    ],
+  },
   { v: '4.82', date: '2026-12-06', title: 'GubbyCoin, Card Taxes, Custom Bank Cards, Plugins & Easter Eggs BOT',
     notes: [
       'GubbyCoin (Gubbys): Added a GubbyCoin tab inside Frixion Bank (1 Gubby = $653,353.053). Hold MINE for 0.0000000000306113 Gubbys (0.002 cents) per second from a shared 9,000,000 cap, store Gubbys on cards, give Gubbys to other users, and Owner-only Give / Give (No Limit) controls in the Owner Panel.',
@@ -4339,6 +4349,9 @@ if ($('privacy-garden-toggle')) $('privacy-garden-toggle').onchange = async (e) 
   }
   catch (err) { e.target.checked = !e.target.checked; toast('Could not save that.', 'error'); }
 };
+if ($('privacy-secret-btn')) $('privacy-secret-btn').onclick = () => {
+  if (typeof window.openBlackMarketWindow === 'function') window.openBlackMarketWindow();
+};
 if ($('dnd-toggle')) $('dnd-toggle').onchange = async (e) => {
   const on = e.target.checked;
   try {
@@ -6133,6 +6146,7 @@ function initAppForUser() {
   }, 400);
   if (!OVERLAY_WINDOW) {
     setTimeout(() => { if (myUid === bootUid && typeof bankSyncOnLogin === 'function') bankSyncOnLogin(); }, 350);
+    setTimeout(() => { if (myUid === bootUid && typeof window.hackInitForUser === 'function') window.hackInitForUser(); }, 250);
     setTimeout(() => { if (myUid === bootUid) ensureEggsLoaded(); }, 1000);
     setTimeout(() => { if (myUid === bootUid) subscribeBookmarks(); }, 1200);
   }
@@ -6152,6 +6166,7 @@ function initAppForUser() {
 
 let systemThemeListenerAdded = false;
 function applyTheme(themeKey) {
+  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) themeKey = 'light';
   const key = THEMES.some(theme => theme.key === themeKey) ? themeKey : 'dark';
   document.body.classList.remove('theme-light', 'theme-ash', 'theme-onyx');
   document.body.dataset.theme = key;
@@ -6770,6 +6785,7 @@ function showHomeView() {
   setMobilePane('list');
   if (typeof ssSyncServerWatch === 'function') ssSyncServerWatch(null);
   renderDMRows();
+  if (typeof window.hackRenderChatHooks === 'function') window.hackRenderChatHooks();
 }
 
 function clearHomeNavActive() {
@@ -6787,6 +6803,10 @@ document.querySelectorAll('.home-nav-item[data-home-view]').forEach(item => {
 });
 
 function openHomeMainView(which) {
+  if (which !== 'friends' && typeof window.jailGuardNav === 'function') {
+    const labels = { quests: 'play Games', codes: 'open Codes', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
+    if (!window.jailGuardNav(labels[which] || 'open that')) return;
+  }
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
   currentDMId = null; currentDMOtherUid = null; currentGroupDMId = null;
   if (unsub.messages) { unsub.messages(); unsub.messages = null; }
@@ -6810,6 +6830,7 @@ function openHomeMainView(which) {
   setMobilePane('chat');
   if (typeof ssSyncServerWatch === 'function') ssSyncServerWatch(null);
   renderDMRows();
+  if (typeof window.hackRenderChatHooks === 'function') window.hackRenderChatHooks();
 }
 
 // Tracks the last message timestamp we've already pinged for, per DM/group
@@ -7905,6 +7926,7 @@ async function selectDM(id, otherUid) {
   if (typeof ssSyncServerWatch === 'function') ssSyncServerWatch(null);
   renderDMRows();
   showChat();
+  if (typeof window.hackRenderChatHooks === 'function') window.hackRenderChatHooks();
   setMobilePane('chat');
   const dmColl = db.collection('dms').doc(id).collection('messages');
   if (!chatMsgCache.has(dmColl.path)) scheduleMsgLoading();
@@ -7952,6 +7974,7 @@ async function selectGroupDM(id) {
   if (typeof ssSyncServerWatch === 'function') ssSyncServerWatch(null);
   renderDMRows();
   showChat();
+  if (typeof window.hackRenderChatHooks === 'function') window.hackRenderChatHooks();
   setMobilePane('chat');
   const gColl = db.collection('groupDMs').doc(id).collection('messages');
   if (!chatMsgCache.has(gColl.path)) scheduleMsgLoading();
@@ -8382,6 +8405,11 @@ async function openProfileModal(username) {
   $('profile-modal').dataset.user = username;   // (whose profile this is, for answers that come back later: loans)
   const isSelf = username === myUid;
   const isBot = !!BOT_PROFILES[username];
+  let hackProfInfo = null;
+  if (!isSelf && !isBot && typeof window.hackCheckProfileOpen === 'function') {
+    hackProfInfo = await window.hackCheckProfileOpen(username);
+    if (!hackProfInfo || hackProfInfo.allowed === false) return;
+  }
   let p;
   if (isBot) {
     p = BOT_PROFILES[username];
@@ -8526,6 +8554,10 @@ async function openProfileModal(username) {
       const noteSnap = await db.collection('users').doc(username).collection('privateNotes').doc(myUid).get();
       $('profile-note-input').value = noteSnap.exists ? (noteSnap.data().text || '') : '';
     } catch (e) {}
+  }
+  if (typeof window.hackDecorateProfileModal === 'function') {
+    const hs = isSelf && typeof window.hackState === 'function' ? window.hackState() : null;
+    window.hackDecorateProfileModal(username, isSelf ? (hs ? { wanted: hs.wanted, jailed: hs.jail, canSnitch: false } : null) : (isBot ? null : hackProfInfo));
   }
   openModal('profile-modal');
   if (effect && effect.fx && $('profile-modal').dataset.user === username) profileFxStart(effect);
@@ -9369,6 +9401,7 @@ function renderBlockedBar(username) {
 // SERVER VIEW
 // ============================================================
 async function selectServer(server) {
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('open Servers')) return;
   currentServerId = server.id;
   currentServerData = server;
   currentDMId = null; currentDMOtherUid = null; currentGroupDMId = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
@@ -12650,6 +12683,7 @@ async function renderMessages(rawMsgs) {
       }
     });
   }
+  if (typeof window.hackRenderChatHooks === 'function') window.hackRenderChatHooks();
 }
 
 // ---------- reaction popover (full emoji picker: standard + custom) ----------
@@ -13087,9 +13121,24 @@ async function addChannelMessage(sid, cid, ch, payload) {
   await batch.commit();
   return ref;
 }
-async function sendToCurrentConversation(payload) {
+function snapshotCurrentTarget() {
+  const view = currentView;
+  const dmId = currentDMId;
+  const gdmId = currentGroupDMId;
+  const sid = currentServerId;
+  const cid = currentChannelId;
+  const chObj = view === 'channel' ? currentChannelObj() : null;
+  const tid = currentThreadId;
+  const tData = currentThreadData;
+  const coll = msgCollectionRef();
+  return { view, dmId, gdmId, sid, cid, chObj, tid, tData, coll, collPath: coll ? coll.path : null };
+}
+
+async function sendToCurrentConversation(payload, targetOverride = null) {
+  const tgt = targetOverride || snapshotCurrentTarget();
+  const { view, dmId, gdmId, sid, cid, chObj, tid, tData } = tgt;
   if (isSiteMuted()) throw new Error(siteMuteText());
-  if (currentView === 'channel' && currentServerData) {
+  if (view === 'channel' && (currentServerId !== sid || currentServerData) && currentServerData && currentServerId === sid) {
     if (isTimedOutHere()) throw new Error(`You are timed out for ${timeoutLeftText(timeoutUntil(currentServerData, myUid))}.`);
     if (!canHere('sendMessages')) throw new Error('You do not have permission to send messages in this channel.');
     if (payload.sticker && !canHere('useExternalStickers')) throw new Error('You cannot use stickers in this channel.');
@@ -13098,44 +13147,48 @@ async function sendToCurrentConversation(payload) {
     if (payload.poll && !canHere('createPolls')) throw new Error('You do not have permission to create polls in this channel.');
   }
   let ref;
-  if (currentView === 'channel' && currentThreadId) {
-    if (!canHere('sendMessagesInThreads')) throw new Error('You do not have permission to send messages in threads here.');
-    const tid = currentThreadId, priv = !!(currentThreadData && currentThreadData.private);
-    const starter = !priv && currentThreadData && currentThreadData.starterId;   // (a private thread shows nothing on it)
+  if (view === 'channel' && tid) {
+    if (!sid || !cid) throw new Error('No conversation selected.');
+    if (currentServerId === sid && !canHere('sendMessagesInThreads')) throw new Error('You do not have permission to send messages in threads here.');
+    const priv = !!(tData && tData.private);
+    const starter = !priv && tData && tData.starterId;   // (a private thread shows nothing on it)
     // In a private thread, mentioning someone from the server adds them to it first, like Discord (v4.69)
-    if (priv && payload.text) {
-      const inServer = new Set((currentServerData && currentServerData.members) || []), inIt = new Set(currentThreadData.members || []);
+    if (priv && payload.text && currentServerId === sid && currentServerData) {
+      const inServer = new Set((currentServerData && currentServerData.members) || []), inIt = new Set(tData.members || []);
       const add = [...new Set([...payload.text.matchAll(/@([A-Za-z0-9_]{1,40})/g)].map(x => x[1]))].filter(u => inServer.has(u) && !inIt.has(u)).slice(0, 20);
-      if (add.length) await threadRef(tid).update({ members: FieldValue.arrayUnion(...add) }).then(() => { currentThreadData.members = [...inIt, ...add]; }).catch(() => {});
+      if (add.length) await threadRef(tid).update({ members: FieldValue.arrayUnion(...add) }).then(() => { if (tData) tData.members = [...inIt, ...add]; }).catch(() => {});
     }
     ref = await threadRef(tid).collection('messages').add(payload);
     threadRef(tid).update({ lastMessageAt: FieldValue.serverTimestamp(), messageCount: FieldValue.increment(1) }).catch(() => {});
     // the message the thread started from shows how many replies it has
-    if (starter) channelRef(currentChannelId).collection('messages').doc(starter).update({ 'thread.count': FieldValue.increment(1) }).catch(() => {});
-    noteChannelMessage(currentServerId, currentChannelId, payload, ref, tid);
-    if (mayNotify(payload)) pushOut({ kind: 'ch', sid: currentServerId, cid: currentChannelId, tid, mid: ref.id });
+    if (starter) db.collection('servers').doc(sid).collection('channels').doc(cid).collection('messages').doc(starter).update({ 'thread.count': FieldValue.increment(1) }).catch(() => {});
+    noteChannelMessage(sid, cid, payload, ref, tid);
+    if (mayNotify(payload)) pushOut({ kind: 'ch', sid, cid, tid, mid: ref.id });
     db.collection('users').doc(myUid).update({ 'dailyStats.channelsMessaged': FieldValue.increment(1) }).catch(() => {});
-  } else if (currentView === 'channel') {
-    ref = await addChannelMessage(currentServerId, currentChannelId, currentChannelObj(), payload);
-    noteChannelMessage(currentServerId, currentChannelId, payload, ref, null);
-    if (mayNotify(payload)) pushOut({ kind: 'ch', sid: currentServerId, cid: currentChannelId, mid: ref.id });
-    bridgeOut(currentServerId, currentChannelId, ref, currentChannelObj());
+  } else if (view === 'channel') {
+    if (!sid || !cid) throw new Error('No conversation selected.');
+    ref = await addChannelMessage(sid, cid, chObj, payload);
+    noteChannelMessage(sid, cid, payload, ref, null);
+    if (mayNotify(payload)) pushOut({ kind: 'ch', sid, cid, mid: ref.id });
+    bridgeOut(sid, cid, ref, chObj);
     db.collection('users').doc(myUid).update({ 'dailyStats.channelsMessaged': FieldValue.increment(1) }).catch(() => {});
-  } else if (currentView === 'dm') {
-    ref = await db.collection('dms').doc(currentDMId).collection('messages').add(payload);
-    await db.collection('dms').doc(currentDMId).update({
+  } else if (view === 'dm') {
+    if (!dmId) throw new Error('No conversation selected.');
+    ref = await db.collection('dms').doc(dmId).collection('messages').add(payload);
+    await db.collection('dms').doc(dmId).update({
       updatedAt: FieldValue.serverTimestamp(),
       lastMessage: { text: previewForMessage(payload), username: myProfile.username, ...(payload.pingAnyway ? { pingAnyway: true } : {}) },
     });
-    pushOut({ kind: 'dm', id: currentDMId, mid: ref.id });
+    pushOut({ kind: 'dm', id: dmId, mid: ref.id });
     db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1) }).catch(() => {});
-  } else if (currentView === 'groupdm') {
-    ref = await db.collection('groupDMs').doc(currentGroupDMId).collection('messages').add(payload);
-    await db.collection('groupDMs').doc(currentGroupDMId).update({
+  } else if (view === 'groupdm') {
+    if (!gdmId) throw new Error('No conversation selected.');
+    ref = await db.collection('groupDMs').doc(gdmId).collection('messages').add(payload);
+    await db.collection('groupDMs').doc(gdmId).update({
       updatedAt: FieldValue.serverTimestamp(),
       lastMessage: { text: previewForMessage(payload), username: myProfile.username, ...(payload.pingAnyway ? { pingAnyway: true } : {}) },
     });
-    pushOut({ kind: 'gdm', id: currentGroupDMId, mid: ref.id });
+    pushOut({ kind: 'gdm', id: gdmId, mid: ref.id });
     db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1) }).catch(() => {});
   } else {
     throw new Error('No conversation selected.');
@@ -13150,15 +13203,16 @@ async function sendToCurrentConversation(payload) {
 // Posts a message on behalf of a bot (e.g. Sapphire). Deliberately doesn't
 // reuse sendToCurrentConversation — that function always credits myUid's
 // own stats/quests, which shouldn't happen for something the bot sent.
-async function postBotMessage(payload) {
-  const coll = msgCollectionRef();
+async function postBotMessage(payload, targetOverride = null) {
+  const tgt = targetOverride || snapshotCurrentTarget();
+  const { view, dmId, gdmId, coll } = tgt;
   if (!coll) return;
   await coll.add(payload);
   const preview = { text: previewForMessage(payload), username: payload.username };
-  if (currentView === 'dm') {
-    await db.collection('dms').doc(currentDMId).update({ updatedAt: FieldValue.serverTimestamp(), lastMessage: preview });
-  } else if (currentView === 'groupdm') {
-    await db.collection('groupDMs').doc(currentGroupDMId).update({ updatedAt: FieldValue.serverTimestamp(), lastMessage: preview });
+  if (view === 'dm' && dmId) {
+    await db.collection('dms').doc(dmId).update({ updatedAt: FieldValue.serverTimestamp(), lastMessage: preview });
+  } else if (view === 'groupdm' && gdmId) {
+    await db.collection('groupDMs').doc(gdmId).update({ updatedAt: FieldValue.serverTimestamp(), lastMessage: preview });
   }
 }
 
@@ -13322,38 +13376,79 @@ async function runSfmodeCommand(arg) {
 }
 
 const SAPPHIRE_PURGE_MAX = 1000; // safety ceiling when an explicit count is given
-const SAPPHIRE_PURGE_BATCH_SIZE = 450; // stay safely under Firestore's 500-op batch cap
+const SAPPHIRE_PURGE_PAGE_SIZE = 150;
+const SAPPHIRE_PURGE_BATCH_SIZE = 75; // smaller batches avoid Supabase statement timeouts
 async function runPurgeCommand(rawCountText) {
   if (!sapphireReady('purge')) return;
-  if (currentView !== 'channel' && currentView !== 'dm' && currentView !== 'groupdm') { toast('Pick a conversation first.'); return; }
+  const tgt = snapshotCurrentTarget();
+  if ((tgt.view !== 'channel' && tgt.view !== 'dm' && tgt.view !== 'groupdm') || !tgt.coll) {
+    toast('Pick a conversation first.');
+    return;
+  }
   const parsed = parseInt(rawCountText, 10);
-  const n = Number.isFinite(parsed) && parsed > 0 ? Math.min(SAPPHIRE_PURGE_MAX, parsed) : null; // no count → delete everything
-  const coll = msgCollectionRef();
-  if (!coll) return;
+  const n = Number.isFinite(parsed) && parsed > 0 ? Math.min(SAPPHIRE_PURGE_MAX, parsed) : null;
+  const coll = tgt.coll;
+  const collPath = tgt.collPath;
+  const deletedIds = new Set();
+  let totalDeleted = 0;
+
   try {
-    // No count given: /purge wipes the whole conversation, bot messages
-    // included. The command echo below is posted *after* this deletion pass
-    // so it survives this run, but since the next /purge deletes everything
-    // (not just a bounded window), that echo — and this run's confirmation
-    // card — get swept up automatically next time, instead of piling up.
-    const query = n ? coll.orderBy('createdAt', 'desc').limit(n) : coll;
-    const snap = await query.get();
-    const docs = snap.docs;
-    for (let i = 0; i < docs.length; i += SAPPHIRE_PURGE_BATCH_SIZE) {
-      const batch = db.batch();
-      docs.slice(i, i + SAPPHIRE_PURGE_BATCH_SIZE).forEach(d => batch.delete(d.ref));
-      await batch.commit();
+    const deleteDocsPaged = async (useOrder, maxDocs) => {
+      let rem = maxDocs == null ? Infinity : maxDocs;
+      for (let guard = 0; guard < 50 && rem > 0; guard++) {
+        const take = Math.min(SAPPHIRE_PURGE_PAGE_SIZE, rem);
+        const q = useOrder ? coll.orderBy('createdAt', 'desc').limit(take) : coll.limit(take);
+        const snap = await q.get();
+        const docs = snap.docs;
+        if (!docs.length) break;
+        for (let i = 0; i < docs.length; i += SAPPHIRE_PURGE_BATCH_SIZE) {
+          const slice = docs.slice(i, i + SAPPHIRE_PURGE_BATCH_SIZE);
+          const batch = db.batch();
+          slice.forEach(d => {
+            deletedIds.add(d.id);
+            batch.delete(d.ref);
+          });
+          await batch.commit();
+        }
+        totalDeleted += docs.length;
+        if (rem !== Infinity) rem -= docs.length;
+        if (docs.length < take) break;
+      }
+    };
+
+    if (n != null) {
+      await deleteDocsPaged(true, n);
+    } else {
+      await deleteDocsPaged(true, null);
+      // Clean up any legacy or bot documents that lack a createdAt field
+      await deleteDocsPaged(false, null);
     }
+
+    if (collPath && typeof chatMsgCache !== 'undefined') chatMsgCache.delete(collPath);
+    if (msgListen && msgListen.path === collPath) {
+      msgOlder = msgOlder.filter(m => m && !deletedIds.has(m.id));
+      msgLive = msgLive.filter(m => m && !deletedIds.has(m.id));
+      lastRawMessages = lastRawMessages.filter(m => m && !deletedIds.has(m.id));
+      if (n == null) {
+        msgOlder = [];
+        msgLive = [];
+        lastRawMessages = [];
+        msgPrefetchedOlder = null;
+        msgHasMoreOlder = false;
+      }
+      renderMessages(msgLive);
+    }
+
     const purgeText = rawCountText ? `/purge ${rawCountText}` : '/purge';
     const echoRef = await sendToCurrentConversation({
       text: purgeText,
       uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
-    });
+    }, tgt);
     await postBotMessage({
       uid: SAPPHIRE_BOT_UID, username: SAPPHIRE_BOT_PROFILE.username, createdAt: FieldValue.serverTimestamp(),
-      purgeResult: { count: docs.length },
+      purgeResult: { count: totalDeleted },
       replyTo: echoRef ? { id: echoRef.id, uid: myUid, username: myProfile.username, text: purgeText } : null,
-    });
+    }, tgt);
   } catch (e) { toast(e.message || 'Could not purge messages.', 'error'); }
 }
 
@@ -13459,6 +13554,10 @@ function formatPingCooldown(ms) {
 async function sendMessage() {
   const input = $('composer-input');
   if ((currentView === 'dm' || currentView === 'groupdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
+  if (currentView === 'channel' && typeof window.isJailedClient === 'function' && window.isJailedClient()) {
+    if (typeof window.jailGuardNav === 'function') window.jailGuardNav('chat in Servers');
+    return;
+  }
   const sendChannel = currentView === 'channel' ? currentChannelObj() : null;
   if (sendChannel && currentServerData && !hasChannelPerm(sendChannel, currentServerData, myUid, 'sendMessages')) {
     toast('You do not have permission to send messages in this channel.');
@@ -13612,6 +13711,10 @@ async function sendMessage() {
       postEphemeral('**AutoMod:** ' + amRes.reason);
       return;
     }
+  }
+  if ((currentView === 'dm' || currentView === 'groupdm') && typeof window.isJailedClient === 'function' && window.isJailedClient() && typeof window.hackBeforeSendDm === 'function') {
+    const ok = await window.hackBeforeSendDm();
+    if (!ok) return;
   }
   if (sendChannel && sendChannel.slowmode) { lastChannelSendAt[sendChannel.id] = Date.now(); renderSlowmodeIndicator(); }
   input.value = '';
@@ -16878,6 +16981,8 @@ function populateSettings() {
 
   $('orb-balance-amt').textContent = orbsLabel(myProfile);
   if (typeof renderPaymentSettings === 'function') renderPaymentSettings();
+  if (typeof window.renderPrivacyVisSection === 'function') window.renderPrivacyVisSection();
+  if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus();
   $('premium-action-area').innerHTML = buildPremiumActionHTML();
   wirePremiumActionButtons('premium-action-area');
 
@@ -24758,6 +24863,7 @@ function openGame(id) {
   const game = GAME_TILES.find(g => g.id === id);
   if (!game || !myUid) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   ensureGameWindow();
   gameBotSet(false);
   GAME_CLEANUPS().forEach(fn => fn());
@@ -25766,6 +25872,7 @@ function mountGameHubs() {
       const feature = e.target.closest('.fg-feature');
       if (feature) {
         if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
         if (feature.dataset.sac) openSac(); else openOcrng();
         return;
       }
@@ -25987,6 +26094,11 @@ const EGGS = [
   { id: 'venioneye', t: 'e', name: 'Venion Eye', how: 'Enable the Venion plugin in Settings > App > Plugins.', hint: 'Enable your first plugin under Settings > App.' },
   { id: 'gubbyminer', t: 'e', name: 'Pixel Miner', how: 'Hold MINE in Frixion Bank > GubbyCoin to mine your first Gubbys.', hint: 'Hold MINE inside Frixion Bank > GubbyCoin.' },
   { id: 'taxseason', t: 'm', name: 'Tax Season', how: 'Buy a Shop item or banner with a card that charges purchase tax.', hint: 'Cards charge tax on Shop purchases now.' },
+  // v4.83 (Hacker Consoles, FBI Court & Jail, Bank Security)
+  { id: 'blackmarket', t: 'e', name: 'Under the Counter', how: 'Find the hidden ? button in Settings > Privacy to open the Black Market.', hint: 'Check the quiet corner of Settings > Privacy.' },
+  { id: 'jailbreak', t: 'h', name: 'Shawshank Redemption', how: 'Break the barred cell window in Solitary Confinement (1,000 clicks + 1) to escape.', hint: 'If the FBI puts you in solitary, inspect the barred window in any DM.' },
+  { id: 'peekaboo', t: 'v', name: 'Peekaboo!', how: 'Hit the 1% bypass chance when opening a profile that blacklisted you.', hint: 'Even a blacklisted profile has a tiny crack in the door.' },
+  { id: 'vpntrace', t: 'm', name: 'Digital Breadcrumbs', how: 'Activate a VPN Masking Ping in Bank > Security after being hacked.', hint: 'Trace an attacker trail in Frixion Bank > Security.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -26280,6 +26392,10 @@ function eggEffect(id, first) {
     case 'venioneye': eggToast('Venion Eye', 'Nothing really disappears now.'); return;
     case 'gubbyminer': eggToast('Pixel Miner', '+0.0000000000306113 Gubbys mined.'); return;
     case 'taxseason': eggToast('Tax Season', 'Card processing fee collected.'); return;
+    case 'blackmarket': eggToast('Under the Counter', 'Welcome to the Black Market.'); return;
+    case 'jailbreak': eggToast('Shawshank Redemption', 'Bars snapped. Stay sharp out there.'); return;
+    case 'peekaboo': eggToast('Peekaboo!', '1% chance bypassed their profile filter.'); return;
+    case 'vpntrace': eggToast('Digital Breadcrumbs', 'Ping locked onto the attacker trail.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -26414,6 +26530,7 @@ const EGG_GROUPS = [
   ['Frixion Bank (v4.80)', ['plastic', 'giftcard', 'bankrupt']],
   ['SapphireAI (v4.81)', ['sapphirehi', 'sapphirelore', 'sapphirechats']],
   ['Plugins, Card Taxes & GubbyCoin (v4.82)', ['venioneye', 'gubbyminer', 'taxseason']],
+  ['Hacker Consoles, FBI & Security (v4.83)', ['blackmarket', 'jailbreak', 'peekaboo', 'vpntrace']],
   ['Last', ['lastegg']],
 ];
 let eggBotRunning = false;
@@ -26451,6 +26568,8 @@ const EGG_BOT_DIRECT_IMPOSSIBLE = new Set([
   'typingclick', 'secretclub', 'firsttrade', 'ontime', 'sixseven', 'equilibrium',
   'bigbet', 'glassphone', 'watchparty', 'midnightevent', 'passiton', 'cleandms',
   'bankrupt', 'tricked', 'mazehalf', 'samegarden', 'gardentour',
+  // Solitary jail escape / 1% profile bypass / post-hack counter-intel
+  'jailbreak', 'peekaboo', 'vpntrace',
 ]);
 
 async function runEggObtainBot(id) {
@@ -26841,6 +26960,14 @@ async function runEggObtainBot(id) {
         mBtn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
       }
       await waitForEgg(id, 4500);
+    } else if (id === 'blackmarket') {
+      setHud('Finding the Black Market in Settings > Privacy…');
+      switchSettingsPane('pane-privacy');
+      await sleep(70);
+      cleanups.push(() => { const w = $('hack-win'); if (w) w.classList.add('hidden'); });
+      const btn = $('privacy-secret-btn');
+      if (btn) btn.click();
+      await waitForEgg(id, 4000);
     } else if (id === 'venioneye') {
       setHud('Enabling Venion plugin…');
       const wasOn = isPluginEnabled('venion');
@@ -27020,10 +27147,11 @@ const QO_KINDS = [
   { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'applications', label: 'Applications' }, { k: 'sapphireai', label: 'SapphireAI' },
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
   { k: 'server', label: 'A server', pick: true }, { k: 'game', label: 'A game', pick: true },
+  { k: 'blackmarket', label: 'Black Market', secret: true },
   { k: 'panel', label: 'My staff panel', staff: true },   // Admin, Co-Owner or Owner Panel (v4.64), staff only
 ];
-// the kinds this person can pick (the staff panel only for staff)
-const qoKinds = () => QO_KINDS.filter(q => !q.staff || isAdmin || isOwner);
+// the kinds this person can pick (the staff panel only for staff; Black Market once discovered)
+const qoKinds = () => QO_KINDS.filter(q => (!q.staff || isAdmin || isOwner) && (!q.secret || !!window.hackDiscoveredBlackMarket));
 let qoCapturing = false;
 function qoList() {
   const l = myProfile && Array.isArray(myProfile.quickOpen) ? myProfile.quickOpen : [];
@@ -27133,6 +27261,7 @@ function qoToggledShut(x) {
   let shut = false;
   if (x.t === 'settings' && !$('settings-modal').classList.contains('hidden')) { closeModal('settings-modal'); shut = true; }
   else if (x.t === 'sapphireai' && $('sapphire-ai-modal') && !$('sapphire-ai-modal').classList.contains('hidden')) { closeModal('sapphire-ai-modal'); shut = true; }
+  else if (x.t === 'blackmarket' && $('hack-win') && !$('hack-win').classList.contains('hidden')) { $('hack-win').classList.add('hidden'); shut = true; }
   else if (x.t === 'panel' && $('admin-panel-modal') && !$('admin-panel-modal').classList.contains('hidden')) { closeModal('admin-panel-modal'); shut = true; }
   else if (x.t === 'game' && x.id === 'ocrng' && (ocrngPending || document.getElementById('ocrng'))) {
     ocrngOpenGen++; ocrngPending = false;
@@ -27161,6 +27290,7 @@ function qoOpen(x) {
     return;
   }
   if (x.t === 'sapphireai') { if (typeof openSapphireAI === 'function') openSapphireAI(); else gone(); return; }
+  if (x.t === 'blackmarket') { if (typeof window.openBlackMarketWindow === 'function') window.openBlackMarketWindow(); else gone(); return; }
   if (x.t === 'panel') { if (isAdmin || isOwner) openAdminEntry(); else gone(); return; }
   if (['friends', 'shop', 'casino', 'bank', 'codes', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
   if (x.t === 'dm') {

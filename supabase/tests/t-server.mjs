@@ -143,32 +143,32 @@ x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, sid
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
-check('the new eggs are known to the server (117 in all since v4.82)', x.ok && x.total === 117, x);
+check('the new eggs are known to the server (121 in all since v4.83)', x.ok && x.total === 121, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });
-check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 117, x);
+check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 121, x);
 const bhEggs = await Promise.all(['hawking', 'spaghetti', 'lostinspace'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 117) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
+check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 121) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
 const botEggs = await Promise.all(['autopilot', 'beepboop', 'arcadepro'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 117) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
+check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 121) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
 const oldSimon = await call('admin', 'egg', { token: nova, egg: 'simon15' });
 const newSimon = await call('admin', 'egg', { token: nova, egg: 'simon67' });
-check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 117, { oldSimon, newSimon });
+check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 121, { oldSimon, newSimon });
 const v474Eggs = await Promise.all(['liquiddash', 'pocketmaze', 'gdwave'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 117) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
+check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 121) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
 const v475Eggs = await Promise.all(['watchparty', 'screensaver', 'golive'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 117) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
+check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 121) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
 const v476Eggs = await Promise.all(['supernovae', 'coownerbot', 'cosmicwardrobe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 117) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
+check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 121) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
 const v477Eggs = await Promise.all(['centurion', 'savedforlater', 'passiton'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 117) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
+check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 121) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
 const v478Eggs = await Promise.all(['shoprush', 'cleandms', 'prismframe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 117) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
+check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 121) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
 const v479Eggs = await Promise.all(['lightspeed', 'timetravel', 'customping'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 117) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
+check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 121) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
 const v480Eggs = await Promise.all(['plastic', 'giftcard', 'bankrupt'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 117) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
+check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 121) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
 const v481Eggs = await Promise.all(['sapphirehi', 'sapphirelore', 'sapphirechats'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === 117) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
+check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === 121) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
 
 // v4.78: Great Shop Rush (4,200 deterministic items) server pricing + buy & buyAll
 x = await call('admin', 'buy', { token: nova, cat: 'themes', id: 'gsr_th_0001' });
@@ -1371,10 +1371,10 @@ check('Payment routing (Casino referral earnings): referral cut lands in referre
 
 section('v4.82: Card Taxes, Custom Card Brands, GubbyCoin (Gubbys) & New Eggs');
 
-// 1. v4.82 Easter Eggs (venioneye, gubbyminer, taxseason) -> total 117
+// 1. v4.82 Easter Eggs (venioneye, gubbyminer, taxseason) -> total 121
 const v482Eggs = await Promise.all(['venioneye', 'gubbyminer', 'taxseason'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.82: Venion Eye, Gubby Miner and Tax Season pay their tiers (100, 100, 250) out of 117 eggs',
-  v482Eggs.every(r => r.ok && r.total === 117) && v482Eggs.map(r => r.orbs).join() === '100,100,250', v482Eggs);
+check('v4.82: Venion Eye, Gubby Miner and Tax Season pay their tiers (100, 100, 250) out of 121 eggs',
+  v482Eggs.every(r => r.ok && r.total === 121) && v482Eggs.map(r => r.orbs).join() === '100,100,250', v482Eggs);
 
 // 2. Card purchase taxes + Custom Bank Card Brands (Co-Owner + Owner)
 const airTokV482 = await tokenOf('Air');
@@ -1522,5 +1522,239 @@ check('v4.82: cards store Gubbys, preserve on transfer, allow withdraw, refund t
   && (BigInt(airPostDel) - BigInt(airPreDel)) === 1000000000000000000n
   && peerGiveRes.ok && BigInt(airPostGive.balanceUnits) === BigInt(airPostDel) - 250000000000000000n,
   { toCardRes, airXferCard, fromCardRes, delGubbyCard, peerGiveRes, airPostGive });
+
+section('v4.83: Hacker Consoles, FBI Court & Jail, Bank Security & New Eggs');
+
+const hackCall = (tok, action, body = {}) => call('admin', 'hack', { token: tok, action, ...body });
+const solveCaptcha = res => {
+  if (res && res.captchaMath) return `${res.captchaMath.prefix}-${res.captchaMath.a + res.captchaMath.b}`;
+  const s = String(res?.captchaQuestion || res || '');
+  const m = s.match(/solve\s+(\d+)\s*\+\s*(\d+)\s+and\s+enter\s+([A-Z0-9-]+)-<sum>/i);
+  if (m) return `${m[3]}-${Number(m[1]) + Number(m[2])}`;
+  return s.trim();
+};
+
+// Setup fresh finite balances & real 120 obtainable egg IDs (strip comments!) for v4.83 suite
+const fsMod = await import('node:fs');
+const pathSrc = fsMod.readFileSync(fileURLToPath(new URL('../../functions/api/admin/[[path]].js', import.meta.url)), 'utf8');
+const eggsBlock = pathSrc.match(/const EGGS\s*=\s*\{([\s\S]*?)\n\};/)[1].replace(/\/\/[^\n]*/g, '');
+const allRealEggIds = [...new Set([...eggsBlock.matchAll(/([a-z0-9_]+)\s*:/g)].map(m => m[1]))].filter(id => id !== 'lastegg');
+const freshHackDoc = {
+  tiers: [], discovered: false, settings: {}, caps: {}, hotOrbs: 0, hotAt: 0,
+  lastTransferAt: 0, court: null, jail: null, wanted: { stars: 0, bounty: 0 },
+  profileVis: { mode: 'open', presets: {}, users: [] }, protections: {}, hackAlerts: [], cardLockouts: {},
+};
+await rpc('fx_commit', { writes: [
+  { path: 'users/Nova', updatePaths: [[['orbs'], 5000000], [['owner'], false], [['coowner'], false], [['op'], false], [['bankBricked'], false]] },
+  { path: 'users/Air', updatePaths: [[['orbs'], 500000], [['owner'], false], [['coowner'], false], [['op'], true], [['bankBricked'], false]] },
+  { path: 'users/Sumi', updatePaths: [[['orbs'], 2500000], [['owner'], false], [['coowner'], true], [['op'], false], [['bankBricked'], false]] },
+  { path: 'users/Tester', updatePaths: [[['orbs'], 2500000], [['owner'], true], [['coowner'], false], [['op'], false], [['bankBricked'], false]] },
+  { path: 'eggs/Air', set: { found: [] } },
+  { path: 'eggs/Nova', set: { found: [] } },
+  { path: 'eggs/Sumi', set: { found: allRealEggIds } },
+  { path: 'eggs/Tester', set: { found: allRealEggIds } },
+  { path: 'referralCodes/hack_user_Nova', set: freshHackDoc },
+  { path: 'referralCodes/hack_user_Air', set: freshHackDoc },
+  { path: 'referralCodes/hack_user_Sumi', set: freshHackDoc },
+  { path: 'referralCodes/hack_user_Tester', set: freshHackDoc },
+] });
+await Promise.all([setupMainPay(nova), setupMainPay(airTokV482), setupMainPay(sumiTokV482), setupMainPay(testerTokV482)]);
+
+// 1. Role entitlements + Egg-Gated Black Market Unlocks
+const [stTester, stSumi, stAir, stNova] = await Promise.all([
+  hackCall(testerTokV482, 'status'),
+  hackCall(sumiTokV482, 'status'),
+  hackCall(airTokV482, 'status'),
+  hackCall(nova, 'status'),
+]);
+const novaEgg0Deny = await hackCall(nova, 'buy_console', { tier: 1 });
+await put('eggs/Nova', { found: allRealEggIds.slice(0, 25) });
+const novaT1Ok = await hackCall(nova, 'buy_console', { tier: 1 });
+const novaT2EggDeny = await hackCall(nova, 'buy_console', { tier: 2 });
+await put('eggs/Nova', { found: allRealEggIds.slice(0, 50) });
+const novaT2Ok = await hackCall(nova, 'buy_console', { tier: 2 });
+const novaT3EggDeny = await hackCall(nova, 'buy_console', { tier: 3 });
+await put('eggs/Nova', { found: allRealEggIds });
+const novaT3Ok = await hackCall(nova, 'buy_console', { tier: 3 });
+check('v4.83: Owner/Co-Owner get [1,2,3], Admin gets [1,2], and Black Market enforces 25/50/all egg gates for purchases',
+  JSON.stringify(stTester.tiers) === '[1,2,3]' && JSON.stringify(stSumi.tiers) === '[1,2,3]'
+  && JSON.stringify(stAir.tiers) === '[1,2]' && JSON.stringify(stNova.tiers) === '[]'
+  && novaEgg0Deny.status === 403 && novaT1Ok.ok
+  && novaT2EggDeny.status === 403 && novaT2Ok.ok
+  && novaT3EggDeny.status === 403 && novaT3Ok.ok
+  && JSON.stringify(novaT3Ok.tiers) === '[1,2,3]',
+  { stTester, stSumi, stAir, stNova, novaEgg0Deny, novaT1Ok, novaT2EggDeny, novaT2Ok, novaT3EggDeny, novaT3Ok });
+
+// 2. Owner & Co-Owner cards are unhackable (403) while real PAN + CVV spends normally
+const sumiCardRes = await bankCall(sumiTokV482, 'create', { type: 'debit', brand: 'frixion_bank', amount: 10000, note: 'CoOwn' });
+const testerCardRes = await bankCall(testerTokV482, 'create', { type: 'debit', brand: 'frixion_bank', amount: 10000, note: 'Own' });
+const scanTester = await hackCall(airTokV482, 'scan_target', { tier: 2, target: 'Tester' });
+const scanSumi = await hackCall(airTokV482, 'scan_target', { tier: 2, target: 'Sumi' });
+const hackStartTester = await hackCall(airTokV482, 'hack_start', { tier: 2, target: 'Tester', cardId: testerCardRes.card.id });
+const hackStartSumi = await hackCall(airTokV482, 'hack_start', { tier: 2, target: 'Sumi', cardId: sumiCardRes.card.id });
+await put('shopThemes/v483_pan_test', { name: 'PAN OK', desc: 'T', price: 200, colors: ['#112233', '#223344'], angle: 90 });
+const panSpendSumi = await call('admin', 'buy', {
+  token: nova, cat: 'themes', id: 'v483_pan_test',
+  card: { number: sumiCardRes.card.number, cvv: sumiCardRes.card.cvv },
+});
+check('v4.83: Owner & Co-Owner cards cannot be hacked (403), while knowing their PAN + CVV still spends normally',
+  scanTester.unhackable === true && scanSumi.unhackable === true
+  && hackStartTester.status === 403 && hackStartSumi.status === 403
+  && panSpendSumi.ok,
+  { scanTester, scanSumi, hackStartTester, hackStartSumi, panSpendSumi });
+
+// 3. Victim Bank > Security (#117) Protections
+const pCvv = await hackCall(nova, 'prot_buy', { item: 'cvvRotator' });
+const pHp1 = await hackCall(nova, 'prot_buy', { item: 'honeypot' });
+const pHp2 = await hackCall(nova, 'prot_buy', { item: 'honeypot' });
+const pHp3 = await hackCall(nova, 'prot_buy', { item: 'honeypot' });
+const pHw = await hackCall(nova, 'prot_buy', { item: 'hw2fa' });
+const pTw = await hackCall(nova, 'prot_buy', { item: 'tripwire' });
+const pIns = await hackCall(nova, 'prot_buy', { item: 'insurance' });
+const pVpn = await hackCall(nova, 'prot_buy', { item: 'vpnPing' });
+const novaBigCard = (await bankCall(nova, 'create', { type: 'debit', brand: 'frixion_bank', amount: 1000000, note: 'Vault' })).card;
+const novaLockCard = (await bankCall(nova, 'create', { type: 'debit', brand: 'frixion_bank', amount: 50000, note: 'Lock' })).card;
+check('v4.83: Nova buys all 6 Bank > Security protections (max 2 honeypots enforced with 409)',
+  pCvv.ok && pHp1.ok && pHp2.ok && pHp3.status === 409 && pHw.ok && pTw.ok && pIns.ok && pVpn.ok,
+  { pCvv, pHp1, pHp2, pHp3, pHw, pTw, pIns, pVpn });
+
+// 4. Honeypot Decoy Card trap (+0 Orbs, +1 Wanted Star) + HW 2FA forces Tier 3 2FA & cuts T2 tries 30% (25 -> 18)
+const hpScan = await hackCall(airTokV482, 'scan_target', { tier: 2, target: 'Nova' });
+const hpCard = (hpScan.cards || []).find(c => c.isHoneypot || String(c.id).startsWith('hp_'));
+const realBigScan = (hpScan.cards || []).find(c => c.id === novaBigCard.id);
+let hpTrapRes = null;
+if (hpCard) {
+  const hs = await hackCall(airTokV482, 'hack_start', { tier: 2, target: 'Nova', cardId: hpCard.id });
+  hpTrapRes = await hackCall(airTokV482, 'hack_submit', {
+    sessionId: hs.sessionId, target: 'Nova', passed: true, captchaAnswer: solveCaptcha(hs),
+  });
+}
+const t3VsHw = await hackCall(testerTokV482, 'hack_start', { tier: 3, target: 'Nova', cardId: novaBigCard.id });
+const t2VsHw = await hackCall(airTokV482, 'hack_start', { tier: 2, target: 'Nova', cardId: novaBigCard.id });
+const triesCap = realBigScan ? (realBigScan.maxTries ?? realBigScan.triesLeft) : 999;
+check('v4.83: Honeypot triggers trap (+0 Orbs, +1 Wanted Star) and HW 2FA forces Tier 3 2FA & cuts T2 tries 30% (25 -> 18)',
+  !!hpTrapRes && hpTrapRes.honeypot === true && (hpTrapRes.stars >= 1)
+  && t3VsHw.ok && t3VsHw.require2fa === true
+  && !!realBigScan && triesCap <= 18,
+  { hpTrapRes, t3VsHw, realBigScan, t2VsHw });
+
+// 5. Card Lockout escalation: 24h -> 7d -> permanent (new session per failed attempt)
+const failCardUntilLock = async (cardId) => {
+  let last = null;
+  for (let i = 0; i < 12; i++) {
+    const s = await hackCall(airTokV482, 'hack_start', { tier: 1, target: 'Nova', cardId });
+    if (!s.ok) return { startErr: s };
+    last = await hackCall(airTokV482, 'hack_submit', { sessionId: s.sessionId, target: 'Nova', passed: false, captchaAnswer: '' });
+    if ((last.lockedUntil && last.lockedUntil > Date.now()) || last.lockedPermanent === true) break;
+  }
+  return last;
+};
+const lock1 = await failCardUntilLock(novaLockCard.id);
+const blocked1 = await hackCall(airTokV482, 'hack_start', { tier: 1, target: 'Nova', cardId: novaLockCard.id });
+const airHackDoc1 = await doc('referralCodes/hack_user_Air');
+const lRec1 = airHackDoc1.cardLockouts?.[novaLockCard.id];
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Air', updatePaths: [[['cardLockouts', novaLockCard.id, 'lockedUntil'], 0]] }] });
+const lock2 = await failCardUntilLock(novaLockCard.id);
+const airHackDoc2 = await doc('referralCodes/hack_user_Air');
+const lRec2 = airHackDoc2.cardLockouts?.[novaLockCard.id];
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Air', updatePaths: [[['cardLockouts', novaLockCard.id, 'lockedUntil'], 0]] }] });
+const lock3 = await failCardUntilLock(novaLockCard.id);
+const blockedPerm = await hackCall(airTokV482, 'hack_start', { tier: 1, target: 'Nova', cardId: novaLockCard.id });
+check('v4.83: exceeding attempt limits escalates FBI lockout (24h -> 7d -> permanent)',
+  lock1 && lock1.lockedUntil > Date.now() && blocked1.status === 429
+  && lRec1 && lRec1.strikes === 1 && lRec2 && lRec2.strikes === 2
+  && lock2 && lock3 && lock3.lockedPermanent === true && !blockedPerm.ok && blockedPerm.status >= 400,
+  { lock1, blocked1, lRec1, lRec2, lock2, lock3, blockedPerm });
+
+// 6. Crack, Drain (>25% triggers Auto-Freeze Tripwire), Freeze Enforcement, Free Replace (Insurance), 750K Refund Cap & VPN Ping
+const subOk = await hackCall(airTokV482, 'hack_submit', {
+  sessionId: t2VsHw.sessionId, target: 'Nova', passed: true, captchaAnswer: solveCaptcha(t2VsHw),
+});
+const drainRes = await hackCall(airTokV482, 'hack_drain', {
+  sessionId: t2VsHw.sessionId, tier: 2, target: 'Nova', cardId: novaBigCard.id,
+  number: subOk.card?.number, cvv: subOk.card?.cvv, amount: 300000,
+});
+const frozenPayAttempt = await call('admin', 'buy', { token: nova, cat: 'themes', id: 'tax_test_theme', cardId: novaBigCard.id });
+check('v4.83: >25% drain freezes card and blocks charges with Code 62',
+  subOk.ok && subOk.card && drainRes.ok && drainRes.stolen === 300000 && drainRes.victimFrozen === true
+  && !frozenPayAttempt.ok && frozenPayAttempt.status >= 400 && /frozen/i.test(frozenPayAttempt.error || ''),
+  { subOk, drainRes, frozenPayAttempt });
+
+const novaPostBreach = await hackCall(nova, 'status');
+const breachAlert = (novaPostBreach.hackAlerts || []).find(a => a.cardId === novaBigCard.id && a.amount === 300000);
+const vpnRes = breachAlert ? await hackCall(nova, 'vpn_ping', { alertId: breachAlert.id }) : null;
+const refundRes = breachAlert ? await hackCall(nova, 'claim_refund', { alertId: breachAlert.id }) : null;
+check('v4.83: VPN Ping traces active attacker hint and Fraud Insurance Plus+ refunds 300k (>250k base limit)',
+  !!breachAlert && vpnRes?.ok && typeof vpnRes.hint === 'string' && vpnRes.hint.includes('*')
+  && refundRes?.ok && refundRes.refunded === 300000,
+  { breachAlert, vpnRes, refundRes });
+
+const novaOrbsPreReplace = (await doc('users/Nova')).orbs;
+const replaceRes = await hackCall(nova, 'replace_card', { cardId: novaBigCard.id });
+const novaOrbsPostReplace = (await doc('users/Nova')).orbs;
+const unfreezeSummary = await bankCall(nova, 'summary');
+const replacedCardObj = (unfreezeSummary.cards || []).find(c => c.id === replaceRes.newCardId);
+check('v4.83: Fraud Insurance Plus+ waives card replacement fee and issues unfrozen replacement PAN',
+  replaceRes.ok && replaceRes.fee === 0 && novaOrbsPostReplace === novaOrbsPreReplace
+  && replacedCardObj && !replacedCardObj.frozenUntil && replacedCardObj.number.slice(-4) === replaceRes.last4,
+  { replaceRes, novaOrbsPreReplace, novaOrbsPostReplace, replacedCardObj });
+
+// 7. Tier 2 Clock Config + Laundering across Splits + Tier 1 5m Cooldown
+const t2Cfg = await hackCall(airTokV482, 'console_settings', { tier: 2, tier2Hour: 14, tier2Min: 30, tier2Tz: 'America/New_York' });
+const t3Cfg = await hackCall(sumiTokV482, 'console_settings', { tier: 3, untraceable: false });
+const sixSplits = Array.from({ length: 6 }, () => ({ to: 'Air', amount: 50000 }));
+const sixDeny = await hackCall(airTokV482, 'hack_cashout', { splits: sixSplits });
+const goodLaunder = await hackCall(airTokV482, 'hack_cashout', {
+  splits: [{ to: 'Air', amount: 100000 }, { to: 'Sumi', amount: 100000 }, { to: 'Tester', amount: 100000 }],
+});
+check('v4.83: Console settings save (tier2Hour/Min/Tz & untraceable), cashout rejects >5 splits (400), and T2 laundering works cleanly',
+  t2Cfg.ok && t2Cfg.settings?.tier2Hour === 14 && t2Cfg.settings?.tier2Min === 30 && t2Cfg.settings?.tier2Tz === 'America/New_York'
+  && t3Cfg.ok && t3Cfg.settings?.untraceable === false
+  && sixDeny.status === 400 && (goodLaunder.ok || goodLaunder.traced === true),
+  { t2Cfg, t3Cfg, sixDeny, goodLaunder });
+
+// 8. Profile Visibility, Snitch, AI Court, Real-Day Solitary Jail, DM Quota, 1000+1 Escape & Peer Bail
+const visSave = await hackCall(nova, 'profile_vis_save', { mode: 'whitelist', presets: { friends: false, dms: false, servers: false, all: false }, users: ['Sumi'] });
+const visAllowSumi = await hackCall(sumiTokV482, 'profile_check', { target: 'Nova', rel: { isFriend: false, hasDm: false, sharedServer: false } });
+const visBlockTester = await hackCall(testerTokV482, 'profile_check', { target: 'Nova', rel: { isFriend: false, hasDm: false, sharedServer: false } });
+await hackCall(nova, 'profile_vis_save', { mode: 'open', presets: {}, users: [] });
+
+// Ensure Air has >= 1 Wanted Star before Snitch test, then Snitch -> AI Judge Court -> Jail -> Blocks Earn/BankCreate -> DM quota -> 1000+1 Escape
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Air', updatePaths: [[['wanted'], { stars: 2, bounty: 25000 }], [['court'], null]] }] });
+const snitchRes = await hackCall(nova, 'snitch', { target: 'Air' });
+const courtVerdict = await hackCall(airTokV482, 'court_plea', { plea: 'guilty', statement: 'guilty of wire fraud' });
+const jailBankBlock = await bankCall(airTokV482, 'create', { type: 'debit', brand: 'frixion_bank', amount: 100, note: 'Jailed' });
+const jailEarnBlock = await call('admin', 'earn', { token: airTokV482, n: 10 });
+const jailDmTick = await hackCall(airTokV482, 'jail_consume_msg', {});
+let click500a = null;
+for (let i = 0; i < 10; i++) click500a = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
+const earlyEscapeDeny = await hackCall(airTokV482, 'jail_escape', {});
+let click500b = null;
+for (let i = 0; i < 10; i++) click500b = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
+const escapeRes = await hackCall(airTokV482, 'jail_escape', {});
+
+// Peer bail test on Sumi
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Sumi', updatePaths: [[['jail'], { active: true, startedAt: Date.now(), until: Date.now() + 86400000, days: 1, bailCost: 5000, bailEligible: true, msgsUsed: 0, msgsMax: 15, clicks: 0, stolenOrbs: 50000, reason: 'Test' }]] },
+] });
+const peerBailRes = await hackCall(testerTokV482, 'jail_pay_bail', { target: 'Sumi' });
+const sumiAfterBail = await hackCall(sumiTokV482, 'status');
+check('v4.83: Whitelist visibility, Snitch -> AI Court -> Solitary Jail (blocks Bank/Earn), DM quota, 1000+1 Barred Window escape & Peer Bail',
+  visSave.ok && visAllowSumi.allowed === true && visBlockTester.allowed === false
+  && snitchRes.ok && snitchRes.reward > 0
+  && courtVerdict.ok && courtVerdict.verdict?.guilty === true && (courtVerdict.jail?.days >= 1)
+  && jailBankBlock.status === 403 && jailEarnBlock.status === 403
+  && jailDmTick.ok && jailDmTick.jail?.msgsUsed === 1
+  && click500a.clicks === 500 && earlyEscapeDeny.status === 400
+  && click500b.clicks === 1000 && click500b.readyToBreak === true
+  && escapeRes.ok && escapeRes.egg === 'jailbreak' && (escapeRes.wanted?.stars >= 1)
+  && peerBailRes.ok && sumiAfterBail.jail?.active !== true,
+  { visAllowSumi, visBlockTester, snitchRes, courtVerdict, jailBankBlock, jailEarnBlock, jailDmTick, click500a, earlyEscapeDeny, click500b, escapeRes, peerBailRes, sumiAfterBail });
+
+// 9. Verify all 4 new v4.83 Easter Eggs -> 121 total
+await put('eggs/Nova', { found: [] });
+const v483Eggs = await Promise.all(['blackmarket', 'jailbreak', 'peekaboo', 'vpntrace'].map(egg => call('admin', 'egg', { token: nova, egg })));
+check('v4.83: all 4 new Easter Eggs pay their tiers (100, 500, 1000, 250) out of 121 total',
+  v483Eggs.every(r => r.ok && r.total === 121) && v483Eggs.map(r => r.orbs).join() === '100,500,1000,250', v483Eggs);
 
 process.exit(summary() ? 1 : 0);

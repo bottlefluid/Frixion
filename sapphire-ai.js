@@ -1967,6 +1967,7 @@
   }
 
   window.openSapphireAI = async function openSapphireAI(initialChatId, opts = null) {
+    if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('open SapphireAI')) return;
     if (typeof myUid !== 'string' || !myUid) {
       toast('Sign in to use SapphireAI.', 'err');
       return;
