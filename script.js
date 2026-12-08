@@ -1712,11 +1712,11 @@ const SHOP_CATEGORY_DEFS = {
 };
 const PREMIUM_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const FRIXION_SUB_PLANS = {
-  go: { id: 'go', name: 'Frixion Go', priceStr: '0.00000038', earnCap: 50000, aiDailyTokens: 50000, aiMaxChats: 10, aiMaxPrompt: 7500, msgMaxChars: 2000, maxMusicSpeed: 2, premiumModels: false, gradientName: false, rngPerks: false },
-  plus: { id: 'plus', name: 'Frixion Plus', priceStr: '0.00000153', earnCap: 100000, aiDailyTokens: 100000, aiMaxChats: 25, aiMaxPrompt: 10000, msgMaxChars: 4000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
-  pro: { id: 'pro', name: 'Frixion Pro', priceStr: '0.00000383', earnCap: 200000, aiDailyTokens: 250000, aiMaxChats: 50, aiMaxPrompt: 15000, msgMaxChars: 6000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
-  ultra: { id: 'ultra', name: 'Frixion Ultra', priceStr: '0.00000765', earnCap: 500000, aiDailyTokens: 500000, aiMaxChats: 75, aiMaxPrompt: 20000, msgMaxChars: 8000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
-  max: { id: 'max', name: 'Frixion Max', priceStr: '0.00001531', earnCap: 1000000, aiDailyTokens: 1000000, aiMaxChats: 100, aiMaxPrompt: 30000, msgMaxChars: 10000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
+  go: { id: 'go', name: 'Frixion Go', rank: 1, units: 3800000000n, priceStr: '0.00000038', earnCap: 50000, aiDailyTokens: 50000, aiMaxChats: 10, aiMaxPrompt: 7500, msgMaxChars: 2000, maxMusicSpeed: 2, premiumModels: false, gradientName: false, rngPerks: false },
+  plus: { id: 'plus', name: 'Frixion Plus', rank: 2, units: 15300000000n, priceStr: '0.00000153', earnCap: 100000, aiDailyTokens: 100000, aiMaxChats: 25, aiMaxPrompt: 10000, msgMaxChars: 4000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
+  pro: { id: 'pro', name: 'Frixion Pro', rank: 3, units: 38300000000n, priceStr: '0.00000383', earnCap: 200000, aiDailyTokens: 250000, aiMaxChats: 50, aiMaxPrompt: 15000, msgMaxChars: 6000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
+  ultra: { id: 'ultra', name: 'Frixion Ultra', rank: 4, units: 76500000000n, priceStr: '0.00000765', earnCap: 500000, aiDailyTokens: 500000, aiMaxChats: 75, aiMaxPrompt: 20000, msgMaxChars: 8000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
+  max: { id: 'max', name: 'Frixion Max', rank: 5, units: 153100000000n, priceStr: '0.00001531', earnCap: 1000000, aiDailyTokens: 1000000, aiMaxChats: 100, aiMaxPrompt: 30000, msgMaxChars: 10000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
 };
 const FRIXION_SUB_LIST = ['go', 'plus', 'pro', 'ultra', 'max'].map(k => FRIXION_SUB_PLANS[k]);
 function activeSubPlan(p) {
@@ -1775,6 +1775,8 @@ const UPDATES = [
       'Direct Easter Egg OBTAIN, Faster /purge & 3 New Eggs: Upgraded /purge to clear whole conversations cleanly without leaving messages behind, moved Easter Eggs above Admin Panel with direct OBTAIN unlocks, and added 3 new easter eggs (124 total).',
       'FBI & Block Immunity: Owners and Co-Owners are protected from card robberies, jail sentences, and accidental Untraceable turn-off (turning on /sfmode makes you play like a normal member), Owners bypass blocks & profile filters, and fixed duplicate bounty payouts when snitching.',
       'Play as Guest: Added a "Play as Guest" button on the login screen so anyone can jump into Frixion right away using the shared public Guest account.',
+      'Subscriptions Redesign & Free Plan Conversion: Redesigned Settings > Subscriptions into clean full-width plan bars with live remaining time on your active plan, full Auto-Renew ON/OFF switching, and free proportional time conversion when switching from a higher plan to a lower one.',
+      'Music 0.01x Precision, Long Controls & Opaque Terminal: Added 0.01x playback speed precision with direct numeric input, full-width card Play/Pause/Stop bar buttons without flicker, and an opaque theme-matched Fullscreen Terminal.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
@@ -2888,7 +2890,7 @@ function subscribeCustomDecorations() {
     const items = [];
     snap.forEach(d => items.push(cleanCatalogItem({ id: d.id, animated: false, ...d.data() })));
     customDecorations = items;
-    refreshOpenShopPanes();
+    refreshOpenShopPanes(['decorations', 'masks']);
     if (!$('admin-panel-modal').classList.contains('hidden')) { renderAdminDecorationList(); renderAdminMaskList(); }
   }));
 }
@@ -2903,7 +2905,7 @@ function subscribeCustomThemes() {
     // and fell back to default until the next profile write. Re-apply now
     // that the custom catalog is actually known.
     if (myProfile && myProfile.equippedTheme) applyShopTheme(myProfile.equippedTheme);
-    refreshOpenShopPanes();
+    refreshOpenShopPanes('themes');
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminThemeList();
   }));
 }
@@ -2912,7 +2914,7 @@ function subscribeCustomNameplates() {
     const items = [];
     snap.forEach(d => items.push(cleanCatalogItem({ id: d.id, ...d.data() })));
     customNameplates = items;
-    refreshOpenShopPanes();
+    refreshOpenShopPanes('nameplates');
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminNameplateList();
   }));
 }
@@ -2921,7 +2923,7 @@ function subscribeCustomBanners() {
     const items = [];
     snap.forEach(d => items.push(cleanCatalogItem({ id: d.id, ...d.data() })));
     customBanners = items;
-    refreshOpenShopPanes();
+    refreshOpenShopPanes('banners');
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminBannerList();
   }, (err) => console.warn('shopBanners listener failed — add a Firestore rule for /shopBanners/{id}.', err)));
 }
@@ -2930,7 +2932,7 @@ function subscribeCustomProfileEffects() {
     const items = [];
     snap.forEach(d => items.push(cleanCatalogItem({ id: d.id, ...d.data() })));
     customProfileEffects = items;
-    refreshOpenShopPanes();
+    refreshOpenShopPanes('profile_effects');
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminProfileEffectList();
   }));
 }
@@ -2939,7 +2941,7 @@ function subscribeCustomProfileFrames() {
     const items = [];
     snap.forEach(d => items.push(cleanCatalogItem({ id: d.id, ...d.data() })));
     customProfileFrames = items;
-    refreshOpenShopPanes();
+    refreshOpenShopPanes('profile_frames');
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminProfileFrameList();
   }));
 }
@@ -17179,11 +17181,39 @@ function subPerksFor(p) {
   ];
 }
 
+function fmtSubRemaining(ms) {
+  const safe = Math.max(0, Number(ms) || 0);
+  if (safe <= 0) return '0m';
+  const days = Math.floor(safe / 86400000);
+  const hours = Math.floor((safe % 86400000) / 3600000);
+  const mins = Math.max(1, Math.floor((safe % 3600000) / 60000));
+  if (days >= 1) return `${days}d ${hours}h`;
+  if (hours >= 1) return `${hours}h ${mins}m`;
+  return `${mins}m`;
+}
+function previewSubDowngradeMs(curPlan, curUntil, targetPlan) {
+  if (!curPlan || !targetPlan || curPlan.rank <= targetPlan.rank) return 0;
+  const remMs = Math.max(1000, Number(curUntil || 0) - Date.now());
+  const maxConvertMs = 5n * 365n * 86400000n;
+  const rawMs = (BigInt(remMs) * curPlan.units) / targetPlan.units;
+  return Number(rawMs > maxConvertMs ? maxConvertMs : rawMs);
+}
+function fmtSubConvertShort(ms) {
+  const safe = Math.max(0, Number(ms) || 0);
+  const days = safe / 86400000;
+  const approxMo = Math.round(days / 30);
+  if (approxMo >= 1 && Math.abs(days - approxMo * 30) <= 1.5) return `~${approxMo} mo`;
+  if (days >= 1) return `~${Math.round(days)}d`;
+  return `~${Math.max(1, Math.round(safe / 3600000))}h`;
+}
+
 function renderSubscriptionsView(host) {
   if (!host || !myProfile) return;
   const gText = subCache.gubbyText || (typeof window.bankFmtGubby === 'function' && typeof window.bankGetMainGubby === 'function' ? window.bankFmtGubby(window.bankGetMainGubby()) : '0');
   const active = activeSubPlan(myProfile);
-  const untilStr = active ? premiumUntilText(myProfile.subUntil || myProfile.premiumUntil, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const activeUntil = active ? Number(myProfile.subUntil || myProfile.premiumUntil || 0) : 0;
+  const remMs = active ? Math.max(0, activeUntil - Date.now()) : 0;
+  const untilStr = active ? premiumUntilText(activeUntil, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   const autoOn = active && myProfile.subAutoRenew !== false;
 
   host.innerHTML = `
@@ -17198,22 +17228,42 @@ function renderSubscriptionsView(host) {
     </div>
     ${active ? `<div class="sub-active-card">
       <div class="sac-left">
-        <div class="sac-title">${esc(active.name)} Active</div>
-        <div class="sac-meta">${untilStr ? `Renews / ends ${esc(untilStr)}` : '1 month term'} · Auto-renew: <b>${autoOn ? 'ON' : 'OFF (Cancelled)'}</b></div>
+        <div class="sac-title">${esc(active.name)} Active · ${esc(fmtSubRemaining(remMs))} left</div>
+        <div class="sac-meta">${untilStr ? `${autoOn ? 'Renews' : 'Ends'} ${esc(untilStr)}` : 'Active'} · Auto-renew: <b>${autoOn ? 'ON' : 'OFF'}</b></div>
       </div>
-      ${autoOn ? `<button type="button" class="btn-secondary slim" id="sub-cancel-btn">Cancel Auto-Renew</button>` : ''}
+      <button type="button" class="sub-renew-btn ${autoOn ? 'is-off' : 'is-on'}" id="sub-renew-toggle-btn">${autoOn ? 'Turn Off Auto-Renew' : 'Turn On Auto-Renew'}</button>
     </div>` : `<div class="sub-none-note">No active subscription. Plans last 1 month and auto-renew monthly from your Main Card.</div>`}
-    <div class="sub-grid">
+    <div class="sub-list">
       ${FRIXION_SUB_LIST.map(p => {
-        const isCur = active && active.id === p.id && myProfile.subMigrated === true;
+        const isCur = !!(active && active.id === p.id && myProfile.subMigrated === true);
+        const isDowngrade = !!(active && myProfile.subMigrated === true && active.rank > p.rank);
+        const convMs = isDowngrade ? previewSubDowngradeMs(active, activeUntil, p) : 0;
         const usdEst = (parseFloat(p.priceStr) * 653353.053).toFixed(2);
-        return `<div class="sub-card${isCur ? ' is-current' : ''}">
-          <div class="sub-card-head">
-            <span class="sub-card-name">${esc(p.name)}${p.id === 'plus' ? ' <span class="sub-equiv">Premium</span>' : ''}</span>
-            <span class="sub-card-price">${esc(p.priceStr)} Gubbys<small>/mo (~$${usdEst})</small></span>
+        let btnCls = 'sub-bar-btn';
+        let btnText = active ? `Upgrade · ${p.priceStr} Gubbys` : `Subscribe · ${p.priceStr} Gubbys`;
+        let hintText = '';
+        if (isCur) {
+          btnCls += ' is-current';
+          btnText = `Active · ${fmtSubRemaining(remMs)} left`;
+          hintText = autoOn ? 'Auto-renews monthly' : 'Auto-renew is OFF';
+        } else if (isDowngrade) {
+          btnCls += ' is-convert';
+          btnText = `Convert · ${fmtSubConvertShort(convMs)} (Free)`;
+          hintText = `${fmtSubRemaining(convMs)} total · 0 Gubbys`;
+        }
+        return `<div class="sub-bar${isCur ? ' is-current' : ''}">
+          <div class="sub-bar-main">
+            <div class="sub-bar-head">
+              <span class="sub-bar-name">${esc(p.name)}</span>
+              <span class="sub-bar-price">${esc(p.priceStr)} Gubbys/mo</span>
+              <span class="sub-bar-usd">(~$${usdEst})</span>
+            </div>
+            <ul class="sub-bar-perks">${subPerksFor(p).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
           </div>
-          <ul class="sub-card-perks">${subPerksFor(p).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-          <button type="button" class="${isCur ? 'btn-secondary' : 'btn-accent-inline'} slim sub-pick-btn" data-sub-plan="${esc(p.id)}"${isCur ? ' disabled' : ''}>${isCur ? 'Current Plan (Auto-Renews)' : (active ? `Switch to ${esc(p.name)}` : `Subscribe — ${esc(p.priceStr)} Gubbys`)}</button>
+          <div class="sub-bar-action">
+            <button type="button" class="${btnCls}" data-sub-plan="${esc(p.id)}"${isCur ? ' disabled' : ''}>${esc(btnText)}</button>
+            ${hintText ? `<div class="sub-bar-hint">${esc(hintText)}</div>` : ''}
+          </div>
         </div>`;
       }).join('')}
     </div>`;
@@ -17224,42 +17274,66 @@ function renderSubscriptionsView(host) {
     closeModal('premium-modal');
     if (typeof goHomePage === 'function') goHomePage('bank', 'gubby');
   };
-  const cancelBtn = host.querySelector('#sub-cancel-btn');
-  if (cancelBtn) cancelBtn.onclick = async () => {
-    cancelBtn.disabled = true;
+  const renewBtn = host.querySelector('#sub-renew-toggle-btn');
+  if (renewBtn) renewBtn.onclick = async () => {
+    const nextEnabled = !autoOn;
+    renewBtn.disabled = true;
     try {
-      const r = await orbsCall('bank', { action: 'sub_cancel' });
+      const r = await orbsCall('bank', { action: 'sub_auto_renew', enabled: nextEnabled });
       myProfile.subAutoRenew = !!r.subAutoRenew;
-      toast('Auto-renew turned off. Your current month remains active until expiration.');
+      toast(r.subAutoRenew
+        ? 'Auto-renew turned ON. Your subscription will renew automatically.'
+        : 'Auto-renew turned OFF. Your current time remains active until expiration.');
       renderSubscriptionsView(host);
-    } catch (err) { toast(err.message || 'Could not update auto-renew.', 'error'); }
-    finally { cancelBtn.disabled = false; }
+    } catch (err) {
+      toast(err.message || 'Could not update auto-renew.', 'error');
+      renewBtn.disabled = false;
+    }
+  };
+  const runPlanChange = async (planId, btn) => {
+    btn.disabled = true;
+    try {
+      const r = await orbsCall('bank', { action: 'sub_subscribe', plan: planId });
+      myProfile.subPlan = r.subPlan;
+      myProfile.subUntil = r.subUntil;
+      myProfile.premiumUntil = r.premiumUntil;
+      myProfile.subAutoRenew = !!r.subAutoRenew;
+      myProfile.subMigrated = true;
+      subCache.gubbyText = r.balance || subCache.gubbyText;
+      subCache.mainLast4 = r.mainCardLast4 || subCache.mainLast4;
+      if (typeof window.bankApplyGubbyPayload === 'function') window.bankApplyGubbyPayload(r);
+      if (typeof bankRefresh === 'function') bankRefresh();
+      renderSelfPanel();
+      updateEarnLeft();
+      renderSubscriptionsView(host);
+      if (r.converted) {
+        toast(`Converted to ${r.planName}! ${fmtSubRemaining(r.convertedMs)} remaining (0 Gubbys).`);
+      } else {
+        toast(`Subscribed to ${r.planName || FRIXION_SUB_PLANS[planId].name}! Auto-renews monthly.`);
+      }
+    } catch (err) {
+      toast(err.message || 'Could not switch subscription.', 'error');
+      btn.disabled = false;
+    }
   };
   host.querySelectorAll('[data-sub-plan]').forEach(btn => {
-    btn.onclick = async () => {
+    btn.onclick = () => {
       if (typeof bankGuardAction === 'function' && !bankGuardAction('subscribe')) return;
       const planId = btn.dataset.subPlan;
       const p = FRIXION_SUB_PLANS[planId];
       if (!p) return;
-      btn.disabled = true;
-      try {
-        const r = await orbsCall('bank', { action: 'sub_subscribe', plan: planId });
-        myProfile.subPlan = r.subPlan;
-        myProfile.subUntil = r.subUntil;
-        myProfile.premiumUntil = r.premiumUntil;
-        myProfile.subAutoRenew = true;
-        myProfile.subMigrated = true;
-        subCache.gubbyText = r.balance || subCache.gubbyText;
-        subCache.mainLast4 = r.mainCardLast4 || subCache.mainLast4;
-        if (typeof window.bankApplyGubbyPayload === 'function') window.bankApplyGubbyPayload(r);
-        if (typeof bankRefresh === 'function') bankRefresh();
-        renderSelfPanel();
-        updateEarnLeft();
-        renderSubscriptionsView(host);
-        toast(`Subscribed to ${p.name}! Auto-renews monthly.`);
-      } catch (err) {
-        toast(err.message || 'Could not subscribe.', 'error');
-        btn.disabled = false;
+      const isDowngrade = !!(active && myProfile.subMigrated === true && active.rank > p.rank);
+      if (isDowngrade) {
+        const convMs = previewSubDowngradeMs(active, activeUntil, p);
+        confirmAction({
+          title: `Convert to ${p.name}`,
+          body: `Convert your remaining ${active.name} time (${fmtSubRemaining(remMs)}) into ~${fmtSubRemaining(convMs)} of ${p.name} for free (0 Gubbys)?`,
+          confirmLabel: 'Convert Plan',
+          danger: false,
+          onConfirm: () => runPlanChange(planId, btn),
+        });
+      } else {
+        runPlanChange(planId, btn);
       }
     };
   });
@@ -17692,17 +17766,18 @@ const MUSIC_SHAKE_ENVELOPES = {
 
 let musicAudio = null, musicTrack = null, musicEnv = null, musicShakeRaf = 0, musicGestureFn = null, cutsceneActive = false;
 let musicBarsEl = null, musicBarsH = 0, musicBarsLast = 0;
-let musicPaused = false, musicScrubDragging = false;
+let musicPaused = false, musicScrubDragging = false, musicPendingSeek = null;
 function maxMusicSpeed() { return isPremium(myProfile) ? 4 : 2; }
 function musicSpeed() {
   let s = NaN; try { s = parseFloat(localStorage.getItem('frixion_music_speed')); } catch (e) {}
   const max = maxMusicSpeed();
-  return isFinite(s) ? Math.min(max, Math.max(0.25, Math.round(s * 4) / 4)) : 1;
+  return isFinite(s) ? Math.min(max, Math.max(0.25, Math.round(s * 100) / 100)) : 1;
 }
 function setMusicSpeed(s) {
   const max = maxMusicSpeed();
-  const clamped = Math.min(max, Math.max(0.25, Math.round((Number(s) || 1) * 4) / 4));
-  try { localStorage.setItem('frixion_music_speed', String(clamped)); } catch (e) {}
+  const num = Number(s);
+  const clamped = Math.min(max, Math.max(0.25, Math.round((Number.isFinite(num) ? num : 1) * 100) / 100));
+  try { localStorage.setItem('frixion_music_speed', clamped.toFixed(2)); } catch (e) {}
   if (musicAudio) musicAudio.playbackRate = clamped;
   if (clamped >= 2 && typeof eggFindOnce === 'function') eggFindOnce('speeddemon');
   syncMusicPlayerUI();
@@ -17713,23 +17788,67 @@ function fmtMusicTime(sec) {
   const s = Math.floor(sec);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+function musicCardControlsHTML(isCur, isPlaying) {
+  if (isCur) {
+    return `<button type="button" class="sic-btn is-equipped" data-action="m_toggle">${isPlaying ? 'Pause' : 'Unpause'}</button><button type="button" class="sic-music-stop" data-action="m_stop">Stop</button>`;
+  }
+  return `<button type="button" class="sic-btn is-owned" data-action="m_play">Play</button>`;
+}
+function syncMusicCardsUI() {
+  document.querySelectorAll('.shop-item-card[data-cat="music"]').forEach(card => {
+    const id = card.dataset.item;
+    const isCur = !!(musicTrack && musicTrack.id === id && musicAudio);
+    const isPlaying = isCur && !musicPaused && !musicAudio.paused;
+    const nextState = isCur ? (isPlaying ? 'playing' : 'paused') : 'idle';
+    const prev = card.querySelector('.sic-music-preview');
+    if (prev) prev.classList.toggle('is-playing', isPlaying);
+    const ctrl = card.querySelector('.sic-music-controls');
+    if (ctrl && ctrl.dataset.mstate !== nextState) {
+      ctrl.dataset.mstate = nextState;
+      ctrl.innerHTML = musicCardControlsHTML(isCur, isPlaying);
+      ctrl.querySelectorAll('[data-action]').forEach(btn => {
+        btn.onclick = () => {
+          const act = btn.dataset.action;
+          if (act === 'm_play') musicSync(id);
+          else if (act === 'm_toggle') musicPauseToggle();
+          else if (act === 'm_stop') musicStop();
+        };
+      });
+    }
+  });
+}
 function syncMusicPlayerUI() {
   const a = musicAudio;
+  const nowEl = $('music-now-text');
   const scrub = $('music-scrub'), timeEl = $('music-time'), ppBtn = $('music-play-pause'), stBtn = $('music-stop-btn');
+  const spdVal = $('music-speed-val'), spdRange = $('music-speed-range'), spdInput = $('music-speed-input');
+  const curSpd = musicSpeed();
   const dur = a && Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
-  const cur = a && Number.isFinite(a.currentTime) ? a.currentTime : 0;
+  const cur = (a && a.seeking && musicPendingSeek != null) ? musicPendingSeek : (a && Number.isFinite(a.currentTime) ? a.currentTime : 0);
+  if (nowEl) {
+    nowEl.innerHTML = musicTrack && a
+      ? `<span class="mt-label">${musicPaused || a.paused ? 'Paused' : 'Playing'}</span> ${esc(musicTrack.name)}`
+      : 'Pick any owned track and press Play.';
+  }
   if (scrub && !musicScrubDragging) {
     const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
     scrub.disabled = !a;
     scrub.value = String(pct);
     scrub.style.setProperty('--pct', pct.toFixed(2) + '%');
   }
-  if (timeEl) timeEl.textContent = a ? `${fmtMusicTime(cur)} / ${fmtMusicTime(dur)}` : '0:00 / 0:00';
+  if (timeEl && !musicScrubDragging) timeEl.textContent = a ? `${fmtMusicTime(cur)} / ${fmtMusicTime(dur)}` : '0:00 / 0:00';
   if (ppBtn) {
     ppBtn.disabled = !a;
     ppBtn.textContent = !a ? 'Play' : (musicPaused || a.paused ? 'Unpause' : 'Pause');
   }
   if (stBtn) stBtn.disabled = !a;
+  if (spdVal) spdVal.textContent = `${curSpd.toFixed(2)}x`;
+  if (spdRange && document.activeElement !== spdRange) spdRange.value = curSpd.toFixed(2);
+  if (spdInput && document.activeElement !== spdInput) spdInput.value = curSpd.toFixed(2);
+  document.querySelectorAll('[data-mspeed]').forEach(c => {
+    c.classList.toggle('on', Math.abs(Number(c.dataset.mspeed) - curSpd) < 0.005);
+  });
+  syncMusicCardsUI();
 }
 function musicVolume() {
   let v = NaN; try { v = parseFloat(localStorage.getItem('frixion_music_volume')); } catch (e) {}
@@ -17742,19 +17861,19 @@ function setMusicVolume(v) {
 function musicStop() {
   if (musicGestureFn) { ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.removeEventListener(t, musicGestureFn, true)); musicGestureFn = null; }
   if (musicAudio) { try { musicAudio.pause(); musicAudio.removeAttribute('src'); musicAudio.load(); } catch (e) {} }
-  musicAudio = null; musicTrack = null; musicEnv = null; musicStartedAt = 0; musicPaused = false;
+  musicAudio = null; musicTrack = null; musicEnv = null; musicStartedAt = 0; musicPaused = false; musicScrubDragging = false; musicPendingSeek = null;
   activityRefresh();
   cancelAnimationFrame(musicShakeRaf); musicShakeRaf = 0;
   resetScreenShake();
   if (musicBarsEl) { musicBarsEl.remove(); musicBarsEl = null; }
   musicBarSet = null; musicBarsH = 0; musicBarsLast = 0;
   syncMusicPlayerUI();
-  refreshOpenShopPanes();
 }
 function musicPauseToggle() {
   if (!musicAudio) return;
   if (musicPaused || musicAudio.paused) {
     musicPaused = false;
+    musicAudio.playbackRate = musicSpeed();
     musicAudio.play().catch(() => {});
     if ((musicEnv || (musicTrack && musicTrack.bars)) && !musicShakeRaf) musicShakeRaf = requestAnimationFrame(musicShakeTick);
   } else {
@@ -17764,19 +17883,24 @@ function musicPauseToggle() {
   }
   activityRefresh();
   syncMusicPlayerUI();
-  refreshOpenShopPanes();
 }
 function musicSeekRatio(pct) {
   if (!musicAudio || !Number.isFinite(musicAudio.duration) || !(musicAudio.duration > 0)) return;
   const target = Math.max(0, Math.min(musicAudio.duration, (Number(pct) / 100) * musicAudio.duration));
+  musicPendingSeek = target;
   musicAudio.currentTime = target;
   syncMusicPlayerUI();
 }
 function musicSync(id) {
   if (cutsceneActive) return;
   if (!id) { if (musicAudio) musicStop(); return; }
-  if (musicTrack && musicTrack.id === id) {
-    if (musicPaused && musicAudio) { musicPaused = false; musicAudio.play().catch(() => {}); syncMusicPlayerUI(); refreshOpenShopPanes(); }
+  if (musicTrack && musicTrack.id === id && musicAudio) {
+    if (musicPaused || musicAudio.paused) {
+      musicPaused = false;
+      musicAudio.playbackRate = musicSpeed();
+      musicAudio.play().catch(() => {});
+      syncMusicPlayerUI();
+    }
     return;
   }
   const track = allMusicTracks().find(t => t.id === id);
@@ -17786,21 +17910,30 @@ function musicSync(id) {
   activityRefresh();
   const a = new Audio(track.src);
   a.loop = true; a.preload = 'auto'; a.volume = musicVolume(); a.playbackRate = musicSpeed();
-  a.addEventListener('timeupdate', syncMusicPlayerUI);
-  a.addEventListener('loadedmetadata', syncMusicPlayerUI);
-  a.addEventListener('play', syncMusicPlayerUI);
-  a.addEventListener('pause', syncMusicPlayerUI);
+  const onEvent = () => { if (musicAudio === a) syncMusicPlayerUI(); };
+  a.addEventListener('timeupdate', onEvent);
+  a.addEventListener('seeked', () => { if (musicAudio === a) { musicPendingSeek = null; syncMusicPlayerUI(); } });
+  a.addEventListener('loadedmetadata', () => {
+    if (musicAudio !== a) return;
+    a.playbackRate = musicSpeed();
+    syncMusicPlayerUI();
+  });
+  a.addEventListener('play', () => {
+    if (musicAudio !== a) return;
+    a.playbackRate = musicSpeed();
+    syncMusicPlayerUI();
+  });
+  a.addEventListener('pause', onEvent);
   musicAudio = a;
   const b64 = MUSIC_SHAKE_ENVELOPES[track.id];
   try { musicEnv = track.shake && b64 ? Uint8Array.from(atob(b64), c => c.charCodeAt(0)) : null; } catch (e) { musicEnv = null; }
   a.play().catch(() => {
-    const go = () => { ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.removeEventListener(t, go, true)); if (musicGestureFn === go) musicGestureFn = null; if (musicAudio === a && !musicPaused) a.play().catch(() => {}); };
+    const go = () => { ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.removeEventListener(t, go, true)); if (musicGestureFn === go) musicGestureFn = null; if (musicAudio === a && !musicPaused) { a.playbackRate = musicSpeed(); a.play().catch(() => {}); } };
     musicGestureFn = go;
     ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.addEventListener(t, go, true));
   });
   if (musicEnv || track.bars) musicShakeRaf = requestAnimationFrame(musicShakeTick);
   syncMusicPlayerUI();
-  refreshOpenShopPanes();
 }
 function resumeMusicLoop() {
   if (musicAudio && !musicShakeRaf && !pageHidden() && (musicEnv || (musicTrack && musicTrack.bars))) musicShakeRaf = requestAnimationFrame(musicShakeTick);
@@ -18057,9 +18190,8 @@ function shopItemCardHTML(key, item, showKind) {
     } else {
       const isCur = !!(musicTrack && musicTrack.id === item.id && musicAudio);
       const isPlaying = isCur && !musicPaused && !musicAudio.paused;
-      const playLbl = isCur ? (isPlaying ? 'Pause' : 'Unpause') : 'Play';
-      const playAct = isCur ? 'm_toggle' : 'm_play';
-      controls = `<div class="sic-music-controls"><button type="button" class="sic-btn ${isCur ? 'is-equipped' : 'is-owned'}" data-action="${playAct}">${playLbl}</button>${isCur ? `<button type="button" class="sic-ping-test" data-action="m_stop">Stop</button>` : ''}</div>`;
+      const mstate = isCur ? (isPlaying ? 'playing' : 'paused') : 'idle';
+      controls = `<div class="sic-music-controls" data-mstate="${mstate}">${musicCardControlsHTML(isCur, isPlaying)}</div>`;
     }
   } else {
     const equipped = key === 'badges' ? (owned && equippedBadgesOf(myProfile).includes(item.id)) : (myProfile[def.equipField] === item.id);
@@ -18388,7 +18520,7 @@ function renderShopCategoryPane(key) {
     wrap.innerHTML = `<div class="shop-section-label">Music${buyAllBtn(key, list)}</div>
       <div class="music-toolbar music-player-bar">
         <div class="mpb-top">
-          <div class="mt-now">${musicTrack ? `<span class="mt-label">${musicPaused ? 'Paused' : 'Playing'}</span> ${esc(musicTrack.name)}` : 'Pick any owned track and press Play.'}</div>
+          <div class="mt-now" id="music-now-text">${musicTrack ? `<span class="mt-label">${musicPaused ? 'Paused' : 'Playing'}</span> ${esc(musicTrack.name)}` : 'Pick any owned track and press Play.'}</div>
           <div class="mpb-btns">
             <button type="button" class="btn-secondary slim" id="music-play-pause"${musicAudio ? '' : ' disabled'}>${!musicAudio ? 'Play' : (musicPaused || musicAudio.paused ? 'Unpause' : 'Pause')}</button>
             <button type="button" class="btn-secondary slim" id="music-stop-btn"${musicAudio ? '' : ' disabled'}>Stop</button>
@@ -18400,9 +18532,10 @@ function renderShopCategoryPane(key) {
         </div>
         <div class="mpb-bot">
           <div class="mt-speed-row">
-            <span class="mt-lbl">Speed <b id="music-speed-val">${curSpd}x</b>${maxSpd === 2 ? ' <small>(Plus+: 4x)</small>' : ''}</span>
-            <input type="range" id="music-speed-range" class="mt-speed-slider" min="0.25" max="${maxSpd}" step="0.25" value="${curSpd}" aria-label="Playback speed">
-            <div class="mt-speed-chips">${speedPresets.map(s => `<button type="button" class="mt-speed-chip${s === curSpd ? ' on' : ''}" data-mspeed="${s}">${s}x</button>`).join('')}</div>
+            <span class="mt-lbl">Speed <b id="music-speed-val">${curSpd.toFixed(2)}x</b>${maxSpd === 2 ? ' <small>(Plus+: 4x)</small>' : ''}</span>
+            <input type="range" id="music-speed-range" class="mt-speed-slider" min="0.25" max="${maxSpd}" step="0.01" value="${curSpd.toFixed(2)}" aria-label="Playback speed">
+            <input type="number" id="music-speed-input" class="mt-speed-input" min="0.25" max="${maxSpd}" step="0.01" value="${curSpd.toFixed(2)}" aria-label="Exact playback speed">
+            <div class="mt-speed-chips">${speedPresets.map(s => `<button type="button" class="mt-speed-chip${Math.abs(s - curSpd) < 0.005 ? ' on' : ''}" data-mspeed="${s}">${s}x</button>`).join('')}</div>
           </div>
           <label class="mt-vol"><span>Volume</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(musicVolume() * 100)}" aria-label="Music volume"></label>
         </div>
@@ -18415,25 +18548,40 @@ function renderShopCategoryPane(key) {
     if ($('music-stop-btn')) $('music-stop-btn').onclick = musicStop;
     const scrub = $('music-scrub');
     if (scrub) {
-      scrub.addEventListener('pointerdown', () => { musicScrubDragging = true; });
-      scrub.addEventListener('pointerup', () => { musicScrubDragging = false; musicSeekRatio(scrub.value); });
+      const finishScrub = () => {
+        window.removeEventListener('pointerup', finishScrub, true);
+        window.removeEventListener('pointercancel', finishScrub, true);
+        if (!musicScrubDragging) return;
+        musicScrubDragging = false;
+        musicSeekRatio(scrub.value);
+      };
+      scrub.addEventListener('pointerdown', () => {
+        musicScrubDragging = true;
+        window.addEventListener('pointerup', finishScrub, true);
+        window.addEventListener('pointercancel', finishScrub, true);
+      });
       scrub.addEventListener('input', () => {
         scrub.style.setProperty('--pct', Number(scrub.value).toFixed(2) + '%');
         if (musicAudio && Number.isFinite(musicAudio.duration) && musicAudio.duration > 0) {
           const previewT = (Number(scrub.value) / 100) * musicAudio.duration;
           if ($('music-time')) $('music-time').textContent = `${fmtMusicTime(previewT)} / ${fmtMusicTime(musicAudio.duration)}`;
         }
+        if (!musicScrubDragging) musicSeekRatio(scrub.value);
       });
-      scrub.addEventListener('change', () => { musicScrubDragging = false; musicSeekRatio(scrub.value); });
+      scrub.addEventListener('change', () => {
+        window.removeEventListener('pointerup', finishScrub, true);
+        window.removeEventListener('pointercancel', finishScrub, true);
+        musicScrubDragging = false;
+        musicSeekRatio(scrub.value);
+      });
     }
-    const spdRange = $('music-speed-range');
-    const applySpd = val => {
-      const next = setMusicSpeed(val);
-      if ($('music-speed-val')) $('music-speed-val').textContent = next + 'x';
-      if (spdRange) spdRange.value = String(next);
-      wrap.querySelectorAll('[data-mspeed]').forEach(c => c.classList.toggle('on', Number(c.dataset.mspeed) === next));
-    };
+    const spdRange = $('music-speed-range'), spdInput = $('music-speed-input');
+    const applySpd = val => setMusicSpeed(val);
     if (spdRange) spdRange.oninput = ev => applySpd(ev.target.value);
+    if (spdInput) {
+      spdInput.onchange = ev => applySpd(ev.target.value);
+      spdInput.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); applySpd(ev.target.value); spdInput.blur(); } };
+    }
     wrap.querySelectorAll('[data-mspeed]').forEach(c => { c.onclick = () => applySpd(c.dataset.mspeed); });
     $('music-volume').oninput = e => setMusicVolume(e.target.value / 100);
     syncMusicPlayerUI();
@@ -18602,11 +18750,15 @@ async function buyAllShopItems(key, ids) {
   finally { shopBuying = false; }
 }
 
-function refreshOpenShopPanes() {
+function refreshOpenShopPanes(changedCat) {
   if ($('shop-view').classList.contains('hidden')) return;
   $('shop-orb-amt').textContent = orbsLabel(myProfile);
   syncShopSectionBar();
   updateBuyEntireShopBtn();
+  if (changedCat && shopActiveTab !== 'featured') {
+    const matches = Array.isArray(changedCat) ? changedCat.includes(shopActiveTab) : shopActiveTab === changedCat;
+    if (!matches) return;
+  }
   if (shopActiveTab === 'featured') renderShopFeatured();
   else if (SHOP_CATEGORY_DEFS[shopActiveTab]) renderShopCategoryPane(shopActiveTab);
 }
@@ -20344,6 +20496,7 @@ function renderAdminProfileFrameList() {
 }
 
 // ---------- Staff: add a song ----------
+let lastCustomMusicSig = null;
 function subscribeCustomMusic() {
   catalogUnsubs.push(db.collection('config').doc('customMusic').onSnapshot(doc => {
     const data = (doc.exists && doc.data()) || {};
@@ -20356,7 +20509,10 @@ function subscribeCustomMusic() {
         cutscenes: (Array.isArray(v.cutscenes) ? v.cutscenes : []).filter(c => c && isHttpsUrl(c.src)).slice(0, 3).map(c => ({ src: c.src, label: String(c.label || 'Animation').slice(0, 20) })),
       }))
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-    refreshOpenShopPanes();
+    const sig = JSON.stringify(customMusicTracks);
+    const shouldRefresh = !(lastCustomMusicSig === null && customMusicTracks.length === 0) && sig !== lastCustomMusicSig;
+    lastCustomMusicSig = sig;
+    if (shouldRefresh) refreshOpenShopPanes('music');
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminMusicList();
   }, err => console.warn('customMusic listener failed.', err)));
 }
@@ -20451,7 +20607,7 @@ function subscribeCustomPings() {
         banner: isHttpsUrl(v.banner) ? v.banner : null, disabled: !!v.disabled,
       }))
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-    refreshOpenShopPanes();
+    refreshOpenShopPanes('pings');
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminPingList();
     if (typeof myProfile !== 'undefined' && myProfile) syncPingSoundFromProfile(myProfile);
   }, err => console.warn('customPings listener failed.', err)));
@@ -20602,6 +20758,7 @@ function applyShopOverrides() {
     });
   });
 }
+let lastShopOverridesSig = null;
 function subscribeShopOverrides() {
   catalogUnsubs.push(db.collection('config').doc('shopOverrides').onSnapshot(doc => {
     // Only these fields may be changed on a built-in item, and they are cleaned like any staff-made item.
@@ -20615,8 +20772,11 @@ function subscribeShopOverrides() {
       if (!c.src) delete c.src;                         // a bad replacement file must not wipe out the song's own audio
       shopOverrides[key] = c;
     });
+    const sig = JSON.stringify(shopOverrides);
+    const shouldRefresh = !(lastShopOverridesSig === null && sig === '{}') && sig !== lastShopOverridesSig;
+    lastShopOverridesSig = sig;
     applyShopOverrides();
-    refreshOpenShopPanes();
+    if (shouldRefresh) refreshOpenShopPanes();
     if (!$('admin-panel-modal').classList.contains('hidden')) Object.values(SHOP_EDIT_TYPES).forEach(d => d.render());
   }, err => console.warn('shopOverrides listener failed.', err)));
 }

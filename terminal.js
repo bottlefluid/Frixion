@@ -157,7 +157,7 @@ async function execTerminalPurchaseSub(planId) {
     myProfile.subPlan = r.subPlan;
     myProfile.subUntil = r.subUntil;
     myProfile.premiumUntil = r.premiumUntil;
-    myProfile.subAutoRenew = true;
+    myProfile.subAutoRenew = r.subAutoRenew !== undefined ? !!r.subAutoRenew : true;
     myProfile.subMigrated = true;
   }
   if (typeof bankApplyGubbyPayload === 'function') bankApplyGubbyPayload(r);
@@ -165,6 +165,9 @@ async function execTerminalPurchaseSub(planId) {
   if (typeof bankRefresh === 'function') bankRefresh();
   if (typeof renderSelfPanel === 'function') renderSelfPanel();
   const untilStr = r.subUntil ? new Date(r.subUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '1 month';
+  if (r.converted) {
+    return { msg: `Converted to ${r.planName} for free! Active until ${untilStr}.` };
+  }
   return { msg: `Subscribed to ${r.planName}! Active until ${untilStr} (auto-renews monthly).` };
 }
 
@@ -368,8 +371,9 @@ async function runTerminalCommand(raw, ctx) {
       return { done: true };
     }
     ctx.pending = { kind: 'purchase', planId: p.id, name: p.name, priceStr: p.priceStr };
+    const isConv = !!(myProfile && myProfile.subMigrated === true && curSp && curSp.rank > p.rank);
     pushLines(lines,
-      { t: 'out', s: `Subscription: ${p.name} — ${p.priceStr} Gubbys / month (auto-renews)` },
+      { t: 'out', s: isConv ? `Convert: ${curSp.name} -> ${p.name} (Free, converts remaining time)` : `Subscription: ${p.name} — ${p.priceStr} Gubbys / month (auto-renews)` },
       { t: 'warn', s: 'Confirm? [y/n]' }
     );
     return { done: true };

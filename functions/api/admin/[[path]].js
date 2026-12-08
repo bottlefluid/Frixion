@@ -3530,24 +3530,46 @@ async function bankRoute(env, b) {
       if (u.subMigrated === true && curPlan && curPlan.id === plan.id) {
         fail(409, `You already have ${plan.name} active (auto-renews monthly — you cannot stack extra months).`);
       }
-      if (totalUnits < plan.units) {
-        fail(402, `Insufficient GubbyCoin on Main Card (need ${plan.priceStr} Gubbys, have ${formatGubbyUnits(totalUnits)} Gubbys).`);
+      const isDowngrade = u.subMigrated === true && !!curPlan && curPlan.rank > plan.rank;
+      let nextMainUnits = totalUnits;
+      let until = now + SUB_DURATION_MS;
+      let convertedMs = 0;
+      let autoRenew = true;
+      let entryTitle = `Subscribed to ${plan.name} (1 month)`;
+      let entryKind = 'subscribe';
+      let entryAmountUnits = plan.units.toString();
+      let entryAmount = '-' + plan.priceStr;
+      if (isDowngrade) {
+        const curUntil = Number(u.subUntil || u.premiumUntil) || now;
+        const remMs = BigInt(Math.max(1000, curUntil - now));
+        const maxConvertMs = 5n * 365n * 86400000n;
+        const rawMs = (remMs * curPlan.units) / plan.units;
+        convertedMs = Number(rawMs > maxConvertMs ? maxConvertMs : rawMs);
+        until = now + convertedMs;
+        autoRenew = u.subAutoRenew !== false;
+        entryKind = 'sub_convert';
+        entryTitle = `Converted ${curPlan.name} -> ${plan.name} (Free)`;
+        entryAmountUnits = '0';
+        entryAmount = '0';
+      } else {
+        if (totalUnits < plan.units) {
+          fail(402, `Insufficient GubbyCoin on Main Card (need ${plan.priceStr} Gubbys, have ${formatGubbyUnits(totalUnits)} Gubbys).`);
+        }
+        nextMainUnits = totalUnits - plan.units;
       }
-      const nextMainUnits = totalUnits - plan.units;
       mainCard.gubbyUnits = nextMainUnits.toString();
-      const until = now + SUB_DURATION_MS;
       const userUpdates = {
         subPlan: plan.id,
         subUntil: until,
         premiumUntil: plan.rank >= 2 ? until : null,
-        subAutoRenew: true,
+        subAutoRenew: autoRenew,
         subMigrated: true,
       };
       const entry = {
         id: 'sub_' + now.toString(36) + bankRandInt(10, 99),
-        at: now, kind: 'subscribe',
-        title: `Subscribed to ${plan.name} (1 month)`,
-        amountUnits: plan.units.toString(), amount: '-' + plan.priceStr, ok: true,
+        at: now, kind: entryKind,
+        title: entryTitle,
+        amountUnits: entryAmountUnits, amount: entryAmount, ok: true,
       };
       const nextGu = {
         ...guData,
@@ -3566,11 +3588,15 @@ async function bankRoute(env, b) {
       if (done) {
         return {
           ok: true,
+          converted: isDowngrade,
+          convertedMs,
+          fromPlan: isDowngrade ? curPlan.id : null,
+          fromPlanName: isDowngrade ? curPlan.name : null,
           subPlan: plan.id,
           planName: plan.name,
           subUntil: until,
           premiumUntil: userUpdates.premiumUntil,
-          subAutoRenew: true,
+          subAutoRenew: autoRenew,
           mainCardLast4: mainCard.number.slice(-4),
           ...gubbyStatsPayload(gDoc && gDoc.data, nextGu, nextMainUnits),
         };
@@ -3579,17 +3605,21 @@ async function bankRoute(env, b) {
     fail(409, 'Frixion is busy. Try again.');
   }
 
-  if (action === 'sub_cancel') {
+  if (action === 'sub_auto_renew' || action === 'sub_cancel') {
+    const enabled = action === 'sub_cancel' ? false : !!b.enabled;
     for (let i = 0; i < 4; i++) {
       const [prof] = await fsGetMany(env, [`users/${me.name}`]);
       const u = mine(prof, me);
+      if (enabled && !activeSubPlanOf(u, Date.now())) {
+        fail(400, 'No active subscription to turn auto-renew on for.');
+      }
       const done = await fsCommit(env, [{
-        update: { name: docName(env, `users/${me.name}`), fields: docFields({ subAutoRenew: false }) },
+        update: { name: docName(env, `users/${me.name}`), fields: docFields({ subAutoRenew: enabled }) },
         updateMask: { fieldPaths: ['subAutoRenew'] },
         currentDocument: { updateTime: prof.updateTime },
       }]);
       if (done) {
-        return { ok: true, subPlan: u.subPlan || null, subUntil: Number(u.subUntil) || null, subAutoRenew: false };
+        return { ok: true, subPlan: u.subPlan || null, subUntil: Number(u.subUntil) || null, subAutoRenew: enabled };
       }
     }
     fail(409, 'Frixion is busy. Try again.');

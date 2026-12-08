@@ -1839,6 +1839,33 @@ check('v4.84: Subscriptions wipe legacy Premium, block stacking (409), enforce G
   && BigInt(autoRenewRes.mainCardGubbyUnits) === preRenewUnits - 3800000000n,
   { subWipe, subGo, subGoStackDeny, goEarnOk, goEarnOver, subPlus, subCancelRes, autoRenewRes });
 
+// 2b. Subscriptions auto-renew ON/OFF toggle & free downgrade time conversion (Max -> Ultra ~60d -> Go, 0 Gubbys charged)
+await rpc('fx_commit', { writes: [
+  { path: 'users/Air', updatePaths: [[['subPlan'], null], [['subUntil'], null], [['premiumUntil'], null], [['subAutoRenew'], false], [['subMigrated'], true]] },
+] });
+const renewNoSub = await bankCall(airTokV482, 'sub_auto_renew', { enabled: true });
+const subMax = await bankCall(airTokV482, 'sub_subscribe', { plan: 'max' });
+const arOff = await bankCall(airTokV482, 'sub_auto_renew', { enabled: false });
+const arOn = await bankCall(airTokV482, 'sub_auto_renew', { enabled: true });
+const preConvUnits = BigInt(subMax.balanceUnits);
+const convUltra = await bankCall(airTokV482, 'sub_subscribe', { plan: 'ultra' });
+const convGo = await bankCall(airTokV482, 'sub_subscribe', { plan: 'go' });
+const convGoStackDeny = await bankCall(airTokV482, 'sub_subscribe', { plan: 'go' });
+check('v4.84: Subscriptions toggle auto-renew OFF->ON and freely convert higher->lower plan time (Max->Ultra ~60d, Go clears premium)',
+  renewNoSub.status === 400
+  && subMax.ok && subMax.subPlan === 'max' && subMax.converted === false && subMax.subAutoRenew === true
+  && arOff.ok && arOff.subAutoRenew === false
+  && arOn.ok && arOn.subAutoRenew === true
+  && convUltra.ok && convUltra.converted === true && convUltra.subPlan === 'ultra'
+  && BigInt(convUltra.balanceUnits) === preConvUnits
+  && convUltra.convertedMs >= 59 * 86400000 && convUltra.convertedMs <= 61 * 86400000
+  && Number(convUltra.premiumUntil) > Date.now()
+  && convGo.ok && convGo.converted === true && convGo.subPlan === 'go' && convGo.premiumUntil === null
+  && BigInt(convGo.balanceUnits) === preConvUnits
+  && convGo.convertedMs >= 235 * 86400000
+  && convGoStackDeny.status === 409,
+  { renewNoSub, subMax, arOff, arOn, convUltra, convGo, convGoStackDeny });
+
 // 3. Premade card full editing (Equinox) + Image + Color + Brand Icon + Hack Difficulty + Tax Scaling + Reset
 const eqEdit = await bankCall(testerTokV482, 'brand_save', {
   id: 'equinox',

@@ -391,7 +391,36 @@ function site(req, res) {
   if (!file.startsWith(ROOT + path.sep) || /[\\/]\.(git|claude)([\\/]|$)/.test(file)) { res.writeHead(403); return res.end(); }
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store' });
+    const ct = TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
+    const range = req.headers.range;
+    if (range && st.size > 0) {
+      const m = /^bytes=(\d*)-(\d*)$/i.exec(String(range).trim());
+      if (m) {
+        let start = m[1] === '' ? NaN : parseInt(m[1], 10);
+        let end = m[2] === '' ? NaN : parseInt(m[2], 10);
+        if (Number.isNaN(start) && !Number.isNaN(end)) {
+          start = Math.max(0, st.size - end);
+          end = st.size - 1;
+        } else {
+          if (Number.isNaN(start)) start = 0;
+          if (Number.isNaN(end) || end >= st.size) end = st.size - 1;
+        }
+        if (start < 0 || start >= st.size || start > end) {
+          res.writeHead(416, { 'Content-Range': `bytes */${st.size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+          return res.end();
+        }
+        res.writeHead(206, {
+          'Content-Type': ct,
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${start}-${end}/${st.size}`,
+          'Content-Length': end - start + 1,
+          'Cache-Control': 'no-store',
+        });
+        if (req.method === 'HEAD') return res.end();
+        return fs.createReadStream(file, { start, end }).pipe(res);
+      }
+    }
+    res.writeHead(200, { 'Content-Type': ct, 'Accept-Ranges': 'bytes', 'Content-Length': st.size, 'Cache-Control': 'no-store' });
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).pipe(res);
   });
