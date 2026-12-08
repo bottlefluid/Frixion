@@ -404,6 +404,7 @@ const SB = { SUPABASE_URL: `http://127.0.0.1:${PORT_SUPABASE}`, SUPABASE_SECRET_
 const ENVS = {
   admin: { ...SB, FIRESTORE_URL: 'http://127.0.0.1:8080/v1/projects/liquidalt/databases/(default)/documents', FIRESTORE_BEARER: 'owner',
     AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1',
+    OWNER_USERNAME: process.env.OWNER_USERNAME || 'Tester',
     AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2',
     PUTER_API_URL: `http://127.0.0.1:${PORT_AI_MOCK}`,
     GITHUB_API_URL: `http://127.0.0.1:${PORT_GH_MOCK}` },

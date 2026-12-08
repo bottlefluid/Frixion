@@ -1996,4 +1996,96 @@ check('v4.84: Owner bypasses profile blacklist & DM user block in Postgres RLS, 
   && !sfMsgDeny.ok && ownerMsgBypass.ok,
   { ownerBypassBlacklist, ownerSfBlocked, sfStatus: sfMsgDeny.status, ownerStatus: ownerMsgBypass.status });
 
+// 10. Cloudflare Variable Owner (OWNER_USERNAME) overrides DB, gives/takes Owner, and stays strictly above Granted Owners
+await rpc('fx_commit', { writes: [
+  { path: 'users/Tester', updatePaths: [[['owner'], false], [['cfOwner'], false], [['ownerGrantedBy'], null]] },
+  { path: 'users/Air', updatePaths: [[['owner'], true], [['cfOwner'], false], [['ownerGrantedBy'], null], [['coowner'], false]] },
+] });
+const cfClaimsTester = await call('admin', 'claims', { token: testerTokV482 });
+const rogueClaimsAir = await call('admin', 'claims', { token: airTokV482 });
+const testerAfterCf = await doc('users/Tester');
+const airAfterRogue = await doc('users/Air');
+const grantSumiOwner = await call('admin', 'set-owner', { token: testerTokV482, username: 'Sumi', owner: true });
+const sumiOwnerCheck = await bankCall(sumiTokV482, 'gubby_owner_inspect', { to: 'Air' });
+const sumiSetOwnerDeny = await call('admin', 'set-owner', { token: sumiTokV482, username: 'Air', owner: true });
+const sumiTakeRootDeny = await call('admin', 'set-owner', { token: sumiTokV482, username: 'Tester', owner: false });
+const sumiGrantedDoc = await doc('users/Sumi');
+check('v4.84: Cloudflare OWNER_USERNAME overrides DB owner, grants/revokes normal Owner, and blocks non-root set-owner (403)',
+  cfClaimsTester.ok && cfClaimsTester.rootOwner === true && cfClaimsTester.owner === true && cfClaimsTester.ownerSynced === true
+  && rogueClaimsAir.ok && rogueClaimsAir.rootOwner === false && rogueClaimsAir.owner === false && rogueClaimsAir.ownerSynced === true
+  && testerAfterCf.owner === true && testerAfterCf.cfOwner === true && airAfterRogue.owner === false
+  && grantSumiOwner.ok && grantSumiOwner.owner === true && sumiGrantedDoc.owner === true && sumiGrantedDoc.cfOwner === false
+  && sumiOwnerCheck.ok && sumiSetOwnerDeny.status === 403 && sumiTakeRootDeny.status === 403,
+  { cfClaimsTester, rogueClaimsAir, grantSumiOwner, sumiOwnerCheck, sumiSetOwnerDeny, sumiTakeRootDeny });
+
+// 11. Higher-rank Snitch & Jail immunity hierarchy: Rank 4 (CF Owner) > Rank 3 (Granted Owner) > Rank 2 (Co-Owner)
+await rpc('fx_commit', { writes: [
+  { path: 'users/Air', updatePaths: [[['coowner'], true], [['owner'], false], [['op'], false], [['sfMode'], false], [['orbs'], 50000]] },
+  { path: 'users/Sumi', updatePaths: [[['coowner'], false], [['sfMode'], false], [['orbs'], 50000]] },
+  { path: 'referralCodes/hack_user_Air', set: { ...freshHackDoc, tiers: [1, 2, 3] } },
+  { path: 'referralCodes/hack_user_Sumi', set: { ...freshHackDoc, tiers: [1, 2, 3] } },
+  { path: 'referralCodes/hack_user_Tester', set: { ...freshHackDoc, tiers: [1, 2, 3] } },
+] });
+const novaSnitchCoDeny = await hackCall(nova, 'snitch', { target: 'Air' });
+const coSnitchOwnerDeny = await hackCall(airTokV482, 'snitch', { target: 'Sumi' });
+const ownerSnitchCfDeny = await hackCall(sumiTokV482, 'snitch', { target: 'Tester' });
+const sumiProfileOnAir = await hackCall(sumiTokV482, 'profile_check', { target: 'Air', rel: {} });
+const ownerSnitchCoOk = await hackCall(sumiTokV482, 'snitch', { target: 'Air' });
+const airHigherPlea = await hackCall(airTokV482, 'court_plea', { plea: 'not_guilty', statement: 'innocent' });
+const airEarnWhileJailed = await call('admin', 'earn', { token: airTokV482, n: 10 });
+const cfProfileOnSumi = await hackCall(testerTokV482, 'profile_check', { target: 'Sumi', rel: {} });
+const cfSnitchOwnerOk = await hackCall(testerTokV482, 'snitch', { target: 'Sumi' });
+const sumiHigherPlea = await hackCall(sumiTokV482, 'court_plea', { plea: 'not_guilty', statement: 'innocent' });
+const sumiEarnWhileJailed = await call('admin', 'earn', { token: sumiTokV482, n: 10 });
+const revokeSumiOwner = await call('admin', 'set-owner', { token: testerTokV482, username: 'Sumi', owner: false });
+const sumiAfterRevokeDoc = await doc('users/Sumi');
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Air', set: { ...freshHackDoc, tiers: [1, 2, 3] } },
+  { path: 'referralCodes/hack_user_Sumi', set: { ...freshHackDoc, tiers: [1, 2, 3] } },
+  { path: 'users/Air', updatePaths: [[['coowner'], false]] },
+] });
+check('v4.84: Owners & Co-Owners immune to equal/lower snitch (403) while higher rank (Owner->Co-Owner, CF Owner->Owner) jails cleanly',
+  novaSnitchCoDeny.status === 403 && coSnitchOwnerDeny.status === 403 && ownerSnitchCfDeny.status === 403
+  && sumiProfileOnAir.canSnitch === true && sumiProfileOnAir.higherRankSnitch === true
+  && ownerSnitchCoOk.ok && ownerSnitchCoOk.higherRank === true && Number(ownerSnitchCoOk.reward) === 0
+  && airHigherPlea.ok && airHigherPlea.jail?.active === true && airEarnWhileJailed.status === 403
+  && cfProfileOnSumi.canSnitch === true && cfSnitchOwnerOk.ok && cfSnitchOwnerOk.higherRank === true
+  && sumiHigherPlea.ok && sumiHigherPlea.jail?.active === true && sumiEarnWhileJailed.status === 403
+  && revokeSumiOwner.ok && revokeSumiOwner.owner === false && sumiAfterRevokeDoc.owner === false,
+  { novaSnitchCoDeny, coSnitchOwnerDeny, ownerSnitchCfDeny, ownerSnitchCoOk, airHigherPlea, airEarnWhileJailed, cfSnitchOwnerOk, sumiHigherPlea, sumiEarnWhileJailed, revokeSumiOwner });
+
+// 12. Shared public "Guest" account login (even when Guest has a password set)
+const uidFromIdTok = tok => (tok ? JSON.parse(Buffer.from(tok.split('.')[1], 'base64url')).user_id : null);
+const guestReq1 = await call('admin', 'guest', {});
+const guestSign1 = guestReq1.token
+  ? await (await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=fake`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: guestReq1.token, returnSecureToken: true }),
+    })).json()
+  : null;
+const guestUid1 = uidFromIdTok(guestSign1?.idToken);
+if (guestUid1) {
+  await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/liquidalt/accounts:update`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+    body: JSON.stringify({ localId: guestUid1, password: 'frixion:guest_custom_pw' }),
+  });
+}
+const guestReq2 = await call('admin', 'guest', {});
+const guestSign2 = guestReq2.token
+  ? await (await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=fake`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: guestReq2.token, returnSecureToken: true }),
+    })).json()
+  : null;
+const guestUid2 = uidFromIdTok(guestSign2?.idToken);
+const guestProfileDoc = await doc('users/Guest');
+const guestEarn = guestSign2?.idToken ? await call('admin', 'earn', { token: guestSign2.idToken, n: 25 }) : null;
+check('v4.84: Play as Guest provisions shared "Guest" account and logs into same uid even when Guest has a password',
+  guestReq1.ok && guestReq1.username === 'Guest' && !!guestUid1
+  && guestReq2.ok && guestReq2.username === 'Guest' && guestUid2 === guestUid1
+  && guestProfileDoc?.username === 'Guest' && guestProfileDoc?.authUid === guestUid1
+  && guestEarn?.status === 200 && guestEarn?.added === 25 && guestEarn?.orbs === 75,
+  { guestReq1, guestUid1, guestUid2, guestProfileDoc, guestEarn });
+
 process.exit(summary() ? 1 : 0);

@@ -93,8 +93,6 @@ function fmtLeft(ms) {
 
 // ---------- JAIL ENFORCEMENT & BARRED WINDOW ----------
 window.isJailedClient = function () {
-  if (typeof myProfile !== 'undefined' && myProfile && (myProfile.owner === true || myProfile.coowner === true) && myProfile.sfMode !== true) return false;
-  if (st.data && st.data.staffImmune) return false;
   return !!(st.data && st.data.jail && st.data.jail.active && Number(st.data.jail.until) > Date.now());
 };
 
@@ -139,7 +137,7 @@ function syncJailUiState() {
     }
   }
 
-  if (st.data && st.data.court && st.data.court.active && !st.data.staffImmune) {
+  if (st.data && st.data.court && st.data.court.active) {
     openCourtModal();
   }
 }
@@ -1109,7 +1107,8 @@ window.hackDecorateProfileModal = function (username, info) {
   if (!wrap) return;
   const w = info && info.wanted && Number(info.wanted.stars) > 0 ? info.wanted : null;
   const j = info && info.jailed && info.jailed.active !== false && Number(info.jailed.until) > Date.now() ? info.jailed : null;
-  if (!w && !j) {
+  const snitchOnly = !w && !!(info && info.canSnitch);
+  if (!w && !j && !snitchOnly) {
     wrap.innerHTML = '';
     wrap.classList.add('hidden');
     return;
@@ -1119,6 +1118,10 @@ window.hackDecorateProfileModal = function (username, info) {
     ${w ? `<div class="pfbi-row">
       <div class="pfbi-badge">${FBI_ICON_SVG}<span>WANTED: ${'★'.repeat(w.stars)}${'☆'.repeat(5 - w.stars)} (${fmt(w.bounty)} Orbs bounty)</span></div>
       ${info.canSnitch ? `<button type="button" class="btn-danger slim" id="pfbi-snitch-btn">Rat Out to FBI</button>` : ''}
+    </div>` : ''}
+    ${snitchOnly ? `<div class="pfbi-row">
+      <div class="pfbi-badge">${FBI_ICON_SVG}<span>Higher-Rank FBI Authority</span></div>
+      <button type="button" class="btn-danger slim" id="pfbi-snitch-btn">Rat Out to FBI</button>
     </div>` : ''}
     ${j ? `<div class="pfbi-row">
       <div class="pfbi-badge"><span>IN JAIL (${fmtLeft(Number(j.until) - Date.now())} left)</span></div>
@@ -1132,7 +1135,11 @@ window.hackDecorateProfileModal = function (username, info) {
       try {
         const res = await hackCall('snitch', { target: username });
         btn.remove();
-        if (typeof toast === 'function') toast(`Reported @${username} to the FBI! Rewarded +${fmt(res.reward)} Orbs.`, 'success');
+        if (typeof toast === 'function') {
+          toast(res.reward > 0
+            ? `Reported @${username} to the FBI! Rewarded +${fmt(res.reward)} Orbs.`
+            : `Issued higher-rank FBI warrant against @${username}.`, 'success');
+        }
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
         if (typeof openProfileModal === 'function') openProfileModal(username);
       } catch (err) {

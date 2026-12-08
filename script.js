@@ -1774,6 +1774,7 @@ const UPDATES = [
       'Full Bank Card Customization & Hack Security: Owners and Co-Owners can now fully edit premade cards like Equinox, combine custom background colors with card images, upload custom card brand emblems, and configure hack difficulty (higher purchase taxes automatically harden security).',
       'Direct Easter Egg OBTAIN, Faster /purge & 3 New Eggs: Upgraded /purge to clear whole conversations cleanly without leaving messages behind, moved Easter Eggs above Admin Panel with direct OBTAIN unlocks, and added 3 new easter eggs (124 total).',
       'FBI & Block Immunity: Owners and Co-Owners are protected from card robberies, jail sentences, and accidental Untraceable turn-off (turning on /sfmode makes you play like a normal member), Owners bypass blocks & profile filters, and fixed duplicate bounty payouts when snitching.',
+      'Play as Guest: Added a "Play as Guest" button on the login screen so anyone can jump into Frixion right away using the shared public Guest account.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
@@ -3205,7 +3206,9 @@ let myUid = null;          // holds the current username
 let myProfile = null;
 let isAdmin = false;
 let sfMode = false;  // staff "player mode": the account keeps its rank but acts like a normal player until /sfmode flips it back
-let isOwner = false; // set ONLY via a manually-added `owner: true` field on a user doc in Firebase — no in-app UI ever grants it
+let isOwner = false; // resolved via Cloudflare OWNER_USERNAME / granted owners (or legacy fallback when unset)
+let myIsRootOwner = false;
+let claimsSyncedThisSession = false;
 let lastHandledRedirectNonce = null;
 // isAdmin / isOwner are the *effective* flags every feature checks. With sfmode on they are both
 // false, so staff commands, panels and moderation shortcuts all behave like a normal player's.
@@ -3499,8 +3502,10 @@ function roleTag(profile) {
 // Banning, timing out, ranks, redirects and deleting: yourself, or anyone strictly below you. Since v4.66 (request 48)
 // that goes for Admins too: an Admin no longer bans another Admin (the database checks the same,
 // supabase/sql/013_v466.sql).
+function isRootOwnerNow() { return !sfMode && (myIsRootOwner || !!(myProfile && myProfile.cfOwner === true)); }
 function canManagePlatformUser(target) {
   if (!target || target.username === myUid) return true;
+  if (target.cfOwner === true && !isRootOwnerNow()) return false;
   const mine = platformRank(myProfile), theirs = platformRank(target);
   if (theirs >= 1) return mine > theirs;
   return mine >= 1;
@@ -3509,6 +3514,7 @@ function canManagePlatformUser(target) {
 // Co-Owner (or their own alt), and an Admin another Admin.
 function canEditPlatformUser(target) {
   if (!target || target.username === myUid) return true;
+  if (target.cfOwner === true && !isRootOwnerNow()) return false;
   const mine = platformRank(myProfile);
   return mine >= 1 && mine >= platformRank(target);
 }
@@ -5384,6 +5390,7 @@ function showAuthScreen() {
   $('boot-screen').classList.add('hidden');
   $('auth-screen').classList.remove('hidden');
   $('app').classList.add('hidden');
+  if ($('guest-login-btn')) { $('guest-login-btn').disabled = false; $('guest-login-btn').textContent = 'Play as Guest'; }
   authView('login-view');
   if (OVERLAY_WINDOW) desktopOverlayReady(false);   // nobody is signed in: the app opens its main window instead
 }
@@ -5638,6 +5645,32 @@ $('login-btn').onclick = async () => {
   $('login-btn').disabled = false; $('login-btn').textContent = 'Log In';
 };
 
+if ($('guest-login-btn')) $('guest-login-btn').onclick = async () => {
+  const err = $('login-error'), gBtn = $('guest-login-btn'), lBtn = $('login-btn');
+  err.textContent = '';
+  gBtn.disabled = true; gBtn.textContent = 'Joining as Guest...';
+  if (lBtn) lBtn.disabled = true;
+  try {
+    const r = await fetch(`${ADMIN_API}/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: '{}',
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.token) throw new Error(j.error || 'Could not join as Guest.');
+    const cred = await auth.signInWithCustomToken(j.token);
+    if ((await enterAs(cred.user, err)) === false) {
+      await auth.signOut().catch(() => {});
+      err.textContent = 'Could not join as Guest.';
+    }
+  } catch (e) {
+    err.textContent = authErrorText(e);
+  } finally {
+    gBtn.disabled = false; gBtn.textContent = 'Play as Guest';
+    if (lBtn) { lBtn.disabled = false; lBtn.textContent = 'Log In'; }
+  }
+};
+
 $('register-btn').onclick = async () => {
   const username = $('reg-username').value.trim();
   const pass = $('reg-password').value;
@@ -5722,7 +5755,7 @@ $('logout-btn').onclick = async () => {
   setSession(null);
   await auth.signOut().catch(() => {});
   stopGameEngines();
-  claimsPromise = null;   // (the next account to log in here asks for its own)
+  claimsPromise = null; claimsSyncedThisSession = false; myIsRootOwner = false;   // (the next account to log in here asks for its own)
   myUid = null; myProfile = null; profileCache = {}; profileFetchedAt = {}; myLookSig = null; isAdmin = false; isOwner = false; sfMode = false; ephemeralMsgs = []; seedBotProfiles();
   profileInFlight.clear(); catalogsStarted.clear(); eggsLoadPromise = null; eggsLoaded = false;
   if (typeof dmRenderRaf !== 'undefined' && dmRenderRaf) { cancelAnimationFrame(dmRenderRaf); dmRenderRaf = 0; }
@@ -21335,7 +21368,7 @@ async function renderAdminActions() {
     return;
   }
   const ban = banStatus(u), punish = canManagePlatformUser(u);   // (the same rank: Orbs, Premium, items and badges only)
-  queueMicrotask(() => renderCoOwnerBlock(wrap, u));
+  queueMicrotask(() => { renderCoOwnerBlock(wrap, u); renderOwnerGrantBlock(wrap, u); });
   wrap.innerHTML = `
     <div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${esc(u.username)}${roleTag(u)}</div><div class="as-sub">${ban.banned ? ('Banned — ' + esc(ban.reason)) : 'Not banned'}</div></div></div>
     ${punish ? '' : '<div class="ab-note admin-same-rank">The same rank as you: you can change their Orbs, Premium, Shop items and badges, but banning, timing out, ranks and deleting take a higher rank.</div>'}
@@ -21566,6 +21599,45 @@ async function adminAdjustOrbs(username, sign) {
   } catch (e) { toast('Could not update Orbs.', 'error'); }
 }
 
+// Only the Cloudflare variable Owner can give or remove Owner on other accounts.
+function renderOwnerGrantBlock(wrap, u) {
+  if (!isRootOwnerNow() || !u || u.username === myUid || u.cfOwner === true) return;
+  if (wrap.querySelector('#admin-owner-block')) return;
+  wrap.insertAdjacentHTML('beforeend', `
+    <div class="admin-block" id="admin-owner-block">
+      <div class="ab-title">Owner</div>
+      <span class="ab-note">${u.owner ? 'Has normal Owner permissions across Frixion.' : 'Not an Owner.'}</span>
+      <div class="ab-row" style="margin-top:8px">
+        <button class="${u.owner ? 'btn-secondary' : 'btn-accent-inline'} slim" id="admin-owner-btn">${u.owner ? 'Remove Owner' : 'Make Owner'}</button>
+      </div>
+    </div>`);
+  $('admin-owner-btn').onclick = async () => {
+    const btn = $('admin-owner-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const token = await auth.currentUser.getIdToken(true);
+      const wantOwner = !u.owner;
+      const r = await fetch(`${ADMIN_API}/set-owner`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ token, username: u.username, owner: wantOwner }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Could not update Owner.');
+      u.owner = wantOwner;
+      u.cfOwner = false;
+      if (profileCache[u.username]) {
+        profileCache[u.username].owner = wantOwner;
+        profileCache[u.username].cfOwner = false;
+      }
+      toast(wantOwner ? `Made ${u.username} an Owner.` : `Removed Owner from ${u.username}.`);
+      renderAdminList();
+    } catch (e) {
+      toast(e.message || 'Could not update Owner.', 'error');
+      if (btn) btn.disabled = false;
+    }
+  };
+}
 // Only the real Owner can hand out or take away Co-Owner.
 function renderCoOwnerBlock(wrap, u) {
   if (!myProfile || !myProfile.owner || u.username === myUid || u.owner) return;
@@ -21650,9 +21722,24 @@ function ensureClaims(force) {
   if (claimsPromise && !force) return claimsPromise;
   const p = claimsPromise = (async () => {
     const user = auth.currentUser, have = await user.getIdTokenResult();
-    if (have.claims.n === myUid && have.claims.r === platformRank(myProfile) && have.claims.role === 'authenticated') return true;
+    if (claimsSyncedThisSession && !force && have.claims.n === myUid && have.claims.r === platformRank(myProfile) && have.claims.role === 'authenticated') {
+      myIsRootOwner = !!(myIsRootOwner || have.claims.rootOwner === true || myProfile.cfOwner === true);
+      return true;
+    }
     const r = await fetch(`${ADMIN_API}/claims`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: have.token }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'claims ' + r.status);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'claims ' + r.status);
+    claimsSyncedThisSession = true;
+    myIsRootOwner = !!j.rootOwner;
+    if (j.ownerSynced || (typeof j.owner === 'boolean' && !!myProfile.owner !== j.owner) || !!myProfile.cfOwner !== !!j.rootOwner) {
+      myProfile.owner = typeof j.owner === 'boolean' ? j.owner : !!myProfile.owner;
+      myProfile.cfOwner = !!j.rootOwner;
+      profileCache[myUid] = myProfile;
+      staffFlagsFromProfile(myProfile);
+      applyAdminVisibility();
+      if ($('egg-guide-nav')) $('egg-guide-nav').classList.toggle('hidden', !realOwner());
+      if (typeof renderSelfPanel === 'function') renderSelfPanel();
+    }
     await user.getIdToken(true);                    // the new claims come on a fresh token, which the Realtime Database picks up
     return true;
   })().catch(e => { console.warn('Game sign-in not set up:', e.message); if (claimsPromise === p) claimsPromise = null; return false; });

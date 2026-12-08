@@ -80,6 +80,8 @@ export async function onRequest(context) {
     // (bodies come as text/plain, so other sites can call these without a preflight)
     if (route === 'one-time-password' && request.method === 'POST') return json(await oneTimePassword(env, await request.json().catch(() => ({}))));
     if (route === 'redeem' && request.method === 'POST') return json(await redeem(env, request, await request.json().catch(() => ({}))));
+    if (route === 'guest' && request.method === 'POST') return json(await guestLogin(env, request));
+    if (route === 'set-owner' && request.method === 'POST') return json(await setOwnerRole(env, await request.json().catch(() => ({}))));
     if (route === 'ip' && request.method === 'GET') return json(await ipCheck(env, request));
     if (route === 'seen' && request.method === 'POST') return json(await ipSeen(env, request, await request.json().catch(() => ({}))));
     if (route === 'claims' && request.method === 'POST') return json(await setClaims(env, await request.json().catch(() => ({}))));
@@ -102,6 +104,7 @@ export async function onRequest(context) {
         prepareCardCharge, prepareRecipientDeposit, ensureBankWallet, loadBankBrands, brandDefOf,
         cardPath, walletPath, luhnPan: genCardNumber, randCvv: genCvv, BANK_BRANDS, EGGS, infinite, orbsAfter,
         externalFetch: globalThis.fetch,
+        isRootOwner, rootOwnerNames, resolveEffectiveUser, authorityRank,
       }));
     }
     if (route === 'ai' && request.method === 'POST') {
@@ -231,11 +234,61 @@ async function verifyIdToken(env, token) {
   if (claims.aud !== PROJECT || claims.iss !== 'https://securetoken.google.com/' + PROJECT || !(claims.exp > now) || !(claims.iat <= now + 300) || !claims.sub) fail(401, 'Sign in again, then try once more.');
   return claims;
 }
-// The Owner: the sign-in's accounts/ entry names a profile with owner: true that names the sign-in back.
+// Owner resolution: Cloudflare text variable OWNER_USERNAME is the root Owner (authorityRank 4),
+// slightly stronger than granted/database Owners (authorityRank 3) and able to grant/remove Owner.
+const OWNER_GRANTS_PATH = 'referralCodes/owner_grants';
+function rootOwnerNames(env) {
+  const raw = String((env && env.OWNER_USERNAME) || '').trim();
+  if (!raw) return new Set();
+  return new Set(raw.split(',').map(s => s.trim()).filter(Boolean));
+}
+function isRootOwner(env, name) {
+  return typeof name === 'string' && !!name && rootOwnerNames(env).has(name);
+}
+async function loadOwnerGrants(env) {
+  const doc = await fsGet(env, OWNER_GRANTS_PATH);
+  return doc && doc.granted && typeof doc.granted === 'object' ? doc.granted : {};
+}
+function applySyncOwnerOverlay(env, name, u) {
+  if (!u || typeof u !== 'object') return u;
+  const roots = rootOwnerNames(env);
+  if (roots.has(name)) return { ...u, owner: true, cfOwner: true };
+  if (roots.size > 0 && (u.owner === true || u.cfOwner === true) && !u.ownerGrantedBy) {
+    return { ...u, owner: false, cfOwner: false };
+  }
+  return u;
+}
+async function resolveEffectiveUser(env, name, u, grants = null) {
+  if (!u || typeof u !== 'object') return u;
+  const roots = rootOwnerNames(env);
+  if (roots.has(name)) return { ...u, owner: true, cfOwner: true };
+  if (roots.size > 0) {
+    const g = grants || ((u.owner === true || u.cfOwner === true || u.ownerGrantedBy) ? await loadOwnerGrants(env) : null);
+    if (g && g[name]) {
+      return { ...u, owner: true, cfOwner: false, ownerGrantedBy: g[name].by || u.ownerGrantedBy || '' };
+    }
+    if (u.owner === true || u.cfOwner === true || u.ownerGrantedBy) {
+      return { ...u, owner: false, cfOwner: false, ownerGrantedBy: null };
+    }
+    return u;
+  }
+  return u;
+}
+function authorityRank(env, name, u) {
+  if (!u || u.sfMode === true) return 0;
+  if (isRootOwner(env, name)) return 4;
+  if (u.owner === true && !(rootOwnerNames(env).size > 0 && !u.ownerGrantedBy)) return 3;
+  if (u.coowner === true) return 2;
+  if (u.op === true) return 1;
+  return 0;
+}
+
+// The Owner: the sign-in's accounts/ entry names a profile with effective owner: true that names the sign-in back.
 async function requireOwner(env, token) {
   const claims = await verifyIdToken(env, token);
   const acct = await fsGet(env, `accounts/${claims.sub}`);
-  const me = acct && typeof acct.username === 'string' ? await fsGet(env, `users/${acct.username}`) : null;
+  const rawMe = acct && typeof acct.username === 'string' ? await fsGet(env, `users/${acct.username}`) : null;
+  const me = rawMe ? await resolveEffectiveUser(env, acct.username, rawMe) : null;
   if (!me || me.authUid !== claims.sub || me.owner !== true) fail(403, 'Only the Owner can do that.');
   return acct.username;
 }
@@ -403,21 +456,37 @@ async function setClaims(env, { token, username }) {
   const claims = await verifyIdToken(env, token);
   const acct = await fsGet(env, `accounts/${claims.sub}`);
   const myName = acct && typeof acct.username === 'string' ? acct.username : null;
-  const me = myName ? await fsGet(env, `users/${myName}`) : null;
-  if (!me || me.authUid !== claims.sub) {
+  const rawMe = myName ? await fsGet(env, `users/${myName}`) : null;
+  if (!rawMe || rawMe.authUid !== claims.sub) {
     if (username != null) fail(403, 'That sign-in isn\'t a Frixion account.');
     return putClaims(env, claims.sub, { role: 'authenticated' });   // (registering: it has no username or rank yet)
   }
-  let name = myName, target = me;
+  const roots = rootOwnerNames(env);
+  const grants = roots.size > 0 ? await loadOwnerGrants(env) : null;
+  const me = await resolveEffectiveUser(env, myName, rawMe, grants);
+  let name = myName, target = me, rawTarget = rawMe;
   if (username != null && username !== myName) {
     if (rankOf(me) < 2) fail(403, 'Only the Owner can do that.');
     if (typeof username !== 'string' || !/^[A-Za-z0-9_]{1,40}$/.test(username)) fail(400, 'That isn\'t a username.');
-    target = await fsGet(env, `users/${username}`);
-    if (!target) fail(404, 'No account has that username.');
-    if (typeof target.authUid !== 'string' || !target.authUid) return { ok: true, skipped: 'no sign-in yet' };
+    rawTarget = await fsGet(env, `users/${username}`);
+    if (!rawTarget) fail(404, 'No account has that username.');
+    if (typeof rawTarget.authUid !== 'string' || !rawTarget.authUid) return { ok: true, skipped: 'no sign-in yet' };
     name = username;
+    target = await resolveEffectiveUser(env, name, rawTarget, grants);
   }
-  return putClaims(env, target.authUid, { role: 'authenticated', n: name, r: rankOf(target) });
+  let ownerSynced = false;
+  if (roots.size > 0) {
+    const wantOwner = target.owner === true;
+    const wantCf = target.cfOwner === true;
+    const wantBy = wantCf ? null : (target.ownerGrantedBy || null);
+    if ((rawTarget.owner === true) !== wantOwner || (rawTarget.cfOwner === true) !== wantCf || (rawTarget.ownerGrantedBy || null) !== wantBy) {
+      await fsPatch(env, `users/${name}`, { owner: wantOwner, cfOwner: wantCf, ownerGrantedBy: wantBy });
+      ownerSynced = true;
+    }
+  }
+  const root = isRootOwner(env, name);
+  const res = await putClaims(env, target.authUid, { role: 'authenticated', n: name, r: rankOf(target), rootOwner: root });
+  return { ...res, rootOwner: root, owner: target.owner === true, ownerSynced };
 }
 async function putClaims(env, localId, want) {
   const r = await authCall(env, 'accounts:update', { localId, customAttributes: JSON.stringify(want) });
@@ -428,6 +497,132 @@ async function putClaims(env, localId, want) {
     fail(502, 'Google refused (' + why + ').');
   }
   return { ok: true, claims: want };
+}
+
+// Cloudflare variable Owner ONLY: grant or revoke Owner on any other user account.
+async function setOwnerRole(env, { token, username, owner }) {
+  const roots = rootOwnerNames(env);
+  if (!roots.size) fail(503, 'Set OWNER_USERNAME in Cloudflare Pages environment variables first.');
+  const me = await caller(env, token);
+  const target = String(username || '').trim();
+  if (!USERNAME.test(target)) fail(400, 'That isn\'t a username.');
+  if (target === me.name) fail(400, 'You cannot change your own Owner role.');
+  if (isRootOwner(env, target)) fail(403, 'Cannot change Owner on a Cloudflare variable Owner.');
+  const wantOwner = owner === true;
+
+  for (let i = 0; i < 4; i++) {
+    const [prof, tProf, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`, OWNER_GRANTS_PATH]);
+    const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
+    if (!isRootOwner(env, me.name) || u.sfMode === true) {
+      fail(403, 'Only the Cloudflare variable Owner can give or remove Owner.');
+    }
+    if (!tProf || !tProf.data || tProf.data.terminated === true) fail(404, 'No account has that username.');
+    const curGrants = gDoc && gDoc.data && typeof gDoc.data.granted === 'object' ? { ...gDoc.data.granted } : {};
+    if (wantOwner) curGrants[target] = { by: me.name, at: Date.now() };
+    else delete curGrants[target];
+    const nextUserPatch = { owner: wantOwner, cfOwner: false, ownerGrantedBy: wantOwner ? me.name : null };
+    const nextTargetData = { ...tProf.data, ...nextUserPatch };
+    const done = await fsCommit(env, [
+      setDocWrite(env, OWNER_GRANTS_PATH, { granted: curGrants, updatedAt: Date.now() }, gDoc ? { updateTime: gDoc.updateTime } : { exists: false }),
+      {
+        update: { name: docName(env, `users/${target}`), fields: docFields(nextUserPatch) },
+        updateMask: { fieldPaths: ['owner', 'cfOwner', 'ownerGrantedBy'] },
+        currentDocument: { updateTime: tProf.updateTime },
+      },
+    ]);
+    if (done) {
+      if (typeof tProf.data.authUid === 'string' && tProf.data.authUid) {
+        await putClaims(env, tProf.data.authUid, { role: 'authenticated', n: target, r: rankOf(nextTargetData), rootOwner: false }).catch(() => {});
+      }
+      return { ok: true, username: target, owner: wantOwner };
+    }
+  }
+  fail(409, 'Frixion is busy. Try again.');
+}
+
+// Public shared "Guest" sign-in: anyone can join the shared "Guest" account via Play as Guest even if Guest has a password.
+const hexEmailOf = name => [...new TextEncoder().encode(name)].map(b => b.toString(16).padStart(2, '0')).join('') + '@u.frixionbeta.pages.dev';
+async function guestLogin(env, request) {
+  const ip = callerIp(env, request);
+  const ipHash = await ipId(env, ip);
+  const oldHash = await ipOldId(env, ip);
+  const [netBan, addrBan] = await fsGetMany(env, [`bannedIps/${ipHash}`, ...(oldHash ? [`bannedIps/${oldHash}`] : [])]);
+  if ((netBan && netBan.data && netBan.data.banned === true) || (addrBan && addrBan.data && addrBan.data.banned === true)) {
+    fail(403, 'This network is banned.');
+  }
+  slowDown('guest:' + ipHash, 25);
+
+  const guestName = 'Guest';
+  const existing = await fsGet(env, `users/${guestName}`);
+  if (existing) {
+    if (bannedNow(existing)) fail(403, 'The Guest account is currently banned.');
+    if (typeof existing.authUid === 'string' && existing.authUid) {
+      const acc = await fsGet(env, `accounts/${existing.authUid}`);
+      if (!acc) await fsPatch(env, `accounts/${existing.authUid}`, { username: guestName, at: Date.now() });
+      const eff = await resolveEffectiveUser(env, guestName, existing);
+      await putClaims(env, existing.authUid, { role: 'authenticated', n: guestName, r: rankOf(eff), rootOwner: isRootOwner(env, guestName) }).catch(() => {});
+      return { ok: true, username: guestName, token: await customToken(env, existing.authUid) };
+    }
+  }
+
+  const email = hexEmailOf(guestName);
+  let uid = '';
+  const lookR = await authCall(env, 'accounts:lookup', { email: [email] });
+  if (lookR.ok) {
+    const lookJ = await lookR.json().catch(() => ({}));
+    if (lookJ.users && lookJ.users[0] && lookJ.users[0].localId) uid = lookJ.users[0].localId;
+  }
+  if (!uid) {
+    const randPass = 'frixion:' + [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const mkR = await authCall(env, 'accounts', { email, password: randPass, displayName: guestName });
+    if (mkR.ok) {
+      const mkJ = await mkR.json().catch(() => ({}));
+      if (mkJ.localId) uid = mkJ.localId;
+    } else {
+      const look2R = await authCall(env, 'accounts:lookup', { email: [email] });
+      const look2J = look2R.ok ? await look2R.json().catch(() => ({})) : {};
+      if (look2J.users && look2J.users[0] && look2J.users[0].localId) uid = look2J.users[0].localId;
+    }
+  }
+  if (!uid) fail(503, 'Could not initialize Guest sign-in right now.');
+
+  const guestProfile = {
+    username: guestName,
+    authUid: uid,
+    avatarColor: '#5865f2',
+    status: 'online',
+    premiumUntil: null,
+    theme: 'dark',
+    op: false,
+    orbs: 50,
+    stats: { messagesSent: 0, reactionsGiven: 0, dmsStarted: 0, serversCount: 0 },
+    questsDate: utcDay(),
+    dailyStats: { messagesSent: 0, reactionsGiven: 0, dmsMessaged: 0, channelsMessaged: 0 },
+    claimedQuestsToday: [],
+    bio: '',
+    pronouns: '',
+    bannerColor: '#5865f2',
+    friends: [],
+    incomingRequests: [],
+    outgoingRequests: [],
+    banned: false,
+    banReason: '',
+    bannedUntil: null,
+    createdAt: new Date(),
+  };
+
+  let finalUid = uid;
+  const done = await fsCommit(env, [
+    setDocWrite(env, `users/${guestName}`, guestProfile, { exists: false }),
+    setDocWrite(env, `accounts/${uid}`, { username: guestName, at: Date.now() }),
+  ]);
+  if (!done) {
+    const raced = await fsGet(env, `users/${guestName}`);
+    if (raced && typeof raced.authUid === 'string' && raced.authUid) finalUid = raced.authUid;
+    else fail(409, 'Guest setup conflicted. Try again.');
+  }
+  await putClaims(env, finalUid, { role: 'authenticated', n: guestName, r: isRootOwner(env, guestName) ? 3 : 0, rootOwner: isRootOwner(env, guestName) }).catch(() => {});
+  return { ok: true, username: guestName, token: await customToken(env, finalUid) };
 }
 
 // ---------------- the Orbs economy (v4.57) ----------------
@@ -536,7 +731,7 @@ const bannedNow = u => u.banned === true && (u.bannedUntil == null || u.bannedUn
 function mine(prof, me) {
   if (!prof || prof.data.authUid !== me.uid) fail(403, 'That sign-in isn\'t a Frixion account.');
   if (bannedNow(prof.data)) fail(403, 'This account is banned.');
-  return prof.data;
+  return applySyncOwnerOverlay(ENV, me.name, prof.data);
 }
 // a few requests a minute per account and route (each copy of this function counts its own)
 const asks = new Map();   // "route:name" -> { at, n }
@@ -872,7 +1067,7 @@ async function findEgg(env, { token, egg: id, answer, ownerGrant }) {
   const orbs = EGG_ORBS[def[0]];
   for (let i = 0; i < 6; i++) {
     const [prof, rec, wDoc] = await fsGetMany(env, [`users/${me.name}`, `eggs/${me.name}`, walletPath(me.name)]);
-    const u = mine(prof, me);
+    const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
     assertNotBricked(u, wDoc && wDoc.data);
     const directGrant = ownerGrant === true;
     if (directGrant && u.owner !== true) fail(403, 'Only the Owner can directly obtain eggs.');
@@ -2767,7 +2962,8 @@ async function bankRoute(env, b) {
   const READONLY_BANK = new Set(['summary', 'brands_list', 'gubby_summary', 'gubby_owner_inspect', 'sub_status']);
   if (!READONLY_BANK.has(action)) {
     const [profChk, hkChk] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-    assertNotJailed(hkChk && hkChk.data, fail, 'use Frixion Bank', Date.now(), profChk && profChk.data);
+    const effChk = profChk ? await resolveEffectiveUser(env, me.name, profChk.data) : null;
+    assertNotJailed(hkChk && hkChk.data, fail, 'use Frixion Bank', Date.now(), effChk);
   }
 
   if (action === 'brand_save') {
@@ -3152,7 +3348,7 @@ async function bankRoute(env, b) {
   if (action === 'gubby_owner_inspect') {
     const to = String(b.to || '').trim();
     const [prof, them, guDoc, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, gubbyUserPath(to), GUBBY_GLOBAL_PATH]);
-    const u = mine(prof, me);
+    const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
     if (!isRealOwner(u)) fail(403, 'Owner only.');
     if (!USERNAME.test(to) || !them) fail(404, 'No account has that username.');
     const { mainCard, totalUnits } = await loadMainCardAndGubby(env, to, them.data);
@@ -3167,7 +3363,7 @@ async function bankRoute(env, b) {
     const units = parseGubbyUnits(b.amount);
     for (let i = 0; i < 5; i++) {
       const [prof, them, guDoc, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, gubbyUserPath(to), GUBBY_GLOBAL_PATH]);
-      const u = mine(prof, me);
+      const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
       if (!isRealOwner(u)) fail(403, 'Owner only.');
       if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
       const { wallet } = await ensureBankWallet(env, to, them.data);
@@ -3861,7 +4057,7 @@ async function purgeMessages(env, { token, collPath, count }) {
   slowDown('purge:' + me.name, 25);
 
   const [prof] = await fsGetMany(env, [`users/${me.name}`]);
-  const u = mine(prof, me);
+  const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
   const canPurgePerm = u.owner === true || u.purgePerm === true;
   if (!canPurgePerm) fail(403, 'You do not have permission to use /purge here.');
 
@@ -5677,14 +5873,15 @@ async function aiRoute(env, b, ctx = null) {
     me = await caller(env, b && b.token);
     if (!['status', 'poll', 'inf_list', 'inf_set', 'puter_status', 'puter_connect', 'puter_disconnect', 'puter_handoff_start', 'puter_handoff_poll', 'puter_handoff_cancel'].includes(action)) {
       const [profChk, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      assertNotJailed(hkDoc && hkDoc.data, fail, 'use SapphireAI', Date.now(), profChk && profChk.data);
+      const effChk = profChk ? await resolveEffectiveUser(env, me.name, profChk.data) : null;
+      assertNotJailed(hkDoc && hkDoc.data, fail, 'use SapphireAI', Date.now(), effChk);
     }
   }
 
   if (action === 'inf_list') {
     const { prof, infDoc, needsSql } = await readAiStateDocs(env, me.name);
     if (needsSql) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
-    const u = mine(prof, me);
+    const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
     if (!isRealOwner(u)) fail(403, 'Only the Owner can manage Infinite AI Tokens.');
     return { ok: true, users: sanitizeInfUsersMap(infDoc && infDoc.data && infDoc.data.users) };
   }
@@ -5702,7 +5899,7 @@ async function aiRoute(env, b, ctx = null) {
         throw e;
       }
       const [prof, targetDoc, infDoc] = docs;
-      const u = mine(prof, me);
+      const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
       if (!isRealOwner(u)) fail(403, 'Only the Owner can manage Infinite AI Tokens.');
       if (!targetDoc || !targetDoc.data) fail(404, 'Account not found.');
       const nextUsers = sanitizeInfUsersMap(infDoc && infDoc.data && infDoc.data.users);
