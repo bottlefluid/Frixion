@@ -17925,14 +17925,12 @@ function renderBadgeOverlayCanvas(cfg, count) {
   c.width = size; c.height = size;
   const ctx = c.getContext('2d');
   const label = n > 99 ? '99+' : String(n);
-  squirclePath(ctx, 1, 1, size - 2, size - 2, 15);
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, 15.5, 0, Math.PI * 2);
   ctx.fillStyle = vis.badgeBg;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
   ctx.fillStyle = vis.badgeFg;
-  ctx.font = `800 ${label.length >= 3 ? 13 : label.length === 2 ? 16 : 20}px Inter, sans-serif`;
+  ctx.font = `900 ${label.length >= 3 ? 13 : label.length === 2 ? 18 : 22}px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, size / 2, size / 2 + 1);
@@ -18053,7 +18051,10 @@ async function applyAppIcon() {
   }
 
   try {
-    if (typeof navigator.setAppBadge === 'function') {
+    if (DESKTOP) {
+      // Never call Chromium's navigator.setAppBadge inside Desktop (Windows 11 draws it monochrome grey); use Electron setOverlayIcon instead.
+      if (typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(() => {});
+    } else if (typeof navigator.setAppBadge === 'function') {
       if (count > 0) navigator.setAppBadge(count).catch(() => {});
       else if (typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(() => {});
     }
@@ -18187,6 +18188,7 @@ function renderAppIconPane() {
         </div>
       </div>
     </div>
+    ${DESKTOP && typeof DESKTOP.setAppBadge !== 'function' ? '<div class="appicon-foot-note" style="margin:-4px 0 12px">Restart Frixion Desktop once it finishes updating to v2.5.4 to enable red taskbar badges and custom taskbar icons.</div>' : ''}
 
     <div class="appicon-section">
       <div class="appicon-sec-head">Presets</div>
