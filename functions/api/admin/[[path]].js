@@ -56,7 +56,7 @@ const FIRESTORE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/datab
 // Supabase instead and is answered in Firestore's shapes (functions/_lib/firestore-on-supabase.js), so the code below
 // stays as it is. ENV is the site's settings, the same for every request.
 import { firestoreFetch } from '../../_lib/firestore-on-supabase.js';
-import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed } from '../../_lib/frixion-hack.js';
+import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty } from '../../_lib/frixion-hack.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
 import { DRAW, fairStream, hiloCard, sha256Hex as fairHash, hex as hexOf, stream, SLOT_SYMS } from '../../../casino-fair.js';
 let ENV = null;
@@ -92,6 +92,7 @@ export async function onRequest(context) {
     if (route === 'referral' && request.method === 'POST') return json(await referralRoute(env, await request.json().catch(() => ({}))));
     if (route === 'code' && request.method === 'POST') return json(await redeemCode(env, await request.json().catch(() => ({}))));
     if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
+    if (route === 'purge' && request.method === 'POST') return json(await purgeMessages(env, await request.json().catch(() => ({}))));
     if (route === 'casino' && request.method === 'POST') return json(await casino(env, await request.json().catch(() => ({}))));
     if (route === 'bank' && request.method === 'POST') return json(await bankRoute(env, await request.json().catch(() => ({}))));
     if (route === 'hack' && request.method === 'POST') {
@@ -434,8 +435,59 @@ async function putClaims(env, localId, want) {
 // that only lands if what it read hasn't changed since (otherwise it reads again and retries), so two requests at once
 // can't spend the same Orbs or use the same code twice.
 const EARN_CAP = 20000;   // Orbs a day from games, per account
-const EARN_CAP_PREMIUM = 100000;   // ...or with Frixion Premium (v4.68, request 67)
-const earnCapOf = u => (Number(u && u.premiumUntil) > Date.now() ? EARN_CAP_PREMIUM : EARN_CAP);
+const EARN_CAP_PREMIUM = 100000;   // ...or with Frixion Plus (legacy Frixion Premium equivalent)
+const SUB_DURATION_MS = 30 * 86400000;
+// 1 Gubby = 10^16 units ($653,353.053 USD)
+const SUB_PLANS = {
+  go: {
+    id: 'go', name: 'Frixion Go', alias: 'frixion-go', rank: 1,
+    units: 3800000000n, priceStr: '0.00000038',
+    earnCap: 50000, aiDailyTokens: 50000, aiMaxChats: 10, aiMaxPrompt: 7500, msgMaxChars: 2000,
+    maxMusicSpeed: 2, premiumModels: false, gradientName: false, rngPerks: false,
+  },
+  plus: {
+    id: 'plus', name: 'Frixion Plus', alias: 'frixion-plus', rank: 2,
+    units: 15300000000n, priceStr: '0.00000153',
+    earnCap: EARN_CAP_PREMIUM, aiDailyTokens: 100000, aiMaxChats: 25, aiMaxPrompt: 10000, msgMaxChars: 4000,
+    maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true,
+  },
+  pro: {
+    id: 'pro', name: 'Frixion Pro', alias: 'frixion-pro', rank: 3,
+    units: 38300000000n, priceStr: '0.00000383',
+    earnCap: 200000, aiDailyTokens: 250000, aiMaxChats: 50, aiMaxPrompt: 15000, msgMaxChars: 6000,
+    maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true,
+  },
+  ultra: {
+    id: 'ultra', name: 'Frixion Ultra', alias: 'frixion-ultra', rank: 4,
+    units: 76500000000n, priceStr: '0.00000765',
+    earnCap: 500000, aiDailyTokens: 500000, aiMaxChats: 75, aiMaxPrompt: 20000, msgMaxChars: 8000,
+    maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true,
+  },
+  max: {
+    id: 'max', name: 'Frixion Max', alias: 'frixion-max', rank: 5,
+    units: 153100000000n, priceStr: '0.00001531',
+    earnCap: 1000000, aiDailyTokens: 1000000, aiMaxChats: 100, aiMaxPrompt: 30000, msgMaxChars: 10000,
+    maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true,
+  },
+};
+const SUB_PLAN_ORDER = ['go', 'plus', 'pro', 'ultra', 'max'];
+function resolveSubPlanId(raw) {
+  const s = String(raw || '').trim().toLowerCase().replace(/^frixion[\s_-]*/, '');
+  return own(SUB_PLANS, s) ? s : null;
+}
+function activeSubPlanOf(u, now = Date.now()) {
+  if (!u || typeof u !== 'object') return null;
+  if (typeof u.subPlan === 'string' && own(SUB_PLANS, u.subPlan)) {
+    const until = Number(u.subUntil || u.premiumUntil) || 0;
+    return until > now ? SUB_PLANS[u.subPlan] : null;
+  }
+  if (u.subMigrated !== true && Number(u.premiumUntil) > now) return SUB_PLANS.plus;
+  return null;
+}
+const earnCapOf = u => {
+  const sp = activeSubPlanOf(u);
+  return sp ? sp.earnCap : EARN_CAP;
+};
 const utcDay = () => new Date().toISOString().slice(0, 10);
 const nextUtcDay = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1); };
 const own = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
@@ -505,7 +557,7 @@ async function earn(env, { token, n }) {
     const [prof, day, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `orbDays/${me.name}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
-    assertNotJailed(hkDoc && hkDoc.data, fail, 'earn Orbs from games');
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'earn Orbs from games', Date.now(), u);
     const cap = earnCapOf(u);
     const today = utcDay(), got = day && day.data.day === today ? Math.max(0, Number(day.data.got) || 0) : 0;
     const add = Math.min(want, cap - got);
@@ -587,17 +639,29 @@ async function buy(env, { token, cat, id, card, cardId }) {
     if (price == null) fail(404, 'That item isn\'t for sale right now.');
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase', applyFee: true });
-    const done = await fsCommit(env, [
-      {
-        transform: {
-          document: docName(env, `users/${me.name}`),
-          fieldTransforms: [
+    const needBadgeInit = cat === 'badges' && !Array.isArray(u.equippedBadges);
+    const userWrite = needBadgeInit
+      ? {
+          update: { name: docName(env, `users/${me.name}`), fields: { equippedBadges: enc(Array.isArray(u.ownedBadges) ? u.ownedBadges : []) } },
+          updateMask: { fieldPaths: ['equippedBadges'] },
+          updateTransforms: [
             ...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []),
             { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },
           ],
-        },
-        currentDocument: { updateTime: prof.updateTime },
-      },
+          currentDocument: { updateTime: prof.updateTime },
+        }
+      : {
+          transform: {
+            document: docName(env, `users/${me.name}`),
+            fieldTransforms: [
+              ...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []),
+              { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },
+            ],
+          },
+          currentDocument: { updateTime: prof.updateTime },
+        };
+    const done = await fsCommit(env, [
+      userWrite,
       ...chg.extraWrites,
     ]);
     if (done) return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
@@ -649,11 +713,20 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
     });
     if (!bought.length) fail(409, 'You already own all of those.');
     const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase', applyFee: true });
+    const needBadgeInit = cat === 'badges' && !Array.isArray(u.equippedBadges);
+    const batchUserWrite = needBadgeInit
+      ? {
+          update: { name: docName(env, `users/${me.name}`), fields: { equippedBadges: enc(Array.isArray(u.ownedBadges) ? u.ownedBadges : []) } },
+          updateMask: { fieldPaths: ['equippedBadges'] },
+          updateTransforms: [...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []), { fieldPath: owned, appendMissingElements: { values: bought.map(enc) } }],
+          currentDocument: { updateTime: prof.updateTime },
+        }
+      : {
+          transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []), { fieldPath: owned, appendMissingElements: { values: bought.map(enc) } }] },
+          currentDocument: { updateTime: prof.updateTime },
+        };
     const done = await fsCommit(env, [
-      {
-        transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []), { fieldPath: owned, appendMissingElements: { values: bought.map(enc) } }] },
-        currentDocument: { updateTime: prof.updateTime },
-      },
+      batchUserWrite,
       ...chg.extraWrites,
     ]);
     if (done) return { ok: true, bought, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
@@ -727,6 +800,9 @@ async function buyShop(env, { token, card, cardId }) {
       added[owned] = slot.add;
       fields[owned] = encAny([...slot.have, ...slot.add]);
     }
+    if (added.ownedBadges && !Array.isArray(u.equippedBadges)) {
+      fields.equippedBadges = encAny(Array.isArray(u.ownedBadges) ? u.ownedBadges : []);
+    }
     const done = await fsCommit(env, [
       {
         update: { name: docName(env, `users/${me.name}`), fields },
@@ -772,6 +848,7 @@ const EGGS = {
   sapphirehi: 'e', sapphirelore: 'm', sapphirechats: 'm',                  // v4.81: message SapphireAI, ask about Frixion, 3 saved AI chats
   venioneye: 'e', gubbyminer: 'e', taxseason: 'm',                       // v4.82: enable Venion plugin, mine GubbyCoin, pay card purchase tax
   blackmarket: 'e', jailbreak: 'h', peekaboo: 'v', vpntrace: 'm',         // v4.83: Secret Black Market, Prison Escape, 1% Blacklist Bypass, VPN Masking Ping
+  rootaccess: 'e', gubbygift: 'm', speeddemon: 'm',                       // v4.84: Frixion Terminal, Gift GubbyCoin, >1x Music speed
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -787,21 +864,23 @@ async function eggHash(answer) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('frixion-egg:' + a));
   return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
-async function findEgg(env, { token, egg: id, answer }) {
+async function findEgg(env, { token, egg: id, answer, ownerGrant }) {
   const me = await caller(env, token);
   const def = typeof id === 'string' && own(EGGS, id) ? [].concat(EGGS[id]) : null;
   if (!def) fail(404, 'That isn\'t an egg.');
   slowDown('egg:' + me.name, 40);
-  if (def[1] && await eggHash(answer) !== def[1]) fail(403, 'That isn\'t it.');
   const orbs = EGG_ORBS[def[0]];
   for (let i = 0; i < 6; i++) {
     const [prof, rec, wDoc] = await fsGetMany(env, [`users/${me.name}`, `eggs/${me.name}`, walletPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
+    const directGrant = ownerGrant === true;
+    if (directGrant && u.owner !== true) fail(403, 'Only the Owner can directly obtain eggs.');
+    if (!directGrant && def[1] && await eggHash(answer) !== def[1]) fail(403, 'That isn\'t it.');
     const found = rec && Array.isArray(rec.data.found) ? rec.data.found.filter(x => typeof x === 'string' && own(EGGS, x)) : [];
     if (found.includes(id)) return { ok: true, already: true, found, total: EGG_COUNT };
-    if (id === 'riddle2' && !found.includes('riddle1')) fail(403, 'Solve the first riddle first.');
-    if (id === 'riddle3' && !found.includes('riddle2')) fail(403, 'Solve the second riddle first.');
+    if (!directGrant && id === 'riddle2' && !found.includes('riddle1')) fail(403, 'Solve the first riddle first.');
+    if (!directGrant && id === 'riddle3' && !found.includes('riddle2')) fail(403, 'Solve the second riddle first.');
     if (id === 'lastegg' && found.length < EGG_COUNT - 1) fail(403, 'Not yet.');
     const now = [...new Set([...found, id])], all = now.length >= EGG_COUNT;
     // paid once: only if the list is still what was read (or still missing)
@@ -840,7 +919,7 @@ async function redeemCode(env, { token, code }) {
     const [prof, c, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `redeemCodes/${id}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
-    assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes');
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes', Date.now(), u);
     if (!c) fail(404, 'That code is invalid.');
     const usage = codeUsage(c.data), type = c.data.type;
     if (usage.usedBy.includes(me.name)) fail(409, 'You have already redeemed this code.');
@@ -857,10 +936,13 @@ async function redeemCode(env, { token, code }) {
     if (type === 'orbs') {
       writes.push({ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(value) }] }, currentDocument: { exists: true } });
     } else {
-      // more days on top of Premium that's still running, or from now
+      // more days on top of Plus/Premium that's still running, or from now
       const now = Date.now(), base = typeof u.premiumUntil === 'number' && u.premiumUntil > now ? u.premiumUntil : now;
       until = base + value * 86400000;
-      writes.push({ update: { name: docName(env, `users/${me.name}`), fields: { premiumUntil: enc(until) } }, updateMask: { fieldPaths: ['premiumUntil'] }, currentDocument: { updateTime: prof.updateTime } });
+      writes.push({
+        update: { name: docName(env, `users/${me.name}`), fields: { premiumUntil: enc(until), subPlan: enc('plus'), subUntil: enc(until), subMigrated: enc(true) } },
+        updateMask: { fieldPaths: ['premiumUntil', 'subPlan', 'subUntil', 'subMigrated'] }, currentDocument: { updateTime: prof.updateTime },
+      });
     }
     const done = await fsCommit(env, writes);
     if (done) return { ok: true, type, value, ...(until ? { premiumUntil: until } : { orbs: orbsAfter(done, 1) }) };
@@ -1682,7 +1764,7 @@ async function loanAsk(env, me, { to, amount, time, note }) {
   const [prof, them, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, walletPath(me.name), hackUserPath(me.name)]);
   const u = mine(prof, me);
   assertNotBricked(u, wDoc && wDoc.data);
-  assertNotJailed(hkDoc && hkDoc.data, fail, 'ask for loans');
+  assertNotJailed(hkDoc && hkDoc.data, fail, 'ask for loans', Date.now(), u);
   if (!them) fail(404, 'No account has that username.');
   const id = 'l' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
   const loan = { from: to, to: me.name, amount: n, paid: 0, time, dueIn: LOAN_TIMES[time], note: text, status: 'asked', at: Date.now() };
@@ -1701,7 +1783,7 @@ async function loanAnswer(env, me, { id, yes, time }) {
     const u = mine(lender, me);
     if (yes) {
       assertNotBricked(u, wDoc && wDoc.data);
-      assertNotJailed(hkDoc && hkDoc.data, fail, 'lend Orbs');
+      assertNotJailed(hkDoc && hkDoc.data, fail, 'lend Orbs', Date.now(), u);
     }
     if (!l || l.data.from !== me.name) fail(404, 'That loan isn\'t there.');
     if (l.data.status !== 'asked') fail(409, 'That request was already answered.');
@@ -2070,32 +2152,55 @@ function formatGubbyUnits(v) {
 }
 const gubbyToUsd = v => (Number(toBigIntUnits(v)) / 1e16) * GUBBY_PRICE_USD;
 
+const HACK_DIFFS = new Set(['auto', 'very_easy', 'easy', 'standard', 'hard', 'fortress']);
+const HEX6 = /^#[0-9a-f]{6}$/i;
+function cleanCardMediaUrl(raw, maxLen = 450) {
+  const s = String(raw || '').trim().slice(0, maxLen);
+  if (!s) return '';
+  if (!/^https:\/\/[^\s"'<>()]+$/i.test(s) || s.includes('..')) {
+    fail(400, 'Upload or enter a valid HTTPS image URL.');
+  }
+  return s;
+}
 function mergeBankBrandsDoc(doc) {
   const data = (doc && doc.data) || {};
   const feeOverrides = data.feeOverrides && typeof data.feeOverrides === 'object' ? data.feeOverrides : {};
+  const brandOverrides = data.brandOverrides && typeof data.brandOverrides === 'object' ? data.brandOverrides : {};
   const customBrandsRaw = data.brands && typeof data.brands === 'object' ? data.brands : {};
   const archivedRaw = data.archivedBrands && typeof data.archivedBrands === 'object' ? data.archivedBrands : {};
   const allBrands = {};
+  const attachDiff = br => {
+    const d = cardHackDifficulty(br);
+    return { ...br, hackDifficulty: br.hackDifficulty || 'auto', hackDiffLevel: d.level, hackDiffLabel: d.label };
+  };
   for (const [id, b] of Object.entries(BANK_BRANDS)) {
-    const ov = own(feeOverrides, id) && feeOverrides[id] && typeof feeOverrides[id] === 'object' ? feeOverrides[id] : null;
-    allBrands[id] = {
+    const fov = own(feeOverrides, id) && feeOverrides[id] && typeof feeOverrides[id] === 'object' ? feeOverrides[id] : {};
+    const bov = own(brandOverrides, id) && brandOverrides[id] && typeof brandOverrides[id] === 'object' ? brandOverrides[id] : {};
+    const merged = {
       ...b,
-      feePct: ov && ov.feePct != null ? clampPct(ov.feePct) : b.feePct,
-      createFeePct: ov && ov.createFeePct != null ? clampPct(ov.createFeePct) : b.createFeePct,
-      createFeeFlat: ov && ov.createFeeFlat != null ? clampFlatFee(ov.createFeeFlat) : b.createFeeFlat,
+      ...fov,
+      ...bov,
+      id: b.id,
+      prefix: b.prefix,
+      builtin: true,
       archived: false,
+      bgType: ['default', 'solid', 'gradient', 'image'].includes(bov.bgType) ? bov.bgType : 'default',
+      feePct: bov.feePct != null ? clampPct(bov.feePct) : (fov.feePct != null ? clampPct(fov.feePct) : b.feePct),
+      createFeePct: bov.createFeePct != null ? clampPct(bov.createFeePct) : (fov.createFeePct != null ? clampPct(fov.createFeePct) : b.createFeePct),
+      createFeeFlat: bov.createFeeFlat != null ? clampFlatFee(bov.createFeeFlat) : (fov.createFeeFlat != null ? clampFlatFee(fov.createFeeFlat) : b.createFeeFlat),
     };
+    allBrands[id] = attachDiff(merged);
   }
   for (const [id, b] of Object.entries(customBrandsRaw)) {
     if (!b || typeof b !== 'object' || own(BANK_BRANDS, id)) continue;
-    allBrands[id] = { ...b, id, builtin: false, archived: false };
+    allBrands[id] = attachDiff({ ...b, id, builtin: false, archived: false });
   }
   const archivedBrands = {};
   for (const [id, b] of Object.entries(archivedRaw)) {
     if (!b || typeof b !== 'object' || own(allBrands, id)) continue;
-    archivedBrands[id] = { ...b, id, builtin: false, archived: true };
+    archivedBrands[id] = attachDiff({ ...b, id, builtin: false, archived: true });
   }
-  return { allBrands, customBrands: customBrandsRaw, archivedBrands, feeOverrides, doc };
+  return { allBrands, customBrands: customBrandsRaw, archivedBrands, feeOverrides, brandOverrides, doc };
 }
 async function loadBankBrands(env) {
   const [doc] = await fsGetMany(env, [CUSTOM_BRANDS_PATH]);
@@ -2455,7 +2560,7 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   ]);
   assertNotBricked(u, wallet);
   const now = Date.now();
-  if (!skipJailCheck) assertNotJailed(hkSelfDoc && hkSelfDoc.data, fail, label || 'spend Orbs', now);
+  if (!skipJailCheck) assertNotJailed(hkSelfDoc && hkSelfDoc.data, fail, label || 'spend Orbs', now, u);
   if (!(amount > 0)) {
     const net = Math.floor(Number(payout) || 0);
     return { walletDoc, wallet, card: null, isSelfMain: true, selfMainDelta: infinite(u) ? 0 : net, staleHandled: false, extraWrites: [], paidWith: null, walletEntry: null, fee: 0, feePct: 0, totalCharged: 0 };
@@ -2578,6 +2683,7 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
 
 function publicOwnedCard(c, u, brandsState = null, ownerHackData = null) {
   const bDef = brandDefOf(c.brand, brandsState);
+  const diff = cardHackDifficulty(bDef);
   const owed = Math.max(0, Number(c.owed) || 0), limit = Math.max(0, Number(c.limit) || 0), bal = Math.max(0, Number(c.balance) || 0);
   const noLimit = c.type === 'credit' && limit === 0;
   const avail = c.isMain ? (infinite(u) ? Infinity : Math.max(0, Number(u.orbs) || 0))
@@ -2588,6 +2694,7 @@ function publicOwnedCard(c, u, brandsState = null, ownerHackData = null) {
     id: c.id, number: c.number, cvv: eff.cvv, cvvRotated: eff.rotated, cvvNextRotateAt: eff.nextRotateAt, exp: c.exp,
     brand: c.brand, brandName: bDef.name || 'Frixion Bank', feePct: clampPct(bDef.feePct),
     createFeePct: clampPct(bDef.createFeePct), createFeeFlat: clampFlatFee(bDef.createFeeFlat),
+    hackDifficulty: diff.label, hackDiffLevel: diff.level,
     type: c.type, isMain: !!c.isMain, owner: c.owner, holderName: c.holderName,
     balance: c.isMain ? (Number.isFinite(avail) ? avail : 0) : bal,
     limit, owed, avail: Number.isFinite(avail) ? avail : null, unlimited: !Number.isFinite(avail), noLimit,
@@ -2599,12 +2706,13 @@ function publicOwnedCard(c, u, brandsState = null, ownerHackData = null) {
   };
 }
 
-function gubbyStatsPayload(gData, guData) {
+function gubbyStatsPayload(gData, guData, mainUnitsOverride = null) {
   const capUnits = toBigIntUnits(gData && gData.capUnits ? gData.capUnits : GUBBY_CAP_UNITS);
   const minedUnits = toBigIntUnits(gData && gData.minedUnits);
   const offCapUnits = toBigIntUnits(gData && gData.offCapMintedUnits);
   const availUnits = capUnits > minedUnits ? capUnits - minedUnits : 0n;
-  const balUnits = toBigIntUnits(guData && guData.balanceUnits);
+  const legacyUnits = toBigIntUnits(guData && guData.balanceUnits);
+  const balUnits = mainUnitsOverride != null ? toBigIntUnits(mainUnitsOverride) : legacyUnits;
   const userMinedUnits = toBigIntUnits(guData && guData.totalMinedUnits);
   return {
     balanceUnits: balUnits.toString(),
@@ -2630,6 +2738,22 @@ function gubbyStatsPayload(gData, guData) {
   };
 }
 
+const mainCardIdOf = wallet => (wallet && wallet.mainCardId) || (wallet && Array.isArray(wallet.cardIds) && wallet.cardIds[0]) || '';
+
+async function loadMainCardAndGubby(env, username, u) {
+  const { walletDoc, wallet } = await ensureBankWallet(env, username, u);
+  const mainId = mainCardIdOf(wallet);
+  const [mcDoc, guDoc] = await fsGetMany(env, [cardPath(mainId), gubbyUserPath(username)]);
+  const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+  const mainCard = mcDoc && mcDoc.data ? { ...mcDoc.data } : null;
+  const legacyUnits = toBigIntUnits(guData.balanceUnits);
+  const mainUnits = toBigIntUnits(mainCard && mainCard.gubbyUnits);
+  return {
+    walletDoc, wallet, mainCardDoc: mcDoc, mainCard, guDoc, guData,
+    legacyUnits, mainUnits, totalUnits: mainUnits + legacyUnits,
+  };
+}
+
 async function bankRoute(env, b) {
   const me = await caller(env, b.token);
   const action = String(b.action || 'summary');
@@ -2640,10 +2764,10 @@ async function bankRoute(env, b) {
     return { ok: true, brands: [...Object.values(bs.allBrands), ...Object.values(bs.archivedBrands)] };
   }
 
-  const READONLY_BANK = new Set(['summary', 'brands_list', 'gubby_summary', 'gubby_owner_inspect']);
+  const READONLY_BANK = new Set(['summary', 'brands_list', 'gubby_summary', 'gubby_owner_inspect', 'sub_status']);
   if (!READONLY_BANK.has(action)) {
-    const [hkChk] = await fsGetMany(env, [hackUserPath(me.name)]);
-    assertNotJailed(hkChk && hkChk.data, fail, 'use Frixion Bank');
+    const [profChk, hkChk] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
+    assertNotJailed(hkChk && hkChk.data, fail, 'use Frixion Bank', Date.now(), profChk && profChk.data);
   }
 
   if (action === 'brand_save') {
@@ -2660,31 +2784,59 @@ async function bankRoute(env, b) {
       const bs = await loadBankBrands(env);
       const data = bs.doc ? { ...bs.doc.data } : {};
       const feeOverrides = { ...(bs.feeOverrides || {}) };
+      const brandOverrides = { ...(bs.brandOverrides || {}) };
       const customBrands = { ...(bs.customBrands || {}) };
       const archivedBrands = { ...(bs.archivedBrands || {}) };
       let savedBrand = null;
 
-      if (isBuiltin) {
+      if (isBuiltin && b.resetBuiltin === true) {
+        delete feeOverrides[reqId];
+        delete brandOverrides[reqId];
+        savedBrand = { ...BANK_BRANDS[reqId], archived: false };
+      } else if (isBuiltin) {
+        const cur = bs.allBrands[reqId] || BANK_BRANDS[reqId];
+        const hasName = b.name != null && String(b.name).trim().length > 0;
+        const name = hasName ? String(b.name).replace(/\s+/g, ' ').trim().slice(0, 26) : cur.name;
+        if (name.length < 2) fail(400, 'Enter a card name (at least 2 characters).');
+        const tagline = b.tagline != null ? (String(b.tagline).replace(/\s+/g, ' ').trim().slice(0, 28) || BANK_BRANDS[reqId].tagline) : cur.tagline;
+        const network = b.network != null ? (String(b.network).replace(/\s+/g, ' ').trim().slice(0, 14) || BANK_BRANDS[reqId].network) : cur.network;
+        const bgType = ['default', 'solid', 'gradient', 'image'].includes(b.bgType) ? b.bgType : (cur.bgType || 'default');
+        const bgColor = HEX6.test(String(b.bgColor || '')) ? String(b.bgColor).toLowerCase() : (cur.bgColor || '#18181b');
+        const bgColor2 = HEX6.test(String(b.bgColor2 || '')) ? String(b.bgColor2).toLowerCase() : (cur.bgColor2 || '#09090b');
+        const bgAngle = b.bgAngle != null ? Math.max(0, Math.min(360, Math.round(Number(b.bgAngle) || 135))) : (cur.bgAngle ?? 135);
+        const textColor = b.textColor != null ? (String(b.textColor).toLowerCase() === '#111827' ? '#111827' : '#ffffff') : (cur.textColor || '#ffffff');
+        let bgImage = cur.bgImage || '';
+        if (bgType === 'image') {
+          bgImage = cleanCardMediaUrl(b.bgImage != null ? b.bgImage : cur.bgImage, 450);
+          if (!bgImage) fail(400, 'Upload or enter a valid HTTPS card image URL.');
+        } else if (bgType === 'default') {
+          bgImage = '';
+        }
+        const iconUrl = b.iconUrl !== undefined ? cleanCardMediaUrl(b.iconUrl, 450) : (cur.iconUrl || '');
+        const hackDifficulty = HACK_DIFFS.has(String(b.hackDifficulty || '')) ? String(b.hackDifficulty) : (cur.hackDifficulty || 'auto');
         feeOverrides[reqId] = { feePct, createFeePct, createFeeFlat };
-        savedBrand = { ...BANK_BRANDS[reqId], ...feeOverrides[reqId], archived: false };
+        brandOverrides[reqId] = {
+          name, tagline, network, bgType, bgColor, bgColor2, bgAngle, bgImage, textColor, iconUrl,
+          feePct, createFeePct, createFeeFlat, hackDifficulty, updatedAt: Date.now(), updatedBy: me.name,
+        };
+        savedBrand = { ...BANK_BRANDS[reqId], ...brandOverrides[reqId], archived: false };
       } else {
         const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 26);
         if (name.length < 2) fail(400, 'Enter a card name (at least 2 characters).');
         const tagline = String(b.tagline || 'CUSTOM MEMBER CARD').replace(/\s+/g, ' ').trim().slice(0, 28) || 'CUSTOM CARD';
         const network = String(b.network || 'FRX CUSTOM').replace(/\s+/g, ' ').trim().slice(0, 14) || 'FRX CUSTOM';
         const bgType = ['solid', 'gradient', 'image'].includes(b.bgType) ? b.bgType : 'gradient';
-        const HEX = /^#[0-9a-f]{6}$/i;
-        const bgColor = HEX.test(String(b.bgColor || '')) ? String(b.bgColor).toLowerCase() : '#1e293b';
-        const bgColor2 = HEX.test(String(b.bgColor2 || '')) ? String(b.bgColor2).toLowerCase() : '#0f172a';
+        const bgColor = HEX6.test(String(b.bgColor || '')) ? String(b.bgColor).toLowerCase() : '#1e293b';
+        const bgColor2 = HEX6.test(String(b.bgColor2 || '')) ? String(b.bgColor2).toLowerCase() : '#0f172a';
         const bgAngle = Math.max(0, Math.min(360, Math.round(Number(b.bgAngle) || 135)));
         const textColor = String(b.textColor || '').toLowerCase() === '#111827' ? '#111827' : '#ffffff';
         let bgImage = '';
         if (bgType === 'image') {
-          bgImage = String(b.bgImage || '').trim().slice(0, 450);
-          if (!/^https:\/\/[^\s"'<>()]+$/i.test(bgImage) || bgImage.includes('..')) {
-            fail(400, 'Upload or enter a valid HTTPS card image URL.');
-          }
+          bgImage = cleanCardMediaUrl(b.bgImage, 450);
+          if (!bgImage) fail(400, 'Upload or enter a valid HTTPS card image URL.');
         }
+        const iconUrl = cleanCardMediaUrl(b.iconUrl, 450);
+        const hackDifficulty = HACK_DIFFS.has(String(b.hackDifficulty || '')) ? String(b.hackDifficulty) : 'auto';
         let id = reqId && /^cb_[a-z0-9_]{3,32}$/.test(reqId) ? reqId : '';
         let prefix = '';
         if (id && own(customBrands, id)) {
@@ -2705,8 +2857,8 @@ async function bankRoute(env, b) {
         }
         savedBrand = {
           id, name, tagline, network, prefix,
-          bgType, bgColor, bgColor2, bgAngle, bgImage, textColor,
-          feePct, createFeePct, createFeeFlat,
+          bgType, bgColor, bgColor2, bgAngle, bgImage, textColor, iconUrl,
+          feePct, createFeePct, createFeeFlat, hackDifficulty,
           builtin: false, archived: false,
           createdBy: (customBrands[id] && customBrands[id].createdBy) || me.name,
           createdAt: (customBrands[id] && customBrands[id].createdAt) || Date.now(),
@@ -2715,11 +2867,15 @@ async function bankRoute(env, b) {
         customBrands[id] = savedBrand;
       }
 
-      const nextDoc = { ...data, feeOverrides, brands: customBrands, archivedBrands };
+      const nextDoc = { ...data, feeOverrides, brandOverrides, brands: customBrands, archivedBrands };
       const done = await fsCommit(env, [setDocWrite(env, CUSTOM_BRANDS_PATH, nextDoc, bs.doc ? { updateTime: bs.doc.updateTime } : { exists: false })]);
       if (done) {
         const merged = mergeBankBrandsDoc({ data: nextDoc });
-        return { ok: true, brand: savedBrand, brands: [...Object.values(merged.allBrands), ...Object.values(merged.archivedBrands)] };
+        return {
+          ok: true,
+          brand: merged.allBrands[savedBrand.id] || savedBrand,
+          brands: [...Object.values(merged.allBrands), ...Object.values(merged.archivedBrands)],
+        };
       }
     }
     fail(409, 'Frixion is busy. Try again.');
@@ -2755,10 +2911,37 @@ async function bankRoute(env, b) {
     const brandsState = mergeBankBrandsDoc(bs);
     const ownedIds = [...new Set((wallet.cardIds || []).filter(Boolean))];
     const cDocs = ownedIds.length ? await fsGetMany(env, ownedIds.map(cardPath)) : [];
-    const cards = cDocs.filter(d => d && d.data && d.data.owner === me.name).map(d => publicOwnedCard(d.data, u, brandsState, hkDoc && hkDoc.data));
+    const mainId = mainCardIdOf(wallet);
+    let mainCardDoc = cDocs.find(d => d && d.data && d.data.id === mainId) || cDocs.find(d => d && d.data && d.data.isMain);
+    const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+    const legacyUnits = toBigIntUnits(guData.balanceUnits);
+    let mainUnits = toBigIntUnits(mainCardDoc && mainCardDoc.data && mainCardDoc.data.gubbyUnits);
+    if (mainCardDoc && mainCardDoc.data && legacyUnits > 0n) {
+      const folded = mainUnits + legacyUnits;
+      const nextMain = { ...mainCardDoc.data, gubbyUnits: folded.toString() };
+      const nextGu = { ...guData, balanceUnits: '0' };
+      const moved = await fsCommit(env, [
+        setDocWrite(env, cardPath(nextMain.id), nextMain, { updateTime: mainCardDoc.updateTime }),
+        setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
+      ]).catch(() => null);
+      if (moved) {
+        mainUnits = folded;
+        mainCardDoc = { ...mainCardDoc, data: nextMain };
+      } else {
+        mainUnits = folded;
+      }
+    } else {
+      mainUnits += legacyUnits;
+    }
+    const cards = cDocs.filter(d => d && d.data && d.data.owner === me.name).map(d => {
+      const cardData = mainCardDoc && d.data.id === mainCardDoc.data.id ? mainCardDoc.data : d.data;
+      return publicOwnedCard(cardData, u, brandsState, hkDoc && hkDoc.data);
+    });
     return {
       ok: true,
-      ...gubbyStatsPayload(gDoc && gDoc.data, guDoc && guDoc.data),
+      mainCardId: mainId,
+      mainCardLast4: mainId ? String(mainId).slice(-4) : '',
+      ...gubbyStatsPayload(gDoc && gDoc.data, guData, mainUnits),
       cards,
     };
   }
@@ -2767,9 +2950,13 @@ async function bankRoute(env, b) {
     const reqSec = Math.floor(Number(b.seconds));
     if (!Number.isInteger(reqSec) || reqSec < 1 || reqSec > 15) fail(400, 'Hold MINE for at least 1 second.');
     for (let i = 0; i < 5; i++) {
-      const [prof, gDoc, guDoc, wDoc] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), walletPath(me.name)]);
+      const [prof, gDoc, guDoc, wDoc0] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH, gubbyUserPath(me.name), walletPath(me.name)]);
       const u = mine(prof, me);
-      assertNotBricked(u, wDoc && wDoc.data);
+      const { wallet } = wDoc0 ? { wallet: wDoc0.data } : await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
+      const mainId = mainCardIdOf(wallet);
+      const [mcDoc] = mainId ? await fsGetMany(env, [cardPath(mainId)]) : [null];
+      if (!mcDoc || mcDoc.data.owner !== me.name) fail(409, 'Main card unavailable. Try again.');
       const now = Date.now();
       const gData = gDoc ? gDoc.data : { capUnits: GUBBY_CAP_UNITS.toString(), minedUnits: '0', offCapMintedUnits: '0', updatedAt: 0 };
       const guData = guDoc ? guDoc.data : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
@@ -2786,33 +2973,38 @@ async function bankRoute(env, b) {
       const grantUnits = wantUnits > availUnits ? availUnits : wantUnits;
 
       const nextMined = minedUnits + grantUnits;
-      const nextBal = toBigIntUnits(guData.balanceUnits) + grantUnits;
+      const mainCard = { ...mcDoc.data };
+      const nextMainUnits = toBigIntUnits(mainCard.gubbyUnits) + toBigIntUnits(guData.balanceUnits) + grantUnits;
+      mainCard.gubbyUnits = nextMainUnits.toString();
       const nextUserMined = toBigIntUnits(guData.totalMinedUnits) + grantUnits;
       const entry = {
         id: 'gm_' + now.toString(36) + bankRandInt(10, 99),
         at: now, kind: 'mine',
-        title: `Mined Gubbys (${grantSec}s)`,
+        title: `Mined Gubbys (${grantSec}s) -> Main •••• ${mainCard.number.slice(-4)}`,
         amountUnits: grantUnits.toString(), amount: '+' + formatGubbyUnits(grantUnits), ok: true,
       };
       const nextGlobal = { ...gData, capUnits: capUnits.toString(), minedUnits: nextMined.toString(), updatedAt: now };
       const nextGu = {
         ...guData,
-        balanceUnits: nextBal.toString(),
+        balanceUnits: '0',
         totalMinedUnits: nextUserMined.toString(),
         lastMineAt: now,
         history: [entry, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
       };
       const done = await fsCommit(env, [
         setDocWrite(env, GUBBY_GLOBAL_PATH, nextGlobal, gDoc ? { updateTime: gDoc.updateTime } : { exists: false }),
+        setDocWrite(env, cardPath(mainCard.id), mainCard, { updateTime: mcDoc.updateTime }),
         setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
       ]);
       if (done) {
         return {
           ok: true,
+          mainCardId: mainCard.id,
+          mainCardLast4: mainCard.number.slice(-4),
           grantedUnits: grantUnits.toString(),
           granted: formatGubbyUnits(grantUnits),
           secondsGranted: grantSec,
-          ...gubbyStatsPayload(nextGlobal, nextGu),
+          ...gubbyStatsPayload(nextGlobal, nextGu, nextMainUnits),
         };
       }
     }
@@ -2825,41 +3017,38 @@ async function bankRoute(env, b) {
     if (dir !== 'to_card' && dir !== 'to_wallet') fail(400, 'Choose to_card or to_wallet.');
     const units = parseGubbyUnits(b.amount);
     for (let i = 0; i < 5; i++) {
-      const [prof, cDoc, guDoc, gDoc, wDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(cid), gubbyUserPath(me.name), GUBBY_GLOBAL_PATH, walletPath(me.name)]);
+      const [prof, cDoc, guDoc, gDoc] = await fsGetMany(env, [`users/${me.name}`, cardPath(cid), gubbyUserPath(me.name), GUBBY_GLOBAL_PATH]);
       const u = mine(prof, me);
-      assertNotBricked(u, wDoc && wDoc.data);
+      const { wallet } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, wallet);
       if (!cDoc || cDoc.data.owner !== me.name) fail(404, 'Card not found on your account.');
+      const mainId = mainCardIdOf(wallet);
+      if (cid === mainId) fail(400, 'All Gubbys already live on your Main Card.');
+      const [mcDoc] = await fsGetMany(env, [cardPath(mainId)]);
+      if (!mcDoc || mcDoc.data.owner !== me.name) fail(409, 'Main card unavailable.');
       const c = { ...cDoc.data };
+      const mc = { ...mcDoc.data };
       const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
-      const walletUnits = toBigIntUnits(guData.balanceUnits);
+      const mainUnits = toBigIntUnits(mc.gubbyUnits) + toBigIntUnits(guData.balanceUnits);
       const cardUnits = toBigIntUnits(c.gubbyUnits);
       const now = Date.now();
 
-      let nextWalletUnits, nextCardUnits;
+      let nextMainUnits, nextCardUnits;
       if (dir === 'to_card') {
-        if (walletUnits < units) fail(402, `Insufficient GubbyCoin in your wallet (have ${formatGubbyUnits(walletUnits)} Gubbys).`);
-        nextWalletUnits = walletUnits - units;
+        if (mainUnits < units) fail(402, `Insufficient GubbyCoin on your Main Card (have ${formatGubbyUnits(mainUnits)} Gubbys).`);
+        nextMainUnits = mainUnits - units;
         nextCardUnits = cardUnits + units;
       } else {
         if (cardUnits < units) fail(402, `Insufficient GubbyCoin on card •••• ${c.number.slice(-4)} (have ${formatGubbyUnits(cardUnits)} Gubbys).`);
-        nextWalletUnits = walletUnits + units;
+        nextMainUnits = mainUnits + units;
         nextCardUnits = cardUnits - units;
       }
       c.gubbyUnits = nextCardUnits.toString();
-      const entry = {
-        id: 'gcm_' + now.toString(36) + bankRandInt(10, 99),
-        at: now, kind: dir,
-        title: `${dir === 'to_card' ? 'Moved to' : 'Withdrew from'} •••• ${c.number.slice(-4)}`,
-        amountUnits: units.toString(),
-        amount: (dir === 'to_card' ? '-' : '+') + formatGubbyUnits(units), ok: true,
-      };
-      const nextGu = {
-        ...guData,
-        balanceUnits: nextWalletUnits.toString(),
-        history: [entry, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
-      };
+      mc.gubbyUnits = nextMainUnits.toString();
+      const nextGu = { ...guData, balanceUnits: '0' };
       const done = await fsCommit(env, [
         setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }),
+        setDocWrite(env, cardPath(mc.id), mc, { updateTime: mcDoc.updateTime }),
         setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
       ]);
       if (done) {
@@ -2868,7 +3057,7 @@ async function bankRoute(env, b) {
           cardId: c.id,
           cardGubbyUnits: nextCardUnits.toString(),
           cardGubby: formatGubbyUnits(nextCardUnits),
-          ...gubbyStatsPayload(gDoc && gDoc.data, nextGu),
+          ...gubbyStatsPayload(gDoc && gDoc.data, nextGu, nextMainUnits),
         };
       }
     }
@@ -2883,33 +3072,50 @@ async function bankRoute(env, b) {
     if (fromCardId && !/^\d{16}$/.test(fromCardId)) fail(404, 'Source card not found.');
 
     for (let i = 0; i < 5; i++) {
-      const reads = [`users/${me.name}`, `users/${to}`, gubbyUserPath(me.name), gubbyUserPath(to), GUBBY_GLOBAL_PATH, walletPath(me.name)];
-      if (fromCardId) reads.push(cardPath(fromCardId));
-      const [prof, them, sGuDoc, rGuDoc, gDoc, wDoc, cDoc] = await fsGetMany(env, reads);
+      const [prof, them, sGuDoc, rGuDoc, gDoc] = await fsGetMany(env, [
+        `users/${me.name}`, `users/${to}`, gubbyUserPath(me.name), gubbyUserPath(to), GUBBY_GLOBAL_PATH,
+      ]);
       const u = mine(prof, me);
-      assertNotBricked(u, wDoc && wDoc.data);
       if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+      const { wallet: sWal } = await ensureBankWallet(env, me.name, u);
+      assertNotBricked(u, sWal);
+      const { wallet: rWal } = await ensureBankWallet(env, to, them.data);
+      const sMainId = mainCardIdOf(sWal);
+      const rMainId = mainCardIdOf(rWal);
+      const useExplicitSrc = !!fromCardId && fromCardId !== sMainId;
+      const cardReads = [cardPath(sMainId), cardPath(rMainId), ...(useExplicitSrc ? [cardPath(fromCardId)] : [])];
+      const [sMcDoc, rMcDoc, srcDoc] = await fsGetMany(env, cardReads);
+      if (!sMcDoc || !rMcDoc) fail(409, 'Bank cards unavailable. Try again.');
+
       const now = Date.now();
       const sGu = sGuDoc ? { ...sGuDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
       const rGu = rGuDoc ? { ...rGuDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
       const writes = [];
-      let srcLabel = 'Wallet';
+      let sMainUnits = toBigIntUnits(sMcDoc.data.gubbyUnits) + toBigIntUnits(sGu.balanceUnits);
+      let srcLabel = `Main •••• ${sMcDoc.data.number.slice(-4)}`;
 
-      if (fromCardId) {
-        if (!cDoc || cDoc.data.owner !== me.name) fail(404, 'Source card not found on your account.');
-        const c = { ...cDoc.data };
+      if (useExplicitSrc) {
+        if (!srcDoc || srcDoc.data.owner !== me.name) fail(404, 'Source card not found on your account.');
+        const c = { ...srcDoc.data };
         const cardUnits = toBigIntUnits(c.gubbyUnits);
         if (cardUnits < units) fail(402, `Insufficient Gubbys on card •••• ${c.number.slice(-4)} (have ${formatGubbyUnits(cardUnits)}).`);
         c.gubbyUnits = (cardUnits - units).toString();
         srcLabel = `Card •••• ${c.number.slice(-4)}`;
-        writes.push(setDocWrite(env, cardPath(c.id), c, { updateTime: cDoc.updateTime }));
+        writes.push(setDocWrite(env, cardPath(c.id), c, { updateTime: srcDoc.updateTime }));
+        if (toBigIntUnits(sGu.balanceUnits) > 0n) {
+          writes.push(setDocWrite(env, cardPath(sMcDoc.data.id), { ...sMcDoc.data, gubbyUnits: sMainUnits.toString() }, { updateTime: sMcDoc.updateTime }));
+        }
       } else {
-        const walUnits = toBigIntUnits(sGu.balanceUnits);
-        if (walUnits < units) fail(402, `Insufficient Gubbys in your wallet (have ${formatGubbyUnits(walUnits)}).`);
-        sGu.balanceUnits = (walUnits - units).toString();
+        if (sMainUnits < units) fail(402, `Insufficient Gubbys on your Main Card (have ${formatGubbyUnits(sMainUnits)}).`);
+        sMainUnits -= units;
+        writes.push(setDocWrite(env, cardPath(sMcDoc.data.id), { ...sMcDoc.data, gubbyUnits: sMainUnits.toString() }, { updateTime: sMcDoc.updateTime }));
       }
 
-      const rNextUnits = toBigIntUnits(rGu.balanceUnits) + units;
+      const rMain = { ...rMcDoc.data };
+      const rNextUnits = toBigIntUnits(rMain.gubbyUnits) + toBigIntUnits(rGu.balanceUnits) + units;
+      rMain.gubbyUnits = rNextUnits.toString();
+      writes.push(setDocWrite(env, cardPath(rMain.id), rMain, { updateTime: rMcDoc.updateTime }));
+
       const sEntry = {
         id: 'ggo_' + now.toString(36) + bankRandInt(10, 99),
         at: now, kind: 'give_out',
@@ -2919,11 +3125,12 @@ async function bankRoute(env, b) {
       const rEntry = {
         id: 'ggi_' + now.toString(36) + bankRandInt(10, 99),
         at: now, kind: 'give_in',
-        title: `Received from ${me.name}`,
+        title: `Received from ${me.name} -> Main •••• ${rMain.number.slice(-4)}`,
         amountUnits: units.toString(), amount: '+' + formatGubbyUnits(units), ok: true,
       };
+      sGu.balanceUnits = '0';
       sGu.history = [sEntry, ...(Array.isArray(sGu.history) ? sGu.history : [])].slice(0, 30);
-      rGu.balanceUnits = rNextUnits.toString();
+      rGu.balanceUnits = '0';
       rGu.history = [rEntry, ...(Array.isArray(rGu.history) ? rGu.history : [])].slice(0, 30);
       writes.push(
         setDocWrite(env, gubbyUserPath(me.name), sGu, sGuDoc ? { updateTime: sGuDoc.updateTime } : { exists: false }),
@@ -2933,8 +3140,9 @@ async function bankRoute(env, b) {
       if (done) {
         return {
           ok: true, to,
+          recipientCardLast4: rMain.number.slice(-4),
           sentUnits: units.toString(), sent: formatGubbyUnits(units),
-          ...gubbyStatsPayload(gDoc && gDoc.data, sGu),
+          ...gubbyStatsPayload(gDoc && gDoc.data, sGu, sMainUnits),
         };
       }
     }
@@ -2947,8 +3155,9 @@ async function bankRoute(env, b) {
     const u = mine(prof, me);
     if (!isRealOwner(u)) fail(403, 'Owner only.');
     if (!USERNAME.test(to) || !them) fail(404, 'No account has that username.');
-    const stats = gubbyStatsPayload(gDoc && gDoc.data, guDoc && guDoc.data);
-    return { ok: true, target: to, ...stats };
+    const { mainCard, totalUnits } = await loadMainCardAndGubby(env, to, them.data);
+    const stats = gubbyStatsPayload(gDoc && gDoc.data, guDoc && guDoc.data, totalUnits);
+    return { ok: true, target: to, mainCardLast4: mainCard ? mainCard.number.slice(-4) : '', ...stats };
   }
 
   if (action === 'gubby_owner_give') {
@@ -2961,6 +3170,10 @@ async function bankRoute(env, b) {
       const u = mine(prof, me);
       if (!isRealOwner(u)) fail(403, 'Owner only.');
       if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+      const { wallet } = await ensureBankWallet(env, to, them.data);
+      const rMainId = mainCardIdOf(wallet);
+      const [mcDoc] = await fsGetMany(env, [cardPath(rMainId)]);
+      if (!mcDoc) fail(409, 'Recipient Main Card unavailable.');
       const now = Date.now();
       const gData = gDoc ? { ...gDoc.data } : { capUnits: GUBBY_CAP_UNITS.toString(), minedUnits: '0', offCapMintedUnits: '0', updatedAt: 0 };
       const capUnits = toBigIntUnits(gData.capUnits || GUBBY_CAP_UNITS);
@@ -2978,7 +3191,9 @@ async function bankRoute(env, b) {
       }
 
       const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
-      const nextBal = toBigIntUnits(guData.balanceUnits) + units;
+      const rMain = { ...mcDoc.data };
+      const nextBal = toBigIntUnits(rMain.gubbyUnits) + toBigIntUnits(guData.balanceUnits) + units;
+      rMain.gubbyUnits = nextBal.toString();
       const entry = {
         id: 'gog_' + now.toString(36) + bankRandInt(10, 99),
         at: now, kind: countTowardLimit ? 'owner_give' : 'owner_give_uncapped',
@@ -2994,19 +3209,191 @@ async function bankRoute(env, b) {
       };
       const nextGu = {
         ...guData,
-        balanceUnits: nextBal.toString(),
+        balanceUnits: '0',
         history: [entry, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
       };
       const done = await fsCommit(env, [
         setDocWrite(env, GUBBY_GLOBAL_PATH, nextGlobal, gDoc ? { updateTime: gDoc.updateTime } : { exists: false }),
+        setDocWrite(env, cardPath(rMain.id), rMain, { updateTime: mcDoc.updateTime }),
         setDocWrite(env, gubbyUserPath(to), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
       ]);
       if (done) {
         return {
           ok: true, target: to, countTowardLimit,
           givenUnits: units.toString(), given: formatGubbyUnits(units),
-          ...gubbyStatsPayload(nextGlobal, nextGu),
+          ...gubbyStatsPayload(nextGlobal, nextGu, nextBal),
         };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'sub_status') {
+    for (let i = 0; i < 4; i++) {
+      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
+      const u = mine(prof, me);
+      const { mainCardDoc, mainCard, guDoc, guData, legacyUnits, totalUnits } = await loadMainCardAndGubby(env, me.name, u);
+      const now = Date.now();
+      const jailed = !!(hkDoc && isJailed(hkDoc.data, now, u));
+      const userUpdates = {};
+      const extraWrites = [];
+      let legacyCleared = false;
+      let autoRenewed = false;
+      let autoRenewFailed = false;
+
+      // Clear any pre-GubbyCoin legacy Frixion Premium time immediately
+      if (!u.subPlan && u.subMigrated !== true) {
+        if (u.premiumUntil != null) legacyCleared = true;
+        userUpdates.premiumUntil = null;
+        userUpdates.subPlan = null;
+        userUpdates.subUntil = null;
+        userUpdates.subAutoRenew = false;
+        userUpdates.subMigrated = true;
+      } else if (u.subPlan && own(SUB_PLANS, u.subPlan)) {
+        const plan = SUB_PLANS[u.subPlan];
+        const curUntil = Number(u.subUntil || u.premiumUntil) || 0;
+        if (curUntil <= now) {
+          if (!jailed && u.subAutoRenew === true && totalUnits >= plan.units && mainCardDoc && mainCard) {
+            const nextUntil = now + SUB_DURATION_MS;
+            const nextUnits = totalUnits - plan.units;
+            mainCard.gubbyUnits = nextUnits.toString();
+            extraWrites.push(setDocWrite(env, cardPath(mainCard.id), mainCard, { updateTime: mainCardDoc.updateTime }));
+            if (legacyUnits > 0n) {
+              extraWrites.push(setDocWrite(env, gubbyUserPath(me.name), { ...guData, balanceUnits: '0' }, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }));
+            }
+            userUpdates.subPlan = plan.id;
+            userUpdates.subUntil = nextUntil;
+            userUpdates.premiumUntil = plan.rank >= 2 ? nextUntil : null;
+            userUpdates.subAutoRenew = true;
+            userUpdates.subMigrated = true;
+            autoRenewed = true;
+          } else {
+            userUpdates.subPlan = null;
+            userUpdates.subUntil = null;
+            userUpdates.premiumUntil = null;
+            userUpdates.subAutoRenew = false;
+            userUpdates.subMigrated = true;
+            if (u.subAutoRenew === true) autoRenewFailed = true;
+          }
+        }
+      }
+
+      if (Object.keys(userUpdates).length > 0) {
+        const done = await fsCommit(env, [
+          {
+            update: { name: docName(env, `users/${me.name}`), fields: docFields(userUpdates) },
+            updateMask: { fieldPaths: Object.keys(userUpdates) },
+            currentDocument: { updateTime: prof.updateTime },
+          },
+          ...extraWrites,
+        ]);
+        if (!done) continue;
+      }
+      const finalU = { ...u, ...userUpdates };
+      const finalGubbyUnits = autoRenewed && mainCard ? toBigIntUnits(mainCard.gubbyUnits) : totalUnits;
+      return {
+        ok: true,
+        subPlan: finalU.subPlan || null,
+        subUntil: Number(finalU.subUntil) || null,
+        premiumUntil: Number(finalU.premiumUntil) || null,
+        subAutoRenew: finalU.subAutoRenew === true,
+        legacyCleared,
+        autoRenewed,
+        autoRenewFailed,
+        mainCardId: mainCard ? mainCard.id : '',
+        mainCardLast4: mainCard ? mainCard.number.slice(-4) : '',
+        mainCardGubbyUnits: finalGubbyUnits.toString(),
+        mainCardGubby: formatGubbyUnits(finalGubbyUnits),
+        plans: SUB_PLAN_ORDER.map(id => {
+          const p = SUB_PLANS[id];
+          return {
+            id: p.id, name: p.name, alias: p.alias, rank: p.rank,
+            priceUnits: p.units.toString(), price: p.priceStr, priceUsd: gubbyToUsd(p.units),
+            earnCap: p.earnCap, aiDailyTokens: p.aiDailyTokens, aiMaxChats: p.aiMaxChats,
+            aiMaxPrompt: p.aiMaxPrompt, msgMaxChars: p.msgMaxChars, maxMusicSpeed: p.maxMusicSpeed,
+            premiumModels: p.premiumModels, gradientName: p.gradientName, rngPerks: p.rngPerks,
+          };
+        }),
+      };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'sub_subscribe') {
+    const planId = resolveSubPlanId(b.plan);
+    if (!planId) fail(400, 'Choose a valid subscription: Frixion Go, Plus, Pro, Ultra, or Max.');
+    const plan = SUB_PLANS[planId];
+    for (let i = 0; i < 5; i++) {
+      const [prof, gDoc] = await fsGetMany(env, [`users/${me.name}`, GUBBY_GLOBAL_PATH]);
+      const u = mine(prof, me);
+      const { wallet, mainCardDoc, mainCard, guDoc, guData, legacyUnits, totalUnits } = await loadMainCardAndGubby(env, me.name, u);
+      assertNotBricked(u, wallet);
+      if (!mainCardDoc || !mainCard) fail(409, 'Main card unavailable.');
+      const now = Date.now();
+      const curPlan = activeSubPlanOf(u, now);
+      if (u.subMigrated === true && curPlan && curPlan.id === plan.id) {
+        fail(409, `You already have ${plan.name} active (auto-renews monthly — you cannot stack extra months).`);
+      }
+      if (totalUnits < plan.units) {
+        fail(402, `Insufficient GubbyCoin on Main Card (need ${plan.priceStr} Gubbys, have ${formatGubbyUnits(totalUnits)} Gubbys).`);
+      }
+      const nextMainUnits = totalUnits - plan.units;
+      mainCard.gubbyUnits = nextMainUnits.toString();
+      const until = now + SUB_DURATION_MS;
+      const userUpdates = {
+        subPlan: plan.id,
+        subUntil: until,
+        premiumUntil: plan.rank >= 2 ? until : null,
+        subAutoRenew: true,
+        subMigrated: true,
+      };
+      const entry = {
+        id: 'sub_' + now.toString(36) + bankRandInt(10, 99),
+        at: now, kind: 'subscribe',
+        title: `Subscribed to ${plan.name} (1 month)`,
+        amountUnits: plan.units.toString(), amount: '-' + plan.priceStr, ok: true,
+      };
+      const nextGu = {
+        ...guData,
+        balanceUnits: '0',
+        history: [entry, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
+      };
+      const done = await fsCommit(env, [
+        {
+          update: { name: docName(env, `users/${me.name}`), fields: docFields(userUpdates) },
+          updateMask: { fieldPaths: Object.keys(userUpdates) },
+          currentDocument: { updateTime: prof.updateTime },
+        },
+        setDocWrite(env, cardPath(mainCard.id), mainCard, { updateTime: mainCardDoc.updateTime }),
+        setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
+      ]);
+      if (done) {
+        return {
+          ok: true,
+          subPlan: plan.id,
+          planName: plan.name,
+          subUntil: until,
+          premiumUntil: userUpdates.premiumUntil,
+          subAutoRenew: true,
+          mainCardLast4: mainCard.number.slice(-4),
+          ...gubbyStatsPayload(gDoc && gDoc.data, nextGu, nextMainUnits),
+        };
+      }
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
+  if (action === 'sub_cancel') {
+    for (let i = 0; i < 4; i++) {
+      const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+      const u = mine(prof, me);
+      const done = await fsCommit(env, [{
+        update: { name: docName(env, `users/${me.name}`), fields: docFields({ subAutoRenew: false }) },
+        updateMask: { fieldPaths: ['subAutoRenew'] },
+        currentDocument: { updateTime: prof.updateTime },
+      }]);
+      if (done) {
+        return { ok: true, subPlan: u.subPlan || null, subUntil: Number(u.subUntil) || null, subAutoRenew: false };
       }
     }
     fail(409, 'Frixion is busy. Try again.');
@@ -3295,13 +3682,20 @@ async function bankRoute(env, b) {
         setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime }),
       ];
       if (gRefund > 0n) {
-        const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
-        const nextGu = {
-          ...guData,
-          balanceUnits: (toBigIntUnits(guData.balanceUnits) + gRefund).toString(),
-          history: [{ id: 'gdel_' + now.toString(36), at: now, kind: 'card_close', title: `Returned from closed card •••• ${t.number.slice(-4)}`, amountUnits: gRefund.toString(), amount: '+' + formatGubbyUnits(gRefund), ok: true }, ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
-        };
-        writes.push(setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }));
+        const mainId = mainCardIdOf(wallet);
+        const [mcDoc] = await fsGetMany(env, [cardPath(mainId)]);
+        if (mcDoc && mcDoc.data) {
+          const mc = { ...mcDoc.data };
+          mc.gubbyUnits = (toBigIntUnits(mc.gubbyUnits) + gRefund).toString();
+          writes.push(setDocWrite(env, cardPath(mc.id), mc, { updateTime: mcDoc.updateTime }));
+        } else {
+          const guData = guDoc ? { ...guDoc.data } : { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] };
+          const nextGu = {
+            ...guData,
+            balanceUnits: (toBigIntUnits(guData.balanceUnits) + gRefund).toString(),
+          };
+          writes.push(setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }));
+        }
       }
       const done = await fsCommit(env, writes);
       if (done) return { ok: true, refunded: refund, gubbyRefundedUnits: gRefund.toString(), gubbyRefunded: formatGubbyUnits(gRefund), orbs: refund > 0 ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
@@ -3455,6 +3849,93 @@ async function bankRoute(env, b) {
   }
 
   fail(400, 'Unknown bank action.');
+}
+
+// Fast server-side /purge (bypasses per-row RLS overhead so large chats purge completely without timeouts).
+const VALID_PURGE_COLL = /^(dms|groupDMs)\/([^/]+)\/messages$|^servers\/([^/]+)\/(channels|threads)\/([^/]+)\/messages$/;
+async function purgeMessages(env, { token, collPath, count }) {
+  const me = await caller(env, token);
+  const path = String(collPath || '').trim();
+  const m = VALID_PURGE_COLL.exec(path);
+  if (!m || path.includes('..') || path.includes('/./')) fail(400, 'Invalid conversation path.');
+  slowDown('purge:' + me.name, 25);
+
+  const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+  const u = mine(prof, me);
+  const canPurgePerm = u.owner === true || u.purgePerm === true;
+  if (!canPurgePerm) fail(403, 'You do not have permission to use /purge here.');
+
+  if (m[1]) {
+    const convPath = `${m[1]}/${m[2]}`;
+    const [cDoc] = await fsGetMany(env, [convPath]);
+    const c = cDoc && cDoc.data;
+    const isPart = c && Array.isArray(c.participants) && c.participants.includes(me.name);
+    if (!c || (!isPart && u.owner !== true && u.coowner !== true && u.op !== true)) {
+      fail(403, 'You do not have permission to purge that conversation.');
+    }
+  } else {
+    const srvPath = `servers/${m[3]}`;
+    const [sDoc] = await fsGetMany(env, [srvPath]);
+    if (!sDoc) fail(404, 'Server not found.');
+  }
+
+  const parsedCount = count == null ? null : Math.floor(Number(count));
+  if (parsedCount != null && (!Number.isFinite(parsedCount) || parsedCount < 1)) {
+    fail(400, 'Invalid purge count.');
+  }
+  let rem = parsedCount == null ? Infinity : Math.min(1000, parsedCount);
+  const parentPath = path.slice(0, path.lastIndexOf('/'));
+  const deletedIds = [];
+  let hasMore = false;
+
+  // Cap at 16 query+commit loops per request (<=32 subrequests, safely below Cloudflare's 50 subrequest cap)
+  for (let loop = 0; loop < 16 && rem > 0; loop++) {
+    const take = Math.min(250, rem);
+    let ids = [];
+    if (parsedCount != null) {
+      const r = await fetch(`${fsBase(env)}/${parentPath.split('/').map(encodeURIComponent).join('/')}:runQuery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env) },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'messages' }],
+            orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+            limit: take,
+          },
+        }),
+      });
+      if (!r.ok) fail(502, 'Could not query messages.');
+      const arr = await r.json().catch(() => []);
+      ids = (Array.isArray(arr) ? arr : [])
+        .map(x => x && x.document && String(x.document.name || '').split('/').pop())
+        .filter(Boolean);
+    } else {
+      const r = await fetch(`${fsBase(env)}/${path.split('/').map(encodeURIComponent).join('/')}?pageSize=${take}`, {
+        headers: { Authorization: 'Bearer ' + await googleToken(env) },
+      });
+      if (!r.ok) fail(502, 'Could not list messages.');
+      const j = await r.json().catch(() => ({}));
+      ids = (Array.isArray(j.documents) ? j.documents : [])
+        .map(d => d && String(d.name || '').split('/').pop())
+        .filter(Boolean);
+    }
+
+    if (!ids.length) break;
+    const writes = ids.map(id => ({ delete: docName(env, `${path}/${id}`) }));
+    const done = await fsCommit(env, writes);
+    if (!done) fail(409, 'Purge interrupted. Try again.');
+    deletedIds.push(...ids);
+    if (rem !== Infinity) rem -= ids.length;
+    if (ids.length < take) break;
+    if (loop === 15 && rem > 0) hasMore = true;
+  }
+
+  return {
+    ok: true,
+    deleted: deletedIds.length,
+    hasMore,
+    deletedIds: deletedIds.slice(0, 1000),
+  };
 }
 
 // ---------------- SapphireAI / FrixionAI (v4.81) ----------------
@@ -3645,17 +4126,18 @@ function hasInfTokens(infDoc, name) {
 function aiLimitsOf(u, infTokensOn = false) {
   const isOwner = isRealOwner(u);
   const isCoOwner = !isOwner && !!(u && u.coowner === true);
-  const isPrem = Number(u && u.premiumUntil) > Date.now();
+  const sp = activeSubPlanOf(u);
+  const isPrem = !!(sp && sp.rank >= 2);
   const unlimitedTokens = !!infTokensOn;
   return {
     unlimitedTokens,
-    tier: unlimitedTokens ? 'infinite' : (isOwner ? 'owner' : (isCoOwner ? 'coowner' : (isPrem ? 'premium' : 'standard'))),
-    accountTier: isOwner ? 'owner' : (isCoOwner ? 'coowner' : (isPrem ? 'premium' : 'standard')),
-    dailyTokens: unlimitedTokens ? null : (isOwner ? AI_LIMIT_OWNER : (isCoOwner ? AI_LIMIT_COOWNER : (isPrem ? AI_LIMIT_PREMIUM : AI_LIMIT_NORMAL))),
-    maxPromptChars: isOwner ? null : (isPrem ? AI_PROMPT_PREMIUM : AI_PROMPT_NORMAL),
-    maxChats: (isOwner || isCoOwner) ? null : (isPrem ? AI_CHATS_PREMIUM : AI_CHATS_NORMAL),
-    serverMaxPrompt: isOwner ? AI_PROMPT_OWNER_CAP : (isPrem ? AI_PROMPT_PREMIUM : AI_PROMPT_NORMAL),
-    serverMaxChats: (isOwner || isCoOwner) ? AI_CHATS_OWNER_CAP : (isPrem ? AI_CHATS_PREMIUM : AI_CHATS_NORMAL),
+    tier: unlimitedTokens ? 'infinite' : (isOwner ? 'owner' : (isCoOwner ? 'coowner' : (sp ? sp.id : 'standard'))),
+    accountTier: isOwner ? 'owner' : (isCoOwner ? 'coowner' : (isPrem ? 'premium' : (sp ? sp.id : 'standard'))),
+    dailyTokens: unlimitedTokens ? null : (isOwner ? AI_LIMIT_OWNER : (isCoOwner ? AI_LIMIT_COOWNER : (sp ? sp.aiDailyTokens : AI_LIMIT_NORMAL))),
+    maxPromptChars: isOwner ? null : (sp ? sp.aiMaxPrompt : AI_PROMPT_NORMAL),
+    maxChats: (isOwner || isCoOwner) ? null : (sp ? sp.aiMaxChats : AI_CHATS_NORMAL),
+    serverMaxPrompt: isOwner ? AI_PROMPT_OWNER_CAP : (sp ? sp.aiMaxPrompt : AI_PROMPT_NORMAL),
+    serverMaxChats: (isOwner || isCoOwner) ? AI_CHATS_OWNER_CAP : (sp ? sp.aiMaxChats : AI_CHATS_NORMAL),
   };
 }
 
@@ -5194,8 +5676,8 @@ async function aiRoute(env, b, ctx = null) {
   } else {
     me = await caller(env, b && b.token);
     if (!['status', 'poll', 'inf_list', 'inf_set', 'puter_status', 'puter_connect', 'puter_disconnect', 'puter_handoff_start', 'puter_handoff_poll', 'puter_handoff_cancel'].includes(action)) {
-      const [hkDoc] = await fsGetMany(env, [hackUserPath(me.name)]);
-      assertNotJailed(hkDoc && hkDoc.data, fail, 'use SapphireAI');
+      const [profChk, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
+      assertNotJailed(hkDoc && hkDoc.data, fail, 'use SapphireAI', Date.now(), profChk && profChk.data);
     }
   }
 

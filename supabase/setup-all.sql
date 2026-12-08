@@ -533,9 +533,10 @@ create or replace function fx.clearing_expired_ban(old jsonb, d jsonb) returns b
      and coalesce(d->'banned', 'true'::jsonb) = 'false'::jsonb
 $$;
 
--- someone has blocked me, and isn't ranked below me
+-- someone has blocked me, and isn't ranked below me (Owner not in SF mode always bypasses blocks)
 create or replace function fx.blocks_me(m fx.person, name text) returns boolean language sql stable security definer set search_path = '' as $$
-  select coalesce((select m.name = any(fx.set_of(b.data, 'list')) from public.user_meta b where b.user_id = name and b.id = 'blocks'), false)
+  select not (m.rank >= 3 and not fx.is_true(m.u->'sfMode'))
+     and coalesce((select m.name = any(fx.set_of(b.data, 'list')) from public.user_meta b where b.user_id = name and b.id = 'blocks'), false)
      and fx.rank_of(coalesce(fx.user_data(name), '{}'::jsonb)) >= m.rank
 $$;
 
@@ -1329,7 +1330,8 @@ begin
   if tg_op = 'INSERT' then
     -- (Sapphire's purge cards here only for whoever can purge: the Owner and those given purge perms)
     ok := fx.in_conv(m, c) and fx.can_post(m)
-          and cardinality(array(select x from unnest(fx.set_of(c, 'blockedBy')) x where x <> m.name)) = 0
+          and ((m.rank >= 3 and not fx.is_true(m.u->'sfMode'))
+               or cardinality(array(select x from unnest(fx.set_of(c, 'blockedBy')) x where x <> m.name)) = 0)
           and (fx.new_author_is_me(m, new.data) or fx.new_bot_message(m, new.data, fx.purger(m)));
   elsif tg_op = 'UPDATE' then
     k := fx.changed(old.data, new.data);

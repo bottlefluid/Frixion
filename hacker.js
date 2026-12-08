@@ -93,6 +93,8 @@ function fmtLeft(ms) {
 
 // ---------- JAIL ENFORCEMENT & BARRED WINDOW ----------
 window.isJailedClient = function () {
+  if (typeof myProfile !== 'undefined' && myProfile && (myProfile.owner === true || myProfile.coowner === true) && myProfile.sfMode !== true) return false;
+  if (st.data && st.data.staffImmune) return false;
   return !!(st.data && st.data.jail && st.data.jail.active && Number(st.data.jail.until) > Date.now());
 };
 
@@ -137,7 +139,7 @@ function syncJailUiState() {
     }
   }
 
-  if (st.data && st.data.court && st.data.court.active) {
+  if (st.data && st.data.court && st.data.court.active && !st.data.staffImmune) {
     openCourtModal();
   }
 }
@@ -557,8 +559,8 @@ function renderConsoleBody(body) {
       <button type="button" class="btn-secondary slim" id="hc-save-cfg">Save</button>
     </div>` : ''}
     ${t === 3 ? `<div class="hc-settings-row">
-      <label class="toggle-switch"><input type="checkbox" id="hc-t3-untrace"${d.settings?.untraceable !== false ? ' checked' : ''}><span class="toggle-slider"></span></label>
-      <span>Untraceable Mode <small>(turn OFF to encounter FBI Court &amp; Prison Easter Eggs)</small></span>
+      <label class="toggle-switch"><input type="checkbox" id="hc-t3-untrace"${(d.untraceableLocked || d.settings?.untraceable !== false) ? ' checked' : ''}${d.untraceableLocked ? ' disabled' : ''}><span class="toggle-slider"></span></label>
+      <span>Untraceable Mode <small>${d.untraceableLocked ? '(Locked ON for Owner &amp; Co-Owner — use /sfmode to turn off)' : '(turn OFF to encounter FBI Court &amp; Prison Easter Eggs)'}</small></span>
     </div>` : ''}
     <div class="hc-scan-row">
       <input type="text" id="hc-target-inp" class="fld-input" placeholder="Target username..." value="${e(st.scanResult?.target || '')}">
@@ -584,11 +586,16 @@ function renderConsoleBody(body) {
       } catch (err) { if (typeof toast === 'function') toast(err.message, 'error'); }
     };
   }
-  if ($('hc-t3-untrace')) {
+  if ($('hc-t3-untrace') && !d.untraceableLocked) {
     $('hc-t3-untrace').onchange = async () => {
-      const res = await hackCall('console_settings', { untraceable: $('hc-t3-untrace').checked });
-      applyHackState(res);
-      renderHackWindow();
+      try {
+        const res = await hackCall('console_settings', { untraceable: $('hc-t3-untrace').checked });
+        applyHackState(res);
+        renderHackWindow();
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Cannot change Untraceable Mode.', 'error');
+        renderHackWindow();
+      }
     };
   }
   $('hc-scan-btn').onclick = async () => {
@@ -631,10 +638,13 @@ function renderHackStage() {
   }
   area.innerHTML = `<div class="hc-card-list">${cards.map(c => {
     const locked = c.lockedPermanent ? 'PERMANENT FBI BAN' : c.lockedUntil > Date.now() ? `Locked (${fmtLeft(c.lockedUntil - Date.now())})` : c.frozen ? 'Frozen (Tripwire)' : '';
+    const diffLvl = Math.max(1, Math.min(5, Number(c.hackDiffLevel) || 3));
+    const diffPill = c.hackDifficulty ? `<span class="htc-diff d-${diffLvl}">${e(c.hackDifficulty)}</span>` : '';
+    const taxStr = c.feePct != null ? ` · ${c.feePct}% tax` : '';
     return `<div class="hc-target-card">
       <div>
-        <div class="htc-pan">${e(c.maskedPan)} <span class="htc-type">${e(c.type.toUpperCase())}${c.hasHw2fa ? ' · HW-2FA' : ''}</span></div>
-        <div class="htc-sub">${e(c.brandName)}${c.triesLeft != null ? ` · ${c.triesLeft}/${c.maxAttempts} tries left` : ' · ∞ tries'}</div>
+        <div class="htc-pan">${e(c.maskedPan)} <span class="htc-type">${e(c.type.toUpperCase())}${c.hasHw2fa ? ' · HW-2FA' : ''}</span>${diffPill}</div>
+        <div class="htc-sub">${e(c.brandName)}${e(taxStr)}${c.triesLeft != null ? ` · ${c.triesLeft}/${c.maxAttempts} tries left` : ' · ∞ tries'}</div>
       </div>
       ${locked
         ? `<span class="htc-lock">${e(locked)}</span>`
@@ -739,11 +749,12 @@ function renderSessionChallenge(area) {
     return;
   }
 
+  const crackNeed = Math.max(2, Math.min(6, Number(s.crackSteps) || 3));
   // Step B: Hard Work Cracker (Lower Tiers 1 & 2) + FBI CAPTCHA
   area.innerHTML = `<div class="hc-step-box">
     ${s.requireCrack ? `
-      <div class="hcs-title">STAGE 2: LOWER-TIER PAN/CVV KEY DECRYPTION</div>
-      <p class="hcs-sub">Tier ${s.tier} requires decoding all 3 cipher bytes below before the FBI CAPTCHA unlocks card details.</p>
+      <div class="hcs-title">STAGE 2: LOWER-TIER PAN/CVV KEY DECRYPTION (${e(String(s.hackDifficulty || 'Standard').toUpperCase())})</div>
+      <p class="hcs-sub">Tier ${s.tier} requires decoding all ${crackNeed} cipher bytes below before the FBI CAPTCHA unlocks card details.</p>
       <div class="hc-crack-grid" id="hc-crack-grid"></div>
     ` : ''}
     <div class="hcs-title">${s.requireCrack ? 'STAGE 3' : 'STAGE 2'}: ${FBI_ICON_SVG} FBI CAPTCHA CHECK</div>
@@ -756,11 +767,11 @@ function renderSessionChallenge(area) {
 
   if (s.requireCrack && !s.crackOk) {
     const grid = $('hc-crack-grid');
-    const glyphs = ['0xA7', '0x3F', '0xC9', '0x1B'];
-    let decoded = [false, false, false];
-    const targetSeq = [1, 2, 0];
-    grid.innerHTML = [0, 1, 2].map(idx => `
-      <button type="button" class="btn-secondary slim hc-byte-btn" data-byte="${idx}">Byte #${idx + 1}: Locked (${glyphs[targetSeq[idx]]})</button>
+    const glyphs = ['0xA7', '0x3F', '0xC9', '0x1B', '0x7E', '0xD4'];
+    const decoded = Array.from({ length: crackNeed }, () => false);
+    const targetSeq = [1, 2, 0, 3, 5, 4];
+    grid.innerHTML = Array.from({ length: crackNeed }, (_, idx) => `
+      <button type="button" class="btn-secondary slim hc-byte-btn" data-byte="${idx}">Byte #${idx + 1}: Locked (${glyphs[targetSeq[idx % targetSeq.length]]})</button>
     `).join('');
     grid.querySelectorAll('[data-byte]').forEach(b => {
       b.onclick = () => {
@@ -776,7 +787,7 @@ function renderSessionChallenge(area) {
   }
 
   $('hc-cap-submit').onclick = async () => {
-    if (!s.crackOk) { if (typeof toast === 'function') toast('Decode all 3 cipher bytes first!', 'error'); return; }
+    if (!s.crackOk) { if (typeof toast === 'function') toast(`Decode all ${crackNeed} cipher bytes first!`, 'error'); return; }
     const ans = ($('hc-cap-in').value || '').trim();
     $('hc-cap-submit').disabled = true;
     try {
@@ -1116,9 +1127,11 @@ window.hackDecorateProfileModal = function (username, info) {
   `;
   if ($('pfbi-snitch-btn')) {
     $('pfbi-snitch-btn').onclick = async () => {
-      $('pfbi-snitch-btn').disabled = true;
+      const btn = $('pfbi-snitch-btn');
+      btn.disabled = true;
       try {
         const res = await hackCall('snitch', { target: username });
+        btn.remove();
         if (typeof toast === 'function') toast(`Reported @${username} to the FBI! Rewarded +${fmt(res.reward)} Orbs.`, 'success');
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
         if (typeof openProfileModal === 'function') openProfileModal(username);
@@ -1137,7 +1150,7 @@ window.hackDecorateProfileModal = function (username, info) {
 function applyHackState(res) {
   if (!res || typeof res !== 'object') return;
   if (!st.data) st.data = {};
-  const keys = ['tiers', 'discovered', 'settings', 'caps', 'hotOrbs', 'hotAt', 'hotHeat', 'transferCdLeftMs', 'court', 'jail', 'wanted', 'profileVis', 'protections', 'hackAlerts'];
+  const keys = ['tiers', 'discovered', 'staffImmune', 'untraceableLocked', 'settings', 'caps', 'hotOrbs', 'hotAt', 'hotHeat', 'transferCdLeftMs', 'court', 'jail', 'wanted', 'profileVis', 'protections', 'hackAlerts'];
   keys.forEach(k => { if (res[k] !== undefined) st.data[k] = res[k]; });
   window.hackDiscoveredBlackMarket = !!(st.data.discovered || (st.data.tiers && st.data.tiers.length));
   syncJailUiState();

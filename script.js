@@ -1703,15 +1703,41 @@ const SHOP_CATEGORY_DEFS = {
   profile_effects: { label: 'Profile Effects', get catalog() { return [...PROFILE_EFFECTS, ...customProfileEffects, ...GSR.profile_effects]; }, ownedField: 'ownedProfileEffects', equipField: 'equippedProfileEffect' },
   profile_frames: { label: 'Profile Frames', get catalog() { return [...PROFILE_FRAMES, ...customProfileFrames, ...GSR.profile_frames]; }, ownedField: 'ownedProfileFrames', equipField: 'equippedProfileFrame' },
   // Badges (v4.65): every one you own shows on your profile, next to the ones you earn, so there's nothing to equip
-  badges: { label: 'Badges', get catalog() { return APRIL_FOOLS_BADGES_ON ? [...SHOP_BADGES, ...GSR.badges] : SHOP_BADGES; }, ownedField: 'ownedBadges', equipField: 'equippedBadge' },
+  badges: { label: 'Badges', get catalog() { return APRIL_FOOLS_BADGES_ON ? [...SHOP_BADGES, ...GSR.badges] : SHOP_BADGES; }, ownedField: 'ownedBadges', equipField: 'equippedBadges' },
   // (no "Animated" tag on themes since v4.62: the three with a moving background barely showed it, so the Owner had it removed)
   themes: { label: 'Themes', get catalog() { return [...SHOP_THEMES, ...customThemes, ...GSR.themes]; }, ownedField: 'ownedThemes', equipField: 'equippedTheme' },
   banners: { label: 'Banners', get catalog() { return [...customBanners, ...GSR.banners]; }, ownedField: 'ownedBanners', equipField: 'equippedBanner' },
   music: { label: 'Music', get catalog() { return allMusicTracks(); }, ownedField: 'ownedMusic', equipField: 'equippedMusic' },
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
 };
-const PREMIUM_DURATION_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
-function isPremium(p) { if (p && p === myProfile && typeof window.isJailedClient === 'function' && window.isJailedClient()) return false; return !!(p && p.premiumUntil && p.premiumUntil > Date.now()); }
+const PREMIUM_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+const FRIXION_SUB_PLANS = {
+  go: { id: 'go', name: 'Frixion Go', priceStr: '0.00000038', earnCap: 50000, aiDailyTokens: 50000, aiMaxChats: 10, aiMaxPrompt: 7500, msgMaxChars: 2000, maxMusicSpeed: 2, premiumModels: false, gradientName: false, rngPerks: false },
+  plus: { id: 'plus', name: 'Frixion Plus', priceStr: '0.00000153', earnCap: 100000, aiDailyTokens: 100000, aiMaxChats: 25, aiMaxPrompt: 10000, msgMaxChars: 4000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
+  pro: { id: 'pro', name: 'Frixion Pro', priceStr: '0.00000383', earnCap: 200000, aiDailyTokens: 250000, aiMaxChats: 50, aiMaxPrompt: 15000, msgMaxChars: 6000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
+  ultra: { id: 'ultra', name: 'Frixion Ultra', priceStr: '0.00000765', earnCap: 500000, aiDailyTokens: 500000, aiMaxChats: 75, aiMaxPrompt: 20000, msgMaxChars: 8000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
+  max: { id: 'max', name: 'Frixion Max', priceStr: '0.00001531', earnCap: 1000000, aiDailyTokens: 1000000, aiMaxChats: 100, aiMaxPrompt: 30000, msgMaxChars: 10000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
+};
+const FRIXION_SUB_LIST = ['go', 'plus', 'pro', 'ultra', 'max'].map(k => FRIXION_SUB_PLANS[k]);
+function activeSubPlan(p) {
+  if (!p || (p === myProfile && typeof window.isJailedClient === 'function' && window.isJailedClient())) return null;
+  const now = Date.now();
+  if (p.subPlan && FRIXION_SUB_PLANS[p.subPlan]) {
+    const until = Number(p.subUntil || p.premiumUntil) || 0;
+    return until > now ? FRIXION_SUB_PLANS[p.subPlan] : null;
+  }
+  if (p.subMigrated !== true && Number(p.premiumUntil) > now) return FRIXION_SUB_PLANS.plus;
+  return null;
+}
+function isPremium(p) {
+  const sp = activeSubPlan(p);
+  return !!(sp && sp.id !== 'go');
+}
+function equippedBadgesOf(p) {
+  const owned = Array.isArray(p && p.ownedBadges) ? p.ownedBadges : [];
+  if (p && Array.isArray(p.equippedBadges)) return p.equippedBadges.filter(id => owned.includes(id));
+  return owned;
+}
 function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
 // ============================================================
@@ -1739,6 +1765,17 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.84', date: '2026-12-06', title: 'Subscriptions, Frixion Terminal, Music Player Overhaul & Full Card Editing',
+    notes: [
+      'GubbyCoin Auto-Card & Profile Gifting: Mined and gifted Gubbys now go straight onto your Main Card — no extra wallet or transfers needed. Gift Gubbys directly from anyone\'s profile!',
+      'Subscriptions (Replacing Frixion Premium): Five 1-month auto-renewing plans bought with GubbyCoin — Frixion Go, Frixion Plus (legacy Premium perks), Frixion Pro, Frixion Ultra, and Frixion Max.',
+      'Frixion Terminal & /terminal Chat Plugin: Open fullscreen Terminal under Settings > App (press Esc or X to close), or turn on the Terminal plugin to launch live inline /terminal windows inside any chat that adapt to every viewer\'s own theme — supporting logout, dm, buy, purchase, and more.',
+      'Frixion Music & Shop Badges: Replaced Music Equip/Unequip with Play, Pause, Unpause, a draggable scrub timeline bar, and 0.25x–2x playback speed (up to 4x with Plus+); Shop Badges now support Equip & Unequip.',
+      'Full Bank Card Customization & Hack Security: Owners and Co-Owners can now fully edit premade cards like Equinox, combine custom background colors with card images, upload custom card brand emblems, and configure hack difficulty (higher purchase taxes automatically harden security).',
+      'Direct Easter Egg OBTAIN, Faster /purge & 3 New Eggs: Upgraded /purge to clear whole conversations cleanly without leaving messages behind, moved Easter Eggs above Admin Panel with direct OBTAIN unlocks, and added 3 new easter eggs (124 total).',
+      'FBI & Block Immunity: Owners and Co-Owners are protected from card robberies, jail sentences, and accidental Untraceable turn-off (turning on /sfmode makes you play like a normal member), Owners bypass blocks & profile filters, and fixed duplicate bounty payouts when snitching.',
+    ],
+  },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
     notes: [
       'Black Market & Hacker Consoles: Discover the quiet ? corner in Settings > Privacy to unlock the movable, corner-resizable Black Market and 3 distinct Hacker Consoles — Tier 1 Greedy Noobz Hacks (125K daily cap), Tier 2 Card Overrider Plus+ (500K / 12h with configurable clock & timezone), and Tier 3 OV3RC0NTROL Console (unlimited, Untraceable toggle) — with 2FA timing security, CAPTCHA, byte cracking, card lockouts, and 1–5 account Orb laundering.',
@@ -3535,8 +3572,8 @@ function badgesFor(p, self) {
   const out = [], rank = p.sfMode ? 0 : platformRank(p);
   if (rank >= 1) out.push({ key: 'staff', color: rank === 3 ? '#ff4d6d' : rank === 2 ? '#ff8a4c' : '#5865f2', title: 'Frixion Staff', tier: rank === 3 ? 'OWNER' : rank === 2 ? 'CO-OWNER' : 'ADMIN', text: rank === 3 ? 'Runs Frixion' : rank === 2 ? 'Helps run Frixion' : 'Keeps Frixion tidy' });
   Object.entries(STAFF_BADGES).forEach(([id, b]) => { if ((p.staffBadges || []).includes(id)) out.push({ key: id, color: b.color, title: 'Given by staff', tier: b.name.toUpperCase(), text: b.text }); });
-  // (Premium that never ends said "Premium until Invalid Date": v4.70, request 75)
-  if (isPremium(p)) out.push({ key: 'premium', color: '#f4a4ff', title: 'Frixion Premium', tier: 'SUBSCRIBER', text: premiumUntilText(p.premiumUntil, { month: 'long', day: 'numeric' }) ? `Premium until ${premiumUntilText(p.premiumUntil, { month: 'long', day: 'numeric' })}` : 'Premium until... forever' });
+  const activeSub = activeSubPlan(p);
+  if (activeSub) out.push({ key: 'premium', color: '#f4a4ff', title: activeSub.name, tier: activeSub.name.replace('Frixion ', '').toUpperCase(), text: premiumUntilText(p.subUntil || p.premiumUntil, { month: 'long', day: 'numeric' }) ? `${activeSub.name} until ${premiumUntilText(p.subUntil || p.premiumUntil, { month: 'long', day: 'numeric' })}` : `${activeSub.name} until... forever` });
   const born = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate() : null;
   if (born) {
     const days = Math.floor((Date.now() - born.getTime()) / 86400000), t = tierOf(BADGE_AGE_TIERS, days);
@@ -3549,9 +3586,10 @@ function badgesFor(p, self) {
   const bet = Number(p.casino && p.casino.wagered) || 0, ct = tierOf(BADGE_CASINO_TIERS, bet);
   if (ct && (self || p.hideOrbs !== true)) out.push({ key: 'casino', color: ct[2], title: 'Casino', tier: ct[1], text: `${fmtOrbs(bet)} Orbs bet in the Casino` });
   if (p.cracker === true) out.push({ key: 'cracker', color: '#ff4d4f', title: 'Easter Eggs', tier: 'CRACKER', text: 'Found every easter egg' });
-  SHOP_BADGES.forEach(b => { if ((p.ownedBadges || []).includes(b.id)) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Shop Badge', tier: b.name.toUpperCase(), text: b.desc }); });
+  const eqBadges = equippedBadgesOf(p);
+  SHOP_BADGES.forEach(b => { if (eqBadges.includes(b.id)) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Shop Badge', tier: b.name.toUpperCase(), text: b.desc }); });
   if (APRIL_FOOLS_BADGES_ON && typeof GSR_MAP !== 'undefined' && GSR_MAP.badges) {
-    (p.ownedBadges || []).forEach(id => {
+    eqBadges.forEach(id => {
       const b = GSR_MAP.badges.get(id);
       if (b) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Shop Badge', tier: b.name.toUpperCase(), text: b.desc });
     });
@@ -3937,8 +3975,8 @@ function reloadProfile(uid) {
     } catch (e) {}
   }, 600);
 }
-const LOOK_FIELDS = ['displayName', 'avatarUrl', 'avatarColor', 'bannerColor', 'bio', 'pronouns', 'discordTag', 'nameGradient', 'premiumUntil',
-  'equippedDecoration', 'equippedMask', 'equippedNameplate', 'equippedProfileEffect', 'equippedProfileFrame', 'equippedBanner', 'equippedMusic',
+const LOOK_FIELDS = ['displayName', 'avatarUrl', 'avatarColor', 'bannerColor', 'bio', 'pronouns', 'discordTag', 'nameGradient', 'premiumUntil', 'subPlan', 'subUntil',
+  'equippedDecoration', 'equippedMask', 'equippedNameplate', 'equippedProfileEffect', 'equippedProfileFrame', 'equippedBanner', 'equippedBadges', 'ownedBadges',
   'owner', 'coowner', 'op', 'sfMode', 'dnd'];   // (sfMode: /sfmode hides your staff tag on everyone's screen, not just yours)
 let myLookSig = null;
 function noteMyLook(p) {
@@ -6050,7 +6088,6 @@ function initAppForUser() {
     syncNoRepeatEggsFromProfile(myProfile);
     syncLiquidGlassFromProfile(myProfile);
     syncPingSoundFromProfile(myProfile);
-    musicSync(myProfile.equippedMusic || null);
     activityRefresh();   // Settings > Activity Status may have changed
     // Admin-triggered redirect: fires once per nonce, then best-effort
     // clears the field so a later reconnect doesn't replay it.
@@ -6065,6 +6102,7 @@ function initAppForUser() {
     staffFlagsFromProfile(myProfile);
     applyAdminVisibility();
     if (sfWas !== sfMode && typeof renderCurrentView === 'function' && (currentView === 'channel' || currentView === 'dm' || currentView === 'groupdm')) { profileCache[myUid] = myProfile; renderCurrentView(); }
+    if (sfWas !== sfMode && typeof window.refreshHackStatus === 'function') window.refreshHackStatus();
     applyTheme(myProfile.theme || 'default');
     applyCustomKeyboardSetting();
     ovRenderBindSetting();
@@ -6079,8 +6117,9 @@ function initAppForUser() {
     const viewSig = JSON.stringify([
       myProfile.displayName, myProfile.username, myProfile.avatarColor, myProfile.avatarUrl,
       myProfile.equippedDecoration, myProfile.equippedMask, myProfile.equippedNameplate,
-      myProfile.owner, myProfile.coowner, myProfile.op, myProfile.premiumUntil,
+      myProfile.owner, myProfile.coowner, myProfile.op, myProfile.premiumUntil, myProfile.subPlan, myProfile.subUntil,
       sfMode, myProfile.friends, myProfile.customRank, myProfile.cracker, myProfile.nameColor,
+      myProfile.equippedBadges, myProfile.ownedBadges,
     ]);
     if (viewSig !== lastSelfViewSig) {
       lastSelfViewSig = viewSig;
@@ -8262,6 +8301,55 @@ $('orb-gift-send').onclick = async () => {
   } catch (e) { if (!e.cancelled) toast(e.message || 'Could not send the Orbs.', 'error'); }
   finally { $('orb-gift-send').disabled = false; }
 };
+
+// Gift GubbyCoin directly from a profile modal to their Main Card (v4.84)
+let gubbyGiftTo = null;
+function openGubbyGiftModal(username) {
+  gubbyGiftTo = username;
+  const balTxt = typeof window.bankFmtGubby === 'function' && typeof window.bankGetMainGubby === 'function'
+    ? window.bankFmtGubby(window.bankGetMainGubby()) + ' Gubbys'
+    : 'loading...';
+  $('gubby-gift-desc').textContent = `Send ${displayNameOf(profileCache[username] || { username })} GubbyCoin from your Main Card (Balance: ${balTxt}).`;
+  $('gubby-gift-amount').value = '';
+  $('gubby-gift-usd').textContent = '';
+  openModal('gubby-gift-modal');
+  if (typeof window.bankLoadGubbySummary === 'function') {
+    window.bankLoadGubbySummary(true).then(r => {
+      if (r && gubbyGiftTo === username && $('gubby-gift-desc')) {
+        $('gubby-gift-desc').textContent = `Send ${displayNameOf(profileCache[username] || { username })} GubbyCoin from your Main Card (Balance: ${r.balance || '0'} Gubbys).`;
+      }
+    }).catch(() => {});
+  }
+  setTimeout(() => $('gubby-gift-amount').focus(), 50);
+}
+if ($('gubby-gift-amount')) {
+  $('gubby-gift-amount').addEventListener('input', () => {
+    const raw = ($('gubby-gift-amount').value || '').replace(/[,\s]/g, '');
+    const n = parseFloat(raw);
+    if ($('gubby-gift-usd')) {
+      $('gubby-gift-usd').textContent = n > 0 ? `≈ $${(n * 653353.053).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}` : '';
+    }
+  });
+}
+if ($('gubby-gift-send')) {
+  $('gubby-gift-send').onclick = async () => {
+    if (typeof bankGuardAction === 'function' && !bankGuardAction('gift Gubbys')) return;
+    const to = gubbyGiftTo;
+    const amount = ($('gubby-gift-amount').value || '').trim();
+    if (!to) return;
+    if (!amount) { toast('Enter an amount in Gubbys.'); return; }
+    $('gubby-gift-send').disabled = true;
+    try {
+      const res = await orbsCall('bank', { action: 'gubby_give', to, amount });
+      if (typeof window.bankApplyGubbyPayload === 'function') window.bankApplyGubbyPayload(res);
+      if (typeof bankRefresh === 'function') bankRefresh();
+      closeModal('gubby-gift-modal');
+      toast(`Sent ${res.sent} Gubbys to ${displayNameOf(profileCache[to] || { username: to })}'s Main Card!`);
+      eggFindOnce('gubbygift');
+    } catch (e) { toast(e.message || 'Could not send Gubbys.', 'error'); }
+    finally { $('gubby-gift-send').disabled = false; }
+  };
+}
 // Someone gifted you Orbs (giftIn on your profile, which the server writes with the gift): said once per gift on each
 // device, for gifts from the last 3 days.
 function showGiftNotice() {
@@ -8528,11 +8616,13 @@ async function openProfileModal(username) {
       ${friendBtn}
       <button class="pa-btn" id="profile-gift-btn">${PA_ICON.gift}Gift Premium</button>
       ${isBot ? '' : `<button class="pa-btn" id="profile-orbgift-btn">${PA_ICON.orb}Gift Orbs</button>`}
+      ${isBot ? '' : `<button class="pa-btn" id="profile-gubbygift-btn">${PA_ICON.orb}Gift Gubbys</button>`}
       ${!isBot && p && p.hideGarden !== true && p.tb && ((Number(p.tb.ggUnlocked) || 0) > 0 || (Array.isArray(p.tb.ggPlots) && p.tb.ggPlots.some(Boolean))) ? `<button class="pa-btn" id="profile-garden-btn">${PA_ICON.leaf}Visit Garden</button>` : ''}
       ${isBot ? '' : `<button class="pa-btn" id="profile-loan-btn">${PA_ICON.loan}Ask for a Loan</button>`}
       ${blockBtn}
     </div>`;
     if ($('profile-orbgift-btn')) $('profile-orbgift-btn').onclick = () => { closeModal('profile-modal'); openOrbGiftModal(username); };
+    if ($('profile-gubbygift-btn')) $('profile-gubbygift-btn').onclick = () => { closeModal('profile-modal'); openGubbyGiftModal(username); };
     if ($('profile-garden-btn')) $('profile-garden-btn').onclick = () => { closeModal('profile-modal'); ggVisitGarden(username); };   // (v4.68, request 64)
     // (v4.66, request 38) a button that opens a window of its own closes the profile first, as Message always did,
     // instead of opening behind or on top of it
@@ -9321,12 +9411,16 @@ const revealedBlocked = new Set();   // blocked messages you chose to show, this
 const blocksRef = () => db.collection('users').doc(myUid).collection('meta').doc('blocks');
 function canBlock(p) {
   const name = String((p && p.username) || '');
-  return !!name && name !== myUid && !p.bot && !p.discord && !/^(bot-|discord:)/.test(name) && platformRank(p) <= platformRank(myProfile);
+  const myR = sfMode ? 0 : platformRank(myProfile);
+  const theirR = (p && p.sfMode) ? 0 : platformRank(p);
+  return !!name && name !== myUid && !p.bot && !p.discord && !/^(bot-|discord:)/.test(name) && theirR <= myR;
 }
 function isBlocked(uid) {
   if (!uid || !myBlocks.includes(uid)) return false;
   const p = profileCache[uid];
-  return !p || platformRank(p) <= platformRank(myProfile);
+  const myR = sfMode ? 0 : platformRank(myProfile);
+  const theirR = (p && p.sfMode) ? 0 : platformRank(p);
+  return !p || theirR <= myR;
 }
 function subscribeBlocks() {
   if (unsub.blocks) unsub.blocks();
@@ -12393,7 +12487,7 @@ function buildMessageLineEl(m, canDelete) {
     return el;
   }
   const pinnable = canPin() && !m.venionDeleted;
-  const canEditThis = m.uid === myUid && !m.sticker && !m.poll && !m.purgeResult && !m.wordle && !m.venionDeleted;
+  const canEditThis = m.uid === myUid && !m.sticker && !m.poll && !m.purgeResult && !m.wordle && !m.terminal && !m.venionDeleted;
   const canThread = currentView === 'channel' && !currentThreadId && !m.thread && !m.system && !m.venionDeleted && canStartThread();
   const line = document.createElement('div');
   line.className = 'msg-line' + (m.pinned ? ' is-pinned' : '') + (m.venionDeleted ? ' is-venion-deleted' : '');
@@ -12427,6 +12521,8 @@ function buildMessageLineEl(m, canDelete) {
 
   const bodyHTML = (m.sticker
     ? `<img class="msg-sticker" src="${esc(m.sticker.dataUrl)}" alt="${esc(m.sticker.name)}" title="${esc(m.sticker.name)}">`
+    : m.terminal
+    ? (typeof window.chatTerminalCardHTML === 'function' ? window.chatTerminalCardHTML(m) : '<span class="msg-text">[Terminal]</span>')
     : m.poll
     ? pollHTML(m)
     : m.purgeResult
@@ -12486,6 +12582,9 @@ function buildMessageLineEl(m, canDelete) {
   if (m.wordle) {
     const playBtn = rowWrap.querySelector('.wc-play');
     if (playBtn) playBtn.onclick = () => openWordleGame(m);
+  }
+  if (m.terminal && typeof window.wireChatTerminalEl === 'function') {
+    window.wireChatTerminalEl(rowWrap, m);
   }
   if (m.id === editingMessageId) buildEditBoxInto(rowWrap, m);
   line.appendChild(rowWrap);
@@ -13377,7 +13476,7 @@ async function runSfmodeCommand(arg) {
 
 const SAPPHIRE_PURGE_MAX = 1000; // safety ceiling when an explicit count is given
 const SAPPHIRE_PURGE_PAGE_SIZE = 150;
-const SAPPHIRE_PURGE_BATCH_SIZE = 75; // smaller batches avoid Supabase statement timeouts
+const SAPPHIRE_PURGE_BATCH_SIZE = 25;
 async function runPurgeCommand(rawCountText) {
   if (!sapphireReady('purge')) return;
   const tgt = snapshotCurrentTarget();
@@ -13393,48 +13492,64 @@ async function runPurgeCommand(rawCountText) {
   let totalDeleted = 0;
 
   try {
-    const deleteDocsPaged = async (useOrder, maxDocs) => {
-      let rem = maxDocs == null ? Infinity : maxDocs;
-      for (let guard = 0; guard < 50 && rem > 0; guard++) {
-        const take = Math.min(SAPPHIRE_PURGE_PAGE_SIZE, rem);
-        const q = useOrder ? coll.orderBy('createdAt', 'desc').limit(take) : coll.limit(take);
-        const snap = await q.get();
-        const docs = snap.docs;
-        if (!docs.length) break;
-        for (let i = 0; i < docs.length; i += SAPPHIRE_PURGE_BATCH_SIZE) {
-          const slice = docs.slice(i, i + SAPPHIRE_PURGE_BATCH_SIZE);
-          const batch = db.batch();
-          slice.forEach(d => {
-            deletedIds.add(d.id);
-            batch.delete(d.ref);
-          });
-          await batch.commit();
-        }
-        totalDeleted += docs.length;
-        if (rem !== Infinity) rem -= docs.length;
-        if (docs.length < take) break;
+    let usedServer = false;
+    if (collPath && typeof orbsCall === 'function') {
+      try {
+        let loops = 0;
+        let hasMore = false;
+        do {
+          const r = await orbsCall('purge', { collPath, ...(n != null ? { count: n - totalDeleted } : {}) });
+          usedServer = true;
+          totalDeleted += Number(r.deleted) || 0;
+          if (Array.isArray(r.deletedIds)) r.deletedIds.forEach(id => deletedIds.add(id));
+          hasMore = n == null && !!r.hasMore;
+          loops++;
+        } while (hasMore && loops < 20);
+      } catch (srvErr) {
+        // Fallback only when endpoint isn't available locally (404/503)
+        if (!srvErr || (srvErr.status !== 404 && srvErr.status !== 503)) throw srvErr;
       }
-    };
+    }
 
-    if (n != null) {
-      await deleteDocsPaged(true, n);
-    } else {
-      await deleteDocsPaged(true, null);
-      // Clean up any legacy or bot documents that lack a createdAt field
-      await deleteDocsPaged(false, null);
+    if (!usedServer) {
+      const deleteDocsPaged = async (useOrder, maxDocs) => {
+        let rem = maxDocs == null ? Infinity : maxDocs;
+        for (let guard = 0; guard < 200 && rem > 0; guard++) {
+          const take = Math.min(100, rem);
+          const q = useOrder ? coll.orderBy('createdAt', 'desc').limit(take) : coll.limit(take);
+          const snap = await q.get();
+          const docs = snap.docs;
+          if (!docs.length) break;
+          for (let i = 0; i < docs.length; i += SAPPHIRE_PURGE_BATCH_SIZE) {
+            const slice = docs.slice(i, i + SAPPHIRE_PURGE_BATCH_SIZE);
+            const batch = db.batch();
+            slice.forEach(d => { deletedIds.add(d.id); batch.delete(d.ref); });
+            await batch.commit();
+          }
+          totalDeleted += docs.length;
+          if (rem !== Infinity) rem -= docs.length;
+          if (useOrder && docs.length < take) break;
+        }
+      };
+      if (n != null) {
+        await deleteDocsPaged(true, n);
+      } else {
+        await deleteDocsPaged(false, null);
+      }
     }
 
     if (collPath && typeof chatMsgCache !== 'undefined') chatMsgCache.delete(collPath);
     if (msgListen && msgListen.path === collPath) {
-      msgOlder = msgOlder.filter(m => m && !deletedIds.has(m.id));
-      msgLive = msgLive.filter(m => m && !deletedIds.has(m.id));
-      lastRawMessages = lastRawMessages.filter(m => m && !deletedIds.has(m.id));
       if (n == null) {
         msgOlder = [];
         msgLive = [];
         lastRawMessages = [];
         msgPrefetchedOlder = null;
         msgHasMoreOlder = false;
+      } else {
+        msgOlder = msgOlder.filter(m => m && !deletedIds.has(m.id));
+        msgLive = msgLive.filter(m => m && !deletedIds.has(m.id));
+        lastRawMessages = lastRawMessages.filter(m => m && !deletedIds.has(m.id));
       }
       renderMessages(msgLive);
     }
@@ -13676,6 +13791,16 @@ async function sendMessage() {
     postEphemeral(`Purged **${purged}** locally logged deleted message${purged === 1 ? '' : 's'}.`);
     return;
   }
+  // /terminal (Terminal plugin): opens an inline live terminal visible to everyone in the chat
+  if (!rawFlag && !pendingAttachments.length && /^\/terminal$/i.test(raw)) {
+    input.value = '';
+    autoResize(input);
+    updateComposerCharCount();
+    clearMyTypingDoc();
+    closeMentionPopup();
+    if (typeof window.openChatTerminalCommand === 'function') window.openChatTerminalCommand();
+    return;
+  }
   // "/wordle" starts a Wordle game card (the app has to be added to the server first).
   if (!rawFlag && !pendingAttachments.length && /^\/wordle$/i.test(raw)) {
     input.value = '';
@@ -13913,7 +14038,9 @@ const COMPOSER_COUNT_SHOW_AT = 100; // only surface it once you're within 100 ch
 const MESSAGE_SIZE_CAP = 900000;
 function myMessageLimit() {
   const rank = sfMode ? 0 : platformRank(myProfile);
-  return rank >= 2 ? Infinity : isPremium(myProfile) ? 4000 : COMPOSER_MAX_LENGTH;   // Premium: 4,000 (v4.56)
+  if (rank >= 2) return Infinity;
+  const sp = activeSubPlan(myProfile);
+  return sp ? sp.msgMaxChars : COMPOSER_MAX_LENGTH;
 }
 // null when the text is fine to send, otherwise what to tell the person
 function messageTooLong(text) {
@@ -13973,10 +14100,10 @@ let typingIdleTimer = null;
 let lastTypingWriteAt = 0;
 
 function typingCollectionRef() {
-  if (currentView === 'channel' && currentThreadId) return threadRef(currentThreadId).collection('typing');
-  if (currentView === 'channel') return db.collection('servers').doc(currentServerId).collection('channels').doc(currentChannelId).collection('typing');
-  if (currentView === 'dm') return db.collection('dms').doc(currentDMId).collection('typing');
-  if (currentView === 'groupdm') return db.collection('groupDMs').doc(currentGroupDMId).collection('typing');
+  if (currentView === 'channel' && currentThreadId && currentServerId && currentChannelId) return threadRef(currentThreadId).collection('typing');
+  if (currentView === 'channel' && currentServerId && currentChannelId) return db.collection('servers').doc(currentServerId).collection('channels').doc(currentChannelId).collection('typing');
+  if (currentView === 'dm' && currentDMId) return db.collection('dms').doc(currentDMId).collection('typing');
+  if (currentView === 'groupdm' && currentGroupDMId) return db.collection('groupDMs').doc(currentGroupDMId).collection('typing');
   return null;
 }
 
@@ -14456,6 +14583,7 @@ const SLASH_COMMANDS = [
   ] },
   { name: 'wordle', desc: 'Start a game of Wordle', appCmd: true, app: 'wordle', options: [] },
   { name: 'venpurge', desc: 'vencord purge — Purge all locally logged deleted messages', plugin: 'venion', group: 'venion', options: [] },
+  { name: 'terminal', desc: 'Open a live interactive terminal in this chat', plugin: 'terminal', group: 'terminal', options: [] },
   { name: 'tts', desc: 'Send a text-to-speech message', needs: 'sendTTS', options: [
     { name: 'message', desc: 'What should be read out loud', required: true },
   ] },
@@ -14503,6 +14631,7 @@ const SLASH_IMAGES = {
   ping:      slashTile('#e11d48', '<path d="M22 40h20M28 46a4 4 0 0 0 8 0M20 40v-9a12 12 0 1 1 24 0v9l3 3H17z"/><path d="M32 15v-3"/>'),
   tts:       slashTile('#f59e0b', '<path d="M15 26h8l10-8v28l-10-8h-8z" fill="#fff"/><path d="M41 26a9 9 0 0 1 0 12M46 20a17 17 0 0 1 0 24"/>'),
   venpurge:  slashTile('#ed4245', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/><path d="M14 50L50 14"/>'),
+  terminal:  slashTile('#18181b', '<path d="M16 22l12 10-12 10M30 42h18"/>'),
 };
 // Sapphire's commands all show Sapphire's own picture, like a bot's commands do in Discord.
 SLASH_COMMANDS.forEach(c => { if (!c.img) c.img = c.group === 'sapphire' ? SAPPHIRE_AVATAR_URL : SLASH_IMAGES[c.name] || ''; });
@@ -14511,6 +14640,7 @@ const SLASH_GROUPS = [
   { id: 'sapphire', name: 'Sapphire', img: SAPPHIRE_AVATAR_URL },
   { id: 'wordle', name: 'Wordle', img: typeof WORDLE_AVATAR_URL === 'string' ? WORDLE_AVATAR_URL : '' },
   { id: 'venion', name: 'Venion', img: slashTile('#ed4245', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/>') },
+  { id: 'terminal', name: 'Terminal', img: slashTile('#18181b', '<path d="M16 22l12 10-12 10M30 42h18"/>') },
 ];
 function slashGroupOf(cmd) { return SLASH_GROUPS.find(g => g.id === cmd.group) || SLASH_GROUPS[0]; }
 function slashIconHTML(cmd, cls) {
@@ -15904,9 +16034,9 @@ function renderMobileYou() {
   const sub = myAct ? activityLine(myAct) : (st ? st.label : 'Online');
   const row = (pane, label, icon) => `<button type="button" class="myou-row" data-ypane="${pane}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
   const staff = [];
+  if (realOwner()) staff.push(row('pane-eggguide', 'Easter Eggs', 'egg'));
   if (!$('open-owner-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="owner"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">${ownerPanelName()}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
   else if (!$('open-admin-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="admin"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">Admin Panel</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
-  if (realOwner()) staff.push(row('pane-eggguide', 'Easter Eggs', 'egg'));
   // Friends, the Shop, Quests and Codes sit here on a phone, the way Discord keeps its extras out of the Messages screen.
   const reqs = (p.incomingRequests || []).length;
   const page = (view, label, icon, badge) => `<button type="button" class="myou-row" data-yview="${view}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span>${badge ? `<span class="myou-badge">${badge > 9 ? '9+' : badge}</span>` : ''}<svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
@@ -15920,9 +16050,9 @@ function renderMobileYou() {
     <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('codes', 'Codes', 'codes')}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
-    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Frixion Premium', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
+    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
-    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}<button type="button" class="myou-row" id="myou-terminal"><span class="myou-ico">${YOU_ICONS.apps}</span><span class="myou-label">Terminal</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
   </div>`;
   $('myou-card').onclick = () => openProfileModal(myUid);
@@ -15932,6 +16062,7 @@ function renderMobileYou() {
     if (nav) nav.click();
   });
   box.querySelectorAll('[data-ystaff]').forEach(b => b.onclick = () => $(b.dataset.ystaff === 'owner' ? 'open-owner-panel' : 'open-admin-panel').click());
+  if ($('myou-terminal')) $('myou-terminal').onclick = () => { if (typeof window.openFullscreenTerminal === 'function') window.openFullscreenTerminal(); };
   if ($('myou-sapphire-ai')) $('myou-sapphire-ai').onclick = () => { if (typeof openSapphireAI === 'function') openSapphireAI(); };
   box.querySelectorAll('[data-yview]').forEach(b => b.onclick = () => {
     const view = b.dataset.yview;
@@ -15990,6 +16121,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     $(item.dataset.pane).classList.remove('hidden');
     if (item.dataset.pane === 'pane-updates') renderUpdates();
     if (item.dataset.pane === 'pane-plugins') renderPluginsPane();
+    if (item.dataset.pane === 'pane-premium') renderSubscriptionsView($('subscriptions-pane-body'));
     if (item.dataset.pane === 'pane-payments' && typeof renderPaymentSettings === 'function') renderPaymentSettings();
     if (item.dataset.pane === 'pane-quickopen') renderQuickOpen();
     if (item.dataset.pane === 'pane-eggguide') renderEggGuide();
@@ -16002,9 +16134,13 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
 
 $('open-admin-panel').onclick = () => { closeModal('settings-modal'); openAdminEntry(); };
 $('open-owner-panel').onclick = () => { closeModal('settings-modal'); openAdminPanel(); };
+if ($('open-terminal-btn')) $('open-terminal-btn').onclick = () => {
+  closeModal('settings-modal');
+  if (typeof window.openFullscreenTerminal === 'function') window.openFullscreenTerminal();
+};
 
 // ============================================================
-// PLUGINS (APP) + VENION LOCAL DELETED MESSAGE & IMAGE LOGGER
+// PLUGINS (APP) + VENION + TERMINAL PLUGIN
 // ============================================================
 const FRIXION_PLUGINS = [
   {
@@ -16012,6 +16148,12 @@ const FRIXION_PLUGINS = [
     name: 'Venion',
     version: '1.0',
     desc: 'Keeps deleted messages and deleted images visible locally in your browser (never uses database storage). Adds /venpurge to clear logged messages.',
+  },
+  {
+    id: 'terminal',
+    name: 'Terminal',
+    version: '1.0',
+    desc: 'Allows using /terminal anywhere in chat to open a live interactive terminal everyone can see in their own theme.',
   },
 ];
 const PLUGIN_PREFS_KEY = 'frixion_plugins_v1';
@@ -16979,37 +17121,153 @@ function populateSettings() {
     swatchWrap.appendChild(sw);
   });
 
-  $('orb-balance-amt').textContent = orbsLabel(myProfile);
+  if ($('orb-balance-amt')) $('orb-balance-amt').textContent = orbsLabel(myProfile);
   if (typeof renderPaymentSettings === 'function') renderPaymentSettings();
   if (typeof window.renderPrivacyVisSection === 'function') window.renderPrivacyVisSection();
   if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus();
-  $('premium-action-area').innerHTML = buildPremiumActionHTML();
-  wirePremiumActionButtons('premium-action-area');
+  if ($('subscriptions-pane-body') && !$('pane-premium').classList.contains('hidden')) {
+    renderSubscriptionsView($('subscriptions-pane-body'));
+  }
 
   renderQuests();
 }
 
-// Premium's end date for people, or '' when it's set so far ahead that no date can show it ("Invalid Date" before v4.56).
+// ---------- Subscriptions (GubbyCoin plans replacing Frixion Premium, v4.84) ----------
 function premiumUntilText(ms, opts) { return Number.isFinite(ms) && ms < 8.64e15 ? new Date(ms).toLocaleDateString(undefined, opts) : ''; }
-function buildPremiumActionHTML() {
-  const active = isPremium(myProfile);
-  const balance = myProfile.orbs || 0;
-  const days = Math.round(PREMIUM_DURATION_MS / 86400000);
-  if (active) {
-    const until = premiumUntilText(myProfile.premiumUntil, { month: 'long', day: 'numeric', year: 'numeric' });
-    return `
-      <span class="premium-active-badge">${icon('star')} Frixion Premium Active</span>
-      <p class="desc" style="margin-top:12px;">${until ? `Active until ${until}.` : 'Active forever.'} Renewing early adds another ${days} days on top of your current expiry.</p>
-      <button class="btn-accent-inline" style="width:100%;" data-premium-action="renew">Renew Now — ${PREMIUM_COST_ORBS} Orbs</button>`;
-  }
-  const canAfford = balance >= PREMIUM_COST_ORBS;
-  return `
-    <button class="btn-accent-inline" style="width:100%;" data-premium-action="subscribe" ${canAfford ? '' : 'disabled'}>Subscribe — ${PREMIUM_COST_ORBS} Orbs / ${days} days</button>
-    ${canAfford ? '' : `<p class="desc" style="margin-top:10px;">You have ${balance} Orbs. Play games to earn the rest.</p>`}`;
+let subCache = { gubbyText: '0', mainLast4: '', plans: null };
+
+function subPerksFor(p) {
+  return [
+    `${fmtOrbs(p.earnCap)} Orbs/day in Games`,
+    `${p.msgMaxChars.toLocaleString()}-char messages`,
+    `${fmtOrbs(p.aiDailyTokens)} AI tokens/day (${p.aiMaxChats} chats)`,
+    `${p.maxMusicSpeed}x max Music speed`,
+    p.premiumModels ? 'Sapphire Null/Core/Spark + Gradient Name + RNG Perks' : 'Custom Badge & Standard Sapphire models',
+  ];
 }
-function wirePremiumActionButtons(containerId) {
-  const btn = $(containerId).querySelector('[data-premium-action]');
-  if (btn) btn.onclick = subscribeToPremium;
+
+function renderSubscriptionsView(host) {
+  if (!host || !myProfile) return;
+  const gText = subCache.gubbyText || (typeof window.bankFmtGubby === 'function' && typeof window.bankGetMainGubby === 'function' ? window.bankFmtGubby(window.bankGetMainGubby()) : '0');
+  const active = activeSubPlan(myProfile);
+  const untilStr = active ? premiumUntilText(myProfile.subUntil || myProfile.premiumUntil, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const autoOn = active && myProfile.subAutoRenew !== false;
+
+  host.innerHTML = `
+    <div class="sub-balance-bar">
+      <div>
+        <div class="sub-bal-lbl">Main Card GubbyCoin Balance${subCache.mainLast4 ? ` (•••• ${esc(subCache.mainLast4)})` : ''}</div>
+        <div class="sub-bal-val">${esc(gText)} Gubbys</div>
+      </div>
+      <div class="sub-bal-actions">
+        <button type="button" class="btn-secondary slim" id="sub-open-bank-mine">Mine Gubbys →</button>
+      </div>
+    </div>
+    ${active ? `<div class="sub-active-card">
+      <div class="sac-left">
+        <div class="sac-title">${esc(active.name)} Active</div>
+        <div class="sac-meta">${untilStr ? `Renews / ends ${esc(untilStr)}` : '1 month term'} · Auto-renew: <b>${autoOn ? 'ON' : 'OFF (Cancelled)'}</b></div>
+      </div>
+      ${autoOn ? `<button type="button" class="btn-secondary slim" id="sub-cancel-btn">Cancel Auto-Renew</button>` : ''}
+    </div>` : `<div class="sub-none-note">No active subscription. Plans last 1 month and auto-renew monthly from your Main Card.</div>`}
+    <div class="sub-grid">
+      ${FRIXION_SUB_LIST.map(p => {
+        const isCur = active && active.id === p.id && myProfile.subMigrated === true;
+        const usdEst = (parseFloat(p.priceStr) * 653353.053).toFixed(2);
+        return `<div class="sub-card${isCur ? ' is-current' : ''}">
+          <div class="sub-card-head">
+            <span class="sub-card-name">${esc(p.name)}${p.id === 'plus' ? ' <span class="sub-equiv">Premium</span>' : ''}</span>
+            <span class="sub-card-price">${esc(p.priceStr)} Gubbys<small>/mo (~$${usdEst})</small></span>
+          </div>
+          <ul class="sub-card-perks">${subPerksFor(p).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+          <button type="button" class="${isCur ? 'btn-secondary' : 'btn-accent-inline'} slim sub-pick-btn" data-sub-plan="${esc(p.id)}"${isCur ? ' disabled' : ''}>${isCur ? 'Current Plan (Auto-Renews)' : (active ? `Switch to ${esc(p.name)}` : `Subscribe — ${esc(p.priceStr)} Gubbys`)}</button>
+        </div>`;
+      }).join('')}
+    </div>`;
+
+  const mineGo = host.querySelector('#sub-open-bank-mine');
+  if (mineGo) mineGo.onclick = () => {
+    closeModal('settings-modal');
+    closeModal('premium-modal');
+    if (typeof goHomePage === 'function') goHomePage('bank', 'gubby');
+  };
+  const cancelBtn = host.querySelector('#sub-cancel-btn');
+  if (cancelBtn) cancelBtn.onclick = async () => {
+    cancelBtn.disabled = true;
+    try {
+      const r = await orbsCall('bank', { action: 'sub_cancel' });
+      myProfile.subAutoRenew = !!r.subAutoRenew;
+      toast('Auto-renew turned off. Your current month remains active until expiration.');
+      renderSubscriptionsView(host);
+    } catch (err) { toast(err.message || 'Could not update auto-renew.', 'error'); }
+    finally { cancelBtn.disabled = false; }
+  };
+  host.querySelectorAll('[data-sub-plan]').forEach(btn => {
+    btn.onclick = async () => {
+      if (typeof bankGuardAction === 'function' && !bankGuardAction('subscribe')) return;
+      const planId = btn.dataset.subPlan;
+      const p = FRIXION_SUB_PLANS[planId];
+      if (!p) return;
+      btn.disabled = true;
+      try {
+        const r = await orbsCall('bank', { action: 'sub_subscribe', plan: planId });
+        myProfile.subPlan = r.subPlan;
+        myProfile.subUntil = r.subUntil;
+        myProfile.premiumUntil = r.premiumUntil;
+        myProfile.subAutoRenew = true;
+        myProfile.subMigrated = true;
+        subCache.gubbyText = r.balance || subCache.gubbyText;
+        subCache.mainLast4 = r.mainCardLast4 || subCache.mainLast4;
+        if (typeof window.bankApplyGubbyPayload === 'function') window.bankApplyGubbyPayload(r);
+        if (typeof bankRefresh === 'function') bankRefresh();
+        renderSelfPanel();
+        updateEarnLeft();
+        renderSubscriptionsView(host);
+        toast(`Subscribed to ${p.name}! Auto-renews monthly.`);
+      } catch (err) {
+        toast(err.message || 'Could not subscribe.', 'error');
+        btn.disabled = false;
+      }
+    };
+  });
+
+  // Live refresh Main Card Gubby balance + auto-renew state from server
+  if (!host.dataset.subFetching) {
+    host.dataset.subFetching = '1';
+    window.subSyncOnLogin(true).then(() => {
+      delete host.dataset.subFetching;
+      if (host.isConnected && !host.closest('.hidden')) renderSubscriptionsView(host);
+    }).catch(() => { delete host.dataset.subFetching; });
+  }
+}
+
+window.subSyncOnLogin = async function subSyncOnLogin(silent = false) {
+  if (!myUid) return null;
+  try {
+    const r = await orbsCall('bank', { action: 'sub_status' });
+    if (myProfile) {
+      myProfile.subPlan = r.subPlan || null;
+      myProfile.subUntil = r.subUntil || null;
+      myProfile.premiumUntil = r.premiumUntil || null;
+      myProfile.subAutoRenew = !!r.subAutoRenew;
+      myProfile.subMigrated = true;
+    }
+    subCache.gubbyText = r.mainCardGubby || '0';
+    subCache.mainLast4 = r.mainCardLast4 || '';
+    if (!silent && r.autoRenewed) toast(`Subscription auto-renewed!`);
+    if (typeof renderSelfPanel === 'function') renderSelfPanel();
+    updateEarnLeft();
+    return r;
+  } catch (_) { return null; }
+};
+
+function renderSubscriptionsIfOpen() {
+  if ($('subscriptions-pane-body') && !$('pane-premium').classList.contains('hidden')) {
+    renderSubscriptionsView($('subscriptions-pane-body'));
+  }
+  if ($('subscriptions-modal-body') && !$('premium-modal').classList.contains('hidden')) {
+    renderSubscriptionsView($('subscriptions-modal-body'));
+  }
 }
 
 function genRedeemCode() {
@@ -17074,18 +17332,7 @@ async function buyPremiumCode(days, gift) {
     return code;
   } finally { premiumPurchaseBusy = false; }
 }
-async function subscribeToPremium() {
-  if (typeof bankGuardAction === 'function' && !bankGuardAction('buy Frixion Premium')) return;
-  const days = Math.round(PREMIUM_DURATION_MS / 86400000);
-  try {
-    const code = await buyPremiumCode(days);
-    closeModal('premium-modal');
-    showCodeModal(code, `This code adds ${days} days of Frixion Premium. Redeem it any time from Codes.`);
-  } catch (e) {
-    if (e.message === 'busy') return;
-    toast(e.message === 'not-enough-orbs' ? 'Not enough Orbs. Play games to earn more.' : 'Something went wrong.', 'error');
-  }
-}
+// Code redemption and Premium gifting (Subscriptions tab handles plans with GubbyCoin)
 
 async function giftPremiumTo(recipientUsername) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('gift Frixion Premium')) return;
@@ -17145,9 +17392,7 @@ async function redeemCode() {
 }
 
 function openPremiumModal() {
-  $('premium-modal-orb-amt').textContent = orbsLabel(myProfile);
-  $('premium-modal-action-area').innerHTML = buildPremiumActionHTML();
-  wirePremiumActionButtons('premium-modal-action-area');
+  renderSubscriptionsView($('subscriptions-modal-body'));
   openModal('premium-modal');
 }
 
@@ -17414,6 +17659,45 @@ const MUSIC_SHAKE_ENVELOPES = {
 
 let musicAudio = null, musicTrack = null, musicEnv = null, musicShakeRaf = 0, musicGestureFn = null, cutsceneActive = false;
 let musicBarsEl = null, musicBarsH = 0, musicBarsLast = 0;
+let musicPaused = false, musicScrubDragging = false;
+function maxMusicSpeed() { return isPremium(myProfile) ? 4 : 2; }
+function musicSpeed() {
+  let s = NaN; try { s = parseFloat(localStorage.getItem('frixion_music_speed')); } catch (e) {}
+  const max = maxMusicSpeed();
+  return isFinite(s) ? Math.min(max, Math.max(0.25, Math.round(s * 4) / 4)) : 1;
+}
+function setMusicSpeed(s) {
+  const max = maxMusicSpeed();
+  const clamped = Math.min(max, Math.max(0.25, Math.round((Number(s) || 1) * 4) / 4));
+  try { localStorage.setItem('frixion_music_speed', String(clamped)); } catch (e) {}
+  if (musicAudio) musicAudio.playbackRate = clamped;
+  if (clamped >= 2 && typeof eggFindOnce === 'function') eggFindOnce('speeddemon');
+  syncMusicPlayerUI();
+  return clamped;
+}
+function fmtMusicTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const s = Math.floor(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+function syncMusicPlayerUI() {
+  const a = musicAudio;
+  const scrub = $('music-scrub'), timeEl = $('music-time'), ppBtn = $('music-play-pause'), stBtn = $('music-stop-btn');
+  const dur = a && Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+  const cur = a && Number.isFinite(a.currentTime) ? a.currentTime : 0;
+  if (scrub && !musicScrubDragging) {
+    const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+    scrub.disabled = !a;
+    scrub.value = String(pct);
+    scrub.style.setProperty('--pct', pct.toFixed(2) + '%');
+  }
+  if (timeEl) timeEl.textContent = a ? `${fmtMusicTime(cur)} / ${fmtMusicTime(dur)}` : '0:00 / 0:00';
+  if (ppBtn) {
+    ppBtn.disabled = !a;
+    ppBtn.textContent = !a ? 'Play' : (musicPaused || a.paused ? 'Unpause' : 'Pause');
+  }
+  if (stBtn) stBtn.disabled = !a;
+}
 function musicVolume() {
   let v = NaN; try { v = parseFloat(localStorage.getItem('frixion_music_volume')); } catch (e) {}
   return isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.6;
@@ -17425,35 +17709,65 @@ function setMusicVolume(v) {
 function musicStop() {
   if (musicGestureFn) { ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.removeEventListener(t, musicGestureFn, true)); musicGestureFn = null; }
   if (musicAudio) { try { musicAudio.pause(); musicAudio.removeAttribute('src'); musicAudio.load(); } catch (e) {} }
-  musicAudio = null; musicTrack = null; musicEnv = null; musicStartedAt = 0;
+  musicAudio = null; musicTrack = null; musicEnv = null; musicStartedAt = 0; musicPaused = false;
   activityRefresh();
   cancelAnimationFrame(musicShakeRaf); musicShakeRaf = 0;
   resetScreenShake();
   if (musicBarsEl) { musicBarsEl.remove(); musicBarsEl = null; }
   musicBarSet = null; musicBarsH = 0; musicBarsLast = 0;
+  syncMusicPlayerUI();
+  refreshOpenShopPanes();
 }
-// Call with the equipped track id (or null). Starts, switches or stops the music to match.
+function musicPauseToggle() {
+  if (!musicAudio) return;
+  if (musicPaused || musicAudio.paused) {
+    musicPaused = false;
+    musicAudio.play().catch(() => {});
+    if ((musicEnv || (musicTrack && musicTrack.bars)) && !musicShakeRaf) musicShakeRaf = requestAnimationFrame(musicShakeTick);
+  } else {
+    musicPaused = true;
+    musicAudio.pause();
+    resetScreenShake();
+  }
+  activityRefresh();
+  syncMusicPlayerUI();
+  refreshOpenShopPanes();
+}
+function musicSeekRatio(pct) {
+  if (!musicAudio || !Number.isFinite(musicAudio.duration) || !(musicAudio.duration > 0)) return;
+  const target = Math.max(0, Math.min(musicAudio.duration, (Number(pct) / 100) * musicAudio.duration));
+  musicAudio.currentTime = target;
+  syncMusicPlayerUI();
+}
 function musicSync(id) {
   if (cutsceneActive) return;
   if (!id) { if (musicAudio) musicStop(); return; }
-  if (musicTrack && musicTrack.id === id) return;
+  if (musicTrack && musicTrack.id === id) {
+    if (musicPaused && musicAudio) { musicPaused = false; musicAudio.play().catch(() => {}); syncMusicPlayerUI(); refreshOpenShopPanes(); }
+    return;
+  }
   const track = allMusicTracks().find(t => t.id === id);
   musicStop();
   if (!track) return;
-  musicTrack = track; musicStartedAt = Date.now();
+  musicTrack = track; musicStartedAt = Date.now(); musicPaused = false;
   activityRefresh();
   const a = new Audio(track.src);
-  a.loop = true; a.preload = 'auto'; a.volume = musicVolume();
+  a.loop = true; a.preload = 'auto'; a.volume = musicVolume(); a.playbackRate = musicSpeed();
+  a.addEventListener('timeupdate', syncMusicPlayerUI);
+  a.addEventListener('loadedmetadata', syncMusicPlayerUI);
+  a.addEventListener('play', syncMusicPlayerUI);
+  a.addEventListener('pause', syncMusicPlayerUI);
   musicAudio = a;
   const b64 = MUSIC_SHAKE_ENVELOPES[track.id];
   try { musicEnv = track.shake && b64 ? Uint8Array.from(atob(b64), c => c.charCodeAt(0)) : null; } catch (e) { musicEnv = null; }
-  // Browsers only allow sound after the person has clicked or tapped the page; if it's blocked, start on the first one.
   a.play().catch(() => {
-    const go = () => { ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.removeEventListener(t, go, true)); if (musicGestureFn === go) musicGestureFn = null; if (musicAudio === a) a.play().catch(() => {}); };
+    const go = () => { ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.removeEventListener(t, go, true)); if (musicGestureFn === go) musicGestureFn = null; if (musicAudio === a && !musicPaused) a.play().catch(() => {}); };
     musicGestureFn = go;
     ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.addEventListener(t, go, true));
   });
   if (musicEnv || track.bars) musicShakeRaf = requestAnimationFrame(musicShakeTick);
+  syncMusicPlayerUI();
+  refreshOpenShopPanes();
 }
 function resumeMusicLoop() {
   if (musicAudio && !musicShakeRaf && !pageHidden() && (musicEnv || (musicTrack && musicTrack.bars))) musicShakeRaf = requestAnimationFrame(musicShakeTick);
@@ -17618,7 +17932,11 @@ function shopItemPreviewHTML(key, item) {
   if (key === 'badges') return `<div class="sic-badge-preview">${badgeSvg(item.svg, item.color, 52)}</div>`;
   if (key === 'decorations') return `<div class="sic-deco-stage">${avatarHTML(72, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, item.id)}</div>`;
   if (key === 'masks') return `<div class="sic-deco-stage">${avatarHTML(72, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, null, undefined, item.id)}</div>`;
-  if (key === 'music') return `<div class="sic-music-preview${item.fx ? ' fx-bg-' + esc(item.fx) : ''}${item.banner ? ' has-banner' : ''}${myProfile && myProfile.equippedMusic === item.id ? ' is-playing' : ''}"${item.banner ? ` style="background-image:${esc(cssUrl(item.banner))}${item.bannerPos ? ';background-position:' + esc(item.bannerPos) : ''}"` : ''}><div class="smp-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>${item.fx ? fxTextHTML(item.name, item.fx) : `<span class="smp-title">${esc(item.name)}</span>`}</div>`;
+  if (key === 'music') {
+    const isThisTrack = !!(musicTrack && musicTrack.id === item.id);
+    const isPlayingNow = isThisTrack && musicAudio && !musicPaused && !musicAudio.paused;
+    return `<div class="sic-music-preview${item.fx ? ' fx-bg-' + esc(item.fx) : ''}${item.banner ? ' has-banner' : ''}${isPlayingNow ? ' is-playing' : ''}"${item.banner ? ` style="background-image:${esc(cssUrl(item.banner))}${item.bannerPos ? ';background-position:' + esc(item.bannerPos) : ''}"` : ''}><div class="smp-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>${item.fx ? fxTextHTML(item.name, item.fx) : `<span class="smp-title">${esc(item.name)}</span>`}</div>`;
+  }
   if (key === 'pings') {
     const active = myProfile && myProfile.equippedPing === item.id;
     return `<div class="sic-music-preview sic-ping-preview${item.banner ? ' has-banner' : ''}${active ? ' is-playing' : ''}"${item.banner ? ` style="background-image:${esc(cssUrl(item.banner))}${item.bannerPos ? ';background-position:' + esc(item.bannerPos) : ''}"` : ''}><span class="smp-title">${esc(item.name)}</span></div>`;
@@ -17698,16 +18016,28 @@ function defaultPingCardHTML() {
 function shopItemCardHTML(key, item, showKind) {
   const def = SHOP_CATEGORY_DEFS[key];
   const owned = (myProfile[def.ownedField] || []).includes(item.id);
-  const noEquip = key === 'badges';
-  const equipped = !noEquip && myProfile[def.equipField] === item.id;
-  const action = equipped ? 'unequip' : owned ? (noEquip ? 'none' : 'equip') : 'buy';
-  // big prices get letters like everywhere else (1.50T, 10.0Qa; v4.68, request 71); the full number is in the tooltip
-  const label = equipped ? 'Unequip' : owned ? (noEquip ? 'Owned' : 'Equip') : `${orbIconSVG(13)}<span>${fmtOrbs(Number(item.price))}</span>`;
-  const priceTip = action === 'buy' && Number(item.price) >= 1e6 ? ` title="${esc(Number(item.price).toLocaleString())} Orbs"` : '';
-  const actionBtn = `<button class="sic-btn${equipped ? ' is-equipped' : owned ? ' is-owned' : ''}" data-action="${action}"${action === 'none' ? ' disabled' : ''}${priceTip}>${label}</button>`;
-  const controls = key === 'pings'
-    ? `<div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-ping="${esc(item.id)}" aria-label="Test ${esc(item.name)}">Test</button>${actionBtn}</div>`
-    : actionBtn;
+  let controls = '';
+  if (key === 'music') {
+    if (!owned) {
+      const priceTip = Number(item.price) >= 1e6 ? ` title="${esc(Number(item.price).toLocaleString())} Orbs"` : '';
+      controls = `<button class="sic-btn" data-action="buy"${priceTip}>${orbIconSVG(13)}<span>${fmtOrbs(Number(item.price))}</span></button>`;
+    } else {
+      const isCur = !!(musicTrack && musicTrack.id === item.id && musicAudio);
+      const isPlaying = isCur && !musicPaused && !musicAudio.paused;
+      const playLbl = isCur ? (isPlaying ? 'Pause' : 'Unpause') : 'Play';
+      const playAct = isCur ? 'm_toggle' : 'm_play';
+      controls = `<div class="sic-music-controls"><button type="button" class="sic-btn ${isCur ? 'is-equipped' : 'is-owned'}" data-action="${playAct}">${playLbl}</button>${isCur ? `<button type="button" class="sic-ping-test" data-action="m_stop">Stop</button>` : ''}</div>`;
+    }
+  } else {
+    const equipped = key === 'badges' ? (owned && equippedBadgesOf(myProfile).includes(item.id)) : (myProfile[def.equipField] === item.id);
+    const action = equipped ? 'unequip' : owned ? 'equip' : 'buy';
+    const label = equipped ? 'Unequip' : owned ? 'Equip' : `${orbIconSVG(13)}<span>${fmtOrbs(Number(item.price))}</span>`;
+    const priceTip = action === 'buy' && Number(item.price) >= 1e6 ? ` title="${esc(Number(item.price).toLocaleString())} Orbs"` : '';
+    const actionBtn = `<button class="sic-btn${equipped ? ' is-equipped' : owned ? ' is-owned' : ''}" data-action="${action}"${priceTip}>${label}</button>`;
+    controls = key === 'pings'
+      ? `<div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-ping="${esc(item.id)}" aria-label="Test ${esc(item.name)}">Test</button>${actionBtn}</div>`
+      : actionBtn;
+  }
   return `<div class="shop-item-card${key === 'themes' ? ' is-theme-card' : ''}${(key === 'music' || key === 'pings') ? ' is-music-card' : ''}${key === 'pings' ? ' is-ping-card' : ''}${item.hero ? ' is-hero' : ''}" data-item="${esc(item.id)}" data-cat="${key}">
     <div class="sic-preview">${shopItemPreviewHTML(key, item)}</div>
     ${showKind && SHOP_KIND_LABELS[key] ? `<div class="sic-kind">${esc(SHOP_KIND_LABELS[key])}</div>` : ''}
@@ -17738,14 +18068,19 @@ function wireShopCardButtons(wrap) {
   wrap.querySelectorAll('.shop-item-card[data-cat]').forEach(card => {
     const key = card.dataset.cat;
     const id = card.dataset.item;
-    const btn = card.querySelector('.sic-btn');
     card.querySelectorAll('.sic-replay-seg').forEach(b => { b.onclick = () => replayCutscene(key, id, +b.dataset.seg); });
-    btn.onclick = () => {
-      if (btn.dataset.action === 'none') return;
-      if (btn.dataset.action === 'buy') buyShopItem(key, id);
-      else if (btn.dataset.action === 'equip') equipShopItem(key, id);
-      else equipShopItem(key, null);
-    };
+    card.querySelectorAll('[data-action]').forEach(btn => {
+      btn.onclick = () => {
+        const act = btn.dataset.action;
+        if (act === 'none') return;
+        if (act === 'buy') buyShopItem(key, id);
+        else if (act === 'equip') equipShopItem(key, id, false);
+        else if (act === 'unequip') equipShopItem(key, id, true);
+        else if (act === 'm_play') musicSync(id);
+        else if (act === 'm_toggle') musicPauseToggle();
+        else if (act === 'm_stop') musicStop();
+      };
+    });
   });
 }
 
@@ -18011,17 +18346,64 @@ function renderShopCategoryPane(key) {
       return;
     }
     const list = allEnabled.filter(i => shopItemMatchesQuery(i, q));
-    const now = def.catalog.find(t => t.id === myProfile.equippedMusic);
+    const maxSpd = maxMusicSpeed();
+    const curSpd = musicSpeed();
+    const dur = musicAudio && Number.isFinite(musicAudio.duration) ? musicAudio.duration : 0;
+    const curT = musicAudio && Number.isFinite(musicAudio.currentTime) ? musicAudio.currentTime : 0;
+    const pct = dur > 0 ? Math.min(100, (curT / dur) * 100) : 0;
+    const speedPresets = [0.25, 0.5, 1, 1.5, 2, ...(maxSpd >= 4 ? [3, 4] : [])];
     wrap.innerHTML = `<div class="shop-section-label">Music${buyAllBtn(key, list)}</div>
-      <div class="music-toolbar">
-        <div class="mt-now">${now ? `<span class="mt-label">Now playing</span> ${esc(now.name)}` : 'Nothing equipped.'}</div>
-        <label class="mt-vol"><span>Volume</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(musicVolume() * 100)}" aria-label="Music volume"></label>
+      <div class="music-toolbar music-player-bar">
+        <div class="mpb-top">
+          <div class="mt-now">${musicTrack ? `<span class="mt-label">${musicPaused ? 'Paused' : 'Playing'}</span> ${esc(musicTrack.name)}` : 'Pick any owned track and press Play.'}</div>
+          <div class="mpb-btns">
+            <button type="button" class="btn-secondary slim" id="music-play-pause"${musicAudio ? '' : ' disabled'}>${!musicAudio ? 'Play' : (musicPaused || musicAudio.paused ? 'Unpause' : 'Pause')}</button>
+            <button type="button" class="btn-secondary slim" id="music-stop-btn"${musicAudio ? '' : ' disabled'}>Stop</button>
+          </div>
+        </div>
+        <div class="mt-scrub-row">
+          <input type="range" id="music-scrub" class="mt-scrub" min="0" max="100" step="0.1" value="${pct.toFixed(2)}" style="--pct:${pct.toFixed(2)}%"${musicAudio ? '' : ' disabled'} aria-label="Seek music">
+          <span class="mt-time" id="music-time">${fmtMusicTime(curT)} / ${fmtMusicTime(dur)}</span>
+        </div>
+        <div class="mpb-bot">
+          <div class="mt-speed-row">
+            <span class="mt-lbl">Speed <b id="music-speed-val">${curSpd}x</b>${maxSpd === 2 ? ' <small>(Plus+: 4x)</small>' : ''}</span>
+            <input type="range" id="music-speed-range" class="mt-speed-slider" min="0.25" max="${maxSpd}" step="0.25" value="${curSpd}" aria-label="Playback speed">
+            <div class="mt-speed-chips">${speedPresets.map(s => `<button type="button" class="mt-speed-chip${s === curSpd ? ' on' : ''}" data-mspeed="${s}">${s}x</button>`).join('')}</div>
+          </div>
+          <label class="mt-vol"><span>Volume</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(musicVolume() * 100)}" aria-label="Music volume"></label>
+        </div>
       </div>` + (list.length
         ? `<div class="${gridCls}">${list.map(i => shopItemCardHTML(key, i)).join('')}</div>`
         : `<div class="shop-empty-state"><b>${q ? 'No music found' : 'No music yet'}</b><span>${q ? 'Try a different search.' : 'New tracks will show up here.'}</span></div>`);
     wireShopCardButtons(wrap);
     wireBuyAll(wrap);
+    if ($('music-play-pause')) $('music-play-pause').onclick = musicPauseToggle;
+    if ($('music-stop-btn')) $('music-stop-btn').onclick = musicStop;
+    const scrub = $('music-scrub');
+    if (scrub) {
+      scrub.addEventListener('pointerdown', () => { musicScrubDragging = true; });
+      scrub.addEventListener('pointerup', () => { musicScrubDragging = false; musicSeekRatio(scrub.value); });
+      scrub.addEventListener('input', () => {
+        scrub.style.setProperty('--pct', Number(scrub.value).toFixed(2) + '%');
+        if (musicAudio && Number.isFinite(musicAudio.duration) && musicAudio.duration > 0) {
+          const previewT = (Number(scrub.value) / 100) * musicAudio.duration;
+          if ($('music-time')) $('music-time').textContent = `${fmtMusicTime(previewT)} / ${fmtMusicTime(musicAudio.duration)}`;
+        }
+      });
+      scrub.addEventListener('change', () => { musicScrubDragging = false; musicSeekRatio(scrub.value); });
+    }
+    const spdRange = $('music-speed-range');
+    const applySpd = val => {
+      const next = setMusicSpeed(val);
+      if ($('music-speed-val')) $('music-speed-val').textContent = next + 'x';
+      if (spdRange) spdRange.value = String(next);
+      wrap.querySelectorAll('[data-mspeed]').forEach(c => c.classList.toggle('on', Number(c.dataset.mspeed) === next));
+    };
+    if (spdRange) spdRange.oninput = ev => applySpd(ev.target.value);
+    wrap.querySelectorAll('[data-mspeed]').forEach(c => { c.onclick = () => applySpd(c.dataset.mspeed); });
     $('music-volume').oninput = e => setMusicVolume(e.target.value / 100);
+    syncMusicPlayerUI();
     return;
   }
   if (key === 'pings') {
@@ -18096,7 +18478,7 @@ function renderShopCategoryPane(key) {
 
   let html = toolbarHTML;
   if (key === 'badges') {
-    html += '<div class="shop-note">Badges you buy show on your profile next to the ones you earn (Account Age, Game Time, Gifting and more). Hover any badge on a profile to read it. Some people collect them all.</div>';
+    html += '<div class="shop-note">Equip or unequip any Shop badge you own to show or hide it on your profile. Hover any badge on a profile to read it.</div>';
   }
   const hasFree = key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all'
     && THEMES.some(t => !q || t.name.toLowerCase().includes(q));
@@ -18227,8 +18609,7 @@ async function buyShopItem(key, id) {
       if (musicAudio) try { musicAudio.pause(); } catch (e) {}
       for (const c of cuts) await playCutscene(c.src);
       cutsceneActive = false;
-      if (musicAudio && myProfile && myProfile.equippedMusic) musicAudio.play().catch(() => {});
-      else musicSync((myProfile && myProfile.equippedMusic) || null);
+      if (musicAudio && !musicPaused) musicAudio.play().catch(() => {});
     }
   } catch (e) { cutsceneActive = false; if (!e.cancelled) toast(e.message || 'Purchase failed.', 'error'); }
   finally { shopBuying = false; }
@@ -18245,29 +18626,41 @@ function replayCutscene(key, id, seg) {
     if (musicAudio) try { musicAudio.pause(); } catch (e) {}
     try { await playCutscene(cut.src); } catch (e) {}
     cutsceneActive = false;
-    if (musicAudio) musicAudio.play().catch(() => {});
-    else musicSync((myProfile && myProfile.equippedMusic) || null);
+    if (musicAudio && !musicPaused) musicAudio.play().catch(() => {});
   };
   if (epilepsyMode()) {
     confirmAction({ title: 'Flashing Lights Warning', body: 'Epilepsy mode is on, but this cutscene is a video and it may contain flashing lights that Frixion can\'t remove. Play it anyway?', confirmLabel: 'Play Cutscene', danger: false, onConfirm: run });
   } else run();
 }
 
-async function equipShopItem(key, id) {
+async function equipShopItem(key, id, unequipFlag = false) {
   const def = SHOP_CATEGORY_DEFS[key];
   if (!def) return;
-  const change = { [def.equipField]: id || null };
+  if (key === 'badges') {
+    const cur = equippedBadgesOf(myProfile);
+    const removing = unequipFlag || !id;
+    const next = removing ? cur.filter(x => x !== id) : [...new Set([...cur, id])];
+    try {
+      await db.collection('users').doc(myUid).update({ equippedBadges: next });
+      if (myProfile) myProfile.equippedBadges = next;
+      toast(removing ? 'Badge unequipped.' : 'Badge equipped.');
+      refreshOpenShopPanes();
+    } catch (e) { toast('Could not update badge.', 'error'); }
+    return;
+  }
+  const nextVal = unequipFlag ? null : (id || null);
+  const change = { [def.equipField]: nextVal };
   // A bought theme paints dark colors over the page, so it goes with the Dark look underneath, not Light (v4.62).
-  if (key === 'themes' && id && ['light', 'sync'].includes(myProfile.theme)) change.theme = 'dark';
+  if (key === 'themes' && nextVal && ['light', 'sync'].includes(myProfile.theme)) change.theme = 'dark';
   try {
     await db.collection('users').doc(myUid).update(change);
     if (key === 'pings' && myProfile) {
-      myProfile.equippedPing = id || null;
+      myProfile.equippedPing = nextVal;
       syncPingSoundFromProfile(myProfile);
     }
-    toast(id ? 'Equipped.' : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
+    toast(nextVal ? 'Equipped.' : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
     refreshOpenShopPanes();
-    if (id) shopEquipEggs(key, id);   // (easter eggs)
+    if (nextVal) shopEquipEggs(key, nextVal);   // (easter eggs)
   } catch (e) { toast('Could not update.', 'error'); }
 }
 // Easter eggs for putting things on (v4.71): one of Frixion's own nameplates, 3 different bought themes within 2
@@ -19932,8 +20325,6 @@ function subscribeCustomMusic() {
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     refreshOpenShopPanes();
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminMusicList();
-    // The equipped song may be one of these, and it can't start until the list has loaded.
-    if (typeof myProfile !== 'undefined' && myProfile) musicSync(myProfile.equippedMusic || null);
   }, err => console.warn('customMusic listener failed.', err)));
 }
 const MUSIC_MAX_ANIMATIONS = 3;
@@ -20547,35 +20938,41 @@ const bcMgr = {
   textColor: '#ffffff',
   existingBgImage: '',
   previewBlobUrl: null,
+  existingIconUrl: '',
+  previewIconBlobUrl: null,
+  clearIcon: false,
   wired: false,
 };
 function bcMgrRevokeBlob() {
   if (bcMgr.previewBlobUrl) { try { URL.revokeObjectURL(bcMgr.previewBlobUrl); } catch (_) {} bcMgr.previewBlobUrl = null; }
+  if (bcMgr.previewIconBlobUrl) { try { URL.revokeObjectURL(bcMgr.previewIconBlobUrl); } catch (_) {} bcMgr.previewIconBlobUrl = null; }
 }
 function bcMgrUpdatePreview() {
   const host = $('bc-mgr-preview');
   if (!host || typeof window.bankCardVisualHTML !== 'function') return;
   const imgUrl = bcMgr.previewBlobUrl || bcMgr.existingBgImage || '';
-  const overrideBrand = bcMgr.editBuiltin && bcMgr.editId
-    ? null
-    : {
-        id: bcMgr.editId || 'cb_preview',
-        name: ($('bc-mgr-name').value || '').trim() || 'Custom Card',
-        tagline: ($('bc-mgr-tagline').value || '').trim() || 'CUSTOM MEMBER CARD',
-        network: ($('bc-mgr-network').value || '').trim() || 'FRX CUSTOM',
-        prefix: '4500',
-        bgType: bcMgr.bgType,
-        bgColor: $('bc-mgr-color1') ? $('bc-mgr-color1').value : '#1e293b',
-        bgColor2: $('bc-mgr-color2') ? $('bc-mgr-color2').value : '#0f172a',
-        bgAngle: $('bc-mgr-angle') ? parseInt($('bc-mgr-angle').value, 10) || 135 : 135,
-        bgImage: imgUrl,
-        textColor: bcMgr.textColor,
-        feePct: Number($('bc-mgr-fee-pct') && $('bc-mgr-fee-pct').value) || 0,
-        builtin: false,
-      };
+  const iconUrl = bcMgr.clearIcon ? '' : (bcMgr.previewIconBlobUrl || bcMgr.existingIconUrl || '');
+  const baseDef = bcMgr.editBuiltin && bcMgr.editId ? bcMgr.brands.find(x => x.id === bcMgr.editId) : null;
+  const overrideBrand = {
+    id: bcMgr.editId || 'cb_preview',
+    name: ($('bc-mgr-name').value || '').trim() || (baseDef && baseDef.name) || 'Custom Card',
+    tagline: ($('bc-mgr-tagline').value || '').trim() || (baseDef && baseDef.tagline) || 'CUSTOM MEMBER CARD',
+    network: ($('bc-mgr-network').value || '').trim() || (baseDef && baseDef.network) || 'FRX CUSTOM',
+    prefix: (baseDef && baseDef.prefix) || '4500',
+    bgType: bcMgr.bgType,
+    bgColor: $('bc-mgr-color1') ? $('bc-mgr-color1').value : '#1e293b',
+    bgColor2: $('bc-mgr-color2') ? $('bc-mgr-color2').value : '#0f172a',
+    bgAngle: $('bc-mgr-angle') ? parseInt($('bc-mgr-angle').value, 10) || 135 : 135,
+    bgImage: imgUrl,
+    iconUrl,
+    textColor: bcMgr.textColor,
+    feePct: Number($('bc-mgr-fee-pct') && $('bc-mgr-fee-pct').value) || 0,
+    hackDifficulty: ($('bc-mgr-hack-diff') && $('bc-mgr-hack-diff').value) || 'auto',
+    builtin: !!bcMgr.editBuiltin,
+  };
   const sampleCard = {
     id: 'mgr_preview',
-    number: (bcMgr.editBuiltin && bcMgr.editId ? (bcMgr.brands.find(x => x.id === bcMgr.editId)?.prefix || '4532') : '4500') + '123456789012',
+    number: ((baseDef && baseDef.prefix) || '4500') + '123456789012',
     cvv: '842',
     exp: '12/31',
     brand: bcMgr.editBuiltin && bcMgr.editId ? bcMgr.editId : 'cb_preview',
@@ -20589,22 +20986,33 @@ function bcMgrUpdatePreview() {
 }
 function bcMgrSyncControls() {
   const vis = $('bc-mgr-visual-fields');
-  if (vis) vis.classList.toggle('hidden', !!bcMgr.editBuiltin);
-  if ($('bc-mgr-name')) $('bc-mgr-name').disabled = !!bcMgr.editBuiltin;
-  if ($('bc-mgr-tagline')) $('bc-mgr-tagline').disabled = !!bcMgr.editBuiltin;
-  if ($('bc-mgr-network')) $('bc-mgr-network').disabled = !!bcMgr.editBuiltin;
+  if (vis) vis.classList.remove('hidden');
+  if ($('bc-mgr-name')) $('bc-mgr-name').disabled = false;
+  if ($('bc-mgr-tagline')) $('bc-mgr-tagline').disabled = false;
+  if ($('bc-mgr-network')) $('bc-mgr-network').disabled = false;
+  if ($('bc-mgr-bg-default')) $('bc-mgr-bg-default').classList.toggle('hidden', !bcMgr.editBuiltin);
+  if (!bcMgr.editBuiltin && bcMgr.bgType === 'default') bcMgr.bgType = 'gradient';
   document.querySelectorAll('.bc-mgr-bg-btn').forEach(b => b.classList.toggle('on', b.dataset.bcBg === bcMgr.bgType));
   document.querySelectorAll('.bc-mgr-ink-btn').forEach(b => b.classList.toggle('on', b.dataset.bcInk === bcMgr.textColor));
-  const isImg = bcMgr.bgType === 'image', isGrad = bcMgr.bgType === 'gradient';
-  if ($('bc-mgr-color-row')) $('bc-mgr-color-row').classList.toggle('hidden', isImg);
+  const isDefault = bcMgr.bgType === 'default', isImg = bcMgr.bgType === 'image', isGrad = bcMgr.bgType === 'gradient';
+  if ($('bc-mgr-color-row')) $('bc-mgr-color-row').classList.toggle('hidden', isDefault);
+  if ($('bc-mgr-color1-lbl')) $('bc-mgr-color1-lbl').textContent = isImg ? 'Image Tint Color' : (isGrad ? 'Color 1' : 'Color');
   if ($('bc-mgr-color2-wrap')) $('bc-mgr-color2-wrap').classList.toggle('hidden', !isGrad);
   if ($('bc-mgr-angle-wrap')) $('bc-mgr-angle-wrap').classList.toggle('hidden', !isGrad);
   if ($('bc-mgr-image-row')) $('bc-mgr-image-row').classList.toggle('hidden', !isImg);
   if ($('bc-mgr-angle-lbl') && $('bc-mgr-angle')) $('bc-mgr-angle-lbl').textContent = $('bc-mgr-angle').value + '°';
+  const hasAnyIcon = !bcMgr.clearIcon && !!(bcMgr.previewIconBlobUrl || bcMgr.existingIconUrl);
+  if ($('bc-mgr-icon-clear')) $('bc-mgr-icon-clear').classList.toggle('hidden', !hasAnyIcon);
+  if ($('bc-mgr-icon-note')) {
+    $('bc-mgr-icon-note').textContent = bcMgr.clearIcon
+      ? 'Custom icon will be removed on save.'
+      : (bcMgr.existingIconUrl && !bcMgr.previewIconBlobUrl ? 'Using saved brand icon (pick a file to replace, or Remove Icon).' : '');
+  }
+  if ($('bc-mgr-reset-btn')) $('bc-mgr-reset-btn').classList.toggle('hidden', !(bcMgr.editId && bcMgr.editBuiltin));
   if ($('bc-mgr-del-btn')) $('bc-mgr-del-btn').classList.toggle('hidden', !bcMgr.editId || bcMgr.editBuiltin);
   if ($('bc-mgr-cancel-btn')) $('bc-mgr-cancel-btn').classList.toggle('hidden', !bcMgr.editId);
   if ($('bc-mgr-title')) $('bc-mgr-title').textContent = bcMgr.editId
-    ? (bcMgr.editBuiltin ? `Edit Tax & Fees — ${$('bc-mgr-name').value}` : `Edit Card Brand — ${$('bc-mgr-name').value}`)
+    ? `Edit Card Brand — ${$('bc-mgr-name').value || bcMgr.editId}`
     : 'Create a Bank Card Brand';
   if ($('bc-mgr-image-url-note')) {
     $('bc-mgr-image-url-note').textContent = bcMgr.existingBgImage && !bcMgr.previewBlobUrl ? 'Using saved card background image (pick a file above to replace).' : '';
@@ -20617,6 +21025,8 @@ function bcMgrReset() {
   bcMgr.bgType = 'gradient';
   bcMgr.textColor = '#ffffff';
   bcMgr.existingBgImage = '';
+  bcMgr.existingIconUrl = '';
+  bcMgr.clearIcon = false;
   bcMgrRevokeBlob();
   if ($('bc-mgr-name')) $('bc-mgr-name').value = '';
   if ($('bc-mgr-tagline')) $('bc-mgr-tagline').value = '';
@@ -20625,29 +21035,35 @@ function bcMgrReset() {
   if ($('bc-mgr-color2')) $('bc-mgr-color2').value = '#0f172a';
   if ($('bc-mgr-angle')) $('bc-mgr-angle').value = '135';
   if ($('bc-mgr-image-file')) $('bc-mgr-image-file').value = '';
+  if ($('bc-mgr-icon-file')) $('bc-mgr-icon-file').value = '';
   if ($('bc-mgr-fee-pct')) $('bc-mgr-fee-pct').value = '2';
   if ($('bc-mgr-create-fee-pct')) $('bc-mgr-create-fee-pct').value = '0';
   if ($('bc-mgr-create-fee-flat')) $('bc-mgr-create-fee-flat').value = '0';
+  if ($('bc-mgr-hack-diff')) $('bc-mgr-hack-diff').value = 'auto';
   if ($('bc-mgr-status')) $('bc-mgr-status').textContent = '';
   bcMgrSyncControls();
 }
 function bcMgrLoadForEdit(b) {
   bcMgr.editId = b.id;
   bcMgr.editBuiltin = !!b.builtin;
-  bcMgr.bgType = b.bgType || 'gradient';
+  bcMgr.bgType = b.bgType || (b.builtin ? 'default' : 'gradient');
   bcMgr.textColor = b.textColor || '#ffffff';
   bcMgr.existingBgImage = b.bgImage || '';
+  bcMgr.existingIconUrl = b.iconUrl || '';
+  bcMgr.clearIcon = false;
   bcMgrRevokeBlob();
   if ($('bc-mgr-image-file')) $('bc-mgr-image-file').value = '';
+  if ($('bc-mgr-icon-file')) $('bc-mgr-icon-file').value = '';
   if ($('bc-mgr-name')) $('bc-mgr-name').value = b.name || '';
   if ($('bc-mgr-tagline')) $('bc-mgr-tagline').value = b.tagline || '';
   if ($('bc-mgr-network')) $('bc-mgr-network').value = b.network || '';
-  if ($('bc-mgr-color1') && b.bgColor) $('bc-mgr-color1').value = b.bgColor;
-  if ($('bc-mgr-color2') && b.bgColor2) $('bc-mgr-color2').value = b.bgColor2;
-  if ($('bc-mgr-angle') && b.bgAngle != null) $('bc-mgr-angle').value = String(b.bgAngle);
+  if ($('bc-mgr-color1')) $('bc-mgr-color1').value = b.bgColor || '#1e293b';
+  if ($('bc-mgr-color2')) $('bc-mgr-color2').value = b.bgColor2 || '#0f172a';
+  if ($('bc-mgr-angle')) $('bc-mgr-angle').value = String(b.bgAngle ?? 135);
   if ($('bc-mgr-fee-pct')) $('bc-mgr-fee-pct').value = String(b.feePct ?? 0);
   if ($('bc-mgr-create-fee-pct')) $('bc-mgr-create-fee-pct').value = String(b.createFeePct ?? 0);
   if ($('bc-mgr-create-fee-flat')) $('bc-mgr-create-fee-flat').value = String(b.createFeeFlat ?? 0);
+  if ($('bc-mgr-hack-diff')) $('bc-mgr-hack-diff').value = b.hackDifficulty || 'auto';
   if ($('bc-mgr-status')) $('bc-mgr-status').textContent = '';
   bcMgrSyncControls();
 }
@@ -20659,6 +21075,7 @@ function renderAdminBankCardsList() {
   const builtin = active.filter(b => b.builtin);
   const chipHTML = b => {
     const feeParts = [`${Number(b.feePct) || 0}% tax`];
+    if (b.hackDiffLabel) feeParts.push(b.hackDiffLabel);
     if (b.createFeePct > 0) feeParts.push(`${b.createFeePct}% issue`);
     if (b.createFeeFlat > 0) feeParts.push(`${fmtOrbs(b.createFeeFlat)} flat`);
     return `<div class="admin-emoji-chip editable" data-bc-id="${esc(b.id)}"><span>${esc(b.name)}</span><span class="admin-chip-tag">${esc(feeParts.join(' · '))}</span></div>`;
@@ -20666,7 +21083,7 @@ function renderAdminBankCardsList() {
   let html = '';
   if (custom.length) html += `<div class="admin-builtin-label">Custom Brands</div>` + custom.map(chipHTML).join('');
   else html += `<div class="admin-gsr-note">No custom card brands published yet.</div>`;
-  if (builtin.length) html += `<div class="admin-builtin-label">Built-in Brands</div>` + builtin.map(chipHTML).join('');
+  if (builtin.length) html += `<div class="admin-builtin-label">Built-in Brands (click to edit art, icon, tax or difficulty)</div>` + builtin.map(chipHTML).join('');
   wrap.innerHTML = html;
   wrap.querySelectorAll('[data-bc-id]').forEach(el => {
     el.onclick = () => {
@@ -20685,55 +21102,80 @@ async function initBankCardManager() {
     document.querySelectorAll('.bc-mgr-ink-btn').forEach(btn => {
       btn.onclick = () => { bcMgr.textColor = btn.dataset.bcInk; bcMgrSyncControls(); };
     });
-    ['bc-mgr-name', 'bc-mgr-tagline', 'bc-mgr-network', 'bc-mgr-color1', 'bc-mgr-color2', 'bc-mgr-angle', 'bc-mgr-fee-pct', 'bc-mgr-create-fee-pct', 'bc-mgr-create-fee-flat'].forEach(id => {
+    ['bc-mgr-name', 'bc-mgr-tagline', 'bc-mgr-network', 'bc-mgr-color1', 'bc-mgr-color2', 'bc-mgr-angle', 'bc-mgr-fee-pct', 'bc-mgr-create-fee-pct', 'bc-mgr-create-fee-flat', 'bc-mgr-hack-diff'].forEach(id => {
       const el = $(id);
       if (el) el.addEventListener('input', bcMgrSyncControls);
     });
     const imgInp = $('bc-mgr-image-file');
     if (imgInp) imgInp.addEventListener('change', () => {
-      bcMgrRevokeBlob();
+      if (bcMgr.previewBlobUrl) { try { URL.revokeObjectURL(bcMgr.previewBlobUrl); } catch (_) {} bcMgr.previewBlobUrl = null; }
       const f = imgInp.files && imgInp.files[0];
       if (f) bcMgr.previewBlobUrl = URL.createObjectURL(f);
       bcMgrSyncControls();
     });
+    const iconInp = $('bc-mgr-icon-file');
+    if (iconInp) iconInp.addEventListener('change', () => {
+      if (bcMgr.previewIconBlobUrl) { try { URL.revokeObjectURL(bcMgr.previewIconBlobUrl); } catch (_) {} bcMgr.previewIconBlobUrl = null; }
+      const f = iconInp.files && iconInp.files[0];
+      if (f) { bcMgr.previewIconBlobUrl = URL.createObjectURL(f); bcMgr.clearIcon = false; }
+      bcMgrSyncControls();
+    });
+    if ($('bc-mgr-icon-clear')) $('bc-mgr-icon-clear').onclick = () => {
+      bcMgr.clearIcon = true;
+      bcMgr.existingIconUrl = '';
+      if (bcMgr.previewIconBlobUrl) { try { URL.revokeObjectURL(bcMgr.previewIconBlobUrl); } catch (_) {} bcMgr.previewIconBlobUrl = null; }
+      if ($('bc-mgr-icon-file')) $('bc-mgr-icon-file').value = '';
+      bcMgrSyncControls();
+    };
     if ($('bc-mgr-cancel-btn')) $('bc-mgr-cancel-btn').onclick = bcMgrReset;
     if ($('bc-mgr-save-btn')) $('bc-mgr-save-btn').onclick = async () => {
       if (!isOwner) { toast('Owner and Co-Owners only.', 'error'); return; }
       const btn = $('bc-mgr-save-btn'), st = $('bc-mgr-status');
       btn.disabled = true;
       try {
+        const name = ($('bc-mgr-name').value || '').trim();
+        if (name.length < 2) { toast('Enter a card name (at least 2 characters).'); return; }
         const payload = {
           action: 'brand_save',
           ...(bcMgr.editId ? { id: bcMgr.editId } : {}),
+          name,
+          tagline: ($('bc-mgr-tagline').value || '').trim() || 'CUSTOM MEMBER CARD',
+          network: ($('bc-mgr-network').value || '').trim() || 'FRX CUSTOM',
+          bgType: bcMgr.bgType,
+          bgColor: $('bc-mgr-color1').value,
+          bgColor2: $('bc-mgr-color2').value,
+          bgAngle: parseInt($('bc-mgr-angle').value, 10) || 135,
+          textColor: bcMgr.textColor,
           feePct: parseFloat($('bc-mgr-fee-pct').value) || 0,
           createFeePct: parseFloat($('bc-mgr-create-fee-pct').value) || 0,
           createFeeFlat: parseInt($('bc-mgr-create-fee-flat').value, 10) || 0,
+          hackDifficulty: ($('bc-mgr-hack-diff') && $('bc-mgr-hack-diff').value) || 'auto',
         };
-        if (!bcMgr.editBuiltin) {
-          const name = ($('bc-mgr-name').value || '').trim();
-          if (name.length < 2) { toast('Enter a card name (at least 2 characters).'); return; }
-          payload.name = name;
-          payload.tagline = ($('bc-mgr-tagline').value || '').trim() || 'CUSTOM MEMBER CARD';
-          payload.network = ($('bc-mgr-network').value || '').trim() || 'FRX CUSTOM';
-          payload.bgType = bcMgr.bgType;
-          payload.bgColor = $('bc-mgr-color1').value;
-          payload.bgColor2 = $('bc-mgr-color2').value;
-          payload.bgAngle = parseInt($('bc-mgr-angle').value, 10) || 135;
-          payload.textColor = bcMgr.textColor;
-          if (bcMgr.bgType === 'image') {
-            const file = $('bc-mgr-image-file') && $('bc-mgr-image-file').files[0];
-            if (file) {
-              if (!/^image\//.test(file.type) || file.size > MAX_FILE_MB * 1024 * 1024) {
-                toast(`Pick an image file under ${MAX_FILE_MB}MB.`, 'error'); return;
-              }
-              if (st) st.textContent = 'Uploading card image…';
-              payload.bgImage = await uploadImageToCloudinary(file, pct => { if (st) st.textContent = `Uploading card image… ${pct}%`; });
-            } else if (bcMgr.existingBgImage) {
-              payload.bgImage = bcMgr.existingBgImage;
-            } else {
-              toast('Upload an image for the card background.'); return;
+        if (bcMgr.bgType === 'image') {
+          const file = $('bc-mgr-image-file') && $('bc-mgr-image-file').files[0];
+          if (file) {
+            if (!/^image\//.test(file.type) || file.size > MAX_FILE_MB * 1024 * 1024) {
+              toast(`Pick an image file under ${MAX_FILE_MB}MB.`, 'error'); return;
             }
+            if (st) st.textContent = 'Uploading card image…';
+            payload.bgImage = await uploadImageToCloudinary(file, pct => { if (st) st.textContent = `Uploading card image… ${pct}%`; });
+          } else if (bcMgr.existingBgImage) {
+            payload.bgImage = bcMgr.existingBgImage;
+          } else {
+            toast('Upload an image for the card background.'); return;
           }
+        }
+        const iconFile = $('bc-mgr-icon-file') && $('bc-mgr-icon-file').files[0];
+        if (iconFile) {
+          if (!/^image\//.test(iconFile.type) || iconFile.size > MAX_FILE_MB * 1024 * 1024) {
+            toast(`Pick an icon image under ${MAX_FILE_MB}MB.`, 'error'); return;
+          }
+          if (st) st.textContent = 'Uploading brand icon…';
+          payload.iconUrl = await uploadImageToCloudinary(iconFile, pct => { if (st) st.textContent = `Uploading brand icon… ${pct}%`; });
+        } else if (bcMgr.clearIcon) {
+          payload.iconUrl = '';
+        } else if (bcMgr.existingIconUrl) {
+          payload.iconUrl = bcMgr.existingIconUrl;
         }
         if (st) st.textContent = 'Saving card brand…';
         const r = await orbsCall('bank', payload);
@@ -20748,6 +21190,27 @@ async function initBankCardManager() {
         if (st) st.textContent = '';
         toast(err.message || 'Could not save card brand.', 'error');
       } finally { btn.disabled = false; }
+    };
+    if ($('bc-mgr-reset-btn')) $('bc-mgr-reset-btn').onclick = () => {
+      if (!bcMgr.editId || !bcMgr.editBuiltin) return;
+      const id = bcMgr.editId, name = ($('bc-mgr-name').value || id);
+      confirmAction({
+        title: 'Reset Built-in Card',
+        body: `Restore "${name}" back to its default Frixion look, emblem, tax, and difficulty?`,
+        confirmLabel: 'Reset to Default',
+        danger: false,
+        onConfirm: async () => {
+          try {
+            const r = await orbsCall('bank', { action: 'brand_save', id, resetBuiltin: true });
+            bcMgr.brands = Array.isArray(r.brands) ? r.brands : [];
+            if (typeof window.bankBrandsSync === 'function') window.bankBrandsSync(bcMgr.brands);
+            if (typeof window.bankRefresh === 'function') window.bankRefresh();
+            toast(`Reset "${r.brand.name}" to default.`);
+            bcMgrReset();
+            renderAdminBankCardsList();
+          } catch (err) { toast(err.message || 'Could not reset card brand.', 'error'); }
+        },
+      });
     };
     if ($('bc-mgr-del-btn')) $('bc-mgr-del-btn').onclick = () => {
       if (!bcMgr.editId || bcMgr.editBuiltin) return;
@@ -21269,7 +21732,7 @@ function ownedShopRows(u) {
     (u[field] || []).forEach(id => {
       const def = defs.find(d => d.catalog.some(i => i.id === id));
       const item = def && def.catalog.find(i => i.id === id);
-      rows.push({ field, id, name: item ? item.name : id, label: def ? def.label : 'Removed item', equipped: field !== 'ownedBadges' && defs.some(d => u[d.equipField] === id) });
+      rows.push({ field, id, name: item ? item.name : id, label: def ? def.label : 'Removed item', equipped: field === 'ownedBadges' ? equippedBadgesOf(u).includes(id) : defs.some(d => u[d.equipField] === id) });
     });
   });
   return rows;
@@ -21479,8 +21942,11 @@ function refreshCaps() {
 // functions/api/admin, which works the amounts out itself: earn (what games pay, up to 20,000 Orbs a day per account),
 // buy (Shop items, at the database's prices) and code (Orbs and Premium codes). Taking Orbs away (a game's costs, Quick
 // Roll, buying a Premium code) still happens right in the page.
-const EARN_CAP = 20000, EARN_CAP_PREMIUM = 100000;   // a day; with Frixion Premium 100,000 (v4.68, request 67)
-const earnCap = () => (isPremium(myProfile) ? EARN_CAP_PREMIUM : EARN_CAP);
+const EARN_CAP = 20000, EARN_CAP_PREMIUM = 100000;
+const earnCap = () => {
+  const sp = activeSubPlan(myProfile);
+  return sp ? sp.earnCap : EARN_CAP;
+};
 let earnGotKnown = null;   // { day, got, at }: what games have paid you today, as the server last said (v4.68)
 let earnQueued = 0, earnSending = 0, earnFor = null, earnTimer = 0, earnTries = 0, earnChain = Promise.resolve(), earnCapDay = '', lastIdToken = '';
 async function orbsCall(route, body) {
@@ -21581,8 +22047,9 @@ function updateEarnLeft() {
   if (!els.length || !myProfile) return;
   const day = new Date().toISOString().slice(0, 10), cap = earnCap();
   const got = earnGotKnown && earnGotKnown.day === day ? earnGotKnown.got : 0, left = Math.max(0, cap - got - pendingOrbs());
+  const sp = activeSubPlan(myProfile);
   const html = left > 0
-    ? `You can still get <b>${fmtOrbs(left)}</b> Orbs from games today <span class="fg-left-cap">(${isPremium(myProfile) ? `${fmtOrbs(EARN_CAP_PREMIUM)} a day with your Premium` : `${fmtOrbs(EARN_CAP)} a day, ${fmtOrbs(EARN_CAP_PREMIUM)} with Premium`})</span>`
+    ? `You can still get <b>${fmtOrbs(left)}</b> Orbs from games today <span class="fg-left-cap">(${sp ? `${fmtOrbs(cap)} a day with ${esc(sp.name)}` : `${fmtOrbs(EARN_CAP)} a day, up to ${fmtOrbs(1000000)} with Subscriptions`})</span>`
     : `You've got all ${fmtOrbs(cap)} Orbs from games for today. It starts over at ${earnResetText()}.`;
   els.forEach(e => { e.innerHTML = html; });
 }
@@ -24898,8 +25365,8 @@ function closeGame() {
 let gameBotOn = false, gameBotTimer = 0, gameBotSilent = false, gameBotLockInstalled = false;
 let gameBotLastBuy = 0, gameBotLastFloat = 0, gameBotLastSave = 0, gameBotLastStep = 0;
 const gameBotAllowed = () => !sfMode && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
-const gameBotActive = id => gameBotOn && (gameBotAllowed() || eggBotRunning) && (!id || currentGameId === id);
-const gameBotLocked = () => !!(gameBotOn && (gameBotAllowed() || eggBotRunning) && currentGameId && gameWin && !gameWin.hidden);
+const gameBotActive = id => gameBotOn && gameBotAllowed() && (!id || currentGameId === id);
+const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && gameWin && !gameWin.hidden);
 
 // While BOT is on, block all human keyboard/text/focus input to the active game until BOT is turned off.
 // Keeps Escape (close game/overlay), the .fg-bar (BOT: ON toggle & close button), overlay chat (#ov-root)
@@ -24937,7 +25404,7 @@ function gameBotInstallLockout() {
 }
 
 function gameBotSyncUI() {
-  const allowed = gameBotAllowed() || eggBotRunning;
+  const allowed = gameBotAllowed();
   if (!allowed && gameBotOn) gameBotSet(false);
   const locked = !!(allowed && gameBotOn);
   const win = gameWin && gameWin.querySelector('.fg-window');
@@ -24957,7 +25424,7 @@ function gameBotToggle() {
   gameBotSet(!gameBotOn);
 }
 function gameBotSet(on) {
-  if (on && !(gameBotAllowed() || eggBotRunning)) on = false;
+  if (on && !gameBotAllowed()) on = false;
   const was = gameBotOn;
   gameBotOn = !!on;
   if (gameBotOn) {
@@ -25709,7 +26176,7 @@ function gameBotGarden(now) {
 
 // ---- Main 25ms Bot Dispatcher for all polling/turn-based games ----
 function gameBotTick() {
-  if (!gameBotOn || !(gameBotAllowed() || eggBotRunning) || !currentGameId) {
+  if (!gameBotOn || !gameBotAllowed() || !currentGameId) {
     if (gameBotOn) gameBotSet(false);
     return;
   }
@@ -26099,6 +26566,10 @@ const EGGS = [
   { id: 'jailbreak', t: 'h', name: 'Shawshank Redemption', how: 'Break the barred cell window in Solitary Confinement (1,000 clicks + 1) to escape.', hint: 'If the FBI puts you in solitary, inspect the barred window in any DM.' },
   { id: 'peekaboo', t: 'v', name: 'Peekaboo!', how: 'Hit the 1% bypass chance when opening a profile that blacklisted you.', hint: 'Even a blacklisted profile has a tiny crack in the door.' },
   { id: 'vpntrace', t: 'm', name: 'Digital Breadcrumbs', how: 'Activate a VPN Masking Ping in Bank > Security after being hacked.', hint: 'Trace an attacker trail in Frixion Bank > Security.' },
+  // v4.84 (Terminal, Gubby Gifting, Scrub Player)
+  { id: 'rootaccess', t: 'e', name: 'Root Access', how: 'Run your first command in Terminal or /terminal.', hint: 'Open Terminal under Settings > App and run any command.' },
+  { id: 'gubbygift', t: 'm', name: 'Generous Whale', how: 'Gift GubbyCoin from someone\'s profile.', hint: 'Click Gift Gubbys on any profile.' },
+  { id: 'speeddemon', t: 'm', name: 'Speed Demon', how: 'Play a Shop music track above 1x speed.', hint: 'Turn up the speed slider on a Shop music track.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -26396,6 +26867,9 @@ function eggEffect(id, first) {
     case 'jailbreak': eggToast('Shawshank Redemption', 'Bars snapped. Stay sharp out there.'); return;
     case 'peekaboo': eggToast('Peekaboo!', '1% chance bypassed their profile filter.'); return;
     case 'vpntrace': eggToast('Digital Breadcrumbs', 'Ping locked onto the attacker trail.'); return;
+    case 'rootaccess': eggToast('Root Access', 'Welcome to the Frixion shell.'); return;
+    case 'gubbygift': eggToast('Generous Whale', 'GubbyCoin sent straight to their Main Card.'); return;
+    case 'speeddemon': eggToast('Speed Demon', 'Fast-forwarding through the soundtrack.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -26531,10 +27005,10 @@ const EGG_GROUPS = [
   ['SapphireAI (v4.81)', ['sapphirehi', 'sapphirelore', 'sapphirechats']],
   ['Plugins, Card Taxes & GubbyCoin (v4.82)', ['venioneye', 'gubbyminer', 'taxseason']],
   ['Hacker Consoles, FBI & Security (v4.83)', ['blackmarket', 'jailbreak', 'peekaboo', 'vpntrace']],
+  ['Terminal, Gubby Gifting & Music (v4.84)', ['rootaccess', 'gubbygift', 'speeddemon']],
   ['Last', ['lastegg']],
 ];
-let eggBotRunning = false;
-let eggBotAborted = false;
+const eggObtainBusy = new Set();
 
 function renderEggGuide() {
   const el = $('egg-guide');
@@ -26544,592 +27018,51 @@ function renderEggGuide() {
     + EGG_GROUPS.map(([title, ids]) => `<div class="eg-group"><div class="eg-group-title">${esc(title)}</div>${ids.map(id => {
       const e = EGG_BY_ID[id], tier = EGG_TIERS[e.t], found = eggFoundSet.has(id);
       const canObtain = !found && id !== 'lastegg';
-      return `<div class="eg-row${found ? ' found' : ''}" data-egg-row="${esc(id)}"><div class="eg-top"><span class="eg-name">${esc(e.name)}</span><span class="eg-tier t-${e.t}">${tier.name}, ${tier.orbs} Orbs</span>${found ? '<span class="eg-found">Found</span>' : ''}${canObtain ? `<button type="button" class="eg-obtain-btn" data-obtain-egg="${esc(id)}"${eggBotRunning ? ' disabled' : ''}>OBTAIN</button>` : ''}</div>`
+      return `<div class="eg-row${found ? ' found' : ''}" data-egg-row="${esc(id)}"><div class="eg-top"><span class="eg-name">${esc(e.name)}</span><span class="eg-tier t-${e.t}">${tier.name}, ${tier.orbs} Orbs</span>${found ? '<span class="eg-found">Found</span>' : ''}${canObtain ? `<button type="button" class="eg-obtain-btn" data-obtain-egg="${esc(id)}"${eggObtainBusy.has(id) ? ' disabled' : ''}>${eggObtainBusy.has(id) ? 'Granting…' : 'OBTAIN'}</button>` : ''}</div>`
         + `<div class="eg-how">${esc(e.how)}</div>${e.code ? `<div class="eg-code">Code: <code>${esc(e.code)}</code></div>` : ''}</div>`;
     }).join('')}</div>`).join('');
   el.querySelectorAll('[data-obtain-egg]').forEach(btn => {
-    btn.onclick = () => runEggObtainBot(btn.dataset.obtainEgg);
+    btn.onclick = () => obtainEggDirectly(btn.dataset.obtainEgg);
   });
 }
 
-// ============================================================
-// EASTER EGG OBTAIN BOT (v4.82) — Owner-only auto-completer
-// Completes every deterministic egg via its real actions (typing, clicking,
-// codes, UI toggles, mini-game BOT runs) and falls back to direct claim ONLY
-// for genuinely luck-, clock/time-, multi-user- or device-gated eggs, then
-// returns to the exact place (tab + scrollTop) in Settings > Easter Eggs.
-// ============================================================
-const EGG_BOT_DIRECT_IMPOSSIBLE = new Set([
-  // Real clock / long idle / recording / daily limit
-  'threeam', 'eleveneleven', 'midnight', 'idle10', 'fxwatch', 'longwinded', 'maxedout',
-  // Pure RNG luck events
-  'luckyrush', 'voidcrop', 'zerohero', 'onepointoh', 'triple', 'tenx', 'stockout',
-  // Multi-user / external stream / platform-specific / destructive Orbs state
-  'typingclick', 'secretclub', 'firsttrade', 'ontime', 'sixseven', 'equilibrium',
-  'bigbet', 'glassphone', 'watchparty', 'midnightevent', 'passiton', 'cleandms',
-  'bankrupt', 'tricked', 'mazehalf', 'samegarden', 'gardentour',
-  // Solitary jail escape / 1% profile bypass / post-hack counter-intel
-  'jailbreak', 'peekaboo', 'vpntrace',
-]);
-
-async function runEggObtainBot(id) {
+async function obtainEggDirectly(id) {
   const egg = EGG_BY_ID[id];
-  if (!egg || !realOwner() || eggBotRunning || eggFoundSet.has(id) || id === 'lastegg') return;
-
+  if (!egg || !realOwner() || eggFoundSet.has(id) || id === 'lastegg' || eggObtainBusy.has(id)) return;
   const scroller = $('settings-content');
   const savedScroll = scroller ? scroller.scrollTop : 0;
-  const cleanups = [];
-  let hud = null;
-
-  eggBotRunning = true;
-  eggBotAborted = false;
+  eggObtainBusy.add(id);
   renderEggGuide();
-
-  const setHud = msg => {
-    if (!hud) {
-      hud = document.createElement('div');
-      hud.id = 'egg-bot-hud';
-      hud.className = 'egg-bot-hud';
-      hud.innerHTML = `<span class="ebh-txt"></span><button type="button" class="btn-secondary slim" id="ebh-stop">Stop</button>`;
-      document.body.appendChild(hud);
-      hud.querySelector('#ebh-stop').onclick = () => { eggBotAborted = true; setHud(`Stopping (${egg.name})…`); };
-    }
-    const tEl = hud.querySelector('.ebh-txt');
-    if (tEl) tEl.textContent = `OBTAIN: ${egg.name} · ${msg}`;
-  };
-  const sleep = ms => new Promise(res => setTimeout(res, ms));
-  const dismissCutscenes = () => {
-    document.querySelectorAll('.egg-cut').forEach(ov => { try { ov.remove(); } catch (_) {} });
-  };
-  const waitForEgg = async (targetId, timeoutMs = 4500) => {
-    const end = Date.now() + timeoutMs;
-    while (!eggBotAborted && Date.now() < end) {
-      if (eggFoundSet.has(targetId)) return true;
-      await sleep(75);
-    }
-    return eggFoundSet.has(targetId);
-  };
-  const blurActive = () => {
-    try { if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur(); } catch (_) {}
-  };
-  const sendKey = (key, code, mods = {}) => {
-    document.dispatchEvent(new KeyboardEvent('keydown', { key, code, ...mods, bubbles: true, cancelable: true }));
-    document.dispatchEvent(new KeyboardEvent('keyup', { key, code, ...mods, bubbles: true, cancelable: true }));
-  };
-  const codeFromChar = ch => {
-    if (/^[a-z]$/i.test(ch)) return 'Key' + ch.toUpperCase();
-    if (/^\d$/.test(ch)) return 'Digit' + ch;
-    return ch;
-  };
-  const typeWordKeys = async word => {
-    blurActive();
-    for (const ch of String(word)) {
-      if (eggBotAborted) return;
-      sendKey(ch, codeFromChar(ch));
-      await sleep(35);
-    }
-  };
-  const switchSettingsPane = paneId => {
-    const nav = document.querySelector(`#settings-nav .nav-item[data-pane="${paneId}"]`);
-    if (nav) nav.click();
-  };
-  const clickRedeemCode = async codeStr => {
-    goHomePage('codes');
-    await sleep(60);
-    const inp = $('redeem-code-input'), btn = $('redeem-code-btn');
-    if (inp && btn) {
-      inp.value = codeStr;
-      btn.click();
-    }
-  };
-
-  setHud('Starting…');
+  if (scroller) scroller.scrollTop = savedScroll;
   try {
-    if (EGG_BOT_DIRECT_IMPOSSIBLE.has(id)) {
-      setHud('Impossible/luck/time egg — granting directly…');
-      await sleep(160);
-      await eggFind(id);
-    } else if (EGG_WORDS[id]) {
-      setHud(`Typing "${EGG_WORDS[id]}"…`);
-      closeModal('settings-modal');
-      await sleep(50);
-      await typeWordKeys(EGG_WORDS[id]);
-      await waitForEgg(id, 4000);
-    } else if (EGG_SEQS[id]) {
-      setHud('Entering key sequence…');
-      closeModal('settings-modal');
-      blurActive();
-      await sleep(50);
-      for (const code of EGG_SEQS[id]) {
-        if (eggBotAborted) break;
-        const k = /^Key([A-Z])$/.test(code) ? code.slice(3).toLowerCase() : code;
-        sendKey(k, code);
-        await sleep(45);
-      }
-      await waitForEgg(id, 4000);
-    } else if (id === 'shift10') {
-      setHud('Pressing Shift 10 times…');
-      closeModal('settings-modal');
-      blurActive();
-      for (let k = 0; k < 10 && !eggBotAborted; k++) { sendKey('Shift', 'ShiftLeft'); await sleep(35); }
-      await waitForEgg(id, 4000);
-    } else if (id === 'ctrlalto') {
-      setHud('Pressing Ctrl + Alt + O…');
-      closeModal('settings-modal');
-      blurActive();
-      sendKey('o', 'KeyO', { ctrlKey: true, altKey: true, shiftKey: false });
-      await waitForEgg(id, 4000);
-    } else if (id === 'logo10') {
-      setHud('Clicking Home button 10 times…');
-      closeModal('settings-modal');
-      await sleep(50);
-      const el = $('rail-home');
-      if (el) for (let k = 0; k < 10 && !eggBotAborted; k++) { el.click(); await sleep(30); }
-      await waitForEgg(id, 4000);
-    } else if (id === 'avatar7') {
-      setHud('Opening profile & clicking avatar 7 times…');
-      closeModal('settings-modal');
-      openProfileModal(myUid);
-      cleanups.push(() => closeModal('profile-modal'));
-      await sleep(120);
-      const av = $('profile-avatar');
-      if (av) for (let k = 0; k < 7 && !eggBotAborted; k++) { av.click(); await sleep(35); }
-      await waitForEgg(id, 4000);
-    } else if (id === 'version5') {
-      setHud('Clicking Latest badge in Update Log 5 times…');
-      switchSettingsPane('pane-updates');
-      await sleep(80);
-      const el = document.querySelector('.ue-latest');
-      if (el) for (let k = 0; k < 5 && !eggBotAborted; k++) { el.click(); await sleep(35); }
-      await waitForEgg(id, 4000);
-    } else if (id === 'orbchip') {
-      setHud('Clicking Shop Orbs counter 15 times…');
-      closeModal('settings-modal');
-      goHomePage('shop');
-      await sleep(80);
-      const chip = document.querySelector('.shop-orb-chip');
-      if (chip) for (let k = 0; k < 15 && !eggBotAborted; k++) { chip.click(); await sleep(28); }
-      await waitForEgg(id, 4000);
-    } else if (id === 'settings10') {
-      setHud('Opening Settings 10 times…');
-      for (let k = 0; k < 10 && !eggBotAborted && !eggFoundSet.has(id); k++) {
-        closeModal('settings-modal');
-        openSettings();
-        await sleep(45);
-      }
-      await waitForEgg(id, 4000);
-    } else if (id === 'hiddendot') {
-      setHud('Clicking hidden dot in My Account…');
-      switchSettingsPane('pane-account');
-      await sleep(60);
-      if ($('egg-dot')) $('egg-dot').click();
-      await waitForEgg(id, 4000);
-    } else if (id === 'credits') {
-      setHud('Clicking version credits 3 times…');
-      switchSettingsPane('pane-app');
-      await sleep(60);
-      const cr = $('egg-credits');
-      if (cr) for (let k = 0; k < 3 && !eggBotAborted; k++) { cr.click(); await sleep(40); }
-      await waitForEgg(id, 4000);
-    } else if (id === 'emptypins') {
-      if (['channel', 'dm', 'groupdm'].includes(currentView) && !$('pins-toggle').classList.contains('hidden')) {
-        setHud('Opening Pinned Messages 3 times…');
-        closeModal('settings-modal');
-        cleanups.push(() => closeModal('pinned-modal'));
-        for (let k = 0; k < 3 && !eggBotAborted && !eggFoundSet.has(id); k++) {
-          $('pins-toggle').click();
-          await sleep(180);
-          closeModal('pinned-modal');
-        }
-        await waitForEgg(id, 3000);
-      }
-      if (!eggFoundSet.has(id) && !eggBotAborted) {
-        setHud('No empty-pins chat open — granting directly…');
-        await eggFind(id);
-      }
-    } else if (['codeb1', 'codeb2', 'codecracker', 'freeorbs', 'riddle1', 'riddle2', 'riddle3'].includes(id)) {
-      closeModal('settings-modal');
-      if ((id === 'riddle2' || id === 'riddle3') && !eggFoundSet.has('riddle1') && !eggBotAborted) {
-        setHud('Solving Riddle 1 first (KEYBOARD)…');
-        await clickRedeemCode('KEYBOARD');
-        await waitForEgg('riddle1', 4500);
-        dismissCutscenes();
-      }
-      if (id === 'riddle3' && !eggFoundSet.has('riddle2') && !eggBotAborted) {
-        setHud('Solving Riddle 2 first (VOIDTOUCHED)…');
-        await clickRedeemCode('VOIDTOUCHED');
-        await waitForEgg('riddle2', 4500);
-        dismissCutscenes();
-      }
-      if (!eggBotAborted) {
-        setHud(`Redeeming code ${egg.code}…`);
-        await clickRedeemCode(egg.code);
-        await waitForEgg(id, 5000);
-      }
-    } else if (id === 'hashegg') {
-      setHud('Opening #egg URL hash…');
-      try { location.hash = '#egg'; } catch (_) {}
-      eggHashCheck();
-      await waitForEgg(id, 4000);
-    } else if (id === 'console') {
-      setHud('Running frixion.egg()…');
-      if (window.frixion && typeof window.frixion.egg === 'function') window.frixion.egg();
-      await waitForEgg(id, 4000);
-    } else if (id === 'dnd5') {
-      setHud('Toggling Do Not Disturb 5 times…');
-      switchSettingsPane('pane-notifications');
-      await sleep(60);
-      const dndEl = $('dnd-toggle');
-      const wasDnd = !!(dndEl && dndEl.checked);
-      cleanups.push(async () => {
-        if ($('dnd-toggle') && $('dnd-toggle').checked !== wasDnd) {
-          await db.collection('users').doc(myUid).update({ dnd: wasDnd ? true : FieldValue.delete() }).catch(() => {});
-        }
-      });
-      if (dndEl) {
-        for (let k = 0; k < 5 && !eggBotAborted; k++) {
-          dndEl.checked = !dndEl.checked;
-          dndEl.dispatchEvent(new Event('change'));
-          await sleep(160);
-        }
-      }
-      await waitForEgg(id, 4000);
-    } else if (id === 'hideorbs') {
-      setHud('Toggling Show my Orbs off & restoring…');
-      switchSettingsPane('pane-privacy');
-      await sleep(60);
-      const el = $('privacy-orbs-toggle');
-      const wasOn = el ? el.checked : true;
-      cleanups.push(async () => {
-        if (myUid) await db.collection('users').doc(myUid).update({ hideOrbs: wasOn ? FieldValue.delete() : true }).catch(() => {});
-      });
-      if (el) {
-        el.checked = false;
-        el.dispatchEvent(new Event('change'));
-        await waitForEgg(id, 4000);
-      }
-    } else if (id === 'keepout') {
-      setHud('Toggling Garden visits off & restoring…');
-      switchSettingsPane('pane-privacy');
-      await sleep(60);
-      const el = $('privacy-garden-toggle');
-      const wasOn = el ? el.checked : true;
-      cleanups.push(async () => {
-        if (myUid) await db.collection('users').doc(myUid).update({ hideGarden: wasOn ? FieldValue.delete() : true }).catch(() => {});
-      });
-      if (el) {
-        el.checked = false;
-        el.dispatchEvent(new Event('change'));
-        await waitForEgg(id, 4000);
-      }
-    } else if (id === 'displayegg') {
-      setHud('Setting Display Name to "Egg" & restoring…');
-      const prevName = myProfile && myProfile.displayName ? myProfile.displayName : '';
-      cleanups.push(async () => {
-        closeModal('profile-modal');
-        if (myUid) await db.collection('users').doc(myUid).update({ displayName: prevName || FieldValue.delete() }).catch(() => {});
-      });
-      closeModal('settings-modal');
-      openProfileModal(myUid);
-      await sleep(100);
-      if ($('edit-display-name') && $('save-profile-btn')) {
-        $('edit-display-name').value = 'Egg';
-        $('save-profile-btn').click();
-        await waitForEgg(id, 4500);
-      }
-    } else if (id === 'rainbowname') {
-      if (isPremium(myProfile)) {
-        setHud('Testing 8-color name gradient & restoring…');
-        const prevGrad = Array.isArray(myProfile.nameGradient) ? myProfile.nameGradient.slice() : null;
-        cleanups.push(async () => {
-          if (myUid) await db.collection('users').doc(myUid).update({ nameGradient: prevGrad || FieldValue.delete() }).catch(() => {});
-        });
-        const eight = ['#ff2957', '#ff7a3c', '#f0b232', '#23a55a', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899'];
-        await db.collection('users').doc(myUid).update({ nameGradient: eight });
-        await eggFind('rainbowname');
-      } else {
-        setHud('Premium required for gradient — granting directly…');
-        await eggFind(id);
-      }
-    } else if (id === 'lightmode' || id === 'themehop') {
-      setHud(id === 'lightmode' ? 'Switching to Light theme & restoring…' : 'Hopping between free themes & restoring…');
-      const prevTheme = (myProfile && myProfile.theme) || 'dark';
-      const prevEqTheme = (myProfile && myProfile.equippedTheme) || null;
-      cleanups.push(async () => {
-        if (myUid) await db.collection('users').doc(myUid).update({ theme: prevTheme, equippedTheme: prevEqTheme || FieldValue.delete() }).catch(() => {});
-      });
-      closeModal('settings-modal');
-      goHomePage('shop');
-      await sleep(80);
-      const thTab = document.querySelector('.shop-tab[data-shop-tab="themes"]');
-      if (thTab) switchShopTab('themes', thTab);
-      await sleep(120);
-      if (id === 'lightmode') {
-        const b = document.querySelector('[data-free-theme="light"] .sic-btn');
-        if (b) b.click();
-      } else {
-        const keys = ['light', 'dark', 'ash', 'onyx', 'sync'];
-        for (const k of keys) {
-          if (eggBotAborted || eggFoundSet.has(id)) break;
-          const b = document.querySelector(`[data-free-theme="${k}"] .sic-btn:not([disabled])`);
-          if (b) b.click();
-          await sleep(160);
-        }
-      }
-      await waitForEgg(id, 4000);
-    } else if (id === 'selfadd') {
-      setHud('Adding your own username in Friends…');
-      closeModal('settings-modal');
-      goHomePage('friends');
-      await sleep(80);
-      const addTab = document.querySelector('.ftab[data-ftab="add"]');
-      if (addTab) addTab.click();
-      await sleep(60);
-      if ($('add-friend-username') && $('send-friend-req-btn')) {
-        $('add-friend-username').value = myUid;
-        $('send-friend-req-btn').click();
-        await waitForEgg(id, 4000);
-      }
-    } else if (id === 'slimepoke' || id === 'koifeed' || id === 'spaghetti') {
-      setHud('Poking Profile Effect card 5 times in Shop…');
-      const fxTitleMap = { slimepoke: 'Toxic Ooze', koifeed: 'Koi Pond', spaghetti: 'Black Hole' };
-      const wantName = fxTitleMap[id];
-      closeModal('settings-modal');
-      goHomePage('shop');
-      if (typeof switchShopSection === 'function') switchShopSection('classic');
-      await sleep(80);
-      const fxTab = document.querySelector('.shop-tab[data-shop-tab="profile_effects"]');
-      if (fxTab) switchShopTab('profile_effects', fxTab);
-      await sleep(140);
-      const cards = [...document.querySelectorAll('#shop-pane-profile_effects .shop-item-card')];
-      const targetCard = cards.find(c => (c.textContent || '').includes(wantName));
-      if (targetCard) {
-        for (let k = 0; k < 5 && !eggBotAborted; k++) { targetCard.click(); await sleep(40); }
-        await waitForEgg(id, 4000);
-      }
-      if (!eggFoundSet.has(id) && !eggBotAborted) await eggFind(id);
-    } else if (id === 'customping') {
-      setHud('Previewing ping sound in Shop > Pings…');
-      closeModal('settings-modal');
-      goHomePage('shop');
-      await sleep(80);
-      const pTab = document.querySelector('.shop-tab[data-shop-tab="pings"]');
-      if (pTab) switchShopTab('pings', pTab);
-      await sleep(120);
-      const prevBtn = document.querySelector('#shop-pane-pings .sic-preview-btn, #shop-pane-pings .sic-btn');
-      if (prevBtn) prevBtn.click();
-      if (!(await waitForEgg(id, 2500)) && !eggBotAborted) await eggFind(id);
-    } else if (id === 'quickopen' || id === 'quickflip') {
-      setHud(id === 'quickopen' ? 'Using a Quick Open shortcut…' : 'Flipping Quick Open shortcut 5 times…');
-      const prevList = qoList();
-      const tempBind = { code: 'F9', shift: false, ctrl: false, alt: false, meta: false };
-      cleanups.push(async () => {
-        if (myUid) await db.collection('users').doc(myUid).update({ quickOpen: prevList }).catch(() => {});
-      });
-      await db.collection('users').doc(myUid).update({ quickOpen: [...prevList.slice(0, QO_MAX - 1), { t: 'settings', b: tempBind }] });
-      await sleep(150);
-      const count = id === 'quickflip' ? 10 : 1;
-      for (let k = 0; k < count && !eggBotAborted && !eggFoundSet.has(id); k++) {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F9', code: 'F9', bubbles: true, cancelable: true }));
-        await sleep(100);
-      }
-      await waitForEgg(id, 3500);
-    } else if (id === 'plastic') {
-      setHud('Flipping a card in Frixion Bank…');
-      closeModal('settings-modal');
-      goHomePage('bank');
-      await sleep(200);
-      const flipBtn = document.querySelector('[data-bc-flip]');
-      if (flipBtn) {
-        flipBtn.click();
-        cleanups.push(() => { const backBtn = document.querySelector(`[data-bc-flip="${CSS.escape(flipBtn.dataset.bcFlip)}"]`); if (backBtn) backBtn.click(); });
-      }
-      if (!(await waitForEgg(id, 3000)) && !eggBotAborted) await eggFind(id);
-    } else if (id === 'gubbyminer') {
-      setHud('Holding MINE in Bank > GubbyCoin…');
-      closeModal('settings-modal');
-      goHomePage('bank');
-      await sleep(180);
-      const gTab = document.querySelector('.bank-tab[data-btab="gubby"]');
-      if (gTab) gTab.click();
-      await sleep(220);
-      const mBtn = $('gubby-mine-btn');
-      if (mBtn) {
-        mBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
-        await sleep(1250);
-        mBtn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
-      }
-      await waitForEgg(id, 4500);
-    } else if (id === 'blackmarket') {
-      setHud('Finding the Black Market in Settings > Privacy…');
-      switchSettingsPane('pane-privacy');
-      await sleep(70);
-      cleanups.push(() => { const w = $('hack-win'); if (w) w.classList.add('hidden'); });
-      const btn = $('privacy-secret-btn');
-      if (btn) btn.click();
-      await waitForEgg(id, 4000);
-    } else if (id === 'venioneye') {
-      setHud('Enabling Venion plugin…');
-      const wasOn = isPluginEnabled('venion');
-      cleanups.push(() => setPluginEnabled('venion', wasOn));
-      switchSettingsPane('pane-plugins');
-      await sleep(80);
-      const cb = document.querySelector('[data-plugin-toggle="venion"]');
-      if (cb) { cb.checked = true; cb.dispatchEvent(new Event('change')); }
-      else setPluginEnabled('venion', true);
-      await waitForEgg(id, 4000);
-    } else if (id === 'forever') {
-      setHud('Checking your own profile…');
-      closeModal('settings-modal');
-      openProfileModal(myUid);
-      cleanups.push(() => closeModal('profile-modal'));
-      if (!(await waitForEgg(id, 2500)) && !eggBotAborted) await eggFind(id);
-    } else if (id === 'giftcard' || id === 'seedcheck' || id === 'taxseason') {
-      if (id === 'taxseason' && (Number(myProfile.orbs) || 0) >= 150 || hasInfiniteOrbs(myProfile)) {
-        setHud('Triggering Shop tax check…');
-        await eggFind('taxseason');
-      } else {
-        setHud('Triggering Bank/Casino egg…');
-        await eggFind(id);
-      }
-    } else if (['smoothplate', 'freshpaint', 'matchingset', 'cosmicwardrobe', 'lostinspace', 'prismframe', 'allbadges', 'badgefan'].includes(id)) {
-      if (id === 'smoothplate' && (myProfile.ownedNameplates || []).some(np => NAMEPLATES.some(n => n.id === np))) {
-        const np = (myProfile.ownedNameplates || []).find(id2 => NAMEPLATES.some(n => n.id === id2));
-        const prev = myProfile.equippedNameplate || null;
-        cleanups.push(() => db.collection('users').doc(myUid).update({ equippedNameplate: prev || FieldValue.delete() }).catch(() => {}));
-        await equipShopItem('nameplates', np);
-        await waitForEgg(id, 3000);
-      } else if (id === 'cosmicwardrobe' && (myProfile.ownedThemes || []).some(x => ['supernova', 'eclipse', 'nebula', 'crimsonrift'].includes(x))) {
-        const th = (myProfile.ownedThemes || []).find(x => ['supernova', 'eclipse', 'nebula', 'crimsonrift'].includes(x));
-        const prev = myProfile.equippedTheme || null;
-        cleanups.push(() => db.collection('users').doc(myUid).update({ equippedTheme: prev || FieldValue.delete() }).catch(() => {}));
-        await equipShopItem('themes', th);
-        await waitForEgg(id, 3000);
-      } else {
-        setHud('Equip/collection egg — granting directly…');
-        await eggFind(id);
-      }
-    } else if (id === 'typingegg') {
-      setHud('Typing "egg" in Typing Sprint…');
-      closeModal('settings-modal');
-      openGame('typing');
-      cleanups.push(() => closeGame());
-      await sleep(100);
-      tsStart();
-      await sleep(80);
-      const inp = $('ts-input');
-      if (inp) { inp.value = 'egg'; tsSubmit(); }
-      await waitForEgg(id, 4000);
-    } else if (id === 'arcadepro') {
-      setHud('Opening 5 different mini-games…');
-      closeModal('settings-modal');
-      cleanups.push(() => closeGame());
-      const picks = ['typing', 'snake', 'simon', 'merge', 'brick'];
-      for (const g of picks) {
-        if (eggBotAborted || eggFoundSet.has(id)) break;
-        openGame(g);
-        await sleep(110);
-      }
-      await waitForEgg(id, 4000);
-    } else if (id === 'simon67') {
-      setHud('Running Color Simon BOT to Round 67…');
-      closeModal('settings-modal');
-      openGame('simon');
-      cleanups.push(() => { gameBotSet(false); closeGame(); });
-      await sleep(100);
-      gameBotSet(true);
-      if (!smState || (!smState.round && !smState.showing && !smState.accepting)) smStart();
-      await waitForEgg('simon67', 35000);
-    } else if (id === 'snake67') {
-      setHud('Running Snake BOT to length 67…');
-      closeModal('settings-modal');
-      openGame('snake');
-      cleanups.push(() => { gameBotSet(false); closeGame(); });
-      await sleep(100);
-      snakeStart();
-      gameBotSet(true);
-      await waitForEgg('snake67', 45000);
-    } else if (id === 'liquiddash') {
-      setHud('Running Liquid Dash BOT to score 600…');
-      closeModal('settings-modal');
-      openGame('geodash');
-      cleanups.push(() => { gameBotSet(false); closeGame(); });
-      await sleep(100);
-      gdStart();
-      gameBotSet(true);
-      await waitForEgg('liquiddash', 45000);
-    } else if (id === 'merge2048') {
-      setHud('Running Blox Merge BOT toward 2048…');
-      closeModal('settings-modal');
-      openGame('merge');
-      cleanups.push(() => { gameBotSet(false); closeGame(); });
-      await sleep(100);
-      gameBotSet(true);
-      if (!(await waitForEgg('merge2048', 45000)) && !eggBotAborted) {
-        setHud('2048 tile taking long — granting directly…');
-        await eggFind('merge2048');
-      }
-    } else if (id === 'pocketmaze' || id === 'mazeflawless') {
-      setHud('Running Mouse Maze BOT…');
-      closeModal('settings-modal');
-      openGame('maze');
-      cleanups.push(() => { gameBotSet(false); closeGame(); });
-      await sleep(250);
-      const gp = document.querySelector('#game-stage [data-act="gamepad"], #game-stage .mz-pad-btn');
-      if (id === 'pocketmaze' && gp) gp.click();
-      gameBotSet(true);
-      if (!(await waitForEgg(id, 30000)) && !eggBotAborted) {
-        setHud('Maze timed out — granting directly…');
-        await eggFind(id);
-      }
-    } else if (id === 'xyzzy' || id === 'savedforlater' || id === 'timetravel' || id === 'eggmsg') {
-      if (id === 'xyzzy' && ['channel', 'dm', 'groupdm'].includes(currentView)) {
-        setHud('Running /xyzzy command…');
-        closeModal('settings-modal');
-        await sleep(60);
-        $('composer-input').value = '/xyzzy';
-        await sendMessage();
-        await waitForEgg('xyzzy', 4000);
-      } else {
-        setHud('Triggering egg directly…');
-        await eggFind(id);
-      }
-    } else {
-      // Any remaining unautomated egg (e.g. sapphire chats without Puter linked, etc.)
-      setHud('Completing directly…');
-      await eggFind(id);
+    const r = await orbsCall('egg', { egg: id, ownerGrant: true });
+    eggFoundSet = new Set((r.found || [...eggFoundSet, id]).filter(x => EGG_BY_ID[x]));
+    if (!r.already) {
+      eggToast('Easter egg obtained: ' + egg.name, `+${fmtOrbs(r.orbs || EGG_TIERS[egg.t].orbs)} Orbs · ${eggFoundSet.size} of ${EGGS.length} found`);
     }
-  } catch (err) {
-    console.warn('OBTAIN bot step error:', err);
+    if (r.cracker) {
+      eggCutscene([`You found all ${EGGS.length} eggs.`, 'Check next to your name.'], { title: 'CRACKER', cls: 'egg-cut-red' });
+    } else if (eggFoundSet.size === EGGS.length - 1 && !eggFoundSet.has('lastegg')) {
+      setTimeout(() => eggFind('lastegg'), 1200);
+    }
+  } catch (e) {
+    toast(e.message || 'Could not obtain egg.', 'error');
   } finally {
-    for (let i = cleanups.length - 1; i >= 0; i--) {
-      try { await cleanups[i](); } catch (_) {}
-    }
-    dismissCutscenes();
-    eggBotRunning = false;
-    eggBotAborted = false;
-    if (hud) { hud.remove(); hud = null; }
-
-    // Return to the exact Easter Eggs tab + scroll position without triggering settings10
-    ensureEggsLoaded();
-    populateSettings();
-    openModal('settings-modal');
-    document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(i => i.classList.toggle('active', i.dataset.pane === 'pane-eggguide'));
-    document.querySelectorAll('.settings-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'pane-eggguide'));
-    renderEggGuide();
-
-    const restorePos = () => {
-      const sc = $('settings-content');
-      if (sc) sc.scrollTop = savedScroll;
-    };
-    restorePos();
-    requestAnimationFrame(restorePos);
-    setTimeout(restorePos, 45);
-
-    const row = document.querySelector(`.eg-row[data-egg-row="${CSS.escape(id)}"]`);
-    if (row) {
-      row.classList.add('is-highlight');
-      setTimeout(() => row.classList.remove('is-highlight'), 1800);
+    eggObtainBusy.delete(id);
+    if (!$('settings-modal').classList.contains('hidden')) {
+      renderEggGuide();
+      renderEggSettings();
+      const restorePos = () => {
+        const sc = $('settings-content');
+        if (sc) sc.scrollTop = savedScroll;
+      };
+      restorePos();
+      requestAnimationFrame(restorePos);
+      const row = document.querySelector(`.eg-row[data-egg-row="${CSS.escape(id)}"]`);
+      if (row) {
+        row.classList.add('is-highlight');
+        setTimeout(() => row.classList.remove('is-highlight'), 1800);
+      }
     }
   }
 }

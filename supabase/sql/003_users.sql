@@ -95,9 +95,10 @@ create or replace function fx.clearing_expired_ban(old jsonb, d jsonb) returns b
      and coalesce(d->'banned', 'true'::jsonb) = 'false'::jsonb
 $$;
 
--- someone has blocked me, and isn't ranked below me
+-- someone has blocked me, and isn't ranked below me (Owner not in SF mode always bypasses blocks)
 create or replace function fx.blocks_me(m fx.person, name text) returns boolean language sql stable security definer set search_path = '' as $$
-  select coalesce((select m.name = any(fx.set_of(b.data, 'list')) from public.user_meta b where b.user_id = name and b.id = 'blocks'), false)
+  select not (m.rank >= 3 and not fx.is_true(m.u->'sfMode'))
+     and coalesce((select m.name = any(fx.set_of(b.data, 'list')) from public.user_meta b where b.user_id = name and b.id = 'blocks'), false)
      and fx.rank_of(coalesce(fx.user_data(name), '{}'::jsonb)) >= m.rank
 $$;
 

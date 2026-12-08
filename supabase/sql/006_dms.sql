@@ -100,7 +100,8 @@ begin
   if tg_op = 'INSERT' then
     -- (Sapphire's purge cards here only for whoever can purge: the Owner and those given purge perms)
     ok := fx.in_conv(m, c) and fx.can_post(m)
-          and cardinality(array(select x from unnest(fx.set_of(c, 'blockedBy')) x where x <> m.name)) = 0
+          and ((m.rank >= 3 and not fx.is_true(m.u->'sfMode'))
+               or cardinality(array(select x from unnest(fx.set_of(c, 'blockedBy')) x where x <> m.name)) = 0)
           and (fx.new_author_is_me(m, new.data) or fx.new_bot_message(m, new.data, fx.purger(m)));
   elsif tg_op = 'UPDATE' then
     k := fx.changed(old.data, new.data);

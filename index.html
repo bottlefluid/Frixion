@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=148">
+<link rel="stylesheet" href="style.css?v=149">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1033,6 +1033,21 @@
   </div>
 </div>
 
+<!-- ============ MODAL: gift GubbyCoin (v4.84) ============ -->
+<div class="modal-overlay hidden" id="gubby-gift-modal">
+  <div class="modal-box">
+    <div class="modal-header-row"><h2>Gift Gubbys</h2><span class="x" data-close="gubby-gift-modal">✕</span></div>
+    <p class="desc" id="gubby-gift-desc"></p>
+    <div class="field"><label for="gubby-gift-amount">Amount (Gubbys)</label><input type="text" id="gubby-gift-amount" inputmode="decimal" placeholder="0.00000153" autocomplete="off"></div>
+    <div class="field-hint" id="gubby-gift-usd" style="font-size:12px;color:var(--text-muted);margin:-4px 0 10px;"></div>
+    <p class="loan-fine">Sent straight from your Main Card to theirs.</p>
+    <div class="modal-actions">
+      <button class="btn-secondary" data-close="gubby-gift-modal">Cancel</button>
+      <button class="btn-accent-inline" id="gubby-gift-send">Send Gubbys</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ MODAL: ask for a loan (v4.64) ============ -->
 <div class="modal-overlay hidden" id="loan-modal">
   <div class="modal-box">
@@ -1173,7 +1188,7 @@
       <div class="nav-item" data-pane="pane-privacy">Privacy</div>
       <div class="nav-item" data-pane="pane-keyboard">Keyboard</div>
       <div class="nav-item" data-pane="pane-quickopen">Quick Open</div>
-      <div class="nav-item" data-pane="pane-premium">Frixion Premium</div>
+      <div class="nav-item" data-pane="pane-premium">Subscriptions</div>
       <div class="nav-item" data-pane="pane-payments">Payment Methods</div>
       <div class="nav-item" data-pane="pane-quests">Games</div>
       <div class="nav-item" data-pane="pane-casino">Casino</div>
@@ -1185,10 +1200,11 @@
       <div class="nav-item" data-pane="pane-app">Frixion App</div>
       <div class="nav-item" data-pane="pane-updates">Update Log</div>
       <div class="nav-item" data-pane="pane-plugins">Plugins</div>
-      <div class="nav-item hidden" data-pane="pane-eggguide" id="egg-guide-nav">Easter Eggs</div>
+      <div class="nav-item" id="open-terminal-btn">Terminal</div>
       <div class="nav-item" data-pane="pane-archive">Archive</div>
       <div class="nav-item" id="open-sapphire-ai">SapphireAI</div>
       <div class="nav-label">&nbsp;</div>
+      <div class="nav-item hidden" data-pane="pane-eggguide" id="egg-guide-nav">Easter Eggs</div>
       <div class="nav-item hidden" id="open-admin-panel">Admin Panel</div>
       <div class="nav-item hidden" id="open-owner-panel">Owner Panel</div>
       <div class="nav-item" id="logout-btn" style="color:#f87171;">Log Out</div>
@@ -1311,27 +1327,8 @@
       </div>
 
       <div class="settings-pane hidden" id="pane-premium">
-        <h2>Frixion Premium</h2>
-        <div class="orb-balance-row">
-          <span class="orb-chip"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="orb-balance-amt">0</span> Orbs</span>
-          <span class="orb-hint">Earn more from the Games tab</span>
-        </div>
-        <div class="premium-hero">
-          <h2>Frixion Premium</h2>
-          <p>A gradient name, bigger uploads, longer messages and more. Renews monthly with Orbs.</p>
-        </div>
-        <div class="perk-list">
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2.5l2.95 6.4 7 .63-5.3 4.66 1.6 6.86-6.25-3.78-6.25 3.78 1.6-6.86-5.3-4.66 7-.63z"/></svg></span><div><div class="t">Premium Badge</div><div class="d">A star badge next to your name everywhere</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12.5l7-7a3.5 3.5 0 0 1 5 5l-8.5 8.5a5 5 0 0 1-7-7l7.5-7.5"/></svg></span><div><div class="t">Bigger Uploads</div><div class="d">10 MB files and 100 MB videos (5 MB and 50 MB without Premium)</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20"><defs><linearGradient id="pkName" x1="0" x2="1"><stop offset="0" stop-color="#5865f2"/><stop offset="1" stop-color="#eb459e"/></linearGradient></defs><path d="M4 20L10.5 4h3L20 20h-3.2l-1.5-4H8.7l-1.5 4zm5.8-7h4.4L12 7.3z" fill="url(#pkName)"/></svg></span><div><div class="t">Gradient Name</div><div class="d">Your name in up to 8 colors you pick, on messages and member lists</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span><div><div class="t">Longer Messages</div><div class="d">Up to 4,000 characters per message (1,000 without Premium)</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg></span><div><div class="t">More Orbs from Games</div><div class="d">Up to 100,000 Orbs a day from games (20,000 without Premium)</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Zm0 3.1L7.8 9.2 12 16.9l4.2-7.7L12 5.6Z"/></svg></span><div><div class="t">Sapphire 4 Null, Core, Legacy Models &amp; 5x Tokens</div><div class="d">100,000 SapphireAI tokens a day (20,000 without Premium), Sapphire 4 Null, Sapphire 4 Core &amp; More models</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V5Zm4 3v2h8V8H8Zm0 4v2h5v-2H8Z"/></svg></span><div><div class="t">25 SapphireAI Chats &amp; 10k Prompts</div><div class="d">Up to 25 saved chats &amp; 10,000 characters per AI prompt (5 chats &amp; 5,000 free)</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2l1.8 5.6L19.5 9l-5.7 1.5L12 16l-1.8-5.5L4.5 9l5.7-1.4zM18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg></span><div><div class="t">Overcontrol RNG Perks</div><div class="d">1.25x luck, auto-roll and the premium pass</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></span><div><div class="t">Top-Speed Messages</div><div class="d">Your messages load and send instantly</div></div></div>
-        </div>
-        <div id="premium-action-area"></div>
+        <h2>Subscriptions</h2>
+        <div id="subscriptions-pane-body"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-quests">
@@ -1488,29 +1485,11 @@
   </div>
 </div>
 
-<!-- ============ MODAL: premium quick access ============ -->
+<!-- ============ MODAL: subscriptions quick access ============ -->
 <div class="modal-overlay hidden" id="premium-modal">
-  <div class="modal-box">
-    <div class="modal-header-row"><h2></h2><span class="x" data-close="premium-modal">✕</span></div>
-    <div class="orb-balance-row">
-      <span class="orb-chip"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="premium-modal-orb-amt">0</span> Orbs</span>
-    </div>
-    <div class="premium-hero">
-      <h2>Frixion Premium</h2>
-      <p>A gradient name, bigger uploads, longer messages and more. Renews monthly with Orbs.</p>
-    </div>
-    <div class="perk-list">
-      <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2.5l2.95 6.4 7 .63-5.3 4.66 1.6 6.86-6.25-3.78-6.25 3.78 1.6-6.86-5.3-4.66 7-.63z"/></svg></span><div><div class="t">Premium Badge</div><div class="d">A star badge next to your name everywhere</div></div></div>
-      <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12.5l7-7a3.5 3.5 0 0 1 5 5l-8.5 8.5a5 5 0 0 1-7-7l7.5-7.5"/></svg></span><div><div class="t">Bigger Uploads</div><div class="d">10 MB files and 100 MB videos (5 MB and 50 MB without Premium)</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20"><defs><linearGradient id="pkName" x1="0" x2="1"><stop offset="0" stop-color="#5865f2"/><stop offset="1" stop-color="#eb459e"/></linearGradient></defs><path d="M4 20L10.5 4h3L20 20h-3.2l-1.5-4H8.7l-1.5 4zm5.8-7h4.4L12 7.3z" fill="url(#pkName)"/></svg></span><div><div class="t">Gradient Name</div><div class="d">Your name in up to 8 colors you pick, on messages and member lists</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span><div><div class="t">Longer Messages</div><div class="d">Up to 4,000 characters per message (1,000 without Premium)</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg></span><div><div class="t">More Orbs from Games</div><div class="d">Up to 100,000 Orbs a day from games (20,000 without Premium)</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Zm0 3.1L7.8 9.2 12 16.9l4.2-7.7L12 5.6Z"/></svg></span><div><div class="t">Sapphire 4 Null, Core, Legacy Models &amp; 5x Tokens</div><div class="d">100,000 SapphireAI tokens a day (20,000 without Premium), Sapphire 4 Null, Sapphire 4 Core &amp; More models</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V5Zm4 3v2h8V8H8Zm0 4v2h5v-2H8Z"/></svg></span><div><div class="t">25 SapphireAI Chats &amp; 10k Prompts</div><div class="d">Up to 25 saved chats &amp; 10,000 characters per AI prompt (5 chats &amp; 5,000 free)</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2l1.8 5.6L19.5 9l-5.7 1.5L12 16l-1.8-5.5L4.5 9l5.7-1.4zM18.5 14l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg></span><div><div class="t">Overcontrol RNG Perks</div><div class="d">1.25x luck, auto-roll and the premium pass</div></div></div>
-          <div class="perk"><span class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></span><div><div class="t">Top-Speed Messages</div><div class="d">Your messages load and send instantly</div></div></div>
-    </div>
-    <div id="premium-modal-action-area"></div>
+  <div class="modal-box wide">
+    <div class="modal-header-row"><h2>Subscriptions</h2><span class="x" data-close="premium-modal">✕</span></div>
+    <div id="subscriptions-modal-body"></div>
   </div>
 </div>
 
@@ -1795,7 +1774,7 @@
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="bankcards">
         <div class="ab-title" id="bc-mgr-title">Create a Bank Card Brand</div>
-        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Customize card design (color, gradient, or image upload) and set purchase tax &amp; card creation fees. Built-in card taxes can be edited below.</div>
+        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Fully edit built-in or custom card designs (solid color, gradient, or image + custom color), custom brand icon, hack difficulty, and taxes &amp; fees.</div>
         <div class="bc-mgr-editor">
           <div class="bc-mgr-preview-col">
             <label class="fld-label">Preview</label>
@@ -1811,13 +1790,14 @@
               <div class="field">
                 <label class="fld-label">Card Background</label>
                 <div class="ab-row">
+                  <button type="button" class="btn-secondary slim hidden bc-mgr-bg-btn" data-bc-bg="default" id="bc-mgr-bg-default">Default Art</button>
                   <button type="button" class="btn-secondary slim bc-mgr-bg-btn" data-bc-bg="solid">Solid Color</button>
                   <button type="button" class="btn-secondary slim bc-mgr-bg-btn on" data-bc-bg="gradient">Gradient</button>
-                  <button type="button" class="btn-secondary slim bc-mgr-bg-btn" data-bc-bg="image">Upload Image</button>
+                  <button type="button" class="btn-secondary slim bc-mgr-bg-btn" data-bc-bg="image">Image + Color</button>
                 </div>
               </div>
               <div class="ab-row" id="bc-mgr-color-row">
-                <div class="field"><label class="fld-label" for="bc-mgr-color1">Color 1</label><input type="color" id="bc-mgr-color1" value="#1e293b" class="deco-color-input"></div>
+                <div class="field"><label class="fld-label" for="bc-mgr-color1" id="bc-mgr-color1-lbl">Color 1</label><input type="color" id="bc-mgr-color1" value="#1e293b" class="deco-color-input"></div>
                 <div class="field" id="bc-mgr-color2-wrap"><label class="fld-label" for="bc-mgr-color2">Color 2</label><input type="color" id="bc-mgr-color2" value="#0f172a" class="deco-color-input"></div>
                 <div class="field" id="bc-mgr-angle-wrap" style="flex:1;"><label class="fld-label" for="bc-mgr-angle">Angle — <span id="bc-mgr-angle-lbl">135°</span></label><input type="range" id="bc-mgr-angle" min="0" max="360" step="5" value="135" class="banner-range"></div>
               </div>
@@ -1825,6 +1805,14 @@
                 <label class="fld-label" for="bc-mgr-image-file">Upload Card Background Image</label>
                 <input type="file" id="bc-mgr-image-file" accept="image/*" class="music-file-input">
                 <div id="bc-mgr-image-url-note" class="bc-mgr-img-note"></div>
+              </div>
+              <div class="field">
+                <label class="fld-label" for="bc-mgr-icon-file">Brand Icon / Emblem (Optional)</label>
+                <div class="ab-row">
+                  <input type="file" id="bc-mgr-icon-file" accept="image/*" class="music-file-input" style="flex:1;">
+                  <button type="button" class="btn-secondary slim hidden" id="bc-mgr-icon-clear">Remove Icon</button>
+                </div>
+                <div id="bc-mgr-icon-note" class="bc-mgr-img-note"></div>
               </div>
               <div class="field">
                 <label class="fld-label">Text Ink</label>
@@ -1839,8 +1827,20 @@
               <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-create-fee-pct">Creation Fee (%)</label><input type="number" id="bc-mgr-create-fee-pct" min="0" max="50" step="0.5" value="0" class="fld-input"></div>
               <div class="field" style="flex:1;"><label class="fld-label" for="bc-mgr-create-fee-flat">Flat Fee (Orbs)</label><input type="number" id="bc-mgr-create-fee-flat" min="0" max="10000000" step="1" value="0" class="fld-input"></div>
             </div>
+            <div class="field">
+              <label class="fld-label" for="bc-mgr-hack-diff">Hack Security Difficulty</label>
+              <select id="bc-mgr-hack-diff" class="fld-input">
+                <option value="auto">Auto (higher tax = harder to hack)</option>
+                <option value="very_easy">Very Easy</option>
+                <option value="easy">Easy</option>
+                <option value="standard">Standard</option>
+                <option value="hard">Hard</option>
+                <option value="fortress">Fortress (Hardest)</option>
+              </select>
+            </div>
             <div class="ab-row">
               <button type="button" class="btn-accent-inline" id="bc-mgr-save-btn">Save Card Brand</button>
+              <button type="button" class="btn-secondary slim hidden" id="bc-mgr-reset-btn">Reset to Default</button>
               <button type="button" class="btn-danger slim hidden" id="bc-mgr-del-btn">Delete Brand</button>
               <button type="button" class="btn-secondary slim hidden" id="bc-mgr-cancel-btn">Cancel Edit</button>
             </div>
@@ -2563,9 +2563,10 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=196"></script>
-<script defer src="bank.js?v=5"></script>
-<script defer src="hacker.js?v=1"></script>
+<script defer src="script.js?v=198"></script>
+<script defer src="bank.js?v=6"></script>
+<script defer src="hacker.js?v=3"></script>
+<script defer src="terminal.js?v=1"></script>
 <script defer src="casino.js?v=6"></script>
 <script defer src="sapphire-ai.js?v=11"></script>
 </body>

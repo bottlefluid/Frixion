@@ -94,10 +94,20 @@ function normHackData(raw) {
   };
 }
 
+export function isStaffImmune(u) {
+  return !!(u && (u.owner === true || u.coowner === true) && u.sfMode !== true);
+}
+
+export function isRealOwnerEffective(u) {
+  return !!(u && u.owner === true && u.sfMode !== true);
+}
+
 export function effectiveTiersFor(u, hk) {
   const s = new Set(hk.tiers || []);
-  if (u && (u.owner === true || u.coowner === true)) { s.add(1); s.add(2); s.add(3); }
-  else if (u && u.op === true) { s.add(1); s.add(2); }
+  if (u && u.sfMode !== true) {
+    if (u.owner === true || u.coowner === true) { s.add(1); s.add(2); s.add(3); }
+    else if (u.op === true) { s.add(1); s.add(2); }
+  }
   return [...s].sort((a, b) => a - b);
 }
 
@@ -118,13 +128,14 @@ export function effectiveCardCvv(card, ownerHackRaw, now = Date.now()) {
   return { cvv: rotCvv, rotated: true, nextRotateAt: (epoch + 1) * SIX_HOURS_MS };
 }
 
-export function isJailed(hackRaw, now = Date.now()) {
+export function isJailed(hackRaw, now = Date.now(), u = null) {
+  if (isStaffImmune(u)) return false;
   const jail = hackRaw && hackRaw.jail;
   return !!(jail && Number(jail.until) > now);
 }
 
-export function assertNotJailed(hackRaw, failFn, label = 'do that', now = Date.now()) {
-  if (!isJailed(hackRaw, now)) return;
+export function assertNotJailed(hackRaw, failFn, label = 'do that', now = Date.now(), u = null) {
+  if (!isJailed(hackRaw, now, u)) return;
   const j = hackRaw.jail;
   const remMs = Math.max(0, Number(j.until) - now);
   const days = Math.floor(remMs / DAY_MS);
@@ -228,11 +239,44 @@ function recordCapSpend(hk, tier, amt, now) {
   }
 }
 
-function maxAttemptsFor(tier, victimHasHw2fa) {
+const DIFF_TABLE = {
+  1: { level: 1, key: 'very_easy', label: 'Very Easy', triesMult: 1.4, heatOnFail: 6, twoFaShift: -1, crackSteps: 2 },
+  2: { level: 2, key: 'easy', label: 'Easy', triesMult: 1.2, heatOnFail: 9, twoFaShift: 0, crackSteps: 3 },
+  3: { level: 3, key: 'standard', label: 'Standard', triesMult: 1.0, heatOnFail: 12, twoFaShift: 0, crackSteps: 4 },
+  4: { level: 4, key: 'hard', label: 'Hard', triesMult: 0.75, heatOnFail: 16, twoFaShift: 1, crackSteps: 5 },
+  5: { level: 5, key: 'fortress', label: 'Fortress', triesMult: 0.55, heatOnFail: 22, twoFaShift: 2, crackSteps: 6 },
+};
+const DIFF_KEY_MAP = { very_easy: 1, easy: 2, standard: 3, hard: 4, fortress: 5 };
+
+// Card hack difficulty scales automatically with purchase tax % (higher tax = harder to hack),
+// unless Co-Owner/Owner explicitly sets a custom difficulty level on the card brand.
+export function cardHackDifficulty(brandDef) {
+  const feePct = Math.max(0, Number(brandDef && brandDef.feePct) || 0);
+  const ov = String((brandDef && brandDef.hackDifficulty) || 'auto').toLowerCase();
+  let level = DIFF_KEY_MAP[ov];
+  if (!level) {
+    if (feePct <= 0) level = 1;
+    else if (feePct < 2) level = 2;
+    else if (feePct < 3.5) level = 3;
+    else if (feePct < 8) level = 4;
+    else level = 5;
+  }
+  return { ...DIFF_TABLE[level], feePct, manual: !!DIFF_KEY_MAP[ov] };
+}
+
+function twoFaLevelFor(tier, hw, shift = 0) {
+  const baseIdx = tier === 1 ? (hw ? 4 : 3) : tier === 2 ? (hw ? 3 : 2) : (hw ? 1 : 0);
+  const idx = Math.max(0, Math.min(4, baseIdx + (Number(shift) || 0)));
+  return ['quick', 'easy', 'medium', 'hard', 'extreme'][idx];
+}
+
+function maxAttemptsFor(tier, victimHasHw2fa, diffLevel = 3) {
   const base = CONSOLE_DEFS[tier] ? CONSOLE_DEFS[tier].maxTries : 10;
   if (!Number.isFinite(base)) return Infinity;
-  if (!victimHasHw2fa) return base;
-  return Math.max(2, Math.floor(base * 0.7)); // Hardware 2FA cuts allowed attempts by 30%
+  const mult = (DIFF_TABLE[diffLevel] && DIFF_TABLE[diffLevel].triesMult) || 1.0;
+  let cap = Math.round(base * mult);
+  if (victimHasHw2fa) cap = Math.floor(cap * 0.7); // Hardware 2FA cuts allowed attempts by 30%
+  return Math.max(2, cap);
 }
 
 function maskUsernameHint(name) {
@@ -294,9 +338,26 @@ function triggerCourtOn(hk, reason, now) {
   };
 }
 
-function maybePassiveHeatTrace(hk, now) {
+function clearStaffArrestState(hk, now = Date.now()) {
+  const had = (hk.jail && Number(hk.jail.until) > now)
+    || !!(hk.court && hk.court.active)
+    || (Number(hk.wanted?.stars) || 0) > 0
+    || (Number(hk.wanted?.bounty) || 0) > 0
+    || (Number(hk.hotHeat) || 0) > 0
+    || hk.settings.untraceable === false;
+  if (!had) return false;
+  hk.jail = defaultHackData().jail;
+  hk.court = { ...defaultHackData().court, lastVerdict: hk.court?.lastVerdict || null };
+  hk.wanted = defaultHackData().wanted;
+  hk.hotHeat = 0;
+  hk.settings.untraceable = true;
+  return true;
+}
+
+function maybePassiveHeatTrace(hk, now, u = null) {
+  if (isStaffImmune(u)) return false;
   if (!hk.hotOrbs || hk.hotOrbs <= 0) return false;
-  const tiers = hk.tiers || [];
+  const tiers = effectiveTiersFor(u, hk);
   if (tiers.includes(3) && hk.settings.untraceable !== false) return false;
   const elapsedMin = Math.max(0, (now - (hk.hotAt || now)) / 60000);
   if (elapsedMin >= 8 || hk.hotHeat >= 100) {
@@ -412,15 +473,29 @@ function publicHackSummary(hk, u, now) {
     vpnUsed: !!a.vpnUsed,
     victimAutoFreeze: !!a.victimAutoFreeze,
   }));
+  const immune = isStaffImmune(u);
+  const jailView = (!immune && isJailed(hk, now, u)) ? {
+    active: true,
+    until: hk.jail.until,
+    days: hk.jail.days,
+    reason: hk.jail.reason,
+    msgsUsed: Number(hk.jail.msgsUsed) || 0,
+    msgsMax: Number(hk.jail.msgsMax) || JAIL_MSG_ALLOWANCE,
+    bailCost: Number(hk.jail.bailCost) || 0,
+    bailEligible: hk.jail.bailEligible !== false,
+    clicks: Number(hk.jail.clicks) || 0,
+  } : { active: false };
   return {
     tiers,
     discovered: !!hk.discovered || tiers.length > 0,
+    staffImmune: immune,
+    untraceableLocked: immune,
     settings: {
       tier1Tz: hk.settings.tier1Tz || 'UTC',
       tier2Hour: hk.settings.tier2Hour || 0,
       tier2Min: hk.settings.tier2Min || 0,
       tier2Tz: hk.settings.tier2Tz || 'UTC',
-      untraceable: hk.settings.untraceable !== false,
+      untraceable: immune ? true : hk.settings.untraceable !== false,
     },
     caps: {
       t1: { cap: t1.cap, used: t1.used, remaining: t1.remaining, nextRefreshAt: t1.nextRefreshAt, tz: t1.tz },
@@ -429,21 +504,11 @@ function publicHackSummary(hk, u, now) {
     },
     hotOrbs: hk.hotOrbs,
     hotAt: hk.hotAt,
-    hotHeat: Math.round(hk.hotHeat),
+    hotHeat: immune ? 0 : Math.round(hk.hotHeat),
     transferCdLeftMs,
-    court: hk.court?.active ? hk.court : { active: false, lastVerdict: hk.court?.lastVerdict || null },
-    jail: isJailed(hk, now) ? {
-      active: true,
-      until: hk.jail.until,
-      days: hk.jail.days,
-      reason: hk.jail.reason,
-      msgsUsed: Number(hk.jail.msgsUsed) || 0,
-      msgsMax: Number(hk.jail.msgsMax) || JAIL_MSG_ALLOWANCE,
-      bailCost: Number(hk.jail.bailCost) || 0,
-      bailEligible: hk.jail.bailEligible !== false,
-      clicks: Number(hk.jail.clicks) || 0,
-    } : { active: false },
-    wanted: {
+    court: (!immune && hk.court?.active) ? hk.court : { active: false, lastVerdict: hk.court?.lastVerdict || null },
+    jail: jailView,
+    wanted: immune ? { stars: 0, bounty: 0, reasons: [] } : {
       stars: Math.min(5, Math.max(0, Number(hk.wanted?.stars) || 0)),
       bounty: Math.max(0, Number(hk.wanted?.bounty) || 0),
       reasons: Array.isArray(hk.wanted?.reasons) ? hk.wanted.reasons.slice(0, 6) : [],
@@ -480,12 +545,15 @@ export async function hackRoute(env, b, deps) {
     const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
     const u = mine(prof, me);
     const hk = normHackData(hkDoc && hkDoc.data);
-    if (b.tz && !hk.settings.tier1TzManuallySet) hk.settings.tier1Tz = validTz(b.tz);
-    if (b.discover && !hk.discovered) {
-      hk.discovered = true;
-      await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]).catch(() => null);
+    let dirty = false;
+    if (b.tz && !hk.settings.tier1TzManuallySet) { hk.settings.tier1Tz = validTz(b.tz); }
+    if (b.discover && !hk.discovered) { hk.discovered = true; dirty = true; }
+    if (isStaffImmune(u)) {
+      if (clearStaffArrestState(hk, now)) dirty = true;
+    } else if (maybePassiveHeatTrace(hk, now, u)) {
+      dirty = true;
     }
-    if (maybePassiveHeatTrace(hk, now)) {
+    if (dirty) {
       await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]).catch(() => null);
     }
     return { ok: true, ...publicHackSummary(hk, u, now) };
@@ -499,7 +567,7 @@ export async function hackRoute(env, b, deps) {
       const [prof, hkDoc, eggDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name), `eggs/${me.name}`]);
       const u = mine(prof, me);
       const hk = normHackData(hkDoc && hkDoc.data);
-      assertNotJailed(hk, fail, 'buy Hacker Consoles', now);
+      assertNotJailed(hk, fail, 'buy Hacker Consoles', now, u);
       const eff = effectiveTiersFor(u, hk);
       if (eff.includes(tier)) fail(409, `You already own ${def.name}.`);
       const foundList = eggDoc && Array.isArray(eggDoc.data.found) ? eggDoc.data.found : [];
@@ -541,7 +609,10 @@ export async function hackRoute(env, b, deps) {
         if (b.tier2Min != null) hk.settings.tier2Min = Math.max(0, Math.min(59, Math.floor(Number(b.tier2Min) || 0)));
         if (b.tier2Tz) hk.settings.tier2Tz = validTz(b.tier2Tz);
       }
-      if (eff.includes(3) && typeof b.untraceable === 'boolean') {
+      if (isStaffImmune(u)) {
+        if (b.untraceable === false) fail(403, 'Owner & Co-Owner cannot turn off Untraceable Mode (enable /sfmode first).');
+        hk.settings.untraceable = true;
+      } else if (eff.includes(3) && typeof b.untraceable === 'boolean') {
         hk.settings.untraceable = b.untraceable;
       }
       const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
@@ -554,40 +625,47 @@ export async function hackRoute(env, b, deps) {
     const target = String(b.target || '').trim();
     if (!target || target === me.name) fail(400, 'Enter a valid target username (not yourself).');
     const tier = Math.max(1, Math.min(3, Math.floor(Number(b.tier) || 1)));
-    const [prof, myHkDoc, tProf, tWalDoc, tHkDoc, bs] = await fsGetMany(env, [
-      `users/${me.name}`, hackUserPath(me.name), `users/${target}`, walletPath(target), hackUserPath(target), 'referralCodes/bank_custom_brands',
+    const [prof, myHkDoc, tProf, tWalDoc, tHkDoc, brandsState] = await Promise.all([
+      ...await fsGetMany(env, [
+        `users/${me.name}`, hackUserPath(me.name), `users/${target}`, walletPath(target), hackUserPath(target),
+      ]),
+      loadBankBrands(env),
     ]);
     const u = mine(prof, me);
     const myHk = normHackData(myHkDoc && myHkDoc.data);
-    assertNotJailed(myHk, fail, 'scan targets', now);
+    assertNotJailed(myHk, fail, 'scan targets', now, u);
     if (!effectiveTiersFor(u, myHk).includes(tier)) fail(403, `Unlock Console Tier ${tier} first.`);
     if (!tProf || tProf.data.terminated === true) fail(404, 'Target account not found.');
     const tu = tProf.data;
-    if (tu.owner === true || tu.coowner === true) {
+    if (isStaffImmune(tu)) {
       return { ok: true, target, unhackable: true, reason: 'Owner & Co-Owner cards are protected and cannot be hacked.', cards: [] };
     }
     const tHk = normHackData(tHkDoc && tHkDoc.data);
     const tWal = tWalDoc && tWalDoc.data ? tWalDoc.data : { cardIds: [] };
     const cardIds = [...new Set((tWal.cardIds || []).filter(Boolean))];
     const cDocs = cardIds.length ? await fsGetMany(env, cardIds.map(cardPath)) : [];
-    const brandsMap = { ...BANK_BRANDS, ...((bs && bs.data && bs.data.brands) || {}) };
 
     const realCards = [];
     for (const d of cDocs) {
       if (!d || !d.data || d.data.owner !== target) continue;
       const c = d.data;
       if (c.type !== 'debit' && c.type !== 'credit') continue; // only debit and credit cards
+      const bDef = brandDefOf(c.brand, brandsState);
+      const diff = cardHackDifficulty(bDef);
       const lo = myHk.cardLockouts[c.id] || {};
       const lockedPermanent = !!lo.permanent;
       const lockedUntil = Number(lo.lockedUntil) > now ? Number(lo.lockedUntil) : 0;
-      const maxA = maxAttemptsFor(tier, tHk.protections.hw2fa);
+      const maxA = maxAttemptsFor(tier, tHk.protections.hw2fa, diff.level);
       const triesUsed = (lockedUntil > now || lockedPermanent) ? 0 : Math.max(0, Number(lo.triesUsed) || 0);
-      const bName = (brandsMap[c.brand] && brandsMap[c.brand].name) || 'Frixion Bank';
+      const bName = bDef.name || 'Frixion Bank';
       const frozen = Number(c.frozenUntil) > now;
       realCards.push({
         id: c.id,
         maskedPan: `${String(c.number || c.id).slice(0, 4)} •••• •••• ${String(c.number || c.id).slice(-4)}`,
         brandName: bName,
+        feePct: diff.feePct,
+        hackDifficulty: diff.label,
+        hackDiffLevel: diff.level,
         type: c.type,
         isMain: !!c.isMain,
         hasHw2fa: !!tHk.protections.hw2fa,
@@ -603,17 +681,21 @@ export async function hackRoute(env, b, deps) {
     if (tHk.protections.honeypots > 0 && realCards.length > 0) {
       const hpId = `hp_${target}`;
       const loHp = myHk.cardLockouts[hpId] || {};
+      const hpMaxA = maxAttemptsFor(tier, tHk.protections.hw2fa, realCards[0].hackDiffLevel || 3);
       cards.push({
         id: hpId,
         maskedPan: `${(realCards[0].maskedPan || '4532').slice(0, 4)} •••• •••• ${(7000 + (target.length * 137) % 2999)}`,
         brandName: realCards[0].brandName || 'Frixion Bank',
+        feePct: realCards[0].feePct || 1,
+        hackDifficulty: realCards[0].hackDifficulty || 'Standard',
+        hackDiffLevel: realCards[0].hackDiffLevel || 3,
         type: 'debit',
         isMain: false,
         hasHw2fa: !!tHk.protections.hw2fa,
         frozen: false,
         lockedPermanent: !!loHp.permanent,
         lockedUntil: Number(loHp.lockedUntil) > now ? Number(loHp.lockedUntil) : 0,
-        maxAttempts: Number.isFinite(maxAttemptsFor(tier, tHk.protections.hw2fa)) ? maxAttemptsFor(tier, tHk.protections.hw2fa) : null,
+        maxAttempts: Number.isFinite(hpMaxA) ? hpMaxA : null,
         triesLeft: null,
       });
     }
@@ -626,16 +708,17 @@ export async function hackRoute(env, b, deps) {
     const cardId = String(b.cardId || '').trim();
     const tier = Math.max(1, Math.min(3, Math.floor(Number(b.tier) || 1)));
     const isHoneypot = cardId === `hp_${target}`;
+    const brandsState = await loadBankBrands(env);
     for (let i = 0; i < 4; i++) {
       const [prof, myHkDoc, tProf, tHkDoc, cDoc] = await fsGetMany(env, [
         `users/${me.name}`, hackUserPath(me.name), `users/${target}`, hackUserPath(target), isHoneypot ? hackUserPath(target) : cardPath(cardId),
       ]);
       const u = mine(prof, me);
       const myHk = normHackData(myHkDoc && myHkDoc.data);
-      assertNotJailed(myHk, fail, 'hack cards', now);
+      assertNotJailed(myHk, fail, 'hack cards', now, u);
       if (!effectiveTiersFor(u, myHk).includes(tier)) fail(403, `Console Tier ${tier} required.`);
       if (!tProf || tProf.data.terminated === true) fail(404, 'Target account not found.');
-      if (tProf.data.owner === true || tProf.data.coowner === true) fail(403, 'Owner & Co-Owner cards cannot be hacked.');
+      if (isStaffImmune(tProf.data)) fail(403, 'Owner & Co-Owner cards cannot be hacked.');
       const tHk = normHackData(tHkDoc && tHkDoc.data);
 
       if (isHoneypot) {
@@ -655,10 +738,12 @@ export async function hackRoute(env, b, deps) {
         fail(429, `${CONSOLE_DEFS[tier].name} cap reached. Wait for refresh.`);
       }
 
+      const bDef = isHoneypot ? BANK_BRANDS.frixion_bank : brandDefOf(cDoc.data.brand, brandsState);
+      const diff = cardHackDifficulty(bDef);
       const hw = !!tHk.protections.hw2fa;
-      // 2FA challenge level: Tier 3 skips unless victim owns Hardware 2FA Key
-      const require2fa = tier < 3 || hw;
-      const twoFaLevel = tier === 1 ? (hw ? 'extreme' : 'hard') : tier === 2 ? (hw ? 'hard' : 'medium') : 'quick';
+      // 2FA challenge level: Tier 3 skips unless victim owns Hardware 2FA Key or card is Fortress security
+      const require2fa = tier < 3 || hw || diff.level >= 5;
+      const twoFaLevel = twoFaLevelFor(tier, hw, diff.twoFaShift);
       const requireCrack = tier < 3; // Lower tiers do extra hard work before obtaining PAN & CVV
 
       const capWords = ['FRX-ORB', 'CVV-99', 'NOOB-7', 'ZERO-0', 'VOID-8', 'HACK-4', 'BANK-6'];
@@ -673,6 +758,7 @@ export async function hackRoute(env, b, deps) {
       myHk.sessions[sessionId] = {
         id: sessionId, target, cardId, isHoneypot, tier,
         require2fa, twoFaLevel, requireCrack,
+        diffLevel: diff.level, diffLabel: diff.label, heatOnFail: diff.heatOnFail, crackSteps: diff.crackSteps,
         captchaPrompt: `Compute FBI Checksum: ${capA} + ${capB} + tag "${captchaCode.split('-')[0]}" -> format ${captchaCode.split('-')[0]}-${captchaCode.split('-')[1]}-<sum>`,
         captchaAnswer: `${captchaCode.split('-')[0]}-${captchaCode.split('-')[1]}-${capA + capB}`,
         cracked: false, drained: false, createdAt: now, expiresAt: now + 600000,
@@ -688,6 +774,9 @@ export async function hackRoute(env, b, deps) {
           require2fa,
           twoFaLevel,
           requireCrack,
+          crackSteps: diff.crackSteps,
+          hackDifficulty: diff.label,
+          hackDiffLevel: diff.level,
           captchaQuestion: `FBI Gate: solve ${capA} + ${capB} and enter ${tag}-${mid}-<sum>`,
           captchaMath: { a: capA, b: capB, prefix: `${tag}-${mid}` },
         };
@@ -706,7 +795,7 @@ export async function hackRoute(env, b, deps) {
       ]);
       const u = mine(prof, me);
       const myHk = normHackData(myHkDoc && myHkDoc.data);
-      assertNotJailed(myHk, fail, 'submit hack attempt', now);
+      assertNotJailed(myHk, fail, 'submit hack attempt', now, u);
       const sess = myHk.sessions[sid];
       if (!sess || sess.expiresAt < now) fail(404, 'Hack session expired.');
 
@@ -715,47 +804,51 @@ export async function hackRoute(env, b, deps) {
       const tHk = normHackData(tHDoc && tHDoc.data);
       const [cDoc] = sess.isHoneypot ? [null] : await fsGetMany(env, [cardPath(sess.cardId)]);
 
-      const untraceable = sess.tier === 3 && myHk.settings.untraceable !== false;
+      const immune = isStaffImmune(u);
+      const eff = effectiveTiersFor(u, myHk);
+      const untraceable = immune || (sess.tier === 3 && eff.includes(3) && myHk.settings.untraceable !== false);
       const capOk = capIn === sess.captchaAnswer;
       const success = passed && capOk;
 
       if (!success) {
         const lo = myHk.cardLockouts[sess.cardId] || { strikes: 0, lockedUntil: 0, permanent: false, triesUsed: 0 };
-        const maxA = maxAttemptsFor(sess.tier, tHk.protections.hw2fa);
-        lo.triesUsed = (Number(lo.triesUsed) || 0) + 1;
+        const maxA = maxAttemptsFor(sess.tier, tHk.protections.hw2fa, sess.diffLevel || 3);
         let lockoutMsg = '';
-        if (Number.isFinite(maxA) && lo.triesUsed >= maxA) {
-          lo.triesUsed = 0;
-          lo.strikes = (Number(lo.strikes) || 0) + 1;
-          if (lo.strikes >= 3) {
-            lo.permanent = true;
-            lockoutMsg = 'FBI tracked max failed attempts: PERMANENTLY banned from hacking this card.';
-          } else if (lo.strikes === 2) {
-            lo.lockedUntil = now + SEVEN_DAYS_MS;
-            lockoutMsg = 'FBI tracked repeat max attempts: 7-day lockout on this card.';
-          } else {
-            lo.lockedUntil = now + DAY_MS;
-            lockoutMsg = 'FBI tracked max attempts: 24-hour lockout on this card.';
+        if (!immune) {
+          lo.triesUsed = (Number(lo.triesUsed) || 0) + 1;
+          if (Number.isFinite(maxA) && lo.triesUsed >= maxA) {
+            lo.triesUsed = 0;
+            lo.strikes = (Number(lo.strikes) || 0) + 1;
+            if (lo.strikes >= 3) {
+              lo.permanent = true;
+              lockoutMsg = 'FBI tracked max failed attempts: PERMANENTLY banned from hacking this card.';
+            } else if (lo.strikes === 2) {
+              lo.lockedUntil = now + SEVEN_DAYS_MS;
+              lockoutMsg = 'FBI tracked repeat max attempts: 7-day lockout on this card.';
+            } else {
+              lo.lockedUntil = now + DAY_MS;
+              lockoutMsg = 'FBI tracked max attempts: 24-hour lockout on this card.';
+            }
+            if (!untraceable) {
+              myHk.hotHeat = Math.min(100, myHk.hotHeat + 45);
+              myHk.wanted.stars = Math.min(5, Math.max(myHk.wanted.stars, 1) + 1);
+              myHk.wanted.bounty = Math.max(myHk.wanted.bounty, myHk.wanted.stars * 12000);
+            }
+          } else if (!untraceable) {
+            myHk.hotHeat = Math.min(100, myHk.hotHeat + (Number(sess.heatOnFail) || 12));
           }
-          if (!untraceable) {
-            myHk.hotHeat = Math.min(100, myHk.hotHeat + 45);
-            myHk.wanted.stars = Math.min(5, Math.max(myHk.wanted.stars, 1) + 1);
-            myHk.wanted.bounty = Math.max(myHk.wanted.bounty, myHk.wanted.stars * 12000);
-          }
-        } else if (!untraceable) {
-          myHk.hotHeat = Math.min(100, myHk.hotHeat + 12);
+          myHk.cardLockouts[sess.cardId] = lo;
         }
-        myHk.cardLockouts[sess.cardId] = lo;
         delete myHk.sessions[sid];
         const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), myHk, myHkDoc ? { updateTime: myHkDoc.updateTime } : { exists: false })]);
         if (done) {
           return {
             ok: false,
             error: lockoutMsg || (!capOk ? 'CAPTCHA verification failed.' : 'Security bypass failed.'),
-            triesLeft: Number.isFinite(maxA) ? Math.max(0, maxA - lo.triesUsed) : null,
-            lockedUntil: lo.lockedUntil || 0,
-            lockedPermanent: !!lo.permanent,
-            hotHeat: Math.round(myHk.hotHeat),
+            triesLeft: immune || !Number.isFinite(maxA) ? null : Math.max(0, maxA - lo.triesUsed),
+            lockedUntil: immune ? 0 : (lo.lockedUntil || 0),
+            lockedPermanent: immune ? false : !!lo.permanent,
+            hotHeat: immune ? 0 : Math.round(myHk.hotHeat),
           };
         }
         continue;
@@ -771,7 +864,7 @@ export async function hackRoute(env, b, deps) {
           victimAutoFreeze: false, attackerName: me.name,
         });
         tHk.hackAlerts = tHk.hackAlerts.slice(0, 20);
-        if (!untraceable) {
+        if (!immune && !untraceable) {
           myHk.wanted.stars = Math.min(5, (Number(myHk.wanted.stars) || 0) + 1);
           myHk.wanted.bounty = Math.max(myHk.wanted.bounty, myHk.wanted.stars * 15000);
           myHk.wanted.reasons = ['Triggered Honeypot Decoy Card', ...(myHk.wanted.reasons || [])].slice(0, 5);
@@ -831,14 +924,14 @@ export async function hackRoute(env, b, deps) {
       const [prof, myHkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
       const u = mine(prof, me);
       const myHk = normHackData(myHkDoc && myHkDoc.data);
-      assertNotJailed(myHk, fail, 'drain cards', now);
+      assertNotJailed(myHk, fail, 'drain cards', now, u);
       const sess = myHk.sessions[sid];
       if (!sess || !sess.cracked || sess.drained || sess.expiresAt < now) fail(404, 'Cracked hack session not found or already drained.');
 
       const [tProf, tHkDoc, cDoc] = await fsGetMany(env, [`users/${sess.target}`, hackUserPath(sess.target), cardPath(sess.cardId)]);
       if (!tProf || !cDoc || cDoc.data.owner !== sess.target) fail(404, 'Target card not found.');
       const tu = tProf.data;
-      if (tu.owner === true || tu.coowner === true) fail(403, 'Owner & Co-Owner cards cannot be hacked.');
+      if (isStaffImmune(tu)) fail(403, 'Owner & Co-Owner cards cannot be hacked.');
       const c = { ...cDoc.data };
       if (Number(c.frozenUntil) > now) fail(423, 'Card is frozen by Auto-Freeze Tripwire.');
 
@@ -905,7 +998,9 @@ export async function hackRoute(env, b, deps) {
       if (myHk.hotOrbs === 0) myHk.hotAt = now;
       myHk.hotOrbs += steals;
       myHk.stolenTotal += steals;
-      if (!(sess.tier === 3 && myHk.settings.untraceable !== false)) {
+      const eff = effectiveTiersFor(u, myHk);
+      const isUntraceable = isStaffImmune(u) || (sess.tier === 3 && eff.includes(3) && myHk.settings.untraceable !== false);
+      if (!isUntraceable) {
         myHk.hotHeat = Math.min(100, myHk.hotHeat + (steals >= 150000 ? 28 : 14));
         myHk.trail.unshift({
           id: 'tr_' + now.toString(36) + randInt(10, 99),
@@ -951,7 +1046,7 @@ export async function hackRoute(env, b, deps) {
       const [prof, myHkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
       const u = mine(prof, me);
       const myHk = normHackData(myHkDoc && myHkDoc.data);
-      assertNotJailed(myHk, fail, 'cash out stolen Orbs', now);
+      assertNotJailed(myHk, fail, 'cash out stolen Orbs', now, u);
       if (totalWant > myHk.hotOrbs) fail(402, `Only ${myHk.hotOrbs.toLocaleString()} stolen Orbs left in console.`);
       const eff = effectiveTiersFor(u, myHk);
       const noCd = eff.includes(2) || eff.includes(3);
@@ -966,7 +1061,7 @@ export async function hackRoute(env, b, deps) {
       }
 
       // Compute FBI trace chance: 1 account is high-risk (~45% + heat/stars), 5 accounts is much safer (~6%)
-      const isUntraceable = eff.includes(3) && myHk.settings.untraceable !== false;
+      const isUntraceable = isStaffImmune(u) || (eff.includes(3) && myHk.settings.untraceable !== false);
       if (!isUntraceable) {
         const splitRisk = splits.length === 1 ? 0.42 : splits.length === 2 ? 0.28 : splits.length === 3 ? 0.18 : splits.length === 4 ? 0.10 : 0.05;
         const starRisk = (Number(myHk.wanted.stars) || 0) * 0.10;
@@ -1022,6 +1117,18 @@ export async function hackRoute(env, b, deps) {
       const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
       const u = mine(prof, me);
       const hk = normHackData(hkDoc && hkDoc.data);
+      if (isStaffImmune(u)) {
+        clearStaffArrestState(hk, now);
+        const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
+        if (done) {
+          return {
+            ok: true,
+            verdict: { guilty: false, sentenceDays: 0, speech: 'Owner & Co-Owner are immune to FBI detention.' },
+            ...publicHackSummary(hk, u, now),
+          };
+        }
+        continue;
+      }
       if (!hk.court || !hk.court.active) fail(400, 'No active FBI court case.');
 
       const verdict = await runAiJudge(env, externalFetch, {
@@ -1155,12 +1262,14 @@ export async function hackRoute(env, b, deps) {
   if (action === 'profile_check') {
     const target = String(b.target || '').trim();
     if (!target) fail(400, 'Missing username.');
-    const [tHkDoc] = await fsGetMany(env, [hackUserPath(target)]);
+    const [prof, tProf, tHkDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`, hackUserPath(target)]);
+    const u = mine(prof, me);
+    const tu = tProf ? tProf.data : null;
     const tHk = normHackData(tHkDoc && tHkDoc.data);
     if (tHk.jail?.until && Number(tHk.jail.until) <= now) tHk.jail = defaultHackData().jail;
     const vis = tHk.profileVis;
     let blocked = false;
-    if (target !== me.name && vis.mode !== 'open') {
+    if (target !== me.name && !isRealOwnerEffective(u) && vis.mode !== 'open') {
       const rel = b.rel || {};
       const listed = (vis.users || []).includes(me.name);
       const matched = !!vis.presets?.all
@@ -1178,15 +1287,16 @@ export async function hackRoute(env, b, deps) {
         bypassEgg = true;
       }
     }
-    const stars = Math.min(5, Math.max(0, Number(tHk.wanted?.stars) || 0));
-    const bounty = Math.max(0, Number(tHk.wanted?.bounty) || (stars * 15000));
-    const jailed = isJailed(tHk, now);
+    const targetImmune = isStaffImmune(tu);
+    const stars = targetImmune ? 0 : Math.min(5, Math.max(0, Number(tHk.wanted?.stars) || 0));
+    const bounty = targetImmune ? 0 : Math.max(0, Number(tHk.wanted?.bounty) || 0);
+    const jailed = targetImmune ? false : isJailed(tHk, now, tu);
     return {
       ok: true,
       allowed: !blocked,
       bypassEgg,
-      wanted: stars > 0 ? { stars, bounty, reasons: tHk.wanted?.reasons || [] } : null,
-      canSnitch: target !== me.name && stars > 0,
+      wanted: (stars > 0 && bounty > 0) ? { stars, bounty, reasons: tHk.wanted?.reasons || [] } : null,
+      canSnitch: target !== me.name && !targetImmune && stars > 0 && bounty > 0 && !tHk.court?.active && !jailed,
       jailed: jailed ? { until: tHk.jail.until, bailCost: tHk.jail.bailCost, bailEligible: tHk.jail.bailEligible !== false } : null,
     };
   }
@@ -1218,16 +1328,20 @@ export async function hackRoute(env, b, deps) {
       const [prof, tProf, tHkDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`, hackUserPath(target)]);
       mine(prof, me);
       if (!tProf) fail(404, 'User not found.');
+      const tu = tProf.data;
+      if (isStaffImmune(tu)) fail(403, 'Owner & Co-Owner are immune to FBI warrants.');
       const tHk = normHackData(tHkDoc && tHkDoc.data);
+      if (tHk.court?.active || isJailed(tHk, now, tu)) fail(409, 'This user is already in FBI custody.');
       const stars = Math.min(5, Math.max(0, Number(tHk.wanted?.stars) || 0));
-      if (stars < 1) fail(400, 'That user has no active FBI warrant.');
-      const reward = Math.max(10000, Number(tHk.wanted?.bounty) || stars * 15000);
+      const bounty = Math.max(0, Number(tHk.wanted?.bounty) || 0);
+      if (stars < 1 || bounty < 1) fail(400, 'That user has no active FBI bounty.');
+      const reward = Math.min(100000, Math.max(10000, bounty));
       const dep = await prepareRecipientDeposit(env, me.name, prof, reward, {
         label: `FBI Bounty (@${target})`,
         recordHistory: true,
       });
       triggerCourtOn(tHk, `Snitched by @${me.name} on a ${stars}-Star FBI Warrant.`, now);
-      tHk.wanted.bounty = 0;
+      tHk.wanted = { stars: 0, bounty: 0, reasons: [], lastCrimeAt: now };
       const writes = [
         ...(dep.recipientMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(dep.recipientMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
         ...dep.extraWrites,
@@ -1375,7 +1489,13 @@ export async function hackRoute(env, b, deps) {
     const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
     const u = mine(prof, me);
     const hk = normHackData(hkDoc && hkDoc.data);
-    if (maybePassiveHeatTrace(hk, now)) {
+    let dirty = false;
+    if (isStaffImmune(u)) {
+      if (clearStaffArrestState(hk, now)) dirty = true;
+    } else if (maybePassiveHeatTrace(hk, now, u)) {
+      dirty = true;
+    }
+    if (dirty) {
       await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]).catch(() => null);
     }
     return { ok: true, ...publicHackSummary(hk, u, now) };

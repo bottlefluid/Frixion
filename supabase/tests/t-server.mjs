@@ -143,32 +143,32 @@ x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, sid
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
-check('the new eggs are known to the server (121 in all since v4.83)', x.ok && x.total === 121, x);
+check('the new eggs are known to the server (124 in all since v4.84)', x.ok && x.total === 124, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });
-check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 121, x);
+check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 124, x);
 const bhEggs = await Promise.all(['hawking', 'spaghetti', 'lostinspace'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 121) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
+check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 124) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
 const botEggs = await Promise.all(['autopilot', 'beepboop', 'arcadepro'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 121) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
+check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 124) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
 const oldSimon = await call('admin', 'egg', { token: nova, egg: 'simon15' });
 const newSimon = await call('admin', 'egg', { token: nova, egg: 'simon67' });
-check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 121, { oldSimon, newSimon });
+check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 124, { oldSimon, newSimon });
 const v474Eggs = await Promise.all(['liquiddash', 'pocketmaze', 'gdwave'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 121) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
+check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 124) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
 const v475Eggs = await Promise.all(['watchparty', 'screensaver', 'golive'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 121) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
+check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 124) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
 const v476Eggs = await Promise.all(['supernovae', 'coownerbot', 'cosmicwardrobe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 121) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
+check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 124) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
 const v477Eggs = await Promise.all(['centurion', 'savedforlater', 'passiton'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 121) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
+check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 124) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
 const v478Eggs = await Promise.all(['shoprush', 'cleandms', 'prismframe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 121) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
+check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 124) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
 const v479Eggs = await Promise.all(['lightspeed', 'timetravel', 'customping'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 121) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
+check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 124) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
 const v480Eggs = await Promise.all(['plastic', 'giftcard', 'bankrupt'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 121) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
+check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 124) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
 const v481Eggs = await Promise.all(['sapphirehi', 'sapphirelore', 'sapphirechats'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === 121) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
+check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === 124) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
 
 // v4.78: Great Shop Rush (4,200 deterministic items) server pricing + buy & buyAll
 x = await call('admin', 'buy', { token: nova, cat: 'themes', id: 'gsr_th_0001' });
@@ -811,7 +811,7 @@ const premAi0 = await call('admin', 'ai', { token: sumi, action: 'status' });
 const premPromptOver = await call('admin', 'ai', { token: sumi, action: 'send', prompt: 'p'.repeat(10001) });
 const premAi1 = await call('admin', 'ai', { token: sumi, action: 'send', model: 'sapphire-4-null', effort: 'max', prompt: `${'a'.repeat(9500)} [MOCK_TOKENS:6000]` });
 check('v4.81: Premium gets 10k char prompts, unlocks Sapphire 4 Null (5x -> 30,000 tokens) + Max effort',
-  premAi0.quota.limit === 100000 && premAi0.quota.tier === 'premium'
+  premAi0.quota.limit === 100000 && premAi0.quota.tier === 'plus' && premAi0.limits.tier === 'premium'
   && premAi0.limits.maxPromptChars === 10000 && premAi0.limits.maxChats === 25
   && premPromptOver.status === 400 && premPromptOver.code === 'AI_PROMPT_LIMIT'
   && premAi1.ok && premAi1.chat.model === 'sapphire-4-null' && premAi1.chat.effort === 'max'
@@ -1371,10 +1371,10 @@ check('Payment routing (Casino referral earnings): referral cut lands in referre
 
 section('v4.82: Card Taxes, Custom Card Brands, GubbyCoin (Gubbys) & New Eggs');
 
-// 1. v4.82 Easter Eggs (venioneye, gubbyminer, taxseason) -> total 121
+// 1. v4.82 Easter Eggs (venioneye, gubbyminer, taxseason) -> total 124
 const v482Eggs = await Promise.all(['venioneye', 'gubbyminer', 'taxseason'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.82: Venion Eye, Gubby Miner and Tax Season pay their tiers (100, 100, 250) out of 121 eggs',
-  v482Eggs.every(r => r.ok && r.total === 121) && v482Eggs.map(r => r.orbs).join() === '100,100,250', v482Eggs);
+check('v4.82: Venion Eye, Gubby Miner and Tax Season pay their tiers (100, 100, 250) out of 124 eggs',
+  v482Eggs.every(r => r.ok && r.total === 124) && v482Eggs.map(r => r.orbs).join() === '100,100,250', v482Eggs);
 
 // 2. Card purchase taxes + Custom Bank Card Brands (Co-Owner + Owner)
 const airTokV482 = await tokenOf('Air');
@@ -1632,10 +1632,10 @@ if (hpCard) {
 const t3VsHw = await hackCall(testerTokV482, 'hack_start', { tier: 3, target: 'Nova', cardId: novaBigCard.id });
 const t2VsHw = await hackCall(airTokV482, 'hack_start', { tier: 2, target: 'Nova', cardId: novaBigCard.id });
 const triesCap = realBigScan ? (realBigScan.maxTries ?? realBigScan.triesLeft) : 999;
-check('v4.83: Honeypot triggers trap (+0 Orbs, +1 Wanted Star) and HW 2FA forces Tier 3 2FA & cuts T2 tries 30% (25 -> 18)',
+check('v4.83: Honeypot triggers trap (+0 Orbs, +1 Wanted Star) and HW 2FA forces Tier 3 2FA & cuts T2 tries 30% (30 -> 21 on 1% Easy card)',
   !!hpTrapRes && hpTrapRes.honeypot === true && (hpTrapRes.stars >= 1)
   && t3VsHw.ok && t3VsHw.require2fa === true
-  && !!realBigScan && triesCap <= 18,
+  && !!realBigScan && triesCap === 21,
   { hpTrapRes, t3VsHw, realBigScan, t2VsHw });
 
 // 5. Card Lockout escalation: 24h -> 7d -> permanent (new session per failed attempt)
@@ -1701,7 +1701,8 @@ check('v4.83: Fraud Insurance Plus+ waives card replacement fee and issues unfro
 
 // 7. Tier 2 Clock Config + Laundering across Splits + Tier 1 5m Cooldown
 const t2Cfg = await hackCall(airTokV482, 'console_settings', { tier: 2, tier2Hour: 14, tier2Min: 30, tier2Tz: 'America/New_York' });
-const t3Cfg = await hackCall(sumiTokV482, 'console_settings', { tier: 3, untraceable: false });
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Nova', updatePaths: [[['tiers'], [1, 2, 3]]] }] });
+const t3Cfg = await hackCall(nova, 'console_settings', { tier: 3, untraceable: false });
 const sixSplits = Array.from({ length: 6 }, () => ({ to: 'Air', amount: 50000 }));
 const sixDeny = await hackCall(airTokV482, 'hack_cashout', { splits: sixSplits });
 const goodLaunder = await hackCall(airTokV482, 'hack_cashout', {
@@ -1716,7 +1717,7 @@ check('v4.83: Console settings save (tier2Hour/Min/Tz & untraceable), cashout re
 // 8. Profile Visibility, Snitch, AI Court, Real-Day Solitary Jail, DM Quota, 1000+1 Escape & Peer Bail
 const visSave = await hackCall(nova, 'profile_vis_save', { mode: 'whitelist', presets: { friends: false, dms: false, servers: false, all: false }, users: ['Sumi'] });
 const visAllowSumi = await hackCall(sumiTokV482, 'profile_check', { target: 'Nova', rel: { isFriend: false, hasDm: false, sharedServer: false } });
-const visBlockTester = await hackCall(testerTokV482, 'profile_check', { target: 'Nova', rel: { isFriend: false, hasDm: false, sharedServer: false } });
+const visBlockAir = await hackCall(airTokV482, 'profile_check', { target: 'Nova', rel: { isFriend: false, hasDm: false, sharedServer: false } });
 await hackCall(nova, 'profile_vis_save', { mode: 'open', presets: {}, users: [] });
 
 // Ensure Air has >= 1 Wanted Star before Snitch test, then Snitch -> AI Judge Court -> Jail -> Blocks Earn/BankCreate -> DM quota -> 1000+1 Escape
@@ -1733,14 +1734,14 @@ let click500b = null;
 for (let i = 0; i < 10; i++) click500b = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
 const escapeRes = await hackCall(airTokV482, 'jail_escape', {});
 
-// Peer bail test on Sumi
+// Peer bail test on Air (non-immune user)
 await rpc('fx_commit', { writes: [
-  { path: 'referralCodes/hack_user_Sumi', updatePaths: [[['jail'], { active: true, startedAt: Date.now(), until: Date.now() + 86400000, days: 1, bailCost: 5000, bailEligible: true, msgsUsed: 0, msgsMax: 15, clicks: 0, stolenOrbs: 50000, reason: 'Test' }]] },
+  { path: 'referralCodes/hack_user_Air', updatePaths: [[['jail'], { active: true, startedAt: Date.now(), until: Date.now() + 86400000, days: 1, bailCost: 5000, bailEligible: true, msgsUsed: 0, msgsMax: 15, clicks: 0, stolenOrbs: 50000, reason: 'Test' }]] },
 ] });
-const peerBailRes = await hackCall(testerTokV482, 'jail_pay_bail', { target: 'Sumi' });
-const sumiAfterBail = await hackCall(sumiTokV482, 'status');
+const peerBailRes = await hackCall(testerTokV482, 'jail_pay_bail', { target: 'Air' });
+const airAfterBail = await hackCall(airTokV482, 'status');
 check('v4.83: Whitelist visibility, Snitch -> AI Court -> Solitary Jail (blocks Bank/Earn), DM quota, 1000+1 Barred Window escape & Peer Bail',
-  visSave.ok && visAllowSumi.allowed === true && visBlockTester.allowed === false
+  visSave.ok && visAllowSumi.allowed === true && visBlockAir.allowed === false
   && snitchRes.ok && snitchRes.reward > 0
   && courtVerdict.ok && courtVerdict.verdict?.guilty === true && (courtVerdict.jail?.days >= 1)
   && jailBankBlock.status === 403 && jailEarnBlock.status === 403
@@ -1748,13 +1749,251 @@ check('v4.83: Whitelist visibility, Snitch -> AI Court -> Solitary Jail (blocks 
   && click500a.clicks === 500 && earlyEscapeDeny.status === 400
   && click500b.clicks === 1000 && click500b.readyToBreak === true
   && escapeRes.ok && escapeRes.egg === 'jailbreak' && (escapeRes.wanted?.stars >= 1)
-  && peerBailRes.ok && sumiAfterBail.jail?.active !== true,
-  { visAllowSumi, visBlockTester, snitchRes, courtVerdict, jailBankBlock, jailEarnBlock, jailDmTick, click500a, earlyEscapeDeny, click500b, escapeRes, peerBailRes, sumiAfterBail });
+  && peerBailRes.ok && airAfterBail.jail?.active !== true,
+  { visAllowSumi, visBlockAir, snitchRes, courtVerdict, jailBankBlock, jailEarnBlock, jailDmTick, click500a, earlyEscapeDeny, click500b, escapeRes, peerBailRes, airAfterBail });
 
-// 9. Verify all 4 new v4.83 Easter Eggs -> 121 total
+// 9. Verify all 4 new v4.83 Easter Eggs -> 124 total
 await put('eggs/Nova', { found: [] });
 const v483Eggs = await Promise.all(['blackmarket', 'jailbreak', 'peekaboo', 'vpntrace'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.83: all 4 new Easter Eggs pay their tiers (100, 500, 1000, 250) out of 121 total',
-  v483Eggs.every(r => r.ok && r.total === 121) && v483Eggs.map(r => r.orbs).join() === '100,500,1000,250', v483Eggs);
+check('v4.83: all 4 new Easter Eggs pay their tiers (100, 500, 1000, 250) out of 124 total',
+  v483Eggs.every(r => r.ok && r.total === 124) && v483Eggs.map(r => r.orbs).join() === '100,500,1000,250', v483Eggs);
+
+section('v4.84: GubbyCoin Main Card Auto-Deposit, Subscriptions, Full Card Editing, /purge, Owner Obtain & Badges');
+
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Air', updatePaths: [[['jail'], null]] },
+  { path: 'referralCodes/hack_user_Sumi', updatePaths: [[['jail'], null]] },
+  { path: 'referralCodes/gubby_global', set: { capUnits: '90000000000000000000000', minedUnits: '0', offCapMintedUnits: '0', updatedAt: Date.now() } },
+] });
+
+// 1. GubbyCoin Auto-to-Main-Card: legacy balance folds into Main Card + mining/giving update Main Card directly
+const airBankPre84 = await bankCall(airTokV482, 'summary');
+const airMain84 = airBankPre84.cards.find(c => c.isMain);
+const sumiBankPre84 = await bankCall(sumiTokV482, 'summary');
+const sumiMain84 = sumiBankPre84.cards.find(c => c.isMain);
+await rpc('fx_commit', { writes: [
+  { path: `referralCodes/bank_card_${airMain84.id}`, updatePaths: [[['gubbyUnits'], '0']] },
+  { path: `referralCodes/bank_card_${sumiMain84.id}`, updatePaths: [[['gubbyUnits'], '0']] },
+  { path: 'referralCodes/gubby_user_Air', set: { balanceUnits: '5000000000000000', totalMinedUnits: '0', lastMineAt: 0, history: [] } },
+  { path: 'referralCodes/gubby_user_Sumi', set: { balanceUnits: '0', totalMinedUnits: '0', lastMineAt: 0, history: [] } },
+] });
+const airFoldSum = await bankCall(airTokV482, 'gubby_summary');
+const airCardsFold = await bankCall(airTokV482, 'summary');
+const airMainFolded = airCardsFold.cards.find(c => c.id === airMain84.id);
+const airMineDirect = await bankCall(airTokV482, 'gubby_mine', { seconds: 2 });
+const airCardsMined = await bankCall(airTokV482, 'summary');
+const airMainAfterMine = airCardsMined.cards.find(c => c.id === airMain84.id);
+const airGiftToSumi = await bankCall(airTokV482, 'gubby_give', { to: 'Sumi', amount: '0.1' });
+const sumiCardsAfterGift = await bankCall(sumiTokV482, 'summary');
+const sumiMainAfterGift = sumiCardsAfterGift.cards.find(c => c.id === sumiMain84.id);
+check('v4.84: GubbyCoin folds legacy wallet & deposits mined/gifted Gubbys directly onto Main Card',
+  airFoldSum.ok && airMainFolded?.gubbyUnits === '5000000000000000'
+  && airMineDirect.ok && airMineDirect.grantedUnits === '612226'
+  && BigInt(airMainAfterMine?.gubbyUnits || 0) === 5000000000612226n
+  && airGiftToSumi.ok && BigInt(sumiMainAfterGift?.gubbyUnits || 0) === 1000000000000000n,
+  { airFoldSum, airMainFolded, airMineDirect, airMainAfterMine, airGiftToSumi, sumiMainAfterGift });
+
+// 2. Subscriptions: wipes legacy premiumUntil, buys Go/Plus without stacking, honors /earn cap, cancels & auto-renews
+await rpc('fx_commit', { writes: [
+  { path: 'users/Air', updatePaths: [
+    [['coowner'], false],
+    [['owner'], false],
+    [['premiumUntil'], Date.now() + 30 * 86400000],
+    [['subPlan'], null],
+    [['subUntil'], null],
+    [['subAutoRenew'], false],
+    [['subMigrated'], null],
+    [['orbs'], 5000],
+  ] },
+  { path: 'orbDays/Air', set: { day: '2000-01-01', got: 0 } },
+] });
+const subWipe = await bankCall(airTokV482, 'sub_status');
+const airAfterWipe = await doc('users/Air');
+const subGo = await bankCall(airTokV482, 'sub_subscribe', { plan: 'go' });
+const subGoStackDeny = await bankCall(airTokV482, 'sub_subscribe', { plan: 'go' });
+const goEarnOk = await call('admin', 'earn', { token: airTokV482, n: 50000 });
+const goEarnOver = await call('admin', 'earn', { token: airTokV482, n: 100 });
+const subPlus = await bankCall(airTokV482, 'sub_subscribe', { plan: 'plus' });
+const subCancelRes = await bankCall(airTokV482, 'sub_cancel');
+const airAfterPlus = await doc('users/Air');
+// Test auto-renew when subUntil expired + subAutoRenew: true
+await rpc('fx_commit', { writes: [
+  { path: 'users/Air', updatePaths: [
+    [['subPlan'], 'go'],
+    [['subUntil'], Date.now() - 5000],
+    [['subAutoRenew'], true],
+    [['subMigrated'], true],
+  ] },
+] });
+const preRenewUnits = BigInt((await bankCall(airTokV482, 'gubby_summary')).balanceUnits);
+const autoRenewRes = await bankCall(airTokV482, 'sub_status');
+check('v4.84: Subscriptions wipe legacy Premium, block stacking (409), enforce Go/Plus perks & auto-renew cleanly',
+  subWipe.ok && subWipe.legacyCleared === true && airAfterWipe.subMigrated === true && airAfterWipe.premiumUntil == null
+  && Array.isArray(subWipe.plans) && subWipe.plans.length === 5
+  && subGo.ok && subGo.subPlan === 'go' && subGo.subAutoRenew === true
+  && subGoStackDeny.status === 409
+  && goEarnOk.added === 50000 && goEarnOver.added === 0 && goEarnOver.cap === 50000
+  && subPlus.ok && subPlus.subPlan === 'plus' && Number(airAfterPlus.premiumUntil) > Date.now()
+  && subCancelRes.ok && subCancelRes.subAutoRenew === false
+  && autoRenewRes.ok && autoRenewRes.autoRenewed === true && autoRenewRes.subPlan === 'go'
+  && BigInt(autoRenewRes.mainCardGubbyUnits) === preRenewUnits - 3800000000n,
+  { subWipe, subGo, subGoStackDeny, goEarnOk, goEarnOver, subPlus, subCancelRes, autoRenewRes });
+
+// 3. Premade card full editing (Equinox) + Image + Color + Brand Icon + Hack Difficulty + Tax Scaling + Reset
+const eqEdit = await bankCall(testerTokV482, 'brand_save', {
+  id: 'equinox',
+  name: 'Equinox Ultra',
+  tagline: 'CUSTOM BUILTIN',
+  network: 'FRX ULTRA',
+  bgType: 'image',
+  bgImage: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
+  bgColor: '#123456',
+  textColor: '#ffffff',
+  iconUrl: 'https://res.cloudinary.com/demo/image/upload/icon.png',
+  feePct: 12,
+  createFeePct: 0,
+  createFeeFlat: 0,
+  hackDifficulty: 'fortress',
+});
+const eqListed = (eqEdit.brands || []).find(b => b.id === 'equinox');
+const eqCardNew = await bankCall(airTokV482, 'create', { type: 'debit', brand: 'equinox' });
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Tester', set: { ...freshHackDoc, tiers: ['t1', 't2', 't3'], caps: {}, settings: { untraceable: false } } },
+] });
+const scanEqFortress = await hackCall(testerTokV482, 'scan_target', { tier: 3, target: 'Air' });
+const eqScanCard = (scanEqFortress.cards || []).find(c => c.id === eqCardNew.card?.id);
+// Higher tax with auto difficulty raises security level vs low tax
+const goonityLowTax = await bankCall(testerTokV482, 'brand_save', { id: 'bank_of_goonity', feePct: 0, hackDifficulty: 'auto' });
+const goonityHighTax = await bankCall(testerTokV482, 'brand_save', { id: 'bank_of_goonity', feePct: 22, hackDifficulty: 'auto' });
+const lowDiff = goonityLowTax.brands?.find(b => b.id === 'bank_of_goonity')?.hackDiffLevel;
+const highDiff = goonityHighTax.brands?.find(b => b.id === 'bank_of_goonity')?.hackDiffLevel;
+const eqReset = await bankCall(testerTokV482, 'brand_save', { id: 'equinox', resetBuiltin: true });
+const eqResetDef = (eqReset.brands || []).find(b => b.id === 'equinox');
+check('v4.84: built-in Equinox supports full editing (name, image+color, icon, hackDifficulty=Fortress), tax->difficulty scaling, and Reset to Default',
+  eqEdit.ok && eqListed?.name === 'Equinox Ultra' && eqListed?.bgType === 'image' && eqListed?.bgColor === '#123456'
+  && eqListed?.iconUrl === 'https://res.cloudinary.com/demo/image/upload/icon.png' && eqListed?.hackDiffLevel === 5
+  && eqCardNew.ok && eqScanCard && eqScanCard.hackDiffLevel === 5 && eqScanCard.hackDifficulty === 'Fortress'
+  && highDiff > lowDiff
+  && eqReset.ok && eqResetDef?.name === 'Equinox' && !eqResetDef?.iconUrl && (!eqResetDef?.bgType || eqResetDef?.bgType === 'default'),
+  { eqListed, eqCardNew, eqScanCard, lowDiff, highDiff, eqResetDef });
+
+// 4. Server-side /purge endpoint (auth, partial count, full clear)
+await rpc('fx_commit', { writes: [
+  { path: 'users/Air', updatePaths: [[['purgePerm'], null]] },
+  { path: 'users/Sumi', updatePaths: [[['purgePerm'], true]] },
+  { path: 'dms/dm_Air_Sumi', set: { participants: ['Air', 'Sumi'], autoDelete: true } },
+  ...Array.from({ length: 6 }, (_, i) => ({
+    path: `dms/dm_Air_Sumi/messages/msg_${i}`,
+    set: { text: `purge item ${i}`, uid: 'Sumi', username: 'Sumi', createdAt: Date.now() + i * 10 },
+  })),
+] });
+const purgeDeny = await call('admin', 'purge', { token: airTokV482, collPath: 'dms/dm_Air_Sumi/messages' });
+const purgePart = await call('admin', 'purge', { token: sumiTokV482, collPath: 'dms/dm_Air_Sumi/messages', count: 2 });
+const purgeAll = await call('admin', 'purge', { token: sumiTokV482, collPath: 'dms/dm_Air_Sumi/messages' });
+const purgeRem = await rpc('fx_query', { coll: 'dms/dm_Air_Sumi/messages', filters: [], orders: [], lim: 20, last: false });
+check('v4.84: POST /api/admin/purge requires purgePerm/owner (403) and deletes counted or all messages completely',
+  purgeDeny.status === 403 && purgePart.ok && purgePart.deleted === 2
+  && purgeAll.ok && purgeAll.deleted === 4 && purgeAll.hasMore === false && Array.isArray(purgeRem) && purgeRem.length === 0,
+  { purgeDeny, purgePart, purgeAll, purgeRemCount: purgeRem?.length });
+
+// 5. Direct Easter Egg ownerGrant (Owner allowed even skipping riddles; non-Owner 403) + 3 new eggs (124 total)
+await put('eggs/Sumi', { found: [] });
+await put('eggs/Tester', { found: [] });
+await put('eggs/Air', { found: [] });
+const nonOwnerGrantDeny = await call('admin', 'egg', { token: sumiTokV482, egg: 'riddle1', ownerGrant: true });
+const ownerGrantSkip = await call('admin', 'egg', { token: testerTokV482, egg: 'riddle2', ownerGrant: true });
+const v484Eggs = await Promise.all(['rootaccess', 'gubbygift', 'speeddemon'].map(egg => call('admin', 'egg', { token: airTokV482, egg })));
+check('v4.84: Owner OBTAIN direct grant works (403 for non-Owner) and 3 new eggs pay 100, 250, 250 out of 124',
+  nonOwnerGrantDeny.status === 403
+  && ownerGrantSkip.ok && ownerGrantSkip.found?.includes('riddle2')
+  && v484Eggs.every(r => r.ok && r.total === 124) && v484Eggs.map(r => r.orbs).join() === '100,250,250',
+  { nonOwnerGrantDeny, ownerGrantSkip, v484Eggs });
+
+// 6. #121 Shop Badges non-auto-equip
+await rpc('fx_commit', { writes: [
+  { path: 'users/Nova', updatePaths: [[['ownedBadges'], ['oldbadge']], [['equippedBadges'], null]] },
+] });
+await put('shopPrices/builtin', { p: { themes: { midnight_test: 100 }, badges: { v484_badge_test: 150 } } });
+const buyBadgeRes = await call('admin', 'buy', { token: nova, cat: 'badges', id: 'v484_badge_test' });
+const novaAfterBadge = await doc('users/Nova');
+check('v4.84 (#121): buying a Shop Badge does not auto-equip it and preserves existing equippedBadges',
+  buyBadgeRes.ok && novaAfterBadge.ownedBadges?.includes('v484_badge_test')
+  && Array.isArray(novaAfterBadge.equippedBadges)
+  && novaAfterBadge.equippedBadges.includes('oldbadge')
+  && !novaAfterBadge.equippedBadges.includes('v484_badge_test'),
+  { buyBadgeRes, ownedBadges: novaAfterBadge.ownedBadges, equippedBadges: novaAfterBadge.equippedBadges });
+
+// 7. #123 Rat Out to FBI infinite Orbs glitch fixed: single atomic bounty payout, stars/bounty cleared
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Air', set: { ...freshHackDoc, wanted: { stars: 5, bounty: 75000, reasons: ['Heist'], lastCrimeAt: Date.now() }, court: null, jail: null } },
+] });
+const snitchOnce = await hackCall(nova, 'snitch', { target: 'Air' });
+const snitchTwice = await hackCall(nova, 'snitch', { target: 'Air' });
+const airCheckPostSnitch = await hackCall(nova, 'profile_check', { target: 'Air', rel: {} });
+const airHackDocPost = await doc('referralCodes/hack_user_Air');
+check('v4.84 (#123): Rat Out pays bounty once (75,000), clears wanted stars/bounty atomically & blocks repeat snitch',
+  snitchOnce.ok && snitchOnce.reward === 75000
+  && snitchTwice.status === 409
+  && airCheckPostSnitch.canSnitch === false
+  && Number(airHackDocPost?.wanted?.stars || 0) === 0
+  && Number(airHackDocPost?.wanted?.bounty || 0) === 0,
+  { snitchOnce, snitchTwice, airCheckPostSnitch, wanted: airHackDocPost?.wanted });
+
+// 8. Owner & Co-Owner immunity, locked Untraceable, auto-clear 7-day arrest, and /sfmode removes immunity
+const ownerUntraceLock = await hackCall(testerTokV482, 'console_settings', { untraceable: false });
+const coUntraceLock = await hackCall(sumiTokV482, 'console_settings', { untraceable: false });
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Tester', set: { ...freshHackDoc, tiers: [1, 2, 3], settings: { ...freshHackDoc.settings, untraceable: false }, hotOrbs: 50000, hotHeat: 99, wanted: { stars: 5, bounty: 75000, reasons: ['Old'] }, jail: { until: Date.now() + 7 * 86400000, startedAt: Date.now(), days: 7, bailCost: 99999, bailEligible: false, msgsUsed: 0, msgsMax: 15, clicks: 0 } } },
+  { path: 'referralCodes/hack_user_Sumi', set: { ...freshHackDoc, tiers: [1, 2, 3], court: null, jail: null } },
+  { path: 'users/Sumi', updatePaths: [[['coowner'], true], [['owner'], false], [['sfMode'], false]] },
+  { path: 'orbDays/Tester', set: { day: '2000-01-01', got: 0 } },
+] });
+const ownerFreeStatus = await hackCall(testerTokV482, 'status');
+const ownerEarnFree = await call('admin', 'earn', { token: testerTokV482, n: 10 });
+// With /sfmode ON: Co-Owner Sumi can disable Untraceable, be scanned, and be jailed; turning /sfmode OFF auto-frees Sumi!
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['sfMode'], true]] }] });
+const sumiSfUntrace = await hackCall(sumiTokV482, 'console_settings', { tier: 3, untraceable: false });
+const sumiSfScan = await hackCall(testerTokV482, 'scan_target', { tier: 3, target: 'Sumi' });
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Sumi', updatePaths: [[['court'], { active: true, reason: 'SF Test', stolenAmount: 50000, evidence: ['test'], createdAt: Date.now() }]] }] });
+const sumiSfJail = await hackCall(sumiTokV482, 'court_plea', { plea: 'guilty', statement: 'guilty' });
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['sfMode'], false]] }] });
+const sumiExitSfStatus = await hackCall(sumiTokV482, 'status');
+check('v4.84: Owner & Co-Owner lock Untraceable ON (403), auto-clear active jail, and obey /sfmode toggle',
+  ownerUntraceLock.status === 403 && coUntraceLock.status === 403
+  && ownerFreeStatus.ok && ownerFreeStatus.staffImmune === true && ownerFreeStatus.untraceableLocked === true
+  && ownerFreeStatus.jail?.active !== true && ownerFreeStatus.settings?.untraceable === true
+  && ownerEarnFree.status === 200 && ownerEarnFree.added === 10
+  && sumiSfUntrace.ok && sumiSfUntrace.settings?.untraceable === false
+  && sumiSfScan.ok && sumiSfScan.unhackable !== true
+  && sumiSfJail.ok && sumiSfJail.jail?.active === true
+  && sumiExitSfStatus.ok && sumiExitSfStatus.staffImmune === true && sumiExitSfStatus.jail?.active !== true,
+  { ownerUntraceLock, coUntraceLock, ownerFreeStatus, ownerEarnFree, sumiSfUntrace, sumiSfScan, sumiSfJail, sumiExitSfStatus });
+
+// 9. Owner bypasses Blacklist/Whitelist AND User Block (DM creation & message insert), unless /sfmode ON
+await hackCall(nova, 'profile_vis_save', { mode: 'blacklist', presets: { friends: false, dms: false, servers: false, all: true }, users: ['Tester'] });
+const ownerBypassBlacklist = await hackCall(testerTokV482, 'profile_check', { target: 'Nova', rel: {} });
+await rpc('fx_commit', { writes: [
+  { path: 'users/Tester', updatePaths: [[['sfMode'], true]] },
+  { path: 'users/Nova/meta/blocks', set: { list: ['Tester'] } },
+  { path: 'dms/Nova_Tester', set: { participants: ['Nova', 'Tester'], blockedBy: ['Nova'], autoDelete: true } },
+] });
+const ownerSfBlocked = await hackCall(testerTokV482, 'profile_check', { target: 'Nova', rel: {} });
+const sfMsgDeny = await fetch(`${SB}/rest/v1/rpc/fx_commit`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', apikey: SECRET, Authorization: 'Bearer ' + testerTokV482 },
+  body: JSON.stringify({ writes: [{ path: 'dms/Nova_Tester/messages/sf_deny_1', set: { text: 'hi', uid: 'Tester', username: 'Tester', createdAt: now() } }] }),
+});
+await rpc('fx_commit', { writes: [{ path: 'users/Tester', updatePaths: [[['sfMode'], false]] }] });
+const ownerMsgBypass = await fetch(`${SB}/rest/v1/rpc/fx_commit`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', apikey: SECRET, Authorization: 'Bearer ' + testerTokV482 },
+  body: JSON.stringify({ writes: [{ path: 'dms/Nova_Tester/messages/owner_ok_1', set: { text: 'bypassed', uid: 'Tester', username: 'Tester', createdAt: now() } }] }),
+});
+await hackCall(nova, 'profile_vis_save', { mode: 'open', presets: {}, users: [] });
+check('v4.84: Owner bypasses profile blacklist & DM user block in Postgres RLS, while /sfmode disables bypass',
+  ownerBypassBlacklist.ok && ownerBypassBlacklist.allowed === true
+  && ownerSfBlocked.ok && ownerSfBlocked.allowed === false
+  && !sfMsgDeny.ok && ownerMsgBypass.ok,
+  { ownerBypassBlacklist, ownerSfBlocked, sfStatus: sfMsgDeny.status, ownerStatus: ownerMsgBypass.status });
 
 process.exit(summary() ? 1 : 0);
