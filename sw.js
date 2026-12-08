@@ -7,6 +7,24 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 // showing one, so there it always shows. Elsewhere it stays quiet while you're looking at Frixion.
 const SAFARI = /Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|OPR|Android/.test(navigator.userAgent);
 
+let swBadgeCount = 0;
+let swBadgeEnabled = true;
+async function applySwBadge(c) {
+  try {
+    if (!self.navigator) return;
+    if (c > 0 && typeof self.navigator.setAppBadge === 'function') await self.navigator.setAppBadge(c);
+    else if (c <= 0 && typeof self.navigator.clearAppBadge === 'function') await self.navigator.clearAppBadge();
+  } catch (err) {}
+}
+
+self.addEventListener('message', e => {
+  const d = e && e.data;
+  if (!d || d.type !== 'frixion-badge') return;
+  swBadgeEnabled = d.enabled !== false;
+  swBadgeCount = Math.max(0, Math.floor(Number(d.count) || 0));
+  applySwBadge(swBadgeEnabled ? swBadgeCount : 0);
+});
+
 self.addEventListener('push', e => {
   let n = {};
   try { n = e.data ? e.data.json() : {}; } catch (err) {}
@@ -14,6 +32,10 @@ self.addEventListener('push', e => {
     if (!SAFARI) {
       const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       if (wins.some(w => w.visibilityState === 'visible' && w.focused)) return;
+    }
+    if (swBadgeEnabled) {
+      swBadgeCount = (typeof n.badgeCount === 'number' && n.badgeCount >= 0) ? Math.floor(n.badgeCount) : (swBadgeCount + 1);
+      await applySwBadge(swBadgeCount);
     }
     await self.registration.showNotification(n.title || 'Frixion', {
       body: n.body || '',

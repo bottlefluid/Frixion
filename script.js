@@ -1323,6 +1323,7 @@ function applyShopTheme(themeId) {
   body.style.setProperty('--accent-soft', hexToRgbaStr(t.accent, 0.15));
   body.style.setProperty('--text-link', t.accent2 || t.accent);
   if (t.anim && SHOP_ANIM_CLASSES.includes('shop-anim-' + t.anim)) body.classList.add('shop-anim-' + t.anim);
+  if (typeof syncAppIconOnThemeChange === 'function') syncAppIconOnThemeChange();
 }
 
 
@@ -1775,8 +1776,9 @@ const UPDATES = [
       'Direct Easter Egg OBTAIN, Faster /purge & 3 New Eggs: Upgraded /purge to clear whole conversations cleanly without leaving messages behind, moved Easter Eggs above Admin Panel with direct OBTAIN unlocks, and added 3 new easter eggs (124 total).',
       'FBI & Block Immunity: Owners and Co-Owners are protected from card robberies, jail sentences, and accidental Untraceable turn-off (turning on /sfmode makes you play like a normal member), Owners bypass blocks & profile filters, and fixed duplicate bounty payouts when snitching.',
       'Play as Guest: Added a "Play as Guest" button on the login screen so anyone can jump into Frixion right away using the shared public Guest account.',
-      'Subscriptions Redesign & Free Plan Conversion: Redesigned Settings > Subscriptions into clean full-width plan bars with live remaining time on your active plan, full Auto-Renew ON/OFF switching, and free proportional time conversion when switching from a higher plan to a lower one.',
+      'Subscriptions Redesign & Free Plan Conversion: Redesigned Settings > Subscriptions into full-width plan bars with live remaining time on your active plan, Auto-Renew ON/OFF switching, and free proportional time conversion when switching to a lower plan.',
       'Music 0.01x Precision, Long Controls & Opaque Terminal: Added 0.01x playback speed precision with direct numeric input, full-width card Play/Pause/Stop bar buttons without flicker, and an opaque theme-matched Fullscreen Terminal.',
+      'Custom App Icons & Unread Badge (#124): Pick from 12 App Icon presets (incl. Crimson Tint & Match Theme), custom colors/gradients, or your own uploaded image under Settings > App Icon — with live unread number badges on your browser tab, Frixion Desktop taskbar/dock, Home icon, and Home Screen app.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
@@ -6122,6 +6124,7 @@ function initAppForUser() {
     syncEpilepsyFromProfile(myProfile);
     syncNoRepeatEggsFromProfile(myProfile);
     syncLiquidGlassFromProfile(myProfile);
+    syncAppIconFromProfile(myProfile);
     syncPingSoundFromProfile(myProfile);
     activityRefresh();   // Settings > Activity Status may have changed
     // Admin-triggered redirect: fires once per nonce, then best-effort
@@ -6258,6 +6261,7 @@ function applyTheme(themeKey) {
   }
   document.documentElement.style.colorScheme = key === 'light' ? 'light' : 'dark';
   if (key !== 'dark') document.body.classList.add('theme-' + key);
+  if (typeof syncAppIconOnThemeChange === 'function') syncAppIconOnThemeChange();
 }
 
 function renderSelfPanel() {
@@ -7173,7 +7177,12 @@ function refreshUnread() {
   if (unreadTimer || OVERLAY_WINDOW) return;
   unreadTimer = setTimeout(() => {
     unreadTimer = 0;
-    if (!myUid) { document.title = BASE_TITLE; return; }
+    if (!myUid) {
+      document.title = BASE_TITLE;
+      lastUnreadTotal = 0;
+      if (typeof syncAppIconBadge === 'function') syncAppIconBadge();
+      return;
+    }
     let total = 0;
     document.querySelectorAll('#server-rail-list .rail-item[data-id]').forEach(el => {
       const { unread, mentions } = serverUnreadState(el.dataset.id);
@@ -7186,6 +7195,8 @@ function refreshUnread() {
     setCountBadge($('rail-home'), dms, 'rail-badge');
     updateChannelRowBadges();
     document.title = (total ? `(${total > 99 ? '99+' : total}) ` : '') + BASE_TITLE;
+    lastUnreadTotal = total;
+    if (typeof syncAppIconBadge === 'function') syncAppIconBadge();
   }, 60);
 }
 function updateChannelRowBadges() {
@@ -16085,7 +16096,7 @@ function renderMobileYou() {
     <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('codes', 'Codes', 'codes')}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
-    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
+    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
     <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}<button type="button" class="myou-row" id="myou-terminal"><span class="myou-ico">${YOU_ICONS.apps}</span><span class="myou-label">Terminal</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
@@ -16155,6 +16166,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     document.querySelectorAll('.settings-pane').forEach(p => p.classList.add('hidden'));
     $(item.dataset.pane).classList.remove('hidden');
     if (item.dataset.pane === 'pane-updates') renderUpdates();
+    if (item.dataset.pane === 'pane-appicon') renderAppIconPane();
     if (item.dataset.pane === 'pane-plugins') renderPluginsPane();
     if (item.dataset.pane === 'pane-premium') renderSubscriptionsView($('subscriptions-pane-body'));
     if (item.dataset.pane === 'pane-payments' && typeof renderPaymentSettings === 'function') renderPaymentSettings();
@@ -17142,6 +17154,7 @@ function populateSettings() {
   renderSecurityLog();
   $('egg-guide-nav').classList.toggle('hidden', !realOwner());   // the Owner's list of every egg
   if (!$('pane-eggguide').classList.contains('hidden')) renderEggGuide();
+  if ($('pane-appicon') && !$('pane-appicon').classList.contains('hidden')) renderAppIconPane();
   $('egg-credits').textContent = 'Frixion v' + UPDATES[0].v;   // (click it three times...)
   populateRpc();
   populateNotifySettings();
@@ -17657,6 +17670,685 @@ function syncLiquidGlassFromProfile(p) {
   if (p.a11yGlassTune && typeof p.a11yGlassTune === 'object' && JSON.stringify(p.a11yGlassTune) !== JSON.stringify(glassTune())) {
     try { localStorage.setItem(GLASS_TUNE_KEY, JSON.stringify(p.a11yGlassTune)); } catch (e) {} applyLiquidGlass();
   }
+}
+
+// ============================================================
+// #124: CUSTOM APP ICONS & LIVE UNREAD NOTIFICATION BADGE
+// Lets users customize Frixion's icon (12 presets, custom colors/
+// gradients, or uploaded image) and unread badge number ("the
+// little number") across the browser tab, Frixion Desktop taskbar/
+// dock, in-app Home icon, and Home Screen app (PWA).
+// ============================================================
+const APP_ICON_KEY = 'frixion_app_icon_v1';
+const APP_ICON_BOOT_KEY = 'frx_app_icon_boot';
+const APP_ICON_DEFAULT = {
+  preset: 'default', mode: 'preset',
+  bg1: '#5865f2', bg2: '#5865f2', grad: false, fg: '#ffffff',
+  imgUrl: '', badgeEnabled: true, badgeStyle: 'classic',
+  badgeBg: '#f23f43', badgeFg: '#ffffff',
+};
+const APP_ICON_PRESETS = [
+  { id: 'default', name: 'Classic', bg1: '#5865f2', bg2: '#5865f2', grad: false, fg: '#ffffff', matchBg: '#eef0ff', matchFg: '#3946c6' },
+  { id: 'crimson', name: 'Crimson Tint', bg1: '#430508', bg2: '#6b0a10', grad: true, fg: '#f4b4b8', matchBg: '#f1e3e4', matchFg: '#6e0c14' },
+  { id: 'midnight', name: 'Midnight', bg1: '#0d0f14', bg2: '#1b1e26', grad: true, fg: '#ffffff', matchBg: '#e5e7eb', matchFg: '#111318' },
+  { id: 'pure', name: 'Pure Light', bg1: '#f4f6fa', bg2: '#e2e8f0', grad: true, fg: '#18181b', matchBg: '#18181b', matchFg: '#ffffff' },
+  { id: 'sunset', name: 'Sunset', bg1: '#ff5e62', bg2: '#ff9966', grad: true, fg: '#ffffff', matchBg: '#fff1f2', matchFg: '#b91c1c' },
+  { id: 'aurora', name: 'Aurora', bg1: '#0f2027', bg2: '#2c5364', grad: true, fg: '#7ef9ff', matchBg: '#dffcff', matchFg: '#0e4a5a' },
+  { id: 'toxic', name: 'Toxic', bg1: '#052e16', bg2: '#0d4a26', grad: true, fg: '#4ade80', matchBg: '#dcfce7', matchFg: '#14532d' },
+  { id: 'gold', name: 'Royal Gold', bg1: '#1c1404', bg2: '#3b2908', grad: true, fg: '#fbbf24', matchBg: '#fef3c7', matchFg: '#78350f' },
+  { id: 'sakura', name: 'Sakura', bg1: '#3b0a23', bg2: '#6b1440', grad: true, fg: '#f9a8d4', matchBg: '#fce7f3', matchFg: '#831843' },
+  { id: 'cyber', name: 'Cyberpunk', bg1: '#2e0249', bg2: '#a91079', grad: true, fg: '#00f5d4', matchBg: '#ccfbf1', matchFg: '#4a044e' },
+  { id: 'equinox', name: 'Equinox', bg1: '#050507', bg2: '#f8fafc', grad: false, fg: '#ffffff', split: true, matchBg: '#ffffff', matchFg: '#050507' },
+  { id: 'match_theme', name: 'Match Theme', bg1: '#5865f2', bg2: '#5865f2', grad: false, fg: '#ffffff', dynamic: true, matchBg: '#eef0ff', matchFg: '#1e1f22' },
+];
+const _hex6Re = /^#[0-9a-fA-F]{6}$/;
+function normalizeAppIconCfg(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const presetOk = APP_ICON_PRESETS.some(p => p.id === r.preset) ? r.preset : 'default';
+  const modeOk = ['preset', 'custom', 'image'].includes(r.mode) ? r.mode : 'preset';
+  const bStyleOk = ['classic', 'match', 'custom'].includes(r.badgeStyle) ? r.badgeStyle : 'classic';
+  const safeImg = (typeof r.imgUrl === 'string' && r.imgUrl.length <= 75000
+    && (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(r.imgUrl) || /^https:\/\/\S+$/i.test(r.imgUrl)))
+    ? r.imgUrl : '';
+  return {
+    preset: presetOk,
+    mode: (modeOk === 'image' && !safeImg) ? 'preset' : modeOk,
+    bg1: _hex6Re.test(r.bg1) ? r.bg1 : APP_ICON_DEFAULT.bg1,
+    bg2: _hex6Re.test(r.bg2) ? r.bg2 : APP_ICON_DEFAULT.bg2,
+    grad: !!r.grad,
+    fg: _hex6Re.test(r.fg) ? r.fg : APP_ICON_DEFAULT.fg,
+    imgUrl: safeImg,
+    badgeEnabled: r.badgeEnabled !== false,
+    badgeStyle: bStyleOk,
+    badgeBg: _hex6Re.test(r.badgeBg) ? r.badgeBg : APP_ICON_DEFAULT.badgeBg,
+    badgeFg: _hex6Re.test(r.badgeFg) ? r.badgeFg : APP_ICON_DEFAULT.badgeFg,
+  };
+}
+function appIconCfg() {
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(APP_ICON_KEY) || 'null'); } catch (e) {}
+  return normalizeAppIconCfg(stored);
+}
+function cssColorToHex(str, fallback = '#5865f2') {
+  const s = String(str || '').trim();
+  if (_hex6Re.test(s)) return s;
+  const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+  if (m) {
+    return '#' + [m[1], m[2], m[3]].map(n => Math.max(0, Math.min(255, +n)).toString(16).padStart(2, '0')).join('');
+  }
+  return fallback;
+}
+function hexLuminance(hex) {
+  if (!_hex6Re.test(hex)) return 0.5;
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function resolveAppIconVisual(cfg) {
+  const p = APP_ICON_PRESETS.find(x => x.id === cfg.preset) || APP_ICON_PRESETS[0];
+  let bg1 = cfg.bg1, bg2 = cfg.bg2, grad = cfg.grad, fg = cfg.fg, split = false;
+  let matchBg = '#eef0ff', matchFg = '#1e1f22';
+  if (cfg.mode === 'preset') {
+    if (p.dynamic) {
+      const cs = typeof getComputedStyle === 'function' && document.body ? getComputedStyle(document.body) : null;
+      const accent = cssColorToHex(cs && cs.getPropertyValue('--accent'), '#5865f2');
+      const deep = cssColorToHex(cs && (cs.getPropertyValue('--bg-deepest') || cs.getPropertyValue('--bg-primary')), '#1e1f22');
+      bg1 = deep;
+      bg2 = accent;
+      grad = true;
+      fg = hexLuminance(accent) > 0.65 && hexLuminance(deep) > 0.65 ? '#111318' : '#ffffff';
+      matchBg = '#ffffff';
+      matchFg = accent;
+    } else {
+      bg1 = p.bg1; bg2 = p.bg2; grad = !!p.grad; fg = p.fg; split = !!p.split;
+      matchBg = p.matchBg; matchFg = p.matchFg;
+    }
+  } else {
+    const lum = hexLuminance(bg1);
+    matchBg = lum < 0.45 ? '#f4f4f6' : '#18181b';
+    matchFg = lum < 0.45 ? (bg1 === '#050507' ? '#111318' : bg1) : '#ffffff';
+  }
+  let badgeBg = '#f23f43', badgeFg = '#ffffff';
+  if (cfg.badgeStyle === 'match') {
+    badgeBg = matchBg; badgeFg = matchFg;
+  } else if (cfg.badgeStyle === 'custom') {
+    badgeBg = cfg.badgeBg; badgeFg = cfg.badgeFg;
+  }
+  return { bg1, bg2, grad, fg, split, badgeBg, badgeFg };
+}
+const _appIconImgCache = new Map();
+function loadAppIconImage(src) {
+  if (!src) return Promise.resolve(null);
+  if (_appIconImgCache.has(src)) return _appIconImgCache.get(src);
+  const prom = new Promise(resolve => {
+    const img = new Image();
+    if (/^https:\/\//i.test(src)) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+  _appIconImgCache.set(src, prom);
+  return prom;
+}
+function squirclePath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+function drawAppIconGlyph(ctx, size, fill) {
+  ctx.save();
+  const s = size / 24;
+  ctx.scale(s, s);
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(7.4, 7.2);
+  ctx.lineTo(16.6, 7.2);
+  ctx.quadraticCurveTo(18.2, 7.2, 18.2, 8.8);
+  ctx.lineTo(18.2, 14.0);
+  ctx.quadraticCurveTo(18.2, 15.6, 16.6, 15.6);
+  ctx.lineTo(12.2, 15.6);
+  ctx.lineTo(9.0, 18.4);
+  ctx.lineTo(9.0, 15.6);
+  ctx.lineTo(7.4, 15.6);
+  ctx.quadraticCurveTo(5.8, 15.6, 5.8, 14.0);
+  ctx.lineTo(5.8, 8.8);
+  ctx.quadraticCurveTo(5.8, 7.2, 7.4, 7.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+function drawAppIconBadgePill(ctx, size, count, badgeBg, badgeFg, cutColor) {
+  const n = Math.floor(Number(count) || 0);
+  if (n <= 0) return;
+  const label = n > 99 ? '99+' : String(n);
+  const h = Math.round(size * (size <= 72 ? 0.50 : 0.36));
+  const w = label.length >= 3 ? Math.round(h * 1.38) : label.length === 2 ? Math.round(h * 1.15) : h;
+  const x = size - w - Math.round(size * 0.02);
+  const y = Math.round(size * 0.02);
+  const rad = h / 2;
+  ctx.save();
+  squirclePath(ctx, x - 1.5, y - 1.5, w + 3, h + 3, rad + 1.5);
+  ctx.fillStyle = cutColor || 'rgba(0,0,0,0.45)';
+  ctx.fill();
+  squirclePath(ctx, x, y, w, h, rad);
+  ctx.fillStyle = badgeBg;
+  ctx.fill();
+  ctx.fillStyle = badgeFg;
+  const fSize = Math.round(h * (label.length >= 3 ? 0.50 : label.length === 2 ? 0.56 : 0.64));
+  ctx.font = `800 ${fSize}px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x + w / 2, y + h / 2 + size * 0.01);
+  ctx.restore();
+}
+async function renderAppIconCanvas(cfg, size, badgeCount) {
+  const vis = resolveAppIconVisual(cfg);
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  const inset = badgeCount > 0 ? Math.round(size * 0.05) : Math.round(size * 0.02);
+  const box = size - inset * 2;
+  const rad = Math.round(box * 0.24);
+  ctx.save();
+  squirclePath(ctx, inset, inset, box, box, rad);
+  ctx.clip();
+  let drewImg = false;
+  if (cfg.mode === 'image' && cfg.imgUrl) {
+    const img = await loadAppIconImage(cfg.imgUrl);
+    if (img && img.width > 0 && img.height > 0) {
+      const sc = Math.max(box / img.width, box / img.height);
+      const dw = img.width * sc, dh = img.height * sc;
+      ctx.drawImage(img, inset + (box - dw) / 2, inset + (box - dh) / 2, dw, dh);
+      drewImg = true;
+    }
+  }
+  if (!drewImg) {
+    if (vis.split) {
+      ctx.fillStyle = vis.bg1;
+      ctx.fillRect(inset, inset, box / 2, box);
+      ctx.fillStyle = vis.bg2;
+      ctx.fillRect(inset + box / 2, inset, box - box / 2, box);
+    } else if (vis.grad) {
+      const g = ctx.createLinearGradient(inset, inset, inset + box, inset + box);
+      g.addColorStop(0, vis.bg1);
+      g.addColorStop(1, vis.bg2);
+      ctx.fillStyle = g;
+      ctx.fillRect(inset, inset, box, box);
+    } else {
+      ctx.fillStyle = vis.bg1;
+      ctx.fillRect(inset, inset, box, box);
+    }
+    ctx.save();
+    ctx.translate(inset, inset);
+    if (vis.split) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, box / 2, box); ctx.clip();
+      drawAppIconGlyph(ctx, box, '#ffffff');
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath(); ctx.rect(box / 2, 0, box / 2, box); ctx.clip();
+      drawAppIconGlyph(ctx, box, '#050507');
+      ctx.restore();
+    } else {
+      drawAppIconGlyph(ctx, box, vis.fg);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.save();
+  squirclePath(ctx, inset + 0.75, inset + 0.75, box - 1.5, box - 1.5, Math.max(1, rad - 0.75));
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = Math.max(1, size * 0.015);
+  ctx.stroke();
+  ctx.restore();
+  if (badgeCount > 0 && cfg.badgeEnabled !== false) {
+    drawAppIconBadgePill(ctx, size, badgeCount, vis.badgeBg, vis.badgeFg, 'rgba(0,0,0,0.45)');
+  }
+  return c.toDataURL('image/png');
+}
+function renderBadgeOverlayCanvas(cfg, count) {
+  const n = Math.floor(Number(count) || 0);
+  if (n <= 0) return '';
+  const vis = resolveAppIconVisual(cfg);
+  const size = 32;
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  const label = n > 99 ? '99+' : String(n);
+  squirclePath(ctx, 1, 1, size - 2, size - 2, 15);
+  ctx.fillStyle = vis.badgeBg;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = vis.badgeFg;
+  ctx.font = `800 ${label.length >= 3 ? 13 : label.length === 2 ? 16 : 20}px Inter, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, size / 2, size / 2 + 1);
+  return c.toDataURL('image/png');
+}
+
+let lastUnreadTotal = 0;
+let appIconPreviewCount = null;
+let appIconPreviewTimer = 0;
+let appIconBaseUrl = '';
+let appIconBaseSig = '';
+let appIconTouchSig = '';
+let appIconManifestBlobUrl = '';
+let appIconDesktopSig = '';
+let appIconRenderSeq = 0;
+function effectiveAppIconBadge() {
+  const cfg = appIconCfg();
+  if (!cfg.badgeEnabled) return 0;
+  return appIconPreviewCount !== null ? appIconPreviewCount : lastUnreadTotal;
+}
+function isAppIconDefault(cfg) {
+  return cfg.mode === 'preset' && cfg.preset === 'default';
+}
+function applyDomBrandIcon(el, url, isCustom, mode = 'bg') {
+  if (!el) return;
+  if (mode === 'rail') {
+    let img = el.querySelector('.rail-appicon-img');
+    if (isCustom && url) {
+      el.classList.add('has-custom-appicon');
+      if (!img) {
+        img = document.createElement('img');
+        img.className = 'rail-appicon-img';
+        img.alt = '';
+        el.prepend(img);
+      }
+      if (img.src !== url) img.src = url;
+    } else {
+      el.classList.remove('has-custom-appicon');
+      if (img) img.remove();
+    }
+    return;
+  }
+  if (!el.dataset.origHtml) el.dataset.origHtml = el.innerHTML;
+  if (isCustom && url) {
+    el.classList.add('has-custom-appicon');
+    el.style.backgroundImage = `url("${url}")`;
+    el.style.backgroundSize = 'cover';
+    el.style.backgroundPosition = 'center';
+    el.innerHTML = '';
+  } else {
+    el.classList.remove('has-custom-appicon');
+    el.style.removeProperty('background-image');
+    el.style.removeProperty('background-size');
+    el.style.removeProperty('background-position');
+    if (el.dataset.origHtml && el.innerHTML !== el.dataset.origHtml) el.innerHTML = el.dataset.origHtml;
+  }
+}
+async function applyAppIcon() {
+  const seq = ++appIconRenderSeq;
+  const cfg = appIconCfg();
+  const vis = resolveAppIconVisual(cfg);
+  const count = effectiveAppIconBadge();
+  const baseSig = JSON.stringify([cfg.preset, cfg.mode, cfg.bg1, cfg.bg2, cfg.grad, cfg.fg, cfg.imgUrl, vis.bg1, vis.bg2, vis.fg]);
+  const [base64, fav64] = await Promise.all([
+    appIconBaseSig === baseSig && appIconBaseUrl ? Promise.resolve(appIconBaseUrl) : renderAppIconCanvas(cfg, 64, 0),
+    count > 0 ? renderAppIconCanvas(cfg, 64, count) : Promise.resolve(null),
+  ]);
+  if (seq !== appIconRenderSeq) return;
+  appIconBaseSig = baseSig;
+  appIconBaseUrl = base64;
+
+  const isCustom = !isAppIconDefault(cfg);
+  const fav = $('app-favicon') || document.querySelector('link[rel="icon"]');
+  if (fav) {
+    fav.type = 'image/png';
+    fav.href = fav64 || base64;
+  }
+  document.documentElement.style.setProperty('--app-badge-bg', vis.badgeBg);
+  document.documentElement.style.setProperty('--app-badge-fg', vis.badgeFg);
+
+  applyDomBrandIcon(document.querySelector('.tb-brand-mark'), base64, isCustom, 'bg');
+  applyDomBrandIcon(document.querySelector('#auth-screen .brand-mark'), base64, isCustom, 'bg');
+  applyDomBrandIcon(document.querySelector('#boot-screen .boot-mark'), base64, isCustom, 'bg');
+  applyDomBrandIcon($('rail-home'), base64, isCustom, 'rail');
+
+  try {
+    if (isCustom) localStorage.setItem(APP_ICON_BOOT_KEY, JSON.stringify({ icon: base64 }));
+    else localStorage.removeItem(APP_ICON_BOOT_KEY);
+  } catch (e) {}
+
+  if (appIconTouchSig !== baseSig) {
+    appIconTouchSig = baseSig;
+    const [touch180, pwa192] = await Promise.all([renderAppIconCanvas(cfg, 180, 0), renderAppIconCanvas(cfg, 192, 0)]);
+    if (seq !== appIconRenderSeq) return;
+    const touchLink = $('app-touch-icon') || document.querySelector('link[rel="apple-touch-icon"]');
+    if (touchLink) touchLink.href = isCustom ? touch180 : 'icons/apple-touch-icon.png';
+    const maniLink = $('app-manifest') || document.querySelector('link[rel="manifest"]');
+    if (maniLink && typeof URL.createObjectURL === 'function') {
+      if (isCustom) {
+        const prevBlob = appIconManifestBlobUrl;
+        const manifestObj = {
+          name: 'Frixion', short_name: 'Frixion', id: '/', start_url: '/', scope: '/',
+          display: 'standalone', background_color: vis.bg1, theme_color: vis.bg1,
+          icons: [
+            { src: pwa192, sizes: '192x192', type: 'image/png' },
+            { src: pwa192, sizes: '512x512', type: 'image/png' },
+            { src: pwa192, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+        };
+        appIconManifestBlobUrl = URL.createObjectURL(new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' }));
+        maniLink.href = appIconManifestBlobUrl;
+        if (prevBlob) setTimeout(() => { try { URL.revokeObjectURL(prevBlob); } catch (e) {} }, 1000);
+      } else {
+        maniLink.href = 'manifest.json';
+        if (appIconManifestBlobUrl) { try { URL.revokeObjectURL(appIconManifestBlobUrl); } catch (e) {} appIconManifestBlobUrl = ''; }
+      }
+    }
+  }
+
+  try {
+    if (typeof navigator.setAppBadge === 'function') {
+      if (count > 0) navigator.setAppBadge(count).catch(() => {});
+      else if (typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(() => {});
+    }
+  } catch (e) {}
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'frixion-badge', count, enabled: cfg.badgeEnabled !== false });
+    }
+  } catch (e) {}
+
+  if (DESKTOP) {
+    if (typeof DESKTOP.setAppIcon === 'function' && appIconDesktopSig !== baseSig) {
+      appIconDesktopSig = baseSig;
+      if (isCustom) {
+        const png256 = await renderAppIconCanvas(cfg, 256, 0);
+        if (seq === appIconRenderSeq) try { DESKTOP.setAppIcon(png256); } catch (e) {}
+      } else {
+        try { DESKTOP.setAppIcon(null); } catch (e) {}
+      }
+    }
+    if (typeof DESKTOP.setAppBadge === 'function') {
+      const ov32 = count > 0 ? renderBadgeOverlayCanvas(cfg, count) : null;
+      try { DESKTOP.setAppBadge(count, ov32); } catch (e) {}
+    }
+  }
+}
+function syncAppIconBadge() { applyAppIcon(); }
+function syncAppIconOnThemeChange() {
+  if (appIconCfg().preset === 'match_theme') {
+    appIconBaseSig = '';
+    appIconTouchSig = '';
+    applyAppIcon();
+    if ($('appicon-pane-body') && !$('pane-appicon').classList.contains('hidden')) renderAppIconPane();
+  }
+}
+let appIconSaveT = 0;
+function setAppIconCfg(patch, saveRemote = true) {
+  const next = normalizeAppIconCfg({ ...appIconCfg(), ...patch });
+  try { localStorage.setItem(APP_ICON_KEY, JSON.stringify(next)); } catch (e) {}
+  applyAppIcon();
+  if (saveRemote && myUid) {
+    clearTimeout(appIconSaveT);
+    appIconSaveT = setTimeout(() => {
+      db.collection('users').doc(myUid).update({ appIcon: next }).catch(() => {});
+    }, 250);
+  }
+  return next;
+}
+function syncAppIconFromProfile(p) {
+  if (!p || !p.appIcon || typeof p.appIcon !== 'object') return;
+  const remote = normalizeAppIconCfg(p.appIcon);
+  const local = appIconCfg();
+  if (JSON.stringify(remote) !== JSON.stringify(local)) {
+    try { localStorage.setItem(APP_ICON_KEY, JSON.stringify(remote)); } catch (e) {}
+    applyAppIcon();
+    if ($('appicon-pane-body') && !$('pane-appicon').classList.contains('hidden')) renderAppIconPane();
+  }
+}
+function resizeAppIconFileToPngData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read that image.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const size = 192;
+        const c = document.createElement('canvas');
+        c.width = size; c.height = size;
+        const ctx = c.getContext('2d');
+        const sc = Math.max(size / img.width, size / img.height);
+        const dw = img.width * sc, dh = img.height * sc;
+        ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
+        let url = c.toDataURL('image/png');
+        if (url.length > 72000) url = c.toDataURL('image/webp', 0.88);
+        if (url.length > 72000) url = c.toDataURL('image/jpeg', 0.82);
+        resolve(url);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+function renderAppIconPane() {
+  const host = $('appicon-pane-body');
+  if (!host) return;
+  const cfg = appIconCfg();
+  const vis = resolveAppIconVisual(cfg);
+  const curPreset = APP_ICON_PRESETS.find(p => p.id === cfg.preset) || APP_ICON_PRESETS[0];
+  const titleNow = cfg.mode === 'image' ? 'Custom Image' : cfg.mode === 'custom' ? 'Custom Colors' : curPreset.name;
+  const previewNum = appIconPreviewCount !== null ? appIconPreviewCount : (lastUnreadTotal > 0 ? lastUnreadTotal : 1);
+  const showPreviewBadge = cfg.badgeEnabled !== false && previewNum > 0;
+  const badgeText = previewNum > 99 ? '99+' : String(previewNum);
+  const tileBgStyle = cfg.mode === 'image' && cfg.imgUrl
+    ? `background-image:url('${esc(cfg.imgUrl)}');background-size:cover;background-position:center;`
+    : vis.split
+      ? `background:linear-gradient(90deg, ${vis.bg1} 0 50%, ${vis.bg2} 50% 100%);`
+      : vis.grad
+        ? `background:linear-gradient(135deg, ${vis.bg1}, ${vis.bg2});`
+        : `background:${vis.bg1};`;
+  const glyphSvg = (fg, split) => {
+    if (!split) return `<svg viewBox="0 0 24 24" width="38" height="38" aria-hidden="true"><path d="M7.4 7.2h9.2a1.6 1.6 0 0 1 1.6 1.6V14a1.6 1.6 0 0 1-1.6 1.6h-4.4L9 18.4v-2.8H7.4A1.6 1.6 0 0 1 5.8 14V8.8a1.6 1.6 0 0 1 1.6-1.6z" fill="${esc(fg)}"/></svg>`;
+    const uid = 'eq_' + Math.random().toString(36).slice(2, 7);
+    return `<svg viewBox="0 0 24 24" width="38" height="38" aria-hidden="true"><defs><clipPath id="${uid}L"><rect x="0" y="0" width="12" height="24"/></clipPath><clipPath id="${uid}R"><rect x="12" y="0" width="12" height="24"/></clipPath></defs><path d="M7.4 7.2h9.2a1.6 1.6 0 0 1 1.6 1.6V14a1.6 1.6 0 0 1-1.6 1.6h-4.4L9 18.4v-2.8H7.4A1.6 1.6 0 0 1 5.8 14V8.8a1.6 1.6 0 0 1 1.6-1.6z" fill="#fff" clip-path="url(#${uid}L)"/><path d="M7.4 7.2h9.2a1.6 1.6 0 0 1 1.6 1.6V14a1.6 1.6 0 0 1-1.6 1.6h-4.4L9 18.4v-2.8H7.4A1.6 1.6 0 0 1 5.8 14V8.8a1.6 1.6 0 0 1 1.6-1.6z" fill="#050507" clip-path="url(#${uid}R)"/></svg>`;
+  };
+
+  const previewChips = [
+    { v: null, label: `Live (${lastUnreadTotal})` },
+    { v: 1, label: '1' },
+    { v: 5, label: '5' },
+    { v: 99, label: '99' },
+    { v: 120, label: '99+' },
+    { v: 0, label: 'None' },
+  ];
+
+  host.innerHTML = `
+    <p class="desc">Pick a custom icon for Frixion and choose how the unread notification badge number looks across your browser tab, taskbar, dock, and Home icon.</p>
+    <div class="appicon-preview-card">
+      <div class="appicon-dock-frame">
+        <div class="appicon-tile-lg" style="${tileBgStyle}">
+          ${cfg.mode === 'image' && cfg.imgUrl ? '' : glyphSvg(vis.fg, vis.split)}
+          ${showPreviewBadge ? `<span class="appicon-badge-preview${badgeText.length >= 3 ? ' is-wide' : ''}" style="background:${esc(vis.badgeBg)};color:${esc(vis.badgeFg)}">${esc(badgeText)}</span>` : ''}
+        </div>
+      </div>
+      <div class="appicon-preview-meta">
+        <div class="appicon-preview-title">${esc(titleNow)}</div>
+        <div class="appicon-preview-sub">Live unread: <b>${lastUnreadTotal}</b> · Badge: <b>${cfg.badgeEnabled ? (cfg.badgeStyle === 'match' ? 'Match Icon' : cfg.badgeStyle === 'custom' ? 'Custom' : 'Classic Red') : 'Off'}</b></div>
+        <div class="appicon-chip-row">
+          ${previewChips.map(c => `<button type="button" class="appicon-chip${appIconPreviewCount === c.v ? ' on' : ''}" data-preview-num="${c.v === null ? 'live' : c.v}">${esc(c.label)}</button>`).join('')}
+          <button type="button" class="btn-secondary slim" id="appicon-test-tab">Test in Tab (5s)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="appicon-section">
+      <div class="appicon-sec-head">Presets</div>
+      <div class="appicon-grid">
+        ${APP_ICON_PRESETS.map(p => {
+          const pVis = resolveAppIconVisual({ ...cfg, mode: 'preset', preset: p.id });
+          const st = pVis.split
+            ? `background:linear-gradient(90deg, ${pVis.bg1} 0 50%, ${pVis.bg2} 50% 100%);`
+            : pVis.grad
+              ? `background:linear-gradient(135deg, ${pVis.bg1}, ${pVis.bg2});`
+              : `background:${pVis.bg1};`;
+          const on = cfg.mode === 'preset' && cfg.preset === p.id;
+          return `<button type="button" class="appicon-opt${on ? ' on' : ''}" data-icon-preset="${esc(p.id)}">
+            <span class="appicon-opt-tile" style="${st}">${glyphSvg(pVis.fg, pVis.split)}</span>
+            <span class="appicon-opt-name">${esc(p.name)}</span>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="appicon-section">
+      <div class="appicon-sec-head">Custom Colors &amp; Image</div>
+      <div class="appicon-controls">
+        <label class="appicon-check"><input type="checkbox" id="appicon-grad-cb"${cfg.grad ? ' checked' : ''}><span>Gradient background</span></label>
+        <div class="appicon-color-row">
+          <label class="appicon-color-item"><span>Bg 1</span><input type="color" id="appicon-bg1" value="${esc(vis.bg1)}"></label>
+          <label class="appicon-color-item${cfg.grad ? '' : ' hidden'}" id="appicon-bg2-wrap"><span>Bg 2</span><input type="color" id="appicon-bg2" value="${esc(vis.bg2)}"></label>
+          <label class="appicon-color-item"><span>Symbol</span><input type="color" id="appicon-fg" value="${esc(vis.fg)}"></label>
+          <button type="button" class="btn-secondary slim" id="appicon-use-colors">Apply Colors</button>
+        </div>
+        <div class="appicon-upload-row">
+          <input type="file" id="appicon-file" accept="image/*" class="hidden">
+          <button type="button" class="btn-secondary slim" id="appicon-upload-btn">Upload Image</button>
+          ${cfg.imgUrl ? `<button type="button" class="btn-secondary slim" id="appicon-clear-img">Clear Image</button>` : ''}
+        </div>
+      </div>
+    </div>
+
+    <div class="appicon-section">
+      <div class="appicon-sec-head">Notification Badge ("The Little Number")</div>
+      <div class="setting-row" style="padding:6px 0 10px;border:0">
+        <div class="setting-row-text">
+          <div class="setting-row-title">Show unread number badge</div>
+          <div class="setting-row-desc">Displays your unread DM + mention count on the browser tab icon, Desktop taskbar/dock, and Home Screen app.</div>
+        </div>
+        <label class="toggle-switch"><input type="checkbox" id="appicon-badge-toggle"${cfg.badgeEnabled ? ' checked' : ''}><span class="toggle-slider"></span></label>
+      </div>
+      <div class="appicon-chip-row">
+        <button type="button" class="appicon-chip${cfg.badgeStyle === 'classic' ? ' on' : ''}" data-badge-style="classic">Classic Red</button>
+        <button type="button" class="appicon-chip${cfg.badgeStyle === 'match' ? ' on' : ''}" data-badge-style="match">Match Icon</button>
+        <button type="button" class="appicon-chip${cfg.badgeStyle === 'custom' ? ' on' : ''}" data-badge-style="custom">Custom</button>
+      </div>
+      <div class="appicon-color-row${cfg.badgeStyle === 'custom' ? '' : ' hidden'}" id="appicon-badge-colors" style="margin-top:10px">
+        <label class="appicon-color-item"><span>Badge Fill</span><input type="color" id="appicon-badge-bg" value="${esc(cfg.badgeBg)}"></label>
+        <label class="appicon-color-item"><span>Number Color</span><input type="color" id="appicon-badge-fg" value="${esc(cfg.badgeFg)}"></label>
+      </div>
+    </div>
+
+    <div class="appicon-foot">
+      <button type="button" class="btn-secondary slim" id="appicon-reset-btn">Reset to Default</button>
+      <span class="appicon-foot-note">Phone Home Screen bookmarks keep the icon they were added with; the badge number updates live.</span>
+    </div>`;
+
+  host.querySelectorAll('[data-icon-preset]').forEach(btn => {
+    btn.onclick = () => {
+      const p = APP_ICON_PRESETS.find(x => x.id === btn.dataset.iconPreset);
+      if (!p) return;
+      setAppIconCfg({ preset: p.id, mode: 'preset', bg1: p.bg1, bg2: p.bg2, grad: !!p.grad, fg: p.fg });
+      renderAppIconPane();
+    };
+  });
+  host.querySelectorAll('[data-preview-num]').forEach(btn => {
+    btn.onclick = () => {
+      clearTimeout(appIconPreviewTimer);
+      appIconPreviewCount = btn.dataset.previewNum === 'live' ? null : Number(btn.dataset.previewNum);
+      syncAppIconBadge();
+      renderAppIconPane();
+    };
+  });
+  const testBtn = $('appicon-test-tab');
+  if (testBtn) testBtn.onclick = () => {
+    clearTimeout(appIconPreviewTimer);
+    appIconPreviewCount = previewNum > 0 ? previewNum : 1;
+    syncAppIconBadge();
+    renderAppIconPane();
+    toast(`Testing badge "${appIconPreviewCount > 99 ? '99+' : appIconPreviewCount}" in tab & app icon for 5s.`);
+    appIconPreviewTimer = setTimeout(() => {
+      appIconPreviewCount = null;
+      syncAppIconBadge();
+      if ($('appicon-pane-body') && !$('pane-appicon').classList.contains('hidden')) renderAppIconPane();
+    }, 5000);
+  };
+  const gradCb = $('appicon-grad-cb');
+  const bg1El = $('appicon-bg1'), bg2El = $('appicon-bg2'), fgEl = $('appicon-fg');
+  const commitColors = (render = false) => {
+    setAppIconCfg({
+      mode: 'custom',
+      grad: !!(gradCb && gradCb.checked),
+      bg1: bg1El ? bg1El.value : cfg.bg1,
+      bg2: bg2El ? bg2El.value : cfg.bg2,
+      fg: fgEl ? fgEl.value : cfg.fg,
+    });
+    if (render) renderAppIconPane();
+  };
+  if (gradCb) gradCb.onchange = () => commitColors(true);
+  if (bg1El) bg1El.onchange = () => commitColors(true);
+  if (bg2El) bg2El.onchange = () => commitColors(true);
+  if (fgEl) fgEl.onchange = () => commitColors(true);
+  if ($('appicon-use-colors')) $('appicon-use-colors').onclick = () => commitColors(true);
+
+  const fileIn = $('appicon-file');
+  if ($('appicon-upload-btn') && fileIn) $('appicon-upload-btn').onclick = () => fileIn.click();
+  if (fileIn) fileIn.onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (!String(f.type || '').startsWith('image/')) { toast('Please pick an image file.', 'error'); return; }
+    try {
+      const dataUrl = await resizeAppIconFileToPngData(f);
+      setAppIconCfg({ mode: 'image', imgUrl: dataUrl });
+      toast('Custom app icon applied!');
+      renderAppIconPane();
+    } catch (err) {
+      toast((err && err.message) || 'Could not use that image.', 'error');
+    } finally {
+      fileIn.value = '';
+    }
+  };
+  if ($('appicon-clear-img')) $('appicon-clear-img').onclick = () => {
+    setAppIconCfg({ mode: 'preset', imgUrl: '' });
+    renderAppIconPane();
+  };
+
+  if ($('appicon-badge-toggle')) $('appicon-badge-toggle').onchange = e => {
+    setAppIconCfg({ badgeEnabled: !!e.target.checked });
+    renderAppIconPane();
+  };
+  host.querySelectorAll('[data-badge-style]').forEach(btn => {
+    btn.onclick = () => {
+      setAppIconCfg({ badgeStyle: btn.dataset.badgeStyle });
+      renderAppIconPane();
+    };
+  });
+  if ($('appicon-badge-bg')) $('appicon-badge-bg').onchange = e => {
+    setAppIconCfg({ badgeStyle: 'custom', badgeBg: e.target.value });
+    renderAppIconPane();
+  };
+  if ($('appicon-badge-fg')) $('appicon-badge-fg').onchange = e => {
+    setAppIconCfg({ badgeStyle: 'custom', badgeFg: e.target.value });
+    renderAppIconPane();
+  };
+  if ($('appicon-reset-btn')) $('appicon-reset-btn').onclick = () => {
+    clearTimeout(appIconPreviewTimer);
+    appIconPreviewCount = null;
+    try { localStorage.removeItem(APP_ICON_KEY); localStorage.removeItem(APP_ICON_BOOT_KEY); } catch (e) {}
+    appIconBaseSig = '';
+    appIconTouchSig = '';
+    appIconDesktopSig = '';
+    applyAppIcon();
+    if (myUid) db.collection('users').doc(myUid).update({ appIcon: FieldValue.delete() }).catch(() => {});
+    toast('App icon reset to default.');
+    renderAppIconPane();
+  };
 }
 
 // ============================================================
@@ -22095,6 +22787,7 @@ $('a11y-menu-blur').oninput = e => setGlassTune({ menuBlur: +e.target.value });
 ['a11y-glass-opacity', 'a11y-glass-strength', 'a11y-menu-blur'].forEach(id => { $(id).onchange = () => setGlassTune({}, true); });
 $('a11y-glass-reset').onclick = () => { try { localStorage.removeItem(GLASS_TUNE_KEY); } catch (e) {} applyLiquidGlass(); if (myUid) db.collection('users').doc(myUid).update({ a11yGlassTune: FieldValue.delete() }).catch(() => {}); };
 applyLiquidGlass();
+applyAppIcon();
 
 boot();
 

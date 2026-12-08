@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
 <title>Frixion</title>
 <!-- On the home screen (iPhone: Share, Add to Home Screen; Android: Install app) Frixion opens full screen like an app -->
-<link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" id="app-manifest" href="manifest.json">
+<link rel="apple-touch-icon" id="app-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Frixion">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#1e1f22">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%235865f2'/%3E%3Cpath d='M8 8h9a1 1 0 0 1 1 1v5.2a1 1 0 0 1-1 1h-4.6L9.8 18v-2.8H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='white'/%3E%3C/svg%3E">
+<link rel="icon" id="app-favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%235865f2'/%3E%3Cpath d='M8 8h9a1 1 0 0 1 1 1v5.2a1 1 0 0 1-1 1h-4.6L9.8 18v-2.8H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <!-- (v4.70) the database (Supabase since the switch; Firestore isn't used any more), sign-in and its security check -->
 <link rel="preconnect" href="https://qhiedomoxvmhamjflysa.supabase.co" crossorigin>
@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=151">
+<link rel="stylesheet" href="style.css?v=152">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -39,7 +39,27 @@
   <!-- (v4.70, request 79) a slow start says so, with a way out, instead of spinning forever -->
   <div class="boot-slow hidden" id="boot-slow">Still loading. A slow connection can do this.<button type="button" onclick="location.reload()">Reload</button></div>
 </div>
-<script>setTimeout(function () { var b = document.getElementById('boot-screen'), s = document.getElementById('boot-slow'); if (b && s && !b.classList.contains('hidden')) s.classList.remove('hidden'); }, 12000);</script>
+<script>
+setTimeout(function () { var b = document.getElementById('boot-screen'), s = document.getElementById('boot-slow'); if (b && s && !b.classList.contains('hidden')) s.classList.remove('hidden'); }, 12000);
+(function () {
+  try {
+    var raw = localStorage.getItem('frx_app_icon_boot');
+    if (!raw) return;
+    var boot = JSON.parse(raw);
+    if (!boot || typeof boot.icon !== 'string' || !/^data:image\/png;base64,/.test(boot.icon)) return;
+    var fav = document.getElementById('app-favicon');
+    if (fav) { fav.type = 'image/png'; fav.href = boot.icon; }
+    var bm = document.querySelector('#boot-screen .boot-mark');
+    if (bm) {
+      bm.classList.add('has-custom-appicon');
+      bm.style.backgroundImage = 'url("' + boot.icon + '")';
+      bm.style.backgroundSize = 'cover';
+      bm.style.backgroundPosition = 'center';
+      bm.innerHTML = '';
+    }
+  } catch (e) {}
+})();
+</script>
 
 <!-- ============ TITLE BAR (desktop-app style) ============ -->
 <div id="title-bar">
@@ -1194,6 +1214,7 @@
       <div class="nav-item" data-pane="pane-quests">Games</div>
       <div class="nav-item" data-pane="pane-casino">Casino</div>
       <div class="nav-item" data-pane="pane-themes">Themes</div>
+      <div class="nav-item" data-pane="pane-appicon">App Icon</div>
       <div class="nav-item" data-pane="pane-accessibility">Accessibility</div>
       <div class="nav-item" data-pane="pane-notifications">Notifications</div>
       <div class="nav-item" data-pane="pane-applications">Applications</div>
@@ -1355,6 +1376,11 @@
       <div class="settings-pane hidden" id="pane-themes">
         <h2>Themes</h2>
         <p class="desc">Themes are in the Shop now. Dark, Light, Sync with Computer, Ash and Onyx are free there for everyone.</p>
+      </div>
+
+      <div class="settings-pane hidden" id="pane-appicon">
+        <h2>App Icon</h2>
+        <div id="appicon-pane-body"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-accessibility">
@@ -2564,7 +2590,7 @@
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=200"></script>
+<script defer src="script.js?v=201"></script>
 <script defer src="bank.js?v=6"></script>
 <script defer src="hacker.js?v=4"></script>
 <script defer src="terminal.js?v=2"></script>
