@@ -4915,15 +4915,22 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   let sawPuterQuota = false;
   let actionErr = null;
   let forbiddenErr = null;
+  const hasDriver = candidates.some(c => c.kind === 'puter_driver');
+  const driverReserve = hasDriver ? Math.min(8, Math.max(1, Math.floor(AI_MAX_ATTEMPTS / 2))) : 0;
+  const limitFor = c => c.kind === 'puter_driver' ? AI_MAX_ATTEMPTS : AI_MAX_ATTEMPTS - driverReserve;
 
   for (const c of candidates) {
     if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
     if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
     if (attempts >= AI_MAX_ATTEMPTS) break;
+    if (attempts >= limitFor(c)) {
+      if (c.kind !== 'puter_driver' && hasDriver) continue;
+      break;
+    }
 
     let dropTemp = false;
     let retried429 = false;
-    for (let subTry = 0; subTry < 3 && attempts < AI_MAX_ATTEMPTS; subTry++) {
+    for (let subTry = 0; subTry < 3 && attempts < limitFor(c); subTry++) {
       attempts++;
       try {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: false, omitTemperature: dropTemp });
@@ -5179,19 +5186,26 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   let sawPuterQuota = false;
   let actionErr = null;
   let forbiddenErr = null;
+  const hasDriver = candidates.some(c => c.kind === 'puter_driver');
+  const driverReserve = hasDriver ? Math.min(8, Math.max(1, Math.floor(maxAttempts / 2))) : 0;
+  const limitFor = c => c.kind === 'puter_driver' ? maxAttempts : maxAttempts - driverReserve;
 
   for (const c of candidates) {
     if (externalSignal && externalSignal.aborted) break;
     if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
     if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
     if (attempts >= maxAttempts) break;
+    if (attempts >= limitFor(c)) {
+      if (c.kind !== 'puter_driver' && hasDriver) continue;
+      break;
+    }
 
     const reqTimeoutMs = Number(opts.timeoutMs) > 0
       ? Number(opts.timeoutMs)
       : (/opus/i.test(c.model) ? 120000 : 90000);
     let dropTemp = false;
     let retried429 = false;
-    for (let subTry = 0; subTry < 3 && attempts < maxAttempts; subTry++) {
+    for (let subTry = 0; subTry < 3 && attempts < limitFor(c); subTry++) {
       if (externalSignal && externalSignal.aborted) break;
       attempts++;
       const abortLink = linkedAbort(externalSignal, reqTimeoutMs);
