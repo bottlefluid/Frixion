@@ -507,11 +507,24 @@ http.createServer(async (req, res) => {
     }
     return reply(res, 200, { username: 'mockputer', uuid: 'puter-uuid-1' });
   }
-  if (req.method !== 'POST' || (u.pathname !== '/v1/chat/completions' && u.pathname !== '/puterai/openai/v1/chat/completions')) {
+  const isDriver = req.method === 'POST' && u.pathname === '/drivers/call';
+  if (req.method !== 'POST' || (!isDriver && u.pathname !== '/v1/chat/completions' && u.pathname !== '/puterai/openai/v1/chat/completions')) {
     return reply(res, 404, { error: 'not found' });
   }
   const body = JSON.parse((await readBody(req)) || '{}');
-  const msgs = Array.isArray(body.messages) ? body.messages : [];
+  const driverArgs = isDriver && body.args && typeof body.args === 'object' ? body.args : {};
+  const msgs = Array.isArray(isDriver ? driverArgs.messages : body.messages) ? (isDriver ? driverArgs.messages : body.messages) : [];
+  const modelName = String((isDriver ? driverArgs.model : body.model) || '');
+  const wantStream = isDriver ? driverArgs.stream === true : body.stream === true;
+  if (isDriver) {
+    const ctype = String(req.headers['content-type'] || '').toLowerCase();
+    const okBody = body && body.interface === 'puter-chat-completion' && body.driver === 'ai-chat' && body.method === 'complete'
+      && typeof body.auth_token === 'string' && body.auth_token.length >= 8
+      && body.args && typeof body.args === 'object' && typeof body.args.model === 'string' && Array.isArray(body.args.messages);
+    if (!ctype.startsWith('text/plain;actually=json') || !okBody) {
+      return reply(res, 400, { success: false, error: { code: 'bad_request', message: 'Invalid driver request.' } });
+    }
+  }
   const sysMsg = msgs.find(m => m && m.role === 'system');
   const sysTxt = String((sysMsg && sysMsg.content) || '');
   const wantTitle = /\[\[TITLE:/i.test(sysTxt);
@@ -520,6 +533,15 @@ http.createServer(async (req, res) => {
   const slowM = /\[MOCK_SLOW_MS:(\d+)\]/.exec(prompt);
   if (slowM) {
     await new Promise(r => setTimeout(r, Math.min(8000, Math.max(50, Number(slowM[1])))));
+  }
+  if (!isDriver && /\[MOCK_DRIVER_ONLY\]/.test(prompt)) {
+    return reply(res, 404, { error: { message: 'Model not available on this endpoint', code: 'model_not_found' } });
+  }
+  if (isDriver && /\[MOCK_DRIVER_402\]/.test(prompt)) {
+    return reply(res, 200, { success: false, error: { code: 'usage-limited', message: 'Usage limit reached' } });
+  }
+  if (isDriver && /\[MOCK_DRIVER_401\]/.test(prompt)) {
+    return reply(res, 200, { success: false, error: { code: 'token_auth_failed', message: 'Authentication failed' } });
   }
   if (/\[MOCK_PUTER_401\]/.test(prompt)) {
     return reply(res, 401, { error: { message: 'Authentication failed', code: 'token_auth_failed' } });
@@ -536,7 +558,7 @@ http.createServer(async (req, res) => {
   const cleanPrompt = prompt.replace(/\[MOCK_[^\]]+\]/g, '').trim();
   let baseReply;
   if (/\[MOCK_ECHO_MODEL\]/.test(prompt)) {
-    baseReply = `MODEL:${body.model || ''} PATH:${u.pathname}`;
+    baseReply = `MODEL:${modelName} PATH:${u.pathname}`;
   } else if (/\[MOCK_CHECK_FRX\]/.test(prompt)) {
     const okFrx = /Frixion Bank/.test(sysTxt) && /Orbs/.test(sysTxt) && /SapphireAI/.test(sysTxt) && /Sapphire 4 Null/.test(sysTxt) && /Claude/i.test(sysTxt);
     baseReply = okFrx ? 'FRX_KNOWLEDGE_OK' : 'FRX_KNOWLEDGE_MISSING';
@@ -676,7 +698,34 @@ http.createServer(async (req, res) => {
         : 'Smart Auto Title';
   const replyText = wantTitle ? `[[TITLE: ${autoTitle}]]\n\n${thinkPrefix}${baseReply}` : `${thinkPrefix}${baseReply}`;
 
-  if (body.stream === true) {
+  if (isDriver) {
+    if (wantStream) {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache' });
+      let closed = false;
+      res.on('close', () => { closed = true; });
+      const mid = Math.max(1, Math.floor(replyText.length / 2));
+      for (const part of [replyText.slice(0, mid), replyText.slice(mid)]) {
+        if (closed) break;
+        if (part) res.write(JSON.stringify({ type: 'text', text: part }) + '\n');
+      }
+      if (!closed) {
+        res.write(JSON.stringify({ type: 'reasoning', reasoning: 'Checked the request.' }) + '\n');
+        res.write(JSON.stringify({ type: 'usage', usage: { input_tokens: 12, output_tokens: 8 }, usageDetails: { inputTokens: 12, outputTokens: 8 } }) + '\n');
+        res.end();
+      }
+      return;
+    }
+    return reply(res, 200, {
+      success: true,
+      result: {
+        message: { role: 'assistant', content: replyText },
+        usage: { input_tokens: 12, output_tokens: 8 },
+        usageDetails: { inputTokens: 12, outputTokens: 8 },
+      },
+    });
+  }
+
+  if (wantStream) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
     let closed = false;
     res.on('close', () => { closed = true; });

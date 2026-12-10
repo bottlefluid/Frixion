@@ -1779,6 +1779,7 @@ const UPDATES = [
       'Subscriptions Redesign & Free Plan Conversion: Redesigned Settings > Subscriptions into full-width plan bars with live remaining time on your active plan, Auto-Renew ON/OFF switching, and free proportional time conversion when switching to a lower plan.',
       'Music 0.01x Precision, Long Controls & Opaque Terminal: Added 0.01x playback speed precision with direct numeric input, full-width card Play/Pause/Stop bar buttons without flicker, and an opaque theme-matched Fullscreen Terminal.',
       'Custom App Icons & Unread Badge (#124): Pick from 12 App Icon presets (incl. Crimson Tint & Match Theme), custom colors/gradients, or your own uploaded image under Settings > App Icon — with live unread number badges on your browser tab, Frixion Desktop taskbar/dock, Home icon, and Home Screen app.',
+      'Sapphire AI Puter Fallback (#125): When Puter\'s OpenAI-style endpoint refuses a model, Sapphire now calls Puter\'s driver API, streams the reply, and shows clear quota or sign-in errors.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',

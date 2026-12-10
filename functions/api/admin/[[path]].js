@@ -4267,7 +4267,7 @@ const SAPPHIRE_MODEL_PREFS = {
   'sapphire-4-null': {
     providers: ['puter'],
     models: {
-      puter: ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'],
+      puter: ['claude-opus-5-5', 'anthropic/claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'],
       mock: ['claude-opus-5-5'],
     },
   },
@@ -4544,10 +4544,20 @@ function aiProviderGroups(env, opts = {}) {
   if (opts && typeof opts.puterToken === 'string') addPuterKey(opts.puterToken);
   for (const k of splitSecretKeys(env, ['PUTER', 'PUTER_TOKEN', 'PUTER_API_KEY'])) addPuterKey(k);
   if (puterKeys.length) {
+    const base = puterApiBase(env);
     groups.push({
       provider: 'puter',
       kind: 'openai',
-      url: `${puterApiBase(env)}/puterai/openai/v1/chat/completions`,
+      url: `${base}/puterai/openai/v1/chat/completions`,
+      keys: puterKeys,
+      models: ['gemini-4-hydrogen'],
+      customModel: false,
+      extraHeaders: null,
+    });
+    groups.push({
+      provider: 'puter_driver',
+      kind: 'puter_driver',
+      url: `${base}/drivers/call`,
       keys: puterKeys,
       models: ['gemini-4-hydrogen'],
       customModel: false,
@@ -4572,6 +4582,157 @@ function extractOpenAiReply(j) {
   text = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '').trim();
   const rawTokens = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
   return { text, totalTokens: Number.isFinite(rawTokens) && rawTokens > 0 ? Math.ceil(rawTokens) : 0 };
+}
+
+function extractDriverUsageTokens(u) {
+  if (!u) return 0;
+  const num = v => Number(v) || 0;
+  if (Array.isArray(u)) {
+    const sum = u.reduce((s, item) => s + extractDriverUsageTokens(item), 0);
+    return Number.isFinite(sum) && sum > 0 ? Math.ceil(sum) : 0;
+  }
+  if (typeof u === 'object') {
+    const total = num(u.total_tokens || u.totalTokens);
+    const io = num(u.prompt_tokens || u.input_tokens || u.inputTokens) + num(u.completion_tokens || u.output_tokens || u.outputTokens);
+    const val = total || io || num(u.amount || u.tokens);
+    return Number.isFinite(val) && val > 0 ? Math.ceil(val) : 0;
+  }
+  return 0;
+}
+
+function extractPuterDriverReply(j) {
+  if (typeof (j && j.result) === 'string') return { text: String(j.result).trim(), totalTokens: 0 };
+  const res = (j && j.result && typeof j.result === 'object') ? j.result : j;
+  if (!res || typeof res !== 'object') return { text: '', totalTokens: 0 };
+  if (Array.isArray(res.choices)) return extractOpenAiReply(res);
+  const msg = res.message && typeof res.message === 'object' ? res.message : null;
+  let text = '';
+  if (msg) {
+    if (typeof msg.content === 'string') text = msg.content;
+    else if (Array.isArray(msg.content)) text = msg.content.map(p => (p && typeof p.text === 'string' ? p.text : (typeof p === 'string' ? p : ''))).join('');
+  } else if (typeof res.text === 'string') {
+    text = res.text;
+  } else if (typeof res.content === 'string') {
+    text = res.content;
+  }
+  text = String(text || '').replace(/<think[\s\S]*?<\/think>/gi, '').replace(/<think[\s\S]*$/gi, '').trim();
+  const tok = extractDriverUsageTokens(res.usage)
+    || extractDriverUsageTokens(res.usageDetails)
+    || extractDriverUsageTokens(j && j.usage)
+    || extractDriverUsageTokens(j && j.usageDetails);
+  return { text, totalTokens: tok };
+}
+
+function extractDriverStreamLine(j) {
+  if (!j || typeof j !== 'object') return { dContent: '', rContent: '', uTot: 0, errObj: null };
+  if (j.success === false || (j.error && typeof j.error === 'object')) {
+    const errObj = (j.error && typeof j.error === 'object') ? j.error : { message: String(j.error || 'Upstream AI error.') };
+    return { dContent: '', rContent: '', uTot: 0, errObj };
+  }
+  const typ = typeof j.type === 'string' ? j.type : '';
+  if (typ === 'error') {
+    return {
+      dContent: '', rContent: '', uTot: 0,
+      errObj: { message: String(j.message || 'Upstream AI error.'), code: String(j.code || ''), status: Number(j.status) || 0 },
+    };
+  }
+  const usage = extractDriverUsageTokens(j.usage) || extractDriverUsageTokens(j.usageDetails) || (typ === 'usage' ? extractDriverUsageTokens(j) : 0);
+  if (typ === 'usage') return { dContent: '', rContent: '', uTot: usage, errObj: null };
+  if (typ === 'reasoning') {
+    return { dContent: '', rContent: (typeof j.reasoning === 'string' ? j.reasoning : (typeof j.text === 'string' ? j.text : '')), uTot: usage, errObj: null };
+  }
+  if (typ === 'text') return { dContent: (typeof j.text === 'string' ? j.text : ''), rContent: '', uTot: usage, errObj: null };
+  if (Array.isArray(j.choices) && j.choices[0]) {
+    const ch = j.choices[0];
+    return {
+      dContent: (ch.delta && typeof ch.delta.content === 'string') ? ch.delta.content : '',
+      rContent: (ch.delta && typeof ch.delta.reasoning_content === 'string') ? ch.delta.reasoning_content : '',
+      uTot: usage,
+      errObj: null,
+    };
+  }
+  if (!typ && typeof j.text === 'string') return { dContent: j.text, rContent: '', uTot: usage, errObj: null };
+  return { dContent: '', rContent: '', uTot: usage, errObj: null };
+}
+
+function sanitizePuterErrMsg(raw) {
+  let s = String(raw || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/\b(claude|anthropic|opus|sonnet|haiku|fable|gemini|google|openai|gpt|luna|sol|astra|grok|xai|openrouter|infron)[-_./:\w]*/gi, 'this model');
+  return s.slice(0, 220);
+}
+
+function classifyPuterError(status, bodyText) {
+  let j = null;
+  if (bodyText) {
+    try { j = JSON.parse(bodyText); } catch (_) {}
+  }
+  const errObj = (j && typeof j.error === 'object' && j.error) ? j.error : j;
+  const code = String((errObj && errObj.code) || (j && j.code) || '').trim();
+  const rawMsg = (errObj && (errObj.message || errObj.msg || (typeof errObj.error === 'string' ? errObj.error : ''))) || '';
+  const st = Number((errObj && errObj.status) || status || 502) || 502;
+  const lc = `${code} ${rawMsg}`.toLowerCase();
+
+  if (st === 402 || /usage[-_ ]?(exhausted|limited)|insufficient[-_ ]?funds|out of (credit|funds)|no (credit|funds)|payment[_ ]required|quota|allowance|spend[_ ]limit|credit balance/.test(lc)) {
+    return {
+      kind: 'quota',
+      status: 402,
+      code: 'PUTER_QUOTA',
+      message: 'Your Puter account ran out of free AI allowance for this month. Top up at puter.com or switch Puter accounts in Settings > Applications.',
+    };
+  }
+  if (/email[_ ]?must[_ ]?be[_ ]?confirmed|email[_ ]?not[_ ]?confirmed|verify (your )?email/.test(lc)) {
+    return {
+      kind: 'action',
+      status: 403,
+      code: 'PUTER_ACTION_REQUIRED',
+      message: 'Verify your email address on puter.com to use SapphireAI models.',
+    };
+  }
+  if (/phone[_ ]?verification|card[_ ]?verification|verification[_ ]?required|captcha/.test(lc)) {
+    return {
+      kind: 'action',
+      status: 403,
+      code: 'PUTER_ACTION_REQUIRED',
+      message: 'Complete account verification on puter.com to use this SapphireAI model.',
+    };
+  }
+  if (/temporary_accounts_not_allowed|user_tokens_only/.test(lc)) {
+    return {
+      kind: 'action',
+      status: 403,
+      code: 'PUTER_ACTION_REQUIRED',
+      message: 'Sign in with a full Puter account (not a guest/temp session) in Settings > Applications.',
+    };
+  }
+  if (st === 401 || /token_auth_failed|token_missing|reauth_required|invalid[_ ]?token|token[_ ]?expired|session[_ ]?expired|authentication failed|unauthorized|not[_ ]?signed[_ ]?in|no[_ ]?auth|jwt/.test(lc)) {
+    return {
+      kind: 'auth',
+      status: 401,
+      code: 'PUTER_AUTH_REQUIRED',
+      message: 'Your Puter session expired. Click Connect Puter to sign in again.',
+    };
+  }
+  if (st === 429 || /rate[_ -]?limit|too many requests|overloaded|temporarily unavailable/.test(lc)) {
+    return {
+      kind: 'rate_limit',
+      status: 429,
+      code: 'PUTER_RATE_LIMIT',
+      message: 'Puter is temporarily rate-limiting requests. Try again in a few seconds.',
+    };
+  }
+  if (st === 400 || st === 404 || st === 422 || /model[_ ]?(not[_ ]?found|unavailable|disabled)|unknown[_ ]?model|unsupported[_ ]?model|no such model|driver[_ ]?not[_ ]?found/.test(lc)) {
+    return { kind: 'model', status: st, code, message: sanitizePuterErrMsg(rawMsg) };
+  }
+  if (st === 403) {
+    const clean = sanitizePuterErrMsg(rawMsg);
+    return {
+      kind: 'forbidden',
+      status: 403,
+      code: 'PUTER_FORBIDDEN',
+      message: clean ? `Puter declined this request: ${clean}` : 'Puter declined this AI request. Reconnect in Settings > Applications or try another model.',
+    };
+  }
+  return { kind: 'server', status: st, code, message: sanitizePuterErrMsg(rawMsg) };
 }
 
 function extractGeminiReply(j) {
@@ -4603,11 +4764,16 @@ function orderAiGroupsForModel(groups, modelId) {
   const rank = p => {
     if (p === 'mock') return -2;
     if (p === 'custom') return -1;
+    if (p === 'puter_driver') {
+      const pidx = provOrder.indexOf('puter');
+      return pidx === -1 ? 99.5 : pidx + 0.5;
+    }
     const idx = provOrder.indexOf(p);
     return idx === -1 ? 99 : idx;
   };
   return groups.slice().sort((a, b) => rank(a.provider) - rank(b.provider)).map(g => {
-    const customList = !g.customModel && pref.models && pref.models[g.provider];
+    const prefProv = g.provider === 'puter_driver' ? 'puter' : g.provider;
+    const customList = !g.customModel && pref.models && (pref.models[g.provider] || pref.models[prefProv]);
     const models = customList ? customList.slice() : g.models;
     return { ...g, models };
   });
@@ -4621,17 +4787,89 @@ const sleepAbortable = (ms, sig) => new Promise(res => {
 });
 
 function buildPuterChatPayload(candidate, systemPrompt, historyMsgs, maxTokens, temperature, { stream = false, omitTemperature = false } = {}) {
+  const msgs = [
+    { role: 'system', content: systemPrompt },
+    ...historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '') })),
+  ];
+  if (candidate && candidate.kind === 'puter_driver') {
+    const args = {
+      model: candidate.model,
+      messages: msgs,
+      max_tokens: maxTokens,
+    };
+    if (stream) args.stream = true;
+    if (!omitTemperature && Number.isFinite(temperature)) args.temperature = temperature;
+    return {
+      auth_token: candidate.key,
+      interface: 'puter-chat-completion',
+      driver: 'ai-chat',
+      test_mode: false,
+      method: 'complete',
+      args,
+    };
+  }
   const payload = {
     model: candidate.model,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      ...historyMsgs.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '') })),
-    ],
+    messages: msgs,
     max_tokens: maxTokens,
   };
   if (stream) payload.stream = true;
   if (!omitTemperature && Number.isFinite(temperature)) payload.temperature = temperature;
   return payload;
+}
+
+function buildPuterReqHeaders(candidate) {
+  if (candidate && candidate.kind === 'puter_driver') {
+    return {
+      'Content-Type': 'text/plain;actually=json',
+      Accept: 'application/x-ndjson, application/json',
+      Authorization: `Bearer ${candidate.key}`,
+      ...(candidate.extraHeaders || {}),
+    };
+  }
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${candidate.key}`,
+    ...(candidate.extraHeaders || {}),
+  };
+}
+
+async function clearExpiredPuterDoc(env, name) {
+  if (!name) return;
+  const pPath = aiPuterPath(name);
+  const [pDoc] = await fsGetMany(env, [pPath]).catch(() => []);
+  if (!pDoc || !pDoc.data || !pDoc.data.connected) return;
+  const nextData = { connected: false, token: '', username: String(pDoc.data.username || ''), updatedAt: Date.now() };
+  await fsCommit(env, [setDocWrite(env, pPath, nextData, { updateTime: pDoc.updateTime })]).catch(() => {});
+}
+
+function throwClassifiedSapphireFailure({ actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, lastStatus, rejectedTokens, storedPuterToken }) {
+  if (actionErr) {
+    fail(actionErr.status || 403, actionErr.message, { code: actionErr.code || 'PUTER_ACTION_REQUIRED', configured: true });
+  }
+  if (sawPuterQuota || lastStatus === 402) {
+    fail(402, 'Your Puter account ran out of free AI allowance for this month. Top up at puter.com or switch Puter accounts in Settings > Applications.', {
+      code: 'PUTER_QUOTA', configured: true,
+    });
+  }
+  if (sawPuterAuth || lastStatus === 401) {
+    fail(401, 'Your Puter session expired. Click Connect Puter to sign in again.', {
+      code: 'PUTER_AUTH_REQUIRED',
+      puterNeedsAuth: true,
+      clearStoredPuter: !!(storedPuterToken && rejectedTokens && rejectedTokens.has(storedPuterToken)),
+      configured: true,
+    });
+  }
+  if (forbiddenErr) {
+    fail(403, forbiddenErr.message || 'Puter declined this AI request. Check your Puter account or try another model.', {
+      code: forbiddenErr.code || 'PUTER_FORBIDDEN',
+      configured: true,
+    });
+  }
+  if (sawRateLimit || lastStatus === 429) {
+    fail(503, 'Puter is temporarily rate-limiting requests. Try again in a few seconds.', { configured: true });
+  }
+  fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
 }
 
 async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
@@ -4663,6 +4901,8 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   }
 
   const badKeys = new Set();
+  const badQuotaTokens = new Set();
+  const rejectedTokens = new Set();
   const badProviderModels = new Set();
   const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0);
   const sysPromptTokensEst = Math.floor(systemPrompt.length / 4);
@@ -4673,9 +4913,11 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   let sawRateLimit = false;
   let sawPuterAuth = false;
   let sawPuterQuota = false;
+  let actionErr = null;
+  let forbiddenErr = null;
 
   for (const c of candidates) {
-    if (badKeys.has(c.keyId)) continue;
+    if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
     if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
     if (attempts >= AI_MAX_ATTEMPTS) break;
 
@@ -4687,31 +4929,62 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: false, omitTemperature: dropTemp });
         const r = await fetch(c.url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key}`, ...(c.extraHeaders || {}) },
+          headers: buildPuterReqHeaders(c),
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(/opus/i.test(c.model) ? 120000 : 90000),
         });
 
-        if (r.status === 400 && !dropTemp) { await r.text().catch(() => ''); dropTemp = true; continue; }
-        if (r.status === 401 || r.status === 403) { badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = r.status; break; }
-        if (r.status === 402) { badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
-        if (r.status === 429) {
-          if (c.provider === 'puter' && c.kLen === 1 && !retried429) {
-            retried429 = true;
-            await sleepAbortable(1000, null);
-            continue;
+        if (!r.ok) {
+          const errTxt = await r.text().catch(() => '');
+          const cls = classifyPuterError(r.status, errTxt);
+          if (cls.kind === 'rate_limit') {
+            if ((c.provider === 'puter' || c.provider === 'puter_driver') && c.kLen === 1 && !retried429) {
+              retried429 = true;
+              await sleepAbortable(1000, null);
+              continue;
+            }
+            sawRateLimit = true; lastStatus = 429; break;
           }
-          sawRateLimit = true; lastStatus = 429; break;
+          if (cls.kind === 'quota') {
+            badQuotaTokens.add(c.key);
+            badKeys.add(c.keyId);
+            sawPuterQuota = true; lastStatus = 402; break;
+          }
+          if (cls.kind === 'action') {
+            badKeys.add(c.keyId);
+            if (!actionErr) actionErr = cls;
+            lastStatus = 403; break;
+          }
+          if (cls.kind === 'auth') {
+            rejectedTokens.add(c.key);
+            badKeys.add(c.keyId);
+            sawPuterAuth = true; lastStatus = 401; break;
+          }
+          if (cls.kind === 'forbidden') {
+            badKeys.add(c.keyId);
+            if (!forbiddenErr) forbiddenErr = cls;
+            lastStatus = 403; break;
+          }
+          if (cls.kind === 'model') {
+            if (r.status === 400 && !dropTemp) { dropTemp = true; continue; }
+            badProviderModels.add(`${c.provider}:${c.model}`);
+            lastStatus = r.status; break;
+          }
+          lastStatus = r.status || 502; break;
         }
-        if (r.status === 400 || r.status === 404 || r.status === 422) {
-          badProviderModels.add(`${c.provider}:${c.model}`);
-          lastStatus = r.status;
-          break;
-        }
-        if (r.status >= 500 || !r.ok) { lastStatus = r.status || 502; break; }
 
         const j = await r.json().catch(() => null);
-        const parsed = extractOpenAiReply(j);
+        if (c.kind === 'puter_driver' && j && (j.success === false || j.error)) {
+          const cls = classifyPuterError((j.error && j.error.status) || 502, JSON.stringify(j));
+          if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
+          if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
+          if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
+          if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
+          if (cls.kind === 'model') { badProviderModels.add(`${c.provider}:${c.model}`); lastStatus = cls.status || 400; break; }
+          lastStatus = cls.status || 502; break;
+        }
+
+        const parsed = c.kind === 'puter_driver' ? extractPuterDriverReply(j) : extractOpenAiReply(j);
         if (!parsed.text) { lastStatus = 502; break; }
 
         const elapsedMs = Date.now() - startedAt;
@@ -4730,20 +5003,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
     }
   }
 
-  if (sawPuterQuota || lastStatus === 402) {
-    fail(402, 'Your Puter account ran out of free AI allowance for this month. Top up at puter.com or switch Puter accounts in Settings > Applications.', {
-      code: 'PUTER_QUOTA', configured: true,
-    });
-  }
-  if (sawPuterAuth || lastStatus === 401 || lastStatus === 403) {
-    fail(401, 'Your Puter session expired. Click Connect Puter to sign in again.', {
-      code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
-    });
-  }
-  if (sawRateLimit || lastStatus === 429) {
-    fail(503, 'Puter is temporarily rate-limiting requests. Try again in a few seconds.', { configured: true });
-  }
-  fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
+  throwClassifiedSapphireFailure({ actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, lastStatus, rejectedTokens, storedPuterToken: opts.storedPuterToken });
 }
 
 function linkedAbort(externalSignal, timeoutMs) {
@@ -4905,6 +5165,8 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   }
 
   const badKeys = new Set();
+  const badQuotaTokens = new Set();
+  const rejectedTokens = new Set();
   const badProviderModels = new Set();
   const maxAttempts = Number(opts.maxAttempts) > 0 ? Number(opts.maxAttempts) : AI_MAX_ATTEMPTS;
   const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0);
@@ -4915,10 +5177,12 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   let sawRateLimit = false;
   let sawPuterAuth = false;
   let sawPuterQuota = false;
+  let actionErr = null;
+  let forbiddenErr = null;
 
   for (const c of candidates) {
     if (externalSignal && externalSignal.aborted) break;
-    if (badKeys.has(c.keyId)) continue;
+    if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
     if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
     if (attempts >= maxAttempts) break;
 
@@ -4935,35 +5199,51 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: true, omitTemperature: dropTemp });
         const r = await fetch(c.url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key}`, ...(c.extraHeaders || {}) },
+          headers: buildPuterReqHeaders(c),
           body: JSON.stringify(payload),
           signal: abortLink.signal,
         });
 
-        if (r.status === 400 && !dropTemp) {
-          await r.text().catch(() => '');
+        if (!r.ok) {
+          const errTxt = await r.text().catch(() => '');
           abortLink.cleanup();
-          dropTemp = true;
-          continue;
-        }
-        if (r.status === 401 || r.status === 403) { abortLink.cleanup(); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = r.status; break; }
-        if (r.status === 402) { abortLink.cleanup(); badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
-        if (r.status === 429) {
-          abortLink.cleanup();
-          if (c.provider === 'puter' && c.kLen === 1 && !retried429 && !(externalSignal && externalSignal.aborted)) {
-            retried429 = true;
-            await sleepAbortable(1000, externalSignal);
-            continue;
+          const cls = classifyPuterError(r.status, errTxt);
+          if (cls.kind === 'rate_limit') {
+            if ((c.provider === 'puter' || c.provider === 'puter_driver') && c.kLen === 1 && !retried429 && !(externalSignal && externalSignal.aborted)) {
+              retried429 = true;
+              await sleepAbortable(1000, externalSignal);
+              continue;
+            }
+            sawRateLimit = true; lastStatus = 429; break;
           }
-          sawRateLimit = true; lastStatus = 429; break;
+          if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
+          if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
+          if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
+          if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
+          if (cls.kind === 'model') {
+            if (r.status === 400 && !dropTemp) { dropTemp = true; continue; }
+            badProviderModels.add(`${c.provider}:${c.model}`);
+            lastStatus = r.status; break;
+          }
+          lastStatus = r.status || 502; break;
         }
-        if (r.status === 400 || r.status === 404 || r.status === 422) {
-          abortLink.cleanup();
-          badProviderModels.add(`${c.provider}:${c.model}`);
-          lastStatus = r.status;
-          break;
+
+        const cType = String(r.headers.get('content-type') || '');
+        if (c.kind === 'puter_driver' && (!r.body || /application\/json/i.test(cType))) {
+          const j = await r.json().catch(() => null);
+          if (!j) { abortLink.cleanup(); lastStatus = 502; break; }
+          if (j.success === false || j.error) {
+            abortLink.cleanup();
+            const cls = classifyPuterError((j.error && j.error.status) || 502, JSON.stringify(j));
+            if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
+            if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
+            if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
+            if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
+            if (cls.kind === 'model') { badProviderModels.add(`${c.provider}:${c.model}`); lastStatus = cls.status || 400; break; }
+            lastStatus = cls.status || 502; break;
+          }
+          return { response: r, preParsedJson: j, candidate: c, startedAt, inputChars, sysPromptTokensEst, slowThresholdMs, abortLink };
         }
-        if (r.status >= 500 || !r.ok) { abortLink.cleanup(); lastStatus = r.status || 502; break; }
 
         return { response: r, candidate: c, startedAt, inputChars, sysPromptTokensEst, slowThresholdMs, abortLink };
       } catch (_) {
@@ -4975,20 +5255,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   }
 
   if (externalSignal && externalSignal.aborted) fail(499, 'Stopped generating.');
-  if (sawPuterQuota || lastStatus === 402) {
-    fail(402, 'Your Puter account ran out of free AI allowance for this month. Top up at puter.com or switch Puter accounts in Settings > Applications.', {
-      code: 'PUTER_QUOTA', configured: true,
-    });
-  }
-  if (sawPuterAuth || lastStatus === 401 || lastStatus === 403) {
-    fail(401, 'Your Puter session expired. Click Connect Puter to sign in again.', {
-      code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
-    });
-  }
-  if (sawRateLimit || lastStatus === 429) {
-    fail(503, 'Puter is temporarily rate-limiting requests. Try again in a few seconds.', { configured: true });
-  }
-  fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
+  throwClassifiedSapphireFailure({ actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, lastStatus, rejectedTokens, storedPuterToken: opts.storedPuterToken });
 }
 
 function sanitizeStepList(raw) {
@@ -5803,18 +6070,54 @@ async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts =
   const opened = await openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts, externalSignal);
   try {
     const cType = String(opened.response.headers.get('content-type') || '');
+    const isNdjson = /x-ndjson/i.test(cType);
     let text = '';
     let reasoningText = '';
     let upstreamTokens = 0;
-    if (!opened.response.body || /application\/json/i.test(cType)) {
-      const j = await opened.response.json().catch(() => null);
-      const parsed = opened.candidate.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j);
+    if (opened.preParsedJson !== undefined || !opened.response.body || /application\/json/i.test(cType)) {
+      const j = opened.preParsedJson !== undefined ? opened.preParsedJson : await opened.response.json().catch(() => null);
+      const parsed = opened.candidate.kind === 'puter_driver'
+        ? extractPuterDriverReply(j)
+        : (opened.candidate.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j));
       text = parsed.text || '';
       upstreamTokens = parsed.totalTokens || 0;
     } else {
       const reader = opened.response.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
+      let streamErr = null;
+      const processLine = rawLn => {
+        const t = rawLn.trim();
+        if (!t) return;
+        let payload = t;
+        if (!isNdjson) {
+          if (!t.startsWith('data:')) return;
+          payload = t.slice(5).trim();
+        }
+        if (!payload || payload === '[DONE]') return;
+        let j;
+        try { j = JSON.parse(payload); } catch (_) { return; }
+        if (opened.candidate.kind === 'puter_driver' || isNdjson) {
+          const d = extractDriverStreamLine(j);
+          if (d.errObj) { streamErr = d.errObj; return; }
+          if (d.dContent) text += d.dContent;
+          if (d.rContent) reasoningText += d.rContent;
+          if (d.uTot > 0) upstreamTokens = d.uTot;
+        } else if (opened.candidate.kind === 'gemini') {
+          const cand = j && Array.isArray(j.candidates) && j.candidates[0];
+          const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+          text += parts.map(p => (p && typeof p.text === 'string' ? p.text : '')).join('');
+          const um = j && j.usageMetadata;
+          const uTot = um && (Number(um.totalTokenCount) || ((Number(um.promptTokenCount) || 0) + (Number(um.candidatesTokenCount) || 0)));
+          if (Number.isFinite(uTot) && uTot > 0) upstreamTokens = Math.ceil(uTot);
+        } else {
+          const ch = j && Array.isArray(j.choices) && j.choices[0];
+          if (ch && ch.delta && typeof ch.delta.content === 'string') text += ch.delta.content;
+          if (ch && ch.delta && typeof ch.delta.reasoning_content === 'string') reasoningText += ch.delta.reasoning_content;
+          const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
+          if (Number.isFinite(uTot) && uTot > 0) upstreamTokens = Math.ceil(uTot);
+        }
+      };
       while (true) {
         if (externalSignal && externalSignal.aborted) break;
         const { value, done } = await reader.read();
@@ -5822,28 +6125,16 @@ async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts =
         buf += dec.decode(value, { stream: true });
         const lines = buf.split(/\r?\n/);
         buf = lines.pop() || '';
-        for (const ln of lines) {
-          const t = ln.trim();
-          if (!t.startsWith('data:')) continue;
-          const payload = t.slice(5).trim();
-          if (!payload || payload === '[DONE]') continue;
-          let j;
-          try { j = JSON.parse(payload); } catch (_) { continue; }
-          if (opened.candidate.kind === 'gemini') {
-            const cand = j && Array.isArray(j.candidates) && j.candidates[0];
-            const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
-            text += parts.map(p => (p && typeof p.text === 'string' ? p.text : '')).join('');
-            const um = j && j.usageMetadata;
-            const uTot = um && (Number(um.totalTokenCount) || ((Number(um.promptTokenCount) || 0) + (Number(um.candidatesTokenCount) || 0)));
-            if (Number.isFinite(uTot) && uTot > 0) upstreamTokens = Math.ceil(uTot);
-          } else {
-            const ch = j && Array.isArray(j.choices) && j.choices[0];
-            if (ch && ch.delta && typeof ch.delta.content === 'string') text += ch.delta.content;
-            if (ch && ch.delta && typeof ch.delta.reasoning_content === 'string') reasoningText += ch.delta.reasoning_content;
-            const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
-            if (Number.isFinite(uTot) && uTot > 0) upstreamTokens = Math.ceil(uTot);
-          }
-        }
+        for (const ln of lines) processLine(ln);
+      }
+      if (buf.trim()) processLine(buf);
+      if (streamErr && !text.trim()) {
+        const cls = classifyPuterError(streamErr.status || 403, JSON.stringify({ error: streamErr }));
+        fail(cls.status || 502, cls.message || 'Sapphire could not answer right now.', {
+          code: cls.code || 'PUTER_ERROR',
+          ...(cls.kind === 'auth' ? { puterNeedsAuth: true, clearStoredPuter: !!(opts.storedPuterToken && opts.storedPuterToken === opened.candidate.key) } : {}),
+          configured: true,
+        });
       }
     }
     let cleanReply = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '').trim().slice(0, AI_MAX_REPLY_CHARS);
@@ -6153,7 +6444,7 @@ async function aiRoute(env, b, ctx = null) {
     try {
       opened = await openSapphireUpstreamStream(env, historyMsgs, qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(128, qInfo.dailyTokens - usedBefore)), {
         systemPrompt: buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg),
-        modelCfg, effortCfg, permCfg, temperature: effortCfg.temp, puterToken, forcePuter,
+        modelCfg, effortCfg, permCfg, temperature: effortCfg.temp, puterToken, storedPuterToken: puterToken, forcePuter,
       }, bgAbort.signal);
     } catch (err) {
       await mutateAiState(env, me.name, today, ({ chats }) => {
@@ -6175,6 +6466,7 @@ async function aiRoute(env, b, ctx = null) {
         };
         return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
       });
+      if (err && err.clearStoredPuter && puterToken) await clearExpiredPuterDoc(env, me.name).catch(() => {});
       throw err;
     }
 
@@ -6244,10 +6536,12 @@ async function aiRoute(env, b, ctx = null) {
 
     try {
       const cType = String(opened.response.headers.get('content-type') || '');
+      const isNdjson = /x-ndjson/i.test(cType);
+      const isDriver = opened.candidate.kind === 'puter_driver';
       let lastUsageEmitAt = 0;
-      if (!opened.response.body || /application\/json/i.test(cType)) {
-        const j = await opened.response.json().catch(() => null);
-        const parsed = opened.candidate.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j);
+      if (opened.preParsedJson !== undefined || !opened.response.body || /application\/json/i.test(cType)) {
+        const j = opened.preParsedJson !== undefined ? opened.preParsedJson : await opened.response.json().catch(() => null);
+        const parsed = isDriver ? extractPuterDriverReply(j) : (opened.candidate.kind === 'gemini' ? extractGeminiReply(j) : extractOpenAiReply(j));
         if (parsed.totalTokens) upstreamTotalTokens = parsed.totalTokens;
         rawOutputChars += (parsed.text || '').length;
         const f = filter.push(parsed.text || '', true);
@@ -6262,13 +6556,20 @@ async function aiRoute(env, b, ctx = null) {
         const dec = new TextDecoder();
         let lineBuf = '';
         let prevTitle = '';
+        let streamErr = null;
         const processPayload = rawData => {
           if (!rawData || rawData === '[DONE]') return false;
           let j;
           try { j = JSON.parse(rawData); } catch (_) { return false; }
           let dContent = '';
           let rContent = '';
-          if (opened.candidate.kind === 'gemini') {
+          if (isDriver) {
+            const d = extractDriverStreamLine(j);
+            if (d.errObj) { streamErr = d.errObj; return true; }
+            dContent = d.dContent || '';
+            rContent = d.rContent || '';
+            if (d.uTot > 0) upstreamTotalTokens = d.uTot;
+          } else if (opened.candidate.kind === 'gemini') {
             const cand = j && Array.isArray(j.candidates) && j.candidates[0];
             const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
             dContent = parts.map(p => (p && typeof p.text === 'string' ? p.text : '')).join('');
@@ -6317,18 +6618,53 @@ async function aiRoute(env, b, ctx = null) {
           lineBuf += dec.decode(value, { stream: true });
           const lines = lineBuf.split(/\r?\n/);
           lineBuf = lines.pop() || '';
+          let stopReading = false;
           for (const ln of lines) {
             const trimmed = ln.trim();
-            if (!trimmed.startsWith('data:')) continue;
-            const payloadStr = trimmed.slice(5).trim();
-            if (payloadStr === '[DONE]') { lineBuf = ''; break; }
-            if (processPayload(payloadStr)) { upReader.cancel().catch(() => {}); break; }
+            if (!trimmed) continue;
+            let payloadStr;
+            if (isNdjson) payloadStr = trimmed;
+            else {
+              if (!trimmed.startsWith('data:')) continue;
+              payloadStr = trimmed.slice(5).trim();
+            }
+            if (payloadStr === '[DONE]') { stopReading = true; break; }
+            if (processPayload(payloadStr)) { stopReading = true; break; }
           }
+          if (stopReading) { upReader.cancel().catch(() => {}); break; }
         }
-        if (!isStopped() && lineBuf.trim().startsWith('data:')) {
-          processPayload(lineBuf.trim().slice(5).trim());
+        if (!isStopped() && lineBuf.trim()) {
+          const tail = lineBuf.trim();
+          if (isNdjson) processPayload(tail);
+          else if (tail.startsWith('data:')) processPayload(tail.slice(5).trim());
+        }
+        if (streamErr && !fullVisibleReply.trim() && !isStopped()) {
+          const cls = classifyPuterError(streamErr.status || 403, JSON.stringify({ error: streamErr }));
+          if (cls.kind === 'auth' && puterToken && opened.candidate.key === puterToken) await clearExpiredPuterDoc(env, me.name).catch(() => {});
+          fail(cls.status || 502, cls.message || 'Sapphire could not answer right now.', {
+            code: cls.code || 'PUTER_ERROR',
+            ...(cls.kind === 'auth' ? { puterNeedsAuth: true, clearStoredPuter: !!(puterToken && opened.candidate.key === puterToken) } : {}),
+            configured: true,
+          });
         }
       }
+    } catch (err) {
+      const msg = (err && err.message) || 'Could not reach an AI model right now.';
+      const partial = fullVisibleReply.trim();
+      if (!isStopped() && !(err && err.status === 499)) {
+        await mutateAiState(env, me.name, today, ({ chats }) => {
+          const cur = chats.find(c => c.id === chatId);
+          if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+          const updated = {
+            ...cur,
+            updatedAt: Date.now(),
+            run: { ...cur.run, status: 'error', error: msg, updatedAt: Date.now() },
+            messages: [...cur.messages, { role: 'assistant', text: partial ? partial + '\n\n' + msg : msg, at: Date.now(), model: modelCfg.id, effort: effortCfg.id, perm: permCfg.id }].slice(-AI_MAX_MSGS),
+          };
+          return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
+        }).catch(() => {});
+      }
+      throw err;
     } finally {
       await dbChain.catch(() => {});
       opened.abortLink.cleanup();
@@ -6475,10 +6811,16 @@ async function aiRoute(env, b, ctx = null) {
       });
       const sendMsgs = extraMsg ? [...(histOverride || history), { role: 'user', text: extraMsg }] : (histOverride || history);
       const maxTok = qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(256, maxAllowedNow));
-      const res = await callSapphireUpstreamWithAbort(env, sendMsgs, maxTok, {
-        systemPrompt: sysPrompt, modelCfg: mCfg, effortCfg, permCfg,
-        temperature: Math.min(0.55, effortCfg.temp), maxAttempts, timeoutMs, puterToken, forcePuter,
-      }, bgAbort.signal);
+      let res;
+      try {
+        res = await callSapphireUpstreamWithAbort(env, sendMsgs, maxTok, {
+          systemPrompt: sysPrompt, modelCfg: mCfg, effortCfg, permCfg,
+          temperature: Math.min(0.55, effortCfg.temp), maxAttempts, timeoutMs, puterToken, storedPuterToken: puterToken, forcePuter,
+        }, bgAbort.signal);
+      } catch (err) {
+        if (err && err.clearStoredPuter && puterToken) await clearExpiredPuterDoc(env, me.name).catch(() => {});
+        throw err;
+      }
       const mult = Number(mCfg.tokenMultiplier) || 1;
       const billed = Math.min(maxAllowedNow, Math.max(1, Math.ceil(res.tokensUsed * mult)));
       totalBilled += billed;

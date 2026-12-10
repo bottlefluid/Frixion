@@ -1066,9 +1066,12 @@ const okPuterConn = await call('admin', 'ai', { token: tester, action: 'puter_co
 const puterStatAfter = await call('admin', 'ai', { token: tester, action: 'status' });
 const forceNoTok = await call('admin', 'ai', { token: airTok, action: 'send', forcePuter: true, prompt: 'No puter token yet' });
 const forceWithTok = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, model: 'sapphire-4-null', prompt: '[MOCK_ECHO_MODEL] live puter path' });
+const driverOnly = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, model: 'sapphire-4-null', prompt: '[MOCK_ECHO_MODEL] [MOCK_DRIVER_ONLY] driver fallback' });
+const driver402 = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, model: 'sapphire-4-null', prompt: '[MOCK_DRIVER_ONLY] [MOCK_DRIVER_402] out of credits' });
 const force402 = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, prompt: '[MOCK_PUTER_402] out of credits' });
 const force401 = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, prompt: '[MOCK_PUTER_401] expired tok' });
 const discPuter = await call('admin', 'ai', { token: tester, action: 'puter_disconnect' });
+const driver401 = await call('admin', 'ai', { token: tester, action: 'send', forcePuter: true, model: 'sapphire-4-null', puterToken: 'puter_mock_valid_tok_123', prompt: '[MOCK_DRIVER_ONLY] [MOCK_DRIVER_401] expired token' });
 await call('admin', 'ai', { token: tester, action: 'clear_chats' });
 check('v4.81 Puter auth lifecycle: invalid rejected (401), connect verifies & hides token, forcePuter calls /puterai/openai/v1/chat/completions, handles 402/401 & disconnects',
   badPuterConn.status === 401
@@ -1081,6 +1084,11 @@ check('v4.81 Puter auth lifecycle: invalid rejected (401), connect verifies & hi
   && force401.status === 401 && force401.code === 'PUTER_AUTH_REQUIRED'
   && discPuter.ok && discPuter.connected === false,
   { badPuterConn, okPuterConn, forceNoTok, forceWithTok, force402, force401, discPuter });
+check('v4.84 Puter driver fallback: /drivers/call answers when the OpenAI-style path refuses, streams NDJSON, and maps its own 402/401',
+  driverOnly.ok && String(driverOnly.reply || '').includes('PATH:/drivers/call')
+  && driver402.status === 402 && driver402.code === 'PUTER_QUOTA'
+  && driver401.status === 401 && driver401.code === 'PUTER_AUTH_REQUIRED',
+  { driverOnly, driver402, driver401 });
 
 // 7c. Puter browser-handoff lifecycle (for Frixion Desktop external browser sign-in)
 const hStart = await call('admin', 'ai', { token: tester, action: 'puter_handoff_start' });
