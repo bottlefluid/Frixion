@@ -1768,9 +1768,9 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 const UPDATES = [
   { v: '4.85', date: '2026-12-14', title: 'Chess vs Sapphire, Online Matches & Cleaner Switches',
     notes: [
-      'Chess is in the Games list. Play Sapphire, the Frixion bot, or queue for a live online match with another person.',
+      'Chess is in the Games list with the classic Cburnett pieces. Play Sapphire, the Frixion bot, or queue for a live online match with another person.',
       'Sapphire has a 10-level difficulty slider, from First Steps to her full strength, and she plays right in the same window.',
-      'The chess board and pieces use your theme colors, so the board follows Dark, Light, Ash, Onyx and every Shop theme.',
+      'The chess board uses your theme colors, so it follows Dark, Light, Ash, Onyx and every Shop theme.',
       'Online chess matches two waiting players and syncs each move live. You can resign or leave at any time.',
       'The old square checkboxes in Profile Visibility, Applications, App Icon, Shop item editing and private threads are now real switches that match the rest of the app.',
     ],
@@ -26324,7 +26324,7 @@ function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 
 // sign-in details for the player cards; everything else (rules, Sapphire and the board) is in its own files.
 let chessMod = null;
 function openChess(stage) {
-  if (!chessMod) chessMod = import('./games/chess/chess.js?v=1');
+  if (!chessMod) chessMod = import('./games/chess/chess.js?v=2');
   chessMod.then(m => {
     if (currentGameId !== 'chess') return;
     m.open(stage, {

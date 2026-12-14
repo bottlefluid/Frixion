@@ -17,8 +17,16 @@ import {
   findKing,
 } from './engine.js?v=1';
 
-const CSS_HREF = new URL('./chess.css?v=1', import.meta.url).href;
-const GLYPH = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' };
+const CSS_HREF = new URL('./chess.css?v=2', import.meta.url).href;
+// The classic Cburnett chess set, the same pieces Wikipedia and Lichess show.
+// They are unchanged SVG copies in ./pieces/; see pieces/ATTRIBUTION.txt (CC BY-SA 3.0).
+const PIECE_BASE = new URL('./pieces/', import.meta.url);
+const PIECE_SRC = {};
+for (const c of ['w', 'b']) {
+  for (const t of 'pnbrqk') PIECE_SRC[c + t] = new URL(`${c}${t.toUpperCase()}.svg?v=1`, PIECE_BASE).href;
+}
+const pieceSrcFor = (color, type) => PIECE_SRC[color + type] || '';
+const pieceSrc = p => pieceSrcFor(colorOfPiece(p), p.toLowerCase());
 const PIECE_NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const LEVEL_KEY = 'frx_chess_level';
 
@@ -198,7 +206,7 @@ function renderMenu() {
           <p class="chess-note">${online ? 'The queue matches two players. You can leave at any time.' : 'Online play needs a connection. Check your network and try again.'}</p>
         </section>
       </div>
-      <p class="chess-theme-note">The board and pieces use your theme colors.</p>
+      <p class="chess-theme-note">The board uses your theme colors. Classic pieces by <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces" target="_blank" rel="noopener">Cburnett</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>.</p>
     </div>`;
 }
 
@@ -833,7 +841,7 @@ function renderGame() {
         ? `${PIECE_NAME[piece.toLowerCase()]} on ${idxToAlg(i)}`
         : idxToAlg(i);
       squares += `<button type="button" class="${cls.join(' ')}" data-i="${i}" aria-label="${label}">${
-        piece ? `<span class="chess-piece ${colorOfPiece(piece)}"><span class="chess-glyph">${GLYPH[piece.toLowerCase()]}</span></span>` : ''
+        piece ? `<span class="chess-piece"><img class="chess-piece-img" src="${pieceSrc(piece)}" alt="" draggable="false"></span>` : ''
       }</button>`;
     }
   }
@@ -856,7 +864,7 @@ function renderGame() {
       <div class="chess-promo-card" role="dialog" aria-label="Choose a promotion piece">
         <div class="chess-promo-title">Promote to</div>
         <div class="chess-promo-row">
-          ${['q', 'r', 'b', 'n'].map(k => `<button type="button" class="chess-promo-btn" data-promo="${k}" aria-label="${PIECE_NAME[k]}"><span class="chess-piece ${G.game.turn}">${GLYPH[k]}</span></button>`).join('')}
+          ${['q', 'r', 'b', 'n'].map(k => `<button type="button" class="chess-promo-btn" data-promo="${k}" aria-label="${PIECE_NAME[k]}"><img class="chess-piece-img" src="${pieceSrcFor(G.game.turn, k)}" alt="${PIECE_NAME[k]}"></button>`).join('')}
         </div>
         <button type="button" class="chess-btn ghost slim" data-chess-act="promo-cancel">Cancel</button>
       </div>
@@ -904,6 +912,7 @@ function renderGame() {
             <button type="button" class="chess-btn" data-chess-act="resign">Resign</button>
             <button type="button" class="chess-btn" data-chess-act="flip">Flip board</button>
           </div>`}
+          <p class="chess-credit">Classic pieces by Cburnett · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
         </aside>
       </div>
     </div>`;

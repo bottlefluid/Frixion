@@ -1,7 +1,7 @@
 /* ============================================================
-   Chess (games/chess/) — all colors come from the app's theme
-   variables, so the board follows Dark, Light, Ash, Onyx and any
-   Shop theme without a separate board setting.
+   Chess (games/chess/) — the board and UI colors come from the
+   app's theme variables, so they follow Dark, Light, Ash, Onyx and
+   any Shop theme. The pieces are the classic Cburnett SVGs.
    ============================================================ */
 
 .chess-app {
@@ -187,7 +187,17 @@
   text-transform: uppercase;
 }
 
-.chess-theme-note { margin-top: 16px; color: var(--text-faint); font-size: 11.5px; text-align: center; }
+.chess-theme-note { margin-top: 16px; color: var(--text-faint); font-size: 11.5px; text-align: center; line-height: 1.5; }
+.chess-theme-note a, .chess-credit a { color: var(--text-link); text-decoration: underline; }
+
+.chess-credit {
+  margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--divider);
+  color: var(--text-faint);
+  font-size: 10.5px;
+  text-align: center;
+}
 
 /* ---------- queue / waiting ---------- */
 
@@ -255,7 +265,6 @@
   border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--text-normal) 12%, transparent);
   box-shadow: 0 14px 36px var(--shadow-color);
-  container-type: inline-size;
   background: var(--chess-dark);
   user-select: none;
   -webkit-user-select: none;
@@ -318,24 +327,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', 'Arial Unicode MS', sans-serif;
-  font-size: clamp(20px, 6.6vmin, 52px);
-  line-height: 1;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
-@supports (container-type: inline-size) {
-  .chess-piece { font-size: clamp(16px, 9.8cqw, 54px); }
-}
-.chess-glyph { display: block; }
-.chess-piece.w .chess-glyph {
-  color: #ffffff;
-  -webkit-text-stroke: 1px rgba(15, 23, 42, .58);
-  text-shadow: 0 1px 1px rgba(15, 23, 42, .65), 0 2px 4px rgba(0, 0, 0, .3);
-}
-.chess-piece.b .chess-glyph {
-  color: #111827;
-  -webkit-text-stroke: .5px rgba(255, 255, 255, .3);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, .4), 0 2px 4px rgba(0, 0, 0, .28);
+.chess-piece-img {
+  display: block;
+  width: 84%;
+  height: 84%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .28));
 }
 
 .chess-status { min-height: 22px; margin-top: 10px; text-align: center; font-size: 13.5px; font-weight: 700; color: var(--text-muted); }
@@ -376,7 +379,7 @@
   cursor: pointer;
 }
 .chess-promo-btn:hover { background: var(--bg-modifier-selected); border-color: var(--accent); }
-.chess-promo-btn .chess-piece { font-size: 32px; }
+.chess-promo-btn .chess-piece-img { width: 44px; height: 44px; }
 
 /* ---------- side panel ---------- */
 
@@ -473,6 +476,5 @@
   .chess-card { padding: 16px; }
 }
 
-/* Light theme: keep the light squares from washing out the white pieces. */
+/* Light theme: a slightly darker board border. */
 body.theme-light .chess-board { border-color: rgba(0, 0, 0, .16); }
-body.theme-light .chess-piece.w .chess-glyph { text-shadow: 0 1px 1px rgba(15, 23, 42, .7), 0 2px 3px rgba(0, 0, 0, .25); }
