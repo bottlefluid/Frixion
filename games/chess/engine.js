@@ -17,16 +17,16 @@ export const FILES = 'abcdefgh';
 const MATE = 100000;
 
 export const LEVELS = [
-  { level: 1,  name: 'First Steps',  depth: 1, ms: 90,   window: 1000, blunder: 0.45 },
-  { level: 2,  name: 'Beginner',     depth: 1, ms: 120,  window: 800,  blunder: 0.35 },
-  { level: 3,  name: 'Casual',       depth: 2, ms: 160,  window: 600,  blunder: 0.24 },
-  { level: 4,  name: 'Learner',      depth: 2, ms: 220,  window: 450,  blunder: 0.14 },
-  { level: 5,  name: 'Club Player',  depth: 3, ms: 300,  window: 320,  blunder: 0.07 },
-  { level: 6,  name: 'Sharp',        depth: 3, ms: 400,  window: 220,  blunder: 0.03 },
-  { level: 7,  name: 'Expert',       depth: 4, ms: 500,  window: 140,  blunder: 0 },
-  { level: 8,  name: 'Master',       depth: 4, ms: 700,  window: 70,   blunder: 0 },
-  { level: 9,  name: 'Grandmaster',  depth: 5, ms: 900,  window: 25,   blunder: 0 },
-  { level: 10, name: 'Sapphire',     depth: 6, ms: 1300, window: 0,    blunder: 0 },
+  { level: 1,  elo: 500,  depth: 1, ms: 90,   window: 1000, blunder: 0.45 },
+  { level: 2,  elo: 650,  depth: 1, ms: 120,  window: 800,  blunder: 0.35 },
+  { level: 3,  elo: 800,  depth: 2, ms: 160,  window: 600,  blunder: 0.24 },
+  { level: 4,  elo: 950,  depth: 2, ms: 220,  window: 450,  blunder: 0.14 },
+  { level: 5,  elo: 1100, depth: 3, ms: 300,  window: 320,  blunder: 0.07 },
+  { level: 6,  elo: 1250, depth: 3, ms: 400,  window: 220,  blunder: 0.03 },
+  { level: 7,  elo: 1400, depth: 4, ms: 500,  window: 140,  blunder: 0 },
+  { level: 8,  elo: 1550, depth: 4, ms: 700,  window: 70,   blunder: 0 },
+  { level: 9,  elo: 1700, depth: 5, ms: 900,  window: 25,   blunder: 0 },
+  { level: 10, elo: 1900, depth: 6, ms: 1300, window: 0,    blunder: 0 },
 ];
 
 // ---------- board helpers ----------

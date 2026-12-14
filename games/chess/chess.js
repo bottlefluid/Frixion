@@ -2,7 +2,7 @@
 // Chess — the Frixion chess window.
 //
 // Two ways to play:
-//   • Play Sapphire, the bot. The slider sets her level (1-10).
+//   • Play Sapphire, the bot. The slider sets her Elo (500-2400).
 //   • Queue for a live game. Matchmaking and moves use Supabase
 //     Realtime Broadcast + Presence, so this needs no new tables and no
 //     Realtime Database rules (the same approach as the Trip game).
@@ -15,7 +15,7 @@ import {
   FILES, LEVELS, initialState, legalMoves, applyMove, gameStatus, moveToSan,
   findBestMove, findMove, idxToAlg, algToIdx, repetitionKey, toFen, uci, inCheck,
   findKing,
-} from './engine.js?v=1';
+} from './engine.js?v=2';
 
 const CSS_HREF = new URL('./chess.css?v=2', import.meta.url).href;
 // The classic Cburnett chess set, the same pieces Wikipedia and Lichess show.
@@ -182,10 +182,10 @@ function renderMenu() {
           </div>
           <div class="chess-level-row">
             <span>Difficulty</span>
-            <b id="chess-level-label">Level ${lv.level} · ${esc(lv.name)}</b>
+            <b id="chess-level-label">${lv.elo} Elo</b>
           </div>
           <input class="chess-range" data-chess-level type="range" min="1" max="10" step="1" value="${lv.level}"
-            style="--fill:${((lv.level - 1) / 9) * 100}%" aria-label="Sapphire difficulty">
+            style="--fill:${((lv.level - 1) / 9) * 100}%" aria-label="Sapphire difficulty" aria-valuetext="${lv.elo} Elo">
           <div class="chess-range-marks"><span>Easy</span><span>Hard</span></div>
           <button type="button" class="chess-btn primary" data-chess-act="bot-start">Play vs Sapphire</button>
           <p class="chess-note">You play White. Sapphire answers in the same window.</p>
@@ -218,7 +218,9 @@ function onInput(ev) {
   G.level = n;
   try { localStorage.setItem(LEVEL_KEY, String(n)); } catch (_) {}
   const label = G.root.querySelector('#chess-level-label');
-  if (label) label.textContent = `Level ${n} · ${levelInfo(n).name}`;
+  const elo = levelInfo(n).elo;
+  if (label) label.textContent = `${elo} Elo`;
+  range.setAttribute('aria-valuetext', `${elo} Elo`);
   range.style.setProperty('--fill', `${((n - 1) / 9) * 100}%`);
 }
 
@@ -822,7 +824,7 @@ function renderGame() {
   const myColor = G.mode === 'bot' ? 'w' : G.myColor;
   const oppColor = myColor === 'w' ? 'b' : 'w';
   const oppName = G.mode === 'bot' ? 'Sapphire' : G.opponent.name;
-  const oppSub = G.mode === 'bot' ? `Level ${G.level} · ${levelInfo(G.level).name}` : `${oppColor === 'w' ? 'White' : 'Black'}${G.opponent.present ? '' : ' · waiting'}`;
+  const oppSub = G.mode === 'bot' ? `${levelInfo(G.level).elo} Elo` : `${oppColor === 'w' ? 'White' : 'Black'}${G.opponent.present ? '' : ' · waiting'}`;
 
   let squares = '';
   for (let vr = 0; vr < 8; vr++) {
