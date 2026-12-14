@@ -1766,12 +1766,8 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
-  { v: '4.85', date: '2026-12-14', title: 'Chess vs Sapphire, Online Matches & Cleaner Switches',
+  { v: '4.85', date: '2026-12-14', title: 'Cleaner Switches',
     notes: [
-      'Chess is in the Games list with the classic Cburnett pieces. Play Sapphire, the Frixion bot, or queue for a live online match with another person.',
-      'Sapphire has a difficulty slider from about 500 to 1900 Elo, and it plays right in the same window.',
-      'The chess board uses your theme colors, so it follows Dark, Light, Ash, Onyx and every Shop theme.',
-      'Online chess matches two waiting players and syncs each move live. You can resign or leave at any time.',
       'The old square checkboxes in Profile Visibility, Applications, App Icon, Shop item editing and private threads are now real switches that match the rest of the app.',
     ],
   },
@@ -26295,7 +26291,6 @@ const GAME_TILES = [
   { id: 'brick',      title: 'Brick Breaker', ic: '🏓', c: '#e0563b', open: () => renderBrick() },
   { id: 'simon',      title: 'Color Simon', ic: '🎨', c: '#2faf4e', open: () => renderSimon() },
   { id: 'maze',       title: 'Mouse Maze', ic: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 4v8h4M16 8v12M8 16h4"/><path d="M12.5 11.5l3.5 1.2-1.5.6-.6 1.5z" fill="#fff"/></svg>', c: '#5865f2', open: stage => openMouseMaze(stage) },
-  { id: 'chess',     title: 'Chess', ic: '♟️', c: '#6d6ae0', open: stage => openChess(stage) },
 ];
 // Mouse Maze (v4.64, games/maze/maze.js): loaded when it's opened. Its progress is saved like every game's (tb.mazeBest,
 // tb.mazeClr: one character per level, 1 for cleared) and its Orbs paid the same way.
@@ -26320,28 +26315,8 @@ function openMouseMaze(stage) {
   }).catch(err => { mazeMod = null; console.error(err); toast('Mouse Maze could not load. Check your connection and try again.', 'error'); });
 }
 function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 'function') m.setBot(false); m.close(); }).catch(() => {}); }
-// Chess (games/chess/) is loaded when it is opened. It gets the Supabase client for online matches and the
-// sign-in details for the player cards; everything else (rules, Sapphire and the board) is in its own files.
-let chessMod = null;
-function openChess(stage) {
-  if (!chessMod) chessMod = import('./games/chess/chess.js?v=4');
-  chessMod.then(m => {
-    if (currentGameId !== 'chess') return;
-    m.open(stage, {
-      sb: sbClient,
-      uid: myUid,
-      name: (myProfile && displayNameOf(myProfile)) || myUid,
-      toast,
-    });
-  }).catch(err => {
-    chessMod = null;
-    console.error(err);
-    toast('Chess could not load. Check your connection and try again.', 'error');
-  });
-}
-function chessCleanup() { if (chessMod) chessMod.then(m => m.close()).catch(() => {}); }
 const GAME_CLEANUPS = () => [gdCleanup, xtraCleanup, snakeCleanup, mergeCleanup, tsCleanup, atCleanup, dwCleanup, bbCleanup,
-  suCleanup, c4Cleanup, stCleanup, mmCleanup, csCleanup, crCleanup, bkCleanup, smCleanup, ggCleanup, ccCleanup, mzCleanup, chessCleanup];
+  suCleanup, c4Cleanup, stCleanup, mmCleanup, csCleanup, crCleanup, bkCleanup, smCleanup, ggCleanup, ccCleanup, mzCleanup];
 
 let gameWin = null;
 const gamesOpenedSession = new Set();   // (v4.73 easter egg: open 5 different games in one visit)
@@ -26409,9 +26384,7 @@ function closeGame() {
 // ============================================================
 let gameBotOn = false, gameBotTimer = 0, gameBotSilent = false, gameBotLockInstalled = false;
 let gameBotLastBuy = 0, gameBotLastFloat = 0, gameBotLastSave = 0, gameBotLastStep = 0;
-// Chess is not in the BOT list: its board is walked by the player (or Sapphire), so leaving the owner's
-// auto-play lock on would freeze the board. The toggle stays hidden there.
-const gameBotAllowed = () => !sfMode && currentGameId !== 'chess' && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
+const gameBotAllowed = () => !sfMode && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
 const gameBotActive = id => gameBotOn && gameBotAllowed() && (!id || currentGameId === id);
 const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && gameWin && !gameWin.hidden);
 
