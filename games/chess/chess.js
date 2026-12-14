@@ -2,7 +2,7 @@
 // Chess — the Frixion chess window.
 //
 // Two ways to play:
-//   • Play Sapphire, the bot. The slider sets her Elo (500-2400).
+//   • Play Sapphire, the bot. The slider sets its Elo (500-1900).
 //   • Queue for a live game. Matchmaking and moves use Supabase
 //     Realtime Broadcast + Presence, so this needs no new tables and no
 //     Realtime Database rules (the same approach as the Trip game).
@@ -15,7 +15,7 @@ import {
   FILES, LEVELS, initialState, legalMoves, applyMove, gameStatus, moveToSan,
   findBestMove, findMove, idxToAlg, algToIdx, repetitionKey, toFen, uci, inCheck,
   findKing,
-} from './engine.js?v=2';
+} from './engine.js?v=3';
 
 const CSS_HREF = new URL('./chess.css?v=2', import.meta.url).href;
 // The classic Cburnett chess set, the same pieces Wikipedia and Lichess show.
@@ -177,7 +177,7 @@ function renderMenu() {
             <span class="chess-card-ico bot" aria-hidden="true">S</span>
             <div class="chess-card-copy">
               <h2>Play Sapphire</h2>
-              <p>The Frixion chess bot. Slide to set her strength.</p>
+              <p>The Frixion chess bot. Slide to set its strength.</p>
             </div>
           </div>
           <div class="chess-level-row">

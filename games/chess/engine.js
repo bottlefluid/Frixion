@@ -6,9 +6,9 @@
 // and the same code runs in the Chess window.
 //
 // Sapphire searches with iterative deepening, alpha-beta and a small
-// quiescence step. The difficulty slider changes how deep she looks, how
-// long she thinks, how wide a range of moves she will pick from, and how
-// often she plays a random move on purpose at the lowest levels.
+// quiescence step. The difficulty slider changes how deep it looks, how
+// long it thinks, how wide a range of moves it will pick from, and how
+// often it plays a random move on purpose at the lowest levels.
 // ============================================================
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
