@@ -8070,3 +8070,76 @@ body.theme-light .appicon-opt:hover { border-color: rgba(0,0,0,.22); }
   body.is-mobile .mt-speed-input { width: 64px; padding: 3px 6px; border-radius: 6px; min-height: 28px; }
   .frx-term-body { padding: 12px 12px 18px; font-size: 12.5px; }
 }
+
+/* ============================================================
+   SWITCH CHECKS (v4.85)
+   Plain square checkboxes in Profile Visibility, Applications repo
+   lists, App Icon, Shop item editing and private threads are now
+   switches, drawn on the input itself so none of the markup has to
+   change. The admin conversation list already had a .toggle-switch,
+   so it is not touched. The knob and track use the same colors as the
+   app's other Discord-style toggles.
+   ============================================================ */
+.pvis-chk input[type="checkbox"],
+.apps-repo-row-l input[type="checkbox"],
+.appicon-check input[type="checkbox"],
+.shop-edit-check input[type="checkbox"],
+.thread-private-row input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  width: 40px; height: 24px; min-width: 40px;
+  margin: 0; padding: 0;
+  border: 0; border-radius: 14px;
+  background: #80848e;
+  position: relative;
+  flex: 0 0 auto;
+  cursor: pointer;
+  transition: background .18s ease, box-shadow .18s ease;
+}
+.pvis-chk input[type="checkbox"]::before,
+.apps-repo-row-l input[type="checkbox"]::before,
+.appicon-check input[type="checkbox"]::before,
+.shop-edit-check input[type="checkbox"]::before,
+.thread-private-row input[type="checkbox"]::before {
+  content: '';
+  position: absolute;
+  top: 3px; left: 3px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+  transition: transform .18s cubic-bezier(.2, .8, .2, 1);
+}
+.pvis-chk input[type="checkbox"]:checked,
+.apps-repo-row-l input[type="checkbox"]:checked,
+.appicon-check input[type="checkbox"]:checked,
+.shop-edit-check input[type="checkbox"]:checked,
+.thread-private-row input[type="checkbox"]:checked { background: var(--online); }
+.pvis-chk input[type="checkbox"]:checked::before,
+.apps-repo-row-l input[type="checkbox"]:checked::before,
+.appicon-check input[type="checkbox"]:checked::before,
+.shop-edit-check input[type="checkbox"]:checked::before,
+.thread-private-row input[type="checkbox"]:checked::before { transform: translateX(16px); }
+.pvis-chk input[type="checkbox"]:focus-visible,
+.apps-repo-row-l input[type="checkbox"]:focus-visible,
+.appicon-check input[type="checkbox"]:focus-visible,
+.shop-edit-check input[type="checkbox"]:focus-visible,
+.thread-private-row input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+.pvis-chk input[type="checkbox"]:disabled,
+.apps-repo-row-l input[type="checkbox"]:disabled,
+.appicon-check input[type="checkbox"]:disabled,
+.shop-edit-check input[type="checkbox"]:disabled,
+.thread-private-row input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+
+/* Profile Visibility: each check gets its own small row, so the four
+   switches read as settings instead of a run of squares. */
+.pvis-presets { gap: 8px; }
+.pvis-chk {
+  gap: 9px;
+  padding: 6px 10px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  user-select: none;
+}
+.pvis-chk:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--divider)); }
+.thread-private-row input[type="checkbox"] { margin-top: 0; }
