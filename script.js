@@ -1780,6 +1780,7 @@ const UPDATES = [
       'Music 0.01x Precision, Long Controls & Opaque Terminal: Added 0.01x playback speed precision with direct numeric input, full-width card Play/Pause/Stop bar buttons without flicker, and an opaque theme-matched Fullscreen Terminal.',
       'Custom App Icons & Unread Badge (#124): Pick from 12 App Icon presets (incl. Crimson Tint & Match Theme), custom colors/gradients, or your own uploaded image under Settings > App Icon — with live unread number badges on your browser tab, Frixion Desktop taskbar/dock, Home icon, and Home Screen app.',
       'Sapphire AI Puter Fallback (#125): When Puter\'s OpenAI-style endpoint refuses a model, Sapphire now calls Puter\'s driver API, streams the reply, and shows clear quota or sign-in errors.',
+      'Idle Time Limit & Sleep Detection (#126): A computer that goes to sleep now shows as Offline within about six minutes — macOS keeps the connection open while it sleeps, so each window sends a small heartbeat and a window that stops sending one no longer counts. A phone app or frozen tab that stops running shows Offline the same way, and someone idle for over a day shows as Offline instead of Idle forever. Reload open windows once: after that, anyone idle right now shows as Offline, and each window sends the heartbeat.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
@@ -3954,8 +3955,20 @@ async function getProfile(uid) {
 // showing everyone as online if Realtime Database isn't enabled on
 // this Firebase project (rtdb stays null — see top of file).
 // ============================================================
+// Idle for longer than this means away from Frixion, so other people see Offline instead of Idle forever: the computer app
+// left open in the tray on a locked computer, or a phone app in the background.
+const IDLE_OFFLINE_MS = 24 * 60 * 60000;
+// A session that stops writing `seen` is gone: the computer went to sleep, the app was frozen, or the network died.
+// macOS sleep keeps the Realtime Database connection open, so onDisconnect often does not run and the person looks
+// Idle all day (firebase-js-sdk issue #7653). This heartbeat fixes that: a session not heard from for CONN_STALE_MS
+// no longer counts, so a closed laptop shows as Offline.
+const CONN_HEARTBEAT_MS = 60000;
+const CONN_STALE_MS = 5 * 60000;
+let serverOffset = 0;         // the Realtime Database's clock minus this computer's (from .info/serverTimeOffset)
+const serverNow = () => Date.now() + serverOffset;
 let presenceCache = {};       // uid -> true (connected) | false (disconnected)
 let idleCache = {};           // uid -> true (tab hidden) | false (tab visible)
+let presenceVals = {};        // uid -> their last presence snapshot, so the idle time limit is checked again each minute
 let presenceListeners = {};   // uid -> RTDB ref+callback, so we only subscribe once per uid
 let mobileCache = {};         // uid -> true when that person's active session is a phone/tablet
 let appCache = {};            // uid -> true when that person is active in the Frixion computer app
@@ -4022,18 +4035,43 @@ function isOnApp(uid) { return uid === myUid ? !!DESKTOP : !!appCache[uid]; }
 //   mobile = every connection is mobile (any PC session wins → shows PC)
 let myPresenceConnRef = null;
 let presenceConnectedCb = null;
+let presenceHeartbeatTimer = 0;
+let serverOffsetCb = null;
 // The Frixion computer app keeps running in the tray with its window hidden, so "the page is hidden" says nothing about
 // whether the person is around. The app reports the computer's own idle state instead (no keyboard or mouse for 10 minutes,
 // or the screen is locked), like Discord does. Older app versions don't send it; then the app counts as active while it runs.
 let desktopIdle = false;
 let desktopWindowHidden = false;   // the app window is in the tray or minimized (the page itself may still report "visible")
 const pageHidden = () => document.hidden || desktopWindowHidden;
+let myConnSawVisible = false;  // this window was on screen during this session (a tray app on a locked PC never counts)
+let myConnIdleSince = 0;       // when this session became idle (server time), kept so a reconnect does not restart the clock
 function myConnectionState() {
-  return { idle: DESKTOP ? desktopIdle : document.hidden, mobile: isMobileDevice(), app: !!DESKTOP, at: firebase.database.ServerValue.TIMESTAMP };
+  const idle = DESKTOP ? desktopIdle : document.hidden;
+  if (!pageHidden()) myConnSawVisible = true;
+  const s = { idle, mobile: isMobileDevice(), app: !!DESKTOP, at: firebase.database.ServerValue.TIMESTAMP, seen: firebase.database.ServerValue.TIMESTAMP };
+  // When the idle state starts, note when, so other people can show you Offline after a day (IDLE_OFFLINE_MS) instead
+  // of Idle forever. A session that was never on screen (a page that loads already hidden, or a tray app on a locked
+  // computer) has no start time, so it shows Offline instead of Idle. The start time stays in myConnIdleSince, so a
+  // reconnect (which removes and recreates the connection) does not restart the clock.
+  if (!idle) { s.idleSince = null; myConnIdleSince = 0; }
+  else if (myConnIdleSince) s.idleSince = myConnIdleSince;
+  else if (myConnSawVisible) { myConnIdleSince = serverNow(); s.idleSince = myConnIdleSince; }
+  return s;
 }
 function updateMyConnection() {
   if (!rtdb || !myUid || !myPresenceConnRef) return;
   try { myPresenceConnRef.update(myConnectionState()); } catch (e) {}
+}
+// One small write a minute while this window is open, even when it is hidden: it says this session is still alive. A
+// sleeping or frozen computer stops writing it, and everyone else shows that session as Offline (see presenceFromValue).
+// The full state goes out, not just the time: if the server already removed this connection, the beat puts it back with
+// its idle/mobile/app flags instead of a bare record that would look Online.
+function startPresenceHeartbeat() {
+  if (presenceHeartbeatTimer) return;
+  presenceHeartbeatTimer = setInterval(() => {
+    if (!rtdb || !myUid || !myPresenceConnRef) return;
+    updateMyConnection();
+  }, CONN_HEARTBEAT_MS);
 }
 // Presence lives under each account's sign-in (presence/<its Firebase uid>, which is authUid on the profile), because the
 // Realtime Database's rules only let a sign-in write its own (database.rules.json). Before v4.51 it was by username.
@@ -4053,18 +4091,23 @@ function initPresence() {
       if (!myPresenceConnRef) myPresenceConnRef = myRef.child('connections').push();
       const connRef = myPresenceConnRef;
       connRef.onDisconnect().remove()
-        .then(() => connRef.set(myConnectionState()))
+        .then(() => connRef.update(myConnectionState()))
         .then(() => myRef.update({ online: null, idle: null, mobile: null, lastChanged: firebase.database.ServerValue.TIMESTAMP }))
         .then(() => { myActivityPublished = null; publishActivity(); })   // an offline blip clears the activity, so send it again
         .catch(() => {});
     };
     rtdb.ref('.info/connected').on('value', presenceConnectedCb);
+    if (serverOffsetCb) rtdb.ref('.info/serverTimeOffset').off('value', serverOffsetCb);
+    serverOffsetCb = s => { serverOffset = Number(s.val()) || 0; };
+    rtdb.ref('.info/serverTimeOffset').on('value', serverOffsetCb, () => {});
   } catch (e) { console.warn('Presence init failed', e); }
+  startPresenceHeartbeat();
   startTypingToMe();   // typing dots in the DM list (v4.62)
 }
 document.addEventListener('visibilitychange', () => {
   resumeMusicLoop();
   if (!DESKTOP) updateMyConnection();   // in the app, idle comes from the computer (see above), not from the window
+  if (!document.hidden && typeof recheckPresence === 'function') recheckPresence();   // statuses may have aged while away
 });
 function teardownPresence() {
   if (!rtdb || !myUid) return;
@@ -4073,6 +4116,11 @@ function teardownPresence() {
     presenceConnectedCb = null;
     if (myPresenceConnRef) { myPresenceConnRef.onDisconnect().cancel(); myPresenceConnRef.remove(); }
     myPresenceConnRef = null;
+    clearInterval(presenceHeartbeatTimer); presenceHeartbeatTimer = 0;
+    myConnSawVisible = false;
+    myConnIdleSince = 0;
+    if (serverOffsetCb) rtdb.ref('.info/serverTimeOffset').off('value', serverOffsetCb);
+    serverOffsetCb = null;
   } catch (e) {}
   clearTypingTo(); stopTypingToMe();
   clearPresenceListeners();
@@ -4085,6 +4133,7 @@ function clearPresenceListeners() {
   Object.values(presenceListeners).forEach(l => { try { if (l.ref) l.ref.off('value', l.cb); } catch (e) {} });
   presenceListeners = {};
   presenceCache = {};
+  presenceVals = {};
   idleCache = {};
   mobileCache = {};
   appCache = {};
@@ -4112,6 +4161,7 @@ function subscribePresence(uid) {
     const ref = rtdb.ref('presence/' + key);
     const cb = (snap) => {
       const val = snap.val();
+      presenceVals[uid] = val;   // (the idle time limit is looked at again every minute)
       // their look changed since their profile was loaded here: load it again (see profileRev)
       const rev = val && typeof val.rev === 'number' ? val.rev : 0;
       if (rev && rev !== profileRev[uid] && uid !== myUid) {
@@ -4120,19 +4170,7 @@ function subscribePresence(uid) {
         // (the first time, only if it changed around or after the load: clocks can be a little apart)
         if (seen || rev > (profileFetchedAt[uid] || 0) - 120000) reloadProfile(uid);
       }
-      const conns = val && val.connections ? Object.values(val.connections).filter(c => c && typeof c === 'object') : [];
-      let online, idle, mobile, onApp;
-      if (conns.length) {
-        online = true;
-        idle = conns.every(c => c.idle);
-        mobile = conns.every(c => c.mobile);
-        onApp = conns.some(c => c.app && !c.idle);
-      } else {
-        online = !!(val && val.online);
-        idle = !!(val && val.idle);
-        mobile = !!(val && val.online && val.mobile);
-        onApp = false;
-      }
+      const { online, idle, mobile, onApp } = presenceFromValue(val, uid);
       const act = cleanActivity(val && val.activity);
       const actSig = JSON.stringify(act);
       const apply = () => {
@@ -4173,6 +4211,41 @@ function computeDisplayStatus(uid) {
   if (p && p.dnd === true) return 'dnd';
   return idleCache[uid] ? 'idle' : 'online';
 }
+// A person's state from their presence snapshot. A session that has been idle for a day no longer counts: with no other
+// session left, the person shows as Offline instead of Idle forever. An idle session from before this version has no
+// idleSince, so it counts as Offline right away (nobody asked for it to stay Idle). Your own row never does this: a tray
+// or a background window is still you, so you always see what you are really doing. A session that stopped writing
+// seen for CONN_STALE_MS is gone too, so a sleeping laptop shows as Offline instead of Idle.
+function presenceFromValue(val, uid) {
+  const all = val && val.connections ? Object.values(val.connections).filter(c => c && typeof c === 'object') : [];
+  const now = serverNow();
+  const mine = uid === myUid;
+  const conns = all.filter(c => {
+    if (mine) return true;
+    const seen = Number(c.seen) || 0;
+    if (seen > 0 && now - seen > CONN_STALE_MS) return false;   // that computer went to sleep, or the app was frozen
+    if (!c.idle) return true;
+    const since = Number(c.idleSince) || 0;   // a session already idle before this version has none
+    return since > 0 && now - since <= IDLE_OFFLINE_MS;
+  });
+  if (conns.length) return { online: true, idle: conns.every(c => c.idle), mobile: conns.every(c => c.mobile), onApp: conns.some(c => c.app && !c.idle) };
+  if (all.length) return { online: false, idle: false, mobile: false, onApp: false };
+  // an old single record (from before multi-device presence) has no idleSince either, so an idle one shows as Offline
+  const oldIdle = !mine && !!(val && val.idle);
+  const online = !!(val && val.online) && !oldIdle;
+  return { online, idle: online && !!(val && val.idle), mobile: online && !!(val.mobile), onApp: false };
+}
+// Look at everyone again with the snapshot already here. Nothing arrives from the database when the idle time limit
+// passes, so this keeps statuses honest between real presence changes.
+function recheckPresence() {
+  if (!rtdb) return;
+  Object.keys(presenceListeners).forEach(uid => {
+    const l = presenceListeners[uid];
+    if (!l || !l.cb || !(uid in presenceVals)) return;
+    l.cb({ val: () => presenceVals[uid] });
+  });
+}
+setInterval(() => { if (!pageHidden()) recheckPresence(); }, 60000);
 
 // ============================================================
 // RICH PRESENCE (RPC) — what someone is doing right now, shown next to their name, and fully automatic: nobody types it in.
@@ -4270,7 +4343,7 @@ if (DESKTOP) {
   } catch (e) { console.warn('Could not connect to the desktop app.', e); }
   // Both of these only exist in app version 2.1 and newer.
   try { if (typeof DESKTOP.onIdleChange === 'function') DESKTOP.onIdleChange(idle => { desktopIdle = !!idle; updateMyConnection(); }); } catch (e) {}
-  try { if (typeof DESKTOP.onWindowVisibility === 'function') DESKTOP.onWindowVisibility(visible => { desktopWindowHidden = !visible; resumeMusicLoop(); }); } catch (e) {}
+  try { if (typeof DESKTOP.onWindowVisibility === 'function') DESKTOP.onWindowVisibility(visible => { desktopWindowHidden = !visible; resumeMusicLoop(); if (visible) recheckPresence(); }); } catch (e) {}
 }
 function publishActivity() {
   if (OVERLAY_WINDOW) return;                       // the main window shares your activity

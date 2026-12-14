@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# Publish the current tracked changes and rotate the three backups.
+# Publish the current tracked changes, and keep the old version in both backups.
 #
 #   scripts/publish.sh "commit message" [paths...]
 #
 # Without paths, tracked changes are committed. Pass paths to include new
 # files (for example: scripts/publish.sh "Add page" new-page.html).
 #
-# The rotation:
-#   newest   -> this folder and origin/main
-#   previous -> bottlefluid/frixionbackup
-#   older    -> D:\Downloads\FrixionBackup
+# It publishes without asking, so it can run as soon as the checks pass.
+# Set ASK=1 to confirm first. Set DRY_RUN=1 to stop before the commit or push.
 #
-# Set YES=1 to skip the confirmation. Set DRY_RUN=1 to stop before the
-# commit and any push.
+# If script.js changed but script.js?v= in index.html did not go up, the
+# version is raised here: /script.js is cached for a year (see _headers), so a
+# new script.js without a new ?v= never reaches a browser that already has it.
+#
+# A publish that stopped after its commit (a failed backup or push) is finished
+# by the next run instead of being stranded, so automatic publishing recovers.
+#
+# What it leaves behind:
+#   new version -> origin/main (live after GitHub Pages builds)
+#   old version -> bottlefluid/frixionbackup (cloud)
+#   old version -> D:\Downloads\FrixionBackup (local folder)
 
 set -euo pipefail
 
@@ -39,49 +46,86 @@ if [ "$#" -gt 0 ]; then
 else
   git add -u
 fi
+
 if git diff --cached --quiet; then
-  echo "No tracked changes to publish."
-  exit 0
-fi
-
-echo "Files to publish:"
-git diff --cached --stat
-UNTRACKED=$(git status --short --untracked-files=normal | grep '^??' || true)
-if [ -n "$UNTRACKED" ]; then
-  echo "Untracked files (not copied to the backups):"
-  printf '%s\n' "$UNTRACKED" | head -20
-fi
-if [ "${YES:-0}" != "1" ]; then
-  read -r -p "Publish these files? [y/N] " answer
-  if [ "$answer" != "y" ]; then
-    echo "Stopped. Nothing was committed."
-    exit 1
+  # No new change. Finish a publish that stopped after its commit, if there is one.
+  git fetch -q origin "$BRANCH" || true
+  AHEAD=0
+  if git rev-parse --verify -q "origin/$BRANCH" >/dev/null; then
+    AHEAD=$(git rev-list --count "origin/$BRANCH..HEAD")
   fi
-fi
+  if [ "${AHEAD:-0}" -lt 1 ]; then
+    echo "No tracked changes to publish."
+    exit 0
+  fi
+  PREV=$(git rev-parse "origin/$BRANCH")
+  echo "Resuming an unpublished commit: $(git log -1 --format='%h %s' HEAD)"
+  if [ "${DRY_RUN:-0}" = "1" ]; then
+    echo "DRY_RUN=1: stopped before the backup and any push."
+    exit 0
+  fi
+else
+  # /script.js is cached for a year, so a new script.js must come with a higher ?v= in index.html.
+  if git diff --cached --name-only | grep -qx 'script.js'; then
+    OLD_V=$(git show HEAD:index.html | grep -o 'script\.js?v=[0-9]*' | head -1 || true)
+    NEW_V=$(git show :index.html | grep -o 'script\.js?v=[0-9]*' | head -1 || true)
+    if [ -z "$OLD_V" ] || [ -z "$NEW_V" ]; then
+      echo "Stop: index.html has no script.js?v= value to raise." >&2
+      exit 1
+    fi
+    OLD_NUM=${OLD_V##*=}
+    NEW_NUM=${NEW_V##*=}
+    if [ "$NEW_NUM" -le "$OLD_NUM" ]; then
+      NEXT=$((OLD_NUM + 1))
+      sed -i "s/script\.js?v=$NEW_NUM/script.js?v=$NEXT/" index.html
+      git add index.html
+      echo "Raised script.js?v=$NEW_NUM to script.js?v=$NEXT."
+    fi
+    if command -v node >/dev/null 2>&1; then
+      node --check script.js
+    fi
+  fi
 
-if [ "${DRY_RUN:-0}" = "1" ]; then
-  echo "DRY_RUN=1: stopped before the commit."
-  exit 0
-fi
+  echo "Files to publish:"
+  git diff --cached --stat
 
-PREV=$(git rev-parse HEAD)
-git commit -m "$MESSAGE"
-NEW=$(git rev-parse HEAD)
-echo "Main commit: $(git rev-parse --short "$NEW") $(git log -1 --format=%s "$NEW")"
+  UNTRACKED=$(git status --short --untracked-files=normal | grep '^??' || true)
+  if [ -n "$UNTRACKED" ]; then
+    echo "Untracked files (not copied to the backups):"
+    printf '%s\n' "$UNTRACKED" | head -20
+  fi
+
+  if [ "${ASK:-0}" = "1" ]; then
+    read -r -p "Publish these files? [y/N] " answer
+    if [ "$answer" != "y" ]; then
+      echo "Stopped. Nothing was committed."
+      exit 1
+    fi
+  fi
+
+  if [ "${DRY_RUN:-0}" = "1" ]; then
+    echo "DRY_RUN=1: stopped before the commit."
+    exit 0
+  fi
+
+  PREV=$(git rev-parse HEAD)
+  git commit -m "$MESSAGE"
+  echo "Main commit: $(git rev-parse --short HEAD) $(git log -1 --format=%s HEAD)"
+fi
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+trap 'cd "$MAIN" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 
-# 1. Copy the old backup repo to a temp folder. Verify it before the swap.
+# 1. Clone the backup repo first: a network problem stops us before any swap.
 git clone -q "$BACKUP_URL" "$WORK/backup"
+
+# 2. The old version goes to the local backup folder. Check the copy, then swap it in.
 mkdir -p "$WORK/local"
-git -C "$WORK/backup" archive HEAD | tar -x -C "$WORK/local"
+git -C "$MAIN" archive "$PREV" | tar -x -C "$WORK/local"
 if [ ! -f "$WORK/local/index.html" ]; then
-  echo "The backup repo has no index.html. Stop before changing the local backup." >&2
+  echo "The old version is missing index.html. Stop before changing the local backup." >&2
   exit 1
 fi
-
-# 2. Swap the verified copy into the local backup folder.
 NEW_LOCAL="$LOCAL_BACKUP.new"
 OLD_LOCAL="$LOCAL_BACKUP.old"
 rm -rf "$NEW_LOCAL" "$OLD_LOCAL"
@@ -97,10 +141,10 @@ if ! mv "$NEW_LOCAL" "$LOCAL_BACKUP"; then
   exit 1
 fi
 rm -rf "$OLD_LOCAL"
-printf 'Backup of %s\n' "$(git -C "$WORK/backup" log -1 --format='%h %s')" > "$LOCAL_BACKUP/BACKUP-INFO.txt"
-echo "Local backup: $LOCAL_BACKUP"
+printf 'Old version %s\n' "$(git -C "$MAIN" log -1 --format='%h %s' "$PREV")" > "$LOCAL_BACKUP/BACKUP-INFO.txt"
+echo "Local backup: $LOCAL_BACKUP ($(git -C "$MAIN" rev-parse --short "$PREV"))"
 
-# 3. Put the previous main commit in the backup repo.
+# 3. Put the same old version in the backup repo.
 cd "$WORK/backup"
 if [ -f LICENSE ]; then
   cp LICENSE "$WORK/license"
@@ -111,21 +155,21 @@ if [ ! -f LICENSE ] && [ -f "$WORK/license" ]; then
   cp "$WORK/license" LICENSE
 fi
 if [ ! -f index.html ] || [ ! -f "functions/api/admin/[[path]].js" ]; then
-  echo "The previous snapshot is missing files. Stop before the push." >&2
+  echo "The old version is missing files. Stop before the push." >&2
   exit 1
 fi
 git add -A
 if git diff --cached --quiet; then
-  echo "Backup repo already matches $PREV."
+  echo "Backup repo already matches the old version."
 else
   git commit -m "Backup: $(git -C "$MAIN" log -1 --format='%h %s' "$PREV")"
 fi
-echo "Backup commit: $(git rev-parse --short HEAD) $(git log -1 --format=%s HEAD)"
+echo "Cloud backup commit: $(git rev-parse --short HEAD) $(git log -1 --format=%s HEAD)"
 
 # 4. Push the backup first, then the new version.
-git push origin "$BRANCH"
+git push origin "HEAD:$BRANCH"
+echo "Cloud backup: $(git rev-parse --short HEAD)"
 git -C "$MAIN" push origin "$BRANCH"
-echo "Done."
+echo "Done. The old version is kept in the cloud and local backups."
 echo "Main:   $(git -C "$MAIN" rev-parse --short HEAD)"
-echo "Backup: $(git rev-parse --short HEAD)"
 echo "Local:  $LOCAL_BACKUP"
