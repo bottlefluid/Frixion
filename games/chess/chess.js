@@ -198,34 +198,38 @@ function renderMenu() {
       </header>
       <div class="chess-cards">
         <section class="chess-card">
-          <div class="chess-card-top">
-            <span class="chess-card-ico bot" aria-hidden="true">S</span>
-            <div class="chess-card-copy">
-              <h2>Play Sapphire</h2>
-              <p>The Frixion chess bot. Slide to set her strength.</p>
+          <div class="chess-card-body">
+            <div class="chess-card-top">
+              <span class="chess-card-ico bot" aria-hidden="true">S</span>
+              <div class="chess-card-copy">
+                <h2>Play Sapphire</h2>
+                <p>The Frixion chess bot. Slide to set her strength.</p>
+              </div>
             </div>
+            <div class="chess-level-row">
+              <span>Sapphire Elo</span>
+              <b id="chess-level-label">${lv.elo} Elo</b>
+            </div>
+            <input class="chess-range" data-chess-level type="range" min="${ELO_MIN}" max="${ELO_MAX}" step="${ELO_STEP}" value="${lv.elo}"
+              style="--fill:${((lv.elo - ELO_MIN) / (ELO_MAX - ELO_MIN)) * 100}%" aria-label="Sapphire Elo" aria-valuetext="${lv.elo} Elo">
+            <div class="chess-range-marks"><span>500</span><span>1900</span></div>
           </div>
-          <div class="chess-level-row">
-            <span>Sapphire Elo</span>
-            <b id="chess-level-label">${lv.elo} Elo</b>
-          </div>
-          <input class="chess-range" data-chess-level type="range" min="${ELO_MIN}" max="${ELO_MAX}" step="${ELO_STEP}" value="${lv.elo}"
-            style="--fill:${((lv.elo - ELO_MIN) / (ELO_MAX - ELO_MIN)) * 100}%" aria-label="Sapphire Elo" aria-valuetext="${lv.elo} Elo">
-          <div class="chess-range-marks"><span>500</span><span>1900</span></div>
           <button type="button" class="chess-btn primary" data-chess-act="bot-start">Play vs Sapphire</button>
           <p class="chess-note">You play White. Sapphire answers in the same window.</p>
         </section>
         <section class="chess-card">
-          <div class="chess-card-top">
-            <span class="chess-card-ico" aria-hidden="true">♟</span>
-            <div class="chess-card-copy">
-              <h2>Play online</h2>
-              <p>Queue up and get matched with another person.</p>
+          <div class="chess-card-body">
+            <div class="chess-card-top">
+              <span class="chess-card-ico" aria-hidden="true">♟</span>
+              <div class="chess-card-copy">
+                <h2>Play online</h2>
+                <p>Queue up and get matched with another person.</p>
+              </div>
             </div>
-          </div>
-          <div class="chess-online-info">
-            <span class="chess-pill">Live</span>
-            <span>Moves sync as you play. White moves first.</span>
+            <div class="chess-online-info">
+              <span class="chess-pill">Live</span>
+              <span>Moves sync as you play. White moves first.</span>
+            </div>
           </div>
           <button type="button" class="chess-btn primary" data-chess-act="online-start"${online ? '' : ' disabled'}>Find a game</button>
           <p class="chess-note">${online ? 'The queue matches two players. You can leave at any time.' : 'Online play needs a connection. Check your network and try again.'}</p>
@@ -740,10 +744,9 @@ function onClick(ev) {
         removeChannel(q);
         renderMenu();
       }
-    } else if (act === 'flip') {
-      G.flip = !G.flip;
-      renderGame();
-    } else if (act === 'resign') resignGame();
+    } else if (act === 'resign') renderResignMenu();
+    else if (act === 'resign-confirm') doResign();
+    else if (act === 'resign-cancel') renderGame();
     else if (act === 'again') startBotGame();
     else if (act === 'menu') {
       if (G.mode === 'online' && G.started && G.game && !G.over) {
@@ -765,9 +768,43 @@ function onClick(ev) {
   if (sq) onSquare(Number(sq.dataset.i));
 }
 
-function resignGame() {
+function renderResignMenu() {
   if (!G || !G.game || G.over) return;
-  if (!window.confirm('Resign this game?')) return;
+  G.root.innerHTML = `
+    <div class="chess-game">
+      <div class="chess-game-head">
+        <div>
+          <p class="chess-kicker">${G.mode === 'bot' ? 'Practice' : 'Online'}</p>
+          <h1>Chess</h1>
+        </div>
+        <button type="button" class="chess-btn ghost slim" data-chess-act="resign-cancel">Cancel</button>
+      </div>
+      <div class="chess-layout">
+        <div class="chess-board-col">
+          <div class="chess-board-frame">
+            <div class="chess-board-players top">${playerCard({ name: G.mode === 'bot' ? 'Sapphire' : G.opponent.name, sub: G.mode === 'bot' ? `${clampElo(G.elo || levelInfo(G.level).elo)} Elo` : '', initial: (G.mode === 'bot' ? 'Sapphire' : G.opponent.name).slice(0, 1).toUpperCase() || '?', present: true, compact: true })}</div>
+            <div class="chess-board" role="grid" aria-label="Chess board">${renderSquares()}</div>
+            <div class="chess-board-players bottom">${playerCard({ name: G.name, sub: `You · ${G.myColor === 'w' ? 'White' : 'Black'}`, initial: G.name.slice(0, 1).toUpperCase() || '?', present: true, you: true, compact: true })}</div>
+          </div>
+          <div class="chess-status">Resign this game?</div>
+        </div>
+        <aside class="chess-side">
+          <div class="chess-moves-wrap">
+            <div class="chess-side-title">Moves</div>
+            <div class="chess-moves" id="chess-moves">${movesHtml()}</div>
+          </div>
+          <div class="chess-actions">
+            <button type="button" class="chess-btn danger" data-chess-act="resign-confirm">Resign</button>
+            <button type="button" class="chess-btn ghost" data-chess-act="resign-cancel">Cancel</button>
+          </div>
+          <p class="chess-credit">Classic pieces by Cburnett · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
+        </aside>
+      </div>
+    </div>`;
+}
+
+function doResign() {
+  if (!G || !G.game || G.over) return;
   if (G.mode === 'online' && G.roomChan) {
     try { G.roomChan.send({ type: 'broadcast', event: 'resign', payload: { uid: G.uid } }).catch(() => {}); } catch (_) {}
   }
@@ -851,6 +888,70 @@ function renderGame() {
   const oppName = G.mode === 'bot' ? 'Sapphire' : G.opponent.name;
   const oppSub = G.mode === 'bot' ? `${clampElo(G.elo || levelInfo(G.level).elo)} Elo` : `${oppColor === 'w' ? 'White' : 'Black'}${G.opponent.present ? '' : ' · waiting'}`;
 
+  const squares = renderSquares();
+  const movesHtml = renderMoves();
+
+  const promo = G.pendingPromo ? `
+    <div class="chess-promo-backdrop">
+      <div class="chess-promo-card" role="dialog" aria-label="Choose a promotion piece">
+        <div class="chess-promo-title">Promote to</div>
+        <div class="chess-promo-row">
+          ${['q', 'r', 'b', 'n'].map(k => `<button type="button" class="chess-promo-btn" data-promo="${k}" aria-label="${PIECE_NAME[k]}"><img class="chess-piece-img" src="${pieceSrcFor(G.game.turn, k)}" alt="${PIECE_NAME[k]}"></button>`).join('')}
+        </div>
+        <button type="button" class="chess-btn ghost slim" data-chess-act="promo-cancel">Cancel</button>
+      </div>
+    </div>` : '';
+
+  const resultActions = G.over
+    ? `<div class="chess-result-actions">${G.mode === 'bot'
+      ? '<button type="button" class="chess-btn primary" data-chess-act="again">Play again</button>'
+      : '<button type="button" class="chess-btn primary" data-chess-act="online-start">Find another</button>'}
+      <button type="button" class="chess-btn ghost" data-chess-act="menu">Menu</button></div>`
+    : '';
+
+  G.root.innerHTML = `<div class="chess-game">
+    <div class="chess-game-head">
+      <div>
+        <p class="chess-kicker">${G.mode === 'bot' ? 'Practice' : 'Online'}</p>
+        <h1>Chess</h1>
+      </div>
+      <button type="button" class="chess-btn ghost slim" data-chess-act="menu">Menu</button>
+    </div>
+    <div class="chess-layout">
+      <div class="chess-board-col">
+        <div class="chess-board-frame">
+          <div class="chess-board-players top">${playerCard({ name: oppName, sub: oppSub, initial: oppName.slice(0, 1).toUpperCase() || '?', present: G.mode === 'bot' || G.opponent.present, compact: true })}</div>
+          <div class="chess-board" role="grid" aria-label="Chess board">${squares}</div>
+          <div class="chess-board-players bottom">${playerCard({ name: G.name, sub: `You · ${myColor === 'w' ? 'White' : 'Black'}`, initial: G.name.slice(0, 1).toUpperCase() || '?', present: true, you: true, compact: true })}</div>
+          ${promo}
+        </div>
+        <div class="chess-status${G.over ? ' over' : ''}">${esc(statusLine())}</div>
+      </div>
+      <aside class="chess-side">
+        <div class="chess-moves-wrap">
+          <div class="chess-side-title">Moves</div>
+          <div class="chess-moves" id="chess-moves">${movesHtml}</div>
+        </div>
+        ${G.over ? `<div class="chess-result">${esc(G.resultText)}</div>${resultActions}` : `
+        <div class="chess-actions">
+          <button type="button" class="chess-btn danger" data-chess-act="resign">Resign</button>
+        </div>`}
+        <p class="chess-credit">Classic pieces by Cburnett · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
+      </aside>
+    </div>
+  </div>`;
+
+  const movesEl = G.root.querySelector('#chess-moves');
+  if (movesEl) movesEl.scrollTop = movesEl.scrollHeight;
+}
+
+function renderSquares() {
+  const whiteBottom = !G.flip;
+  const targets = new Map();
+  for (const m of G.targets) {
+    targets.set(m.to, targets.has(m.to) ? true : !!(m.capture || m.ep));
+  }
+  const checkSq = inCheck(G.game, G.game.turn) ? findKing(G.game.board, G.game.turn) : -1;
   let squares = '';
   for (let vr = 0; vr < 8; vr++) {
     for (let vf = 0; vf < 8; vf++) {
@@ -875,68 +976,14 @@ function renderGame() {
       }${coord}</button>`;
     }
   }
+  return squares;
+}
 
-  let movesHtml = '';
-  if (G.history.length) {
-    for (let i = 0; i < G.history.length; i += 2) {
-      movesHtml += `<div class="chess-move-row"><span class="chess-move-no">${i / 2 + 1}.</span><span>${esc(G.history[i] || '')}</span><span>${esc(G.history[i + 1] || '')}</span></div>`;
-    }
-  } else {
-    movesHtml = '<div class="chess-moves-empty">No moves yet.</div>';
+function renderMoves() {
+  if (!G.history.length) return '<div class="chess-moves-empty">No moves yet.</div>';
+  let out = '';
+  for (let i = 0; i < G.history.length; i += 2) {
+    out += `<div class="chess-move-row"><span class="chess-move-no">${i / 2 + 1}.</span><span>${esc(G.history[i] || '')}</span><span>${esc(G.history[i + 1] || '')}</span></div>`;
   }
-
-  const promo = G.pendingPromo ? `
-    <div class="chess-promo-backdrop">
-      <div class="chess-promo-card" role="dialog" aria-label="Choose a promotion piece">
-        <div class="chess-promo-title">Promote to</div>
-        <div class="chess-promo-row">
-          ${['q', 'r', 'b', 'n'].map(k => `<button type="button" class="chess-promo-btn" data-promo="${k}" aria-label="${PIECE_NAME[k]}"><img class="chess-piece-img" src="${pieceSrcFor(G.game.turn, k)}" alt="${PIECE_NAME[k]}"></button>`).join('')}
-        </div>
-        <button type="button" class="chess-btn ghost slim" data-chess-act="promo-cancel">Cancel</button>
-      </div>
-    </div>` : '';
-
-  const resultActions = G.over
-    ? `<div class="chess-result-actions">${G.mode === 'bot'
-      ? '<button type="button" class="chess-btn primary" data-chess-act="again">Play again</button>'
-      : '<button type="button" class="chess-btn primary" data-chess-act="online-start">Find another</button>'}
-      <button type="button" class="chess-btn ghost" data-chess-act="menu">Menu</button></div>`
-    : '';
-
-  G.root.innerHTML = `
-    <div class="chess-game">
-      <div class="chess-game-head">
-        <div>
-          <p class="chess-kicker">${G.mode === 'bot' ? 'Practice' : 'Online'}</p>
-          <h1>Chess</h1>
-        </div>
-        <button type="button" class="chess-btn ghost slim" data-chess-act="menu">Menu</button>
-      </div>
-      <div class="chess-layout">
-        <div class="chess-board-col">
-          <div class="chess-board-frame">
-            <div class="chess-board-players top">${playerCard({ name: oppName, sub: oppSub, initial: oppName.slice(0, 1).toUpperCase() || '?', present: G.mode === 'bot' || G.opponent.present, compact: true })}</div>
-            <div class="chess-board" role="grid" aria-label="Chess board">${squares}</div>
-            <div class="chess-board-players bottom">${playerCard({ name: G.name, sub: `You · ${myColor === 'w' ? 'White' : 'Black'}`, initial: G.name.slice(0, 1).toUpperCase() || '?', present: true, you: true, compact: true })}</div>
-            ${promo}
-          </div>
-          <div class="chess-status${G.over ? ' over' : ''}">${esc(statusLine())}</div>
-        </div>
-        <aside class="chess-side">
-          <div class="chess-moves-wrap">
-            <div class="chess-side-title">Moves</div>
-            <div class="chess-moves" id="chess-moves">${movesHtml}</div>
-          </div>
-          ${G.over ? `<div class="chess-result">${esc(G.resultText)}</div>${resultActions}` : `
-          <div class="chess-actions">
-            <button type="button" class="chess-btn" data-chess-act="resign">Resign</button>
-            <button type="button" class="chess-btn" data-chess-act="flip">Flip board</button>
-          </div>`}
-          <p class="chess-credit">Classic pieces by Cburnett · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
-        </aside>
-      </div>
-    </div>`;
-
-  const movesEl = G.root.querySelector('#chess-moves');
-  if (movesEl) movesEl.scrollTop = movesEl.scrollHeight;
+  return out;
 }
