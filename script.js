@@ -1794,11 +1794,6 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
-  { v: '4.85', date: '2026-12-17', title: 'Attachment Links',
-    notes: [
-      'Frixion\'s own attachment links: photos and files you send now load from frx-attachments.pages.dev/attachments/… so copying an image address or opening it in a new tab shows a Frixion link instead of a long cloudinary.com one.',
-    ],
-  },
   { v: '4.84', date: '2026-12-06', title: 'Subscriptions, Frixion Terminal, Music Player Overhaul & Full Card Editing',
     notes: [
       'GubbyCoin Auto-Card & Profile Gifting: Mined and gifted Gubbys now go straight onto your Main Card — no extra wallet or transfers needed. Gift Gubbys directly from anyone\'s profile!',
@@ -1814,6 +1809,7 @@ const UPDATES = [
       'Custom App Icons & Unread Badge (#124): Pick from 12 App Icon presets (incl. Crimson Tint & Match Theme), custom colors/gradients, or your own uploaded image under Settings > App Icon — with live unread number badges on your browser tab, Frixion Desktop taskbar/dock, Home icon, and Home Screen app.',
       'Sapphire AI Puter Fallback (#125): When Puter\'s OpenAI-style endpoint refuses a model, Sapphire now calls Puter\'s driver API, streams the reply, and shows clear quota or sign-in errors.',
       'Idle Time Limit & Sleep Detection (#126): A computer that goes to sleep now shows as Offline within about six minutes — macOS keeps the connection open while it sleeps, so each window sends a small heartbeat and a window that stops sending one no longer counts. A phone app or frozen tab that stops running shows Offline the same way, and someone idle for over a day shows as Offline instead of Idle forever. Reload open windows once: after that, anyone idle right now shows as Offline, and each window sends the heartbeat.',
+      'Frixion\'s own attachment links: photos and files you send now load from frx-attachments.pages.dev/attachments/… so copying an image address or opening it in a new tab shows a Frixion link instead of a long cloudinary.com one.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
