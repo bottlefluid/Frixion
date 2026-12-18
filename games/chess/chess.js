@@ -2,7 +2,7 @@
 // Chess — the Frixion chess window.
 //
 // Two ways to play:
-//   • Play Sapphire, the bot. The slider sets its Elo (500-2400).
+//   • Play Sapphire, the bot. The slider sets her Elo (500-2400).
 //   • Queue for a live game. Matchmaking and moves use Supabase
 //     Realtime Broadcast + Presence, so this needs no new tables and no
 //     Realtime Database rules (the same approach as the Trip game).
@@ -203,7 +203,7 @@ function renderMenu() {
               <span class="chess-card-ico bot" aria-hidden="true">S</span>
               <div class="chess-card-copy">
                 <h2>Play Sapphire</h2>
-                <p>The Frixion chess bot. Slide to set its strength.</p>
+                <p>The Frixion chess bot. Slide to set her strength.</p>
               </div>
             </div>
             <div class="chess-level-row">
@@ -235,6 +235,7 @@ function renderMenu() {
           <p class="chess-note">${online ? 'The queue matches two players. You can leave at any time.' : 'Online play needs a connection. Check your network and try again.'}</p>
         </section>
       </div>
+      <p class="chess-theme-note">The board uses your theme colors. Classic pieces by <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces" target="_blank" rel="noopener">Cburnett</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>.</p>
     </div>`;
 }
 
@@ -497,7 +498,7 @@ function joinRoom(room, color, oppName, oppUid) {
   leaveRoom();
   G.mode = 'online';
   G.myColor = color === 'b' ? 'b' : 'w';
-  G.flip = false; // flip removed - board always white at bottom
+  G.flip = G.myColor === 'b';
   G.roomId = room;
   G.started = false;
   G.over = false;
@@ -778,15 +779,26 @@ function renderResignMenu() {
         </div>
         <button type="button" class="chess-btn ghost slim" data-chess-act="resign-cancel">Cancel</button>
       </div>
-      <div class="chess-resign-dialog">
-        <div class="chess-resign-card">
-          <h2>Resign?</h2>
-          <p>Give up the game and count it as a loss.</p>
-          <div class="chess-resign-actions">
-            <button type="button" class="chess-btn ghost" data-chess-act="resign-cancel">Cancel</button>
-            <button type="button" class="chess-btn danger" data-chess-act="resign-confirm">Resign</button>
+      <div class="chess-layout">
+        <div class="chess-board-col">
+          <div class="chess-board-frame">
+            <div class="chess-board-players top">${playerCard({ name: G.mode === 'bot' ? 'Sapphire' : G.opponent.name, sub: G.mode === 'bot' ? `${clampElo(G.elo || levelInfo(G.level).elo)} Elo` : '', initial: (G.mode === 'bot' ? 'Sapphire' : G.opponent.name).slice(0, 1).toUpperCase() || '?', present: true, compact: true })}</div>
+            <div class="chess-board" role="grid" aria-label="Chess board">${renderSquares()}</div>
+            <div class="chess-board-players bottom">${playerCard({ name: G.name, sub: `You · ${G.myColor === 'w' ? 'White' : 'Black'}`, initial: G.name.slice(0, 1).toUpperCase() || '?', present: true, you: true, compact: true })}</div>
           </div>
+          <div class="chess-status">Resign this game?</div>
         </div>
+        <aside class="chess-side">
+          <div class="chess-moves-wrap">
+            <div class="chess-side-title">Moves</div>
+            <div class="chess-moves" id="chess-moves">${movesHtml()}</div>
+          </div>
+          <div class="chess-actions">
+            <button type="button" class="chess-btn danger" data-chess-act="resign-confirm">Resign</button>
+            <button type="button" class="chess-btn ghost" data-chess-act="resign-cancel">Cancel</button>
+          </div>
+          <p class="chess-credit">Classic pieces by Cburnett · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
+        </aside>
       </div>
     </div>`;
 }
@@ -865,7 +877,7 @@ function statusLine() {
 
 function renderGame() {
   if (!G || !G.game) { renderMenu(); return; }
-  const whiteBottom = true;
+  const whiteBottom = !G.flip;
   const targets = new Map();
   for (const m of G.targets) {
     targets.set(m.to, targets.has(m.to) ? true : !!(m.capture || m.ep));
@@ -924,6 +936,7 @@ function renderGame() {
         <div class="chess-actions">
           <button type="button" class="chess-btn danger" data-chess-act="resign">Resign</button>
         </div>`}
+        <p class="chess-credit">Classic pieces by Cburnett · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
       </aside>
     </div>
   </div>`;
@@ -933,7 +946,7 @@ function renderGame() {
 }
 
 function renderSquares() {
-  const whiteBottom = true;
+  const whiteBottom = !G.flip;
   const targets = new Map();
   for (const m of G.targets) {
     targets.set(m.to, targets.has(m.to) ? true : !!(m.capture || m.ep));
