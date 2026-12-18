@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Bangers&family=Caveat:wght@400..700&family=Cinzel:wght@400..900&family=Comic+Neue:wght@400;700&family=Fredoka:wght@300..700&family=Lobster&family=Orbitron:wght@400..900&family=Pacifico&family=Permanent+Marker&family=Press+Start+2P&family=Rubik:wght@300..900&family=Rubik+Glitch&family=Silkscreen:wght@400;700&family=Space+Grotesk:wght@300..700&display=swap');
-
 /* ============================================
    FRIXION — style.css
    Discord-style client, theme-driven via CSS vars
@@ -1191,106 +1189,6 @@ label.re-member-addable input[type="checkbox"] { margin-left: auto; }
 .sic-btn.is-equipped:hover { background: rgba(237,66,69,.2); color: #ed4245; }
 .sic-btn svg { color: #f0b232; width: 13px; height: 13px; }
 .sic-btn.is-owned svg, .sic-btn.is-equipped svg { color: inherit; }
-/* v4.87: Delivery & Holiday Items and Events shop tabs */
-.dlv-hero, .hde-hero {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-  background: linear-gradient(135deg, rgba(240,178,50,.16), rgba(240,178,50,.04));
-  border: 1px solid rgba(240,178,50,.28); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px;
-}
-.hde-hero { display: block; background: linear-gradient(135deg, rgba(88,101,242,.22), rgba(52,211,153,.08)); border-color: rgba(88,101,242,.35); }
-.dlv-hero-title, .hde-hero-title { font-size: 18px; font-weight: 800; color: var(--text-normal); margin-bottom: 4px; }
-.dlv-hero-sub, .hde-hero-sub { font-size: 13px; color: var(--text-muted); line-height: 1.45; max-width: 640px; }
-.dlv-badge {
-  font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px;
-  background: rgba(0,0,0,.28); color: var(--text-normal); padding: 6px 12px; border-radius: 20px; white-space: nowrap;
-}
-.dlv-admin { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-muted); margin: 0 0 12px; cursor: pointer; }
-.dlv-panel {
-  background: var(--bg-secondary); border: 1px solid rgba(255,255,255,.06); border-radius: 10px;
-  padding: 14px 16px; margin-bottom: 12px;
-}
-.dlv-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-.dlv-panel-title { font-size: 14px; font-weight: 700; color: var(--text-normal); }
-.dlv-panel-head b { font-size: 14px; color: var(--accent); }
-.dlv-panel-desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.45; margin-bottom: 10px; }
-.dlv-range { width: 100%; accent-color: var(--accent); cursor: pointer; }
-.dlv-range:disabled { opacity: .45; cursor: default; }
-.dlv-range-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
-.dlv-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dlv-input {
-  flex: 1; min-width: 120px; background: var(--bg-tertiary); border: 1px solid rgba(255,255,255,.1);
-  color: var(--text-normal); font-size: 13px; padding: 8px 11px; border-radius: 6px; outline: none;
-}
-.dlv-input:focus { border-color: var(--accent); }
-.dlv-input:disabled { opacity: .5; }
-.dlv-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  border: none; border-radius: 6px; padding: 8px 14px; cursor: pointer; white-space: nowrap;
-  font-size: 13px; font-weight: 700; background: var(--accent); color: #fff;
-}
-.dlv-btn:hover:not(:disabled) { background: var(--accent-hover); }
-.dlv-btn:disabled { opacity: .5; cursor: default; }
-.dlv-btn svg { color: currentColor; }
-.dlv-btn.is-wait { background: var(--bg-modifier-hover); color: var(--text-muted); opacity: 1; }
-.dlv-empty {
-  background: var(--bg-secondary); border: 1px dashed rgba(255,255,255,.12); border-radius: 10px;
-  padding: 18px; text-align: center; font-size: 13px; color: var(--text-muted);
-}
-.dlv-list { display: flex; flex-direction: column; gap: 8px; }
-.dlv-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  background: var(--bg-secondary); border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 11px 14px;
-}
-.dlv-row-info { min-width: 0; }
-.dlv-row-name { font-size: 14px; font-weight: 700; color: var(--text-normal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dlv-row-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
-.dlv-progress { height: 7px; border-radius: 6px; background: var(--bg-tertiary); overflow: hidden; margin-bottom: 10px; }
-.dlv-progress i { display: block; height: 100%; background: linear-gradient(90deg, #34d399, #f0b232); border-radius: 6px; }
-.dlv-up-grid, .hde-up-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
-.dlv-up-card {
-  background: linear-gradient(160deg, var(--bg-secondary), var(--bg-tertiary));
-  border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 14px;
-  display: flex; flex-direction: column; gap: 8px;
-}
-.dlv-up-card.is-owned { border-color: rgba(52,211,153,.4); }
-.dlv-up-name { font-size: 14px; font-weight: 700; color: var(--text-normal); }
-.dlv-up-desc { font-size: 12px; color: var(--text-muted); line-height: 1.4; flex: 1; }
-.dlv-up-owned { font-size: 12px; font-weight: 800; color: #34d399; text-transform: uppercase; letter-spacing: .4px; padding: 6px 0 2px; }
-.hde-note {
-  font-size: 12.5px; color: var(--text-normal); background: rgba(52,211,153,.12);
-  border: 1px solid rgba(52,211,153,.3); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;
-}
-.hde-doors { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
-.hde-door {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  min-height: 68px; border-radius: 10px; border: 1px solid rgba(255,255,255,.08);
-  background: var(--bg-secondary); color: var(--text-muted); cursor: pointer; padding: 6px;
-}
-.hde-door.is-open { background: linear-gradient(160deg, rgba(52,211,153,.28), rgba(52,211,153,.08)); border-color: rgba(52,211,153,.45); color: var(--text-normal); }
-.hde-door.is-open:hover { transform: translateY(-2px); }
-.hde-door.is-claimed { background: var(--bg-tertiary); opacity: .7; cursor: default; }
-.hde-door:disabled { cursor: default; }
-.hde-door-num { font-size: 17px; font-weight: 800; }
-.hde-door-rw { font-size: 10.5px; font-weight: 700; line-height: 1.1; text-align: center; }
-.hde-deal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
-.hde-deal {
-  background: linear-gradient(160deg, var(--bg-secondary), var(--bg-tertiary));
-  border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 14px;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
-}
-.hde-deal.is-discount { border-color: rgba(88,101,242,.4); }
-.hde-deal-tag { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--accent); }
-.hde-deal-label { font-size: 14px; font-weight: 700; color: var(--text-normal); line-height: 1.35; flex: 1; }
-.hde-deal-cd { font-size: 12px; color: var(--text-muted); font-weight: 600; }
-.hde-deal .dlv-btn { width: 100%; }
-@media (max-width: 640px) {
-  .dlv-up-grid, .hde-up-grid, .hde-deal-grid { grid-template-columns: 1fr 1fr; }
-  .dlv-hero, .hde-hero { padding: 14px; }
-}
-@media (max-width: 420px) {
-  .dlv-up-grid, .hde-up-grid, .hde-deal-grid { grid-template-columns: 1fr; }
-  .hde-doors { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); }
-}
 .premium-hero {
   border-radius: 8px; padding: 28px; text-align: center; margin-bottom: 20px;
   background: var(--premium-grad); color: #fff;
@@ -4205,13 +4103,6 @@ button.dev-chip:hover { background: var(--bg-modifier-hover); }
 .music-toolbar .mt-now { color: var(--text-normal); flex: 1; min-width: 180px; }
 .music-toolbar .mt-vol { display: inline-flex; align-items: center; gap: 8px; }
 .music-toolbar .mt-vol input { width: 120px; accent-color: var(--accent); }
-.music-keys-hint { margin: -4px 0 14px; color: var(--text-faint); font-size: 11.5px; line-height: 1.7; }
-.music-keys-hint kbd {
-  display: inline-block; min-width: 18px; padding: 1px 5px; margin: 0 1px;
-  border: 1px solid var(--divider); border-bottom-width: 2px; border-radius: 5px;
-  background: var(--bg-input); color: var(--text-normal);
-  font-family: inherit; font-size: 10.5px; font-weight: 700; text-align: center;
-}
 .shop-item-card.is-music-card { padding: 12px 12px 12px; }
 .shop-item-card.is-music-card .sic-desc { padding: 0 4px; }
 .sic-music-preview { position: relative; width: 100%; min-height: 150px; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 18px 14px; text-align: center; background: #05050a; border: 1px solid rgba(255,255,255,.1); }
@@ -5891,25 +5782,6 @@ body.is-mobile .dm-row .dm-close-btn {
   width: 28px; height: 28px; opacity: .55; margin-left: 2px; font-size: 18px;
 }
 body.is-mobile .dm-row .dm-close-btn:active { opacity: 1; background: rgba(255,255,255,.14); color: var(--text-normal); }
-
-/* Pinned DMs (v4.86): a pin button next to Close, and pinned rows keep it shown in the accent color. */
-.dm-row .dm-pin-btn {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 0; height: 22px; padding: 0; border: none; border-radius: 50%;
-  background: transparent; color: var(--text-faint);
-  opacity: 0; overflow: hidden; flex-shrink: 0; cursor: pointer; position: relative; z-index: 2;
-  transition: opacity .12s ease, width .12s ease, background .12s ease, color .12s ease;
-}
-.dm-row:hover .dm-pin-btn, .dm-row:focus-within .dm-pin-btn { width: 22px; opacity: .78; margin-left: 2px; }
-.dm-row .dm-pin-btn.on { width: 22px; opacity: 1; margin-left: 2px; color: var(--accent); }
-.dm-row .dm-pin-btn:hover { opacity: 1; background: rgba(255,255,255,.12); color: var(--text-normal); }
-.dm-row .dm-pin-btn.on:hover { color: var(--accent); }
-.dm-row.has-nameplate .dm-pin-btn { color: rgba(255,255,255,.85); }
-.dm-row.has-nameplate .dm-pin-btn.on { color: #fff; }
-.dm-row.has-nameplate .dm-pin-btn:hover { background: rgba(0,0,0,.35); color: #fff; }
-body.is-mobile .dm-row .dm-pin-btn { width: 28px; height: 28px; opacity: .55; margin-left: 2px; }
-body.is-mobile .dm-row .dm-pin-btn.on { width: 28px; opacity: 1; color: var(--accent); }
-body.is-mobile .dm-row .dm-pin-btn:active { opacity: 1; background: rgba(255,255,255,.14); color: var(--text-normal); }
 
 /* Mobile typing stability: stop iOS/WebKit outer-page pan & scroll-anchor drift while keyboard is open */
 body.is-mobile #messages { overflow-anchor: none; }
@@ -8197,140 +8069,4 @@ body.theme-light .appicon-opt:hover { border-color: rgba(0,0,0,.22); }
   .mt-speed-row { width: 100%; }
   body.is-mobile .mt-speed-input { width: 64px; padding: 3px 6px; border-radius: 6px; min-height: 28px; }
   .frx-term-body { padding: 12px 12px 18px; font-size: 12.5px; }
-}
-
-/* ============================================================
-   SWITCH CHECKS (v4.85)
-   Plain square checkboxes in Profile Visibility, Applications repo
-   lists, App Icon, Shop item editing and private threads are now
-   switches, drawn on the input itself so none of the markup has to
-   change. The admin conversation list already had a .toggle-switch,
-   so it is not touched. The knob and track use the same colors as the
-   app's other Discord-style toggles.
-   ============================================================ */
-.pvis-chk input[type="checkbox"],
-.apps-repo-row-l input[type="checkbox"],
-.appicon-check input[type="checkbox"],
-.shop-edit-check input[type="checkbox"],
-.thread-private-row input[type="checkbox"] {
-  appearance: none; -webkit-appearance: none; -moz-appearance: none;
-  width: 40px; height: 24px; min-width: 40px;
-  margin: 0; padding: 0;
-  border: 0; border-radius: 14px;
-  background: #80848e;
-  position: relative;
-  flex: 0 0 auto;
-  cursor: pointer;
-  transition: background .18s ease, box-shadow .18s ease;
-}
-.pvis-chk input[type="checkbox"]::before,
-.apps-repo-row-l input[type="checkbox"]::before,
-.appicon-check input[type="checkbox"]::before,
-.shop-edit-check input[type="checkbox"]::before,
-.thread-private-row input[type="checkbox"]::before {
-  content: '';
-  position: absolute;
-  top: 3px; left: 3px;
-  width: 18px; height: 18px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
-  transition: transform .18s cubic-bezier(.2, .8, .2, 1);
-}
-.pvis-chk input[type="checkbox"]:checked,
-.apps-repo-row-l input[type="checkbox"]:checked,
-.appicon-check input[type="checkbox"]:checked,
-.shop-edit-check input[type="checkbox"]:checked,
-.thread-private-row input[type="checkbox"]:checked { background: var(--online); }
-.pvis-chk input[type="checkbox"]:checked::before,
-.apps-repo-row-l input[type="checkbox"]:checked::before,
-.appicon-check input[type="checkbox"]:checked::before,
-.shop-edit-check input[type="checkbox"]:checked::before,
-.thread-private-row input[type="checkbox"]:checked::before { transform: translateX(16px); }
-.pvis-chk input[type="checkbox"]:focus-visible,
-.apps-repo-row-l input[type="checkbox"]:focus-visible,
-.appicon-check input[type="checkbox"]:focus-visible,
-.shop-edit-check input[type="checkbox"]:focus-visible,
-.thread-private-row input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
-.pvis-chk input[type="checkbox"]:disabled,
-.apps-repo-row-l input[type="checkbox"]:disabled,
-.appicon-check input[type="checkbox"]:disabled,
-.shop-edit-check input[type="checkbox"]:disabled,
-.thread-private-row input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
-
-/* Profile Visibility: each check gets its own small row, so the four
-   switches read as settings instead of a run of squares. */
-.pvis-presets { gap: 8px; }
-.pvis-chk {
-  gap: 9px;
-  padding: 6px 10px;
-  border: 1px solid var(--divider);
-  border-radius: 8px;
-  background: var(--bg-primary);
-  user-select: none;
-}
-.pvis-chk:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--divider)); }
-.thread-private-row input[type="checkbox"] { margin-top: 0; }
-
-/* ============ SHOP FONTS (v4.85) ============
-   Bought in the Shop's Fonts tab. Each class sets the font for the whole
-   body (and for its own Shop preview card), so only the buyer sees it. */
-.fx-font-bangers { font-family: 'Bangers', 'Comic Sans MS', cursive; letter-spacing: .5px; }
-.fx-font-comicneue { font-family: 'Comic Neue', 'Comic Sans MS', cursive; }
-.fx-font-caveat { font-family: 'Caveat', 'Comic Sans MS', cursive; letter-spacing: .3px; }
-.fx-font-lobster { font-family: 'Lobster', 'Brush Script MT', cursive; letter-spacing: .3px; }
-.fx-font-pacifico { font-family: 'Pacifico', 'Brush Script MT', cursive; }
-.fx-font-permanentmarker { font-family: 'Permanent Marker', 'Comic Sans MS', cursive; letter-spacing: .3px; }
-.fx-font-fredoka { font-family: 'Fredoka', 'Segoe UI', system-ui, sans-serif; }
-.fx-font-orbitron { font-family: 'Orbitron', 'Segoe UI', system-ui, sans-serif; letter-spacing: .4px; }
-.fx-font-cinzel { font-family: 'Cinzel', Georgia, 'Times New Roman', serif; letter-spacing: .4px; }
-.fx-font-spacegrotesk { font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif; }
-.fx-font-rubik { font-family: 'Rubik', 'Segoe UI', system-ui, sans-serif; }
-.fx-font-pressstart2p { font-family: 'Press Start 2P', 'Courier New', monospace; letter-spacing: .5px; }
-.fx-font-silkscreen { font-family: 'Silkscreen', 'Courier New', monospace; letter-spacing: .5px; }
-.fx-font-zalgo {
-  font-family: 'Rubik Glitch', 'Segoe UI', system-ui, sans-serif;
-  text-shadow: 1px 0 rgba(255, 0, 90, .45), -1px 0 rgba(0, 200, 255, .45), 0 1px rgba(180, 0, 255, .35);
-}
-.fx-font-wingdings { font-family: 'Wingdings', 'Wingdings 2', 'Zapf Dingbats', 'Segoe UI Symbol', sans-serif; }
-
-.sic-font-preview {
-  height: 86px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--divider);
-  background: var(--bg-input);
-  overflow: hidden;
-  text-align: center;
-}
-.sic-font-preview .sfp-sample {
-  display: block;
-  max-width: 100%;
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--text-normal);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sic-font-preview .sfp-alphabet {
-  display: block;
-  max-width: 100%;
-  font-size: 13px;
-  line-height: 1.2;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@media (max-width: 640px) {
-  .sic-font-preview { height: 74px; }
-  .sic-font-preview .sfp-sample { font-size: 22px; }
-  .sic-font-preview .sfp-alphabet { font-size: 12px; }
 }

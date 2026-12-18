@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=157">
+<link rel="stylesheet" href="style.css?v=158">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -411,10 +411,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="shop-tabs">
           <button class="shop-tab on" data-shop-tab="featured">Featured</button>
           <button class="shop-tab" data-shop-tab="themes">Themes</button>
-          <button class="shop-tab" data-shop-tab="fonts">Fonts</button>
           <button class="shop-tab" data-shop-tab="pings">Pings</button>
-          <button class="shop-tab" data-shop-tab="delivery">Delivery</button>
-          <button class="shop-tab" data-shop-tab="holiday">Holiday Items &amp; Events</button>
           <div class="shop-browse-wrap">
             <button class="shop-tab" id="shop-browse-toggle">Browse <span class="caret">▾</span></button>
             <div class="shop-browse-menu hidden" id="shop-browse-menu">
@@ -445,7 +442,6 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="shop-body">
         <div class="shop-pane" id="shop-pane-featured"></div>
         <div class="shop-pane hidden" id="shop-pane-themes"></div>
-        <div class="shop-pane hidden" id="shop-pane-fonts"></div>
         <div class="shop-pane hidden" id="shop-pane-pings"></div>
         <div class="shop-pane hidden" id="shop-pane-music"></div>
         <div class="shop-pane hidden" id="shop-pane-banners"></div>
@@ -455,8 +451,6 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="shop-pane hidden" id="shop-pane-profile_effects"></div>
         <div class="shop-pane hidden" id="shop-pane-profile_frames"></div>
         <div class="shop-pane hidden" id="shop-pane-badges"></div>
-        <div class="shop-pane hidden" id="shop-pane-delivery"></div>
-        <div class="shop-pane hidden" id="shop-pane-holiday"></div>
       </div>
     </div>
 
@@ -2596,9 +2590,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=216"></script>
-<script defer src="bank.js?v=7"></script>
-<script defer src="hacker.js?v=6"></script>
+<script defer src="script.js?v=217"></script>
+<script defer src="bank.js?v=8"></script>
+<script defer src="hacker.js?v=7"></script>
 <script defer src="terminal.js?v=2"></script>
 <script defer src="casino.js?v=6"></script>
 <script defer src="sapphire-ai.js?v=11"></script>

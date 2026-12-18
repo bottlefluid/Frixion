@@ -30,109 +30,6 @@ export const PROTECTION_COSTS = {
 export const CARD_REPLACE_FEE = 2500;
 export const JAIL_MSG_ALLOWANCE = 15;
 
-// v4.87: the Delivery system, security extras, Black Market tools and the secret in-jail /shop.
-export const SHOP_OWNED = {
-  decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates',
-  profile_effects: 'ownedProfileEffects', profile_frames: 'ownedProfileFrames', badges: 'ownedBadges',
-  themes: 'ownedThemes', banners: 'ownedBanners', music: 'ownedMusic', pings: 'ownedPings',
-  fonts: 'ownedFonts',
-};
-export const DELIVERY_UPGRADES = {
-  trucks: { cost: 100000, name: 'Donate Newer Trucks' },
-  raise: { cost: 500000, name: 'Pay Raise!' },
-  ai: { cost: 1000000, name: 'AI Drivers' },
-  instant: { cost: 15000000, name: 'Instant Orders' },
-};
-export const MAX_DELIVERY_SEC = 300;
-export function deliveryDelaySec(delivery) {
-  const d = delivery || {};
-  const up = d.upgrades || {};
-  if (up.instant) return 0;
-  if (up.ai) return 60;
-  const base = Math.max(60, Math.min(MAX_DELIVERY_SEC, Number(d.configSec) || MAX_DELIVERY_SEC));
-  let sec = base;
-  if (up.trucks) sec *= 0.85;
-  if (up.raise) sec *= 0.75;
-  return Math.max(30, Math.round(sec));
-}
-export function deliveryApplies(hk, u, env, name, deps) {
-  const d = hk && hk.delivery;
-  if (!d) return false;
-  if (d.upgrades && d.upgrades.instant) return false;
-  const rank = deps && typeof deps.authorityRank === 'function' ? deps.authorityRank(env, name, u) : 0;
-  if (d.adminBypass && rank >= 1) return false;
-  return true;
-}
-// Adds pending deliveries for purchased Shop items. Returns true when the purchase was queued (not granted yet).
-export function queueDelivery(hk, items, now, updater) {
-  const delay = deliveryDelaySec(hk.delivery) * 1000;
-  const readyAt = now + delay;
-  const pending = hk.delivery.pending || (hk.delivery.pending = []);
-  const queued = [];
-  for (const it of items) {
-    const entry = {
-      id: 'dl_' + now.toString(36) + Math.random().toString(36).slice(2, 7),
-      cat: it.cat, itemId: it.itemId, name: String(it.name || it.itemId).slice(0, 120),
-      paidAt: now, readyAt, price: Number(it.price) || 0,
-    };
-    pending.push(entry);
-    queued.push(entry);
-  }
-  if (pending.length > 60) pending.splice(0, pending.length - 60);
-  if (typeof updater === 'function') updater(hk);
-  return { queued, readyAt, delaySec: Math.round(delay / 1000) };
-}
-
-export const SECURITY_COSTS = { frostFreezer: 150000, flashbang: 80000 };
-export const BM_COSTS = { darkestShades: 200000, identityErasing: 1000000, wantedRemoval: 50000 };
-export const JAIL_ITEMS = {
-  metalSpoon: { cost: 10000, kind: 'equip', equip: 'spoon', name: 'Metal Spoon', desc: '+1 click power on the barred window.' },
-  strengthShot: { cost: 50000, kind: 'use', name: 'Strength Shot', desc: 'Click power x1.5 for 30s (stacks up to x7.5).' },
-  crowbar: { cost: 125000, kind: 'equip', equip: 'crowbar', name: 'Crowbar', desc: '+3 click power on the barred window.' },
-  laserCutter: { cost: 300000, kind: 'equip', equip: 'laser', name: 'Laser Cutter', desc: 'Hold to cut at 10 cps; 5s straight triggers x5 Overdrive.' },
-  c4: { cost: 625000, kind: 'use', name: 'C4', desc: 'Instantly blows the barred window open.' },
-  bailTicket: { cost: 1000000, kind: 'passive', name: 'Bail Ticket', desc: 'Free automatic bail whenever you are eligible for bail.' },
-  shopCodes: { cost: 5000000, kind: 'passive', name: 'Shop and Codes Access', desc: 'Use the Shop (unequip white theme, music, profile decorating) and Codes while in jail.' },
-  gamesFriends: { cost: 5000000, kind: 'passive', name: 'Games and Friends Access', desc: 'Open Games and Friends while in jail (no Orb earning from Games).' },
-  chatterbox: { cost: 7500000, kind: 'passive', name: 'Chatterbox Pass Unlimited', desc: 'Unlimited jail DM texts and server chat access.' },
-  smoothCriminal: { cost: 10000000, kind: 'passive', name: 'Smooth Criminal', desc: 'The barred window is always open for you to escape.' },
-  cleanTicket: { cost: 25000000, kind: 'passive', name: 'Clean Ticket', desc: 'Free bail no matter the crime; 10% chance to lose the ticket each use.' },
-};
-
-// v4.87: Holiday Items & Events — deterministic daily/weekly deals generated from the date so they can't be forged.
-function hash32(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; }
-export function holidayDeals(hk, now, opts = {}) {
-  const up = hk.holiday?.upgrades || {};
-  const dayKey = new Date(now).toISOString().slice(0, 10);
-  const weekKey = dayKey.slice(0, 8) + Math.floor((Number(dayKey.slice(8, 10)) - 1) / 7);
-  const bonus = up.better ? 2.5 : 1;
-  const n = up.more ? 6 : 3;
-  const make = (seed, baseMax, prefix, weekly) => {
-    const list = [];
-    for (let i = 0; i < n; i++) {
-      const h = hash32(`${seed}:${i}`);
-      const isDiscount = (h % 5) === 0;
-      const orbs = Math.round((baseMax * (0.25 + ((h >>> 8) % 1000) / 1000)) * bonus);
-      const pct = Math.max(5, Math.min(40, Math.round((10 + ((h >>> 4) % 20)) * (weekly ? 1.4 : 1))));
-      list.push(isDiscount
-        ? { id: `${prefix}${i}`, kind: 'discount', label: `${pct}% off your next Shop purchase`, discountPct: pct }
-        : { id: `${prefix}${i}`, kind: 'orbs', label: `Free ${orbs.toLocaleString()} Orbs`, orbs });
-    }
-    return list;
-  };
-  return {
-    dayKey, weekKey,
-    dailyCooldownMs: up.quicker ? 30 * 60000 : 3600000,
-    weeklyCooldownMs: up.quicker ? 12 * 3600000 : 24 * 3600000,
-    daily: make(`d:${dayKey}`, 5000, 'd', false),
-    weekly: make(`w:${weekKey}`, 50000, 'w', true),
-    discountTokens: Array.isArray(hk.holiday?.discounts) ? hk.holiday.discounts : [],
-    // Advent calendar: Dec 1-24, one reward per day, bigger on Dec 24.
-    adventOpen: now >= Date.UTC(new Date(now).getUTCFullYear(), 11, 1) && now < Date.UTC(new Date(now).getUTCFullYear(), 11, 25),
-    adventYear: new Date(now).getUTCFullYear(),
-  };
-}
-
 export function defaultHackData() {
   return {
     tiers: [],
@@ -162,56 +59,10 @@ export function defaultHackData() {
     profileVis: { mode: 'open', presets: { friends: false, dms: false, servers: false, all: false }, users: [] },
     protections: { cvvRotator: false, honeypots: 0, hw2fa: false, tripwireUntil: 0, tripwireActive: false, insuranceUntil: 0, vpnPings: 0 },
     hackAlerts: [],
-    creditScore: 100,
-    // v4.87: orb purchases arrive by delivery van (5 min by default). upgraded delivery is faster; Instant Orders skips it.
-    delivery: {
-      pending: [],
-      upgrades: { trucks: false, raise: false, ai: false, instant: false },
-      factoryDonation: 0,
-      configSec: 300,
-      adminBypass: false,
-    },
-    // v4.87: card security extras (freezers & flashbang) plus Black Market tools that dodge them.
-    security: {
-      frostFreezer: false,
-      flashbang: false,
-      flashbangReadyAt: 0,
-      freezes: {},
-      freezeAllUntil: 0,
-      darkestShades: false,
-    },
-    bm: {
-      identityErasing: false,
-      wantedRemovalUntil: 0,
-      wantedRemovalStacks: 0,
-    },
-    // v4.87: secret in-jail /shop. owned = permanent unlockables/equipment; consumed counts for one-time items.
-    jailShop: {
-      owned: {},
-      equipped: '',
-      strengthShots: 0,
-      strengthUntil: 0,
-      strengthStacks: 0,
-      c4: 0,
-      cleanTicket: false,
-    },
-    // v4.87: Holiday Items & Events (advent calendar + daily/weekly deals).
-    holiday: {
-      advent: {},
-      dailyUsed: {},
-      weeklyUsed: {},
-      discounts: [],
-      upgrades: { more: false, better: false, quicker: false },
-    },
-    // v4.87: FBI heat stars management (hourly online decay + name-change softening).
-    starDecay: { lastTickAt: 0, onlineTicks: 0 },
-    nameChangeHeatAt: 0,
-    lastDisplayName: null,
-    forcedThemeUntil: 0,
   };
 }
 
-export function normHackData(raw) {
+function normHackData(raw) {
   const def = defaultHackData();
   if (!raw || typeof raw !== 'object') return def;
   return {
@@ -240,63 +91,8 @@ export function normHackData(raw) {
     },
     protections: { ...def.protections, ...(raw.protections && typeof raw.protections === 'object' ? raw.protections : {}) },
     hackAlerts: Array.isArray(raw.hackAlerts) ? raw.hackAlerts.slice(0, 20) : [],
-    creditScore: Number.isFinite(Number(raw.creditScore)) ? Number(raw.creditScore) : 100,
-    delivery: {
-      pending: Array.isArray(raw.delivery?.pending) ? raw.delivery.pending.filter(p => p && typeof p === 'object' && typeof p.itemId === 'string' && own2(SHOP_KEYS, p.cat)).slice(0, 60) : [],
-      upgrades: {
-        trucks: !!raw.delivery?.upgrades?.trucks,
-        raise: !!raw.delivery?.upgrades?.raise,
-        ai: !!raw.delivery?.upgrades?.ai,
-        instant: !!raw.delivery?.upgrades?.instant,
-      },
-      factoryDonation: Math.max(0, Math.floor(Number(raw.delivery?.factoryDonation) || 0)),
-      configSec: Math.max(30, Math.min(300, Math.floor(Number(raw.delivery?.configSec) || 300))),
-      adminBypass: !!raw.delivery?.adminBypass,
-    },
-    security: {
-      frostFreezer: !!raw.security?.frostFreezer,
-      flashbang: !!raw.security?.flashbang,
-      flashbangReadyAt: Math.max(0, Number(raw.security?.flashbangReadyAt) || 0),
-      freezes: raw.security?.freezes && typeof raw.security.freezes === 'object' ? { ...raw.security.freezes } : {},
-      freezeAllUntil: Math.max(0, Number(raw.security?.freezeAllUntil) || 0),
-      darkestShades: !!raw.security?.darkestShades,
-    },
-    bm: {
-      identityErasing: !!raw.bm?.identityErasing,
-      wantedRemovalUntil: Math.max(0, Number(raw.bm?.wantedRemovalUntil) || 0),
-      wantedRemovalStacks: Math.max(0, Math.min(5, Number(raw.bm?.wantedRemovalStacks) || 0)),
-    },
-    jailShop: {
-      owned: raw.jailShop?.owned && typeof raw.jailShop.owned === 'object' ? { ...raw.jailShop.owned } : {},
-      equipped: ['spoon', 'crowbar', 'laser', 'smooth', ''].includes(raw.jailShop?.equipped) ? raw.jailShop.equipped : '',
-      strengthShots: Math.max(0, Math.min(1, Number(raw.jailShop?.strengthShots) || 0)),
-      strengthUntil: Math.max(0, Number(raw.jailShop?.strengthUntil) || 0),
-      strengthStacks: Math.max(0, Math.min(5, Number(raw.jailShop?.strengthStacks) || 0)),
-      c4: Math.max(0, Math.min(1, Number(raw.jailShop?.c4) || 0)),
-      cleanTicket: !!raw.jailShop?.cleanTicket,
-    },
-    holiday: {
-      advent: raw.holiday?.advent && typeof raw.holiday.advent === 'object' ? { ...raw.holiday.advent } : {},
-      dailyUsed: raw.holiday?.dailyUsed && typeof raw.holiday.dailyUsed === 'object' ? { ...raw.holiday.dailyUsed } : {},
-      weeklyUsed: raw.holiday?.weeklyUsed && typeof raw.holiday.weeklyUsed === 'object' ? { ...raw.holiday.weeklyUsed } : {},
-      discounts: Array.isArray(raw.holiday?.discounts) ? raw.holiday.discounts.filter(d => d && Number(d.pct) > 0).slice(0, 12) : [],
-      upgrades: {
-        more: !!raw.holiday?.upgrades?.more,
-        better: !!raw.holiday?.upgrades?.better,
-        quicker: !!raw.holiday?.upgrades?.quicker,
-      },
-    },
-    starDecay: {
-      lastTickAt: Math.max(0, Number(raw.starDecay?.lastTickAt) || 0),
-      onlineTicks: Math.max(0, Number(raw.starDecay?.onlineTicks) || 0),
-    },
-    nameChangeHeatAt: Math.max(0, Number(raw.nameChangeHeatAt) || 0),
-    lastDisplayName: typeof raw.lastDisplayName === 'string' ? raw.lastDisplayName : null,
-    forcedThemeUntil: Math.max(0, Number(raw.forcedThemeUntil) || 0),
   };
 }
-const SHOP_KEYS = { decorations: 1, masks: 1, nameplates: 1, profile_effects: 1, profile_frames: 1, badges: 1, themes: 1, banners: 1, music: 1, pings: 1, fonts: 1 };
-function own2(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
 
 export function authorityRankOf(u, env = null, name = null, deps = null) {
   if (deps && typeof deps.authorityRank === 'function') return deps.authorityRank(env, name, u);
@@ -581,45 +377,6 @@ function clearStaffArrestState(hk, now = Date.now(), u = null, env = null, name 
   return true;
 }
 
-// v4.87: while you're online, one Wanted star wears off every real hour. The client only polls status while the app
-// is open, so online time = time between status polls. A single gap is capped at one hour so closing the tab pauses it.
-function maybeHourlyStarDecay(hk, now) {
-  const sd = hk.starDecay || (hk.starDecay = { lastTickAt: 0, onlineTicks: 0 });
-  if (!sd.lastTickAt) { sd.lastTickAt = now; return false; }
-  const delta = Math.min(3600000, Math.max(0, now - sd.lastTickAt));
-  sd.lastTickAt = now;
-  sd.onlineTicks = (Number(sd.onlineTicks) || 0) + delta;
-  let changed = false;
-  while (sd.onlineTicks >= 3600000) {
-    sd.onlineTicks -= 3600000;
-    if ((Number(hk.wanted.stars) || 0) > 0) {
-      hk.wanted.stars = Math.max(0, (Number(hk.wanted.stars) || 0) - 1);
-      hk.wanted.bounty = hk.wanted.stars * 15000;
-      if (hk.wanted.stars === 0) hk.wanted.reasons = [];
-      changed = true;
-    }
-  }
-  return changed;
-}
-
-// v4.87: changing your display name while you have 1+ wanted stars softens the FBI's interest by 10% (cancelled
-// automatically when you reach zero stars, since the heat is gone anyway).
-function maybeExpireWantedRemoval(hk, now) {
-  if (hk.bm.wantedRemovalUntil && now >= hk.bm.wantedRemovalUntil) {
-    hk.bm.wantedRemovalUntil = 0;
-    hk.bm.wantedRemovalStacks = 0;
-    return true;
-  }
-  return false;
-}
-
-function applyNameChangeHeat(hk, now) {
-  if ((Number(hk.wanted?.stars) || 0) < 1) return false;
-  hk.hotHeat = Math.max(0, Math.floor((Number(hk.hotHeat) || 0) * 0.9));
-  hk.nameChangeHeatAt = now;
-  return true;
-}
-
 function maybePassiveHeatTrace(hk, now, u = null, env = null, name = null, deps = null) {
   if (isStaffImmune(u, env, name, deps)) return false;
   if (!hk.hotOrbs || hk.hotOrbs <= 0) return false;
@@ -793,54 +550,6 @@ function publicHackSummary(hk, u, now, env = null, name = null, deps = null) {
       vpnPings: Math.max(0, Number(hk.protections.vpnPings) || 0),
     },
     hackAlerts: alerts,
-    creditScore: Math.round(Number(hk.creditScore) || 100),
-    delivery: {
-      pending: (hk.delivery.pending || []).map(p => ({ ...p, readyAt: Number(p.readyAt) || 0, paidAt: Number(p.paidAt) || 0 })),
-      upgrades: { ...hk.delivery.upgrades },
-      factoryDonation: Number(hk.delivery.factoryDonation) || 0,
-      factoryDiscountPct: Math.min(10, Math.floor((Number(hk.delivery.factoryDonation) || 0) / 10000)),
-      configSec: Number(hk.delivery.configSec) || 300,
-      adminBypass: hk.delivery.adminBypass === true,
-      adminCanBypass: authorityRankOf(u, env, name, deps) >= 1,
-    },
-    security: {
-      frostFreezer: !!hk.security.frostFreezer,
-      flashbang: !!hk.security.flashbang,
-      flashbangReadyAt: Number(hk.security.flashbangReadyAt) || 0,
-      freezes: { ...(hk.security.freezes || {}) },
-      freezeAllUntil: Number(hk.security.freezeAllUntil) || 0,
-      darkestShades: !!hk.security.darkestShades,
-    },
-    bm: {
-      identityErasing: !!hk.bm.identityErasing,
-      wantedRemovalUntil: Number(hk.bm.wantedRemovalUntil) || 0,
-      wantedRemovalStacks: Number(hk.bm.wantedRemovalStacks) || 0,
-    },
-    jailShop: {
-      owned: { ...(hk.jailShop.owned || {}) },
-      equipped: hk.jailShop.equipped || '',
-      strengthShots: Number(hk.jailShop.strengthShots) || 0,
-      strengthUntil: Number(hk.jailShop.strengthUntil) || 0,
-      strengthStacks: Number(hk.jailShop.strengthStacks) || 0,
-      c4: Number(hk.jailShop.c4) || 0,
-      cleanTicket: !!hk.jailShop.cleanTicket,
-    },
-    holiday: {
-      advent: { ...(hk.holiday.advent || {}) },
-      dailyUsed: { ...(hk.holiday.dailyUsed || {}) },
-      weeklyUsed: { ...(hk.holiday.weeklyUsed || {}) },
-      upgrades: { ...(hk.holiday.upgrades || {}) },
-      deals: holidayDeals(hk, now),
-    },
-    jailShopUnlocks: {
-      shopCodes: !!hk.jailShop.owned?.shopCodes,
-      gamesFriends: !!hk.jailShop.owned?.gamesFriends,
-      chatterbox: !!hk.jailShop.owned?.chatterbox,
-      smoothCriminal: !!hk.jailShop.owned?.smoothCriminal,
-      bailTicket: !!hk.jailShop.owned?.bailTicket,
-      cleanTicket: !!hk.jailShop.cleanTicket,
-    },
-    flashbangUntil: Math.max(0, Number(hk.forcedThemeUntil) || 0),
   };
 }
 
@@ -864,15 +573,12 @@ export async function hackRoute(env, b, deps) {
     const u = await resU(me.name, mine(prof, me));
     const hk = normHackData(hkDoc && hkDoc.data);
     let dirty = false;
-    if (hk.lastDisplayName == null) { hk.lastDisplayName = String((prof && prof.data && prof.data.displayName) || me.name); dirty = true; }
     if (b.tz && !hk.settings.tier1TzManuallySet) { hk.settings.tier1Tz = validTz(b.tz); }
     if (b.discover && !hk.discovered) { hk.discovered = true; dirty = true; }
     if (isStaffImmune(u, env, me.name, deps)) {
       if (clearStaffArrestState(hk, now, u, env, me.name, deps)) dirty = true;
-    } else {
-      if (maybeHourlyStarDecay(hk, now)) dirty = true;
-      if (maybePassiveHeatTrace(hk, now, u, env, me.name, deps)) dirty = true;
-      if (maybeExpireWantedRemoval(hk, now)) dirty = true;
+    } else if (maybePassiveHeatTrace(hk, now, u, env, me.name, deps)) {
+      dirty = true;
     }
     if (dirty) {
       await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]).catch(() => null);
@@ -1258,18 +964,6 @@ export async function hackRoute(env, b, deps) {
       if (Number(c.frozenUntil) > now) fail(423, 'Card is frozen by Auto-Freeze Tripwire.');
 
       const tHk = normHackData(tHkDoc && tHkDoc.data);
-      // v4.87: Flashbang Trigger — the victim's passive defence blinds the hacker with a forced Purest White theme
-      // for 5 minutes and dents their credit score. Darkest Shades nullifies the theme but not the credit hit.
-      if (tHk.security.flashbang && Number(tHk.security.flashbangReadyAt) <= now && !isStaffImmune(u, env, me.name, deps)) {
-        tHk.security.flashbangReadyAt = now + 3600000;
-        const cs = Number(myHk.creditScore) || 0;
-        if (myHk.security.darkestShades) {
-          myHk.creditScore = cs > 0 ? Math.max(0, Math.round(cs * 0.9)) : -10;
-        } else {
-          myHk.creditScore = cs > 0 ? Math.max(0, Math.round(cs * 0.75)) : -25;
-          myHk.forcedThemeUntil = Math.max(Number(myHk.forcedThemeUntil) || 0, now + 5 * 60000);
-        }
-      }
       const effCvv = effectiveCardCvv(c, tHk, now);
       if (b.cvv && String(b.cvv).trim() !== effCvv.cvv) {
         fail(400, 'Dynamic CVV rotated! Re-hack the card for its new security code.');
@@ -1397,8 +1091,7 @@ export async function hackRoute(env, b, deps) {
       // Compute FBI trace chance: 1 account is high-risk (~45% + heat/stars), 5 accounts is much safer (~6%)
       const isUntraceable = isStaffImmune(u, env, me.name, deps) || (eff.includes(3) && myHk.settings.untraceable !== false);
       if (!isUntraceable) {
-        // v4.87: with Identity Erasing, split count no longer changes the heat/risk — every split is the same.
-        const splitRisk = myHk.bm.identityErasing ? 0.28 : splits.length === 1 ? 0.42 : splits.length === 2 ? 0.28 : splits.length === 3 ? 0.18 : splits.length === 4 ? 0.10 : 0.05;
+        const splitRisk = splits.length === 1 ? 0.42 : splits.length === 2 ? 0.28 : splits.length === 3 ? 0.18 : splits.length === 4 ? 0.10 : 0.05;
         const starRisk = (Number(myHk.wanted.stars) || 0) * 0.10;
         const heatRisk = Math.min(0.35, (myHk.hotHeat || 0) * 0.003);
         const caughtChance = b.forceTrace === true ? 1 : Math.min(0.95, splitRisk + starRisk + heatRisk);
@@ -1507,8 +1200,6 @@ export async function hackRoute(env, b, deps) {
         hk.hotOrbs = 0;
         hk.hotAt = 0;
         hk.hotHeat = 0;
-        // v4.87: getting sentenced burns a single-use Identity Erasing for good.
-        if (hk.bm && hk.bm.identityErasing) hk.bm.identityErasing = false;
         // Insurance Plus+: auto-place anonymous FBI tip on convicted attacker within 24h
         if (!byHigherRank && hk.trail.some(t => t.insTip && (now - (t.at || 0)) <= DAY_MS)) {
           hk.wanted.stars = Math.min(5, Math.max(1, (Number(hk.wanted.stars) || 0) + 1));
@@ -1534,7 +1225,7 @@ export async function hackRoute(env, b, deps) {
       const u = await resU(me.name, mine(prof, me));
       const hk = normHackData(hkDoc && hkDoc.data);
       if (!isJailed(hk, now, u, env, me.name, deps)) return { ok: true, jailed: false };
-      if (!hk.jailShop.owned.chatterbox && (Number(hk.jail.msgsUsed) || 0) >= (Number(hk.jail.msgsMax) || JAIL_MSG_ALLOWANCE)) {
+      if ((Number(hk.jail.msgsUsed) || 0) >= (Number(hk.jail.msgsMax) || JAIL_MSG_ALLOWANCE)) {
         fail(403, 'Out of Solitary DM messages! Pay bail or break the barred cell window.');
       }
       hk.jail.msgsUsed = (Number(hk.jail.msgsUsed) || 0) + 1;
@@ -1545,19 +1236,12 @@ export async function hackRoute(env, b, deps) {
   }
 
   if (action === 'jail_window_click') {
-    const rawDelta = Math.max(1, Math.min(500, Math.floor(Number(b.delta) || 1)));
+    const delta = Math.max(1, Math.min(50, Math.floor(Number(b.delta) || 1)));
     for (let i = 0; i < 4; i++) {
       const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
       const u = await resU(me.name, mine(prof, me));
       const hk = normHackData(hkDoc && hkDoc.data);
       if (!isJailed(hk, now, u, env, me.name, deps)) fail(400, 'You are not in jail.');
-      const js = hk.jailShop;
-      let base = 1;
-      if (js.equipped === 'spoon') base += 1;
-      if (js.equipped === 'crowbar') base += 3;
-      if (js.equipped === 'laser') base += 9;
-      if (Number(js.strengthUntil) > now && (Number(js.strengthStacks) || 0) > 0) base = Math.round(base * 1.5 * Math.min(5, Number(js.strengthStacks) || 1));
-      const delta = Math.min(rawDelta, Math.max(1, Math.min(500, base * 20)));
       const cur = Math.max(0, Number(hk.jail.clicks) || 0);
       hk.jail.clicks = Math.min(1000, cur + delta);
       const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
@@ -1573,7 +1257,7 @@ export async function hackRoute(env, b, deps) {
       const hk = normHackData(hkDoc && hkDoc.data);
       if (!isJailed(hk, now, u, env, me.name, deps)) fail(400, 'You are not in jail.');
       const sev = Math.min(5, Math.max(1, Number(hk.jail.crimeSeverity) || 1));
-      if (!hk.jailShop.owned.smoothCriminal && (Number(hk.jail.clicks) || 0) < 1000) fail(400, `Break all 1,000 bar hits first (${hk.jail.clicks || 0}/1000).`);
+      if ((Number(hk.jail.clicks) || 0) < 1000) fail(400, `Break all 1,000 bar hits first (${hk.jail.clicks || 0}/1000).`);
       const newStars = Math.min(5, Math.max(sev, (Number(hk.wanted.stars) || 0) + 1));
       hk.jail = defaultHackData().jail;
       hk.wanted = {
@@ -1601,38 +1285,20 @@ export async function hackRoute(env, b, deps) {
       const tHkDoc = target === me.name ? got[1] : got[3];
       const tHk = normHackData(tHkDoc && tHkDoc.data);
       if (!isJailed(tHk, now, tu, env, target, deps)) fail(400, `${target === me.name ? 'You are' : target + ' is'} not currently in jail.`);
-      const eligible = tHk.jail.bailEligible !== false;
-      const isSelf = target === me.name;
-      const js = tHk.jailShop || {};
-      let freeWith = '';
-      if (!eligible) {
-        if (isSelf && js.cleanTicket) {
-          freeWith = 'cleanTicket';
-          if (Math.random() < 0.1) { js.cleanTicket = false; if (js.owned) delete js.owned.cleanTicket; } // 10% chance the Clean Ticket is lost
-        } else fail(403, 'Bail denied — the crime is too massive.');
-      } else if (js.owned && js.owned.bailTicket) {
-        freeWith = 'bailTicket';
-      } else if (!js.owned?.bailTicket && isSelf && js.cleanTicket) {
-        freeWith = 'cleanTicket';
-        if (Math.random() < 0.1) { js.cleanTicket = false; if (js.owned) delete js.owned.cleanTicket; }
-      }
+      if (tHk.jail.bailEligible === false) fail(403, 'Bail denied — the crime is too massive.');
       const cost = Math.max(1000, Number(tHk.jail.bailCost) || 5000);
-      let chg = null;
-      if (!freeWith) {
-        // Charge clean Orbs / card (skipJailCheck = true so prisoner can pay their own bail with clean funds!)
-        chg = await prepareCardCharge(env, me, prof, u, cost, {
-          card: b.card, cardId: b.cardId, label: `Frixion Bail (${target})`, skipJailCheck: true,
-        });
-      }
-      tHk.jailShop = js;
+      // Charge clean Orbs / card (skipJailCheck = true so prisoner can pay their own bail with clean funds!)
+      const chg = await prepareCardCharge(env, me, prof, u, cost, {
+        card: b.card, cardId: b.cardId, label: `Frixion Bail (${target})`, skipJailCheck: true,
+      });
       tHk.jail = defaultHackData().jail;
       const writes = [
-        ...(chg && chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...(chg ? chg.extraWrites : []),
+        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
+        ...chg.extraWrites,
         setDocWrite(env, hackUserPath(target), tHk, tHkDoc ? { updateTime: tHkDoc.updateTime } : { exists: false }),
       ];
       const done = await fsCommit(env, writes);
-      if (done) return { ok: true, bailed: target, paid: freeWith ? 0 : cost, freeWith, ...(target === me.name ? publicHackSummary(tHk, u, now, env, me.name, deps) : publicHackSummary(myHk, u, now, env, me.name, deps)) };
+      if (done) return { ok: true, bailed: target, paid: cost, ...(target === me.name ? publicHackSummary(tHk, u, now, env, me.name, deps) : publicHackSummary(myHk, u, now, env, me.name, deps)) };
     }
     fail(409, 'Busy posting bail.');
   }
@@ -1899,415 +1565,6 @@ export async function hackRoute(env, b, deps) {
       await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]).catch(() => null);
     }
     return { ok: true, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-  }
-
-  // ---------- v4.87: heat softening, staff tools, delivery, security, black market, jail shop, holidays ----------
-
-  if (action === 'name_changed') {
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      const nm = String((prof && prof.data && prof.data.displayName) || me.name);
-      const changed = hk.lastDisplayName !== nm;
-      let applied = false;
-      if (changed) {
-        hk.lastDisplayName = nm;
-        if (!isStaffImmune(u, env, me.name, deps)) applied = applyNameChangeHeat(hk, now);
-      }
-      if (changed) {
-        const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
-        if (!done) continue;
-      }
-      return { ok: true, applied, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy updating heat.');
-  }
-
-  if (action === 'reset_stars') {
-    const target = String(b.target || '').trim();
-    if (!target) fail(400, 'Missing username.');
-    for (let i = 0; i < 4; i++) {
-      const [prof, tHkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(target)]);
-      const u = await resU(me.name, mine(prof, me));
-      if (authorityRankOf(u, env, me.name, deps) < 1) fail(403, 'Admins and above can reset wanted stars.');
-      const tHk = normHackData(tHkDoc && tHkDoc.data);
-      tHk.wanted = { stars: 0, bounty: 0, reasons: [], lastCrimeAt: now };
-      tHk.hotHeat = 0;
-      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(target), tHk, tHkDoc ? { updateTime: tHkDoc.updateTime } : { exists: false })]);
-      if (done) return { ok: true, target, ...publicHackSummary(tHk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy resetting stars.');
-  }
-
-  if (action === 'sf_jail_escape') {
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      if (u.sfMode !== true) fail(403, 'Only available while SF mode is on.');
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (!isJailed(hk, now, u, env, me.name, deps)) fail(400, 'You are not in jail.');
-      hk.jail = defaultHackData().jail;
-      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
-      if (done) return { ok: true, escaped: true, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy escaping.');
-  }
-
-  if (action === 'delivery_claim') {
-    const pid = String(b.id || '');
-    for (let i = 0; i < 5; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      const idx = hk.delivery.pending.findIndex(p => p && p.id === pid);
-      if (idx < 0) fail(404, 'Delivery not found.');
-      const entry = hk.delivery.pending[idx];
-      if (Number(entry.readyAt) > now) fail(409, `Still on the way (${Math.ceil((entry.readyAt - now) / 1000)}s left).`);
-      const ownedField = SHOP_OWNED[entry.cat];
-      if (!ownedField) fail(400, 'Unknown item category.');
-      hk.delivery.pending.splice(idx, 1);
-      const done = await fsCommit(env, [
-        {
-          transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: ownedField, appendMissingElements: { values: [enc(entry.itemId)] } }] },
-          currentDocument: { updateTime: prof.updateTime },
-        },
-        setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) return { ok: true, delivered: entry, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy claiming delivery.');
-  }
-
-  if (action === 'delivery_tip') {
-    const amount = Math.floor(Number(b.amount) || 0);
-    if (!(amount >= 1)) fail(400, 'Tip at least 1 Orb.');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (hk.delivery.upgrades.ai) return { ok: true, scammed: true, egg: 'scammed', ...publicHackSummary(hk, u, now, env, me.name, deps) };
-      if (!hk.delivery.pending.length) fail(400, 'No current delivery to tip.');
-      const pct = Math.min(10, amount / 100);
-      // soonest delivery gets the speed-up
-      const target = hk.delivery.pending.reduce((a, p) => (!a || p.readyAt < a.readyAt ? p : a), null);
-      const total = Math.max(0, target.readyAt - target.paidAt);
-      const cut = Math.round(total * pct / 100);
-      target.readyAt = Math.max(target.paidAt, target.readyAt - cut);
-      const chg = await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: 'Tip Delivery Driver' });
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) return { ok: true, tipped: amount, pct, cutMs: cut, egg: 'tipdriver', ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy tipping driver.');
-  }
-
-  if (action === 'delivery_donate') {
-    const amount = Math.floor(Number(b.amount) || 0);
-    if (!(amount >= 1)) fail(400, 'Donate at least 1 Orb.');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      const useful = Math.min(amount, Math.max(0, 100000 - hk.delivery.factoryDonation));
-      hk.delivery.factoryDonation += useful;
-      const chg = await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: 'Donate to Factory' });
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) return { ok: true, donated: amount, wasted: amount - useful, discountPct: Math.min(10, Math.floor(hk.delivery.factoryDonation / 10000)), egg: 'donatefactory', ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy donating.');
-  }
-
-  if (action === 'delivery_upgrade') {
-    const key = String(b.key || '');
-    const def = DELIVERY_UPGRADES[key];
-    if (!def) fail(400, 'Unknown delivery upgrade.');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (hk.delivery.upgrades[key]) fail(409, `${def.name} is already unlocked.`);
-      const chg = await prepareCardCharge(env, me, prof, u, def.cost, { card: b.card, cardId: b.cardId, label: `Delivery: ${def.name}` });
-      hk.delivery.upgrades[key] = true;
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) return { ok: true, key, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy upgrading delivery.');
-  }
-
-  if (action === 'delivery_config') {
-    const sec = Math.max(30, Math.min(MAX_DELIVERY_SEC, Math.floor(Number(b.sec) || MAX_DELIVERY_SEC)));
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      hk.delivery.configSec = sec;
-      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
-      if (done) return { ok: true, sec, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy saving delivery time.');
-  }
-
-  if (action === 'delivery_bypass') {
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      if (authorityRankOf(u, env, me.name, deps) < 1) fail(403, 'Admins and above can toggle delivery bypass.');
-      const hk = normHackData(hkDoc && hkDoc.data);
-      hk.delivery.adminBypass = b.on === true;
-      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
-      if (done) return { ok: true, adminBypass: hk.delivery.adminBypass, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy toggling bypass.');
-  }
-
-  if (action === 'security_buy') {
-    const item = String(b.item || '');
-    const cost = SECURITY_COSTS[item];
-    if (!cost) fail(400, 'Unknown security item.');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (item === 'frostFreezer' && hk.security.frostFreezer) fail(409, 'Absolute Zero Transactions Freezer is already unlocked.');
-      if (item === 'flashbang' && hk.security.flashbang) fail(409, 'Flashbang Trigger is already unlocked.');
-      const chg = await prepareCardCharge(env, me, prof, u, cost, { card: b.card, cardId: b.cardId, label: `Security: ${item}` });
-      if (item === 'frostFreezer') hk.security.frostFreezer = true;
-      else if (item === 'flashbang') hk.security.flashbang = true;
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) return { ok: true, item, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy buying security item.');
-  }
-
-  if (action === 'security_freeze') {
-    const modeAll = b.mode === 'all';
-    const forever = b.forever === true;
-    const secs = Math.max(1, Math.min(365 * 24 * 3600, Math.floor(Number(b.seconds) || 30)));
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (!forever && (b.seconds == null) && hk.security.frostFreezer) { /* default handled below */ }
-      if (!hk.security.frostFreezer && (forever || Number(b.seconds) > 30)) fail(403, 'Buy the Absolute Zero Transactions Freezer for long or permanent freezes.');
-      const basicCd = Number(hk.security.basicCooldownUntil) || 0;
-      if (!hk.security.frostFreezer && basicCd > now) fail(429, `Basic Freezer cooling down (${Math.ceil((basicCd - now) / 1000)}s).`);
-      const { wallet } = await ensureBankWallet(env, me.name, u);
-      let ids = Array.isArray(wallet.cardIds) ? wallet.cardIds.slice() : [];
-      if (!modeAll) {
-        const chosen = Array.isArray(b.cardIds) ? b.cardIds.map(String) : [];
-        ids = ids.filter(id => chosen.includes(id));
-      }
-      if (!ids.length) fail(400, 'No cards selected to freeze.');
-      const docs = await fsGetMany(env, ids.map(cardPath));
-      const writes = [];
-      const frozenSeconds = hk.security.frostFreezer ? (forever ? 365 * 24 * 3600 : secs) : 30;
-      const until = now + frozenSeconds * 1000;
-      for (let k = 0; k < ids.length; k++) {
-        const d = docs[k];
-        if (!d || !d.data || d.data.owner !== me.name || d.data.isMain) continue;
-        const c = { ...d.data, frozenUntil: until };
-        writes.push(setDocWrite(env, cardPath(ids[k]), c, { updateTime: d.updateTime }));
-      }
-      if (!hk.security.frostFreezer) hk.security.basicCooldownUntil = now + 30000;
-      writes.push(setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }));
-      const done = await fsCommit(env, writes);
-      if (done) return { ok: true, frozen: ids.length, until, forever, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy freezing cards.');
-  }
-
-  if (action === 'bm_buy') {
-    const item = String(b.item || '');
-    if (!['darkestShades', 'identityErasing', 'wantedRemoval'].includes(item)) fail(400, 'Unknown Black Market item.');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc, eggDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name), `eggs/${me.name}`]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      assertNotJailed(hk, fail, 'use the Black Market', now, u, env, me.name, deps);
-      if (item === 'darkestShades' && hk.security.darkestShades) fail(409, 'Darkest Shades already owned.');
-      if (item === 'identityErasing') {
-        if (hk.bm.identityErasing) fail(409, 'Identity Erasing already active.');
-        const found = eggDoc && Array.isArray(eggDoc.data?.found) ? eggDoc.data.found.length : 0;
-        if (found < 100) fail(403, `Requires 100 Easter Eggs found (you have ${found}).`);
-      }
-      if (item === 'wantedRemoval' && (Number(hk.wanted.stars) || 0) < 1) fail(400, 'You have no wanted stars to remove.');
-      const cost = BM_COSTS[item];
-      const chg = await prepareCardCharge(env, me, prof, u, cost, { card: b.card, cardId: b.cardId, label: `Black Market: ${item}` });
-      if (item === 'darkestShades') hk.security.darkestShades = true;
-      else if (item === 'identityErasing') {
-        hk.bm.identityErasing = true;
-        hk.wanted = { stars: 0, bounty: 0, reasons: [], lastCrimeAt: now };
-        hk.hotHeat = Math.max(0, Math.floor((Number(hk.hotHeat) || 0) * 0.5));
-      } else if (item === 'wantedRemoval') {
-        hk.wanted.stars = Math.max(0, (Number(hk.wanted.stars) || 0) - 1);
-        hk.wanted.bounty = hk.wanted.stars * 15000;
-        if (hk.wanted.stars === 0) hk.wanted.reasons = [];
-        const stacks = Math.min(5, (Number(hk.bm.wantedRemovalStacks) || 0) + 1);
-        hk.bm.wantedRemovalStacks = stacks;
-        hk.bm.wantedRemovalUntil = now + 60000;
-        hk.hotHeat = Math.max(0, Math.floor((Number(hk.hotHeat) || 0) * 0.95));
-      }
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) return { ok: true, item, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy buying Black Market item.');
-  }
-
-  if (action === 'jail_shop_buy') {
-    const key = String(b.item || '');
-    const def = JAIL_ITEMS[key];
-    if (!def) fail(400, 'Unknown jail shop item.');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (!isJailed(hk, now, u, env, me.name, deps)) fail(403, 'Only prisoners can use the jail shop.');
-      const js = hk.jailShop;
-      if (def.kind === 'equip' || def.kind === 'passive') { if (js.owned[key]) fail(409, `${def.name} is already owned.`); }
-      if (key === 'strengthShot' && js.strengthShots >= 1) fail(409, 'You can only hold one Strength Shot at a time.');
-      if (key === 'c4' && js.c4 >= 1) fail(409, 'You can only hold one C4 at a time.');
-      const chg = await prepareCardCharge(env, me, prof, u, def.cost, { card: b.card, cardId: b.cardId, label: `Jail Shop: ${def.name}`, skipJailCheck: true });
-      if (key === 'strengthShot') js.strengthShots += 1;
-      else if (key === 'c4') js.c4 += 1;
-      else if (key === 'cleanTicket') { js.owned[key] = true; js.cleanTicket = true; }
-      else js.owned[key] = true;
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) return { ok: true, item: key, egg: 'jailshop', ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy buying jail shop item.');
-  }
-
-  if (action === 'jail_shop_equip') {
-    const item = String(b.item || '');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (item && !hk.jailShop.owned[item]) fail(403, 'Buy that item in /shop first.');
-      const def = JAIL_ITEMS[item];
-      hk.jailShop.equipped = item && def && def.equip ? def.equip : '';
-      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
-      if (done) return { ok: true, equipped: hk.jailShop.equipped, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy equipping jail item.');
-  }
-
-  if (action === 'jail_shop_use') {
-    const item = String(b.item || '');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (!isJailed(hk, now, u, env, me.name, deps)) fail(400, 'You are not in jail.');
-      if (item === 'strengthShot') {
-        if (hk.jailShop.strengthShots < 1) fail(400, 'No Strength Shot owned.');
-        hk.jailShop.strengthShots -= 1;
-        if (Number(hk.jailShop.strengthUntil) <= now) hk.jailShop.strengthStacks = 0;
-        hk.jailShop.strengthStacks = Math.min(5, (Number(hk.jailShop.strengthStacks) || 0) + 1);
-        hk.jailShop.strengthUntil = Math.max(now, Number(hk.jailShop.strengthUntil) || 0) + 30000;
-      } else if (item === 'c4') {
-        if (hk.jailShop.c4 < 1) fail(400, 'No C4 owned.');
-        hk.jailShop.c4 -= 1;
-        hk.jail.clicks = 1000;
-      } else fail(400, 'That item cannot be used.');
-      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
-      if (done) return { ok: true, item, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy using jail item.');
-  }
-
-  if (action === 'holiday_claim') {
-    const kind = String(b.kind || '');
-    for (let i = 0; i < 5; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      const deals = holidayDeals(hk, now);
-      let orbs = 0, label = '', egg = null, token = null;
-      if (kind === 'advent') {
-        const day = Math.floor(Number(b.day) || 0);
-        if (day < 1 || day > 24) fail(400, 'Pick a day from 1 to 24.');
-        if (!deals.adventOpen) fail(403, 'The Advent Calendar opens in December.');
-        const key = `${deals.adventYear}-${day}`;
-        const today = new Date(now).getUTCDate();
-        if (day > today) fail(403, 'That door is not open yet.');
-        if (hk.holiday.advent[key]) fail(409, 'Already claimed today.');
-        hk.holiday.advent[key] = true;
-        orbs = day === 24 ? 25000 : 1000 + day * 250;
-        label = `Advent Day ${day}`;
-        egg = 'advent';
-      } else if (kind === 'daily' || kind === 'weekly') {
-        const pool = kind === 'daily' ? deals.daily : deals.weekly;
-        const deal = pool.find(d => d.id === String(b.id || ''));
-        if (!deal) fail(404, 'That deal is no longer available.');
-        const usedMap = kind === 'daily' ? hk.holiday.dailyUsed : hk.holiday.weeklyUsed;
-        const cd = kind === 'daily' ? deals.dailyCooldownMs : deals.weeklyCooldownMs;
-        const last = Number(usedMap[deal.id]) || 0;
-        if (last && now - last < cd) fail(429, `That deal is on cooldown (${Math.ceil((cd - (now - last)) / 60000)}m left).`);
-        usedMap[deal.id] = now;
-        if (deal.kind === 'discount') {
-          token = { pct: deal.discountPct, id: 'tok_' + now.toString(36), at: now };
-          hk.holiday.discounts = [...(hk.holiday.discounts || []), token].slice(-12);
-          label = deal.label;
-          egg = 'holidaydeal';
-        } else {
-          orbs = deal.orbs;
-          label = deal.label;
-          egg = 'holidaydeal';
-        }
-      } else fail(400, 'Unknown holiday claim.');
-      const writes = [];
-      if (orbs > 0) writes.push({ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(orbs) }] }, currentDocument: { updateTime: prof.updateTime } });
-      writes.push(setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }));
-      const done = await fsCommit(env, writes);
-      if (done) return { ok: true, kind, orbs, label, token, egg, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy claiming holiday reward.');
-  }
-
-  if (action === 'holiday_upgrade') {
-    const key = String(b.key || '');
-    const costs = { more: 250000, better: 500000, quicker: 750000 };
-    if (!(key in costs)) fail(400, 'Unknown holiday upgrade.');
-    for (let i = 0; i < 4; i++) {
-      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const hk = normHackData(hkDoc && hkDoc.data);
-      if (hk.holiday.upgrades[key]) fail(409, 'That holiday upgrade is already unlocked.');
-      const chg = await prepareCardCharge(env, me, prof, u, costs[key], { card: b.card, cardId: b.cardId, label: `Holiday upgrade: ${key}` });
-      hk.holiday.upgrades[key] = true;
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
-      ]);
-      if (done) return { ok: true, key, ...publicHackSummary(hk, u, now, env, me.name, deps) };
-    }
-    fail(409, 'Busy upgrading holiday deals.');
   }
 
   fail(400, 'Unknown hack action.');

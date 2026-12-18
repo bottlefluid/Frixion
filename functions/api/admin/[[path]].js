@@ -56,8 +56,7 @@ const FIRESTORE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/datab
 // Supabase instead and is answered in Firestore's shapes (functions/_lib/firestore-on-supabase.js), so the code below
 // stays as it is. ENV is the site's settings, the same for every request.
 import { firestoreFetch } from '../../_lib/firestore-on-supabase.js';
-import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty,
-  normHackData, deliveryApplies, queueDelivery, deliveryDelaySec, SHOP_OWNED } from '../../_lib/frixion-hack.js';
+import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty } from '../../_lib/frixion-hack.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
 import { DRAW, fairStream, hiloCard, sha256Hex as fairHash, hex as hexOf, stream, SLOT_SYMS } from '../../../casino-fair.js';
 let ENV = null;
@@ -781,9 +780,8 @@ const SHOP = {
   banners: ['ownedBanners', 'equippedBanner', 'shopBanners'],
   music: ['ownedMusic', 'equippedMusic', null],
   pings: ['ownedPings', 'equippedPing', null],
-  fonts: ['ownedFonts', 'equippedFont', null],
 };
-const configDocFor = cat => (cat === 'pings' ? 'config/customPings' : cat === 'fonts' ? 'config/customFonts' : 'config/customMusic');
+const configDocFor = cat => (cat === 'pings' ? 'config/customPings' : 'config/customMusic');
 const ITEM_ID = /^(?!__)[A-Za-z0-9_-]{1,100}$/;
 const wholePrice = p => (Number.isInteger(p) && p >= 0 ? p : null);
 // Great Shop Rush (v4.78): deterministic price table for the 4,200 generated Shop items (gsr_<code_2>_<4-digit-index>),
@@ -824,51 +822,18 @@ function priceOf(cat, id, builtin, custom) {
   if (!coll && !(typeof item.src === 'string' && /^https:\/\//i.test(item.src) && item.name)) return null;
   return wholePrice(Number(item.price));
 }
-// v4.87: permanent Factory discount (up to 10%) and one holiday discount token, applied on top of the list price.
-function shopFactoryPrice(hk, price) {
-  const pct = Math.min(10, Math.floor((Number(hk.delivery?.factoryDonation) || 0) / 10000));
-  return pct > 0 ? Math.max(0, Math.round(price * (1 - pct / 100))) : price;
-}
-function consumeHolidayDiscount(hk, price) {
-  let p = price;
-  const toks = hk.holiday && Array.isArray(hk.holiday.discounts) ? hk.holiday.discounts : [];
-  if (toks.length) {
-    let bi = 0;
-    for (let i = 1; i < toks.length; i++) if (Number(toks[i].pct) > Number(toks[bi].pct)) bi = i;
-    const tok = toks.splice(bi, 1)[0];
-    p = Math.max(0, Math.round(p * (1 - Math.min(90, Number(tok.pct) || 0) / 100)));
-  }
-  return p;
-}
-function applyShopPrice(hk, price) {
-  return consumeHolidayDiscount(hk, shopFactoryPrice(hk, price));
-}
 async function buy(env, { token, cat, id, card, cardId }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || typeof id !== 'string' || !ITEM_ID.test(id)) fail(404, 'That item isn\'t in the Shop.');
   slowDown('buy:' + me.name, 60);
   const [owned, , coll] = SHOP[cat];
   for (let i = 0; i < 6; i++) {
-    const [prof, builtin, custom, hkDoc] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', coll ? `${coll}/${id}` : configDocFor(cat), hackUserPath(me.name)]);
+    const [prof, builtin, custom] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', coll ? `${coll}/${id}` : configDocFor(cat)]);
     const u = mine(prof, me);
-    const hk = normHackData(hkDoc && hkDoc.data);
-    const basePrice = priceOf(cat, id, builtin, custom);
-    if (basePrice == null) fail(404, 'That item isn\'t for sale right now.');
+    const price = priceOf(cat, id, builtin, custom);
+    if (price == null) fail(404, 'That item isn\'t for sale right now.');
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
-    const price = applyShopPrice(hk, basePrice);
-    const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase', applyFee: true, skipJailCheck: !!(hk.jailShop && hk.jailShop.owned && hk.jailShop.owned.shopCodes) });
-    const hkWrite = () => setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false });
-    // v4.87: orb purchases ride the Delivery van (5 minutes by default) unless Instant Orders / staff bypass applies.
-    if (deliveryApplies(hk, u, env, me.name, { authorityRank }) && deliveryDelaySec(hk.delivery) > 0) {
-      const q = queueDelivery(hk, [{ cat, itemId: id, name: id, price }], Date.now());
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        hkWrite(),
-      ]);
-      if (done) return { ok: true, delivered: false, price, basePrice, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith, delivery: { id: q.queued[0].id, readyAt: q.readyAt, delaySec: q.delaySec } };
-      continue;
-    }
+    const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase', applyFee: true });
     const needBadgeInit = cat === 'badges' && !Array.isArray(u.equippedBadges);
     const userWrite = needBadgeInit
       ? {
@@ -893,9 +858,8 @@ async function buy(env, { token, cat, id, card, cardId }) {
     const done = await fsCommit(env, [
       userWrite,
       ...chg.extraWrites,
-      hkWrite(),
     ]);
-    if (done) return { ok: true, delivered: true, price, basePrice, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -932,33 +896,18 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
   slowDown('buy:' + me.name, 60);
   const [owned, , coll] = SHOP[cat], want = [...new Set(ids)];
   for (let i = 0; i < 6; i++) {
-    const [prof, builtin, ...rest] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(coll ? want.map(id => `${coll}/${id}`) : [configDocFor(cat)]), hackUserPath(me.name)]);
-    const hkDoc = rest.pop();
-    const docs = rest;
+    const [prof, builtin, ...docs] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(coll ? want.map(id => `${coll}/${id}`) : [configDocFor(cat)])]);
     const u = mine(prof, me), have = Array.isArray(u[owned]) ? u[owned] : [];
-    const hk = normHackData(hkDoc && hkDoc.data);
     let total = 0;
     const bought = [];
     want.forEach((id, k) => {
       if (have.includes(id)) return;
-      const raw = priceOf(cat, id, builtin, coll ? docs[k] : docs[0]);
-      if (raw == null) return;
-      total += shopFactoryPrice(hk, raw); bought.push(id);
+      const price = priceOf(cat, id, builtin, coll ? docs[k] : docs[0]);
+      if (price == null) return;
+      total += price; bought.push(id);
     });
-    total = consumeHolidayDiscount(hk, total);
     if (!bought.length) fail(409, 'You already own all of those.');
-    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase', applyFee: true, skipJailCheck: !!(hk.jailShop && hk.jailShop.owned && hk.jailShop.owned.shopCodes) });
-    const hkWrite = () => setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false });
-    if (deliveryApplies(hk, u, env, me.name, { authorityRank }) && deliveryDelaySec(hk.delivery) > 0) {
-      const q = queueDelivery(hk, bought.map(itemId => ({ cat, itemId, name: itemId, price: 0 })), Date.now());
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        hkWrite(),
-      ]);
-      if (done) return { ok: true, delivered: false, bought, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith, delivery: { ids: q.queued.map(x => x.id), readyAt: q.readyAt, delaySec: q.delaySec } };
-      continue;
-    }
+    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase', applyFee: true });
     const needBadgeInit = cat === 'badges' && !Array.isArray(u.equippedBadges);
     const batchUserWrite = needBadgeInit
       ? {
@@ -974,9 +923,8 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
     const done = await fsCommit(env, [
       batchUserWrite,
       ...chg.extraWrites,
-      hkWrite(),
     ]);
-    if (done) return { ok: true, delivered: true, bought, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { ok: true, bought, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -996,10 +944,8 @@ async function buyShop(env, { token, card, cardId }) {
   const colls = [...new Set(Object.values(SHOP).map(x => x[2]).filter(Boolean))];
   const listed = Object.fromEntries(await Promise.all(colls.map(async c => [c, await fsList(env, c)])));
   for (let i = 0; i < 6; i++) {
-    const [prof, builtin, customMusicDoc, customPingsDoc, customFontsDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/customMusic', 'config/customPings', 'config/customFonts', hackUserPath(me.name)]);
+    const [prof, builtin, customMusicDoc, customPingsDoc] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/customMusic', 'config/customPings']);
     const u = mine(prof, me);
-    const hk = normHackData(hkDoc && hkDoc.data);
-    const pendingItems = [];
     const byField = {};
     for (const [owned] of Object.values(SHOP)) {
       if (!byField[owned]) byField[owned] = { have: new Set(Array.isArray(u[owned]) ? u[owned] : []), add: [], seen: new Set() };
@@ -1007,7 +953,7 @@ async function buyShop(env, { token, card, cardId }) {
     let total = 0, count = 0;
     for (const cat of Object.keys(SHOP)) {
       const [owned, , coll] = SHOP[cat], slot = byField[owned];
-      const cfgDoc = cat === 'pings' ? customPingsDoc : cat === 'fonts' ? customFontsDoc : customMusicDoc;
+      const cfgDoc = cat === 'pings' ? customPingsDoc : customMusicDoc;
       const customMap = new Map();
       if (coll) {
         for (const d of (listed[coll] || [])) {
@@ -1036,26 +982,12 @@ async function buyShop(env, { token, card, cardId }) {
         if (p == null) continue;
         slot.seen.add(id);
         slot.add.push(id);
-        const itemPrice = shopFactoryPrice(hk, p);
-        pendingItems.push({ cat, itemId: id, name: id, price: itemPrice });
-        total += itemPrice;
+        total += p;
         count++;
       }
     }
-    total = consumeHolidayDiscount(hk, total);
     if (!count) fail(409, 'You already own the entire Shop!');
-    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Buy Entire Shop', applyFee: true, skipJailCheck: !!(hk.jailShop && hk.jailShop.owned && hk.jailShop.owned.shopCodes) });
-    const hkWrite = () => setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false });
-    if (deliveryApplies(hk, u, env, me.name, { authorityRank }) && deliveryDelaySec(hk.delivery) > 0) {
-      const q = queueDelivery(hk, pendingItems, Date.now());
-      const done = await fsCommit(env, [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
-        ...chg.extraWrites,
-        hkWrite(),
-      ]);
-      if (done) return { ok: true, delivered: false, count, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith, delivery: { ids: q.queued.map(x => x.id), readyAt: q.readyAt, delaySec: q.delaySec } };
-      continue;
-    }
+    const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Buy Entire Shop', applyFee: true });
     const fields = {};
     const added = {};
     for (const [owned, slot] of Object.entries(byField)) {
@@ -1074,9 +1006,8 @@ async function buyShop(env, { token, card, cardId }) {
         currentDocument: { updateTime: prof.updateTime },
       },
       ...chg.extraWrites,
-      hkWrite(),
     ]);
-    if (done) return { ok: true, delivered: true, count, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, added, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { ok: true, count, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, added, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -1113,9 +1044,6 @@ const EGGS = {
   venioneye: 'e', gubbyminer: 'e', taxseason: 'm',                       // v4.82: enable Venion plugin, mine GubbyCoin, pay card purchase tax
   blackmarket: 'e', jailbreak: 'h', peekaboo: 'v', vpntrace: 'm',         // v4.83: Secret Black Market, Prison Escape, 1% Blacklist Bypass, VPN Masking Ping
   rootaccess: 'e', gubbygift: 'm', speeddemon: 'm',                       // v4.84: Frixion Terminal, Gift GubbyCoin, >1x Music speed
-  tipdriver: 'e', scammed: 'm', donatefactory: 'm',                        // v4.87: Delivery (tip driver, AI drivers scammed, donate to factory)
-  jailshop: 'e', advent: 'e', holidaydeal: 'e',                            // v4.87: secret jail /shop, Advent Calendar, Holiday deal
-  freezer: 'e', flashbang: 'm', darkest: 'm', identity: 'h', wantedremoval: 'm', // v4.87: security & Black Market tools
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -1186,8 +1114,7 @@ async function redeemCode(env, { token, code }) {
     const [prof, c, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `redeemCodes/${id}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
-    const canUseCodesJailed = !!(hkDoc && hkDoc.data && hkDoc.data.jailShop && hkDoc.data.jailShop.owned && hkDoc.data.jailShop.owned.shopCodes);
-    if (!canUseCodesJailed) assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes', Date.now(), u);
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes', Date.now(), u);
     if (!c) fail(404, 'That code is invalid.');
     const usage = codeUsage(c.data), type = c.data.type;
     if (usage.usedBy.includes(me.name)) fail(409, 'You have already redeemed this code.');

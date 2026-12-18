@@ -1232,25 +1232,6 @@ const SHOP_THEMES = [
   { id: 'nebula', name: 'Cosmic Nebula', desc: 'Starlit indigo, with drifting cyan and violet nebula clouds glowing behind your chats.', price: 1400, bg: ['#010c1c', '#072448', '#46187a'], accent: '#2ce6ff', accent2: '#c084fc', anim: 'nebula', featured: true },
   { id: 'crimsonrift', name: 'Crimson Rift', desc: 'Pitch crimson, with a glowing scarlet dimensional vortex turning in the corner.', price: 1600, bg: ['#0d0006', '#280314', '#a30c34'], accent: '#ff2957', accent2: '#ff7a96', anim: 'crimsonrift', featured: true },
 ];
-// Fonts (v4.85): bought once in the Shop's Fonts tab and applied to the whole app for the person who buys it.
-// The family stacks live in style.css as .fx-font-<id> classes (plus the web fonts they load).
-const SHOP_FONTS = [
-  { id: 'bangers', name: 'Bangers', desc: 'Loud comic-book capitals for every label in Frixion.', price: 5000 },
-  { id: 'comicneue', name: 'Comic Neue', desc: 'A friendly, easy-to-read handwriting look.', price: 5000 },
-  { id: 'caveat', name: 'Caveat', desc: 'Notes-in-the-margin handwriting, pleasantly quick.', price: 6000 },
-  { id: 'lobster', name: 'Lobster', desc: 'Bold retro script with a lot of personality.', price: 8000 },
-  { id: 'pacifico', name: 'Pacifico', desc: 'Round, surfy script that makes chats feel sunny.', price: 8000 },
-  { id: 'permanentmarker', name: 'Permanent Marker', desc: 'Thick marker strokes, like a labelled cardboard box.', price: 8000 },
-  { id: 'fredoka', name: 'Fredoka', desc: 'Soft rounded letters with a playful weight.', price: 10000 },
-  { id: 'orbitron', name: 'Orbitron', desc: 'Sleek sci-fi lettering with a techy edge.', price: 12000 },
-  { id: 'cinzel', name: 'Cinzel', desc: 'Carved Roman capitals, dramatic and classical.', price: 12000 },
-  { id: 'spacegrotesk', name: 'Space Grotesk', desc: 'A modern spacey grotesque that still reads cleanly.', price: 12000 },
-  { id: 'rubik', name: 'Rubik', desc: 'Soft-cornered geometric font with a warm feel.', price: 12000 },
-  { id: 'pressstart2p', name: 'Press Start 2P', desc: 'Arcade pixel lettering. Big and unmistakable.', price: 15000 },
-  { id: 'silkscreen', name: 'Silkscreen', desc: 'Crisp tiny pixel font, straight off an old console.', price: 18000 },
-  { id: 'zalgo', name: 'Zalgo', desc: 'A glitchy, unsettling typeface from the void.', price: 1000000 },
-  { id: 'wingdings', name: 'Wingdings', desc: 'Every letter turns into a symbol. Extremely hard to read.', price: 2500000 },
-];
 let customThemes = [];
 let customThemesLoaded = false;
 function shopThemeById(id) { return SHOP_THEMES.find(t => t.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.themes.get(id)) || customThemes.find(t => t.id === id) || null; }
@@ -1315,7 +1296,7 @@ function dimHexTo(hex, maxY) {
 // preference is active — Shop themes are a separate, independent layer,
 // so switching back to "no theme" here just falls back to that untouched.
 function applyShopTheme(themeId) {
-  if (typeof window.isJailedClient === 'function' && window.isJailedClient() && !(typeof window.jailShopOwns === 'function' && window.jailShopOwns('shopCodes'))) themeId = null;
+  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) themeId = null;
   const body = document.body;
   // These overrides live on <body> itself, not <html> — they used to be
   // on <html>, which seemed right ("inline style beats a class
@@ -1371,16 +1352,6 @@ function applyShopTheme(themeId) {
   body.style.setProperty('--text-link', t.accent2 || t.accent);
   if (t.anim && SHOP_ANIM_CLASSES.includes('shop-anim-' + t.anim)) body.classList.add('shop-anim-' + t.anim);
   if (typeof syncAppIconOnThemeChange === 'function') syncAppIconOnThemeChange();
-}
-
-// Applies a bought Font (v4.85). Each font is a .fx-font-<id> class in style.css that sets the whole body's
-// font-family; nothing is applied for the default look or a font this account doesn't own.
-function applyShopFont(fontId) {
-  const body = document.body;
-  if (!body) return;
-  [...body.classList].filter(c => c.startsWith('fx-font-')).forEach(c => body.classList.remove(c));
-  const f = fontId ? SHOP_FONTS.find(x => x.id === fontId) : null;
-  if (f) body.classList.add('fx-font-' + f.id);
 }
 
 
@@ -1767,7 +1738,6 @@ const SHOP_CATEGORY_DEFS = {
   banners: { label: 'Banners', get catalog() { return [...customBanners, ...GSR.banners]; }, ownedField: 'ownedBanners', equipField: 'equippedBanner' },
   music: { label: 'Music', get catalog() { return allMusicTracks(); }, ownedField: 'ownedMusic', equipField: 'equippedMusic' },
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
-  fonts: { label: 'Fonts', get catalog() { return SHOP_FONTS; }, ownedField: 'ownedFonts', equipField: 'equippedFont' },
 };
 const PREMIUM_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const FRIXION_SUB_PLANS = {
@@ -4780,7 +4750,6 @@ function defaultProfileFields(existing) {
     ownedProfileEffects: [], equippedProfileEffect: null,
     ownedProfileFrames: [], equippedProfileFrame: null,
     ownedThemes: [], equippedTheme: null,
-    ownedFonts: [], equippedFont: null,
     ownedMusic: [], equippedMusic: null,
   };
 }
@@ -5939,12 +5908,10 @@ function cleanupAllListeners() {
   if (unsub.blocks) unsub.blocks();
   if (unsub.bookmarks) unsub.bookmarks();
   if (unsub.closedDMs) unsub.closedDMs();
-  if (unsub.pinnedDMs) { unsub.pinnedDMs(); unsub.pinnedDMs = null; }
   if (typeof ssTeardownAll === 'function') ssTeardownAll();
   myBlocks = []; revealedBlocked.clear();
   if (typeof myBookmarks !== 'undefined') myBookmarks = [];
   if (typeof myClosedDMs !== 'undefined') myClosedDMs = {};
-  if (typeof myPinnedDMs !== 'undefined') myPinnedDMs = {};
   stopServerChannelListeners();
   catalogUnsubs.forEach(u => { try { u(); } catch (e) {} });
   catalogUnsubs = [];
@@ -6232,7 +6199,6 @@ function initAppForUser() {
       staffFlagsFromProfile(myProfile);
       applyTheme(myProfile.theme || 'default');
       applyShopTheme(myProfile.equippedTheme);
-      applyShopFont(myProfile.equippedFont);
       ovRenderBindSetting();
       if (banStatus(myProfile).banned || myProfile.terminated) ovClose();
       return;
@@ -6261,7 +6227,6 @@ function initAppForUser() {
     const liveBan = banStatus(myProfile);
     if (liveBan.banned) showBanScreen(liveBan, true);   // banned while signed in
     applyShopTheme(myProfile.equippedTheme);
-    applyShopFont(myProfile.equippedFont);
     syncShakeFromProfile(myProfile);
     syncEpilepsyFromProfile(myProfile);
     syncNoRepeatEggsFromProfile(myProfile);
@@ -6352,7 +6317,6 @@ function initAppForUser() {
   subscribeMentions();
   subscribeReadSync();
   subscribeClosedDMs();
-  subscribePinnedDMs();
   // Defer non-critical background reads & stagger Shop/Emoji catalogs so boot & active chats load without contention
   const bootUid = myUid;
   setTimeout(() => {
@@ -6386,7 +6350,7 @@ function initAppForUser() {
 
 let systemThemeListenerAdded = false;
 function applyTheme(themeKey) {
-  if (typeof window.isJailedClient === 'function' && window.isJailedClient() && !(typeof window.jailShopOwns === 'function' && window.jailShopOwns('shopCodes'))) themeKey = 'light';
+  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) themeKey = 'light';
   const key = THEMES.some(theme => theme.key === themeKey) ? themeKey : 'dark';
   document.body.classList.remove('theme-light', 'theme-ash', 'theme-onyx');
   document.body.dataset.theme = key;
@@ -7929,32 +7893,6 @@ function groupIconHTML(g, size, typing) {
 const convTime = c => timeValue(c.updatedAt) || timeValue((c.lastMessage || {}).createdAt) || timeValue(c.createdAt);
 // Closing DMs like Discord (v4.78, request 94): hidden privately in users/{uid}/meta/closedDMs until a newer message arrives or you open it again.
 let myClosedDMs = {};
-// Pinned DMs (v4.86, replaces request 127): like Discord, a pinned conversation stays at the top of the list, and any
-// number can be pinned. Pinned ones still sort among themselves by their newest message. Kept privately in
-// users/{uid}/meta/pinnedDMs so it follows the account across devices.
-let myPinnedDMs = {};
-function isDMPinned(dmId) { return !!(dmId && myPinnedDMs[dmId]); }
-function subscribePinnedDMs() {
-  if (unsub.pinnedDMs) { unsub.pinnedDMs(); unsub.pinnedDMs = null; }
-  if (!myUid) return;
-  unsub.pinnedDMs = db.collection('users').doc(myUid).collection('meta').doc('pinnedDMs')
-    .onSnapshot(snap => {
-      const d = snap.exists ? snap.data() : null;
-      myPinnedDMs = (d && d.map && typeof d.map === 'object') ? { ...d.map } : {};
-      renderDMRows();
-    }, () => {});
-}
-async function persistPinnedDMs() {
-  if (!myUid) return;
-  try { await db.collection('users').doc(myUid).collection('meta').doc('pinnedDMs').set({ map: myPinnedDMs }); } catch (e) {}
-}
-function togglePinDM(dmId) {
-  if (!myUid || !dmId) return;
-  if (myPinnedDMs[dmId]) delete myPinnedDMs[dmId];
-  else myPinnedDMs[dmId] = Date.now();
-  persistPinnedDMs();
-  renderDMRows();
-}
 function isDMClosed(dm) {
   if (!dm || !dm.id) return false;
   const closedAt = Number(myClosedDMs[dm.id]);
@@ -8009,13 +7947,7 @@ function renderDMRows() {
   const convs = [
     ...(window.__myDMs || []).filter(c => !isDMClosed(c)).map(c => ({ kind: 'dm', c })),
     ...(window.__myGroupDMs || []).map(c => ({ kind: 'gdm', c })),
-  ].sort((a, b) => {
-    // Pinned conversations stay above the rest (v4.86); within each group, newest message first like Discord.
-    const pa = isDMPinned(a.c.id) ? 1 : 0, pb = isDMPinned(b.c.id) ? 1 : 0;
-    if (pa !== pb) return pb - pa;
-    return convTime(b.c) - convTime(a.c);
-  });
-  const pinSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg>';
+  ].sort((a, b) => convTime(b.c) - convTime(a.c));
   convs.forEach(({ kind, c }) => {
     const row = document.createElement('div');
     if (kind === 'dm') {
@@ -8026,27 +7958,23 @@ function renderDMRows() {
       const rk = 'dm:' + dm.id;
       row.dataset.room = rk;
       row.dataset.dmId = dm.id;
-      row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '') + (isDMPinned(dm.id) ? ' pinned' : '');
+      row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '');
       row.innerHTML = nameplateBgHTML(nameplate) +
         avatarHTML(32, p.avatarColor, initials(p.username), computeDisplayStatus(otherUid), p.avatarUrl, p.equippedDecoration, otherUid, p.equippedMask, typersIn('dm', dm).includes(otherUid)) +
         `<div class="dm-copy"><span class="dm-name">${gapUnderscores(esc(displayNameOf(p)))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span><span class="dm-preview">${esc(previewForMessage(dm.lastMessage || conversationPreviewCache.get(`dms:${dm.id}`)))}</span></div>` +
         (typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
         `<span class="dm-time">${esc(shortAgo(timeValue(dm.updatedAt) || timeValue((dm.lastMessage || {}).createdAt)))}</span>` +
-        `<button type="button" class="dm-pin-btn${isDMPinned(dm.id) ? ' on' : ''}" title="${isDMPinned(dm.id) ? 'Unpin DM' : 'Pin DM'}" aria-label="${isDMPinned(dm.id) ? 'Unpin DM' : 'Pin DM'}" aria-pressed="${isDMPinned(dm.id) ? 'true' : 'false'}">${pinSvg}</button>` +
         `<button type="button" class="dm-close-btn" title="Close DM" aria-label="Close DM">&times;</button>`;
       row.querySelector('.dm-close-btn').onclick = (e) => { e.stopPropagation(); closeDM(dm.id); };
-      row.querySelector('.dm-pin-btn').onclick = (e) => { e.stopPropagation(); togglePinDM(dm.id); };
       row.onclick = () => selectDM(dm.id, otherUid);
     } else {
       const g = c;
       const rk = 'gdm:' + g.id;
       row.dataset.room = rk;
-      row.className = 'dm-row' + (currentGroupDMId === g.id ? ' active' : '') + (isConversationUnread(g) ? ' unread' : '') + (isDMPinned(g.id) ? ' pinned' : '');
+      row.className = 'dm-row' + (currentGroupDMId === g.id ? ' active' : '') + (isConversationUnread(g) ? ' unread' : '');
       row.innerHTML = groupIconHTML(g, 32, typersIn('gdm', g).length > 0) + `<div class="dm-copy"><span class="dm-name">${esc(groupDMDisplayName(g))}</span><span class="dm-preview">${esc(previewForMessage(g.lastMessage || conversationPreviewCache.get(`groupDMs:${g.id}`), true))}</span></div>` +
         (typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
-        `<span class="dm-time">${esc(shortAgo(timeValue(g.updatedAt)))}</span>` +
-        `<button type="button" class="dm-pin-btn${isDMPinned(g.id) ? ' on' : ''}" title="${isDMPinned(g.id) ? 'Unpin group' : 'Pin group'}" aria-label="${isDMPinned(g.id) ? 'Unpin group' : 'Pin group'}" aria-pressed="${isDMPinned(g.id) ? 'true' : 'false'}">${pinSvg}</button>`;
-      row.querySelector('.dm-pin-btn').onclick = (e) => { e.stopPropagation(); togglePinDM(g.id); };
+        `<span class="dm-time">${esc(shortAgo(timeValue(g.updatedAt)))}</span>`;
       row.onclick = () => selectGroupDM(g.id);
     }
     wrap.appendChild(row);
@@ -8884,7 +8812,6 @@ $('profile-note-input').addEventListener('blur', async (e) => {
 });
 $('save-profile-btn').onclick = async () => {
   const displayName = $('edit-display-name').value.trim();
-  const prevDisplayName = (myProfile && myProfile.displayName) || '';
   const pronouns = $('edit-pronouns').value.trim();
   const bio = $('edit-bio').value.trim();
   const bannerColor = $('banner-color-swatches').dataset.chosen || myProfile.bannerColor;
@@ -8901,13 +8828,6 @@ $('save-profile-btn').onclick = async () => {
       pronouns, bio, bannerColor, nameGradient,
     });
     toast('Profile updated.');
-    if (typeof window.hackCall === 'function' && displayName !== prevDisplayName) {
-      try {
-        const res = await window.hackCall('name_changed');
-        if (res && typeof window.hackApplyState === 'function') window.hackApplyState(res);
-        if (res && res.applied && typeof toast === 'function') toast('FBI heat dropped 10% from the name change.');
-      } catch (_) {}
-    }
     if (/^egg$/i.test(displayName)) eggFind('displayegg');   // (an easter egg)
     if (gradOn && gradColors.length === NAME_GRAD_MAX) eggFind('rainbowname');   // all 8 colors (v4.66, an easter egg)
   } catch (e) { toast('Could not save profile.', 'error'); }
@@ -13907,7 +13827,8 @@ async function sendMessage() {
   const input = $('composer-input');
   if ((currentView === 'dm' || currentView === 'groupdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
   if (currentView === 'channel' && typeof window.isJailedClient === 'function' && window.isJailedClient()) {
-    if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('chat in Servers')) return;
+    if (typeof window.jailGuardNav === 'function') window.jailGuardNav('chat in Servers');
+    return;
   }
   const sendChannel = currentView === 'channel' ? currentChannelObj() : null;
   if (sendChannel && currentServerData && !hasChannelPerm(sendChannel, currentServerData, myUid, 'sendMessages')) {
@@ -18734,32 +18655,6 @@ function syncMusicPlayerUI() {
   });
   syncMusicCardsUI();
 }
-// Music shortcuts (v4.86): while the Shop's Music tab is open, Space pauses, Ctrl+←/→ seeks 15s, Alt+↑/↓ changes the
-// volume and Alt+X/Z changes the speed. Typing in a field is never affected.
-(function wireMusicShortcuts() {
-  document.addEventListener('keydown', e => {
-    const nowText = document.getElementById('music-now-text');
-    const shopView = document.getElementById('shop-view');
-    if (!nowText || !shopView || shopView.classList.contains('hidden') || !musicAudio) return;
-    const el = e.target;
-    const tag = (el && el.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) return;
-    if (e.metaKey) return;
-    const seek = s => {
-      if (!musicAudio) return;
-      const d = musicAudio.duration;
-      if (Number.isFinite(d) && d > 0) musicAudio.currentTime = Math.max(0, Math.min(d, musicAudio.currentTime + s));
-      syncMusicPlayerUI();
-    };
-    if (e.code === 'Space' && !e.ctrlKey && !e.altKey) { e.preventDefault(); musicPauseToggle(); }
-    else if (e.ctrlKey && !e.altKey && e.code === 'ArrowRight') { e.preventDefault(); seek(15); }
-    else if (e.ctrlKey && !e.altKey && e.code === 'ArrowLeft') { e.preventDefault(); seek(-15); }
-    else if (e.altKey && !e.ctrlKey && e.code === 'ArrowUp') { e.preventDefault(); setMusicVolume(Math.min(1, musicVolume() + 0.05)); syncMusicPlayerUI(); }
-    else if (e.altKey && !e.ctrlKey && e.code === 'ArrowDown') { e.preventDefault(); setMusicVolume(Math.max(0, musicVolume() - 0.05)); syncMusicPlayerUI(); }
-    else if (e.altKey && !e.ctrlKey && e.code === 'KeyX') { e.preventDefault(); setMusicSpeed(Math.min(maxMusicSpeed(), musicSpeed() + 0.25)); syncMusicPlayerUI(); }
-    else if (e.altKey && !e.ctrlKey && e.code === 'KeyZ') { e.preventDefault(); setMusicSpeed(Math.max(0.25, musicSpeed() - 0.25)); syncMusicPlayerUI(); }
-  });
-})();
 function musicVolume() {
   let v = NaN; try { v = parseFloat(localStorage.getItem('frixion_music_volume')); } catch (e) {}
   return isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.6;
@@ -19017,10 +18912,6 @@ function shopItemPreviewHTML(key, item) {
     const active = myProfile && myProfile.equippedPing === item.id;
     return `<div class="sic-music-preview sic-ping-preview${item.banner ? ' has-banner' : ''}${active ? ' is-playing' : ''}"${item.banner ? ` style="background-image:${esc(cssUrl(item.banner))}${item.bannerPos ? ';background-position:' + esc(item.bannerPos) : ''}"` : ''}><span class="smp-title">${esc(item.name)}</span></div>`;
   }
-  if (key === 'fonts') return `<div class="sic-font-preview fx-font-${esc(item.id)}">
-    <span class="sfp-sample">${esc(item.id === 'wingdings' ? 'Wingdings' : 'Frixion')}</span>
-    <span class="sfp-alphabet">Aa Bb Cc 123</span>
-  </div>`;
   if (key === 'banners') return `<div class="sic-banner-preview">
     <div class="sic-banner-strip${item.animated ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))};"></div>
     <div class="sic-banner-avatar">${avatarHTML(44, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl)}</div>
@@ -19082,37 +18973,15 @@ function wireFreeThemeButtons(wrap) {
     };
   });
 }
-// The Fonts tab's Default card (v4.85): Frixion's own font isn't bought or owned, so it sits apart from the paid fonts.
-function freeFontCardHTML() {
-  const inUse = !myProfile.equippedFont;
-  return `<div class="shop-item-card" data-free-font="default">
-    <div class="sic-preview"><div class="sic-font-preview"><span class="sfp-sample">Frixion</span><span class="sfp-alphabet">Aa Bb Cc 123</span></div></div>
-    <div class="sic-desc">Frixion's classic clean font, always free.</div>
-    <button class="sic-btn ${inUse ? 'is-equipped' : 'is-owned'}"${inUse ? ' disabled' : ''}>${inUse ? 'In Use' : 'Use'}</button>
-  </div>`;
-}
-function wireFreeFontButtons(wrap) {
-  wrap.querySelectorAll('[data-free-font] .sic-btn:not([disabled])').forEach(btn => {
-    btn.onclick = async () => {
-      try {
-        await db.collection('users').doc(myUid).update({ equippedFont: null });
-        if (myProfile) myProfile.equippedFont = null;
-        applyShopFont(null);
-        toast('Switched back to the default font.');
-        refreshOpenShopPanes();
-      } catch (e) { toast('Could not change the font.', 'error'); }
-    };
-  });
-}
 
 function itemCutscenes(item) { return item.cutscenes || (item.cutscene ? [{ src: item.cutscene, label: 'Cutscene' }] : []); }
-const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping', fonts: 'Font' };
+const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping' };
 function defaultPingCardHTML() {
   const active = !myProfile || !myProfile.equippedPing;
   return `<div class="shop-item-card is-music-card is-ping-card is-default-ping" data-item="__default__" data-cat="pings">
     <div class="sic-preview"><div class="sic-music-preview sic-ping-preview sic-default-ping-bg has-banner${active ? ' is-playing' : ''}"><span class="smp-title">Default Ping</span></div></div>
     <div class="sic-desc">Frixion's classic notification ping sound. Always free.</div>
-    <div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-default-ping="1" aria-label="Test Default Ping">Test</button><button class="sic-btn${active ? ' is-equipped' : ' is-owned'}" data-action="${active ? 'none' : 'default'}"${active ? ' disabled' : ''}>${active ? 'In Use' : 'Equip'}</button></div>
+    <div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-default-ping="1" aria-label="Test Default Ping">Test</button><button class="sic-btn${active ? ' is-equipped' : ' is-owned'}" data-action="${active ? 'none' : 'default'}"${active ? ' disabled' : ''}>${active ? 'In Use' : 'Use'}</button></div>
   </div>`;
 }
 function shopItemCardHTML(key, item, showKind) {
@@ -19177,7 +19046,6 @@ function wireShopCardButtons(wrap) {
         if (act === 'buy') buyShopItem(key, id);
         else if (act === 'equip') equipShopItem(key, id, false);
         else if (act === 'unequip') equipShopItem(key, id, true);
-        else if (act === 'default') equipShopItem('pings', null, true);
         else if (act === 'm_play') musicSync(id);
         else if (act === 'm_toggle') musicPauseToggle();
         else if (act === 'm_stop') musicStop();
@@ -19310,20 +19178,13 @@ async function buyEntireShop() {
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment('Buy Entire Shop', total, pay => orbsCall('buyshop', pay))
       : await orbsCall('buyshop', {});
-    const queued = !!(r && r.delivered === false);
-    if (!queued) Object.entries(r.added || {}).forEach(([field, ids]) => {
+    Object.entries(r.added || {}).forEach(([field, ids]) => {
       myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])];
     });
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    if (queued) {
-      const sec = r.delivery && r.delivery.delaySec != null ? Number(r.delivery.delaySec) : 0;
-      toast(`Ordered ${Number(r.count || 0).toLocaleString()} items! They arrive in ${sec ? shopFmtDur(sec * 1000) : 'a little while'}. Claim them in the Delivery tab.`);
-      if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus().then(() => { if (shopActiveTab === 'delivery') renderShopDelivery(); });
-    } else {
-      toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
-    }
+    toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
-    if (!queued) checkAllBadges();
+    checkAllBadges();
     refreshOpenShopPanes();
   } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy the entire Shop.', 'error'); }
   finally { shopBuying = false; }
@@ -19483,8 +19344,7 @@ function renderShopCategoryPane(key) {
           </div>
           <label class="mt-vol"><span>Volume</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(musicVolume() * 100)}" aria-label="Music volume"></label>
         </div>
-      </div>
-      <div class="music-keys-hint">Shortcuts: <kbd>Space</kbd> play/pause · <kbd>Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd> seek 15s · <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> volume · <kbd>Alt</kbd>+<kbd>X</kbd>/<kbd>Z</kbd> speed</div>` + (list.length
+      </div>` + (list.length
         ? `<div class="${gridCls}">${list.map(i => shopItemCardHTML(key, i)).join('')}</div>`
         : `<div class="shop-empty-state"><b>${q ? 'No music found' : 'No music yet'}</b><span>${q ? 'Try a different search.' : 'New tracks will show up here.'}</span></div>`);
     wireShopCardButtons(wrap);
@@ -19612,9 +19472,6 @@ function renderShopCategoryPane(key) {
     const free = THEMES.filter(t => !q || t.name.toLowerCase().includes(q));
     if (free.length) html += `<div class="shop-section-label">Free</div><div class="${gridCls}">${free.map(freeThemeCardHTML).join('')}</div>`;
   }
-  if (key === 'fonts' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !q) {
-    html += `<div class="shop-section-label">Default</div><div class="${gridCls}">${freeFontCardHTML()}</div>`;
-  }
 
   if (!shown.length && !hasFree) {
     html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Nothing found' : `Nothing in ${sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will show up here.' : 'New items will show up here.'}</span></div>`;
@@ -19654,7 +19511,6 @@ function renderShopCategoryPane(key) {
   wireShopSectionSwitches(wrap);
   wireShopCardButtons(wrap);
   wireFreeThemeButtons(wrap);
-  wireFreeFontButtons(wrap);
   wireBuyAll(wrap);
 }
 // Buy All (v4.64; capped to 60 per batch in v4.78 for the 4,000+ Shop Rush): buys up to 60 unowned items in one server commit.
@@ -19689,19 +19545,12 @@ async function buyAllShopItems(key, ids) {
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment(`Buy All ${def.label}`, total, pay => orbsCall('buyall', { cat: key, ids, ...pay }))
       : await orbsCall('buyall', { cat: key, ids });
-    const queued = !!(r && r.delivered === false);
-    if (!queued) myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
+    myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    if (queued) {
-      const sec = r.delivery && r.delivery.delaySec != null ? Number(r.delivery.delaySec) : 0;
-      toast(`Ordered ${(r.bought || []).length} item${(r.bought || []).length === 1 ? '' : 's'}! ${sec ? 'Arrives in ' + shopFmtDur(sec * 1000) : 'Arriving shortly'}. Claim them in the Delivery tab.`);
-      if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus().then(() => { if (shopActiveTab === 'delivery') renderShopDelivery(); });
-    } else {
-      toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '.');
-    }
+    toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '.');
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     refreshOpenShopPanes();
-    if (key === 'badges' && !queued) checkAllBadges();
+    if (key === 'badges') checkAllBadges();
   } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy them.', 'error'); }
   finally { shopBuying = false; }
 }
@@ -19717,8 +19566,6 @@ function refreshOpenShopPanes(changedCat) {
   }
   if (shopActiveTab === 'featured') renderShopFeatured();
   else if (SHOP_CATEGORY_DEFS[shopActiveTab]) renderShopCategoryPane(shopActiveTab);
-  else if (shopActiveTab === 'delivery') renderShopDelivery();
-  else if (shopActiveTab === 'holiday') renderShopHoliday();
 }
 
 let shopBuying = false;
@@ -19738,25 +19585,17 @@ async function buyShopItem(key, id) {
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment(`Buy ${item.name}`, Number(item.price) || 0, pay => orbsCall('buy', { cat: key, id, ...pay }))
       : await orbsCall('buy', { cat: key, id });
-    // v4.87: most orb purchases arrive by delivery van first; the item is only added once claimed in the Delivery tab.
-    const queued = !!(r && r.delivered === false);
-    if (showCut && !queued) cutsceneActive = true;
+    if (showCut) cutsceneActive = true;
     // The server adds it to owned*, and this page only hears about it when the profile next comes in, so the Shop
     // would still show the price (v4.64 fix): note ownership here straight away without auto-equipping it.
-    if (!queued) myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), id])];
+    myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), id])];
     if (r && r.orbs != null) myProfile.orbs = r.orbs;
-    if (queued) {
-      const sec = r.delivery && r.delivery.delaySec != null ? Number(r.delivery.delaySec) : 0;
-      toast(`Ordered ${item.name}! It arrives in ${sec ? shopFmtDur(sec * 1000) : 'a little while'}. Claim it in the Delivery tab.`);
-      if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus().then(() => { if (shopActiveTab === 'delivery') renderShopDelivery(); });
-    } else {
-      toast(`Purchased ${item.name}!` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
-    }
+    toast(`Purchased ${item.name}!` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
-    if (key === 'badges' && !queued) checkAllBadges();
+    if (key === 'badges') checkAllBadges();
     refreshOpenShopPanes();
-    if (!queued && cuts.length && !showCut) toast('Epilepsy mode is on, so the cutscenes were skipped. You can replay them from the Shop.');
-    if (showCut && !queued) {
+    if (cuts.length && !showCut) toast('Epilepsy mode is on, so the cutscenes were skipped. You can replay them from the Shop.');
+    if (showCut) {
       if (musicAudio) try { musicAudio.pause(); } catch (e) {}
       for (const c of cuts) await playCutscene(c.src);
       cutsceneActive = false;
@@ -19809,10 +19648,6 @@ async function equipShopItem(key, id, unequipFlag = false) {
       myProfile.equippedPing = nextVal;
       syncPingSoundFromProfile(myProfile);
     }
-    if (key === 'fonts' && myProfile) {
-      myProfile.equippedFont = nextVal;
-      applyShopFont(nextVal);
-    }
     toast(nextVal ? 'Equipped.' : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
     refreshOpenShopPanes();
     if (nextVal) shopEquipEggs(key, nextVal);   // (easter eggs)
@@ -19859,7 +19694,6 @@ function openShop() {
   document.querySelector('.shop-tab[data-shop-tab="featured"]').classList.add('on');
   document.querySelectorAll('.shop-pane').forEach(p => p.classList.add('hidden'));
   $('shop-pane-featured').classList.remove('hidden');
-  if ($('shop-section-bar')) $('shop-section-bar').classList.remove('hidden');
   $('shop-search').value = '';
   renderShopFeatured();
 }
@@ -19871,13 +19705,9 @@ function switchShopTab(tabKey, tabEl) {
   document.querySelectorAll('.shop-pane').forEach(p => p.classList.add('hidden'));
   $('shop-pane-' + tabKey).classList.remove('hidden');
   $('shop-browse-menu').classList.add('hidden');
-  const isCatalog = tabKey === 'featured' || !!SHOP_CATEGORY_DEFS[tabKey];
-  if ($('shop-section-bar')) $('shop-section-bar').classList.toggle('hidden', !isCatalog);
   syncShopSectionBar();
   if (tabKey === 'featured') renderShopFeatured();
   else if (SHOP_CATEGORY_DEFS[tabKey]) renderShopCategoryPane(tabKey);
-  else if (tabKey === 'delivery') renderShopDelivery();
-  else if (tabKey === 'holiday') renderShopHoliday();
 }
 document.querySelectorAll('#shop-section-bar [data-shop-section]').forEach(btn => {
   btn.onclick = () => switchShopSection(btn.dataset.shopSection);
@@ -19905,428 +19735,6 @@ function openShopThemes() {
   syncShopSectionBar();
   const tab = document.querySelector('.shop-tab[data-shop-tab="themes"]');
   if (tab) switchShopTab('themes', tab);
-}
-
-// ============================================================
-// SHOP — Delivery & Holiday Items and Events tabs (v4.87)
-// ============================================================
-let shopHackLoading = false;
-let shopLiveTicker = 0;
-const SHOP_DELIVERY_UPGRADE_INFO = {
-  trucks: { name: 'Donate Newer Trucks', cost: 100000, desc: 'Delivery time is 15% shorter.' },
-  raise: { name: 'Pay Raise!', cost: 500000, desc: 'Delivery time is another 25% shorter.' },
-  ai: { name: 'AI Drivers', cost: 1000000, desc: 'Every delivery takes 1 minute. Ignores the other time settings — and tipping an AI driver does not work.' },
-  instant: { name: 'Instant Orders', cost: 15000000, desc: 'Every order arrives instantly.' },
-};
-const SHOP_HOLIDAY_UPGRADE_INFO = {
-  more: { name: 'More Deals', cost: 250000, desc: '+3 daily deals and +3 weekly deals.' },
-  better: { name: 'Better Deals', cost: 500000, desc: 'Every daily and weekly deal is much better.' },
-  quicker: { name: 'Quicker Deals', cost: 750000, desc: 'Daily deals refresh every 30 minutes and weekly deals every 12 hours.' },
-};
-function shopHackState() {
-  try { return typeof window.hackState === 'function' ? window.hackState() : null; } catch (e) { return null; }
-}
-function applyShopHackState(res) {
-  if (res && typeof window.hackApplyState === 'function') window.hackApplyState(res);
-  if (res && Number(res.orbs) > 0 && myProfile && !hasInfiniteOrbs(myProfile) && ['advent', 'daily', 'weekly'].includes(res.kind)) {
-    myProfile.orbs = (Number(myProfile.orbs) || 0) + Number(res.orbs);
-  }
-  if ($('shop-orb-amt') && myProfile) $('shop-orb-amt').textContent = orbsLabel(myProfile);
-}
-function shopDeliveryDelaySec(d) {
-  const up = (d && d.upgrades) || {};
-  if (up.instant) return 0;
-  if (up.ai) return 60;
-  const base = Math.max(60, Math.min(300, Number(d && d.configSec) || 300));
-  let sec = base;
-  if (up.trucks) sec *= 0.85;
-  if (up.raise) sec *= 0.75;
-  return Math.max(30, Math.round(sec));
-}
-function shopFmtDur(ms) {
-  const sec = Math.max(0, Math.ceil(ms / 1000));
-  if (sec < 60) return `${sec}s`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ${sec % 60}s`;
-  const hrs = Math.floor(min / 60);
-  if (hrs < 24) return `${hrs}h ${min % 60}m`;
-  return `${Math.floor(hrs / 24)}d ${hrs % 24}h`;
-}
-function ensureShopLiveTicker() {
-  if (shopLiveTicker) return;
-  shopLiveTicker = setInterval(() => {
-    const shopOpen = $('shop-view') && !$('shop-view').classList.contains('hidden');
-    if (!shopOpen || (shopActiveTab !== 'delivery' && shopActiveTab !== 'holiday')) {
-      clearInterval(shopLiveTicker); shopLiveTicker = 0; return;
-    }
-    const now = Date.now();
-    if (shopActiveTab === 'delivery') {
-      let needRender = false;
-      document.querySelectorAll('#shop-pane-delivery .dlv-left').forEach(el => {
-        const left = (Number(el.dataset.readyAt) || 0) - now;
-        if (left <= 0) { if (el.dataset.ready !== '1') needRender = true; }
-        else el.textContent = shopFmtDur(left);
-      });
-      if (needRender) renderShopDelivery();
-    } else if (shopActiveTab === 'holiday') {
-      let needRender = false;
-      document.querySelectorAll('#shop-pane-holiday .hde-cd').forEach(el => {
-        const left = (Number(el.dataset.until) || 0) - now;
-        if (left <= 0) needRender = true;
-        else el.textContent = shopFmtDur(left);
-      });
-      if (needRender) renderShopHoliday();
-    }
-  }, 1000);
-}
-function shopHackLoadingHTML(title, what) {
-  if (!shopHackLoading && typeof window.refreshHackStatus === 'function') {
-    shopHackLoading = true;
-    window.refreshHackStatus().then(() => {
-      shopHackLoading = false;
-      if (shopActiveTab === 'delivery') renderShopDelivery();
-      if (shopActiveTab === 'holiday') renderShopHoliday();
-    });
-  }
-  return `<div class="shop-section-label">${esc(title)}</div><div class="dlv-empty">Loading your ${esc(what)}…</div>`;
-}
-function renderShopDelivery() {
-  const wrap = $('shop-pane-delivery');
-  if (!wrap) return;
-  const hs = shopHackState();
-  const d = hs && hs.delivery;
-  if (!d) { wrap.innerHTML = shopHackLoadingHTML('Delivery', 'deliveries'); return; }
-  const now = Date.now();
-  const up = d.upgrades || {};
-  const effective = shopDeliveryDelaySec(d);
-  const pending = (Array.isArray(d.pending) ? d.pending.slice() : []).sort((a, b) => (Number(a.readyAt) || 0) - (Number(b.readyAt) || 0));
-  const cfg = Math.max(60, Math.min(300, Number(d.configSec) || 300));
-  const pendingHTML = pending.length ? `<div class="dlv-list">${pending.map(p => {
-    const def = SHOP_CATEGORY_DEFS[p.cat];
-    const item = def && def.catalog && def.catalog.find(i => i.id === p.itemId);
-    const name = (item && item.name) || p.name || p.itemId || 'Item';
-    const readyAt = Number(p.readyAt) || 0;
-    const ready = readyAt <= now;
-    return `<div class="dlv-row">
-      <div class="dlv-row-info">
-        <div class="dlv-row-name">${esc(name)}</div>
-        <div class="dlv-row-sub">${ready ? 'Ready to claim' : `<span class="dlv-left" data-ready-at="${readyAt}" data-ready="0">${shopFmtDur(readyAt - now)}</span> left`}</div>
-      </div>
-      <button type="button" class="dlv-btn${ready ? '' : ' is-wait'}" data-dlv-claim="${esc(p.id)}"${ready ? '' : ' disabled'}>${ready ? 'Claim' : 'On the way'}</button>
-    </div>`;
-  }).join('')}</div>` : `<div class="dlv-empty">Nothing is on the way. Buy something in the Shop and it will show up here.</div>`;
-  const upCards = Object.entries(SHOP_DELIVERY_UPGRADE_INFO).map(([key, info]) => {
-    const owned = !!up[key];
-    return `<div class="dlv-up-card${owned ? ' is-owned' : ''}">
-      <div class="dlv-up-name">${esc(info.name)}</div>
-      <div class="dlv-up-desc">${esc(info.desc)}</div>
-      ${owned ? `<div class="dlv-up-owned">Owned</div>` : `<button type="button" class="dlv-btn" data-dlv-up="${key}">${orbIconSVG(12)} ${fmtOrbs(info.cost)}</button>`}
-    </div>`;
-  }).join('');
-  const donation = Math.max(0, Number(d.factoryDonation) || 0);
-  const pct = Math.min(10, Math.floor(donation / 10000));
-  const capReached = donation >= 100000;
-  const canTip = pending.length > 0 || !!up.ai;
-  wrap.innerHTML = `<div class="dlv-hero">
-      <div>
-        <div class="dlv-hero-title">Your orders arrive by delivery van</div>
-        <div class="dlv-hero-sub">Orb purchases wait for delivery before they are added to your account. Current delivery time: <b>${effective === 0 ? 'Instant' : shopFmtDur(effective * 1000)}</b>.</div>
-      </div>
-      <div class="dlv-badge">${pending.length} on the way</div>
-    </div>
-    ${d.adminCanBypass ? `<label class="dlv-admin"><input type="checkbox" id="dlv-admin-bypass"${d.adminBypass ? ' checked' : ''}> <span>Staff bypass: admins and above skip delivery</span></label>` : ''}
-    <div class="dlv-panel">
-      <div class="dlv-panel-head"><span class="dlv-panel-title">Delivery time</span><b id="dlv-config-val">${cfg}s</b></div>
-      <input type="range" id="dlv-config-sec" class="dlv-range" min="60" max="300" step="10" value="${cfg}"${up.ai || up.instant ? ' disabled' : ''}>
-      <div class="dlv-range-labels"><span>60s</span><span>300s</span></div>
-      ${up.ai || up.instant ? `<div class="dlv-panel-desc">${up.instant ? 'Instant Orders is on, so every delivery is instant.' : 'AI Drivers is on, so every delivery takes 1 minute.'}</div>` : ''}
-    </div>
-    <div class="shop-section-label">On the way (${pending.length})</div>
-    ${pendingHTML}
-    <div class="shop-section-label">Tip Your Driver</div>
-    <div class="dlv-panel">
-      <div class="dlv-panel-desc">Tip any amount of Orbs to speed up your current delivery — up to 10% faster, with the full 10% at 1,000 Orbs or more.</div>
-      <div class="dlv-inline">
-        <input type="number" id="dlv-tip-amt" class="dlv-input" min="1" step="50" placeholder="Orbs" value="500"${canTip ? '' : ' disabled'}>
-        <button type="button" class="dlv-btn" id="dlv-tip-btn"${canTip ? '' : ' disabled'}>Tip Driver</button>
-      </div>
-    </div>
-    <div class="shop-section-label">Donate to the Factory</div>
-    <div class="dlv-panel">
-      <div class="dlv-panel-desc">Every 10,000 Orbs you donate permanently cuts every Shop price by 1%, up to 10%. You have donated <b>${fmtOrbs(donation)} / 100,000</b> Orbs — current Shop price cut: <b>${pct}%</b>.</div>
-      <div class="dlv-progress"><i style="width:${Math.min(100, donation / 1000)}%"></i></div>
-      <div class="dlv-inline">
-        <input type="number" id="dlv-donate-amt" class="dlv-input" min="1" step="1000" placeholder="Orbs" value="10000"${capReached ? ' disabled' : ''}>
-        <button type="button" class="dlv-btn" id="dlv-donate-btn"${capReached ? ' disabled' : ''}>${capReached ? 'Fully Donated' : 'Donate'}</button>
-      </div>
-    </div>
-    <div class="shop-section-label">Delivery Upgrades</div>
-    <div class="dlv-up-grid">${upCards}</div>`;
-
-  const range = $('dlv-config-sec');
-  if (range) {
-    range.oninput = () => { const lbl = $('dlv-config-val'); if (lbl) lbl.textContent = range.value + 's'; };
-    range.onchange = async () => {
-      try {
-        const res = await window.hackCall('delivery_config', { sec: Number(range.value) });
-        applyShopHackState(res);
-        toast(`Delivery time set to ${res.sec || range.value}s.`);
-      } catch (e) { toast(e.message || 'Could not save delivery time.', 'error'); }
-      renderShopDelivery();
-    };
-  }
-  const bypass = $('dlv-admin-bypass');
-  if (bypass) bypass.onchange = async () => {
-    try {
-      const res = await window.hackCall('delivery_bypass', { on: bypass.checked });
-      applyShopHackState(res);
-      toast(res.adminBypass ? 'Delivery bypass turned on.' : 'Delivery bypass turned off.');
-    } catch (e) { toast(e.message || 'Could not change delivery bypass.', 'error'); }
-    renderShopDelivery();
-  };
-  wrap.querySelectorAll('[data-dlv-claim]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.dataset.dlvClaim;
-      btn.disabled = true;
-      try {
-        const res = await window.hackCall('delivery_claim', { id });
-        applyShopHackState(res);
-        const dl = res.delivered || {};
-        const def = SHOP_CATEGORY_DEFS[dl.cat];
-        if (def && myProfile) myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), dl.itemId])];
-        const item = def && def.catalog && def.catalog.find(i => i.id === dl.itemId);
-        toast(`Delivered: ${(item && item.name) || dl.name || dl.itemId || 'Item'}!`);
-        renderShopDelivery();
-      } catch (e) { toast(e.message || 'Could not claim delivery.', 'error'); btn.disabled = false; }
-    };
-  });
-  const tipBtn = $('dlv-tip-btn');
-  if (tipBtn) tipBtn.onclick = async () => {
-    const amount = Math.floor(Number($('dlv-tip-amt') && $('dlv-tip-amt').value) || 0);
-    if (amount < 1) { toast('Tip at least 1 Orb.', 'error'); return; }
-    tipBtn.disabled = true;
-    try {
-      await flushEarn();
-      const res = await window.hackPayCall('delivery_tip', { amount }, { title: 'Tip Delivery Driver', amount });
-      applyShopHackState(res);
-      if (res.scammed) toast('Scammed! AI drivers do not take tips.', 'error');
-      else toast(`Tipped ${fmtOrbs(amount)} Orbs — your delivery is ${res.pct || 0}% faster!`);
-      if (res.egg) eggFindOnce(res.egg);
-      renderShopDelivery();
-    } catch (e) { toast(e.message || 'Could not tip the driver.', 'error'); tipBtn.disabled = false; }
-  };
-  const donateBtn = $('dlv-donate-btn');
-  if (donateBtn) donateBtn.onclick = async () => {
-    const amount = Math.floor(Number($('dlv-donate-amt') && $('dlv-donate-amt').value) || 0);
-    if (amount < 1) { toast('Donate at least 1 Orb.', 'error'); return; }
-    donateBtn.disabled = true;
-    try {
-      await flushEarn();
-      const res = await window.hackPayCall('delivery_donate', { amount }, { title: 'Donate to Factory', amount });
-      applyShopHackState(res);
-      toast(`Donated ${fmtOrbs(amount)} Orbs — Shop prices are now ${res.discountPct || 0}% off!` + (res.wasted ? ` (${fmtOrbs(res.wasted)} went past the 100,000 cap.)` : ''));
-      if (res.egg) eggFindOnce(res.egg);
-      renderShopDelivery();
-    } catch (e) { toast(e.message || 'Could not donate.', 'error'); donateBtn.disabled = false; }
-  };
-  wrap.querySelectorAll('[data-dlv-up]').forEach(btn => {
-    btn.onclick = async () => {
-      const key = btn.dataset.dlvUp, info = SHOP_DELIVERY_UPGRADE_INFO[key];
-      if (!info) return;
-      btn.disabled = true;
-      try {
-        await flushEarn();
-        const res = await window.hackPayCall('delivery_upgrade', { key }, { title: `Delivery: ${info.name}`, amount: info.cost });
-        applyShopHackState(res);
-        toast(`${info.name} unlocked!`);
-        renderShopDelivery();
-      } catch (e) { toast(e.message || 'Could not buy that upgrade.', 'error'); btn.disabled = false; }
-    };
-  });
-  ensureShopLiveTicker();
-}
-function renderShopHoliday() {
-  const wrap = $('shop-pane-holiday');
-  if (!wrap) return;
-  const hs = shopHackState();
-  const h = hs && hs.holiday;
-  if (!h || !h.deals) { wrap.innerHTML = shopHackLoadingHTML('Holiday Items & Events', 'holiday deals'); return; }
-  const deals = h.deals, now = Date.now(), up = h.upgrades || {};
-  const claimedAdvent = h.advent || {};
-  const today = new Date(now).getUTCDate();
-
-  // Build doors with weekday headers (Mon-Fri)
-  const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-  const doors = [];
-  
-  // Day 1 (Dec 1) is a Monday in 2026, so align grid: 5 columns (Mon-Fri)
-  for (let day = 1; day <= 24; day++) {
-    const key = `${deals.adventYear}-${day}`;
-    const claimed = !!claimedAdvent[key];
-    const openDay = deals.adventOpen && day <= today;
-    const reward = day === 24 ? 25000 : 1000 + day * 250;
-    doors.push(`<button type="button" class="hde-door${claimed ? ' is-claimed' : openDay ? ' is-open' : ''}" data-hde-advent="${day}"${(!openDay || claimed) ? ' disabled' : ''} title="${claimed ? 'Already opened' : openDay ? `Click to claim +${fmtOrbs(reward)} Orbs` : 'Opens on Day ' + day}">
-      <span class="hde-door-num">${day}</span>
-      <span class="hde-door-rw">${claimed ? '✓' : openDay ? '🎁' : '🔒'}</span>
-    </button>`);
-  }
-
-  // Create 5-column grid with weekday headers
-  const weekRows = [];
-  for (let week = 0; week < 5; week++) {
-    const weekDoors = doors.slice(week * 5, week * 5 + 5);
-    if (weekDoors.length === 0) break;
-    weekRows.push(`<div class="hde-week-row">${weekDoors.join('')}</div>`);
-  }
-
-  const dealCard = (kind, deal) => {
-    const usedMap = kind === 'daily' ? (h.dailyUsed || {}) : (h.weeklyUsed || {});
-    const cd = kind === 'daily' ? deals.dailyCooldownMs : deals.weeklyCooldownMs;
-    const last = Number(usedMap[deal.id]) || 0;
-    const left = last ? cd - (now - last) : 0;
-    const onCd = left > 0;
-    const isDiscount = deal.kind === 'discount';
-    return `<div class="hde-deal${isDiscount ? ' is-discount' : ''}">
-      <div class="hde-deal-tag">${isDiscount ? '💎 Special' : (kind === 'daily' ? '📅 Daily Deal' : '📆 Weekly Deal')}</div>
-      <div class="hde-deal-label">${esc(deal.label)}</div>
-      ${onCd
-        ? `<div class="hde-deal-cd"><span class="hde-cd" data-until="${last + cd}">${shopFmtDur(left)}</span> until ready</div>`
-        : `<button type="button" class="dlv-btn hde-claim-btn" data-hde-claim="${kind}" data-hde-id="${esc(deal.id)}">Claim ${orbIconSVG(14)}</button>`}
-    </div>`;
-  };
-
-  const upCards = Object.entries(SHOP_HOLIDAY_UPGRADE_INFO).map(([key, info]) => {
-    const owned = !!up[key];
-    const icons = { more: '📦', better: '✨', quicker: '⚡' };
-    return `<div class="hde-up-card${owned ? ' is-owned' : ''}">
-      <div class="hde-up-icon">${icons[key] || '🎁'}</div>
-      <div class="hde-up-name">${esc(info.name)}</div>
-      <div class="hde-up-desc">${esc(info.desc)}</div>
-      ${owned ? `<div class="hde-up-owned">Owned</div>` : `<button type="button" class="dlv-btn hde-up-btn" data-hde-up="${key}">${orbIconSVG(12)} ${fmtOrbs(info.cost)}</button>`}
-    </div>`;
-  }).join('');
-
-  const tokens = Array.isArray(deals.discountTokens) ? deals.discountTokens : [];
-  const isDecember = new Date().getUTCMonth() === 11;
-  
-  wrap.innerHTML = `<div class="hde-wrapper">
-    <!-- Christmas Tree Sidebar -->
-    <aside class="hde-tree">
-      <div class="hde-tree-trunk"></div>
-      <div class="hde-tree-layers">
-        <div class="hde-tree-layer hde-tree-layer-1"></div>
-        <div class="hde-tree-layer hde-tree-layer-2"></div>
-        <div class="hde-tree-layer hde-tree-layer-3"></div>
-        <div class="hde-tree-layer hde-tree-layer-4"></div>
-        <div class="hde-tree-layer hde-tree-layer-5"></div>
-        <div class="hde-tree-star">⭐</div>
-      </div>
-      <div class="hde-tree-gifts">
-        <div class="hde-gift hde-gift-1"><span>🎁</span></div>
-        <div class="hde-gift hde-gift-2"><span>🎁</span></div>
-        <div class="hde-gift hde-gift-3"><span>🎁</span></div>
-      </div>
-      <div class="hde-tree-snow"></div>
-    </aside>
-
-    <!-- Main Content -->
-    <main class="hde-main">
-      <header class="hde-hero">
-        <div class="hde-hero-content">
-          <h1 class="hde-hero-title">Winter Shop</h1>
-          <p class="hde-hero-sub">Seasonal deals, fresh every day and every week. Claim them here and the rewards land straight in your account.</p>
-        </div>
-        <div class="hde-hero-badge">
-          ${isDecember ? `<span class="hde-badge-pulse">🎄 Advent Active</span>` : `<span class="hde-badge-wait">🎄 Opens December 1st</span>`}
-        </div>
-      </header>
-
-      ${tokens.length ? `<div class="hde-note">You have ${tokens.length} Shop discount${tokens.length === 1 ? '' : 's'} ready — the biggest one comes off automatically at your next Shop purchase.</div>` : ''}
-
-      <!-- Advent Calendar -->
-      <section class="hde-section hde-advent">
-        <div class="hde-section-head">
-          <h2 class="hde-section-title">Advent Calendar${deals.adventOpen ? ` — Day ${today}` : ''}</h2>
-        </div>
-        ${deals.adventOpen ? `
-          <div class="hde-weekday-headers">
-            ${weekDays.map(d => `<span class="hde-weekday">${d}</span>`).join('')}
-          </div>
-          <div class="hde-doors-grid">${weekRows.join('')}</div>
-        ` : `<div class="dlv-empty">The Advent Calendar opens every December, with a new door to open each day from the 1st to the 24th.</div>`}
-      </section>
-
-      <!-- Daily Deals -->
-      <section class="hde-section hde-daily">
-        <div class="hde-section-head">
-          <h2 class="hde-section-title">📅 Daily Deals</h2>
-          <span class="hde-section-count">${deals.daily.length} available</span>
-        </div>
-        <div class="hde-deal-grid">${deals.daily.map(x => dealCard('daily', x)).join('')}</div>
-      </section>
-
-      <!-- Weekly Deals -->
-      <section class="hde-section hde-weekly">
-        <div class="hde-section-head">
-          <h2 class="hde-section-title">📆 Weekly Deals</h2>
-          <span class="hde-section-count">${deals.weekly.length} available</span>
-        </div>
-        <div class="hde-deal-grid">${deals.weekly.map(x => dealCard('weekly', x)).join('')}</div>
-      </section>
-
-      <!-- Holiday Upgrades -->
-      <section class="hde-section hde-upgrades">
-        <div class="hde-section-head">
-          <h2 class="hde-section-title">🎁 Holiday Upgrades</h2>
-        </div>
-        <div class="hde-up-grid">${upCards}</div>
-      </section>
-    </main>
-  </div>`;
-
-  wrap.querySelectorAll('[data-hde-advent]').forEach(btn => {
-    btn.onclick = async () => {
-      const day = Number(btn.dataset.hdeAdvent) || 0;
-      if (!day) return;
-      btn.disabled = true;
-      try {
-        const res = await window.hackCall('holiday_claim', { kind: 'advent', day });
-        applyShopHackState(res);
-        toast(`Advent Day ${day}: +${fmtOrbs(res.orbs || 0)} Orbs!`);
-        if (res.egg) eggFindOnce(res.egg);
-        renderShopHoliday();
-      } catch (e) { toast(e.message || 'Could not open that door.', 'error'); btn.disabled = false; }
-    };
-  });
-  wrap.querySelectorAll('[data-hde-claim]').forEach(btn => {
-    btn.onclick = async () => {
-      const kind = btn.dataset.hdeClaim, id = btn.dataset.hdeId;
-      btn.disabled = true;
-      try {
-        const res = await window.hackCall('holiday_claim', { kind, id });
-        applyShopHackState(res);
-        if (Number(res.orbs) > 0) toast(`Claimed ${res.label}: +${fmtOrbs(res.orbs)} Orbs!`);
-        else toast(`Claimed ${res.label}! It applies automatically at your next Shop purchase.`);
-        if (res.egg) eggFindOnce(res.egg);
-        renderShopHoliday();
-      } catch (e) { toast(e.message || 'Could not claim that deal.', 'error'); btn.disabled = false; }
-    };
-  });
-  wrap.querySelectorAll('[data-hde-up]').forEach(btn => {
-    btn.onclick = async () => {
-      const key = btn.dataset.hdeUp, info = SHOP_HOLIDAY_UPGRADE_INFO[key];
-      if (!info) return;
-      btn.disabled = true;
-      try {
-        await flushEarn();
-        const res = await window.hackPayCall('holiday_upgrade', { key }, { title: `Holiday upgrade: ${info.name}`, amount: info.cost });
-        applyShopHackState(res);
-        toast(`${info.name} unlocked!`);
-        renderShopHoliday();
-      } catch (e) { toast(e.message || 'Could not buy that upgrade.', 'error'); btn.disabled = false; }
-    };
-  });
-  ensureShopLiveTicker();
 }
 
 function renderQuests() { mountGameHubs(); loadEarnLeft(); }
@@ -20705,12 +20113,7 @@ async function gagStartWeather() {
   if (!GG_WEATHERS[w]) return;
   try {
     const ref = db.collection('config').doc('gardenWeather'), snap = await ref.get();
-    const now = Date.now();
-    // Starting a staff weather replaces whatever staff weather is on now, so any weather (Cold Snap included) can be
-    // spawned at any time and instantly swaps the active one instead of having to end the old one first.
-    const events = ((snap.exists && snap.data().events) || [])
-      .filter(e => e && e.until > now - 86400000)
-      .map(e => (e.until > now ? { ...e, until: now } : e));
+    const now = Date.now(), events = ((snap.exists && snap.data().events) || []).filter(e => e && e.until > now - 86400000);
     events.push({ w, from: now, until: now + mins * 60000, by: myUid });
     await ref.set({ events: events.slice(-20) });
     toast(`${GG_WEATHERS[w].name} started for ${mins} minute${mins > 1 ? 's' : ''}.`);
@@ -23720,7 +23123,7 @@ addEventListener('pagehide', () => {
 // The Shop's built-in prices, for functions/api/admin/buy, which can't read this file: the Owner's and Co-Owners' apps
 // save them to shopPrices/builtin whenever they differ (unless a newer version of Frixion already saved its own).
 function builtinShopPrices() {
-  const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, music: MUSIC_TRACKS, fonts: SHOP_FONTS };
+  const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, music: MUSIC_TRACKS };
   return Object.fromEntries(Object.entries(lists).map(([cat, list]) =>
     [cat, Object.fromEntries(list.filter(i => !i.disabled && Number.isInteger(i.price) && i.price >= 0).map(i => [i.id, i.price]))]));
 }
@@ -24266,13 +23669,7 @@ function ggWeatherWindows(a,b){
 // The weather on right now (the rarer one if staff started one during a clock weather), or null.
 function ggWeatherNow(now=Date.now()){
   const on=ggWeatherWindows(now-1,now).filter(x=>x.from<=now&&now<x.until);
-  // A staff weather (v4.86) always beats the clock's weather, and the newest staff weather wins, so a staff member can
-  // spawn any weather at any time and it shows immediately instead of a rarer clock weather hiding it.
-  on.sort((x,y)=>{
-    const xs=x.key[0]==='s'?1:0, ys=y.key[0]==='s'?1:0;
-    if(xs!==ys) return ys-xs;
-    return y.from-x.from;
-  });
+  on.sort((x,y)=>GG_WEATHERS[x.w].w-GG_WEATHERS[y.w].w);
   return on[0]||null;
 }
 // When the next clock weather starts (for the forecast line).
@@ -26926,7 +26323,6 @@ const GAME_TILES = [
   { id: 'brick',      title: 'Brick Breaker', ic: '🏓', c: '#e0563b', open: () => renderBrick() },
   { id: 'simon',      title: 'Color Simon', ic: '🎨', c: '#2faf4e', open: () => renderSimon() },
   { id: 'maze',       title: 'Mouse Maze', ic: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 4v8h4M16 8v12M8 16h4"/><path d="M12.5 11.5l3.5 1.2-1.5.6-.6 1.5z" fill="#fff"/></svg>', c: '#5865f2', open: stage => openMouseMaze(stage) },
-  { id: 'chess',     title: 'Chess', ic: '♟️', c: '#6d6ae0', open: stage => openChess(stage) },
 ];
 // Mouse Maze (v4.64, games/maze/maze.js): loaded when it's opened. Its progress is saved like every game's (tb.mazeBest,
 // tb.mazeClr: one character per level, 1 for cleared) and its Orbs paid the same way.
@@ -26951,28 +26347,9 @@ function openMouseMaze(stage) {
   }).catch(err => { mazeMod = null; console.error(err); toast('Mouse Maze could not load. Check your connection and try again.', 'error'); });
 }
 function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 'function') m.setBot(false); m.close(); }).catch(() => {}); }
-// Chess (games/chess/, v4.86): loaded when it is opened. It gets the Supabase client for online matches and the
-// sign-in details for the player cards; the rules, Sapphire and the board are in its own files.
-let chessMod = null;
-function openChess(stage) {
-  if (!chessMod) chessMod = import('./games/chess/chess.js?v=5');
-  chessMod.then(m => {
-    if (currentGameId !== 'chess') return;
-    m.open(stage, {
-      sb: sbClient,
-      uid: myUid,
-      name: (myProfile && displayNameOf(myProfile)) || myUid,
-      toast,
-    });
-  }).catch(err => {
-    chessMod = null;
-    console.error(err);
-    toast('Chess could not load. Check your connection and try again.', 'error');
-  });
-}
-function chessCleanup() { if (chessMod) chessMod.then(m => m.close()).catch(() => {}); }
+
 const GAME_CLEANUPS = () => [gdCleanup, xtraCleanup, snakeCleanup, mergeCleanup, tsCleanup, atCleanup, dwCleanup, bbCleanup,
-  suCleanup, c4Cleanup, stCleanup, mmCleanup, csCleanup, crCleanup, bkCleanup, smCleanup, ggCleanup, ccCleanup, mzCleanup, chessCleanup];
+  suCleanup, c4Cleanup, stCleanup, mmCleanup, csCleanup, crCleanup, bkCleanup, smCleanup, ggCleanup, ccCleanup, mzCleanup];
 
 let gameWin = null;
 const gamesOpenedSession = new Set();   // (v4.73 easter egg: open 5 different games in one visit)
@@ -27040,9 +26417,7 @@ function closeGame() {
 // ============================================================
 let gameBotOn = false, gameBotTimer = 0, gameBotSilent = false, gameBotLockInstalled = false;
 let gameBotLastBuy = 0, gameBotLastFloat = 0, gameBotLastSave = 0, gameBotLastStep = 0;
-// Chess is not in the auto-play BOT list: its board is walked by the player (or Sapphire), so leaving the owner's
-// auto-play lock on would freeze the board. The toggle stays hidden there.
-const gameBotAllowed = () => !sfMode && currentGameId !== 'chess' && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
+const gameBotAllowed = () => !sfMode && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
 const gameBotActive = id => gameBotOn && gameBotAllowed() && (!id || currentGameId === id);
 const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && gameWin && !gameWin.hidden);
 
@@ -28248,18 +27623,6 @@ const EGGS = [
   { id: 'rootaccess', t: 'e', name: 'Root Access', how: 'Run your first command in Terminal or /terminal.', hint: 'Open Terminal under Settings > App and run any command.' },
   { id: 'gubbygift', t: 'm', name: 'Generous Whale', how: 'Gift GubbyCoin from someone\'s profile.', hint: 'Click Gift Gubbys on any profile.' },
   { id: 'speeddemon', t: 'm', name: 'Speed Demon', how: 'Play a Shop music track above 1x speed.', hint: 'Turn up the speed slider on a Shop music track.' },
-  // v4.87 (Delivery, Holidays, Security, Black Market & Jail Shop)
-  { id: 'tipdriver', t: 'e', name: 'Keep the Change', how: 'Tip your delivery driver in the Delivery tab of the Shop.', hint: 'Give the delivery driver a little extra.' },
-  { id: 'scammed', t: 'm', name: 'Scammed', how: 'Try to tip your driver while AI Drivers is active.', hint: 'Robots do not take tips.' },
-  { id: 'donatefactory', t: 'm', name: 'Philanthropist', how: 'Donate to the Factory in the Delivery tab of the Shop.', hint: 'Help lower every shop price for good.' },
-  { id: 'jailshop', t: 'e', name: 'Black Market of the Bars', how: 'Type "/shop" in any text box while in Solitary Confinement, then buy something.', hint: 'Even jailbirds have a secret store.' },
-  { id: 'advent', t: 'm', name: 'Door Number One', how: 'Claim a reward from the Advent Calendar in the Holiday tab of the Shop.', hint: 'Open a door in December.' },
-  { id: 'holidaydeal', t: 'e', name: 'Deal Hunter', how: 'Use a daily or weekly deal in the Holiday tab of the Shop.', hint: 'Grab a limited-time deal.' },
-  { id: 'freezer', t: 'e', name: 'Ice Ice Baby', how: 'Use a Basic or Absolute Zero Transactions Freezer in Bank > Security.', hint: 'Chill out a card or two.' },
-  { id: 'flashbang', t: 'm', name: 'Blinding Light', how: 'Buy the Flashbang Trigger in Bank > Security.', hint: 'Make a hacker regret trying.' },
-  { id: 'darkest', t: 'm', name: 'Shady Character', how: 'Buy Darkest Shades from the Black Market.', hint: 'Some sunglasses never go out of style.' },
-  { id: 'identity', t: 'h', name: 'Gone in 60 Seconds', how: 'Buy Identity Erasing from the Black Market.', hint: 'Wipe the trail with enough eggs in hand.' },
-  { id: 'wantedremoval', t: 'm', name: 'Clean Record', how: 'Use Wanted Removal in the Black Market.', hint: 'Take one star off your record.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -30891,8 +30254,8 @@ function renderBookmarksModal() {
       if (!safe) return '';
       const fb = safe !== raw ? ` data-cdn-src="${raw}"` : '';
       return a.type === 'image'
-        ? `<img class="msg-fwd-img" src="${safe}"${fb} alt="${esc(a.name || 'Image')}" loading="lazy">`
-        : `<a class="msg-fwd-file" href="${safe}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
+        ? `<img class="msg-fwd-img" src="${esc(safe)}"${fb} alt="${esc(a.name || 'Image')}" loading="lazy">`
+        : `<a class="msg-fwd-file" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
     }).join('')}</div>` : '';
     return `<div class="bm-item" data-bmid="${esc(b.id)}">
       <div class="bm-head">
