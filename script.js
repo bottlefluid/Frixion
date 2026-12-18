@@ -1824,21 +1824,9 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
-  { v: '4.85', date: '2026-12-17', title: 'Pinned DMs, Chess, Shop Deliveries & Holiday Events',
+  { v: '4.85', date: '2026-12-17', title: 'Attachment Links',
     notes: [
-      'The old square checkboxes in Profile Visibility, Applications, App Icon, Shop item editing and private threads are now real switches that match the rest of the app.',
-      'Pin any DM or group chat to keep it at the top of your list, just like Discord. Pin as many as you like — pinned chats still reorder by their newest message, and a pin button appears on every row.',
-      'Chess is back in Games! Play Sapphire, the Frixion bot, with an Elo slider from 500 to 1900 to set exactly how strong you want her. Classic pieces, a chess.com-style board with in-square coordinates and player bars, online matches, and a layout that follows your theme and works on phones.',
-      'Music controls: while the Music tab in the Shop is open, press Space to play or pause, Ctrl + Left/Right to skip 15 seconds, Alt + Up/Down to change the volume, and Alt + X/Z to change the playback speed.',
-      'The Default Ping card now has a working Equip button, so you can switch back to it from a custom ping at any time. When you have no pings equipped, the Default Ping is still used automatically.',
-      'While you are in Solitary Confinement, the barred cell window now appears in group chats too, not just DMs.',
-      'FBI heat & wanted stars: changing your display name while you are Wanted drops FBI heat by 10%, one wanted star wears off every hour you are online, and the Black Market sells new tools — Wanted Removal, Darkest Shades and Identity Erasing.',
-      'New Bank Security and Black Market gear: the Basic Transactions Freezer (free) can freeze all or selected card transactions for 30 seconds, the Absolute Zero Transactions Freezer freezes them with no cooldown and any duration, and the Flashbang Trigger forces the white "Purest White" theme on a hacker for 5 minutes while cutting their credit score.',
-      'Shop deliveries: catalog orders are now delivered after a 5-minute drive — track and claim them in the new Delivery tab. You can speed things up with Tip Your Driver, Donate to the Factory, Donate Newer Trucks, Pay Raise!, AI Drivers and Instant Orders.',
-      'Shop Holiday Items & Events: a new seasonal tab with a 24-door Advent calendar (one door per day in December) and rotating Daily and Weekly deals you can claim for free or at a discount, plus More Deals, Better Deals and Quicker Deals upgrades.',
-      'Secret Jail Shop: while jailed, type /shop in any text box to open a hidden shop with Metal Spoon, Strength Shot, Crowbar, Laser Cutter, C4, Bail Ticket, Shop and Codes Access, Games and Friends Access, Chatterbox Pass Unlimited, Smooth Criminal and Clean Ticket.',
       'Frixion\'s own attachment links: photos and files you send now load from frx-attachments.pages.dev/attachments/… so copying an image address or opening it in a new tab shows a Frixion link instead of a long cloudinary.com one.',
-      'New Fonts tab in the Shop: buy fonts that change the lettering across all of Frixion — from playful scripts and crisp retro pixel fonts to the rare, pricey Zalgo and Wingdings.',
     ],
   },
   { v: '4.84', date: '2026-12-06', title: 'Subscriptions, Frixion Terminal, Music Player Overhaul & Full Card Editing',
@@ -20166,53 +20154,135 @@ function renderShopHoliday() {
   const deals = h.deals, now = Date.now(), up = h.upgrades || {};
   const claimedAdvent = h.advent || {};
   const today = new Date(now).getUTCDate();
+
+  // Build doors with weekday headers (Mon-Fri)
+  const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
   const doors = [];
+  
+  // Day 1 (Dec 1) is a Monday in 2026, so align grid: 5 columns (Mon-Fri)
   for (let day = 1; day <= 24; day++) {
     const key = `${deals.adventYear}-${day}`;
     const claimed = !!claimedAdvent[key];
     const openDay = deals.adventOpen && day <= today;
     const reward = day === 24 ? 25000 : 1000 + day * 250;
-    doors.push(`<button type="button" class="hde-door${claimed ? ' is-claimed' : openDay ? ' is-open' : ''}" data-hde-advent="${day}"${(!openDay || claimed) ? ' disabled' : ''}>
+    doors.push(`<button type="button" class="hde-door${claimed ? ' is-claimed' : openDay ? ' is-open' : ''}" data-hde-advent="${day}"${(!openDay || claimed) ? ' disabled' : ''} title="${claimed ? 'Already opened' : openDay ? `Click to claim +${fmtOrbs(reward)} Orbs` : 'Opens on Day ' + day}">
       <span class="hde-door-num">${day}</span>
-      <span class="hde-door-rw">${claimed ? 'Claimed' : openDay ? `+${fmtOrbs(reward)}` : 'Locked'}</span>
+      <span class="hde-door-rw">${claimed ? '✓' : openDay ? '🎁' : '🔒'}</span>
     </button>`);
   }
+
+  // Create 5-column grid with weekday headers
+  const weekRows = [];
+  for (let week = 0; week < 5; week++) {
+    const weekDoors = doors.slice(week * 5, week * 5 + 5);
+    if (weekDoors.length === 0) break;
+    weekRows.push(`<div class="hde-week-row">${weekDoors.join('')}</div>`);
+  }
+
   const dealCard = (kind, deal) => {
     const usedMap = kind === 'daily' ? (h.dailyUsed || {}) : (h.weeklyUsed || {});
     const cd = kind === 'daily' ? deals.dailyCooldownMs : deals.weeklyCooldownMs;
     const last = Number(usedMap[deal.id]) || 0;
     const left = last ? cd - (now - last) : 0;
     const onCd = left > 0;
-    return `<div class="hde-deal${deal.kind === 'discount' ? ' is-discount' : ''}">
-      <div class="hde-deal-tag">${kind === 'daily' ? 'Daily Deal' : 'Weekly Deal'}</div>
+    const isDiscount = deal.kind === 'discount';
+    return `<div class="hde-deal${isDiscount ? ' is-discount' : ''}">
+      <div class="hde-deal-tag">${isDiscount ? '💎 Special' : (kind === 'daily' ? '📅 Daily Deal' : '📆 Weekly Deal')}</div>
       <div class="hde-deal-label">${esc(deal.label)}</div>
       ${onCd
         ? `<div class="hde-deal-cd"><span class="hde-cd" data-until="${last + cd}">${shopFmtDur(left)}</span> until ready</div>`
-        : `<button type="button" class="dlv-btn" data-hde-claim="${kind}" data-hde-id="${esc(deal.id)}">Claim</button>`}
+        : `<button type="button" class="dlv-btn hde-claim-btn" data-hde-claim="${kind}" data-hde-id="${esc(deal.id)}">Claim ${orbIconSVG(14)}</button>`}
     </div>`;
   };
+
   const upCards = Object.entries(SHOP_HOLIDAY_UPGRADE_INFO).map(([key, info]) => {
     const owned = !!up[key];
-    return `<div class="dlv-up-card${owned ? ' is-owned' : ''}">
-      <div class="dlv-up-name">${esc(info.name)}</div>
-      <div class="dlv-up-desc">${esc(info.desc)}</div>
-      ${owned ? `<div class="dlv-up-owned">Owned</div>` : `<button type="button" class="dlv-btn" data-hde-up="${key}">${orbIconSVG(12)} ${fmtOrbs(info.cost)}</button>`}
+    const icons = { more: '📦', better: '✨', quicker: '⚡' };
+    return `<div class="hde-up-card${owned ? ' is-owned' : ''}">
+      <div class="hde-up-icon">${icons[key] || '🎁'}</div>
+      <div class="hde-up-name">${esc(info.name)}</div>
+      <div class="hde-up-desc">${esc(info.desc)}</div>
+      ${owned ? `<div class="hde-up-owned">Owned</div>` : `<button type="button" class="dlv-btn hde-up-btn" data-hde-up="${key}">${orbIconSVG(12)} ${fmtOrbs(info.cost)}</button>`}
     </div>`;
   }).join('');
+
   const tokens = Array.isArray(deals.discountTokens) ? deals.discountTokens : [];
-  wrap.innerHTML = `<div class="hde-hero">
-      <div class="hde-hero-title">Winter Shop</div>
-      <div class="hde-hero-sub">Seasonal deals, fresh every day and every week. Claim them here and the rewards land straight in your account.</div>
-    </div>
-    ${tokens.length ? `<div class="hde-note">You have ${tokens.length} Shop discount${tokens.length === 1 ? '' : 's'} ready — the biggest one comes off automatically at your next Shop purchase.</div>` : ''}
-    <div class="shop-section-label">Advent Calendar${deals.adventOpen ? ` — Day ${today}` : ''}</div>
-    ${deals.adventOpen ? `<div class="hde-doors">${doors.join('')}</div>` : `<div class="dlv-empty">The Advent Calendar opens every December, with a new door to open each day from the 1st to the 24th.</div>`}
-    <div class="shop-section-label">Daily Deals</div>
-    <div class="hde-deal-grid">${deals.daily.map(x => dealCard('daily', x)).join('')}</div>
-    <div class="shop-section-label">Weekly Deals</div>
-    <div class="hde-deal-grid">${deals.weekly.map(x => dealCard('weekly', x)).join('')}</div>
-    <div class="shop-section-label">Holiday Upgrades</div>
-    <div class="hde-up-grid">${upCards}</div>`;
+  const isDecember = new Date().getUTCMonth() === 11;
+  
+  wrap.innerHTML = `<div class="hde-wrapper">
+    <!-- Christmas Tree Sidebar -->
+    <aside class="hde-tree">
+      <div class="hde-tree-trunk"></div>
+      <div class="hde-tree-layers">
+        <div class="hde-tree-layer hde-tree-layer-1"></div>
+        <div class="hde-tree-layer hde-tree-layer-2"></div>
+        <div class="hde-tree-layer hde-tree-layer-3"></div>
+        <div class="hde-tree-layer hde-tree-layer-4"></div>
+        <div class="hde-tree-layer hde-tree-layer-5"></div>
+        <div class="hde-tree-star">⭐</div>
+      </div>
+      <div class="hde-tree-gifts">
+        <div class="hde-gift hde-gift-1"><span>🎁</span></div>
+        <div class="hde-gift hde-gift-2"><span>🎁</span></div>
+        <div class="hde-gift hde-gift-3"><span>🎁</span></div>
+      </div>
+      <div class="hde-tree-snow"></div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="hde-main">
+      <header class="hde-hero">
+        <div class="hde-hero-content">
+          <h1 class="hde-hero-title">Winter Shop</h1>
+          <p class="hde-hero-sub">Seasonal deals, fresh every day and every week. Claim them here and the rewards land straight in your account.</p>
+        </div>
+        <div class="hde-hero-badge">
+          ${isDecember ? `<span class="hde-badge-pulse">🎄 Advent Active</span>` : `<span class="hde-badge-wait">🎄 Opens December 1st</span>`}
+        </div>
+      </header>
+
+      ${tokens.length ? `<div class="hde-note">You have ${tokens.length} Shop discount${tokens.length === 1 ? '' : 's'} ready — the biggest one comes off automatically at your next Shop purchase.</div>` : ''}
+
+      <!-- Advent Calendar -->
+      <section class="hde-section hde-advent">
+        <div class="hde-section-head">
+          <h2 class="hde-section-title">Advent Calendar${deals.adventOpen ? ` — Day ${today}` : ''}</h2>
+        </div>
+        ${deals.adventOpen ? `
+          <div class="hde-weekday-headers">
+            ${weekDays.map(d => `<span class="hde-weekday">${d}</span>`).join('')}
+          </div>
+          <div class="hde-doors-grid">${weekRows.join('')}</div>
+        ` : `<div class="dlv-empty">The Advent Calendar opens every December, with a new door to open each day from the 1st to the 24th.</div>`}
+      </section>
+
+      <!-- Daily Deals -->
+      <section class="hde-section hde-daily">
+        <div class="hde-section-head">
+          <h2 class="hde-section-title">📅 Daily Deals</h2>
+          <span class="hde-section-count">${deals.daily.length} available</span>
+        </div>
+        <div class="hde-deal-grid">${deals.daily.map(x => dealCard('daily', x)).join('')}</div>
+      </section>
+
+      <!-- Weekly Deals -->
+      <section class="hde-section hde-weekly">
+        <div class="hde-section-head">
+          <h2 class="hde-section-title">📆 Weekly Deals</h2>
+          <span class="hde-section-count">${deals.weekly.length} available</span>
+        </div>
+        <div class="hde-deal-grid">${deals.weekly.map(x => dealCard('weekly', x)).join('')}</div>
+      </section>
+
+      <!-- Holiday Upgrades -->
+      <section class="hde-section hde-upgrades">
+        <div class="hde-section-head">
+          <h2 class="hde-section-title">🎁 Holiday Upgrades</h2>
+        </div>
+        <div class="hde-up-grid">${upCards}</div>
+      </section>
+    </main>
+  </div>`;
 
   wrap.querySelectorAll('[data-hde-advent]').forEach(btn => {
     btn.onclick = async () => {
