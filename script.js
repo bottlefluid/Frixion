@@ -1824,14 +1824,6 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
-  { v: '4.86', date: '2026-12-18', title: 'Chess fixes: bigger board, custom resign menu, aligned play buttons',
-    notes: [
-      'Chess is bigger and easier to read: the board, buttons, fonts and spacing are all scaled up, and the board is centered in the window.',
-      'Removed the "Flip board" button from the chess game screen.',
-      'Resigning now opens a custom in-game menu instead of a browser confirm box — so it matches the rest of the app and no longer looks broken.',
-      'The two "Play" buttons at the top of Chess now sit at the same level, so the screen looks clean instead of uneven.',
-    ],
-  },
   { v: '4.85', date: '2026-12-17', title: 'Pinned DMs, Chess, Shop Deliveries & Holiday Events',
     notes: [
       'The old square checkboxes in Profile Visibility, Applications, App Icon, Shop item editing and private threads are now real switches that match the rest of the app.',
