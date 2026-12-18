@@ -211,7 +211,7 @@ export function defaultHackData() {
   };
 }
 
-function normHackData(raw) {
+export function normHackData(raw) {
   const def = defaultHackData();
   if (!raw || typeof raw !== 'object') return def;
   return {
