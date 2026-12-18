@@ -96,8 +96,16 @@ window.isJailedClient = function () {
   return !!(st.data && st.data.jail && st.data.jail.active && Number(st.data.jail.until) > Date.now());
 };
 
+window.jailShopOwns = function (id) {
+  return !!(st.data && st.data.jailShop && st.data.jailShop.owned && st.data.jailShop.owned[id]);
+};
+
 window.jailGuardNav = function (featureLabel = 'use that') {
   if (!window.isJailedClient()) return true;
+  const lbl = String(featureLabel).toLowerCase();
+  if ((lbl.includes('shop') || lbl.includes('codes')) && window.jailShopOwns('shopCodes')) return true;
+  if (lbl.includes('games') && window.jailShopOwns('gamesFriends')) return true;
+  if (lbl.includes('server') && window.jailShopOwns('chatterbox')) return true;
   const j = st.data.jail;
   const left = fmtLeft(Number(j.until) - Date.now());
   if (typeof toast === 'function') {
@@ -106,19 +114,42 @@ window.jailGuardNav = function (featureLabel = 'use that') {
   return false;
 };
 
+let flashWhiteApplied = false;
+function applyForcedWhite() {
+  document.body.classList.remove('theme-ash', 'theme-onyx');
+  document.body.classList.add('theme-light');
+  document.body.dataset.theme = 'light';
+  document.documentElement.style.colorScheme = 'light';
+  if (typeof applyShopTheme === 'function') applyShopTheme(null);
+  document.body.classList.remove('shop-theme-active');
+}
+function restoreOwnTheme() {
+  if (typeof myProfile !== 'undefined' && myProfile && typeof applyTheme === 'function') {
+    applyTheme(myProfile.theme || 'dark');
+    if (typeof applyShopTheme === 'function') applyShopTheme(myProfile.equippedTheme || null);
+    if (typeof renderSelfPanel === 'function') renderSelfPanel();
+  }
+}
+function syncFlashbangUi() {
+  const until = Number(st.data && st.data.flashbangUntil) || 0;
+  const active = until > Date.now() && !window.isJailedClient();
+  document.body.classList.toggle('is-flashbang', active);
+  if (active) {
+    applyForcedWhite();
+    flashWhiteApplied = true;
+  } else if (flashWhiteApplied) {
+    flashWhiteApplied = false;
+    if (!window.isJailedClient()) restoreOwnTheme();
+  }
+}
 function syncJailUiState() {
   const jailed = window.isJailedClient();
   const wasJailed = document.body.classList.contains('is-jailed');
   document.body.classList.toggle('is-jailed', jailed);
 
   if (jailed) {
-    // Force white theme (solitary confinement)
-    document.body.classList.remove('theme-ash', 'theme-onyx');
-    document.body.classList.add('theme-light');
-    document.body.dataset.theme = 'light';
-    document.documentElement.style.colorScheme = 'light';
-    if (typeof applyShopTheme === 'function') applyShopTheme(null);
-    document.body.classList.remove('shop-theme-active');
+    // Force white theme (solitary confinement) unless Shop and Codes Access is owned
+    if (!window.jailShopOwns('shopCodes')) applyForcedWhite();
     renderJailBanner();
     renderJailWindowInChat();
     if (typeof renderSelfPanel === 'function') renderSelfPanel();
@@ -130,11 +161,7 @@ function syncJailUiState() {
   } else if (wasJailed) {
     removeJailBanner();
     removeJailWindow();
-    if (typeof myProfile !== 'undefined' && myProfile && typeof applyTheme === 'function') {
-      applyTheme(myProfile.theme || 'dark');
-      if (typeof applyShopTheme === 'function') applyShopTheme(myProfile.equippedTheme || null);
-      if (typeof renderSelfPanel === 'function') renderSelfPanel();
-    }
+    restoreOwnTheme();
   }
 
   if (st.data && st.data.court && st.data.court.active) {
@@ -145,6 +172,17 @@ function syncJailUiState() {
 function removeJailBanner() {
   const b = $('fbi-jail-bar');
   if (b) b.remove();
+}
+
+function viewerAdminPlus() {
+  if (typeof myProfile === 'undefined' || !myProfile) return false;
+  if (typeof sfMode !== 'undefined' && sfMode) return false;
+  return typeof platformRank === 'function' && platformRank(myProfile) >= 1;
+}
+function viewerSfModeJailedEscape() {
+  if (typeof myProfile === 'undefined' || !myProfile) return false;
+  if (!(myProfile.sfMode === true || (typeof sfMode !== 'undefined' && sfMode))) return false;
+  return typeof platformRank === 'function' && platformRank(myProfile) >= 1;
 }
 
 function renderJailBanner() {
@@ -160,12 +198,27 @@ function renderJailBanner() {
   const left = fmtLeft(Number(j.until) - Date.now());
   const remMsgs = Math.max(0, (Number(j.msgsMax) || 15) - (Number(j.msgsUsed) || 0));
   bar.innerHTML = `<span class="jail-bar-txt"><b>SOLITARY CONFINEMENT</b> · ${e(left)} left · <b>${remMsgs}/${j.msgsMax || 15}</b> DM texts remaining</span>`
+    + (viewerSfModeJailedEscape() ? `<button type="button" class="btn-accent-inline slim" id="jail-bar-sfescape">Escape Free (sfmode)</button>` : '')
     + (j.bailEligible
       ? `<button type="button" class="btn-secondary slim" id="jail-bar-bail">Pay Bail (${fmt(j.bailCost)})</button>`
       : `<span class="jail-nobail">No Bail Eligible</span>`);
   const bailBtn = $('jail-bar-bail');
   if (bailBtn) {
     bailBtn.onclick = () => payBailFlow(typeof myUid !== 'undefined' ? myUid : '', j.bailCost);
+  }
+  const sfBtn = $('jail-bar-sfescape');
+  if (sfBtn) {
+    sfBtn.onclick = async () => {
+      sfBtn.disabled = true;
+      try {
+        const res = await hackCall('sf_jail_escape');
+        applyHackState(res);
+        if (typeof toast === 'function') toast('Escaped jail for free — no wanted stars (sfmode).', 'success');
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Escape failed.', 'error');
+        sfBtn.disabled = false;
+      }
+    };
   }
   void main;
 }
@@ -208,10 +261,21 @@ function cellWindowSvg(clicks) {
   </svg><div class="jw-label">${e(stageLabel)}</div>`;
 }
 
+function jailClickPower() {
+  const js = (st.data && st.data.jailShop) || {};
+  let base = 1;
+  if (js.equipped === 'spoon') base += 1;
+  if (js.equipped === 'crowbar') base += 3;
+  if (js.equipped === 'laser') base += 9; // ~10 cps, click-equivalent
+  if (Number(js.strengthUntil) > Date.now() && (Number(js.strengthStacks) || 0) > 0) {
+    base = Math.round(base * 1.5 * Math.min(5, Number(js.strengthStacks) || 1));
+  }
+  return Math.max(1, Math.min(500, base));
+}
 function renderJailWindowInChat() {
   if (!window.isJailedClient()) { removeJailWindow(); return; }
   const chatView = $('chat-view');
-  const inDm = typeof currentView !== 'undefined' && currentView === 'dm';
+  const inDm = typeof currentView !== 'undefined' && (currentView === 'dm' || currentView === 'groupdm');
   if (!chatView || chatView.classList.contains('hidden') || !inDm) {
     removeJailWindow();
     return;
@@ -240,7 +304,8 @@ function renderJailWindowInChat() {
         const res = await hackCall('jail_escape');
         applyHackState(res);
         if (typeof eggFind === 'function') eggFind('jailbreak');
-        if (typeof toast === 'function') toast('ESCAPED PRISON! You are now Wanted by the FBI.', 'error');
+        const charged = st.data && st.data.wanted && st.data.wanted.stars > 0;
+        if (typeof toast === 'function') toast(charged ? 'ESCAPED PRISON! You are now Wanted by the FBI.' : 'ESCAPED PRISON!', 'error');
       } catch (err) {
         if (typeof toast === 'function') toast(err.message || 'Escape failed.', 'error');
       } finally {
@@ -248,8 +313,9 @@ function renderJailWindowInChat() {
       }
       return;
     }
-    st.data.jail.clicks = Math.min(1000, cur + 1);
-    st.clickQueue += 1;
+    const power = jailClickPower();
+    st.data.jail.clicks = Math.min(1000, cur + power);
+    st.clickQueue += power;
     box.innerHTML = cellWindowSvg(st.data.jail.clicks);
     if (st.clickQueue >= 15 || st.data.jail.clicks >= 1000) {
       flushJailClicks();
@@ -510,6 +576,27 @@ function renderBlackMarketBody(body) {
         </div>`;
       }).join('')}
     </div>
+    <div class="bm-extras">
+      <div class="bm-title" style="margin-top:14px">Extra Tools</div>
+      <div class="bm-grid">
+        ${(() => {
+          const ownedShades = !!d.security?.darkestShades;
+          const ownedIdent = !!d.bm?.identityErasing;
+          const stars = Number(d.wanted?.stars) || 0;
+          const items = [
+            { id: 'wantedRemoval', name: 'Wanted Removal', price: 50000, desc: 'Removes 1 wanted star (5% FBI heat reduction). Can be stacked.', can: stars > 0, owned: false, btn: 'Remove a Star' },
+            { id: 'darkestShades', name: 'Darkest Shades', price: 200000, desc: 'Permanent: blocks FBI heat gain from clicking the barred window while jailed.', can: !ownedShades, owned: ownedShades, btn: 'Buy Shades' },
+            { id: 'identityErasing', name: 'Identity Erasing', price: 1000000, desc: 'Permanent (needs 100 eggs): wipes all wanted stars on purchase and halves the risk of being caught on cashout.', can: !ownedIdent, owned: ownedIdent, btn: 'Erase Identity' },
+          ];
+          return items.map(it => `<div class="bm-card">
+            <div class="bm-tier-row"><span class="bm-tier-badge">${e(it.name)}</span><span class="bm-cost">${fmt(it.price)} Orbs</span></div>
+            <div class="bm-name">${e(it.name)}</div>
+            <div class="bm-sub">${e(it.desc)}</div>
+            <div class="bm-act">${it.owned ? '<span class="htc-lock">OWNED</span>' : `<button type="button" class="btn-accent-inline slim" data-bm-extra="${e(it.id)}"${it.can ? '' : ' disabled'}>${e(it.btn)}</button>`}</div>
+          </div>`).join('');
+        })()}
+      </div>
+    </div>
   `;
   body.querySelectorAll('[data-open-tier]').forEach(b => {
     b.onclick = () => { st.activeTier = Number(b.dataset.openTier); st.tab = 'console'; st.session = null; renderHackWindow(); };
@@ -527,6 +614,26 @@ function renderBlackMarketBody(body) {
         if (typeof toast === 'function') toast(`${CONSOLE_META[t].name} unlocked!`, 'success');
       } catch (err) {
         if (typeof toast === 'function') toast(err.message || 'Could not unlock console.', 'error');
+        b.disabled = false;
+      }
+    };
+  });
+  const BM_EXTRA = { wantedRemoval: ['Wanted Removal', 50000], darkestShades: ['Darkest Shades', 200000], identityErasing: ['Identity Erasing', 1000000] };
+  body.querySelectorAll('[data-bm-extra]').forEach(b => {
+    b.onclick = async () => {
+      const item = b.dataset.bmExtra;
+      const meta = BM_EXTRA[item] || [item, 0];
+      b.disabled = true;
+      try {
+        const res = await hackPayCall('bm_buy', { item }, { title: `Black Market: ${meta[0]}`, amount: meta[1] });
+        applyHackState(res);
+        if (item === 'wantedRemoval') { if (typeof eggFind === 'function') eggFind('wantedremoval'); }
+        if (item === 'darkestShades') { if (typeof eggFind === 'function') eggFind('darkest'); }
+        if (item === 'identityErasing') { if (typeof eggFind === 'function') eggFind('identity'); }
+        if (typeof toast === 'function') toast(`${meta[0]} acquired!`, 'success');
+        renderHackWindow();
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Purchase failed.', 'error');
         b.disabled = false;
       }
     };
@@ -829,6 +936,14 @@ function renderLaunderBody(body) {
       <button type="button" class="btn-secondary slim" id="hc-add-split">+ Add Account (max 5)</button>
       <button type="button" class="btn-accent-inline slim" id="hc-cashout-btn"${!(d.hotOrbs > 0) || cdMs > 0 ? ' disabled' : ''}>Launder &amp; Transfer</button>
     </div>
+    <div class="hc-heat-tools">
+      <div class="hc-lbl">FBI HEAT REDUCTION PRODUCTS</div>
+      <div class="hc-splits-btns">
+        <button type="button" class="btn-secondary slim" id="hc-buy-wanted"${(Number(d.wanted?.stars) || 0) < 1 ? ' disabled' : ''}>Wanted Removal — −1 ★ (50,000 Orbs)</button>
+        <button type="button" class="btn-secondary slim" id="hc-buy-identity"${d.bm?.identityErasing ? ' disabled' : ''}>${d.bm?.identityErasing ? 'Identity Erased' : 'Identity Erasing (1,000,000 Orbs)'}</button>
+      </div>
+      ${(Number(d.bm?.wantedRemovalStacks) || 0) > 0 ? `<div class="hcs-sub">Wanted Removal stacks active: <b>${Math.min(5, Number(d.bm.wantedRemovalStacks))}</b> (extra −5% heat each while active)</div>` : ''}
+    </div>
   `;
   const splits = [{ to: typeof myUid !== 'undefined' ? myUid : '', amount: d.hotOrbs || 0 }];
   const drawSplits = () => {
@@ -872,6 +987,36 @@ function renderLaunderBody(body) {
       renderHackWindow();
     }
   };
+  if ($('hc-buy-wanted')) {
+    $('hc-buy-wanted').onclick = async () => {
+      $('hc-buy-wanted').disabled = true;
+      try {
+        const res = await hackPayCall('bm_buy', { item: 'wantedRemoval' }, { title: 'Black Market: Wanted Removal', amount: 50000 });
+        applyHackState(res);
+        if (typeof eggFind === 'function') eggFind('wantedremoval');
+        if (typeof toast === 'function') toast('Wanted star removed!', 'success');
+        renderHackWindow();
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Purchase failed.', 'error');
+        const b = $('hc-buy-wanted'); if (b) b.disabled = false;
+      }
+    };
+  }
+  if ($('hc-buy-identity')) {
+    $('hc-buy-identity').onclick = async () => {
+      $('hc-buy-identity').disabled = true;
+      try {
+        const res = await hackPayCall('bm_buy', { item: 'identityErasing' }, { title: 'Black Market: Identity Erasing', amount: 1000000 });
+        applyHackState(res);
+        if (typeof eggFind === 'function') eggFind('identity');
+        if (typeof toast === 'function') toast('Identity erased — wanted stars cleared!', 'success');
+        renderHackWindow();
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Purchase failed.', 'error');
+        const b = $('hc-buy-identity'); if (b) b.disabled = false;
+      }
+    };
+  }
 }
 
 // ---------- PROFILE VISIBILITY SETTINGS (#pane-privacy + Console) ----------
@@ -984,6 +1129,42 @@ window.renderBankSecurityTab = function (body) {
           </div>`;
         }).join('')}
       </div>
+
+      <div class="bank-sec-title">Freezers &amp; Flashbang <small style="font-weight:400;opacity:.7">· Credit Score: <b>${Number(d.creditScore ?? 750)}</b>/1000</small></div>
+      <div class="bsec-grid">
+        <div class="bsec-card${d.security?.frostFreezer ? ' is-owned' : ''}">
+          <div class="bsec-c-head"><span class="bsec-c-name">Absolute Zero Transactions Freezer</span><span class="bsec-c-tag">150,000 Orbs</span></div>
+          <div class="bsec-c-desc">Permanent: freeze any of your cards for a custom 30s–365d duration or permanently. Basic Freezer only freezes 30s with a 30s cooldown.</div>
+          <div class="bsec-c-foot">
+            <span class="bsec-c-stat">${d.security?.frostFreezer ? 'Owned (custom durations unlocked)' : 'Not owned (30s basic only)'}</span>
+            <button type="button" class="btn-accent-inline slim" data-buy-sec="frostFreezer"${d.security?.frostFreezer ? ' disabled' : ''}>${d.security?.frostFreezer ? 'Owned' : 'Buy (150,000)'}</button>
+          </div>
+        </div>
+        <div class="bsec-card${d.security?.flashbang ? ' is-owned' : ''}">
+          <div class="bsec-c-head"><span class="bsec-c-name">Flashbang Trigger</span><span class="bsec-c-tag">80,000 Orbs</span></div>
+          <div class="bsec-c-desc">Permanent: if a hacker tries to drain one of your cards, the world whites out for 5 minutes and they get caught in the blast.</div>
+          <div class="bsec-c-foot">
+            <span class="bsec-c-stat">${d.security?.flashbang ? 'Armed' : 'Not armed'}</span>
+            <button type="button" class="btn-accent-inline slim" data-buy-sec="flashbang"${d.security?.flashbang ? ' disabled' : ''}>${d.security?.flashbang ? 'Armed' : 'Buy (80,000)'}</button>
+          </div>
+        </div>
+      </div>
+      <div class="bsec-freeze-box">
+        <div class="bank-sec-title" style="margin-top:10px">Freeze Cards</div>
+        <div class="bsec-freeze-cards">
+          ${(() => {
+            const cards = (typeof window.bankGetCards === 'function' ? window.bankGetCards() : []).filter(c => c && c.id && !c.isMain);
+            if (!cards.length) return '<div class="bank-empty">No non-main cards to freeze.</div>';
+            return cards.map(c => `<label class="bsec-freeze-card"><input type="checkbox" data-freeze-card="${e(c.id)}"> ${e(c.brandName || 'Card')} •••• ${e(String(c.last4 || c.number || '').slice(-4))}${Number(c.frozenUntil) > Date.now() ? ` <b>(frozen ${fmtLeft(Number(c.frozenUntil) - Date.now())})</b>` : ''}</label>`).join('');
+          })()}
+        </div>
+        <div class="bsec-freeze-row">
+          <label class="bsec-freeze-card"><input type="checkbox" id="bsec-freeze-all"> All cards</label>
+          ${d.security?.frostFreezer ? `<input type="number" id="bsec-freeze-secs" class="fld-input" min="30" max="31536000" value="60" style="width:110px" title="Seconds"> <span>sec</span>
+          <label class="bsec-freeze-card"><input type="checkbox" id="bsec-freeze-forever"> Forever</label>` : `<span class="bsec-c-stat">Basic Freezer: 30s freeze</span>`}
+          <button type="button" class="btn-accent-inline slim" id="bsec-freeze-go">Freeze</button>
+        </div>
+      </div>
     </div>
   `;
 
@@ -1037,6 +1218,46 @@ window.renderBankSecurityTab = function (body) {
       }
     };
   });
+  const SEC_META = { frostFreezer: ['Absolute Zero Transactions Freezer', 150000], flashbang: ['Flashbang Trigger', 80000] };
+  body.querySelectorAll('[data-buy-sec]').forEach(btn => {
+    btn.onclick = async () => {
+      const item = btn.dataset.buySec;
+      const meta = SEC_META[item] || [item, 0];
+      btn.disabled = true;
+      try {
+        const res = await hackPayCall('security_buy', { item }, { title: `Security: ${meta[0]}`, amount: meta[1] });
+        applyHackState(res);
+        if (item === 'flashbang' && typeof eggFind === 'function') eggFind('flashbang');
+        window.renderBankSecurityTab(body);
+        if (typeof toast === 'function') toast(`${meta[0]} acquired!`, 'success');
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Purchase failed.', 'error');
+        btn.disabled = false;
+      }
+    };
+  });
+  if ($('bsec-freeze-go')) {
+    $('bsec-freeze-go').onclick = async () => {
+      const all = $('bsec-freeze-all')?.checked;
+      const ids = [];
+      body.querySelectorAll('[data-freeze-card]').forEach(c => { if (c.checked) ids.push(c.dataset.freezeCard); });
+      if (!all && !ids.length) { if (typeof toast === 'function') toast('Select at least one card to freeze.', 'error'); return; }
+      const forever = !!$('bsec-freeze-forever')?.checked;
+      const seconds = forever ? 0 : Math.max(30, Math.floor(Number($('bsec-freeze-secs')?.value) || 30));
+      $('bsec-freeze-go').disabled = true;
+      try {
+        const res = await hackCall('security_freeze', { mode: all ? 'all' : undefined, cardIds: ids, seconds, forever });
+        applyHackState(res);
+        if (typeof eggFind === 'function') eggFind('freezer');
+        if (typeof window.bankRefresh === 'function') window.bankRefresh();
+        window.renderBankSecurityTab(body);
+        if (typeof toast === 'function') toast(`Froze ${res.frozen} card(s)!`, 'success');
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Freeze failed.', 'error');
+        const go = $('bsec-freeze-go'); if (go) go.disabled = false;
+      }
+    };
+  }
 };
 
 window.hackReplaceCard = async function (cardId) {
@@ -1117,6 +1338,7 @@ window.hackDecorateProfileModal = function (username, info) {
   wrap.innerHTML = `
     ${w ? `<div class="pfbi-row">
       <div class="pfbi-badge">${FBI_ICON_SVG}<span>WANTED: ${'★'.repeat(w.stars)}${'☆'.repeat(5 - w.stars)} (${fmt(w.bounty)} Orbs bounty)</span></div>
+      ${viewerAdminPlus() ? `<button type="button" class="btn-secondary slim" id="pfbi-reset-stars-btn">Reset Stars</button>` : ''}
       ${info.canSnitch ? `<button type="button" class="btn-danger slim" id="pfbi-snitch-btn">Rat Out to FBI</button>` : ''}
     </div>` : ''}
     ${snitchOnly ? `<div class="pfbi-row">
@@ -1151,16 +1373,36 @@ window.hackDecorateProfileModal = function (username, info) {
   if ($('pfbi-bail-btn')) {
     $('pfbi-bail-btn').onclick = () => payBailFlow(username, j.bailCost);
   }
+  if ($('pfbi-reset-stars-btn')) {
+    $('pfbi-reset-stars-btn').onclick = async () => {
+      const btn = $('pfbi-reset-stars-btn');
+      btn.disabled = true;
+      try {
+        const res = await hackCall('reset_stars', { target: username });
+        if (typeof toast === 'function') toast('Wanted stars reset to 0.', 'success');
+        if (username === (typeof myUid !== 'undefined' ? myUid : '')) {
+          if (typeof window.hackApplyState === 'function') window.hackApplyState(res);
+        } else {
+          await refreshHackStatus();
+        }
+        if (typeof openProfileModal === 'function') openProfileModal(username);
+      } catch (err) {
+        if (typeof toast === 'function') toast(err.message || 'Could not reset stars.', 'error');
+        btn.disabled = false;
+      }
+    };
+  }
 };
 
 // ---------- STATE SYNC ----------
 function applyHackState(res) {
   if (!res || typeof res !== 'object') return;
   if (!st.data) st.data = {};
-  const keys = ['tiers', 'discovered', 'staffImmune', 'untraceableLocked', 'settings', 'caps', 'hotOrbs', 'hotAt', 'hotHeat', 'transferCdLeftMs', 'court', 'jail', 'wanted', 'profileVis', 'protections', 'hackAlerts'];
+  const keys = ['tiers', 'discovered', 'staffImmune', 'untraceableLocked', 'settings', 'caps', 'hotOrbs', 'hotAt', 'hotHeat', 'transferCdLeftMs', 'court', 'jail', 'wanted', 'profileVis', 'protections', 'hackAlerts', 'creditScore', 'delivery', 'security', 'bm', 'jailShop', 'holiday', 'jailShopUnlocks', 'flashbangUntil'];
   keys.forEach(k => { if (res[k] !== undefined) st.data[k] = res[k]; });
   window.hackDiscoveredBlackMarket = !!(st.data.discovered || (st.data.tiers && st.data.tiers.length));
   syncJailUiState();
+  syncFlashbangUi();
 }
 
 async function refreshHackStatus(opts = {}) {
@@ -1178,6 +1420,159 @@ async function refreshHackStatus(opts = {}) {
 }
 window.refreshHackStatus = refreshHackStatus;
 window.hackState = () => st.data;
+window.hackCall = hackCall;
+window.hackPayCall = hackPayCall;
+window.hackApplyState = applyHackState;
+window.hackRenderWindow = renderHackWindow;
+window.hackRenderJailShop = openJailShop;
+
+// ---------- JAIL /shop (secret grey market) ----------
+const JAIL_SHOP_LIST = [
+  ['metalSpoon', 'Metal Spoon', 10000, 'equip', '+1 click power on the barred window.'],
+  ['strengthShot', 'Strength Shot', 50000, 'use', 'Click power x1.5 for 30s (stacks up to x7.5).'],
+  ['crowbar', 'Crowbar', 125000, 'equip', '+3 click power on the barred window.'],
+  ['laserCutter', 'Laser Cutter', 300000, 'equip', 'Hold to cut at 10 cps; 5s straight triggers x5 Overdrive.'],
+  ['c4', 'C4', 625000, 'use', 'Instantly blows the barred window open.'],
+  ['bailTicket', 'Bail Ticket', 1000000, 'passive', 'Free automatic bail whenever you are eligible for bail.'],
+  ['shopCodes', 'Shop and Codes Access', 5000000, 'passive', 'Use the Shop (unequip white theme, music, profile decorating) and Codes while in jail.'],
+  ['gamesFriends', 'Games and Friends Access', 5000000, 'passive', 'Open Games and Friends while in jail (no Orb earning from Games).'],
+  ['chatterbox', 'Chatterbox Pass Unlimited', 7500000, 'passive', 'Unlimited jail DM texts and server chat access.'],
+  ['smoothCriminal', 'Smooth Criminal', 10000000, 'passive', 'The barred window is always open for you to escape.'],
+  ['cleanTicket', 'Clean Ticket', 25000000, 'passive', 'Free bail no matter the crime; 10% chance to lose the ticket each use.'],
+];
+function jailShopModalHtml() {
+  const d = st.data || {};
+  const js = d.jailShop || {};
+  const owned = js.owned || {};
+  const ticks = js.equipped === 'spoon' || js.equipped === 'crowbar' || js.equipped === 'laser' ? js.equipped : '';
+  return `${JAIL_SHOP_LIST.map(([id, name, cost, kind, desc]) => {
+    const isOwned = !!owned[id] || (id === 'strengthShot' ? js.strengthShots > 0 : id === 'c4' ? js.c4 > 0 : id === 'cleanTicket' ? !!js.cleanTicket : false);
+    const canUse = (id === 'strengthShot' && js.strengthShots > 0) || (id === 'c4' && js.c4 > 0);
+    const equipKey = id === 'metalSpoon' ? 'spoon' : id === 'crowbar' ? 'crowbar' : id === 'laserCutter' ? 'laser' : '';
+    let btn = '';
+    if (kind === 'equip' && owned[id]) {
+      btn = equipKey === ticks
+        ? `<button type="button" class="btn-secondary slim" data-jshop-unequip="1">Unequip</button>`
+        : `<button type="button" class="btn-accent-inline slim" data-jshop-equip="${id}">Equip</button>`;
+    } else if (canUse) {
+      btn = `<button type="button" class="btn-accent-inline slim" data-jshop-use="${id}">Use</button>`;
+    } else if (!isOwned || kind === 'use') {
+      btn = `<button type="button" class="btn-accent-inline slim" data-jshop-buy="${id}">Buy (${fmt(cost)})</button>`;
+    } else {
+      btn = '<span class="htc-lock">OWNED</span>';
+    }
+    return `<div class="bm-card">
+      <div class="bm-tier-row"><span class="bm-tier-badge">${e(name)}</span><span class="bm-cost">${fmt(cost)} Orbs</span></div>
+      <div class="bm-name">${e(name)}</div>
+      <div class="bm-sub">${e(desc)}</div>
+      ${id === 'strengthShot' && js.strengthStacks > 0 ? `<div class="bm-sub">Stacks: ${js.strengthStacks}${Number(js.strengthUntil) > Date.now() ? ` (${fmtLeft(Number(js.strengthUntil) - Date.now())} left)` : ''}</div>` : ''}
+      <div class="bm-act">${btn}</div>
+    </div>`;
+  }).join('')}`;
+}
+function openJailShop() {
+  let ov = $('jail-shop-overlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'jail-shop-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.72);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', ev => { if (ev.target === ov) ov.remove(); });
+  }
+  const draw = () => {
+    const cur = ov;
+    if (!cur) return;
+    cur.innerHTML = `<div style="background:#fff;color:#0f172a;border-radius:14px;max-width:760px;width:100%;max-height:86vh;overflow:auto;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.45);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+        <div><div style="font-weight:800;font-size:18px;">Jail Shop</div><div style="font-size:12px;opacity:.7">Your secret hookup behind bars. Orbs only.</div></div>
+        <button type="button" id="jail-shop-close" class="btn-secondary slim">✕</button>
+      </div>
+      <div class="bm-grid">${jailShopModalHtml()}</div>
+    </div>`;
+    $('jail-shop-close').onclick = () => cur.remove();
+    cur.querySelectorAll('[data-jshop-buy]').forEach(b => {
+      b.onclick = async () => {
+        const id = b.dataset.jshopBuy;
+        const meta = JAIL_SHOP_LIST.find(x => x[0] === id);
+        b.disabled = true;
+        try {
+          const res = await hackPayCall('jail_shop_buy', { item: id }, { title: `Jail Shop: ${meta[1]}`, amount: meta[2] });
+          applyHackState(res);
+          if (res.egg && typeof eggFind === 'function') eggFind(res.egg);
+          if (typeof toast === 'function') toast(`${meta[1]} purchased!`, 'success');
+          draw();
+        } catch (err) {
+          if (typeof toast === 'function') toast(err.message || 'Purchase failed.', 'error');
+          b.disabled = false;
+        }
+      };
+    });
+    cur.querySelectorAll('[data-jshop-equip]').forEach(b => {
+      b.onclick = async () => {
+        const id = b.dataset.jshopEquip;
+        b.disabled = true;
+        try {
+          const res = await hackCall('jail_shop_equip', { item: id });
+          applyHackState(res);
+          if (typeof toast === 'function') toast('Equipped!', 'success');
+          if ($('jail-window-box')) renderJailWindowInChat();
+          draw();
+        } catch (err) {
+          if (typeof toast === 'function') toast(err.message || 'Equip failed.', 'error');
+          b.disabled = false;
+        }
+      };
+    });
+    cur.querySelectorAll('[data-jshop-unequip]').forEach(b => {
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const res = await hackCall('jail_shop_equip', { item: '' });
+          applyHackState(res);
+          if ($('jail-window-box')) renderJailWindowInChat();
+          draw();
+        } catch (err) {
+          if (typeof toast === 'function') toast(err.message || 'Unequip failed.', 'error');
+          b.disabled = false;
+        }
+      };
+    });
+    cur.querySelectorAll('[data-jshop-use]').forEach(b => {
+      b.onclick = async () => {
+        const id = b.dataset.jshopUse;
+        b.disabled = true;
+        try {
+          const res = await hackCall('jail_shop_use', { item: id });
+          applyHackState(res);
+          if (typeof toast === 'function') toast(id === 'c4' ? 'BOOM! The window is blown open — click it to escape!' : 'Strength Shot active!', 'success');
+          if ($('jail-window-box')) renderJailWindowInChat();
+          draw();
+        } catch (err) {
+          if (typeof toast === 'function') toast(err.message || 'Use failed.', 'error');
+          b.disabled = false;
+        }
+      };
+    });
+  };
+  draw();
+}
+
+// "/shop" typed in any text box while jailed opens the Jail Shop instead of sending a message.
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter' || ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (!window.isJailedClient()) return;
+  const t = ev.target;
+  if (!t) return;
+  let val = '';
+  if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') val = t.value || '';
+  else if (t.isContentEditable) val = t.textContent || '';
+  else return;
+  if (val.trim().toLowerCase() !== '/shop') return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  if (t.isContentEditable) t.textContent = ''; else t.value = '';
+  openJailShop();
+}, true);
 
 window.hackInitForUser = function () {
   if (st.pollTimer) clearInterval(st.pollTimer);

@@ -1241,6 +1241,7 @@ window.bankProfileChanged = bankProfileChanged;
 window.bankRefresh = function bankRefresh() { if (state.loaded && !state.loading && myUid) loadBankSummary(true); };
 window.bankBrandsSync = syncBrandsFromList;
 window.bankGetBrands = () => Object.values(state.brandsMap);
+window.bankGetCards = () => (Array.isArray(state.cards) ? state.cards : []);
 window.bankCardVisualHTML = cardVisualHTML;
 window.bankFmtGubby = fmtGubby;
 window.bankFmtGubbyUsd = fmtGubbyUsd;

@@ -1,0 +1,13 @@
+Classic chess pieces — the Cburnett set
+=======================================
+
+Artist: Colin M.L. Burnett
+Source: https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces
+Also distributed in Lichess: https://github.com/lichess-org/lila/tree/master/public/piece/cburnett
+
+License: Creative Commons Attribution-ShareAlike 3.0 Unported
+https://creativecommons.org/licenses/by-sa/3.0/
+
+The twelve SVG files in this folder are unchanged copies of the set.
+The Frixion Chess window shows the attribution in the menu and beside
+the board.

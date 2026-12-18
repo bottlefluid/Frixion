@@ -185,6 +185,34 @@ const GIF_API_KEY = 'TAGiarX1tDFDJvipS3zo71rD97RUMgnAm0iKBjLVVfJdds2DaeGxJEkcCu6
 // that's what lets the browser upload directly without a backend or secret key). This is what makes image uploads/paste work.
 const CLOUDINARY_CLOUD_NAME = 'a97nqv9w';
 const CLOUDINARY_UPLOAD_PRESET = 'frixion';
+// Pictures sent in chat look like they live on Frixion's own attachment host. The host quietly fetches them from
+// the same Cloudinary account, so copying an image address or opening it in a new tab shows
+// frx-attachments.pages.dev/attachments/<id> instead of a long cloudinary.com link. If that host cannot load a
+// picture, the image swaps itself back to Cloudinary (see the error listener below).
+const ATTACHMENT_ORIGIN = 'https://frx-attachments.pages.dev';
+const ATTACHMENT_PATH = '/attachments/';
+function frixionAttachmentUrl(u) {
+  if (typeof u !== 'string') return u;
+  const s = u.trim();
+  if (!s || s.startsWith(ATTACHMENT_ORIGIN + '/')) return s;
+  let url;
+  try { url = new URL(s); } catch (e) { return s; }
+  if (url.hostname !== 'res.cloudinary.com') return s;
+  const prefix = '/' + CLOUDINARY_CLOUD_NAME + '/';
+  if (!url.pathname.startsWith(prefix)) return s;
+  const match = /^(image|video|raw)\/upload\/(?:v\d+\/)?(.+)$/.exec(url.pathname.slice(prefix.length));
+  if (!match) return s;
+  const id = match[2];
+  if (!id || id.includes('..') || id.includes('//') || !/^[A-Za-z0-9._\/-]+$/.test(id)) return s;
+  return ATTACHMENT_ORIGIN + ATTACHMENT_PATH + id.split('/').map(encodeURIComponent).join('/');
+}
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG' || !img.dataset || !img.dataset.cdnSrc) return;
+  const cdn = img.dataset.cdnSrc;
+  delete img.dataset.cdnSrc;
+  if (cdn && img.getAttribute('src') !== cdn) img.src = cdn;
+}, true);
 
 // Shown in place of the color-and-initial avatar for anyone who hasn't uploaded a custom profile picture.
 const DEFAULT_AVATAR_URL = 'data:image/png;base64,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';
@@ -1204,6 +1232,25 @@ const SHOP_THEMES = [
   { id: 'nebula', name: 'Cosmic Nebula', desc: 'Starlit indigo, with drifting cyan and violet nebula clouds glowing behind your chats.', price: 1400, bg: ['#010c1c', '#072448', '#46187a'], accent: '#2ce6ff', accent2: '#c084fc', anim: 'nebula', featured: true },
   { id: 'crimsonrift', name: 'Crimson Rift', desc: 'Pitch crimson, with a glowing scarlet dimensional vortex turning in the corner.', price: 1600, bg: ['#0d0006', '#280314', '#a30c34'], accent: '#ff2957', accent2: '#ff7a96', anim: 'crimsonrift', featured: true },
 ];
+// Fonts (v4.85): bought once in the Shop's Fonts tab and applied to the whole app for the person who buys it.
+// The family stacks live in style.css as .fx-font-<id> classes (plus the web fonts they load).
+const SHOP_FONTS = [
+  { id: 'bangers', name: 'Bangers', desc: 'Loud comic-book capitals for every label in Frixion.', price: 5000 },
+  { id: 'comicneue', name: 'Comic Neue', desc: 'A friendly, easy-to-read handwriting look.', price: 5000 },
+  { id: 'caveat', name: 'Caveat', desc: 'Notes-in-the-margin handwriting, pleasantly quick.', price: 6000 },
+  { id: 'lobster', name: 'Lobster', desc: 'Bold retro script with a lot of personality.', price: 8000 },
+  { id: 'pacifico', name: 'Pacifico', desc: 'Round, surfy script that makes chats feel sunny.', price: 8000 },
+  { id: 'permanentmarker', name: 'Permanent Marker', desc: 'Thick marker strokes, like a labelled cardboard box.', price: 8000 },
+  { id: 'fredoka', name: 'Fredoka', desc: 'Soft rounded letters with a playful weight.', price: 10000 },
+  { id: 'orbitron', name: 'Orbitron', desc: 'Sleek sci-fi lettering with a techy edge.', price: 12000 },
+  { id: 'cinzel', name: 'Cinzel', desc: 'Carved Roman capitals, dramatic and classical.', price: 12000 },
+  { id: 'spacegrotesk', name: 'Space Grotesk', desc: 'A modern spacey grotesque that still reads cleanly.', price: 12000 },
+  { id: 'rubik', name: 'Rubik', desc: 'Soft-cornered geometric font with a warm feel.', price: 12000 },
+  { id: 'pressstart2p', name: 'Press Start 2P', desc: 'Arcade pixel lettering. Big and unmistakable.', price: 15000 },
+  { id: 'silkscreen', name: 'Silkscreen', desc: 'Crisp tiny pixel font, straight off an old console.', price: 18000 },
+  { id: 'zalgo', name: 'Zalgo', desc: 'A glitchy, unsettling typeface from the void.', price: 1000000 },
+  { id: 'wingdings', name: 'Wingdings', desc: 'Every letter turns into a symbol. Extremely hard to read.', price: 2500000 },
+];
 let customThemes = [];
 let customThemesLoaded = false;
 function shopThemeById(id) { return SHOP_THEMES.find(t => t.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.themes.get(id)) || customThemes.find(t => t.id === id) || null; }
@@ -1268,7 +1315,7 @@ function dimHexTo(hex, maxY) {
 // preference is active — Shop themes are a separate, independent layer,
 // so switching back to "no theme" here just falls back to that untouched.
 function applyShopTheme(themeId) {
-  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) themeId = null;
+  if (typeof window.isJailedClient === 'function' && window.isJailedClient() && !(typeof window.jailShopOwns === 'function' && window.jailShopOwns('shopCodes'))) themeId = null;
   const body = document.body;
   // These overrides live on <body> itself, not <html> — they used to be
   // on <html>, which seemed right ("inline style beats a class
@@ -1324,6 +1371,16 @@ function applyShopTheme(themeId) {
   body.style.setProperty('--text-link', t.accent2 || t.accent);
   if (t.anim && SHOP_ANIM_CLASSES.includes('shop-anim-' + t.anim)) body.classList.add('shop-anim-' + t.anim);
   if (typeof syncAppIconOnThemeChange === 'function') syncAppIconOnThemeChange();
+}
+
+// Applies a bought Font (v4.85). Each font is a .fx-font-<id> class in style.css that sets the whole body's
+// font-family; nothing is applied for the default look or a font this account doesn't own.
+function applyShopFont(fontId) {
+  const body = document.body;
+  if (!body) return;
+  [...body.classList].filter(c => c.startsWith('fx-font-')).forEach(c => body.classList.remove(c));
+  const f = fontId ? SHOP_FONTS.find(x => x.id === fontId) : null;
+  if (f) body.classList.add('fx-font-' + f.id);
 }
 
 
@@ -1710,6 +1767,7 @@ const SHOP_CATEGORY_DEFS = {
   banners: { label: 'Banners', get catalog() { return [...customBanners, ...GSR.banners]; }, ownedField: 'ownedBanners', equipField: 'equippedBanner' },
   music: { label: 'Music', get catalog() { return allMusicTracks(); }, ownedField: 'ownedMusic', equipField: 'equippedMusic' },
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
+  fonts: { label: 'Fonts', get catalog() { return SHOP_FONTS; }, ownedField: 'ownedFonts', equipField: 'equippedFont' },
 };
 const PREMIUM_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const FRIXION_SUB_PLANS = {
@@ -1766,9 +1824,21 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
-  { v: '4.85', date: '2026-12-14', title: 'Cleaner Switches',
+  { v: '4.85', date: '2026-12-17', title: 'Pinned DMs, Chess, Shop Deliveries & Holiday Events',
     notes: [
       'The old square checkboxes in Profile Visibility, Applications, App Icon, Shop item editing and private threads are now real switches that match the rest of the app.',
+      'Pin any DM or group chat to keep it at the top of your list, just like Discord. Pin as many as you like — pinned chats still reorder by their newest message, and a pin button appears on every row.',
+      'Chess is back in Games! Play Sapphire, the Frixion bot, with an Elo slider from 500 to 1900 to set exactly how strong you want her. Classic pieces, a chess.com-style board with in-square coordinates and player bars, online matches, and a layout that follows your theme and works on phones.',
+      'Music controls: while the Music tab in the Shop is open, press Space to play or pause, Ctrl + Left/Right to skip 15 seconds, Alt + Up/Down to change the volume, and Alt + X/Z to change the playback speed.',
+      'The Default Ping card now has a working Equip button, so you can switch back to it from a custom ping at any time. When you have no pings equipped, the Default Ping is still used automatically.',
+      'While you are in Solitary Confinement, the barred cell window now appears in group chats too, not just DMs.',
+      'FBI heat & wanted stars: changing your display name while you are Wanted drops FBI heat by 10%, one wanted star wears off every hour you are online, and the Black Market sells new tools — Wanted Removal, Darkest Shades and Identity Erasing.',
+      'New Bank Security and Black Market gear: the Basic Transactions Freezer (free) can freeze all or selected card transactions for 30 seconds, the Absolute Zero Transactions Freezer freezes them with no cooldown and any duration, and the Flashbang Trigger forces the white "Purest White" theme on a hacker for 5 minutes while cutting their credit score.',
+      'Shop deliveries: catalog orders are now delivered after a 5-minute drive — track and claim them in the new Delivery tab. You can speed things up with Tip Your Driver, Donate to the Factory, Donate Newer Trucks, Pay Raise!, AI Drivers and Instant Orders.',
+      'Shop Holiday Items & Events: a new seasonal tab with a 24-door Advent calendar (one door per day in December) and rotating Daily and Weekly deals you can claim for free or at a discount, plus More Deals, Better Deals and Quicker Deals upgrades.',
+      'Secret Jail Shop: while jailed, type /shop in any text box to open a hidden shop with Metal Spoon, Strength Shot, Crowbar, Laser Cutter, C4, Bail Ticket, Shop and Codes Access, Games and Friends Access, Chatterbox Pass Unlimited, Smooth Criminal and Clean Ticket.',
+      'Frixion\'s own attachment links: photos and files you send now load from frx-attachments.pages.dev/attachments/… so copying an image address or opening it in a new tab shows a Frixion link instead of a long cloudinary.com one.',
+      'New Fonts tab in the Shop: buy fonts that change the lettering across all of Frixion — from playful scripts and crisp retro pixel fonts to the rare, pricey Zalgo and Wingdings.',
     ],
   },
   { v: '4.84', date: '2026-12-06', title: 'Subscriptions, Frixion Terminal, Music Player Overhaul & Full Card Editing',
@@ -4722,6 +4792,7 @@ function defaultProfileFields(existing) {
     ownedProfileEffects: [], equippedProfileEffect: null,
     ownedProfileFrames: [], equippedProfileFrame: null,
     ownedThemes: [], equippedTheme: null,
+    ownedFonts: [], equippedFont: null,
     ownedMusic: [], equippedMusic: null,
   };
 }
@@ -5880,10 +5951,12 @@ function cleanupAllListeners() {
   if (unsub.blocks) unsub.blocks();
   if (unsub.bookmarks) unsub.bookmarks();
   if (unsub.closedDMs) unsub.closedDMs();
+  if (unsub.pinnedDMs) { unsub.pinnedDMs(); unsub.pinnedDMs = null; }
   if (typeof ssTeardownAll === 'function') ssTeardownAll();
   myBlocks = []; revealedBlocked.clear();
   if (typeof myBookmarks !== 'undefined') myBookmarks = [];
   if (typeof myClosedDMs !== 'undefined') myClosedDMs = {};
+  if (typeof myPinnedDMs !== 'undefined') myPinnedDMs = {};
   stopServerChannelListeners();
   catalogUnsubs.forEach(u => { try { u(); } catch (e) {} });
   catalogUnsubs = [];
@@ -6171,6 +6244,7 @@ function initAppForUser() {
       staffFlagsFromProfile(myProfile);
       applyTheme(myProfile.theme || 'default');
       applyShopTheme(myProfile.equippedTheme);
+      applyShopFont(myProfile.equippedFont);
       ovRenderBindSetting();
       if (banStatus(myProfile).banned || myProfile.terminated) ovClose();
       return;
@@ -6199,6 +6273,7 @@ function initAppForUser() {
     const liveBan = banStatus(myProfile);
     if (liveBan.banned) showBanScreen(liveBan, true);   // banned while signed in
     applyShopTheme(myProfile.equippedTheme);
+    applyShopFont(myProfile.equippedFont);
     syncShakeFromProfile(myProfile);
     syncEpilepsyFromProfile(myProfile);
     syncNoRepeatEggsFromProfile(myProfile);
@@ -6289,6 +6364,7 @@ function initAppForUser() {
   subscribeMentions();
   subscribeReadSync();
   subscribeClosedDMs();
+  subscribePinnedDMs();
   // Defer non-critical background reads & stagger Shop/Emoji catalogs so boot & active chats load without contention
   const bootUid = myUid;
   setTimeout(() => {
@@ -6322,7 +6398,7 @@ function initAppForUser() {
 
 let systemThemeListenerAdded = false;
 function applyTheme(themeKey) {
-  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) themeKey = 'light';
+  if (typeof window.isJailedClient === 'function' && window.isJailedClient() && !(typeof window.jailShopOwns === 'function' && window.jailShopOwns('shopCodes'))) themeKey = 'light';
   const key = THEMES.some(theme => theme.key === themeKey) ? themeKey : 'dark';
   document.body.classList.remove('theme-light', 'theme-ash', 'theme-onyx');
   document.body.dataset.theme = key;
@@ -7865,6 +7941,32 @@ function groupIconHTML(g, size, typing) {
 const convTime = c => timeValue(c.updatedAt) || timeValue((c.lastMessage || {}).createdAt) || timeValue(c.createdAt);
 // Closing DMs like Discord (v4.78, request 94): hidden privately in users/{uid}/meta/closedDMs until a newer message arrives or you open it again.
 let myClosedDMs = {};
+// Pinned DMs (v4.86, replaces request 127): like Discord, a pinned conversation stays at the top of the list, and any
+// number can be pinned. Pinned ones still sort among themselves by their newest message. Kept privately in
+// users/{uid}/meta/pinnedDMs so it follows the account across devices.
+let myPinnedDMs = {};
+function isDMPinned(dmId) { return !!(dmId && myPinnedDMs[dmId]); }
+function subscribePinnedDMs() {
+  if (unsub.pinnedDMs) { unsub.pinnedDMs(); unsub.pinnedDMs = null; }
+  if (!myUid) return;
+  unsub.pinnedDMs = db.collection('users').doc(myUid).collection('meta').doc('pinnedDMs')
+    .onSnapshot(snap => {
+      const d = snap.exists ? snap.data() : null;
+      myPinnedDMs = (d && d.map && typeof d.map === 'object') ? { ...d.map } : {};
+      renderDMRows();
+    }, () => {});
+}
+async function persistPinnedDMs() {
+  if (!myUid) return;
+  try { await db.collection('users').doc(myUid).collection('meta').doc('pinnedDMs').set({ map: myPinnedDMs }); } catch (e) {}
+}
+function togglePinDM(dmId) {
+  if (!myUid || !dmId) return;
+  if (myPinnedDMs[dmId]) delete myPinnedDMs[dmId];
+  else myPinnedDMs[dmId] = Date.now();
+  persistPinnedDMs();
+  renderDMRows();
+}
 function isDMClosed(dm) {
   if (!dm || !dm.id) return false;
   const closedAt = Number(myClosedDMs[dm.id]);
@@ -7919,7 +8021,13 @@ function renderDMRows() {
   const convs = [
     ...(window.__myDMs || []).filter(c => !isDMClosed(c)).map(c => ({ kind: 'dm', c })),
     ...(window.__myGroupDMs || []).map(c => ({ kind: 'gdm', c })),
-  ].sort((a, b) => convTime(b.c) - convTime(a.c));
+  ].sort((a, b) => {
+    // Pinned conversations stay above the rest (v4.86); within each group, newest message first like Discord.
+    const pa = isDMPinned(a.c.id) ? 1 : 0, pb = isDMPinned(b.c.id) ? 1 : 0;
+    if (pa !== pb) return pb - pa;
+    return convTime(b.c) - convTime(a.c);
+  });
+  const pinSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/></svg>';
   convs.forEach(({ kind, c }) => {
     const row = document.createElement('div');
     if (kind === 'dm') {
@@ -7930,23 +8038,27 @@ function renderDMRows() {
       const rk = 'dm:' + dm.id;
       row.dataset.room = rk;
       row.dataset.dmId = dm.id;
-      row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '');
+      row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '') + (isDMPinned(dm.id) ? ' pinned' : '');
       row.innerHTML = nameplateBgHTML(nameplate) +
         avatarHTML(32, p.avatarColor, initials(p.username), computeDisplayStatus(otherUid), p.avatarUrl, p.equippedDecoration, otherUid, p.equippedMask, typersIn('dm', dm).includes(otherUid)) +
         `<div class="dm-copy"><span class="dm-name">${gapUnderscores(esc(displayNameOf(p)))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span><span class="dm-preview">${esc(previewForMessage(dm.lastMessage || conversationPreviewCache.get(`dms:${dm.id}`)))}</span></div>` +
         (typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
         `<span class="dm-time">${esc(shortAgo(timeValue(dm.updatedAt) || timeValue((dm.lastMessage || {}).createdAt)))}</span>` +
+        `<button type="button" class="dm-pin-btn${isDMPinned(dm.id) ? ' on' : ''}" title="${isDMPinned(dm.id) ? 'Unpin DM' : 'Pin DM'}" aria-label="${isDMPinned(dm.id) ? 'Unpin DM' : 'Pin DM'}" aria-pressed="${isDMPinned(dm.id) ? 'true' : 'false'}">${pinSvg}</button>` +
         `<button type="button" class="dm-close-btn" title="Close DM" aria-label="Close DM">&times;</button>`;
       row.querySelector('.dm-close-btn').onclick = (e) => { e.stopPropagation(); closeDM(dm.id); };
+      row.querySelector('.dm-pin-btn').onclick = (e) => { e.stopPropagation(); togglePinDM(dm.id); };
       row.onclick = () => selectDM(dm.id, otherUid);
     } else {
       const g = c;
       const rk = 'gdm:' + g.id;
       row.dataset.room = rk;
-      row.className = 'dm-row' + (currentGroupDMId === g.id ? ' active' : '') + (isConversationUnread(g) ? ' unread' : '');
+      row.className = 'dm-row' + (currentGroupDMId === g.id ? ' active' : '') + (isConversationUnread(g) ? ' unread' : '') + (isDMPinned(g.id) ? ' pinned' : '');
       row.innerHTML = groupIconHTML(g, 32, typersIn('gdm', g).length > 0) + `<div class="dm-copy"><span class="dm-name">${esc(groupDMDisplayName(g))}</span><span class="dm-preview">${esc(previewForMessage(g.lastMessage || conversationPreviewCache.get(`groupDMs:${g.id}`), true))}</span></div>` +
         (typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
-        `<span class="dm-time">${esc(shortAgo(timeValue(g.updatedAt)))}</span>`;
+        `<span class="dm-time">${esc(shortAgo(timeValue(g.updatedAt)))}</span>` +
+        `<button type="button" class="dm-pin-btn${isDMPinned(g.id) ? ' on' : ''}" title="${isDMPinned(g.id) ? 'Unpin group' : 'Pin group'}" aria-label="${isDMPinned(g.id) ? 'Unpin group' : 'Pin group'}" aria-pressed="${isDMPinned(g.id) ? 'true' : 'false'}">${pinSvg}</button>`;
+      row.querySelector('.dm-pin-btn').onclick = (e) => { e.stopPropagation(); togglePinDM(g.id); };
       row.onclick = () => selectGroupDM(g.id);
     }
     wrap.appendChild(row);
@@ -8784,6 +8896,7 @@ $('profile-note-input').addEventListener('blur', async (e) => {
 });
 $('save-profile-btn').onclick = async () => {
   const displayName = $('edit-display-name').value.trim();
+  const prevDisplayName = (myProfile && myProfile.displayName) || '';
   const pronouns = $('edit-pronouns').value.trim();
   const bio = $('edit-bio').value.trim();
   const bannerColor = $('banner-color-swatches').dataset.chosen || myProfile.bannerColor;
@@ -8800,6 +8913,13 @@ $('save-profile-btn').onclick = async () => {
       pronouns, bio, bannerColor, nameGradient,
     });
     toast('Profile updated.');
+    if (typeof window.hackCall === 'function' && displayName !== prevDisplayName) {
+      try {
+        const res = await window.hackCall('name_changed');
+        if (res && typeof window.hackApplyState === 'function') window.hackApplyState(res);
+        if (res && res.applied && typeof toast === 'function') toast('FBI heat dropped 10% from the name change.');
+      } catch (_) {}
+    }
     if (/^egg$/i.test(displayName)) eggFind('displayegg');   // (an easter egg)
     if (gradOn && gradColors.length === NAME_GRAD_MAX) eggFind('rainbowname');   // all 8 colors (v4.66, an easter egg)
   } catch (e) { toast('Could not save profile.', 'error'); }
@@ -12481,7 +12601,11 @@ function attachmentHTML(m, canDelete) {
           ? `<button type="button" class="msg-att-del" data-venion-attidx="${delIdx}" title="Remove from Venion log">${icon('trash')}</button>`
           : `<button type="button" class="msg-att-del" data-attidx="${liveIdx}" title="${m.venionDeleted ? 'Remove from Venion log' : 'Delete this image'}">${icon('trash')}</button>`)
         : '';
-      if (a.type === 'image') return `<div class="msg-att-item${delClass}"><img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" decoding="async">${delBtn}</div>`;
+      if (a.type === 'image') {
+        const shownUrl = frixionAttachmentUrl(url);
+        const fallback = shownUrl !== url ? ` data-cdn-src="${esc(url)}"` : '';
+        return `<div class="msg-att-item${delClass}"><img src="${esc(shownUrl)}"${fallback} alt="${esc(a.name)}" loading="lazy" decoding="async">${delBtn}</div>`;
+      }
       // a voice message (v4.69): a play button, how far along it is, and how long it is
       if (a.voice) return `<div class="msg-att-item is-voice${delClass}"><div class="voice-msg" data-vurl="${esc(url)}" data-vdur="${Number(a.duration) || 0}">
           <button type="button" class="vm-play" aria-label="Play voice message">${VOICE_PLAY_SVG}</button>
@@ -13795,8 +13919,7 @@ async function sendMessage() {
   const input = $('composer-input');
   if ((currentView === 'dm' || currentView === 'groupdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
   if (currentView === 'channel' && typeof window.isJailedClient === 'function' && window.isJailedClient()) {
-    if (typeof window.jailGuardNav === 'function') window.jailGuardNav('chat in Servers');
-    return;
+    if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('chat in Servers')) return;
   }
   const sendChannel = currentView === 'channel' ? currentChannelObj() : null;
   if (sendChannel && currentServerData && !hasChannelPerm(sendChannel, currentServerData, myUid, 'sendMessages')) {
@@ -18623,6 +18746,32 @@ function syncMusicPlayerUI() {
   });
   syncMusicCardsUI();
 }
+// Music shortcuts (v4.86): while the Shop's Music tab is open, Space pauses, Ctrl+←/→ seeks 15s, Alt+↑/↓ changes the
+// volume and Alt+X/Z changes the speed. Typing in a field is never affected.
+(function wireMusicShortcuts() {
+  document.addEventListener('keydown', e => {
+    const nowText = document.getElementById('music-now-text');
+    const shopView = document.getElementById('shop-view');
+    if (!nowText || !shopView || shopView.classList.contains('hidden') || !musicAudio) return;
+    const el = e.target;
+    const tag = (el && el.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) return;
+    if (e.metaKey) return;
+    const seek = s => {
+      if (!musicAudio) return;
+      const d = musicAudio.duration;
+      if (Number.isFinite(d) && d > 0) musicAudio.currentTime = Math.max(0, Math.min(d, musicAudio.currentTime + s));
+      syncMusicPlayerUI();
+    };
+    if (e.code === 'Space' && !e.ctrlKey && !e.altKey) { e.preventDefault(); musicPauseToggle(); }
+    else if (e.ctrlKey && !e.altKey && e.code === 'ArrowRight') { e.preventDefault(); seek(15); }
+    else if (e.ctrlKey && !e.altKey && e.code === 'ArrowLeft') { e.preventDefault(); seek(-15); }
+    else if (e.altKey && !e.ctrlKey && e.code === 'ArrowUp') { e.preventDefault(); setMusicVolume(Math.min(1, musicVolume() + 0.05)); syncMusicPlayerUI(); }
+    else if (e.altKey && !e.ctrlKey && e.code === 'ArrowDown') { e.preventDefault(); setMusicVolume(Math.max(0, musicVolume() - 0.05)); syncMusicPlayerUI(); }
+    else if (e.altKey && !e.ctrlKey && e.code === 'KeyX') { e.preventDefault(); setMusicSpeed(Math.min(maxMusicSpeed(), musicSpeed() + 0.25)); syncMusicPlayerUI(); }
+    else if (e.altKey && !e.ctrlKey && e.code === 'KeyZ') { e.preventDefault(); setMusicSpeed(Math.max(0.25, musicSpeed() - 0.25)); syncMusicPlayerUI(); }
+  });
+})();
 function musicVolume() {
   let v = NaN; try { v = parseFloat(localStorage.getItem('frixion_music_volume')); } catch (e) {}
   return isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.6;
@@ -18880,6 +19029,10 @@ function shopItemPreviewHTML(key, item) {
     const active = myProfile && myProfile.equippedPing === item.id;
     return `<div class="sic-music-preview sic-ping-preview${item.banner ? ' has-banner' : ''}${active ? ' is-playing' : ''}"${item.banner ? ` style="background-image:${esc(cssUrl(item.banner))}${item.bannerPos ? ';background-position:' + esc(item.bannerPos) : ''}"` : ''}><span class="smp-title">${esc(item.name)}</span></div>`;
   }
+  if (key === 'fonts') return `<div class="sic-font-preview fx-font-${esc(item.id)}">
+    <span class="sfp-sample">${esc(item.id === 'wingdings' ? 'Wingdings' : 'Frixion')}</span>
+    <span class="sfp-alphabet">Aa Bb Cc 123</span>
+  </div>`;
   if (key === 'banners') return `<div class="sic-banner-preview">
     <div class="sic-banner-strip${item.animated ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))};"></div>
     <div class="sic-banner-avatar">${avatarHTML(44, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl)}</div>
@@ -18941,15 +19094,37 @@ function wireFreeThemeButtons(wrap) {
     };
   });
 }
+// The Fonts tab's Default card (v4.85): Frixion's own font isn't bought or owned, so it sits apart from the paid fonts.
+function freeFontCardHTML() {
+  const inUse = !myProfile.equippedFont;
+  return `<div class="shop-item-card" data-free-font="default">
+    <div class="sic-preview"><div class="sic-font-preview"><span class="sfp-sample">Frixion</span><span class="sfp-alphabet">Aa Bb Cc 123</span></div></div>
+    <div class="sic-desc">Frixion's classic clean font, always free.</div>
+    <button class="sic-btn ${inUse ? 'is-equipped' : 'is-owned'}"${inUse ? ' disabled' : ''}>${inUse ? 'In Use' : 'Use'}</button>
+  </div>`;
+}
+function wireFreeFontButtons(wrap) {
+  wrap.querySelectorAll('[data-free-font] .sic-btn:not([disabled])').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await db.collection('users').doc(myUid).update({ equippedFont: null });
+        if (myProfile) myProfile.equippedFont = null;
+        applyShopFont(null);
+        toast('Switched back to the default font.');
+        refreshOpenShopPanes();
+      } catch (e) { toast('Could not change the font.', 'error'); }
+    };
+  });
+}
 
 function itemCutscenes(item) { return item.cutscenes || (item.cutscene ? [{ src: item.cutscene, label: 'Cutscene' }] : []); }
-const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping' };
+const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping', fonts: 'Font' };
 function defaultPingCardHTML() {
   const active = !myProfile || !myProfile.equippedPing;
   return `<div class="shop-item-card is-music-card is-ping-card is-default-ping" data-item="__default__" data-cat="pings">
     <div class="sic-preview"><div class="sic-music-preview sic-ping-preview sic-default-ping-bg has-banner${active ? ' is-playing' : ''}"><span class="smp-title">Default Ping</span></div></div>
     <div class="sic-desc">Frixion's classic notification ping sound. Always free.</div>
-    <div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-default-ping="1" aria-label="Test Default Ping">Test</button><button class="sic-btn${active ? ' is-equipped' : ' is-owned'}" data-action="${active ? 'none' : 'default'}"${active ? ' disabled' : ''}>${active ? 'In Use' : 'Use'}</button></div>
+    <div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-default-ping="1" aria-label="Test Default Ping">Test</button><button class="sic-btn${active ? ' is-equipped' : ' is-owned'}" data-action="${active ? 'none' : 'default'}"${active ? ' disabled' : ''}>${active ? 'In Use' : 'Equip'}</button></div>
   </div>`;
 }
 function shopItemCardHTML(key, item, showKind) {
@@ -19014,6 +19189,7 @@ function wireShopCardButtons(wrap) {
         if (act === 'buy') buyShopItem(key, id);
         else if (act === 'equip') equipShopItem(key, id, false);
         else if (act === 'unequip') equipShopItem(key, id, true);
+        else if (act === 'default') equipShopItem('pings', null, true);
         else if (act === 'm_play') musicSync(id);
         else if (act === 'm_toggle') musicPauseToggle();
         else if (act === 'm_stop') musicStop();
@@ -19146,13 +19322,20 @@ async function buyEntireShop() {
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment('Buy Entire Shop', total, pay => orbsCall('buyshop', pay))
       : await orbsCall('buyshop', {});
-    Object.entries(r.added || {}).forEach(([field, ids]) => {
+    const queued = !!(r && r.delivered === false);
+    if (!queued) Object.entries(r.added || {}).forEach(([field, ids]) => {
       myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])];
     });
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
+    if (queued) {
+      const sec = r.delivery && r.delivery.delaySec != null ? Number(r.delivery.delaySec) : 0;
+      toast(`Ordered ${Number(r.count || 0).toLocaleString()} items! They arrive in ${sec ? shopFmtDur(sec * 1000) : 'a little while'}. Claim them in the Delivery tab.`);
+      if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus().then(() => { if (shopActiveTab === 'delivery') renderShopDelivery(); });
+    } else {
+      toast(`Bought ${Number(r.count || 0).toLocaleString()} items across the entire Shop for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '!');
+    }
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
-    checkAllBadges();
+    if (!queued) checkAllBadges();
     refreshOpenShopPanes();
   } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy the entire Shop.', 'error'); }
   finally { shopBuying = false; }
@@ -19312,7 +19495,8 @@ function renderShopCategoryPane(key) {
           </div>
           <label class="mt-vol"><span>Volume</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(musicVolume() * 100)}" aria-label="Music volume"></label>
         </div>
-      </div>` + (list.length
+      </div>
+      <div class="music-keys-hint">Shortcuts: <kbd>Space</kbd> play/pause · <kbd>Ctrl</kbd>+<kbd>←</kbd>/<kbd>→</kbd> seek 15s · <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> volume · <kbd>Alt</kbd>+<kbd>X</kbd>/<kbd>Z</kbd> speed</div>` + (list.length
         ? `<div class="${gridCls}">${list.map(i => shopItemCardHTML(key, i)).join('')}</div>`
         : `<div class="shop-empty-state"><b>${q ? 'No music found' : 'No music yet'}</b><span>${q ? 'Try a different search.' : 'New tracks will show up here.'}</span></div>`);
     wireShopCardButtons(wrap);
@@ -19440,6 +19624,9 @@ function renderShopCategoryPane(key) {
     const free = THEMES.filter(t => !q || t.name.toLowerCase().includes(q));
     if (free.length) html += `<div class="shop-section-label">Free</div><div class="${gridCls}">${free.map(freeThemeCardHTML).join('')}</div>`;
   }
+  if (key === 'fonts' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !q) {
+    html += `<div class="shop-section-label">Default</div><div class="${gridCls}">${freeFontCardHTML()}</div>`;
+  }
 
   if (!shown.length && !hasFree) {
     html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Nothing found' : `Nothing in ${sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will show up here.' : 'New items will show up here.'}</span></div>`;
@@ -19479,6 +19666,7 @@ function renderShopCategoryPane(key) {
   wireShopSectionSwitches(wrap);
   wireShopCardButtons(wrap);
   wireFreeThemeButtons(wrap);
+  wireFreeFontButtons(wrap);
   wireBuyAll(wrap);
 }
 // Buy All (v4.64; capped to 60 per batch in v4.78 for the 4,000+ Shop Rush): buys up to 60 unowned items in one server commit.
@@ -19513,12 +19701,19 @@ async function buyAllShopItems(key, ids) {
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment(`Buy All ${def.label}`, total, pay => orbsCall('buyall', { cat: key, ids, ...pay }))
       : await orbsCall('buyall', { cat: key, ids });
-    myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
+    const queued = !!(r && r.delivered === false);
+    if (!queued) myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
     if (r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '.');
+    if (queued) {
+      const sec = r.delivery && r.delivery.delaySec != null ? Number(r.delivery.delaySec) : 0;
+      toast(`Ordered ${(r.bought || []).length} item${(r.bought || []).length === 1 ? '' : 's'}! ${sec ? 'Arrives in ' + shopFmtDur(sec * 1000) : 'Arriving shortly'}. Claim them in the Delivery tab.`);
+      if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus().then(() => { if (shopActiveTab === 'delivery') renderShopDelivery(); });
+    } else {
+      toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '.');
+    }
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     refreshOpenShopPanes();
-    if (key === 'badges') checkAllBadges();
+    if (key === 'badges' && !queued) checkAllBadges();
   } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy them.', 'error'); }
   finally { shopBuying = false; }
 }
@@ -19534,6 +19729,8 @@ function refreshOpenShopPanes(changedCat) {
   }
   if (shopActiveTab === 'featured') renderShopFeatured();
   else if (SHOP_CATEGORY_DEFS[shopActiveTab]) renderShopCategoryPane(shopActiveTab);
+  else if (shopActiveTab === 'delivery') renderShopDelivery();
+  else if (shopActiveTab === 'holiday') renderShopHoliday();
 }
 
 let shopBuying = false;
@@ -19553,17 +19750,25 @@ async function buyShopItem(key, id) {
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment(`Buy ${item.name}`, Number(item.price) || 0, pay => orbsCall('buy', { cat: key, id, ...pay }))
       : await orbsCall('buy', { cat: key, id });
-    if (showCut) cutsceneActive = true;
+    // v4.87: most orb purchases arrive by delivery van first; the item is only added once claimed in the Delivery tab.
+    const queued = !!(r && r.delivered === false);
+    if (showCut && !queued) cutsceneActive = true;
     // The server adds it to owned*, and this page only hears about it when the profile next comes in, so the Shop
     // would still show the price (v4.64 fix): note ownership here straight away without auto-equipping it.
-    myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), id])];
+    if (!queued) myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), id])];
     if (r && r.orbs != null) myProfile.orbs = r.orbs;
-    toast(`Purchased ${item.name}!` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
+    if (queued) {
+      const sec = r.delivery && r.delivery.delaySec != null ? Number(r.delivery.delaySec) : 0;
+      toast(`Ordered ${item.name}! It arrives in ${sec ? shopFmtDur(sec * 1000) : 'a little while'}. Claim it in the Delivery tab.`);
+      if (typeof window.refreshHackStatus === 'function') window.refreshHackStatus().then(() => { if (shopActiveTab === 'delivery') renderShopDelivery(); });
+    } else {
+      toast(`Purchased ${item.name}!` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
+    }
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
-    if (key === 'badges') checkAllBadges();
+    if (key === 'badges' && !queued) checkAllBadges();
     refreshOpenShopPanes();
-    if (cuts.length && !showCut) toast('Epilepsy mode is on, so the cutscenes were skipped. You can replay them from the Shop.');
-    if (showCut) {
+    if (!queued && cuts.length && !showCut) toast('Epilepsy mode is on, so the cutscenes were skipped. You can replay them from the Shop.');
+    if (showCut && !queued) {
       if (musicAudio) try { musicAudio.pause(); } catch (e) {}
       for (const c of cuts) await playCutscene(c.src);
       cutsceneActive = false;
@@ -19616,6 +19821,10 @@ async function equipShopItem(key, id, unequipFlag = false) {
       myProfile.equippedPing = nextVal;
       syncPingSoundFromProfile(myProfile);
     }
+    if (key === 'fonts' && myProfile) {
+      myProfile.equippedFont = nextVal;
+      applyShopFont(nextVal);
+    }
     toast(nextVal ? 'Equipped.' : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
     refreshOpenShopPanes();
     if (nextVal) shopEquipEggs(key, nextVal);   // (easter eggs)
@@ -19662,6 +19871,7 @@ function openShop() {
   document.querySelector('.shop-tab[data-shop-tab="featured"]').classList.add('on');
   document.querySelectorAll('.shop-pane').forEach(p => p.classList.add('hidden'));
   $('shop-pane-featured').classList.remove('hidden');
+  if ($('shop-section-bar')) $('shop-section-bar').classList.remove('hidden');
   $('shop-search').value = '';
   renderShopFeatured();
 }
@@ -19673,9 +19883,13 @@ function switchShopTab(tabKey, tabEl) {
   document.querySelectorAll('.shop-pane').forEach(p => p.classList.add('hidden'));
   $('shop-pane-' + tabKey).classList.remove('hidden');
   $('shop-browse-menu').classList.add('hidden');
+  const isCatalog = tabKey === 'featured' || !!SHOP_CATEGORY_DEFS[tabKey];
+  if ($('shop-section-bar')) $('shop-section-bar').classList.toggle('hidden', !isCatalog);
   syncShopSectionBar();
   if (tabKey === 'featured') renderShopFeatured();
   else if (SHOP_CATEGORY_DEFS[tabKey]) renderShopCategoryPane(tabKey);
+  else if (tabKey === 'delivery') renderShopDelivery();
+  else if (tabKey === 'holiday') renderShopHoliday();
 }
 document.querySelectorAll('#shop-section-bar [data-shop-section]').forEach(btn => {
   btn.onclick = () => switchShopSection(btn.dataset.shopSection);
@@ -19703,6 +19917,346 @@ function openShopThemes() {
   syncShopSectionBar();
   const tab = document.querySelector('.shop-tab[data-shop-tab="themes"]');
   if (tab) switchShopTab('themes', tab);
+}
+
+// ============================================================
+// SHOP — Delivery & Holiday Items and Events tabs (v4.87)
+// ============================================================
+let shopHackLoading = false;
+let shopLiveTicker = 0;
+const SHOP_DELIVERY_UPGRADE_INFO = {
+  trucks: { name: 'Donate Newer Trucks', cost: 100000, desc: 'Delivery time is 15% shorter.' },
+  raise: { name: 'Pay Raise!', cost: 500000, desc: 'Delivery time is another 25% shorter.' },
+  ai: { name: 'AI Drivers', cost: 1000000, desc: 'Every delivery takes 1 minute. Ignores the other time settings — and tipping an AI driver does not work.' },
+  instant: { name: 'Instant Orders', cost: 15000000, desc: 'Every order arrives instantly.' },
+};
+const SHOP_HOLIDAY_UPGRADE_INFO = {
+  more: { name: 'More Deals', cost: 250000, desc: '+3 daily deals and +3 weekly deals.' },
+  better: { name: 'Better Deals', cost: 500000, desc: 'Every daily and weekly deal is much better.' },
+  quicker: { name: 'Quicker Deals', cost: 750000, desc: 'Daily deals refresh every 30 minutes and weekly deals every 12 hours.' },
+};
+function shopHackState() {
+  try { return typeof window.hackState === 'function' ? window.hackState() : null; } catch (e) { return null; }
+}
+function applyShopHackState(res) {
+  if (res && typeof window.hackApplyState === 'function') window.hackApplyState(res);
+  if (res && Number(res.orbs) > 0 && myProfile && !hasInfiniteOrbs(myProfile) && ['advent', 'daily', 'weekly'].includes(res.kind)) {
+    myProfile.orbs = (Number(myProfile.orbs) || 0) + Number(res.orbs);
+  }
+  if ($('shop-orb-amt') && myProfile) $('shop-orb-amt').textContent = orbsLabel(myProfile);
+}
+function shopDeliveryDelaySec(d) {
+  const up = (d && d.upgrades) || {};
+  if (up.instant) return 0;
+  if (up.ai) return 60;
+  const base = Math.max(60, Math.min(300, Number(d && d.configSec) || 300));
+  let sec = base;
+  if (up.trucks) sec *= 0.85;
+  if (up.raise) sec *= 0.75;
+  return Math.max(30, Math.round(sec));
+}
+function shopFmtDur(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ${sec % 60}s`;
+  const hrs = Math.floor(min / 60);
+  if (hrs < 24) return `${hrs}h ${min % 60}m`;
+  return `${Math.floor(hrs / 24)}d ${hrs % 24}h`;
+}
+function ensureShopLiveTicker() {
+  if (shopLiveTicker) return;
+  shopLiveTicker = setInterval(() => {
+    const shopOpen = $('shop-view') && !$('shop-view').classList.contains('hidden');
+    if (!shopOpen || (shopActiveTab !== 'delivery' && shopActiveTab !== 'holiday')) {
+      clearInterval(shopLiveTicker); shopLiveTicker = 0; return;
+    }
+    const now = Date.now();
+    if (shopActiveTab === 'delivery') {
+      let needRender = false;
+      document.querySelectorAll('#shop-pane-delivery .dlv-left').forEach(el => {
+        const left = (Number(el.dataset.readyAt) || 0) - now;
+        if (left <= 0) { if (el.dataset.ready !== '1') needRender = true; }
+        else el.textContent = shopFmtDur(left);
+      });
+      if (needRender) renderShopDelivery();
+    } else if (shopActiveTab === 'holiday') {
+      let needRender = false;
+      document.querySelectorAll('#shop-pane-holiday .hde-cd').forEach(el => {
+        const left = (Number(el.dataset.until) || 0) - now;
+        if (left <= 0) needRender = true;
+        else el.textContent = shopFmtDur(left);
+      });
+      if (needRender) renderShopHoliday();
+    }
+  }, 1000);
+}
+function shopHackLoadingHTML(title, what) {
+  if (!shopHackLoading && typeof window.refreshHackStatus === 'function') {
+    shopHackLoading = true;
+    window.refreshHackStatus().then(() => {
+      shopHackLoading = false;
+      if (shopActiveTab === 'delivery') renderShopDelivery();
+      if (shopActiveTab === 'holiday') renderShopHoliday();
+    });
+  }
+  return `<div class="shop-section-label">${esc(title)}</div><div class="dlv-empty">Loading your ${esc(what)}…</div>`;
+}
+function renderShopDelivery() {
+  const wrap = $('shop-pane-delivery');
+  if (!wrap) return;
+  const hs = shopHackState();
+  const d = hs && hs.delivery;
+  if (!d) { wrap.innerHTML = shopHackLoadingHTML('Delivery', 'deliveries'); return; }
+  const now = Date.now();
+  const up = d.upgrades || {};
+  const effective = shopDeliveryDelaySec(d);
+  const pending = (Array.isArray(d.pending) ? d.pending.slice() : []).sort((a, b) => (Number(a.readyAt) || 0) - (Number(b.readyAt) || 0));
+  const cfg = Math.max(60, Math.min(300, Number(d.configSec) || 300));
+  const pendingHTML = pending.length ? `<div class="dlv-list">${pending.map(p => {
+    const def = SHOP_CATEGORY_DEFS[p.cat];
+    const item = def && def.catalog && def.catalog.find(i => i.id === p.itemId);
+    const name = (item && item.name) || p.name || p.itemId || 'Item';
+    const readyAt = Number(p.readyAt) || 0;
+    const ready = readyAt <= now;
+    return `<div class="dlv-row">
+      <div class="dlv-row-info">
+        <div class="dlv-row-name">${esc(name)}</div>
+        <div class="dlv-row-sub">${ready ? 'Ready to claim' : `<span class="dlv-left" data-ready-at="${readyAt}" data-ready="0">${shopFmtDur(readyAt - now)}</span> left`}</div>
+      </div>
+      <button type="button" class="dlv-btn${ready ? '' : ' is-wait'}" data-dlv-claim="${esc(p.id)}"${ready ? '' : ' disabled'}>${ready ? 'Claim' : 'On the way'}</button>
+    </div>`;
+  }).join('')}</div>` : `<div class="dlv-empty">Nothing is on the way. Buy something in the Shop and it will show up here.</div>`;
+  const upCards = Object.entries(SHOP_DELIVERY_UPGRADE_INFO).map(([key, info]) => {
+    const owned = !!up[key];
+    return `<div class="dlv-up-card${owned ? ' is-owned' : ''}">
+      <div class="dlv-up-name">${esc(info.name)}</div>
+      <div class="dlv-up-desc">${esc(info.desc)}</div>
+      ${owned ? `<div class="dlv-up-owned">Owned</div>` : `<button type="button" class="dlv-btn" data-dlv-up="${key}">${orbIconSVG(12)} ${fmtOrbs(info.cost)}</button>`}
+    </div>`;
+  }).join('');
+  const donation = Math.max(0, Number(d.factoryDonation) || 0);
+  const pct = Math.min(10, Math.floor(donation / 10000));
+  const capReached = donation >= 100000;
+  const canTip = pending.length > 0 || !!up.ai;
+  wrap.innerHTML = `<div class="dlv-hero">
+      <div>
+        <div class="dlv-hero-title">Your orders arrive by delivery van</div>
+        <div class="dlv-hero-sub">Orb purchases wait for delivery before they are added to your account. Current delivery time: <b>${effective === 0 ? 'Instant' : shopFmtDur(effective * 1000)}</b>.</div>
+      </div>
+      <div class="dlv-badge">${pending.length} on the way</div>
+    </div>
+    ${d.adminCanBypass ? `<label class="dlv-admin"><input type="checkbox" id="dlv-admin-bypass"${d.adminBypass ? ' checked' : ''}> <span>Staff bypass: admins and above skip delivery</span></label>` : ''}
+    <div class="dlv-panel">
+      <div class="dlv-panel-head"><span class="dlv-panel-title">Delivery time</span><b id="dlv-config-val">${cfg}s</b></div>
+      <input type="range" id="dlv-config-sec" class="dlv-range" min="60" max="300" step="10" value="${cfg}"${up.ai || up.instant ? ' disabled' : ''}>
+      <div class="dlv-range-labels"><span>60s</span><span>300s</span></div>
+      ${up.ai || up.instant ? `<div class="dlv-panel-desc">${up.instant ? 'Instant Orders is on, so every delivery is instant.' : 'AI Drivers is on, so every delivery takes 1 minute.'}</div>` : ''}
+    </div>
+    <div class="shop-section-label">On the way (${pending.length})</div>
+    ${pendingHTML}
+    <div class="shop-section-label">Tip Your Driver</div>
+    <div class="dlv-panel">
+      <div class="dlv-panel-desc">Tip any amount of Orbs to speed up your current delivery — up to 10% faster, with the full 10% at 1,000 Orbs or more.</div>
+      <div class="dlv-inline">
+        <input type="number" id="dlv-tip-amt" class="dlv-input" min="1" step="50" placeholder="Orbs" value="500"${canTip ? '' : ' disabled'}>
+        <button type="button" class="dlv-btn" id="dlv-tip-btn"${canTip ? '' : ' disabled'}>Tip Driver</button>
+      </div>
+    </div>
+    <div class="shop-section-label">Donate to the Factory</div>
+    <div class="dlv-panel">
+      <div class="dlv-panel-desc">Every 10,000 Orbs you donate permanently cuts every Shop price by 1%, up to 10%. You have donated <b>${fmtOrbs(donation)} / 100,000</b> Orbs — current Shop price cut: <b>${pct}%</b>.</div>
+      <div class="dlv-progress"><i style="width:${Math.min(100, donation / 1000)}%"></i></div>
+      <div class="dlv-inline">
+        <input type="number" id="dlv-donate-amt" class="dlv-input" min="1" step="1000" placeholder="Orbs" value="10000"${capReached ? ' disabled' : ''}>
+        <button type="button" class="dlv-btn" id="dlv-donate-btn"${capReached ? ' disabled' : ''}>${capReached ? 'Fully Donated' : 'Donate'}</button>
+      </div>
+    </div>
+    <div class="shop-section-label">Delivery Upgrades</div>
+    <div class="dlv-up-grid">${upCards}</div>`;
+
+  const range = $('dlv-config-sec');
+  if (range) {
+    range.oninput = () => { const lbl = $('dlv-config-val'); if (lbl) lbl.textContent = range.value + 's'; };
+    range.onchange = async () => {
+      try {
+        const res = await window.hackCall('delivery_config', { sec: Number(range.value) });
+        applyShopHackState(res);
+        toast(`Delivery time set to ${res.sec || range.value}s.`);
+      } catch (e) { toast(e.message || 'Could not save delivery time.', 'error'); }
+      renderShopDelivery();
+    };
+  }
+  const bypass = $('dlv-admin-bypass');
+  if (bypass) bypass.onchange = async () => {
+    try {
+      const res = await window.hackCall('delivery_bypass', { on: bypass.checked });
+      applyShopHackState(res);
+      toast(res.adminBypass ? 'Delivery bypass turned on.' : 'Delivery bypass turned off.');
+    } catch (e) { toast(e.message || 'Could not change delivery bypass.', 'error'); }
+    renderShopDelivery();
+  };
+  wrap.querySelectorAll('[data-dlv-claim]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.dlvClaim;
+      btn.disabled = true;
+      try {
+        const res = await window.hackCall('delivery_claim', { id });
+        applyShopHackState(res);
+        const dl = res.delivered || {};
+        const def = SHOP_CATEGORY_DEFS[dl.cat];
+        if (def && myProfile) myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), dl.itemId])];
+        const item = def && def.catalog && def.catalog.find(i => i.id === dl.itemId);
+        toast(`Delivered: ${(item && item.name) || dl.name || dl.itemId || 'Item'}!`);
+        renderShopDelivery();
+      } catch (e) { toast(e.message || 'Could not claim delivery.', 'error'); btn.disabled = false; }
+    };
+  });
+  const tipBtn = $('dlv-tip-btn');
+  if (tipBtn) tipBtn.onclick = async () => {
+    const amount = Math.floor(Number($('dlv-tip-amt') && $('dlv-tip-amt').value) || 0);
+    if (amount < 1) { toast('Tip at least 1 Orb.', 'error'); return; }
+    tipBtn.disabled = true;
+    try {
+      await flushEarn();
+      const res = await window.hackPayCall('delivery_tip', { amount }, { title: 'Tip Delivery Driver', amount });
+      applyShopHackState(res);
+      if (res.scammed) toast('Scammed! AI drivers do not take tips.', 'error');
+      else toast(`Tipped ${fmtOrbs(amount)} Orbs — your delivery is ${res.pct || 0}% faster!`);
+      if (res.egg) eggFindOnce(res.egg);
+      renderShopDelivery();
+    } catch (e) { toast(e.message || 'Could not tip the driver.', 'error'); tipBtn.disabled = false; }
+  };
+  const donateBtn = $('dlv-donate-btn');
+  if (donateBtn) donateBtn.onclick = async () => {
+    const amount = Math.floor(Number($('dlv-donate-amt') && $('dlv-donate-amt').value) || 0);
+    if (amount < 1) { toast('Donate at least 1 Orb.', 'error'); return; }
+    donateBtn.disabled = true;
+    try {
+      await flushEarn();
+      const res = await window.hackPayCall('delivery_donate', { amount }, { title: 'Donate to Factory', amount });
+      applyShopHackState(res);
+      toast(`Donated ${fmtOrbs(amount)} Orbs — Shop prices are now ${res.discountPct || 0}% off!` + (res.wasted ? ` (${fmtOrbs(res.wasted)} went past the 100,000 cap.)` : ''));
+      if (res.egg) eggFindOnce(res.egg);
+      renderShopDelivery();
+    } catch (e) { toast(e.message || 'Could not donate.', 'error'); donateBtn.disabled = false; }
+  };
+  wrap.querySelectorAll('[data-dlv-up]').forEach(btn => {
+    btn.onclick = async () => {
+      const key = btn.dataset.dlvUp, info = SHOP_DELIVERY_UPGRADE_INFO[key];
+      if (!info) return;
+      btn.disabled = true;
+      try {
+        await flushEarn();
+        const res = await window.hackPayCall('delivery_upgrade', { key }, { title: `Delivery: ${info.name}`, amount: info.cost });
+        applyShopHackState(res);
+        toast(`${info.name} unlocked!`);
+        renderShopDelivery();
+      } catch (e) { toast(e.message || 'Could not buy that upgrade.', 'error'); btn.disabled = false; }
+    };
+  });
+  ensureShopLiveTicker();
+}
+function renderShopHoliday() {
+  const wrap = $('shop-pane-holiday');
+  if (!wrap) return;
+  const hs = shopHackState();
+  const h = hs && hs.holiday;
+  if (!h || !h.deals) { wrap.innerHTML = shopHackLoadingHTML('Holiday Items & Events', 'holiday deals'); return; }
+  const deals = h.deals, now = Date.now(), up = h.upgrades || {};
+  const claimedAdvent = h.advent || {};
+  const today = new Date(now).getUTCDate();
+  const doors = [];
+  for (let day = 1; day <= 24; day++) {
+    const key = `${deals.adventYear}-${day}`;
+    const claimed = !!claimedAdvent[key];
+    const openDay = deals.adventOpen && day <= today;
+    const reward = day === 24 ? 25000 : 1000 + day * 250;
+    doors.push(`<button type="button" class="hde-door${claimed ? ' is-claimed' : openDay ? ' is-open' : ''}" data-hde-advent="${day}"${(!openDay || claimed) ? ' disabled' : ''}>
+      <span class="hde-door-num">${day}</span>
+      <span class="hde-door-rw">${claimed ? 'Claimed' : openDay ? `+${fmtOrbs(reward)}` : 'Locked'}</span>
+    </button>`);
+  }
+  const dealCard = (kind, deal) => {
+    const usedMap = kind === 'daily' ? (h.dailyUsed || {}) : (h.weeklyUsed || {});
+    const cd = kind === 'daily' ? deals.dailyCooldownMs : deals.weeklyCooldownMs;
+    const last = Number(usedMap[deal.id]) || 0;
+    const left = last ? cd - (now - last) : 0;
+    const onCd = left > 0;
+    return `<div class="hde-deal${deal.kind === 'discount' ? ' is-discount' : ''}">
+      <div class="hde-deal-tag">${kind === 'daily' ? 'Daily Deal' : 'Weekly Deal'}</div>
+      <div class="hde-deal-label">${esc(deal.label)}</div>
+      ${onCd
+        ? `<div class="hde-deal-cd"><span class="hde-cd" data-until="${last + cd}">${shopFmtDur(left)}</span> until ready</div>`
+        : `<button type="button" class="dlv-btn" data-hde-claim="${kind}" data-hde-id="${esc(deal.id)}">Claim</button>`}
+    </div>`;
+  };
+  const upCards = Object.entries(SHOP_HOLIDAY_UPGRADE_INFO).map(([key, info]) => {
+    const owned = !!up[key];
+    return `<div class="dlv-up-card${owned ? ' is-owned' : ''}">
+      <div class="dlv-up-name">${esc(info.name)}</div>
+      <div class="dlv-up-desc">${esc(info.desc)}</div>
+      ${owned ? `<div class="dlv-up-owned">Owned</div>` : `<button type="button" class="dlv-btn" data-hde-up="${key}">${orbIconSVG(12)} ${fmtOrbs(info.cost)}</button>`}
+    </div>`;
+  }).join('');
+  const tokens = Array.isArray(deals.discountTokens) ? deals.discountTokens : [];
+  wrap.innerHTML = `<div class="hde-hero">
+      <div class="hde-hero-title">Winter Shop</div>
+      <div class="hde-hero-sub">Seasonal deals, fresh every day and every week. Claim them here and the rewards land straight in your account.</div>
+    </div>
+    ${tokens.length ? `<div class="hde-note">You have ${tokens.length} Shop discount${tokens.length === 1 ? '' : 's'} ready — the biggest one comes off automatically at your next Shop purchase.</div>` : ''}
+    <div class="shop-section-label">Advent Calendar${deals.adventOpen ? ` — Day ${today}` : ''}</div>
+    ${deals.adventOpen ? `<div class="hde-doors">${doors.join('')}</div>` : `<div class="dlv-empty">The Advent Calendar opens every December, with a new door to open each day from the 1st to the 24th.</div>`}
+    <div class="shop-section-label">Daily Deals</div>
+    <div class="hde-deal-grid">${deals.daily.map(x => dealCard('daily', x)).join('')}</div>
+    <div class="shop-section-label">Weekly Deals</div>
+    <div class="hde-deal-grid">${deals.weekly.map(x => dealCard('weekly', x)).join('')}</div>
+    <div class="shop-section-label">Holiday Upgrades</div>
+    <div class="hde-up-grid">${upCards}</div>`;
+
+  wrap.querySelectorAll('[data-hde-advent]').forEach(btn => {
+    btn.onclick = async () => {
+      const day = Number(btn.dataset.hdeAdvent) || 0;
+      if (!day) return;
+      btn.disabled = true;
+      try {
+        const res = await window.hackCall('holiday_claim', { kind: 'advent', day });
+        applyShopHackState(res);
+        toast(`Advent Day ${day}: +${fmtOrbs(res.orbs || 0)} Orbs!`);
+        if (res.egg) eggFindOnce(res.egg);
+        renderShopHoliday();
+      } catch (e) { toast(e.message || 'Could not open that door.', 'error'); btn.disabled = false; }
+    };
+  });
+  wrap.querySelectorAll('[data-hde-claim]').forEach(btn => {
+    btn.onclick = async () => {
+      const kind = btn.dataset.hdeClaim, id = btn.dataset.hdeId;
+      btn.disabled = true;
+      try {
+        const res = await window.hackCall('holiday_claim', { kind, id });
+        applyShopHackState(res);
+        if (Number(res.orbs) > 0) toast(`Claimed ${res.label}: +${fmtOrbs(res.orbs)} Orbs!`);
+        else toast(`Claimed ${res.label}! It applies automatically at your next Shop purchase.`);
+        if (res.egg) eggFindOnce(res.egg);
+        renderShopHoliday();
+      } catch (e) { toast(e.message || 'Could not claim that deal.', 'error'); btn.disabled = false; }
+    };
+  });
+  wrap.querySelectorAll('[data-hde-up]').forEach(btn => {
+    btn.onclick = async () => {
+      const key = btn.dataset.hdeUp, info = SHOP_HOLIDAY_UPGRADE_INFO[key];
+      if (!info) return;
+      btn.disabled = true;
+      try {
+        await flushEarn();
+        const res = await window.hackPayCall('holiday_upgrade', { key }, { title: `Holiday upgrade: ${info.name}`, amount: info.cost });
+        applyShopHackState(res);
+        toast(`${info.name} unlocked!`);
+        renderShopHoliday();
+      } catch (e) { toast(e.message || 'Could not buy that upgrade.', 'error'); btn.disabled = false; }
+    };
+  });
+  ensureShopLiveTicker();
 }
 
 function renderQuests() { mountGameHubs(); loadEarnLeft(); }
@@ -20081,7 +20635,12 @@ async function gagStartWeather() {
   if (!GG_WEATHERS[w]) return;
   try {
     const ref = db.collection('config').doc('gardenWeather'), snap = await ref.get();
-    const now = Date.now(), events = ((snap.exists && snap.data().events) || []).filter(e => e && e.until > now - 86400000);
+    const now = Date.now();
+    // Starting a staff weather replaces whatever staff weather is on now, so any weather (Cold Snap included) can be
+    // spawned at any time and instantly swaps the active one instead of having to end the old one first.
+    const events = ((snap.exists && snap.data().events) || [])
+      .filter(e => e && e.until > now - 86400000)
+      .map(e => (e.until > now ? { ...e, until: now } : e));
     events.push({ w, from: now, until: now + mins * 60000, by: myUid });
     await ref.set({ events: events.slice(-20) });
     toast(`${GG_WEATHERS[w].name} started for ${mins} minute${mins > 1 ? 's' : ''}.`);
@@ -23091,7 +23650,7 @@ addEventListener('pagehide', () => {
 // The Shop's built-in prices, for functions/api/admin/buy, which can't read this file: the Owner's and Co-Owners' apps
 // save them to shopPrices/builtin whenever they differ (unless a newer version of Frixion already saved its own).
 function builtinShopPrices() {
-  const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, music: MUSIC_TRACKS };
+  const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, music: MUSIC_TRACKS, fonts: SHOP_FONTS };
   return Object.fromEntries(Object.entries(lists).map(([cat, list]) =>
     [cat, Object.fromEntries(list.filter(i => !i.disabled && Number.isInteger(i.price) && i.price >= 0).map(i => [i.id, i.price]))]));
 }
@@ -23637,7 +24196,13 @@ function ggWeatherWindows(a,b){
 // The weather on right now (the rarer one if staff started one during a clock weather), or null.
 function ggWeatherNow(now=Date.now()){
   const on=ggWeatherWindows(now-1,now).filter(x=>x.from<=now&&now<x.until);
-  on.sort((x,y)=>GG_WEATHERS[x.w].w-GG_WEATHERS[y.w].w);
+  // A staff weather (v4.86) always beats the clock's weather, and the newest staff weather wins, so a staff member can
+  // spawn any weather at any time and it shows immediately instead of a rarer clock weather hiding it.
+  on.sort((x,y)=>{
+    const xs=x.key[0]==='s'?1:0, ys=y.key[0]==='s'?1:0;
+    if(xs!==ys) return ys-xs;
+    return y.from-x.from;
+  });
   return on[0]||null;
 }
 // When the next clock weather starts (for the forecast line).
@@ -26291,6 +26856,7 @@ const GAME_TILES = [
   { id: 'brick',      title: 'Brick Breaker', ic: '🏓', c: '#e0563b', open: () => renderBrick() },
   { id: 'simon',      title: 'Color Simon', ic: '🎨', c: '#2faf4e', open: () => renderSimon() },
   { id: 'maze',       title: 'Mouse Maze', ic: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 4v8h4M16 8v12M8 16h4"/><path d="M12.5 11.5l3.5 1.2-1.5.6-.6 1.5z" fill="#fff"/></svg>', c: '#5865f2', open: stage => openMouseMaze(stage) },
+  { id: 'chess',     title: 'Chess', ic: '♟️', c: '#6d6ae0', open: stage => openChess(stage) },
 ];
 // Mouse Maze (v4.64, games/maze/maze.js): loaded when it's opened. Its progress is saved like every game's (tb.mazeBest,
 // tb.mazeClr: one character per level, 1 for cleared) and its Orbs paid the same way.
@@ -26315,8 +26881,28 @@ function openMouseMaze(stage) {
   }).catch(err => { mazeMod = null; console.error(err); toast('Mouse Maze could not load. Check your connection and try again.', 'error'); });
 }
 function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 'function') m.setBot(false); m.close(); }).catch(() => {}); }
+// Chess (games/chess/, v4.86): loaded when it is opened. It gets the Supabase client for online matches and the
+// sign-in details for the player cards; the rules, Sapphire and the board are in its own files.
+let chessMod = null;
+function openChess(stage) {
+  if (!chessMod) chessMod = import('./games/chess/chess.js?v=4');
+  chessMod.then(m => {
+    if (currentGameId !== 'chess') return;
+    m.open(stage, {
+      sb: sbClient,
+      uid: myUid,
+      name: (myProfile && displayNameOf(myProfile)) || myUid,
+      toast,
+    });
+  }).catch(err => {
+    chessMod = null;
+    console.error(err);
+    toast('Chess could not load. Check your connection and try again.', 'error');
+  });
+}
+function chessCleanup() { if (chessMod) chessMod.then(m => m.close()).catch(() => {}); }
 const GAME_CLEANUPS = () => [gdCleanup, xtraCleanup, snakeCleanup, mergeCleanup, tsCleanup, atCleanup, dwCleanup, bbCleanup,
-  suCleanup, c4Cleanup, stCleanup, mmCleanup, csCleanup, crCleanup, bkCleanup, smCleanup, ggCleanup, ccCleanup, mzCleanup];
+  suCleanup, c4Cleanup, stCleanup, mmCleanup, csCleanup, crCleanup, bkCleanup, smCleanup, ggCleanup, ccCleanup, mzCleanup, chessCleanup];
 
 let gameWin = null;
 const gamesOpenedSession = new Set();   // (v4.73 easter egg: open 5 different games in one visit)
@@ -26384,7 +26970,9 @@ function closeGame() {
 // ============================================================
 let gameBotOn = false, gameBotTimer = 0, gameBotSilent = false, gameBotLockInstalled = false;
 let gameBotLastBuy = 0, gameBotLastFloat = 0, gameBotLastSave = 0, gameBotLastStep = 0;
-const gameBotAllowed = () => !sfMode && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
+// Chess is not in the auto-play BOT list: its board is walked by the player (or Sapphire), so leaving the owner's
+// auto-play lock on would freeze the board. The toggle stays hidden there.
+const gameBotAllowed = () => !sfMode && currentGameId !== 'chess' && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
 const gameBotActive = id => gameBotOn && gameBotAllowed() && (!id || currentGameId === id);
 const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && gameWin && !gameWin.hidden);
 
@@ -27590,6 +28178,18 @@ const EGGS = [
   { id: 'rootaccess', t: 'e', name: 'Root Access', how: 'Run your first command in Terminal or /terminal.', hint: 'Open Terminal under Settings > App and run any command.' },
   { id: 'gubbygift', t: 'm', name: 'Generous Whale', how: 'Gift GubbyCoin from someone\'s profile.', hint: 'Click Gift Gubbys on any profile.' },
   { id: 'speeddemon', t: 'm', name: 'Speed Demon', how: 'Play a Shop music track above 1x speed.', hint: 'Turn up the speed slider on a Shop music track.' },
+  // v4.87 (Delivery, Holidays, Security, Black Market & Jail Shop)
+  { id: 'tipdriver', t: 'e', name: 'Keep the Change', how: 'Tip your delivery driver in the Delivery tab of the Shop.', hint: 'Give the delivery driver a little extra.' },
+  { id: 'scammed', t: 'm', name: 'Scammed', how: 'Try to tip your driver while AI Drivers is active.', hint: 'Robots do not take tips.' },
+  { id: 'donatefactory', t: 'm', name: 'Philanthropist', how: 'Donate to the Factory in the Delivery tab of the Shop.', hint: 'Help lower every shop price for good.' },
+  { id: 'jailshop', t: 'e', name: 'Black Market of the Bars', how: 'Type "/shop" in any text box while in Solitary Confinement, then buy something.', hint: 'Even jailbirds have a secret store.' },
+  { id: 'advent', t: 'm', name: 'Door Number One', how: 'Claim a reward from the Advent Calendar in the Holiday tab of the Shop.', hint: 'Open a door in December.' },
+  { id: 'holidaydeal', t: 'e', name: 'Deal Hunter', how: 'Use a daily or weekly deal in the Holiday tab of the Shop.', hint: 'Grab a limited-time deal.' },
+  { id: 'freezer', t: 'e', name: 'Ice Ice Baby', how: 'Use a Basic or Absolute Zero Transactions Freezer in Bank > Security.', hint: 'Chill out a card or two.' },
+  { id: 'flashbang', t: 'm', name: 'Blinding Light', how: 'Buy the Flashbang Trigger in Bank > Security.', hint: 'Make a hacker regret trying.' },
+  { id: 'darkest', t: 'm', name: 'Shady Character', how: 'Buy Darkest Shades from the Black Market.', hint: 'Some sunglasses never go out of style.' },
+  { id: 'identity', t: 'h', name: 'Gone in 60 Seconds', how: 'Buy Identity Erasing from the Black Market.', hint: 'Wipe the trail with enough eggs in hand.' },
+  { id: 'wantedremoval', t: 'm', name: 'Clean Record', how: 'Use Wanted Removal in the Black Market.', hint: 'Take one star off your record.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -28889,9 +29489,11 @@ function ovMsgBody(m) {
   if (m.forwarded) h += `<div class="ov-text ov-note">Forwarded from ${esc(m.forwarded.from || 'Someone')}: ${esc(m.forwarded.text || 'a message')}</div>`;
   const atts = m.attachments || (m.attachment ? [m.attachment] : []);
   atts.forEach(a => {
-    const url = ovSafeUrl(a.url);
+    const raw = ovSafeUrl(a.url);
+    const url = ovSafeUrl(frixionAttachmentUrl(a.url));
     if (!url) return;
-    h += a.type === 'image' ? `<img class="ov-img" src="${url}" alt="">`
+    const fb = url !== raw ? ` data-cdn-src="${raw}"` : '';
+    h += a.type === 'image' ? `<img class="ov-img" src="${url}"${fb} alt="">`
       : `<a class="ov-file" href="${url}" target="_blank" rel="noopener noreferrer">${esc(a.name || 'File')}</a>`;
   });
   const gif = ovSafeUrl(m.gifUrl);
@@ -30214,11 +30816,13 @@ function renderBookmarksModal() {
     const when = b.savedAt ? new Date(b.savedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     const atts = Array.isArray(b.attachments) ? b.attachments : [];
     const attHTML = atts.length ? `<div class="msg-fwd-atts">${atts.map(a => {
-      const safe = ovSafeUrl(a.url);
+      const raw = ovSafeUrl(a.url);
+      const safe = ovSafeUrl(frixionAttachmentUrl(a.url));
       if (!safe) return '';
+      const fb = safe !== raw ? ` data-cdn-src="${raw}"` : '';
       return a.type === 'image'
-        ? `<img class="msg-fwd-img" src="${esc(safe)}" alt="${esc(a.name || 'Image')}" loading="lazy">`
-        : `<a class="msg-fwd-file" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
+        ? `<img class="msg-fwd-img" src="${safe}"${fb} alt="${esc(a.name || 'Image')}" loading="lazy">`
+        : `<a class="msg-fwd-file" href="${safe}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
     }).join('')}</div>` : '';
     return `<div class="bm-item" data-bmid="${esc(b.id)}">
       <div class="bm-head">
@@ -30285,10 +30889,12 @@ function forwardedCardHTML(f) {
   if (atts.length || gif) {
     let aHtml = '';
     atts.forEach(a => {
-      const safe = ovSafeUrl(a.url);
+      const raw = ovSafeUrl(a.url);
+      const safe = ovSafeUrl(frixionAttachmentUrl(a.url));
       if (!safe) return;
+      const fb = safe !== raw ? ` data-cdn-src="${raw}"` : '';
       aHtml += a.type === 'image'
-        ? `<img class="msg-fwd-img" src="${esc(safe)}" alt="${esc(a.name || 'Image')}" loading="lazy">`
+        ? `<img class="msg-fwd-img" src="${esc(safe)}"${fb} alt="${esc(a.name || 'Image')}" loading="lazy">`
         : `<a class="msg-fwd-file" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
     });
     if (gif) aHtml += `<img class="msg-fwd-img" src="${esc(gif)}" alt="GIF" loading="lazy">`;
