@@ -16449,7 +16449,33 @@ const FRIXION_PLUGINS = [
     version: '1.0',
     desc: 'Allows using /terminal anywhere in chat to open a live interactive terminal everyone can see in their own theme.',
   },
+  {
+    id: 'nightlight',
+    name: 'Night Light',
+    version: '1.0',
+    desc: 'Blocks blue light with a warm amber screen filter to help you sleep.',
+  },
 ];
+const NIGHT_LIGHT_STRENGTH_KEY = 'frixion_night_light_strength_v1';
+function nightLightStrength() {
+  try {
+    const v = Number(localStorage.getItem(NIGHT_LIGHT_STRENGTH_KEY));
+    if (Number.isFinite(v) && v >= 10 && v <= 100) return Math.round(v);
+  } catch (_) {}
+  return 100;
+}
+function applyNightLight() {
+  const root = document.documentElement;
+  if (!root) return;
+  const on = isPluginEnabled('nightlight');
+  if (on) {
+    root.setAttribute('data-night-light', '1');
+    root.style.setProperty('--night-light-strength', String(nightLightStrength() / 100));
+  } else {
+    root.removeAttribute('data-night-light');
+    root.style.removeProperty('--night-light-strength');
+  }
+}
 const PLUGIN_PREFS_KEY = 'frixion_plugins_v1';
 const VENION_FB_KEY = 'frixion_venion_fb_v1';
 const VENION_DB_NAME = 'frixion_venion_v1';
@@ -16468,6 +16494,7 @@ function setPluginEnabled(id, on) {
   pluginPrefs[id] = !!on;
   savePluginPrefs();
   if (id === 'venion' && on && typeof eggFindOnce === 'function') eggFindOnce('venioneye');
+  if (id === 'nightlight') applyNightLight();
   if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
   const el = $('plugins-list');
   if (el && !$('pane-plugins').classList.contains('hidden')) renderPluginsPane();
@@ -16871,6 +16898,7 @@ function renderPluginsPane() {
           <span class="plugin-card-ver">v${esc(pl.version)}</span>
         </div>
         <div class="plugin-card-desc">${esc(pl.desc)}</div>
+        ${pl.id === 'nightlight' && on ? `<label class="plugin-nl-row"><span>Warmth</span><input type="range" id="nightlight-strength" min="10" max="100" step="1" value="${nightLightStrength()}"><span class="plugin-nl-val" id="nightlight-strength-val">${nightLightStrength()}%</span></label>` : ''}
         ${meta ? `<div class="plugin-card-meta">${esc(meta)}</div>` : ''}
       </div>
       <div class="plugin-card-side">
@@ -16888,6 +16916,16 @@ function renderPluginsPane() {
     if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
     toast(`Cleared ${n} locally logged message${n === 1 ? '' : 's'}.`);
   };
+  const nlRange = $('nightlight-strength');
+  if (nlRange) {
+    nlRange.oninput = () => {
+      const v = Math.min(100, Math.max(10, Math.round(Number(nlRange.value) || 100)));
+      try { localStorage.setItem(NIGHT_LIGHT_STRENGTH_KEY, String(v)); } catch (_) {}
+      const valEl = $('nightlight-strength-val');
+      if (valEl) valEl.textContent = `${v}%`;
+      applyNightLight();
+    };
+  }
 }
 if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
 if ($('open-sapphire-ai')) $('open-sapphire-ai').onclick = () => { closeModal('settings-modal'); if (typeof openSapphireAI === 'function') openSapphireAI(); };
@@ -23088,6 +23126,7 @@ $('a11y-menu-blur').oninput = e => setGlassTune({ menuBlur: +e.target.value });
 ['a11y-glass-opacity', 'a11y-glass-strength', 'a11y-menu-blur'].forEach(id => { $(id).onchange = () => setGlassTune({}, true); });
 $('a11y-glass-reset').onclick = () => { try { localStorage.removeItem(GLASS_TUNE_KEY); } catch (e) {} applyLiquidGlass(); if (myUid) db.collection('users').doc(myUid).update({ a11yGlassTune: FieldValue.delete() }).catch(() => {}); };
 applyLiquidGlass();
+applyNightLight();
 applyAppIcon();
 
 boot();
