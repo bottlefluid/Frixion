@@ -1810,7 +1810,6 @@ const UPDATES = [
       'Sapphire AI Puter Fallback (#125): When Puter\'s OpenAI-style endpoint refuses a model, Sapphire now calls Puter\'s driver API, streams the reply, and shows clear quota or sign-in errors.',
       'Idle Time Limit & Sleep Detection (#126): A computer that goes to sleep now shows as Offline within about six minutes — macOS keeps the connection open while it sleeps, so each window sends a small heartbeat and a window that stops sending one no longer counts. A phone app or frozen tab that stops running shows Offline the same way, and someone idle for over a day shows as Offline instead of Idle forever. Reload open windows once: after that, anyone idle right now shows as Offline, and each window sends the heartbeat.',
       'Frixion\'s own attachment links: photos and files you send now load from frx-attachments.pages.dev/attachments/… so copying an image address or opening it in a new tab shows a Frixion link instead of a long cloudinary.com one.',
-      'Co-Owner Shop Editing: Co-Owners can now edit shop items made by Owners, and each Owner has a toggle in Settings > Accessibility to turn this on or off for their own items.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
@@ -3260,6 +3259,7 @@ function applyAdminVisibility() {
   // The owner sees only "Owner Panel" (it's a strict superset), never both. A Co-Owner's says Co-Owner Panel (v4.63).
   if (adminEl) adminEl.classList.toggle('hidden', !isAdmin || isOwner);
   if (ownerEl) { ownerEl.classList.toggle('hidden', !isOwner); ownerEl.textContent = ownerPanelName(); }
+  if ($('announcements-nav')) $('announcements-nav').classList.toggle('hidden', !realOwner());
   for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai', 'admin-tab-move']) {
     if ($(tid)) $(tid).classList.toggle('hidden', !realOwner());
   }
@@ -5905,6 +5905,9 @@ function cleanupAllListeners() {
   if (unsub.blocks) unsub.blocks();
   if (unsub.bookmarks) unsub.bookmarks();
   if (unsub.closedDMs) unsub.closedDMs();
+  if (unsub.siteBroadcast) { unsub.siteBroadcast(); unsub.siteBroadcast = null; }
+  broadcastPrimed = false;
+  removeSiteAnnouncementBanner();
   if (typeof ssTeardownAll === 'function') ssTeardownAll();
   myBlocks = []; revealedBlocked.clear();
   if (typeof myBookmarks !== 'undefined') myBookmarks = [];
@@ -6179,6 +6182,7 @@ function initAppForUser() {
   initPresence();
   if (!OVERLAY_WINDOW) {
     subscribeBlocks();
+    subscribeSiteBroadcast();
     const cached = loadBootCache(myUid);
     if (cached) {
       if (Array.isArray(cached.servers)) { window.__myServers = cached.servers; renderServerRail(cached.servers); }
@@ -6816,11 +6820,144 @@ async function checkForNewVersion() {
     try { sessionStorage.setItem('frixion_reloaded_for', live); } catch (e) {}
     location.reload(); return;
   }
+  showUpdateVersionBar('A new version of Frixion is out.', live);
+}
+function showUpdateVersionBar(message, liveKey) {
+  if (versionBar && versionBar.parentNode) versionBar.parentNode.removeChild(versionBar);
   versionBar = document.createElement('div');
   versionBar.className = 'version-bar';
-  versionBar.innerHTML = '<span>A new version of Frixion is out.</span><button type="button">Reload</button>';
-  versionBar.querySelector('button').onclick = () => { try { sessionStorage.setItem('frixion_reloaded_for', live); } catch (e) {} location.reload(); };
+  const msg = String(message || 'A new version of Frixion is out.').slice(0, 140);
+  versionBar.innerHTML = `<span>${esc(msg)}</span><button type="button">Reload</button>`;
+  versionBar.querySelector('button').onclick = () => {
+    if (liveKey) { try { sessionStorage.setItem('frixion_reloaded_for', liveKey); } catch (e) {} }
+    location.reload();
+  };
   document.body.appendChild(versionBar);
+}
+
+// ============================================================
+// OWNER-ONLY SITE ANNOUNCEMENTS, UPDATE UI & FORCE REFRESH
+// Stored in config/siteBroadcast (realtime to all signed-in users).
+// ============================================================
+let broadcastPrimed = false;
+let currentSiteBroadcast = null;
+let siteAnnBanner = null;
+const ANN_REFRESH_KEY = 'frixion_last_force_refresh';
+const ANN_UPDATE_UI_KEY = 'frixion_last_update_ui';
+const ANN_DISMISS_KEY = 'frixion_dismissed_ann';
+
+function removeSiteAnnouncementBanner() {
+  if (siteAnnBanner && siteAnnBanner.parentNode) siteAnnBanner.parentNode.removeChild(siteAnnBanner);
+  siteAnnBanner = null;
+}
+function renderSiteAnnouncementBanner(ann) {
+  if (!ann || !ann.id || !ann.message) { removeSiteAnnouncementBanner(); return; }
+  try { if (localStorage.getItem(ANN_DISMISS_KEY) === String(ann.id)) { removeSiteAnnouncementBanner(); return; } } catch (e) {}
+  removeSiteAnnouncementBanner();
+  const el = document.createElement('div');
+  const style = ['info', 'warning', 'important'].includes(ann.style) ? ann.style : 'info';
+  el.id = 'site-announcement-banner';
+  el.className = `site-ann-banner is-${style}`;
+  const titleHtml = ann.title ? `<div class="site-ann-title">${esc(ann.title)}</div>` : '';
+  const metaText = ann.by ? `From ${ann.by}` : '';
+  el.innerHTML = `<div class="site-ann-body">${titleHtml}<div class="site-ann-text">${esc(ann.message)}</div>${metaText ? `<div class="site-ann-meta">${esc(metaText)}</div>` : ''}</div><button type="button" class="site-ann-close" aria-label="Dismiss announcement">✕</button>`;
+  el.querySelector('.site-ann-close').onclick = () => {
+    try { localStorage.setItem(ANN_DISMISS_KEY, String(ann.id)); } catch (e) {}
+    removeSiteAnnouncementBanner();
+  };
+  document.body.appendChild(el);
+  siteAnnBanner = el;
+}
+function updateAnnouncementsPanelStatus() {
+  const el = $('ann-current-status');
+  if (!el) return;
+  const ann = currentSiteBroadcast && currentSiteBroadcast.announcement;
+  if (!ann || !ann.message) { el.textContent = 'No active announcement.'; return; }
+  el.textContent = `Active (${ann.style || 'info'}): ${ann.title ? ann.title + ' — ' : ''}${ann.message}`;
+}
+function subscribeSiteBroadcast() {
+  if (unsub.siteBroadcast) { unsub.siteBroadcast(); unsub.siteBroadcast = null; }
+  broadcastPrimed = false;
+  unsub.siteBroadcast = db.collection('config').doc('siteBroadcast').onSnapshot(snap => {
+    const d = (snap && snap.exists && snap.data()) || {};
+    currentSiteBroadcast = d;
+    updateAnnouncementsPanelStatus();
+    if (!OVERLAY_WINDOW) renderSiteAnnouncementBanner(d.announcement || null);
+
+    const refreshNonce = Number(d.forceRefreshNonce) || 0;
+    const updateNonce = Number(d.updateUiNonce) || 0;
+    if (!broadcastPrimed) {
+      broadcastPrimed = true;
+      try {
+        const seenR = Number(localStorage.getItem(ANN_REFRESH_KEY)) || 0;
+        if (refreshNonce > seenR) localStorage.setItem(ANN_REFRESH_KEY, String(refreshNonce));
+        const seenU = Number(localStorage.getItem(ANN_UPDATE_UI_KEY)) || 0;
+        if (updateNonce > seenU) localStorage.setItem(ANN_UPDATE_UI_KEY, String(updateNonce));
+      } catch (e) {}
+      return;
+    }
+    if (refreshNonce) {
+      let seen = 0; try { seen = Number(localStorage.getItem(ANN_REFRESH_KEY)) || 0; } catch (e) {}
+      if (refreshNonce > seen) {
+        try { localStorage.setItem(ANN_REFRESH_KEY, String(refreshNonce)); } catch (e) {}
+        if (!OVERLAY_WINDOW) location.reload();
+        return;
+      }
+    }
+    if (updateNonce) {
+      let seen = 0; try { seen = Number(localStorage.getItem(ANN_UPDATE_UI_KEY)) || 0; } catch (e) {}
+      if (updateNonce > seen) {
+        try { localStorage.setItem(ANN_UPDATE_UI_KEY, String(updateNonce)); } catch (e) {}
+        if (!OVERLAY_WINDOW) showUpdateVersionBar(d.updateUiText || 'A new version of Frixion is out.');
+      }
+    }
+  }, err => console.warn('siteBroadcast listener failed.', err));
+}
+async function sendSiteAnnouncement() {
+  if (!realOwner()) { toast('Owner only.', 'error'); return; }
+  const title = ($('ann-title') ? $('ann-title').value : '').trim().slice(0, 80);
+  const message = ($('ann-message') ? $('ann-message').value : '').trim().slice(0, 500);
+  const style = $('ann-style') ? $('ann-style').value : 'info';
+  if (!message) { toast('Write an announcement message first.', 'error'); return; }
+  const ann = { id: 'ann_' + Date.now(), title, message, style: ['info', 'warning', 'important'].includes(style) ? style : 'info', by: displayNameOf(myProfile) || myUid, at: Date.now() };
+  try {
+    await db.collection('config').doc('siteBroadcast').set({ announcement: ann }, { merge: true });
+    if ($('ann-title')) $('ann-title').value = '';
+    if ($('ann-message')) $('ann-message').value = '';
+    toast('Site-wide announcement sent.');
+  } catch (e) { toast(e.message || 'Could not send announcement.', 'error'); }
+}
+async function clearSiteAnnouncement() {
+  if (!realOwner()) { toast('Owner only.', 'error'); return; }
+  try {
+    await db.collection('config').doc('siteBroadcast').set({ announcement: null }, { merge: true });
+    toast('Active announcement cleared.');
+  } catch (e) { toast(e.message || 'Could not clear announcement.', 'error'); }
+}
+async function triggerSiteUpdateUI() {
+  if (!realOwner()) { toast('Owner only.', 'error'); return; }
+  const text = ($('ann-update-text') ? $('ann-update-text').value : '').trim().slice(0, 120) || 'A new version of Frixion is out.';
+  const nonce = Date.now();
+  try {
+    await db.collection('config').doc('siteBroadcast').set({ updateUiNonce: nonce, updateUiText: text, updateUiBy: myUid }, { merge: true });
+    toast('Triggered Update UI for everyone.');
+  } catch (e) { toast(e.message || 'Could not trigger Update UI.', 'error'); }
+}
+function forceRefreshEveryone() {
+  if (!realOwner()) { toast('Owner only.', 'error'); return; }
+  confirmAction({
+    title: 'Force refresh everyone?',
+    body: 'This will immediately reload Frixion for every other user currently on the site.',
+    confirmLabel: 'Force Refresh',
+    onConfirm: async () => {
+      const nonce = Date.now();
+      try { localStorage.setItem(ANN_REFRESH_KEY, String(nonce)); } catch (e) {}
+      try {
+        await db.collection('config').doc('siteBroadcast').set({ forceRefreshNonce: nonce, forceRefreshBy: myUid }, { merge: true });
+        toast('Force refresh sent to everyone.');
+      } catch (e) { toast(e.message || 'Could not send force refresh.', 'error'); }
+    },
+  });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForNewVersion(); });
 window.addEventListener('pageshow', e => { if (e.persisted) { versionCheckAt = 0; checkForNewVersion(); } });   // (brought back from the browser's memory)
@@ -22940,6 +23077,10 @@ $('a11y-no-repeat-eggs-toggle').onchange = e => setNoRepeatEggs(e.target.checked
 applyNoRepeatEggs();
 if ($('a11y-coowner-shop-toggle')) $('a11y-coowner-shop-toggle').onchange = e => setCoOwnerEditShop(e.target.checked);
 applyCoOwnerEditShop();
+if ($('ann-send-btn')) $('ann-send-btn').onclick = sendSiteAnnouncement;
+if ($('ann-clear-btn')) $('ann-clear-btn').onclick = clearSiteAnnouncement;
+if ($('ann-trigger-update-btn')) $('ann-trigger-update-btn').onclick = triggerSiteUpdateUI;
+if ($('ann-force-refresh-btn')) $('ann-force-refresh-btn').onclick = forceRefreshEveryone;
 $('a11y-glass-toggle').onchange = e => setLiquidGlass(e.target.checked);
 $('a11y-glass-opacity').oninput = e => setGlassTune({ opacity: +e.target.value });
 $('a11y-glass-strength').oninput = e => setGlassTune({ strength: +e.target.value });

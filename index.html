@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=158">
+<link rel="stylesheet" href="style.css?v=159">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1227,6 +1227,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="nav-item" id="open-sapphire-ai">SapphireAI</div>
       <div class="nav-label">&nbsp;</div>
       <div class="nav-item hidden" data-pane="pane-eggguide" id="egg-guide-nav">Easter Eggs</div>
+      <div class="nav-item hidden" data-pane="pane-announcements" id="announcements-nav">Announcements</div>
       <div class="nav-item hidden" id="open-admin-panel">Admin Panel</div>
       <div class="nav-item hidden" id="open-owner-panel">Owner Panel</div>
       <div class="nav-item" id="logout-btn" style="color:#f87171;">Log Out</div>
@@ -1501,6 +1502,48 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <h2>Easter Eggs</h2>
         <p class="desc">Only you can see this. It's every egg and exactly how to get it.</p>
         <div id="egg-guide"></div>
+      </div>
+
+      <div class="settings-pane hidden" id="pane-announcements">
+        <h2>Announcements</h2>
+        <p class="desc">Owner-only controls that affect everyone currently on Frixion.</p>
+
+        <div class="ann-card">
+          <div class="ann-card-title">Site-Wide Announcement</div>
+          <div class="ann-card-desc">Shows a live banner at the top of Frixion for everyone until cleared or dismissed.</div>
+          <div class="field"><label for="ann-title">Title (optional)</label><input type="text" id="ann-title" maxlength="80" placeholder="Announcement"></div>
+          <div class="field"><label for="ann-message">Message</label><textarea id="ann-message" rows="3" maxlength="500" placeholder="Write a message for everyone on Frixion..."></textarea></div>
+          <div class="field">
+            <label for="ann-style">Style</label>
+            <select id="ann-style">
+              <option value="info">Info</option>
+              <option value="warning">Warning</option>
+              <option value="important">Important</option>
+            </select>
+          </div>
+          <div class="ann-actions">
+            <button type="button" class="btn-accent-inline" id="ann-send-btn">Send Announcement</button>
+            <button type="button" class="btn-secondary slim" id="ann-clear-btn">Clear Active</button>
+          </div>
+          <div class="ann-status" id="ann-current-status">No active announcement.</div>
+        </div>
+
+        <div class="ann-card">
+          <div class="ann-card-title">Trigger Frixion Update UI</div>
+          <div class="ann-card-desc">Pops up the "A new version of Frixion is out" reload bar on everyone's screen right now.</div>
+          <div class="field"><label for="ann-update-text">Banner text (optional)</label><input type="text" id="ann-update-text" maxlength="120" placeholder="A new version of Frixion is out."></div>
+          <div class="ann-actions">
+            <button type="button" class="btn-primary slim" id="ann-trigger-update-btn">Trigger Update UI</button>
+          </div>
+        </div>
+
+        <div class="ann-card ann-card-danger">
+          <div class="ann-card-title">Force Refresh Everyone</div>
+          <div class="ann-card-desc">Immediately reloads the page for every other user currently on Frixion.</div>
+          <div class="ann-actions">
+            <button type="button" class="btn-danger slim" id="ann-force-refresh-btn">Force Refresh Everyone</button>
+          </div>
+        </div>
       </div>
 
       <div class="settings-pane hidden" id="pane-archive">
@@ -2597,7 +2640,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=219"></script>
+<script defer src="script.js?v=220"></script>
 <script defer src="bank.js?v=8"></script>
 <script defer src="hacker.js?v=7"></script>
 <script defer src="terminal.js?v=2"></script>

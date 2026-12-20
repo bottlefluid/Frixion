@@ -1857,6 +1857,24 @@ label.re-member-addable input[type="checkbox"] { margin-left: auto; }
 /* a newer Frixion is out and you were busy (v4.66) */
 .version-bar { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 100000; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px; border-radius: 999px; background: var(--bg-floating, #111214); color: var(--text-primary, #fff); font-size: 13.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.08); }
 .version-bar button { border: 0; border-radius: 999px; padding: 6px 14px; background: var(--brand, #5865f2); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+/* Owner-only Announcements panel & site-wide live banner */
+.ann-card { margin-top: 14px; padding: 14px 16px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.06)); }
+.ann-card-danger { border-left: 3px solid var(--danger, #f23f43); }
+.ann-card-title { font-size: 14.5px; font-weight: 700; color: var(--text-primary); }
+.ann-card-desc { font-size: 12.5px; color: var(--text-muted); margin: 4px 0 12px; line-height: 1.4; }
+.ann-card .field { margin-bottom: 10px; }
+.ann-card textarea, .ann-card select { width: 100%; box-sizing: border-box; background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.1)); border-radius: 6px; padding: 8px 10px; font: inherit; resize: vertical; }
+.ann-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.ann-status { margin-top: 10px; font-size: 12.5px; color: var(--text-muted); }
+.site-ann-banner { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 99990; width: min(560px, calc(100vw - 24px)); box-sizing: border-box; display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 14px; border-radius: 10px; background: var(--bg-floating, #111214); color: var(--text-primary, #fff); border: 1px solid rgba(255,255,255,.12); border-left: 4px solid var(--brand, #5865f2); box-shadow: 0 10px 28px rgba(0,0,0,.45); }
+.site-ann-banner.is-warning { border-left-color: var(--warning, #f0b232); }
+.site-ann-banner.is-important { border-left-color: var(--danger, #f23f43); }
+.site-ann-body { flex: 1; min-width: 0; }
+.site-ann-title { font-size: 13.5px; font-weight: 700; color: var(--text-primary); }
+.site-ann-text { font-size: 13px; color: var(--text-normal, var(--text-primary)); margin-top: 2px; line-height: 1.38; word-break: break-word; white-space: pre-wrap; }
+.site-ann-meta { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+.site-ann-close { border: 0; background: transparent; color: var(--text-muted); font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 6px; cursor: pointer; flex: 0 0 auto; }
+.site-ann-close:hover { background: var(--bg-modifier-accent, rgba(255,255,255,.08)); color: var(--text-primary); }
 /* System Hub on someone of your own rank (v4.66) */
 .admin-same-rank { display: block; margin: 10px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--bg-tertiary); line-height: 1.4; }
 .seclog-block { margin-top: 26px; padding: 14px 16px; border-radius: 10px; background: var(--bg-secondary); border-left: 3px solid var(--warning, #f0b232); }
