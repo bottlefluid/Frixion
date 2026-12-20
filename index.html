@@ -1244,6 +1244,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="nav-item" data-pane="pane-appicon">App Icon</div>
       <div class="nav-item" data-pane="pane-accessibility">Accessibility</div>
       <div class="nav-item" data-pane="pane-notifications">Notifications</div>
+      <div class="nav-item" data-pane="pane-scheduled">Scheduled Messages</div>
       <div class="nav-item" data-pane="pane-applications">Applications</div>
       <div class="nav-label">App</div>
       <div class="nav-item" data-pane="pane-app">Frixion App</div>
@@ -1523,6 +1524,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <h2>Plugins</h2>
         <p class="desc">Optional add-ons saved locally in your browser.</p>
         <div id="plugins-list"></div>
+      </div>
+
+      <div class="settings-pane hidden" id="pane-scheduled">
+        <h2>Scheduled Messages</h2>
+        <p class="desc">Pending messages waiting to be sent automatically. Click Unschedule to cancel one.</p>
+        <div id="settings-scheduled-list"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-eggguide">
@@ -2667,7 +2674,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=223"></script>
+<script defer src="script.js?v=224"></script>
 <script defer src="bank.js?v=8"></script>
 <script defer src="hacker.js?v=7"></script>
 <script defer src="terminal.js?v=2"></script>

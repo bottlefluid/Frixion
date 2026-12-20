@@ -9479,24 +9479,25 @@ async function persistScheduledMsgs(list) {
   await db.collection('users').doc(myUid).collection('meta').doc('scheduledMsgs').set({ items: list });
 }
 function renderScheduledMsgsList() {
-  const listEl = $('sched-pending-list');
-  if (!listEl) return;
   const sorted = [...scheduledMsgs].sort((a, b) => a.sendAt - b.sendAt);
-  if (!sorted.length) { listEl.innerHTML = '<div class="sched-empty">No scheduled messages yet.</div>'; return; }
-  listEl.innerHTML = sorted.map(it => {
-    const when = new Date(it.sendAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    return `<div class="sched-row"><div class="sched-row-body"><div class="sched-row-text">${esc(it.text)}</div><div class="sched-row-meta">${esc(it.target && it.target.label || 'Chat')} · ${esc(when)}</div></div><button type="button" class="btn-secondary slim" data-sched-cancel="${esc(it.id)}">Cancel</button></div>`;
-  }).join('');
-  listEl.querySelectorAll('[data-sched-cancel]').forEach(btn => {
-    btn.onclick = async () => {
-      const id = btn.dataset.schedCancel;
-      try {
-        await persistScheduledMsgs(scheduledMsgs.filter(x => x.id !== id));
-        renderScheduledMsgsList();
-        toast('Scheduled message cancelled.');
-      } catch (e) { toast(e.message || 'Could not cancel.', 'error'); }
-    };
-  });
+  const targets = [$('sched-pending-list'), $('settings-scheduled-list')].filter(Boolean);
+  for (const listEl of targets) {
+    if (!sorted.length) { listEl.innerHTML = '<div class="sched-empty">No scheduled messages yet.</div>'; continue; }
+    listEl.innerHTML = sorted.map(it => {
+      const when = new Date(it.sendAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      return `<div class="sched-row"><div class="sched-row-body"><div class="sched-row-text">${esc(it.text)}</div><div class="sched-row-meta">${esc(it.target && it.target.label || 'Chat')} · ${esc(when)}</div></div><button type="button" class="btn-secondary slim" data-sched-cancel="${esc(it.id)}">Unschedule</button></div>`;
+    }).join('');
+    listEl.querySelectorAll('[data-sched-cancel]').forEach(btn => {
+      btn.onclick = async () => {
+        const id = btn.dataset.schedCancel;
+        try {
+          await persistScheduledMsgs(scheduledMsgs.filter(x => x.id !== id));
+          renderScheduledMsgsList();
+          toast('Message unscheduled.');
+        } catch (e) { toast(e.message || 'Could not unschedule message.', 'error'); }
+      };
+    });
+  }
 }
 async function saveScheduledMessage(text, sendAt, targetSnap) {
   const clean = String(text || '').trim();
@@ -16611,6 +16612,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     if (item.dataset.pane === 'pane-updates') renderUpdates();
     if (item.dataset.pane === 'pane-appicon') renderAppIconPane();
     if (item.dataset.pane === 'pane-plugins') renderPluginsPane();
+    if (item.dataset.pane === 'pane-scheduled') renderScheduledMsgsList();
     if (item.dataset.pane === 'pane-premium') renderSubscriptionsView($('subscriptions-pane-body'));
     if (item.dataset.pane === 'pane-payments' && typeof renderPaymentSettings === 'function') renderPaymentSettings();
     if (item.dataset.pane === 'pane-quickopen') renderQuickOpen();
