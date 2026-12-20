@@ -6387,9 +6387,10 @@ async function aiRoute(env, b, ctx = null) {
     const modelCfg = resolveSapphireModel(b && b.model);
     const [prof, usageDoc, infDoc] = await fsGetMany(env, [`users/${me.name}`, aiUsagePath(me.name), AI_INF_TOKENS_PATH]);
     const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
-    const infMap = sanitizeInfUsersMap(infDoc && infDoc.data && infDoc.data.users);
-    const qInfo = aiQuotaInfo(u, !!infMap[me.name]);
-    if (modelCfg.premiumOnly && !qInfo.canUsePremiumModels) {
+    const infOn = hasInfTokens(infDoc, me.name);
+    const qInfo = aiLimitsOf(u, infOn);
+    const canPremium = ['owner', 'coowner', 'premium'].includes(qInfo.accountTier);
+    if (modelCfg.premiumOnly && !canPremium) {
       fail(403, `${modelCfg.name} requires Frixion Plus/Premium. Pick Sapphire 4 Flux or Sapphire 4 Bolt in Clanker +.`);
     }
     const usageData = (usageDoc && usageDoc.data) || {};

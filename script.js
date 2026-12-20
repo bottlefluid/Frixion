@@ -15096,6 +15096,12 @@ const SLASH_COMMANDS = [
   { name: 'wordle', desc: 'Start a game of Wordle', appCmd: true, app: 'wordle', options: [] },
   { name: 'venpurge', desc: 'vencord purge — Purge all locally logged deleted messages', plugin: 'venion', group: 'venion', options: [] },
   { name: 'terminal', desc: 'Open a live interactive terminal in this chat', plugin: 'terminal', group: 'terminal', options: [] },
+  { name: 'clanker', desc: 'Clanker + — summarize, write a reply, or run HELLDIVE (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
+    { name: 'action', desc: 'summarize, write [hint], or helldive <command>', required: true },
+  ] },
+  { name: 'helldive', desc: 'Clanker + HELLDIVE — command Sapphire to act in Frixion (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
+    { name: 'command', desc: 'What you want Sapphire to do or answer', required: true },
+  ] },
   { name: 'tts', desc: 'Send a text-to-speech message', needs: 'sendTTS', options: [
     { name: 'message', desc: 'What should be read out loud', required: true },
   ] },
@@ -15144,6 +15150,8 @@ const SLASH_IMAGES = {
   tts:       slashTile('#f59e0b', '<path d="M15 26h8l10-8v28l-10-8h-8z" fill="#fff"/><path d="M41 26a9 9 0 0 1 0 12M46 20a17 17 0 0 1 0 24"/>'),
   venpurge:  slashTile('#ed4245', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/><path d="M14 50L50 14"/>'),
   terminal:  slashTile('#18181b', '<path d="M16 22l12 10-12 10M30 42h18"/>'),
+  clanker:   slashTile('#4f46e5', '<path d="M32 14v8M20 28h24a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V32a4 4 0 0 1 4-4z"/><circle cx="26" cy="38" r="2.5" fill="#fff"/><circle cx="38" cy="38" r="2.5" fill="#fff"/>'),
+  helldive:  slashTile('#b91c1c', '<path d="M32 14v28M20 30l12 12 12-12M18 48h28"/>'),
 };
 // Sapphire's commands all show Sapphire's own picture, like a bot's commands do in Discord.
 SLASH_COMMANDS.forEach(c => { if (!c.img) c.img = c.group === 'sapphire' ? SAPPHIRE_AVATAR_URL : SLASH_IMAGES[c.name] || ''; });
@@ -15153,6 +15161,7 @@ const SLASH_GROUPS = [
   { id: 'wordle', name: 'Wordle', img: typeof WORDLE_AVATAR_URL === 'string' ? WORDLE_AVATAR_URL : '' },
   { id: 'venion', name: 'Venion', img: slashTile('#ed4245', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/>') },
   { id: 'terminal', name: 'Terminal', img: slashTile('#18181b', '<path d="M16 22l12 10-12 10M30 42h18"/>') },
+  { id: 'clanker', name: 'Clanker +', img: slashTile('#4f46e5', '<path d="M32 14v8M20 28h24a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V32a4 4 0 0 1 4-4z"/><circle cx="26" cy="38" r="2.5" fill="#fff"/><circle cx="38" cy="38" r="2.5" fill="#fff"/>') },
 ];
 function slashGroupOf(cmd) { return SLASH_GROUPS.find(g => g.id === cmd.group) || SLASH_GROUPS[0]; }
 function slashIconHTML(cmd, cls) {
