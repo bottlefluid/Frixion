@@ -6947,14 +6947,14 @@ function forceRefreshEveryone() {
   if (!realOwner()) { toast('Owner only.', 'error'); return; }
   confirmAction({
     title: 'Force refresh everyone?',
-    body: 'This will immediately reload Frixion for every other user currently on the site.',
+    body: 'This will immediately reload Frixion for everyone currently on the site, including you.',
     confirmLabel: 'Force Refresh',
     onConfirm: async () => {
       const nonce = Date.now();
       try { localStorage.setItem(ANN_REFRESH_KEY, String(nonce)); } catch (e) {}
       try {
         await db.collection('config').doc('siteBroadcast').set({ forceRefreshNonce: nonce, forceRefreshBy: myUid }, { merge: true });
-        toast('Force refresh sent to everyone.');
+        location.reload();
       } catch (e) { toast(e.message || 'Could not send force refresh.', 'error'); }
     },
   });
