@@ -15405,13 +15405,6 @@ function finishCommandMode() {
     text = v ? `/sfmode ${v}` : '/sfmode';
   } else if (cmd.name === 'tts') text = `/tts ${vals[0]}`;
   else if (cmd.name === 'ping') text = `/ping ${vals[0]}`;
-  else if (cmd.name === 'clanker') {
-    const act = vals[0].toLowerCase();
-    if (!['summarize', 'write', 'helldive'].includes(act)) { switchCommandOption(0); toast('Use summarize, write, or helldive.', 'error'); return null; }
-    text = (act !== 'summarize' && vals[1]) ? `/clanker ${act} ${vals[1]}` : `/clanker ${act}`;
-  } else if (cmd.name === 'helldive') {
-    text = `/helldive ${vals[0]}`;
-  }
   else if (cmd.name === 'spoiler') text = spoilerText(vals[0]);
   else if (cmd.name === 'raw') text = `/raw ${cmdMode.values[0].replace(/^\s+|\s+$/g, '')}`;
   else text = `/${cmd.name}`;
