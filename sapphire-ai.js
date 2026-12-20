@@ -297,26 +297,6 @@
       b.innerHTML = '<span>SapphireAI isn\'t connected to an AI key yet.</span>';
       return;
     }
-    if (state.puterPending) {
-      b.className = 'sai-banner';
-      b.innerHTML = '<span>Finish signing in to Puter in your browser…</span><button type="button" class="btn-primary" id="sai-banner-puter-reopen">Open Browser</button><button type="button" class="btn-secondary" id="sai-banner-puter-cancel">Cancel</button>';
-      const reopenBtn = el('sai-banner-puter-reopen');
-      const cancelBtn = el('sai-banner-puter-cancel');
-      if (reopenBtn) reopenBtn.onclick = () => {
-        if (typeof window.frixionReopenPuterConnect === 'function') window.frixionReopenPuterConnect();
-      };
-      if (cancelBtn) cancelBtn.onclick = () => {
-        if (typeof window.frixionCancelPuterConnect === 'function') window.frixionCancelPuterConnect();
-      };
-      return;
-    }
-    if (state.puter && !state.puter.connected && !state.puter.mockBypass) {
-      b.className = 'sai-banner';
-      b.innerHTML = '<span>Connect your free Puter account to power SapphireAI models.</span><button type="button" class="btn-primary" id="sai-banner-puter-btn">Connect Puter</button>';
-      const btn = el('sai-banner-puter-btn');
-      if (btn) btn.onclick = () => connectPuterFromSapphire(true);
-      return;
-    }
     if (state.mode === 'code' && state.env === 'cloud' && state.ghStatus && !state.ghStatus.connected) {
       b.className = 'sai-banner';
       b.innerHTML = '<span>Connect GitHub in <strong>Settings &gt; Applications</strong> to run Sapphire Code in the Cloud, or switch to Local PC Folder.</span><button type="button" class="btn-primary" id="sai-banner-apps-btn">Connect GitHub</button>';
@@ -1389,8 +1369,7 @@
   }
 
   async function streamAiAction(payload, ac) {
-    const livePuterTok = (window.puter && typeof window.puter.authToken === 'string' && window.puter.authToken.trim()) ? window.puter.authToken.trim() : '';
-    const enrichedPayload = (livePuterTok && !payload.puterToken) ? { puterToken: livePuterTok, ...payload } : payload;
+    const enrichedPayload = payload;
     const canStream = typeof ADMIN_API === 'string' && typeof auth === 'object' && auth && auth.currentUser;
     if (!canStream) return { finalDone: await orbsCall('ai', enrichedPayload), pendingTool: null };
 
@@ -1560,13 +1539,6 @@
       }
     }
 
-    if (state.puter && !state.puter.connected && !state.puter.mockBypass && !(window.puter && window.puter.authToken)) {
-      const pRes = await connectPuterFromSapphire(false, 'Connect your free Puter account first (or link a token in Settings > Applications).');
-      if (!pRes || !pRes.connected) {
-        return;
-      }
-    }
-
     const hadChat = !!activeChat();
     const targetId = state.activeChatId || null;
     let tempChatId = hadChat ? targetId : '__pending__';
@@ -1668,10 +1640,6 @@
         if (err && err.quota) state.quota = err.quota;
         if (err && err.limits) state.limits = err.limits;
         if (err && err.configured === false) state.configured = false;
-        if (err && err.code === 'PUTER_AUTH_REQUIRED') {
-          state.puter = { ...(state.puter || {}), connected: false, mockBypass: false };
-          renderBanner();
-        }
         toast((err && err.message) || 'Sapphire could not answer right now.', 'err');
         if (err && (err.code === 'AI_MODEL_PREMIUM' || err.code === 'AI_CHAT_LIMIT' || err.code === 'AI_PROMPT_LIMIT')) {
           if (!hasPremiumAccess()) openPremiumUpgrade();

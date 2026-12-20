@@ -4355,38 +4355,38 @@ const SAPPHIRE_PERMS = [
 ];
 const SAPPHIRE_MODEL_PREFS = {
   'sapphire-4-null': {
-    providers: ['puter'],
+    providers: ['nvidia'],
     models: {
-      puter: ['claude-opus-5-5', 'anthropic/claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'],
-      mock: ['claude-opus-5-5'],
+      nvidia: ['qwen/qwen4-35b-a3b', 'nvidia/nemotron-3.5-bolt-e4b'],
+      mock: ['qwen/qwen4-35b-a3b'],
     },
   },
   'sapphire-4-core': {
-    providers: ['puter'],
+    providers: ['nvidia'],
     models: {
-      puter: ['claude-sonnet-5-5', 'claude-sonnet-5', 'gemini-4-hydrogen'],
-      mock: ['claude-sonnet-5-5'],
+      nvidia: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-bolt-e4b'],
+      mock: ['nvidia/nemotron-3-ultra-550b-a55b'],
     },
   },
   'sapphire-4-flux': {
-    providers: ['puter'],
+    providers: ['nvidia'],
     models: {
-      puter: ['gemini-4-hydrogen', 'claude-haiku-5-5'],
-      mock: ['gemini-4-hydrogen'],
+      nvidia: ['minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3.5-bolt-e4b'],
+      mock: ['minimaxai/minimax-m3.1-flash'],
     },
   },
   'sapphire-4-bolt': {
-    providers: ['puter'],
+    providers: ['nvidia'],
     models: {
-      puter: ['claude-haiku-5-5', 'gemini-4-hydrogen'],
-      mock: ['claude-haiku-5-5'],
+      nvidia: ['nvidia/nemotron-3.5-bolt-e4b'],
+      mock: ['nvidia/nemotron-3.5-bolt-e4b'],
     },
   },
   'sapphire-3.8-spark': {
-    providers: ['puter'],
+    providers: ['nvidia'],
     models: {
-      puter: ['gpt-6-luna', 'claude-haiku-5-5'],
-      mock: ['gpt-6-luna'],
+      nvidia: ['z-ai/glm-5.3-flash', 'nvidia/nemotron-3.5-bolt-e4b'],
+      mock: ['z-ai/glm-5.3-flash'],
     },
   },
 };
@@ -4407,7 +4407,7 @@ const FRIXION_KNOWLEDGE = [
   '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4 Null, Sapphire 4 Core & legacy models under More models.',
   '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
   '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
-  '- Settings > Applications: Connect your free Puter account (for SapphireAI models) and your GitHub account (All repositories or Only selected repositories so Sapphire Code can read, edit, and commit directly to GitHub).',
+  '- Settings > Applications: Connect your GitHub account (All repositories or Only selected repositories so Sapphire Code can read, edit, and commit directly to GitHub).',
   '- Settings > App: SapphireAI (Chat + Code modes, midnight ET daily reset; Sapphire 4 Null, Sapphire 4 Core, Sapphire 4 Flux default, Sapphire 4 Bolt, plus Sapphire 3.8 Spark under More models; Effort Low–Max; Manual/Auto/Turbo permission modes; ULTRACODE same-model parallel swarm; Local PC folder via browser or FrxDesktop & Cloud GitHub environments; instant chat creation & 24/7 background Chat/Cloud execution), Archive (Frixion Firebase), and Quick Open shortcuts.',
 ].join('\n');
 
@@ -4610,47 +4610,28 @@ async function completePuterHandoff(env, request, b) {
   fail(409, 'Frixion is busy. Try again.');
 }
 
-function aiProviderGroups(env, opts = {}) {
+function aiProviderGroups(env) {
   const groups = [];
-  const forcePuter = !!(opts && opts.forcePuter && env && env.TEST_TOKENS === '1');
-  if (!forcePuter && env && env.TEST_TOKENS === '1' && typeof env.AI_TEST_URL === 'string' && env.AI_TEST_URL.trim()) {
+  if (env && env.TEST_TOKENS === '1' && typeof env.AI_TEST_URL === 'string' && env.AI_TEST_URL.trim()) {
     const tKeys = splitSecretKeys(env, 'AI_TEST_KEYS');
     const customMockModel = env.AI_TEST_MODEL && String(env.AI_TEST_MODEL).trim();
     groups.push({
       provider: 'mock', kind: 'openai', url: env.AI_TEST_URL.trim(),
       keys: tKeys.length ? tKeys : ['mock-key-1'],
-      models: [customMockModel || 'gemini-4-hydrogen'],
+      models: [customMockModel || 'minimaxai/minimax-m3.1-flash'],
       customModel: !!customMockModel,
     });
   }
-  const seen = new Set();
-  const puterKeys = [];
-  const addPuterKey = k => {
-    const clean = typeof k === 'string' ? k.trim() : '';
-    if (!clean || seen.has(clean)) return;
-    seen.add(clean);
-    puterKeys.push(clean);
-  };
-  if (opts && typeof opts.puterToken === 'string') addPuterKey(opts.puterToken);
-  for (const k of splitSecretKeys(env, ['PUTER', 'PUTER_TOKEN', 'PUTER_API_KEY'])) addPuterKey(k);
-  if (puterKeys.length) {
-    const base = puterApiBase(env);
+  const nvidiaKeys = splitSecretKeys(env, ['NVIDIA', 'NVIDIA_API_KEY']);
+  if (nvidiaKeys.length) {
+    const customModel = typeof env.NVIDIA_MODEL === 'string' ? env.NVIDIA_MODEL.trim() : '';
     groups.push({
-      provider: 'puter',
+      provider: 'nvidia',
       kind: 'openai',
-      url: `${base}/puterai/openai/v1/chat/completions`,
-      keys: puterKeys,
-      models: ['gemini-4-hydrogen'],
-      customModel: false,
-      extraHeaders: null,
-    });
-    groups.push({
-      provider: 'puter_driver',
-      kind: 'puter_driver',
-      url: `${base}/drivers/call`,
-      keys: puterKeys,
-      models: ['gemini-4-hydrogen'],
-      customModel: false,
+      url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+      keys: nvidiaKeys,
+      models: customModel ? [customModel] : ['minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3.5-bolt-e4b'],
+      customModel: !!customModel,
       extraHeaders: null,
     });
   }
@@ -4658,8 +4639,14 @@ function aiProviderGroups(env, opts = {}) {
 }
 
 function aiConfiguredSummary(env) {
-  const keyCount = splitSecretKeys(env, ['PUTER', 'PUTER_TOKEN', 'PUTER_API_KEY']).length;
-  return { configured: true, providers: ['puter'], mode: 'puter', keyCount };
+  const groups = aiProviderGroups(env);
+  let keyCount = 0;
+  const providers = [];
+  for (const g of groups) {
+    keyCount += g.keys.length;
+    if (g.provider !== 'mock') providers.push(g.provider);
+  }
+  return { configured: keyCount > 0, providers, mode: 'nvidia', keyCount };
 }
 
 function extractOpenAiReply(j) {
@@ -4965,8 +4952,8 @@ function throwClassifiedSapphireFailure({ actionErr, sawPuterQuota, sawPuterAuth
 async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   const rawGroups = aiProviderGroups(env, opts);
   if (!rawGroups.length) {
-    fail(401, 'Connect your free Puter account to use SapphireAI.', {
-      code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
+    fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.', {
+      code: 'AI_NOT_CONFIGURED', configured: false,
     });
   }
 
@@ -5235,8 +5222,8 @@ async function commitAiUsageOnly(env, name, today, deltaTokens, tierFallback) {
 async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}, externalSignal = null) {
   const rawGroups = aiProviderGroups(env, opts);
   if (!rawGroups.length) {
-    fail(401, 'Connect your free Puter account to use SapphireAI.', {
-      code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
+    fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.', {
+      code: 'AI_NOT_CONFIGURED', configured: false,
     });
   }
 
@@ -6339,10 +6326,48 @@ async function aiRoute(env, b, ctx = null) {
   }
 
   if (action === 'puter_status') {
-    const { prof, puterDoc, needsSql } = await readAiStateDocs(env, me.name);
-    if (needsSql) fail(503, 'SapphireAI storage is not initialized yet. Run SQL 018 in Supabase.', { needsSql: true });
-    mine(prof, me);
-    return { ok: true, ...publicPuterStatus(env, puterDoc && puterDoc.data) };
+    return { ok: true, connected: false, disabled: true, username: '' };
+  }
+
+  if (action === 'clanker') {
+    const mode = String((b && b.mode) || '').trim().toLowerCase();
+    if (mode !== 'summarize' && mode !== 'write') fail(400, 'Use /clanker summarize or /clanker write.');
+    const modelCfg = resolveSapphireModel(b && b.model);
+    const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+    const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
+    const qInfo = aiQuotaInfo(u, false);
+    if (modelCfg.premiumOnly && !qInfo.canUsePremiumModels) {
+      fail(403, `${modelCfg.name} requires Frixion Plus/Premium. Pick Sapphire 4 Flux or Sapphire 4 Bolt in Clanker +.`);
+    }
+    if (!cfg.configured) fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.');
+    const rawMsgs = Array.isArray(b && b.messages) ? b.messages.slice(-80) : [];
+    const transcript = rawMsgs
+      .map(m => {
+        const who = String((m && m.who) || 'User').slice(0, 40);
+        const text = String((m && m.text) || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+        return text ? `${who}: ${text}` : '';
+      })
+      .filter(Boolean)
+      .join('\n')
+      .slice(0, 14000);
+    if (!transcript) fail(400, 'No recent messages found to read.');
+    const hint = String((b && b.hint) || '').trim().slice(0, 300);
+    const sys = mode === 'summarize'
+      ? `You are ${modelCfg.name} inside Frixion (Clanker +). Summarize this chat conversation clearly and concisely in plain bullet points. Highlight key topics, decisions, and anything still open. Never mention underlying model names or API providers.`
+      : `You are ${modelCfg.name} inside Frixion (Clanker +). Write the next single natural chat message that "${me.name}" could send in this conversation based on the recent context${hint ? ` and this instruction: "${hint}"` : ''}. Output ONLY the message text itself, with no quotes, labels, or explanation. Never mention underlying model names or API providers.`;
+    const userPrompt = mode === 'summarize'
+      ? `Summarize this conversation:\n\n${transcript}`
+      : `Recent conversation:\n\n${transcript}\n\nWrite ${me.name}'s next message.`;
+    const out = await callSapphireUpstream(env, [{ role: 'user', text: userPrompt }], mode === 'summarize' ? 600 : 180, {
+      systemPrompt: sys,
+      modelCfg,
+      temperature: mode === 'summarize' ? 0.3 : 0.7,
+      maxAttempts: 4,
+      timeoutMs: 25000,
+    });
+    const text = String((out && out.text) || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (!text) fail(502, 'Clanker + got an empty reply. Try again.');
+    return { ok: true, mode, model: modelCfg.name, text };
   }
 
   if (action === 'puter_connect') {
@@ -7551,15 +7576,14 @@ async function aiRoute(env, b, ctx = null) {
       fail(409, msg, { code: 'AI_CHAT_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
     }
 
-    const forcePuter = !!(b && b.forcePuter && env && env.TEST_TOKENS === '1');
-    const mockBypass = !!(env && env.TEST_TOKENS === '1' && typeof env.AI_TEST_URL === 'string' && env.AI_TEST_URL.trim() && !forcePuter);
-    const puterToken = resolvePuterTokenFrom(b, puterDoc);
-    if (!mockBypass && !puterToken && !cfg.keyCount) {
-      fail(401, 'Connect your free Puter account to use SapphireAI.', {
-        code: 'PUTER_AUTH_REQUIRED', puterNeedsAuth: true, configured: true,
+    if (!cfg.configured) {
+      fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.', {
+        code: 'AI_NOT_CONFIGURED', configured: false,
         quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo),
       });
     }
+    const forcePuter = false;
+    const puterToken = '';
 
     const chatId = existingChat ? existingChat.id : ('chat_' + Date.now().toString(36) + '_' + randHex(3));
     const runId = 'run_' + Date.now().toString(36) + '_' + randHex(3);

@@ -14291,6 +14291,17 @@ async function sendMessage() {
     if (typeof window.openChatTerminalCommand === 'function') window.openChatTerminalCommand();
     return;
   }
+  // /clanker summarize | /clanker write [hint] (Clanker + plugin)
+  if (!rawFlag && !pendingAttachments.length && /^\/clanker(?:\s+([\s\S]*))?$/i.test(raw)) {
+    const m = /^\/clanker(?:\s+([\s\S]*))?$/i.exec(raw);
+    input.value = '';
+    autoResize(input);
+    updateComposerCharCount();
+    clearMyTypingDoc();
+    closeMentionPopup();
+    runClankerCommand((m && m[1]) || '');
+    return;
+  }
   // "/wordle" starts a Wordle game card (the app has to be added to the server first).
   if (!rawFlag && !pendingAttachments.length && /^\/wordle$/i.test(raw)) {
     input.value = '';
@@ -16653,7 +16664,80 @@ const FRIXION_PLUGINS = [
     version: '1.0',
     desc: 'Blocks blue light with a warm amber screen filter to help you sleep.',
   },
+  {
+    id: 'clankerplus',
+    name: 'Clanker +',
+    version: '1.0',
+    desc: 'Pick a Sapphire model to summarize your DM/group chat (/clanker summarize) or draft your next reply (/clanker write).',
+  },
 ];
+const CLANKER_MODEL_KEY = 'frixion_clanker_model_v1';
+const CLANKER_MODELS = [
+  { id: 'sapphire-4-flux', name: 'Sapphire 4 Flux' },
+  { id: 'sapphire-4-bolt', name: 'Sapphire 4 Bolt' },
+  { id: 'sapphire-4-null', name: 'Sapphire 4 Null (Premium)' },
+  { id: 'sapphire-4-core', name: 'Sapphire 4 Core (Premium)' },
+  { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark (Premium)' },
+];
+function clankerModelId() {
+  try {
+    const v = localStorage.getItem(CLANKER_MODEL_KEY);
+    if (v && CLANKER_MODELS.some(m => m.id === v)) return v;
+  } catch (_) {}
+  return 'sapphire-4-flux';
+}
+async function runClankerCommand(rawArgs) {
+  if (!isPluginEnabled('clankerplus')) {
+    postEphemeral('Turn on **Clanker +** under **Settings > App > Plugins** to use `/clanker`.');
+    return;
+  }
+  const trimmed = String(rawArgs || '').trim();
+  const spaceIdx = trimmed.indexOf(' ');
+  const sub = (spaceIdx >= 0 ? trimmed.slice(0, spaceIdx) : trimmed).toLowerCase();
+  const hint = spaceIdx >= 0 ? trimmed.slice(spaceIdx + 1).trim() : '';
+  if (sub !== 'summarize' && sub !== 'write') {
+    postEphemeral('Usage: `/clanker summarize` or `/clanker write [optional hint]`');
+    return;
+  }
+  if (!['dm', 'groupdm', 'channel'].includes(currentView)) {
+    postEphemeral('Open a DM, group chat, or channel first to use `/clanker`.');
+    return;
+  }
+  const model = clankerModelId();
+  const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-80) : [];
+  const compact = srcMsgs
+    .map(m => {
+      if (!m || m.venionDeleted) return null;
+      const t = String(m.text || '').trim();
+      if (!t) return null;
+      const p = (m.uid && profileCache[m.uid]) || {};
+      const who = displayNameOf(p) || m.username || m.uid || 'User';
+      return { who, text: t };
+    })
+    .filter(Boolean);
+  if (!compact.length) {
+    postEphemeral('No recent text messages found in this chat for Clanker + to read.');
+    return;
+  }
+  postEphemeral(sub === 'summarize' ? '*Clanker + is summarizing this conversation...*' : '*Clanker + is drafting your next message...*');
+  try {
+    const res = await orbsCall('ai', { action: 'clanker', mode: sub, model, hint, messages: compact });
+    if (sub === 'summarize') {
+      postEphemeral(`**Summary (${res.model || 'Sapphire'}):**\n${res.text}`);
+    } else {
+      const box = $('msg-input');
+      if (box) {
+        box.value = res.text;
+        autoResize(box);
+        updateComposerCharCount();
+        box.focus();
+      }
+      toast(`Clanker + drafted a message with ${res.model || 'Sapphire'}.`);
+    }
+  } catch (e) {
+    postEphemeral(`Clanker + error: ${(e && e.message) || 'Could not reach SapphireAI.'}`);
+  }
+}
 const NIGHT_LIGHT_STRENGTH_KEY = 'frixion_night_light_strength_v1';
 function nightLightStrength() {
   try {
@@ -17097,6 +17181,7 @@ function renderPluginsPane() {
         </div>
         <div class="plugin-card-desc">${esc(pl.desc)}</div>
         ${pl.id === 'nightlight' ? `<label class="plugin-nl-row${on ? '' : ' is-off'}"><span>Warmth</span><input type="range" id="nightlight-strength" min="10" max="100" step="1" value="${nightLightStrength()}"><span class="plugin-nl-val" id="nightlight-strength-val">${nightLightStrength()}%</span></label>` : ''}
+        ${pl.id === 'clankerplus' ? `<label class="plugin-nl-row${on ? '' : ' is-off'}"><span>Model</span><select id="clanker-model-select" class="plugin-select">${CLANKER_MODELS.map(m => `<option value="${esc(m.id)}"${clankerModelId() === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>` : ''}
         ${meta ? `<div class="plugin-card-meta">${esc(meta)}</div>` : ''}
       </div>
       <div class="plugin-card-side">
@@ -17122,6 +17207,12 @@ function renderPluginsPane() {
       const valEl = $('nightlight-strength-val');
       if (valEl) valEl.textContent = `${v}%`;
       applyNightLight();
+    };
+  }
+  const clSel = $('clanker-model-select');
+  if (clSel) {
+    clSel.onchange = () => {
+      try { localStorage.setItem(CLANKER_MODEL_KEY, clSel.value); } catch (_) {}
     };
   }
 }
@@ -17461,7 +17552,7 @@ function drawApplicationsPane() {
     </div>`;
   }
 
-  box.innerHTML = puterHtml + ghHtml;
+  box.innerHTML = ghHtml;
 
   if ($('apps-puter-reopen-btn')) {
     $('apps-puter-reopen-btn').onclick = () => {
