@@ -1810,6 +1810,7 @@ const UPDATES = [
       'Sapphire AI Puter Fallback (#125): When Puter\'s OpenAI-style endpoint refuses a model, Sapphire now calls Puter\'s driver API, streams the reply, and shows clear quota or sign-in errors.',
       'Idle Time Limit & Sleep Detection (#126): A computer that goes to sleep now shows as Offline within about six minutes — macOS keeps the connection open while it sleeps, so each window sends a small heartbeat and a window that stops sending one no longer counts. A phone app or frozen tab that stops running shows Offline the same way, and someone idle for over a day shows as Offline instead of Idle forever. Reload open windows once: after that, anyone idle right now shows as Offline, and each window sends the heartbeat.',
       'Frixion\'s own attachment links: photos and files you send now load from frx-attachments.pages.dev/attachments/… so copying an image address or opening it in a new tab shows a Frixion link instead of a long cloudinary.com one.',
+      'Co-Owner Shop Editing: Co-Owners can now edit shop items made by Owners, and each Owner has a toggle in Settings > Accessibility to turn this on or off for their own items.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
@@ -6226,6 +6227,7 @@ function initAppForUser() {
     syncShakeFromProfile(myProfile);
     syncEpilepsyFromProfile(myProfile);
     syncNoRepeatEggsFromProfile(myProfile);
+    syncCoOwnerEditShopFromProfile();
     syncLiquidGlassFromProfile(myProfile);
     syncAppIconFromProfile(myProfile);
     syncPingSoundFromProfile(myProfile);
@@ -13619,6 +13621,7 @@ async function runSfmodeCommand(arg) {
     staffFlagsFromProfile(myProfile);
     profileCache[myUid] = myProfile;
     applyAdminVisibility();
+    applyCoOwnerEditShop();
     renderSelfPanel();
     if (currentView === 'channel' || currentView === 'dm' || currentView === 'groupdm') renderCurrentView();
     postEphemeral(next
@@ -17722,6 +17725,35 @@ function syncNoRepeatEggsFromProfile(p) {
 }
 
 // ============================================================
+// ACCESSIBILITY — LET CO-OWNERS EDIT MY SHOP ITEMS (Owner-only)
+// Stored on each Owner's own profile (a11yCoOwnerEditShop, default true).
+// Owners can always edit Co-Owner and lower-rank items regardless.
+// ============================================================
+function coOwnerCanEditOwnerShop(p) { return !(p && p.a11yCoOwnerEditShop === false); }
+function applyCoOwnerEditShop() {
+  const row = $('a11y-coowner-shop-row'), t = $('a11y-coowner-shop-toggle');
+  if (row) row.classList.toggle('hidden', !realOwner());
+  if (t) t.checked = coOwnerCanEditOwnerShop(myProfile);
+}
+async function setCoOwnerEditShop(on) {
+  if (!myUid || !realOwner()) return;
+  const prev = coOwnerCanEditOwnerShop(myProfile);
+  if (myProfile) myProfile.a11yCoOwnerEditShop = !!on;
+  if (profileCache[myUid]) profileCache[myUid].a11yCoOwnerEditShop = !!on;
+  applyCoOwnerEditShop();
+  try {
+    await db.collection('users').doc(myUid).update({ a11yCoOwnerEditShop: !!on });
+    toast(on ? 'Co-Owners can now edit your shop items.' : 'Co-Owners can no longer edit your shop items.');
+  } catch (e) {
+    if (myProfile) myProfile.a11yCoOwnerEditShop = prev;
+    if (profileCache[myUid]) profileCache[myUid].a11yCoOwnerEditShop = prev;
+    applyCoOwnerEditShop();
+    toast(e.message || 'Could not save setting.', 'error');
+  }
+}
+function syncCoOwnerEditShopFromProfile() { applyCoOwnerEditShop(); }
+
+// ============================================================
 // ACCESSIBILITY — LIQUID GLASS
 // Settings > Accessibility > "Liquid glass" sets html[data-liquid-glass], and style.css turns menus, pop-ups,
 // pickers, sheets and floating bars into frosted, see-through glass. Anything new that is a menu, pop-up or
@@ -21589,14 +21621,19 @@ function builtinChipVisual(type, item) {
 }
 // ---- Who made a shop item, and who may change it ----
 // Every item staff publish records createdBy. Only that person, or someone of a strictly higher rank (Owner > Co-Owner > Admin),
-// can edit, disable or delete it. Items with no creator on record (the built-in ones, and very old ones) stay open to all staff.
+// can edit, disable or delete it — except Co-Owners can also edit an Owner's items unless that Owner turned off
+// "Let Co-Owners edit my shop items" in Settings > Accessibility (a11yCoOwnerEditShop). Items with no creator on record
+// (the built-in ones, and very old ones) stay open to all staff.
 const shopItemCreator = item => (item && typeof item.createdBy === 'string' && item.createdBy) ? item.createdBy : null;
 function canEditShopItem(item) {
   const by = shopItemCreator(item);
   if (!by || by === myUid) return true;
   const theirs = profileCache[by];
   if (!theirs) return false;                       // their rank isn't known yet: stay locked until it is
-  return platformRank(myProfile) > platformRank(theirs);
+  const myR = platformRank(myProfile), theirR = platformRank(theirs);
+  if (myR > theirR) return true;                   // higher rank can always edit lower ranks (Owners edit Co-Owners & below no matter what)
+  if (myR === 2 && theirR === 3 && coOwnerCanEditOwnerShop(theirs)) return true; // Co-Owner editing an Owner's item when that Owner allows it
+  return false;
 }
 const shopCreatorName = by => { const p = profileCache[by]; return (p && displayNameOf(p)) || by; };
 const shopCreatorRequested = new Set();
@@ -21647,8 +21684,20 @@ async function openShopItemEditor(type, id) {
   const item = custom || def.builtins.find(x => x.id === id);
   if (!item) return;
   if (custom && shopItemCreator(custom)) {
-    await getProfile(shopItemCreator(custom));
-    if (!canEditShopItem(custom)) { toast(`${shopCreatorName(shopItemCreator(custom))} made this, so only they or a higher rank can change it.`, 'error'); return; }
+    const creatorUid = shopItemCreator(custom);
+    let creatorProf = await getProfile(creatorUid);
+    if (platformRank(myProfile) === 2 && platformRank(creatorProf) === 3) {
+      try {
+        const fresh = await db.collection('users').doc(creatorUid).get();
+        if (fresh.exists) { creatorProf = fresh.data(); profileCache[creatorUid] = creatorProf; profileFetchedAt[creatorUid] = Date.now(); }
+      } catch (e) {}
+    }
+    if (!canEditShopItem(custom)) {
+      const msg = (platformRank(myProfile) === 2 && platformRank(creatorProf) === 3)
+        ? `${shopCreatorName(creatorUid)} turned off Co-Owner editing for their shop items.`
+        : `${shopCreatorName(creatorUid)} made this, so only they or a higher rank can change it.`;
+      toast(msg, 'error'); return;
+    }
   }
   shopEditTarget = { type, id, isCustom: !!custom };
   $('shop-edit-title').textContent = `Edit ${item.name}`;
@@ -22889,6 +22938,8 @@ $('a11y-epilepsy-toggle').onchange = e => setEpilepsyMode(e.target.checked);
 applyEpilepsySetting();   // also applies the shake setting
 $('a11y-no-repeat-eggs-toggle').onchange = e => setNoRepeatEggs(e.target.checked);
 applyNoRepeatEggs();
+if ($('a11y-coowner-shop-toggle')) $('a11y-coowner-shop-toggle').onchange = e => setCoOwnerEditShop(e.target.checked);
+applyCoOwnerEditShop();
 $('a11y-glass-toggle').onchange = e => setLiquidGlass(e.target.checked);
 $('a11y-glass-opacity').oninput = e => setGlassTune({ opacity: +e.target.value });
 $('a11y-glass-strength').oninput = e => setGlassTune({ strength: +e.target.value });
