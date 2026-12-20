@@ -4278,6 +4278,57 @@ const AI_SLOW_THRESHOLD_MS = 120000;
 const AI_RESET_TZ = 'America/New_York';
 const AI_INF_TOKENS_PATH = 'aiUsage/!inf_tokens';
 let aiKeyCursor = 0;
+const AI_NIM_USAGE_PATH = 'aiUsage/!nvidia_key_usage';
+let aiKeyUsageMem = {};
+let aiKeyUsageLoadedAt = 0;
+
+async function ensureAiKeyUsageLoaded(env) {
+  if (Date.now() - aiKeyUsageLoadedAt < 30000 && Object.keys(aiKeyUsageMem).length) return;
+  try {
+    const [doc] = await fsGetMany(env, [AI_NIM_USAGE_PATH]);
+    const raw = doc && doc.data && doc.data.counts;
+    if (raw && typeof raw === 'object') {
+      const merged = { ...aiKeyUsageMem };
+      for (const [k, v] of Object.entries(raw)) {
+        const n = Number(v) || 0;
+        if (n > (Number(merged[k]) || 0)) merged[k] = n;
+      }
+      aiKeyUsageMem = merged;
+    }
+    aiKeyUsageLoadedAt = Date.now();
+  } catch (_) {}
+}
+
+function orderKeyIndicesByUsage(provider, kLen) {
+  const idxs = Array.from({ length: kLen }, (_, i) => i);
+  if (provider === 'mock' || kLen <= 1) return idxs;
+  const tieStart = aiKeyCursor++;
+  idxs.sort((a, b) => {
+    const ua = Number(aiKeyUsageMem[`${provider}:${a}`]) || 0;
+    const ub = Number(aiKeyUsageMem[`${provider}:${b}`]) || 0;
+    if (ua !== ub) return ua - ub;
+    return ((a - tieStart + kLen * 1000) % kLen) - ((b - tieStart + kLen * 1000) % kLen);
+  });
+  return idxs;
+}
+
+function bumpAiKeyUsage(env, provider, ki) {
+  if (!provider || provider === 'mock') return;
+  const keyId = `${provider}:${ki}`;
+  aiKeyUsageMem[keyId] = (Number(aiKeyUsageMem[keyId]) || 0) + 1;
+  // Best-effort non-blocking persist so cold isolates also pick the lowest-usage key
+  fsGetMany(env, [AI_NIM_USAGE_PATH])
+    .then(([doc]) => {
+      const cur = (doc && doc.data && doc.data.counts && typeof doc.data.counts === 'object') ? { ...doc.data.counts } : {};
+      for (const [k, v] of Object.entries(aiKeyUsageMem)) {
+        const n = Number(v) || 0;
+        if (n > (Number(cur[k]) || 0)) cur[k] = n;
+      }
+      cur[keyId] = Math.max(Number(cur[keyId]) || 0, Number(aiKeyUsageMem[keyId]) || 0);
+      return fsCommit(env, [setDocWrite(env, AI_NIM_USAGE_PATH, { counts: cur, updatedAt: Date.now() }, doc ? { updateTime: doc.updateTime } : { exists: false })]);
+    })
+    .catch(() => {});
+}
 
 function aiLocalDay(ms = Date.now()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -4963,16 +5014,15 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
   const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
 
-  // Order candidates per provider: rotate starting key across calls & try preferred model first before fallback models.
-  const offset = aiKeyCursor++;
+  // Order candidates per provider: pick the lowest-usage key first to balance usage across all 8 NVIDIA NIM keys.
+  await ensureAiKeyUsageLoaded(env);
   const candidates = [];
   for (const g of groups) {
     const kLen = g.keys.length;
-    const start = g.provider === 'mock' ? 0 : (offset % kLen);
+    const order = orderKeyIndicesByUsage(g.provider, kLen);
     for (const model of g.models) {
-      for (let i = 0; i < kLen; i++) {
-        const ki = (start + i) % kLen;
-        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
+      for (const ki of order) {
+        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen, ki, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
       }
     }
   }
@@ -5009,6 +5059,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
     let retried429 = false;
     for (let subTry = 0; subTry < 3 && attempts < limitFor(c); subTry++) {
       attempts++;
+      bumpAiKeyUsage(env, c.provider, c.ki);
       try {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: false, omitTemperature: dropTemp });
         const r = await fetch(c.url, {
@@ -5235,15 +5286,14 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
   const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
 
-  const offset = aiKeyCursor++;
+  await ensureAiKeyUsageLoaded(env);
   const candidates = [];
   for (const g of groups) {
     const kLen = g.keys.length;
-    const start = g.provider === 'mock' ? 0 : (offset % kLen);
+    const order = orderKeyIndicesByUsage(g.provider, kLen);
     for (const model of g.models) {
-      for (let i = 0; i < kLen; i++) {
-        const ki = (start + i) % kLen;
-        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
+      for (const ki of order) {
+        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen, ki, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
       }
     }
   }
@@ -6331,15 +6381,24 @@ async function aiRoute(env, b, ctx = null) {
 
   if (action === 'clanker') {
     const mode = String((b && b.mode) || '').trim().toLowerCase();
-    if (mode !== 'summarize' && mode !== 'write') fail(400, 'Use /clanker summarize or /clanker write.');
+    if (mode !== 'summarize' && mode !== 'write' && mode !== 'helldive') {
+      fail(400, 'Use /clanker summarize, /clanker write, or /clanker helldive <command>.');
+    }
     const modelCfg = resolveSapphireModel(b && b.model);
-    const [prof] = await fsGetMany(env, [`users/${me.name}`]);
+    const [prof, usageDoc, infDoc] = await fsGetMany(env, [`users/${me.name}`, aiUsagePath(me.name), AI_INF_TOKENS_PATH]);
     const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
-    const qInfo = aiQuotaInfo(u, false);
+    const infMap = sanitizeInfUsersMap(infDoc && infDoc.data && infDoc.data.users);
+    const qInfo = aiQuotaInfo(u, !!infMap[me.name]);
     if (modelCfg.premiumOnly && !qInfo.canUsePremiumModels) {
       fail(403, `${modelCfg.name} requires Frixion Plus/Premium. Pick Sapphire 4 Flux or Sapphire 4 Bolt in Clanker +.`);
     }
+    const usageData = (usageDoc && usageDoc.data) || {};
+    const usedBefore = usageData.day === today ? Math.max(0, Number(usageData.tokens) || 0) : 0;
+    if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
+      fail(429, `You've used all ${qInfo.dailyTokens.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`, { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore) });
+    }
     if (!cfg.configured) fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.');
+
     const rawMsgs = Array.isArray(b && b.messages) ? b.messages.slice(-80) : [];
     const transcript = rawMsgs
       .map(m => {
@@ -6350,24 +6409,73 @@ async function aiRoute(env, b, ctx = null) {
       .filter(Boolean)
       .join('\n')
       .slice(0, 14000);
-    if (!transcript) fail(400, 'No recent messages found to read.');
-    const hint = String((b && b.hint) || '').trim().slice(0, 300);
-    const sys = mode === 'summarize'
-      ? `You are ${modelCfg.name} inside Frixion (Clanker +). Summarize this chat conversation clearly and concisely in plain bullet points. Highlight key topics, decisions, and anything still open. Never mention underlying model names or API providers.`
-      : `You are ${modelCfg.name} inside Frixion (Clanker +). Write the next single natural chat message that "${me.name}" could send in this conversation based on the recent context${hint ? ` and this instruction: "${hint}"` : ''}. Output ONLY the message text itself, with no quotes, labels, or explanation. Never mention underlying model names or API providers.`;
-    const userPrompt = mode === 'summarize'
-      ? `Summarize this conversation:\n\n${transcript}`
-      : `Recent conversation:\n\n${transcript}\n\nWrite ${me.name}'s next message.`;
-    const out = await callSapphireUpstream(env, [{ role: 'user', text: userPrompt }], mode === 'summarize' ? 600 : 180, {
+    const hint = String((b && b.hint) || '').trim().slice(0, 600);
+    if (mode !== 'helldive' && !transcript) fail(400, 'No recent messages found to read.');
+    if (mode === 'helldive' && !hint) fail(400, 'Tell HELLDIVE what to do, e.g. /clanker helldive open shop or /clanker helldive send hi.');
+
+    let sys, userPrompt, maxTok, temp;
+    if (mode === 'summarize') {
+      sys = `You are ${modelCfg.name} inside Frixion (Clanker +). Summarize this chat conversation clearly and concisely in plain bullet points. Highlight key topics, decisions, and anything still open. Never mention underlying model names or API providers.`;
+      userPrompt = `Summarize this conversation:\n\n${transcript}`;
+      maxTok = 600; temp = 0.3;
+    } else if (mode === 'write') {
+      sys = `You are ${modelCfg.name} inside Frixion (Clanker +). Write the next single natural chat message that "${me.name}" could send in this conversation based on the recent context${hint ? ` and this instruction: "${hint}"` : ''}. Output ONLY the message text itself, with no quotes, labels, or explanation. Never mention underlying model names or API providers.`;
+      userPrompt = `Recent conversation:\n\n${transcript}\n\nWrite ${me.name}'s next message.`;
+      maxTok = 180; temp = 0.7;
+    } else {
+      sys = [
+        `You are ${modelCfg.name} running HELLDIVE inside Frixion (Clanker +) for user "${me.name}".`,
+        'Respond ONLY with a single valid JSON object (no markdown fences, no extra text): {"reply":"short natural reply back to the user","actions":[...]}',
+        'Allowed actions in the "actions" array:',
+        '- {"type":"send_message","text":"..."} (sends a message to the currently open chat)',
+        '- {"type":"draft_message","text":"..."} (puts a draft into the message box without sending)',
+        '- {"type":"schedule_message","text":"...","delayMinutes":10} (schedules a message in the open chat)',
+        '- {"type":"open_view","view":"friends|games|casino|codes|shop|bank|settings|plugins|scheduled|sapphireai|terminal|announcements"}',
+        '- {"type":"open_dm","username":"..."} (opens a DM with that username)',
+        '- {"type":"toggle_plugin","plugin":"venion|terminal|nightlight|clankerplus","on":true}',
+        '- {"type":"set_theme","theme":"dark|light|sync|ash|onyx"}',
+        '- {"type":"set_dnd","on":true}',
+        '- {"type":"summarize"} (summarizes the current chat)',
+        'If the user is just chatting or asking a question, set "actions":[] and answer directly in "reply". Never mention underlying model names or API providers.',
+      ].join('\n');
+      userPrompt = `${transcript ? `Recent chat context:\n${transcript}\n\n` : ''}User command: ${hint}`;
+      maxTok = 450; temp = 0.35;
+    }
+
+    const out = await callSapphireUpstream(env, [{ role: 'user', text: userPrompt }], maxTok, {
       systemPrompt: sys,
       modelCfg,
-      temperature: mode === 'summarize' ? 0.3 : 0.7,
-      maxAttempts: 4,
-      timeoutMs: 25000,
+      temperature: temp,
+      maxAttempts: 6,
+      timeoutMs: 30000,
     });
-    const text = String((out && out.text) || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-    if (!text) fail(502, 'Clanker + got an empty reply. Try again.');
-    return { ok: true, mode, model: modelCfg.name, text };
+    const rawText = String((out && out.text) || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (!rawText) fail(502, 'Clanker + got an empty reply. Try again.');
+
+    const baseTok = Math.max(1, Number(out && out.totalTokens) || Math.ceil((userPrompt.length + rawText.length) / 4));
+    const modelMult = Number(modelCfg.tokenMultiplier) || 1;
+    const modeMult = mode === 'helldive' ? 8 : 1;
+    const rawBilled = Math.max(1, Math.ceil(baseTok * modelMult * modeMult));
+    const billed = qInfo.unlimitedTokens ? rawBilled : Math.min(Math.max(0, qInfo.dailyTokens - usedBefore), rawBilled);
+    await commitAiUsageOnly(env, me.name, today, billed, qInfo.tier).catch(() => {});
+    const quota = buildAiQuota(qInfo, usedBefore + billed);
+
+    if (mode !== 'helldive') {
+      return { ok: true, mode, model: modelCfg.name, text: rawText, tokensUsed: billed, quota };
+    }
+
+    let parsed = null;
+    try {
+      const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const first = cleaned.indexOf('{');
+      const last = cleaned.lastIndexOf('}');
+      if (first >= 0 && last > first) parsed = JSON.parse(cleaned.slice(first, last + 1));
+    } catch (_) {}
+    const reply = parsed && typeof parsed.reply === 'string' && parsed.reply.trim()
+      ? parsed.reply.trim()
+      : rawText;
+    const actions = parsed && Array.isArray(parsed.actions) ? parsed.actions.slice(0, 6) : [];
+    return { ok: true, mode, model: modelCfg.name, reply, actions, tokensUsed: billed, quota };
   }
 
   if (action === 'puter_connect') {

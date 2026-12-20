@@ -14291,7 +14291,7 @@ async function sendMessage() {
     if (typeof window.openChatTerminalCommand === 'function') window.openChatTerminalCommand();
     return;
   }
-  // /clanker summarize | /clanker write [hint] (Clanker + plugin)
+  // /clanker summarize | /clanker write [hint] | /clanker helldive <cmd> (Clanker + plugin)
   if (!rawFlag && !pendingAttachments.length && /^\/clanker(?:\s+([\s\S]*))?$/i.test(raw)) {
     const m = /^\/clanker(?:\s+([\s\S]*))?$/i.exec(raw);
     input.value = '';
@@ -14300,6 +14300,17 @@ async function sendMessage() {
     clearMyTypingDoc();
     closeMentionPopup();
     runClankerCommand((m && m[1]) || '');
+    return;
+  }
+  // /helldive <cmd> (shortcut for /clanker helldive <cmd>, 8x SapphireAI credits)
+  if (!rawFlag && !pendingAttachments.length && /^\/helldive(?:\s+([\s\S]*))?$/i.test(raw)) {
+    const m = /^\/helldive(?:\s+([\s\S]*))?$/i.exec(raw);
+    input.value = '';
+    autoResize(input);
+    updateComposerCharCount();
+    clearMyTypingDoc();
+    closeMentionPopup();
+    runClankerCommand('helldive ' + ((m && m[1]) || ''));
     return;
   }
   // "/wordle" starts a Wordle game card (the app has to be added to the server first).
@@ -16668,7 +16679,7 @@ const FRIXION_PLUGINS = [
     id: 'clankerplus',
     name: 'Clanker +',
     version: '1.0',
-    desc: 'Pick a Sapphire model to summarize your DM/group chat (/clanker summarize) or draft your next reply (/clanker write).',
+    desc: 'Pick a Sapphire model to summarize chats (/clanker summarize), draft replies (/clanker write), or run HELLDIVE (/clanker helldive <command>, 8x SapphireAI credits).',
   },
 ];
 const CLANKER_MODEL_KEY = 'frixion_clanker_model_v1';
@@ -16686,6 +16697,64 @@ function clankerModelId() {
   } catch (_) {}
   return 'sapphire-4-flux';
 }
+function clankerModelName(id) {
+  const m = CLANKER_MODELS.find(x => x.id === id);
+  return m ? m.name : 'Sapphire 4 Flux';
+}
+async function executeHelldiveActions(actions) {
+  const done = [];
+  for (const a of (Array.isArray(actions) ? actions : [])) {
+    if (!a || typeof a !== 'object') continue;
+    const t = String(a.type || '');
+    try {
+      if (t === 'send_message' && typeof a.text === 'string' && a.text.trim()) {
+        await sendToCurrentConversation({ text: a.text.trim().slice(0, 4000), uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp() });
+        done.push('sent message');
+      } else if (t === 'draft_message' && typeof a.text === 'string') {
+        const box = $('msg-input');
+        if (box) { box.value = a.text.slice(0, 4000); autoResize(box); updateComposerCharCount(); box.focus(); done.push('drafted message'); }
+      } else if (t === 'schedule_message' && typeof a.text === 'string' && a.text.trim()) {
+        const mins = Math.max(1, Math.min(43200, Number(a.delayMinutes) || 10));
+        await saveScheduledMessage(a.text.trim(), Date.now() + mins * 60000, snapshotCurrentTarget());
+        done.push(`scheduled message (+${mins}m)`);
+      } else if (t === 'open_view') {
+        const v = String(a.view || '').toLowerCase();
+        if (v === 'shop') { openShopView && openShopView(); done.push('opened Shop'); }
+        else if (v === 'friends') { if (typeof showFriendsView === 'function') showFriendsView(); done.push('opened Friends'); }
+        else if (v === 'games') { if (typeof openGamesView === 'function') openGamesView(); done.push('opened Games'); }
+        else if (v === 'bank') { if (typeof openBankView === 'function') openBankView(); done.push('opened Bank'); }
+        else if (v === 'codes') { if (typeof openCodesView === 'function') openCodesView(); done.push('opened Codes'); }
+        else if (v === 'casino') { if (typeof openCasinoView === 'function') openCasinoView(); done.push('opened Casino'); }
+        else if (v === 'sapphireai') { if (typeof openSapphireAI === 'function') openSapphireAI(); done.push('opened SapphireAI'); }
+        else if (v === 'terminal') { if (typeof openFullscreenTerminal === 'function') openFullscreenTerminal(); done.push('opened Terminal'); }
+        else if (v === 'plugins') { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-plugins"]'); if (nav) nav.click(); done.push('opened Plugins'); }
+        else if (v === 'scheduled') { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-scheduled"]'); if (nav) nav.click(); done.push('opened Scheduled Messages'); }
+        else if (v === 'announcements' && realOwner()) { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-announcements"]'); if (nav) nav.click(); done.push('opened Announcements'); }
+        else if (v === 'settings') { openModal('settings-modal'); done.push('opened Settings'); }
+      } else if (t === 'open_dm' && typeof a.username === 'string' && a.username.trim()) {
+        if (typeof openDMWith === 'function') { await openDMWith(a.username.trim()); done.push(`opened DM with ${a.username.trim()}`); }
+      } else if (t === 'toggle_plugin' && typeof a.plugin === 'string') {
+        const pid = a.plugin.trim().toLowerCase();
+        if (FRIXION_PLUGINS.some(p => p.id === pid)) { setPluginEnabled(pid, !!a.on); done.push(`${a.on ? 'enabled' : 'disabled'} ${pid}`); }
+      } else if (t === 'set_theme' && typeof a.theme === 'string') {
+        const th = a.theme.trim().toLowerCase();
+        if (['dark', 'light', 'sync', 'ash', 'onyx'].includes(th)) {
+          applyTheme(th);
+          if (myUid) db.collection('users').doc(myUid).update({ theme: th }).catch(() => {});
+          done.push(`theme -> ${th}`);
+        }
+      } else if (t === 'set_dnd') {
+        const on = !!a.on;
+        if (myUid) db.collection('users').doc(myUid).update({ dnd: on }).catch(() => {});
+        done.push(`DND ${on ? 'on' : 'off'}`);
+      } else if (t === 'summarize') {
+        runClankerCommand('summarize');
+        done.push('summarized chat');
+      }
+    } catch (_) {}
+  }
+  return done;
+}
 async function runClankerCommand(rawArgs) {
   if (!isPluginEnabled('clankerplus')) {
     postEphemeral('Turn on **Clanker +** under **Settings > App > Plugins** to use `/clanker`.');
@@ -16695,12 +16764,16 @@ async function runClankerCommand(rawArgs) {
   const spaceIdx = trimmed.indexOf(' ');
   const sub = (spaceIdx >= 0 ? trimmed.slice(0, spaceIdx) : trimmed).toLowerCase();
   const hint = spaceIdx >= 0 ? trimmed.slice(spaceIdx + 1).trim() : '';
-  if (sub !== 'summarize' && sub !== 'write') {
-    postEphemeral('Usage: `/clanker summarize` or `/clanker write [optional hint]`');
+  if (sub !== 'summarize' && sub !== 'write' && sub !== 'helldive') {
+    postEphemeral('Usage: `/clanker summarize`, `/clanker write [hint]`, or `/clanker helldive <command>` (alias: `/helldive <command>`).');
     return;
   }
-  if (!['dm', 'groupdm', 'channel'].includes(currentView)) {
+  if (sub !== 'helldive' && !['dm', 'groupdm', 'channel'].includes(currentView)) {
     postEphemeral('Open a DM, group chat, or channel first to use `/clanker`.');
+    return;
+  }
+  if (sub === 'helldive' && !hint) {
+    postEphemeral('Tell HELLDIVE what to do, e.g. `/helldive open shop` or `/helldive say hi`.');
     return;
   }
   const model = clankerModelId();
@@ -16715,16 +16788,16 @@ async function runClankerCommand(rawArgs) {
       return { who, text: t };
     })
     .filter(Boolean);
-  if (!compact.length) {
+  if (sub !== 'helldive' && !compact.length) {
     postEphemeral('No recent text messages found in this chat for Clanker + to read.');
     return;
   }
-  postEphemeral(sub === 'summarize' ? '*Clanker + is summarizing this conversation...*' : '*Clanker + is drafting your next message...*');
+  postEphemeral(sub === 'summarize' ? '*Clanker + is summarizing this conversation...*' : sub === 'helldive' ? '*HELLDIVE is executing your command (8x credits)...*' : '*Clanker + is drafting your next message...*');
   try {
     const res = await orbsCall('ai', { action: 'clanker', mode: sub, model, hint, messages: compact });
     if (sub === 'summarize') {
-      postEphemeral(`**Summary (${res.model || 'Sapphire'}):**\n${res.text}`);
-    } else {
+      postEphemeral(`**Summary (${res.model || 'Sapphire'}):**\n${res.text}${res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used)*` : ''}`);
+    } else if (sub === 'write') {
       const box = $('msg-input');
       if (box) {
         box.value = res.text;
@@ -16733,6 +16806,11 @@ async function runClankerCommand(rawArgs) {
         box.focus();
       }
       toast(`Clanker + drafted a message with ${res.model || 'Sapphire'}.`);
+    } else {
+      const done = await executeHelldiveActions(res.actions);
+      const actNote = done.length ? `\n*Actions: ${done.join(', ')}*` : '';
+      const tokNote = res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used · 8x HELLDIVE)*` : '';
+      postEphemeral(`**HELLDIVE (${res.model || 'Sapphire'}):** ${res.reply || 'Done.'}${actNote}${tokNote}`);
     }
   } catch (e) {
     postEphemeral(`Clanker + error: ${(e && e.message) || 'Could not reach SapphireAI.'}`);
@@ -17181,7 +17259,7 @@ function renderPluginsPane() {
         </div>
         <div class="plugin-card-desc">${esc(pl.desc)}</div>
         ${pl.id === 'nightlight' ? `<label class="plugin-nl-row${on ? '' : ' is-off'}"><span>Warmth</span><input type="range" id="nightlight-strength" min="10" max="100" step="1" value="${nightLightStrength()}"><span class="plugin-nl-val" id="nightlight-strength-val">${nightLightStrength()}%</span></label>` : ''}
-        ${pl.id === 'clankerplus' ? `<label class="plugin-nl-row${on ? '' : ' is-off'}"><span>Model</span><select id="clanker-model-select" class="plugin-select">${CLANKER_MODELS.map(m => `<option value="${esc(m.id)}"${clankerModelId() === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>` : ''}
+        ${pl.id === 'clankerplus' ? `<div class="plugin-nl-row${on ? '' : ' is-off'}"><span>Model</span><div class="fx-dd" id="clanker-model-dd"><button type="button" class="fx-dd-btn" id="clanker-model-btn" aria-haspopup="listbox" aria-expanded="false"><span>${esc(clankerModelName(clankerModelId()))}</span><span class="fx-dd-chev">▾</span></button><div class="fx-dd-menu hidden" id="clanker-model-menu" role="listbox">${CLANKER_MODELS.map(m => `<button type="button" class="fx-dd-opt${clankerModelId() === m.id ? ' is-sel' : ''}" data-clanker-model="${esc(m.id)}" role="option" aria-selected="${clankerModelId() === m.id ? 'true' : 'false'}"><span>${esc(m.name)}</span>${clankerModelId() === m.id ? '<span class="fx-dd-chk">✓</span>' : ''}</button>`).join('')}</div></div></div>` : ''}
         ${meta ? `<div class="plugin-card-meta">${esc(meta)}</div>` : ''}
       </div>
       <div class="plugin-card-side">
@@ -17209,11 +17287,28 @@ function renderPluginsPane() {
       applyNightLight();
     };
   }
-  const clSel = $('clanker-model-select');
-  if (clSel) {
-    clSel.onchange = () => {
-      try { localStorage.setItem(CLANKER_MODEL_KEY, clSel.value); } catch (_) {}
+  const clBtn = $('clanker-model-btn'), clMenu = $('clanker-model-menu');
+  if (clBtn && clMenu) {
+    clBtn.onclick = e => {
+      e.stopPropagation();
+      const open = clMenu.classList.toggle('hidden');
+      clBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
     };
+    clMenu.querySelectorAll('[data-clanker-model]').forEach(opt => {
+      opt.onclick = e => {
+        e.stopPropagation();
+        try { localStorage.setItem(CLANKER_MODEL_KEY, opt.dataset.clankerModel); } catch (_) {}
+        renderPluginsPane();
+      };
+    });
+    const closeCl = ev => {
+      if (!clMenu.isConnected) { document.removeEventListener('click', closeCl); return; }
+      if (!clMenu.classList.contains('hidden') && !ev.target.closest('#clanker-model-dd')) {
+        clMenu.classList.add('hidden');
+        clBtn.setAttribute('aria-expanded', 'false');
+      }
+    };
+    document.addEventListener('click', closeCl);
   }
 }
 if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
