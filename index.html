@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=164">
+<link rel="stylesheet" href="style.css?v=165">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1250,6 +1250,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="nav-item" data-pane="pane-app">Frixion App</div>
       <div class="nav-item" data-pane="pane-updates">Update Log</div>
       <div class="nav-item" data-pane="pane-plugins">Plugins</div>
+      <div class="nav-item hidden" data-pane="pane-clanker" id="clanker-nav">Clanker +</div>
       <div class="nav-item" id="open-terminal-btn">Terminal</div>
       <div class="nav-item" data-pane="pane-archive">Archive</div>
       <div class="nav-item" id="open-sapphire-ai">SapphireAI</div>
@@ -1524,6 +1525,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <h2>Plugins</h2>
         <p class="desc">Optional add-ons saved locally in your browser.</p>
         <div id="plugins-list"></div>
+      </div>
+
+      <div class="settings-pane hidden" id="pane-clanker">
+        <h2>Clanker +</h2>
+        <p class="desc">Configure your AI model and launch HELLDIVE. All commands use your Frixion SapphireAI credits.</p>
+        <div id="clanker-settings-body"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-scheduled">
@@ -2674,7 +2681,24 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=228"></script>
+<div class="hd-win hidden" id="helldive-win" role="dialog" aria-label="HELLDIVE">
+  <div class="hd-head" id="helldive-drag">
+    <div class="hd-title-wrap">
+      <span class="hd-dot"></span>
+      <span class="hd-title">HELLDIVE</span>
+      <span class="hd-badge" id="helldive-model-badge">Sapphire 4 Flux</span>
+      <span class="hd-cost">8x credits</span>
+    </div>
+    <button type="button" class="hd-close" id="helldive-close" aria-label="Close HELLDIVE">✕</button>
+  </div>
+  <div class="hd-msgs" id="helldive-msgs"></div>
+  <div class="hd-foot">
+    <input type="text" id="helldive-input" placeholder="Tell Sapphire what to do in Frixion..." autocomplete="off">
+    <button type="button" class="btn-primary slim" id="helldive-send">Send</button>
+  </div>
+</div>
+
+<script defer src="script.js?v=229"></script>
 <script defer src="bank.js?v=8"></script>
 <script defer src="hacker.js?v=7"></script>
 <script defer src="terminal.js?v=2"></script>

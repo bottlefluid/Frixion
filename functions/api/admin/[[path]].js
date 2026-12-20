@@ -6450,10 +6450,10 @@ async function aiRoute(env, b, ctx = null) {
       maxAttempts: 6,
       timeoutMs: 30000,
     });
-    const rawText = String((out && out.text) || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const rawText = String((out && (out.reply || out.text)) || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
     if (!rawText) fail(502, 'Clanker + got an empty reply. Try again.');
 
-    const baseTok = Math.max(1, Number(out && out.totalTokens) || Math.ceil((userPrompt.length + rawText.length) / 4));
+    const baseTok = Math.max(1, Number(out && (out.tokensUsed || out.totalTokens)) || Math.ceil((userPrompt.length + rawText.length) / 4));
     const modelMult = Number(modelCfg.tokenMultiplier) || 1;
     const modeMult = mode === 'helldive' ? 8 : 1;
     const rawBilled = Math.max(1, Math.ceil(baseTok * modelMult * modeMult));

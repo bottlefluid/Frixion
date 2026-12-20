@@ -16670,6 +16670,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     if (item.dataset.pane === 'pane-updates') renderUpdates();
     if (item.dataset.pane === 'pane-appicon') renderAppIconPane();
     if (item.dataset.pane === 'pane-plugins') renderPluginsPane();
+    if (item.dataset.pane === 'pane-clanker') renderClankerSettingsPane();
     if (item.dataset.pane === 'pane-scheduled') renderScheduledMsgsList();
     if (item.dataset.pane === 'pane-premium') renderSubscriptionsView($('subscriptions-pane-body'));
     if (item.dataset.pane === 'pane-payments' && typeof renderPaymentSettings === 'function') renderPaymentSettings();
@@ -16736,6 +16737,163 @@ function clankerModelId() {
 function clankerModelName(id) {
   const m = CLANKER_MODELS.find(x => x.id === id);
   return m ? m.name : 'Sapphire 4 Flux';
+}
+function syncClankerNav() {
+  const nav = $('clanker-nav');
+  if (nav) nav.classList.toggle('hidden', !isPluginEnabled('clankerplus'));
+  const badge = $('helldive-model-badge');
+  if (badge) badge.textContent = clankerModelName(clankerModelId());
+  if (!isPluginEnabled('clankerplus') && $('helldive-win')) $('helldive-win').classList.add('hidden');
+}
+let helldiveHistory = [];
+let helldiveBusy = false;
+function renderHelldiveMsgs() {
+  const box = $('helldive-msgs');
+  if (!box) return;
+  if (!helldiveHistory.length) {
+    box.innerHTML = `<div class="hd-empty">Type a command below and <b>${esc(clankerModelName(clankerModelId()))}</b> will reply and run actions inside Frixion.<br>Uses your SapphireAI credits at <b>8x</b>.</div>`;
+    return;
+  }
+  box.innerHTML = helldiveHistory.map(m => {
+    const cls = m.role === 'user' ? 'is-user' : 'is-bot';
+    const meta = m.meta ? `<div class="hd-msg-meta">${esc(m.meta)}</div>` : '';
+    return `<div class="hd-msg ${cls}">${esc(m.text)}${meta}</div>`;
+  }).join('');
+  box.scrollTop = box.scrollHeight;
+}
+function openHelldiveWindow(initialCmd) {
+  if (!isPluginEnabled('clankerplus')) { toast('Turn on Clanker + under Settings > App > Plugins first.', 'error'); return; }
+  const win = $('helldive-win');
+  if (!win) return;
+  syncClankerNav();
+  win.classList.remove('hidden');
+  renderHelldiveMsgs();
+  const inp = $('helldive-input');
+  if (inp) {
+    if (typeof initialCmd === 'string' && initialCmd.trim()) {
+      sendHelldivePrompt(initialCmd.trim());
+    } else {
+      inp.focus();
+    }
+  }
+}
+async function sendHelldivePrompt(rawText) {
+  const prompt = String(rawText || '').trim();
+  if (!prompt || helldiveBusy) return;
+  const model = clankerModelId();
+  helldiveBusy = true;
+  const sendBtn = $('helldive-send');
+  if (sendBtn) sendBtn.disabled = true;
+  helldiveHistory.push({ role: 'user', text: prompt });
+  helldiveHistory.push({ role: 'bot', text: 'Thinking…', meta: `${clankerModelName(model)} · 8x credits` });
+  renderHelldiveMsgs();
+  const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-60) : [];
+  const compact = srcMsgs.map(m => {
+    if (!m || m.venionDeleted) return null;
+    const t = String(m.text || '').trim();
+    if (!t) return null;
+    const p = (m.uid && profileCache[m.uid]) || {};
+    return { who: displayNameOf(p) || m.username || m.uid || 'User', text: t };
+  }).filter(Boolean);
+  try {
+    const res = await orbsCall('ai', { action: 'clanker', mode: 'helldive', model, hint: prompt, messages: compact });
+    const done = await executeHelldiveActions(res.actions);
+    const metaParts = [res.model || clankerModelName(model)];
+    if (done.length) metaParts.push(`Actions: ${done.join(', ')}`);
+    if (res.tokensUsed) metaParts.push(`${res.tokensUsed.toLocaleString()} credits`);
+    helldiveHistory[helldiveHistory.length - 1] = { role: 'bot', text: res.reply || 'Done.', meta: metaParts.join(' · ') };
+  } catch (e) {
+    helldiveHistory[helldiveHistory.length - 1] = { role: 'bot', text: `Error: ${(e && e.message) || 'Could not reach SapphireAI.'}` };
+  } finally {
+    helldiveBusy = false;
+    if (sendBtn) sendBtn.disabled = false;
+    renderHelldiveMsgs();
+  }
+}
+function wireHelldiveWindow() {
+  const win = $('helldive-win'), head = $('helldive-drag'), closeBtn = $('helldive-close'), inp = $('helldive-input'), sendBtn = $('helldive-send');
+  if (!win || !head || win.dataset.wired) return;
+  win.dataset.wired = '1';
+  if (closeBtn) closeBtn.onclick = () => win.classList.add('hidden');
+  const submit = () => {
+    if (!inp) return;
+    const v = inp.value.trim();
+    if (!v) return;
+    inp.value = '';
+    sendHelldivePrompt(v);
+  };
+  if (sendBtn) sendBtn.onclick = submit;
+  if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+  let drag = null;
+  head.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    const r = win.getBoundingClientRect();
+    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    win.style.right = 'auto'; win.style.bottom = 'auto';
+    win.style.left = `${r.left}px`; win.style.top = `${r.top}px`;
+    head.setPointerCapture && head.setPointerCapture(e.pointerId);
+  });
+  window.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const x = Math.max(0, Math.min(window.innerWidth - 120, e.clientX - drag.dx));
+    const y = Math.max(0, Math.min(window.innerHeight - 60, e.clientY - drag.dy));
+    win.style.left = `${x}px`; win.style.top = `${y}px`;
+  });
+  window.addEventListener('pointerup', () => { drag = null; });
+}
+function renderClankerSettingsPane() {
+  const body = $('clanker-settings-body');
+  if (!body) return;
+  const curId = clankerModelId();
+  body.innerHTML = `
+    <div class="clanker-card">
+      <div class="clanker-card-title">Sapphire Model</div>
+      <div class="clanker-card-desc">Choose which Sapphire model powers Clanker + commands and the HELLDIVE window.</div>
+      <div class="fx-dd" id="clanker-model-dd">
+        <button type="button" class="fx-dd-btn" id="clanker-model-btn" aria-haspopup="listbox" aria-expanded="false"><span>${esc(clankerModelName(curId))}</span><span class="fx-dd-chev">▾</span></button>
+        <div class="fx-dd-menu hidden" id="clanker-model-menu" role="listbox">${CLANKER_MODELS.map(m => `<button type="button" class="fx-dd-opt${curId === m.id ? ' is-sel' : ''}" data-clanker-model="${esc(m.id)}" role="option" aria-selected="${curId === m.id ? 'true' : 'false'}"><span>${esc(m.name)}</span>${curId === m.id ? '<span class="fx-dd-chk">✓</span>' : ''}</button>`).join('')}</div>
+      </div>
+    </div>
+    <div class="clanker-card">
+      <div class="clanker-card-title">HELLDIVE Window</div>
+      <div class="clanker-card-desc">Open a draggable, resizable floating window to talk to Sapphire and let it execute Frixion actions for you. Uses <b>8x</b> SapphireAI credits.</div>
+      <button type="button" class="btn-primary slim" id="clanker-open-helldive-btn">Open HELLDIVE</button>
+    </div>
+    <div class="clanker-card">
+      <div class="clanker-card-title">Slash Commands</div>
+      <div class="clanker-cmd-list">
+        <div><code>/clanker summarize</code> — Summarize recent messages in the open chat (1x credits)</div>
+        <div><code>/clanker write [hint]</code> — Draft your next message in the composer box (1x credits)</div>
+        <div><code>/clanker helldive &lt;command&gt;</code> — Run a command in the HELLDIVE window (8x credits)</div>
+        <div><code>/helldive &lt;command&gt;</code> — Shortcut for HELLDIVE (8x credits)</div>
+      </div>
+    </div>`;
+  const clBtn = $('clanker-model-btn'), clMenu = $('clanker-model-menu');
+  if (clBtn && clMenu) {
+    clBtn.onclick = e => {
+      e.stopPropagation();
+      const hidden = clMenu.classList.toggle('hidden');
+      clBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+    };
+    clMenu.querySelectorAll('[data-clanker-model]').forEach(opt => {
+      opt.onclick = e => {
+        e.stopPropagation();
+        try { localStorage.setItem(CLANKER_MODEL_KEY, opt.dataset.clankerModel); } catch (_) {}
+        syncClankerNav();
+        renderClankerSettingsPane();
+      };
+    });
+    const closeCl = ev => {
+      if (!clMenu.isConnected) { document.removeEventListener('click', closeCl); return; }
+      if (!clMenu.classList.contains('hidden') && !ev.target.closest('#clanker-model-dd')) {
+        clMenu.classList.add('hidden');
+        clBtn.setAttribute('aria-expanded', 'false');
+      }
+    };
+    document.addEventListener('click', closeCl);
+  }
+  const openBtn = $('clanker-open-helldive-btn');
+  if (openBtn) openBtn.onclick = () => { closeModal('settings-modal'); openHelldiveWindow(); };
 }
 async function executeHelldiveActions(actions) {
   const done = [];
@@ -16804,7 +16962,11 @@ async function runClankerCommand(rawArgs) {
     postEphemeral('Usage: `/clanker summarize`, `/clanker write [hint]`, or `/clanker helldive <command>` (alias: `/helldive <command>`).');
     return;
   }
-  if (sub !== 'helldive' && !['dm', 'groupdm', 'channel'].includes(currentView)) {
+  if (sub === 'helldive') {
+    openHelldiveWindow(hint);
+    return;
+  }
+  if (!['dm', 'groupdm', 'channel'].includes(currentView)) {
     postEphemeral('Open a DM, group chat, or channel first to use `/clanker`.');
     return;
   }
@@ -16891,6 +17053,7 @@ function setPluginEnabled(id, on) {
   savePluginPrefs();
   if (id === 'venion' && on && typeof eggFindOnce === 'function') eggFindOnce('venioneye');
   if (id === 'nightlight') applyNightLight();
+  if (id === 'clankerplus') syncClankerNav();
   if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
   const el = $('plugins-list');
   if (el && !$('pane-plugins').classList.contains('hidden')) renderPluginsPane();
@@ -17295,12 +17458,12 @@ function renderPluginsPane() {
         </div>
         <div class="plugin-card-desc">${esc(pl.desc)}</div>
         ${pl.id === 'nightlight' ? `<label class="plugin-nl-row${on ? '' : ' is-off'}"><span>Warmth</span><input type="range" id="nightlight-strength" min="10" max="100" step="1" value="${nightLightStrength()}"><span class="plugin-nl-val" id="nightlight-strength-val">${nightLightStrength()}%</span></label>` : ''}
-        ${pl.id === 'clankerplus' ? `<div class="plugin-nl-row${on ? '' : ' is-off'}"><span>Model</span><div class="fx-dd" id="clanker-model-dd"><button type="button" class="fx-dd-btn" id="clanker-model-btn" aria-haspopup="listbox" aria-expanded="false"><span>${esc(clankerModelName(clankerModelId()))}</span><span class="fx-dd-chev">▾</span></button><div class="fx-dd-menu hidden" id="clanker-model-menu" role="listbox">${CLANKER_MODELS.map(m => `<button type="button" class="fx-dd-opt${clankerModelId() === m.id ? ' is-sel' : ''}" data-clanker-model="${esc(m.id)}" role="option" aria-selected="${clankerModelId() === m.id ? 'true' : 'false'}"><span>${esc(m.name)}</span>${clankerModelId() === m.id ? '<span class="fx-dd-chk">✓</span>' : ''}</button>`).join('')}</div></div></div>` : ''}
         ${meta ? `<div class="plugin-card-meta">${esc(meta)}</div>` : ''}
       </div>
       <div class="plugin-card-side">
         <label class="toggle-switch"><input type="checkbox" data-plugin-toggle="${esc(pl.id)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
         ${pl.id === 'venion' && loggedCount > 0 ? `<button type="button" class="btn-secondary slim" id="venion-clear-log-btn">Clear Log</button>` : ''}
+        ${pl.id === 'clankerplus' && on ? `<button type="button" class="btn-secondary slim" id="clanker-open-tab-btn">Settings</button>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -17323,28 +17486,12 @@ function renderPluginsPane() {
       applyNightLight();
     };
   }
-  const clBtn = $('clanker-model-btn'), clMenu = $('clanker-model-menu');
-  if (clBtn && clMenu) {
-    clBtn.onclick = e => {
-      e.stopPropagation();
-      const open = clMenu.classList.toggle('hidden');
-      clBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+  const clTabBtn = $('clanker-open-tab-btn');
+  if (clTabBtn) {
+    clTabBtn.onclick = () => {
+      const nav = $('clanker-nav');
+      if (nav) nav.click();
     };
-    clMenu.querySelectorAll('[data-clanker-model]').forEach(opt => {
-      opt.onclick = e => {
-        e.stopPropagation();
-        try { localStorage.setItem(CLANKER_MODEL_KEY, opt.dataset.clankerModel); } catch (_) {}
-        renderPluginsPane();
-      };
-    });
-    const closeCl = ev => {
-      if (!clMenu.isConnected) { document.removeEventListener('click', closeCl); return; }
-      if (!clMenu.classList.contains('hidden') && !ev.target.closest('#clanker-model-dd')) {
-        clMenu.classList.add('hidden');
-        clBtn.setAttribute('aria-expanded', 'false');
-      }
-    };
-    document.addEventListener('click', closeCl);
   }
 }
 if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
@@ -23553,6 +23700,8 @@ $('a11y-menu-blur').oninput = e => setGlassTune({ menuBlur: +e.target.value });
 $('a11y-glass-reset').onclick = () => { try { localStorage.removeItem(GLASS_TUNE_KEY); } catch (e) {} applyLiquidGlass(); if (myUid) db.collection('users').doc(myUid).update({ a11yGlassTune: FieldValue.delete() }).catch(() => {}); };
 applyLiquidGlass();
 applyNightLight();
+syncClankerNav();
+wireHelldiveWindow();
 applyAppIcon();
 
 boot();

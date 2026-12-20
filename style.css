@@ -6883,6 +6883,30 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 .cmd-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.08)); }
 .cmd-choice { border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.14)); background: var(--bg-tertiary); color: var(--text-primary); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .cmd-choice:hover, .cmd-choice.is-match { background: var(--accent, #5865f2); border-color: var(--accent, #5865f2); color: #fff; }
+/* Clanker + settings pane & draggable/resizable HELLDIVE window */
+.clanker-card { margin-top: 12px; padding: 14px 16px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--divider); }
+.clanker-card-title { font-size: 14px; font-weight: 700; color: var(--header-primary); }
+.clanker-card-desc { font-size: 12.5px; color: var(--text-muted); margin: 4px 0 10px; line-height: 1.4; }
+.clanker-cmd-list { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text-normal, var(--text-primary)); }
+.clanker-cmd-list code { background: var(--bg-tertiary); padding: 2px 6px; border-radius: 4px; font-family: 'Consolas', monospace; font-size: 12px; }
+.hd-win { position: fixed; right: 24px; bottom: 24px; width: 400px; height: 480px; min-width: 300px; min-height: 280px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); resize: both; overflow: hidden; z-index: 9500; display: flex; flex-direction: column; border-radius: 12px; background: linear-gradient(var(--bg-floating), var(--bg-floating)), var(--shop-theme-bg, var(--bg-deepest, #1e1f22)); border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.16)); box-shadow: 0 18px 48px rgba(0,0,0,.6); }
+.hd-win.hidden { display: none !important; }
+.hd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; background: var(--bg-secondary); border-bottom: 1px solid var(--divider); cursor: move; user-select: none; flex-shrink: 0; }
+.hd-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.hd-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 8px rgba(239,68,68,.75); flex-shrink: 0; }
+.hd-title { font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--header-primary); }
+.hd-badge { font-size: 11px; font-weight: 600; color: var(--text-normal, var(--text-primary)); background: var(--bg-tertiary); padding: 2px 6px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.hd-cost { font-size: 10.5px; font-weight: 700; color: #fca5a5; background: rgba(239,68,68,.16); padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+.hd-close { border: 0; background: transparent; color: var(--text-muted); font-size: 14px; padding: 3px 7px; border-radius: 6px; cursor: pointer; }
+.hd-close:hover { background: var(--bg-modifier-hover); color: var(--text-primary); }
+.hd-msgs { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.hd-msg { padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.42; word-break: break-word; white-space: pre-wrap; }
+.hd-msg.is-user { align-self: flex-end; max-width: 85%; background: var(--accent, #5865f2); color: #fff; }
+.hd-msg.is-bot { align-self: flex-start; max-width: 92%; background: var(--bg-secondary); color: var(--text-normal, var(--text-primary)); border: 1px solid var(--divider); }
+.hd-msg-meta { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+.hd-empty { font-size: 12.5px; color: var(--text-muted); text-align: center; margin: auto 0; padding: 12px; line-height: 1.45; }
+.hd-foot { display: flex; align-items: center; gap: 8px; padding: 10px; border-top: 1px solid var(--divider); background: var(--bg-secondary); flex-shrink: 0; }
+.hd-foot input { flex: 1; min-width: 0; background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.12)); border-radius: 7px; padding: 8px 10px; font: inherit; font-size: 13px; }
 .plugin-nl-val { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 /* Night Light plugin: non-interactive multiply overlay using rgb(255,140,0) (zero blue channel). */
 html[data-night-light="1"]::after {
