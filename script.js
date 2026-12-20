@@ -15098,7 +15098,7 @@ const SLASH_COMMANDS = [
   { name: 'terminal', desc: 'Open a live interactive terminal in this chat', plugin: 'terminal', group: 'terminal', options: [] },
   { name: 'clanker', desc: 'Clanker + — summarize, write a reply, or run HELLDIVE (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
     { name: 'action', desc: 'summarize, write, or helldive', required: true, choices: ['summarize', 'write', 'helldive'] },
-    { name: 'prompt', desc: 'Hint for write, or command for helldive', required: false },
+    { name: 'prompt', desc: 'What to write (optional — leave empty to use chat context), or command for helldive', required: false },
   ] },
   { name: 'helldive', desc: 'Clanker + HELLDIVE — command Sapphire to act in Frixion (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
     { name: 'command', desc: 'What you want Sapphire to do or answer', required: true },
@@ -15297,6 +15297,13 @@ function renderCommandChoices(bar, opt, curVal) {
       if (!cmdMode) return;
       const input = $('composer-input');
       const val = btn.dataset.choice;
+      // /clanker summarize needs no prompt — run it immediately!
+      if (cmdMode.cmd.name === 'clanker' && val === 'summarize') {
+        exitCommandMode();
+        if (input) { input.value = ''; autoResize(input); updateComposerCharCount(); }
+        runClankerCommand('summarize');
+        return;
+      }
       cmdMode.values[cmdMode.active] = val;
       if (input) input.value = val;
       commandInputChanged(input);
@@ -15308,11 +15315,12 @@ function renderCommandChoices(bar, opt, curVal) {
 function renderCommandBar() {
   const bar = $('cmd-bar'), { cmd, values, active } = cmdMode, input = $('composer-input');
   const opt = cmd.options[active];
+  const hidePrompt = cmd.name === 'clanker' && String(values[0] || '').trim().toLowerCase() === 'summarize';
   bar.innerHTML = `
     <div class="cmd-top">
       ${slashIconHTML(cmd, 'cmd-ico')}
       <span class="cmd-name">${esc(cmd.name)}</span>
-      ${cmd.options.map((o, i) => `<button type="button" class="cmd-chip${i === active ? ' active' : ''}${o.required && !values[i].trim() ? ' need' : ''}" data-i="${i}"><span class="cmd-chip-name">${esc(o.name)}</span><span class="cmd-chip-val">${esc(values[i])}</span></button>`).join('')}
+      ${cmd.options.map((o, i) => (hidePrompt && i > 0) ? '' : `<button type="button" class="cmd-chip${i === active ? ' active' : ''}${o.required && !values[i].trim() ? ' need' : ''}" data-i="${i}"><span class="cmd-chip-name">${esc(o.name)}</span><span class="cmd-chip-val">${esc(values[i])}</span></button>`).join('')}
       <button type="button" class="cmd-close" aria-label="Cancel command">✕</button>
     </div>
     <div class="cmd-hint">${opt
