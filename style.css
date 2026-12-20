@@ -6880,6 +6880,9 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 .fx-dd-opt:hover { background: var(--bg-modifier-hover); color: var(--text-primary); }
 .fx-dd-opt.is-sel { background: color-mix(in srgb, var(--accent, #5865f2) 22%, transparent); color: var(--text-primary); font-weight: 700; }
 .fx-dd-chk { color: var(--accent, #5865f2); font-size: 12px; font-weight: 800; }
+.cmd-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.08)); }
+.cmd-choice { border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.14)); background: var(--bg-tertiary); color: var(--text-primary); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.cmd-choice:hover, .cmd-choice.is-match { background: var(--accent, #5865f2); border-color: var(--accent, #5865f2); color: #fff; }
 .plugin-nl-val { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 /* Night Light plugin: non-interactive multiply overlay using rgb(255,140,0) (zero blue channel). */
 html[data-night-light="1"]::after {

@@ -15097,7 +15097,8 @@ const SLASH_COMMANDS = [
   { name: 'venpurge', desc: 'vencord purge — Purge all locally logged deleted messages', plugin: 'venion', group: 'venion', options: [] },
   { name: 'terminal', desc: 'Open a live interactive terminal in this chat', plugin: 'terminal', group: 'terminal', options: [] },
   { name: 'clanker', desc: 'Clanker + — summarize, write a reply, or run HELLDIVE (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
-    { name: 'action', desc: 'summarize, write [hint], or helldive <command>', required: true },
+    { name: 'action', desc: 'summarize, write, or helldive', required: true, choices: ['summarize', 'write', 'helldive'] },
+    { name: 'prompt', desc: 'Hint for write, or command for helldive', required: false },
   ] },
   { name: 'helldive', desc: 'Clanker + HELLDIVE — command Sapphire to act in Frixion (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
     { name: 'command', desc: 'What you want Sapphire to do or answer', required: true },
@@ -15280,6 +15281,30 @@ function exitCommandMode(clearText = true) {
   if (clearText) { input.value = ''; autoResize(input); }
   updateComposerCharCount();
 }
+function renderCommandChoices(bar, opt, curVal) {
+  if (!bar) return;
+  let wrap = bar.querySelector('.cmd-choices');
+  const choices = (opt && Array.isArray(opt.choices)) ? opt.choices : [];
+  if (!choices.length) { if (wrap) wrap.remove(); return; }
+  const q = String(curVal || '').trim().toLowerCase();
+  const filtered = q ? choices.filter(c => c.toLowerCase().startsWith(q)) : choices;
+  const shown = filtered.length ? filtered : choices;
+  if (!wrap) { wrap = document.createElement('div'); wrap.className = 'cmd-choices'; bar.appendChild(wrap); }
+  wrap.innerHTML = shown.map((c, idx) => `<button type="button" class="cmd-choice${idx === 0 && q ? ' is-match' : ''}" data-choice="${esc(c)}">${esc(c)}</button>`).join('');
+  wrap.querySelectorAll('.cmd-choice').forEach(btn => {
+    btn.onmousedown = e => e.preventDefault();
+    btn.onclick = () => {
+      if (!cmdMode) return;
+      const input = $('composer-input');
+      const val = btn.dataset.choice;
+      cmdMode.values[cmdMode.active] = val;
+      if (input) input.value = val;
+      commandInputChanged(input);
+      if (cmdMode.cmd.options[cmdMode.active + 1]) switchCommandOption(cmdMode.active + 1);
+      else { renderCommandBar(); if (input) focusComposerForCommand(input); }
+    };
+  });
+}
 function renderCommandBar() {
   const bar = $('cmd-bar'), { cmd, values, active } = cmdMode, input = $('composer-input');
   const opt = cmd.options[active];
@@ -15293,6 +15318,7 @@ function renderCommandBar() {
     <div class="cmd-hint">${opt
       ? `<b>${esc(opt.name)}</b>${opt.required ? '' : ' <i>optional</i>'} · ${esc(opt.desc)}`
       : `<b>/${esc(cmd.name)}</b> · ${esc(cmd.desc)}. Press Enter to run it.`}</div>`;
+  renderCommandChoices(bar, opt, values[active]);
   bar.classList.remove('hidden');
   input.placeholder = opt ? (opt.required ? `${opt.name}` : `${opt.name} (optional)`) : 'Press Enter to run';
   bar.querySelectorAll('.cmd-chip').forEach(chip => {
@@ -15322,6 +15348,7 @@ function commandInputChanged(el) {
     chip.querySelector('.cmd-chip-val').textContent = el.value;
     chip.classList.toggle('need', !!cmdMode.cmd.options[cmdMode.active].required && !el.value.trim());
   }
+  renderCommandChoices($('cmd-bar'), cmdMode.cmd.options[cmdMode.active], el.value);
 }
 // Backspace on an empty option steps back to the previous one, and past the first one
 // leaves command mode. Returns true when it handled the keypress.
