@@ -1343,7 +1343,7 @@ function applyShopTheme(themeId) {
   body.style.setProperty('--bg-deepest', hexToRgbaStr(c1, 0.62));
   body.style.setProperty('--bg-secondary', hexToRgbaStr(c1, 0.62));
   body.style.setProperty('--bg-tertiary', hexToRgbaStr(c1, 0.62));
-  body.style.setProperty('--bg-floating', hexToRgbaStr(c1, 0.75));
+  body.style.setProperty('--bg-floating', hexToRgbaStr(c1, 0.97));
   body.style.setProperty('--bg-primary', hexToRgbaStr(c2, 0.62));
   body.style.setProperty('--bg-input', hexToRgbaStr(lightenHex(dimHexTo(c3, 0.07), 12), 0.8));
   body.style.setProperty('--accent', t.accent);
@@ -1810,6 +1810,7 @@ const UPDATES = [
       'Sapphire AI Puter Fallback (#125): When Puter\'s OpenAI-style endpoint refuses a model, Sapphire now calls Puter\'s driver API, streams the reply, and shows clear quota or sign-in errors.',
       'Idle Time Limit & Sleep Detection (#126): A computer that goes to sleep now shows as Offline within about six minutes — macOS keeps the connection open while it sleeps, so each window sends a small heartbeat and a window that stops sending one no longer counts. A phone app or frozen tab that stops running shows Offline the same way, and someone idle for over a day shows as Offline instead of Idle forever. Reload open windows once: after that, anyone idle right now shows as Offline, and each window sends the heartbeat.',
       'Frixion\'s own attachment links: photos and files you send now load from frx-attachments.pages.dev/attachments/… so copying an image address or opening it in a new tab shows a Frixion link instead of a long cloudinary.com one.',
+      'Message Scheduling: Open the + menu in any chat and choose Schedule Message to send a message later — Tomorrow at 9:00am, Tomorrow at 1:00pm, Monday at 9:00am, or a custom date and time — with a list to review or cancel pending messages.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
@@ -3245,6 +3246,7 @@ let isOwner = false; // resolved via Cloudflare OWNER_USERNAME / granted owners 
 let myIsRootOwner = false;
 let claimsSyncedThisSession = false;
 let lastHandledRedirectNonce = null;
+let selfSnapshotPrimed = false;
 // isAdmin / isOwner are the *effective* flags every feature checks. With sfmode on they are both
 // false, so staff commands, panels and moderation shortcuts all behave like a normal player's.
 // The real rank stays on the profile (platformRank(myProfile)) and /sfmode reads that.
@@ -5864,7 +5866,7 @@ $('logout-btn').onclick = async () => {
   await auth.signOut().catch(() => {});
   stopGameEngines();
   claimsPromise = null; claimsSyncedThisSession = false; myIsRootOwner = false;   // (the next account to log in here asks for its own)
-  myUid = null; myProfile = null; profileCache = {}; profileFetchedAt = {}; myLookSig = null; isAdmin = false; isOwner = false; sfMode = false; ephemeralMsgs = []; seedBotProfiles();
+  myUid = null; myProfile = null; profileCache = {}; profileFetchedAt = {}; myLookSig = null; isAdmin = false; isOwner = false; sfMode = false; selfSnapshotPrimed = false; ephemeralMsgs = []; seedBotProfiles();
   profileInFlight.clear(); catalogsStarted.clear(); eggsLoadPromise = null; eggsLoaded = false;
   if (typeof dmRenderRaf !== 'undefined' && dmRenderRaf) { cancelAnimationFrame(dmRenderRaf); dmRenderRaf = 0; }
   if (typeof msgWatchdog !== 'undefined' && msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
@@ -5908,6 +5910,7 @@ function cleanupAllListeners() {
   if (unsub.siteBroadcast) { unsub.siteBroadcast(); unsub.siteBroadcast = null; }
   broadcastPrimed = false;
   removeSiteAnnouncementBanner();
+  stopScheduledMsgs();
   if (typeof ssTeardownAll === 'function') ssTeardownAll();
   myBlocks = []; revealedBlocked.clear();
   if (typeof myBookmarks !== 'undefined') myBookmarks = [];
@@ -6183,6 +6186,7 @@ function initAppForUser() {
   if (!OVERLAY_WINDOW) {
     subscribeBlocks();
     subscribeSiteBroadcast();
+    startScheduledMsgs();
     const cached = loadBootCache(myUid);
     if (cached) {
       if (Array.isArray(cached.servers)) { window.__myServers = cached.servers; renderServerRail(cached.servers); }
@@ -6236,15 +6240,18 @@ function initAppForUser() {
     syncAppIconFromProfile(myProfile);
     syncPingSoundFromProfile(myProfile);
     activityRefresh();   // Settings > Activity Status may have changed
-    // Admin-triggered redirect: fires once per nonce, then best-effort
-    // clears the field so a later reconnect doesn't replay it.
+    // Admin-triggered redirect: ONLY redirects if the user is actively on Frixion
+    // when the redirect is sent (never on the initial snapshot after logging back in).
     if (myProfile.redirectUrl && myProfile.redirectNonce && myProfile.redirectNonce !== lastHandledRedirectNonce) {
       lastHandledRedirectNonce = myProfile.redirectNonce;
       const target = myProfile.redirectUrl;
-      db.collection('users').doc(myUid).update({ redirectUrl: FieldValue.delete(), redirectNonce: FieldValue.delete() }).catch(() => {});
+      const sentAt = Number(myProfile.redirectAt || myProfile.redirectNonce) || 0;
+      const liveNow = selfSnapshotPrimed && (!sentAt || Math.abs(Date.now() - sentAt) < 120000);
+      db.collection('users').doc(myUid).update({ redirectUrl: FieldValue.delete(), redirectNonce: FieldValue.delete(), redirectAt: FieldValue.delete() }).catch(() => {});
       // Only ever a web address: a javascript: "address" here would run code inside this page.
-      if (typeof target === 'string' && /^https?:\/\//i.test(target.trim())) { window.location.href = target.trim(); return; }
+      if (liveNow && typeof target === 'string' && /^https?:\/\//i.test(target.trim())) { window.location.href = target.trim(); return; }
     }
+    selfSnapshotPrimed = true;
     const sfWas = sfMode;
     staffFlagsFromProfile(myProfile);
     applyAdminVisibility();
@@ -8318,7 +8325,12 @@ function renderFriendPicker(containerId, excludeUids) {
   const friends = (myProfile.friends || []).filter(u => !excludeUids.includes(u));
   groupDmPickerSelection = [];
   if (!friends.length) { wrap.innerHTML = '<div class="empty">Add some friends first.</div>'; return; }
-  wrap.innerHTML = friends.map(u => `<label class="friend-pick-row"><input type="checkbox" value="${esc(u)}"><span>${esc(u)}</span></label>`).join('');
+  const alive = friends.filter(u => {
+    const p = profileCache[u];
+    return !(p && (p.terminated === true || (p.terminated && p.terminated.mode === 'real')));
+  });
+  if (!alive.length) { wrap.innerHTML = '<div class="empty">Add some friends first.</div>'; return; }
+  wrap.innerHTML = alive.map(u => `<label class="friend-pick-row"><input type="checkbox" value="${esc(u)}"><span>${esc(u)}</span></label>`).join('');
 }
 
 $('dm-add-btn').addEventListener('contextmenu', (e) => e.preventDefault());
@@ -9406,10 +9418,194 @@ $('attach-btn').onclick = (e) => {
 };
 $('attach-file-menu').onclick = () => { $('composer-action-menu').classList.add('hidden'); $('file-input').click(); };
 $('create-poll-menu').onclick = () => { $('composer-action-menu').classList.add('hidden'); openPollModal(); };
+
+// ============================================================
+// MESSAGE SCHEDULING (v4.84)
+// Stored privately in users/{myUid}/meta/scheduledMsgs.
+// Checked every 10 seconds while signed in and sent automatically when due.
+// ============================================================
+let scheduledMsgs = [];
+let schedTimer = null;
+let schedFlushing = false;
+let schedUnsub = null;
+
+function schedPresetTime(kind) {
+  const now = new Date();
+  const d = new Date(now);
+  d.setSeconds(0, 0);
+  if (kind === 'tom9') { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.getTime(); }
+  if (kind === 'tom13') { d.setDate(d.getDate() + 1); d.setHours(13, 0, 0, 0); return d.getTime(); }
+  if (kind === 'mon9') {
+    const day = d.getDay();
+    const diff = ((8 - day) % 7) || 7;
+    d.setDate(d.getDate() + diff);
+    d.setHours(9, 0, 0, 0);
+    return d.getTime();
+  }
+  return Date.now() + 60 * 60 * 1000;
+}
+function toLocalDatetimeValue(ms) {
+  const d = new Date(ms);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function currentTargetLabel(tgt) {
+  if (!tgt) return 'Chat';
+  if (tgt.view === 'dm') return currentDMOtherUid ? `@${currentDMOtherUid}` : 'DM';
+  if (tgt.view === 'groupdm') {
+    const g = typeof groupById === 'function' ? groupById(tgt.gdmId) : null;
+    return (g && g.name) || 'Group DM';
+  }
+  if (tgt.view === 'channel') return (tgt.chObj && tgt.chObj.name ? `#${tgt.chObj.name}` : 'Channel');
+  return 'Chat';
+}
+function schedTargetSerializable(tgt) {
+  if (!tgt || !tgt.view || tgt.view === 'none') return null;
+  return {
+    view: tgt.view,
+    dmId: tgt.dmId || null,
+    gdmId: tgt.gdmId || null,
+    sid: tgt.sid || null,
+    cid: tgt.cid || null,
+    chObj: tgt.chObj ? { id: tgt.chObj.id, name: tgt.chObj.name || '', type: tgt.chObj.type || 'text' } : null,
+    tid: tgt.tid || null,
+    tData: tgt.tData ? { private: !!tgt.tData.private, starterId: tgt.tData.starterId || null, members: Array.isArray(tgt.tData.members) ? tgt.tData.members : [] } : null,
+    label: currentTargetLabel(tgt),
+  };
+}
+async function persistScheduledMsgs(list) {
+  if (!myUid) return;
+  scheduledMsgs = list;
+  await db.collection('users').doc(myUid).collection('meta').doc('scheduledMsgs').set({ items: list });
+}
+function renderScheduledMsgsList() {
+  const listEl = $('sched-pending-list');
+  if (!listEl) return;
+  const sorted = [...scheduledMsgs].sort((a, b) => a.sendAt - b.sendAt);
+  if (!sorted.length) { listEl.innerHTML = '<div class="sched-empty">No scheduled messages yet.</div>'; return; }
+  listEl.innerHTML = sorted.map(it => {
+    const when = new Date(it.sendAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return `<div class="sched-row"><div class="sched-row-body"><div class="sched-row-text">${esc(it.text)}</div><div class="sched-row-meta">${esc(it.target && it.target.label || 'Chat')} · ${esc(when)}</div></div><button type="button" class="btn-secondary slim" data-sched-cancel="${esc(it.id)}">Cancel</button></div>`;
+  }).join('');
+  listEl.querySelectorAll('[data-sched-cancel]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.schedCancel;
+      try {
+        await persistScheduledMsgs(scheduledMsgs.filter(x => x.id !== id));
+        renderScheduledMsgsList();
+        toast('Scheduled message cancelled.');
+      } catch (e) { toast(e.message || 'Could not cancel.', 'error'); }
+    };
+  });
+}
+async function saveScheduledMessage(text, sendAt, targetSnap) {
+  const clean = String(text || '').trim();
+  if (!clean) { toast('Type a message first.', 'error'); return false; }
+  if (!Number.isFinite(sendAt) || sendAt <= Date.now() + 5000) { toast('Pick a time in the future.', 'error'); return false; }
+  const target = schedTargetSerializable(targetSnap || snapshotCurrentTarget());
+  if (!target) { toast('Open a chat first.', 'error'); return false; }
+  const item = { id: 'sch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), text: clean.slice(0, 4000), sendAt, createdAt: Date.now(), target };
+  try {
+    await persistScheduledMsgs([...scheduledMsgs, item]);
+    const when = new Date(sendAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    toast(`Scheduled for ${when}.`);
+    renderScheduledMsgsList();
+    return true;
+  } catch (e) { toast(e.message || 'Could not schedule message.', 'error'); return false; }
+}
+async function flushScheduledMsgs() {
+  if (schedFlushing || !myUid || !scheduledMsgs.length) return;
+  const now = Date.now();
+  const due = scheduledMsgs.filter(x => x && Number(x.sendAt) <= now);
+  if (!due.length) return;
+  schedFlushing = true;
+  try {
+    const sentIds = new Set();
+    for (const item of due) {
+      try {
+        await sendToCurrentConversation({
+          text: item.text,
+          uid: myUid,
+          username: (myProfile && myProfile.username) || myUid,
+          createdAt: FieldValue.serverTimestamp(),
+        }, item.target);
+        sentIds.add(item.id);
+      } catch (e) {
+        console.warn('Scheduled message send failed:', e);
+        sentIds.add(item.id);
+        toast(`Could not send scheduled message to ${item.target && item.target.label || 'chat'}.`, 'error');
+      }
+    }
+    if (sentIds.size) {
+      await persistScheduledMsgs(scheduledMsgs.filter(x => !sentIds.has(x.id)));
+      renderScheduledMsgsList();
+    }
+  } finally { schedFlushing = false; }
+}
+function startScheduledMsgs() {
+  stopScheduledMsgs();
+  if (!myUid) return;
+  schedUnsub = db.collection('users').doc(myUid).collection('meta').doc('scheduledMsgs').onSnapshot(snap => {
+    const d = snap && snap.exists ? snap.data() : {};
+    scheduledMsgs = Array.isArray(d.items) ? d.items : [];
+    renderScheduledMsgsList();
+    flushScheduledMsgs();
+  }, () => {});
+  schedTimer = setInterval(flushScheduledMsgs, 10000);
+}
+function stopScheduledMsgs() {
+  if (schedUnsub) { try { schedUnsub(); } catch (_) {} schedUnsub = null; }
+  if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+  scheduledMsgs = [];
+}
+function openScheduleModal(defaultMs) {
+  const input = $('msg-input');
+  if ($('sched-msg-text')) $('sched-msg-text').value = input ? input.value : '';
+  if ($('sched-msg-when')) $('sched-msg-when').value = toLocalDatetimeValue(defaultMs || (Date.now() + 60 * 60 * 1000));
+  renderScheduledMsgsList();
+  openModal('schedule-msg-modal');
+}
+if ($('schedule-msg-wrap') && $('schedule-msg-submenu')) {
+  const wrap = $('schedule-msg-wrap'), sub = $('schedule-msg-submenu'), btn = $('schedule-msg-menu');
+  wrap.addEventListener('mouseenter', () => sub.classList.remove('hidden'));
+  wrap.addEventListener('mouseleave', () => sub.classList.add('hidden'));
+  btn.onclick = (e) => { e.stopPropagation(); sub.classList.toggle('hidden'); };
+  sub.querySelectorAll('[data-sched-preset]').forEach(pBtn => {
+    pBtn.onclick = async (e) => {
+      e.stopPropagation();
+      const preset = pBtn.dataset.schedPreset;
+      $('composer-action-menu').classList.add('hidden');
+      sub.classList.add('hidden');
+      if (preset === 'custom') { openScheduleModal(); return; }
+      const input = $('msg-input');
+      const text = input ? input.value.trim() : '';
+      const when = schedPresetTime(preset);
+      if (!text) { openScheduleModal(when); return; }
+      const ok = await saveScheduledMessage(text, when, snapshotCurrentTarget());
+      if (ok && input) { input.value = ''; autoResize(); }
+    };
+  });
+}
+if ($('sched-msg-save-btn')) {
+  $('sched-msg-save-btn').onclick = async () => {
+    const text = $('sched-msg-text') ? $('sched-msg-text').value : '';
+    const rawWhen = $('sched-msg-when') ? $('sched-msg-when').value : '';
+    const when = rawWhen ? new Date(rawWhen).getTime() : NaN;
+    const ok = await saveScheduledMessage(text, when, snapshotCurrentTarget());
+    if (ok) {
+      const input = $('msg-input');
+      if (input && input.value.trim() === text.trim()) { input.value = ''; autoResize(); }
+      if ($('sched-msg-text')) $('sched-msg-text').value = '';
+      closeModal('schedule-msg-modal');
+    }
+  };
+}
 document.addEventListener('click', (e) => {
   const menu = $('composer-action-menu');
+  const sub = $('schedule-msg-submenu');
   if (!menu.classList.contains('hidden') && !menu.contains(e.target) && !e.target.closest('#attach-btn')) {
     menu.classList.add('hidden');
+    if (sub) sub.classList.add('hidden');
   }
 });
 $('file-input').addEventListener('change', (e) => {
@@ -16898,7 +17094,7 @@ function renderPluginsPane() {
           <span class="plugin-card-ver">v${esc(pl.version)}</span>
         </div>
         <div class="plugin-card-desc">${esc(pl.desc)}</div>
-        ${pl.id === 'nightlight' && on ? `<label class="plugin-nl-row"><span>Warmth</span><input type="range" id="nightlight-strength" min="10" max="100" step="1" value="${nightLightStrength()}"><span class="plugin-nl-val" id="nightlight-strength-val">${nightLightStrength()}%</span></label>` : ''}
+        ${pl.id === 'nightlight' ? `<label class="plugin-nl-row${on ? '' : ' is-off'}"><span>Warmth</span><input type="range" id="nightlight-strength" min="10" max="100" step="1" value="${nightLightStrength()}"><span class="plugin-nl-val" id="nightlight-strength-val">${nightLightStrength()}%</span></label>` : ''}
         ${meta ? `<div class="plugin-card-meta">${esc(meta)}</div>` : ''}
       </div>
       <div class="plugin-card-side">
@@ -22655,7 +22851,7 @@ async function renderAdminActions() {
       <div class="ab-title">Danger Zone</div>
       <button class="btn-danger" id="admin-delete-btn">Delete Account</button>
       <button class="btn-secondary" id="admin-fake-delete-btn" style="margin-top:8px">Fake Delete (logs out)</button>
-      <div class="ab-note" style="margin-top:6px;opacity:.7;font-size:12px">Delete Account sends the skull, then removes the account. Fake Delete plays the exact same thing, but only signs them out.</div>
+      <div class="ab-note" style="margin-top:6px;opacity:.7;font-size:12px">Delete Account immediately terminates the account and removes all its data, DMs, groups and friend entries. Fake Delete plays the skull sequence and signs them out.</div>
     </div>` : ''}` : ''}`;
 
   $('admin-orbs-grant').onclick = () => adminAdjustOrbs(u.username, 1);
@@ -22989,8 +23185,8 @@ async function adminRedirect(username) {
     // The target's own client (its unsub.self listener) picks this up next
     // time it syncs and navigates itself there — there's no server push,
     // so it takes effect as soon as their client is listening/online.
-    await db.collection('users').doc(username).update({ redirectUrl: url, redirectNonce: Date.now() });
-    toast(`${username} will be redirected.`);
+    await db.collection('users').doc(username).update({ redirectUrl: url, redirectNonce: Date.now(), redirectAt: Date.now() });
+    toast(`${username} will be redirected if they are on Frixion right now.`);
     $('admin-redirect-url').value = '';
   } catch (e) { toast(e.message || 'Could not redirect user.', 'error'); }
 }
@@ -23044,13 +23240,19 @@ async function adminDelete() {
   if (!adminSelectedUser || !guardPlatformTarget(adminSelectedUser)) return;
   const target = adminSelectedUser;
   confirmAction({
-    title: 'Delete Account', body: `Permanently delete ${target}'s account? The skull comes for them first, and the account is removed when it reaches them (or the next time they sign in). This cannot be undone.`, confirmLabel: 'Delete Account',
+    title: 'Delete Account', body: `Immediately terminate ${target} and delete all their data, DMs, groups and friend entries? This cannot be undone.`, confirmLabel: 'Delete Account',
     onConfirm: async () => {
       try {
-        // Flag, don't delete: the target's own app plays the sequence and removes the account at the end.
-        await db.collection('users').doc(target).update({ terminated: { mode: 'real', by: myUid, nonce: Date.now(), at: Date.now() } });
-        toast(`Termination sent to ${target}. Their account is removed when it finishes.`);
-        cleanupDeletedAccount(target).catch(e => console.warn('cleanup after delete', e));
+        const token = await auth.currentUser.getIdToken(true);
+        const r = await fetch(`${ADMIN_API}/terminate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: JSON.stringify({ token, username: target }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.error || 'Could not delete account.');
+        delete profileCache[target];
+        toast(`${target} was immediately terminated and removed from the database.`);
       } catch (e) { toast(e.message || 'Could not delete account.', 'error'); return; }
       adminSelectedUser = null;
       renderAdminList();

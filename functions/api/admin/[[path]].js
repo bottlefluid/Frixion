@@ -95,6 +95,7 @@ export async function onRequest(context) {
     if (route === 'code' && request.method === 'POST') return json(await redeemCode(env, await request.json().catch(() => ({}))));
     if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
     if (route === 'purge' && request.method === 'POST') return json(await purgeMessages(env, await request.json().catch(() => ({}))));
+    if (route === 'terminate' && request.method === 'POST') return json(await terminateAccount(env, await request.json().catch(() => ({}))));
     if (route === 'casino' && request.method === 'POST') return json(await casino(env, await request.json().catch(() => ({}))));
     if (route === 'bank' && request.method === 'POST') return json(await bankRoute(env, await request.json().catch(() => ({}))));
     if (route === 'hack' && request.method === 'POST') {
@@ -4162,6 +4163,95 @@ async function purgeMessages(env, { token, collPath, count }) {
     hasMore,
     deletedIds: deletedIds.slice(0, 1000),
   };
+}
+
+async function fsQueryArrayContains(env, coll, field, value, limit = 200) {
+  const body = { structuredQuery: { from: [{ collectionId: coll }], where: { fieldFilter: { field: { fieldPath: field }, op: 'ARRAY_CONTAINS', value: enc(value) } }, limit } };
+  const r = await fetch(`${fsBase(env)}:runQuery`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env) }, body: JSON.stringify(body) });
+  if (r.status === 429) fail(503, OUT_OF_READS);
+  if (!r.ok) return [];
+  return (await r.json().catch(() => [])).filter(x => x && x.document).map(x => ({ id: x.document.name.split('/').pop(), data: decFields(x.document.fields) }));
+}
+
+async function terminateAccount(env, { token, username }) {
+  const me = await caller(env, token);
+  const target = String(username || '').trim();
+  if (!target || target.includes('/') || target.includes('..')) fail(400, 'Invalid username.');
+  if (target === me.name) fail(400, 'You cannot delete your own account from here.');
+
+  const [myProfDoc, targetProfDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`]);
+  const myU = await resolveEffectiveUser(env, me.name, mine(myProfDoc, me));
+  if (myU.owner !== true && myU.coowner !== true) fail(403, 'Owner or Co-Owner only.');
+  const targetU = targetProfDoc && targetProfDoc.data ? await resolveEffectiveUser(env, target, targetProfDoc.data) : null;
+  if (targetU && authorityRank(myU, me.name) <= authorityRank(targetU, target)) {
+    fail(403, 'You can only delete accounts ranked strictly below you.');
+  }
+
+  // Delete Firebase Auth account if found via accounts table.
+  let authDeleted = false;
+  try {
+    const accRows = await fsQuery(env, 'accounts', [['username', target]], 5);
+    for (const row of accRows) {
+      await authCall(env, 'accounts:delete', { localId: row.id }).catch(() => {});
+      await fsCommit(env, [{ delete: docName(env, `accounts/${row.id}`) }]).catch(() => {});
+      authDeleted = true;
+    }
+  } catch (_) {}
+
+  // Remove user from DMs, Group DMs, friend lists, requests, and server member lists.
+  const [dms, groups, friendsOf, wantedBy, askedBy, servers] = await Promise.all([
+    fsQueryArrayContains(env, 'dms', 'participants', target),
+    fsQueryArrayContains(env, 'groupDMs', 'participants', target),
+    fsQueryArrayContains(env, 'users', 'friends', target),
+    fsQueryArrayContains(env, 'users', 'incomingRequests', target),
+    fsQueryArrayContains(env, 'users', 'outgoingRequests', target),
+    fsQueryArrayContains(env, 'servers', 'members', target),
+  ]);
+
+  const writes = [];
+  for (const d of dms) writes.push({ delete: docName(env, `dms/${d.id}`) });
+  for (const g of groups) {
+    const left = (Array.isArray(g.data.participants) ? g.data.participants : []).filter(p => p !== target);
+    if (!left.length) {
+      writes.push({ delete: docName(env, `groupDMs/${g.id}`) });
+    } else {
+      const patch = { participants: enc(left) };
+      const mask = ['participants'];
+      if (g.data.ownerId === target) { patch.ownerId = enc(left[0]); mask.push('ownerId'); }
+      writes.push({ update: { name: docName(env, `groupDMs/${g.id}`), fields: patch }, updateMask: { fieldPaths: mask } });
+    }
+  }
+  for (const u of friendsOf) {
+    const left = (Array.isArray(u.data.friends) ? u.data.friends : []).filter(x => x !== target);
+    writes.push({ update: { name: docName(env, `users/${u.id}`), fields: { friends: enc(left) } }, updateMask: { fieldPaths: ['friends'] } });
+  }
+  for (const u of wantedBy) {
+    const left = (Array.isArray(u.data.incomingRequests) ? u.data.incomingRequests : []).filter(x => x !== target);
+    writes.push({ update: { name: docName(env, `users/${u.id}`), fields: { incomingRequests: enc(left) } }, updateMask: { fieldPaths: ['incomingRequests'] } });
+  }
+  for (const u of askedBy) {
+    const left = (Array.isArray(u.data.outgoingRequests) ? u.data.outgoingRequests : []).filter(x => x !== target);
+    writes.push({ update: { name: docName(env, `users/${u.id}`), fields: { outgoingRequests: enc(left) } }, updateMask: { fieldPaths: ['outgoingRequests'] } });
+  }
+  for (const s of servers) {
+    if (s.data.ownerId === target) continue;
+    const left = (Array.isArray(s.data.members) ? s.data.members : []).filter(x => x !== target);
+    writes.push({ update: { name: docName(env, `servers/${s.id}`), fields: { members: enc(left) } }, updateMask: { fieldPaths: ['members'] } });
+  }
+
+  // Delete the user document and related wallet/hack records immediately.
+  writes.push({ delete: docName(env, `users/${target}`) });
+  writes.push({ delete: docName(env, `referralCodes/bank_user_${target}`) });
+  writes.push({ delete: docName(env, `referralCodes/hack_user_${target}`) });
+
+  let cleaned = 0;
+  for (let i = 0; i < writes.length; i += 100) {
+    const chunk = writes.slice(i, i + 100);
+    const ok = await fsCommit(env, chunk).catch(() => false);
+    if (ok) cleaned += chunk.length;
+  }
+
+  return { ok: true, target, authDeleted, cleaned };
 }
 
 // ---------------- SapphireAI / FrixionAI (v4.81) ----------------

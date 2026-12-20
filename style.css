@@ -772,12 +772,56 @@ body.action-sheet-open { overflow: hidden; }
 /* "Select All" visual feedback on whichever field is targeted */
 .ck-all-selected { background: var(--accent-soft, rgba(88,101,242,.25)) !important; }
 
-/* ---- "+" button menu: upload a file / create a poll ---- */
+/* ---- "+" button menu: upload a file / create a poll / schedule message ---- */
 /* Anchored to the left, matching where the attach button sits. */
 .composer-action-menu {
   position: absolute; bottom: 74px; left: 16px; width: 300px;
-  background: var(--bg-floating); border-radius: 8px; padding: 6px; box-shadow: 0 8px 30px var(--shadow-color); z-index: 50;
+  background: linear-gradient(var(--bg-floating), var(--bg-floating)), var(--shop-theme-bg, var(--bg-deepest, #1e1f22));
+  border-radius: 8px; padding: 6px; box-shadow: 0 8px 30px var(--shadow-color); z-index: 50;
+  border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.08));
+  display: flex; flex-direction: column; gap: 2px; overflow: visible;
+}
+.cam-sub-wrap { position: relative; }
+.cam-chev { margin-left: auto; color: var(--text-muted); font-size: 16px; }
+.cam-submenu {
+  position: absolute; left: calc(100% + 6px); bottom: -6px; width: 220px;
+  background: linear-gradient(var(--bg-floating), var(--bg-floating)), var(--shop-theme-bg, var(--bg-deepest, #1e1f22));
+  border: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.1)); border-radius: 8px;
+  padding: 6px; box-shadow: 0 8px 30px var(--shadow-color); z-index: 60;
   display: flex; flex-direction: column; gap: 2px;
+}
+.cam-submenu button { padding: 10px 12px; font-size: 14px; font-weight: 600; }
+.cam-sub-sep { height: 1px; background: var(--bg-modifier-accent, rgba(255,255,255,.08)); margin: 4px 6px; }
+html[data-liquid-glass] .cam-submenu {
+  background:
+    linear-gradient(135deg, rgba(255,255,255,calc(.16 * var(--glass-hl, 1))), rgba(255,255,255,calc(.05 * var(--glass-hl, 1))) 50%, rgba(255,255,255,calc(.12 * var(--glass-hl, 1)))),
+    rgba(24, 26, 34, var(--glass-a, .34)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 30px)) saturate(var(--glass-sat, 1.9)) brightness(1.12);
+  backdrop-filter: blur(var(--glass-blur, 30px)) saturate(var(--glass-sat, 1.9)) brightness(1.12);
+}
+.sched-pending-wrap { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--bg-modifier-accent, rgba(255,255,255,.08)); }
+.sched-pending-head { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin-bottom: 8px; }
+.sched-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 6px; background: var(--bg-secondary); margin-bottom: 6px; }
+.sched-row-body { flex: 1; min-width: 0; }
+.sched-row-text { font-size: 13px; color: var(--text-primary); word-break: break-word; }
+.sched-row-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+.sched-empty { font-size: 12.5px; color: var(--text-muted); }
+/* Fix transparency bug on floating menus/popovers across shop themes when Liquid Glass is OFF */
+html:not([data-liquid-glass]) .server-menu,
+html:not([data-liquid-glass]) .composer-action-menu,
+html:not([data-liquid-glass]) #emoji-picker-panel,
+html:not([data-liquid-glass]) #sticker-picker-panel,
+html:not([data-liquid-glass]) #gif-picker-panel,
+html:not([data-liquid-glass]) .ck-quicktext-popover,
+html:not([data-liquid-glass]) #inbox-popover,
+html:not([data-liquid-glass]) #help-popover,
+html:not([data-liquid-glass]) .react-popover,
+html:not([data-liquid-glass]) .full-react-popover,
+html:not([data-liquid-glass]) .action-sheet,
+html:not([data-liquid-glass]) .shop-browse-menu,
+html:not([data-liquid-glass]) #mention-popup,
+html:not([data-liquid-glass]) .mht-menu {
+  background: linear-gradient(var(--bg-floating), var(--bg-floating)), var(--shop-theme-bg, var(--bg-deepest, #1e1f22));
 }
 .composer-action-menu button {
   display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border-radius: 6px;
@@ -6822,7 +6866,8 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 .plugin-card-desc { font-size: 13px; color: var(--text-muted); margin-top: 4px; line-height: 1.45; }
 .plugin-card-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 6px; opacity: .85; }
 .plugin-card-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
-.plugin-nl-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--text-muted); }
+.plugin-nl-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--text-muted); transition: opacity 120ms ease; }
+.plugin-nl-row.is-off { opacity: 0.45; }
 .plugin-nl-row input[type="range"] { flex: 1; max-width: 220px; accent-color: #f59e0b; }
 .plugin-nl-val { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 /* Night Light plugin: non-interactive multiply overlay using rgb(255,140,0) (zero blue channel). */

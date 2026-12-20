@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=160">
+<link rel="stylesheet" href="style.css?v=161">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -503,6 +503,16 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <button type="button" id="attach-file-menu"><span>↥</span>Upload a file</button>
           <button type="button" id="create-poll-menu"><span>☷</span>Create poll</button>
           <button type="button" id="use-apps-menu"><span>✦</span>Use apps</button>
+          <div class="cam-sub-wrap" id="schedule-msg-wrap">
+            <button type="button" id="schedule-msg-menu"><span>◷</span>Schedule Message<span class="cam-chev">›</span></button>
+            <div class="cam-submenu hidden" id="schedule-msg-submenu">
+              <button type="button" data-sched-preset="tom9">Tomorrow at 9:00am</button>
+              <button type="button" data-sched-preset="tom13">Tomorrow at 1:00pm</button>
+              <button type="button" data-sched-preset="mon9">Monday at 9:00am</button>
+              <div class="cam-sub-sep"></div>
+              <button type="button" data-sched-preset="custom">Custom...</button>
+            </div>
+          </div>
         </div>
         <div id="apps-panel" class="apps-panel hidden"></div>
         <div id="emoji-picker-panel" class="hidden">
@@ -980,6 +990,23 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 </div>
 
 <!-- ============ MODAL: new group DM ============ -->
+<div class="modal-overlay hidden" id="schedule-msg-modal">
+  <div class="modal-box" style="max-width:440px;">
+    <div class="modal-header-row"><h2>Schedule Message</h2><span class="x" data-close="schedule-msg-modal">✕</span></div>
+    <p class="desc">Send a message automatically at a specific date and time.</p>
+    <div class="field"><label for="sched-msg-text">Message</label><textarea id="sched-msg-text" rows="3" maxlength="4000" placeholder="Write your message..."></textarea></div>
+    <div class="field"><label for="sched-msg-when">Send at</label><input type="datetime-local" id="sched-msg-when"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn-secondary" data-close="schedule-msg-modal">Cancel</button>
+      <button type="button" class="btn-primary" id="sched-msg-save-btn">Schedule</button>
+    </div>
+    <div class="sched-pending-wrap" id="sched-pending-wrap">
+      <div class="sched-pending-head">Scheduled messages</div>
+      <div id="sched-pending-list"></div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay hidden" id="new-group-dm-modal">
   <div class="modal-box">
     <div class="modal-header-row"><h2>Create Group DM</h2><span class="x" data-close="new-group-dm-modal">✕</span></div>
@@ -2640,7 +2667,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script defer src="fdb.js?v=4"></script>
-<script defer src="script.js?v=222"></script>
+<script defer src="script.js?v=223"></script>
 <script defer src="bank.js?v=8"></script>
 <script defer src="hacker.js?v=7"></script>
 <script defer src="terminal.js?v=2"></script>
