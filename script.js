@@ -28295,6 +28295,8 @@ function setGameApi() {
 let ocrngOpenGen = 0, ocrngPending = false;
 function openOcrng() {
   if (!myUid || !myProfile) return;
+  // (here, not only on the Games page: Quick Open came straight here and skipped Jail, 2026-12-20)
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Overcontrol RNG')) return;
   setGameApi();
   const gen = ++ocrngOpenGen;
