@@ -37,7 +37,7 @@ await go('bundles'); bh().click();
 check('a bundle\'s heart adds everything in it', !!(await saved(f => bundle.items.every(k => f.includes(k)) && f.length === bundle.items.length + 2)) && bh().classList.contains('on'), await favs());
 {
   const p = await go('favorites'), labels = [...p.querySelectorAll('.shop-section-label')].map(x => x.textContent);
-  check('...the free ones are yours, the rest is your wish list', /Favorites \(2\)/.test(labels[0]) && labels[1] === `Wish List (${bundle.items.length})` && !!p.querySelector('[data-free-theme="onyx"] .sic-btn') && !!p.querySelector('.is-default-ping'), labels);
+  check('...the free ones are yours, the rest is your wish list', /Favorites \(2\)/.test(labels[0]) && labels[1] === `Wishlist (${bundle.items.length})` && !!p.querySelector('[data-free-theme="onyx"] .sic-btn') && !!p.querySelector('.is-default-ping'), labels);
   check('Original Shop / Shop Rush is only there where it does something', el('shop-section-bar').classList.contains('hidden') && !!(await go('themes')) && !el('shop-section-bar').classList.contains('hidden'));
 }
 await go('bundles'); bh().click();
@@ -58,20 +58,20 @@ check('...and pressing it again takes them all off', !!(await saved(f => f.lengt
 await patch('users/Air', { favorites: [] });
 await until(() => !myProfile.favorites.length, 4000);
 await openProfileModal('Air'); await wait(300);
-check('your own profile shows where your Wish List is, even empty', !el('profile-wishlist').classList.contains('hidden') && /^Nothing yet/.test(el('profile-wishlist').textContent));
+check('your own profile shows where your wishlist is, even empty', !el('profile-wishlist').classList.contains('hidden') && /^Nothing here yet/.test(el('profile-wishlist').textContent));
 hideModals();
 {
   const [a, b] = SHOP_THEMES.filter(t => t.price > 0 && !t.disabled);
   await patch('users/Nova', { favorites: ['themes:' + a.id, 'themes:' + b.id, 'freethemes:dark'], ownedThemes: [], deliveries: [{ id: 'p21', order: 'p21', cat: 'themes', item: a.id, at: Date.now(), readyAt: Date.now() + 300000, ms: 300000, from: 'Sumi' }] });
   await openProfileModal('Nova'); await wait(300);
-  const rows = [...document.querySelectorAll('#profile-wishlist .pw-row')];
+  const rows = [...document.querySelectorAll('#profile-wishlist .pw-tile')];
   check('a gift that\'s on its way can\'t be bought again', rows.length === 2 && /On its way/.test(rows[0].textContent) && !rows[0].querySelector('.pw-buy') && !!rows[1].querySelector('.pw-buy'), rows.map(r => r.textContent));
   hideModals();
   await patch('users/Nova', { favorites: [], deliveries: [] });
   const now = Date.now();
   said.length = 0;
   await patch('users/Air', { shopGiftIn: { at: now, from: 'Nova', cat: 'themes', id: a.id, more: [{ at: now - 60000, from: 'Sumi', cat: 'themes', id: b.id }] } });
-  check('gifts that came while you were away are all named', !!(await heard(new RegExp(`2 things off your wish list: ${a.name} from Nova, ${b.name} from Sumi`))), said);
+  check('gifts that came while you were away are all named', !!(await heard(new RegExp(`2 things off your wishlist: ${a.name} from Nova, ${b.name} from Sumi`))), said);
 }
 
 // ---------- buffs ----------

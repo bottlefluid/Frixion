@@ -3,7 +3,7 @@
    Sizes chess.js also uses: player bar 44px, row gap 8px, eval bar 22px + 8px gap, side panel 320px + 20px gap. */
 
 /* The Games window's stage while chess is open: less padding, and room for a wide board */
-.fg-stage.chs-stage { padding: 16px max(12px, 2vw) calc(16px + env(safe-area-inset-bottom, 0px)); }
+.fg-stage.chs-stage { padding: 16px max(12px, calc(2vw / var(--ui-zoom, 1))) calc(16px + env(safe-area-inset-bottom, 0px)); }
 .fg-stage.chs-stage > .chs { max-width: 1400px; }
 
 .chs {
@@ -66,6 +66,7 @@
 
 /* ---------- lobby ---------- */
 .chs .chs-lobby { display: flex; flex-direction: column; gap: 16px; max-width: 1040px; margin: 0 auto; }
+@media (min-width: 1700px) { .chs .chs-lobby { max-width: 1280px; } }
 .chs .chs-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .chs .chs-card {
   display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 20px;

@@ -25,7 +25,7 @@ await openProfileModal('Air');
 await until(() => $('profile-nameplate-bg').classList.contains('nameplate-galaxy'), 6000);
 const block = $('profile-name-block'), bg = $('profile-nameplate-bg');
 check('81: the profile\'s name block isolates too', css(block).isolation === 'isolate');
-check('81: ...and Galaxy\'s art and its stars keep the card\'s round top corners', css(bg).borderRadius === css(block).borderRadius && /^8px 8px 0px 0px$/.test(css(bg).borderRadius) && css(bg, '::before').borderRadius === css(block).borderRadius, [css(bg).borderRadius, css(bg, '::before').borderRadius]);
+check('81: ...and Galaxy\'s art and its stars keep the name strip\'s round corners', css(bg).borderRadius === css(block).borderRadius && /^8px$/.test(css(bg).borderRadius) && css(bg, '::before').borderRadius === css(block).borderRadius, [css(bg).borderRadius, css(bg, '::before').borderRadius]);
 closeModal('profile-modal');
 // the Shop
 const shopBtn = [...document.querySelectorAll('.home-nav-item')].find(e => /Shop/.test(e.textContent));

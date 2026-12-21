@@ -12,7 +12,7 @@ import {
 } from './engine.js?v=2';
 
 // ---------- constants ----------
-const CSS_HREF = new URL('./chess.css?v=2', import.meta.url).href;
+const CSS_HREF = new URL('./chess.css?v=3', import.meta.url).href;
 const WORKER_URL = new URL('./worker.js?v=2', import.meta.url);
 const STOCKFISH_URL = new URL('./stockfish/stockfish-19-lite-single.js', import.meta.url).href;   // (the Owner's game BOT plays with it)
 const PIECE_CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'];

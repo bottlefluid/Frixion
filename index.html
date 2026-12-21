@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<script src="ui-scale.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
 <title>Frixion</title>
 <!-- On the home screen (iPhone: Share, Add to Home Screen; Android: Install app) Frixion opens full screen like an app -->
@@ -25,7 +26,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=170">
+<link rel="stylesheet" href="style.css?v=171">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1157,84 +1158,134 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 </div>
 
 <!-- ============ MODAL: profile view/edit ============ -->
+<!-- (v4.88) One wide window: the editing bar (your own profile only), the card (#profile-modal-box) and the tabs. A new
+     tab is one .pt-tab button and one .pt-pane whose id is pt-<name>. The code is under PROFILES in script.js. -->
 <div class="modal-overlay hidden" id="profile-modal">
-  <div class="modal-box profile-box" id="profile-modal-box">
-    <div class="profile-effect-overlay" id="profile-effect-overlay"></div>
-    <canvas class="profile-fx-canvas" id="profile-fx-canvas"></canvas>
-    <div class="profile-frame-layer hidden" id="profile-frame-layer"></div>
-    <span class="x profile-close" data-close="profile-modal">✕</span>
-    <div class="profile-banner" id="profile-banner"></div>
-    <div class="profile-main">
-      <div class="profile-top">
-      <div class="profile-avatar-wrap">
-        <div class="avatar profile-avatar" id="profile-avatar" style="width:80px;height:80px;font-size:32px;"></div>
-        <button class="avatar-edit-btn hidden" id="change-avatar-btn" title="Change Avatar"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
-        <input type="file" id="avatar-file-input" class="hidden" accept="image/*">
-      </div>
-      <div class="profile-badges hidden" id="profile-badges"></div>
-      </div>
-      <div class="profile-body">
-        <div class="profile-name-block" id="profile-name-block">
-          <div class="profile-nameplate-bg" id="profile-nameplate-bg"></div>
-          <div class="profile-name-row">
-            <span class="profile-username" id="profile-username"></span>
-            <span id="profile-tags"></span>
-          </div>
-          <div class="profile-handle hidden" id="profile-handle"></div>
-          <div class="profile-pronouns" id="profile-pronouns"></div>
-        </div>
-        <div class="profile-section hidden" id="profile-activity"></div>
-        <div class="profile-section" id="profile-bio-view"></div>
-        <div class="profile-section-label hidden" id="profile-orbs-label">Orbs</div>
-        <div class="profile-section profile-orbs hidden" id="profile-orbs"></div>
-        <div class="profile-section-label hidden" id="profile-credit-label">Credit</div>
-        <div class="profile-section profile-credit hidden" id="profile-credit"></div>
-        <div class="profile-section-label hidden" id="profile-loans-label">Loans and Gifts</div>
-        <div class="profile-section hidden" id="profile-loans"></div>
-        <div class="profile-section-label hidden" id="profile-wishlist-label">Wish List</div>
-        <div class="profile-section profile-wishlist hidden" id="profile-wishlist"></div>
-        <div class="profile-section-label">Member Since</div>
-        <div class="profile-section" id="profile-member-since"></div>
-        <div id="profile-mutual" class="profile-section"></div>
+  <div class="modal-box" id="profile-win">
+    <button type="button" class="x profile-close" data-close="profile-modal" aria-label="Close">✕</button>
 
-        <div id="profile-edit-fields" class="hidden">
-          <span class="remove-avatar-link hidden" id="remove-avatar-link">Remove custom avatar</span>
-          <div class="field"><label>Display Name</label><input type="text" id="edit-display-name" maxlength="32" placeholder="How your name appears to others" title="Some names get a reaction."></div>
-          <div class="field"><label>Pronouns</label><input type="text" id="edit-pronouns" maxlength="20" placeholder="e.g. they/them"></div>
-          <div class="field"><label>Bio</label><textarea id="edit-bio" maxlength="190" rows="3" placeholder="Tell people about yourself"></textarea></div>
-          <div class="field">
-            <label>Banner Color</label>
+    <aside class="profile-edit hidden" id="profile-edit-fields" aria-label="Edit Profile">
+      <div class="pe-head">
+        <span>Edit Profile</span>
+        <button type="button" class="pe-fold" id="profile-edit-fold" title="Hide" aria-label="Close Edit Profile"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/></svg><span>Done</span></button>
+      </div>
+      <div class="pe-scroll">
+        <section class="pe-group">
+          <h3>Nameplate</h3>
+          <button type="button" class="pe-strip" data-pe="nameplates" aria-label="Pick a nameplate"></button>
+          <div class="pe-pick hidden" data-pe-for="nameplates"><div class="pe-grid"></div></div>
+        </section>
+        <section class="pe-group">
+          <h3>Avatar &amp; Decoration</h3>
+          <div class="pe-two">
+            <button type="button" class="pe-tile" id="change-avatar-btn" title="Change your picture" aria-label="Change your picture"></button>
+            <button type="button" class="pe-tile" data-pe="decorations" title="Pick a decoration" aria-label="Pick a decoration"></button>
+          </div>
+          <input type="file" id="avatar-file-input" class="hidden" accept="image/*">
+          <button type="button" class="pe-link hidden" id="remove-avatar-link">Remove your picture</button>
+          <div class="pe-pick hidden" data-pe-for="decorations"><div class="pe-grid"></div></div>
+        </section>
+        <section class="pe-group">
+          <h3>Banner</h3>
+          <button type="button" class="pe-strip" data-pe="banners" aria-label="Change your banner"></button>
+          <div class="pe-pick hidden" data-pe-for="banners">
+            <div class="pe-sub">Color</div>
             <div class="color-swatches" id="banner-color-swatches"></div>
-          </div>
-          <div class="field hidden">
-            <label id="banner-gradient-label" class="hidden">Gradient Banners</label>
-            <div class="color-swatches hidden" id="banner-gradient-swatches"></div>
-            <div class="grad-mix hidden" id="banner-mix"><input type="color" id="banner-mix-1" value="#5865f2" aria-label="First banner color"><input type="color" id="banner-mix-2" value="#eb459e" aria-label="Second banner color"><span class="grad-mix-note">Mix your own</span></div>
-          </div>
-          <div class="field">
-            <label>Banner Picture</label>
+            <div class="pe-sub">Shop banners</div>
+            <div class="pe-grid"></div>
+            <div class="pe-sub">Picture</div>
             <div class="banner-image-row">
-              <button type="button" class="btn-secondary slim" id="banner-image-btn">Upload a picture (5,000 Orbs)</button>
+              <button type="button" class="btn-secondary slim" id="banner-image-btn">Upload (5,000 Orbs)</button>
               <button type="button" class="btn-secondary slim hidden" id="banner-image-remove">Remove picture</button>
             </div>
             <input type="file" id="banner-image-file" class="hidden" accept="image/png,image/jpeg,image/webp,image/gif">
-            <div class="banner-image-note">Like Discord's. It shows instead of your banner color or a Shop banner. Every upload costs 5,000 Orbs.</div>
+            <div class="banner-image-note">It shows instead of your color or a Shop banner. Every upload costs 5,000 Orbs.</div>
           </div>
-          <div class="field">
-            <label id="name-grad-label">Name Gradient</label>
+        </section>
+        <section class="pe-group">
+          <h3>Profile Effect &amp; Frame</h3>
+          <div class="pe-two">
+            <button type="button" class="pe-tile" data-pe="profile_effects" title="Pick a profile effect" aria-label="Pick a profile effect"></button>
+            <button type="button" class="pe-tile" data-pe="profile_frames" title="Pick a profile frame" aria-label="Pick a profile frame"></button>
+          </div>
+          <div class="pe-pick hidden" data-pe-for="profile_effects"><div class="pe-grid"></div></div>
+          <div class="pe-pick hidden" data-pe-for="profile_frames"><div class="pe-grid"></div></div>
+        </section>
+        <section class="pe-group">
+          <h3>Display Name Style</h3>
+          <button type="button" class="pe-strip" data-pe="name" aria-label="Change your name's colors"><span class="grad-name-preview" id="name-grad-preview">Your Name</span></button>
+          <div class="pe-pick hidden" data-pe-for="name">
             <!-- 2 to 8 colors (v4.66): the color boxes are made by renderNameGradientPicker() -->
-            <div class="grad-mix" id="name-grad-row"><span class="grad-colors" id="name-grad-colors"></span><button type="button" class="grad-count-btn" id="name-grad-remove" title="One color fewer" aria-label="One color fewer">&minus;</button><button type="button" class="grad-count-btn" id="name-grad-add" title="Add a color (up to 8)" aria-label="Add a color">+</button><span class="grad-name-preview" id="name-grad-preview">Your Name</span><button type="button" class="btn-secondary slim" id="name-grad-toggle">Use It</button></div>
+            <div class="pe-switch"><span id="name-grad-label">Name Gradient</span><label class="toggle-switch"><input type="checkbox" id="name-grad-toggle" aria-labelledby="name-grad-label"><span class="toggle-slider"></span></label></div>
+            <div class="grad-mix" id="name-grad-row"><span class="grad-colors" id="name-grad-colors"></span><button type="button" class="grad-count-btn" id="name-grad-remove" title="One color fewer" aria-label="One color fewer">&minus;</button><button type="button" class="grad-count-btn" id="name-grad-add" title="Add a color (up to 8)" aria-label="Add a color">+</button></div>
           </div>
-          <button class="btn-accent-inline" id="save-profile-btn">Save Profile</button>
-        </div>
+        </section>
+        <section class="pe-group">
+          <div class="field"><label for="edit-display-name">Display Name</label><input type="text" id="edit-display-name" maxlength="32" placeholder="How your name appears to others" title="Some names get a reaction."></div>
+          <div class="field"><label for="edit-pronouns">Pronouns</label><input type="text" id="edit-pronouns" maxlength="20" placeholder="e.g. they/them"></div>
+          <div class="field"><label for="edit-bio">Bio</label><textarea id="edit-bio" maxlength="190" rows="3" placeholder="Tell people about yourself"></textarea></div>
+        </section>
+      </div>
+      <div class="pe-foot"><button type="button" class="btn-accent-inline" id="save-profile-btn">Save Profile</button></div>
+    </aside>
 
-        <div id="profile-actions"></div>
-
-        <div id="profile-note-wrap" class="hidden">
-          <div class="profile-section-label">Note</div>
-          <textarea id="profile-note-input" class="profile-note-input" maxlength="256" placeholder="Click to add a note (only visible to you)"></textarea>
+    <div class="profile-mid" id="profile-mid">
+      <div class="profile-box" id="profile-modal-box">
+        <div class="profile-effect-overlay" id="profile-effect-overlay"></div>
+        <canvas class="profile-fx-canvas" id="profile-fx-canvas"></canvas>
+        <div class="profile-frame-layer hidden" id="profile-frame-layer"></div>
+        <div class="profile-scroll" id="profile-scroll">
+          <div class="profile-banner" id="profile-banner"></div>
+          <div class="profile-main">
+            <div class="profile-avatar" id="profile-avatar"></div>
+            <div class="profile-body">
+              <div class="profile-name-block" id="profile-name-block">
+                <div class="profile-nameplate-bg" id="profile-nameplate-bg"></div>
+                <div class="profile-name-row"><span class="profile-username" id="profile-username"></span></div>
+                <div class="profile-sub"><span class="profile-handle" id="profile-handle"></span><span class="profile-pronouns" id="profile-pronouns"></span></div>
+              </div>
+              <div class="profile-badges hidden" id="profile-badges"></div>
+              <div id="profile-actions"></div>
+              <!-- while someone's profile loads, and when it can't be -->
+              <div class="profile-wait" aria-hidden="true"><i class="pwt-badges"></i><span class="pwt-row"><i></i><i></i><i></i></span><i class="pwt-h"></i><i class="pwt-line"></i><i class="pwt-h"></i><i class="pwt-line short"></i><i class="pwt-h"></i><i class="pwt-line short"></i></div>
+              <div class="profile-fail" role="alert"><b>Couldn't load this profile</b><span>Check your connection, then try again.</span><button type="button" class="pa-btn" id="profile-retry">Try Again</button></div>
+              <div class="profile-section hidden" id="profile-activity"></div>
+              <div class="profile-part" id="profile-bio-part"><h3>Bio</h3><div class="profile-section" id="profile-bio-view"></div></div>
+              <div class="profile-part hidden" id="profile-orbs-part"><h3>Orbs</h3><div class="profile-section profile-orbs" id="profile-orbs"></div></div>
+              <div class="profile-part" id="profile-since-part"><h3>Member Since</h3><div class="profile-section" id="profile-member-since"></div></div>
+              <div class="profile-part hidden" id="profile-note-wrap"><h3>Note (only visible to you)</h3><textarea id="profile-note-input" class="profile-note-input" maxlength="256" rows="2" placeholder="Click to add a note" aria-label="Note (only visible to you)"></textarea></div>
+            </div>
+          </div>
         </div>
       </div>
+
+      <section class="profile-side" id="profile-side" aria-label="Wishlist, badges and loans">
+        <div class="pt-bar" role="tablist">
+          <button type="button" class="pt-tab on" role="tab" id="pt-tab-wishlist" data-ptab="wishlist" aria-controls="pt-wishlist" aria-selected="true">Wishlist</button>
+          <button type="button" class="pt-tab" role="tab" id="pt-tab-badges" data-ptab="badges" aria-controls="pt-badges" aria-selected="false" tabindex="-1">Badges</button>
+          <button type="button" class="pt-tab" role="tab" id="pt-tab-loans" data-ptab="loans" aria-controls="pt-loans" aria-selected="false" tabindex="-1">Loans<span class="pt-num hidden" id="profile-loans-num"></span></button>
+        </div>
+        <div class="profile-wait pwt-side" aria-hidden="true"><i class="pwt-head"></i><div class="pw-grid"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+        <div class="pt-pane" id="pt-wishlist" role="tabpanel" aria-labelledby="pt-tab-wishlist">
+          <div class="pt-note hidden" id="profile-wish-note"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 11v6M12 7.4v.1" stroke="var(--bg-floating)" stroke-width="2.4" stroke-linecap="round"/></svg><span>Everyone who can open your profile sees this tab, and can buy you things from it</span></div>
+          <div class="pt-head">
+            <b id="profile-wish-count">0 Items</b>
+            <span class="pt-btns">
+              <button type="button" class="pt-btn hidden" id="profile-wish-add" aria-haspopup="menu">Add Item<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>
+              <button type="button" class="pt-btn icon" id="profile-wish-more" title="Sort" aria-label="Sort this wishlist" aria-haspopup="menu"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+            </span>
+          </div>
+          <div class="profile-wishlist" id="profile-wishlist"></div>
+        </div>
+        <div class="pt-pane hidden" id="pt-badges" role="tabpanel" aria-labelledby="pt-tab-badges">
+          <div class="pt-head"><b id="profile-badge-count">0 Badges</b><span class="pt-btns"><button type="button" class="pt-btn hidden" id="profile-badge-get">Get Badges</button></span></div>
+          <div class="profile-badge-list" id="profile-badge-list"></div>
+        </div>
+        <div class="pt-pane hidden" id="pt-loans" role="tabpanel" aria-labelledby="pt-tab-loans">
+          <div class="pt-head"><div class="profile-credit" id="profile-credit"></div><span class="pt-btns"><button type="button" class="pt-btn hidden" id="profile-loan-btn">Ask for a Loan</button></span></div>
+          <div id="profile-loans"></div>
+        </div>
+      </section>
     </div>
   </div>
 </div>
@@ -1455,6 +1506,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane hidden" id="pane-accessibility">
         <h2>Accessibility</h2>
+        <!-- (ui-scale.js) kept on this device -->
+        <div class="setting-row" id="a11y-ui-size-row">
+          <div class="setting-row-text">
+            <div class="setting-row-title">UI size</div>
+            <div class="setting-row-desc" id="a11y-ui-size-desc">How big everything is on this device. Auto makes it bigger in big windows.</div>
+          </div>
+          <select id="a11y-ui-size" class="fld-input" aria-label="UI size"><option value="auto">Auto</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option><option value="175">175%</option><option value="200">200%</option></select>
+        </div>
         <!-- NOTE FOR ANY AI MODEL / DEVELOPER: this switch must disable EVERY screen shake, tilt, rumble and
              violent-motion effect in the app, including ones added in the future. Check shakeAllowed() in
              script.js (see "ACCESSIBILITY — SCREEN SHAKE") and add html[data-no-shake] rules in style.css
@@ -2467,7 +2526,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="buffs-modal" role="dialog" aria-modal="true" aria-labelledby="buffs-modal-title">
   <div class="modal-box buffs-modal-box">
     <div class="modal-header-row">
-      <div><h2 id="buffs-modal-title">Buffs</h2><p class="desc">Buy things off other people's wish lists to get the Blessing of Giving. When people buy things off yours, you get Respected Status.</p></div>
+      <div><h2 id="buffs-modal-title">Buffs</h2><p class="desc">Buy things off other people's wishlists to get the Blessing of Giving. When people buy things off yours, you get Respected Status.</p></div>
       <span class="x" data-close="buffs-modal" aria-label="Close">✕</span>
     </div>
     <div id="buffs-body"></div>
@@ -2770,7 +2829,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
-<script defer src="fdb.js?v=4"></script>
+<script defer src="fdb.js?v=5"></script>
 <div class="hd-win hidden" id="helldive-win" role="dialog" aria-label="HELLDIVE">
   <div class="hd-head" id="helldive-drag">
     <div class="hd-title-wrap">
@@ -2788,9 +2847,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
-<script defer src="script.js?v=237"></script>
-<script defer src="bank.js?v=11"></script>
-<script defer src="hacker.js?v=11"></script>
+<script defer src="script.js?v=238"></script>
+<script defer src="bank.js?v=12"></script>
+<script defer src="hacker.js?v=12"></script>
 <script defer src="jailshop.js?v=1"></script>
 <script defer src="cardsec.js?v=2"></script>
 <script defer src="shop-plus.js?v=2"></script>

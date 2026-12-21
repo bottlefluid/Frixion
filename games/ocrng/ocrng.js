@@ -122,7 +122,7 @@ function ensureCss() {
     f.id = 'ocrng-font'; f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap';
     document.head.appendChild(f);
   }
-  const href = new URL('./ocrng.css?v=' + VERSION + '.1', import.meta.url).href;   // (.1: the checkboxes became switches)
+  const href = new URL('./ocrng.css?v=' + VERSION + '.2', import.meta.url).href;   // (.2: vh and vw follow the UI size)
   const old = document.getElementById('ocrng-css');
   if (old && old.href === href) return;
   if (old) old.remove();
@@ -227,10 +227,12 @@ function setLoading(text, p) {
 }
 
 // ---------------- renderer, scene, camera ----------------
+// (uiZoom: a bigger UI (ui-scale.js) makes the canvas smaller in page pixels, so the 3D keeps its real pixels)
+const maxRatio = quality => { const z = window.uiZoom || 1; return Math.min(window.devicePixelRatio || 1, (quality === 'high' ? 2 : quality === 'medium' ? 1.5 : 1) * z); };
 function setupRenderer(quality) {
   const canvas = $q('.oc-canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : quality === 'medium' ? 1.5 : 1));
+  renderer.setPixelRatio(maxRatio(quality));
   renderer.shadowMap.enabled = quality !== 'low';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -239,7 +241,7 @@ function setupRenderer(quality) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1200);
   G.renderer = renderer; G.scene = scene; G.camera = camera;
-  const fit = () => { const w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); checkOrientation(); };
+  const fit = () => { const w = window.innerWidth, h = window.innerHeight; if (G.uiZoom !== window.uiZoom) { G.uiZoom = window.uiZoom; renderer.setPixelRatio(maxRatio(quality)); } renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); checkOrientation(); };
   fit(); on(window, 'resize', fit);
   on(window, 'pagehide', () => { try { saveNow(); } catch (e) {} });   // (closing the tab never called close())
   if (screen.orientation) on(screen.orientation, 'change', fit);
@@ -681,12 +683,12 @@ function adaptResolution(raw) {
   if (a.t < 2) return;
   const fps = a.n / a.t, r = G.renderer, pr = r.getPixelRatio(), n = now();
   a.t = 0; a.n = 0;
-  const max = Math.min(window.devicePixelRatio || 1, G.quality === 'high' ? 2 : G.quality === 'medium' ? 1.5 : 1);
+  const max = maxRatio(G.quality), z = window.uiZoom || 1, low = 0.75 * z;
   const set = v => { r.setPixelRatio(v); r.setSize(window.innerWidth, window.innerHeight, false); };
   if (a.tried) { if (fps < a.tried.fps * 1.12) { a.stuck = true; set(a.tried.pr); } a.tried = null; return; }
-  if (fps < 40 && !a.stuck && pr > 0.75) { if (++a.low >= 2) { a.low = 0; a.tried = { fps, pr }; a.hold = n + 20000; set(Math.max(0.75, pr - 0.2)); } return; }
+  if (fps < 40 && !a.stuck && pr > low) { if (++a.low >= 2) { a.low = 0; a.tried = { fps, pr }; a.hold = n + 20000; set(Math.max(low, pr - 0.2 * z)); } return; }
   a.low = 0;
-  if (fps > 57 && pr < max && n > a.hold) set(Math.min(max, pr + 0.1));
+  if (fps > 57 && pr < max && n > a.hold) set(Math.min(max, pr + 0.1 * z));
 }
 // Once a second: music, play time, the player list, the new day.
 function slowTick() {

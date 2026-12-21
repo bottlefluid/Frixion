@@ -181,7 +181,8 @@ function toLevel(e) {
   const b = cv.getBoundingClientRect(), s = Math.min(b.width / W, b.height / H), ox = (b.width - W * s) / 2, oy = (b.height - H * s) / 2;
   return { x: (e.clientX - b.left - ox) / s, y: (e.clientY - b.top - oy) / s };
 }
-const isFull = () => !!fsEl() || (Math.abs(window.innerHeight - screen.height) < 6 && Math.abs(window.innerWidth - screen.width) < 6);
+const uiZoom = () => window.uiZoom || 1;   // (ui-scale.js: screen sizes and mouse movement are in real pixels)
+const isFull = () => !!fsEl() || (Math.abs(window.innerHeight * uiZoom() - screen.height) < 6 && Math.abs(window.innerWidth * uiZoom() - screen.width) < 6);
 function resetStick() {
   padVec = { x: 0, y: 0 }; padPtrId = null;
   if (stickEl) stickEl.classList.remove('active');
@@ -262,7 +263,7 @@ function onMove(e) {
     const now = performance.now();
     if (now < frozenUntil || now - lockAt < 60) return;
     if (Math.hypot(e.movementX || 0, e.movementY || 0) > 350) return;
-    const s = scaleOf();
+    const s = scaleOf() * uiZoom();
     moveTo({ x: Math.max(0, Math.min(W, pos.x + e.movementX / s)), y: Math.max(0, Math.min(H, pos.y + e.movementY / s)) });
     return;
   }

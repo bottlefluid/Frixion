@@ -1053,8 +1053,8 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
 async function giftShop(env, { token, to, cat, id, card, cardId }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || typeof id !== 'string' || !ITEM_ID.test(id)) fail(404, 'That item isn\'t in the Shop.');
-  if (typeof to !== 'string' || !USERNAME.test(to)) fail(400, 'Pick whose wish list to buy from.');
-  if (to === me.name) fail(400, 'That\'s your own wish list. Buy it from the Shop instead.');
+  if (typeof to !== 'string' || !USERNAME.test(to)) fail(400, 'Pick whose wishlist to buy from.');
+  if (to === me.name) fail(400, 'That\'s your own wishlist. Buy it from the Shop instead.');
   slowDown('buy:' + me.name, 60);
   const [owned, , coll] = SHOP[cat];
   for (let i = 0; i < 6; i++) {
@@ -1064,7 +1064,7 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
     if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
     const t = them.data;
     if (blocks && Array.isArray(blocks.data.list) && blocks.data.list.includes(me.name) && rankOf(u) <= rankOf(t)) fail(403, 'You can\'t buy things for them.');
-    if (!(Array.isArray(t.favorites) && t.favorites.includes(`${cat}:${id}`))) fail(409, 'That isn\'t on their wish list any more.');
+    if (!(Array.isArray(t.favorites) && t.favorites.includes(`${cat}:${id}`))) fail(409, 'That isn\'t on their wishlist any more.');
     if ((Array.isArray(t[owned]) ? t[owned] : []).includes(id)) fail(409, 'They already have it.');
     if (deliveryPending(t, cat, id, SHOP)) fail(409, 'That\'s already on its way to them.');
     // (the Holiday tab's limited items have their own prices, and only while the event is on)
@@ -1311,6 +1311,7 @@ const EGGS = {
   allin: 'm',                                                             // v4.86 chess bets: win a bet of 10,000+
   tipdriver: 'e', factorydonor: 'm', scammed: 'h',                        // #128 Delivery: tip a driver, donate to the Factory, tip an AI driver
   jailshop: 'm', jailbuy: 'm', jailall: 'h',                              // #128 jail /shop: open it in jail, buy there, buy every item
+  tabhopper: 'e', bigdreams: 'e', makeover: 'm',                          // v4.88 profiles: 6 tab switches in 5s, 10 things wished for, a whole new look
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],

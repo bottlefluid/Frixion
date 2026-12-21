@@ -163,12 +163,12 @@ async function supabaseToken() {
   return fresh.token;
 }
 const sbClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { accessToken: supabaseToken });
-// Live updates carry the sign-in's token too: supabase-js gets the new one as soon as it changes (signing in or out,
-// Firebase's hourly refresh) instead of at its next heartbeat, 25 seconds later.
-auth.onIdTokenChanged(() => { sbTokenCache = null; sbClient.realtime.setAuth().catch(() => {}); });
 // (v4.64's copy on this device is fdb's now: it keeps accounts and profiles between visits for logging in when the
 // database is out for the day, and answers get({ source: 'cache' }))
-const db = createFdb(sbClient);
+const db = createFdb(sbClient, { signedIn: () => !!auth.currentUser });
+// Live updates carry the sign-in's token too: supabase-js gets the new one as soon as it changes (signing in or out,
+// Firebase's hourly refresh) instead of at its next heartbeat, 25 seconds later. fdb.js starts and stops them with it.
+auth.onIdTokenChanged(() => { sbTokenCache = null; sbClient.realtime.setAuth().catch(() => {}); db.signInChanged(); });
 const FieldValue = db.FieldValue;
 // (the games and a few older lines reach Firestore's helpers through firebase.firestore: they're fdb's now)
 firebase.firestore = Object.assign(() => db, { FieldValue: db.FieldValue, Timestamp: db.Timestamp, FieldPath: db.FieldPath });
@@ -563,7 +563,7 @@ function fxRun(canvas, kind, opts) {
   const def = FX_DRAW[kind];
   if (!def || !canvas) return null;
   opts = opts || {};
-  const ctx = canvas.getContext('2d'), dpr = Math.min(1.5, window.devicePixelRatio || 1);
+  const ctx = canvas.getContext('2d'), dpr = Math.min(1.5 * (window.uiZoom || 1), window.devicePixelRatio || 1);
   const run = { w: 0, h: 0, stopped: false, raf: 0, t0: 0, last: 0, front: false };
   const still = !!opts.still || fxStill(), stillAt = def.still || def.intro + 6000;   // (still: a moment worth showing)
   const st = def.make(fxRand(opts.seed || 1));
@@ -1494,6 +1494,13 @@ function scheduleForcedThemeEnd() {
     applyShopTheme(myProfile.equippedTheme);
   }, Math.min(2147483000, ft.until - Date.now() + 250));
 }
+// Dark text goes with the Light setting, but not under a dark Shop theme (v4.88: that was black on black, everywhere).
+function syncLightText() {
+  const b = document.body, key = b.dataset.theme;
+  const light = (key === 'light' || (key === 'sync' && !!window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)) && !b.classList.contains('shop-dark');
+  b.classList.toggle('theme-light', light);
+  document.documentElement.style.colorScheme = light ? 'light' : 'dark';
+}
 function applyShopTheme(themeId) {
   applyShopFont(typeof myProfile !== 'undefined' && myProfile ? myProfile.equippedFont : null);   // (the bought font: same moments, same Jail rule)
   if (whiteThemeForced()) themeId = null;
@@ -1522,11 +1529,15 @@ function applyShopTheme(themeId) {
     ['--shop-theme-bg', '--bg-deepest', '--bg-secondary', '--bg-primary', '--bg-tertiary', '--bg-floating',
      '--bg-input', '--accent', '--accent-hover', '--accent-soft', '--text-link']
       .forEach(v => body.style.removeProperty(v));
-    body.classList.remove('shop-theme-active');
+    body.classList.remove('shop-theme-active', 'shop-dark');
+    syncLightText();
     return;
   }
   body.classList.add('shop-theme-active');
   const [c1, c2, c3] = t.bg;
+  const bright = hex => { const [r, g, b] = hexToRgbTuple(hex); return 0.299 * r + 0.587 * g + 0.114 * b; };
+  body.classList.toggle('shop-dark', bright(c1) + bright(c2) < 256);
+  syncLightText();
   body.style.setProperty('--shop-theme-bg', `linear-gradient(135deg, ${c1} 0%, ${c2} 55%, ${c3} 100%)`);
   // Panels normally paint a fully opaque color edge-to-edge with no gaps,
   // which sits in front of the ::before gradient layer above in paint
@@ -2098,6 +2109,19 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.88', date: '2026-12-21', title: 'New Profiles, Faster Loading & Bigger UI',
+    notes: [
+      'Profiles have a whole new look: one wide window with the card on one side and tabs next to it. On phones the tabs are under the card.',
+      'The Wishlist tab shows every item as a picture. Pick one to buy it for them, sort by price, and see what they\'ve got already by the check mark. On your own profile, Add Item takes you to that part of the Shop.',
+      'The Badges tab shows every badge and what it\'s for. On your own profile, each Shop badge has a switch to show or hide it.',
+      'The Loans tab has credit, loans and gifts in one place, with a number on it when someone is waiting for your answer.',
+      'Edit Profile sits next to your card now, and your card changes while you type or pick colors. You can put on any nameplate, decoration, banner, effect or frame you own right there.',
+      'Profile pictures are bigger, and they show if someone is online.',
+      'Faster loading: profiles open the moment you click, and opening Frixion asks the database for a lot less, so chats, servers and the Shop don\'t have to wait in line for each other.',
+      'Bigger UI on big screens: in fullscreen everything grows to fit instead of staying tiny. Want your own size? Pick one under UI size in Settings > Accessibility.',
+      'Text is easy to read again if you use the Light theme with a dark Shop theme on top.',
+      '3 new easter eggs (143 total).',
+    ] },
   { v: '4.87', date: '2026-12-21', title: 'Bundles, Shop Deliveries & Chess Pots',
     notes: [
       'Bundles: a new Shop tab where you get a whole set for less than buying each piece. Already have part of it? You only pay for the rest. Own all of it and Wear all puts everything on at once.',
@@ -3869,9 +3893,10 @@ function avatarHTML(size, color, letter, status, avatarUrl, decorationId, uid, m
     // looks right because it just reveals whatever is truly there.
     // The mask goes on the <img> itself (not the wrapping div) so the dot,
     // a sibling of the img, doesn't get cut away by its own parent's mask.
-    const dotD = Math.max(9, Math.round(size * 0.315));
-    const holeR = Math.round(dotD / 2 + Math.max(2, Math.round(size * 0.07)));
-    const center = Math.round(dotD / 2 + Math.max(1, Math.round(size * 0.02)));
+    const big = size >= 100;   // (a profile's picture, v4.88: a smaller dot, sitting on the circle's edge)
+    const dotD = Math.max(9, Math.round(size * (big ? 0.2 : 0.315)));
+    const holeR = Math.round(dotD / 2 + Math.max(2, Math.round(size * (big ? 0.06 : 0.07))));
+    const center = Math.round(dotD / 2 + Math.max(1, Math.round(size * (big ? 0.06 : 0.02))));
     const onMobile = status !== 'offline' && uid && isOnMobile(uid);
     const dotOffset = center - dotD / 2;
     if (onMobile) {
@@ -4030,7 +4055,9 @@ function renderProfileBadges(p, self) {
   if (!box) return;
   const list = badgesFor(p, self);
   box.classList.toggle('hidden', !list.length);
-  box.innerHTML = list.map((b, i) => `<button type="button" class="pbadge" data-badge="${i}" aria-label="${esc(b.title + ': ' + b.tier)}">${badgeIcon(b, 20)}</button>`).join('');
+  box.innerHTML = list.slice(0, 6).map((b, i) => `<button type="button" class="pbadge" data-badge="${i}" aria-label="${esc(b.title + ': ' + b.tier)}">${badgeIcon(b, 17)}</button>`).join('')
+    + (list.length > 6 ? `<button type="button" class="pbadge-more" title="See them all">+${list.length - 6}</button>` : '');
+  if (list.length > 6) box.querySelector('.pbadge-more').onclick = () => { showProfileTab('badges'); $('profile-side').scrollIntoView({ block: 'nearest' }); };
   box.querySelectorAll('.pbadge').forEach(btn => {
     const b = list[+btn.dataset.badge];
     const show = () => showBadgeTip(btn, b);
@@ -4043,9 +4070,9 @@ function renderProfileBadges(p, self) {
 }
 let badgeTipFor = null;
 const badgesRead = new Set();
+function readBadge(b) { badgesRead.add(b.key + ':' + b.tier); if (badgesRead.size >= 8) eggFindOnce('badgefan'); }
 function showBadgeTip(btn, b) {
-  badgesRead.add(b.key + ':' + b.tier);
-  if (badgesRead.size >= 8) eggFindOnce('badgefan');
+  readBadge(b);
   let tip = $('badge-tip');
   if (!tip) { tip = document.createElement('div'); tip.id = 'badge-tip'; tip.className = 'badge-tip'; document.body.appendChild(tip); }
   tip.innerHTML = `<div class="bt-icon">${badgeIcon(b, 54)}</div><div class="bt-title">${esc(b.title)}</div><div class="bt-tier" style="color:${b.color}">${esc(b.tier)}</div><div class="bt-text">${esc(b.text)}</div>`;
@@ -4629,6 +4656,7 @@ function subscribePresence(uid) {
         if (uid === currentDMOtherUid) renderChatHeaderAvatar();
         renderSelfPanel();
         renderHomeActivity();
+        refreshProfilePresence(uid);
         if (currentView === 'friends') renderFriendsView();
       };
       // Someone who was online and just disconnected (a page refresh, a short drop) is only shown offline if they're
@@ -6801,10 +6829,8 @@ function applyTheme(themeKey) {
   const key = THEMES.some(theme => theme.key === themeKey) ? themeKey : 'dark';
   document.body.classList.remove('theme-light', 'theme-ash', 'theme-onyx');
   document.body.dataset.theme = key;
+  syncLightText();
   if (key === 'sync') {
-    const wantsLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-    if (wantsLight) document.body.classList.add('theme-light');
-    document.documentElement.style.colorScheme = wantsLight ? 'light' : 'dark';
     if (!systemThemeListenerAdded && window.matchMedia) {
       systemThemeListenerAdded = true;
       window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
@@ -6813,8 +6839,7 @@ function applyTheme(themeKey) {
     }
     return;
   }
-  document.documentElement.style.colorScheme = key === 'light' ? 'light' : 'dark';
-  if (key !== 'dark') document.body.classList.add('theme-' + key);
+  if (key !== 'dark' && key !== 'light') document.body.classList.add('theme-' + key);
   if (typeof syncAppIconOnThemeChange === 'function') syncAppIconOnThemeChange();
 }
 
@@ -7911,11 +7936,10 @@ function syncServerChannelListeners(servers) {
     if (ids.has(sid)) return;
     serverChannelUnsubs[sid](); delete serverChannelUnsubs[sid]; delete serverChannels[sid];
   });
-  let delayIdx = 0;
   const uid = myUid;
   servers.forEach(s => {
     if (serverChannelUnsubs[s.id]) return;
-    const delay = (s.id === currentServerId) ? 0 : 600 + (delayIdx++ * 140);
+    const delay = (s.id === currentServerId) ? 0 : 600;   // (all the others at the same moment: fdb.js reads them in one request)
     setTimeout(() => {
       if (myUid !== uid || !serverChannelWanted.has(s.id) || serverChannelUnsubs[s.id]) return;
       let first = true;
@@ -8975,10 +8999,9 @@ $('user-panel').addEventListener('click', (e) => {
 
 function renderBannerSwatches(current) {
   const wrap = $('banner-color-swatches');
-  const gradWrap = $('banner-gradient-swatches');
   wrap.innerHTML = '';
   wrap.dataset.chosen = current;
-  const clearSelected = () => document.querySelectorAll('#banner-color-swatches .swatch, #banner-gradient-swatches .swatch').forEach(s => s.classList.remove('selected'));
+  const clearSelected = () => wrap.querySelectorAll('.swatch').forEach(s => s.classList.remove('selected'));
   const makeSwatch = (bg, locked) => {
     const sw = document.createElement('div');
     sw.className = 'swatch' + (current === bg ? ' selected' : '') + (locked ? ' locked-swatch' : '');
@@ -8991,7 +9014,7 @@ function renderBannerSwatches(current) {
         clearSelected();
         sw.classList.add('selected');
         wrap.dataset.chosen = bg;
-        $('profile-banner').style.background = bg;
+        repaintMyProfile();
       };
     }
     return sw;
@@ -8999,7 +9022,6 @@ function renderBannerSwatches(current) {
   AVATAR_COLORS.forEach(c => wrap.appendChild(makeSwatch(c, false)));
   // Gradient banners are gone (v4.64, the Owner: they made the Shop's banners pointless). A banner is a plain color, a
   // picture (Settings: Banner Image) or a Shop banner.
-  gradWrap.innerHTML = '';
   renderNameGradientPicker();
 }
 // Banner pictures (v4.64): 5,000 Orbs per upload, paid through functions/api/admin/banner, which only takes a picture
@@ -9077,7 +9099,7 @@ $('loan-send').onclick = async () => {
     await startDMWith(to);
     const box = $('composer-input');
     if (box && currentDMOtherUid === to && !box.value.trim()) {
-      box.value = `I asked you for a loan of ${fmtOrbs(amount)} Orbs, to pay back within ${LOAN_TIME_NAMES[time]}. You can accept or deny it on my profile.`;
+      box.value = `I asked you for a loan of ${fmtOrbs(amount)} Orbs, to pay back within ${LOAN_TIME_NAMES[time]}. You can accept or deny it on my profile, under Loans.`;
       box.dispatchEvent(new Event('input'));
       box.focus();
     }
@@ -9177,19 +9199,26 @@ function showGiftNotice() {
   if (typeof bankRefresh === 'function') bankRefresh();
 }
 async function renderProfileLoans(username, isSelf, isBot) {
-  const box = $('profile-loans'), label = $('profile-loans-label'), withList = Array.isArray(myProfile.loanWith) ? myProfile.loanWith : [];
+  const box = $('profile-loans'), num = $('profile-loans-num'), ask = $('profile-loan-btn'), withList = Array.isArray(myProfile.loanWith) ? myProfile.loanWith : [];
+  const none = `<div class="pt-empty"><b>No loans or gifts yet</b>${isSelf ? 'To borrow Orbs, open someone\'s profile and press Ask for a Loan here.' : 'Loans and gifts between you two show up here.'}</div>`;
+  ask.classList.toggle('hidden', isSelf || isBot);
+  ask.onclick = () => { closeModal('profile-modal'); openLoanModal(username); };
+  // (with no history there's nothing to ask the server for)
   const show = !isBot && (isSelf ? withList.length > 0 : withList.includes(username));
-  box.classList.toggle('hidden', !show); label.classList.toggle('hidden', !show);
-  box.innerHTML = show ? '<div class="loan-empty">Loading loans...</div>' : '';
+  if (!show || box.dataset.of !== username) { num.classList.add('hidden'); box.innerHTML = isBot ? '' : show ? '<div class="pt-empty">Loading loans...</div>' : none; }
+  box.dataset.of = username;
   if (!show) return;
   let loans;
   try { loans = (await orbsCall('loan', { action: 'check', ...(isSelf ? {} : { with: username }) })).loans || []; }
-  catch (e) { box.innerHTML = `<div class="loan-empty">${esc(e.message || 'Could not load loans.')}</div>`; return; }
+  catch (e) { if ($('profile-modal').dataset.user === username) box.innerHTML = `<div class="pt-empty">${esc(e.message || 'Could not load loans.')}</div>`; return; }
   if ($('profile-modal').dataset.user !== username) return;   // (another profile was opened meanwhile)
   const name = u => esc(u === myUid ? 'You' : displayNameOf(profileCache[u] || { username: u }));
   // (v4.66, request 54) loans still going (asked or running) always show; of the finished ones only the 5 newest, with
   // Show all for the rest, so a long history doesn't push everything else off the card
   const going = l => l.status === 'asked' || l.status === 'active';
+  // waiting for you: someone asking to borrow, and a loan of yours that's late
+  const waiting = loans.filter(l => (l.status === 'asked' && l.from === myUid) || (l.status === 'active' && l.to === myUid && (l.late || Date.now() > l.dueAt))).length;
+  num.textContent = waiting; num.classList.toggle('hidden', !waiting);
   const past = loans.filter(l => !going(l)), showAll = box.dataset.all === username;
   const rowsFor = list => list.map(l => {
     const lender = l.from === myUid, other = lender ? l.to : l.from, owed = l.amount - l.paid, note = l.note ? `<div class="loan-note">"${esc(l.note)}"</div>` : '';
@@ -9213,7 +9242,7 @@ async function renderProfileLoans(username, isSelf, isBot) {
     return `<div class="loan-row ${cls}" data-loan="${esc(l.id)}"><div class="loan-text">${text}${note}</div>${act ? `<div class="loan-acts">${act}</div>` : ''}</div>`;
   });
   const rows = rowsFor([...loans.filter(going), ...(showAll ? past : past.slice(0, 5))]);
-  box.innerHTML = (rows.join('') || '<div class="loan-empty">No loans or gifts between you yet.</div>')
+  box.innerHTML = (rows.join('') || none)
     + (past.length > 5 ? `<button type="button" class="loan-more" data-loan-more>${showAll ? 'Show fewer' : `Show all ${past.length} past loans and gifts`}</button>` : '');
   if (box.querySelector('[data-loan-more]')) box.querySelector('[data-loan-more]').onclick = () => {
     box.dataset.all = showAll ? '' : username;
@@ -9263,16 +9292,17 @@ function renderNameGradientPicker() {
   const premium = isPremium(myProfile), saved = Array.isArray(myProfile.nameGradient) ? myProfile.nameGradient.filter(c => HEX6.test(c)).slice(0, NAME_GRAD_MAX) : [];
   const g = saved.length >= 2 ? saved : null;
   row.dataset.on = g ? '1' : '0';
-  $('name-grad-label').textContent = premium ? `Name Gradient (2 to ${NAME_GRAD_MAX} colors)` : 'Name Gradient (Frixion Premium)';
+  $('name-grad-label').textContent = premium ? `Gradient (2 to ${NAME_GRAD_MAX} colors)` : 'Gradient (Frixion Premium)';
   prev.textContent = displayNameOf(myProfile);
   const draw = () => {
     const cols = nameGradColors();
-    prev.style.background = `linear-gradient(90deg,${cols.join(',')})`;
-    btn.textContent = row.dataset.on === '1' ? 'Turn Off' : 'Use It';
+    prev.style.backgroundImage = `linear-gradient(90deg,${cols.join(',')})`;   // (only the picture: 'background' would undo the cut to the letters)
+    prev.classList.toggle('off', premium && row.dataset.on !== '1');
+    btn.checked = row.dataset.on === '1';
     $('name-grad-add').disabled = cols.length >= NAME_GRAD_MAX;
     $('name-grad-remove').disabled = cols.length <= 2;
   };
-  const changed = () => { if (!premium) { openPremiumModal(); return false; } row.dataset.on = '1'; draw(); return true; };
+  const changed = () => { if (!premium) { openPremiumModal(); return false; } row.dataset.on = '1'; draw(); repaintMyProfile(); return true; };
   const setColors = cols => {
     box.innerHTML = cols.map((c, i) => `<input type="color" value="${c}" aria-label="Name color ${i + 1}">`).join('');
     box.querySelectorAll('input').forEach(inp => { inp.oninput = changed; });
@@ -9280,7 +9310,7 @@ function renderNameGradientPicker() {
   setColors(g || NAME_GRAD_START.slice(0, 2));
   $('name-grad-add').onclick = () => { const cols = nameGradColors(); if (cols.length >= NAME_GRAD_MAX || !premium) { if (!premium) openPremiumModal(); return; } setColors([...cols, NAME_GRAD_START[cols.length] || '#ffffff']); changed(); };
   $('name-grad-remove').onclick = () => { const cols = nameGradColors(); if (cols.length <= 2 || !premium) { if (!premium) openPremiumModal(); return; } setColors(cols.slice(0, -1)); changed(); };
-  btn.onclick = () => { if (!premium) { openPremiumModal(); return; } row.dataset.on = row.dataset.on === '1' ? '0' : '1'; draw(); };
+  btn.onchange = () => { if (!premium) { btn.checked = false; openPremiumModal(); return; } row.dataset.on = btn.checked ? '1' : '0'; draw(); repaintMyProfile(); };
   draw();
 }
 
@@ -9291,6 +9321,306 @@ function openGiftModal(username) {
   openModal('gift-modal');
 }
 
+// ============================================================
+// PROFILES (v4.88): one wide window, like Discord's. The card (#profile-modal-box) is in the middle with the tabs on its
+// right, and your own profile has the editing bar on the left. Without the room for all that, the tabs go under the card
+// and Edit Profile opens the bar over the window. A new tab is a .pt-tab button and a .pt-pane (pt-<name>) in index.html.
+// ============================================================
+const PA_ICON = {
+  orb: '<svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="8.5" fill="currentColor"/><circle cx="9.2" cy="9.2" r="2.4" fill="var(--bg-floating, #111)" opacity=".55"/></svg>',
+  leaf: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19l7-7"/></svg>',
+  msg: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.4A8 8 0 1 1 21 12z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  add: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  gift: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8.5" width="17" height="12" rx="1.5"/><path d="M12 8.5v12M3.5 12.5h17M12 8.5c-2-4-6-4-6-1.5S10 8.5 12 8.5zm0 0c2-4 6-4 6-1.5S14 8.5 12 8.5z"/></svg>',
+  pawn: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="12" cy="6.2" r="3.4"/><path d="M9.1 10.6h5.8l1.4 6.4H7.7z"/><rect x="5.4" y="17.8" width="13.2" height="3.6" rx="1.3"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  shop: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M4 3h16l1.5 5.2a2.9 2.9 0 0 1-5.2 1.9 2.9 2.9 0 0 1-4.3 0 2.9 2.9 0 0 1-4.3 0A2.9 2.9 0 0 1 2.5 8.2z"/><path d="M4.5 13v8h6v-5h3v5h6v-8a5 5 0 0 1-3.2-.9 5 5 0 0 1-4.3 0 5 5 0 0 1-4.3 0 5 5 0 0 1-4.2.9z"/></svg>',
+  dots: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+};
+const profileShows = u => $('profile-modal').dataset.user === u && !$('profile-modal').classList.contains('hidden');
+const profileNarrow = () => document.body.classList.contains('is-mobile') || window.innerWidth <= 1000;
+function showProfileTab(id) {
+  document.querySelectorAll('#profile-side .pt-tab').forEach(t => { const on = t.dataset.ptab === id; t.classList.toggle('on', on); t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
+  document.querySelectorAll('#profile-side .pt-pane').forEach(x => x.classList.toggle('hidden', x.id !== 'pt-' + id));
+}
+document.querySelectorAll('#profile-side .pt-tab').forEach(t => {
+  t.onclick = () => { if (t.classList.contains('on')) return; showProfileTab(t.dataset.ptab); eggCount('tabhopper', 6, 5000); };   // (an easter egg)
+  t.onkeydown = e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const all = [...document.querySelectorAll('#profile-side .pt-tab')], next = all[(all.indexOf(t) + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
+    e.preventDefault(); next.click(); next.focus();
+  };
+});
+// From a profile to the Shop: one of its tabs, or one item there (found with the search box)
+function openShopAt(tabKey, item) {
+  closeModal('profile-modal');
+  if (gameWin && !gameWin.hidden) closeGame();   // (a profile opened from chess sits over the game window)
+  goHomePage('shop');
+  if ($('shop-view').classList.contains('hidden')) return;   // (the Shop is closed to you right now)
+  if (item && item.winter) { tabKey = 'holiday'; item = null; }
+  shopSectionMode = item && !shopItemInSection(item, 'classic') ? 'rush' : 'classic';
+  syncShopSectionBar();
+  $('shop-search').value = item ? item.name : '';
+  switchShopTab(tabKey, document.querySelector(`.shop-tab[data-shop-tab="${tabKey}"]`) || $('shop-browse-toggle'));
+}
+
+// ---------- the card ----------
+function paintProfileAvatar(p, username) {
+  $('profile-avatar').innerHTML = avatarHTML(120, p.avatarColor, initials(p.username), BOT_PROFILES[username] ? null : computeDisplayStatus(username), p.avatarUrl, p.equippedDecoration, username, p.equippedMask);
+}
+function paintProfileActivity(username) {
+  const a = activityOf(username), box = $('profile-activity');
+  box.innerHTML = a ? activityCardHTML(a) : '';
+  box.classList.toggle('hidden', !a);
+}
+// (they came online, went idle or started a game while their profile is open)
+function refreshProfilePresence(uid) {
+  if (!profileShows(uid) || profileReady !== uid || BOT_PROFILES[uid]) return;
+  const p = uid === myUid ? myProfile : profileCache[uid];
+  if (!p) return;
+  paintProfileAvatar(p, uid);
+  paintProfileActivity(uid);
+}
+// Banner, picture, nameplate and frame. Built-in ones use a cssClass; staff-made ones carry their own colors, which go on
+// as inline styles, since a fresh CSS class can't be made for whatever color someone picks.
+function paintProfileLook(p, username) {
+  const shopBanner = bannerById(p.equippedBanner), pic = bannerImageUrl(p), color = plainBannerColor(p.bannerColor) || p.avatarColor || '#5865f2';   // (v4.64: an old gradient banner shows as its first color)
+  const banner = $('profile-banner');
+  banner.style.background = pic ? `center / cover no-repeat url("${pic}"), ${color}` : shopBanner ? bannerGradientCSS(shopBanner) : color;
+  banner.classList.toggle('banner-anim', !pic && !!(shopBanner && shopBanner.animated));
+  paintProfileAvatar(p, username);
+  const plate = nameplateById(p.equippedNameplate), plateBg = $('profile-nameplate-bg');
+  plateBg.className = 'profile-nameplate-bg' + (plate && plate.cssClass ? ' ' + plate.cssClass : '') + (plate && plate.animated && !plate.cssClass ? ' nameplate-shimmer' : '');
+  plateBg.style.background = plate && plate.colors ? nameplateGradientCSS(plate) : '';
+  $('profile-name-block').classList.toggle('has-nameplate', !!plate);
+  // The frame goes on its own layer over the card (v4.62). On the card itself, the window's pop-in animation replaced
+  // the frame's animation, so moving frames like Rainbow stood still.
+  const frame = profileFrameById(p.equippedProfileFrame), layer = $('profile-frame-layer');
+  applyProfileFrameVisual(layer, frame, 'profile-frame-layer');
+  layer.classList.toggle('hidden', !frame);
+  $('profile-win').classList.toggle('has-frame', !!frame);
+}
+// The effect. A drawn one needs the card on the screen, so it starts once the window is open.
+function paintProfileEffect(p) {
+  const effect = profileEffectById(p.equippedProfileEffect), box = $('profile-effect-overlay');
+  box.className = 'profile-effect-overlay' + (effect && effect.cssClass ? ' ' + effect.cssClass : '') + (effect && effect.style ? ' effect-style-' + effect.style : '');
+  box.style.setProperty('--custom-particle-color', (effect && effect.color) || '');
+  box.innerHTML = effect && !effect.fx ? PROFILE_EFFECT_PARTICLES_HTML : '';
+  profileFxStop();
+  return effect;
+}
+function paintProfileText(p, isSelf) {
+  $('profile-username').innerHTML = nameText(p, gapUnderscores(esc(displayNameOf(p)))) + premiumStar(p) + roleTag(p) + botTag(p);
+  $('profile-handle').textContent = p.username || '';
+  $('profile-pronouns').textContent = p.pronouns || '';
+  $('profile-pronouns').classList.toggle('hidden', !p.pronouns);
+  $('profile-bio-view').textContent = p.bio || 'Tell people about yourself';
+  $('profile-bio-view').classList.toggle('empty', !p.bio);
+  $('profile-bio-part').classList.toggle('hidden', !p.bio && !isSelf);
+}
+// The buttons under the name. One that opens a window of its own closes the profile first (v4.66, request 38), instead of
+// opening behind or on top of it.
+function renderProfileActions(p, username, isSelf, isBot) {
+  const box = $('profile-actions'), away = run => () => { closeModal('profile-modal'); run(); };
+  const icon = (id, svg, tip) => `<button type="button" class="pa-btn icon" id="${id}" title="${tip}" aria-label="${tip}">${svg}</button>`;
+  if (isBot) { box.innerHTML = ''; return; }   // (an app account: nothing to message, add or gift)
+  if (isSelf) {
+    box.innerHTML = `<div class="profile-action-row"><button type="button" class="pa-btn primary" id="profile-edit-btn">${PA_ICON.pencil}Edit Profile</button>${icon('profile-shop-btn', PA_ICON.shop, 'Shop')}${icon('profile-more-btn', PA_ICON.dots, 'More')}</div>`;
+    $('profile-edit-btn').onclick = () => setProfileEditing(true, true);
+    $('profile-shop-btn').onclick = () => openShopAt('featured');
+    $('profile-more-btn').onclick = e => showButtonMenu(e.currentTarget, [
+      { label: 'Copy Username', run: () => copyText(username, 'Username copied.') },
+      { label: 'Profile Privacy', run: away(() => { openSettings(); const nav = document.querySelector('#settings-nav .nav-item[data-pane="pane-privacy"]'); if (nav) nav.click(); }) },
+    ]);
+    return;
+  }
+  const blocked = myBlocks.includes(username);
+  let friendBtn;
+  if (blocked) friendBtn = '';   // (no friends with someone you blocked)
+  else if ((myProfile.friends || []).includes(username)) friendBtn = `<span class="pa-pill">${PA_ICON.check}Friends</span>`;
+  else if ((myProfile.outgoingRequests || []).includes(username)) friendBtn = '<button type="button" class="pa-btn" id="profile-cancel-req">Cancel Request</button>';
+  else if ((myProfile.incomingRequests || []).includes(username)) friendBtn = `<button type="button" class="pa-btn" id="profile-accept-req">${PA_ICON.check}Accept Request</button>`;
+  else friendBtn = `<button type="button" class="pa-btn" id="profile-add-friend">${PA_ICON.add}Add Friend</button>`;
+  box.innerHTML = `<div class="profile-action-row"><button type="button" class="pa-btn primary" id="profile-message-btn">${PA_ICON.msg}Message</button>${friendBtn}${icon('profile-gifts-btn', PA_ICON.gift, 'Send a gift')}${icon('profile-more-btn', PA_ICON.dots, 'More')}</div>`;
+  $('profile-message-btn').onclick = away(() => { if (gameWin && !gameWin.hidden) closeGame(); startDMWith(username); });   // (v4.85: a profile opened from chess sits over the game window)
+  if ($('profile-add-friend')) $('profile-add-friend').onclick = async () => {
+    try { await sendFriendRequest(username); } catch (e) { toast('Could not send the request.', 'error'); }
+    openProfileModal(username);
+  };
+  if ($('profile-cancel-req')) $('profile-cancel-req').onclick = async () => { await cancelFriendRequest(username); openProfileModal(username); };
+  if ($('profile-accept-req')) $('profile-accept-req').onclick = async () => { await respondFriendRequest(username, true); openProfileModal(username); };
+  $('profile-gifts-btn').onclick = e => showButtonMenu(e.currentTarget, [
+    { id: 'profile-orbgift-btn', label: 'Gift Orbs', run: away(() => openOrbGiftModal(username)) },
+    { id: 'profile-gubbygift-btn', label: 'Gift Gubbys', run: away(() => openGubbyGiftModal(username)) },
+    { id: 'profile-gift-btn', label: 'Gift Premium', run: away(() => openGiftModal(username)) },
+  ]);
+  const garden = p.hideGarden !== true && p.tb && ((Number(p.tb.ggUnlocked) || 0) > 0 || (Array.isArray(p.tb.ggPlots) && p.tb.ggPlots.some(Boolean)));
+  // Chess (v4.85): not with someone you blocked, an app account or an account that's gone
+  const chess = !blocked && !p.bot && !p.discord && !(p.terminated === true || (p.terminated && p.terminated.mode === 'real'));
+  $('profile-more-btn').onclick = e => showButtonMenu(e.currentTarget, [
+    chess && { id: 'profile-chess-btn', label: 'Challenge to Chess', run: away(() => chessGo(m => { if (typeof m.challenge === 'function') m.challenge(username); })) },
+    garden && { id: 'profile-garden-btn', label: 'Visit Garden', run: away(() => ggVisitGarden(username)) },   // (v4.68, request 64)
+    { label: 'Copy Username', run: () => copyText(username, 'Username copied.') },
+    // Block (v4.61): only someone who isn't ranked above you
+    blocked ? { id: 'profile-unblock', label: 'Unblock', run: () => unblockUser(username) } : canBlock(p) && { id: 'profile-block', label: 'Block', danger: true, run: () => blockUser(username) },
+  ].filter(Boolean));
+}
+
+// ---------- the Badges tab ----------
+// Every badge they have and what it's for. On your own profile each Shop badge has a switch: off means people don't see it.
+function renderProfileBadgeTab(p, isSelf, isBot) {
+  const box = $('profile-badge-list');
+  if (isBot) { box.innerHTML = ''; return; }
+  const worn = equippedBadgesOf(p), have = isSelf ? (Array.isArray(p.ownedBadges) ? p.ownedBadges : []) : worn;
+  const shop = SHOP_CATEGORY_DEFS.badges.catalog.filter(b => have.includes(b.id)), rest = badgesFor(p, isSelf).filter(b => !b.key.startsWith('shop:'));
+  const row = (svg, name, tier, color, text, more = '', off = false, i = -1) => `<div class="pb-row${off ? ' is-off' : ''}"${i >= 0 ? ` data-b="${i}"` : ''}><span class="pb-ico">${svg}</span><div class="pb-text"><div class="pb-name">${esc(name)}${tier ? `<span class="pb-tier" style="color:${color}">${esc(tier)}</span>` : ''}</div><div class="pb-desc">${esc(text)}</div></div>${more}</div>`;
+  const total = shop.length + rest.length;
+  $('profile-badge-count').textContent = `${total} Badge${total === 1 ? '' : 's'}`;
+  $('profile-badge-get').classList.toggle('hidden', !isSelf);
+  box.innerHTML = (shop.length ? '<div class="pb-label">From the Shop</div>' + shop.map(b => row(badgeSvg(b.svg, b.color, 30), b.name, '', '', b.desc || '',
+      isSelf ? `<label class="toggle-switch" title="Show it on your profile"><input type="checkbox" data-badge-on="${esc(b.id)}"${worn.includes(b.id) ? ' checked' : ''} aria-label="Show ${esc(b.name)} on your profile"><span class="toggle-slider"></span></label>` : '', isSelf && !worn.includes(b.id))).join('') : '')
+    + (rest.length ? `<div class="pb-label">${shop.length ? 'Everything else' : 'Earned'}</div>` + rest.map((b, i) => row(badgeIcon(b, 30), b.title, b.tier, b.color, b.text, '', false, i)).join('') : '')
+    || '<div class="pt-empty"><b>No badges yet</b>They come from things like playing games and the Shop.</div>';
+  box.querySelectorAll('[data-badge-on]').forEach(sw => { sw.onchange = () => equipShopItem('badges', sw.dataset.badgeOn, !sw.checked); });
+  box.querySelectorAll('.pb-row[data-b]').forEach(r => { const b = rest[+r.dataset.b]; r.onmouseenter = r.onclick = () => readBadge(b); });
+}
+$('profile-badge-get').onclick = () => openShopAt('badges');
+
+// ---------- the editing bar (your own profile) ----------
+// Its strips and tiles show what you're wearing, and pressing one lists what you own under it. Putting something on saves
+// at once, like in the Shop. The banner color, the name's colors and the text save with Save Profile; until then
+// profileDraft() has them, so the card shows them as you go.
+const PE_CATS = { nameplates: ['nameplates'], decorations: ['decorations', 'masks'], banners: ['banners'], profile_effects: ['profile_effects'], profile_frames: ['profile_frames'] };
+const PE_PLUS = '<span class="pe-plus"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>';
+const PE_MINI = `<span class="pe-mini">${'<i></i>'.repeat(9)}</span>`;
+let pePick = '', peFind = '', peMax = 0, peBusy = false, peChanged = new Set();
+function setProfileEditing(on, byHand) {
+  $('profile-win').classList.toggle('edit-on', on);
+  if (byHand && !profileNarrow()) { try { localStorage.setItem('frixion_profile_bar', on ? '1' : '0'); } catch (e) {} }   // (left closed, it stays closed next time)
+}
+$('profile-edit-fold').onclick = () => setProfileEditing(false, true);
+function editProfileField(id) {
+  setProfileEditing(true, true);
+  $(id).scrollIntoView({ block: 'center' });
+  $(id).focus();
+}
+$('profile-name-block').onclick = () => { if (profileShows(myUid)) editProfileField('edit-display-name'); };
+$('profile-bio-view').onclick = () => { if (profileShows(myUid)) editProfileField('edit-bio'); };
+function profileDraft(base) {
+  return { ...base, displayName: $('edit-display-name').value.trim(), pronouns: $('edit-pronouns').value.trim(), bio: $('edit-bio').value.trim(),
+    bannerColor: $('banner-color-swatches').dataset.chosen || base.bannerColor, nameGradient: $('name-grad-row').dataset.on === '1' ? nameGradColors() : null };
+}
+function fillProfileFields(p) {
+  $('edit-display-name').value = p.displayName || '';
+  $('edit-pronouns').value = p.pronouns || '';
+  $('edit-bio').value = p.bio || '';
+  renderBannerSwatches(p.bannerColor || p.avatarColor);
+}
+['edit-display-name', 'edit-pronouns', 'edit-bio'].forEach(id => $(id).addEventListener('input', () => { if (profileShows(myUid)) paintProfileText(profileDraft(myProfile), true); }));
+// Your own card again, after you put something on or changed a color: nothing is loaded, and what's typed stays.
+function repaintMyProfile(change) {
+  if (!profileShows(myUid)) return;
+  const p = profileDraft({ ...myProfile, ...change });
+  paintProfileLook(p, myUid);
+  paintProfileText(p, true);
+  renderProfileBadges(p, true);
+  renderProfileBadgeTab(p, true, false);
+  if (change && 'equippedProfileEffect' in change) profileFxStart(paintProfileEffect(p));
+  renderProfileBar();
+}
+function renderProfileBar() {
+  const p = profileDraft(myProfile), at = c => document.querySelector(`#profile-edit-fields [data-pe="${c}"]`), me = (size, deco, mask) => avatarHTML(size, p.avatarColor, initials(p.username), null, p.avatarUrl, deco, undefined, mask);
+  const effect = profileEffectById(p.equippedProfileEffect), frame = profileFrameById(p.equippedProfileFrame);
+  at('nameplates').innerHTML = `${nameplateBgHTML(nameplateById(p.equippedNameplate), 'pe-plate-art')}<span class="pe-who">${me(28)}<i></i></span>`;
+  $('change-avatar-btn').innerHTML = me(72);
+  at('decorations').innerHTML = p.equippedDecoration || p.equippedMask ? avatarHTML(66, '', '', null, null, p.equippedDecoration, undefined, p.equippedMask) : avatarHTML(66, '', '', null, null) + PE_PLUS;
+  at('banners').style.background = $('profile-banner').style.background;
+  at('banners').classList.toggle('banner-anim', $('profile-banner').classList.contains('banner-anim'));
+  at('profile_effects').innerHTML = PE_MINI + (effect ? shopItemPreviewHTML('profile_effects', effect) : PE_PLUS);
+  at('profile_frames').innerHTML = frame ? shopItemPreviewHTML('profile_frames', frame) : PE_MINI + PE_PLUS;
+  if (effect && effect.fx) wireFxPreviews(at('profile_effects'));
+}
+const peWorn = c => myProfile[SHOP_CATEGORY_DEFS[c].equipField] || '';
+function renderProfilePicks() {
+  document.querySelectorAll('#profile-edit-fields [data-pe]').forEach(b => { const on = b.dataset.pe === pePick; b.classList.toggle('open', on); b.setAttribute('aria-expanded', String(on)); });
+  document.querySelectorAll('#profile-edit-fields .pe-pick').forEach(box => {
+    const cats = PE_CATS[box.dataset.peFor], on = box.dataset.peFor === pePick, grid = box.querySelector('.pe-grid');
+    box.classList.toggle('hidden', !on);
+    if (!grid) return;
+    if (!on) { grid.innerHTML = ''; return; }
+    const mine = cats.flatMap(c => {
+      const def = SHOP_CATEGORY_DEFS[c], all = new Map(def.catalog.map(i => [i.id, i]));
+      return [...(myProfile[def.ownedField] || [])].reverse().map(id => all.get(id) || winterItemOf(c, id)).filter(Boolean).map(item => ({ c, item, on: peWorn(c) === item.id }));
+    }).sort((a, b) => b.on - a.on);
+    const hits = peFind ? mine.filter(x => String(x.item.name || '').toLowerCase().includes(peFind.toLowerCase())) : mine, shown = hits.slice(0, peMax);
+    const typing = document.activeElement && document.activeElement.classList.contains('pe-find');
+    grid.innerHTML = (mine.length > 30 ? `<input type="text" class="pe-find" placeholder="Search yours" aria-label="Search what you own" value="${esc(peFind)}">` : '')
+      + `<div class="pe-opts">${mine.some(x => x.on) && !peFind ? '<button type="button" class="pe-opt" data-pe-none="1">None</button>' : ''}${shown.map(x => `<button type="button" class="pe-opt${x.on ? ' on' : ''}" data-cat="${x.c}" data-id="${esc(x.item.id)}" title="${esc(x.item.name)}" aria-label="${esc(x.item.name)}" aria-pressed="${x.on}"><span class="bnd-art">${bundleTileArt(x.c, x.item)}</span></button>`).join('')}<button type="button" class="pe-opt" data-pe-shop="${cats[0]}" title="Get more in the Shop">Shop</button></div>`
+      + (hits.length > shown.length ? '<button type="button" class="pt-more" data-pe-more="1">Show more</button>' : '');
+    wireFxPreviews(grid);
+    const find = grid.querySelector('.pe-find');
+    if (find) {
+      find.oninput = () => { peFind = find.value.trim(); peMax = 24; renderProfilePicks(); };
+      if (typing) { find.focus(); find.setSelectionRange(find.value.length, find.value.length); }
+    }
+  });
+}
+$('profile-edit-fields').addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.pe) {
+    pePick = pePick === b.dataset.pe ? '' : b.dataset.pe; peFind = ''; peMax = 24;
+    ensureCatalogsLoaded();
+    renderProfilePicks();
+  } else if (b.dataset.peShop) openShopAt(b.dataset.peShop);
+  else if (b.dataset.peMore) { peMax += 48; renderProfilePicks(); }
+  else if (b.classList.contains('pe-opt') && !peBusy) {
+    peBusy = true;
+    try {
+      if (b.dataset.peNone) { for (const c of PE_CATS[pePick]) if (peWorn(c)) await equipShopItem(c, null, true); }
+      else {
+        const { cat, id } = b.dataset, off = peWorn(cat) === id;
+        await equipShopItem(cat, id, off);
+        if (!off && peWorn(cat) === id) peChanged.add(cat);
+        if (['nameplates', 'decorations', 'profile_effects', 'profile_frames'].every(c => peChanged.has(c))) eggFindOnce('makeover');   // (an easter egg)
+      }
+    } finally { peBusy = false; renderProfilePicks(); }
+  }
+});
+
+// Someone else's profile opens the moment it's clicked, with the name and picture chat already shows. Everything else stays
+// gray shapes until the server has said you may see it (people can hide their profile, hacker.js) and it's loaded.
+let profileSeq = 0, profileReady = '';   // (which opening is the newest one, and whose profile is drawn in full)
+const PROFILE_SLOW_MS = 15000;
+function paintProfileWho(p, username) {
+  $('profile-avatar').innerHTML = avatarHTML(120, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, username, p.equippedMask);
+  paintProfileText({ ...p, pronouns: '', bio: '' }, false);
+}
+function showProfileWaiting(username) {
+  const win = $('profile-win');
+  profileReady = ''; profileWishArgs = null; profileWishOpen = '';
+  win.classList.remove('is-self', 'card-only', 'has-frame', 'edit-on', 'is-failed');
+  win.classList.add('is-loading');
+  win.setAttribute('aria-busy', 'true');
+  $('profile-edit-fields').classList.add('hidden');
+  // (nothing of the last profile stays behind)
+  ['profile-badges', 'profile-actions', 'profile-activity', 'profile-orbs', 'profile-credit', 'profile-loans', 'profile-wishlist', 'profile-badge-list', 'profile-fbi-area'].forEach(id => { if ($(id)) $(id).innerHTML = ''; });
+  $('profile-bio-view').textContent = $('profile-member-since').textContent = '';
+  $('profile-loans').dataset.of = '';
+  $('profile-loans-num').classList.add('hidden');
+  $('profile-banner').style.background = ''; $('profile-banner').classList.remove('banner-anim');
+  $('profile-nameplate-bg').className = 'profile-nameplate-bg'; $('profile-nameplate-bg').style.background = '';
+  $('profile-name-block').classList.remove('has-nameplate');
+  $('profile-frame-layer').classList.add('hidden');
+  paintProfileEffect({}); hideBadgeTip(); loadProfileNote('');
+  paintProfileWho(profileCache[username] || { username }, username);
+  showProfileTab('wishlist');
+  openModal('profile-modal');
+  profileToTop();
+}
+function profileToTop() { document.querySelectorAll('#profile-mid, #profile-scroll, #profile-win .pt-pane, #profile-win .pe-scroll').forEach(x => { x.scrollTop = 0; }); }
+$('profile-retry').onclick = () => openProfileModal($('profile-modal').dataset.user);
 async function openProfileModal(username) {
   if (String(username).startsWith('webhook:')) {   // a webhook's post (v4.69)
     const p = profileCache[username] || {};
@@ -9302,181 +9632,113 @@ async function openProfileModal(username) {
     toast(`${p.username || 'This person'}${p.discordTag ? ` (@${p.discordTag})` : ''} is on Discord. Their messages come through this channel's link.`);
     return;
   }
+  const again = profileShows(username) && profileReady === username;   // (the profile that's already open, drawn again: it keeps its tab and what's typed)
+  const seq = ++profileSeq;
   $('profile-modal').dataset.user = username;   // (whose profile this is, for answers that come back later: loans)
   const isSelf = username === myUid;
   const isBot = !!BOT_PROFILES[username];
-  let hackProfInfo = null;
-  if (!isSelf && !isBot && typeof window.hackCheckProfileOpen === 'function') {
-    hackProfInfo = await window.hackCheckProfileOpen(username);
-    if (!hackProfInfo || hackProfInfo.allowed === false) return;
+  if (isSelf || isBot) { drawProfile(isBot ? BOT_PROFILES[username] : myProfile, username, again, null); return; }
+  // (false once it's closed, or another profile was opened meanwhile)
+  const still = () => seq === profileSeq && profileShows(username) && !$('profile-modal').classList.contains('sheet-closing');
+  const ref = db.collection('users').doc(username), known = !!profileCache[username];
+  if (!again) showProfileWaiting(username);
+  const loading = ref.get().then(s => { if (s.exists) profileCache[username] = s.data(); return s.exists ? s.data() : null; });
+  const checking = typeof window.hackCheckProfileOpen === 'function' ? window.hackCheckProfileOpen(username, still) : Promise.resolve({ allowed: true });
+  if (!again) {
+    if (!known) ref.get({ source: 'cache' }).then(s => { if (s.exists && still() && !profileReady) paintProfileWho(s.data(), username); }).catch(() => {});
+    loading.then(p => { if (p && still() && !profileReady) paintProfileWho(p, username); }).catch(() => {});
   }
-  let p;
-  if (isBot) {
-    p = BOT_PROFILES[username];
-  } else {
-    try {
-      const snap = await db.collection('users').doc(username).get();
-      if (!snap.exists) { toast('User not found.', 'error'); return; }
-      p = snap.data();
-      profileCache[username] = p;
-    } catch (e) { toast('Could not load profile.', 'error'); return; }
-  }
+  const failed = () => { if (still() && !again) { $('profile-win').classList.add('is-failed'); $('profile-win').setAttribute('aria-busy', 'false'); } };
+  const slow = setTimeout(failed, PROFILE_SLOW_MS);   // (an answer that still comes after this is shown)
+  try {
+    const info = await checking;
+    if (!info || info.allowed === false) { if (still()) closeModal('profile-modal'); return; }   // (they hid it from you; the check said so)
+    const p = await loading;
+    if (!still()) return;
+    if (!p) { closeModal('profile-modal'); toast('User not found.', 'error'); return; }
+    drawProfile(p, username, again, info);
+  } catch (e) { if (again) toast('Could not load profile.', 'error'); else failed(); }
+  finally { clearTimeout(slow); }
+}
+// The whole window, once there's a profile to show. again: it's already open, so its tab and what's typed stay.
+function drawProfile(p, username, again, hackProfInfo) {
+  const isSelf = username === myUid, isBot = !!BOT_PROFILES[username], waited = $('profile-win').classList.contains('is-loading') && !isSelf && !isBot;
+  profileReady = username;
   if (isPremium(p) && !premiumUntilText(p.premiumUntil)) eggFindOnce('forever');   // Premium that never ends (v4.70, an easter egg)
 
-  const shopBanner = bannerById(p.equippedBanner), bannerPic = bannerImageUrl(p);
-  // (v4.64: no more gradient banners, so an old one shows as its first color)
-  const ownBanner = plainBannerColor(p.bannerColor);
-  if (isSelf) { $('banner-image-remove').classList.toggle('hidden', !bannerPic); $('banner-image-btn').textContent = bannerPic ? 'Change the picture (5,000 Orbs)' : 'Upload a picture (5,000 Orbs)'; }
-  $('profile-banner').style.background = bannerPic ? `center / cover no-repeat url("${bannerPic}"), ${ownBanner || p.avatarColor || '#5865f2'}`
-    : shopBanner ? bannerGradientCSS(shopBanner) : (ownBanner || p.avatarColor || '#5865f2');
-  $('profile-banner').classList.toggle('banner-anim', !bannerPic && !!(shopBanner && shopBanner.animated));
-  $('profile-banner').classList.toggle('has-picture', !!bannerPic);
-  $('profile-avatar').style.background = 'transparent';
-  $('profile-avatar').classList.add('has-image');
-  // The picture here is 80px with a 6px ring around it (.profile-avatar), so the picture itself is 68px and starts
-  // inside the ring. Masks and decorations are sized and placed from that 68px circle; sizing them from the outer
-  // 80px put them 6px down and to the right, and made masks bigger than the picture they cover.
-  $('profile-avatar').innerHTML = `<img ${pfpImgAttrs(p.avatarUrl)} alt="">` + decorationOverlayHTML(p.equippedDecoration, 68, null, p.equippedMask);
-  // Nameplate, profile effect, and profile frame are three independent
-  // cosmetic slots. Built-in ones (none currently — the whole shop catalog
-  // is user-generated now) use a cssClass; admin-created ones carry their
-  // own colors directly, applied as inline styles since a fresh CSS class
-  // can't be generated at runtime for whatever color an admin picks.
-  const nameplate = nameplateById(p.equippedNameplate);
-  const nameplateBg = $('profile-nameplate-bg');
-  nameplateBg.className = 'profile-nameplate-bg' + (nameplate && nameplate.cssClass ? ' ' + nameplate.cssClass : '') + (nameplate && (nameplate.animated && !nameplate.cssClass) ? ' nameplate-shimmer' : '');
-  nameplateBg.style.background = (nameplate && nameplate.colors) ? nameplateGradientCSS(nameplate) : '';
-  const effect = profileEffectById(p.equippedProfileEffect);
-  const effectOverlay = $('profile-effect-overlay');
-  effectOverlay.className = 'profile-effect-overlay' + (effect && effect.cssClass ? ' ' + effect.cssClass : '') + (effect && effect.style ? ' effect-style-' + effect.style : '');
-  effectOverlay.style.setProperty('--custom-particle-color', (effect && effect.color) || '');
-  effectOverlay.innerHTML = effect && !effect.fx ? PROFILE_EFFECT_PARTICLES_HTML : '';
-  profileFxStop();   // (a drawn one starts below, once the card is showing)
-  const frame = profileFrameById(p.equippedProfileFrame);
-  // The frame goes on its own layer over the card (v4.62). On the card itself, the card's pop-in animation replaced
-  // the frame's animation, so moving frames like Rainbow stood still.
-  const frameLayer = $('profile-frame-layer');
-  applyProfileFrameVisual(frameLayer, frame, 'profile-frame-layer');
-  if (!frame) frameLayer.classList.add('hidden');
-  $('profile-username').innerHTML = gapUnderscores(esc(displayNameOf(p))) + premiumStar(p) + roleTag(p) + botTag(p);
+  const win = $('profile-win');
+  win.classList.remove('is-loading', 'is-failed');
+  win.setAttribute('aria-busy', 'false');
+  win.classList.toggle('is-self', isSelf);
+  win.classList.toggle('card-only', isBot);
+  $('profile-edit-fields').classList.toggle('hidden', !isSelf);
+  $('change-avatar-btn').classList.toggle('hidden', !isSelf);
+  if (isSelf) {
+    if (!again) { fillProfileFields(p); pePick = ''; peChanged = new Set(); }
+    const pic = bannerImageUrl(p);
+    $('banner-image-remove').classList.toggle('hidden', !pic);
+    $('banner-image-btn').textContent = pic ? 'Change (5,000 Orbs)' : 'Upload (5,000 Orbs)';
+    $('remove-avatar-link').classList.toggle('hidden', !p.avatarUrl);
+  }
+  const look = isSelf ? profileDraft(p) : p;
+  paintProfileLook(look, username);
+  const effect = paintProfileEffect(look);
+  paintProfileText(look, isSelf);
   hideBadgeTip(); renderProfileBadges(p, isSelf);   // (v4.65)
-  const showHandle = p.displayName && p.displayName !== p.username;
-  $('profile-handle').textContent = showHandle ? '@' + p.username : '';
-  $('profile-handle').classList.toggle('hidden', !showHandle);
-  $('profile-pronouns').textContent = p.pronouns || '';
-  $('profile-pronouns').classList.toggle('hidden', !p.pronouns);
-  const pAct = activityOf(username);
-  $('profile-activity').innerHTML = pAct ? activityCardHTML(pAct) : '';
-  $('profile-activity').classList.toggle('hidden', !pAct);
-  $('profile-bio-view').textContent = p.bio || (isSelf ? 'Add a bio below with Edit Profile.' : 'No bio yet.');
-  $('profile-member-since').textContent = (p.createdAt && p.createdAt.toDate) ? p.createdAt.toDate().toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '—';
+  paintProfileActivity(username);
+  const since = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  $('profile-member-since').textContent = since;
+  $('profile-since-part').classList.toggle('hidden', !since);
   // Orbs (v4.64), unless they hid them in Settings > Privacy (they still see their own)
   const showOrbs = !isBot && (isSelf || p.hideOrbs !== true);
   $('profile-orbs').innerHTML = showOrbs ? `${orbIconSVG(14)}<span>${esc(orbsLabel(p))}</span>${isSelf && p.hideOrbs === true ? '<span class="profile-orbs-note">Hidden from others</span>' : ''}` : '';
-  $('profile-orbs').classList.toggle('hidden', !showOrbs);
-  $('profile-orbs-label').classList.toggle('hidden', !showOrbs);
+  $('profile-orbs-part').classList.toggle('hidden', !showOrbs);
   // Credit (v4.64): goes up for paying loans back on time, down for not
   const cr = Math.round(Number(p.credit) || 0), showCredit = !isBot && (typeof p.credit === 'number' || (Array.isArray(p.loanWith) && p.loanWith.length > 0));
-  $('profile-credit').innerHTML = showCredit ? `<span class="credit-num ${cr < 0 ? 'bad' : cr > 0 ? 'good' : ''}">${cr > 0 ? '+' : ''}${cr.toLocaleString()}</span><span class="credit-note">${cr < 0 ? 'Has paid loans back late' : cr > 0 ? 'Pays loans back on time' : 'No loans paid back yet'}</span>` : '';
-  $('profile-credit').classList.toggle('hidden', !showCredit);
-  $('profile-credit-label').classList.toggle('hidden', !showCredit);
+  $('profile-credit').innerHTML = showCredit ? `<b>Credit</b><span class="credit-num ${cr < 0 ? 'bad' : cr > 0 ? 'good' : ''}">${cr > 0 ? '+' : ''}${cr.toLocaleString()}</span><span class="credit-note">${cr < 0 ? 'Has paid loans back late' : cr > 0 ? 'Pays loans back on time' : 'No loans paid back yet'}</span>` : '<b>Loans and Gifts</b>';
   renderProfileLoans(username, isSelf, isBot);
-  profileWishOpen = '';
+  if (!again) profileWishOpen = '';
   renderProfileWishList(p, username, isSelf, isBot);   // (#141)
-
-  $('profile-edit-fields').classList.toggle('hidden', !isSelf);
-  $('profile-note-wrap').classList.toggle('hidden', isSelf || isBot);
-  $('profile-mutual').textContent = '';
-
-  if (isSelf) {
-    $('edit-display-name').value = p.displayName || '';
-    $('edit-pronouns').value = p.pronouns || '';
-    $('edit-bio').value = p.bio || '';
-    renderBannerSwatches(p.bannerColor || p.avatarColor);
-    $('profile-actions').innerHTML = '';
-    $('change-avatar-btn').classList.remove('hidden');
-    $('remove-avatar-link').classList.toggle('hidden', !p.avatarUrl);
-  } else if (isBot) {
-    // An app account: no DM/friend/gift actions — those don't apply to a bot.
-    $('change-avatar-btn').classList.add('hidden');
-    $('profile-actions').innerHTML = '';
-  } else {
-    $('change-avatar-btn').classList.add('hidden');
-    const isFriend = (myProfile.friends || []).includes(username);
-    const outgoing = (myProfile.outgoingRequests || []).includes(username);
-    const incoming = (myProfile.incomingRequests || []).includes(username);
-    const blocked = myBlocks.includes(username);
-    // (v4.64: one set of matching buttons instead of a bright Message button and a loose "Friends" label)
-    const PA_ICON = {
-      orb: '<svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="8.5" fill="currentColor"/><circle cx="9.2" cy="9.2" r="2.4" fill="var(--bg-floating, #111)" opacity=".55"/></svg>',
-      leaf: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19l7-7"/></svg>',
-      msg: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.4A8 8 0 1 1 21 12z"/></svg>',
-      check: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
-      add: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-      gift: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="8.5" width="17" height="12" rx="1.5"/><path d="M12 8.5v12M3.5 12.5h17M12 8.5c-2-4-6-4-6-1.5S10 8.5 12 8.5zm0 0c2-4 6-4 6-1.5S14 8.5 12 8.5z"/></svg>',
-      loan: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="5.5"/><path d="M14.5 6.2A5.5 5.5 0 1 1 9.8 15"/><path d="M9 6.8v4.4"/></svg>',
-      pawn: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="12" cy="6.2" r="3.4"/><path d="M9.1 10.6h5.8l1.4 6.4H7.7z"/><rect x="5.4" y="17.8" width="13.2" height="3.6" rx="1.3"/></svg>',
-    };
-    let friendBtn;
-    if (blocked) friendBtn = '';   // (no friends with someone you blocked)
-    else if (isFriend) friendBtn = `<span class="pa-pill">${PA_ICON.check}Friends</span>`;
-    else if (outgoing) friendBtn = `<button class="pa-btn" id="profile-cancel-req">Cancel Request</button>`;
-    else if (incoming) friendBtn = `<button class="pa-btn primary" id="profile-accept-req">${PA_ICON.check}Accept Request</button>`;
-    else friendBtn = `<button class="pa-btn" id="profile-add-friend">${PA_ICON.add}Add Friend</button>`;
-    // Block (v4.61): only someone who isn't ranked above you
-    const blockBtn = blocked ? `<button class="pa-btn quiet" id="profile-unblock">Unblock</button>`
-      : canBlock(p) ? `<button class="pa-btn quiet profile-block-btn" id="profile-block">Block</button>` : '';
-    // Chess (v4.85): not with someone you blocked, an app account or an account that's gone
-    const chessBtn = !blocked && !p.bot && !p.discord && !(p.terminated === true || (p.terminated && p.terminated.mode === 'real'))
-      ? `<button class="pa-btn" id="profile-chess-btn">${PA_ICON.pawn}Challenge to chess</button>` : '';
-    $('profile-actions').innerHTML = `<div class="profile-action-row">
-      <button class="pa-btn primary" id="profile-message-btn">${PA_ICON.msg}Message</button>
-      ${friendBtn}
-      <button class="pa-btn" id="profile-gift-btn">${PA_ICON.gift}Gift Premium</button>
-      ${isBot ? '' : `<button class="pa-btn" id="profile-orbgift-btn">${PA_ICON.orb}Gift Orbs</button>`}
-      ${isBot ? '' : `<button class="pa-btn" id="profile-gubbygift-btn">${PA_ICON.orb}Gift Gubbys</button>`}
-      ${!isBot && p && p.hideGarden !== true && p.tb && ((Number(p.tb.ggUnlocked) || 0) > 0 || (Array.isArray(p.tb.ggPlots) && p.tb.ggPlots.some(Boolean))) ? `<button class="pa-btn" id="profile-garden-btn">${PA_ICON.leaf}Visit Garden</button>` : ''}
-      ${chessBtn}
-      ${isBot ? '' : `<button class="pa-btn" id="profile-loan-btn">${PA_ICON.loan}Ask for a Loan</button>`}
-      ${blockBtn}
-    </div>`;
-    if ($('profile-orbgift-btn')) $('profile-orbgift-btn').onclick = () => { closeModal('profile-modal'); openOrbGiftModal(username); };
-    if ($('profile-gubbygift-btn')) $('profile-gubbygift-btn').onclick = () => { closeModal('profile-modal'); openGubbyGiftModal(username); };
-    if ($('profile-garden-btn')) $('profile-garden-btn').onclick = () => { closeModal('profile-modal'); ggVisitGarden(username); };   // (v4.68, request 64)
-    if ($('profile-chess-btn')) $('profile-chess-btn').onclick = () => { closeModal('profile-modal'); chessGo(m => { if (typeof m.challenge === 'function') m.challenge(username); }); };   // (v4.85, #126)
-    // (v4.66, request 38) a button that opens a window of its own closes the profile first, as Message always did,
-    // instead of opening behind or on top of it
-    if ($('profile-loan-btn')) $('profile-loan-btn').onclick = () => { closeModal('profile-modal'); openLoanModal(username); };
-    if ($('profile-block')) $('profile-block').onclick = () => blockUser(username);
-    if ($('profile-unblock')) $('profile-unblock').onclick = () => unblockUser(username);
-    $('profile-message-btn').onclick = () => { closeModal('profile-modal'); if (gameWin && !gameWin.hidden) closeGame(); startDMWith(username); };   // (v4.85: a profile opened from chess sits over the game window)
-    if ($('profile-add-friend')) $('profile-add-friend').onclick = async () => {
-      try { await sendFriendRequest(username); } catch (e) { toast('Could not send the request.', 'error'); }
-      openProfileModal(username);
-    };
-    if ($('profile-cancel-req')) $('profile-cancel-req').onclick = async () => { await cancelFriendRequest(username); openProfileModal(username); };
-    if ($('profile-accept-req')) $('profile-accept-req').onclick = async () => { await respondFriendRequest(username, true); openProfileModal(username); };
-    $('profile-gift-btn').onclick = () => { closeModal('profile-modal'); openGiftModal(username); };
-
-    $('profile-note-input').value = '';
-    $('profile-note-input').dataset.target = username;
-    try {
-      const noteSnap = await db.collection('users').doc(username).collection('privateNotes').doc(myUid).get();
-      $('profile-note-input').value = noteSnap.exists ? (noteSnap.data().text || '') : '';
-    } catch (e) {}
-  }
+  renderProfileBadgeTab(p, isSelf, isBot);
+  renderProfileActions(p, username, isSelf, isBot);
+  loadProfileNote(isSelf || isBot ? '' : username);
   if (typeof window.hackDecorateProfileModal === 'function') {
     const hs = isSelf && typeof window.hackState === 'function' ? window.hackState() : null;
     // (#128: staff can reset their own stars; the server checks the rank, and /sfmode hides it)
     window.hackDecorateProfileModal(username, isSelf ? (hs ? { wanted: hs.wanted, jailed: hs.jail, canSnitch: false, canResetStars: platformRank(myProfile) >= 1 && !sfMode } : null) : (isBot ? null : hackProfInfo));
   }
+  if (!again) {
+    if (!waited) showProfileTab('wishlist');   // (you may have picked a tab while it loaded)
+    let folded = false;
+    try { folded = localStorage.getItem('frixion_profile_bar') === '0'; } catch (e) {}
+    setProfileEditing(isSelf && !profileNarrow() && !folded);
+  }
+  if (isSelf) { renderProfileBar(); renderProfilePicks(); }
   openModal('profile-modal');
-  if (effect && effect.fx && $('profile-modal').dataset.user === username) profileFxStart(effect);
+  if (!again && !waited) profileToTop();
+  if (effect && effect.fx) profileFxStart(effect);
+}
+// Your note about someone. The box stays locked until the note is here: leaving the box saves it, and an empty one that
+// was still loading would save over the note.
+async function loadProfileNote(username) {
+  const box = $('profile-note-input');
+  $('profile-note-wrap').classList.toggle('hidden', !username);
+  if (!username || (box.dataset.target === username && document.activeElement === box)) return;
+  box.dataset.target = username; box.value = ''; box.disabled = true;
+  try {
+    const snap = await db.collection('users').doc(username).collection('privateNotes').doc(myUid).get();
+    if (box.dataset.target !== username) return;
+    box.value = box.dataset.saved = snap.exists ? (snap.data().text || '') : '';
+    box.placeholder = 'Click to add a note';
+    box.disabled = false;
+  } catch (e) { if (box.dataset.target === username) box.placeholder = 'Could not load your note.'; }
 }
 $('profile-note-input').addEventListener('blur', async (e) => {
-  const target = e.target.dataset.target;
-  if (!target) return;
-  try { await db.collection('users').doc(target).collection('privateNotes').doc(myUid).set({ text: e.target.value, updatedAt: FieldValue.serverTimestamp() }); } catch (err) {}
+  const target = e.target.dataset.target, text = e.target.value;
+  if (!target || e.target.disabled || text === e.target.dataset.saved) return;
+  e.target.dataset.saved = text;
+  try { await db.collection('users').doc(target).collection('privateNotes').doc(myUid).set({ text, updatedAt: FieldValue.serverTimestamp() }); }
+  catch (err) { if (e.target.dataset.target === target) e.target.dataset.saved = '\0'; }   // (not saved: the next time the box is left tries again)
 });
 $('save-profile-btn').onclick = async () => {
   // text other people read goes through the word filter, like chat (Owner and Co-Owner are exempt)
@@ -9498,6 +9760,9 @@ $('save-profile-btn').onclick = async () => {
       pronouns, bio, bannerColor, nameGradient,
     });
     toast('Profile updated.');
+    $('edit-display-name').value = displayName; $('edit-pronouns').value = pronouns; $('edit-bio').value = bio;
+    repaintMyProfile();
+    if (profileNarrow()) setProfileEditing(false);
     // (#128: a new display name while wanted is a disguise; the server decides)
     if (displayName !== nameBefore && typeof window.hackDisguiseCheck === 'function') window.hackDisguiseCheck();
     if (/^egg$/i.test(displayName)) eggFind('displayegg');   // (an easter egg)
@@ -9516,6 +9781,7 @@ $('avatar-file-input').addEventListener('change', async (e) => {
   try {
     const url = await uploadImageToCloudinary(file);
     await db.collection('users').doc(myUid).update({ avatarUrl: url });
+    myProfile.avatarUrl = url;
     toast('Avatar updated.');
     openProfileModal(myUid);
   } catch (err) { toast(err.message || 'Avatar upload failed.', 'error'); }
@@ -9523,6 +9789,7 @@ $('avatar-file-input').addEventListener('change', async (e) => {
 $('remove-avatar-link').onclick = async () => {
   try {
     await db.collection('users').doc(myUid).update({ avatarUrl: FieldValue.delete() });
+    delete myProfile.avatarUrl;
     toast('Custom avatar removed.');
     openProfileModal(myUid);
   } catch (e) { toast('Could not remove avatar.', 'error'); }
@@ -9781,7 +10048,29 @@ function copyImage(url) {
 // The computer app has no right-click menu of its own, so right-clicking a picture there shows this one (a browser
 // already offers Copy Image in its own menu).
 let imgMenu = null;
-function closeImageMenu() { if (imgMenu) { imgMenu.remove(); imgMenu = null; } }
+let btnMenuShut = { btn: null, at: 0 };
+function closeImageMenu() { if (imgMenu) { if (imgMenu.underBtn) btnMenuShut = { btn: imgMenu.underBtn, at: Date.now() }; imgMenu.remove(); imgMenu = null; } }
+// A small menu under a button (v4.88): items are { label, run, id?, on?, danger? }. Pressing the button again closes it
+// (the press itself already did, through the mousedown listener below, so it just doesn't open again).
+function showButtonMenu(btn, items) {
+  if (imgMenu && imgMenu.underBtn === btn) { closeImageMenu(); return; }
+  if (btnMenuShut.btn === btn && Date.now() - btnMenuShut.at < 350) { btnMenuShut.btn = null; return; }
+  closeImageMenu();
+  const m = imgMenu = document.createElement('div');
+  m.className = 'img-menu btn-menu'; m.underBtn = btn; m.setAttribute('role', 'menu');
+  m.innerHTML = items.map((it, i) => `<button type="button" role="menuitem" data-i="${i}"${it.id ? ` id="${it.id}"` : ''}${it.danger ? ' class="danger"' : ''}><span>${esc(it.label)}</span>${it.on ? PA_ICON.check : ''}</button>`).join('');
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, under = r.bottom + 6;
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  m.style.top = Math.max(8, under + h > innerHeight - 8 && r.top - h - 6 >= 8 ? r.top - h - 6 : Math.min(under, innerHeight - h - 8)) + 'px';
+  m.onclick = e => { const b = e.target.closest('button[data-i]'); if (!b) return; closeImageMenu(); items[+b.dataset.i].run(); };
+  m.onkeydown = e => {
+    const all = [...m.querySelectorAll('button')], at = all.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].focus(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); closeImageMenu(); btn.focus(); }
+  };
+  if (btn.matches(':focus-visible')) m.querySelector('button').focus();
+}
 function showImageMenu(x, y, url) {
   closeImageMenu();
   const web = /^https?:/i.test(url);
@@ -20428,7 +20717,7 @@ function fxTextHTML(text, fx) {
 // ============================================================
 function orbIconSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg>`; }
 
-function shopItemPreviewHTML(key, item) {
+function shopItemPreviewHTML(key, item, p = myProfile) {   // (p: who wears it, for a profile's wishlist)
   if (key === 'badges') return `<div class="sic-badge-preview">${badgeSvg(item.svg, item.color, 52)}</div>`;
   if (key === 'decorations') return `<div class="sic-deco-stage">${avatarHTML(72, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, item.id)}</div>`;
   if (key === 'masks') return `<div class="sic-deco-stage">${avatarHTML(72, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, null, undefined, item.id)}</div>`;
@@ -20469,7 +20758,7 @@ function shopItemPreviewHTML(key, item) {
     const style = grad
       ? `--ring-bg:${esc(grad)};${glowCol ? `--custom-frame-color:${esc(glowCol)};` : ''}`
       : solid ? `border:3px solid ${esc(solid)};--custom-frame-color:${esc(solid)};` : '';
-    return `<div class="${cls}" style="${style}">${avatarHTML(56, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl)}</div>`;
+    return `<div class="${cls}" style="${style}">${avatarHTML(56, p.avatarColor, initials(p.username), null, p.avatarUrl)}</div>`;
   }
   // Big LiquidType-style swatch: the gradient fills the whole preview and
   // the name sits on top of it (with a dark scrim behind the text for
@@ -20705,13 +20994,13 @@ async function toggleFavorites(keys) {
   }
   const next = on ? [...add, ...cur].slice(0, FAV_MAX * 2) : cur.filter(x => !keys.includes(x));
   myProfile.favorites = next;   // (shows at once, and goes back if it doesn't save)
-  syncFavHearts();
+  syncFavHearts(); redrawProfileWish();
   if (shopActiveTab === 'favorites') renderShopFavorites();
   try {
     await db.collection('users').doc(myUid).update({ favorites: next });
     if (on) eggFindOnce('heartfelt');
   } catch (e) {
-    myProfile.favorites = cur; syncFavHearts();
+    myProfile.favorites = cur; syncFavHearts(); redrawProfileWish();
     if (shopActiveTab === 'favorites') renderShopFavorites();
     toast('Could not save that.', 'error');
   }
@@ -20729,13 +21018,13 @@ function renderShopFavorites() {
   }).join('');
   const have = hits.filter(e => e.owned), want = hits.filter(e => !e.owned);
   if (!all.length) {
-    wrap.innerHTML = '<div class="shop-empty-state"><b>No favorites yet</b><span>Press the heart on anything in the Shop. Things you have show up here. Things you don\'t go on your wish list, where anyone can buy them for you.</span></div>';
+    wrap.innerHTML = '<div class="shop-empty-state"><b>No favorites yet</b><span>Press the heart on anything in the Shop. Things you have show up here. Things you don\'t go on your wishlist, where anyone can buy them for you.</span></div>';
     return;
   }
   if (!hits.length) { wrap.innerHTML = '<div class="shop-empty-state"><b>Nothing matches</b><span>Try clearing your search.</span></div>'; return; }
   const quick = document.body.classList.contains('is-mobile') || qoList().some(x => x.t === 'shopfav') ? '' : '<button type="button" class="shop-sec-more-link" id="fav-quick-open">Make this a Quick Open</button>';
-  wrap.innerHTML = `<div class="shop-section-label">Favorites (${have.length})${quick}</div>${have.length ? grids(have) : '<div class="shop-note">Nothing you have yet. When someone gets you something off your wish list, it shows up here.</div>'}`
-    + `<div class="shop-section-label">Wish List (${want.length})</div><div class="shop-note">Your wish list shows on your profile, and anyone can buy these for you.</div>${grids(want)}`;
+  wrap.innerHTML = `<div class="shop-section-label">Favorites (${have.length})${quick}</div>${have.length ? grids(have) : '<div class="shop-note">Nothing you have yet. When someone gets you something off your wishlist, it shows up here.</div>'}`
+    + `<div class="shop-section-label">Wishlist (${want.length})</div><div class="shop-note">Your wishlist shows on your profile, and anyone can buy these for you.</div>${grids(want)}`;
   wireShopCardButtons(wrap);
   wireFreeThemeButtons(wrap);
   if ($('fav-quick-open')) $('fav-quick-open').onclick = () => openQuickOpenFor('shopfav');
@@ -20750,29 +21039,64 @@ function comingTo(p) {
   });
   return out;
 }
-// The Wish List on a profile: what they favorited and don't have. Anyone else can buy those for them. (Your own always
-// has the section, so you can see where it goes.)
-let profileWishOpen = '', profileWishArgs = null;
+// The Wishlist tab on a profile (v4.88, tiles like Discord's): what they favorited and don't have, then what they've got
+// since, with a check mark. Anyone else can buy the first kind for them. (The free themes and the Default Ping are
+// everyone's already, so those favorites don't show here.)
+let profileWishOpen = '', profileWishArgs = null, profileWishSort = 'new';
+const WISH_SORTS = [['new', 'Newest first'], ['low', 'Cheapest first'], ['high', 'Most expensive first']];
 const redrawProfileWish = () => { if (profileWishArgs && !$('profile-modal').classList.contains('hidden')) renderProfileWishList(...profileWishArgs); };
 // (the copies of someone's profile this page has: a gift changes them at once)
 const wishCopies = username => [...new Set([profileCache[username], profileWishArgs && profileWishArgs[1] === username ? profileWishArgs[0] : null])].filter(Boolean);
-function renderProfileWishList(p, username, isSelf, isBot) {
-  const box = $('profile-wishlist'), label = $('profile-wishlist-label');
-  if (!box || !label) return;
-  profileWishArgs = [p, username, isSelf, isBot];
-  if (p && !isBot && Array.isArray(p.favorites) && p.favorites.length) ensureCatalogsLoaded();   // (staff-made items on it)
-  const want = isBot || !p ? [] : favEntries(p).filter(e => !e.owned), show = want.length > 0 || (isSelf && !isBot);
-  box.classList.toggle('hidden', !show); label.classList.toggle('hidden', !show);
-  if (!want.length) { box.innerHTML = show ? '<div class="pw-none">Nothing yet. Press the heart on something in the Shop you don\'t have, and people can buy it for you here.</div>' : ''; return; }
-  const coming = comingTo(p), price = e => `${orbIconSVG(12)}<span>${fmtOrbs(shopPriceOf(e.item))}</span>`;
-  const shown = profileWishOpen === username ? want : want.slice(0, 6);
-  box.innerHTML = shown.map(e => `<div class="pw-row" data-cat="${e.cat}" data-id="${esc(e.id)}"><span class="pw-kind">${esc(SHOP_KIND_LABELS[e.cat] || '')}</span><span class="pw-name"${shopTitleFontAttr(e.item)}>${esc(e.item.name)}</span>`
-    + (coming.has(`${e.cat}:${e.id}`) ? '<span class="pw-price">On its way</span>' : isSelf ? `<span class="pw-price">${price(e)}</span>` : `<button type="button" class="pw-buy" title="Buy it for them">${price(e)}</button>`) + '</div>').join('')
-    + (want.length > shown.length ? `<button type="button" class="pw-more">Show all ${want.length}</button>` : '');
-  box.querySelectorAll('.pw-buy').forEach(b => { const row = b.closest('.pw-row'); b.onclick = () => giftWishItem(username, row.dataset.cat, row.dataset.id); });
-  const more = box.querySelector('.pw-more');
-  if (more) more.onclick = () => { profileWishOpen = username; renderProfileWishList(p, username, isSelf, isBot); };
+// Just the item, worn by whoever's list it is. The Shop's own pictures do for the rest; style.css sizes them to a tile.
+function wishTileArt(cat, item, p) {
+  const worn = (deco, mask) => avatarHTML(84, p.avatarColor, initials(p.username), null, p.avatarUrl, deco, undefined, mask);
+  if (cat === 'decorations') return worn(item.id);
+  if (cat === 'masks') return worn(null, item.id);
+  if (cat === 'badges') return badgeSvg(item.svg, item.color, 64);
+  if (cat === 'banners') return `<span class="pw-fill${item.animated ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))}"></span>`;
+  if (cat === 'nameplates') return `<span class="pw-rows"><i></i><i></i><span class="pw-plate">${nameplateBgHTML(item, 'pw-plate-art')}</span><i></i><i></i></span>`;
+  return shopItemPreviewHTML(cat, item, p);
 }
+function renderProfileWishList(p, username, isSelf, isBot) {
+  const box = $('profile-wishlist');
+  if (!box) return;
+  profileWishArgs = [p, username, isSelf, isBot];
+  if (isBot || !p) { box.innerHTML = ''; return; }
+  if (isSelf && myProfile) p = myProfile;
+  if (Array.isArray(p.favorites) && p.favorites.length) ensureCatalogsLoaded();   // (staff-made items on it)
+  const all = favEntries(p).filter(e => SHOP_CATEGORY_DEFS[e.cat] && e.id !== '__default__'), want = all.filter(e => !e.owned);
+  if (profileWishSort !== 'new') want.sort((a, b) => (shopPriceOf(a.item) - shopPriceOf(b.item)) * (profileWishSort === 'low' ? 1 : -1));
+  const list = [...want, ...all.filter(e => e.owned)], coming = comingTo(p), who = displayNameOf(p);
+  $('profile-wish-count').textContent = `${list.length} Item${list.length === 1 ? '' : 's'}`;
+  $('profile-wish-note').classList.toggle('hidden', !isSelf);
+  $('profile-wish-add').classList.toggle('hidden', !isSelf);
+  $('profile-wish-more').classList.toggle('hidden', want.length < 2);
+  if (isSelf && want.length >= 10) eggFindOnce('bigdreams');   // (an easter egg)
+  if (!list.length) {
+    box.innerHTML = isSelf ? '<div class="pt-empty"><b>Nothing here yet</b>Press the heart on something in the Shop and it shows up here, so people can buy it for you.</div>'
+      : `<div class="pt-empty"><b>Nothing here yet</b>${esc(who)} hasn't put anything on their wishlist.</div>`;
+    return;
+  }
+  const shown = profileWishOpen === username ? list : list.slice(0, 24);
+  box.innerHTML = `<div class="pw-grid">${shown.map(e => {
+    const name = String(e.item.name || ''), kind = SHOP_KIND_LABELS[e.cat] || '', way = !e.owned && coming.has(`${e.cat}:${e.id}`), price = shopPriceOf(e.item);
+    const says = e.owned ? (isSelf ? 'You have it' : 'They have it') : way ? 'On its way' : `${price.toLocaleString()} Orbs`;
+    const does = e.owned || way ? '' : isSelf ? '. Open it in the Shop' : `. Buy it for ${who}`;
+    const cap = e.owned || way ? `<span class="pw-price">${says}</span>` : `<span class="${isSelf ? 'pw-price' : 'pw-buy'}">${isSelf ? '' : 'Buy '}${orbIconSVG(12)}${fmtOrbs(price)}</span>`;
+    return `<div class="pw-tile${e.owned ? ' is-owned' : way ? ' is-coming' : ''}" data-cat="${e.cat}" data-id="${esc(e.id)}">
+      <button type="button" class="pw-hit" title="${esc(name)} (${esc(kind)})" aria-label="${esc(`${name}, ${kind}: ${says}${does}`)}"${does ? '' : ' aria-disabled="true"'}><span class="pw-art">${wishTileArt(e.cat, e.item, p)}</span>${e.owned ? '<span class="pw-have"><svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 13L9 17.5 19.5 7"/></svg></span>' : ''}<span class="pw-cap"><span class="pw-name">${esc(name)}</span>${cap}</span></button>
+      ${isSelf ? `<button type="button" class="pw-off" title="Take it off" aria-label="Take ${esc(name)} off your wishlist">✕</button>` : ''}</div>`;
+  }).join('')}</div>${list.length > shown.length ? `<button type="button" class="pt-more" id="profile-wish-all">Show all ${list.length}</button>` : ''}`;
+  wireFxPreviews(box);
+  box.querySelectorAll('.pw-tile').forEach(t => {
+    const { cat, id } = t.dataset, off = t.querySelector('.pw-off');
+    if (off) off.onclick = () => toggleFavorites([`${cat}:${id}`]);
+    if (!t.matches('.is-owned, .is-coming')) t.querySelector('.pw-hit').onclick = () => { if (isSelf) openShopAt(cat, shopItemOf(cat, id)); else giftWishItem(username, cat, id); };
+  });
+  if ($('profile-wish-all')) $('profile-wish-all').onclick = () => { profileWishOpen = username; redrawProfileWish(); };
+}
+$('profile-wish-add').onclick = e => showButtonMenu(e.currentTarget, Object.keys(SHOP_CATEGORY_DEFS).map(c => ({ label: SHOP_CATEGORY_DEFS[c].label, run: () => openShopAt(c) })));
+$('profile-wish-more').onclick = e => showButtonMenu(e.currentTarget, WISH_SORTS.map(([k, label]) => ({ label, on: profileWishSort === k, run: () => { profileWishSort = k; redrawProfileWish(); } })));
 async function giftWishItem(username, cat, id) {
   const def = SHOP_CATEGORY_DEFS[cat], item = def && shopItemOf(cat, id);
   if (!item || shopBuying || !myProfile) return;
@@ -20827,8 +21151,8 @@ function shopGiftNotice() {
     const got = fresh.map(g => ({ cat: g.cat, item: shopItemOf(g.cat, g.id), from: displayNameOf(profileCache[g.from] || { username: g.from }) }));
     if (got.some(g => g.cat && !g.item) && tries++ < 12) { setTimeout(say, 500); return; }   // (a staff-made item's name comes with its list)
     const name = g => (g.item ? g.item.name : 'something');
-    if (got.length === 1) toast(`${got[0].from} got you ${name(got[0])} off your wish list!`);
-    else toast(`You got ${got.length} things off your wish list: ${got.slice(0, 4).map(g => `${name(g)} from ${g.from}`).join(', ')}${got.length > 4 ? ` and ${got.length - 4} more` : ''}.`);
+    if (got.length === 1) toast(`${got[0].from} got you ${name(got[0])} off your wishlist!`);
+    else toast(`You got ${got.length} things off your wishlist: ${got.slice(0, 4).map(g => `${name(g)} from ${g.from}`).join(', ')}${got.length > 4 ? ` and ${got.length - 4} more` : ''}.`);
   };
   say();
   refreshOpenShopPanes();
@@ -20882,8 +21206,8 @@ function renderBuffs() {
   box.innerHTML = `<div class="bf-label">Active</div>`
     + (active.length ? `<div class="bf-active">${active.map(([n, w]) => `<div class="bf-pill"><b>${esc(n)}</b><span>${esc(w)}</span></div>`).join('')}</div>` : '<div class="bf-none">No buffs yet.</div>')
     + '<div class="bf-label">All Buffs</div>'
-    + ladder('The Blessing of Giving', BUFF_GIVING, b.given, b.giving, t => `${t * 2}% off every Shop item`, 'given', 'Buy things off other people\'s wish lists. Each one counts its full Shop price once it gets to them.')
-    + ladder('Respected Status', BUFF_RESPECT, b.got, b.respect, t => `${t * 10}% more credit score, ${t * 10}% less FBI heat`, 'received', 'Get things bought for you off your wish list.')
+    + ladder('The Blessing of Giving', BUFF_GIVING, b.given, b.giving, t => `${t * 2}% off every Shop item`, 'given', 'Buy things off other people\'s wishlists. Each one counts its full Shop price once it gets to them.')
+    + ladder('Respected Status', BUFF_RESPECT, b.got, b.respect, t => `${t * 10}% more credit score, ${t * 10}% less FBI heat`, 'received', 'Get things bought for you off your wishlist.')
     + plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop > Delivery. It lasts for good.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
       [[donated > 0, '1% off every Shop item for every 10,000 Orbs, up to 10%', `${FACTORY_FULL_ORBS.toLocaleString()} Orbs`]])
     + (!window.hackDiscoveredBlackMarket ? '' : plain('Less FBI Heat', 'Black Market', 'These stack with each other and with Respected Status.', null, [
@@ -21760,12 +22084,14 @@ async function equipShopItem(key, id, unequipFlag = false) {
     const cur = equippedBadgesOf(myProfile);
     const removing = unequipFlag || !id;
     const next = removing ? cur.filter(x => x !== id) : [...new Set([...cur, id])];
+    const before = myProfile.equippedBadges;
+    myProfile.equippedBadges = next;   // (at once, so two switches pressed quickly both count)
+    repaintMyProfile();
     try {
       await db.collection('users').doc(myUid).update({ equippedBadges: next });
-      if (myProfile) myProfile.equippedBadges = next;
       toast(removing ? 'Badge unequipped.' : 'Badge equipped.');
       refreshOpenShopPanes();
-    } catch (e) { toast('Could not update badge.', 'error'); }
+    } catch (e) { myProfile.equippedBadges = before; repaintMyProfile(); toast('Could not update badge.', 'error'); }
     return;
   }
   const nextVal = unequipFlag ? null : (id || null);
@@ -21779,6 +22105,7 @@ async function equipShopItem(key, id, unequipFlag = false) {
       syncPingSoundFromProfile(myProfile);
     }
     if (key === 'fonts' && myProfile) { myProfile.equippedFont = nextVal; applyShopFont(nextVal); }
+    if (['nameplates', 'decorations', 'masks', 'banners', 'profile_effects', 'profile_frames'].includes(key) && myProfile) { myProfile[def.equipField] = nextVal; repaintMyProfile({ [def.equipField]: nextVal }); }
     toast(nextVal ? (key === 'themes' && whiteThemeForced() ? 'Equipped. It shows once the white theme wears off.' : 'Equipped.') : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
     refreshOpenShopPanes();
     if (nextVal) shopEquipEggs(key, nextVal);   // (easter eggs)
@@ -25733,8 +26060,7 @@ function queueEarn(n) {
   if (earnFor !== myUid) { earnQueued = 0; earnFor = myUid; }
   earnQueued += n;
   if (auth.currentUser) auth.currentUser.getIdToken().then(t => { lastIdToken = t; }).catch(() => {});
-  clearTimeout(earnTimer);
-  earnTimer = setTimeout(flushEarn, 1500);
+  if (!earnTimer) earnTimer = setTimeout(flushEarn, 10000);   // (closing a game, buying something or leaving sends it right away)
 }
 // Sends whatever is waiting. Resolves once everything sent so far has been answered.
 function flushEarn() {
@@ -27468,7 +27794,7 @@ function renderGeoDash(){
 function gdInit(){
   const cv=document.getElementById('gd-canvas'); if(!cv) return;
   const W=Math.max(320, (cv.parentElement&&cv.parentElement.clientWidth)||640), H=380;
-  cv.width=W; cv.height=H;
+  sharpCanvas(cv,W,H);
   gdState={ cv, ctx:cv.getContext('2d'), W, H, groundY:H-56, ceil:16, size:28, x:90,
     y:H-56-28, vy:0, grav:0.96, jump:-13.6, baseSpeed:6.8, speed:6.8, speedMult:1.0, speedIdx:0,
     shipUp:0.62, shipDown:0.50, shipMax:6.8, ufoFlap:-7.6, ufoGrav:0.62, ballMax:10.5, swingMax:7.2, gravDir:1,
@@ -27873,7 +28199,7 @@ function snakeInit(){
   const cell=Math.max(16, Math.floor(W/26)), cols=Math.floor(W/cell);
   let rows=Math.max(12, Math.floor(340/cell));
   if((cols&1)&&(rows&1)) rows++;
-  cv.width=cols*cell; cv.height=rows*cell;
+  sharpCanvas(cv,cols*cell,rows*cell);
   snakeState={ cv, ctx:cv.getContext('2d'), cell, cols, rows, body:[], dir:{x:1,y:0}, nextDir:{x:1,y:0}, food:null, eaten:0, alive:false, started:false, colors:snakeColors(), touch:null, prev:null, stepAt:0, stepMs:130, raf:0, fx:[], eatAt:0, foodAt:0, dyingAt:0 };
   if(snakeKeyHandler) document.removeEventListener('keydown', snakeKeyHandler);
   snakeKeyHandler=function(e){ if(currentGameId!=='snake'||!snakeState) return; const k=(e.key||'').toLowerCase(); let d=null;
@@ -28318,7 +28644,7 @@ function renderBlockBlast(){
 function bbInit(){
   const cv=document.getElementById('bb-canvas'); if(!cv) return;
   const cols=10, rows=18, cell=Math.max(14,Math.min(22,Math.floor(340/rows)));
-  cv.width=cols*cell; cv.height=rows*cell;
+  sharpCanvas(cv,cols*cell,rows*cell);
   bbState={ cv, ctx:cv.getContext('2d'), cols, rows, cell, grid:[], piece:null, next:null, score:0, lines:0, dropC:0, dropI:48, running:false, over:false, raf:0 };
   for(let r=0;r<rows;r++) bbState.grid.push(new Array(cols).fill(null));
   if(bbKeyHandler) document.removeEventListener('keydown', bbKeyHandler);
@@ -28560,7 +28886,7 @@ function renderStack(){
 function stInit(){
   const cv=document.getElementById('st-canvas'); if(!cv) return;
   const W=Math.max(300,(cv.parentElement&&cv.parentElement.clientWidth)||640), H=380;
-  cv.width=W; cv.height=H;
+  sharpCanvas(cv,W,H);
   stState={ cv, ctx:cv.getContext('2d'), W, H, blockH:26, blocks:[], cur:null, speed:3, dir:1, running:false, over:false, raf:0, colors:stColors() };
   if(stKeyHandler) document.removeEventListener('keydown', stKeyHandler);
   stKeyHandler=function(e){ if((e.code==='Space'||e.key===' ')&&currentGameId==='stack'){ e.preventDefault(); stDrop(); } };
@@ -28845,12 +29171,12 @@ function renderBrick(){
 function bkInit(){
   const cv=document.getElementById('bk-canvas'); if(!cv) return;
   const W=Math.max(300,(cv.parentElement&&cv.parentElement.clientWidth)||640), H=380;
-  cv.width=W; cv.height=H;
+  sharpCanvas(cv,W,H);
   bkState={ cv, ctx:cv.getContext('2d'), W, H, paddle:{x:W/2-45,w:90,h:12}, ball:null, bricks:[], lives:3, score:0, level:1, running:false, over:false, raf:0, colors:bkColors() };
   if(bkKeyHandler) document.removeEventListener('keydown', bkKeyHandler);
   bkKeyHandler=function(e){ if(currentGameId!=='brick'||!bkState) return; const p=bkState.paddle; if(e.key==='ArrowLeft'){ e.preventDefault(); p.x=Math.max(0,p.x-28); } else if(e.key==='ArrowRight'){ e.preventDefault(); p.x=Math.min(bkState.W-p.w,p.x+28); } };
   document.addEventListener('keydown', bkKeyHandler);
-  cv.onpointermove=function(e){ if(!bkState) return; const rect=cv.getBoundingClientRect(); const mx=(e.clientX-rect.left)*(cv.width/rect.width); bkState.paddle.x=Math.max(0,Math.min(bkState.W-bkState.paddle.w, mx-bkState.paddle.w/2)); };
+  cv.onpointermove=function(e){ if(!bkState) return; const rect=cv.getBoundingClientRect(); const mx=(e.clientX-rect.left)*(bkState.W/rect.width); bkState.paddle.x=Math.max(0,Math.min(bkState.W-bkState.paddle.w, mx-bkState.paddle.w/2)); };
   cv.onpointerdown=function(){ if(bkState&&!bkState.running&&!bkState.over) bkStart(); };
   bkBuildBricks(); bkResetBall(); bkDraw();
 }
@@ -29127,7 +29453,7 @@ const GAME_TILES = [
 // tb.mazeClr: one character per level, 1 for cleared) and its Orbs paid the same way.
 let mazeMod = null;
 function openMouseMaze(stage) {
-  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=6');
+  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=7');
   mazeMod.then(m => {
     if (currentGameId !== 'maze') return;
     m.open(stage, {
@@ -29150,7 +29476,7 @@ function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 
 // page; online games, challenges and the queue go through the chess route (functions/_lib/frixion-chess.js).
 let chessMod = null, chessLive = null;   // chessLive: the module once it has loaded, so closing it doesn't wait a tick
 function openChess(stage) {
-  if (!chessMod) chessMod = import('./games/chess/chess.js?v=2').then(m => (chessLive = m));
+  if (!chessMod) chessMod = import('./games/chess/chess.js?v=3').then(m => (chessLive = m));
   chessMod.then(m => {
     if (currentGameId !== 'chess') return;
     m.open(stage, chessApi());
@@ -29357,6 +29683,7 @@ function closeGame() {
   gameBotSet(false);
   GAME_CLEANUPS().forEach(fn => { try { fn(); } catch (e) {} });
   currentGameId = null; rpcGameStartedAt = 0;
+  if (earnQueued) flushEarn();
   activityRefresh();
   if (gameWin) { gameWin.hidden = true; gameWin.querySelector('#game-stage').innerHTML = ''; }
 }
@@ -30389,7 +30716,7 @@ function openOcrng() {
   setGameApi();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
-  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=19');
+  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=20');
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([ocrngModule, claimed]).then(([m]) => {
@@ -30584,7 +30911,7 @@ const EGGS = [
   { id: 'dj', t: 'e', name: 'Disc Jockey', how: 'Change one of your music shortcuts.', hint: 'The Music tab has keys of its own.' },
   { id: 'newface', t: 'e', name: 'New Face', how: 'Put on a font from the Shop.', hint: 'Your letters could look different.' },
   { id: 'heartfelt', t: 'e', name: 'Heartfelt', how: 'Favorite something in the Shop.', hint: 'Some things deserve a heart.' },
-  { id: 'wishgranted', t: 'm', name: 'Wish Granted', how: 'Buy something off someone\'s wish list.', hint: 'Make someone\'s wish come true.' },
+  { id: 'wishgranted', t: 'm', name: 'Wish Granted', how: 'Buy something off someone\'s wishlist.', hint: 'Make someone\'s wish come true.' },
   { id: 'holyhell', t: 'e', name: 'Holy Hell', how: 'Capture a pawn en passant in chess.', hint: 'Some pawns take in passing.' },
   { id: 'checkmatesapphire', t: 'm', name: 'Checkmate, Sapphire', how: 'Beat Sapphire at chess without taking a move back.', hint: 'Sapphire plays chess now. Beat it fair.' },
   { id: 'grandmaster', t: 'h', name: 'Grandmaster', how: 'Beat Sapphire at 2500 without taking a move back.', hint: 'Turn Sapphire all the way up. Then win.' },
@@ -30596,6 +30923,10 @@ const EGGS = [
   { id: 'jailshop', t: 'm', name: 'Commissary', how: 'Type /shop while you\'re in jail.', hint: 'Even jail has a shop.' },
   { id: 'jailbuy', t: 'm', name: 'Contraband', how: 'Buy something from the jail Commissary.', hint: 'Spend some Orbs behind bars.' },
   { id: 'jailall', t: 'h', name: 'Kingpin', how: 'Own everything in the jail Commissary.', hint: 'Buy out the whole Commissary.' },
+  // v4.88 (the new profiles)
+  { id: 'tabhopper', t: 'e', name: 'Can\'t Decide', how: 'Switch tabs on a profile 6 times in 5 seconds.', hint: 'Profiles have tabs now. Can\'t pick one?' },
+  { id: 'bigdreams', t: 'e', name: 'Big Dreams', how: 'Have 10 things you don\'t own on your wishlist, then look at your profile.', hint: 'Dream big, then dream nine more times.' },
+  { id: 'makeover', t: 'm', name: 'Makeover', how: 'Pick a nameplate, a decoration, an effect and a frame in Edit Profile without closing your profile.', hint: 'Change your whole look in one go.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -30909,6 +31240,9 @@ function eggEffect(id, first) {
     case 'tipdriver': eggToast('Good Tipper', 'Your driver says thanks.'); return;
     case 'factorydonor': eggToast('Factory Friend', 'The machines hum a little louder.'); return;
     case 'scammed': eggToast('Scammed', 'The AI kept the tip. It always does.'); return;
+    case 'tabhopper': eggToast('Can\'t Decide', 'Left, right, left, right.'); return;
+    case 'bigdreams': eggToast('Big Dreams', 'Someone is going to need a lot of Orbs.'); return;
+    case 'makeover': eggToast('Makeover', 'Who is this? You look great.'); return;
     case 'jailshop': eggToast('Commissary', 'Orbs only. No IOUs.'); return;
     case 'jailbuy': eggToast('Contraband', 'Keep it out of sight.'); return;
     case 'jailall': eggToast('Kingpin', 'You run this block now.'); return;
@@ -31052,6 +31386,7 @@ const EGG_GROUPS = [
   ['Fonts, Favorites & Wish Lists (v4.85)', ['newface', 'heartfelt', 'wishgranted']],
   ['Chess (v4.85)', ['holyhell', 'checkmatesapphire', 'grandmaster', 'allin']],
   ['Deliveries & the Jail Commissary (v4.87)', ['tipdriver', 'factorydonor', 'scammed', 'jailshop', 'jailbuy', 'jailall']],
+  ['Profiles (v4.88)', ['tabhopper', 'bigdreams', 'makeover']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

@@ -979,12 +979,13 @@ let mineHoldActive = false;
 let mineHoldStartMs = 0;
 let mineCreditedSec = 0;
 let mineFlushedSec = 0;
+let mineHoldFrom = 0;
 let mineTickTimer = 0;
 let mineInFlight = false;
 let minePointerId = null;
 
 function gubbyDisplayedUnits() {
-  const extraSec = mineHoldActive ? Math.max(0, mineCreditedSec - mineFlushedSec) : 0;
+  const extraSec = mineHoldActive || mineInFlight ? Math.max(0, mineCreditedSec - mineFlushedSec) : 0;
   return {
     myUnits: toUnits(state.gubby.balanceUnits) + BigInt(extraSec) * GUBBY_PER_SEC_UNITS,
     minedUnits: toUnits(state.gubby.minedUnits) + BigInt(extraSec) * GUBBY_PER_SEC_UNITS,
@@ -1013,14 +1014,19 @@ function updateGubbyStatsInPlace() {
   }
 }
 
+// Seconds held go to the server every 10 (the first ones after 4), and the rest the moment you let go. The number on
+// screen counts every second by itself.
+const mineDue = () => mineCreditedSec - mineFlushedSec >= (mineFlushedSec ? 10 : 4);
 async function flushMining(force = false) {
   if (mineInFlight) return;
   const secToSend = Math.min(15, mineCreditedSec - mineFlushedSec);
-  if (secToSend < 1 || (!force && secToSend < 2)) return;
+  if (secToSend < 1 || (!force && !mineDue())) return;
   mineInFlight = true;
+  let ok = false;
   try {
     const res = await bankCall('gubby_mine', { seconds: secToSend });
     mineFlushedSec += Number(res.secondsGranted || secToSend);
+    ok = true;
     applyGubbyPayload(res);
     const mc = state.cards.find(x => x.isMain);
     if (mc && res.balanceUnits != null) mc.gubbyUnits = String(res.balanceUnits);
@@ -1035,7 +1041,8 @@ async function flushMining(force = false) {
     }
   } finally {
     mineInFlight = false;
-    if (mineHoldActive && (mineCreditedSec - mineFlushedSec) >= 2) flushMining(false);
+    if (mineHoldActive) flushMining(false);
+    else if (ok) flushMining(true);   // (let go while that one was on its way: the seconds since then)
   }
 }
 
@@ -1062,8 +1069,8 @@ function startMiningHold(pointerId = null) {
   mineHoldActive = true;
   minePointerId = pointerId;
   mineHoldStartMs = Date.now();
-  mineCreditedSec = 0;
-  mineFlushedSec = 0;
+  if (!mineInFlight) mineCreditedSec = mineFlushedSec = 0;
+  mineHoldFrom = mineCreditedSec;   // (the last hold's seconds are still on their way: this one counts on from there)
   const btn = $('gubby-mine-btn');
   if (btn) btn.classList.add('holding');
   const stEl = $('gubby-mine-status');
@@ -1071,7 +1078,7 @@ function startMiningHold(pointerId = null) {
   mineTickTimer = setInterval(() => {
     if (!mineHoldActive) return;
     const elapsed = Date.now() - mineHoldStartMs;
-    const wholeSec = Math.floor(elapsed / 1000);
+    const wholeSec = mineHoldFrom + Math.floor(elapsed / 1000);
     const subPct = ((elapsed % 1000) / 10);
     const bNow = $('bank-view');
     if (!bNow || bNow.classList.contains('hidden') || state.tab !== 'gubby') { stopMiningHold(false); return; }
@@ -1080,7 +1087,7 @@ function startMiningHold(pointerId = null) {
     if (wholeSec > mineCreditedSec) {
       mineCreditedSec = wholeSec;
       updateGubbyStatsInPlace();
-      if ((mineCreditedSec - mineFlushedSec) >= 2) flushMining(false);
+      flushMining(false);
     }
   }, 50);
 }

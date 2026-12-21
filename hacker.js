@@ -170,7 +170,7 @@ function checkForcedTheme() {
 // ---- Heat reducers (#128): summary.heatMods = [{ id, name, pct, text, ... }] (frixion-fbi.js's heatMods(); pct = how
 // much less heat each gain is, 0 for Identity Erasing) plus the disguise and Identity Erasing if they're missing ----
 const HEAT_MOD_NOTES = [
-  [/respect/i, 'From people buying gifts off your wish list'],
+  [/respect/i, 'From people buying gifts off your wishlist'],
   [/disguis/i, "Your new display name. Lasts until you're back to 0 stars"],
   [/removal/i, 'Each one wears off after 60s'],
   [/identit/i, 'Laundering into 1 to 5 accounts all gets the lowest heat'],
@@ -1452,7 +1452,8 @@ async function payBailFlow(target, bailCost) {
   }
 }
 
-window.hackCheckProfileOpen = async function (username) {
+// still: is their profile the one that's open? (closed while it loaded: no message about it afterwards)
+window.hackCheckProfileOpen = async function (username, still) {
   try {
     const friends = (typeof myProfile !== 'undefined' && myProfile && Array.isArray(myProfile.friends)) ? myProfile.friends : [];
     const dms = Array.isArray(window.__myDMs) ? window.__myDMs : [];
@@ -1464,7 +1465,7 @@ window.hackCheckProfileOpen = async function (username) {
     };
     const res = await hackCall('profile_check', { target: username, rel });
     if (!res.allowed) {
-      if (typeof toast === 'function') toast(`@${username}'s profile is hidden by their privacy filter.`, 'error');
+      if (typeof toast === 'function' && (!still || still())) toast(`@${username}'s profile is hidden by their privacy filter.`, 'error');
       return { allowed: false };
     }
     if (res.bypassEgg && typeof eggFind === 'function') eggFind('peekaboo');

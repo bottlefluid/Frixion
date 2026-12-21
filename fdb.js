@@ -4,9 +4,11 @@
    calls into Supabase ones:
    - one document: public.fx_get (the "get" rules, including the few that let more people fetch one than list them);
    - lists: public.fx_query (filters, sorts and limits worked out in the database, under the tables' read rules);
+   - reads asked for at the same moment: public.fx_load, all of them in one request;
    - every write, batch and transaction: public.fx_commit (one transaction, judged by the tables' write rules);
    - live listeners: Supabase Realtime's Postgres Changes on the document's table, applied as they come instead of
-     reading the whole list again (Supabase's free plan counts data sent out).
+     reading the whole list again (Supabase's free plan counts data sent out). Listeners on the same table and parent
+     share one subscription.
    Sign-in stays on Firebase: supabase-js is made with an accessToken function that hands it Firebase's token.
    Timestamps are kept in the database as {"$t": milliseconds} and come back as Timestamp objects.
    Works as a plain <script> (window.createFdb) and from Node (module.exports) for the tests. */
@@ -309,6 +311,106 @@
       if (res.error) throw mapError(res.error, res.status);
       return res.data;
     }
+
+    // ---------- reads, gathered ----------
+    // Reads asked for within a few milliseconds of each other go in one request (public.fx_load): opening the page used to
+    // send about ninety, and a small database answered them one after the other. Each still has its own answer or its own
+    // refusal. A chat's messages never wait for anything else, and your own things (profile, servers, chats) don't wait
+    // for other people's profiles or the Shop's lists.
+    // Before supabase/sql/023 is in, there is no fx_load: then every read goes on its own, as it always did.
+    const GATHER = 8, TOGETHER = 30;
+    const CATALOG = /^(customEmojis|stickers|shop[A-Z]\w*|garden(Seeds|Sprinklers|Pets))$/;
+    let asked = new Map(), askTimer = null, together = opts.together !== false;
+    const alone = a => (a.path ? rpc('fx_get', a) : rpc('fx_query', a));
+    function read(a) {
+      if (!together || (a.coll && a.coll.endsWith('/messages'))) return alone(a);
+      const key = JSON.stringify(a);
+      let w = asked.get(key);   // (the same thing asked for twice at once: one answer for both)
+      if (!w) { w = { a }; w.p = new Promise((ok, no) => { w.ok = ok; w.no = no; }); asked.set(key, w); }
+      if (!askTimer) {
+        askTimer = true;
+        // (a page in the background gets its timers late, so there it goes as soon as this moment's code is done)
+        if (typeof document !== 'undefined' && document.hidden) Promise.resolve().then(sendAsked); else setTimeout(sendAsked, GATHER);
+      }
+      return w.p;
+    }
+    function sendAsked() {
+      const all = [...asked.values()], people = all.filter(w => /^users\/[^/]+$/.test(w.a.path)); asked = new Map(); askTimer = null;
+      const kind = w => (w.a.coll && CATALOG.test(w.a.coll) ? 2 : people.length > 3 && people.includes(w) && !follows(w.a.path) ? 1 : 0);
+      for (const k of [0, 1, 2]) { const part = all.filter(w => kind(w) === k); for (let i = 0; i < part.length; i += TOGETHER) sendPart(part.slice(i, i + TOGETHER)); }
+    }
+    async function sendPart(part) {
+      const one = w => alone(w.a).then(w.ok, w.no);
+      if (part.length === 1) return one(part[0]);
+      let res;
+      try { res = await sb.rpc('fx_load', { asks: part.map(w => w.a) }); } catch (e) { res = { error: e, status: 0 }; }
+      if (res.error) {
+        const code = res.error.code;
+        if (code === 'PGRST202' || code === '42883') { together = false; part.forEach(one); }
+        else if (code === '57014') { const half = part.length >> 1; sendPart(part.slice(0, half)); sendPart(part.slice(half)); }   // (too slow all together: half at a time)
+        else part.forEach(w => w.no(mapError(res.error, res.status)));
+        return;
+      }
+      part.forEach((w, i) => { const r = (res.data || [])[i]; if (r && 'ok' in r) w.ok(r.ok); else w.no(mapError(r && r.error, 400)); });
+    }
+
+    // ---------- live changes, shared ----------
+    // One subscription per table and parent, for every listener on this page that wants it: starting one costs the
+    // database more than reading the document. It closes when the last listener leaves. The settings (config) and the
+    // channels of all your servers are one each: every page follows many of them, and the read rules still decide what
+    // arrives. Signed out nothing can be followed (Supabase refuses, and supabase-js would keep asking), so it waits for a
+    // sign-in. The Shop's own lists hardly ever change, so they start once the page has settled.
+    const WHOLE = new Set(['config', 'channels']), LATER = /^(custom_emojis|stickers|shop_)/;
+    const feeds = new Map();   // 'table|filter' -> { tbl, filter, subs, channel, up, waited, turn, timer }
+    const follows = path => feeds.has('users|id=eq.' + path.slice(6));   // (your own profile is the one the page follows)
+    const signedIn = () => !opts.signedIn || !!opts.signedIn();
+    function follow(route, docId, listener) {
+      const n = WHOLE.has(route.tbl) ? -1 : route.ids.length;
+      // (the closest parent's column narrows what Supabase sends; a document with no parent: its own id)
+      const filter = n > 0 ? `${route.cols[n - 1]}=eq.${route.ids[n - 1]}` : n === 0 && docId != null ? `id=eq.${docId}` : '';
+      const key = route.tbl + '|' + filter;
+      let f = feeds.get(key);
+      if (!f) {
+        f = { tbl: route.tbl, filter, subs: new Set(), channel: null, up: false, waited: false, turn: 0, timer: null };
+        feeds.set(key, f);
+        if (LATER.test(route.tbl) && opts.later !== 0) f.timer = setTimeout(openFeed, (opts.later || 15000) * (1 + Math.random() / 3), f);
+        else openFeed(f);
+      }
+      f.subs.add(listener);
+      return () => {
+        if (!f.subs.delete(listener) || f.subs.size) return;
+        closeFeed(f); clearTimeout(f.timer);
+        if (feeds.get(key) === f) feeds.delete(key);
+      };
+    }
+    async function openFeed(f) {
+      f.timer = null;
+      if (f.channel) return;
+      if (!signedIn()) { f.waited = true; return; }
+      const mine = ++f.turn;
+      // The subscription carries the sign-in's token, but supabase-js only sends the one it already has, and gives a
+      // changed one only to subscriptions that have finished joining: one that joined before it fetched the token would
+      // stay signed out and never get anything the read rules protect. So it fetches the current one first.
+      await db._realtimeAuth();
+      if (mine !== f.turn || !f.subs.size) return;
+      const ch = sb.channel('fdb-' + db._nextId());
+      f.channel = ch;
+      ch.on('postgres_changes', Object.assign({ event: '*', schema: 'public', table: f.tbl }, f.filter ? { filter: f.filter } : {}), p => { for (const l of [...f.subs]) l.change(p); })
+        .subscribe((status, err) => {
+          if (f.channel !== ch) return;
+          if (status === 'SUBSCRIBED') {
+            const again = f.up || f.waited;   // (back after a lost connection, or read before the sign-in)
+            f.up = true; f.waited = false;
+            for (const l of [...f.subs]) l.up(again);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('fdb: live updates for ' + f.tbl + ' stopped:', status, err && err.message);
+        });
+    }
+    function closeFeed(f) {
+      f.turn++;
+      const ch = f.channel;
+      f.channel = null; f.up = false;
+      if (ch) db._removeChannel(ch);
+    }
     function remember(path, raw, updatedAt) {
       cache.set(path, { raw, updatedAt });
       if (storage && KEEP.test(path)) { try { storage.setItem('fdb:' + path, JSON.stringify({ raw, updatedAt })); } catch (e) {} }
@@ -382,12 +484,12 @@
           if (!s) throw fail('unavailable', 'Not saved on this device.');
           return new DocumentSnapshot(ref, s.raw, s.updatedAt, { fromCache: true, hasPendingWrites: false });
         }
-        const r = await rpc('fx_get', { path: ref.path });
+        const r = await read({ path: ref.path });
         remember(ref.path, r.exists ? r.data : null, r.updatedAt);
         return new DocumentSnapshot(ref, r.exists ? r.data : null, r.updatedAt);
       },
       async _rows(query) {
-        return rpc('fx_query', { coll: query._path, filters: query._q.filters.map(([p, op, v]) => [p, op, enc(v)]),
+        return read({ coll: query._path, filters: query._q.filters.map(([p, op, v]) => [p, op, enc(v)]),
           orders: query._q.orders, lim: query._q.limit, last: !!query._q.last });
       },
       async _query(query) {
@@ -458,7 +560,15 @@
       _watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
       _listen(target, args) { return listen(db, target, args); },
       _routeFor: routeFor,
-      _channel: name => sb.channel(name),
+      _follow: follow, _retry: opts.retry,
+      // (the page calls this when someone signs in or out)
+      signInChanged() {
+        const on = signedIn();
+        for (const f of [...feeds.values()]) {
+          if (!on) { if (f.channel) { closeFeed(f); f.waited = true; } }
+          else if (!f.channel && !f.timer) openFeed(f);
+        }
+      },
       _realtimeAuth: () => {
         if (!sb.realtime || typeof sb.realtime.setAuth !== 'function') return Promise.resolve();
         const now = Date.now();
@@ -513,10 +623,12 @@
   }
 
   // ---------- live listeners ----------
-  // Reads right away (a quick first picture), subscribes to the document's table (narrowed to its closest parent, or
-  // its id), reads once more when the subscription is up (anything that changed in between), then applies each
-  // change as it comes. A list with a limit reads again when a removal leaves a gap. If live updates can't start, the
-  // first read still arrives.
+  // Reads right away (a quick first picture), follows the document's table (narrowed to its closest parent, or its id;
+  // shared with this page's other listeners there), reads once more if the subscription came up late (anything that
+  // changed in between), then applies each change as it comes. A list with a limit reads again when a removal leaves a
+  // gap. If live updates can't start, the first read still arrives; if the database is too busy for the first read, it
+  // tries a few more times instead of staying empty until the page is reloaded.
+  const RETRY = [2000, 5000, 12000];
   // What it shows is the database's picture with this page's own writes on top while they're on their way (marked
   // metadata.hasPendingWrites), so a message shows the moment it's sent; the database's answer then confirms it, and
   // the live change that follows has nothing left to show.
@@ -532,12 +644,12 @@
     const trim = a => (q.limit == null ? a : q.last ? a.slice(Math.max(0, a.length - q.limit)) : a.slice(0, q.limit));
     const ours = path => (isDoc ? path === target.path : path.slice(0, path.lastIndexOf('/')) === collPath);
     const refOf = id => (isDoc ? target : new DocumentReference(db, collPath + '/' + id));
-    let channel = null, stopped = false, ready = false, pending = [], refill = null;
+    let unfollow = null, stopped = false, ready = false, pending = [], refill = null;
     let docs = new Map();      // id -> what the database last said (for a list: only what's in it)
     const ver = new Map();     // id -> the database's time for that, so an older answer never undoes a newer one
     const gone = new Map();    // id -> when the database deleted it, so a late answer doesn't bring it back
     let list = [], baseCount = 0, lastSaving = false;
-    let loadSeq = 0, appliedSeq = 0, emitted = false, lastDocKey, hasSubscribed = false, initialLoadAt = 0;
+    let loadSeq = 0, appliedSeq = 0, emitted = false, lastDocKey, initialLoadAt = 0, failed = false, tries = 0, retry = null;
     const report = e => { if (!stopped && error) error(e); else if (!stopped) console.warn('fdb listener:', e && e.message); };
 
     // One thing the database says about a document: { id, raw (null: gone), updatedAt, deletedAt, live }. A read, a
@@ -618,13 +730,14 @@
     async function load() {
       const mine = ++loadSeq;
       if (!initialLoadAt) initialLoadAt = Date.now();
-      ready = false;
+      ready = false; failed = false;
+      if (retry) { clearTimeout(retry); retry = null; }
       try {
         let rows;
         if (isDoc) { const r = await db._get(target); rows = r.exists ? [{ id: target.id, data: r._raw, updatedAt: r._updatedAt }] : []; }
         else rows = await db._rows(target);
         if (stopped || mine < appliedSeq) return;   // (an older read that finished after a newer one)
-        appliedSeq = mine;
+        appliedSeq = mine; tries = 0;
         const fresh = new Map();
         ver.clear();
         for (const r of rows) {
@@ -636,7 +749,12 @@
         pending.forEach(put);   // (what came in while it was on its way, on top)
         if (mine === loadSeq) { ready = true; pending = []; }
         emit(!emitted);
-      } catch (e) { report(e); }
+      } catch (e) {
+        if (stopped || mine !== loadSeq) return;
+        failed = true;
+        if (e.code === 'unavailable' && tries < RETRY.length) retry = setTimeout(load, (db._retry || RETRY[tries]) * (0.8 + Math.random() * 0.4), tries++);
+        else report(e);
+      }
     }
     function scheduleRefill() {
       if (refill) return;
@@ -665,33 +783,21 @@
       if (emitted) emit(false);
     });
     load();
-    db._routeFor(collPath).then(async route => {
+    db._routeFor(collPath).then(route => {
       if (stopped) return;
       apply.route = route;
-      // The subscription carries the sign-in's token, but supabase-js only sends the one it already has, and gives a
-      // changed one only to subscriptions that have finished joining: one that joined before it fetched the token would
-      // stay signed out and never get anything the read rules protect. So it fetches the current one first.
-      await db._realtimeAuth();
-      if (stopped) return;
-      // the closest parent's column narrows what Supabase sends (a document with no parent: its own id)
-      const n = route.ids.length;
-      const filter = n ? `${route.cols[n - 1]}=eq.${route.ids[n - 1]}` : (isDoc ? `id=eq.${target.id}` : undefined);
-      channel = db._channel('fdb-' + db._nextId())
-        .on('postgres_changes', Object.assign({ event: '*', schema: 'public', table: route.tbl }, filter ? { filter } : {}), p => apply(p))
-        .subscribe((status, err) => {
-          if (stopped) return;
-          if (status === 'SUBSCRIBED') {
-            if (hasSubscribed || (emitted && Date.now() - initialLoadAt > 5000)) load();
-            hasSubscribed = true;
-          }   // (skip redundant duplicate query on first subscribe; reload on reconnects or slow handshakes)
-          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('fdb: live updates for ' + collPath + ' stopped:', status, err && err.message);
-        });
-    }, report);
+      unfollow = db._follow(route, isDoc ? target.id : null, {
+        change: p => { if (!stopped) apply(p); },
+        // (a first read that's still fresh needs no second one; a reconnect, a slow start or a failed read does)
+        up: again => { if (!stopped && (again || failed || (emitted && Date.now() - initialLoadAt > 5000))) load(); },
+      });
+    }).catch(report);
     return function unsubscribe() {
       stopped = true;
       unwatch();
       if (refill) clearTimeout(refill);
-      if (channel) db._removeChannel(channel);
+      if (retry) clearTimeout(retry);
+      if (unfollow) unfollow();
     };
   }
 

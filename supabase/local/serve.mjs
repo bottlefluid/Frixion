@@ -108,7 +108,7 @@ function whoFrom(token) {
 const bearer = req => { const h = req.headers.authorization || ''; return h.startsWith('Bearer ') ? h.slice(7) : (req.headers.apikey || null); };
 
 // ---------------- PostgREST's part: /rest/v1/rpc/<function> ----------------
-const RPCS = new Set(['fx_commit', 'fx_get', 'fx_query', 'fx_routes', 'fx_get_many']);
+const RPCS = new Set(['fx_commit', 'fx_get', 'fx_query', 'fx_routes', 'fx_get_many', 'fx_load']);
 // Postgres errors as PostgREST sends them (its status for each SQLSTATE)
 function statusFor(code, who) {
   if (code === '42501') return who.role === 'anon' ? 401 : 403;

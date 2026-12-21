@@ -284,4 +284,69 @@ stopM();
 check('no listener errors', shots.every(x => !x.err), shots.filter(x => x.err));
 hub.lag = null;
 
+section('Reads asked for together (v4.88, supabase/sql/023)');
+{
+  const sent = [], sb = fakeSupabase(db, 'Alice', hub), plain = sb.rpc;
+  sb.rpc = (name, a) => { sent.push(name === 'fx_load' ? 'fx_load ' + a.asks.length : name); return plain(name, a); };
+  const f = createFdb(sb, { storage: null }), u = n => f.collection('users').doc(n);
+  await meta(f, 'g1').set({ v: 1 }); sent.length = 0;
+  const [a, b, no, list, again] = await Promise.all([u('Alice').get(), u('Bob').get(), code(f.collection('users').doc('Bob').collection('meta').doc('blocks').get()), u('Alice').collection('meta').get(), u('Bob').get()]);
+  check('five reads at once are one request (the one asked twice goes once)', sent.join() === 'fx_load 4', sent);
+  check('...each with its own answer', a.data().username === 'Alice' && b.data().username === 'Bob' && again.data().username === 'Bob' && list.docs.some(d => d.id === 'g1'));
+  check('...and its own refusal', no === 'permission-denied', no);
+  sent.length = 0; await u('Bob').get(); check('one read alone goes as before', sent.join() === 'fx_get', sent);
+  sent.length = 0; await Promise.all([f.collection('dms').doc('Alice_Bob').collection('messages').get().catch(() => 0), u('Bob').get()]);
+  check('a chat\'s messages never wait for others', sent.join() === 'fx_query,fx_get', sent);
+  sent.length = 0; await Promise.all([f.collection('shopThemes').get(), f.collection('shopBanners').get(), u('Bob').get(), u('Alice').get()]);
+  check('the Shop\'s lists go apart from the rest', sent.join() === 'fx_load 2,fx_load 2', sent);
+  sent.length = 0; await Promise.all(Array.from({ length: 64 }, (_, i) => u('N' + i).get()));
+  check('a lot of them go 30 at a time', sent.join() === 'fx_load 30,fx_load 30,fx_load 4', sent);
+
+  // a database without fx_load yet
+  sb.rpc = (name, a) => { sent.push(name); return name === 'fx_load' ? Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' }, status: 404 }) : plain(name, a); };
+  const o = createFdb(sb, { storage: null }), ou = n => o.collection('users').doc(n);
+  sent.length = 0; const two = await Promise.all([ou('Alice').get(), ou('Bob').get()]);
+  check('without fx_load each goes on its own', two[1].data().username === 'Bob' && sent.join() === 'fx_load,fx_get,fx_get', sent);
+  sent.length = 0; await Promise.all([ou('Alice').get(), ou('Bob').get()]); check('...and it isn\'t asked again', sent.join() === 'fx_get,fx_get', sent);
+  // too slow all together
+  sb.rpc = (name, a) => { sent.push(name + (a.asks ? ' ' + a.asks.length : '')); return name === 'fx_load' && a.asks.length > 3 ? Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' }, status: 500 }) : plain(name, a); };
+  const t = createFdb(sb, { storage: null }); sent.length = 0;
+  const six = await Promise.all(['Alice', 'Bob', 'x', 'y', 'z', 'w'].map(n => t.collection('users').doc(n).get()));
+  check('one that takes too long is asked again in halves', six[1].data().username === 'Bob' && sent.join() === 'fx_load 6,fx_load 3,fx_load 3', sent);
+}
+
+section('Live changes, shared (v4.88)');
+{
+  let on = true; const made = [], sb = fakeSupabase(db, 'Alice', hub), chan = sb.channel, drop = sb.removeChannel; let closed = 0;
+  sb.channel = n => { const c = chan(n), was = c.on; c.on = (t, b, cb) => { made.push(b.table + (b.filter ? ' ' + b.filter : '')); return was(t, b, cb); }; return c; };
+  sb.removeChannel = c => { closed++; drop(c); };
+  const f = createFdb(sb, { storage: null, signedIn: () => on, later: 60 }), got = {};
+  const see = (k, ref) => ref.onSnapshot(x => { (got[k] = got[k] || []).push(x.docs ? x.docs.map(d => d.id).join() : x.exists ? x.data() : null); });
+  const stops = [see('m1', meta(f, 's1')), see('m2', meta(f, 's2')), see('all', f.collection('users').doc('Alice').collection('meta')), see('c1', f.collection('config').doc('ranks')), see('c2', f.collection('config').doc('filter')), see('me', f.collection('users').doc('Alice')), see('ch1', f.collection('servers').doc('q1').collection('channels')), see('ch2', f.collection('servers').doc('q2').collection('channels')), see('shop', f.collection('shopThemes'))];
+  await wait(40);
+  check('nine listeners, four subscriptions (own things, settings, own profile, channels)', made.slice().sort().join() === 'channels,config,user_meta user_id=eq.Alice,users id=eq.Alice', made);
+  await wait(80); check('...and the Shop\'s list a little later', made.length === 5 && made[4] === 'shop_themes', made);
+  await meta(alice2, 's1').set({ v: 'one' }); await wait(120);
+  check('a change reaches the listener it\'s for', got.m1.at(-1) && got.m1.at(-1).v === 'one' && got.all.at(-1).includes('s1'), got.m1);
+  check('...and not its neighbors', got.m2.length === 1 && got.m2[0] === null, got.m2);
+  stops[0](); await meta(alice2, 's2').set({ v: 'two' }); await wait(120);
+  check('one listener leaving doesn\'t stop the others', closed === 0 && got.m2.at(-1).v === 'two' && got.m1.at(-1).v === 'one', { closed, m2: got.m2 });
+  stops[1](); stops[2](); check('the last one leaving closes it', closed === 1, closed);
+  // signing out and in
+  on = false; f.signInChanged(); const was = made.length; check('signing out closes the rest', closed === 5, closed);
+  await alice2.collection('users').doc('Alice').update({ bio: 'while away' }); await wait(60);
+  const late = see('late', meta(f, 's1')); await wait(40); check('signed out nothing is followed', made.length === was, made.slice(was));
+  on = true; f.signInChanged(); await wait(150);
+  check('signing in starts them again, with what was missed', made.length === was + 5 && got.me.at(-1).bio === 'while away', { made: made.slice(was), bio: got.me.at(-1).bio });
+  late(); stops.slice(3).forEach(x => x()); check('nothing is left open', closed === 10, closed);
+}
+{
+  let busy = 2; const sb = fakeSupabase(db, 'Alice', hub), plain = sb.rpc, seen = [], errs = [];
+  sb.rpc = (n, a) => (/fx_(get|load|query)$/.test(n) && busy-- > 0 ? Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' }, status: 500 }) : plain(n, a));
+  const f = createFdb(sb, { storage: null, retry: 30 }), stop = meta(f, 's1').onSnapshot(x => seen.push(x.data()), e => errs.push(e.code));
+  await wait(200); check('a list the busy database didn\'t answer is asked again by itself', seen.length === 1 && seen[0].v === 'one' && !errs.length, { seen, errs }); stop();
+  busy = 99; const stop2 = meta(f, 's1').onSnapshot(() => seen.push('?'), e => errs.push(e.code)); await wait(400);
+  check('...but not forever: then it says so, once', errs.join() === 'unavailable' && !seen.includes('?'), errs); stop2();
+}
+
 process.exit(summary() ? 1 : 0);
