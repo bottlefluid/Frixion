@@ -361,6 +361,7 @@ const PREMIUM_COST_ORBS = 1400;
 // Shop's lists, so only the holiday route sells them, but they stay owned after the event, so every lookup below also
 // checks them once the module has loaded.
 let WINTER_SHOP_ITEMS = [];
+const winterShopOpen = () => !!(window.FxHolidayData && FxHolidayData.holidayEventOn());
 const winterItemOf = (cat, id) => (typeof id === 'string' && id.startsWith('wtr_') ? WINTER_SHOP_ITEMS.find(i => i.cat === cat && i.id === id) || null : null);
 import('./holiday-data.js?v=1').then(m => {
   WINTER_SHOP_ITEMS = Array.isArray(m.WINTER_ITEMS) ? m.WINTER_ITEMS : [];
@@ -3081,6 +3082,10 @@ const UPDATES = [
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
   { date: '2026-12-21', notes: [
+    'Favorites: everything in the Shop has a heart now, including the free themes, the Default Ping, the Holiday tab and Bundles (one heart for the whole set).',
+    'Wish lists: you can buy the limited Holiday items for people too, your own profile always shows where your Wish List is, and a gift that\'s already coming says "On its way" instead of Buy.',
+    'Buffs: the Buffs window lists every buff there is, you get told when a new one starts, and buying a gift counts for you even if they\'re offline when it arrives.',
+    'Times: if your device is set to 24-hour time, Frixion shows 24-hour time too.',
     'Every on/off option is a switch now.',
     'Music: Forward and Back 15 seconds skip properly, and music that was playing when you left picks up where it stopped (paused music stays paused).',
     'Quick Open: the list scrolls, you can change a shortcut\'s keys, and the Update Log and Batches can have shortcuts too.',
@@ -4299,10 +4304,38 @@ const shownPermissions = group => SERVER_PERMISSIONS.filter(p => (!group || p.gr
 function gapUnderscores(html) { return String(html).replace(/_(?=_)/g, '_<span class="us-gap"></span>'); }
 function displayNameOf(profile) { return (profile && profile.displayName) ? profile.displayName : ((profile && profile.username) || ''); }
 function ownerCrown(uid, ownerId) { return uid === ownerId ? `<span class="i owner-crown" title="Owner">${ICONS.crown}</span>` : ''; }
+// 12 or 24-hour time (2026-12-21): a page can't ask how the device's clock is set, and toLocaleTimeString() only goes by
+// language. The browser's own time box does follow the device in Chrome, Edge and the computer app (Windows and Mac) and
+// on iPhones, so this looks at one: does it have an AM/PM part? true = 24-hour, false = AM/PM, null = this browser
+// doesn't show it (Firefox, Android, Safari on a Mac), and times stay the way your language writes them.
+function deviceClock24() {
+  const box = document.createElement('div');
+  try {
+    const iPhone = CSS.supports('-webkit-touch-callout', 'none');
+    if (!iPhone && !CSS.supports('selector(::-webkit-datetime-edit-ampm-field)')) return null;
+    const font = 'font:100px system-ui,sans-serif;', look = font + 'width:auto;height:auto;min-width:0;min-height:0;max-width:none;max-height:none;margin:0;display:inline-block;';
+    box.setAttribute('aria-hidden', 'true');
+    box.style.cssText = 'position:fixed;left:-9999px;top:0;width:max-content;visibility:hidden;pointer-events:none;white-space:nowrap;';
+    box.innerHTML = '<style>.ck-min::-webkit-datetime-edit-minute-field,.ck-ap::-webkit-datetime-edit-ampm-field{display:inline-block;height:900px}</style>'
+      + ['', 'ck-min', 'ck-ap'].map(c => `<input type="time" tabindex="-1" value="20:00" class="${c}" style="${look}">`).join('') + `<span style="${font}">00:00</span>`;
+    document.body.append(box);
+    const [plain, min, ap] = [...box.querySelectorAll('input')].map(el => el.getBoundingClientRect());
+    if (iPhone) {   // one button, as wide as the longest time it can show: "10:45 PM" or "22:45"
+      const s = getComputedStyle(box.querySelector('input')), px = k => parseFloat(s[k]) || 0;
+      const ratio = (plain.width - px('paddingLeft') - px('paddingRight') - px('borderLeftWidth') - px('borderRightWidth')) / box.querySelector('span').getBoundingClientRect().width;
+      return ratio > 1.25 ? false : ratio > 0.8 ? true : null;
+    }
+    // Made of parts, whose heights can be set: the minutes show that works here, then AM/PM is there or it isn't.
+    return min.height > 900 ? !(ap.height > 900) : null;
+  } catch (e) { return null; } finally { box.remove(); }
+}
+const CLOCK_24 = deviceClock24();
+// The options for any time Frixion writes: clockOpts({ hour: 'numeric', minute: '2-digit' }).
+function clockOpts(o = {}) { return CLOCK_24 === null ? o : { ...o, ...(CLOCK_24 ? { hourCycle: 'h23' } : { hour12: true }) }; }
 function timeStr(ts) {
   if (!ts) return '';
   const d = ts.toDate ? ts.toDate() : new Date(ts);
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleTimeString([], clockOpts({ hour: 'numeric', minute: '2-digit' }));
 }
 function dayStr(ts) {
   if (!ts) return '';
@@ -4969,7 +5002,7 @@ function maybeJoinReferral() {
     .finally(() => { try { localStorage.removeItem('frixion_ref'); } catch (e) {} });
 }
 function securityLogOf(p) { return (p && Array.isArray(p.securityLog) ? p.securityLog : []).filter(x => x && typeof x === 'object' && Number(x.at) > 0); }
-function securityLogLine(x) { return `${new Date(Number(x.at)).toLocaleString()}: signed in with a one-time password${x.by ? ` made by ${x.by}` : ''}`; }
+function securityLogLine(x) { return `${new Date(Number(x.at)).toLocaleString([], clockOpts())}: signed in with a one-time password${x.by ? ` made by ${x.by}` : ''}`; }
 function showSecurityNotice() {
   const list = securityLogOf(myProfile);
   if (!list.length || OVERLAY_WINDOW || !myUid) return;
@@ -5177,7 +5210,7 @@ function showBanScreen(ban, signedIn) {
   musicStop();
   let el = $('ban-screen');
   if (!el) { el = document.createElement('div'); el.id = 'ban-screen'; document.body.append(el); }
-  const ends = ban.until ? new Date(ban.until).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' }) : null;
+  const ends = ban.until ? new Date(ban.until).toLocaleString(undefined, clockOpts({ dateStyle: 'full', timeStyle: 'short' })) : null;
   el.innerHTML = `
     <div class="ban-card" role="alertdialog" aria-modal="true" aria-labelledby="ban-title">
       <div class="ban-icon"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M5.3 5.3l13.4 13.4"/></svg></div>
@@ -5633,7 +5666,7 @@ async function adminUnbanIp(x) {
 // ---------- Owner panel: Devices tab ----------
 let adminSelectedDevice = null;      // the id of any entry inside the selected device
 const DEVICE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
-const fmtDeviceTime = ms => ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown';
+const fmtDeviceTime = ms => ms ? new Date(ms).toLocaleString(undefined, clockOpts({ dateStyle: 'medium', timeStyle: 'short' })) : 'Unknown';
 const browsersLabel = g => g.browsers.length > 2 ? g.browsers.slice(0, 2).join(', ') + ' +' + (g.browsers.length - 2) : g.browsers.join(', ');
 let deviceGroupsCache = [];
 
@@ -9976,7 +10009,7 @@ function renderScheduledMsgsList() {
   for (const listEl of targets) {
     if (!sorted.length) { listEl.innerHTML = '<div class="sched-empty">No scheduled messages yet.</div>'; continue; }
     listEl.innerHTML = sorted.map(it => {
-      const when = new Date(it.sendAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      const when = new Date(it.sendAt).toLocaleString(undefined, clockOpts({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
       return `<div class="sched-row"><div class="sched-row-body"><div class="sched-row-text">${esc(it.text)}</div><div class="sched-row-meta">${esc(it.target && it.target.label || 'Chat')} · ${esc(when)}</div></div><button type="button" class="btn-secondary slim" data-sched-cancel="${esc(it.id)}">Unschedule</button></div>`;
     }).join('');
     listEl.querySelectorAll('[data-sched-cancel]').forEach(btn => {
@@ -10000,7 +10033,7 @@ async function saveScheduledMessage(text, sendAt, targetSnap) {
   const item = { id: 'sch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), text: clean.slice(0, 4000), sendAt, createdAt: Date.now(), target };
   try {
     await persistScheduledMsgs([...scheduledMsgs, item]);
-    const when = new Date(sendAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = new Date(sendAt).toLocaleString(undefined, clockOpts({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
     toast(`Scheduled for ${when}.`);
     renderScheduledMsgsList();
     return true;
@@ -10668,7 +10701,7 @@ async function openAuditLog(server) {
   const log = [...(server.auditLog || [])].reverse();
   await Promise.all([...new Set(log.map(e => e.by))].map(u => getProfile(u)));
   openInfoModal('Audit Log', log.length
-    ? `<ul class="frx-audit-list">${log.map(e => `<li><b>${esc(displayNameOf(profileCache[e.by] || { username: e.by }))}</b> ${esc(e.action)}<time>${esc(new Date(e.at).toLocaleString())}</time></li>`).join('')}</ul>`
+    ? `<ul class="frx-audit-list">${log.map(e => `<li><b>${esc(displayNameOf(profileCache[e.by] || { username: e.by }))}</b> ${esc(e.action)}<time>${esc(new Date(e.at).toLocaleString([], clockOpts()))}</time></li>`).join('')}</ul>`
     : '<div class="empty">Nothing here yet. Kicks, bans, timeouts, nickname and channel changes show up here.</div>');
 }
 function openServerInsights(server) {
@@ -12199,11 +12232,11 @@ function renderEventsCount() {
   $('server-events-count').classList.toggle('live', live);
 }
 function eventWhen(e) {
-  if (eventLive(e)) return `Happening now${e.endAt ? ', until ' + new Date(Number(e.endAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}`;
+  if (eventLive(e)) return `Happening now${e.endAt ? ', until ' + timeStr(Number(e.endAt)) : ''}`;
   const s = new Date(Number(e.startAt)), sameDay = new Date().toDateString() === s.toDateString();
-  return (sameDay ? 'Today at ' + s.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    : s.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))
-    + (e.endAt ? ' to ' + new Date(Number(e.endAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+  return (sameDay ? 'Today at ' + timeStr(s)
+    : s.toLocaleString([], clockOpts({ weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })))
+    + (e.endAt ? ' to ' + timeStr(Number(e.endAt)) : '');
 }
 function openEvents() {
   if (!currentServerData) return;
@@ -20456,6 +20489,7 @@ function freeThemeCardHTML(t) {
   const inUse = (myProfile.theme || 'dark') === t.key && !myProfile.equippedTheme;
   const bg = t.bg ? `linear-gradient(135deg, ${t.bg[0]} 0%, ${t.bg[1]} 55%, ${t.bg[2]} 100%)` : 'linear-gradient(135deg, #ffffff 49%, #1e1f22 51%)';
   return `<div class="shop-item-card is-theme-card" data-free-theme="${esc(t.key)}">
+    ${favHeartHTML([`${FREE_THEME_FAV}:${t.key}`], t.name)}
     <div class="sic-preview"><div class="sic-theme-preview" style="background:${bg};"><div class="sic-theme-overlay"><span class="sic-theme-name">${esc(t.name)}</span><span class="sic-free-tag">Free</span></div></div></div>
     <div class="sic-desc">${esc(t.desc)}</div>
     <button class="sic-btn ${inUse ? 'is-equipped' : 'is-owned'}"${inUse ? ' disabled' : ''}>${inUse ? 'In Use' : 'Use'}</button>
@@ -20479,6 +20513,7 @@ const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'M
 function defaultPingCardHTML() {
   const active = !myProfile || !myProfile.equippedPing;
   return `<div class="shop-item-card is-music-card is-ping-card is-default-ping" data-item="__default__" data-cat="pings">
+    ${favHeartHTML([DEFAULT_PING_FAV], 'Default Ping')}
     <div class="sic-preview"><div class="sic-music-preview sic-ping-preview sic-default-ping-bg has-banner${active ? ' is-playing' : ''}"><span class="smp-title">Default Ping</span></div></div>
     <div class="sic-desc">Frixion's classic notification ping sound. Always free.</div>
     <div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-default-ping="1" aria-label="Test Default Ping">Test</button><button class="sic-btn${active ? ' is-equipped' : ' is-owned'}" data-action="${active ? 'none' : 'default'}"${active ? ' disabled' : ''}>${active ? 'Equipped' : 'Equip'}</button></div>
@@ -20521,7 +20556,7 @@ function shopItemCardHTML(key, item, showKind) {
 
 // The whole description of a Shop item (#152). The card clamps it to a few lines; "More" shows only when it's cut off.
 function openShopDesc(key, id) {
-  const def = SHOP_CATEGORY_DEFS[key], item = def && def.catalog.find(i => i.id === id);
+  const item = shopItemOf(key, id);
   if (!item || !item.desc) return;
   $('shop-desc-title').textContent = item.name || '';
   $('shop-desc-text').textContent = item.desc;
@@ -20555,7 +20590,6 @@ function wireShopCardButtons(wrap) {
     const key = card.dataset.cat;
     const id = card.dataset.item;
     card.querySelectorAll('.sic-replay-seg').forEach(b => { b.onclick = () => replayCutscene(key, id, +b.dataset.seg); });
-    card.querySelectorAll('.sic-fav').forEach(b => { b.onclick = (e) => { e.stopPropagation(); toggleFavorite(key, id); }; });
     card.querySelectorAll('.sic-more').forEach(b => { b.onclick = (e) => { e.stopPropagation(); openShopDesc(key, id); }; });
     card.querySelectorAll('[data-action]').forEach(btn => {
       btn.onclick = () => {
@@ -20574,10 +20608,17 @@ function wireShopCardButtons(wrap) {
 }
 
 // ---------- Favorites, wish lists and buffs (#141, v4.85) ----------
-// The heart on a Shop card adds it to your favorites (users.favorites: 'cat:id', newest first). The Favorites tab shows
-// the ones you have; the ones you don't are your wish list, which shows on your profile, where anyone can buy them for
-// you (the server's giftshop). Those gifts build buffs: the same tables as functions/_lib/frixion-buffs.js (change both).
+// The heart on everything in the Shop adds it to your favorites (users.favorites: 'cat:id', newest first). The Favorites
+// tab shows the ones you have; the ones you don't are your wish list, which shows on your profile, where anyone can buy
+// them for you (the server's giftshop). Those gifts build buffs: the same tables as functions/_lib/frixion-buffs.js
+// (change both). The free themes and the Default Ping aren't in the Shop's lists, so they have keys of their own.
 const FAV_MAX = 200;
+const FREE_THEME_FAV = 'freethemes', DEFAULT_PING_FAV = 'pings:__default__';
+// A Shop item by its kind and id, the Holiday tab's winter items included
+function shopItemOf(cat, id) {
+  const def = SHOP_CATEGORY_DEFS[cat];
+  return (def && def.catalog.find(i => i.id === id)) || winterItemOf(cat, id) || null;
+}
 const BUFF_GIVING = [1000, 10000, 50000, 250000, 1000000];   // Orbs given: 2, 4, 6, 8, 10% off the Shop
 const BUFF_RESPECT = [5000, 50000, 250000];                  // Orbs received: 10, 20, 30% more credit score, less FBI heat
 const BUFF_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
@@ -20618,45 +20659,59 @@ function shopDeliveryAnswer(r, label) {
 // Shop items on their way to you ('cat:id'): they get an "On its way" button instead of a price, and Buy All skips them.
 const shopPendingKeys = () => (window.FxShopPlus && typeof FxShopPlus.pendingKeys === 'function' ? FxShopPlus.pendingKeys() : new Set());
 const favList = () => (myProfile && Array.isArray(myProfile.favorites) ? myProfile.favorites.filter(x => typeof x === 'string') : []);
-const isFav = (cat, id) => favList().includes(`${cat}:${id}`);
-// Profile p's favorites as { cat, id, item, owned }, leaving out anything that isn't in the Shop any more.
+// Profile p's favorites as { cat, id, item, owned }. Something p has always shows. Something they don't is left out once
+// nobody can buy it (it left the Shop, or it's a winter item and the event is over).
 function favEntries(p) {
   const maps = {}, out = [];
   (p && Array.isArray(p.favorites) ? p.favorites : []).forEach(k => {
     if (typeof k !== 'string' || !k.includes(':')) return;
     const cat = k.slice(0, k.indexOf(':')), id = k.slice(k.indexOf(':') + 1), def = SHOP_CATEGORY_DEFS[cat];
+    if (cat === FREE_THEME_FAV) { const t = THEMES.find(x => x.key === id); if (t) out.push({ cat, id, item: t, owned: true }); return; }
+    if (k === DEFAULT_PING_FAV) { out.push({ cat, id, item: { id, name: 'Default Ping' }, owned: true }); return; }
     if (!def || !id) return;
     if (!maps[cat]) maps[cat] = new Map(def.catalog.map(i => [i.id, i]));
-    const item = maps[cat].get(id);
-    if (item && !item.disabled) out.push({ cat, id, item, owned: (p[def.ownedField] || []).includes(id) });
+    const item = maps[cat].get(id) || winterItemOf(cat, id), owned = (p[def.ownedField] || []).includes(id);
+    if (item && (owned || (!item.disabled && (!item.winter || winterShopOpen())))) out.push({ cat, id, item, owned });
   });
   return out;
 }
 const FAV_HEART_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 20.3s-7.4-4.5-9.2-9C1.5 8 3.6 4.6 7 4.6c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.4 0 5.5 3.4 4.2 6.7-1.8 4.5-9.2 9-9.2 9z"/></svg>';
-function shopFavBtnHTML(key, item) {
-  if (!myProfile || !SHOP_CATEGORY_DEFS[key]) return '';
-  const on = isFav(key, item.id);
-  return `<button type="button" class="sic-fav${on ? ' on' : ''}" aria-pressed="${on}" aria-label="Favorite ${esc(item.name)}" title="${on ? 'Take off your favorites' : 'Add to your favorites'}">${FAV_HEART_SVG}</button>`;
+// A heart for one item, or for several at once (a bundle's): keys are 'cat:id', and it's filled when they're all
+// favorites. Every heart in the Shop is made here and clicked through the one listener below, shop-holiday.js's too.
+const favTip = (on, n) => (n > 1 ? (on ? `Take all ${n} off your favorites` : `Add all ${n} to your favorites`) : on ? 'Take off your favorites' : 'Add to your favorites');
+function favHeartHTML(keys, name) {
+  if (!myProfile || !keys.length) return '';
+  const mine = favList(), on = keys.every(k => mine.includes(k));
+  return `<button type="button" class="sic-fav${on ? ' on' : ''}" data-fav="${esc(keys.join(' '))}" aria-pressed="${on}" aria-label="Favorite ${esc(name)}" title="${favTip(on, keys.length)}">${FAV_HEART_SVG}</button>`;
 }
-function syncFavHearts(cat, id, on) {
-  document.querySelectorAll(`.shop-item-card[data-cat="${cat}"][data-item="${CSS.escape(id)}"] .sic-fav`).forEach(b => {
-    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
-    b.title = on ? 'Take off your favorites' : 'Add to your favorites';
+const shopFavBtnHTML = (key, item) => (SHOP_CATEGORY_DEFS[key] ? favHeartHTML([`${key}:${item.id}`], item.name) : '');
+function syncFavHearts() {
+  const mine = new Set(favList());
+  document.querySelectorAll('.sic-fav[data-fav]').forEach(b => {
+    const keys = b.dataset.fav.split(' '), on = keys.every(k => mine.has(k));
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = favTip(on, keys.length);
   });
 }
-async function toggleFavorite(cat, id) {
+$('shop-view').addEventListener('click', e => {
+  const b = e.target.closest('.sic-fav[data-fav]');
+  if (b) toggleFavorites(b.dataset.fav.split(' '));
+});
+async function toggleFavorites(keys) {
   if (!myProfile || !myUid) return;
-  const k = `${cat}:${id}`, cur = favList(), on = !cur.includes(k);
-  if (on && cur.length >= FAV_MAX) { toast(`You can have up to ${FAV_MAX} favorites. Take one off first.`, 'error'); return; }
-  const next = on ? [k, ...cur] : cur.filter(x => x !== k);
+  const cur = favList(), add = keys.filter(k => !cur.includes(k)), on = add.length > 0;
+  if (on && favEntries(myProfile).length + add.length > FAV_MAX) {   // (things that left the Shop don't count)
+    toast(`You can have up to ${FAV_MAX} favorites. Take ${add.length > 1 ? 'some' : 'one'} off first.`, 'error');
+    return;
+  }
+  const next = on ? [...add, ...cur].slice(0, FAV_MAX * 2) : cur.filter(x => !keys.includes(x));
   myProfile.favorites = next;   // (shows at once, and goes back if it doesn't save)
-  syncFavHearts(cat, id, on);
+  syncFavHearts();
   if (shopActiveTab === 'favorites') renderShopFavorites();
   try {
     await db.collection('users').doc(myUid).update({ favorites: next });
     if (on) eggFindOnce('heartfelt');
   } catch (e) {
-    myProfile.favorites = cur; syncFavHearts(cat, id, !on);
+    myProfile.favorites = cur; syncFavHearts();
     if (shopActiveTab === 'favorites') renderShopFavorites();
     toast('Could not save that.', 'error');
   }
@@ -20667,9 +20722,10 @@ function renderShopFavorites() {
   if (!wrap || !myProfile) return;
   const q = ($('shop-search').value || '').trim().toLowerCase();
   const all = favEntries(myProfile), hits = all.filter(e => !q || String(e.item.name || '').toLowerCase().includes(q));
+  const card = e => (e.cat === FREE_THEME_FAV ? freeThemeCardHTML(e.item) : e.id === '__default__' ? defaultPingCardHTML() : shopItemCardHTML(e.cat, e.item, true));
   const grids = list => Object.keys(SHOP_CATEGORY_DEFS).map(cat => {
-    const mine = list.filter(e => e.cat === cat);
-    return mine.length ? `<div class="${shopGridClass(cat)}">${mine.map(e => shopItemCardHTML(cat, e.item, true)).join('')}</div>` : '';
+    const mine = list.filter(e => (e.cat === FREE_THEME_FAV ? 'themes' : e.cat) === cat);
+    return mine.length ? `<div class="${shopGridClass(cat)}">${mine.map(card).join('')}</div>` : '';
   }).join('');
   const have = hits.filter(e => e.owned), want = hits.filter(e => !e.owned);
   if (!all.length) {
@@ -20677,28 +20733,48 @@ function renderShopFavorites() {
     return;
   }
   if (!hits.length) { wrap.innerHTML = '<div class="shop-empty-state"><b>Nothing matches</b><span>Try clearing your search.</span></div>'; return; }
-  wrap.innerHTML = `<div class="shop-section-label">Favorites (${have.length})</div>${have.length ? grids(have) : '<div class="shop-note">Nothing you have yet. When someone gets you something off your wish list, it shows up here.</div>'}`
+  const quick = document.body.classList.contains('is-mobile') || qoList().some(x => x.t === 'shopfav') ? '' : '<button type="button" class="shop-sec-more-link" id="fav-quick-open">Make this a Quick Open</button>';
+  wrap.innerHTML = `<div class="shop-section-label">Favorites (${have.length})${quick}</div>${have.length ? grids(have) : '<div class="shop-note">Nothing you have yet. When someone gets you something off your wish list, it shows up here.</div>'}`
     + `<div class="shop-section-label">Wish List (${want.length})</div><div class="shop-note">Your wish list shows on your profile, and anyone can buy these for you.</div>${grids(want)}`;
   wireShopCardButtons(wrap);
+  wireFreeThemeButtons(wrap);
+  if ($('fav-quick-open')) $('fav-quick-open').onclick = () => openQuickOpenFor('shopfav');
 }
-// The Wish List on a profile: what they favorited and don't have. Anyone else can buy those for them.
-let profileWishOpen = '';
+// What's on its way to profile p ('cat:id'), so nobody buys it for them twice.
+function comingTo(p) {
+  const out = new Set();
+  (p && Array.isArray(p.deliveries) ? p.deliveries : []).forEach(d => {
+    if (!d || typeof d !== 'object') return;
+    if (d.grant && typeof d.grant === 'object') Object.keys(d.grant).forEach(c => { if (Array.isArray(d.grant[c])) d.grant[c].forEach(i => out.add(`${c}:${i}`)); });
+    else out.add(`${d.cat}:${d.item}`);
+  });
+  return out;
+}
+// The Wish List on a profile: what they favorited and don't have. Anyone else can buy those for them. (Your own always
+// has the section, so you can see where it goes.)
+let profileWishOpen = '', profileWishArgs = null;
+const redrawProfileWish = () => { if (profileWishArgs && !$('profile-modal').classList.contains('hidden')) renderProfileWishList(...profileWishArgs); };
+// (the copies of someone's profile this page has: a gift changes them at once)
+const wishCopies = username => [...new Set([profileCache[username], profileWishArgs && profileWishArgs[1] === username ? profileWishArgs[0] : null])].filter(Boolean);
 function renderProfileWishList(p, username, isSelf, isBot) {
   const box = $('profile-wishlist'), label = $('profile-wishlist-label');
   if (!box || !label) return;
-  const want = isBot || !p ? [] : favEntries(p).filter(e => !e.owned);
-  box.classList.toggle('hidden', !want.length); label.classList.toggle('hidden', !want.length);
-  if (!want.length) { box.innerHTML = ''; return; }
+  profileWishArgs = [p, username, isSelf, isBot];
+  if (p && !isBot && Array.isArray(p.favorites) && p.favorites.length) ensureCatalogsLoaded();   // (staff-made items on it)
+  const want = isBot || !p ? [] : favEntries(p).filter(e => !e.owned), show = want.length > 0 || (isSelf && !isBot);
+  box.classList.toggle('hidden', !show); label.classList.toggle('hidden', !show);
+  if (!want.length) { box.innerHTML = show ? '<div class="pw-none">Nothing yet. Press the heart on something in the Shop you don\'t have, and people can buy it for you here.</div>' : ''; return; }
+  const coming = comingTo(p), price = e => `${orbIconSVG(12)}<span>${fmtOrbs(shopPriceOf(e.item))}</span>`;
   const shown = profileWishOpen === username ? want : want.slice(0, 6);
   box.innerHTML = shown.map(e => `<div class="pw-row" data-cat="${e.cat}" data-id="${esc(e.id)}"><span class="pw-kind">${esc(SHOP_KIND_LABELS[e.cat] || '')}</span><span class="pw-name"${shopTitleFontAttr(e.item)}>${esc(e.item.name)}</span>`
-    + (isSelf ? `<span class="pw-price">${orbIconSVG(12)}${fmtOrbs(Number(e.item.price) || 0)}</span>` : `<button type="button" class="pw-buy" title="Buy it for them">${orbIconSVG(12)}<span>${fmtOrbs(shopPriceOf(e.item))}</span></button>`) + '</div>').join('')
+    + (coming.has(`${e.cat}:${e.id}`) ? '<span class="pw-price">On its way</span>' : isSelf ? `<span class="pw-price">${price(e)}</span>` : `<button type="button" class="pw-buy" title="Buy it for them">${price(e)}</button>`) + '</div>').join('')
     + (want.length > shown.length ? `<button type="button" class="pw-more">Show all ${want.length}</button>` : '');
   box.querySelectorAll('.pw-buy').forEach(b => { const row = b.closest('.pw-row'); b.onclick = () => giftWishItem(username, row.dataset.cat, row.dataset.id); });
   const more = box.querySelector('.pw-more');
   if (more) more.onclick = () => { profileWishOpen = username; renderProfileWishList(p, username, isSelf, isBot); };
 }
 async function giftWishItem(username, cat, id) {
-  const def = SHOP_CATEGORY_DEFS[cat], item = def && def.catalog.find(i => i.id === id);
+  const def = SHOP_CATEGORY_DEFS[cat], item = def && shopItemOf(cat, id);
   if (!item || shopBuying || !myProfile) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   const who = displayNameOf(profileCache[username] || { username }), price = shopPriceOf(item);
@@ -20713,42 +20789,77 @@ async function giftWishItem(username, cat, id) {
           ? await bankWithPayment(`Buy ${item.name} for ${who}`, price, pay => orbsCall('giftshop', { to: username, cat, id, ...pay }))
           : await orbsCall('giftshop', { to: username, cat, id });
         // (#128: by delivery, it's theirs, and the buff yours, once it gets there; the server does both then)
-        if (shopDeliveryAnswer({ ...r, to: username }, item.name)) { eggFindOnce('wishgranted'); return; }
+        if (shopDeliveryAnswer({ ...r, to: username }, item.name)) {
+          wishCopies(username).forEach(x => { x.deliveries = [...(Array.isArray(x.deliveries) ? x.deliveries : []), ...r.deliveries]; });
+          redrawProfileWish();
+          eggFindOnce('wishgranted');
+          return;
+        }
         if (r && r.orbs != null) myProfile.orbs = r.orbs;
-        const p = profileCache[username];
-        if (p) p[def.ownedField] = [...new Set([...(p[def.ownedField] || []), id])];
-        const before = myBuffs().giving, b = myProfile.buffs && typeof myProfile.buffs === 'object' ? myProfile.buffs : {};
+        wishCopies(username).forEach(x => { x[def.ownedField] = [...new Set([...(x[def.ownedField] || []), id])]; });
+        const b = myProfile.buffs && typeof myProfile.buffs === 'object' ? myProfile.buffs : {};
         myProfile.buffs = { ...b, given: buffNum(b.given) + (Number(item.price) || 0), gifts: buffNum(b.gifts) + 1 };
-        const after = myBuffs().giving;
         toast(`You bought ${item.name} for ${who}!` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
-        if (after > before) toast(`New buff: The Blessing of Giving ${BUFF_ROMAN[after]}. Everything in the Shop is ${after * 2}% off for you.`);
         eggFindOnce('wishgranted');
         syncBuffsButton();
-        if (p && !$('profile-modal').classList.contains('hidden')) renderProfileWishList(p, username, false, false);
+        redrawProfileWish();
         refreshOpenShopPanes();
       } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy that.', 'error'); }
       finally { shopBuying = false; }
     },
   });
 }
-// Someone bought you something off your wish list (shopGiftIn, which the server writes): said once per device.
+// Someone bought you things off your wish list (shopGiftIn, which the server writes: the newest gift, and the ones just
+// before it in more): said once per device.
 function shopGiftNotice() {
   const n = myProfile && myProfile.shopGiftIn;
   if (!n || typeof n !== 'object' || typeof n.from !== 'string' || !(Number(n.at) > 0)) return;
-  const key = 'frixion_wish_seen_' + myUid;
+  const me = myUid, key = 'frixion_wish_seen_' + me;
   let seen = 0; try { seen = Number(localStorage.getItem(key)) || 0; } catch (e) {}
   if (Number(n.at) <= seen) return;
   try { localStorage.setItem(key, String(n.at)); } catch (e) {}
-  if (Date.now() - Number(n.at) > 3 * 86400000) return;
-  const def = SHOP_CATEGORY_DEFS[n.cat], item = def && def.catalog.find(i => i.id === n.id);
-  toast(`${displayNameOf(profileCache[n.from] || { username: n.from })} got you ${item ? item.name : 'something'} off your wish list!`);
+  const fresh = [n, ...(Array.isArray(n.more) ? n.more : [])].filter(g => g && typeof g.from === 'string' && Number(g.at) > seen && Date.now() - Number(g.at) <= 3 * 86400000);
+  if (!fresh.length) return;
+  ensureCatalogsLoaded();
+  let tries = 0;
+  const say = () => {
+    if (myUid !== me) return;
+    const got = fresh.map(g => ({ cat: g.cat, item: shopItemOf(g.cat, g.id), from: displayNameOf(profileCache[g.from] || { username: g.from }) }));
+    if (got.some(g => g.cat && !g.item) && tries++ < 12) { setTimeout(say, 500); return; }   // (a staff-made item's name comes with its list)
+    const name = g => (g.item ? g.item.name : 'something');
+    if (got.length === 1) toast(`${got[0].from} got you ${name(got[0])} off your wish list!`);
+    else toast(`You got ${got.length} things off your wish list: ${got.slice(0, 4).map(g => `${name(g)} from ${g.from}`).join(', ')}${got.length > 4 ? ` and ${got.length - 4} more` : ''}.`);
+  };
+  say();
   refreshOpenShopPanes();
 }
-// The Buffs button in the bottom left corner, and its window: the buffs you have, and every buff there is.
+// The Buffs button in the bottom left corner, and its window: the buffs you have, and every buff there is. Besides the
+// two from wish lists there's the Factory's discount (Shop > Delivery) and, once someone has found the Black Market,
+// what's cutting their FBI heat (hacker.js; the numbers are functions/_lib/frixion-fbi.js's).
+const FACTORY_FULL_ORBS = 100000;
+function activeBuffs() {
+  const b = myBuffs(), out = [], factory = window.FxShopPlus && typeof FxShopPlus.factoryPct === 'function' ? Math.round(FxShopPlus.factoryPct() * 1000) / 10 : 0;
+  if (b.giving) out.push([`The Blessing of Giving ${BUFF_ROMAN[b.giving]}`, `${b.discount}% off every Shop item`]);
+  if (b.respect) out.push([`Respected Status ${BUFF_ROMAN[b.respect]}`, `${b.respectPct}% more credit score for paying back loans, and ${b.respectPct}% less FBI heat`]);
+  if (factory > 0) out.push(['Factory Discount', `${factory}% off every Shop item`]);
+  if (window.hackDiscoveredBlackMarket && typeof window.hackHeatRows === 'function') window.hackHeatRows().forEach(m => out.push([m.name, m.pct > 0 ? `${m.pct}% less FBI heat. ${m.note}` : m.note, m.id]));
+  return out;
+}
+// Says so when a wish list buff went up since this device last looked.
+function buffNews(b) {
+  if (!myProfile || !myUid || OVERLAY_WINDOW) return;
+  const key = 'frixion_buffs_seen_' + myUid, now = `${b.giving}.${b.respect}`;
+  let was = null; try { was = localStorage.getItem(key); if (was !== now) localStorage.setItem(key, now); } catch (e) {}
+  if (!was || was === now) return;
+  const [giving, respect] = was.split('.').map(Number);
+  if (b.giving > giving) toast(`New buff: The Blessing of Giving ${BUFF_ROMAN[b.giving]}. Every Shop item is ${b.discount}% off for you.`);
+  if (b.respect > respect) toast(`New buff: Respected Status ${BUFF_ROMAN[b.respect]}. You get ${b.respectPct}% more credit score and ${b.respectPct}% less FBI heat.`);
+}
 function syncBuffsButton() {
   const btn = $('rail-buffs'), count = $('rail-buffs-count');
   if (!btn || !count) return;
-  const b = myBuffs(), n = (b.giving ? 1 : 0) + (b.respect ? 1 : 0);
+  const n = activeBuffs().length;
+  buffNews(myBuffs());
   count.textContent = String(n); count.classList.toggle('hidden', !n);
   btn.classList.toggle('has-buffs', n > 0);
   btn.title = n ? `Buffs (${n} active)` : 'Buffs';
@@ -20757,9 +20868,11 @@ function syncBuffsButton() {
 function renderBuffs() {
   const box = $('buffs-body');
   if (!box) return;
-  const b = myBuffs(), active = [];
-  if (b.giving) active.push([`The Blessing of Giving ${BUFF_ROMAN[b.giving]}`, `${b.discount}% off everything in the Shop`]);
-  if (b.respect) active.push([`Respected Status ${BUFF_ROMAN[b.respect]}`, `${b.respectPct}% more credit score for paying back loans, and ${b.respectPct}% less FBI heat`]);
+  const b = myBuffs(), active = activeBuffs(), donated = buffNum(myProfile && myProfile.delivery && myProfile.delivery.donated);
+  // one that isn't in tiers: its rows are [have it, what it does, what it takes]
+  const plain = (name, right, how, pct, rows) => `<div class="bf-buff"><div class="bf-buff-head"><b>${name}</b><span>${right}</span></div><div class="bf-how">${how}</div>${pct == null ? '' : `<div class="bf-bar"><i style="width:${pct}%"></i></div>`}`
+    + rows.map(([on, what, need]) => `<div class="bf-tier is-plain${on ? ' on' : ''}"><span class="bf-tier-what">${what}</span><span class="bf-tier-need">${need}</span></div>`).join('') + '</div>';
+  const heat = id => active.some(a => a[2] === id);
   const ladder = (name, list, have, tier, what, unit, how) => {
     const next = list[tier], pct = next ? Math.min(100, Math.floor(have / next * 100)) : 100;
     return `<div class="bf-buff"><div class="bf-buff-head"><b>${name}</b><span>${next ? `${have.toLocaleString()} / ${next.toLocaleString()} Orbs ${unit}` : 'All tiers unlocked'}</span></div>`
@@ -20769,13 +20882,21 @@ function renderBuffs() {
   box.innerHTML = `<div class="bf-label">Active</div>`
     + (active.length ? `<div class="bf-active">${active.map(([n, w]) => `<div class="bf-pill"><b>${esc(n)}</b><span>${esc(w)}</span></div>`).join('')}</div>` : '<div class="bf-none">No buffs yet.</div>')
     + '<div class="bf-label">All Buffs</div>'
-    + ladder('The Blessing of Giving', BUFF_GIVING, b.given, b.giving, t => `${t * 2}% off everything in the Shop`, 'given', 'Buy things off other people\'s wish lists. Each one counts its full Shop price.')
-    + ladder('Respected Status', BUFF_RESPECT, b.got, b.respect, t => `${t * 10}% more credit score, ${t * 10}% less FBI heat`, 'received', 'Get things bought for you off your wish list.');
+    + ladder('The Blessing of Giving', BUFF_GIVING, b.given, b.giving, t => `${t * 2}% off every Shop item`, 'given', 'Buy things off other people\'s wish lists. Each one counts its full Shop price once it gets to them.')
+    + ladder('Respected Status', BUFF_RESPECT, b.got, b.respect, t => `${t * 10}% more credit score, ${t * 10}% less FBI heat`, 'received', 'Get things bought for you off your wish list.')
+    + plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop > Delivery. It lasts for good.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
+      [[donated > 0, '1% off every Shop item for every 10,000 Orbs, up to 10%', `${FACTORY_FULL_ORBS.toLocaleString()} Orbs`]])
+    + (!window.hackDiscoveredBlackMarket ? '' : plain('Less FBI Heat', 'Black Market', 'These stack with each other and with Respected Status.', null, [
+      [heat('wantedRemoval'), '<b>Wanted Removal</b>: 5% less heat for 60 seconds each time, up to 25%', '50,000 Orbs'],
+      [heat('disguise'), '<b>New display name</b>: 10% less heat until you\'re back to 0 stars', 'Change it while wanted'],
+      [heat('identityErase'), '<b>Identity Erasing</b>: laundering always gets the lowest heat', '1,000,000 Orbs'],
+    ]));
 }
+document.addEventListener('fx-hack-summary', () => syncBuffsButton());
 (() => {
   const btn = $('rail-buffs');
   if (!btn) return;
-  const open = () => { renderBuffs(); openModal('buffs-modal'); };
+  const open = () => { syncBuffsButton(); renderBuffs(); openModal('buffs-modal'); };
   btn.onclick = open;
   btn.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
 })();
@@ -21072,6 +21193,8 @@ function shopCatalogCounts(mode = 'all') {
   return { total, counts };
 }
 function syncShopSectionBar() {
+  // (Favorites, Bundles, Delivery and the Holiday tab show the same thing either way, so the switch isn't there)
+  $('shop-section-bar').classList.toggle('hidden', shopActiveTab !== 'featured' && !SHOP_CATEGORY_DEFS[shopActiveTab]);
   const classicCounts = shopCatalogCounts('classic');
   const rushCounts = shopCatalogCounts('rush');
   if ($('shop-sec-classic-cnt')) $('shop-sec-classic-cnt').textContent = classicCounts.total.toLocaleString();
@@ -21556,6 +21679,7 @@ async function buyAllShopItems(key, ids) {
 }
 
 function refreshOpenShopPanes(changedCat) {
+  redrawProfileWish();
   if ($('shop-view').classList.contains('hidden')) return;
   $('shop-orb-amt').textContent = orbsLabel(myProfile);
   syncShopSectionBar();
@@ -21575,7 +21699,7 @@ function refreshOpenShopPanes(changedCat) {
 let shopBuying = false;
 async function buyShopItem(key, id) {
   const def = SHOP_CATEGORY_DEFS[key];
-  const item = def && def.catalog.find(i => i.id === id);
+  const item = def && shopItemOf(key, id);
   if (!item || shopBuying) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   if (item.disabled) { toast('That item is not available right now.', 'error'); return; }
@@ -21587,9 +21711,9 @@ async function buyShopItem(key, id) {
     const cuts = itemCutscenes(item);
     const showCut = cuts.length && !epilepsyMode();   // Epilepsy mode: not played automatically (it can be replayed from the Shop)
     // The server (functions/api/admin/buy) charges the selected card or Auto-Pay card and adds it to owned* without auto-equipping.
-    const r = typeof bankWithPayment === 'function'
-      ? await bankWithPayment(`Buy ${item.name}`, shopPriceOf(item), pay => orbsCall('buy', { cat: key, id, ...pay }))
-      : await orbsCall('buy', { cat: key, id });
+    // (A winter item, from the Favorites tab, is sold by the holiday route.)
+    const send = pay => (item.winter ? orbsCall('holiday', { action: 'buy_winter', id, ...pay }) : orbsCall('buy', { cat: key, id, ...pay }));
+    const r = typeof bankWithPayment === 'function' ? await bankWithPayment(`Buy ${item.name}`, shopPriceOf(item), send) : await send({});
     if (shopDeliveryAnswer(r, item.name)) return;   // (#128: by delivery; its cutscene can be replayed once it's here)
     if (showCut) cutsceneActive = true;
     // The server adds it to owned*, and this page only hears about it when the profile next comes in, so the Shop
@@ -21960,6 +22084,7 @@ function bundleCardHTML(b, find) {
       <button type="button" class="sic-btn" data-bundle-act="buy">${q.owned || q.coming ? 'Buy the rest' : 'Buy Bundle'}</button>`;
   }
   return `<div class="bundle-card" data-bundle="${esc(b.id)}">
+    ${favHeartHTML(b.items.filter(k => find(...bundleItemKey(k))), `everything in the ${b.name}`)}
     <div class="bnd-head"><span class="bnd-kind">${bundleKind(b)} · ${n} items</span><div class="bnd-name">${esc(b.name)}</div>${b.desc ? `<div class="bnd-desc">${esc(b.desc)}</div>` : ''}</div>
     <div class="bnd-tiles">${tiles}</div>
     <div class="bnd-foot">${foot}</div>
@@ -25639,7 +25764,7 @@ async function sendEarn() {
 // The day the limit counts is UTC, so it starts over at a different hour wherever you are.
 function earnResetText() {
   const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return timeStr(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1));
 }
 function earnCapText() { return `You've reached today's limit of ${fmtOrbs(earnCap())} Orbs from games. It starts over at ${earnResetText()}.`; }
 function earnCapped() {
@@ -31043,6 +31168,14 @@ function renderQuickOpen() {
   if (kind.options.length !== kinds.length) kind.innerHTML = kinds.map(q => `<option value="${q.k}">${esc(q.k === 'panel' ? (isOwner ? ownerPanelName() : 'Admin Panel') : q.label)}</option>`).join('');
   qoFillTargets();
 }
+// Settings > Quick Open with one kind already picked (the Shop's Favorites tab)
+function openQuickOpenFor(kind) {
+  openSettings();
+  const tab = document.querySelector('#settings-nav .nav-item[data-pane="pane-quickopen"]');
+  if (tab) tab.click();
+  $('qo-kind').value = kind;
+  qoFillTargets();
+}
 function qoFillTargets() {
   const k = $('qo-kind').value, def = QO_KINDS.find(q => q.k === k), sel = $('qo-target');
   sel.classList.toggle('hidden', !(def && def.pick));
@@ -33142,7 +33275,7 @@ function renderBookmarksModal() {
   }
   list.innerHTML = filtered.map(b => {
     const bodyText = b.text || b.preview || '';
-    const when = b.savedAt ? new Date(b.savedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    const when = b.savedAt ? new Date(b.savedAt).toLocaleString(undefined, clockOpts({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : '';
     const atts = Array.isArray(b.attachments) ? b.attachments : [];
     const attHTML = atts.length ? `<div class="msg-fwd-atts">${atts.map(a => {
       const raw = ovSafeUrl(a.url);

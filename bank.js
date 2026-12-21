@@ -45,7 +45,7 @@ function fmtWhen(ms) {
   const d = new Date(Number(ms) || 0);
   const opts = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
   if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
-  return d.toLocaleString([], opts);
+  return d.toLocaleString([], clockOpts(opts));
 }
 function frozenText(c, now = Date.now()) {
   if (!isCardFrozen(c, now)) return '';
@@ -1153,7 +1153,7 @@ function renderBankPaymentsTab(wrap) {
         <div class="bh-title">${e(h.title)}</div>
         <div class="bh-right">
           ${h.amount ? `<span class="bh-amt ${h.amount > 0 ? 'pos' : 'neg'}">${h.amount > 0 ? '+' : ''}${fmt(h.amount)}</span>` : '<span class="bh-amt neg">DECLINED</span>'}
-          <span class="bh-time">${new Date(h.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+          <span class="bh-time">${timeStr(h.at)}</span>
         </div>
       </div>`).join('')
     : '<div class="bank-empty">No recent bank activity yet.</div>';

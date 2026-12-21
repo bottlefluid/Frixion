@@ -104,7 +104,7 @@ function fmtWhen(ms) {
   const d = new Date(Number(ms) || 0);
   const opts = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
   if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
-  return d.toLocaleString([], opts);
+  return d.toLocaleString([], clockOpts(opts));
 }
 const cssKey = k => (window.CSS && typeof CSS.escape === 'function' ? CSS.escape(k) : String(k).replace(/["\\\]]/g, '\\$&'));
 

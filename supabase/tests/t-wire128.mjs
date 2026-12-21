@@ -125,6 +125,25 @@ check('staff can', x.ok && x.skip === true && x.canSkip === true, x);
 x = await call('buy', { token: T.Sam, cat: 'themes', id: 'midnight_test' });
 check('...and then their buys are instant', x.ok && !x.deliveries && ((await doc('users/Sam')).ownedThemes || []).includes('midnight_test'), x);
 
+// ---------------------------------------------------------------- 6b
+section('6b. Limited Holiday items on a wish list');
+{
+  const { holidayEventOn, winterItemById } = await import('../../holiday-data.js');
+  const on = holidayEventOn(Date.now()), it = winterItemById('wtr_np_frost');
+  await upd('users/Sam', { orbs: 100000 });
+  await upd('users/Zoe', { favorites: ['nameplates:wtr_np_frost', 'freethemes:dark', 'pings:__default__'] });
+  x = await call('giftshop', { token: T.Sam, to: 'Zoe', cat: 'nameplates', id: 'wtr_np_frost' });
+  const zoe = await doc('users/Zoe'), sam = await doc('users/Sam');
+  check('one can be bought for someone while the event is on, at its own price (and not after)',
+    on ? x.ok && x.price === it.price && (zoe.ownedNameplates || []).includes('wtr_np_frost') && zoe.shopGiftIn.id === 'wtr_np_frost' && sam.buffs.given === it.price
+      : x.status === 404 && !(zoe.ownedNameplates || []).includes('wtr_np_frost'), x);
+  await upd('users/Zoe', { favorites: ['nameplates:wtr_np_made_up', 'themes:wtr_np_tinsel', 'freethemes:dark', 'pings:__default__'] });
+  const bad = [];
+  for (const [cat, id] of [['nameplates', 'wtr_np_made_up'], ['themes', 'wtr_np_tinsel'], ['freethemes', 'dark'], ['pings', '__default__']]) bad.push((await call('giftshop', { token: T.Sam, to: 'Zoe', cat, id })).status);
+  check('...made-up ones, one under the wrong kind, a free theme and the Default Ping can\'t be', bad.every(s => s === 404), bad);
+  await upd('users/Zoe', { favorites: [] });
+}
+
 // ---------------------------------------------------------------- 7
 section('7. Gifts come by delivery, and card numbers stay off profiles');
 await upd('users/Bob', { favorites: ['themes:noon_test'] });   // (gifts are for things on someone's wish list)

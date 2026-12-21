@@ -65,9 +65,9 @@ import { chessRoute, chessAccountGone } from '../../_lib/frixion-chess.js';
 // #128: Shop deliveries and the Transactions Freezer, the holiday tab, and the FBI's card freezes
 import {
   deliveryRoute, applyFactory, isInstant, deliveryMsFor, makeDeliveryEntries, deliveryPaidFrom, deliveryAppendWrite,
-  deliveryIndexWrites, deliveryShown, deliveryPending, pendingIdsByField, splitAmount,
+  deliveryIndexWrites, deliveryShown, deliveryPending, pendingIdsByField, splitAmount, giftNotice,
 } from '../../_lib/frixion-delivery.js';
-import { holidayRoute } from '../../_lib/frixion-holiday.js';
+import { holidayRoute, livePrice } from '../../_lib/frixion-holiday.js';
 import { cardFrozen } from '../../_lib/frixion-fbi.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
 import { DRAW, fairStream, hiloCard, sha256Hex as fairHash, hex as hexOf, stream, SLOT_SYMS } from '../../../casino-fair.js';
@@ -1067,7 +1067,8 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
     if (!(Array.isArray(t.favorites) && t.favorites.includes(`${cat}:${id}`))) fail(409, 'That isn\'t on their wish list any more.');
     if ((Array.isArray(t[owned]) ? t[owned] : []).includes(id)) fail(409, 'They already have it.');
     if (deliveryPending(t, cat, id, SHOP)) fail(409, 'That\'s already on its way to them.');
-    const base = priceOf(cat, id, builtin, custom);
+    // (the Holiday tab's limited items have their own prices, and only while the event is on)
+    const base = id.startsWith('wtr_') ? livePrice({ cat, id }, builtin) : priceOf(cat, id, builtin, custom);
     if (base == null) fail(404, 'That item isn\'t for sale right now.');
     const price = applyFactory(discounted(base, shopDiscountPct(u)), u);   // (the buyer's discounts)
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Wish List Gift', applyFee: true });
@@ -1095,7 +1096,7 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
         currentDocument: { updateTime: prof.updateTime },
       },
       {
-        update: { name: docName(env, `users/${to}`), fields: { shopGiftIn: encAny({ at: Date.now(), from: me.name, cat, id }) } },
+        update: { name: docName(env, `users/${to}`), fields: { shopGiftIn: encAny(giftNotice(t.shopGiftIn, [{ from: me.name, cat, id }], Date.now())) } },
         updateMask: { fieldPaths: ['shopGiftIn'] },
         updateTransforms: [
           { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },

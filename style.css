@@ -8229,10 +8229,18 @@ body.theme-light .appicon-opt:hover { border-color: rgba(0,0,0,.22); }
 .sic-fav { position: absolute; top: 8px; right: 8px; z-index: 4; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   background: rgba(0,0,0,.45); color: #fff; opacity: .7; transition: opacity .15s ease, transform .15s ease, color .15s ease; }
 .sic-fav svg path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
-.shop-item-card:hover .sic-fav, .sic-fav:focus-visible { opacity: 1; }
+.shop-item-card:hover .sic-fav, .bundle-card:hover .sic-fav, .sic-fav:focus-visible { opacity: 1; }
 .sic-fav:hover { transform: scale(1.1); }
 .sic-fav.on { opacity: 1; color: #f23f43; }
 .sic-fav.on svg path { fill: currentColor; }
+/* (the Light theme's cards are nearly white, so the heart sits on a light circle there) */
+body.theme-light .sic-fav { background: rgba(255,255,255,.94); color: #4e5058; opacity: 1; box-shadow: 0 1px 3px rgba(0,0,0,.28); }
+body.theme-light .sic-fav.on { color: #da373c; }
+/* a bundle's heart is for everything in it; the ones in the Holiday tab's deals sit at the end of each row */
+.bundle-card { position: relative; }
+.bundle-card .bnd-head { padding-right: 36px; }
+.hol-deal .hol-item .sic-fav { position: static; flex-shrink: 0; width: 24px; height: 24px; background: none; box-shadow: none; }
+.hol-deal .hol-item .sic-fav:not(.on) { color: var(--text-muted); }
 /* the Wish List on profiles */
 .profile-wishlist { display: flex; flex-direction: column; gap: 4px; }
 .pw-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 6px; background: var(--bg-secondary); }
@@ -8242,17 +8250,21 @@ body.theme-light .appicon-opt:hover { border-color: rgba(0,0,0,.22); }
 .pw-price { color: var(--text-muted); }
 .pw-buy { padding: 4px 10px; border-radius: 4px; background: var(--accent); color: #fff; }
 .pw-buy:hover { background: var(--accent-hover); }
+.pw-none { font-size: 13px; color: var(--text-muted); }
 .pw-more { align-self: flex-start; margin-top: 2px; font-size: 13px; color: var(--text-link); }
 .pw-more:hover { text-decoration: underline; }
 /* the Buffs button, at the bottom of the server column (bottom left corner), and its window */
-.rail-bottom { margin-top: auto; margin-bottom: -10px; position: sticky; bottom: -10px; padding-top: 8px; background: var(--bg-deepest); display: flex; flex-direction: column; align-items: center; }
+/* (it reaches the very bottom of the rail, so nothing scrolling behind it peeks out underneath) */
+.rail-bottom { margin-top: auto; margin-bottom: -12px; position: sticky; bottom: -12px; padding: 8px 0 2px; background: var(--bg-deepest); display: flex; flex-direction: column; align-items: center; }
+/* (Shop themes make the panels see-through: the theme goes under this strip, so servers scrolling behind don't show) */
+body.shop-theme-active .rail-bottom { background: linear-gradient(var(--bg-deepest), var(--bg-deepest)), var(--shop-theme-bg) fixed; }
 .rail-item.rail-buffs { color: var(--text-muted); cursor: pointer; }
 .rail-item.rail-buffs.has-buffs { color: var(--accent); }
 .rail-item.rail-buffs:hover, .rail-item.rail-buffs:focus-visible { color: #fff; background: var(--accent); }
 .rail-buffs-count { position: absolute; right: -2px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff;
   font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; border: 3px solid var(--bg-deepest); box-sizing: content-box; }
 .rail-item.rail-buffs:hover .rail-buffs-count { background: #fff; color: var(--accent); }
-body.is-mobile .rail-bottom { position: static; margin: 0; padding-top: 0; background: none; }
+body.is-mobile .rail-bottom { position: static; margin: auto 0 0; padding: 0; background: none; }
 .buffs-modal-box { width: min(520px, calc(100vw - 32px)); }
 #buffs-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 10px; max-height: 64vh; overflow-y: auto; }
 .bf-label { margin-top: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
@@ -8271,6 +8283,10 @@ body.is-mobile .rail-bottom { position: static; margin: 0; padding-top: 0; backg
 .bf-tier.on b { color: var(--accent); }
 .bf-tier.on .bf-tier-what { color: var(--text-normal); }
 .bf-tier-need { font-variant-numeric: tabular-nums; }
+.bf-tier.is-plain { grid-template-columns: 1fr auto; }
+.bf-how + .bf-tier { margin-top: 8px; }
+.bf-tier.is-plain b { color: inherit; }
+.bf-tier.is-plain .bf-tier-need { text-align: right; }
 
 /* ===== v4.87 ===== */
 /* small-fixes: Quick Open list scrolls (#143), trade picking and card buttons (#144 to #146) */

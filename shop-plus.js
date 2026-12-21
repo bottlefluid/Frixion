@@ -65,6 +65,7 @@ const st = {
   notDueN: 0,           // claims that came back with nothing (clocks off): they wait longer each time too
   arrived: [],          // what arrived while this page was open: [{ cat, item, name, count, from, at }]
   outLocal: [],         // gifts you just sent, until an answer's onYourCards has them
+  sent: null,           // who you sent gifts to and when they're due (sentGifts)
   bundleProf: null,     // a bundle arrived: the Shop is drawn again once a newer profile (with its items) comes
   tipFor: '',
   tipAmt: '',
@@ -142,6 +143,7 @@ function itemName(cat, id) {
     const def = typeof SHOP_CATEGORY_DEFS !== 'undefined' && SHOP_CATEGORY_DEFS ? SHOP_CATEGORY_DEFS[cat] : null;
     const it = def && Array.isArray(def.catalog) ? def.catalog.find(i => i && i.id === id) : null;
     n = it && it.name ? String(it.name) : '';
+    if (!n && typeof winterItemOf === 'function') { const w = winterItemOf(cat, id); n = w && w.name ? String(w.name) : ''; }   // (a limited Holiday item)
   } catch (_) {}
   if (n || nameMemo.size > 2000) { if (nameMemo.size > 2000) nameMemo.clear(); nameMemo.set(k, n); }
   return n;
@@ -253,11 +255,27 @@ function outgoingList(now) {
 function reset(id) {
   Object.assign(st, {
     uid: id || '', ans: null, ansAt: 0, freshAt: 0, lastNow: 0, list: null, gone: new Set(), busy: '', loading: false, loadErr: '',
-    claimBusy: false, nextClaimAt: 0, failN: 0, notDueN: 0, arrived: [], outLocal: [], bundleProf: null, tipFor: '', tipAmt: '', donAmt: '',
+    claimBusy: false, nextClaimAt: 0, failN: 0, notDueN: 0, arrived: [], outLocal: [], sent: null, bundleProf: null, tipFor: '', tipAmt: '', donAmt: '',
     freezeSel: null, timePending: null, timeNote: '', lastProf: null, paintSig: '',
   });
 }
 function syncUser() { const id = uid(); if (id !== st.uid) reset(id); }
+// Gifts you sent that haven't come up yet, [{ to, at }], kept on this device: once one is due, this page asks the server to
+// hand it over (claim), so your Blessing of Giving goes up even while they're away.
+const sentKey = () => 'frixion_gifts_sent_' + st.uid;
+function sentGifts() {
+  if (!st.sent) {
+    let l = null;
+    try { l = JSON.parse(localStorage.getItem(sentKey())); } catch (_) {}
+    st.sent = (Array.isArray(l) ? l : []).filter(x => x && typeof x.to === 'string' && num(x.at) > 0);
+  }
+  return st.sent;
+}
+function keepSentGifts(l) {
+  st.sent = l.slice(-50);
+  try { if (l.length) localStorage.setItem(sentKey(), JSON.stringify(st.sent)); else localStorage.removeItem(sentKey()); } catch (_) {}
+}
+const sentDue = () => sentGifts().filter(x => x.at + 1500 <= nowS());
 // A new profile snapshot can carry orders from another device (or drop ones that arrived there). Right after the
 // server told us something, the newest snapshot gets a few seconds to catch up before it's taken.
 function syncProfile() {
@@ -388,9 +406,11 @@ async function claim() {
   if (st.claimBusy || !st.uid) return;
   st.claimBusy = true;
   const sentAt = Date.now(), due = new Set(pendingList().filter(d => d.readyAt <= nowS()).map(d => d.id));
+  const to = [...new Set(sentDue().map(x => x.to))].slice(0, 10), upTo = nowS() - 1500;
   let ok = false;
   try {
-    applyAnswer(await call('claim'), sentAt);
+    applyAnswer(await call('claim', to.length ? { sent: to } : null), sentAt);
+    if (to.length) keepSentGifts(sentGifts().filter(x => !(to.includes(x.to) && x.at <= upTo)));
     ok = true;
     st.failN = 0;
     const still = pendingList().filter(d => due.has(d.id) && d.readyAt <= nowS());
@@ -464,7 +484,7 @@ function tick() {
     else paintLive(list, out, now);
   }
   paintEtas(list, now);
-  if (!st.claimBusy && Date.now() >= st.nextClaimAt && list.some(d => d.readyAt <= now)) claim();
+  if (!st.claimBusy && Date.now() >= st.nextClaimAt && (list.some(d => d.readyAt <= now) || sentDue().length)) claim();
 }
 
 // ---------- what the Delivery tab shows ----------
@@ -996,6 +1016,7 @@ function afterBuy(answer) {
   }
   if (sent.length) {
     st.outLocal = st.outLocal.concat(sent).slice(-50);
+    if (to) keepSentGifts(sentGifts().concat(sent.map(r => ({ to, at: r.readyBy }))));
     const wait = clock(Math.max(...sent.map(r => r.readyBy)) - now), n = sent.reduce((s, r) => s + (r.cat === 'bundle' ? Math.max(1, r.count) : 1), 0);
     say(n === 1 ? `${sent[0].name} is on its way to ${to || 'them'}. It gets there in ${wait}.` : `${full(n)} gifts are on their way${to ? ` to ${to}` : ''}. They get there in ${wait}.`);
   }

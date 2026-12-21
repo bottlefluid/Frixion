@@ -199,6 +199,11 @@ function heatModRows(d) {
   if (d && d.identityErased && !has(/identit/i)) rows.push({ id: 'identityErase', name: 'Identity Erasing', pct: 0, note: HEAT_MOD_NOTES[3][1] });
   return rows;
 }
+// For the Buffs window (script.js): what's cutting your heat right now, without Respected Status (it's listed there)
+window.hackHeatRows = () => {
+  const d = st.data || {}, now = Date.now();
+  return heatModRows({ ...d, heatMods: (Array.isArray(d.heatMods) ? d.heatMods : []).filter(m => m && !/respect/i.test(String(m.id)) && !(Number(m.endsAt) > 0 && Number(m.endsAt) <= now)) });
+};
 function heatModsHtml(d) {
   const rows = heatModRows(d);
   // The ones that slow heat gains multiply together (Identity Erasing's halving was a one-off, so it's left out).
@@ -1312,7 +1317,7 @@ window.renderBankSecurityTab = function (body) {
     <div class="bsec-alert">
       <div class="bsec-a-main">
         <div class="bsec-a-title">${FBI_ICON_SVG}<span>${a.cardType === 'honeypot' ? 'Honeypot Trap Triggered!' : `Unauthorized Breach on •••• ${e(a.cardLast4)} (-${fmt(a.amount)} Orbs)`}</span></div>
-        <div class="bsec-a-meta">${new Date(a.at).toLocaleString()} · Refund cap: ${fmt(a.refundCap)} Orbs${a.frozenUntil > Date.now() ? ` · <b>Auto-Frozen (${fmtLeft(a.frozenUntil - Date.now())})</b>` : ''}</div>
+        <div class="bsec-a-meta">${new Date(a.at).toLocaleString([], clockOpts())} · Refund cap: ${fmt(a.refundCap)} Orbs${a.frozenUntil > Date.now() ? ` · <b>Auto-Frozen (${fmtLeft(a.frozenUntil - Date.now())})</b>` : ''}</div>
         ${a.attackerHint ? `<div class="bsec-a-hint">VPN Trace Result: <b>${e(a.attackerHint)}</b></div>` : ''}
       </div>
       <div class="bsec-a-acts">

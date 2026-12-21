@@ -343,6 +343,16 @@ class WriteSet {
   }
 }
 
+// The "who got you what" notice (users/{name}.shopGiftIn = { at, from, cat, id, more? }) with these gifts added: the
+// newest one, and in `more` the ones before it from the last 3 days, so someone who was away hears about all of them.
+const NOTICE_MS = 3 * 86400000, NOTICE_MAX = 10;
+export function giftNotice(prev, gifts, now = Date.now()) {
+  const old = isObj(prev) ? [prev, ...(Array.isArray(prev.more) ? prev.more : [])] : [];
+  const all = [...[...gifts].reverse().map(g => ({ ...g, at: now })), ...old.filter(g => isObj(g) && NAME_RE.test(String(g.from || '')) && whole(g.at) + NOTICE_MS > now)]
+    .slice(0, NOTICE_MAX).map(g => ({ at: whole(g.at), from: String(g.from), cat: str(g.cat, 40), id: str(g.id, 100) }));
+  return { ...all[0], ...(all.length > 1 ? { more: all.slice(1) } : {}) };
+}
+
 // Grants what's due on `name`'s list, given the list as it is now (`list`, maybe changed by the caller): the items go
 // into the owned lists exactly like the Shop's buy does it (badges also start equippedBadges the first time), gifts add
 // to both people's buffs (the Blessing of Giving and Respected Status, #141) and leave the shopGiftIn notice, and the
@@ -374,8 +384,7 @@ async function settleList(env, deps, ws, name, prof, list, now, changed = false)
         ws.inc(name, 'buffs.got', base); ws.inc(name, 'buffs.gotGifts', 1);
         if (alive.has(e.from)) { ws.inc(e.from, 'buffs.given', base); ws.inc(e.from, 'buffs.gifts', 1); }
       }
-      const last = gifts[gifts.length - 1];
-      ws.set(name, prof, 'shopGiftIn', { at: now, from: last.from, cat: last.cat === 'bundle' ? '' : last.cat, id: last.item });
+      ws.set(name, prof, 'shopGiftIn', giftNotice(data.shopGiftIn, gifts.map(e => ({ from: e.from, cat: e.cat === 'bundle' ? '' : e.cat, id: e.item })), now));
     }
     for (const e of due) {
       ws.txDropEntry(name, e);
@@ -384,6 +393,29 @@ async function settleList(env, deps, ws, name, prof, list, now, changed = false)
   }
   if (due.length || changed) ws.set(name, prof, 'deliveries', pending);
   return { pending, granted };
+}
+// Gifts `me` sent that are due but still on the other person's list, since they haven't opened Frixion: hands those over
+// now, so the sender's Blessing of Giving doesn't wait for them to come back. Whose lists to look at comes from the
+// index, plus `asked` (the names the sender's page kept: a gift that cost them nothing has no index record). Only what
+// `me` sent and is due moves; everything else on those lists stays as it is.
+const SENT_MAX = 10;
+async function settleSentGifts(env, deps, ws, me, idxDoc, asked, now) {
+  const names = new Set((Array.isArray(asked) ? asked.slice(0, SENT_MAX) : []).filter(n => typeof n === 'string' && NAME_RE.test(n)));
+  for (const r of Object.values(txOf(idxDoc))) {
+    if (isObj(r) && r.gift === true && NAME_RE.test(String(r.by || '')) && whole(r.at) + (whole(r.ms) || DELIVERY_MAX_MS) <= now + GRACE_MS) names.add(r.by);
+  }
+  names.delete(me);
+  const who = [...names].slice(0, SENT_MAX);
+  if (!who.length) return;
+  const docs = await deps.fsGetMany(env, who.map(n => `users/${n}`));
+  for (let i = 0; i < who.length; i++) {
+    const doc = docs[i];
+    if (!doc || !doc.data || doc.data.terminated === true) continue;
+    const list = deliveriesOf(doc.data), due = list.filter(e => e.from === me && isDue(e, now));
+    if (!due.length) continue;
+    await settleList(env, deps, ws, who[i], doc, due, now);
+    ws.set(who[i], doc, 'deliveries', list.filter(e => !due.includes(e)));
+  }
 }
 // The writes that grant what's due on users/{name}'s list (status/claim do this on their own). The first write is the
 // profile with prof's updateTime check, so don't put another checked write of that profile in the same commit.
@@ -522,7 +554,8 @@ function answerOf(viewer, u, rank, pending, granted, hkDoc, idxDoc, now) {
 // POST /api/admin/delivery { token, action, ... }. Every answer: { ok, now, deliveries, granted, settings: { chosenMs,
 // minMs, maxMs }, upgrades, upgradeList, donated, factoryPct, factoryPercent, canSkip, skip, instant, freezer:
 // { readyAt, absoluteZero, cooldownMs }, nextAt, onYourCards }, plus:
-//   status | claim                  (both also hand over what's arrived: granted)
+//   status | claim { sent? }        (both also hand over what's arrived: granted, and the gifts they sent that are due:
+//                                   sent = the names of people they sent some to)
 //   setTime { ms }                  the slider: between their shortest and 5:00 (at the shortest it follows upgrades)
 //   tip { id, orbs, card, cardId }  -> cut (ms taken off), egg 'tipdriver' ('scammed' with AI Drivers: no effect)
 //   donate { orbs, card, cardId }   -> egg 'factorydonor'
@@ -610,6 +643,7 @@ async function deliveryOnce(env, b, deps, me, action, now) {
   }
 
   const r = await settleList(env, deps, ws, me.name, prof, list, now, changed);
+  if (action === 'status' || action === 'claim') await settleSentGifts(env, deps, ws, me.name, idxDoc, b.sent, now);
   if (nextD) ws.set(me.name, prof, 'delivery', nextD);
   if (chg) {
     ws.pin(me.name, prof);   // (the charge was checked against this read of the balance)

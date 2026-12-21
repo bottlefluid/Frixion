@@ -455,6 +455,42 @@ a = await call('Gus', 'freeze', { cards: ['orbs'] });
 check('Gus can cancel a gift he paid for: refund, and no buffs for it', a.cancelled === 1 && orbsOf('Gus') === gusOrbs - 1500 && listOf('Rae').length === 0 && data('users/Gus').buffs.given === 1500);
 check('a gift paid from his Orbs keeps no number anywhere (a Main card is Orbs)', noNumbers('Rae') && noNumbers('Gus') && Object.keys(payMap('Rae')).length === 0);
 
+section('16b. A due gift is handed over by the sender\'s page too');
+{
+  put('users/Rae', { ...data('users/Rae'), shopGiftIn: null });
+  await simBuy('Gus', 'themes', 'wish3', 3000, { to: 'Rae' });
+  await simBuy('Hal', 'themes', 'wish4', 100, { to: 'Rae' });
+  await simBuy('Rae', 'themes', 'own1', 50);
+  const given0 = data('users/Gus').buffs.given, got0 = data('users/Rae').buffs.got;
+  a = await call('Gus', 'claim');
+  check('nothing moves before it\'s due', listOf('Rae').length === 3 && data('users/Gus').buffs.given === given0);
+  T += 300000;
+  a = await call('Gus', 'claim');
+  let r = data('users/Rae'), g = data('users/Gus');
+  check('once it\'s due, Gus\'s page hands it over while Rae is away', r.ownedThemes.includes('wish3') && a.ok && a.granted.length === 0, a);
+  check('...and both buffs go up by the full price', g.buffs.given === given0 + 3000 && r.buffs.got === got0 + 3000, [g.buffs, r.buffs]);
+  check('...everything else on her list stays there (her own order, and Hal\'s gift)', eq(listOf('Rae').map(e => e.item).sort(), ['own1', 'wish4']) && !r.ownedThemes.includes('wish4') && !r.ownedThemes.includes('own1'), listOf('Rae'));
+  check('...she gets the notice, and his index record is gone', r.shopGiftIn.from === 'Gus' && r.shopGiftIn.id === 'wish3' && Object.keys(idx('Gus')).length === 0, r.shopGiftIn);
+  a = await call('Gus', 'claim', { sent: ['Rae'] });
+  check('asking again changes nothing', data('users/Gus').buffs.given === given0 + 3000 && listOf('Rae').length === 2);
+  // a gift that cost nothing (infinite Orbs) has no index record: the sender's page says who it was for
+  const hal = data('users/Hal'), rec = idx('Hal');
+  for (const k of Object.keys(rec)) delete rec[k];
+  a = await call('Hal', 'claim');
+  const before = listOf('Rae').length;
+  a = await call('Hal', 'claim', { sent: ['Rae', 'Hal', 'NoSuchOne', '../x', 7] });
+  r = data('users/Rae');
+  check('...without an index record it goes by the names the page sends (bad ones are ignored)', before <= 2 && r.ownedThemes.includes('wish4') && a.ok, listOf('Rae'));
+  check('...and the notice keeps the gift before it', r.shopGiftIn.id === 'wish4' && r.shopGiftIn.from === 'Hal' && r.shopGiftIn.more.length === 1 && r.shopGiftIn.more[0].id === 'wish3', r.shopGiftIn);
+  a = await call('Rae', 'claim');
+  check('her own order still comes to her', a.granted.length === 1 && a.granted[0].item === 'own1' && listOf('Rae').length === 0);
+  void hal;
+}
+const DAY = 86400000, gn = (p, l, t) => D.giftNotice(p, l, t);
+check('giftNotice: several at once, newest first', eq(gn(null, [{ from: 'A', cat: 'themes', id: '1' }, { from: 'B', cat: 'fonts', id: '2' }], 5 * DAY), { at: 5 * DAY, from: 'B', cat: 'fonts', id: '2', more: [{ at: 5 * DAY, from: 'A', cat: 'themes', id: '1' }] }));
+check('giftNotice: ones from over 3 days ago drop off, and it holds 10', eq(gn({ at: DAY, from: 'A', cat: 'themes', id: '1' }, [{ from: 'B', cat: 'fonts', id: '2' }], 5 * DAY), { at: 5 * DAY, from: 'B', cat: 'fonts', id: '2' })
+  && gn({ at: 5 * DAY, from: 'A', cat: 'themes', id: '1', more: Array.from({ length: 20 }, (_, i) => ({ at: 5 * DAY, from: 'C', cat: 'themes', id: 'x' + i })) }, [{ from: 'B', cat: 'fonts', id: '2' }], 5 * DAY + 5).more.length === 9);
+
 section('17. Orders ride together');
 put('users/Rae', { ...data('users/Rae'), orbs: 100000 });
 {

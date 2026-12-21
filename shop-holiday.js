@@ -302,6 +302,8 @@
     </div>`;
   }
 
+  // (the Shop's own heart, script.js, which also handles the click)
+  const heart = (cat, id, name) => { const f = fn('favHeartHTML'); return f ? f([`${cat}:${id}`], name) : ''; };
   function dealCardHTML(d, look) {
     const now = nowS(), id = String(d.id);
     const items = (Array.isArray(d.items) ? d.items : []).filter(it => it && it.cat);
@@ -318,7 +320,7 @@
         : pend ? '<span class="hol-item-tag">On its way</span>'
         : dealTag ? `<span class="hol-item-tag is-deal">${h(dealTag)}</span>`
         : num(it.price) > 0 ? `<span class="hol-item-price">${h(fmt(it.price))}</span>` : '';
-      return `<div class="hol-item${own ? ' is-owned' : ''}">${miniHTML(it.cat, src)}<span class="hol-item-txt"><span class="hol-item-name">${h(src.name || iid)}</span><span class="hol-item-kind">${h(kindLabels()[it.cat] || '')}</span></span>${side}</div>`;
+      return `<div class="hol-item${own ? ' is-owned' : ''}">${miniHTML(it.cat, src)}<span class="hol-item-txt"><span class="hol-item-name">${h(src.name || iid)}</span><span class="hol-item-kind">${h(kindLabels()[it.cat] || '')}</span></span>${side}${heart(it.cat, iid, src.name || iid)}</div>`;
     }).join('');
     const priceRow = !usable ? '' : `<div class="hol-price">${savePct > 0 ? `<s class="hol-was">${h(fmt(before))}</s>` : ''}`
       + `<span class="hol-now">${price === 0 ? 'Free' : `${orb(14)}<span>${h(fmt(price))}</span>`}</span>`
@@ -397,6 +399,7 @@
     const kind = kindLabels()[cat] || '';
     return `<div class="shop-item-card hol-wcard${cat === 'themes' ? ' is-theme-card' : ''}${cat === 'music' || cat === 'pings' ? ' is-music-card' : ''}" data-cat="${h(cat)}" data-hol-item="${h(id)}">
       <span class="hol-limited">Limited</span>
+      ${owned || !ended ? heart(cat, id, full.name || id) : ''}
       <div class="sic-preview">${previewHTML(cat, full, nameInside)}</div>
       ${kind ? `<div class="sic-kind">${h(kind)}</div>` : ''}
       ${nameInside ? '' : `<div class="sic-name">${h(full.name || id)}</div>`}
