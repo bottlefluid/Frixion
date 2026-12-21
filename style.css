@@ -1524,35 +1524,7 @@ label.re-member-addable input[type="checkbox"] { margin-left: auto; }
 .friend-pick-row:hover { background: var(--bg-modifier-hover); }
 .friend-pick-row input { margin-left: auto; }
 
-/* ---- switch-styled checkboxes ----
-   Applied directly to the native <input type="checkbox"> itself (no
-   extra wrapper markup needed) wherever a plain checkbox was used as an
-   on/off toggle or list-item selector, so every one of these reads and
-   behaves the same way as the app's other toggles. */
-.role-perm-row input[type="checkbox"],
-.friend-pick-row input[type="checkbox"],
-.re-member-addable input[type="checkbox"] {
-  appearance: none; -webkit-appearance: none; -moz-appearance: none;
-  width: 36px; height: 20px; min-width: 36px; border-radius: 10px;
-  background: var(--bg-tertiary); border: 1px solid rgba(255,255,255,.08);
-  position: relative; cursor: pointer; flex-shrink: 0; margin: 0;
-  transition: background .15s ease;
-}
-.role-perm-row input[type="checkbox"]::before,
-.friend-pick-row input[type="checkbox"]::before,
-.re-member-addable input[type="checkbox"]::before {
-  content: ''; position: absolute; top: 1px; left: 1px; width: 16px; height: 16px;
-  border-radius: 50%; background: #fff; transition: transform .15s ease;
-  box-shadow: 0 1px 2px rgba(0,0,0,.3);
-}
-.role-perm-row input[type="checkbox"]:checked,
-.friend-pick-row input[type="checkbox"]:checked,
-.re-member-addable input[type="checkbox"]:checked { background: var(--accent); }
-.role-perm-row input[type="checkbox"]:checked::before,
-.friend-pick-row input[type="checkbox"]:checked::before,
-.re-member-addable input[type="checkbox"]:checked::before { transform: translateX(16px); }
-.role-perm-row input[type="checkbox"]:disabled,
-.re-member-addable input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+/* (Every checkbox is drawn as a switch: see "every checkbox is a switch" after .toggle-switch.) */
 
 /* ============ CHANNEL CATEGORIES ============ */
 .category-header {
@@ -1958,7 +1930,7 @@ label.re-member-addable input[type="checkbox"] { margin-left: auto; }
 .egg-dot { position: absolute; right: 6px; bottom: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); opacity: .14; cursor: default; }
 .egg-dot:hover { opacity: .3; }
 .egg-credits { margin-top: 28px; font-size: 11.5px; color: var(--text-faint, var(--text-muted)); opacity: .55; text-align: center; }
-.egg-toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 100001; min-width: 240px; max-width: 92vw; padding: 12px 18px;
+.egg-toast { pointer-events: none; position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 100001; min-width: 240px; max-width: 92vw; padding: 12px 18px;
   border-radius: 10px; background: #160406; color: #fff; text-align: center; box-shadow: 0 0 0 1px rgba(237,66,69,.6), 0 12px 32px rgba(0,0,0,.5);
   animation: eggIn .35s cubic-bezier(.2,.9,.3,1.15); transition: opacity .5s ease, transform .5s ease; }
 .egg-toast.out { opacity: 0; transform: translate(-50%, -12px); }
@@ -2348,22 +2320,30 @@ button.image-preview-open { background: none; border: 0; padding: 0; font: inher
 .toggle-switch input:focus-visible + .toggle-slider { box-shadow: 0 0 0 2px var(--accent); }
 .toggle-switch input:disabled + .toggle-slider { opacity: .5; cursor: default; }
 
-.role-perm-row input[type="checkbox"],
-.friend-pick-row input[type="checkbox"],
-.re-member-addable input[type="checkbox"] {
-  width: 40px; height: 24px; min-width: 40px; border-radius: 14px; border: none; background: #80848e;
+/* ---- every checkbox is a switch (2026-12-21: "all buttons need to be switches") ----
+   Drawn on the <input type="checkbox"> itself, the same as .toggle-switch: grey with an x when off, green with a
+   check when on. Left out: the inputs inside a .toggle-switch (hidden; the slider is the switch) and OCRNG's, which
+   draws its own. The margin rule has no weight, so a row can still push its switch to the right (margin-left: auto). */
+input[type="checkbox"]:not(.toggle-switch input):not(.oc-check input) {
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  position: relative; flex-shrink: 0; vertical-align: middle;
+  width: 40px; min-width: 40px; height: 24px; padding: 0; border: none; border-radius: 14px;
+  background: #80848e; cursor: pointer; transition: background .2s ease;
 }
-.role-perm-row input[type="checkbox"]::before,
-.friend-pick-row input[type="checkbox"]::before,
-.re-member-addable input[type="checkbox"]::before {
-  width: 18px; height: 18px; top: 3px; left: 3px;
+:where(input[type="checkbox"]:not(.toggle-switch input):not(.oc-check input)) { margin: 0; }
+input[type="checkbox"]:not(.toggle-switch input):not(.oc-check input)::before {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7M13.5 6.5l-7 7' stroke='%2380848e' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center/12px no-repeat;
+  box-shadow: 0 1px 3px rgba(0,0,0,.35);
+  transition: transform .2s cubic-bezier(.2,.8,.2,1);
 }
-.role-perm-row input[type="checkbox"]:checked,
-.friend-pick-row input[type="checkbox"]:checked,
-.re-member-addable input[type="checkbox"]:checked { background: var(--online); }
-.role-perm-row input[type="checkbox"]:focus-visible,
-.friend-pick-row input[type="checkbox"]:focus-visible,
-.re-member-addable input[type="checkbox"]:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+input[type="checkbox"]:not(.toggle-switch input):not(.oc-check input):checked { background: var(--online); }
+input[type="checkbox"]:not(.toggle-switch input):not(.oc-check input):checked::before {
+  transform: translateX(16px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.5l3.2 3.2L15 7' fill='none' stroke='%2323a55a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+input[type="checkbox"]:not(.toggle-switch input):not(.oc-check input):focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+input[type="checkbox"]:not(.toggle-switch input):not(.oc-check input):disabled { opacity: .5; cursor: default; }
 /* Permission rows: label on the left, switch on the right, like Discord */
 .role-perm-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--divider); }
 .role-perm-row:last-child { border-bottom: none; }
@@ -2479,6 +2459,10 @@ body.is-mobile .rail-item { width: 44px; height: 44px; }
 
 /* ---- Discord-style confirmation dialog ---- */
 #confirm-modal .modal-box { width: 540px; padding: 0; overflow: hidden; background: var(--bg-primary); }
+/* A Shop theme makes the page colors see-through, so its background shows. These use the page color too, and what was
+   under them read through: they get the solid popup color underneath. (.frx-info-modal keeps its own look with glass on) */
+body.shop-theme-active #confirm-modal > .modal-box, body.shop-theme-active .frx-info-modal > .modal-box, body.shop-theme-active .msg-hover-actions { background: linear-gradient(var(--bg-primary), var(--bg-primary)), var(--bg-floating); }
+html[data-liquid-glass] body.shop-theme-active #confirm-modal > .modal-box { background: linear-gradient(var(--bg-primary), var(--bg-primary)), var(--bg-floating) !important; }
 #confirm-modal .modal-header-row { padding: 20px 16px 0; margin: 0; }
 #confirm-modal h2 { font-size: 24px; font-weight: 700; margin: 0; }
 #confirm-modal p.desc { padding: 14px 20px 24px; margin: 0; font-size: 17px; line-height: 1.4; color: var(--text-normal); opacity: .85; }
@@ -8239,6 +8223,9 @@ body.theme-light .appicon-opt:hover { border-color: rgba(0,0,0,.22); }
 
 /* ---------- Favorites, wish lists and buffs (#141, v4.85) ---------- */
 /* the heart on every Shop card */
+/* (v4.87: each card keeps its layers to itself, so its heart (z-index 4) no longer paints over the Browse menu and the
+   other menus that open over the cards; the Shop's top bar is only z-index 2) */
+.shop-item-card { isolation: isolate; }
 .sic-fav { position: absolute; top: 8px; right: 8px; z-index: 4; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   background: rgba(0,0,0,.45); color: #fff; opacity: .7; transition: opacity .15s ease, transform .15s ease, color .15s ease; }
 .sic-fav svg path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
@@ -8284,3 +8271,915 @@ body.is-mobile .rail-bottom { position: static; margin: 0; padding-top: 0; backg
 .bf-tier.on b { color: var(--accent); }
 .bf-tier.on .bf-tier-what { color: var(--text-normal); }
 .bf-tier-need { font-variant-numeric: tabular-nums; }
+
+/* ===== v4.87 ===== */
+/* small-fixes: Quick Open list scrolls (#143), trade picking and card buttons (#144 to #146) */
+#qo-list { max-height: min(46vh, 380px); overflow-y: auto; padding-right: 4px; }
+.qo-row .qo-change, .qo-row .qo-rm { flex-shrink: 0; }
+.qo-change.capturing { background: var(--bg-input); color: var(--text-normal); box-shadow: 0 0 0 2px var(--accent) inset; }
+@media (max-width: 560px) { .qo-row { flex-wrap: wrap; } .qo-label { flex-basis: 100%; } }
+
+/* trade window: clicked items (#144) */
+.gg-trade-row { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.gg-trade-row input { user-select: text; -webkit-user-select: text; }
+.gg-trade-row.sel { box-shadow: inset 0 0 0 2px var(--accent), 0 0 10px color-mix(in srgb, var(--accent) 50%, transparent); background: color-mix(in srgb, var(--accent) 16%, var(--bg-secondary)); }
+
+/* trade cards: buttons stay inside the card (#145) and Decline is red with a soft glow (#146) */
+.fg-window .gg-trade-acts { flex-wrap: wrap; }
+.fg-window .gg-trade-acts .gg-btn { flex: 1 1 auto; min-width: 0; padding: 8px 12px; }
+.fg-window .gg-btn.gg-decline { color: var(--danger, #da373c); border-color: var(--danger, #da373c); background: color-mix(in srgb, var(--danger, #da373c) 12%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--danger, #da373c) 55%, transparent); }
+.fg-window .gg-btn.gg-decline:hover { background: var(--danger, #da373c); color: #fff; box-shadow: 0 0 14px color-mix(in srgb, var(--danger, #da373c) 70%, transparent); }
+
+/* Shop categories (#150) and "More" descriptions (#152). */
+.shop-cat-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 8px 10px; border-radius: 10px;
+  background: var(--bg-secondary); border: 1px solid var(--divider);
+}
+.shop-cat-label { font-size: 12px; font-weight: 700; color: var(--text-muted); margin-right: 4px; }
+.shop-cat-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.shop-cat-chip, .shop-cat-clear, .shop-cat-edit {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+  background: var(--bg-tertiary); color: var(--text-normal); border: 1px solid var(--divider);
+  font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .12s ease, border-color .12s ease;
+}
+.shop-cat-chip:hover, .shop-cat-clear:hover, .shop-cat-edit:hover { border-color: var(--accent); }
+.shop-cat-chip span { font-size: 11px; font-weight: 700; color: var(--text-muted); }
+.shop-cat-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.shop-cat-chip.on span { color: rgba(255,255,255,.8); }
+.shop-cat-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cc, var(--accent)); flex: none; }
+.shop-cat-chip.on .shop-cat-dot { box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); }
+.shop-cat-clear { background: none; color: var(--text-muted); }
+.shop-cat-edit { margin-left: auto; background: none; color: var(--text-muted); border-style: dashed; }
+.shop-cat-chip:focus-visible, .shop-cat-clear:focus-visible, .shop-cat-edit:focus-visible, .sic-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.shop-cats-box { max-width: 460px; width: 100%; }
+.shop-cm-note { font-size: 12.5px; color: var(--text-muted); margin: 0 0 10px; }
+.shop-cm-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.shop-cm-row .shop-cm-name, .shop-cm-add input[type="text"] {
+  flex: 1; min-width: 0; padding: 8px 10px; border-radius: 6px; font-size: 14px;
+  background: var(--bg-input, var(--bg-tertiary)); color: var(--text-normal); border: 1px solid var(--divider); outline: none;
+}
+.shop-cm-row .shop-cm-name:focus, .shop-cm-add input[type="text"]:focus { border-color: var(--accent); }
+.shop-cm-color { width: 34px; height: 34px; padding: 0; border: 1px solid var(--divider); border-radius: 6px; background: none; cursor: pointer; flex: none; }
+.shop-cm-n { min-width: 28px; text-align: right; font-size: 12px; font-weight: 700; color: var(--text-muted); }
+.shop-cm-add { display: flex; gap: 8px; margin-top: 10px; }
+#shop-cats-body { max-height: 55vh; overflow-y: auto; padding-right: 2px; }
+
+.sic-more {
+  display: none; align-self: center; margin: -2px 0 4px; padding: 1px 8px; border-radius: 6px;
+  background: none; border: none; color: var(--accent); font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.sic-more.on { display: inline-block; }
+.sic-more:hover { text-decoration: underline; }
+.shop-desc-box { max-width: 480px; width: 100%; }
+.shop-desc-text { max-height: 60vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; font-size: 14px; color: var(--text-normal); }
+textarea.shop-desc-field { resize: vertical; min-height: 56px; font: inherit; line-height: 1.4; }
+
+body.is-mobile .shop-cat-bar { padding: 8px; }
+body.is-mobile .shop-cat-edit { margin-left: 0; }
+body.is-mobile .shop-cm-row { flex-wrap: nowrap; }
+
+/* #128 (wave 2): Shop deliveries, Holiday Items and Events, the jail Commissary and card security.
+   One file for the integrator to append to the end of style.css (then bump style.css?v=). Theme variables only,
+   with body.theme-light overrides, and phone widths (375px) checked. */
+
+/* the Shop's tab row can wrap on a narrow screen now that it has 7 tabs (the Browse menu still drops down) */
+@media (max-width: 720px) {
+  .shop-tabs { flex-wrap: wrap; flex-shrink: 1; min-width: 0; row-gap: 2px; }
+}
+
+/* ======== #128: the Shop's Delivery tab and "On its way" buttons (shop-plus.js) ======== */
+/* ---- #128: the Shop's Delivery tab (shop-plus.js) ---- */
+/* the count on the Delivery tab: <span class="shop-tab-count hidden" data-fx-delivery-count></span> */
+.shop-tab-count {
+  min-width: 18px; height: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px; box-sizing: border-box;
+  background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* a Shop card whose item is on its way (FxShopPlus.cardButtonHTML) */
+.sic-btn.sic-on-way, .sic-btn.sic-on-way:hover { background: var(--bg-modifier-hover); color: var(--text-muted); cursor: default; font-variant-numeric: tabular-nums; }
+
+.dlv-banner .shop-rush-count { background: var(--bg-modifier-selected); color: var(--text-normal); }
+.dlv-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.dlv-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px;
+  background: var(--bg-tertiary); border: 1px solid var(--divider); color: var(--text-normal);
+  font-size: 12.5px; font-weight: 600;
+}
+.dlv-pill b { color: var(--text-muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+.dlv-pill.is-on { border-color: var(--online); }
+.dlv-pill.is-on b { color: var(--online); }
+.dlv-err { margin: 0 0 14px; }
+
+/* deliveries on the way, and what just arrived */
+.dlv-list { display: flex; flex-direction: column; gap: 8px; }
+.dlv-row {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); transition: border-color .15s ease;
+}
+.dlv-row.is-picked { border-color: var(--accent); }
+.dlv-row.is-done { border-left: 3px solid var(--online); }
+.dlv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.dlv-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dlv-kind {
+  flex-shrink: 0; padding: 1px 6px; border-radius: 4px; background: var(--bg-tertiary); color: var(--text-muted);
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
+}
+.dlv-name { min-width: 0; font-size: 14px; font-weight: 700; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dlv-for { flex-shrink: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.dlv-left { margin-left: auto; flex-shrink: 0; font-size: 13px; font-weight: 700; color: var(--text-normal); font-variant-numeric: tabular-nums; }
+.dlv-left.is-done { color: var(--online); }
+.dlv-track { position: relative; height: 22px; display: flex; align-items: center; }
+.dlv-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--bg-tertiary); overflow: hidden; }
+.dlv-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 1s linear; }
+.dlv-truck {
+  position: absolute; top: 50%; display: inline-flex; padding: 1px 3px; border-radius: 6px;
+  background: var(--bg-secondary); color: var(--accent); pointer-events: none;
+  transition: left 1s linear, transform 1s linear;
+}
+.dlv-meta { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.dlv-tip-btn { flex-shrink: 0; }
+.dlv-owned { flex-shrink: 0; font-size: 12px; font-weight: 700; color: var(--online); }
+
+/* the cards: Tip Your Driver, Delivery Time, Donate to the Factory, Transactions Freezer, Skip delivery (staff) */
+.dlv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.dlv-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 10px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); min-width: 0;
+}
+.dlv-staff { margin-bottom: 4px; border-color: rgba(52, 211, 153, .35); }
+.dlv-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.dlv-switch-row .dlv-card-head { justify-content: flex-start; margin-bottom: 4px; }
+.dlv-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dlv-card-head b { font-size: 14px; font-weight: 700; color: var(--text-normal); }
+.dlv-tag {
+  flex-shrink: 0; padding: 2px 7px; border-radius: 999px; background: var(--bg-primary); border: 1px solid var(--divider);
+  color: var(--text-muted); font-size: 10.5px; font-weight: 700; white-space: nowrap;
+}
+.dlv-card-desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.45; }
+.dlv-card .shop-filter-select.dlv-select { flex: none; width: 100%; min-width: 0; }
+.dlv-amt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dlv-amt {
+  width: 96px; padding: 6px 10px; border-radius: 7px; border: 1px solid var(--divider);
+  background: var(--bg-input); color: var(--text-normal); font-size: 13px; outline: none;
+}
+.dlv-amt:focus { border-color: var(--accent); }
+.dlv-chip {
+  padding: 5px 10px; border-radius: 999px; border: 1px solid var(--divider); background: var(--bg-tertiary);
+  color: var(--text-normal); font-size: 12px; font-weight: 700; cursor: pointer;
+  transition: background .12s ease, border-color .12s ease;
+}
+.dlv-chip:hover { border-color: var(--accent); background: var(--bg-modifier-hover); }
+.dlv-chip.on, .dlv-chip.on:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dlv-preview { min-height: 17px; font-size: 12.5px; color: var(--text-normal); font-variant-numeric: tabular-nums; }
+.dlv-preview:empty { display: none; }
+.dlv-muted { font-size: 12.5px; color: var(--text-muted); }
+.dlv-go { align-self: flex-start; margin-top: auto; }
+.dlv-go:disabled { opacity: .55; cursor: not-allowed; }
+.dlv-busy .dlv-go, .dlv-busy [data-dlv-up], .dlv-busy [data-dlv-tip] { pointer-events: none; opacity: .55; }
+.dlv-don-bar { margin: 2px 0 0; }
+.dlv-stat { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.dlv-stat b { color: var(--text-normal); }
+.dlv-time-val { font-size: 18px; font-weight: 800; color: var(--text-normal); font-variant-numeric: tabular-nums; }
+.dlv-range.mt-scrub { flex: none; width: 100%; height: 6px; margin: 8px 0 2px; }
+.dlv-range-ends { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* the four upgrades (on the Bank Security tab's .bsec-card) */
+.dlv-up-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
+.dlv-moot { display: block; margin-top: 6px; font-weight: 600; color: #fbbf24; }
+.dlv-price { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.dlv-price svg { color: #f0b232; flex-shrink: 0; }
+
+body.is-mobile .dlv-row, body.is-mobile .dlv-card { border-radius: 20px; }
+
+/* ======== #128: the Holiday Items and Events tab (shop-holiday.js) ======== */
+/* ============ SHOP: HOLIDAY ITEMS AND EVENTS (request #128, v4.86; shop-holiday.js) ============
+   The current event's header (a night sky with snow, a string of lights and a big slow snowflake, all CSS), its daily
+   and weekly deals, the deal upgrades and the winter shop (Shop cards with a Limited tag). The header keeps its own
+   colors on every theme, like the Shop's top bar; everything under it uses the theme's variables. */
+.hol-wrap { --hol-ice: #7dd3fc; --hol-ice-soft: rgba(125, 211, 252, .13); --hol-ice-line: rgba(125, 211, 252, .42); --hol-gold: #fbbf24; }
+body.theme-light .hol-wrap { --hol-ice: #0369a1; --hol-ice-soft: rgba(14, 165, 233, .1); --hol-ice-line: rgba(14, 165, 233, .45); --hol-gold: #b45309; }
+
+/* ---- the header ---- */
+.hol-hero {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  min-height: 150px; padding: 40px 24px 20px; margin-bottom: 4px; border-radius: 14px; color: #fff;
+  background:
+    radial-gradient(120% 95% at 88% -15%, rgba(125, 211, 252, .32), transparent 60%),
+    radial-gradient(80% 90% at 8% 120%, rgba(45, 212, 191, .2), transparent 62%),
+    linear-gradient(160deg, #0a1430 0%, #10264a 50%, #0b3a48 100%);
+  border: 1px solid rgba(186, 230, 253, .18);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+/* snow: two tiles of flakes falling at different speeds */
+.hol-hero::before, .hol-hero::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.hol-hero::before {
+  background-image:
+    radial-gradient(circle at 8% 12%, rgba(255, 255, 255, .9) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 27% 64%, rgba(255, 255, 255, .7) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 46% 30%, rgba(255, 255, 255, .85) 0 1.3px, transparent 1.9px),
+    radial-gradient(circle at 63% 82%, rgba(255, 255, 255, .6) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 81% 44%, rgba(255, 255, 255, .8) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 93% 8%, rgba(255, 255, 255, .65) 0 1px, transparent 1.6px);
+  background-size: 190px 130px;
+  animation: holSnowA 16s linear infinite;
+}
+.hol-hero::after {
+  opacity: .55;
+  background-image:
+    radial-gradient(circle at 15% 40%, rgba(255, 255, 255, .95) 0 2px, transparent 2.8px),
+    radial-gradient(circle at 52% 85%, rgba(255, 255, 255, .8) 0 1.7px, transparent 2.5px),
+    radial-gradient(circle at 78% 20%, rgba(255, 255, 255, .9) 0 2.2px, transparent 3px);
+  background-size: 280px 210px;
+  animation: holSnowB 11s linear infinite;
+}
+@keyframes holSnowA { from { background-position: 0 0; } to { background-position: 0 130px; } }
+@keyframes holSnowB { from { background-position: 0 0; } to { background-position: 0 210px; } }
+/* a string of lights along the top: a scalloped wire, one bulb hanging from the low point of each swag */
+.hol-lights {
+  position: absolute; top: 0; left: 0; right: 0; height: 30px; z-index: 0; display: flex; overflow: hidden; pointer-events: none;
+  background: radial-gradient(circle at 50% -46px, transparent 0 55px, rgba(226, 232, 240, .45) 55.5px 57px, transparent 57.5px) 0 0 / 64px 14px repeat-x;
+}
+.hol-lights i { position: relative; flex: 0 0 64px; }
+.hol-lights i::before {
+  content: ''; position: absolute; left: 50%; top: 10px; width: 7px; height: 10px; margin-left: -3.5px; border-radius: 45% 45% 50% 50%;
+  background: var(--hol-bulb, #f87171); box-shadow: 0 0 6px 1px var(--hol-bulb, #f87171), 0 -2px 0 -1px rgba(226, 232, 240, .6);
+  animation: holTwinkle 2.6s ease-in-out infinite;
+}
+.hol-lights i:nth-child(4n + 1) { --hol-bulb: #f87171; }
+.hol-lights i:nth-child(4n + 2) { --hol-bulb: #4ade80; }
+.hol-lights i:nth-child(4n + 3) { --hol-bulb: #fbbf24; }
+.hol-lights i:nth-child(4n + 4) { --hol-bulb: #7dd3fc; }
+.hol-lights i:nth-child(3n + 1)::before { animation-delay: -.9s; }
+.hol-lights i:nth-child(3n + 2)::before { animation-delay: -1.8s; }
+@keyframes holTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+/* a big, faint snowflake turning very slowly behind the text */
+.hol-flake, .hol-flake::before, .hol-flake::after {
+  position: absolute; width: 10px; height: 132px; color: rgba(224, 242, 254, .16); pointer-events: none;
+  background:
+    linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat,
+    linear-gradient(45deg, transparent 45%, currentColor 46% 54%, transparent 55%) center 9px / 10px 10px no-repeat,
+    linear-gradient(-45deg, transparent 45%, currentColor 46% 54%, transparent 55%) center 9px / 10px 10px no-repeat,
+    linear-gradient(135deg, transparent 45%, currentColor 46% 54%, transparent 55%) center calc(100% - 9px) / 10px 10px no-repeat,
+    linear-gradient(-135deg, transparent 45%, currentColor 46% 54%, transparent 55%) center calc(100% - 9px) / 10px 10px no-repeat,
+    radial-gradient(circle, currentColor 0 3px, transparent 3.5px) center / 10px 10px no-repeat;
+}
+.hol-flake { right: 64px; top: 50%; margin-top: -66px; z-index: -1; animation: holFlakeTurn 90s linear infinite; }
+.hol-flake::before, .hol-flake::after { content: ''; left: 0; top: 0; }
+.hol-flake::before { transform: rotate(60deg); }
+.hol-flake::after { transform: rotate(-60deg); }
+@keyframes holFlakeTurn { to { transform: rotate(360deg); } }
+.hol-hero-main { position: relative; z-index: 1; min-width: 0; max-width: 620px; }
+.hol-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: #bae6fd; opacity: .9; }
+.hol-title { margin: 4px 0 6px; font-size: 26px; font-weight: 800; line-height: 1.15; color: #fff; text-shadow: 0 2px 14px rgba(125, 211, 252, .35); }
+.hol-sub { font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, .78); }
+.hol-disc { margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: #bae6fd; }
+.hol-chip {
+  position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  padding: 9px 14px; border-radius: 10px; background: rgba(2, 6, 23, .42); border: 1px solid rgba(186, 230, 253, .22);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+}
+.hol-chip-k { font-size: 10.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #bae6fd; }
+.hol-chip-v { font-size: 20px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.hol-chip.is-over .hol-chip-k { color: rgba(255, 255, 255, .8); font-size: 12px; }
+
+/* ---- sections ---- */
+.hol-sec { margin-top: 24px; }
+.hol-sec:empty { display: none; }
+.hol-sec > .shop-section-label { margin-top: 0; }
+.hol-reset, .hol-count {
+  margin-left: auto; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text-faint);
+}
+.hol-reset b { color: var(--text-normal); font-weight: 700; font-variant-numeric: tabular-nums; }
+.hol-loading { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 40px 16px; font-size: 14px; color: var(--text-muted); }
+.hol-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--bg-modifier-selected); border-top-color: var(--accent); animation: holSpin .8s linear infinite; }
+@keyframes holSpin { to { transform: rotate(360deg); } }
+.hol-pill {
+  display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 999px; background: var(--bg-tertiary); color: var(--text-muted); white-space: nowrap;
+}
+.hol-pill.is-type { background: var(--accent-soft); color: var(--accent); }
+.hol-pill.is-owned { background: rgba(35, 165, 90, .15); color: var(--online); }
+
+/* ---- deals ---- */
+.hol-deals { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.hol-deal {
+  position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border-radius: 12px;
+  background: var(--bg-secondary); border: 1px solid var(--divider); transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+.hol-deal:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, .14); box-shadow: 0 8px 20px rgba(0, 0, 0, .25); }
+.hol-deal.is-weekly {
+  border-color: var(--hol-ice-line);
+  background: linear-gradient(160deg, var(--hol-ice-soft), transparent 55%), var(--bg-secondary);
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, .12);
+}
+.hol-deal.is-weekly .hol-pill.is-type { background: var(--hol-ice-soft); color: var(--hol-ice); }
+.hol-deal.is-wait .hol-deal-title, .hol-deal.is-wait .hol-items, .hol-deal.is-done .hol-items { opacity: .7; }
+.hol-deal-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hol-ready { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--online); white-space: nowrap; }
+.hol-ready::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.hol-ready.is-wait { color: var(--text-muted); }
+.hol-ready b { font-variant-numeric: tabular-nums; }
+.hol-deal-title { font-size: 14.5px; font-weight: 700; line-height: 1.3; color: var(--text-normal); }
+.hol-deal-text { font-size: 12.5px; line-height: 1.4; color: var(--text-muted); }
+.hol-items { display: flex; flex-direction: column; gap: 4px; }
+.hol-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border-radius: 7px; background: var(--bg-tertiary); font-size: 12.5px; }
+.hol-item-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.hol-item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-normal); }
+.hol-item-kind { font-size: 10.5px; color: var(--text-faint); }
+.hol-item.is-owned .hol-item-name { color: var(--text-muted); }
+.hol-item-price { flex-shrink: 0; font-size: 12px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.hol-item-tag { flex-shrink: 0; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .3px; padding: 1px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
+.hol-item-tag.is-deal { background: rgba(35, 165, 90, .15); color: var(--online); }
+.hol-item-tag.is-owned { background: var(--bg-modifier-hover); color: var(--text-muted); }
+.hol-deal-note { margin-top: auto; padding: 7px 9px; border-radius: 7px; background: var(--bg-tertiary); font-size: 12px; line-height: 1.4; color: var(--text-muted); }
+.hol-mini { flex-shrink: 0; width: 20px; height: 20px; border-radius: 6px; background: var(--hol-sw, var(--accent)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+.hol-mini.is-ring { border-radius: 50%; background: radial-gradient(circle, var(--bg-tertiary) 0 46%, transparent 49%), var(--hol-sw, var(--accent)); }
+.hol-mini.is-badge { display: inline-flex; align-items: center; justify-content: center; background: none; box-shadow: none; }
+.hol-mini.is-art { position: relative; width: 28px; height: 28px; margin: -3px 0; overflow: hidden; background: none; box-shadow: none; }
+.hol-mini.is-art > .bnd-art { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; background: none; transform: translate(-50%, -50%) scale(.54); }
+.hol-mini.is-art .bnd-plate > span { display: none; }   /* (a name would be too small to read) */
+.hol-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-top: auto; padding-top: 2px; }
+.hol-was { font-size: 12.5px; color: var(--text-faint); }
+.hol-now { display: inline-flex; align-items: center; gap: 4px; font-size: 16px; font-weight: 800; color: var(--text-normal); font-variant-numeric: tabular-nums; }
+.hol-now svg { color: #f0b232; width: 14px; height: 14px; align-self: center; }
+.hol-save { font-size: 11px; font-weight: 800; color: var(--online); }
+.hol-back { font-size: 11px; font-weight: 800; color: var(--hol-gold); }
+.hol-deal .sic-btn { margin-top: 2px; }
+.hol-deal .sic-btn[disabled], .hol-upg .sic-btn[disabled], .hol-wcard .sic-btn[disabled] { cursor: default; }
+.hol-deal .sic-btn[disabled]:not(.is-equipped) { background: var(--bg-modifier-hover); color: var(--text-muted); }
+
+/* ---- deal upgrades ---- */
+.hol-upgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.hol-upg { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--divider); }
+.hol-upg.is-owned { border-color: rgba(35, 165, 90, .45); }
+.hol-upg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hol-upg-name { font-size: 14px; font-weight: 700; color: var(--text-normal); }
+.hol-upg-desc { flex: 1; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+.hol-upg .sic-btn.is-equipped:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+
+/* ---- the winter shop (Shop cards) ---- */
+.hol-wcard { padding-top: 12px; }
+.hol-limited {
+  position: absolute; top: 8px; left: 8px; z-index: 3; font-size: 9.5px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase;
+  padding: 2px 6px; border-radius: 4px; color: var(--hol-ice); background: var(--bg-secondary); border: 1px solid var(--hol-ice-line);
+}
+.hol-wprice { font-size: 11.5px; color: var(--text-faint); margin-top: auto; }
+.hol-wprice + .sic-btn { margin-top: 0; }
+.hol-wcard .sic-btn b { font-variant-numeric: tabular-nums; }
+.hol-wcard .sic-btn.is-owned[disabled]:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.hol-prev-fallback {
+  width: 100%; min-height: 92px; border-radius: 8px; display: flex; align-items: flex-end; justify-content: flex-start; padding: 10px;
+  background: var(--accent); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+}
+.hol-prev-fallback span { font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .55); }
+.is-theme-card .hol-prev-fallback { min-height: 120px; }
+
+@media (max-width: 640px) {
+  .hol-hero { padding: 38px 16px 16px; min-height: 0; }
+  .hol-title { font-size: 22px; }
+  .hol-flake { right: 18px; }
+  .hol-chip { align-items: flex-start; }
+  .hol-deals, .hol-upgs { grid-template-columns: 1fr; }
+}
+/* No moving snow, lights or spinning flake for anyone who asked for less motion, and none at all in Epilepsy mode. */
+@media (prefers-reduced-motion: reduce) {
+  .hol-hero::before, .hol-hero::after, .hol-lights i::before, .hol-flake { animation: none; }
+  .hol-deal, .hol-deal:hover { transition: none; transform: none; }
+}
+html[data-epilepsy] .hol-hero::before,
+html[data-epilepsy] .hol-hero::after,
+html[data-epilepsy] .hol-lights i::before,
+html[data-epilepsy] .hol-flake { animation: none !important; }
+
+/* ======== #128: Bank > Security: Absolute Zero, Flashbang, the Transactions Freezer and frozen cards (cardsec.js, bank.js) ======== */
+/* ---- #128: Card security (cardsec.js, Bank > Security) and frozen cards (bank.js) ---- */
+/* Transactions Freezer, Freeze Cards, Absolute Zero + Flashbang Trigger. Reuses .bank-sec-title, .bsec-grid, .bsec-card,
+   .bsec-c-*, .bci-badge, .bank-empty, .toggle-switch and .fld-input; these are only the new bits. */
+.csec-wrap { display: flex; flex-direction: column; gap: 14px; }
+.csec-panel {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 14px; border-radius: 10px;
+  background: var(--bg-secondary); border: 1px solid var(--divider);
+}
+.csec-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.csec-head-l { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.csec-pill {
+  font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+  font-variant-numeric: tabular-nums; background: var(--bg-primary); border: 1px solid var(--divider); color: var(--text-normal);
+}
+.csec-pill.is-ready { background: rgba(35, 165, 90, .15); border-color: rgba(35, 165, 90, .45); color: var(--online); }
+.csec-ok { color: var(--online); font-weight: 700; }
+.csec-panel .csec-empty { background: var(--bg-primary); padding: 14px; }
+.csec-empty .btn-secondary { margin-left: 10px; }
+.csec-note { font-size: 12px; color: var(--text-muted); }
+.csec-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* orders on their way, grouped by what paid for them */
+.csec-groups { display: flex; flex-direction: column; gap: 8px; }
+.csec-grp { border-radius: 9px; background: var(--bg-primary); border: 1px solid var(--divider); overflow: hidden; }
+.csec-grp.is-on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.csec-grp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 12px; cursor: pointer; }
+.csec-grp-head input { width: 16px; height: 16px; margin: 0; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+.csec-grp-head input:disabled { cursor: default; }
+.csec-grp-nobox { width: 16px; flex-shrink: 0; }
+.csec-grp.is-fixed .csec-grp-head { cursor: default; }
+.csec-grp-name { font-size: 13px; font-weight: 700; color: var(--text-normal); }
+.csec-grp-meta { margin-left: auto; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.csec-items { display: flex; flex-direction: column; border-top: 1px solid var(--divider); }
+.csec-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 64px; align-items: center; gap: 10px;
+  padding: 7px 12px 7px 36px; font-size: 12.5px;
+}
+.csec-item + .csec-item { border-top: 1px solid var(--divider); }
+.csec-item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-normal); }
+.csec-item-name small { margin-left: 4px; font-size: 11px; color: var(--text-faint); }
+.csec-item-paid { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.csec-eta { text-align: right; font-weight: 700; color: var(--text-normal); font-variant-numeric: tabular-nums; }
+
+/* Freeze Cards (Absolute Zero) */
+.csec-dur { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.csec-dur-lbl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted); }
+.csec-dur .csec-dur-n { width: 96px; flex: none; }
+.csec-dur .csec-dur-n:disabled { opacity: .5; }
+.csec-dur .csec-dur-unit { width: auto; min-width: 116px; flex: none; cursor: pointer; }
+.csec-dur-end { font-size: 12px; color: var(--text-muted); }
+.csec-cards { display: flex; flex-direction: column; gap: 6px; }
+.csec-card-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 12px; border-radius: 9px; background: var(--bg-primary); border: 1px solid var(--divider);
+}
+.csec-card-row.is-all { background: transparent; border-style: dashed; }
+.csec-card-row.is-frozen { border-color: rgba(56, 189, 248, .45); background: linear-gradient(90deg, rgba(56, 189, 248, .1), transparent 70%), var(--bg-primary); }
+.csec-card-row.is-all.is-frozen { background: rgba(56, 189, 248, .08); }
+.csec-cr-info { min-width: 0; }
+.csec-cr-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; font-weight: 700; color: var(--text-normal); }
+.csec-cr-sub { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
+.csec-card-row.is-frozen .csec-cr-sub { color: #7dd3fc; }
+body.theme-light .csec-card-row.is-frozen .csec-cr-sub { color: #0369a1; }
+
+/* Frozen cards in My Cards, Payment Methods and the card picker (bank.js). Tripwire freezes keep the red .is-frozen look;
+   a freeze the owner made is ice blue (.is-iced). */
+.bci-badge.is-iced { background: rgba(56, 189, 248, .16); color: #7dd3fc; }
+body.theme-light .bci-badge.is-iced { color: #0369a1; }
+.bank-card-item.is-iced-item { border-color: rgba(56, 189, 248, .5); }
+.bc-frost {
+  position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, rgba(224, 242, 254, .34), rgba(125, 211, 252, .12) 42%, rgba(224, 242, 254, .28));
+  box-shadow: inset 0 0 0 2px rgba(186, 230, 253, .6), inset 0 0 28px rgba(186, 230, 253, .5);
+}
+.bc-frost span {
+  padding: 3px 11px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 2px;
+  background: rgba(8, 47, 73, .78); border: 1px solid rgba(186, 230, 253, .7); color: #e0f2fe;
+}
+.bci-frozen-line {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 11px; border-radius: 8px;
+  font-size: 12px; line-height: 1.4; color: var(--text-muted);
+  background: rgba(56, 189, 248, .1); border: 1px solid rgba(56, 189, 248, .32);
+}
+.bci-frozen-line b { font-size: 12.5px; color: #7dd3fc; }
+body.theme-light .bci-frozen-line b { color: #0369a1; }
+.bci-frozen-line.is-trip { background: rgba(237, 66, 69, .1); border-color: rgba(237, 66, 69, .35); }
+.bci-frozen-line.is-trip b { color: #f87171; }
+.bank-alert-iced { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; border-color: rgba(56, 189, 248, .4); }
+.pm-row.is-frozen { border-color: rgba(56, 189, 248, .45); }
+.cpay-quick .cpay-frozen, .cpay-quick .cpay-frozen:hover { opacity: .55; cursor: not-allowed; background: var(--bg-input); }
+
+@media (max-width: 780px) {
+  .csec-item { grid-template-columns: minmax(0, 1fr) auto auto; padding-left: 12px; }
+  .csec-grp-meta { margin-left: 0; width: 100%; }
+  .csec-dur .csec-dur-n { width: 80px; }
+}
+
+/* ======== #128: Black Market goods, heat reducers, Reset stars and the jail window (hacker.js) ======== */
+/* ---- #128 hacker.js: Black Market goods, heat reducers, jail window click power / open window, staff Escape,
+   auto bail note, the Bank Security tab's card security slot (cardsec.js renders into it) ---- */
+.bm-section-title {
+  margin: 16px 0 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .6px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.bm-card.is-owned { border-color: rgba(52, 211, 153, .45); }
+.bm-req { font-size: 11px; font-weight: 700; color: #f87171; }
+.bm-req.is-met { color: #34d399; }
+.bm-live { font-size: 11px; font-weight: 700; color: #34d399; }
+
+.hc-heat-mods {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid rgba(255, 255, 255, .1);
+  margin-bottom: 12px;
+}
+.hc-hm-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hc-hm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 1px;
+  align-items: baseline;
+  font-size: 12px;
+}
+.hc-hm-name { grid-column: 1; font-weight: 700; color: var(--text-normal); }
+.hc-hm-pct { grid-column: 2; grid-row: 1; font-weight: 800; color: #34d399; white-space: nowrap; }
+.hc-hm-note { grid-column: 1 / -1; font-size: 11.5px; color: var(--text-muted); }
+.hc-hm-note:empty { display: none; }
+.hc-hm-total {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.hc-hm-total b { color: #34d399; }
+.hc-hm-empty { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+
+/* The barred window: its art sits in a span so the button itself always gets the presses (Laser Cutter holds) */
+.jail-window-box { touch-action: none; -webkit-touch-callout: none; }
+.jail-window-box .jw-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+.jw-power { font-size: 10.5px; font-weight: 800; letter-spacing: .2px; color: #b91c1c; }
+.jail-window-box.is-open { border-color: #34d399; box-shadow: 0 8px 22px rgba(16, 185, 129, .25); }
+.jail-window-box.is-open .jw-label { color: #047857; }
+.jail-staff-escape { white-space: nowrap; }
+
+.court-autobail {
+  margin: -2px 0 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, .15);
+  border: 1px solid rgba(52, 211, 153, .45);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #a7f3d0;
+}
+
+.bsec-fxcardsec:empty { display: none; }
+
+/* ======== #128: the jail Commissary (jailshop.js) ======== */
+/* ---- #128: the jail /shop, the Commissary (jailshop.js) ----
+   The window reuses the Black Market's .hack-win / .hack-skin-market / .bm-* look (so it drags, resizes from the corner
+   and goes full width on phones the same way); these rules place it and add its own parts. */
+.hack-win.fxj-win {
+  top: 84px;
+  right: 184px;   /* (left of the barred window, which sits at the chat's top right) */
+  width: 620px;
+  height: 580px;
+  z-index: 1205;
+}
+.hack-win.fxj-win:focus { outline: none; }
+.fxj-titlebar { touch-action: none; }
+.fxj-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 2px; }
+.fxj-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.fxj-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid rgba(255, 255, 255, .1);
+}
+.fxj-stat span { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: var(--text-muted); }
+.fxj-stat b {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fxj-stat.is-boost { border-color: rgba(249, 115, 22, .45); background: rgba(249, 115, 22, .08); }
+.fxj-stat.is-boost b { color: #fb923c; }
+.fxj-note { font-size: 11.5px; color: var(--text-muted); }
+.fxj-sec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 16px 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .6px;
+  text-transform: uppercase;
+  color: #f59e0b;
+}
+.fxj-sec small { font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-muted); }
+.fxj-card.is-owned { border-color: rgba(52, 211, 153, .32); }
+.fxj-card.is-equipped { border-color: rgba(245, 158, 11, .75); background: rgba(245, 158, 11, .08); }
+.fxj-state { font-size: 10.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: #34d399; }
+.fxj-card.is-equipped .fxj-state { color: #fbbf24; }
+.fxj-note-line { font-size: 11px; color: #fca5a5; }
+.fxj-boost-line { font-size: 11.5px; color: var(--text-muted); }
+.fxj-boost-line b { color: #fb923c; font-variant-numeric: tabular-nums; }
+.fxj-act { display: flex; flex-wrap: wrap; gap: 6px; }
+.fxj-act button { flex: 1 1 auto; }
+.fxj-act button:disabled { opacity: .55; cursor: default; }
+.hack-win .fxj-act .fxj-arm { background: #b91c1c; border-color: #ef4444; color: #ffffff; }
+.fxj-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+/* The payment picker and toasts show over the window while it's open (it sits above them like the Black Market) */
+body.fxj-open #card-pay-modal,
+body.fxj-open #toast-stack { z-index: 1300; }
+
+/* The Laser Cutter on the barred window (hacker.js's #jail-window-box): a held press, Overdrive's glow, and the
+   readout under the window */
+.jail-window-box.fxj-laser { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.jail-window-box.fxj-holding { transform: scale(.97); border-color: #fb923c; }
+.jail-window-box.fxj-od { border-color: #ea580c; animation: fxjOverdrive .45s ease-in-out infinite alternate; }
+@keyframes fxjOverdrive {
+  from { box-shadow: 0 0 0 2px rgba(234, 88, 12, .45), 0 0 12px rgba(249, 115, 22, .35); }
+  to { box-shadow: 0 0 0 2px rgba(234, 88, 12, .8), 0 0 26px rgba(249, 115, 22, .7); }
+}
+.fxj-hud { display: flex; flex-direction: column; gap: 3px; width: 124px; }
+.fxj-hud-t {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #334155;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.fxj-hud-bar { display: block; height: 4px; border-radius: 2px; background: #e2e8f0; overflow: hidden; }
+.fxj-hud-bar i { display: block; width: 0; height: 100%; background: #f97316; }
+.fxj-hud[data-mode="od"] .fxj-hud-t { color: #c2410c; }
+.fxj-hud[data-mode="od"] .fxj-hud-bar i { background: #dc2626; }
+.fxj-hud[data-mode="cool"] .fxj-hud-bar i { background: #94a3b8; }
+
+@media (max-width: 780px) {
+  .hack-win.fxj-win { top: 48px; height: min(78vh, 580px); }
+  .fxj-hud { width: 92px; }
+  .fxj-hud-t { font-size: 9.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jail-window-box.fxj-od { animation: none; box-shadow: 0 0 0 2px rgba(234, 88, 12, .75), 0 0 20px rgba(249, 115, 22, .55); }
+}
+
+/* ============ SHOP BUNDLES (#151) ============
+   The Shop's Bundles tab: each card shows its items as small tiles, what they'd cost one by one in a red box with a
+   slash across it, then the bundle's price and how much it saves. The Admin Panel's Shop > Bundles editor is below,
+   then the water and tornado sets. Anything here that moves stops in Epilepsy mode and with reduced motion (the end). */
+.bundle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 16px; }
+.bundle-card {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; border-radius: 12px;
+  background: var(--bg-secondary); border: 1px solid var(--divider);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.bundle-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--divider)); box-shadow: 0 8px 20px var(--shadow-color); }
+.bnd-head { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.bnd-kind { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--accent); }
+.bnd-name { font-size: 17px; font-weight: 800; line-height: 1.2; color: var(--text-normal); overflow-wrap: anywhere; }
+.bnd-desc { font-size: 12.5px; line-height: 1.35; color: var(--text-muted); overflow-wrap: anywhere; }
+/* the items */
+.bnd-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
+.bnd-tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0;
+  padding: 6px 6px 7px; border-radius: 8px; background: var(--bg-tertiary); border: 1px solid var(--divider);
+}
+.bnd-tile.is-owned { border-color: color-mix(in srgb, var(--online) 55%, var(--divider)); }
+.bnd-tile.is-gone { opacity: .55; }
+.bnd-art {
+  width: 100%; height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 6px; overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, rgba(255,255,255,.07), transparent 68%);
+}
+.bnd-tile-name { width: 100%; text-align: center; font-size: 11.5px; font-weight: 700; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bnd-tile-kind { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--text-faint); }
+.bnd-have {
+  position: absolute; top: 4px; right: 4px; z-index: 2; width: 16px; height: 16px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; background: var(--online); color: #fff;
+}
+.bnd-have svg { width: 10px; height: 10px; }
+.bnd-swatch, .bnd-banner { width: 100%; height: 100%; border-radius: 6px; border: 1px solid rgba(255,255,255,.12); }
+.bnd-art .sic-nameplate-preview.bnd-plate { height: 30px; padding: 0 6px; border-radius: 6px; }
+.bnd-art .sic-nameplate-preview.bnd-plate > span { max-width: 100%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bnd-art .bnd-fx { display: block; width: 100%; height: 100%; border-radius: 6px; }
+.bnd-art .sic-frame-preview.bnd-frame { width: 46px; height: 46px; flex: none; border-radius: 10px; }
+.bnd-font { font-size: 26px; font-weight: 700; line-height: 1; color: var(--text-normal); }
+.bnd-icon { display: inline-flex; color: var(--accent); }
+/* the price */
+.bnd-foot { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+.bnd-price { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.bnd-was {
+  position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 6px;
+  border: 1.5px solid var(--danger); color: var(--danger); font-size: 13px; font-weight: 700;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.bnd-was::after {   /* the slash, corner to corner however wide the number is */
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(to top right, transparent calc(50% - 1px), var(--danger) calc(50% - 1px), var(--danger) calc(50% + 1px), transparent calc(50% + 1px));
+}
+.bnd-now { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; color: var(--text-normal); }
+.bnd-now b { font-weight: 800; }
+.bnd-now > svg { color: #f0b232; }
+.bnd-off { padding: 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 800; color: var(--online); background: color-mix(in srgb, var(--online) 18%, transparent); }
+.bnd-off.is-more { color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, transparent); }
+.bnd-have-note, .bnd-owned-sub { font-size: 12.5px; color: var(--text-muted); }
+.bnd-owned { display: flex; align-items: center; gap: 8px; }
+.bnd-owned-tag {
+  padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px;
+  color: var(--online); background: color-mix(in srgb, var(--online) 18%, transparent);
+}
+.bnd-off-sale { padding: 8px 0; font-size: 13px; font-weight: 700; color: var(--text-muted); }
+.bundle-card .sic-btn { margin-top: 0; min-height: 36px; }
+.bundle-card .sic-btn[disabled] { cursor: default; }
+/* Six tabs and Browse don't fit across a phone, so the Shop's tabs wrap onto two rows there */
+@media (max-width: 600px) {
+  .shop-tabs { flex-wrap: wrap; flex-shrink: 1; min-width: 0; row-gap: 2px; }
+  .shop-tab { padding: 7px 9px; font-size: 14px; }
+}
+body.is-mobile .shop-tabs { flex-wrap: wrap; flex-shrink: 1; min-width: 0; row-gap: 2px; }
+@media (max-width: 420px) {
+  .bnd-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .bnd-tile { padding: 5px 4px 6px; }
+}
+
+/* ---- Admin Panel: Shop > Bundles ---- */
+.bundle-mgr-desc { margin-bottom: 12px; font-size: 13px; color: var(--text-muted); }
+.bundle-mgr-count { margin-left: 6px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text-faint); }
+.bundle-picked { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.bundle-picked-empty { padding: 4px 0; font-size: 13px; color: var(--text-faint); }
+.bundle-chip { max-width: 100%; }
+.bundle-chip > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bundle-chip.is-gone { box-shadow: inset 0 0 0 1px var(--danger); }
+.bundle-chip-rm { padding: 2px; margin-right: -3px; border: none; border-radius: 50%; background: none; }
+.bundle-chip-rm:hover, .bundle-chip-rm:focus-visible { color: var(--danger); background: var(--bg-modifier-hover); outline: none; }
+.bundle-results { display: flex; flex-direction: column; gap: 2px; max-height: 240px; margin-top: 6px; overflow-y: auto; }
+.bundle-results:empty { display: none; }
+.bundle-result {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: none; border-radius: 6px;
+  background: var(--bg-secondary); color: var(--text-normal); font-size: 13px; text-align: left; cursor: pointer;
+}
+.bundle-result:hover, .bundle-result:focus-visible { background: var(--bg-modifier-selected); outline: none; }
+.bundle-result-kind { flex: 0 0 92px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; color: var(--text-faint); }
+.bundle-result-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.bundle-result-price { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; font-weight: 700; color: var(--text-muted); }
+.bundle-result-price svg, .bundle-total svg { color: #f0b232; }
+.bundle-results-empty { padding: 6px 2px; font-size: 13px; color: var(--text-faint); }
+/* the total only changes by adding or taking out items, so it looks like a box you can't type in */
+.bundle-total {
+  display: flex; align-items: center; gap: 6px; padding: 9px 11px; border-radius: 4px; cursor: default; user-select: none;
+  background: var(--bg-tertiary); border: 1px dashed color-mix(in srgb, var(--text-muted) 40%, transparent); color: var(--text-normal); font-size: 14px;
+}
+.bundle-total span { color: var(--text-muted); }
+.bundle-price-pair { display: flex; align-items: flex-start; gap: 12px; }
+.bundle-price-pair .field { flex: 1; min-width: 0; }
+.bundle-or { align-self: center; font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--text-faint); }
+.bundle-est { min-height: 18px; margin-top: 5px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+.bundle-est.is-more { color: var(--danger); }
+.bundle-mgr-actions { flex-wrap: wrap; margin-top: 12px; }
+@media (max-width: 600px) {
+  .bundle-price-pair { flex-direction: column; gap: 0; }
+  .bundle-price-pair .field { width: 100%; }
+  .bundle-or { align-self: flex-start; margin: -8px 0 8px; }
+}
+
+/* ============ THE WATER AND TORNADO SETS (#151) ============ */
+/* Water nameplate: deep water with light coming down through it, and bubbles drifting up */
+.nameplate-water {
+  background:
+    radial-gradient(ellipse 70% 60% at 50% -10%, rgba(140,220,255,.35), transparent 70%),
+    linear-gradient(180deg, #1279b8 0%, #0b558c 48%, #05304f 100%);
+}
+.nameplate-water::before, .nameplate-water::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.nameplate-water::before {   /* the light: soft shafts drifting sideways, slanted, fading toward the bottom */
+  left: -25%; right: -25%; border-radius: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 14px, rgba(170,232,255,.22) 19px, transparent 24px 37px);
+  background-size: 148px 100%;
+  -webkit-mask: linear-gradient(180deg, #000, rgba(0,0,0,.2));
+  mask: linear-gradient(180deg, #000, rgba(0,0,0,.2));
+  transform: skewX(-14deg);
+  animation: nameplateWaterLight 7s linear infinite;
+}
+@keyframes nameplateWaterLight { to { background-position: 148px 0; } }
+.nameplate-water::after {   /* bubbles */
+  background:
+    radial-gradient(circle, rgba(255,255,255,.9) 0 1px, rgba(200,240,255,.55) 1.5px, transparent 2.3px),
+    radial-gradient(circle, transparent 0 1.6px, rgba(210,245,255,.75) 2px, transparent 2.6px),
+    radial-gradient(circle, rgba(255,255,255,.8) 0 .8px, transparent 1.6px);
+  background-size: 53px 36px, 79px 48px, 37px 28px;
+  background-position: 12px 6px, 40px 20px, 25px 2px;
+  animation: nameplateWaterBubbles 6s linear infinite;
+}
+@keyframes nameplateWaterBubbles { to { background-position: 12px -30px, 40px -28px, 25px -54px; } }
+/* Tornado nameplate: storm light, and a tornado at the right end, its bands sliding up as it turns and sways */
+.nameplate-tornado {
+  background:
+    radial-gradient(ellipse 22% 55% at 82% 108%, rgba(168,140,100,.6), transparent 72%),
+    linear-gradient(180deg, #3d4a46 0%, #29342f 50%, #1a211f 100%);
+}
+.nameplate-tornado::before {
+  content: ''; position: absolute; top: -12%; bottom: -4%; right: 7%; width: 22%; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(10,14,13,.45), transparent 30%, transparent 70%, rgba(10,14,13,.45)),
+    repeating-linear-gradient(180deg, rgba(222,232,227,.62) 0 3px, rgba(150,168,160,.22) 3px 7px, rgba(88,106,98,.42) 7px 10px);
+  background-size: 100% 100%, 100% 20px;
+  clip-path: polygon(0 0, 100% 0, 64% 52%, 56% 100%, 44% 100%, 36% 52%);
+  transform-origin: 50% 100%;
+  animation: nameplateTornadoSpin .9s linear infinite, nameplateTornadoSway 3.6s ease-in-out infinite alternate;
+}
+@keyframes nameplateTornadoSpin { to { background-position: 0 0, 0 -20px; } }
+@keyframes nameplateTornadoSway { from { transform: skewY(-7deg) skewX(-7deg); } to { transform: skewY(-7deg) skewX(7deg); } }
+
+/* Riptide and Cyclone frames: rings like the other ring frames (a gradient masked down to a ring), turned with
+   @property (an older browser shows them standing still). Riptide has a second, thinner current inside going the
+   other way; Cyclone turns in gusts. */
+@property --rt-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --cy-turn { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.sic-frame-preview.frame-riptide, .sic-frame-preview.frame-cyclone { border-color: transparent; }
+.frame-riptide { --ring: 5px; box-shadow: inset 0 0 18px rgba(40,170,240,.35); }
+.frame-cyclone { --ring: 5px; box-shadow: inset 0 0 18px rgba(110,150,135,.3); }
+.frame-riptide::before, .frame-riptide::after, .frame-cyclone::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: var(--ring); pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.frame-riptide::before {
+  background: conic-gradient(from var(--rt-turn), #0b3f80, #1fa8ec 14%, #d9f6ff 20%, #1a8fd6 28%, #063a63 45%, #2bb5f5 62%, #f2fdff 68%, #1580c8 76%, #0b3f80);
+  animation: frameRiptideTurn 6s linear infinite;
+}
+.frame-riptide::after {
+  inset: 5px; padding: 2px;
+  background: conic-gradient(from var(--rt-turn), transparent 0 8%, rgba(235,250,255,.9) 12%, transparent 17% 45%, rgba(190,240,255,.8) 50%, transparent 56% 80%, rgba(235,250,255,.85) 85%, transparent 90%);
+  animation: frameRiptideTurn 4.5s linear infinite reverse;
+}
+@keyframes frameRiptideTurn { to { --rt-turn: 360deg; } }
+.frame-cyclone::before {
+  background: conic-gradient(from var(--cy-turn), #2f3b38, #8fa89f 10%, #e3ece8 14%, #6f8a80 20%, #24302c 34%, #4fae8c 48%, #b9d8c9 53%, #3b4a45 62%, #8a7a5c 74%, #d8e4df 80%, #46564f 88%, #2f3b38);
+  animation: frameCycloneTurn 5s cubic-bezier(.45,.05,.35,1) infinite;
+}
+@keyframes frameCycloneTurn { to { --cy-turn: 720deg; } }
+
+/* Water theme: sunlight coming down from the surface in the top-right corner of the screen, slowly swaying and
+   shimmering behind every panel (body::before is the theme's gradient; this sits just above it, like the black hole).
+   The Shop card shows a small one. */
+body.shop-anim-water::after, .sic-theme-preview.sic-theme-water::before {
+  content: ''; position: fixed; z-index: -1; pointer-events: none;
+  right: -10vmin; top: -10vmin; width: 90vmin; height: 90vmin;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(200,244,255,.5) 0%, rgba(120,210,250,.18) 18%, transparent 42%),
+    repeating-conic-gradient(from 180deg at 100% 0%, rgba(150,225,255,0) 0deg, rgba(150,225,255,.26) 2.5deg, rgba(150,225,255,0) 5deg 9deg, rgba(190,240,255,.14) 11deg, rgba(150,225,255,0) 13deg 17deg);
+  -webkit-mask: radial-gradient(circle at 100% 0%, #000 0 25%, transparent 70%);
+  mask: radial-gradient(circle at 100% 0%, #000 0 25%, transparent 70%);
+  transform-origin: 100% 0%;
+  animation: shopWaterSway 10s ease-in-out infinite alternate, shopWaterShimmer 3.2s ease-in-out infinite alternate;
+}
+.sic-theme-preview.sic-theme-water::before { position: absolute; z-index: 0; right: -20px; top: -20px; width: 180px; height: 180px; animation-duration: 6s, 2.4s; }
+@keyframes shopWaterSway { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+@keyframes shopWaterShimmer { from { opacity: .7; } to { opacity: 1; } }
+/* Tornado theme: a tornado in the bottom-right corner of the screen, wide at the top and thin where it kicks up dust,
+   its bands sliding up as it turns while it sways. The funnel's shape is a mask, so the dust and bands keep inside it. */
+body.shop-anim-tornado::after, .sic-theme-preview.sic-theme-tornado::before {
+  content: ''; position: fixed; z-index: -1; pointer-events: none;
+  right: 3vmin; bottom: -2vmin; width: 36vmin; height: 78vmin;
+  background:
+    radial-gradient(ellipse 48% 7% at 50% 95%, rgba(160,138,104,.65), rgba(160,138,104,.2) 60%, transparent),
+    linear-gradient(90deg, rgba(8,12,11,.55), transparent 30%, transparent 70%, rgba(8,12,11,.55)),
+    repeating-linear-gradient(180deg, rgba(205,220,213,.38) 0 5px, rgba(130,150,142,.14) 5px 12px, rgba(70,88,82,.3) 12px 16px);
+  background-size: 100% 100%, 100% 100%, 100% 32px;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='f' x2='0' y2='1'%3E%3Cstop offset='0' stop-opacity='0'/%3E%3Cstop offset='.25'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23f)' d='M0 0H100C84 22 67 48 59 76Q55.5 89 56 95H44Q44.5 89 41 76C33 48 16 22 0 0Z'/%3E%3Cellipse cx='50' cy='95' rx='40' ry='4.5' fill-opacity='.8'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='f' x2='0' y2='1'%3E%3Cstop offset='0' stop-opacity='0'/%3E%3Cstop offset='.25'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23f)' d='M0 0H100C84 22 67 48 59 76Q55.5 89 56 95H44Q44.5 89 41 76C33 48 16 22 0 0Z'/%3E%3Cellipse cx='50' cy='95' rx='40' ry='4.5' fill-opacity='.8'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  transform-origin: 50% 100%;
+  animation: shopTornadoSpin 1.6s linear infinite, shopTornadoSway 8s ease-in-out infinite alternate;
+}
+.sic-theme-preview.sic-theme-tornado::before { position: absolute; z-index: 0; right: 12px; bottom: -4px; width: 62px; height: 112px; animation-duration: 1.2s, 5s; }
+@keyframes shopTornadoSpin { to { background-position: 0 0, 0 0, 0 -32px; } }
+@keyframes shopTornadoSway { from { transform: skewY(-6deg) skewX(-4deg); } to { transform: skewY(-6deg) skewX(4deg); } }
+.sic-theme-water .sic-theme-overlay, .sic-theme-tornado .sic-theme-overlay { position: relative; z-index: 1; }
+
+/* Epilepsy mode and reduced motion: all of it holds still */
+html[data-epilepsy] body.shop-anim-water::after, html[data-epilepsy] .sic-theme-water::before,
+html[data-epilepsy] body.shop-anim-tornado::after, html[data-epilepsy] .sic-theme-tornado::before,
+html[data-epilepsy] .nameplate-water::before, html[data-epilepsy] .nameplate-water::after,
+html[data-epilepsy] .nameplate-tornado::before,
+html[data-epilepsy] .frame-riptide::before, html[data-epilepsy] .frame-riptide::after,
+html[data-epilepsy] .frame-cyclone::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  body.shop-anim-water::after, .sic-theme-water::before, body.shop-anim-tornado::after, .sic-theme-tornado::before,
+  .nameplate-water::before, .nameplate-water::after, .nameplate-tornado::before,
+  .frame-riptide::before, .frame-riptide::after, .frame-cyclone::before { animation: none !important; }
+}

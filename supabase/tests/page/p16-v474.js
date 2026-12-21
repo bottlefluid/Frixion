@@ -122,8 +122,8 @@ check('v4.74: mobile touch devices open Mouse Maze directly with Gamepad ON (no 
 if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 for (const ch of 'ninecircles') document.dispatchEvent(new KeyboardEvent('keydown', { key: ch, code: 'Key' + ch.toUpperCase(), bubbles: true }));
 check('v4.74: typing "ninecircles" unlocks the Nine Circles (gdwave) egg', !!(await until(() => eggFoundSet.has('gdwave'), 6000)));
-check('v4.74: EGGS total is 93 with v4.74 group present',
-  EGGS.length === 93 && EGG_GROUPS.some(([name, ids]) => /v4\.74/.test(name) && ids.join() === 'liquiddash,pocketmaze,gdwave'),
+check('v4.74: EGGS total is at least 93 with v4.74 group present',
+  EGGS.length >= 93 && EGG_GROUPS.some(([name, ids]) => /v4\.74/.test(name) && ids.join() === 'liquiddash,pocketmaze,gdwave'),
   EGGS.length);
 
 return T.report();

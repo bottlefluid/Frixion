@@ -19,8 +19,8 @@ await until(() => (myProfile && myProfile.orbs) >= 50000, 4000);
 
 // ---------- 1. Changelog & 105 Easter Eggs ----------
 const groupEggIds = EGG_GROUPS.flatMap(g => g[1]);
-check('v4.78: UPDATES top is 4.78, EGGS total is 105, all 3 new eggs registered & grouped',
-  UPDATES[0].v === '4.78' && EGGS.length === 105 && new Set(groupEggIds).size === 105
+check('v4.78: UPDATES has 4.78, EGGS total is at least 105, every egg is in a group, all 3 new eggs registered',
+  UPDATES.some(u => u.v === '4.78') && EGGS.length >= 105 && new Set(groupEggIds).size === EGGS.length
   && !!EGG_BY_ID.shoprush && !!EGG_BY_ID.cleandms && !!EGG_BY_ID.prismframe,
   { v: UPDATES[0].v, count: EGGS.length, grouped: new Set(groupEggIds).size });
 
@@ -164,7 +164,7 @@ check('v4.78: UPDATES top is 4.78, EGGS total is 105, all 3 new eggs registered 
   await until(() => !!document.querySelector('#shop-sec-rush.on') && (document.querySelector('.shop-rush-banner')?.textContent || '').includes('THE GREAT SHOP RUSH'), 4000);
   check('#98b: Shop Rush Featured displays THE GREAT SHOP RUSH banner with live count & jump pills',
     document.querySelector('.shop-rush-banner').textContent.includes('THE GREAT SHOP RUSH')
-    && document.querySelectorAll('.shop-rush-pill').length >= 7);
+    && document.querySelectorAll('.shop-rush-pill').length >= 6);   // (Badges is a 7th while APRIL_FOOLS_BADGES_ON)
 
   // Lazy rendering: clicking Themes renders first 48 (+ Free) instead of 1,000+ DOM cards
   document.querySelector('.shop-rush-pill[data-jump-tab="themes"]').click();
@@ -181,18 +181,20 @@ check('v4.78: UPDATES top is 4.78, EGGS total is 105, all 3 new eggs registered 
   check('#98d: Load More smoothly appends the next batch of Shop items', afterMoreCards > initialThemeCards + 30,
     { initialThemeCards, afterMoreCards });
 
-  // Collection filter + price sort
-  const secSel = document.querySelector('#shop-pane-themes [data-sf="sec"]');
-  secSel.value = 'Cyberpunk';
-  secSel.dispatchEvent(new Event('change'));
+  // Category chip + price sort (v4.87: the Collection list became category chips you can mix and match, request 150)
+  const cyberChip = document.querySelector('#shop-pane-themes .shop-cat-chip[data-cat="cyberpunk"]');
+  if (cyberChip) cyberChip.click();
+  await wait(60);
   const sortSel = document.querySelector('#shop-pane-themes [data-sf="sort"]');
   sortSel.value = 'price_asc';
   sortSel.dispatchEvent(new Event('change'));
   await wait(60);
   const firstShownIds = [...document.querySelectorAll('#shop-pane-themes .shop-item-card[data-item]')].slice(0, 10).map(el => el.dataset.item);
   const pricesAsc = firstShownIds.map(id => (shopThemeById(id) || {}).price || 0);
-  const sortedOk = pricesAsc.length >= 5 && pricesAsc.every((v, i) => i === 0 || v >= pricesAsc[i - 1]);
-  check('#98e: Collection filter (Cyberpunk) and Price Low-to-High sort work cleanly', sortedOk, { pricesAsc });
+  const cyberOnly = firstShownIds.every(id => shopCatIdsOf('themes', shopThemeById(id) || {}).includes('cyberpunk'));
+  const sortedOk = !!cyberChip && cyberOnly && pricesAsc.length >= 5 && pricesAsc.every((v, i) => i === 0 || v >= pricesAsc[i - 1]);
+  check('#98e: Category chip (Cyberpunk) and Price Low-to-High sort work cleanly', sortedOk, { chip: !!cyberChip, cyberOnly, pricesAsc });
+  { const on = document.querySelector('#shop-pane-themes .shop-cat-chip[data-cat="cyberpunk"].on'); if (on) on.click(); }
 
   // Global search from Featured
   document.querySelector('.shop-tab[data-shop-tab="featured"]').click();
@@ -207,7 +209,10 @@ check('v4.78: UPDATES top is 4.78, EGGS total is 105, all 3 new eggs registered 
 
   // Real server purchase + equip of a Great Shop Rush Gradient Profile Frame -> triggers prismframe egg & renders on profile!
   const pf = profileFrameById('gsr_pf_0001');
-  const orbsBefore = myProfile.orbs;
+  await patch('users/' + myProfile.username, { delivery: { upgrades: { instant: true } } });   // (v4.87: Shop buys come by delivery unless you have Instant Orders)
+  const pay = await T.payWithMainCard();   // (v4.82: a Shop buy is paid with a card, plus its brand's tax)
+  const orbsBefore = myProfile.orbs, pfCost = pf.price + pay.fee(pf.price), eggsBefore = new Set(eggFoundSet);
+  const eggOrbs = () => [...eggFoundSet].filter(id => !eggsBefore.has(id)).reduce((s, id) => s + EGG_TIERS[EGG_BY_ID[id].t].orbs, 0);   // (Tax Season and Prism Border pay in calls of their own)
   await buyShopItem('profile_frames', 'gsr_pf_0001');
   const boughtOnlyOk = await until(() => (myProfile.ownedProfileFrames || []).includes('gsr_pf_0001'), 5000);
   check('#104: buying GSR Gradient Profile Frame gsr_pf_0001 does not auto-equip it',
@@ -216,7 +221,7 @@ check('v4.78: UPDATES top is 4.78, EGGS total is 105, all 3 new eggs registered 
   await equipShopItem('profile_frames', 'gsr_pf_0001');
   const boughtOk = await until(() => (myProfile.ownedProfileFrames || []).includes('gsr_pf_0001') && myProfile.equippedProfileFrame === 'gsr_pf_0001', 5000);
   check('#98g: buying & equipping GSR Gradient Profile Frame gsr_pf_0001 works end-to-end with server pricing',
-    !!boughtOk && myProfile.orbs === orbsBefore - pf.price, { boughtOk, orbsBefore, after: myProfile.orbs, price: pf.price });
+    !!boughtOk && !!(await until(() => eggFoundSet.has('taxseason') && myProfile.orbs === orbsBefore - pfCost + eggOrbs(), 5000)), { boughtOk, orbsBefore, after: myProfile.orbs, price: pf.price, pfCost, eggOrbs: eggOrbs() });
   check('#98h: equipping a gradient profile frame awards prismframe (Prism Border) egg',
     !!(await until(() => eggFoundSet.has('prismframe'), 5000)));
 

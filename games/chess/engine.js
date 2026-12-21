@@ -303,16 +303,87 @@ export function gameStatus(s, keys) {
   return { over: false, check, legal };
 }
 // Plays a list of moves (UCI) from a start position. Throws on an illegal one, so the server can trust the result.
+// An edit ('@' + FEN, see editFen) puts that position on the board instead: its move is null, its SAN 'Edit', and
+// positions from before it never count as repeats of the ones after (each edit gives the keys after it a new ' ~n').
 export function replay(moves, fen = START_FEN) {
-  const s = fromFen(fen), keys = [repKey(s)], sans = [], list = [], hashes = [s.hash];
+  let s = fromFen(fen), hashes = [s.hash], edits = 0;
+  const keys = [repKey(s)], sans = [], list = [];
   for (const u of moves || []) {
+    if (isEdit(u)) {
+      s = fromFen(u.slice(1));
+      edits++;
+      sans.push('Edit'); list.push(null);
+      keys.push(repKey(s) + ' ~' + edits); hashes = [s.hash];
+      continue;
+    }
     const legal = legalMoves(s), m = findMove(s, u, legal);
     if (m == null) throw new Error('That move isn\'t legal.');
     sans.push(san(s, m, legal)); list.push(m);
     make(s, m); s.undo.length = 0;
-    keys.push(repKey(s)); hashes.push(s.hash);
+    keys.push(edits ? repKey(s) + ' ~' + edits : repKey(s)); hashes.push(s.hash);
   }
   return { s, keys, sans, moves: list, hashes };
+}
+
+// ---------- the Owner's board edits (games list them as '@' + FEN) ----------
+// The Owner can put, take off or move any piece and switch whose turn it is, against Sapphire or in an online game
+// (the server only lets the Owner). The position after an edit goes in the move list as '@' + its FEN.
+export const isEdit = u => typeof u === 'string' && u.charAt(0) === '@';
+const HOME = { K: 4, k: 116 };
+// Checks an edited position against the one before it (both FENs) and returns { fen } as the game keeps it, or { error }.
+// Only the board and whose turn it is come from `fen`: castling can only be lost (a king or rook off its square), en
+// passant goes, the fifty-move count starts over and the move number goes on. The game needs one king a side, no pawn
+// on the first or last row, and the side that isn't moving can't be in check (its king could be taken).
+export function editFen(prevFen, fen) {
+  let p, s;
+  try { p = fromFen(prevFen); } catch { return { error: 'That game\'s board is broken.' }; }
+  const parts = String(fen || '').trim().split(/\s+/);
+  if (parts.length < 2 || (parts[1] !== 'w' && parts[1] !== 'b') || !/^[1-8pnbrqkPNBRQK/]+$/.test(parts[0])) return { error: 'That isn\'t a board.' };
+  if ((parts[0].match(/K/g) || []).length !== 1 || (parts[0].match(/k/g) || []).length !== 1) return { error: 'Each side needs exactly one king.' };
+  try { s = fromFen(`${parts[0]} ${parts[1]} - - 0 1`); } catch { return { error: 'That isn\'t a board.' }; }
+  for (let f = 0; f < 8; f++) if ((s.b[f] & 7) === PAWN || (s.b[112 + f] & 7) === PAWN) return { error: 'Pawns can\'t stand on the first or last row.' };
+  if (attacked(s, s.kings[s.turn ? 0 : 1], s.turn)) return { error: `${s.turn ? 'White' : 'Black'}'s king can't be in check on ${s.turn ? 'Black' : 'White'}'s turn.` };
+  let castle = 0;
+  if (s.b[HOME.K] === KING) castle |= (s.b[7] === ROOK ? 1 : 0) | (s.b[0] === ROOK ? 2 : 0);
+  if (s.b[HOME.k] === (KING | BLACK)) castle |= (s.b[119] === (ROOK | BLACK) ? 4 : 0) | (s.b[112] === (ROOK | BLACK) ? 8 : 0);
+  s.castle = castle & p.castle;
+  s.ep = -1; s.half = 0;
+  s.full = p.full + (p.turn && !s.turn ? 1 : 0);
+  s.hash = hashOf(s);
+  const out = toFen(s);
+  if (out.split(' ').slice(0, 2).join(' ') === String(prevFen).trim().split(/\s+/).slice(0, 2).join(' ')) return { error: 'Nothing changed.' };
+  return { fen: out };
+}
+// One edit on the board `fen`, then editFen's checks. op: { t: 'put', sq, code } puts a piece ('wQ', 'bN'...; a side's
+// king moves there instead of making a second one), { t: 'del', sq } takes one off, { t: 'move', from, to } moves any
+// piece anywhere (taking what's there; a pawn reaching its last row becomes a queen) and gives the turn to the other
+// color, { t: 'turn' } switches whose turn it is. Returns { fen }, { error } or { none: true } (nothing to do).
+export function editBoard(fen, op) {
+  let s;
+  try { s = fromFen(fen); } catch { return { error: 'That game\'s board is broken.' }; }
+  const o = op || {}, n = clone(s), on = sq => Number.isInteger(sq) && sq >= 0 && sq < 128 && !(sq & 0x88);
+  if (o.t === 'put') {
+    const code = String(o.code || ''), t = ' PNBRQK'.indexOf(code.charAt(1)), black = code.charAt(0) === 'b';
+    if (!on(o.sq) || code.length !== 2 || t < 1 || (!black && code.charAt(0) !== 'w')) return { error: 'Pick a piece first.' };
+    const pc = t | (black ? BLACK : 0), there = n.b[o.sq];
+    if (there === pc) return { none: true };
+    if ((there & 7) === KING) return { error: 'Each side needs a king. Move it instead.' };
+    if (t === KING) n.b[n.kings[black ? 1 : 0]] = 0;
+    n.b[o.sq] = pc;
+  } else if (o.t === 'del') {
+    if (!on(o.sq) || !n.b[o.sq]) return { none: true };
+    if ((n.b[o.sq] & 7) === KING) return { error: 'Each side needs a king.' };
+    n.b[o.sq] = 0;
+  } else if (o.t === 'move') {
+    if (!on(o.from) || !on(o.to) || o.from === o.to || !n.b[o.from]) return { none: true };
+    const pc = n.b[o.from];
+    if ((n.b[o.to] & 7) === KING && n.b[o.to] !== pc) return { error: 'Each side needs a king.' };
+    n.b[o.to] = (pc & 7) === PAWN && (o.to >> 4) === (pc & BLACK ? 0 : 7) ? QUEEN | (pc & BLACK) : pc;
+    n.b[o.from] = 0;
+    n.turn = (pc & BLACK) ^ BLACK;
+  } else if (o.t === 'turn') n.turn ^= BLACK;
+  else return { error: 'That isn\'t an edit.' };
+  return editFen(fen, toFen(n));
 }
 
 // ---------- evaluation (centipawns, for the side to move) ----------

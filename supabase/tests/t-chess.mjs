@@ -173,5 +173,42 @@ check('No moves: no move and a level score (stalemate)', res.move === null && re
   check(`Self-play: ${plies} legal moves${end ? ', ended by ' + end.reason + ' ' + end.result : ' (move cap)'}`, !bad, bad);
 }
 
+section('5. The Owner\'s board edits (v4.87)');
+{
+  const after = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2';   // (1. e4 e5)
+  let e = C.editFen(after, 'rnb1kbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w');
+  check('editFen: queen taken off, castling kept, en passant gone, move 2, the fifty-move count starts over',
+    e.fen === 'rnb1kbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', e);
+  e = C.editFen(after, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR b');
+  check('editFen: switching to Black keeps the move number; Black moving then makes it 3',
+    e.fen === 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2' && C.toFen(C.play(C.fromFen(e.fen), C.findMove(C.fromFen(e.fen), 'b8c6'))).endsWith(' w KQkq - 1 3'), e);
+  check('editFen: a rook off its square loses that castling right for good',
+    C.editFen(after, 'rnbqkbn1/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w').fen.split(' ')[2] === 'KQq'
+    && C.editFen('rnbqkbn1/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQq - 0 2', 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w').fen.split(' ')[2] === 'KQq');
+  check('editFen refuses: no or two kings, a pawn on the first or last row, the waiting side in check, no change, junk',
+    /one king/.test(C.editFen(after, '8/8/8/8/8/8/8/4K3 w').error) && /one king/.test(C.editFen(after, 'k6k/8/8/8/8/8/8/4K3 w').error)
+    && /last row/.test(C.editFen(after, 'k6P/8/8/8/8/8/8/4K3 w').error) && /last row/.test(C.editFen(after, 'k7/8/8/8/8/8/8/p3K3 w').error)
+    && /in check/.test(C.editFen(after, 'k7/8/8/8/8/8/8/R3K3 w').error) && /Nothing changed/.test(C.editFen(after, after).error)
+    && !!C.editFen(after, 'hello w').error && !!C.editFen(after, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR x').error);
+  const b = C.fromFen(after), sq = n => (n.charCodeAt(1) - 49) * 16 + n.charCodeAt(0) - 97;
+  check('editBoard put: a white queen on d5; a king put elsewhere moves there; a king can\'t be covered',
+    C.editBoard(after, { t: 'put', sq: sq('d5'), code: 'wQ' }).fen.startsWith('rnbqkbnr/pppp1ppp/8/3Qp3/')
+    && C.editBoard(after, { t: 'put', sq: sq('e3'), code: 'wK' }).fen.startsWith('rnbqkbnr/pppp1ppp/8/4p3/4P3/4K3/PPPP1PPP/RNBQ1BNR w kq ')
+    && /king/.test(C.editBoard(after, { t: 'put', sq: sq('e8'), code: 'wQ' }).error) && !!b);
+  check('editBoard move: any piece anywhere (checking the side that moves next is fine), the turn goes to the other color, a pawn on its last row becomes a queen',
+    C.editBoard(after, { t: 'move', from: sq('d8'), to: sq('d2') }).fen === 'rnb1kbnr/pppp1ppp/8/4p3/4P3/8/PPPq1PPP/RNBQKBNR w KQkq - 0 2'
+    && C.editBoard(after, { t: 'move', from: sq('g8'), to: sq('f3') }).fen === 'rnbqkb1r/pppp1ppp/8/4p3/4P3/5n2/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
+    && C.editBoard('k7/4P3/8/8/8/8/8/4K3 w - - 0 1', { t: 'move', from: sq('e7'), to: sq('e8') }).fen === 'k3Q3/8/8/8/8/8/8/4K3 b - - 0 1');
+  check('editBoard move: uncovering your own king, so it could be taken, is refused',
+    /in check/.test(C.editBoard('4k3/4r3/8/8/8/8/8/4R1K1 w - - 0 1', { t: 'move', from: sq('e7'), to: sq('a7') }).error || ''));
+  check('editBoard del and turn: a king can\'t be taken off; an empty square is no change',
+    /king/.test(C.editBoard(after, { t: 'del', sq: sq('e1') }).error) && C.editBoard(after, { t: 'del', sq: sq('e3') }).none === true
+    && C.editBoard(after, { t: 'del', sq: sq('e4') }).fen.startsWith('rnbqkbnr/pppp1ppp/8/4p3/8/8/') && C.editBoard(after, { t: 'turn' }).fen.split(' ')[1] === 'b');
+  r = C.replay(['e2e4', 'e7e5', '@rnb1kbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', 'g1f3']);
+  check('replay plays through an edit (an Edit entry with no move) and keys after it are new positions',
+    r.sans.join() === 'e4,e5,Edit,Nf3' && r.moves[2] === null && r.keys[3].endsWith(' ~1') && r.keys[4].endsWith(' ~1')
+    && C.toFen(r.s) === 'rnb1kbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', r.sans);
+}
+
 process.exit(summary() ? 1 : 0);
 function summary() { console.log(`\n${pass} passed, ${fail} failed`); return fail; }

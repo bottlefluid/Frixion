@@ -4,6 +4,9 @@
 // Exposes openBank, bankSyncOnLogin, bankResetOnLogout, bankProfileChanged,
 // renderPaymentSettings, bankWithPayment, bankHandleApiError, isAccountBricked,
 // bankGuardAction on window for script.js and casino.js.
+// #128: frozen cards (frozenUntil) show as Frozen (until when, or forever) on the card,
+// in My Cards and Payment Methods, and can't be picked to pay; bankGetCards,
+// bankPatchCards and friends are for cardsec.js (Bank > Security).
 // ============================================================
 (function () {
 'use strict';
@@ -24,6 +27,31 @@ const fullPan = pan => {
   return d.length === 16 ? `${d.slice(0, 4)} ${d.slice(4, 8)} ${d.slice(8, 12)} ${d.slice(12, 16)}` : d;
 };
 const cardTypeLabel = c => (c && c.isMain ? 'MAIN DEBIT' : c && c.type === 'credit' ? 'CREDIT' : c && c.type === 'gift' ? 'GIFT CARD' : 'DEBIT');
+
+// Frozen cards (#128). frozenUntil: 0 or missing = not frozen, -1 = frozen until its owner unfreezes it, else the time
+// (ms) it thaws. Auto-Freeze Tripwire freezes a card for 12 hours from the hit that set compromisedAt; any other freeze
+// is the owner's own (Absolute Zero Transactions Freezer, in Security). A frozen card can't pay for anything; the server
+// checks that, this only shows it.
+const TRIPWIRE_FREEZE_MS = 12 * 60 * 60 * 1000;
+function isCardFrozen(c, now = Date.now()) {
+  const f = Number(c && c.frozenUntil) || 0;
+  return f === -1 || f > now;
+}
+function frozenByTripwire(c) {
+  const f = Number(c && c.frozenUntil) || 0, at = Number(c && c.compromisedAt) || 0;
+  return f > 0 && at > 0 && f === at + TRIPWIRE_FREEZE_MS;
+}
+function fmtWhen(ms) {
+  const d = new Date(Number(ms) || 0);
+  const opts = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  return d.toLocaleString([], opts);
+}
+function frozenText(c, now = Date.now()) {
+  if (!isCardFrozen(c, now)) return '';
+  const f = Number(c.frozenUntil);
+  return f === -1 ? 'Frozen forever' : `Frozen until ${fmtWhen(f)}`;
+}
 
 const CHIP_SVG = `<svg class="bc-chip" viewBox="0 0 46 34" aria-hidden="true">
   <defs><linearGradient id="chipGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f7df94"/><stop offset="48%" stop-color="#d4a644"/><stop offset="100%" stop-color="#9e741f"/></linearGradient></defs>
@@ -397,6 +425,9 @@ function cardVisualHTML(c, opts = {}) {
   const gUnits = toUnits(c.gubbyUnits);
   const gLine = gUnits > 0n ? `<div class="bc-live-gubby">${e(fmtGubby(gUnits))} Gubbys</div>` : '';
   const fStyle = brandFaceStyle(b);
+  const frost = isCardFrozen(c)
+    ? `<div class="bc-frost" aria-hidden="true"><span>FROZEN</span></div>`
+    : '';
   const balLine = c.isMain
     ? (c.unlimited ? '∞ Orbs' : `${fmt(c.avail)} Orbs`)
     : c.type === 'credit'
@@ -436,6 +467,7 @@ function cardVisualHTML(c, opts = {}) {
           <div class="bc-holder">${e(String(c.holderName || 'FRIXION MEMBER').toUpperCase())}</div>
           <div class="bc-network-wrap">${b.emblem}<span class="bc-network">${e(b.network)}</span></div>
         </div>
+        ${frost}
       </div>
       <div class="bc-face bc-back"${fStyle ? ` style="${fStyle}"` : ''}>
         <div class="bc-fineprint">ISSUED BY ${e(b.name.toUpperCase())} · ELECTRONIC USE ONLY · AUTHORIZED BY 16-DIGIT NUMBER AND CVV</div>
@@ -575,24 +607,28 @@ function cardPanelHTML(c) {
   const br = getBrand(c.brand);
   const feePct = Number(c.feePct != null ? c.feePct : br.feePct) || 0;
   const gUnits = toUnits(c.gubbyUnits);
-  const frozen = Boolean(c.frozenUntil && Number(c.frozenUntil) > Date.now());
+  const frozen = isCardFrozen(c);
+  const trip = frozen && frozenByTripwire(c);   // (Auto-Freeze Tripwire; anything else is the owner's own freeze, #128)
   const dynCvv = Boolean(c.cvvRotated || c.dynamicCvv);
-  return `<div class="bank-card-item${c.isMain ? ' is-main-item' : ''}${frozen ? ' is-frozen-item' : ''}" data-card-item="${e(c.id)}">
+  return `<div class="bank-card-item${c.isMain ? ' is-main-item' : ''}${frozen ? (trip ? ' is-frozen-item' : ' is-iced-item') : ''}" data-card-item="${e(c.id)}">
     ${cardVisualHTML(c, { revealed: rev, flipped: flip, showCvvWhenFlipped: true })}
     <div class="bci-meta">
       <div class="bci-sub">${sub}${sub && gUnits > 0n ? ' · ' : ''}${gUnits > 0n ? `<span>${e(fmtGubby(gUnits))} Gubbys</span>` : ''}</div>
       <div class="bci-badges">
-        ${frozen ? '<span class="bci-badge is-frozen">Frozen</span>' : ''}
+        ${frozen ? `<span class="bci-badge ${trip ? 'is-frozen' : 'is-iced'}" title="${e(frozenText(c))}">Frozen</span>` : ''}
         ${dynCvv ? '<span class="bci-badge is-sec">Dynamic CVV</span>' : ''}
         ${feePct > 0 ? `<span class="bci-badge">${e(feePct)}% tax</span>` : ''}
         ${isDefault ? '<span class="bci-badge is-def">Payment Method</span>' : ''}
       </div>
     </div>
+    ${frozen ? `<div class="bci-frozen-line${trip ? ' is-trip' : ''}"><b>${e(frozenText(c))}</b><span>${trip
+      ? 'Auto-Freeze Tripwire froze it after a big hit. Issue a new card to replace it.'
+      : "It can't pay for anything, and nobody can hack or rob it. Unfreeze it in Security."}</span></div>` : ''}
     <div class="bci-actions">
       <button type="button" class="btn-secondary slim" data-bc-flip="${e(c.id)}">${flip ? 'Front' : 'Flip'}</button>
       <button type="button" class="btn-secondary slim" data-bc-rev="${e(c.id)}">${rev ? 'Hide' : 'Reveal'}</button>
       <button type="button" class="btn-secondary slim" data-bc-copy="${e(c.id)}">Copy Info</button>
-      ${(c.type === 'debit' || c.type === 'credit') ? `<button type="button" class="${frozen ? 'btn-accent-inline' : 'btn-secondary'} slim" data-bc-replace="${e(c.id)}">${frozen ? 'Replace Frozen Card' : 'Replace Card'}</button>` : ''}
+      ${(c.type === 'debit' || c.type === 'credit') ? `<button type="button" class="${trip ? 'btn-accent-inline' : 'btn-secondary'} slim" data-bc-replace="${e(c.id)}">${trip ? 'Replace Frozen Card' : 'Replace Card'}</button>` : ''}
       ${isDefault ? '' : `<button type="button" class="btn-secondary slim" data-bc-def="${e(c.id)}">Set Payment Method</button>`}
       ${!c.isMain && c.type === 'debit' ? `<button type="button" class="btn-secondary slim" data-bc-mode="topup" data-bc-id="${e(c.id)}">Load Orbs</button>` : ''}
       ${!c.isMain && c.type === 'debit' && c.balance > 0 ? `<button type="button" class="btn-secondary slim" data-bc-mode="withdraw" data-bc-id="${e(c.id)}">To Main</button>` : ''}
@@ -607,13 +643,18 @@ function cardPanelHTML(c) {
 function renderBankCardsTab(wrap) {
   const main = state.cards.find(c => c.isMain);
   const others = state.cards.filter(c => !c.isMain);
-  const anyFrozen = state.cards.some(c => c.frozenUntil && Number(c.frozenUntil) > Date.now());
+  const frozenCards = state.cards.filter(c => isCardFrozen(c));
+  const tripFrozen = frozenCards.some(frozenByTripwire);
+  const ownFrozen = frozenCards.filter(c => !frozenByTripwire(c)).length;   // frozen by their owner (#128)
   const brickNotice = isAccountBricked()
     ? '<div class="bank-alert-danger"><b>Account Bricked</b> — Add a valid payment method to unlock.</div>'
     : '';
-  const freezeNotice = anyFrozen
+  const freezeNotice = (tripFrozen
     ? '<div class="bank-alert-danger"><b>Card Frozen</b> — Auto-Freeze Tripwire detected a large hit. Issue a new card to replace compromised credentials.</div>'
-    : '';
+    : '')
+    + (ownFrozen
+      ? `<div class="bank-alert-neutral bank-alert-iced"><span><b>${ownFrozen === 1 ? '1 card is frozen' : `${ownFrozen} cards are frozen`}</b> — frozen cards can't pay for anything, and nobody can hack or rob them.</span><button type="button" class="btn-secondary slim" data-bank-goto="security">Manage</button></div>`
+      : '');
   wrap.innerHTML = `${brickNotice}${freezeNotice}
     ${main ? `<div class="bank-sec-title">Main Card</div><div class="bank-main-wrap">${cardPanelHTML(main)}</div>` : '<div class="bank-empty">Loading…</div>'}
     <div class="bank-sec-title">Cards (${others.length})</div>
@@ -686,6 +727,13 @@ function renderBankCardsTab(wrap) {
   wrap.querySelectorAll('[data-bc-replace]').forEach(btn => {
     btn.onclick = () => {
       if (typeof window.hackReplaceCard === 'function') window.hackReplaceCard(btn.dataset.bcReplace);
+    };
+  });
+  wrap.querySelectorAll('[data-bank-goto]').forEach(btn => {
+    btn.onclick = () => {
+      state.tab = btn.dataset.bankGoto;
+      if (state.tab === 'security' && typeof window.refreshHackStatus === 'function') window.refreshHackStatus();
+      renderBankView();
     };
   });
   if (state.openDrawer) {
@@ -789,18 +837,37 @@ function availMethodText(m) {
   return m && m.noLimit ? 'No limit' : m && m.unlimited ? '∞ Orbs' : `${fmt(m ? m.avail : 0)} Orbs`;
 }
 
+// A saved payment method's freeze (#128): its own frozenUntil when the bank route sends one, else the matching card of
+// yours (a saved method's id is its card's id).
+function methodFreezeSource(m) {
+  if (!m) return null;
+  if (m.frozenUntil != null) return m;
+  return state.cards.find(c => c.id === m.id) || null;
+}
+const methodFrozen = (m, now = Date.now()) => isCardFrozen(methodFreezeSource(m), now);
+const methodFrozenText = m => frozenText(methodFreezeSource(m) || {});
+// The default payment method when it's frozen: paying with it would only be declined (#128).
+function frozenDefaultMethod() {
+  if (!state.loaded || !state.defaultMethodId) return null;
+  const m = state.savedMethods.find(x => x.id === state.defaultMethodId) || state.cards.find(x => x.id === state.defaultMethodId);
+  if (!m || !methodFrozen(m)) return null;
+  return { id: m.id, last4: m.last4 || String(m.number || m.id || '').slice(-4) };
+}
+
 function renderPaymentsSharedHTML(idPrefix) {
   const def = state.savedMethods.find(m => m.id === state.defaultMethodId);
+  const defFrozen = !!def && methodFrozen(def);
   const brickBox = isAccountBricked()
     ? '<div class="bank-alert-danger"><b>ACCOUNT BRICKED</b> — Add a funded card to unlock (70%–90% drain applies).</div>'
-    : `<div class="bank-alert-neutral">${def ? `Payment method: <b>${e(def.brandName)} •••• ${e(def.last4)}</b> (${availMethodText(def)})` : 'No payment method set.'}</div>`;
+    : `<div class="bank-alert-neutral">${def ? `Payment method: <b>${e(def.brandName)} •••• ${e(def.last4)}</b> (${availMethodText(def)})${defFrozen ? ` · <span class="bci-badge is-iced">Frozen</span> It can't pay until it's unfrozen, so you'll be asked for another card.` : ''}` : 'No payment method set.'}</div>`;
   const rows = state.savedMethods.length
     ? state.savedMethods.map(m => {
       const isDef = m.id === state.defaultMethodId;
-      return `<div class="pm-row${isDef ? ' is-def' : ''}">
+      const fz = methodFrozen(m);
+      return `<div class="pm-row${isDef ? ' is-def' : ''}${fz ? ' is-frozen' : ''}">
         <div class="pm-info">
-          <div class="pm-title">${e(m.brandName)} •••• ${e(m.last4)} <span class="bci-badge">${cardTypeLabel(m)}</span>${isDef ? '<span class="bci-badge is-def">Default</span>' : ''}</div>
-          <div class="pm-sub">${e(m.holderName)} · Exp ${e(m.exp)} · ${availMethodText(m)}</div>
+          <div class="pm-title">${e(m.brandName)} •••• ${e(m.last4)} <span class="bci-badge">${cardTypeLabel(m)}</span>${isDef ? '<span class="bci-badge is-def">Default</span>' : ''}${fz ? '<span class="bci-badge is-iced">Frozen</span>' : ''}</div>
+          <div class="pm-sub">${e(m.holderName)} · Exp ${e(m.exp)} · ${availMethodText(m)}${fz ? ` · ${e(methodFrozenText(m))}` : ''}</div>
         </div>
         <div class="pm-btns">
           ${isDef ? `<button type="button" class="btn-secondary slim" data-pm-clear="${e(idPrefix)}">Turn Off</button>`
@@ -1169,6 +1236,10 @@ function openCardCheckoutModal(label, amount, callFn, opts = {}) {
     if (qp) {
       qp.innerHTML = methods.length
         ? `<div class="cpay-qlabel">Saved cards</div>` + methods.map(m => {
+            // A frozen card can't pay (#128): it shows, but can't be picked.
+            if (methodFrozen(m)) {
+              return `<button type="button" class="btn-secondary slim cpay-frozen" disabled title="${e(methodFrozenText(m))}">${e(m.brandName)} •••• ${e(m.last4)} (Frozen)</button>`;
+            }
             const feePct = Number(m.feePct != null ? m.feePct : getBrand(m.brand).feePct) || 0;
             const feeTag = feePct > 0 ? ` · ${feePct}% tax` : '';
             return `<button type="button" class="btn-secondary slim" data-cpay-id="${e(m.id)}">${e(m.brandName)} •••• ${e(m.last4)} (${m.noLimit ? 'No limit' : m.unlimited ? '∞' : fmt(m.avail)}${e(feeTag)})</button>`;
@@ -1231,6 +1302,11 @@ async function bankWithPayment(label, amount, callFn) {
   if (!bankGuardAction(label ? label.toLowerCase() : 'pay')) {
     throw Object.assign(new Error('Account bricked.'), { bricked: true, cancelled: true });
   }
+  // A frozen payment card would only be declined (and declines add up), so ask for another card straight away (#128).
+  const frozenDef = Number(amount) > 0 ? frozenDefaultMethod() : null;
+  if (frozenDef) {
+    return await openCardCheckoutModal(label, amount, callFn, { note: `Your payment card •••• ${frozenDef.last4} is frozen. Pick another card.` });
+  }
   try {
     return await callFn({});
   } catch (err) {
@@ -1260,4 +1336,24 @@ window.bankWithPayment = bankWithPayment;
 window.bankHandleApiError = bankHandleApiError;
 window.isAccountBricked = isAccountBricked;
 window.bankGuardAction = bankGuardAction;
+// For cardsec.js (#128): your cards as the bank route last sent them, whether that has happened yet, a load if it hasn't,
+// the freeze helpers, and a way to show a freeze the server just made before the next summary comes in.
+window.bankGetCards = () => state.cards.slice();
+window.bankIsLoaded = () => state.loaded;
+window.bankEnsureLoaded = () => (state.loaded || state.loading || !myUid ? Promise.resolve(state.loaded) : loadBankSummary(true).then(r => !!r));
+window.bankCardFrozen = isCardFrozen;
+window.bankFrozenText = frozenText;
+window.bankFrozenByTripwire = frozenByTripwire;
+// list: [{ id, frozenUntil }] (card_freeze's frozenCards). Returns how many of your cards changed.
+window.bankPatchCards = function bankPatchCards(list) {
+  let n = 0;
+  (Array.isArray(list) ? list : []).forEach(p => {
+    if (!p || p.id == null || p.frozenUntil == null) return;
+    const f = Number(p.frozenUntil) || 0;
+    state.cards.forEach(c => { if (c.id === p.id && (Number(c.frozenUntil) || 0) !== f) { c.frozenUntil = f; n++; } });
+    state.savedMethods.forEach(m => { if (m.id === p.id && m.frozenUntil != null) m.frozenUntil = f; });
+  });
+  if (n) refreshBankUi();
+  return n;
+};
 })();

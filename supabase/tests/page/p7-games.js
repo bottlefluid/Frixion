@@ -53,9 +53,11 @@ if (game) {
 const def = SHOP_CATEGORY_DEFS.themes, owned = myProfile[def.ownedField] || [];
 const item = def.catalog.filter(i => !i.disabled && i.price > 0 && i.price <= 5000 && !owned.includes(i.id)).sort((a, b) => a.price - b.price)[0];
 if (item) {
-  const before = myProfile.orbs;
+  await T.patch('users/' + myProfile.username, { delivery: { upgrades: { instant: true } } });   // (v4.87: Shop buys come by delivery unless you have Instant Orders)
+  const pay = await T.payWithMainCard();
+  const before = myProfile.orbs, cost = item.price + pay.fee(item.price) - pay.taxEgg;
   await buyShopItem('themes', item.id);
-  check(`buy the ${item.id} theme`, !!(await until(() => (myProfile[def.ownedField] || []).includes(item.id) && myProfile.orbs === before - item.price, 10000)), { orbs: myProfile.orbs, before, price: item.price });
+  check(`buy the ${item.id} theme`, !!(await until(() => (myProfile[def.ownedField] || []).includes(item.id) && myProfile.orbs === before - cost, 10000)), { orbs: myProfile.orbs, before, price: item.price, cost });
   await equipShopItem('themes', null);
   check('unequip it', !!(await until(async () => (await doc('users/Sumi'))[def.equipField] === null)));
   await equipShopItem('themes', item.id);

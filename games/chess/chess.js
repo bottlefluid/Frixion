@@ -1,27 +1,26 @@
 // Frixion Chess (v4.85, #126): the chess window inside the Games window.
 // Play Sapphire, Frixion's AI (its Elo goes from 250 to 2500 on a slider, and it makes the kind of mistakes a player
-// of that rating makes), or play people: challenges by username with a clock, and a public queue. script.js loads
+// of that rating makes), or play people: challenges by username and a public queue, every game 5 minutes a side
+// (v4.87), with Orb bets both players type in once they're paired. script.js loads
 // this file when Chess is opened and passes `api` (see open()). The rules are in engine.js (the server uses the same
 // file, so the two always agree on what's legal), Sapphire thinks in worker.js (off the main thread, so the board
 // never freezes), and online games are run by the server (functions/_lib/frixion-chess.js): it checks every move,
 // keeps the clocks and decides how a game ends. This file shows all of that and sends the player's moves.
 import {
   START_FEN, fromFen, legalMoves, play, findMove, san, uciOf, moveFrom, moveTo, movePromo, isCapture, isCastle,
-  pieceAt, turnOf, inCheck, repKey, gameStatus, replay, think, sapphireLevel, whiteScore, whiteMate,
-} from './engine.js?v=1';
+  pieceAt, turnOf, inCheck, repKey, gameStatus, replay, think, sapphireLevel, whiteScore, whiteMate, toFen, isEdit, editBoard,
+} from './engine.js?v=2';
 
 // ---------- constants ----------
-const CSS_HREF = new URL('./chess.css?v=1', import.meta.url).href;
-const WORKER_URL = new URL('./worker.js?v=1', import.meta.url);
+const CSS_HREF = new URL('./chess.css?v=2', import.meta.url).href;
+const WORKER_URL = new URL('./worker.js?v=2', import.meta.url);
+const STOCKFISH_URL = new URL('./stockfish/stockfish-19-lite-single.js', import.meta.url).href;   // (the Owner's game BOT plays with it)
 const PIECE_CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'];
 const VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
 const START_COUNT = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
 const PROMO_NAME = { Q: 'Queen', N: 'Knight', R: 'Rook', B: 'Bishop' };
+const PIECE_NAME = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', P: 'pawn' };
 const ROOK_HOP = { 6: [7, 5], 2: [0, 3], 118: [119, 117], 114: [112, 115] };   // castling: where the rook goes
-const QUEUE_TCS = [3, 5, 10, 30];
-const CHALLENGE_TCS = [0, 3, 5, 10, 30];
-const QUEUE_BETS = [0, 100, 1000, 10000, 100000];   // same list as the server
-const BET_LABEL = { 0: 'No bet', 100: '100', 1000: '1K', 10000: '10K', 100000: '100K' };
 const COLORS = ['white', 'random', 'black'];
 const PREFS_KEY = 'frixion_chess_prefs';
 // The server's timing rules (frixion-chess.js), so the page knows when to claim a timeout.
@@ -71,6 +70,7 @@ let ro = null;             // watches the stage's size
 let people = new Map();    // username -> Promise of { user, name, rating, avatar(size) }
 // Sapphire's two workers: one for its moves, one for the evaluation bar (a worker does one search at a time).
 let mw = null, mwJob = null, ew = null, ewJob = null, ewNext = null, workersBroken = false, reqSeq = 0;
+let sf = null, sfReady = false, sfJob = null, sfBroken = false;   // Stockfish, for the Owner's game BOT
 let actx = null, noiseBuf = null;                     // sounds
 let timeOffset = 0, timeRtt = Infinity, timeAt = 0;   // the server's clock minus ours
 
@@ -102,6 +102,17 @@ const myOrbs = () => { try { const n = Number(api.orbs()); return Number.isNaN(n
 const staked = (g, side) => Number(g.stakes && g.stakes[side]) > 0;
 const betNet = (g, side) => { const p = g.payout && Number(g.payout[side]), st = g.stakes && Number(g.stakes[side]); return Number.isFinite(p) ? p - (Number.isFinite(st) ? st : 0) : 0; };
 const egg = id => { try { api.egg(id); } catch { /* eggs are a bonus */ } };
+// v4.87 bets: each side its own amount (bets), chosen once paired. (v4.86 games had one bet for both: bet.)
+const newBets = g => !!(g && g.bets && typeof g.bets === 'object');
+const putIn = (g, side) => (newBets(g) ? Math.max(0, Math.floor(Number(g.bets[side]) || 0)) : betOf(g));
+const potOf = g => (newBets(g) ? putIn(g, 'w') + putIn(g, 'b') : 2 * betOf(g));
+const potTxt = g => (!newBets(g) ? betTxt(g) : potOf(g) ? `${fmtN(potOf(g))} Orbs pot` : '');
+const potSpan = g => (potTxt(g) ? `, <span class="chs-bet">${esc(potTxt(g))}</span>` : '');
+// Whose turn in an online game: the board's (the Owner's edits can change it), and the moves really played.
+const toMoveOf = d => { const t = typeof (d && d.fen) === 'string' ? d.fen.split(' ')[1] : ''; return t === 'w' || t === 'b' ? t : ((d && d.moves) || []).length % 2 ? 'b' : 'w'; };
+const playedOf = d => ((d && d.moves) || []).filter(u => !isEdit(String(u))).length;
+// The real Owner (script.js decides: never a Co-Owner): may edit the board and play either side.
+const ownerHere = () => { try { return !!(api && typeof api.isOwner === 'function' && api.isOwner()); } catch { return false; } };
 
 function fmtClock(ms) {
   if (ms == null || !Number.isFinite(ms)) return '';
@@ -114,14 +125,12 @@ function writeJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v));
 function removeKey(key) { try { localStorage.removeItem(key); } catch { /* storage off */ } }
 const saveKey = () => 'frixion_chess_game_' + me();
 
-function defaultPrefs() { return { elo: 1200, color: 'white', tc: 5, bet: 0, evalBar: true, dots: true, sounds: true }; }
+function defaultPrefs() { return { elo: 1200, color: 'white', evalBar: true, dots: true, sounds: true }; }
 function loadPrefs() {
   const p = readJSON(PREFS_KEY) || {}, d = defaultPrefs();
   return {
     elo: p.elo == null ? d.elo : clampElo(p.elo),
     color: COLORS.includes(p.color) ? p.color : d.color,
-    tc: QUEUE_TCS.includes(Number(p.tc)) ? Number(p.tc) : d.tc,
-    bet: QUEUE_BETS.includes(Number(p.bet)) ? Number(p.bet) : 0,
     evalBar: p.evalBar !== false, dots: p.dots !== false, sounds: p.sounds !== false,
   };
 }
@@ -231,6 +240,7 @@ export function close() {
   if (ro) { try { ro.disconnect(); } catch { /* fine */ } ro = null; }
   killMoveWorker();
   killEvalWorker();
+  sfStop();
   if (actx) { try { const p = actx.close(); if (p && p.catch) p.catch(() => {}); } catch { /* fine */ } actx = null; noiseBuf = null; }
   if (stage) stage.classList.remove('chs-stage');
   if (root) root.remove();
@@ -247,7 +257,8 @@ export function setBot(on) {
     if (promo) closePromo(true);
     if (drag) cancelDrag();
     sel = -1;
-    if (view === 'lobby') { startBotGame(prefs.elo, prefs.color); return; }
+    if (g) { g.editMode = false; g.tool = ''; }
+    if (view === 'lobby' || (g && g.mode === 'online' && isOver(g))) { startBotGame(prefs.elo, prefs.color); return; }   // (it plays Sapphire)
     if (g && g.mode === 'bot') {
       if (g.over) scheduleBotRematch(g);
       else { if (!isLive()) setView(g.line.moves.length); nextBotTurn(); }
@@ -257,7 +268,7 @@ export function setBot(on) {
     g.botTimer = 0;
     if (g.searchFor === 'bot') { stopSearch(); g.searchFor = null; }
   }
-  if (ui && game) { drawHighlights(); drawStatus(); drawActions(); }
+  if (ui && game) { drawHighlights(); drawStatus(); drawActions(); drawOwner(); }
 }
 
 export function notice(n) {
@@ -266,7 +277,7 @@ export function notice(n) {
   const g = game;
   if (n.kind === 'accepted' && n.id && (view === 'lobby' || (g && isOver(g)))) { sound('start'); openOnline(String(n.id)); return; }
   if (g && g.mode === 'online' && g.doc && isOver(g) && n.from === g.oppUser) {
-    if (n.kind === 'challenge' && n.id) { g.offer = { id: String(n.id), bet: Number(n.bet) || 0 }; drawBanner(); }
+    if (n.kind === 'challenge' && n.id) { g.offer = { id: String(n.id) }; drawBanner(); }
     if (n.kind === 'declined' && n.id && n.id === g.rematchSent) { g.rematchSent = null; g.rematchNo = true; drawBanner(); drawActions(); }
   }
 }
@@ -288,7 +299,7 @@ export const _peek = () => ({
   view, mode: game ? game.mode : null, id: game && game.id ? game.id : null, myColor: game ? game.myColor : null,
   moves: game && game.line ? game.line.ucis.slice() : [], viewPly: game ? game.viewPly : 0, over: !!(game && isOver(game)),
   pending: !!(game && game.pending), thinking: game ? game.searchFor || null : null, botOn, queued: !!queue, sel,
-  board: ui ? ui.size : 0,
+  board: ui ? ui.size : 0, editMode: !!(game && game.editMode), edited: !!(game && game.edited), stockfish: sf ? (sfReady ? 'ready' : 'loading') : sfBroken ? 'broken' : 'off',
 });
 
 // =====================================================================================================================
@@ -303,7 +314,7 @@ function showLobby(opts = {}) {
   lobby = { highlight: opts.highlight || null, seq: 0 };
   syncElo();
   renderQueueFoot();
-  syncBets();
+  syncOrbs();
   fillMyCard();
   refreshLists();
   if (opts.prefill) {
@@ -329,7 +340,6 @@ function lobbyHTML(saved) {
   let friends = [];
   try { friends = (api.friends() || []).map(String); } catch { friends = []; }
   const friendOpts = [...new Set(friends)].slice(0, 400).map(f => `<option value="${esc(f)}"></option>`).join('');
-  const tcOpts = CHALLENGE_TCS.map(t => `<option value="${t}"${t === prefs.tc ? ' selected' : ''}>${tcLabel(t)}</option>`).join('');
   return `<div class="chs-lobby">
   <div class="chs-two">
     <section class="chs-card">
@@ -364,16 +374,12 @@ function lobbyHTML(saved) {
           <div class="chs-hero-num"><b class="chs-my-rating">${myRating != null ? myRating : '...'}</b><span>Rating</span></div>
         </div>
       </div>
-      <div class="chs-field">
-        <div class="chs-field-label">Clock</div>
-        <div class="chs-pills" role="group" aria-label="Clock">${QUEUE_TCS.map(t => `<button type="button" class="chs-pill${t === prefs.tc ? ' on' : ''}" data-act="tc" data-v="${t}" aria-pressed="${t === prefs.tc}">${t} min</button>`).join('')}</div>
-      </div>
-      <div class="chs-field">
-        <div class="chs-field-label">Bet</div>
-        <div class="chs-pills chs-bets" role="group" aria-label="Bet">${QUEUE_BETS.map(b => `<button type="button" class="chs-pill" data-act="bet" data-v="${b}" aria-pressed="false" aria-label="${b ? fmtN(b) + ' Orbs' : 'No bet'}">${BET_LABEL[b]}</button>`).join('')}</div>
-        <div class="chs-muted chs-orbs-have"></div>
-      </div>
-      <p class="chs-note">You'll get someone close to your rating. Queue games are rated.<span class="chs-bet-note"></span></p>
+      <ul class="chs-facts">
+        <li>Every game is 5 minutes a side.</li>
+        <li>Once you're paired, you both type how many Orbs to put in. The winner takes the whole pot.</li>
+        <li>You'll get someone close to your rating. Queue games are rated.</li>
+      </ul>
+      <div class="chs-muted chs-orbs-have"></div>
       <div class="chs-foot chs-queue-foot"></div>
     </section>
   </div>
@@ -382,9 +388,7 @@ function lobbyHTML(saved) {
     <form class="chs-form" data-form="challenge" autocomplete="off">
       <input class="chs-input" name="to" list="chs-friend-list" placeholder="Username" maxlength="40" aria-label="Who to challenge" spellcheck="false" autocapitalize="off" autocorrect="off">
       <datalist id="chs-friend-list">${friendOpts}</datalist>
-      <select class="chs-select" name="tc" aria-label="Clock">${tcOpts}</select>
       <select class="chs-select" name="color" aria-label="Your pieces"><option value="random">Random</option><option value="white">White</option><option value="black">Black</option></select>
-      <input class="chs-input chs-bet-in" name="bet" inputmode="numeric" placeholder="Bet (Orbs)" aria-label="Bet in Orbs" autocomplete="off">
       <label class="chs-check"><input type="checkbox" name="rated" checked> Rated</label>
       <button type="submit" class="chs-btn chs-main">Send</button>
     </form>
@@ -407,27 +411,9 @@ function syncColors() {
   if (!root) return;
   for (const b of root.querySelectorAll('.chs-color')) { const on = b.dataset.v === prefs.color; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
 }
-function syncPills() {
-  if (!root) return;
-  for (const b of root.querySelectorAll('.chs-pill[data-act="tc"]')) {
-    const on = Number(b.dataset.v) === (queue ? queue.tc : prefs.tc);
-    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = !!queue;
-  }
-  syncBets();
-}
-function syncBets() {
-  if (!root) return;
-  const have = myOrbs(), cur = queue ? queue.bet : prefs.bet;
-  for (const b of root.querySelectorAll('.chs-pill[data-act="bet"]')) {
-    const v = Number(b.dataset.v), on = v === cur, short = v > have;
-    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
-    b.disabled = !!queue || short;
-    if (short) b.title = 'You don\'t have enough Orbs'; else b.removeAttribute('title');
-  }
-  const h = root.querySelector('.chs-orbs-have');
+function syncOrbs() {
+  const h = root && root.querySelector('.chs-orbs-have'), have = myOrbs();
   if (h) h.textContent = have === Infinity ? 'You have infinite Orbs' : `You have ${fmtN(have)} Orbs`;
-  const n = root.querySelector('.chs-bet-note');
-  if (n) n.textContent = cur ? ' You both put in the bet. The winner takes it all.' : '';
 }
 function fillMyCard() {
   const my = sess;
@@ -455,13 +441,13 @@ function renderQueueFoot() {
   const foot = root && root.querySelector('.chs-queue-foot');
   if (!foot) return;
   foot.innerHTML = queue
-    ? `<div class="chs-wait"><span class="chs-spin" aria-hidden="true"></span><span class="chs-wait-text">Looking for a ${esc(tcLabel(queue.tc))} game${queue.bet ? `, ${esc(fmtN(queue.bet))} Orbs bet` : ''}... <b class="chs-wait-time">${fmtElapsed(Date.now() - queue.startedAt)}</b></span><button type="button" class="chs-btn" data-act="unqueue">Cancel</button></div>`
+    ? `<div class="chs-wait"><span class="chs-spin" aria-hidden="true"></span><span class="chs-wait-text">Looking for a game... <b class="chs-wait-time">${fmtElapsed(Date.now() - queue.startedAt)}</b></span><button type="button" class="chs-btn" data-act="unqueue">Cancel</button></div>`
     : '<button type="button" class="chs-btn chs-main chs-big" data-act="find">Find a game</button>';
-  syncPills();
+  syncOrbs();
 }
 function startQueue() {
   if (queue || !root) return;
-  const q = { tc: prefs.tc, bet: prefs.bet, early: null, startedAt: Date.now(), busy: false, ready: false, fails: 0, opening: false, stale: new Set(), iv: 0, tick: 0, unsub: null };
+  const q = { early: null, startedAt: Date.now(), busy: false, ready: false, fails: 0, opening: false, stale: new Set(), iv: 0, tick: 0, unsub: null };
   queue = q;
   q.iv = setInterval(() => queueAsk(q), 8000);
   q.tick = setInterval(() => {
@@ -490,7 +476,7 @@ function stopQueue(tellServer) {
 function queueAsk(q) {
   if (queue !== q || q.busy) return;
   q.busy = true;
-  call('queue', { tc: q.tc, bet: q.bet }).then(ans => {
+  call('queue').then(ans => {
     q.busy = false;
     if (queue !== q) return;
     q.fails = 0;
@@ -513,12 +499,13 @@ async function queueFound(q, id, data, now) {
   let d = data;
   if (!d) { try { d = await api.getGame(id); } catch { d = null; } }
   if (queue !== q) return;
-  const started = !!d && (d.moves || []).length >= 2;   // (a game already under way is an old pairing, not a new one)
-  const fresh = !!d && d.status === 'active' && Array.isArray(d.players) && d.players.includes(me())
-    && !started && now - (Number(d.turnSince) || 0) <= FIRST_MOVE_MS - 5000;
+  const started = !!d && playedOf(d) >= 2;   // (a game already under way is an old pairing, not a new one)
+  const mine = !!d && Array.isArray(d.players) && d.players.includes(me());
+  const fresh = mine && ((d.status === 'bets' && now < (Number(d.betsUntil) || 0) - 5000)
+    || (d.status === 'active' && !started && now - (Number(d.turnSince) || 0) <= FIRST_MOVE_MS - 5000));
   if (fresh) { stopQueue(false); sound('start'); openOnline(id, d); return; }
   q.stale.add(id);
-  if (d && d.status === 'active' && !started) call('flag', { id }).catch(() => {});
+  if (d && (d.status === 'bets' || (d.status === 'active' && !started))) call('flag', { id }).catch(() => {});
   q.ready = true;
   queueAsk(q);
 }
@@ -550,7 +537,7 @@ function renderLists(games) {
   for (const g of games) {
     if (!g || !g.id) continue;
     if (g.status === 'challenge') (g.to === myName ? toMe : sent).push(g);
-    else if (g.status === 'active') live.push(g);
+    else if (g.status === 'active' || g.status === 'bets') live.push(g);
     else if (g.status === 'over') past.push(g);
   }
   // A game whose clock ran out stays "active" until someone claims it: do that once, quietly.
@@ -585,13 +572,16 @@ function challengeRow(g, toMe) {
   const opp = toMe ? g.from : g.to;
   // g.color is the challenger's pieces
   const mine = g.color === 'random' ? '' : toMe ? (g.color === 'white' ? 'Black' : 'White') : (g.color === 'white' ? 'White' : 'Black');
-  const sub = `${tcLabel(g.tc)}, ${g.rated !== false ? 'rated' : 'casual'}, ${mine ? `you're ${mine}` : 'random colors'}`;
+  // (an old challenge's own clock doesn't matter any more: accepting one starts a 5-minute game, like every game)
+  const sub = `${tcLabel(5)}, ${g.rated !== false ? 'rated' : 'casual'}, ${mine ? `you're ${mine}` : 'random colors'}`;
   const btns = toMe ? smallBtn('accept', g.id, 'Accept', true) + smallBtn('decline', g.id, 'Decline') : smallBtn('cancel', g.id, 'Cancel');
-  return row(g, opp || '', esc(sub) + betSpan(g), btns);
+  return row(g, opp || '', esc(sub), btns);
 }
 function liveRow(g) {
-  const myTurn = ((g.moves || []).length % 2 ? g.black : g.white) === me();
-  const sub = esc(`${tcLabel(g.tc)}, ${g.rated !== false ? 'rated' : 'casual'}`) + betSpan(g) + (myTurn ? ' <span class="chs-tag">Your turn</span>' : '');
+  const side = g.white === me() ? 'w' : 'b';
+  const tag = g.status === 'bets' ? (g.ready && g.ready[side] ? '' : ' <span class="chs-tag">Choose your bet</span>')
+    : toMoveOf(g) === side ? ' <span class="chs-tag">Your turn</span>' : '';
+  const sub = esc(`${tcLabel(g.tc)}, ${g.rated !== false ? 'rated' : 'casual'}`) + potSpan(g) + tag;
   return row(g, oppOf(g), sub, smallBtn('open', g.id, 'Open', true));
 }
 function pastRow(g) {
@@ -601,9 +591,9 @@ function pastRow(g) {
   const cls = !res || res === '1/2-1/2' ? '' : won ? ' chs-won' : ' chs-lost';
   const dl = g.delta && Number.isFinite(Number(g.delta[side])) ? Number(g.delta[side]) : null;
   let orbs = '';
-  if (betOf(g)) {
-    const net = betNet(g, side);
-    orbs = g.pot !== 'paid' || !staked(g, side) ? betSpan(g) : net > 0 ? `, <span class="chs-res chs-won">+${esc(fmtN(net))} Orbs</span>` : net < 0 ? `, <span class="chs-res chs-lost">-${esc(fmtN(-net))} Orbs</span>` : ', <span class="chs-bet">Bet back</span>';
+  if (potOf(g)) {
+    const net = betNet(g, side), got = !!(g.payout && Number(g.payout[side]) > 0);
+    orbs = g.pot !== 'paid' || !(staked(g, side) || got) || myOrbs() === Infinity ? potSpan(g) : net > 0 ? `, <span class="chs-res chs-won">+${esc(fmtN(net))} Orbs</span>` : net < 0 ? `, <span class="chs-res chs-lost">-${esc(fmtN(-net))} Orbs</span>` : ', <span class="chs-bet">Bet back</span>';
   }
   const sub = `<span class="chs-res${cls}">${text}</span>${dl != null ? `, ${dl >= 0 ? '+' : ''}${dl}` : ''}, ${esc(tcLabel(g.tc))}${orbs}`;
   return row(g, oppOf(g), sub, smallBtn('view', g.id, 'View'));
@@ -612,7 +602,7 @@ function answerChallenge(action, id, btn) {
   if (!id) return;
   if (btn) btn.disabled = true;
   call(action, { id }).then(ans => {
-    if (action === 'accept' && ans.data && ans.data.status === 'active') { sound('start'); openOnline(id, ans.data); return; }
+    if (action === 'accept' && ans.data && (ans.data.status === 'bets' || ans.data.status === 'active')) { sound('start'); openOnline(id, ans.data); return; }
     refreshLists();
   }).catch(err => { toast(err.message || 'That didn\'t work. Try again.', 'error'); refreshLists(); });
 }
@@ -620,13 +610,10 @@ function sendChallenge(form) {
   const f = form.elements;
   const to = String(f.namedItem('to').value || '').trim().replace(/^@/, '');
   if (!to) { toast('Type a username first.', 'error'); return; }
-  const rawBet = String(f.namedItem('bet').value || '').replace(/[,\s]/g, '');
-  if (rawBet && !/^\d+$/.test(rawBet)) { toast('Bet a whole number of Orbs.', 'error'); return; }
-  const bet = rawBet ? Number(rawBet) : 0;
   const btn = form.querySelector('button[type="submit"]');
   if (btn) btn.disabled = true;
-  call('challenge', { to, tc: Number(f.namedItem('tc').value) || 0, color: f.namedItem('color').value, rated: !!f.namedItem('rated').checked, bet })
-    .then(() => { toast(`Challenge sent to ${to}${bet > 0 ? ` (${fmtN(bet)} Orbs bet)` : ''}.`); if (form.isConnected) f.namedItem('to').value = ''; refreshLists(); })
+  call('challenge', { to, color: f.namedItem('color').value, rated: !!f.namedItem('rated').checked })
+    .then(() => { toast(`Challenge sent to ${to}.`); if (form.isConnected) f.namedItem('to').value = ''; refreshLists(); })
     .catch(err => toast(err.message || 'Couldn\'t send that challenge.', 'error'))
     .finally(() => { if (btn) btn.disabled = false; });
 }
@@ -637,8 +624,10 @@ function sendChallenge(form) {
 // A game's moves with every position along the way, so any earlier move can be looked at again.
 function newLine(fen) {
   const s = fromFen(fen);
-  return { startFen: fen, states: [s], moves: [], ucis: [], sans: [], keys: [repKey(s)] };
+  return { startFen: fen, states: [s], moves: [], ucis: [], sans: [], keys: [repKey(s)], edits: 0 };
 }
+// (after an edit, positions never repeat ones from before it: the same ' ~n' the engine's replay() adds)
+const keyOf = (line, s) => (line.edits ? `${repKey(s)} ~${line.edits}` : repKey(s));
 function linePush(line, m, legal) {
   const s = line.states[line.states.length - 1];
   line.sans.push(san(s, m, legal || legalMoves(s)));
@@ -646,16 +635,28 @@ function linePush(line, m, legal) {
   line.states.push(n);
   line.moves.push(m);
   line.ucis.push(uciOf(m));
-  line.keys.push(repKey(n));
+  line.keys.push(keyOf(line, n));
+}
+// The Owner's board edit: the position fen (already checked by editBoard / the server) comes next.
+function lineEdit(line, fen) {
+  const s = fromFen(fen);
+  line.edits++;
+  line.states.push(s);
+  line.moves.push(null);
+  line.ucis.push('@' + fen);
+  line.sans.push('Edit');
+  line.keys.push(keyOf(line, s));
 }
 function lineTruncate(line, n) {
   line.states.length = n + 1; line.keys.length = n + 1;
   line.moves.length = n; line.ucis.length = n; line.sans.length = n;
+  line.edits = line.moves.filter(m => m == null).length;
 }
 function lineFrom(fen, ucis) {
   try {
     const line = newLine(fen || START_FEN);
     for (const u of ucis || []) {
+      if (isEdit(String(u))) { lineEdit(line, String(u).slice(1)); continue; }
       const s = line.states[line.states.length - 1], legal = legalMoves(s), m = findMove(s, String(u), legal);
       if (m == null) return null;
       linePush(line, m, legal);
@@ -682,7 +683,7 @@ function liveLegal() {
 function canMove() {
   const g = game;
   if (!g || !ui || !g.line || botOn || promo || isOver(g) || !isLive()) return false;
-  if (turnOf(liveState()) !== g.myColor) return false;
+  if (turnOf(liveState()) !== g.myColor && !editing()) return false;
   if (g.mode === 'online') return !!(g.doc && g.doc.status === 'active' && !g.pending);
   return !g.searchFor;
 }
@@ -719,6 +720,7 @@ function gameHTML(color) {
       <div class="chs-board">${squares}</div>
       <div class="chs-pieces"></div>
       <div class="chs-promo" data-act="promo-cancel" hidden></div>
+      <div class="chs-betcard" role="dialog" aria-label="Choose your bet" hidden></div>
       <div class="chs-result" role="dialog" aria-label="Game over" hidden></div>
     </div>
     <div class="chs-pbar chs-pbar-bot">${bar}</div>
@@ -732,6 +734,7 @@ function gameHTML(color) {
     </div>
     <div class="chs-status" aria-live="polite"></div>
     <div class="chs-banner" hidden></div>
+    <div class="chs-owner" hidden></div>
     <div class="chs-moves"></div>
     <div class="chs-nav">${nav('first', 'First move', ICON.first)}${nav('prev', 'Back', ICON.prev)}${nav('next', 'Forward', ICON.next)}${nav('last', 'Last move', ICON.last)}</div>
     <div class="chs-actions-wrap"><div class="chs-actions"></div></div>
@@ -751,6 +754,7 @@ function buildGameView() {
     evalbar: q('.chs-evalbar'), evalW: q('.chs-eval-w'), evalLbl: q('.chs-eval-lbl'),
     top: barRefs(q('.chs-pbar-top')), bot: barRefs(q('.chs-pbar-bot')),
     title: q('.chs-side-title'), menu: q('.chs-menu'), gear: q('.chs-gear'), status: q('.chs-status'), banner: q('.chs-banner'),
+    owner: q('.chs-owner'), ownerHTML: null, betcard: q('.chs-betcard'), betFor: null,
     moves: q('.chs-moves'), nav: q('.chs-nav'), actions: q('.chs-actions'), actWrap: q('.chs-actions-wrap'),
     sqList: [...q('.chs-board').children],
     size: 0, hover: -1, noSlide: null, pop: null, popAnchor: null, menuOpen: false, evalOn: null, evalTimer: 0,
@@ -892,14 +896,14 @@ function setView(ply) {
   if (ply === g.viewPly) return;
   const from = g.viewPly;
   let hint = null;
-  if (ply === from + 1) hint = fwdHint(g.line.states[from], g.line.moves[from]);
-  else if (ply === from - 1) hint = backHint(g.line.states[ply], g.line.moves[ply]);
+  if (ply === from + 1 && g.line.moves[from] != null) hint = fwdHint(g.line.states[from], g.line.moves[from]);
+  else if (ply === from - 1 && g.line.moves[ply] != null) hint = backHint(g.line.states[ply], g.line.moves[ply]);
   g.viewPly = ply;
   sel = -1;
   if (drag) cancelDrag();
   if (promo) closePromo(true);
   drawPosition(hint, true);
-  if (ply === from + 1) { const m = g.line.moves[from]; sound(inCheck(g.line.states[ply]) ? 'check' : isCapture(m) ? 'capture' : 'move'); }
+  if (ply === from + 1) { const m = g.line.moves[from]; sound(inCheck(g.line.states[ply]) ? 'check' : m != null && isCapture(m) ? 'capture' : 'move'); }
   renderMoves();
   drawBars(); drawNav(); drawStatus(); drawEval();
 }
@@ -914,7 +918,7 @@ function nav(k) {
 function drawHighlights() {
   if (!ui || !game || !game.line) return;
   const g = game, s = shownState();
-  const last = g.viewPly > 0 ? g.line.moves[g.viewPly - 1] : null;
+  const last = g.viewPly > 0 ? g.line.moves[g.viewPly - 1] : null;   // (null after an edit too)
   const lf = last == null ? -1 : moveFrom(last), lt = last == null ? -1 : moveTo(last);
   const chk = inCheck(s) ? s.kings[s.turn ? 1 : 0] : -1;
   const movable = canMove();
@@ -924,7 +928,7 @@ function drawHighlights() {
     const sq = el._sq;
     let c = el._base;
     if (sq === lf || sq === lt) c += ' last';
-    if (movable && sq === sel) c += ' sel';
+    if (sq === sel && (movable || editing())) c += ' sel';
     if (targets && targets.has(sq)) c += isCapture(targets.get(sq)[0]) ? ' ring' : ' dot';
     if (sq === chk) c += ' chk';
     if (can && can.has(sq)) c += ' can';
@@ -948,6 +952,7 @@ function onDown(e) {
   if (e.button !== 0 || drag) return;
   const sq = sqFromPoint(e.clientX, e.clientY);
   if (sq < 0) return;
+  if (editing()) { editDown(e, sq); return; }
   if (!canMove()) { if (sel >= 0) { sel = -1; drawHighlights(); } return; }
   if (sel >= 0 && sq !== sel && targetsOf(sel).has(sq)) { e.preventDefault(); tryMove(sel, sq, null); return; }
   const code = pieceAt(liveState(), sq);
@@ -973,7 +978,7 @@ function onMove(e) {
   const r = ui.wrap.getBoundingClientRect(), half = r.width / 16;
   if (drag.p) drag.p.el.style.transform = `translate(${e.clientX - r.left - half}px, ${e.clientY - r.top - half}px) scale(1.12)`;
   const sq = sqFromPoint(e.clientX, e.clientY);
-  const hov = sq >= 0 && sq !== drag.from && targetsOf(drag.from).has(sq) ? sq : -1;
+  const hov = sq >= 0 && sq !== drag.from && (drag.edit || targetsOf(drag.from).has(sq)) ? sq : -1;
   if (hov !== ui.hover) { ui.hover = hov; drawHighlights(); }
 }
 function onUp(e) {
@@ -990,7 +995,8 @@ function onUp(e) {
     return;
   }
   const sq = sqFromPoint(e.clientX, e.clientY);
-  if (sq >= 0 && sq !== d.from && targetsOf(d.from).has(sq)) { tryMove(d.from, sq, d.p); return; }
+  if (d.edit && sq >= 0 && sq !== d.from && editing()) { editMoveTo(d.from, sq, d.p); return; }
+  if (!d.edit && sq >= 0 && sq !== d.from && targetsOf(d.from).has(sq)) { tryMove(d.from, sq, d.p); return; }
   if (d.p && pieces.get(d.from) === d.p) place(d.p, d.from);   // dropped somewhere else: it slides back
   if (sq !== d.from) sel = -1;
   drawHighlights();
@@ -1019,7 +1025,7 @@ function commit(m, dropped) {
   if (!g || !ui) return;
   sel = -1;
   if (dropped) ui.noSlide = dropped.el;
-  if (g.mode === 'bot') botMove(m, true);
+  if (g.mode === 'bot') { if (turnOf(liveState()) !== g.myColor) g.edited = true; botMove(m, true); }
   else onlineMove(m);
   if (ui) ui.noSlide = null;
 }
@@ -1029,10 +1035,10 @@ function openPromo(from, to, list, dropped) {
   const g = game;
   promo = { from, to, list, dropped, at: Date.now() };
   if (dropped) { ui.noSlide = dropped.el; place(dropped, to); ui.noSlide = null; }
-  const [x, y] = dispOf(to), top = y < 4;
+  const [x, y] = dispOf(to), top = y < 4, side = turnOf(liveState());
   const order = top ? ['Q', 'N', 'R', 'B'] : ['B', 'R', 'N', 'Q'];
   ui.promo.innerHTML = `<div class="chs-promo-col" style="left:${x * 12.5}%;${top ? 'top:0' : 'bottom:0'}">${order.map(t =>
-    `<button type="button" class="chs-promo-btn" data-act="promo" data-v="${t}" data-p="${g.myColor}${t}" aria-label="${PROMO_NAME[t]}" title="${PROMO_NAME[t]}"></button>`).join('')}</div>`;
+    `<button type="button" class="chs-promo-btn" data-act="promo" data-v="${t}" data-p="${side}${t}" aria-label="${PROMO_NAME[t]}" title="${PROMO_NAME[t]}"></button>`).join('')}</div>`;
   ui.promo.hidden = false;
   drawHighlights();
 }
@@ -1066,10 +1072,202 @@ function pushAndShow(m, byMe) {
   drawPosition(atEnd ? hint : null, true);
   const st = gameStatus(liveState(), g.line.keys);
   sound(st.check && !st.over ? 'check' : cap ? 'capture' : 'move');
-  if (byMe && ep && !(g.mode === 'bot' && g.tookBack)) egg('holyhell');
+  if (byMe && ep && !(g.mode === 'bot' && (g.tookBack || g.edited))) egg('holyhell');
   renderMoves();
   drawBars(); drawNav(); drawEval();
   return st;
+}
+
+// ---------- the Owner's board tools ----------
+// The real Owner only (script.js says so through api.isOwner(); the server checks it again). With "Edit board" on they
+// can pick up any piece of either color and put it anywhere, add pieces, take them off, and switch whose turn it is.
+// A legal move by the side to move still goes in as a normal move; anything else is an edit. Online an edit counts
+// like a move: it can end the game, and the result, the pot and the ratings stand. Against Sapphire it waits while the
+// board is being edited, and the game pays no Orbs.
+function ownerShown(g) {
+  return !!(g && g.line && !botOn && ownerHere() && !isOver(g) && (g.mode === 'bot' || (g.doc && g.doc.status === 'active')));
+}
+function editing() {
+  const g = game;
+  return !!(g && g.editMode && ownerShown(g) && isLive());
+}
+function drawOwner() {
+  if (!ui || !game) return;
+  const g = game, show = ownerShown(g);
+  if (!show && g.editMode) {   // (Owner tools went away, e.g. /sfmode from another tab: Sapphire goes on if it was waiting)
+    g.editMode = false; g.tool = '';
+    if (g.mode === 'bot') nextBotTurn();
+  }
+  let h = '';
+  if (show) {
+    const on = !!g.editMode, t = g.tool || '';
+    h = `<button type="button" class="chs-opt chs-edit-sw${on ? ' on' : ''}" data-act="edit-mode" role="switch" aria-checked="${on}"><span>Edit board</span><span class="chs-switch" aria-hidden="true"></span></button>`;
+    if (on) {
+      const tb = (v, label, title) => `<button type="button" class="chs-tool${t === v ? ' on' : ''}" data-act="tool" data-v="${v}" aria-pressed="${t === v}" title="${title}">${label}</button>`;
+      const pal = c => { const n = `${c.charAt(0) === 'w' ? 'white' : 'black'} ${PIECE_NAME[c.charAt(1)]}`; return `<button type="button" class="chs-palp${t === c ? ' on' : ''}" data-act="tool" data-v="${c}" data-p="${c}" aria-pressed="${t === c}" aria-label="Add a ${n}" title="Add a ${n}"></button>`; };
+      h += `<div class="chs-tools">${tb('', 'Move', 'Pick up any piece and put it anywhere')}${tb('del', 'Remove', 'Click a piece to take it off')}<button type="button" class="chs-tool" data-act="edit-turn" title="Give the turn to the other side">Switch turn</button></div>`
+        + `<div class="chs-palette" role="group" aria-label="Add a piece">${PIECE_CODES.map(pal).join('')}</div>`;
+    }
+  }
+  if (h !== ui.ownerHTML) { ui.ownerHTML = h; ui.owner.innerHTML = h; ui.owner.hidden = !h; }
+}
+function setEditMode(on) {
+  const g = game;
+  if (!g) return;
+  if (!ownerShown(g)) on = false;   // (Owner tools went away while the switch was on screen: a click turns editing off)
+  g.editMode = !!on;
+  g.tool = '';
+  sel = -1;
+  if (drag) cancelDrag();
+  if (promo) closePromo(true);
+  if (g.editMode && !isLive()) setView(g.line.moves.length);
+  if (g.mode === 'bot') {
+    if (g.editMode && g.searchFor === 'sapphire') { stopSearch(); g.searchFor = null; }   // (Sapphire waits while the board changes)
+    if (!g.editMode) nextBotTurn();
+  }
+  drawOwner(); drawHighlights(); drawStatus(); drawActions();
+}
+function pickTool(v) {
+  const g = game;
+  if (!g || !g.editMode) return;
+  g.tool = v === 'del' || PIECE_CODES.includes(v) ? v : '';
+  sel = -1;
+  drawOwner(); drawHighlights();
+}
+// A press on the board while editing: put a piece, take one off, or pick one up (any color) to move.
+function editDown(e, sq) {
+  const g = game;
+  e.preventDefault();
+  if (g.mode === 'online' && g.pending) return;
+  const t = g.tool || '';
+  if (t === 'del') { applyEdit({ t: 'del', sq }); return; }
+  if (t) { applyEdit({ t: 'put', sq, code: t }); return; }
+  const s = liveState(), code = pieceAt(s, sq);
+  if (sel >= 0 && sq !== sel) {
+    const held = pieceAt(s, sel);
+    if (!(code && held && code.charAt(0) === held.charAt(0))) { editMoveTo(sel, sq, null); return; }   // (the same color: pick that one instead)
+  }
+  if (!code) { if (sel >= 0) { sel = -1; drawHighlights(); } return; }
+  const wasSel = sel === sq;
+  sel = sq;
+  drawHighlights();
+  drag = { id: e.pointerId, from: sq, p: pieces.get(sq) || null, x0: e.clientX, y0: e.clientY, moved: false, wasSel, touch: e.pointerType === 'touch', edit: true };
+  try { ui.wrap.setPointerCapture(e.pointerId); } catch { /* fine */ }
+}
+// The piece on `from` goes to `to`: a legal move for the side to move is played as a move, anything else is an edit.
+function editMoveTo(from, to, dropped) {
+  const s = liveState(), code = pieceAt(s, from);
+  sel = -1;
+  const back = () => { if (dropped && pieces.get(from) === dropped) place(dropped, from); drawHighlights(); };
+  if (!code || from === to) { back(); return; }
+  const list = targetsOf(from).get(to);
+  if (list && list.length) {
+    if (list.length > 1 || movePromo(list[0])) { openPromo(from, to, list, dropped); return; }
+    commit(list[0], dropped);
+    return;
+  }
+  const taken = pieceAt(s, to);
+  if (dropped) ui.noSlide = dropped.el;
+  const ok = applyEdit({ t: 'move', from, to }, after => ({ removes: taken ? [to] : [], moves: [[from, to, pieceAt(after, to) || code]] }));
+  if (ui) ui.noSlide = null;
+  if (!ok) back();
+}
+// One edit on the live board (editBoard's op): shown at once; online it goes to the server like a move.
+function applyEdit(op, hintFor) {
+  const g = game;
+  if (!editing() || (g.mode === 'online' && g.pending)) return false;
+  const r = editBoard(toFen(liveState()), op);
+  if (r.none) return false;
+  if (r.error) { toast(r.error, 'error'); return false; }
+  const ply = g.line.moves.length;
+  lineEdit(g.line, r.fen);
+  g.viewPly = g.line.moves.length;
+  sel = -1;
+  hideResult();
+  drawPosition(hintFor ? hintFor(liveState()) : null, true);
+  sound(inCheck(liveState()) ? 'check' : 'move');
+  renderMoves(); drawBars(); drawNav(); drawEval();
+  if (g.mode === 'bot') {
+    g.edited = true;
+    const st = gameStatus(liveState(), g.line.keys);
+    if (st.over) { endBotGame(st.result, st.reason); return true; }
+    saveBot();
+    drawStatus(); drawActions(); drawHighlights();
+    return true;
+  }
+  const d = g.doc, uci = '@' + r.fen;
+  g.pending = { uci, ply, left: clockLeft(g, toMoveOf(d)) };
+  drawStatus(); drawActions(); drawHighlights();
+  call('edit', { id: g.id, ply, fen: r.fen }).then(ans => {
+    if (game === g && ans.data) applyDoc(ans.data, 'answer');
+  }).catch(err => {
+    if (game !== g) return;
+    if (g.pending && g.pending.ply === ply) g.pending = null;
+    toast(err.message || 'That edit didn\'t go through.', 'error');
+    if (g.doc) applyDoc(g.doc, 'local', true);   // back to the server's board
+    api.getGame(g.id).then(x => { if (game === g && x) applyDoc(x, 'get'); }).catch(() => {});
+  });
+  return true;
+}
+
+// ---------- choosing bets (v4.87): after the queue or a challenge, before the first move ----------
+// Both type how many Orbs they put in (0 for none). You put in at least half of what the other side puts in; the
+// winner takes the whole pot, and a draw or a called-off game gives each their own Orbs back. The game starts the
+// moment both are ready (the server takes the Orbs then).
+function drawBets() {
+  if (!ui || !game) return;
+  const g = game, d = g.doc, box = ui.betcard;
+  if (!(g.mode === 'online' && d && d.status === 'bets')) {
+    if (!box.hidden) { box.hidden = true; box.innerHTML = ''; ui.betFor = null; }
+    return;
+  }
+  const mine = g.myColor, theirs = other(mine), bt = { w: putIn(d, 'w'), b: putIn(d, 'b') };
+  const ready = { w: !!(d.ready && d.ready.w), b: !!(d.ready && d.ready.b) };
+  const key = JSON.stringify([bt, ready, g.oppName, g.betBusy]);
+  if (ui.betFor !== key) {
+    ui.betFor = key;
+    const old = box.querySelector('input'), focused = !!old && document.activeElement === old;
+    const need = Math.ceil(bt[theirs] / 2), opp = esc(g.oppName || g.oppUser || 'Them'), have = myOrbs();
+    // (what they typed stays; a number this card filled in itself follows the new amounts: yours, or at least half of theirs)
+    const auto = Math.max(bt[mine], need) > 0 ? String(Math.max(bt[mine], need)) : '';
+    const typed = old && old.value !== ui.betAuto ? old.value : null;
+    if (typed == null) ui.betAuto = auto;
+    const amt = side => (ready[side] || bt[side] > 0 ? `<b>${esc(fmtN(bt[side]))}</b>` : '<span class="chs-muted">...</span>');
+    const st = side => `<span class="chs-bc-st${ready[side] ? ' ok' : ''}">${ready[side] ? 'Ready' : 'Choosing'}</span>`;
+    box.innerHTML = `<div class="chs-bc-title">Choose your bet</div>
+      <div class="chs-bc-sub">Every game is 5 minutes. The winner takes the whole pot.</div>
+      <div class="chs-bc-rows">
+        <div class="chs-bc-row"><span class="chs-bc-who">You</span><span class="chs-bc-amt">${amt(mine)}</span>${st(mine)}</div>
+        <div class="chs-bc-row"><span class="chs-bc-who">${opp}</span><span class="chs-bc-amt">${amt(theirs)}</span>${st(theirs)}</div>
+      </div>
+      <div class="chs-bc-pot">Pot <b>${esc(fmtN(bt.w + bt.b))}</b> Orbs</div>
+      <form class="chs-bc-form" data-form="bet">
+        <input class="chs-input chs-bc-in" name="orbs" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Orbs to put in" value="${esc(typed != null ? typed : auto)}">
+        <button type="submit" class="chs-btn chs-main"${g.betBusy ? ' disabled' : ''}>${ready[mine] ? 'Change' : 'Ready'}</button>
+      </form>
+      <div class="chs-bc-need">${need ? `Put in at least <b>${esc(fmtN(need))}</b> (half of theirs).` : 'Put in 0 for no bet.'} ${have === Infinity ? 'You have infinite Orbs.' : `You have ${esc(fmtN(have))}.`}</div>
+      <div class="chs-bc-foot">Starts when you're both ready. Time left <b class="chs-bc-time"></b></div>`;
+    box.hidden = false;
+    if (focused) { const inp = box.querySelector('input'); if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch { /* fine */ } } }
+  }
+  const t = box.querySelector('.chs-bc-time'), s = fmtCountdown((Number(d.betsUntil) || 0) - serverNow());
+  if (t && t.textContent !== s) t.textContent = s;
+}
+function sendBet(form) {
+  const g = game;
+  if (!g || g.mode !== 'online' || !g.doc || g.doc.status !== 'bets' || g.betBusy) return;
+  const raw = String(form.elements.namedItem('orbs').value || '').replace(/[,\s]/g, '');
+  if (raw && !/^\d+$/.test(raw)) { toast('Put in a whole number of Orbs (0 for none).', 'error'); return; }
+  const orbs = raw ? Number(raw) : 0, need = Math.ceil(putIn(g.doc, other(g.myColor)) / 2);
+  if (orbs < need) { toast(`Put in at least ${fmtN(need)} Orbs (half of theirs).`, 'error'); return; }
+  if (orbs > 0 && myOrbs() !== Infinity && orbs > myOrbs()) { toast('You don\'t have that many Orbs.', 'error'); return; }
+  g.betBusy = true;
+  drawBets();
+  call('ready', { id: g.id, orbs, theirs: putIn(g.doc, other(g.myColor)) }).then(ans => {   // (theirs: what this card showed, so a bet they just lowered can't start the game)
+    if (game !== g) return;
+    if (ans.data) applyDoc(ans.data, 'answer');
+  }).catch(err => { if (game === g) toast(err.message || 'That didn\'t work. Try again.', 'error'); })
+    .finally(() => { if (game === g) { g.betBusy = false; drawBets(); } });
 }
 
 // ---------- player bars ----------
@@ -1123,13 +1321,13 @@ function drawBars() {
 // ---------- the side panel ----------
 function drawAll() {
   if (!ui || !game || !game.line) return;
-  drawTitle(); drawHighlights(); drawBars(); renderMoves(); drawNav(); drawStatus(); drawBanner(); drawActions(); drawEval();
+  drawTitle(); drawHighlights(); drawBars(); renderMoves(); drawNav(); drawStatus(); drawBanner(); drawActions(); drawEval(); drawOwner(); drawBets();
 }
 function drawTitle() {
   const g = game;
   let t = '';
   if (g.mode === 'bot') t = `vs Sapphire (${g.elo})`;
-  else if (g.doc) { const d = g.doc, rated = d.rated !== false; t = Number(d.tc) > 0 ? `${rated ? 'Rated' : 'Casual'} ${Number(d.tc)} min` : rated ? 'Rated, no clock' : 'Casual, no clock'; if (betOf(d)) t += `, ${betTxt(d)}`; }
+  else if (g.doc) { const d = g.doc, rated = d.rated !== false; t = Number(d.tc) > 0 ? `${rated ? 'Rated' : 'Casual'} ${Number(d.tc)} min` : rated ? 'Rated, no clock' : 'Casual, no clock'; if (potTxt(d)) t += `, ${potTxt(d)}`; }
   if (t !== ui.titleText) { ui.titleText = t; ui.title.textContent = t; }
 }
 function drawStatus() {
@@ -1140,6 +1338,7 @@ function drawStatus() {
 function botStatus(g) {
   if (g.over) return sentenceFor(g);
   if (!isLive()) return 'Looking at an earlier move';
+  if (editing()) return `Editing the board. ${turnOf(liveState()) === 'w' ? 'White' : 'Black'} to move.`;
   if (turnOf(liveState()) !== g.myColor) return 'Sapphire is thinking...';
   if (botOn) return 'BOT is thinking...';
   return inCheck(liveState()) ? 'Your turn. You\'re in check.' : 'Your turn';
@@ -1148,11 +1347,13 @@ function onlineStatus(g) {
   const d = g.doc;
   if (!d) return '';
   if (d.status === 'over') return sentenceFor(g);
-  if (!isLive()) return 'Looking at an earlier move';
   const opp = g.oppName || g.oppUser || 'them';
+  if (d.status === 'bets') return d.ready && d.ready[g.myColor] ? `Waiting for ${opp} to choose` : 'Choose your bet';
+  if (!isLive()) return 'Looking at an earlier move';
   if (g.pending) return `Waiting for ${opp}`;
+  if (editing()) return `Editing the board. ${turnOf(liveState()) === 'w' ? 'White' : 'Black'} to move.`;
   const myTurn = turnOf(liveState()) === g.myColor;
-  if (Number(d.tc) > 0 && (d.moves || []).length < 2) {
+  if (Number(d.tc) > 0 && playedOf(d) < 2) {
     const left = FIRST_MOVE_MS - (serverNow() - (Number(d.turnSince) || serverNow()));
     return myTurn ? `You have ${fmtCountdown(left)} to make your first move` : `${opp} has ${fmtCountdown(left)} to make their first move`;
   }
@@ -1167,11 +1368,21 @@ function renderMoves() {
     ui.movesKey = key;
     if (!sans.length) ui.moves.innerHTML = '<div class="chs-moves-empty">No moves yet</div>';
     else {
-      let h = '';
-      for (let i = 0; i < sans.length; i += 2) {
-        h += `<div class="chs-mrow"><span class="chs-mnum">${i / 2 + 1}.</span><button type="button" class="chs-mv" data-act="mv" data-ply="${i + 1}">${esc(sans[i])}</button>`
-          + (i + 1 < sans.length ? `<button type="button" class="chs-mv" data-act="mv" data-ply="${i + 2}">${esc(sans[i + 1])}</button>` : '<span></span>') + '</div>';
+      const states = game.line.states, btn = i => `<button type="button" class="chs-mv" data-act="mv" data-ply="${i + 1}">${esc(sans[i])}</button>`;
+      let h = '', open = false;   // (open: a row with White's move still waiting for Black's)
+      for (let i = 0; i < sans.length; i++) {
+        const s = states[i];
+        if (game.line.moves[i] == null) {
+          if (open) { h += '<span></span></div>'; open = false; }
+          h += `<div class="chs-mrow chs-medit"><span class="chs-mnum"></span><button type="button" class="chs-mv" data-act="mv" data-ply="${i + 1}">Edit</button></div>`;
+        } else if (!s.turn) {
+          if (open) h += '<span></span></div>';
+          h += `<div class="chs-mrow"><span class="chs-mnum">${s.full}.</span>${btn(i)}`;
+          open = true;
+        } else if (open) { h += btn(i) + '</div>'; open = false; }
+        else h += `<div class="chs-mrow"><span class="chs-mnum">${s.full}...</span><span></span>${btn(i)}</div>`;
       }
+      if (open) h += '<span></span></div>';
       ui.moves.innerHTML = h;
     }
   }
@@ -1200,7 +1411,7 @@ function drawBanner() {
     if (d.status === 'active' && d.drawOffer && d.drawOffer !== me()) {
       h = `<span class="chs-banner-text">${opp} offers a draw</span><span class="chs-banner-btns"><button type="button" class="chs-btn chs-sm chs-main" data-act="draw-accept">Accept</button><button type="button" class="chs-btn chs-sm" data-act="draw-decline">Decline</button></span>`;
     } else if (d.status === 'over' && g.offer) {
-      h = `<span class="chs-banner-text">${opp} wants a rematch${betOf(g.offer) ? ` (${esc(betTxt(g.offer))})` : ''}</span><span class="chs-banner-btns"><button type="button" class="chs-btn chs-sm chs-main" data-act="rm-accept">Accept</button><button type="button" class="chs-btn chs-sm" data-act="rm-decline">Decline</button></span>`;
+      h = `<span class="chs-banner-text">${opp} wants a rematch</span><span class="chs-banner-btns"><button type="button" class="chs-btn chs-sm chs-main" data-act="rm-accept">Accept</button><button type="button" class="chs-btn chs-sm" data-act="rm-decline">Decline</button></span>`;
     } else if (d.status === 'over' && g.rematchSent) {
       h = `<span class="chs-banner-text">Rematch sent. Waiting for ${opp}.</span><span class="chs-banner-btns"><button type="button" class="chs-btn chs-sm" data-act="rm-cancel">Cancel</button></span>`;
     } else if (d.status === 'over' && g.rematchNo) {
@@ -1218,8 +1429,9 @@ function drawActions() {
     h = b('undo', 'Undo', { off: !canUndo(g) }) + (g.over ? b('rematch', 'Rematch', { main: true }) : b('resign', 'Resign')) + b('newgame', 'New game');
   } else if (g.doc) {
     const d = g.doc;
-    if (d.status === 'active') {
-      const n = (d.moves || []).length, mine = d.drawOffer === me();
+    if (d.status === 'bets') h = b('abort', 'Leave');
+    else if (d.status === 'active') {
+      const n = playedOf(d), mine = d.drawOffer === me();
       h = b('draw', mine ? 'Draw offered' : 'Offer draw', { off: mine || n < 2 }) + (n < 2 ? b('abort', 'Abort') : b('resign', 'Resign'));
     } else {
       h = b('rematch', g.rematchSent ? 'Rematch sent' : 'Rematch', { main: true, off: !!g.rematchSent || !!g.rematchBusy }) + b('newgame', 'New game');
@@ -1267,8 +1479,8 @@ function openPop(kind, anchor) {
   const pop = document.createElement('div');
   pop.className = 'chs-pop';
   pop.setAttribute('role', 'dialog');
-  const abort = kind === 'abort';
-  pop.innerHTML = `<div class="chs-pop-q">${abort ? 'Abort this game?' : 'Resign this game?'}</div><div class="chs-pop-btns"><button type="button" class="chs-btn chs-sm chs-danger" data-act="pop-yes" data-k="${abort ? 'abort' : 'resign'}">${abort ? 'Abort' : 'Resign'}</button><button type="button" class="chs-btn chs-sm" data-act="pop-no">Keep playing</button></div>`;
+  const abort = kind === 'abort', leaving = abort && game && game.doc && game.doc.status === 'bets';
+  pop.innerHTML = `<div class="chs-pop-q">${leaving ? 'Leave this game?' : abort ? 'Abort this game?' : 'Resign this game?'}</div><div class="chs-pop-btns"><button type="button" class="chs-btn chs-sm chs-danger" data-act="pop-yes" data-k="${abort ? 'abort' : 'resign'}">${leaving ? 'Leave' : abort ? 'Abort' : 'Resign'}</button><button type="button" class="chs-btn chs-sm" data-act="pop-no">Keep playing</button></div>`;
   ui.actWrap.appendChild(pop);
   // centred over its button, kept inside the panel
   const wr = ui.actWrap.getBoundingClientRect(), br = anchor.getBoundingClientRect(), pw = pop.offsetWidth;
@@ -1310,7 +1522,7 @@ function sentenceFor(g) {
   } else {
     const d = g.doc;
     if (!d || d.status !== 'over') return '';
-    result = d.result; reason = d.reason; toMove = (d.moves || []).length % 2 ? 'b' : 'w';
+    result = d.result; reason = d.reason; toMove = toMoveOf(d);
   }
   const name = side => (g.mode === 'bot' ? 'Sapphire' : g.oppName || g.oppUser || 'They');
   const lead = side => (side === g.myColor ? 'You' : name(side));
@@ -1326,6 +1538,7 @@ function sentenceFor(g) {
     case 'material': return 'Draw. Neither side can checkmate.';
     case 'agreement': return 'Draw by agreement.';
     case 'abort': return 'Game called off.';
+    case 'bets': return 'Game called off. Time ran out to choose bets.';
     case 'gone': return win ? `${lead(win)} won. ${other(win) === g.myColor ? 'Your' : `${name(other(win))}'s`} account was deleted.` : 'Game over.';
     case 'length': return 'Draw. The game went too long.';
     default: return result === '1/2-1/2' ? 'Draw.' : win ? `${lead(win)} won.` : 'Game over.';
@@ -1439,13 +1652,13 @@ function loadSaved() {
   if (!s || !Array.isArray(s.moves) || (s.color !== 'w' && s.color !== 'b')) return null;
   return {
     fen: typeof s.fen === 'string' && s.fen ? s.fen : START_FEN, moves: s.moves.map(String).slice(0, 1200), elo: clampElo(s.elo), color: s.color,
-    choice: COLORS.includes(s.choice) ? s.choice : s.color === 'w' ? 'white' : 'black', tookBack: !!s.tookBack,
+    choice: COLORS.includes(s.choice) ? s.choice : s.color === 'w' ? 'white' : 'black', tookBack: !!s.tookBack, edited: !!s.edited,
   };
 }
 function saveBot() {
   const g = game;
   if (!g || g.mode !== 'bot' || g.over) return;
-  writeJSON(saveKey(), { v: 1, fen: g.line.startFen, moves: g.line.ucis, elo: g.elo, color: g.myColor, choice: g.choice, tookBack: g.tookBack, at: Date.now() });
+  writeJSON(saveKey(), { v: 1, fen: g.line.startFen, moves: g.line.ucis, elo: g.elo, color: g.myColor, choice: g.choice, tookBack: g.tookBack, edited: !!g.edited, at: Date.now() });
 }
 function continueSaved() {
   const sv = loadSaved();
@@ -1457,7 +1670,7 @@ function continueSaved() {
     showLobby();
     return;
   }
-  startBotGame(sv.elo, sv.choice, { line, color: sv.color, tookBack: sv.tookBack });
+  startBotGame(sv.elo, sv.choice, { line, color: sv.color, tookBack: sv.tookBack, edited: sv.edited || line.edits > 0 });
 }
 function startBotGame(elo, choice, resume) {
   if (!root) return;
@@ -1469,13 +1682,15 @@ function startBotGame(elo, choice, resume) {
   const line = resume ? resume.line : newLine(START_FEN);
   if (!resume) removeKey(saveKey());   // (a new game replaces the saved one)
   game = { mode: 'bot', elo, choice, myColor, line, viewPly: line.moves.length, tookBack: !!(resume && resume.tookBack), over: null,
-    searchFor: null, paid: false, egged: false, evals: new Map(), botTimer: 0, legal: null, legalKey: '' };
+    searchFor: null, paid: false, egged: false, evals: new Map(), botTimer: 0, legal: null, legalKey: '',
+    edited: !!(resume && resume.edited), editMode: false, tool: '' };
   buildGameView();
   nextBotTurn();
 }
 function nextBotTurn() {
   const g = game;
   if (!g || g.mode !== 'bot' || g.over || g.searchFor) return;
+  if (g.editMode && editing()) { drawStatus(); drawActions(); drawHighlights(); return; }   // (the Owner is editing: Sapphire waits)
   if (turnOf(liveState()) !== g.myColor) sapphireTurn();
   else if (botOn) botTurn();
   drawStatus(); drawActions(); drawHighlights();
@@ -1516,7 +1731,7 @@ function sapphireTurn() {
   });
   drawStatus(); drawActions(); drawHighlights();
 }
-// The game BOT plays the player's side at full strength (Owner / Co-Owner only; script.js decides that).
+// The game BOT plays the player's side with Stockfish (the real Owner only; script.js decides that).
 function botTurn() {
   const g = game;
   if (!botOn || !g || g.mode !== 'bot' || g.over || g.searchFor || turnOf(liveState()) !== g.myColor) return;
@@ -1524,7 +1739,8 @@ function botTurn() {
   const ply = g.line.moves.length;
   g.searchFor = 'bot';
   const still = () => botOn && game === g && g.searchFor === 'bot' && !g.over && g.line.moves.length === ply;
-  askMove({ fen: g.line.startFen, moves: g.line.ucis.slice(), mode: 'move', elo: 2500, timeMs: 700 }).then(ans => {
+  const sapphire = () => askMove({ fen: g.line.startFen, moves: g.line.ucis.slice(), mode: 'move', elo: 2500, timeMs: 700 });
+  stockfishMove(g.line, 700).then(uci => ({ move: uci }), err => (err === CANCELLED || !still() ? Promise.reject(CANCELLED) : sapphire())).then(ans => {
     if (!still()) return;
     after(150, () => {
       if (!still()) return;
@@ -1549,12 +1765,14 @@ function endBotGame(result, reason) {
   closePop();
   if (promo) closePromo(true);
   const won = result === (g.myColor === 'w' ? '1-0' : '0-1'), draw = result === '1/2-1/2';
-  const n = reward(g.elo), orbs = g.tookBack ? 0 : won ? n : draw ? Math.round(n / 3) : 0;
+  const n = reward(g.elo), orbs = g.tookBack || g.edited ? 0 : won ? n : draw ? Math.round(n / 3) : 0;
   if (orbs > 0 && !g.paid) { g.paid = true; try { api.pay(orbs); } catch { /* the payout failed: nothing to show */ } }
-  if (won && !g.tookBack && !g.egged) { g.egged = true; egg('checkmatesapphire'); if (g.elo >= 2500) egg('grandmaster'); }
+  if (won && !g.tookBack && !g.edited && !g.egged) { g.egged = true; egg('checkmatesapphire'); if (g.elo >= 2500) egg('grandmaster'); }
   after(160, () => sound('end'), timers);
+  g.editMode = false; g.tool = '';
   const extra = [];
-  if (g.tookBack && (won || draw)) extra.push('No Orbs this time: you took a move back.');
+  if (g.edited && (won || draw)) extra.push('No Orbs this time: you edited the board.');
+  else if (g.tookBack && (won || draw)) extra.push('No Orbs this time: you took a move back.');
   else if (g.tookBack) extra.push('You took a move back in this game.');
   else if (orbs > 0) extra.push(`<span class="orb-ic"></span><b>+${orbs}</b> Orbs`);
   showResult({ kind: won ? 'win' : draw ? 'draw' : 'loss', title: won ? 'You won' : draw ? 'Draw' : 'You lost', why: sentenceFor(g), extra });
@@ -1584,7 +1802,7 @@ function undo() {
   }
   if (!mine) return;
   const from = g.viewPly, oneBack = from === g.line.moves.length && n === from - 1;
-  const hint = oneBack ? backHint(g.line.states[n], g.line.moves[n]) : null;
+  const hint = oneBack && g.line.moves[n] != null ? backHint(g.line.states[n], g.line.moves[n]) : null;
   lineTruncate(g.line, n);
   g.tookBack = true;
   g.over = null;
@@ -1646,6 +1864,7 @@ function thinkOnPage(job) {
   }, timers);
 }
 function stopSearch() {
+  if (sfJob) sfStop();   // (a Stockfish search: that worker ends, the next search starts a fresh one)
   const job = mwJob;
   if (!job) return;
   mwJob = null;
@@ -1654,6 +1873,70 @@ function stopSearch() {
 }
 function killMoveWorker() {
   if (mw) { try { mw.terminate(); } catch { /* fine */ } mw = null; }
+}
+
+// ---------- Stockfish (games/chess/stockfish/, GPL v3: its license and source are in that folder) ----------
+// The Owner's game BOT plays with it. A plain worker that talks UCI: "uci" once, then for each move the position (the
+// board after the last edit, or the start, plus the moves since) and "go movetime". One search at a time; a search
+// that's no longer wanted ends the worker. If it can't load (no WebAssembly, the files missing), the BOT uses Sapphire.
+function sfStop() {
+  const job = sfJob;
+  sfJob = null;
+  if (sf) { try { sf.terminate(); } catch { /* fine */ } sf = null; }
+  sfReady = false;
+  if (job) { cancel(job.timer); job.reject(CANCELLED); }
+}
+function sfFail() {
+  sfBroken = true;
+  const job = sfJob;
+  sfJob = null;
+  if (sf) { try { sf.terminate(); } catch { /* fine */ } sf = null; }
+  sfReady = false;
+  if (job) { cancel(job.timer); job.reject(new Error('Stockfish couldn\'t load.')); }
+}
+function sfPosition(line) {
+  let fen = line.startFen, from = 0;
+  for (let i = line.ucis.length - 1; i >= 0; i--) if (isEdit(line.ucis[i])) { fen = line.ucis[i].slice(1); from = i + 1; break; }
+  const rest = line.ucis.slice(from);
+  return `position fen ${fen}${rest.length ? ` moves ${rest.join(' ')}` : ''}`;
+}
+function sfGo() {
+  const job = sfJob;
+  if (!job || job.sent || !sfReady) return;
+  job.sent = true;
+  sf.postMessage(job.pos);
+  sf.postMessage(`go movetime ${job.ms}`);
+}
+function sfLine(text) {
+  for (const ln of String(text).split('\n')) {
+    const t = ln.trim();
+    if (t === 'uciok') { sfReady = true; sf.postMessage('setoption name Hash value 16'); sfGo(); }
+    else if (t.startsWith('bestmove')) {
+      const job = sfJob, mv = t.split(/\s+/)[1] || '';
+      if (!job || !job.sent) continue;
+      sfJob = null;
+      cancel(job.timer);
+      if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(mv)) job.resolve(mv);
+      else job.reject(new Error('Stockfish has no move.'));
+    }
+  }
+}
+function stockfishMove(line, ms) {
+  return new Promise((resolve, reject) => {
+    if (sfBroken || typeof WebAssembly !== 'object' || typeof Worker !== 'function') { reject(new Error('No Stockfish here.')); return; }
+    if (sfJob) sfStop();
+    if (!sf) {
+      try { sf = new Worker(STOCKFISH_URL); } catch { sfBroken = true; reject(new Error('No Stockfish here.')); return; }
+      sf.onmessage = e => sfLine(typeof e.data === 'string' ? e.data : '');
+      sf.onerror = e => { if (e && e.preventDefault) e.preventDefault(); sfFail(); };
+      sfReady = false;
+      sf.postMessage('uci');
+    }
+    const job = { resolve, reject, pos: sfPosition(line), ms, sent: false, timer: 0 };
+    job.timer = after(ms + 8000, () => { if (sfJob === job) sfFail(); }, timers);   // (no answer: stop trying it this visit)
+    sfJob = job;
+    sfGo();
+  });
 }
 
 // =====================================================================================================================
@@ -1675,9 +1958,11 @@ function openOnline(id, data) {
   api.getGame(id).then(d => { if (game === g) applyDoc(d, 'get'); }).catch(() => {
     if (game === g && !g.doc) { toast('That game couldn\'t be loaded.', 'error'); showLobby(); }
   });
-  // In case live updates drop: look again every few seconds while the game is on.
-  every(6000, () => {
-    if (game !== g || !g.doc || g.doc.status !== 'active') return;
+  // In case live updates drop: look again every few seconds while bets are chosen (every 3, they change fast) and
+  // while the game is on (every 6).
+  every(3000, () => {
+    if (game !== g || !g.doc || (g.doc.status !== 'active' && g.doc.status !== 'bets')) return;
+    if (g.doc.status === 'active' && (g.pollSkip = !g.pollSkip)) return;
     api.getGame(id).then(d => { if (game === g) applyDoc(d, 'get'); }).catch(() => {});
   });
   every(100, () => { if (game === g) onlineTick(); });
@@ -1702,13 +1987,14 @@ function applyDoc(d, src, force) {
     if (!g.doc) { toast(d.status === 'declined' ? 'That challenge was turned down.' : 'That challenge was taken back.'); showLobby(); }
     return;
   }
-  if (d.status !== 'active' && d.status !== 'over') return;
+  if (d.status !== 'bets' && d.status !== 'active' && d.status !== 'over') return;
   const moves = Array.isArray(d.moves) ? d.moves.map(String) : [];
   const cur = g.doc;
   if (cur && !force) {
     const cn = Array.isArray(cur.moves) ? cur.moves.length : 0;
-    if (moves.length < cn || (cur.status === 'over' && d.status !== 'over')) return;   // an older copy
+    if (moves.length < cn || (cur.status === 'over' && d.status !== 'over') || (cur.status === 'active' && d.status === 'bets')) return;   // an older copy
   }
+  const started = !!cur && cur.status === 'bets' && d.status === 'active';
   g.doc = d;
   if (!g.line) {
     g.myColor = d.white === myName ? 'w' : 'b';
@@ -1725,7 +2011,8 @@ function applyDoc(d, src, force) {
     }
     if (!g.pending) syncLine(moves);
   }
-  if (d.status === 'active') g.seenActive = true;
+  if (d.status === 'active' || d.status === 'bets') g.seenActive = true;
+  if (started) sound('start');
   if (d.status === 'over' && !g.ended) {
     g.ended = true;
     if (g.seenActive) onlineEnded();   // (a game opened after it ended shows no card, just the result line)
@@ -1741,6 +2028,11 @@ function syncLine(moves) {
   const wasLive = isLive(), added = moves.length - local.length;
   let before = null, m = null;
   for (let i = local.length; i < moves.length; i++) {
+    if (isEdit(moves[i])) {   // (the Owner changed the board)
+      try { lineEdit(g.line, moves[i].slice(1)); } catch { rebuildLine(moves); return; }
+      before = null; m = null;
+      continue;
+    }
     before = liveState();
     const legal = liveLegal();
     m = findMove(before, moves[i], legal);
@@ -1752,8 +2044,8 @@ function syncLine(moves) {
     sel = -1;
     if (drag) cancelDrag();
     if (promo) closePromo(true);
-    drawPosition(added === 1 ? fwdHint(before, m) : null, true);
-    sound(inCheck(liveState()) ? 'check' : isCapture(m) ? 'capture' : 'move');
+    drawPosition(added === 1 && m != null ? fwdHint(before, m) : null, true);
+    sound(inCheck(liveState()) ? 'check' : m != null && isCapture(m) ? 'capture' : 'move');
   }
   renderMoves();
 }
@@ -1770,7 +2062,7 @@ function onlineMove(m) {
   const g = game, d = g && g.doc;
   if (!d || d.status !== 'active' || g.pending) return;
   const ply = g.line.moves.length, uci = uciOf(m);
-  g.pending = { uci, ply, left: clockLeft(g, g.myColor) };   // (shown at once; the server has the last word)
+  g.pending = { uci, ply, left: clockLeft(g, toMoveOf(d)) };   // (shown at once; the server has the last word)
   pushAndShow(m, true);
   drawStatus(); drawActions(); drawHighlights();
   call('move', { id: g.id, uci, ply }).then(ans => {
@@ -1807,23 +2099,24 @@ function onlineEnded() {
     myRating = now;
     extra.push(`Rating <b>${now}</b> (${dl >= 0 ? '+' : ''}${dl})`);
   }
-  if (betOf(d) && staked(d, mine)) {
+  const got = !!(d.payout && Number(d.payout[mine]) > 0);
+  if (potOf(d) && d.pot === 'paid' && (staked(d, mine) || got) && myOrbs() !== Infinity) {
     const net = betNet(d, mine);
     if (net > 0) extra.push(`<span class="orb-ic"></span><b>+${esc(fmtN(net))}</b> Orbs`);
     else if (net < 0) extra.push(`<b>-${esc(fmtN(-net))}</b> Orbs`);
-    else extra.push(`Your ${esc(fmtN(betOf(d)))} Orbs came back.`);
+    else extra.push(`Your ${esc(fmtN(putIn(d, mine)))} Orbs came back.`);
   }
-  if (won && betOf(d) >= 10000) egg('allin');
+  if (won && potOf(d) >= 20000 && !(ownerHere() && (d.moves || []).some(u => isEdit(String(u))))) egg('allin');
   showResult({ kind: !res ? 'abort' : won ? 'win' : draw ? 'draw' : 'loss', title: !res ? 'Game called off' : won ? 'You won' : draw ? 'Draw' : 'You lost',
-    why: !res ? 'It ended before both sides moved, so it doesn\'t count.' : sentenceFor(g), extra });
+    why: !res ? (d.reason === 'bets' ? 'Time ran out to choose bets, so it doesn\'t count.' : 'It ended before both sides moved, so it doesn\'t count.') : sentenceFor(g), extra });
 }
 // Time left for a side as of now. Nobody's clock runs before both sides have made their first move; after the game
 // it's frozen where it ended.
 function clockLeft(g, side) {
   const d = g.doc;
   if (!d || !(Number(d.tc) > 0) || !d.clock) return null;
-  const base = Number(d.clock[side]) || 0, n = (d.moves || []).length, mover = n % 2 ? 'b' : 'w';
-  if (n < 2 || side !== mover) return base;
+  const base = Number(d.clock[side]) || 0, n = playedOf(d), mover = toMoveOf(d);
+  if (d.status === 'bets' || n < 2 || side !== mover) return base;
   const since = Number(d.turnSince) || serverNow();
   if (d.status === 'over') return d.reason === 'timeout' ? 0 : Math.max(0, base - Math.max(0, (Number(d.endedAt) || serverNow()) - since - LAG_MS));
   if (g.pending) return g.pending.left != null ? g.pending.left : base;
@@ -1832,13 +2125,13 @@ function clockLeft(g, side) {
 function drawClocks() {
   const g = game;
   if (!ui || !g || g.mode !== 'online' || !g.doc) return;
-  const d = g.doc, has = Number(d.tc) > 0 && !!d.clock, n = (d.moves || []).length;
+  const d = g.doc, has = Number(d.tc) > 0 && !!d.clock, n = playedOf(d);
   for (const [bar, side] of [[ui.top, other(g.myColor)], [ui.bot, g.myColor]]) {
     if (bar.clock.hidden === has) bar.clock.hidden = !has;
     if (!has) continue;
     const ms = clockLeft(g, side), t = fmtClock(ms);
     if (t !== bar.clockText) { bar.clockText = t; bar.clock.textContent = t; }
-    const run = d.status === 'active' && !g.pending && n >= 2 && side === (n % 2 ? 'b' : 'w');
+    const run = d.status === 'active' && !g.pending && n >= 2 && side === toMoveOf(d);
     bar.clock.classList.toggle('run', run);
     bar.clock.classList.toggle('low', ms < 20000);
   }
@@ -1850,16 +2143,19 @@ function onlineTick() {
   if (!g || !g.doc || !ui) return;
   drawClocks();
   drawStatus();
+  drawBets();
   const d = g.doc;
-  if (d.status !== 'active' || g.pending || Date.now() - g.lastFlag < 2000) return;
-  const now = serverNow(), n = (d.moves || []).length, since = Number(d.turnSince) || now;
+  if ((d.status !== 'active' && d.status !== 'bets') || g.pending || Date.now() - g.lastFlag < 2000) return;
+  const now = serverNow(), n = playedOf(d), since = Number(d.turnSince) || now;
   let up;
-  if (!(Number(d.tc) > 0)) up = now - since > NO_CLOCK_MOVE_MS;
+  if (d.status === 'bets') up = now > (Number(d.betsUntil) || 0) + 250;
+  else if (!(Number(d.tc) > 0)) up = now - since > NO_CLOCK_MOVE_MS;
   else if (n < 2) up = now - since > FIRST_MOVE_MS + 250;
-  else up = (Number(d.clock && d.clock[n % 2 ? 'b' : 'w']) || 0) - Math.max(0, now - since - LAG_MS) <= 0;
+  else up = (Number(d.clock && d.clock[toMoveOf(d)]) || 0) - Math.max(0, now - since - LAG_MS) <= 0;
   if (!up) return;
   g.lastFlag = Date.now();
-  call('flag', { id: g.id }).then(ans => { if (game === g && ans.data) applyDoc(ans.data, 'answer'); }).catch(() => {});
+  call('flag', { id: g.id }).then(ans => { if (game === g && ans.data) applyDoc(ans.data, 'answer'); })
+    .catch(() => { api.getGame(g.id).then(x => { if (game === g && x) applyDoc(x, 'get'); }).catch(() => {}); });   // (the other page may have ended it already)
 }
 function rematch() {
   const g = game;
@@ -1869,8 +2165,8 @@ function rematch() {
   if (!d || g.rematchSent || g.rematchBusy || !g.oppUser) return;
   g.rematchBusy = true;
   drawActions();
-  // the same clock and rated setting, colors swapped (color: the challenger's pieces)
-  call('challenge', { to: g.oppUser, tc: Number(d.tc) || 0, color: g.myColor === 'w' ? 'black' : 'white', rated: d.rated !== false, bet: betOf(d) })
+  // the same rated setting, colors swapped (color: the challenger's pieces); the bets are chosen again once it starts
+  call('challenge', { to: g.oppUser, color: g.myColor === 'w' ? 'black' : 'white', rated: d.rated !== false })
     .then(ans => {
       if (game !== g) return;
       g.rematchSent = ans.id ? String(ans.id) : 'sent';
@@ -1887,7 +2183,7 @@ function acceptRematch() {
   g.offer = null;
   drawBanner();
   call('accept', { id: o.id }).then(ans => {
-    if (ans.data && ans.data.status === 'active') { sound('start'); openOnline(o.id, ans.data); }
+    if (ans.data && (ans.data.status === 'bets' || ans.data.status === 'active')) { sound('start'); openOnline(o.id, ans.data); }
   }).catch(err => {
     toast(err.message || 'Couldn\'t start the rematch.', 'error');
     if (game === g && !g.offer && err.status !== 404 && err.status !== 410) { g.offer = o; drawBanner(); }   // (the banner stays, so they can try again)
@@ -1926,8 +2222,6 @@ function onClick(e) {
     case 'color': if (COLORS.includes(el.dataset.v)) { prefs.color = el.dataset.v; savePrefs(); syncColors(); } break;
     case 'play': startBotGame(prefs.elo, prefs.color); break;
     case 'continue': continueSaved(); break;
-    case 'tc': if (!queue && QUEUE_TCS.includes(Number(el.dataset.v))) { prefs.tc = Number(el.dataset.v); savePrefs(); syncPills(); } break;
-    case 'bet': if (!queue && QUEUE_BETS.includes(Number(el.dataset.v))) { prefs.bet = Number(el.dataset.v); savePrefs(); syncBets(); } break;
     case 'find': startQueue(); break;
     case 'unqueue': stopQueue(true); break;
     case 'accept': case 'decline': case 'cancel': answerChallenge(act, el.dataset.id, el); break;
@@ -1953,6 +2247,9 @@ function onClick(e) {
     case 'rm-accept': acceptRematch(); break;
     case 'rm-decline': declineRematch(); break;
     case 'rm-cancel': cancelRematch(); break;
+    case 'edit-mode': setEditMode(!(game && game.editMode)); break;
+    case 'tool': pickTool(el.dataset.v || ''); break;
+    case 'edit-turn': applyEdit({ t: 'turn' }); break;
     default: break;
   }
 }
@@ -1962,7 +2259,9 @@ function onInput(e) {
 }
 function onSubmit(e) {
   const form = e.target;
-  if (!form || !form.matches || !form.matches('form[data-form="challenge"]')) return;
+  if (!form || !form.matches) return;
+  if (form.matches('form[data-form="bet"]')) { e.preventDefault(); sendBet(form); return; }
+  if (!form.matches('form[data-form="challenge"]')) return;
   e.preventDefault();
   sendChallenge(form);
 }

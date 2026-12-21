@@ -40,10 +40,14 @@ check('84: none of the collection items are duplicated lower down in Featured',
 
 // Black Hole theme preview + Blood Moon no-blue fix
 switchShopTab('themes', $('shop-browse-toggle'));
+// (the tab shows 48 themes at a time and Black Hole is the 49th, so pick the Dark & Space category chip, v4.87)
+const dsChip = await until(() => document.querySelector('#shop-pane-themes .shop-cat-chip[data-cat="dark-space"]'), 4000);
+if (dsChip && !dsChip.classList.contains('on')) dsChip.click();
 const bhThemeCard = await until(() => document.querySelector('#shop-pane-themes .shop-item-card[data-item="blackhole"]'), 4000);
 const bhPreview = bhThemeCard && bhThemeCard.querySelector('.sic-theme-preview.sic-theme-blackhole');
 check('84: Black Hole theme appears in Dark & Space with its black-hole preview class',
-  !!bhPreview && css(bhPreview, '::before').animationName === 'shopBlackHoleTurn', bhPreview && css(bhPreview, '::before').animationName);
+  !!dsChip && !!bhPreview && css(bhPreview, '::before').animationName === 'shopBlackHoleTurn', bhPreview && css(bhPreview, '::before').animationName);
+{ const on = document.querySelector('#shop-pane-themes .shop-cat-chip[data-cat="dark-space"].on'); if (on) on.click(); }
 const bm = shopThemeById('bloodmoon');
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 check('Blood Moon has no blue left: pure black to dark red to blood red',
@@ -77,9 +81,11 @@ check('egg: Spaghettified (poke the Black Hole profile effect 5 times)', !!(awai
 // ---------- Real purchase flow through /api/admin/buy + Lost in Space egg ----------
 await until(async () => Array.isArray((await doc('users/Tester')).ownedThemes), 6000);
 const hadEggs = new Set(eggFoundSet);
+// (v4.87: Shop buys come by delivery, #128; Instant Orders keeps this check about buying and wearing, not waiting)
 await patch('users/Tester', { orbs: 20000, ownedThemes: [], ownedNameplates: [], ownedProfileEffects: [], ownedProfileFrames: [], ownedDecorations: [], ownedBadges: [],
-  equippedTheme: null, equippedNameplate: null, equippedProfileEffect: null, equippedProfileFrame: null, equippedDecoration: null });
+  equippedTheme: null, equippedNameplate: null, equippedProfileEffect: null, equippedProfileFrame: null, equippedDecoration: null, delivery: { upgrades: { instant: true } } });
 await until(() => myProfile.orbs === 20000, 6000);
+const pay = await T.payWithMainCard();   // (v4.82: a Shop buy is paid with a card, plus its brand's tax)
 await buyShopItem('themes', 'blackhole');
 await buyShopItem('nameplates', 'blackhole');
 await buyShopItem('profile_effects', 'fx-blackhole');
@@ -96,15 +102,16 @@ await equipShopItem('nameplates', 'blackhole');
 await equipShopItem('profile_effects', 'fx-blackhole');
 await equipShopItem('profile_frames', 'eventhorizon');
 await equipShopItem('decorations', 'pocket-blackhole');
+await equipShopItem('badges', 'blackhole');   // (since v4.84 a badge you buy shows once you put it on)
 check('egg: Lost in Space (wearing the whole black hole set at once)', !!(await until(() => eggFoundSet.has('lostinspace'), 8000)));
 const eggBonus = (hadEggs.has('smoothplate') ? 0 : 100) + (hadEggs.has('matchingset') ? 0 : 250) + (hadEggs.has('lostinspace') ? 0 : 500);
-const expectedOrbs = 20000 - (1500 + 800 + 3600 + 800 + 750 + 3000) + eggBonus;
+const expectedOrbs = 20000 - [1500, 800, 3600, 800, 750, 3000].reduce((s, p) => s + p + pay.fee(p), 0) + eggBonus + pay.taxEgg;
 const afterBuy = await until(async () => {
   const d = await doc('users/Tester');
   return d && (d.ownedBadges || []).includes('blackhole') && d.orbs === expectedOrbs
     && d.equippedTheme === 'blackhole' && d.equippedDecoration === 'pocket-blackhole' ? d : null;
 }, 8000);
-check('84: buying the 6 Black Hole items charges 10,450 Orbs (plus egg rewards) and equipping wears all of them',
+check('84: buying the 6 Black Hole items charges 10,450 Orbs (plus the card tax, less egg rewards) and equipping wears all of them',
   !!afterBuy && afterBuy.orbs === expectedOrbs
   && afterBuy.equippedTheme === 'blackhole' && afterBuy.equippedNameplate === 'blackhole'
   && afterBuy.equippedProfileEffect === 'fx-blackhole' && afterBuy.equippedProfileFrame === 'eventhorizon'

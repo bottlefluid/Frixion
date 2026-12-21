@@ -34,7 +34,8 @@
 //   POST /api/admin/buy           { token, cat, id }: buys a Shop item. The price comes from the database: the item's own
 //                                 document (or its entry in config/customMusic) for ones staff made, and
 //                                 shopPrices/builtin for the ones built into script.js, which the Owner's and Co-Owners'
-//                                 apps keep in step with it (syncShopPrices()).
+//                                 apps keep in step with it (syncShopPrices()). With { token, bundle } instead it buys a
+//                                 Shop Bundle (#151, buyBundle): every item in it the buyer doesn't have, for less.
 //   POST /api/admin/code          { token, code }: redeems an Orbs or Premium code (redeemCodes/<code>).
 //   POST /api/admin/egg           { token, egg, answer? }: an easter egg was found (v4.62). Each of the 50 pays its Orbs once
 //                                 per account, on top of the 20,000 a day from games (the Owner's choice). What each one
@@ -58,7 +59,16 @@ const FIRESTORE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/datab
 import { firestoreFetch } from '../../_lib/firestore-on-supabase.js';
 import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty } from '../../_lib/frixion-hack.js';
 import { shopDiscountPct, discounted, respectPct } from '../../_lib/frixion-buffs.js';
+import { censorFor } from '../../_lib/frixion-filter.js';   // the word filter, for text other people read (request 147)
+import { BUNDLE_ID, findBundle, bundleItemKey, bundleQuote } from '../../_lib/frixion-bundles.js';
 import { chessRoute, chessAccountGone } from '../../_lib/frixion-chess.js';
+// #128: Shop deliveries and the Transactions Freezer, the holiday tab, and the FBI's card freezes
+import {
+  deliveryRoute, applyFactory, isInstant, deliveryMsFor, makeDeliveryEntries, deliveryPaidFrom, deliveryAppendWrite,
+  deliveryIndexWrites, deliveryShown, deliveryPending, pendingIdsByField, splitAmount,
+} from '../../_lib/frixion-delivery.js';
+import { holidayRoute } from '../../_lib/frixion-holiday.js';
+import { cardFrozen } from '../../_lib/frixion-fbi.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
 import { DRAW, fairStream, hiloCard, sha256Hex as fairHash, hex as hexOf, stream, SLOT_SYMS } from '../../../casino-fair.js';
 let ENV = null;
@@ -88,7 +98,10 @@ export async function onRequest(context) {
     if (route === 'seen' && request.method === 'POST') return json(await ipSeen(env, request, await request.json().catch(() => ({}))));
     if (route === 'claims' && request.method === 'POST') return json(await setClaims(env, await request.json().catch(() => ({}))));
     if (route === 'earn' && request.method === 'POST') return json(await earn(env, await request.json().catch(() => ({}))));
-    if (route === 'buy' && request.method === 'POST') return json(await buy(env, await request.json().catch(() => ({}))));
+    if (route === 'buy' && request.method === 'POST') {   // (Shop Bundles, #151: { bundle } instead of { cat, id })
+      const b = await request.json().catch(() => ({}));
+      return json(await (b && b.bundle != null ? buyBundle(env, b) : buy(env, b)));
+    }
     if (route === 'buyall' && request.method === 'POST') return json(await buyAll(env, await request.json().catch(() => ({}))));
     if (route === 'giftshop' && request.method === 'POST') return json(await giftShop(env, await request.json().catch(() => ({}))));
     if (route === 'buyshop' && request.method === 'POST') return json(await buyShop(env, await request.json().catch(() => ({}))));
@@ -123,6 +136,10 @@ export async function onRequest(context) {
     if (route === 'chess' && request.method === 'POST') {   // (v4.85, #126: online chess, functions/_lib/frixion-chess.js)
       return json(await chessRoute(env, await request.json().catch(() => ({})), chessDeps(env)));
     }
+    // #128: the Shop's Delivery tab and Transactions Freezer, and its Holiday Items and Events tab (deps are built here,
+    // per request: SHOP, cardPath and the rest are defined further down)
+    if (route === 'delivery' && request.method === 'POST') return json(await deliveryRoute(env, await request.json().catch(() => ({})), deliveryDeps()));
+    if (route === 'holiday' && request.method === 'POST') return json(await holidayRoute(env, await request.json().catch(() => ({})), holidayDeps(env)));
     if (route.startsWith('hook/')) return json(await webhookPost(env, request, route.split('/').slice(1)));   // (from functions/api/webhooks)
     return json({ error: 'Not found.' }, 404);
   } catch (e) {
@@ -132,6 +149,39 @@ export async function onRequest(context) {
   }
 }
 
+// #128 (functions/_lib/frixion-delivery.js): the Delivery tab's route. authorityRank decides who may Skip delivery,
+// the same rank the Shop's buy paths use for isInstant.
+function deliveryDeps() {
+  return {
+    caller, mine, fsGetMany, fsCommit, docName, enc, encAny, fail, slowDown, rankOf, authorityRank, prepareCardCharge, SHOP,
+    hackPath: hackUserPath, cardPath, walletPath, setDocWrite, infinite, accrueCardInterest, applyCardCredit, resolveEffectiveUser,
+  };
+}
+// #128 (functions/_lib/frixion-holiday.js): the holiday tab. Its rankOf(u) gets the caller's authorityRank (the name
+// comes from the caller check the route does first).
+function holidayDeps(env) {
+  let who = '';
+  return {
+    caller: async (e, token) => { const me = await caller(e, token); who = me.name; return me; },
+    mine, fsGetMany, fsCommit, docName, enc, encAny, fail, slowDown, prepareCardCharge, orbsAfter, infinite, SHOP,
+    rankOf: u => authorityRank(env, who, u),
+  };
+}
+// The writes for a Shop purchase that comes by delivery, on `to`'s list (the buyer's, or who a gift is for): the list
+// (checked against the read `toProf`) with the buyer's Orbs change riding along when it's their own list, the charge's
+// own writes, and the delivery index (it keeps card numbers off profiles). Gifts put the buyer's Orbs change in its own
+// write first, checked against the buyer's read.
+function deliveryBuyWrites(env, me, prof, to, toProf, chg, entries) {
+  const D = { docName, encAny, fail };
+  const orbsTf = chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : [];
+  const gift = to !== me.name;
+  return [
+    ...(gift && orbsTf.length ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: orbsTf }, currentDocument: { updateTime: prof.updateTime } }] : []),
+    deliveryAppendWrite(env, D, to, toProf, entries, gift ? [] : orbsTf),
+    ...chg.extraWrites,
+    ...deliveryIndexWrites(env, D, to, entries),
+  ];
+}
 // What online chess (functions/_lib/frixion-chess.js) gets from this file, which it can't import. The chess route and
 // terminateAccount (chessAccountGone, for a deleted player's games) both pass this same set.
 function chessDeps(env) {
@@ -145,6 +195,8 @@ function chessDeps(env) {
     // the other player: true/false only, so their bricked or jailed flags never reach the caller's page
     brickedNow: (u, wDoc) => !isRealOwner(u) && ((wDoc && wDoc.data && wDoc.data.bricked === true) || (u && u.bankBricked === true)),
     jailedNow: (hk, u, name) => isJailed(hk && hk.data, Date.now(), u, env, name, JAIL_DEPS),
+    // the real Owner only (not Co-Owner): may edit the board and move either side's pieces in their own games
+    isOwner: u => isRealOwner(u),
   };
 }
 
@@ -870,9 +922,23 @@ async function buy(env, { token, cat, id, card, cardId }) {
     const u = mine(prof, me);
     const base = priceOf(cat, id, builtin, custom);
     if (base == null) fail(404, 'That item isn\'t for sale right now.');
-    const price = discounted(base, shopDiscountPct(u));   // (the Blessing of Giving, #141)
+    // (the Blessing of Giving, #141, then the Factory's discount from Delivery donations, #128)
+    const price = applyFactory(discounted(base, shopDiscountPct(u)), u);
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
+    if (deliveryPending(u, cat, id, SHOP)) fail(409, 'That\'s already on its way.');
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase', applyFee: true });
+    // #128: it comes by delivery, unless they have Instant Orders (or are staff with Skip delivery on). The badge setup
+    // happens when it arrives.
+    if (!isInstant(u, authorityRank(env, me.name, u))) {
+      const now = Date.now();
+      const entries = makeDeliveryEntries({ items: [{ cat, item: id, name: '', price }], paid: deliveryPaidFrom(chg, me.name), now, ms: deliveryMsFor(u) });
+      const done = await fsCommit(env, deliveryBuyWrites(env, me, prof, me.name, prof, chg, entries));
+      if (done) {
+        return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith,
+          deliveries: deliveryShown(entries), now };
+      }
+      continue;
+    }
     const needBadgeInit = cat === 'badges' && !Array.isArray(u.equippedBadges);
     const userWrite = needBadgeInit
       ? {
@@ -937,16 +1003,28 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
   for (let i = 0; i < 6; i++) {
     const [prof, builtin, ...docs] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(coll ? want.map(id => `${coll}/${id}`) : configDocFor(cat) ? [configDocFor(cat)] : [])]);
     const u = mine(prof, me), have = Array.isArray(u[owned]) ? u[owned] : [], pct = shopDiscountPct(u);
+    const coming = pendingIdsByField(u, SHOP).get(owned) || new Set();   // (#128: already on its way counts as owned)
     let total = 0;
-    const bought = [];
+    const bought = [], items = [];
     want.forEach((id, k) => {
-      if (have.includes(id)) return;
-      const price = priceOf(cat, id, builtin, coll ? docs[k] : (docs[0] || null));
-      if (price == null) return;
-      total += discounted(price, pct); bought.push(id);
+      if (have.includes(id) || coming.has(id)) return;
+      const base = priceOf(cat, id, builtin, coll ? docs[k] : (docs[0] || null));
+      if (base == null) return;
+      const price = applyFactory(discounted(base, pct), u);
+      total += price; bought.push(id); items.push({ cat, item: id, name: '', price });
     });
-    if (!bought.length) fail(409, 'You already own all of those.');
+    if (!bought.length) fail(409, coming.size ? 'You already have all of those (or they\'re on their way).' : 'You already own all of those.');
     const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase', applyFee: true });
+    if (!isInstant(u, authorityRank(env, me.name, u))) {   // #128: by delivery, one truck for all of them
+      const now = Date.now();
+      const entries = makeDeliveryEntries({ items, paid: deliveryPaidFrom(chg, me.name), now, ms: deliveryMsFor(u) });
+      const done = await fsCommit(env, deliveryBuyWrites(env, me, prof, me.name, prof, chg, entries));
+      if (done) {
+        return { ok: true, bought, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith,
+          deliveries: deliveryShown(entries), now };
+      }
+      continue;
+    }
     const needBadgeInit = cat === 'badges' && !Array.isArray(u.equippedBadges);
     const batchUserWrite = needBadgeInit
       ? {
@@ -988,10 +1066,23 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
     if (blocks && Array.isArray(blocks.data.list) && blocks.data.list.includes(me.name) && rankOf(u) <= rankOf(t)) fail(403, 'You can\'t buy things for them.');
     if (!(Array.isArray(t.favorites) && t.favorites.includes(`${cat}:${id}`))) fail(409, 'That isn\'t on their wish list any more.');
     if ((Array.isArray(t[owned]) ? t[owned] : []).includes(id)) fail(409, 'They already have it.');
+    if (deliveryPending(t, cat, id, SHOP)) fail(409, 'That\'s already on its way to them.');
     const base = priceOf(cat, id, builtin, custom);
     if (base == null) fail(404, 'That item isn\'t for sale right now.');
-    const price = discounted(base, shopDiscountPct(u));
+    const price = applyFactory(discounted(base, shopDiscountPct(u)), u);   // (the buyer's discounts)
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Wish List Gift', applyFee: true });
+    // #128: a gift comes by delivery too (as fast as the buyer's deliveries), on their list. The item, both buffs and
+    // the "who it's from" notice all wait until it arrives, so a gift that gets cancelled leaves nothing behind.
+    if (!isInstant(u, authorityRank(env, me.name, u))) {
+      const now = Date.now();
+      const entries = makeDeliveryEntries({ items: [{ cat, item: id, name: '', price, base }], paid: deliveryPaidFrom(chg, to), now, ms: deliveryMsFor(u), from: me.name });
+      const done = await fsCommit(env, deliveryBuyWrites(env, me, prof, to, them, chg, entries));
+      if (done) {
+        return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith,
+          deliveries: deliveryShown(entries), to, now };
+      }
+      continue;
+    }
     const done = await fsCommit(env, [
       {
         transform: {
@@ -1019,6 +1110,70 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
   fail(409, 'Frixion is busy. Try again.');
 }
 
+// Shop Bundles (#151): every item in a bundle that the buyer doesn't own yet, at the bundle's price, in one commit like Buy
+// All. The bundles and their price math are in functions/_lib/frixion-bundles.js; staff-made ones (and staff changes to
+// the built-in ones) are in config/shopBundles. The page sends { bundle } to the buy route. Nothing gets equipped.
+const BUNDLES_DOC = 'config/shopBundles';
+async function buyBundle(env, { token, bundle: bundleId, card, cardId }) {
+  const me = await caller(env, token);
+  if (typeof bundleId !== 'string' || !BUNDLE_ID.test(bundleId)) fail(404, 'That bundle isn\'t in the Shop.');
+  slowDown('buy:' + me.name, 60);
+  // where a staff-made item's price is: its own document, or the staff songs or pings list (built-in ones need none)
+  const docOf = (cat, id) => (SHOP[cat][2] ? `${SHOP[cat][2]}/${id}` : configDocFor(cat));
+  for (let i = 0; i < 6; i++) {
+    const [prof, builtin, staff] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', BUNDLES_DOC]);
+    const u = mine(prof, me);
+    const b = findBundle(bundleId, staff && staff.data);
+    if (!b || b.disabled) fail(404, 'That bundle isn\'t in the Shop.');
+    const paths = [...new Set(b.items.map(k => docOf(...bundleItemKey(k))).filter(Boolean))];
+    const docs = paths.length ? await fsGetMany(env, paths) : [], byPath = new Map(paths.map((p, k) => [p, docs[k]]));
+    // (#128: what's already on its way counts as owned, so it isn't paid for twice)
+    const coming = pendingIdsByField(u, SHOP);
+    const owns = (cat, id) => (Array.isArray(u[SHOP[cat][0]]) ? u[SHOP[cat][0]] : []).includes(id) || !!(coming.get(SHOP[cat][0]) && coming.get(SHOP[cat][0]).has(id));
+    const priceFor = (cat, id) => priceOf(cat, id, builtin, byPath.get(docOf(cat, id)) || null);
+    const q = bundleQuote(b, priceFor, owns, shopDiscountPct(u));
+    if (!q) fail(404, 'Part of that bundle isn\'t for sale right now.');
+    if (!q.buy.length) fail(409, coming.size ? 'You already have everything in it (or it\'s on its way).' : 'You already own everything in it.');
+    const price = applyFactory(q.price, u);   // (then the Factory's discount, as with every Shop buy, #128)
+    const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Bundle', applyFee: true });
+    // #128: a bundle comes by delivery like any Shop buy, all in one truck, unless they have Instant Orders (or are
+    // staff with Skip delivery on). Each item carries its share of the bundle price, so cancelling it refunds exactly
+    // what was paid.
+    if (!isInstant(u, authorityRank(env, me.name, u))) {
+      const now = Date.now(), keys = q.buy.map(k => bundleItemKey(k));
+      const shares = splitAmount(price, keys.map(([cat, id]) => priceFor(cat, id)));
+      const items = keys.map(([cat, id], k) => ({ cat, item: id, name: '', price: shares[k] }));
+      const entries = makeDeliveryEntries({ items, paid: deliveryPaidFrom(chg, me.name), now, ms: deliveryMsFor(u), bundleName: b.name });
+      const done = await fsCommit(env, deliveryBuyWrites(env, me, prof, me.name, prof, chg, entries));
+      if (done) {
+        return { ok: true, bundle: b.id, bought: {}, items: q.buy, price, full: q.full, rest: q.rest, fee: chg.fee || 0, feePct: chg.feePct || 0,
+          totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith,
+          deliveries: deliveryShown(entries), now };
+      }
+      continue;
+    }
+    const bought = {};
+    q.buy.forEach(k => { const [cat, id] = bundleItemKey(k), field = SHOP[cat][0]; (bought[field] = bought[field] || []).push(id); });
+    const adds = [
+      ...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []),   // (first: orbsAfter reads it)
+      ...Object.entries(bought).map(([field, ids]) => ({ fieldPath: field, appendMissingElements: { values: ids.map(enc) } })),
+    ];
+    // someone's first Shop badge: the badges they had stay on show and the new ones don't, as in buy()
+    const userWrite = bought.ownedBadges && !Array.isArray(u.equippedBadges)
+      ? {
+          update: { name: docName(env, `users/${me.name}`), fields: { equippedBadges: enc(Array.isArray(u.ownedBadges) ? u.ownedBadges : []) } },
+          updateMask: { fieldPaths: ['equippedBadges'] }, updateTransforms: adds, currentDocument: { updateTime: prof.updateTime },
+        }
+      : { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: adds }, currentDocument: { updateTime: prof.updateTime } };
+    const done = await fsCommit(env, [userWrite, ...chg.extraWrites]);
+    if (done) {
+      return { ok: true, bundle: b.id, bought, items: q.buy, price, full: q.full, rest: q.rest, fee: chg.fee || 0, feePct: chg.feePct || 0,
+        totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    }
+  }
+  fail(409, 'Frixion is busy. Try again.');
+}
+
 // Lists up to 300 documents in a top-level collection (used by buyShop to include every staff-published Shop item).
 async function fsList(env, coll) {
   const r = await fetch(`${fsBase(env)}/${coll}?pageSize=300`, { headers: { Authorization: 'Bearer ' + await googleToken(env) } });
@@ -1040,7 +1195,9 @@ async function buyShop(env, { token, card, cardId }) {
     for (const [owned] of Object.values(SHOP)) {
       if (!byField[owned]) byField[owned] = { have: new Set(Array.isArray(u[owned]) ? u[owned] : []), add: [], seen: new Set() };
     }
+    for (const [f, ids] of pendingIdsByField(u, SHOP)) if (byField[f]) ids.forEach(x => byField[f].seen.add(x));   // (#128: on its way already)
     let total = 0, count = 0;
+    const items = [];
     for (const cat of Object.keys(SHOP)) {
       const [owned, , coll] = SHOP[cat], slot = byField[owned];
       const cfgDoc = cat === 'pings' ? customPingsDoc : cat === 'music' ? customMusicDoc : null;   // (fonts have none)
@@ -1072,12 +1229,25 @@ async function buyShop(env, { token, card, cardId }) {
         if (p == null) continue;
         slot.seen.add(id);
         slot.add.push(id);
-        total += discounted(p, pct);
+        const price = applyFactory(discounted(p, pct), u);
+        total += price;
+        items.push({ cat, item: id, name: '', price });
         count++;
       }
     }
     if (!count) fail(409, 'You already own the entire Shop!');
     const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Buy Entire Shop', applyFee: true });
+    if (!isInstant(u, authorityRank(env, me.name, u))) {   // #128: it all comes by delivery, in one truck
+      const now = Date.now();
+      const entries = makeDeliveryEntries({ items, paid: deliveryPaidFrom(chg, me.name), now, ms: deliveryMsFor(u), bundleName: 'The Entire Shop' });
+      const done = await fsCommit(env, deliveryBuyWrites(env, me, prof, me.name, prof, chg, entries));
+      // (added stays empty: nothing is owned until the truck gets there)
+      if (done) {
+        return { ok: true, count, total, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || total, added: {}, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith,
+          deliveries: deliveryShown(entries), now };
+      }
+      continue;
+    }
     const fields = {};
     const added = {};
     for (const [owned, slot] of Object.entries(byField)) {
@@ -1138,6 +1308,8 @@ const EGGS = {
   newface: 'e', heartfelt: 'e', wishgranted: 'm',                         // v4.85: wear a font, favorite a Shop item, buy off a wish list
   holyhell: 'e', checkmatesapphire: 'm', grandmaster: 'h',               // v4.85 chess: en passant, beat Sapphire, beat it at 2500
   allin: 'm',                                                             // v4.86 chess bets: win a bet of 10,000+
+  tipdriver: 'e', factorydonor: 'm', scammed: 'h',                        // #128 Delivery: tip a driver, donate to the Factory, tip an AI driver
+  jailshop: 'm', jailbuy: 'm', jailall: 'h',                              // #128 jail /shop: open it in jail, buy there, buy every item
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -2033,10 +2205,11 @@ async function orbGift(env, me, { to, amount, note, card, cardId }) {
   const n = Number(amount);
   if (typeof to !== 'string' || !USERNAME.test(to) || to === me.name) fail(400, 'Pick someone to gift Orbs to.');
   if (!Number.isInteger(n) || n < 1 || n > GIFT_MAX) fail(400, 'Gift at least 1 Orb.');
-  const text = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const rawNote = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   for (let i = 0; i < 5; i++) {
     const [prof, them] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`]);
     const u = mine(prof, me);
+    const text = await censorFor(env, fsGet, u, rawNote);   // same word filter as chat
     if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
     const chg = await prepareCardCharge(env, me, prof, u, n, { card, cardId, label: `Orb Gift to ${to}`, allowCredit: false, creditMsg: "Credit cards can't pay for Orb gifts. Pick a debit card or your Main card." });
     const extra = [...chg.extraWrites];
@@ -2074,9 +2247,10 @@ async function loanAsk(env, me, { to, amount, time, note }) {
   if (typeof to !== 'string' || !USERNAME.test(to) || to === me.name) fail(400, 'Pick someone to ask.');
   if (!Number.isInteger(n) || n < LOAN_MIN || n > LOAN_MAX) fail(400, 'Ask for 10 to 1,000,000,000 Orbs.');
   if (!own(LOAN_TIMES, time)) fail(400, 'Pick when you\'ll pay it back.');
-  const text = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const rawNote = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const [prof, them, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, walletPath(me.name), hackUserPath(me.name)]);
   const u = mine(prof, me);
+  const text = await censorFor(env, fsGet, u, rawNote);   // same word filter as chat
   assertNotBricked(u, wDoc && wDoc.data);
   assertNotJailed(hkDoc && hkDoc.data, fail, 'ask for loans', Date.now(), u, env, me.name, JAIL_DEPS);
   if (!them) fail(404, 'No account has that username.');
@@ -2258,11 +2432,12 @@ async function gardenTrade(env, b) {
   slowDown('gagtrade:' + me.name, 30);
   const action = String(b.action || '');
   if (action === 'offer') {
-    const to = b.to, give = tradeItems(b.give), want = tradeItems(b.want), note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const to = b.to, give = tradeItems(b.give), want = tradeItems(b.want), rawNote = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (typeof to !== 'string' || !USERNAME.test(to) || to === me.name) fail(400, 'Pick someone to trade with.');
     if (!give || !want || (tradeEmpty(give) && tradeEmpty(want))) fail(400, 'Pick what to give and what you want.');
     const [prof, them] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`]);
     const u = mine(prof, me);
+    const note = await censorFor(env, fsGet, u, rawNote);   // same word filter as chat
     if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
     if (them.data.hideGarden === true) fail(403, 'They keep their garden private, so they can\'t be offered trades.');   // (v4.70, request 80)
     if (!hasItems(backpackOf(u), give)) fail(409, 'Your backpack doesn\'t have all of that.');
@@ -2291,7 +2466,7 @@ async function gardenTrade(env, b) {
     } else if (action === 'counter') {
       if (mineOut) fail(403, 'Only the other person can answer it.');
       if (d.status !== 'open') fail(409, 'That trade was already answered.');
-      const give = tradeItems(b.give), want = tradeItems(b.want), text = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      const give = tradeItems(b.give), want = tradeItems(b.want), rawNote = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
       if (!give || !want || (tradeEmpty(give) && tradeEmpty(want))) fail(400, 'Pick what to give and what you want.');
       if (!hasItems(backpackOf(u), give)) fail(409, 'Your backpack doesn\'t have all of that.');
       const them = await fsGet(env, `users/${d.from}`);
@@ -2299,6 +2474,7 @@ async function gardenTrade(env, b) {
       const open = await fsQuery(env, 'gardenTrades', [['from', me.name], ['status', 'open']], TRADE_OPEN_MAX + 1);
       if (open.length >= TRADE_OPEN_MAX) fail(429, `You have ${TRADE_OPEN_MAX} offers waiting already. Cancel one first.`);
       const nid = tradeNewId();
+      const text = await censorFor(env, fsGet, u, rawNote);   // same word filter as chat
       made = { id: nid, d: { from: me.name, to: d.from, give, want, note: text, status: 'open', at: Date.now(), fromDone: false, counterOf: id } };
       fields = { status: 'declined', decidedAt: Date.now(), countered: nid };
       note = tradeNote(env, d.from, me.name, 'counter');
@@ -2330,15 +2506,17 @@ async function webhookPost(env, request, parts) {
   if (!HOOK_ID.test(sid || '') || !HOOK_ID.test(wid || '') || !/^[0-9a-f]{64}$/.test(token || '') || extra) fail(404, 'Unknown webhook.');
   slowDown('hook:' + sid + '/' + wid, 30);
   const body = await request.json().catch(() => null);
-  const text = body && typeof body.content === 'string' ? body.content.trim().slice(0, 4000) : '';
-  if (!text) fail(400, 'Send some content: {"content": "hi"}.');
+  const rawText = body && typeof body.content === 'string' ? body.content.trim().slice(0, 4000) : '';
+  if (!rawText) fail(400, 'Send some content: {"content": "hi"}.');
   const hook = await fsGet(env, `servers/${sid}/webhooks/${wid}`);
   if (!hook || hook.tokenHash !== await sha256Hex(token)) fail(404, 'Unknown webhook.');
   const cid = String(hook.channelId || '');
   if (!HOOK_ID.test(cid) || !(await fsGet(env, `servers/${sid}/channels/${cid}`))) fail(404, 'The webhook\'s channel is gone.');
   const named = body && typeof body.username === 'string' ? body.username.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) : '';
   const pic = body && typeof body.avatar_url === 'string' && /^https:\/\/\S{1,490}$/.test(body.avatar_url) ? body.avatar_url : '';
-  const name = named || String(hook.name || 'Webhook').slice(0, 80);
+  // a webhook has no sender account, so its text and name always go through the word filter
+  const text = await censorFor(env, fsGet, null, rawText);
+  const name = await censorFor(env, fsGet, null, named || String(hook.name || 'Webhook').slice(0, 80));
   const avatar = pic || (/^https:\/\//.test(hook.avatarUrl || '') ? hook.avatarUrl : '');
   const mid = 'wh' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(5))].map(x => x.toString(16).padStart(2, '0')).join('');
   const m = { uid: 'webhook:' + wid, username: name, ext: { src: 'webhook', id: wid, name, avatar }, createdAt: new Date(), text };
@@ -2936,8 +3114,12 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   if (!allowCredit && c.type === 'credit') fail(400, creditMsg, { needCard: true, noCredit: true });
   const bDef = brandDefOf(c.brand, brandsState);
   const bName = bDef.name || 'Frixion Bank', last4 = c.number.slice(-4);
-  if (c.frozenUntil && Number(c.frozenUntil) > now) {
-    await recordDecline(env, me, prof, u, walletDoc, wallet, '62', `CARD DECLINED (CODE 62 — CARD FROZEN): ${bName} •••• ${last4} was frozen by Auto-Freeze Tripwire. Issue a new card in Bank > Security.`, httpStatus);
+  // A frozen card (frozenUntil -1 is frozen for good, #128). The Auto-Freeze Tripwire's freeze (12 hours from the hack
+  // that set it off) is a decline; a freeze the card's owner chose just asks for another card and isn't a decline.
+  if (cardFrozen(c, now)) {
+    const tripwire = Number(c.hackCompromisedAt) > 0 && Number(c.frozenUntil) === Number(c.hackCompromisedAt) + 12 * 3600 * 1000;
+    if (tripwire) await recordDecline(env, me, prof, u, walletDoc, wallet, '62', `CARD DECLINED (CODE 62 — CARD FROZEN): ${bName} •••• ${last4} was frozen by Auto-Freeze Tripwire. Issue a new card in Bank > Security.`, httpStatus);
+    fail(httpStatus, 'That card is frozen. Pick another card.', { needCard: true });
   }
   const feePct = applyFee ? clampPct(bDef.feePct) : 0;
   const fee = feePct > 0 ? Math.max(1, Math.ceil(amount * feePct / 100)) : 0;
@@ -3812,6 +3994,7 @@ async function bankRoute(env, b) {
         id: c.id, brand: c.brand, brandName: bDef.name || 'Frixion Bank', feePct: clampPct(bDef.feePct), type: c.type, isMain: !!c.isMain,
         last4: c.number.slice(-4), exp: c.exp, holderName: c.holderName, owner: c.owner, own: c.owner === me.name,
         avail: Number.isFinite(avail) ? avail : null, unlimited: !Number.isFinite(avail), noLimit,
+        frozenUntil: Number(c.frozenUntil) || 0,   // (#128: -1 is frozen for good)
       };
     });
     return {

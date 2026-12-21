@@ -124,17 +124,8 @@
 .chs .chs-bet { color: #f0b232; font-weight: 700; }
 .chs .chs-orbs-have { font-size: 13px; }
 
-.chs .chs-pills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.chs .chs-pill {
-  height: 40px; border-radius: 8px; background: var(--bg-input); color: var(--text-normal);
-  font-size: 14px; font-weight: 700; transition: background-color .12s ease, color .12s ease;
-}
-.chs .chs-pill:hover:not(:disabled) { background: var(--bg-modifier-selected); }
-.chs .chs-pill.on { color: #fff; background: var(--accent); }
-.chs .chs-pills.chs-bets { grid-template-columns: repeat(5, 1fr); }
-.chs .chs-pill:disabled { cursor: default; opacity: .6; }
-.chs .chs-pill.on:disabled { opacity: 1; }
-.chs .chs-note { margin: 0; font-size: 13px; color: var(--text-muted); }
+.chs .chs-facts { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0 0 0 18px; font-size: 14px; color: var(--text-muted); }
+.chs .chs-facts li::marker { color: var(--accent); }
 
 .chs .chs-wait { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 6px 0 14px; border-radius: 8px; background: var(--bg-tertiary); }
 .chs .chs-wait-text { flex: 1; min-width: 0; font-weight: 600; }
@@ -152,13 +143,12 @@
   background: var(--bg-input); color: var(--text-normal); font: inherit; font-size: 14px;
 }
 .chs .chs-input { flex: 1 1 200px; min-width: 150px; }
-.chs .chs-input.chs-bet-in { flex: 0 1 130px; min-width: 100px; }
 .chs .chs-input::placeholder { color: var(--text-faint); }
 .chs .chs-input:focus, .chs .chs-select:focus { border-color: var(--accent); }
 .chs .chs-select { flex: 0 1 auto; cursor: pointer; }
 .chs .chs-select option { background: var(--bg-secondary); color: var(--text-normal); }
 .chs .chs-check { display: inline-flex; align-items: center; gap: 7px; padding: 0 6px; font-weight: 600; cursor: pointer; user-select: none; }
-.chs .chs-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.chs .chs-check input { cursor: pointer; }   /* (style.css draws it as a switch, like every checkbox) */
 
 .chs .chs-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
 .chs .chs-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -334,6 +324,47 @@
   border: 1px solid var(--accent); border-radius: 9px; background: var(--accent-soft, rgba(88, 101, 242, .15)); font-weight: 600;
 }
 .chs .chs-banner-text { flex: 1 1 140px; }
+
+/* the Owner's board tools */
+.chs .chs-owner { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; border-bottom: 1px solid var(--divider); }
+.chs .chs-owner .chs-opt { padding: 7px 4px; font-weight: 600; }
+.chs .chs-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.chs .chs-tool {
+  height: 32px; padding: 0 6px; border-radius: 7px; background: var(--bg-input); color: var(--text-normal);
+  font-size: 13px; font-weight: 600; transition: background-color .12s ease, color .12s ease;
+}
+.chs .chs-tool:hover { background: var(--bg-modifier-selected); }
+.chs .chs-tool.on { color: #fff; background: var(--accent); }
+.chs .chs-palette { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.chs .chs-palp {
+  aspect-ratio: 1; min-height: 0; padding: 0; border: 2px solid transparent; border-radius: 7px;
+  background-color: var(--bg-input); background-size: 80%; transition: border-color .12s ease, background-color .12s ease;
+}
+.chs .chs-palp:hover { background-color: var(--bg-modifier-selected); }
+.chs .chs-palp.on { border-color: var(--accent); background-color: var(--bg-modifier-selected); }
+
+/* choosing bets, over the board until both are ready */
+.chs .chs-betcard {
+  position: absolute; left: 50%; top: 50%; z-index: 6; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; gap: 10px; width: min(330px, calc(100% - 24px)); max-height: calc(100% - 16px); overflow-y: auto;
+  padding: 18px; background: var(--chs-float); border: 1px solid var(--divider); border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .55); animation: czPop .18s ease-out;
+}
+.chs .chs-bc-title { font-size: 20px; font-weight: 800; text-align: center; }
+.chs .chs-bc-sub, .chs .chs-bc-need, .chs .chs-bc-foot { font-size: 13px; color: var(--text-muted); text-align: center; }
+.chs .chs-bc-rows { display: flex; flex-direction: column; gap: 6px; }
+.chs .chs-bc-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; background: var(--bg-tertiary); }
+.chs .chs-bc-who { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chs .chs-bc-amt { font-variant-numeric: tabular-nums; }
+.chs .chs-bc-amt b { color: #f0b232; }
+.chs .chs-bc-st { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--bg-input); color: var(--text-muted); font-size: 12px; font-weight: 700; }
+.chs .chs-bc-st.ok { background: var(--online); color: #fff; }
+.chs .chs-bc-pot { text-align: center; font-size: 15px; font-weight: 600; }
+.chs .chs-bc-pot b { color: #f0b232; font-size: 18px; }
+.chs .chs-bc-form { display: flex; gap: 8px; }
+.chs .chs-bc-form .chs-input { flex: 1 1 auto; min-width: 0; }
+.chs .chs-bc-form .chs-btn { flex: none; padding: 0 18px; }
+.chs .chs-bc-foot b { color: var(--text-normal); font-variant-numeric: tabular-nums; }
 .chs .chs-banner-btns { display: flex; gap: 6px; }
 .chs .chs-moves { position: relative; flex: 1; min-height: 80px; overflow-y: auto; padding: 6px 0; font-variant-numeric: tabular-nums; }
 .chs .chs-moves-empty { padding: 18px 14px; text-align: center; color: var(--text-faint); }
@@ -343,6 +374,8 @@
 .chs .chs-mv { padding: 4px 8px; border-radius: 5px; text-align: left; font-size: 14px; font-weight: 600; color: var(--text-normal); }
 .chs .chs-mv:hover { background: var(--bg-modifier-hover); }
 .chs .chs-mv.on { background: var(--accent); color: #fff; }
+.chs .chs-medit .chs-mv { grid-column: 2 / 4; font-style: italic; color: var(--text-muted); }
+.chs .chs-medit .chs-mv.on { color: #fff; }
 .chs .chs-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 10px; border-top: 1px solid var(--divider); }
 .chs .chs-navbtn { display: flex; align-items: center; justify-content: center; height: 34px; padding: 0; border-radius: 7px; background: var(--bg-input); color: var(--text-normal); }
 .chs .chs-navbtn:hover:not(:disabled) { background: var(--bg-modifier-selected); }
@@ -361,7 +394,7 @@
 .chs .chs-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 300px; font-weight: 600; color: var(--text-muted); }
 
 /* style.css gives every game-window button min-height: 40px on phones; the round and small ones keep their own size */
-.chs .chs-pav, .chs .chs-row-av, .chs .chs-x, .chs .chs-iconbtn, .chs .chs-navbtn, .chs .chs-mv, .chs .chs-promo-btn, .chs .chs-opt { min-height: 0; }
+.chs .chs-pav, .chs .chs-row-av, .chs .chs-x, .chs .chs-iconbtn, .chs .chs-navbtn, .chs .chs-mv, .chs .chs-promo-btn, .chs .chs-opt, .chs .chs-tool, .chs .chs-palp { min-height: 0; }
 .chs .chs-iconbtn, .chs .chs-navbtn { min-height: 34px; }
 
 /* ---------- narrow screens: side panel under the board, no sideways overflow ---------- */
@@ -377,13 +410,12 @@
   .chs .chs-moves { flex: none; min-height: 96px; max-height: 220px; }
 }
 @media (max-width: 420px) {
-  .chs .chs-pills.chs-bets { grid-template-columns: repeat(3, 1fr); }
   .chs .chs-form .chs-select { flex: 1 1 40%; }
   .chs .chs-clock { min-width: 80px; font-size: 19px; }
   .chs .chs-row-btns .chs-btn { padding: 0 9px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chs .chs-pc, .chs .chs-eval-w, .chs .chs-switch, .chs .chs-switch::after, .chs .chs-clock { transition: none !important; }
-  .chs .chs-result { animation: none; }
+  .chs .chs-result, .chs .chs-betcard { animation: none; }
   .chs .chs-spin { animation-duration: 2.4s; }
 }

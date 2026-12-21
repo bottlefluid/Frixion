@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=168">
+<link rel="stylesheet" href="style.css?v=169">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -416,9 +416,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <span class="shop-home-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg></span>
         <div class="shop-tabs">
           <button class="shop-tab on" data-shop-tab="featured">Featured</button>
+          <button class="shop-tab" data-shop-tab="bundles">Bundles</button>
           <button class="shop-tab" data-shop-tab="themes">Themes</button>
           <button class="shop-tab" data-shop-tab="pings">Pings</button>
           <button class="shop-tab" data-shop-tab="favorites">Favorites</button>
+          <button class="shop-tab" data-shop-tab="delivery">Delivery <span class="shop-tab-count hidden" data-fx-delivery-count></span></button>
+          <button class="shop-tab" data-shop-tab="holiday">Holiday Items and Events</button>
           <div class="shop-browse-wrap">
             <button class="shop-tab" id="shop-browse-toggle">Browse <span class="caret">▾</span></button>
             <div class="shop-browse-menu hidden" id="shop-browse-menu">
@@ -449,6 +452,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
       <div class="shop-body">
         <div class="shop-pane" id="shop-pane-featured"></div>
+        <div class="shop-pane hidden" id="shop-pane-bundles"></div>
         <div class="shop-pane hidden" id="shop-pane-themes"></div>
         <div class="shop-pane hidden" id="shop-pane-pings"></div>
         <div class="shop-pane hidden" id="shop-pane-music"></div>
@@ -461,6 +465,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="shop-pane hidden" id="shop-pane-profile_effects"></div>
         <div class="shop-pane hidden" id="shop-pane-profile_frames"></div>
         <div class="shop-pane hidden" id="shop-pane-badges"></div>
+        <div class="shop-pane hidden" id="shop-pane-delivery"></div>
+        <div class="shop-pane hidden" id="shop-pane-holiday"></div>
       </div>
     </div>
 
@@ -606,7 +612,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="gg-trade-modal">
   <div class="modal-box gg-trade-box">
     <div class="modal-header-row"><h2 id="gg-trade-title">Trade</h2><span class="x" data-close="gg-trade-modal">✕</span></div>
-    <p class="desc">Pick how many of each to give and to get. They can accept it or turn it down; until they answer, what you give waits in the trade.</p>
+    <p class="desc">Pick how many of each to give and to get. They can accept it or decline it; until they answer, what you give waits in the trade.</p>
     <div class="gg-trade-cols">
       <div><div class="gg-trade-h gg-trade-colh"><span>You give</span><span class="gg-trade-fills"><button type="button" class="gg-trade-fill" data-trade-fill="give:all">Add All</button><button type="button" class="gg-trade-fill" data-trade-fill="give:none">Remove All</button></span></div><div id="gg-trade-give"></div></div>
       <div><div class="gg-trade-h gg-trade-colh"><span>You get</span><span class="gg-trade-fills"><button type="button" class="gg-trade-fill" data-trade-fill="want:all">Add All</button><button type="button" class="gg-trade-fill" data-trade-fill="want:none">Remove All</button></span></div><div id="gg-trade-want"></div></div>
@@ -703,6 +709,20 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 </div>
 
 <!-- ============ MODAL: confirm (Discord-style destructive-action dialog) ============ -->
+<!-- The whole description of a Shop item (the card clamps it) and the Owner's category editor. Before the confirm window so it can sit on top of them. -->
+<div class="modal-overlay hidden" id="shop-desc-modal">
+  <div class="modal-box shop-desc-box" role="dialog" aria-modal="true" aria-labelledby="shop-desc-title">
+    <div class="modal-header-row"><h2 id="shop-desc-title"></h2><span class="x" data-close="shop-desc-modal" aria-label="Close">✕</span></div>
+    <div class="shop-desc-text" id="shop-desc-text"></div>
+  </div>
+</div>
+<div class="modal-overlay hidden" id="shop-cats-modal">
+  <div class="modal-box shop-cats-box" role="dialog" aria-modal="true" aria-labelledby="shop-cats-title">
+    <div class="modal-header-row"><h2 id="shop-cats-title">Categories</h2><span class="x" data-close="shop-cats-modal" aria-label="Close">✕</span></div>
+    <div id="shop-cats-body"></div>
+    <div class="modal-actions"><span class="spacer"></span><button class="btn-secondary" data-close="shop-cats-modal">Done</button></div>
+  </div>
+</div>
 <div class="modal-overlay hidden" id="confirm-modal">
   <div class="modal-box">
     <div class="modal-header-row"><h2 id="confirm-modal-title">Are you sure?</h2><span class="x" data-close="confirm-modal">✕</span></div>
@@ -1695,6 +1715,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <button type="button" class="shop-mgr-tab" data-shop-section="effects">Profile Effects</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="frames">Profile Frames</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="music">Music</button>
+        <button type="button" class="shop-mgr-tab" data-shop-section="bundles">Bundles</button>
         <button type="button" class="shop-mgr-tab hidden" data-shop-section="pings" id="shop-mgr-pings-tab">Pings</button>
         <button type="button" class="shop-mgr-tab hidden" data-shop-section="bankcards" id="shop-mgr-bankcards-tab">Bank Cards</button>
       </div>
@@ -1734,7 +1755,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="hidden" id="deco-mode-emoji"></div>
         <label class="deco-mask-opt"><input type="checkbox" id="deco-mask-input"> <span><b>Full avatar mask</b> — covers the whole avatar and is sold in the shop's Avatar Masks section instead of Avatar Decorations</span></label>
         <div class="field" style="margin-top:14px;"><label class="fld-label">Name</label><input type="text" id="deco-name-input" maxlength="24" placeholder="e.g. Wizard Hat" class="fld-input"></div>
-        <div class="field"><label class="fld-label">Description</label><input type="text" id="deco-desc-input" maxlength="80" placeholder="e.g. A pointy hat for the truly magical" class="fld-input"></div>
+        <div class="field"><label class="fld-label">Description</label><textarea id="deco-desc-input" maxlength="5000" rows="2" placeholder="e.g. A pointy hat for the truly magical" class="fld-input shop-desc-field"></textarea></div>
         <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="deco-price-input" min="0" placeholder="800" class="fld-input"></div>
         <div class="field"><label class="fld-label">Shop section</label><input type="text" id="deco-section-input" maxlength="30" list="deco-section-list" placeholder="e.g. Hats &amp; Crowns (empty: More)" class="fld-input"><datalist id="deco-section-list"></datalist></div>
         <button class="btn-accent-inline" id="deco-publish-btn">Publish to Shop</button>
@@ -1763,7 +1784,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             </div>
             <button type="button" class="btn-secondary slim" id="theme-randomize-btn">🎲 Randomize Colors</button>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="theme-name-input" maxlength="24" placeholder="e.g. Midnight Rose" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><input type="text" id="theme-desc-input" maxlength="80" placeholder="e.g. Deep rose pink on a midnight sky" class="fld-input"></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="theme-desc-input" maxlength="5000" rows="2" placeholder="e.g. Deep rose pink on a midnight sky" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="theme-price-input" min="0" placeholder="300" class="fld-input"></div>
             <div class="field"><label class="fld-label">Shop section</label><input type="text" id="theme-section-input" maxlength="30" list="theme-section-list" placeholder="e.g. Neon (empty: More)" class="fld-input"><datalist id="theme-section-list"></datalist></div>
             <button class="btn-accent-inline" id="theme-publish-btn">Publish to Shop</button>
@@ -1786,7 +1807,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="nameplate-colors" data-colors="#2b1418,#1a0d10"></div></div>
             <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (shimmer sweep)</div></div><label class="toggle-switch"><input type="checkbox" id="nameplate-animated-input"><span class="toggle-slider"></span></label></div>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="nameplate-name-input" maxlength="24" placeholder="e.g. Rosewood" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><input type="text" id="nameplate-desc-input" maxlength="80" placeholder="e.g. Warm rosewood grain" class="fld-input"></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="nameplate-desc-input" maxlength="5000" rows="2" placeholder="e.g. Warm rosewood grain" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="nameplate-price-input" min="0" placeholder="600" class="fld-input"></div>
             <button class="btn-accent-inline" id="nameplate-publish-btn">Publish to Shop</button>
           </div>
@@ -1816,7 +1837,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               </div>
             </div>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="effect-name-input" maxlength="24" placeholder="e.g. Golden Dust" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><input type="text" id="effect-desc-input" maxlength="80" placeholder="e.g. Shimmering gold particles drift by" class="fld-input"></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="effect-desc-input" maxlength="5000" rows="2" placeholder="e.g. Shimmering gold particles drift by" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="effect-price-input" min="0" placeholder="750" class="fld-input"></div>
             <button class="btn-accent-inline" id="effect-publish-btn">Publish to Shop</button>
           </div>
@@ -1856,7 +1877,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             </div>
             <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Glowing (pulsing border)</div></div><label class="toggle-switch"><input type="checkbox" id="frame-glow-input"><span class="toggle-slider"></span></label></div>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="frame-name-input" maxlength="24" placeholder="e.g. Prism Frame" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><input type="text" id="frame-desc-input" maxlength="80" placeholder="e.g. A glowing gradient ring around your profile" class="fld-input"></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="frame-desc-input" maxlength="5000" rows="2" placeholder="e.g. A glowing gradient ring around your profile" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="frame-price-input" min="0" placeholder="800" class="fld-input"></div>
             <button class="btn-accent-inline" id="frame-publish-btn">Publish to Shop</button>
           </div>
@@ -1871,7 +1892,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Upload an audio file, give it a name and a price, and add a banner if you like. You can also add up to 3 animations (videos). They play one after another the first time someone buys the song, and can be replayed from the Shop. Songs you add are not featured unless you tick the box.</div>
         <div class="music-creator">
           <div class="field"><label class="fld-label">Name</label><input type="text" id="music-name-input" maxlength="40" placeholder="e.g. Midnight Drive" class="fld-input"></div>
-          <div class="field"><label class="fld-label">Description (optional)</label><input type="text" id="music-desc-input" maxlength="120" placeholder="Plays on a loop for as long as you are signed in." class="fld-input"></div>
+          <div class="field"><label class="fld-label">Description (optional)</label><textarea id="music-desc-input" maxlength="5000" rows="2" placeholder="Plays on a loop for as long as you are signed in." class="fld-input shop-desc-field"></textarea></div>
           <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="music-price-input" min="0" placeholder="250000" class="fld-input"></div>
           <div class="field"><label class="fld-label">Song (audio file, up to 100 MB)</label><input type="file" id="music-audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" class="music-file-input"></div>
           <div class="field"><label class="fld-label">Banner image (optional, shown behind the name on its Shop card)</label><input type="file" id="music-banner-input" accept="image/*" class="music-file-input"></div>
@@ -1891,12 +1912,41 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-desc" style="margin-bottom:8px;color:var(--text-muted);font-size:13px">Click a song to change its price or whether it is featured. Songs added here can also be renamed, and they can be disabled (hidden from the Shop) but not deleted. The built-in songs keep their audio and cutscenes, but their name, description, price, featured status and banner can be changed.</div>
         <div class="admin-emoji-list" id="admin-music-list"></div>
       </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="bundles">
+        <div class="ab-title" id="bundle-editor-title">Make a Bundle</div>
+        <div class="setting-desc bundle-mgr-desc">Sell a few Shop items together for less. 2 or 3 items make a Mini Bundle, 4 or more a Bundle. Anyone who already has some of the items only pays for the rest.</div>
+        <div class="field"><label class="fld-label" for="bundle-name-input">Name</label><input type="text" id="bundle-name-input" maxlength="60" placeholder="e.g. Water Bundle" class="fld-input"></div>
+        <div class="field"><label class="fld-label" for="bundle-desc-input">Description</label><input type="text" id="bundle-desc-input" maxlength="200" placeholder="e.g. Everything in the water set." class="fld-input"></div>
+        <div class="field">
+          <label class="fld-label">Items <span class="bundle-mgr-count" id="bundle-item-count"></span></label>
+          <div class="bundle-picked" id="bundle-picked"></div>
+          <input type="text" id="bundle-item-search" maxlength="60" placeholder="Search the Shop to add an item" autocomplete="off" class="fld-input" aria-label="Search the Shop to add an item">
+          <div class="bundle-results" id="bundle-item-results"></div>
+        </div>
+        <div class="field"><label class="fld-label">Total of the items</label><div class="bundle-total" id="bundle-total" aria-live="polite"></div></div>
+        <div class="bundle-price-pair">
+          <div class="field"><label class="fld-label" for="bundle-pct-input">Discount (5 to 15%)</label><input type="number" id="bundle-pct-input" min="5" max="15" step="1" placeholder="10" class="fld-input"><div class="bundle-est" id="bundle-pct-est"></div></div>
+          <div class="bundle-or">or</div>
+          <div class="field"><label class="fld-label" for="bundle-price-input">Set price (Orbs)</label><input type="number" id="bundle-price-input" min="0" step="1" placeholder="Any amount" class="fld-input"><div class="bundle-est" id="bundle-price-est"></div></div>
+        </div>
+        <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Show in the Shop</div></div><label class="toggle-switch"><input type="checkbox" id="bundle-shown-input" checked><span class="toggle-slider"></span></label></div>
+        <div class="ab-row bundle-mgr-actions">
+          <button type="button" class="btn-accent-inline" id="bundle-save-btn">Publish to Shop</button>
+          <button type="button" class="btn-secondary slim hidden" id="bundle-cancel-btn">Cancel</button>
+          <button type="button" class="btn-secondary slim hidden" id="bundle-delete-btn">Delete</button>
+        </div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="bundles">
+        <div class="ab-title">Bundles</div>
+        <div class="setting-desc bundle-mgr-desc">Click a bundle to change it. The built-in ones can be changed or hidden too, and reset to how they came.</div>
+        <div class="admin-emoji-list" id="admin-bundle-list"></div>
+      </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="pings">
         <div class="ab-title">Create a Ping Sound</div>
         <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Upload an audio file for DMs, group chats and @mentions, give it a name and a price, and optionally add a card banner image just like Music.</div>
         <div class="music-creator">
           <div class="field"><label class="fld-label">Name</label><input type="text" id="ping-name-input" maxlength="40" placeholder="e.g. Pure Vessel" class="fld-input"></div>
-          <div class="field"><label class="fld-label">Description (optional)</label><input type="text" id="ping-desc-input" maxlength="120" placeholder="Plays when you receive a DM, group message or @mention." class="fld-input"></div>
+          <div class="field"><label class="fld-label">Description (optional)</label><textarea id="ping-desc-input" maxlength="5000" rows="2" placeholder="Plays when you receive a DM, group message or @mention." class="fld-input shop-desc-field"></textarea></div>
           <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="ping-price-input" min="0" placeholder="5000" class="fld-input"></div>
           <div class="field"><label class="fld-label">Ping audio (up to 15 MB)</label>
             <div class="ab-row">
@@ -2017,7 +2067,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (flowing gradient)</div></div><label class="toggle-switch"><input type="checkbox" id="banner-animated-input"><span class="toggle-slider"></span></label></div>
             <button type="button" class="btn-secondary slim" id="banner-randomize-btn">Randomize Colors</button>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="banner-name-input" maxlength="24" placeholder="e.g. Crimson Dusk" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><input type="text" id="banner-desc-input" maxlength="80" placeholder="e.g. A deep red fade into midnight" class="fld-input"></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="banner-desc-input" maxlength="5000" rows="2" placeholder="e.g. A deep red fade into midnight" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="banner-price-input" min="0" placeholder="400" class="fld-input"></div>
             <button class="btn-accent-inline" id="banner-publish-btn">Publish to Shop</button>
           </div>
@@ -2692,11 +2742,15 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="modal-header-row"><h2 id="shop-edit-title">Edit Item</h2><span class="x" data-close="shop-edit-modal" aria-label="Close">✕</span></div>
     <div class="shop-edit-kind" id="shop-edit-kind"></div>
     <div class="field"><label for="shop-edit-name">Name</label><input type="text" id="shop-edit-name" maxlength="24"></div>
-    <div class="field"><label for="shop-edit-desc">Description</label><input type="text" id="shop-edit-desc" maxlength="80"></div>
+    <div class="field"><label for="shop-edit-desc">Description</label><textarea id="shop-edit-desc" class="shop-desc-field" maxlength="5000" rows="3"></textarea></div>
     <div class="field"><label for="shop-edit-price">Price (Orbs)</label><input type="number" id="shop-edit-price" min="0"></div>
     <div class="field"><label for="shop-edit-font">Title font</label><select id="shop-edit-font"></select></div>
     <div class="field hidden" id="shop-edit-section-wrap"><label for="shop-edit-section">Shop section</label><input type="text" id="shop-edit-section" maxlength="30" list="shop-section-list" placeholder="Pick one or type a new name"></div>
     <datalist id="shop-section-list"></datalist>
+    <div class="field hidden" id="shop-edit-cats-wrap"><label>Categories</label>
+      <div class="shop-cat-chips" id="shop-edit-cats"></div>
+      <div class="shop-cm-add"><input type="text" id="shop-edit-newcat" maxlength="30" placeholder="New category name" autocomplete="off"><button type="button" class="btn-secondary slim" id="shop-edit-newcat-add">Add</button></div>
+    </div>
     <label class="shop-edit-check"><input type="checkbox" id="shop-edit-featured"> Show in Featured</label>
     <div class="shop-edit-extra" id="shop-edit-extra"></div>
     <div class="modal-actions">
@@ -2734,10 +2788,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
-<script defer src="script.js?v=235"></script>
-<script defer src="bank.js?v=9"></script>
-<script defer src="hacker.js?v=9"></script>
-<script defer src="terminal.js?v=2"></script>
+<script defer src="script.js?v=236"></script>
+<script defer src="bank.js?v=10"></script>
+<script defer src="hacker.js?v=10"></script>
+<script defer src="jailshop.js?v=1"></script>
+<script defer src="cardsec.js?v=1"></script>
+<script defer src="shop-plus.js?v=1"></script>
+<script defer src="shop-holiday.js?v=1"></script>
+<script defer src="terminal.js?v=3"></script>
 <script defer src="casino.js?v=6"></script>
 <script defer src="sapphire-ai.js?v=12"></script>
 </body>

@@ -356,6 +356,19 @@ function dndOn() { return !!(myProfile && myProfile.dnd === true); }
 const STARTING_ORBS = 50;
 const PREMIUM_COST_ORBS = 1400;
 
+// ---------- Winter items (#128) ----------
+// The Holiday tab's limited-time Shop items (holiday-data.js, shared with the server). They aren't in the regular
+// Shop's lists, so only the holiday route sells them, but they stay owned after the event, so every lookup below also
+// checks them once the module has loaded.
+let WINTER_SHOP_ITEMS = [];
+const winterItemOf = (cat, id) => (typeof id === 'string' && id.startsWith('wtr_') ? WINTER_SHOP_ITEMS.find(i => i.cat === cat && i.id === id) || null : null);
+import('./holiday-data.js?v=1').then(m => {
+  WINTER_SHOP_ITEMS = Array.isArray(m.WINTER_ITEMS) ? m.WINTER_ITEMS : [];
+  WINTER_SHOP_ITEMS.filter(i => i.cat === 'fonts').forEach(f => SHOP_FONT_BY_ID.set(f.id, f));
+  if (typeof myProfile !== 'undefined' && myProfile) applyShopTheme(myProfile.equippedTheme);   // (also puts the worn font back on)
+  if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes();
+}).catch(e => console.warn('Winter items not loaded:', e && e.message));
+
 // ---------- Avatar Decorations (Shop) ----------
 // Each decoration is drawn as a small original SVG rather than an image
 // file, so the whole app stays a single self-contained script.js. These are
@@ -393,6 +406,11 @@ const AVATAR_DECORATIONS = [
   // the black hole and space set (v4.72, request 84)
   { id: 'pocket-blackhole', name: 'Pocket Black Hole', desc: 'A tiny black hole floating by your picture, wrapped in its glowing disk.', price: 750, collection: 'space',
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><circle cx="83" cy="17" r="16" fill="#ff8a2a" opacity=".12"/><circle cx="83" cy="17" r="10" fill="#ffb35c" opacity=".18"/><circle cx="64" cy="5" r="1" fill="#fff"/><circle cx="97" cy="34" r=".8" fill="#fff"/><circle cx="72" cy="31" r=".6" fill="#fff"/><g transform="rotate(-22 83 17)"><path d="M68 17 A15 4.8 0 0 1 98 17" fill="none" stroke="#ffcf8a" stroke-width="2.2" stroke-linecap="round" opacity=".85"/><circle cx="83" cy="17" r="6.2" fill="#040306"/><path d="M75 14.5 A9 8 0 0 1 91 14.5" fill="none" stroke="#ffd59a" stroke-width="1.4" opacity=".75"/><circle cx="83" cy="17" r="6.9" fill="none" stroke="#fff1d6" stroke-width="1.1"/><path d="M68 17 A15 4.8 0 0 0 98 17" fill="none" stroke="#ff9a3c" stroke-width="3" stroke-linecap="round"/><path d="M72 17 A11 3.4 0 0 0 94 17" fill="none" stroke="#fff3dc" stroke-width="1.2" stroke-linecap="round" opacity=".9"/></g></svg>` },
+  // the water and tornado sets (#151, sold together as bundles too)
+  { id: 'water-bubbles', name: 'Water Bubbles', desc: 'A few shiny bubbles floating up beside your picture.', price: 700, collection: 'water',
+    svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><g fill="#5cc8ff" fill-opacity=".16" stroke="#aeeaff" stroke-width="1.3"><circle cx="85" cy="22" r="9"/><circle cx="93" cy="41" r="5"/><circle cx="74" cy="7" r="4"/><circle cx="90" cy="4.5" r="2.4"/><circle cx="97" cy="55" r="2.6"/></g><g fill="none" stroke="#fff" stroke-linecap="round" stroke-opacity=".85"><path d="M79.2 20.4 A6 6 0 0 1 82 16.8" stroke-width="1.6"/><path d="M89.8 40.1 A3.3 3.3 0 0 1 91.4 38.1" stroke-width="1.1"/><path d="M71.5 6.3 A2.6 2.6 0 0 1 72.7 4.8" stroke-width=".9"/></g><circle cx="88.6" cy="26.2" r="1.2" fill="#fff" fill-opacity=".55"/></svg>` },
+  { id: 'tiny-tornado', name: 'Tiny Tornado', desc: 'A little tornado spinning up dust right next to your picture.', price: 750, collection: 'tornado',
+    svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><ellipse cx="86" cy="3" rx="14" ry="2.8" fill="#6f7f7a" fill-opacity=".6"/><path d="M73.5 4 Q78 20 79.8 34.5 L81.4 34.5 Q85.5 20 98.5 4 Z" fill="#9fb3ac" fill-opacity=".35"/><g fill="none" stroke="#d3ded9" stroke-linecap="round"><ellipse cx="86" cy="4.5" rx="12.5" ry="2.6" stroke-width="1.7"/><ellipse cx="85.4" cy="9.5" rx="10.5" ry="2.3" stroke-width="1.6"/><ellipse cx="84.5" cy="14.5" rx="8.6" ry="2" stroke-width="1.5"/><ellipse cx="83.4" cy="19.5" rx="6.8" ry="1.7" stroke-width="1.4"/><ellipse cx="82.2" cy="24.4" rx="5" ry="1.4" stroke-width="1.3"/><ellipse cx="81.2" cy="29.2" rx="3.4" ry="1.1" stroke-width="1.2"/><ellipse cx="80.6" cy="33.4" rx="2" ry=".8" stroke-width="1.1"/></g><path d="M76 8 Q83 13 92 9 M78.5 18 Q84 21 89 17.5" fill="none" stroke="#fff" stroke-width=".9" stroke-opacity=".7" stroke-linecap="round"/><ellipse cx="80.6" cy="36" rx="7.5" ry="2.3" fill="#a8916a" fill-opacity=".55"/><g fill="#6d5a3f"><circle cx="72.5" cy="30" r=".9"/><circle cx="90" cy="27" r=".8"/><circle cx="70" cy="22" r=".7"/><circle cx="94" cy="16" r=".6"/></g></svg>` },
 ];
 // Admin/owner-published decorations, drawn in-app rather than hand-coded —
 // loaded from Firestore (see shopDecorations collection) and merged
@@ -418,19 +436,22 @@ const NAMEPLATES = [
   // the black hole and space set (v4.72, request 84)
   { id: 'blackhole', name: 'Black Hole', desc: 'A black hole at the end of your name, its glowing disk always turning.', price: 800, cssClass: 'nameplate-blackhole', animated: true, collection: 'space' },
   { id: 'planetrise', name: 'Planetrise', desc: 'The glowing edge of a planet rising under your name, with stars above.', price: 600, cssClass: 'nameplate-planetrise', animated: false, collection: 'space' },
+  // the water and tornado sets (#151)
+  { id: 'water', name: 'Water', desc: 'Light rippling through deep water behind your name, with bubbles drifting up.', price: 750, cssClass: 'nameplate-water', animated: true, collection: 'water' },
+  { id: 'tornado', name: 'Tornado', desc: 'A tornado twisting at the end of your name, kicking up dust.', price: 800, cssClass: 'nameplate-tornado', animated: true, collection: 'tornado' },
 ];
 let customNameplates = [];
 // Gradient Banners — admin/owner-published profile banners sold in the Shop.
 // When equipped, they replace the solid/gradient banner picked in Profile
 // settings. Stored in the shopBanners Firestore collection.
 let customBanners = [];
-function bannerById(id) { return id ? customBanners.find(b => b.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.banners.get(id)) || null : null; }
+function bannerById(id) { return id ? customBanners.find(b => b.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.banners.get(id)) || winterItemOf('banners', id) || null : null; }
 function bannerGradientCSS(b) {
   const colors = (b && b.colors && b.colors.length ? b.colors : ['#5865f2', '#eb459e']).map(c => String(c).replace(/[^#a-z0-9(),.% ]/gi, ''));
   const angle = Number.isFinite(Number(b && b.angle)) ? Number(b.angle) : 135;
   return `linear-gradient(${angle}deg, ${colors.join(', ')})`;
 }
-function nameplateById(id) { return NAMEPLATES.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.nameplates.get(id)) || customNameplates.find(d => d.id === id) || null; }
+function nameplateById(id) { return NAMEPLATES.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.nameplates.get(id)) || customNameplates.find(d => d.id === id) || winterItemOf('nameplates', id) || null; }
 
 // Profile Effects — an animated overlay across the whole profile card
 // (falling particles, ambient sparkles, etc.), independent of both the
@@ -470,9 +491,12 @@ const PROFILE_EFFECTS = [
   { id: 'fx-soap', name: 'Soap Bubbles', desc: 'Shiny bubbles wobble up your card and pop near the top.', price: 1600, fx: 'soap', animated: true },
   // the black hole and space set (v4.72, request 84)
   { id: 'fx-blackhole', name: 'Black Hole', desc: 'A black hole opens behind your card and pulls the stars into a glowing disk that keeps turning. Every so often it swallows one more.', price: 3600, fx: 'blackhole', animated: true, collection: 'space' },
+  // the water and tornado sets (#151)
+  { id: 'fx-water', name: 'Underwater', desc: 'Water rises until your whole card is under, then light ripples down from the surface while bubbles drift up.', price: 3400, fx: 'water', animated: true, collection: 'water' },
+  { id: 'fx-tornado', name: 'Tornado', desc: 'The wind picks up and a tornado comes down at the side of your card. It keeps twisting, and now and then it throws something.', price: 3600, fx: 'tornado', animated: true, collection: 'tornado' },
 ];
 let customProfileEffects = [];
-function profileEffectById(id) { return PROFILE_EFFECTS.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.profile_effects.get(id)) || customProfileEffects.find(d => d.id === id) || null; }
+function profileEffectById(id) { return PROFILE_EFFECTS.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.profile_effects.get(id)) || customProfileEffects.find(d => d.id === id) || winterItemOf('profile_effects', id) || null; }
 // Shared particle markup for all profile effects — which effect it actually
 // looks like is entirely down to the CSS class on the parent overlay
 // (.effect-snowfall .particle, .effect-petals .particle, etc.), so the same
@@ -1102,6 +1126,144 @@ const FX_DRAW = {
       c.globalAlpha = 1;
     },
   },
+  // Underwater (#151, the water set): the water rises until the whole card is under, then light comes down from the
+  // surface in slow, swaying rays while bubbles wobble up and little bits drift by
+  water: {
+    intro: 2400,
+    make: R => ({
+      rays: Array.from({ length: 6 }, (_, i) => ({ x: (i + .5) / 6 + (R() - .5) * .08, wid: .025 + R() * .035, p: R() * 6.28, sp: .25 + R() * .35 })),
+      bubbles: Array.from({ length: 22 }, () => ({ x: R(), r: .8 + R() * 2.6, per: 4200 + R() * 5200, p: R(), wob: R() * 6.28 })),
+      motes: Array.from({ length: 26 }, () => ({ x: R(), y: R(), p: R() * 6.28, s: .5 + R() })),
+    }),
+    draw(c, st, t, w, h) {
+      const k = fxEase(t / 2400), sec = t / 1000, TAU = 6.2832;
+      // the water line rises from below the card to above it
+      const level = h + 14 - (h + 40) * k;
+      const surf = x => level + 4 * Math.sin(x * .03 + sec * 2.2) + 2.5 * Math.sin(x * .071 - sec * 1.7);
+      c.beginPath(); c.moveTo(0, h);
+      for (let x = 0; x <= w + 8; x += 8) c.lineTo(x, surf(x));
+      c.lineTo(w, h); c.closePath();
+      const g = c.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, 'rgba(40,150,220,.2)'); g.addColorStop(1, 'rgba(10,60,130,.34)');
+      c.globalAlpha = 1; c.fillStyle = g; c.fill();
+      if (level > -10) {
+        c.globalAlpha = .7; c.strokeStyle = 'rgb(200,240,255)'; c.lineWidth = 1.5; c.beginPath();
+        for (let x = 0; x <= w + 8; x += 8) { if (x) c.lineTo(x, surf(x)); else c.moveTo(x, surf(x)); }
+        c.stroke();
+      }
+      // rays of light from the surface, each slowly swaying and brightening (one fade, each ray its own strength)
+      const top = Math.max(level, -10), gr = c.createLinearGradient(0, top, 0, h);
+      gr.addColorStop(0, 'rgba(170,230,255,1)'); gr.addColorStop(1, 'rgba(170,230,255,0)');
+      c.globalCompositeOperation = 'lighter'; c.fillStyle = gr;
+      st.rays.forEach(r => {
+        const x0 = r.x * w + 10 * Math.sin(sec * r.sp + r.p), half = r.wid * w, lean = h * .18;
+        c.globalAlpha = (.5 + .5 * Math.sin(sec * r.sp * 1.7 + r.p)) * .22 * k;
+        c.beginPath(); c.moveTo(x0 - half, top); c.lineTo(x0 + half, top); c.lineTo(x0 + half * 2.2 - lean, h); c.lineTo(x0 - half * 2.2 - lean, h); c.closePath(); c.fill();
+      });
+      c.globalCompositeOperation = 'source-over';
+      // bubbles wobble up from the bottom and are gone at the surface
+      c.lineWidth = 1; c.strokeStyle = 'rgb(205,240,255)'; c.fillStyle = '#fff';
+      st.bubbles.forEach(b => {
+        const y = h + 6 - (((t / b.per) + b.p) % 1) * (h + 12), x = b.x * w + 6 * Math.sin(t / 700 + b.wob);
+        if (y < level + 3) return;
+        c.globalAlpha = .75 * Math.min(1, k * 1.5);
+        c.beginPath(); c.arc(x, y, b.r, 0, TAU); c.stroke();
+        c.globalAlpha *= .8; c.fillRect(x - b.r * .45, y - b.r * .45, Math.max(.8, b.r * .35), Math.max(.8, b.r * .35));
+      });
+      // little bits drifting in the water
+      c.fillStyle = 'rgb(190,230,245)';
+      st.motes.forEach(m => {
+        const x = (((m.x + .015 * Math.sin(sec * .4 + m.p)) % 1) + 1) % 1 * w, y = (((m.y + sec * .008) % 1) + 1) % 1 * h;
+        if (y < level) return;
+        c.globalAlpha = .35 * k * (.5 + .5 * Math.sin(sec * 1.3 + m.p)); c.fillRect(x, y, m.s, m.s);
+      });
+      c.globalAlpha = 1;
+    },
+  },
+  // Tornado (#151, the tornado set): the wind picks up and blows dust across, a funnel comes down out of the storm
+  // clouds at the side of the card and touches down in a cloud of dust, then it keeps twisting and swaying with bits of
+  // debris going round it, and every few seconds it throws one
+  tornado: {
+    intro: 2600,
+    make: R => ({
+      seed: Math.floor(R() * 1e6),
+      parts: Array.from({ length: 90 }, () => ({ v: Math.pow(R(), .8), a: R() * 6.2832, sp: .8 + R() * .7, s: .8 + R() * 1.2 })),
+      debris: Array.from({ length: 14 }, () => ({ v: R() * .3, a: R() * 6.2832, sp: 1.2 + R() * .8, s: 1.4 + R() * 1.8, d: 1.2 + R() * .7 })),
+      dust: Array.from({ length: 40 }, () => ({ y: .3 + R() * .7, sp: .25 + R() * .35, p: R(), l: 10 + R() * 26 })),
+      puffs: Array.from({ length: 11 }, (_, i) => ({ x: (i + R() * .8) / 10, r: .1 + R() * .07 })),
+    }),
+    draw(c, st, t, w, h) {
+      const k = fxEase(t / 2600), sec = t / 1000, S = Math.min(w, h);
+      const base = h - 8, top = Math.min(h * .14, 64), H = base - top;
+      // tip: how low the funnel reaches (1 at the cloud, 0 on the ground); down: how far it has touched down
+      const tip = 1 - fxEase((t - 400) / 2000), down = fxClamp((t - 2000) / 700);
+      // its middle at height v (0 on the ground, 1 at the cloud): the bottom swings more than the top
+      const mid = v => w * .72 + (Math.sin(sec * .55) * w * .03 + Math.sin(sec * 1.15 + v * 4) * w * .014) * (1 - v);
+      // its radius: wide under the cloud, thin at the ground, and pointed while it's still coming down
+      const rad = v => S * (.02 + .19 * Math.pow(v, 1.5)) * (tip > 0 ? fxClamp((v - tip) / .1) : 1);
+      // wind: dust streaks blowing across, strongest while it forms
+      c.strokeStyle = 'rgb(176,160,128)'; c.lineWidth = 1; c.globalAlpha = .12 + .25 * (1 - k); c.beginPath();
+      st.dust.forEach(d => {
+        const x = (((d.p + sec * d.sp) % 1) + 1) % 1 * (w + 60) - 30, y = d.y * h;
+        c.moveTo(x, y); c.lineTo(x - d.l, y + d.l * .08);
+      });
+      c.stroke();
+      // the storm cloud along the top
+      const sky = c.createLinearGradient(0, 0, 0, top * 1.6);
+      sky.addColorStop(0, 'rgba(38,46,44,.75)'); sky.addColorStop(1, 'rgba(38,46,44,0)');
+      c.globalAlpha = k; c.fillStyle = sky; c.fillRect(0, 0, w, top * 1.6);
+      c.globalAlpha = .6 * k;
+      st.puffs.forEach(p => { const r = p.r * Math.max(w, h); c.drawImage(fxBlob([78, 90, 88], 128), p.x * w - r, top * .55 - r * .5, r * 2, r); });
+      // the dust cloud where it touches the ground
+      if (down > 0) { const r = S * .24 * (.6 + .4 * down); c.globalAlpha = .6 * down; c.drawImage(fxBlob([150, 128, 96], 128), mid(0) - r * 1.3, base - r * .6, r * 2.6, r * .9); }
+      // the funnel: a see-through body, then the front halves of rings of wind round it, sliding up as it turns
+      const from = Math.max(0, tip);
+      if (from < 1) {
+        const left = [], right = [];
+        for (let i = 0; i <= 28; i++) {
+          const v = from + (1 - from) * i / 28, r = rad(v), y = base - v * H;
+          left.push([mid(v) - r, y]); right.push([mid(v) + r, y]);
+        }
+        const g = c.createLinearGradient(0, top, 0, base);
+        g.addColorStop(0, 'rgba(118,132,128,.62)'); g.addColorStop(1, 'rgba(158,148,126,.5)');
+        c.globalAlpha = k; c.fillStyle = g; c.beginPath();
+        left.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+        for (let i = right.length - 1; i >= 0; i--) c.lineTo(right[i][0], right[i][1]);
+        c.closePath(); c.fill();
+        c.strokeStyle = 'rgb(226,234,230)'; c.lineWidth = 1.4;
+        for (let b = 0; b < 14; b++) {
+          const v = (b / 14 + sec * .22) % 1, r = rad(v);
+          if (v < from + .02 || r < 1) continue;
+          c.globalAlpha = .4 * k * Math.min(1, (1 - v) * 6);   // (fading into the cloud)
+          c.beginPath(); c.ellipse(mid(v), base - v * H, r, Math.max(1, r * .2), -.12, 0, Math.PI); c.stroke();
+        }
+      }
+      // dust and bits going round it, faster near the ground, the ones behind it dimmer
+      const specks = front => st.parts.forEach(p => {
+        if (p.v < from) return;
+        const a = p.a + sec * p.sp * (2.6 - 1.4 * p.v);
+        if ((Math.sin(a) >= 0) !== front) return;
+        c.globalAlpha = (front ? .7 : .32) * k; c.fillStyle = front ? 'rgb(214,222,218)' : 'rgb(110,124,118)';
+        c.fillRect(mid(p.v) + Math.cos(a) * rad(p.v) * 1.08 - p.s * 1.6, base - p.v * H - .7, p.s * 3.2, 1.4);
+      });
+      specks(false); specks(true);
+      // debris going round near the ground
+      c.fillStyle = 'rgb(92,74,52)'; c.globalAlpha = .85 * down;
+      st.debris.forEach(d => {
+        const a = d.a + sec * d.sp * 2.2;
+        c.fillRect(mid(d.v) + Math.cos(a) * rad(d.v) * d.d * 1.6, base - d.v * H - 4 + Math.sin(a) * 3, d.s, d.s * .7);
+      });
+      // every few seconds a bit flies off, spinning
+      const slot = Math.floor(t / 3400), age = t - slot * 3400;
+      if (t > 3000 && age < 1200) {
+        const R = fxRand(st.seed + slot), dir = R() < .5 ? -1 : 1, q = age / 1200;
+        c.globalAlpha = (1 - q) * .9; c.save();
+        c.translate(mid(.1) + dir * (rad(.1) + q * w * .45), base - H * .1 - Math.sin(q * Math.PI) * H * .25);
+        c.rotate(q * 9 * dir); c.fillRect(-2, -1.2, 4, 2.4); c.restore();
+      }
+      c.globalAlpha = 1;
+    },
+  },
 };
 // The effect on an open profile, and the Shop's previews: a still picture, and the whole thing while the pointer is on it
 let profileFx = null;
@@ -1152,9 +1314,12 @@ const PROFILE_FRAMES = [
   { id: 'plasma', name: 'Plasma', desc: 'A border that pulses between violet and cyan.', price: 750, cssClass: 'frame-plasma', animated: true, featured: true },
   // the black hole and space set (v4.72, request 84)
   { id: 'eventhorizon', name: 'Event Horizon', desc: 'A ring of hot, falling light that slowly turns all the way round your card.', price: 800, cssClass: 'frame-eventhorizon', animated: true, collection: 'space' },
+  // the water and tornado sets (#151)
+  { id: 'riptide', name: 'Riptide', desc: 'Two currents of blue water with white foam, racing round your card in opposite directions.', price: 800, cssClass: 'frame-riptide', animated: true, collection: 'water' },
+  { id: 'cyclone', name: 'Cyclone', desc: 'Gray and green storm winds whirling round your card, picking up speed in gusts.', price: 850, cssClass: 'frame-cyclone', animated: true, collection: 'tornado' },
 ];
 let customProfileFrames = [];
-function profileFrameById(id) { return PROFILE_FRAMES.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.profile_frames.get(id)) || customProfileFrames.find(d => d.id === id) || null; }
+function profileFrameById(id) { return PROFILE_FRAMES.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.profile_frames.get(id)) || customProfileFrames.find(d => d.id === id) || winterItemOf('profile_frames', id) || null; }
 function frameGradientCSS(f) {
   if (!f || !Array.isArray(f.colors) || f.colors.length < 2) return '';
   const colors = f.colors.slice(0, 8).map(c => String(c).replace(/[^#a-z0-9(),.% ]/gi, ''));
@@ -1237,10 +1402,13 @@ const SHOP_THEMES = [
   { id: 'eclipse', name: 'Solar Eclipse', desc: 'Total darkness, with a solar eclipse and a blazing diamond-ring corona turning in the corner.', price: 1500, bg: ['#04050c', '#121524', '#6b5518'], accent: '#ffe082', accent2: '#fff7d6', anim: 'eclipse', featured: true },
   { id: 'nebula', name: 'Cosmic Nebula', desc: 'Starlit indigo, with drifting cyan and violet nebula clouds glowing behind your chats.', price: 1400, bg: ['#010c1c', '#072448', '#46187a'], accent: '#2ce6ff', accent2: '#c084fc', anim: 'nebula', featured: true },
   { id: 'crimsonrift', name: 'Crimson Rift', desc: 'Pitch crimson, with a glowing scarlet dimensional vortex turning in the corner.', price: 1600, bg: ['#0d0006', '#280314', '#a30c34'], accent: '#ff2957', accent2: '#ff7a96', anim: 'crimsonrift', featured: true },
+  // the water and tornado sets (#151): sunlight shimmering down from the surface, and a tornado twisting (anim)
+  { id: 'water', name: 'Water', desc: 'Deep blue water, with sunlight shimmering down from the surface in the corner of your screen.', price: 1500, bg: ['#00101c', '#003a5c', '#0a7a9c'], accent: '#1fa8ec', accent2: '#8fe0ff', anim: 'water', collection: 'water' },
+  { id: 'tornado', name: 'Tornado', desc: 'Storm gray and green, with a tornado twisting in the corner of your screen.', price: 1600, bg: ['#06090a', '#1c2a27', '#5e6650'], accent: '#4fae8c', accent2: '#a9dcc6', anim: 'tornado', collection: 'tornado' },
 ];
 let customThemes = [];
 let customThemesLoaded = false;
-function shopThemeById(id) { return SHOP_THEMES.find(t => t.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.themes.get(id)) || customThemes.find(t => t.id === id) || null; }
+function shopThemeById(id) { return SHOP_THEMES.find(t => t.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.themes.get(id)) || customThemes.find(t => t.id === id) || winterItemOf('themes', id) || null; }
 
 // ---------- Shop sections (v4.62) ----------
 // Avatar Decorations, Avatar Masks and Themes are sorted into sections in the Shop, instead of one "Animated / Not
@@ -1258,13 +1426,13 @@ const SHOP_SECTION_DEFAULTS = {
   decorations: shopSectionMap({
     'Hats & Crowns': ['halo', 'crown', 'party-hat', 'flower-crown', 'bow'],
     'Ears & Horns': ['cat-ears', 'devil-horns'],
-    'All Around': ['sparkle-ring', 'angel-wings', 'headphones', 'pocket-blackhole'],
+    'All Around': ['sparkle-ring', 'angel-wings', 'headphones', 'pocket-blackhole', 'water-bubbles', 'tiny-tornado'],
   }),
   themes: shopSectionMap({
     Neon: ['disco', 'synthwave', 'toxic', 'neonpink', 'neonblue', 'neonorange', 'cyber', 'holographic', 'candy', 'infrared', 'matrix', 'terminal'],
     Warm: ['sunset', 'blood', 'lava', 'gold', 'copper', 'amber', 'wine', 'coffee', 'fire', 'rust', 'coral', 'bloodmoon', 'solar'],
-    Cool: ['ocean', 'arctic', 'ice', 'storm', 'steel', 'aqua', 'deepsea', 'midnight'],
-    Nature: ['forest', 'emerald', 'mint', 'aurora', 'cherry', 'rose', 'sakura'],
+    Cool: ['water', 'ocean', 'arctic', 'ice', 'storm', 'steel', 'aqua', 'deepsea', 'midnight'],
+    Nature: ['tornado', 'forest', 'emerald', 'mint', 'aurora', 'cherry', 'rose', 'sakura'],
     'Dark & Space': ['blackhole', 'supernova', 'eclipse', 'nebula', 'crimsonrift', 'plasma', 'galaxy', 'void', 'obsidian', 'purplerain', 'violet', 'lavender', 'ash'],
   }),
 };
@@ -1301,9 +1469,33 @@ function dimHexTo(hex, maxY) {
 // Applies (or clears) a Shop theme on top of whatever Settings > Themes
 // preference is active — Shop themes are a separate, independent layer,
 // so switching back to "no theme" here just falls back to that untouched.
+// #128: a Flashbang Trigger puts the white theme on you for a while (the server writes users.forcedTheme = { id:
+// 'light', until }). Until it runs out, your own theme and Shop theme stay off, whatever you pick.
+function forcedThemeNow(p = typeof myProfile !== 'undefined' ? myProfile : null) {
+  const ft = p && p.forcedTheme && typeof p.forcedTheme === 'object' ? p.forcedTheme : null;
+  const until = Number(ft && ft.until) || 0;
+  if (!(until > Date.now())) return null;
+  return { id: THEMES.some(t => t.key === ft.id) ? ft.id : 'light', until };
+}
+// Jail (without Shop and Codes Access, hacker.js) or a Flashbang: the white theme, and no Shop theme.
+function whiteThemeForced() {
+  return (typeof window.jailForcesWhite === 'function' && window.jailForcesWhite()) || !!forcedThemeNow();
+}
+// Puts your own look back the moment a Flashbang runs out (no snapshot comes then: nothing on the profile changes).
+let forcedThemeTimer = null;
+function scheduleForcedThemeEnd() {
+  clearTimeout(forcedThemeTimer);
+  const ft = forcedThemeNow();
+  if (!ft) return;
+  forcedThemeTimer = setTimeout(() => {
+    if (typeof myProfile === 'undefined' || !myProfile) return;
+    applyTheme(myProfile.theme || 'default');
+    applyShopTheme(myProfile.equippedTheme);
+  }, Math.min(2147483000, ft.until - Date.now() + 250));
+}
 function applyShopTheme(themeId) {
   applyShopFont(typeof myProfile !== 'undefined' && myProfile ? myProfile.equippedFont : null);   // (the bought font: same moments, same Jail rule)
-  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) themeId = null;
+  if (whiteThemeForced()) themeId = null;
   const body = document.body;
   // These overrides live on <body> itself, not <html> — they used to be
   // on <html>, which seemed right ("inline style beats a class
@@ -1322,8 +1514,8 @@ function applyShopTheme(themeId) {
   // An equipped theme whose catalog entry hasn't loaded yet (custom themes
   // arrive from Firestore asynchronously) is left alone rather than reset —
   // subscribeCustomThemes re-applies once it knows about it.
-  if (themeId && !t && !customThemesLoaded) return;
-  const SHOP_ANIM_CLASSES = ['shop-anim-hue', 'shop-anim-holo', 'shop-anim-aurora', 'shop-anim-blackhole', 'shop-anim-supernova', 'shop-anim-eclipse', 'shop-anim-nebula', 'shop-anim-crimsonrift'];
+  if (themeId && !t && (!customThemesLoaded || (String(themeId).startsWith('wtr_') && !WINTER_SHOP_ITEMS.length))) return;
+  const SHOP_ANIM_CLASSES = ['shop-anim-hue', 'shop-anim-holo', 'shop-anim-aurora', 'shop-anim-blackhole', 'shop-anim-supernova', 'shop-anim-eclipse', 'shop-anim-nebula', 'shop-anim-crimsonrift', 'shop-anim-water', 'shop-anim-tornado'];
   body.classList.remove(...SHOP_ANIM_CLASSES);
   if (!t) {
     ['--shop-theme-bg', '--bg-deepest', '--bg-secondary', '--bg-primary', '--bg-tertiary', '--bg-floating',
@@ -1450,7 +1642,7 @@ function shopTitleFontAttr(item) {
 }
 // Puts the worn font on (or takes it off). Jail takes it off, like themes.
 function applyShopFont(id) {
-  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) id = null;
+  if (typeof window.jailForcesWhite === 'function' && window.jailForcesWhite()) id = null;   // (Shop and Codes Access gives it back in jail)
   const f = id ? shopFontById(id) : null, body = document.body;
   if (!body) return;
   if (!f) { body.style.removeProperty('--font'); delete body.dataset.shopFont; return; }
@@ -1905,6 +2097,20 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.87', date: '2026-12-21', title: 'Bundles, Shop Deliveries & Chess Pots',
+    notes: [
+      'Bundles: a new Shop tab where you get a whole set for less than buying each piece. Already have part of it? You only pay for the rest. Own all of it and Wear all puts everything on at once.',
+      'Two new sets: Water (a sunlit underwater theme, Water Bubbles, a Water nameplate, the Underwater effect, the Riptide frame and a Water badge) and Tornado (a stormy theme with a twister in the corner, Tiny Tornado, a Tornado nameplate, the Tornado effect, the Cyclone frame and a Tornado badge). The Black Hole set is a bundle too.',
+      'Shop Deliveries: what you buy in the Shop now comes by delivery truck, in 5 minutes at most. Follow it in the new Delivery tab, tip your driver to get it sooner, and buy upgrades like faster trucks or Instant Orders. Donating Orbs to the Factory takes up to 10% off the whole Shop.',
+      'Changed your mind? The Transactions Freezer cancels anything that hasn\'t arrived yet and gives you your money back.',
+      'Holiday Items and Events: a new Shop tab with daily and weekly holiday deals, plus a Winter Shop that\'s only around until the event ends. Anything you get stays yours.',
+      'Shop categories: every Shop tab has category chips you can mix and match, and the search box finds categories too. Long descriptions get a More button that shows the whole thing.',
+      'Chess pots: every online game is 5 minutes now, and once you\'re paired you both choose how many Orbs to put in. It all goes in one pot and the winner takes everything. You have to put in at least half of what the other player does.',
+      'The Jail Commissary: type /shop while you\'re in jail. Spoons, a crowbar, a laser cutter, C4, tickets, and passes that let you use the Shop, Games or Servers again.',
+      'Bank > Security: Absolute Zero freezes your own cards for as long as you want, and the Flashbang Trigger hits whoever hacks you with the white theme.',
+      'Black Market: new ways to cool your heat, and changing your display name while you\'re wanted works as a disguise.',
+      '6 new easter eggs (140 total).',
+    ] },
   { v: '4.86', date: '2026-12-21', title: 'Chess, the Font Shop & Wish Lists',
     notes: [
       'Chess is here, in Games. Play Sapphire and pick how strong it is with a slider from 250 to 2500 Elo, with an evaluation bar that shows who\'s winning. Beat it to earn Orbs.',
@@ -2874,6 +3080,16 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-21', notes: [
+    'Every on/off option is a switch now.',
+    'Music: Forward and Back 15 seconds skip properly, and music that was playing when you left picks up where it stopped (paused music stays paused).',
+    'Quick Open: the list scrolls, you can change a shortcut\'s keys, and the Update Log and Batches can have shortcuts too.',
+    'Grow a Garden trades: click items to pick them (Shift+click for more), and Add All and Remove All only move what you picked. Change It is now Counteroffer, No Thanks is a red Decline, the buttons fit in the card, and an offer that gets taken back disappears right away.',
+    'Shop descriptions can be a lot longer now.',
+    'Shop themes like Blood: pop-up windows are solid now, so what\'s behind them doesn\'t show through. Menus over Shop items, like Browse, don\'t have the hearts showing through them either.',
+    'Easter egg notes no longer block clicks on the buttons under them.',
+    'Logging out and into another account no longer carries the first account\'s easter eggs over.',
+  ] },
   { date: '2026-12-20', notes: [
     'Kick, Ban, Timeout and nicknames follow role order now: nobody can use them on someone whose highest role is as high as theirs or higher.',
     'Redeeming a Premium code while you\'re on a higher plan adds time to that plan instead of replacing it.',
@@ -3049,6 +3265,7 @@ const EMOJI_CATEGORIES = [
 const SHORTCODE_MAP = Object.assign({}, ...EMOJI_CATEGORIES.map(c => c.items));
 // Shop items, emojis and stickers that staff publish live in the database, and parts of them end up inside HTML
 // attributes and CSS. They are cleaned once, as they arrive: colours must be real colours and pictures real addresses.
+const SHOP_DESC_MAX = 5000;   // the longest a Shop item's description can be (#152; it was 80 characters)
 function cleanCatalogItem(raw) {
   const it = { ...raw };
   delete it.svg;                                         // only built-in items carry drawing code
@@ -3062,6 +3279,7 @@ function cleanCatalogItem(raw) {
   ['fx', 'cssClass', 'style'].forEach(k => { if (it[k] != null && !/^[\w -]{1,60}$/.test(String(it[k]))) delete it[k]; });
   if ('angle' in it) { const a = Number(it.angle); it.angle = Number.isFinite(a) ? Math.max(0, Math.min(360, Math.round(a))) : 135; }
   if ('price' in it) it.price = Number(it.price) || 0;
+  if (typeof it.desc === 'string' && it.desc.length > SHOP_DESC_MAX) it.desc = it.desc.slice(0, SHOP_DESC_MAX);
   return it;
 }
 let customEmojis = {}; // name -> { name, dataUrl }
@@ -3766,6 +3984,9 @@ const SHOP_BADGES = [
   ['diamond', 'Diamond', 'Shiny and rare.', 5000, '#6ee7ff', '<path d="M6 3.5h12l3.5 5L12 21 2.5 8.5z"/><path d="M2.5 8.5h19M8.6 8.5L12 21l3.4-12.5" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.2"/>'],
   // the black hole and space set (v4.72, request 84)
   ['blackhole', 'Black Hole', 'Nothing gets out.', 3000, '#ff9a3c', '<circle cx="12" cy="12" r="10.5" opacity=".16"/><path d="M1.5 12a10.5 3.6 0 0 1 21 0" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".75" transform="rotate(-18 12 12)"/><circle cx="12" cy="12" r="5" fill="#07060c"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="#ffe2b8" stroke-width="1"/><path d="M1.5 12a10.5 3.6 0 0 0 21 0" fill="none" stroke="currentColor" stroke-width="2.3" transform="rotate(-18 12 12)"/>', 'space'],
+  // the water and tornado sets (#151)
+  ['water', 'Water', 'Stay hydrated.', 2800, '#3fb8ff', '<path d="M12 2.5c3.6 4.6 7 8.6 7 12.2a7 7 0 0 1-14 0c0-3.6 3.4-7.6 7-12.2z"/><path d="M8.6 14.8a3.6 3.6 0 0 0 3 3.6" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.5" stroke-linecap="round"/>', 'water'],
+  ['tornado', 'Tornado', 'Coming through.', 3000, '#9fc4b4', '<path d="M3 4.5h18M4.8 8.5h14M7.4 12.5h10M9.8 16.5h6.2M12.2 20.5h2.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 'tornado'],
 ].map(([id, name, desc, price, color, svg, collection]) => ({ id, name, desc, price, color, svg, featured: price >= 2500, ...(collection ? { collection } : {}) }));
 const badgeSvg = (inner, color, size) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${color}" style="color:${color}">${inner}</svg>`;
 // everything this profile has earned, in the order shown
@@ -5694,6 +5915,7 @@ function enterApp() {
   applyAdminVisibility();
   initAppForUser();
   if (OVERLAY_WINDOW) desktopOverlayReady(true);
+  else musicResumeTry(0);
 }
 
 // ============================================================
@@ -6021,6 +6243,7 @@ $('logout-btn').onclick = async () => {
   setMobileTab('home');
   ovReset();
   musicStop();
+  ggTradeLiveStop();
   ggRaccoonSeen = null;
   teardownPresence();
   try { if (myUid) await db.collection('users').doc(myUid).update({ status: 'offline' }); } catch (e) {}
@@ -6038,6 +6261,7 @@ $('logout-btn').onclick = async () => {
   claimsPromise = null; claimsSyncedThisSession = false; myIsRootOwner = false;   // (the next account to log in here asks for its own)
   myUid = null; myProfile = null; profileCache = {}; profileFetchedAt = {}; myLookSig = null; isAdmin = false; isOwner = false; sfMode = false; selfSnapshotPrimed = false; ephemeralMsgs = []; seedBotProfiles();
   profileInFlight.clear(); catalogsStarted.clear(); eggsLoadPromise = null; eggsLoaded = false;
+  eggFoundSet = new Set(); eggOnce.clear();   // (the next account loads its own eggs: none of this one's carry over)
   if (typeof dmRenderRaf !== 'undefined' && dmRenderRaf) { cancelAnimationFrame(dmRenderRaf); dmRenderRaf = 0; }
   if (typeof msgWatchdog !== 'undefined' && msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
   if (typeof chatMsgCache !== 'undefined') chatMsgCache.clear();
@@ -6349,6 +6573,8 @@ function ensureCatalogsLoaded() {
   startCatalog('music', subscribeCustomMusic);
   startCatalog('pings', subscribeCustomPings);
   startCatalog('stickers', subscribeStickers);
+  startCatalog('shopcats', subscribeShopCategories);
+  startCatalog('bundles', subscribeShopBundles);   // (#151)
 }
 
 let lastSelfViewSig = '';
@@ -6401,6 +6627,7 @@ function initAppForUser() {
     chessNotice();          // a chess challenge, or an answer to yours (v4.85)
     shopGiftNotice();       // someone bought you something off your wish list (v4.85)
     syncBuffsButton();      // the Buffs button's count (v4.85)
+    if (window.FxShopPlus) FxShopPlus.profileChanged();   // deliveries on their way or just in (#128, shop-plus.js)
     maybeShowAppPrompt();
     refreshPushSub();
     maybeAskPush();
@@ -6535,7 +6762,9 @@ function initAppForUser() {
 
 let systemThemeListenerAdded = false;
 function applyTheme(themeKey) {
-  if (typeof window.isJailedClient === 'function' && window.isJailedClient()) themeKey = 'light';
+  if (typeof window.jailForcesWhite === 'function' && window.jailForcesWhite()) themeKey = 'light';
+  else { const ft = forcedThemeNow(); if (ft) themeKey = ft.id; }   // (a Flashbang, #128)
+  scheduleForcedThemeEnd();
   const key = THEMES.some(theme => theme.key === themeKey) ? themeKey : 'dark';
   document.body.classList.remove('theme-light', 'theme-ash', 'theme-onyx');
   document.body.dataset.theme = key;
@@ -6593,7 +6822,7 @@ $('choice-create').onclick = () => { closeModal('server-choice-modal'); openModa
 $('choice-join').onclick = () => { closeModal('server-choice-modal'); openModal('join-server-modal'); };
 
 $('confirm-create-server').onclick = async () => {
-  const name = $('new-server-name').value.trim();
+  const name = applyMessageFilter($('new-server-name').value.trim());
   const code = $('new-server-code').value.trim().toLowerCase();
   $('create-server-error').textContent = '';
   if (!name) { $('create-server-error').textContent = 'Please enter a server name.'; return; }
@@ -8634,7 +8863,7 @@ $('edit-group-remove').onclick = async () => {
 $('edit-group-save').onclick = async () => {
   const g = groupById(currentGroupDMId);
   if (!g) return;
-  const name = $('edit-group-name').value.replace(/\s+/g, ' ').trim().slice(0, 40);
+  const name = applyMessageFilter($('edit-group-name').value.replace(/\s+/g, ' ').trim().slice(0, 40));
   try {
     await db.collection('groupDMs').doc(g.id).update({ name: name || null });
     closeModal('edit-group-modal');
@@ -8675,7 +8904,7 @@ $('leave-group-toggle').onclick = () => {
 $('confirm-new-group-dm').onclick = async () => {
   const checks = [...$('group-dm-friend-picker').querySelectorAll('input:checked')].map(i => i.value);
   if (checks.length < 2) { toast('Pick at least 2 friends for a group.'); return; }
-  const name = $('new-group-dm-name').value.trim();
+  const name = applyMessageFilter($('new-group-dm-name').value.trim());
   try {
     const participants = [myUid, ...checks];
     const ref = await db.collection('groupDMs').add({
@@ -8807,7 +9036,7 @@ $('loan-send').onclick = async () => {
   if (!(amount >= 10)) { toast('Ask for at least 10 Orbs.'); return; }
   $('loan-send').disabled = true;
   try {
-    await orbsCall('loan', { action: 'ask', to, amount, time, note: $('loan-note').value });
+    await orbsCall('loan', { action: 'ask', to, amount, time, note: applyMessageFilter($('loan-note').value) });
     myProfile.loanWith = [...new Set([...(myProfile.loanWith || []), to])];
     closeModal('loan-modal'); closeModal('profile-modal');
     toast('Loan request sent.');
@@ -8839,8 +9068,8 @@ $('orb-gift-send').onclick = async () => {
   $('orb-gift-send').disabled = true;
   try {
     const r = typeof bankWithPayment === 'function'
-      ? await bankWithPayment(`Gift ${fmtOrbs(amount)} Orbs`, amount, pay => orbsCall('loan', { action: 'gift', to, amount, note: $('orb-gift-note').value, ...pay }))
-      : await orbsCall('loan', { action: 'gift', to, amount, note: $('orb-gift-note').value });
+      ? await bankWithPayment(`Gift ${fmtOrbs(amount)} Orbs`, amount, pay => orbsCall('loan', { action: 'gift', to, amount, note: applyMessageFilter($('orb-gift-note').value), ...pay }))
+      : await orbsCall('loan', { action: 'gift', to, amount, note: applyMessageFilter($('orb-gift-note').value) });
     if (r.orbs != null && !hasInfiniteOrbs(myProfile)) myProfile.orbs = r.orbs;
     myProfile.loanWith = [...new Set([...(myProfile.loanWith || []), to])];
     settleOrbs();
@@ -9205,7 +9434,8 @@ async function openProfileModal(username) {
   }
   if (typeof window.hackDecorateProfileModal === 'function') {
     const hs = isSelf && typeof window.hackState === 'function' ? window.hackState() : null;
-    window.hackDecorateProfileModal(username, isSelf ? (hs ? { wanted: hs.wanted, jailed: hs.jail, canSnitch: false } : null) : (isBot ? null : hackProfInfo));
+    // (#128: staff can reset their own stars; the server checks the rank, and /sfmode hides it)
+    window.hackDecorateProfileModal(username, isSelf ? (hs ? { wanted: hs.wanted, jailed: hs.jail, canSnitch: false, canResetStars: platformRank(myProfile) >= 1 && !sfMode } : null) : (isBot ? null : hackProfInfo));
   }
   openModal('profile-modal');
   if (effect && effect.fx && $('profile-modal').dataset.user === username) profileFxStart(effect);
@@ -9216,9 +9446,11 @@ $('profile-note-input').addEventListener('blur', async (e) => {
   try { await db.collection('users').doc(target).collection('privateNotes').doc(myUid).set({ text: e.target.value, updatedAt: FieldValue.serverTimestamp() }); } catch (err) {}
 });
 $('save-profile-btn').onclick = async () => {
-  const displayName = $('edit-display-name').value.trim();
-  const pronouns = $('edit-pronouns').value.trim();
-  const bio = $('edit-bio').value.trim();
+  // text other people read goes through the word filter, like chat (Owner and Co-Owner are exempt)
+  const displayName = applyMessageFilter($('edit-display-name').value.trim());
+  const nameBefore = (myProfile && myProfile.displayName) || '';
+  const pronouns = applyMessageFilter($('edit-pronouns').value.trim());
+  const bio = applyMessageFilter($('edit-bio').value.trim());
   const bannerColor = $('banner-color-swatches').dataset.chosen || myProfile.bannerColor;
   // the name gradient, if Premium is on and it's switched on (renderNameGradientPicker())
   const gradOn = isPremium(myProfile) && $('name-grad-row').dataset.on === '1';
@@ -9233,6 +9465,8 @@ $('save-profile-btn').onclick = async () => {
       pronouns, bio, bannerColor, nameGradient,
     });
     toast('Profile updated.');
+    // (#128: a new display name while wanted is a disguise; the server decides)
+    if (displayName !== nameBefore && typeof window.hackDisguiseCheck === 'function') window.hackDisguiseCheck();
     if (/^egg$/i.test(displayName)) eggFind('displayegg');   // (an easter egg)
     if (gradOn && gradColors.length === NAME_GRAD_MAX) eggFind('rainbowname');   // all 8 colors (v4.66, an easter egg)
   } catch (e) { toast('Could not save profile.', 'error'); }
@@ -10417,7 +10651,7 @@ function openNicknameEditor(server, uid) {
   const input = overlay.querySelector('#frx-nick-input');
   input.focus();
   const save = async (value) => {
-    const nick = value.trim().slice(0, NICKNAME_MAX);
+    const nick = applyMessageFilter(value.trim().slice(0, NICKNAME_MAX));
     try {
       await db.collection('servers').doc(server.id).update({ [`nicknames.${uid}`]: nick ? nick : FieldValue.delete() });
       if (!self) logAudit(server.id, `changed ${p.username}'s nickname to ${nick || '(reset)'}`);
@@ -10535,7 +10769,7 @@ async function renderWebhooksPane() {
   });
 }
 $('wh-create').onclick = async () => {
-  const name = $('wh-name').value.replace(/\s+/g, ' ').trim().slice(0, 80), channelId = $('wh-channel').value;
+  const name = applyMessageFilter($('wh-name').value.replace(/\s+/g, ' ').trim().slice(0, 80)), channelId = $('wh-channel').value;
   if (!name) { toast('Give the webhook a name.'); return; }
   if (!channelId) { toast('Pick the channel it posts in.'); return; }
   const token = randomHex(32);
@@ -10644,6 +10878,8 @@ $('copy-invite-btn').onclick = async () => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('confirm-modal').classList.contains('hidden')) { closeModal('confirm-modal'); return; }
+  if (!$('shop-desc-modal').classList.contains('hidden')) { closeModal('shop-desc-modal'); return; }
+  if (!$('shop-cats-modal').classList.contains('hidden')) { closeModal('shop-cats-modal'); return; }
   if (!$('channel-settings-modal').classList.contains('hidden')) { closeModal('channel-settings-modal'); return; }
   if (!$('server-settings-modal').classList.contains('hidden')) {
     if (roleFormIsDirty(roleEditorPending, roleEditorSnapshot)) { flashUnsavedBar(); return; }
@@ -10652,10 +10888,10 @@ document.addEventListener('keydown', (e) => {
 });
 
 $('save-server-btn').onclick = async () => {
-  const name = $('edit-server-name').value.trim();
+  const name = applyMessageFilter($('edit-server-name').value.trim());
   if (!name || !currentServerId || !currentServerData) return;
   if (!hasServerPerm(currentServerData, myUid, 'manageServer')) { toast('You need Manage Server permission to do that.', 'error'); return; }
-  await db.collection('servers').doc(currentServerId).update({ name, description: $('edit-server-desc').value.trim().slice(0, 300) });
+  await db.collection('servers').doc(currentServerId).update({ name, description: applyMessageFilter($('edit-server-desc').value.trim().slice(0, 300)) });
   closeModal('server-settings-modal');
   toast('Server updated.');
 };
@@ -11102,7 +11338,7 @@ function renderRoleEditView(root) {
 async function saveRoleEdits(role) {
   if (!currentServerData || !roleEditorPending) return;
   const isEveryone = role.id === 'everyone';
-  const state = { ...roleEditorPending, name: isEveryone ? '@everyone' : (roleEditorPending.name || '').trim() };
+  const state = { ...roleEditorPending, name: isEveryone ? '@everyone' : applyMessageFilter((roleEditorPending.name || '').trim()) };
   if (!state.name) { toast('Enter a role name.'); flashUnsavedBar(); return; }
   if (!canEditRole(role)) { toast('You can only edit roles ranked below your highest role.', 'error'); return; }
   // No privilege escalation: a non-owner can only hand out permissions they hold themselves.
@@ -11660,10 +11896,10 @@ $('cs-private-toggle').onchange = () => {
 function channelRef(id) { return db.collection('servers').doc(currentServerId).collection('channels').doc(id); }
 $('cs-save-overview').onclick = async () => {
   if (!csChannel) return;
-  const name = sanitizeChannelName($('cs-name').value || '');
+  const name = sanitizeChannelName(applyMessageFilter($('cs-name').value || ''));
   if (!name) { toast('Enter a channel name.'); return; }
   try {
-    await channelRef(csChannel.id).update({ name, topic: $('cs-topic').value.trim().slice(0, 1024), slowmode: SLOWMODE_STEPS[+$('cs-slowmode').value] });
+    await channelRef(csChannel.id).update({ name, topic: applyMessageFilter($('cs-topic').value.trim().slice(0, 1024)), slowmode: SLOWMODE_STEPS[+$('cs-slowmode').value] });
     $('cs-title').textContent = '# ' + name;
     toast('Channel updated.');
   } catch (e) { toast(e.message || 'Could not save the channel.', 'error'); }
@@ -11730,7 +11966,7 @@ function openCreateChannelModal(categoryId) {
 $('channel-add-btn').onclick = () => openCreateChannelModal(null);
 
 async function createChannelFromModal() {
-  const rawName = ($('new-channel-name').value || '').trim();
+  const rawName = applyMessageFilter(($('new-channel-name').value || '').trim());
   if (!rawName) { toast('Enter a channel name.'); return; }
   const name = sanitizeChannelName(rawName);
   const categoryId = $('new-channel-category').value || null;
@@ -11756,7 +11992,7 @@ $('category-add-btn').onclick = () => {
   openModal('create-category-modal');
 };
 async function createCategoryFromModal() {
-  const name = ($('new-category-name').value || '').trim().toUpperCase().slice(0, 24);
+  const name = applyMessageFilter(($('new-category-name').value || '').trim()).toUpperCase().slice(0, 24);
   if (!name || !currentServerId) { toast('Enter a category name.'); return; }
   if (!hasServerPerm(currentServerData, myUid, 'manageChannels')) { toast('You need Manage Channels permission to do that.', 'error'); return; }
   const btn = $('confirm-create-category');
@@ -11903,7 +12139,7 @@ function openCreateThread(msgId) {
 }
 async function createThreadFromModal() {
   const m = threadDraftMsg;
-  const name = $('thread-name').value.replace(/\s+/g, ' ').trim().slice(0, 80);
+  const name = applyMessageFilter($('thread-name').value.replace(/\s+/g, ' ').trim().slice(0, 80));
   if (!m || currentView !== 'channel') { closeModal('thread-modal'); return; }
   if (!name) { $('thread-error').textContent = 'Give the thread a name.'; return; }
   const sid = currentServerId, cid = currentChannelId;
@@ -12032,12 +12268,12 @@ $('server-events-row').addEventListener('keydown', e => { if (e.key === 'Enter' 
 $('ev-new-btn').onclick = () => openEventForm(null);
 $('ev-form-cancel').onclick = () => { $('ev-form').classList.add('hidden'); renderEventsList(); };
 $('ev-save').onclick = async () => {
-  const name = $('ev-name').value.replace(/\s+/g, ' ').trim().slice(0, 100);
+  const name = applyMessageFilter($('ev-name').value.replace(/\s+/g, ' ').trim().slice(0, 100));
   const startAt = Date.parse($('ev-start').value), endAt = $('ev-end').value ? Date.parse($('ev-end').value) : null;
   if (!name) { toast('Give the event a name.'); return; }
   if (!Number.isFinite(startAt)) { toast('Pick when it starts.'); return; }
   if (endAt !== null && !(endAt > startAt)) { toast('It has to end after it starts.'); return; }
-  const fields = { name, description: $('ev-desc').value.trim().slice(0, 1000), startAt, endAt, place: $('ev-place').value.replace(/\s+/g, ' ').trim().slice(0, 100), channelId: $('ev-channel').value || null };
+  const fields = { name, description: applyMessageFilter($('ev-desc').value.trim().slice(0, 1000)), startAt, endAt, place: applyMessageFilter($('ev-place').value.replace(/\s+/g, ' ').trim().slice(0, 100)), channelId: $('ev-channel').value || null };
   const coll = db.collection('servers').doc(currentServerId).collection('events');
   $('ev-save').disabled = true;
   try {
@@ -12089,7 +12325,7 @@ async function threadSettingsSave(change, said, after) {
 $('thread-menu-btn').onclick = openThreadSettings;
 $('thread-menu-btn').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openThreadSettings(); } });
 $('ts-rename').onclick = () => {
-  const name = $('ts-name').value.replace(/\s+/g, ' ').trim().slice(0, 80);
+  const name = applyMessageFilter($('ts-name').value.replace(/\s+/g, ' ').trim().slice(0, 80));
   if (!name) { toast('Give the thread a name.'); return; }
   threadSettingsSave({ name }, 'Thread renamed.', () => { $('chat-header-title').textContent = name; if (currentThreadData) currentThreadData.name = name; });
 };
@@ -13992,7 +14228,18 @@ function snapshotCurrentTarget() {
   return { view, dmId, gdmId, sid, cid, chObj, tid, tData, coll, collPath: coll ? coll.path : null };
 }
 
+// Text other people read: the same filter as the composer, here so every way in (scheduled messages, polls, commands) is covered.
+function filterOutgoing(payload) {
+  if (typeof payload.text === 'string') payload.text = applyMessageFilter(payload.text);
+  const p = payload.poll;
+  if (p) {
+    if (typeof p.question === 'string') p.question = applyMessageFilter(p.question);
+    if (Array.isArray(p.answers)) p.answers.forEach(a => { if (a && typeof a.text === 'string') a.text = applyMessageFilter(a.text); });
+  }
+  return payload;
+}
 async function sendToCurrentConversation(payload, targetOverride = null) {
+  filterOutgoing(payload);
   const tgt = targetOverride || snapshotCurrentTarget();
   const { view, dmId, gdmId, sid, cid, chObj, tid, tData } = tgt;
   if (isSiteMuted()) throw new Error(siteMuteText());
@@ -14428,11 +14675,20 @@ function formatPingCooldown(ms) {
 
 async function sendMessage() {
   const input = $('composer-input');
-  if ((currentView === 'dm' || currentView === 'groupdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
-  if (currentView === 'channel' && typeof window.isJailedClient === 'function' && window.isJailedClient()) {
-    if (typeof window.jailGuardNav === 'function') window.jailGuardNav('chat in Servers');
+  // #128: "/shop" in jail opens the jail's Commissary instead, in any chat, before anything else (it never uses up a
+  // jail message)
+  if (typeof window.hackJailShopCommand === 'function' && window.hackJailShopCommand(input.value)) {
+    input.value = '';
+    autoResize(input);
+    updateComposerCharCount();
+    clearMyTypingDoc();
+    closeMentionPopup();
+    closeSlashPopup();
     return;
   }
+  if ((currentView === 'dm' || currentView === 'groupdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
+  // (jail: no Servers, unless they have the Chatterbox Pass)
+  if (currentView === 'channel' && typeof window.jailGuardNav === 'function' && !window.jailGuardNav('chat in Servers')) return;
   const sendChannel = currentView === 'channel' ? currentChannelObj() : null;
   if (sendChannel && currentServerData && !hasChannelPerm(sendChannel, currentServerData, myUid, 'sendMessages')) {
     toast('You do not have permission to send messages in this channel.');
@@ -19719,9 +19975,11 @@ function setMusicVolume(v) {
   if (musicAudio) musicAudio.volume = v;
 }
 function musicStop() {
+  try { if (myUid) localStorage.removeItem('frixion_music_resume_' + myUid); } catch (e) {}
   if (musicGestureFn) { ['pointerdown', 'keydown', 'touchstart'].forEach(t => window.removeEventListener(t, musicGestureFn, true)); musicGestureFn = null; }
   if (musicAudio) { try { musicAudio.pause(); musicAudio.removeAttribute('src'); musicAudio.load(); } catch (e) {} }
   musicAudio = null; musicTrack = null; musicEnv = null; musicStartedAt = 0; musicPaused = false; musicScrubDragging = false; musicPendingSeek = null;
+  if (musicBlobUrl) { try { URL.revokeObjectURL(musicBlobUrl); } catch (e) {} musicBlobUrl = ''; }
   activityRefresh();
   cancelAnimationFrame(musicShakeRaf); musicShakeRaf = 0;
   resetScreenShake();
@@ -19739,6 +19997,7 @@ function musicPauseToggle() {
   } else {
     musicPaused = true;
     musicAudio.pause();
+    musicResumeSave(false);
     resetScreenShake();
   }
   activityRefresh();
@@ -19746,10 +20005,45 @@ function musicPauseToggle() {
 }
 function musicSeekRatio(pct) {
   if (!musicAudio || !Number.isFinite(musicAudio.duration) || !(musicAudio.duration > 0)) return;
-  const target = Math.max(0, Math.min(musicAudio.duration, (Number(pct) / 100) * musicAudio.duration));
+  musicSeekTo(Math.max(0, Math.min(musicAudio.duration, (Number(pct) / 100) * musicAudio.duration)));
+}
+// Jumps to a time. If the server can't do range requests (no seeking inside a file that isn't downloaded yet) the
+// browser throws the jump away and restarts the song (#142). Then the whole file is fetched once and played from memory,
+// which can always seek.
+let musicBlobUrl = '';
+function musicSeekTo(target) {
+  const a = musicAudio;
+  if (!a) return;
   musicPendingSeek = target;
-  musicAudio.currentTime = target;
+  a.currentTime = target;
   syncMusicPlayerUI();
+  if (a._fromBlob || target < 3) return;
+  const check = () => {
+    if (musicAudio !== a || a._fromBlob) return;
+    const missed = Math.abs((Number(a.currentTime) || 0) - target) > 3 && Math.abs((Number(a.currentTime) || 0) - target) < a.duration - 3;
+    if (missed) musicSeekFromBlob(a, target);
+  };
+  a.addEventListener('seeked', () => setTimeout(check, 150), { once: true });
+  setTimeout(check, 1500);
+}
+function musicSeekFromBlob(a, target) {
+  if (a._blobBusy) return;
+  a._blobBusy = true;
+  fetch(a.src).then(r => r.ok ? r.blob() : Promise.reject()).then(blob => {
+    if (musicAudio !== a) return;
+    const wasPaused = a.paused || musicPaused;
+    if (musicBlobUrl) { try { URL.revokeObjectURL(musicBlobUrl); } catch (e) {} }
+    musicBlobUrl = URL.createObjectURL(blob);
+    a._fromBlob = true;
+    a.addEventListener('loadedmetadata', () => {
+      if (musicAudio !== a) return;
+      a.currentTime = Math.min(target, a.duration - 0.05);
+      a.playbackRate = musicSpeed();
+      if (!wasPaused) a.play().catch(() => {});
+      syncMusicPlayerUI();
+    }, { once: true });
+    a.src = musicBlobUrl;
+  }).catch(() => { a._blobBusy = false; });
 }
 // Music shortcuts (#133): on the Shop's Music tab, Space pauses or unpauses, Ctrl+Right / Ctrl+Left jump 15 seconds,
 // Alt+Up / Alt+Down change the volume and Alt+X / Alt+Z the speed. They can be changed on the Music tab or in
@@ -19802,7 +20096,7 @@ function musicKeyAct(id) {
   if (id === 'fwd' || id === 'back') {
     if (!a || !Number.isFinite(a.duration) || !(a.duration > 0)) return;
     const t = Math.max(0, Math.min(a.duration - 0.05, (Number(a.currentTime) || 0) + (id === 'fwd' ? 15 : -15)));
-    musicPendingSeek = t; a.currentTime = t; syncMusicPlayerUI();
+    musicSeekTo(t);
     return;
   }
   if (id === 'volup' || id === 'voldown') {
@@ -19868,7 +20162,35 @@ function musicKeyCapture(id, btn) {
   window.addEventListener('keydown', onKey, true);
   document.addEventListener('mousedown', onAway, true);
 }
-function musicSync(id) {
+// Music continuation (#149): while a song plays (not paused) its place is saved on this device, so coming back to Frixion
+// starts it again from there. Paused music stays paused: pausing and stopping clear it. A browser may refuse sound
+// before the first click, and then musicSync's own gesture handler starts it on the first click or key.
+const musicResumeKey = () => 'frixion_music_resume_' + myUid;
+function musicResumeSave(playing) {
+  if (!myUid || !musicAudio || !musicTrack) return;
+  try {
+    if (!playing) localStorage.removeItem(musicResumeKey());
+    else localStorage.setItem(musicResumeKey(), JSON.stringify({ id: musicTrack.id, t: Math.floor((Number(musicAudio.currentTime) || 0) * 10) / 10 }));
+  } catch (e) {}
+}
+let musicResumeLast = 0;
+function musicResumeTick() {
+  const now = Date.now();
+  if (now - musicResumeLast < 2000 || !musicAudio || musicPaused || musicAudio.paused) return;
+  musicResumeLast = now;
+  musicResumeSave(true);
+}
+window.addEventListener('pagehide', () => { if (musicAudio && !musicPaused && !musicAudio.paused) musicResumeSave(true); });
+function musicResumeTry(tries) {
+  if (OVERLAY_WINDOW || musicAudio || !myUid) return;
+  let st = null; try { st = JSON.parse(localStorage.getItem(musicResumeKey()) || 'null'); } catch (e) {}
+  if (!st || typeof st.id !== 'string') return;
+  const uid = myUid;
+  if (allMusicTracks().some(t => t.id === st.id)) { musicSync(st.id, Math.max(0, Number(st.t) || 0)); return; }
+  // (a staff-added song arrives a moment after sign-in)
+  if (tries < 8) setTimeout(() => { if (myUid === uid) musicResumeTry(tries + 1); }, 1000);
+}
+function musicSync(id, startAt) {
   if (cutsceneActive) return;
   if (!id) { if (musicAudio) musicStop(); return; }
   if (musicTrack && musicTrack.id === id && musicAudio) {
@@ -19888,13 +20210,14 @@ function musicSync(id) {
   const a = new Audio(track.src);
   a.loop = true; a.preload = 'auto'; a.volume = musicVolume(); a.playbackRate = musicSpeed();
   const onEvent = () => { if (musicAudio === a) syncMusicPlayerUI(); };
-  a.addEventListener('timeupdate', onEvent);
+  a.addEventListener('timeupdate', () => { onEvent(); if (musicAudio === a) musicResumeTick(); });
   a.addEventListener('seeked', () => { if (musicAudio === a) { musicPendingSeek = null; syncMusicPlayerUI(); } });
   a.addEventListener('loadedmetadata', () => {
     if (musicAudio !== a) return;
     a.playbackRate = musicSpeed();
+    if (startAt > 1 && startAt < a.duration - 1) musicSeekTo(startAt);
     syncMusicPlayerUI();
-  });
+  }, { once: true });
   a.addEventListener('play', () => {
     if (musicAudio !== a) return;
     a.playbackRate = musicSpeed();
@@ -19902,6 +20225,7 @@ function musicSync(id) {
   });
   a.addEventListener('pause', onEvent);
   musicAudio = a;
+  musicResumeSave(true);
   const b64 = MUSIC_SHAKE_ENVELOPES[track.id];
   try { musicEnv = track.shake && b64 ? Uint8Array.from(atob(b64), c => c.charCodeAt(0)) : null; } catch (e) { musicEnv = null; }
   a.play().catch(() => {
@@ -20118,7 +20442,7 @@ function shopItemPreviewHTML(key, item) {
   // the name sits on top of it (with a dark scrim behind the text for
   // legibility) instead of living in a separate line below — this is
   // also why themes skip the usual .sic-name block in shopItemCardHTML.
-  const CORNER_THEME_ANIMS = ['blackhole', 'supernova', 'eclipse', 'nebula', 'crimsonrift'];
+  const CORNER_THEME_ANIMS = ['blackhole', 'supernova', 'eclipse', 'nebula', 'crimsonrift', 'water', 'tornado'];
   if (key === 'themes') return `<div class="sic-theme-preview${CORNER_THEME_ANIMS.includes(item.anim) ? ' sic-theme-' + item.anim : ''}" style="background:linear-gradient(135deg, ${item.bg[0]} 0%, ${item.bg[1]} 55%, ${item.bg[2]} 100%);">
     <div class="sic-theme-overlay">
       <span class="sic-theme-name"${shopTitleFontAttr(item)}>${esc(item.name)}</span>
@@ -20143,7 +20467,7 @@ function wireFreeThemeButtons(wrap) {
       const key = btn.closest('[data-free-theme]').dataset.freeTheme;
       if (!THEMES.some(t => t.key === key)) return;
       try {
-        await db.collection('users').doc(myUid).update({ theme: key, equippedTheme: null }); toast('Theme changed.'); refreshOpenShopPanes();
+        await db.collection('users').doc(myUid).update({ theme: key, equippedTheme: null }); toast(whiteThemeForced() ? 'Theme changed. It shows once the white theme wears off.' : 'Theme changed.'); refreshOpenShopPanes();
         eggCount('themehop', 5, 60000); if (key === 'light') eggFind('lightmode');   // (easter eggs)
       } catch (e) { toast('Could not change the theme.', 'error'); }
     };
@@ -20164,9 +20488,10 @@ function shopItemCardHTML(key, item, showKind) {
   const def = SHOP_CATEGORY_DEFS[key];
   const owned = (myProfile[def.ownedField] || []).includes(item.id);
   let controls = '';
+  const onWay = !owned && window.FxShopPlus && typeof FxShopPlus.cardButtonHTML === 'function' ? FxShopPlus.cardButtonHTML(key, item.id) : '';   // (#128)
   if (key === 'music') {
     if (!owned) {
-      controls = `<button class="sic-btn" data-action="buy"${shopPriceTip(item)}>${orbIconSVG(13)}<span>${fmtOrbs(shopPriceOf(item))}</span></button>`;
+      controls = onWay || `<button class="sic-btn" data-action="buy"${shopPriceTip(item)}>${orbIconSVG(13)}<span>${fmtOrbs(shopPriceOf(item))}</span></button>`;
     } else {
       const isCur = !!(musicTrack && musicTrack.id === item.id && musicAudio);
       const isPlaying = isCur && !musicPaused && !musicAudio.paused;
@@ -20178,7 +20503,7 @@ function shopItemCardHTML(key, item, showKind) {
     const action = equipped ? 'unequip' : owned ? 'equip' : 'buy';
     const label = equipped ? 'Unequip' : owned ? 'Equip' : `${orbIconSVG(13)}<span>${fmtOrbs(shopPriceOf(item))}</span>`;
     const priceTip = action === 'buy' ? shopPriceTip(item) : '';
-    const actionBtn = `<button class="sic-btn${equipped ? ' is-equipped' : owned ? ' is-owned' : ''}" data-action="${action}"${priceTip}>${label}</button>`;
+    const actionBtn = action === 'buy' && onWay ? onWay : `<button class="sic-btn${equipped ? ' is-equipped' : owned ? ' is-owned' : ''}" data-action="${action}"${priceTip}>${label}</button>`;
     controls = key === 'pings'
       ? `<div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-ping="${esc(item.id)}" aria-label="Test ${esc(item.name)}">Test</button>${actionBtn}</div>`
       : actionBtn;
@@ -20188,14 +20513,29 @@ function shopItemCardHTML(key, item, showKind) {
     <div class="sic-preview">${shopItemPreviewHTML(key, item)}</div>
     ${showKind && SHOP_KIND_LABELS[key] ? `<div class="sic-kind">${esc(SHOP_KIND_LABELS[key])}</div>` : ''}
     ${(key === 'themes' || key === 'music' || key === 'pings') ? '' : `<div class="sic-name"${key === 'fonts' ? '' : shopTitleFontAttr(item)}>${esc(item.name)}${item.animated && key !== 'profile_effects' ? '<span class="sic-animated-tag">Animated</span>' : ''}</div>`}
-    ${item.desc ? `<div class="sic-desc">${esc(item.desc)}</div>` : ''}
+    ${item.desc ? `<div class="sic-desc">${esc(item.desc)}</div><button type="button" class="sic-more" data-more="1">More</button>` : ''}
     ${controls}
     ${owned && itemCutscenes(item).length ? `<div class="sic-replay" role="group" aria-label="Replay cutscenes">${itemCutscenes(item).map((c, n) => `<button type="button" class="sic-replay-seg" data-seg="${n}">Replay ${esc(c.label)}</button>`).join('')}</div>` : ''}
   </div>`;
 }
 
+// The whole description of a Shop item (#152). The card clamps it to a few lines; "More" shows only when it's cut off.
+function openShopDesc(key, id) {
+  const def = SHOP_CATEGORY_DEFS[key], item = def && def.catalog.find(i => i.id === id);
+  if (!item || !item.desc) return;
+  $('shop-desc-title').textContent = item.name || '';
+  $('shop-desc-text').textContent = item.desc;
+  openModal('shop-desc-modal');
+}
+function showShopMoreButtons(wrap) {
+  wrap.querySelectorAll('.sic-more').forEach(b => {
+    const d = b.previousElementSibling;
+    b.classList.toggle('on', !!d && (d.scrollHeight > d.clientHeight + 1 || d.textContent.length > 110));
+  });
+}
 function wireShopCardButtons(wrap) {
   wireFxPreviews(wrap);   // (v4.65)
+  showShopMoreButtons(wrap);
   wrap.querySelectorAll('[data-test-ping]').forEach(b => {
     b.onclick = (e) => {
       e.stopPropagation();
@@ -20216,6 +20556,7 @@ function wireShopCardButtons(wrap) {
     const id = card.dataset.item;
     card.querySelectorAll('.sic-replay-seg').forEach(b => { b.onclick = () => replayCutscene(key, id, +b.dataset.seg); });
     card.querySelectorAll('.sic-fav').forEach(b => { b.onclick = (e) => { e.stopPropagation(); toggleFavorite(key, id); }; });
+    card.querySelectorAll('.sic-more').forEach(b => { b.onclick = (e) => { e.stopPropagation(); openShopDesc(key, id); }; });
     card.querySelectorAll('[data-action]').forEach(btn => {
       btn.onclick = () => {
         const act = btn.dataset.action;
@@ -20247,16 +20588,35 @@ function myBuffs() {
   const given = buffNum(b.given), got = buffNum(b.got), giving = buffTier(BUFF_GIVING, given), respect = buffTier(BUFF_RESPECT, got);
   return { given, got, gifts: buffNum(b.gifts), gotGifts: buffNum(b.gotGifts), giving, respect, discount: giving * 2, respectPct: respect * 10 };
 }
-// What a Shop item costs you after the Blessing of Giving (whole Orbs, the same math as the server).
+// What a Shop item costs you after the Blessing of Giving and then the Factory's discount (#128, shop-plus.js): whole
+// Orbs, the same math as the server.
 function shopPriceOf(item) {
   const p = Number(item && item.price) || 0, pct = myBuffs().discount;
-  return pct > 0 && p > 0 ? p - Math.floor(p * pct / 100) : p;
+  const g = pct > 0 && p > 0 ? p - Math.floor(p * pct / 100) : p;
+  return window.FxShopPlus && typeof FxShopPlus.applyFactory === 'function' ? FxShopPlus.applyFactory(g) : g;
 }
 function shopPriceTip(item) {
   const full = Number(item && item.price) || 0, now = shopPriceOf(item);
-  if (now < full) return ` title="${esc(full.toLocaleString())} Orbs, ${myBuffs().discount}% off from the Blessing of Giving"`;
+  if (now < full) {
+    const giving = myBuffs().discount, factory = window.FxShopPlus && typeof FxShopPlus.factoryPct === 'function' ? Math.round(FxShopPlus.factoryPct() * 1000) / 10 : 0;
+    const why = [giving > 0 ? `${giving}% off from the Blessing of Giving` : '', factory > 0 ? `${factory}% off from the Factory` : ''].filter(Boolean).join(', ');
+    return ` title="${esc(full.toLocaleString())} Orbs${why ? ', ' + esc(why) : ''}"`;
+  }
   return full >= 1e6 ? ` title="${esc(full.toLocaleString())} Orbs"` : '';
 }
+// #128: Shop buys can come by delivery. The server's answer then has deliveries, and nothing is owned until it gets
+// there: no "Purchased" toast or cutscene yet. shop-plus.js lists it in the Delivery tab and says when it arrives.
+function shopDeliveryAnswer(r, label) {
+  if (!r || !Array.isArray(r.deliveries) || !r.deliveries.length) return false;
+  if (r.orbs != null) myProfile.orbs = r.orbs;
+  if (window.FxShopPlus && typeof FxShopPlus.afterBuy === 'function') FxShopPlus.afterBuy(r);
+  else toast(`${label} is on its way.`);
+  if (r.fee > 0) { toast(`Card tax: ${fmtOrbs(r.fee)} Orbs.`); if (typeof eggFindOnce === 'function') eggFindOnce('taxseason'); }
+  refreshOpenShopPanes();
+  return true;
+}
+// Shop items on their way to you ('cat:id'): they get an "On its way" button instead of a price, and Buy All skips them.
+const shopPendingKeys = () => (window.FxShopPlus && typeof FxShopPlus.pendingKeys === 'function' ? FxShopPlus.pendingKeys() : new Set());
 const favList = () => (myProfile && Array.isArray(myProfile.favorites) ? myProfile.favorites.filter(x => typeof x === 'string') : []);
 const isFav = (cat, id) => favList().includes(`${cat}:${id}`);
 // Profile p's favorites as { cat, id, item, owned }, leaving out anything that isn't in the Shop any more.
@@ -20343,7 +20703,7 @@ async function giftWishItem(username, cat, id) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   const who = displayNameOf(profileCache[username] || { username }), price = shopPriceOf(item);
   confirmAction({
-    title: `Buy ${item.name} for ${who}?`, body: `It's ${price.toLocaleString()} Orbs, and it goes straight to them.`, confirmLabel: 'Buy It', danger: false,
+    title: `Buy ${item.name} for ${who}?`, body: `It's ${price.toLocaleString()} Orbs, and it's sent to them.`, confirmLabel: 'Buy It', danger: false,
     onConfirm: async () => {
       if (shopBuying) return;
       shopBuying = true;
@@ -20352,6 +20712,8 @@ async function giftWishItem(username, cat, id) {
         const r = typeof bankWithPayment === 'function'
           ? await bankWithPayment(`Buy ${item.name} for ${who}`, price, pay => orbsCall('giftshop', { to: username, cat, id, ...pay }))
           : await orbsCall('giftshop', { to: username, cat, id });
+        // (#128: by delivery, it's theirs, and the buff yours, once it gets there; the server does both then)
+        if (shopDeliveryAnswer({ ...r, to: username }, item.name)) { eggFindOnce('wishgranted'); return; }
         if (r && r.orbs != null) myProfile.orbs = r.orbs;
         const p = profileCache[username];
         if (p) p[def.ownedField] = [...new Set([...(p[def.ownedField] || []), id])];
@@ -20421,7 +20783,12 @@ function renderBuffs() {
 // Featured is split into one section per kind of item. Pings & Music come first, so new tracks and pings sit at the top.
 const SHOP_FEATURED_ORDER = ['pings', 'music', 'fonts', 'themes', 'banners', 'decorations', 'masks', 'nameplates', 'profile_effects', 'profile_frames'];
 // Sets of items shown together at the top of Featured, whatever kind each one is (items say which with collection)
-const SHOP_COLLECTIONS = [{ id: 'space', label: 'New: black hole and space' }];
+// (bundle: the Bundles tab's bundle with the whole set, linked from the row while it's for sale)
+const SHOP_COLLECTIONS = [
+  { id: 'water', label: 'New: the water set', bundle: 'water' },
+  { id: 'tornado', label: 'New: the tornado set', bundle: 'tornado' },
+  { id: 'space', label: 'Black hole and space', bundle: 'blackhole' },
+];
 const SHOP_PAGE_SIZE = 48;
 let shopActiveTab = 'featured';
 let shopSectionMode = 'classic'; // 'classic' = Original Shop (handcrafted / pre-Rush), 'rush' = Great Shop Rush (gsr_*)
@@ -20438,14 +20805,262 @@ function shopGridClass(key) {
   return 'shop-grid' + ((key === 'music' || key === 'pings') ? ' music-shop-grid' : (key === 'themes' || key === 'banners') ? ' theme-shop-grid' : '');
 }
 function shopFilterOf(key) {
-  if (!shopFilters[key]) shopFilters[key] = { sec: 'all', owned: 'all', sort: 'default' };
+  if (!shopFilters[key]) shopFilters[key] = { sec: 'all', owned: 'all', sort: 'default', cats: [] };
   return shopFilters[key];
 }
-function shopItemMatchesQuery(item, q) {
+// cats = { key, table } (a tab's name and its shopCatTable) lets the search box find categories too.
+function shopItemMatchesQuery(item, q, cats) {
   if (!q) return true;
   return (item.name && item.name.toLowerCase().includes(q))
     || (item.section && item.section.toLowerCase().includes(q))
-    || (item.desc && item.desc.toLowerCase().includes(q));
+    || (item.desc && item.desc.toLowerCase().includes(q))
+    || !!(cats && shopCatIdsOf(cats.key, item).some(id => (cats.table.get(id) || { name: '' }).name.toLowerCase().includes(q)));
+}
+// ---------- Shop categories (#150) ----------
+// Every Shop item has at least one category, and a Shop tab can be filtered by several at once (the chips under the
+// tab's filters). The ones everyone starts with come from how items are already grouped: a decoration, mask or theme's
+// section, a Great Shop Rush item's theme, the groups below for fonts and badges, otherwise Animated or Still. The Owner
+// and Co-Owners can add, rename, recolor and delete categories (Edit categories) and pick an item's categories in its
+// editor. What they changed is one document, config/shopCategories:
+//   { list: [{ id, tab, name, color }], gone: ['tab:id'], assign: { 'tab:itemId': [id, ...] } }
+// list = added categories and renamed or recolored ones, gone = deleted ones, assign = items set by hand (the rest use
+// their built-in category). A category belongs to one tab. An item with none left is in "Other".
+const SHOP_CAT_BY_ID = {
+  fonts: shopSectionMap({
+    Friendly: ['nunito', 'poppins', 'comicneue', 'fredoka'],
+    'Retro & Code': ['spacegrotesk', 'jetbrainsmono', 'specialelite', 'vt323', 'pressstart', 'orbitron'],
+    Handwritten: ['caveat', 'permanentmarker', 'lobster'],
+    Dramatic: ['cinzel', 'bangers', 'creepster', 'zalgo', 'wingdings'],
+  }),
+  badges: shopSectionMap({
+    Symbols: ['star', 'heart', 'clover', 'crown', 'diamond'],
+    Space: ['orbit', 'moon', 'blackhole'],
+    Wild: ['flame', 'bolt', 'ghost', 'skull', 'cat'],
+  }),
+};
+const SHOP_CAT_MAX = 200;   // added and renamed categories in the whole document
+let shopCatCfg = { list: [], gone: new Set(), assign: {} };
+let lastShopCatSig = null;
+const shopCatSlug = n => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'x';
+const shopCatGone = (key, id) => shopCatCfg.gone.has(key + ':' + id);
+// The built-in category names of an item.
+function shopCatDerive(key, item) {
+  const out = [];
+  if (SHOP_SECTIONED.includes(key)) out.push(shopSectionOf(key, item));
+  else {
+    const s = (SHOP_CAT_BY_ID[key] || {})[item.id] || cleanSectionName(item.section);
+    out.push(s || (key === 'music' ? 'Songs' : key === 'pings' ? 'Sounds' : key === 'fonts' ? 'Fonts' : key === 'badges' ? 'Badges' : item.animated ? 'Animated' : 'Still'));
+  }
+  if (item.collection === 'space') out.push('Space');
+  return out;
+}
+function shopCatDerivedIds(key, item) {
+  const ids = shopCatDerive(key, item).map(shopCatSlug).filter(id => !shopCatGone(key, id));
+  return ids.length ? [...new Set(ids)] : ['other'];
+}
+// The category ids an item is in: set by hand, else the built-in ones, else Other.
+function shopCatIdsOf(key, item) {
+  const a = shopCatCfg.assign[key + ':' + item.id];
+  const ids = Array.isArray(a) ? a.filter(id => !shopCatGone(key, id)) : [];
+  return ids.length ? ids : shopCatDerivedIds(key, item);
+}
+// Every category of a tab: id -> { id, name, color }, from the catalog plus what staff added or renamed.
+function shopCatTable(key) {
+  const def = SHOP_CATEGORY_DEFS[key], t = new Map();
+  (def ? def.catalog : []).forEach(item => {
+    shopCatDerive(key, item).forEach(n => { const id = shopCatSlug(n); if (!shopCatGone(key, id) && !t.has(id)) t.set(id, { id, name: n, color: '' }); });
+  });
+  shopCatCfg.list.forEach(e => {
+    if (e.tab !== key || shopCatGone(key, e.id)) return;
+    t.set(e.id, { id: e.id, name: e.name, color: e.color || '' });
+  });
+  const order = (SHOP_SECTION_ORDER[key] || []).map(shopCatSlug);
+  const rank = c => { const i = order.indexOf(c.id); return i < 0 ? 999 : i; };
+  const sorted = [...t.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  const out = new Map(sorted.map(c => [c.id, c]));
+  out.set('other', { id: 'other', name: 'Other', color: '' });
+  return out;
+}
+function shopCatCounts(key, items) {
+  const n = new Map();
+  items.forEach(i => shopCatIdsOf(key, i).forEach(id => n.set(id, (n.get(id) || 0) + 1)));
+  return n;
+}
+const shopCatMatch = (key, item, sel) => !sel.length || shopCatIdsOf(key, item).some(id => sel.includes(id));
+function shopCatChipHTML(c, on, count) {
+  return `<button type="button" class="shop-cat-chip${on ? ' on' : ''}" data-cat="${esc(c.id)}" aria-pressed="${on ? 'true' : 'false'}"${c.color ? ` style="--cc:${esc(cssColor(c.color, '#5865f2'))}"` : ''}>${c.color ? '<i class="shop-cat-dot"></i>' : ''}${esc(c.name)}${count != null ? `<span>${count.toLocaleString()}</span>` : ''}</button>`;
+}
+// The chip bar at the top of a tab: items = what the tab shows in this part of the Shop (so counts match).
+function shopCatBarHTML(key, items) {
+  const f = shopFilterOf(key), table = shopCatTable(key), counts = shopCatCounts(key, items);
+  const cats = [...table.values()].filter(c => counts.get(c.id));
+  f.cats = f.cats.filter(id => cats.some(c => c.id === id));   // a category that is empty here (or was deleted) can't stay picked
+  if (cats.length < 2 && !isOwner) return '';
+  return `<div class="shop-cat-bar" data-shop-cats="${key}"><span class="shop-cat-label">Categories</span>`
+    + cats.map(c => shopCatChipHTML(c, f.cats.includes(c.id), counts.get(c.id))).join('')
+    + (f.cats.length ? '<button type="button" class="shop-cat-clear" data-cat-clear="1">Clear</button>' : '')
+    + (isOwner ? '<button type="button" class="shop-cat-edit" data-cat-edit="1">Edit categories</button>' : '') + '</div>';
+}
+function wireShopCatBar(wrap, key, rerender) {
+  const bar = wrap.querySelector('.shop-cat-bar[data-shop-cats]');
+  if (!bar) return;
+  const f = shopFilterOf(key);
+  bar.querySelectorAll('[data-cat]').forEach(b => {
+    b.onclick = () => {
+      const id = b.dataset.cat;
+      f.cats = f.cats.includes(id) ? f.cats.filter(x => x !== id) : [...f.cats, id];
+      shopLimits[key] = SHOP_PAGE_SIZE;
+      rerender();
+    };
+  });
+  const clr = bar.querySelector('[data-cat-clear]');
+  if (clr) clr.onclick = () => { f.cats = []; shopLimits[key] = SHOP_PAGE_SIZE; rerender(); };
+  const ed = bar.querySelector('[data-cat-edit]');
+  if (ed) ed.onclick = () => openShopCatsManager(key);
+}
+function subscribeShopCategories() {
+  catalogUnsubs.push(db.collection('config').doc('shopCategories').onSnapshot(doc => {
+    const d = (doc.exists && doc.data()) || {};
+    const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+    const list = (Array.isArray(d.list) ? d.list : []).filter(e => e && typeof e === 'object' && SHOP_CATEGORY_DEFS[e.tab] && /^[a-z0-9-]{1,30}$/.test(str(e.id, 31)) && cleanSectionName(e.name))
+      .slice(0, SHOP_CAT_MAX).map(e => ({ id: e.id, tab: e.tab, name: cleanSectionName(e.name), color: /^#[0-9a-f]{6}$/i.test(str(e.color, 7)) ? e.color : '' }));
+    const gone = new Set((Array.isArray(d.gone) ? d.gone : []).filter(x => typeof x === 'string' && x.length < 80));
+    const assign = {};
+    Object.entries(d.assign && typeof d.assign === 'object' ? d.assign : {}).forEach(([k, v]) => {
+      if (Array.isArray(v)) { const ids = v.filter(x => typeof x === 'string' && /^[a-z0-9-]{1,30}$/.test(x)).slice(0, 12); if (ids.length) assign[k] = ids; }
+    });
+    shopCatCfg = { list, gone, assign };
+    const sig = JSON.stringify([list, [...gone], assign]);
+    const changed = sig !== lastShopCatSig && !(lastShopCatSig === null && !list.length && !gone.size && !Object.keys(assign).length);
+    lastShopCatSig = sig;
+    if (!changed) return;
+    refreshOpenShopPanes();
+    if (!$('shop-cats-modal').classList.contains('hidden')) renderShopCatsManager();
+  }, err => console.warn('shopCategories listener failed.', err)));
+}
+// Writes the whole document (Owner and Co-Owners only; the database checks the rank too).
+async function saveShopCatCfg(next) {
+  if (!isOwner) { toast('Owner and Co-Owners only.', 'error'); return false; }
+  if (next.list.length > SHOP_CAT_MAX) { toast('That is too many categories.', 'error'); return false; }
+  try {
+    await db.collection('config').doc('shopCategories').set({ list: next.list, gone: [...next.gone], assign: next.assign });
+    return true;
+  } catch (e) { toast(e.message || 'Could not save the categories.', 'error'); return false; }
+}
+const shopCatClone = () => ({ list: shopCatCfg.list.map(e => ({ ...e })), gone: new Set(shopCatCfg.gone), assign: Object.fromEntries(Object.entries(shopCatCfg.assign).map(([k, v]) => [k, [...v]])) });
+// Add (or bring back) a category on a tab. Returns its id, or null with a message.
+function shopCatAdd(next, key, rawName) {
+  const name = cleanSectionName(rawName), id = shopCatSlug(name);
+  if (!name) return null;
+  if (id === 'other') { toast('"Other" is already there for items with no category.', 'error'); return null; }
+  if (shopCatTable(key).has(id) && !next.gone.has(key + ':' + id)) { toast(`There is already a category called "${name}".`, 'error'); return null; }
+  next.gone.delete(key + ':' + id);
+  next.list = next.list.filter(e => !(e.tab === key && e.id === id));
+  next.list.push({ id, tab: key, name, color: '' });
+  return id;
+}
+let shopCatsTab = null;
+function openShopCatsManager(key) {
+  if (!isOwner || !SHOP_CATEGORY_DEFS[key]) return;
+  shopCatsTab = key;
+  renderShopCatsManager();
+  openModal('shop-cats-modal');
+}
+function renderShopCatsManager() {
+  const key = shopCatsTab, def = SHOP_CATEGORY_DEFS[key], box = $('shop-cats-body');
+  if (!def || !box) return;
+  $('shop-cats-title').textContent = `${def.label} categories`;
+  const table = shopCatTable(key), counts = shopCatCounts(key, def.catalog.filter(i => !i.disabled));
+  const rows = [...table.values()].filter(c => c.id !== 'other').map(c => `<div class="shop-cm-row" data-id="${esc(c.id)}">
+      <input type="color" class="shop-cm-color" value="${esc(/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#5865f2')}" aria-label="Color of ${esc(c.name)}" title="Color">
+      <input type="text" class="shop-cm-name" maxlength="30" value="${esc(c.name)}" aria-label="Name">
+      <span class="shop-cm-n">${(counts.get(c.id) || 0).toLocaleString()}</span>
+      <button type="button" class="btn-danger slim shop-cm-del">Delete</button></div>`).join('');
+  box.innerHTML = `<div class="shop-cm-note">Items can be in more than one category. An item with none left goes in Other. Pick an item's categories in its editor.</div>`
+    + (rows || '<div class="shop-cm-note">No categories yet.</div>')
+    + `<div class="shop-cm-add"><input type="text" id="shop-cm-new" maxlength="30" placeholder="New category name" autocomplete="off"><button type="button" class="btn-accent-inline" id="shop-cm-add-btn">Add</button></div>`;
+  const doAdd = async () => {
+    const inp = $('shop-cm-new'), next = shopCatClone();
+    if (!shopCatAdd(next, key, inp.value)) return;
+    if (await saveShopCatCfg(next)) inp.value = '';
+  };
+  $('shop-cm-add-btn').onclick = doAdd;
+  $('shop-cm-new').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } };
+  const editEntry = (id, patch) => {
+    const next = shopCatClone(), cur = shopCatTable(key).get(id);
+    if (!cur) return null;
+    next.list = next.list.filter(e => !(e.tab === key && e.id === id));
+    next.list.push({ id, tab: key, name: cur.name, color: cur.color, ...patch });
+    return next;
+  };
+  box.querySelectorAll('.shop-cm-row').forEach(row => {
+    const id = row.dataset.id, nameIn = row.querySelector('.shop-cm-name');
+    nameIn.onchange = async () => {
+      const name = cleanSectionName(nameIn.value), cur = shopCatTable(key).get(id);
+      if (!name || !cur) { nameIn.value = cur ? cur.name : ''; return; }
+      if (name === cur.name) return;
+      const clash = shopCatSlug(name) !== id && shopCatTable(key).has(shopCatSlug(name));
+      if (clash || shopCatSlug(name) === 'other') { toast(`There is already a category called "${name}".`, 'error'); nameIn.value = cur.name; return; }
+      const next = editEntry(id, { name });
+      if (next && !(await saveShopCatCfg(next))) nameIn.value = cur.name;
+    };
+    row.querySelector('.shop-cm-color').onchange = async e => { const next = editEntry(id, { color: e.target.value }); if (next) await saveShopCatCfg(next); };
+    row.querySelector('.shop-cm-del').onclick = () => {
+      const cur = shopCatTable(key).get(id);
+      if (!cur) return;
+      confirmAction({
+        title: 'Delete category', body: `Delete "${cur.name}"? The items in it stay in the Shop. Ones with no other category go in Other.`, confirmLabel: 'Delete',
+        onConfirm: async () => {
+          const next = shopCatClone();
+          next.list = next.list.filter(e => !(e.tab === key && e.id === id));
+          next.gone.add(key + ':' + id);
+          Object.keys(next.assign).forEach(k => { if (k.startsWith(key + ':')) { next.assign[k] = next.assign[k].filter(x => x !== id); if (!next.assign[k].length) delete next.assign[k]; } });
+          await saveShopCatCfg(next);
+        },
+      });
+    };
+  });
+}
+// The Categories field in the item editor (Owner and Co-Owners): chips for the tab's categories, plus a box for a new one.
+let shopEditCatSel = new Set(), shopEditCatNew = new Map();
+function renderShopEditCats(type) {
+  const box = $('shop-edit-cats');
+  if (!box) return;
+  const table = shopCatTable(type);
+  const cats = [...table.values()].filter(c => c.id !== 'other').concat([...shopEditCatNew].filter(([id]) => !table.has(id)).map(([id, name]) => ({ id, name, color: '' })));
+  box.innerHTML = cats.map(c => shopCatChipHTML(c, shopEditCatSel.has(c.id))).join('') || '<span class="shop-cm-note">No categories yet. Add one below.</span>';
+  box.querySelectorAll('[data-cat]').forEach(b => {
+    b.onclick = () => { const id = b.dataset.cat; if (shopEditCatSel.has(id)) shopEditCatSel.delete(id); else shopEditCatSel.add(id); renderShopEditCats(type); };
+  });
+}
+function startShopEditCats(type, item) {
+  shopEditCatSel = new Set(shopCatIdsOf(type, item).filter(id => id !== 'other'));
+  shopEditCatNew = new Map();
+  $('shop-edit-newcat').value = '';
+  renderShopEditCats(type);
+  const add = () => {
+    const name = cleanSectionName($('shop-edit-newcat').value), id = shopCatSlug(name);
+    if (!name) return;
+    if (id === 'other') { toast('"Other" is for items with no category.', 'error'); return; }
+    const have = shopCatTable(type).get(id);
+    if (!have) shopEditCatNew.set(id, name);
+    shopEditCatSel.add(id);
+    $('shop-edit-newcat').value = '';
+    renderShopEditCats(type);
+  };
+  $('shop-edit-newcat-add').onclick = add;
+  $('shop-edit-newcat').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+}
+// Saves what was picked in the editor. An item with the same categories it started with stays unset, so it keeps following its section.
+async function saveShopEditCats(type, id, item) {
+  const next = shopCatClone(), key = type + ':' + id;
+  shopEditCatNew.forEach((name, cid) => { if (shopEditCatSel.has(cid)) shopCatAdd(next, type, name); });
+  const sel = [...shopEditCatSel].filter(cid => !next.gone.has(type + ':' + cid));
+  const def = shopCatDerivedIds(type, item);
+  if (!sel.length || (sel.length === def.length && sel.every(x => def.includes(x)))) delete next.assign[key];
+  else next.assign[key] = sel;
+  if (JSON.stringify([next.list, [...next.gone], next.assign]) === JSON.stringify([shopCatCfg.list, [...shopCatCfg.gone], shopCatCfg.assign])) return true;
+  return saveShopCatCfg(next);
 }
 function shopCatalogCounts(mode = 'all') {
   let total = 0;
@@ -20480,7 +21095,7 @@ function syncShopSectionBar() {
 function switchShopSection(mode) {
   shopSectionMode = mode === 'rush' ? 'rush' : 'classic';
   Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
-  Object.values(shopFilters).forEach(f => { if (f) f.sec = 'all'; });
+  Object.values(shopFilters).forEach(f => { if (f) { f.sec = 'all'; f.cats = []; } });
   syncShopSectionBar();
   if (shopActiveTab === 'featured') renderShopFeatured();
   else if (SHOP_CATEGORY_DEFS[shopActiveTab]) renderShopCategoryPane(shopActiveTab);
@@ -20493,12 +21108,12 @@ function wireShopSectionSwitches(wrap) {
 }
 function shopUnownedSummary() {
   let count = 0, total = 0;
-  const seenByField = {};
-  Object.values(SHOP_CATEGORY_DEFS).forEach(def => {
+  const seenByField = {}, pend = shopPendingKeys();   // (#128: what's on its way isn't bought again)
+  Object.entries(SHOP_CATEGORY_DEFS).forEach(([key, def]) => {
     const have = new Set((myProfile && myProfile[def.ownedField]) || []);
     const seen = seenByField[def.ownedField] || (seenByField[def.ownedField] = new Set());
     def.catalog.forEach(item => {
-      if (!item || item.disabled || have.has(item.id) || seen.has(item.id)) return;
+      if (!item || item.disabled || have.has(item.id) || seen.has(item.id) || pend.has(`${key}:${item.id}`)) return;
       seen.add(item.id);
       count++;
       total += shopPriceOf(item);
@@ -20513,7 +21128,7 @@ function updateBuyEntireShopBtn() {
   if (!count) {
     top.classList.add('is-done');
     top.disabled = true;
-    top.innerHTML = 'Entire Shop Owned';
+    top.innerHTML = shopPendingKeys().size ? 'The Rest Is On Its Way' : 'Entire Shop Owned';   // (#128)
   } else {
     top.classList.remove('is-done');
     top.disabled = false;
@@ -20525,7 +21140,7 @@ function promptBuyEntireShop() {
   if (!myProfile || shopBuying) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   const { count, total } = shopUnownedSummary();
-  if (!count) { toast('You already own the entire Shop!'); return; }
+  if (!count) { toast(shopPendingKeys().size ? 'Everything you don\'t own is already on its way.' : 'You already own the entire Shop!'); return; }
   const body = hasInfiniteOrbs(myProfile)
     ? `Buy all ${count.toLocaleString()} remaining items across EVERY category in the Shop? Nothing gets equipped.`
     : `Buy all ${count.toLocaleString()} remaining items across EVERY category in the Shop for ${fmtOrbs(total)} Orbs (${total.toLocaleString()} Orbs)? Nothing gets equipped.`;
@@ -20542,6 +21157,7 @@ async function buyEntireShop() {
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment('Buy Entire Shop', total, pay => orbsCall('buyshop', pay))
       : await orbsCall('buyshop', {});
+    if (shopDeliveryAnswer(r, 'The Entire Shop')) return;   // (#128)
     Object.entries(r.added || {}).forEach(([field, ids]) => {
       myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])];
     });
@@ -20626,7 +21242,8 @@ function renderShopFeatured() {
       const cards = keys.flatMap(key => (SHOP_CATEGORY_DEFS[key] ? SHOP_CATEGORY_DEFS[key].catalog : [])
         .filter(item => item.collection === col.id && !item.disabled && shopItemInSection(item, 'classic'))
         .map(item => shopItemCardHTML(key, item, true)));
-      if (cards.length) sections.push(`<div class="shop-section-label">${esc(col.label)}</div><div class="shop-grid shop-collection" data-collection="${esc(col.id)}">${cards.join('')}</div>`);
+      const setLink = col.bundle && bundleOnSale(col.bundle) ? '<button type="button" class="shop-sec-more-link" data-jump-tab="bundles">Get the set for less →</button>' : '';
+      if (cards.length) sections.push(`<div class="shop-section-label">${esc(col.label)}${setLink}</div><div class="shop-grid shop-collection" data-collection="${esc(col.id)}">${cards.join('')}</div>`);
     });
     keys.forEach(key => {
       const def = SHOP_CATEGORY_DEFS[key];
@@ -20672,6 +21289,9 @@ function renderShopCategoryPane(key) {
   const otherLabel = otherMode === 'rush' ? 'Shop Rush' : 'Original Shop';
   const allEnabled = def.catalog.filter(i => !i.disabled && shopItemInSection(i, shopSectionMode));
   const otherEnabled = def.catalog.filter(i => !i.disabled && shopItemInSection(i, otherMode));
+  const catBar = shopCatBarHTML(key, allEnabled);   // (also drops picked categories that are empty here, so run it before filtering)
+  const catQ = q ? { key, table: shopCatTable(key) } : null;
+  const rerender = () => renderShopCategoryPane(key);
 
   if (key === 'music') {
     if (shopSectionMode === 'rush') {
@@ -20679,7 +21299,7 @@ function renderShopCategoryPane(key) {
       wireShopSectionSwitches(wrap);
       return;
     }
-    const list = allEnabled.filter(i => shopItemMatchesQuery(i, q));
+    const list = allEnabled.filter(i => shopItemMatchesQuery(i, q, catQ) && shopCatMatch(key, i, f.cats));
     const maxSpd = maxMusicSpeed();
     const curSpd = musicSpeed();
     const dur = musicAudio && Number.isFinite(musicAudio.duration) ? musicAudio.duration : 0;
@@ -20709,9 +21329,10 @@ function renderShopCategoryPane(key) {
           <label class="mt-vol"><span>Volume</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(musicVolume() * 100)}" aria-label="Music volume"></label>
         </div>
       </div>
-      <details class="mt-keys"${musicKeysOpen ? ' open' : ''}><summary>Keyboard Shortcuts</summary><div class="qo-list" id="music-keys-shop"></div></details>` + (list.length
+      <details class="mt-keys"${musicKeysOpen ? ' open' : ''}><summary>Keyboard Shortcuts</summary><div class="qo-list" id="music-keys-shop"></div></details>` + catBar + (list.length
         ? `<div class="${gridCls}">${list.map(i => shopItemCardHTML(key, i)).join('')}</div>`
-        : `<div class="shop-empty-state"><b>${q ? 'No music found' : 'No music yet'}</b><span>${q ? 'Try a different search.' : 'New tracks will show up here.'}</span></div>`);
+        : `<div class="shop-empty-state"><b>${q || f.cats.length ? 'No music found' : 'No music yet'}</b><span>${q || f.cats.length ? 'Try a different search or category.' : 'New tracks will show up here.'}</span></div>`);
+    wireShopCatBar(wrap, key, rerender);
     wireShopCardButtons(wrap);
     wireBuyAll(wrap);
     const mkd = document.querySelector('#shop-pane-music .mt-keys');
@@ -20774,16 +21395,17 @@ function renderShopCategoryPane(key) {
       wireShopSectionSwitches(wrap);
       return;
     }
-    const list = allEnabled.filter(i => shopItemMatchesQuery(i, q));
+    const list = allEnabled.filter(i => shopItemMatchesQuery(i, q, catQ) && shopCatMatch(key, i, f.cats));
     const now = def.catalog.find(t => t.id === myProfile.equippedPing);
-    const showDefault = !q || 'default ping classic frixion'.includes(q);
+    const showDefault = (!q || 'default ping classic frixion'.includes(q)) && (!f.cats.length || f.cats.includes('sounds'));   // the free Default Ping counts as a sound
     wrap.innerHTML = `<div class="shop-section-label">Ping Sounds${buyAllBtn(key, list)}</div>
       <div class="music-toolbar">
         <div class="mt-now"><span class="mt-label">Current ping</span> ${now ? esc(now.name) : 'Default Ping'}</div>
         <div class="mt-note">Plays on DMs, group chats and @mentions.</div>
-      </div>` + ((showDefault || list.length)
+      </div>` + catBar + ((showDefault || list.length)
         ? `<div class="${gridCls}">${showDefault ? defaultPingCardHTML() : ''}${list.map(i => shopItemCardHTML(key, i)).join('')}</div>`
-        : `<div class="shop-empty-state"><b>No ping sounds found</b><span>Try a different search.</span></div>`);
+        : `<div class="shop-empty-state"><b>No ping sounds found</b><span>Try a different search or category.</span></div>`);
+    wireShopCatBar(wrap, key, rerender);
     wireShopCardButtons(wrap);
     wireBuyAll(wrap);
     return;
@@ -20802,7 +21424,7 @@ function renderShopCategoryPane(key) {
   if (f.sec !== 'all' && !secList.includes(f.sec)) f.sec = 'all';
 
   let list = allEnabled.filter(i => {
-    if (!shopItemMatchesQuery(i, q)) return false;
+    if (!shopItemMatchesQuery(i, q, catQ) || !shopCatMatch(key, i, f.cats)) return false;
     if (f.owned === 'owned' && !haveSet.has(i.id)) return false;
     if (f.owned === 'unowned' && haveSet.has(i.id)) return false;
     if (f.sec !== 'all') {
@@ -20820,7 +21442,6 @@ function renderShopCategoryPane(key) {
   const showToolbar = allEnabled.length > 24;
   const toolbarHTML = showToolbar ? `<div class="shop-filter-bar" data-shop-toolbar="${key}">
     <span class="shop-filter-count">${list.length.toLocaleString()} ${list.length === 1 ? 'item' : 'items'}${list.length > shown.length ? ` · showing ${shown.length.toLocaleString()}` : ''}</span>
-    ${secList.length > 1 ? `<select class="shop-filter-select" data-sf="sec" aria-label="Collection"><option value="all">All collections (${secList.length})</option>${secList.map(s => `<option value="${esc(s)}"${f.sec === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>` : ''}
     <select class="shop-filter-select" data-sf="owned" aria-label="Ownership">
       <option value="all"${f.owned === 'all' ? ' selected' : ''}>All items</option>
       <option value="unowned"${f.owned === 'unowned' ? ' selected' : ''}>Not owned</option>
@@ -20838,20 +21459,20 @@ function renderShopCategoryPane(key) {
     ? `<div class="shop-load-more-wrap"><button type="button" class="shop-load-more-btn" data-shop-more="${key}">Load ${Math.min(SHOP_PAGE_SIZE, list.length - shown.length)} more</button><div class="shop-load-more-sub">Showing ${shown.length.toLocaleString()} of ${list.length.toLocaleString()} ${esc(def.label.toLowerCase())}</div></div>`
     : '';
 
-  let html = toolbarHTML;
+  let html = toolbarHTML + catBar;
   if (key === 'fonts') html += '<div class="shop-note">A font changes the lettering everywhere in Frixion, just for you. Equip one to try it, or Unequip to go back.</div>';
   if (key === 'badges') {
     html += '<div class="shop-note">Equip or unequip any Shop badge you own to show or hide it on your profile. Hover any badge on a profile to read it.</div>';
   }
-  const hasFree = key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all'
+  const hasFree = key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length
     && THEMES.some(t => !q || t.name.toLowerCase().includes(q));
-  if (key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all') {
+  if (key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length) {
     const free = THEMES.filter(t => !q || t.name.toLowerCase().includes(q));
     if (free.length) html += `<div class="shop-section-label">Free</div><div class="${gridCls}">${free.map(freeThemeCardHTML).join('')}</div>`;
   }
 
   if (!shown.length && !hasFree) {
-    html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Nothing found' : `Nothing in ${sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will show up here.' : 'New items will show up here.'}</span></div>`;
+    html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Nothing found' : `Nothing in ${sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will show up here.' : 'New items will show up here.'}</span></div>`;
   } else if (!shown.length) {
     // Only Free themes matched search; no extra empty state needed
   } else if (SHOP_SECTIONED.includes(key) && f.sort === 'default') {
@@ -20870,7 +21491,7 @@ function renderShopCategoryPane(key) {
   }
   html += moreHTML;
 
-  const otherMatches = q ? otherEnabled.filter(i => shopItemMatchesQuery(i, q)).length : 0;
+  const otherMatches = q ? otherEnabled.filter(i => shopItemMatchesQuery(i, q, catQ)).length : 0;
   if (otherMatches > 0) {
     html += `<div class="shop-cross-hint"><span>${shown.length || hasFree ? `Also found ${otherMatches.toLocaleString()} in ${otherLabel}.` : `No matches in ${sectionLabel}, but ${otherMatches.toLocaleString()} matched in ${otherLabel}.`}</span><button type="button" class="shop-rush-switch-btn" data-switch-section="${otherMode}">View in ${otherLabel} (${otherMatches.toLocaleString()})</button></div>`;
   }
@@ -20885,6 +21506,7 @@ function renderShopCategoryPane(key) {
   });
   const more = wrap.querySelector('[data-shop-more]');
   if (more) more.onclick = () => { shopLimits[key] = (shopLimits[key] || SHOP_PAGE_SIZE) + SHOP_PAGE_SIZE; renderShopCategoryPane(key); };
+  wireShopCatBar(wrap, key, rerender);
   wireShopSectionSwitches(wrap);
   wireShopCardButtons(wrap);
   wireFreeThemeButtons(wrap);
@@ -20892,11 +21514,11 @@ function renderShopCategoryPane(key) {
 }
 // Buy All (v4.64; capped to 60 per batch in v4.78 for the 4,000+ Shop Rush): buys up to 60 unowned items in one server commit.
 function buyAllBtn(key, items) {
-  const def = SHOP_CATEGORY_DEFS[key], have = myProfile[def.ownedField] || [];
-  const left = items.filter(i => !i.disabled && !have.includes(i.id));
+  const def = SHOP_CATEGORY_DEFS[key], have = myProfile[def.ownedField] || [], pend = shopPendingKeys();
+  const left = items.filter(i => !i.disabled && !have.includes(i.id) && !pend.has(`${key}:${i.id}`));   // (#128: not what's on its way)
   if (left.length < 2) return '';
   const batch = left.slice(0, 60);
-  const total = batch.reduce((s, i) => s + (Number(i.price) || 0), 0);
+  const total = batch.reduce((s, i) => s + shopPriceOf(i), 0);
   const txt = left.length > 60 ? `Buy next ${batch.length}` : `Buy all ${batch.length}`;
   return `<button type="button" class="shop-buyall" data-buyall="${key}" data-ids="${esc(batch.map(i => i.id).join(','))}" title="Buy these items in one go">${txt} ${orbIconSVG(12)}${fmtOrbs(total)}</button>`;
 }
@@ -20905,7 +21527,7 @@ function wireBuyAll(wrap) {
     b.onclick = () => {
       if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
       const key = b.dataset.buyall, def = SHOP_CATEGORY_DEFS[key], ids = b.dataset.ids.split(',').filter(Boolean);
-      const total = ids.reduce((s, id) => s + (Number((def.catalog.find(i => i.id === id) || {}).price) || 0), 0);
+      const total = ids.reduce((s, id) => s + shopPriceOf(def.catalog.find(i => i.id === id) || {}), 0);
       confirmAction({ title: 'Buy All', body: `Buy all ${ids.length} for ${fmtOrbs(total)} Orbs? Nothing gets equipped.`, confirmLabel: 'Buy All', danger: false, onConfirm: () => buyAllShopItems(key, ids) });
     };
   });
@@ -20918,10 +21540,11 @@ async function buyAllShopItems(key, ids) {
   shopBuying = true;
   try {
     await flushEarn();
-    const total = ids.reduce((s, id) => s + (Number((def.catalog.find(i => i.id === id) || {}).price) || 0), 0);
+    const total = ids.reduce((s, id) => s + shopPriceOf(def.catalog.find(i => i.id === id) || {}), 0);
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment(`Buy All ${def.label}`, total, pay => orbsCall('buyall', { cat: key, ids, ...pay }))
       : await orbsCall('buyall', { cat: key, ids });
+    if (shopDeliveryAnswer(r, `${(r.bought || ids).length} items`)) return;   // (#128)
     myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
     if (r.orbs != null) myProfile.orbs = r.orbs;
     toast(`Bought ${r.bought.length} for ${fmtOrbs(r.total)} Orbs` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : '') + '.');
@@ -20937,13 +21560,16 @@ function refreshOpenShopPanes(changedCat) {
   $('shop-orb-amt').textContent = orbsLabel(myProfile);
   syncShopSectionBar();
   updateBuyEntireShopBtn();
-  if (changedCat && shopActiveTab !== 'featured' && shopActiveTab !== 'favorites') {
+  // (Featured, Favorites and Bundles hold every kind of item, so any change can show there)
+  if (changedCat && shopActiveTab !== 'featured' && shopActiveTab !== 'favorites' && shopActiveTab !== 'bundles') {
     const matches = Array.isArray(changedCat) ? changedCat.includes(shopActiveTab) : shopActiveTab === changedCat;
     if (!matches) return;
   }
   if (shopActiveTab === 'featured') renderShopFeatured();
   else if (shopActiveTab === 'favorites') renderShopFavorites();
+  else if (shopActiveTab === 'bundles') renderShopBundles();
   else if (SHOP_CATEGORY_DEFS[shopActiveTab]) renderShopCategoryPane(shopActiveTab);
+  else if ((shopActiveTab === 'delivery' || shopActiveTab === 'holiday') && window.FxShopPlus) FxShopPlus.refresh();   // (#128)
 }
 
 let shopBuying = false;
@@ -20954,6 +21580,7 @@ async function buyShopItem(key, id) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   if (item.disabled) { toast('That item is not available right now.', 'error'); return; }
   if ((myProfile[def.ownedField] || []).includes(id)) { toast('You already own this.'); return; }
+  if (window.FxShopPlus && FxShopPlus.isPending(key, id)) { toast("That's already on its way."); return; }   // (#128)
   shopBuying = true;
   try {
     await flushEarn();   // Orbs a game just paid count too
@@ -20963,6 +21590,7 @@ async function buyShopItem(key, id) {
     const r = typeof bankWithPayment === 'function'
       ? await bankWithPayment(`Buy ${item.name}`, shopPriceOf(item), pay => orbsCall('buy', { cat: key, id, ...pay }))
       : await orbsCall('buy', { cat: key, id });
+    if (shopDeliveryAnswer(r, item.name)) return;   // (#128: by delivery; its cutscene can be replayed once it's here)
     if (showCut) cutsceneActive = true;
     // The server adds it to owned*, and this page only hears about it when the profile next comes in, so the Shop
     // would still show the price (v4.64 fix): note ownership here straight away without auto-equipping it.
@@ -21027,7 +21655,7 @@ async function equipShopItem(key, id, unequipFlag = false) {
       syncPingSoundFromProfile(myProfile);
     }
     if (key === 'fonts' && myProfile) { myProfile.equippedFont = nextVal; applyShopFont(nextVal); }
-    toast(nextVal ? 'Equipped.' : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
+    toast(nextVal ? (key === 'themes' && whiteThemeForced() ? 'Equipped. It shows once the white theme wears off.' : 'Equipped.') : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
     refreshOpenShopPanes();
     if (nextVal) shopEquipEggs(key, nextVal);   // (easter eggs)
   } catch (e) { toast('Could not update.', 'error'); }
@@ -21088,7 +21716,15 @@ function switchShopTab(tabKey, tabEl) {
   syncShopSectionBar();
   if (tabKey === 'featured') renderShopFeatured();
   else if (tabKey === 'favorites') renderShopFavorites();
+  else if (tabKey === 'bundles') renderShopBundles();
   else if (SHOP_CATEGORY_DEFS[tabKey]) renderShopCategoryPane(tabKey);
+  // #128: the Delivery tab and Holiday Items and Events (shop-plus.js and shop-holiday.js draw them)
+  else if (tabKey === 'delivery' || tabKey === 'holiday') {
+    const pane = $('shop-pane-' + tabKey);
+    if (!window.FxShopPlus) pane.innerHTML = '<div class="shop-empty-state"><b>Still loading</b><span>Give it a second and try again.</span></div>';
+    else if (tabKey === 'delivery') FxShopPlus.renderDelivery(pane);
+    else FxShopPlus.renderHoliday(pane);
+  }
 }
 document.querySelectorAll('#shop-section-bar [data-shop-section]').forEach(btn => {
   btn.onclick = () => switchShopSection(btn.dataset.shopSection);
@@ -21105,7 +21741,9 @@ $('shop-search').addEventListener('input', () => {
   shopLimits[shopActiveTab] = SHOP_PAGE_SIZE;
   if (shopActiveTab === 'featured') renderShopFeatured();
   else if (shopActiveTab === 'favorites') renderShopFavorites();
+  else if (shopActiveTab === 'bundles') renderShopBundles();
   else if (SHOP_CATEGORY_DEFS[shopActiveTab]) renderShopCategoryPane(shopActiveTab);
+  else if (shopActiveTab === 'holiday' && window.FxShopPlus) FxShopPlus.renderHoliday($('shop-pane-holiday'));   // (the Winter Shop; it only asks the server again after 20s)
 });
 
 // Settings' Themes moved into the Shop (v4.62): Dark, Light, Sync, Ash and Onyx are the Free section of its Themes tab.
@@ -21117,6 +21755,288 @@ function openShopThemes() {
   syncShopSectionBar();
   const tab = document.querySelector('.shop-tab[data-shop-tab="themes"]');
   if (tab) switchShopTab('themes', tab);
+}
+
+// ---------- Shop Bundles (#151) ----------
+// A few Shop items sold together for a bit less than they cost one by one ("Mini Bundle" for 2 or 3 items, "Bundle" for
+// 4 or more), in the Shop's Bundles tab. If you have some of the items, you pay the bundle's price for the rest only.
+// The built-in bundles are below; staff make more (and change these) in the Admin Panel's Shop > Bundles, which saves
+// them in config/shopBundles. The server sells them (buyBundle in functions/api/admin) with the same rules and math,
+// from functions/_lib/frixion-bundles.js: change the two copies together (supabase/tests/t-bundles.mjs checks them).
+// ---- shared with functions/_lib/frixion-bundles.js: start ----
+const BUNDLE_PCT_MIN = 5, BUNDLE_PCT_MAX = 15;      // a discount bundle is 5 to 15% off
+const BUNDLE_MAX_ITEMS = 24, BUNDLE_MAX_PRICE = 1e12;
+const BUNDLE_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const BUNDLE_ITEM_ID = /^(?!__)[A-Za-z0-9_-]{1,100}$/;
+// The kinds of Shop item a bundle can hold, and the owned list each one goes in (masks are decorations too)
+const BUNDLE_OWNED = {
+  decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates', profile_effects: 'ownedProfileEffects',
+  profile_frames: 'ownedProfileFrames', badges: 'ownedBadges', themes: 'ownedThemes', banners: 'ownedBanners', music: 'ownedMusic',
+  pings: 'ownedPings', fonts: 'ownedFonts',
+};
+// Items are 'kind:id', like favorites. pct: % off the items' total; or price: a set number of Orbs instead.
+const BUILTIN_BUNDLES = [
+  { id: 'blackhole', name: 'Black Hole Bundle', pct: 10,
+    desc: 'Everything in the black hole set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole'] },
+  { id: 'water', name: 'Water Bundle', pct: 10,
+    desc: 'Everything in the water set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:water', 'decorations:water-bubbles', 'nameplates:water', 'profile_effects:fx-water', 'profile_frames:riptide', 'badges:water'] },
+  { id: 'tornado', name: 'Tornado Bundle', pct: 10,
+    desc: 'Everything in the tornado set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:tornado', 'decorations:tiny-tornado', 'nameplates:tornado', 'profile_effects:fx-tornado', 'profile_frames:cyclone', 'badges:tornado'] },
+];
+const bundleHas = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
+// 'kind:id' as [kind, id], or null when it isn't a Shop item
+function bundleItemKey(k) {
+  if (typeof k !== 'string') return null;
+  const i = k.indexOf(':'), cat = k.slice(0, i), id = k.slice(i + 1);
+  return i > 0 && bundleHas(BUNDLE_OWNED, cat) && BUNDLE_ITEM_ID.test(id) ? [cat, id] : null;
+}
+const bundleText = (s, most) => (typeof s === 'string' ? s.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, most) : '');
+// A bundle as staff saved it (or a built-in one), checked and tidied, or null when it can't be sold: it needs a name, 2 to
+// 24 different items, and a whole-number discount of 5 to 15% or a whole-number price (a price wins when both are there).
+function cleanBundle(id, raw) {
+  if (!BUNDLE_ID.test(String(id)) || !raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const name = bundleText(raw.name, 60), seen = new Set(), items = [];
+  for (const k of Array.isArray(raw.items) ? raw.items : []) {
+    const p = bundleItemKey(k), slot = p && BUNDLE_OWNED[p[0]] + ':' + p[1];
+    if (!p || seen.has(slot)) continue;
+    seen.add(slot); items.push(p[0] + ':' + p[1]);
+  }
+  const price = Number.isSafeInteger(raw.price) && raw.price >= 0 && raw.price <= BUNDLE_MAX_PRICE ? raw.price : null;
+  const pct = price == null && Number.isInteger(raw.pct) && raw.pct >= BUNDLE_PCT_MIN && raw.pct <= BUNDLE_PCT_MAX ? raw.pct : null;
+  if (!name || items.length < 2 || items.length > BUNDLE_MAX_ITEMS || (price == null && pct == null)) return null;
+  return { id: String(id), name, desc: bundleText(raw.desc, 200), items, pct, price, disabled: raw.disabled === true };
+}
+// One bundle by id: staff's version when they saved a good one, else the built-in one (null when there's neither)
+function findBundle(id, staff) {
+  const s = staff && typeof staff === 'object' ? staff : {}, built = BUILTIN_BUNDLES.find(b => b.id === id);
+  const b = (bundleHas(s, id) && cleanBundle(id, s[id])) || (built && cleanBundle(id, built));
+  return b ? { ...b, builtin: !!built } : null;
+}
+// Every bundle: the built-in ones first, then staff-made ones, newest first (hidden ones too: the Shop leaves those out)
+function allBundles(staff) {
+  const s = staff && typeof staff === 'object' ? staff : {}, at = id => Number(s[id] && s[id].createdAt) || 0;
+  const mine = Object.keys(s).filter(id => !BUILTIN_BUNDLES.some(b => b.id === id)).sort((a, b) => at(b) - at(a));
+  return [...BUILTIN_BUNDLES.map(b => b.id), ...mine].map(id => findBundle(id, s)).filter(Boolean);
+}
+// "Mini Bundle" for 2 or 3 items, "Bundle" for 4 or more
+const bundleKind = b => (b.items.length < 4 ? 'Mini Bundle' : 'Bundle');
+// What a bundle costs. priceFor(kind, id) is an item's own price (null: it isn't for sale, and so neither is the bundle);
+// owns(kind, id) says whether the buyer has it already. Items they own are left out and the discount comes off the rest;
+// a set price shrinks by the share of the full price they already own. shopPct (the Blessing of Giving) comes off last,
+// as on any Shop buy. Returns { full, rest, price, buy: the 'kind:id' still to get, owned } or null.
+function bundleQuote(b, priceFor, owns, shopPct) {
+  let full = 0, rest = 0;
+  const buy = [];
+  for (const k of b.items) {
+    const [cat, id] = bundleItemKey(k), p = priceFor(cat, id);
+    if (!(Number.isSafeInteger(p) && p >= 0)) return null;
+    full += p;
+    if (!owns(cat, id)) { rest += p; buy.push(k); }
+  }
+  let price = b.price != null
+    ? (full > 0 ? Math.round(b.price * rest / full) : Math.round(b.price * buy.length / b.items.length))
+    : rest - Math.floor(rest * b.pct / 100);
+  const off = Number(shopPct) || 0;
+  if (off > 0 && price > 0) price -= Math.floor(price * off / 100);
+  return { full, rest, price, buy, owned: b.items.length - buy.length };
+}
+// The % a bundle saves against its items' total, to the nearest whole number (below 0: it costs more), or null when its
+// items are all free
+function bundleSavePct(b, full) {
+  if (b.price == null) return b.pct;
+  return full > 0 ? Math.round((1 - b.price / full) * 100) : null;
+}
+// ---- shared with functions/_lib/frixion-bundles.js: end ----
+let staffBundles = {};   // config/shopBundles: { [id]: bundle }
+let lastStaffBundlesSig = null;
+function subscribeShopBundles() {
+  catalogUnsubs.push(db.collection('config').doc('shopBundles').onSnapshot(doc => {
+    staffBundles = (doc.exists && doc.data()) || {};
+    const sig = JSON.stringify(staffBundles);
+    const shouldRefresh = !(lastStaffBundlesSig === null && sig === '{}') && sig !== lastStaffBundlesSig;
+    lastStaffBundlesSig = sig;
+    if (shouldRefresh) refreshOpenShopPanes('bundles');
+    if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminBundleList();
+  }, err => console.warn('shopBundles listener failed.', err)));
+}
+// Finds Shop items by kind and id (null when it isn't for sale), making each kind's lookup once: the lists are long
+function shopItemFinder() {
+  const maps = {};
+  return (cat, id) => {
+    const def = SHOP_CATEGORY_DEFS[cat];
+    if (!def) return null;
+    if (!maps[cat]) maps[cat] = new Map(def.catalog.map(i => [i.id, i]));
+    const item = maps[cat].get(id);
+    return item && !item.disabled ? item : null;
+  };
+}
+const bundleOwns = (cat, id) => !!(myProfile && SHOP_CATEGORY_DEFS[cat] && (myProfile[SHOP_CATEGORY_DEFS[cat].ownedField] || []).includes(id));
+const bundleOnSale = id => { const b = findBundle(id, staffBundles); return !!b && !b.disabled; };
+// What a bundle costs you (bundleQuote above), from the prices the Shop shows, after your Blessing of Giving and then
+// the Factory's discount (#128), as on the server. Items on their way to you count as had (q.coming), not owned.
+function bundleQuoteForMe(b, find) {
+  const priceFor = (cat, id) => { const it = find(cat, id), p = it ? Number(it.price) : NaN; return Number.isSafeInteger(p) && p >= 0 ? p : null; };
+  const pend = shopPendingKeys(), onWay = (cat, id) => !bundleOwns(cat, id) && pend.has(`${cat}:${id}`);
+  const q = bundleQuote(b, priceFor, (cat, id) => bundleOwns(cat, id) || onWay(cat, id), myBuffs().discount);
+  if (!q) return q;
+  q.coming = b.items.filter(k => onWay(...bundleItemKey(k))).length;
+  q.owned -= q.coming;
+  if (window.FxShopPlus && typeof FxShopPlus.applyFactory === 'function') q.price = FxShopPlus.applyFactory(q.price);
+  return q;
+}
+// What Wear all puts on: every badge, and the first of each other kind (a staff-made bundle could hold two themes).
+// Songs aren't worn, so they're left out.
+function bundleWearPlan(b) {
+  const plan = [], slots = new Set();
+  b.items.forEach(k => {
+    const [cat, id] = bundleItemKey(k), def = SHOP_CATEGORY_DEFS[cat];
+    if (!def || cat === 'music' || !bundleOwns(cat, id)) return;
+    if (cat !== 'badges') { if (slots.has(def.equipField)) return; slots.add(def.equipField); }
+    plan.push([cat, id]);
+  });
+  return plan;
+}
+const bundleWearing = (cat, id) => (cat === 'badges' ? equippedBadgesOf(myProfile).includes(id) : myProfile[SHOP_CATEGORY_DEFS[cat].equipField] === id);
+const BUNDLE_NOTE_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M9 18.2a2.8 2.8 0 1 1-2-2.7V5.4L19 3v12.2a2.8 2.8 0 1 1-2-2.7V7.6L9 9.4z"/></svg>';
+const BUNDLE_BELL_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M12 3a5.5 5.5 0 0 0-5.5 5.5v3.7L5 15.5h14l-1.5-3.3V8.5A5.5 5.5 0 0 0 12 3zm-2.3 14.2a2.3 2.3 0 0 0 4.6 0z"/></svg>';
+// A small picture of one item, for its tile on a bundle's card
+function bundleTileArt(cat, item) {
+  const me = myProfile, av = size => avatarHTML(size, me.avatarColor, initials(me.username), null, me.avatarUrl);
+  if (cat === 'themes') return `<span class="bnd-swatch" style="background:linear-gradient(135deg, ${esc(item.bg[0])} 0%, ${esc(item.bg[1])} 55%, ${esc(item.bg[2])} 100%)"></span>`;
+  if (cat === 'decorations') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, item.id);
+  if (cat === 'masks') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, null, undefined, item.id);
+  if (cat === 'badges') return badgeSvg(item.svg, item.color, 34);
+  if (cat === 'nameplates') {
+    const cls = 'sic-nameplate-preview bnd-plate' + (item.cssClass ? ' ' + item.cssClass : '') + ((item.animated && !item.cssClass) ? ' nameplate-shimmer' : '');
+    return `<span class="${cls}"${item.colors ? ` style="background:${esc(nameplateGradientCSS(item))}"` : ''}><span>${esc(displayNameOf(me))}</span></span>`;
+  }
+  if (cat === 'profile_effects' && item.fx) return `<span class="pfx-preview bnd-fx"><canvas data-fx="${esc(item.fx)}"></canvas></span>`;
+  if (cat === 'profile_effects') {
+    return `<span class="sic-effect-preview bnd-fx${item.cssClass ? ' ' + item.cssClass : ''}${item.style ? ' effect-style-' + item.style : ''}"${item.color ? ` style="--custom-particle-color:${esc(item.color)}"` : ''}>${PROFILE_EFFECT_PARTICLES_HTML}</span>`;
+  }
+  if (cat === 'profile_frames') {   // (the same looks as shopItemPreviewHTML's, smaller)
+    const grad = !item.cssClass ? frameGradientCSS(item) : '', solid = !grad && !item.cssClass && item.color ? item.color : '';
+    const glow = item.color || (Array.isArray(item.colors) && item.colors[0]) || '';
+    const cls = 'sic-frame-preview bnd-frame' + (item.cssClass ? ' ' + item.cssClass : '') + (grad ? ' frame-custom-gradient' + (item.gradAnim ? ' frame-grad-anim' : '') : '') + (item.glow ? ' frame-custom-glow' : '');
+    const style = grad ? `--ring-bg:${esc(grad)};${glow ? `--custom-frame-color:${esc(glow)};` : ''}` : solid ? `border:3px solid ${esc(solid)};--custom-frame-color:${esc(solid)};` : '';
+    return `<span class="${cls}" style="${style}">${av(26)}</span>`;
+  }
+  if (cat === 'banners') return `<span class="bnd-banner${item.animated ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))}"></span>`;
+  if (cat === 'fonts') { loadShopFonts([item.id]); return `<span class="bnd-font" style="font-family:${esc(shopFontStack(item))}">Aa</span>`; }
+  return `<span class="bnd-icon">${cat === 'pings' ? BUNDLE_BELL_SVG : BUNDLE_NOTE_SVG}</span>`;
+}
+function bundleTileHTML(cat, id, item) {
+  const kind = esc(SHOP_KIND_LABELS[cat] || '');
+  if (!item) return `<div class="bnd-tile is-gone"><span class="bnd-art"></span><span class="bnd-tile-name">Not for sale</span><span class="bnd-tile-kind">${kind}</span></div>`;
+  const owned = bundleOwns(cat, id);
+  return `<div class="bnd-tile${owned ? ' is-owned' : ''}" title="${esc(item.name)} (${kind})${owned ? ', you have it' : ''}">`
+    + `<span class="bnd-art">${bundleTileArt(cat, item)}</span>${owned ? `<span class="bnd-have" aria-label="You have it">${ICONS.check}</span>` : ''}`
+    + `<span class="bnd-tile-name"${cat === 'fonts' ? '' : shopTitleFontAttr(item)}>${esc(item.name)}</span><span class="bnd-tile-kind">${kind}</span></div>`;
+}
+// One bundle's card: its items, then what they'd cost one by one (in the red box, slashed), the bundle's price and how
+// much that saves. Owning some of it: the rest, at the same discount. Owning all of it: Wear all.
+function bundleCardHTML(b, find) {
+  const n = b.items.length, q = bundleQuoteForMe(b, find);
+  const tiles = b.items.map(k => { const [cat, id] = bundleItemKey(k); return bundleTileHTML(cat, id, find(cat, id)); }).join('');
+  let foot;
+  if (!q) foot = '<div class="bnd-off-sale">Not for sale right now</div>';
+  else if (!q.buy.length && q.coming) foot = '<button type="button" class="sic-btn is-owned sic-on-way" disabled>On its way</button>';   // (#128)
+  else if (!q.buy.length) {
+    const plan = bundleWearPlan(b), wearing = plan.length > 0 && plan.every(([cat, id]) => bundleWearing(cat, id));
+    foot = `<div class="bnd-owned"><span class="bnd-owned-tag">Owned</span><span class="bnd-owned-sub">You have all ${n}.</span></div>`
+      + (plan.length ? `<button type="button" class="sic-btn ${wearing ? 'is-equipped' : 'is-owned'}" data-bundle-act="wear"${wearing ? ' disabled' : ''}>${wearing ? 'Wearing all' : 'Wear all'}</button>` : '');
+  } else {
+    const sep = q.buy.reduce((s, k) => s + shopPriceOf(find(...bundleItemKey(k))), 0), save = bundleSavePct(b, q.full);
+    const off = save == null || save === 0 ? '' : `<span class="bnd-off${save < 0 ? ' is-more' : ''}" title="${save < 0 ? `${-save}% more than the items cost one by one` : `${save}% off`}">${save < 0 ? '+' + -save : '-' + save}%</span>`;
+    const blessing = myBuffs().discount;
+    foot = `<div class="bnd-price">
+        <span class="bnd-was" title="What ${q.owned ? 'the rest' : 'they'} cost one by one">${orbIconSVG(12)}${fmtOrbs(sep)}</span>
+        <span class="bnd-now"${blessing ? ` title="With ${blessing}% off from the Blessing of Giving"` : ''}>${orbIconSVG(15)}<b>${fmtOrbs(q.price)}</b>${off}</span>
+      </div>
+      ${q.owned || q.coming ? `<div class="bnd-have-note">${[q.owned ? `You own ${q.owned} of ${n}` : '', q.coming ? `${q.coming} ${q.coming === 1 ? 'is' : 'are'} on the way` : ''].filter(Boolean).join(' and ')}, so you only pay for the other ${q.buy.length}.</div>` : ''}
+      <button type="button" class="sic-btn" data-bundle-act="buy">${q.owned || q.coming ? 'Buy the rest' : 'Buy Bundle'}</button>`;
+  }
+  return `<div class="bundle-card" data-bundle="${esc(b.id)}">
+    <div class="bnd-head"><span class="bnd-kind">${bundleKind(b)} · ${n} items</span><div class="bnd-name">${esc(b.name)}</div>${b.desc ? `<div class="bnd-desc">${esc(b.desc)}</div>` : ''}</div>
+    <div class="bnd-tiles">${tiles}</div>
+    <div class="bnd-foot">${foot}</div>
+  </div>`;
+}
+// The Shop's Bundles tab (the search box looks through bundles' names and descriptions, and their items' names)
+function renderShopBundles() {
+  const wrap = $('shop-pane-bundles');
+  if (!wrap || !myProfile) return;
+  const q = ($('shop-search').value || '').trim().toLowerCase(), find = shopItemFinder();
+  const shown = allBundles(staffBundles).filter(b => !b.disabled);
+  const words = b => [b.name, b.desc, ...b.items.map(k => { const it = find(...bundleItemKey(k)); return it ? it.name : ''; })];
+  const hits = shown.filter(b => !q || words(b).some(s => String(s || '').toLowerCase().includes(q)));
+  if (!shown.length) { wrap.innerHTML = '<div class="shop-empty-state"><b>No bundles right now</b><span>Check back later.</span></div>'; return; }
+  if (!hits.length) { wrap.innerHTML = '<div class="shop-empty-state"><b>Nothing matches</b><span>Try clearing your search.</span></div>'; return; }
+  wrap.innerHTML = '<div class="shop-note">A whole set for less than its items cost one by one. Have some of it already? You only pay for the rest.</div>'
+    + `<div class="bundle-grid">${hits.map(b => bundleCardHTML(b, find)).join('')}</div>`;
+  wireFxPreviews(wrap);
+  wrap.querySelectorAll('.bundle-card').forEach(card => {
+    card.querySelectorAll('[data-bundle-act]').forEach(btn => {
+      btn.onclick = () => (btn.dataset.bundleAct === 'buy' ? buyShopBundle(card.dataset.bundle) : wearShopBundle(card.dataset.bundle));
+    });
+  });
+}
+function buyShopBundle(id) {
+  if (!myProfile || shopBuying) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
+  const b = findBundle(id, staffBundles), q = b && !b.disabled ? bundleQuoteForMe(b, shopItemFinder()) : null;
+  if (!q) { toast('That bundle isn\'t for sale right now.', 'error'); return; }
+  if (!q.buy.length) { toast(q.coming ? 'The rest of it is on its way.' : 'You already own everything in it.'); return; }
+  const n = b.items.length, have = q.owned + (q.coming || 0);
+  confirmAction({
+    title: `Buy ${b.name}?`,
+    body: (have ? `You have ${have} of its ${n} items${q.coming ? ' (counting what\'s on its way)' : ''}, so you get the other ${q.buy.length} for ${q.price.toLocaleString()} Orbs.` : `All ${n} items for ${q.price.toLocaleString()} Orbs.`) + ' Nothing gets equipped.',
+    confirmLabel: 'Buy It', danger: false,
+    onConfirm: async () => {
+      if (shopBuying) return;
+      shopBuying = true;
+      try {
+        await flushEarn();   // Orbs a game just paid count too
+        if (platformRank(myProfile) >= 2) await syncShopPrices();   // (new built-in items need their prices on the server first)
+        const r = typeof bankWithPayment === 'function'
+          ? await bankWithPayment(`Buy ${b.name}`, q.price, pay => orbsCall('buy', { bundle: b.id, ...pay }))
+          : await orbsCall('buy', { bundle: b.id });
+        if (shopDeliveryAnswer(r, b.name)) return;   // (#128: it comes by delivery, so nothing is owned yet)
+        // the server added them to owned*; this page notes it straight away too (like buyShopItem), equipping nothing
+        Object.entries((r && r.bought) || {}).forEach(([field, ids]) => { myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])]; });
+        if (r && r.orbs != null) myProfile.orbs = r.orbs;
+        toast(`Purchased ${b.name}!` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
+        if (r && r.fee > 0) eggFindOnce('taxseason');
+        if (r && r.bought && r.bought.ownedBadges) checkAllBadges();
+        refreshOpenShopPanes();
+      } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy that.', 'error'); }
+      finally { shopBuying = false; }
+    },
+  });
+}
+// Wear all: puts on everything in a bundle you own, in one save
+async function wearShopBundle(id) {
+  const b = findBundle(id, staffBundles), plan = b && myProfile ? bundleWearPlan(b) : [];
+  if (!plan.length) return;
+  const change = {};
+  plan.forEach(([cat, itemId]) => {
+    if (cat === 'badges') change.equippedBadges = [...new Set([...(change.equippedBadges || equippedBadgesOf(myProfile)), itemId])];
+    else change[SHOP_CATEGORY_DEFS[cat].equipField] = itemId;
+  });
+  // a bought theme goes with the Dark look underneath, as when one is equipped by itself (v4.62)
+  if (change.equippedTheme && ['light', 'sync'].includes(myProfile.theme)) change.theme = 'dark';
+  try {
+    await db.collection('users').doc(myUid).update(change);
+    Object.assign(myProfile, change);   // (so the eggs below see the whole outfit at once)
+    if ('equippedPing' in change) syncPingSoundFromProfile(myProfile);
+    if ('equippedFont' in change) applyShopFont(change.equippedFont);
+    toast(`Put on everything from ${b.name}.`);
+    refreshOpenShopPanes();
+    plan.forEach(([cat, itemId]) => { if (cat !== 'badges') shopEquipEggs(cat, itemId); });
+  } catch (e) { toast('Could not update.', 'error'); }
 }
 
 function renderQuests() { mountGameHubs(); loadEarnLeft(); }
@@ -23070,6 +23990,8 @@ async function openShopItemEditor(type, id) {
   const sectioned = SHOP_SECTIONED.includes(type);   // decorations, masks and themes sit in Shop sections (v4.62)
   $('shop-edit-section-wrap').classList.toggle('hidden', !sectioned);
   if (sectioned) { $('shop-edit-section').value = shopSectionOf(type, item); fillSectionList('shop-section-list', type); }
+  $('shop-edit-cats-wrap').classList.toggle('hidden', !isOwner);   // categories: Owner and Co-Owners (#150)
+  if (isOwner) startShopEditCats(type, item);
   const fields = custom ? SHOP_EDIT_EXTRA_FIELDS[type](item) : [];
   $('shop-edit-extra').innerHTML = fields.map((f, i) => {
     const val = getByPath(item, f.path);
@@ -23184,6 +24106,7 @@ $('shop-edit-save-btn').onclick = async () => {
   const priceFeaturedOnly = !!def.priceFeaturedOnly && !isCustom;
   const name = $('shop-edit-name').value.trim();
   const desc = $('shop-edit-desc').value.trim();
+  if (desc.length > SHOP_DESC_MAX) { toast(`The description can be ${SHOP_DESC_MAX.toLocaleString()} characters at most.`, 'error'); return; }
   const price = parseInt($('shop-edit-price').value, 10);
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
@@ -23259,6 +24182,10 @@ $('shop-edit-save-btn').onclick = async () => {
     } else {
       await db.collection('config').doc('shopOverrides').set({ [shopOverrideKey(type, id)]: update }, { merge: true });
     }
+    if (isOwner && SHOP_CATEGORY_DEFS[type]) {
+      const cur = SHOP_CATEGORY_DEFS[type].catalog.find(x => x.id === id) || {};
+      await saveShopEditCats(type, id, SHOP_SECTIONED.includes(type) ? { ...cur, section: update.section } : cur);
+    }
     closeModal('shop-edit-modal');
     toast(`Saved "${name}".`);
   } catch (e) { toast(e.message || 'Could not save changes.', 'error'); }
@@ -23329,6 +24256,208 @@ document.querySelectorAll('.shop-mgr-tab').forEach(tab => {
     if (section === 'pings') updatePingCardPreview();
     if (section === 'bankcards') initBankCardManager();
   };
+});
+
+// ---- Bundles in the Admin Panel (Shop > Bundles, #151) ----
+// Admins and up make, change, hide and delete bundles (config/shopBundles). A bundle is at least 2 items with either a
+// whole-number discount from 5 to 15% or a set price in Orbs (any whole number, even more than the items cost). The
+// built-in ones can be changed or hidden too, and reset to how they came. Staff-made ones follow the Shop's edit locks
+// (canEditShopItem: whoever made it, the same rank or higher).
+const bundleEdit = { id: null, items: [] };
+let bundleEditorReady = false;
+const BUNDLE_X_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const bundleEditSlot = k => { const p = bundleItemKey(k); return p ? BUNDLE_OWNED[p[0]] + ':' + p[1] : k; };
+// The items' total, at their Shop prices (no one's Blessing of Giving), and whether every one of them is for sale
+function bundleEditTotal() {
+  const find = shopItemFinder();
+  let total = 0, missing = 0;
+  bundleEdit.items.forEach(k => { const it = find(...bundleItemKey(k)); if (it) total += Number(it.price) || 0; else missing++; });
+  return { total, missing };
+}
+function updateBundleEstimates() {
+  const { total } = bundleEditTotal(), n = bundleEdit.items.length;
+  $('bundle-total').innerHTML = `${orbIconSVG(13)}<b>${total.toLocaleString()}</b><span>Orbs</span>`;
+  $('bundle-item-count').textContent = n ? `${n} item${n === 1 ? '' : 's'}${n >= 2 ? ': ' + bundleKind(bundleEdit) : ''}` : '';
+  const pctRaw = $('bundle-pct-input').value.trim(), priceRaw = $('bundle-price-input').value.trim();
+  const pct = Number(pctRaw), price = Number(priceRaw);
+  $('bundle-pct-est').textContent = pctRaw === '' ? ''
+    : Number.isInteger(pct) && pct >= BUNDLE_PCT_MIN && pct <= BUNDLE_PCT_MAX ? `New price: ${(total - Math.floor(total * pct / 100)).toLocaleString()} Orbs`
+    : `Use a whole number from ${BUNDLE_PCT_MIN} to ${BUNDLE_PCT_MAX}.`;
+  let est = '';
+  if (priceRaw !== '') {
+    if (!Number.isSafeInteger(price) || price < 0 || price > BUNDLE_MAX_PRICE) est = 'Use a whole number of Orbs.';
+    else if (total > 0) {
+      const d = Math.round((1 - price / total) * 100);
+      est = d > 0 ? `About ${d}% off` : d < 0 ? `About ${-d}% more than the items cost` : 'About the same as the items cost';
+    }
+  }
+  $('bundle-price-est').textContent = est;
+  $('bundle-price-est').classList.toggle('is-more', /more/.test(est));
+}
+function renderBundlePicked() {
+  const wrap = $('bundle-picked'), find = shopItemFinder();
+  wrap.innerHTML = bundleEdit.items.length ? bundleEdit.items.map((k, i) => {
+    const [cat, id] = bundleItemKey(k), item = find(cat, id);
+    return `<div class="admin-emoji-chip bundle-chip${item ? '' : ' is-gone'}" data-i="${i}"><span class="admin-chip-tag">${esc(SHOP_KIND_LABELS[cat] || cat)}</span>`
+      + `<span>${esc(item ? item.name : id)}</span><span class="admin-chip-tag">${item ? esc(fmtOrbs(Number(item.price) || 0)) : 'Not for sale'}</span>`
+      + `<button type="button" class="rm bundle-chip-rm" title="Take it out" aria-label="Take ${esc(item ? item.name : id)} out">${BUNDLE_X_SVG}</button></div>`;
+  }).join('') : '<div class="bundle-picked-empty">Nothing yet. Search below to add items.</div>';
+  wrap.querySelectorAll('.bundle-chip-rm').forEach(rm => {
+    rm.onclick = () => { bundleEdit.items.splice(+rm.closest('[data-i]').dataset.i, 1); renderBundlePicked(); renderBundleSearch(); };
+  });
+  updateBundleEstimates();
+}
+// Search results to add: the Original Shop's items first, then the Great Shop Rush's (up to 40)
+function renderBundleSearch() {
+  const box = $('bundle-item-results'), q = ($('bundle-item-search').value || '').trim().toLowerCase();
+  if (!q) { box.innerHTML = ''; return; }
+  const picked = new Set(bundleEdit.items.map(bundleEditSlot)), hits = [];
+  [false, true].forEach(rush => Object.entries(SHOP_CATEGORY_DEFS).forEach(([cat, def]) => {
+    if (hits.length >= 40) return;
+    def.catalog.forEach(item => {
+      if (hits.length >= 40 || !item || item.disabled || isShopRushItem(item) !== rush || !BUNDLE_ITEM_ID.test(String(item.id))) return;
+      if (picked.has(BUNDLE_OWNED[cat] + ':' + item.id)) return;
+      if (String(item.name || '').toLowerCase().includes(q) || String(item.id).toLowerCase().includes(q)) hits.push([cat, item]);
+    });
+  }));
+  box.innerHTML = hits.length ? hits.map(([cat, item]) => `<button type="button" class="bundle-result" data-key="${esc(cat + ':' + item.id)}">`
+    + `<span class="bundle-result-kind">${esc(SHOP_KIND_LABELS[cat] || cat)}</span><span class="bundle-result-name">${esc(item.name)}</span>`
+    + `<span class="bundle-result-price">${orbIconSVG(11)}${fmtOrbs(Number(item.price) || 0)}</span></button>`).join('')
+    : '<div class="bundle-results-empty">Nothing found.</div>';
+  box.querySelectorAll('[data-key]').forEach(btn => {
+    btn.onclick = () => {
+      if (bundleEdit.items.length >= BUNDLE_MAX_ITEMS) { toast(`A bundle can hold up to ${BUNDLE_MAX_ITEMS} items.`, 'error'); return; }
+      bundleEdit.items.push(btn.dataset.key);
+      renderBundlePicked(); renderBundleSearch();
+    };
+  });
+}
+function resetBundleEditor() {
+  bundleEdit.id = null; bundleEdit.items = [];
+  ['bundle-name-input', 'bundle-desc-input', 'bundle-price-input', 'bundle-item-search'].forEach(f => { $(f).value = ''; });
+  $('bundle-pct-input').value = '10';
+  $('bundle-shown-input').checked = true;
+  $('bundle-editor-title').textContent = 'Make a Bundle';
+  $('bundle-save-btn').textContent = 'Publish to Shop';
+  $('bundle-cancel-btn').classList.add('hidden');
+  $('bundle-delete-btn').classList.add('hidden');
+  renderBundlePicked(); renderBundleSearch();
+}
+async function openBundleEditor(id) {
+  if (!isAdmin && !isOwner) return;
+  const b = findBundle(id, staffBundles), raw = staffBundles[id], by = b && !b.builtin ? shopItemCreator(raw) : null;
+  if (!b) return;
+  if (by) {
+    const theirs = await getProfile(by);
+    if (!canEditShopItem(raw)) {
+      toast(platformRank(myProfile) === 2 && platformRank(theirs) === 3
+        ? `${shopCreatorName(by)} turned off Co-Owner editing for their shop items.`
+        : `${shopCreatorName(by)} made this, so only their rank or higher can change it.`, 'error');
+      return;
+    }
+  }
+  initBundleEditor();
+  bundleEdit.id = b.id; bundleEdit.items = b.items.slice();
+  $('bundle-name-input').value = b.name;
+  $('bundle-desc-input').value = b.desc || '';
+  $('bundle-pct-input').value = b.pct != null ? String(b.pct) : '';
+  $('bundle-price-input').value = b.price != null ? String(b.price) : '';
+  $('bundle-shown-input').checked = !b.disabled;
+  $('bundle-item-search').value = '';
+  $('bundle-editor-title').textContent = b.builtin ? `Change ${b.name} (built-in)` : `Change ${b.name}`;
+  $('bundle-save-btn').textContent = 'Save Changes';
+  $('bundle-cancel-btn').classList.remove('hidden');
+  const del = $('bundle-delete-btn');
+  del.textContent = b.builtin ? 'Reset to built-in' : 'Delete';
+  del.classList.toggle('hidden', b.builtin && !bundleHas(staffBundles, b.id));
+  renderBundlePicked(); renderBundleSearch();
+  $('bundle-editor-title').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+async function saveBundle() {
+  if (!isAdmin && !isOwner) return;
+  const name = $('bundle-name-input').value.trim(), desc = $('bundle-desc-input').value.trim();
+  const pctRaw = $('bundle-pct-input').value.trim(), priceRaw = $('bundle-price-input').value.trim();
+  if (!name) { toast('Give it a name.', 'error'); return; }
+  if (bundleEdit.items.length < 2) { toast('Pick at least 2 items.', 'error'); return; }
+  if (bundleEditTotal().missing) { toast('Take out the items that aren\'t for sale first.', 'error'); return; }
+  let pct = null, price = null;
+  if (priceRaw !== '') {
+    price = Number(priceRaw);
+    if (!Number.isSafeInteger(price) || price < 0 || price > BUNDLE_MAX_PRICE) { toast('The price has to be a whole number of Orbs.', 'error'); return; }
+  } else {
+    pct = Number(pctRaw);
+    if (pctRaw === '' || !Number.isInteger(pct) || pct < BUNDLE_PCT_MIN || pct > BUNDLE_PCT_MAX) { toast(`The discount has to be a whole number from ${BUNDLE_PCT_MIN} to ${BUNDLE_PCT_MAX}.`, 'error'); return; }
+  }
+  const builtin = BUILTIN_BUNDLES.some(x => x.id === bundleEdit.id), id = bundleEdit.id || ('b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  const prev = staffBundles[id] && typeof staffBundles[id] === 'object' ? staffBundles[id] : null;
+  // (pct and price are both written, one of them null, so a merge never leaves the old one behind)
+  const data = { name, desc, items: bundleEdit.items.slice(), pct, price, disabled: !$('bundle-shown-input').checked, updatedAt: Date.now(),
+    ...(builtin ? {} : { createdBy: (prev && prev.createdBy) || myUid, createdAt: (prev && prev.createdAt) || Date.now() }) };
+  if (!cleanBundle(id, data)) { toast('Check the name, the items and the price.', 'error'); return; }
+  const btn = $('bundle-save-btn');
+  btn.disabled = true;
+  try {
+    await db.collection('config').doc('shopBundles').set({ [id]: data }, { merge: true });
+    toast(bundleEdit.id ? 'Bundle saved.' : 'Bundle published to the Shop.');
+    resetBundleEditor();
+  } catch (e) { toast('Could not save it.', 'error'); }
+  finally { btn.disabled = false; }
+}
+function deleteBundle() {
+  const id = bundleEdit.id, b = id ? findBundle(id, staffBundles) : null;
+  if (!b) return;
+  const reset = b.builtin;
+  confirmAction({
+    title: reset ? `Reset ${b.name}?` : `Delete ${b.name}?`,
+    body: reset ? 'It goes back to how it came, with its own items, price and name.' : 'It comes out of the Shop. Anyone who bought it keeps the items.',
+    confirmLabel: reset ? 'Reset' : 'Delete',
+    onConfirm: async () => {
+      try {
+        await db.collection('config').doc('shopBundles').set({ [id]: FieldValue.delete() }, { merge: true });
+        toast(reset ? 'Bundle reset.' : 'Bundle deleted.');
+        resetBundleEditor();
+      } catch (e) { toast('Could not do that.', 'error'); }
+    },
+  });
+}
+function renderAdminBundleList() {
+  const wrap = $('admin-bundle-list');
+  if (!wrap) return;
+  const all = allBundles(staffBundles), mine = all.filter(b => !b.builtin), built = all.filter(b => b.builtin);
+  const tag = b => [bundleKind(b), b.price != null ? fmtOrbs(b.price) + ' Orbs' : `${b.pct}% off`, b.builtin && bundleHas(staffBundles, b.id) ? 'Changed' : '', b.disabled ? 'Hidden' : ''].filter(Boolean).join(' · ');
+  const chip = b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}"${b.builtin ? ' data-builtin="1"' : ''}><span>${esc(b.name)}</span><span class="admin-chip-tag">${esc(tag(b))}</span></div>`;
+  wrap.innerHTML = (mine.length ? '<div class="admin-builtin-label">Made by staff</div>' + mine.map(chip).join('') : '<div class="empty">No staff-made bundles yet.</div>')
+    + '<div class="admin-builtin-label">Built-in</div>' + built.map(chip).join('');
+  // who made each one (looked up once), and the ones this person can't change
+  const need = [...new Set(mine.map(b => shopItemCreator(staffBundles[b.id])).filter(u => u && !profileCache[u] && !shopCreatorRequested.has(u)))];
+  if (need.length) {
+    need.forEach(u => shopCreatorRequested.add(u));
+    Promise.all(need.map(getProfile)).then(() => { if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminBundleList(); });
+  }
+  wrap.querySelectorAll('.admin-emoji-chip[data-id]:not([data-builtin])').forEach(c => {
+    const raw = staffBundles[c.dataset.id], by = shopItemCreator(raw);
+    if (!by) return;
+    const t = document.createElement('span');
+    t.className = 'admin-chip-by'; t.textContent = `by ${shopCreatorName(by)}`;
+    c.append(t);
+    if (!canEditShopItem(raw)) c.classList.add('locked');
+  });
+  wrap.querySelectorAll('.admin-emoji-chip.editable').forEach(c => { c.title = 'Click to change it'; c.onclick = () => openBundleEditor(c.dataset.id); });
+}
+function initBundleEditor() {
+  if (bundleEditorReady || !$('bundle-name-input')) return;
+  bundleEditorReady = true;
+  $('bundle-item-search').addEventListener('input', renderBundleSearch);
+  // a discount or a set price: typing in one empties the other
+  $('bundle-pct-input').addEventListener('input', () => { if ($('bundle-pct-input').value.trim()) $('bundle-price-input').value = ''; updateBundleEstimates(); });
+  $('bundle-price-input').addEventListener('input', () => { if ($('bundle-price-input').value.trim()) $('bundle-pct-input').value = ''; updateBundleEstimates(); });
+  $('bundle-save-btn').onclick = saveBundle;
+  $('bundle-cancel-btn').onclick = resetBundleEditor;
+  $('bundle-delete-btn').onclick = deleteBundle;
+  resetBundleEditor();
+}
+document.querySelectorAll('.admin-tab[data-admin-tab="shopmanage"], .shop-mgr-tab[data-shop-section="bundles"]').forEach(t => {
+  t.addEventListener('click', () => { ensureCatalogsLoaded(); initBundleEditor(); renderAdminBundleList(); });
 });
 
 // ---- Bank Card Brands Manager (Co-Owner + Owner in Panel > Shop > Bank Cards) ----
@@ -25625,11 +26754,12 @@ function ggTradeText(items){
 function ggHas(items){ return GG_KINDS.every(kind=>Object.entries((items&&items[kind])||{}).every(([id,n])=>ggBpCount(kind,id)>=n)); }
 function ggMove(items,sign){ GG_KINDS.forEach(kind=>Object.entries((items&&items[kind])||{}).forEach(([id,n])=>ggBpAdd(kind,id,sign*n))); }
 // the trade window: your backpack on the left, theirs on the right. With counterOf (an offer they sent you) it's
-// Change It (#138): it starts as that offer turned around, and sending it turns theirs down and sends yours back in one
+// Counteroffer (#138): it starts as that offer turned around, and sending it turns theirs down and sends yours back in one
 // go. Someone who keeps their garden private can't be offered trades, but their own offer can be changed: their side
 // then lists only what that offer had.
 let ggTradeWith=null, ggTradeCounter=null;
-const GG_TRADE_DESC='Pick how many of each to give and to get. They can accept it or turn it down; until they answer, what you give waits in the trade.';
+let ggTradeSel={side:null,keys:new Set()};   // (#144) the items picked by clicking them; one side at a time
+const GG_TRADE_DESC='Pick how many of each to give and to get. They can accept it or decline it; until they answer, what you give waits in the trade.';
 async function ggOpenTrade(name,counterOf){
   name=String(name||'').trim().replace(/^@/,'');
   if(!name||!UC) return;
@@ -25639,7 +26769,7 @@ async function ggOpenTrade(name,counterOf){
   if(!d||d.terminated){ showToast('No account has that username.'); return; }
   const hidden=d.hideGarden===true;
   if(hidden&&!counterOf){ showToast(`${displayNameOf({...d, username:name})} keeps their garden private, so they can't be offered trades. They can still offer you one.`); return; }   // (v4.70)
-  ggTradeWith=name; ggTradeCounter=counterOf?counterOf.id:null;
+  ggTradeWith=name; ggTradeCounter=counterOf?counterOf.id:null; ggTradeSel={side:null,keys:new Set()};
   const theirs=hidden?(counterOf.give||{}):(d.ggBackpack&&typeof d.ggBackpack==='object'?d.ggBackpack:{});
   const start=(side,kind,id)=>{ const m=counterOf&&(side==='give'?counterOf.want:counterOf.give); return Math.floor(Number(m&&m[kind]&&m[kind][id])||0); };
   const col=(bp,side)=>{
@@ -25647,18 +26777,19 @@ async function ggOpenTrade(name,counterOf){
     GG_KINDS.forEach(kind=>Object.entries((bp&&bp[kind])||{}).forEach(([id,n])=>{
       n=Math.floor(Number(n)||0); if(!(n>0)||!ggOkId(id)) return;
       const it=ggItem(kind,id), nm=escapeHtml(it?it.name:id), blind=side==='want'&&hidden, max=blind?999:n, v=Math.min(max,start(side,kind,id));
-      rows.push(`<div class="gg-trade-row${v?' on':''}"><span class="gg-seed-ic">${it?it.ic:'?'}</span><span class="gg-trade-name">${nm}<small>${blind?`${n} in their offer`:`${n} ${side==='give'?'in your backpack':'in theirs'}`}</small></span>
+      rows.push(`<div class="gg-trade-row${v?' on':''}" data-side="${side}" data-key="${kind}|${id}"><span class="gg-seed-ic">${it?it.ic:'?'}</span><span class="gg-trade-name">${nm}<small>${blind?`${n} in their offer`:`${n} ${side==='give'?'in your backpack':'in theirs'}`}</small></span>
         <span class="gg-step"><button type="button" data-step="-1" aria-label="One less ${nm}">\u2212</button><input type="text" inputmode="numeric" autocomplete="off" value="${v}" data-trade="${side}" data-kind="${kind}" data-id="${id}" data-max="${max}" data-all="${n}" aria-label="How many ${nm}"><button type="button" data-step="1" aria-label="One more ${nm}">+</button></span></div>`);
     }));
     return rows.join('')||`<div class="gg-empty">${side==='give'?'Your backpack is empty. Buy seeds or sprinklers first.':'Their backpack is empty right now.'}</div>`;
   };
   const shown=displayNameOf({...d, username:name});
-  $('gg-trade-title').textContent=counterOf?`Change the trade with ${shown}`:`Trade with ${shown}`;
-  document.querySelector('#gg-trade-modal .desc').textContent=counterOf?'Change what each side gives. Sending it turns their offer down and sends yours back.':GG_TRADE_DESC;
-  $('gg-trade-send').textContent=counterOf?'Send Change':'Send Offer';
+  $('gg-trade-title').textContent=counterOf?`Counteroffer to ${shown}`:`Trade with ${shown}`;
+  document.querySelector('#gg-trade-modal .desc').textContent=counterOf?'Change what each side gives. Sending your counteroffer turns their offer down and sends yours back.':GG_TRADE_DESC;
+  $('gg-trade-send').textContent=counterOf?'Send Counteroffer':'Send Offer';
   $('gg-trade-give').innerHTML=col(ggBp(),'give');
   $('gg-trade-want').innerHTML=col(theirs,'want');
   $('gg-trade-note').value='';
+  ggTradePaintSel();
   openModal('gg-trade-modal');
 }
 function ggTradePicked(side){
@@ -25676,11 +26807,40 @@ function ggTradeSetAmt(inp,n){
   inp.value=String(v);
   const row=inp.closest('.gg-trade-row'); if(row) row.classList.toggle('on',v>0);
 }
+// Picking items (#144): click one to pick it (click it again to drop it), Shift+click to pick more on the same side.
+// Add All / Remove All then only touch the picked ones; with nothing picked on that side they do the whole side.
+function ggTradePaintSel(){
+  document.querySelectorAll('#gg-trade-modal .gg-trade-row').forEach(r=>r.classList.toggle('sel',ggTradeSel.side===r.dataset.side&&ggTradeSel.keys.has(r.dataset.key)));
+  ['give','want'].forEach(side=>{
+    const n=ggTradeSel.side===side?ggTradeSel.keys.size:0;
+    document.querySelectorAll(`#gg-trade-modal [data-trade-fill^="${side}:"]`).forEach(b=>{
+      const all=b.dataset.tradeFill.endsWith(':all');
+      b.textContent=n?(all?'Add Picked':'Remove Picked'):(all?'Add All':'Remove All');
+    });
+  });
+}
+function ggTradePick(row,shift){
+  const side=row.dataset.side, key=row.dataset.key;
+  if(ggTradeSel.side!==side) ggTradeSel={side,keys:new Set()};
+  if(shift){ if(ggTradeSel.keys.has(key)) ggTradeSel.keys.delete(key); else ggTradeSel.keys.add(key); }
+  else if(ggTradeSel.keys.size===1&&ggTradeSel.keys.has(key)) ggTradeSel.keys.clear();
+  else ggTradeSel.keys=new Set([key]);
+  if(!ggTradeSel.keys.size) ggTradeSel.side=null;
+  ggTradePaintSel();
+}
 $('gg-trade-modal').addEventListener('click',ev=>{
-  const b=ev.target.closest('button[data-step],button[data-trade-fill]'); if(!b) return;
+  const b=ev.target.closest('button[data-step],button[data-trade-fill]');
+  if(!b){
+    const row=ev.target.closest('.gg-trade-row');
+    if(row&&!ev.target.closest('.gg-step')) ggTradePick(row,ev.shiftKey);
+    return;
+  }
   if(b.dataset.step){ const inp=b.parentElement.querySelector('input[data-trade]'); if(inp) ggTradeSetAmt(inp,(Math.floor(Number(inp.value)||0))+Number(b.dataset.step)); return; }
-  const [side,how]=b.dataset.tradeFill.split(':');
-  document.querySelectorAll(`#gg-trade-modal input[data-trade="${side}"]`).forEach(inp=>ggTradeSetAmt(inp,how==='all'?inp.dataset.all:0));
+  const [side,how]=b.dataset.tradeFill.split(':'), picked=ggTradeSel.side===side&&ggTradeSel.keys.size>0;
+  document.querySelectorAll(`#gg-trade-modal input[data-trade="${side}"]`).forEach(inp=>{
+    if(picked&&!ggTradeSel.keys.has(inp.dataset.kind+'|'+inp.dataset.id)) return;
+    ggTradeSetAmt(inp,how==='all'?inp.dataset.all:0);
+  });
 });
 $('gg-trade-modal').addEventListener('change',ev=>{ const inp=ev.target.closest('input[data-trade]'); if(inp) ggTradeSetAmt(inp,inp.value); });
 $('gg-trade-send').onclick=async()=>{
@@ -25691,13 +26851,13 @@ $('gg-trade-send').onclick=async()=>{
   try{
     _ggSavedSig='';
     try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }   // (so the server sees your backpack as it is now)
-    await orbsCall('gagtrade',counter?{action:'counter', id:counter, give, want, note:$('gg-trade-note').value}:{action:'offer', to, give, want, note:$('gg-trade-note').value});
+    await orbsCall('gagtrade',counter?{action:'counter', id:counter, give, want, note:applyMessageFilter($('gg-trade-note').value)}:{action:'offer', to, give, want, note:applyMessageFilter($('gg-trade-note').value)});
     if(counter) eggFind('haggler');
     ggMove(give,-1);
     _ggSavedSig='';
     try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }   // the trade holds them now
     closeModal('gg-trade-modal');
-    showToast(counter?`Sent your change to ${to}. Their first offer was turned down.`:`Offer sent to ${to}. It's in your Trades tab until they answer.`);
+    showToast(counter?`Sent your counteroffer to ${to}. Their first offer was declined.`:`Offer sent to ${to}. It's in your Trades tab until they answer.`);
     if(currentGameId==='growgarden'){ if(!ggVisit) renderGGShop(); }
   }catch(e){ showToast(e.message||'Could not send the offer.'); }
   finally{ $('gg-trade-send').disabled=false; }
@@ -25733,18 +26893,51 @@ async function ggRenderTrades(){
   if(ggShopTab!=='trades'||!document.getElementById('gg-shopbody')) return;
   if(got.mine.some(x=>(x.status==='accepted'||x.status==='declined')&&x.fromDone!==true)){ ggCollectTrades(got.mine).then(n=>{ if(n) ggRenderTrades(); }); }
   const who=u=>escapeHtml(displayNameOf(profileCache[u]||{username:u}));
-  const card=(t,acts)=>`<div class="gg-trade" data-tr="${escapeHtml(t.id)}"><div class="gg-trade-line">${t.from===myUid?`You offer <b>${who(t.to)}</b>`:t.counterOf?`<b>${who(t.from)}</b> changed your trade. They offer you`:`<b>${who(t.from)}</b> offers you`} ${escapeHtml(ggTradeText(t.give))}, for ${escapeHtml(ggTradeText(t.want))}.</div>${t.note?`<div class="gg-trade-note">"${escapeHtml(t.note)}"</div>`:''}${acts?`<div class="gg-trade-acts">${acts}</div>`:''}</div>`;
+  const card=(t,acts)=>`<div class="gg-trade" data-tr="${escapeHtml(t.id)}"><div class="gg-trade-line">${t.from===myUid?`You offer <b>${who(t.to)}</b>`:t.counterOf?`<b>${who(t.from)}</b> sent a counteroffer. They offer you`:`<b>${who(t.from)}</b> offers you`} ${escapeHtml(ggTradeText(t.give))}, for ${escapeHtml(ggTradeText(t.want))}.</div>${t.note?`<div class="gg-trade-note">"${escapeHtml(t.note)}"</div>`:''}${acts?`<div class="gg-trade-acts">${acts}</div>`:''}</div>`;
   const incoming=got.theirs.filter(t=>t.status==='open'), outgoing=got.mine.filter(t=>t.status==='open');
   const past=[...got.mine,...got.theirs].filter(t=>t.status!=='open').sort((x,y)=>(Number(y.decidedAt)||Number(y.at)||0)-(Number(x.decidedAt)||Number(x.at)||0)).slice(0,8);
-  const said={accepted:'Done', declined:'Turned down', cancelled:'Taken back'};
-  body.innerHTML=`<div class="gg-spr-note">Offer seeds and sprinklers from your backpack for some from someone else's. They accept or turn it down. You can also offer a trade from someone's garden when you visit it.</div>
+  const said={accepted:'Done', declined:'Declined', cancelled:'Taken back'};
+  body.innerHTML=`<div class="gg-spr-note">Offer seeds and sprinklers from your backpack for some from someone else's. They accept or decline it. You can also offer a trade from someone's garden when you visit it.</div>
     <button class="gg-btn gg-trade-new" onclick="ggTradeAsk()">Offer a Trade</button>
-    ${incoming.length?`<div class="gg-trade-h">Offers for you</div>`+incoming.map(t=>card(t,`<button class="gg-btn gg-harvest" data-tr-do="accept">Accept</button><button class="gg-btn" data-tr-do="counter">Change It</button><button class="gg-btn" data-tr-do="decline">No Thanks</button>`)).join(''):''}
+    ${incoming.length?`<div class="gg-trade-h">Offers for you</div>`+incoming.map(t=>card(t,`<button class="gg-btn gg-harvest" data-tr-do="accept">Accept</button><button class="gg-btn" data-tr-do="counter">Counteroffer</button><button class="gg-btn gg-decline" data-tr-do="decline">Decline</button>`)).join(''):''}
     ${outgoing.length?`<div class="gg-trade-h">Waiting for an answer</div>`+outgoing.map(t=>card(t,`<button class="gg-btn" data-tr-do="cancel">Take It Back</button>`)).join(''):''}
-    ${past.length?`<div class="gg-trade-h">Before</div>`+past.map(t=>card(t,`<span class="gg-trade-said">${t.status==='declined'&&t.countered?'Changed':(said[t.status]||escapeHtml(t.status))}</span>`)).join(''):''}
+    ${past.length?`<div class="gg-trade-h">Before</div>`+past.map(t=>card(t,`<span class="gg-trade-said">${t.status==='declined'&&t.countered?'Countered':(said[t.status]||escapeHtml(t.status))}</span>`)).join(''):''}
     ${!incoming.length&&!outgoing.length&&!past.length?'<div class="gg-empty">No trades yet.</div>':''}`;
   ggTradeBadge(incoming.length);
+  ggTradeLive();
   body.querySelectorAll('[data-tr-do]').forEach(b=>{ b.onclick=()=>{ const id=b.closest('[data-tr]').dataset.tr; ggTradeAction(b.dataset.trDo, [...got.mine,...got.theirs].find(t=>t.id===id)); }; });
+}
+// Offers for you, live (#148): one listener on your own open offers. When one is taken back (or answered on another
+// device) it leaves your list at once, so you can't press Accept on something that's gone. A new offer shows up the same way.
+let ggTradeUnsub=null, ggTradeLiveUid=null;
+function ggTradeLiveStop(){ if(ggTradeUnsub){ try{ ggTradeUnsub(); }catch(e){} } ggTradeUnsub=null; ggTradeLiveUid=null; }
+function ggTradeLive(){
+  if(!myUid||!UC||(ggTradeUnsub&&ggTradeLiveUid===myUid)) return;
+  ggTradeLiveStop();
+  const uid=myUid; let first=true;
+  ggTradeLiveUid=uid;
+  ggTradeUnsub=db.collection('gardenTrades').where('to','==',uid).where('status','==','open').onSnapshot(snap=>{
+    if(myUid!==uid){ ggTradeLiveStop(); return; }
+    const wasFirst=first; first=false;
+    ggTradeBadge(snap.size);
+    if(wasFirst) return;
+    const body=document.getElementById('gg-shopbody'), onTab=currentGameId==='growgarden'&&ggShopTab==='trades'&&body;
+    let added=false;
+    snap.docChanges().forEach(c=>{
+      if(c.type==='added') added=true;
+      if(c.type!=='removed') return;
+      if(onTab){
+        const card=body.querySelector(`.gg-trade[data-tr="${CSS.escape(c.doc.id)}"]`);
+        if(card) card.remove();
+        body.querySelectorAll('.gg-trade-h').forEach(h=>{ if(!h.nextElementSibling||!h.nextElementSibling.classList.contains('gg-trade')) h.remove(); });
+      }
+      if(ggTradeCounter===c.doc.id&&!$('gg-trade-modal').classList.contains('hidden')&&!$('gg-trade-send').disabled){
+        closeModal('gg-trade-modal');
+        showToast('They took that offer back.');
+      }
+    });
+    if(added&&onTab) ggRenderTrades();
+  }, ()=>{ ggTradeLiveStop(); });
 }
 function ggTradeBadge(n){ const e=document.getElementById('gg-trade-badge'); if(e){ e.textContent=n||''; e.classList.toggle('hidden',!n); } }
 function ggTradeAsk(){
@@ -25773,7 +26966,7 @@ async function ggTradeAction(what,t){
       try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }
       showToast('Offer taken back. Your things are in your backpack again.');
     }
-    else showToast('Offer turned down.');
+    else showToast('Offer declined.');
   }catch(e){ showToast(e.message||'That didn\'t work.'); }
   if(currentGameId==='growgarden'&&ggShopTab==='trades') ggRenderTrades();
 }
@@ -25788,7 +26981,7 @@ function ggTradeNotice(){
   try{ localStorage.setItem(key,String(n.at)); }catch(e){}
   if(Date.now()-Number(n.at)>3*86400000) return;
   const who=displayNameOf(profileCache[n.from]||{username:n.from});
-  toast(n.kind==='offer'?`${who} sent you a Grow a Garden trade offer. It's in the garden's Trades tab.`:n.kind==='counter'?`${who} wants to change your Grow a Garden trade. Their offer is in the garden's Trades tab.`:n.kind==='accepted'?`${who} accepted your Grow a Garden trade.`:`${who} turned down your Grow a Garden trade. Your things are back in your backpack.`);
+  toast(n.kind==='offer'?`${who} sent you a Grow a Garden trade offer. It's in the garden's Trades tab.`:n.kind==='counter'?`${who} sent a counteroffer on your Grow a Garden trade. It is in the garden's Trades tab.`:n.kind==='accepted'?`${who} accepted your Grow a Garden trade.`:`${who} declined your Grow a Garden trade. Your things are back in your backpack.`);
   if(n.kind!=='offer') ggCollectTrades();
   if(currentGameId==='growgarden'&&ggShopTab==='trades') ggRenderTrades();
   else if(n.kind==='offer'||n.kind==='counter') ggTradeBadge(1);
@@ -27832,7 +29025,7 @@ function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 
 // page; online games, challenges and the queue go through the chess route (functions/_lib/frixion-chess.js).
 let chessMod = null, chessLive = null;   // chessLive: the module once it has loaded, so closing it doesn't wait a tick
 function openChess(stage) {
-  if (!chessMod) chessMod = import('./games/chess/chess.js?v=1').then(m => (chessLive = m));
+  if (!chessMod) chessMod = import('./games/chess/chess.js?v=2').then(m => (chessLive = m));
   chessMod.then(m => {
     if (currentGameId !== 'chess') return;
     m.open(stage, chessApi());
@@ -27916,6 +29109,8 @@ function chessApi() {
     isTouch: chessIsTouch,
     friends: () => (myProfile && Array.isArray(myProfile.friends) ? myProfile.friends.slice() : []),
     openProfile: u => chessShowProfile(u),
+    // The real Owner (never a Co-Owner, and not in /sfmode) may edit the board and play either side; the server checks too.
+    isOwner: () => realOwner(),
   };
 }
 // Someone challenged you to chess, or answered your challenge (chessIn on your profile, which the server writes): said
@@ -27985,7 +29180,7 @@ function ensureGameWindow() {
   gameWin.innerHTML =
     '<div class="fg-window" role="dialog" aria-modal="true" aria-labelledby="fg-title">' +
     '<header class="fg-bar"><h3 class="fg-title" id="fg-title"></h3>' +
-    '<button type="button" class="fg-bot-btn hidden" id="fg-bot-btn" aria-pressed="false" title="Owner & Co-Owner: auto-play at top speed and accuracy">' +
+    '<button type="button" class="fg-bot-btn hidden" id="fg-bot-btn" aria-pressed="false" title="Owner: auto-play at top speed and accuracy">' +
     '<span class="fg-bot-dot" aria-hidden="true"></span><span class="fg-bot-label">BOT: OFF</span></button>' +
     '<span class="fg-chip"><span class="orb-ic"></span><b class="fg-orbs">0</b></span>' +
     '<button class="fg-x" aria-label="Close game">✕</button></header>' +
@@ -28049,7 +29244,7 @@ function closeGame() {
 // ============================================================
 let gameBotOn = false, gameBotTimer = 0, gameBotSilent = false, gameBotLockInstalled = false;
 let gameBotLastBuy = 0, gameBotLastFloat = 0, gameBotLastSave = 0, gameBotLastStep = 0;
-const gameBotAllowed = () => !sfMode && !!(myProfile && (myProfile.owner === true || myProfile.coowner === true));
+const gameBotAllowed = () => realOwner();   // (v4.87: the real Owner only, never a Co-Owner; off in /sfmode)
 const gameBotActive = id => gameBotOn && gameBotAllowed() && (!id || currentGameId === id);
 const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && gameWin && !gameWin.hidden);
 
@@ -29069,7 +30264,7 @@ function openOcrng() {
   setGameApi();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
-  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=18');
+  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=19');
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([ocrngModule, claimed]).then(([m]) => {
@@ -29269,6 +30464,13 @@ const EGGS = [
   { id: 'checkmatesapphire', t: 'm', name: 'Checkmate, Sapphire', how: 'Beat Sapphire at chess without taking a move back.', hint: 'Sapphire plays chess now. Beat it fair.' },
   { id: 'grandmaster', t: 'h', name: 'Grandmaster', how: 'Beat Sapphire at 2500 without taking a move back.', hint: 'Turn Sapphire all the way up. Then win.' },
   { id: 'allin', t: 'm', name: 'All In', how: 'Win a chess bet of 10,000 Orbs or more.', hint: 'Put your Orbs on the board.' },
+  // #128 (Shop deliveries and the jail Commissary; the server hands these out)
+  { id: 'tipdriver', t: 'e', name: 'Good Tipper', how: 'Tip your driver in Shop > Delivery.', hint: 'Drivers like tips.' },
+  { id: 'factorydonor', t: 'm', name: 'Factory Friend', how: 'Donate Orbs to the Factory in Shop > Delivery.', hint: 'The Factory takes donations.' },
+  { id: 'scammed', t: 'h', name: 'Scammed', how: 'Tip a driver after you bought AI Drivers.', hint: 'An AI won\'t take a tip. Try anyway.' },
+  { id: 'jailshop', t: 'm', name: 'Commissary', how: 'Type /shop while you\'re in jail.', hint: 'Even jail has a shop.' },
+  { id: 'jailbuy', t: 'm', name: 'Contraband', how: 'Buy something from the jail Commissary.', hint: 'Spend some Orbs behind bars.' },
+  { id: 'jailall', t: 'h', name: 'Kingpin', how: 'Own everything in the jail Commissary.', hint: 'Buy out the whole Commissary.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -29579,6 +30781,12 @@ function eggEffect(id, first) {
     case 'checkmatesapphire': eggToast('Checkmate, Sapphire', 'It wants a rematch.'); return;
     case 'grandmaster': eggToast('Grandmaster', 'Sapphire at full strength, and you still won.'); return;
     case 'allin': eggToast('All In', 'Big bet, and it paid off.'); return;
+    case 'tipdriver': eggToast('Good Tipper', 'Your driver says thanks.'); return;
+    case 'factorydonor': eggToast('Factory Friend', 'The machines hum a little louder.'); return;
+    case 'scammed': eggToast('Scammed', 'The AI kept the tip. It always does.'); return;
+    case 'jailshop': eggToast('Commissary', 'Orbs only. No IOUs.'); return;
+    case 'jailbuy': eggToast('Contraband', 'Keep it out of sight.'); return;
+    case 'jailall': eggToast('Kingpin', 'You run this block now.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -29718,6 +30926,7 @@ const EGG_GROUPS = [
   ['Pins, Trades & Music Keys (v4.85)', ['toprow', 'haggler', 'dj']],
   ['Fonts, Favorites & Wish Lists (v4.85)', ['newface', 'heartfelt', 'wishgranted']],
   ['Chess (v4.85)', ['holyhell', 'checkmatesapphire', 'grandmaster', 'allin']],
+  ['Deliveries & the Jail Commissary (v4.87)', ['tipdriver', 'factorydonor', 'scammed', 'jailshop', 'jailbuy', 'jailall']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -29790,6 +30999,7 @@ const QO_MAX = 30;
 const QO_KINDS = [
   { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'codes', label: 'Codes' },
   { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'applications', label: 'Applications' }, { k: 'sapphireai', label: 'SapphireAI' },
+  { k: 'updatelog', label: 'Update Log' }, { k: 'batches', label: 'Batches' },   // (#143: Settings > App, opened straight to that page)
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
   { k: 'server', label: 'A server', pick: true }, { k: 'game', label: 'A game', pick: true },
   { k: 'blackmarket', label: 'Black Market', secret: true },
@@ -29824,8 +31034,9 @@ function renderQuickOpen() {
   const list = $('qo-list');
   if (!list) return;
   const items = qoList();
-  list.innerHTML = items.length ? items.map((x, i) => `<div class="qo-row"><span class="qo-label">${esc(qoLabel(x))}</span><span class="qo-keys">${ovBindHTML(x.b)}</span><button type="button" class="btn-secondary slim qo-rm" data-i="${i}">Remove</button></div>`).join('')
+  list.innerHTML = items.length ? items.map((x, i) => `<div class="qo-row"><span class="qo-label">${esc(qoLabel(x))}</span><span class="qo-keys">${ovBindHTML(x.b)}</span><button type="button" class="btn-secondary slim qo-change" data-i="${i}">Change</button><button type="button" class="btn-secondary slim qo-rm" data-i="${i}">Remove</button></div>`).join('')
     : '<div class="empty">No shortcuts yet. Pick something below, then press Add Shortcut.</div>';
+  list.querySelectorAll('.qo-change').forEach(b => { b.onclick = () => qoStartCapture(+b.dataset.i, b); });
   list.querySelectorAll('.qo-rm').forEach(b => { b.onclick = () => qoSave(qoList().filter((_, i) => i !== +b.dataset.i), 'Shortcut removed.'); });
   const kind = $('qo-kind');
   const kinds = qoKinds();
@@ -29845,7 +31056,7 @@ async function qoSave(list, msg) {
   catch (e) { toast('Could not save your shortcuts.', 'error'); }
 }
 // Why a shortcut can't be used, or '' if it can.
-function qoProblem(b) {
+function qoProblem(b, skipIdx) {
   const fn = /^F([2-9]|10)$/.test(b.code);
   if (!b.ctrl && !b.alt && !fn) return 'Hold Ctrl or Alt with the key (or use F2 to F10), so it never gets in the way of typing.';
   if (b.meta) return 'The Windows and Cmd keys belong to your computer. Use Ctrl or Alt instead.';
@@ -29854,22 +31065,28 @@ function qoProblem(b) {
   if (b.alt && !b.ctrl && ['KeyD', 'KeyF', 'KeyE', 'F4', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'Space'].includes(b.code)) return 'Your browser or computer already uses that one. Pick another key.';
   if (/^(Arrow\w+|Tab|Enter|Backspace|Escape)$/.test(b.code)) return 'Pick a letter, number or function key.';
   if (ovMatches({ code: b.code, shiftKey: b.shift, ctrlKey: b.ctrl, altKey: b.alt, metaKey: b.meta }, ovGetBind())) return 'That one opens the overlay. Pick another.';
-  if (qoList().some(x => ovMatches({ code: b.code, shiftKey: b.shift, ctrlKey: b.ctrl, altKey: b.alt, metaKey: b.meta }, x.b))) return 'You already use that shortcut for something else.';
+  if (qoList().some((x, i) => i !== skipIdx && ovMatches({ code: b.code, shiftKey: b.shift, ctrlKey: b.ctrl, altKey: b.alt, metaKey: b.meta }, x.b))) return 'You already use that shortcut for something else.';
   return '';
 }
-function qoStartCapture() {
+// Adds a shortcut (no arguments), or changes the keys of the one at that place in the list (Change button, #143).
+function qoStartCapture(idx, rowBtn) {
+  const changing = typeof idx === 'number' && !!rowBtn;
   if (qoCapturing || !myUid) return;
   const k = $('qo-kind').value, def = QO_KINDS.find(q => q.k === k);
-  if (!def) return;
-  const id = def.pick ? $('qo-target').value : null;
-  if (def.pick && !id) { toast('There\'s nothing to pick for that yet.', 'error'); return; }
-  if (qoList().length >= QO_MAX) { toast(`You can have up to ${QO_MAX} shortcuts.`, 'error'); return; }
+  let id = null;
+  if (changing) { if (!qoList()[idx]) return; }
+  else {
+    if (!def) return;
+    id = def.pick ? $('qo-target').value : null;
+    if (def.pick && !id) { toast('There\'s nothing to pick for that yet.', 'error'); return; }
+    if (qoList().length >= QO_MAX) { toast(`You can have up to ${QO_MAX} shortcuts.`, 'error'); return; }
+  }
   qoCapturing = true;
-  const btn = $('qo-add-btn');
+  const btn = changing ? rowBtn : $('qo-add-btn'), idle = changing ? 'Change' : 'Add Shortcut';
   btn.classList.add('capturing'); btn.textContent = 'Press the keys… (Esc to cancel)';
   const finish = () => {
     qoCapturing = false;
-    btn.classList.remove('capturing'); btn.textContent = 'Add Shortcut';
+    btn.classList.remove('capturing'); btn.textContent = idle;
     window.removeEventListener('keydown', onKey, true);
     document.removeEventListener('mousedown', onAway, true);
   };
@@ -29878,17 +31095,18 @@ function qoStartCapture() {
     if (!e.code || e.code === 'Unidentified' || /^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;   // wait for the real key
     if (e.code === 'Escape') { finish(); return; }
     const b = { code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey };
-    const why = qoProblem(b);
+    const why = qoProblem(b, changing ? idx : -1);
     if (why) { toast(why, 'error'); return; }
     finish();
-    qoSave([...qoList(), def.pick ? { t: k, id, b } : { t: k, b }], 'Shortcut added.');
+    if (changing) qoSave(qoList().map((x, i) => i === idx ? { ...x, b } : x), 'Shortcut changed.');
+    else qoSave([...qoList(), def.pick ? { t: k, id, b } : { t: k, b }], 'Shortcut added.');
   };
   const onAway = e => { if (e.target !== btn) finish(); };
   window.addEventListener('keydown', onKey, true);
   document.addEventListener('mousedown', onAway, true);
 }
 $('qo-kind').addEventListener('change', qoFillTargets);
-$('qo-add-btn').addEventListener('click', qoStartCapture);
+$('qo-add-btn').addEventListener('click', () => qoStartCapture());
 // Opens one of the Home pages (friends, shop, codes, quests) the same way the Home list does, from anywhere.
 function goHomePage(view) {
   if (isMobile()) setMobileTab('home');
@@ -29904,7 +31122,8 @@ function goHomePage(view) {
 let qoFlips = [];
 function qoToggledShut(x) {
   let shut = false;
-  if (x.t === 'settings' && !$('settings-modal').classList.contains('hidden')) { closeModal('settings-modal'); shut = true; }
+  const logPane = x.t === 'updatelog' ? $('pane-updates') : x.t === 'batches' ? $('pane-batches') : null;   // (an Update Log or Batches shortcut only closes Settings when that page is showing; on another page it goes there)
+  if ((x.t === 'settings' || (logPane && !logPane.classList.contains('hidden'))) && !$('settings-modal').classList.contains('hidden')) { closeModal('settings-modal'); shut = true; }
   else if (x.t === 'sapphireai' && $('sapphire-ai-modal') && !$('sapphire-ai-modal').classList.contains('hidden')) { closeModal('sapphire-ai-modal'); shut = true; }
   else if (x.t === 'blackmarket' && $('hack-win') && !$('hack-win').classList.contains('hidden')) { $('hack-win').classList.add('hidden'); shut = true; }
   else if (x.t === 'panel' && $('admin-panel-modal') && !$('admin-panel-modal').classList.contains('hidden')) { closeModal('admin-panel-modal'); shut = true; }
@@ -29931,6 +31150,12 @@ function qoOpen(x) {
   if (x.t === 'applications') {
     openSettings();
     const nav = document.querySelector('#settings-nav .nav-item[data-pane="pane-applications"]');
+    if (nav) nav.click();
+    return;
+  }
+  if (x.t === 'updatelog' || x.t === 'batches') {
+    if ($('settings-modal').classList.contains('hidden')) openSettings();   // (already open: just change the page, so nothing typed elsewhere in Settings is lost)
+    const nav = document.querySelector(`#settings-nav .nav-item[data-pane="pane-${x.t === 'batches' ? 'batches' : 'updates'}"]`);
     if (nav) nav.click();
     return;
   }
@@ -30622,12 +31847,13 @@ function ovRenderMsgs(chat) {
 async function ovSend(chat, input) {
   const raw = input.value.trim();
   if (!raw) return;
+  if (typeof window.hackJailShopCommand === 'function' && window.hackJailShopCommand(raw)) { input.value = ''; ovAutosize(input); return; }   // (#128: the jail /shop)
   // Moderation commands only work in the main window, inside a server. Here they do nothing.
   if (ovCommandText(raw)) { input.value = ''; ovAutosize(input); return; }
   if (isSiteMuted()) { toast(siteMuteText(), 'error'); return; }
   // the same Jail and Bank rules as the main composer (2026-12-20: the overlay skipped them)
   const jailedNow = typeof window.isJailedClient === 'function' && window.isJailedClient();
-  if (chat.kind === 'channel' && jailedNow) { if (typeof window.jailGuardNav === 'function') window.jailGuardNav('chat in Servers'); return; }
+  if (chat.kind === 'channel' && jailedNow && !(typeof window.jailGuardNav === 'function' && window.jailGuardNav('chat in Servers'))) return;   // (the Chatterbox Pass lets them)
   if (chat.kind !== 'channel' && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
   if (chat.kind !== 'channel' && jailedNow && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm())) return;
   { const tooLong = messageTooLong(raw); if (tooLong) { toast(tooLong, 'error'); return; } }
@@ -32094,11 +33320,15 @@ function renderForwardTargets() {
   });
 }
 async function sendForwardedMessage(target, fwd, note) {
+  if (note && typeof window.hackJailShopCommand === 'function' && window.hackJailShopCommand(note)) {   // (#128: the jail /shop)
+    if ($('forward-note')) $('forward-note').value = '';
+    return false;
+  }
   if ((target.kind === 'dm' || target.kind === 'gdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return false;
   if (isSiteMuted()) { toast(siteMuteText(), 'error'); return false; }
   // Jail: no Servers, and DMs count against the jail DM limit, as in the main composer (2026-12-20)
   const jailedNow = typeof window.isJailedClient === 'function' && window.isJailedClient();
-  if (jailedNow && target.kind !== 'dm' && target.kind !== 'gdm') { if (typeof window.jailGuardNav === 'function') window.jailGuardNav('chat in Servers'); return false; }
+  if (jailedNow && target.kind !== 'dm' && target.kind !== 'gdm' && !(typeof window.jailGuardNav === 'function' && window.jailGuardNav('chat in Servers'))) return false;   // (the Chatterbox Pass lets them)
   if (jailedNow && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm())) return false;
   const cleanNote = note ? applyMessageFilter(note.slice(0, 400)) : '';
   const combinedCheck = [cleanNote, fwd.text || ''].filter(Boolean).join(' ');

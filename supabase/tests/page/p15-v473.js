@@ -17,10 +17,11 @@ await patch('users/Sumi', { coowner: true });
 check('Sumi (Co-Owner) logs in', await T.login('Sumi'));
 hideModals();
 openGame('snake');
-check('v4.76 (request 91): Co-Owner CAN see and toggle the Game BOT',
-  !!botBtn() && !botBtn().classList.contains('hidden') && gameBotAllowed());
+// (v4.87: the Game BOT is the real Owner's only again, so a Co-Owner can't see or turn it on)
+check('v4.87: Co-Owner can\'t see the Game BOT',
+  !!botBtn() && botBtn().classList.contains('hidden') && !gameBotAllowed());
 gameBotToggle();
-check('v4.76 (request 91): Co-Owner turns BOT ON cleanly', gameBotOn === true);
+check('v4.87: Co-Owner can\'t turn the BOT on', gameBotOn === false);
 gameBotSet(false);
 closeGame();
 await patch('users/Sumi', { coowner: false, op: true });

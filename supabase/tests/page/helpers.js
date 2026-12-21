@@ -34,6 +34,17 @@ Object.assign(T, {
     if (!r.ok) throw new Error(await r.text());
   },
   async tryIt(f) { try { await f(); return 'allowed'; } catch (e) { return e.code || e.message; } },
+  // Since v4.82 a Shop buy is paid with a card (no card saved = the card window). This makes the main card, which pays
+  // from your Orbs, your payment method, as picking it in the Bank does. fee(price) is the tax its brand adds to a buy,
+  // and taxEgg the Orbs the Tax Season egg pays on the first taxed buy (0 if it's already found).
+  async payWithMainCard() {
+    const s = await orbsCall('bank', { action: 'summary' });
+    const c = (s.cards || []).find(x => x.isMain);
+    if (!c) throw new Error('no main card');
+    if (s.defaultMethodId !== c.id) await orbsCall('bank', { action: 'add_method', cardId: c.id, setDefault: true });
+    const pct = Number(c.feePct) || 0;
+    return { fee: p => pct > 0 ? Math.max(1, Math.ceil(p * pct / 100)) : 0, taxEgg: pct > 0 && !eggFoundSet.has('taxseason') ? 250 : 0 };
+  },
   async login(name, pass = 'pass1') {
     if (myUid === name) return true;
     if (myUid) await T.logout();

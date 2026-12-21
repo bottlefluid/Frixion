@@ -3,7 +3,7 @@
 // - 88: Gifted/bought 3d Premium codes hidden from Admin/Owner Codes panel while staff promo codes stay visible
 // - 89: Matching Set & Lost in Space (and other equip eggs) no longer re-toast once found or when equipping Music/other items
 // - 90: Equinox music has dedicated rpcImage cover art (Banners/equinox-icon.png) in Listening to Activity Status
-// - 91: Co-Owner can see and use the Game BOT (still blocked for regular users & Mods/OPs, hidden in /sfmode)
+// - 91: Co-Owner could see and use the Game BOT; since v4.87 it is the real Owner's only again (still hidden in /sfmode)
 // - 92: Screenshare defaults getDisplayMedia to displaySurface: 'window' and supports live Switch Window (replaceTrack)
 // - 3 new easter eggs (supernovae, coownerbot, cosmicwardrobe) -> 99 total
 const { check, until, doc, put, patch, wait } = T;
@@ -16,13 +16,11 @@ await until(async () => Array.isArray((await doc('users/Sumi')).ownedThemes), 60
 hideModals();
 openGame('merge');
 const botBtn = () => gameWin && gameWin.querySelector('#fg-bot-btn');
-check('91: Co-Owner sees the BOT button in Blox Merge',
-  !!botBtn() && !botBtn().classList.contains('hidden') && gameBotAllowed());
-botBtn().click();
-check('91: Co-Owner can turn Game BOT ON', gameBotOn === true && botBtn().classList.contains('on'));
-sfMode = true; applyAdminVisibility();
-check('91: /sfmode still hides and disables Game BOT for Co-Owner', !gameBotOn && botBtn().classList.contains('hidden'));
-sfMode = false; applyAdminVisibility();
+// (v4.87: the Game BOT is the real Owner's only, so a Co-Owner no longer has it)
+check('v4.87: Co-Owner no longer sees the BOT button in Blox Merge',
+  !!botBtn() && botBtn().classList.contains('hidden') && !gameBotAllowed());
+gameBotToggle();
+check('v4.87: Co-Owner can\'t turn Game BOT on', gameBotOn === false && !botBtn().classList.contains('on'));
 closeGame();
 
 await patch('users/Sumi', { coowner: false, op: true });

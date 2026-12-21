@@ -13,8 +13,8 @@ await until(() => Array.isArray(window.__myDMs) && window.__myDMs.some(d => d.id
 hideModals();
 
 // ---------- 1. Changelog & 100th Egg Milestone (#6) ----------
-check('v4.77: UPDATES top is 4.77 and EGGS total is 102',
-  UPDATES[0].v === '4.77' && EGGS.length === 102 && !!EGG_BY_ID.centurion && !!EGG_BY_ID.savedforlater && !!EGG_BY_ID.passiton,
+check('v4.77: UPDATES has 4.77 and EGGS total is at least 102',
+  UPDATES.some(u => u.v === '4.77') && EGGS.length >= 102 && !!EGG_BY_ID.centurion && !!EGG_BY_ID.savedforlater && !!EGG_BY_ID.passiton,
   { v: UPDATES[0].v, count: EGGS.length });
 
 // ---------- 2. Live Sidebar LIVE Badges (#2) ----------
@@ -170,6 +170,8 @@ await selectServer(window.__myServers.find(s => s.id === 'pcs01'));
 await until(() => currentServerId === 'pcs01' && lastChannelsList.some(c => c.id === 'general'), 6000);
 selectChannel(lastChannelsList.find(c => c.id === 'general'));
 await until(() => currentView === 'channel' && currentChannelId === 'general', 5000);
+// (wait for the channel's messages to come in, so the count below doesn't change under the check)
+await until(() => lastRawMessages.some(m => m.text && m.text.includes('Owner bypass check')), 5000);
 
 // Blocked word
 const beforeCount = lastRawMessages.length;
@@ -177,7 +179,8 @@ $('composer-input').value = 'Hey try this forbiddenword now';
 await sendMessage();
 await wait(250);
 check('v4.77: AutoMod blocks message containing restricted word for regular member',
-  lastRawMessages.length === beforeCount && ephemeralMsgs.some(e => /AutoMod/i.test(e.text)));
+  lastRawMessages.length === beforeCount && ephemeralMsgs.some(e => /AutoMod/i.test(e.text)),
+  { beforeCount, after: lastRawMessages.length, eph: ephemeralMsgs.map(e => e.text.slice(0, 50)), view: currentView, ch: currentChannelId });
 
 // External link blocked
 $('composer-input').value = 'Check out https://evil-spam-site.example/deal';

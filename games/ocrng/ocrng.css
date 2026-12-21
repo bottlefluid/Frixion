@@ -312,9 +312,12 @@ body.ocrng-open { overflow: hidden; }
 .oc-set { display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
 .oc-check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .oc-check input { display: none; }
-.oc-check span { position: relative; width: 20px; height: 20px; flex: none; border: 1.5px solid var(--line); background: rgba(0, 0, 0, .4); }
+/* a switch (2026-12-21: every checkbox on Frixion is one), square like the rest of this window */
+.oc-check span { position: relative; width: 38px; height: 20px; flex: none; border: 1.5px solid var(--line); background: rgba(0, 0, 0, .4); transition: background .15s, border-color .15s; }
+.oc-check span::after { content: ''; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; background: var(--line); transition: transform .15s, background .15s; }
 .oc-check input:checked + span { background: rgba(95, 224, 138, .35); border-color: var(--ok); }
-.oc-check input:checked + span::after { content: ''; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.oc-check input:checked + span::after { transform: translateX(18px); background: #fff; }
+@media (prefers-reduced-motion: reduce) { .oc-check span, .oc-check span::after { transition: none; } }
 .oc-set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .oc-set-row > b { min-width: 120px; font-weight: 700; }
 .oc-slider { display: grid; grid-template-columns: 170px 1fr 48px; align-items: center; gap: 12px; }

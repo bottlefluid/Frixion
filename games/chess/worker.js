@@ -3,7 +3,7 @@
 //   mode 'move': Sapphire's move at that Elo (its search, plus the mistakes a player of that rating makes);
 //   mode 'eval': how the position stands, for the evaluation bar (full strength, no mistakes).
 // Scores are centipawns; white / whiteMate are from White's side, the bar's.
-import { START_FEN, replay, think, sapphireLevel, whiteScore, whiteMate } from './engine.js?v=1';
+import { START_FEN, replay, think, sapphireLevel, whiteScore, whiteMate } from './engine.js?v=2';
 
 let rngState = 0;
 const rng = () => { rngState = (rngState * 1664525 + 1013904223) >>> 0; return rngState / 4294967296; };

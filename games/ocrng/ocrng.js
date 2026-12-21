@@ -122,7 +122,7 @@ function ensureCss() {
     f.id = 'ocrng-font'; f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap';
     document.head.appendChild(f);
   }
-  const href = new URL('./ocrng.css?v=' + VERSION, import.meta.url).href;
+  const href = new URL('./ocrng.css?v=' + VERSION + '.1', import.meta.url).href;   // (.1: the checkboxes became switches)
   const old = document.getElementById('ocrng-css');
   if (old && old.href === href) return;
   if (old) old.remove();

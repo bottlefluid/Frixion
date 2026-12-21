@@ -1,6 +1,11 @@
 // ============================================================
 // FRIXION HACKER CONSOLES, FBI, COURT, JAIL, WANTED, PROFILE VISIBILITY (#116)
 // & BANK SECURITY UPGRADES (#117)
+// #128: Black Market goods (Darkest Shades, Identity Erasing, Wanted Removal), the heat reducers list, jail /shop
+// hooks (window.FxJail: click power, Laser Cutter hold, Smooth Criminal, passes), the staff Escape button, the online
+// heartbeat (a star off per hour online), Reset stars, the display-name disguise, Flashbang and auto-bail toasts, and
+// window.FxCardSec in the Bank's Security tab. Every hack status update is put on window.fxHackSummary and sent as the
+// document event 'fx-hack-summary' (detail = the summary).
 // ============================================================
 (function () {
 'use strict';
@@ -42,10 +47,30 @@ const st = {
   scanResult: null,
   session: null,     // { ...from server, twoFaOk, crackOk, crackedCard, maxSteal, honeypot }
   pollTimer: null,
-  clickQueue: 0,
+  clickQueue: 0,          // window clicks not sent yet (each one is sent as delta 1; the server multiplies by click power)
+  clickQueueOd: false,    // one batch shares one Overdrive flag
+  clickQueueEst: 0,       // what those clicks should add, going by the click power shown
+  clickInflightEst: 0,    // the same for batches on their way to the server
+  clickChain: Promise.resolve(),   // batches go one at a time, so an escape can wait for the last one
   clickFlushTimer: null,
+  jwTookOver: false,      // window.FxJail took the last press (Laser Cutter hold), so its click doesn't count again
   escapeBusy: false,
+  onlineTimer: null,      // the online heartbeat's check (every minute; a tick goes out every 5 minutes)
+  tickBusy: false,
+  lastTickAt: 0,
+  fbToastAt: 0,           // Flashbang toasts: once per flashbang
+  fbSeenUntil: 0,         // the forced theme end already told about
 };
+const ONLINE_TICK_MS = 5 * 60 * 1000;   // the online heartbeat (#128): every 5 minutes while visible, with 1+ stars
+const HOUR_MS = 3600000;
+const BM_ITEMS = [
+  { key: 'darkestShades', name: 'Darkest Shades', tag: 'PASSIVE', cost: 200000,
+    specs: ["Blocks the white theme a Flashbang Trigger puts on you", 'You still lose 10% credit score (10 points at 0 or less)'] },
+  { key: 'identityErase', name: 'Identity Erasing', tag: 'SINGLE USE', cost: 1000000, eggs: 100,
+    specs: ['Drops you to 0 stars and cuts your FBI heat in half', 'Laundering into 1 to 5 accounts all gets the same, lowest heat', 'Gone once an AI Judge sentences you'] },
+  { key: 'wantedRemoval', name: 'Wanted Removal', tag: 'USED AT ONCE', cost: 50000,
+    specs: ['Takes 1 star off', 'Heat builds 5% slower for 60s, stacking up to 25%'] },
+];
 
 async function hackCall(action, body = {}) {
   const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) { return 'UTC'; } })();
@@ -91,13 +116,134 @@ function fmtLeft(ms) {
   return `${days}d ${hrs % 24}h`;
 }
 
+// An answer's egg (res.egg, or a list in res.eggs) is claimed the usual way.
+function eggFrom(res) {
+  if (!res || typeof eggFind !== 'function') return;
+  const ids = [...(Array.isArray(res.eggs) ? res.eggs : []), res.egg].filter(x => typeof x === 'string' && x);
+  [...new Set(ids)].forEach(id => eggFind(id));
+}
+
+// A Bail Ticket or Clean Ticket paid a bail the moment the sentence started (#128): answer autoBail 'bail' | 'clean',
+// lostClean = the Clean Ticket broke on the way.
+function autoBailText(res) {
+  if (!res || !res.autoBail) return '';
+  return (res.autoBail === 'clean' ? 'Your Clean Ticket got you out.' : 'Your Bail Ticket got you out.')
+    + (res.lostClean ? ' It broke.' : '');
+}
+
+// ---- Flashbang Trigger (#128) ----
+// Hacking a card that has one forces the white theme on you for 5 minutes (server-written users.forcedTheme = { id,
+// until }) and takes credit score. hack_drain's answer says so in flashbang = { theme: { id, until } | null (Darkest
+// Shades), shades, credit (the new score), lost (points taken) } (creditDelta works too); the users doc is checked as
+// well. One toast per flashbang.
+function noteFlashbang(fb, fromProfile = false) {
+  const o = fb && typeof fb === 'object' ? fb : {};
+  const theme = o.theme && typeof o.theme === 'object' ? o.theme : null;
+  const now = Date.now();
+  const until = Number(theme && theme.until) || 0;
+  const shades = !!(o.shades || o.darkestShades || o.blocked) || (!theme && Object.prototype.hasOwnProperty.call(o, 'theme'));
+  if (until > now) {
+    if (until <= st.fbSeenUntil) return;   // (already told about this one)
+    st.fbSeenUntil = until;
+  } else {
+    if (now - st.fbToastAt < 5000) return;
+    if (!shades) st.fbSeenUntil = Math.max(st.fbSeenUntil, now + 6 * 60 * 1000);   // (its theme turns up on the users doc next)
+  }
+  st.fbToastAt = now;
+  if (typeof toast !== 'function') return;
+  const credit = o.credit === undefined || o.credit === null || o.credit === '' ? NaN : Number(o.credit);
+  const drop = o.lost != null ? Number(o.lost) || 0 : -(Number(o.creditDelta) || 0);   // (lost: points taken; creditDelta: the change)
+  const creditTxt = !Number.isFinite(credit) ? ''
+    : drop > 0 ? ` Your credit score dropped ${Math.round(drop).toLocaleString()} to ${Math.round(credit).toLocaleString()}.`
+    : ` Your credit score is ${Math.round(credit).toLocaleString()} now.`;
+  if (fromProfile) toast(`A Flashbang Trigger got you. You're stuck in the white theme for ${fmtLeft(until - now)} more.`, 'error');
+  else if (until > now) toast(`Flashbang! That card had a trap. You're stuck in the white theme for ${fmtLeft(until - now)}.${creditTxt}`, 'error');
+  else if (shades) toast(`Flashbang! Your Darkest Shades blocked the white.${creditTxt || ' You still lost some credit score.'}`, 'error');
+  else toast(`Flashbang! That card had a trap.${creditTxt}`, 'error');
+}
+function checkForcedTheme() {
+  const ft = typeof myProfile !== 'undefined' && myProfile ? myProfile.forcedTheme : null;
+  const until = Number(ft && ft.until) || 0;
+  if (until > Date.now() + 1000 && until > st.fbSeenUntil) noteFlashbang({ theme: ft }, true);
+}
+
+// ---- Heat reducers (#128): summary.heatMods = [{ id, name, pct, text, ... }] (frixion-fbi.js's heatMods(); pct = how
+// much less heat each gain is, 0 for Identity Erasing) plus the disguise and Identity Erasing if they're missing ----
+const HEAT_MOD_NOTES = [
+  [/respect/i, 'From people buying gifts off your wish list'],
+  [/disguis/i, "Your new display name. Lasts until you're back to 0 stars"],
+  [/removal/i, 'Each one wears off after 60s'],
+  [/identit/i, 'Laundering into 1 to 5 accounts all gets the lowest heat'],
+];
+function heatModRows(d) {
+  const rows = [];
+  const now = Date.now();
+  (Array.isArray(d && d.heatMods) ? d.heatMods : []).forEach(m => {
+    if (!m || typeof m !== 'object') return;
+    let pct = Number(m.pct) || 0;
+    if (pct > 0 && pct < 1) pct *= 100;   // (sent as a fraction)
+    const id = String(m.id || '');
+    const name = String(m.name || id || 'Heat reducer');
+    const known = HEAT_MOD_NOTES.find(([re]) => re.test(id) || re.test(name));
+    let note = known ? known[1] : String(m.text || m.note || m.desc || '');
+    // Wanted Removal: how many are going and when the next one wears off
+    const stacks = Number(m.stacks) || 0;
+    const nextDrop = Number(m.nextDropAt) || 0;
+    if (known && /removal/i.test(id + ' ' + name) && stacks > 0) {
+      note = `${stacks} going${nextDrop > now ? `, the next wears off in ${fmtLeft(nextDrop - now)}` : ''}`;
+    }
+    rows.push({ id, name, pct: Math.max(0, Math.min(100, Math.round(pct * 10) / 10)), note });
+  });
+  const has = re => rows.some(r => re.test(r.id) || re.test(r.name));
+  if (d && d.wanted && d.wanted.disguise && !has(/disguis/i)) rows.push({ id: 'disguise', name: 'New display name', pct: 10, note: HEAT_MOD_NOTES[1][1] });
+  if (d && d.identityErased && !has(/identit/i)) rows.push({ id: 'identityErase', name: 'Identity Erasing', pct: 0, note: HEAT_MOD_NOTES[3][1] });
+  return rows;
+}
+function heatModsHtml(d) {
+  const rows = heatModRows(d);
+  // The ones that slow heat gains multiply together (Identity Erasing's halving was a one-off, so it's left out).
+  const withPct = rows.filter(r => r.pct > 0 && !/identit/i.test(r.id + ' ' + r.name));
+  const total = Math.round((1 - withPct.reduce((m, r) => m * (1 - r.pct / 100), 1)) * 1000) / 10;
+  return `<div class="hc-heat-mods">
+    <div class="hc-lbl">Heat reducers</div>
+    ${rows.length ? `<ul class="hc-hm-list">${rows.map(r => `<li class="hc-hm-row">
+      <span class="hc-hm-name">${e(r.name)}</span>
+      <span class="hc-hm-note">${e(r.note)}</span>
+      <span class="hc-hm-pct">${r.pct > 0 ? `-${e(String(r.pct))}% heat` : 'On'}</span>
+    </li>`).join('')}</ul>
+    ${withPct.length > 1 ? `<div class="hc-hm-total">All together, heat builds <b>${e(String(total))}%</b> slower.</div>` : ''}`
+    : '<div class="hc-hm-empty">Nothing is cutting your heat right now. Respected Status, Wanted Removal, Identity Erasing and a new display name while wanted all help.</div>'}
+  </div>`;
+}
+
 // ---------- JAIL ENFORCEMENT & BARRED WINDOW ----------
 window.isJailedClient = function () {
   return !!(st.data && st.data.jail && st.data.jail.active && Number(st.data.jail.until) > Date.now());
 };
 
+// Jail /shop passes (#128): summary.jailShop.passes = { shop, games, chat }. They're permanent, and only matter in jail.
+window.jailPass = function (kind) {
+  const p = st.data && st.data.jailShop && st.data.jailShop.passes;
+  return !!(p && p[kind]);
+};
+// Jail puts you in the white theme unless you have Shop and Codes Access (script.js's theme code should ask this).
+window.jailForcesWhite = function () { return window.isJailedClient() && !window.jailPass('shop'); };
+// Which pass lifts a jailGuardNav() label: Shop and Codes Access (Shop, Codes, music, decorating), Games and Friends
+// Access, Chatterbox Pass Unlimited (Servers and chat). Earning Orbs never opens up. Kept the same as
+// functions/_lib/frixion-jail.js's jailPassForLabel() (plus profiles, which only the page asks about).
+function jailPassForLabel(label) {
+  const s = String(label || '').toLowerCase();
+  if (!s || /\bearn/.test(s)) return '';
+  if (/\b(shop|bundle|banners?|wish ?list|codes?|music|decorat\w*|avatars?|profiles?|themes?|fonts?|deliver\w*|holiday|winter|factory|driver)\b/.test(s)) return 'shop';
+  if (/\b(games?|friends?)\b/.test(s)) return 'games';
+  if (/\b(servers?|chat|texts?|messages?)\b/.test(s)) return 'chat';
+  return '';
+}
+
 window.jailGuardNav = function (featureLabel = 'use that') {
   if (!window.isJailedClient()) return true;
+  const pass = jailPassForLabel(featureLabel);
+  if (pass && window.jailPass(pass)) return true;
   const j = st.data.jail;
   const left = fmtLeft(Number(j.until) - Date.now());
   if (typeof toast === 'function') {
@@ -106,35 +252,48 @@ window.jailGuardNav = function (featureLabel = 'use that') {
   return false;
 };
 
+function restoreOwnThemes() {
+  if (typeof myProfile !== 'undefined' && myProfile && typeof applyTheme === 'function') {
+    applyTheme(myProfile.theme || 'dark');
+    if (typeof applyShopTheme === 'function') applyShopTheme(myProfile.equippedTheme || null);
+    if (typeof renderSelfPanel === 'function') renderSelfPanel();
+  }
+}
+
 function syncJailUiState() {
   const jailed = window.isJailedClient();
   const wasJailed = document.body.classList.contains('is-jailed');
+  const forceWhite = jailed && !window.jailPass('shop');
+  const wasWhite = document.body.classList.contains('jail-white');
   document.body.classList.toggle('is-jailed', jailed);
+  document.body.classList.toggle('jail-white', forceWhite);
 
   if (jailed) {
-    // Force white theme (solitary confinement)
-    document.body.classList.remove('theme-ash', 'theme-onyx');
-    document.body.classList.add('theme-light');
-    document.body.dataset.theme = 'light';
-    document.documentElement.style.colorScheme = 'light';
-    if (typeof applyShopTheme === 'function') applyShopTheme(null);
-    document.body.classList.remove('shop-theme-active');
+    if (forceWhite) {
+      // Force white theme (solitary confinement)
+      document.body.classList.remove('theme-ash', 'theme-onyx');
+      document.body.classList.add('theme-light');
+      document.body.dataset.theme = 'light';
+      document.documentElement.style.colorScheme = 'light';
+      if (typeof applyShopTheme === 'function') applyShopTheme(null);
+      document.body.classList.remove('shop-theme-active');
+    } else if (wasWhite) {
+      restoreOwnThemes();   // Shop and Codes Access: the white comes off
+    }
     renderJailBanner();
     renderJailWindowInChat();
     if (typeof renderSelfPanel === 'function') renderSelfPanel();
     if (!wasJailed && typeof goHomePage === 'function') {
       const cv = $('chat-view');
-      const inServer = typeof currentServerId !== 'undefined' && !!currentServerId;
+      const inServer = typeof currentServerId !== 'undefined' && !!currentServerId && !window.jailPass('chat');   // (Chatterbox Pass: servers are fine)
       if (inServer || !cv || cv.classList.contains('hidden')) goHomePage('friends');
     }
   } else if (wasJailed) {
     removeJailBanner();
     removeJailWindow();
-    if (typeof myProfile !== 'undefined' && myProfile && typeof applyTheme === 'function') {
-      applyTheme(myProfile.theme || 'dark');
-      if (typeof applyShopTheme === 'function') applyShopTheme(myProfile.equippedTheme || null);
-      if (typeof renderSelfPanel === 'function') renderSelfPanel();
-    }
+    st.clickQueue = 0; st.clickQueueEst = 0; st.clickInflightEst = 0;
+    if (st.clickFlushTimer) { clearTimeout(st.clickFlushTimer); st.clickFlushTimer = null; }
+    restoreOwnThemes();
   }
 
   if (st.data && st.data.court && st.data.court.active) {
@@ -159,15 +318,35 @@ function renderJailBanner() {
   const j = st.data.jail;
   const left = fmtLeft(Number(j.until) - Date.now());
   const remMsgs = Math.max(0, (Number(j.msgsMax) || 15) - (Number(j.msgsUsed) || 0));
-  bar.innerHTML = `<span class="jail-bar-txt"><b>SOLITARY CONFINEMENT</b> · ${e(left)} left · <b>${remMsgs}/${j.msgsMax || 15}</b> DM texts remaining</span>`
+  const textsHtml = window.jailPass('chat')
+    ? '<b>Unlimited</b> texts'
+    : `<b>${remMsgs}/${j.msgsMax || 15}</b> DM texts remaining`;
+  bar.innerHTML = `<span class="jail-bar-txt"><b>SOLITARY CONFINEMENT</b> · ${e(left)} left · ${textsHtml}</span>`
     + (j.bailEligible
       ? `<button type="button" class="btn-secondary slim" id="jail-bar-bail">Pay Bail (${fmt(j.bailCost)})</button>`
-      : `<span class="jail-nobail">No Bail Eligible</span>`);
+      : `<span class="jail-nobail">No Bail Eligible</span>`)
+    + (j.staffEscape ? '<button type="button" class="btn-accent-inline slim jail-staff-escape" id="jail-bar-escape">Escape</button>' : '');
   const bailBtn = $('jail-bar-bail');
   if (bailBtn) {
     bailBtn.onclick = () => payBailFlow(typeof myUid !== 'undefined' ? myUid : '', j.bailCost);
   }
+  const escBtn = $('jail-bar-escape');
+  if (escBtn) escBtn.onclick = () => staffEscapeFlow(escBtn);
   void main;
+}
+
+// Staff in /sfmode who land in jail get a free way out with no stars (#128). The server checks the real rank.
+async function staffEscapeFlow(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await hackCall('staff_escape');
+    applyHackState(res);
+    eggFrom(res);
+    if (typeof toast === 'function') toast("You're out. No stars added.", 'success');
+  } catch (err) {
+    if (typeof toast === 'function') toast(err.message || "Couldn't get you out.", 'error');
+    if (btn && btn.isConnected) btn.disabled = false;
+  }
 }
 
 function removeJailWindow() {
@@ -175,12 +354,16 @@ function removeJailWindow() {
   if (w) w.remove();
 }
 
-function cellWindowSvg(clicks) {
+function cellWindowSvg(clicks, open = false) {
+  if (open) clicks = 1000;
+  clicks = Math.floor(clicks);
   const brokenAll = clicks >= 1000;
   const s3 = clicks >= 750;
   const s2 = clicks >= 500;
   const s1 = clicks >= 250;
-  const stageLabel = brokenAll
+  const stageLabel = open
+    ? "The window's wide open. Click to slip out."
+    : brokenAll
     ? 'ALL BARS BROKEN! Click once more to ESCAPE!'
     : `Barred Cell Window (${clicks}/1,000 hits${s3 ? ' · Nearly broken' : s2 ? ' · Heavy damage' : s1 ? ' · Cracked' : ''})`;
   const crackSvg = s1 ? '<path d="M18 14l9 14-6 18M92 18l-10 16 8 15" stroke="#dc2626" stroke-width="1.6" fill="none" opacity=".75"/>' : '';
@@ -208,6 +391,60 @@ function cellWindowSvg(clicks) {
   </svg><div class="jw-label">${e(stageLabel)}</div>`;
 }
 
+// ---- window.FxJail (jailshop.js, #128) ----
+// FxJail.power() is the click power to show (a number, or { power, od }); FxJail.isWindowOpen() is Smooth Criminal;
+// FxJail.handlePointerDown(ev, windowEl, sendClicks) returns true when it takes the press over (Laser Cutter hold) and
+// then calls sendClicks(delta, od) itself (or sendClicks({ delta, od })). Without jailshop.js the summary's jailShop
+// block is used.
+function fxJail() { const f = window.FxJail; return f && typeof f === 'object' ? f : null; }
+function jailPowerNow() {
+  const f = fxJail();
+  let p = NaN;
+  if (f && typeof f.power === 'function') {
+    try { const v = f.power(); p = Number(v && typeof v === 'object' ? v.power : v); } catch (_) {}
+  }
+  if (!(p > 0)) p = Number(st.data && st.data.jailShop && st.data.jailShop.power) || 1;
+  return Math.max(1, p);
+}
+function fxJailOd() {
+  const f = fxJail();
+  if (!f) return false;
+  try {
+    if (typeof f.isOverdrive === 'function') return !!f.isOverdrive();
+    if (typeof f.overdrive === 'function') return !!f.overdrive();
+    if (typeof f.power === 'function') { const v = f.power(); return !!(v && typeof v === 'object' && v.od); }
+  } catch (_) {}
+  return false;
+}
+function jailWindowOpenNow() {
+  const f = fxJail();
+  if (f && typeof f.isWindowOpen === 'function') {
+    try { if (f.isWindowOpen()) return true; } catch (_) {}
+  }
+  return !!(st.data && st.data.jailShop && st.data.jailShop.smooth);
+}
+const fmtPow = p => String(Math.round(p * 10) / 10);
+// The count shown: the server's last word plus what was clicked since (by the click power shown).
+function jailClicksShown() {
+  const srv = Number(st.data && st.data.jail && st.data.jail.clicks) || 0;
+  return Math.min(1000, srv + st.clickQueueEst + st.clickInflightEst);
+}
+
+function paintJailWindow() {
+  const box = $('jail-window-box');
+  if (!box || !st.data || !st.data.jail) return;
+  const open = jailWindowOpenNow();
+  let art = box.querySelector('.jw-art');
+  if (!art) {
+    art = document.createElement('span');
+    art.className = 'jw-art';
+    box.insertBefore(art, box.firstChild);
+  }
+  art.innerHTML = cellWindowSvg(jailClicksShown(), open)
+    + (open ? '' : `<span class="jw-power">Click power x${e(fmtPow(jailPowerNow()))}</span>`);
+  box.classList.toggle('is-open', open);
+}
+
 function renderJailWindowInChat() {
   if (!window.isJailedClient()) { removeJailWindow(); return; }
   const chatView = $('chat-view');
@@ -223,55 +460,110 @@ function renderJailWindowInChat() {
     box.id = 'jail-window-box';
     box.className = 'jail-window-box';
     chatView.appendChild(box);
+    // Laser Cutter: window.FxJail takes the press over and sends its own clicks while it's held.
+    box.addEventListener('pointerdown', ev => {
+      st.jwTookOver = false;
+      const f = fxJail();
+      if (!f || typeof f.handlePointerDown !== 'function' || !window.isJailedClient() || st.escapeBusy) return;
+      if (jailWindowOpenNow() || jailClicksShown() >= 1000) return;   // that click is the escape
+      try { st.jwTookOver = f.handlePointerDown(ev, box, sendJailClicks) === true; } catch (_) { st.jwTookOver = false; }
+    });
+    box.addEventListener('click', ev => {
+      if (st.jwTookOver && ev.detail !== 0) { st.jwTookOver = false; return; }   // (a keyboard press has detail 0)
+      st.jwTookOver = false;
+      if (!window.isJailedClient() || st.escapeBusy) return;
+      if (jailWindowOpenNow() || jailClicksShown() >= 1000) { jailEscapeFlow(); return; }
+      queueJailClicks(1, fxJailOd());
+    });
   }
-  const clicks = Math.min(1000, Number(st.data.jail.clicks) || 0);
-  box.innerHTML = cellWindowSvg(clicks);
-  box.onclick = async () => {
-    if (!window.isJailedClient() || st.escapeBusy) return;
-    const cur = Math.min(1000, Number(st.data.jail.clicks) || 0);
-    if (cur >= 1000) {
-      st.escapeBusy = true;
-      try {
-        // Flush any pending queue first, then escape
-        if (st.clickQueue > 0) {
-          const q = st.clickQueue; st.clickQueue = 0;
-          await hackCall('jail_window_click', { delta: q });
-        }
-        const res = await hackCall('jail_escape');
-        applyHackState(res);
-        if (typeof eggFind === 'function') eggFind('jailbreak');
-        if (typeof toast === 'function') toast('ESCAPED PRISON! You are now Wanted by the FBI.', 'error');
-      } catch (err) {
-        if (typeof toast === 'function') toast(err.message || 'Escape failed.', 'error');
-      } finally {
-        st.escapeBusy = false;
-      }
-      return;
-    }
-    st.data.jail.clicks = Math.min(1000, cur + 1);
-    st.clickQueue += 1;
-    box.innerHTML = cellWindowSvg(st.data.jail.clicks);
-    if (st.clickQueue >= 15 || st.data.jail.clicks >= 1000) {
-      flushJailClicks();
-    } else if (!st.clickFlushTimer) {
-      st.clickFlushTimer = setTimeout(flushJailClicks, 350);
-    }
-  };
+  paintJailWindow();
 }
 
-async function flushJailClicks() {
+// The callback handed to FxJail.handlePointerDown: sendClicks(delta, od) or sendClicks({ delta, od }).
+function sendJailClicks(delta, od) {
+  if (delta && typeof delta === 'object') { od = delta.od; delta = delta.delta; }
+  const n = Math.max(0, Math.floor(Number(delta) || 0));
+  if (!n || !window.isJailedClient() || st.escapeBusy || !$('jail-window-box')) return;
+  queueJailClicks(n, !!od);
+}
+
+function queueJailClicks(n, od) {
+  if (!st.data || !st.data.jail) return;
+  if (jailClicksShown() >= 1000) return;   // all bars down: the next click is the escape
+  od = !!od;
+  if (st.clickQueue > 0 && st.clickQueueOd !== od) flushJailClicks();   // one batch, one Overdrive flag
+  st.clickQueue += n;
+  st.clickQueueOd = od;
+  st.clickQueueEst += n * jailPowerNow();
+  paintJailWindow();
+  if (st.clickQueue >= 20 || jailClicksShown() >= 1000) {
+    flushJailClicks();
+  } else if (!st.clickFlushTimer) {
+    st.clickFlushTimer = setTimeout(flushJailClicks, 1000);
+  }
+}
+
+// Sends the waiting clicks as one jail_window_click { delta, od } (batches go one at a time). Returns the chain.
+function flushJailClicks() {
   if (st.clickFlushTimer) { clearTimeout(st.clickFlushTimer); st.clickFlushTimer = null; }
   const q = st.clickQueue;
-  if (!q) return;
+  if (!q) return st.clickChain;
+  const od = st.clickQueueOd;
+  const est = st.clickQueueEst;
   st.clickQueue = 0;
-  try {
-    const res = await hackCall('jail_window_click', { delta: q });
-    if (st.data && st.data.jail && res.clicks != null) {
-      st.data.jail.clicks = Math.max(Number(st.data.jail.clicks) || 0, Number(res.clicks) || 0);
-      if ($('jail-window-box')) $('jail-window-box').innerHTML = cellWindowSvg(st.data.jail.clicks);
+  st.clickQueueEst = 0;
+  st.clickInflightEst += est;
+  st.clickChain = st.clickChain.then(async () => {
+    try {
+      const res = await hackCall('jail_window_click', od ? { delta: q, od: true } : { delta: q });
+      if (st.data && st.data.jail && res && res.clicks != null) {
+        st.data.jail.clicks = Math.max(Number(st.data.jail.clicks) || 0, Number(res.clicks) || 0);
+      }
+    } catch (_) {
+    } finally {
+      st.clickInflightEst = Math.max(0, st.clickInflightEst - est);
+      paintJailWindow();
     }
-  } catch (_) {}
+  });
+  return st.clickChain;
 }
+
+// Breaks out through the window: all 1,000 hits in (C4 puts them all in), or Smooth Criminal's open window.
+async function jailEscapeFlow() {
+  if (!window.isJailedClient() || st.escapeBusy) return null;
+  st.escapeBusy = true;
+  const open = jailWindowOpenNow();
+  try {
+    // Flush any pending queue first (and wait for batches already on their way), then escape
+    if (!open) await flushJailClicks();
+    const res = await hackCall('jail_escape');
+    applyHackState(res);
+    if (typeof eggFind === 'function') eggFind('jailbreak');
+    if (typeof toast === 'function') {
+      if (!open) toast('ESCAPED PRISON! You are now Wanted by the FBI.', 'error');
+      else toast(Number(res && res.wanted && res.wanted.stars) > 0 ? 'You slipped out the window. The FBI wants you now.' : 'You slipped out the window.', 'error');
+    }
+    return res;
+  } catch (err) {
+    if (typeof toast === 'function') toast(err.message || 'Escape failed.', 'error');
+    st.escapeBusy = false;
+    await refreshHackStatus();   // (the count shown was off: get the real one)
+    return null;
+  } finally {
+    st.escapeBusy = false;
+  }
+}
+window.hackJailEscape = jailEscapeFlow;
+
+// Jail /shop (#128): sending exactly "/shop" (any case) from any message box while jailed opens the jail shop instead.
+// script.js asks this first in its send paths: true = it was handled (open the shop, clear the box, send nothing).
+window.hackJailShopCommand = function (text) {
+  if (!/^\s*\/shop\s*$/i.test(String(text == null ? '' : text)) || !window.isJailedClient()) return false;
+  const f = fxJail();
+  if (!f || typeof f.open !== 'function') return false;
+  try { f.open(); } catch (_) { return false; }
+  return true;
+};
 
 window.hackRenderChatHooks = function () {
   if (window.isJailedClient()) renderJailWindowInChat();
@@ -280,6 +572,7 @@ window.hackRenderChatHooks = function () {
 
 window.hackBeforeSendDm = async function () {
   if (!window.isJailedClient()) return true;
+  if (window.jailPass('chat')) return true;   // Chatterbox Pass Unlimited: no text limit (#128)
   if (typeof currentView !== 'undefined' && currentView !== 'dm') {
     if (typeof toast === 'function') toast('While in Jail, you can only send DMs.', 'error');
     return false;
@@ -364,10 +657,13 @@ function renderCourtBody() {
       const res = await hackCall('court_plea', { plea, statement });
       const v = res.verdict || {};
       const vb = $('court-verdict-box');
+      const bailNote = autoBailText(res);   // a Bail Ticket or Clean Ticket paid it at once (#128)
+      if (bailNote) res.autoBailShown = true;
       vb.classList.remove('hidden');
       vb.innerHTML = `<div class="court-verdict ${v.guilty ? 'is-guilty' : 'is-free'}">
         <div class="cv-title">${v.guilty ? `GUILTY — ${v.sentenceDays} Real Day${v.sentenceDays === 1 ? '' : 's'} in Jail` : 'NOT GUILTY — Charges Dismissed'}</div>
         <div class="cv-speech">${e(v.speech || '')}</div>
+        ${bailNote ? `<div class="court-autobail">${e(bailNote)}</div>` : ''}
         <button type="button" class="btn-secondary slim" id="court-ack-btn">Acknowledge Ruling</button>
       </div>`;
       $('court-submit-btn').classList.add('hidden');
@@ -479,16 +775,64 @@ function renderHackWindow() {
   else renderProfileVisBody(body, true);
 }
 
+// The Black Market's other goods (#128): Darkest Shades, Identity Erasing, Wanted Removal (bought with bm_buy).
+function bmGoodsHtml(d, eggCount) {
+  const stars = Number(d.wanted && d.wanted.stars) || 0;
+  const removal = heatModRows(d).find(r => /removal/i.test(r.id + ' ' + r.name));
+  return BM_ITEMS.map(it => {
+    let act = '';
+    let note = '';
+    let owned = false;
+    if (it.key === 'darkestShades' && d.darkestShades) {
+      owned = true;
+      act = '<button type="button" class="btn-secondary slim" disabled>Owned</button>';
+    } else if (it.key === 'identityErase' && d.identityErased) {
+      owned = true;
+      act = '<button type="button" class="btn-secondary slim" disabled>Active</button>';
+    } else if (it.key === 'wantedRemoval' && stars < 1) {
+      act = '<button type="button" class="btn-secondary slim" disabled>No stars to remove</button>';
+    } else {
+      act = `<button type="button" class="btn-accent-inline slim" data-buy-bm="${it.key}">Buy (${fmt(it.cost)})</button>`;
+    }
+    if (it.eggs && !owned) {
+      note = `<div class="bm-req${eggCount >= it.eggs ? ' is-met' : ''}">Needs ${fmt(it.eggs)} Easter Eggs (you have ${fmt(eggCount)})</div>`;
+    }
+    if (it.key === 'wantedRemoval' && removal && removal.pct > 0) {
+      note = `<div class="bm-live">Working now: heat builds ${e(String(removal.pct))}% slower</div>`;
+    }
+    return `<div class="bm-card bm-good${owned ? ' is-owned' : ''}">
+      <div class="bm-tier-row"><span class="bm-tier-badge">${e(it.tag)}</span><span class="bm-cost">${fmt(it.cost)} Orbs${it.eggs ? ` + ${fmt(it.eggs)} Easter Eggs` : ''}</span></div>
+      <div class="bm-name">${e(it.name)}</div>
+      <ul class="bm-specs">${it.specs.map(s => `<li>${e(s)}</li>`).join('')}</ul>
+      ${note}
+      <div class="bm-act">${act}</div>
+    </div>`;
+  }).join('');
+}
+
+const BM_BOUGHT = {
+  darkestShades: "Darkest Shades on. Flashbangs can't blind you now.",
+  identityErase: 'Identity erased. Your stars are gone and your heat is cut in half.',
+  wantedRemoval: 'A star came off, and your heat builds 5% slower for the next 60s.',
+};
+
 function renderBlackMarketBody(body) {
   const d = st.data || {};
   const tiers = d.tiers || [];
   const eggCount = typeof eggFoundSet !== 'undefined' ? eggFoundSet.size : 0;
+  const stars = Number(d.wanted && d.wanted.stars) || 0;
+  // A star wears off per hour online (#128): wanted.nextStarMs is the online time left until the next one (or worked out
+  // from wanted.onlineMs, the online time counted toward it).
+  const w = d.wanted || {};
+  const nextMs = Number(w.nextStarMs) > 0 ? Number(w.nextStarMs)
+    : Number.isFinite(Number(w.onlineMs)) && w.onlineMs != null ? HOUR_MS - (Math.max(0, Number(w.onlineMs)) % HOUR_MS) : 0;
+  const nextStarTxt = stars > 0 && nextMs > 0 ? ` · Next star off in ${e(fmtLeft(nextMs))} online` : '';
   body.innerHTML = `
     <div class="bm-intro">
       ${FBI_ICON_SVG}
       <div>
         <div class="bm-title">Encrypted Hardware Shop</div>
-        <div class="bm-sub">Found Eggs: <b>${eggCount}</b> · Wanted: <b>${d.wanted?.stars || 0}/5 ★</b> · Beware the FBI.</div>
+        <div class="bm-sub">Found Eggs: <b>${eggCount}</b> · Wanted: <b>${stars}/5 ★</b>${nextStarTxt} · Beware the FBI.</div>
       </div>
     </div>
     <div class="bm-grid">
@@ -510,9 +854,29 @@ function renderBlackMarketBody(body) {
         </div>`;
       }).join('')}
     </div>
+    <div class="bm-section-title">Other goods</div>
+    <div class="bm-grid">${bmGoodsHtml(d, eggCount)}</div>
   `;
   body.querySelectorAll('[data-open-tier]').forEach(b => {
     b.onclick = () => { st.activeTier = Number(b.dataset.openTier); st.tab = 'console'; st.session = null; renderHackWindow(); };
+  });
+  body.querySelectorAll('[data-buy-bm]').forEach(b => {
+    b.onclick = async () => {
+      const it = BM_ITEMS.find(x => x.key === b.dataset.buyBm);
+      if (!it) return;
+      b.disabled = true;
+      try {
+        const res = await hackPayCall('bm_buy', { item: it.key }, { title: it.name, amount: it.cost });
+        applyHackState(res);
+        eggFrom(res);
+        if (typeof window.bankRefresh === 'function') window.bankRefresh();
+        renderHackWindow();
+        if (typeof toast === 'function') toast(BM_BOUGHT[it.key] || `Bought ${it.name}.`, 'success');
+      } catch (err) {
+        if (!err.cancelled && typeof toast === 'function') toast(err.message || `Couldn't buy ${it.name}.`, 'error');
+        if (b.isConnected) b.disabled = false;
+      }
+    };
   });
   body.querySelectorAll('[data-buy-tier]').forEach(b => {
     b.onclick = async () => {
@@ -683,7 +1047,8 @@ function renderSessionChallenge(area) {
       $('hc-drain-btn').disabled = true;
       try {
         const res = await hackCall('hack_drain', { sessionId: s.sessionId, amount: amt, cvv: s.crackedCard.cvv });
-        applyHackState(res);
+        applyHackState(res);   // (a Flashbang in the answer is told there)
+        setTimeout(checkForcedTheme, 3000);   // (or it shows up on the users doc)
         st.session = null;
         if (typeof toast === 'function') toast(`Stole ${fmt(res.stolen)} Orbs into your console stash!`, 'success');
         st.tab = 'launder';
@@ -806,6 +1171,7 @@ function renderSessionChallenge(area) {
       }
       s.crackedCard = res.card;
       s.maxSteal = res.maxSteal;
+      if (res.flashbang) noteFlashbang(res.flashbang);   // (#128: that card's owner had a Flashbang Trigger)
       renderHackStage();
     } catch (err) {
       if (typeof toast === 'function') toast(err.message || 'Verification failed.', 'error');
@@ -822,6 +1188,7 @@ function renderLaunderBody(body) {
       <div><div class="hc-lbl">UNLAUNDERED CONSOLE STASH</div><div class="hc-big">${fmt(d.hotOrbs || 0)} Orbs</div></div>
       <div><div class="hc-lbl">FBI HEAT</div><div class="hc-big">${Number(d.hotHeat) || 0}%</div></div>
     </div>
+    ${heatModsHtml(d)}
     <p class="hcs-sub">Split up to <b>5 accounts</b> to lower FBI trace risk. Leaving Orbs in your console builds heat quickly.</p>
     ${cdMs > 0 ? `<div class="hc-protected">Tier 1 Cooldown: Wait ${e(fmtLeft(cdMs))} before transferring (Tier 2 &amp; 3 have 0 cooldown).</div>` : ''}
     <div id="hc-splits-wrap"></div>
@@ -984,6 +1351,7 @@ window.renderBankSecurityTab = function (body) {
           </div>`;
         }).join('')}
       </div>
+      <div class="bsec-fxcardsec" id="bsec-fxcardsec"></div>
     </div>
   `;
 
@@ -1037,6 +1405,13 @@ window.renderBankSecurityTab = function (body) {
       }
     };
   });
+
+  // #128: the card security part (Transactions Freezers, freezing cards, Flashbang Trigger) is cardsec.js's
+  const cs = window.FxCardSec;
+  const csBox = body.querySelector('#bsec-fxcardsec');
+  if (csBox && cs && typeof cs.render === 'function') {
+    try { cs.render(csBox, st.data || {}); } catch (err) { console.warn('Card security did not render:', err); }
+  }
 };
 
 window.hackReplaceCard = async function (cardId) {
@@ -1118,6 +1493,7 @@ window.hackDecorateProfileModal = function (username, info) {
     ${w ? `<div class="pfbi-row">
       <div class="pfbi-badge">${FBI_ICON_SVG}<span>WANTED: ${'★'.repeat(w.stars)}${'☆'.repeat(5 - w.stars)} (${fmt(w.bounty)} Orbs bounty)</span></div>
       ${info.canSnitch ? `<button type="button" class="btn-danger slim" id="pfbi-snitch-btn">Rat Out to FBI</button>` : ''}
+      ${info.canResetStars && !info.canSnitch ? '<button type="button" class="btn-secondary slim" id="pfbi-reset-btn">Reset stars</button>' : ''}
     </div>` : ''}
     ${snitchOnly ? `<div class="pfbi-row">
       <div class="pfbi-badge">${FBI_ICON_SVG}<span>Higher-Rank FBI Authority</span></div>
@@ -1151,16 +1527,110 @@ window.hackDecorateProfileModal = function (username, info) {
   if ($('pfbi-bail-btn')) {
     $('pfbi-bail-btn').onclick = () => payBailFlow(username, j.bailCost);
   }
+  if ($('pfbi-reset-btn')) {
+    $('pfbi-reset-btn').onclick = async () => {
+      const btn = $('pfbi-reset-btn');
+      btn.disabled = true;
+      if (!(await window.hackResetStars()) && btn.isConnected) btn.disabled = false;
+    };
+  }
+};
+
+// Admins and up reset their own wanted stars to 0 (#128; the server checks the real rank). script.js's profile card
+// calls this (or passes canResetStars in hackDecorateProfileModal's info for your own profile). True when it worked.
+window.hackResetStars = async function () {
+  try {
+    const res = await hackCall('stars_reset');
+    applyHackState(res);
+    eggFrom(res);
+    if (!res || res.wanted === undefined) await refreshHackStatus();
+    if (typeof toast === 'function') toast(res && res.reset === false ? "You don't have any stars to reset." : 'Your wanted stars are back to 0.', 'success');
+    const me = typeof myUid !== 'undefined' ? myUid : '';
+    const pm = $('profile-modal');
+    if (me && pm && !pm.classList.contains('hidden') && pm.dataset.user === me && typeof openProfileModal === 'function') openProfileModal(me);
+    if (st.winOpen) renderHackWindow();
+    return true;
+  } catch (err) {
+    if (typeof toast === 'function') toast(err.message || "Couldn't reset your stars.", 'error');
+    return false;
+  }
+};
+
+// Changing your display name with 1+ stars is a disguise (#128): 10% less heat until you're back at 0 stars. script.js
+// calls this after a display name change; the server compares the name and decides.
+window.hackDisguiseCheck = async function () {
+  const before = !!(st.data && st.data.wanted && st.data.wanted.disguise);
+  try {
+    const res = await hackCall('disguise_check');
+    applyHackState(res);
+    eggFrom(res);
+    const turnedOn = res && res.turnedOn !== undefined ? res.turnedOn === true : !before && !!(res && res.wanted && res.wanted.disguise);
+    if (turnedOn && typeof toast === 'function') {
+      toast("New name, new look. Your heat builds 10% slower until you're back at 0 stars.", 'success');
+    }
+    return res;
+  } catch (_) {
+    return null;
+  }
 };
 
 // ---------- STATE SYNC ----------
 function applyHackState(res) {
   if (!res || typeof res !== 'object') return;
   if (!st.data) st.data = {};
-  const keys = ['tiers', 'discovered', 'staffImmune', 'untraceableLocked', 'settings', 'caps', 'hotOrbs', 'hotAt', 'hotHeat', 'transferCdLeftMs', 'court', 'jail', 'wanted', 'profileVis', 'protections', 'hackAlerts'];
+  const keys = ['tiers', 'discovered', 'staffImmune', 'untraceableLocked', 'settings', 'caps', 'hotOrbs', 'hotAt', 'hotHeat', 'transferCdLeftMs', 'court', 'jail', 'wanted', 'profileVis', 'protections', 'hackAlerts',
+    'identityErased', 'darkestShades', 'heatMods', 'jailShop'];   // (the last four: #128)
   keys.forEach(k => { if (res[k] !== undefined) st.data[k] = res[k]; });
   window.hackDiscoveredBlackMarket = !!(st.data.discovered || (st.data.tiers && st.data.tiers.length));
+  // #128: the summary goes out to the other add-ons (jailshop.js first, so the jail window shows its click power)
+  window.fxHackSummary = st.data;
+  const f = fxJail();
+  if (f && typeof f.onSummary === 'function') { try { f.onSummary(st.data); } catch (err) { console.warn('FxJail.onSummary:', err); } }
   syncJailUiState();
+  try { document.dispatchEvent(new CustomEvent('fx-hack-summary', { detail: st.data })); } catch (_) {}
+  // ...and this answer's news
+  if (res.autoBail && !res.autoBailShown && typeof toast === 'function') {
+    res.autoBailShown = true;
+    toast(autoBailText(res), 'success');
+  }
+  if (res.flashbang) noteFlashbang(res.flashbang);
+  checkForcedTheme();
+  scheduleOnlineTick();
+}
+
+// ---- The online heartbeat (#128): a wanted star wears off per hour online. While the page is visible and you have
+// 1+ stars it sends online_tick every 5 minutes (and once on load); the server counts the real time between ticks,
+// capped, so a hidden or closed page doesn't count.
+function onlineTickDue() {
+  if (st.tickBusy || document.hidden) return false;
+  if (typeof myUid === 'undefined' || !myUid) return false;
+  if (!((Number(st.data && st.data.wanted && st.data.wanted.stars) || 0) >= 1)) return false;
+  return Date.now() - st.lastTickAt >= ONLINE_TICK_MS;
+}
+async function onlineTick() {
+  if (!onlineTickDue()) return;
+  st.tickBusy = true;
+  st.lastTickAt = Date.now();
+  const uid = myUid;
+  try {
+    const res = await hackCall('online_tick');
+    if (typeof myUid === 'undefined' || myUid !== uid) return;
+    applyHackState(res);
+    eggFrom(res);
+    const n = Number(res && (res.removed != null ? res.removed : res.starsRemoved)) || 0;
+    if (n > 0 && typeof toast === 'function') {
+      const left = Number(st.data && st.data.wanted && st.data.wanted.stars) || 0;
+      toast(n === 1 ? `A wanted star wore off. ${left ? `${left} left.` : "You're clean."}` : `${n} wanted stars wore off. ${left ? `${left} left.` : "You're clean."}`, 'success');
+    }
+    if (st.winOpen && st.tab === 'market') renderHackWindow();
+  } catch (_) {
+  } finally {
+    st.tickBusy = false;
+  }
+}
+// The first tick after a summary shows 1+ stars goes out right away (the "once on load" one); the rest wait their turn.
+function scheduleOnlineTick() {
+  if (onlineTickDue()) setTimeout(onlineTick, 0);
 }
 
 async function refreshHackStatus(opts = {}) {
@@ -1181,17 +1651,29 @@ window.hackState = () => st.data;
 
 window.hackInitForUser = function () {
   if (st.pollTimer) clearInterval(st.pollTimer);
+  if (st.onlineTimer) clearInterval(st.onlineTimer);
   st.data = null;
+  window.fxHackSummary = null;
   st.session = null;
   st.scanResult = null;
   st.winOpen = false;
+  st.lastTickAt = 0;
+  st.fbSeenUntil = 0;
+  st.fbToastAt = 0;
   if ($('hack-win')) $('hack-win').classList.add('hidden');
   removeJailBanner();
   removeJailWindow();
-  setTimeout(() => { refreshHackStatus(); }, 1800);
+  setTimeout(() => { refreshHackStatus(); }, 1800);   // (its answer also sends the first online tick, with 1+ stars)
   st.pollTimer = setInterval(() => {
     if (document.hidden) return;   // (not in a background tab: each one is a server call)
     if (typeof myUid !== 'undefined' && myUid) refreshHackStatus();
   }, 45000);
+  st.onlineTimer = setInterval(onlineTick, 60000);   // (only a local check: a tick goes out every 5 minutes)
 };
+
+// For jailshop.js and cardsec.js (#128): the same hack calls (with the payment picker), and a way to hand this file
+// a hack answer they got, so everything (and the 'fx-hack-summary' event) updates without another status call.
+window.hackCall = hackCall;
+window.hackPayCall = hackPayCall;
+window.hackApplyState = applyHackState;
 })();

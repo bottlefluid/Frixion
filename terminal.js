@@ -31,9 +31,11 @@ function promptPrefixFor(ownerName) {
   return `C:\\Users\\${who}>`;
 }
 
+// Terminal lines can sit in a chat message other people read, and they echo what was typed, so they get the word filter.
+const filterLine = it => (it && typeof it.s === 'string' && typeof applyMessageFilter === 'function' ? { ...it, s: applyMessageFilter(it.s) } : it);
 function pushLines(arr, ...items) {
   for (const it of items) {
-    arr.push(typeof it === 'string' ? { t: 'out', s: it } : it);
+    arr.push(filterLine(typeof it === 'string' ? { t: 'out', s: it } : it));
   }
   while (arr.length > 60) arr.shift();
 }
@@ -203,7 +205,7 @@ async function execTerminalDm(targetRaw, textRaw) {
     db.collection('users').doc(myUid).update({ 'stats.dmsStarted': FieldValue.increment(1) }).catch(() => {});
   }
   await ref.collection('messages').add({
-    text: msgText,
+    text: typeof applyMessageFilter === 'function' ? applyMessageFilter(msgText) : msgText,   // same word filter as chat
     uid: myUid,
     username: myProfile.username,
     createdAt: FieldValue.serverTimestamp(),
