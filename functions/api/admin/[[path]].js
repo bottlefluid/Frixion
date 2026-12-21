@@ -1055,6 +1055,7 @@ const EGGS = {
   venioneye: 'e', gubbyminer: 'e', taxseason: 'm',                       // v4.82: enable Venion plugin, mine GubbyCoin, pay card purchase tax
   blackmarket: 'e', jailbreak: 'h', peekaboo: 'v', vpntrace: 'm',         // v4.83: Secret Black Market, Prison Escape, 1% Blacklist Bypass, VPN Masking Ping
   rootaccess: 'e', gubbygift: 'm', speeddemon: 'm',                       // v4.84: Frixion Terminal, Gift GubbyCoin, >1x Music speed
+  toprow: 'e', haggler: 'e', dj: 'e',                                     // v4.85: pin 3 chats, change a garden trade, change a music shortcut
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -2135,6 +2136,9 @@ async function loanCheck(env, me, { with: other }) {
 //   offer   the sender's app takes the give items out of its backpack once this says yes (the trade holds them);
 //   accept  the receiver's app swaps both sides in its own backpack once this says yes;
 //   decline / cancel   nothing moves on the receiver's side;
+//   counter the receiver answers with a changed offer (#138): theirs is declined (countered: the new id) and a new open
+//           trade goes back the other way (counterOf: the old id), in one commit; the new one holds the receiver's give
+//           items like any offer, and the first sender collects their things back as for any decline;
 //   collect the sender's app gets what the trade owes it, once: the want items (accepted) or its own back (declined),
 //           and fromDone stops a second app collecting again. A cancel is collected at once.
 // Each person's app is told through ggTradeIn on their profile ({ at, from, kind }). Checks against the saved backpacks
@@ -2159,7 +2163,10 @@ function tradeItems(x) {
 const tradeEmpty = t => TRADE_KINDS.every(k => !Object.keys(t[k]).length);
 const backpackOf = u => { const b = u && u.tb && u.tb.ggBackpack; return b && typeof b === 'object' ? b : {}; };
 const hasItems = (bp, t) => TRADE_KINDS.every(k => Object.entries(t[k]).every(([id, c]) => (Number((bp[k] || {})[id]) || 0) >= c));
-const tradeShown = (id, d) => ({ id, from: d.from, to: d.to, give: d.give || {}, want: d.want || {}, note: d.note || '', status: d.status, at: d.at, fromDone: d.fromDone === true });
+const tradeShown = (id, d) => ({ id, from: d.from, to: d.to, give: d.give || {}, want: d.want || {}, note: d.note || '', status: d.status, at: d.at, fromDone: d.fromDone === true,
+  ...(d.counterOf ? { counterOf: d.counterOf } : {}), ...(d.countered ? { countered: d.countered } : {}) });
+const tradeNewId = () => 't' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
+const tradeCreate = (env, id, d) => ({ update: { name: docName(env, `gardenTrades/${id}`), fields: Object.fromEntries(Object.entries(d).map(([k, v]) => [k, encAny(v)])) }, currentDocument: { exists: false } });
 const tradeNote = (env, name, from, kind) => ({ update: { name: docName(env, `users/${name}`), fields: { ggTradeIn: encAny({ at: Date.now(), from, kind }) } },
   updateMask: { fieldPaths: ['ggTradeIn'] }, currentDocument: { exists: true } });
 const tradeSet = (env, id, fields, updateTime) => ({ update: { name: docName(env, `gardenTrades/${id}`), fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, encAny(v)])) },
@@ -2179,12 +2186,9 @@ async function gardenTrade(env, b) {
     if (!hasItems(backpackOf(u), give)) fail(409, 'Your backpack doesn\'t have all of that.');
     const open = await fsQuery(env, 'gardenTrades', [['from', me.name], ['status', 'open']], TRADE_OPEN_MAX + 1);
     if (open.length >= TRADE_OPEN_MAX) fail(429, `You have ${TRADE_OPEN_MAX} offers waiting already. Cancel one first.`);
-    const id = 't' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
+    const id = tradeNewId();
     const d = { from: me.name, to, give, want, note, status: 'open', at: Date.now(), fromDone: false };
-    const done = await fsCommit(env, [
-      { update: { name: docName(env, `gardenTrades/${id}`), fields: Object.fromEntries(Object.entries(d).map(([k, v]) => [k, encAny(v)])) }, currentDocument: { exists: false } },
-      tradeNote(env, to, me.name, 'offer'),
-    ]);
+    const done = await fsCommit(env, [tradeCreate(env, id, d), tradeNote(env, to, me.name, 'offer')]);
     if (!done) fail(409, 'Frixion is busy. Try again.');
     return { ok: true, trade: tradeShown(id, d) };
   }
@@ -2195,13 +2199,27 @@ async function gardenTrade(env, b) {
     const u = mine(prof, me);
     if (!t || (t.data.from !== me.name && t.data.to !== me.name)) fail(404, 'That trade isn\'t there.');
     const d = t.data, mineOut = d.from === me.name;
-    let fields, note = null;
+    let fields, note = null, made = null;
     if (action === 'accept' || action === 'decline') {
       if (mineOut) fail(403, 'Only the other person can answer it.');
       if (d.status !== 'open') fail(409, 'That trade was already answered.');
       if (action === 'accept' && !hasItems(backpackOf(u), tradeItems(d.want) || { seeds: {}, sprinklers: {} })) fail(409, 'Your backpack doesn\'t have what they want any more.');
       fields = { status: action === 'accept' ? 'accepted' : 'declined', decidedAt: Date.now() };
       note = tradeNote(env, d.from, me.name, fields.status);
+    } else if (action === 'counter') {
+      if (mineOut) fail(403, 'Only the other person can answer it.');
+      if (d.status !== 'open') fail(409, 'That trade was already answered.');
+      const give = tradeItems(b.give), want = tradeItems(b.want), text = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!give || !want || (tradeEmpty(give) && tradeEmpty(want))) fail(400, 'Pick what to give and what you want.');
+      if (!hasItems(backpackOf(u), give)) fail(409, 'Your backpack doesn\'t have all of that.');
+      const them = await fsGet(env, `users/${d.from}`);
+      if (!them || them.terminated === true) fail(404, 'No account has that username.');
+      const open = await fsQuery(env, 'gardenTrades', [['from', me.name], ['status', 'open']], TRADE_OPEN_MAX + 1);
+      if (open.length >= TRADE_OPEN_MAX) fail(429, `You have ${TRADE_OPEN_MAX} offers waiting already. Cancel one first.`);
+      const nid = tradeNewId();
+      made = { id: nid, d: { from: me.name, to: d.from, give, want, note: text, status: 'open', at: Date.now(), fromDone: false, counterOf: id } };
+      fields = { status: 'declined', decidedAt: Date.now(), countered: nid };
+      note = tradeNote(env, d.from, me.name, 'counter');
     } else if (action === 'cancel') {
       if (!mineOut) fail(403, 'Only who sent it can take it back.');
       if (d.status !== 'open') fail(409, 'They already answered it.');
@@ -2212,8 +2230,8 @@ async function gardenTrade(env, b) {
       if (d.fromDone === true) fail(409, 'Already collected.');
       fields = { fromDone: true };
     } else fail(400, 'That isn\'t a trade action.');
-    const done = await fsCommit(env, [tradeSet(env, id, fields, t.updateTime), ...(note ? [note] : [])]);
-    if (done) return { ok: true, trade: tradeShown(id, { ...d, ...fields }) };
+    const done = await fsCommit(env, [tradeSet(env, id, fields, t.updateTime), ...(made ? [tradeCreate(env, made.id, made.d)] : []), ...(note ? [note] : [])]);
+    if (done) return { ok: true, trade: tradeShown(id, { ...d, ...fields }), ...(made ? { counter: tradeShown(made.id, made.d) } : {}) };
   }
   fail(409, 'Frixion is busy. Try again.');
 }

@@ -142,33 +142,34 @@ check('51: Nova\'s Orbs set past the largest number', big.ok && (await doc('user
 x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, side: 'h' });
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
+const EGG_TOTAL = 127;   // every egg the server knows (124 in v4.84; v4.85 added toprow, haggler, dj)
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
-check('the new eggs are known to the server (124 in all since v4.84)', x.ok && x.total === 124, x);
+check(`the new eggs are known to the server (${EGG_TOTAL} in all)`, x.ok && x.total === EGG_TOTAL, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });
-check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === 124, x);
+check('v4.71: Matching Set (a nameplate and a theme with the same name) is one of them', x.ok && x.total === EGG_TOTAL, x);
 const bhEggs = await Promise.all(['hawking', 'spaghetti', 'lostinspace'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === 124) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
+check('v4.72: Hawking Radiation, Spaghettified and Lost in Space pay their tiers (100, 250, 500)', bhEggs.every(r => r.ok && r.total === EGG_TOTAL) && bhEggs.map(r => r.orbs).join() === '100,250,500', bhEggs);
 const botEggs = await Promise.all(['autopilot', 'beepboop', 'arcadepro'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === 124) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
+check('v4.73: Autopilot, Beep Boop and Arcade Regular pay their tiers (100, 100, 250)', botEggs.every(r => r.ok && r.total === EGG_TOTAL) && botEggs.map(r => r.orbs).join() === '100,100,250', botEggs);
 const oldSimon = await call('admin', 'egg', { token: nova, egg: 'simon15' });
 const newSimon = await call('admin', 'egg', { token: nova, egg: 'simon67' });
-check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === 124, { oldSimon, newSimon });
+check('v4.74: old simon15 is retired (404, forcing re-earn without SQL) and simon67 pays 1000', oldSimon.status === 404 && newSimon.ok && newSimon.orbs === 1000 && newSimon.total === EGG_TOTAL, { oldSimon, newSimon });
 const v474Eggs = await Promise.all(['liquiddash', 'pocketmaze', 'gdwave'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === 124) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
+check('v4.74: Demon Slayer, Thumb Runner and Nine Circles pay their tiers (500, 100, 100)', v474Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v474Eggs.map(r => r.orbs).join() === '500,100,100', v474Eggs);
 const v475Eggs = await Promise.all(['watchparty', 'screensaver', 'golive'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === 124) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
+check('v4.75: Front Row, Screen Saver and Going Live pay their tiers (100, 100, 100)', v475Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v475Eggs.map(r => r.orbs).join() === '100,100,100', v475Eggs);
 const v476Eggs = await Promise.all(['supernovae', 'coownerbot', 'cosmicwardrobe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === 124) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
+check('v4.76: Starburst, Double Shift and Cosmic Drip pay their tiers (100, 100, 250)', v476Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v476Eggs.map(r => r.orbs).join() === '100,100,250', v476Eggs);
 const v477Eggs = await Promise.all(['centurion', 'savedforlater', 'passiton'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === 124) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
+check('v4.77: Century Club (#100), Saved for Later and Pass It On pay their tiers (500, 100, 100)', v477Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v477Eggs.map(r => r.orbs).join() === '500,100,100', v477Eggs);
 const v478Eggs = await Promise.all(['shoprush', 'cleandms', 'prismframe'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === 124) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
+check('v4.78: The Great Shop Rush, Clean Slate and Prism Border pay their tiers (100, 100, 250)', v478Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v478Eggs.map(r => r.orbs).join() === '100,100,250', v478Eggs);
 const v479Eggs = await Promise.all(['lightspeed', 'timetravel', 'customping'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === 124) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
+check('v4.79: Lightspeed, Time Traveler and My Own Ringtone pay their tiers (100, 100, 100)', v479Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v479Eggs.map(r => r.orbs).join() === '100,100,100', v479Eggs);
 const v480Eggs = await Promise.all(['plastic', 'giftcard', 'bankrupt'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === 124) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
+check('v4.80: Fresh Plastic, Thought That Counts and Insufficient Funds pay their tiers (100, 100, 250)', v480Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v480Eggs.map(r => r.orbs).join() === '100,100,250', v480Eggs);
 const v481Eggs = await Promise.all(['sapphirehi', 'sapphirelore', 'sapphirechats'].map(egg => call('admin', 'egg', { token: nova, egg })));
-check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === 124) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
+check('v4.81: Hello Sapphire, Silicon Soul and Deep Thinker pay their tiers (100, 250, 250)', v481Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v481Eggs.map(r => r.orbs).join() === '100,250,250', v481Eggs);
 
 // v4.78: Great Shop Rush (4,200 deterministic items) server pricing + buy & buyAll
 x = await call('admin', 'buy', { token: nova, cat: 'themes', id: 'gsr_th_0001' });
@@ -371,6 +372,22 @@ await rpc('fx_commit', { writes: [{ path: 'users/Nova', updatePaths: [[['hideGar
 x = await trade(sumi, { action: 'offer', to: 'Nova', give: { seeds: { carrot: 1 } }, want: {} });
 check('80 (v4.70): nobody can offer a trade to someone whose garden is private', x.status === 403, x);
 await rpc('fx_commit', { writes: [{ path: 'users/Nova', updatePaths: [[['hideGarden'], false]] }] });
+// 138: Nova answers an offer with a changed one: Sumi's is turned down and Nova's goes back to her, in one commit
+x = await trade(sumi, { action: 'offer', to: 'Nova', give: { seeds: { carrot: 1 } }, want: { seeds: { tomato: 1 } } });
+const t4 = x.trade && x.trade.id;
+x = await trade(sumi, { action: 'counter', id: t4, give: {}, want: { seeds: { carrot: 1 } } });
+check('138: only the one offered can change it', x.status === 403, x);
+x = await trade(nova, { action: 'counter', id: t4, give: { seeds: { tomato: 1 } }, want: { seeds: { carrot: 3 } }, note: '3 carrots' });
+const t5 = x.counter && x.counter.id, t4doc = await doc('gardenTrades/' + t4), t5doc = t5 && await doc('gardenTrades/' + t5);
+check('138: Nova changes it: Sumi\'s is turned down and a new offer goes back to her', x.ok && t4doc.status === 'declined' && t4doc.countered === t5 && t5doc
+  && t5doc.from === 'Nova' && t5doc.to === 'Sumi' && t5doc.status === 'open' && t5doc.counterOf === t4 && t5doc.want.seeds.carrot === 3 && t5doc.give.seeds.tomato === 1, { x, t4doc, t5doc });
+check('138: ...and Sumi is told', (await doc('users/Sumi')).ggTradeIn.kind === 'counter');
+x = await trade(nova, { action: 'counter', id: t4, give: { seeds: { tomato: 1 } }, want: {} });
+check('138: ...once', x.status === 409, x);
+x = await trade(sumi, { action: 'collect', id: t4 });
+check('138: Sumi collects her first offer back', x.ok && x.trade.give.seeds.carrot === 1, x);
+x = await trade(nova, { action: 'cancel', id: t5 });
+check('138: the changed offer works like any other (Nova takes it back)', x.ok && x.trade.status === 'cancelled', x);
 
 const hookToken = crypto.randomBytes(32).toString('hex');
 await put('servers/pcs01/webhooks/wh1', { name: 'Builds', channelId: 'general', avatarUrl: '', tokenHash: crypto.createHash('sha256').update(hookToken).digest('hex'), createdBy: 'Tester', createdAt: now() });
@@ -1424,7 +1441,7 @@ section('v4.82: Card Taxes, Custom Card Brands, GubbyCoin (Gubbys) & New Eggs');
 // 1. v4.82 Easter Eggs (venioneye, gubbyminer, taxseason) -> total 124
 const v482Eggs = await Promise.all(['venioneye', 'gubbyminer', 'taxseason'].map(egg => call('admin', 'egg', { token: nova, egg })));
 check('v4.82: Venion Eye, Gubby Miner and Tax Season pay their tiers (100, 100, 250) out of 124 eggs',
-  v482Eggs.every(r => r.ok && r.total === 124) && v482Eggs.map(r => r.orbs).join() === '100,100,250', v482Eggs);
+  v482Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v482Eggs.map(r => r.orbs).join() === '100,100,250', v482Eggs);
 
 // 2. Card purchase taxes + Custom Bank Card Brands (Co-Owner + Owner)
 const airTokV482 = await tokenOf('Air');
@@ -1806,7 +1823,7 @@ check('v4.83: Whitelist visibility, Snitch -> AI Court -> Solitary Jail (blocks 
 await put('eggs/Nova', { found: [] });
 const v483Eggs = await Promise.all(['blackmarket', 'jailbreak', 'peekaboo', 'vpntrace'].map(egg => call('admin', 'egg', { token: nova, egg })));
 check('v4.83: all 4 new Easter Eggs pay their tiers (100, 500, 1000, 250) out of 124 total',
-  v483Eggs.every(r => r.ok && r.total === 124) && v483Eggs.map(r => r.orbs).join() === '100,500,1000,250', v483Eggs);
+  v483Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v483Eggs.map(r => r.orbs).join() === '100,500,1000,250', v483Eggs);
 
 section('v4.84: GubbyCoin Main Card Auto-Deposit, Subscriptions, Full Card Editing, /purge, Owner Obtain & Badges');
 
@@ -1983,7 +2000,7 @@ const v484Eggs = await Promise.all(['rootaccess', 'gubbygift', 'speeddemon'].map
 check('v4.84: Owner OBTAIN direct grant works (403 for non-Owner) and 3 new eggs pay 100, 250, 250 out of 124',
   nonOwnerGrantDeny.status === 403
   && ownerGrantSkip.ok && ownerGrantSkip.found?.includes('riddle2')
-  && v484Eggs.every(r => r.ok && r.total === 124) && v484Eggs.map(r => r.orbs).join() === '100,250,250',
+  && v484Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v484Eggs.map(r => r.orbs).join() === '100,250,250',
   { nonOwnerGrantDeny, ownerGrantSkip, v484Eggs });
 
 // 6. #121 Shop Badges non-auto-equip

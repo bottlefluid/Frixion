@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=166">
+<link rel="stylesheet" href="style.css?v=167">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -598,8 +598,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="modal-header-row"><h2 id="gg-trade-title">Trade</h2><span class="x" data-close="gg-trade-modal">✕</span></div>
     <p class="desc">Pick how many of each to give and to get. They can accept it or turn it down; until they answer, what you give waits in the trade.</p>
     <div class="gg-trade-cols">
-      <div><div class="gg-trade-h">You give</div><div id="gg-trade-give"></div></div>
-      <div><div class="gg-trade-h">You get</div><div id="gg-trade-want"></div></div>
+      <div><div class="gg-trade-h gg-trade-colh"><span>You give</span><span class="gg-trade-fills"><button type="button" class="gg-trade-fill" data-trade-fill="give:all">Add All</button><button type="button" class="gg-trade-fill" data-trade-fill="give:none">Remove All</button></span></div><div id="gg-trade-give"></div></div>
+      <div><div class="gg-trade-h gg-trade-colh"><span>You get</span><span class="gg-trade-fills"><button type="button" class="gg-trade-fill" data-trade-fill="want:all">Add All</button><button type="button" class="gg-trade-fill" data-trade-fill="want:none">Remove All</button></span></div><div id="gg-trade-want"></div></div>
     </div>
     <div class="field"><label for="gg-trade-note">Note (optional)</label><input type="text" id="gg-trade-note" maxlength="120" autocomplete="off"></div>
     <div class="modal-actions">
@@ -697,7 +697,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box">
     <div class="modal-header-row"><h2 id="confirm-modal-title">Are you sure?</h2><span class="x" data-close="confirm-modal">✕</span></div>
     <p class="desc" id="confirm-modal-body"></p>
-    <input type="text" id="confirm-modal-input" class="fld-input hidden" style="margin:-4px 0 16px;width:100%" autocomplete="off">
+    <input type="text" id="confirm-modal-input" class="fld-input hidden" autocomplete="off">
     <div class="modal-actions">
       <button class="btn-secondary" data-close="confirm-modal">Cancel</button>
       <button class="btn-danger" id="confirm-modal-confirm-btn">Confirm</button>
@@ -1236,6 +1236,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="nav-item" data-pane="pane-privacy">Privacy</div>
       <div class="nav-item" data-pane="pane-keyboard">Keyboard</div>
       <div class="nav-item" data-pane="pane-quickopen">Quick Open</div>
+      <div class="nav-item" data-pane="pane-music">Music Settings</div>
       <div class="nav-item" data-pane="pane-premium">Subscriptions</div>
       <div class="nav-item" data-pane="pane-payments">Payment Methods</div>
       <div class="nav-item" data-pane="pane-quests">Games</div>
@@ -1249,6 +1250,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="nav-label">App</div>
       <div class="nav-item" data-pane="pane-app">Frixion App</div>
       <div class="nav-item" data-pane="pane-updates">Update Log</div>
+      <div class="nav-item" data-pane="pane-batches">Batches</div>
       <div class="nav-item" data-pane="pane-plugins">Plugins</div>
       <div class="nav-item hidden" data-pane="pane-clanker" id="clanker-nav">Clanker +</div>
       <div class="nav-item" id="open-terminal-btn">Terminal</div>
@@ -1403,6 +1405,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <p class="qo-note">Shortcuts need Ctrl or Alt (or F2 to F10) so they don't get in the way of typing. They're saved to your account, so they work on every computer.</p>
       </div>
 
+      <div class="settings-pane hidden" id="pane-music">
+        <h2>Music Settings</h2>
+        <p class="desc">Shortcuts for the Shop's Music tab. They're saved on this device.</p>
+        <div class="qo-list" id="music-keys-settings"></div>
+      </div>
+
       <div class="settings-pane hidden" id="pane-themes">
         <h2>Themes</h2>
         <p class="desc">Themes are in the Shop now. Dark, Light, Sync with Computer, Ash and Onyx are free there for everyone.</p>
@@ -1519,6 +1527,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="settings-pane hidden" id="pane-updates">
         <h2>Update Log</h2>
         <div id="updates-list"></div>
+      </div>
+
+      <div class="settings-pane hidden" id="pane-batches">
+        <h2>Batches</h2>
+        <p class="desc">Smaller updates between the big ones.</p>
+        <div id="batches-list"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-plugins">
@@ -2698,9 +2712,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
-<script defer src="script.js?v=233"></script>
+<script defer src="script.js?v=234"></script>
 <script defer src="bank.js?v=9"></script>
-<script defer src="hacker.js?v=8"></script>
+<script defer src="hacker.js?v=9"></script>
 <script defer src="terminal.js?v=2"></script>
 <script defer src="casino.js?v=6"></script>
 <script defer src="sapphire-ai.js?v=12"></script>

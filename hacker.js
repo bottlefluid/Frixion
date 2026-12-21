@@ -211,7 +211,7 @@ function cellWindowSvg(clicks) {
 function renderJailWindowInChat() {
   if (!window.isJailedClient()) { removeJailWindow(); return; }
   const chatView = $('chat-view');
-  const inDm = typeof currentView !== 'undefined' && currentView === 'dm';
+  const inDm = typeof currentView !== 'undefined' && (currentView === 'dm' || currentView === 'groupdm');   // DMs and group chats (#130)
   if (!chatView || chatView.classList.contains('hidden') || !inDm) {
     removeJailWindow();
     return;

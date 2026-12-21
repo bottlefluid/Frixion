@@ -190,8 +190,8 @@ const CLOUDINARY_UPLOAD_PRESET = 'frixion';
 // frx-attachments.pages.dev/attachments/<id> instead of a long cloudinary.com link. If that host cannot load a
 // picture, the image swaps itself back to Cloudinary (see the error listener below).
 const ATTACHMENT_ORIGIN = 'https://frx-attachments.pages.dev';
-const ATTACHMENT_PATH = '/attachments/';
-function frixionAttachmentUrl(u) {
+const ATTACHMENT_PATH = '/attachments/', PFP_PATH = '/pfp/';
+function frixionAttachmentUrl(u, path = ATTACHMENT_PATH) {
   if (typeof u !== 'string') return u;
   const s = u.trim();
   if (!s || s.startsWith(ATTACHMENT_ORIGIN + '/')) return s;
@@ -204,7 +204,13 @@ function frixionAttachmentUrl(u) {
   if (!match) return s;
   const id = match[2];
   if (!id || id.includes('..') || id.includes('//') || !/^[A-Za-z0-9._\/-]+$/.test(id)) return s;
-  return ATTACHMENT_ORIGIN + ATTACHMENT_PATH + id.split('/').map(encodeURIComponent).join('/');
+  return ATTACHMENT_ORIGIN + path + id.split('/').map(encodeURIComponent).join('/');
+}
+// Profile pictures show from frx-attachments.pages.dev/pfp/<id> the same way, so copying one gives that link instead of a
+// cloudinary.com one; if the host can't load it, it swaps back to Cloudinary like an attachment does.
+function pfpImgAttrs(u) {
+  const raw = safeUrl(u, 'image') || DEFAULT_AVATAR_URL, shown = frixionAttachmentUrl(raw, PFP_PATH);
+  return `src="${esc(shown)}"${shown !== raw ? ` data-cdn-src="${esc(raw)}"` : ''}`;
 }
 document.addEventListener('error', (e) => {
   const img = e.target;
@@ -1784,16 +1790,34 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      excited, plain language. Lead with what's new and why it's good
 //      for the person reading it. Not a dry technical report, not an
 //      apology, not a confession.
-//   3. Every change you ship goes in this log, even if the person didn't
-//      ask — don't let it fall behind reality. A real update gets a new
-//      entry (bump the version, today's date). A very small change (a
-//      tweak, a small fix, one little addition) does NOT get its own
-//      version: add a line to the newest entry instead.
+//   3. Every change you ship goes in a log, even if the person didn't
+//      ask — don't let it fall behind reality. There are two (#140):
+//      - UPDATES (Settings > Update Log): real updates, like a whole
+//        request list. A new entry bumps the version and has today's date.
+//      - BATCHES (Settings > Batches, right under it): small ones, like 2-3
+//        requests, a single request, or "update something small". Add a
+//        new batch (today's date) or a line to today's batch. No version.
+//      Which one is your call. Leave out anything players wouldn't want to
+//      read about: extra staff powers, smaller AI budgets, tighter limits,
+//      anti-cheat details.
 //   4. Any screen shake, tilt, rumble or violent-motion effect you add MUST
 //      obey the "Reduce screen shake" accessibility setting. See the
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.85', date: '2026-12-20', title: 'Pinned Chats, Music Shortcuts, Better Trades & Batches',
+    notes: [
+      'Pin your DMs and group chats: right-click one (or hold it on a phone) and pick Pin, or use the pin that shows when you hover it. Pinned chats stay at the top in the order you pinned them.',
+      'Music shortcuts: on the Shop\'s Music tab, Space pauses or unpauses, Ctrl+Right and Ctrl+Left jump 15 seconds, Alt+Up and Alt+Down change the volume, and Alt+X and Alt+Z change the speed. Change any of them on the Music tab or in the new Settings > Music Settings. If Quick Open already uses one, the music one moves to a free key.',
+      'Grow a Garden trades: every item has - and + buttons and a box to type how many, plus Add All and Remove All for each side. Got an offer you don\'t like? Press Change It and send back the trade you want instead.',
+      'Grow a Garden: buying from the shop keeps the list where you scrolled it, and Cold Snap and other special weather now always show up when they start.',
+      'The Barred Cell Window now shows in group chats too.',
+      'Default Ping has a working Equip button, so you can switch back to it any time. It still comes back by itself when no other ping is equipped.',
+      'Text boxes in pop-up windows are easy to see again, including the username box in Offer a Trade.',
+      'Copying a profile picture\'s link now gives a frx-attachments link, like every other picture.',
+      'Batches: smaller updates between the big ones now have their own tab, right under the Update Log.',
+      '3 new easter eggs (127 total).',
+    ] },
   { v: '4.84', date: '2026-12-06', title: 'Subscriptions, Frixion Terminal, Music Player Overhaul & Full Card Editing',
     notes: [
       'GubbyCoin Auto-Card & Profile Gifting: Mined and gifted Gubbys now go straight onto your Main Card — no extra wallet or transfers needed. Gift Gubbys directly from anyone\'s profile!',
@@ -2737,6 +2761,28 @@ const UPDATES = [
       'Frixion Premium: unlock 5 exclusive color themes and a badge next to your name.',
     ] },
 ];
+// BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
+const BATCHES = [
+  { date: '2026-12-20', notes: [
+    'Kick, Ban, Timeout and nicknames follow role order now: nobody can use them on someone whose highest role is as high as theirs or higher.',
+    'Redeeming a Premium code while you\'re on a higher plan adds time to that plan instead of replacing it.',
+    'Overcontrol RNG saves at least every 15 seconds, and again when you close the tab.',
+    'Casino games that end in a loss always close properly now.',
+    '/clanker and /helldive keep everything you type after the command.',
+    'The Upload Image button in Server Settings is back to the right size.',
+  ] },
+];
+function renderBatches() {
+  $('batches-list').innerHTML = BATCHES.map((b, i) => `
+    <div class="update-entry">
+      <div class="ue-head">
+        <span class="ue-ver">Batch ${BATCHES.length - i}</span>
+        ${i === 0 ? '<span class="ue-latest">Latest</span>' : ''}
+        <span class="ue-date">${esc(b.date)}</span>
+      </div>
+      <ul class="ue-notes">${b.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+    </div>`).join('');
+}
 function renderUpdates() {
   $('updates-list').innerHTML = UPDATES.map((u, i) => `
     <div class="update-entry">
@@ -3514,7 +3560,7 @@ function avatarHTML(size, color, letter, status, avatarUrl, decorationId, uid, m
       dotHTML = `<span class="status-dot ${status}" title="${label}${where}" style="width:${dotD}px;height:${dotD}px;right:${dotOffset}px;bottom:${dotOffset}px;"></span>`;
     }
   }
-  const inner = `<img src="${esc(safeUrl(avatarUrl, 'image') || DEFAULT_AVATAR_URL)}" alt="" loading="lazy" style="${maskStyle}">`;
+  const inner = `<img ${pfpImgAttrs(avatarUrl)} alt="" loading="lazy" style="${maskStyle}">`;
   return `<div class="avatar has-image" style="width:${size}px;height:${size}px;font-size:${Math.round(size*0.42)}px;background:transparent">${inner}${dotHTML}${decorationOverlayHTML(decorationId, size, hole, maskId)}</div>`;
 }
 function premiumStar(profile) { return isPremium(profile) ? icon('star', 'premium-star') : ''; }
@@ -5919,6 +5965,8 @@ function cleanupAllListeners() {
   if (unsub.blocks) unsub.blocks();
   if (unsub.bookmarks) unsub.bookmarks();
   if (unsub.closedDMs) unsub.closedDMs();
+  if (unsub.pinnedDMs) { unsub.pinnedDMs(); unsub.pinnedDMs = null; }
+  myPinnedDMs = [];
   if (unsub.siteBroadcast) { unsub.siteBroadcast(); unsub.siteBroadcast = null; }
   broadcastPrimed = false;
   removeSiteAnnouncementBanner();
@@ -6338,6 +6386,7 @@ function initAppForUser() {
   subscribeMentions();
   subscribeReadSync();
   subscribeClosedDMs();
+  subscribePinnedDMs();
   // Defer non-critical background reads & stagger Shop/Emoji catalogs so boot & active chats load without contention
   const bootUid = myUid;
   setTimeout(() => {
@@ -8077,6 +8126,7 @@ function closeDM(dmId) {
   const dm = (window.__myDMs || []).find(c => c.id === dmId);
   myClosedDMs[dmId] = Math.max(Date.now(), (dm ? convTime(dm) : 0) + 1);
   persistClosedDMs();
+  setDMPinned('dm:' + dmId, false);
   if (currentView === 'dm' && currentDMId === dmId) {
     if (unsub.messages) { unsub.messages(); unsub.messages = null; }
     if (unsub.typing) { unsub.typing(); unsub.typing = null; }
@@ -8087,6 +8137,71 @@ function closeDM(dmId) {
   renderDMRows();
   eggFindOnce('cleandms');
 }
+// Pinning DMs and group chats (#127): pinned ones sit at the top of the list in the order they were pinned, kept
+// privately in users/{uid}/meta/pinnedDMs ({ list: ['dm:<id>' or 'gdm:<id>'] }, up to 50). The pin button on a row, or
+// right-clicking or holding a row, pins or unpins it; closing a DM unpins it too.
+let myPinnedDMs = [];
+const DM_PIN_MAX = 50, DM_PIN_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2 2-5 5-4 1 7 7 1-4 5-5 2 2"/><path d="M9 15l-5 5"/></svg>';
+function subscribePinnedDMs() {
+  if (unsub.pinnedDMs) { unsub.pinnedDMs(); unsub.pinnedDMs = null; }
+  if (!myUid) return;
+  unsub.pinnedDMs = db.collection('users').doc(myUid).collection('meta').doc('pinnedDMs').onSnapshot(snap => {
+    const d = snap.exists ? snap.data() : null;
+    myPinnedDMs = d && Array.isArray(d.list) ? d.list.filter(x => typeof x === 'string' && /^g?dm:/.test(x)).slice(0, DM_PIN_MAX) : [];
+    renderDMRows();
+  }, () => {});
+}
+async function setDMPinned(rk, on) {
+  if (!myUid || !rk || on === myPinnedDMs.includes(rk) || (on && myPinnedDMs.length >= DM_PIN_MAX)) return;
+  myPinnedDMs = on ? [...myPinnedDMs, rk] : myPinnedDMs.filter(x => x !== rk);
+  renderDMRows();
+  try { await db.collection('users').doc(myUid).collection('meta').doc('pinnedDMs').set({ list: myPinnedDMs }); }
+  catch (e) { toast('Could not save that.', 'error'); }
+  if (on && myPinnedDMs.length >= 3) eggFindOnce('toprow');
+}
+function showDMRowMenu(x, y, row) {
+  const rk = row && row.dataset.room; if (!rk) return;
+  const pinned = myPinnedDMs.includes(rk);
+  const items = [];
+  if (pinned || myPinnedDMs.length < DM_PIN_MAX) items.push({ label: pinned ? 'Unpin' : 'Pin', act: 'pin' });
+  if (row.dataset.dmId) items.push({ label: 'Close DM', act: 'close' });
+  if (!items.length) return;
+  closeImageMenu();
+  imgMenu = document.createElement('div');
+  imgMenu.className = 'img-menu text-menu';
+  imgMenu.innerHTML = items.map((it, i) => `<button type="button" data-i="${i}">${esc(it.label)}</button>`).join('');
+  document.body.appendChild(imgMenu);
+  const w = imgMenu.offsetWidth, h = imgMenu.offsetHeight;
+  imgMenu.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
+  imgMenu.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';
+  imgMenu.onclick = e => {
+    const b = e.target.closest('button[data-i]'); if (!b) return;
+    const it = items[+b.dataset.i];
+    closeImageMenu();
+    if (it.act === 'pin') setDMPinned(rk, !pinned);
+    else if (it.act === 'close') closeDM(row.dataset.dmId);
+  };
+}
+(function setupDMRowMenu() {
+  const wrap = $('dm-rows');
+  wrap.addEventListener('contextmenu', e => {
+    const row = e.target.closest('.dm-row'); if (!row) return;
+    e.preventDefault(); e.stopPropagation();
+    showDMRowMenu(e.clientX, e.clientY, row);
+  });
+  // phones: hold a row (moving more than a few px cancels it, so scrolling doesn't open it)
+  let timer = null, sx = 0, sy = 0, held = false;
+  const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  wrap.addEventListener('touchstart', e => {
+    const row = e.target.closest('.dm-row'); held = false;
+    if (!row || e.touches.length !== 1 || e.target.closest('button')) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+    timer = setTimeout(() => { timer = null; held = true; if (navigator.vibrate) navigator.vibrate(10); showDMRowMenu(sx, sy, row); }, 450);
+  }, { passive: true });
+  wrap.addEventListener('touchmove', e => { if (timer && (Math.abs(e.touches[0].clientX - sx) > 10 || Math.abs(e.touches[0].clientY - sy) > 10)) cancel(); }, { passive: true });
+  wrap.addEventListener('touchend', e => { cancel(); if (held) { held = false; e.preventDefault(); } });
+  wrap.addEventListener('touchcancel', cancel);
+})();
 let dmRenderRaf = 0;
 function scheduleRenderDMRows() {
   if (dmRenderRaf) return;
@@ -8101,7 +8216,13 @@ function renderDMRows() {
   const convs = [
     ...(window.__myDMs || []).filter(c => !isDMClosed(c)).map(c => ({ kind: 'dm', c })),
     ...(window.__myGroupDMs || []).map(c => ({ kind: 'gdm', c })),
-  ].sort((a, b) => convTime(b.c) - convTime(a.c));
+  ].sort((a, b) => {
+    const pa = myPinnedDMs.indexOf((a.kind === 'dm' ? 'dm:' : 'gdm:') + a.c.id), pb = myPinnedDMs.indexOf((b.kind === 'dm' ? 'dm:' : 'gdm:') + b.c.id);
+    if (pa >= 0 && pb >= 0) return pa - pb;
+    if (pa >= 0 || pb >= 0) return pa >= 0 ? -1 : 1;
+    return convTime(b.c) - convTime(a.c);
+  });
+  const pinBtn = rk => { const on = myPinnedDMs.includes(rk); return on || myPinnedDMs.length < DM_PIN_MAX ? `<button type="button" class="dm-pin-btn${on ? ' on' : ''}" title="${on ? 'Unpin' : 'Pin'}" aria-label="${on ? 'Unpin' : 'Pin'}">${DM_PIN_SVG}</button>` : ''; };
   convs.forEach(({ kind, c }) => {
     const row = document.createElement('div');
     if (kind === 'dm') {
@@ -8112,25 +8233,27 @@ function renderDMRows() {
       const rk = 'dm:' + dm.id;
       row.dataset.room = rk;
       row.dataset.dmId = dm.id;
-      row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '');
+      row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '') + (myPinnedDMs.includes(rk) ? ' pinned' : '');
       row.innerHTML = nameplateBgHTML(nameplate) +
         avatarHTML(32, p.avatarColor, initials(p.username), computeDisplayStatus(otherUid), p.avatarUrl, p.equippedDecoration, otherUid, p.equippedMask, typersIn('dm', dm).includes(otherUid)) +
         `<div class="dm-copy"><span class="dm-name">${gapUnderscores(esc(displayNameOf(p)))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span><span class="dm-preview">${esc(previewForMessage(dm.lastMessage || conversationPreviewCache.get(`dms:${dm.id}`)))}</span></div>` +
         (typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
         `<span class="dm-time">${esc(shortAgo(timeValue(dm.updatedAt) || timeValue((dm.lastMessage || {}).createdAt)))}</span>` +
-        `<button type="button" class="dm-close-btn" title="Close DM" aria-label="Close DM">&times;</button>`;
+        pinBtn(rk) + `<button type="button" class="dm-close-btn" title="Close DM" aria-label="Close DM">&times;</button>`;
       row.querySelector('.dm-close-btn').onclick = (e) => { e.stopPropagation(); closeDM(dm.id); };
       row.onclick = () => selectDM(dm.id, otherUid);
     } else {
       const g = c;
       const rk = 'gdm:' + g.id;
       row.dataset.room = rk;
-      row.className = 'dm-row' + (currentGroupDMId === g.id ? ' active' : '') + (isConversationUnread(g) ? ' unread' : '');
+      row.className = 'dm-row' + (currentGroupDMId === g.id ? ' active' : '') + (isConversationUnread(g) ? ' unread' : '') + (myPinnedDMs.includes(rk) ? ' pinned' : '');
       row.innerHTML = groupIconHTML(g, 32, typersIn('gdm', g).length > 0) + `<div class="dm-copy"><span class="dm-name">${esc(groupDMDisplayName(g))}</span><span class="dm-preview">${esc(previewForMessage(g.lastMessage || conversationPreviewCache.get(`groupDMs:${g.id}`), true))}</span></div>` +
         (typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
-        `<span class="dm-time">${esc(shortAgo(timeValue(g.updatedAt)))}</span>`;
+        `<span class="dm-time">${esc(shortAgo(timeValue(g.updatedAt)))}</span>` + pinBtn(rk);
       row.onclick = () => selectGroupDM(g.id);
     }
+    const pb = row.querySelector('.dm-pin-btn');
+    if (pb) pb.onclick = e => { e.stopPropagation(); setDMPinned(row.dataset.room, !myPinnedDMs.includes(row.dataset.room)); };
     wrap.appendChild(row);
   });
   applyDmFilter();
@@ -8836,7 +8959,7 @@ async function openProfileModal(username) {
   // The picture here is 80px with a 6px ring around it (.profile-avatar), so the picture itself is 68px and starts
   // inside the ring. Masks and decorations are sized and placed from that 68px circle; sizing them from the outer
   // 80px put them 6px down and to the right, and made masks bigger than the picture they cover.
-  $('profile-avatar').innerHTML = `<img src="${esc(p.avatarUrl || DEFAULT_AVATAR_URL)}" alt="">` + decorationOverlayHTML(p.equippedDecoration, 68, null, p.equippedMask);
+  $('profile-avatar').innerHTML = `<img ${pfpImgAttrs(p.avatarUrl)} alt="">` + decorationOverlayHTML(p.equippedDecoration, 68, null, p.equippedMask);
   // Nameplate, profile effect, and profile frame are three independent
   // cosmetic slots. Built-in ones (none currently — the whole shop catalog
   // is user-generated now) use a cssClass; admin-created ones carry their
@@ -13020,7 +13143,7 @@ function buildMessageLineEl(m, canDelete) {
     replyEl.className = 'msg-reply-ref';
     replyEl.innerHTML =
       `<span class="reply-corner-icon"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M5 3 V8 a3 3 0 0 0 3 3 H13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` +
-      `<img class="reply-avatar" src="${esc(avatarUrl)}" alt="">` +
+      `<img class="reply-avatar" ${pfpImgAttrs(avatarUrl)} alt="">` +
       `<span class="mrr-user">${esc(m.replyTo.username)}</span>` +
       `<span class="mrr-text">${esc(m.replyTo.text || '')}</span>`;
     replyEl.onclick = () => jumpToMessage(m.replyTo.id);
@@ -16637,7 +16760,7 @@ function renderMobileYou() {
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
-    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}<button type="button" class="myou-row" id="myou-terminal"><span class="myou-ico">${YOU_ICONS.apps}</span><span class="myou-label">Terminal</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-batches', 'Batches', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}<button type="button" class="myou-row" id="myou-terminal"><span class="myou-ico">${YOU_ICONS.apps}</span><span class="myou-label">Terminal</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
   </div>`;
   $('myou-card').onclick = () => openProfileModal(myUid);
@@ -16705,6 +16828,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     document.querySelectorAll('.settings-pane').forEach(p => p.classList.add('hidden'));
     $(item.dataset.pane).classList.remove('hidden');
     if (item.dataset.pane === 'pane-updates') renderUpdates();
+    if (item.dataset.pane === 'pane-batches') renderBatches();
     if (item.dataset.pane === 'pane-appicon') renderAppIconPane();
     if (item.dataset.pane === 'pane-plugins') renderPluginsPane();
     if (item.dataset.pane === 'pane-clanker') renderClankerSettingsPane();
@@ -16712,6 +16836,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     if (item.dataset.pane === 'pane-premium') renderSubscriptionsView($('subscriptions-pane-body'));
     if (item.dataset.pane === 'pane-payments' && typeof renderPaymentSettings === 'function') renderPaymentSettings();
     if (item.dataset.pane === 'pane-quickopen') renderQuickOpen();
+    if (item.dataset.pane === 'pane-music') renderMusicKeys($('music-keys-settings'));
     if (item.dataset.pane === 'pane-eggguide') renderEggGuide();
     if (item.dataset.pane === 'pane-activity') populateRpc();
     if (item.dataset.pane === 'pane-app') populateAppPane();
@@ -19503,6 +19628,123 @@ function musicSeekRatio(pct) {
   musicAudio.currentTime = target;
   syncMusicPlayerUI();
 }
+// Music shortcuts (#133): on the Shop's Music tab, Space pauses or unpauses, Ctrl+Right / Ctrl+Left jump 15 seconds,
+// Alt+Up / Alt+Down change the volume and Alt+X / Alt+Z the speed. They can be changed on the Music tab or in
+// Settings > Music Settings and are kept on this device (frixion_music_keys), like the volume and speed. Quick Open
+// always wins: if one of its shortcuts (or the overlay's) uses the same keys, the music one moves to a free Alt or
+// Alt+Shift letter, which can be changed again any time.
+const MUSIC_KEY_ACTS = [
+  { id: 'toggle', label: 'Pause or unpause', def: { code: 'Space' } },
+  { id: 'fwd', label: 'Forward 15 seconds', def: { code: 'ArrowRight', ctrl: true } },
+  { id: 'back', label: 'Back 15 seconds', def: { code: 'ArrowLeft', ctrl: true } },
+  { id: 'volup', label: 'Volume up', def: { code: 'ArrowUp', alt: true } },
+  { id: 'voldown', label: 'Volume down', def: { code: 'ArrowDown', alt: true } },
+  { id: 'spdup', label: 'Speed up', def: { code: 'KeyX', alt: true } },
+  { id: 'spddown', label: 'Slow down', def: { code: 'KeyZ', alt: true } },
+];
+let musicKeyCapturing = false, musicKeysOpen = false;   // (musicKeysOpen: the Music tab's Keyboard Shortcuts section stays open when the tab redraws)
+const mkBind = b => ({ code: String(b.code), shift: !!b.shift, ctrl: !!b.ctrl, alt: !!b.alt, meta: !!b.meta });
+const sameBind = (a, b) => a.code === b.code && a.shift === b.shift && a.ctrl === b.ctrl && a.alt === b.alt && a.meta === b.meta;
+const takenByQuickOpen = b => qoList().some(x => sameBind(mkBind(x.b), b)) || sameBind(ovGetBind(), b);
+const bindText = b => [b.ctrl && 'Ctrl', b.alt && 'Alt', b.shift && 'Shift', ovKeyLabel(b.code)].filter(Boolean).join('+');
+function saveMusicKeys(keys) { try { localStorage.setItem('frixion_music_keys', JSON.stringify(keys)); } catch (e) {} }
+function musicKeys() {
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem('frixion_music_keys') || '{}') || {}; } catch (e) {}
+  const out = {}, moved = [];
+  MUSIC_KEY_ACTS.forEach(a => { const s = saved[a.id]; out[a.id] = mkBind(s && typeof s.code === 'string' && s.code ? s : a.def); });
+  MUSIC_KEY_ACTS.forEach(a => {
+    if (!takenByQuickOpen(out[a.id])) return;
+    const free = [];
+    for (const shift of [false, true]) for (let c = 65; c <= 90; c++) {
+      const code = 'Key' + String.fromCharCode(c);
+      if (code === 'KeyD' || code === 'KeyE' || code === 'KeyF') continue;   // (the browser's own Alt keys)
+      const b = mkBind({ code, alt: true, shift });
+      if (!takenByQuickOpen(b) && !MUSIC_KEY_ACTS.some(o => o.id !== a.id && sameBind(out[o.id], b))) free.push(b);
+    }
+    if (free.length) { out[a.id] = free[Math.floor(Math.random() * free.length)]; moved.push(a); }
+  });
+  if (moved.length) {
+    saveMusicKeys(out);
+    toast(`Quick Open already uses ${moved.length > 1 ? 'those shortcuts' : 'that shortcut'}, so ${moved.map(a => `${a.label} is now ${bindText(out[a.id])}`).join(', ')}.`);
+  }
+  return out;
+}
+function musicKeysActive() {
+  return currentView === 'shop' && shopActiveTab === 'music' && !musicKeyCapturing && !OVERLAY_WINDOW
+    && !(gameWin && !gameWin.hidden) && !document.getElementById('ocrng') && !document.querySelector('.modal-overlay:not(.hidden)');
+}
+function musicKeyAct(id) {
+  const a = musicAudio;
+  if (id === 'toggle') { if (a) musicPauseToggle(); return; }
+  if (id === 'fwd' || id === 'back') {
+    if (!a || !Number.isFinite(a.duration) || !(a.duration > 0)) return;
+    const t = Math.max(0, Math.min(a.duration - 0.05, (Number(a.currentTime) || 0) + (id === 'fwd' ? 15 : -15)));
+    musicPendingSeek = t; a.currentTime = t; syncMusicPlayerUI();
+    return;
+  }
+  if (id === 'volup' || id === 'voldown') {
+    const v = Math.round(Math.max(0, Math.min(1, musicVolume() + (id === 'volup' ? 0.05 : -0.05))) * 100) / 100;
+    setMusicVolume(v);
+    const r = $('music-volume'); if (r) r.value = String(Math.round(v * 100));
+    return;
+  }
+  setMusicSpeed(musicSpeed() + (id === 'spdup' ? 0.25 : -0.25));
+}
+window.addEventListener('keydown', e => {
+  if (!musicKeysActive()) return;
+  const t = e.target;
+  if (t && t.closest && (isTextBox(t) || t.isContentEditable || t.tagName === 'SELECT')) return;
+  const keys = musicKeys(), hit = MUSIC_KEY_ACTS.find(a => ovMatches(e, keys[a.id]));
+  if (!hit || (e.repeat && hit.id === 'toggle')) return;
+  e.preventDefault();
+  if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();   // (so Space doesn't press it too)
+  musicKeyAct(hit.id);
+}, true);
+// The list of shortcuts, with Change and Reset (the Music tab and Settings > Music Settings show the same one).
+function renderMusicKeys(box) {
+  if (!box) return;
+  const keys = musicKeys();
+  box.innerHTML = MUSIC_KEY_ACTS.map(a => `<div class="qo-row"><span class="qo-label">${esc(a.label)}</span><span class="qo-keys">${ovBindHTML(keys[a.id])}</span><button type="button" class="btn-secondary slim mk-change" data-mkey="${a.id}">Change</button></div>`).join('')
+    + '<div class="mk-foot"><button type="button" class="btn-secondary slim" data-mkey-reset="1">Reset to Default</button></div>';
+  box.querySelectorAll('[data-mkey]').forEach(b => { b.onclick = () => musicKeyCapture(b.dataset.mkey, b); });
+  box.querySelector('[data-mkey-reset]').onclick = () => { try { localStorage.removeItem('frixion_music_keys'); } catch (e) {} renderMusicKeysEverywhere(); toast('Music shortcuts reset.'); };
+}
+function renderMusicKeysEverywhere() { renderMusicKeys($('music-keys-shop')); renderMusicKeys($('music-keys-settings')); }
+// Why keys can't be a music shortcut, or '' if they can.
+function musicKeyProblem(b, id, keys) {
+  if (b.meta) return 'The Windows and Cmd keys belong to your computer. Use Ctrl, Alt or Shift instead.';
+  if (!b.ctrl && !b.alt && /^(Tab|Enter|Backspace)$/.test(b.code)) return 'Pick another key.';
+  if (b.ctrl && !b.alt && ['KeyA', 'KeyC', 'KeyV', 'KeyX', 'KeyZ', 'KeyY', 'KeyW', 'KeyT', 'KeyN', 'KeyR', 'KeyL', 'KeyP', 'KeyS', 'KeyF', 'Tab'].includes(b.code)) return 'Your browser already uses that one. Pick another.';
+  if (b.alt && !b.ctrl && ['KeyD', 'KeyE', 'KeyF', 'F4', 'Tab', 'Home'].includes(b.code)) return 'Your browser or computer already uses that one. Pick another.';
+  if (takenByQuickOpen(b)) return 'Quick Open or the overlay already uses that shortcut.';
+  if (MUSIC_KEY_ACTS.some(a => a.id !== id && sameBind(keys[a.id], b))) return 'Another music shortcut already uses that.';
+  return '';
+}
+function musicKeyCapture(id, btn) {
+  if (musicKeyCapturing) return;
+  musicKeyCapturing = true;
+  btn.classList.add('capturing'); btn.textContent = 'Press the keys… (Esc to cancel)';
+  const finish = () => {
+    musicKeyCapturing = false;
+    window.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('mousedown', onAway, true);
+    renderMusicKeysEverywhere();
+  };
+  const onKey = e => {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!e.code || e.code === 'Unidentified' || /^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;   // wait for the real key
+    if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) { finish(); return; }
+    const keys = musicKeys(), b = mkBind({ code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
+    const why = musicKeyProblem(b, id, keys);
+    if (why) { toast(why, 'error'); return; }
+    keys[id] = b; saveMusicKeys(keys);
+    finish();
+    eggFindOnce('dj');
+  };
+  const onAway = e => { if (e.target !== btn) finish(); };
+  window.addEventListener('keydown', onKey, true);
+  document.addEventListener('mousedown', onAway, true);
+}
 function musicSync(id) {
   if (cutsceneActive) return;
   if (!id) { if (musicAudio) musicStop(); return; }
@@ -19788,7 +20030,7 @@ function defaultPingCardHTML() {
   return `<div class="shop-item-card is-music-card is-ping-card is-default-ping" data-item="__default__" data-cat="pings">
     <div class="sic-preview"><div class="sic-music-preview sic-ping-preview sic-default-ping-bg has-banner${active ? ' is-playing' : ''}"><span class="smp-title">Default Ping</span></div></div>
     <div class="sic-desc">Frixion's classic notification ping sound. Always free.</div>
-    <div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-default-ping="1" aria-label="Test Default Ping">Test</button><button class="sic-btn${active ? ' is-equipped' : ' is-owned'}" data-action="${active ? 'none' : 'default'}"${active ? ' disabled' : ''}>${active ? 'In Use' : 'Use'}</button></div>
+    <div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-default-ping="1" aria-label="Test Default Ping">Test</button><button class="sic-btn${active ? ' is-equipped' : ' is-owned'}" data-action="${active ? 'none' : 'default'}"${active ? ' disabled' : ''}>${active ? 'Equipped' : 'Equip'}</button></div>
   </div>`;
 }
 function shopItemCardHTML(key, item, showKind) {
@@ -19853,6 +20095,7 @@ function wireShopCardButtons(wrap) {
         if (act === 'buy') buyShopItem(key, id);
         else if (act === 'equip') equipShopItem(key, id, false);
         else if (act === 'unequip') equipShopItem(key, id, true);
+        else if (act === 'default') equipShopItem('pings', null, true);   // the Default Ping card: back to the free ping (#132)
         else if (act === 'm_play') musicSync(id);
         else if (act === 'm_toggle') musicPauseToggle();
         else if (act === 'm_stop') musicStop();
@@ -20151,11 +20394,15 @@ function renderShopCategoryPane(key) {
           </div>
           <label class="mt-vol"><span>Volume</span><input type="range" id="music-volume" min="0" max="100" value="${Math.round(musicVolume() * 100)}" aria-label="Music volume"></label>
         </div>
-      </div>` + (list.length
+      </div>
+      <details class="mt-keys"${musicKeysOpen ? ' open' : ''}><summary>Keyboard Shortcuts</summary><div class="qo-list" id="music-keys-shop"></div></details>` + (list.length
         ? `<div class="${gridCls}">${list.map(i => shopItemCardHTML(key, i)).join('')}</div>`
         : `<div class="shop-empty-state"><b>${q ? 'No music found' : 'No music yet'}</b><span>${q ? 'Try a different search.' : 'New tracks will show up here.'}</span></div>`);
     wireShopCardButtons(wrap);
     wireBuyAll(wrap);
+    const mkd = document.querySelector('#shop-pane-music .mt-keys');
+    if (mkd) mkd.ontoggle = () => { musicKeysOpen = mkd.open; };
+    renderMusicKeys($('music-keys-shop'));
     if ($('music-play-pause')) $('music-play-pause').onclick = musicPauseToggle;
     if ($('music-stop-btn')) $('music-stop-btn').onclick = musicStop;
     const scrub = $('music-scrub');
@@ -20920,7 +21167,9 @@ async function gagStartWeather() {
   if (!GG_WEATHERS[w]) return;
   try {
     const ref = db.collection('config').doc('gardenWeather'), snap = await ref.get();
-    const now = Date.now(), events = ((snap.exists && snap.data().events) || []).filter(e => e && e.until > now - 86400000);
+    // A new staff weather replaces the one that's on (#135): the running one ends now. Mutations it already gave stay.
+    const now = Date.now(), events = ((snap.exists && snap.data().events) || []).filter(e => e && e.until > now - 86400000)
+      .map(e => (e.until > now ? { ...e, until: now } : e));
     events.push({ w, from: now, until: now + mins * 60000, by: myUid });
     await ref.set({ events: events.slice(-20) });
     toast(`${GG_WEATHERS[w].name} started for ${mins} minute${mins > 1 ? 's' : ''}.`);
@@ -24529,11 +24778,12 @@ function ggWeatherWindows(a,b){
   ggStaffWeather.forEach(ev=>{ if(GG_WEATHERS[ev.w]&&ev.until>a&&ev.from<=b) out.push({key:'s'+ev.from, w:ev.w, from:ev.from, until:ev.until}); });
   return out;
 }
-// The weather on right now (the rarer one if staff started one during a clock weather), or null.
+// The weather on right now, or null. Staff weather shows over the clock's, and the newest staff one wins, since
+// starting one replaces whatever is on (#135; it used to be the rarer one, so a common Cold Snap couldn't take over).
 function ggWeatherNow(now=Date.now()){
   const on=ggWeatherWindows(now-1,now).filter(x=>x.from<=now&&now<x.until);
-  on.sort((x,y)=>GG_WEATHERS[x.w].w-GG_WEATHERS[y.w].w);
-  return on[0]||null;
+  const staff=on.filter(x=>x.key[0]==='s').sort((x,y)=>y.from-x.from);
+  return staff[0]||on[0]||null;
 }
 // When the next clock weather starts (for the forecast line).
 function ggNextWeather(now=Date.now()){
@@ -25044,29 +25294,38 @@ function ggTradeText(items){
 }
 function ggHas(items){ return GG_KINDS.every(kind=>Object.entries((items&&items[kind])||{}).every(([id,n])=>ggBpCount(kind,id)>=n)); }
 function ggMove(items,sign){ GG_KINDS.forEach(kind=>Object.entries((items&&items[kind])||{}).forEach(([id,n])=>ggBpAdd(kind,id,sign*n))); }
-// the trade window: your backpack on the left, theirs on the right
-let ggTradeWith=null;
-async function ggOpenTrade(name){
+// the trade window: your backpack on the left, theirs on the right. With counterOf (an offer they sent you) it's
+// Change It (#138): it starts as that offer turned around, and sending it turns theirs down and sends yours back in one
+// go. Someone who keeps their garden private can't be offered trades, but their own offer can be changed: their side
+// then lists only what that offer had.
+let ggTradeWith=null, ggTradeCounter=null;
+const GG_TRADE_DESC='Pick how many of each to give and to get. They can accept it or turn it down; until they answer, what you give waits in the trade.';
+async function ggOpenTrade(name,counterOf){
   name=String(name||'').trim().replace(/^@/,'');
   if(!name||!UC) return;
   if(name===myUid){ showToast('You can\'t trade with yourself.'); return; }
   let d=null;
   try{ const s=await db.collection('users').doc(name).get(); d=s.exists?withGameState(s.data()):null; }catch(e){}
   if(!d||d.terminated){ showToast('No account has that username.'); return; }
-  if(d.hideGarden===true){ showToast(`${displayNameOf({...d, username:name})} keeps their garden private, so they can't be offered trades. They can still offer you one.`); return; }   // (v4.70)
-  ggTradeWith=name;
-  const theirs=d.ggBackpack&&typeof d.ggBackpack==='object'?d.ggBackpack:{};
+  const hidden=d.hideGarden===true;
+  if(hidden&&!counterOf){ showToast(`${displayNameOf({...d, username:name})} keeps their garden private, so they can't be offered trades. They can still offer you one.`); return; }   // (v4.70)
+  ggTradeWith=name; ggTradeCounter=counterOf?counterOf.id:null;
+  const theirs=hidden?(counterOf.give||{}):(d.ggBackpack&&typeof d.ggBackpack==='object'?d.ggBackpack:{});
+  const start=(side,kind,id)=>{ const m=counterOf&&(side==='give'?counterOf.want:counterOf.give); return Math.floor(Number(m&&m[kind]&&m[kind][id])||0); };
   const col=(bp,side)=>{
     const rows=[];
     GG_KINDS.forEach(kind=>Object.entries((bp&&bp[kind])||{}).forEach(([id,n])=>{
       n=Math.floor(Number(n)||0); if(!(n>0)||!ggOkId(id)) return;
-      const it=ggItem(kind,id);
-      rows.push(`<label class="gg-trade-row"><span class="gg-seed-ic">${it?it.ic:'?'}</span><span class="gg-trade-name">${escapeHtml(it?it.name:id)}<small>${n} ${side==='give'?'in your backpack':'in theirs'}</small></span>
-        <input type="number" min="0" max="${n}" value="0" data-trade="${side}" data-kind="${kind}" data-id="${id}" aria-label="How many ${escapeHtml(it?it.name:id)}"></label>`);
+      const it=ggItem(kind,id), nm=escapeHtml(it?it.name:id), blind=side==='want'&&hidden, max=blind?999:n, v=Math.min(max,start(side,kind,id));
+      rows.push(`<div class="gg-trade-row${v?' on':''}"><span class="gg-seed-ic">${it?it.ic:'?'}</span><span class="gg-trade-name">${nm}<small>${blind?`${n} in their offer`:`${n} ${side==='give'?'in your backpack':'in theirs'}`}</small></span>
+        <span class="gg-step"><button type="button" data-step="-1" aria-label="One less ${nm}">\u2212</button><input type="text" inputmode="numeric" autocomplete="off" value="${v}" data-trade="${side}" data-kind="${kind}" data-id="${id}" data-max="${max}" data-all="${n}" aria-label="How many ${nm}"><button type="button" data-step="1" aria-label="One more ${nm}">+</button></span></div>`);
     }));
     return rows.join('')||`<div class="gg-empty">${side==='give'?'Your backpack is empty. Buy seeds or sprinklers first.':'Their backpack is empty right now.'}</div>`;
   };
-  $('gg-trade-title').textContent=`Trade with ${displayNameOf({...d, username:name})}`;
+  const shown=displayNameOf({...d, username:name});
+  $('gg-trade-title').textContent=counterOf?`Change the trade with ${shown}`:`Trade with ${shown}`;
+  document.querySelector('#gg-trade-modal .desc').textContent=counterOf?'Change what each side gives. Sending it turns their offer down and sends yours back.':GG_TRADE_DESC;
+  $('gg-trade-send').textContent=counterOf?'Send Change':'Send Offer';
   $('gg-trade-give').innerHTML=col(ggBp(),'give');
   $('gg-trade-want').innerHTML=col(theirs,'want');
   $('gg-trade-note').value='';
@@ -25075,25 +25334,40 @@ async function ggOpenTrade(name){
 function ggTradePicked(side){
   const out={seeds:{},sprinklers:{}};
   document.querySelectorAll(`#gg-trade-modal [data-trade="${side}"]`).forEach(inp=>{
-    const n=Math.floor(Number(inp.value)||0), max=Number(inp.max)||0;
+    const n=Math.floor(Number(inp.value)||0), max=Number(inp.dataset.max)||0;
     if(n>0) out[inp.dataset.kind][inp.dataset.id]=Math.min(n,max);
   });
   return out;
 }
+// the amounts (#137): - and + by each one, Add All / Remove All for a side, and a typed amount kept between 0 and the most
+// there is
+function ggTradeSetAmt(inp,n){
+  const v=Math.max(0,Math.min(Number(inp.dataset.max)||0,Math.floor(Number(n)||0)));
+  inp.value=String(v);
+  const row=inp.closest('.gg-trade-row'); if(row) row.classList.toggle('on',v>0);
+}
+$('gg-trade-modal').addEventListener('click',ev=>{
+  const b=ev.target.closest('button[data-step],button[data-trade-fill]'); if(!b) return;
+  if(b.dataset.step){ const inp=b.parentElement.querySelector('input[data-trade]'); if(inp) ggTradeSetAmt(inp,(Math.floor(Number(inp.value)||0))+Number(b.dataset.step)); return; }
+  const [side,how]=b.dataset.tradeFill.split(':');
+  document.querySelectorAll(`#gg-trade-modal input[data-trade="${side}"]`).forEach(inp=>ggTradeSetAmt(inp,how==='all'?inp.dataset.all:0));
+});
+$('gg-trade-modal').addEventListener('change',ev=>{ const inp=ev.target.closest('input[data-trade]'); if(inp) ggTradeSetAmt(inp,inp.value); });
 $('gg-trade-send').onclick=async()=>{
-  const give=ggTradePicked('give'), want=ggTradePicked('want'), to=ggTradeWith;
+  const give=ggTradePicked('give'), want=ggTradePicked('want'), to=ggTradeWith, counter=ggTradeCounter;
   if(ggTradeText(give)==='nothing'&&ggTradeText(want)==='nothing'){ showToast('Pick what you give or what you want.'); return; }
   if(!ggHas(give)){ showToast('Your backpack doesn\'t have all of that.'); return; }
   $('gg-trade-send').disabled=true;
   try{
     _ggSavedSig='';
     try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }   // (so the server sees your backpack as it is now)
-    await orbsCall('gagtrade',{action:'offer', to, give, want, note:$('gg-trade-note').value});
+    await orbsCall('gagtrade',counter?{action:'counter', id:counter, give, want, note:$('gg-trade-note').value}:{action:'offer', to, give, want, note:$('gg-trade-note').value});
+    if(counter) eggFind('haggler');
     ggMove(give,-1);
     _ggSavedSig='';
     try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }   // the trade holds them now
     closeModal('gg-trade-modal');
-    showToast(`Offer sent to ${to}. It's in your Trades tab until they answer.`);
+    showToast(counter?`Sent your change to ${to}. Their first offer was turned down.`:`Offer sent to ${to}. It's in your Trades tab until they answer.`);
     if(currentGameId==='growgarden'){ if(!ggVisit) renderGGShop(); }
   }catch(e){ showToast(e.message||'Could not send the offer.'); }
   finally{ $('gg-trade-send').disabled=false; }
@@ -25129,15 +25403,15 @@ async function ggRenderTrades(){
   if(ggShopTab!=='trades'||!document.getElementById('gg-shopbody')) return;
   if(got.mine.some(x=>(x.status==='accepted'||x.status==='declined')&&x.fromDone!==true)){ ggCollectTrades(got.mine).then(n=>{ if(n) ggRenderTrades(); }); }
   const who=u=>escapeHtml(displayNameOf(profileCache[u]||{username:u}));
-  const card=(t,acts)=>`<div class="gg-trade" data-tr="${escapeHtml(t.id)}"><div class="gg-trade-line">${t.from===myUid?`You offer <b>${who(t.to)}</b>`:`<b>${who(t.from)}</b> offers you`} ${escapeHtml(ggTradeText(t.give))}, for ${escapeHtml(ggTradeText(t.want))}.</div>${t.note?`<div class="gg-trade-note">"${escapeHtml(t.note)}"</div>`:''}${acts?`<div class="gg-trade-acts">${acts}</div>`:''}</div>`;
+  const card=(t,acts)=>`<div class="gg-trade" data-tr="${escapeHtml(t.id)}"><div class="gg-trade-line">${t.from===myUid?`You offer <b>${who(t.to)}</b>`:t.counterOf?`<b>${who(t.from)}</b> changed your trade. They offer you`:`<b>${who(t.from)}</b> offers you`} ${escapeHtml(ggTradeText(t.give))}, for ${escapeHtml(ggTradeText(t.want))}.</div>${t.note?`<div class="gg-trade-note">"${escapeHtml(t.note)}"</div>`:''}${acts?`<div class="gg-trade-acts">${acts}</div>`:''}</div>`;
   const incoming=got.theirs.filter(t=>t.status==='open'), outgoing=got.mine.filter(t=>t.status==='open');
   const past=[...got.mine,...got.theirs].filter(t=>t.status!=='open').sort((x,y)=>(Number(y.decidedAt)||Number(y.at)||0)-(Number(x.decidedAt)||Number(x.at)||0)).slice(0,8);
   const said={accepted:'Done', declined:'Turned down', cancelled:'Taken back'};
   body.innerHTML=`<div class="gg-spr-note">Offer seeds and sprinklers from your backpack for some from someone else's. They accept or turn it down. You can also offer a trade from someone's garden when you visit it.</div>
     <button class="gg-btn gg-trade-new" onclick="ggTradeAsk()">Offer a Trade</button>
-    ${incoming.length?`<div class="gg-trade-h">Offers for you</div>`+incoming.map(t=>card(t,`<button class="gg-btn gg-harvest" data-tr-do="accept">Accept</button><button class="gg-btn" data-tr-do="decline">No Thanks</button>`)).join(''):''}
+    ${incoming.length?`<div class="gg-trade-h">Offers for you</div>`+incoming.map(t=>card(t,`<button class="gg-btn gg-harvest" data-tr-do="accept">Accept</button><button class="gg-btn" data-tr-do="counter">Change It</button><button class="gg-btn" data-tr-do="decline">No Thanks</button>`)).join(''):''}
     ${outgoing.length?`<div class="gg-trade-h">Waiting for an answer</div>`+outgoing.map(t=>card(t,`<button class="gg-btn" data-tr-do="cancel">Take It Back</button>`)).join(''):''}
-    ${past.length?`<div class="gg-trade-h">Before</div>`+past.map(t=>card(t,`<span class="gg-trade-said">${said[t.status]||escapeHtml(t.status)}</span>`)).join(''):''}
+    ${past.length?`<div class="gg-trade-h">Before</div>`+past.map(t=>card(t,`<span class="gg-trade-said">${t.status==='declined'&&t.countered?'Changed':(said[t.status]||escapeHtml(t.status))}</span>`)).join(''):''}
     ${!incoming.length&&!outgoing.length&&!past.length?'<div class="gg-empty">No trades yet.</div>':''}`;
   ggTradeBadge(incoming.length);
   body.querySelectorAll('[data-tr-do]').forEach(b=>{ b.onclick=()=>{ const id=b.closest('[data-tr]').dataset.tr; ggTradeAction(b.dataset.trDo, [...got.mine,...got.theirs].find(t=>t.id===id)); }; });
@@ -25149,6 +25423,7 @@ function ggTradeAsk(){
 }
 async function ggTradeAction(what,t){
   if(!t) return;
+  if(what==='counter'){ ggOpenTrade(t.from,t); return; }
   if(what==='accept'&&!ggHas(t.want)){ showToast('Your backpack doesn\'t have what they want any more.'); return; }
   try{
     if(what==='accept'){
@@ -25183,10 +25458,10 @@ function ggTradeNotice(){
   try{ localStorage.setItem(key,String(n.at)); }catch(e){}
   if(Date.now()-Number(n.at)>3*86400000) return;
   const who=displayNameOf(profileCache[n.from]||{username:n.from});
-  toast(n.kind==='offer'?`${who} sent you a Grow a Garden trade offer. It's in the garden's Trades tab.`:n.kind==='accepted'?`${who} accepted your Grow a Garden trade.`:`${who} turned down your Grow a Garden trade. Your things are back in your backpack.`);
+  toast(n.kind==='offer'?`${who} sent you a Grow a Garden trade offer. It's in the garden's Trades tab.`:n.kind==='counter'?`${who} wants to change your Grow a Garden trade. Their offer is in the garden's Trades tab.`:n.kind==='accepted'?`${who} accepted your Grow a Garden trade.`:`${who} turned down your Grow a Garden trade. Your things are back in your backpack.`);
   if(n.kind!=='offer') ggCollectTrades();
   if(currentGameId==='growgarden'&&ggShopTab==='trades') ggRenderTrades();
-  else if(n.kind==='offer') ggTradeBadge(1);
+  else if(n.kind==='offer'||n.kind==='counter') ggTradeBadge(1);
 }
 async function ggPlotTap(i){
   if(!UC||i>=UC.ggUnlocked) return;
@@ -25196,8 +25471,17 @@ async function ggPlotTap(i){
   if(!p){ await ggPlant(i); return; }
   if(ggPlotReady(p)) ggHarvest(i); else showToast('Still growing.');
 }
+// Drawing the shop again (after Buy, a pick or a restock) keeps the list where it was scrolled to: the list is its own
+// scroll box and is drawn new each time, so it used to jump back to the top (#139).
+let ggShopScrollTab='';
 function renderGGShop(){
   const body=document.getElementById('gg-shopbody'); if(!body) return;
+  const list=body.querySelector('.gg-seedlist'), top=list&&ggShopScrollTab===ggShopTab?list.scrollTop:0;
+  ggDrawShop(body);
+  ggShopScrollTab=ggShopTab;
+  const now=top&&body.querySelector('.gg-seedlist'); if(now) now.scrollTop=top;
+}
+function ggDrawShop(body){
   if(ggShopTab==='sprinklers'){ body.innerHTML=ggSprinklerShopHtml(); return; }
   if(ggShopTab==='pets'){ body.innerHTML=ggPetShopHtml(); return; }
   if(ggShopTab==='sell'){ body.innerHTML=ggSellShopHtml(); return; }
@@ -28491,6 +28775,9 @@ const EGGS = [
   { id: 'rootaccess', t: 'e', name: 'Root Access', how: 'Run your first command in Terminal or /terminal.', hint: 'Open Terminal under Settings > App and run any command.' },
   { id: 'gubbygift', t: 'm', name: 'Generous Whale', how: 'Gift GubbyCoin from someone\'s profile.', hint: 'Click Gift Gubbys on any profile.' },
   { id: 'speeddemon', t: 'm', name: 'Speed Demon', how: 'Play a Shop music track above 1x speed.', hint: 'Turn up the speed slider on a Shop music track.' },
+  { id: 'toprow', t: 'e', name: 'Top of the List', how: 'Pin 3 DMs or group chats.', hint: 'Some chats deserve the top spot.' },
+  { id: 'haggler', t: 'e', name: 'Haggler', how: 'Ask to change a Grow a Garden trade someone offered you.', hint: 'Not happy with an offer? Make a better one.' },
+  { id: 'dj', t: 'e', name: 'Disc Jockey', how: 'Change one of your music shortcuts.', hint: 'The Music tab has keys of its own.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -28791,6 +29078,9 @@ function eggEffect(id, first) {
     case 'rootaccess': eggToast('Root Access', 'Welcome to the Frixion shell.'); return;
     case 'gubbygift': eggToast('Generous Whale', 'GubbyCoin sent straight to their Main Card.'); return;
     case 'speeddemon': eggToast('Speed Demon', 'Fast-forwarding through the soundtrack.'); return;
+    case 'toprow': eggToast('Top of the List', 'Your favorite chats stay up top.'); return;
+    case 'haggler': eggToast('Haggler', 'Everything is negotiable.'); return;
+    case 'dj': eggToast('Disc Jockey', 'Your music, your keys.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -28927,6 +29217,7 @@ const EGG_GROUPS = [
   ['Plugins, Card Taxes & GubbyCoin (v4.82)', ['venioneye', 'gubbyminer', 'taxseason']],
   ['Hacker Consoles, FBI & Security (v4.83)', ['blackmarket', 'jailbreak', 'peekaboo', 'vpntrace']],
   ['Terminal, Gubby Gifting & Music (v4.84)', ['rootaccess', 'gubbygift', 'speeddemon']],
+  ['Pins, Trades & Music Keys (v4.85)', ['toprow', 'haggler', 'dj']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -29084,7 +29375,7 @@ function qoStartCapture() {
   };
   const onKey = e => {
     e.preventDefault(); e.stopImmediatePropagation();
-    if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;   // wait for the real key
+    if (!e.code || e.code === 'Unidentified' || /^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;   // wait for the real key
     if (e.code === 'Escape') { finish(); return; }
     const b = { code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey };
     const why = qoProblem(b);
@@ -29168,7 +29459,7 @@ function qoOpen(x) {
 }
 // Capture phase on window (like the overlay's shortcut), so it works inside games and text boxes too.
 window.addEventListener('keydown', e => {
-  if (!myUid || !myProfile || qoCapturing || ovCapturing || e.repeat || OVERLAY_WINDOW) return;
+  if (!myUid || !myProfile || qoCapturing || ovCapturing || musicKeyCapturing || e.repeat || OVERLAY_WINDOW) return;
   const hit = qoList().find(x => ovMatches(e, x.b));
   if (!hit) return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -29254,7 +29545,7 @@ function ovStartCapture() {
   };
   const onKey = (e) => {
     e.preventDefault(); e.stopImmediatePropagation();
-    if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;   // wait for the real key
+    if (!e.code || e.code === 'Unidentified' || /^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;   // wait for the real key
     if (e.code === 'Escape') { finish(); return; }
     const b = { code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey };
     // A bare typing key would stop that key from working while you chat.

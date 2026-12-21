@@ -2001,6 +2001,17 @@ html.egg-gravity .msg-line:nth-child(3n+1), html.egg-gravity .dm-row:nth-child(3
 .qo-add-row { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 220px; }
 .qo-add select { flex: 1; min-width: 140px; padding: 9px 10px; border-radius: 6px; border: none; background: var(--bg-input); color: var(--text-normal); font: inherit; }
 #qo-add-btn.capturing { background: var(--bg-input); color: var(--text-normal); box-shadow: 0 0 0 2px var(--accent) inset; }
+/* music shortcuts (#133): the Music tab's Keyboard Shortcuts and Settings > Music Settings */
+.mk-change.capturing { background: var(--bg-input); color: var(--text-normal); box-shadow: 0 0 0 2px var(--accent) inset; }
+.mk-foot { display: flex; justify-content: flex-end; margin-top: 4px; }
+.mt-keys { margin: 10px 0 14px; border-radius: 10px; background: var(--bg-secondary); padding: 0 12px; }
+.mt-keys > summary { cursor: pointer; padding: 10px 0; font-weight: 700; color: var(--text-normal); list-style: none; }
+.mt-keys > summary::-webkit-details-marker { display: none; }
+.mt-keys > summary::after { content: '+'; float: right; color: var(--text-muted); font-weight: 700; }
+.mt-keys[open] > summary::after { content: '\2212'; }
+.mt-keys .qo-list { margin: 0 0 12px; }
+.mt-keys .qo-row { background: var(--bg-tertiary); }
+body.is-mobile .mt-keys { display: none; }
 .qo-note { margin-top: 14px; font-size: 13px; color: var(--text-muted); line-height: 1.45; }
 /* the Themes tab's Free section (v4.62) */
 .sic-free-tag { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; padding: 1px 6px; border-radius: 3px;
@@ -2400,6 +2411,9 @@ button.image-preview-open { background: none; border: 0; padding: 0; font: inher
 .btn-primary { padding: 12px; min-height: 44px; font-size: 16px; }
 .field input, .field textarea, .field select { background: var(--bg-deepest); border-radius: 3px; border: 1px solid transparent; }
 .field input:focus, .field textarea:focus, .field select:focus { box-shadow: none; border-color: var(--accent); }
+/* Text boxes in pop-up windows: windows are --bg-floating, which is the same color as --bg-deepest in the default
+   theme and in Shop themes, so these boxes vanished. --bg-input (the chat box's color) differs in every theme. */
+.modal-box .field input, .modal-box .field textarea, .modal-box .field select { background: var(--bg-input); }
 .field label { font-size: 12px; letter-spacing: .02em; }
 
 /* ---- Auth card: Discord login look ---- */
@@ -2471,6 +2485,9 @@ body.is-mobile .rail-item { width: 44px; height: 44px; }
 #confirm-modal .modal-actions { margin: 0; padding: 16px; background: var(--bg-secondary); }
 #confirm-modal .btn-secondary { background: transparent; }
 #confirm-modal .btn-secondary:hover { background: transparent; text-decoration: underline; }
+/* its text box sits inside the window's side padding like the text above it (#136: it ran edge to edge) */
+#confirm-modal #confirm-modal-input { display: block; width: calc(100% - 40px); margin: -8px 20px 20px; padding: 10px 12px; border-radius: 8px; font-size: 15px; background: var(--bg-input); color: var(--text-normal); border: 1px solid transparent; outline: none; }
+#confirm-modal #confirm-modal-input:focus { border-color: var(--accent); }
 
 /* ---- Buttons ---- */
 .btn-accent-inline, .btn-danger, .btn-secondary { min-height: 38px; padding: 2px 16px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -5521,6 +5538,18 @@ body.is-mobile .blocked-msgs { margin-left: 16px; }
 .gg-trade-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 600; }
 .gg-trade-name small { color: var(--text-muted); font-weight: 400; }
 .gg-trade-row input { width: 64px; }
+/* the amounts: - and + around the number, and Add All / Remove All for each side (#137) */
+.gg-trade-colh { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.gg-trade-fills { display: flex; gap: 4px; }
+.gg-trade-fill { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--divider, rgba(255,255,255,.12)); background: transparent; color: var(--text-muted); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.gg-trade-fill:hover { color: var(--text-normal); border-color: var(--accent); }
+.gg-trade-row.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.gg-step { display: inline-flex; align-items: center; flex: none; border-radius: 8px; background: var(--bg-tertiary); border: 1px solid var(--divider, rgba(255,255,255,.1)); overflow: hidden; }
+.gg-step button { width: 28px; height: 30px; border: none; background: transparent; color: var(--text-normal); font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer; }
+.gg-step button:hover { background: var(--bg-modifier-hover); }
+.gg-step button:disabled { opacity: .35; cursor: default; background: transparent; }
+.gg-trade-row .gg-step input { width: 36px; height: 30px; padding: 0; border: none; border-radius: 0; background: transparent; color: var(--text-normal); font: inherit; font-size: 14px; font-weight: 700; text-align: center; outline: none; }
+html[data-liquid-glass] .modal-box .gg-step input { background: transparent !important; border: none; box-shadow: none; }
 
 /* ============ v4.75: Peer-to-peer WebRTC Screenshare ============ */
 #screenshare-toggle.ss-live {
@@ -5844,6 +5873,21 @@ body.is-mobile .dm-row .dm-close-btn {
   width: 28px; height: 28px; opacity: .55; margin-left: 2px; font-size: 18px;
 }
 body.is-mobile .dm-row .dm-close-btn:active { opacity: 1; background: rgba(255,255,255,.14); color: var(--text-normal); }
+/* Pinning DMs and group chats (#127): the pin shows on hover, and stays (in the accent color) on a pinned row. Phones show
+   it only on pinned rows; holding a row pins it. */
+.dm-row .dm-pin-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 0; height: 22px; padding: 0; border: none; border-radius: 50%;
+  background: transparent; color: var(--text-faint); opacity: 0; overflow: hidden; flex-shrink: 0; cursor: pointer; position: relative; z-index: 2;
+  transition: opacity .12s ease, width .12s ease, background .12s ease, color .12s ease;
+}
+.dm-row:hover .dm-pin-btn, .dm-row:focus-within .dm-pin-btn, .dm-row.pinned .dm-pin-btn { width: 22px; opacity: .78; margin-left: 2px; }
+.dm-row .dm-pin-btn.on { color: var(--accent); opacity: 1; }
+.dm-row .dm-pin-btn:hover { opacity: 1; background: rgba(255,255,255,.12); color: var(--text-normal); }
+.dm-row .dm-pin-btn.on:hover { color: var(--accent); }
+.dm-row.has-nameplate .dm-pin-btn:not(.on) { color: rgba(255,255,255,.85); }
+body.is-mobile .dm-row:not(.pinned) .dm-pin-btn { display: none; }
+body.is-mobile .dm-row.pinned .dm-pin-btn { width: 28px; height: 28px; }
 
 /* Mobile typing stability: stop iOS/WebKit outer-page pan & scroll-anchor drift while keyboard is open */
 body.is-mobile #messages { overflow-anchor: none; }
