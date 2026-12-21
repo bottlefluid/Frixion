@@ -142,7 +142,7 @@ check('51: Nova\'s Orbs set past the largest number', big.ok && (await doc('user
 x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, side: 'h' });
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
-const EGG_TOTAL = 127;   // every egg the server knows (124 in v4.84; v4.85 added toprow, haggler, dj)
+const EGG_TOTAL = 134;   // every egg the server knows (124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin)
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
 check(`the new eggs are known to the server (${EGG_TOTAL} in all)`, x.ok && x.total === EGG_TOTAL, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });
@@ -196,6 +196,281 @@ x = await call('admin', 'buy', { token: nova, cat: 'badges', id: 'gsr_bd_0001' }
 check('April Fools badges (gsr_bd_*) stay off until re-enabled (404)', x.status === 404, x);
 x = await call('admin', 'buyshop', { token: nova });
 check('buyshop: calling again once everything is owned returns 409', x.status === 409, x);
+
+// v4.85 (#129, #141): fonts in the Shop, buying off someone's wish list, and the buffs that builds
+await put('shopPrices/builtin', { p: { themes: { midnight_test: 100, gsr_th_0002: 77 }, fonts: { lobster: 10000, nunito: 2500 } } });
+await rpc('fx_commit', { writes: [{ path: 'users/Nova', update: { ownedFonts: [] } }] });
+x = await call('admin', 'buy', { token: nova, cat: 'fonts', id: 'nunito' });
+check('v4.85: a font is bought like any Shop item', x.ok && x.price === 2500 && (await doc('users/Nova')).ownedFonts.includes('nunito'), x);
+x = await call('admin', 'buy', { token: nova, cat: 'fonts', id: 'not_a_font' });
+check('v4.85: a font that isn\'t in the list can\'t be bought (404)', x.status === 404, x);
+await rpc('fx_commit', { writes: [{ path: 'users/Sumi', update: { favorites: ['fonts:lobster', 'themes:midnight_test'] } }] });
+x = await call('admin', 'giftshop', { token: nova, to: 'Sumi', cat: 'fonts', id: 'lobster' });
+let sumiG = await doc('users/Sumi'), novaW = await doc('users/Nova');
+check('v4.85 giftshop: Nova buys Lobster off Sumi\'s wish list for her', x.ok && x.price === 10000 && (sumiG.ownedFonts || []).includes('lobster') && sumiG.shopGiftIn && sumiG.shopGiftIn.from === 'Nova' && sumiG.shopGiftIn.id === 'lobster', { x, owned: sumiG.ownedFonts, note: sumiG.shopGiftIn });
+check('v4.85 giftshop: the buyer\'s buffs.given and the receiver\'s buffs.got go up by the full price', novaW.buffs && novaW.buffs.given === 10000 && novaW.buffs.gifts === 1 && sumiG.buffs && sumiG.buffs.got === 10000 && sumiG.buffs.gotGifts === 1, { nova: novaW.buffs, sumi: sumiG.buffs });
+x = await call('admin', 'giftshop', { token: nova, to: 'Sumi', cat: 'fonts', id: 'lobster' });
+check('v4.85 giftshop: not once they have it (409)', x.status === 409, x);
+x = await call('admin', 'giftshop', { token: nova, to: 'Sumi', cat: 'fonts', id: 'nunito' });
+check('v4.85 giftshop: only things on their wish list (409)', x.status === 409, x);
+x = await call('admin', 'giftshop', { token: nova, to: 'Nova', cat: 'fonts', id: 'lobster' });
+check('v4.85 giftshop: not off your own wish list (400)', x.status === 400, x);
+x = await call('admin', 'giftshop', { token: nova, to: 'Nobody_here', cat: 'fonts', id: 'lobster' });
+check('v4.85 giftshop: not for an account that isn\'t there (404)', x.status === 404, x);
+x = await call('admin', 'buy', { token: nova, cat: 'fonts', id: 'lobster' });
+check('v4.85: the Blessing of Giving II (10,000 given) takes 4% off Nova\'s Shop prices', x.ok && x.price === 9600, x);
+
+// v4.85 (#126): online chess (route 'chess', functions/_lib/frixion-chess.js): challenges, every move checked by the
+// server, how games end, ratings, clocks and the public queue. Air and Nova play, Sumi is the outsider. (A block, so
+// its names stay out of the rest of the file.)
+section('v4.85 on the server: online chess (#126)');
+{
+  const chess = (tok, action, body = {}) => call('admin', 'chess', { token: tok, action, ...body });
+  const mv = (tok, id, uci, ply) => chess(tok, 'move', { id, uci, ply });
+  const game = async id => (id && await doc('chessGames/' + id)) || {};
+  const ratings = async () => Object.fromEntries(await Promise.all(['Air', 'Nova'].map(async n => [n, ((await doc('users/' + n)) || {}).chess || {}])));
+  const statuses = list => list.map(m => m.status);
+  const GAME_ID = /^g[a-z0-9]{8,40}$/;
+
+  // challenges
+  let r = await chess(airTok, 'challenge', { to: 'Nova', tc: 5, color: 'white', rated: true });
+  const c1 = r.id;
+  let g = await game(c1);
+  const novaIn = ((await doc('users/Nova')) || {}).chessIn || {};
+  check('v4.85 chess: Air challenges Nova (a challenge doc, and a notice on Nova\'s profile)',
+    r.ok && GAME_ID.test(c1 || '') && g.kind === 'game' && g.status === 'challenge' && g.from === 'Air' && g.to === 'Nova' && g.tc === 5
+    && g.color === 'white' && g.rated === true && JSON.stringify(g.players) === '["Air","Nova"]'
+    && novaIn.kind === 'challenge' && novaIn.from === 'Air' && novaIn.id === c1 && novaIn.tc === 5, { r, g, novaIn });
+  const toSelf = await chess(airTok, 'challenge', { to: 'Air', tc: 5 });
+  const toNobody = await chess(airTok, 'challenge', { to: 'Nobody_here', tc: 5 });
+  const twice = await chess(airTok, 'challenge', { to: 'Nova', tc: 10 });
+  check('v4.85 chess: no challenging yourself (400), an account that isn\'t there (404) or the same person twice (409)',
+    toSelf.status === 400 && toNobody.status === 404 && twice.status === 409, { toSelf, toNobody, twice });
+  const senderAccepts = await chess(airTok, 'accept', { id: c1 });
+  r = await chess(nova, 'decline', { id: c1 });
+  g = await game(c1);
+  const airIn = ((await doc('users/Air')) || {}).chessIn || {};
+  check('v4.85 chess: only Nova can answer it (403 for Air); Nova declines (declined, and Air is told)',
+    senderAccepts.status === 403 && r.ok && g.status === 'declined' && airIn.kind === 'declined' && airIn.id === c1, { senderAccepts, r, status: g.status, airIn });
+  r = await chess(airTok, 'challenge', { to: 'Nova', tc: 5 });
+  const c2 = r.id;
+  const cancel = c2 ? await chess(airTok, 'cancel', { id: c2 }) : r;
+  check('v4.85 chess: Air takes back another challenge (cancelled)', cancel.ok && (await game(c2)).status === 'cancelled', { r, cancel });
+
+  // a rated 5-minute game, Air white: Fool's mate
+  r = await chess(airTok, 'challenge', { to: 'Nova', tc: 5, color: 'white', rated: true });
+  const g1 = r.id;
+  r = await chess(nova, 'accept', { id: g1 });
+  g = await game(g1);
+  const airIn1 = ((await doc('users/Air')) || {}).chessIn || {};
+  check('v4.85 chess: Nova accepts a 5-minute challenge: active, Air white and Nova black, both rated 1200, 300,000 ms on each clock',
+    r.ok && g.status === 'active' && g.white === 'Air' && g.black === 'Nova' && g.ratings?.w === 1200 && g.ratings?.b === 1200
+    && g.clock?.w === 300000 && g.clock?.b === 300000 && Array.isArray(g.moves) && g.moves.length === 0
+    && airIn1.kind === 'accepted' && airIn1.id === g1, { r, g, airIn1 });
+  const wrongSide = await mv(nova, g1, 'e7e5', 0);
+  check('v4.85 chess: Black can\'t move first (409)', wrongSide.status === 409 && /your turn/.test(wrongSide.error || ''), wrongSide);
+  const illegal = await mv(airTok, g1, 'e2e5', 0);
+  check('v4.85 chess: an illegal move (e2e5 from the start) is refused (400)', illegal.status === 400, illegal);
+  r = await mv(airTok, g1, 'f2f3', 0);
+  const resent = await mv(airTok, g1, 'f2f3', 0);
+  check('v4.85 chess: a move sent twice is played once (the stale ply gets 409)',
+    r.ok && resent.status === 409 && /moved on/.test(resent.error || '') && ((await game(g1)).moves || []).length === 1, { r, resent });
+  const before1 = await ratings();
+  const mate = [await mv(nova, g1, 'e7e5', 1), await mv(airTok, g1, 'g2g4', 2), await mv(nova, g1, 'd8h4', 3)];
+  g = await game(g1);
+  check('v4.85 chess: Fool\'s mate (f3 e5 g4 Qh4#): over, 0-1 by checkmate, with a rating change',
+    mate.every(m => m.ok) && g.status === 'over' && g.result === '0-1' && g.reason === 'checkmate' && (g.moves || []).join() === 'f2f3,e7e5,g2g4,d8h4'
+    && g.delta?.b > 0 && g.delta.w === -g.delta.b, { mate: statuses(mate), g });
+  const after1 = await ratings();
+  check('v4.85 chess: both ratings (chess.pts) moved by that change, 1 game each: a win for Nova, a loss for Air',
+    !!g.delta && after1.Air.pts === (before1.Air.pts || 0) + g.delta.w && after1.Nova.pts === (before1.Nova.pts || 0) + g.delta.b
+    && after1.Air.games === 1 && after1.Air.losses === 1 && !after1.Air.wins && after1.Nova.games === 1 && after1.Nova.wins === 1 && !after1.Nova.losses,
+    { before1, after1, delta: g.delta });
+
+  // the read rules (021): the two players can read their game, nobody else can (tokens with the role claim)
+  await Promise.all([airTok, nova, sumi].map(token => call('admin', 'claims', { token })));
+  const readAs = (tok, path) => fetch(`${SB}/rest/v1/rpc/fx_get`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: 'local-publishable-key', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ path }) })
+    .then(async res => ({ status: res.status, body: await res.json().catch(() => ({})) }));
+  const [asAir, asNova, asSumi] = await Promise.all((await Promise.all(['Air', 'Nova', 'Sumi'].map(n => tokenOf(n)))).map(tok => readAs(tok, 'chessGames/' + g1)));
+  check('v4.85 chess: both players can read their game; Sumi can\'t (403)',
+    asAir.status === 200 && asAir.body?.exists === true && asAir.body?.data?.white === 'Air' && asNova.status === 200 && asNova.body?.exists === true && asSumi.status === 403,
+    { air: asAir.status, nova: asNova.status, sumi: asSumi });
+
+  // resigning before both sides have moved calls the game off
+  r = await chess(airTok, 'challenge', { to: 'Nova', tc: 5, color: 'white' });
+  const g2 = r.id;
+  await chess(nova, 'accept', { id: g2 });
+  const first = await mv(airTok, g2, 'e2e4', 0);
+  const resign = await chess(nova, 'resign', { id: g2 });
+  g = await game(g2);
+  const after2 = await ratings();
+  check('v4.85 chess: resigning before both sides have moved calls the game off (abort, no result) with no rating change',
+    first.ok && resign.ok && g.status === 'over' && g.reason === 'abort' && g.result === null && g.delta === null && JSON.stringify(after2) === JSON.stringify(after1),
+    { first, resign, g, after2 });
+
+  // a draw by agreement, in an unrated game with no clock and random colors
+  r = await chess(airTok, 'challenge', { to: 'Nova', tc: 0, color: 'random', rated: false });
+  const g3 = r.id;
+  await chess(nova, 'accept', { id: g3 });
+  const g3start = await game(g3);
+  const tokFor = name => (name === 'Air' ? airTok : name === 'Nova' ? nova : null);
+  const opening3 = [await mv(tokFor(g3start.white), g3, 'e2e4', 0), await mv(tokFor(g3start.black), g3, 'e7e5', 1)];
+  const offer = await chess(airTok, 'draw', { id: g3, answer: 'offer' });
+  const ownOffer = await chess(airTok, 'draw', { id: g3, answer: 'accept' });
+  const agree = await chess(nova, 'draw', { id: g3, answer: 'accept' });
+  g = await game(g3);
+  check('v4.85 chess: Air offers a draw and Nova accepts: 1/2-1/2 by agreement (Air can\'t accept their own offer, 409)',
+    opening3.every(m => m.ok) && offer.ok && offer.data?.drawOffer === 'Air' && ownOffer.status === 409 && agree.ok
+    && g.status === 'over' && g.result === '1/2-1/2' && g.reason === 'agreement', { opening3: statuses(opening3), offer, ownOffer, agree, g });
+  const after3 = await ratings();
+  check('v4.85 chess: a game with no clock has none (clock null), and an unrated one changes no rating',
+    g3start.status === 'active' && g3start.clock === null && g.rated === false && g.delta === null && JSON.stringify(after3) === JSON.stringify(after1),
+    { clock: g3start.clock, rated: g.rated, delta: g.delta, after3 });
+
+  // the clock: a rated 3-minute game, Nova white and Air black
+  r = await chess(airTok, 'challenge', { to: 'Nova', tc: 3, color: 'black' });
+  const g4 = r.id;
+  await chess(nova, 'accept', { id: g4 });
+  const opening4 = [await mv(nova, g4, 'e2e4', 0), await mv(airTok, g4, 'e7e5', 1)];
+  const early = await chess(airTok, 'flag', { id: g4 });
+  check('v4.85 chess: flagging while White still has time does nothing (notYet)',
+    opening4.every(m => m.ok) && early.ok && early.notYet === true && (await game(g4)).status === 'active', { opening4: statuses(opening4), early });
+  const outsider = await mv(sumi, g4, 'g1f3', 2);
+  check('v4.85 chess: someone who isn\'t playing can\'t move in it (404)', outsider.status === 404, outsider);
+  const before4 = await ratings();
+  if (g4) await rpc('fx_commit', { writes: [{ path: 'chessGames/' + g4, updatePaths: [[['turnSince'], Date.now() - 10 * 60000]] }] });
+  const flag = await chess(airTok, 'flag', { id: g4 });
+  g = await game(g4);
+  const after4 = await ratings();
+  check('v4.85 chess: once White\'s 3 minutes run out, the flag ends it: 0-1 on time, a rated win for Air',
+    flag.ok && !flag.notYet && g.status === 'over' && g.result === '0-1' && g.reason === 'timeout' && g.delta?.b > 0
+    && after4.Air.pts === before4.Air.pts + g.delta.b && after4.Nova.pts === before4.Nova.pts + g.delta.w && after4.Air.wins === 1 && after4.Nova.losses === 1,
+    { flag, g, before4, after4 });
+
+  // the public queue
+  const q1 = await chess(airTok, 'queue', { tc: 3 });
+  const q2 = await chess(nova, 'queue', { tc: 3 });
+  const q3 = await chess(airTok, 'queue', { tc: 3 });
+  const qg = await game(q2.game);
+  check('v4.85 chess queue: Air waits for a 3-minute game (queued)', q1.ok && q1.queued === true && !q1.game, q1);
+  check('v4.85 chess queue: Nova asks for the same clock and gets a rated game with Air (180,000 ms each)',
+    q2.ok && GAME_ID.test(q2.game || '') && qg.status === 'active' && qg.via === 'queue' && qg.tc === 3 && qg.rated === true
+    && [qg.white, qg.black].sort().join() === 'Air,Nova' && qg.clock?.w === 180000 && qg.clock?.b === 180000, { q2, qg });
+  check('v4.85 chess queue: Air\'s next ask returns that same game', q3.ok && !!q2.game && q3.game === q2.game && ((await doc('chessGames/q_Air')) || {}).status === 'left', { q3, game: q2.game });
+  const list = await chess(airTok, 'list');
+  const listed = (list.games || []).map(e => e.id);
+  check('v4.85 chess: list shows Air the live queue game (time not up) and the finished games, not the declined or cancelled challenges',
+    list.ok && (list.games || []).some(e => e.id === q2.game && e.status === 'active' && e.timeUp === false)
+    && [g1, g2, g3, g4].every(id => listed.includes(id)) && !listed.includes(c1) && !listed.includes(c2), { listed, now: list.now });
+  const s1 = await chess(sumi, 'queue', { tc: 10 });
+  const s2 = await chess(sumi, 'unqueue');
+  const sq = (await doc('chessGames/q_Sumi')) || {};
+  const n1 = await chess(nova, 'queue', { tc: 10 });
+  await chess(nova, 'unqueue');
+  check('v4.85 chess queue: unqueue takes Sumi out, so Nova asking for the same clock waits instead of getting a game with Sumi',
+    s1.ok && s1.queued === true && s2.ok && sq.status === 'left' && n1.ok && n1.queued === true && !n1.game, { s1, s2, sq, n1 });
+
+  // v4.86: Orb bets. Both players put in the same bet when the game starts; the winner gets both, a draw or a called-off
+  // game gives each their own back, and infinite-Orbs accounts (Nova) put nothing in.
+  const setOrbs = (name, n) => rpc('fx_commit', { writes: [{ path: 'users/' + name, updatePaths: [[['orbs'], n]] }] });
+  const orbs = async name => ((await doc('users/' + name)) || {}).orbs;
+  const orbs0 = { Air: await orbs('Air'), Sumi: await orbs('Sumi') };
+  await Promise.all([setOrbs('Air', 5000), setOrbs('Sumi', 3000)]);
+  r = await chess(airTok, 'challenge', { to: 'Sumi', tc: 5, color: 'white', bet: 1000 });
+  const b1 = r.id, sumiIn = ((await doc('users/Sumi')) || {}).chessIn || {};
+  check('v4.86 chess bets: Air challenges Sumi for 1,000 Orbs (on the challenge and the notice; nothing is taken yet)',
+    r.ok && r.data?.bet === 1000 && sumiIn.id === b1 && sumiIn.bet === 1000 && await orbs('Air') === 5000, { r, sumiIn });
+  const badBets = [await chess(airTok, 'challenge', { to: 'Nova', tc: 5, bet: 1.5 }), await chess(airTok, 'challenge', { to: 'Nova', tc: 5, bet: -5 }),
+    await chess(airTok, 'challenge', { to: 'Nova', tc: 5, bet: 999999 }), await chess(airTok, 'challenge', { to: 'Guest', tc: 5 })];
+  check('v4.86 chess bets: half an Orb or less than 1 (400), more than you have (402), and Guest (400) are refused',
+    badBets[0].status === 400 && badBets[1].status === 400 && badBets[2].status === 402 && /999,999 Orbs/.test(badBets[2].error || '') && badBets[3].status === 400, badBets);
+  r = await chess(sumi, 'accept', { id: b1 });
+  g = await game(b1);
+  check('v4.86 chess bets: Sumi accepts: 1,000 each is held in the game (Air 4,000, Sumi 2,000)',
+    r.ok && g.status === 'active' && g.bet === 1000 && g.pot === 'held' && g.stakes?.w === 1000 && g.stakes?.b === 1000
+    && await orbs('Air') === 4000 && await orbs('Sumi') === 2000, { r, g, air: await orbs('Air'), sumi: await orbs('Sumi') });
+  const fool = [await mv(airTok, b1, 'f2f3', 0), await mv(sumi, b1, 'e7e5', 1), await mv(airTok, b1, 'g2g4', 2), await mv(sumi, b1, 'd8h4', 3)];
+  g = await game(b1);
+  check('v4.86 chess bets: Sumi checkmates: the pot is paid once, 2,000 to Sumi (Air 4,000, Sumi 4,000)',
+    fool.every(m => m.ok) && g.result === '0-1' && g.pot === 'paid' && g.payout?.b === 2000 && g.payout?.w === 0
+    && await orbs('Air') === 4000 && await orbs('Sumi') === 4000, { fool: statuses(fool), g, air: await orbs('Air'), sumi: await orbs('Sumi') });
+  r = await chess(airTok, 'challenge', { to: 'Sumi', tc: 5, color: 'white', bet: 500 });
+  const b2 = r.id;
+  await chess(sumi, 'accept', { id: b2 });
+  const abortBet = await chess(airTok, 'abort', { id: b2 });
+  g = await game(b2);
+  check('v4.86 chess bets: a called-off bet game gives each their 500 back',
+    abortBet.ok && g.reason === 'abort' && g.payout?.w === 500 && g.payout?.b === 500 && await orbs('Air') === 4000 && await orbs('Sumi') === 4000, { abortBet, g });
+  r = await chess(airTok, 'challenge', { to: 'Sumi', tc: 5, bet: 3000 });
+  const b3 = r.id;
+  await setOrbs('Air', 100);
+  const shortFrom = await chess(sumi, 'accept', { id: b3 });
+  check('v4.86 chess bets: Sumi can\'t accept once Air no longer has the 3,000 (409); the challenge stays open',
+    r.ok && shortFrom.status === 409 && /don't have 3,000 Orbs/.test(shortFrom.error || '') && (await game(b3)).status === 'challenge' && await orbs('Sumi') === 4000, { r, shortFrom });
+  await chess(airTok, 'cancel', { id: b3 });
+  await setOrbs('Air', 10000);
+  r = await chess(airTok, 'challenge', { to: 'Sumi', tc: 5, bet: 5000 });
+  const shortMe = await chess(sumi, 'accept', { id: r.id });
+  check('v4.86 chess bets: accepting a bet you can\'t cover is 402, and nothing is taken',
+    r.ok && shortMe.status === 402 && await orbs('Sumi') === 4000 && await orbs('Air') === 10000, { r, shortMe });
+  await chess(airTok, 'cancel', { id: r.id });
+  r = await chess(airTok, 'challenge', { to: 'Nova', tc: 5, color: 'white', bet: 1000 });
+  const b4 = r.id;
+  await chess(nova, 'accept', { id: b4 });
+  const g4start = await game(b4);
+  await mv(airTok, b4, 'e2e4', 0); await mv(nova, b4, 'e7e5', 1);
+  const novaResigns = await chess(nova, 'resign', { id: b4 });
+  g = await game(b4);
+  check('v4.86 chess bets: Nova (infinite Orbs) puts in nothing; Air wins the bet when Nova resigns (10,000 -> 11,000, Nova still infinite)',
+    g4start.stakes?.w === 1000 && g4start.stakes?.b === 0 && novaResigns.ok && g.result === '1-0' && g.payout?.w === 2000
+    && await orbs('Air') === 11000 && await orbs('Nova') === Infinity, { g4start, g, air: await orbs('Air') });
+
+  // time runs out before an action: it ends on time (409 'Time ran out.'), and the pot goes to the winner
+  r = await chess(airTok, 'challenge', { to: 'Sumi', tc: 3, color: 'white', bet: 200 });
+  const b5 = r.id;
+  await chess(sumi, 'accept', { id: b5 });
+  await mv(airTok, b5, 'e2e4', 0); await mv(sumi, b5, 'e7e5', 1);
+  await rpc('fx_commit', { writes: [{ path: 'chessGames/' + b5, updatePaths: [[['turnSince'], Date.now() - 10 * 60000]] }] });
+  const lateDraw = await chess(sumi, 'draw', { id: b5, answer: 'offer' });
+  g = await game(b5);
+  check('v4.86 chess: a draw offer after White\'s time ran out ends the game on time instead (409), 400 Orbs to Sumi',
+    lateDraw.status === 409 && /Time ran out/.test(lateDraw.error || '') && g.result === '0-1' && g.reason === 'timeout' && g.payout?.b === 400
+    && await orbs('Air') === 10800 && await orbs('Sumi') === 4200, { lateDraw, g, air: await orbs('Air'), sumi: await orbs('Sumi') });
+
+  // a turned-down draw offer can't be sent again until two more moves are played
+  r = await chess(airTok, 'challenge', { to: 'Sumi', tc: 0, color: 'white', rated: false });
+  const d1 = r.id;
+  await chess(sumi, 'accept', { id: d1 });
+  await mv(airTok, d1, 'e2e4', 0); await mv(sumi, d1, 'e7e5', 1);
+  const offerA = await chess(airTok, 'draw', { id: d1, answer: 'offer' });
+  const declined = await chess(sumi, 'draw', { id: d1, answer: 'decline' });
+  const again = await chess(airTok, 'draw', { id: d1, answer: 'offer' });
+  await mv(airTok, d1, 'g1f3', 2); await mv(sumi, d1, 'b8c6', 3);
+  const later = await chess(airTok, 'draw', { id: d1, answer: 'offer' });
+  check('v4.86 chess: after Sumi turns down Air\'s draw offer, Air waits two moves to offer again (409, then ok)',
+    offerA.ok && declined.ok && again.status === 409 && /couple of moves/.test(again.error || '') && later.ok && later.data?.drawOffer === 'Air', { offerA, declined, again, later });
+  await chess(airTok, 'resign', { id: d1 });
+
+  // the queue pairs only the same clock and the same bet, and takes both stakes when it does
+  const qBad = await chess(airTok, 'queue', { tc: 5, bet: 50 });
+  const qa = await chess(airTok, 'queue', { tc: 5, bet: 100 });
+  const qs1 = await chess(sumi, 'queue', { tc: 5, bet: 1000 });
+  const qs2 = await chess(sumi, 'queue', { tc: 5, bet: 100 });
+  const qbg = await game(qs2.game);
+  check('v4.86 chess queue bets: a bet that isn\'t offered is 400; Sumi isn\'t paired with Air at another bet, then is at the same one (100 each held)',
+    qBad.status === 400 && qa.ok && qa.queued === true && qs1.ok && qs1.queued === true && !qs1.game && qs2.ok && GAME_ID.test(qs2.game || '')
+    && qbg.bet === 100 && qbg.pot === 'held' && await orbs('Air') === 10700 && await orbs('Sumi') === 4100, { qBad, qa, qs1, qs2, qbg });
+  const qa2 = await chess(airTok, 'unqueue');
+  check('v4.86 chess queue: Air leaving the queue after being paired gets the game back instead', qa2.ok && qa2.game === qs2.game, qa2);
+  await chess(airTok, 'abort', { id: qs2.game });
+  await setOrbs('Sumi', 50);
+  const qPoor = await chess(sumi, 'queue', { tc: 5, bet: 100 });
+  check('v4.86 chess queue: Sumi can\'t wait for a 100 Orb game with 50 Orbs (402)', qPoor.status === 402 && ((await doc('chessGames/q_Sumi')) || {}).status !== 'queue', qPoor);
+  x = await call('admin', 'egg', { token: sumi, egg: 'allin' });   // (Sumi: Nova's eggs later in the file hit the egg route's per-minute limit)
+  check('v4.86: the All In egg is known to the server', x.ok && x.total === EGG_TOTAL, x);
+  await Promise.all([setOrbs('Air', orbs0.Air), setOrbs('Sumi', orbs0.Sumi)]);
+}
 
 section('v4.67 on the server: Provably Fair, bets without a top limit, referrals');
 const fairJs = await import(new URL('../../casino-fair.js', import.meta.url).href);

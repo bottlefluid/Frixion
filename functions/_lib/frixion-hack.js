@@ -4,6 +4,7 @@
 // Stored in existing service_role-only `referralCodes/*` table (zero SQL migrations).
 
 export const hackUserPath = name => `referralCodes/hack_user_${name}`;
+import { heatAfterRespect } from './frixion-buffs.js';   // (Respected Status lowers the FBI heat you pick up, #141)
 
 export const DAY_MS = 86400000;
 export const SIX_HOURS_MS = 6 * 3600 * 1000;
@@ -858,12 +859,12 @@ export async function hackRoute(env, b, deps) {
               lockoutMsg = 'FBI tracked max attempts: 24-hour lockout on this card.';
             }
             if (!untraceable) {
-              myHk.hotHeat = Math.min(100, myHk.hotHeat + 45);
+              myHk.hotHeat = Math.min(100, myHk.hotHeat + heatAfterRespect(u, 45));
               myHk.wanted.stars = Math.min(5, Math.max(myHk.wanted.stars, 1) + 1);
               myHk.wanted.bounty = Math.max(myHk.wanted.bounty, myHk.wanted.stars * 12000);
             }
           } else if (!untraceable) {
-            myHk.hotHeat = Math.min(100, myHk.hotHeat + (Number(sess.heatOnFail) || 12));
+            myHk.hotHeat = Math.min(100, myHk.hotHeat + heatAfterRespect(u, Number(sess.heatOnFail) || 12));
           }
           myHk.cardLockouts[sess.cardId] = lo;
         }
@@ -897,7 +898,7 @@ export async function hackRoute(env, b, deps) {
           myHk.wanted.bounty = Math.max(myHk.wanted.bounty, myHk.wanted.stars * 15000);
           myHk.wanted.reasons = ['Triggered Honeypot Decoy Card', ...(myHk.wanted.reasons || [])].slice(0, 5);
           myHk.wanted.lastCrimeAt = now;
-          myHk.hotHeat = Math.min(100, myHk.hotHeat + 55);
+          myHk.hotHeat = Math.min(100, myHk.hotHeat + heatAfterRespect(u, 55));
           if (myHk.hotHeat >= 95) triggerCourtOn(myHk, 'FBI traced Honeypot Decoy trap immediately.', now);
         }
         delete myHk.sessions[sid];
@@ -1029,7 +1030,7 @@ export async function hackRoute(env, b, deps) {
       const eff = effectiveTiersFor(u, myHk);
       const isUntraceable = isStaffImmune(u, env, me.name, deps) || (sess.tier === 3 && eff.includes(3) && myHk.settings.untraceable !== false);
       if (!isUntraceable) {
-        myHk.hotHeat = Math.min(100, myHk.hotHeat + (steals >= 150000 ? 28 : 14));
+        myHk.hotHeat = Math.min(100, myHk.hotHeat + heatAfterRespect(u, steals >= 150000 ? 28 : 14));
         myHk.trail.unshift({
           id: 'tr_' + now.toString(36) + randInt(10, 99),
           victim: sess.target, cardLast4: String(c.number || c.id).slice(-4),

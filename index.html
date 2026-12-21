@@ -25,7 +25,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=167">
+<link rel="stylesheet" href="style.css?v=168">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -199,6 +199,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="rail-item action" id="rail-add-server" title="Add a Server">+</div>
     <div class="rail-item explore-btn" id="rail-explore" title="Explore Servers">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
+    </div>
+    <div class="rail-bottom">
+      <div class="rail-item rail-buffs" id="rail-buffs" title="Buffs" role="button" tabindex="0" aria-label="Buffs">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/><path d="M12 16V9m-3 3l3-3 3 3"/></svg>
+        <span class="rail-buffs-count hidden" id="rail-buffs-count"></span>
+      </div>
     </div>
   </div>
 
@@ -412,10 +418,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <button class="shop-tab on" data-shop-tab="featured">Featured</button>
           <button class="shop-tab" data-shop-tab="themes">Themes</button>
           <button class="shop-tab" data-shop-tab="pings">Pings</button>
+          <button class="shop-tab" data-shop-tab="favorites">Favorites</button>
           <div class="shop-browse-wrap">
             <button class="shop-tab" id="shop-browse-toggle">Browse <span class="caret">▾</span></button>
             <div class="shop-browse-menu hidden" id="shop-browse-menu">
               <div class="shop-browse-opt" data-shop-tab="music">Music</div>
+              <div class="shop-browse-opt" data-shop-tab="fonts">Fonts</div>
               <div class="shop-browse-opt" data-shop-tab="banners">Banners</div>
               <div class="shop-browse-opt" data-shop-tab="decorations">Avatar Decorations</div>
               <div class="shop-browse-opt" data-shop-tab="masks">Avatar Masks</div>
@@ -444,6 +452,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="shop-pane hidden" id="shop-pane-themes"></div>
         <div class="shop-pane hidden" id="shop-pane-pings"></div>
         <div class="shop-pane hidden" id="shop-pane-music"></div>
+        <div class="shop-pane hidden" id="shop-pane-fonts"></div>
+        <div class="shop-pane hidden" id="shop-pane-favorites"></div>
         <div class="shop-pane hidden" id="shop-pane-banners"></div>
         <div class="shop-pane hidden" id="shop-pane-decorations"></div>
         <div class="shop-pane hidden" id="shop-pane-masks"></div>
@@ -1161,6 +1171,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="profile-section profile-credit hidden" id="profile-credit"></div>
         <div class="profile-section-label hidden" id="profile-loans-label">Loans and Gifts</div>
         <div class="profile-section hidden" id="profile-loans"></div>
+        <div class="profile-section-label hidden" id="profile-wishlist-label">Wish List</div>
+        <div class="profile-section profile-wishlist hidden" id="profile-wishlist"></div>
         <div class="profile-section-label">Member Since</div>
         <div class="profile-section" id="profile-member-since"></div>
         <div id="profile-mutual" class="profile-section"></div>
@@ -2402,6 +2414,15 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
+<div class="modal-overlay hidden" id="buffs-modal" role="dialog" aria-modal="true" aria-labelledby="buffs-modal-title">
+  <div class="modal-box buffs-modal-box">
+    <div class="modal-header-row">
+      <div><h2 id="buffs-modal-title">Buffs</h2><p class="desc">Buy things off other people's wish lists to get the Blessing of Giving. When people buy things off yours, you get Respected Status.</p></div>
+      <span class="x" data-close="buffs-modal" aria-label="Close">✕</span>
+    </div>
+    <div id="buffs-body"></div>
+  </div>
+</div>
 <div class="modal-overlay hidden" id="bookmarks-modal" role="dialog" aria-modal="true" aria-labelledby="bookmarks-modal-title">
   <div class="modal-box bookmarks-modal-box">
     <div class="modal-header-row">
@@ -2673,6 +2694,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="field"><label for="shop-edit-name">Name</label><input type="text" id="shop-edit-name" maxlength="24"></div>
     <div class="field"><label for="shop-edit-desc">Description</label><input type="text" id="shop-edit-desc" maxlength="80"></div>
     <div class="field"><label for="shop-edit-price">Price (Orbs)</label><input type="number" id="shop-edit-price" min="0"></div>
+    <div class="field"><label for="shop-edit-font">Title font</label><select id="shop-edit-font"></select></div>
     <div class="field hidden" id="shop-edit-section-wrap"><label for="shop-edit-section">Shop section</label><input type="text" id="shop-edit-section" maxlength="30" list="shop-section-list" placeholder="Pick one or type a new name"></div>
     <datalist id="shop-section-list"></datalist>
     <label class="shop-edit-check"><input type="checkbox" id="shop-edit-featured"> Show in Featured</label>
@@ -2712,7 +2734,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
-<script defer src="script.js?v=234"></script>
+<script defer src="script.js?v=235"></script>
 <script defer src="bank.js?v=9"></script>
 <script defer src="hacker.js?v=9"></script>
 <script defer src="terminal.js?v=2"></script>

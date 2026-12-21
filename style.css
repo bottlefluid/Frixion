@@ -4190,7 +4190,14 @@ button.dev-chip:hover { background: var(--bg-modifier-hover); }
 /* a track with its own banner image (Pure Vessel): the picture fills the card, with a dark wash so the name stays readable */
 .sic-music-preview.has-banner { background-color: #05050a; background-size: cover; background-position: center; background-repeat: no-repeat; }
 .sic-music-preview.has-banner::before { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.28), rgba(0,0,0,.5)); }
-.sic-music-preview.has-banner .smp-title { font-family: 'Times New Roman', Georgia, 'Noto Serif', serif; font-size: 24px; letter-spacing: .16em; text-transform: uppercase; text-shadow: 0 0 10px rgba(0,0,0,.9), 0 2px 14px rgba(0,0,0,.8); }
+/* every song's name, with or without a picture (#129: a staff song without one used to show in the plain site font) */
+.sic-music-preview .smp-title { font-family: 'Times New Roman', Georgia, 'Noto Serif', serif; font-size: 24px; letter-spacing: .16em; text-transform: uppercase; text-shadow: 0 0 10px rgba(0,0,0,.9), 0 2px 14px rgba(0,0,0,.8); }
+/* Fonts (#129): the sample on each Fonts card */
+.sic-font-preview { position: relative; width: 100%; min-height: 108px; border-radius: 8px; background: var(--bg-tertiary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px 8px; text-align: center; overflow: hidden; }
+.sic-font-preview .sfp-text { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; }
+.sic-font-preview .sfp-big { max-width: 100%; font-size: 26px; font-weight: 700; line-height: 1.3; color: var(--text-normal); white-space: nowrap; }
+.sic-font-preview .sfp-small { max-width: 100%; font-size: 13px; line-height: 1.35; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sic-font-preview .sfp-note { font-family: var(--font); font-size: 12px; color: var(--text-faint); }
 /* little equalizer along the bottom; it only moves while the track is the equipped one */
 .smp-eq { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; display: flex; align-items: flex-end; justify-content: center; gap: 5px; opacity: .45; }
 .smp-eq i { display: block; width: 5px; height: 4px; border-radius: 2px 2px 0 0; background: rgba(255,255,255,.8); }
@@ -8229,3 +8236,51 @@ body.theme-light .appicon-opt:hover { border-color: rgba(0,0,0,.22); }
   body.is-mobile .mt-speed-input { width: 64px; padding: 3px 6px; border-radius: 6px; min-height: 28px; }
   .frx-term-body { padding: 12px 12px 18px; font-size: 12.5px; }
 }
+
+/* ---------- Favorites, wish lists and buffs (#141, v4.85) ---------- */
+/* the heart on every Shop card */
+.sic-fav { position: absolute; top: 8px; right: 8px; z-index: 4; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.45); color: #fff; opacity: .7; transition: opacity .15s ease, transform .15s ease, color .15s ease; }
+.sic-fav svg path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.shop-item-card:hover .sic-fav, .sic-fav:focus-visible { opacity: 1; }
+.sic-fav:hover { transform: scale(1.1); }
+.sic-fav.on { opacity: 1; color: #f23f43; }
+.sic-fav.on svg path { fill: currentColor; }
+/* the Wish List on profiles */
+.profile-wishlist { display: flex; flex-direction: column; gap: 4px; }
+.pw-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 6px; background: var(--bg-secondary); }
+.pw-kind { flex-shrink: 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--text-muted); min-width: 64px; }
+.pw-name { flex: 1; min-width: 0; font-size: 14px; color: var(--text-normal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pw-price, .pw-buy { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
+.pw-price { color: var(--text-muted); }
+.pw-buy { padding: 4px 10px; border-radius: 4px; background: var(--accent); color: #fff; }
+.pw-buy:hover { background: var(--accent-hover); }
+.pw-more { align-self: flex-start; margin-top: 2px; font-size: 13px; color: var(--text-link); }
+.pw-more:hover { text-decoration: underline; }
+/* the Buffs button, at the bottom of the server column (bottom left corner), and its window */
+.rail-bottom { margin-top: auto; margin-bottom: -10px; position: sticky; bottom: -10px; padding-top: 8px; background: var(--bg-deepest); display: flex; flex-direction: column; align-items: center; }
+.rail-item.rail-buffs { color: var(--text-muted); cursor: pointer; }
+.rail-item.rail-buffs.has-buffs { color: var(--accent); }
+.rail-item.rail-buffs:hover, .rail-item.rail-buffs:focus-visible { color: #fff; background: var(--accent); }
+.rail-buffs-count { position: absolute; right: -2px; bottom: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; border: 3px solid var(--bg-deepest); box-sizing: content-box; }
+.rail-item.rail-buffs:hover .rail-buffs-count { background: #fff; color: var(--accent); }
+body.is-mobile .rail-bottom { position: static; margin: 0; padding-top: 0; background: none; }
+.buffs-modal-box { width: min(520px, calc(100vw - 32px)); }
+#buffs-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 10px; max-height: 64vh; overflow-y: auto; }
+.bf-label { margin-top: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.bf-active { display: flex; flex-direction: column; gap: 6px; }
+.bf-pill { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 8px; background: var(--bg-secondary); border-left: 3px solid var(--accent); }
+.bf-pill b { color: var(--text-normal); font-size: 14px; }
+.bf-pill span, .bf-none, .bf-how { font-size: 13px; color: var(--text-muted); }
+.bf-buff { padding: 12px; border-radius: 8px; background: var(--bg-secondary); }
+.bf-buff-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.bf-buff-head b { color: var(--text-normal); font-size: 15px; }
+.bf-buff-head span { flex-shrink: 0; font-size: 12px; color: var(--text-muted); }
+.bf-bar { height: 6px; margin: 8px 0 6px; border-radius: 3px; background: var(--bg-tertiary); overflow: hidden; }
+.bf-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.bf-tier { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--divider); font-size: 13px; color: var(--text-muted); }
+.bf-tier b { color: var(--text-muted); }
+.bf-tier.on b { color: var(--accent); }
+.bf-tier.on .bf-tier-what { color: var(--text-normal); }
+.bf-tier-need { font-variant-numeric: tabular-nums; }

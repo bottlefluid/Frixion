@@ -57,6 +57,8 @@ const FIRESTORE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/datab
 // stays as it is. ENV is the site's settings, the same for every request.
 import { firestoreFetch } from '../../_lib/firestore-on-supabase.js';
 import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty } from '../../_lib/frixion-hack.js';
+import { shopDiscountPct, discounted, respectPct } from '../../_lib/frixion-buffs.js';
+import { chessRoute, chessAccountGone } from '../../_lib/frixion-chess.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
 import { DRAW, fairStream, hiloCard, sha256Hex as fairHash, hex as hexOf, stream, SLOT_SYMS } from '../../../casino-fair.js';
 let ENV = null;
@@ -88,6 +90,7 @@ export async function onRequest(context) {
     if (route === 'earn' && request.method === 'POST') return json(await earn(env, await request.json().catch(() => ({}))));
     if (route === 'buy' && request.method === 'POST') return json(await buy(env, await request.json().catch(() => ({}))));
     if (route === 'buyall' && request.method === 'POST') return json(await buyAll(env, await request.json().catch(() => ({}))));
+    if (route === 'giftshop' && request.method === 'POST') return json(await giftShop(env, await request.json().catch(() => ({}))));
     if (route === 'buyshop' && request.method === 'POST') return json(await buyShop(env, await request.json().catch(() => ({}))));
     if (route === 'banner' && request.method === 'POST') return json(await setBanner(env, await request.json().catch(() => ({}))));
     if (route === 'loan' && request.method === 'POST') return json(await loanRoute(env, await request.json().catch(() => ({}))));
@@ -117,6 +120,9 @@ export async function onRequest(context) {
     if (route === 'move' && request.method === 'POST') return json(await move(env, await request.json().catch(() => ({}))));
     if (route === 'unlink' && request.method === 'POST') return json(await unlink(env, await request.json().catch(() => ({}))));
     if (route === 'gagtrade' && request.method === 'POST') return json(await gardenTrade(env, await request.json().catch(() => ({}))));
+    if (route === 'chess' && request.method === 'POST') {   // (v4.85, #126: online chess, functions/_lib/frixion-chess.js)
+      return json(await chessRoute(env, await request.json().catch(() => ({})), chessDeps(env)));
+    }
     if (route.startsWith('hook/')) return json(await webhookPost(env, request, route.split('/').slice(1)));   // (from functions/api/webhooks)
     return json({ error: 'Not found.' }, 404);
   } catch (e) {
@@ -124,6 +130,22 @@ export async function onRequest(context) {
     console.error(e);
     return json({ error: 'Something went wrong.' }, 500);
   }
+}
+
+// What online chess (functions/_lib/frixion-chess.js) gets from this file, which it can't import. The chess route and
+// terminateAccount (chessAccountGone, for a deleted player's games) both pass this same set.
+function chessDeps(env) {
+  return {
+    caller, mine, fsGetMany, fsCommit, fsQuery, fsQueryArrayContains, docName, enc, encAny, fail, slowDown, rankOf, USERNAME,
+    hackPath: hackUserPath, jailCheck: (hk, u, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
+    // Orb bets (v4.86): stakes come from and go back to the Orbs balance only.
+    infinite, orbsAfter, bannedNow, walletPath, fmtOrbsNum,
+    // the caller: throws the usual bricked error (its { bricked: true } is meant for the caller's own page)
+    brickCheck: (u, wDoc) => assertNotBricked(u, wDoc && wDoc.data),
+    // the other player: true/false only, so their bricked or jailed flags never reach the caller's page
+    brickedNow: (u, wDoc) => !isRealOwner(u) && ((wDoc && wDoc.data && wDoc.data.bricked === true) || (u && u.bankBricked === true)),
+    jailedNow: (hk, u, name) => isJailed(hk && hk.data, Date.now(), u, env, name, JAIL_DEPS),
+  };
 }
 
 async function info(env) {
@@ -791,8 +813,11 @@ const SHOP = {
   banners: ['ownedBanners', 'equippedBanner', 'shopBanners'],
   music: ['ownedMusic', 'equippedMusic', null],
   pings: ['ownedPings', 'equippedPing', null],
+  fonts: ['ownedFonts', 'equippedFont', null],   // (#129, v4.85: built-in only, priced from shopPrices/builtin)
 };
-const configDocFor = cat => (cat === 'pings' ? 'config/customPings' : 'config/customMusic');
+// Staff-made songs and pings live in one config document each; fonts have none.
+const SHOP_CONFIG_DOC = { music: 'config/customMusic', pings: 'config/customPings' };
+const configDocFor = cat => SHOP_CONFIG_DOC[cat] || null;
 const ITEM_ID = /^(?!__)[A-Za-z0-9_-]{1,100}$/;
 const wholePrice = p => (Number.isInteger(p) && p >= 0 ? p : null);
 // Great Shop Rush (v4.78): deterministic price table for the 4,200 generated Shop items (gsr_<code_2>_<4-digit-index>),
@@ -827,6 +852,7 @@ function priceOf(cat, id, builtin, custom) {
   if (own(list, id)) return wholePrice(Number(list[id]));
   const gsr = gsrPriceOf(cat, id);
   if (gsr != null) return gsr;
+  if (!SHOP[cat][2] && !configDocFor(cat)) return null;   // (fonts: only the built-in list)
   const coll = SHOP[cat][2], item = custom && (coll ? custom.data : (own(custom.data, id) ? custom.data[id] : null));
   if (!item || typeof item !== 'object' || item.disabled === true) return null;
   if (coll === 'shopDecorations' && (item.mask === true) !== (cat === 'masks')) return null;
@@ -839,10 +865,12 @@ async function buy(env, { token, cat, id, card, cardId }) {
   slowDown('buy:' + me.name, 60);
   const [owned, , coll] = SHOP[cat];
   for (let i = 0; i < 6; i++) {
-    const [prof, builtin, custom] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', coll ? `${coll}/${id}` : configDocFor(cat)]);
+    const extra = coll ? `${coll}/${id}` : configDocFor(cat);
+    const [prof, builtin, custom = null] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(extra ? [extra] : [])]);
     const u = mine(prof, me);
-    const price = priceOf(cat, id, builtin, custom);
-    if (price == null) fail(404, 'That item isn\'t for sale right now.');
+    const base = priceOf(cat, id, builtin, custom);
+    if (base == null) fail(404, 'That item isn\'t for sale right now.');
+    const price = discounted(base, shopDiscountPct(u));   // (the Blessing of Giving, #141)
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase', applyFee: true });
     const needBadgeInit = cat === 'badges' && !Array.isArray(u.equippedBadges);
@@ -907,15 +935,15 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
   slowDown('buy:' + me.name, 60);
   const [owned, , coll] = SHOP[cat], want = [...new Set(ids)];
   for (let i = 0; i < 6; i++) {
-    const [prof, builtin, ...docs] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(coll ? want.map(id => `${coll}/${id}`) : [configDocFor(cat)])]);
-    const u = mine(prof, me), have = Array.isArray(u[owned]) ? u[owned] : [];
+    const [prof, builtin, ...docs] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', ...(coll ? want.map(id => `${coll}/${id}`) : configDocFor(cat) ? [configDocFor(cat)] : [])]);
+    const u = mine(prof, me), have = Array.isArray(u[owned]) ? u[owned] : [], pct = shopDiscountPct(u);
     let total = 0;
     const bought = [];
     want.forEach((id, k) => {
       if (have.includes(id)) return;
-      const price = priceOf(cat, id, builtin, coll ? docs[k] : docs[0]);
+      const price = priceOf(cat, id, builtin, coll ? docs[k] : (docs[0] || null));
       if (price == null) return;
-      total += price; bought.push(id);
+      total += discounted(price, pct); bought.push(id);
     });
     if (!bought.length) fail(409, 'You already own all of those.');
     const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase', applyFee: true });
@@ -940,6 +968,57 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
   fail(409, 'Frixion is busy. Try again.');
 }
 
+// Buys a Shop item off someone's wish list for them (#141, v4.85). Their wish list is the favorites on their profile
+// that they don't own yet. The buyer pays (their own Blessing of Giving discount counts), the item is added to the
+// other person's owned items, and both build toward their buffs: the buyer's buffs.given and the other person's buffs.got
+// go up by the item's full price. shopGiftIn on their profile tells them who it was from.
+async function giftShop(env, { token, to, cat, id, card, cardId }) {
+  const me = await caller(env, token);
+  if (!own(SHOP, cat) || typeof id !== 'string' || !ITEM_ID.test(id)) fail(404, 'That item isn\'t in the Shop.');
+  if (typeof to !== 'string' || !USERNAME.test(to)) fail(400, 'Pick whose wish list to buy from.');
+  if (to === me.name) fail(400, 'That\'s your own wish list. Buy it from the Shop instead.');
+  slowDown('buy:' + me.name, 60);
+  const [owned, , coll] = SHOP[cat];
+  for (let i = 0; i < 6; i++) {
+    const extra = coll ? `${coll}/${id}` : configDocFor(cat);
+    const [prof, them, blocks, builtin, custom = null] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, `users/${to}/meta/blocks`, 'shopPrices/builtin', ...(extra ? [extra] : [])]);
+    const u = mine(prof, me);
+    if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+    const t = them.data;
+    if (blocks && Array.isArray(blocks.data.list) && blocks.data.list.includes(me.name) && rankOf(u) <= rankOf(t)) fail(403, 'You can\'t buy things for them.');
+    if (!(Array.isArray(t.favorites) && t.favorites.includes(`${cat}:${id}`))) fail(409, 'That isn\'t on their wish list any more.');
+    if ((Array.isArray(t[owned]) ? t[owned] : []).includes(id)) fail(409, 'They already have it.');
+    const base = priceOf(cat, id, builtin, custom);
+    if (base == null) fail(404, 'That item isn\'t for sale right now.');
+    const price = discounted(base, shopDiscountPct(u));
+    const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Wish List Gift', applyFee: true });
+    const done = await fsCommit(env, [
+      {
+        transform: {
+          document: docName(env, `users/${me.name}`),
+          fieldTransforms: [
+            ...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []),
+            { fieldPath: 'buffs.given', increment: enc(base) }, { fieldPath: 'buffs.gifts', increment: enc(1) },
+          ],
+        },
+        currentDocument: { updateTime: prof.updateTime },
+      },
+      {
+        update: { name: docName(env, `users/${to}`), fields: { shopGiftIn: encAny({ at: Date.now(), from: me.name, cat, id }) } },
+        updateMask: { fieldPaths: ['shopGiftIn'] },
+        updateTransforms: [
+          { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },
+          { fieldPath: 'buffs.got', increment: enc(base) }, { fieldPath: 'buffs.gotGifts', increment: enc(1) },
+        ],
+        currentDocument: { updateTime: them.updateTime },
+      },
+      ...chg.extraWrites,
+    ]);
+    if (done) return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+  }
+  fail(409, 'Frixion is busy. Try again.');
+}
+
 // Lists up to 300 documents in a top-level collection (used by buyShop to include every staff-published Shop item).
 async function fsList(env, coll) {
   const r = await fetch(`${fsBase(env)}/${coll}?pageSize=300`, { headers: { Authorization: 'Bearer ' + await googleToken(env) } });
@@ -956,7 +1035,7 @@ async function buyShop(env, { token, card, cardId }) {
   const listed = Object.fromEntries(await Promise.all(colls.map(async c => [c, await fsList(env, c)])));
   for (let i = 0; i < 6; i++) {
     const [prof, builtin, customMusicDoc, customPingsDoc] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/customMusic', 'config/customPings']);
-    const u = mine(prof, me);
+    const u = mine(prof, me), pct = shopDiscountPct(u);
     const byField = {};
     for (const [owned] of Object.values(SHOP)) {
       if (!byField[owned]) byField[owned] = { have: new Set(Array.isArray(u[owned]) ? u[owned] : []), add: [], seen: new Set() };
@@ -964,7 +1043,7 @@ async function buyShop(env, { token, card, cardId }) {
     let total = 0, count = 0;
     for (const cat of Object.keys(SHOP)) {
       const [owned, , coll] = SHOP[cat], slot = byField[owned];
-      const cfgDoc = cat === 'pings' ? customPingsDoc : customMusicDoc;
+      const cfgDoc = cat === 'pings' ? customPingsDoc : cat === 'music' ? customMusicDoc : null;   // (fonts have none)
       const customMap = new Map();
       if (coll) {
         for (const d of (listed[coll] || [])) {
@@ -993,7 +1072,7 @@ async function buyShop(env, { token, card, cardId }) {
         if (p == null) continue;
         slot.seen.add(id);
         slot.add.push(id);
-        total += p;
+        total += discounted(p, pct);
         count++;
       }
     }
@@ -1056,6 +1135,9 @@ const EGGS = {
   blackmarket: 'e', jailbreak: 'h', peekaboo: 'v', vpntrace: 'm',         // v4.83: Secret Black Market, Prison Escape, 1% Blacklist Bypass, VPN Masking Ping
   rootaccess: 'e', gubbygift: 'm', speeddemon: 'm',                       // v4.84: Frixion Terminal, Gift GubbyCoin, >1x Music speed
   toprow: 'e', haggler: 'e', dj: 'e',                                     // v4.85: pin 3 chats, change a garden trade, change a music shortcut
+  newface: 'e', heartfelt: 'e', wishgranted: 'm',                         // v4.85: wear a font, favorite a Shop item, buy off a wish list
+  holyhell: 'e', checkmatesapphire: 'm', grandmaster: 'h',               // v4.85 chess: en passant, beat Sapphire, beat it at 2500
+  allin: 'm',                                                             // v4.86 chess bets: win a bet of 10,000+
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -2073,7 +2155,7 @@ async function loanPay(env, me, { id, amount }) {
     if ((late && l.data.late !== true) || all) {
       if (factor === null) factor = await creditFactor(env, l.data.from, me.name);
       if (late && l.data.late !== true && factor > 0) credit -= 2 * w;   // it went past its due date and no check had counted that yet
-      if (all) credit += Math.round((late ? Math.ceil(w / 2) : w) * factor);   // paid back: all of it on time, half after the due date
+      if (all) credit += Math.round((late ? Math.ceil(w / 2) : w) * factor * (100 + respectPct(u)) / 100);   // paid back: all of it on time, half after the due date (more with Respected Status, #141)
     }
     const dep = await prepareRecipientDeposit(env, l.data.from, null, pay, {
       senderName: me.name,
@@ -4228,7 +4310,8 @@ async function fsQueryArrayContains(env, coll, field, value, limit = 200) {
   const r = await fetch(`${fsBase(env)}:runQuery`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env) }, body: JSON.stringify(body) });
   if (r.status === 429) fail(503, OUT_OF_READS);
   if (!r.ok) return [];
-  return (await r.json().catch(() => [])).filter(x => x && x.document).map(x => ({ id: x.document.name.split('/').pop(), data: decFields(x.document.fields) }));
+  // (updateTime too, like fsQuery, so a caller can write one of these back only if it hasn't changed since)
+  return (await r.json().catch(() => [])).filter(x => x && x.document).map(x => ({ id: x.document.name.split('/').pop(), data: decFields(x.document.fields), updateTime: x.document.updateTime }));
 }
 
 async function terminateAccount(env, { token, username }) {
@@ -4308,6 +4391,14 @@ async function terminateAccount(env, { token, username }) {
     const ok = await fsCommit(env, chunk).catch(() => false);
     if (ok) cleaned += chunk.length;
   }
+
+  // Online chess (v4.86): once the profile is really gone, close that player's challenges and queue place and end their
+  // games (the other player wins, bet included), so whoever takes the name next doesn't inherit them. Best effort: chess
+  // never stops a delete.
+  try {
+    const [still] = await fsGetMany(env, [`users/${target}`]);
+    if (!still && USERNAME.test(target)) await chessAccountGone(env, target, chessDeps(env));
+  } catch (e) { console.error('chess cleanup after deleting', target, e); }
 
   return { ok: true, target, authDeleted, cleaned };
 }
