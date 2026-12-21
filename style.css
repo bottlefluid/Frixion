@@ -5199,7 +5199,7 @@ body.is-mobile .thread-curve { top: -14px; height: 32px; }
 .ss-icon-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ss-icon-btns { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .ss-icon-btns.hidden { display: none; }
-.ss-icon-btn { font-size: 12px; padding: 6px 10px; white-space: nowrap; }
+.ss-icon-upload-btn { font-size: 12px; padding: 6px 10px; white-space: nowrap; }   /* (its own name: the screenshare player's .ss-icon-btn squeezed it to 28px) */
 .ss-icon-remove { background: none; border: 0; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .ss-icon-remove:hover { color: var(--danger, #f23f43); text-decoration: underline; }
 .invite-icon { overflow: hidden; }

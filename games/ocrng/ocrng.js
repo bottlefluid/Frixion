@@ -241,6 +241,7 @@ function setupRenderer(quality) {
   G.renderer = renderer; G.scene = scene; G.camera = camera;
   const fit = () => { const w = window.innerWidth, h = window.innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); checkOrientation(); };
   fit(); on(window, 'resize', fit);
+  on(window, 'pagehide', () => { try { saveNow(); } catch (e) {} });   // (closing the tab never called close())
   if (screen.orientation) on(screen.orientation, 'change', fit);
 }
 // Phones play sideways. In portrait the game waits behind a "turn your phone" screen.
@@ -322,9 +323,19 @@ function sessionTaken() {
   API().toast('Overcontrol RNG was opened somewhere else, so this window closed. Your progress is saved.', 'warn');
   close();
 }
-let saveTimer = 0;
-function markDirty() { if (!G) return; clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 3000); }
+// Saved 3 s after the last change, but never more than 15 s after the first unsaved one: Auto Roll changes the save
+// every roll, so a plain 3 s wait never came while it ran (2026-12-20). Leaving the page saves too (pagehide, below).
+let saveTimer = 0, dirtySince = 0;
+function markDirty() {
+  if (!G) return;
+  clearTimeout(saveTimer);
+  const t = Date.now();
+  if (!dirtySince) dirtySince = t;
+  if (t - dirtySince >= 15000) { saveNow(); return; }
+  saveTimer = setTimeout(saveNow, 3000);
+}
 function saveNow() {
+  dirtySince = 0;
   if (!G || !G.saveRef || !G.save || G.wiped || G.kicked || G.loadFailed) return;
   clearTimeout(saveTimer);
   G.save.effects = G.effects.filter(e => e.until > now()).map(e => ({ ...e, left: e.until - now() }));

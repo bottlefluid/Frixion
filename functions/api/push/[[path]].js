@@ -145,6 +145,19 @@ async function batchRead(env, paths, fields) {
   for (const x of (await r.json().catch(() => [])) || []) if (x.found) got.set(x.found.name, decFields(x.found.fields));
   return names.map(n => got.get(n) || null);
 }
+// /ping's 5-minute cooldown, here too (2026-12-20): a message's own pingAnyway flag is written by the page, so without
+// this anyone could put it on every message and get through Do Not Disturb each time. Kept per copy of this function,
+// in memory, so it costs no reads. The Owner and Co-Owners have no cooldown, the same as on the page. (3 seconds on the
+// local test stack, so its tests can see it work and still run again right away.)
+const pingAnywayAt = new Map();   // sender -> when their last ping-anyway went through
+function pingAnywayOk(env, sender, senderRank) {
+  if (senderRank >= 2) return true;
+  const now = Date.now(), last = pingAnywayAt.get(sender) || 0;
+  if (now - last < (env.TEST_TOKENS === '1' ? 3000 : 5 * 60000)) return false;
+  if (pingAnywayAt.size > 5000) pingAnywayAt.clear();
+  pingAnywayAt.set(sender, now);
+  return true;
+}
 async function notDisturbing(env, uids, sender, senderRank, bypassDnd = false) {
   const [profiles, blocks] = await Promise.all([
     batchRead(env, uids.map(u => `users/${u}`), ['dnd', 'owner', 'coowner', 'op']),
@@ -235,7 +248,7 @@ async function send(env, { kind, id, sid, cid, tid, mid, uid }, origin) {
   }
   if (!to.length) return { ok: true, sent: 0 };
   // Do Not Disturb (v4.60, bypassed by /ping pingAnyway), and blocks (v4.61): nobody who turned it on, or blocked the sender, gets a push
-  to = await notDisturbing(env, to, uid, rankOf(sender || {}), m.pingAnyway === true);
+  to = await notDisturbing(env, to, uid, rankOf(sender || {}), m.pingAnyway === true && pingAnywayOk(env, uid, rankOf(sender || {})));
   if (!to.length) return { ok: true, sent: 0, quiet: true };
 
   const subs = (await subsOf(env, to)).filter(s => s.endpoint && s.p256dh && s.auth && !(s.muted || []).includes(mute));

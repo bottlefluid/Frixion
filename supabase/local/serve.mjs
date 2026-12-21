@@ -437,7 +437,7 @@ const ENVS = {
     AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2',
     PUTER_API_URL: `http://127.0.0.1:${PORT_AI_MOCK}`,
     GITHUB_API_URL: `http://127.0.0.1:${PORT_GH_MOCK}` },
-  push: { ...SB },
+  push: { ...SB, TEST_TOKENS: '1' },   // (only for /ping's short test cooldown)
   discord: { ...SB, DISCORD_BOT_TOKEN: DISCORD_TOKEN, DISCORD_API: `http://127.0.0.1:${PORT_DISCORD}/api/v10` },
 };
 const BG_WAIT_TASKS = new Set();

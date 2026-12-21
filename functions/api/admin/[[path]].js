@@ -105,7 +105,7 @@ export async function onRequest(context) {
         prepareCardCharge, prepareRecipientDeposit, ensureBankWallet, loadBankBrands, brandDefOf,
         cardPath, walletPath, luhnPan: genCardNumber, randCvv: genCvv, BANK_BRANDS, EGGS, infinite, orbsAfter,
         externalFetch: globalThis.fetch,
-        isRootOwner, rootOwnerNames, resolveEffectiveUser, authorityRank,
+        isRootOwner, rootOwnerNames, resolveEffectiveUser, authorityRank, accrueCardInterest,
       }));
     }
     if (route === 'ai' && request.method === 'POST') {
@@ -283,6 +283,9 @@ function authorityRank(env, name, u) {
   if (u.op === true) return 1;
   return 0;
 }
+// Every jail check outside the hack route passes these, so the rank comes from authorityRank (root only from
+// OWNER_USERNAME) and never from a cfOwner flag on the profile (2026-12-20 security fix).
+const JAIL_DEPS = { authorityRank };
 
 // The Owner: the sign-in's accounts/ entry names a profile with effective owner: true that names the sign-in back.
 async function requireOwner(env, token) {
@@ -309,6 +312,13 @@ async function oneTimePassword(env, { token, username }) {
   const target = await fsGet(env, `users/${username}`);
   if (!target) fail(404, 'No account has that username.');
   if (typeof target.authUid !== 'string' || !target.authUid) fail(409, 'That account has no sign-in yet.');
+  // Only for accounts ranked below you (a granted Owner can't make a code for the root Owner or another Owner).
+  if (username !== me) {
+    const mineNow = await fsGet(env, `users/${me}`);
+    const myRank = authorityRank(env, me, await resolveEffectiveUser(env, me, mineNow || {}));
+    const theirRank = authorityRank(env, username, { ...(await resolveEffectiveUser(env, username, target)), sfMode: false });
+    if (theirRank >= myRank) fail(403, 'You can only make one-time passwords for accounts ranked below you.');
+  }
   const password = makeOtp();
   await fsPatch(env, `loginCodes/c_${await sha256Hex(password)}`, { username, by: me, at: new Date() });
   return { ok: true, password };
@@ -548,9 +558,9 @@ async function guestLogin(env, request) {
   const ipHash = await ipId(env, ip);
   const oldHash = await ipOldId(env, ip);
   const [netBan, addrBan] = await fsGetMany(env, [`bannedIps/${ipHash}`, ...(oldHash ? [`bannedIps/${oldHash}`] : [])]);
-  if ((netBan && netBan.data && netBan.data.banned === true) || (addrBan && addrBan.data && addrBan.data.banned === true)) {
-    fail(403, 'This network is banned.');
-  }
+  // Any bannedIps entry is a ban, the same as ipCheck (the entries the IP ban tool writes have no `banned` field, so
+  // checking for banned: true let banned networks in as Guest; fixed 2026-12-20).
+  if (netBan || addrBan) fail(403, 'This network is banned.');
   slowDown('guest:' + ipHash, 25);
 
   const guestName = 'Guest';
@@ -753,7 +763,7 @@ async function earn(env, { token, n }) {
     const [prof, day, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `orbDays/${me.name}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
-    assertNotJailed(hkDoc && hkDoc.data, fail, 'earn Orbs from games', Date.now(), u);
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'earn Orbs from games', Date.now(), u, env, me.name, JAIL_DEPS);
     const cap = earnCapOf(u);
     const today = utcDay(), got = day && day.data.day === today ? Math.max(0, Number(day.data.got) || 0) : 0;
     const add = Math.min(want, cap - got);
@@ -1115,7 +1125,7 @@ async function redeemCode(env, { token, code }) {
     const [prof, c, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `redeemCodes/${id}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
-    assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes', Date.now(), u);
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes', Date.now(), u, env, me.name, JAIL_DEPS);
     if (!c) fail(404, 'That code is invalid.');
     const usage = codeUsage(c.data), type = c.data.type;
     if (usage.usedBy.includes(me.name)) fail(409, 'You have already redeemed this code.');
@@ -1132,11 +1142,18 @@ async function redeemCode(env, { token, code }) {
     if (type === 'orbs') {
       writes.push({ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(value) }] }, currentDocument: { exists: true } });
     } else {
-      // more days on top of Plus/Premium that's still running, or from now
-      const now = Date.now(), base = typeof u.premiumUntil === 'number' && u.premiumUntil > now ? u.premiumUntil : now;
-      until = base + value * 86400000;
+      // A code gives days of Plus. On top of Plus that's still running, or from now. A plan above Plus (Pro, Ultra,
+      // Max) stays, and gets the same worth of its own time (Plus days x Plus price / its price), like a downgrade's
+      // conversion; Go's time left turns into Plus time the same way. (Before 2026-12-20 a code dropped every plan to Plus.)
+      const now = Date.now(), cur = activeSubPlanOf(u, now);
+      const curUntil = cur ? Math.max(now, Number(u.subUntil || u.premiumUntil) || 0) : now;
+      const addMs = value * 86400000, plusUnits = Number(SUB_PLANS.plus.units);
+      let plan = 'plus';
+      if (cur && cur.rank > SUB_PLANS.plus.rank) { plan = cur.id; until = curUntil + Math.floor(addMs * plusUnits / Number(cur.units)); }
+      else if (cur && cur.id === 'go') until = now + Math.floor((curUntil - now) * Number(SUB_PLANS.go.units) / plusUnits) + addMs;
+      else until = curUntil + addMs;
       writes.push({
-        update: { name: docName(env, `users/${me.name}`), fields: { premiumUntil: enc(until), subPlan: enc('plus'), subUntil: enc(until), subMigrated: enc(true) } },
+        update: { name: docName(env, `users/${me.name}`), fields: { premiumUntil: enc(until), subPlan: enc(plan), subUntil: enc(until), subMigrated: enc(true) } },
         updateMask: { fieldPaths: ['premiumUntil', 'subPlan', 'subUntil', 'subMigrated'] }, currentDocument: { updateTime: prof.updateTime },
       });
     }
@@ -1540,6 +1557,18 @@ async function closeStep(env, me, t, payout, res) {
     const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - t.b, extraWrites: pay.extraWrites });
     if (done) return { ok: true, over: true, lost: res.lost, k: res.k, mult: res.mult, payout, orbs: done.orbs, fair: await fairShown(env, t.f), p: t.p, ...stepShown(t.g, res, true) };
   }
+  // A loss has to end the game even if the profile keeps changing under these tries: a 409 here would say "that move
+  // loses" and leave the game open for the same ticket to try another one (2026-12-20). Nothing is paid, so this write
+  // needs no updateTime: it only clears this game.
+  if (!payout) {
+    const { u } = await readProfile(env, me);
+    const open = casinoOf(u).open;
+    if (open && open.id === t.id) {
+      await fsCommit(env, [{ update: { name: docName(env, `users/${me.name}`), fields: { casino: { mapValue: { fields: { at: enc(new Date()) } } } } },
+        updateMask: { fieldPaths: ['casino.open', 'casino.at'] } }]);
+    }
+    return { ok: true, over: true, lost: res.lost, k: res.k, mult: res.mult, payout: 0, fair: await fairShown(env, t.f), p: t.p, ...stepShown(t.g, res, true) };
+  }
   fail(409, BUSY);
 }
 const GAME_NAMES = { mines: 'Mines', towers: 'Towers', hilo: 'Hi-Lo', cross: 'Crossing', blackjack: 'Blackjack', crash: 'Crash' };
@@ -1920,7 +1949,7 @@ async function orbGift(env, me, { to, amount, note, card, cardId }) {
     const [prof, them] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`]);
     const u = mine(prof, me);
     if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
-    const chg = await prepareCardCharge(env, me, prof, u, n, { card, cardId, label: `Orb Gift to ${to}` });
+    const chg = await prepareCardCharge(env, me, prof, u, n, { card, cardId, label: `Orb Gift to ${to}`, allowCredit: false, creditMsg: "Credit cards can't pay for Orb gifts. Pick a debit card or your Main card." });
     const extra = [...chg.extraWrites];
     const dep = await prepareRecipientDeposit(env, to, them, n, {
       senderName: me.name,
@@ -1960,7 +1989,7 @@ async function loanAsk(env, me, { to, amount, time, note }) {
   const [prof, them, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, walletPath(me.name), hackUserPath(me.name)]);
   const u = mine(prof, me);
   assertNotBricked(u, wDoc && wDoc.data);
-  assertNotJailed(hkDoc && hkDoc.data, fail, 'ask for loans', Date.now(), u);
+  assertNotJailed(hkDoc && hkDoc.data, fail, 'ask for loans', Date.now(), u, env, me.name, JAIL_DEPS);
   if (!them) fail(404, 'No account has that username.');
   const id = 'l' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
   const loan = { from: to, to: me.name, amount: n, paid: 0, time, dueIn: LOAN_TIMES[time], note: text, status: 'asked', at: Date.now() };
@@ -1979,7 +2008,7 @@ async function loanAnswer(env, me, { id, yes, time }) {
     const u = mine(lender, me);
     if (yes) {
       assertNotBricked(u, wDoc && wDoc.data);
-      assertNotJailed(hkDoc && hkDoc.data, fail, 'lend Orbs', Date.now(), u);
+      assertNotJailed(hkDoc && hkDoc.data, fail, 'lend Orbs', Date.now(), u, env, me.name, JAIL_DEPS);
     }
     if (!l || l.data.from !== me.name) fail(404, 'That loan isn\'t there.');
     if (l.data.status !== 'asked') fail(409, 'That request was already answered.');
@@ -2749,14 +2778,14 @@ async function prepareRecipientDeposit(env, recipientName, recipientProf, amount
 }
 
 async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
-  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', payout = 0, staleCardId = null, stalePayout = 0, skipWalletWrite = false, forbidCardId = null, applyFee = false, skipJailCheck = false } = opts;
+  const { card: rawCard = null, cardId: reqCardId = null, httpStatus = 402, allowCredit = true, label = 'Purchase', payout = 0, staleCardId = null, stalePayout = 0, skipWalletWrite = false, forbidCardId = null, applyFee = false, skipJailCheck = false, creditMsg = 'You cannot pay a credit card bill with another credit card.' } = opts;
   const [{ walletDoc, wallet }, hkSelfDoc] = await Promise.all([
     ensureBankWallet(env, me.name, u),
     skipJailCheck ? Promise.resolve(null) : fsGetMany(env, [hackUserPath(me.name)]).then(a => a[0]),
   ]);
   assertNotBricked(u, wallet);
   const now = Date.now();
-  if (!skipJailCheck) assertNotJailed(hkSelfDoc && hkSelfDoc.data, fail, label || 'spend Orbs', now, u);
+  if (!skipJailCheck) assertNotJailed(hkSelfDoc && hkSelfDoc.data, fail, label || 'spend Orbs', now, u, env, me.name, JAIL_DEPS);
   if (!(amount > 0)) {
     const net = Math.floor(Number(payout) || 0);
     return { walletDoc, wallet, card: null, isSelfMain: true, selfMainDelta: infinite(u) ? 0 : net, staleHandled: false, extraWrites: [], paidWith: null, walletEntry: null, fee: 0, feePct: 0, totalCharged: 0 };
@@ -2798,7 +2827,7 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
 
   const c = { ...cDoc.data };
   if (forbidCardId && c.id === forbidCardId) fail(400, 'Choose a different card to fund that card.');
-  if (!allowCredit && c.type === 'credit') fail(400, 'You cannot pay a credit card bill with another credit card.');
+  if (!allowCredit && c.type === 'credit') fail(400, creditMsg, { needCard: true, noCredit: true });
   const bDef = brandDefOf(c.brand, brandsState);
   const bName = bDef.name || 'Frixion Bank', last4 = c.number.slice(-4);
   if (c.frozenUntil && Number(c.frozenUntil) > now) {
@@ -2964,7 +2993,7 @@ async function bankRoute(env, b) {
   if (!READONLY_BANK.has(action)) {
     const [profChk, hkChk] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
     const effChk = profChk ? await resolveEffectiveUser(env, me.name, profChk.data) : null;
-    assertNotJailed(hkChk && hkChk.data, fail, 'use Frixion Bank', Date.now(), effChk);
+    assertNotJailed(hkChk && hkChk.data, fail, 'use Frixion Bank', Date.now(), effChk, env, me.name, JAIL_DEPS);
   }
 
   if (action === 'brand_save') {
@@ -3431,7 +3460,7 @@ async function bankRoute(env, b) {
       const u = mine(prof, me);
       const { mainCardDoc, mainCard, guDoc, guData, legacyUnits, totalUnits } = await loadMainCardAndGubby(env, me.name, u);
       const now = Date.now();
-      const jailed = !!(hkDoc && isJailed(hkDoc.data, now, u));
+      const jailed = !!(hkDoc && isJailed(hkDoc.data, now, u, env, me.name, JAIL_DEPS));
       const userUpdates = {};
       const extraWrites = [];
       let legacyCleared = false;
@@ -3717,7 +3746,7 @@ async function bankRoute(env, b) {
 
       const now = Date.now(), pan = await allocatePan(env, brand, brandsState);
       const chg = totalCharge > 0
-        ? await prepareCardCharge(env, me, prof, u, totalCharge, { card: b.card, cardId: b.cardId, label: `${type === 'gift' ? 'Issue Gift Card' : type === 'credit' ? 'Open Credit Card' : 'Fund Debit Card'} (${bDef.name})${createFee > 0 ? ` (+${fmtOrbsNum(createFee)} card fee)` : ''}`, skipWalletWrite: true })
+        ? await prepareCardCharge(env, me, prof, u, totalCharge, { card: b.card, cardId: b.cardId, label: `${type === 'gift' ? 'Issue Gift Card' : type === 'credit' ? 'Open Credit Card' : 'Fund Debit Card'} (${bDef.name})${createFee > 0 ? ` (+${fmtOrbsNum(createFee)} card fee)` : ''}`, skipWalletWrite: true, allowCredit: type === 'credit', creditMsg: "Credit cards can't load other cards. Pick a debit card or your Main card." })
         : null;
       const newCard = {
         id: pan, number: pan, cvv: genCvv(), exp: makeCardExp(now),
@@ -3760,7 +3789,7 @@ async function bankRoute(env, b) {
       const t = { ...tDoc.data };
       if (t.isMain || t.type !== 'debit') fail(400, 'You can only top up secondary Debit Cards.');
       const tName = brandNameOf(t.brand, brandsState);
-      const chg = await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: `Top Up ${tName} •••• ${t.number.slice(-4)}`, skipWalletWrite: true, forbidCardId: t.id });
+      const chg = await prepareCardCharge(env, me, prof, u, amount, { card: b.card, cardId: b.cardId, label: `Top Up ${tName} •••• ${t.number.slice(-4)}`, skipWalletWrite: true, forbidCardId: t.id, allowCredit: false, creditMsg: "Credit cards can't load other cards. Pick a debit card or your Main card." });
       const now = Date.now();
       t.balance = (Number(t.balance) || 0) + amount;
       const entry = { id: 'top_' + now.toString(36), at: now, kind: 'topup', title: `Loaded ${tName} •••• ${t.number.slice(-4)}`, amount, ok: true, brand: t.brand, last4: t.number.slice(-4) };
@@ -3894,14 +3923,19 @@ async function bankRoute(env, b) {
       if (t.isMain) fail(403, 'Your main Frixion Bank Debit Card cannot be deleted.');
       accrueCardInterest(t, now);
       if (t.type === 'credit' && (Number(t.owed) || 0) > 0) fail(409, 'Pay off what you owe on this credit card before deleting it.');
-      const refund = Math.max(0, Number(t.balance) || 0);
+      // Credit only buys things (the Owner's choice, 2026-12-20): what's left on a credit card (casino winnings) can be
+      // spent but never moves to Main, so closing one with Orbs on it loses them, and the page must say so (forfeit: true).
+      const left = Math.max(0, Number(t.balance) || 0);
+      if (t.type === 'credit' && left > 0 && b.forfeit !== true) fail(409, `This credit card still has ${fmtOrbsNum(left)} Orbs on it. Spend them first, or close it and lose them.`, { needForfeit: true, balance: left });
+      const refund = t.type === 'credit' ? 0 : left;
+      const forfeited = t.type === 'credit' ? left : 0;
       const gRefund = toBigIntUnits(t.gubbyUnits);
       const nextWallet = {
         ...wallet,
         cardIds: (wallet.cardIds || []).filter(id => id !== t.id),
         savedMethods: (wallet.savedMethods || []).filter(m => m && m.id !== t.id),
         defaultMethodId: wallet.defaultMethodId === t.id ? null : wallet.defaultMethodId,
-        history: withHistory(wallet, { id: 'del_' + now.toString(36), at: now, kind: 'delete', title: `Closed ${tName} •••• ${t.number.slice(-4)}${refund ? ` (refunded ${fmtOrbsNum(refund)})` : ''}${gRefund > 0n ? ` (+${formatGubbyUnits(gRefund)} Gubbys)` : ''}`, amount: refund, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
+        history: withHistory(wallet, { id: 'del_' + now.toString(36), at: now, kind: 'delete', title: `Closed ${tName} •••• ${t.number.slice(-4)}${refund ? ` (refunded ${fmtOrbsNum(refund)})` : ''}${forfeited ? ` (${fmtOrbsNum(forfeited)} credit Orbs lost)` : ''}${gRefund > 0n ? ` (+${formatGubbyUnits(gRefund)} Gubbys)` : ''}`, amount: refund, ok: true, brand: t.brand, last4: t.number.slice(-4) }),
       };
       const writes = [
         ...(refund > 0 ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(refund) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
@@ -3925,7 +3959,7 @@ async function bankRoute(env, b) {
         }
       }
       const done = await fsCommit(env, writes);
-      if (done) return { ok: true, refunded: refund, gubbyRefundedUnits: gRefund.toString(), gubbyRefunded: formatGubbyUnits(gRefund), orbs: refund > 0 ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
+      if (done) return { ok: true, refunded: refund, forfeited, gubbyRefundedUnits: gRefund.toString(), gubbyRefunded: formatGubbyUnits(gRefund), orbs: refund > 0 ? orbsAfter(done, 0) : (Number(u.orbs) || 0) };
     }
     fail(409, 'Frixion is busy. Try again.');
   }
@@ -4183,7 +4217,7 @@ async function terminateAccount(env, { token, username }) {
   const myU = await resolveEffectiveUser(env, me.name, mine(myProfDoc, me));
   if (myU.owner !== true && myU.coowner !== true) fail(403, 'Owner or Co-Owner only.');
   const targetU = targetProfDoc && targetProfDoc.data ? await resolveEffectiveUser(env, target, targetProfDoc.data) : null;
-  if (targetU && authorityRank(myU, me.name) <= authorityRank(targetU, target)) {
+  if (targetU && authorityRank(env, me.name, myU) <= authorityRank(env, target, { ...targetU, sfMode: false })) {   // (the arguments were in the wrong order, so every delete failed; fixed 2026-12-20)
     fail(403, 'You can only delete accounts ranked strictly below you.');
   }
 
@@ -4505,6 +4539,8 @@ function aiLimitsOf(u, infTokensOn = false) {
     maxChats: (isOwner || isCoOwner) ? null : (sp ? sp.aiMaxChats : AI_CHATS_NORMAL),
     serverMaxPrompt: isOwner ? AI_PROMPT_OWNER_CAP : (sp ? sp.aiMaxPrompt : AI_PROMPT_NORMAL),
     serverMaxChats: (isOwner || isCoOwner) ? AI_CHATS_OWNER_CAP : (sp ? sp.aiMaxChats : AI_CHATS_NORMAL),
+    // Premium-only models: Plus and up (Go's premiumModels is false), the Owner and Co-Owners.
+    canPremiumModels: isOwner || isCoOwner || !!(sp && sp.premiumModels),
   };
 }
 
@@ -6336,7 +6372,7 @@ async function aiRoute(env, b, ctx = null) {
     if (!['status', 'poll', 'inf_list', 'inf_set', 'puter_status', 'puter_connect', 'puter_disconnect', 'puter_handoff_start', 'puter_handoff_poll', 'puter_handoff_cancel'].includes(action)) {
       const [profChk, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
       const effChk = profChk ? await resolveEffectiveUser(env, me.name, profChk.data) : null;
-      assertNotJailed(hkDoc && hkDoc.data, fail, 'use SapphireAI', Date.now(), effChk);
+      assertNotJailed(hkDoc && hkDoc.data, fail, 'use SapphireAI', Date.now(), effChk, env, me.name, JAIL_DEPS);
     }
   }
 
@@ -6389,12 +6425,12 @@ async function aiRoute(env, b, ctx = null) {
     const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
     const infOn = hasInfTokens(infDoc, me.name);
     const qInfo = aiLimitsOf(u, infOn);
-    const canPremium = ['owner', 'coowner', 'premium'].includes(qInfo.accountTier);
+    const canPremium = !!qInfo.canPremiumModels;
     if (modelCfg.premiumOnly && !canPremium) {
       fail(403, `${modelCfg.name} requires Frixion Plus/Premium. Pick Sapphire 4 Flux or Sapphire 4 Bolt in Clanker +.`);
     }
     const usageData = (usageDoc && usageDoc.data) || {};
-    const usedBefore = usageData.day === today ? Math.max(0, Number(usageData.tokens) || 0) : 0;
+    const usedBefore = usageData.day === today ? Math.max(0, Number(usageData.used) || 0) : 0;   // (usage docs keep `used`; `tokens` never existed, so the cap never fired: fixed 2026-12-20)
     if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
       fail(429, `You've used all ${qInfo.dailyTokens.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`, { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore) });
     }
@@ -7586,6 +7622,7 @@ async function aiRoute(env, b, ctx = null) {
     const { prof, usageDoc, chatsDoc, infDoc, puterDoc } = await readAiStateDocs(env, me.name);
     const u = prof && prof.data ? prof.data : {};
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
+    const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
     const puterToken = resolvePuterTokenFrom(b, puterDoc);
     const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
     const ch = chats.find(c => c.id === cid);
@@ -7601,7 +7638,7 @@ async function aiRoute(env, b, ctx = null) {
         initialTree: cont.fileTree || [], initialHistory: cont.history || ch.messages.map(m => ({ role: m.role, text: m.text })),
         initialSteps: ch.run.steps || [], initialSwarm: ch.run.swarm || [], initialCommits: ch.run.commits || [],
         modelCfg: resolveSapphireModel(ch.run.model), effortCfg: resolveSapphireEffort(ch.run.effort), permCfg: resolveSapphirePerm(ch.run.perm),
-        qInfo, puterToken, emit: () => {}, bgAbort, isStreamClosed: () => true, reqUrl: ctx && ctx.request ? ctx.request.url : '',
+        qInfo, usedBefore, puterToken, emit: () => {}, bgAbort, isStreamClosed: () => true, reqUrl: ctx && ctx.request ? ctx.request.url : '',
       });
     } finally {
       const m = ACTIVE_RUNS.get(`${me.name}:${cid}`);
@@ -7635,7 +7672,7 @@ async function aiRoute(env, b, ctx = null) {
     if (prompt.length > qInfo.serverMaxPrompt) {
       const msg = qInfo.accountTier === 'standard'
         ? `Messages can be up to ${AI_PROMPT_NORMAL.toLocaleString('en-US')} characters. Upgrade to Frixion Premium for ${AI_PROMPT_PREMIUM.toLocaleString('en-US')} characters.`
-        : `Messages can be up to ${AI_PROMPT_PREMIUM.toLocaleString('en-US')} characters.`;
+        : `Messages can be up to ${qInfo.serverMaxPrompt.toLocaleString('en-US')} characters.`;
       fail(400, msg, { code: 'AI_PROMPT_LIMIT', limits: buildAiLimits(qInfo), quota: buildAiQuota(qInfo, 0), configured: cfg.configured });
     }
 
@@ -7663,8 +7700,8 @@ async function aiRoute(env, b, ctx = null) {
     }
 
     const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
-    if ((modelCfg.premiumOnly || modelCfg.legacy) && qInfo.accountTier === 'standard') {
-      fail(403, `${modelCfg.name} requires Frixion Premium.`, {
+    if ((modelCfg.premiumOnly || modelCfg.legacy) && !qInfo.canPremiumModels) {
+      fail(403, `${modelCfg.name} requires Frixion Plus or higher.`, {
         code: 'AI_MODEL_PREMIUM', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured,
       });
     }
@@ -7681,7 +7718,7 @@ async function aiRoute(env, b, ctx = null) {
     if (!existingChat && initialChats.length >= qInfo.serverMaxChats) {
       const msg = qInfo.accountTier === 'standard'
         ? `You've reached the ${AI_CHATS_NORMAL} saved conversation limit. Delete an old chat or upgrade to Frixion Premium for up to ${AI_CHATS_PREMIUM}.`
-        : `You've reached the ${AI_CHATS_PREMIUM} saved conversation limit. Delete an old chat to start a new one.`;
+        : `You've reached the ${qInfo.serverMaxChats} saved conversation limit. Delete an old chat to start a new one.`;
       fail(409, msg, { code: 'AI_CHAT_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
     }
 
@@ -7779,7 +7816,7 @@ async function aiRoute(env, b, ctx = null) {
         initialTree: localTree, initialHistory: historyMsgs,
         initialSteps, initialSwarm, initialCommits: [],
         initialGhData, usedBefore,
-        modelCfg, effortCfg, permCfg, qInfo, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
+        modelCfg, effortCfg, permCfg, qInfo, usedBefore, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
         reqUrl: ctx && ctx.request ? ctx.request.url : '',
       }), { wantStream, chatId, runId, initialStartPayload: startPayload });
     }
@@ -7804,6 +7841,11 @@ async function aiRoute(env, b, ctx = null) {
     const { prof, usageDoc, chatsDoc, infDoc, puterDoc } = await readAiStateDocs(env, me.name);
     const u = mine(prof, me);
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
+    // the daily cap counts here too (before, an answer or tool result started the run's count from 0)
+    const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
+    if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
+      fail(429, `You've used all ${qInfo.dailyTokens.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.`, { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo), configured: cfg.configured });
+    }
     const puterToken = resolvePuterTokenFrom(b, puterDoc);
     const forcePuter = !!(b && b.forcePuter && env && env.TEST_TOKENS === '1');
     const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
@@ -7849,7 +7891,7 @@ async function aiRoute(env, b, ctx = null) {
         localFolderName: existingChat.localFolderName || '', ultracode: !!existingChat.ultracode,
         initialTree: cont.fileTree || [], initialHistory: cont.history || [], initialSteps: existingChat.run.steps || [],
         initialSwarm: existingChat.run.swarm || [], initialCommits: existingChat.run.commits || [],
-        modelCfg, effortCfg, permCfg, qInfo, puterToken, forcePuter, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '', approvedNow: true,
+        modelCfg, effortCfg, permCfg, qInfo, usedBefore, puterToken, forcePuter, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '', approvedNow: true,
       }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
     }
 
@@ -7878,7 +7920,7 @@ async function aiRoute(env, b, ctx = null) {
         localFolderName: existingChat.localFolderName || '', ultracode: !!existingChat.ultracode,
         initialTree: cont.fileTree || [], initialHistory: nextHistory, initialSteps: existingChat.run.steps || [],
         initialSwarm: existingChat.run.swarm || [], initialCommits: existingChat.run.commits || [],
-        modelCfg, effortCfg, permCfg, qInfo, puterToken, forcePuter, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '',
+        modelCfg, effortCfg, permCfg, qInfo, usedBefore, puterToken, forcePuter, emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '',
       }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
     }
 
@@ -7905,7 +7947,7 @@ async function aiRoute(env, b, ctx = null) {
       localFolderName: existingChat.localFolderName || 'Local Folder', ultracode: !!existingChat.ultracode,
       initialTree: Array.isArray(b.localTree) ? b.localTree : (cont.fileTree || []), initialHistory: nextHistory,
       initialSteps: existingChat.run.steps || [], initialSwarm: existingChat.run.swarm || [], initialCommits: [],
-      modelCfg, effortCfg, permCfg, qInfo, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
+      modelCfg, effortCfg, permCfg, qInfo, usedBefore, puterToken, forcePuter, emit, bgAbort, isStreamClosed,
     }), { wantStream, chatId: cid, runId, initialStartPayload: { chatId: cid, runId, chat: runSave && runSave.updated ? publicAiChats([runSave.updated])[0] : existingChat } });
   }
 

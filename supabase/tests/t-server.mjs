@@ -303,6 +303,9 @@ const oldId = 'ip_' + crypto.createHmac('sha256', crypto.createHash('sha256').up
 await put('bannedIps/' + oldId, { reason: 'old ban', at: Date.now() });
 x = await (await fetch(`${API}/admin/ip`, { headers: { 'X-Test-IP': '2601:abc:def:9::5' } })).json();
 check('69: a ban made on one IPv6 address before v4.68 still counts for it', x.banned === true && x.reason === 'old ban', x);
+// (2026-12-20) Play as Guest checks the same bans: the ban tool's entries have no banned field, and those got in
+const guestFromBanned = await fetch(`${API}/admin/guest`, { method: 'POST', headers: { 'Content-Type': 'text/plain', 'X-Test-IP': '2601:abc:def:9::5' }, body: '{}' });
+check('Play as Guest is refused on a banned network', guestFromBanned.status === 403, { status: guestFromBanned.status, body: await guestFromBanned.text() });
 
 const devBoth = 'dev_' + 'c3'.repeat(16), devOnly = 'dev_' + 'c4'.repeat(16), devBanned = 'dev_' + 'c5'.repeat(16), netBoth = 'ip_' + 'ab'.repeat(12);
 await put('devices/' + devBoth, { id: devBoth, accounts: ['Tester', 'Sumi'], name: 'Windows PC' });
@@ -429,6 +432,23 @@ await put('servers/pcs01/channels/general/messages/pm7', { uid: 'Sumi', username
 const n2 = pushed.length;
 x = await call('push', 'send', { kind: 'ch', sid: 'pcs01', cid: 'general', mid: 'pm7', uid: 'Sumi' });
 check('pingAnyway still respects blocks (blocked Sumi still cannot push Air)', x.status === 200 && pushed.length === n2, { x, pushed: pushed.slice(n2) });
+// (2026-12-20) the server keeps /ping's cooldown too (3 s on this test stack, 5 minutes live), for members: a page can
+// set pingAnyway on every message itself. The Owner's pings above have no cooldown.
+await deviceOf('sub-tester', 'Tester');
+await rpc('fx_commit', { writes: [{ path: 'users/Tester', updatePaths: [[['dnd'], true]] }] });
+const pingFromSumi = async mid => {
+  await put('dms/Sumi_Tester/messages/' + mid, { uid: 'Sumi', username: 'Sumi', text: 'ping ' + mid, pingAnyway: true, createdAt: now() });
+  const before = pushed.length;
+  const r = await call('push', 'send', { kind: 'dm', id: 'Sumi_Tester', mid, uid: 'Sumi' });
+  return { r, got: pushed.slice(before).filter(p => p.url === '/push/sub-tester').length };
+};
+await new Promise(r => setTimeout(r, 3200));   // (pm7 above was Sumi's /ping too)
+const ping1 = await pingFromSumi('pm8'), ping2 = await pingFromSumi('pm9');
+await new Promise(r => setTimeout(r, 3200));
+const ping3 = await pingFromSumi('pm10');
+check('a member\'s /ping gets through Do Not Disturb, a second one right after doesn\'t, and one after the cooldown does',
+  ping1.got === 1 && ping2.got === 0 && ping3.got === 1, { ping1, ping2, ping3 });
+await rpc('fx_commit', { writes: [{ path: 'users/Tester', updatePaths: [[['dnd'], false]] }] });
 await rpc('fx_commit', { writes: [{ path: 'users/Sumi', updatePaths: [[['dnd'], false]] }] });
 pushService.close();
 
@@ -1318,16 +1338,30 @@ check('Payment routing (Debit default): Orb Gift, Loan lend, and Loan repayment 
 
 // 3. Credit card with unpaid owed set as default -> incoming Gift pays owed off first, surplus to card balance
 const airCred = (await bankCall(airTok, 'create', { type: 'credit', brand: 'master_bait', limit: 5000, note: 'PayCred' })).card;
-await call('admin', 'loan', { token: airTok, action: 'gift', to: 'Sumi', amount: 300, card: { number: airCred.number, cvv: airCred.cvv } });
+// (2026-12-20: credit only buys things, so an Orb gift paid by credit is refused; the debt comes from a Shop purchase)
+const giftByCredit = await call('admin', 'loan', { token: airTok, action: 'gift', to: 'Sumi', amount: 300, card: { number: airCred.number, cvv: airCred.cvv } });
+check('Credit cards can\'t pay for Orb gifts (400, noCredit)', giftByCredit.status === 400 && giftByCredit.noCredit === true, giftByCredit);
+const buyByCredit = await call('admin', 'buy', { token: airTok, cat: 'themes', id: 'gsr_th_0004', cardId: airCred.id });
+const airCredMid = await doc('referralCodes/bank_card_' + airCred.id);
+check('a credit card still buys Shop items (it goes on what is owed)', buyByCredit.ok && airCredMid.owed > 0 && airCredMid.owed < 500, { buyByCredit, airCredMid });
 await bankCall(airTok, 'set_default_method', { cardId: airCred.id });
 const airOrbsPre3 = (await doc('users/Air')).orbs;
 const gToCred = await call('admin', 'loan', { token: tester, action: 'gift', to: 'Air', amount: 500, cardId: tMainCard.id });
 const airCredPost = await doc('referralCodes/bank_card_' + airCred.id);
 check('Payment routing (Credit default): incoming Gift pays down unpaid credit owed & puts surplus onto card balance',
   gToCred.ok && gToCred.depositedTo && gToCred.depositedTo.id === airCred.id
-  && airCredPost.owed === 0 && airCredPost.lastInterestAt === null && airCredPost.balance === 200
+  && airCredPost.owed === 0 && airCredPost.lastInterestAt === null && airCredPost.balance === 500 - airCredMid.owed
   && (await doc('users/Air')).orbs === airOrbsPre3,
-  { gToCred, airCredPost, airOrbsAfter: (await doc('users/Air')).orbs });
+  { gToCred, airCredMid, airCredPost, airOrbsAfter: (await doc('users/Air')).orbs });
+// (2026-12-20) credit can't load other cards, and closing a credit card with Orbs on it loses them, only when asked
+const topByCredit = await bankCall(airTok, 'topup', { targetCardId: airSecDebit.id, amount: 10, cardId: airCred.id });
+check('a credit card can\'t top up another card (400, noCredit)', topByCredit.status === 400 && topByCredit.noCredit === true, topByCredit);
+const credLeft = airCredPost.balance, airOrbsPreDel = (await doc('users/Air')).orbs;
+const delNoForfeit = await bankCall(airTok, 'delete', { targetCardId: airCred.id });
+check('closing a credit card with Orbs on it asks first (409, needForfeit)', delNoForfeit.status === 409 && delNoForfeit.needForfeit === true && delNoForfeit.balance === credLeft, delNoForfeit);
+const delForfeit = await bankCall(airTok, 'delete', { targetCardId: airCred.id, forfeit: true });
+check('closing it anyway loses those Orbs: none go to Main', delForfeit.ok && delForfeit.forfeited === credLeft && !(await doc('referralCodes/bank_card_' + airCred.id))
+  && (await doc('users/Air')).orbs === airOrbsPreDel, { delForfeit, airOrbsPreDel, airOrbsAfter: (await doc('users/Air')).orbs });
 
 // 4. Gift Card set as default -> incoming Gift adds to Gift Card balance
 const airGiftCard = (await bankCall(airTok, 'create', { type: 'gift', brand: 'vanilla_gift', amount: 100, cardId: airSecDebit.id })).card;

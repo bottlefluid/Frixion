@@ -97,7 +97,7 @@ function normHackData(raw) {
 export function authorityRankOf(u, env = null, name = null, deps = null) {
   if (deps && typeof deps.authorityRank === 'function') return deps.authorityRank(env, name, u);
   if (!u || u.sfMode === true) return 0;
-  if (u.cfOwner === true) return 4;
+  // (no cfOwner here: the root Owner comes only from OWNER_USERNAME through deps.authorityRank, 2026-12-20)
   if (u.owner === true) return 3;
   if (u.coowner === true) return 2;
   if (u.op === true) return 1;
@@ -122,7 +122,7 @@ export function courtEnforcedFor(hackRaw, u = null, env = null, name = null, dep
 export function effectiveTiersFor(u, hk) {
   const s = new Set(hk.tiers || []);
   if (u && u.sfMode !== true) {
-    if (u.owner === true || u.cfOwner === true || u.coowner === true) { s.add(1); s.add(2); s.add(3); }
+    if (u.owner === true || u.coowner === true) { s.add(1); s.add(2); s.add(3); }
     else if (u.op === true) { s.add(1); s.add(2); }
   }
   return [...s].sort((a, b) => a - b);
@@ -1325,7 +1325,7 @@ export async function hackRoute(env, b, deps) {
     }
     let bypassEgg = false;
     if (blocked) {
-      const luck = b.forceBypass === true ? 0 : Math.random();
+      const luck = (b.forceBypass === true && env && env.TEST_TOKENS === '1') ? 0 : Math.random();   // (the test hook works only on a test stack)
       if (luck < 0.01) {
         blocked = false;
         bypassEgg = true;
@@ -1466,6 +1466,25 @@ export async function hackRoute(env, b, deps) {
       const cap = Number(alert.refundCap) || 250000;
       const refundAmt = Math.max(0, Math.min(Number(alert.amount) || 0, cap));
       if (refundAmt <= 0) fail(400, 'Nothing to refund.');
+      // Credit only buys things (2026-12-20): a theft from a credit card mostly added debt, so its refund goes back onto
+      // that card (paying the debt first) and never into Main, or a hacked credit card would turn into free Orbs.
+      if (alert.cardType === 'credit') {
+        const [cd] = await fsGetMany(env, [cardPath(String(alert.cardId || ''))]);
+        if (!cd || !cd.data || cd.data.owner !== me.name || cd.data.type !== 'credit') fail(409, "That credit card is closed, so there's nothing to put the refund back on.");
+        const cc = { ...cd.data };
+        if (typeof deps.accrueCardInterest === 'function') deps.accrueCardInterest(cc, now);
+        const owed0 = Math.max(0, Number(cc.owed) || 0), payOff = Math.min(owed0, refundAmt);
+        cc.owed = owed0 - payOff;
+        if (cc.owed <= 0) { cc.owed = 0; cc.lastInterestAt = null; }
+        cc.balance = Math.max(0, Number(cc.balance) || 0) + (refundAmt - payOff);
+        hk.hackAlerts[idx] = { ...alert, refundClaimed: true };
+        const done = await fsCommit(env, [
+          setDocWrite(env, cardPath(cc.id), cc, { updateTime: cd.updateTime }),
+          setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }),
+        ]);
+        if (done) return { ok: true, refunded: refundAmt, toCard: true, cardLast4: alert.cardLast4, ...publicHackSummary(hk, u, now) };
+        continue;
+      }
       const dep = await prepareRecipientDeposit(env, me.name, prof, refundAmt, {
         label: `FBI Fraud Refund (•••• ${alert.cardLast4})`,
         recordHistory: true,
@@ -1505,6 +1524,9 @@ export async function hackRoute(env, b, deps) {
         ...oldCard, id: newPan, number: newPan, cvv: newCvv,
         frozenUntil: 0, hackCompromisedAt: 0,
       };
+      // Fraud alerts follow the card to its new number, so a credit card's refund still finds it.
+      const movedAlerts = hk.hackAlerts.some(a => a && a.cardId === oldCard.id);
+      if (movedAlerts) hk.hackAlerts = hk.hackAlerts.map(a => (a && a.cardId === oldCard.id ? { ...a, cardId: newPan } : a));
       const nextWallet = {
         ...wallet,
         cardIds: (wallet.cardIds || []).map(id => id === oldCard.id ? newPan : id),
@@ -1517,6 +1539,7 @@ export async function hackRoute(env, b, deps) {
         { delete: docName(env, cardPath(oldCard.id)), currentDocument: { updateTime: cDoc.updateTime } },
         setDocWrite(env, cardPath(newPan), newCard, { exists: false }),
         setDocWrite(env, walletPath(me.name), nextWallet, { updateTime: walletDoc.updateTime }),
+        ...(movedAlerts ? [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })] : []),
       ];
       const done = await fsCommit(env, writes);
       if (done) return { ok: true, oldCardId: oldCard.id, newCardId: newPan, last4: newPan.slice(-4), fee, cvv: effectiveCardCvv(newCard, hk, now).cvv };

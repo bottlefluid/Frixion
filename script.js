@@ -4545,6 +4545,18 @@ function closeModal(id) {
 // Discord-style confirmation dialog, replacing the browser's native
 // confirm() for anything destructive (delete server/channel/role, kick,
 // ban) — styled like the rest of the app instead of a jarring OS popup.
+// The trash icons on the staff panel's Shop creator chips (themes, nameplates, banners, effects, frames, decorations,
+// emojis, stickers) delete for everyone, so they ask first (2026-12-20; they deleted at once). One listener for all
+// eight lists: it stops the click before the chip's own handler and lets it through again after Delete.
+document.addEventListener('click', e => {
+  const rm = e.target && e.target.closest ? e.target.closest('.admin-emoji-chip .rm') : null;
+  if (!rm || rm.dataset.confirmed === '1' || rm.dataset.ownConfirm === '1') return;   // (banners ask on their own)
+  e.stopPropagation(); e.preventDefault();
+  const chip = rm.closest('.admin-emoji-chip');
+  const name = ((chip && chip.textContent) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  confirmAction({ title: 'Delete for good?', body: `${name ? `"${name}"` : 'This'} will be deleted for everyone. This can't be undone.`, confirmLabel: 'Delete', danger: true,
+    onConfirm: () => { rm.dataset.confirmed = '1'; rm.click(); delete rm.dataset.confirmed; } });
+}, true);
 function confirmAction({ title, body, confirmLabel, danger = true, input, onConfirm }) {
   $('confirm-modal-title').textContent = title || 'Are you sure?';
   $('confirm-modal-body').textContent = body || '';
@@ -9560,7 +9572,7 @@ function stopScheduledMsgs() {
   scheduledMsgs = [];
 }
 function openScheduleModal(defaultMs) {
-  const input = $('msg-input');
+  const input = $('composer-input');
   if ($('sched-msg-text')) $('sched-msg-text').value = input ? input.value : '';
   if ($('sched-msg-when')) $('sched-msg-when').value = toLocalDatetimeValue(defaultMs || (Date.now() + 60 * 60 * 1000));
   renderScheduledMsgsList();
@@ -9578,7 +9590,7 @@ if ($('schedule-msg-wrap') && $('schedule-msg-submenu')) {
       $('composer-action-menu').classList.add('hidden');
       sub.classList.add('hidden');
       if (preset === 'custom') { openScheduleModal(); return; }
-      const input = $('msg-input');
+      const input = $('composer-input');
       const text = input ? input.value.trim() : '';
       const when = schedPresetTime(preset);
       if (!text) { openScheduleModal(when); return; }
@@ -9594,7 +9606,7 @@ if ($('sched-msg-save-btn')) {
     const when = rawWhen ? new Date(rawWhen).getTime() : NaN;
     const ok = await saveScheduledMessage(text, when, snapshotCurrentTarget());
     if (ok) {
-      const input = $('msg-input');
+      const input = $('composer-input');
       if (input && input.value.trim() === text.trim()) { input.value = ''; autoResize(); }
       if ($('sched-msg-text')) $('sched-msg-text').value = '';
       closeModal('schedule-msg-modal');
@@ -10135,12 +10147,22 @@ function openInfoModal(title, bodyHTML) {
   document.body.appendChild(overlay);
   return { overlay, close };
 }
+// Kick, ban, timeout and someone else's nickname follow the same order as /kick and /ban (runServerModerationCommand)
+// and the database (supabase/sql/019_security.sql): never yourself or the server's owner; Frixion staff anyone but
+// staff who outrank them; everyone else only members below their own highest role, and no Frixion staff.
+function canModerateMember(server, uid, tp) {
+  if (!server || !uid || uid === myUid || server.ownerId === uid) return false;
+  const targetIsStaff = !!(tp && (tp.owner || tp.coowner || tp.op));
+  if (isFrixionStaff()) return !targetIsStaff || canManagePlatformUser(Object.assign({ username: uid }, tp));
+  if (targetIsStaff) return false;
+  return topRoleOf(server, uid).position < topRoleOf(server, myUid).position;
+}
 function openNicknameEditor(server, uid) {
   const self = uid === myUid;
-  if (self ? !hasServerPerm(server, myUid, 'changeNickname') : !hasServerPerm(server, myUid, 'manageNicknames')) {
-    toast('You do not have permission to change that nickname.', 'error'); return;
-  }
   const p = profileCache[uid] || { username: uid };
+  if (self ? !hasServerPerm(server, myUid, 'changeNickname') : !(hasServerPerm(server, myUid, 'manageNicknames') && canModerateMember(server, uid, p))) {
+    toast(self ? 'You do not have permission to change your nickname.' : 'You can only change the nicknames of members below your highest role.', 'error'); return;
+  }
   const { overlay, close } = openInfoModal(self ? 'Change Nickname' : `Nickname for ${displayNameOf(p)}`, `
     <div class="field"><label for="frx-nick-input">Nickname</label>
       <input type="text" id="frx-nick-input" maxlength="${NICKNAME_MAX}" placeholder="${esc(displayNameOf(p))}" value="${esc(serverNickFor(uid, server))}"></div>
@@ -10929,11 +10951,11 @@ function openManageMemberModal(uid, server) {
   $('manage-member-title').textContent = 'Manage ' + displayNameOf(p);
   const myTop = topRoleOf(server, myUid);
   const canManageRoles = hasServerPerm(server, myUid, 'manageRoles');
-  const canKick = hasServerPerm(server, myUid, 'kickMembers');
-  const canBan = hasServerPerm(server, myUid, 'banMembers');
-  const targetIsOwner = server.ownerId === uid;
-  const canTimeout = hasServerPerm(server, myUid, 'timeoutMembers') && uid !== myUid && !targetIsOwner && topRoleOf(server, uid).position < myTop.position;
-  const canNick = uid === myUid ? hasServerPerm(server, myUid, 'changeNickname') : hasServerPerm(server, myUid, 'manageNicknames') && !targetIsOwner;
+  const canMod = canModerateMember(server, uid, p);   // (role order, the same as /kick and the database)
+  const canKick = hasServerPerm(server, myUid, 'kickMembers') && canMod;
+  const canBan = hasServerPerm(server, myUid, 'banMembers') && canMod;
+  const canTimeout = hasServerPerm(server, myUid, 'timeoutMembers') && canMod;
+  const canNick = uid === myUid ? hasServerPerm(server, myUid, 'changeNickname') : hasServerPerm(server, myUid, 'manageNicknames') && canMod;
   const tUntil = timeoutUntil(server, uid);
   const assignedIds = (server.memberRoles && server.memberRoles[uid]) || [];
   const assignableRoles = serverRoles(server).filter(r => r.id !== 'everyone').sort((a, b) => b.position - a.position);
@@ -13126,9 +13148,11 @@ async function renderMessages(rawMsgs) {
   if (searching) $('search-count').textContent = q ? `${msgs.length} result${msgs.length === 1 ? '' : 's'}` : '';
 
   // a message from Discord brings its author's name and picture with it
+  // (only for the server's own discord:/webhook: authors, so an older message can't pass a real member off as someone else)
   msgs.forEach(m => {
-    if (m.ext && m.ext.src === 'discord' && m.uid) profileCache[m.uid] = discordProfile(m.ext);
-    else if (m.ext && m.ext.src === 'webhook' && m.uid) profileCache[m.uid] = webhookProfile(m.ext);   // (a webhook's post, v4.69)
+    const u = typeof m.uid === 'string' ? m.uid : '';
+    if (m.ext && m.ext.src === 'discord' && u.startsWith('discord:')) profileCache[u] = discordProfile(m.ext);
+    else if (m.ext && m.ext.src === 'webhook' && u.startsWith('webhook:')) profileCache[u] = webhookProfile(m.ext);   // (a webhook's post, v4.69)
   });
   const uids = [...new Set(msgs.flatMap(m => [m.uid, m.replyTo && m.replyTo.uid, ...(m.targets || [])]).filter(Boolean))];
   const missingProfiles = uids.filter(u => !profileCache[u] && !String(u).startsWith('discord:') && !String(u).startsWith('webhook:'));
@@ -14030,12 +14054,12 @@ async function runPurgeCommand(rawCountText) {
 
     if (collPath && typeof chatMsgCache !== 'undefined') chatMsgCache.delete(collPath);
     if (msgListen && msgListen.path === collPath) {
+      msgPrefetch = null; msgPrefetchPromise = null;   // (a prefetched older page may hold deleted messages)
       if (n == null) {
         msgOlder = [];
         msgLive = [];
         lastRawMessages = [];
-        msgPrefetchedOlder = null;
-        msgHasMoreOlder = false;
+        msgHasMore = false;   // (these were msgPrefetchedOlder/msgHasMoreOlder, which don't exist, so scrolling up brought deleted messages back)
       } else {
         msgOlder = msgOlder.filter(m => m && !deletedIds.has(m.id));
         msgLive = msgLive.filter(m => m && !deletedIds.has(m.id));
@@ -15405,6 +15429,11 @@ function finishCommandMode() {
     text = v ? `/sfmode ${v}` : '/sfmode';
   } else if (cmd.name === 'tts') text = `/tts ${vals[0]}`;
   else if (cmd.name === 'ping') text = `/ping ${vals[0]}`;
+  else if (cmd.name === 'clanker') {   // (f08aec4, reverted by da94c69 with no reason given; back 2026-12-20)
+    const act = vals[0].toLowerCase();
+    if (!['summarize', 'write', 'helldive'].includes(act)) { switchCommandOption(0); toast('Use summarize, write, or helldive.', 'error'); return null; }
+    text = (act !== 'summarize' && vals[1]) ? `/clanker ${act} ${vals[1]}` : `/clanker ${act}`;
+  } else if (cmd.name === 'helldive') text = `/helldive ${vals[0]}`;
   else if (cmd.name === 'spoiler') text = spoilerText(vals[0]);
   else if (cmd.name === 'raw') text = `/raw ${cmdMode.values[0].replace(/^\s+|\s+$/g, '')}`;
   else text = `/${cmd.name}`;
@@ -16913,7 +16942,7 @@ async function executeHelldiveActions(actions) {
         await sendToCurrentConversation({ text: a.text.trim().slice(0, 4000), uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp() });
         done.push('sent message');
       } else if (t === 'draft_message' && typeof a.text === 'string') {
-        const box = $('msg-input');
+        const box = $('composer-input');
         if (box) { box.value = a.text.slice(0, 4000); autoResize(box); updateComposerCharCount(); box.focus(); done.push('drafted message'); }
       } else if (t === 'schedule_message' && typeof a.text === 'string' && a.text.trim()) {
         const mins = Math.max(1, Math.min(43200, Number(a.delayMinutes) || 10));
@@ -16921,20 +16950,18 @@ async function executeHelldiveActions(actions) {
         done.push(`scheduled message (+${mins}m)`);
       } else if (t === 'open_view') {
         const v = String(a.view || '').toLowerCase();
-        if (v === 'shop') { openShopView && openShopView(); done.push('opened Shop'); }
-        else if (v === 'friends') { if (typeof showFriendsView === 'function') showFriendsView(); done.push('opened Friends'); }
-        else if (v === 'games') { if (typeof openGamesView === 'function') openGamesView(); done.push('opened Games'); }
-        else if (v === 'bank') { if (typeof openBankView === 'function') openBankView(); done.push('opened Bank'); }
-        else if (v === 'codes') { if (typeof openCodesView === 'function') openCodesView(); done.push('opened Codes'); }
-        else if (v === 'casino') { if (typeof openCasinoView === 'function') openCasinoView(); done.push('opened Casino'); }
-        else if (v === 'sapphireai') { if (typeof openSapphireAI === 'function') openSapphireAI(); done.push('opened SapphireAI'); }
+        // (the home pages open through goHomePage; the old openShopView/openGamesView/... never existed, 2026-12-20)
+        const homeView = { shop: 'shop', friends: 'friends', games: 'quests', bank: 'bank', codes: 'codes' }[v];
+        if (homeView) { goHomePage(homeView); done.push('opened ' + v.charAt(0).toUpperCase() + v.slice(1)); }
+        else if (v === 'casino') { if (typeof window.openCasino === 'function') window.openCasino(); done.push('opened Casino'); }
+        else if (v === 'sapphireai') { if (typeof window.openSapphireAI === 'function') window.openSapphireAI(); done.push('opened SapphireAI'); }
         else if (v === 'terminal') { if (typeof openFullscreenTerminal === 'function') openFullscreenTerminal(); done.push('opened Terminal'); }
         else if (v === 'plugins') { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-plugins"]'); if (nav) nav.click(); done.push('opened Plugins'); }
         else if (v === 'scheduled') { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-scheduled"]'); if (nav) nav.click(); done.push('opened Scheduled Messages'); }
         else if (v === 'announcements' && realOwner()) { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-announcements"]'); if (nav) nav.click(); done.push('opened Announcements'); }
         else if (v === 'settings') { openModal('settings-modal'); done.push('opened Settings'); }
       } else if (t === 'open_dm' && typeof a.username === 'string' && a.username.trim()) {
-        if (typeof openDMWith === 'function') { await openDMWith(a.username.trim()); done.push(`opened DM with ${a.username.trim()}`); }
+        await startDMWith(a.username.trim()); done.push(`opened DM with ${a.username.trim()}`);
       } else if (t === 'toggle_plugin' && typeof a.plugin === 'string') {
         const pid = a.plugin.trim().toLowerCase();
         if (FRIXION_PLUGINS.some(p => p.id === pid)) { setPluginEnabled(pid, !!a.on); done.push(`${a.on ? 'enabled' : 'disabled'} ${pid}`); }
@@ -17004,7 +17031,7 @@ async function runClankerCommand(rawArgs) {
     if (sub === 'summarize') {
       postEphemeral(`**Summary (${res.model || 'Sapphire'}):**\n${res.text}${res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used)*` : ''}`);
     } else if (sub === 'write') {
-      const box = $('msg-input');
+      const box = $('composer-input');
       if (box) {
         box.value = res.text;
         autoResize(box);
@@ -18211,9 +18238,11 @@ function renderSubscriptionsView(host) {
     };
   });
 
-  // Live refresh Main Card Gubby balance + auto-renew state from server
-  if (!host.dataset.subFetching) {
+  // Live refresh Main Card Gubby balance + auto-renew state from server: at most every 30 s (before 2026-12-20 the
+  // re-render after each answer started the next call, so an open Subscriptions page called the server nonstop)
+  if (!host.dataset.subFetching && Date.now() - (Number(host.dataset.subFetchedAt) || 0) > 30000) {
     host.dataset.subFetching = '1';
+    host.dataset.subFetchedAt = String(Date.now());
     window.subSyncOnLogin(true).then(() => {
       delete host.dataset.subFetching;
       if (host.isConnected && !host.closest('.hidden')) renderSubscriptionsView(host);
@@ -21922,7 +21951,7 @@ function renderAdminBannerList() {
   const wrap = $('admin-banner-list');
   if (!wrap) return;
   wrap.innerHTML = customBanners.length
-    ? customBanners.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}"><span class="admin-theme-chip-swatch" style="background:${esc(bannerGradientCSS(b))};"></span><span>${esc(b.name)}</span><span class="admin-chip-price">${esc(String(b.price))}</span><span class="rm" title="Delete">${icon('trash')}</span></div>`).join('')
+    ? customBanners.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}"><span class="admin-theme-chip-swatch" style="background:${esc(bannerGradientCSS(b))};"></span><span>${esc(b.name)}</span><span class="admin-chip-price">${esc(String(b.price))}</span><span class="rm" title="Delete" data-own-confirm="1">${icon('trash')}</span></div>`).join('')
     : '<div class="empty">No banners published yet.</div>';
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
     btn.onclick = () => {
@@ -22341,9 +22370,10 @@ function applyShopOverrides() {
     });
   });
 }
-let lastShopOverridesSig = null;
+let lastShopOverridesSig = null, shopOverridesLoaded = false;
 function subscribeShopOverrides() {
   catalogUnsubs.push(db.collection('config').doc('shopOverrides').onSnapshot(doc => {
+    shopOverridesLoaded = true;
     // Only these fields may be changed on a built-in item, and they are cleaned like any staff-made item.
     const allowed = ['name', 'desc', 'price', 'featured', 'banner', 'bannerPos', 'src', 'cutscenes', 'disabled', 'section'];
     shopOverrides = {};
@@ -23322,8 +23352,27 @@ async function adminAdjustPremium(username, sign) {
   if (!days || days < 1) { toast('Enter a number of days.'); return; }
   try {
     const snap = await db.collection('users').doc(username).get();
-    const u = snap.data();
-    if (sign > 0) {
+    const u = snap.data() || {};
+    // An account on the subscription plans (subMigrated, or a subPlan) reads subPlan/subUntil, not premiumUntil, so the
+    // grant writes those, the same way a Premium code does (2026-12-20; before, it did nothing for those accounts).
+    // Only owner-level staff may write the plan fields (supabase/sql/019_security.sql).
+    if (u.subMigrated === true || u.subPlan) {
+      if (!isOwner) { toast(`${username} is on a subscription plan. A Co-Owner or the Owner can change its time.`, 'error'); return; }
+      const now = Date.now(), cur = activeSubPlan(u), ms = days * 86400000;
+      const curUntil = cur ? Math.max(now, Number(u.subUntil || u.premiumUntil) || 0) : now;
+      const plus = FRIXION_SUB_PLANS.plus;
+      let plan = 'plus', until;
+      if (sign > 0) {
+        if (cur && cur.rank > plus.rank) { plan = cur.id; until = curUntil + Math.floor(ms * Number(plus.units) / Number(cur.units)); }
+        else if (cur && cur.id === 'go') until = now + Math.floor((curUntil - now) * Number(FRIXION_SUB_PLANS.go.units) / Number(plus.units)) + ms;
+        else until = curUntil + ms;
+        await db.collection('users').doc(username).update({ subPlan: plan, subUntil: until, premiumUntil: until, subMigrated: true });
+      } else {
+        if (!cur) { toast(`${username} has no plan running.`); return; }
+        until = Math.max(now - 1, curUntil - ms);
+        await db.collection('users').doc(username).update({ subUntil: until, premiumUntil: until });
+      }
+    } else if (sign > 0) {
       const base = isPremium(u) ? u.premiumUntil : Date.now();
       await db.collection('users').doc(username).update({ premiumUntil: base + days * 86400000 });
     } else {
@@ -23941,6 +23990,10 @@ const versionNum = v => String(v || '0').split('.').reduce((a, x) => a * 1000 + 
 const pricesKey = p => Object.keys(p || {}).sort().map(c => c + ':' + Object.keys(p[c] || {}).sort().map(id => id + '=' + p[c][id]).join(',')).join('|');
 async function syncShopPrices() {
   if (!myProfile || platformRank(myProfile) < 2) return;
+  // Wait for config/shopOverrides first: the built-in prices without staff's price edits would undo those edits in
+  // shopPrices/builtin (2026-12-20). If they never come, nothing is saved.
+  for (let i = 0; i < 40 && !shopOverridesLoaded; i++) await new Promise(r => setTimeout(r, 250));
+  if (!shopOverridesLoaded) return;
   try {
     const ref = db.collection('shopPrices').doc('builtin');
     const snap = await ref.get();
@@ -24608,7 +24661,9 @@ function ggStockNowFor(item,kind,w){
 }
 // Custom seeds, sprinklers and pets published from the admin panel (Quests → GAG), merged on top of the built-ins.
 async function loadGardenContent(){
-  const get=async coll=>{ try{ const s=await db.collection(coll).get(); return s.docs.map(d=>({ ...d.data(), id:d.id })); }catch(e){ return []; } };
+  // (a staff-made icon is put into the page as it is, so it's kept to plain text: no HTML can ride in on it, 2026-12-20)
+  const plainIc=v=>String(v==null?'':v).replace(/[<>&"'`]/g,'').slice(0,16);
+  const get=async coll=>{ try{ const s=await db.collection(coll).get(); return s.docs.map(d=>{ const x=d.data()||{}; return { ...x, id:d.id, ic:plainIc(x.ic) }; }); }catch(e){ return []; } };
   const chances=async()=>{ try{ const s=await db.collection('config').doc('gardenStock').get(); return s.exists?s.data():{}; }catch(e){ return {}; } };
   const [seeds,spr,pets,ch]=await Promise.all([get('gardenSeeds'),get('gardenSprinklers'),get('gardenPets'),chances()]);
   ggApplyStockConfig(ch);
@@ -27074,10 +27129,11 @@ function parseNum(s){
 }
 function xtraFmt(n){ return (Math.abs(n-Math.round(n))<1e-9)?String(Math.round(n)):String(Math.round(n*1000)/1000); }
 async function xtraSubmit(){
-  const st=xtraState; if(!st||!st.problem) return;
+  const st=xtraState; if(!st||!st.problem||st.problem.answered) return;   // (one answer per problem: Enter again in the 750 ms before the next one paid it twice)
   const aEl=document.getElementById('xm-answer'), fb=document.getElementById('xm-fb');
   const guess=parseNum(aEl?aEl.value:'');
   if(guess===null){ if(fb){ fb.textContent='Type a number (fractions like 3/4 are fine).'; fb.className='xm-fb warn'; } return; }
+  st.problem.answered=true;
   if(Math.abs(guess-st.problem.a)<1e-6){
     let reward=st.level.reward; st.streak++; const bonus=Math.min(20,(st.streak-1)*2); reward+=bonus;
     st.solved++; st.earned+=reward; UC.coins=(UC.coins||0)+reward;
@@ -28243,7 +28299,7 @@ function openOcrng() {
   setGameApi();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
-  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=17');
+  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=18');
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([ocrngModule, claimed]).then(([m]) => {
@@ -29770,6 +29826,11 @@ async function ovSend(chat, input) {
   // Moderation commands only work in the main window, inside a server. Here they do nothing.
   if (ovCommandText(raw)) { input.value = ''; ovAutosize(input); return; }
   if (isSiteMuted()) { toast(siteMuteText(), 'error'); return; }
+  // the same Jail and Bank rules as the main composer (2026-12-20: the overlay skipped them)
+  const jailedNow = typeof window.isJailedClient === 'function' && window.isJailedClient();
+  if (chat.kind === 'channel' && jailedNow) { if (typeof window.jailGuardNav === 'function') window.jailGuardNav('chat in Servers'); return; }
+  if (chat.kind !== 'channel' && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
+  if (chat.kind !== 'channel' && jailedNow && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm())) return;
   { const tooLong = messageTooLong(raw); if (tooLong) { toast(tooLong, 'error'); return; } }
   let server = null, ch = null;
   if (chat.kind === 'channel') {
@@ -31236,6 +31297,10 @@ function renderForwardTargets() {
 async function sendForwardedMessage(target, fwd, note) {
   if ((target.kind === 'dm' || target.kind === 'gdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return false;
   if (isSiteMuted()) { toast(siteMuteText(), 'error'); return false; }
+  // Jail: no Servers, and DMs count against the jail DM limit, as in the main composer (2026-12-20)
+  const jailedNow = typeof window.isJailedClient === 'function' && window.isJailedClient();
+  if (jailedNow && target.kind !== 'dm' && target.kind !== 'gdm') { if (typeof window.jailGuardNav === 'function') window.jailGuardNav('chat in Servers'); return false; }
+  if (jailedNow && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm())) return false;
   const cleanNote = note ? applyMessageFilter(note.slice(0, 400)) : '';
   const combinedCheck = [cleanNote, fwd.text || ''].filter(Boolean).join(' ');
   const tooLong = messageTooLong(cleanNote);

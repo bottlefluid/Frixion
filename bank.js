@@ -665,15 +665,21 @@ function renderBankCardsTab(wrap) {
     btn.onclick = () => {
       const c = state.cards.find(x => x.id === btn.dataset.bcDel);
       if (!c) return;
+      // Orbs on a credit card can only be spent (2026-12-20): closing one with Orbs on it loses them, so the server
+      // wants forfeit: true, sent only after this warning showed them.
+      const creditLeft = c.type === 'credit' ? Math.max(0, Number(c.balance) || 0) : 0;
       const runDel = async () => {
         try {
-          const r = await bankCall('delete', { targetCardId: c.id });
-          toast(r.refunded ? `Deleted card and returned ${fmtExact(r.refunded)} to Main.` : 'Card deleted.');
+          const r = await bankCall('delete', { targetCardId: c.id, forfeit: creditLeft > 0 });
+          toast(r.refunded ? `Deleted card and returned ${fmtExact(r.refunded)} to Main.` : r.forfeited ? `Card deleted. ${fmtExact(r.forfeited)} credit Orbs were lost.` : 'Card deleted.');
           await loadBankSummary(true);
-        } catch (err) { toast(err.message || 'Could not delete card.', 'error'); }
+        } catch (err) { toast(err.message || 'Could not delete card.', 'error'); if (err && err.needForfeit) loadBankSummary(true); }
       };
       if (typeof confirmAction === 'function') {
-        confirmAction({ title: 'Delete Card', body: `Close ${c.brandName} •••• ${c.number.slice(-4)}? Any leftover Debit/Gift balance returns to your Main Debit Card.`, confirmLabel: 'Delete Card', danger: true, onConfirm: runDel });
+        const body = creditLeft > 0
+          ? `Close ${c.brandName} •••• ${c.number.slice(-4)}? It still has ${fmtExact(creditLeft)} on it. Orbs on a credit card can only be spent, so closing it loses them.`
+          : `Close ${c.brandName} •••• ${c.number.slice(-4)}? Any leftover Debit/Gift balance returns to your Main Debit Card.`;
+        confirmAction({ title: 'Delete Card', body, confirmLabel: 'Delete Card', danger: true, onConfirm: runDel });
       } else runDel();
     };
   });
@@ -1146,7 +1152,8 @@ function renderPaymentSettings() {
 }
 
 // ---------- Manual Checkout Prompt (when Auto-Pay default is OFF) ----------
-function openCardCheckoutModal(label, amount, callFn) {
+// opts.noCredit: credit cards only buy things, so loading a card, Orb gifts and credit bills hide them (2026-12-20).
+function openCardCheckoutModal(label, amount, callFn, opts = {}) {
   return new Promise((resolve, reject) => {
     const modal = $('card-pay-modal');
     if (!modal) { reject(new Error('No payment method on file.')); return; }
@@ -1155,12 +1162,13 @@ function openCardCheckoutModal(label, amount, callFn) {
     $('cpay-num').value = '';
     $('cpay-cvv').value = '';
     $('cpay-save').checked = false;
-    $('cpay-err').textContent = '';
+    $('cpay-err').textContent = opts.note || '';
 
     const qp = $('cpay-quick');
+    const methods = state.savedMethods.filter(m => !(opts.noCredit && m.type === 'credit'));
     if (qp) {
-      qp.innerHTML = state.savedMethods.length
-        ? `<div class="cpay-qlabel">Saved cards</div>` + state.savedMethods.map(m => {
+      qp.innerHTML = methods.length
+        ? `<div class="cpay-qlabel">Saved cards</div>` + methods.map(m => {
             const feePct = Number(m.feePct != null ? m.feePct : getBrand(m.brand).feePct) || 0;
             const feeTag = feePct > 0 ? ` · ${feePct}% tax` : '';
             return `<button type="button" class="btn-secondary slim" data-cpay-id="${e(m.id)}">${e(m.brandName)} •••• ${e(m.last4)} (${m.noLimit ? 'No limit' : m.unlimited ? '∞' : fmt(m.avail)}${e(feeTag)})</button>`;
@@ -1228,7 +1236,7 @@ async function bankWithPayment(label, amount, callFn) {
   } catch (err) {
     if (err && err.needCard) {
       if (!state.loaded) await loadBankSummary(true);
-      return await openCardCheckoutModal(label, amount, callFn);
+      return await openCardCheckoutModal(label, amount, callFn, err.noCredit ? { noCredit: true, note: err.message } : {});
     }
     throw err;
   }

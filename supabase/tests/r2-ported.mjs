@@ -1,5 +1,6 @@
 // Made by make-r2-ported.js from rules2.test.js (the Firebase rule tests): the same seed data and checks, run on the
 // Supabase version through r2compat.mjs. Don't edit by hand; change the generator or rules2.test.js.
+// (2026-12-20: rules2.test.js, the generator's source, is gone from this PC, so this file is now edited by hand.)
 import { db, uidOf, write, commit, setDoc, updateDoc, delDoc, getDoc, query, rtPut, rtDel, rtGet, allow, deny, daysAgo, section, seedMode, summary } from './r2compat.mjs';
 
 const EVERYONE = ['viewChannels', 'createExpressions', 'createInvite', 'changeNickname', 'sendMessages', 'sendMessagesInThreads',
@@ -687,10 +688,11 @@ async function seed() {
 
   section('A server with 9 roles (the rules go through the first 8)');
   {
-    const roles = [{ id: 'everyone', name: '@everyone', permissions: EVERYONE, permsV2: true }];
-    for (let i = 1; i < 7; i++) roles.push({ id: 'r' + i, name: 'R' + i, permissions: ['addReactions', 'createInvite', 'embedLinks'], color: '#fff' });
-    roles.push({ id: 'r7', name: 'Banner', permissions: ['banMembers', 'kickMembers', 'manageMessages', 'pinMessages', 'manageChannels'] });
-    roles.push({ id: 'r8', name: 'Too far', permissions: ['administrator'] });
+    // (positions added 2026-12-20 for 019's role order: real roles always have one, and Mo's Banner must sit above Bob)
+    const roles = [{ id: 'everyone', name: '@everyone', permissions: EVERYONE, permsV2: true, position: 0 }];
+    for (let i = 1; i < 7; i++) roles.push({ id: 'r' + i, name: 'R' + i, permissions: ['addReactions', 'createInvite', 'embedLinks'], color: '#fff', position: i });
+    roles.push({ id: 'r7', name: 'Banner', permissions: ['banMembers', 'kickMembers', 'manageMessages', 'pinMessages', 'manageChannels'], position: 7 });
+    roles.push({ id: 'r8', name: 'Too far', permissions: ['administrator'], position: 8 });
     const many = Array.from({ length: 6 }, (_, i) => 'r' + (i + 1));
     await setDoc('owner', 'servers/big', { name: 'Big', ownerId: 'Owner1', inviteCode: 'bigg', createdAt: daysAgo(3), members: ['Owner1', 'Mo', 'Kid', 'Bob', 'Dan'], bannedUsers: [], roles, memberRoles: { Mo: [...many, 'r7'], Kid: many, Dan: ['r8'] } });
     await setDoc('owner', 'servers/big/channels/bc', { name: 'general', autoDelete: true });

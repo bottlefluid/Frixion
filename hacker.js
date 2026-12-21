@@ -1012,7 +1012,7 @@ window.renderBankSecurityTab = function (body) {
         applyHackState(res);
         window.renderBankSecurityTab(body);
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
-        if (typeof toast === 'function') toast(`Refunded ${fmt(res.refunded)} Orbs!`, 'success');
+        if (typeof toast === 'function') toast(res.toCard ? `Put ${fmt(res.refunded)} Orbs back on your credit card •••• ${res.cardLast4 || ''}.` : `Refunded ${fmt(res.refunded)} Orbs!`, 'success');
       } catch (err) {
         if (typeof toast === 'function') toast(err.message, 'error');
         btn.disabled = false;
@@ -1190,6 +1190,7 @@ window.hackInitForUser = function () {
   removeJailWindow();
   setTimeout(() => { refreshHackStatus(); }, 1800);
   st.pollTimer = setInterval(() => {
+    if (document.hidden) return;   // (not in a background tab: each one is a server call)
     if (typeof myUid !== 'undefined' && myUid) refreshHackStatus();
   }, 45000);
 };
