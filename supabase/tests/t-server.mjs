@@ -1410,6 +1410,14 @@ check('Payment routing (Casino referral earnings): referral cut lands in referre
   && (novaPostDoc.referral.earned - novaRefPreEarned) === expectedRefCut
   && novaRefCardPost.balance === expectedRefCut,
   { refBetRes, expectedRefCut, novaMainPre, novaOrbsAfter: novaPostDoc.orbs, novaRefCardPost });
+// (2026-12-20) a bet paid by credit card gives the referrer nothing: no-limit credit would mint real Orbs for them
+const airRefCred = (await bankCall(airTok, 'create', { type: 'credit', brand: 'master_bait', limit: 5000, note: 'RefCred' })).card;
+const refCredBet = await call('admin', 'casino', { token: airTok, game: 'coinflip', bet: 1000, side: 'h', cardId: airRefCred.id });
+const novaAfterCredit = await doc('users/Nova');
+check('a Casino bet paid by credit card earns the referrer nothing',
+  refCredBet.status === 200 && novaAfterCredit.referral.earned === novaPostDoc.referral.earned
+  && (await doc('referralCodes/bank_card_' + novaRefCard.id)).balance === novaRefCardPost.balance,
+  { refCredBet, earnedBefore: novaPostDoc.referral.earned, earnedAfter: novaAfterCredit.referral.earned });
 
 section('v4.82: Card Taxes, Custom Card Brands, GubbyCoin (Gubbys) & New Eggs');
 

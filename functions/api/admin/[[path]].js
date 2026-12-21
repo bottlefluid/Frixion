@@ -1229,6 +1229,7 @@ async function unseal(env, s) {
 
 // The profile's casino map: day and n (games that day), open (the game going on), mega (a Mega ticket), and totals.
 const casinoOf = u => (u && u.casino && typeof u.casino === 'object' ? u.casino : {});
+const creditPaid = chg => !!(chg && chg.card && chg.card.type === 'credit');   // (a bet paid by credit card: see casinoCommit)
 const encAny = v => (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date)
   ? { mapValue: { fields: Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, encAny(x)])) } }
   : Array.isArray(v) ? { arrayValue: { values: v.map(encAny) } } : enc(v));
@@ -1238,16 +1239,21 @@ const encAny = v => (v && typeof v === 'object' && !Array.isArray(v) && !(v inst
 // house edge on each bet, 5% of each win (the part over the bet), and 10,000 Orbs once this player has bet 10,000 Orbs
 // in all (casino.refPaid marks that it's been paid). Nothing from infinite Orbs, and nothing for an account that's gone.
 const REF_EDGE_CUT = 0.1, REF_WIN_CUT = 0.05, REF_BONUS = 10000, REF_BONUS_AT = 10000;
-async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0, paid = 0, win = 0, game = false, extraWrites = [] }) {
+async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0, paid = 0, win = 0, game = false, extraWrites = [], credit = false }) {
   const fields = { at: enc(new Date()) }, paths = ['casino.at'];
   for (const [k, v] of Object.entries(set)) { paths.push('casino.' + k); if (v !== null) fields[k] = encAny(v); }
   const tf = [], writes = [];
+  // A bet paid by credit card earns the referrer nothing (2026-12-20): credit has no limit and its debt is never
+  // collected, so its bets and wins would mint real Orbs for whoever referred the player. The one-time bonus counts
+  // real-Orb bets only: casino.refWagered, which starts from the wagered total the first time it's needed.
+  const refStake = credit ? 0 : stake, refWin = credit ? 0 : win;
   const refName = !infinite(u) && typeof u.referredBy === 'string' && USERNAME.test(u.referredBy) && u.referredBy !== name ? u.referredBy : null;
   let restWrites = [...extraWrites];
   if (refName) {
-    const c = casinoOf(u), before = Number(c.wagered) || 0;
-    let cut = Math.floor(stake * (1 - CASINO_RTP) * REF_EDGE_CUT) + Math.floor(Math.max(0, win) * REF_WIN_CUT);
-    if (c.refPaid !== true && before < REF_BONUS_AT && before + stake >= REF_BONUS_AT) { cut += REF_BONUS; fields.refPaid = enc(true); paths.push('casino.refPaid'); }
+    const c = casinoOf(u), before = Number(c.refWagered ?? c.wagered) || 0;
+    if (refStake || c.refWagered === undefined) { fields.refWagered = enc(before + refStake); paths.push('casino.refWagered'); }
+    let cut = Math.floor(refStake * (1 - CASINO_RTP) * REF_EDGE_CUT) + Math.floor(Math.max(0, refWin) * REF_WIN_CUT);
+    if (c.refPaid !== true && before < REF_BONUS_AT && before + refStake >= REF_BONUS_AT) { cut += REF_BONUS; fields.refPaid = enc(true); paths.push('casino.refPaid'); }
     if (cut > 0 && Number.isFinite(cut)) {
       const [refProf] = await fsGetMany(env, [`users/${refName}`]);
       if (refProf && refProf.data && refProf.data.terminated !== true) {
@@ -1426,7 +1432,7 @@ async function instantGame(env, me, game, b) {
     const f = fairFor(me.name, u), r = INSTANT[game](b, await fairR(env, f));   // this bet's numbers (Provably Fair)
     const chg = await prepareCardCharge(env, me, prof, u, r.stake, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, payout: r.payout });
     const c = casinoOf(u), count = dayCount(c);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, fair: fairNext(f) }, stake: r.stake, paid: r.payout, win: r.payout - r.stake, game: true, extraWrites: chg.extraWrites });
+    const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, fair: fairNext(f) }, stake: r.stake, paid: r.payout, win: r.payout - r.stake, game: true, extraWrites: chg.extraWrites, credit: creditPaid(chg) });
     if (done) { const { stake, payout, ...shown } = r; return { ok: true, game, stake, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, f), ...shown }; }
   }
   fail(409, BUSY);
@@ -1535,8 +1541,8 @@ async function stepStart(env, me, game, b) {
     const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, staleCardId, stalePayout: paid });
     const stalePay = paid > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, paid, staleCardId) : { selfMainDelta: 0, extraWrites: [] };
     const count = dayCount(c), id = newGameId(), f = fairFor(me.name, u);
-    const open = { id, g: game, b: bet, p, cardId: chg.card ? chg.card.id : null, f, at: Date.now() };
-    const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(f) }, stake: bet, paid, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites] });
+    const open = { id, g: game, b: bet, p, cardId: chg.card ? chg.card.id : null, f, at: Date.now(), ...(creditPaid(chg) ? { cr: true } : {}) };
+    const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(f) }, stake: bet, paid, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites], credit: !!open.cr });
     if (!done) continue;
     const ticket = await seal(env, { id, g: game, b: bet, p, u: me.name, f });
     const first = game === 'hilo' ? stepShown(game, await STEP.hilo.replay(env, { id, p, f }, ''), false) : {};
@@ -1554,7 +1560,7 @@ async function closeStep(env, me, t, payout, res) {
       return { ok: true, over: true, lost: res.lost, payout: 0, ...stepShown(t.g, res, true) };
     }
     const pay = await prepareCardPayout(env, me, prof, u, payout, open.cardId || null);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - t.b, extraWrites: pay.extraWrites });
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - t.b, extraWrites: pay.extraWrites, credit: !!open.cr });
     if (done) return { ok: true, over: true, lost: res.lost, k: res.k, mult: res.mult, payout, orbs: done.orbs, fair: await fairShown(env, t.f), p: t.p, ...stepShown(t.g, res, true) };
   }
   // A loss has to end the game even if the profile keeps changing under these tries: a 409 here would say "that move
@@ -1608,15 +1614,15 @@ async function megaTicket(env, me, action, b = {}) {
     if (action === 'buy') {
       if (mega) fail(409, 'You already have a Mega ticket.');
       const chg = await prepareCardCharge(env, me, prof, u, MEGA_PRICE, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Mega Ticket' });
-      const count = dayCount(c), f = fairFor(me.name, u), ticket = { id: newGameId(), at: Date.now(), cardId: chg.card ? chg.card.id : null, f };
-      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, mega: ticket, fair: fairNext(f) }, stake: MEGA_PRICE, game: true, extraWrites: chg.extraWrites });
+      const count = dayCount(c), f = fairFor(me.name, u), ticket = { id: newGameId(), at: Date.now(), cardId: chg.card ? chg.card.id : null, f, ...(creditPaid(chg) ? { cr: true } : {}) };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, mega: ticket, fair: fairNext(f) }, stake: MEGA_PRICE, game: true, extraWrites: chg.extraWrites, credit: !!ticket.cr });
       if (done) return { ok: true, mega: ticket, drawAt: ticket.at + MEGA_WAIT, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
     } else if (action === 'claim') {
       if (!mega) fail(404, 'You don\'t have a Mega ticket.');
       if (Date.now() < mega.at + MEGA_WAIT) fail(409, 'It isn\'t drawn yet.');
       const won = mega.f ? DRAW.mega(await fairR(env, mega.f), { chance: MEGA_CHANCE }) : (await gameStream(env, mega.id))() < MEGA_CHANCE, payout = won ? MEGA_PRIZE : 0;
       const pay = await prepareCardPayout(env, me, prof, u, payout, mega.cardId || null);
-      const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { mega: null }, paid: payout, win: payout - MEGA_PRICE, extraWrites: pay.extraWrites });
+      const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { mega: null }, paid: payout, win: payout - MEGA_PRICE, extraWrites: pay.extraWrites, credit: !!mega.cr });
       if (done) return { ok: true, won, payout, orbs: done.orbs, fair: await fairShown(env, mega.f) };
     } else fail(400, 'That isn\'t a move.');
   }
@@ -1665,14 +1671,14 @@ async function blackjack(env, me, action, b) {
         const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', payout, staleCardId, stalePayout: extra });
         const stalePay = extra > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, extra, staleCardId) : { selfMainDelta: 0, extraWrites: [] };
         const count = dayCount(c);
-        const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open: null, fair: fairNext(openBase.f) }, stake: bet, paid: payout + extra, win: payout - bet, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites] });
+        const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open: null, fair: fairNext(openBase.f) }, stake: bet, paid: payout + extra, win: payout - bet, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites], credit: creditPaid(chg) });
         if (done) return { ok: true, over: true, p: h.p, d: h.d, total: pt, dealer: dt, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, openBase.f) };
         continue;
       }
       const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', staleCardId, stalePayout: extra });
       const stalePay = extra > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, extra, staleCardId) : { selfMainDelta: 0, extraWrites: [] };
-      const count = dayCount(c), open = { ...openBase, cardId: chg.card ? chg.card.id : null };
-      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid: extra, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites] });
+      const count = dayCount(c), open = { ...openBase, cardId: chg.card ? chg.card.id : null, ...(creditPaid(chg) ? { cr: true } : {}) };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid: extra, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites], credit: !!open.cr });
       if (done) return { ok: true, p: h.p, d: [h.d[0]], total: pt, canDouble: true, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
       continue;
     }
@@ -1701,12 +1707,12 @@ async function blackjack(env, me, action, b) {
         totalDelta = dblOnly.selfMainDelta + origPay.selfMainDelta;
         extraWrites = [...dblOnly.extraWrites, ...origPay.extraWrites];
       }
-      const done = await casinoCommit(env, me.name, prof, u, { delta: totalDelta, set: { open: null }, stake: open.b, paid: payout, win: payout - stake, extraWrites });
+      const done = await casinoCommit(env, me.name, prof, u, { delta: totalDelta, set: { open: null }, stake: open.b, paid: payout, win: payout - stake, extraWrites, credit: !!open.cr || creditPaid(dblChg) });
       if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
       continue;
     }
     const pay = await prepareCardPayout(env, me, prof, u, payout, origCardId);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - stake, extraWrites: pay.extraWrites });
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - stake, extraWrites: pay.extraWrites, credit: !!open.cr });
     if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
   }
   fail(409, BUSY);
@@ -1741,8 +1747,8 @@ async function crashGame(env, me, action, b) {
       const paid = stale ? stale.payout : 0, staleCardId = stale && c.open ? c.open.cardId || null : null;
       const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Crash', staleCardId, stalePayout: paid });
       const stalePay = paid > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, paid, staleCardId) : { selfMainDelta: 0, extraWrites: [] };
-      const count = dayCount(c), open = { id: newGameId(), g: 'crash', b: bet, auto, cardId: chg.card ? chg.card.id : null, f: fairFor(me.name, u), at: Date.now() + CRASH_LEAD };
-      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites] });
+      const count = dayCount(c), open = { id: newGameId(), g: 'crash', b: bet, auto, cardId: chg.card ? chg.card.id : null, f: fairFor(me.name, u), at: Date.now() + CRASH_LEAD, ...(creditPaid(chg) ? { cr: true } : {}) };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open, fair: fairNext(open.f) }, stake: bet, paid, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites], credit: !!open.cr });
       if (done) return { ok: true, id: open.id, startAt: open.at, now: Date.now(), rate: CRASH_RATE, auto, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
     }
     fail(409, BUSY);
@@ -1780,7 +1786,7 @@ async function settleCrash(env, me, id, t) {
       payout = payOf(open.b, at);
     }
     const pay = await prepareCardPayout(env, me, prof, u, payout, open.cardId || null);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null, last: { id: open.id, point: end.point } }, paid: payout, win: payout - open.b, extraWrites: pay.extraWrites });
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null, last: { id: open.id, point: end.point } }, paid: payout, win: payout - open.b, extraWrites: pay.extraWrites, credit: !!open.cr });
     if (done) return { ok: true, over: true, point: end.point, at, payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
   }
   fail(409, BUSY);
