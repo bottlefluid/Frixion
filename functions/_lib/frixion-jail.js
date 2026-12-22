@@ -24,13 +24,13 @@ export const JAIL_ITEMS = {
   shot: { name: 'Strength Shot', cost: 50000, kind: 'use', max: 1, text: 'Your clicks hit 1.5x harder for 30 s. Use more to stack it, up to 7.5x.' },
   crowbar: { name: 'Crowbar', cost: 125000, kind: 'equip', power: 3, text: 'Adds 3 to your click power on the window.' },
   laser: { name: 'Laser Cutter', cost: 300000, kind: 'equip', power: 0, text: 'Hold the window down: 10 hits a second. Hold it 5 s straight for Overdrive, 5x power for 5 s.' },
-  c4: { name: 'C4', cost: 625000, kind: 'use', max: 1, text: 'Blows the window open right away.' },
-  bailTicket: { name: 'Bail Ticket', cost: 1000000, kind: 'passive', text: 'Free bail, on its own, whenever your bail is allowed.' },
-  shopPass: { name: 'Shop and Codes Access', cost: 5000000, kind: 'pass', pass: 'shop', text: 'The Shop, Codes, music and decorating come back, and you can take off the white theme.' },
-  gamesPass: { name: 'Games and Friends Access', cost: 5000000, kind: 'pass', pass: 'games', text: 'Games come back (they don\'t pay Orbs), and so does the Friends tab.' },
+  c4: { name: 'C4', cost: 625000, kind: 'use', max: 1, text: 'Blows the window open instantly.' },
+  bailTicket: { name: 'Bail Ticket', cost: 1000000, kind: 'passive', text: 'Free bail, used automatically whenever your bail is allowed.' },
+  shopPass: { name: 'Shop and Codes Access', cost: 5000000, kind: 'pass', pass: 'shop', text: 'Unlocks the Shop, Codes, music and decorating, and lets you take off the white theme.' },
+  gamesPass: { name: 'Games and Friends Access', cost: 5000000, kind: 'pass', pass: 'games', text: 'Unlocks games (they don\'t pay Orbs) and the Friends tab.' },
   chatPass: { name: 'Chatterbox Pass Unlimited', cost: 7500000, kind: 'pass', pass: 'chat', text: 'No text limit, and you can chat in servers again.' },
-  smooth: { name: 'Smooth Criminal', cost: 10000000, kind: 'passive', text: 'The window is always open. One click and you\'re out.' },
-  cleanTicket: { name: 'Clean Ticket', cost: 25000000, kind: 'passive', max: 1, text: 'A free bail for any sentence (a Bail Ticket goes first when it can). Each use has a 10% chance to break it.' },
+  smooth: { name: 'Smooth Criminal', cost: 10000000, kind: 'passive', text: 'The window is always open. One click to escape.' },
+  cleanTicket: { name: 'Clean Ticket', cost: 25000000, kind: 'passive', max: 1, text: 'Free bail for any sentence (a Bail Ticket is used first when possible). Each use has a 10% chance to break it.' },
 };
 const ITEM_IDS = Object.keys(JAIL_ITEMS);
 
@@ -114,7 +114,7 @@ export function jailFreeEscape(js) { return !!normJailShop(js).owned.smooth; }
 export function jailPassForLabel(label) {
   const s = String(label || '').toLowerCase();
   if (!s || /\bearn/.test(s)) return '';
-  if (/\b(shop|bundle|banners?|wish ?list|codes?|music|decorat\w*|avatars?|themes?|fonts?|deliver\w*|holiday|winter|factory|driver)\b/.test(s)) return 'shop';
+  if (/\b(shop|bundle|banners?|wish ?list|codes?|seasonal pass|music|decorat\w*|avatars?|themes?|fonts?|deliver\w*|holiday|winter|factory|driver)\b/.test(s)) return 'shop';
   if (/\b(games?|friends?)\b/.test(s)) return 'games';
   if (/\b(servers?|chat|texts?|messages?)\b/.test(s)) return 'chat';
   return '';
@@ -391,7 +391,7 @@ export async function jailShopAction(action, ctx) {
       js.shotStacks = Math.min(JAIL_SHOT_MAX_STACKS, js.shotStacks + 1);
       js.shotUntil = now + JAIL_SHOT_MS;
     } else {
-      if (js.owned.smooth) fail(400, 'Your window is already open. Save the C4.');
+      if (js.owned.smooth) fail(400, 'Your window is already open. You don\'t need C4.');
       if ((Number(st.hk.jail.clicks) || 0) >= 1000) fail(400, 'The window is already broken. Climb out.');
       st.hk.jail.clicks = 1000;
       extra.clicks = 1000;

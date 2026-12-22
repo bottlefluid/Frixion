@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="ui-scale.js?v=2"></script>
+<script src="ui-scale.js?v=3"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
 <title>Frixion</title>
 <!-- On the home screen (iPhone: Share, Add to Home Screen; Android: Install app) Frixion opens full screen like an app -->
@@ -26,7 +26,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=172">
+<link rel="stylesheet" href="style.css?v=173">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -38,7 +38,7 @@
   </div>
   <div class="spinner"></div>
   <!-- (v4.70, request 79) a slow start says so, with a way out, instead of spinning forever -->
-  <div class="boot-slow hidden" id="boot-slow">Still loading. A slow connection can do this.<button type="button" onclick="location.reload()">Reload</button></div>
+  <div class="boot-slow hidden" id="boot-slow">Still loading. Your connection may be slow.<button type="button" onclick="location.reload()">Reload</button></div>
 </div>
 <script>
 setTimeout(function () { var b = document.getElementById('boot-screen'), s = document.getElementById('boot-slow'); if (b && s && !b.classList.contains('hidden')) s.classList.remove('hidden'); }, 12000);
@@ -97,7 +97,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="ip-empty">
     <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9.5"/><path d="M7.5 12.5l2.7 2.7 6-6.4"/></svg>
     <div class="ip-empty-t">You're all caught up.</div>
-    <div class="ip-empty-d">Mentions and unread activity will show up here.</div>
+    <div class="ip-empty-d">Mentions and unread activity will appear here.</div>
   </div>
 </div>
 
@@ -116,9 +116,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="help-row"><kbd>/ping text</kbd><span>Ping even through Do Not Disturb</span></div>
     <div class="help-row"><kbd>/poll</kbd><span>Create a poll</span></div>
     <div class="help-row ov-help-row"><span class="help-kbds" id="help-overlay-kbd"></span><span>Open the overlay (friends, DMs, servers)</span></div>
-    <div class="help-row egg-tip-row"><span>There are a few shortcuts that aren't on this list.</span></div>
+    <div class="help-row egg-tip-row"><span>Some shortcuts aren't on this list.</span></div>
   </div>
-  <div class="help-foot">Frixion v3.0 — see what's new in Settings → Update Log.</div>
+  <div class="help-foot">See what's new in Settings > Update Log.</div>
 </div>
 
 <div id="page-body">
@@ -144,14 +144,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <button type="button" class="btn-guest-login" id="guest-login-btn">Play as Guest</button>
       <div class="auth-switch">Need an account? <a id="show-register">Register</a></div>
       <div class="auth-switch"><a id="show-forgot">Forgot password?</a></div>
-      <div class="auth-switch">Signed up with Google? <a id="show-forgot-google">Here's how to log in</a></div>
+      <div class="auth-switch">Signed up with Google? <a id="show-forgot-google">How to log in</a></div>
     </div>
 
     <!-- FORGOT PASSWORD: the Owner makes one-time passwords (Owner panel > the user > Password) -->
     <div id="forgot-view" class="hidden">
       <h1>Forgot your password?</h1>
-      <p class="sub">Ask the Owner for a one-time password, then type it in the password box. It logs you in once. After that you can set a new password in Settings, My Account.</p>
-      <p class="sub">Signed up with Continue with Google? Frixion doesn't have it any more, so this is how you get back in too.</p>
+      <p class="sub">Ask the Owner for a one-time password and enter it in the password box. It logs you in once. Then you can set a new password in Settings, My Account.</p>
+      <p class="sub">Signed up with Continue with Google? Frixion no longer has it, so use this to get back in.</p>
       <button class="btn-primary" id="forgot-back">Back to Log In</button>
     </div>
 
@@ -246,9 +246,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <span class="hn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10a5 5 0 0 1 5 5v1.5a3.5 3.5 0 0 1-6.2 2.2L14.5 14h-5l-1.3 1.7A3.5 3.5 0 0 1 2 13.5V12a5 5 0 0 1 5-5z"/><path d="M7 10v4M5 12h4"/><circle cx="16" cy="11" r=".6" fill="currentColor"/><circle cx="18" cy="13" r=".6" fill="currentColor"/></svg></span>
           <span>Games</span>
         </div>
-        <div class="home-nav-item" data-home-view="codes">
-          <span class="hn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l-4 3 4 3"/><path d="M16 9l4 3-4 3"/><path d="M13 6l-2 12"/></svg></span>
-          <span>Codes</span>
+        <div class="home-nav-item" data-home-view="pass">
+          <span class="hn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V6.5A1.5 1.5 0 0 1 4.500 5h15A1.500 1.500 0 0 1 21 6.500V9a3 3 0 0 0 0 6v2.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500V15a3 3 0 0 0 0-6z"/><path d="M12 9l1 2 2.200.3-1.600 1.500.4 2.200-2-1-2 1 .4-2.200-1.600-1.500 2.200-.3z"/></svg></span>
+          <span>Seasonal Pass</span>
+          <span class="hn-badge hidden" id="pass-ready-badge">0</span>
         </div>
         <div class="home-nav-item" data-home-view="shop">
           <span class="hn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg></span>
@@ -391,26 +392,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     </div>
 
     <div id="quests-view" class="hidden main-page-view">
-      <div class="mp-header"><span>Games</span></div>
       <div class="mp-body">
-        <p class="desc">Play games to earn Orbs, then spend them on Frixion Premium.</p>
         <div class="fg-mount"></div>
       </div>
     </div>
 
-    <div id="codes-view" class="hidden main-page-view">
-      <div class="mp-body codes-page">
-        <section class="codes-card">
-          <div class="codes-kicker">Frixion wallet</div>
-          <h2>Redeem a code</h2>
-          <p class="desc">Enter a code for Orbs or Frixion Premium.</p>
-          <div class="field"><label>Code</label><input type="text" id="redeem-code-input" placeholder="FRX-XXXX-XXXX" style="text-transform:uppercase;"></div>
-          <button class="btn-accent-inline" id="redeem-code-btn">Redeem code</button>
-          <div class="auth-error" id="redeem-code-error"></div>
-          <div class="egg-tip">Not every code comes from the Shop. Some are just remembered.</div>
-        </section>
-      </div>
-    </div>
+    <div id="pass-view" class="hidden main-page-view"></div>
 
     <div id="shop-view" class="hidden main-page-view">
       <div class="shop-topbar">
@@ -422,7 +409,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <button class="shop-tab" data-shop-tab="pings">Pings</button>
           <button class="shop-tab" data-shop-tab="favorites">Favorites</button>
           <button class="shop-tab" data-shop-tab="delivery">Delivery <span class="shop-tab-count hidden" data-fx-delivery-count></span></button>
-          <button class="shop-tab" data-shop-tab="holiday">Holiday Items and Events</button>
+          <button class="shop-tab" data-shop-tab="holiday" data-fx-event-name>Christmas Event</button>
           <div class="shop-browse-wrap">
             <button class="shop-tab" id="shop-browse-toggle">Browse <span class="caret">▾</span></button>
             <div class="shop-browse-menu hidden" id="shop-browse-menu">
@@ -449,7 +436,6 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <button type="button" class="shop-sec-btn on" id="shop-sec-classic" data-shop-section="classic" role="tab" aria-selected="true">Original Shop <span class="shop-sec-count" id="shop-sec-classic-cnt"></span></button>
           <button type="button" class="shop-sec-btn" id="shop-sec-rush" data-shop-section="rush" role="tab" aria-selected="false">Shop Rush <span class="shop-sec-count" id="shop-sec-rush-cnt"></span></button>
         </div>
-        <span class="shop-sec-desc" id="shop-sec-desc">Handcrafted &amp; pre-Rush items</span>
       </div>
       <div class="shop-body">
         <div class="shop-pane" id="shop-pane-featured"></div>
@@ -613,7 +599,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="gg-trade-modal">
   <div class="modal-box gg-trade-box">
     <div class="modal-header-row"><h2 id="gg-trade-title">Trade</h2><span class="x" data-close="gg-trade-modal">✕</span></div>
-    <p class="desc">Pick how many of each to give and to get. They can accept it or decline it; until they answer, what you give waits in the trade.</p>
+    <p class="desc">Pick how many of each to give and get. What you give is held in the trade until they accept or decline.</p>
     <div class="gg-trade-cols">
       <div><div class="gg-trade-h gg-trade-colh"><span>You give</span><span class="gg-trade-fills"><button type="button" class="gg-trade-fill" data-trade-fill="give:all">Add All</button><button type="button" class="gg-trade-fill" data-trade-fill="give:none">Remove All</button></span></div><div id="gg-trade-give"></div></div>
       <div><div class="gg-trade-h gg-trade-colh"><span>You get</span><span class="gg-trade-fills"><button type="button" class="gg-trade-fill" data-trade-fill="want:all">Add All</button><button type="button" class="gg-trade-fill" data-trade-fill="want:none">Remove All</button></span></div><div id="gg-trade-want"></div></div>
@@ -669,9 +655,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="server-choice-modal">
   <div class="modal-box">
     <div class="modal-header-row"><h2>Add a Server</h2><span class="x" data-close="server-choice-modal">✕</span></div>
-    <p class="desc">Your server is where you and your friends hang out. Make yours and start talking.</p>
+    <p class="desc">Create a server to talk with your friends.</p>
     <div class="big-choice-row">
-      <div class="big-choice" id="choice-create"><span class="em"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><div><div class="t">Create My Own</div><div class="d">Start a brand new server</div></div></div>
+      <div class="big-choice" id="choice-create"><span class="em"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><div><div class="t">Create My Own</div><div class="d">Start a new server</div></div></div>
       <div class="big-choice" id="choice-join"><span class="em"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 14.5l5-5"/><path d="M11 5.5l.8-.8a3.6 3.6 0 0 1 5.1 5.1l-.9.9"/><path d="M13 18.5l-.8.8a3.6 3.6 0 0 1-5.1-5.1l.9-.9"/></svg></span><div><div class="t">Join a Server</div><div class="d">Enter an invite code</div></div></div>
     </div>
   </div>
@@ -680,13 +666,13 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: create server ============ -->
 <div class="modal-overlay hidden" id="create-server-modal">
   <div class="modal-box">
-    <span class="back-link" data-back="server-choice-modal">← Back</span>
+    <span class="back-link" data-back="server-choice-modal">Back</span>
     <div class="modal-header-row"><h2>Customize your server</h2><span class="x" data-close="create-server-modal">✕</span></div>
-    <p class="desc">Give your new server a personality with a name. You can change this later.</p>
+    <p class="desc">Name your new server. You can change this later.</p>
     <div class="auth-error" id="create-server-error"></div>
     <div class="field"><label>Server Name</label><input type="text" id="new-server-name" maxlength="40" placeholder="My Awesome Server"></div>
     <div class="field"><label>Invite Code</label><input type="text" id="new-server-code" maxlength="6" placeholder="4 to 6 letters or numbers" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <p class="hint" style="margin-top:6px">Your invite link will be <b id="new-server-code-preview">frixionbeta.pages.dev/·····</b>. <b>You can't change this code later</b>, so choose carefully.</p></div>
+      <p class="hint" style="margin-top:6px">Your invite link will be <b id="new-server-code-preview">frixionbeta.pages.dev/·····</b>. <b>You can't change this code later.</b></p></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="create-server-modal">Cancel</button>
       <button class="btn-accent-inline" id="confirm-create-server">Create</button>
@@ -697,7 +683,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: join server ============ -->
 <div class="modal-overlay hidden" id="join-server-modal">
   <div class="modal-box">
-    <span class="back-link" data-back="server-choice-modal">← Back</span>
+    <span class="back-link" data-back="server-choice-modal">Back</span>
     <div class="modal-header-row"><h2>Join a Server</h2><span class="x" data-close="join-server-modal">✕</span></div>
     <p class="desc">Enter an invite code below to join an existing server.</p>
     <div class="auth-error" id="join-server-error"></div>
@@ -786,7 +772,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         </section>
         <section class="ss-pane hidden" id="ss-pane-webhooks">
           <h2 class="ss-h2">Webhooks</h2>
-          <p class="ss-sub">A webhook is a link other apps and sites can post to, and what they post shows up in a channel here. Keep its link secret: anyone who has it can post.</p>
+          <p class="ss-sub">A webhook is a link other apps and sites can use to post in a channel here. Keep its link secret: anyone who has it can post.</p>
           <div class="wh-new">
             <input type="text" id="wh-name" maxlength="80" placeholder="Name, like Builds" autocomplete="off">
             <select id="wh-channel" aria-label="Channel it posts in"></select>
@@ -851,7 +837,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             </div>
             <p class="ss-hint">Anyone with this link can join. Invite code: <strong id="server-invite-code"></strong></p>
           </div>
-          <p class="ss-hint">Invite codes are permanent. They are chosen when a server is created and can't be changed or reset.</p>
+          <p class="ss-hint">Invite codes are chosen when a server is created and can't be changed or reset.</p>
         </section>
         <section class="ss-pane hidden" id="ss-pane-bans">
           <div class="bans-head">
@@ -910,13 +896,13 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           </div>
           <div class="field">
             <label for="cs-topic">Channel Topic</label>
-            <textarea id="cs-topic" class="ss-textarea" maxlength="1024" rows="3" placeholder="Let everyone know how to use this channel!"></textarea>
+            <textarea id="cs-topic" class="ss-textarea" maxlength="1024" rows="3" placeholder="Tell members how to use this channel"></textarea>
           </div>
           <div class="ss-divider"></div>
           <div class="field">
             <label for="cs-slowmode">Slowmode <span class="cs-slow-val" id="cs-slowmode-val">Off</span></label>
             <input type="range" id="cs-slowmode" class="cs-range" min="0" max="13" step="1" value="0">
-            <p class="ss-hint">Members will be restricted to sending one message per this interval, unless they have Bypass Slowmode, Manage Channels, or Manage Messages.</p>
+            <p class="ss-hint">Members can send one message per interval, unless they have Bypass Slowmode, Manage Channels, or Manage Messages.</p>
           </div>
           <div class="ss-divider"></div>
           <div class="ss-footer-actions"><button type="button" class="ds-btn ds-btn-green" id="cs-save-overview">Save Changes</button></div>
@@ -926,7 +912,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="cs-private-row">
             <div>
               <div class="cs-private-title">Private Channel</div>
-              <p class="ss-hint">Only selected members and roles will be able to view this channel.</p>
+              <p class="ss-hint">Only selected members and roles can view this channel.</p>
             </div>
             <label class="toggle-switch"><input type="checkbox" id="cs-private-toggle"><span class="toggle-slider"></span></label>
           </div>
@@ -1092,7 +1078,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="orb-balance-row"><span class="orb-chip"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="gift-modal-orb-amt">0</span> Orbs</span></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="gift-modal">Cancel</button>
-      <button class="btn-accent-inline" id="confirm-gift-premium">Gift — 1400 Orbs</button>
+      <button class="btn-accent-inline" id="confirm-gift-premium">Gift: 1400 Orbs</button>
     </div>
   </div>
 </div>
@@ -1104,7 +1090,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <p class="desc" id="orb-gift-desc"></p>
     <div class="field"><label for="orb-gift-amount">How many Orbs</label><input type="number" id="orb-gift-amount" min="1" step="1" placeholder="1000"></div>
     <div class="field"><label for="orb-gift-note">Note (optional)</label><input type="text" id="orb-gift-note" maxlength="120" placeholder="What it's for"></div>
-    <p class="loan-fine">A gift can't be taken back. You'll both see it on your profiles, under Loans and Gifts.</p>
+    <p class="loan-fine">Gifts can't be taken back. They appear on both profiles, under Loans and Gifts.</p>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="orb-gift-modal">Cancel</button>
       <button class="btn-accent-inline" id="orb-gift-send">Send Orbs</button>
@@ -1119,7 +1105,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <p class="desc" id="gubby-gift-desc"></p>
     <div class="field"><label for="gubby-gift-amount">Amount (Gubbys)</label><input type="text" id="gubby-gift-amount" inputmode="decimal" placeholder="0.00000153" autocomplete="off"></div>
     <div class="field-hint" id="gubby-gift-usd" style="font-size:12px;color:var(--text-muted);margin:-4px 0 10px;"></div>
-    <p class="loan-fine">Sent straight from your Main Card to theirs.</p>
+    <p class="loan-fine">Sent from your Main Card to theirs.</p>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="gubby-gift-modal">Cancel</button>
       <button class="btn-accent-inline" id="gubby-gift-send">Send Gubbys</button>
@@ -1136,7 +1122,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="field"><label for="loan-time">Pay it back within</label>
       <select id="loan-time"><option value="1h">1 hour</option><option value="1d" selected>1 day</option><option value="3d">3 days</option><option value="7d">7 days</option><option value="14d">14 days</option><option value="30d">30 days</option></select></div>
     <div class="field"><label for="loan-note">Note (optional)</label><input type="text" id="loan-note" maxlength="120" placeholder="What it's for"></div>
-    <p class="loan-fine">If you don't pay it back in time, your credit score drops, and people can see that on your profile. Paying back on time raises it.</p>
+    <p class="loan-fine">If you don't pay it back in time, your credit score drops, which people can see on your profile. Paying back on time raises it.</p>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="loan-modal">Cancel</button>
       <button class="btn-accent-inline" id="loan-send">Send Request</button>
@@ -1147,7 +1133,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: code reveal ============ -->
 <div class="modal-overlay hidden" id="code-reveal-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Here's your code</h2><span class="x" data-close="code-reveal-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Your code</h2><span class="x" data-close="code-reveal-modal">✕</span></div>
     <p class="desc" id="code-reveal-desc"></p>
     <div class="code-display" id="code-reveal-text"></div>
     <div class="modal-actions">
@@ -1199,7 +1185,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <button type="button" class="btn-secondary slim hidden" id="banner-image-remove">Remove picture</button>
             </div>
             <input type="file" id="banner-image-file" class="hidden" accept="image/png,image/jpeg,image/webp,image/gif">
-            <div class="banner-image-note">It shows instead of your color or a Shop banner. Every upload costs 5,000 Orbs.</div>
+            <div class="banner-image-note">Replaces your color or Shop banner. Every upload costs 5,000 Orbs.</div>
           </div>
         </section>
         <section class="pe-group">
@@ -1267,7 +1253,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         </div>
         <div class="profile-wait pwt-side" aria-hidden="true"><i class="pwt-head"></i><div class="pw-grid"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
         <div class="pt-pane" id="pt-wishlist" role="tabpanel" aria-labelledby="pt-tab-wishlist">
-          <div class="pt-note hidden" id="profile-wish-note"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 11v6M12 7.4v.1" stroke="var(--bg-floating)" stroke-width="2.4" stroke-linecap="round"/></svg><span>Everyone who can open your profile sees this tab, and can buy you things from it</span></div>
+          <div class="pt-note hidden" id="profile-wish-note"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 11v6M12 7.4v.1" stroke="var(--bg-floating)" stroke-width="2.4" stroke-linecap="round"/></svg><span>Everyone who can open your profile can see this tab and buy you items from it</span></div>
           <div class="pt-head">
             <b id="profile-wish-count">0 Items</b>
             <span class="pt-btns">
@@ -1351,7 +1337,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane" id="pane-account">
         <h2>My Account</h2>
-        <div class="field"><label>Username</label><input type="text" id="set-username" maxlength="24" disabled title="Usernames can't be changed — set a Display Name from your profile instead.">
+        <div class="field"><label>Username</label><input type="text" id="set-username" maxlength="24" disabled title="Usernames can't be changed. Set a Display Name from your profile instead.">
         <div class="account-signin" id="account-signin"></div></div>
         <div class="field">
           <label>Avatar Color</label>
@@ -1370,14 +1356,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Show my Orbs on my profile</div>
-            <div class="setting-row-desc">Turn this off and nobody else sees how many Orbs you have on your profile. You still see yours.</div>
+            <div class="setting-row-desc">Turn this off to hide the Orbs on your profile from other people. You still see them.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="privacy-orbs-toggle" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Let people visit my garden</div>
-            <div class="setting-row-desc">Turn this off and nobody else can open your Grow a Garden or offer you a trade. You can still visit other gardens and offer trades yourself.</div>
+            <div class="setting-row-desc">Turn this off to stop others from opening your Grow a Garden or offering you a trade. You can still visit other gardens and offer trades.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="privacy-garden-toggle" checked><span class="toggle-slider"></span></label>
         </div>
@@ -1389,18 +1375,18 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane hidden" id="pane-activity">
         <h2>Activity Status</h2>
-        <p class="desc">Frixion shows your friends what you're doing, all on its own. It appears on your profile, in the Friends list and on the phone Home screen, and it goes away when you leave Frixion.</p>
+        <p class="desc">Frixion automatically shows your friends what you're doing. It appears on your profile, in the Friends list and on the phone Home screen until you leave Frixion.</p>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Share my activity</div>
-            <div class="setting-row-desc">Turn this off and nothing about what you're doing is shown to anyone.</div>
+            <div class="setting-row-desc">Turn this off to hide your activity from everyone.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="rpc-share-toggle" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row hidden" id="rpc-detect-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Show games and Spotify</div>
-            <div class="setting-row-desc">The Frixion app notices the game you are playing and the Spotify song you are listening to on this computer. Turn this off to stop sharing them.</div>
+            <div class="setting-row-desc">The Frixion app detects the game you're playing and the Spotify song you're listening to on this computer. Turn this off to stop sharing them.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="rpc-detect-toggle" checked><span class="toggle-slider"></span></label>
         </div>
@@ -1426,7 +1412,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           </div>
           <label class="toggle-switch"><input type="checkbox" id="autocorrect-toggle"><span class="toggle-slider"></span></label>
         </div>
-        <p class="desc" style="margin:6px 0 0;font-size:12px;">Checks common English words only — it won't touch usernames, mentions, or custom emoji shortcodes.</p>
+        <p class="desc" style="margin:6px 0 0;font-size:12px;">Checks common English words only. Usernames, mentions and custom emoji shortcodes aren't changed.</p>
 
         <div class="setting-row" style="margin-top:20px;">
           <div class="setting-row-text">
@@ -1446,7 +1432,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-row ov-setting" style="margin-top:20px;">
           <div class="setting-row-text">
             <div class="setting-row-title">Overlay shortcut</div>
-            <div class="setting-row-desc">Opens your friends, DMs and servers on top of anything, including Frixion games. In the Frixion computer app it also works over other programs and games, like Minecraft or Roblox (a shortcut without Ctrl or Alt only works there while a game is running, so the key still types everywhere else). Drag a window's top bar to move it and drag its edges to resize it. Click the shortcut, then press the new keys. Default is Shift + ` (the ~ key).</div>
+            <div class="setting-row-desc">Opens your friends, DMs and servers on top of anything, including Frixion games. In the Frixion computer app it also works over other programs and games, like Minecraft or Roblox (there, a shortcut without Ctrl or Alt only works while a game is running, so you can still type that key). Drag a window's top bar to move it and its edges to resize it. Click the shortcut, then press the new keys. Default is Shift + ` (the ~ key).</div>
           </div>
           <div class="ov-bind-ctl">
             <button type="button" class="ov-bind-btn" id="overlay-bind-btn" title="Change shortcut"></button>
@@ -1457,7 +1443,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
         <div class="field" style="margin-top:24px;">
           <label>Quick Text</label>
-          <p class="desc" style="margin:0 0 10px;font-size:12px;">Tapping one of these on the keyboard's Quick Text button sends it immediately — no need to type or press send.</p>
+          <p class="desc" style="margin:0 0 10px;font-size:12px;">Tapping one of these on the keyboard's Quick Text button sends it immediately.</p>
           <div id="quicktext-list"></div>
           <button class="btn-secondary slim" id="quicktext-add-btn" style="margin-top:8px;">+ Add quick text</button>
         </div>
@@ -1470,13 +1456,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane hidden" id="pane-quests">
         <h2>Games</h2>
-        <p class="desc">Play games to earn Orbs, then spend them on Frixion Premium.</p>
         <div class="fg-mount"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-quickopen">
         <h2>Quick Open</h2>
-        <p class="desc">Make keyboard shortcuts for things you open a lot. They work anywhere in Frixion, even while you're typing or in a game. Press one again to close what it opened (Settings, your staff panel, a game).</p>
+        <p class="desc">Create keyboard shortcuts for what you open often. They work anywhere in Frixion, including while you're typing or in a game. Press one again to close what it opened (Settings, your staff panel, a game).</p>
         <div class="qo-list" id="qo-list"></div>
         <div class="qo-add">
           <div class="qo-add-row">
@@ -1485,7 +1470,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           </div>
           <button type="button" class="btn-accent-inline" id="qo-add-btn">Add Shortcut</button>
         </div>
-        <p class="qo-note">Shortcuts need Ctrl or Alt (or F2 to F10) so they don't get in the way of typing. They're saved to your account, so they work on every computer.</p>
+        <p class="qo-note">Shortcuts need Ctrl or Alt (or F2 to F10) so they don't interfere with typing. They're saved to your account and work on every computer.</p>
       </div>
 
       <div class="settings-pane hidden" id="pane-music">
@@ -1496,7 +1481,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane hidden" id="pane-themes">
         <h2>Themes</h2>
-        <p class="desc">Themes are in the Shop now. Dark, Light, Sync with Computer, Ash and Onyx are free there for everyone.</p>
+        <p class="desc">Themes are in the Shop. Dark, Light, Sync with Computer, Ash and Onyx are free for everyone.</p>
       </div>
 
       <div class="settings-pane hidden" id="pane-appicon">
@@ -1510,7 +1495,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-row" id="a11y-ui-size-row">
           <div class="setting-row-text">
             <div class="setting-row-title">UI size</div>
-            <div class="setting-row-desc" id="a11y-ui-size-desc">How big everything is on this device. Auto makes it bigger in big windows.</div>
+            <div class="setting-row-desc" id="a11y-ui-size-desc">Size of everything on this device. Auto makes it bigger in big windows.</div>
           </div>
           <select id="a11y-ui-size" class="fld-input" aria-label="UI size"><option value="auto">Auto</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option><option value="130">130%</option><option value="140">140%</option><option value="150">150%</option><option value="160">160%</option><option value="170">170%</option><option value="180">180%</option><option value="190">190%</option><option value="200">200%</option></select>
         </div>
@@ -1521,7 +1506,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Reduce screen shake</div>
-            <div class="setting-row-desc">Stops the screen from shaking or tilting, like the music in the Shop does.</div>
+            <div class="setting-row-desc">Stops the screen from shaking or tilting, such as during Shop music.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="a11y-no-shake-toggle"><span class="toggle-slider"></span></label>
         </div>
@@ -1539,21 +1524,21 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Don't repeat easter eggs</div>
-            <div class="setting-row-desc">Once you've found an easter egg, triggering it again won't replay its pop-up or effects. New eggs you haven't found yet still work normally.</div>
+            <div class="setting-row-desc">Easter eggs you've already found won't replay their pop-up or effects. New ones still work normally.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="a11y-no-repeat-eggs-toggle" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row hidden" id="a11y-coowner-shop-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Let Co-Owners edit my shop items</div>
-            <div class="setting-row-desc">When off, Co-Owners can't edit or delete shop items you created. Owners can still edit Co-Owner and lower-rank items regardless.</div>
+            <div class="setting-row-desc">When off, Co-Owners can't edit or delete shop items you created. Owners can still edit Co-Owner and lower-rank items.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="a11y-coowner-shop-toggle" checked><span class="toggle-slider"></span></label>
         </div>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Liquid glass</div>
-            <div class="setting-row-desc">Menus, pop-ups, pickers and floating bars become frosted, see-through glass, like Apple's liquid glass.</div>
+            <div class="setting-row-desc">Makes menus, pop-ups, pickers and floating bars look like frosted, see-through glass.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="a11y-glass-toggle"><span class="toggle-slider"></span></label>
         </div>
@@ -1572,11 +1557,11 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
     <div class="settings-pane hidden" id="pane-notifications">
         <h2>Notifications</h2>
-        <p class="desc">Like Discord, Frixion tells you about direct messages, group messages and messages that mention you (or @everyone) while you aren't looking at it. Muted chats stay quiet.</p>
+        <p class="desc">Frixion notifies you about direct messages, group messages and messages that mention you (or @everyone) while you aren't looking at it. Muted chats don't notify you.</p>
         <div class="setting-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Do Not Disturb</div>
-            <div class="setting-row-desc">No Frixion notifications at all: no ping sound, no pop-ups, and nothing on your phone or computer. Everyone sees a red Do Not Disturb icon on your picture.</div>
+            <div class="setting-row-desc">Turns off all Frixion notifications: no ping sound, no pop-ups, and nothing on your phone or computer. Everyone sees a red Do Not Disturb icon on your picture.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="dnd-toggle"><span class="toggle-slider"></span></label>
         </div>
@@ -1594,7 +1579,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="setting-row hidden" id="notify-game-row">
           <div class="setting-row-text">
             <div class="setting-row-title">Show them over games</div>
-            <div class="setting-row-desc">While you play, a notification pops up in the corner of your game, the way Discord's overlay does. Press your overlay shortcut to answer it.</div>
+            <div class="setting-row-desc">While you play, notifications appear in the corner of your game. Press your overlay shortcut to answer.</div>
           </div>
           <label class="toggle-switch"><input type="checkbox" id="notify-game-toggle" checked><span class="toggle-slider"></span></label>
         </div>
@@ -1605,12 +1590,19 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane hidden" id="pane-applications">
         <h2>Applications</h2>
-        <p class="desc">Connect your Puter and GitHub accounts so SapphireAI can run smart models and Sapphire Code can read, edit, and build your projects.</p>
+        <p class="desc">Connect your Puter and GitHub accounts so SapphireAI can run AI models and Sapphire Code can read, edit, and build your projects.</p>
         <div id="applications-pane-body"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-app">
         <h2>Frixion App</h2>
+        <section class="codes-card">
+          <h3>Codes</h3>
+          <p class="desc">Enter a code for Orbs or Frixion Premium.</p>
+          <div class="codes-row"><input type="text" id="redeem-code-input" class="fld-input" placeholder="FRX-XXXX-XXXX" aria-label="Code" autocomplete="off" spellcheck="false"><button type="button" class="btn-accent-inline" id="redeem-code-btn">Redeem</button></div>
+          <div class="auth-error" id="redeem-code-error"></div>
+          <div class="egg-tip">Not every code comes from the Shop. Some are just remembered.</div>
+        </section>
         <div id="app-pane-body"></div>
         <div class="egg-credits" id="egg-credits">Frixion</div>
       </div>
@@ -1622,7 +1614,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane hidden" id="pane-batches">
         <h2>Batches</h2>
-        <p class="desc">Smaller updates between the big ones.</p>
+        <p class="desc">Small updates between major ones.</p>
         <div id="batches-list"></div>
       </div>
 
@@ -1640,13 +1632,13 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane hidden" id="pane-scheduled">
         <h2>Scheduled Messages</h2>
-        <p class="desc">Pending messages waiting to be sent automatically. Click Unschedule to cancel one.</p>
+        <p class="desc">Messages waiting to be sent. Click Unschedule to cancel one.</p>
         <div id="settings-scheduled-list"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-eggguide">
         <h2>Easter Eggs</h2>
-        <p class="desc">Only you can see this. It's every egg and exactly how to get it.</p>
+        <p class="desc">Every egg and how to get it. Only you can see this.</p>
         <div id="egg-guide"></div>
       </div>
 
@@ -1676,7 +1668,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
         <div class="ann-card">
           <div class="ann-card-title">Trigger Frixion Update UI</div>
-          <div class="ann-card-desc">Pops up the "A new version of Frixion is out" reload bar on everyone's screen right now.</div>
+          <div class="ann-card-desc">Shows the "A new version of Frixion is out" reload bar on everyone's screen immediately.</div>
           <div class="field"><label for="ann-update-text">Banner text (optional)</label><input type="text" id="ann-update-text" maxlength="120" placeholder="A new version of Frixion is out."></div>
           <div class="ann-actions">
             <button type="button" class="btn-primary slim" id="ann-trigger-update-btn">Trigger Update UI</button>
@@ -1782,8 +1774,8 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="admin-block shop-mgr-section" data-shop-section="decorations masks">
         <div class="ab-title" id="deco-creator-title">Create an Avatar Decoration</div>
         <div class="ab-row" style="margin-bottom:14px;">
-          <button type="button" class="btn-secondary slim deco-mode-btn on" data-deco-mode="draw">✏️ Draw</button>
-          <button type="button" class="btn-secondary slim deco-mode-btn" data-deco-mode="emoji">😀 Use an Emoji</button>
+          <button type="button" class="btn-secondary slim deco-mode-btn on" data-deco-mode="draw">Draw</button>
+          <button type="button" class="btn-secondary slim deco-mode-btn" data-deco-mode="emoji">Use an Emoji</button>
         </div>
         <div class="deco-editor" id="deco-mode-draw">
           <div class="deco-canvas-wrap">
@@ -1810,11 +1802,11 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             </div>
           </div>
         </div>
-        <small class="hint" id="deco-draw-hint">The dashed circle shows roughly where the avatar itself sits — draw around it (ears, hats, effects) rather than over it.</small>
+        <small class="hint" id="deco-draw-hint">The dashed circle shows roughly where the avatar sits. Draw around it (ears, hats, effects), not over it.</small>
         <div class="hidden" id="deco-mode-emoji"></div>
-        <label class="deco-mask-opt"><input type="checkbox" id="deco-mask-input"> <span><b>Full avatar mask</b> — covers the whole avatar and is sold in the shop's Avatar Masks section instead of Avatar Decorations</span></label>
+        <label class="deco-mask-opt"><input type="checkbox" id="deco-mask-input"> <span><b>Full avatar mask</b>: covers the whole avatar and is sold in the shop's Avatar Masks section instead of Avatar Decorations</span></label>
         <div class="field" style="margin-top:14px;"><label class="fld-label">Name</label><input type="text" id="deco-name-input" maxlength="24" placeholder="e.g. Wizard Hat" class="fld-input"></div>
-        <div class="field"><label class="fld-label">Description</label><textarea id="deco-desc-input" maxlength="5000" rows="2" placeholder="e.g. A pointy hat for the truly magical" class="fld-input shop-desc-field"></textarea></div>
+        <div class="field"><label class="fld-label">Description</label><textarea id="deco-desc-input" maxlength="5000" rows="2" placeholder="e.g. Pointy blue wizard hat" class="fld-input shop-desc-field"></textarea></div>
         <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="deco-price-input" min="0" placeholder="800" class="fld-input"></div>
         <div class="field"><label class="fld-label">Shop section</label><input type="text" id="deco-section-input" maxlength="30" list="deco-section-list" placeholder="e.g. Hats &amp; Crowns (empty: More)" class="fld-input"><datalist id="deco-section-list"></datalist></div>
         <button class="btn-accent-inline" id="deco-publish-btn">Publish to Shop</button>
@@ -1841,9 +1833,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="field"><label class="fld-label">Accent</label><input type="color" id="theme-accent-input" value="#b06bff" class="deco-color-input"></div>
               <div class="field"><label class="fld-label">Accent 2</label><input type="color" id="theme-accent2-input" value="#e3c9ff" class="deco-color-input"></div>
             </div>
-            <button type="button" class="btn-secondary slim" id="theme-randomize-btn">🎲 Randomize Colors</button>
+            <button type="button" class="btn-secondary slim" id="theme-randomize-btn">Randomize Colors</button>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="theme-name-input" maxlength="24" placeholder="e.g. Midnight Rose" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="theme-desc-input" maxlength="5000" rows="2" placeholder="e.g. Deep rose pink on a midnight sky" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="theme-desc-input" maxlength="5000" rows="2" placeholder="e.g. Deep pink and dark blue" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="theme-price-input" min="0" placeholder="300" class="fld-input"></div>
             <div class="field"><label class="fld-label">Shop section</label><input type="text" id="theme-section-input" maxlength="30" list="theme-section-list" placeholder="e.g. Neon (empty: More)" class="fld-input"><datalist id="theme-section-list"></datalist></div>
             <button class="btn-accent-inline" id="theme-publish-btn">Publish to Shop</button>
@@ -1896,7 +1888,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               </div>
             </div>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="effect-name-input" maxlength="24" placeholder="e.g. Golden Dust" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="effect-desc-input" maxlength="5000" rows="2" placeholder="e.g. Shimmering gold particles drift by" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="effect-desc-input" maxlength="5000" rows="2" placeholder="e.g. Drifting gold particles" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="effect-price-input" min="0" placeholder="750" class="fld-input"></div>
             <button class="btn-accent-inline" id="effect-publish-btn">Publish to Shop</button>
           </div>
@@ -1928,7 +1920,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div id="frame-gradient-fields" class="hidden">
               <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="frame-colors" data-colors="#ff2957,#ff9a3c,#5865f2"></div></div>
               <div class="field">
-                <label class="fld-label" for="frame-angle-input">Angle — <span id="frame-angle-label">135°</span></label>
+                <label class="fld-label" for="frame-angle-input">Angle: <span id="frame-angle-label">135°</span></label>
                 <input type="range" id="frame-angle-input" min="0" max="360" step="5" value="135" class="banner-range">
               </div>
               <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (flowing gradient)</div></div><label class="toggle-switch"><input type="checkbox" id="frame-animated-input"><span class="toggle-slider"></span></label></div>
@@ -1936,7 +1928,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             </div>
             <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Glowing (pulsing border)</div></div><label class="toggle-switch"><input type="checkbox" id="frame-glow-input"><span class="toggle-slider"></span></label></div>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="frame-name-input" maxlength="24" placeholder="e.g. Prism Frame" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="frame-desc-input" maxlength="5000" rows="2" placeholder="e.g. A glowing gradient ring around your profile" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="frame-desc-input" maxlength="5000" rows="2" placeholder="e.g. Glowing gradient ring" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="frame-price-input" min="0" placeholder="800" class="fld-input"></div>
             <button class="btn-accent-inline" id="frame-publish-btn">Publish to Shop</button>
           </div>
@@ -1948,10 +1940,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="music">
         <div class="ab-title">Add a Song</div>
-        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Upload an audio file, give it a name and a price, and add a banner if you like. You can also add up to 3 animations (videos). They play one after another the first time someone buys the song, and can be replayed from the Shop. Songs you add are not featured unless you tick the box.</div>
+        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Upload an audio file, give it a name and a price, and optionally add a banner. You can also add up to 3 animations (videos). They play one after another the first time someone buys the song, and can be replayed from the Shop. Songs you add are not featured unless you tick the box.</div>
         <div class="music-creator">
           <div class="field"><label class="fld-label">Name</label><input type="text" id="music-name-input" maxlength="40" placeholder="e.g. Midnight Drive" class="fld-input"></div>
-          <div class="field"><label class="fld-label">Description (optional)</label><textarea id="music-desc-input" maxlength="5000" rows="2" placeholder="Plays on a loop for as long as you are signed in." class="fld-input shop-desc-field"></textarea></div>
+          <div class="field"><label class="fld-label">Description (optional)</label><textarea id="music-desc-input" maxlength="5000" rows="2" placeholder="Plays on a loop while you are signed in." class="fld-input shop-desc-field"></textarea></div>
           <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="music-price-input" min="0" placeholder="250000" class="fld-input"></div>
           <div class="field"><label class="fld-label">Song (audio file, up to 100 MB)</label><input type="file" id="music-audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" class="music-file-input"></div>
           <div class="field"><label class="fld-label">Banner image (optional, shown behind the name on its Shop card)</label><input type="file" id="music-banner-input" accept="image/*" class="music-file-input"></div>
@@ -1997,12 +1989,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="bundles">
         <div class="ab-title">Bundles</div>
-        <div class="setting-desc bundle-mgr-desc">Click a bundle to change it. The built-in ones can be changed or hidden too, and reset to how they came.</div>
+        <div class="setting-desc bundle-mgr-desc">Click a bundle to change it. Built-in bundles can also be changed, hidden, or reset to default.</div>
         <div class="admin-emoji-list" id="admin-bundle-list"></div>
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="pings">
         <div class="ab-title">Create a Ping Sound</div>
-        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Upload an audio file for DMs, group chats and @mentions, give it a name and a price, and optionally add a card banner image just like Music.</div>
+        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Upload an audio file for DMs, group chats and @mentions, give it a name and a price, and optionally add a card banner image.</div>
         <div class="music-creator">
           <div class="field"><label class="fld-label">Name</label><input type="text" id="ping-name-input" maxlength="40" placeholder="e.g. Pure Vessel" class="fld-input"></div>
           <div class="field"><label class="fld-label">Description (optional)</label><textarea id="ping-desc-input" maxlength="5000" rows="2" placeholder="Plays when you receive a DM, group message or @mention." class="fld-input shop-desc-field"></textarea></div>
@@ -2027,7 +2019,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="bankcards">
         <div class="ab-title" id="bc-mgr-title">Create a Bank Card Brand</div>
-        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Fully edit built-in or custom card designs (solid color, gradient, or image + custom color), custom brand icon, hack difficulty, and taxes &amp; fees.</div>
+        <div class="setting-desc" style="margin-bottom:10px;color:var(--text-muted);font-size:13px">Owner and Co-Owners only. Edit built-in or custom card designs (solid color, gradient, or image + custom color), custom brand icon, hack difficulty, and taxes &amp; fees.</div>
         <div class="bc-mgr-editor">
           <div class="bc-mgr-preview-col">
             <label class="fld-label">Preview</label>
@@ -2052,7 +2044,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="ab-row" id="bc-mgr-color-row">
                 <div class="field"><label class="fld-label" for="bc-mgr-color1" id="bc-mgr-color1-lbl">Color 1</label><input type="color" id="bc-mgr-color1" value="#1e293b" class="deco-color-input"></div>
                 <div class="field" id="bc-mgr-color2-wrap"><label class="fld-label" for="bc-mgr-color2">Color 2</label><input type="color" id="bc-mgr-color2" value="#0f172a" class="deco-color-input"></div>
-                <div class="field" id="bc-mgr-angle-wrap" style="flex:1;"><label class="fld-label" for="bc-mgr-angle">Angle — <span id="bc-mgr-angle-lbl">135°</span></label><input type="range" id="bc-mgr-angle" min="0" max="360" step="5" value="135" class="banner-range"></div>
+                <div class="field" id="bc-mgr-angle-wrap" style="flex:1;"><label class="fld-label" for="bc-mgr-angle">Angle: <span id="bc-mgr-angle-lbl">135°</span></label><input type="range" id="bc-mgr-angle" min="0" max="360" step="5" value="135" class="banner-range"></div>
               </div>
               <div class="field hidden" id="bc-mgr-image-row">
                 <label class="fld-label" for="bc-mgr-image-file">Upload Card Background Image</label>
@@ -2120,13 +2112,13 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <div class="theme-editor-tools">
             <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="banner-colors" data-colors="#ff0033,#7a0019,#1a0006"></div></div>
             <div class="field">
-              <label class="fld-label" for="banner-angle-input">Angle — <span id="banner-angle-label">135°</span></label>
+              <label class="fld-label" for="banner-angle-input">Angle: <span id="banner-angle-label">135°</span></label>
               <input type="range" id="banner-angle-input" min="0" max="360" step="5" value="135" class="banner-range">
             </div>
             <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated (flowing gradient)</div></div><label class="toggle-switch"><input type="checkbox" id="banner-animated-input"><span class="toggle-slider"></span></label></div>
             <button type="button" class="btn-secondary slim" id="banner-randomize-btn">Randomize Colors</button>
             <div class="field"><label class="fld-label">Name</label><input type="text" id="banner-name-input" maxlength="24" placeholder="e.g. Crimson Dusk" class="fld-input"></div>
-            <div class="field"><label class="fld-label">Description</label><textarea id="banner-desc-input" maxlength="5000" rows="2" placeholder="e.g. A deep red fade into midnight" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label">Description</label><textarea id="banner-desc-input" maxlength="5000" rows="2" placeholder="e.g. Dark red to black" class="fld-input shop-desc-field"></textarea></div>
             <div class="field"><label class="fld-label">Price (Orbs)</label><input type="number" id="banner-price-input" min="0" placeholder="400" class="fld-input"></div>
             <button class="btn-accent-inline" id="banner-publish-btn">Publish to Shop</button>
           </div>
@@ -2162,7 +2154,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <input class="fld-input" id="admin-filter-word" placeholder="Add a word to filter" maxlength="30">
           <button class="btn-accent-inline slim" id="admin-filter-add">Add</button>
         </div>
-        <small class="hint">Catches leetspeak, repeated letters, and spaced-out bypasses of these words — matched as whole words, so it won't touch normal words that merely contain one as a substring. Tagged words show as [CENSORED]. Owners and Co-Owners are never filtered.</small>
+        <small class="hint">Catches leetspeak, repeated letters, and spaced-out bypasses of these words. Only whole words match, so normal words that contain one aren't affected. Tagged words show as [CENSORED]. Owners and Co-Owners are never filtered.</small>
       </div>
       <div class="admin-block">
         <div class="ab-title">Filtered Words</div>
@@ -2187,7 +2179,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <small class="hint">0 = unlimited. Each account can redeem a code once.</small>
         </div>
         <div class="ab-row" style="margin-top:8px;">
-          <input class="fld-input" id="gen-code-custom" placeholder="Custom code (optional — leave blank to random-generate)" style="text-transform:uppercase;" maxlength="24">
+          <input class="fld-input" id="gen-code-custom" placeholder="Custom code (optional, leave blank for a random one)" style="text-transform:uppercase;" maxlength="24">
           <button class="btn-accent-inline slim" id="gen-code-btn">Generate</button>
         </div>
       </div>
@@ -2200,7 +2192,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="admin-pane hidden" id="admin-pane-conversations">
       <div class="admin-block">
         <div class="ab-title">Auto-Delete (messages older than 7 days)</div>
-        <small class="hint">Runs client-side the next time someone opens that conversation — there's no server schedule behind this.</small>
+        <small class="hint">Runs client-side the next time someone opens that conversation, not on a server schedule.</small>
       </div>
       <div id="admin-conversations-list" class="admin-user-list" style="max-height:420px;"></div>
     </div>
@@ -2211,7 +2203,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <button type="button" class="shop-mgr-tab" data-quest-section="cc">CC</button>
       </div>
       <div class="quest-section" data-quest-section="gag">
-        <small class="hint shop-mgr-hint">Grow a Garden: create custom seeds, sprinklers and pets. Everything you publish shows up in the game's shop for every player.</small>
+        <small class="hint shop-mgr-hint">Grow a Garden: create custom seeds, sprinklers and pets. Everything you publish appears in the game's shop for every player.</small>
         <div class="shop-mgr-tabs">
           <button type="button" class="shop-mgr-tab on" data-gag-section="seeds">Seeds</button>
           <button type="button" class="shop-mgr-tab" data-gag-section="sprinklers">Sprinklers</button>
@@ -2280,7 +2272,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="gag-section hidden" data-gag-section="weather">
           <div class="admin-block">
             <div class="ab-title">Start a Weather Event</div>
-            <small class="hint">The garden has weather on its own every few minutes. Start one here and it's on for everyone's garden right away, on top of that. While it's on, growing crops can pick up its mutation.</small>
+            <small class="hint">The garden has its own weather every few minutes. Weather you start here is added to everyone's garden immediately. While it's on, growing crops can get its mutation.</small>
             <div class="gag-form">
               <div class="field"><label class="fld-label">Weather</label><select class="fld-input" id="gag-wx-type"></select></div>
               <div class="field"><label class="fld-label">Minutes</label><input class="fld-input" id="gag-wx-mins" type="number" min="1" max="60" value="5"></div>
@@ -2309,7 +2301,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       </div>
 
       <div class="quest-section hidden" data-quest-section="cc">
-        <small class="hint shop-mgr-hint">Cookie Clicker: create upgrades and items. Everything you publish shows up in the game's shop for every player, right away.</small>
+        <small class="hint shop-mgr-hint">Cookie Clicker: create upgrades and items. Everything you publish appears in the game's shop for every player immediately.</small>
         <div class="shop-mgr-tabs">
           <button type="button" class="shop-mgr-tab on" data-cc-section="upgrades">Upgrades</button>
           <button type="button" class="shop-mgr-tab" data-cc-section="items">Items</button>
@@ -2344,7 +2336,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
               <div class="field"><label class="fld-label">Cookies per second (each)</label><input class="fld-input" id="cc-it-cps" type="number" min="0" step="any" placeholder="120"></div>
               <div class="field"><label class="fld-label">Price rise per one owned (%)</label><input class="fld-input" id="cc-it-growth" type="number" min="1" max="100" step="any" placeholder="15"></div>
             </div>
-            <small class="hint">Items sit in the shop under the buildings and can be bought again and again. Like buildings, owning 10, 25, 50, 100, 150 and 200 doubles their output. 15% is what the built-in buildings use.</small>
+            <small class="hint">Items appear in the shop under the buildings and can be bought repeatedly. Like buildings, owning 10, 25, 50, 100, 150 and 200 doubles their output. Built-in buildings use 15%.</small>
             <button class="btn-accent-inline" id="cc-it-publish">Publish Item</button>
           </div>
           <div class="admin-block"><div class="ab-title">Items</div><div class="gag-list" id="cc-list-items"></div></div>
@@ -2365,7 +2357,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div class="admin-pane hidden" id="admin-pane-ranks">
       <div class="admin-block">
         <div class="ab-title">Make a rank</div>
-        <div class="ab-note" style="opacity:.7;font-size:12px;margin-bottom:8px">A rank is a tag next to someone's name, like Tester. It doesn't give any powers. Give it to people from their page in System Hub.</div>
+        <div class="ab-note" style="opacity:.7;font-size:12px;margin-bottom:8px">A rank is a tag next to someone's name, like Tester. It doesn't give any permissions. Give it to people from their page in System Hub.</div>
         <div class="ab-row rank-maker">
           <input id="rank-name" class="fld-input" maxlength="20" placeholder="Name, like Tester">
           <input type="color" id="rank-c1" value="#5865f2" class="deco-color-input" aria-label="Rank color">
@@ -2410,7 +2402,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     </div>
     <div class="admin-pane hidden" id="admin-pane-infai">
       <div class="purgeperm-pane">
-        <p class="purgeperm-note">Anyone switched on below gets unlimited daily SapphireAI tokens instead of the daily cap (including yourself whenever you want). Only you can change this.</p>
+        <p class="purgeperm-note">Anyone switched on below gets unlimited daily SapphireAI tokens instead of the daily cap. You can switch yourself on too. Only you can change this.</p>
         <div class="purgeperm-add">
           <input class="fld-input" id="infai-search" placeholder="Search people..." autocomplete="off" maxlength="60">
         </div>
@@ -2419,7 +2411,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     </div>
     <div class="admin-pane hidden" id="admin-pane-move">
       <div class="purgeperm-pane">
-        <p class="purgeperm-note">Copies all of Frixion's data from Firebase into Supabase, for the switch. Each document copied uses one of Firebase's daily reads, so count first. It remembers on this device where it got to: if it stops (you close this, or the daily reads run out), press Carry On to pick up from there.</p>
+        <p class="purgeperm-note">Copies all of Frixion's data from Firebase into Supabase, for the switch. Each document copied uses one of Firebase's daily reads, so count first. Progress is saved on this device: if it stops (you close this, or the daily reads run out), press Carry On to continue.</p>
         <div class="purgeperm-add" style="flex-wrap:wrap">
           <button class="btn-secondary slim" id="move-count">Count</button>
           <button class="btn-accent-inline slim" id="move-copy">Copy</button>
@@ -2526,7 +2518,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="buffs-modal" role="dialog" aria-modal="true" aria-labelledby="buffs-modal-title">
   <div class="modal-box buffs-modal-box">
     <div class="modal-header-row">
-      <div><h2 id="buffs-modal-title">Buffs</h2><p class="desc">Buy things off other people's wishlists to get the Blessing of Giving. When people buy things off yours, you get Respected Status.</p></div>
+      <div><h2 id="buffs-modal-title">Buffs</h2><p class="desc">Buy items from other people's wishlists to get the Blessing of Giving. When people buy items from yours, you get Respected Status.</p></div>
       <span class="x" data-close="buffs-modal" aria-label="Close">✕</span>
     </div>
     <div id="buffs-body"></div>
@@ -2758,14 +2750,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <button type="button" class="sai-perm-opt active" data-perm="auto" role="menuitem">
           <div class="sai-perm-txt">
             <div class="sai-perm-title">Auto</div>
-            <div class="sai-perm-sub">Uses common sense to decide when to ask</div>
+            <div class="sai-perm-sub">Asks only when needed</div>
           </div>
           <span class="sai-perm-check">✓</span>
         </button>
         <button type="button" class="sai-perm-opt" data-perm="turbo" role="menuitem">
           <div class="sai-perm-txt">
             <div class="sai-perm-title">Turbo</div>
-            <div class="sai-perm-sub">Does everything right away without asking</div>
+            <div class="sai-perm-sub">Does everything without asking</div>
           </div>
           <span class="sai-perm-check"></span>
         </button>
@@ -2847,15 +2839,16 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
-<script defer src="script.js?v=239"></script>
-<script defer src="bank.js?v=12"></script>
-<script defer src="hacker.js?v=12"></script>
-<script defer src="jailshop.js?v=1"></script>
-<script defer src="cardsec.js?v=2"></script>
-<script defer src="shop-plus.js?v=2"></script>
-<script defer src="shop-holiday.js?v=2"></script>
-<script defer src="terminal.js?v=3"></script>
-<script defer src="casino.js?v=6"></script>
-<script defer src="sapphire-ai.js?v=12"></script>
+<script defer src="script.js?v=240"></script>
+<script defer src="bank.js?v=13"></script>
+<script defer src="hacker.js?v=13"></script>
+<script defer src="jailshop.js?v=2"></script>
+<script defer src="cardsec.js?v=3"></script>
+<script defer src="season-pass.js?v=1"></script>
+<script defer src="shop-plus.js?v=3"></script>
+<script defer src="shop-holiday.js?v=3"></script>
+<script defer src="terminal.js?v=4"></script>
+<script defer src="casino.js?v=7"></script>
+<script defer src="sapphire-ai.js?v=13"></script>
 </body>
 </html>

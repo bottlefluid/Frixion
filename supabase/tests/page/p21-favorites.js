@@ -71,7 +71,7 @@ hideModals();
   const now = Date.now();
   said.length = 0;
   await patch('users/Air', { shopGiftIn: { at: now, from: 'Nova', cat: 'themes', id: a.id, more: [{ at: now - 60000, from: 'Sumi', cat: 'themes', id: b.id }] } });
-  check('gifts that came while you were away are all named', !!(await heard(new RegExp(`2 things off your wishlist: ${a.name} from Nova, ${b.name} from Sumi`))), said);
+  check('gifts that came while you were away are all named', !!(await heard(new RegExp(`2 items from your wishlist: ${a.name} from Nova, ${b.name} from Sumi`))), said);
 }
 
 // ---------- buffs ----------

@@ -90,7 +90,7 @@ async function seedFor(f) {
 async function checkBet(bet) {
   const F = await fairLib(), f = bet.fair, seed = await seedFor(f);
   if (!seed) return { ok: null, text: 'Its server seed is still in use. Change seeds, then check it.' };
-  if (await F.sha256Hex(seed) !== f.hash) return { ok: false, text: 'The server seed doesn\'t have the fingerprint you were shown.' };
+  if (await F.sha256Hex(seed) !== f.hash) return { ok: false, text: 'The server seed doesn\'t match the fingerprint you were shown.' };
   const r = await F.fairStream(seed, f.c, f.n), x = bet.res, b = bet.body || {}, same = (a, c) => JSON.stringify(a) === JSON.stringify(c);
   const sorted = a => (a || []).slice().sort((p, q) => p - q);
   let want, got;
@@ -132,26 +132,26 @@ async function checkBet(bet) {
 
 // ---------- the games ----------
 const GAMES = [
-  { id: 'crash', name: 'Crash', group: 'Climb', blurb: 'The number climbs. Cash out before it crashes.' },
-  { id: 'mines', name: 'Mines', group: 'Climb', blurb: 'Find gems, skip the mines, stop when you like.' },
+  { id: 'crash', name: 'Crash', group: 'Climb', blurb: 'Cash out before the multiplier crashes.' },
+  { id: 'mines', name: 'Mines', group: 'Climb', blurb: 'Find gems and avoid mines. Cash out anytime.' },
   { id: 'towers', name: 'Towers', group: 'Climb', blurb: 'Pick a safe tile on each floor to go up.' },
   { id: 'cross', name: 'Crossing', group: 'Climb', blurb: 'Cross one lane at a time. Each lane pays more.' },
-  { id: 'hilo', name: 'Hi-Lo', group: 'Cards', blurb: 'Higher or lower than this card?' },
+  { id: 'hilo', name: 'Hi-Lo', group: 'Cards', blurb: 'Guess if the next card is higher or lower.' },
   { id: 'blackjack', name: 'Blackjack', group: 'Cards', blurb: 'Get closer to 21 than the dealer.' },
-  { id: 'roulette', name: 'Roulette', group: 'Cards', blurb: 'One zero, 37 pockets, bet on anything.' },
+  { id: 'roulette', name: 'Roulette', group: 'Cards', blurb: 'Single-zero wheel with 37 pockets.' },
   { id: 'dice', name: 'Dice', group: 'Quick', blurb: 'Roll over or under your line.' },
-  { id: 'limbo', name: 'Limbo', group: 'Quick', blurb: 'Pick a target. Hit it or go over.' },
+  { id: 'limbo', name: 'Limbo', group: 'Quick', blurb: 'Pick a target. Reach it or go over to win.' },
   { id: 'coinflip', name: 'Coinflip', group: 'Quick', blurb: 'Heads or tails against the house.' },
   { id: 'rps', name: 'Rock Paper Scissors', group: 'Quick', blurb: 'Beat the house. A tie gives your bet back.' },
-  { id: 'upgrader', name: 'Upgrader', group: 'Quick', blurb: 'Aim high. The higher, the smaller the chance.' },
+  { id: 'upgrader', name: 'Upgrader', group: 'Quick', blurb: 'Higher targets have a smaller chance.' },
   { id: 'plinko', name: 'Plinko', group: 'Luck', blurb: 'Drop a ball through the pegs.' },
-  { id: 'slots', name: 'Slots', group: 'Luck', blurb: 'Three reels. Line up three of a kind.' },
+  { id: 'slots', name: 'Slots', group: 'Luck', blurb: 'Line up three of a kind.' },
   { id: 'keno', name: 'Keno', group: 'Luck', blurb: 'Pick up to 10 numbers. 10 get drawn.' },
   { id: 'cases', name: 'Cases', group: 'Luck', blurb: 'Open a case of Orbs.' },
-  { id: 'mega', name: 'Mega Ticket', group: 'Luck', blurb: 'One ticket, drawn a day later. 1 in 100 wins big.' },
+  { id: 'mega', name: 'Mega Ticket', group: 'Luck', blurb: 'Drawn 24 hours after you buy it. 1 in 100 wins.' },
 ];
 const GAME_BY_ID = Object.fromEntries(GAMES.map(g => [g.id, g]));
-const GROUPS = [['Climb', 'Cash out before it goes wrong'], ['Cards', 'Table games'], ['Quick', 'One click, one result'], ['Luck', 'Pure luck']];
+const GROUPS = [['Climb', 'Cash out before you lose'], ['Cards', 'Table games'], ['Quick', 'Instant results'], ['Luck', 'Pure luck']];
 const ICONS = {
   crash: '<path d="M4 20 C9 19 13 15 16 6" /><path d="M13 6h3v3" /><path d="M4 20h16" />',
   mines: '<circle cx="12" cy="13" r="6"/><path d="M12 7V4M16.5 8.5l2-2M18 13h3"/><circle cx="10" cy="11" r="1.3" fill="currentColor"/>',
@@ -187,10 +187,10 @@ function shell() {
       <button type="button" class="cz-link" id="cz-ref-btn">Referrals</button>
     </div>
     <div class="cz-how hidden" id="cz-how-box">
-      <p>Every result is picked by Frixion's server from seeds you can check afterwards (Provably Fair), the same way for everyone. Nobody can change the odds, not even staff.</p>
-      <p>The house has a small edge: most games pay back 97% of what's bet over time, a 3% house edge (Roulette 97.3%, Blackjack about 99% if you play well). Over a lot of games you'll lose a bit more than you win, so only bet what you're fine losing.</p>
-      <p>Bets start at 10 Orbs and go as high as the Orbs you have, wins are as big as they come, and you can play 200 games a day. Casino wins don't count toward the 20,000 Orbs a day from other games. High rollers get noticed.</p>
-      <p class="cz-egg">There are a few easter eggs in here too.</p>
+      <p>Frixion's server picks every result from seeds you can check afterwards (Provably Fair). The odds are the same for everyone and can't be changed, even by staff.</p>
+      <p>Most games pay back 97% of what's bet over time, a 3% house edge (Roulette 97.3%, Blackjack about 99% if you play well). Over many games you'll lose slightly more than you win, so only bet what you can afford to lose.</p>
+      <p>Bets start at 10 Orbs and can go up to all the Orbs you have. Wins have no limit. You can play 200 games a day. Casino wins don't count toward the 20,000 Orbs a day from other games. High rollers get noticed.</p>
+      <p class="cz-egg">The Casino has a few easter eggs.</p>
     </div>
     <div class="cz-panel hidden" id="cz-fair-box"></div>
     <div class="cz-panel hidden" id="cz-ref-box"></div>
@@ -223,7 +223,7 @@ async function renderFair(old) {
     return `${e(g ? g.name : bt.game)} <span class="cz-fair-n">#${bt.fair.n}</span>${res ? ` <span class="cz-fair-res">${e(res)}</span>` : ''}`;
   };
   box.innerHTML = `<div class="cz-panel-head"><b>Provably Fair</b><button type="button" class="cz-link" id="cz-fair-close">Close</button></div>
-    <p class="cz-panel-text">Every result comes from three things: a server seed (kept hidden, but you see its fingerprint before you bet), your client seed, and the bet's number on that seed (its nonce). Change seeds and the server shows you the old server seed, so you can work out any bet made with it again and see that it matches. Checking is free, and sometimes worth it.</p>
+    <p class="cz-panel-text">Every result comes from a server seed (hidden, but you see its fingerprint before you bet), your client seed, and the bet's number on that seed (its nonce). Change seeds to see the old server seed, then use it to check any bet made with it. Checking is free.</p>
     ${info ? `<div class="cz-fair-grid">
       <div><span class="cz-fair-lbl">Server seed fingerprint</span><code class="cz-fair-code">${e(info.hash)}</code></div>
       <div><span class="cz-fair-lbl">Your client seed</span><code class="cz-fair-code">${e(info.c)}</code></div>
@@ -271,9 +271,9 @@ async function renderRef() {
       ? `<div class="cz-ref-code">Your code <code class="cz-fair-code">${e(r.code)}</code> <input type="text" readonly value="${e(link)}" class="cz-ref-link" id="cz-ref-link"><button type="button" class="cz-btn" id="cz-ref-copy">Copy link</button></div>
          <p class="cz-panel-text">${r.friends} friend${r.friends === 1 ? '' : 's'} joined with it, and it's earned you ${fmt(r.earned)} Orbs.</p>`
       : `<div class="cz-fair-change"><input type="text" id="cz-ref-new" maxlength="16" placeholder="Make your code (3 to 16 letters and digits)" autocomplete="off"><button type="button" class="cz-btn" id="cz-ref-make">Make code</button></div>`}
-    ${r && r.canJoin ? `<div class="cz-fair-change"><input type="text" id="cz-ref-join" maxlength="16" placeholder="Joined because of a friend? Their code" autocomplete="off"><button type="button" class="cz-btn" id="cz-ref-join-btn">Use code</button></div>` : ''}
+    ${r && r.canJoin ? `<div class="cz-fair-change"><input type="text" id="cz-ref-join" maxlength="16" placeholder="A friend's code" autocomplete="off"><button type="button" class="cz-btn" id="cz-ref-join-btn">Use code</button></div>` : ''}
     ${r && r.referredBy ? `<p class="cz-panel-text">You joined with ${e(r.referredBy)}'s code.</p>` : ''}
-    <p class="cz-panel-text cz-fine">New accounts can use a code on their first day, before their first Casino game. Accounts on the same device or network as the code's owner can't, so no farming with alts. Nothing is paid from infinite Orbs.</p>`;
+    <p class="cz-panel-text cz-fine">New accounts can use a code on their first day, before their first Casino game. Accounts on the same device or network as the code's owner can't use it. Bets made with infinite Orbs don't pay referrals.</p>`;
   el('cz-ref-close').onclick = () => toggleRef();
   if (el('cz-ref-copy')) el('cz-ref-copy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied.'); } catch (x) { el('cz-ref-link').select(); } };
   if (el('cz-ref-make')) el('cz-ref-make').onclick = async () => {
@@ -289,7 +289,7 @@ function showTop() {
   if (!el('cz-bal')) return;
   el('cz-bal').textContent = infinite() ? 'Inf' : fmt(balance());
   const n = gamesLeft();
-  el('cz-left').textContent = n > 0 ? `${n} game${n === 1 ? '' : 's'} left today` : 'No games left today. More after midnight UTC.';
+  el('cz-left').textContent = n > 0 ? `${n} game${n === 1 ? '' : 's'} left today` : 'No games left today. Resets at midnight UTC.';
   showOpenNote();
 }
 // a game left going (another tab, or a reload): a way back to it
@@ -298,7 +298,7 @@ function showOpenNote() {
   if (!box) return;
   const o = casinoRec().open, g = o && GAME_BY_ID[o.g];
   if (!g || view === o.g || (o.g === 'crash')) { box.innerHTML = ''; return; }
-  box.innerHTML = `<div class="cz-note">You have a ${e(g.name)} game going (${fmt(o.b)} Orbs bet). <button type="button" class="cz-link" id="cz-open-go">Go back to it</button></div>`;
+  box.innerHTML = `<div class="cz-note">You have an open ${e(g.name)} game (${fmt(o.b)} Orbs bet). <button type="button" class="cz-link" id="cz-open-go">Resume</button></div>`;
   el('cz-open-go').onclick = () => openGame(o.g);
 }
 function lobby() {
@@ -336,7 +336,7 @@ let busyNow = false;
 function betHTML(id, label) {
   const last = Math.min(BET_MAX, Math.max(BET_MIN, Number(store.get('bet_' + id, 100)) || 100));
   return `<label class="cz-lbl" for="cz-bet">${label || 'Bet'}</label><div class="cz-bet"><input type="number" id="cz-bet" min="${BET_MIN}" max="${BET_MAX}" step="1" value="${last}" inputmode="numeric">
-    <button type="button" data-cz-bet="half" title="Half">1/2</button><button type="button" data-cz-bet="double" title="Double">2x</button><button type="button" data-cz-bet="max" title="As much as you can">Max</button></div>`;
+    <button type="button" data-cz-bet="half" title="Half">1/2</button><button type="button" data-cz-bet="double" title="Double">2x</button><button type="button" data-cz-bet="max" title="Maximum bet">Max</button></div>`;
 }
 function wireBet(id, onChange) {
   const box = el('cz-bet');
@@ -357,7 +357,7 @@ function readBet(id, need) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return null;
   const box = el('cz-bet'), v = Number(box && box.value);
   if (!Number.isInteger(v) || v < BET_MIN || v > BET_MAX) { toast('Bets start at 10 Orbs.', 'error'); return null; }
-  if (gamesLeft() <= 0) { toast('That\'s all 200 casino games for today. More after midnight UTC.', 'error'); return null; }
+  if (gamesLeft() <= 0) { toast('You\'ve played all 200 casino games for today. Resets at midnight UTC.', 'error'); return null; }
   store.set('bet_' + id, v);
   return v;
 }
@@ -873,7 +873,7 @@ function cases() {
   el('cz-go').onclick = async () => {
     if (busyNow) return;
     if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return;
-    if (gamesLeft() <= 0) { toast('That\'s all 200 casino games for today. More after midnight UTC.', 'error'); return; }
+    if (gamesLeft() <= 0) { toast('You\'ve played all 200 casino games for today. Resets at midnight UTC.', 'error'); return; }
     const mine = live;
     setBusy(true, ['cz-go']); clearResult();
     try {
@@ -931,7 +931,7 @@ function roulette() {
   frame('roulette', `<label class="cz-lbl">Chip</label><div class="cz-chips" id="cz-chips">${CHIPS.map(v => `<button type="button" class="cz-chipbtn ${v === chip ? 'on' : ''}" data-chipv="${v}">${chipLabel(v)}</button>`).join('')}</div>
     <div class="cz-stats"><span>On the table<b id="cz-rt-total">0</b></span></div>
     <div class="cz-row2"><button type="button" class="cz-btn2" id="cz-rt-undo">Undo</button><button type="button" class="cz-btn2" id="cz-rt-clear">Clear</button></div>
-    <div class="cz-row2"><button type="button" class="cz-btn2" id="cz-rt-again">Same again</button><button type="button" class="cz-btn2" id="cz-rt-x2">Double</button></div>
+    <div class="cz-row2"><button type="button" class="cz-btn2" id="cz-rt-again">Repeat bet</button><button type="button" class="cz-btn2" id="cz-rt-x2">Double</button></div>
     <button type="button" class="cz-go" id="cz-go">Spin</button>
     <div class="cz-hint">Click a spot to put a chip on it. Right-click (or hold) takes one off.</div>`,
   `<div class="cz-rt"><div class="cz-wheel-wrap"><svg viewBox="0 0 320 320" class="cz-wheel"><g id="cz-wh">${wheel}</g><g id="cz-ball-orbit"><circle id="cz-ball" class="cz-ball2" cx="${C0}" cy="${C0 - R + 4}" r="7"/></g></svg>
@@ -995,9 +995,9 @@ function roulette() {
     if (spinning) return;
     if (typeof bankGuardAction === 'function' && !bankGuardAction('gamble in the Casino')) return;
     const sum = total();
-    if (!sum) { toast('Put some chips on the table first.'); return; }
+    if (!sum) { toast('Place chips on the table first.'); return; }
     if (sum < BET_MIN) { toast('Put at least 10 Orbs on the table.'); return; }
-    if (gamesLeft() <= 0) { toast('That\'s all 200 casino games for today. More after midnight UTC.', 'error'); return; }
+    if (gamesLeft() <= 0) { toast('You\'ve played all 200 casino games for today. Resets at midnight UTC.', 'error'); return; }
     const mine = live, list = Object.entries(bets).map(([k, a]) => (k.startsWith('n:') ? { t: 'n', n: Number(k.slice(2)), a } : { t: k, a }));
     spinning = true; busyNow = true; setBusy(true, ['cz-go']); clearResult();
     el('cz-wh-num').textContent = ''; el('cz-wh-num').className = 'cz-wh-num';
@@ -1087,7 +1087,7 @@ function playing(on) {
 }
 function wireGiveUp(game, after) {
   el('cz-giveup').onclick = () => confirmAction({
-    title: 'Give up this game?', body: 'Your bet stays lost.', confirmLabel: 'Give Up',
+    title: 'Give up this game?', body: 'You lose your bet.', confirmLabel: 'Give Up',
     onConfirm: async () => { try { await call(game, 'forfeit'); save(game, null); after(); } catch (x) {} },
   });
 }
@@ -1471,7 +1471,7 @@ function crash() {
   frame('crash', `${betHTML('crash')}
     <label class="cz-lbl" for="cz-cr-auto">Auto cash out at</label><input type="number" class="cz-num" id="cz-cr-auto" min="1.01" max="1000" step="0.01" placeholder="Off" value="${a0}">
     <button type="button" class="cz-go" id="cz-go">Bet</button><button type="button" class="cz-go cash hidden" id="cz-cash">Cash out</button>
-    <div class="cz-hint">It can crash any time, even right at 1.00x (about 1 round in 25). It never goes past 1000x.</div>`,
+    <div class="cz-hint">It can crash at any time, including at 1.00x (about 1 round in 25). The maximum is 1000x.</div>`,
   `<div class="cz-crash"><canvas id="cz-cr-canvas"></canvas><div class="cz-cr-num" id="cz-cr-num">1.00x</div><div class="cz-cr-sub" id="cz-cr-sub">Place a bet to start a round</div></div>`);
   const mine = live;
   wireBet('crash');
@@ -1557,7 +1557,7 @@ function crashEnded(r, j, mine) {
   } else {
     drawCrash(r, r.point, 'crashed');
     result(r.bet, 0, `crashed at ${fmtX(j.point)}`);
-    el('cz-cr-sub').textContent = j.point <= 1 ? 'Busted right at the start.' : '';
+    el('cz-cr-sub').textContent = j.point <= 1 ? 'Crashed at the start.' : '';
     if (j.point <= 1) egg('onepointoh');
   }
   addRecent('crash', fmtX(j.point), j.point >= 2);
@@ -1601,7 +1601,7 @@ function drawCrash(r, m, state) {
 let megaTimer = 0;
 function mega() {
   frame('mega', `<div class="cz-stats"><span>Ticket<b>1,000 Orbs</b></span><span>Prize<b>97,000 Orbs</b></span><span>Chance<b>1 in 100</b></span></div>
-    <button type="button" class="cz-go" id="cz-go">Buy a ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it, and you come back to see if it won.</div>`,
+    <button type="button" class="cz-go" id="cz-go">Buy a ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it. Come back then to see the result.</div>`,
   `<div class="cz-mega" id="cz-mega"></div>`);
   const mine = live;
   const paint = () => {
@@ -1622,7 +1622,7 @@ function mega() {
           try {
             const j = await call('mega', 'claim');
             if (mine !== live) return;
-            box.innerHTML = `<div class="cz-ticket ${j.won ? 'won' : ''}">${icon('mega', 54)}<span>${j.won ? 'It won 97,000 Orbs.' : 'Not this time.'}</span></div>`;
+            box.innerHTML = `<div class="cz-ticket ${j.won ? 'won' : ''}">${icon('mega', 54)}<span>${j.won ? 'It won 97,000 Orbs.' : 'It didn\'t win.'}</span></div>`;
             result(1000, j.payout || 0);
             addRecent('mega', j.won ? 'Won' : 'No', j.won);
             setTimeout(() => { if (mine === live) paint(); }, 2500);

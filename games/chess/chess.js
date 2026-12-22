@@ -376,8 +376,8 @@ function lobbyHTML(saved) {
       </div>
       <ul class="chs-facts">
         <li>Every game is 5 minutes a side.</li>
-        <li>Once you're paired, you both type how many Orbs to put in. The winner takes the whole pot.</li>
-        <li>You'll get someone close to your rating. Queue games are rated.</li>
+        <li>After you're paired, you both enter how many Orbs to put in. The winner takes the whole pot.</li>
+        <li>You're matched with someone close to your rating. Queue games are rated.</li>
       </ul>
       <div class="chs-muted chs-orbs-have"></div>
       <div class="chs-foot chs-queue-foot"></div>
@@ -587,13 +587,13 @@ function liveRow(g) {
 function pastRow(g) {
   const side = g.white === me() ? 'w' : 'b', res = g.result;
   const won = res === (side === 'w' ? '1-0' : '0-1');
-  const text = !res ? 'Called off' : res === '1/2-1/2' ? 'Draw' : won ? 'Won' : 'Lost';
+  const text = !res ? 'Cancelled' : res === '1/2-1/2' ? 'Draw' : won ? 'Won' : 'Lost';
   const cls = !res || res === '1/2-1/2' ? '' : won ? ' chs-won' : ' chs-lost';
   const dl = g.delta && Number.isFinite(Number(g.delta[side])) ? Number(g.delta[side]) : null;
   let orbs = '';
   if (potOf(g)) {
     const net = betNet(g, side), got = !!(g.payout && Number(g.payout[side]) > 0);
-    orbs = g.pot !== 'paid' || !(staked(g, side) || got) || myOrbs() === Infinity ? potSpan(g) : net > 0 ? `, <span class="chs-res chs-won">+${esc(fmtN(net))} Orbs</span>` : net < 0 ? `, <span class="chs-res chs-lost">-${esc(fmtN(-net))} Orbs</span>` : ', <span class="chs-bet">Bet back</span>';
+    orbs = g.pot !== 'paid' || !(staked(g, side) || got) || myOrbs() === Infinity ? potSpan(g) : net > 0 ? `, <span class="chs-res chs-won">+${esc(fmtN(net))} Orbs</span>` : net < 0 ? `, <span class="chs-res chs-lost">-${esc(fmtN(-net))} Orbs</span>` : ', <span class="chs-bet">Bet returned</span>';
   }
   const sub = `<span class="chs-res${cls}">${text}</span>${dl != null ? `, ${dl >= 0 ? '+' : ''}${dl}` : ''}, ${esc(tcLabel(g.tc))}${orbs}`;
   return row(g, oppOf(g), sub, smallBtn('view', g.id, 'View'));
@@ -1203,7 +1203,7 @@ function applyEdit(op, hintFor) {
   }).catch(err => {
     if (game !== g) return;
     if (g.pending && g.pending.ply === ply) g.pending = null;
-    toast(err.message || 'That edit didn\'t go through.', 'error');
+    toast(err.message || 'Couldn\'t make that edit.', 'error');
     if (g.doc) applyDoc(g.doc, 'local', true);   // back to the server's board
     api.getGame(g.id).then(x => { if (game === g && x) applyDoc(x, 'get'); }).catch(() => {});
   });
@@ -1415,7 +1415,7 @@ function drawBanner() {
     } else if (d.status === 'over' && g.rematchSent) {
       h = `<span class="chs-banner-text">Rematch sent. Waiting for ${opp}.</span><span class="chs-banner-btns"><button type="button" class="chs-btn chs-sm" data-act="rm-cancel">Cancel</button></span>`;
     } else if (d.status === 'over' && g.rematchNo) {
-      h = `<span class="chs-banner-text">${opp} said no to a rematch.</span>`;
+      h = `<span class="chs-banner-text">${opp} declined the rematch.</span>`;
     }
   }
   if (h !== ui.bannerHTML) { ui.bannerHTML = h; ui.banner.innerHTML = h; ui.banner.hidden = !h; }
@@ -1537,8 +1537,8 @@ function sentenceFor(g) {
     case 'fifty': return 'Draw by the 50-move rule.';
     case 'material': return 'Draw. Neither side can checkmate.';
     case 'agreement': return 'Draw by agreement.';
-    case 'abort': return 'Game called off.';
-    case 'bets': return 'Game called off. Time ran out to choose bets.';
+    case 'abort': return 'Game cancelled.';
+    case 'bets': return 'Game cancelled. Time ran out to choose bets.';
     case 'gone': return win ? `${lead(win)} won. ${other(win) === g.myColor ? 'Your' : `${name(other(win))}'s`} account was deleted.` : 'Game over.';
     case 'length': return 'Draw. The game went too long.';
     default: return result === '1/2-1/2' ? 'Draw.' : win ? `${lead(win)} won.` : 'Game over.';
@@ -1771,8 +1771,8 @@ function endBotGame(result, reason) {
   after(160, () => sound('end'), timers);
   g.editMode = false; g.tool = '';
   const extra = [];
-  if (g.edited && (won || draw)) extra.push('No Orbs this time: you edited the board.');
-  else if (g.tookBack && (won || draw)) extra.push('No Orbs this time: you took a move back.');
+  if (g.edited && (won || draw)) extra.push('No Orbs earned: you edited the board.');
+  else if (g.tookBack && (won || draw)) extra.push('No Orbs earned: you took a move back.');
   else if (g.tookBack) extra.push('You took a move back in this game.');
   else if (orbs > 0) extra.push(`<span class="orb-ic"></span><b>+${orbs}</b> Orbs`);
   showResult({ kind: won ? 'win' : draw ? 'draw' : 'loss', title: won ? 'You won' : draw ? 'Draw' : 'You lost', why: sentenceFor(g), extra });
@@ -1973,7 +1973,7 @@ function applyDoc(d, src, force) {
   const g = game;
   if (!g || g.mode !== 'online' || !root) return;
   if (!d) {
-    if (src === 'get' && !g.doc) { toast('That game isn\'t there.', 'error'); showLobby(); }
+    if (src === 'get' && !g.doc) { toast('Game not found.', 'error'); showLobby(); }
     return;
   }
   if (d.id && d.id !== g.id) return;
@@ -1984,7 +1984,7 @@ function applyDoc(d, src, force) {
   }
   if (d.status === 'challenge') { if (!g.doc) showLobby({ highlight: g.id }); return; }
   if (d.status === 'declined' || d.status === 'cancelled') {
-    if (!g.doc) { toast(d.status === 'declined' ? 'That challenge was turned down.' : 'That challenge was taken back.'); showLobby(); }
+    if (!g.doc) { toast(d.status === 'declined' ? 'That challenge was declined.' : 'That challenge was cancelled.'); showLobby(); }
     return;
   }
   if (d.status !== 'bets' && d.status !== 'active' && d.status !== 'over') return;
@@ -2070,7 +2070,7 @@ function onlineMove(m) {
   }).catch(err => {
     if (game !== g) return;
     if (g.pending && g.pending.ply === ply) g.pending = null;
-    toast(err.message || 'That move didn\'t go through.', 'error');
+    toast(err.message || 'Couldn\'t make that move.', 'error');
     if (g.doc) applyDoc(g.doc, 'local', true);   // back to the server's position
     api.getGame(g.id).then(x => { if (game === g && x) applyDoc(x, 'get'); }).catch(() => {});
   });
@@ -2104,10 +2104,10 @@ function onlineEnded() {
     const net = betNet(d, mine);
     if (net > 0) extra.push(`<span class="orb-ic"></span><b>+${esc(fmtN(net))}</b> Orbs`);
     else if (net < 0) extra.push(`<b>-${esc(fmtN(-net))}</b> Orbs`);
-    else extra.push(`Your ${esc(fmtN(putIn(d, mine)))} Orbs came back.`);
+    else extra.push(`Your ${esc(fmtN(putIn(d, mine)))} Orbs were returned.`);
   }
   if (won && potOf(d) >= 20000 && !(ownerHere() && (d.moves || []).some(u => isEdit(String(u))))) egg('allin');
-  showResult({ kind: !res ? 'abort' : won ? 'win' : draw ? 'draw' : 'loss', title: !res ? 'Game called off' : won ? 'You won' : draw ? 'Draw' : 'You lost',
+  showResult({ kind: !res ? 'abort' : won ? 'win' : draw ? 'draw' : 'loss', title: !res ? 'Game cancelled' : won ? 'You won' : draw ? 'Draw' : 'You lost',
     why: !res ? (d.reason === 'bets' ? 'Time ran out to choose bets, so it doesn\'t count.' : 'It ended before both sides moved, so it doesn\'t count.') : sentenceFor(g), extra });
 }
 // Time left for a side as of now. Nobody's clock runs before both sides have made their first move; after the game

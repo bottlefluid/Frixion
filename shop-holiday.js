@@ -1,8 +1,9 @@
-// Holiday Items and Events (request #128, v4.86): the Shop's "Holiday Items and Events" tab.
-// It shows the current event (Winter, until the end of January 2027): its daily and weekly deals, the deal upgrades and
-// its limited-time winter shop. The server's 'holiday' route (functions/_lib/frixion-holiday.js) decides every deal,
-// price and purchase: this page only draws the route's status and asks it to buy. holiday-data.js (the file the server
-// uses too) is loaded for the full prices of the winter items and the time the next set of deals comes.
+// The Shop's event tab (request #128, v4.86; Christmas Event, Frixion Ball Drop and New Years Event since 2026-12-21).
+// It shows the event that's on (holiday-data.js's EVENTS: the tab changes by itself with the date): the big picture with
+// the countdowns, Christmas Day's gifts or the party poppers (both drawn by season-view.js), the daily and weekly deals,
+// the event's limited Shop and the deal upgrades. The server's 'holiday' route (functions/_lib/frixion-holiday.js)
+// decides every deal, price and purchase: this page only draws the route's status and asks it to buy. holiday-data.js
+// (the file the server uses too) is loaded for the full prices of the limited items and when the next deals come.
 // Loaded deferred after shop-plus.js, whose FxShopPlus.renderHoliday(pane) calls window.FxHoliday.render(pane). Things
 // bought here can come by delivery like the rest of the Shop: shop-plus.js counts those down and hands them over.
 // Its CSS is with the Shop's in style.css (the .hol-* rules).
@@ -17,7 +18,7 @@
   const UPG_ORDER = ['more', 'better', 'quicker'];
   const UPG_FALLBACK = {
     more: { name: 'More Deals', cost: 250000, text: '6 daily and 6 weekly deals instead of 3.' },
-    better: { name: 'Better Deals', cost: 500000, text: 'Way bigger discounts, and more free stuff.' },
+    better: { name: 'Better Deals', cost: 500000, text: 'Bigger discounts and more free items.' },
     quicker: { name: 'Quicker Deals', cost: 750000, text: 'Use daily deals every 30 minutes and weekly deals every 12 hours.' },
   };
   const KIND_FALLBACK = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping', fonts: 'Font' };
@@ -42,6 +43,8 @@
     pending: new Map(),   // 'cat:id' -> readyAt, for things bought here still on their way (when shop-plus.js isn't there)
     resetCache: {},
     autoLog: [],
+    view: null,           // season-view.js (the big picture, gifts and poppers), once loaded
+    kindPick: '',         // the kind of item picked above the event's Shop ('' = all)
   };
 
   // ---- script.js's globals (its functions are on window; its const and let ones are reached by name) ----
@@ -172,15 +175,14 @@
       const def = catDefs()[cat];
       if (!def) return null;
       if (!maps[cat]) { try { maps[cat] = new Map((def.catalog || []).map(i => [i.id, i])); } catch (_) { maps[cat] = new Map(); } }
-      return maps[cat].get(id) || null;
+      return maps[cat].get(id) || (typeof winterItemOf === 'function' ? winterItemOf(cat, id) : null);   // (a limited one, with its drawing ready)
     };
   }
   // A winter item's full details: the status carries them all, and holiday-data.js has them too.
   function winterItem(id) {
     const fromStatus = st.data && Array.isArray(st.data.winter) ? st.data.winter.find(x => x && x.id === id) : null;
     if (fromStatus) return fromStatus;
-    const list = st.hd && Array.isArray(st.hd.WINTER_ITEMS) ? st.hd.WINTER_ITEMS : [];
-    return list.find(x => x && x.id === id) || null;
+    return st.hd && typeof st.hd.limitedItemById === 'function' ? st.hd.limitedItemById(id) : null;
   }
 
   // ---- event, upgrades, cooldowns, the next set of deals ----
@@ -277,29 +279,33 @@
     return `<span class="hol-mini${cat === 'profile_frames' ? ' is-ring' : ''}"${bg ? ` style="--hol-sw:${h(bg)}"` : ''}></span>`;
   }
 
+  // The big picture with the countdowns (season-view.js draws it; until that has loaded, a plain one with the name)
+  const season = () => (W.FxSeason && typeof W.FxSeason === 'object' ? W.FxSeason : null);
+  const phase = () => { const s = season(); return s ? s.phase() || 'none' : 'none'; };
   function heroHTML() {
-    const ev = eventOf(), now = nowS(), ends = ev ? num(ev.endsAt) : 0, over = eventEnded();
-    let title = 'Holiday Items and Events', sub = 'Loading the deals...', chip = '', disc = '';
+    let disc = '';
     if (st.data) {
-      title = ev ? (ev.name || 'Holiday Event') : 'No event right now';
-      sub = !ev ? 'Check back soon for the next one.'
-        : over ? 'This one is over. Anything you got stays yours.'
-        : 'New deals every day and every week, plus limited items that leave when the event ends.';
-      if (ev && !over && ends > now) chip = `<div class="hol-chip"><span class="hol-chip-k">Ends in</span><b class="hol-chip-v" data-hol-until="${ends}" data-hol-refetch="1">${fmtLeft(ends - now)}</b></div>`;
-      else if (ev && over) chip = '<div class="hol-chip is-over"><span class="hol-chip-k">Event over</span></div>';
       const ds = st.data.discounts || {}, parts = [];
       if (num(ds.giving) > 0) parts.push(`${pctText(ds.giving)} from the Blessing of Giving`);
       if (num(ds.factory) > 0) parts.push(`${pctText(ds.factory)} from the Factory`);
-      if (ev && !over && parts.length) disc = `<div class="hol-disc">Prices here already have your discounts: ${h(parts.join(' and '))}.</div>`;
-    } else if (!myId()) sub = 'Sign in to see the deals.';
-    else if (st.error) sub = 'The deals didn\'t load.';
-    const evCls = ev && ev.id ? ' hol-ev-' + String(ev.id).replace(/[^a-z0-9_-]/gi, '') : '';
-    return `<div class="hol-hero${evCls}">
-      <div class="hol-lights" aria-hidden="true">${'<i></i>'.repeat(28)}</div>
-      <div class="hol-flake" aria-hidden="true"></div>
-      <div class="hol-hero-main"><div class="hol-eyebrow">Holiday Items and Events</div><h2 class="hol-title">${h(title)}</h2><div class="hol-sub">${h(sub)}</div>${disc}</div>
-      ${chip}
-    </div>`;
+      if (!eventEnded() && parts.length) disc = `<div class="hol-disc">Prices already include your discounts: ${h(parts.join(' and '))}.</div>`;
+    }
+    if (st.view) return st.view.heroHTML(phase(), disc) + navHTML();
+    const s = season();
+    return `<div class="hol-hero"><div class="hol-hero-main"><h2 class="hol-title">${h(s ? s.tabName() : 'Christmas Event')}</h2><div class="hol-sub">Please wait...</div></div></div>`;
+  }
+  // Christmas Day's gifts, New Years' party poppers, the Ball Drop's one popper a day
+  const boxSecHTML = () => (st.view && myId() ? `<div class="ev-boxes">${st.view.boxHTML(phase())}</div>` : '');
+  // Which parts this event has, in the order they're shown
+  function sectionsNow() {
+    const ev = eventOf(), on = !!ev && !eventEnded(), deals = on && Array.isArray(ev.deals) ? ev.deals : on ? ['daily', 'weekly'] : [];
+    return ['box', ...['daily', 'weekly'].filter(k => deals.includes(k)), ...(on && ev.shop !== '' ? ['winter'] : []), ...(on && ev.upgrades !== false ? ['upgrades'] : [])];
+  }
+  function navHTML() {
+    if (!st.data) return '';
+    const ev = eventOf(), p = phase(), secs = sectionsNow();
+    const names = { box: p === 'newyears' ? 'Party poppers' : p.startsWith('christmas') ? 'Gifts' : 'Today\'s popper', daily: 'Daily Deals', weekly: 'Weekly Deals', winter: (ev && ev.shop) || 'Limited Shop', upgrades: 'Deal Upgrades' };
+    return secs.length < 3 ? '' : `<div class="hol-nav">${secs.map(k => `<button type="button" data-hol-act="jump" data-id="${k}">${h(names[k])}</button>`).join('')}</div>`;
   }
 
   // (the Shop's own heart, script.js, which also handles the click)
@@ -348,8 +354,8 @@
     const reset = over ? 0 : resetAt(kind), look = catalogLookup();
     const resetHTML = reset > now ? `<span class="hol-reset">New set in <b data-hol-until="${reset}" data-hol-refetch="1">${fmtLeft(reset - now)}</b></span>` : '';
     const every = everyPhrase(cooldownMs(kind));
-    const note = weekly ? `The big ones. Each deal works ${every}, and a new set comes every week.`
-      : `Each deal works ${every}, and a new set comes every day.`;
+    const note = weekly ? `Each deal can be used ${every}. New deals every week.`
+      : `Each deal can be used ${every}. New deals every day.`;
     const body = list.length ? `<div class="hol-deals">${list.map(x => dealCardHTML(x, look)).join('')}</div>`
       : `<div class="shop-note">${over ? 'The deals ended with the event.' : `No ${weekly ? 'weekly' : 'daily'} deals right now.`}</div>`;
     return `<div class="shop-section-label">${weekly ? 'Weekly Deals' : 'Daily Deals'}${resetHTML}</div>${list.length ? `<div class="shop-note">${h(note)}</div>` : ''}${body}`;
@@ -364,15 +370,15 @@
         : `<button type="button" class="sic-btn" data-hol-act="upgrade" data-id="${h(u.id)}">${orb(13)}<span>${h(fmt(u.cost))}</span></button>`;
       return `<div class="hol-upg${u.owned ? ' is-owned' : ''}"><div class="hol-upg-head"><span class="hol-upg-name">${h(u.name)}</span>${u.owned ? '<span class="hol-pill is-owned">Owned</span>' : ''}</div><div class="hol-upg-desc">${h(u.desc)}</div>${btn}</div>`;
     }).join('');
-    const note = ended ? 'The event is over, so these can\'t be bought now.' : 'One-time buys that make every deal here better.';
+    const note = ended ? 'The event is over, so these can\'t be bought now.' : 'Permanent upgrades for event deals.';
     return `<div class="shop-section-label">Deal Upgrades</div><div class="shop-note">${note}</div><div class="hol-upgs">${cards}</div>`;
   }
 
   function winterCardHTML(it, look, ended) {
-    const cat = it.cat, id = idOf(it), full = Object.assign({}, look(cat, id) || {}, it);
+    const cat = it.cat, id = idOf(it), full = Object.assign({}, it, look(cat, id) || {});
     const owned = isOwned(it), pend = owned ? null : pendingOf(it);
     const price = it.price == null ? null : Math.max(0, Math.round(num(it.price)));
-    const fromData = st.hd && Array.isArray(st.hd.WINTER_ITEMS) ? st.hd.WINTER_ITEMS.find(x => x && x.id === id) : null;
+    const fromData = st.hd && typeof st.hd.limitedItemById === 'function' ? st.hd.limitedItemById(id) : null;
     const base = Math.round(num(it.full) || num(fromData && fromData.price));
     const nameInside = NAME_IN_PREVIEW.includes(cat);
     let btn;
@@ -415,17 +421,23 @@
     const box = typeof document !== 'undefined' && document.getElementById('shop-search');
     const q = box ? String(box.value || '').trim().toLowerCase() : '';
     const rank = c => { const i = CAT_ORDER.indexOf(c); return i < 0 ? CAT_ORDER.length : i; };
-    const shown = list.filter(x => !q || String(x.name || '').toLowerCase().includes(q) || String(x.desc || '').toLowerCase().includes(q))
+    const kinds = CAT_ORDER.filter(c => list.some(x => x.cat === c)), pickd = kinds.includes(st.kindPick) ? st.kindPick : '';
+    const shown = list.filter(x => (!pickd || x.cat === pickd) && (!q || String(x.name || '').toLowerCase().includes(q) || String(x.desc || '').toLowerCase().includes(q)))
       .map((x, i) => ({ x, i })).sort((a, b) => rank(a.x.cat) - rank(b.x.cat) || a.i - b.i).map(o => o.x);
     const ended = eventEnded(), look = catalogLookup(), ownedN = list.filter(isOwned).length;
-    const note = ended ? 'The event is over. Anything you got stays yours.' : 'Only here until the event ends. Anything you get stays yours after.';
-    return `<div class="shop-section-label">Winter Shop<span class="hol-count">${ownedN} of ${list.length} owned</span></div><div class="shop-note">${h(note)}</div>`
+    const note = ended ? 'The event is over. You keep everything you got.' : 'Available until the event ends. You keep everything you get.';
+    const plural = { themes: 'Themes', nameplates: 'Nameplates', profile_frames: 'Frames', profile_effects: 'Effects', banners: 'Banners', decorations: 'Decorations', masks: 'Masks', badges: 'Badges', fonts: 'Fonts' };
+    const chip = (c, text, n) => `<button type="button" class="${pickd === c ? 'on' : ''}" data-hol-act="kind" data-id="${h(c)}">${h(text)} <i>${n}</i></button>`;
+    const ev = eventOf();
+    return `<div class="shop-section-label">${h((ev && ev.shop) || 'Limited Shop')}<span class="hol-count">${ownedN} of ${list.length} owned</span></div><div class="shop-note">${h(note)}</div>`
+      + `<div class="hol-nav is-kinds">${chip('', 'All', list.length)}${kinds.map(c => chip(c, plural[c] || kindLabels()[c] || c, list.filter(x => x.cat === c).length)).join('')}</div>`
       + (shown.length ? `<div class="shop-grid shop-collection hol-winter-grid">${shown.map(x => winterCardHTML(x, look, ended)).join('')}</div>`
-        : '<div class="shop-note">Nothing in the winter shop matches your search.</div>');
+        : '<div class="shop-note">No items match your search.</div>');
   }
 
   const SECTIONS = {
     hero: heroHTML,
+    box: boxSecHTML,
     daily: () => dealsSecHTML('daily'),
     weekly: () => dealsSecHTML('weekly'),
     upgrades: upgradesSecHTML,
@@ -440,12 +452,14 @@
     const pane = st.pane;
     if (!pane || !pane.isConnected) return;
     let body;
-    if (!myId()) body = '<div class="shop-empty-state"><b>Sign in first</b><span>The holiday deals are tied to your account.</span></div>';
-    else if (!st.data && st.error) body = `<div class="shop-empty-state"><b>The holiday deals didn't load</b><span>${h(st.error)}</span><button type="button" class="btn-accent-inline slim" data-hol-act="retry">Try again</button></div>`;
+    if (!st.view && season()) season().view().then(m => { if (!st.view) { st.view = m; draw(); } }, () => {});
+    if (!myId()) body = '<div class="shop-empty-state"><b>Sign in first</b><span>The deals are tied to your account.</span></div>';
+    else if (!st.data && st.error) body = `<div class="shop-empty-state"><b>The deals didn't load</b><span>${h(st.error)}</span><button type="button" class="btn-accent-inline slim" data-hol-act="retry">Try again</button></div>`;
     else if (!st.data) body = '<div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading the deals...</div>';
-    else body = ['daily', 'weekly', 'upgrades', 'winter'].map(s => `<section class="hol-sec" data-hol-sec="${s}">${SECTIONS[s]()}</section>`).join('');
+    else body = sectionsNow().map(s => `<section class="hol-sec" data-hol-sec="${s}">${SECTIONS[s]()}</section>`).join('');
     pane.innerHTML = `<div class="hol-wrap"><div data-hol-sec="hero">${heroHTML()}</div>${body}</div>`;
     wireFx(pane.querySelector('[data-hol-sec="winter"]'));
+    if (st.view) st.view.mounted(pane);
     st.ownSig = ownSig();
     startTick();
   }
@@ -456,6 +470,7 @@
     if (!el || !f || (!st.data && sec !== 'hero')) { draw(); return; }
     el.innerHTML = f();
     if (sec === 'winter') wireFx(el);
+    if ((sec === 'hero' || sec === 'box') && st.view) st.view.mounted(pane);
   }
   // Changes when something here is bought, arrives, or is put on or taken off: those redraw the cards.
   function ownSig() {
@@ -518,7 +533,7 @@
   function loadData() {
     if (!st.hd && W.FxHolidayData && typeof W.FxHolidayData === 'object') st.hd = W.FxHolidayData;   // (when the page loaded it already)
     if (st.hd) return Promise.resolve(st.hd);
-    if (!st.hdLoad) st.hdLoad = import('./holiday-data.js?v=1').then(m => (st.hd = m), () => { st.hdLoad = null; return null; });
+    if (!st.hdLoad) st.hdLoad = import('./holiday-data.js?v=2').then(m => (st.hd = m), () => { st.hdLoad = null; return null; });
     return st.hdLoad;
   }
   function take(r) {
@@ -526,10 +541,16 @@
     if (Array.isArray(r.daily) || Array.isArray(r.weekly) || Array.isArray(r.winter) || 'event' in r) {
       st.data = r; st.dataUid = myId(); st.fetchedAt = Date.now(); st.resetCache = {};
       const sn = num(r.now);
-      if (sn > 0) { const sk = sn - Date.now(); st.skew = Math.abs(sk) < DAY ? sk : 0; }
+      if (sn > 0) { st.skew = sn - Date.now(); if (season()) season().clock(sn); }
     }
     const p = me();
     if (p && r.orbs != null && Number.isFinite(Number(r.orbs)) && p.infOrbs !== true) p.orbs = Number(r.orbs);
+  }
+  // Your gifts and poppers, only asked about once there can be any: when the tab opens, and again after the deals and the
+  // event's dates are in (the tab can be open before they are)
+  function askSeason() {
+    const s = season(), h = st.hd || W.FxHolidayData;
+    if (s && myId() && h && s.now() >= h.CHRISTMAS_AT && !s.fresh(20 * SEC) && !s.loading()) s.load();
   }
   function load(force) {
     if (st.loading) return st.loading;
@@ -540,6 +561,7 @@
       try {
         take(await ask({ action: 'status' }));
         st.error = '';
+        loadData().then(askSeason);
       } catch (e) {
         st.error = (e && e.message) || 'Could not reach Frixion.';
       } finally { st.loading = null; }
@@ -581,7 +603,7 @@
     if (kind === 'upgrade') msg = `Upgrade bought: ${name}.`;
     else if (deliveries.length) msg = kind === 'deal' ? `Deal used: ${name}.` : `Bought ${name}.`;
     else msg = names.length ? `Got ${listText(names)}.` : `Bought ${name}.`;
-    if (back > 0) msg += ` ${fmt(back)} Orbs came back to you.`;
+    if (back > 0) msg += ` ${fmt(back)} Orbs were returned to you.`;
     if (deliveries.length && !hand) msg += deliveries.length > 1 ? ' They\'re on their way.' : ' It\'s on its way.';
     if (fee > 0) msg += ` (+${fmt(fee)} tax)`;
     if (!hand || back > 0 || fee > 0) say(msg);
@@ -597,7 +619,7 @@
       const deal = findDeal(id);
       if (!deal) return;
       if (num(deal.readyAt) > nowS()) { say('That deal isn\'t ready yet.'); return; }
-      action = 'buy_deal'; body = { id: deal.id }; name = deal.title || 'Deal'; amount = dealPrice(deal) || 0; label = `Holiday Deal: ${name}`;
+      action = 'buy_deal'; body = { id: deal.id }; name = deal.title || 'Deal'; amount = dealPrice(deal) || 0; label = `Event Deal: ${name}`;
     } else if (kind === 'winter') {
       const it = (Array.isArray(st.data.winter) ? st.data.winter : []).find(x => x && idOf(x) === id);
       if (!it) return;
@@ -644,6 +666,8 @@
     if (act === 'deal' || act === 'winter' || act === 'upgrade') purchase(act, id);
     else if (act === 'equip' || act === 'unequip') equip(b.dataset.cat, id, act === 'unequip');
     else if (act === 'retry') { st.error = ''; draw(); load(true); }
+    else if (act === 'kind') { st.kindPick = id; drawSection('winter'); }
+    else if (act === 'jump') { const to = st.pane.querySelector(`[data-hol-sec="${id}"]`); if (to) to.scrollIntoView({ block: 'start', behavior: W.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   }
 
   // Draws the tab into pane (the Shop's #shop-pane-holiday when left out). A status under 20 seconds old is drawn as it
@@ -656,6 +680,7 @@
     if (st.data && st.dataUid !== myId()) { st.data = null; st.dataUid = null; st.error = ''; st.pending.clear(); }
     draw();
     load(false);
+    askSeason();
   }
   // Fetches the status again and redraws the tab. While the tab isn't showing it only marks what it has as old, and
   // right after an answer (or during an equip) it just redraws, so echoes don't cost the server a read.
@@ -663,6 +688,14 @@
     if (!paneVisible()) { st.fetchedAt = 0; return Promise.resolve(st.data); }
     if (st.data && st.dataUid === myId() && (Date.now() - st.fetchedAt < ECHO_MS || Date.now() < st.quietUntil)) { draw(); return Promise.resolve(st.data); }
     return load(true);
+  }
+
+  // What season-pass.js tells: another event started (its deals too), or your gifts and poppers changed
+  if (season()) {
+    season().onChange(why => {
+      if (!paneVisible()) return;
+      if (why === 'phase') { draw(); load(true); } else if (st.data) drawSection('box');
+    });
   }
 
   W.FxHoliday = { render, refresh };

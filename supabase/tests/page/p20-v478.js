@@ -154,16 +154,16 @@ check('v4.78: UPDATES has 4.78, EGGS total is at least 105, every egg is in a gr
   await wait(80);
   const classicThemeIds = [...document.querySelectorAll('#shop-pane-themes .shop-item-card[data-item]')].map(el => el.dataset.item);
   check('#114: Shop opens in Original Shop by default with zero generated gsr_* items in Themes',
-    classicHero.includes('ORIGINAL SHOP') && classicThemeIds.length > 0 && !classicThemeIds.some(id => String(id).startsWith('gsr_')),
+    classicHero.includes('Original Shop') && classicThemeIds.length > 0 && !classicThemeIds.some(id => String(id).startsWith('gsr_')),
     { classicHero: classicHero.slice(0, 80), classicThemeIdsCount: classicThemeIds.length });
 
   // Switch back to Featured & into Shop Rush section to verify the 4,000+ generated catalog
   document.querySelector('.shop-tab[data-shop-tab="featured"]').click();
   await wait(50);
   document.querySelector('#shop-sec-rush').click();
-  await until(() => !!document.querySelector('#shop-sec-rush.on') && (document.querySelector('.shop-rush-banner')?.textContent || '').includes('THE GREAT SHOP RUSH'), 4000);
-  check('#98b: Shop Rush Featured displays THE GREAT SHOP RUSH banner with live count & jump pills',
-    document.querySelector('.shop-rush-banner').textContent.includes('THE GREAT SHOP RUSH')
+  await until(() => !!document.querySelector('#shop-sec-rush.on') && (document.querySelector('.shop-rush-banner')?.textContent || '').includes('The Great Shop Rush'), 4000);
+  check('#98b: Shop Rush Featured displays The Great Shop Rush banner with category pills',
+    document.querySelector('.shop-rush-banner').textContent.includes('The Great Shop Rush')
     && document.querySelectorAll('.shop-rush-pill').length >= 6);   // (Badges is a 7th while APRIL_FOOLS_BADGES_ON)
 
   // Lazy rendering: clicking Themes renders first 48 (+ Free) instead of 1,000+ DOM cards

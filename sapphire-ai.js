@@ -22,25 +22,25 @@
   const STEP_FAIL_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3"/><path d="M5.7 5.7 10.3 10.3M10.3 5.7 5.7 10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 
   const DEFAULT_MODELS = [
-    { id: 'sapphire-4-null', name: 'Sapphire 4 Null', desc: 'Flagship reasoning & deep coding · Heavy token usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 5 },
-    { id: 'sapphire-4-core', name: 'Sapphire 4 Core', desc: 'Powerful coding & complex work · Elevated usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 3 },
-    { id: 'sapphire-4-flux', name: 'Sapphire 4 Flux', desc: 'Fast, sharp responses for everyday tasks', default: true, tokenMultiplier: 1 },
-    { id: 'sapphire-4-bolt', name: 'Sapphire 4 Bolt', desc: 'Cheapest on tokens · Instant replies', tokenMultiplier: 0.4 },
-    { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark', desc: 'Legacy Spark model · Fast alternate style', badge: 'Premium', premiumOnly: true, legacy: true, tokenMultiplier: 1.5 },
+    { id: 'sapphire-4-null', name: 'Sapphire 4 Null', desc: 'Best for hard problems and coding · Highest token usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 5 },
+    { id: 'sapphire-4-core', name: 'Sapphire 4 Core', desc: 'Coding and complex work · High token usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 3 },
+    { id: 'sapphire-4-flux', name: 'Sapphire 4 Flux', desc: 'Fast answers for everyday tasks', default: true, tokenMultiplier: 1 },
+    { id: 'sapphire-4-bolt', name: 'Sapphire 4 Bolt', desc: 'Lowest token usage · Fastest replies', tokenMultiplier: 0.4 },
+    { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark', desc: 'Older Spark model · Fast', badge: 'Premium', premiumOnly: true, legacy: true, tokenMultiplier: 1.5 },
   ];
 
   const DEFAULT_EFFORTS = [
-    { id: 'low', name: 'Low', desc: 'Quick, direct answers' },
-    { id: 'medium', name: 'Medium', desc: 'Balanced depth and clarity', recommended: true, default: true },
-    { id: 'high', name: 'High', desc: 'Deeper reasoning and detail' },
-    { id: 'extra', name: 'Extra', desc: 'Thorough analysis and checks' },
+    { id: 'low', name: 'Low', desc: 'Short, direct answers' },
+    { id: 'medium', name: 'Medium', desc: 'Balanced answers', recommended: true, default: true },
+    { id: 'high', name: 'High', desc: 'More detailed answers' },
+    { id: 'extra', name: 'Extra', desc: 'Detailed answers with extra checking' },
     { id: 'max', name: 'Max', desc: '5x or more usage' },
   ];
 
   const DEFAULT_PERMS = [
     { id: 'manual', name: 'Manual', desc: 'Ask for consent before big or risky actions' },
-    { id: 'auto', name: 'Auto', desc: 'Uses common sense to decide when to ask', default: true },
-    { id: 'turbo', name: 'Turbo', desc: 'Does everything right away without asking' },
+    { id: 'auto', name: 'Auto', desc: 'Asks only when needed', default: true },
+    { id: 'turbo', name: 'Turbo', desc: 'Does everything without asking' },
   ];
 
   const loadLs = (k, def) => { try { const v = localStorage.getItem(k); return v || def; } catch (_) { return def; } };
@@ -323,7 +323,7 @@
     const mCfg = modelById(state.selectedModel);
     if (mCfg && mCfg.alwaysCrowded && !isCrowdDismissed(mCfg.id)) {
       b.className = 'sai-banner is-slow';
-      const msg = mCfg.crowdNotice || `Heads up: ${mCfg.name} is heavily crowded right now, so replies take longer than usual.`;
+      const msg = mCfg.crowdNotice || `${mCfg.name} is busy right now. Replies take longer than usual.`;
       b.innerHTML = `<span>${escHtml(msg)}</span><button type="button" class="sai-banner-x" id="sai-crowd-close" aria-label="Dismiss">✕</button>`;
       const x = el('sai-crowd-close');
       if (x) x.onclick = () => { dismissCrowdNotice(mCfg.id); renderBanner(); };
@@ -350,7 +350,7 @@
       state.puterPending = null;
       renderBanner();
       syncComposer();
-      toast(st && st.username ? `Connected Puter as @${st.username}!` : 'Puter account connected!');
+      toast(st && st.username ? `Connected Puter as @${st.username}.` : 'Puter account connected.');
       return st;
     } catch (err) {
       state.puterPending = typeof window.frixionPuterPending === 'function' ? window.frixionPuterPending() : null;
@@ -379,7 +379,7 @@
     if (state.mode === 'code') {
       if (state.env === 'local' && state.localFolder) g.textContent = `Code in ${state.localFolder.name}`;
       else if (state.env === 'cloud' && state.ghRepo) g.textContent = `Code in ${state.ghRepo}`;
-      else g.textContent = 'Ready to build with Sapphire Code';
+      else g.textContent = 'Start a Sapphire Code session';
       return;
     }
     const hr = new Date().getHours();
@@ -790,7 +790,7 @@
         html += `<div class="sai-msg is-ai sai-streaming" id="sai-streaming-msg"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col">${swarmHtml}${stepsHtml}<div class="sai-bubble is-ai" id="sai-streaming-bubble">${renderAiMarkdown(liveText)}<span class="sai-streaming-cursor"></span></div><div class="sai-msg-meta" id="sai-streaming-meta">${escHtml(metaTxt)}</div></div></div>`;
       } else {
         const waitTxt = state.waitingSlow
-          ? 'Sorry! This model is currently being heavily used, so replies are taking a few minutes longer than usual…'
+          ? 'This model is busy, so replies are taking a few minutes longer than usual…'
           : (state.mode === 'code' || (ch && ch.mode === 'code')
             ? (state.ultracode || (ch && ch.ultracode) ? 'ULTRACODE swarm working in the background…' : 'Running Sapphire Code…')
             : (bgRunning ? 'Continuing reply in background…' : 'Thinking…'));
@@ -1138,7 +1138,7 @@
         renderAll();
         return;
       }
-      toast('Local folder access requires Chrome/Edge or the Frixion Desktop App. Use Cloud (GitHub) anywhere!', 'info');
+      toast('Local folder access requires Chrome/Edge or the Frixion Desktop App. Cloud (GitHub) works anywhere.', 'info');
     } catch (err) {
       if (err && err.name === 'AbortError') return;
       toast((err && err.message) || 'Could not open PC folder.', 'err');
@@ -1581,7 +1581,7 @@
       if (!state.sending || state.streamingText) return;
       state.waitingSlow = true;
       const tt = document.querySelector('#sai-messages .sai-thinking-text');
-      if (tt) tt.textContent = 'Sorry! This model is currently being heavily used, so replies are taking a few minutes longer than usual…';
+      if (tt) tt.textContent = 'This model is busy, so replies are taking a few minutes longer than usual…';
     }, waitMs);
     closeAllPopovers();
     renderAll();

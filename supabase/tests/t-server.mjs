@@ -145,7 +145,7 @@ check('51: Nova\'s Orbs set past the largest number', big.ok && (await doc('user
 x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, side: 'h' });
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
-const EGG_TOTAL = 143;   // every egg the server knows (124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall)
+const EGG_TOTAL = 145;   // every egg the server knows (124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall)
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
 check(`the new eggs are known to the server (${EGG_TOTAL} in all)`, x.ok && x.total === EGG_TOTAL, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });

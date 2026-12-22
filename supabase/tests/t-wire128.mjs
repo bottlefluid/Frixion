@@ -128,8 +128,8 @@ check('...and then their buys are instant', x.ok && !x.deliveries && ((await doc
 // ---------------------------------------------------------------- 6b
 section('6b. Limited Holiday items on a wish list');
 {
-  const { holidayEventOn, winterItemById } = await import('../../holiday-data.js');
-  const on = holidayEventOn(Date.now()), it = winterItemById('wtr_np_frost');
+  const { limitedPrice, limitedItemById } = await import('../../holiday-data.js');
+  const it = limitedItemById('wtr_np_frost'), on = limitedPrice(it, Date.now()) != null;
   await upd('users/Sam', { orbs: 100000 });
   await upd('users/Zoe', { favorites: ['nameplates:wtr_np_frost', 'freethemes:dark', 'pings:__default__'] });
   x = await call('giftshop', { token: T.Sam, to: 'Zoe', cat: 'nameplates', id: 'wtr_np_frost' });
@@ -214,7 +214,7 @@ x = await call('buy', { token: T.Ann, cat: 'themes', id: 'eve_test', cardId: deb
 check('a freeze that ran out: the card pays again', x.ok && x.deliveries.length === 1, x);
 
 // ---------------------------------------------------------------- 11
-section('11. Holiday Items and Events');
+section('11. The event tab');
 const H = await import(pathToFileURL(ROOT + 'holiday-data.js').href);
 const W = H.WINTER_ITEMS.find(i => i && i.id);
 x = await call('holiday', { token: T.Ann, action: 'buy_winter', id: W.id });

@@ -1302,7 +1302,7 @@ label.re-member-addable input[type="checkbox"] { margin-left: auto; }
 #ui-size-pop .usp-note:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { #ui-size-pop { transition: none; transform: none; } }
 .toast {
-  background: var(--bg-floating); border-left: 4px solid var(--accent); padding: 12px 16px;
+  background: var(--bg-floating); border: 1px solid var(--divider); padding: 12px 16px;
   border-radius: 4px; font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.4); min-width: 220px;
 }
 .toast.error { border-color: var(--danger); }
@@ -1906,6 +1906,9 @@ body.theme-light .pe-pick .swatch.selected { border-color: #1e1f22; }
    the first six (Blazing to Cybergrid) and hid their colors in the Shop (v4.71). */
 :where(.sic-nameplate-preview) { background: var(--bg-tertiary); }
 .sic-nameplate-preview span { position: relative; z-index: 1; color: #fff; font-weight: 700; font-size: 13px; }
+/* One with a drawing: the name on the left and the plate about as wide as it really is, like in the DM list */
+.sic-nameplate-preview.has-art { height: 38px; justify-content: flex-start; padding-left: 10px; }
+.sic-nameplate-preview.has-art > span { text-shadow: 0 1px 3px rgba(0,0,0,.75); }
 /* Round corners on every nameplate in every browser (v4.71, request 81). Safari can draw an animated layer, like the
    built-in nameplates' glows and stars, with square corners inside a rounded box unless that box starts its own
    stacking context. So each box that holds a nameplate isolates, and the art and its full-size layers round
@@ -3415,8 +3418,7 @@ body.quick-delete-armed #messages .msg-line:hover { background: rgba(237,66,69,.
 body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: none; }
 
 /* ---- Games ---- */
-.fg-heading { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
-.fg-sub { color: var(--text-muted); font-size: 16px; }
+.fg-sub { margin: 0; color: var(--text-muted); font-size: 15px; }
 .fg-grid { display: grid; gap: 16px; }
 .fg-overlay { position: fixed; inset: 0; z-index: 200; display: flex; background: var(--bg-deepest, #000); }
 .fg-overlay[hidden] { display: none; }
@@ -3467,7 +3469,7 @@ body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: 
   background: radial-gradient(circle at 35% 30%, #ffe08a, #f0b232 60%, #b97a12); box-shadow: 0 0 6px rgba(240,178,50,.45); }
 .fg-window .empty { padding: 24px; text-align: center; color: var(--text-muted); }
 
-.fg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+.fg-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 22px; }
 .fg-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 16px; color: var(--text-normal); background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 999px; }
 .fg-chip b { font-weight: 700; }
 /* how many more Orbs games can pay today, just above Overcontrol RNG (v4.68) */
@@ -3477,9 +3479,9 @@ body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: 
 .fg-left-cap { opacity: .8; }
 .fg-left-text:empty, .fg-left:has(.fg-left-text:empty) { display: none; }
 .fg-tile { display: flex; flex-direction: column; text-align: left; overflow: hidden; color: var(--text-normal); background: var(--bg-secondary); border: 1px solid var(--divider); border-radius: 12px; transition: border-color .12s ease, transform .12s ease; }
-.fg-tile:hover { border-color: var(--accent); transform: translateY(-2px); }
-.fg-thumb { display: flex; align-items: center; justify-content: center; height: 112px; }
-.fg-ic { font-size: 46px; filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
+.fg-tile:hover { border-color: var(--accent); }
+.fg-thumb { display: block; height: 112px; overflow: hidden; }
+.fg-thumb svg { display: block; width: 100%; height: 100%; font-family: inherit; }
 .fg-name { padding: 12px 14px; font-size: 16px; font-weight: 700; }
 .fg-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .fg-btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -3862,8 +3864,8 @@ body.theme-light .fg-window .fg-chip b { color: var(--text-normal); }
   .fg-x { width: 40px; height: 40px; }
   .fg-stage { padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px)); }
   .fg-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
-  .fg-thumb { height: 84px; } .fg-ic { font-size: 36px; } .fg-name { padding: 10px 12px; font-size: 15px; }
-  .fg-head { margin-bottom: 16px; } .fg-heading { font-size: 20px; } .fg-sub { font-size: 15px; }
+  .fg-thumb { height: 84px; } .fg-name { padding: 10px 12px; font-size: 15px; }
+  .fg-head { margin-bottom: 16px; } .fg-sub { font-size: 15px; }
   .fg-window .cookie-game { grid-template-columns: 1fr; }
   .fg-window .ck-left { position: static; }
   .fg-window .gd-canvas, .fg-window .st-canvas { height: min(380px, calc(52vh / var(--ui-zoom, 1))); }
@@ -4757,11 +4759,11 @@ body.is-mobile .friend-row { background: rgba(255,255,255,.04); margin: 0 10px 6
 body.is-mobile .quest-row { border-radius: 22px; margin-left: 10px; margin-right: 10px; }
 body.is-mobile .quest-bar, body.is-mobile .quest-bar-fill { border-radius: 8px; }
 body.is-mobile .code-display { border-radius: 16px; }
-body.is-mobile .shop-topbar { margin: 8px 10px 0; border-radius: 26px; }
+body.is-mobile .shop-topbar { margin: 8px 10px 0; border-radius: 26px; gap: 8px; padding: 10px 14px; }
+body.is-mobile .shop-home-icon { display: none; }   /* (it took a whole line) */
 body.is-mobile .shop-section-bar { margin: 8px 10px 0; padding: 8px 10px; border-radius: 20px; border-bottom: none; }
 body.is-mobile .shop-sec-tabs { width: 100%; }
 body.is-mobile .shop-sec-btn { flex: 1; justify-content: center; padding: 7px 10px; }
-body.is-mobile .shop-sec-desc { display: none; }
 body.is-mobile .shop-tab, body.is-mobile .shop-browse-opt, body.is-mobile .shop-orb-chip, body.is-mobile .shop-mgr-tab { border-radius: 18px; }
 body.is-mobile .shop-search, body.is-mobile .shop-search input { border-radius: 20px; }
 body.is-mobile .shop-item-card, body.is-mobile .theme-card { border-radius: 24px; overflow: hidden; }
@@ -5472,9 +5474,9 @@ body.is-mobile .thread-curve { top: -14px; height: 32px; }
   grid-column: 1 / -1; position: relative; display: flex; align-items: center; gap: 18px; min-height: 150px; padding: 24px 28px;
   overflow: hidden; text-align: left; color: #fff; cursor: pointer; border: 1px solid rgba(255,255,255,.12); border-radius: 16px;
   background: radial-gradient(120% 140% at 85% 20%, #3b1d7a 0%, #160b33 45%, #070512 100%);
-  box-shadow: 0 10px 30px rgba(20,8,60,.45), inset 0 1px 0 rgba(255,255,255,.12); transition: transform .15s ease, box-shadow .15s ease;
+  transition: filter .15s ease;
 }
-.fg-feature:hover { transform: translateY(-2px); box-shadow: 0 16px 40px rgba(60,20,160,.5), inset 0 1px 0 rgba(255,255,255,.16); }
+.fg-feature:hover { filter: brightness(1.12); }
 .fgf-sky { position: absolute; inset: 0; pointer-events: none; background:
   radial-gradient(2px 2px at 12% 30%, #fff8, transparent 60%), radial-gradient(1.5px 1.5px at 28% 70%, #fff7, transparent 60%),
   radial-gradient(1.5px 1.5px at 45% 22%, #fff6, transparent 60%), radial-gradient(2px 2px at 62% 80%, #fff7, transparent 60%),
@@ -5487,9 +5489,9 @@ body.is-mobile .thread-curve { top: -14px; height: 32px; }
 @keyframes fgfOrbit { from { transform: rotate(0deg) translateX(-64px) rotate(0deg); } to { transform: rotate(360deg) translateX(-64px) rotate(-360deg); } }
 .fgf-copy { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .fgf-kicker { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #c9b8ff; }
-.fgf-title { font-size: 34px; line-height: 1.05; font-weight: 900; letter-spacing: .01em; background: linear-gradient(90deg, #fff, #d7c8ff 55%, #9e86ff); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: 0 0 30px rgba(160,120,255,.35); }
+.fgf-title { font-size: 34px; line-height: 1.05; font-weight: 900; letter-spacing: .01em; color: #fff; }
 .fgf-sub { font-size: 14px; color: rgba(255,255,255,.75); max-width: 460px; }
-.fgf-play { position: relative; z-index: 1; flex: none; margin-right: 150px; padding: 12px 26px; border-radius: 999px; font-weight: 900; letter-spacing: .08em; background: linear-gradient(180deg, #fff, #ddd3ff); color: #24105a; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.fgf-play { position: relative; z-index: 1; flex: none; margin-right: 150px; padding: 12px 26px; border-radius: 999px; font-weight: 800; background: #fff; color: #24105a; }
 @media (max-width: 700px) {
   .fg-feature { flex-direction: column; align-items: flex-start; min-height: 0; padding: 20px; }
   .fgf-ring { right: -40px; width: 120px; height: 120px; margin-top: -60px; }
@@ -6140,29 +6142,24 @@ body.is-mobile.keyboard-open {
 }
 .shop-sec-tabs {
   display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: 10px;
-  background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.07);
+  background: var(--bg-tertiary); border: 1px solid var(--divider);
 }
 .shop-sec-btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 8px;
   border: none; background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 700;
   cursor: pointer; transition: background .12s ease, color .12s ease;
 }
-.shop-sec-btn:hover { color: var(--text-normal); background: rgba(255,255,255,.06); }
+.shop-sec-btn:hover { color: var(--text-normal); background: var(--bg-modifier-hover); }
 .shop-sec-btn.on { background: var(--accent); color: #fff; }
-.shop-sec-btn[data-shop-section="rush"].on { background: linear-gradient(135deg, var(--accent), #eb459e); color: #fff; }
+.shop-sec-btn:not(.on) .shop-sec-count { background: var(--bg-modifier-selected); }
 .shop-sec-count {
   font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
   background: rgba(0,0,0,.22); color: inherit;
 }
-.shop-sec-desc { font-size: 12.5px; color: var(--text-muted); }
 
 .shop-rush-banner {
-  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; margin-bottom: 18px;
-  border-radius: 12px; border: 1px solid rgba(255,255,255,.09);
-  background: linear-gradient(135deg, rgba(88,101,242,.22), rgba(235,69,158,.16) 55%, rgba(240,178,50,.14));
-}
-.shop-rush-banner.is-classic {
-  background: linear-gradient(135deg, rgba(88,101,242,.18), rgba(88,101,242,.06) 60%, rgba(255,255,255,.03));
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 16px; margin-bottom: 18px;
+  border-radius: 8px; background: var(--bg-secondary);
 }
 .shop-rush-switch-btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
@@ -6184,20 +6181,15 @@ body.is-mobile.keyboard-open {
   text-transform: none; letter-spacing: 0; cursor: pointer;
 }
 .shop-sec-more-link:hover { background: rgba(255,255,255,.16); border-color: var(--accent); }
-.shop-rush-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.shop-rush-title { font-size: 16px; font-weight: 800; letter-spacing: .02em; color: var(--text-normal); }
-.shop-rush-count {
-  font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
-  background: rgba(255,255,255,.12); color: #fff;
-}
+.shop-rush-title { font-size: 16px; font-weight: 700; color: var(--text-normal); }
 .shop-rush-sub { font-size: 13px; color: var(--text-muted); line-height: 1.4; }
 .shop-rush-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .shop-rush-pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px;
-  background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.09); color: var(--text-normal);
-  font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .12s ease, border-color .12s ease;
+  background: var(--bg-tertiary); border: 1px solid var(--divider); color: var(--text-normal);
+  font-size: 12.5px; font-weight: 600; cursor: pointer; transition: border-color .12s ease;
 }
-.shop-rush-pill:hover { background: rgba(255,255,255,.12); border-color: var(--accent); }
+.shop-rush-pill:hover { border-color: var(--accent); }
 .shop-rush-pill span { color: var(--text-muted); font-size: 11.5px; font-weight: 700; }
 
 .shop-filter-bar {
@@ -6224,17 +6216,15 @@ body.is-mobile.keyboard-open {
 .shop-load-more-sub { font-size: 12px; color: var(--text-muted); }
 .admin-gsr-note { font-size: 12px; color: var(--text-muted); margin-top: 8px; width: 100%; }
 .shop-buy-entire-top, .shop-buy-entire-btn {
-  display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px;
-  background: linear-gradient(135deg, var(--accent), #eb459e); color: #fff; border: none;
-  font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
-  box-shadow: 0 2px 10px rgba(88,101,242,.35); transition: filter .12s ease, transform .12s ease;
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 6px;
+  background: var(--accent); color: #fff; border: none;
+  font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: filter .12s ease;
 }
 .shop-buy-entire-top:hover, .shop-buy-entire-btn:hover { filter: brightness(1.1); }
-.shop-buy-entire-top:active, .shop-buy-entire-btn:active { transform: scale(.97); }
+body:not(.is-mobile) .shop-buy-entire-btn { display: none; }   /* (the one next to the search box is hidden on phones) */
 .shop-buy-entire-top.is-done, .shop-buy-entire-btn.is-done {
   background: rgba(255,255,255,.1); color: var(--text-muted); box-shadow: none; cursor: default; filter: none;
 }
-.shop-rush-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 body.is-mobile .shop-buy-entire-top { display: none; }
 body.is-mobile .shop-filter-bar { padding: 8px 10px; gap: 6px; }
 body.is-mobile .shop-filter-select { flex: 1 1 130px; min-width: 0; }
@@ -8601,7 +8591,6 @@ body.is-mobile .shop-cm-row { flex-wrap: nowrap; }
 /* a Shop card whose item is on its way (FxShopPlus.cardButtonHTML) */
 .sic-btn.sic-on-way, .sic-btn.sic-on-way:hover { background: var(--bg-modifier-hover); color: var(--text-muted); cursor: default; font-variant-numeric: tabular-nums; }
 
-.dlv-banner .shop-rush-count { background: var(--bg-modifier-selected); color: var(--text-normal); }
 .dlv-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .dlv-pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px;
@@ -8756,35 +8745,10 @@ body.theme-light .hol-wrap { --hol-ice: #0369a1; --hol-ice-soft: rgba(14, 165, 2
 .hol-lights i:nth-child(3n + 1)::before { animation-delay: -.9s; }
 .hol-lights i:nth-child(3n + 2)::before { animation-delay: -1.8s; }
 @keyframes holTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
-/* a big, faint snowflake turning very slowly behind the text */
-.hol-flake, .hol-flake::before, .hol-flake::after {
-  position: absolute; width: 10px; height: 132px; color: rgba(224, 242, 254, .16); pointer-events: none;
-  background:
-    linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat,
-    linear-gradient(45deg, transparent 45%, currentColor 46% 54%, transparent 55%) center 9px / 10px 10px no-repeat,
-    linear-gradient(-45deg, transparent 45%, currentColor 46% 54%, transparent 55%) center 9px / 10px 10px no-repeat,
-    linear-gradient(135deg, transparent 45%, currentColor 46% 54%, transparent 55%) center calc(100% - 9px) / 10px 10px no-repeat,
-    linear-gradient(-135deg, transparent 45%, currentColor 46% 54%, transparent 55%) center calc(100% - 9px) / 10px 10px no-repeat,
-    radial-gradient(circle, currentColor 0 3px, transparent 3.5px) center / 10px 10px no-repeat;
-}
-.hol-flake { right: 64px; top: 50%; margin-top: -66px; z-index: -1; animation: holFlakeTurn 90s linear infinite; }
-.hol-flake::before, .hol-flake::after { content: ''; left: 0; top: 0; }
-.hol-flake::before { transform: rotate(60deg); }
-.hol-flake::after { transform: rotate(-60deg); }
-@keyframes holFlakeTurn { to { transform: rotate(360deg); } }
 .hol-hero-main { position: relative; z-index: 1; min-width: 0; max-width: 620px; }
-.hol-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: #bae6fd; opacity: .9; }
 .hol-title { margin: 4px 0 6px; font-size: 26px; font-weight: 800; line-height: 1.15; color: #fff; text-shadow: 0 2px 14px rgba(125, 211, 252, .35); }
 .hol-sub { font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, .78); }
 .hol-disc { margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: #bae6fd; }
-.hol-chip {
-  position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
-  padding: 9px 14px; border-radius: 10px; background: rgba(2, 6, 23, .42); border: 1px solid rgba(186, 230, 253, .22);
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
-}
-.hol-chip-k { font-size: 10.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #bae6fd; }
-.hol-chip-v { font-size: 20px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
-.hol-chip.is-over .hol-chip-k { color: rgba(255, 255, 255, .8); font-size: 12px; }
 
 /* ---- sections ---- */
 .hol-sec { margin-top: 24px; }
@@ -8881,19 +8845,16 @@ body.theme-light .hol-wrap { --hol-ice: #0369a1; --hol-ice-soft: rgba(14, 165, 2
 @media (max-width: 640px) {
   .hol-hero { padding: 38px 16px 16px; min-height: 0; }
   .hol-title { font-size: 22px; }
-  .hol-flake { right: 18px; }
-  .hol-chip { align-items: flex-start; }
   .hol-deals, .hol-upgs { grid-template-columns: 1fr; }
 }
 /* No moving snow, lights or spinning flake for anyone who asked for less motion, and none at all in Epilepsy mode. */
 @media (prefers-reduced-motion: reduce) {
-  .hol-hero::before, .hol-hero::after, .hol-lights i::before, .hol-flake { animation: none; }
+  .hol-hero::before, .hol-hero::after, .hol-lights i::before { animation: none; }
   .hol-deal, .hol-deal:hover { transition: none; transform: none; }
 }
 html[data-epilepsy] .hol-hero::before,
 html[data-epilepsy] .hol-hero::after,
-html[data-epilepsy] .hol-lights i::before,
-html[data-epilepsy] .hol-flake { animation: none !important; }
+html[data-epilepsy] .hol-lights i::before { animation: none !important; }
 
 /* ======== #128: Bank > Security: Absolute Zero, Flashbang, the Transactions Freezer and frozen cards (cardsec.js, bank.js) ======== */
 /* ---- #128: Card security (cardsec.js, Bank > Security) and frozen cards (bank.js) ---- */
@@ -9196,7 +9157,8 @@ body.fxj-open #toast-stack { z-index: 1300; }
 .bnd-name { font-size: 17px; font-weight: 800; line-height: 1.2; color: var(--text-normal); overflow-wrap: anywhere; }
 .bnd-desc { font-size: 12.5px; line-height: 1.35; color: var(--text-muted); overflow-wrap: anywhere; }
 /* the items */
-.bnd-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
+.bnd-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }   /* (centered, for sets that don't fill the last row) */
+.bnd-tiles > .bnd-tile { flex: 0 0 calc((100% - 16.5px) / 3); min-width: 0; }
 .bnd-tile {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0;
   padding: 6px 6px 7px; border-radius: 8px; background: var(--bg-tertiary); border: 1px solid var(--divider);
@@ -9254,7 +9216,8 @@ body.fxj-open #toast-stack { z-index: 1300; }
 }
 body.is-mobile .shop-tabs { flex-wrap: wrap; flex-shrink: 1; min-width: 0; row-gap: 2px; }
 @media (max-width: 420px) {
-  .bnd-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .bnd-tiles { gap: 6px; }
+  .bnd-tiles > .bnd-tile { flex-basis: calc((100% - 12.5px) / 3); }
   .bnd-tile { padding: 5px 4px 6px; }
 }
 
@@ -9424,3 +9387,93 @@ html[data-epilepsy] .frame-cyclone::before { animation: none !important; }
   .nameplate-water::before, .nameplate-water::after, .nameplate-tornado::before,
   .frame-riptide::before, .frame-riptide::after, .frame-cyclone::before { animation: none !important; }
 }
+
+/* ============ The Christmas Event, New Years Event and Seasonal Pass (2026-12-21) ============
+   The pages themselves are in season.css (loaded when one is opened). Here: what the limited themes do behind the
+   panels, the Codes card in Settings, the event tab's jump and kind buttons, and the banner across a bundle's card. */
+
+/* Limited themes. Each is one layer behind every panel that only moves by transform or opacity, so it's cheap to draw. */
+body.shop-anim-snow::after, body.shop-anim-xmas::after, body.shop-anim-fireworks::after, body.shop-anim-blizzard::after,
+.sic-theme-preview.sic-theme-snow::before, .sic-theme-preview.sic-theme-xmas::before, .sic-theme-preview.sic-theme-fireworks::before, .sic-theme-preview.sic-theme-blizzard::before {
+  content: ''; position: fixed; z-index: -1; pointer-events: none;
+}
+.sic-theme-preview.sic-theme-snow::before, .sic-theme-preview.sic-theme-xmas::before, .sic-theme-preview.sic-theme-fireworks::before, .sic-theme-preview.sic-theme-blizzard::before { position: absolute; z-index: 0; }
+.sic-theme-snow .sic-theme-overlay, .sic-theme-xmas .sic-theme-overlay, .sic-theme-fireworks .sic-theme-overlay, .sic-theme-blizzard .sic-theme-overlay { position: relative; z-index: 1; }
+/* snow: falling slowly, swaying a little */
+body.shop-anim-snow::after, .sic-theme-preview.sic-theme-snow::before {
+  inset: 0 -20px -420px;
+  background-image:
+    radial-gradient(circle at 10% 8%, rgba(255,255,255,.8) 0 1.6px, transparent 2.6px), radial-gradient(circle at 34% 21%, rgba(255,255,255,.55) 0 1.1px, transparent 2px),
+    radial-gradient(circle at 62% 12%, rgba(255,255,255,.85) 0 2.3px, transparent 3.6px), radial-gradient(circle at 86% 31%, rgba(255,255,255,.5) 0 1.2px, transparent 2px),
+    radial-gradient(circle at 20% 48%, rgba(255,255,255,.75) 0 2px, transparent 3.2px), radial-gradient(circle at 50% 57%, rgba(255,255,255,.5) 0 1.1px, transparent 2px),
+    radial-gradient(circle at 78% 65%, rgba(255,255,255,.8) 0 1.7px, transparent 2.8px), radial-gradient(circle at 8% 79%, rgba(255,255,255,.55) 0 1.2px, transparent 2px),
+    radial-gradient(circle at 43% 88%, rgba(255,255,255,.8) 0 2.1px, transparent 3.3px), radial-gradient(circle at 93% 91%, rgba(255,255,255,.55) 0 1.3px, transparent 2.1px);
+  background-size: 320px 420px;
+  animation: shopSnowFall 18s linear infinite, shopSnowSway 6s ease-in-out infinite alternate;
+}
+@keyframes shopSnowFall { from { transform: translateY(-420px); } to { transform: none; } }
+@keyframes shopSnowSway { from { translate: -14px 0; } to { translate: 14px 0; } }
+.sic-theme-preview.sic-theme-snow::before { background-size: 200px 262px; animation: none; }
+/* Christmas: soft, out-of-focus tree lights glowing up and down */
+body.shop-anim-xmas::after, .sic-theme-preview.sic-theme-xmas::before {
+  inset: 0;
+  background:
+    radial-gradient(circle at 5% 88%, rgba(232,62,84,.4) 0 30px, rgba(232,62,84,.14) 32px 40px, transparent 46px), radial-gradient(circle at 16% 64%, rgba(255,205,96,.34) 0 20px, rgba(255,205,96,.12) 22px 28px, transparent 33px),
+    radial-gradient(circle at 27% 93%, rgba(62,196,122,.34) 0 25px, rgba(62,196,122,.12) 27px 34px, transparent 39px), radial-gradient(circle at 44% 80%, rgba(255,205,96,.28) 0 16px, transparent 24px),
+    radial-gradient(circle at 63% 92%, rgba(232,62,84,.3) 0 22px, rgba(232,62,84,.1) 24px 31px, transparent 36px), radial-gradient(circle at 77% 70%, rgba(62,196,122,.32) 0 28px, rgba(62,196,122,.11) 30px 38px, transparent 44px),
+    radial-gradient(circle at 88% 90%, rgba(255,205,96,.38) 0 34px, rgba(255,205,96,.13) 36px 46px, transparent 52px), radial-gradient(circle at 95% 58%, rgba(232,62,84,.34) 0 19px, rgba(232,62,84,.12) 21px 27px, transparent 32px),
+    radial-gradient(circle at 91% 24%, rgba(255,205,96,.24) 0 15px, transparent 23px), radial-gradient(circle at 72% 14%, rgba(62,196,122,.2) 0 13px, transparent 20px);
+  animation: shopXmasGlow 4.5s ease-in-out infinite alternate;
+}
+@keyframes shopXmasGlow { from { opacity: .5; } to { opacity: 1; } }
+.sic-theme-preview.sic-theme-xmas::before { inset: -20px 0 0; }
+/* fireworks: one burst after another, in three places and colors */
+body.shop-anim-fireworks::after, .sic-theme-preview.sic-theme-fireworks::before {
+  right: calc(6vmin / var(--ui-zoom, 1)); top: calc(4vmin / var(--ui-zoom, 1)); width: calc(48vmin / var(--ui-zoom, 1)); height: calc(48vmin / var(--ui-zoom, 1));
+  background: radial-gradient(circle, rgba(255,246,214,.9) 0 2%, transparent 9%), repeating-conic-gradient(rgba(255,206,92,.95) 0 1.5deg, transparent 2.6deg 9deg, rgba(255,120,110,.8) 10deg 11.4deg, transparent 12.4deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 0 3%, transparent 12%, #000 44%, #000 52%, transparent 68%); mask: radial-gradient(circle, #000 0 3%, transparent 12%, #000 44%, #000 52%, transparent 68%);
+  opacity: 0; animation: shopFireworks 10.5s cubic-bezier(.1,.6,.3,1) infinite;
+}
+@keyframes shopFireworks {
+  0% { transform: translate(0, 0) scale(.05); opacity: 0; filter: none; } 3% { opacity: .85; } 24% { transform: translate(0, 5%) scale(1); opacity: 0; filter: none; }
+  33% { transform: translate(-120%, 45%) scale(.05) rotate(5deg); opacity: 0; filter: hue-rotate(150deg); } 36% { opacity: .75; } 57% { transform: translate(-120%, 50%) scale(.8) rotate(5deg); opacity: 0; filter: hue-rotate(150deg); }
+  66% { transform: translate(-45%, 85%) scale(.05); opacity: 0; filter: hue-rotate(255deg); } 69% { opacity: .8; } 90%, 100% { transform: translate(-45%, 90%) scale(.9); opacity: 0; filter: hue-rotate(255deg); }
+}
+.sic-theme-preview.sic-theme-fireworks::before { right: 8px; top: -8px; width: 104px; height: 104px; opacity: .8; animation: none; }
+/* blizzard: streaks of snow driven across the screen */
+body.shop-anim-blizzard::after, .sic-theme-preview.sic-theme-blizzard::before {
+  inset: -260px 0 0 -420px; opacity: .75;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 260'%3E%3Cg stroke='%23e6f7ff' stroke-linecap='round'%3E%3Cpath stroke-width='1.6' opacity='.55' d='M24 30l38 23.5M176 18l30 18.6M330 44l42 26M96 118l34 21M262 104l46 28.500M20 196l40 24.800M196 206l36 22.300M352 176l32 19.800'/%3E%3Cpath stroke-width='2.600' opacity='.8' d='M118 58l26 16M286 26l20 12.400M52 150l22 13.600M318 148l24 14.900M148 172l20 12.400M388 106l18 11'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='226' cy='70' r='2.200'/%3E%3Ccircle cx='76' cy='88' r='1.600'/%3E%3Ccircle cx='246' cy='166' r='1.900'/%3E%3Ccircle cx='120' cy='236' r='2.200'/%3E%3Ccircle cx='300' cy='226' r='1.600'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 420px 260px;
+  animation: shopBlizzard 2.4s linear infinite;
+}
+@keyframes shopBlizzard { from { transform: none; } to { transform: translate(420px, 260px); } }
+.sic-theme-preview.sic-theme-blizzard::before { inset: 0; background-size: 260px 161px; animation: none; }
+html[data-epilepsy] body.shop-anim-snow::after, html[data-epilepsy] body.shop-anim-xmas::after, html[data-epilepsy] body.shop-anim-blizzard::after { animation: none !important; }
+html[data-epilepsy] body.shop-anim-fireworks::after { animation: none !important; opacity: .45; }
+@media (prefers-reduced-motion: reduce) {
+  body.shop-anim-snow::after, body.shop-anim-xmas::after, body.shop-anim-blizzard::after { animation: none !important; }
+  body.shop-anim-fireworks::after { animation: none !important; opacity: .45; }
+}
+
+/* Codes, at the top of Settings > Frixion App */
+.codes-card { margin: 0 0 20px; padding: 16px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--divider); }
+.codes-card h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; color: var(--text-normal); }
+.codes-card .desc { margin: 0; }
+.codes-row { display: flex; gap: 8px; margin-top: 12px; }
+.codes-row .fld-input { flex: 1; min-width: 0; margin: 0; }
+.codes-row .btn-accent-inline { flex: none; margin: 0; }
+
+/* The event tab: jump to a part, or show one kind of item */
+.hol-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.hol-nav button { padding: 7px 14px; border-radius: 99px; border: 1px solid var(--divider); font: inherit; font-size: 13px; font-weight: 700; color: var(--text-normal); background: var(--bg-secondary); cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+.hol-nav button:hover { background: var(--bg-modifier-hover); border-color: color-mix(in srgb, var(--accent) 45%, var(--divider)); }
+.hol-nav button.on { color: #fff; background: var(--accent); border-color: transparent; }
+.hol-nav button i { font-style: normal; font-size: 11.5px; opacity: .65; font-variant-numeric: tabular-nums; }
+.hol-nav.is-kinds { margin: 0 0 14px; }
+
+/* The banner across the top of a bundle's card, with its name on it */
+.bnd-top { position: relative; isolation: isolate; display: flex; align-items: flex-end; min-height: 118px; margin: -14px -14px 0; padding: 14px; border-radius: 11px 11px 0 0; overflow: hidden; }
+.bnd-top::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 24%, rgba(5,8,16,.85)); }
+.bundle-card .bnd-top .bnd-head { padding-right: 0; }
+.bnd-top .bnd-kind { color: rgba(255,255,255,.88); text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.bnd-top .bnd-name { font-size: 20px; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.6); }

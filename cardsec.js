@@ -23,12 +23,12 @@ const uidNow = () => (typeof myUid !== 'undefined' ? myUid : null);
 const SEC = {
   absoluteZero: {
     name: 'Absolute Zero Transactions Freezer', cost: 150000, tag: 'MANUAL · PERMANENT',
-    desc: "Cancel orders on their way with no cooldown, and freeze any of your cards for hours, days, months, years or forever. A frozen card can't pay for anything, and nobody can hack or rob it.",
-    done: 'Absolute Zero is yours. No more cooldown, and you can freeze your cards now.',
+    desc: "Cancel orders on their way with no cooldown, and freeze any of your cards for hours, days, months, years or forever. Frozen cards can't pay, be hacked or be robbed.",
+    done: 'You now have Absolute Zero. Cancelling orders has no cooldown, and you can freeze your cards.',
   },
   flashbang: {
     name: 'Flashbang Trigger', cost: 80000, tag: 'PASSIVE · PERMANENT',
-    desc: "When someone hacks or robs one of your cards, they're stuck in a white theme for 5 minutes and lose 25% of their credit score (25 points if they're at 0 or below). It goes off once an hour at most.",
+    desc: "When someone hacks or robs one of your cards, they're stuck in a white theme for 5 minutes and lose 25% of their credit score (25 points if they're at 0 or below). Works once an hour at most.",
     done: 'Flashbang Trigger armed.',
   },
 };
@@ -304,9 +304,9 @@ function freezerHTML(az, cards, now) {
       ? `<div class="csec-groups">${groups.map(g => groupHTML(g, lock, now)).join('')}</div>${arrivingHTML}
       <div class="csec-actions">
         <button type="button" class="btn-danger slim" data-csec-cancel="all" data-csec-key="cancel-all"${lock ? ' disabled' : ''}>Cancel All Orders</button>
-        <button type="button" class="btn-secondary slim" data-csec-cancel="chosen" data-csec-key="cancel-chosen"${lock || !picked ? ' disabled' : ''}>${picked ? `Cancel Chosen (${picked})` : 'Cancel Chosen'}</button>
+        <button type="button" class="btn-secondary slim" data-csec-cancel="chosen" data-csec-key="cancel-chosen"${lock || !picked ? ' disabled' : ''}>${picked ? `Cancel Chosen (${picked})` : 'Cancel Selected'}</button>
       </div>`
-      : `<div class="bank-empty csec-empty">Nothing's on its way right now.</div>${arrivingHTML}`;
+      : `<div class="bank-empty csec-empty">No orders on the way.</div>${arrivingHTML}`;
   }
   return `<div class="bank-sec-title">Transactions Freezer</div>
     <div class="csec-panel">
@@ -314,7 +314,7 @@ function freezerHTML(az, cards, now) {
         <div class="csec-head-l"><span class="bsec-c-name">${az ? e(SEC.absoluteZero.name) : 'Basic Transactions Freezer'}</span><span class="bsec-c-tag">${az ? 'NO COOLDOWN' : 'FREE · 30S COOLDOWN'}</span></div>
         ${pill}
       </div>
-      <div class="bsec-c-desc">Cancel Shop orders that haven't arrived yet, even ones someone else bought with your card. The money goes back where it came from. Tick a card (or your Orbs balance) to cancel only what it paid for.</div>
+      <div class="bsec-c-desc">Cancel Shop orders that haven't arrived yet, including ones someone else bought with your card. The money goes back where it came from. Select a card (or your Orbs balance) to cancel only what it paid for.</div>
       ${body}
     </div>`;
 }
@@ -354,7 +354,7 @@ function freezeCardsHTML(cards, now) {
   }
   return `<div class="bank-sec-title">Freeze Cards</div>
     <div class="csec-panel">
-      <div class="bsec-c-desc">A frozen card can't pay for anything, and nobody can hack or rob it. Pick how long, then flip a card's switch. Unfreeze it whenever you want.</div>
+      <div class="bsec-c-desc">Frozen cards can't pay, be hacked or be robbed. Pick how long, then flip a card's switch. You can unfreeze it anytime.</div>
       <div class="csec-dur">
         <span class="csec-dur-lbl">Freeze for</span>
         <input type="number" class="fld-input csec-dur-n" data-csec-key="dur-n" min="1" max="${unit.max || 1}" step="1" value="${forever ? '' : e(cs.dur.n)}"${forever ? ' disabled' : ''} aria-label="How long to freeze">
@@ -482,7 +482,7 @@ function takeOrders(res) {
   if (sp && typeof sp.afterBuy === 'function') {
     try { sp.afterBuy({ now: res.now, granted: got }); } catch (_) {}
   } else {
-    say(got.length === 1 ? `${got[0].name || got[0].item} just arrived.` : `${got.length} things just arrived.`, 'success');
+    say(got.length === 1 ? `${got[0].name || got[0].item} just arrived.` : `${got.length} items arrived.`, 'success');
   }
 }
 function shopPlusRefresh() {
@@ -526,9 +526,9 @@ function askCancel(all) {
   confirmAction({
     title: all ? 'Cancel all orders?' : 'Cancel these orders?',
     body: all
-      ? "Everything that hasn't arrived yet gets cancelled, and the money goes back where it came from."
-      : "Orders paid with what you ticked get cancelled, and the money goes back where it came from.",
-    confirmLabel: 'Yes, Cancel Them',
+      ? "All orders that haven't arrived are cancelled, and the money goes back where it came from."
+      : "Orders paid with what you selected are cancelled, and the money goes back where it came from.",
+    confirmLabel: 'Yes, Cancel Orders',
     danger: true,
     onConfirm: run,
   });
@@ -553,7 +553,7 @@ async function cancelOrders(cards) {
       if (toCards && typeof window.bankRefresh === 'function') window.bankRefresh();
       shopPlusRefresh();
     } else {
-      say('There was nothing left to cancel.');
+      say('No orders left to cancel.');
     }
   } catch (err) {
     failed = true;

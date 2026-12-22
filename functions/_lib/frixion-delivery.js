@@ -239,7 +239,7 @@ export function deliveryPending(u, cat, id, SHOP) {
 export function deliveryAppendWrite(env, deps, name, prof, entries, transforms = [], fields = {}) {
   const cur = deliveriesOf(prof && prof.data), add = (Array.isArray(entries) ? entries : []).filter(isObj).map(stripEntry);
   if (cur.length + add.length > DELIVERY_MAX_PENDING) {
-    deps.fail(409, 'There are too many deliveries on the way right now. Try again once a few show up.');
+    deps.fail(409, 'There are too many deliveries on the way right now. Try again once a few arrive.');
   }
   const tf = (Array.isArray(transforms) ? transforms : []).filter(Boolean);
   const more = Object.entries(isObj(fields) ? fields : {}).filter(([k, v]) => /^[A-Za-z0-9_]{1,60}$/.test(k) && k !== 'deliveries' && v !== undefined);   // (top-level names only)
@@ -614,7 +614,7 @@ async function deliveryOnce(env, b, deps, me, action, now) {
   } else if (action === 'donate') {
     const amt = Math.floor(num(b.orbs));
     if (!(amt >= 1)) fail(400, 'Donate at least 1 Orb.');
-    if (amt > DONATE_MAX) fail(400, 'That\'s more Orbs than the factory can count.');
+    if (amt > DONATE_MAX) fail(400, 'That donation is too big.');
     chg = await deps.prepareCardCharge(env, me, prof, u, amt, { card: b.card, cardId: b.cardId, label: 'Factory Donation', applyFee: true });
     nextD = { ...d, donated: d.donated + amt };
     extra.donatedNow = amt;
@@ -622,10 +622,10 @@ async function deliveryOnce(env, b, deps, me, action, now) {
   } else if (action === 'tip') {
     const amt = Math.floor(num(b.orbs));
     if (!(amt >= 1)) fail(400, 'Tip at least 1 Orb.');
-    if (amt > TIP_MAX) fail(400, 'That tip is way too big.');
+    if (amt > TIP_MAX) fail(400, 'That tip is too big.');
     const target = list.find(e => e.id === String(b.id || ''));
-    if (!target) fail(404, 'That delivery isn\'t on its way any more.');
-    if (isDue(target, now)) fail(409, 'That one already showed up.');
+    if (!target) fail(404, 'That delivery isn\'t on its way anymore.');
+    if (isDue(target, now)) fail(409, 'That delivery already arrived.');
     chg = await deps.prepareCardCharge(env, me, prof, u, amt, { card: b.card, cardId: b.cardId, label: 'Delivery Tip', applyFee: true });
     if (d.upgrades.aiDrivers) {
       extra.cut = 0;
@@ -680,7 +680,7 @@ async function freezeOnce(env, b, deps, me, now, ctx) {
   if (!sel) deps.fail(400, 'Pick which cards to freeze.');
   const absoluteZero = hasAbsoluteZero(hkDoc);
   const readyAt = absoluteZero || !d.freezerAt ? 0 : d.freezerAt + DELIVERY_FREEZER_MS;
-  if (readyAt > now) deps.fail(429, `Your freezer is still cooling down. Try again in ${Math.ceil((readyAt - now) / 1000)} seconds.`, { readyAt });
+  if (readyAt > now) deps.fail(429, `Your freezer is cooling down. Try again in ${Math.ceil((readyAt - now) / 1000)} seconds.`, { readyAt });
   const mainId = wDoc && wDoc.data ? String(wDoc.data.mainCardId || (Array.isArray(wDoc.data.cardIds) && wDoc.data.cardIds[0]) || '') : '';
   const pickOrbs = sel === 'all' || sel.has('orbs') || (!!mainId && sel.has(mainId));
   // The card that paid portion n of entry e on `doc`'s list: the number kept in that list owner's pay map (theirs:

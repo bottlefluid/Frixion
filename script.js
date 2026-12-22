@@ -334,10 +334,10 @@ const BANNER_GRADIENTS = [
 // and they live in the Shop's Themes tab, in its Free section, instead of Settings. Using one sets the profile's `theme`
 // and takes off any bought Shop theme (see freeThemeCardHTML). bg is the Shop card's preview (Sync draws half and half).
 const THEMES = [
-  { key: 'dark',   name: 'Dark',               desc: 'Frixion\'s classic dark look.', bg: ['#1e1f22', '#2b2d31', '#313338'] },
-  { key: 'light',  name: 'Light',              desc: 'Bright and clean.', bg: ['#c9cdd2', '#f2f3f5', '#ffffff'] },
-  { key: 'sync',   name: 'Sync with Computer', desc: 'Light or dark, whichever your device is using.', bg: null },
-  { key: 'ash',    name: 'Ash',                desc: 'Soft mid grey.', bg: ['#3a3c42', '#44474e', '#54575f'] },
+  { key: 'dark',   name: 'Dark',               desc: 'Frixion\'s classic dark theme.', bg: ['#1e1f22', '#2b2d31', '#313338'] },
+  { key: 'light',  name: 'Light',              desc: 'Bright light theme.', bg: ['#c9cdd2', '#f2f3f5', '#ffffff'] },
+  { key: 'sync',   name: 'Sync with Computer', desc: 'Matches your device\'s light or dark mode.', bg: null },
+  { key: 'ash',    name: 'Ash',                desc: 'Mid gray.', bg: ['#3a3c42', '#44474e', '#54575f'] },
   { key: 'onyx',   name: 'Onyx',               desc: 'Pure black.', bg: ['#000000', '#0a0a0b', '#232326'] },
 ];
 // Status is fully automatic now (see computeDisplayStatus) — this is just
@@ -356,19 +356,58 @@ function dndOn() { return !!(myProfile && myProfile.dnd === true); }
 const STARTING_ORBS = 50;
 const PREMIUM_COST_ORBS = 1400;
 
-// ---------- Winter items (#128) ----------
-// The Holiday tab's limited-time Shop items (holiday-data.js, shared with the server). They aren't in the regular
-// Shop's lists, so only the holiday route sells them, but they stay owned after the event, so every lookup below also
-// checks them once the module has loaded.
-let WINTER_SHOP_ITEMS = [];
-const winterShopOpen = () => !!(window.FxHolidayData && FxHolidayData.holidayEventOn());
-const winterItemOf = (cat, id) => (typeof id === 'string' && id.startsWith('wtr_') ? WINTER_SHOP_ITEMS.find(i => i.cat === cat && i.id === id) || null : null);
-import('./holiday-data.js?v=1').then(m => {
-  WINTER_SHOP_ITEMS = Array.isArray(m.WINTER_ITEMS) ? m.WINTER_ITEMS : [];
-  WINTER_SHOP_ITEMS.filter(i => i.cat === 'fonts').forEach(f => SHOP_FONT_BY_ID.set(f.id, f));
+// ---------- Limited items (#128; the events and the Seasonal Pass, 2026-12-21) ----------
+// Items that are only sold or given out for a while (ids wtr_ and lim_): holiday-data.js and season-items.js, shared
+// with the server. They aren't in the regular Shop's lists, so only the events and the Seasonal Pass hand them out, but
+// they stay owned for good, so every lookup below also checks them once they've loaded. The ones for New Years and
+// January are only on the server until January 1 (loadNewYearItems).
+const LIMITED_ITEM_ID = /^(wtr|lim)_/;
+const limitedItems = new Map();   // id -> the item, ready to draw
+const winterItemOf = (cat, id) => { const i = typeof id === 'string' ? limitedItems.get(id) : null; return i && i.cat === cat ? i : null; };
+// Some are drawings (art: a whole svg). Decorations and masks draw it at any size; nameplates and banners get it as a
+// background picture. Each copy gets its own gradient ids, since one in a hidden part of the page would break the rest.
+const svgArtUrl = art => `url(data:image/svg+xml,${encodeURIComponent(art.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')).replace(/[()'*]/g, c => '%' + c.charCodeAt(0).toString(16))})`;
+let limitedArtN = 0;
+const limitedOwnIds = (i, s) => (s.includes(i.id) ? s.split(i.id).join(`${i.id}_${++limitedArtN}`) : s);
+function addLimitedItems(list) {
+  let added = 0;
+  (Array.isArray(list) ? list : []).forEach(i => {
+    if (!i || typeof i.id !== 'string' || limitedItems.has(i.id)) return;
+    const it = { ...i, winter: true };
+    if (i.cat === 'decorations' || i.cat === 'masks') {
+      it.svg = s => limitedOwnIds(i, String(i.art || '')).replace('<svg ', `<svg width="${s}" height="${s}" `);
+      if (i.cat === 'masks') it.mask = true;
+    } else if (i.cat === 'badges') Object.defineProperty(it, 'svg', { get: () => limitedOwnIds(i, String(i.svg || '')), enumerable: true });
+    else if (i.art) it.artUrl = svgArtUrl(i.art);
+    limitedItems.set(i.id, it); added++;
+    if (i.cat === 'fonts') SHOP_FONT_BY_ID.set(i.id, it);
+  });
+  if (!added) return;
   if (typeof myProfile !== 'undefined' && myProfile) applyShopTheme(myProfile.equippedTheme);   // (also puts the worn font back on)
   if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes();
-}).catch(e => console.warn('Winter items not loaded:', e && e.message));
+}
+const seasonClock = () => (window.FxSeason ? FxSeason.now() : Date.now());
+// Whether you can buy it right now (the others come from the Seasonal Pass, gifts and party poppers)
+const limitedOnSale = item => !!(window.FxHolidayData && FxHolidayData.limitedPrice(item, seasonClock()) != null);
+import('./holiday-data.js?v=2').then(m => {
+  addLimitedItems(m.LIMITED_ITEMS);
+  if (Date.now() >= m.NEW_YEAR_AT) loadNewYearItems();
+  // their drawn profile effects, once the page isn't busy
+  setTimeout(() => import('./season-fx.js?v=1').then(f => { Object.assign(FX_DRAW, f.FX); if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes(); }).catch(() => {}), 1500);
+}).catch(e => console.warn('Limited items not loaded:', e && e.message));
+let newYearLoad = null;
+function loadNewYearItems() {
+  if (!newYearLoad) newYearLoad = (async () => {
+    const r = await fetch(`${ADMIN_API}/season-items`);
+    if (!r.ok) throw new Error('not out yet');
+    const j = await r.json(), m = await import('./holiday-data.js?v=2');
+    m.addLimited(j.items);
+    addLimitedItems(j.items);
+    import('./season-fx-2.js?v=1').then(f => { Object.assign(FX_DRAW, f.FX); if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes(); }).catch(() => {});
+    return true;
+  })().catch(() => { newYearLoad = null; return false; });
+  return newYearLoad;
+}
 
 // ---------- Avatar Decorations (Shop) ----------
 // Each decoration is drawn as a small original SVG rather than an image
@@ -378,39 +417,39 @@ import('./holiday-data.js?v=1').then(m => {
 // a function so the markup can be regenerated at whatever pixel size a
 // given avatar happens to render at.
 const AVATAR_DECORATIONS = [
-  { id: 'halo', name: 'Halo', desc: 'A golden ring floating above your avatar.', price: 500, featured: true,
+  { id: 'halo', name: 'Halo', desc: 'Golden ring floating above your avatar.', price: 500, featured: true,
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><ellipse cx="50" cy="14" rx="20" ry="7" fill="none" stroke="#ffd76a" stroke-width="5"/><ellipse cx="50" cy="14" rx="20" ry="7" fill="none" stroke="#fff3c4" stroke-width="1.5" opacity=".8"/></svg>` },
-  { id: 'cat-ears', name: 'Cat Ears', desc: 'A pair of pink-lined cat ears.', price: 450,
+  { id: 'cat-ears', name: 'Cat Ears', desc: 'Pink-lined cat ears.', price: 450,
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M22 30 L14 8 L38 22 Z" fill="#3a2a20"/><path d="M25 26 L20 13 L34 22 Z" fill="#e8a3b0"/><path d="M78 30 L86 8 L62 22 Z" fill="#3a2a20"/><path d="M75 26 L80 13 L66 22 Z" fill="#e8a3b0"/></svg>` },
-  { id: 'devil-horns', name: 'Devil Horns', desc: 'A pair of small curved red horns.', price: 450,
+  { id: 'devil-horns', name: 'Devil Horns', desc: 'Small curved red horns.', price: 450,
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M30 26 Q24 10 34 4 Q30 16 36 24 Z" fill="#c0392b"/><path d="M70 26 Q76 10 66 4 Q70 16 64 24 Z" fill="#c0392b"/></svg>` },
-  { id: 'crown', name: 'Crown', desc: 'A little jeweled crown resting on top.', price: 650, featured: true,
+  { id: 'crown', name: 'Crown', desc: 'Small jeweled crown.', price: 650, featured: true,
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M28 24 L34 8 L44 18 L50 6 L56 18 L66 8 L72 24 Z" fill="#f0b232" stroke="#c98a1c" stroke-width="1.5" stroke-linejoin="round"/><circle cx="34" cy="8" r="3" fill="#ff5e5e"/><circle cx="50" cy="6" r="3" fill="#5ec7ff"/><circle cx="66" cy="8" r="3" fill="#7ee787"/></svg>` },
-  { id: 'bow', name: 'Bow', desc: 'A cute pink ribbon bow.', price: 400,
+  { id: 'bow', name: 'Bow', desc: 'Pink ribbon bow.', price: 400,
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M50 14 L28 4 Q22 14 32 20 Z" fill="#ff6f9c"/><path d="M50 14 L72 4 Q78 14 68 20 Z" fill="#ff6f9c"/><circle cx="50" cy="14" r="5" fill="#e8497a"/></svg>` },
-  { id: 'sparkle-ring', name: 'Sparkle Ring', desc: 'A scatter of little stars around your avatar.', price: 500,
+  { id: 'sparkle-ring', name: 'Sparkle Ring', desc: 'Small stars around your avatar.', price: 500,
     svg: (s) => {
       const star = (cx, cy, sc) => `<path transform="translate(${cx},${cy}) scale(${sc})" d="M0 -6 L1.6 -1.6 L6 0 L1.6 1.6 L0 6 L-1.6 1.6 L-6 0 L-1.6 -1.6 Z" fill="#ffe066"/>`;
       return `<svg viewBox="0 0 100 100" width="${s}" height="${s}">${star(16, 20, 1)}${star(84, 20, 0.8)}${star(12, 60, 0.7)}${star(88, 66, 1)}</svg>`;
     } },
-  { id: 'headphones', name: 'Headphones', desc: 'Chunky over-ear headphones for the music lovers.', price: 550,
+  { id: 'headphones', name: 'Headphones', desc: 'Chunky over-ear headphones.', price: 550,
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M14 50 Q14 10 50 10 Q86 10 86 50" fill="none" stroke="#2b2d31" stroke-width="7" stroke-linecap="round"/><path d="M14 50 Q14 10 50 10 Q86 10 86 50" fill="none" stroke="#5865f2" stroke-width="3" stroke-linecap="round"/><rect x="4" y="42" width="16" height="26" rx="7" fill="#2b2d31"/><rect x="80" y="42" width="16" height="26" rx="7" fill="#2b2d31"/><rect x="7" y="46" width="10" height="18" rx="4" fill="#5865f2"/><rect x="83" y="46" width="10" height="18" rx="4" fill="#5865f2"/></svg>` },
-  { id: 'flower-crown', name: 'Flower Crown', desc: 'A ring of spring flowers resting on your head.', price: 600, featured: true,
+  { id: 'flower-crown', name: 'Flower Crown', desc: 'Ring of spring flowers.', price: 600, featured: true,
     svg: (s) => {
       const flower = (cx, cy, c) => `<g transform="translate(${cx},${cy})"><circle r="4.5" cy="-4" fill="${c}"/><circle r="4.5" cx="4" fill="${c}"/><circle r="4.5" cy="4" fill="${c}"/><circle r="4.5" cx="-4" fill="${c}"/><circle r="3" fill="#ffe066"/></g>`;
       return `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M20 22 Q50 4 80 22" fill="none" stroke="#3f8f4a" stroke-width="3"/>${flower(22, 22, '#ff8fb8')}${flower(36, 13, '#c9a0ff')}${flower(50, 10, '#ff6f9c')}${flower(64, 13, '#8fd0ff')}${flower(78, 22, '#ffb36b')}</svg>`;
     } },
-  { id: 'party-hat', name: 'Party Hat', desc: 'A striped cone hat — every day is a party.', price: 400,
+  { id: 'party-hat', name: 'Party Hat', desc: 'Striped cone party hat.', price: 400,
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M50 0 L66 30 L34 30 Z" fill="#f23f42"/><path d="M50 0 L55 10 L45 10 Z M42 16 L58 16 L61 22 L39 22 Z" fill="#ffe066"/><circle cx="50" cy="2" r="4" fill="#5ec7ff"/><path d="M34 30 L66 30" stroke="#fff" stroke-width="2"/></svg>` },
-  { id: 'angel-wings', name: 'Angel Wings', desc: 'Soft feathered wings on either side.', price: 750,
+  { id: 'angel-wings', name: 'Angel Wings', desc: 'Feathered wings on both sides.', price: 750,
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><path d="M16 60 Q-4 40 6 20 Q14 36 22 34 Q10 48 20 56 Z" fill="#fff" stroke="#d6dcff" stroke-width="1.5"/><path d="M84 60 Q104 40 94 20 Q86 36 78 34 Q90 48 80 56 Z" fill="#fff" stroke="#d6dcff" stroke-width="1.5"/></svg>` },
   // the black hole and space set (v4.72, request 84)
-  { id: 'pocket-blackhole', name: 'Pocket Black Hole', desc: 'A tiny black hole floating by your picture, wrapped in its glowing disk.', price: 750, collection: 'space',
+  { id: 'pocket-blackhole', name: 'Pocket Black Hole', desc: 'Small black hole with a glowing disk.', price: 750, collection: 'space',
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><circle cx="83" cy="17" r="16" fill="#ff8a2a" opacity=".12"/><circle cx="83" cy="17" r="10" fill="#ffb35c" opacity=".18"/><circle cx="64" cy="5" r="1" fill="#fff"/><circle cx="97" cy="34" r=".8" fill="#fff"/><circle cx="72" cy="31" r=".6" fill="#fff"/><g transform="rotate(-22 83 17)"><path d="M68 17 A15 4.8 0 0 1 98 17" fill="none" stroke="#ffcf8a" stroke-width="2.2" stroke-linecap="round" opacity=".85"/><circle cx="83" cy="17" r="6.2" fill="#040306"/><path d="M75 14.5 A9 8 0 0 1 91 14.5" fill="none" stroke="#ffd59a" stroke-width="1.4" opacity=".75"/><circle cx="83" cy="17" r="6.9" fill="none" stroke="#fff1d6" stroke-width="1.1"/><path d="M68 17 A15 4.8 0 0 0 98 17" fill="none" stroke="#ff9a3c" stroke-width="3" stroke-linecap="round"/><path d="M72 17 A11 3.4 0 0 0 94 17" fill="none" stroke="#fff3dc" stroke-width="1.2" stroke-linecap="round" opacity=".9"/></g></svg>` },
   // the water and tornado sets (#151, sold together as bundles too)
-  { id: 'water-bubbles', name: 'Water Bubbles', desc: 'A few shiny bubbles floating up beside your picture.', price: 700, collection: 'water',
+  { id: 'water-bubbles', name: 'Water Bubbles', desc: 'Shiny bubbles floating up beside your picture.', price: 700, collection: 'water',
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><g fill="#5cc8ff" fill-opacity=".16" stroke="#aeeaff" stroke-width="1.3"><circle cx="85" cy="22" r="9"/><circle cx="93" cy="41" r="5"/><circle cx="74" cy="7" r="4"/><circle cx="90" cy="4.5" r="2.4"/><circle cx="97" cy="55" r="2.6"/></g><g fill="none" stroke="#fff" stroke-linecap="round" stroke-opacity=".85"><path d="M79.2 20.4 A6 6 0 0 1 82 16.8" stroke-width="1.6"/><path d="M89.8 40.1 A3.3 3.3 0 0 1 91.4 38.1" stroke-width="1.1"/><path d="M71.5 6.3 A2.6 2.6 0 0 1 72.7 4.8" stroke-width=".9"/></g><circle cx="88.6" cy="26.2" r="1.2" fill="#fff" fill-opacity=".55"/></svg>` },
-  { id: 'tiny-tornado', name: 'Tiny Tornado', desc: 'A little tornado spinning up dust right next to your picture.', price: 750, collection: 'tornado',
+  { id: 'tiny-tornado', name: 'Tiny Tornado', desc: 'Small tornado kicking up dust beside your picture.', price: 750, collection: 'tornado',
     svg: (s) => `<svg viewBox="0 0 100 100" width="${s}" height="${s}"><ellipse cx="86" cy="3" rx="14" ry="2.8" fill="#6f7f7a" fill-opacity=".6"/><path d="M73.5 4 Q78 20 79.8 34.5 L81.4 34.5 Q85.5 20 98.5 4 Z" fill="#9fb3ac" fill-opacity=".35"/><g fill="none" stroke="#d3ded9" stroke-linecap="round"><ellipse cx="86" cy="4.5" rx="12.5" ry="2.6" stroke-width="1.7"/><ellipse cx="85.4" cy="9.5" rx="10.5" ry="2.3" stroke-width="1.6"/><ellipse cx="84.5" cy="14.5" rx="8.6" ry="2" stroke-width="1.5"/><ellipse cx="83.4" cy="19.5" rx="6.8" ry="1.7" stroke-width="1.4"/><ellipse cx="82.2" cy="24.4" rx="5" ry="1.4" stroke-width="1.3"/><ellipse cx="81.2" cy="29.2" rx="3.4" ry="1.1" stroke-width="1.2"/><ellipse cx="80.6" cy="33.4" rx="2" ry=".8" stroke-width="1.1"/></g><path d="M76 8 Q83 13 92 9 M78.5 18 Q84 21 89 17.5" fill="none" stroke="#fff" stroke-width=".9" stroke-opacity=".7" stroke-linecap="round"/><ellipse cx="80.6" cy="36" rx="7.5" ry="2.3" fill="#a8916a" fill-opacity=".55"/><g fill="#6d5a3f"><circle cx="72.5" cy="30" r=".9"/><circle cx="90" cy="27" r=".8"/><circle cx="70" cy="22" r=".7"/><circle cx="94" cy="16" r=".6"/></g></svg>` },
 ];
 // Admin/owner-published decorations, drawn in-app rather than hand-coded —
@@ -418,7 +457,7 @@ const AVATAR_DECORATIONS = [
 // alongside the built-in catalog everywhere a decoration can be looked up
 // or bought, so they behave exactly like any other item once published.
 let customDecorations = [];
-function decorationById(id) { return AVATAR_DECORATIONS.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.decorations.get(id)) || customDecorations.find(d => d.id === id) || null; }
+function decorationById(id) { return AVATAR_DECORATIONS.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.decorations.get(id)) || customDecorations.find(d => d.id === id) || winterItemOf('decorations', id) || winterItemOf('masks', id) || null; }
 
 // Nameplates — a decorative background that sits behind the name/status
 // block in the profile popup. All CSS-driven (gradient + pattern, some
@@ -428,14 +467,14 @@ const NAMEPLATES = [
   { id: 'blazing', name: 'Blazing', desc: 'Embers glowing at the base of your name.', price: 500, cssClass: 'nameplate-blazing', animated: true },
   { id: 'starfall', name: 'Starfall', desc: 'A twinkling night sky behind your name.', price: 500, cssClass: 'nameplate-starfall', animated: true },
   { id: 'ocean', name: 'Ocean', desc: 'Calm waves along the bottom edge.', price: 400, cssClass: 'nameplate-ocean', animated: false },
-  { id: 'aurora', name: 'Aurora', desc: 'Slow-shifting teal and violet, like real aurora light.', price: 650, cssClass: 'nameplate-aurora', animated: true, featured: true },
+  { id: 'aurora', name: 'Aurora', desc: 'Slow-shifting teal and violet aurora light.', price: 650, cssClass: 'nameplate-aurora', animated: true, featured: true },
   { id: 'blossom', name: 'Blossom', desc: 'Soft pink petals drifting in the background.', price: 400, cssClass: 'nameplate-blossom', animated: false },
   { id: 'cybergrid', name: 'Cybergrid', desc: 'A glowing green grid with a scanning line.', price: 550, cssClass: 'nameplate-cybergrid', animated: true },
   { id: 'sunset', name: 'Sunset', desc: 'A warm sun setting behind your name.', price: 450, cssClass: 'nameplate-sunset', animated: false },
   { id: 'galaxy', name: 'Galaxy', desc: 'Drifting nebula colors dotted with stars.', price: 700, cssClass: 'nameplate-galaxy', animated: true, featured: true },
   { id: 'lava', name: 'Lava', desc: 'Molten lava flowing along your name.', price: 600, cssClass: 'nameplate-lava', animated: true },
   // the black hole and space set (v4.72, request 84)
-  { id: 'blackhole', name: 'Black Hole', desc: 'A black hole at the end of your name, its glowing disk always turning.', price: 800, cssClass: 'nameplate-blackhole', animated: true, collection: 'space' },
+  { id: 'blackhole', name: 'Black Hole', desc: 'Black hole with a turning, glowing disk at the end of your name.', price: 800, cssClass: 'nameplate-blackhole', animated: true, collection: 'space' },
   { id: 'planetrise', name: 'Planetrise', desc: 'The glowing edge of a planet rising under your name, with stars above.', price: 600, cssClass: 'nameplate-planetrise', animated: false, collection: 'space' },
   // the water and tornado sets (#151)
   { id: 'water', name: 'Water', desc: 'Light rippling through deep water behind your name, with bubbles drifting up.', price: 750, cssClass: 'nameplate-water', animated: true, collection: 'water' },
@@ -446,11 +485,21 @@ let customNameplates = [];
 // When equipped, they replace the solid/gradient banner picked in Profile
 // settings. Stored in the shopBanners Firestore collection.
 let customBanners = [];
-function bannerById(id) { return id ? customBanners.find(b => b.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.banners.get(id)) || winterItemOf('banners', id) || null : null; }
+// The banners that come with the sets in Bundles (2026-12-21): drawings, 600x200, with the left kept calm because your
+// picture sits there. The colors show where a drawing can't.
+const SHOP_BANNERS = [
+  { id: 'blackhole', name: 'Black Hole', desc: 'Black hole in a glowing disk, bending the light around it.', price: 1000, animated: false, collection: 'space',
+    colors: ['#050309', '#4a1a2a', '#ff9a3c'], angle: 120, artUrl: svgArtUrl('<svg viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice" fill="none" stroke-linecap="round"><defs><radialGradient id="a" cx=".71" cy=".48" r=".66"><stop stop-color="#8a3a10"/><stop offset=".28" stop-color="#4a1a2a"/><stop offset=".62" stop-color="#170b26"/><stop offset="1" stop-color="#050309"/></radialGradient><linearGradient id="b"><stop stop-color="#ff6a12" stop-opacity="0"/><stop offset=".2" stop-color="#ff8426"/><stop offset=".46" stop-color="#fff1d2"/><stop offset=".72" stop-color="#ffb35a"/><stop offset="1" stop-color="#ff5a08" stop-opacity="0"/></linearGradient><radialGradient id="c"><stop offset=".55" stop-color="#ff9a3c" stop-opacity=".55"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient></defs><path fill="url(#a)" d="M0 0h600v200H0z"/><path d="M0.1 89.4h0M187 9h0M516.3 81.7h0M310.5 93.5h0M283.4 56.3h0M131.1 142.7h0M84.4 76.1h0M352.8 165.3h0M229.6 16.9h0M130.5 147.1h0M355.4 110.9h0M287.2 47h0M184.7 159.2h0M7 38.6h0M345.6 142.6h0M8.1 76.8h0M532.2 104.4h0M58.1 122.1h0M575.4 64.1h0M540.8 3.7h0M430.5 161.6h0M569.6 57.4h0M100 159.9h0M568.8 146.4h0M599.9 160.1h0M258.9 51h0M369.3 4.8h0M571.1 166.3h0M211 174.8h0M0.8 133.2h0M570.7 110h0M407.5 101.9h0M511.8 86.7h0M556.6 199.6h0M255.2 162.2h0M304.7 45.1h0M28.7 10.4h0M496.3 21.8h0M210.5 110.2h0M226 94.5h0M63.6 75.8h0M104.7 114.6h0M330.4 185h0M59.1 195.9h0M596.4 154.9h0M339.1 73.9h0" stroke="#ffe9d2" stroke-width="1.3" opacity=".65"/><path d="M516.7 129.2h0M301.3 61.2h0M319.7 51.3h0M577.5 113.9h0M546.2 29.4h0M95.6 192.3h0M414.6 57.6h0M495.9 72.7h0M527.4 96.7h0M305.4 46.2h0M60.3 159.6h0M524 52.5h0" stroke="#fff" stroke-width="2.3"/><path d="M20 150c70-34 130-20 196-46M60 28c60 14 96 4 150 22" stroke="#b07cff" stroke-width="26" opacity=".07"/><g transform="rotate(-13 425 96)"><circle cx="425" cy="96" r="96" fill="url(#c)"/><ellipse cx="425" cy="96" rx="186" ry="33" stroke="url(#b)" stroke-width="13" opacity=".42"/><ellipse cx="425" cy="96" rx="148" ry="24" stroke="url(#b)" stroke-width="12" opacity=".7"/><ellipse cx="425" cy="96" rx="112" ry="16" stroke="url(#b)" stroke-width="7"/><circle cx="425" cy="96" r="52" stroke="#ff9438" stroke-width="12" opacity=".5"/><circle cx="425" cy="96" r="47" stroke="#ffe6bd" stroke-width="4"/><circle cx="425" cy="96" r="45" fill="#000"/><path d="M239 96a186 33 0 0 0 372 0" stroke="url(#b)" stroke-width="13" opacity=".62"/><path d="M277 96a148 24 0 0 0 296 0" stroke="url(#b)" stroke-width="12"/><path d="M313 96a112 16 0 0 0 224 0" stroke="#fff6e2" stroke-width="5.500"/></g></svg>') },
+  { id: 'water', name: 'Water', desc: 'Sunlight through deep blue water, with a passing whale.', price: 1000, animated: false, collection: 'water',
+    colors: ['#48d3f2', '#1492cc', '#042b57'], angle: 180, artUrl: svgArtUrl('<svg viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice" fill="none" stroke-linecap="round"><defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#48d3f2"/><stop offset=".34" stop-color="#1492cc"/><stop offset=".72" stop-color="#07508c"/><stop offset="1" stop-color="#042b57"/></linearGradient><linearGradient id="b" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="c" x2="0" y2="1"><stop stop-color="#1b6aa6"/><stop offset="1" stop-color="#0a3c6d"/></linearGradient></defs><path fill="url(#a)" d="M0 0h600v200H0z"/><path fill="url(#b)" opacity=".5" d="M60 0h46L40 190H-40zM170 0h26l-32 170h-50zM262 0h60l-20 200h-92zM392 0h30l8 180h-52zM486 0h56l56 190h-86z"/><path d="M-10 9q30-9 60 0t60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0 60 0" stroke="#e9fcff" stroke-width="3" opacity=".75"/><path d="M-30 19q36-7 72 0t72 0 72 0 72 0 72 0 72 0 72 0 72 0 72 0" stroke="#e9fcff" stroke-width="1.8" opacity=".4"/><path d="M338 96c4-30 56-44 108-36 42 6 66 22 88 17 5-15 21-23 33-21-6 10-10 19-14 25 9 6 15 17 13 26-13-2-23-10-30-18-22 14-58 32-110 32-46 0-90-4-88-25z" fill="url(#c)"/><path d="M340 103c26 9 82 12 132-2-14 14-44 20-78 20-30 0-52-6-54-18z" fill="#9fdcf3"/><path d="M356 109c22 5 48 7 72 5M368 115c16 3 32 3 46 2" stroke="#4a9cc9" stroke-width="1.6"/><path d="M414 112c2 16 16 32 36 35 1-15-6-28-14-37z" fill="#0d4a80"/><circle cx="369" cy="92" r="3" fill="#04203f"/><circle cx="370" cy="91" r="1" fill="#fff"/><path d="M352 101q12 4 22 0" stroke="#04203f" stroke-width="1.6"/><path transform="translate(236 74) scale(0.72)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ffd27a"/><path transform="translate(262 88) scale(0.8)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ffd27a"/><path transform="translate(214 92) scale(0.66)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ffd27a"/><path transform="translate(248 104) scale(0.72)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ffd27a"/><path transform="translate(282 70) scale(0.6)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ffd27a"/><path transform="translate(226 60) scale(0.5)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ffd27a"/><path transform="translate(540 146) scale(0.7)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ff9d7a"/><path transform="translate(562 156) scale(0.6)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ff9d7a"/><path transform="translate(520 158) scale(0.56)" d="M0 0c5-6 14-6 20 0l7-5v10l-7-5c-6 6-15 6-20 0z" fill="#ff9d7a"/><circle cx="316" cy="58" r="6" fill="#d8f7ff" fill-opacity=".16" stroke="#d8f7ff" stroke-opacity=".75" stroke-width="1.2"/><path d="M313.3 56.2q0.6-2.1 2.4-2.4" stroke="#fff" stroke-width="1.1"/><circle cx="326" cy="38" r="4" fill="#d8f7ff" fill-opacity=".16" stroke="#d8f7ff" stroke-opacity=".75" stroke-width="1.2"/><path d="M324.2 36.8q0.4-1.4 1.6-1.6" stroke="#fff" stroke-width="1.1"/><circle cx="312" cy="26" r="2.6" fill="#d8f7ff" fill-opacity=".16" stroke="#d8f7ff" stroke-opacity=".75" stroke-width="1.2"/><path d="M310.8 25.2q0.3-0.9 1-1" stroke="#fff" stroke-width="1.1"/><circle cx="150" cy="60" r="5" fill="#d8f7ff" fill-opacity=".16" stroke="#d8f7ff" stroke-opacity=".75" stroke-width="1.2"/><path d="M147.8 58.5q0.5-1.8 2-2" stroke="#fff" stroke-width="1.1"/><circle cx="162" cy="40" r="3" fill="#d8f7ff" fill-opacity=".16" stroke="#d8f7ff" stroke-opacity=".75" stroke-width="1.2"/><path d="M160.7 39.1q0.3-1 1.2-1.2" stroke="#fff" stroke-width="1.1"/><circle cx="486" cy="158" r="4" fill="#d8f7ff" fill-opacity=".16" stroke="#d8f7ff" stroke-opacity=".75" stroke-width="1.2"/><path d="M484.2 156.8q0.4-1.4 1.6-1.6" stroke="#fff" stroke-width="1.1"/><circle cx="496" cy="142" r="2.6" fill="#d8f7ff" fill-opacity=".16" stroke="#d8f7ff" stroke-opacity=".75" stroke-width="1.2"/><path d="M494.8 141.2q0.3-0.9 1-1" stroke="#fff" stroke-width="1.1"/><circle cx="92" cy="96" r="3.4" fill="#d8f7ff" fill-opacity=".16" stroke="#d8f7ff" stroke-opacity=".75" stroke-width="1.2"/><path d="M90.5 95q0.3-1.2 1.4-1.4" stroke="#fff" stroke-width="1.1"/><path d="M0 200v-9c70-12 120 2 190-4s120-14 200-6 140 2 210-8v27z" fill="#031f42"/><path d="M262 204c-9-10.2 9-17 0-25.5s4-6.8 2-34" stroke="#0f7f74" stroke-width="4"/><path d="M272 204c-9-13.8 9-23 0-34.5s4-9.2 2-46" stroke="#17a08c" stroke-width="4"/><path d="M284 204c-9-8.4 9-14 0-21s4-5.6 2-28" stroke="#0f7f74" stroke-width="3.5"/><path d="M470 204c-9-9 9-15 0-22.5s4-6 2-30" stroke="#0f7f74" stroke-width="4"/><path d="M482 204c-9-13.2 9-22 0-33s4-8.8 2-44" stroke="#17a08c" stroke-width="4"/><path d="M566 204c-9-11.4 9-19 0-28.5s4-7.6 2-38" stroke="#17a08c" stroke-width="4"/><path d="M578 204c-9-7.8 9-13 0-19.5s4-5.2 2-26" stroke="#0f7f74" stroke-width="3.5"/><path d="M336 192c-2-16-14-14-13-26M336 192c0-20 2-20 0-34M336 192c3-14 14-13 14-24M518 192c-2-12-9-12-9-20M518 192c0-16 3-16 2-27M518 192c2-12 10-10 11-18" stroke="#ff7d92" stroke-width="5"/></svg>') },
+  { id: 'tornado', name: 'Tornado', desc: 'Twister touching down on a farm, with debris in the air.', price: 1000, animated: false, collection: 'tornado',
+    colors: ['#1d2723', '#4b5c50', '#a7a97c'], angle: 180, artUrl: svgArtUrl('<svg viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice" fill="none" stroke-linecap="round"><defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#1d2723"/><stop offset=".55" stop-color="#4b5c50"/><stop offset=".86" stop-color="#a7a97c"/></linearGradient><radialGradient id="b"><stop stop-color="#c9b98a" stop-opacity=".9"/><stop offset="1" stop-color="#c9b98a" stop-opacity="0"/></radialGradient></defs><path fill="url(#a)" d="M0 0h600v200H0z"/><path d="M150 40l-13 27h13l-16 34 36-44h-15l11-17z" fill="#fff3b0"/><path d="M150 40l-13 27h13l-16 34" stroke="#fffbe0" stroke-width="9" opacity=".18"/><path d="M0 124.4l-6 13M466.8 86.5l-6 13M398.3 65.9l-6 13M141.1 97l-6 13M237.9 126l-6 13M550.5 118.1l-6 13M92.9 74l-6 13M160.4 123.4l-6 13M213.4 60l-6 13M550.2 90.8l-6 13M52.5 101.1l-6 13M566.9 123.8l-6 13M138.5 122l-6 13M275.9 84l-6 13M48 108.6l-6 13M331 140.3l-6 13M187.4 80.7l-6 13M408.2 122.7l-6 13M97.9 137.3l-6 13M573.1 142l-6 13M141.1 150.9l-6 13M368 135.7l-6 13M154.6 93.8l-6 13M94.9 100l-6 13M218.1 74.9l-6 13M499.5 96.4l-6 13M113.3 95l-6 13M477.8 142.6l-6 13M259.6 106.8l-6 13M327.6 87.5l-6 13M314 110.4l-6 13M348.9 117.9l-6 13M559.9 104.9l-6 13M198.4 103.2l-6 13" stroke="#d6e4dc" stroke-width="1.2" opacity=".35"/><path d="M0 168c90-12 180-6 300-8s210-8 300 0v40H0z" fill="#3e4a2e"/><path d="M0 180c120-10 260-2 380-8s160-4 220 0v28H0z" fill="#2a3522"/><ellipse cx="432" cy="46" rx="85" ry="13" fill="#8d9a93"/><path d="M364 50.5q59.5 9.8 119 -1.3" stroke="#dfe7df" stroke-width="2.4" opacity=".55"/><ellipse cx="434.1" cy="54.7" rx="76.5" ry="12.6" fill="#6b7871"/><path d="M372.9 59.1q53.6 9.4 107.2 -1.3" stroke="#dfe7df" stroke-width="2.3" opacity=".55"/><ellipse cx="435.7" cy="63.4" rx="68.4" ry="12.1" fill="#a7b3ab"/><path d="M381 67.7q47.9 9.1 95.8 -1.2" stroke="#dfe7df" stroke-width="2.2" opacity=".55"/><ellipse cx="436.3" cy="72.1" rx="60.7" ry="11.7" fill="#56625c"/><path d="M387.8 76.2q42.5 8.8 84.9 -1.2" stroke="#dfe7df" stroke-width="2.1" opacity=".55"/><ellipse cx="435.5" cy="80.9" rx="53.3" ry="11.3" fill="#8d9a93"/><path d="M392.9 84.8q37.3 8.5 74.6 -1.1" stroke="#dfe7df" stroke-width="2.1" opacity=".55"/><ellipse cx="433.3" cy="89.6" rx="46.3" ry="10.9" fill="#6b7871"/><path d="M396.2 93.4q32.4 8.1 64.9 -1.1" stroke="#dfe7df" stroke-width="2" opacity=".55"/><ellipse cx="429.6" cy="98.3" rx="39.8" ry="10.4" fill="#a7b3ab"/><path d="M397.8 101.9q27.8 7.8 55.7 -1" stroke="#dfe7df" stroke-width="1.9" opacity=".55"/><ellipse cx="424.7" cy="107" rx="33.6" ry="10" fill="#56625c"/><path d="M397.8 110.5q23.5 7.5 47.1 -1" stroke="#dfe7df" stroke-width="1.8" opacity=".55"/><ellipse cx="419" cy="115.7" rx="28" ry="9.6" fill="#8d9a93"/><path d="M396.6 119.1q19.6 7.2 39.2 -1" stroke="#dfe7df" stroke-width="1.7" opacity=".55"/><ellipse cx="413.1" cy="124.4" rx="22.8" ry="9.1" fill="#6b7871"/><path d="M394.8 127.6q16 6.9 31.9 -0.9" stroke="#dfe7df" stroke-width="1.6" opacity=".55"/><ellipse cx="407.5" cy="133.1" rx="18.2" ry="8.7" fill="#a7b3ab"/><path d="M392.9 136.2q12.7 6.5 25.5 -0.9" stroke="#dfe7df" stroke-width="1.5" opacity=".55"/><ellipse cx="402.7" cy="141.9" rx="14.2" ry="8.3" fill="#56625c"/><path d="M391.3 144.8q9.9 6.2 19.8 -0.8" stroke="#dfe7df" stroke-width="1.5" opacity=".55"/><ellipse cx="399.1" cy="150.6" rx="10.8" ry="7.9" fill="#8d9a93"/><path d="M390.4 153.3q7.6 5.9 15.1 -0.8" stroke="#dfe7df" stroke-width="1.4" opacity=".55"/><ellipse cx="396.9" cy="159.3" rx="8.3" ry="7.4" fill="#6b7871"/><path d="M390.3 161.9q5.8 5.6 11.6 -0.7" stroke="#dfe7df" stroke-width="1.3" opacity=".55"/><ellipse cx="396.3" cy="168" rx="7" ry="7" fill="#a7b3ab"/><path d="M390.7 170.4q4.9 5.3 9.8 -0.7" stroke="#dfe7df" stroke-width="1.2" opacity=".55"/><ellipse cx="404" cy="172" rx="78" ry="17" fill="url(#b)"/><path d="M352 172c-10-10 4-20 14-14 2-14 24-16 30-4 10-10 28-4 26 8 14-4 26 4 20 14z" fill="#b8a97c"/><path d="M366 172c-4-8 8-12 14-7 6-8 22-6 24 3 10-3 18 0 16 6z" fill="#d8caa0"/><path transform="translate(70 34) scale(1.15)" d="M-90 0c-4-22 22-32 38-22 6-24 44-30 58-10 16-14 46-8 48 12 22-4 40 8 36 24-30 14-150 16-180-4z" fill="#28342e"/><path transform="translate(250 26) scale(1.3)" d="M-90 0c-4-22 22-32 38-22 6-24 44-30 58-10 16-14 46-8 48 12 22-4 40 8 36 24-30 14-150 16-180-4z" fill="#222d28"/><path transform="translate(560 30) scale(1.2)" d="M-90 0c-4-22 22-32 38-22 6-24 44-30 58-10 16-14 46-8 48 12 22-4 40 8 36 24-30 14-150 16-180-4z" fill="#26322c"/><path transform="translate(420 40) scale(1.35)" d="M-90 0c-4-22 22-32 38-22 6-24 44-30 58-10 16-14 46-8 48 12 22-4 40 8 36 24-30 14-150 16-180-4z" fill="#313e37"/><path transform="translate(330 14) scale(1.2)" d="M-90 0c-4-22 22-32 38-22 6-24 44-30 58-10 16-14 46-8 48 12 22-4 40 8 36 24-30 14-150 16-180-4z" fill="#1a2420"/><path transform="translate(500 10) scale(1.2)" d="M-90 0c-4-22 22-32 38-22 6-24 44-30 58-10 16-14 46-8 48 12 22-4 40 8 36 24-30 14-150 16-180-4z" fill="#1a2420"/><path transform="translate(150 8) scale(1.3)" d="M-90 0c-4-22 22-32 38-22 6-24 44-30 58-10 16-14 46-8 48 12 22-4 40 8 36 24-30 14-150 16-180-4z" fill="#1a2420"/><g><path d="M520 172v-26l17-13 17 13v26z" fill="#a33a34"/><path d="M516 148l21-17 21 17" stroke="#e8e2d2" stroke-width="4" stroke-linejoin="round"/><path d="M531 172v-15h12v15M531 157l12 15M543 157l-12 15" stroke="#e8e2d2" stroke-width="2"/></g><path d="M212 176v-15M236 175v-15M260 174v-15M284 174v-15M204 165c30-1 60-2 90-2M204 171c30-1 60-2 90-2" stroke="#b9a883" stroke-width="2.6"/><g fill="#6d5a3c"><path d="M352 118l12-5 2 6-12 4zM476 104l9 7-4 5-9-7zM346 146l8 2-1 5-8-2z"/><path d="M470 138l14-3 1 4-14 4z" fill="#e8e2d2"/><path d="M488 74l7 4-3 6-7-4z" fill="#a33a34"/></g></svg>') },
+];
+function bannerById(id) { return id ? customBanners.find(b => b.id === id) || SHOP_BANNERS.find(b => b.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.banners.get(id)) || winterItemOf('banners', id) || null : null; }
 function bannerGradientCSS(b) {
   const colors = (b && b.colors && b.colors.length ? b.colors : ['#5865f2', '#eb459e']).map(c => String(c).replace(/[^#a-z0-9(),.% ]/gi, ''));
   const angle = Number.isFinite(Number(b && b.angle)) ? Number(b.angle) : 135;
-  return `linear-gradient(${angle}deg, ${colors.join(', ')})`;
+  return `${b && b.artUrl ? b.artUrl + ' center bottom / cover no-repeat, ' : ''}linear-gradient(${angle}deg, ${colors.join(', ')})`;
 }
 function nameplateById(id) { return NAMEPLATES.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.nameplates.get(id)) || customNameplates.find(d => d.id === id) || winterItemOf('nameplates', id) || null; }
 
@@ -459,42 +508,42 @@ function nameplateById(id) { return NAMEPLATES.find(d => d.id === id) || (typeof
 // avatar decoration and the nameplate.
 const PROFILE_EFFECTS = [
   { id: 'snowfall', name: 'Snowfall', desc: 'Gentle snow falling across your profile.', price: 500, cssClass: 'effect-snowfall', animated: true },
-  { id: 'petals', name: 'Petals', desc: 'Pink petals drifting down like falling blossoms.', price: 500, cssClass: 'effect-petals', animated: true },
-  { id: 'sparkles', name: 'Sparkles', desc: 'Little gold sparkles twinkling in and out.', price: 450, cssClass: 'effect-sparkles', animated: true, featured: true },
-  { id: 'rain', name: 'Rain', desc: 'A steady drizzle of rain streaks.', price: 400, cssClass: 'effect-rain', animated: true },
-  { id: 'fireflies', name: 'Fireflies', desc: 'Warm fireflies drifting lazily around your profile.', price: 550, cssClass: 'effect-fireflies', animated: true },
-  { id: 'confetti', name: 'Confetti', desc: 'A constant shower of colorful confetti.', price: 600, cssClass: 'effect-confetti', animated: true },
+  { id: 'petals', name: 'Petals', desc: 'Pink petals drifting down.', price: 500, cssClass: 'effect-petals', animated: true },
+  { id: 'sparkles', name: 'Sparkles', desc: 'Small gold sparkles twinkling in and out.', price: 450, cssClass: 'effect-sparkles', animated: true, featured: true },
+  { id: 'rain', name: 'Rain', desc: 'Steady drizzle of rain.', price: 400, cssClass: 'effect-rain', animated: true },
+  { id: 'fireflies', name: 'Fireflies', desc: 'Warm fireflies drifting around your profile.', price: 550, cssClass: 'effect-fireflies', animated: true },
+  { id: 'confetti', name: 'Confetti', desc: 'Constant shower of colorful confetti.', price: 600, cssClass: 'effect-confetti', animated: true },
   { id: 'embers', name: 'Embers', desc: 'Glowing embers rising from below.', price: 550, cssClass: 'effect-embers', animated: true, featured: true },
-  { id: 'hearts', name: 'Hearts', desc: 'Little hearts floating up your profile.', price: 500, cssClass: 'effect-hearts', animated: true },
+  { id: 'hearts', name: 'Hearts', desc: 'Small hearts floating up your profile.', price: 500, cssClass: 'effect-hearts', animated: true },
   { id: 'bubbles', name: 'Bubbles', desc: 'Shimmering bubbles drifting upward.', price: 450, cssClass: 'effect-bubbles', animated: true },
   { id: 'autumn-leaves', name: 'Autumn Leaves', desc: 'Orange and red leaves tumbling down.', price: 500, cssClass: 'effect-leaves', animated: true },
   { id: 'matrix', name: 'Matrix', desc: 'Streams of green code raining down.', price: 650, cssClass: 'effect-matrix', animated: true },
   { id: 'shooting-stars', name: 'Shooting Stars', desc: 'Stars streaking across your profile.', price: 700, cssClass: 'effect-shooting-stars', animated: true, featured: true },
-  { id: 'glitter', name: 'Glitter', desc: 'Multicolor glitter sparkling everywhere.', price: 450, cssClass: 'effect-glitter', animated: true },
+  { id: 'glitter', name: 'Glitter', desc: 'Multicolor glitter across your profile.', price: 450, cssClass: 'effect-glitter', animated: true },
   // drawn ones (v4.65): an intro when your profile opens, then a loop that sits behind your text (FX_DRAW below)
-  { id: 'fx-aurora', name: 'Northern Lights', desc: 'Ribbons of green, blue and violet light unroll across the top and keep waving. Nice to watch for a while.', price: 3500, fx: 'aurora', animated: true, featured: true },
-  { id: 'fx-smoke', name: 'Smoke Bomb', desc: 'Smoke bursts up and fills the card, clears, then keeps curling along the bottom.', price: 2500, fx: 'smoke', animated: true, featured: true },
-  { id: 'fx-ooze', name: 'Toxic Ooze', desc: 'Green slime pours over the top, then hangs there dripping and bubbling. Don\'t poke it.', price: 2500, fx: 'ooze', animated: true },
-  { id: 'fx-grid', name: 'Neon Grid', desc: 'A glowing floor grid draws itself out and keeps rolling toward you.', price: 3000, fx: 'grid', animated: true, featured: true },
-  { id: 'fx-glitch', name: 'Glitch', desc: 'The card tears into colored slices, then slips now and then.', price: 2800, fx: 'glitch', animated: true },
-  { id: 'fx-static', name: 'Static Charge', desc: 'A bolt runs round the card, then little arcs crackle on the edge.', price: 2000, fx: 'static', animated: true },
+  { id: 'fx-aurora', name: 'Northern Lights', desc: 'Ribbons of green, blue and violet light unroll across the top and keep waving.', price: 3500, fx: 'aurora', animated: true, featured: true },
+  { id: 'fx-smoke', name: 'Smoke Bomb', desc: 'Smoke fills the card, clears, then keeps curling along the bottom.', price: 2500, fx: 'smoke', animated: true, featured: true },
+  { id: 'fx-ooze', name: 'Toxic Ooze', desc: 'Green slime pours over the top, then hangs there dripping and bubbling.', price: 2500, fx: 'ooze', animated: true },
+  { id: 'fx-grid', name: 'Neon Grid', desc: 'A glowing floor grid appears and keeps rolling toward you.', price: 3000, fx: 'grid', animated: true, featured: true },
+  { id: 'fx-glitch', name: 'Glitch', desc: 'The card splits into colored slices, then glitches occasionally.', price: 2800, fx: 'glitch', animated: true },
+  { id: 'fx-static', name: 'Static Charge', desc: 'A bolt runs around the card, then small arcs crackle on the edge.', price: 2000, fx: 'static', animated: true },
   { id: 'fx-nightsky', name: 'Night Sky', desc: 'Stars fly out from your picture and settle into a sky with a shooting star.', price: 2200, fx: 'nightsky', animated: true },
-  { id: 'fx-watercolor', name: 'Watercolor', desc: 'Soft blots of paint bloom one after another and slowly wander.', price: 1800, fx: 'watercolor', animated: true },
-  { id: 'fx-clouds', name: 'Cotton Clouds', desc: 'Puffy clouds float in from both sides and drift across the top.', price: 1500, fx: 'clouds', animated: true },
+  { id: 'fx-watercolor', name: 'Watercolor', desc: 'Soft blots of paint bloom one by one and slowly drift.', price: 1800, fx: 'watercolor', animated: true },
+  { id: 'fx-clouds', name: 'Cotton Clouds', desc: 'Clouds float in from both sides and drift across the top.', price: 1500, fx: 'clouds', animated: true },
   // more drawn ones (v4.67, requests 47 and 58)
-  { id: 'fx-fireworks', name: 'Fireworks', desc: 'A volley of fireworks bursts over your card, then a rocket goes up every so often.', price: 3200, fx: 'fireworks', animated: true, featured: true },
-  { id: 'fx-galaxy', name: 'Galaxy', desc: 'Stars swirl in from all over and settle into a slowly turning galaxy.', price: 3500, fx: 'galaxy', animated: true, featured: true },
+  { id: 'fx-fireworks', name: 'Fireworks', desc: 'Fireworks burst over your card, then a rocket goes up every so often.', price: 3200, fx: 'fireworks', animated: true, featured: true },
+  { id: 'fx-galaxy', name: 'Galaxy', desc: 'Stars swirl in and settle into a slowly turning galaxy.', price: 3500, fx: 'galaxy', animated: true, featured: true },
   { id: 'fx-lava', name: 'Lava Lamp', desc: 'Warm blobs rise, swell, sink and melt into each other.', price: 2400, fx: 'lava', animated: true },
-  { id: 'fx-ocean', name: 'High Tide', desc: 'The tide rolls in from the bottom, then the waves keep rolling with a little foam.', price: 2600, fx: 'ocean', animated: true },
+  { id: 'fx-ocean', name: 'High Tide', desc: 'The tide rises from the bottom, then foamy waves keep rolling.', price: 2600, fx: 'ocean', animated: true },
   { id: 'fx-sunbeams', name: 'Sunbeams', desc: 'Rays of light fan out from the corner and slowly turn, with dust drifting through.', price: 2000, fx: 'sunbeams', animated: true },
-  { id: 'fx-koi', name: 'Koi Pond', desc: 'A drop rings out across the water, then koi swim slow loops while it ripples. They look hungry.', price: 2800, fx: 'koi', animated: true },
-  { id: 'fx-storm', name: 'Thunderstorm', desc: 'Dark clouds roll in, rain falls, and a thin bolt forks now and then.', price: 3000, fx: 'storm', animated: true, featured: true },
-  { id: 'fx-soap', name: 'Soap Bubbles', desc: 'Shiny bubbles wobble up your card and pop near the top.', price: 1600, fx: 'soap', animated: true },
+  { id: 'fx-koi', name: 'Koi Pond', desc: 'A drop ripples the water, then koi swim slow loops.', price: 2800, fx: 'koi', animated: true },
+  { id: 'fx-storm', name: 'Thunderstorm', desc: 'Dark clouds roll in, rain falls, and lightning forks now and then.', price: 3000, fx: 'storm', animated: true, featured: true },
+  { id: 'fx-soap', name: 'Soap Bubbles', desc: 'Shiny bubbles float up your card and pop near the top.', price: 1600, fx: 'soap', animated: true },
   // the black hole and space set (v4.72, request 84)
-  { id: 'fx-blackhole', name: 'Black Hole', desc: 'A black hole opens behind your card and pulls the stars into a glowing disk that keeps turning. Every so often it swallows one more.', price: 3600, fx: 'blackhole', animated: true, collection: 'space' },
+  { id: 'fx-blackhole', name: 'Black Hole', desc: 'A black hole opens behind your card and pulls the stars into a glowing, turning disk. It keeps swallowing a star every so often.', price: 3600, fx: 'blackhole', animated: true, collection: 'space' },
   // the water and tornado sets (#151)
-  { id: 'fx-water', name: 'Underwater', desc: 'Water rises until your whole card is under, then light ripples down from the surface while bubbles drift up.', price: 3400, fx: 'water', animated: true, collection: 'water' },
-  { id: 'fx-tornado', name: 'Tornado', desc: 'The wind picks up and a tornado comes down at the side of your card. It keeps twisting, and now and then it throws something.', price: 3600, fx: 'tornado', animated: true, collection: 'tornado' },
+  { id: 'fx-water', name: 'Underwater', desc: 'Water rises over your whole card, then light ripples down while bubbles drift up.', price: 3400, fx: 'water', animated: true, collection: 'water' },
+  { id: 'fx-tornado', name: 'Tornado', desc: 'A tornado comes down at the side of your card and keeps twisting, throwing debris now and then.', price: 3600, fx: 'tornado', animated: true, collection: 'tornado' },
 ];
 let customProfileEffects = [];
 function profileEffectById(id) { return PROFILE_EFFECTS.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.profile_effects.get(id)) || customProfileEffects.find(d => d.id === id) || winterItemOf('profile_effects', id) || null; }
@@ -1305,19 +1354,19 @@ function wireFxPreviews(wrap) {
 // Profile Frames — a decorative border treatment around the whole profile
 // card itself, separate from the avatar's own decoration.
 const PROFILE_FRAMES = [
-  { id: 'golden', name: 'Golden', desc: 'A warm gold border with a soft inner glow.', price: 500, cssClass: 'frame-golden', animated: false },
-  { id: 'neon', name: 'Neon', desc: 'A hot pink border that pulses like a neon sign.', price: 600, cssClass: 'frame-neon', animated: true, featured: true },
-  { id: 'thorns', name: 'Thorns', desc: 'A dark, rugged wooden-thorn border.', price: 450, cssClass: 'frame-thorns', animated: false },
-  { id: 'ice', name: 'Ice', desc: 'A crisp icy-blue border with a cold glow.', price: 500, cssClass: 'frame-ice', animated: false },
-  { id: 'rainbow', name: 'Rainbow', desc: 'A border that cycles through every color.', price: 700, cssClass: 'frame-rainbow', animated: true },
-  { id: 'rosevine', name: 'Rosevine', desc: 'A deep green border wrapped like climbing vines.', price: 450, cssClass: 'frame-rosevine', animated: false },
-  { id: 'emerald', name: 'Emerald', desc: 'A polished emerald-green border.', price: 500, cssClass: 'frame-emerald', animated: false },
-  { id: 'plasma', name: 'Plasma', desc: 'A border that pulses between violet and cyan.', price: 750, cssClass: 'frame-plasma', animated: true, featured: true },
+  { id: 'golden', name: 'Golden', desc: 'Warm gold border with a soft inner glow.', price: 500, cssClass: 'frame-golden', animated: false },
+  { id: 'neon', name: 'Neon', desc: 'Hot pink border that pulses like a neon sign.', price: 600, cssClass: 'frame-neon', animated: true, featured: true },
+  { id: 'thorns', name: 'Thorns', desc: 'Dark wooden border with thorns.', price: 450, cssClass: 'frame-thorns', animated: false },
+  { id: 'ice', name: 'Ice', desc: 'Icy blue border with a cold glow.', price: 500, cssClass: 'frame-ice', animated: false },
+  { id: 'rainbow', name: 'Rainbow', desc: 'Border that cycles through every color.', price: 700, cssClass: 'frame-rainbow', animated: true },
+  { id: 'rosevine', name: 'Rosevine', desc: 'Deep green border of climbing vines.', price: 450, cssClass: 'frame-rosevine', animated: false },
+  { id: 'emerald', name: 'Emerald', desc: 'Polished emerald green border.', price: 500, cssClass: 'frame-emerald', animated: false },
+  { id: 'plasma', name: 'Plasma', desc: 'Border that pulses between violet and cyan.', price: 750, cssClass: 'frame-plasma', animated: true, featured: true },
   // the black hole and space set (v4.72, request 84)
-  { id: 'eventhorizon', name: 'Event Horizon', desc: 'A ring of hot, falling light that slowly turns all the way round your card.', price: 800, cssClass: 'frame-eventhorizon', animated: true, collection: 'space' },
+  { id: 'eventhorizon', name: 'Event Horizon', desc: 'Ring of hot light that slowly turns around your card.', price: 800, cssClass: 'frame-eventhorizon', animated: true, collection: 'space' },
   // the water and tornado sets (#151)
-  { id: 'riptide', name: 'Riptide', desc: 'Two currents of blue water with white foam, racing round your card in opposite directions.', price: 800, cssClass: 'frame-riptide', animated: true, collection: 'water' },
-  { id: 'cyclone', name: 'Cyclone', desc: 'Gray and green storm winds whirling round your card, picking up speed in gusts.', price: 850, cssClass: 'frame-cyclone', animated: true, collection: 'tornado' },
+  { id: 'riptide', name: 'Riptide', desc: 'Two currents of blue water with white foam, circling your card in opposite directions.', price: 800, cssClass: 'frame-riptide', animated: true, collection: 'water' },
+  { id: 'cyclone', name: 'Cyclone', desc: 'Gray and green storm winds circling your card in gusts.', price: 850, cssClass: 'frame-cyclone', animated: true, collection: 'tornado' },
 ];
 let customProfileFrames = [];
 function profileFrameById(id) { return PROFILE_FRAMES.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.profile_frames.get(id)) || customProfileFrames.find(d => d.id === id) || winterItemOf('profile_frames', id) || null; }
@@ -1348,10 +1397,10 @@ function applyProfileFrameVisual(el, frame, baseCls) {
 // Settings > Themes does — with 48+ themes plus admin-created ones, that's
 // the only approach that scales without hand-writing a CSS class per theme.
 const SHOP_THEMES = [
-  { id: 'plasma', name: 'Plasma', desc: 'Electric violet — a rare, high-value theme.', price: 2500, bg: ['#0a0018', '#160a32', '#271152'], accent: '#b06bff', accent2: '#e3c9ff' },
+  { id: 'plasma', name: 'Plasma', desc: 'Electric violet. Rare, high-value theme.', price: 2500, bg: ['#0a0018', '#160a32', '#271152'], accent: '#b06bff', accent2: '#e3c9ff' },
   { id: 'disco', name: 'Disco', desc: 'Hot pink and cyan on deep purple.', price: 200, bg: ['#110114', '#370a4d', '#014954'], accent: '#ff00ff', accent2: '#00ffff', anim: 'hue', featured: true },
-  { id: 'ocean', name: 'Ocean Deep', desc: 'Deep blue underwater vibes.', price: 150, bg: ['#000e1a', '#001a33', '#06314f'], accent: '#00aaff', accent2: '#33ccff' },
-  { id: 'synthwave', name: 'Synthwave', desc: 'Retro purple neon nights.', price: 200, bg: ['#030116', '#001b52', '#800062'], accent: '#ff00cc', accent2: '#cc00ff' },
+  { id: 'ocean', name: 'Ocean Deep', desc: 'Deep underwater blue.', price: 150, bg: ['#000e1a', '#001a33', '#06314f'], accent: '#00aaff', accent2: '#33ccff' },
+  { id: 'synthwave', name: 'Synthwave', desc: 'Retro purple neon.', price: 200, bg: ['#030116', '#001b52', '#800062'], accent: '#ff00cc', accent2: '#cc00ff' },
   { id: 'midnight', name: 'Midnight Blue', desc: 'Dark navy with soft purple.', price: 150, bg: ['#05050f', '#06091f', '#001832'], accent: '#6666ff', accent2: '#8888ff' },
   { id: 'toxic', name: 'Toxic', desc: 'Radioactive green on black.', price: 250, bg: ['#050d00', '#0e1b05', '#3d6409'], accent: '#00ff44', accent2: '#33ff66' },
   { id: 'sunset', name: 'Sunset', desc: 'Orange and deep purple dusk.', price: 200, bg: ['#170514', '#390b39', '#8b3409'], accent: '#ff6600', accent2: '#ff9900' },
@@ -1361,7 +1410,7 @@ const SHOP_THEMES = [
   { id: 'galaxy', name: 'Galaxy', desc: 'Deep space purple nebula.', price: 250, bg: ['#001019', '#001c2b', '#591460'], accent: '#9933ff', accent2: '#bb55ff' },
   { id: 'forest', name: 'Forest', desc: 'Olive woodland and moss.', price: 150, bg: ['#0b1408', '#17230f', '#2e3d1b'], accent: '#7cb342', accent2: '#9ccc65' },
   { id: 'cherry', name: 'Cherry', desc: 'Deep cherry red.', price: 200, bg: ['#1a0204', '#2e0508', '#5a0c14'], accent: '#e11d48', accent2: '#fb7185' },
-  { id: 'gold', name: 'Gold', desc: 'Luxurious gold on black.', price: 300, bg: ['#0d0900', '#1a1200', '#352706'], accent: '#ccaa00', accent2: '#ffcc00' },
+  { id: 'gold', name: 'Gold', desc: 'Gold on black.', price: 300, bg: ['#0d0900', '#1a1200', '#352706'], accent: '#ccaa00', accent2: '#ffcc00' },
   { id: 'matrix', name: 'Matrix', desc: 'Green code on black.', price: 200, bg: ['#000800', '#001000', '#062806'], accent: '#00ff00', accent2: '#33ff33' },
   { id: 'copper', name: 'Copper', desc: 'Warm metallic copper tones.', price: 175, bg: ['#120903', '#28180b', '#6b3b10'], accent: '#cc6622', accent2: '#ee8844' },
   { id: 'rose', name: 'Rose', desc: 'Dusty rose and mauve.', price: 175, bg: ['#1a0e12', '#2a161d', '#4a2834'], accent: '#e8a0b4', accent2: '#f4c2d0' },
@@ -1383,19 +1432,19 @@ const SHOP_THEMES = [
   { id: 'steel', name: 'Steel', desc: 'Cool metallic steel blue.', price: 175, bg: ['#060a0d', '#0a1018', '#16242f'], accent: '#4488aa', accent2: '#55aacc' },
   { id: 'coral', name: 'Coral', desc: 'Warm coral red-orange.', price: 175, bg: ['#150803', '#2c150e', '#904b3a'], accent: '#ff5533', accent2: '#ff7755' },
   { id: 'mint', name: 'Mint', desc: 'Soft aqua mint.', price: 150, bg: ['#05100d', '#162923', '#2b6955'], accent: '#7fffd4', accent2: '#a7ffe4' },
-  { id: 'lavender', name: 'Lavender', desc: 'Soft dreamy lavender.', price: 150, bg: ['#080113', '#241e37', '#534e85'], accent: '#bb88ff', accent2: '#ccaaff' },
+  { id: 'lavender', name: 'Lavender', desc: 'Soft lavender.', price: 150, bg: ['#080113', '#241e37', '#534e85'], accent: '#bb88ff', accent2: '#ccaaff' },
   { id: 'cyber', name: 'Cyber', desc: 'Cyberpunk yellow-green.', price: 250, bg: ['#080518', '#13183b', '#3b5300'], accent: '#ddff00', accent2: '#eeff33' },
   { id: 'bloodmoon', name: 'Blood Moon', desc: 'Dark crimson lunar glow.', price: 275, bg: ['#0a0202', '#2a0505', '#9a1010'], accent: '#ff4400', accent2: '#ff6622' },
   { id: 'neonorange', name: 'Neon Orange', desc: 'Blazing electric orange.', price: 225, bg: ['#011018', '#001c2a', '#7a3900'], accent: '#ff6600', accent2: '#ff8800' },
-  { id: 'deepsea', name: 'Deep Sea', desc: 'Abyssal dark ocean blue.', price: 200, bg: ['#000507', '#001115', '#002d34'], accent: '#0033aa', accent2: '#0044cc' },
-  { id: 'solar', name: 'Solar', desc: 'Brilliant solar gold.', price: 225, bg: ['#170700', '#371600', '#7d5f00'], accent: '#ffcc00', accent2: '#ffdd33' },
-  { id: 'terminal', name: 'Terminal', desc: 'Old school CRT green.', price: 175, bg: ['#060d07', '#0a190c', '#2b5939'], accent: '#00bb00', accent2: '#00dd00' },
+  { id: 'deepsea', name: 'Deep Sea', desc: 'Dark ocean blue.', price: 200, bg: ['#000507', '#001115', '#002d34'], accent: '#0033aa', accent2: '#0044cc' },
+  { id: 'solar', name: 'Solar', desc: 'Bright solar gold.', price: 225, bg: ['#170700', '#371600', '#7d5f00'], accent: '#ffcc00', accent2: '#ffdd33' },
+  { id: 'terminal', name: 'Terminal', desc: 'Old CRT green.', price: 175, bg: ['#060d07', '#0a190c', '#2b5939'], accent: '#00bb00', accent2: '#00dd00' },
   { id: 'purplerain', name: 'Purple Rain', desc: 'Deep purple rainstorm.', price: 225, bg: ['#100c14', '#1e1927', '#3e354f'], accent: '#7700cc', accent2: '#9922ee' },
-  { id: 'holographic', name: 'Holographic', desc: 'Pink and cyan holo shine.', price: 400, bg: ['#16030c', '#3b1f2c', '#0d5958'], accent: '#ff66ff', accent2: '#66ffff', anim: 'holo', featured: true },
+  { id: 'holographic', name: 'Holographic', desc: 'Holographic pink and cyan.', price: 400, bg: ['#16030c', '#3b1f2c', '#0d5958'], accent: '#ff66ff', accent2: '#66ffff', anim: 'holo', featured: true },
   { id: 'obsidian', name: 'Obsidian', desc: 'Black volcanic glass.', price: 200, bg: ['#040307', '#09060f', '#1b1737'], accent: '#6644ff', accent2: '#8866ff' },
   { id: 'aurora', name: 'Aurora', desc: 'Northern lights: teal into purple.', price: 300, bg: ['#06071a', '#0b2a2a', '#3a1450'], accent: '#2de2b4', accent2: '#b16cff', anim: 'aurora', featured: true },
   { id: 'candy', name: 'Candy', desc: 'Cotton candy pink into blue.', price: 200, bg: ['#17050f', '#400829', '#1b4878'], accent: '#ff44cc', accent2: '#ff66dd' },
-  { id: 'infrared', name: 'Infrared', desc: 'Deep infrared heat red.', price: 225, bg: ['#090015', '#201640', '#920128'], accent: '#ff0055', accent2: '#ff2266' },
+  { id: 'infrared', name: 'Infrared', desc: 'Deep infrared red.', price: 225, bg: ['#090015', '#201640', '#920128'], accent: '#ff0055', accent2: '#ff2266' },
   // the black hole and space set (v4.72, request 84): a black hole turns in the corner of the screen (anim)
   { id: 'blackhole', name: 'Black Hole', desc: 'Pitch black, with a black hole slowly turning in the corner of your screen.', price: 1500, bg: ['#020103', '#0c0612', '#4a2a10'], accent: '#ff9a3c', accent2: '#ffc27a', anim: 'blackhole', collection: 'space' },
   // more W animated space themes like Black Hole (v4.76, request 86)
@@ -1522,8 +1571,8 @@ function applyShopTheme(themeId) {
   // An equipped theme whose catalog entry hasn't loaded yet (custom themes
   // arrive from Firestore asynchronously) is left alone rather than reset —
   // subscribeCustomThemes re-applies once it knows about it.
-  if (themeId && !t && (!customThemesLoaded || (String(themeId).startsWith('wtr_') && !WINTER_SHOP_ITEMS.length))) return;
-  const SHOP_ANIM_CLASSES = ['shop-anim-hue', 'shop-anim-holo', 'shop-anim-aurora', 'shop-anim-blackhole', 'shop-anim-supernova', 'shop-anim-eclipse', 'shop-anim-nebula', 'shop-anim-crimsonrift', 'shop-anim-water', 'shop-anim-tornado'];
+  if (themeId && !t && (!customThemesLoaded || LIMITED_ITEM_ID.test(themeId))) return;
+  const SHOP_ANIM_CLASSES = ['shop-anim-hue', 'shop-anim-holo', 'shop-anim-aurora', 'shop-anim-blackhole', 'shop-anim-supernova', 'shop-anim-eclipse', 'shop-anim-nebula', 'shop-anim-crimsonrift', 'shop-anim-water', 'shop-anim-tornado', 'shop-anim-snow', 'shop-anim-xmas', 'shop-anim-fireworks', 'shop-anim-blizzard'];
   body.classList.remove(...SHOP_ANIM_CLASSES);
   if (!t) {
     ['--shop-theme-bg', '--bg-deepest', '--bg-secondary', '--bg-primary', '--bg-tertiary', '--bg-floating',
@@ -1573,24 +1622,24 @@ function applyShopTheme(themeId) {
 // each font is loaded under its own name (fx-<id>) at this size (%), measured against Inter so the wide and the tiny
 // ones still fit the layout.
 const SHOP_FONTS = [
-  { id: 'nunito', name: 'Nunito', gf: 'Nunito:wght@400;600;700;800', price: 2500, desc: 'Soft, rounded and easy on the eyes.' },
-  { id: 'poppins', name: 'Poppins', gf: 'Poppins:wght@400;500;600;700', price: 3000, desc: 'Clean, modern and round.' },
-  { id: 'comicneue', name: 'Comic Neue', gf: 'Comic Neue:wght@400;700', price: 3000, scale: 104, desc: 'Casual and friendly, like a note from a friend.' },
-  { id: 'fredoka', name: 'Fredoka', gf: 'Fredoka:wght@400;500;600;700', price: 4000, desc: 'Chunky, bubbly and playful.' },
-  { id: 'spacegrotesk', name: 'Space Grotesk', gf: 'Space Grotesk:wght@400;500;600;700', price: 5000, desc: 'A little bit space age, still easy to read.' },
-  { id: 'jetbrainsmono', name: 'JetBrains Mono', gf: 'JetBrains Mono:wght@400;600;700', price: 6000, scale: 88, desc: 'Every letter the same width, like a code editor.' },
-  { id: 'specialelite', name: 'Special Elite', gf: 'Special Elite', price: 7500, scale: 95, desc: 'An old typewriter with a worn-out ribbon.' },
-  { id: 'caveat', name: 'Caveat', gf: 'Caveat:wght@400;600;700', price: 8000, scale: 125, desc: 'Quick handwriting in the margins.' },
-  { id: 'permanentmarker', name: 'Permanent Marker', gf: 'Permanent Marker', price: 9000, scale: 92, desc: 'Thick marker on a cardboard box.' },
-  { id: 'lobster', name: 'Lobster', gf: 'Lobster', price: 10000, scale: 105, featured: true, desc: 'Bold retro script with plenty of swagger.' },
+  { id: 'nunito', name: 'Nunito', gf: 'Nunito:wght@400;600;700;800', price: 2500, desc: 'Soft and rounded.' },
+  { id: 'poppins', name: 'Poppins', gf: 'Poppins:wght@400;500;600;700', price: 3000, desc: 'Clean and round.' },
+  { id: 'comicneue', name: 'Comic Neue', gf: 'Comic Neue:wght@400;700', price: 3000, scale: 104, desc: 'Casual and friendly.' },
+  { id: 'fredoka', name: 'Fredoka', gf: 'Fredoka:wght@400;500;600;700', price: 4000, desc: 'Chunky and bubbly.' },
+  { id: 'spacegrotesk', name: 'Space Grotesk', gf: 'Space Grotesk:wght@400;500;600;700', price: 5000, desc: 'Slightly futuristic and easy to read.' },
+  { id: 'jetbrainsmono', name: 'JetBrains Mono', gf: 'JetBrains Mono:wght@400;600;700', price: 6000, scale: 88, desc: 'Every letter is the same width, like in a code editor.' },
+  { id: 'specialelite', name: 'Special Elite', gf: 'Special Elite', price: 7500, scale: 95, desc: 'Old typewriter with worn ink.' },
+  { id: 'caveat', name: 'Caveat', gf: 'Caveat:wght@400;600;700', price: 8000, scale: 125, desc: 'Quick handwriting.' },
+  { id: 'permanentmarker', name: 'Permanent Marker', gf: 'Permanent Marker', price: 9000, scale: 92, desc: 'Thick marker.' },
+  { id: 'lobster', name: 'Lobster', gf: 'Lobster', price: 10000, scale: 105, featured: true, desc: 'Bold retro script.' },
   { id: 'orbitron', name: 'Orbitron', gf: 'Orbitron:wght@400;600;700;800', price: 12000, scale: 88, desc: 'Sleek sci-fi lettering.' },
-  { id: 'cinzel', name: 'Cinzel', gf: 'Cinzel:wght@400;600;700', price: 12000, scale: 90, desc: 'Carved Roman capitals, dramatic and old.' },
-  { id: 'bangers', name: 'Bangers', gf: 'Bangers', price: 12000, scale: 85, desc: 'Loud comic book capitals.' },
+  { id: 'cinzel', name: 'Cinzel', gf: 'Cinzel:wght@400;600;700', price: 12000, scale: 90, desc: 'Carved Roman capitals.' },
+  { id: 'bangers', name: 'Bangers', gf: 'Bangers', price: 12000, scale: 85, desc: 'Bold comic book capitals.' },
   { id: 'vt323', name: 'VT323', gf: 'VT323', price: 15000, scale: 130, desc: 'Green-screen terminal pixels.' },
   { id: 'pressstart', name: 'Press Start 2P', gf: 'Press Start 2P', price: 20000, scale: 55, featured: true, desc: 'Chunky arcade pixels.' },
   { id: 'creepster', name: 'Creepster', gf: 'Creepster', price: 25000, scale: 85, desc: 'Dripping horror movie letters.' },
-  { id: 'zalgo', name: 'Zalgo', gf: 'Rubik Glitch', price: 1000000, scale: 95, featured: true, sample: 'Z\u0335\u0352\u0324a\u0334\u030a\u0326l\u0337\u0350\u0323g\u0336\u0306\u031do\u0338\u0352\u0329', desc: 'Glitched, corrupted letters from somewhere they shouldn\'t be.' },
-  { id: 'wingdings', name: 'Wingdings', local: 'Wingdings', price: 2500000, scale: 55, featured: true, desc: 'Every letter turns into a symbol. Good luck reading anything.' },
+  { id: 'zalgo', name: 'Zalgo', gf: 'Rubik Glitch', price: 1000000, scale: 95, featured: true, sample: 'Z\u0335\u0352\u0324a\u0334\u030a\u0326l\u0337\u0350\u0323g\u0336\u0306\u031do\u0338\u0352\u0329', desc: 'Glitched, corrupted letters.' },
+  { id: 'wingdings', name: 'Wingdings', local: 'Wingdings', price: 2500000, scale: 55, featured: true, desc: 'Every letter turns into a symbol, so text can\'t be read.' },
 ];
 const SHOP_FONT_BY_ID = new Map(SHOP_FONTS.map(f => [f.id, f]));
 const shopFontById = id => (typeof id === 'string' && SHOP_FONT_BY_ID.get(id)) || null;
@@ -2044,7 +2093,7 @@ const SHOP_CATEGORY_DEFS = {
   badges: { label: 'Badges', get catalog() { return APRIL_FOOLS_BADGES_ON ? [...SHOP_BADGES, ...GSR.badges] : SHOP_BADGES; }, ownedField: 'ownedBadges', equipField: 'equippedBadges' },
   // (no "Animated" tag on themes since v4.62: the three with a moving background barely showed it, so the Owner had it removed)
   themes: { label: 'Themes', get catalog() { return [...SHOP_THEMES, ...customThemes, ...GSR.themes]; }, ownedField: 'ownedThemes', equipField: 'equippedTheme' },
-  banners: { label: 'Banners', get catalog() { return [...customBanners, ...GSR.banners]; }, ownedField: 'ownedBanners', equipField: 'equippedBanner' },
+  banners: { label: 'Banners', get catalog() { return [...SHOP_BANNERS, ...customBanners, ...GSR.banners]; }, ownedField: 'ownedBanners', equipField: 'equippedBanner' },
   music: { label: 'Music', get catalog() { return allMusicTracks(); }, ownedField: 'ownedMusic', equipField: 'equippedMusic' },
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
   fonts: { label: 'Fonts', get catalog() { return SHOP_FONTS; }, ownedField: 'ownedFonts', equipField: 'equippedFont' },   // (#129)
@@ -2111,99 +2160,99 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 const UPDATES = [
   { v: '4.88', date: '2026-12-21', title: 'New Profiles, Faster Loading & Bigger UI',
     notes: [
-      'Profiles have a whole new look: one wide window with the card on one side and tabs next to it. On phones the tabs are under the card.',
-      'The Wishlist tab shows every item as a picture. Pick one to buy it for them, sort by price, and see what they\'ve got already by the check mark. On your own profile, Add Item takes you to that part of the Shop.',
+      'Profiles have a new look: one wide window with the card on one side and tabs next to it. On phones the tabs are under the card.',
+      'The Wishlist tab shows every item as a picture. Pick one to buy it for them, or sort by price. Items they already own have a check mark. On your own profile, Add Item opens that part of the Shop.',
       'The Badges tab shows every badge and what it\'s for. On your own profile, each Shop badge has a switch to show or hide it.',
       'The Loans tab has credit, loans and gifts in one place, with a number on it when someone is waiting for your answer.',
-      'Edit Profile sits next to your card now, and your card changes while you type or pick colors. You can put on any nameplate, decoration, banner, effect or frame you own right there.',
+      'Edit Profile is next to your card now, and your card changes while you type or pick colors. You can equip any nameplate, decoration, banner, effect or frame you own there.',
       'Profile pictures are bigger, and they show if someone is online.',
-      'Faster loading: profiles open the moment you click, and opening Frixion asks the database for a lot less, so chats, servers and the Shop don\'t have to wait in line for each other.',
-      'Bigger UI on big screens: in fullscreen everything grows to fit instead of staying tiny. Want your own size? Pick one under UI size in Settings > Accessibility.',
-      'Text is easy to read again if you use the Light theme with a dark Shop theme on top.',
+      'Faster loading: profiles open as soon as you click, and opening Frixion asks the database for less, so chats, servers and the Shop load without waiting for each other.',
+      'Bigger UI on big screens: in fullscreen everything grows to fit. You can pick your own size under UI size in Settings > Accessibility.',
+      'Fixed text being hard to read in the Light theme with a dark Shop theme on top.',
       '3 new easter eggs (143 total).',
     ] },
   { v: '4.87', date: '2026-12-21', title: 'Bundles, Shop Deliveries & Chess Pots',
     notes: [
-      'Bundles: a new Shop tab where you get a whole set for less than buying each piece. Already have part of it? You only pay for the rest. Own all of it and Wear all puts everything on at once.',
+      'Bundles: a new Shop tab where a whole set costs less than buying each piece. If you already own part of it, you only pay for the rest. Once you own all of it, Wear all equips everything at once.',
       'Two new sets: Water (a sunlit underwater theme, Water Bubbles, a Water nameplate, the Underwater effect, the Riptide frame and a Water badge) and Tornado (a stormy theme with a twister in the corner, Tiny Tornado, a Tornado nameplate, the Tornado effect, the Cyclone frame and a Tornado badge). The Black Hole set is a bundle too.',
       'Shop Deliveries: what you buy in the Shop now comes by delivery truck, in 5 minutes at most. Follow it in the new Delivery tab, tip your driver to get it sooner, and buy upgrades like faster trucks or Instant Orders. Donating Orbs to the Factory takes up to 10% off the whole Shop.',
-      'Changed your mind? The Transactions Freezer cancels anything that hasn\'t arrived yet and gives you your money back.',
-      'Holiday Items and Events: a new Shop tab with daily and weekly holiday deals, plus a Winter Shop that\'s only around until the event ends. Anything you get stays yours.',
-      'Shop categories: every Shop tab has category chips you can mix and match, and the search box finds categories too. Long descriptions get a More button that shows the whole thing.',
-      'Chess pots: every online game is 5 minutes now, and once you\'re paired you both choose how many Orbs to put in. It all goes in one pot and the winner takes everything. You have to put in at least half of what the other player does.',
-      'The Jail Commissary: type /shop while you\'re in jail. Spoons, a crowbar, a laser cutter, C4, tickets, and passes that let you use the Shop, Games or Servers again.',
-      'Bank > Security: Absolute Zero freezes your own cards for as long as you want, and the Flashbang Trigger hits whoever hacks you with the white theme.',
+      'The Transactions Freezer cancels anything that hasn\'t arrived yet and refunds you.',
+      'Holiday Items and Events: a new Shop tab with daily and weekly holiday deals, plus a Winter Shop that\'s available until the event ends. You keep what you get.',
+      'Shop categories: every Shop tab has category chips you can combine, and the search box finds categories too. Long descriptions have a More button that shows the full text.',
+      'Chess pots: every online game is 5 minutes now, and once you\'re paired you both choose how many Orbs to put in the pot. The winner takes all of it. You have to put in at least half of what the other player does.',
+      'The Jail Commissary: type /shop while you\'re in jail to buy spoons, a crowbar, a laser cutter, C4, tickets, and passes that let you use the Shop, Games or Servers again.',
+      'Bank > Security: Absolute Zero freezes your own cards for as long as you want, and the Flashbang Trigger switches whoever hacks you to the white theme.',
       'Black Market: new ways to cool your heat, and changing your display name while you\'re wanted works as a disguise.',
       '6 new easter eggs (140 total).',
     ] },
   { v: '4.86', date: '2026-12-21', title: 'Chess, the Font Shop & Wish Lists',
     notes: [
-      'Chess is here, in Games. Play Sapphire and pick how strong it is with a slider from 250 to 2500 Elo, with an evaluation bar that shows who\'s winning. Beat it to earn Orbs.',
-      'Play chess online: find a game in the public queue (3, 5, 10 or 30 minutes) or challenge anyone by username. Rated games move your chess rating, and you can challenge people straight from their profile.',
-      'Bet Orbs on online chess games. You both put in the same amount, the winner takes it all, and a draw gives everyone their Orbs back.',
-      'The Font Shop: new Shop tab with fonts that change the text all over Frixion, from clean ones to Zalgo and Wingdings.',
-      'Favorites: tap the heart on any Shop item. Things you own go in the new Favorites tab, and things you don\'t go on a Wish List on your profile, where anyone can buy them for you.',
-      'Buffs: buying things off other people\'s Wish Lists earns The Blessing of Giving (cheaper Shop prices), and getting gifts earns Respected Status (better credit, less FBI heat). The new Buffs button at the bottom left shows yours and every buff there is.',
+      'Chess is now in Games. Play Sapphire at any strength from 250 to 2500 Elo, with an evaluation bar that shows who\'s winning. Beat it to earn Orbs.',
+      'Play chess online: find a game in the public queue (3, 5, 10 or 30 minutes) or challenge anyone by username or from their profile. Rated games change your chess rating.',
+      'Bet Orbs on online chess games. You both put in the same amount and the winner takes it all. A draw refunds both players.',
+      'The Font Shop: a new Shop tab with fonts that change the text all over Frixion, from clean ones to Zalgo and Wingdings.',
+      'Favorites: tap the heart on any Shop item. Items you own go in the new Favorites tab. Items you don\'t own go on a Wish List on your profile, where anyone can buy them for you.',
+      'Buffs: buying items from other people\'s Wish Lists earns The Blessing of Giving (cheaper Shop prices), and getting gifts earns Respected Status (better credit, less FBI heat). The new Buffs button at the bottom left shows yours and every buff there is.',
       'Song titles in the Shop all use the same style now.',
       '7 new easter eggs (134 total).',
     ] },
   { v: '4.85', date: '2026-12-20', title: 'Pinned Chats, Music Shortcuts, Better Trades & Batches',
     notes: [
-      'Pin your DMs and group chats: right-click one (or hold it on a phone) and pick Pin, or use the pin that shows when you hover it. Pinned chats stay at the top in the order you pinned them.',
+      'Pin your DMs and group chats: right-click one (or hold it on a phone) and pick Pin, or use the pin that appears when you hover it. Pinned chats stay at the top in the order you pinned them.',
       'Music shortcuts: on the Shop\'s Music tab, Space pauses or unpauses, Ctrl+Right and Ctrl+Left jump 15 seconds, Alt+Up and Alt+Down change the volume, and Alt+X and Alt+Z change the speed. Change any of them on the Music tab or in the new Settings > Music Settings. If Quick Open already uses one, the music one moves to a free key.',
-      'Grow a Garden trades: every item has - and + buttons and a box to type how many, plus Add All and Remove All for each side. Got an offer you don\'t like? Press Change It and send back the trade you want instead.',
-      'Grow a Garden: buying from the shop keeps the list where you scrolled it, and Cold Snap and other special weather now always show up when they start.',
+      'Grow a Garden trades: every item has - and + buttons and a box to type how many, plus Add All and Remove All for each side. If you don\'t like an offer, press Change It and send back a different trade.',
+      'Grow a Garden: buying from the shop keeps your scroll position, and Cold Snap and other special weather now always appear when they start.',
       'The Barred Cell Window now shows in group chats too.',
-      'Default Ping has a working Equip button, so you can switch back to it any time. It still comes back by itself when no other ping is equipped.',
+      'Default Ping has a working Equip button, so you can switch back to it any time. It still comes back automatically when no other ping is equipped.',
       'Text boxes in pop-up windows are easy to see again, including the username box in Offer a Trade.',
-      'Copying a profile picture\'s link now gives a frx-attachments link, like every other picture.',
-      'Batches: smaller updates between the big ones now have their own tab, right under the Update Log.',
+      'Copying a profile picture\'s link now gives a frx-attachments link, like other pictures.',
+      'Batches: smaller updates between the big ones now have their own tab under the Update Log.',
       '3 new easter eggs (127 total).',
     ] },
   { v: '4.84', date: '2026-12-06', title: 'Subscriptions, Frixion Terminal, Music Player Overhaul & Full Card Editing',
     notes: [
-      'GubbyCoin Auto-Card & Profile Gifting: Mined and gifted Gubbys now go straight onto your Main Card — no extra wallet or transfers needed. Gift Gubbys directly from anyone\'s profile!',
-      'Subscriptions (Replacing Frixion Premium): Five 1-month auto-renewing plans bought with GubbyCoin — Frixion Go, Frixion Plus (legacy Premium perks), Frixion Pro, Frixion Ultra, and Frixion Max.',
-      'Frixion Terminal & /terminal Chat Plugin: Open fullscreen Terminal under Settings > App (press Esc or X to close), or turn on the Terminal plugin to launch live inline /terminal windows inside any chat that adapt to every viewer\'s own theme — supporting logout, dm, buy, purchase, and more.',
-      'Frixion Music & Shop Badges: Replaced Music Equip/Unequip with Play, Pause, Unpause, a draggable scrub timeline bar, and 0.25x–2x playback speed (up to 4x with Plus+); Shop Badges now support Equip & Unequip.',
-      'Full Bank Card Customization & Hack Security: Owners and Co-Owners can now fully edit premade cards like Equinox, combine custom background colors with card images, upload custom card brand emblems, and configure hack difficulty (higher purchase taxes automatically harden security).',
-      'Direct Easter Egg OBTAIN, Faster /purge & 3 New Eggs: Upgraded /purge to clear whole conversations cleanly without leaving messages behind, moved Easter Eggs above Admin Panel with direct OBTAIN unlocks, and added 3 new easter eggs (124 total).',
+      'GubbyCoin Auto-Card & Profile Gifting: Mined and gifted Gubbys now go straight onto your Main Card, with no extra wallet or transfers. You can gift Gubbys from anyone\'s profile.',
+      'Subscriptions (Replacing Frixion Premium): Five 1-month auto-renewing plans bought with GubbyCoin: Frixion Go, Frixion Plus (legacy Premium perks), Frixion Pro, Frixion Ultra, and Frixion Max.',
+      'Frixion Terminal & /terminal Chat Plugin: Open the fullscreen Terminal under Settings > App (press Esc or X to close), or turn on the Terminal plugin to open live /terminal windows inside any chat, shown in each viewer\'s own theme. Commands include logout, dm, buy, purchase, and more.',
+      'Frixion Music & Shop Badges: Replaced Music Equip/Unequip with Play, Pause, Unpause, a draggable timeline bar, and 0.25x to 2x playback speed (up to 4x with Plus+). Shop Badges now support Equip & Unequip.',
+      'Bank Card Customization & Hack Security: Owners and Co-Owners can now fully edit premade cards like Equinox, combine custom background colors with card images, upload custom card brand emblems, and set hack difficulty (higher purchase taxes automatically raise security).',
+      'Easter Egg OBTAIN, Faster /purge & 3 New Eggs: /purge now clears whole conversations without leaving messages behind, Easter Eggs moved above Admin Panel with direct OBTAIN unlocks, and there are 3 new easter eggs (124 total).',
       'FBI & Block Immunity: Owners and Co-Owners are protected from card robberies, jail sentences, and accidental Untraceable turn-off (turning on /sfmode makes you play like a normal member), Owners bypass blocks & profile filters, and fixed duplicate bounty payouts when snitching.',
-      'Play as Guest: Added a "Play as Guest" button on the login screen so anyone can jump into Frixion right away using the shared public Guest account.',
-      'Subscriptions Redesign & Free Plan Conversion: Redesigned Settings > Subscriptions into full-width plan bars with live remaining time on your active plan, Auto-Renew ON/OFF switching, and free proportional time conversion when switching to a lower plan.',
-      'Music 0.01x Precision, Long Controls & Opaque Terminal: Added 0.01x playback speed precision with direct numeric input, full-width card Play/Pause/Stop bar buttons without flicker, and an opaque theme-matched Fullscreen Terminal.',
-      'Custom App Icons & Unread Badge (#124): Pick from 12 App Icon presets (incl. Crimson Tint & Match Theme), custom colors/gradients, or your own uploaded image under Settings > App Icon — with live unread number badges on your browser tab, Frixion Desktop taskbar/dock, Home icon, and Home Screen app.',
+      'Play as Guest: Added a "Play as Guest" button on the login screen so anyone can use Frixion with the shared public Guest account.',
+      'Subscriptions Redesign & Free Plan Conversion: Settings > Subscriptions now has full-width plan bars with the time left on your active plan, an Auto-Renew ON/OFF switch, and free proportional time conversion when switching to a lower plan.',
+      'Music 0.01x Precision, Long Controls & Opaque Terminal: Added 0.01x playback speed steps with a number box, full-width Play/Pause/Stop buttons on cards without flicker, and an opaque Fullscreen Terminal that matches your theme.',
+      'Custom App Icons & Unread Badge (#124): Pick from 12 App Icon presets (incl. Crimson Tint & Match Theme), custom colors/gradients, or your own uploaded image under Settings > App Icon. Unread number badges show on your browser tab, Frixion Desktop taskbar/dock, Home icon, and Home Screen app.',
       'Sapphire AI Puter Fallback (#125): When Puter\'s OpenAI-style endpoint refuses a model, Sapphire now calls Puter\'s driver API, streams the reply, and shows clear quota or sign-in errors.',
-      'Idle Time Limit & Sleep Detection (#126): A computer that goes to sleep now shows as Offline within about six minutes — macOS keeps the connection open while it sleeps, so each window sends a small heartbeat and a window that stops sending one no longer counts. A phone app or frozen tab that stops running shows Offline the same way, and someone idle for over a day shows as Offline instead of Idle forever. Reload open windows once: after that, anyone idle right now shows as Offline, and each window sends the heartbeat.',
+      'Idle Time Limit & Sleep Detection (#126): A computer that goes to sleep now shows as Offline within about six minutes. macOS keeps the connection open while it sleeps, so each window sends a small heartbeat, and a window that stops sending one no longer counts. A phone app or frozen tab that stops running shows Offline the same way, and someone idle for over a day shows as Offline instead of Idle. Reload open windows once: after that, anyone idle right now shows as Offline, and each window sends the heartbeat.',
       'Frixion\'s own attachment links: photos and files you send now load from frx-attachments.pages.dev/attachments/… so copying an image address or opening it in a new tab shows a Frixion link instead of a long cloudinary.com one.',
-      'Message Scheduling: Open the + menu in any chat and choose Schedule Message to send a message later — Tomorrow at 9:00am, Tomorrow at 1:00pm, Monday at 9:00am, or a custom date and time — with a list to review or cancel pending messages.',
+      'Message Scheduling: Open the + menu in any chat and choose Schedule Message to send a message later: Tomorrow at 9:00am, Tomorrow at 1:00pm, Monday at 9:00am, or a custom date and time. A list lets you review or cancel pending messages.',
     ],
   },
   { v: '4.83', date: '2026-12-06', title: 'Hacker Consoles, FBI Court & Jail, Bank Security & Stability Fixes',
     notes: [
-      'Black Market & Hacker Consoles: Discover the quiet ? corner in Settings > Privacy to unlock the movable, corner-resizable Black Market and 3 distinct Hacker Consoles — Tier 1 Greedy Noobz Hacks (125K daily cap), Tier 2 Card Overrider Plus+ (500K / 12h with configurable clock & timezone), and Tier 3 OV3RC0NTROL Console (unlimited, Untraceable toggle) — with 2FA timing security, CAPTCHA, byte cracking, card lockouts, and 1–5 account Orb laundering.',
-      'FBI, AI Judge Court & Solitary Jail: Getting caught by FBI heat, decoy traps, or citizen snitches brings you before an AI Judge. Convictions place you in white-theme Solitary Confinement (real-life days scaled by the haul) with limited DM texts and disabled Games, Codes, Shop, Casino, Servers, Bank & Premium — get bailed out with clean Orbs (or by a friend on your profile), or click the barred cell window in any DM 1,000 + 1 times to break out as a Wanted Criminal (1–5★ bounties).',
-      'Profile Visibility Controls: Set your profile to Open, Whitelist, or Blacklist with Friends, DMs, Servers, and custom user controls in Settings > Privacy — with a 1% chance blocked visitors still sneak through.',
+      'Black Market & Hacker Consoles: The ? corner in Settings > Privacy unlocks the movable, resizable Black Market and 3 Hacker Consoles: Tier 1 Greedy Noobz Hacks (125K daily cap), Tier 2 Card Overrider Plus+ (500K / 12h with configurable clock & timezone), and Tier 3 OV3RC0NTROL Console (unlimited, Untraceable toggle). They include 2FA timing security, CAPTCHA, byte cracking, card lockouts, and 1 to 5 account Orb laundering.',
+      'FBI, AI Judge Court & Solitary Jail: Getting caught by FBI heat, decoy traps, or citizen snitches brings you before an AI Judge. Convictions place you in white-theme Solitary Confinement (real-life days scaled by the haul) with limited DM texts and disabled Games, Codes, Shop, Casino, Servers, Bank & Premium. Get bailed out with clean Orbs (or by a friend on your profile), or click the barred cell window in any DM 1,000 + 1 times to break out as a Wanted Criminal (1 to 5★ bounties).',
+      'Profile Visibility Controls: Set your profile to Open, Whitelist, or Blacklist with Friends, DMs, Servers, and custom user controls in Settings > Privacy. Blocked visitors still have a 1% chance to get through.',
       'Frixion Bank Security & Fraud Refunds: Added a Security tab in Bank with Dynamic CVV Rotator, Honeypot Decoy Cards, Hardware 2FA Key, Auto-Freeze Tripwire, FBI Fraud Insurance Plus+ (raises bank refund cap from 250K to 750K on Credit & Debit cards and waives card replacement fees), VPN Masking Ping tracker, and one-click Card Replacement.',
       'Bug Fixes & Easter Eggs: Fixed /purge speed and cleanup in large chats, prevented DM send errors when switching chats right after hitting Send, added Black Market to Quick Open once found, and added 4 new easter eggs (121 total).',
     ],
   },
   { v: '4.82', date: '2026-12-06', title: 'GubbyCoin, Card Taxes, Custom Bank Cards, Plugins & Easter Eggs BOT',
     notes: [
-      'GubbyCoin (Gubbys): Added a GubbyCoin tab inside Frixion Bank (1 Gubby = $653,353.053). Hold MINE for 0.0000000000306113 Gubbys (0.002 cents) per second from a shared 9,000,000 cap, store Gubbys on cards, give Gubbys to other users, and Owner-only Give / Give (No Limit) controls in the Owner Panel.',
+      'GubbyCoin (Gubbys): Added a GubbyCoin tab in Frixion Bank (1 Gubby = $653,353.053). Hold MINE for 0.0000000000306113 Gubbys (0.002 cents) per second from a shared 9,000,000 cap, store Gubbys on cards, and give Gubbys to other users. The Owner Panel has Owner-only Give / Give (No Limit) controls.',
       'Card Purchase Taxes & Custom Bank Card Brands: Built-in Bank cards now apply purchase taxes at checkout, and Owners & Co-Owners can create custom Bank card brands (solid colors, gradients, or uploaded images) with configurable taxes and creation fees under Panel > Shop > Bank Cards.',
-      'Plugins under Settings > App: Added a client-side Plugins section starting with Venion to log deleted messages and images locally in your browser, delete logged items locally, and purge all logs with /venpurge.',
-      'Easter Eggs OBTAIN Bot: Added an OBTAIN button on every unobtained egg in Settings > Easter Eggs that completes the egg automatically (or grants luck/time-gated ones directly) and returns you to your exact spot, plus Faster BOT playback in Color Simon and 3 new easter eggs (117 total).',
+      'Plugins under Settings > App: Added a client-side Plugins section. The first plugin, Venion, logs deleted messages and images locally in your browser. You can delete logged items locally, or purge all logs with /venpurge.',
+      'Easter Eggs OBTAIN Bot: Added an OBTAIN button on every unobtained egg in Settings > Easter Eggs that completes the egg automatically (or grants luck/time-gated ones directly) and returns you to where you were, plus Faster BOT playback in Color Simon and 3 new easter eggs (117 total).',
     ],
   },
   { v: '4.81', date: '2026-12-03', title: 'SapphireAI, Sapphire Code & Applications',
     notes: [
-      'Added fullscreen themed SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, Archived filter, and live Chat / Code workspace switcher.',
-      'Sapphire Code lets you build in Cloud (SSH / GitHub repositories via Settings > Applications with All or Selected repo permissions) or Local PC folders (directly in Frixion Desktop or Chrome/Edge folder picker), with interactive clarifying questions, live SVG step checklists, and ULTRACODE parallel swarms of your selected Sapphire model.',
-      'Instant conversation creation & 24/7 background runs: chats save as soon as you hit Send and both Chat and Cloud Code sessions finish on the server even if you close Frixion.',
-      'Powered by Puter (connect your free Puter account in Settings > Applications or inside SapphireAI) with 5 Sapphire models: Sapphire 4 Bolt, Sapphire 4 Flux (default), Sapphire 4 Core & Sapphire 4 Null (Frixion Premium), and Sapphire 3.8 Spark under More models — plus Effort presets (Low to Max), Manual / Auto / Turbo permission modes, live streaming replies with a Stop button, real-time token tracking, Frixion knowledge, and automatic conversation titles.',
+      'Added a fullscreen themed SapphireAI workspace under Settings > App with a collapsible sidebar, Search, Pinned & Recents, an Archived filter, and a Chat / Code switcher.',
+      'Sapphire Code lets you build in Cloud (SSH / GitHub repositories via Settings > Applications with All or Selected repo permissions) or Local PC folders (in Frixion Desktop or the Chrome/Edge folder picker), with clarifying questions, live step checklists, and ULTRACODE parallel swarms of your selected Sapphire model.',
+      'Instant conversation creation & 24/7 background runs: chats save as soon as you hit Send, and Chat and Cloud Code sessions finish on the server even if you close Frixion.',
+      'Runs on Puter (connect your free Puter account in Settings > Applications or inside SapphireAI) with 5 Sapphire models: Sapphire 4 Bolt, Sapphire 4 Flux (default), Sapphire 4 Core & Sapphire 4 Null (Frixion Premium), and Sapphire 3.8 Spark under More models. Includes Effort presets (Low to Max), Manual / Auto / Turbo permission modes, live streaming replies with a Stop button, real-time token tracking, Frixion knowledge, and automatic conversation titles.',
       'Per-chat menu: Open in new window, Mark as unread (U), Pin (P), Rename (R), Archive (A), and Delete (D), synced automatically across devices.',
-      'Daily reset at midnight ET: standard accounts get 20,000 daily tokens, 5,000-character prompts, and 5 saved chats; Frixion Premium unlocks 100,000 tokens/day (5x), 10,000-character prompts, 25 saved chats, Sapphire 4 Null, Sapphire 4 Core, and Sapphire 3.8 Spark under More models.',
+      'Daily reset at midnight ET: standard accounts get 20,000 daily tokens, 5,000-character prompts, and 5 saved chats. Frixion Premium gets 100,000 tokens/day (5x), 10,000-character prompts, 25 saved chats, Sapphire 4 Null, Sapphire 4 Core, and Sapphire 3.8 Spark under More models.',
       'Fixed Gift Frixion Premium modal layering, removed the border ring around Sapphire icons, added Quick Open support, and added 3 new easter eggs (114 total).',
     ],
   },
@@ -2211,403 +2260,403 @@ const UPDATES = [
     notes: [
       'Added Frixion Bank to the Home sidebar and moved Casino directly below Games in User Settings.',
       'Your existing Orbs balance now appears as an undeletable Frixion Bank Main Debit Card.',
-      'Create realistic front-and-back Debit Cards, Credit Cards, and Gift Cards across 6 brands: Frixion Bank, Vanilla Gift, Master Bait, Equinox (black & white), Bank of Goonity, and Orb Express.',
-      'Anyone who has a card\'s 16-digit number and 3-digit CVV security code can spend from it or save it as a Payment Method — and non-main cards can be transferred to other users.',
+      'Create Debit Cards, Credit Cards, and Gift Cards with a front and back across 6 brands: Frixion Bank, Vanilla Gift, Master Bait, Equinox (black & white), Bank of Goonity, and Orb Express.',
+      'Anyone who has a card\'s 16-digit number and 3-digit CVV security code can spend from it or save it as a Payment Method. Non-main cards can be transferred to other users.',
       'Credit cards charge +5% compound interest per real-life day on unpaid balances until paid off.',
       'Add a default Payment Method in Bank or Settings > Payment Methods for one-click Auto-Pay, or turn Auto-Pay off to enter a card manually at checkout.',
-      'Too many declined card payments (30-40+) will brick your account — blocking purchases, games, earning Orbs, Casino gambling, and DMs — until you add a valid funded payment method (which drains 70%-90% of that card to restore your account).',
-      'Grow a Garden & Shop fixes: gardens with infinite Sheckles now save and trade cleanly, instant-regrow crops no longer look stuck on cooldown, and the Shop counter now includes Default Ping and Avatar Masks.',
+      'Too many declined card payments (30-40+) will brick your account, blocking purchases, games, earning Orbs, Casino gambling, and DMs, until you add a valid funded payment method (which drains 70%-90% of that card to restore your account).',
+      'Grow a Garden & Shop fixes: gardens with infinite Sheckles now save and trade correctly, instant-regrow crops no longer look stuck on cooldown, and the Shop counter now includes Default Ping and Avatar Masks.',
       'Added Archive under Settings > App with Frixion Firebase.',
-      '3 new easter eggs to find (111 total).',
+      '3 new easter eggs (111 total).',
     ],
   },
   { v: '4.79', date: '2026-12-01', title: 'Instant Loading, Scroll-Up Chat History & Custom Ping Sounds',
     notes: [
-      'Instant Frixion loading: Cached sessions sign in right away while security checks run in parallel, sidebars paint from cache before background lists finish, duplicate initial database reads on connect are gone, and Shop/Emoji catalogs load in the background without slowing down startup.',
-      'Instant DMs, Group Chats & Servers with scroll-up history: Conversations now open immediately with their newest 25 messages (or 0ms from memory when switching back), load 30 older messages at a time when you scroll up, fill avatars in without blocking text, and show a Retry button instead of spinning forever on slow connections.',
+      'Instant Frixion loading: Cached sessions sign in immediately while security checks run in parallel, sidebars load from cache before background lists finish, duplicate database reads on connect are gone, and Shop/Emoji catalogs load in the background without slowing down startup.',
+      'Instant DMs, Group Chats & Servers with scroll-up history: Conversations now open immediately with their newest 25 messages (or 0ms from memory when switching back), load 30 older messages at a time when you scroll up, load avatars without blocking text, and show a Retry button on slow connections instead of loading forever.',
       'Custom ping sounds (Shop > Pings): Removed user ping uploads from Settings and moved custom ping sounds into a new Pings tab in the Shop (Music moved into Browse), with Owners & Co-Owners able to publish custom ping sounds and card banners while keeping the Default Ping free for everyone.',
-      'Shop & command cluster since v4.78: Buying a Shop item no longer auto-equips it over what you are wearing (click Equip whenever you want it on), added "Buy Entire Shop" to buy every remaining Shop item in one click, and added /ping <message> to notify through Do Not Disturb (5-minute cooldown; no cooldown for the Owner).',
-      'Other polish: Lifted message character cap for Co-Owners and added subtle pop-up animations on cards and menus.',
-      '3 new easter eggs. That makes 108.',
+      'Shop & command cluster since v4.78: Buying a Shop item no longer auto-equips it over what you are wearing (click Equip to put it on), added "Buy Entire Shop" to buy every remaining Shop item in one click, and added /ping <message> to notify through Do Not Disturb (5-minute cooldown; no cooldown for the Owner).',
+      'Other changes: Lifted message character cap for Co-Owners and added pop-up animations on cards and menus.',
+      '3 new easter eggs (108 total).',
     ] },
   { v: '4.78', date: '2026-11-27', title: 'The Great Shop Rush (4,000+ Items), Closing DMs & Gradient Profile Frames',
     notes: [
-      'THE GREAT SHOP RUSH: Added 4,200+ brand-new Shop items across Themes, Nameplates, Profile Frames, Banners, Avatar Decorations, Profile Effects, and Badges — with instant search across the whole catalog, collection & sort filters, and fast page-by-page loading.',
+      'The Great Shop Rush: Added 4,200+ new Shop items across Themes, Nameplates, Profile Frames, Banners, Avatar Decorations, Profile Effects, and Badges, with search across the whole catalog, collection & sort filters, and page-by-page loading.',
       'Closing DMs like Discord: Hover any DM (or tap × on mobile) to close it from your Direct Messages list without deleting your history. It stays hidden until a new message arrives or you open it again.',
-      'Gradient Profile Frames in the Panel: Staff can now create and edit multi-color gradient profile frames (2 to 8 colors, custom angle, flowing gradient animation, and pulsing glow) right from the Shop creator.',
+      'Gradient Profile Frames in the Panel: Staff can now create and edit multi-color gradient profile frames (2 to 8 colors, custom angle, flowing gradient animation, and pulsing glow) from the Shop creator.',
       'Fixed Overcontrol RNG showing an error toast if you undo/toggle its Quick Open shortcut while it is loading.',
-      'Fixed Blox Merge and Block Blast game-over screens appearing behind game tiles, and improved mobile typing stability so chat stops randomly scrolling while you type.',
-      '3 new easter eggs. That makes 105.',
+      'Fixed Blox Merge and Block Blast game-over screens appearing behind game tiles, and fixed chat scrolling randomly while you type on mobile.',
+      '3 new easter eggs (105 total).',
     ] },
   { v: '4.77', date: '2026-11-24', title: 'Live screenshare badges, Server AutoMod, Message Forwarding, Bookmarks & 100th Easter Egg',
     notes: [
-      'Live sidebar LIVE badges: DMs, group chats, server channels, and threads now show a green LIVE pill whenever someone is sharing their screen there — and Frixion will no longer auto-reload for an update while you are actively sharing or watching.',
+      'Live sidebar LIVE badges: DMs, group chats, server channels, and threads now show a green LIVE pill when someone is sharing their screen there. Frixion no longer auto-reloads for an update while you are sharing or watching.',
       'Server AutoMod: Server Settings now has an AutoMod tab (for Manage Server) with blocked words & phrases, external link blocking (Frixion links allowed), anti-spam flood/duplicate protection, and an optional 5-minute cooldown. Server owners and staff bypass AutoMod.',
-      'Message Forwarding: Hover any message (or hold it on mobile) and pick Forward to send a clean forwarded quote card — with an optional note — to any DM, group chat, or server channel you can post in.',
+      'Message Forwarding: Hover any message (or hold it on mobile) and pick Forward to send it as a quote card, with an optional note, to any DM, group chat, or server channel you can post in.',
       'Bookmarks (Saved Messages): Save any message to your private Saved Messages list from the message hover bar or mobile hold menu, and browse or search them anytime from the bookmark button in the chat header.',
-      '100th Easter Egg Milestone: 3 new easter eggs (including the 500-Orb Century Club #100 milestone). That makes 102.',
+      '100th Easter Egg: 3 new easter eggs, including the 500-Orb Century Club (#100). 102 total.',
     ] },
   { v: '4.76', date: '2026-11-24', title: '4 new space themes, Co-Owner Game Bot, Equinox cover art and fixes',
     notes: [
-      '4 new Black Hole-tier animated themes in the Shop (Featured & Dark & Space): Supernova, Solar Eclipse, Cosmic Nebula, and Crimson Rift — each with its own glowing corner centerpiece and live Shop preview.',
+      '4 new Black Hole-tier animated themes in the Shop (Featured & Dark & Space): Supernova, Solar Eclipse, Cosmic Nebula, and Crimson Rift. Each has its own glowing corner centerpiece and live Shop preview.',
       'Co-Owners can now toggle the Game BOT in mini-games alongside the Owner (still hidden in /sfmode).',
       'Playing Equinox music now shows Equinox cover art in your "Listening to" Activity Status instead of generic headphones.',
-      'Gifted/bought 3-day Frixion Premium codes are now hidden from the Admin/Owner Codes panel so promo codes stay clean and easy to read.',
+      'Gifted/bought 3-day Frixion Premium codes are now hidden from the Admin/Owner Codes panel so promo codes are easier to read.',
       'Fixed Matching Set and Lost in Space (and other Shop equip eggs) re-showing their toast when equipping music or other items.',
       'Screenshare now opens the browser Window picker first (so you can share one window instead of everything) and adds a live Switch Window button to change windows mid-stream without disconnecting viewers.',
       'Settings > Accessibility now has a "Don\'t repeat easter eggs" switch so eggs you\'ve already found won\'t replay their pop-ups or effects.',
-      '3 new easter eggs. That makes 99.',
+      '3 new easter eggs (99 total).',
     ] },
   { v: '4.75', date: '2026-11-23', title: 'Screenshare in DMs, group chats and server channels',
     notes: [
-      'Share your screen directly inside any DM, group chat or server channel (including threads) using the Share Screen button in the chat header — video only (silent), peer-to-peer.',
-      'Everyone in the room sees a live banner with a Watch button; watching opens a collapsible player above chat with Expand, Picture-in-Picture, and Fullscreen so you can keep chatting while watching.',
-      'Phones and tablets can watch live screenshares too, and if you switch rooms while sharing, a green bar lets you jump right back or stop.',
-      '3 new easter eggs. That makes 96.',
+      'Share your screen in any DM, group chat or server channel (including threads) using the Share Screen button in the chat header. Video only (silent), peer-to-peer.',
+      'Everyone in the room sees a live banner with a Watch button. Watching opens a collapsible player above chat with Expand, Picture-in-Picture, and Fullscreen so you can keep chatting.',
+      'Phones and tablets can watch live screenshares too. If you switch rooms while sharing, a green bar lets you go back or stop.',
+      '3 new easter eggs (96 total).',
     ] },
   { v: '4.74', date: '2026-11-23', title: 'Harder Liquid Dash, Wave trail, mobile Mouse Maze and Simon 67',
     notes: [
-      'Liquid Dash is now much harder, inspired by Geometry Dash: faster pacing, 1x to 4x Speed Portals, UFO mode, Mini Wave and Mini Ship corridors, triple spikes, spinning sawblades, an Attempt counter, and a crisp glowing 45° laser trail for Wave.',
+      'Liquid Dash is now much harder, inspired by Geometry Dash: faster pacing, 1x to 4x Speed Portals, UFO mode, Mini Wave and Mini Ship corridors, triple spikes, spinning sawblades, an Attempt counter, and a glowing 45° laser trail for Wave.',
       'Mouse Maze now works on phones and tablets with an on-screen analog thumbstick, a SLOW precision toggle and a FINISH button (plus Bluetooth/USB gamepad support, and an optional Gamepad toggle on desktop too).',
-      'Color Simon\'s easter egg moved from round 15 to round 67 (Very Hard, 1,000 Orbs) — anyone who had the old round 15 egg will have to reach round 67 to earn it again.',
-      '3 new easter eggs (including Liquid Dash and Mouse Maze gamepad). That makes 93.',
+      'Color Simon\'s easter egg moved from round 15 to round 67 (Very Hard, 1,000 Orbs). Anyone who had the old round 15 egg has to reach round 67 to earn it again.',
+      '3 new easter eggs, including Liquid Dash and Mouse Maze gamepad (93 total).',
     ] },
   { v: '4.73', date: '2026-11-22', title: 'Owner Game Bot and arcade fixes',
     notes: [
       'Games, for the Owner: a BOT toggle in the game bar that auto-plays all 19 mini-games at top speed and accuracy (from Liquid Dash, Snake, Blox Merge and Block Blast to Connect Four, Mouse Maze, Cookie Clicker and Grow a Garden).',
-      'Turning BOT on locks out manual controls until you turn it off, and Snake, Block Blast, Brick Breaker, Blox Merge and Mouse Maze bots were hardened to stay immortal unless mathematically impossible.',
+      'Turning BOT on locks out manual controls until you turn it off. The Snake, Block Blast, Brick Breaker, Blox Merge and Mouse Maze bots now survive unless it\'s mathematically impossible.',
       'Fixed Aim Trainer\'s end-of-round reward screen and Orb Sweeper\'s win message.',
-      '3 new easter eggs. That makes 90.',
+      '3 new easter eggs (90 total).',
     ] },
   { v: '4.72', date: '2026-11-22', title: 'Black holes and space in the Shop',
     notes: [
-      'A black hole and space set in the Shop, all together at the top of Featured:',
+      'A black hole and space set in the Shop, at the top of Featured:',
       'The Black Hole theme: pitch black, with a black hole slowly turning in the corner of your screen.',
-      'The Black Hole profile effect: a black hole opens behind your card and pulls the stars into a glowing disk. Every so often it swallows one more.',
+      'The Black Hole profile effect: a black hole opens behind your card and pulls the stars into a glowing disk.',
       'Two nameplates (Black Hole and Planetrise), the Event Horizon frame, the Pocket Black Hole decoration and a Black Hole badge.',
-      'Blood Moon has no blue in it any more: it fades from black into a deep blood red.',
-      '3 new easter eggs. That makes 87.',
+      'Blood Moon no longer has blue in it: it fades from black into a deep blood red.',
+      '3 new easter eggs (87 total).',
     ] },
   { v: '4.71', date: '2026-11-20', title: 'Round nameplates and themes that don\'t look alike',
     notes: [
       'Frixion\'s own nameplates keep their round corners on every device now. Safari could draw the animated ones with square corners.',
-      'The Shop shows the real colors of the Blazing, Starfall, Aurora, Cybergrid, Ocean and Blossom nameplates. They used to show up gray there.',
-      '32 Shop themes have new colors, so no two look the same any more. Each keeps its name and color family: Sunset fades from purple into orange, Blood Moon from a night sky into red, Candy from pink into blue, and so on. Text boxes stay as dark as before.',
-      '3 new easter eggs. That makes 84.',
+      'The Shop shows the real colors of the Blazing, Starfall, Aurora, Cybergrid, Ocean and Blossom nameplates instead of gray.',
+      '32 Shop themes have new colors, so no two look the same. Each keeps its name and color family: Sunset fades from purple into orange, Blood Moon from a night sky into red, and Candy from pink into blue. Text boxes stay as dark as before.',
+      '3 new easter eggs (84 total).',
     ] },
   { v: '4.70', date: '2026-11-19', title: 'Faster opening, a private garden, and phone fixes',
     notes: [
-      'Frixion opens faster: your browser keeps its files between visits instead of checking each one again every time, and it gets in touch with the database and sign-in sooner. If it ever takes long anyway, it says so after a few seconds and offers to reload.',
+      'Frixion opens faster: your browser keeps its files between visits instead of checking each one again, and it connects to the database and sign-in sooner. If loading takes long, it says so after a few seconds and offers to reload.',
       'Phones: logging out and back in keeps the new phone layout (it used to switch to the old one until you reloaded), and Liquid glass now covers the floating profile bar at the bottom.',
-      'Settings, Privacy: turn off "Let people visit my garden" and nobody else can open your Grow a Garden or offer you a trade.',
+      'Settings, Privacy: turn off "Let people visit my garden" and other people can\'t open your Grow a Garden or offer you a trade.',
       'Premium that never ends says "Premium until... forever" instead of "Invalid Date".',
       'Grow a Garden, for the Owner and Co-Owners: the Stock tab can add stock or reset it to 0, for everyone, until the next restock.',
-      '3 new easter eggs. That makes 81.',
+      '3 new easter eggs (81 total).',
     ] },
   { v: '4.69', date: '2026-11-18', title: 'Private threads, voice messages, webhooks, events and garden trades',
     notes: [
-      'Every permission in the role editor works now. The voice and Stage channel ones are hidden until Frixion has voice channels, and nothing says "Coming soon" any more.',
+      'Every permission in the role editor works now. The voice and Stage channel ones are hidden until Frixion has voice channels, and the "Coming soon" labels are gone.',
       'Private threads: tick Private when you make a thread, and only the people you add can see it (mention someone in it, or use Thread Settings). People who can manage threads can see them all.',
       'Thread Settings, in a thread\'s top bar: rename it, lock it (then only people who can manage threads can post), add or remove people in a private thread, leave one, or delete it.',
       'Voice messages: press the microphone in the message box, talk (up to 3 minutes), and send. In a server it takes the Send Voice Messages permission.',
       'Webhooks: Server Settings, Integrations. Make one for a channel and post to its link from another app or site, the same way as Discord\'s webhooks. Its messages show its name with an APP tag.',
-      'Events: Events at the top of a server\'s channels. Make one, say when and where, and everyone can mark themselves interested. Create Events and Manage Events decide who can.',
+      'Events: Events is at the top of a server\'s channels. Make one, set when and where, and everyone can mark themselves interested. Create Events and Manage Events decide who can.',
       'Grow a Garden has a backpack: Buy puts a seed or sprinkler in it for later, and planting uses it first.',
-      'Grow a Garden trades: offer someone seeds or sprinklers from your backpack for some of theirs, from the Trades tab or from their garden. They accept or turn it down, and nothing moves until they answer.',
-      '4 new easter eggs. That makes 78.',
+      'Grow a Garden trades: offer someone seeds or sprinklers from your backpack for some of theirs, from the Trades tab or from their garden. Nothing moves until they accept.',
+      '4 new easter eggs (78 total).',
     ] },
   { v: '4.68', date: '2026-11-18', title: 'Gift Orbs, visit gardens, and phone typing fixes',
     notes: [
-      'Gift Orbs: open someone\'s profile and send them as many of your Orbs as you like. Gifts show under Loans and Gifts on both profiles, and you get told when someone gifts you.',
+      'Gift Orbs: open someone\'s profile and send them any amount of your Orbs. Gifts show under Loans and Gifts on both profiles, and you get told when someone gifts you.',
       'Grow a Garden: visit anyone\'s garden and see it as it is right now. Use Visit a Garden in your garden, or Visit Garden on their profile. (Fixed soon after: at first every garden looked like it hadn\'t been started.)',
       'Frixion Premium lets you earn up to 100,000 Orbs a day from games (20,000 without it). The Games page shows how many more you can still get today.',
-      'Typing on a phone: the send button keeps the keyboard up, a scroll that curves a little no longer slides the chat sideways, and on an iPhone the screen stays put instead of moving around while the keyboard is up.',
-      'Name gradients spread evenly across your name, so every color shows, however many you picked.',
+      'Typing on a phone: the send button keeps the keyboard up, a slightly curved scroll no longer slides the chat sideways, and on an iPhone the screen no longer moves around while the keyboard is up.',
+      'Name gradients spread evenly across your name, so every color you picked shows.',
       'Shop prices get short forms like 1.50T and 10.0Qa, so huge prices fit on their button.',
       'Editing a banner or nameplate in the Shop shows all of its colors, up to 8.',
-      'Nameplates keep the profile\'s rounded corners, and Neon Grid now starts right where your banner ends, with no empty strip between them.',
-      'Codes delete themselves once they\'ve been used up.',
-      '3 new easter eggs. That makes 74.',
+      'Nameplates keep the profile\'s rounded corners, and Neon Grid now starts where your banner ends, with no empty strip between them.',
+      'Codes are deleted automatically once they\'ve been used up.',
+      '3 new easter eggs (74 total).',
     ] },
   { v: '4.67', date: '2026-11-18', title: 'Provably Fair, referrals and 8 new profile effects',
     notes: [
       '8 new profile effects in the Shop: Fireworks, Galaxy, Lava Lamp, High Tide, Sunbeams, Koi Pond, Thunderstorm and Soap Bubbles. Each plays an intro when your profile opens, then keeps going behind your text.',
-      'The Casino is Provably Fair: every result comes from seeds you can check. You see your server seed\'s fingerprint before you bet; change seeds and you get the old one, and any bet made with it can be worked out again and checked. Every game shows its house edge too.',
-      'No top limit on Casino bets: bet as many Orbs as you have (still 200 games a day), and wins aren\'t capped any more.',
+      'The Casino is Provably Fair: every result comes from seeds you can check. You see your server seed\'s fingerprint before you bet. When you change seeds, you get the old one and can check any bet made with it. Every game shows its house edge too.',
+      'No top limit on Casino bets: bet as many Orbs as you have (still 200 games a day). Wins are no longer capped.',
       'Referrals: make a code in the Casino, share your link, and earn from every bet your friends make: 10% of the house edge, 5% of their wins, and 10,000 Orbs once a friend has bet 10,000. New accounts only, and alts on your own device or network don\'t count.',
       'Grow a Garden: the Owner and Co-Owners can set how likely each seed and sprinkler is to be in stock, and can bypass the stock for themselves.',
-      '4 new easter eggs. That makes 71.',
+      '4 new easter eggs (71 total).',
     ] },
-  { v: '4.66', date: '2026-11-17', title: 'A better Mouse Maze, and a lot of fixes',
+  { v: '4.66', date: '2026-11-17', title: 'A better Mouse Maze and fixes',
     notes: [
-      'Mouse Maze has its own mouse now. Touch something and it goes straight back to your checkpoint, every level starts on the green square, and you click the gold square to finish. It looks cleaner too. Esc lets go of the mouse and pauses.',
+      'Mouse Maze has its own mouse now. Touching something sends it back to your checkpoint, every level starts on the green square, and you click the gold square to finish. It looks cleaner too. Esc releases the mouse and pauses.',
       'Profiles are bigger. Gift Premium and Ask for a Loan close the profile instead of opening behind it, and Gift Premium shows in the middle of the screen.',
       'Name gradients can have up to 8 colors.',
-      'Messages you send show up the moment you send them again.',
-      'Frixion keeps itself up to date: when a new version is out, it reloads the next time you come back to it (or asks first if you\'re typing or playing). No more old version stuck on the iPhone home screen app.',
+      'Messages you send appear instantly again.',
+      'Frixion updates automatically: when a new version is out, it reloads the next time you come back to it (or asks first if you\'re typing or playing). This also fixes old versions getting stuck on the iPhone home screen app.',
       'Press Enter to log in or make your account.',
       'Quick Open: press a shortcut again to close what it opened (Settings, your staff panel, a game).',
-      'A profile shows the 5 newest finished loans, with Show all for the rest. Loans between accounts on the same device or network don\'t change credit any more, and paying back the same person again and again counts for less.',
+      'A profile shows the 5 newest finished loans, with Show all for the rest. Loans between accounts on the same device or network no longer change credit, and paying back the same person repeatedly counts for less.',
       'The infinity sign works like Inf Orbs again.',
       'If someone signs in to your account with a one-time password from staff, you\'re told, and it stays listed in Settings, My Account.',
       'Staff: Set To and the Equilibrium Button for Orbs in System Hub. Staff of the same rank can change each other\'s Orbs, Premium, items and badges, but banning, timing out, ranks and deleting still take a higher rank.',
-      'Things staff delete from the Shop leave everyone\'s items too, instead of showing up as Removed item.',
-      '4 new easter eggs. That makes 67.',
+      'Items staff delete from the Shop are removed from everyone\'s items too, instead of showing as Removed item.',
+      '4 new easter eggs (67 total).',
     ] },
   { v: '4.65', date: '2026-11-15', title: 'Badges and new profile effects',
     notes: [
-      'Badges, like Discord: a row of little icons on every profile. Hover or tap one to see what it is.',
+      'Badges, like Discord: a row of small icons on every profile. Hover or tap one to see what it is.',
       'You earn most of them: Account Age, Game Time (hours spent in Frixion\'s games), Gifting (for giving people Premium), Premium, Casino, Cracker, and a Staff badge for Admins, Co-Owners and the Owner.',
       'The Owner and Co-Owners can give Tester, Bug Hunter, Helper, Artist and Early Supporter badges from someone\'s page in System Hub.',
       'The Shop has a Badges tab with 12 badges to buy. Every one you own shows on your profile.',
       '9 new profile effects: Northern Lights, Smoke Bomb, Toxic Ooze, Neon Grid, Glitch, Static Charge, Night Sky, Watercolor and Cotton Clouds. Each plays an intro when your profile opens, then keeps going behind your text. Hover one in the Shop to see it move.',
       'With Epilepsy mode on (or your device set to reduce motion), the new effects show as a still picture.',
       'You can send any kind of file now, not just pictures and documents. Files that can run programs (like .exe or .bat) get a warning on them, so only open those from people you trust.',
-      '4 new easter eggs. That makes 63.',
-      'Continue with Google is gone. If you signed up with Google, set a password in Settings, My Account while you\'re still logged in. If you\'re logged out, tap Forgot password? on the login screen: the Owner can give you a one-time password.',
-      'Logging out and into another account without reloading no longer keeps the games\' shared lobby from knowing who you are.',
+      '4 new easter eggs (63 total).',
+      'Continue with Google has been removed. If you signed up with Google, set a password in Settings, My Account while you\'re still logged in. If you\'re logged out, tap Forgot password? on the login screen: the Owner can give you a one-time password.',
+      'Fixed the games\' shared lobby not recognizing you after logging out and into another account without reloading.',
     ] },
   { v: '4.64', date: '2026-11-15', title: 'Loans and Mouse Maze',
     notes: [
-      'Mouse Maze, a new game with 125 levels: get the mouse from the green square to the gold one without touching a wall. It gets harder as you go, with things that move, spin and grow, checkpoints, and a few fake finish lines. Computer only, in fullscreen.',
+      'Mouse Maze, a new game with 125 levels: get the mouse from the green square to the gold one without touching a wall. It gets harder as you go, with obstacles that move, spin and grow, checkpoints, and a few fake finish lines. Computer only, in fullscreen.',
       'Loans: ask someone for Orbs from their profile and they decide whether to lend them. Pay back on time and your credit goes up; pay late and it drops. Credit shows on profiles.',
       'Banner pictures: put your own picture on your profile banner, like Discord. Every upload costs 5,000 Orbs.',
       'Custom ranks: the Owner and Co-Owners can make ranks like Tester, with a color or a gradient, put them in order and give them to people.',
       'Profiles show how many Orbs someone has. You can hide yours in the new Settings > Privacy.',
-      'Big numbers use letters all the way up (1.00Qa, 1.00Dc, 1.00Vg and so on) instead of 1.00×10^15.',
+      'Big numbers use letters at every size (1.00Qa, 1.00Dc, 1.00Vg and so on) instead of 1.00×10^15.',
       'The Owner and Co-Owners can give someone infinite Orbs: they show as Inf and never go down.',
-      'The Shop: a Buy All button on each section, no more heart, buying something updates its button straight away, profile effects are one list, and nameplates and banners can be made with up to 8 colors.',
-      'Gradient banners are gone, since the Shop has banners now. Old ones show as their first color.',
+      'The Shop: a Buy All button on each section, no more heart, buying something updates its button immediately, profile effects are one list, and nameplates and banners can be made with up to 8 colors.',
+      'Gradient banners have been removed, since the Shop has banners now. Old ones show as their first color.',
       'Forest, Cherry, Rose, Sakura, Emerald, Mint and Aurora each have their own look now.',
       'Phones: typing doesn\'t make the screen jump, Return makes a new line (the send button sends), the chat scrolls properly, and there\'s no member list.',
-      'A group\'s member list and a linked channel\'s DISCORD tag don\'t follow you onto Shop, Games, Codes or Friends any more. Profile buttons look tidier, and names made of underscores show each one.',
-      'Deleting an account takes it out of every DM, group and friend list right away.',
-      'Signing up while Frixion is out of database for the day no longer leaves your username stuck as taken.',
-      'Frixion keeps a copy of what it has read on your device, so opening it again uses much less of the daily database limit. If the limit runs out anyway, you can still log in and look around.',
+      'A group\'s member list and a linked channel\'s DISCORD tag no longer stay on screen in Shop, Games, Codes or Friends. Profile buttons look tidier, and names made of underscores show each one.',
+      'Deleting an account immediately removes it from every DM, group and friend list.',
+      'Signing up while Frixion is over its daily database limit no longer leaves your username stuck as taken.',
+      'Frixion keeps a copy of what it has read on your device, so opening it again uses much less of the daily database limit. If the limit runs out, you can still log in and look around.',
       'Staff can add their panel to Quick Open.',
-      '4 new easter eggs. That makes 59.',
+      '4 new easter eggs (59 total).',
     ] },
   { v: '4.63', date: '2026-11-15', title: 'The Casino',
     notes: [
-      'There\'s a Casino now, right under Shop. 17 games: Crash, Mines, Towers, Crossing, Hi-Lo, Blackjack, Roulette, Dice, Limbo, Coinflip, Rock Paper Scissors, Upgrader, Plinko, Slots, Keno, Cases and the Mega Ticket.',
-      'Frixion\'s server picks every result, so nobody can change the odds. Most games pay back 97% of what\'s bet over time, so you\'ll slowly lose more than you win. Only bet what you\'re fine losing.',
+      'The Casino is now under Shop, with 17 games: Crash, Mines, Towers, Crossing, Hi-Lo, Blackjack, Roulette, Dice, Limbo, Coinflip, Rock Paper Scissors, Upgrader, Plinko, Slots, Keno, Cases and the Mega Ticket.',
+      'Frixion\'s server picks every result, so the odds can\'t be changed. Most games pay back 97% of what\'s bet over time, so you\'ll slowly lose more than you win. Only bet what you\'re fine losing.',
       'Bets are 10 to 10,000 Orbs, you can play 200 games a day, and one game can pay up to 1,000,000 Orbs. Casino wins don\'t count toward the 20,000 a day from other games.',
-      'Roulette is a real single-zero wheel now, with a full table: numbers, red and black, odd and even, halves, dozens and columns. Undo, Same again and Double are there too.',
-      'Crash can bust right at 1.00x (about 1 round in 25) and never goes past 1000x. You can set it to cash out on its own.',
+      'Roulette is a single-zero wheel now, with a full table: numbers, red and black, odd and even, halves, dozens and columns. It also has Undo, Same again and Double.',
+      'Crash can bust at 1.00x (about 1 round in 25) and never goes past 1000x. You can set it to cash out automatically.',
       'Mines, Towers, Crossing, Hi-Lo and Blackjack pick up where you left off if you reload.',
       'Co-Owners now see a Co-Owner Panel. Devices, IP, Purge Perms and one-time passwords are only in the Owner\'s.',
       'Do Not Disturb moved to Settings, Notifications.',
-      '5 new easter eggs, all to do with the Casino. That makes 55.',
+      '5 new Casino easter eggs (55 total).',
     ] },
   { v: '4.62', date: '2026-11-14', title: 'Easter eggs',
     notes: [
       '50 easter eggs are hidden around Frixion. You get Orbs the first time you find each one (more for harder ones), and they don\'t count toward the daily limit from games. Find all 50 to get a red Cracker tag next to your name.',
-      'See how many you\'ve found in Settings, My Account. Click a ??? there for a small hint, and keep an eye out for hints around the site. Typing ones work in text boxes too.',
+      'See how many you\'ve found in Settings, My Account. Click a ??? there for a small hint. There are more hints around the site. Typing ones work in text boxes too.',
       'Group chats can have a picture now. Anyone in a group can change its picture or name with the pencil button at the top.',
       'DMs and group chats are one list now, sorted by the newest message.',
-      'When someone is typing to you, little dots show up on their picture in your DM list, like on Discord.',
+      'When someone is typing to you, dots appear on their picture in your DM list, like on Discord.',
       'New Quick Open section in Settings. Make keyboard shortcuts that open the Shop, Codes, Games, Friends, a DM, a group, a server or a game.',
       'Every message has a Copy Text button now, and you can select more text, like names and replies. The computer app also has a right-click menu with Cut, Copy, Paste and Select All.',
       'Grow a Garden has weather now. Drizzle, heatwaves, cold snaps, thunderstorms, starfall and the rare Null Eclipse can give your crops mutations worth up to 50x. Seeds and sprinklers have limited stock that restocks every 5 minutes, and there are 3 new garden quests every day.',
-      'Cookie Clicker got upgrades for every building and for clicking, Lucky Crumbs that pop up with boosts, 23 achievements that each give +1% production for good, and buttons to buy 10, 100 or as many buildings as you can afford.',
+      'Cookie Clicker got upgrades for every building and for clicking, Lucky Crumbs that appear with boosts, 23 achievements that each give +1% production permanently, and buttons to buy 10, 100 or as many buildings as you can afford.',
       'The 5 Settings themes (Dark, Light, Sync with Computer, Ash and Onyx) are free in the Shop under Themes now.',
-      'Avatar Decorations, Avatar Masks and Themes in the Shop are split into sections, and themes don\'t say "Animated" anymore.',
-      'Profile frames actually look like their names now. Rainbow changes color, Neon and Plasma pulse, Thorns has thorns, Rosevine has roses and Ice has icicles.',
+      'Avatar Decorations, Avatar Masks and Themes in the Shop are split into sections, and themes no longer say "Animated".',
+      'Profile frames now match their names. Rainbow changes color, Neon and Plasma pulse, Thorns has thorns, Rosevine has roses and Ice has icicles.',
       'Avatar masks and decorations line up with your picture on your profile again.',
       'Grow a Garden only saves when something changes, so it uses less of Frixion\'s daily database limit.',
       'For staff: Grow a Garden pets can have up to 4 abilities, custom seeds, sprinklers and pets can be edited, you can start weather for everyone, and Shop items can go in sections.',
     ] },
   { v: '4.61', date: '2026-11-12', title: 'Blocking',
     notes: [
-      'You can block people, like on Discord: Block is on their profile. They can\'t message you or send you friend requests, you stop being friends, and their messages are hidden behind a "blocked message" bar you can open.',
-      'Nothing a blocked person sends pings or notifies you, on any device. They aren\'t told.',
-      'You can only block people who aren\'t ranked above you: players can\'t block staff, Admins can\'t block Co-Owners, and nobody can block the Owner.',
+      'You can block people from their profile, like on Discord. They can\'t message you or send you friend requests, you stop being friends, and their messages are hidden behind a "blocked message" bar you can open.',
+      'Blocked people can\'t ping or notify you on any device. They aren\'t told.',
+      'You can only block people who aren\'t ranked above you: players can\'t block staff, Admins can\'t block Co-Owners, and the Owner can\'t be blocked.',
       'Friends has a new Blocked tab, where you can unblock people.',
-      'The Owner panel\'s IP tab gives each network a short tag like #A3F2, so networks that start the same are easy to tell apart. Addresses are still never kept whole.',
+      'The Owner panel\'s IP tab gives each network a short tag like #A3F2, so networks that start the same are easy to tell apart. Full addresses are still never kept.',
     ] },
   { v: '4.60', date: '2026-11-10', title: 'Do Not Disturb',
     notes: [
       'Do Not Disturb, in Settings > Activity Status: no ping sound, no pop-ups and no notifications on your phone or computer, and everyone sees a red Do Not Disturb icon on your picture.',
       '/raw sends your text exactly as typed, so *Hi* stays *Hi* instead of turning italic. Anyone can use it.',
       '/purge is now only for the Owner and the people on the Purge Perms list. Co-Owners, Admins and server owners need to be on it too.',
-      'Frixion uses far less of its free daily database allowance: Cookie Clicker used to save every 20 seconds for everyone signed in, even with the game closed. It now saves only when something changed.',
+      'Frixion uses much less of its free daily database allowance. Cookie Clicker used to save every 20 seconds for everyone signed in, even with the game closed. It now saves only when something changed.',
     ] },
   { v: '4.59', date: '2026-11-09', title: 'Purge Perms',
     notes: [
       'The Owner panel has a new Purge Perms tab, for the Owner only: anyone on it can use /purge in any chat they\'re in (servers, DMs and groups), like Frixion staff.',
-      'Only the Owner can add or remove people there. Nobody can give it to themselves, and Co-Owners can\'t hand it out either.',
-      '/sfmode now hides your staff tag on everyone\'s screen right away, not just on yours.',
-      'The Owner panel\'s tabs go onto a second row when they don\'t fit, so none of them hide past the edge any more.',
+      'Only the Owner can add or remove people there, not Co-Owners.',
+      '/sfmode now hides your staff tag on everyone\'s screen immediately, not only on yours.',
+      'The Owner panel\'s tabs go onto a second row when they don\'t fit, so all of them stay visible.',
     ] },
-  { v: '4.58', date: '2026-11-07', title: 'Copy that',
+  { v: '4.58', date: '2026-11-07', title: 'Copy Image and live profile updates',
     notes: [
       'Copy Image: in the picture viewer, by right-clicking a picture in the computer app, or by holding a message with a picture on a phone.',
-      'When someone changes their display name, picture or profile, everyone sees it right away. No refresh needed.',
+      'When someone changes their display name, picture or profile, everyone sees it immediately without refreshing.',
       'Refreshing the page no longer flashes you offline for everyone: Frixion waits a few seconds before showing someone offline.',
-      'Editing a message: the box is as wide as the chat, grows with your text (up to half the window), and stays steady when you resize the window or go fullscreen.',
+      'Editing a message: the box is as wide as the chat, grows with your text (up to half the window), and stays in place when you resize the window or go fullscreen.',
       'Overcontrol RNG: joining a game someone is already playing no longer says they "joined". Only people who come in after you are announced.',
     ] },
-  { v: '4.57', date: '2026-11-06', title: 'Orbs you can trust',
+  { v: '4.57', date: '2026-11-06', title: 'Cheat protection for Orbs',
     notes: [
-      'Orbs, Premium and Shop items can\'t be cheated any more: nobody can give themselves Orbs, Premium time or items from their browser. Frixion\'s own server adds them, and it decides the amounts.',
+      'Orbs, Premium and Shop items can no longer be added from someone\'s browser. Only Frixion\'s server adds them, and it decides the amounts.',
       'Games can give up to 20,000 Orbs a day per account (the day starts over at midnight UTC), and Cookie Clicker tells you first if a cash-out won\'t all fit.',
       'Shop prices come from Frixion, not your browser, and buying something twice at once can\'t spend the same Orbs twice.',
-      'Codes are checked and paid out by the server too, so each one still works only once per person.',
+      'Codes are checked and paid out by the server too. Each one still works only once per person.',
       'Two-color banners and names show only while that person has Premium.',
     ] },
-  { v: '4.56', date: '2026-11-05', title: 'Premium, upgraded',
+  { v: '4.56', date: '2026-11-05', title: 'Premium upgrades',
     notes: [
-      'Frixion Premium got a lot better: your name in two colors you pick, your own two-color profile banners, 4,000-character messages, 10 MB uploads and 100 MB videos, and 1.25x luck in Overcontrol RNG.',
-      'Without Premium, uploads are 5 MB a file and 50 MB a video or song. Big photos shrink by themselves so they still send.',
-      'A Premium that lasts practically forever now says "Active forever" instead of "Invalid Date".',
-      'Profile colors can only be plain colors, so nobody can hide anything else in them.',
+      'Frixion Premium now includes: your name in two colors you pick, your own two-color profile banners, 4,000-character messages, 10 MB uploads and 100 MB videos, and 1.25x luck in Overcontrol RNG.',
+      'Without Premium, uploads are 5 MB a file and 50 MB a video or song. Big photos are shrunk automatically so they still send.',
+      'Premium with a practically unlimited time now says "Active forever" instead of "Invalid Date".',
+      'Profile colors can only be plain colors, so they can\'t hide anything else.',
     ] },
-  { v: '4.55', date: '2026-11-05', title: 'Banned, then gone',
+  { v: '4.55', date: '2026-11-05', title: 'Network bans and one-time passwords',
     notes: [
-      'Banned people go straight to Nitro Type. If something stops that, the ban screen is still waiting.',
-      'Network bans: the Owner panel has a new IP tab that shows each network with the devices and accounts seen on it, and can ban a whole network. Only the start of each address is kept, never the whole thing.',
-      'The Owner can no longer set anyone\'s password. Instead they can make one-time passwords for someone who can\'t log in: each one logs them in once, and their own password stays the same.',
-      'Forgot your password? The login screen now says what to do.',
+      'Banned people are sent to Nitro Type. If something stops that, they see the ban screen.',
+      'Network bans: the Owner panel has a new IP tab that shows each network with the devices and accounts seen on it, and can ban a whole network. Only the start of each address is kept.',
+      'The Owner can no longer set anyone\'s password. Instead they can make one-time passwords for someone who can\'t log in: each one works once, and the person\'s own password stays the same.',
+      'The login screen now says what to do if you forgot your password.',
       'Logging out and back in (as anyone) no longer shows you as offline until you reload.',
     ] },
-  { v: '4.54', date: '2026-11-05', title: 'Stress tested',
+  { v: '4.54', date: '2026-11-05', title: 'Security fixes',
     notes: [
-      'Overcontrol RNG\'s shared lobby is locked down: nobody can wipe it, give themselves auras, turn on server luck, close someone else\'s game or chat as someone else. Events, gifts and wipes are for the Owner and Co-Owners.',
-      'Virtual machines are banned on sight, before anyone logs in. The Owner can let a specific one in from the Devices tab.',
-      'Slowmode holds even against scripts, and @everyone and @here only ping the whole server from someone allowed to.',
-      'Manage Roles only gives and takes roles ranked below your own, the way the member menu always showed it.',
-      'Messages deleted in Discord are removed here by the Discord bridge itself, after it checks with Discord, so only moderators can delete a Discord user\'s messages.',
+      'Overcontrol RNG\'s shared lobby is locked down: players can\'t wipe it, give themselves auras, turn on server luck, close someone else\'s game or chat as someone else. Events, gifts and wipes are for the Owner and Co-Owners.',
+      'Virtual machines are banned before anyone logs in. The Owner can let a specific one in from the Devices tab.',
+      'Slowmode also applies to scripts, and @everyone and @here only ping the whole server when sent by someone allowed to use them.',
+      'Manage Roles only gives and takes roles ranked below your own, as the member menu always showed.',
+      'Messages deleted in Discord are removed here by the Discord bridge, after it checks with Discord, so only moderators can delete a Discord user\'s messages.',
       'Mention notifications always show the real server and channel they came from.',
     ] },
-  { v: '4.53', date: '2026-11-04', title: 'Banned means banned',
+  { v: '4.53', date: '2026-11-04', title: 'Computer bans',
     notes: [
-      'Banning a computer in the Owner panel now bans the whole computer: every browser and the app on it, before anyone even logs in. Phones and Safari keep the per-browser ban, since every phone of a model looks the same.',
+      'Banning a computer in the Owner panel now bans the whole computer: every browser and the app on it, before anyone logs in. Phones and Safari keep the per-browser ban, since every phone of a model looks the same.',
       'The Owner can set a new password for someone who forgot theirs (Owner panel, Password). They\'re signed out everywhere, then log in with the new one.',
       'Messages can\'t be backdated or dated in the future, and scripts can\'t post giant messages. Edits now have the same length limit as new messages.',
-      'Nobody can say someone else is typing, put someone else\'s name on a DM\'s latest-message preview, or push a thread\'s reply count up by more than one.',
+      'You can no longer fake someone else typing, put someone else\'s name on a DM\'s latest-message preview, or raise a thread\'s reply count by more than one.',
     ] },
-  { v: '4.52', date: '2026-11-04', title: 'Even tighter',
+  { v: '4.52', date: '2026-11-04', title: 'Tighter permissions',
     notes: [
-      'Hidden channels stay hidden: only people whose roles can see a channel can read it, and read-only channels really are read-only.',
-      'People who aren\'t in a server only see its name, picture and member count, in Explore Servers and invites. Its members, roles, bans and audit log stay inside.',
-      'Reactions, poll votes and mentions can only ever be in your own name, and nobody can fake a message from Discord, a Sapphire card or a channel\'s latest-message preview.',
+      'Hidden channels can only be read by people whose roles can see them, and read-only channels can\'t be posted in.',
+      'People who aren\'t in a server only see its name, picture and member count, in Explore Servers and invites. They can\'t see its members, roles, bans or audit log.',
+      'Reactions, poll votes and mentions can only be in your own name, and messages from Discord, Sapphire cards and a channel\'s latest-message preview can\'t be faked.',
       'Only a server\'s owner and Administrators make and edit roles. Manage Roles still lets you give and take roles from other members, never yourself.',
-      'Only moderators write to a server\'s audit log, only a group\'s owner can take someone out of the group, and banned accounts can\'t see anything.',
+      'Only moderators can write to a server\'s audit log, only a group\'s owner can remove someone from the group, and banned accounts can\'t see anything.',
       'If your browser blocks Google\'s security check, Frixion now tells you what\'s wrong and how to fix it.',
     ] },
-  { v: '4.51', date: '2026-11-04', title: 'Your messages, locked down',
+  { v: '4.51', date: '2026-11-04', title: 'Message privacy and server permissions',
     notes: [
-      'Only the people in a DM or group can read it, and only a server\'s members can read its channels. Nobody can post as someone else, change your profile, or say you\'re online when you aren\'t.',
-      'Server roles count for real now: deleting or pinning other people\'s messages, kicking, banning, timeouts, nicknames, roles and channels all need the matching permission (or owning the server). If you run a server, check your moderators have what they need.',
-      'Invite links can\'t be taken over: if two servers ever had the same code, the original keeps it.',
-      'Logging out stops that device\'s notifications straight away.',
-      'Frixion now proves it\'s the real Frixion every time it talks to the database, so copies of Frixion on other addresses will soon be shut out completely. Settings, My Account shows whether that works on your device.',
+      'Only the people in a DM or group can read it, and only a server\'s members can read its channels. You can\'t post as someone else, change someone else\'s profile, or show as online when you aren\'t.',
+      'Server roles are now enforced: deleting or pinning other people\'s messages, kicking, banning, timeouts, nicknames, roles and channels all need the matching permission (or owning the server). If you run a server, check that your moderators have the permissions they need.',
+      'Invite links can\'t be taken over: if two servers have the same code, the original keeps it.',
+      'Logging out stops that device\'s notifications immediately.',
+      'Frixion now verifies itself every time it talks to the database, so copies of Frixion on other addresses will soon be blocked completely. Settings, My Account shows whether that works on your device.',
       'Profiles, the Shop, emoji and stickers can only be seen by people signed in to Frixion.',
     ] },
   { v: '4.50', date: '2026-11-03', title: 'Safer sign-in, and Continue with Google',
     notes: [
-      'Signing in is real now: your password is checked by Google\'s Firebase instead of in your browser, and passwords are no longer kept on profiles where anyone could read them. Tricks that logged people into other accounts don\'t work any more.',
-      'Everyone logs in once more with their usual username and password. Your username is already filled in.',
+      'Your password is now checked by Google\'s Firebase instead of in your browser, and passwords are no longer kept on profiles where anyone could read them. Tricks that logged people into other accounts no longer work.',
+      'Everyone has to log in once more with their usual username and password. Your username is already filled in.',
       'Continue with Google is on the login screen. Someone new picks a username once; if you already have an account, connect Google in Settings, My Account, and then use either way to log in.',
       'Settings, My Account also lets you change your password. The computer and Android apps can\'t use Google sign-in, so a Google account sets a password there to log in with its username.',
-      'Nobody can make themselves admin, owner or co-owner any more, or take over someone else\'s account by changing the database.',
+      'People can no longer make themselves admin, owner or co-owner, or take over someone else\'s account, by changing the database.',
     ] },
-  { v: '4.49', date: '2026-11-03', title: 'Notifications, even with Frixion closed',
+  { v: '4.49', date: '2026-11-03', title: 'Notifications with Frixion closed',
     notes: [
-      'Frixion can tell you about new messages even when it is closed: direct messages, group messages, mentions and replies, and @everyone. It asks once after you sign in, or go to Settings, Notifications and tap Allow notifications.',
+      'Frixion can notify you about new messages when it is closed: direct messages, group messages, mentions and replies, and @everyone. It asks once after you sign in, or go to Settings, Notifications and tap Allow notifications.',
       'On iPhone this works from the home screen (Settings, Frixion App shows how to put Frixion there), on iOS 16.4 or newer. On Android phones and on computers it works in the browser too.',
       'Each device has its own switch, and a chat you mute on a device stays quiet there. Tapping a notification opens that chat.',
     ] },
   { v: '4.48', date: '2026-11-03', title: 'Frixion for Android and iPhone',
     notes: [
       'On iPhone and iPad, Frixion can go on your home screen: open it in Safari, tap Share, then Add to Home Screen. It then opens full screen from its own icon, like an app. Sign in once inside it. Settings, Frixion App shows the steps.',
-      'Frixion is an app for Android phones now. Open Frixion on your phone, go to Settings, Frixion App, and tap Download for Android. When the file has downloaded, open it, and if your phone asks, allow installing apps from your browser.',
-      'The app is Frixion full screen with its own icon. Messages show up as phone notifications, the back button works like in other apps, and Frixion links and invites open straight in the app.',
-      'Frixion itself always stays up to date in the app. When a new version of the app comes out, Settings, Frixion App shows a button to get it.',
+      'Frixion is now an app for Android phones. Open Frixion on your phone, go to Settings, Frixion App, and tap Download for Android. When the file has downloaded, open it, and if your phone asks, allow installing apps from your browser.',
+      'The app is Frixion full screen with its own icon. Messages appear as phone notifications, the back button works like in other apps, and Frixion links and invites open in the app.',
+      'Frixion always stays up to date in the app. When a new version of the app comes out, Settings, Frixion App shows a button to get it.',
     ] },
   { v: '4.47', date: '2026-11-02', title: 'Edits and deletes cross over to Discord',
     notes: [
       'In a channel linked with Discord, editing your message here edits it in Discord too, and deleting it (or its text, or one of its files) deletes it there as well.',
-      'Edits and deletes made in Discord show up here within about 10 seconds, and deletes within a couple of seconds while the channel is open: an edited message gets its new text and the (edited) tag, and a deleted one disappears, even one deleted right after it was sent. That goes for your own messages too, if a Discord moderator deletes them there.',
+      'Edits and deletes made in Discord appear here within about 10 seconds, and deletes within a couple of seconds while the channel is open. An edited message gets its new text and the (edited) tag, and a deleted one disappears, including one deleted right after it was sent. This also applies to your own messages if a Discord moderator deletes them there.',
       'Deleting a Discord user\'s message here only removes it from Frixion, and /purge stays on Frixion too.',
-      'Messages from Discord now come over within about 10 seconds even when nobody has the channel open.',
+      'Messages from Discord now arrive within about 10 seconds, even when the channel isn\'t open.',
       'On phones, Frixion\'s own keyboard is off by default now, so your phone\'s keyboard comes up. You can turn it back on in Settings, Keyboard.',
       'frixionbeta.pages.dev is Frixion\'s main address now, and new invite links use it. Invite links with the old address still work.',
     ] },
   { v: '4.46', date: '2026-11-01', title: 'Overcontrol RNG 2.7: _________, the Commander',
     notes: [
-      '_________, the Commander, is here. Walk through the Commander\'s Gate east of the Pit to fight him alone, in his own arena, with one life: die and you\'re back at the gate.',
-      'He has 5,000 health, a shield, a spear and a mace, and he flies with an elytra. He rockets up, swaps it for his chestplate at the top, dives back down and swaps again right before his mace lands: 250 damage at the very least, and 15 more for every stud he fell. A red ring shows where he\'s coming down, so keep moving. He jousts too, straight at you on his elytra with his spear lowered.',
+      '_________, the Commander, is a new boss. Walk through the Commander\'s Gate east of the Pit to fight him alone, in his own arena, with one life: die and you\'re back at the gate.',
+      'He has 5,000 health, a shield, a spear and a mace, and he flies with an elytra. He rockets up, swaps it for his chestplate at the top, dives back down and swaps again right before his mace lands: at least 250 damage, plus 15 more for every stud he fell. A red ring shows where he\'s coming down. He also flies straight at you on his elytra with his spear lowered.',
       'Team null comes through two portals in waves: 50 soldiers with 250 health each and 2 generals with 1,000. They circle you, jump for critical hits and put their shields up when you swing.',
       'Beat him for the _________ aura (Commander), a special aura in the null tier, along with 60,000 coins, Void Coins and potions.',
-      'The _________ aura fights like him. M1: his mace, which hits harder the further you fall (three times as hard as ____X____\'s) and bounces you back up with Wind Burst. M2: his shield. Z: hold it to pearl-catch up to 3 times, even while gliding. X: a firework rocket while you glide, or a wind charge. C: Elytra Spear, straight at whoever you pick for 80. V: Elytra Mace, 16 dives onto them, 250 damage at the very least. F: swaps your chestplate for your elytra.',
+      'The _________ aura fights like him. M1: his mace, which hits harder the further you fall (three times as hard as ____X____\'s) and bounces you back up with Wind Burst. M2: his shield. Z: hold it to pearl-catch up to 3 times, even while gliding. X: a firework rocket while you glide, or a wind charge. C: Elytra Spear, straight at whoever you pick for 80. V: Elytra Mace, 16 dives onto them, at least 250 damage. F: swaps your chestplate for your elytra.',
       'Elytra flight works like Minecraft: jump, then jump again in the air, and you glide where you look, faster the steeper you dive. A rocket boosts you for 3 seconds.',
-      'Admins can join anyone\'s fight with _________ from Admin, Events. Nobody else sees you while you\'re in there, and a fight uses no data at all unless an admin joins it.',
+      'Admins can join anyone\'s fight with _________ from Admin, Events. Other players can\'t see you while you\'re in there, and a fight uses no data unless an admin joins it.',
       'The ____X____ aura: tap Z for a wind charge, or hold it to pearl-catch up to 3 times. The Spearmace crosses to its target in spear lunges, and the F lunge goes much further from a jump, because the speed carries.',
       '____X____ himself spear-maces you now, more often: up high, across to you in spear lunges, and down with the mace.',
       'Unread dots follow you between devices: read something on your computer and it\'s read on your phone and in the app too.',
       'On phones you can swipe in servers now: right to go back to the channels, left to go back to the chat, and left on a channel to open its member list.',
-      'A channel linked with Discord gets Discord\'s messages even when nobody has it open, with the unread dot, instead of only when someone opens the channel.',
+      'A channel linked with Discord gets Discord\'s messages, with the unread dot, even when it isn\'t open, instead of only when someone opens the channel.',
     ] },
   { v: '4.45', date: '2026-10-29', title: 'Link a channel with Discord',
     notes: [
-      'A server channel can be linked with a channel in your Discord server, so both act like one room. Open the channel\'s settings and pick Discord: add the Frixion bot to your Discord server, paste the Discord channel\'s ID, and post the code it gives you in that channel.',
-      'Messages sent here show up in Discord with your Frixion name and profile picture, and messages sent in Discord show up here with the Discord user\'s name and picture and a DISCORD tag. Replies, pictures and files come along too.',
-      'A linked channel has a DISCORD tag next to its name at the top, so you always know your messages go to Discord as well.',
+      'A server channel can be linked with a channel in your Discord server, so messages go both ways. Open the channel\'s settings and pick Discord: add the Frixion bot to your Discord server, paste the Discord channel\'s ID, and post the code it gives you in that channel.',
+      'Messages sent here appear in Discord with your Frixion name and profile picture, and messages sent in Discord appear here with the Discord user\'s name and picture and a DISCORD tag. Replies, pictures and files are included.',
+      'A linked channel has a DISCORD tag next to its name at the top, so you know your messages go to Discord as well.',
       'Messages cross over in about a second while a conversation is going.',
     ] },
   { v: '4.43', date: '2026-10-28', title: 'Overcontrol RNG 2.6: 『EQUINOX』 reworked, X\'s wind charge and totem, and better codes',
     notes: [
-      '『EQUINOX』 is reworked, and its two suns are bigger. Z, Liminal Beam: hold Z and the suns charge for 3 seconds, then fire a beam wherever your mouse points for as long as you keep holding (up to 5 seconds): 50 damage a second, exploding where it lands. Hold it to the end for a big finish; let go early and it fizzles out.',
+      '『EQUINOX』 is reworked, and its two suns are bigger. Z, Liminal Beam: hold Z and the suns charge for 3 seconds, then fire a beam where your mouse points for as long as you keep holding (up to 5 seconds): 50 damage a second, exploding where it lands. Holding it to the end adds a big finish. Letting go early cancels it.',
       'Whatever the beam hits is Equilized for 15 seconds: when it hurts you, 10% of the damage goes back to it. Players who get Equilized see it next to their potions.',
       'X, Eclipse: the suns spin round you faster and faster and smash together for 100 damage to everything around you. C is Equilibrium (the old V), and F still flies.',
       'V, Reflections: two copies of you, one white and one black, with 100 health each, for 30 seconds. They stay at your sides, go after whoever you hit or whoever hits you, and copy your moves at a third of the damage.',
       '『LEGACY EQUINOX』\'s Twin Lance and Yin and Yang go where your mouse points.',
       'The ____X____ aura: Z is a wind charge that launches you up (it needs ground under you, like Minecraft), and the shield is on the right mouse button (M2 on phones). An axe knocks a raised shield down for 5 seconds, and that works on X and team null too.',
-      'The totem over the ____X____ aura works now: the hit that would kill you pops it instead, for full health and a row of golden hearts. It\'s gone until you really die, then it comes back.',
-      'The Spearmace pearl-catches more times the further away its target is (up to 6), and hits harder the higher you fall from: 1.5 damage a stud, never less than 80. It can lock on to The Crawler too.',
-      'Team null hunts you anywhere on the island, finding its way round walls, up the mountain and into the caves, and throws ender pearls when it gets stuck. Only Limbo and the tiny island out at sea are safe.',
-      'You come back at spawn the moment you die.',
+      'The totem over the ____X____ aura works now: the hit that would kill you pops it instead, for full health and a row of golden hearts. It comes back after you die.',
+      'The Spearmace pearl-catches more times the further away its target is (up to 6), and hits harder the higher you fall from: 1.5 damage a stud, with a minimum of 80. It can lock on to The Crawler too.',
+      'Team null follows you anywhere on the island, around walls, up the mountain and into the caves, and throws ender pearls when it gets stuck. Only Limbo and the tiny island out at sea are safe.',
+      'You respawn as soon as you die.',
       'Golden hearts take The Crawler\'s hits first, like every other hit.',
       'The move buttons count down the seconds left on each cooldown, and they no longer flash during raids.',
       'Codes can give any mix of rewards: coins, F, Void Coins, potions, gear, items, and auras with mutations. Admin, Codes has a new code maker with search, and the list of codes can be searched, filtered, copied, edited and deleted (it asks first).',
-      'Rare-roll announcements clear themselves out of the database after a minute, so it stays small.',
+      'Rare-roll announcements are removed from the database after a minute, so it stays small.',
     ] },
   { v: '4.42', date: '2026-10-28', title: 'Overcontrol RNG 2.5: fight like ____X____, Legacy Equinox and new mutations',
     notes: [
       'The ____X____ aura fights like him. M1: his sword. Z: his shield, which blocks hits from the front for as long as you hold it (an axe knocks it down for 5 seconds). X: his axe. C: an enchanted golden apple that heals you to full over time and gives 8 golden hearts that take damage first. V: the Spearmace: pick who to lock on to, then wind charge, pearl, wind charge, pearl, and down on them for 80 damage. F: a spear lunge, once a second.',
       '____X____ is much tougher: 1,000 health, then 2,500 after his Totem of Undying. His spear lunge has no cooldown, so once you have hit him he can lunge across the island after you. He is easier to hit, and he hits more often.',
-      '____X____ and team null look like Minecraft players now, wearing the armour from the reference skin pixel for pixel: black trims, with a white chestplate on X, red on the general and black on the soldiers. Their shields are full size, held at the side and raised to block.',
+      '____X____ and team null look like Minecraft players now, with armour that matches the reference skin: black trims, with a white chestplate on X, red on the general and black on the soldiers. Their shields are full size, held at the side and raised to block.',
       'Every lunge has a real spear lunge sound.',
       '『EQUINOX』 is now 1 in a trillion. Everyone who had it got 『LEGACY EQUINOX』 instead (the Equinox from before) in the Special tab of Aura Storage. It can\'t be rolled.',
       'New mutations: Frozen (Snowy), Infernal (Hell), Celestial (Heaven), Voidborn (Null and Limbo) and Prismatic (anywhere, rarely). The Owner can equip any aura with any mutation in Admin, Me.',
       'PvP is in Settings now (Miscellaneous), and Settings has its own button on the left, like Sol\'s.',
-      'Typing / and then something that isn\'t a command just says it in chat, slash and all.',
-      'The Owner can give auras, like Sol\'s admins: any aura, any mutation, any amount, to one player (in Admin, Players) or to everyone online. Players who are on get it right away, everyone else the next time they play.',
+      'Typing / and then something that isn\'t a command sends it in chat, slash included.',
+      'The Owner can give auras, like Sol\'s admins: any aura, any mutation, any amount, to one player (in Admin, Players) or to everyone online. Players who are on get it immediately, everyone else the next time they play.',
       'A new aura picker for the Admin panel: search all the auras, filter by tier or Special, see each name in its own colours with its odds, pick a mutation and an amount.',
       'OpFun, the Owner\'s fun mode (Admin, Me): no cooldowns on anything, from aura moves to rolling.',
-      'When the ____X____ fight ends, team null and the portal disappear right away, and X goes after his death. Rejoining after he died no longer gives the reward twice.',
-      'Fixed: closing the game left an error behind.',
+      'When the ____X____ fight ends, team null and the portal disappear immediately, and X goes after his death. Rejoining after he died no longer gives the reward twice.',
+      'Fixed an error when closing the game.',
     ] },
-  { v: '4.41', date: '2026-10-28', title: 'Overcontrol RNG 2.4: saves you can trust, Hex the Halloween merchant, and auras bigger than Equinox',
+  { v: '4.41', date: '2026-10-28', title: 'Overcontrol RNG 2.4: safer saves, Hex the Halloween merchant, and auras bigger than Equinox',
     notes: [
-      'Your progress can no longer go backwards. Opening Overcontrol RNG in a second window or tab now closes the first one after it saves, so two copies can never save over each other. A save that fails to load is never written over.',
+      'Your progress can no longer go backwards. Opening Overcontrol RNG in a second window or tab now closes the first one after it saves, so two copies can\'t save over each other. A save that fails to load is never written over.',
       'Potions pause while you are away, like Sol\'s: they keep the time they had left instead of running out while you are offline.',
-      'Quick Roll really is quick: what you rolled no longer pops up (cutscenes for very rare auras still play).',
+      'Quick Roll is faster: what you rolled no longer pops up (cutscenes for very rare auras still play).',
       'Choose how many potions to use, and delete potions or remove auras by the amount, with a confirmation first.',
-      'Season Pass: Claim all, a reward can only ever be claimed once, and the pass stays where you scrolled after claiming.',
+      'Season Pass: added Claim all, a reward can only be claimed once, and the pass stays where you scrolled after claiming.',
       'Hex sells Halloween auras at the graveyard during the Halloween event: Jack-o\'-Lantern, Wraith, Undertaker, Blood Moon, PUMP KING and 『HALLOWED』.',
       'Aura Storage has a Special tab for limited and boss auras, like 『HALLOWED』 and ____X____.',
       '『HALLOWED』 can be equipped again (its info panel crashed), and its black wings show now.',
-      'Three auras rarer than 『EQUINOX』, and enormous: 『ABYSSAL CROWN』 (1 in 4.4 billion), 『CELESTIAL THRONE』 (1 in 7.8 billion) and 『ETERNITY』 (1 in 12 billion).',
+      'Three very large auras rarer than 『EQUINOX』: 『ABYSSAL CROWN』 (1 in 4.4 billion), 『CELESTIAL THRONE』 (1 in 7.8 billion) and 『ETERNITY』 (1 in 12 billion).',
       'Bigger buttons in the same places as Sol\'s: Auras, Index, Items, Quests and Menu down the left side with their names, and a bigger Roll button.',
       'X and team null wear their armour like Minecraft: the helmet, chestplate, sleeves and boots stick out from a black body, with the face and forearms showing black.',
       'The Owner can set a player\'s roll count in Admin, Players, to put back lost progress. The Me button finds your own account.',
     ] },
   { v: '4.40', date: '2026-10-27', title: 'Overcontrol RNG 2.3: the ____X____ raid, a faster game, and titles like Sol\'s',
     notes: [
-      'Overcontrol RNG runs much faster. The island used to cost about 1,700 draw calls every frame and now costs about 260, and slow computers and phones lower the resolution on their own until it runs smoothly.',
-      'New raid boss: ____X____, in the Pit every 6 hours (or when the Owner summons him). He fights like a Minecraft PvP player: a netherite sword and axe, a spear with Lunge, ender pearls to catch you, wind charges that launch him and you, and a mace that hits harder the further he falls. That is usually one shot.',
+      'Overcontrol RNG runs much faster. The island used to cost about 1,700 draw calls every frame and now costs about 260. Slow computers and phones lower the resolution automatically until it runs smoothly.',
+      'New raid boss: ____X____, in the Pit every 6 hours (or when the Owner summons him). He fights like a Minecraft PvP player: a netherite sword and axe, a spear with Lunge, ender pearls to catch you, wind charges that launch him and you, and a mace that hits harder the further he falls and usually kills in one hit.',
       'He goes after whoever has hurt him most. If they die, their damage goes back to 0 and he picks the next person. When he is far away he pearls to you, or lunges after you and comes down with the mace.',
       'At 0 health he pops a Totem of Undying and comes back with 1,000. He eats enchanted golden apples (100 health each, standing still for 3 seconds), and team null comes through a nether portal: four soldiers with 100 health and their red-trimmed general with 250, all with random names. The portal breaks 5 seconds after the last one is through.',
       'The ____X____ aura goes to the top damager if they never died and did at least 250 damage. His weapons circle you, and its Z X C V F moves are his sword, axe, spear, mace and ender pearl. Everyone who helps gets rewards by rank, and there are 2 new achievements.',
@@ -2618,7 +2667,7 @@ const UPDATES = [
       '____X____ and team null wear the exact trims from the reference pictures, are black under their armour, and hold their shields at their side like in Minecraft. The general\'s chestplate trims are red. The ____X____ aura is just called ____X____.',
       'The Owner\'s Admin panel has its own button now, with Sol\'s-style tiles, a Players tab that can wipe all of someone\'s data, and buttons to summon or send away ____X____.',
     ] },
-  { v: '4.39', date: '2026-10-27', title: 'Overcontrol RNG 2.2: the real 『EQUINOX』, first person and instant rolls',
+  { v: '4.39', date: '2026-10-27', title: 'Overcontrol RNG 2.2: 『EQUINOX』 like Sol\'s, first person and instant rolls',
     notes: [
       '『EQUINOX』 is like Sol\'s now: a giant white sun and a giant black sun circle you, you float with your arms spread, and "Equilibrium Incarnate" shows above its name. Its F move turns flight on and off.',
       'Rolling 『EQUINOX』 plays a new cutscene in the world: the camera rises over you while the two suns spiral in, they meet in an eight-pointed star, and the world turns black and white. Players nearby see the suns too.',
@@ -2630,12 +2679,12 @@ const UPDATES = [
       'Aura Storage, Collection and Inventory: the [ Information ] panel stays put while you scroll, like Sol\'s.',
       'Events and codes in the Admin panel are for the Frixion Owner only now, not Co-Owners.',
     ] },
-  { v: '4.38', date: '2026-10-27', title: 'Overcontrol RNG 2.1: gears, raids, Halloween and a real island',
+  { v: '4.38', date: '2026-10-27', title: 'Overcontrol RNG 2.1: gears, raids, Halloween and an island map',
     notes: [
-      'The map is an island now, like Sol\'s: dirt cliffs, sandy beaches and the ocean all the way out. The mountain is brown dirt and grey rock with snow on top, and there are a lot more trees.',
+      'The map is an island now, like Sol\'s: dirt cliffs, sandy beaches and ocean all around. The mountain is brown dirt and grey rock with snow on top, and there are a lot more trees.',
       'Gears: Jake\'s Workshop, north of the plaza, builds gears from your auras. Wear one in each hand. Right hand gears give luck and speed (Luck Glove, Solar Device, Exo Gauntlet, up to the Heavenly Device). Left hand gears change the bonus roll (Darkshader, Gravitational Device, The Thing and more).',
-      'Raids: during Sandstorms, The Crawler bursts out of the sand in the Pit, east of the plaza. Everyone fights it together. Aura moves hurt it, anyone can punch it, and dodge the red rings. Beating it gives Raid Potions and maybe a Potion of the Dune.',
-      'Achievements (40) with rewards and titles. Every 10 achievements give +5% luck forever. Pick a title in Settings, Miscellaneous, and it shows under your name.',
+      'Raids: during Sandstorms, The Crawler bursts out of the sand in the Pit, east of the plaza. Everyone fights it together. Aura moves hurt it, anyone can punch it, and red rings show where to dodge. Beating it gives Raid Potions and maybe a Potion of the Dune.',
+      'Achievements (40) with rewards and titles. Every 10 achievements give +5% luck permanently. Pick a title in Settings, Miscellaneous, and it shows under your name.',
       'Season Pass: Season of the Pumpkin Moon, 30 levels of rewards from rolling, fishing, quests and secrets. Frixion Premium unlocks a second row.',
       'Halloween is here until November 10: Pumpkin Moon, Graveyard and Blood Rain biomes with their own auras (up to 『HALLOWED』), pumpkins everywhere, and Jack at the graveyard trading Pumpkin Tokens for Pump King\'s Blood and the Pump Punch gear.',
       'Runes like Sol\'s: the Jester sells a Rune for each biome and the Strange Controller, and Mari sells the Biome Randomizer. They start a biome for everyone. Potion Chests open into random potions.',
@@ -2643,12 +2692,12 @@ const UPDATES = [
       'Aura Storage: lock auras so they can\'t be removed or used in crafting, remove the ones you don\'t want, and read every aura\'s lore.',
       'The admin panel can turn on server luck (x2, x3, x10) and summon The Crawler.',
       '14 new secrets, including three more rubber ducks, a tiny island out at sea, a room under the tower with a jukebox that plays every aura\'s song, and a black door to Limbo, where Limbo auras can be rolled.',
-      'Phones look a lot better: a cleaner menu, aura moves around the Jump button, a tap-to-talk button, and full-screen menus.',
+      'Phones look better: a cleaner menu, aura moves around the Jump button, a tap-to-talk button, and full-screen menus.',
     ] },
   { v: '4.37', date: '2026-10-27', title: 'Overcontrol RNG 2.0: rebuilt like Sol\'s RNG',
     notes: [
       'Overcontrol RNG now looks and plays like Sol\'s RNG: dark panels with thin borders, the biome and time of day in the bottom-left corner, and a Roll button that counts to your bonus roll (4/10).',
-      'A Roblox-style chat: press / to talk. Messages pop up over your head and are never saved. Try /e dance.',
+      'A Roblox-style chat: press / to talk. Messages appear over your head and are never saved. Try /e dance.',
       'Aura moves: rare auras fight with Z, X, C and V, and some get F to dash, blink, leap or fly. 『EQUINOX』 has all five. Turn PvP on to hit other players.',
       '『EQUINOX』 and 『EQUILIBRIUM INCARNATE』 are one aura now, like in Sol\'s: 『EQUINOX』, the Equilibrium Incarnate. If you had the old one, it is 『EQUINOX』 now.',
       'Every aura from Shadowed up has its own music, and you hear rare auras near you. Volume sliders are in Settings, Sound.',
@@ -2656,32 +2705,32 @@ const UPDATES = [
       'Every potion from Sol\'s RNG, each with its own bottle: Lucky and Speed L and XL, Fortune Spoids, Strange Potions, Forbidden Potions, Warp, Transcendent, Potion of the Dune, Red Moon and more.',
       'New biomes: Windy, Sandstorm, Starfall, Corruption and Glitched, each with its own auras.',
       'You no longer get coins for rolling. Coins and potions lie around the island instead, and quests pay coins.',
-      'Daily quests, side quests from people around the island, the Sky Parkour, a stats board in the plaza, and lots more secrets.',
+      'Daily quests, side quests from people around the island, the Sky Parkour, a stats board in the plaza, and more secrets.',
       'Codes: redeem them in Settings, Miscellaneous. The Owner and Co-Owners can make codes in the Admin panel.',
       'The Owner rolls and collects like everyone else now, with a separate Owner tab that has everything.',
       'The camera turns faster (there is a sensitivity slider in Settings, Controls), and it no longer goes through walls.',
     ] },
   { v: '4.36', date: '2026-10-27', title: 'Overcontrol RNG: fishing, a daily shop and new rarities',
     notes: [
-      'Overcontrol RNG has a new look, closer to Sol\'s RNG: bold outlined text, chunky buttons, and drawn icons instead of emoji.',
-      'New rarities: Mundane, Shadowed, Anomalous, Forbidden, Eldritch, Cataclysmic, Primordial and null. null is red and black, and its letters never stop glitching.',
-      'More auras (79 in all), and a lot more potions (36), like Storm Flask, Celestial Dew, Midas Draught, the Godly Potions (Zeus, Poseidon and Hades), Transcendent, Chrono and the Mixed Potion.',
+      'Overcontrol RNG has a new look, closer to Sol\'s RNG: bold outlined text, bigger buttons, and drawn icons instead of emoji.',
+      'New rarities: Mundane, Shadowed, Anomalous, Forbidden, Eldritch, Cataclysmic, Primordial and null. null is red and black, with letters that glitch constantly.',
+      'More auras (79 in all) and more potions (36), like Storm Flask, Celestial Dew, Midas Draught, the Godly Potions (Zeus, Poseidon and Hades), Transcendent, Chrono and the Mixed Potion.',
       'Fishing: 5 spots, each with its own fish (The Dock, Waterfall Pool, Sunset Lagoon, Tower Creek and The Void Pool). Cast, wait for a bite, then press Reel while the marker is in the green. Sell your catch to Marlin by the dock for F.',
       'Nova\'s Daily Shop has 5 new deals every day, with gear like the Cosmic Dice, Eternal Hourglass and Abyssal Rod.',
-      'The camera is snappy now, like Roblox: hold right-click to turn, scroll to zoom, and press Shift for Shift Lock.',
+      'The camera is more responsive, like Roblox: hold right-click to turn, scroll to zoom, and press Shift for Shift Lock.',
       'On phones the game plays sideways: turn your phone to landscape to play.',
     ] },
   { v: '4.35', date: '2026-10-26', title: 'Overcontrol RNG',
     notes: [
-      'New game: Overcontrol RNG! A 3D aura-rolling game, inspired by Sol\'s RNG, with one shared lobby where everyone rolls together. Press the big banner on the Games page.',
-      'Roll for 50+ auras, each with its own effects, from Common to 『EQUINOX』 and 『EQUILIBRIUM INCARNATE』. Very rare rolls get a cutscene, and the whole lobby hears about them. Auras can mutate: Shiny, Corrupted and Glitched.',
-      'Day and night swap every 10 minutes, and weather rolls in: Rain, Snow, Hell, Heaven, Null and Solar, each with auras you can only get then (Solar by day, Lunar at night).',
+      'New game: Overcontrol RNG, a 3D aura-rolling game inspired by Sol\'s RNG, with one shared lobby where everyone rolls together. Press the big banner on the Games page.',
+      'Roll for 50+ auras, each with its own effects, from Common to 『EQUINOX』 and 『EQUILIBRIUM INCARNATE』. Very rare rolls get a cutscene and are announced to the whole lobby. Auras can mutate: Shiny, Corrupted and Glitched.',
+      'Day and night swap every 10 minutes, and the weather changes: Rain, Snow, Hell, Heaven, Null and Solar, each with auras you can only get then (Solar by day, Lunar at night).',
       'Potions: Lucky, Speed, Fortune I to III, Haste I to III, Heavenly, Godlike, Warp, Diver and more. Fish at the dock for F (blue coins) and Void Coins, and trade 5 Void Coins with the Jester (every 4 hours) for an Oblivion Potion: +1,000,000 luck.',
       'Auto Roll comes with Frixion Premium. Quick Roll skips the animation and unlocks for 5,000 Orbs. Turn PvP on to use your aura\'s attack on other players with PvP on.',
-      'Explore the studded map: the Mixer\'s potion shop, the Jester\'s tent, the pond, the waterfall, the tower… and 5 secrets.',
+      'Explore the studded map: the Mixer\'s potion shop, the Jester\'s tent, the pond, the waterfall, the tower and 5 secrets.',
       'Quests is now called Games.',
       'Pictures in messages now sit under the text, like Discord.',
-      'Servers can have a picture instead of two letters: Server Settings → Upload Image.',
+      'Servers can have a picture instead of two letters: Server Settings > Upload Image.',
       'Server invite codes can be 4 to 6 letters or numbers.',
     ] },
   { v: '4.34', date: '2026-10-26', title: '/spoiler, and Sapphire runs /vanish and /sfmode',
@@ -2694,11 +2743,11 @@ const UPDATES = [
   { v: '4.33', date: '2026-10-26', title: 'Unread dots, notifications and threads',
     notes: [
       'Servers and channels with new messages get a white dot, and a red number shows how many times you were @mentioned (or replied to). Unread DMs show a red number on the Messages button, and the browser tab shows your total.',
-      'Notifications, like Discord: DMs, group messages and messages that mention you (or @everyone) notify you while you aren\'t looking at Frixion. Muted chats stay quiet. Turn them on or off in Settings → Notifications.',
-      'In the Frixion computer app, a notification pops up in the corner of your game while you play. Press your overlay shortcut and the overlay opens right on that chat so you can answer. Outside games they are Windows notifications.',
-      'In a computer\'s browser, allow notifications in Settings → Notifications and they show while Frixion is open in a tab.',
+      'Notifications, like Discord: DMs, group messages and messages that mention you (or @everyone) notify you while you aren\'t looking at Frixion. Muted chats stay quiet. Turn them on or off in Settings > Notifications.',
+      'In the Frixion computer app, a notification pops up in the corner of your game while you play. Press your overlay shortcut to open the overlay on that chat and answer. Outside games they are Windows notifications.',
+      'In a computer\'s browser, allow notifications in Settings > Notifications and they show while Frixion is open in a tab.',
       'Threads: hover a message in a server (or hold it on a phone) and pick Create Thread to start a side conversation. Active threads are listed under their channel, and the message shows how many replies it has.',
-      'Muting a group chat now works properly.',
+      'Fixed muting a group chat.',
     ] },
   { v: '4.32', date: '2026-10-26', title: 'Text formatting, and a see-through game overlay',
     notes: [
@@ -2706,7 +2755,7 @@ const UPDATES = [
       'Hide spoilers with ||two bars|| on each side. Click a spoiler to show it. Spoilers stay hidden in message previews.',
       'In the Frixion computer app, the overlay over a game is now see-through like Discord\'s, so you can still see your game. Shop themes no longer cover the screen.',
     ] },
-  { v: '4.31', date: '2026-10-26', title: 'Roomier server list',
+  { v: '4.31', date: '2026-10-26', title: 'More space in the server list',
     notes: [
       'Servers in the left bar now have a small gap between them, like Discord, instead of touching.',
     ] },
@@ -2735,37 +2784,37 @@ const UPDATES = [
     ] },
   { v: '4.27', date: '2026-10-20', title: 'A phone layout like Discord',
     notes: [
-      'On your phone there is now a bar at the bottom with Home, Notifications and You, just like Discord.',
+      'On your phone there is now a bar at the bottom with Home, Notifications and You, like Discord.',
       'Settings now lives under You. Tap an item to open that part of Settings.',
-      'Friend requests show up under Notifications, where you can accept or ignore them.',
+      'Friend requests appear under Notifications, where you can accept or ignore them.',
     ] },
   { v: '4.26', date: '2026-10-19', title: 'Get the Frixion app',
     notes: [
-      'If you open Frixion in a browser on a computer, it now offers the Frixion app. Choose "Don\'t remind me again" and it stops asking.',
+      'If you open Frixion in a browser on a computer, it now offers the Frixion app. Choose "Don\'t remind me again" to stop it asking.',
       'There is a new Frixion App tab in Settings with the download for Windows, Mac and Linux.',
     ] },
-  { v: '4.25', date: '2026-10-19', title: 'Nicer activity cards',
+  { v: '4.25', date: '2026-10-19', title: 'New activity cards',
     notes: [
       'Activity cards have a new look with a big icon, a live timer and a symbol for what someone is doing, like a game controller for games and headphones for music.',
       'In the Frixion app for computers, your games and Spotify show their own app icons.',
     ] },
   { v: '4.24', date: '2026-10-18', title: 'The Frixion desktop app',
     notes: [
-      'Frixion now has an app for your computer. In it, your friends can see the game you are playing and the Spotify song you are listening to, automatically, just like Discord.',
-      'The app has real minimize, maximize and close buttons, can stay in your system tray, and can start with your computer.',
+      'Frixion now has an app for your computer. In it, your friends can see the game you are playing and the Spotify song you are listening to, automatically, like Discord.',
+      'The app has minimize, maximize and close buttons, can stay in your system tray, and can start with your computer.',
       'You can choose whether games and Spotify are shared in Settings, then Activity Status.',
     ] },
-  { v: '4.23', date: '2026-10-18', title: 'Activity status and a better phone',
+  { v: '4.23', date: '2026-10-18', title: 'Activity status and phone improvements',
     notes: [
-      'Activity Status is here, and it is all automatic. Friends can see when you are listening to your Shop song, playing a game, or playing a video or audio file in a chat. It shows on profiles, in the Friends list and on your phone Home screen, and you can turn it off in Settings.',
+      'Added Activity Status, which is automatic. Friends can see when you are listening to your Shop song, playing a game, or playing a video or audio file in a chat. It shows on profiles, in the Friends list and on your phone Home screen, and you can turn it off in Settings.',
       'On your phone, Home now shows what your friends are doing, and every message row shows when it was last active.',
-      'Settings is much easier to use on a phone, with tabs you swipe through instead of a big block.',
+      'Settings is easier to use on a phone, with tabs you swipe through.',
       'Frixion opens faster, especially on a phone, and your messages appear sooner.',
     ] },
   { v: '4.22', date: '2026-10-17', title: 'Files, players and staff songs',
     notes: [
-      'You can send any kind of file now, not just pictures. Everyone who can see a file can download it with the new download button.',
-      'Audio and video files play right in the chat. Press play and carry on chatting. Only one thing plays at a time, and your Shop song pauses while it does.',
+      'You can send any kind of file now, not only pictures. Everyone who can see a file can download it with the new download button.',
+      'Audio and video files play in the chat, and you can keep chatting while they play. Only one file plays at a time, and your Shop song pauses while it does.',
       'The message toolbar is easier to spot and sits at the right edge of the chat.',
       'Staff can add their own songs in the Shop tab of the Admin and Owner panels, with a banner and up to 3 animations like Animation or Aftermath.',
     ] },
@@ -2776,7 +2825,7 @@ const UPDATES = [
   { v: '4.20', date: '2026-10-16', title: 'New song: Overcontrol Main Theme',
     notes: [
       'Overcontrol Main Theme is in the Shop for 250,000 Orbs. It plays on a loop for as long as you are signed in.',
-      'Every song in the Shop is featured now, so they all show up on the Featured tab.',
+      'Every song in the Shop is featured now, so they all appear on the Featured tab.',
     ] },
   { v: '4.19', date: '2026-10-16', title: 'New song: Pure Vessel',
     notes: [
@@ -2784,13 +2833,13 @@ const UPDATES = [
     ] },
   { v: '4.18', date: '2026-10-16', title: 'Equinox bars ignore Reduce screen shake',
     notes: [
-      'Reduce screen shake no longer touches the Equinox bars. They keep jumping and flashing like normal, and it only stops the screen itself from shaking. To switch the bars off, use Epilepsy mode in Settings > Accessibility.',
+      'Reduce screen shake no longer affects the Equinox bars, which keep jumping and flashing. It only stops the screen from shaking. To switch the bars off, use Epilepsy mode in Settings > Accessibility.',
     ] },
-  { v: '4.17', date: '2026-10-16', title: 'Equinox bars, for real this time',
+  { v: '4.17', date: '2026-10-16', title: 'Equinox bars redone',
     notes: [
-      'The Equinox bars got a full redo to match Sol\'s RNG. Flat black and white blocks in two rows, one hanging from the top of the screen and one standing on the bottom, each one jumping up and down on its own.',
-      'They flash now too. Blocks flip between black and white quickly, and the louder the music gets, the faster they go. On a hit of the beat they all jump at once.',
-      'The little bars on the Equinox card in the Shop got the same look. If flashing bothers you, Epilepsy mode in Settings > Accessibility turns all of it off.',
+      'The Equinox bars were redone to match Sol\'s RNG. Flat black and white blocks in two rows, one hanging from the top of the screen and one standing on the bottom, each one jumping separately.',
+      'They flash now too. Blocks flip between black and white, faster as the music gets louder. On a beat they all jump at once.',
+      'The small bars on the Equinox card in the Shop got the same look. Epilepsy mode in Settings > Accessibility turns all flashing off.',
     ] },
   { v: '4.15', date: '2026-10-15', title: 'Owners can see vanished owners',
     notes: [
@@ -2799,7 +2848,7 @@ const UPDATES = [
   { v: '4.14', date: '2026-10-15', title: 'Vanish, sfmode and join messages',
     notes: [
       'New /vanish for owners and co-owners, in group chats and servers only. It posts a "left" message, hides you from the member list and from the group name, and you can still read and type. Sapphire sends you a message only you can see, with a Dismiss link, like Discord. Type /vanish again or /unvanish to come back.',
-      'New /sfmode for every staff rank. Turn it on and your staff tag disappears and you lose staff commands and panels until you switch it off, so you play like a normal user. Use /sfmode on, /sfmode off or /sfmode toggle. Plain /sfmode flips it.',
+      'New /sfmode for every staff rank. While it\'s on, your staff tag is hidden and you lose staff commands and panels, so you play like a normal user. Use /sfmode on, /sfmode off or /sfmode toggle. Plain /sfmode flips it.',
       'Group chats and servers now show join and leave lines. Adding friends to a group, joining a server, leaving, and vanishing all post one. There is also a Leave Group button in a group chat\'s header.',
       'The command list scrolls properly now, groups commands under their app with an icon rail on the left, and every command has its icon. The Add App page and the + menu list each command with its icon and what it does.',
     ] },
@@ -2811,16 +2860,16 @@ const UPDATES = [
     ] },
   { v: '4.12', date: '2026-10-14', title: 'New look for phones',
     notes: [
-      'The phone home screen now starts with a Messages header: a search button, Add Friends, and a plus button for new messages and group DMs. Friends, Quests, Codes and Shop sit in a row of buttons right below it.',
-      'Chats are softer and rounder: bigger profile pictures, rounded rows, a rounded message box, and a floating profile bar at the bottom.',
+      'The phone home screen now starts with a Messages header: a search button, Add Friends, and a plus button for new messages and group DMs. Friends, Quests, Codes and Shop are in a row of buttons below it.',
+      'Chats are rounder: bigger profile pictures, rounded rows, a rounded message box, and a floating profile bar at the bottom.',
       'The rest of the phone layout is rounder too: buttons, text boxes, the chat header, message pictures, and the Friends, Quests, Codes, Shop and Settings pages.',
       'Menus on phones now slide in and out. Windows rise from the bottom, settings slide in from the side, and the member list, pickers and dropdown menus slide in too.',
     ] },
   { v: '4.11', date: '2026-10-14', title: 'Epilepsy mode and cutscene replay',
     notes: [
       'There is a new Epilepsy mode switch in Settings > Accessibility. It turns off flashing and flickering across Frixion: the Equinox bars, the flashes and static in the Account Terminated screen, glowing and pulsing name effects, frames and rarities, and the white flash in Geometry Dash. It also turns on Reduce screen shake.',
-      'With Epilepsy mode on, the Equinox cutscene no longer plays on its own when you buy it. Replaying it asks you first, since the video itself can\'t be changed.',
-      'Cutscenes you have unlocked can now be played again. Look for Replay Cutscene on the item in the Shop.',
+      'With Epilepsy mode on, the Equinox cutscene no longer plays automatically when you buy it. Replaying it asks you first, since the video itself can\'t be changed.',
+      'Cutscenes you have unlocked can now be played again with Replay Cutscene on the item in the Shop.',
     ] },
   { v: '4.10', date: '2026-10-14', title: 'Equinox bars and item search',
     notes: [
@@ -2830,7 +2879,7 @@ const UPDATES = [
     ] },
   { v: '4.9', date: '2026-10-14', title: 'Devices tab cleanup',
     notes: [
-      'The Devices tab now shows one entry per device. Different browsers or private windows on the same device are grouped together instead of listed over and over.',
+      'The Devices tab now shows one entry per device. Different browsers or private windows on the same device are grouped together.',
       'There is a new Clean Up Duplicates button, and each browser on a device can be removed separately.',
     ] },
   { v: '4.8', date: '2026-10-14', title: 'Owner panel: take items away',
@@ -2839,48 +2888,48 @@ const UPDATES = [
     ] },
   { v: '4.7', date: '2026-10-14', title: 'EQUINOX glow',
     notes: [
-      'EQUINOX has a new look. The name glows while little words pulse out from behind it.',
+      'EQUINOX has a new look. The name glows while small words pulse out from behind it.',
     ] },
   { v: '4.6', date: '2026-10-14', title: 'Cutscene on phones',
     notes: [
-      'On a phone held upright, the EQUINOX cutscene now turns sideways so it fills the screen and is much easier to see. Turn your phone to match.',
+      'On a phone held upright, the EQUINOX cutscene now turns sideways so it fills the screen. Turn your phone to match.',
     ] },
   { v: '4.5', date: '2026-10-14', title: 'Music in the Shop',
     notes: [
-      'The Shop has a new Music tab. Equip a track and it plays on a loop while you use Frixion. Unequip it whenever you like.',
-      'First up is 『 EQUILIBRIUM INCARNATE, EQUINOX 』 for 1,000,000 Orbs. Buying it plays a cutscene, and your whole screen shakes to the beat while it plays.',
-      'Featured is now split into sections, with Music at the very top. Banners moved into Browse.',
-      'Equipped items now have an Unequip button instead of just saying Equipped.',
+      'The Shop has a new Music tab. Equip a track and it plays on a loop while you use Frixion. You can unequip it any time.',
+      'The first track is 『 EQUILIBRIUM INCARNATE, EQUINOX 』 for 1,000,000 Orbs. Buying it plays a cutscene, and your whole screen shakes to the beat while it plays.',
+      'Featured is now split into sections, with Music at the top. Banners moved into Browse.',
+      'Equipped items now have an Unequip button instead of the Equipped label.',
       'New Accessibility page in Settings with a Reduce screen shake switch. It turns off all shaking and tilting.',
     ] },
   { v: '4.4', date: '2026-10-13', title: 'Device list fixes',
     notes: [
       'Opening Frixion in two tabs at the same time no longer shows up as two devices.',
-      'Device names are checked against several details now, and anything that looks faked is flagged in the Devices tab.',
+      'Device names are checked against several details now, and any that look faked are flagged in the Devices tab.',
       'The owner can remove an old entry from the Devices list.',
     ] },
   { v: '4.3', date: '2026-10-13', title: 'Filter switch',
     notes: [
       'The message filter now has a master switch, so the Owner or a Co-Owner can turn it on or off for everyone.',
-      'Filtered words can no longer be deleted. Each word is a switch you can turn off and on instead.',
+      'Filtered words can no longer be deleted. Each word is a switch you can turn on or off.',
       'Owners and Co-Owners are never filtered.',
     ] },
   { v: '4.2', date: '2026-10-13', title: 'Device bans',
     notes: [
-      'The owner can now ban a whole device, not just an account. A banned device can\'t use Frixion at all, whichever account is tried on it.',
+      'The owner can now ban a whole device as well as an account. A banned device can\'t use Frixion, whichever account is tried on it.',
       'The Owner Panel has a new Devices tab. It shows each device\'s name, system and browser, plus every account that has signed in on it.',
     ] },
   { v: '4.1', date: '2026-10-10', title: 'Account Terminated',
     notes: [
-      'Deleting an account from the Admin Panel now has a proper send-off: a glitching skull creeps closer and closer until it reaches you, and the screen reads Account Terminated.',
-      'If the person is offline, they get the same thing the next time they sign in, then the account is removed.',
-      'The owner has a new Fake Delete button in the Danger Zone. It plays the exact same sequence but only signs the person out. Nothing is deleted.',
+      'Deleting an account from the Admin Panel now plays a sequence: a glitching skull creeps closer until it reaches you, and the screen reads Account Terminated.',
+      'If the person is offline, they see it the next time they sign in, then the account is removed.',
+      'The owner has a new Fake Delete button in the Danger Zone. It plays the same sequence but only signs the person out. Nothing is deleted.',
     ] },
   { v: '4.0', date: '2026-10-04', title: 'Grow a Garden creator, Null rarity and the Raccoon',
     notes: [
       'Staff get a new Quests section in the admin panel. Its Grow a Garden tab lets them create custom seeds, sprinklers and pets, each with its own function and rarity.',
-      'New Null rarity, black and red and rarer than everything else in Grow a Garden.',
-      'The Raccoon is here. It\'s a Null pet that costs nothing, but you have to own everything in Grow a Garden to adopt it. It multiplies every Sheckle you earn by 490,050.',
+      'New Null rarity, black and red and rarer than every other rarity in Grow a Garden.',
+      'Added the Raccoon, a Null pet that costs nothing, but you have to own everything in Grow a Garden to adopt it. It multiplies every Sheckle you earn by 490,050.',
     ] },
   { v: '3.9', date: '2026-10-04', title: 'Sapphire app',
     notes: [
@@ -2889,16 +2938,16 @@ const UPDATES = [
     ] },
   { v: '3.8', date: '2026-10-04', title: 'Apps and Wordle',
     notes: [
-      'Frixion now has apps. The first one is Wordle: guess the secret five-letter word in six tries, right inside the chat.',
+      'Frixion now has apps. The first one is Wordle: guess the secret five-letter word in six tries, inside the chat.',
       'Type /wordle, or open the + menu and pick Use apps, to post a game anyone in the chat can join. You can see who solved it without any spoilers.',
-      'Server owners get a new Add App button in the server menu to add Wordle to their server. In DMs and group chats Wordle is always there.',
+      'Server owners get a new Add App button in the server menu to add Wordle to their server. In DMs and group chats Wordle is always available.',
       'The Face Masks section is now called Avatar Masks everywhere.',
     ] },
   { v: '3.7', date: '2026-10-03', title: 'Smoother zoom and channel fixes',
     notes: [
-      'Pictures now zoom like Discord: they pop open, glide bigger when you click, and fade away when you close them.',
-      'Fixed new categories not showing up. They now appear right away, even before you add a channel, with a + to add a channel inside and a button to delete the category.',
-      'Creating a channel or category now tells you if something went wrong, and Enter works to confirm.',
+      'Pictures now zoom like Discord, with animations when they open, zoom and close.',
+      'Fixed new categories not appearing. They now appear immediately, before you add a channel, with a + to add a channel inside and a button to delete the category.',
+      'Creating a channel or category now tells you if something went wrong, and Enter confirms.',
     ] },
   { v: '3.6', date: '2026-10-03', title: 'Zoom, masks and moderation',
     notes: [
@@ -2920,11 +2969,11 @@ const UPDATES = [
       'Owners, co-owners and admins can mute people for a set time, following the same rules as banning. Muted accounts can read but not send, react or start polls.',
       'Banned accounts can still sign in, but see a full-screen notice with the reason and time left. "I understand" signs them out.',
       'Server ban lists show who banned each member, when, and why, with a cleaner layout. You can add a reason when you ban someone.',
-      'Snake glides, Blox Merge tiles slide, Memory Match cards really flip, and Connect Four discs drop.',
+      'New animations: Snake glides, Blox Merge tiles slide, Memory Match cards flip, and Connect Four discs drop.',
     ] },
   { v: '3.3', date: '2026-10-01', title: 'Avatar Masks',
     notes: [
-      'New Avatar Masks section in the shop (under Browse): full masks that cover your whole avatar instead of sitting around it.',
+      'New Avatar Masks section in the shop (under Browse): full masks that cover your whole avatar.',
     ] },
   { v: '3.2', date: '2026-10-01', title: 'Keyboard fix and emoji decorations',
     notes: [
@@ -2935,52 +2984,52 @@ const UPDATES = [
     notes: [
       'Quests are now games. Play Grow a Garden, Cookie Clicker, Liquid Dash, Snake, Sudoku and 13 more, and earn Orbs when a run ends.',
       'Games open in a fullscreen window and work on phones.',
-      'Cookie Clicker is a slow grind at first, then speeds up: your momentum builds the longer you bake, and owning 10, 25, 50 and more of a building doubles its output. Cashing out pays Orbs for your whole run and resets it.',
-      'Big Orb balances now show as 2.5M, 2.5B or 2.5T instead of a long string of digits.',
+      'Cookie Clicker starts slow, then speeds up: your momentum builds the longer you bake, and owning 10, 25, 50 and more of a building doubles its output. Cashing out pays Orbs for your whole run and resets it.',
+      'Big Orb balances now show as 2.5M, 2.5B or 2.5T instead of every digit.',
       'Settings, server menus and dialogs are bigger and easier to read.',
     ] },
-  { v: '3.0', date: '2026-09-18', title: 'Server Roles have arrived',
+  { v: '3.0', date: '2026-09-18', title: 'Server Roles',
     notes: [
-      'Server owners can now create custom roles — give them a name, a color, and a set of permissions (Manage Server, Manage Roles, Manage Channels, Manage Messages, Kick, Ban), then hand them out to members.',
+      'Server owners can now create custom roles with a name, a color, and a set of permissions (Manage Server, Manage Roles, Manage Channels, Manage Messages, Kick, Ban), then give them to members.',
       'Members with a colored role now show that color on their name in chat and in the member list.',
-      'Kick and Ban are here — remove someone from a server, or remove them and block them from ever rejoining with an invite.',
-      'Fixed server settings being reachable by people who shouldn\'t have had access — only the owner or someone with Manage Server can edit a server now, and only the owner can delete one.',
-      'Members with Manage Messages can now clean up messages that aren\'t their own in a server they help run.',
+      'Added Kick and Ban: remove someone from a server, or remove them and block them from rejoining with an invite.',
+      'Fixed server settings being reachable by people without access. Only the owner or someone with Manage Server can edit a server now, and only the owner can delete one.',
+      'Members with Manage Messages can now delete other people\'s messages in servers where they have that permission.',
     ] },
-  { v: '2.13', date: '2026-09-15', title: 'Shop themes actually look like themes now',
+  { v: '2.13', date: '2026-09-15', title: 'Shop theme fixes and descriptions',
     notes: [
-      'Equipping a theme from the Shop now shows its real gradient — themes were quietly applying but the color wash behind them wasn\'t showing up, so the flashier ones (Disco, Holographic, Aurora) barely looked different from a flat color. Fixed.',
-      'Themes, avatar decorations, nameplates, profile effects, and profile frames all show a short description on their Shop card now instead of just a name and a price.',
+      'Equipping a theme from the Shop now shows its real gradient. The gradient behind themes wasn\'t appearing, so ones like Disco, Holographic and Aurora barely looked different from a flat color.',
+      'Themes, avatar decorations, nameplates, profile effects, and profile frames all show a short description on their Shop card now, along with the name and price.',
       'Added descriptions to every existing theme.',
     ] },
-  { v: '2.12', date: '2026-09-13', title: 'Meet Sapphire',
+  { v: '2.12', date: '2026-09-13', title: 'Sapphire bot',
     notes: [
-      'Say hi to Sapphire, Frixion\'s own bot. You\'ll see it pop up for moderation actions like /purge.',
-      'Added /purge for admins — deletes every message before it in the current conversation, and Sapphire will confirm exactly how many messages got cleaned up.',
+      'Added Sapphire, Frixion\'s own bot. It posts for moderation actions like /purge.',
+      'Added /purge for admins. It deletes every message before it in the current conversation, and Sapphire confirms how many messages were deleted.',
       'Slash commands now autocomplete as you type, with a description for each one.',
-      '/poll now takes your question right in the command — type it, hit enter, and the poll opens pre-filled instead of you retyping it. Whatever you typed also gets sent as its own message, linked to the poll.',
+      '/poll now takes your question in the command. Type it, hit enter, and the poll opens with it filled in. What you typed also gets sent as its own message, linked to the poll.',
       'Replies now show a small connector and avatar linking them to the message they\'re replying to.',
-      'Added a message length limit — 500 characters, or 1,000 with Frixion Premium — with a live counter so you always know where you stand.',
+      'Added a message length limit of 500 characters, or 1,000 with Frixion Premium, with a live counter.',
     ] },
-  { v: '2.11', date: '2026-09-12', title: 'A snappier keyboard',
+  { v: '2.11', date: '2026-09-12', title: 'A faster keyboard',
     notes: [
-      'The on-screen keyboard on mobile is noticeably faster now — letters appear the instant you touch them instead of waiting for you to lift your finger.',
-      'You can now hold down the backspace key to keep deleting instead of tapping it over and over.',
+      'The on-screen keyboard on mobile is faster now. Letters appear when you touch them instead of when you lift your finger.',
+      'You can now hold down the backspace key to keep deleting.',
     ] },
-  { v: '2.10', date: '2026-09-11', title: 'Faster loading, no more re-opening the same DM twice',
+  { v: '2.10', date: '2026-09-11', title: 'Faster loading and reopening DMs',
     notes: [
-      'Frixion loads noticeably faster, especially on mobile.',
-      'Reopening a DM or channel you were just in no longer reloads it from scratch — it\'s instant now.',
+      'Frixion loads faster, especially on mobile.',
+      'Reopening a DM or channel you were just in is now instant instead of reloading it.',
     ] },
   { v: '2.9', date: '2026-09-10', title: 'Faster image uploads',
     notes: [
-      'Image uploads and pasting got a speed boost after we moved them to a faster host behind the scenes.',
+      'Image uploads and pasting are faster after moving to a faster host.',
     ] },
   { v: '2.8', date: '2026-09-05', title: 'Polls, server discovery, and a cleaner status dot',
     notes: [
-      'Added polls — hit the "+" next to the message box (or type /poll and hit enter) to build one: a question, up to 10 answers, optional emoji per answer, a duration, and an optional "allow multiple answers" toggle. Posted polls show live vote bars and lock to final results once they expire.',
-      'Explore Servers actually works now — browse every public server with member counts and join straight from there, no invite needed.',
-      'Cleaned up the online/idle/DND status dot on avatars so it always looks right no matter where it shows up.',
+      'Added polls. Hit the "+" next to the message box (or type /poll and hit enter) to make one: a question, up to 10 answers, optional emoji per answer, a duration, and an optional "allow multiple answers" toggle. Posted polls show live vote bars and lock to final results once they expire.',
+      'Explore Servers works now. Browse every public server with member counts and join from there without an invite.',
+      'Fixed the online/idle/DND status dot on avatars so it looks right everywhere.',
       'Removed the ad button from the server rail.',
     ] },
   { v: '2.7', date: '2026-09-02', title: 'Better keyboard support on Android',
@@ -2990,33 +3039,33 @@ const UPDATES = [
   { v: '2.6', date: '2026-09-02', title: 'Toolbar and keyboard fixes',
     notes: [
       'Fixed the message hover toolbar overlapping usernames and short messages.',
-      'The message box now docks flush against the on-screen keyboard instead of leaving a gap.',
-      'iPad now gets proper keyboard docking too.',
+      'The message box now docks against the on-screen keyboard without a gap.',
+      'Keyboard docking now works on iPad too.',
     ] },
-  { v: '2.5', date: '2026-09-02', title: 'A toolbar that hugs your messages',
+  { v: '2.5', date: '2026-09-02', title: 'Message toolbar moved next to messages',
     notes: [
-      'The react/reply/edit/pin/delete toolbar now sits right next to the message it belongs to instead of floating off to the side.',
-      'That toolbar is gone on phones — long-press a message for the same actions instead.',
+      'The react/reply/edit/pin/delete toolbar is now right next to the message it belongs to instead of off to the side.',
+      'That toolbar is gone on phones. Long-press a message for the same actions.',
     ] },
   { v: '2.4', date: '2026-09-02', title: 'Picker panels, gift modal, and pin highlights',
     notes: [
-      'Emoji, GIF, and sticker pickers now open right above the button that opens them instead of off on the left.',
-      'The Gift Frixion Premium window now opens in a more natural spot instead of dead-center.',
-      'Pinned messages got a cleaner look — gold text for pinned messages, a gold border hugging pinned images.',
+      'Emoji, GIF, and sticker pickers now open above the button that opens them instead of on the left.',
+      'The Gift Frixion Premium window no longer opens in the center of the screen.',
+      'Pinned messages have a new look: gold text for pinned messages and a gold border on pinned images.',
     ] },
   { v: '2.3', date: '2026-09-02', title: 'Editing, replies, full emoji reactions, and mobile actions',
     notes: [
-      'You can now edit your own messages — hover to find the edit button, and edited messages get a small "(edited)" tag.',
-      'Added replies — reply to any message and your next message quotes it; tap the quote to jump straight to the original.',
+      'You can now edit your own messages. Hover to find the edit button. Edited messages get a small "(edited)" tag.',
+      'Added replies. Reply to any message and your next message quotes it. Tap the quote to jump to the original.',
       'Reactions now use the full emoji picker, including your server\'s custom emoji, instead of a small fixed set.',
-      'On phones, holding down a message brings up a proper action sheet — quick reactions, Edit, Reply, Copy Text, Pin, Delete.',
+      'On phones, holding down a message opens an action sheet with quick reactions, Edit, Reply, Copy Text, Pin and Delete.',
     ] },
-  { v: '2.2', date: '2026-09-01', title: 'Mobile polish and conversation previews',
+  { v: '2.2', date: '2026-09-01', title: 'Mobile improvements and conversation previews',
     notes: [
-      'Conversations on phones now use the full screen instead of squeezing everything next to the server rail.',
-      'The message box now follows the keyboard properly when it opens and closes, instead of jumping around.',
-      'DMs now show a short preview of the latest message right in the list — including a proper label for images, files, GIFs, and stickers.',
-      'Dark, Light, Ash, and Onyx themes now apply consistently everywhere, not just the main chat view.',
+      'Conversations on phones now use the full screen instead of sharing it with the server rail.',
+      'The message box now follows the keyboard when it opens and closes, instead of jumping around.',
+      'DMs now show a short preview of the latest message in the list, with a label for images, files, GIFs, and stickers.',
+      'Dark, Light, Ash, and Onyx themes now apply everywhere, not only the main chat view.',
     ] },
   { v: '2.1', date: '2026-09-01', title: 'Faster uploads, fixed GIF search',
     notes: [
@@ -3024,78 +3073,78 @@ const UPDATES = [
       'GIF search is working again.',
       'Your online/offline status now reflects your real connection instead of whatever you last set it to.',
     ] },
-  { v: '2.0', date: '2026-08-31', title: 'Custom avatars, mobile swipe gestures, and a bunch of fixes',
+  { v: '2.0', date: '2026-08-31', title: 'Custom avatars, mobile swipe gestures, and fixes',
     notes: [
-      'Upload your own profile picture — open your profile and tap the pencil icon.',
-      'Mobile now animates between screens like a real app instead of cutting between them instantly.',
-      'Swipe gestures on mobile DMs — swipe right to close, swipe left to reopen.',
-      'Fixed channel rows only responding to clicks on the text itself — the whole row is clickable now.',
-      'Loading screens only show up when something genuinely takes a moment, so fast loads feel instant.',
-      'More breathing room between DMs in the list.',
-      'Turned off accidental text selection on buttons and labels — message content and anything you type is still fully selectable.',
+      'Upload your own profile picture: open your profile and tap the pencil icon.',
+      'Mobile now animates between screens.',
+      'Swipe gestures on mobile DMs: swipe right to close, swipe left to reopen.',
+      'Fixed channel rows only responding to clicks on the text. The whole row is clickable now.',
+      'Loading screens only appear when something takes a moment to load.',
+      'More space between DMs in the list.',
+      'Turned off accidental text selection on buttons and labels. Message content and anything you type can still be selected.',
     ] },
   { v: '1.9', date: '2026-08-30', title: 'Fixed uploads, switched GIF providers',
     notes: [
       'GIF search is back after switching providers.',
       'Fixed image uploads and pasting.',
     ] },
-  { v: '1.8', date: '2026-08-26', title: 'Real presence, uploads, GIFs, stickers, and message expiry',
+  { v: '1.8', date: '2026-08-26', title: 'Online status, uploads, GIFs, stickers, and message expiry',
     notes: [
-      'Your status now reflects real presence — closing the tab or losing connection shows you as offline, not whatever you last set.',
-      'Messages older than 7 days now clean themselves up automatically per conversation, unless auto-delete is turned off for it.',
-      'You can now paste an image straight into the message box, or attach any file.',
+      'Your status now reflects your connection. Closing the tab or losing connection shows you as offline, not whatever you last set.',
+      'Messages older than 7 days are now deleted automatically per conversation, unless auto-delete is turned off for it.',
+      'You can now paste an image into the message box, or attach any file.',
       'Added GIF search and stickers.',
-      'The emoji shortcode list grew a lot — nearly every emoji you\'d expect now has a :shortcode:.',
+      'Added many more emoji shortcodes. Nearly every emoji now has a :shortcode:.',
     ] },
   { v: '1.7', date: '2026-08-25', title: 'Mobile support and gradient banners',
     notes: [
-      'Added a proper phone layout with a back button between the list and chat.',
+      'Added a phone layout with a back button between the list and chat.',
       'Fixed a flash of the login screen on refresh before you\'re signed back in.',
-      'Frixion Premium members can now set a gradient banner on their profile, not just a solid color.',
+      'Frixion Premium members can now set a gradient banner on their profile as well as a solid color.',
       'Fixed the bio field rendering as an unstyled box.',
     ] },
-  { v: '1.6', date: '2026-08-24', title: 'Friends, profiles, group DMs, gifting, and a lot more',
+  { v: '1.6', date: '2026-08-24', title: 'Friends, profiles, group DMs, and gifting',
     notes: [
-      'Added a real Friends system — send, accept, and decline requests from a new Friends tab.',
-      'Added Group DMs — start one with a few friends and add more people later.',
-      'Added user profiles — banner color, pronouns, bio, and a private note only you can see on someone else\'s profile.',
-      'Buying or gifting Premium now gives you a redeemable code instead of applying instantly — see the new Codes tab.',
+      'Added a Friends system. Send, accept, and decline requests from a new Friends tab.',
+      'Added Group DMs. Start one with a few friends and add more people later.',
+      'Added user profiles with a banner color, pronouns, bio, and a private note only you can see on someone else\'s profile.',
+      'Buying or gifting Premium now gives you a redeemable code instead of applying instantly. See the new Codes tab.',
       'You can gift Frixion Premium to anyone you\'re DMing.',
-      'Servers can now have channel categories, just like Discord.',
-      'Rebuilt the message box to match Discord\'s layout — attach, emoji, gift, GIF, and sticker icons.',
+      'Servers can now have channel categories, like Discord.',
+      'Rebuilt the message box to match Discord\'s layout, with attach, emoji, gift, GIF, and sticker icons.',
       'The emoji picker now has full categories with jump-to icons.',
     ] },
-  { v: '1.5', date: '2026-08-23', title: 'Orbs, Quests, and a real subscription',
+  { v: '1.5', date: '2026-08-23', title: 'Orbs, Quests, and Premium subscriptions',
     notes: [
-      'Frixion Premium is now a proper 30-day subscription you can renew, instead of a one-time free unlock.',
-      'Added Orbs — earn currency by completing daily Quests (send messages, react, make friends, join servers).',
-      'Renamed the appearance themes to Dark, Light, Sync with Computer, Ash, and Onyx — Ash and Onyx are Premium-exclusive.',
+      'Frixion Premium is now a 30-day subscription you can renew, instead of a one-time free unlock.',
+      'Added Orbs, a currency you earn by completing daily Quests (send messages, react, make friends, join servers).',
+      'Renamed the appearance themes to Dark, Light, Sync with Computer, Ash, and Onyx. Ash and Onyx are Premium-exclusive.',
       'Added a message filter that catches leetspeak and spaced-out bypasses of blocked words, without flagging normal words that happen to contain one.',
     ] },
-  { v: '1.4', date: '2026-08-22', title: 'A proper title bar, pins, and search',
+  { v: '1.4', date: '2026-08-22', title: 'Title bar, pins, and search',
     notes: [
       'Added a desktop-app-style title bar with Inbox and Help buttons.',
       'You can now pin important messages and browse them from the channel header.',
       'Added in-conversation search and a mute toggle per channel and DM.',
       'Added an Explore Servers button to the server rail.',
     ] },
-  { v: '1.3', date: '2026-08-22', title: 'A visual overhaul, and this Update Log',
+  { v: '1.3', date: '2026-08-22', title: 'Visual overhaul and Update Log',
     notes: [
-      'You\'re looking at it — added this Update Log so you can always see what\'s new.',
-      'Switched to a cleaner typeface and tightened up spacing and colors across the whole app.',
+      'Added this Update Log, which lists what\'s new.',
+      'Switched to a cleaner typeface and tightened spacing and colors across the whole app.',
       'The message box now shows "Message #channel-name" or "Message @username" depending on where you are.',
     ] },
   { v: '1.2', date: '2026-08-22', title: 'Reactions and custom emoji',
     notes: [
-      'You can now react to any message — hover it and tap the smiley.',
+      'You can now react to any message. Hover it and tap the smiley.',
       'Added a searchable emoji picker with shortcodes like :fire: and :heart:.',
       'Admins can publish custom server emoji for everyone to use.',
     ] },
   { v: '1.1', date: '2026-08-22', title: 'Simpler sign-ups and an Admin Panel',
     notes: [
-      'Accounts now just need a username and password — no email required.',
+      'Accounts now only need a username and password, no email.',
       'Added a password-protected Admin Panel for promoting admins, issuing bans, and managing accounts.',
-      'Replaced every emoji icon in the interface with clean line icons.',
+      'Replaced every emoji icon in the interface with line icons.',
     ] },
   { v: '1.0', date: '2026-08-22', title: 'Frixion launches',
     notes: [
@@ -3108,26 +3157,26 @@ const BATCHES = [
   { date: '2026-12-21', notes: [
     'Favorites: everything in the Shop has a heart now, including the free themes, the Default Ping, the Holiday tab and Bundles (one heart for the whole set).',
     'Wish lists: you can buy the limited Holiday items for people too, your own profile always shows where your Wish List is, and a gift that\'s already coming says "On its way" instead of Buy.',
-    'Buffs: the Buffs window lists every buff there is, you get told when a new one starts, and buying a gift counts for you even if they\'re offline when it arrives.',
+    'Buffs: the Buffs window lists every buff, you get told when a new one starts, and buying a gift counts for you even if they\'re offline when it arrives.',
     'Times: if your device is set to 24-hour time, Frixion shows 24-hour time too.',
     'Every on/off option is a switch now.',
     'Ctrl + and Ctrl - make all of Frixion 10% bigger or smaller and show you the size (50% to 200%), and Ctrl 0 goes back to 100%. It\'s also in Settings > Accessibility.',
-    'Music: Forward and Back 15 seconds skip properly, and music that was playing when you left picks up where it stopped (paused music stays paused).',
+    'Music: Forward and Back 15 seconds now skip correctly, and music that was playing when you left resumes where it stopped (paused music stays paused).',
     'Quick Open: the list scrolls, you can change a shortcut\'s keys, and the Update Log and Batches can have shortcuts too.',
-    'Grow a Garden trades: click items to pick them (Shift+click for more), and Add All and Remove All only move what you picked. Change It is now Counteroffer, No Thanks is a red Decline, the buttons fit in the card, and an offer that gets taken back disappears right away.',
-    'Shop descriptions can be a lot longer now.',
-    'Shop themes like Blood: pop-up windows are solid now, so what\'s behind them doesn\'t show through. Menus over Shop items, like Browse, don\'t have the hearts showing through them either.',
-    'The Cracker tag is for having every easter egg there is right now. When new ones get added, the tag comes off until you find those too (the ones you already found still count).',
+    'Grow a Garden trades: click items to pick them (Shift+click for more), and Add All and Remove All only move what you picked. Change It is now Counteroffer, No Thanks is a red Decline, the buttons fit in the card, and an offer that gets taken back disappears immediately.',
+    'Shop descriptions can be much longer now.',
+    'Shop themes like Blood: pop-up windows are solid now, so what\'s behind them doesn\'t show through. Hearts no longer show through menus over Shop items, like Browse.',
+    'The Cracker tag now needs every easter egg that currently exists. When new ones get added, the tag comes off until you find those too (the ones you already found still count).',
     'Easter egg notes no longer block clicks on the buttons under them.',
     'Logging out and into another account no longer carries the first account\'s easter eggs over.',
   ] },
   { date: '2026-12-20', notes: [
-    'Kick, Ban, Timeout and nicknames follow role order now: nobody can use them on someone whose highest role is as high as theirs or higher.',
+    'Kick, Ban, Timeout and nicknames follow role order now: you can\'t use them on someone whose highest role is as high as yours or higher.',
     'Redeeming a Premium code while you\'re on a higher plan adds time to that plan instead of replacing it.',
     'Overcontrol RNG saves at least every 15 seconds, and again when you close the tab.',
-    'Casino games that end in a loss always close properly now.',
+    'Fixed Casino games that end in a loss not always closing.',
     '/clanker and /helldive keep everything you type after the command.',
-    'The Upload Image button in Server Settings is back to the right size.',
+    'Fixed the size of the Upload Image button in Server Settings.',
   ] },
 ];
 function renderBatches() {
@@ -3585,7 +3634,7 @@ async function renderRanksPane() {
   box.innerHTML = customRanks.length ? customRanks.map((r, i) => `<div class="rank-row" data-rank="${esc(r.id)}">
       <span class="rank-place">${i + 1}</span>
       <span class="crank-tag" style="background:${esc(rankBg(r))}">${esc(r.name)}</span>
-      <span class="rank-people">${(holders[r.id] || []).map(u => esc(displayNameOf(u))).join(', ') || '<i>Nobody yet</i>'}</span>
+      <span class="rank-people">${(holders[r.id] || []).map(u => esc(displayNameOf(u))).join(', ') || '<i>No one yet</i>'}</span>
       <button type="button" class="btn-secondary slim" data-rank-up ${i === 0 ? 'disabled' : ''} title="Higher">&uarr;</button>
       <button type="button" class="btn-secondary slim" data-rank-down ${i === customRanks.length - 1 ? 'disabled' : ''} title="Lower">&darr;</button>
       <button type="button" class="btn-secondary slim" data-rank-rm title="Delete">${icon('trash')}</button>
@@ -3596,7 +3645,7 @@ async function renderRanksPane() {
     row.querySelector('[data-rank-up]').onclick = () => move(-1);
     row.querySelector('[data-rank-down]').onclick = () => move(1);
     row.querySelector('[data-rank-rm]').onclick = () => confirmAction({
-      title: 'Delete Rank', body: `Delete the ${customRanks[i].name} rank? Anyone who has it just loses the tag.`, confirmLabel: 'Delete',
+      title: 'Delete Rank', body: `Delete the ${customRanks[i].name} rank? Anyone who has it loses the tag.`, confirmLabel: 'Delete',
       onConfirm: () => saveRanks(customRanks.filter(r => r.id !== id)),
     });
   });
@@ -3613,9 +3662,9 @@ if ($('rank-add')) $('rank-add').onclick = async () => {
   const name = ($('rank-name').value || '').trim().replace(/\s+/g, ' ');
   if (!name) { toast('Give the rank a name.'); return; }
   if (customRanks.some(r => r.name.toLowerCase() === name.toLowerCase())) { toast('There\'s already a rank with that name.'); return; }
-  if (customRanks.length >= 50) { toast('That\'s the most ranks there can be.'); return; }
+  if (customRanks.length >= 50) { toast('You\'ve reached the rank limit.'); return; }
   const r = { id: 'r' + Date.now().toString(36), name: name.slice(0, 20), c1: $('rank-c1').value, c2: $('rank-grad').checked ? $('rank-c2').value : null };
-  if (await saveRanks([...customRanks, r])) { $('rank-name').value = ''; rankMakerPreview(); toast(`Made the ${r.name} rank. Give it to people from their page in System Hub.`); }
+  if (await saveRanks([...customRanks, r])) { $('rank-name').value = ''; rankMakerPreview(); toast(`Created the ${r.name} rank. Give it to people from their page in System Hub.`); }
 };
 function subscribeMessageFilter() {
   catalogUnsubs.push(db.collection('config').doc('filter').onSnapshot(snap => {
@@ -3695,7 +3744,7 @@ let currentDMId = null;
 let currentDMOtherUid = null;
 let currentGroupDMId = null;
 let currentThreadId = null, currentThreadData = null;   // threads (not switched on yet)
-let currentView = 'none';    // 'none' | 'channel' | 'dm' | 'groupdm' | 'friends' | 'quests' | 'codes'
+let currentView = 'none';    // 'none' | 'channel' | 'dm' | 'groupdm' | 'friends' | 'quests' | 'pass' | 'shop' | 'casino' | 'bank'
 let lastRawMessages = [];
 let lastChannelsList = [];
 // Member list panel: open by default in channels/group DMs (except on mobile,
@@ -3997,38 +4046,38 @@ const BADGE_CASINO_TIERS = [[10000, 'PUNTER', '#9aa3b2'], [100000, 'REGULAR', '#
 const tierOf = (tiers, n) => { let t = null; for (const x of tiers) if (n >= x[0]) t = x; return t; };
 // staff hand these out (Owner and Co-Owner panels, a person's page in System Hub)
 const STAFF_BADGES = {
-  tester: { name: 'Tester', text: 'Tests new Frixion things before everyone else', color: '#3ddc97' },
+  tester: { name: 'Tester', text: 'Tests new Frixion features early', color: '#3ddc97' },
   bughunter: { name: 'Bug Hunter', text: 'Found bugs and told the Owner', color: '#8bc34a' },
   helper: { name: 'Helper', text: 'Helps people around Frixion', color: '#ff6f91' },
   artist: { name: 'Artist', text: 'Made art for Frixion', color: '#ffb74d' },
-  early: { name: 'Early Supporter', text: 'Was here in the early days', color: '#f5c542' },
+  early: { name: 'Early Supporter', text: 'Joined in Frixion\'s early days', color: '#f5c542' },
 };
 // sold in the Shop (Badges): [id, name, what it says, price, color, svg inside a 24x24 box]
 const SHOP_BADGES = [
-  ['star', 'Star', 'A little gold star.', 300, '#f5c542', '<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/>'],
-  ['heart', 'Heart', 'Wear it on your profile.', 400, '#ff4d6d', '<path d="M12 20.5s-8-5-8-11a4.5 4.5 0 0 1 8-2.8 4.5 4.5 0 0 1 8 2.8c0 6-8 11-8 11z"/>'],
+  ['star', 'Star', 'Gold star.', 300, '#f5c542', '<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/>'],
+  ['heart', 'Heart', 'Red heart.', 400, '#ff4d6d', '<path d="M12 20.5s-8-5-8-11a4.5 4.5 0 0 1 8-2.8 4.5 4.5 0 0 1 8 2.8c0 6-8 11-8 11z"/>'],
   ['orbit', 'Orbit', 'A ringed planet.', 500, '#7c8cff', '<circle cx="12" cy="12" r="5.5"/><ellipse cx="12" cy="12" rx="10.5" ry="3.6" fill="none" stroke="currentColor" stroke-width="1.8" transform="rotate(-20 12 12)"/>'],
-  ['moon', 'Crescent', 'For night owls.', 600, '#c7b8ff', '<path d="M15.5 3a9 9 0 1 0 5.5 14.8A7.5 7.5 0 0 1 15.5 3z"/>'],
-  ['flame', 'Flame', 'Hot right now.', 750, '#ff7a1a', '<path d="M12 2.5c1.5 3.5 6.5 6.2 6.5 11.5a6.5 6.5 0 0 1-13 0c0-3 1.6-4.6 2.8-6 .3 1.7 1.1 2.8 2.3 3.3C10 8.5 10.6 5.5 12 2.5z"/>'],
+  ['moon', 'Crescent', 'Crescent moon.', 600, '#c7b8ff', '<path d="M15.5 3a9 9 0 1 0 5.5 14.8A7.5 7.5 0 0 1 15.5 3z"/>'],
+  ['flame', 'Flame', 'Orange flame.', 750, '#ff7a1a', '<path d="M12 2.5c1.5 3.5 6.5 6.2 6.5 11.5a6.5 6.5 0 0 1-13 0c0-3 1.6-4.6 2.8-6 .3 1.7 1.1 2.8 2.3 3.3C10 8.5 10.6 5.5 12 2.5z"/>'],
   ['bolt', 'Bolt', 'Fast.', 800, '#ffd23f', '<path d="M13.5 2.5L4.5 13.5h6l-1.5 8 9.5-11.5h-6z"/>'],
   ['ghost', 'Ghost', 'Boo.', 900, '#d9e2ff', '<path d="M12 2.5a7.5 7.5 0 0 1 7.5 7.5v11l-2.5-1.8-2.5 1.8-2.5-1.8-2.5 1.8-2.5-1.8-2.5 1.8V10A7.5 7.5 0 0 1 12 2.5z"/><circle cx="9.3" cy="10" r="1.3" fill="#20222a"/><circle cx="14.7" cy="10" r="1.3" fill="#20222a"/>'],
   ['skull', 'Skull', 'Spooky.', 1000, '#e8e8e8', '<path d="M12 2.5c5 0 8.5 3.4 8.5 8 0 2.6-1.3 4.4-3 5.4v3.6h-11v-3.6c-1.7-1-3-2.8-3-5.4 0-4.6 3.5-8 8.5-8z"/><circle cx="8.8" cy="11" r="2" fill="#20222a"/><circle cx="15.2" cy="11" r="2" fill="#20222a"/><path d="M12 13.5l-1 2h2z" fill="#20222a"/>'],
   ['cat', 'Cat', 'Meow.', 1200, '#ffb36b', '<path d="M4 3.5l4 4h8l4-4v9.5a8 8 0 0 1-16 0z"/><circle cx="9" cy="12.5" r="1.2" fill="#20222a"/><circle cx="15" cy="12.5" r="1.2" fill="#20222a"/><path d="M11 15.5h2l-1 1z" fill="#20222a"/>'],
-  ['clover', 'Lucky Clover', 'Four leaves.', 1500, '#3ccf68', '<circle cx="8.5" cy="8.5" r="3.6"/><circle cx="15.5" cy="8.5" r="3.6"/><circle cx="8.5" cy="15.5" r="3.6"/><circle cx="15.5" cy="15.5" r="3.6"/><path d="M12 12l5 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
-  ['crown', 'Crown', 'For royalty.', 2500, '#f5c542', '<path d="M3 7.5l4.5 4 4.5-6.5 4.5 6.5 4.5-4-2 11H5z"/><path d="M5 20h14" stroke="currentColor" stroke-width="2"/>'],
-  ['diamond', 'Diamond', 'Shiny and rare.', 5000, '#6ee7ff', '<path d="M6 3.5h12l3.5 5L12 21 2.5 8.5z"/><path d="M2.5 8.5h19M8.6 8.5L12 21l3.4-12.5" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.2"/>'],
+  ['clover', 'Lucky Clover', 'Four-leaf clover.', 1500, '#3ccf68', '<circle cx="8.5" cy="8.5" r="3.6"/><circle cx="15.5" cy="8.5" r="3.6"/><circle cx="8.5" cy="15.5" r="3.6"/><circle cx="15.5" cy="15.5" r="3.6"/><path d="M12 12l5 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
+  ['crown', 'Crown', 'Gold crown.', 2500, '#f5c542', '<path d="M3 7.5l4.5 4 4.5-6.5 4.5 6.5 4.5-4-2 11H5z"/><path d="M5 20h14" stroke="currentColor" stroke-width="2"/>'],
+  ['diamond', 'Diamond', 'Light blue diamond.', 5000, '#6ee7ff', '<path d="M6 3.5h12l3.5 5L12 21 2.5 8.5z"/><path d="M2.5 8.5h19M8.6 8.5L12 21l3.4-12.5" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.2"/>'],
   // the black hole and space set (v4.72, request 84)
-  ['blackhole', 'Black Hole', 'Nothing gets out.', 3000, '#ff9a3c', '<circle cx="12" cy="12" r="10.5" opacity=".16"/><path d="M1.5 12a10.5 3.6 0 0 1 21 0" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".75" transform="rotate(-18 12 12)"/><circle cx="12" cy="12" r="5" fill="#07060c"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="#ffe2b8" stroke-width="1"/><path d="M1.5 12a10.5 3.6 0 0 0 21 0" fill="none" stroke="currentColor" stroke-width="2.3" transform="rotate(-18 12 12)"/>', 'space'],
+  ['blackhole', 'Black Hole', 'Glowing black hole.', 3000, '#ff9a3c', '<circle cx="12" cy="12" r="10.5" opacity=".16"/><path d="M1.5 12a10.5 3.6 0 0 1 21 0" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".75" transform="rotate(-18 12 12)"/><circle cx="12" cy="12" r="5" fill="#07060c"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="#ffe2b8" stroke-width="1"/><path d="M1.5 12a10.5 3.6 0 0 0 21 0" fill="none" stroke="currentColor" stroke-width="2.3" transform="rotate(-18 12 12)"/>', 'space'],
   // the water and tornado sets (#151)
-  ['water', 'Water', 'Stay hydrated.', 2800, '#3fb8ff', '<path d="M12 2.5c3.6 4.6 7 8.6 7 12.2a7 7 0 0 1-14 0c0-3.6 3.4-7.6 7-12.2z"/><path d="M8.6 14.8a3.6 3.6 0 0 0 3 3.6" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.5" stroke-linecap="round"/>', 'water'],
-  ['tornado', 'Tornado', 'Coming through.', 3000, '#9fc4b4', '<path d="M3 4.5h18M4.8 8.5h14M7.4 12.5h10M9.8 16.5h6.2M12.2 20.5h2.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 'tornado'],
+  ['water', 'Water', 'Blue water drop.', 2800, '#3fb8ff', '<path d="M12 2.5c3.6 4.6 7 8.6 7 12.2a7 7 0 0 1-14 0c0-3.6 3.4-7.6 7-12.2z"/><path d="M8.6 14.8a3.6 3.6 0 0 0 3 3.6" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.5" stroke-linecap="round"/>', 'water'],
+  ['tornado', 'Tornado', 'Swirling tornado.', 3000, '#9fc4b4', '<path d="M3 4.5h18M4.8 8.5h14M7.4 12.5h10M9.8 16.5h6.2M12.2 20.5h2.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 'tornado'],
 ].map(([id, name, desc, price, color, svg, collection]) => ({ id, name, desc, price, color, svg, featured: price >= 2500, ...(collection ? { collection } : {}) }));
 const badgeSvg = (inner, color, size) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${color}" style="color:${color}">${inner}</svg>`;
 // everything this profile has earned, in the order shown
 function badgesFor(p, self) {
   if (!p || p.bot || p.discord) return [];
   const out = [], rank = p.sfMode ? 0 : platformRank(p);
-  if (rank >= 1) out.push({ key: 'staff', color: rank === 3 ? '#ff4d6d' : rank === 2 ? '#ff8a4c' : '#5865f2', title: 'Frixion Staff', tier: rank === 3 ? 'OWNER' : rank === 2 ? 'CO-OWNER' : 'ADMIN', text: rank === 3 ? 'Runs Frixion' : rank === 2 ? 'Helps run Frixion' : 'Keeps Frixion tidy' });
+  if (rank >= 1) out.push({ key: 'staff', color: rank === 3 ? '#ff4d6d' : rank === 2 ? '#ff8a4c' : '#5865f2', title: 'Frixion Staff', tier: rank === 3 ? 'OWNER' : rank === 2 ? 'CO-OWNER' : 'ADMIN', text: rank === 3 ? 'Runs Frixion' : rank === 2 ? 'Helps run Frixion' : 'Moderates Frixion' });
   Object.entries(STAFF_BADGES).forEach(([id, b]) => { if ((p.staffBadges || []).includes(id)) out.push({ key: id, color: b.color, title: 'Given by staff', tier: b.name.toUpperCase(), text: b.text }); });
   const activeSub = activeSubPlan(p);
   if (activeSub) out.push({ key: 'premium', color: '#f4a4ff', title: activeSub.name, tier: activeSub.name.replace('Frixion ', '').toUpperCase(), text: premiumUntilText(p.subUntil || p.premiumUntil, { month: 'long', day: 'numeric' }) ? `${activeSub.name} until ${premiumUntilText(p.subUntil || p.premiumUntil, { month: 'long', day: 'numeric' })}` : `${activeSub.name} until... forever` });
@@ -4046,6 +4095,7 @@ function badgesFor(p, self) {
   if (hasCracker(p)) out.push({ key: 'cracker', color: '#ff4d4f', title: 'Easter Eggs', tier: 'CRACKER', text: 'Found every easter egg' });
   const eqBadges = equippedBadgesOf(p);
   SHOP_BADGES.forEach(b => { if (eqBadges.includes(b.id)) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Shop Badge', tier: b.name.toUpperCase(), text: b.desc }); });
+  eqBadges.forEach(id => { const b = winterItemOf('badges', id); if (b) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Limited Badge', tier: b.name.toUpperCase(), text: b.desc }); });
   if (APRIL_FOOLS_BADGES_ON && typeof GSR_MAP !== 'undefined' && GSR_MAP.badges) {
     eqBadges.forEach(id => {
       const b = GSR_MAP.badges.get(id);
@@ -4148,7 +4198,7 @@ const SERVER_PERMISSIONS = [
   { key: 'video', group: 'voice', label: 'Video', desc: 'Allows members to share their video, screen share, or stream a game in this server.' },
   { key: 'useSoundboard', group: 'voice', label: 'Use Soundboard', desc: 'Allows members to send sounds from the server soundboard.' },
   { key: 'useExternalSounds', group: 'voice', label: 'Use External Sounds', desc: 'Allows members to use sounds from other servers.' },
-  { key: 'useVAD', group: 'voice', label: 'Use Voice Activity', desc: 'Allows members to speak in voice channels by simply talking. If disabled, members must use Push-to-Talk.' },
+  { key: 'useVAD', group: 'voice', label: 'Use Voice Activity', desc: 'Allows members to speak in voice channels by talking. If disabled, members must use Push-to-Talk.' },
   { key: 'prioritySpeaker', group: 'voice', label: 'Priority Speaker', desc: 'Allows members to be more easily heard in voice channels by lowering the volume of others speaking.' },
   { key: 'muteMembers', group: 'voice', label: 'Mute Members', desc: 'Allows members to mute other members in voice channels for everyone.' },
   { key: 'deafenMembers', group: 'voice', label: 'Deafen Members', desc: 'Allows members to deafen other members in voice channels.' },
@@ -4911,7 +4961,7 @@ function renderRpcPreview() {
   const box = $('rpc-preview');
   if (!box) return;
   const a = computeMyActivity();
-  box.innerHTML = a ? activityCardHTML(a) : `<div class="rpc-none">${rpcEnabled() ? 'Nothing right now. Equip a Shop song, play a game, or play a file in chat and it shows up here.' : 'Activity sharing is off.'}</div>`;
+  box.innerHTML = a ? activityCardHTML(a) : `<div class="rpc-none">${rpcEnabled() ? 'No activity. Equip a Shop song, play a game, or play a file in chat to show it here.' : 'Activity sharing is off.'}</div>`;
 }
 function populateRpc() {
   if (!$('rpc-share-toggle') || !myProfile) return;
@@ -4943,7 +4993,7 @@ if ($('privacy-orbs-toggle')) $('privacy-orbs-toggle').onchange = async (e) => {
 if ($('privacy-garden-toggle')) $('privacy-garden-toggle').onchange = async (e) => {
   try {
     await db.collection('users').doc(myUid).update({ hideGarden: e.target.checked ? FieldValue.delete() : true });
-    toast(e.target.checked ? 'People can visit your garden again.' : 'Your garden is private now: nobody else can visit it or offer you trades.');
+    toast(e.target.checked ? 'People can visit your garden again.' : 'Your garden is private. No one else can visit it or offer you trades.');
     if (!e.target.checked) eggFind('keepout');   // (an easter egg)
   }
   catch (err) { e.target.checked = !e.target.checked; toast('Could not save that.', 'error'); }
@@ -4999,7 +5049,7 @@ document.addEventListener('click', e => {
   e.stopPropagation(); e.preventDefault();
   const chip = rm.closest('.admin-emoji-chip');
   const name = ((chip && chip.textContent) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  confirmAction({ title: 'Delete for good?', body: `${name ? `"${name}"` : 'This'} will be deleted for everyone. This can't be undone.`, confirmLabel: 'Delete', danger: true,
+  confirmAction({ title: 'Delete permanently?', body: `${name ? `"${name}"` : 'This'} will be deleted for everyone. This can't be undone.`, confirmLabel: 'Delete', danger: true,
     onConfirm: () => { rm.dataset.confirmed = '1'; rm.click(); delete rm.dataset.confirmed; } });
 }, true);
 function confirmAction({ title, body, confirmLabel, danger = true, input, onConfirm }) {
@@ -5048,7 +5098,7 @@ function showSecurityNotice() {
   if (!fresh.length) return;
   confirmAction({
     title: 'Someone signed in with a one-time password',
-    body: `${fresh.map(securityLogLine).join('. ')}. If that was you, all is well. If you never asked staff for one, someone else was in your account: tell staff. This stays listed in Settings, My Account.`,
+    body: `${fresh.map(securityLogLine).join('. ')}. If you never asked staff for one, someone else was in your account: tell staff. This stays listed in Settings, My Account.`,
     confirmLabel: 'OK', danger: false, onConfirm: () => {},
   });
 }
@@ -5058,7 +5108,7 @@ function renderSecurityLog() {
   const list = securityLogOf(myProfile);
   el.classList.toggle('hidden', !list.length);
   el.innerHTML = list.length ? `<div class="seclog-title">One-time password sign-ins</div>
-    <div class="seclog-sub">Each time someone signed in to this account with a one-time password from staff. The last 10 are kept, and nobody can remove them.</div>
+    <div class="seclog-sub">Sign-ins to this account with a one-time password from staff. The last 10 are kept and can't be removed.</div>
     ${list.slice().reverse().map(x => `<div class="seclog-row">${esc(securityLogLine(x))}</div>`).join('')}` : '';
 }
 document.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => closeModal(el.dataset.close)));
@@ -5108,7 +5158,7 @@ if (DESKTOP) { try { DESKTOP.onMaximizeChange(setMaxButton); } catch (e) {} }
 $('tb-close-btn').onclick = () => {
   if (DESKTOP) { DESKTOP.close(); return; }
   try { window.close(); } catch (e) {}
-  setTimeout(() => toast("Browsers don't let a page close its own tab — close it manually."), 50);
+  setTimeout(() => toast("Browsers don't let a page close its own tab. Close it manually."), 50);
 };
 $('rail-explore').onclick = () => { openModal('explore-servers-modal'); loadExploreServers(); };
 
@@ -5121,7 +5171,7 @@ async function loadExploreServers() {
     const servers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderExploreServers(servers);
   } catch (e) {
-    wrap.innerHTML = `<div class="explore-loading">Couldn't load servers right now.</div>`;
+    wrap.innerHTML = `<div class="explore-loading">Couldn't load servers.</div>`;
   }
 }
 
@@ -5129,7 +5179,7 @@ function renderExploreServers(servers) {
   const wrap = $('explore-server-list');
   wrap.innerHTML = '';
   if (!servers.length) {
-    wrap.innerHTML = `<div class="explore-empty">No servers exist yet — create one to get things started.</div>`;
+    wrap.innerHTML = `<div class="explore-empty">No servers yet. Create one.</div>`;
     return;
   }
   servers
@@ -5248,7 +5298,7 @@ function showBanScreen(ban, signedIn) {
     <div class="ban-card" role="alertdialog" aria-modal="true" aria-labelledby="ban-title">
       <div class="ban-icon"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M5.3 5.3l13.4 13.4"/></svg></div>
       <h1 id="ban-title">You have been banned</h1>
-      <p class="ban-lead">This account can't be used on Frixion right now.</p>
+      <p class="ban-lead">This account can't be used on Frixion.</p>
       <dl class="ban-facts">
         <div><dt>Time remaining</dt><dd id="ban-left">${ban.until ? banLeftText(ban.until - Date.now()) : 'Until further notice'}</dd></div>
         <div><dt>Ban ends</dt><dd>${ends ? esc(ends) : 'Not set'}</dd></div>
@@ -5490,7 +5540,7 @@ function showDeviceBanScreen(reason, network) {
     <div class="ban-card" role="alertdialog" aria-modal="true" aria-labelledby="ban-title">
       <div class="ban-icon"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M5.3 5.3l13.4 13.4"/></svg></div>
       <h1 id="ban-title">${network ? 'This network has been banned' : 'This device has been banned'}</h1>
-      <p class="ban-lead">${network ? 'Nobody on this network can use Frixion, with any account.' : 'This device can\'t be used on Frixion, with any account.'}</p>
+      <p class="ban-lead">${network ? 'Frixion can\'t be used on this network with any account.' : 'Frixion can\'t be used on this device with any account.'}</p>
       <dl class="ban-facts">
         <div><dt>Time remaining</dt><dd>Until further notice</dd></div>
         <div class="wide"><dt>Reason</dt><dd>${esc(reason || 'No reason given')}</dd></div>
@@ -5616,7 +5666,7 @@ async function renderIpsPane() {
       <span class="dev-ico">${NET_ICON}</span>
       <span class="ar-name">${esc(x.label || 'Unknown')}${netTagHTML(x)}<small class="dev-sub">${plural(x.accounts.length, 'account')} · ${plural(x.devices.length, 'device')}${x.ids.length > 1 ? ' · ' + plural(x.ids.length, 'address', 'addresses') : ''}${x.ids.includes(myIpId) ? ' · yours' : ''}</small></span>
       ${x.allBanned ? '<span class="ban-tag">Banned</span>' : x.ban ? '<span class="ban-tag">Partly banned</span>' : ''}
-    </div>`).join('') || '<div class="empty">No networks yet. One shows up here after someone signs in on it.</div>';
+    </div>`).join('') || '<div class="empty">No networks yet. Networks appear here after someone signs in on them.</div>';
   list.querySelectorAll('.admin-row').forEach(row => { row.onclick = () => { adminSelectedIp = row.dataset.ip; renderIpsPane(); }; });
   renderIpDetail(ipsCache.find(x => x.ids.includes(adminSelectedIp)) || null);
 }
@@ -5655,8 +5705,8 @@ async function renderIpDetail(x) {
     <div class="admin-block">
       <div class="ab-title">Network</div>
       <dl class="dev-facts">
-        <dt>Address</dt><dd>${esc(x.label || 'Unknown')} (only the start is kept, never the whole address)</dd>
-        <dt>Tag</dt><dd>${esc(x.tag || '')} (this network's own code, to tell it apart from others that look the same)</dd>
+        <dt>Address</dt><dd>${esc(x.label || 'Unknown')} (only the start of the address is kept)</dd>
+        <dt>Tag</dt><dd>${esc(x.tag || '')} (a code to tell it apart from networks that look the same)</dd>
         <dt>Last seen</dt><dd>${esc(x.seen ? fmtDeviceTime(x.seen) : 'Unknown')}</dd>
         <dt>ID</dt><dd>${esc(x.id)}</dd>
         ${x.ids.length > 1 ? `<dt>Addresses</dt><dd>${x.ids.length} addresses this network has had (${x.members.map(m => esc(m.tag || m.id.slice(3, 9))).join(', ')}), shown as one</dd>` : ''}
@@ -5665,8 +5715,8 @@ async function renderIpDetail(x) {
     <div class="admin-block"><div class="ab-title">Accounts on this network (${x.accounts.length})</div><div class="dev-accts">${accounts}</div></div>
     <div class="admin-block"><div class="ab-title">Devices on this network (${devs.length})</div><div class="dev-accts">${devices}</div></div>
     <div class="admin-block">
-      <div class="ab-title">Network ban${x.ban ? ' — banned' : ''}</div>
-      <div class="ab-row"><span class="ab-note">${x.ban ? `Banned ${esc(fmtDeviceTime(x.ban.at))}${x.ban.by ? ' by ' + esc(x.ban.by) : ''}.` : mine ? 'You can\'t ban the network you\'re on.' : 'Bans everyone on this network, whatever device or account.'}</span>
+      <div class="ab-title">Network ban${x.ban ? ' (banned)' : ''}</div>
+      <div class="ab-row"><span class="ab-note">${x.ban ? `Banned ${esc(fmtDeviceTime(x.ban.at))}${x.ban.by ? ' by ' + esc(x.ban.by) : ''}.` : mine ? 'You can\'t ban the network you\'re on.' : 'Bans everyone on this network, on any device or account.'}</span>
         ${x.ban ? '<button class="btn-secondary slim" id="ip-unban-btn">Unban Network</button>' : `<button class="btn-danger slim" id="ip-ban-btn" ${mine ? 'disabled' : ''}>Ban Network</button>`}</div>
     </div>`;
   wrap.querySelectorAll('.dev-chip[data-u]').forEach(b => { b.onclick = () => { adminSelectedUser = b.dataset.u; document.querySelector('.admin-tab[data-admin-tab="systemhub"]').click(); renderAdminList(); }; });
@@ -5680,7 +5730,7 @@ function adminBanIp(x) {
   if ((x.ids || [x.id]).includes(myIpId)) { toast('You can\'t ban the network you\'re on.', 'error'); return; }
   confirmAction({
     title: 'Ban Network',
-    body: `Ban ${x.label || 'this network'}${x.tag ? ' ' + x.tag : ''}? Nobody on it can use Frixion, with any device or account${x.accounts.length ? '. Accounts seen on it: ' + x.accounts.join(', ') : ''}. Everyone sharing it is banned too, like a whole school or home, and most home networks get a new address now and then.`,
+    body: `Ban ${x.label || 'this network'}${x.tag ? ' ' + x.tag : ''}? No device or account on it can use Frixion${x.accounts.length ? '. Accounts seen on it: ' + x.accounts.join(', ') : ''}. This also bans everyone sharing it, such as a school or home. Most home networks get a new address from time to time.`,
     confirmLabel: 'Ban Network', input: { placeholder: 'Reason (optional)', maxLength: 120 },
     onConfirm: async typed => {
       // (every address the network has had, v4.68)
@@ -5728,7 +5778,7 @@ async function renderDevicesPane() {
       <span class="ar-name">${esc(g.name)}<small class="dev-sub">${esc(browsersLabel(g))} · ${n} account${n === 1 ? '' : 's'}</small></span>
       ${g.allBanned ? '<span class="ban-tag">Banned</span>' : g.anyBanned ? '<span class="ban-tag">Partly banned</span>' : ''}${linked ? '<span class="ban-tag mute-tag" title="Shares an account with a banned device">Linked</span>' : ''}
     </div>`;
-  }).join('') || '<div class="empty">No devices yet. One shows up here after someone signs in on it.</div>';
+  }).join('') || '<div class="empty">No devices yet. Devices appear here after someone signs in on them.</div>';
   list.querySelectorAll('.admin-row').forEach(row => {
     row.onclick = () => { adminSelectedDevice = row.dataset.d; renderDevicesPane(); };
   });
@@ -5744,9 +5794,9 @@ function wireUnlinkBtns(wrap, kind, ids, where, done) {
       const a = b.dataset.unlink;
       confirmAction({
         title: 'Take Account Off', danger: false, confirmLabel: 'Take It Off',
-        body: `Take ${a} off ${where}? It stops counting as used there (so it isn't linked to the other accounts on it, for loans and referrals). If ${a} signs in there again, it's added back.`,
+        body: `Take ${a} off ${where}? It will no longer be linked to the other accounts there for loans and referrals. If ${a} signs in there again, it's added back.`,
         onConfirm: async () => {
-          try { const r = await orbsCall('unlink', { kind, ids, account: a }); toast(r.changed ? `${a} is off ${where}.` : `${a} wasn't on it any more.`); }
+          try { const r = await orbsCall('unlink', { kind, ids, account: a }); toast(r.changed ? `${a} is off ${where}.` : `${a} wasn't on it anymore.`); }
           catch (e) { toast(e.message || 'Could not take it off.', 'error'); }
           done();
         },
@@ -5776,7 +5826,7 @@ async function renderDeviceDetail(g, bannedAccounts) {
   wrap.innerHTML = `
     <div class="admin-sel-head"><span class="dev-ico big">${DEVICE_ICON}</span><div>
       <div class="as-name">${esc(g.name)}${mine ? ' <span class="ban-tag mute-tag">This device</span>' : ''}</div>
-      <div class="as-sub">${g.allBanned ? 'Banned — ' + esc(banned.banReason || 'No reason given') : g.anyBanned ? 'Partly banned (' + g.bannedCount + ' of ' + g.members.length + ' browsers)' : 'Not banned'}</div></div></div>
+      <div class="as-sub">${g.allBanned ? 'Banned: ' + esc(banned.banReason || 'No reason given') : g.anyBanned ? 'Partly banned (' + g.bannedCount + ' of ' + g.members.length + ' browsers)' : 'Not banned'}</div></div></div>
     ${linkedBanned ? '<div class="admin-block"><span class="ab-note">An account on this device is also on a banned device. It could be the same person on a new browser.</span></div>' : ''}
     <div class="admin-block">
       <div class="ab-title">Device</div>
@@ -5785,9 +5835,9 @@ async function renderDeviceDetail(g, bannedAccounts) {
         <dt>System</dt><dd>${esc(g.os || 'Unknown')}</dd>
         <dt>Screen</dt><dd>${esc(g.screen || 'Unknown')}</dd>
         <dt>Time zone</dt><dd>${esc(g.tz || 'Unknown')}</dd>
-        ${g.suspect ? '<dt>Heads up</dt><dd>A browser on this device reports details that don\'t match each other (for example Windows and Mac at once). The name and browser may be faked.</dd>' : ''}
-        ${g.vm ? `<dt>Virtual machine</dt><dd>${esc(g.vm)}. ${g.vmAllowed ? 'You let it in, so it isn\'t banned for that.' : 'Banned automatically. Unbanning it lets this device in.'}</dd>` : ''}
-        ${!g.vm && g.softGpu ? '<dt>Heads up</dt><dd>It draws with software graphics instead of a graphics card. A virtual machine with 3D graphics turned off looks like this, but so does a real computer with graphics acceleration off, so it isn\'t banned automatically.</dd>' : ''}
+        ${g.suspect ? '<dt>Warning</dt><dd>A browser on this device reports details that don\'t match each other (for example Windows and Mac at once). The name and browser may be faked.</dd>' : ''}
+        ${g.vm ? `<dt>Virtual machine</dt><dd>${esc(g.vm)}. ${g.vmAllowed ? 'You allowed it, so it isn\'t banned for this.' : 'Banned automatically. Unbanning it lets this device in.'}</dd>` : ''}
+        ${!g.vm && g.softGpu ? '<dt>Warning</dt><dd>It uses software graphics instead of a graphics card. This can mean a virtual machine with 3D graphics off, or a real computer with graphics acceleration off, so it isn\'t banned automatically.</dd>' : ''}
         <dt>First seen</dt><dd>${esc(fmtDeviceTime(g.firstSeen))}</dd>
         <dt>Last seen</dt><dd>${esc(fmtDeviceTime(g.lastSeen))}</dd>
       </dl>
@@ -5801,8 +5851,8 @@ async function renderDeviceDetail(g, bannedAccounts) {
       <div class="dev-accts">${chips}</div>
     </div>
     <div class="admin-block">
-      <div class="ab-title">Device ban${g.allBanned ? ' — banned' : ''}</div>
-      <div class="ab-row"><span class="ab-note">${g.allBanned ? `Banned ${esc(fmtDeviceTime(banned.bannedAt))}${banned.bannedBy ? ' by ' + esc(banned.bannedBy) : ''}.` : mine ? "You can't ban the device you're using." : 'Blocks every browser listed above from Frixion, whatever account is used. The accounts themselves are not banned.'}</span>
+      <div class="ab-title">Device ban${g.allBanned ? ' (banned)' : ''}</div>
+      <div class="ab-row"><span class="ab-note">${g.allBanned ? `Banned ${esc(fmtDeviceTime(banned.bannedAt))}${banned.bannedBy ? ' by ' + esc(banned.bannedBy) : ''}.` : mine ? "You can't ban the device you're using." : 'Blocks every browser listed above from Frixion, on any account. The accounts themselves are not banned.'}</span>
         ${g.anyBanned ? '<button class="btn-secondary slim" id="device-unban-btn">Unban Device</button>' : ''}
         ${g.allBanned ? '' : `<button class="btn-danger slim" id="device-ban-btn" ${mine ? 'disabled' : ''}>${g.anyBanned ? 'Ban The Rest' : 'Ban Device'}</button>`}</div>
     </div>`;
@@ -5855,7 +5905,7 @@ function adminRemoveDeviceEntry(m) {
   if (m.banned) { toast('Unban the device before removing its entry.', 'error'); return; }
   if (m.id === myDeviceId) { toast("That's the browser you're using.", 'error'); return; }
   confirmAction({
-    title: 'Remove Entry', body: `Remove the ${m.browser || 'unknown browser'} entry (ID ending ${m.id.slice(-6)}) from the list? Nobody is banned or signed out. If that browser is still in use, it is added back the next time someone signs in.`,
+    title: 'Remove Entry', body: `Remove the ${m.browser || 'unknown browser'} entry (ID ending ${m.id.slice(-6)}) from the list? This doesn't ban or sign out anyone. If that browser is still in use, it is added back the next time someone signs in.`,
     confirmLabel: 'Remove Entry',
     onConfirm: async () => {
       try { await db.collection('devices').doc(m.id).delete(); toast('Entry removed.'); }
@@ -5883,7 +5933,7 @@ function adminCleanUpDevices() {
   });
   if (!drop.length) { toast('No duplicate entries found.'); return; }
   confirmAction({
-    title: 'Clean Up Duplicates', body: `Remove ${drop.length} duplicate ${drop.length === 1 ? 'entry' : 'entries'}? Each one is the same browser with the same accounts as another entry, which stays. Nobody is banned or signed out.`,
+    title: 'Clean Up Duplicates', body: `Remove ${drop.length} duplicate ${drop.length === 1 ? 'entry' : 'entries'}? Each one is the same browser with the same accounts as another entry, which stays. This doesn't ban or sign out anyone.`,
     confirmLabel: 'Clean Up', danger: false,
     onConfirm: async () => {
       try { await Promise.all(drop.map(m => db.collection('devices').doc(m.id).delete())); toast(`Removed ${drop.length} duplicate ${drop.length === 1 ? 'entry' : 'entries'}.`); }
@@ -5940,7 +5990,7 @@ async function boot() {
     showAuthScreen();
     // someone signed in from before real sign-in (only their username was remembered): they log in once more
     const old = getSession();
-    if (old) { $('login-username').value = old; $('login-sub').textContent = 'Frixion has a safer sign-in now. Log in once more with your password.'; }
+    if (old) { $('login-username').value = old; $('login-sub').textContent = 'Frixion\'s sign-in is more secure now. Log in again with your password.'; }
     return;
   }
   let failed = null;
@@ -6017,8 +6067,8 @@ function authErrorText(e) {
 }
 // Google's free plan gives Frixion so many database reads and writes a day; once they're used up, nothing can be saved
 // until it starts over at midnight Pacific time.
-const DAILY_LIMIT_TEXT = 'Frixion used up its database for today, so this can\'t be done right now. It starts again at midnight Pacific time (US).';
-const SECURITY_CHECK_BLOCKED = 'Frixion can\'t reach its database from this browser. Something here, usually an ad blocker or a strict privacy setting, is blocking Google\'s security check (reCAPTCHA) that Frixion needs. Allow it for this site, or try another browser.';
+const DAILY_LIMIT_TEXT = 'Frixion reached its daily database limit, so this can\'t be done right now. It resets at midnight Pacific time (US).';
+const SECURITY_CHECK_BLOCKED = 'Frixion can\'t reach its database from this browser. Something, usually an ad blocker or a strict privacy setting, is blocking Google\'s security check (reCAPTCHA). Allow it for this site, or try another browser.';
 // who is signed in when the page opens (Firebase keeps the sign-in between visits)
 function authReady() { return new Promise(r => { const off = auth.onAuthStateChanged(u => { off(); r(u); }); }); }
 
@@ -6089,7 +6139,7 @@ async function enterAs(user, errEl) {
   enterApp();
   normalizeProfile(username, data).catch(() => {});
   googleOnlyNotice(user);
-  if (dailyLimitHit) setTimeout(() => toast('Frixion used up its database for today, so you\'re seeing what this device saved. Sending, buying and saving won\'t work until it starts again at midnight Pacific time (US).', 'error'), 1200);
+  if (dailyLimitHit) setTimeout(() => toast('Frixion reached its daily database limit, so you\'re seeing what this device saved. Sending, buying and saving won\'t work until it resets at midnight Pacific time (US).', 'error'), 1200);
   return true;
 }
 // Continue with Google was removed (2026-11-16). Someone still signed in with only Google is asked to set a password
@@ -6300,7 +6350,7 @@ function renderAccountSignin() {
       renderAccountSignin();
       toast(hasPass ? 'Password changed.' : 'Password set.');
     } catch (e) {
-      msg.textContent = e.code === 'auth/requires-recent-login' ? 'For safety, log out and back in, then change your password.' : authErrorText(e);
+      msg.textContent = e.code === 'auth/requires-recent-login' ? 'For security, log out and back in, then change your password.' : authErrorText(e);
     }
   };
 }
@@ -6341,6 +6391,7 @@ $('logout-btn').onclick = async () => {
   clearPresenceListeners();   // the ones screens started while signing out (see clearPresenceListeners())
   applyAdminVisibility();
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
+  lastThreadsList = []; lastChannelsList = [];   // (or the next account to log in here would see their private threads for a moment)
   currentDMId = null; currentDMOtherUid = null; currentView = 'none';
   document.body.className = '';
   // ...but is-mobile and is-touch say what this device is, not who's signed in: without them the next account got the
@@ -6950,7 +7001,7 @@ async function joinServerDoc(doc) {
 async function joinServerById(sid) {
   try { await db.collection('servers').doc(sid).update({ members: FieldValue.arrayUnion(myUid) }); }
   catch (e) {
-    throw new Error(e.code === 'permission-denied' ? 'You are banned from this server.' : e.code === 'not-found' ? 'That server doesn\'t exist any more.' : 'Could not join that server.');
+    throw new Error(e.code === 'permission-denied' ? 'You are banned from this server.' : e.code === 'not-found' ? 'That server doesn\'t exist anymore.' : 'Could not join that server.');
   }
   db.collection('users').doc(myUid).update({ 'stats.serversCount': FieldValue.increment(1) }).catch(() => {});
   postServerJoinMessage(sid);
@@ -7348,7 +7399,7 @@ function updateAnnouncementsPanelStatus() {
   if (!el) return;
   const ann = currentSiteBroadcast && currentSiteBroadcast.announcement;
   if (!ann || !ann.message) { el.textContent = 'No active announcement.'; return; }
-  el.textContent = `Active (${ann.style || 'info'}): ${ann.title ? ann.title + ' — ' : ''}${ann.message}`;
+  el.textContent = `Active (${ann.style || 'info'}): ${ann.title ? ann.title + ': ' : ''}${ann.message}`;
 }
 function subscribeSiteBroadcast() {
   if (unsub.siteBroadcast) { unsub.siteBroadcast(); unsub.siteBroadcast = null; }
@@ -7548,7 +7599,7 @@ document.addEventListener('keydown', (e) => {
 function hideMainPageViews() {
   $('friends-view').classList.add('hidden');
   $('quests-view').classList.add('hidden');
-  $('codes-view').classList.add('hidden');
+  $('pass-view').classList.add('hidden');
   $('shop-view').classList.add('hidden');
   $('casino-view').classList.add('hidden');
   if (typeof casinoLeave === 'function') casinoLeave();   // the Casino (casino.js) stops its timers
@@ -7597,9 +7648,18 @@ document.querySelectorAll('.home-nav-item[data-home-view]').forEach(item => {
   };
 });
 
+// Codes are in Settings > Frixion App since 2026-12-21 (the Seasonal Pass has their old place)
+function openCodes() {
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('open Codes')) return;
+  if ($('settings-modal').classList.contains('hidden')) openSettings();
+  const nav = document.querySelector('#settings-nav .nav-item[data-pane="pane-app"]');
+  if (nav) nav.click();
+  setTimeout(() => { if (!isMobile()) $('redeem-code-input').focus(); }, 50);
+}
 function openHomeMainView(which) {
+  if (which === 'codes') { openCodes(); return; }
   if (which !== 'friends' && typeof window.jailGuardNav === 'function') {
-    const labels = { quests: 'play Games', codes: 'open Codes', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
+    const labels = { quests: 'play Games', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
     if (!window.jailGuardNav(labels[which] || 'open that')) return;
   }
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
@@ -7618,7 +7678,7 @@ function openHomeMainView(which) {
   setChatHeaderHash('');
   if (which === 'friends') { currentView = 'friends'; $('chat-header-title').textContent = 'Friends'; $('friends-view').classList.remove('hidden'); renderFriendsView(); }
   else if (which === 'quests') { currentView = 'quests'; $('chat-header-title').textContent = 'Games'; $('quests-view').classList.remove('hidden'); renderQuests(); }
-  else if (which === 'codes') { currentView = 'codes'; $('chat-header-title').textContent = 'Codes'; $('codes-view').classList.remove('hidden'); }
+  else if (which === 'pass') { currentView = 'pass'; $('chat-header-title').textContent = 'Seasonal Pass'; $('pass-view').classList.remove('hidden'); if (window.FxSeason) FxSeason.openPass($('pass-view')); }
   else if (which === 'shop') { currentView = 'shop'; $('chat-header-title').textContent = 'Shop'; $('shop-view').classList.remove('hidden'); openShop(); }
   else if (which === 'casino') { currentView = 'casino'; $('chat-header-title').textContent = 'Casino'; $('casino-view').classList.remove('hidden'); if (typeof openCasino === 'function') openCasino(); }
   else if (which === 'bank') { currentView = 'bank'; $('chat-header-title').textContent = 'Bank'; $('bank-view').classList.remove('hidden'); if (typeof openBank === 'function') openBank(); }
@@ -7717,10 +7777,10 @@ function previewForMessage(message, includeAuthor = false) {
   if (!text && message.attachment) text = message.attachment.type === 'image' ? 'Sent a photo' : `Sent ${message.attachment.name || 'a file'}`;
   if (!text && message.gifUrl) text = 'Sent a GIF';
   if (!text && message.sticker) text = `Sent a sticker${message.sticker.name ? `: ${message.sticker.name}` : ''}`;
-  if (!text && message.poll) text = `📊 Poll: ${message.poll.question}`;
+  if (!text && message.poll) text = `Poll: ${message.poll.question}`;
   if (!text && message.system) text = systemPlainText(message);
   if (!text && message.purgeResult) text = `Deleted ${message.purgeResult.count} messages`;
-  if (!text && message.wordle) text = '🟩 Started a game of Wordle';
+  if (!text && message.wordle) text = 'Started a game of Wordle';
   if (!text && message.forwarded) text = 'Forwarded: ' + (message.forwarded.text ? mdPlain(message.forwarded.text).slice(0, 80) : 'a message');
   if (!text) text = 'New message';
   return includeAuthor && message.username ? `${message.username}: ${text}` : text;
@@ -8160,7 +8220,7 @@ async function renderChannelDiscordPane() {
   const d = ch.discord || {}, linkIcon = `<span class="cs-dc-icon">${icon('link')}</span>`;
   if (bridgeLinked(ch)) {
     box.innerHTML = `<div class="cs-dc-card">${linkIcon}<div class="cs-dc-card-text"><b>Linked with #${esc(d.name || 'channel')}</b><span>in ${esc(d.guild || 'a Discord server')}</span></div></div>
-      <p class="ss-hint">Messages sent in #${esc(ch.name)} are posted in that Discord channel with the sender's Frixion name and profile picture, and messages sent there show up here with a DISCORD tag.</p>
+      <p class="ss-hint">Messages sent in #${esc(ch.name)} are posted in that Discord channel with the sender's Frixion name and profile picture, and messages sent there appear here with a DISCORD tag.</p>
       <div class="ss-footer-actions"><button type="button" class="ds-btn ds-btn-danger-outline" id="cs-dc-unlink">Unlink</button></div>`;
     $('cs-dc-unlink').onclick = () => confirmAction({ title: 'Unlink from Discord', body: `Stop linking #${ch.name} with #${d.name || 'channel'} on Discord? Messages already sent stay where they are.`, confirmLabel: 'Unlink',
       onConfirm: async () => { try { await channelRef(ch.id).update({ discord: FieldValue.delete() }); db.collection('discordLinks').doc(`${currentServerId}__${ch.id}`).delete().catch(() => {}); toast('Unlinked from Discord.'); logAudit(currentServerId, `unlinked #${ch.name} from Discord`); } catch (e) { toast('Could not unlink it.', 'error'); } setTimeout(renderChannelDiscordPane, 300); } });
@@ -8174,7 +8234,7 @@ async function renderChannelDiscordPane() {
   if (!csDiscordCode) { const a = new Uint8Array(6); crypto.getRandomValues(a); csDiscordCode = [...a].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join(''); }
   const code = `frixion-link-${csDiscordCode}`;
   box.innerHTML = `
-    <p class="ss-hint">Link #${esc(ch.name)} with a channel in your Discord server. Messages sent in either one show up in both, with each person's name and profile picture.</p>
+    <p class="ss-hint">Link #${esc(ch.name)} with a channel in your Discord server. Messages sent in either one appear in both, with each person's name and profile picture.</p>
     <ol class="cs-dc-steps">
       <li><b>Add the bot to your Discord server.</b> <a href="${esc(info.invite)}" target="_blank" rel="noopener">Invite ${esc(info.bot)}</a>, and make sure it can see the channel.</li>
       <li><b>Copy the Discord channel's ID.</b> In Discord, turn on Developer Mode (User Settings, Advanced), then right-click the channel and pick Copy Channel ID.
@@ -8302,7 +8362,7 @@ function populateNotifySettings() {
   $('notify-app-note').classList.toggle('hidden', !inApp || appNotifies());
   $('notify-where').textContent = ANDROID_APP ? 'In the Frixion app for Android they show as phone notifications while Frixion is in the background.'
     : inApp ? 'In the Frixion app they show as Windows notifications, or over your game while you play.'
-    : push ? (pushOn() ? 'They show up on this device even when Frixion is closed.' : 'Allow them, and they show up on this device even when Frixion is closed.')
+    : push ? (pushOn() ? 'They appear on this device even when Frixion is closed.' : 'Allow them to get notifications on this device even when Frixion is closed.')
     : appOS === 'ios' ? 'On iPhone, put Frixion on your home screen first (Settings, Frixion App), then turn notifications on there.'
     : isMobile() ? 'This browser can\'t show them. Notifications work in the Frixion apps, and from the home screen on iPhone.'
     : 'Your browser shows them while Frixion is open in a tab, even in the background.';
@@ -8310,7 +8370,7 @@ function populateNotifySettings() {
   if (canAsk) {
     const denied = Notification.permission === 'denied';
     $('notify-permission-text').textContent = denied ? 'Notifications from Frixion are blocked. Allow them in this site\'s settings (in a browser, the icon to the left of the address; on iPhone, Settings, Notifications, Frixion).'
-      : push ? 'Frixion needs your OK to send notifications to this device.' : 'Your browser needs your OK before Frixion can show notifications.';
+      : push ? 'Frixion needs your permission to send notifications to this device.' : 'Your browser needs your permission before Frixion can show notifications.';
     $('notify-allow-btn').classList.toggle('hidden', denied);
   }
 }
@@ -8333,7 +8393,7 @@ $('notify-test-btn').onclick = () => {
   hint.textContent = ANDROID_APP || (push && isMobile()) ? 'Sending one in 5 seconds. Go to your home screen to see it.'
     : DESKTOP ? 'Sending one in 5 seconds. Switch to a game or another window to see it.' : 'Sending one in 5 seconds. Switch to another tab or window to see it.';
   setTimeout(async () => {
-    const n = { title: 'Frixion', body: 'This is what a notification looks like.', icon: (myProfile && myProfile.avatarUrl) || DEFAULT_AVATAR_URL, open: null };
+    const n = { title: 'Frixion', body: 'This is a test notification.', icon: (myProfile && myProfile.avatarUrl) || DEFAULT_AVATAR_URL, open: null };
     // shown the way a push is (an iPhone home screen app can't show any other kind)
     if (push) { try { (pushReg || await navigator.serviceWorker.ready).showNotification(n.title, { body: n.body, icon: '/icons/icon-192.png' }); } catch (e) {} }
     else notifyMessage(n, true);
@@ -8726,7 +8786,7 @@ $('confirm-new-dm').onclick = async () => {
   const uname = $('new-dm-username').value.trim();
   $('new-dm-error').textContent = '';
   if (!uname) { $('new-dm-error').textContent = 'Enter a username.'; return; }
-  if (uname === myProfile.username) { $('new-dm-error').textContent = "That's you!"; return; }
+  if (uname === myProfile.username) { $('new-dm-error').textContent = "That's your own username."; return; }
   try {
     await startDMWith(uname);
     closeModal('new-dm-modal');
@@ -8945,7 +9005,7 @@ $('leave-group-toggle').onclick = () => {
   if (!g) return;
   const name = groupDMDisplayName(g);
   confirmAction({
-    title: `Leave '${name}'`, body: `Are you sure you want to leave ${name}? Someone in the group has to add you back if you change your mind.`, confirmLabel: 'Leave Group',
+    title: `Leave '${name}'`, body: `Are you sure you want to leave ${name}? To rejoin, someone in the group has to add you back.`, confirmLabel: 'Leave Group',
     onConfirm: async () => {
       try {
         const id = g.id, wasVanished = vanishedListFor(g).includes(myUid);
@@ -9085,7 +9145,7 @@ function loanWhen(t) {
 let loanAskTo = null;
 function openLoanModal(username) {
   loanAskTo = username;
-  $('loan-desc').textContent = `Ask ${displayNameOf(profileCache[username] || { username })} to lend you Orbs. They decide whether to.`;
+  $('loan-desc').textContent = `Ask ${displayNameOf(profileCache[username] || { username })} to lend you Orbs. They can accept or deny it.`;
   $('loan-amount').value = ''; $('loan-note').value = ''; $('loan-time').value = '1d';
   openModal('loan-modal');
   setTimeout(() => $('loan-amount').focus(), 50);
@@ -9183,7 +9243,7 @@ if ($('gubby-gift-send')) {
       if (typeof window.bankApplyGubbyPayload === 'function') window.bankApplyGubbyPayload(res);
       if (typeof bankRefresh === 'function') bankRefresh();
       closeModal('gubby-gift-modal');
-      toast(`Sent ${res.sent} Gubbys to ${displayNameOf(profileCache[to] || { username: to })}'s Main Card!`);
+      toast(`Sent ${res.sent} Gubbys to ${displayNameOf(profileCache[to] || { username: to })}'s Main Card.`);
       eggFindOnce('gubbygift');
     } catch (e) { toast(e.message || 'Could not send Gubbys.', 'error'); }
     finally { $('gubby-gift-send').disabled = false; }
@@ -9205,7 +9265,7 @@ function showGiftNotice() {
 }
 async function renderProfileLoans(username, isSelf, isBot) {
   const box = $('profile-loans'), num = $('profile-loans-num'), ask = $('profile-loan-btn'), withList = Array.isArray(myProfile.loanWith) ? myProfile.loanWith : [];
-  const none = `<div class="pt-empty"><b>No loans or gifts yet</b>${isSelf ? 'To borrow Orbs, open someone\'s profile and press Ask for a Loan here.' : 'Loans and gifts between you two show up here.'}</div>`;
+  const none = `<div class="pt-empty"><b>No loans or gifts yet</b>${isSelf ? 'To borrow Orbs, open someone\'s profile and press Ask for a Loan here.' : 'Loans and gifts between you two appear here.'}</div>`;
   ask.classList.toggle('hidden', isSelf || isBot);
   ask.onclick = () => { closeModal('profile-modal'); openLoanModal(username); };
   // (with no history there's nothing to ask the server for)
@@ -9230,7 +9290,7 @@ async function renderProfileLoans(username, isSelf, isBot) {
     let text, act = '', cls = '';
     if (l.status === 'asked') {
       text = lender ? `<b>${name(other)}</b> asked you for <b>${fmtOrbs(l.amount)} Orbs</b>, to pay back within ${LOAN_TIME_NAMES[l.time] || l.time}.` : `You asked <b>${name(other)}</b> for <b>${fmtOrbs(l.amount)} Orbs</b>. Waiting for an answer.`;
-      act = lender ? `<select class="loan-time-pick" data-loan-time>${Object.entries(LOAN_TIME_NAMES).map(([k, v]) => `<option value="${k}"${k === l.time ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="pa-btn primary" data-loan-yes>Lend It</button><button class="pa-btn quiet" data-loan-no>Deny</button>`
+      act = lender ? `<select class="loan-time-pick" data-loan-time>${Object.entries(LOAN_TIME_NAMES).map(([k, v]) => `<option value="${k}"${k === l.time ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="pa-btn primary" data-loan-yes>Lend</button><button class="pa-btn quiet" data-loan-no>Deny</button>`
         : `<button class="pa-btn quiet" data-loan-cancel>Cancel</button>`;
     } else if (l.status === 'active') {
       const late = l.late || Date.now() > l.dueAt;
@@ -9242,7 +9302,7 @@ async function renderProfileLoans(username, isSelf, isBot) {
       cls = 'done';
       text = l.status === 'gift' ? `${name(l.from)} gifted ${fmtOrbs(l.amount)} Orbs to ${name(l.to)}.`
         : l.status === 'paid' ? `${name(l.to)} paid back ${fmtOrbs(l.amount)} Orbs to ${name(l.from)}${l.late ? ', late' : ''}.`
-        : l.status === 'denied' ? `${name(l.from)} said no to ${fmtOrbs(l.amount)} Orbs.` : `${name(l.to)} took back a request for ${fmtOrbs(l.amount)} Orbs.`;
+        : l.status === 'denied' ? `${name(l.from)} denied a request for ${fmtOrbs(l.amount)} Orbs.` : `${name(l.to)} cancelled a request for ${fmtOrbs(l.amount)} Orbs.`;
     }
     return `<div class="loan-row ${cls}" data-loan="${esc(l.id)}"><div class="loan-text">${text}${note}</div>${act ? `<div class="loan-acts">${act}</div>` : ''}</div>`;
   });
@@ -9260,12 +9320,12 @@ async function renderProfileLoans(username, isSelf, isBot) {
   };
   box.querySelectorAll('[data-loan]').forEach(row => {
     const id = row.dataset.loan, q = s => row.querySelector(s);
-    if (q('[data-loan-yes]')) q('[data-loan-yes]').onclick = () => run({ action: 'answer', id, yes: true, time: q('[data-loan-time]').value }, () => 'Lent. They have the Orbs now.');
+    if (q('[data-loan-yes]')) q('[data-loan-yes]').onclick = () => run({ action: 'answer', id, yes: true, time: q('[data-loan-time]').value }, () => 'Orbs lent.');
     if (q('[data-loan-no]')) q('[data-loan-no]').onclick = () => run({ action: 'answer', id, yes: false }, () => 'Request denied.');
-    if (q('[data-loan-cancel]')) q('[data-loan-cancel]').onclick = () => run({ action: 'cancel', id }, () => 'Request taken back.');
+    if (q('[data-loan-cancel]')) q('[data-loan-cancel]').onclick = () => run({ action: 'cancel', id }, () => 'Request cancelled.');
     if (q('[data-loan-pay]')) q('[data-loan-pay]').onclick = () => run({ action: 'pay', id, amount: Math.floor(Number(q('[data-loan-amt]').value)) }, r => {
       if (r.done && r.credit > 0 && !r.late) eggFind('ontime');   // (an easter egg)
-      return r.done ? `Paid back in full.${r.credit > 0 ? ` Credit +${r.credit}.` : ''}` : `Paid ${fmtOrbs(r.paid)}. ${fmtOrbs(r.owed)} to go.`;
+      return r.done ? `Paid back in full.${r.credit > 0 ? ` Credit +${r.credit}.` : ''}` : `Paid ${fmtOrbs(r.paid)}. ${fmtOrbs(r.owed)} left.`;
     });
   });
 }
@@ -9361,6 +9421,7 @@ document.querySelectorAll('#profile-side .pt-tab').forEach(t => {
 function openShopAt(tabKey, item) {
   closeModal('profile-modal');
   if (gameWin && !gameWin.hidden) closeGame();   // (a profile opened from chess sits over the game window)
+  if (item && /^pass-/.test(item.from || '')) { goHomePage('pass'); return; }
   goHomePage('shop');
   if ($('shop-view').classList.contains('hidden')) return;   // (the Shop is closed to you right now)
   if (item && item.winter) { tabKey = 'holiday'; item = null; }
@@ -9478,7 +9539,7 @@ function renderProfileBadgeTab(p, isSelf, isBot) {
   const box = $('profile-badge-list');
   if (isBot) { box.innerHTML = ''; return; }
   const worn = equippedBadgesOf(p), have = isSelf ? (Array.isArray(p.ownedBadges) ? p.ownedBadges : []) : worn;
-  const shop = SHOP_CATEGORY_DEFS.badges.catalog.filter(b => have.includes(b.id)), rest = badgesFor(p, isSelf).filter(b => !b.key.startsWith('shop:'));
+  const shop = [...SHOP_CATEGORY_DEFS.badges.catalog.filter(b => have.includes(b.id)), ...have.map(id => winterItemOf('badges', id)).filter(Boolean)], rest = badgesFor(p, isSelf).filter(b => !b.key.startsWith('shop:'));
   const row = (svg, name, tier, color, text, more = '', off = false, i = -1) => `<div class="pb-row${off ? ' is-off' : ''}"${i >= 0 ? ` data-b="${i}"` : ''}><span class="pb-ico">${svg}</span><div class="pb-text"><div class="pb-name">${esc(name)}${tier ? `<span class="pb-tier" style="color:${color}">${esc(tier)}</span>` : ''}</div><div class="pb-desc">${esc(text)}</div></div>${more}</div>`;
   const total = shop.length + rest.length;
   $('profile-badge-count').textContent = `${total} Badge${total === 1 ? '' : 's'}`;
@@ -9486,7 +9547,7 @@ function renderProfileBadgeTab(p, isSelf, isBot) {
   box.innerHTML = (shop.length ? '<div class="pb-label">From the Shop</div>' + shop.map(b => row(badgeSvg(b.svg, b.color, 30), b.name, '', '', b.desc || '',
       isSelf ? `<label class="toggle-switch" title="Show it on your profile"><input type="checkbox" data-badge-on="${esc(b.id)}"${worn.includes(b.id) ? ' checked' : ''} aria-label="Show ${esc(b.name)} on your profile"><span class="toggle-slider"></span></label>` : '', isSelf && !worn.includes(b.id))).join('') : '')
     + (rest.length ? `<div class="pb-label">${shop.length ? 'Everything else' : 'Earned'}</div>` + rest.map((b, i) => row(badgeIcon(b, 30), b.title, b.tier, b.color, b.text, '', false, i)).join('') : '')
-    || '<div class="pt-empty"><b>No badges yet</b>They come from things like playing games and the Shop.</div>';
+    || '<div class="pt-empty"><b>No badges yet</b>Get badges from games, the Shop and more.</div>';
   box.querySelectorAll('[data-badge-on]').forEach(sw => { sw.onchange = () => equipShopItem('badges', sw.dataset.badgeOn, !sw.checked); });
   box.querySelectorAll('.pb-row[data-b]').forEach(r => { const b = rest[+r.dataset.b]; r.onmouseenter = r.onclick = () => readBadge(b); });
 }
@@ -9822,7 +9883,7 @@ function cloudinaryPost(endpoint, formData, onProgress, stallMs = UPLOAD_STALL_M
     const xhr = new XMLHttpRequest();
     let timer = null, sent = false;
     const arm = (ms, msg) => { clearTimeout(timer); timer = setTimeout(() => { xhr.abort(); reject(new Error(msg)); }, ms); };
-    const stallMsg = 'The upload stopped moving, so it was cancelled. Check your connection and try again (big files can take a while).';
+    const stallMsg = 'The upload stalled and was cancelled. Check your connection and try again. Big files can take a while.';
     xhr.open('POST', endpoint);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(Math.min(100, Math.round(e.loaded / e.total * 100)));
@@ -10525,7 +10586,7 @@ async function klipySearch(query) {
     const data = await res.json();
     if (data.result === false) {
       console.warn('KLIPY error response:', data);
-      grid.innerHTML = '<div class="ep-empty">GIF search failed — see the browser console for details.</div>';
+      grid.innerHTML = '<div class="ep-empty">GIF search failed. See the browser console for details.</div>';
       return;
     }
     const results = (data.data && data.data.data) || data.results || [];
@@ -10535,7 +10596,7 @@ async function klipySearch(query) {
       ? results.map((r, i) => urls[i] ? `<button type="button" class="gif-thumb" data-i="${i}"><img src="${esc(urls[i])}" alt=""></button>` : '').join('')
       : '<div class="ep-empty">No GIFs found.</div>';
     if (results.length && !urls.some(Boolean)) {
-      grid.innerHTML = '<div class="ep-empty">Found results but couldn\'t read their URLs — check the browser console, the sample result logged there shows the real field names.</div>';
+      grid.innerHTML = '<div class="ep-empty">Found results but couldn\'t read their URLs. The sample result in the browser console shows the real field names.</div>';
     }
     grid.querySelectorAll('.gif-thumb').forEach((btn) => {
       const url = urls[parseInt(btn.dataset.i, 10)];
@@ -10551,7 +10612,7 @@ async function klipySearch(query) {
     });
   } catch (e) {
     console.warn('KLIPY search error:', e);
-    grid.innerHTML = '<div class="ep-empty">GIF search failed — see the browser console for details.</div>';
+    grid.innerHTML = '<div class="ep-empty">GIF search failed. See the browser console for details.</div>';
   }
 }
 let gifSearchDebounce = null;
@@ -10650,8 +10711,8 @@ async function renderFriendsView(mode) {
     const friends = myProfile.friends || [];
     await Promise.all(friends.map(u => getProfile(u)));
     wrap.innerHTML = friends.length
-      ? `<div class="side-section-label">All Friends — ${friends.length}</div>` + friends.map(u => friendRowHTML(u, 'friend')).join('')
-      : '<div class="empty">No friends yet — add some from the Add Friend tab.</div>';
+      ? `<div class="side-section-label">All Friends: ${friends.length}</div>` + friends.map(u => friendRowHTML(u, 'friend')).join('')
+      : '<div class="empty">No friends yet. Add some from the Add Friend tab.</div>';
   }
   wireFriendRowButtons();
 }
@@ -10660,7 +10721,7 @@ $('send-friend-req-btn').onclick = async () => {
   const uname = ($('add-friend-username').value || '').trim();
   $('add-friend-error').textContent = '';
   if (!uname) { $('add-friend-error').textContent = 'Enter a username.'; return; }
-  if (uname === myUid) { $('add-friend-error').textContent = "That's you!"; eggFind('selfadd'); return; }
+  if (uname === myUid) { $('add-friend-error').textContent = "That's your own username."; eggFind('selfadd'); return; }
   try {
     const snap = await db.collection('users').doc(uname).get();
     if (!snap.exists) { $('add-friend-error').textContent = 'No user found with that username.'; return; }
@@ -10766,7 +10827,7 @@ function blockUser(username) {
   if (!canBlock(p)) { toast('You can\'t block someone ranked above you.', 'error'); return; }
   confirmAction({
     title: `Block ${displayNameOf(p)}?`,
-    body: 'They won\'t be able to message you or send you friend requests, and you\'ll stop being friends. Their messages will be hidden from you. They aren\'t told.',
+    body: 'They won\'t be able to message you or send you friend requests, and you\'ll stop being friends. Their messages will be hidden from you. They won\'t be notified.',
     confirmLabel: 'Block',
     onConfirm: async () => {
       try { await setBlocked(username, true); toast(`Blocked ${displayNameOf(p)}.`); }
@@ -10996,7 +11057,7 @@ async function openAuditLog(server) {
   await Promise.all([...new Set(log.map(e => e.by))].map(u => getProfile(u)));
   openInfoModal('Audit Log', log.length
     ? `<ul class="frx-audit-list">${log.map(e => `<li><b>${esc(displayNameOf(profileCache[e.by] || { username: e.by }))}</b> ${esc(e.action)}<time>${esc(new Date(e.at).toLocaleString([], clockOpts()))}</time></li>`).join('')}</ul>`
-    : '<div class="empty">Nothing here yet. Kicks, bans, timeouts, nickname and channel changes show up here.</div>');
+    : '<div class="empty">No entries yet. Kicks, bans, timeouts, nickname and channel changes appear here.</div>');
 }
 function openServerInsights(server) {
   if (!hasServerPerm(server, myUid, 'viewServerInsights')) { toast('You do not have permission to view insights.', 'error'); return; }
@@ -11084,14 +11145,14 @@ async function renderWebhooksPane() {
   list.querySelectorAll('.wh-row').forEach(row => {
     const id = row.dataset.wh, h = hooks.find(x => x.id === id);
     row.querySelector('[data-wh-new]').onclick = () => confirmAction({ title: 'New Link', danger: false, confirmLabel: 'Make a New Link',
-      body: `Make a new link for ${h.name}? Its old link stops working right away.`,
+      body: `Make a new link for ${h.name}? Its old link stops working immediately.`,
       onConfirm: async () => {
         const token = randomHex(32);
         try { await webhooksRef().doc(id).update({ tokenHash: await sha256HexOf(token) }); webhookShowLink(id, token); }
         catch (e) { toast(e.message || 'Could not change it.', 'error'); }
       } });
     row.querySelector('[data-wh-del]').onclick = () => confirmAction({ title: 'Delete Webhook', confirmLabel: 'Delete',
-      body: `Delete ${h.name}? Anything posting to its link stops getting through. Messages it already posted stay.`,
+      body: `Delete ${h.name}? Apps and sites using its link can't post anymore. Messages it already posted stay.`,
       onConfirm: async () => { try { await webhooksRef().doc(id).delete(); $('wh-made').classList.add('hidden'); renderWebhooksPane(); } catch (e) { toast(e.message || 'Could not delete it.', 'error'); } } });
   });
 }
@@ -11123,7 +11184,7 @@ async function renderBansList() {
   $('bans-count').textContent = `${banned.length} banned`;
   $('bans-count').classList.toggle('none', !banned.length);
   const empty = (title, text) => `<div class="bans-empty"><div class="bans-empty-icon"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.4-2.9 8.3-7 10-4.1-1.7-7-5.6-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div><b>${title}</b><span>${text}</span></div>`;
-  if (!banned.length) { list.innerHTML = empty('No bans', 'Nobody has been banned from this server yet.'); return; }
+  if (!banned.length) { list.innerHTML = empty('No bans', 'No banned members.'); return; }
   const people = [...new Set([...banned, ...banned.map(u => info[u] && info[u].by).filter(Boolean)])];
   const profiles = {};
   await Promise.all(people.map(async u => { profiles[u] = await getProfile(u).catch(() => null) || { username: u }; }));
@@ -11554,7 +11615,7 @@ function renderRoleEditView(root) {
       </section>
     </div>
     <div class="ds-unsaved hidden" id="re-unsaved-bar" role="status">
-      <span>Careful &mdash; you have unsaved changes!</span>
+      <span>You have unsaved changes.</span>
       <div class="ds-unsaved-actions">
         <button type="button" class="ds-link-btn" id="re-reset-btn">Reset</button>
         <button type="button" class="ds-btn ds-btn-green" id="re-save-btn">Save Changes</button>
@@ -11781,7 +11842,7 @@ function openManageMemberModal(uid, server) {
               <input type="checkbox" data-role-id="${esc(r.id)}" ${assignedIds.includes(r.id) ? 'checked' : ''} ${locked ? 'disabled' : ''}>
               ${roleChipHTML(r)}
             </label>`;
-          }).join('') || '<div class="empty">No roles yet — create one in Server Settings → Roles.</div>'}
+          }).join('') || '<div class="empty">No roles yet. Create one in Server Settings > Roles.</div>'}
         </div>
       </div>` : ''}
     ${canTimeout ? `
@@ -12109,7 +12170,7 @@ function refreshChannelComposerState() {
   $('chat-header-topic').classList.toggle('is-parent-link', !!thread);
   const dcPill = $('chat-header-discord'), linked = !thread && bridgeLinked(channel);
   dcPill.classList.toggle('hidden', !linked);
-  if (linked) dcPill.title = `Linked with #${channel.discord.name || 'channel'} on Discord: messages here show up there too`;
+  if (linked) dcPill.title = `Linked with #${channel.discord.name || 'channel'} on Discord: messages here also appear there`;
   renderSlowmodeIndicator();
   updateComposerSendBtn();
   bridgeWatch();
@@ -12260,14 +12321,14 @@ function openChannelPermsModal(channel) {
   if (!currentServerData) return;
   const roles = serverRoles(currentServerData).filter(r => r.id !== 'everyone').sort((a, b) => b.position - a.position);
   const restrictedTo = channel.visibleToRoles || [];
-  $('channel-perms-title').textContent = 'Permissions — #' + channel.name;
+  $('channel-perms-title').textContent = 'Permissions: #' + channel.name;
   $('channel-perms-body').innerHTML = `
     <p class="desc">Leave everything unchecked for a channel everyone can see. Check one or more roles to hide #${esc(channel.name)} from everyone except those roles (and the server owner).</p>
     <div class="role-assign-list">
       ${roles.map(r => `<label class="role-perm-row">
         <input type="checkbox" data-role-id="${esc(r.id)}" ${restrictedTo.includes(r.id) ? 'checked' : ''}>
         ${roleChipHTML(r)}
-      </label>`).join('') || '<div class="empty">No roles yet — create one in Server Settings → Roles.</div>'}
+      </label>`).join('') || '<div class="empty">No roles yet. Create one in Server Settings > Roles.</div>'}
     </div>
     <div class="modal-actions"><button class="btn-accent-inline" id="save-channel-perms-btn">Save</button></div>`;
   $('save-channel-perms-btn').onclick = async () => {
@@ -12482,7 +12543,7 @@ async function createThreadFromModal() {
     if (!priv) await db.collection('servers').doc(sid).collection('channels').doc(cid).collection('messages').doc(m.id).update({ thread: { id: ref.id, name, count: 0 } }).catch(() => {});
     closeModal('thread-modal');
     threadDraftMsg = null;
-    if (priv) toast('Private thread made. Mention people in it (or use Thread Settings) to add them.');
+    if (priv) toast('Private thread created. Mention people in it (or use Thread Settings) to add them.');
     if (currentServerId === sid) selectThread({ id: ref.id, channelId: cid, name, starterId: m.id, lastMessageAt: Date.now(), createdBy: myUid, ...extra });
   } catch (e) { $('thread-error').textContent = e.message || 'Could not create the thread.'; }
   finally { $('thread-create-btn').disabled = false; }
@@ -12556,7 +12617,7 @@ function renderEventsList() {
         <span class="ev-by">by ${esc(displayNameOf(profileCache[e.createdBy] || { username: e.createdBy || '?' }))}</span>
         ${canEditEvent(e) ? '<button type="button" class="ev-small" data-ev-edit>Edit</button><button type="button" class="ev-small danger" data-ev-del>Cancel Event</button>' : ''}
       </div></div>`;
-  }).join('') : `<div class="empty">No events coming up.${canCreateEvents() ? ' Make one!' : ''}</div>`;
+  }).join('') : `<div class="empty">No upcoming events.${canCreateEvents() ? ' Create one.' : ''}</div>`;
   list.querySelectorAll('.ev-card').forEach(card => {
     const e = serverEvents.find(x => x.id === card.dataset.ev);
     if (!e) return;
@@ -12599,7 +12660,7 @@ $('ev-save').onclick = async () => {
   const startAt = Date.parse($('ev-start').value), endAt = $('ev-end').value ? Date.parse($('ev-end').value) : null;
   if (!name) { toast('Give the event a name.'); return; }
   if (!Number.isFinite(startAt)) { toast('Pick when it starts.'); return; }
-  if (endAt !== null && !(endAt > startAt)) { toast('It has to end after it starts.'); return; }
+  if (endAt !== null && !(endAt > startAt)) { toast('The end time must be after the start time.'); return; }
   const fields = { name, description: applyMessageFilter($('ev-desc').value.trim().slice(0, 1000)), startAt, endAt, place: applyMessageFilter($('ev-place').value.replace(/\s+/g, ' ').trim().slice(0, 100)), channelId: $('ev-channel').value || null };
   const coll = db.collection('servers').doc(currentServerId).collection('events');
   $('ev-save').disabled = true;
@@ -12634,13 +12695,13 @@ function openThreadSettings() {
   $('ts-rename').classList.toggle('hidden', !(mine || mods));
   $('ts-members-wrap').classList.toggle('hidden', !priv);
   $('ts-members').innerHTML = members.map(u => `<span class="dev-chip-wrap"><span class="dev-chip">${esc(who(u))}</span>${(mods || mine) && u !== myUid
-    ? `<button type="button" class="dev-chip-x" data-ts-rm="${esc(u)}" title="Take ${esc(who(u))} out of this thread" aria-label="Take ${esc(who(u))} out">&times;</button>` : ''}</span>`).join('') || '<span class="ab-note">Nobody yet.</span>';
+    ? `<button type="button" class="dev-chip-x" data-ts-rm="${esc(u)}" title="Remove ${esc(who(u))} from this thread" aria-label="Remove ${esc(who(u))}">&times;</button>` : ''}</span>`).join('') || '<span class="ab-note">No one yet.</span>';
   $('ts-add-row').classList.toggle('hidden', !(inIt || mods || mine));
   $('ts-lock').classList.toggle('hidden', !mods);
   $('ts-lock').textContent = t.locked ? 'Unlock Thread' : 'Lock Thread';
   $('ts-leave').classList.toggle('hidden', !(priv && inIt));
   $('ts-delete').classList.toggle('hidden', !(mine || mods));
-  $('ts-members').querySelectorAll('[data-ts-rm]').forEach(b => { b.onclick = () => threadSettingsSave({ members: FieldValue.arrayRemove(b.dataset.tsRm) }, `${who(b.dataset.tsRm)} is out of the thread.`); });
+  $('ts-members').querySelectorAll('[data-ts-rm]').forEach(b => { b.onclick = () => threadSettingsSave({ members: FieldValue.arrayRemove(b.dataset.tsRm) }, `${who(b.dataset.tsRm)} was removed from the thread.`); });
   openModal('thread-settings-modal');
 }
 async function threadSettingsSave(change, said, after) {
@@ -12728,7 +12789,7 @@ function renderPinnedList(pinned) {
       ${avatarHTML(34, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask)}
       <div class="pr-body">
         <div class="pr-head"><span class="pr-author">${esc(p.username)}</span><span class="pr-time">${timeStr(m.createdAt)}</span></div>
-        <div class="pr-text">${m.poll ? `📊 ${esc(m.poll.question)}` : msgTextHTML(m)}</div>
+        <div class="pr-text">${m.poll ? `Poll: ${esc(m.poll.question)}` : msgTextHTML(m)}</div>
       </div>
       ${canPin() ? `<span class="pr-unpin" title="Unpin">${icon('trash')}</span>` : ''}
     </div>`;
@@ -12903,7 +12964,7 @@ function renderMsgErrorRetry(coll, onSnap) {
   cancelMsgLoading();
   const wrap = $('messages');
   if (!wrap) return;
-  wrap.innerHTML = `<div class="msg-load-retry"><span>Could not load messages right now.</span><button type="button" class="btn-secondary slim" id="msg-retry-btn">Retry</button></div>`;
+  wrap.innerHTML = `<div class="msg-load-retry"><span>Could not load messages.</span><button type="button" class="btn-secondary slim" id="msg-retry-btn">Retry</button></div>`;
   const btn = $('msg-retry-btn');
   if (btn) btn.onclick = () => listenToMessages(coll, onSnap);
 }
@@ -14303,7 +14364,7 @@ function buildEditBoxInto(rowWrap, m) {
   const finish = async (save) => {
     if (save) {
       const newText = applyMessageFilter(ta.value.trim());
-      if (!newText) { toast('Message can\'t be empty — delete it instead if you want it gone.'); return; }
+      if (!newText) { toast('Message can\'t be empty. Delete it instead.'); return; }
       { const tooLong = newText !== (m.text || '') && messageTooLong(newText); if (tooLong) { toast(tooLong, 'error'); return; } }
       if (newText !== (m.text || '')) {
         const here = bridgeHere();
@@ -14368,7 +14429,7 @@ async function copyMessageText(m) {
   try {
     await navigator.clipboard.writeText(m.text || '');
     toast('Copied.');
-  } catch (e) { toast('Could not copy — your browser blocked clipboard access.', 'error'); }
+  } catch (e) { toast('Could not copy. Your browser blocked clipboard access.', 'error'); }
 }
 
 // ---------- replying ----------
@@ -14380,8 +14441,8 @@ function setReplyTarget(msgId) {
   const uname = (profileCache[m.uid] && displayNameOf(profileCache[m.uid])) || m.username || 'Unknown User';
   const atts = m.attachments || (m.attachment ? [m.attachment] : []);
   const preview = m.sticker ? `Sent a sticker: ${m.sticker.name}` : m.gifUrl ? 'Sent a GIF' :
-    m.poll ? `📊 Poll: ${m.poll.question}` :
-    m.wordle ? '🟩 Wordle game' :
+    m.poll ? `Poll: ${m.poll.question}` :
+    m.wordle ? 'Wordle game' :
     atts.length > 1 ? `Sent ${atts.length} files` : atts.length ? `Sent a file: ${atts[0].name || ''}` : mdPlain((m.text || '').replace(MASKED_LINK_RE, '$1'));
   replyTarget = { id: m.id, uid: m.uid, username: uname, text: preview.slice(0, 150) };
   $('reply-bar-username').textContent = uname;
@@ -14702,9 +14763,9 @@ async function postSystemMessage(coll, fields) {
   await coll.add(Object.assign({ createdAt: FieldValue.serverTimestamp() }, fields));
 }
 const SYS_WELCOMES = [
-  '{u} just joined the server. Welcome!', '{u} hopped into the server.', 'Say hi to {u}, who just showed up.',
-  'Welcome, {u}. We hope you brought snacks.', '{u} arrived. Everyone act normal.', 'A wild {u} appeared.',
-  '{u} is here to hang out.', 'Good to see you, {u}.',
+  '{u} just joined the server. Welcome!', '{u} joined the server.', 'Say hi to {u}, who just joined.',
+  'Welcome, {u}.', '{u} has arrived.', '{u} is now a member.',
+  '{u} is here.', 'Good to see you, {u}.',
 ];
 function sysNameHTML(uid) { return `<b class="sys-name">${esc(displayNameOf(profileCache[uid] || { username: uid }))}</b>`; }
 function systemTextHTML(m) {
@@ -14777,7 +14838,7 @@ async function runVanishCommand(want) {
     refreshMembersAfterVanish();
     postEphemeral(goVanish
       ? `You are now vanished in **${name}**. Everyone else sees you as having left and you are gone from the member list, but you can still read and type here. Other owners and co-owners can still see you. Send **/vanish** or **/unvanish** to come back.`
-      : `Welcome back. You are visible again in **${name}**.`);
+      : `You are visible again in **${name}**.`);
   } catch (e) { toast(e.message || `Could not /${cmd}.`, 'error'); }
 }
 function refreshMembersAfterVanish() {
@@ -14907,7 +14968,7 @@ function sapphireReady(action) {
   const mode = sapphireModeFor(action);
   if (mode) return mode;
   if (currentView === 'channel' && currentServerData && !serverHasApp(currentServerData, 'sapphire')) {
-    toast(canAddServerApps(currentServerData) ? 'Add the Sapphire app to this server first (server menu → Add App).' : 'This server has not added the Sapphire app.', 'error');
+    toast(canAddServerApps(currentServerData) ? 'Add the Sapphire app to this server first (server menu > Add App).' : 'This server has not added the Sapphire app.', 'error');
   } else if (currentView !== 'channel' && action !== 'purge') { /* DMs: do nothing, no message */ }
   else toast(`You do not have permission to use /${action} here.`, 'error');
   return null;
@@ -15051,7 +15112,7 @@ async function sendMessage() {
   if (!rawFlag && /^\/tts\s+\S/i.test(raw)) {
     raw = raw.replace(/^\/tts\s+/i, '');
     if (canHere('sendTTS')) ttsFlag = true;
-    else toast('You cannot send text-to-speech here — sent as a normal message.');
+    else toast('You cannot send text-to-speech here. Sent as a normal message.');
   }
   let pingAnywayFlag = false;
   if (!rawFlag && /^\/ping(?:\s+([\s\S]*))?$/i.test(raw)) {
@@ -15285,7 +15346,7 @@ async function startVoiceRecording() {
     const ms = voiceRec ? Date.now() - voiceRec.started : 0;
     $('voice-rec-time').textContent = voiceClock(ms / 1000);
     if (ms >= VOICE_MAX_MS) stopVoiceRecording(true);
-    else if (ms >= VOICE_MAX_MS - 15000) $('voice-rec-note').textContent = 'Sends by itself at 3:00';
+    else if (ms >= VOICE_MAX_MS - 15000) $('voice-rec-note').textContent = 'Sends automatically at 3:00';
   }, 250);
 }
 function stopVoiceRecording(send) {
@@ -15411,7 +15472,7 @@ function myMessageLimit() {
 function messageTooLong(text) {
   const limit = myMessageLimit();
   if (text.length > limit) return `Your message is ${(text.length - limit).toLocaleString()} characters over the limit.`;
-  if (text.length > MESSAGE_SIZE_CAP) return 'That message is too big to send in one go. Split it into a few messages.';
+  if (text.length > MESSAGE_SIZE_CAP) return 'That message is too big to send at once. Split it into smaller messages.';
   return null;
 }
 function updateComposerCharCount() {
@@ -15641,7 +15702,7 @@ function currentContextUsernames() {
 // user-installed apps. Right now there is one: Wordle.
 // ============================================================
 const FRIXION_APPS = [
-  { id: 'wordle', name: 'Wordle', command: 'wordle', desc: 'Guess the secret five-letter word in six tries. Anyone in the chat can play along.', avatar: WORDLE_AVATAR_URL },
+  { id: 'wordle', name: 'Wordle', command: 'wordle', desc: 'Guess the secret five-letter word in six tries. Anyone in the chat can play.', avatar: WORDLE_AVATAR_URL },
   // Sapphire adds moderation commands. Server owners can add it to their own server, where the
   // commands only affect that server's members. Frixion staff (owner, co-owners, admins) can use
   // Sapphire everywhere without adding it, and their commands act on the whole of Frixion.
@@ -15717,7 +15778,7 @@ function openAddAppModal(server) {
           const list = new Set(base.apps || []); has ? list.delete(id) : list.add(id);
           base.apps = [...list];
           logAudit(server.id, `${has ? 'removed' : 'added'} the ${app.name} app`);
-          toast(has ? `${app.name} removed from ${server.name}.` : `${app.name} added to ${server.name}. Try /${app.command}!`);
+          toast(has ? `${app.name} removed from ${server.name}.` : `${app.name} added to ${server.name}. Use /${app.command}.`);
           paint();
         } catch (e) { toast(e.message || 'Could not update apps.', 'error'); }
       };
@@ -15820,7 +15881,7 @@ function wordleCardHTML(m) {
   const label = !mine ? 'Play' : myStatus === 'playing' ? 'Continue' : 'View my game';
   return `<div class="wordle-card">
     <div class="wc-head"><img class="wc-logo" src="${esc(WORDLE_AVATAR_URL)}" alt=""><b>Wordle</b></div>
-    <div class="wc-sub"><b>${esc(starter)}</b> started a game of Wordle. Anyone here can play!</div>
+    <div class="wc-sub"><b>${esc(starter)}</b> started a game of Wordle. Anyone here can play.</div>
     ${rows ? `<div class="wc-players">${rows}</div>` : ''}
     <button type="button" class="wc-play">${label}</button>
   </div>`;
@@ -15947,26 +16008,26 @@ const SLASH_COMMANDS = [
     { name: 'reason', desc: 'Why they are being kicked', required: false },
   ] },
   { name: 'wordle', desc: 'Start a game of Wordle', appCmd: true, app: 'wordle', options: [] },
-  { name: 'venpurge', desc: 'vencord purge — Purge all locally logged deleted messages', plugin: 'venion', group: 'venion', options: [] },
+  { name: 'venpurge', desc: 'Delete all locally logged deleted messages', plugin: 'venion', group: 'venion', options: [] },
   { name: 'terminal', desc: 'Open a live interactive terminal in this chat', plugin: 'terminal', group: 'terminal', options: [] },
-  { name: 'clanker', desc: 'Clanker + — summarize, write a reply, or run HELLDIVE (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
+  { name: 'clanker', desc: 'Clanker +: summarize, write a reply, or run HELLDIVE (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
     { name: 'action', desc: 'summarize, write, or helldive', required: true, choices: ['summarize', 'write', 'helldive'] },
-    { name: 'prompt', desc: 'What to write (optional — leave empty to use chat context), or command for helldive', required: false },
+    { name: 'prompt', desc: 'What to write (optional, leave empty to use chat context), or command for helldive', required: false },
   ] },
-  { name: 'helldive', desc: 'Clanker + HELLDIVE — command Sapphire to act in Frixion (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
+  { name: 'helldive', desc: 'Clanker + HELLDIVE: command Sapphire to act in Frixion (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
     { name: 'command', desc: 'What you want Sapphire to do or answer', required: true },
   ] },
   { name: 'tts', desc: 'Send a text-to-speech message', needs: 'sendTTS', options: [
-    { name: 'message', desc: 'What should be read out loud', required: true },
+    { name: 'message', desc: 'What to read out loud', required: true },
   ] },
   { name: 'spoiler', desc: 'Send a message hidden behind a spoiler until someone clicks it', options: [
     { name: 'message', desc: 'What to hide', required: true },
   ] },
   // /raw (v4.60): the text exactly as typed, so *stars* and the like stay as they are instead of formatting it
   { name: 'raw', desc: 'Send your text exactly as typed, with no formatting (*Hi* stays *Hi*)', options: [
-    { name: 'message', desc: 'What to send as it is', required: true },
+    { name: 'message', desc: 'The text to send', required: true },
   ] },
-  { name: 'ping', desc: 'Ping anyway — notifies even through Do Not Disturb (5 min cooldown)', options: [
+  { name: 'ping', desc: 'Ping anyway: notifies even through Do Not Disturb (5 min cooldown)', options: [
     { name: 'message', desc: 'What to send', required: true },
   ] },
   // Staff commands, run by Sapphire. They are listed only for the people who can use them. In sfmode the
@@ -16237,7 +16298,7 @@ function finishCommandMode() {
     const label = vals[0].replace(/[\[\]]/g, '');
     let url = vals[1];
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-    if (/\s/.test(url) || !/^https?:\/\/[^\s.\/]+\.[^\s]{2,}/i.test(url) || /[()<>"']/.test(url)) { switchCommandOption(1); toast('That link doesn\'t look right. Try something like https://example.com', 'error'); return null; }
+    if (/\s/.test(url) || !/^https?:\/\/[^\s.\/]+\.[^\s]{2,}/i.test(url) || /[()<>"']/.test(url)) { switchCommandOption(1); toast('That link isn\'t valid. Use a link like https://example.com', 'error'); return null; }
     if (label.length > 120) { switchCommandOption(0); toast('Keep the message under 120 characters.', 'error'); return null; }
     if (url.length > 500) { switchCommandOption(1); toast('That link is too long.', 'error'); return null; }
     text = `[${label}](${url})`;
@@ -16824,14 +16885,14 @@ async function ckTapCopy() {
   const text = start !== end ? el.value.slice(start, end) : el.value;
   if (!text) return;
   try { await navigator.clipboard.writeText(text); toast('Copied.'); }
-  catch (e) { toast('Could not copy — clipboard access was blocked.', 'error'); }
+  catch (e) { toast('Could not copy. Clipboard access was blocked.', 'error'); }
 }
 async function ckTapPaste() {
   if (!ckField) return;
   try {
     const text = await navigator.clipboard.readText();
     if (text) insertAtCursor(ckField.el, text);
-  } catch (e) { toast('Could not paste — allow clipboard access and try again.', 'error'); }
+  } catch (e) { toast('Could not paste. Allow clipboard access and try again.', 'error'); }
 }
 function ckClearSelectionHighlight() { if (ckField) ckField.el.classList.remove('ck-all-selected'); }
 
@@ -16862,7 +16923,7 @@ function ckTapQuickText(btn) {
   pop.id = 'ck-quicktext-popover';
   pop.innerHTML = items.length
     ? items.map((t, i) => `<button type="button" class="ck-qt-item" data-i="${i}">${esc(t)}</button>`).join('')
-    : `<div class="ck-qt-empty">No quick text yet — add some in Settings → Keyboard.</div>`;
+    : `<div class="ck-qt-empty">No quick text yet. Add some in Settings > Keyboard.</div>`;
   document.body.appendChild(pop);
   const kbRect = $('custom-keyboard').getBoundingClientRect();
   pop.style.left = '8px';
@@ -17253,8 +17314,8 @@ const APP_TIPS = {
   linux: 'Make the file runnable (right-click, Properties, Allow executing as program), then open it.',
   android: 'Open the file once it has downloaded. If your phone asks, allow installing apps from your browser, then tap Install.',
 };
-const ANDROID_PERKS = '<li>Notifications show up as phone notifications</li><li>Frixion links and invites open in the app</li><li>Full screen, with its own icon</li>';
-const IOS_PERKS = '<li>Opens full screen from its own icon, like an app</li><li>No App Store needed, and it is always up to date</li>';
+const ANDROID_PERKS = '<li>Notifications appear as phone notifications</li><li>Frixion links and invites open in the app</li><li>Full screen, with its own icon</li>';
+const IOS_PERKS = '<li>Opens full screen from its own icon, like an app</li><li>No App Store needed, and always up to date</li>';
 const IOS_STEPS = '<ol class="app-perks"><li>Tap <b>Share</b> (the square with an arrow pointing up). In Safari it is at the bottom; in Chrome, next to the address bar.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open Frixion from its new icon and sign in once.</li></ol>';
 const newerVersion = (a, b) => { const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 let appReleaseP = null;
@@ -17302,7 +17363,7 @@ async function renderAppDownloads(box) {
   if (appOS === 'ios') { box.innerHTML = IOS_STEPS; return; }   // nothing to download: the home screen instead
   box.innerHTML = `<a class="app-dl-main" href="${APP_RELEASES_PAGE}" target="_blank" rel="noopener">Download the app</a>`;
   const rel = await getAppRelease();
-  if (appOS === 'android' && !(rel && rel.android)) { box.innerHTML = '<div class="app-dl-tip">The Android app isn\'t out yet. Check back soon.</div>'; return; }
+  if (appOS === 'android' && !(rel && rel.android)) { box.innerHTML = '<div class="app-dl-tip">The Android app isn\'t out yet.</div>'; return; }
   const links = appDownloadLinks(rel);
   const mine = links.filter(l => labelOS(l.label) === appOS);
   const others = links.filter(l => labelOS(l.label) !== appOS);
@@ -17342,12 +17403,12 @@ function maybeShowAppPrompt() {
   }, 2500);
 }
 $('app-prompt-later').onclick = () => closeModal('app-prompt-modal');
-$('app-prompt-never').onclick = () => { closeModal('app-prompt-modal'); setAppPromptOff(true); toast("Okay. You can still get the app in Settings, under Frixion App."); };
+$('app-prompt-never').onclick = () => { closeModal('app-prompt-modal'); setAppPromptOff(true); toast("You can still get the app in Settings, under Frixion App."); };
 function populateAppPane() {
   const box = $('app-pane-body');
   if (!box) return;
   if (DESKTOP) {
-    box.innerHTML = `<p class="desc">You are using the Frixion app${DESKTOP.version ? ` (version ${esc(DESKTOP.version)})` : ''}. It updates itself, so there is nothing to do.</p>
+    box.innerHTML = `<p class="desc">You are using the Frixion app${DESKTOP.version ? ` (version ${esc(DESKTOP.version)})` : ''}. It updates automatically.</p>
       <div class="rpc-auto-list"><div class="rpc-form-title">What the app does</div><ul>
         <li>Shows your game and Spotify song to friends (Settings, then Activity Status)</li><li>Stays in the system tray when you close the window</li><li>Can start with your computer (right-click the tray icon)</li></ul></div>`;
     return;
@@ -17355,7 +17416,7 @@ function populateAppPane() {
   if (ANDROID_APP) {
     let v = '';
     try { v = String(ANDROID_APP.version() || ''); } catch (e) {}
-    box.innerHTML = `<p class="desc">You are using the Frixion app for Android${v ? ` (version ${esc(v)})` : ''}. Frixion itself always stays up to date; the app only needs a new version now and then, and this is where it shows up.</p><div id="app-pane-dl" class="app-dl"></div>`;
+    box.innerHTML = `<p class="desc">You are using the Frixion app for Android${v ? ` (version ${esc(v)})` : ''}. Frixion updates automatically. New versions of the app appear here.</p><div id="app-pane-dl" class="app-dl"></div>`;
     getAppRelease().then(rel => {
       const dl = $('app-pane-dl');
       if (dl && rel && rel.android && newerVersion(rel.version, v)) dl.innerHTML = `<a class="app-dl-main" href="${esc(rel.android)}">Get version ${esc(rel.version)}</a><div class="app-dl-tip">${APP_TIPS.android}</div>`;
@@ -17363,12 +17424,12 @@ function populateAppPane() {
     return;
   }
   if (HOME_SCREEN_APP) {
-    box.innerHTML = '<p class="desc">You are using Frixion from your home screen. It always stays up to date, so there is nothing to do.</p>';
+    box.innerHTML = '<p class="desc">You are using Frixion from your home screen. It updates automatically.</p>';
     return;
   }
   const android = appOS === 'android', ios = appOS === 'ios';
   box.innerHTML = `<p class="desc">${android ? 'Get Frixion as an app on your phone.' : ios ? 'Put Frixion on your home screen, and it opens like an app.' : appOS ? 'Get Frixion as an app on your computer.' : 'The Frixion app is for Android phones, iPhones and Windows, Mac and Linux computers. Open Frixion on one of those to get it.'}</p>
-    <ul class="app-perks">${android ? ANDROID_PERKS : ios ? IOS_PERKS : '<li>Your friends see the game you are playing and your Spotify song</li><li>Stays in your tray so you do not miss messages</li><li>Can start with your computer</li><li>Updates itself</li>'}</ul>
+    <ul class="app-perks">${android ? ANDROID_PERKS : ios ? IOS_PERKS : '<li>Your friends see the game you are playing and your Spotify song</li><li>Stays in your tray so you do not miss messages</li><li>Can start with your computer</li><li>Updates automatically</li>'}</ul>
     <div id="app-pane-dl" class="app-dl"></div>
     ${appOS ? `<div class="setting-row"><div class="setting-row-text"><div class="setting-row-title">Remind me to get the app</div><div class="setting-row-desc">Shows a reminder when you open Frixion in a browser.</div></div>
       <label class="toggle-switch"><input type="checkbox" id="app-remind-toggle"${appPromptOff() ? '' : ' checked'}><span class="toggle-slider"></span></label></div>` : ''}`;
@@ -17402,10 +17463,10 @@ async function renderMobileNotif() {
   if (mobileTab !== 'notif') return;
   const body = box.querySelector('.mpage-body');
   if (!incoming.length) {
-    body.innerHTML = `<div class="mpage-empty"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9.500"/><path d="M7.500 12.500l2.700 2.700 6-6.400"/></svg><b>You're all caught up.</b><span>Friend requests and other news show up here.</span></div>`;
+    body.innerHTML = `<div class="mpage-empty"><svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9.500"/><path d="M7.500 12.500l2.700 2.700 6-6.400"/></svg><b>You're all caught up.</b><span>Friend requests and other news appear here.</span></div>`;
     return;
   }
-  body.innerHTML = `<div class="mpage-label">Friend requests — ${incoming.length}</div>` + incoming.map(u => {
+  body.innerHTML = `<div class="mpage-label">Friend requests: ${incoming.length}</div>` + incoming.map(u => {
     const p = profileCache[u] || { username: u };
     return `<div class="mnotif-row"><span data-openprofile="${esc(u)}">${avatarHTML(44, p.avatarColor, initials(p.username || u), null, p.avatarUrl, p.equippedDecoration, u, p.equippedMask)}</span>
       <div class="mnotif-text"><div class="mnotif-name">${esc(displayNameOf(p) || u)}</div><div class="mnotif-sub">Sent you a friend request</div></div>
@@ -17430,6 +17491,7 @@ const YOU_ICONS = {
   logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H9"/></svg>',
   friends: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.600"/><path d="M2.500 20c0-3.700 2.900-6.300 6.500-6.300s6.500 2.600 6.500 6.300H2.500Z"/><circle cx="17.200" cy="9" r="2.700"/><path d="M16.800 13.800c2.800.2 4.700 2.600 4.700 6.200h-4.300c0-2.400-.8-4.500-2.200-5.800.5-.3 1.200-.4 1.800-.4Z"/></svg>',
   shop: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.500 7V6a3.500 3.500 0 0 1 7 0v1H19a1 1 0 0 1 1 1l-1 12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1L4 8a1 1 0 0 1 1-1h3.500Zm2 0h3V6a1.500 1.500 0 0 0-3 0v1Z"/></svg>',
+  pass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V6.500A1.500 1.500 0 0 1 4.500 5h15A1.500 1.500 0 0 1 21 6.500V9a3 3 0 0 0 0 6v2.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500V15a3 3 0 0 0 0-6z"/><path d="M12 9l1 2 2.200.3-1.600 1.500.4 2.200-2-1-2 1 .4-2.200-1.600-1.500 2.200-.3z"/></svg>',
   codes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.500 5.500l-3 13"/></svg>',
   privacy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z"/></svg>',
   casino: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Zm1.500 4a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM8.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Z"/></svg>',
@@ -17451,7 +17513,7 @@ function renderMobileYou() {
   if (realOwner()) staff.push(row('pane-eggguide', 'Easter Eggs', 'egg'));
   if (!$('open-owner-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="owner"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">${ownerPanelName()}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
   else if (!$('open-admin-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="admin"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">Admin Panel</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
-  // Friends, the Shop, Quests and Codes sit here on a phone, the way Discord keeps its extras out of the Messages screen.
+  // Friends, the Shop, Games and the Seasonal Pass sit here on a phone, the way Discord keeps its extras out of the Messages screen.
   const reqs = (p.incomingRequests || []).length;
   const page = (view, label, icon, badge) => `<button type="button" class="myou-row" data-yview="${view}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span>${badge ? `<span class="myou-badge">${badge > 9 ? '9+' : badge}</span>` : ''}<svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
   box.innerHTML = `<div class="mpage-title">${MPAGE_BACK}<span>You</span></div><div class="mpage-body">
@@ -17461,7 +17523,7 @@ function renderMobileYou() {
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('codes', 'Codes', 'codes')}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
@@ -17566,19 +17628,19 @@ const FRIXION_PLUGINS = [
     id: 'venion',
     name: 'Venion',
     version: '1.0',
-    desc: 'Keeps deleted messages and deleted images visible locally in your browser (never uses database storage). Adds /venpurge to clear logged messages.',
+    desc: 'Keeps deleted messages and images visible in your browser only (never uses database storage). Adds /venpurge to clear logged messages.',
   },
   {
     id: 'terminal',
     name: 'Terminal',
     version: '1.0',
-    desc: 'Allows using /terminal anywhere in chat to open a live interactive terminal everyone can see in their own theme.',
+    desc: 'Adds /terminal, which opens a live interactive terminal in any chat. Everyone sees it in their own theme.',
   },
   {
     id: 'nightlight',
     name: 'Night Light',
     version: '1.0',
-    desc: 'Blocks blue light with a warm amber screen filter to help you sleep.',
+    desc: 'Warm amber screen filter that blocks blue light.',
   },
   {
     id: 'clankerplus',
@@ -17724,16 +17786,16 @@ function renderClankerSettingsPane() {
     </div>
     <div class="clanker-card">
       <div class="clanker-card-title">HELLDIVE Window</div>
-      <div class="clanker-card-desc">Open a draggable, resizable floating window to talk to Sapphire and let it execute Frixion actions for you. Uses <b>8x</b> SapphireAI credits.</div>
+      <div class="clanker-card-desc">A draggable, resizable window where you can talk to Sapphire and have it run Frixion actions for you. Uses <b>8x</b> SapphireAI credits.</div>
       <button type="button" class="btn-primary slim" id="clanker-open-helldive-btn">Open HELLDIVE</button>
     </div>
     <div class="clanker-card">
       <div class="clanker-card-title">Slash Commands</div>
       <div class="clanker-cmd-list">
-        <div><code>/clanker summarize</code> — Summarize recent messages in the open chat (1x credits)</div>
-        <div><code>/clanker write [hint]</code> — Draft your next message in the composer box (1x credits)</div>
-        <div><code>/clanker helldive &lt;command&gt;</code> — Run a command in the HELLDIVE window (8x credits)</div>
-        <div><code>/helldive &lt;command&gt;</code> — Shortcut for HELLDIVE (8x credits)</div>
+        <div><code>/clanker summarize</code>: Summarize recent messages in the open chat (1x credits)</div>
+        <div><code>/clanker write [hint]</code>: Draft your next message in the composer box (1x credits)</div>
+        <div><code>/clanker helldive &lt;command&gt;</code>: Run a command in the HELLDIVE window (8x credits)</div>
+        <div><code>/helldive &lt;command&gt;</code>: Shortcut for HELLDIVE (8x credits)</div>
       </div>
     </div>`;
   const clBtn = $('clanker-model-btn'), clMenu = $('clanker-model-menu');
@@ -17782,7 +17844,7 @@ async function executeHelldiveActions(actions) {
       } else if (t === 'open_view') {
         const v = String(a.view || '').toLowerCase();
         // (the home pages open through goHomePage; the old openShopView/openGamesView/... never existed, 2026-12-20)
-        const homeView = { shop: 'shop', friends: 'friends', games: 'quests', bank: 'bank', codes: 'codes' }[v];
+        const homeView = { shop: 'shop', friends: 'friends', games: 'quests', bank: 'bank', codes: 'codes', pass: 'pass', seasonalpass: 'pass', seasonal_pass: 'pass' }[v];
         if (homeView) { goHomePage(homeView); done.push('opened ' + v.charAt(0).toUpperCase() + v.slice(1)); }
         else if (v === 'casino') { if (typeof window.openCasino === 'function') window.openCasino(); done.push('opened Casino'); }
         else if (v === 'sapphireai') { if (typeof window.openSapphireAI === 'function') window.openSapphireAI(); done.push('opened SapphireAI'); }
@@ -18544,7 +18606,7 @@ async function renderApplicationsPane() {
     ghAppsOAuthWired = true;
     window.addEventListener('message', ev => {
       if (ev && ev.data && ev.data.type === 'frixion-github-linked' && ev.data.ok) {
-        toast('GitHub account linked!');
+        toast('GitHub account linked.');
         renderApplicationsPane();
         if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
       }
@@ -18579,7 +18641,7 @@ function drawApplicationsPane() {
     <div class="apps-gh-profile" id="apps-puter-pending-box">
       <div style="min-width:0;flex:1">
         <div class="apps-gh-name">Finish signing in to Puter in your browser…</div>
-        <div class="apps-gh-login">Complete Puter sign-in in the browser tab that opened, and Frixion will connect automatically.</div>
+        <div class="apps-gh-login">Complete Puter sign-in in the browser tab that opened. Frixion will connect automatically.</div>
       </div>
       <button type="button" class="btn-primary slim" id="apps-puter-reopen-btn">Open Browser</button>
       <button type="button" class="btn-secondary slim" id="apps-puter-cancel-btn">Cancel</button>
@@ -18589,7 +18651,7 @@ function drawApplicationsPane() {
     <div class="apps-head">
       <div class="apps-brand">
         <div class="apps-brand-ico">${puterSvg}</div>
-        <div><div class="apps-title">Puter</div><div class="apps-sub">Sign in with your free Puter account to power all SapphireAI models.</div></div>
+        <div><div class="apps-title">Puter</div><div class="apps-sub">Sign in with your free Puter account to use all SapphireAI models.</div></div>
       </div>
       <span class="apps-badge${pState.connected ? ' is-on' : ''}">${pState.connected ? 'Connected' : 'Not Connected'}</span>
     </div>
@@ -18714,7 +18776,7 @@ function drawApplicationsPane() {
       $('apps-puter-signin-btn').disabled = true;
       try {
         await window.frixionConnectPuter({ forceSignIn: true });
-        toast(puterAppsState && puterAppsState.username ? `Connected Puter as @${puterAppsState.username}!` : 'Puter connected!');
+        toast(puterAppsState && puterAppsState.username ? `Connected Puter as @${puterAppsState.username}.` : 'Puter connected.');
         drawApplicationsPane();
       } catch (err) {
         if (!(err && err.cancelled)) {
@@ -18733,7 +18795,7 @@ function drawApplicationsPane() {
       try {
         puterAppsState = await orbsCall('ai', { action: 'puter_connect', puterToken: tok });
         if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(puterAppsState);
-        toast(`Connected Puter as @${puterAppsState.username || 'puter'}!`);
+        toast(`Connected Puter as @${puterAppsState.username || 'puter'}.`);
         drawApplicationsPane();
       } catch (err) {
         toast((err && err.message) || 'Could not verify Puter token.', 'error');
@@ -18781,7 +18843,7 @@ function drawApplicationsPane() {
         ghAppsState = await orbsCall('github', { action: 'connect_pat', pat });
         ghAppsScopeDraft = ghAppsState.scopeMode || 'all';
         ghAppsSelectedDraft = new Set(ghAppsState.selectedRepos || []);
-        toast(`Connected to @${ghAppsState.login}!`);
+        toast(`Connected to @${ghAppsState.login}.`);
         drawApplicationsPane();
         if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
       } catch (err) {
@@ -18836,7 +18898,7 @@ function drawApplicationsPane() {
   $('apps-gh-save-btn').onclick = async () => {
     try {
       ghAppsState = await orbsCall('github', { action: 'save_repos', scopeMode: ghAppsScopeDraft, selectedRepos: [...ghAppsSelectedDraft] });
-      toast('Repository permissions saved!');
+      toast('Repository permissions saved.');
       drawApplicationsPane();
       if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
     } catch (err) { toast(err.message || 'Could not save permissions.', 'error'); }
@@ -18902,6 +18964,7 @@ function populateSettings() {
 function premiumUntilText(ms, opts) { return Number.isFinite(ms) && ms < 8.64e15 ? new Date(ms).toLocaleDateString(undefined, opts) : ''; }
 let subCache = { gubbyText: '0', mainLast4: '', plans: null };
 
+const PASS_XP_MULT = { ultra: 1.5, max: 2 };   // (functions/_lib/frixion-season.js decides; this is only what the plans say)
 function subPerksFor(p) {
   return [
     `${fmtOrbs(p.earnCap)} Orbs/day in Games`,
@@ -18909,6 +18972,7 @@ function subPerksFor(p) {
     `${fmtOrbs(p.aiDailyTokens)} AI tokens/day (${p.aiMaxChats} chats)`,
     `${p.maxMusicSpeed}x max Music speed`,
     p.premiumModels ? 'Sapphire Null/Core/Spark + Gradient Name + RNG Perks' : 'Custom Badge & Standard Sapphire models',
+    ...(p.rank >= 3 ? [`Seasonal Pass+${PASS_XP_MULT[p.id] ? ` and ${PASS_XP_MULT[p.id]}x Seasonal Pass XP` : ''}`] : []),
   ];
 }
 
@@ -18954,7 +19018,7 @@ function renderSubscriptionsView(host) {
         <div class="sub-bal-val">${esc(gText)} Gubbys</div>
       </div>
       <div class="sub-bal-actions">
-        <button type="button" class="btn-secondary slim" id="sub-open-bank-mine">Mine Gubbys →</button>
+        <button type="button" class="btn-secondary slim" id="sub-open-bank-mine">Mine Gubbys</button>
       </div>
     </div>
     ${active ? `<div class="sub-active-card">
@@ -19013,8 +19077,8 @@ function renderSubscriptionsView(host) {
       const r = await orbsCall('bank', { action: 'sub_auto_renew', enabled: nextEnabled });
       myProfile.subAutoRenew = !!r.subAutoRenew;
       toast(r.subAutoRenew
-        ? 'Auto-renew turned ON. Your subscription will renew automatically.'
-        : 'Auto-renew turned OFF. Your current time remains active until expiration.');
+        ? 'Auto-renew is on. Your subscription will renew automatically.'
+        : 'Auto-renew is off. Your subscription stays active until it expires.');
       renderSubscriptionsView(host);
     } catch (err) {
       toast(err.message || 'Could not update auto-renew.', 'error');
@@ -19038,9 +19102,9 @@ function renderSubscriptionsView(host) {
       updateEarnLeft();
       renderSubscriptionsView(host);
       if (r.converted) {
-        toast(`Converted to ${r.planName}! ${fmtSubRemaining(r.convertedMs)} remaining (0 Gubbys).`);
+        toast(`Converted to ${r.planName}. ${fmtSubRemaining(r.convertedMs)} remaining (0 Gubbys).`);
       } else {
-        toast(`Subscribed to ${r.planName || FRIXION_SUB_PLANS[planId].name}! Auto-renews monthly.`);
+        toast(`Subscribed to ${r.planName || FRIXION_SUB_PLANS[planId].name}. Auto-renews monthly.`);
       }
     } catch (err) {
       toast(err.message || 'Could not switch subscription.', 'error');
@@ -19094,7 +19158,7 @@ window.subSyncOnLogin = async function subSyncOnLogin(silent = false) {
     }
     subCache.gubbyText = r.mainCardGubby || '0';
     subCache.mainLast4 = r.mainCardLast4 || '';
-    if (!silent && r.autoRenewed) toast(`Subscription auto-renewed!`);
+    if (!silent && r.autoRenewed) toast(`Subscription auto-renewed.`);
     if (typeof renderSelfPanel === 'function') renderSelfPanel();
     updateEarnLeft();
     return r;
@@ -19197,11 +19261,11 @@ async function giftPremiumTo(recipientUsername) {
     const dsnap = await ref.get();
     if (!dsnap.exists) await ref.set({ participants: [myUid, recipientUsername], autoDelete: true, createdAt: FieldValue.serverTimestamp() });
     await ref.collection('messages').add({
-      text: `Gifted Frixion Premium! Redeem this code in Settings > Codes for ${days} days: ${code}`,
+      text: `Gifted Frixion Premium. Redeem this code in Settings > Frixion App for ${days} days: ${code}`,
       uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
     });
     await ref.update({ updatedAt: FieldValue.serverTimestamp() });
-    toast(`Gifted Premium to ${recipientUsername}!`);
+    toast(`Gifted Premium to ${recipientUsername}.`);
     closeModal('gift-modal');
   } catch (e) { toast('Something went wrong.', 'error'); }
     },
@@ -19224,7 +19288,7 @@ async function redeemCode() {
     // some codes are easter eggs (v4.62): those go to the egg check instead
     if (await eggCodeCheck(code)) { $('redeem-code-input').value = ''; return; }
     const result = await orbsCall('code', { code });
-    toast(result.type === 'orbs' ? `+${result.value} Orbs redeemed!` : `Frixion Premium extended by ${result.value} days!`);
+    toast(result.type === 'orbs' ? `+${result.value} Orbs redeemed.` : `Frixion Premium extended by ${result.value} days.`);
     $('redeem-code-input').value = '';
     renderCodesView();
   } catch (e) { $('redeem-code-error').textContent = e.message || 'Something went wrong.'; }
@@ -19920,7 +19984,7 @@ function renderAppIconPane() {
   ];
 
   host.innerHTML = `
-    <p class="desc">Pick a custom icon for Frixion and choose how the unread notification badge number looks across your browser tab, taskbar, dock, and Home icon.</p>
+    <p class="desc">Pick a custom icon for Frixion and how the unread badge looks on your browser tab, taskbar, dock, and Home icon.</p>
     <div class="appicon-preview-card">
       <div class="appicon-dock-frame">
         <div class="appicon-tile-lg" style="${tileBgStyle}">
@@ -19977,11 +20041,11 @@ function renderAppIconPane() {
     </div>
 
     <div class="appicon-section">
-      <div class="appicon-sec-head">Notification Badge ("The Little Number")</div>
+      <div class="appicon-sec-head">Notification Badge</div>
       <div class="setting-row" style="padding:6px 0 10px;border:0">
         <div class="setting-row-text">
           <div class="setting-row-title">Show unread number badge</div>
-          <div class="setting-row-desc">Displays your unread DM + mention count on the browser tab icon, Desktop taskbar/dock, and Home Screen app.</div>
+          <div class="setting-row-desc">Shows your unread DM and mention count on the browser tab icon, Desktop taskbar/dock, and Home Screen app.</div>
         </div>
         <label class="toggle-switch"><input type="checkbox" id="appicon-badge-toggle"${cfg.badgeEnabled ? ' checked' : ''}><span class="toggle-slider"></span></label>
       </div>
@@ -20057,7 +20121,7 @@ function renderAppIconPane() {
     try {
       const dataUrl = await resizeAppIconFileToPngData(f);
       setAppIconCfg({ mode: 'image', imgUrl: dataUrl });
-      toast('Custom app icon applied!');
+      toast('Custom app icon applied.');
       renderAppIconPane();
     } catch (err) {
       toast((err && err.message) || 'Could not use that image.', 'error');
@@ -20165,7 +20229,7 @@ function resetScreenShake() {
 // ============================================================
 const MUSIC_TRACKS = [
   { id: 'equinox', name: '『 EQUILIBRIUM INCARNATE, EQUINOX 』', price: 1000000, featured: true, hero: true, fx: 'equinox', rpcImage: 'Banners/equinox-icon.png',
-    desc: 'Plays on a loop and shakes your screen to the beat. Buying it plays two cutscenes. You can turn the shaking off in Settings > Accessibility.',
+    desc: 'Plays on a loop and shakes your screen to the beat. Buying it plays two cutscenes. Turn off the shaking in Settings > Accessibility.',
     src: 'Music/equinox-music.mp3', shake: true,
     // Videos shown in order the first time it is bought. Each one can be replayed on its own from the Shop.
     // The ?v= on a file name is only there so browsers fetch the newer video instead of an old cached one.
@@ -20183,19 +20247,19 @@ const MUSIC_TRACKS = [
       { from: 134, to: 143, mode: 'move' },   // 2:14 - 2:22
     ] },
   { id: 'pure-vessel', name: 'Pure Vessel', price: 150000, featured: true, banner: 'Banners/pure-vessel-banner.png',
-    desc: 'Plays on a loop for as long as you are signed in.',
+    desc: 'Plays on a loop while you are signed in.',
     src: 'Music/pure-vessel-music.mp3' },
   { id: 'overcontrol', name: 'Overcontrol Main Theme', price: 250000, featured: true, banner: 'Banners/overcontrol-banner.png',
-    desc: 'Plays on a loop for as long as you are signed in.',
+    desc: 'Plays on a loop while you are signed in.',
     src: 'Music/overcontrol-main-theme.mp3' },
   { id: 'null-1st-theme', name: 'Null 1st Theme', price: 500000, featured: true, banner: 'Banners/null-1st-banner.jpg', bannerPos: '50% 30%',
-    desc: 'Plays on a loop for as long as you are signed in.',
+    desc: 'Plays on a loop while you are signed in.',
     src: 'Music/null-1st-theme.mp3' },
   { id: 'null-2nd-theme', name: 'Null 2nd Theme', price: 750000, featured: true, banner: 'Banners/null-2nd-banner.jpg',
-    desc: 'Plays on a loop for as long as you are signed in.',
+    desc: 'Plays on a loop while you are signed in.',
     src: 'Music/null-2nd-theme.mp3' },
   { id: 'null-3rd-theme', name: 'Null 3rd Theme', price: 1250000, featured: true, banner: 'Banners/null-3rd-banner.jpg',
-    desc: 'Plays on a loop for as long as you are signed in.',
+    desc: 'Plays on a loop while you are signed in.',
     src: 'Music/null-3rd-theme.mp3' },
 ];
 // Songs added by staff (Admin / Owner panel > Shop > Music). They live in one config document, config/customMusic, as a map of
@@ -20745,7 +20809,7 @@ function shopItemPreviewHTML(key, item, p = myProfile) {   // (p: who wears it, 
     <div class="sic-banner-lines"><span></span><span></span></div>
   </div>`;
   if (key === 'nameplates') {
-    const cls = 'sic-nameplate-preview' + (item.cssClass ? ' ' + item.cssClass : '') + ((item.animated && !item.cssClass) ? ' nameplate-shimmer' : '');
+    const cls = 'sic-nameplate-preview' + (item.artUrl ? ' has-art' : '') + (item.cssClass ? ' ' + item.cssClass : '') + ((item.animated && !item.cssClass) ? ' nameplate-shimmer' : '');
     const style = item.colors ? `background:${esc(nameplateGradientCSS(item))};` : '';
     return `<div class="${cls}" style="${style}"><span>${esc(displayNameOf(myProfile))}</span></div>`;
   }
@@ -20769,7 +20833,7 @@ function shopItemPreviewHTML(key, item, p = myProfile) {   // (p: who wears it, 
   // the name sits on top of it (with a dark scrim behind the text for
   // legibility) instead of living in a separate line below — this is
   // also why themes skip the usual .sic-name block in shopItemCardHTML.
-  const CORNER_THEME_ANIMS = ['blackhole', 'supernova', 'eclipse', 'nebula', 'crimsonrift', 'water', 'tornado'];
+  const CORNER_THEME_ANIMS = ['blackhole', 'supernova', 'eclipse', 'nebula', 'crimsonrift', 'water', 'tornado', 'snow', 'xmas', 'fireworks', 'blizzard'];
   if (key === 'themes') return `<div class="sic-theme-preview${CORNER_THEME_ANIMS.includes(item.anim) ? ' sic-theme-' + item.anim : ''}" style="background:linear-gradient(135deg, ${item.bg[0]} 0%, ${item.bg[1]} 55%, ${item.bg[2]} 100%);">
     <div class="sic-theme-overlay">
       <span class="sic-theme-name"${shopTitleFontAttr(item)}>${esc(item.name)}</span>
@@ -20795,7 +20859,7 @@ function wireFreeThemeButtons(wrap) {
       const key = btn.closest('[data-free-theme]').dataset.freeTheme;
       if (!THEMES.some(t => t.key === key)) return;
       try {
-        await db.collection('users').doc(myUid).update({ theme: key, equippedTheme: null }); toast(whiteThemeForced() ? 'Theme changed. It shows once the white theme wears off.' : 'Theme changed.'); refreshOpenShopPanes();
+        await db.collection('users').doc(myUid).update({ theme: key, equippedTheme: null }); toast(whiteThemeForced() ? 'Theme changed. It appears when the white theme ends.' : 'Theme changed.'); refreshOpenShopPanes();
         eggCount('themehop', 5, 60000); if (key === 'light') eggFind('lightmode');   // (easter eggs)
       } catch (e) { toast('Could not change the theme.', 'error'); }
     };
@@ -20954,7 +21018,7 @@ function shopDeliveryAnswer(r, label) {
 const shopPendingKeys = () => (window.FxShopPlus && typeof FxShopPlus.pendingKeys === 'function' ? FxShopPlus.pendingKeys() : new Set());
 const favList = () => (myProfile && Array.isArray(myProfile.favorites) ? myProfile.favorites.filter(x => typeof x === 'string') : []);
 // Profile p's favorites as { cat, id, item, owned }. Something p has always shows. Something they don't is left out once
-// nobody can buy it (it left the Shop, or it's a winter item and the event is over).
+// nobody can buy it (it left the Shop, or it's a limited item that isn't being sold).
 function favEntries(p) {
   const maps = {}, out = [];
   (p && Array.isArray(p.favorites) ? p.favorites : []).forEach(k => {
@@ -20965,14 +21029,14 @@ function favEntries(p) {
     if (!def || !id) return;
     if (!maps[cat]) maps[cat] = new Map(def.catalog.map(i => [i.id, i]));
     const item = maps[cat].get(id) || winterItemOf(cat, id), owned = (p[def.ownedField] || []).includes(id);
-    if (item && (owned || (!item.disabled && (!item.winter || winterShopOpen())))) out.push({ cat, id, item, owned });
+    if (item && (owned || (!item.disabled && (!item.winter || limitedOnSale(item))))) out.push({ cat, id, item, owned });
   });
   return out;
 }
 const FAV_HEART_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 20.3s-7.4-4.5-9.2-9C1.5 8 3.6 4.6 7 4.6c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3.4 0 5.5 3.4 4.2 6.7-1.8 4.5-9.2 9-9.2 9z"/></svg>';
 // A heart for one item, or for several at once (a bundle's): keys are 'cat:id', and it's filled when they're all
 // favorites. Every heart in the Shop is made here and clicked through the one listener below, shop-holiday.js's too.
-const favTip = (on, n) => (n > 1 ? (on ? `Take all ${n} off your favorites` : `Add all ${n} to your favorites`) : on ? 'Take off your favorites' : 'Add to your favorites');
+const favTip = (on, n) => (n > 1 ? (on ? `Remove all ${n} from your favorites` : `Add all ${n} to your favorites`) : on ? 'Remove from your favorites' : 'Add to your favorites');
 function favHeartHTML(keys, name) {
   if (!myProfile || !keys.length) return '';
   const mine = favList(), on = keys.every(k => mine.includes(k));
@@ -20994,7 +21058,7 @@ async function toggleFavorites(keys) {
   if (!myProfile || !myUid) return;
   const cur = favList(), add = keys.filter(k => !cur.includes(k)), on = add.length > 0;
   if (on && favEntries(myProfile).length + add.length > FAV_MAX) {   // (things that left the Shop don't count)
-    toast(`You can have up to ${FAV_MAX} favorites. Take ${add.length > 1 ? 'some' : 'one'} off first.`, 'error');
+    toast(`You can have up to ${FAV_MAX} favorites. Remove ${add.length > 1 ? 'some' : 'one'} first.`, 'error');
     return;
   }
   const next = on ? [...add, ...cur].slice(0, FAV_MAX * 2) : cur.filter(x => !keys.includes(x));
@@ -21023,12 +21087,12 @@ function renderShopFavorites() {
   }).join('');
   const have = hits.filter(e => e.owned), want = hits.filter(e => !e.owned);
   if (!all.length) {
-    wrap.innerHTML = '<div class="shop-empty-state"><b>No favorites yet</b><span>Press the heart on anything in the Shop. Things you have show up here. Things you don\'t go on your wishlist, where anyone can buy them for you.</span></div>';
+    wrap.innerHTML = '<div class="shop-empty-state"><b>No favorites yet</b><span>Press the heart on anything in the Shop. Items you own appear here. Items you don\'t own go on your wishlist, where anyone can buy them for you.</span></div>';
     return;
   }
   if (!hits.length) { wrap.innerHTML = '<div class="shop-empty-state"><b>Nothing matches</b><span>Try clearing your search.</span></div>'; return; }
   const quick = document.body.classList.contains('is-mobile') || qoList().some(x => x.t === 'shopfav') ? '' : '<button type="button" class="shop-sec-more-link" id="fav-quick-open">Make this a Quick Open</button>';
-  wrap.innerHTML = `<div class="shop-section-label">Favorites (${have.length})${quick}</div>${have.length ? grids(have) : '<div class="shop-note">Nothing you have yet. When someone gets you something off your wishlist, it shows up here.</div>'}`
+  wrap.innerHTML = `<div class="shop-section-label">Favorites (${have.length})${quick}</div>${have.length ? grids(have) : '<div class="shop-note">You don\'t own any yet. Items people buy you from your wishlist appear here.</div>'}`
     + `<div class="shop-section-label">Wishlist (${want.length})</div><div class="shop-note">Your wishlist shows on your profile, and anyone can buy these for you.</div>${grids(want)}`;
   wireShopCardButtons(wrap);
   wireFreeThemeButtons(wrap);
@@ -21078,7 +21142,7 @@ function renderProfileWishList(p, username, isSelf, isBot) {
   $('profile-wish-more').classList.toggle('hidden', want.length < 2);
   if (isSelf && want.length >= 10) eggFindOnce('bigdreams');   // (an easter egg)
   if (!list.length) {
-    box.innerHTML = isSelf ? '<div class="pt-empty"><b>Nothing here yet</b>Press the heart on something in the Shop and it shows up here, so people can buy it for you.</div>'
+    box.innerHTML = isSelf ? '<div class="pt-empty"><b>Nothing here yet</b>Press the heart on a Shop item to add it here, so people can buy it for you.</div>'
       : `<div class="pt-empty"><b>Nothing here yet</b>${esc(who)} hasn't put anything on their wishlist.</div>`;
     return;
   }
@@ -21090,7 +21154,7 @@ function renderProfileWishList(p, username, isSelf, isBot) {
     const cap = e.owned || way ? `<span class="pw-price">${says}</span>` : `<span class="${isSelf ? 'pw-price' : 'pw-buy'}">${isSelf ? '' : 'Buy '}${orbIconSVG(12)}${fmtOrbs(price)}</span>`;
     return `<div class="pw-tile${e.owned ? ' is-owned' : way ? ' is-coming' : ''}" data-cat="${e.cat}" data-id="${esc(e.id)}">
       <button type="button" class="pw-hit" title="${esc(name)} (${esc(kind)})" aria-label="${esc(`${name}, ${kind}: ${says}${does}`)}"${does ? '' : ' aria-disabled="true"'}><span class="pw-art">${wishTileArt(e.cat, e.item, p)}</span>${e.owned ? '<span class="pw-have"><svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 13L9 17.5 19.5 7"/></svg></span>' : ''}<span class="pw-cap"><span class="pw-name">${esc(name)}</span>${cap}</span></button>
-      ${isSelf ? `<button type="button" class="pw-off" title="Take it off" aria-label="Take ${esc(name)} off your wishlist">✕</button>` : ''}</div>`;
+      ${isSelf ? `<button type="button" class="pw-off" title="Remove" aria-label="Remove ${esc(name)} from your wishlist">✕</button>` : ''}</div>`;
   }).join('')}</div>${list.length > shown.length ? `<button type="button" class="pt-more" id="profile-wish-all">Show all ${list.length}</button>` : ''}`;
   wireFxPreviews(box);
   box.querySelectorAll('.pw-tile').forEach(t => {
@@ -21108,7 +21172,7 @@ async function giftWishItem(username, cat, id) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   const who = displayNameOf(profileCache[username] || { username }), price = shopPriceOf(item);
   confirmAction({
-    title: `Buy ${item.name} for ${who}?`, body: `It's ${price.toLocaleString()} Orbs, and it's sent to them.`, confirmLabel: 'Buy It', danger: false,
+    title: `Buy ${item.name} for ${who}?`, body: `Costs ${price.toLocaleString()} Orbs. It is sent to them.`, confirmLabel: 'Buy It', danger: false,
     onConfirm: async () => {
       if (shopBuying) return;
       shopBuying = true;
@@ -21128,7 +21192,7 @@ async function giftWishItem(username, cat, id) {
         wishCopies(username).forEach(x => { x[def.ownedField] = [...new Set([...(x[def.ownedField] || []), id])]; });
         const b = myProfile.buffs && typeof myProfile.buffs === 'object' ? myProfile.buffs : {};
         myProfile.buffs = { ...b, given: buffNum(b.given) + (Number(item.price) || 0), gifts: buffNum(b.gifts) + 1 };
-        toast(`You bought ${item.name} for ${who}!` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
+        toast(`You bought ${item.name} for ${who}.` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
         eggFindOnce('wishgranted');
         syncBuffsButton();
         redrawProfileWish();
@@ -21156,8 +21220,8 @@ function shopGiftNotice() {
     const got = fresh.map(g => ({ cat: g.cat, item: shopItemOf(g.cat, g.id), from: displayNameOf(profileCache[g.from] || { username: g.from }) }));
     if (got.some(g => g.cat && !g.item) && tries++ < 12) { setTimeout(say, 500); return; }   // (a staff-made item's name comes with its list)
     const name = g => (g.item ? g.item.name : 'something');
-    if (got.length === 1) toast(`${got[0].from} got you ${name(got[0])} off your wishlist!`);
-    else toast(`You got ${got.length} things off your wishlist: ${got.slice(0, 4).map(g => `${name(g)} from ${g.from}`).join(', ')}${got.length > 4 ? ` and ${got.length - 4} more` : ''}.`);
+    if (got.length === 1) toast(`${got[0].from} bought you ${name(got[0])} from your wishlist.`);
+    else toast(`You got ${got.length} items from your wishlist: ${got.slice(0, 4).map(g => `${name(g)} from ${g.from}`).join(', ')}${got.length > 4 ? ` and ${got.length - 4} more` : ''}.`);
   };
   say();
   refreshOpenShopPanes();
@@ -21211,9 +21275,9 @@ function renderBuffs() {
   box.innerHTML = `<div class="bf-label">Active</div>`
     + (active.length ? `<div class="bf-active">${active.map(([n, w]) => `<div class="bf-pill"><b>${esc(n)}</b><span>${esc(w)}</span></div>`).join('')}</div>` : '<div class="bf-none">No buffs yet.</div>')
     + '<div class="bf-label">All Buffs</div>'
-    + ladder('The Blessing of Giving', BUFF_GIVING, b.given, b.giving, t => `${t * 2}% off every Shop item`, 'given', 'Buy things off other people\'s wishlists. Each one counts its full Shop price once it gets to them.')
-    + ladder('Respected Status', BUFF_RESPECT, b.got, b.respect, t => `${t * 10}% more credit score, ${t * 10}% less FBI heat`, 'received', 'Get things bought for you off your wishlist.')
-    + plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop > Delivery. It lasts for good.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
+    + ladder('The Blessing of Giving', BUFF_GIVING, b.given, b.giving, t => `${t * 2}% off every Shop item`, 'given', 'Buy items from other people\'s wishlists. Each one counts its full Shop price once it\'s delivered.')
+    + ladder('Respected Status', BUFF_RESPECT, b.got, b.respect, t => `${t * 10}% more credit score, ${t * 10}% less FBI heat`, 'received', 'Have people buy you items from your wishlist.')
+    + plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop > Delivery. Permanent.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
       [[donated > 0, '1% off every Shop item for every 10,000 Orbs, up to 10%', `${FACTORY_FULL_ORBS.toLocaleString()} Orbs`]])
     + (!window.hackDiscoveredBlackMarket ? '' : plain('Less FBI Heat', 'Black Market', 'These stack with each other and with Respected Status.', null, [
       [heat('wantedRemoval'), '<b>Wanted Removal</b>: 5% less heat for 60 seconds each time, up to 25%', '50,000 Orbs'],
@@ -21426,7 +21490,7 @@ function renderShopCatsManager() {
       <input type="text" class="shop-cm-name" maxlength="30" value="${esc(c.name)}" aria-label="Name">
       <span class="shop-cm-n">${(counts.get(c.id) || 0).toLocaleString()}</span>
       <button type="button" class="btn-danger slim shop-cm-del">Delete</button></div>`).join('');
-  box.innerHTML = `<div class="shop-cm-note">Items can be in more than one category. An item with none left goes in Other. Pick an item's categories in its editor.</div>`
+  box.innerHTML = `<div class="shop-cm-note">Items can be in more than one category. Items with no category go in Other. Set an item's categories in its editor.</div>`
     + (rows || '<div class="shop-cm-note">No categories yet.</div>')
     + `<div class="shop-cm-add"><input type="text" id="shop-cm-new" maxlength="30" placeholder="New category name" autocomplete="off"><button type="button" class="btn-accent-inline" id="shop-cm-add-btn">Add</button></div>`;
   const doAdd = async () => {
@@ -21459,7 +21523,7 @@ function renderShopCatsManager() {
       const cur = shopCatTable(key).get(id);
       if (!cur) return;
       confirmAction({
-        title: 'Delete category', body: `Delete "${cur.name}"? The items in it stay in the Shop. Ones with no other category go in Other.`, confirmLabel: 'Delete',
+        title: 'Delete category', body: `Delete "${cur.name}"? Its items stay in the Shop. Items with no other category go in Other.`, confirmLabel: 'Delete',
         onConfirm: async () => {
           const next = shopCatClone();
           next.list = next.list.filter(e => !(e.tab === key && e.id === id));
@@ -21531,11 +21595,6 @@ function syncShopSectionBar() {
   const cBtn = $('shop-sec-classic'), rBtn = $('shop-sec-rush');
   if (cBtn) { cBtn.classList.toggle('on', shopSectionMode === 'classic'); cBtn.setAttribute('aria-selected', String(shopSectionMode === 'classic')); }
   if (rBtn) { rBtn.classList.toggle('on', shopSectionMode === 'rush'); rBtn.setAttribute('aria-selected', String(shopSectionMode === 'rush')); }
-  if ($('shop-sec-desc')) {
-    $('shop-sec-desc').textContent = shopSectionMode === 'rush'
-      ? 'Generated Great Shop Rush items'
-      : 'Handcrafted & pre-Rush items';
-  }
   const activeCounts = shopSectionMode === 'rush' ? rushCounts.counts : classicCounts.counts;
   document.querySelectorAll('.shop-browse-opt[data-shop-tab]').forEach(opt => {
     if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent.trim();
@@ -21592,10 +21651,10 @@ function promptBuyEntireShop() {
   if (!myProfile || shopBuying) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   const { count, total } = shopUnownedSummary();
-  if (!count) { toast(shopPendingKeys().size ? 'Everything you don\'t own is already on its way.' : 'You already own the entire Shop!'); return; }
+  if (!count) { toast(shopPendingKeys().size ? 'Everything you don\'t own is already on its way.' : 'You already own the entire Shop.'); return; }
   const body = hasInfiniteOrbs(myProfile)
-    ? `Buy all ${count.toLocaleString()} remaining items across EVERY category in the Shop? Nothing gets equipped.`
-    : `Buy all ${count.toLocaleString()} remaining items across EVERY category in the Shop for ${fmtOrbs(total)} Orbs (${total.toLocaleString()} Orbs)? Nothing gets equipped.`;
+    ? `Buy all ${count.toLocaleString()} remaining items across every category in the Shop? Nothing gets equipped.`
+    : `Buy all ${count.toLocaleString()} remaining items across every category in the Shop for ${fmtOrbs(total)} Orbs (${total.toLocaleString()} Orbs)? Nothing gets equipped.`;
   confirmAction({ title: 'Buy Entire Shop', body, confirmLabel: 'Buy Entire Shop', danger: false, onConfirm: buyEntireShop });
 }
 async function buyEntireShop() {
@@ -21665,28 +21724,11 @@ function renderShopFeatured() {
   const rem = shopUnownedSummary();
   const pillOrder = ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'pings', 'music', 'fonts'];
   const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : 'Entire Shop Owned'}</button>`;
-  const heroBanner = shopSectionMode === 'rush'
-    ? `<div class="shop-rush-banner">
-        <div class="shop-rush-head">
-          <span class="shop-rush-title">THE GREAT SHOP RUSH</span>
-          <div class="shop-rush-actions">
-            <span class="shop-rush-count">${rushCounts.total.toLocaleString()} generated items</span>
-            ${buyEntireHeroBtn}
-          </div>
-        </div>
-        <div class="shop-rush-sub">Generated variations across Themes, Nameplates, Profile Frames, Banners, Avatar Decorations &amp; Profile Effects. <button type="button" class="shop-rush-switch-btn" data-switch-section="classic">← Back to Original Shop (${classicCounts.total.toLocaleString()})</button></div>
-        <div class="shop-rush-pills">${pillOrder.filter(k => rushCounts.counts[k] > 0).map(k => `<button type="button" class="shop-rush-pill" data-jump-tab="${k}">${esc(SHOP_CATEGORY_DEFS[k].label)} <span>${rushCounts.counts[k].toLocaleString()}</span></button>`).join('')}</div>
-      </div>`
-    : `<div class="shop-rush-banner is-classic">
-        <div class="shop-rush-head">
-          <span class="shop-rush-title">ORIGINAL SHOP</span>
-          <div class="shop-rush-actions">
-            <span class="shop-rush-count">${classicCounts.total.toLocaleString()} handcrafted items</span>
-            ${buyEntireHeroBtn}
-          </div>
-        </div>
-        <div class="shop-rush-sub">Handcrafted items from before The Great Shop Rush, plus staff-made releases. <button type="button" class="shop-rush-switch-btn" data-switch-section="rush">Browse Shop Rush (${rushCounts.total.toLocaleString()}) →</button></div>
-        <div class="shop-rush-pills">${pillOrder.filter(k => classicCounts.counts[k] > 0).map(k => `<button type="button" class="shop-rush-pill" data-jump-tab="${k}">${esc(SHOP_CATEGORY_DEFS[k].label)} <span>${classicCounts.counts[k].toLocaleString()}</span></button>`).join('')}</div>
+  const heroBanner = `<div class="shop-rush-banner">
+        <span class="shop-rush-title">${shopSectionMode === 'rush' ? 'The Great Shop Rush' : 'Original Shop'}</span>
+        <div class="shop-rush-sub">${shopSectionMode === 'rush' ? 'Generated variations of themes, nameplates, profile frames, banners, avatar decorations and profile effects.' : 'Handcrafted items from before The Great Shop Rush, plus staff-made releases.'}</div>
+        <div class="shop-rush-pills">${pillOrder.filter(k => activeCounts.counts[k] > 0).map(k => `<button type="button" class="shop-rush-pill" data-jump-tab="${k}">${esc(SHOP_CATEGORY_DEFS[k].label)} <span>${activeCounts.counts[k].toLocaleString()}</span></button>`).join('')}</div>
+        ${buyEntireHeroBtn}
       </div>`;
   const sections = [heroBanner];
   if (shopSectionMode === 'classic') {
@@ -21694,7 +21736,7 @@ function renderShopFeatured() {
       const cards = keys.flatMap(key => (SHOP_CATEGORY_DEFS[key] ? SHOP_CATEGORY_DEFS[key].catalog : [])
         .filter(item => item.collection === col.id && !item.disabled && shopItemInSection(item, 'classic'))
         .map(item => shopItemCardHTML(key, item, true)));
-      const setLink = col.bundle && bundleOnSale(col.bundle) ? '<button type="button" class="shop-sec-more-link" data-jump-tab="bundles">Get the set for less →</button>' : '';
+      const setLink = col.bundle && bundleOnSale(col.bundle) ? '<button type="button" class="shop-sec-more-link" data-jump-tab="bundles">Get the set for less</button>' : '';
       if (cards.length) sections.push(`<div class="shop-section-label">${esc(col.label)}${setLink}</div><div class="shop-grid shop-collection" data-collection="${esc(col.id)}">${cards.join('')}</div>`);
     });
     keys.forEach(key => {
@@ -21711,7 +21753,7 @@ function renderShopFeatured() {
       const items = def.catalog.filter(item => !item.disabled && shopItemInSection(item, 'rush'));
       if (!items.length) return;
       const preview = items.slice(0, 8);
-      sections.push(`<div class="shop-section-label">${esc(def.label)}<button type="button" class="shop-sec-more-link" data-jump-tab="${key}">See all ${items.length.toLocaleString()} →</button></div><div class="${shopGridClass(key)}">${preview.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
+      sections.push(`<div class="shop-section-label">${esc(def.label)}<button type="button" class="shop-sec-more-link" data-jump-tab="${key}">See all ${items.length.toLocaleString()}</button></div><div class="${shopGridClass(key)}">${preview.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
     });
   }
   wrap.innerHTML = sections.join('') || '<div class="shop-empty-state"><b>Nothing featured right now</b><span>Check the other tabs.</span></div>';
@@ -21783,7 +21825,7 @@ function renderShopCategoryPane(key) {
       </div>
       <details class="mt-keys"${musicKeysOpen ? ' open' : ''}><summary>Keyboard Shortcuts</summary><div class="qo-list" id="music-keys-shop"></div></details>` + catBar + (list.length
         ? `<div class="${gridCls}">${list.map(i => shopItemCardHTML(key, i)).join('')}</div>`
-        : `<div class="shop-empty-state"><b>${q || f.cats.length ? 'No music found' : 'No music yet'}</b><span>${q || f.cats.length ? 'Try a different search or category.' : 'New tracks will show up here.'}</span></div>`);
+        : `<div class="shop-empty-state"><b>${q || f.cats.length ? 'No music found' : 'No music yet'}</b><span>${q || f.cats.length ? 'Try a different search or category.' : 'New tracks will appear here.'}</span></div>`);
     wireShopCatBar(wrap, key, rerender);
     wireShopCardButtons(wrap);
     wireBuyAll(wrap);
@@ -21912,9 +21954,9 @@ function renderShopCategoryPane(key) {
     : '';
 
   let html = toolbarHTML + catBar;
-  if (key === 'fonts') html += '<div class="shop-note">A font changes the lettering everywhere in Frixion, just for you. Equip one to try it, or Unequip to go back.</div>';
+  if (key === 'fonts') html += '<div class="shop-note">A font changes all text in Frixion, only for you. Equip one to use it, or unequip it to go back.</div>';
   if (key === 'badges') {
-    html += '<div class="shop-note">Equip or unequip any Shop badge you own to show or hide it on your profile. Hover any badge on a profile to read it.</div>';
+    html += '<div class="shop-note">Equip or unequip any Shop badge you own to show or hide it on your profile. Hover over a badge on a profile to read it.</div>';
   }
   const hasFree = key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length
     && THEMES.some(t => !q || t.name.toLowerCase().includes(q));
@@ -21924,7 +21966,7 @@ function renderShopCategoryPane(key) {
   }
 
   if (!shown.length && !hasFree) {
-    html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Nothing found' : `Nothing in ${sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will show up here.' : 'New items will show up here.'}</span></div>`;
+    html += `<div class="shop-empty-state"><b>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Nothing found' : `Nothing in ${sectionLabel} yet`}</b><span>${q || f.sec !== 'all' || f.owned !== 'all' || f.cats.length ? 'Try clearing your search or filters.' : key === 'masks' ? 'Full avatar masks published by Frixion staff will appear here.' : 'New items will appear here.'}</span></div>`;
   } else if (!shown.length) {
     // Only Free themes matched search; no extra empty state needed
   } else if (SHOP_SECTIONED.includes(key) && f.sort === 'default') {
@@ -21972,7 +22014,7 @@ function buyAllBtn(key, items) {
   const batch = left.slice(0, 60);
   const total = batch.reduce((s, i) => s + shopPriceOf(i), 0);
   const txt = left.length > 60 ? `Buy next ${batch.length}` : `Buy all ${batch.length}`;
-  return `<button type="button" class="shop-buyall" data-buyall="${key}" data-ids="${esc(batch.map(i => i.id).join(','))}" title="Buy these items in one go">${txt} ${orbIconSVG(12)}${fmtOrbs(total)}</button>`;
+  return `<button type="button" class="shop-buyall" data-buyall="${key}" data-ids="${esc(batch.map(i => i.id).join(','))}" title="Buy these items at once">${txt} ${orbIconSVG(12)}${fmtOrbs(total)}</button>`;
 }
 function wireBuyAll(wrap) {
   wrap.querySelectorAll('[data-buyall]').forEach(b => {
@@ -22040,7 +22082,7 @@ async function buyShopItem(key, id) {
     const cuts = itemCutscenes(item);
     const showCut = cuts.length && !epilepsyMode();   // Epilepsy mode: not played automatically (it can be replayed from the Shop)
     // The server (functions/api/admin/buy) charges the selected card or Auto-Pay card and adds it to owned* without auto-equipping.
-    // (A winter item, from the Favorites tab, is sold by the holiday route.)
+    // (A limited item, from the Favorites tab, is sold by the holiday route.)
     const send = pay => (item.winter ? orbsCall('holiday', { action: 'buy_winter', id, ...pay }) : orbsCall('buy', { cat: key, id, ...pay }));
     const r = typeof bankWithPayment === 'function' ? await bankWithPayment(`Buy ${item.name}`, shopPriceOf(item), send) : await send({});
     if (shopDeliveryAnswer(r, item.name)) return;   // (#128: by delivery; its cutscene can be replayed once it's here)
@@ -22111,7 +22153,7 @@ async function equipShopItem(key, id, unequipFlag = false) {
     }
     if (key === 'fonts' && myProfile) { myProfile.equippedFont = nextVal; applyShopFont(nextVal); }
     if (['nameplates', 'decorations', 'masks', 'banners', 'profile_effects', 'profile_frames'].includes(key) && myProfile) { myProfile[def.equipField] = nextVal; repaintMyProfile({ [def.equipField]: nextVal }); }
-    toast(nextVal ? (key === 'themes' && whiteThemeForced() ? 'Equipped. It shows once the white theme wears off.' : 'Equipped.') : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
+    toast(nextVal ? (key === 'themes' && whiteThemeForced() ? 'Equipped. It appears when the white theme ends.' : 'Equipped.') : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
     refreshOpenShopPanes();
     if (nextVal) shopEquipEggs(key, nextVal);   // (easter eggs)
   } catch (e) { toast('Could not update.', 'error'); }
@@ -22177,7 +22219,7 @@ function switchShopTab(tabKey, tabEl) {
   // #128: the Delivery tab and Holiday Items and Events (shop-plus.js and shop-holiday.js draw them)
   else if (tabKey === 'delivery' || tabKey === 'holiday') {
     const pane = $('shop-pane-' + tabKey);
-    if (!window.FxShopPlus) pane.innerHTML = '<div class="shop-empty-state"><b>Still loading</b><span>Give it a second and try again.</span></div>';
+    if (!window.FxShopPlus) pane.innerHTML = '<div class="shop-empty-state"><b>Still loading</b><span>Wait a moment and try again.</span></div>';
     else if (tabKey === 'delivery') FxShopPlus.renderDelivery(pane);
     else FxShopPlus.renderHoliday(pane);
   }
@@ -22233,14 +22275,14 @@ const BUNDLE_OWNED = {
 // Items are 'kind:id', like favorites. pct: % off the items' total; or price: a set number of Orbs instead.
 const BUILTIN_BUNDLES = [
   { id: 'blackhole', name: 'Black Hole Bundle', pct: 10,
-    desc: 'Everything in the black hole set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole'] },
+    desc: 'Everything in the black hole set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:blackhole', 'banners:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole'] },
   { id: 'water', name: 'Water Bundle', pct: 10,
-    desc: 'Everything in the water set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:water', 'decorations:water-bubbles', 'nameplates:water', 'profile_effects:fx-water', 'profile_frames:riptide', 'badges:water'] },
+    desc: 'Everything in the water set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:water', 'banners:water', 'decorations:water-bubbles', 'nameplates:water', 'profile_effects:fx-water', 'profile_frames:riptide', 'badges:water'] },
   { id: 'tornado', name: 'Tornado Bundle', pct: 10,
-    desc: 'Everything in the tornado set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:tornado', 'decorations:tiny-tornado', 'nameplates:tornado', 'profile_effects:fx-tornado', 'profile_frames:cyclone', 'badges:tornado'] },
+    desc: 'Everything in the tornado set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:tornado', 'banners:tornado', 'decorations:tiny-tornado', 'nameplates:tornado', 'profile_effects:fx-tornado', 'profile_frames:cyclone', 'badges:tornado'] },
 ];
 const bundleHas = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
 // 'kind:id' as [kind, id], or null when it isn't a Shop item
@@ -22366,7 +22408,7 @@ function bundleTileArt(cat, item) {
   if (cat === 'masks') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, null, undefined, item.id);
   if (cat === 'badges') return badgeSvg(item.svg, item.color, 34);
   if (cat === 'nameplates') {
-    const cls = 'sic-nameplate-preview bnd-plate' + (item.cssClass ? ' ' + item.cssClass : '') + ((item.animated && !item.cssClass) ? ' nameplate-shimmer' : '');
+    const cls = 'sic-nameplate-preview bnd-plate' + (item.artUrl ? ' has-art' : '') + (item.cssClass ? ' ' + item.cssClass : '') + ((item.animated && !item.cssClass) ? ' nameplate-shimmer' : '');
     return `<span class="${cls}"${item.colors ? ` style="background:${esc(nameplateGradientCSS(item))}"` : ''}><span>${esc(displayNameOf(me))}</span></span>`;
   }
   if (cat === 'profile_effects' && item.fx) return `<span class="pfx-preview bnd-fx"><canvas data-fx="${esc(item.fx)}"></canvas></span>`;
@@ -22392,6 +22434,15 @@ function bundleTileHTML(cat, id, item) {
     + `<span class="bnd-art">${bundleTileArt(cat, item)}</span>${owned ? `<span class="bnd-have" aria-label="You have it">${ICONS.check}</span>` : ''}`
     + `<span class="bnd-tile-name"${cat === 'fonts' ? '' : shopTitleFontAttr(item)}>${esc(item.name)}</span><span class="bnd-tile-kind">${kind}</span></div>`;
 }
+// The picture across the top of a bundle's card: its own Banner item, else the colors of its theme (or of the first item
+// that has some)
+function bundleBannerCSS(b, find) {
+  const items = b.items.map(k => { const [cat, id] = bundleItemKey(k); return [cat, find(cat, id)]; }).filter(x => x[1]);
+  const banner = items.find(x => x[0] === 'banners');
+  if (banner) return bannerGradientCSS(banner[1]);
+  const colors = items.map(x => x[1].bg || x[1].colors).filter(Array.isArray).map(c => c.filter(v => /^#[0-9a-f]{3,8}$/i.test(v))).find(c => c.length > 1);
+  return colors ? `linear-gradient(120deg, ${colors.join(', ')})` : 'linear-gradient(120deg, #5865f2, #1e2140)';
+}
 // One bundle's card: its items, then what they'd cost one by one (in the red box, slashed), the bundle's price and how
 // much that saves. Owning some of it: the rest, at the same discount. Owning all of it: Wear all.
 function bundleCardHTML(b, find) {
@@ -22406,10 +22457,10 @@ function bundleCardHTML(b, find) {
       + (plan.length ? `<button type="button" class="sic-btn ${wearing ? 'is-equipped' : 'is-owned'}" data-bundle-act="wear"${wearing ? ' disabled' : ''}>${wearing ? 'Wearing all' : 'Wear all'}</button>` : '');
   } else {
     const sep = q.buy.reduce((s, k) => s + shopPriceOf(find(...bundleItemKey(k))), 0), save = bundleSavePct(b, q.full);
-    const off = save == null || save === 0 ? '' : `<span class="bnd-off${save < 0 ? ' is-more' : ''}" title="${save < 0 ? `${-save}% more than the items cost one by one` : `${save}% off`}">${save < 0 ? '+' + -save : '-' + save}%</span>`;
+    const off = save == null || save === 0 ? '' : `<span class="bnd-off${save < 0 ? ' is-more' : ''}" title="${save < 0 ? `${-save}% more than the items cost separately` : `${save}% off`}">${save < 0 ? '+' + -save : '-' + save}%</span>`;
     const blessing = myBuffs().discount;
     foot = `<div class="bnd-price">
-        <span class="bnd-was" title="What ${q.owned ? 'the rest' : 'they'} cost one by one">${orbIconSVG(12)}${fmtOrbs(sep)}</span>
+        <span class="bnd-was" title="What ${q.owned ? 'the rest' : 'they'} cost separately">${orbIconSVG(12)}${fmtOrbs(sep)}</span>
         <span class="bnd-now"${blessing ? ` title="With ${blessing}% off from the Blessing of Giving"` : ''}>${orbIconSVG(15)}<b>${fmtOrbs(q.price)}</b>${off}</span>
       </div>
       ${q.owned || q.coming ? `<div class="bnd-have-note">${[q.owned ? `You own ${q.owned} of ${n}` : '', q.coming ? `${q.coming} ${q.coming === 1 ? 'is' : 'are'} on the way` : ''].filter(Boolean).join(' and ')}, so you only pay for the other ${q.buy.length}.</div>` : ''}
@@ -22417,7 +22468,8 @@ function bundleCardHTML(b, find) {
   }
   return `<div class="bundle-card" data-bundle="${esc(b.id)}">
     ${favHeartHTML(b.items.filter(k => find(...bundleItemKey(k))), `everything in the ${b.name}`)}
-    <div class="bnd-head"><span class="bnd-kind">${bundleKind(b)} · ${n} items</span><div class="bnd-name">${esc(b.name)}</div>${b.desc ? `<div class="bnd-desc">${esc(b.desc)}</div>` : ''}</div>
+    <div class="bnd-top" style="background:${esc(bundleBannerCSS(b, find))}"><div class="bnd-head"><span class="bnd-kind">${bundleKind(b)} · ${n} items</span><div class="bnd-name">${esc(b.name)}</div></div></div>
+    ${b.desc ? `<div class="bnd-desc">${esc(b.desc)}</div>` : ''}
     <div class="bnd-tiles">${tiles}</div>
     <div class="bnd-foot">${foot}</div>
   </div>`;
@@ -22432,7 +22484,7 @@ function renderShopBundles() {
   const hits = shown.filter(b => !q || words(b).some(s => String(s || '').toLowerCase().includes(q)));
   if (!shown.length) { wrap.innerHTML = '<div class="shop-empty-state"><b>No bundles right now</b><span>Check back later.</span></div>'; return; }
   if (!hits.length) { wrap.innerHTML = '<div class="shop-empty-state"><b>Nothing matches</b><span>Try clearing your search.</span></div>'; return; }
-  wrap.innerHTML = '<div class="shop-note">A whole set for less than its items cost one by one. Have some of it already? You only pay for the rest.</div>'
+  wrap.innerHTML = '<div class="shop-note">A full set for less than its items cost separately. If you own some of it, you only pay for the rest.</div>'
     + `<div class="bundle-grid">${hits.map(b => bundleCardHTML(b, find)).join('')}</div>`;
   wireFxPreviews(wrap);
   wrap.querySelectorAll('.bundle-card').forEach(card => {
@@ -22490,7 +22542,7 @@ async function wearShopBundle(id) {
     Object.assign(myProfile, change);   // (so the eggs below see the whole outfit at once)
     if ('equippedPing' in change) syncPingSoundFromProfile(myProfile);
     if ('equippedFont' in change) applyShopFont(change.equippedFont);
-    toast(`Put on everything from ${b.name}.`);
+    toast(`Equipped everything from ${b.name}.`);
     refreshOpenShopPanes();
     plan.forEach(([cat, itemId]) => { if (cat !== 'badges') shopEquipEggs(cat, itemId); });
   } catch (e) { toast('Could not update.', 'error'); }
@@ -22501,7 +22553,7 @@ function renderQuests() { mountGameHubs(); loadEarnLeft(); }
 $('save-account-btn').onclick = async () => {
   const uname = $('set-username').value.trim();
   if (!uname || uname === myProfile.username) { toast('Nothing to change.'); return; }
-  toast("Username can't be changed after registration — it's your document ID.", 'error');
+  toast("Username can't be changed after registration.", 'error');
   $('set-username').value = myProfile.username;
 };
 
@@ -22680,7 +22732,7 @@ async function moveAsk(body) {
   if (!r.ok) throw Object.assign(new Error(j.error || `The server answered ${r.status}.`), { status: r.status });
   return j;
 }
-const moveWhy = e => (e && e.status === 503 && /limit/i.test(e.message) ? 'Firebase\'s daily reads ran out. They come back at midnight Pacific time: press Carry On then, and it picks up from here.' : (e && e.message) || 'Something went wrong.');
+const moveWhy = e => (e && e.status === 503 && /limit/i.test(e.message) ? 'Firebase\'s daily reads ran out. They reset at midnight Pacific time. Press Carry On then to continue from here.' : (e && e.message) || 'Something went wrong.');
 const moveN = n => Number(n || 0).toLocaleString();
 function renderMovePane(msg) {
   if (!$('move-list')) return;
@@ -22715,7 +22767,7 @@ $('move-count').onclick = async () => {
     s.counted = !run.stop; moveKeep(s);
     const total = groups.reduce((n, g) => n + (s.counts[g] || 0), 0);
     moveRun = null;
-    renderMovePane(s.counted ? `${moveN(total)} documents: copying them all uses about ${moveN(total)} of Firebase's reads (50,000 a day are free, and Frixion itself uses some of those).` : 'Stopped.');
+    renderMovePane(s.counted ? `${moveN(total)} documents. Copying them all uses about ${moveN(total)} of Firebase's reads (50,000 a day are free, and Frixion uses some of those).` : 'Stopped.');
   } catch (e) { moveRun = null; renderMovePane(moveWhy(e)); }
 };
 $('move-copy').onclick = async () => {
@@ -22743,12 +22795,12 @@ $('move-copy').onclick = async () => {
     }
     moveRun = null;
     const all = s.groups.every(g => s.done[g]);
-    renderMovePane(all ? `Done: ${moveN(s.groups.reduce((n, g) => n + (s.copied[g] || 0), 0))} documents copied into Supabase.` : s.groups.some(g => s.copied[g] || s.done[g]) ? 'Stopped. Press Carry On to pick up where it left off.' : 'Stopped.');
+    renderMovePane(all ? `Done: ${moveN(s.groups.reduce((n, g) => n + (s.copied[g] || 0), 0))} documents copied into Supabase.` : s.groups.some(g => s.copied[g] || s.done[g]) ? 'Stopped. Press Carry On to continue.' : 'Stopped.');
   } catch (e) { moveRun = null; renderMovePane(moveWhy(e)); }
 };
 $('move-stop').onclick = () => { if (moveRun) { moveRun.stop = true; renderMovePane('Stopping after this page...'); } };
 $('move-reset').onclick = () => confirmAction({
-  title: 'Start Over', body: 'Forget what was counted and copied on this device? What is already in Supabase stays there; copying again writes it again.',
+  title: 'Start Over', body: 'Forget what was counted and copied on this device? Data already in Supabase stays there. Copying again writes it again.',
   confirmLabel: 'Start Over', danger: false, onConfirm: () => { moveKeep({}); renderMovePane(''); },
 });
 $('admin-search').addEventListener('input', renderAdminList);
@@ -22968,7 +23020,7 @@ function gagRenderStock() {
     const w = ggStockWindow(), now = ggStockNow && ggStockNow.w === w ? JSON.parse(JSON.stringify(ggStockNow)) : { w, seeds: {}, sprinklers: {} };
     now[kind][id] = Math.max(0, Math.min(9999, Math.floor(n)));
     const it = kind === 'seeds' ? GG_SEED_MAP[id] : GG_SPRINKLER_MAP[id];
-    write(ggStockChances, now, n > 0 ? `${it ? it.name : id}: ${now[kind][id]} in stock now, for everyone, until the next restock.` : `${it ? it.name : id} is sold out for everyone until the next restock.`);
+    write(ggStockChances, now, n > 0 ? `${it ? it.name : id}: ${now[kind][id]} in stock for everyone until the next restock.` : `${it ? it.name : id} is sold out for everyone until the next restock.`);
   };
   document.querySelectorAll('[data-stock-add]').forEach(b => {
     b.onclick = () => {
@@ -23071,7 +23123,7 @@ function renderGagLists() {
         const id = btn.closest('.gag-item').dataset.id;
         const it = def.list().find(x => x.id === id);
         confirmAction({
-          title: `Delete ${def.label}`, body: `Delete "${it ? it.name : 'this ' + def.label}"? Players who own it keep nothing from it.`, confirmLabel: 'Delete',
+          title: `Delete ${def.label}`, body: `Delete "${it ? it.name : 'this ' + def.label}"? Players who own it lose it.`, confirmLabel: 'Delete',
           onConfirm: async () => {
             try { await db.collection(def.coll).doc(id).delete(); await loadGardenContent(); renderGagLists(); }
             catch (e) { toast(e.message || 'Could not delete.', 'error'); }
@@ -23093,7 +23145,7 @@ const CC_UP_FNS = {
 const CC_UP_HINTS = {
   click: 'Value is a multiplier above 1. 2 makes every click twice as strong.',
   clickcps: 'Value is a percentage. 1 means each click also gives +1% of your cookies per second.',
-  building: 'Pick the building or item below. Value is a multiplier above 1. 2 doubles what that one makes.',
+  building: 'Pick the building or item below. Value is a multiplier above 1. 2 doubles what it makes.',
   global: 'Value is a percentage. 10 means every building and item makes 10% more.',
   flat: 'Value is cookies per second, added on top of your buildings.',
 };
@@ -23180,7 +23232,7 @@ async function ccPublish(kind) {
     item.id = 'ci_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     clean = ccCleanItem(item);
   }
-  if (!clean) { toast('One of those numbers is out of range. Try something smaller.', 'error'); return; }
+  if (!clean) { toast('One of those numbers is out of range. Use a smaller number.', 'error'); return; }
   clean.createdBy = myUid;
   const btn = $(p + '-publish'); btn.disabled = true;
   try {
@@ -23196,7 +23248,7 @@ function ccDelete(kind, id) {
   const noun = kind === 'upgrades' ? 'upgrade' : 'item';
   confirmAction({
     title: `Delete ${noun}`,
-    body: `Delete "${it ? it.name : 'this ' + noun}"? Players who own it lose it.${kind === 'items' ? ' Upgrades that point at it stop showing up.' : ''}`,
+    body: `Delete "${it ? it.name : 'this ' + noun}"? Players who own it lose it.${kind === 'items' ? ' Upgrades that use it stop appearing.' : ''}`,
     confirmLabel: 'Delete',
     onConfirm: async () => {
       try { await CC_DOC().update({ [kind + '.' + id]: FieldValue.delete() }); }
@@ -23446,7 +23498,7 @@ function createEmojiLayoutEditor(host, initial, opts = {}) {
   const paintHint = () => {
     host.querySelector('.eml-hint').textContent = (mask
       ? 'The circle is the whole avatar and this mask covers it. '
-      : 'The dashed circle is where the avatar sits. ') + 'Drag an emoji to move it, tap one to select it, then change its size with the slider (or scroll over the box) and spin it with the rotation slider (or Shift + scroll).';
+      : 'The dashed circle is where the avatar sits. ') + 'Drag an emoji to move it or tap it to select it. Resize it with the slider (or scroll over the box) and rotate it with the rotation slider (or Shift + scroll).';
   };
   const repaint = () => { paintLayers(); paintControls(); paintPreview(); paintHint(); };
   const touched = () => { pristine = false; };
@@ -23520,7 +23572,7 @@ function createEmojiLayoutEditor(host, initial, opts = {}) {
 let decoEditorInitialized = false;
 let decoMode = 'draw'; // 'draw' | 'emoji' — the emoji path skips needing any drawing skill
 let decoEmojiEditor = null;
-const DECO_DRAW_HINT = 'The dashed circle shows roughly where the avatar itself sits — draw around it (ears, hats, effects) rather than over it.';
+const DECO_DRAW_HINT = 'The dashed circle shows roughly where the avatar sits. Draw around it (ears, hats, effects), not over it.';
 let decoDrawing = false;
 let decoBrushSize = 7;
 let decoErasing = false;
@@ -23593,7 +23645,7 @@ function initDecorationEditor() {
     const on = decoMaskOn();
     document.querySelector('#deco-mode-draw .deco-canvas-wrap').classList.toggle('is-mask', on);
     $('deco-draw-hint').textContent = on
-      ? 'The circle is the whole avatar and your mask covers it, so draw edge to edge. Anything you leave empty lets the real avatar show through.'
+      ? 'The circle is the whole avatar and your mask covers it, so draw to the edges. Empty areas show the real avatar.'
       : DECO_DRAW_HINT;
     decoEmojiEditor.setMask(on);
     updateDecorationPreview();
@@ -23673,7 +23725,7 @@ $('deco-publish-btn').onclick = async () => {
     $('deco-price-input').value = '';
     $('deco-section-input').value = '';
     updateDecorationPreview();
-    toast(decoMaskOn() ? `Published "${name}" to the Avatar Masks section!` : `Published "${name}" to the shop!`);
+    toast(decoMaskOn() ? `Published "${name}" to the Avatar Masks section.` : `Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
 };
 
@@ -23769,7 +23821,7 @@ $('theme-publish-btn').onclick = async () => {
     $('theme-desc-input').value = '';
     $('theme-price-input').value = '';
     $('theme-section-input').value = '';
-    toast(`Published "${name}" to the shop!`);
+    toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
 };
 function renderAdminThemeList() {
@@ -23792,7 +23844,7 @@ const colorListValues = id => ($(id).dataset.colors || '').split(',').filter(c =
 function colorListSet(id, colors, onChange) {
   const box = $(id), cs = colors.slice(0, 8);
   box.dataset.colors = cs.join(',');
-  box.innerHTML = cs.map((c, i) => `<span class="cl-item"><input type="color" value="${esc(c)}" data-cl="${i}" class="deco-color-input" aria-label="Color ${i + 1}">${cs.length > 2 ? `<button type="button" class="cl-rm" data-clrm="${i}" title="Take this color out">&times;</button>` : ''}</span>`).join('')
+  box.innerHTML = cs.map((c, i) => `<span class="cl-item"><input type="color" value="${esc(c)}" data-cl="${i}" class="deco-color-input" aria-label="Color ${i + 1}">${cs.length > 2 ? `<button type="button" class="cl-rm" data-clrm="${i}" title="Remove this color">&times;</button>` : ''}</span>`).join('')
     + (cs.length < 8 ? '<button type="button" class="cl-add" title="Add a color">+</button>' : '');
   box.querySelectorAll('[data-cl]').forEach(inp => {
     inp.oninput = () => { const a = colorListValues(id); a[+inp.dataset.cl] = inp.value; box.dataset.colors = a.join(','); if (onChange) onChange(); };
@@ -23804,7 +23856,8 @@ function colorListSet(id, colors, onChange) {
 // a custom nameplate's background: every color it has, left to right
 function nameplateGradientCSS(np) {
   const cs = (np && Array.isArray(np.colors) ? np.colors : []).map(c => cssColor(c, '#1e1f22'));
-  return cs.length >= 2 ? `linear-gradient(135deg, ${cs.join(', ')})` : cs.length ? cs[0] : '';
+  const flat = cs.length >= 2 ? `linear-gradient(135deg, ${cs.join(', ')})` : cs.length ? cs[0] : '';
+  return np && np.artUrl ? `${np.artUrl} right center / cover no-repeat, ${flat || '#1e1f22'}` : flat;   // (a limited one's picture)
 }
 function updateNameplatePreview() {
   const swatch = $('nameplate-preview-swatch');
@@ -23836,7 +23889,7 @@ $('nameplate-publish-btn').onclick = async () => {
     $('nameplate-name-input').value = '';
     $('nameplate-desc-input').value = '';
     $('nameplate-price-input').value = '';
-    toast(`Published "${name}" to the shop!`);
+    toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
 };
 function renderAdminNameplateList() {
@@ -23898,7 +23951,7 @@ $('banner-publish-btn').onclick = async () => {
     $('banner-name-input').value = '';
     $('banner-desc-input').value = '';
     $('banner-price-input').value = '';
-    toast(`Published "${name}" to the shop!`);
+    toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish. Check your Firestore rules for shopBanners.', 'error'); }
 };
 function renderAdminBannerList() {
@@ -23959,7 +24012,7 @@ $('effect-publish-btn').onclick = async () => {
     $('effect-name-input').value = '';
     $('effect-desc-input').value = '';
     $('effect-price-input').value = '';
-    toast(`Published "${name}" to the shop!`);
+    toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
 };
 function renderAdminProfileEffectList() {
@@ -24046,7 +24099,7 @@ $('frame-publish-btn').onclick = async () => {
     $('frame-name-input').value = '';
     $('frame-desc-input').value = '';
     $('frame-price-input').value = '';
-    toast(`Published "${name}" to the shop!`);
+    toast(`Published "${name}" to the Shop.`);
   } catch (e) { toast(e.message || 'Failed to publish.', 'error'); }
 };
 function renderAdminProfileFrameList() {
@@ -24070,7 +24123,7 @@ function subscribeCustomMusic() {
       .filter(([, v]) => v && typeof v === 'object' && isHttpsUrl(v.src) && v.name)
       .map(([id, v]) => ({
         id, ...v, price: Number(v.price) || 0, featured: !!v.featured,
-        desc: v.desc || 'Plays on a loop for as long as you are signed in.',
+        desc: v.desc || 'Plays on a loop while you are signed in.',
         banner: isHttpsUrl(v.banner) ? v.banner : null, disabled: !!v.disabled,
         cutscenes: (Array.isArray(v.cutscenes) ? v.cutscenes : []).filter(c => c && isHttpsUrl(c.src)).slice(0, 3).map(c => ({ src: c.src, label: String(c.label || 'Animation').slice(0, 20) })),
       }))
@@ -24116,7 +24169,7 @@ if ($('music-name-input')) $('music-name-input').addEventListener('input', updat
 ($('music-publish-btn') || {}).onclick = async () => {
   if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
   const name = ($('music-name-input').value || '').trim();
-  const desc = ($('music-desc-input').value || '').trim() || 'Plays on a loop for as long as you are signed in.';
+  const desc = ($('music-desc-input').value || '').trim() || 'Plays on a loop while you are signed in.';
   const price = parseInt($('music-price-input').value, 10);
   const audio = $('music-audio-input').files[0];
   const bannerFile = $('music-banner-input').files[0];
@@ -24154,7 +24207,7 @@ if ($('music-name-input')) $('music-name-input').addEventListener('input', updat
     $('music-anim-rows').innerHTML = '';
     updateMusicAnimControls();
     status.textContent = '';
-    toast(`Published "${name}" to the shop!`);
+    toast(`Published "${name}" to the Shop.`);
   } catch (e) {
     status.textContent = '';
     toast(e.message || 'Failed to publish the song.', 'error');
@@ -24236,7 +24289,7 @@ if ($('ping-audio-input')) {
     updatePingCardPreview();
     $('ping-featured-input').checked = false;
     status.textContent = '';
-    toast(`Published "${name}" to Shop > Pings!`);
+    toast(`Published "${name}" to Shop > Pings.`);
   } catch (e) {
     status.textContent = '';
     toast(e.message || 'Failed to publish the ping sound.', 'error');
@@ -24251,7 +24304,7 @@ const SHOP_EDIT_TYPES = {
   decorations: { label: 'Avatar Decoration', collection: 'shopDecorations', builtins: AVATAR_DECORATIONS, custom: () => customDecorations.filter(d => !d.mask), render: () => renderAdminDecorationList() },
   masks: { label: 'Avatar Mask', collection: 'shopDecorations', builtins: [], custom: () => customDecorations.filter(d => d.mask), render: () => renderAdminMaskList() },
   themes: { label: 'Theme', collection: 'shopThemes', builtins: SHOP_THEMES, custom: () => customThemes, render: () => renderAdminThemeList() },
-  banners: { label: 'Banner', collection: 'shopBanners', builtins: [], custom: () => customBanners, render: () => renderAdminBannerList() },
+  banners: { label: 'Banner', collection: 'shopBanners', builtins: SHOP_BANNERS, custom: () => customBanners, render: () => renderAdminBannerList() },
   nameplates: { label: 'Nameplate', collection: 'shopNameplates', builtins: NAMEPLATES, custom: () => customNameplates, render: () => renderAdminNameplateList() },
   profile_effects: { label: 'Profile Effect', collection: 'shopProfileEffects', builtins: PROFILE_EFFECTS, custom: () => customProfileEffects, render: () => renderAdminProfileEffectList() },
   profile_frames: { label: 'Profile Frame', collection: 'shopProfileFrames', builtins: PROFILE_FRAMES, custom: () => customProfileFrames, render: () => renderAdminProfileFrameList() },
@@ -24398,7 +24451,7 @@ function finishAdminShopList(wrap, type) {
     ).join(''));
   }
   if (typeof GSR !== 'undefined' && GSR[type] && GSR[type].length) {
-    wrap.insertAdjacentHTML('beforeend', `<div class="admin-gsr-note">+ ${GSR[type].length.toLocaleString()} Great Shop Rush items live in the Shop.</div>`);
+    wrap.insertAdjacentHTML('beforeend', `<div class="admin-gsr-note">+ ${GSR[type].length.toLocaleString()} Great Shop Rush items are in the Shop.</div>`);
   }
   wrap.querySelectorAll('.admin-emoji-chip.editable').forEach(chip => {
     chip.title = 'Click to edit';
@@ -24483,7 +24536,7 @@ async function openShopItemEditor(type, id) {
            <div id="shop-edit-anims"></div>
            <button type="button" class="btn-secondary slim" id="shop-edit-anim-add">+ Add animation</button></div>`
       : `<div class="field full sef-locked">Only the Owner and Co-Owners can change a song's audio, banner or animations, or delete it. You can still change the name, description, price and Featured, and disable songs you added.</div>`)
-      + (custom ? `<label class="shop-edit-check field full"><input type="checkbox" id="shop-edit-disabled"${item.disabled ? ' checked' : ''}> Disabled (hidden from the Shop, nobody can buy it)</label>` : ''));
+      + (custom ? `<label class="shop-edit-check field full"><input type="checkbox" id="shop-edit-disabled"${item.disabled ? ' checked' : ''}> Disabled (hidden from the Shop, can't be bought)</label>` : ''));
     if (canFiles) {
       const refresh = () => {
         const f = $('shop-edit-banner-file').files[0];
@@ -24527,7 +24580,7 @@ async function openShopItemEditor(type, id) {
         <div class="sef-note">Current audio: <b>${esc(fileName(item.src))}</b>. Choose a file to replace it.</div>
         <input type="file" id="shop-edit-audio-file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm" class="music-file-input"></div>
       <div class="field full shop-edit-banner"><label>Banner (optional, shown behind the name on its Shop card)</label><div id="shop-edit-banner-preview"></div><input type="file" id="shop-edit-banner-file" accept="image/*" class="music-file-input">${item.banner ? '<button type="button" class="btn-secondary slim" id="shop-edit-banner-clear">Remove banner</button>' : ''}</div>
-      <label class="shop-edit-check field full"><input type="checkbox" id="shop-edit-disabled"${item.disabled ? ' checked' : ''}> Disabled (hidden from the Shop, nobody can buy it)</label>`);
+      <label class="shop-edit-check field full"><input type="checkbox" id="shop-edit-disabled"${item.disabled ? ' checked' : ''}> Disabled (hidden from the Shop, can't be bought)</label>`);
     let clearedBanner = false;
     const refresh = () => {
       const f = $('shop-edit-banner-file').files[0];
@@ -24665,7 +24718,7 @@ $('shop-edit-delete-btn').onclick = () => {
     // Songs added by staff are stored in one config document. Only the Owner and Co-Owners can delete one; other staff can only disable it.
     if (!isOwner) { toast('Only the Owner and Co-Owners can delete a song. You can disable it instead.', 'error'); return; }
     confirmAction({
-      title: 'Delete song', body: `Delete "${item ? item.name : 'this song'}" for good? It disappears from the Shop and from everyone who bought it, and this cannot be undone. To only hide it from the Shop, disable it instead.`, confirmLabel: 'Delete song',
+      title: 'Delete song', body: `Permanently delete "${item ? item.name : 'this song'}"? It is removed from the Shop and from everyone who bought it. This cannot be undone. To only hide it from the Shop, disable it instead.`, confirmLabel: 'Delete song',
       onConfirm: async () => {
         try {
           await db.collection('config').doc('customMusic').set({ [id]: FieldValue.delete() }, { merge: true });
@@ -24679,7 +24732,7 @@ $('shop-edit-delete-btn').onclick = () => {
   if (type === 'pings') {
     if (!isOwner) { toast('Only the Owner and Co-Owners can delete custom pings.', 'error'); return; }
     confirmAction({
-      title: 'Delete ping sound', body: `Delete "${item ? item.name : 'this ping sound'}" for good? It disappears from the Shop and from everyone who bought it, and this cannot be undone.`, confirmLabel: 'Delete ping',
+      title: 'Delete ping sound', body: `Permanently delete "${item ? item.name : 'this ping sound'}"? It is removed from the Shop and from everyone who bought it. This cannot be undone.`, confirmLabel: 'Delete ping',
       onConfirm: async () => {
         try {
           await db.collection('config').doc('customPings').set({ [id]: FieldValue.delete() }, { merge: true });
@@ -24757,7 +24810,7 @@ function renderBundlePicked() {
     const [cat, id] = bundleItemKey(k), item = find(cat, id);
     return `<div class="admin-emoji-chip bundle-chip${item ? '' : ' is-gone'}" data-i="${i}"><span class="admin-chip-tag">${esc(SHOP_KIND_LABELS[cat] || cat)}</span>`
       + `<span>${esc(item ? item.name : id)}</span><span class="admin-chip-tag">${item ? esc(fmtOrbs(Number(item.price) || 0)) : 'Not for sale'}</span>`
-      + `<button type="button" class="rm bundle-chip-rm" title="Take it out" aria-label="Take ${esc(item ? item.name : id)} out">${BUNDLE_X_SVG}</button></div>`;
+      + `<button type="button" class="rm bundle-chip-rm" title="Remove" aria-label="Remove ${esc(item ? item.name : id)}">${BUNDLE_X_SVG}</button></div>`;
   }).join('') : '<div class="bundle-picked-empty">Nothing yet. Search below to add items.</div>';
   wrap.querySelectorAll('.bundle-chip-rm').forEach(rm => {
     rm.onclick = () => { bundleEdit.items.splice(+rm.closest('[data-i]').dataset.i, 1); renderBundlePicked(); renderBundleSearch(); };
@@ -24834,9 +24887,9 @@ async function saveBundle() {
   if (!isAdmin && !isOwner) return;
   const name = $('bundle-name-input').value.trim(), desc = $('bundle-desc-input').value.trim();
   const pctRaw = $('bundle-pct-input').value.trim(), priceRaw = $('bundle-price-input').value.trim();
-  if (!name) { toast('Give it a name.', 'error'); return; }
+  if (!name) { toast('Enter a name.', 'error'); return; }
   if (bundleEdit.items.length < 2) { toast('Pick at least 2 items.', 'error'); return; }
-  if (bundleEditTotal().missing) { toast('Take out the items that aren\'t for sale first.', 'error'); return; }
+  if (bundleEditTotal().missing) { toast('Remove the items that aren\'t for sale first.', 'error'); return; }
   let pct = null, price = null;
   if (priceRaw !== '') {
     price = Number(priceRaw);
@@ -24866,7 +24919,7 @@ function deleteBundle() {
   const reset = b.builtin;
   confirmAction({
     title: reset ? `Reset ${b.name}?` : `Delete ${b.name}?`,
-    body: reset ? 'It goes back to how it came, with its own items, price and name.' : 'It comes out of the Shop. Anyone who bought it keeps the items.',
+    body: reset ? 'It goes back to its original items, price and name.' : 'It is removed from the Shop. Anyone who bought it keeps the items.',
     confirmLabel: reset ? 'Reset' : 'Delete',
     onConfirm: async () => {
       try {
@@ -25000,7 +25053,7 @@ function bcMgrSyncControls() {
   if ($('bc-mgr-del-btn')) $('bc-mgr-del-btn').classList.toggle('hidden', !bcMgr.editId || bcMgr.editBuiltin);
   if ($('bc-mgr-cancel-btn')) $('bc-mgr-cancel-btn').classList.toggle('hidden', !bcMgr.editId);
   if ($('bc-mgr-title')) $('bc-mgr-title').textContent = bcMgr.editId
-    ? `Edit Card Brand — ${$('bc-mgr-name').value || bcMgr.editId}`
+    ? `Edit Card Brand: ${$('bc-mgr-name').value || bcMgr.editId}`
     : 'Create a Bank Card Brand';
   if ($('bc-mgr-image-url-note')) {
     $('bc-mgr-image-url-note').textContent = bcMgr.existingBgImage && !bcMgr.previewBlobUrl ? 'Using saved card background image (pick a file above to replace).' : '';
@@ -25184,7 +25237,7 @@ async function initBankCardManager() {
       const id = bcMgr.editId, name = ($('bc-mgr-name').value || id);
       confirmAction({
         title: 'Reset Built-in Card',
-        body: `Restore "${name}" back to its default Frixion look, emblem, tax, and difficulty?`,
+        body: `Restore "${name}" to its default look, emblem, tax and difficulty?`,
         confirmLabel: 'Reset to Default',
         danger: false,
         onConfirm: async () => {
@@ -25325,27 +25378,27 @@ async function renderAdminActions() {
   const ban = banStatus(u), punish = canManagePlatformUser(u);   // (the same rank: Orbs, Premium, items and badges only)
   queueMicrotask(() => { renderCoOwnerBlock(wrap, u); renderOwnerGrantBlock(wrap, u); });
   wrap.innerHTML = `
-    <div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${esc(u.username)}${roleTag(u)}</div><div class="as-sub">${ban.banned ? ('Banned — ' + esc(ban.reason)) : 'Not banned'}</div></div></div>
-    ${punish ? '' : '<div class="ab-note admin-same-rank">The same rank as you: you can change their Orbs, Premium, Shop items and badges, but banning, timing out, ranks and deleting take a higher rank.</div>'}
+    <div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${esc(u.username)}${roleTag(u)}</div><div class="as-sub">${ban.banned ? ('Banned: ' + esc(ban.reason)) : 'Not banned'}</div></div></div>
+    ${punish ? '' : '<div class="ab-note admin-same-rank">Same rank as you. You can change their Orbs, Premium, Shop items and badges. Banning, timing out, ranks and deleting need a higher rank.</div>'}
     <div class="admin-block">
-      <div class="ab-title">Orbs — Balance: ${orbsLabel(u)}</div>
+      <div class="ab-title">Orbs · Balance: ${orbsLabel(u)}</div>
       <div class="ab-row">
         <input id="admin-orbs-amt" type="number" placeholder="Amount" class="fld-input">
         <button class="btn-accent-inline slim" id="admin-orbs-grant">Grant</button>
         <button class="btn-secondary slim" id="admin-orbs-remove">Remove</button>
-        <button class="btn-secondary slim" id="admin-orbs-set" title="Their balance becomes exactly this number">Set To</button>
+        <button class="btn-secondary slim" id="admin-orbs-set" title="Sets their balance to exactly this number">Set To</button>
       </div>
       <div class="ab-row" style="margin-top:8px">
         <button class="btn-secondary slim admin-equilibrium" id="admin-orbs-zero">Equilibrium Button</button>
-        <span class="ab-note">Their Orbs become exactly 0, from above or below. Landing on 0 is worth something.</span>
+        <span class="ab-note">Sets their Orbs to exactly 0, from above or below. Landing on 0 has a reward.</span>
       </div>
       ${isOwner ? `<div class="ab-row" style="margin-top:8px">
         <span class="ab-note">${u.infOrbs === true ? 'Has infinite Orbs: they show as Inf and never go down.' : 'Infinite Orbs show as Inf and never go down.'}</span>
-        <button class="${u.infOrbs === true ? 'btn-secondary' : 'btn-accent-inline'} slim" id="admin-inf-btn">${u.infOrbs === true ? 'Take Away Infinite Orbs' : 'Give Infinite Orbs'}</button>
+        <button class="${u.infOrbs === true ? 'btn-secondary' : 'btn-accent-inline'} slim" id="admin-inf-btn">${u.infOrbs === true ? 'Remove Infinite Orbs' : 'Give Infinite Orbs'}</button>
       </div>` : ''}
     </div>
     ${realOwner() ? `<div class="admin-block" id="admin-gubby-block">
-      <div class="ab-title">GubbyCoin (Gubbys) — Balance: <span id="admin-gubby-bal">Loading…</span></div>
+      <div class="ab-title">GubbyCoin (Gubbys) · Balance: <span id="admin-gubby-bal">Loading…</span></div>
       <div class="ab-row">
         <input id="admin-gubby-amt" type="text" inputmode="decimal" placeholder="Amount (e.g. 1 or 0.0000000000306113)" class="fld-input">
         <button type="button" class="btn-accent-inline slim" id="admin-gubby-give" title="Counts toward the shared 9,000,000 GubbyCoin limit">Give</button>
@@ -25354,7 +25407,7 @@ async function renderAdminActions() {
       <div class="ab-note" id="admin-gubby-cap" style="margin-top:6px;">Give counts toward the 9,000,000 limit. Give (No Limit) does not.</div>
     </div>` : ''}
     <div class="admin-block">
-      <div class="ab-title">Frixion Premium — ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}</div>
+      <div class="ab-title">Frixion Premium · ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}</div>
       <div class="ab-row">
         <input id="admin-premium-days" type="number" min="1" placeholder="Days" class="fld-input">
         <button class="btn-accent-inline slim" id="admin-premium-grant">Grant</button>
@@ -25362,7 +25415,7 @@ async function renderAdminActions() {
       </div>
     </div>
     ${punish ? `<div class="admin-block">
-      <div class="ab-title">Mute${muteStatus(u).muted ? ' — muted' : ''}</div>
+      <div class="ab-title">Mute${muteStatus(u).muted ? ' (muted)' : ''}</div>
       ${muteStatus(u).muted ? `
       <div class="ab-row">
         <button class="btn-secondary slim" id="admin-unmute-btn">Unmute</button>
@@ -25373,7 +25426,7 @@ async function renderAdminActions() {
       </div>`}
     </div>
     <div class="admin-block">
-      <div class="ab-title">Ban${ban.banned ? ' — banned' : ''}</div>
+      <div class="ab-title">Ban${ban.banned ? ' (banned)' : ''}</div>
       ${ban.banned ? `
       <div class="ab-row">
         <button class="btn-secondary slim" id="admin-unban-btn">Unban</button>
@@ -25386,12 +25439,12 @@ async function renderAdminActions() {
     ${isOwner && punish ? `<div class="admin-block">
       <div class="ab-title">Rank</div>
       <div class="ab-row"><select id="admin-rank-select" class="fld-input"><option value="">No rank</option>${customRanks.map(r => `<option value="${esc(r.id)}"${u.customRank === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
-        <span class="ab-note">${customRanks.length ? 'Just a tag next to their name.' : 'Make ranks in the Ranks tab.'}</span></div>
+        <span class="ab-note">${customRanks.length ? 'Only a tag next to their name.' : 'Make ranks in the Ranks tab.'}</span></div>
     </div>` : ''}
     ${isOwner ? `<div class="admin-block">
       <div class="ab-title">Badges</div>
       <div class="admin-badge-picks">${Object.entries(STAFF_BADGES).map(([id, b]) => `<label class="admin-badge-pick"><input type="checkbox" data-staff-badge="${id}"${(u.staffBadges || []).includes(id) ? ' checked' : ''}>${badgeSvg(BADGE_PATHS[id], b.color, 18)}<span>${esc(b.name)}</span></label>`).join('')}</div>
-      <div class="ab-note" style="margin-top:6px">Shown on their profile. Account Age, Game Time, Gifting and the rest they earn by themselves.</div>
+      <div class="ab-note" style="margin-top:6px">Shown on their profile. Account Age, Game Time, Gifting and the other badges are earned automatically.</div>
     </div>` : ''}
     ${isOwner ? `
     ${punish ? `<div class="admin-block">
@@ -25425,7 +25478,7 @@ async function renderAdminActions() {
       <div class="ab-title">Danger Zone</div>
       <button class="btn-danger" id="admin-delete-btn">Delete Account</button>
       <button class="btn-secondary" id="admin-fake-delete-btn" style="margin-top:8px">Fake Delete (logs out)</button>
-      <div class="ab-note" style="margin-top:6px;opacity:.7;font-size:12px">Delete Account immediately terminates the account and removes all its data, DMs, groups and friend entries. Fake Delete plays the skull sequence and signs them out.</div>
+      <div class="ab-note" style="margin-top:6px;opacity:.7;font-size:12px">Delete Account immediately deletes the account and all its data, DMs, groups and friend entries. Fake Delete plays the skull sequence and signs them out.</div>
     </div>` : ''}` : ''}`;
 
   $('admin-orbs-grant').onclick = () => adminAdjustOrbs(u.username, 1);
@@ -25446,7 +25499,7 @@ async function renderAdminActions() {
     const id = cb.dataset.staffBadge, b = STAFF_BADGES[id];
     try {
       await db.collection('users').doc(u.username).update({ staffBadges: cb.checked ? FieldValue.arrayUnion(id) : FieldValue.arrayRemove(id) });
-      toast(cb.checked ? `Gave ${u.username} the ${b.name} badge.` : `Took the ${b.name} badge from ${u.username}.`);
+      toast(cb.checked ? `Gave ${u.username} the ${b.name} badge.` : `Removed the ${b.name} badge from ${u.username}.`);
     } catch (err) { cb.checked = !cb.checked; toast('Could not change that badge.', 'error'); }
   });
   // infinite Orbs (v4.64): the Owner and Co-Owners only (firestore.rules: nobody gives it to themselves, Admins can't)
@@ -25559,7 +25612,7 @@ async function adminSetOrbs(u, value, equilibrium) {
   const to = equilibrium ? 0 : Math.trunc(n);
   try {
     await db.collection('users').doc(u.username).update({ orbs: to, ...(u.infOrbs === true && isOwner ? { infOrbs: FieldValue.delete() } : {}) });
-    toast(equilibrium ? `Equilibrium. ${u.username} has exactly 0 Orbs.` : `${u.username} has ${fmtOrbs(to)} Orbs now.`);
+    toast(equilibrium ? `${u.username} now has exactly 0 Orbs.` : `${u.username} has ${fmtOrbs(to)} Orbs now.`);
     renderAdminActions();
   } catch (e) { toast('Could not set Orbs.', 'error'); }
 }
@@ -25732,10 +25785,10 @@ function showPasswordHelp(username) {
   const note = $('admin-pass-note'), btn = $('admin-pass-btn');
   if (!note || !btn) return;
   if (!realOwner()) { note.textContent = 'Only the Owner can help with passwords.'; return; }
-  note.textContent = 'Makes a code they type in the password box. It logs them in once, then it\'s used up. Their own password doesn\'t change.';
+  note.textContent = 'Makes a code they type in the password box. It works for one login. Their own password doesn\'t change.';
   btn.disabled = false;
   btn.onclick = () => confirmAction({
-    title: 'One-Time Password', body: `Make a one-time password for ${username}? It logs them in once. It doesn't expire, so only give it to them.`,
+    title: 'One-Time Password', body: `Make a one-time password for ${username}? It works for one login and doesn't expire, so only give it to them.`,
     confirmLabel: 'Create It', danger: false,
     onConfirm: async () => {
       try {
@@ -25745,7 +25798,7 @@ function showPasswordHelp(username) {
         if (!r.ok || !j.password) throw new Error(j.error || 'Could not make one.');
         const out = $('admin-pass-out');
         if (out) out.innerHTML = `<div class="ab-row" style="margin-top:8px"><input class="fld-input" id="admin-otp" readonly value="${esc(j.password)}" style="font-family:monospace;letter-spacing:2px"><button class="btn-secondary slim" id="admin-otp-copy">Copy</button></div>
-          <div class="ab-note" style="margin-top:6px;opacity:.7;font-size:12px">Give it to ${esc(username)}. It's shown only this once and works for one login.</div>`;
+          <div class="ab-note" style="margin-top:6px;opacity:.7;font-size:12px">Give it to ${esc(username)}. It's shown only once and works for one login.</div>`;
         if ($('admin-otp-copy')) $('admin-otp-copy').onclick = () => navigator.clipboard.writeText(j.password).then(() => toast('Copied.')).catch(() => {});
         toast(`Made a one-time password for ${username}.`);
         showUnusedCodes(username);
@@ -25833,7 +25886,7 @@ async function adminDelete() {
   if (!adminSelectedUser || !guardPlatformTarget(adminSelectedUser)) return;
   const target = adminSelectedUser;
   confirmAction({
-    title: 'Delete Account', body: `Immediately terminate ${target} and delete all their data, DMs, groups and friend entries? This cannot be undone.`, confirmLabel: 'Delete Account',
+    title: 'Delete Account', body: `Immediately delete ${target} and all their data, DMs, groups and friend entries? This cannot be undone.`, confirmLabel: 'Delete Account',
     onConfirm: async () => {
       try {
         const token = await auth.currentUser.getIdToken(true);
@@ -25845,7 +25898,7 @@ async function adminDelete() {
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !j.ok) throw new Error(j.error || 'Could not delete account.');
         delete profileCache[target];
-        toast(`${target} was immediately terminated and removed from the database.`);
+        toast(`${target} was deleted from the database.`);
       } catch (e) { toast(e.message || 'Could not delete account.', 'error'); return; }
       adminSelectedUser = null;
       renderAdminList();
@@ -25873,7 +25926,7 @@ async function cleanupDeletedAccount(target) {
   askedBy.forEach(u => jobs.push(u.ref.update({ outgoingRequests: out })));
   servers.forEach(s => { if (s.data().ownerId !== target) jobs.push(s.ref.update({ members: out })); });
   const done = (await Promise.allSettled(jobs)).filter(r => r.status === 'fulfilled').length;
-  if (done) toast(`Took ${target} out of their DMs, groups and friend lists.`);
+  if (done) toast(`Removed ${target} from their DMs, groups and friend lists.`);
   return done;
 }
 // Owner-only rehearsal: identical sequence for the target, but it just signs them out.
@@ -25882,11 +25935,11 @@ async function adminFakeDelete() {
   if (!adminSelectedUser || !guardPlatformTarget(adminSelectedUser)) return;
   const target = adminSelectedUser;
   confirmAction({
-    title: 'Fake Delete', body: `Play the full Account Terminated sequence for ${target}? Nothing is deleted. They are just signed out at the end.`, confirmLabel: 'Fake Delete', danger: false,
+    title: 'Fake Delete', body: `Play the full Account Terminated sequence for ${target}? Nothing is deleted. They are only signed out at the end.`, confirmLabel: 'Fake Delete', danger: false,
     onConfirm: async () => {
       try {
         await db.collection('users').doc(target).update({ terminated: { mode: 'fake', by: myUid, nonce: Date.now(), at: Date.now() } });
-        toast(`Fake delete sent to ${target}. Their account is safe.`);
+        toast(`Fake delete sent to ${target}. Nothing was deleted.`);
       } catch (e) { toast(e.message || 'Could not send fake delete.', 'error'); }
     },
   });
@@ -26083,6 +26136,7 @@ async function sendEarn() {
     earnTries = 0;
     if (Number.isFinite(res.cap) && Number.isFinite(res.left)) earnGotKnown = { day: new Date().toISOString().slice(0, 10), got: Math.max(0, res.cap - res.left), at: Date.now() };
     if (res.added < n) earnCapped();
+    if (window.FxSeason) FxSeason.earned(res.xp);   // (Orbs from games are Seasonal Pass XP too)
   } catch (e) {
     // no connection: tried again a few times, a little later each time; anything else (signed out, banned) drops it
     if (e.offline && ++earnTries <= 3 && myUid === who) { earnQueued += n; earnTimer = setTimeout(flushEarn, 5000 * earnTries); }
@@ -26097,7 +26151,7 @@ function earnResetText() {
   const d = new Date();
   return timeStr(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1));
 }
-function earnCapText() { return `You've reached today's limit of ${fmtOrbs(earnCap())} Orbs from games. It starts over at ${earnResetText()}.`; }
+function earnCapText() { return `You've reached today's limit of ${fmtOrbs(earnCap())} Orbs from games. It resets at ${earnResetText()}.`; }
 function earnCapped() {
   const day = new Date().toISOString().slice(0, 10);
   if (earnCapDay === day) return;   // once a day is enough
@@ -26126,7 +26180,7 @@ function updateEarnLeft() {
   const sp = activeSubPlan(myProfile);
   const html = left > 0
     ? `You can still get <b>${fmtOrbs(left)}</b> Orbs from games today <span class="fg-left-cap">(${sp ? `${fmtOrbs(cap)} a day with ${esc(sp.name)}` : `${fmtOrbs(EARN_CAP)} a day, up to ${fmtOrbs(1000000)} with Subscriptions`})</span>`
-    : `You've got all ${fmtOrbs(cap)} Orbs from games for today. It starts over at ${earnResetText()}.`;
+    : `You've earned all ${fmtOrbs(cap)} Orbs from games today. It resets at ${earnResetText()}.`;
   els.forEach(e => { e.innerHTML = html; });
 }
 function loadEarnLeft() {
@@ -26146,7 +26200,7 @@ addEventListener('pagehide', () => {
 // The Shop's built-in prices, for functions/api/admin/buy, which can't read this file: the Owner's and Co-Owners' apps
 // save them to shopPrices/builtin whenever they differ (unless a newer version of Frixion already saved its own).
 function builtinShopPrices() {
-  const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, music: MUSIC_TRACKS, fonts: SHOP_FONTS };
+  const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, banners: SHOP_BANNERS, music: MUSIC_TRACKS, fonts: SHOP_FONTS };
   return Object.fromEntries(Object.entries(lists).map(([cat, list]) =>
     [cat, Object.fromEntries(list.filter(i => !i.disabled && Number.isInteger(i.price) && i.price >= 0).map(i => [i.id, i.price]))]));
 }
@@ -26592,7 +26646,7 @@ function cashOutCookies(){
       _cookieSavedSig=cookieSig();   // (that was the save)
       refreshCaps();
       if(currentGameId==='cookie'){ renderCookieShop(); updateCookieView(); }
-      showToast('Cashed out '+fmtOrbs(paid)+' Orbs. Fresh run started.');
+      showToast('Cashed out '+fmtOrbs(paid)+' Orbs. New run started.');
     }
   });
   });
@@ -26791,7 +26845,7 @@ function ggQuestsHtml(){
       <div class="gg-grow gg-quest-bar"><div class="gg-grow-bar" style="width:${Math.round(p/q.n*100)}%"></div></div>
       <div class="gg-quest-foot"><span>${fmtNum(p)} / ${fmtNum(q.n)} &middot; pays ${SHK} ${fmtNum(q.r)}</span>${Q.c[i]?'<span class="gg-quest-done">Claimed</span>':`<button class="gg-btn gg-quest-claim" ${ready?'':'disabled'} onclick="ggClaimQuest(${i})">Claim</button>`}</div></div>`; }).join('');
   const hrs=Math.floor(left/3600000), mins=Math.ceil((left%3600000)/60000);
-  return `<div class="gg-spr-note">Three new quests every day at midnight UTC (in ${hrs?hrs+'h ':''}${mins}m). The same three for everyone.</div><div class="gg-quest-list">${rows}</div>`;
+  return `<div class="gg-spr-note">Three new quests every day at midnight UTC (in ${hrs?hrs+'h ':''}${mins}m). Everyone gets the same three.</div><div class="gg-quest-list">${rows}</div>`;
 }
 function ggClaimQuest(i){
   const Q=ggQuestsToday(), q=Q.q[i]; if(!q||Q.c[i]||(Q.p[i]||0)<q.n) return;
@@ -26874,7 +26928,7 @@ function ggOnProfileUpdate(){
   const g=ggRaccoonGranted(), changed=ggRaccoonSeen!==null&&ggRaccoonSeen!==g;
   ggRaccoonSeen=g;
   if(!changed) return;
-  if(g) showToast('🦝 You were given the Raccoon in Grow a Garden!');
+  if(g) showToast('You were given the Raccoon in Grow a Garden.');
   if(currentGameId==='growgarden'&&document.getElementById('gg-plots')){ renderGGShop(); renderGardenPets(); updateGGBank(); }
 }
 // A pet has one function: 'sell' (+% sell value, stacks), 'mult' (multiplies every Sheckle earned),
@@ -27011,8 +27065,8 @@ function renderGardenAll(){
         <div class="gg-bank-sub">Sheckles &middot; <span id="gg-boost">Harvest crops, then sell them</span></div>
       </div>
       <div class="gg-actions">
-        <button class="gg-btn gg-harvest" onclick="ggHarvestAll()">🧺 Harvest All</button>
-        <button class="gg-btn gg-shovel-btn${ggShovel?' on':''}" onclick="ggToggleShovel()">🪏 Shovel</button>
+        <button class="gg-btn gg-harvest" onclick="ggHarvestAll()">Harvest All</button>
+        <button class="gg-btn gg-shovel-btn${ggShovel?' on':''}" onclick="ggToggleShovel()">Shovel</button>
         <button class="gg-btn gg-cash" onclick="ggCashOut()">Cash Out (${fmtNum(GG_CASH_RATE)} ${SHK} = 1 <span class="orb-ic"></span>)</button>
         <button class="gg-btn gg-visit-btn" onclick="ggVisitAsk()">Visit a Garden</button>
         
@@ -27026,14 +27080,14 @@ function renderGardenAll(){
         <div class="gg-plots" id="gg-plots"></div>
         <div class="gg-pets-layer" id="gg-pets-layer"></div>
         <div class="gg-hint" id="gg-hint">Pick a seed and tap a plot to plant. Crops regrow after every harvest, so harvest into your basket and sell, or dig a plant up with the shovel. Weather gives growing crops mutations that make them worth more.</div>
-        <div class="egg-tip">Twelve plots of the same seed? Someone should try that.</div>
+        <div class="egg-tip">Try planting the same seed in all twelve plots.</div>
       </div>
       <div class="gg-shop">
         <div class="gg-shoptabs">
-          <button class="gg-shoptab${ggShopTab==='seeds'?' on':''}" data-tab="seeds" onclick="ggSetShopTab('seeds')">🌱 Seeds</button>
-          <button class="gg-shoptab${ggShopTab==='sprinklers'?' on':''}" data-tab="sprinklers" onclick="ggSetShopTab('sprinklers')">💧 Sprinklers</button>
-          <button class="gg-shoptab${ggShopTab==='pets'?' on':''}" data-tab="pets" onclick="ggSetShopTab('pets')">🐾 Pets</button>
-          <button class="gg-shoptab${ggShopTab==='sell'?' on':''}" data-tab="sell" onclick="ggSetShopTab('sell')">🧺 Sell</button>
+          <button class="gg-shoptab${ggShopTab==='seeds'?' on':''}" data-tab="seeds" onclick="ggSetShopTab('seeds')">Seeds</button>
+          <button class="gg-shoptab${ggShopTab==='sprinklers'?' on':''}" data-tab="sprinklers" onclick="ggSetShopTab('sprinklers')">Sprinklers</button>
+          <button class="gg-shoptab${ggShopTab==='pets'?' on':''}" data-tab="pets" onclick="ggSetShopTab('pets')">Pets</button>
+          <button class="gg-shoptab${ggShopTab==='sell'?' on':''}" data-tab="sell" onclick="ggSetShopTab('sell')">Sell</button>
           <button class="gg-shoptab${ggShopTab==='quests'?' on':''}" data-tab="quests" onclick="ggSetShopTab('quests')">Quests</button>
           <button class="gg-shoptab${ggShopTab==='backpack'?' on':''}" data-tab="backpack" onclick="ggSetShopTab('backpack')">Backpack</button>
           <button class="gg-shoptab${ggShopTab==='trades'?' on':''}" data-tab="trades" onclick="ggSetShopTab('trades')">Trades<span class="gg-trade-badge hidden" id="gg-trade-badge"></span></button>
@@ -27093,7 +27147,7 @@ function renderGGPlots(){
 let ggVisit=null, ggVisitTimer=0;   // { name, display, data } while you're looking at someone's garden
 const ggVisitedNames=new Set();
 function ggVisitAsk(){
-  confirmAction({ title:'Visit a Garden', body:'Whose garden do you want to see? Type their username.', danger:false, confirmLabel:'Visit',
+  confirmAction({ title:'Visit a Garden', body:'Enter the username of the garden\'s owner.', danger:false, confirmLabel:'Visit',
     input:{ placeholder:'Username', maxLength:40 }, onConfirm: typed=>ggVisitGarden(String(typed||'').trim()) });
 }
 async function ggVisitGarden(username){
@@ -27133,7 +27187,7 @@ function ggVisitRender(){
         <button class="gg-btn gg-harvest" onclick="ggVisitEnd()">Back to My Garden</button>
       </div>
     </div>
-    <div class="gg-visit-note">You're looking at <b>${escapeHtml(ggVisit.display)}</b>'s garden as it is right now. You can look, but not touch.</div>
+    <div class="gg-visit-note">You're viewing <b>${escapeHtml(ggVisit.display)}</b>'s garden as it is now. You can't change anything in it.</div>
     ${started?`<div class="gg-garden gg-visit-garden"><div class="gg-plots" id="gg-visit-plots"></div></div>
     <div class="gg-visit-pets">${pets.length?`<b>Pets:</b> ${pets.map(p=>`<span class="gg-visit-pet">${p.ic||''} ${escapeHtml(p.name)}</span>`).join('')}`:'No pets yet.'}</div>`
       :`<div class="gg-visit-empty">${escapeHtml(ggVisit.display)} hasn't started a garden yet.</div>`}`;
@@ -27215,7 +27269,7 @@ function ggMove(items,sign){ GG_KINDS.forEach(kind=>Object.entries((items&&items
 // then lists only what that offer had.
 let ggTradeWith=null, ggTradeCounter=null;
 let ggTradeSel={side:null,keys:new Set()};   // (#144) the items picked by clicking them; one side at a time
-const GG_TRADE_DESC='Pick how many of each to give and to get. They can accept it or decline it; until they answer, what you give waits in the trade.';
+const GG_TRADE_DESC='Pick how many of each to give and get. What you give is held in the trade until they accept or decline.';
 async function ggOpenTrade(name,counterOf){
   name=String(name||'').trim().replace(/^@/,'');
   if(!name||!UC) return;
@@ -27240,7 +27294,7 @@ async function ggOpenTrade(name,counterOf){
   };
   const shown=displayNameOf({...d, username:name});
   $('gg-trade-title').textContent=counterOf?`Counteroffer to ${shown}`:`Trade with ${shown}`;
-  document.querySelector('#gg-trade-modal .desc').textContent=counterOf?'Change what each side gives. Sending your counteroffer turns their offer down and sends yours back.':GG_TRADE_DESC;
+  document.querySelector('#gg-trade-modal .desc').textContent=counterOf?'Change what each side gives. Sending your counteroffer declines their offer.':GG_TRADE_DESC;
   $('gg-trade-send').textContent=counterOf?'Send Counteroffer':'Send Offer';
   $('gg-trade-give').innerHTML=col(ggBp(),'give');
   $('gg-trade-want').innerHTML=col(theirs,'want');
@@ -27352,11 +27406,11 @@ async function ggRenderTrades(){
   const card=(t,acts)=>`<div class="gg-trade" data-tr="${escapeHtml(t.id)}"><div class="gg-trade-line">${t.from===myUid?`You offer <b>${who(t.to)}</b>`:t.counterOf?`<b>${who(t.from)}</b> sent a counteroffer. They offer you`:`<b>${who(t.from)}</b> offers you`} ${escapeHtml(ggTradeText(t.give))}, for ${escapeHtml(ggTradeText(t.want))}.</div>${t.note?`<div class="gg-trade-note">"${escapeHtml(t.note)}"</div>`:''}${acts?`<div class="gg-trade-acts">${acts}</div>`:''}</div>`;
   const incoming=got.theirs.filter(t=>t.status==='open'), outgoing=got.mine.filter(t=>t.status==='open');
   const past=[...got.mine,...got.theirs].filter(t=>t.status!=='open').sort((x,y)=>(Number(y.decidedAt)||Number(y.at)||0)-(Number(x.decidedAt)||Number(x.at)||0)).slice(0,8);
-  const said={accepted:'Done', declined:'Declined', cancelled:'Taken back'};
-  body.innerHTML=`<div class="gg-spr-note">Offer seeds and sprinklers from your backpack for some from someone else's. They accept or decline it. You can also offer a trade from someone's garden when you visit it.</div>
+  const said={accepted:'Done', declined:'Declined', cancelled:'Withdrawn'};
+  body.innerHTML=`<div class="gg-spr-note">Trade seeds and sprinklers from your backpack with other people. They accept or decline. You can also offer a trade when you visit someone's garden.</div>
     <button class="gg-btn gg-trade-new" onclick="ggTradeAsk()">Offer a Trade</button>
     ${incoming.length?`<div class="gg-trade-h">Offers for you</div>`+incoming.map(t=>card(t,`<button class="gg-btn gg-harvest" data-tr-do="accept">Accept</button><button class="gg-btn" data-tr-do="counter">Counteroffer</button><button class="gg-btn gg-decline" data-tr-do="decline">Decline</button>`)).join(''):''}
-    ${outgoing.length?`<div class="gg-trade-h">Waiting for an answer</div>`+outgoing.map(t=>card(t,`<button class="gg-btn" data-tr-do="cancel">Take It Back</button>`)).join(''):''}
+    ${outgoing.length?`<div class="gg-trade-h">Waiting for an answer</div>`+outgoing.map(t=>card(t,`<button class="gg-btn" data-tr-do="cancel">Withdraw</button>`)).join(''):''}
     ${past.length?`<div class="gg-trade-h">Before</div>`+past.map(t=>card(t,`<span class="gg-trade-said">${t.status==='declined'&&t.countered?'Countered':(said[t.status]||escapeHtml(t.status))}</span>`)).join(''):''}
     ${!incoming.length&&!outgoing.length&&!past.length?'<div class="gg-empty">No trades yet.</div>':''}`;
   ggTradeBadge(incoming.length);
@@ -27389,7 +27443,7 @@ function ggTradeLive(){
       }
       if(ggTradeCounter===c.doc.id&&!$('gg-trade-modal').classList.contains('hidden')&&!$('gg-trade-send').disabled){
         closeModal('gg-trade-modal');
-        showToast('They took that offer back.');
+        showToast('They withdrew that offer.');
       }
     });
     if(added&&onTab) ggRenderTrades();
@@ -27397,7 +27451,7 @@ function ggTradeLive(){
 }
 function ggTradeBadge(n){ const e=document.getElementById('gg-trade-badge'); if(e){ e.textContent=n||''; e.classList.toggle('hidden',!n); } }
 function ggTradeAsk(){
-  confirmAction({ title:'Offer a Trade', body:'Who do you want to trade with? Type their username.', danger:false, confirmLabel:'Next',
+  confirmAction({ title:'Offer a Trade', body:'Enter the username of the person you want to trade with.', danger:false, confirmLabel:'Next',
     input:{ placeholder:'Username', maxLength:40 }, onConfirm: typed=>ggOpenTrade(typed) });
 }
 async function ggTradeAction(what,t){
@@ -27420,7 +27474,7 @@ async function ggTradeAction(what,t){
       ggMove(r.trade.give,1);
       _ggSavedSig='';
       try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }
-      showToast('Offer taken back. Your things are in your backpack again.');
+      showToast('Offer withdrawn. Your items are back in your backpack.');
     }
     else showToast('Offer declined.');
   }catch(e){ showToast(e.message||'That didn\'t work.'); }
@@ -27437,7 +27491,7 @@ function ggTradeNotice(){
   try{ localStorage.setItem(key,String(n.at)); }catch(e){}
   if(Date.now()-Number(n.at)>3*86400000) return;
   const who=displayNameOf(profileCache[n.from]||{username:n.from});
-  toast(n.kind==='offer'?`${who} sent you a Grow a Garden trade offer. It's in the garden's Trades tab.`:n.kind==='counter'?`${who} sent a counteroffer on your Grow a Garden trade. It is in the garden's Trades tab.`:n.kind==='accepted'?`${who} accepted your Grow a Garden trade.`:`${who} declined your Grow a Garden trade. Your things are back in your backpack.`);
+  toast(n.kind==='offer'?`${who} sent you a Grow a Garden trade offer. It's in the garden's Trades tab.`:n.kind==='counter'?`${who} sent a counteroffer on your Grow a Garden trade. It is in the garden's Trades tab.`:n.kind==='accepted'?`${who} accepted your Grow a Garden trade.`:`${who} declined your Grow a Garden trade. Your items are back in your backpack.`);
   if(n.kind!=='offer') ggCollectTrades();
   if(currentGameId==='growgarden'&&ggShopTab==='trades') ggRenderTrades();
   else if(n.kind==='offer'||n.kind==='counter') ggTradeBadge(1);
@@ -27478,7 +27532,7 @@ function ggDrawShop(body){
       <span class="gg-seed-mid"><span class="gg-seed-name">${escapeHtml(s.name)} ${rarBadge(s.rarity)} ${ggStockTag(s,'seeds')}${have?`<span class="gg-bp-have">${have} in backpack</span>`:''}</span><span class="gg-seed-meta">${priceStr} · ${ggGrowLabel(s.grow)} · sells ${SHK} ${fmtNum(s.sell)}${ggSeedFnText(s)?' · '+ggSeedFnText(s):''}</span></span>
       ${ggBpBuyBtn('seeds',s.id)}${sel?'<span class="gg-seed-sel">✓</span>':''}</div>`;
   }).join('');
-  body.innerHTML=`<div class="gg-spr-note gg-restock-note"><b id="gg-restock">Restocks in ${ggClock(GG_RESTOCK_MS-(Date.now()%GG_RESTOCK_MS))}</b> &middot; The shop restocks for everyone at the same time. Rare seeds don't always come back.</div><div class="gg-seedlist">${rows}</div>`;
+  body.innerHTML=`<div class="gg-spr-note gg-restock-note"><b id="gg-restock">Restocks in ${ggClock(GG_RESTOCK_MS-(Date.now()%GG_RESTOCK_MS))}</b> &middot; The shop restocks for everyone at the same time. Rare seeds aren't in every restock.</div><div class="gg-seedlist">${rows}</div>`;
 }
 function ggSeedFnText(s){
   const v=s.fnVal||0;
@@ -27488,7 +27542,7 @@ function ggSeedFnText(s){
   return '';
 }
 function ggSprinklerShopHtml(){
-    const note=`<div class="gg-spr-note">Pick a sprinkler, then tap one of your plants to place it. You can stack several different sprinklers on the same plant and their boosts add up. They stay until you dig the plant up.<br><b id="gg-restock">Restocks in ${ggClock(GG_RESTOCK_MS-(Date.now()%GG_RESTOCK_MS))}</b></div>`;
+    const note=`<div class="gg-spr-note">Pick a sprinkler, then tap one of your plants to place it. Different sprinklers stack on the same plant and their boosts add up. They stay until you dig the plant up.<br><b id="gg-restock">Restocks in ${ggClock(GG_RESTOCK_MS-(Date.now()%GG_RESTOCK_MS))}</b></div>`;
   const rows=GG_SPRINKLERS.map(s=>{
     const sel=ggSprSel===s.id;
     const have=ggBpCount('sprinklers',s.id);
@@ -27503,7 +27557,7 @@ function ggSprinklerShopHtml(){
 }
 function ggPetShopHtml(){
   const bonus=Math.round((ggPetSellMult()-1)*100);
-  const note=`<div class="gg-spr-note">Pets each have a special function. Sell bonuses stack${bonus>0?(' (yours: +'+fmtNum(bonus)+'%)'):''}.</div>`;
+  const note=`<div class="gg-spr-note">Each pet has a special function. Sell bonuses stack${bonus>0?(' (yours: +'+fmtNum(bonus)+'%)'):''}.</div>`;
   const own=ggOwnAllStatus();
   const rows=GG_PETS.map(s=>{
     const owned=ggOwnsPet(s.id);
@@ -27535,7 +27589,7 @@ function ggSellShopHtml(){
 }
 function updateGGBank(){
   const e=document.getElementById('gg-sheckles'); if(e) e.textContent=fmtNum(UC.ggSheckles||0);
-  const b=document.getElementById('gg-boost'); if(b){ const n=((UC&&UC.ggInventory)||[]).length; b.textContent=n?(n+' crop'+(n>1?'s':'')+' in your basket — sell in the 🧺 tab'):'Harvest crops, then sell them'; }
+  const b=document.getElementById('gg-boost'); if(b){ const n=((UC&&UC.ggInventory)||[]).length; b.textContent=n?(n+' crop'+(n>1?'s':'')+' in your basket. Sell in the Sell tab'):'Harvest crops, then sell them'; }
 }
 function ggSelect(id){ if(!GG_SEED_MAP[id]) return; ggSel=id; renderGGShop(); }
 function ggSelectSpr(id){ if(!GG_SPRINKLER_MAP[id]) return; ggSprSel=id; renderGGShop(); }
@@ -27588,7 +27642,7 @@ async function ggBuyPet(id){
   UC.ggSheckles-=s.cost;
   UC.ggPets=UC.ggPets||[]; UC.ggPets.push(id);
   renderGGShop(); renderGardenPets(); updateGGBank(); saveGarden();
-  showToast('🐾 You adopted the '+s.name+'!');
+  showToast('You adopted the '+s.name+'.');
 }
 // Owned pets wander around the garden: one emoji per pet that strolls to random spots.
 function renderGardenPets(){
@@ -27668,7 +27722,7 @@ function ggHarvestAll(){
   trackQuest('harvest',count);
   ggHarvestQuests(all);
   renderGGPlots(); renderGGShop(); updateGGBank(); saveGarden();
-  showToast('Harvested '+count+' crop'+(count>1?'s':'')+' into your basket'+(best?(' (incl. a '+best+'!)'):'')+'. Sell them in the 🧺 tab.');
+  showToast('Harvested '+count+' crop'+(count>1?'s':'')+' into your basket'+(best?(' (incl. a '+best+'!)'):'')+'. Sell them in the Sell tab.');
 }
 function ggSellType(seedId){
   if(!UC||!Array.isArray(UC.ggInventory)) return;
@@ -27694,12 +27748,12 @@ function ggSellAll(){
 }
 function ggExpand(){
   if(!UC) return;
-  if(UC.ggUnlocked>=GG_MAX_PLOTS){ showToast('All plots unlocked!'); return; }
+  if(UC.ggUnlocked>=GG_MAX_PLOTS){ showToast('All plots unlocked.'); return; }
   const cost=ggExpandCost();
   if((UC.ggSheckles||0)<cost){ showToast('Need '+fmtNum(cost)+' Sheckles to unlock a new plot.'); return; }
   UC.ggSheckles-=cost; UC.ggUnlocked++;
   renderGGPlots(); updateGGBank(); saveGarden();
-  showToast('New plot unlocked! You now have '+UC.ggUnlocked+' plots.');
+  showToast('New plot unlocked. You now have '+UC.ggUnlocked+' plots.');
 }
 async function ggCashOut(){
   if(!UC) return;
@@ -27788,8 +27842,8 @@ function renderGeoDash(){
     <div class="gd-overlay" id="gd-overlay">
       <div class="gd-card">
         <div class="gd-title">Liquid Dash</div>
-        <div class="gd-sub">Hard Demon pace: Cube (triple spikes), Ship, 45° Wave, Ball, UFO, Spider and Swing, with 1x–4x Speed Portals and Mini corridors. Tap, click or hold Space. Survive as far as you can for Orbs.</div>
-        <div class="egg-tip">Score 600 in Liquid Dash. Most people don't make it past the wave.</div>
+        <div class="gd-sub">Hard Demon difficulty: Cube (triple spikes), Ship, 45° Wave, Ball, UFO, Spider and Swing, with 1x–4x Speed Portals and Mini corridors. Tap, click or hold Space. Get as far as you can to earn Orbs.</div>
+        <div class="egg-tip">Try to score 600 in Liquid Dash.</div>
         <button class="gd-btn" onclick="gdStart()">Play</button>
       </div>
     </div>
@@ -27989,7 +28043,7 @@ function gdLoop(){
     else if(o.type==='portal'&&!o.used&&o.x<=s.x+s.size/2){ o.used=true; gdSetMode(s,o.mode,o.mini); }
   }
   if(s.flash>0) s.flash--;
-  if(gdCollide(s)){ if(s.shield){ s.shield=false; s.invuln=s.dist+240; s.flash=18; showToast('Shield used!'); } else { gdDie(); return; } }
+  if(gdCollide(s)){ if(s.shield){ s.shield=false; s.invuln=s.dist+240; s.flash=18; showToast('Shield used.'); } else { gdDie(); return; } }
   gdDraw();
   const sc=document.getElementById('gd-score'); if(sc) sc.textContent=s.score;
   s.raf=requestAnimationFrame(gdLoop);
@@ -28023,7 +28077,7 @@ function gdDie(){
   if(ov){ ov.style.display='flex'; ov.innerHTML=`<div class="gd-card">
     <div class="gd-title">Crashed</div>
     <div class="gd-sub">Attempt ${s.attempts} &middot; Score ${s.score} &middot; Best ${best}</div>
-    <div class="gd-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Get a bit further next time to earn Orbs.'}</div>
+    <div class="gd-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Get further next time to earn Orbs.'}</div>
     <button class="gd-btn" onclick="gdStart()">Try again</button></div>`; }
   if(caps>0) showToast('Liquid Dash: +'+caps+' Orbs!');
 }
@@ -28192,7 +28246,7 @@ function renderSnake(){
     <div class="sn-overlay" id="sn-overlay"><div class="sn-card">
       <div class="sn-title">Snake</div>
       <div class="sn-sub">Arrow keys, WASD or swipe to steer. Eat the Orbs to grow. Do not hit the walls or yourself.</div>
-      <div class="egg-tip">Ever made it to 67?</div>
+      <div class="egg-tip">Try to reach 67.</div>
       <button class="sn-btn" onclick="snakeStart()">Play</button>
     </div></div>
   </div>`;
@@ -28255,7 +28309,7 @@ function snakeStep(){
   const checkLen=willEat ? s.body.length : Math.max(0, s.body.length-1);
   let hitSelf=false; for(let i=0;i<checkLen;i++){ if(s.body[i].x===head.x&&s.body[i].y===head.y){ hitSelf=true; break; } }
   if(head.x<0||head.y<0||head.x>=s.cols||head.y>=s.rows || hitSelf){
-    if(s.revive){ s.revive=false; const cx=Math.floor(s.cols/2), cy=Math.floor(s.rows/2); s.body=[{x:cx,y:cy},{x:cx-1,y:cy},{x:cx-2,y:cy}]; s.dir={x:1,y:0}; s.nextDir={x:1,y:0}; s.prev=s.body.map(b=>({x:b.x,y:b.y})); s.stepAt=performance.now(); snakeSpawnFood(); showToast('Extra life used!'); return; }
+    if(s.revive){ s.revive=false; const cx=Math.floor(s.cols/2), cy=Math.floor(s.rows/2); s.body=[{x:cx,y:cy},{x:cx-1,y:cy},{x:cx-2,y:cy}]; s.dir={x:1,y:0}; s.nextDir={x:1,y:0}; s.prev=s.body.map(b=>({x:b.x,y:b.y})); s.stepAt=performance.now(); snakeSpawnFood(); showToast('Extra life used.'); return; }
     s.dyingAt=performance.now(); snakeDie(); s.raf=requestAnimationFrame(snakeLoop); return;
   }
   const old=s.body.map(b=>({x:b.x,y:b.y}));
@@ -28320,7 +28374,7 @@ function snakeDie(){
   refreshCaps();
   const bb=document.getElementById('sn-best'); if(bb) bb.textContent=UC.snakeBest||0;
   const ov=document.getElementById('sn-overlay');
-  if(ov){ ov.style.display='none'; setTimeout(()=>{ if(snakeState===s && ov.isConnected) ov.style.display='flex'; }, 650); ov.innerHTML=`<div class="sn-card"><div class="sn-title">Game Over</div><div class="sn-sub">You ate ${s.eaten} Orb${s.eaten===1?'':'s'}. Best ${UC.snakeBest||0}.</div><div class="sn-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Eat a couple more next time to earn Orbs.'}</div><button class="sn-btn" onclick="snakeStart()">Play again</button></div>`; }
+  if(ov){ ov.style.display='none'; setTimeout(()=>{ if(snakeState===s && ov.isConnected) ov.style.display='flex'; }, 650); ov.innerHTML=`<div class="sn-card"><div class="sn-title">Game Over</div><div class="sn-sub">You ate ${s.eaten} Orb${s.eaten===1?'':'s'}. Best ${UC.snakeBest||0}.</div><div class="sn-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Eat more next time to earn Orbs.'}</div><button class="sn-btn" onclick="snakeStart()">Play again</button></div>`; }
   if(caps>0) showToast('Snake: +'+caps+' Orbs!');
 }
 function snakeCleanup(){ if(snakeState) cancelAnimationFrame(snakeState.raf); if(snakeTimer){ clearInterval(snakeTimer); snakeTimer=null; } if(snakeKeyHandler){ document.removeEventListener('keydown', snakeKeyHandler); snakeKeyHandler=null; } snakeState=null; }
@@ -28337,7 +28391,7 @@ function renderMerge(){
     <div class="mg-hud"><span>Score <b id="mg-score">0</b></span><span>Best tile <b id="mg-best">${UC.mergeBest||0}</b></span></div>
     <div class="mg-board" id="mg-board"></div>
     <div class="mg-foot">Arrow keys, WASD or swipe. Reach a new high tile to earn Orbs.<button class="mg-restart" onclick="mergeStart()">Restart</button></div>
-    <div class="egg-tip">Nobody's made 2048 yet. Probably.</div>
+    <div class="egg-tip">Try to make 2048.</div>
     <div class="mg-over" id="mg-over" style="display:none"></div>
   </div>`;
   mergeInit();
@@ -28438,7 +28492,7 @@ function renderTyping(){
     <div class="ts-hud"><span>Cleared <b id="ts-cleared">0</b></span><span id="ts-lives"></span><span>Best <b id="ts-best">${UC.typingBest||0}</b></span></div>
     <div class="ts-field" id="ts-field"></div>
     <div class="ts-foot"><input class="ts-input" id="ts-input" placeholder="Type a word and press Enter" autocomplete="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter')tsSubmit()"></div>
-    <div class="ts-overlay" id="ts-overlay"><div class="ts-card"><div class="ts-title">Typing Sprint</div><div class="ts-sub">Words fly in from the right. Type each one and press Enter before it escapes. Three misses ends the run.</div><div class="egg-tip">Not every word worth typing is on the screen.</div><button class="ts-btn" onclick="tsStart()">Play</button></div></div>
+    <div class="ts-overlay" id="ts-overlay"><div class="ts-card"><div class="ts-title">Typing Sprint</div><div class="ts-sub">Words fly in from the right. Type each one and press Enter before it escapes. Three misses ends the run.</div><div class="egg-tip">You can type words that aren't on the screen.</div><button class="ts-btn" onclick="tsStart()">Play</button></div></div>
   </div>`;
   tsState={ field:document.getElementById('ts-field'), words:[], lives:3, cleared:0, speed:1.1, spawnT:30, running:false, raf:0 };
 }
@@ -28489,7 +28543,7 @@ function tsGameOver(){
   try{ dbUpdateUser(getU(),{coins:UC.coins, typingBest:UC.typingBest}); }catch(e){}
   refreshCaps();
   const bb=document.getElementById('ts-best'); if(bb) bb.textContent=UC.typingBest||0;
-  const ov=document.getElementById('ts-overlay'); if(ov){ ov.style.display='flex'; ov.innerHTML=`<div class="ts-card"><div class="ts-title">Run over</div><div class="ts-sub">You cleared ${s.cleared} word${s.cleared===1?'':'s'}.</div><div class="ts-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Clear a couple more to earn Orbs.'}</div><button class="ts-btn" onclick="tsStart()">Play again</button></div>`; }
+  const ov=document.getElementById('ts-overlay'); if(ov){ ov.style.display='flex'; ov.innerHTML=`<div class="ts-card"><div class="ts-title">Run over</div><div class="ts-sub">You cleared ${s.cleared} word${s.cleared===1?'':'s'}.</div><div class="ts-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Clear more words to earn Orbs.'}</div><button class="ts-btn" onclick="tsStart()">Play again</button></div>`; }
   if(caps>0) showToast('Typing Sprint: +'+caps+' Orbs!');
 }
 function tsCleanup(){ if(tsState){ if(tsState.raf) cancelAnimationFrame(tsState.raf); tsState.running=false; } tsState=null; }
@@ -28503,7 +28557,7 @@ function renderAim(){
   stage.innerHTML=`<div class="at-wrap">
     <div class="at-hud"><span>Time <b id="at-time">30</b></span><span>Hits <b id="at-hits">0</b></span><span>Acc <b id="at-acc">100%</b></span><span>Best <b id="at-best">${UC.aimBest||0}</b></span></div>
     <div class="at-field" id="at-field" onpointerdown="atMiss(event)"></div>
-    <div class="at-overlay ts-overlay" id="at-overlay"><div class="ts-card"><div class="ts-title">Aim Trainer</div><div class="ts-sub">Pop as many targets as you can in 30 seconds. Precision counts.</div><button class="ts-btn" onclick="atStart()">Play</button></div></div>
+    <div class="at-overlay ts-overlay" id="at-overlay"><div class="ts-card"><div class="ts-title">Aim Trainer</div><div class="ts-sub">Pop as many targets as you can in 30 seconds. Accuracy counts.</div><button class="ts-btn" onclick="atStart()">Play</button></div></div>
   </div>`;
   atState={ hits:0, misses:0, running:false, endTime:0, timer:null };
 }
@@ -28537,7 +28591,7 @@ function atEnd(){
   refreshCaps();
   const bb=document.getElementById('at-best'); if(bb) bb.textContent=UC.aimBest||0;
   const tot=s.hits+s.misses, acc=tot?Math.round(s.hits/tot*100):100;
-  const ov=document.getElementById('at-overlay'); if(ov){ ov.style.display='flex'; ov.innerHTML=`<div class="ts-card"><div class="ts-title">Time's up</div><div class="ts-sub">${s.hits} hits at ${acc}% accuracy.</div><div class="ts-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Hit a few more next time to earn Orbs.'}</div><button class="ts-btn" onclick="atStart()">Play again</button></div>`; }
+  const ov=document.getElementById('at-overlay'); if(ov){ ov.style.display='flex'; ov.innerHTML=`<div class="ts-card"><div class="ts-title">Time's up</div><div class="ts-sub">${s.hits} hits at ${acc}% accuracy.</div><div class="ts-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Hit more next time to earn Orbs.'}</div><button class="ts-btn" onclick="atStart()">Play again</button></div>`; }
   if(caps>0) showToast('Aim Trainer: +'+caps+' Orbs!');
 }
 function atCleanup(){ if(atState){ if(atState.timer) clearInterval(atState.timer); atState.running=false; } atState=null; }
@@ -28792,7 +28846,7 @@ function suCleanup(){ if(suKeyHandler){ document.removeEventListener('keydown', 
 // ============================================================
 let c4State=null;
 const C4_WIN_TAUNTS=["Too easy. Want to go again?","Four in a row. As expected.","Reed wins. Predictable.","Did you even try?"];
-const C4_LOSE_TAUNTS=["Lucky. Rematch?","Hmph. You got me that round.","Fine, you win this one.","Beginner's luck, surely."];
+const C4_LOSE_TAUNTS=["Lucky. Rematch?","You got me that round.","Fine, you win this one.","Beginner's luck."];
 function c4Make(){ const b=[]; for(let r=0;r<6;r++) b.push(new Array(7).fill(0)); return b; }
 function c4Drop(b,col,p){ for(let r=5;r>=0;r--){ if(!b[r][col]){ b[r][col]=p; return r; } } return -1; }
 function c4Cols(b){ const cs=[]; for(let c=0;c<7;c++) if(!b[0][c]) cs.push(c); return cs; }
@@ -28831,7 +28885,7 @@ function renderConnect4(){
   const stage=document.getElementById('game-stage'); if(!stage||!UC) return;
   c4State={ board:c4Make(), turn:1, over:false, busy:false, history:[] };
   stage.innerHTML=`<div class="c4-wrap">
-    <div class="c4-head"><div class="c4-ava">🧠</div><div style="flex:1;min-width:0"><div class="c4-name">Reed</div><div class="c4-status" id="c4-status">Your turn. You are red, Reed is yellow.</div></div></div>
+    <div class="c4-head"><div class="c4-ava">R</div><div style="flex:1;min-width:0"><div class="c4-name">Reed</div><div class="c4-status" id="c4-status">Your turn. You are red, Reed is yellow.</div></div></div>
     <div class="c4-board" id="c4-board"></div>
     <div class="c4-foot"><button class="mg-restart" onclick="c4Reset()">New Game</button></div>
   </div>`;
@@ -28884,7 +28938,7 @@ function renderStack(){
   stage.innerHTML=`<div class="st-wrap">
     <div class="st-hud"><span>Height <b id="st-h">0</b></span><span>Best <b id="st-best">${UC.stackBest||0}</b></span></div>
     <canvas id="st-canvas" class="st-canvas"></canvas>
-    <div class="st-overlay ts-overlay" id="st-overlay"><div class="ts-card"><div class="ts-title">Stack Tower</div><div class="ts-sub">Tap, click or press Space to drop each block. Line it up with the one below. Whatever hangs over is sliced off. Build as high as you can.</div><button class="ts-btn" onclick="stStart()">Play</button></div></div>
+    <div class="st-overlay ts-overlay" id="st-overlay"><div class="ts-card"><div class="ts-title">Stack Tower</div><div class="ts-sub">Tap, click or press Space to drop each block. Line it up with the one below. Any overhang is cut off. Build as high as you can.</div><button class="ts-btn" onclick="stStart()">Play</button></div></div>
   </div>`;
   stInit();
 }
@@ -28944,7 +28998,7 @@ function stOver(){
   try{ dbUpdateUser(getU(),{coins:UC.coins, stackBest:UC.stackBest}); }catch(e){}
   refreshCaps();
   const bb=document.getElementById('st-best'); if(bb) bb.textContent=UC.stackBest||0;
-  const ov=document.getElementById('st-overlay'); if(ov){ ov.style.display='flex'; ov.innerHTML=`<div class="ts-card"><div class="ts-title">Toppled</div><div class="ts-sub">You stacked ${h} block${h===1?'':'s'} high.</div><div class="ts-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Stack a few to earn Orbs.'}</div><button class="ts-btn" onclick="stStart()">Play again</button></div>`; }
+  const ov=document.getElementById('st-overlay'); if(ov){ ov.style.display='flex'; ov.innerHTML=`<div class="ts-card"><div class="ts-title">Toppled</div><div class="ts-sub">You stacked ${h} block${h===1?'':'s'} high.</div><div class="ts-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Stack more to earn Orbs.'}</div><button class="ts-btn" onclick="stStart()">Play again</button></div>`; }
   if(caps>0) showToast('Stack Tower: +'+caps+' Orbs!');
 }
 function stCleanup(){ if(stState){ if(stState.raf) cancelAnimationFrame(stState.raf); stState.running=false; } if(stKeyHandler){ document.removeEventListener('keydown', stKeyHandler); stKeyHandler=null; } stState=null; }
@@ -29021,7 +29075,7 @@ const CS_NUMCOL=['','#3b6fe0','#2faf4e','#e34b4b','#9b5cff','#e08a1e','#19c3ff',
 function renderSweeper(){
   const stage=document.getElementById('game-stage'); if(!stage||!UC) return;
   stage.innerHTML=`<div class="cs-wrap">
-    <div class="cs-hud"><span>Mines <b id="cs-mines">10</b></span><button class="cs-flagbtn" id="cs-flagbtn" onclick="csToggleFlag()">🚩 Flag: off</button></div>
+    <div class="cs-hud"><span>Mines <b id="cs-mines">10</b></span><button class="cs-flagbtn" id="cs-flagbtn" onclick="csToggleFlag()">Flag: off</button></div>
     <div class="cs-board" id="cs-board"></div>
     <div class="cs-msg" id="cs-msg"></div>
     <div class="cs-foot"><button class="mg-restart" onclick="csStart()">New Board</button></div>
@@ -29032,7 +29086,7 @@ function csStart(){
   const rows=9, cols=9, mines=10, grid=[];
   for(let r=0;r<rows;r++){ grid.push([]); for(let c=0;c<cols;c++) grid[r].push({mine:false, rev:false, flag:false, n:0}); }
   csState={ rows, cols, mines, grid, started:false, over:false, win:false, flagMode:false, revealed:0 };
-  const fb=document.getElementById('cs-flagbtn'); if(fb) fb.textContent='🚩 Flag: off';
+  const fb=document.getElementById('cs-flagbtn'); if(fb) fb.textContent='Flag: off';
   const mn=document.getElementById('cs-mines'); if(mn) mn.textContent=mines;
   const msg=document.getElementById('cs-msg'); if(msg){ msg.textContent=''; msg.className='cs-msg'; }
   csDraw();
@@ -29063,7 +29117,7 @@ function csClick(r,c){
 }
 function csFlag(r,c){ const s=csState; if(!s||s.over) return; const cell=s.grid[r][c]; if(cell.rev) return; cell.flag=!cell.flag; csUpdateMines(); csDraw(); }
 function csUpdateMines(){ const s=csState; let f=0; for(let r=0;r<s.rows;r++)for(let c=0;c<s.cols;c++) if(s.grid[r][c].flag) f++; const mn=document.getElementById('cs-mines'); if(mn) mn.textContent=Math.max(0,s.mines-f); }
-function csToggleFlag(){ const s=csState; if(!s) return; s.flagMode=!s.flagMode; const fb=document.getElementById('cs-flagbtn'); if(fb) fb.textContent='🚩 Flag: '+(s.flagMode?'on':'off'); }
+function csToggleFlag(){ const s=csState; if(!s) return; s.flagMode=!s.flagMode; const fb=document.getElementById('cs-flagbtn'); if(fb) fb.textContent='Flag: '+(s.flagMode?'on':'off'); }
 function csDraw(){
   const s=csState, board=document.getElementById('cs-board'); if(!board) return;
   board.style.gridTemplateColumns='repeat('+s.cols+',1fr)';
@@ -29074,10 +29128,10 @@ function csDraw(){
     html+=`<div class="${cls}" oncontextmenu="event.preventDefault();csFlag(${r},${c});return false" onclick="csClick(${r},${c})">${txt}</div>`; }
   board.innerHTML=html;
 }
-function csLose(){ const s=csState; for(let r=0;r<s.rows;r++)for(let c=0;c<s.cols;c++) if(s.grid[r][c].mine) s.grid[r][c].rev=true; const msg=document.getElementById('cs-msg'); if(msg){ msg.textContent='Boom! You hit a mine. Try a new board.'; msg.className='cs-msg bad'; } }
+function csLose(){ const s=csState; for(let r=0;r<s.rows;r++)for(let c=0;c<s.cols;c++) if(s.grid[r][c].mine) s.grid[r][c].rev=true; const msg=document.getElementById('cs-msg'); if(msg){ msg.textContent='You hit a mine. Try a new board.'; msg.className='cs-msg bad'; } }
 function csWin(){
   const caps=40; UC.coins=(UC.coins||0)+caps; try{ dbUpdateUser(getU(),{coins:UC.coins}); }catch(e){} refreshCaps();
-  const msg=document.getElementById('cs-msg'); if(msg){ msg.innerHTML='Swept! Every mine avoided. <span class="orb-ic"></span> +'+caps+' Orbs.'; msg.className='cs-msg ok'; }
+  const msg=document.getElementById('cs-msg'); if(msg){ msg.innerHTML='Board cleared. Every mine avoided. <span class="orb-ic"></span> +'+caps+' Orbs.'; msg.className='cs-msg ok'; }
   showToast('Orb Sweeper: +'+caps+' Orbs!');
 }
 function csCleanup(){ csState=null; }
@@ -29100,7 +29154,7 @@ function renderCrush(){
   stage.innerHTML=`<div class="cr-wrap">
     <div class="cr-hud"><span>Score <b id="cr-score">0</b></span><span>Moves <b id="cr-moves">20</b></span></div>
     <div class="cr-board" id="cr-board"></div>
-    <div class="cr-msg" id="cr-msg">Swap two touching gems to line up three of a colour.</div>
+    <div class="cr-msg" id="cr-msg">Swap two touching gems to line up three of a color.</div>
   </div>`;
   crStart();
 }
@@ -29109,7 +29163,7 @@ function crStart(){
   const g=[]; for(let r=0;r<CR_N;r++){ g.push([]); for(let c=0;c<CR_N;c++) g[r].push(crRandColor()); }
   crState.grid=g;
   let m, guard=0; while((m=crFindMatches(g)).size && guard++<200){ m.forEach(k=>{ const p=k.split(',').map(Number); g[p[0]][p[1]]=crRandColor(); }); }
-  const ms=document.getElementById('cr-msg'); if(ms){ ms.textContent='Swap two touching gems to line up three of a colour.'; ms.className='cr-msg'; }
+  const ms=document.getElementById('cr-msg'); if(ms){ ms.textContent='Swap two touching gems to line up three of a color.'; ms.className='cr-msg'; }
   crUpdateHud(); crDraw();
 }
 function crDraw(){
@@ -29242,7 +29296,7 @@ function renderSimon(){
     <div class="sm-hud"><span>Round <b id="sm-round">0</b></span><span>Best <b id="sm-best">${UC.simonBest||0}</b></span></div>
     <div class="sm-pads">${SM_PADS.map(p=>`<button class="sm-pad" data-pad="${p.id}" style="background:${p.color}" onclick="smPress(${p.id})"></button>`).join('')}</div>
     <div class="sm-msg" id="sm-msg">Watch the sequence, then repeat it.</div>
-    <div class="egg-tip">Round 67 is where Simon starts paying attention.</div>
+    <div class="egg-tip">Try to reach round 67.</div>
     <div style="text-align:center"><button class="ts-btn" id="sm-startbtn" onclick="smStart()">Start</button></div>
   </div>`;
   smState={ seq:[], step:0, round:0, showing:false, accepting:false, over:false };
@@ -29395,7 +29449,7 @@ async function xtraSubmit(){
   const st=xtraState; if(!st||!st.problem||st.problem.answered) return;   // (one answer per problem: Enter again in the 750 ms before the next one paid it twice)
   const aEl=document.getElementById('xm-answer'), fb=document.getElementById('xm-fb');
   const guess=parseNum(aEl?aEl.value:'');
-  if(guess===null){ if(fb){ fb.textContent='Type a number (fractions like 3/4 are fine).'; fb.className='xm-fb warn'; } return; }
+  if(guess===null){ if(fb){ fb.textContent='Type a number. Fractions like 3/4 work.'; fb.className='xm-fb warn'; } return; }
   st.problem.answered=true;
   if(Math.abs(guess-st.problem.a)<1e-6){
     let reward=st.level.reward; st.streak++; const bonus=Math.min(20,(st.streak-1)*2); reward+=bonus;
@@ -29409,7 +29463,7 @@ async function xtraSubmit(){
     setTimeout(()=>{ if(currentGameId==='xtramath') xtraServe(); }, gameBotActive('xtramath') ? 220 : 750);
   } else {
     st.streak=0; const sEl=document.getElementById('xm-streak'); if(sEl) sEl.textContent=0;
-    if(fb){ fb.textContent='Not quite. Answer was '+xtraFmt(st.problem.a)+'. Next problem coming...'; fb.className='xm-fb bad'; }
+    if(fb){ fb.textContent='Wrong. The answer was '+xtraFmt(st.problem.a)+'. Loading the next problem...'; fb.className='xm-fb bad'; }
     setTimeout(()=>{ if(currentGameId==='xtramath') xtraServe(); }, 1500);
   }
 }
@@ -29432,33 +29486,66 @@ function xtraCleanup(){ xtraState=null; }
 // Games hub + window
 // ============================================================
 
+// The pictures on the Games page, 160 by 90, drawn to look like each game
+const GAME_ART = (() => {
+  const box = (x, y, w, h, c, r = 0, more = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"${r ? ` rx="${r}"` : ''}${more}/>`;
+  const dot = (x, y, r, c, more = '') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"${more}/>`;
+  const word = (x, y, s, c, t) => `<text x="${x}" y="${y}" font-size="${s}" font-weight="800" text-anchor="middle" fill="${c}">${t}</text>`;
+  const checks = (n, c) => { let d = ''; for (let y = 0; y * n < 90; y++) for (let x = y % 2; x * n < 160; x += 2) d += `M${x * n} ${y * n}h${n}v${n}h-${n}z`; return `<path d="${d}" fill="${c}"/>`; };
+  const grid = (rows, x0, y0, step, draw) => rows.map((r, y) => [...r].map((k, x) => draw(k, x0 + x * step, y0 + y * step)).join('')).join('');
+  const sprout = (x, s) => `<g transform="translate(${x} 62) scale(${s})"><path d="M0 2V-18" stroke="#3b8a31" stroke-width="4" stroke-linecap="round"/><path d="M0-10q-16 1-18-14 17-1 18 14zM0-15q1-15 18-16 1 16-18 16z" fill="#55b548"/></g>`;
+  const slab = (x, y, w, c, d, e) => `<path d="M${x} ${y}l${w} ${w / 2}v9l-${w}-${w / 2}z" fill="${d}"/><path d="M${x + w} ${y + w / 2}l${w}-${w / 2}v9l-${w} ${w / 2}z" fill="${e}"/><path d="M${x} ${y}l${w}-${w / 2} ${w} ${w / 2}-${w} ${w / 2}z" fill="${c}"/>`;
+  const art = {
+    growgarden: box(0, 0, 160, 90, '#a5ddf2') + '<path d="M0 46q40-14 80-4t80-4v52H0z" fill="#63b04a"/>' + box(16, 58, 128, 26, '#6d4428', 5) + '<path d="M20 67h120M20 76h120" stroke="#573419" stroke-width="2.500"/>' + sprout(42, .8) + sprout(80, 1.15) + sprout(118, .8),
+    cookie: box(0, 0, 160, 90, '#7a4a24') + dot(80, 47, 37, '#a9682c') + dot(80, 44, 37, '#dc9d50') + [[66, 28, 5], [88, 24, 4], [101, 40, 6], [78, 45, 5.5], [57, 48, 5], [92, 60, 5], [69, 65, 5.5], [104, 57, 3.5], [54, 35, 3]].map(([x, y, r]) => dot(x, y, r, '#5b3216')).join(''),
+    geodash: box(0, 0, 160, 90, '#1b86d6') + box(108, 22, 24, 24, '#1674bd') + box(12, 14, 34, 16, '#1674bd') + box(0, 66, 160, 24, '#0c4d85') + '<path d="M0 66h160" stroke="#bfeaff" stroke-width="2.500"/><path d="M92 66l9-20 9 20zM110 66l9-20 9 20z" fill="#eaf7ff"/><g transform="rotate(18 56 36)"><path d="M43 23h26v26H43z" fill="#56e0ff" stroke="#0a2f52" stroke-width="3"/><path d="M49 30h5v5h-5zM58 30h5v5h-5zM49 40h14v4H49z" fill="#0a2f52"/></g><path d="M10 62h20M16 54h12" stroke="#8fd6ff" stroke-width="3"/>',
+    snake: box(0, 0, 160, 90, '#a9d751') + checks(15, '#a2d049') + '<path d="M22 68h45q8 0 8-8V38q0-8 8-8h28" fill="none" stroke="#4673e8" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>' + dot(112, 26.5, 2.4, '#fff') + dot(112, 33.5, 2.4, '#fff') + dot(113, 26.5, 1.2, '#1d2f66') + dot(113, 33.5, 1.2, '#1d2f66') + dot(138, 31, 7.5, '#e7471d') + '<path d="M138 24q0-5 5-6" stroke="#4c7a1b" stroke-width="2.500" fill="none"/>',
+    merge: box(0, 0, 160, 90, '#bbada0') + [[2, '#eee4da', '#776e65'], [4, '#ede0c8', '#776e65'], [8, '#f2b179', '#fff'], [16, '#f59563', '#fff'], [32, '#f67c5f', '#fff'], [64, '#f65e3b', '#fff'], [128, '#edcf72', '#fff'], [256, '#edcc61', '#fff']].map(([n, c, t], i) => { const x = 8 + i % 4 * 37, y = 7 + (i >> 2) * 40; return box(x, y, 33, 36, c, 4) + word(x + 16.5, y + 24, n > 99 ? 14 : 18, t, n); }).join(''),
+    xtramath: box(0, 0, 160, 90, '#24744a') + box(0, 80, 160, 10, '#9a6b3c') + word(80, 48, 36, '#f4fbf6', '7 × 8') + box(56, 58, 48, 16, '#1b5a39', 3) + word(80, 71, 13, '#ffe07a', '56'),
+    typing: box(0, 0, 160, 90, '#2f3b52') + ['QWERTY', 'ASDFGH'].map((r, y) => [...r].map((k, x) => { const X = 14 + x * 22.500 + y * 5, on = k === 'F'; return box(X, 12 + y * 24, 19, 20, on ? '#5b8cff' : '#e9edf5', 4) + word(X + 9.500, 26.500 + y * 24, 11, on ? '#fff' : '#38445c', k); }).join('')).join('') + box(40, 61, 80, 17, '#e9edf5', 4),
+    aim: box(0, 0, 160, 90, '#27313f') + [[52, 48, 30], [118, 27, 17], [126, 68, 12]].map(([x, y, r]) => dot(x, y, r, '#e5483a') + dot(x, y, r * .7, '#fff') + dot(x, y, r * .4, '#e5483a')).join('') + '<path d="M52 30v12M52 54v12M34 48h12M58 48h12" stroke="#101720" stroke-width="3"/>',
+    dailyword: box(0, 0, 160, 90, '#121213') + [['PLANT', 'xyxxg'], ['LIGHT', 'ggggg']].map(([w, k], y) => [...w].map((l, x) => { const X = 13 + x * 27, Y = 17 + y * 29; return box(X, Y, 25, 26, { x: '#3a3a3c', y: '#b59f3b', g: '#538d4e' }[k[x]]) + word(X + 12.500, Y + 19.500, 17, '#fff', l); }).join('')).join(''),
+    blockblast: box(0, 0, 160, 90, '#3c4f8f') + grid(['..rr....', 'yyrr..gg', 'yy..bbgg', 'ppppbbo.'], 9, 9, 18, (k, x, y) => k === '.' ? box(x, y, 16.500, 16.500, '#2a3868', 2) : box(x, y, 16.500, 16.500, { r: '#e8504a', y: '#f2b632', g: '#4fbf5b', b: '#4aa8f0', p: '#a765e0', o: '#f0853a' }[k], 2) + `<path d="M${x + 2} ${y + 2}h12.500l-3 3H${x + 5}v7l-3 3z" fill="#fff" opacity=".35"/>`),
+    sudoku: box(0, 0, 160, 90, '#fff') + '<path d="M26.700 0v90M53.300 0v90M106.700 0v90M133.300 0v90M0 30h160" stroke="#bfc7d6" stroke-width="1.500"/><path d="M80 0v90M0 60h160" stroke="#344861" stroke-width="3"/>' + box(107.500, 30.750, 25, 27.750, '#bbdefb') + [[0, 0, 5], [1, 0, 3], [3, 0, 7], [0, 1, 6], [2, 1, 1], [3, 1, 9], [5, 1, 5], [1, 2, 9], [2, 2, 8], [5, 2, 6]].map(([x, y, n]) => word(13.300 + x * 26.700, 22.500 + y * 30, 20, '#344861', n)).join('') + word(120, 52.500, 20, '#325aaf', 4),
+    connect4: box(0, 0, 160, 90, '#dfe9f7') + box(5, 4, 150, 86, '#2563d8', 8) + grid(['.......', '...y...', '..ryr..', '.ryyrr.'], 20, 16, 20, (k, x, y) => dot(x, y, 8, { '.': '#dfe9f7', r: '#e23b3b', y: '#f7c62f' }[k])),
+    stack: box(0, 0, 160, 90, '#8ecdf0') + slab(44, 76, 36, '#4a6fd8', '#3553ab', '#2a4490') + slab(47, 64, 34, '#4f9be0', '#3a78b3', '#2f6496') + slab(50, 52, 32, '#4fc3c7', '#3a989b', '#2f7f82') + slab(52, 41, 30, '#62c987', '#489e67', '#3b8455') + slab(60, 24, 28, '#f4c04a', '#c99931', '#aa8025'),
+    memory: box(0, 0, 160, 90, '#30506e') + [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const x = 14 + i % 4 * 34, y = 6 + (i >> 2) * 40, up = i === 1 || i === 6; return box(x, y, 29, 37, up ? '#fff' : '#c43d4b', 4) + (up ? `<path d="M${x + 14.500} ${y + 8}l3.200 6.700 7.300.9-5.400 5 1.400 7.200-6.500-3.600-6.500 3.600 1.400-7.200-5.400-5 7.300-.9z" fill="#f0b232"/>` : `<path d="M${x + 4} ${y + 4}h21v29h-21z" fill="none" stroke="#fff" stroke-width="1.500" opacity=".6"/><path d="M${x + 14.500} ${y + 10}l6 8.500-6 8.500-6-8.500z" fill="#fff" opacity=".6"/>`); }).join(''),
+    sweeper: box(0, 0, 160, 90, '#8e979f') + grid(['##1...1#', '##211.1#', 'f#m21.11', '####1...'], 1, 5, 20, (k, x, y) => (k === '#' || k === 'f') ? box(x, y, 19, 21.500 - 2, '#c9d0d6') + `<path d="M${x} ${y + 19.500}V${y}h19l-2.500 2.500h-14V17z" fill="#fff"/>` + (k === 'f' ? `<path d="M${x + 7} ${y + 4}v12" stroke="#222" stroke-width="1.800"/><path d="M${x + 7} ${y + 4}l8 3.500-8 3.500z" fill="#e0342c"/>` : '') : box(x, y, 19, 19.500, k === 'm' ? '#e8483f' : '#b3bbc2') + (k === 'm' ? dot(x + 9.500, y + 10, 5, '#1b1f24') + `<path d="M${x + 9.500} ${y + 2.500}v15M${x + 2} ${y + 10}h15" stroke="#1b1f24" stroke-width="2"/>` : k === '.' ? '' : word(x + 9.500, y + 15, 14, k === '1' ? '#1f49d6' : '#1d7d32', k))),
+    crush: box(0, 0, 160, 90, '#22304a') + grid(['rbgyrpb', 'ygrrrbg', 'pbygbyr'], 20, 18, 20, (k, x, y) => { const Y = y + (y - 18) / 20 * 7, c = { r: '#ee4b4b', b: '#3e8cf0', g: '#44bd5f', y: '#f4c033', p: '#b05ce0' }[k]; return dot(x, Y, 9, c) + `<path d="M${x - 5} ${Y - 2}a5.500 5.500 0 0 1 4.500-4" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none" opacity=".75"/>`; }),
+    brick: box(0, 0, 160, 90, '#161c2b') + ['#e5484d', '#f0883e', '#f2c744', '#47b86b'].map((c, y) => [0, 1, 2, 3, 4, 5].map(x => (y === 3 && (x === 2 || x === 3)) || (y === 2 && x === 3) ? '' : box(6 + x * 25, 7 + y * 10, 23, 8, c, 1.500)).join('')).join('') + dot(92, 55, 4.500, '#fff') + '<path d="M86 62l-12 13" stroke="#fff" stroke-width="1.500" stroke-dasharray="3 4" opacity=".6"/>' + box(50, 78, 40, 6, '#6aa9ff', 3),
+    simon: box(0, 0, 160, 90, '#20242c') + dot(80, 45, 41, '#0f1115') + '<path d="M77 42V8a37 37 0 0 0-34 34z" fill="#3ddc63"/><path d="M83 42V8a37 37 0 0 1 34 34z" fill="#c43636"/><path d="M77 48v34a37 37 0 0 1-34-34z" fill="#d6a91f"/><path d="M83 48v34a37 37 0 0 0 34-34z" fill="#2f6fd0"/>' + dot(80, 45, 13, '#0f1115') + dot(80, 45, 8, '#2b313b'),
+    maze: box(0, 0, 160, 90, '#3f51c7') + '<path d="M8 8h144v74H8zM30 8v30h24M54 60H8M54 38v44M76 8v52h24M100 30h26v30M100 82V60M126 8v0M152 60h-26" fill="none" stroke="#fff" stroke-width="4"/>' + '<path d="M86 34l0 17 4.500-4 3 6.500 3.500-1.600-3-6.400h6z" fill="#fff" stroke="#1a225c" stroke-width="1.500" transform="translate(-24 -16)"/>' + box(131, 65, 16, 12, '#4fd06a', 2),
+    chess: box(0, 0, 160, 90, '#eeeed2') + checks(30, '#769656') + '<image href="games/chess/pieces/wN.svg" x="32" y="20" width="52" height="52"/><image href="games/chess/pieces/bP.svg" x="92" y="30" width="44" height="44"/>',
+  };
+  return Object.fromEntries(Object.entries(art).map(([k, v]) => [k, `<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${v}</svg>`]));
+})();
 const GAME_TILES = [
-  { id: 'growgarden', title: 'Grow a Garden', ic: '🌱', c: '#3fae54', open: () => renderGrowGarden() },
-  { id: 'cookie',     title: 'Cookie Clicker', ic: '🍪', c: '#c8841e', open: stage => { stage.innerHTML = '<div class="cookie-game" id="cookie-game"></div>'; renderCookie(); } },
-  { id: 'geodash',    title: 'Liquid Dash', ic: '🌊', c: '#2aa7ff', open: () => renderGeoDash() },
-  { id: 'snake',      title: 'Snake', ic: '🐍', c: '#2faf4e', open: () => renderSnake() },
-  { id: 'merge',      title: 'Blox Merge', ic: '🔢', c: '#edc22e', open: () => renderMerge() },
-  { id: 'xtramath',   title: 'X-tra Math', ic: '🧮', c: '#1f9e57', open: () => renderXtraMath() },
-  { id: 'typing',     title: 'Typing Sprint', ic: '⌨️', c: '#3b6fe0', open: () => renderTyping() },
-  { id: 'aim',        title: 'Aim Trainer', ic: '🎯', c: '#e0563b', open: () => renderAim() },
-  { id: 'dailyword',  title: 'Daily Word', ic: '📅', c: '#15a05a', open: () => renderDailyWord() },
-  { id: 'blockblast', title: 'Block Blast', ic: '🧱', c: '#e0563b', open: () => renderBlockBlast() },
-  { id: 'sudoku',     title: 'Sudoku', ic: '🧩', c: '#3b6fe0', open: () => renderSudoku() },
-  { id: 'connect4',   title: 'Connect Four', ic: '🔴', c: '#e0b020', open: () => renderConnect4() },
-  { id: 'stack',      title: 'Stack Tower', ic: '🏗️', c: '#e08a1e', open: () => renderStack() },
-  { id: 'memory',     title: 'Memory Match', ic: '🃏', c: '#b06bff', open: () => renderMemory() },
-  { id: 'sweeper',    title: 'Orb Sweeper', ic: '💣', c: '#5b6b7a', open: () => renderSweeper() },
-  { id: 'crush',      title: 'Orb Crush', ic: '💎', c: '#19c3ff', open: () => renderCrush() },
-  { id: 'brick',      title: 'Brick Breaker', ic: '🏓', c: '#e0563b', open: () => renderBrick() },
-  { id: 'simon',      title: 'Color Simon', ic: '🎨', c: '#2faf4e', open: () => renderSimon() },
-  { id: 'maze',       title: 'Mouse Maze', ic: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 4v8h4M16 8v12M8 16h4"/><path d="M12.5 11.5l3.5 1.2-1.5.6-.6 1.5z" fill="#fff"/></svg>', c: '#5865f2', open: stage => openMouseMaze(stage) },
-  { id: 'chess',      title: 'Chess', ic: '<img src="games/chess/pieces/wN.svg" alt="" width="62" height="62" draggable="false" style="display:block;width:1.35em;height:1.35em">', c: '#4f6d8f', open: stage => openChess(stage) },
+  { id: 'growgarden', title: 'Grow a Garden', open: () => renderGrowGarden() },
+  { id: 'cookie',     title: 'Cookie Clicker', open: stage => { stage.innerHTML = '<div class="cookie-game" id="cookie-game"></div>'; renderCookie(); } },
+  { id: 'geodash',    title: 'Liquid Dash', open: () => renderGeoDash() },
+  { id: 'snake',      title: 'Snake', open: () => renderSnake() },
+  { id: 'merge',      title: 'Blox Merge', open: () => renderMerge() },
+  { id: 'xtramath',   title: 'X-tra Math', open: () => renderXtraMath() },
+  { id: 'typing',     title: 'Typing Sprint', open: () => renderTyping() },
+  { id: 'aim',        title: 'Aim Trainer', open: () => renderAim() },
+  { id: 'dailyword',  title: 'Daily Word', open: () => renderDailyWord() },
+  { id: 'blockblast', title: 'Block Blast', open: () => renderBlockBlast() },
+  { id: 'sudoku',     title: 'Sudoku', open: () => renderSudoku() },
+  { id: 'connect4',   title: 'Connect Four', open: () => renderConnect4() },
+  { id: 'stack',      title: 'Stack Tower', open: () => renderStack() },
+  { id: 'memory',     title: 'Memory Match', open: () => renderMemory() },
+  { id: 'sweeper',    title: 'Orb Sweeper', open: () => renderSweeper() },
+  { id: 'crush',      title: 'Orb Crush', open: () => renderCrush() },
+  { id: 'brick',      title: 'Brick Breaker', open: () => renderBrick() },
+  { id: 'simon',      title: 'Color Simon', open: () => renderSimon() },
+  { id: 'maze',       title: 'Mouse Maze', open: stage => openMouseMaze(stage) },
+  { id: 'chess',      title: 'Chess', open: stage => openChess(stage) },
 ];
 // Mouse Maze (v4.64, games/maze/maze.js): loaded when it's opened. Its progress is saved like every game's (tb.mazeBest,
 // tb.mazeClr: one character per level, 1 for cleared) and its Orbs paid the same way.
 let mazeMod = null;
 function openMouseMaze(stage) {
-  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=7');
+  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=8');
   mazeMod.then(m => {
     if (currentGameId !== 'maze') return;
     m.open(stage, {
@@ -29481,7 +29568,7 @@ function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 
 // page; online games, challenges and the queue go through the chess route (functions/_lib/frixion-chess.js).
 let chessMod = null, chessLive = null;   // chessLive: the module once it has loaded, so closing it doesn't wait a tick
 function openChess(stage) {
-  if (!chessMod) chessMod = import('./games/chess/chess.js?v=3').then(m => (chessLive = m));
+  if (!chessMod) chessMod = import('./games/chess/chess.js?v=4').then(m => (chessLive = m));
   chessMod.then(m => {
     if (currentGameId !== 'chess') return;
     m.open(stage, chessApi());
@@ -29588,7 +29675,7 @@ function chessNotice() {
     const who = displayNameOf(p || { username: n.from }) || n.from;
     if (n.kind === 'challenge') chessToast(`${who} challenged you to chess (${tc > 0 ? tc + ' min' : 'no clock'}${betTxt ? ', ' + betTxt : ''}). ${chessIsTouch() ? 'Tap' : 'Click'} to answer.`, id);
     else if (n.kind === 'accepted') chessToast(`${who} accepted your chess challenge${betTxt ? ` (${betTxt})` : ''}.`, id);
-    else if (n.kind === 'declined') toast(`${who} turned down your chess challenge.`);
+    else if (n.kind === 'declined') toast(`${who} declined your chess challenge.`);
   };
   if (profileCache[n.from]) say(profileCache[n.from]);
   else getProfile(n.from).then(say, () => say(null));
@@ -30656,24 +30743,22 @@ function gameBotTick() {
 function mountGameHubs() {
   document.querySelectorAll('.fg-mount').forEach(root => {
     root.innerHTML =
-      '<div class="fg-head"><div><h3 class="fg-heading">Play games, earn Orbs</h3>' +
-      '<p class="fg-sub">Every game pays out in Orbs when a run ends. Spend them on Frixion Premium.</p></div>' +
+      '<div class="fg-head"><p class="fg-sub">Games pay Orbs when a run ends. Spend them in the Shop.</p>' +
       '<span class="fg-chip"><span class="orb-ic"></span><b class="fg-orbs">0</b></span></div>' +
       '<div class="fg-left"><span class="orb-ic"></span><span class="fg-left-text"></span></div>' +   // (v4.68, request 63)
       '<div class="fg-grid">' +
       // Overcontrol RNG: the big multiplayer game gets a banner as wide as three games
       '<button type="button" class="fg-feature" data-ocrng="1"><span class="fgf-sky" aria-hidden="true"><span class="fgf-orb a"></span><span class="fgf-orb b"></span><span class="fgf-ring"></span></span>' +
-      '<span class="fgf-copy"><span class="fgf-kicker">3D · Multiplayer · Roll for auras</span><span class="fgf-title">Overcontrol RNG</span>' +
-      '<span class="fgf-sub">Join the lobby, roll for 50+ auras, fish, trade with the Jester and chase EQUINOX.</span></span>' +
-      '<span class="fgf-play">PLAY</span></button>' +
+      '<span class="fgf-copy"><span class="fgf-title">Overcontrol RNG</span>' +
+      '<span class="fgf-sub">3D multiplayer. Roll for 50+ auras, fish, trade with the Jester and fight bosses.</span></span>' +
+      '<span class="fgf-play">Play</span></button>' +
       // Steal a Character: switched off (SAC_ON) until it's finished; then only the Owner sees it at first
       (SAC_ON && platformRank(myProfile) >= 3 ? '<button type="button" class="fg-feature sac" data-sac="1"><span class="fgs-run" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
       '<span class="fgf-copy"><span class="fgf-kicker">Owner preview · not public yet</span><span class="fgf-title">Steal a Character</span>' +
       '<span class="fgf-sub">Only you can see this until it is finished.</span></span>' +
       '<span class="fgf-play">PLAY</span></button>' : '') +
       GAME_TILES.map(g =>
-        `<button class="fg-tile" data-game="${g.id}"><span class="fg-thumb" style="background:linear-gradient(135deg,${g.c},${lighten(g.c, 45)})">` +
-        `<span class="fg-ic">${g.ic}</span></span><span class="fg-name">${g.title}</span></button>`).join('') + '</div>';
+        `<button class="fg-tile" data-game="${g.id}"><span class="fg-thumb">${GAME_ART[g.id]}</span><span class="fg-name">${g.title}</span></button>`).join('') + '</div>';
     root.onclick = e => {
       const feature = e.target.closest('.fg-feature');
       if (feature) {
@@ -30721,7 +30806,7 @@ function openOcrng() {
   setGameApi();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
-  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=20');
+  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=21');
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([ocrngModule, claimed]).then(([m]) => {
@@ -30772,39 +30857,39 @@ const EGGS = [
   { id: 'hello', t: 'e', name: 'Hello There', how: 'Type "hello" anywhere.', hint: 'Say hi to Frixion.' },
   { id: 'esrever', t: 'm', name: 'Esrever', how: 'Type "esrever" anywhere. The screen flips (not with Reduce screen shake on).', hint: 'Some words work better backwards.' },
   { id: 'gravity', t: 'm', name: 'What Goes Up', how: 'Type "gravity" anywhere. Messages fall (not with Reduce screen shake on).', hint: 'Type the thing that keeps you on the ground.' },
-  { id: 'letitsnow', t: 'e', name: 'Snow Day', how: 'Type "letitsnow" anywhere.', hint: 'Let it what? Three words, no spaces.' },
+  { id: 'letitsnow', t: 'e', name: 'Snow Day', how: 'Type "letitsnow" anywhere.', hint: 'Let it ___. Three words, no spaces.' },
   { id: 'party', t: 'e', name: 'Party Time', how: 'Type "party" anywhere.', hint: 'Type what you throw on a birthday.' },
   { id: 'greencode', t: 'm', name: 'Green Code', how: 'Type "greencode" anywhere.', hint: 'Green code, falling down the screen. Type it.' },
   { id: 'shift10', t: 'e', name: 'Sticky Keys', how: 'Press Shift 10 times within 3 seconds.', hint: 'One key, ten times, fast.' },
   { id: 'ctrlalto', t: 'm', name: 'Calling the Owner', how: 'Press Ctrl + Alt + O.', hint: 'Ctrl, Alt, and the Owner\'s first letter.' },
   { id: 'spin', t: 'm', name: 'Round and Round', how: 'Press left, up, right, down, twice.', hint: 'Arrow keys, all the way around, twice.' },
   { id: 'pi', t: 'h', name: 'Slice of Pi', how: 'Type 314159 anywhere.', hint: 'The first six digits of a famous number.' },
-  { id: 'logo10', t: 'e', name: 'Home Sweet Home', how: 'Click the Home button (top left) 10 times within 5 seconds.', hint: 'Go home. Then again. And again.' },
+  { id: 'logo10', t: 'e', name: 'Home Sweet Home', how: 'Click the Home button (top left) 10 times within 5 seconds.', hint: 'Go home, again and again.' },
   { id: 'avatar7', t: 'm', name: 'Dizzy', how: 'Open your own profile and click your picture 7 times within 5 seconds.', hint: 'Your own picture, seven clicks.' },
-  { id: 'version5', t: 'e', name: 'Up to Date', how: 'Settings > Update Log: click "Latest" 5 times within 5 seconds.', hint: 'Does "Latest" really mean latest?' },
+  { id: 'version5', t: 'e', name: 'Up to Date', how: 'Settings > Update Log: click "Latest" 5 times within 5 seconds.', hint: 'Look closer at "Latest".' },
   { id: 'orbchip', t: 'm', name: 'Counting Orbs', how: 'In the Shop, click your Orbs balance 15 times within 6 seconds.', hint: 'Count your Orbs, one click at a time.' },
   { id: 'settings10', t: 'm', name: 'Indecisive', how: 'Open Settings 10 times in one minute.', hint: 'Open, close, open, close...' },
   { id: 'typingclick', t: 'h', name: 'Shh', how: 'Click the "is typing..." line while someone is typing.', hint: 'Interrupt someone who\'s typing.' },
   { id: 'hiddendot', t: 'h', name: 'The Dot', how: 'Settings > My Account: click the faint dot in the bottom right corner.', hint: 'My Account has a speck on it.' },
-  { id: 'credits', t: 'h', name: 'Roll Credits', how: 'Settings > Frixion App: click the version at the bottom 3 times.', hint: 'Version numbers like being clicked.' },
+  { id: 'credits', t: 'h', name: 'Roll Credits', how: 'Settings > Frixion App: click the version at the bottom 3 times.', hint: 'Try clicking a version number.' },
   { id: 'emptypins', t: 'e', name: 'Nothing Pinned', how: 'Open Pinned Messages in a chat with nothing pinned, 3 times.', hint: 'Check the pins where there aren\'t any.' },
-  { id: 'xyzzy', t: 'm', name: 'A Magic Word', how: 'Send /xyzzy in any chat. It isn\'t posted.', code: '/xyzzy', hint: 'A really old magic word, sent like a command.', ans: '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9' },
-  { id: 'eggmsg', t: 'e', name: 'Egg', how: 'Send a message that just says "egg".', hint: 'Just say it.' },
-  { id: 'codeb1', t: 'e', name: 'RIP B1', how: 'Redeem the code B1 in Codes.', code: 'B1', hint: 'Codes remember B1.', ans: '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e' },
+  { id: 'xyzzy', t: 'm', name: 'A Magic Word', how: 'Send /xyzzy in any chat. It isn\'t posted.', code: '/xyzzy', hint: 'An old magic word, sent like a command.', ans: '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9' },
+  { id: 'eggmsg', t: 'e', name: 'Egg', how: 'Send a message that only says "egg".', hint: 'Just say it.' },
+  { id: 'codeb1', t: 'e', name: 'RIP B1', how: 'Redeem the code B1 in Codes.', code: 'B1', hint: 'B1 still works as a code.', ans: '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e' },
   { id: 'codeb2', t: 'e', name: 'RIP B2', how: 'Redeem the code B2 in Codes.', code: 'B2', hint: 'B1 wasn\'t the only one.', ans: 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7' },
   { id: 'codecracker', t: 'm', name: 'Not Yet', how: 'Redeem the code CRACKER in Codes.', code: 'CRACKER', hint: 'The name of the tag, as a code.', ans: '9272bb2cd0bf657e4d7fa917a2677e687e6f7c70df391b3c1ec399bdc8f407db' },
   { id: 'freeorbs', t: 'e', name: 'Worth a Try', how: 'Redeem the code FREEORBS in Codes.', code: 'FREEORBS', hint: 'The code everyone tries first.', ans: 'adb07b3f3ea4d065e0dba64721a9d7cba035856b4c7acd071322245a919cb619' },
   { id: 'riddle1', t: 'h', name: 'Riddle One', how: 'Redeem KEYBOARD in Codes (the riddle at the end of the credits).', code: 'KEYBOARD', hint: 'The credits end with a riddle.', ans: '45da9aba60eb46f8346b9b3dfe89d2861ce4b509b9640c95d43909aae9b0dbae' },
   { id: 'riddle2', t: 'v', name: 'Riddle Two', how: 'After Riddle One: redeem VOIDTOUCHED in Codes.', code: 'VOIDTOUCHED', hint: 'Solving one riddle gives you the next.', ans: 'b9565c29fb4549d0c32b53de11180eabe4d22f4aca067e5aa132f397b7363d82' },
   { id: 'riddle3', t: 'l', name: 'Riddle Three', how: 'After Riddle Two: redeem STCRC in Codes (first letters of "Servers, text channels, real-time chat" from v1.0).', code: 'STCRC', hint: 'The last riddle is about the very beginning.', ans: '78be81c5a939aa73a905369bd86a8616a912917ac1612936a08c310482a53e7d' },
-  { id: 'threeam', t: 'h', name: 'Night Owl', how: 'Have Frixion open between 3:00 and 3:14 AM.', hint: 'Be up when you really shouldn\'t be.' },
+  { id: 'threeam', t: 'h', name: 'Night Owl', how: 'Have Frixion open between 3:00 and 3:14 AM.', hint: 'Be awake very late at night.' },
   { id: 'eleveneleven', t: 'm', name: 'Make a Wish', how: 'Have Frixion open at 11:11 (AM or PM).', hint: 'Make a wish at the right minute.' },
   { id: 'midnight', t: 'h', name: 'A New Day', how: 'Have Frixion open at 12:00 or 12:01 AM.', hint: 'Stay up for the new day.' },
-  { id: 'hashegg', t: 'm', name: 'Address Unknown', how: 'Open frixionbeta.pages.dev/#egg (#egg at the end of the address).', hint: 'Even the address bar can hold an egg.' },
-  { id: 'console', t: 'h', name: 'Hacker Voice', how: 'Press F12, open the Console and run frixion.egg()', hint: 'Developers have their own place to look. F12.' },
+  { id: 'hashegg', t: 'm', name: 'Address Unknown', how: 'Open frixionbeta.pages.dev/#egg (#egg at the end of the address).', hint: 'The address bar can hold an egg.' },
+  { id: 'console', t: 'h', name: 'Hacker Voice', how: 'Press F12, open the Console and run frixion.egg()', hint: 'Look where developers look. F12.' },
   { id: 'idle10', t: 'm', name: 'Screensaver', how: 'Leave Frixion open without touching it for 10 minutes.', hint: 'Do nothing for a while.' },
   { id: 'dnd5', t: 'm', name: 'Disturbed', how: 'Settings > Notifications: turn Do Not Disturb on and off 5 times within 30 seconds.', hint: 'Keep disturbing Do Not Disturb.' },
-  { id: 'themehop', t: 'm', name: 'Can\'t Decide', how: 'Switch between the free themes in the Shop 5 times within a minute.', hint: 'Can\'t pick a theme? Keep switching.' },
+  { id: 'themehop', t: 'm', name: 'Can\'t Decide', how: 'Switch between the free themes in the Shop 5 times within a minute.', hint: 'Keep switching themes.' },
   { id: 'lightmode', t: 'e', name: 'My Eyes', how: 'Use the free Light theme in the Shop.', hint: 'Try the brightest theme.' },
   { id: 'quickopen', t: 'e', name: 'Speedrunner', how: 'Make a Quick Open shortcut in Settings and use it.', hint: 'Make a shortcut, then use it.' },
   { id: 'selfadd', t: 'e', name: 'Best Friend', how: 'Friends > Add Friend: send a request to your own username.', hint: 'Who\'s your best friend?' },
@@ -30836,20 +30921,20 @@ const EGGS = [
   { id: 'equilibrium', t: 'm', name: 'Equilibrium', how: 'Land on exactly 0 Orbs: spend or bet down to nothing, or have staff press the Equilibrium Button on you.', hint: 'Nothing left, nothing owed.' },
   { id: 'mazeflawless', t: 'h', name: 'Flawless Run', how: 'Clear 10 Mouse Maze levels in a row without touching anything, in one go.', hint: 'Ten mazes, not one touch.' },
   { id: 'quickflip', t: 'e', name: 'Make Up Your Mind', how: 'Open and close something with its Quick Open shortcut 5 times within 10 seconds (Settings, for one).', hint: 'Open it, close it, open it...' },
-  { id: 'rainbowname', t: 'm', name: 'Full Spectrum', how: 'Save a name gradient with all 8 colors (Premium: Edit Profile).', hint: 'A name can hold eight colors now.' },
+  { id: 'rainbowname', t: 'm', name: 'Full Spectrum', how: 'Save a name gradient with all 8 colors (Premium: Edit Profile).', hint: 'A name can hold eight colors.' },
   // v4.67
-  { id: 'seedcheck', t: 'm', name: 'Trust, But Verify', how: 'In the Casino, open Provably Fair, change seeds, then Check a bet and see it match.', hint: 'Checking is free, and sometimes worth it.' },
+  { id: 'seedcheck', t: 'm', name: 'Trust, But Verify', how: 'In the Casino, open Provably Fair, change seeds, then Check a bet and see it match.', hint: 'Checking is free.' },
   { id: 'bigbet', t: 'h', name: 'High Roller', how: 'Bet 1,000,000 Orbs or more on one Casino game.', hint: 'High rollers get noticed.' },
   { id: 'koifeed', t: 'e', name: 'Feeding Time', how: 'Click the Koi Pond card in the Shop 5 times (not its buy button).', hint: 'Something in the Shop is hungry.' },
   { id: 'stockout', t: 'm', name: 'Last One', how: 'In Grow a Garden, buy the last seed or sprinkler in stock.', hint: 'Someone always gets the last one.' },
   // v4.68
-  { id: 'sixseven', t: 'e', name: 'Six Seven', how: 'Gift someone exactly 67 Orbs (Gift Orbs on their profile).', hint: 'Some numbers just make people laugh.' },
+  { id: 'sixseven', t: 'e', name: 'Six Seven', how: 'Gift someone exactly 67 Orbs (Gift Orbs on their profile).', hint: 'Some numbers make people laugh.' },
   { id: 'gardentour', t: 'm', name: 'Garden Tour', how: 'Visit 3 different people\'s gardens in Grow a Garden (Visit a Garden, or Visit Garden on a profile).', hint: 'The neighbors grow things too.' },
-  { id: 'maxedout', t: 'h', name: 'Maxed Out', how: 'Get every Orb games can give you in one day (20,000, or 100,000 with Premium).', hint: 'There\'s a limit. Find it.' },
+  { id: 'maxedout', t: 'h', name: 'Maxed Out', how: 'Get every Orb games can give you in one day (20,000, or 100,000 with Premium).', hint: 'There\'s a limit. Reach it.' },
   // v4.69
-  { id: 'longwinded', t: 'h', name: 'Long-Winded', how: 'Record a voice message until the recorder stops you (3 minutes).', hint: 'Say everything. The recorder will tell you when.' },
-  { id: 'midnightevent', t: 'm', name: 'Midnight Meetup', how: 'Make a server event that starts at exactly midnight.', hint: 'The best events start at 12:00 sharp. The other 12:00.' },
-  { id: 'secretclub', t: 'm', name: 'Secret Club', how: 'Be in a private thread with at least 5 people in it.', hint: 'The more, the secret-er.' },
+  { id: 'longwinded', t: 'h', name: 'Long-Winded', how: 'Record a voice message until the recorder stops you (3 minutes).', hint: 'Keep talking. The recorder will tell you when to stop.' },
+  { id: 'midnightevent', t: 'm', name: 'Midnight Meetup', how: 'Make a server event that starts at exactly midnight.', hint: 'Start an event at 12:00 sharp. The other 12:00.' },
+  { id: 'secretclub', t: 'm', name: 'Secret Club', how: 'Be in a private thread with at least 5 people in it.', hint: 'The bigger, the more secret.' },
   { id: 'firsttrade', t: 'e', name: 'Fair Trade', how: 'Finish a Grow a Garden trade (offer one and have it accepted, or accept one).', hint: 'Seeds for seeds.' },
   // v4.70
   { id: 'keepout', t: 'e', name: 'Keep Out', how: 'Turn off "Let people visit my garden" in Settings, Privacy.', hint: 'Some gardens have a fence.' },
@@ -30860,7 +30945,7 @@ const EGGS = [
   { id: 'freshpaint', t: 'm', name: 'Fresh Paint', how: 'Equip 3 different bought themes within 2 minutes.', hint: 'Try a few coats before the paint dries.' },
   { id: 'matchingset', t: 'm', name: 'Matching Set', how: 'Wear a nameplate and a theme with the same name: Ocean, Aurora, Sunset, Galaxy, Lava or Black Hole.', hint: 'Some nameplates and themes share a name.' },
   // v4.72
-  { id: 'hawking', t: 'e', name: 'Hawking Radiation', how: 'Type "hawking" anywhere.', hint: 'Even black holes leak a little. Who worked that out?' },
+  { id: 'hawking', t: 'e', name: 'Hawking Radiation', how: 'Type "hawking" anywhere.', hint: 'Black holes leak. Who worked that out?' },
   { id: 'spaghetti', t: 'm', name: 'Spaghettified', how: 'Poke the Black Hole profile effect in the Shop 5 times.', hint: 'Don\'t poke the black hole.' },
   { id: 'lostinspace', t: 'h', name: 'Lost in Space', how: 'Wear the whole black hole set at once: the Black Hole theme, nameplate and profile effect, the Event Horizon frame and the Pocket Black Hole.', hint: 'Go all the way in.' },
   // v4.73
@@ -30868,28 +30953,28 @@ const EGGS = [
   { id: 'beepboop', t: 'e', name: 'Beep Boop', how: 'Type "beepboop" anywhere.', hint: 'What does a robot say?' },
   { id: 'arcadepro', t: 'm', name: 'Arcade Regular', how: 'Open 5 different mini-games in one visit.', hint: 'Try five different games in one sitting.' },
   // v4.74
-  { id: 'liquiddash', t: 'h', name: 'Demon Slayer', how: 'Reach a score of 600 in Liquid Dash.', hint: 'Survive to 600 in the new Liquid Dash.' },
+  { id: 'liquiddash', t: 'h', name: 'Demon Slayer', how: 'Reach a score of 600 in Liquid Dash.', hint: 'Survive to 600 in Liquid Dash.' },
   { id: 'pocketmaze', t: 'e', name: 'Thumb Runner', how: 'Clear any Mouse Maze level using the gamepad controls (automatic on mobile, or press Gamepad on desktop).', hint: 'Beat a maze without touching a mouse.' },
   { id: 'gdwave', t: 'e', name: 'Nine Circles', how: 'Type "ninecircles" anywhere.', hint: 'The classic Geometry Dash wave level. Two words, no space.' },
   // v4.75
-  { id: 'watchparty', t: 'e', name: 'Front Row', how: 'Share your screen or watch someone else\'s screenshare in any DM, group chat or server channel.', hint: 'Pull up a chair for a live screen.' },
+  { id: 'watchparty', t: 'e', name: 'Front Row', how: 'Share your screen or watch someone else\'s screenshare in any DM, group chat or server channel.', hint: 'Join a live screen.' },
   { id: 'screensaver', t: 'e', name: 'Screen Saver', how: 'Type "screenshare" anywhere.', hint: 'What\'s the new feature called? One word.' },
-  { id: 'golive', t: 'e', name: 'Going Live', how: 'Type "golive" anywhere.', hint: 'Ready to stream? Two words, no space.' },
+  { id: 'golive', t: 'e', name: 'Going Live', how: 'Type "golive" anywhere.', hint: 'What streamers do. Two words, no space.' },
   // v4.76
   { id: 'supernovae', t: 'e', name: 'Starburst', how: 'Type "supernova" anywhere.', hint: 'An exploding star. One word.' },
   { id: 'coownerbot', t: 'e', name: 'Double Shift', how: 'Type "coowner" anywhere.', hint: 'Second in command. No hyphen, no space.' },
   { id: 'cosmicwardrobe', t: 'm', name: 'Cosmic Drip', how: 'Equip any of the 4 new space themes: Supernova, Solar Eclipse, Cosmic Nebula or Crimson Rift.', hint: 'Try on one of the newest space themes in the Shop.' },
   // v4.77 (100th Easter Egg Milestone!)
-  { id: 'centurion', t: 'h', name: 'Century Club (#100)', how: 'Type "century" anywhere.', hint: 'One hundred years — and Frixion\'s 100th easter egg. One word.' },
-  { id: 'savedforlater', t: 'e', name: 'Saved for Later', how: 'Bookmark any message to save it to your Saved Messages.', hint: 'Keep a message handy for later.' },
+  { id: 'centurion', t: 'h', name: 'Century Club (#100)', how: 'Type "century" anywhere.', hint: 'One hundred years. Also Frixion\'s 100th easter egg. One word.' },
+  { id: 'savedforlater', t: 'e', name: 'Saved for Later', how: 'Bookmark any message to save it to your Saved Messages.', hint: 'Keep a message for later.' },
   { id: 'passiton', t: 'e', name: 'Pass It On', how: 'Forward any message to another DM, group chat or server channel.', hint: 'Share a message with another chat.' },
   // v4.78 (The Great Shop Rush, Closing DMs & Gradient Frames)
-  { id: 'shoprush', t: 'e', name: 'The Great Shop Rush', how: 'Type "shoprush" anywhere.', hint: '4,000+ items just landed in the Shop. Two words, no space.' },
-  { id: 'cleandms', t: 'e', name: 'Clean Slate', how: 'Close a DM from your Direct Messages list.', hint: 'Tidy up your DMs like Discord.' },
+  { id: 'shoprush', t: 'e', name: 'The Great Shop Rush', how: 'Type "shoprush" anywhere.', hint: '4,000+ items were added to the Shop. Two words, no space.' },
+  { id: 'cleandms', t: 'e', name: 'Clean Slate', how: 'Close a DM from your Direct Messages list.', hint: 'Tidy up your DMs.' },
   { id: 'prismframe', t: 'm', name: 'Prism Border', how: 'Equip any gradient profile frame in the Shop.', hint: 'Put a multi-color border around your profile card.' },
   // v4.79 (Instant Loading, Scroll-Up History & Custom Pings)
-  { id: 'lightspeed', t: 'e', name: 'Lightspeed', how: 'Type "lightspeed" anywhere.', hint: 'As fast as Frixion loads now. One word.' },
-  { id: 'timetravel', t: 'e', name: 'Time Traveler', how: 'Scroll to the top of a chat to load older messages.', hint: 'Scroll up in a busy chat to dig into the past.' },
+  { id: 'lightspeed', t: 'e', name: 'Lightspeed', how: 'Type "lightspeed" anywhere.', hint: 'How fast Frixion loads. One word.' },
+  { id: 'timetravel', t: 'e', name: 'Time Traveler', how: 'Scroll to the top of a chat to load older messages.', hint: 'Scroll up in a busy chat to see the past.' },
   { id: 'customping', t: 'e', name: 'My Own Ringtone', how: 'Preview or equip a ping sound in Shop > Pings.', hint: 'Try out a ping sound in the Shop.' },
   // v4.80 (Frixion Bank, Gift Cards & Credit/Debit Cards)
   { id: 'plastic', t: 'e', name: 'Fresh Plastic', how: 'Flip any card in Frixion Bank to inspect its back & CVV security code.', hint: 'Turn over one of your cards in the Bank.' },
@@ -30906,21 +30991,21 @@ const EGGS = [
   // v4.83 (Hacker Consoles, FBI Court & Jail, Bank Security)
   { id: 'blackmarket', t: 'e', name: 'Under the Counter', how: 'Find the hidden ? button in Settings > Privacy to open the Black Market.', hint: 'Check the quiet corner of Settings > Privacy.' },
   { id: 'jailbreak', t: 'h', name: 'Shawshank Redemption', how: 'Break the barred cell window in Solitary Confinement (1,000 clicks + 1) to escape.', hint: 'If the FBI puts you in solitary, inspect the barred window in any DM.' },
-  { id: 'peekaboo', t: 'v', name: 'Peekaboo!', how: 'Hit the 1% bypass chance when opening a profile that blacklisted you.', hint: 'Even a blacklisted profile has a tiny crack in the door.' },
+  { id: 'peekaboo', t: 'v', name: 'Peekaboo!', how: 'Hit the 1% bypass chance when opening a profile that blacklisted you.', hint: 'A blacklisted profile isn\'t completely closed.' },
   { id: 'vpntrace', t: 'm', name: 'Digital Breadcrumbs', how: 'Activate a VPN Masking Ping in Bank > Security after being hacked.', hint: 'Trace an attacker trail in Frixion Bank > Security.' },
   // v4.84 (Terminal, Gubby Gifting, Scrub Player)
   { id: 'rootaccess', t: 'e', name: 'Root Access', how: 'Run your first command in Terminal or /terminal.', hint: 'Open Terminal under Settings > App and run any command.' },
   { id: 'gubbygift', t: 'm', name: 'Generous Whale', how: 'Gift GubbyCoin from someone\'s profile.', hint: 'Click Gift Gubbys on any profile.' },
   { id: 'speeddemon', t: 'm', name: 'Speed Demon', how: 'Play a Shop music track above 1x speed.', hint: 'Turn up the speed slider on a Shop music track.' },
   { id: 'toprow', t: 'e', name: 'Top of the List', how: 'Pin 3 DMs or group chats.', hint: 'Some chats deserve the top spot.' },
-  { id: 'haggler', t: 'e', name: 'Haggler', how: 'Ask to change a Grow a Garden trade someone offered you.', hint: 'Not happy with an offer? Make a better one.' },
-  { id: 'dj', t: 'e', name: 'Disc Jockey', how: 'Change one of your music shortcuts.', hint: 'The Music tab has keys of its own.' },
+  { id: 'haggler', t: 'e', name: 'Haggler', how: 'Ask to change a Grow a Garden trade someone offered you.', hint: 'Answer an offer with a better one.' },
+  { id: 'dj', t: 'e', name: 'Disc Jockey', how: 'Change one of your music shortcuts.', hint: 'The Music tab has its own keys.' },
   { id: 'newface', t: 'e', name: 'New Face', how: 'Put on a font from the Shop.', hint: 'Your letters could look different.' },
   { id: 'heartfelt', t: 'e', name: 'Heartfelt', how: 'Favorite something in the Shop.', hint: 'Some things deserve a heart.' },
   { id: 'wishgranted', t: 'm', name: 'Wish Granted', how: 'Buy something off someone\'s wishlist.', hint: 'Make someone\'s wish come true.' },
   { id: 'holyhell', t: 'e', name: 'Holy Hell', how: 'Capture a pawn en passant in chess.', hint: 'Some pawns take in passing.' },
-  { id: 'checkmatesapphire', t: 'm', name: 'Checkmate, Sapphire', how: 'Beat Sapphire at chess without taking a move back.', hint: 'Sapphire plays chess now. Beat it fair.' },
-  { id: 'grandmaster', t: 'h', name: 'Grandmaster', how: 'Beat Sapphire at 2500 without taking a move back.', hint: 'Turn Sapphire all the way up. Then win.' },
+  { id: 'checkmatesapphire', t: 'm', name: 'Checkmate, Sapphire', how: 'Beat Sapphire at chess without taking a move back.', hint: 'Beat Sapphire at chess fairly.' },
+  { id: 'grandmaster', t: 'h', name: 'Grandmaster', how: 'Beat Sapphire at 2500 without taking a move back.', hint: 'Turn Sapphire all the way up, then win.' },
   { id: 'allin', t: 'm', name: 'All In', how: 'Win a chess bet of 10,000 Orbs or more.', hint: 'Put your Orbs on the board.' },
   // #128 (Shop deliveries and the jail Commissary; the server hands these out)
   { id: 'tipdriver', t: 'e', name: 'Good Tipper', how: 'Tip your driver in Shop > Delivery.', hint: 'Drivers like tips.' },
@@ -30930,10 +31015,13 @@ const EGGS = [
   { id: 'jailbuy', t: 'm', name: 'Contraband', how: 'Buy something from the jail Commissary.', hint: 'Spend some Orbs behind bars.' },
   { id: 'jailall', t: 'h', name: 'Kingpin', how: 'Own everything in the jail Commissary.', hint: 'Buy out the whole Commissary.' },
   // v4.88 (the new profiles)
-  { id: 'tabhopper', t: 'e', name: 'Can\'t Decide', how: 'Switch tabs on a profile 6 times in 5 seconds.', hint: 'Profiles have tabs now. Can\'t pick one?' },
-  { id: 'bigdreams', t: 'e', name: 'Big Dreams', how: 'Have 10 things you don\'t own on your wishlist, then look at your profile.', hint: 'Dream big, then dream nine more times.' },
-  { id: 'makeover', t: 'm', name: 'Makeover', how: 'Pick a nameplate, a decoration, an effect and a frame in Edit Profile without closing your profile.', hint: 'Change your whole look in one go.' },
-  { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Comes by itself once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
+  { id: 'tabhopper', t: 'e', name: 'Can\'t Decide', how: 'Switch tabs on a profile 6 times in 5 seconds.', hint: 'Profiles have tabs. Keep switching.' },
+  { id: 'bigdreams', t: 'e', name: 'Big Dreams', how: 'Have 10 things you don\'t own on your wishlist, then look at your profile.', hint: 'Dream big, ten times.' },
+  { id: 'makeover', t: 'm', name: 'Makeover', how: 'Pick a nameplate, a decoration, an effect and a frame in Edit Profile without closing your profile.', hint: 'Change your whole look at once.' },
+  // December 2026 (the UI size keys and Christmas)
+  { id: 'hohoho', t: 'e', name: 'Ho Ho Ho', how: 'Type "hohoho" anywhere.', hint: 'Type what Santa says, as one word.' },
+  { id: 'resizer', t: 'e', name: 'Resizer', how: 'Change the UI size 10 times in 8 seconds (Ctrl + and Ctrl -).', hint: 'Ctrl + and Ctrl - change the size of Frixion. Use them 10 times, fast.' },
+  { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
 let eggFoundSet = new Set(), eggsLoaded = false, eggsLoadPromise = null;
@@ -31115,12 +31203,12 @@ function eggScreensaver() {
   setTimeout(() => ['mousemove', 'keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(t => window.addEventListener(t, stop, true)), 400);
   raf = requestAnimationFrame(step);
 }
-const RIDDLE_ONE = ['One more thing, a riddle for you:', 'I have keys but no locks, and space but no room. You can enter, but you can\'t go inside. What am I?', 'Put your answer in Codes.'];
+const RIDDLE_ONE = ['One more thing, a riddle for you:', 'I have keys but no locks, and space but no room. You can enter, but you can\'t go inside. What am I?', 'Put your answer in Codes (Settings > Frixion App).'];
 const RIDDLE_TWO = ['Riddle two:', 'In Grow a Garden, the rarest weather leaves a word on your crops. What is it?', 'Answer in Codes again.'];
 const RIDDLE_THREE = ['Last one:', 'Go to Frixion\'s very first update in the Update Log and take the first letter of each of its first five words.', 'That\'s your answer. Codes, like before.'];
 function eggEffect(id, first) {
   switch (id) {
-    case 'oldcode': return eggCutscene(['You know the code!', 'No extra lives in Frixion though, sorry.'], { title: 'OLD CODE' });
+    case 'oldcode': return eggCutscene(['You know the code!', 'No extra lives in Frixion, sorry.'], { title: 'OLD CODE' });
     case 'frixion': eggBigWord('FRIXION'); return;
     case 'hello': eggToast('Hey!'); return;
     case 'esrever': eggMotion('egg-mirror', 6000, 'The screen would flip right now'); return;
@@ -31132,7 +31220,7 @@ function eggEffect(id, first) {
     case 'ctrlalto': return eggCutscene(['Calling the Owner...', 'No answer. They\'re probably fixing something.'], { title: 'CALLING' });
     case 'spin': eggMotion('egg-spin', 1300, 'The screen would spin right now'); return;
     case 'pi': eggToast('3.14159', 'Pi, if you didn\'t know.'); return;
-    case 'logo10': eggToast('Yep, that\'s the Home button.'); return;
+    case 'logo10': eggToast('That\'s the Home button.'); return;
     case 'avatar7': { const av = document.querySelector('#profile-avatar'); if (av && shakeAllowed()) { av.classList.remove('egg-avspin'); void av.offsetWidth; av.classList.add('egg-avspin'); } eggToast('Feeling dizzy?'); return; }
     case 'version5': eggToast('Yes, it\'s the latest one.'); return;
     case 'orbchip': eggToast('Still the same number of Orbs.'); return;
@@ -31146,7 +31234,7 @@ function eggEffect(id, first) {
     case 'codeb1': return eggCutscene(['B1', 'Gone but not forgotten.'], { title: 'RIP' });
     case 'codeb2': return eggCutscene(['B2', 'Also gone, also not forgotten.'], { title: 'RIP' });
     case 'codecracker': eggToast('Not yet!', 'Find all the eggs first.'); return;
-    case 'freeorbs': eggToast('Fine, here\'s a few.'); return;
+    case 'freeorbs': eggToast('Fine, have a few.'); return;
     case 'riddle1': return eggCutscene(['Keyboard. You got it!', ...RIDDLE_TWO], { title: 'RIDDLE ONE', hold: 6500 });
     case 'riddle2': return eggCutscene(['Voidtouched. Right again!', ...RIDDLE_THREE], { title: 'RIDDLE TWO', hold: 6500 });
     case 'riddle3': return eggCutscene(['That\'s all three riddles.', 'Not many people get this far.'], { title: 'SOLVED' });
@@ -31157,10 +31245,10 @@ function eggEffect(id, first) {
     case 'console': return;   // (it answers in the console itself)
     case 'idle10': eggScreensaver(); return;
     case 'dnd5': eggToast('Disturbed or not?', 'Pick one!'); return;
-    case 'themehop': eggToast('Just pick one!'); return;
+    case 'themehop': eggToast('Pick one!'); return;
     case 'lightmode': eggToast('My eyes!'); return;
     case 'quickopen': if (first) eggToast('Speedy.'); return;
-    case 'selfadd': eggToast('You can\'t friend yourself.', 'Nice try though.'); return;
+    case 'selfadd': eggToast('You can\'t friend yourself.', 'Nice try.'); return;
     case 'displayegg': eggToast('Hi, Egg.'); return;
     case 'snake67': eggToast('67!'); return;
     case 'merge2048': eggParticles('confetti', 6000); eggToast('2048!'); return;
@@ -31214,17 +31302,17 @@ function eggEffect(id, first) {
     case 'gdwave': eggToast('Nine Circles', 'Wave mode intensifies.'); return;
     case 'watchparty': eggToast('Front Row', 'Best seat in the house.'); return;
     case 'screensaver': eggToast('Screen Saver', 'Don\'t let the pixels burn in.'); return;
-    case 'golive': eggToast('Going Live', 'Quiet on the set — you\'re on air.'); return;
+    case 'golive': eggToast('Going Live', 'Quiet on the set. You\'re on air.'); return;
     case 'supernovae': eggToast('Starburst', 'Bright enough to outshine a galaxy.'); return;
     case 'coownerbot': eggToast('Double Shift', 'Now there are two of them.'); return;
     case 'cosmicwardrobe': eggToast('Cosmic Drip', 'Looking out of this world.'); return;
-    case 'centurion': eggParticles('confetti', 6000); eggToast('Century Club (#100)', 'Welcome to 100+ easter eggs in Frixion!'); return;
-    case 'savedforlater': eggToast('Saved for Later', 'Tucked safely in your Bookmarks.'); return;
-    case 'passiton': eggToast('Pass It On', 'Delivered to its new home.'); return;
+    case 'centurion': eggParticles('confetti', 6000); eggToast('Century Club (#100)', 'Frixion now has 100+ easter eggs.'); return;
+    case 'savedforlater': eggToast('Saved for Later', 'Saved to your Bookmarks.'); return;
+    case 'passiton': eggToast('Pass It On', 'Message forwarded.'); return;
     case 'shoprush': eggToast('The Great Shop Rush!', '4,000+ items and counting.'); return;
-    case 'cleandms': eggToast('Clean Slate', 'You can always reopen a DM whenever you want.'); return;
+    case 'cleandms': eggToast('Clean Slate', 'You can reopen a DM at any time.'); return;
     case 'prismframe': eggToast('Prism Border', 'Looking sharp in full gradient.'); return;
-    case 'lightspeed': eggToast('Lightspeed', 'Zero waiting, instant Frixion.'); return;
+    case 'lightspeed': eggToast('Lightspeed', 'Frixion loads instantly.'); return;
     case 'timetravel': eggToast('Time Traveler', 'Digging through old messages.'); return;
     case 'customping': eggToast('My Own Ringtone', 'Custom ping loud and clear.'); return;
     case 'plastic': eggToast('Fresh Plastic', 'Always keep that 3-digit CVV secret.'); return;
@@ -31233,11 +31321,11 @@ function eggEffect(id, first) {
     case 'sapphirehi': eggToast('Hello, Sapphire', 'FrixionAI is awake.'); return;
     case 'sapphirelore': eggToast('Silicon Soul', 'Every spark remembers where it came from.'); return;
     case 'sapphirechats': eggToast('Deep Thinker', 'Full library of Sapphire chats.'); return;
-    case 'venioneye': eggToast('Venion Eye', 'Nothing really disappears now.'); return;
+    case 'venioneye': eggToast('Venion Eye', 'Nothing disappears now.'); return;
     case 'gubbyminer': eggToast('Pixel Miner', '+0.0000000000306113 Gubbys mined.'); return;
     case 'taxseason': eggToast('Tax Season', 'Card processing fee collected.'); return;
     case 'blackmarket': eggToast('Under the Counter', 'Welcome to the Black Market.'); return;
-    case 'jailbreak': eggToast('Shawshank Redemption', 'Bars snapped. Stay sharp out there.'); return;
+    case 'jailbreak': eggToast('Shawshank Redemption', 'Bars broken. You\'re out.'); return;
     case 'peekaboo': eggToast('Peekaboo!', '1% chance bypassed their profile filter.'); return;
     case 'vpntrace': eggToast('Digital Breadcrumbs', 'Ping locked onto the attacker trail.'); return;
     case 'rootaccess': eggToast('Root Access', 'Welcome to the Frixion shell.'); return;
@@ -31256,6 +31344,8 @@ function eggEffect(id, first) {
     case 'tipdriver': eggToast('Good Tipper', 'Your driver says thanks.'); return;
     case 'factorydonor': eggToast('Factory Friend', 'The machines hum a little louder.'); return;
     case 'scammed': eggToast('Scammed', 'The AI kept the tip. It always does.'); return;
+    case 'hohoho': eggParticles('snow', 12000); eggToast('Merry Christmas.'); return;
+    case 'resizer': eggToast('Resizer', 'Ctrl 0 sets it back to 100%.'); return;
     case 'tabhopper': eggToast('Can\'t Decide', 'Left, right, left, right.'); return;
     case 'bigdreams': eggToast('Big Dreams', 'Someone is going to need a lot of Orbs.'); return;
     case 'makeover': eggToast('Makeover', 'Who is this? You look great.'); return;
@@ -31266,7 +31356,7 @@ function eggEffect(id, first) {
   }
 }
 // ---- the triggers that live here (the rest are in the code they belong to: search for eggFind) ----
-const EGG_WORDS = { frixion: 'frixion', hello: 'hello', esrever: 'esrever', gravity: 'gravity', letitsnow: 'letitsnow', party: 'party', greencode: 'greencode', pi: '314159', jackpot: 'jackpot', hawking: 'hawking', autopilot: 'autopilot', beepboop: 'beepboop', gdwave: 'ninecircles', screensaver: 'screenshare', golive: 'golive', supernovae: 'supernova', coownerbot: 'coowner', centurion: 'century', shoprush: 'shoprush', lightspeed: 'lightspeed' };
+const EGG_WORDS = { frixion: 'frixion', hello: 'hello', esrever: 'esrever', gravity: 'gravity', letitsnow: 'letitsnow', party: 'party', greencode: 'greencode', pi: '314159', jackpot: 'jackpot', hawking: 'hawking', autopilot: 'autopilot', beepboop: 'beepboop', gdwave: 'ninecircles', screensaver: 'screenshare', golive: 'golive', supernovae: 'supernova', coownerbot: 'coowner', centurion: 'century', shoprush: 'shoprush', lightspeed: 'lightspeed', hohoho: 'hohoho' };
 const EGG_SEQS = {
   oldcode: ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'KeyB', 'KeyA'],
   spin: ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'],
@@ -31372,7 +31462,7 @@ const EGG_GROUPS = [
   ['Keys (in a text box or not)', ['oldcode', 'frixion', 'hello', 'esrever', 'gravity', 'letitsnow', 'party', 'greencode', 'pi', 'shift10', 'spin', 'ctrlalto']],
   ['Clicking', ['logo10', 'avatar7', 'version5', 'orbchip', 'settings10', 'typingclick', 'hiddendot', 'credits', 'emptypins']],
   ['Chat', ['xyzzy', 'eggmsg']],
-  ['Codes (in Codes, then Redeem)', ['codeb1', 'codeb2', 'codecracker', 'freeorbs', 'riddle1', 'riddle2', 'riddle3']],
+  ['Codes (in Settings > Frixion App, then Redeem)', ['codeb1', 'codeb2', 'codecracker', 'freeorbs', 'riddle1', 'riddle2', 'riddle3']],
   ['The clock (your own time)', ['threeam', 'eleveneleven', 'midnight']],
   ['Everywhere else', ['hashegg', 'console', 'idle10', 'dnd5', 'themehop', 'lightmode', 'quickopen', 'selfadd', 'displayegg']],
   ['Games', ['snake67', 'merge2048', 'typingegg', 'simon67', 'luckyrush', 'voidcrop', 'samegarden']],
@@ -31403,6 +31493,7 @@ const EGG_GROUPS = [
   ['Chess (v4.85)', ['holyhell', 'checkmatesapphire', 'grandmaster', 'allin']],
   ['Deliveries & the Jail Commissary (v4.87)', ['tipdriver', 'factorydonor', 'scammed', 'jailshop', 'jailbuy', 'jailall']],
   ['Profiles (v4.88)', ['tabhopper', 'bigdreams', 'makeover']],
+  ['Christmas & UI size (December 2026)', ['hohoho', 'resizer']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -31411,7 +31502,7 @@ function renderEggGuide() {
   const el = $('egg-guide');
   if (!el || !realOwner()) return;
   const total = EGGS.reduce((a, e) => a + EGG_TIERS[e.t].orbs, 0);
-  el.innerHTML = `<div class="eg-sum">You've found ${EGGS.filter(e => eggFoundSet.has(e.id)).length} of ${EGGS.length}. All of them together pay ${total.toLocaleString()} Orbs. Players get a small hint for each one in Settings, My Account.</div>`
+  el.innerHTML = `<div class="eg-sum">You've found ${EGGS.filter(e => eggFoundSet.has(e.id)).length} of ${EGGS.length}. All of them together pay ${total.toLocaleString()} Orbs. Players get a hint for each one in Settings, My Account.</div>`
     + EGG_GROUPS.map(([title, ids]) => `<div class="eg-group"><div class="eg-group-title">${esc(title)}</div>${ids.map(id => {
       const e = EGG_BY_ID[id], tier = EGG_TIERS[e.t], found = eggFoundSet.has(id);
       const canObtain = !found && id !== 'lastegg';
@@ -31473,7 +31564,7 @@ async function obtainEggDirectly(id) {
 // ============================================================
 const QO_MAX = 30;
 const QO_KINDS = [
-  { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'codes', label: 'Codes' },
+  { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'pass', label: 'Seasonal Pass' }, { k: 'codes', label: 'Codes' },
   { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'applications', label: 'Applications' }, { k: 'sapphireai', label: 'SapphireAI' },
   { k: 'updatelog', label: 'Update Log' }, { k: 'batches', label: 'Batches' },   // (#143: Settings > App, opened straight to that page)
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
@@ -31504,7 +31595,7 @@ function qoLabel(x) {
   if (!kind.pick) return kind.label;
   const hit = qoTargets(x.t).find(o => o.id === x.id);
   const what = x.t === 'dm' ? 'DM with ' : x.t === 'gdm' ? 'Group: ' : x.t === 'server' ? 'Server: ' : '';
-  return hit ? what + hit.label : (x.t === 'game' ? 'A game' : what.replace(/[: ]+$/, '')) + ' (not there any more)';
+  return hit ? what + hit.label : (x.t === 'game' ? 'A game' : what.replace(/[: ]+$/, '')) + ' (no longer there)';
 }
 function renderQuickOpen() {
   const list = $('qo-list');
@@ -31542,7 +31633,7 @@ async function qoSave(list, msg) {
 // Why a shortcut can't be used, or '' if it can.
 function qoProblem(b, skipIdx) {
   const fn = /^F([2-9]|10)$/.test(b.code);
-  if (!b.ctrl && !b.alt && !fn) return 'Hold Ctrl or Alt with the key (or use F2 to F10), so it never gets in the way of typing.';
+  if (!b.ctrl && !b.alt && !fn) return 'Hold Ctrl or Alt with the key (or use F2 to F10), so it doesn\'t interfere with typing.';
   if (b.meta) return 'The Windows and Cmd keys belong to your computer. Use Ctrl or Alt instead.';
   if (b.ctrl && !b.shift && !b.alt) return 'Ctrl with one key is your browser\'s (copy, paste, new tab...). Add Shift or Alt too.';
   if (b.ctrl && b.shift && ['KeyI', 'KeyJ', 'KeyC', 'KeyN', 'KeyT', 'KeyW', 'KeyQ', 'KeyR', 'KeyB', 'KeyM', 'Delete', 'Tab', 'Escape'].includes(b.code)) return 'Your browser already uses that one. Pick another key.';
@@ -31592,8 +31683,9 @@ function qoStartCapture(idx, rowBtn) {
 }
 $('qo-kind').addEventListener('change', qoFillTargets);
 $('qo-add-btn').addEventListener('click', () => qoStartCapture());
-// Opens one of the Home pages (friends, shop, codes, quests) the same way the Home list does, from anywhere.
+// Opens one of the Home pages (friends, shop, pass, quests) the same way the Home list does, from anywhere.
 function goHomePage(view) {
+  if (view === 'codes') { openCodes(); return; }
   if (isMobile()) setMobileTab('home');
   if (currentServerId) showHomeView();
   clearHomeNavActive();
@@ -31630,7 +31722,7 @@ function qoOpen(x) {
   eggFind('quickopen');   // (an easter egg)
   if (x.t !== 'game' && gameWin && !gameWin.hidden) closeGame();
   if (x.t !== 'settings') closeModal('settings-modal');
-  const gone = () => toast('That isn\'t there any more. Change the shortcut in Settings > Quick Open.', 'error');
+  const gone = () => toast('That no longer exists. Change the shortcut in Settings > Quick Open.', 'error');
   if (x.t === 'settings') { openSettings(); return; }
   if (x.t === 'applications') {
     openSettings();
@@ -31647,7 +31739,8 @@ function qoOpen(x) {
   if (x.t === 'sapphireai') { if (typeof openSapphireAI === 'function') openSapphireAI(); else gone(); return; }
   if (x.t === 'blackmarket') { if (typeof window.openBlackMarketWindow === 'function') window.openBlackMarketWindow(); else gone(); return; }
   if (x.t === 'panel') { if (isAdmin || isOwner) openAdminEntry(); else gone(); return; }
-  if (['friends', 'shop', 'casino', 'bank', 'codes', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
+  if (x.t === 'codes') { openCodes(); return; }
+  if (['friends', 'shop', 'casino', 'bank', 'pass', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
   if (x.t === 'shopfav') {   // (#141)
     goHomePage('shop');
     const tab = document.querySelector('.shop-tab[data-shop-tab="favorites"]');
@@ -31994,7 +32087,7 @@ function ovBuild() {
         '<input class="ov-search" type="text" placeholder="Search friends" autocomplete="off" maxlength="24" aria-label="Search">' +
       '</div>' +
       '<div class="ov-list" id="ov-list"></div>' +
-      '<div class="ov-foot"><span id="ov-foot-kbd"></span><span>closes this</span><button type="button" class="ov-reset" id="ov-reset-layout" title="Put the windows back where they started">Reset layout</button></div>' +
+      '<div class="ov-foot"><span id="ov-foot-kbd"></span><span>closes this</span><button type="button" class="ov-reset" id="ov-reset-layout" title="Move the windows back to their default places">Reset layout</button></div>' +
     '</aside>';
   document.body.appendChild(ovRoot);
   ovPanel = ovRoot.querySelector('.ov-panel');
@@ -32146,7 +32239,7 @@ async function ovRenderLists() {
       const lm = d.lastMessage || conversationPreviewCache.get(`dms:${d.id}`);
       const mine = lm && lm.username === myProfile.username;
       return ovRowHTML(u, (mine ? 'You: ' : '') + previewForMessage(lm));
-    }).join('') || `<div class="ov-empty">${dms.length ? `No messages match “${esc(ovQuery.trim())}”.` : 'No conversations yet. Pick a friend to say hi.'}</div>`;
+    }).join('') || `<div class="ov-empty">${dms.length ? `No messages match “${esc(ovQuery.trim())}”.` : 'No conversations yet. Pick a friend to message.'}</div>`;
   }
   listEl.innerHTML = html;
   ovChats.forEach(c => {
@@ -32765,7 +32858,7 @@ async function ssCaptureDisplay() {
   }
   if (!stream) {
     if (lastErr && lastErr.name === 'NotSupportedError') {
-      toast("Screen sharing isn't supported in this app window yet — use a browser tab or update the Frixion desktop app.", 'error');
+      toast("Screen sharing isn't supported in this app window yet. Use a browser tab or update the Frixion desktop app.", 'error');
     } else if (lastErr && lastErr.name !== 'NotAllowedError' && lastErr.name !== 'AbortError') {
       toast('Could not start screen share: ' + (lastErr.message || lastErr.name), 'error');
     }
@@ -33033,7 +33126,7 @@ function ssWatchSharer(uid, name) {
       if (ssWatchState === 'live') { ssWatchState = 'reconnecting'; ssRenderUI(); }
     } else if (st === 'failed') {
       ssWatchState = 'error';
-      ssWatchError = "Couldn't connect directly — a strict Wi-Fi or firewall may be blocking peer-to-peer video.";
+      ssWatchError = "Couldn't connect directly. A strict Wi-Fi or firewall may be blocking peer-to-peer video.";
       ssClearWatchTimers();
       ssRenderUI();
     }
@@ -33508,11 +33601,11 @@ function checkServerAutoMod(server, text) {
     const fastCount = recent.filter(e => now - e.ts < 5000).length;
     if (fastCount >= 4) {
       automodRecent.set(server.id, recent);
-      return trigger('Slow down — you are sending messages too fast.');
+      return trigger('Slow down. You are sending messages too fast.');
     }
     if (norm.length >= 2 && recent.filter(e => e.norm === norm).length >= 2) {
       automodRecent.set(server.id, recent);
-      return trigger('Please do not send repeated duplicate messages.');
+      return trigger('Do not send duplicate messages.');
     }
     recent.push({ ts: now, norm });
     automodRecent.set(server.id, recent.slice(-12));

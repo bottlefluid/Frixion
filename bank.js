@@ -301,7 +301,7 @@ function openPaymentMethodSettings() {
 function bankGuardAction(label = 'do that') {
   if (!isAccountBricked()) return true;
   syncBrickedBanner();
-  toast(`Account bricked — add a payment method to ${label}.`, 'error');
+  toast(`Account bricked. Add a payment method to ${label}.`, 'error');
   openPaymentMethodSettings();
   return false;
 }
@@ -622,8 +622,8 @@ function cardPanelHTML(c) {
       </div>
     </div>
     ${frozen ? `<div class="bci-frozen-line${trip ? ' is-trip' : ''}"><b>${e(frozenText(c))}</b><span>${trip
-      ? 'Auto-Freeze Tripwire froze it after a big hit. Issue a new card to replace it.'
-      : "It can't pay for anything, and nobody can hack or rob it. Unfreeze it in Security."}</span></div>` : ''}
+      ? 'Frozen by Auto-Freeze Tripwire after a large theft. Issue a new card to replace it.'
+      : "It can't pay, be hacked or be robbed until you unfreeze it in Security."}</span></div>` : ''}
     <div class="bci-actions">
       <button type="button" class="btn-secondary slim" data-bc-flip="${e(c.id)}">${flip ? 'Front' : 'Flip'}</button>
       <button type="button" class="btn-secondary slim" data-bc-rev="${e(c.id)}">${rev ? 'Hide' : 'Reveal'}</button>
@@ -647,13 +647,13 @@ function renderBankCardsTab(wrap) {
   const tripFrozen = frozenCards.some(frozenByTripwire);
   const ownFrozen = frozenCards.filter(c => !frozenByTripwire(c)).length;   // frozen by their owner (#128)
   const brickNotice = isAccountBricked()
-    ? '<div class="bank-alert-danger"><b>Account Bricked</b> — Add a valid payment method to unlock.</div>'
+    ? '<div class="bank-alert-danger"><b>Account Bricked</b>: Add a valid payment method to unlock.</div>'
     : '';
   const freezeNotice = (tripFrozen
-    ? '<div class="bank-alert-danger"><b>Card Frozen</b> — Auto-Freeze Tripwire detected a large hit. Issue a new card to replace compromised credentials.</div>'
+    ? '<div class="bank-alert-danger"><b>Card Frozen</b>: Auto-Freeze Tripwire detected a large theft. Issue a new card to replace it.</div>'
     : '')
     + (ownFrozen
-      ? `<div class="bank-alert-neutral bank-alert-iced"><span><b>${ownFrozen === 1 ? '1 card is frozen' : `${ownFrozen} cards are frozen`}</b> — frozen cards can't pay for anything, and nobody can hack or rob them.</span><button type="button" class="btn-secondary slim" data-bank-goto="security">Manage</button></div>`
+      ? `<div class="bank-alert-neutral bank-alert-iced"><span><b>${ownFrozen === 1 ? '1 card is frozen' : `${ownFrozen} cards are frozen`}</b>. Frozen cards can't pay, be hacked or be robbed.</span><button type="button" class="btn-secondary slim" data-bank-goto="security">Manage</button></div>`
       : '');
   wrap.innerHTML = `${brickNotice}${freezeNotice}
     ${main ? `<div class="bank-sec-title">Main Card</div><div class="bank-main-wrap">${cardPanelHTML(main)}</div>` : '<div class="bank-empty">Loading…</div>'}
@@ -681,7 +681,7 @@ function renderBankCardsTab(wrap) {
       const c = state.cards.find(x => x.id === btn.dataset.bcCopy);
       if (!c) return;
       const txt = `${c.brandName} (${cardTypeLabel(c)})\nNumber: ${fullPan(c.number)}\nExp: ${c.exp}\nCVV: ${c.cvv}`;
-      try { await navigator.clipboard.writeText(txt); toast('Copied card number & CVV!'); }
+      try { await navigator.clipboard.writeText(txt); toast('Copied card number and CVV.'); }
       catch (err) { toast(`Number: ${fullPan(c.number)} · CVV: ${c.cvv}`); }
     };
   });
@@ -858,7 +858,7 @@ function renderPaymentsSharedHTML(idPrefix) {
   const def = state.savedMethods.find(m => m.id === state.defaultMethodId);
   const defFrozen = !!def && methodFrozen(def);
   const brickBox = isAccountBricked()
-    ? '<div class="bank-alert-danger"><b>ACCOUNT BRICKED</b> — Add a funded card to unlock (70%–90% drain applies).</div>'
+    ? '<div class="bank-alert-danger"><b>ACCOUNT BRICKED</b>: Add a funded card to unlock (70%–90% drain applies).</div>'
     : `<div class="bank-alert-neutral">${def ? `Payment method: <b>${e(def.brandName)} •••• ${e(def.last4)}</b> (${availMethodText(def)})${defFrozen ? ` · <span class="bci-badge is-iced">Frozen</span> It can't pay until it's unfrozen, so you'll be asked for another card.` : ''}` : 'No payment method set.'}</div>`;
   const rows = state.savedMethods.length
     ? state.savedMethods.map(m => {
@@ -934,9 +934,9 @@ function wirePaymentsShared(root, idPrefix) {
           state.bricked = false;
           if (typeof myProfile !== 'undefined' && myProfile) myProfile.bankBricked = false;
           syncBrickedBanner();
-          toast(`Account unlocked! Frixion drained ${fmtExact(res.drained)} (${res.drainPct}%) from ${res.brandName} •••• ${res.last4}.`);
+          toast(`Account unlocked. Frixion drained ${fmtExact(res.drained)} (${res.drainPct}%) from ${res.brandName} •••• ${res.last4}.`);
         } else {
-          toast(`Added ${res.brandName} •••• ${res.last4} as Auto-Pay!`);
+          toast(`Added ${res.brandName} •••• ${res.last4} as Auto-Pay.`);
         }
         await loadBankSummary(true);
       } catch (err) {
@@ -1065,7 +1065,7 @@ function startMiningHold(pointerId = null) {
   if (mineHoldActive) return;
   if (!bankGuardAction('mine GubbyCoin')) return;
   const d = gubbyDisplayedUnits();
-  if (d.availUnits <= 0n) { toast('All 9,000,000 Gubbys have been mined!', 'error'); return; }
+  if (d.availUnits <= 0n) { toast('All 9,000,000 Gubbys have been mined.', 'error'); return; }
   mineHoldActive = true;
   minePointerId = pointerId;
   mineHoldStartMs = Date.now();
@@ -1121,7 +1121,7 @@ function renderGubbyTab(wrap) {
         <div class="gubby-stat-lbl">Your GubbyCoin (${mainTag})</div>
         <div class="gubby-my-bal" id="gubby-my-bal">${e(fmtGubby(d.myUnits))} Gubbys</div>
         <div class="gubby-my-usd" id="gubby-my-usd">${e(fmtGubbyUsd(d.myUnits))}</div>
-        <div class="gubby-mine-meta" id="gubby-mine-status">Hold MINE for 1 second per tick (+0.0000000000306113 Gubbys / 0.002 cents). Mined Gubbys go straight onto your Main Card.</div>
+        <div class="gubby-mine-meta" id="gubby-mine-status">Hold MINE for 1 second per tick (+0.0000000000306113 Gubbys / 0.002 cents). Mined Gubbys go to your Main Card.</div>
       </div>
       <div class="gubby-mine-actions">
         <button type="button" class="gubby-mine-btn" id="gubby-mine-btn">
@@ -1163,7 +1163,7 @@ function renderBankPaymentsTab(wrap) {
           <span class="bh-time">${timeStr(h.at)}</span>
         </div>
       </div>`).join('')
-    : '<div class="bank-empty">No recent bank activity yet.</div>';
+    : '<div class="bank-empty">No recent bank activity.</div>';
   wrap.innerHTML = renderPaymentsSharedHTML('bp') + `<div class="bank-sec-title" style="margin-top:18px;">Recent Bank Activity</div><div class="bh-list">${histHTML}</div>`;
   wirePaymentsShared(wrap, 'bp');
 }
@@ -1211,7 +1211,7 @@ function renderBankView() {
 function renderPaymentSettingsContent() {
   const root = $('payment-settings-root');
   if (!root) return;
-  root.innerHTML = renderPaymentsSharedHTML('ps') + `<div class="ps-foot"><button type="button" class="btn-secondary slim" id="ps-open-bank">Open Frixion Bank →</button></div>`;
+  root.innerHTML = renderPaymentsSharedHTML('ps') + `<div class="ps-foot"><button type="button" class="btn-secondary slim" id="ps-open-bank">Open Frixion Bank</button></div>`;
   wirePaymentsShared(root, 'ps');
   const ob = $('ps-open-bank');
   if (ob) ob.onclick = () => {

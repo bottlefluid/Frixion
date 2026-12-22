@@ -32,10 +32,10 @@ const CONSOLE_META = {
 const PROT_ITEMS = [
   { key: 'cvvRotator', name: 'Dynamic CVV Rotator', tag: 'PASSIVE · PERMANENT', cost: 35000, desc: 'Automatically scrambles your cards\' 3-digit CVVs every 6 hours so leaked details expire.' },
   { key: 'honeypot', name: 'Honeypot Decoy Card', tag: 'TRAP · MAX 2 HELD', cost: 15000, desc: 'Plants a fake Ghost Card in front of your real cards. Cracking it pays 0 Orbs and alerts FBI (+1 Wanted Star).' },
-  { key: 'hw2fa', name: 'Hardware 2FA Key', tag: 'PASSIVE · PERMANENT', cost: 75000, desc: 'Upgrades 2FA security on your cards (even forces Tier 3 to play a quick check) and cuts max attempts by 30%.' },
+  { key: 'hw2fa', name: 'Hardware 2FA Key', tag: 'PASSIVE · PERMANENT', cost: 75000, desc: 'Raises the 2FA level on your cards (Tier 3 hackers get a quick check too) and cuts max attempts by 30%.' },
   { key: 'tripwire', name: 'Auto-Freeze Tripwire', tag: '7 DAYS OR 1 TRIGGER', cost: 10000, desc: 'If one hit drains over 25% of your card balance, freezes the card for 12 hours and sends a 1-click Replace alert.' },
   { key: 'insurance', name: 'FBI Fraud Insurance Plus+', tag: '14-DAY PASS', cost: 25000, desc: 'Raises Bank refund limit from 250K to 750K Orbs, waives card replacement fees, and auto-tips FBI if caught within 24h.' },
-  { key: 'vpnPing', name: 'VPN Masking Ping', tag: 'SINGLE-USE INTEL', cost: 20000, desc: 'After a hack, pings the attacker\'s unlaundered trail to reveal a blurred username hint (e.g. K***r99) to snitch.' },
+  { key: 'vpnPing', name: 'VPN Masking Ping', tag: 'SINGLE-USE INTEL', cost: 20000, desc: 'After a hack, shows a blurred username hint for the attacker (e.g. K***r99) if the Orbs aren\'t laundered yet.' },
 ];
 
 const st = {
@@ -67,9 +67,9 @@ const BM_ITEMS = [
   { key: 'darkestShades', name: 'Darkest Shades', tag: 'PASSIVE', cost: 200000,
     specs: ["Blocks the white theme a Flashbang Trigger puts on you", 'You still lose 10% credit score (10 points at 0 or less)'] },
   { key: 'identityErase', name: 'Identity Erasing', tag: 'SINGLE USE', cost: 1000000, eggs: 100,
-    specs: ['Drops you to 0 stars and cuts your FBI heat in half', 'Laundering into 1 to 5 accounts all gets the same, lowest heat', 'Gone once an AI Judge sentences you'] },
+    specs: ['Drops you to 0 stars and cuts your FBI heat in half', 'Laundering into 1 to 5 accounts always gets the lowest heat', 'Lost when an AI Judge sentences you'] },
   { key: 'wantedRemoval', name: 'Wanted Removal', tag: 'USED AT ONCE', cost: 50000,
-    specs: ['Takes 1 star off', 'Heat builds 5% slower for 60s, stacking up to 25%'] },
+    specs: ['Removes 1 star', 'Heat builds 5% slower for 60s, stacking up to 25%'] },
 ];
 
 async function hackCall(action, body = {}) {
@@ -155,11 +155,11 @@ function noteFlashbang(fb, fromProfile = false) {
   const drop = o.lost != null ? Number(o.lost) || 0 : -(Number(o.creditDelta) || 0);   // (lost: points taken; creditDelta: the change)
   const creditTxt = !Number.isFinite(credit) ? ''
     : drop > 0 ? ` Your credit score dropped ${Math.round(drop).toLocaleString()} to ${Math.round(credit).toLocaleString()}.`
-    : ` Your credit score is ${Math.round(credit).toLocaleString()} now.`;
-  if (fromProfile) toast(`A Flashbang Trigger got you. You're stuck in the white theme for ${fmtLeft(until - now)} more.`, 'error');
-  else if (until > now) toast(`Flashbang! That card had a trap. You're stuck in the white theme for ${fmtLeft(until - now)}.${creditTxt}`, 'error');
-  else if (shades) toast(`Flashbang! Your Darkest Shades blocked the white.${creditTxt || ' You still lost some credit score.'}`, 'error');
-  else toast(`Flashbang! That card had a trap.${creditTxt}`, 'error');
+    : ` Your credit score is now ${Math.round(credit).toLocaleString()}.`;
+  if (fromProfile) toast(`You were hit by a Flashbang Trigger. White theme for ${fmtLeft(until - now)} more.`, 'error');
+  else if (until > now) toast(`That card had a Flashbang Trigger. White theme for ${fmtLeft(until - now)}.${creditTxt}`, 'error');
+  else if (shades) toast(`Your Darkest Shades blocked a Flashbang Trigger.${creditTxt || ' You still lost some credit score.'}`, 'error');
+  else toast(`That card had a Flashbang Trigger.${creditTxt}`, 'error');
 }
 function checkForcedTheme() {
   const ft = typeof myProfile !== 'undefined' && myProfile ? myProfile.forcedTheme : null;
@@ -173,7 +173,7 @@ const HEAT_MOD_NOTES = [
   [/respect/i, 'From people buying gifts off your wishlist'],
   [/disguis/i, "Your new display name. Lasts until you're back to 0 stars"],
   [/removal/i, 'Each one wears off after 60s'],
-  [/identit/i, 'Laundering into 1 to 5 accounts all gets the lowest heat'],
+  [/identit/i, 'Lowest heat when laundering into 1 to 5 accounts'],
 ];
 function heatModRows(d) {
   const rows = [];
@@ -216,8 +216,8 @@ function heatModsHtml(d) {
       <span class="hc-hm-note">${e(r.note)}</span>
       <span class="hc-hm-pct">${r.pct > 0 ? `-${e(String(r.pct))}% heat` : 'On'}</span>
     </li>`).join('')}</ul>
-    ${withPct.length > 1 ? `<div class="hc-hm-total">All together, heat builds <b>${e(String(total))}%</b> slower.</div>` : ''}`
-    : '<div class="hc-hm-empty">Nothing is cutting your heat right now. Respected Status, Wanted Removal, Identity Erasing and a new display name while wanted all help.</div>'}
+    ${withPct.length > 1 ? `<div class="hc-hm-total">In total, heat builds <b>${e(String(total))}%</b> slower.</div>` : ''}`
+    : '<div class="hc-hm-empty">No active heat reducers. Respected Status, Wanted Removal, Identity Erasing and a new display name while wanted reduce heat.</div>'}
   </div>`;
 }
 
@@ -239,7 +239,7 @@ window.jailForcesWhite = function () { return window.isJailedClient() && !window
 function jailPassForLabel(label) {
   const s = String(label || '').toLowerCase();
   if (!s || /\bearn/.test(s)) return '';
-  if (/\b(shop|bundle|banners?|wish ?list|codes?|music|decorat\w*|avatars?|profiles?|themes?|fonts?|deliver\w*|holiday|winter|factory|driver)\b/.test(s)) return 'shop';
+  if (/\b(shop|bundle|banners?|wish ?list|codes?|seasonal pass|music|decorat\w*|avatars?|profiles?|themes?|fonts?|deliver\w*|holiday|winter|factory|driver)\b/.test(s)) return 'shop';
   if (/\b(games?|friends?)\b/.test(s)) return 'games';
   if (/\b(servers?|chat|texts?|messages?)\b/.test(s)) return 'chat';
   return '';
@@ -329,7 +329,7 @@ function renderJailBanner() {
   bar.innerHTML = `<span class="jail-bar-txt"><b>SOLITARY CONFINEMENT</b> · ${e(left)} left · ${textsHtml}</span>`
     + (j.bailEligible
       ? `<button type="button" class="btn-secondary slim" id="jail-bar-bail">Pay Bail (${fmt(j.bailCost)})</button>`
-      : `<span class="jail-nobail">No Bail Eligible</span>`)
+      : `<span class="jail-nobail">Not eligible for bail</span>`)
     + (j.staffEscape ? '<button type="button" class="btn-accent-inline slim jail-staff-escape" id="jail-bar-escape">Escape</button>' : '');
   const bailBtn = $('jail-bar-bail');
   if (bailBtn) {
@@ -367,9 +367,9 @@ function cellWindowSvg(clicks, open = false) {
   const s2 = clicks >= 500;
   const s1 = clicks >= 250;
   const stageLabel = open
-    ? "The window's wide open. Click to slip out."
+    ? "The window is open. Click to escape."
     : brokenAll
-    ? 'ALL BARS BROKEN! Click once more to ESCAPE!'
+    ? 'All bars broken. Click once more to escape.'
     : `Barred Cell Window (${clicks}/1,000 hits${s3 ? ' · Nearly broken' : s2 ? ' · Heavy damage' : s1 ? ' · Cracked' : ''})`;
   const crackSvg = s1 ? '<path d="M18 14l9 14-6 18M92 18l-10 16 8 15" stroke="#dc2626" stroke-width="1.6" fill="none" opacity=".75"/>' : '';
   const bars = [26, 44, 62, 80, 98].map((x, idx) => {
@@ -545,8 +545,8 @@ async function jailEscapeFlow() {
     applyHackState(res);
     if (typeof eggFind === 'function') eggFind('jailbreak');
     if (typeof toast === 'function') {
-      if (!open) toast('ESCAPED PRISON! You are now Wanted by the FBI.', 'error');
-      else toast(Number(res && res.wanted && res.wanted.stars) > 0 ? 'You slipped out the window. The FBI wants you now.' : 'You slipped out the window.', 'error');
+      if (!open) toast('You escaped. You are now wanted by the FBI.', 'error');
+      else toast(Number(res && res.wanted && res.wanted.stars) > 0 ? 'You escaped through the window. You are now wanted by the FBI.' : 'You escaped through the window.', 'error');
     }
     return res;
   } catch (err) {
@@ -584,7 +584,7 @@ window.hackBeforeSendDm = async function () {
   }
   const j = st.data.jail;
   if ((Number(j.msgsUsed) || 0) >= (Number(j.msgsMax) || 15)) {
-    if (typeof toast === 'function') toast('You ran out of jail DM texts! Pay bail or break out.', 'error');
+    if (typeof toast === 'function') toast('You\'re out of jail DMs. Pay bail or break out.', 'error');
     return false;
   }
   const res = await hackCall('jail_consume_msg');
@@ -641,7 +641,7 @@ function renderCourtBody() {
     </div>
     <div class="field">
       <label class="fld-label" for="court-stmt">Statement to the AI Judge</label>
-      <textarea id="court-stmt" class="fld-input" rows="3" maxlength="450" placeholder="Explain your defense or plead your case..."></textarea>
+      <textarea id="court-stmt" class="fld-input" rows="3" maxlength="450" placeholder="Explain your defense..."></textarea>
     </div>
     <button type="button" class="btn-accent-inline" id="court-submit-btn" style="margin-top:8px;">Face the AI Judge</button>
     <div id="court-verdict-box" class="hidden"></div>
@@ -666,7 +666,7 @@ function renderCourtBody() {
       if (bailNote) res.autoBailShown = true;
       vb.classList.remove('hidden');
       vb.innerHTML = `<div class="court-verdict ${v.guilty ? 'is-guilty' : 'is-free'}">
-        <div class="cv-title">${v.guilty ? `GUILTY — ${v.sentenceDays} Real Day${v.sentenceDays === 1 ? '' : 's'} in Jail` : 'NOT GUILTY — Charges Dismissed'}</div>
+        <div class="cv-title">${v.guilty ? `GUILTY: ${v.sentenceDays} Real Day${v.sentenceDays === 1 ? '' : 's'} in Jail` : 'NOT GUILTY: Charges Dismissed'}</div>
         <div class="cv-speech">${e(v.speech || '')}</div>
         ${bailNote ? `<div class="court-autobail">${e(bailNote)}</div>` : ''}
         <button type="button" class="btn-secondary slim" id="court-ack-btn">Acknowledge Ruling</button>
@@ -803,7 +803,7 @@ function bmGoodsHtml(d, eggCount) {
       note = `<div class="bm-req${eggCount >= it.eggs ? ' is-met' : ''}">Needs ${fmt(it.eggs)} Easter Eggs (you have ${fmt(eggCount)})</div>`;
     }
     if (it.key === 'wantedRemoval' && removal && removal.pct > 0) {
-      note = `<div class="bm-live">Working now: heat builds ${e(String(removal.pct))}% slower</div>`;
+      note = `<div class="bm-live">Active: heat builds ${e(String(removal.pct))}% slower</div>`;
     }
     return `<div class="bm-card bm-good${owned ? ' is-owned' : ''}">
       <div class="bm-tier-row"><span class="bm-tier-badge">${e(it.tag)}</span><span class="bm-cost">${fmt(it.cost)} Orbs${it.eggs ? ` + ${fmt(it.eggs)} Easter Eggs` : ''}</span></div>
@@ -816,9 +816,9 @@ function bmGoodsHtml(d, eggCount) {
 }
 
 const BM_BOUGHT = {
-  darkestShades: "Darkest Shades on. Flashbangs can't blind you now.",
-  identityErase: 'Identity erased. Your stars are gone and your heat is cut in half.',
-  wantedRemoval: 'A star came off, and your heat builds 5% slower for the next 60s.',
+  darkestShades: "Darkest Shades on. Flashbangs are blocked.",
+  identityErase: 'Identity erased. Your stars are gone and your heat is halved.',
+  wantedRemoval: '1 star removed. Heat builds 5% slower for the next 60s.',
 };
 
 function renderBlackMarketBody(body) {
@@ -837,7 +837,7 @@ function renderBlackMarketBody(body) {
       ${FBI_ICON_SVG}
       <div>
         <div class="bm-title">Encrypted Hardware Shop</div>
-        <div class="bm-sub">Found Eggs: <b>${eggCount}</b> · Wanted: <b>${stars}/5 ★</b>${nextStarTxt} · Beware the FBI.</div>
+        <div class="bm-sub">Found Eggs: <b>${eggCount}</b> · Wanted: <b>${stars}/5 ★</b>${nextStarTxt}</div>
       </div>
     </div>
     <div class="bm-grid">
@@ -927,7 +927,7 @@ function renderConsoleBody(body) {
     </div>` : ''}
     ${t === 3 ? `<div class="hc-settings-row">
       <label class="toggle-switch"><input type="checkbox" id="hc-t3-untrace"${(d.untraceableLocked || d.settings?.untraceable !== false) ? ' checked' : ''}${d.untraceableLocked ? ' disabled' : ''}><span class="toggle-slider"></span></label>
-      <span>Untraceable Mode <small>${d.untraceableLocked ? '(Locked ON for Owner &amp; Co-Owner — use /sfmode to turn off)' : '(turn OFF to encounter FBI Court &amp; Prison Easter Eggs)'}</small></span>
+      <span>Untraceable Mode <small>${d.untraceableLocked ? '(Locked ON for Owner &amp; Co-Owner. Use /sfmode to turn off)' : '(turn OFF to encounter FBI Court &amp; Prison Easter Eggs)'}</small></span>
     </div>` : ''}
     <div class="hc-scan-row">
       <input type="text" id="hc-target-inp" class="fld-input" placeholder="Target username..." value="${e(st.scanResult?.target || '')}">
@@ -1055,7 +1055,7 @@ function renderSessionChallenge(area) {
         applyHackState(res);   // (a Flashbang in the answer is told there)
         setTimeout(checkForcedTheme, 3000);   // (or it shows up on the users doc)
         st.session = null;
-        if (typeof toast === 'function') toast(`Stole ${fmt(res.stolen)} Orbs into your console stash!`, 'success');
+        if (typeof toast === 'function') toast(`Stole ${fmt(res.stolen)} Orbs into your console stash.`, 'success');
         st.tab = 'launder';
         renderHackWindow();
       } catch (err) {
@@ -1107,7 +1107,7 @@ function renderSessionChallenge(area) {
         clearInterval(tmr);
         try {
           const r = await hackCall('hack_submit', { sessionId: s.sessionId, target: s.target, passed: false, captchaAnswer: '' });
-          if (typeof toast === 'function') toast(r.error || '2FA bypass missed!', 'error');
+          if (typeof toast === 'function') toast(r.error || '2FA bypass missed.', 'error');
         } catch (_) {}
         st.session = null;
         await refreshHackStatus();
@@ -1155,7 +1155,7 @@ function renderSessionChallenge(area) {
   }
 
   $('hc-cap-submit').onclick = async () => {
-    if (!s.crackOk) { if (typeof toast === 'function') toast(`Decode all ${crackNeed} cipher bytes first!`, 'error'); return; }
+    if (!s.crackOk) { if (typeof toast === 'function') toast(`Decode all ${crackNeed} cipher bytes first.`, 'error'); return; }
     const ans = ($('hc-cap-in').value || '').trim();
     $('hc-cap-submit').disabled = true;
     try {
@@ -1163,7 +1163,7 @@ function renderSessionChallenge(area) {
       if (res.honeypot) {
         st.session = null;
         applyHackState(res);
-        if (typeof toast === 'function') toast('TRAP! That was a Honeypot Decoy Card — 0 Orbs & +1 Wanted Star!', 'error');
+        if (typeof toast === 'function') toast('That was a Honeypot Decoy Card. 0 Orbs and +1 Wanted Star.', 'error');
         renderHackWindow();
         return;
       }
@@ -1194,8 +1194,8 @@ function renderLaunderBody(body) {
       <div><div class="hc-lbl">FBI HEAT</div><div class="hc-big">${Number(d.hotHeat) || 0}%</div></div>
     </div>
     ${heatModsHtml(d)}
-    <p class="hcs-sub">Split up to <b>5 accounts</b> to lower FBI trace risk. Leaving Orbs in your console builds heat quickly.</p>
-    ${cdMs > 0 ? `<div class="hc-protected">Tier 1 Cooldown: Wait ${e(fmtLeft(cdMs))} before transferring (Tier 2 &amp; 3 have 0 cooldown).</div>` : ''}
+    <p class="hcs-sub">Split between up to <b>5 accounts</b> to lower FBI trace risk. Leaving Orbs in your console builds heat quickly.</p>
+    ${cdMs > 0 ? `<div class="hc-protected">Tier 1 Cooldown: Wait ${e(fmtLeft(cdMs))} before transferring (Tier 2 &amp; 3 have no cooldown).</div>` : ''}
     <div id="hc-splits-wrap"></div>
     <div class="hc-splits-btns">
       <button type="button" class="btn-secondary slim" id="hc-add-split">+ Add Account (max 5)</button>
@@ -1232,11 +1232,11 @@ function renderLaunderBody(body) {
       const res = await hackCall('hack_cashout', { splits });
       applyHackState(res);
       if (res.traced) {
-        if (typeof toast === 'function') toast('FBI TRACED THE TRANSFER! Facing Federal Court.', 'error');
+        if (typeof toast === 'function') toast('The FBI traced the transfer. You\'re going to Federal Court.', 'error');
         renderHackWindow();
         return;
       }
-      if (typeof toast === 'function') toast(`Laundered ${fmt(res.laundered)} Orbs cleanly!`, 'success');
+      if (typeof toast === 'function') toast(`Laundered ${fmt(res.laundered)} Orbs.`, 'success');
       if (typeof window.bankRefresh === 'function') window.bankRefresh();
       renderHackWindow();
     } catch (err) {
@@ -1253,7 +1253,7 @@ function renderProfileVisBody(container, compact = false) {
   const suf = compact ? 'w' : 's';
   container.innerHTML = `<div class="pvis-box">
     <div class="pvis-head">${compact ? '' : '<h3>Profile Visibility (Whitelist / Blacklist)</h3>'}
-      <p class="setting-desc">Control who can open your profile modal (note: blocked users still have a 1% lucky bypass chance).</p>
+      <p class="setting-desc">Choose who can open your profile. Blocked users still have a 1% chance to get in.</p>
     </div>
     <div class="pvis-modes">
       ${[['open', 'Everyone (Open)'], ['whitelist', 'Whitelist Only'], ['blacklist', 'Blacklist Selected']].map(([m, l]) =>
@@ -1289,7 +1289,7 @@ function renderProfileVisBody(container, compact = false) {
     const users = ($(`pvis-users-${suf}`)?.value || '').split(',').map(x => x.trim()).filter(Boolean);
     const res = await hackCall('profile_vis_save', { mode, presets, users });
     applyHackState(res);
-    if (typeof toast === 'function') toast('Profile visibility updated!', 'success');
+    if (typeof toast === 'function') toast('Profile visibility updated.', 'success');
   };
 }
 
@@ -1316,7 +1316,7 @@ window.renderBankSecurityTab = function (body) {
   const alertsHtml = alerts.length ? alerts.map(a => `
     <div class="bsec-alert">
       <div class="bsec-a-main">
-        <div class="bsec-a-title">${FBI_ICON_SVG}<span>${a.cardType === 'honeypot' ? 'Honeypot Trap Triggered!' : `Unauthorized Breach on •••• ${e(a.cardLast4)} (-${fmt(a.amount)} Orbs)`}</span></div>
+        <div class="bsec-a-title">${FBI_ICON_SVG}<span>${a.cardType === 'honeypot' ? 'Honeypot Trap Triggered' : `Unauthorized Breach on •••• ${e(a.cardLast4)} (-${fmt(a.amount)} Orbs)`}</span></div>
         <div class="bsec-a-meta">${new Date(a.at).toLocaleString([], clockOpts())} · Refund cap: ${fmt(a.refundCap)} Orbs${a.frozenUntil > Date.now() ? ` · <b>Auto-Frozen (${fmtLeft(a.frozenUntil - Date.now())})</b>` : ''}</div>
         ${a.attackerHint ? `<div class="bsec-a-hint">VPN Trace Result: <b>${e(a.attackerHint)}</b></div>` : ''}
       </div>
@@ -1385,7 +1385,7 @@ window.renderBankSecurityTab = function (body) {
         applyHackState(res);
         window.renderBankSecurityTab(body);
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
-        if (typeof toast === 'function') toast(res.toCard ? `Put ${fmt(res.refunded)} Orbs back on your credit card •••• ${res.cardLast4 || ''}.` : `Refunded ${fmt(res.refunded)} Orbs!`, 'success');
+        if (typeof toast === 'function') toast(res.toCard ? `Put ${fmt(res.refunded)} Orbs back on your credit card •••• ${res.cardLast4 || ''}.` : `Refunded ${fmt(res.refunded)} Orbs.`, 'success');
       } catch (err) {
         if (typeof toast === 'function') toast(err.message, 'error');
         btn.disabled = false;
@@ -1425,7 +1425,7 @@ window.hackReplaceCard = async function (cardId) {
     const res = fee > 0
       ? await hackPayCall('replace_card', { cardId }, { title: 'Issue Replacement Card', amount: fee })
       : await hackCall('replace_card', { cardId });
-    if (typeof toast === 'function') toast(`Issued replacement card •••• ${res.last4}!`, 'success');
+    if (typeof toast === 'function') toast(`Issued replacement card •••• ${res.last4}.`, 'success');
     await refreshHackStatus();
     if (typeof window.bankRefresh === 'function') await window.bankRefresh();
     if ($('bank-tab-body') && document.querySelector('.bank-tab.on[data-btab="security"]')) {
@@ -1442,7 +1442,7 @@ async function payBailFlow(target, bailCost) {
     const res = await hackPayCall('jail_pay_bail', { target }, { title: `Pay Bail (${target})`, amount: bailCost });
     applyHackState(res);
     if (typeof window.bankRefresh === 'function') window.bankRefresh();
-    if (typeof toast === 'function') toast(`Bail paid for @${target}!`, 'success');
+    if (typeof toast === 'function') toast(`Bail paid for @${target}.`, 'success');
     const pm = $('profile-modal');
     if (pm && !pm.classList.contains('hidden') && pm.dataset.user === target && typeof openProfileModal === 'function') {
       openProfileModal(target);
@@ -1498,12 +1498,12 @@ window.hackDecorateProfileModal = function (username, info) {
   wrap.innerHTML = `
     ${w ? `<div class="pfbi-row">
       <div class="pfbi-badge">${FBI_ICON_SVG}<span>WANTED: ${'★'.repeat(w.stars)}${'☆'.repeat(5 - w.stars)} (${fmt(w.bounty)} Orbs bounty)</span></div>
-      ${info.canSnitch ? `<button type="button" class="btn-danger slim" id="pfbi-snitch-btn">Rat Out to FBI</button>` : ''}
+      ${info.canSnitch ? `<button type="button" class="btn-danger slim" id="pfbi-snitch-btn">Report to FBI</button>` : ''}
       ${info.canResetStars && !info.canSnitch ? '<button type="button" class="btn-secondary slim" id="pfbi-reset-btn">Reset stars</button>' : ''}
     </div>` : ''}
     ${snitchOnly ? `<div class="pfbi-row">
       <div class="pfbi-badge">${FBI_ICON_SVG}<span>Higher-Rank FBI Authority</span></div>
-      <button type="button" class="btn-danger slim" id="pfbi-snitch-btn">Rat Out to FBI</button>
+      <button type="button" class="btn-danger slim" id="pfbi-snitch-btn">Report to FBI</button>
     </div>` : ''}
     ${j ? `<div class="pfbi-row">
       <div class="pfbi-badge"><span>IN JAIL (${fmtLeft(Number(j.until) - Date.now())} left)</span></div>
@@ -1519,13 +1519,13 @@ window.hackDecorateProfileModal = function (username, info) {
         btn.remove();
         if (typeof toast === 'function') {
           toast(res.reward > 0
-            ? `Reported @${username} to the FBI! Rewarded +${fmt(res.reward)} Orbs.`
+            ? `Reported @${username} to the FBI. Reward: +${fmt(res.reward)} Orbs.`
             : `Issued higher-rank FBI warrant against @${username}.`, 'success');
         }
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
         if (typeof openProfileModal === 'function') openProfileModal(username);
       } catch (err) {
-        if (typeof toast === 'function') toast(err.message || 'Snitch failed.', 'error');
+        if (typeof toast === 'function') toast(err.message || 'Report failed.', 'error');
         if ($('pfbi-snitch-btn')) $('pfbi-snitch-btn').disabled = false;
       }
     };
@@ -1572,7 +1572,7 @@ window.hackDisguiseCheck = async function () {
     eggFrom(res);
     const turnedOn = res && res.turnedOn !== undefined ? res.turnedOn === true : !before && !!(res && res.wanted && res.wanted.disguise);
     if (turnedOn && typeof toast === 'function') {
-      toast("New name, new look. Your heat builds 10% slower until you're back at 0 stars.", 'success');
+      toast("Name changed. Your heat builds 10% slower until you're back at 0 stars.", 'success');
     }
     return res;
   } catch (_) {
@@ -1626,7 +1626,7 @@ async function onlineTick() {
     const n = Number(res && (res.removed != null ? res.removed : res.starsRemoved)) || 0;
     if (n > 0 && typeof toast === 'function') {
       const left = Number(st.data && st.data.wanted && st.data.wanted.stars) || 0;
-      toast(n === 1 ? `A wanted star wore off. ${left ? `${left} left.` : "You're clean."}` : `${n} wanted stars wore off. ${left ? `${left} left.` : "You're clean."}`, 'success');
+      toast(n === 1 ? `A wanted star wore off. ${left ? `${left} left.` : "No stars left."}` : `${n} wanted stars wore off. ${left ? `${left} left.` : "No stars left."}`, 'success');
     }
     if (st.winOpen && st.tab === 'market') renderHackWindow();
   } catch (_) {

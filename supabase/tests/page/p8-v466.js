@@ -125,7 +125,7 @@ await until(() => shown('admin-panel-modal'));
 adminSelectedUser = 'Nova';
 await renderAdminActions();
 const wrap = $(activeAdminActionsEl());
-check('48: Sumi opens Nova (the same rank) in System Hub, with a note why some things are missing', /The same rank as you/.test(wrap.innerText), wrap.innerText.slice(0, 300));
+check('48: Sumi opens Nova (the same rank) in System Hub, with a note why some things are missing', /Same rank as you/.test(wrap.innerText), wrap.innerText.slice(0, 300));
 check('48: ...Orbs and Premium are there; Ban, Mute, Operator and the Danger Zone aren\'t',
   !!$('admin-orbs-grant') && !!$('admin-premium-grant') && !$('admin-ban-btn') && !$('admin-mute-btn') && !$('admin-op-btn') && !$('admin-delete-btn'));
 const novaOrbs = (await doc('users/Nova')).orbs || 0;

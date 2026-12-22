@@ -132,9 +132,9 @@
     else if (by === 0) save(auto() === 1 ? 0 : 100);     // (100% is what Auto picks in a normal window, so it can stay on Auto)
     else {
       const to = Math.max(MIN, Math.min(most, now + by * 10));
-      if (to !== now) save(to);
-      if (by > 0 && to === most) note = most === MAX ? "That's the biggest it goes." : "That's the most this window has room for.";
-      if (by < 0 && to === MIN) note = "That's the smallest it goes.";
+      if (to !== now) { save(to); if (window.eggCount) eggCount('resizer', 10, 8000); }   // (an easter egg, script.js)
+      if (by > 0 && to === most) note = most === MAX ? "This is the biggest size." : "This is the biggest size that fits this window.";
+      if (by < 0 && to === MIN) note = "This is the smallest size.";
     }
     bubble(note);
   }
@@ -178,8 +178,8 @@
       sel.insertBefore(o, after || null);
     }
     sel.value = p ? String(p) : 'auto';
-    desc.textContent = `How big everything is on this device. Auto makes it bigger in big windows. ${MOD} + and ${MOD} - change it by 10%, and ${MOD} 0 goes back to 100%. `
-      + (p > percent() ? `This window only has room for ${now}.` : `It's ${now} right now.`);
+    desc.textContent = `Size of everything on this device. Auto makes it bigger in big windows. ${MOD} + and ${MOD} - change it by 10%, and ${MOD} 0 resets it to 100%. `
+      + (p > percent() ? `This window only has room for ${now}.` : `Currently ${now}.`);
   }
   document.addEventListener('DOMContentLoaded', () => {
     mediaAll();

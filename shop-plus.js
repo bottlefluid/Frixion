@@ -29,17 +29,17 @@ const FREEZER_CD_MS = 30000;      // the free Transactions Freezer's cooldown
 const ARRIVED_KEEP = 12;          // "Just arrived" rows kept while the page is open
 const UPGRADES = [
   { key: 'trucks', name: 'Donate Newer Trucks', cost: 100000,
-    desc: 'Every delivery takes 15% less time, for good.',
-    done: 'Newer Trucks are on the road. Deliveries take 15% less time now.' },
+    desc: 'Every delivery takes 15% less time.',
+    done: 'Newer Trucks are active. Deliveries take 15% less time now.' },
   { key: 'payRaise', name: 'Pay Raise!', cost: 500000,
-    desc: 'Every delivery takes 25% less time, for good. With Newer Trucks too, that\'s 40% less.',
-    done: 'Your drivers got a raise. Deliveries take 25% less time now.' },
+    desc: 'Every delivery takes 25% less time. With Newer Trucks too, that\'s 40% less.',
+    done: 'Pay Raise! is active. Deliveries take 25% less time now.' },
   { key: 'aiDrivers', name: 'AI Drivers', cost: 1000000,
-    desc: 'Every delivery takes 1:00 flat. Newer Trucks and Pay Raise! don\'t change that, and AI drivers don\'t care about tips.',
-    done: 'AI Drivers are on the road. Every delivery takes 1:00 now.' },
+    desc: 'Every delivery takes 1:00. Newer Trucks, Pay Raise! and tips don\'t change that.',
+    done: 'AI Drivers are active. Every delivery takes 1:00 now.' },
   { key: 'instant', name: 'Instant Orders', cost: 15000000,
-    desc: 'Everything you buy shows up the second you buy it, like the old days.',
-    done: 'Instant Orders is on. Everything shows up the second you buy it.' },
+    desc: 'Everything you buy arrives instantly.',
+    done: 'Instant Orders is on. Everything you buy arrives instantly.' },
 ];
 const TIP_CHIPS = [100, 250, 500, 1000];
 const DONATE_CHIPS = [1000, 10000, 50000];
@@ -596,7 +596,7 @@ function tipPreview(o, amt, v, now) {
   }
   const cut = Math.min(left, tipCut(o, amt, ai)), room = Math.max(0, TIP_FULL - o.tipped);
   let txt = `Cuts ${dur(cut)} off. Arrives in ${clock(left - cut)}.`;
-  if (!ai && amt > room) txt += room > 0 ? ` Only ${full(room)} of it counts.` : ' It\'s already as fast as tips get.';
+  if (!ai && amt > room) txt += room > 0 ? ` Only ${full(room)} of it counts.` : ' Tips can\'t make it any faster.';
   return txt;
 }
 const tipName = o => (o.items > 1 && o.entries.length > 1 ? `${o.name} (${full(o.items)} items)` : o.name);
@@ -606,7 +606,7 @@ function tipCardHTML(v, orders, now) {
   if (pick) st.tipFor = pick.key;
   const amt = Math.floor(num(st.tipAmt));
   let body;
-  if (!orders.length) body = `<div class="dlv-muted">${v.upgrades.instant ? 'With Instant Orders, nothing comes by truck anymore.' : 'Nothing on the way right now, so there\'s nobody to tip.'}</div>`;
+  if (!orders.length) body = `<div class="dlv-muted">${v.upgrades.instant ? 'You have Instant Orders, so there are no deliveries to tip for.' : 'Nothing is on the way right now, so there\'s no driver to tip.'}</div>`;
   else body = `<select class="shop-filter-select dlv-select" id="dlv-tip-for" aria-label="Order to tip for">${orders.map(o => `<option value="${e(o.key)}"${pick && o.key === pick.key ? ' selected' : ''}>${e(tipName(o))}</option>`).join('')}</select>
       <div class="dlv-amt-row">
         <input type="number" class="dlv-amt" id="dlv-tip-amt" min="1" step="1" inputmode="numeric" placeholder="Orbs" value="${amt > 0 ? amt : ''}" aria-label="Tip in Orbs">
@@ -616,15 +616,15 @@ function tipCardHTML(v, orders, now) {
       <button type="button" class="btn-accent-inline slim dlv-go" id="dlv-tip-go"${amt > 0 ? '' : ' disabled'}>${amt > 0 ? `Tip ${full(amt)} Orbs` : 'Tip'}</button>`;
   return `<div class="dlv-card">
     <div class="dlv-card-head"><b>Tip Your Driver</b><span class="dlv-tag">UP TO 10% FASTER</span></div>
-    <div class="dlv-card-desc">${ai && orders.length ? 'You have AI Drivers now. They don\'t care about tips, but you can still leave one.' : 'Every 100 Orbs you tip on an order takes 1% off its delivery time, up to 10% at 1,000 Orbs.'}</div>
+    <div class="dlv-card-desc">${ai && orders.length ? 'You have AI Drivers. Tips don\'t speed them up, but you can still leave one.' : 'Every 100 Orbs you tip on an order takes 1% off its delivery time, up to 10% at 1,000 Orbs.'}</div>
     ${body}
   </div>`;
 }
 function donPreview(v, amt) {
   const room = Math.max(0, FACTORY_FULL - v.donated);
-  if (!(amt > 0)) return room > 0 ? `${full(room)} more Orbs gets you the full 10%.` : 'You have the full 10% off. More won\'t do anything.';
-  if (room <= 0) return 'You already have the full 10% off, so this won\'t do anything.';
-  if (amt > room) return `Takes the Shop to 10% off. ${full(amt - room)} of it won't do anything.`;
+  if (!(amt > 0)) return room > 0 ? `${full(room)} more Orbs gets you the full 10%.` : 'You have the full 10% off. Donating more has no effect.';
+  if (room <= 0) return 'You already have the full 10% off, so this has no effect.';
+  if (amt > room) return `Takes the Shop to 10% off. ${full(amt - room)} of it has no effect.`;
   return `Takes the Shop to ${pctText(mirrorPct(v.donated + amt))} off.`;
 }
 function donateCardHTML(v) {
@@ -632,7 +632,7 @@ function donateCardHTML(v) {
   const bar = Math.min(100, v.donated / FACTORY_FULL * 100);
   return `<div class="dlv-card">
     <div class="dlv-card-head"><b>Donate to the Factory</b><span class="dlv-tag">UP TO 10% OFF</span></div>
-    <div class="dlv-card-desc">Every 10,000 Orbs you donate takes 1% off the whole Shop for good, up to 10% at 100,000 Orbs. Anything past that does nothing.</div>
+    <div class="dlv-card-desc">Every 10,000 Orbs you donate permanently takes 1% off the whole Shop, up to 10% at 100,000 Orbs. Anything past that has no effect.</div>
     <div class="bf-bar dlv-don-bar"><i style="width:${bar.toFixed(2)}%"></i></div>
     <div class="dlv-stat"><span>${full(Math.min(v.donated, FACTORY_FULL))} / ${full(FACTORY_FULL)} Orbs donated</span><b>${e(pctText(v.factoryPct))} off</b></div>
     <div class="dlv-amt-row">
@@ -646,10 +646,10 @@ function donateCardHTML(v) {
 }
 function timeCardHTML(v) {
   const head = t => `<div class="dlv-card-head"><b>Delivery Time</b><span class="dlv-time-val" id="dlv-time-val">${e(t)}</span></div>`;
-  if (v.upgrades.instant) return `<div class="dlv-card">${head('Instant')}<div class="dlv-card-desc">You have Instant Orders, so there's no waiting at all.</div></div>`;
+  if (v.upgrades.instant) return `<div class="dlv-card">${head('Instant')}<div class="dlv-card-desc">You have Instant Orders, so there's no wait.</div></div>`;
   const min = v.minMs, max = Math.max(v.minMs, v.maxMs), cur = v.chosenMs, fixed = max <= min;
   const pct = fixed ? 100 : (cur - min) / (max - min) * 100;
-  const note = st.timeNote || (v.canSkip && v.skip ? 'Skip delivery is on, so this doesn\'t matter right now.' : '');
+  const note = st.timeNote || (v.canSkip && v.skip ? 'Skip delivery is on, so this has no effect right now.' : '');
   return `<div class="dlv-card">
     ${head(clock(cur))}
     <div class="dlv-card-desc">How long new orders take. Pick anything from your shortest time up to ${clock(max)}.</div>
@@ -673,7 +673,7 @@ function freezerCardHTML(v, orders, out) {
       <button type="button" class="btn-danger slim dlv-go" id="dlv-frz-go">Cancel Orders</button>`;
   return `<div class="dlv-card">
     <div class="dlv-card-head"><b>${az ? 'Absolute Zero Transactions Freezer' : 'Transactions Freezer'}</b><span class="dlv-tag">${az ? 'NO COOLDOWN' : 'FREE'}</span></div>
-    <div class="dlv-card-desc">Changed your mind? Cancel orders that haven't shown up yet and get back what you paid, right where it came from.${az || !any ? '' : ' Then it needs 30 seconds to cool down.'}</div>
+    <div class="dlv-card-desc">Cancel orders that haven't arrived yet. What you paid goes back where it came from.${az || !any ? '' : ' Then it needs 30 seconds to cool down.'}</div>
     ${body}
   </div>`;
 }
@@ -692,11 +692,11 @@ function upgradesHTML(v) {
 }
 function deliveryHTML(list, out) {
   const v = view(), now = nowS(), up = v.upgrades, skipOn = v.canSkip && v.skip, orders = ordersOf(list), n = countItems(list);
-  const sub = up.instant ? 'You have Instant Orders, so everything shows up the second you buy it.'
-    : skipOn ? 'Skip delivery is on, so everything you buy shows up right away.'
-    : 'Everything you buy in the Shop comes by truck now. Here\'s where it all is, and how to get it faster.';
-  const banner = `<div class="shop-rush-banner is-classic dlv-banner">
-      <div class="shop-rush-head"><span class="shop-rush-title">DELIVERY</span><span class="shop-rush-count">${n ? `${full(n)} on the way` : !v.known && st.loading ? 'Checking...' : 'Nothing on the way'}</span></div>
+  const sub = up.instant ? 'You have Instant Orders, so everything you buy arrives instantly.'
+    : skipOn ? 'Skip delivery is on, so everything you buy arrives instantly.'
+    : 'Shop items are delivered by truck. Track your orders and speed them up here.';
+  const banner = `<div class="shop-rush-banner dlv-banner">
+      <span class="shop-rush-title">Delivery</span>
       <div class="shop-rush-sub">${e(sub)}</div>
       <div class="dlv-pills">
         <span class="dlv-pill">Delivery time <b>${up.instant ? 'Instant' : e(clock(v.chosenMs))}</b></span>
@@ -707,13 +707,13 @@ function deliveryHTML(list, out) {
   const err = st.loadErr && !v.known ? `<div class="shop-cross-hint dlv-err"><span>${e(st.loadErr)}</span><button type="button" class="shop-rush-switch-btn" data-dlv-retry="1">Try again</button></div>` : '';
   const staff = v.canSkip ? `<div class="dlv-card dlv-staff">
       <div class="dlv-switch-row">
-        <div><div class="dlv-card-head"><b>Skip delivery</b><span class="dlv-tag">STAFF</span></div><div class="dlv-card-desc">While this is on, everything you buy shows up right away.</div></div>
+        <div><div class="dlv-card-head"><b>Skip delivery</b><span class="dlv-tag">STAFF</span></div><div class="dlv-card-desc">While this is on, everything you buy arrives instantly.</div></div>
         <label class="toggle-switch"><input type="checkbox" id="dlv-skip"${v.skip ? ' checked' : ''} aria-label="Skip delivery"><span class="toggle-slider"></span></label>
       </div>
     </div>` : '';
   const onWay = `<div class="shop-section-label">On the way (${full(n)})</div>`
     + (orders.length ? `<div class="dlv-list">${orders.map(o => rowHTML(o, now, v)).join('')}</div>`
-      : `<div class="shop-empty-state dlv-empty"><b>Nothing on the way</b><span>${up.instant ? 'With Instant Orders, nothing ever has to wait here.' : 'Buy something in the Shop and you can watch it get here.'}</span></div>`);
+      : `<div class="shop-empty-state dlv-empty"><b>Nothing on the way</b><span>${up.instant ? 'With Instant Orders, everything arrives instantly.' : 'Items you buy in the Shop appear here until they arrive.'}</span></div>`);
   return banner + err + staff + arrivedHTML() + onWay + outgoingHTML(out, now)
     + `<div class="shop-section-label">Extras</div><div class="dlv-grid">${tipCardHTML(v, orders, now)}${timeCardHTML(v)}${donateCardHTML(v)}${freezerCardHTML(v, orders, out)}</div>`
     + upgradesHTML(v);
@@ -756,7 +756,7 @@ function updateFreeze() {
   if (!prev || !go) return;
   const v = view(), now = nowS(), hits = freezeHits(ordersOf(pendingList()), outgoingList(now));
   const wait = v.freezer.absoluteZero ? 0 : Math.max(0, v.freezer.readyAt - now);
-  prev.textContent = hits.n ? `Cancels ${plural(hits.n, 'order', 'orders')}.` : 'Nothing on the way was paid like that.';
+  prev.textContent = hits.n ? `Cancels ${plural(hits.n, 'order', 'orders')}.` : 'No orders on the way were paid that way.';
   go.disabled = wait > 0 || !hits.n || !!st.busy;
   go.textContent = wait > 0 ? `Ready in ${clock(wait)}` : 'Cancel Orders';
 }
@@ -861,30 +861,30 @@ function doTip() {
     const r = applyAnswer(await payCall('Tip Your Driver', amt, 'tip', { id: o.id, orbs: amt }), sentAt);
     st.tipAmt = '';
     const cut = num(r && r.cut), ai = r && r.egg === 'scammed' || view().upgrades.aiDrivers;
-    if (ai) say('Your AI driver took the tip. Nothing changed.');
-    else if (cut > 0) say(`Thanks for the tip! It's ${dur(cut)} faster now.`);
-    else say('Thanks for the tip! It was already as fast as tips can make it.');
+    if (ai) say('Your AI driver took the tip. The delivery time didn\'t change.');
+    else if (cut > 0) say(`Tip sent. The delivery is ${dur(cut)} faster now.`);
+    else say('Tip sent. This delivery was already as fast as tips can make it.');
   });
 }
 function doDonate() {
   const amt = Math.floor(num(st.donAmt));
   if (!(amt >= 1)) { say('Type how many Orbs to donate.', 'error'); return; }
   const v = view(), room = Math.max(0, FACTORY_FULL - v.donated);
-  const body = room <= 0 ? 'The Factory keeps it, but you already have the full 10% off, so it won\'t change anything.'
-    : amt > room ? `The Factory keeps it, and the whole Shop goes to 10% off for you, for good. ${full(amt - room)} of it won't do anything.`
-    : `The Factory keeps it, and the whole Shop goes to ${pctText(mirrorPct(v.donated + amt))} off for you, for good.`;
+  const body = room <= 0 ? 'The Factory keeps it. You already have the full 10% off, so it has no effect.'
+    : amt > room ? `The Factory keeps it, and the whole Shop is permanently 10% off for you. ${full(amt - room)} of it has no effect.`
+    : `The Factory keeps it, and the whole Shop is permanently ${pctText(mirrorPct(v.donated + amt))} off for you.`;
   confirmOr({ title: `Donate ${full(amt)} Orbs?`, body, confirmLabel: 'Donate', danger: false }, () => run('donate', async () => {
     applyAnswer(await payCall('Donate to the Factory', amt, 'donate', { orbs: amt }), Date.now());
     st.donAmt = '';
     const pct = factoryPct();
-    say(pct >= FACTORY_MAX - 1e-9 ? 'Thanks! You have the full 10% off the Shop.' : `Thanks! The whole Shop is ${pctText(pct)} off for you now.`);
+    say(pct >= FACTORY_MAX - 1e-9 ? 'Donation sent. You have the full 10% off the Shop.' : `Donation sent. The whole Shop is ${pctText(pct)} off for you now.`);
     if (typeof refreshOpenShopPanes === 'function' && !paneOpen()) { try { refreshOpenShopPanes(); } catch (_) {} }
   }));
 }
 function doUpgrade(key) {
   const u = UPGRADES.find(x => x.key === key);
   if (!u || view().upgrades[key]) return;
-  confirmOr({ title: `Buy ${u.name}?`, body: `It's ${full(u.cost)} Orbs, one time, and it's yours for good. ${u.desc}`, confirmLabel: 'Buy', danger: false }, () => run('upgrade', async () => {
+  confirmOr({ title: `Buy ${u.name}?`, body: `Costs ${full(u.cost)} Orbs once. Permanent. ${u.desc}`, confirmLabel: 'Buy', danger: false }, () => run('upgrade', async () => {
     applyAnswer(await payCall(`Buy ${u.name}`, u.cost, 'upgrade', { item: key }), Date.now());
     say(u.done);
   }));
@@ -892,7 +892,7 @@ function doUpgrade(key) {
 function setSkip(on) {
   run('skip', async () => {
     applyAnswer(await call('skip', { on: !!on }), Date.now());
-    say(view().skip ? 'Skip delivery is on. Things you buy show up right away.' : 'Skip delivery is off.');
+    say(view().skip ? 'Skip delivery is on. Items you buy arrive instantly.' : 'Skip delivery is off.');
   });
 }
 function saveTime(ms) {
@@ -925,7 +925,7 @@ function doFreeze() {
   const cards = st.freezeSel ? [...st.freezeSel] : 'all';
   confirmOr({
     title: `Cancel ${plural(hits.n, 'order', 'orders')}?`,
-    body: `${hits.n === 1 ? 'It won\'t show up' : 'They won\'t show up'}, and the Orbs go back right where they came from.`,
+    body: `${hits.n === 1 ? 'It won\'t arrive' : 'They won\'t arrive'}, and the Orbs go back where they came from.`,
     confirmLabel: 'Cancel Orders', danger: true,
   }, () => run('freeze', async () => {
     // answer: cancelled (entries), cancelledItems [{ cat, item, name, count }], refunded (Orbs back to you or your cards)
@@ -955,7 +955,7 @@ function renderDelivery(pane) {
   syncUser();
   if (pane) { st.pane = pane; st.kind = 'delivery'; }
   if (!st.pane || st.kind !== 'delivery') return;
-  if (!st.uid) { st.pane.innerHTML = '<div class="shop-empty-state"><b>Sign in first</b><span>Your deliveries show up here once you\'re signed in.</span></div>'; return; }
+  if (!st.uid) { st.pane.innerHTML = '<div class="shop-empty-state"><b>Sign in first</b><span>Sign in to see your deliveries.</span></div>'; return; }
   if (!st.ans || Date.now() - st.ansAt > 20000) load();   // (a fresh answer is used as it is: fewer calls)
   paintDelivery();
 }
@@ -967,11 +967,11 @@ function renderHoliday(pane) {
     try { H.render(st.pane); }
     catch (err) {
       console.warn('Holiday tab failed:', err);
-      st.pane.innerHTML = '<div class="shop-empty-state"><b>The holiday tab hit a snag</b><span>Try again in a moment.</span></div>';
+      st.pane.innerHTML = '<div class="shop-empty-state"><b>The event tab didn\'t load</b><span>Try again in a moment.</span></div>';
     }
     return;
   }
-  st.pane.innerHTML = '<div class="shop-empty-state"><b>Holiday Items and Events</b><span>Still unwrapping this one. Check back in a moment.</span></div>';
+  st.pane.innerHTML = '<div class="shop-empty-state"><b>Still loading</b><span>Check back in a moment.</span></div>';
 }
 let refreshing = false;
 function refresh() {
@@ -1012,7 +1012,7 @@ function afterBuy(answer) {
     st.list = base.concat(dl);
     dl.forEach(d => st.gone.delete(d.id));
     const wait = clock(Math.max(...dl.map(d => d.readyAt)) - now), n = countItems(dl);
-    say(n === 1 ? `${dl[0].name} is on its way. Arrives in ${wait}.` : `${full(n)} things are on their way. They arrive in ${wait}.`);
+    say(n === 1 ? `${dl[0].name} is on its way. Arrives in ${wait}.` : `${full(n)} items are on their way. They arrive in ${wait}.`);
   }
   if (sent.length) {
     st.outLocal = st.outLocal.concat(sent).slice(-50);

@@ -214,7 +214,7 @@ function buildShell() {
   <div class="oc-fishbar hidden"></div>
   <div class="oc-cut hidden"></div>
   <div class="oc-rotate hidden"><div class="oc-rotate-phone">${IC.phone}</div><b>Turn your phone sideways</b><span>Overcontrol RNG plays in landscape.</span></div>`;
-  const tips = ['Every 10th roll is twice as lucky. Watch the counter on the Roll button.', 'Day and night swap every 10 minutes. Solar and Lunar only show up in their time.', 'The Jester visits every 4 hours. Bring 5 Void Coins.',
+  const tips = ['Every 10th roll is twice as lucky. Watch the counter on the Roll button.', 'Day and night swap every 10 minutes. Solar only appears by day, Lunar only at night.', 'The Jester visits every 4 hours. Bring 5 Void Coins.',
     'Stella brews potions in a cave inside the mountain.', 'Nova\'s daily shop changes every day at midnight.', 'Biomes make some auras easier. Glitched lets you roll them all.',
     'There are secrets all over the island.', 'Press / to chat.', 'Rare auras have moves. Z, X, C and V attack, F moves you.', 'Climb the mountain and ring the bell.'];
   root.querySelector('.oc-load-tip').textContent = tips[Math.floor(Math.random() * tips.length)];
@@ -526,7 +526,7 @@ function showTitle() {
   API().rtdb.ref('ocrng/roster').once('value').then(s => {
     if (!G) return;
     const n = s.numChildren();
-    $q('.oc-online').textContent = n ? `${n} ${n === 1 ? 'player' : 'players'} in the lobby` : 'The lobby is empty. Be the first!';
+    $q('.oc-online').textContent = n ? `${n} ${n === 1 ? 'player' : 'players'} in the lobby` : 'The lobby is empty.';
   }).catch(() => {});
 }
 function play() {
@@ -767,7 +767,7 @@ function movePlayer(dt) {
   if (p.pos.x > pit.min.x && p.pos.x < pit.max.x && p.pos.z > pit.min.z && p.pos.z < pit.max.z && p.pos.y < pit.max.y) { p.pos.copy(pit.back); p.vel.set(0, 0, 0); toast('You fell into the dark. Back to the corridor.'); }
   // into the sea: back to the last dry place you stood on
   if (p.onGround && p.pos.y > -1 && Math.abs(p.pos.z) < 140 && Math.abs(p.pos.x) < 300) G.safe = p.pos.clone();
-  if (p.pos.y < -4 && Math.abs(p.pos.z) < 140 && Math.abs(p.pos.x) < 300) { p.pos.copy(G.safe || G.world.spawn); p.vel.set(0, 0, 0); toast('Splash! Back to dry land.'); sound('splash'); }
+  if (p.pos.y < -4 && Math.abs(p.pos.z) < 140 && Math.abs(p.pos.x) < 300) { p.pos.copy(G.safe || G.world.spawn); p.vel.set(0, 0, 0); toast('You fell in the water. Back to land.'); sound('splash'); }
   if (p.pos.y < -60) { p.pos.copy(G.world.spawn); p.vel.set(0, 0, 0); toast('You fell out of the world. Back to spawn.'); }
   xShieldUp(p.avatar, !!p.blocking);
   p.avatar.animate(dt, Math.hypot(p.vel.x, p.vel.z), !p.onGround && !flying, p.emote, floats(G.save.equipped) ? 'float' : null, xAct(p));
@@ -1088,7 +1088,7 @@ function pickCard(id) {
   if (!c || c.state !== 'active') return;
   c.found = [...new Set([...(c.found || []), id])];
   sound('secret');
-  if (c.found.length >= 3) { c.state = 'done'; toast('All three cards found. The Jester sends his thanks: ' + giveReward({ potions: { strange2: 1 }, void: 1 }), 'gold'); }
+  if (c.found.length >= 3) { c.state = 'done'; toast('All three cards found. The Jester gave you: ' + giveReward({ potions: { strange2: 1 }, void: 1 }), 'gold'); }
   else toast(`You found one of the Jester's cards (${c.found.length}/3).`, 'gold');
   refreshWorldFlags(); markDirty();
 }
@@ -1458,7 +1458,7 @@ function cmdLeaveAsk() {
   if (!G.cmd || !G.cmdColliders) return;
   if (G.cmd.mode === 'guest' || !G.cmd.live()) { cmdLeave(G.cmd.mode === 'guest' ? 'You left the fight.' : ''); return; }
   if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Leave? It counts as a loss. Click again.'; setTimeout(() => { if (G && b.classList.contains('armed')) { b.classList.remove('armed'); b.textContent = 'Leave the fight'; } }, 4000); return; }
-  cmdLeave('You left the fight. _________ will be waiting.');
+  cmdLeave('You left the fight with _________.');
 }
 // How it ended (cmdfight.js says): you won, or (watching someone's fight) they did, or it just ended.
 function cmdEnded(r) {
@@ -1471,7 +1471,7 @@ function cmdDied() {
   const host = G.cmd.mode === 'host';
   G.cmd.finish(host ? 'lost' : 'left');
   leaveArena();
-  toast(host ? 'You died. _________ wins this time. You\'re back at the Commander\'s Gate.' : 'You died, so you left the fight.', 'warn');
+  toast(host ? 'You died and _________ won. You\'re back at the Commander\'s Gate.' : 'You died, so you left the fight.', 'warn');
   diedForReal();
 }
 function cmdReward() {
@@ -1489,7 +1489,7 @@ function cmdReward() {
 // Admin, Events: the fights going on now, and joining one (it starts using the database from here)
 function cmdFightTiles(tile) {
   const list = Object.entries((G.net && G.net.roster) || {}).filter(([u, d]) => d && d.cmd === u && u !== G.me.uid);
-  return list.length ? list.map(([u, d]) => tile('cj:' + u, esc(d.name || u), 'Join their fight', !!(G.cmd && G.cmd.id === u), '#e0e0e0')).join('') : '<p class="oc-empty">Nobody is fighting him right now.</p>';
+  return list.length ? list.map(([u, d]) => tile('cj:' + u, esc(d.name || u), 'Join their fight', !!(G.cmd && G.cmd.id === u), '#e0e0e0')).join('') : '<p class="oc-empty">No one is fighting him right now.</p>';
 }
 async function joinCmd(host) {
   if (!G.me.owner || !G.cmd || !G.net) return;
@@ -1571,7 +1571,7 @@ async function rollOnce() {
   addXp(1);
   s.auras[res.key] = (s.auras[res.key] || 0) + 1;
   s.found[res.aura.id] = true;
-  if (Math.random() < 1 / 1500) { s.void++; toast('A Void Coin fell out of your roll.', 'gold'); }
+  if (Math.random() < 1 / 1500) { s.void++; toast('Your roll dropped a Void Coin.', 'gold'); }
   if (res.rarity > auraKey(s.best).rarity) s.best = res.key;
   progress('rolls');
   if (G.env.weather !== 'clear') progress('biomeRolls');
@@ -1639,7 +1639,7 @@ async function runBatch() {
   if (best.rarity > auraKey(s.best).rarity) s.best = best.key;
   s.bestTier = Math.max(s.bestTier || 0, tierIndex(best.rarity));
   if (counts.jackpot) s.coins += 77 * counts.jackpot;
-  if (counts.voids) { s.void += counts.voids; toast(`${counts.voids} Void Coin${counts.voids > 1 ? 's' : ''} fell out of your rolls.`, 'gold'); }
+  if (counts.voids) { s.void += counts.voids; toast(`Your rolls dropped ${counts.voids} Void Coin${counts.voids > 1 ? 's' : ''}.`, 'gold'); }
   progress('rolls', done);
   if (G.env.weather !== 'clear') progress('biomeRolls', done);
   if (counts.rare) progress('rare', counts.rare);
@@ -1862,7 +1862,7 @@ function updateHud() {
   G.queued.forEach(id => queued.set(id, (queued.get(id) || 0) + 1));
   G.rollBuffs.forEach(r => perRoll.set(r.id, (perRoll.get(r.id) || 0) + r.left));
   queued.forEach((c, id) => chip('q:' + id, POTION[id], c > 1 ? 'x' + fmt(c) : 'next', { name: POTION[id].name, color: POTION[id].color, text: POTION[id].desc, left: c > 1 ? `${fmt(c)} waiting, one per roll` : 'Works on your next roll' }, true));
-  perRoll.forEach((left, id) => { const p = POTION[id] || { name: 'Gemstone Gauntlet', color: '#ff6ec7', shape: 'gem', desc: 'A gem lit up: a little extra luck or roll speed.' }; chip('r:' + id, p, fmt(left), { name: p.name, color: p.color, text: p.desc, left: `${fmt(left)} rolls left` }, true); });
+  perRoll.forEach((left, id) => { const p = POTION[id] || { name: 'Gemstone Gauntlet', color: '#ff6ec7', shape: 'gem', desc: 'A gem lit up: extra luck or roll speed.' }; chip('r:' + id, p, fmt(left), { name: p.name, color: p.color, text: p.desc, left: `${fmt(left)} rolls left` }, true); });
   G.buffTips = Object.fromEntries(chips.map(c => [c.k, c.tip]));
   const shown = G.buffsOpen ? chips : chips.slice(0, BUFF_ROW);
   let html = shown.map(c => c.html).join('');
@@ -2026,7 +2026,7 @@ function togglePvp() {
   renderBossBar();
   drawMyTag();
   if (G.net) G.net.update({ pvp: p.pvp });
-  toast(p.pvp ? 'PvP on. Your aura\'s moves (Z, X, C, V) hit other players who have PvP on.' : 'PvP off. Nobody can hit you.');
+  toast(p.pvp ? 'PvP on. Your aura\'s moves (Z, X, C, V) hit other players who have PvP on.' : 'PvP off. Other players can\'t hit you.');
 }
 function updateHp() { const p = G.player; $q('.oc-hp i').style.width = Math.max(0, p.hp) + '%'; $q('.oc-hp span').textContent = Math.max(0, Math.round(p.hp)); }
 function takeHit(h) {
@@ -2187,7 +2187,7 @@ function lockTargets() {
 }
 function openLockOn(m) {
   const list = lockTargets();
-  if (!list.length) { toast('Nobody to lock on to. Turn PvP on in Settings, or find ____X____, _________ or The Crawler.', 'warn'); return; }
+  if (!list.length) { toast('No target to lock on to. Turn PvP on in Settings, or find ____X____, _________ or The Crawler.', 'warn'); return; }
   const el = $q('.oc-lockon');
   el.innerHTML = `<div class="oc-lockon-card"><b>${esc(m.name)}: who?</b><button type="button" data-lock="nearest"><kbd>1</kbd><span>Nearest</span><small>${esc(list[0].name)}, ${Math.round(list[0].d)} studs</small></button>${list.slice(0, 8).map((t, i) => `<button type="button" data-lock="${esc(t.id)}"><kbd>${i + 2}</kbd><span>${esc(t.name)}</span><small>${Math.round(t.d)} studs</small></button>`).join('')}<button type="button" class="cancel" data-lock="">Cancel <small>(Esc)</small></button></div>`;
   el.classList.remove('hidden');
@@ -3297,10 +3297,10 @@ function usePotion(id, free = false) {
   if (!p || (!free && potionCount(id) < 1)) return false;
   if (p.group) {
     const other = activeEffects().find(e => POTION[e.id].group === p.group && e.id !== id);
-    if (other) { toast(`${POTION[other.id].name} is already working. Only one of those at a time.`, 'warn'); return false; }
+    if (other) { toast(`${POTION[other.id].name} is already working. Only one at a time.`, 'warn'); return false; }
   }
   if (p.biome) return useBiomeItem(p, free);
-  if (p.batch && (G.batchQueue || 0) >= 1000000) { toast('Let the rolls you have going finish first.', 'warn'); return false; }
+  if (p.batch && (G.batchQueue || 0) >= 1000000) { toast('Wait for your current rolls to finish.', 'warn'); return false; }
   if (!free) G.save.potions[id] = potionCount(id) - 1;
   if (p.chest) {   // a potion chest: a handful of random potions
     const c = CHEST_POOLS[p.chest], got = {};
@@ -3342,7 +3342,7 @@ function shopRow(thing, isItem, price, button) {
 function pay(pr) { if (pr.coins) G.save.coins -= pr.coins; else if (pr.f) G.save.f -= pr.f; else G.save.void -= pr.void; }
 function buy(kind, id, price) {
   const thing = kind === 'item' ? ITEM[id] : POTION[id], pr = price || thing.price;
-  if (!canAfford(pr)) { toast('You can\'t afford that yet.', 'warn'); return false; }
+  if (!canAfford(pr)) { toast('You can\'t afford that.', 'warn'); return false; }
   pay(pr);
   if (kind === 'item') G.save.items[id] = true; else G.save.potions[id] = potionCount(id) + 1;
   toast(`You got ${thing.name}.`, 'gold'); sound('coin'); markDirty(); updateHud();
@@ -3403,7 +3403,7 @@ function buyDeal(i, after) {
   if (G.save.mariSlot !== slot) { G.save.mariSlot = slot; G.save.mariBought = []; }
   if (!o || G.save.mariBought.includes(i)) return;
   const price = o.price || POTION[o.id].price;
-  if (!canAfford(price)) { toast('You can\'t afford that yet.', 'warn'); return; }
+  if (!canAfford(price)) { toast('You can\'t afford that.', 'warn'); return; }
   pay(price);
   if (o.kind === 'void') G.save.void++; else G.save.potions[o.id] = potionCount(o.id) + 1;
   G.save.mariBought.push(i); toast(`You got ${o.kind === 'void' ? 'a Void Coin' : POTION[o.id].name}.`, 'gold'); sound('coin'); markDirty(); updateHud(); after();
@@ -3414,7 +3414,7 @@ function renderDaily(body) {
   if (G.save.daily.day !== day) G.save.daily = { day, bought: [] };
   const stock = dailyStock(day);
   const left = 86400000 - (now() % 86400000);
-  body.innerHTML = `<p class="oc-intro">New deals every day. One of each, so choose well. Next deals in <b>${fmtTime(left)}</b>.</p>${questCard('gladiator')}${moneyRow()}
+  body.innerHTML = `<p class="oc-intro">New deals every day. You can buy one of each. Next deals in <b>${fmtTime(left)}</b>.</p>${questCard('gladiator')}${moneyRow()}
     <div class="oc-list">${stock.map((o, i) => {
       const sold = G.save.daily.bought.includes(i) || (o.kind === 'item' && G.save.items[o.id]);
       const btn = `<button type="button" class="oc-btn sm" data-d="${i}" ${sold || !canAfford(o.price) ? 'disabled' : ''}>${sold ? 'Sold out' : 'Buy'}</button>`;
@@ -3562,7 +3562,7 @@ function renderJack(body) {
 function renderAchievements(body) {
   const got = G.save.achievements, done = Object.keys(got).length;
   const rewardText = r => [r.coins ? `$ ${fmt(r.coins)}` : '', r.void ? `${r.void} Void Coin${r.void > 1 ? 's' : ''}` : '', ...Object.entries(r.potions || {}).map(([id, n]) => `${n} ${POTION[id].name}`)].filter(Boolean).join(', ');
-  body.innerHTML = `<p class="oc-intro">${done}/${ACHIEVEMENTS.length} done. Every 10 achievements give +5% luck forever (you have +${5 * Math.floor(done / 10)}%).</p>
+  body.innerHTML = `<p class="oc-intro">${done}/${ACHIEVEMENTS.length} done. Every 10 achievements give +5% luck permanently (you have +${5 * Math.floor(done / 10)}%).</p>
     <div class="oc-list">${ACHIEVEMENTS.map(a => `<div class="oc-quest${got[a.id] ? ' got' : ''}"><div class="oc-q-text"><b>${esc(a.name)}${a.title ? ` <small class="oc-titletag">Title: ${esc(a.title)}</small>` : ''}</b><span>${esc(a.desc)}</span><span>Reward: ${esc(rewardText(a.reward))}</span></div><span class="oc-q-state ${got[a.id] ? 'ok' : ''}">${got[a.id] ? 'Done' : 'Locked'}</span></div>`).join('')}</div>`;
 }
 function renderPass(body) {
@@ -3572,7 +3572,7 @@ function renderPass(body) {
   const rewardText = r => [r.coins ? `$ ${fmt(r.coins)}` : '', r.void ? `${r.void} Void` : '', ...Object.entries(r.potions || {}).map(([id, n]) => `${n} ${POTION[id].name}`), ...(r.gears || []).map(id => GEAR[id].name + ' (gear)')].filter(Boolean).join(', ');
   body.innerHTML = `<div class="oc-pass-head"><b>${esc(SEASON.name)}</b><span>Level ${lv.level}/${SEASON.levels}</span></div>
     <div class="oc-bar big"><i style="width:${lv.need ? Math.round(lv.xp / lv.need * 100) : 100}%"></i><em>${lv.need ? `${fmt(lv.xp)} / ${fmt(lv.need)} XP` : 'Max level'}</em></div>
-    <div class="oc-pass-tools"><p class="oc-empty">XP comes from rolling, fishing, picking things up, quests, secrets, achievements and raids. The second row is for Frixion Premium.</p><button type="button" class="oc-btn ok" data-claimall ${open ? '' : 'disabled'}>Claim all${open ? ` (${open})` : ''}</button></div>
+    <div class="oc-pass-tools"><p class="oc-empty">XP comes from rolling, fishing, picking up items, quests, secrets, achievements and raids. The second row is for Frixion Premium.</p><button type="button" class="oc-btn ok" data-claimall ${open ? '' : 'disabled'}>Claim all${open ? ` (${open})` : ''}</button></div>
     <div class="oc-pass">${PASS_REWARDS.map(r => {
       const reached = lv.level >= r.level, gotF = P.free.includes(r.level), gotP = P.prem.includes(r.level);
       return `<div class="oc-pass-lv${reached ? ' reached' : ''}"><b>${r.level}</b>
@@ -3653,7 +3653,7 @@ function renderStats(body, tab = G.statsTab || 'you', fresh = false) {
   const list = (rows) => rows && rows.length ? rows.map((r, i) => `<div class="oc-stat"><span>${i + 1}. ${esc(r.name)}</span><b style="${r.color ? 'color:' + r.color : ''}">${esc(r.value)}</b></div>`).join('') : '<p class="oc-empty">Loading...</p>';
   body.innerHTML = tabsHtml([['you', 'You'], ['top', 'Top Players']], tab) + (tab === 'you' ? `<div class="oc-stats-grid">
     ${row('Rolls', fmt(s.rolls))}${row('Best aura', '<span class="oc-best"></span>')}${row('Auras found', `${Object.keys(s.found).filter(id => AURA[id]).length}/${AURAS.length}`)}
-    ${row('Fish caught', fmt(st.fish))}${row('Things picked up', fmt(st.pickups))}${row('Potions used', fmt(st.potions))}
+    ${row('Fish caught', fmt(st.fish))}${row('Items picked up', fmt(st.pickups))}${row('Potions used', fmt(st.potions))}
     ${row('Moves used', fmt(st.moves))}${row('PvP knockouts', fmt(st.kos))}${row('Secrets', `${Object.keys(s.eggs).filter(e => EGGS.includes(e)).length}/${EGGS.length}`)}
     ${row('Time played', fmtTime(st.playSecs * 1000))}${row('Coins', '$ ' + fmt(s.coins))}${row('Side quests done', `${Object.values(s.quests.side).filter(v => v === 'done' || (v && v.state === 'done')).length}/${Object.keys(SIDE_QUEST).length}`)}</div>`
     : `<div class="oc-two"><div><h3>Most rolls</h3>${list(G.board && G.board.rolls)}</div><div><h3>Rarest aura</h3>${list(G.board && G.board.rare)}</div></div>`);
@@ -3767,7 +3767,7 @@ function renderAdmin(body, tab = G.adminTab || 'biomes') {
       card.classList.remove('hidden'); card.innerHTML = '<p class="oc-empty">Looking...</p>';
       const found = await findSave(q);
       if (!G || G.panel !== 'admin') return;
-      if (!found) { card.innerHTML = `<p class="oc-empty">Nobody called ${esc(q)} has Overcontrol RNG data.</p>`; return; }
+      if (!found) { card.innerHTML = `<p class="oc-empty">No player named ${esc(q)} has Overcontrol RNG data.</p>`; return; }
       const d = found.data, best = auraKey(d.best || 'common');
       card.innerHTML = `<b>${esc(d.name || found.id)}</b><span>${fmt(d.rolls || 0)} rolls  |  rarest: ${esc(best.name)}  |  ${Object.keys(d.auras || {}).length} kinds of aura</span><div class="oc-adm-find"><input type="number" min="0" data-rolls value="${d.rolls || 0}"><button type="button" class="oc-adm-btn ok" data-setrolls>Set rolls</button></div><div class="oc-adm-give"><small>Give an aura</small>${auraPicker()}<button type="button" class="oc-adm-btn ok" data-give>Give</button></div><button type="button" class="oc-adm-btn bad" data-wipe>Wipe ALL data</button>`;
       const ri = card.querySelector('[data-rolls]'); ri.onkeydown = e => e.stopPropagation();
@@ -3777,7 +3777,7 @@ function renderAdmin(body, tab = G.adminTab || 'biomes') {
       let armed = 0;
       card.querySelector('[data-wipe]').onclick = e => {
         const b = e.currentTarget;
-        if (Date.now() - armed > 4000) { armed = Date.now(); b.textContent = `Click again to wipe ${d.name || found.id} for good`; return; }
+        if (Date.now() - armed > 4000) { armed = Date.now(); b.textContent = `Click again to permanently wipe ${d.name || found.id}`; return; }
         wipeSave(found.id, d.name || found.id).then(() => { card.innerHTML = `<p class="oc-empty">${esc(d.name || found.id)}'s data was wiped.</p>`; });
       };
     };
@@ -3954,7 +3954,7 @@ function codeCatalog(cat) {
     { kind: 'void', id: 'void', name: 'Void Coins', c: '#b388ff', def: 1, sub: 'For the Void shop' }];
   if (cat === 'potions') return POTIONS.filter(p => !p.hidden).map(p => ({ kind: 'potion', id: p.id, name: p.name, c: p.color, def: 1, sub: p.desc }));
   if (cat === 'gear') return [...GEARS.map(g => ({ kind: 'gear', id: g.id, name: g.name, c: g.color, def: 1, sub: 'Gear. ' + g.desc })),
-    ...ITEMS.map(i => ({ kind: 'item', id: i.id, name: i.name, c: i.color, def: 1, sub: 'Item, kept forever. ' + i.desc, once: true }))];
+    ...ITEMS.map(i => ({ kind: 'item', id: i.id, name: i.name, c: i.color, def: 1, sub: 'Permanent item. ' + i.desc, once: true }))];
   return [];
 }
 const CODE_CAT_OF = { coins: 'money', f: 'money', void: 'money', potion: 'potions', gear: 'gear', item: 'gear' };
@@ -4031,7 +4031,7 @@ function wireCodes(body) {
   };
   const drawList = () => {
     const box = $('.oc-cb-rewards');
-    box.innerHTML = F.list.length ? F.list.map((e, i) => rewardChip(e, i)).join('') : '<p class="oc-empty">No rewards yet. Add some below: a code can give as many as you like.</p>';
+    box.innerHTML = F.list.length ? F.list.map((e, i) => rewardChip(e, i)).join('') : '<p class="oc-empty">No rewards yet. Add some below. A code can have any number of rewards.</p>';
     box.querySelectorAll('[data-rw-n]').forEach(x => x.oninput = () => { F.list[+x.dataset.rwN].n = Math.max(1, Math.min(1e9, Math.floor(+x.value || 1))); });
     box.querySelectorAll('[data-rw-x]').forEach(b => b.onclick = () => { F.list.splice(+b.dataset.rwX, 1); drawList(); });
     $('[data-c-count]').textContent = F.list.length ? `${F.list.length} reward${F.list.length > 1 ? 's' : ''}` : '';

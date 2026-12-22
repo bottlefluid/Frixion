@@ -59,26 +59,26 @@ const ITEMS = [
   { id: 'shot', group: 'use', kind: 'use', name: 'Strength Shot', cost: 50000, max: 1, tag: 'x1.5 BOOST',
     specs: ['x1.5 click power for 30s', 'Use more to stack it: x3, x4.5, up to x7.5', 'Time left is kept if you get out and come back'] },
   { id: 'c4', group: 'use', kind: 'use', name: 'C4', cost: 625000, max: 1, tag: 'BREAKOUT',
-    specs: ['Blows the window out and you walk', 'Breaking out still makes you Wanted'] },
+    specs: ['Blows the window open so you can escape', 'Breaking out still makes you Wanted'] },
   { id: 'bailTicket', group: 'passive', kind: 'passive', name: 'Bail Ticket', cost: 1000000, tag: 'AUTO BAIL',
-    specs: ['Pays your bail for you when your sentence has bail', "Does nothing when it doesn't"] },
+    specs: ['Pays your bail automatically when your sentence has bail', "Does nothing when it doesn't"] },
   { id: 'cleanTicket', group: 'passive', kind: 'passive', name: 'Clean Ticket', cost: 25000000, max: 1, tag: 'ANY SENTENCE',
-    specs: ['A free bail for any sentence, even no-bail ones', "10% chance it's gone each time it's used", 'Your Bail Ticket goes first when there is bail'] },
+    specs: ['A free bail for any sentence, even no-bail ones', "10% chance to break each time it's used", 'Your Bail Ticket is used first when there is bail'] },
   { id: 'smooth', group: 'passive', kind: 'passive', name: 'Smooth Criminal', cost: 10000000, tag: 'OPEN WINDOW',
-    specs: ["The window's always open", "One click and you're out", 'Breaking out still makes you Wanted'] },
+    specs: ["The window's always open", "One click to escape", 'Breaking out still makes you Wanted'] },
   { id: 'shopPass', group: 'pass', kind: 'pass', name: 'Shop and Codes Access', cost: 5000000, tag: 'SHOP + CODES',
-    specs: ['The Shop, music, and decorating your avatar and profile', 'Take off the white theme', 'The Codes tab'] },
+    specs: ['The Shop, music, and decorating your avatar and profile', 'Take off the white theme', 'Codes and the Seasonal Pass'] },
   { id: 'gamesPass', group: 'pass', kind: 'pass', name: 'Games and Friends Access', cost: 5000000, tag: 'GAMES + FRIENDS',
     specs: ["Play games again (they don't pay Orbs in here)", 'The Friends tab'] },
   { id: 'chatPass', group: 'pass', kind: 'pass', name: 'Chatterbox Pass Unlimited', cost: 7500000, tag: 'UNLIMITED TEXTS',
-    specs: ['Text as much as you want', 'Chat in servers again'] },
+    specs: ['No text limit', 'Chat in servers again'] },
 ];
 const CAT = Object.fromEntries(ITEMS.map(it => [it.id, it]));
 const GROUPS = [
-  { id: 'tools', name: 'Tools', sub: 'Yours for good. One equipped at a time.' },
+  { id: 'tools', name: 'Tools', sub: 'Permanent. One equipped at a time.' },
   { id: 'use', name: 'One use', sub: 'Hold one of each. Gone once you use it.' },
-  { id: 'passive', name: 'Passive', sub: 'They work by themselves.' },
-  { id: 'pass', name: 'Access', sub: 'Yours for good. Gets back what jail takes away.' },
+  { id: 'passive', name: 'Passive', sub: 'They work automatically.' },
+  { id: 'pass', name: 'Access', sub: 'Permanent. Restores what jail takes away.' },
 ];
 // (summary.jailShop's own flags, used when its items list doesn't say)
 const FLAG_OF = { bailTicket: js => js.bailTicket, cleanTicket: js => js.cleanTicket, smooth: js => js.smooth,
@@ -479,7 +479,7 @@ function updateLive() {
 }
 
 function busyLabel(kind) {
-  return { buy: 'Buying...', equip: 'Equipping...', unequip: 'Putting away...', use: 'Using...' }[kind] || 'One sec...';
+  return { buy: 'Buying...', equip: 'Equipping...', unequip: 'Unequipping...', use: 'Using...' }[kind] || 'Please wait...';
 }
 function btn(kind, id, label, cls, extraDisabled, title) {
   const mine = S.busy === `${kind}:${id}`;
@@ -509,12 +509,12 @@ function cardHtml(it) {
       if (it.id === 'shot') {
         // (at the top boost another one only puts the 30s back)
         const maxed = shotLeft(now) > 0 && shotMultRaw() >= shotMax();
-        acts = btn('use', it.id, maxed ? 'Use (back to 30s)' : 'Use', 'btn-accent-inline', false, maxed ? `The boost tops out at x${fmtMult(shotMax())}.` : '');
+        acts = btn('use', it.id, maxed ? 'Use (back to 30s)' : 'Use', 'btn-accent-inline', false, maxed ? `The maximum boost is x${fmtMult(shotMax())}.` : '');
       } else {
         const open = isWindowOpen();
         const broken = !open && (Number(S.jail && S.jail.clicks) || 0) >= 1000;
         const armed = S.c4Arm > now;
-        acts = btn('use', it.id, open ? "Window's open" : broken ? 'Already broken' : armed ? 'Sure? Blow it' : 'Use',
+        acts = btn('use', it.id, open ? "Window's open" : broken ? 'Already broken' : armed ? 'Confirm C4' : 'Use',
           armed ? 'btn-accent-inline fxj-arm' : 'btn-accent-inline', open || broken);
       }
     } else {
@@ -650,19 +650,19 @@ async function act(kind, id) {
       take(res, true);
       if (!res || !res.autoBail) {   // (hacker.js already said the ticket got you out)
         say(it.kind === 'pass' ? `${it.name} unlocked.`
-          : it.kind === 'equip' && equippedId() === id ? `Got the ${it.name}. It's on.`
-          : `Got the ${it.name}.`, 'success');
+          : it.kind === 'equip' && equippedId() === id ? `You got the ${it.name}. It's equipped.`
+          : `You got the ${it.name}.`, 'success');
       }
     } else if (kind === 'equip' || kind === 'unequip') {
       const res = await call('jailshop_equip', { item: kind === 'equip' ? id : null });
       take(res, false);
-      say(kind === 'equip' ? `${it.name} equipped.` : `${it.name} put away.`, 'success');
+      say(kind === 'equip' ? `${it.name} equipped.` : `${it.name} unequipped.`, 'success');
     } else if (kind === 'use') {
       const res = await call('jailshop_use', { item: id });
       take(res, id === 'c4');
       if (id === 'shot') {
         const left = shotLeft();
-        say(left > 0 ? `Strength Shot in: x${fmtMult(shotMultRaw())} boost for ${fmtSecs(left)}.` : 'Strength Shot in.', 'success');
+        say(left > 0 ? `Strength Shot used: x${fmtMult(shotMultRaw())} boost for ${fmtSecs(left)}.` : 'Strength Shot used.', 'success');
       } else if (id === 'c4') {
         // The window's gone (the server put all 1,000 hits in): walk out through it.
         if (typeof window.hackJailEscape === 'function') {
@@ -670,7 +670,7 @@ async function act(kind, id) {
         } else {
           const r2 = await call('jail_escape');
           take(r2, true);
-          say('You blew the window out. The FBI wants you now.', 'error');
+          say('You blew the window open. The FBI wants you now.', 'error');
         }
       }
     }

@@ -297,7 +297,7 @@ export async function chessRoute(env, b, deps) {
     const old = sent.filter(x => !open.includes(x)).slice(0, 10);   // (ran out: marked so they stop being counted)
     if (old.length) await fsCommit(env, old.map(x => set(x.id, { status: 'expired', decidedAt: now }, x.updateTime))).catch(() => {});
     if (open.some(x => x.data.to === to)) fail(409, 'You already challenged them. Wait for an answer.');
-    if (open.length >= OPEN_MAX) fail(429, `You have ${OPEN_MAX} challenges waiting already. Cancel one first.`);
+    if (open.length >= OPEN_MAX) fail(429, `You already have ${OPEN_MAX} pending challenges. Cancel one first.`);
     slowDown('chessto:' + me.name + '>' + to, 8);   // (challenge + take back, over and over, would spam their notices)
     const id = newId();
     const d = { kind: 'game', status: 'challenge', players: [me.name, to], from: me.name, to, tc: TC, color, rated: b.rated !== false, at: now };
@@ -306,24 +306,24 @@ export async function chessRoute(env, b, deps) {
   }
 
   const id = String(b.id || '');
-  if (!GAME_ID.test(id)) fail(404, 'That game isn\'t there.');
+  if (!GAME_ID.test(id)) fail(404, 'Game not found.');
   if (action === 'accept') online();
   for (let i = 0; i < 4; i++) {
     const [g, prof] = await fsGetMany(env, [`chessGames/${id}`, `users/${me.name}`]);
     const u = mine(prof, me);
     const d = g && g.data;
-    if (!d || d.kind !== 'game' || !Array.isArray(d.players) || !d.players.includes(me.name)) fail(404, 'That game isn\'t there.');
+    if (!d || d.kind !== 'game' || !Array.isArray(d.players) || !d.players.includes(me.name)) fail(404, 'Game not found.');
     // (v4.87: a new account made with a deleted player's username isn't that player: it can't bet, move or end their game)
-    { const sd = sideOf(d, me.name); if (sd && d.auth && d.auth[sd] && u.authUid !== d.auth[sd]) fail(404, 'That game isn\'t there.'); }
+    { const sd = sideOf(d, me.name); if (sd && d.auth && d.auth[sd] && u.authUid !== d.auth[sd]) fail(404, 'Game not found.'); }
     let fields = null, extra = [], fin = null, late = null;
     if (action === 'accept' || action === 'decline' || action === 'cancel') {
-      if (d.status !== 'challenge') fail(409, d.status === 'cancelled' ? 'They took that challenge back.' : 'That challenge was already answered.');
-      if (now - (Number(d.at) || 0) >= CHALLENGE_MS) fail(409, 'That challenge ran out.');
+      if (d.status !== 'challenge') fail(409, d.status === 'cancelled' ? 'They cancelled that challenge.' : 'That challenge was already answered.');
+      if (now - (Number(d.at) || 0) >= CHALLENGE_MS) fail(409, 'That challenge expired.');
       if (action === 'cancel') {
-        if (d.from !== me.name) fail(403, 'Only who sent it can take it back.');
+        if (d.from !== me.name) fail(403, 'Only the sender can cancel it.');
         fields = { status: 'cancelled', decidedAt: now };
       } else {
-        if (d.to !== me.name) fail(403, 'Only who was challenged can answer it.');
+        if (d.to !== me.name) fail(403, 'Only the challenged player can answer it.');
         if (action === 'decline') {
           fields = { status: 'declined', decidedAt: now };
           const [from] = await fsGetMany(env, [`users/${d.from}`]);
@@ -332,7 +332,7 @@ export async function chessRoute(env, b, deps) {
           const [from, hk, fromBlocks, myBlocks] = await fsGetMany(env, [`users/${d.from}`, hackPath(me.name),
             `users/${d.from}/meta/blocks`, `users/${me.name}/meta/blocks`]);
           jailCheck(hk, u, me.name, 'play chess');
-          if (!from || gone(from.data)) fail(404, 'They don\'t have an account any more.');
+          if (!from || gone(from.data)) fail(404, 'They no longer have an account.');
           if (blockList(myBlocks).has(d.from)) fail(403, 'You blocked them. Unblock them first.');
           if (blockList(fromBlocks).has(me.name) && rankOf(u) <= rankOf(from.data)) fail(403, 'You can\'t play them.');
           const fromWhite = d.color === 'white' ? true : d.color === 'black' ? false : crypto.getRandomValues(new Uint8Array(1))[0] < 128;
@@ -355,7 +355,7 @@ export async function chessRoute(env, b, deps) {
         const bets = betsOf(d), ready = { w: !!(d.ready && d.ready.w), b: !!(d.ready && d.ready.b) };
         // (the page says what it showed for theirs: if they lowered it since, nobody locks in on a pot they didn't see)
         const saw = b.theirs == null || b.theirs === '' ? null : Math.floor(Number(b.theirs));
-        if (Number.isFinite(saw) && bets[other] < saw) fail(409, 'They lowered their bet. Look again.');
+        if (Number.isFinite(saw) && bets[other] < saw) fail(409, 'They lowered their bet. Check the new amount.');
         const need = Math.ceil(bets[other] / 2);
         if (amt < need) fail(400, `Put in at least ${fmtOrbsNum(need)} Orbs (half of theirs).`);
         if (amt > 0) {
@@ -390,7 +390,7 @@ export async function chessRoute(env, b, deps) {
       // (the clock ran out before this came: the game ends on time instead; called off when nobody had moved yet)
       if (ts.up && action !== 'move' && action !== 'edit' && action !== 'flag') { fin = timeoutEnd(d, now); if (fin.reason !== 'abort') late = 'Time ran out.'; }
       else if (action === 'move') {
-        if (Number(b.ply) !== ply) fail(409, 'The game moved on. Look again.');
+        if (Number(b.ply) !== ply) fail(409, 'The game has moved on. Check the board again.');
         const side = toMove(d);   // (the real Owner may move the other side's pieces too)
         if (side !== mySide && !owner) fail(409, 'It isn\'t your turn.');
         const uci = String(b.uci || '');
@@ -415,7 +415,7 @@ export async function chessRoute(env, b, deps) {
       } else if (action === 'edit' && owner) {
         // The real Owner's board edit (put, take off or move any piece, switch the turn): the page sends the new board,
         // editFen checks it. It counts like a move: it can end the game, and switching the turn stops that side's clock.
-        if (Number(b.ply) !== ply) fail(409, 'The game moved on. Look again.');
+        if (Number(b.ply) !== ply) fail(409, 'The game has moved on. Check the board again.');
         if (ts.up) { fin = timeoutEnd(d, now); if (fin.reason !== 'abort') late = 'Time ran out.'; }
         else {
           const ed = editFen(d.fen, String(b.fen || ''));

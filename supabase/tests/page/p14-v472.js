@@ -27,12 +27,12 @@ shopBtn.click();
 const colGrid = await until(() => document.querySelector('#shop-pane-featured .shop-collection[data-collection="space"]'), 6000);
 const colCards = colGrid ? [...colGrid.querySelectorAll('.shop-item-card')] : [];
 const colKeys = colCards.map(c => c.dataset.cat + ':' + c.dataset.item);
-const expectedSpace = ['themes:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'nameplates:planetrise', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole'];
-check('84: Featured opens with the "New: black hole and space" collection holding all 7 items',
+const expectedSpace = ['themes:blackhole', 'banners:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'nameplates:planetrise', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole'];
+check('84: Featured opens with the "New: black hole and space" collection holding all 8 items',
   !!colGrid && colGrid.previousElementSibling && /black hole and space/i.test(colGrid.previousElementSibling.textContent)
-  && expectedSpace.every(k => colKeys.includes(k)) && colCards.length === 7, colKeys);
+  && expectedSpace.every(k => colKeys.includes(k)) && colCards.length === 8, colKeys);
 check('84: every card in the collection row shows its item kind (Theme, Nameplate, etc.)',
-  colCards.length === 7 && colCards.every(c => c.querySelector('.sic-kind') && c.querySelector('.sic-kind').textContent.trim().length > 0),
+  colCards.length === 8 && colCards.every(c => c.querySelector('.sic-kind') && c.querySelector('.sic-kind').textContent.trim().length > 0),
   colCards.map(c => c.querySelector('.sic-kind') && c.querySelector('.sic-kind').textContent));
 const featBelow = [...document.querySelectorAll('#shop-pane-featured .shop-item-card')].filter(c => !c.closest('.shop-collection'));
 check('84: none of the collection items are duplicated lower down in Featured',

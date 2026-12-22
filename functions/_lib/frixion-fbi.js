@@ -92,7 +92,7 @@ export function heatMods(hk, u, now = Date.now()) {
     out.push({ id: 'respect', name: `Respected Status ${ROMAN[rt - 1] || rt}`, pct, text: `${pct}% less heat` });
   }
   if (hk && hk.identityErased === true) {
-    out.push({ id: 'identityErase', name: 'Identity Erasing', pct: 0, launder: true, text: 'Laundering into 1 to 5 accounts all gets the lowest heat' });
+    out.push({ id: 'identityErase', name: 'Identity Erasing', pct: 0, launder: true, text: 'Lowest heat when laundering into 1 to 5 accounts' });
   }
   if (disguiseLive(w)) {
     out.push({ id: 'disguise', name: 'New display name', pct: DISGUISE_PCT, text: `${DISGUISE_PCT}% less heat until you're back to 0 stars` });
@@ -102,7 +102,7 @@ export function heatMods(hk, u, now = Date.now()) {
     const pct = Math.min(REMOVAL_MAX_PCT, live.length * REMOVAL_PCT);
     out.push({
       id: 'wantedRemoval', name: 'Wanted Removal', pct, stacks: live.length, nextDropAt: live[0], endsAt: live[live.length - 1],
-      text: `${pct}% less heat, ${live.length} use${live.length === 1 ? '' : 's'} still going`,
+      text: `${pct}% less heat, ${live.length} use${live.length === 1 ? '' : 's'} active`,
     });
   }
   return out;

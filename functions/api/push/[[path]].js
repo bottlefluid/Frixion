@@ -62,7 +62,7 @@ async function info(env) {
     await vapid(env, 'https://push.example/');
     return { ready: true, db, key: signer.pub };
   } catch (e) {
-    return { ready: false, db, error: 'VAPID_PRIVATE_KEY is there but isn\'t a working key. Paste everything in VAPID_PRIVATE_KEY.txt again.' };
+    return { ready: false, db, error: 'VAPID_PRIVATE_KEY is set but isn\'t a valid key. Paste everything in VAPID_PRIVATE_KEY.txt again.' };
   }
 }
 
@@ -207,7 +207,7 @@ async function send(env, { kind, id, sid, cid, tid, mid, uid }, origin) {
   } else fail(400, 'Something is missing.');
 
   const m = await fsGet(env, path);
-  if (!m) fail(404, 'That message is gone.');
+  if (!m) fail(404, 'That message no longer exists.');
   if (m.uid !== uid || m.system || m.ext) return { ok: true, skipped: 'not theirs' };
   if (!m.createdAt || Math.abs(Date.now() - m.createdAt) > 2 * 60000) return { ok: true, skipped: 'old' };
   if ((await claim(env, path)) !== 1) return { ok: true, skipped: 'taken' };

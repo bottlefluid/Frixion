@@ -144,7 +144,7 @@ async function execTerminalBuy(cat, item) {
   if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes();
   if (typeof bankRefresh === 'function') bankRefresh();
   const taxNote = r && r.fee > 0 ? ` (+${Number(r.fee).toLocaleString()} tax)` : '';
-  return { msg: `Purchased ${item.name} for ${price.toLocaleString()} Orbs${taxNote}!` };
+  return { msg: `Purchased ${item.name} for ${price.toLocaleString()} Orbs${taxNote}.` };
 }
 
 async function execTerminalPurchaseSub(planId) {
@@ -168,9 +168,9 @@ async function execTerminalPurchaseSub(planId) {
   if (typeof renderSelfPanel === 'function') renderSelfPanel();
   const untilStr = r.subUntil ? new Date(r.subUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '1 month';
   if (r.converted) {
-    return { msg: `Converted to ${r.planName} for free! Active until ${untilStr}.` };
+    return { msg: `Converted to ${r.planName} for free. Active until ${untilStr}.` };
   }
-  return { msg: `Subscribed to ${r.planName}! Active until ${untilStr} (auto-renews monthly).` };
+  return { msg: `Subscribed to ${r.planName}. Active until ${untilStr} (auto-renews monthly).` };
 }
 
 async function execTerminalDm(targetRaw, textRaw) {
@@ -349,7 +349,7 @@ async function runTerminalCommand(raw, ctx) {
     const price = Number(item.price) || 0;
     ctx.pending = { kind: 'buy', cat, id: item.id, name: item.name, price };
     pushLines(lines,
-      { t: 'out', s: `Item: ${item.name} [${def.label}] — ${price.toLocaleString()} Orbs` },
+      { t: 'out', s: `Item: ${item.name} [${def.label}], ${price.toLocaleString()} Orbs` },
       { t: 'warn', s: 'Confirm? [y/n]' }
     );
     return { done: true };
@@ -369,13 +369,13 @@ async function runTerminalCommand(raw, ctx) {
     }
     const curSp = typeof activeSubPlan === 'function' ? activeSubPlan(myProfile) : null;
     if (myProfile && myProfile.subMigrated === true && curSp && curSp.id === p.id) {
-      pushLines(lines, { t: 'err', s: `You already have ${p.name} active (auto-renews monthly — cannot stack months).` });
+      pushLines(lines, { t: 'err', s: `${p.name} is already active and auto-renews monthly. You can't stack months.` });
       return { done: true };
     }
     ctx.pending = { kind: 'purchase', planId: p.id, name: p.name, priceStr: p.priceStr };
     const isConv = !!(myProfile && myProfile.subMigrated === true && curSp && curSp.rank > p.rank);
     pushLines(lines,
-      { t: 'out', s: isConv ? `Convert: ${curSp.name} -> ${p.name} (Free, converts remaining time)` : `Subscription: ${p.name} — ${p.priceStr} Gubbys / month (auto-renews)` },
+      { t: 'out', s: isConv ? `Convert: ${curSp.name} -> ${p.name} (Free, converts remaining time)` : `Subscription: ${p.name}, ${p.priceStr} Gubbys / month (auto-renews)` },
       { t: 'warn', s: 'Confirm? [y/n]' }
     );
     return { done: true };
@@ -542,7 +542,7 @@ function chatTerminalCardHTML(m) {
   const lines = Array.isArray(t.lines) ? t.lines : TERM_HEADER;
   return `<div class="chat-term-card${active ? '' : ' is-closed'}" data-mid="${e(m.id)}">
     <div class="chat-term-head">
-      <div class="chat-term-title"><span class="frx-term-badge">&gt;_</span> <span>${e(owner)} — Frixion Terminal</span></div>
+      <div class="chat-term-title"><span class="frx-term-badge">&gt;_</span> <span>${e(owner)} - Frixion Terminal</span></div>
       <div class="chat-term-status">${active ? (isOwner ? '<button type="button" class="chat-term-close" title="Close terminal">✕</button>' : '<span class="ct-live">LIVE</span>') : '<span class="ct-ended">CLOSED</span>'}</div>
     </div>
     <div class="chat-term-body">

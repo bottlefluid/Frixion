@@ -18,14 +18,14 @@ const BUNDLE_OWNED = {
 // Items are 'kind:id', like favorites. pct: % off the items' total; or price: a set number of Orbs instead.
 const BUILTIN_BUNDLES = [
   { id: 'blackhole', name: 'Black Hole Bundle', pct: 10,
-    desc: 'Everything in the black hole set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole'] },
+    desc: 'Everything in the black hole set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:blackhole', 'banners:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole'] },
   { id: 'water', name: 'Water Bundle', pct: 10,
-    desc: 'Everything in the water set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:water', 'decorations:water-bubbles', 'nameplates:water', 'profile_effects:fx-water', 'profile_frames:riptide', 'badges:water'] },
+    desc: 'Everything in the water set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:water', 'banners:water', 'decorations:water-bubbles', 'nameplates:water', 'profile_effects:fx-water', 'profile_frames:riptide', 'badges:water'] },
   { id: 'tornado', name: 'Tornado Bundle', pct: 10,
-    desc: 'Everything in the tornado set: the theme, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:tornado', 'decorations:tiny-tornado', 'nameplates:tornado', 'profile_effects:fx-tornado', 'profile_frames:cyclone', 'badges:tornado'] },
+    desc: 'Everything in the tornado set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
+    items: ['themes:tornado', 'banners:tornado', 'decorations:tiny-tornado', 'nameplates:tornado', 'profile_effects:fx-tornado', 'profile_frames:cyclone', 'badges:tornado'] },
 ];
 const bundleHas = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
 // 'kind:id' as [kind, id], or null when it isn't a Shop item

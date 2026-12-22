@@ -545,13 +545,13 @@ async function runAiJudge(env, externalFetch, { username, plea, statement, stole
     let verdictNote = '';
     if (cleanPlea) {
       guilty = true;
-      verdictNote = 'Your guilty plea is entered into the record. Cooperation trims no less than the mandatory real-day sentence.';
+      verdictNote = 'You pleaded guilty. The mandatory sentence still applies.';
     } else if (evScore <= 1 && hasAlibi) {
       guilty = false;
-      verdictNote = 'Insufficient forensic proof links this account beyond reasonable doubt. Charges dismissed — keep your nose clean.';
+      verdictNote = 'Not enough evidence against this account. Charges dismissed.';
     } else if (evScore === 0 && !text) {
       guilty = true;
-      verdictNote = 'Standing mute against an active FBI subpoena results in summary detention.';
+      verdictNote = 'You didn\'t respond to the FBI subpoena, so you are detained.';
     } else if (stolenAmount === 0 && stars === 0 && evScore <= 2 && Math.random() < 0.35) {
       guilty = false;
       verdictNote = 'The FBI trace packet was inconclusive. Case dismissed.';
@@ -564,7 +564,7 @@ async function runAiJudge(env, externalFetch, { username, plea, statement, stole
     return {
       guilty,
       sentenceDays,
-      speech: `Frixion Federal Court — Defendant @${username}: ${verdictNote}`,
+      speech: `Frixion Federal Court. Defendant @${username}: ${verdictNote}`,
     };
   };
 
@@ -1104,7 +1104,7 @@ export async function hackRoute(env, b, deps) {
         continue;
       }
 
-      if (!cDoc || cDoc.data.owner !== sess.target) fail(404, 'Target card disappeared.');
+      if (!cDoc || cDoc.data.owner !== sess.target) fail(404, 'That card no longer exists.');
       const c = cDoc.data;
       if (isFrozen(c, now)) fail(423, 'That card is frozen right now.');
 
@@ -1161,7 +1161,7 @@ export async function hackRoute(env, b, deps) {
       let tHk = loadHk(tHkDoc && tHkDoc.data);
       const effCvv = effectiveCardCvv(c, tHk, now);
       if (b.cvv && String(b.cvv).trim() !== effCvv.cvv) {
-        fail(400, 'Dynamic CVV rotated! Re-hack the card for its new security code.');
+        fail(400, 'The card\'s CVV changed. Hack it again to get the new one.');
       }
 
       const capW = capInfoForTier(myHk, sess.tier, now);
@@ -1287,7 +1287,7 @@ export async function hackRoute(env, b, deps) {
     for (const s of rawSplits) {
       const to = String(s && s.to || '').trim();
       const amt = Math.floor(Number(s && s.amount) || 0);
-      if (!to || amt < 1) fail(400, 'Each split needs a valid username and amount >= 1 Orb.');
+      if (!to || amt < 1) fail(400, 'Each split needs a valid username and at least 1 Orb.');
       if (seen.has(to)) fail(400, `Duplicate recipient "${to}" in split.`);
       seen.add(to);
       splits.push({ to, amount: amt });
@@ -1393,7 +1393,7 @@ export async function hackRoute(env, b, deps) {
         ? {
             guilty: true,
             sentenceDays: computeSentenceDays(hk.court.stolenAmount || 10000, hk.wanted.stars || 0),
-            speech: `Frixion Federal Court — Defendant @${me.name}: Higher-rank FBI warrant sustained. Mandatory detention imposed.`,
+            speech: `Frixion Federal Court. Defendant @${me.name}: Higher-rank FBI warrant upheld. Detention is mandatory.`,
           }
         : await runAiJudge(env, externalFetch, {
             username: me.name, plea, statement,
@@ -1464,7 +1464,7 @@ export async function hackRoute(env, b, deps) {
       // (#128 Chatterbox Pass Unlimited: no text limit in jail)
       if (tryOr(() => jailPasses(hk.jailShop).chat === true, false)) return { ok: true, unlimited: true, ...publicHackSummary(hk, u, now, env, me.name, deps) };
       if ((Number(hk.jail.msgsUsed) || 0) >= (Number(hk.jail.msgsMax) || JAIL_MSG_ALLOWANCE)) {
-        fail(403, 'Out of Solitary DM messages! Pay bail or break the barred cell window.');
+        fail(403, 'You\'re out of jail DMs. Pay bail or break the cell window.');
       }
       hk.jail.msgsUsed = (Number(hk.jail.msgsUsed) || 0) + 1;
       const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
@@ -1502,7 +1502,7 @@ export async function hackRoute(env, b, deps) {
       if (!isJailed(hk, now, u, env, me.name, deps)) fail(400, 'You are not in jail.');
       const sev = Math.min(5, Math.max(1, Number(hk.jail.crimeSeverity) || 1));
       const open = tryOr(() => jailFreeEscape(hk.jailShop) === true, false);   // (#128 Smooth Criminal: the window's always open)
-      if (!open && (Number(hk.jail.clicks) || 0) < 1000) fail(400, `Break all 1,000 bar hits first (${Math.floor(Number(hk.jail.clicks) || 0)}/1000).`);
+      if (!open && (Number(hk.jail.clicks) || 0) < 1000) fail(400, `Hit the bars 1,000 times first (${Math.floor(Number(hk.jail.clicks) || 0)}/1000).`);
       const newStars = Math.min(5, Math.max(sev, (Number(hk.wanted.stars) || 0) + 1));
       hk.jailShop = releasedShop(hk.jailShop, now);
       hk.jail = defaultHackData().jail;
@@ -1529,7 +1529,7 @@ export async function hackRoute(env, b, deps) {
       const tHkDoc = target === me.name ? got[1] : got[3];
       const tHk = loadHk(tHkDoc && tHkDoc.data);
       if (!isJailed(tHk, now, tu, env, target, deps)) fail(400, `${target === me.name ? 'You are' : target + ' is'} not currently in jail.`);
-      if (tHk.jail.bailEligible === false) fail(403, 'Bail denied — the crime is too massive.');
+      if (tHk.jail.bailEligible === false) fail(403, 'Bail denied. The crime is too serious.');
       const cost = Math.max(1000, Number(tHk.jail.bailCost) || 5000);
       // Charge clean Orbs / card (skipJailCheck = true so prisoner can pay their own bail with clean funds!)
       const chg = await prepareCardCharge(env, me, prof, u, cost, {
@@ -1627,7 +1627,7 @@ export async function hackRoute(env, b, deps) {
       const myAuth = authorityRankOf(u, env, me.name, deps);
       const targetAuth = authorityRankOf(tu, env, target, deps);
       if (targetAuth >= 2 && myAuth <= targetAuth) {
-        fail(403, 'Owner & Co-Owner cannot be ratted out except by someone of a higher rank.');
+        fail(403, 'Only someone of a higher rank can report the Owner or Co-Owner.');
       }
       const tHk = loadHk(tHkDoc && tHkDoc.data);
       if (courtEnforcedFor(tHk, tu, env, target, deps) || isJailed(tHk, now, tu, env, target, deps)) {
@@ -1648,7 +1648,7 @@ export async function hackRoute(env, b, deps) {
         tHk,
         higherRankOverride
           ? `Higher-rank FBI warrant issued by @${me.name}.`
-          : `Snitched by @${me.name} on a ${stars}-Star FBI Warrant.`,
+          : `Reported by @${me.name} on a ${stars}-Star FBI Warrant.`,
         now,
         higherRankOverride ? { byHigherRank: true, enforcerRank: myAuth } : null,
       );
@@ -1721,7 +1721,7 @@ export async function hackRoute(env, b, deps) {
       // that card (paying the debt first) and never into Main, or a hacked credit card would turn into free Orbs.
       if (alert.cardType === 'credit') {
         const [cd] = await fsGetMany(env, [cardPath(String(alert.cardId || ''))]);
-        if (!cd || !cd.data || cd.data.owner !== me.name || cd.data.type !== 'credit') fail(409, "That credit card is closed, so there's nothing to put the refund back on.");
+        if (!cd || !cd.data || cd.data.owner !== me.name || cd.data.type !== 'credit') fail(409, "That credit card is closed, so it can't be refunded.");
         const cc = { ...cd.data };
         if (typeof deps.accrueCardInterest === 'function') deps.accrueCardInterest(cc, now);
         const owed0 = Math.max(0, Number(cc.owed) || 0), payOff = Math.min(owed0, refundAmt);
@@ -1762,7 +1762,7 @@ export async function hackRoute(env, b, deps) {
       assertNotJailed(hk, fail, 'replace cards', now, u, env, me.name, deps);
       if (!cDoc || cDoc.data.owner !== me.name) fail(404, 'Card not found on your account.');
       const oldCard = cDoc.data;
-      if (oldCard.isMain) fail(400, 'Main Debit PAN cannot be replaced here.');
+      if (oldCard.isMain) fail(400, 'The Main Debit Card can\'t be replaced here.');
       const insActive = Number(hk.protections.insuranceUntil) > now;
       const fee = insActive ? 0 : CARD_REPLACE_FEE;
       const chg = fee > 0 ? await prepareCardCharge(env, me, prof, u, fee, { card: b.card, cardId: b.payCardId || (b.card ? null : undefined), forbidCardId: oldCard.id, skipWalletWrite: true, label: 'Card Replacement' }) : { selfMainDelta: 0, extraWrites: [] };
@@ -1809,7 +1809,7 @@ export async function hackRoute(env, b, deps) {
       if (idx < 0) fail(404, 'Hack alert not found.');
       const alert = hk.hackAlerts[idx];
       const attName = alert.attackerName;
-      let hint = 'Trail already laundered — unable to pin identity.';
+      let hint = 'Already laundered. Can\'t identify the hacker.';
       if (attName) {
         const [aDoc] = await fsGetMany(env, [hackUserPath(attName)]);
         const aHk = loadHk(aDoc && aDoc.data);

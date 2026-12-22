@@ -217,7 +217,7 @@ function startLevel(n) {
 }
 function die(why) {
   deaths++; flawless = 0;
-  say(why === 'trick' ? 'That one was a trick. Back to your checkpoint.' : why === 'left' ? 'You left the maze. Back to your checkpoint.' : 'You touched a wall. Back to your checkpoint.', 1800);
+  say(why === 'trick' ? 'That square was fake. Back to your checkpoint.' : why === 'left' ? 'You left the maze. Back to your checkpoint.' : 'You touched a wall. Back to your checkpoint.', 1800);
   if (why === 'trick') api.egg('tricked');
   if (canLock() || padOn) placeOn(arm, 450);       // straight back onto the checkpoint (or the start)
   else { state = 'arming'; last = null; }
@@ -578,10 +578,10 @@ export function open(stage, frixion) {
   if (padTouch) root.classList.add('mz-touch');
   progress = api.load();
   const intro = padTouch
-    ? 'Use the thumbstick below to steer from the <b class="g">green</b> square to the <b class="y">gold</b> one, then tap FINISH. Don\'t touch a wall or anything red: touching something sends you back to your last checkpoint. Watch out for fake gold and blue squares.'
-    : 'Get the mouse from the <b class="g">green</b> square to the <b class="y">gold</b> one, then click it. Don\'t touch a wall or anything red: touch something and the mouse goes straight back to your last checkpoint (the blue squares). Watch out, some gold and blue squares are tricks.';
+    ? 'Use the thumbstick below to steer from the <b class="g">green</b> square to the <b class="y">gold</b> one, then tap FINISH. Touching a wall or anything red sends you back to your last checkpoint. Some gold and blue squares are fake.'
+    : 'Get the mouse from the <b class="g">green</b> square to the <b class="y">gold</b> one, then click it. Touching a wall or anything red sends the mouse back to your last checkpoint (the blue squares). Some gold and blue squares are fake.';
   const fine = padTouch
-    ? 'Tap SLOW for surgical cornering in narrow corridors. Bluetooth/USB gamepads work too. Every clear pays Orbs, and a level\'s first clear pays more.'
+    ? 'Tap SLOW to steer precisely in narrow corridors. Bluetooth/USB gamepads work too. Every clear pays Orbs, and a level\'s first clear pays more.'
     : 'Plays in fullscreen with the game\'s own mouse (Esc pauses), or press Gamepad for stick controls. Every clear pays Orbs, and a level\'s first clear pays more.';
   root.innerHTML = `<div class="mz-stage">
       <canvas class="mz-canvas"></canvas>

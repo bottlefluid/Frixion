@@ -1,0 +1,432 @@
+// The Seasonal Pass, Christmas Day's gifts, the Ball Drop's daily popper and New Years (asked 2026-12-21): the server
+// half. Everything is decided here: XP, quests, what each level gives, what's inside a gift, and what date it is.
+//   POST /api/admin/season { token, action, ... }
+//     status                         the pass, your XP and level, quests, gifts or poppers (also starts today's quests,
+//                                    and pays finished ones by itself)
+//     claim { season, row, level }   one reward: row 'f' (the free row) or 'p' (Seasonal Pass+, needs Frixion Pro or up)
+//     claim_all { season }           everything you've reached and can have
+//     open { kind, n }               opens 1 to 10 of your gifts (kind 'gift', Christmas) or party poppers ('popper')
+//     round_start                    starts a round of the catching game; { round }
+//     round_end { round, score }     finishes it; good rounds give a gift or popper, a few times
+//     pop                            the Ball Drop's one little popper a day
+//     welcome                        New Years: the welcome gift, once
+//   GET /api/admin/season-items      the New Years and January items, only once it's January 1 (404 before that)
+// One document per player holds it all: referralCodes/season_<username>, which only the server can read or write (that
+// table has no access for players at all, so this needed no new SQL):
+//   { s: { <season>: { xp, f: [levels], p: [levels] } },        XP from quests and gifts, and what's been claimed
+//     d / w: { k, b, q: [ids], done: [ids] },                   today's and this week's quests: b is where you started
+//     c, ca,                                                    your counters at the last call, and when that was
+//     x / y: { b, n, o, q, g, r, ... },                         Christmas Day / New Years: n earned, o opened
+//     p }                                                       the last day the Ball Drop's popper was popped
+// XP from games is counted by the Orbs route itself (earn in [[path]].js, gameXpFields here) on orbDays/<username>, in a
+// write it already makes. Quests only use numbers the server or the database keep honest: never messages sent or
+// anything else a player's own page can write, and nothing from the Casino.
+import { eventAt, limitedItemById, CHRISTMAS_AT, CHRISTMAS_DAY_END, NEW_YEAR_AT, EVENTS, hash32, rng } from '../../holiday-data.js';
+import { JANUARY, POPPERS, NEWYEAR_ITEMS } from './frixion-newyears.js';
+
+const DAY = 86400000, HOUR = 3600000;
+// The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
+export const seasonNow = env => Date.now() + (Number(env && env.SEASON_SHIFT_MS) || 0);
+export const seasonPath = name => `referralCodes/season_${name}`;
+
+// ---------- The passes ----------
+const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as in frixion-newyears.js
+const DECEMBER = {
+  id: '2026-12', name: 'A Frixion Christmas', month: 'December', theme: 'christmas', from: Date.UTC(2026, 11, 1, 5), until: NEW_YEAR_AT,
+  levels: 50, boost: 2, boostWhy: 'This pass started late, so all XP is doubled.', blurb: 'Christmas items, only available until New Years.',
+  free: {
+    5: 'lim_d_bd_mitten', 10: 'lim_d_dc_snowcrown', 17: 'lim_d_np_cocoa', 25: 'lim_d_bn_toytrain', 33: 'lim_d_np_pines',
+    42: 'lim_d_pf_peppermint', 50: 'lim_d_th_northpole',
+  },
+  plus: {
+    0: 'lim_d_dc_goldantlers', 10: 'lim_d_pe_ornaments', 15: 'lim_d_bd_goldbell', 25: 'lim_d_pf_northstar', 30: 'lim_d_th_silverbells',
+    36: 'lim_d_bn_route', 43: 'lim_d_mk_nutcracker', 50: 'lim_d_pe_tree',
+  },
+  gubbyFree: { 8: S, 21: S, 29: S, 38: M, 46: M },
+  gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
+};
+export const SEASONS = [DECEMBER, JANUARY];
+export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
+const seasonById = id => SEASONS.find(s => s.id === id) || null;
+const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
+export const MILESTONES = [10, 25, 50, 75, 100];
+const PLUS_RANK = 3;             // Frixion Pro
+const XP_MULT = { ultra: 1.5, max: 2 };
+
+// XP for one level: 50 each for the first five, 100 for the next five, then 25 more every five levels
+export const xpNeed = lv => (lv <= 5 ? 50 : lv <= 10 ? 100 : 100 + 25 * Math.ceil((lv - 10) / 5));
+export function levelOf(xp, max) {
+  let level = 0, into = Math.floor(Math.max(0, Number(xp) || 0) + 1e-6);
+  while (level < max && into >= xpNeed(level + 1)) { into -= xpNeed(level + 1); level++; }
+  return { level, into: level < max ? into : 0, need: level < max ? xpNeed(level + 1) : 0 };
+}
+const to50 = n => Math.round(n / 50) * 50;
+// What a level gives on a row: { t: 'item', id } | { t: 'gubby', units } | { t: 'orbs', n }, or null (level 0, free row)
+export function rewardOf(season, row, level) {
+  const items = row === 'p' ? season.plus : season.free, gubby = row === 'p' ? season.gubbyPlus : season.gubbyFree;
+  if (!Number.isInteger(level) || level < 0 || level > season.levels) return null;
+  if (items[level]) return { t: 'item', id: items[level] };
+  if (level === 0) return null;
+  if (gubby[level]) return { t: 'gubby', units: gubby[level] };
+  return { t: 'orbs', n: to50(row === 'p' ? 900 + level * 70 : 300 + level * 28) };
+}
+
+// ---------- XP from games (called by earn, which saves these with the day's Orbs) ----------
+const XP_PER_ORBS = 20, GAME_XP_DAY = 300;
+const gameXpBase = got => Math.min(GAME_XP_DAY, Math.floor(Math.max(0, got) / XP_PER_ORBS));
+const num = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+export const planMult = plan => (plan && XP_MULT[plan.id]) || 1;
+export function gameXpFields(prev, { got, add, plan, now }) {
+  const p = prev || {}, s = seasonAt(now), out = { tot: num(p.tot) + add };
+  if (p.sk) { out.sk = p.sk; out.sx = num(p.sx); }
+  if (p.pk) { out.pk = p.pk; out.px = num(p.px); }
+  if (!s) return { fields: out, xp: 0 };
+  const xp = (gameXpBase(got + add) - gameXpBase(got)) * s.boost * planMult(plan);
+  if (out.sk !== s.id) { if (out.sk) { out.pk = out.sk; out.px = out.sx; } out.sk = s.id; out.sx = 0; }
+  out.sx += xp;
+  return { fields: out, xp };
+}
+const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === id ? num(day.px) : 0) : 0);
+
+// ---------- Counters ----------
+const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts'];
+const NOT_BOUGHT = /^lim_[dgjce]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const MINED_PER_MINUTE = 306113 * 60;
+const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
+export function countersOf({ u, day, gu, eggs }) {
+  let items = Array.isArray(u.deliveries) ? u.deliveries.length : 0;
+  for (const f of OWNED) for (const id of listOf(u, f)) if (!NOT_BOUGHT.test(id)) items++;
+  return {
+    tot: num(day && day.tot), min: num(u.stats && u.stats.gameMinutes), chess: num(u.chess && u.chess.games), wins: num(u.chess && u.chess.wins),
+    gifts: num(u.buffs && u.buffs.gifts), items, mined: Math.floor(num(gu && gu.totalMinedUnits) / MINED_PER_MINUTE), eggs: Array.isArray(eggs && eggs.found) ? eggs.found.length : 0,
+  };
+}
+
+// ---------- Quests ----------
+// c: a counter, since the day or week began. today: Orbs from games today. deals: event deals used today.
+const DAILY = {
+  show: { text: 'Open Frixion', need: 1, xp: 50 },
+  orbs1: { text: 'Earn 1,000 Orbs from games', need: 1000, xp: 60, today: true },
+  min20: { text: 'Play games for 20 minutes', need: 20, xp: 80, c: 'min' },
+  orbs5: { text: 'Earn 5,000 Orbs from games', need: 5000, xp: 100, today: true },
+  min60: { text: 'Play games for an hour', need: 60, xp: 120, c: 'min' },
+  chess1: { text: 'Finish an online chess game', need: 1, xp: 90, c: 'chess' },
+  item1: { text: 'Get a new item from the Shop', need: 1, xp: 80, c: 'items' },
+  gift1: { text: 'Gift someone an item from the Shop', need: 1, xp: 110, c: 'gifts' },
+  mine5: { text: 'Mine GubbyCoin for 5 minutes', need: 5, xp: 80, c: 'mined' },
+  deal1: { text: 'Use an event deal', need: 1, xp: 90, deals: true },
+};
+const WEEKLY = {
+  worbs: { text: 'Earn 15,000 Orbs from games', need: 15000, xp: 200, c: 'tot' },
+  wmin: { text: 'Play games for 2 hours', need: 120, xp: 200, c: 'min' },
+  wchess: { text: 'Finish 3 online chess games', need: 3, xp: 200, c: 'chess' },
+  wwin: { text: 'Win an online chess game', need: 1, xp: 200, c: 'wins' },
+  witems: { text: 'Get 3 new items from the Shop', need: 3, xp: 200, c: 'items' },
+  wgift: { text: 'Gift people 2 items from the Shop', need: 2, xp: 220, c: 'gifts' },
+  wmine: { text: 'Mine GubbyCoin for 20 minutes', need: 20, xp: 200, c: 'mined' },
+  wegg: { text: 'Find an easter egg', need: 1, xp: 250, c: 'eggs' },
+};
+const dayKey = now => new Date(now).toISOString().slice(0, 10);
+const dayStart = now => Math.floor(now / DAY) * DAY;
+const weekStart = now => dayStart(now) - ((new Date(now).getUTCDay() + 6) % 7) * DAY;
+// Everyone gets the same quests, picked from the date (without the ones that can't be done right now)
+function pickQuests(seed, fixed, pool, n) {
+  const R = rng(hash32('season|' + seed)), left = pool.slice(), out = fixed.slice();
+  while (out.length < fixed.length + n && left.length) out.push(left.splice(Math.floor(R() * left.length), 1)[0]);
+  return out;
+}
+const dailyQuests = now => { const e = eventAt(now); return pickQuests(dayKey(now), ['show', 'orbs1', 'min20'], ['orbs5', 'min60', 'chess1', 'item1', 'gift1', 'mine5', ...(e && e.deals.length ? ['deal1'] : [])], 2); };
+const weeklyQuests = (now, eggsLeft) => pickQuests(dayKey(weekStart(now)), ['worbs', 'wmin'], ['wchess', 'wwin', 'witems', 'wgift', 'wmine', ...(eggsLeft ? ['wegg'] : [])], 3);
+
+// ---------- Christmas Day ----------
+const GIFTS = {
+  id: 'x', kind: 'gift', earnFrom: CHRISTMAS_AT, earnUntil: CHRISTMAS_DAY_END, openUntil: EVENTS.find(e => e.id === 'newyears').endsAt,
+  daily: false, free: 0, games: { per: 1000, max: 5 }, round: { game: 'gifts', max: 4, tiers: [[8, 1], [20, 2]] },
+  every: 3, itemChance: 0.1,
+  items: ['lim_g_th_morning', 'lim_g_bn_undertree', 'lim_g_np_tissue', 'lim_g_pf_goldbow', 'lim_g_pe_gifts', 'lim_g_dc_bow', 'lim_g_mk_reindeer', 'lim_g_bd_ornament'],
+  table: [[26, { orbs: 500 }], [26, { orbs: 1000 }], [16, { orbs: 2000 }], [6, { orbs: 5000 }], [20, { xp: 60 }], [6, { units: S }]],
+  quests: [
+    { id: 'hello', text: 'Open Frixion on Christmas Day', need: 1, own: 'days', gives: 2 },
+    { id: 'min', text: 'Play games for 30 minutes', need: 30, c: 'min', gives: 2 },
+    { id: 'gift', text: 'Gift someone an item from the Shop', need: 1, c: 'gifts', gives: 2 },
+    { id: 'chess', text: 'Finish an online chess game', need: 1, c: 'chess', gives: 1 },
+    { id: 'shop', text: 'Get a new item from the Shop', need: 1, c: 'items', gives: 1 },
+    { id: 'pass', text: 'Claim a Seasonal Pass reward', need: 1, own: 'claims', gives: 1 },
+  ],
+};
+const BOXES = [GIFTS, POPPERS];
+const boxAt = now => BOXES.find(b => now >= b.earnFrom && now < b.earnUntil) || null;
+const ROUND_MS = 30000;          // one round of the catching game
+
+// ---------- A player's document ----------
+const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const ints = v => (Array.isArray(v) ? v.filter(n => Number.isInteger(n) && n >= 0) : []);
+function normDoc(raw) {
+  const r = obj(raw), s = {};
+  for (const [k, v] of Object.entries(obj(r.s))) s[k] = { xp: num(obj(v).xp), f: ints(obj(v).f), p: ints(obj(v).p) };
+  return { ...r, s, d: obj(r.d), w: obj(r.w) };
+}
+const seasonState = (doc, id) => doc.s[id] || (doc.s[id] = { xp: 0, f: [], p: [] });
+const totalXp = (doc, id, day) => num(doc.s[id] && doc.s[id].xp) + gameXpOf(day, id);
+
+// Brings a player's document up to now: today's and this week's quests, finished ones paid, gifts and poppers earned.
+// ctx: { now, u, day, gu, eggs, eggTotal, plan }. -> { doc, news: [{ text, xp?, gives?, kind?, orbs? }], orbs, items }
+export function advance(raw, ctx) {
+  const { now, u, day, plan } = ctx, doc = normDoc(raw), cur = countersOf(ctx), news = [], season = seasonAt(now), out = { doc, news, orbs: 0, items: [] };
+  const today = dayKey(now), got = day && day.day === today ? num(day.got) : 0;
+  const mult = (season ? season.boost : 1) * planMult(plan);
+  const addXp = base => { if (!season) return 0; const x = base * mult; seasonState(doc, season.id).xp += x; return x; };
+  out.addXp = addXp;
+  // (what you did since the last call still counts for the new day, unless that was long ago)
+  const from = doc.c && now - num(doc.ca) < 36 * HOUR ? doc.c : cur;
+  if (doc.d.k !== today) doc.d = { k: today, b: from, q: dailyQuests(now), done: [] };
+  const week = dayKey(weekStart(now));
+  if (doc.w.k !== week) doc.w = { k: week, b: from, q: weeklyQuests(now, ctx.eggTotal > cur.eggs), done: [] };
+  const dealUses = () => Object.values(obj(obj(u.holiday).uses)).filter(at => Number(at) >= dayStart(now)).length;
+  const since = (b, c) => Math.max(0, cur[c] - num(obj(b)[c]));
+  const value = (q, b) => (q.today ? got : q.deals ? dealUses() : q.c ? since(b, q.c) : 1);
+  for (const [set, defs] of [[doc.d, DAILY], [doc.w, WEEKLY]]) {
+    set.have = {};
+    for (const id of set.q) {
+      const q = defs[id];
+      if (!q) continue;
+      const v = Math.min(q.need, value(q, set.b));
+      set.have[id] = set.done.includes(id) ? q.need : v;
+      if (v >= q.need && !set.done.includes(id)) { set.done.push(id); news.push({ text: q.text, xp: addXp(q.xp) }); }
+    }
+  }
+  const box = boxAt(now);
+  if (box) {
+    const x = doc[box.id] = { n: 0, o: 0, q: [], g: 0, r: 0, days: 0, claims: 0, b: cur, ...obj(doc[box.id]) };
+    if (x.dk !== today) { if (box.daily || !x.dk) x.days++; x.dk = today; if (box.daily) { x.g = 0; x.r = 0; x.n += box.free; if (box.free) news.push({ text: 'Today\'s party popper', gives: box.free, kind: box.kind }); } }
+    const fromGames = Math.min(box.games.max, Math.floor((box.daily ? got : since(x.b, 'tot')) / box.games.per));
+    if (fromGames > x.g) { news.push({ text: 'Orbs from games', gives: fromGames - x.g, kind: box.kind }); x.n += fromGames - x.g; x.g = fromGames; }
+    x.have = {};
+    for (const q of box.quests) {
+      const v = Math.min(q.need, q.own ? num(x[q.own]) : since(x.b, q.c));
+      x.have[q.id] = x.q.includes(q.id) ? q.need : v;
+      if (v < q.need || x.q.includes(q.id)) continue;
+      x.q.push(q.id); x.n += q.gives;
+      const orbs = q.orbs || 0;
+      out.orbs += orbs;
+      news.push({ text: q.text, gives: q.gives, kind: box.kind, ...(orbs ? { orbs } : {}), ...(box.questXp ? { xp: addXp(box.questXp) } : {}) });
+    }
+    if (box.allDone && x.q.length >= box.quests.length && !x.all) { x.all = true; out.items.push(box.allDone); news.push({ text: 'Every resolution kept', item: box.allDone }); }
+  }
+  doc.c = cur; doc.ca = now;
+  return out;
+}
+// what in the document is worth a write (the counters alone are, once they've changed)
+const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && d.w && [d.w.k, d.w.done], d && d.x, d && d.y, d && d.c, d && d.p]);
+
+// ---------- What the page sees ----------
+const gubbyText = units => (units / 1e16).toFixed(8).replace(/0+$/, '');
+const shown = r => (!r ? null : r.t === 'gubby' ? { t: 'gubby', n: gubbyText(r.units) } : r.t === 'item' ? { t: 'item', cat: (limitedItemById(r.id) || {}).cat, id: r.id } : r);
+function readyLevels(season, st, level, plus) {
+  const out = [];
+  for (let lv = 0; lv <= level; lv++) {
+    if (lv && !st.f.includes(lv)) out.push(['f', lv]);
+    if (plus && !st.p.includes(lv) && rewardOf(season, 'p', lv)) out.push(['p', lv]);
+  }
+  return out;
+}
+function viewOf(doc, ctx, news = []) {
+  const { now, u, day, plan } = ctx, season = seasonAt(now), plus = !!plan && plan.rank >= PLUS_RANK, mult = planMult(plan), ev = eventAt(now);
+  const today = dayKey(now), got = day && day.day === today ? num(day.got) : 0;
+  const quests = (set, defs) => set.q.filter(id => defs[id]).map(id => ({ id, text: defs[id].text, have: set.have ? set.have[id] || 0 : 0, need: defs[id].need, xp: defs[id].xp * (season ? season.boost : 1) * mult, done: set.done.includes(id) }));
+  const res = {
+    ok: true, now, event: ev && { id: ev.id, name: ev.name, endsAt: ev.endsAt }, news,
+    plan: { id: plan ? plan.id : null, name: plan ? plan.name : '', plus, mult }, season: null, prev: null, box: null, leftover: null, popper: null,
+    daily: { endsAt: dayStart(now) + DAY, quests: quests(doc.d, DAILY) }, weekly: { endsAt: weekStart(now) + 7 * DAY, quests: quests(doc.w, WEEKLY) },
+  };
+  if (season) {
+    const st = seasonState(doc, season.id), xp = totalXp(doc, season.id, day), at = levelOf(xp, season.levels), levels = [];
+    for (let lv = 0; lv <= season.levels; lv++) levels.push({ need: lv ? xpNeed(lv) : 0, f: shown(rewardOf(season, 'f', lv)), p: shown(rewardOf(season, 'p', lv)) });
+    res.season = { id: season.id, name: season.name, month: season.month, theme: season.theme, blurb: season.blurb, endsAt: season.until, boost: season.boost, boostWhy: season.boostWhy || '', levels, milestones: MILESTONES.filter(m => m <= season.levels) };
+    res.xp = { total: Math.floor(xp), ...at, games: gameXpBase(got) * season.boost * mult, gamesMax: GAME_XP_DAY * season.boost * mult, perOrbs: XP_PER_ORBS / (season.boost * mult) };
+    res.claimed = { f: st.f, p: st.p };
+    res.ready = readyLevels(season, st, at.level, plus).length;
+  }
+  const last = SEASONS.find(s => now >= s.until && now < s.until + CLAIM_AFTER);
+  if (last && doc.s[last.id] || last && gameXpOf(day, last.id)) {
+    const n = readyLevels(last, seasonState(doc, last.id), levelOf(totalXp(doc, last.id, day), last.levels).level, plus).length;
+    if (n) res.prev = { id: last.id, name: last.name, month: last.month, ready: n, until: last.until + CLAIM_AFTER };
+  }
+  const waiting = b => (now >= b.earnFrom && now < b.openUntil && doc[b.id] ? Math.max(0, num(doc[b.id].n) - num(doc[b.id].o)) : 0);
+  const box = boxAt(now) || BOXES.find(waiting) || null;
+  // (Christmas gifts you haven't opened yet, once something newer is on)
+  const left = BOXES.find(b => b !== box && waiting(b));
+  res.leftover = left ? { kind: left.kind, have: waiting(left), openUntil: left.openUntil } : null;
+  if (box) {
+    const x = doc[box.id] || {}, earning = now >= box.earnFrom && now < box.earnUntil, owned = id => ownsItem(u, id);
+    res.box = {
+      kind: box.kind, have: Math.max(0, num(x.n) - num(x.o)), earned: num(x.n), opened: num(x.o), earning, earnUntil: box.earnUntil, openUntil: box.openUntil,
+      items: box.items.map(id => ({ cat: (limitedItemById(id) || {}).cat, id, owned: owned(id) })), nextItem: box.items.every(owned) ? 0 : box.every - (num(x.o) % box.every),
+      games: { per: box.games.per, max: box.games.max, got: num(x.g), daily: box.daily }, round: { game: box.round.game, max: box.round.max, got: num(x.r), daily: box.daily, tiers: box.round.tiers, ms: ROUND_MS },
+      quests: box.quests.map(q => ({ id: q.id, text: q.text, need: q.need, have: x.have ? x.have[q.id] || 0 : 0, gives: q.gives, orbs: q.orbs || 0, done: (x.q || []).includes(q.id) })),
+      ...(box.allDone ? { allDone: { cat: (limitedItemById(box.allDone) || {}).cat, id: box.allDone, owned: owned(box.allDone) } } : {}),
+      ...(box.welcome ? { welcome: { taken: !!x.wel, orbs: box.welcome.orbs, gives: box.welcome.gives, item: now < box.welcome.itemUntil ? box.welcome.item : null } } : {}),
+    };
+  }
+  if (ev && ev.id === 'balldrop') res.popper = { ready: doc.p !== today, nextAt: dayStart(now) + DAY };
+  return res;
+}
+const FIELD = { decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates', profile_effects: 'ownedProfileEffects', profile_frames: 'ownedProfileFrames', badges: 'ownedBadges', themes: 'ownedThemes', banners: 'ownedBanners', fonts: 'ownedFonts' };
+const fieldOf = id => { const it = limitedItemById(id); return it ? FIELD[it.cat] : null; };
+const ownsItem = (u, id) => listOf(u, fieldOf(id)).includes(id);
+
+// ---------- Luck (only here, never in the page) ----------
+const roll = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+function rollBox(box, opened, left) {
+  if (left.length && ((opened + 1) % box.every === 0 || roll() < box.itemChance)) return { item: left[Math.floor(roll() * left.length)] };
+  let x = roll() * box.table.reduce((a, [w]) => a + w, 0);
+  for (const [w, r] of box.table) { x -= w; if (x < 0) return r; }
+  return box.table[0][1];
+}
+
+export async function seasonRoute(env, body, deps) {
+  const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, activeSubPlanOf, resolveEffectiveUser,
+    assertNotBricked, jailCheck, walletPath, hackUserPath, gubbyUserPath, gubbyCreditWrites } = deps;
+  const b = obj(body), action = String(b.action || 'status'), now = seasonNow(env);
+  const me = await caller(env, b.token), path = seasonPath(me.name);
+  slowDown('season:' + me.name, 60);
+
+  // One go at it: reads everything, brings the document up to now, lets `act` change it, and saves it all together.
+  // act(c) may set c.orbs, c.units and c.items (what to give) and returns what to add to the answer.
+  async function go(act, giving) {
+    for (let t = 0; t < 6; t++) {
+      const [prof, sDoc, dayDoc, guDoc, eggDoc, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, path, `orbDays/${me.name}`, gubbyUserPath(me.name), `eggs/${me.name}`, walletPath(me.name), hackUserPath(me.name)]);
+      const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
+      if (giving) {
+        assertNotBricked(u, wDoc && wDoc.data);
+        jailCheck(hkDoc, u, env, me.name, giving);
+      }
+      const ctx = { now, u, day: dayDoc && dayDoc.data, gu: guDoc && guDoc.data, eggs: eggDoc && eggDoc.data, eggTotal: deps.eggCount(), plan: activeSubPlanOf(u, Date.now()) };
+      const before = gist(normDoc(sDoc && sDoc.data)), a = advance(sDoc && sDoc.data, ctx), c = { ...ctx, doc: a.doc, addXp: a.addXp, orbs: a.orbs, units: 0, items: a.items };
+      const extra = act ? await act(c) : null;
+      const answer = () => ({ ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items) : u }, a.news), ...(extra || {}) });
+      if (gist(a.doc) === before && !c.orbs && !c.units && !c.items.length) return answer();
+      const writes = [setDocWrite(env, path, a.doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })];
+      const tf = [], byField = {}, fields = {};
+      if (c.orbs > 0 && !infinite(u)) tf.push({ fieldPath: 'orbs', increment: enc(c.orbs) });
+      for (const id of c.items) { const f = fieldOf(id); if (f && !ownsItem(u, id)) (byField[f] = byField[f] || []).push(id); }
+      for (const [f, ids] of Object.entries(byField)) tf.push({ fieldPath: f, appendMissingElements: { values: ids.map(x => enc(x)) } });
+      if (byField.ownedBadges && !Array.isArray(u.equippedBadges)) fields.equippedBadges = encAny(listOf(u, 'ownedBadges'));   // (as the Shop's buy does)
+      const name = docName(env, `users/${me.name}`);
+      if (Object.keys(fields).length) writes.unshift({ update: { name, fields }, updateMask: { fieldPaths: Object.keys(fields) }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } });
+      else if (tf.length) writes.unshift({ transform: { document: name, fieldTransforms: tf }, currentDocument: { exists: true } });
+      if (c.units > 0) writes.push(...await gubbyCreditWrites(env, me.name, u, BigInt(c.units), action === 'open' ? 'From a gift' : 'Seasonal Pass reward'));
+      if (await fsCommit(env, writes)) return answer();
+    }
+    return fail(409, 'Frixion is busy. Try again.');
+  }
+  const withItems = (u, ids) => { const n = { ...u }; for (const id of ids) { const f = fieldOf(id); if (f && !listOf(n, f).includes(id)) n[f] = [...listOf(n, f), id]; } return n; };
+
+  if (action === 'status') return go();
+
+  if (action === 'claim' || action === 'claim_all') {
+    const season = seasonById(String(b.season || ''));
+    if (!season || now < season.from) fail(404, 'That pass isn\'t out.');
+    if (now >= season.until + CLAIM_AFTER) fail(410, 'That pass is over.');
+    const row = b.row === 'p' ? 'p' : 'f', level = Number(b.level);
+    if (action === 'claim' && !rewardOf(season, row, level)) fail(404, 'There\'s no reward there.');
+    return go(c => {
+      const st = seasonState(c.doc, season.id), at = levelOf(totalXp(c.doc, season.id, c.day), season.levels).level, plus = !!c.plan && c.plan.rank >= PLUS_RANK;
+      let list;
+      if (action === 'claim') {
+        if (row === 'p' && !plus) fail(403, 'Seasonal Pass+ comes with Frixion Pro, Ultra and Max.');
+        if (level > at) fail(403, `You need level ${level} for that reward.`);
+        if (st[row].includes(level)) fail(409, 'You already claimed that reward.');
+        list = [[row, level]];
+      } else {
+        list = readyLevels(season, st, at, plus);
+        if (!list.length) fail(409, 'Nothing to claim right now.');
+      }
+      const got = { orbs: 0, units: 0, items: [] };
+      for (const [r, lv] of list) {
+        const w = rewardOf(season, r, lv);
+        st[r] = [...st[r], lv].sort((x, y) => x - y);
+        if (w.t === 'orbs') got.orbs += w.n; else if (w.t === 'gubby') got.units += w.units; else got.items.push(w.id);
+      }
+      const box = boxAt(now), x = box && c.doc[box.id];
+      if (x) x.claims = num(x.claims) + list.length;
+      c.orbs += got.orbs; c.units += got.units; c.items.push(...got.items);
+      return { got: { n: list.length, orbs: got.orbs, gubby: got.units ? gubbyText(got.units) : '', items: got.items.map(id => ({ cat: limitedItemById(id).cat, id })) } };
+    }, 'claim Seasonal Pass rewards');
+  }
+
+  if (action === 'open') {
+    const n = Math.max(1, Math.min(10, Math.floor(Number(b.n)) || 1));
+    return go(c => {
+      const has = x => now >= x.earnFrom && now < x.openUntil && c.doc[x.id] && c.doc[x.id].n > c.doc[x.id].o;
+      const box = b.kind ? BOXES.find(x => x.kind === b.kind && has(x)) : BOXES.find(has);
+      if (!box) fail(409, 'There\'s nothing left to open.');
+      const x = c.doc[box.id], got = [], left = box.items.filter(id => !ownsItem(c.u, id));
+      for (let i = 0; i < n && x.n > x.o; i++) {
+        const r = rollBox(box, x.o, left);
+        x.o++;
+        if (r.item) { left.splice(left.indexOf(r.item), 1); c.items.push(r.item); got.push({ item: { cat: limitedItemById(r.item).cat, id: r.item } }); }
+        else if (r.orbs) { c.orbs += r.orbs; got.push({ orbs: r.orbs }); }
+        else if (r.units) { c.units += r.units; got.push({ gubby: gubbyText(r.units) }); }
+        else got.push({ xp: Math.floor(c.addXp(r.xp)) });
+      }
+      return { opened: got };
+    }, 'open that');
+  }
+
+  if (action === 'round_start') {
+    const id = 'r' + Math.floor(roll() * 1e15).toString(36);
+    return go(c => {
+      const box = boxAt(now), x = box && c.doc[box.id];
+      if (!x) fail(410, 'That game isn\'t open right now.');
+      x.rs = { id, at: now };
+      return { round: id, ms: ROUND_MS };
+    });
+  }
+  if (action === 'round_end') {
+    const score = Math.max(0, Math.min(60, Math.floor(Number(b.score)) || 0));
+    return go(c => {
+      const box = boxAt(now), x = box && c.doc[box.id];
+      if (!x || !x.rs || x.rs.id !== String(b.round || '')) fail(409, 'That round doesn\'t count. Start a new one.');
+      const took = now - num(x.rs.at);
+      x.rs = null;
+      if (took < ROUND_MS - 2000 || took > ROUND_MS + 90000) return { gave: 0, score };
+      const tier = box.round.tiers.filter(([s]) => score >= s).pop(), gives = tier && x.r < box.round.max ? tier[1] : 0;
+      if (gives) { x.r++; x.n += gives; }
+      return { gave: gives, score };
+    });
+  }
+
+  if (action === 'pop') {
+    const ev = eventAt(now);
+    if (!ev || ev.id !== 'balldrop') fail(410, 'The event is over.');
+    return go(c => {
+      const today = dayKey(now);
+      if (c.doc.p === today) fail(409, 'You already popped today\'s. Come back tomorrow.');
+      c.doc.p = today;
+      const orbs = 200 + Math.floor(roll() * 9) * 50;
+      c.orbs += orbs;
+      return { popped: { orbs, xp: Math.floor(c.addXp(40)) } };
+    }, 'pop that');
+  }
+
+  if (action === 'welcome') {
+    const box = boxAt(now), w = box && box.welcome;
+    if (!w) fail(410, 'That\'s not open right now.');
+    return go(c => {
+      const x = c.doc[box.id];
+      if (x.wel) fail(409, 'You already opened it.');
+      x.wel = true; x.n += w.gives; c.orbs += w.orbs;
+      if (now < w.itemUntil) c.items.push(w.item);
+      return { welcomed: { orbs: w.orbs, gives: w.gives, item: now < w.itemUntil ? { cat: limitedItemById(w.item).cat, id: w.item } : null } };
+    }, 'open that');
+  }
+  return fail(400, 'Unknown season action.');
+}
+
+// The items the page may not know about yet: 404 until January 1, then the same for everyone, so browsers can keep it.
+export function seasonItems(env) {
+  const now = seasonNow(env), head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
+  if (now < NEW_YEAR_AT) return new Response('{"error":"Not yet."}', { status: 404, headers: { ...head, 'Cache-Control': 'no-store' } });
+  return new Response(JSON.stringify({ items: NEWYEAR_ITEMS }), { headers: { ...head, 'Cache-Control': 'public, max-age=86400' } });
+}

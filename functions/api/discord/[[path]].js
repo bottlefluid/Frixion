@@ -98,7 +98,7 @@ async function dc(env, method, path, body, bucket) {
   if (r.status === 204) return null;
   const j = await r.json().catch(() => null);
   if (r.status === 429) fail(429, 'Discord is busy. Trying again in a moment.', { retry: (j && j.retry_after) || 2 });
-  if (!r.ok) fail(r.status, (j && j.message) || 'Discord said no.', { code: j && j.code });
+  if (!r.ok) fail(r.status, (j && j.message) || 'Discord refused the request.', { code: j && j.code });
   return j;
 }
 // who the bot is (its id is also its application's id, for the invite link)
@@ -283,13 +283,13 @@ async function runsServer(env, guild, uid) {
 async function verify(env, { sid, cid, channel, code }) {
   if (!ID.test(sid || '') || !ID.test(cid || '') || !SNOWFLAKE.test(channel || '') || !/^[A-Z0-9]{6}$/.test(code || '')) fail(400, 'Something is missing. Paste the channel ID again.');
   const [server, here] = await Promise.all([fsGet(env, `servers/${sid}`, ['name']), fsGet(env, `servers/${sid}/channels/${cid}`, ['name'])]);
-  if (!server || !here) fail(404, 'That Frixion channel is gone.');
+  if (!server || !here) fail(404, 'That Frixion channel no longer exists.');
   const ch = await dc(env, 'GET', `/channels/${channel}`).catch(e => fail(e.status === 429 ? 429 : 404, e.status === 429 ? e.message : 'The bot can\'t see that Discord channel. Invite the bot to the server, check the channel ID, and make sure the bot can view the channel.', e.extra));
   if (ch.type !== 0 && ch.type !== 5) fail(400, 'That Discord channel isn\'t a text channel.');
   const [guild, recent] = await Promise.all([dc(env, 'GET', `/guilds/${ch.guild_id}`), dc(env, 'GET', `/channels/${channel}/messages?limit=30`)]);
   const tag = `frixion-link-${code}`.toLowerCase();
   const post = (recent || []).find(m => (m.content || '').toLowerCase().includes(tag) && Date.now() - Date.parse(m.timestamp) < 20 * 60000);
-  if (!post) fail(404, `The code isn't in #${ch.name} yet. Post frixion-link-${code} there, then press Verify. (If it is there, turn on Message Content Intent for the bot in the Discord Developer Portal.)`);
+  if (!post) fail(404, `The code isn't in #${ch.name} yet. Post frixion-link-${code} there, then press Verify. If it's already there, turn on Message Content Intent for the bot in the Discord Developer Portal.`);
   if (!(await runsServer(env, guild, post.author.id))) fail(403, 'The code has to be posted by the Discord server\'s owner, or by someone who can manage the server, its channels or its webhooks.');
   await hookFor(env, channel, true).catch(e => fail(e.status === 429 ? 429 : 403, e.status === 429 ? e.message : 'The bot needs the Manage Webhooks permission in that Discord channel.', e.extra));
   await dc(env, 'DELETE', `/channels/${channel}/messages/${post.id}`).catch(() => {});   // tidy the code away (needs Manage Messages)
@@ -330,7 +330,7 @@ async function send(env, { sid, cid, mid, uid }, origin) {
     hint ? fsGet(env, `users/${hint}`, PROFILE) : null, fsGet(env, `servers/${sid}`, ['nicknames']),
   ]);
   if (!link) fail(404, 'This channel isn\'t linked to Discord.');
-  if (!doc) fail(404, 'That message is gone.');
+  if (!doc) fail(404, 'That message no longer exists.');
   const m = doc.data;
   if (m.dc || m.ext || m.system || !m.uid || String(m.uid).startsWith('discord:')) return { ok: true, skipped: 'not new' };
   if (!m.createdAt || Math.abs(Date.now() - m.createdAt) > 5 * 60000) return { ok: true, skipped: 'old' };

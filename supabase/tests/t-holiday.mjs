@@ -1,4 +1,5 @@
-// Tests for the Holiday Items and Events tab (request #128, v4.86): holiday-data.js (the deals, made the same way on the
+// Tests for the Shop's event tab (request #128, v4.86; Christmas, the Ball Drop and New Years since 2026-12-21, whose own
+// parts are tested in t-season.mjs): holiday-data.js (the deals, made the same way on the
 // server and the page) and functions/_lib/frixion-holiday.js (the route, with a small in-memory database standing in
 // for Supabase). Plain node, no database needed:
 //   node supabase/tests/t-holiday.mjs
@@ -10,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = process.env.HOLIDAY_ROOT || new URL('../../', import.meta.url).href;
 const H = await import(new URL('holiday-data.js', ROOT).href);
 const { dealsFor, dealQuote, periodKey, periodStart, periodEnd, dealCooldownMs, dealCount, findDeal, holidayEventOn,
-  WINTER_ITEMS, DEAL_CATALOG, DEAL_RULES, HOLIDAY_UPGRADES, HOLIDAY_EVENT, DEAL_ID, pctOff, normHoliday } = H;
+  WINTER_ITEMS, DEAL_CATALOG, DEAL_RULES, HOLIDAY_UPGRADES, EVENTS, limitedShop, DEAL_ID, pctOff, normHoliday } = H;
 
 let passed = 0, failed = 0, skipped = 0;
 const section = s => console.log('\n' + s);
@@ -29,21 +30,24 @@ const avg = a => a.reduce((s, x) => s + x, 0) / Math.max(1, a.length);
 
 section('1. Periods and the event');
 ok('a day runs midnight to midnight UTC', periodKey('daily', Date.UTC(2026, 11, 21, 23, 59)) === 'd20261221' && periodKey('daily', Date.UTC(2026, 11, 22)) === 'd20261222');
-ok('a week starts on Monday (UTC)', periodKey('weekly', Date.UTC(2026, 11, 27, 23, 59)) === 'w20261221' && periodKey('weekly', Date.UTC(2026, 11, 28)) === 'w20261228');
-ok('...and ends 7 days later', periodEnd('weekly', T0) === Date.UTC(2026, 11, 28) && periodStart('weekly', Date.UTC(2026, 11, 24)) === Date.UTC(2026, 11, 21));
+ok('a week starts on Monday (UTC)', periodKey('weekly', Date.UTC(2026, 11, 26, 23, 59)) === 'w20261221' && periodKey('weekly', Date.UTC(2027, 0, 10, 23, 59)) === 'w20270104n' && periodKey('weekly', Date.UTC(2027, 0, 11)) === 'w20270111n');
+ok('...and ends 7 days later, or with the event if that comes first', periodEnd('weekly', Date.UTC(2027, 0, 5)) === Date.UTC(2027, 0, 11) && periodEnd('weekly', T0) === EVENTS[0].endsAt && periodStart('weekly', Date.UTC(2026, 11, 24)) === Date.UTC(2026, 11, 21));
 ok('the day\'s end', periodEnd('daily', T0) === Date.UTC(2026, 11, 22));
-ok('the event runs through January 31, 2027', holidayEventOn(Date.UTC(2027, 0, 31, 23, 59)) && !holidayEventOn(Date.UTC(2027, 1, 1)) && HOLIDAY_EVENT.endsAt === Date.UTC(2027, 1, 1));
+ok('Christmas, the Ball Drop and New Years run back to back until January 15, 2027 (Eastern midnights)', holidayEventOn(Date.UTC(2027, 0, 15, 4, 59)) && !holidayEventOn(Date.UTC(2027, 0, 15, 5))
+  && EVENTS.map(e => e.id).join() === 'christmas,balldrop,newyears' && EVENTS[0].endsAt === EVENTS[1].from && EVENTS[1].endsAt === EVENTS[2].from && EVENTS[2].endsAt === Date.UTC(2027, 0, 15, 5));
 
 section('2. Same deals for the same period, new ones the next');
 ok('daily deals are the same all day', same(dealsFor('daily', Date.UTC(2026, 11, 21, 0, 1)), dealsFor('daily', Date.UTC(2026, 11, 21, 23, 58))));
-ok('weekly deals are the same all week', same(dealsFor('weekly', Date.UTC(2026, 11, 21, 0, 1)), dealsFor('weekly', Date.UTC(2026, 11, 27, 23, 58))));
+ok('weekly deals are the same all week', same(dealsFor('weekly', Date.UTC(2026, 11, 21, 0, 1)), dealsFor('weekly', Date.UTC(2026, 11, 26, 23, 58))));
 ok('...with any upgrades too', UPS.every(up => same(dealsFor('daily', T0, up), dealsFor('daily', T0 + 5 * HOUR, up)) && same(dealsFor('weekly', T0, up), dealsFor('weekly', T0 + 3 * DAY, up))));
 {
-  let diffDays = 0, diffWeeks = 0;
-  for (let k = 0; k < 60; k++) if (sig(dealsFor('daily', T0 + k * DAY)) !== sig(dealsFor('daily', T0 + (k + 1) * DAY))) diffDays++;
-  for (let k = 0; k < 30; k++) if (sig(dealsFor('weekly', T0 + k * 7 * DAY)) !== sig(dealsFor('weekly', T0 + (k + 1) * 7 * DAY))) diffWeeks++;
-  ok('the next day brings different deals (60 days in a row)', diffDays === 60, `${diffDays}/60`);
-  ok('the next week brings different deals (30 weeks in a row)', diffWeeks === 30, `${diffWeeks}/30`);
+  let diffDays = 0;
+  for (let k = 0; k < 24; k++) if (sig(dealsFor('daily', T0 + k * DAY)) !== sig(dealsFor('daily', T0 + (k + 1) * DAY))) diffDays++;
+  const weeks = [T0, Date.UTC(2027, 0, 1, 12), Date.UTC(2027, 0, 4, 12), Date.UTC(2027, 0, 11, 12)].map(at => sig(dealsFor('weekly', at)));
+  ok('the next day brings different deals (every day until January 14)', diffDays === 24, `${diffDays}/24`);
+  ok('every week of Christmas and New Years brings different deals', weeks.every(Boolean) && new Set(weeks).size === 4);
+  ok('the Ball Drop only has daily deals, and nothing after January 15', !dealsFor('weekly', Date.UTC(2026, 11, 29)).length && dealsFor('daily', Date.UTC(2026, 11, 29)).length === 3
+    && !dealsFor('daily', Date.UTC(2027, 0, 16)).length && !dealsFor('weekly', Date.UTC(2027, 0, 16)).length);
 }
 {
   const ds = dealsFor('daily', T0, { more: true }), ws = dealsFor('weekly', T0, { more: true });
@@ -176,11 +180,11 @@ section('6. The winter Shop');
   const hex = c => /^#[0-9a-f]{6}$/i.test(c);
   const drawn = i => (i.cat === 'themes' ? i.bg.length === 3 && i.bg.every(hex) && hex(i.accent) && hex(i.accent2)
     : i.cat === 'nameplates' || i.cat === 'banners' ? i.colors.length >= 2 && i.colors.every(hex)
-    : i.cat === 'profile_frames' ? i.colors.length >= 2 && i.colors.every(hex) && hex(i.color)
+    : i.cat === 'profile_frames' ? i.colors.length >= 2 && i.colors.every(c => /^#[0-9a-f]{6}( \d+%?( \d+%)?)?$/i.test(c)) && hex(i.color)
     : i.cat === 'profile_effects' ? ['falling', 'rising', 'floating', 'twinkling'].includes(i.style) && hex(i.color)
     : i.cat === 'fonts' ? typeof i.gf === 'string' && i.gf.length > 0 : false);
   ok('each has what the page needs to draw it', WINTER_ITEMS.every(drawn), WINTER_ITEMS.filter(i => !drawn(i)).map(i => i.id).join());
-  ok('themes only use background animations the page has', WINTER_ITEMS.every(i => !i.anim || ['hue', 'holo', 'aurora'].includes(i.anim)));
+  ok('themes only use background animations the page has', H.LIMITED_ITEMS.every(i => !i.anim || ['hue', 'holo', 'aurora', 'snow', 'xmas', 'fireworks', 'blizzard'].includes(i.anim)));
   ok('plain text: no emoji', [...WINTER_ITEMS, ...Object.values(HOLIDAY_UPGRADES)].every(i => !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/u.test(JSON.stringify(i))));
   ok('deals pick winter items and regular ones, at catalog prices', DEAL_CATALOG.some(i => i.winter) && DEAL_CATALOG.some(i => !i.winter)
     && dealsFor('daily', T0, { more: true }).every(d => d.items.every(i => DEAL_CATALOG.some(c => c.cat === i.cat && c.id === i.id && c.price === i.price))));
@@ -296,14 +300,14 @@ if (!existsSync(fileURLToPath(deliveryFile))) {
     user('Bob');
     put('shopPrices/builtin', { v: '4.86', p: { themes: { arctic: 150, ice: 999, aurora: 300, midnight: 150, storm: 175, deepsea: 200, forest: 150, cherry: 200, gold: 300, emerald: 225, nebula: 1400, eclipse: 1500 } } });
     const st = await call('Bob', { action: 'status' });
-    ok('status: the event, 3 + 3 deals, upgrades, 12 winter items', st.ok && st.event.on && st.daily.length === 3 && st.weekly.length === 3
-      && Object.keys(st.upgrades).join() === 'more,better,quicker' && st.winter.length === WINTER_ITEMS.length && st.winter.every(w => w.price === w.full && !w.owned));
+    ok('status: the event, 3 + 3 deals, upgrades, everything the Christmas Shop sells', st.ok && st.event.on && st.daily.length === 3 && st.weekly.length === 3
+      && Object.keys(st.upgrades).join() === 'more,better,quicker' && st.winter.length === limitedShop(T0).length && st.winter.length >= WINTER_ITEMS.length && st.winter.every(w => w.price === w.full && !w.owned && !w.art));
     ok('...the same deals the page makes', same(st.daily.map(d => d.id + d.type + d.title), dealsFor('daily', T0).map(d => d.id + d.type + d.title)));
     ok('...each with its price, ready now', st.daily.concat(st.weekly).every(d => d.readyAt === 0 && (d.ok ? Number.isInteger(d.price) && d.price >= 0 : d.price === null)));
     ok('live prices: a staff price edit counts', livePrice({ cat: 'themes', id: 'ice', price: 150 }, store.has('shopPrices/builtin') ? { data: store.get('shopPrices/builtin').data } : null, T0) === 999);
     ok('...a category without saved prices uses the catalog\'s', livePrice({ cat: 'fonts', id: 'lobster', price: 10000 }, { data: store.get('shopPrices/builtin').data }, T0) === 10000);
     ok('...an item missing from a saved category isn\'t for sale', livePrice({ cat: 'themes', id: 'nope', price: 10 }, { data: store.get('shopPrices/builtin').data }, T0) === null);
-    ok('...winter items only during the event', livePrice({ cat: 'themes', id: 'wtr_th_evergreen', price: 1 }, null, T0) === 2000 && livePrice({ cat: 'themes', id: 'wtr_th_evergreen', price: 1 }, null, HOLIDAY_EVENT.endsAt) === null);
+    ok('...winter items only during the event', livePrice({ cat: 'themes', id: 'wtr_th_evergreen', price: 1 }, null, T0) === 2000 && livePrice({ cat: 'themes', id: 'wtr_th_evergreen', price: 1 }, null, EVENTS[0].endsAt) === null);
 
     // a % off deal, paid from the Orbs balance, delivered later
     const P = findType('pct');
@@ -451,7 +455,7 @@ if (!existsSync(fileURLToPath(deliveryFile))) {
     const P2 = dealsFor('daily', T0).find(d => dealQuote(d).ok);
     const n0 = commits, r17 = await call('Busy', { action: 'buy_deal', id: P2.id });
     ok('a busy database: it tries again', r17.bought.length > 0 && commits - n0 === 3);
-    NOW = HOLIDAY_EVENT.endsAt;
+    NOW = EVENTS[2].endsAt;
     const st4 = await call('Bob', { action: 'status' });
     ok('after the event: no deals, the winter Shop is closed', !st4.event.on && !st4.daily.length && !st4.weekly.length && st4.winter.every(w => w.price === null));
     const e18 = await err(call('Bob', { action: 'buy_winter', id: 'wtr_np_tinsel' }));

@@ -444,6 +444,12 @@ const BG_WAIT_TASKS = new Set();
 async function api(fns, req, res) {
   const body = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? undefined : await readBody(req);
   const url = `http://127.0.0.1:${PORT_API}${req.url}`, u = new URL(url);
+  // (local only) /__season?at=<ms or a date> makes the events and the Seasonal Pass act as if it were then; at=now goes back
+  if (u.pathname === '/__season') {
+    const v = u.searchParams.get('at') || 'now', at = v === 'now' ? 0 : Number(v) || Date.parse(v);
+    ENVS.admin.SEASON_SHIFT_MS = at ? String(at - Date.now()) : '';
+    res.writeHead(200, CORS); return res.end(ENVS.admin.SEASON_SHIFT_MS || '0');
+  }
   const m = /^\/api\/(admin|push|discord|webhooks)(?:\/(.*))?$/.exec(u.pathname);
   if (!m) { res.writeHead(404, CORS); return res.end(); }
   const rest = m[2] || '';
