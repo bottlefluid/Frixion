@@ -42,7 +42,8 @@
 //                                 pays is set here, not in the page. Eggs found by typing a secret (a code or a riddle's
 //                                 answer) also send what was typed, and only the right answer pays (only its SHA-256 is
 //                                 written anywhere). Found eggs are kept in eggs/<username> { found, at }, which only this
-//                                 writes (firestore.rules); the 50th puts cracker: true on the profile (the Cracker tag).
+//                                 writes (firestore.rules); the last one puts the Cracker tag on the profile (cracker: how many
+//                                 eggs there were, so adding eggs takes the tag off until the new ones are found too).
 //   POST /api/admin/casino        { token, game, action, ... }: the Casino (v4.63). Every result is picked here, and the
 //                                 bet and the win change Orbs in the same commit. See "the Casino" at the bottom.
 //
@@ -1341,7 +1342,13 @@ async function findEgg(env, { token, egg: id, answer, ownerGrant }) {
     if (directGrant && u.owner !== true) fail(403, 'Only the Owner can directly obtain eggs.');
     if (!directGrant && def[1] && await eggHash(answer) !== def[1]) fail(403, 'That isn\'t it.');
     const found = rec && Array.isArray(rec.data.found) ? rec.data.found.filter(x => typeof x === 'string' && own(EGGS, x)) : [];
-    if (found.includes(id)) return { ok: true, already: true, found, total: EGG_COUNT };
+    if (found.includes(id)) {
+      // (someone who has them all but not the tag: it was earned back when it was only `true`)
+      if (found.length >= EGG_COUNT && !(Number(u.cracker) >= EGG_COUNT)) {
+        await fsCommit(env, [{ update: { name: docName(env, `users/${me.name}`), fields: { cracker: enc(EGG_COUNT) } }, updateMask: { fieldPaths: ['cracker'] }, currentDocument: { exists: true } }]);
+      }
+      return { ok: true, already: true, found, total: EGG_COUNT };
+    }
     if (!directGrant && id === 'riddle2' && !found.includes('riddle1')) fail(403, 'Solve the first riddle first.');
     if (!directGrant && id === 'riddle3' && !found.includes('riddle2')) fail(403, 'Solve the second riddle first.');
     if (id === 'lastegg' && found.length < EGG_COUNT - 1) fail(403, 'Not yet.');
@@ -1351,7 +1358,7 @@ async function findEgg(env, { token, egg: id, answer, ownerGrant }) {
       { update: { name: docName(env, `eggs/${me.name}`), fields: { found: enc(now), at: enc(new Date()) } },
         currentDocument: rec ? { updateTime: rec.updateTime } : { exists: false } },
       all
-        ? { update: { name: docName(env, `users/${me.name}`), fields: { cracker: enc(true) } }, updateMask: { fieldPaths: ['cracker'] },
+        ? { update: { name: docName(env, `users/${me.name}`), fields: { cracker: enc(EGG_COUNT) } }, updateMask: { fieldPaths: ['cracker'] },
             updateTransforms: [{ fieldPath: 'orbs', increment: enc(orbs) }], currentDocument: { exists: true } }
         : { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(orbs) }] }, currentDocument: { exists: true } },
     ]);

@@ -4,6 +4,7 @@
 // innerWidth and so on are divided by the size, so they match the pixels that styles use. At 100% nothing is touched.
 // In CSS, write vh/vw as calc(100vh / var(--ui-zoom, 1)). In JS, window.uiZoom is the size now (1 = normal): real pixels
 // (screen.width, movementX) are the only numbers that need it.
+// Ctrl + and Ctrl - change it by 10%, like Discord, and a small bubble says the new size.
 (function () {
   'use strict';
   window.uiZoom = 1;
@@ -16,16 +17,19 @@
     || (realMatch('(hover: none) and (pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
   const off = phone || new URLSearchParams(location.search).get('overlay') === '1';
 
-  const picked = () => { try { const n = Number(localStorage.getItem(KEY)); return n >= 100 && n <= 200 ? n / 100 : 0; } catch (e) { return 0; } };
+  const MIN = 50, MAX = 200;       // (percent)
+  const picked = () => { try { const n = Number(localStorage.getItem(KEY)); return n >= MIN && n <= MAX ? n / 100 : 0; } catch (e) { return 0; } };
   const steps = n => Math.floor(n * 20 + 1e-6) / 20;
-  // Auto grows with the window. A picked size never leaves less than about 1000x600 to work with.
+  // Auto grows with the window. (outerWidth doesn't change with the browser's own zoom: someone who zoomed out keeps the
+  // smaller page they asked for)
+  const auto = () => { const w = realW(); return Math.max(1, Math.min(2.75, steps(Math.min(w, window.outerWidth || w) / 1760), steps(realH() / 990))); };
+  // The biggest size this window has room for: it always leaves about 940x540 (the app's smallest window) to work with.
+  const room = () => Math.max(1, Math.min(MAX / 100, Math.floor(Math.min(realW() / 940, realH() / 540) * 10 + 1e-6) / 10));
   function wanted() {
     if (off) return 1;
-    const w = realW(), h = realH(), p = picked();
-    if (w < 200 || h < 150) return window.uiZoom;       // (minimized)
-    if (p) return Math.max(1, Math.min(p, steps(Math.min(w / 1000, h / 600))));
-    // (outerWidth doesn't change with the browser's own zoom: someone who zoomed out keeps the smaller page they asked for)
-    return Math.max(1, Math.min(2.75, steps(Math.min(w, window.outerWidth || w) / 1760), steps(h / 990)));
+    if (realW() < 200 || realH() < 150) return window.uiZoom;       // (minimized)
+    const p = picked();
+    return p ? Math.min(p, room()) : auto();
   }
 
   // ---------- the same pixels for code and styles ----------
@@ -57,7 +61,8 @@
   function probe() {
     const d = document.createElement('div');
     d.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:1px;visibility:hidden';
-    root.appendChild(d); rectsReal = d.getBoundingClientRect().width > 100 * (1 + uiZoom) / 2; d.remove();
+    root.appendChild(d); const got = d.getBoundingClientRect().width; d.remove();
+    rectsReal = Math.abs(got - 100 * uiZoom) < Math.abs(got - 100);
   }
 
   // ---------- (max-width: ...) rules count page pixels too ----------
@@ -108,7 +113,7 @@
   // sharp. The game keeps drawing in w x h.
   window.sharpCanvas = function (cv, w, h) {
     cv.width = w; cv.height = h;
-    if (uiZoom === 1) return;
+    if (uiZoom <= 1) return;
     const cs = getComputedStyle(cv), cw = cs.width, ch = cs.height;
     cv.width = Math.round(w * uiZoom); cv.height = Math.round(h * uiZoom);
     if (cs.width !== cw) cv.style.width = cw;      // (a canvas with no size in the CSS would grow)
@@ -116,21 +121,72 @@
     cv.getContext('2d').scale(cv.width / w, cv.height / h);
   };
 
+  // ---------- Ctrl + and Ctrl - (10% at a time), Ctrl 0 (100%) ----------
+  const percent = () => Math.round(uiZoom * 100), MOD = /^Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
+  const save = v => { try { if (v) localStorage.setItem(KEY, String(v)); else localStorage.removeItem(KEY); } catch (e) {} applyNow(); };
+  // by: 1 bigger, -1 smaller, 0 back to 100%, 'auto' lets the window decide again
+  function change(by) {
+    const now = percent(), most = Math.round(room() * 100);
+    let note = '';
+    if (by === 'auto') save(0);
+    else if (by === 0) save(auto() === 1 ? 0 : 100);     // (100% is what Auto picks in a normal window, so it can stay on Auto)
+    else {
+      const to = Math.max(MIN, Math.min(most, now + by * 10));
+      if (to !== now) save(to);
+      if (by > 0 && to === most) note = most === MAX ? "That's the biggest it goes." : "That's the most this window has room for.";
+      if (by < 0 && to === MIN) note = "That's the smallest it goes.";
+    }
+    bubble(note);
+  }
+  window.addEventListener('keydown', e => {
+    if (off || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const by = e.key === '+' || e.key === '=' ? 1 : e.key === '-' || e.key === '_' ? -1 : e.key === '0' ? 0 : null;
+    if (by === null) return;
+    e.preventDefault();       // (not the browser's own zoom on top)
+    change(by);
+  }, true);
+
+  // The bubble that says the size. It keeps one size itself, so its buttons don't move away from the mouse.
+  let pop = null, popT = 0;
+  const popSoon = ms => { clearTimeout(popT); popT = setTimeout(() => { if (pop && pop.matches(':hover')) popSoon(900); else if (pop) pop.classList.remove('on'); }, ms); };
+  function bubble(note) {
+    if (!document.body) return;
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.id = 'ui-size-pop'; pop.setAttribute('role', 'status');
+      pop.innerHTML = '<div class="usp-row"><button type="button" data-by="-1" aria-label="Smaller">&minus;</button><b></b><button type="button" data-by="1" aria-label="Bigger">+</button><button type="button" class="usp-auto" data-by="auto">Auto</button></div><span class="usp-note"></span>';
+      pop.addEventListener('click', e => { const b = e.target.closest('[data-by]'); if (b) change(b.dataset.by === 'auto' ? 'auto' : Number(b.dataset.by)); });
+      pop.addEventListener('mousedown', e => e.preventDefault());     // (what you're typing in keeps the cursor)
+    }
+    const full = document.fullscreenElement, home = full && !/^(VIDEO|CANVAS|IFRAME)$/.test(full.nodeName) ? full : document.body;
+    if (pop.parentNode !== home) { home.appendChild(pop); pop.offsetWidth; }
+    pop.style.zoom = auto() / uiZoom;
+    pop.querySelector('b').textContent = percent() + '%';
+    pop.querySelector('.usp-auto').classList.toggle('hidden', !picked());
+    pop.querySelector('.usp-note').textContent = note;
+    pop.classList.add('on');
+    popSoon(note ? 2600 : 1800);
+  }
+
   // ---------- Settings > Accessibility > UI size ----------
   function showRow() {
     const sel = document.getElementById('a11y-ui-size'), desc = document.getElementById('a11y-ui-size-desc');
     if (!sel || !desc) return;
-    const p = picked(), now = Math.round(uiZoom * 100) + '%';
-    sel.value = p ? String(Math.round(p * 100)) : 'auto';
-    if (sel.selectedIndex < 0) sel.value = 'auto';
-    desc.textContent = 'How big everything is on this device. Auto makes it bigger in big windows. ' + (p > uiZoom ? `This window only has room for ${now}.` : `It's ${now} right now.`);
+    const p = Math.round(picked() * 100), now = percent() + '%';
+    if (p && ![...sel.options].some(o => o.value === String(p))) {      // (a size that isn't in the list, like 145%)
+      const o = new Option(p + '%', p), after = [...sel.options].find(x => Number(x.value) > p);
+      sel.insertBefore(o, after || null);
+    }
+    sel.value = p ? String(p) : 'auto';
+    desc.textContent = `How big everything is on this device. Auto makes it bigger in big windows. ${MOD} + and ${MOD} - change it by 10%, and ${MOD} 0 goes back to 100%. `
+      + (p > percent() ? `This window only has room for ${now}.` : `It's ${now} right now.`);
   }
   document.addEventListener('DOMContentLoaded', () => {
     mediaAll();
     const row = document.getElementById('a11y-ui-size-row'), sel = document.getElementById('a11y-ui-size');
     if (!row || !sel) return;
     row.classList.toggle('hidden', off);
-    sel.addEventListener('change', () => { try { if (sel.value === 'auto') localStorage.removeItem(KEY); else localStorage.setItem(KEY, sel.value); } catch (e) {} applyNow(); });
+    sel.addEventListener('change', () => save(sel.value === 'auto' ? 0 : sel.value));
     showRow();
   });
 })();

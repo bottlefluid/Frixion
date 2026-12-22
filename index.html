@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="ui-scale.js?v=1"></script>
+<script src="ui-scale.js?v=2"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
 <title>Frixion</title>
 <!-- On the home screen (iPhone: Share, Add to Home Screen; Android: Install app) Frixion opens full screen like an app -->
@@ -26,7 +26,7 @@
 <!-- The font loads in the background (the page paints with a system font first), so it never holds up the first screen. -->
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=171">
+<link rel="stylesheet" href="style.css?v=172">
 <link rel="stylesheet" href="casino.css?v=2">
 </head>
 <body>
@@ -1512,7 +1512,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             <div class="setting-row-title">UI size</div>
             <div class="setting-row-desc" id="a11y-ui-size-desc">How big everything is on this device. Auto makes it bigger in big windows.</div>
           </div>
-          <select id="a11y-ui-size" class="fld-input" aria-label="UI size"><option value="auto">Auto</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option><option value="175">175%</option><option value="200">200%</option></select>
+          <select id="a11y-ui-size" class="fld-input" aria-label="UI size"><option value="auto">Auto</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="120">120%</option><option value="130">130%</option><option value="140">140%</option><option value="150">150%</option><option value="160">160%</option><option value="170">170%</option><option value="180">180%</option><option value="190">190%</option><option value="200">200%</option></select>
         </div>
         <!-- NOTE FOR ANY AI MODEL / DEVELOPER: this switch must disable EVERY screen shake, tilt, rumble and
              violent-motion effect in the app, including ones added in the future. Check shakeAllowed() in
@@ -2847,7 +2847,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
-<script defer src="script.js?v=238"></script>
+<script defer src="script.js?v=239"></script>
 <script defer src="bank.js?v=12"></script>
 <script defer src="hacker.js?v=12"></script>
 <script defer src="jailshop.js?v=1"></script>

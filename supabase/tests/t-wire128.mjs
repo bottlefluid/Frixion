@@ -251,6 +251,18 @@ const serverEggs = new Map([...serverBlock.matchAll(/(\w+): \[?'(\w)'/g)].map(m 
 const onlyPage = [...pageEggs.keys()].filter(k => !serverEggs.has(k)), onlyServer = [...serverEggs.keys()].filter(k => !pageEggs.has(k));
 const tierDiff = [...pageEggs].filter(([k, t]) => serverEggs.has(k) && serverEggs.get(k) !== t).map(([k]) => k);
 check(`the page and the server list the same ${pageEggs.size} eggs, with the same tiers`, pageEggs.size > 100 && !onlyPage.length && !onlyServer.length && !tierDiff.length, { onlyPage, onlyServer, tierDiff });
+// The Cracker tag keeps how many eggs there were, so adding eggs takes it off until the new ones are found too
+const allEggs = [...serverEggs.keys()], N = allEggs.length, noSecret = allEggs.filter(k => k !== 'lastegg' && new RegExp('\\b' + k + ": '").test(serverBlock)), [newA, newB] = noSecret.slice(-2);
+await put('eggs/Bob', { found: allEggs.filter(k => k !== newA && k !== newB) }); await upd('users/Bob', { cracker: N - 2 });
+x = await call('egg', { token: T.Bob, egg: newA });
+check('two new eggs: finding one of them doesn\'t give the tag back yet', x.ok && x.cracker === false && (await doc('users/Bob')).cracker === N - 2, x);
+x = await call('egg', { token: T.Bob, egg: 'lastegg' });
+check('...and asking again for an old one doesn\'t either', x.ok && x.already === true && (await doc('users/Bob')).cracker === N - 2, x);
+x = await call('egg', { token: T.Bob, egg: newB });
+check('...finding the last new one does, with today\'s number', x.ok && x.cracker === true && x.found.length === N && (await doc('users/Bob')).cracker === N, x);
+await upd('users/Bob', { cracker: true }); const orbsWas = (await doc('users/Bob')).orbs;
+x = await call('egg', { token: T.Bob, egg: 'lastegg' });
+check('an old tag (only "true") becomes the number for someone who has them all, and pays nothing', x.ok && x.already === true && (await doc('users/Bob')).cracker === N && (await doc('users/Bob')).orbs === orbsWas, x);
 const groups = page.slice(page.indexOf('const EGG_GROUPS = ['), page.indexOf('];', page.indexOf('const EGG_GROUPS = [')));
 const grouped = new Set([...groups.matchAll(/'(\w+)'/g)].map(m => m[1]));
 check('...and the Owner\'s egg guide has a group for every one', [...pageEggs.keys()].every(k => grouped.has(k)), [...pageEggs.keys()].filter(k => !grouped.has(k)));

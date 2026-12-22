@@ -1282,6 +1282,25 @@ label.re-member-addable input[type="checkbox"] { margin-left: auto; }
 
 /* toast */
 #toast-stack { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 999; }
+/* Ctrl + and Ctrl - (ui-scale.js): the size now, at the top of the screen for a moment */
+#ui-size-pop {
+  position: fixed; top: 56px; left: 0; right: 0; margin: 0 auto; width: max-content; z-index: 200001;
+  padding: 6px; border-radius: 12px; background: var(--bg-floating); color: var(--text-normal);
+  border: 1px solid rgba(128,128,128,.28); box-shadow: 0 8px 28px rgba(0,0,0,.45);
+  opacity: 0; visibility: hidden; transform: translateY(-6px); transition: opacity .14s ease, transform .14s ease, visibility .14s;
+}
+#ui-size-pop.on { opacity: 1; visibility: visible; transform: none; }
+#ui-size-pop .usp-row { display: flex; align-items: center; justify-content: center; gap: 4px; }
+#ui-size-pop b { min-width: 64px; text-align: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#ui-size-pop button {
+  height: 32px; min-width: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: rgba(128,128,128,.16); color: inherit;
+  font: inherit; font-size: 18px; font-weight: 600; line-height: 1; cursor: pointer;
+}
+#ui-size-pop button:hover { background: rgba(128,128,128,.32); }
+#ui-size-pop .usp-auto { font-size: 13px; }
+#ui-size-pop .usp-note { display: block; padding: 6px 8px 2px; font-size: 12px; text-align: center; color: var(--text-muted); }
+#ui-size-pop .usp-note:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { #ui-size-pop { transition: none; transform: none; } }
 .toast {
   background: var(--bg-floating); border-left: 4px solid var(--accent); padding: 12px 16px;
   border-radius: 4px; font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.4); min-width: 220px;

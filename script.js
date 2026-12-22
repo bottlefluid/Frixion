@@ -3111,11 +3111,13 @@ const BATCHES = [
     'Buffs: the Buffs window lists every buff there is, you get told when a new one starts, and buying a gift counts for you even if they\'re offline when it arrives.',
     'Times: if your device is set to 24-hour time, Frixion shows 24-hour time too.',
     'Every on/off option is a switch now.',
+    'Ctrl + and Ctrl - make all of Frixion 10% bigger or smaller and show you the size (50% to 200%), and Ctrl 0 goes back to 100%. It\'s also in Settings > Accessibility.',
     'Music: Forward and Back 15 seconds skip properly, and music that was playing when you left picks up where it stopped (paused music stays paused).',
     'Quick Open: the list scrolls, you can change a shortcut\'s keys, and the Update Log and Batches can have shortcuts too.',
     'Grow a Garden trades: click items to pick them (Shift+click for more), and Add All and Remove All only move what you picked. Change It is now Counteroffer, No Thanks is a red Decline, the buttons fit in the card, and an offer that gets taken back disappears right away.',
     'Shop descriptions can be a lot longer now.',
     'Shop themes like Blood: pop-up windows are solid now, so what\'s behind them doesn\'t show through. Menus over Shop items, like Browse, don\'t have the hearts showing through them either.',
+    'The Cracker tag is for having every easter egg there is right now. When new ones get added, the tag comes off until you find those too (the ones you already found still count).',
     'Easter egg notes no longer block clicks on the buttons under them.',
     'Logging out and into another account no longer carries the first account\'s easter eggs over.',
   ] },
@@ -3936,8 +3938,11 @@ function platformRank(profile) {
   if (profile.op) return 1;
   return 0;
 }
-// The red Cracker tag (v4.62): found every easter egg (50 until v4.63, 55 since). cracker: true is set only by functions/api/admin/egg.
-function crackerTag(profile) { return profile && profile.cracker === true ? '<span class="cracker-tag" title="Found every easter egg">Cracker</span>' : ''; }
+// The red Cracker tag (v4.62): found every easter egg there is. functions/api/admin/egg, the only one that writes it, saves
+// how many there were, so adding eggs takes the tag off by itself until the new ones are found too (the user, 2026-12-21).
+// (true, from before that, counts as gone: crackerCheck() gets it back for anyone who really has them all)
+function hasCracker(profile) { return !!profile && Number(profile.cracker) >= EGGS.length; }
+function crackerTag(profile) { return hasCracker(profile) ? '<span class="cracker-tag" title="Found every easter egg">Cracker</span>' : ''; }
 function roleTag(profile) {
   const hidden = profile && (profile.sfMode || (profile.username === myUid && sfMode));   // sfmode hides the staff tag for everyone
   const r = platformRank(profile);
@@ -4038,7 +4043,7 @@ function badgesFor(p, self) {
   if (gf) out.push({ key: 'gift', color: gf[2], title: 'Gifting', tier: gf[1], text: `Gifted Premium ${gifts} time${gifts === 1 ? '' : 's'}` });
   const bet = Number(p.casino && p.casino.wagered) || 0, ct = tierOf(BADGE_CASINO_TIERS, bet);
   if (ct && (self || p.hideOrbs !== true)) out.push({ key: 'casino', color: ct[2], title: 'Casino', tier: ct[1], text: `${fmtOrbs(bet)} Orbs bet in the Casino` });
-  if (p.cracker === true) out.push({ key: 'cracker', color: '#ff4d4f', title: 'Easter Eggs', tier: 'CRACKER', text: 'Found every easter egg' });
+  if (hasCracker(p)) out.push({ key: 'cracker', color: '#ff4d4f', title: 'Easter Eggs', tier: 'CRACKER', text: 'Found every easter egg' });
   const eqBadges = equippedBadgesOf(p);
   SHOP_BADGES.forEach(b => { if (eqBadges.includes(b.id)) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Shop Badge', tier: b.name.toUpperCase(), text: b.desc }); });
   if (APRIL_FOOLS_BADGES_ON && typeof GSR_MAP !== 'undefined' && GSR_MAP.badges) {
@@ -30750,7 +30755,8 @@ function openSac() {
 // that starts in a credits scene), the time of day, the address bar, the browser console, and the games. Each one plays
 // a little surprise every time, and the first time it also pays Orbs through functions/api/admin/egg, which keeps the
 // list of what each account found (eggs/<username>) and pays each egg only once, outside the daily limit from games.
-// Finding all 50 puts the red Cracker tag next to your name (cracker: true, set only by that function).
+// Finding all of them puts the red Cracker tag next to your name (cracker: how many there were, set only by that function).
+// Adding eggs here and there takes the tag off everyone until they find the new ones (hasCracker, crackerCheck).
 // NOTES FOR AI MODELS:
 //  - EGGS must hold the same 50 ids, with the same difficulty, as EGGS in functions/api/admin/[[path]].js.
 //  - Secret answers are never written in plain text: only SHA-256("frixion-egg:" + ANSWER), here and in the function.
@@ -30947,6 +30953,7 @@ async function loadEggs() {
       if (myUid === uid) {
         const remote = ((s.exists && s.data().found) || []).filter(id => EGG_BY_ID[id]);
         eggFoundSet = new Set([...eggFoundSet, ...remote]);
+        crackerCheck();
       }
     } catch (e) {}
     if (myUid === uid) {
@@ -30956,6 +30963,15 @@ async function loadEggs() {
     }
   })().finally(() => { if (myUid !== uid) eggsLoadPromise = null; });
   return eggsLoadPromise;
+}
+// Someone who had the Cracker tag before the newest eggs: says why it's off (once for each batch of new eggs). If they
+// have every egg after all, Frixion's server puts it back on.
+function crackerCheck() {
+  if (!myProfile || !myProfile.cracker || hasCracker(myProfile)) return;
+  const left = EGGS.filter(e => !eggFoundSet.has(e.id)).length, KEY = 'frixion_cracker_told', told = `${myUid}:${EGGS.length}`;
+  if (!left) { orbsCall('egg', { egg: 'lastegg' }).catch(() => {}); return; }
+  try { if (localStorage.getItem(KEY) === told) return; localStorage.setItem(KEY, told); } catch (e) {}
+  eggToast('New easter eggs', `${left === 1 ? '1 new one was' : left + ' new ones were'} added. Find ${left === 1 ? 'it' : 'them'} to get your Cracker tag back.`);
 }
 // SHA-256 of a secret answer, the same way functions/api/admin/egg works it out.
 async function eggHash(answer) {
@@ -31339,7 +31355,7 @@ function renderEggSettings() {
   if (!el || !myProfile) return;
   const found = EGGS.filter(e => eggFoundSet.has(e.id));
   el.innerHTML = `<div class="egg-head"><span class="egg-title">Easter Eggs</span><span class="egg-count">${found.length} of ${EGGS.length} found</span></div>
-    <div class="egg-sub">${myProfile.cracker ? 'You found all of them. The red Cracker tag is yours.' : `They're hidden around Frixion. Each one gives Orbs the first time you find it, and harder ones give more. Find all ${EGGS.length} for a red Cracker tag next to your name.`}</div>
+    <div class="egg-sub">${hasCracker(myProfile) ? 'You found all of them. The red Cracker tag is yours until new eggs get added.' : myProfile.cracker ? `New eggs were added since you got the Cracker tag. Find the last ${EGGS.length - found.length} to get it back.` : `They're hidden around Frixion. Each one gives Orbs the first time you find it, and harder ones give more. Find all ${EGGS.length} for a red Cracker tag next to your name.`}</div>
     <div class="egg-grid">${EGGS.map(e => eggFoundSet.has(e.id)
       ? `<button type="button" class="egg-chip found t-${e.t}" data-egg="${e.id}">${esc(e.name)}</button>`
       : `<button type="button" class="egg-chip t-${e.t}" data-egg="${e.id}">???</button>`).join('')}</div>
@@ -31532,6 +31548,7 @@ function qoProblem(b, skipIdx) {
   if (b.ctrl && b.shift && ['KeyI', 'KeyJ', 'KeyC', 'KeyN', 'KeyT', 'KeyW', 'KeyQ', 'KeyR', 'KeyB', 'KeyM', 'Delete', 'Tab', 'Escape'].includes(b.code)) return 'Your browser already uses that one. Pick another key.';
   if (b.alt && !b.ctrl && ['KeyD', 'KeyF', 'KeyE', 'F4', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'Space'].includes(b.code)) return 'Your browser or computer already uses that one. Pick another key.';
   if (/^(Arrow\w+|Tab|Enter|Backspace|Escape)$/.test(b.code)) return 'Pick a letter, number or function key.';
+  if (b.ctrl && !b.alt && ['Minus', 'Equal', 'NumpadAdd', 'NumpadSubtract'].includes(b.code)) return 'That one changes how big Frixion is. Pick another key.';
   if (ovMatches({ code: b.code, shiftKey: b.shift, ctrlKey: b.ctrl, altKey: b.alt, metaKey: b.meta }, ovGetBind())) return 'That one opens the overlay. Pick another.';
   if (qoList().some((x, i) => i !== skipIdx && ovMatches({ code: b.code, shiftKey: b.shift, ctrlKey: b.ctrl, altKey: b.alt, metaKey: b.meta }, x.b))) return 'You already use that shortcut for something else.';
   return '';
