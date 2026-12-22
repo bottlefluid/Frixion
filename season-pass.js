@@ -6,7 +6,7 @@
 // Loaded deferred after script.js, before shop-plus.js and shop-holiday.js, which use window.FxSeason.
 (() => {
   'use strict';
-  const VIEW = './season-view.js?v=1', CSS = 'season.css?v=1';
+  const VIEW = './season-view.js?v=2', CSS = 'season.css?v=2';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const S = { uid: '', st: null, at: 0, skew: 0, busy: null, err: '', phase: null, due: 0, view: null };
   const subs = new Set(), ticks = new Set();
@@ -116,6 +116,8 @@
     }
     if (before && before.season && j.season && before.season.id === j.season.id && j.xp.level > before.xp.level) {
       say(`Seasonal Pass level ${j.xp.level}.${j.ready ? ` You have ${j.ready} ${j.ready === 1 ? 'reward' : 'rewards'} to claim.` : ''}`);
+    } else if (before && before.season && j.season && before.season.id === j.season.id && j.xp.endless > (before.xp.endless || 0)) {   // (past the last level)
+      say(`You earned ${fmtOrbs((j.xp.endless - (before.xp.endless || 0)) * j.season.endless.orbs)} more Orbs in the Seasonal Pass.`);
     }
   }
   const ready = () => (S.st ? (S.st.ready || 0) + (S.st.prev ? S.st.prev.ready : 0) : 0);

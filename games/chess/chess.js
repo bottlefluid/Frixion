@@ -12,7 +12,7 @@ import {
 } from './engine.js?v=2';
 
 // ---------- constants ----------
-const CSS_HREF = new URL('./chess.css?v=3', import.meta.url).href;
+const CSS_HREF = new URL('./chess.css?v=4', import.meta.url).href;
 const WORKER_URL = new URL('./worker.js?v=2', import.meta.url);
 const STOCKFISH_URL = new URL('./stockfish/stockfish-19-lite-single.js', import.meta.url).href;   // (the Owner's game BOT plays with it)
 const PIECE_CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'];
@@ -48,7 +48,7 @@ let root = null;           // this window's own element (.chs)
 let sess = 0;              // goes up on every open/close, so late answers from an old session are dropped
 let view = 'none';         // 'lobby' or 'game'
 let prefs = defaultPrefs();
-let botOn = false;         // the Owner's / Co-Owner's game BOT
+let botOn = false;         // the Owner's game BOT
 let game = null;           // the game on screen (startBotGame / openOnline)
 let ui = null;             // the game view's elements
 let lobby = null;          // the lobby's own state
@@ -258,12 +258,15 @@ export function setBot(on) {
     if (drag) cancelDrag();
     sel = -1;
     if (g) { g.editMode = false; g.tool = ''; }
-    if (view === 'lobby' || (g && g.mode === 'online' && isOver(g))) { startBotGame(prefs.elo, prefs.color); return; }   // (it plays Sapphire)
+    // In the lobby it starts a game against Sapphire. While you wait for a player (the queue, a rematch) it plays the
+    // game that comes; in an online game it takes over your side.
+    const waiting = !!queue || !!(g && g.mode === 'online' && (g.offer || g.rematchSent || g.rematchBusy));
+    if (!waiting && (view === 'lobby' || (g && g.mode === 'online' && isOver(g)))) { startBotGame(prefs.elo, prefs.color); return; }
     if (g && g.mode === 'bot') {
       if (g.over) scheduleBotRematch(g);
       else { if (!isLive()) setView(g.line.moves.length); nextBotTurn(); }
-    }
-  } else if (g && g.mode === 'bot') {
+    } else botTurn();
+  } else if (g) {
     cancel(g.botTimer);
     g.botTimer = 0;
     if (g.searchFor === 'bot') { stopSearch(); g.searchFor = null; }
@@ -322,10 +325,9 @@ function showLobby(opts = {}) {
     if (input) {
       input.value = opts.prefill;
       try { input.form.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { /* old browsers */ }
-      if (!isTouch() && !botOn) { try { input.focus({ preventScroll: true }); } catch { /* fine */ } }
+      if (!isTouch()) { try { input.focus({ preventScroll: true }); } catch { /* fine */ } }
     }
   }
-  if (botOn) after(250, () => { if (botOn && view === 'lobby') startBotGame(prefs.elo, prefs.color); });
 }
 
 function lobbyHTML(saved) {
@@ -1061,15 +1063,18 @@ function choosePromo(t) {
 }
 
 // Puts move m at the end of the game and on the board (it slides), plays its sound, and says how the game stands.
-function pushAndShow(m, byMe) {
+// stay: someone looking back through the game stays where they are (BOT plays on).
+function pushAndShow(m, byMe, stay) {
   const g = game, before = liveState(), legal = liveLegal();
   const hint = fwdHint(before, m), ep = isEp(before, m), cap = isCapture(m);
   const atEnd = g.viewPly === g.line.moves.length;
   linePush(g.line, m, legal);
-  g.viewPly = g.line.moves.length;
-  sel = -1;
-  hideResult();
-  drawPosition(atEnd ? hint : null, true);
+  if (atEnd || !stay) {
+    g.viewPly = g.line.moves.length;
+    sel = -1;
+    hideResult();
+    drawPosition(atEnd ? hint : null, true);
+  }
   const st = gameStatus(liveState(), g.line.keys);
   sound(st.check && !st.over ? 'check' : cap ? 'capture' : 'move');
   if (byMe && ep && !(g.mode === 'bot' && (g.tookBack || g.edited))) egg('holyhell');
@@ -1353,6 +1358,7 @@ function onlineStatus(g) {
   if (g.pending) return `Waiting for ${opp}`;
   if (editing()) return `Editing the board. ${turnOf(liveState()) === 'w' ? 'White' : 'Black'} to move.`;
   const myTurn = turnOf(liveState()) === g.myColor;
+  if (myTurn && botOn) return 'BOT is thinking...';
   if (Number(d.tc) > 0 && playedOf(d) < 2) {
     const left = FIRST_MOVE_MS - (serverNow() - (Number(d.turnSince) || serverNow()));
     return myTurn ? `You have ${fmtCountdown(left)} to make your first move` : `${opp} has ${fmtCountdown(left)} to make their first move`;
@@ -1442,9 +1448,7 @@ function drawActions() {
 
 // ---------- settings menu ----------
 function menuHTML() {
-  const opts = [];
-  if (game && game.mode === 'bot') opts.push(['evalBar', 'Evaluation bar']);
-  opts.push(['dots', 'Show legal moves'], ['sounds', 'Sounds']);
+  const opts = [['evalBar', 'Evaluation bar'], ['dots', 'Show legal moves'], ['sounds', 'Sounds']];
   return opts.map(([k, label]) => `<button type="button" class="chs-opt${prefs[k] ? ' on' : ''}" data-act="opt" data-k="${k}" role="menuitemcheckbox" aria-checked="${!!prefs[k]}"><span>${label}</span><span class="chs-switch" aria-hidden="true"></span></button>`).join('');
 }
 function toggleMenu() { if (ui && ui.menuOpen) closeMenu(); else openMenu(); }
@@ -1546,12 +1550,8 @@ function sentenceFor(g) {
 }
 
 // ---------- the evaluation bar ----------
-// vs Sapphire it's on unless turned off in the menu; online it only shows once the game is over (no help mid-game).
-function evalShown() {
-  const g = game;
-  if (!g || !g.line) return false;
-  return g.mode === 'bot' ? prefs.evalBar : isOver(g);
-}
+// On in every game, online too (both players have it), unless it's turned off in the menu.
+function evalShown() { return !!(game && game.line && prefs.evalBar); }
 const evalKey = (g, ply) => `${ply}:${g.line.states[ply].hash}`;
 function drawEval() {
   if (!ui || !game || !game.line) return;
@@ -1731,25 +1731,36 @@ function sapphireTurn() {
   });
   drawStatus(); drawActions(); drawHighlights();
 }
-// The game BOT plays the player's side with Stockfish (the real Owner only; script.js decides that).
+// The game BOT plays the player's side with Stockfish, against Sapphire and in online games (the real Owner only;
+// script.js decides that). Online, onlineTick() calls this ten times a second, so BOT also goes on after a lost
+// connection or a refused move, and it thinks for less time as the clock runs down.
+const BOT_MS = 700;
 function botTurn() {
   const g = game;
-  if (!botOn || !g || g.mode !== 'bot' || g.over || g.searchFor || turnOf(liveState()) !== g.myColor) return;
-  if (!isLive()) setView(g.line.moves.length);
-  const ply = g.line.moves.length;
+  if (!botOn || !g || !g.line || g.searchFor || turnOf(liveState()) !== g.myColor) return;
+  const online = g.mode === 'online';
+  const playing = () => (online ? !!g.doc && g.doc.status === 'active' && !g.pending : !g.over);
+  if (!playing() || (online && Date.now() < (g.botWait || 0))) return;
+  if (!online && !isLive()) setView(g.line.moves.length);
+  const ply = g.line.moves.length, left = online ? clockLeft(g, g.myColor) : null;
+  const ms = left == null ? BOT_MS : Math.max(150, Math.min(BOT_MS, Math.round(left / 60)));
+  const job = g.botJob = {};   // (so a search that was ended can't clear the next one's place)
   g.searchFor = 'bot';
-  const still = () => botOn && game === g && g.searchFor === 'bot' && !g.over && g.line.moves.length === ply;
-  const sapphire = () => askMove({ fen: g.line.startFen, moves: g.line.ucis.slice(), mode: 'move', elo: 2500, timeMs: 700 });
-  stockfishMove(g.line, 700).then(uci => ({ move: uci }), err => (err === CANCELLED || !still() ? Promise.reject(CANCELLED) : sapphire())).then(ans => {
-    if (!still()) return;
-    after(150, () => {
-      if (!still()) return;
+  const mineStill = () => game === g && g.searchFor === 'bot' && g.botJob === job;
+  const still = () => botOn && mineStill() && playing() && g.line.moves.length === ply;
+  const drop = () => { if (mineStill()) g.searchFor = null; };
+  const sapphire = () => askMove({ fen: g.line.startFen, moves: g.line.ucis.slice(), mode: 'move', elo: 2500, timeMs: ms });
+  stockfishMove(g.line, ms).then(uci => ({ move: uci }), err => (err === CANCELLED || !still() ? Promise.reject(CANCELLED) : sapphire())).then(ans => {
+    if (!still()) { drop(); return; }
+    after(online ? 0 : 150, () => {
+      if (!still()) { drop(); return; }
       g.searchFor = null;
       const s = liveState(), legal = liveLegal();
       const m = (ans && ans.move && findMove(s, ans.move, legal)) || legal[0];
-      if (m != null) botMove(m, true);
+      if (m == null) return;
+      if (online) onlineMove(m, true); else botMove(m, true);
     });
-  }).catch(() => { if (game === g && g.searchFor === 'bot') g.searchFor = null; });
+  }).catch(drop);
   drawStatus();
 }
 function scheduleBotRematch(g) {
@@ -2018,6 +2029,7 @@ function applyDoc(d, src, force) {
     if (g.seenActive) onlineEnded();   // (a game opened after it ended shows no card, just the result line)
   }
   drawAll();
+  if (botOn) botTurn();   // (right away: a tab in the background gets onlineTick() late)
 }
 function syncLine(moves) {
   const g = game, local = g.line.ucis;
@@ -2058,19 +2070,21 @@ function rebuildLine(moves) {
   if (promo) closePromo(true);
   drawPosition(null, true);
 }
-function onlineMove(m) {
+function onlineMove(m, byBot) {
   const g = game, d = g && g.doc;
   if (!d || d.status !== 'active' || g.pending) return;
   const ply = g.line.moves.length, uci = uciOf(m);
   g.pending = { uci, ply, left: clockLeft(g, toMoveOf(d)) };   // (shown at once; the server has the last word)
-  pushAndShow(m, true);
+  pushAndShow(m, true, byBot);
   drawStatus(); drawActions(); drawHighlights();
   call('move', { id: g.id, uci, ply }).then(ans => {
+    g.botFails = 0;
     if (game === g && ans.data) applyDoc(ans.data, 'answer');
   }).catch(err => {
     if (game !== g) return;
     if (g.pending && g.pending.ply === ply) g.pending = null;
-    toast(err.message || 'Couldn\'t make that move.', 'error');
+    if (byBot) { g.botFails = (g.botFails || 0) + 1; g.botWait = Date.now() + Math.min(5000, 2000 * g.botFails); }   // (BOT waits before it tries again)
+    if (!byBot || g.botFails === 1) toast(err.message || 'Couldn\'t make that move.', 'error');
     if (g.doc) applyDoc(g.doc, 'local', true);   // back to the server's position
     api.getGame(g.id).then(x => { if (game === g && x) applyDoc(x, 'get'); }).catch(() => {});
   });
@@ -2086,6 +2100,7 @@ function onlineCall(action, body) {
 }
 function onlineEnded() {
   const g = game, d = g.doc;
+  if (g.searchFor) { stopSearch(); g.searchFor = null; }
   closePop();
   if (promo) closePromo(true);
   if (drag) cancelDrag();
@@ -2144,6 +2159,7 @@ function onlineTick() {
   drawClocks();
   drawStatus();
   drawBets();
+  if (botOn) botTurn();
   const d = g.doc;
   if ((d.status !== 'active' && d.status !== 'bets') || g.pending || Date.now() - g.lastFlag < 2000) return;
   const now = serverNow(), n = playedOf(d), since = Number(d.turnSince) || now;

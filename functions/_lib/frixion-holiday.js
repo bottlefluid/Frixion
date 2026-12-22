@@ -35,7 +35,7 @@ const own = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnPro
 const OWNED_FIELD = {
   decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates', profile_effects: 'ownedProfileEffects',
   profile_frames: 'ownedProfileFrames', badges: 'ownedBadges', themes: 'ownedThemes', banners: 'ownedBanners', music: 'ownedMusic',
-  pings: 'ownedPings', fonts: 'ownedFonts',
+  pings: 'ownedPings', fonts: 'ownedFonts', titles: 'ownedBadges',
 };
 const ownedFieldOf = (deps, cat) => (deps && deps.SHOP && own(deps.SHOP, cat) && Array.isArray(deps.SHOP[cat]) ? deps.SHOP[cat][0] : OWNED_FIELD[cat]) || null;
 const SHOP_FIELDS = Object.fromEntries(Object.entries(OWNED_FIELD).map(([c, f]) => [c, [f]]));

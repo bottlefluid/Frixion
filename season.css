@@ -109,6 +109,7 @@
 .sp-stage-row.is-plus { color: var(--sp-plus); }
 .sp-stage-art { display: flex; align-items: center; justify-content: center; min-height: 124px; border-radius: 10px; overflow: hidden; background: rgba(255,255,255,.05); }
 .sp-stage-art > div, .sv-card-art > div { width: 100%; }
+.sp-stage-art .stp-name, .sv-card-art .stp-name { color: #fff; }   /* (these two are dark in every theme) */
 .sp-stage-art .sic-theme-preview, .sp-stage-art .sic-effect-preview, .sp-stage-art .pfx-preview { height: 128px; }
 .sp-stage-art .pfx-preview canvas { width: 100%; height: 100%; }
 .sp-stage-name { font-size: 16px; font-weight: 800; line-height: 1.2; color: #fff; }
@@ -138,7 +139,7 @@
 .sp-step { position: relative; height: 46px; display: flex; align-items: center; justify-content: center; }
 .sp-step::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 8px; margin-top: -4px; background: linear-gradient(90deg, var(--sp-fill) var(--l), transparent var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, var(--sp-fill) var(--r), transparent var(--r)) right / 50% 100% no-repeat, rgba(255,255,255,.12); }
 .sp-col:first-child .sp-step::before { left: 50%; background: linear-gradient(90deg, var(--sp-fill) var(--r), rgba(255,255,255,.12) var(--r)); }
-.sp-col:last-child .sp-step::before { right: 50%; background: linear-gradient(90deg, var(--sp-fill) var(--l), rgba(255,255,255,.12) var(--l)); }
+.sp-col.is-last .sp-step::before { right: 50%; background: linear-gradient(90deg, var(--sp-fill) var(--l), rgba(255,255,255,.12) var(--l)); }
 .sp-step b { position: relative; min-width: 30px; height: 30px; padding: 0 7px; display: flex; align-items: center; justify-content: center; border-radius: 99px; font-size: 13px; font-weight: 800; color: rgba(255,255,255,.75); background: #2b2032; border: 2px solid rgba(255,255,255,.2); }
 .sp-ice .sp-step b { border-radius: 0; padding: 0; width: 34px; border: 0; background: #1c3f5c; clip-path: polygon(50% 0, 100% 26%, 100% 74%, 50% 100%, 0 74%, 0 26%); height: 34px; }
 .sp-col.is-reached .sp-step b { color: #3a2204; background: #f6cf6b; border-color: #fff0c2; }
@@ -164,9 +165,10 @@
 .sp-ice .sp-cell-in { border-radius: 0; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
 .sp-cell-art { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 60px; height: 52px; }
 .sp-cell-art .bnd-art, .ev-tile .bnd-art { display: flex; align-items: center; justify-content: center; width: 60px; height: 52px; background: none; border: 0; padding: 0; }
-.sp-cell-txt { max-width: 100%; font-size: 12.5px; font-weight: 800; line-height: 1.15; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sp-cell-txt { flex: none; max-width: 100%; font-size: 12.5px; font-weight: 800; line-height: 1.15; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .sp-cell-kind { font-size: 11px; font-weight: 600; opacity: .7; margin-top: -2px; }
 .sp-cell.is-item .sp-cell-in { box-shadow: inset 0 0 0 2px var(--sp-fill); }
+.sp-cell.is-item:not(.is-ms):not(.is-tall) .sp-cell-in { gap: 3px; padding: 6px 5px; }   /* (room for a name on two lines) */
 .sp-ice .sp-cell.is-item .sp-cell-in { background: linear-gradient(135deg, var(--sp-fill) 0 12px, transparent 12px), #17496e; }
 .sp-ice .sp-slot.is-plus .sp-cell.is-item .sp-cell-in { background: linear-gradient(135deg, #a5b8ff 0 12px, transparent 12px), #263f8c; }
 .sp-cell.is-locked .sp-cell-art, .sp-cell.is-plus .sp-cell-art { opacity: .82; }
@@ -207,6 +209,25 @@
 .sp-ice .sp-cell.is-ms .sp-bow { top: -24px; }
 .sp-cell.is-ms.is-sel::after { inset: -6px; }
 .sp-cell.is-ms.is-claimed .sp-cell-in { opacity: .62; }
+
+/* after the last level: the pass's title, then the Orbs that never run out, set apart and a bit higher */
+.sp-col.is-end, .sp-col.is-inf { position: relative; width: 164px; align-items: center; justify-content: center; }
+.sp-col.is-end { margin-left: 14px; }
+.sp-col.is-inf { width: 158px; margin-left: 34px; }
+.sp-cell.is-tall { width: 164px; height: 236px; }
+.sp-cell.is-tall .sp-cell-in { gap: 12px; padding: 12px 10px; }
+.sp-tall-h { font-size: 13px; font-weight: 700; opacity: .85; }
+.sp-end-t { display: flex; align-items: center; justify-content: center; min-height: 40px; }
+.sp-end-t .title-chip { margin: 0; font-size: 16px; padding: 6px 13px; border-radius: 7px; }
+.sp-cell.is-inf { width: 158px; height: 270px; margin-top: 10px; }
+.sp-cell.is-inf .sp-cell-in { gap: 5px; padding: 30px 12px 14px; background: var(--sp-inf, #5a1630); box-shadow: inset 0 0 0 3px var(--sp-fill); }
+.sp-cell.is-inf .sp-cell-txt { font-size: 19px; }
+.sp-inf-h { position: absolute; left: 50%; top: 9px; z-index: 3; transform: translateX(-50%); padding: 4px 16px; border-radius: 6px; font-size: 14px; font-weight: 800; color: #2a1a02; background: var(--sp-fill); pointer-events: none; }
+.sp-inf-n { margin-top: 6px; font-size: 20px; font-weight: 800; color: var(--sp-fill); font-variant-numeric: tabular-nums; }
+.sp-cell.is-inf .sp-bar { width: 100%; height: 8px; }
+.sp-ice .sp-cell.is-inf .sp-cell-in { --sp-inf: #14507a; }
+.sp-ice .sp-inf-h { border-radius: 0; color: #04243a; }
+.sp-cell.is-tall .sp-mark { top: 10px; right: 10px; }
 
 /* ============ the events, in the Shop's tab ============ */
 .ev-hero { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: flex-end; min-height: 330px; border-radius: 12px; color: #fff; }
@@ -340,6 +361,7 @@ body.is-mobile .sp-view::-webkit-scrollbar { display: none; }
   .sp-arrow { display: none; }
   .sp-col { width: 104px; } .sp-col.is-ms { width: 150px; }
   .sp-cell { width: 94px; } .sp-cell.is-ms { width: 138px; }
+  .sp-col.is-end, .sp-cell.is-tall { width: 146px; } .sp-col.is-inf, .sp-cell.is-inf { width: 140px; } .sp-col.is-inf { margin-left: 24px; }
   .sp-plus, .sp-prev { flex-direction: column; align-items: stretch; }
   .ev-hero { min-height: 300px; }
   .ev-hero::after { background: linear-gradient(180deg, rgba(4,9,24,.35), rgba(4,9,24,.82) 60%); }

@@ -3,17 +3,21 @@
 //   POST /api/admin/season { token, action, ... }
 //     status                         the pass, your XP and level, quests, gifts or poppers (also starts today's quests,
 //                                    and pays finished ones by itself)
-//     claim { season, row, level }   one reward: row 'f' (the free row) or 'p' (Seasonal Pass+, needs Frixion Pro or up)
+//     claim { season, row, level }   one reward: row 'f' (the free row) or 'p' (Seasonal Pass+, needs Frixion Pro or up),
+//                                    or row 'e': every endless reward waiting past the last level
 //     claim_all { season }           everything you've reached and can have
 //     open { kind, n }               opens 1 to 10 of your gifts (kind 'gift', Christmas) or party poppers ('popper')
 //     round_start                    starts a round of the catching game; { round }
 //     round_end { round, score }     finishes it; good rounds give a gift or popper, a few times
 //     pop                            the Ball Drop's one little popper a day
 //     welcome                        New Years: the welcome gift, once
+//     owner_look { to }              Owner only: how far someone is in the pass that's on
+//     owner_give { to, xp }          Owner only: gives them exactly that much XP
 //   GET /api/admin/season-items      the New Years and January items, only once it's January 1 (404 before that)
 // One document per player holds it all: referralCodes/season_<username>, which only the server can read or write (that
 // table has no access for players at all, so this needed no new SQL):
-//   { s: { <season>: { xp, f: [levels], p: [levels] } },        XP from quests and gifts, and what's been claimed
+//   { s: { <season>: { xp, f: [levels], p: [levels], e } },     XP from quests and gifts, and what's been claimed (e: how
+//                                                               many endless rewards)
 //     d / w: { k, b, q: [ids], done: [ids] },                   today's and this week's quests: b is where you started
 //     c, ca,                                                    your counters at the last call, and when that was
 //     x / y: { b, n, o, q, g, r, ... },                         Christmas Day / New Years: n earned, o opened
@@ -30,6 +34,10 @@ export const seasonNow = env => Date.now() + (Number(env && env.SEASON_SHIFT_MS)
 export const seasonPath = name => `referralCodes/season_${name}`;
 
 // ---------- The passes ----------
+// Every pass has to be finishable in its own month with any Frixion subscription, also the ones without an XP boost (the
+// user, 2026-12-21: "Make sure every battlepass has that"). grow: [XP, levels] sets how fast the levels get longer, and
+// t-season.mjs fails when a pass asks for more than games and the quests that are always there can give.
+// end: the title everyone gets for finishing the pass (claimed as one level past the last, on the free row).
 const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as in frixion-newyears.js
 const DECEMBER = {
   id: '2026-12', name: 'A Frixion Christmas', month: 'December', theme: 'christmas', from: Date.UTC(2026, 11, 1, 5), until: NEW_YEAR_AT,
@@ -42,6 +50,7 @@ const DECEMBER = {
     0: 'lim_d_dc_goldantlers', 10: 'lim_d_pe_ornaments', 15: 'lim_d_bd_goldbell', 25: 'lim_d_pf_northstar', 30: 'lim_d_th_silverbells',
     36: 'lim_d_bn_route', 43: 'lim_d_mk_nutcracker', 50: 'lim_d_pe_tree',
   },
+  end: 'lim_d_ti_nutcracker', grow: [15, 5],
   gubbyFree: { 8: S, 21: S, 29: S, 38: M, 46: M },
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
@@ -53,17 +62,26 @@ export const MILESTONES = [10, 25, 50, 75, 100];
 const PLUS_RANK = 3;             // Frixion Pro
 const XP_MULT = { ultra: 1.5, max: 2 };
 
-// XP for one level: 50 each for the first five, 100 for the next five, then 25 more every five levels
-export const xpNeed = lv => (lv <= 5 ? 50 : lv <= 10 ? 100 : 100 + 25 * Math.ceil((lv - 10) / 5));
-export function levelOf(xp, max) {
+// Past the last level it never ends (the user, 2026-12-21, about Nitro Type's season: "you can just infinetly get orbs"):
+// every ENDLESS.xp more is ENDLESS.orbs again, the same for everyone.
+export const ENDLESS = { xp: 250, orbs: 2500 };
+
+// XP for one level: 50 each for the first five, 100 for the next five, then a little more every few levels (grow)
+export const xpNeed = (lv, season) => (lv <= 5 ? 50 : lv <= 10 ? 100 : 100 + season.grow[0] * Math.ceil((lv - 10) / season.grow[1]));
+export function levelOf(xp, season) {
+  const max = season.levels, need = lv => xpNeed(lv, season);
   let level = 0, into = Math.floor(Math.max(0, Number(xp) || 0) + 1e-6);
-  while (level < max && into >= xpNeed(level + 1)) { into -= xpNeed(level + 1); level++; }
-  return { level, into: level < max ? into : 0, need: level < max ? xpNeed(level + 1) : 0 };
+  while (level < max && into >= need(level + 1)) { into -= need(level + 1); level++; }
+  if (level < max) return { level, into, need: need(level + 1), endless: 0 };
+  return { level, into: into % ENDLESS.xp, need: ENDLESS.xp, endless: Math.floor(into / ENDLESS.xp) };
 }
+// How far up the free row someone can claim: the title at the end is one past the last level
+const reachOf = (season, level) => (season.end && level >= season.levels ? season.levels + 1 : level);
 const to50 = n => Math.round(n / 50) * 50;
 // What a level gives on a row: { t: 'item', id } | { t: 'gubby', units } | { t: 'orbs', n }, or null (level 0, free row)
 export function rewardOf(season, row, level) {
   const items = row === 'p' ? season.plus : season.free, gubby = row === 'p' ? season.gubbyPlus : season.gubbyFree;
+  if (row !== 'p' && season.end && level === season.levels + 1) return { t: 'item', id: season.end };
   if (!Number.isInteger(level) || level < 0 || level > season.levels) return null;
   if (items[level]) return { t: 'item', id: items[level] };
   if (level === 0) return null;
@@ -163,10 +181,10 @@ const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const ints = v => (Array.isArray(v) ? v.filter(n => Number.isInteger(n) && n >= 0) : []);
 function normDoc(raw) {
   const r = obj(raw), s = {};
-  for (const [k, v] of Object.entries(obj(r.s))) s[k] = { xp: num(obj(v).xp), f: ints(obj(v).f), p: ints(obj(v).p) };
+  for (const [k, v] of Object.entries(obj(r.s))) s[k] = { xp: num(obj(v).xp), f: ints(obj(v).f), p: ints(obj(v).p), e: Math.floor(num(obj(v).e)) };
   return { ...r, s, d: obj(r.d), w: obj(r.w) };
 }
-const seasonState = (doc, id) => doc.s[id] || (doc.s[id] = { xp: 0, f: [], p: [] });
+const seasonState = (doc, id) => doc.s[id] || (doc.s[id] = { xp: 0, f: [], p: [], e: 0 });
 const totalXp = (doc, id, day) => num(doc.s[id] && doc.s[id].xp) + gameXpOf(day, id);
 
 // Brings a player's document up to now: today's and this week's quests, finished ones paid, gifts and poppers earned.
@@ -224,12 +242,13 @@ const gubbyText = units => (units / 1e16).toFixed(8).replace(/0+$/, '');
 const shown = r => (!r ? null : r.t === 'gubby' ? { t: 'gubby', n: gubbyText(r.units) } : r.t === 'item' ? { t: 'item', cat: (limitedItemById(r.id) || {}).cat, id: r.id } : r);
 function readyLevels(season, st, level, plus) {
   const out = [];
-  for (let lv = 0; lv <= level; lv++) {
+  for (let lv = 0; lv <= reachOf(season, level); lv++) {
     if (lv && !st.f.includes(lv)) out.push(['f', lv]);
     if (plus && !st.p.includes(lv) && rewardOf(season, 'p', lv)) out.push(['p', lv]);
   }
   return out;
 }
+const endlessReady = (st, at) => Math.max(0, at.endless - st.e);
 function viewOf(doc, ctx, news = []) {
   const { now, u, day, plan } = ctx, season = seasonAt(now), plus = !!plan && plan.rank >= PLUS_RANK, mult = planMult(plan), ev = eventAt(now);
   const today = dayKey(now), got = day && day.day === today ? num(day.got) : 0;
@@ -240,16 +259,16 @@ function viewOf(doc, ctx, news = []) {
     daily: { endsAt: dayStart(now) + DAY, quests: quests(doc.d, DAILY) }, weekly: { endsAt: weekStart(now) + 7 * DAY, quests: quests(doc.w, WEEKLY) },
   };
   if (season) {
-    const st = seasonState(doc, season.id), xp = totalXp(doc, season.id, day), at = levelOf(xp, season.levels), levels = [];
-    for (let lv = 0; lv <= season.levels; lv++) levels.push({ need: lv ? xpNeed(lv) : 0, f: shown(rewardOf(season, 'f', lv)), p: shown(rewardOf(season, 'p', lv)) });
-    res.season = { id: season.id, name: season.name, month: season.month, theme: season.theme, blurb: season.blurb, endsAt: season.until, boost: season.boost, boostWhy: season.boostWhy || '', levels, milestones: MILESTONES.filter(m => m <= season.levels) };
+    const st = seasonState(doc, season.id), xp = totalXp(doc, season.id, day), at = levelOf(xp, season), levels = [];
+    for (let lv = 0; lv <= season.levels; lv++) levels.push({ need: lv ? xpNeed(lv, season) : 0, f: shown(rewardOf(season, 'f', lv)), p: shown(rewardOf(season, 'p', lv)) });
+    res.season = { id: season.id, name: season.name, month: season.month, theme: season.theme, blurb: season.blurb, endsAt: season.until, boost: season.boost, boostWhy: season.boostWhy || '', levels, end: season.end ? shown(rewardOf(season, 'f', season.levels + 1)) : null, milestones: MILESTONES.filter(m => m <= season.levels), endless: ENDLESS };
     res.xp = { total: Math.floor(xp), ...at, games: gameXpBase(got) * season.boost * mult, gamesMax: GAME_XP_DAY * season.boost * mult, perOrbs: XP_PER_ORBS / (season.boost * mult) };
-    res.claimed = { f: st.f, p: st.p };
-    res.ready = readyLevels(season, st, at.level, plus).length;
+    res.claimed = { f: st.f, p: st.p, e: st.e };
+    res.ready = readyLevels(season, st, at.level, plus).length + endlessReady(st, at);
   }
   const last = SEASONS.find(s => now >= s.until && now < s.until + CLAIM_AFTER);
   if (last && doc.s[last.id] || last && gameXpOf(day, last.id)) {
-    const n = readyLevels(last, seasonState(doc, last.id), levelOf(totalXp(doc, last.id, day), last.levels).level, plus).length;
+    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus).length + endlessReady(st, at);
     if (n) res.prev = { id: last.id, name: last.name, month: last.month, ready: n, until: last.until + CLAIM_AFTER };
   }
   const waiting = b => (now >= b.earnFrom && now < b.openUntil && doc[b.id] ? Math.max(0, num(doc[b.id].n) - num(doc[b.id].o)) : 0);
@@ -271,7 +290,7 @@ function viewOf(doc, ctx, news = []) {
   if (ev && ev.id === 'balldrop') res.popper = { ready: doc.p !== today, nextAt: dayStart(now) + DAY };
   return res;
 }
-const FIELD = { decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates', profile_effects: 'ownedProfileEffects', profile_frames: 'ownedProfileFrames', badges: 'ownedBadges', themes: 'ownedThemes', banners: 'ownedBanners', fonts: 'ownedFonts' };
+const FIELD = { decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates', profile_effects: 'ownedProfileEffects', profile_frames: 'ownedProfileFrames', badges: 'ownedBadges', titles: 'ownedBadges', themes: 'ownedThemes', banners: 'ownedBanners', fonts: 'ownedFonts' };
 const fieldOf = id => { const it = limitedItemById(id); return it ? FIELD[it.cat] : null; };
 const ownsItem = (u, id) => listOf(u, fieldOf(id)).includes(id);
 
@@ -283,6 +302,8 @@ function rollBox(box, opened, left) {
   for (const [w, r] of box.table) { x -= w; if (x < 0) return r; }
   return box.table[0][1];
 }
+
+const GIVE_XP_MAX = 100000;      // the most XP the Owner can give in one go
 
 export async function seasonRoute(env, body, deps) {
   const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, activeSubPlanOf, resolveEffectiveUser,
@@ -328,31 +349,57 @@ export async function seasonRoute(env, body, deps) {
     const season = seasonById(String(b.season || ''));
     if (!season || now < season.from) fail(404, 'That pass isn\'t out.');
     if (now >= season.until + CLAIM_AFTER) fail(410, 'That pass is over.');
-    const row = b.row === 'p' ? 'p' : 'f', level = Number(b.level);
-    if (action === 'claim' && !rewardOf(season, row, level)) fail(404, 'There\'s no reward there.');
+    const row = b.row === 'p' || b.row === 'e' ? b.row : 'f', level = Number(b.level);
+    if (action === 'claim' && row !== 'e' && !rewardOf(season, row, level)) fail(404, 'There\'s no reward there.');
     return go(c => {
-      const st = seasonState(c.doc, season.id), at = levelOf(totalXp(c.doc, season.id, c.day), season.levels).level, plus = !!c.plan && c.plan.rank >= PLUS_RANK;
-      let list;
-      if (action === 'claim') {
+      const st = seasonState(c.doc, season.id), xp = levelOf(totalXp(c.doc, season.id, c.day), season), at = xp.level, plus = !!c.plan && c.plan.rank >= PLUS_RANK;
+      let list = [], endless = 0;
+      if (row === 'e' && action === 'claim') {
+        endless = endlessReady(st, xp);
+        if (!endless) fail(409, at < season.levels ? 'Finish the whole pass first.' : 'Nothing to claim right now.');
+      } else if (action === 'claim') {
         if (row === 'p' && !plus) fail(403, 'Seasonal Pass+ comes with Frixion Pro, Ultra and Max.');
-        if (level > at) fail(403, `You need level ${level} for that reward.`);
+        if (level > reachOf(season, at)) fail(403, level > season.levels ? 'Finish the whole pass to get its title.' : `You need level ${level} for that reward.`);
         if (st[row].includes(level)) fail(409, 'You already claimed that reward.');
         list = [[row, level]];
       } else {
         list = readyLevels(season, st, at, plus);
-        if (!list.length) fail(409, 'Nothing to claim right now.');
+        endless = endlessReady(st, xp);
+        if (!list.length && !endless) fail(409, 'Nothing to claim right now.');
       }
-      const got = { orbs: 0, units: 0, items: [] };
+      const got = { orbs: endless * ENDLESS.orbs, units: 0, items: [] }, n = list.length + endless;
+      st.e += endless;
       for (const [r, lv] of list) {
         const w = rewardOf(season, r, lv);
         st[r] = [...st[r], lv].sort((x, y) => x - y);
         if (w.t === 'orbs') got.orbs += w.n; else if (w.t === 'gubby') got.units += w.units; else got.items.push(w.id);
       }
       const box = boxAt(now), x = box && c.doc[box.id];
-      if (x) x.claims = num(x.claims) + list.length;
+      if (x) x.claims = num(x.claims) + n;
       c.orbs += got.orbs; c.units += got.units; c.items.push(...got.items);
-      return { got: { n: list.length, orbs: got.orbs, gubby: got.units ? gubbyText(got.units) : '', items: got.items.map(id => ({ cat: limitedItemById(id).cat, id })) } };
+      return { got: { n, endless, orbs: got.orbs, gubby: got.units ? gubbyText(got.units) : '', items: got.items.map(id => ({ cat: limitedItemById(id).cat, id })) } };
     }, 'claim Seasonal Pass rewards');
+  }
+
+  // System Hub (the user, 2026-12-21: "Make it so OWNER ONLY can give XP"). Exactly that much: never doubled, and it
+  // counts for nothing else (no quest, no gifts). Co-Owners and Admins are refused here too.
+  if (action === 'owner_look' || action === 'owner_give') {
+    const to = String(b.to || '').trim(), xp = Number(b.xp), giving = action === 'owner_give';
+    if (!deps.USERNAME.test(to)) fail(400, 'Enter a username.');
+    for (let t = 0; t < 6; t++) {
+      const [prof, them, sDoc, dayDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, seasonPath(to), `orbDays/${to}`]);
+      const u = await resolveEffectiveUser(env, me.name, mine(prof, me)), season = seasonAt(now);
+      if (!deps.isOwner(u)) fail(403, 'Owner only.');
+      if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+      if (giving && (!Number.isInteger(xp) || xp < 1 || xp > GIVE_XP_MAX)) fail(400, `Enter a whole number from 1 to ${GIVE_XP_MAX.toLocaleString('en-US')}.`);
+      if (!season && giving) fail(409, 'There\'s no Seasonal Pass right now.');
+      if (!season) return { ok: true, to, season: null };
+      const doc = normDoc(sDoc && sDoc.data);
+      if (giving) seasonState(doc, season.id).xp += xp;
+      const total = totalXp(doc, season.id, dayDoc && dayDoc.data), answer = { ok: true, to, season: { id: season.id, name: season.name, levels: season.levels }, xp: { total: Math.floor(total), ...levelOf(total, season) } };
+      if (!giving || await fsCommit(env, [setDocWrite(env, seasonPath(to), doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })])) return answer;
+    }
+    fail(409, 'Frixion is busy. Try again.');
   }
 
   if (action === 'open') {

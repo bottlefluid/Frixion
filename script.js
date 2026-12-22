@@ -383,7 +383,7 @@ function addLimitedItems(list) {
     if (i.cat === 'fonts') SHOP_FONT_BY_ID.set(i.id, it);
   });
   if (!added) return;
-  if (typeof myProfile !== 'undefined' && myProfile) applyShopTheme(myProfile.equippedTheme);   // (also puts the worn font back on)
+  if (typeof myProfile !== 'undefined' && myProfile) { applyShopTheme(myProfile.equippedTheme); renderCurrentView(); }   // (also puts the worn font back on; names and pictures already on screen get theirs)
   if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes();
 }
 const seasonClock = () => (window.FxSeason ? FxSeason.now() : Date.now());
@@ -1465,8 +1465,9 @@ function shopThemeById(id) { return SHOP_THEMES.find(t => t.id === id) || (typeo
 // Animated" split that left half the page empty. Staff pick an item's section in the Owner panel, when publishing it or
 // later in its editor (a built-in item's section is saved as an override, like its price). Built-in items start in the
 // sections below, and anything without one goes in "More".
-const SHOP_SECTIONED = ['decorations', 'masks', 'themes'];
+const SHOP_SECTIONED = ['decorations', 'masks', 'themes', 'titles'];
 const SHOP_SECTION_ORDER = {
+  titles: ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'],
   decorations: ['Hats & Crowns', 'Ears & Horns', 'All Around'],
   masks: ['Masks'],
   themes: ['Neon', 'Warm', 'Cool', 'Nature', 'Dark & Space'],
@@ -1710,6 +1711,105 @@ function applyShopFont(id) {
   loadShopFonts([f.id]);
   body.style.setProperty('--font', shopFontStack(f));
   body.dataset.shopFont = f.id;
+}
+
+
+// ============================================================
+// TITLES (2026-12-21, the user's request): a small tag you pick to show next to your name in chat, in member lists and on
+// your profile. Common ones cost a few hundred Orbs, the rarest cost millions, and some can only be earned.
+//   - Bought ones (ids ttl_) are built in, like the fonts: the server knows their prices from shopPrices/builtin and adds
+//     them to users.ownedBadges, a list only the server can add to (so the database needed nothing new).
+//   - Earned ones (ids ttl_e_) aren't saved anywhere: one is yours for as long as the number it's about is high enough,
+//     and those numbers can only be raised by the server or within the database's own rules. So the Cracker title goes
+//     away by itself when new eggs are added (hasCracker).
+//   - The one at the end of each Seasonal Pass is a limited item (cat 'titles'), kept in ownedBadges too.
+// The one you wear is users.equippedTitle. People can write anything in their own, so everything that shows a title asks
+// wornTitle(), which checks that it's really theirs.
+// ============================================================
+const SHOP_TITLES = [];
+[
+  ['Common', [['rookie', 'Rookie', 250], ['regular', 'Regular', 300], ['sleepy', 'Sleepy', 350], ['nightowl', 'Night Owl', 400], ['earlybird', 'Early Bird', 400],
+    ['foodie', 'Foodie', 450], ['gamer', 'Gamer', 500], ['bookworm', 'Bookworm', 500], ['chatterbox', 'Chatterbox', 600], ['lurker', 'Lurker', 750]]],
+  ['Uncommon', [['daydreamer', 'Daydreamer', 1500], ['explorer', 'Explorer', 1800], ['artist', 'Artist', 2000], ['musician', 'Musician', 2000],
+    ['trickster', 'Trickster', 2500], ['detective', 'Detective', 2800], ['speedster', 'Speedster', 3000], ['collector', 'Collector', 3500], ['rebel', 'Rebel', 4000]]],
+  ['Rare', [['knight', 'Knight', 8000], ['pirate', 'Pirate', 10000], ['ranger', 'Ranger', 12000], ['samurai', 'Samurai', 14000], ['alchemist', 'Alchemist', 16000],
+    ['stormchaser', 'Stormchaser', 18000], ['astronaut', 'Astronaut', 20000], ['ninja', 'Ninja', 25000]]],
+  ['Epic', [['phantom', 'Phantom', 50000], ['warlord', 'Warlord', 60000], ['archmage', 'Archmage', 75000], ['dragontamer', 'Dragon Tamer', 90000],
+    ['mastermind', 'Mastermind', 100000], ['tycoon', 'Tycoon', 120000]]],
+  ['Legendary', [['phoenix', 'Phoenix', 250000], ['titan', 'Titan', 350000], ['royalty', 'Royalty', 500000], ['immortal', 'Immortal', 750000]]],
+  // (colors: the two it changes between, then the text's)
+  ['Mythic', [['millionaire', 'Millionaire', 1000000, ['#0f7a4a', '#0b7285', '#ffffff']], ['celestial', 'Celestial', 2000000, ['#3b4cc0', '#7a3fc4', '#ffffff']],
+    ['eternal', 'Eternal', 3500000, ['#b02a6b', '#7a2fb0', '#ffffff']], ['theone', 'The One', 5000000, ['#16181d', '#3d2f0a', '#ffd76a']]]],
+].forEach(([section, list]) => list.forEach(([id, name, price, colors]) => SHOP_TITLES.push({
+  id: 'ttl_' + id, name, price, section, tier: section.toLowerCase(), ...(colors ? { colors, animated: true } : {}),
+  ...(['nightowl', 'samurai', 'archmage', 'phoenix'].includes(id) ? { featured: true } : {}),
+})));
+const titleNum = v => Math.max(0, Number(v) || 0);
+const titleHours = p => Math.floor(titleNum(p.stats && p.stats.gameMinutes) / 60);
+const EARNED_TITLES = [
+  { id: 'ttl_e_dedicated', name: 'Dedicated', tier: 'uncommon', goal: 25, unit: 'hours', have: titleHours, desc: 'Play games on Frixion for 25 hours.' },
+  { id: 'ttl_e_checkmate', name: 'Checkmate', tier: 'rare', goal: 10, unit: 'wins', have: p => titleNum(p.chess && p.chess.wins), desc: 'Win 10 online chess games.' },
+  { id: 'ttl_e_generous', name: 'Generous', tier: 'rare', goal: 50000, unit: 'Orbs', have: p => titleNum(p.buffs && p.buffs.given), desc: 'Buy 50,000 Orbs worth of items for other people from their wishlists.' },
+  { id: 'ttl_e_veteran', name: 'Veteran', tier: 'epic', goal: 100, unit: 'hours', have: titleHours, desc: 'Play games on Frixion for 100 hours.' },
+  { id: 'ttl_e_highroller', name: 'High Roller', tier: 'epic', goal: 10000000, unit: 'Orbs', have: p => titleNum(p.casino && p.casino.wagered), desc: 'Bet 10,000,000 Orbs in the Casino in total.' },
+  { id: 'ttl_e_champion', name: 'Chess Champion', tier: 'legendary', goal: 100, unit: 'wins', have: p => titleNum(p.chess && p.chess.wins), desc: 'Win 100 online chess games.' },
+  { id: 'ttl_e_philanthropist', name: 'Philanthropist', tier: 'legendary', goal: 1000000, unit: 'Orbs', have: p => titleNum(p.buffs && p.buffs.given), desc: 'Buy 1,000,000 Orbs worth of items for other people from their wishlists.' },
+  { id: 'ttl_e_unstoppable', name: 'Unstoppable', tier: 'legendary', goal: 500, unit: 'hours', have: titleHours, desc: 'Play games on Frixion for 500 hours.' },
+  { id: 'ttl_e_cracker', name: 'Cracker', colors: ['#d22f34', '#ffffff'], unit: 'eggs', get goal() { return EGGS.length; },
+    have: p => (hasCracker(p) ? EGGS.length : p === myProfile ? Math.min(EGGS.length - 1, EGGS.filter(e => eggFoundSet.has(e.id)).length) : 0),
+    desc: 'Find every easter egg. When new ones are added, you lose this title until you find those too.' },
+];
+const SHOP_TITLE_BY_ID = new Map(SHOP_TITLES.map(t => [t.id, t])), EARNED_TITLE_BY_ID = new Map(EARNED_TITLES.map(t => [t.id, t]));
+const titleEarned = (t, p) => !!p && t.have(p) >= t.goal;
+// The title someone is wearing, if it's really theirs
+function wornTitle(p) {
+  const id = p && !p.bot && p.equippedTitle;
+  if (!id || typeof id !== 'string') return null;
+  const earned = EARNED_TITLE_BY_ID.get(id);
+  if (earned) return titleEarned(earned, p) ? earned : null;
+  return Array.isArray(p.ownedBadges) && p.ownedBadges.includes(id) ? SHOP_TITLE_BY_ID.get(id) || winterItemOf('titles', id) : null;
+}
+// The tag itself. A pass's title and Cracker have two colors of their own (background, text), a Mythic one three.
+function titleChipHTML(t) {
+  if (!t) return '';
+  const c = Array.isArray(t.colors) ? t.colors.map(esc) : null;
+  const look = !c ? '' : c.length > 2 ? ` style="--tt-a:${c[0]};--tt-b:${c[1]};--tt-ink:${c[2]}"` : ` style="--tt-a:${c[0]};--tt-ink:${c[1]}"`;
+  return `<span class="title-chip ${c ? (c.length > 2 ? 'tt-mythic' : 'tt-own') : 'tt-' + esc(t.tier || 'common')}"${look} title="${esc(t.desc || (t.section ? t.section + ' title' : 'Title'))}">${esc(t.name)}</span>`;
+}
+const titleTag = p => titleChipHTML(wornTitle(p));
+// Says so when you earn one. What you had last time is kept on this device, per account; the first time only writes it down.
+let titlesNoted = '';
+function noteEarnedTitles() {
+  if (!myProfile || !myUid) return;
+  const done = EARNED_TITLES.filter(t => titleEarned(t, myProfile)).map(t => t.id), sig = myUid + ':' + done.join();
+  if (sig === titlesNoted) return;
+  titlesNoted = sig;
+  const KEY = 'frixion_titles_' + myUid;
+  let had = null;
+  try { had = JSON.parse(localStorage.getItem(KEY)); localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) { return; }
+  if (!Array.isArray(had)) return;
+  const fresh = done.filter(id => !had.includes(id) && id !== 'ttl_e_cracker').map(id => EARNED_TITLE_BY_ID.get(id).name);   // (the last egg says it itself)
+  if (fresh.length) toast(`You earned ${fresh.length === 1 ? 'the title' : 'the titles'} ${fresh.join(' and ')}. Equip ${fresh.length === 1 ? 'it' : 'one'} in your Inventory.`);
+}
+// The last part of the Shop's Titles tab: the ones you earn, with how far you are, and the current pass's
+function earnedTitleCardHTML(t) {
+  const has = t.winter ? (myProfile.ownedBadges || []).includes(t.id) : titleEarned(t, myProfile), on = has && myProfile.equippedTitle === t.id;
+  const have = t.winter ? 0 : Math.min(t.goal, t.have(myProfile)), n = v => (v < 100000 ? Math.floor(v).toLocaleString() : v < 1000000 ? Math.floor(v / 1000) + 'K' : Math.floor(v / 10000) / 100 + 'M');
+  const foot = has ? `<button class="sic-btn ${on ? 'is-equipped' : 'is-owned'}" data-action="${on ? 'unequip' : 'equip'}">${on ? 'Unequip' : 'Equip'}</button>`
+    : t.winter ? '<button type="button" class="sic-btn" data-open-pass="1">Seasonal Pass</button>'
+      : `<div class="tt-goal"><span class="tt-bar"><i style="width:${(have / t.goal * 100).toFixed(1)}%"></i></span><span>${n(have)} of ${n(t.goal)} ${esc(t.unit)}</span></div>`;
+  return `<div class="shop-item-card is-earned-title" data-item="${esc(t.id)}" data-cat="titles">
+    <div class="sic-preview">${shopItemPreviewHTML('titles', t)}</div>
+    <div class="sic-desc">${esc(t.desc)}</div><button type="button" class="sic-more" data-more="1">More</button>
+    ${foot}
+  </div>`;
+}
+function earnedTitlesHTML(q, owned) {
+  const month = 'pass-' + new Date(seasonClock() - 5 * 3600000).toISOString().slice(0, 7), mine = new Set(myProfile.ownedBadges || []);
+  const list = [...EARNED_TITLES, ...[...limitedItems.values()].filter(i => i.cat === 'titles' && (i.from === month || mine.has(i.id)))]
+    .filter(t => (!q || t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q) || 'earned'.includes(q))
+      && (owned === 'all' || (owned === 'owned') === (t.winter ? mine.has(t.id) : titleEarned(t, myProfile))));
+  return list.length ? `<div class="shop-section-label">Earned</div><div class="shop-grid">${list.map(earnedTitleCardHTML).join('')}</div>` : '';
 }
 
 
@@ -2097,6 +2197,7 @@ const SHOP_CATEGORY_DEFS = {
   music: { label: 'Music', get catalog() { return allMusicTracks(); }, ownedField: 'ownedMusic', equipField: 'equippedMusic' },
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
   fonts: { label: 'Fonts', get catalog() { return SHOP_FONTS; }, ownedField: 'ownedFonts', equipField: 'equippedFont' },   // (#129)
+  titles: { label: 'Titles', get catalog() { return SHOP_TITLES; }, ownedField: 'ownedBadges', equipField: 'equippedTitle' },   // (the earned ones aren't in here: EARNED_TITLES)
 };
 const PREMIUM_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const FRIXION_SUB_PLANS = {
@@ -2158,6 +2259,16 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.89', date: '2026-12-21', title: 'Titles & Inventory',
+    notes: [
+      'Titles: a new Shop section. The title you equip shows next to your name in chat, in member lists and on your profile.',
+      'There are 41 titles to buy, from Common (250 Orbs) to Mythic (5,000,000 Orbs). 9 more can only be earned, for example with 10 online chess wins or 100 hours of games. The Titles tab shows your progress.',
+      'The Cracker title is for finding every easter egg. When new ones are added, it comes off until you find those too.',
+      'Inventory: a new page with everything you own. See what you have equipped, search and sort your items, and equip or unequip them.',
+      'Inventory is where Games was. Games is now the controller button on the left bar, under Direct Messages.',
+      'Online chess shows the evaluation bar to both players. You can turn it off in the game\'s settings.',
+      '2 new easter eggs (147 total).',
+    ] },
   { v: '4.88', date: '2026-12-21', title: 'New Profiles, Faster Loading & Bigger UI',
     notes: [
       'Profiles have a new look: one wide window with the card on one side and tabs next to it. On phones the tabs are under the card.',
@@ -3744,7 +3855,7 @@ let currentDMId = null;
 let currentDMOtherUid = null;
 let currentGroupDMId = null;
 let currentThreadId = null, currentThreadData = null;   // threads (not switched on yet)
-let currentView = 'none';    // 'none' | 'channel' | 'dm' | 'groupdm' | 'friends' | 'quests' | 'pass' | 'shop' | 'casino' | 'bank'
+let currentView = 'none';    // 'none' | 'channel' | 'dm' | 'groupdm' | 'friends' | 'quests' | 'inventory' | 'pass' | 'shop' | 'casino' | 'bank'
 let lastRawMessages = [];
 let lastChannelsList = [];
 // Member list panel: open by default in channels/group DMs (except on mobile,
@@ -3991,11 +4102,12 @@ function platformRank(profile) {
 // how many there were, so adding eggs takes the tag off by itself until the new ones are found too (the user, 2026-12-21).
 // (true, from before that, counts as gone: crackerCheck() gets it back for anyone who really has them all)
 function hasCracker(profile) { return !!profile && Number(profile.cracker) >= EGGS.length; }
+// (it stays next to any other title; next to the Cracker title itself it would say the same thing twice)
 function crackerTag(profile) { return hasCracker(profile) ? '<span class="cracker-tag" title="Found every easter egg">Cracker</span>' : ''; }
-function roleTag(profile) {
+function roleTag(profile, withTitle = false) {   // (withTitle: the title they wear is shown next to it)
   const hidden = profile && (profile.sfMode || (profile.username === myUid && sfMode));   // sfmode hides the staff tag for everyone
   const r = platformRank(profile);
-  return (hidden ? '' : r === 3 ? ownerTag(profile) : r === 2 ? coOwnerTag(profile) : opTag(profile)) + customRankTag(profile) + crackerTag(profile);
+  return (hidden ? '' : r === 3 ? ownerTag(profile) : r === 2 ? coOwnerTag(profile) : opTag(profile)) + customRankTag(profile) + (withTitle && profile && profile.equippedTitle === 'ttl_e_cracker' ? '' : crackerTag(profile));
 }
 // Banning, timing out, ranks, redirects and deleting: yourself, or anyone strictly below you. Since v4.66 (request 48)
 // that goes for Admins too: an Admin no longer bans another Admin (the database checks the same,
@@ -4526,8 +4638,8 @@ function reloadProfile(uid) {
   }, 600);
 }
 const LOOK_FIELDS = ['displayName', 'avatarUrl', 'avatarColor', 'bannerColor', 'bio', 'pronouns', 'discordTag', 'nameGradient', 'premiumUntil', 'subPlan', 'subUntil',
-  'equippedDecoration', 'equippedMask', 'equippedNameplate', 'equippedProfileEffect', 'equippedProfileFrame', 'equippedBanner', 'equippedBadges', 'ownedBadges',
-  'owner', 'coowner', 'op', 'sfMode', 'dnd'];   // (sfMode: /sfmode hides your staff tag on everyone's screen, not just yours)
+  'equippedDecoration', 'equippedMask', 'equippedNameplate', 'equippedProfileEffect', 'equippedProfileFrame', 'equippedBanner', 'equippedBadges', 'ownedBadges', 'equippedTitle',
+  'owner', 'coowner', 'op', 'cracker', 'sfMode', 'dnd'];   // (sfMode: /sfmode hides your staff tag on everyone's screen, not just yours)
 let myLookSig = null;
 function noteMyLook(p) {
   const sig = JSON.stringify(LOOK_FIELDS.map(f => (p[f] === undefined ? null : p[f])));
@@ -6786,13 +6898,15 @@ function initAppForUser() {
     if (!$('settings-modal').classList.contains('hidden')) populateSettings();
     if (currentView === 'friends') renderFriendsView();
     if (currentView === 'quests') renderQuests();
+    refreshInventory();
+    noteEarnedTitles();
     // Avoid rebuilding the whole message list on every Orb / gameMinutes / activity / lastSeen profile tick
     const viewSig = JSON.stringify([
       myProfile.displayName, myProfile.username, myProfile.avatarColor, myProfile.avatarUrl,
       myProfile.equippedDecoration, myProfile.equippedMask, myProfile.equippedNameplate,
       myProfile.owner, myProfile.coowner, myProfile.op, myProfile.premiumUntil, myProfile.subPlan, myProfile.subUntil,
       sfMode, myProfile.friends, myProfile.customRank, myProfile.cracker, myProfile.nameColor,
-      myProfile.equippedBadges, myProfile.ownedBadges,
+      myProfile.equippedBadges, myProfile.ownedBadges, myProfile.equippedTitle,
     ]);
     if (viewSig !== lastSelfViewSig) {
       lastSelfViewSig = viewSig;
@@ -6930,6 +7044,10 @@ function renderServerRail(servers) {
 }
 
 $('rail-home').onclick = () => showHomeView();
+// Games is a button in the rail since 2026-12-21 (the Inventory has its old place in the Home list)
+$('rail-games').onclick = () => goHomePage('quests');
+$('rail-games').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goHomePage('quests'); } };
+function railGamesOn(on) { $('rail-games').classList.toggle('active', on); if (on) $('rail-home').classList.remove('active'); }
 $('rail-add-server').onclick = () => openModal('server-choice-modal');
 
 $('choice-create').onclick = () => { closeModal('server-choice-modal'); openModal('create-server-modal'); };
@@ -7597,8 +7715,10 @@ document.addEventListener('keydown', (e) => {
 // HOME VIEW (DMs)
 // ============================================================
 function hideMainPageViews() {
+  railGamesOn(false);
   $('friends-view').classList.add('hidden');
   $('quests-view').classList.add('hidden');
+  $('inventory-view').classList.add('hidden');
   $('pass-view').classList.add('hidden');
   $('shop-view').classList.add('hidden');
   $('casino-view').classList.add('hidden');
@@ -7659,7 +7779,7 @@ function openCodes() {
 function openHomeMainView(which) {
   if (which === 'codes') { openCodes(); return; }
   if (which !== 'friends' && typeof window.jailGuardNav === 'function') {
-    const labels = { quests: 'play Games', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
+    const labels = { quests: 'play Games', inventory: 'open your Inventory (Shop items)', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
     if (!window.jailGuardNav(labels[which] || 'open that')) return;
   }
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
@@ -7678,15 +7798,32 @@ function openHomeMainView(which) {
   setChatHeaderHash('');
   if (which === 'friends') { currentView = 'friends'; $('chat-header-title').textContent = 'Friends'; $('friends-view').classList.remove('hidden'); renderFriendsView(); }
   else if (which === 'quests') { currentView = 'quests'; $('chat-header-title').textContent = 'Games'; $('quests-view').classList.remove('hidden'); renderQuests(); }
+  else if (which === 'inventory') { currentView = 'inventory'; $('chat-header-title').textContent = 'Inventory'; $('inventory-view').classList.remove('hidden'); openInventory(); }
   else if (which === 'pass') { currentView = 'pass'; $('chat-header-title').textContent = 'Seasonal Pass'; $('pass-view').classList.remove('hidden'); if (window.FxSeason) FxSeason.openPass($('pass-view')); }
   else if (which === 'shop') { currentView = 'shop'; $('chat-header-title').textContent = 'Shop'; $('shop-view').classList.remove('hidden'); openShop(); }
   else if (which === 'casino') { currentView = 'casino'; $('chat-header-title').textContent = 'Casino'; $('casino-view').classList.remove('hidden'); if (typeof openCasino === 'function') openCasino(); }
   else if (which === 'bank') { currentView = 'bank'; $('chat-header-title').textContent = 'Bank'; $('bank-view').classList.remove('hidden'); if (typeof openBank === 'function') openBank(); }
+  if (which === 'quests') railGamesOn(true); else $('rail-home').classList.add('active');
   setMobilePane('chat');
   if (typeof ssSyncServerWatch === 'function') ssSyncServerWatch(null);
   renderDMRows();
   if (typeof window.hackRenderChatHooks === 'function') window.hackRenderChatHooks();
 }
+
+// The Inventory (inventory.js with inventory.css, 2026-12-21): everything you own, to put on or take off. Loaded when
+// it's opened. refreshInventory() draws it again after anything that can change it; it does nothing while it's closed.
+let inventoryMod = null, inventoryLive = null;
+function openInventory() {
+  const el = $('inventory-view');
+  ensureCatalogsLoaded();
+  if (!inventoryLive) el.innerHTML = '<div class="mp-body"><div class="empty">Loading your items...</div></div>';
+  if (!inventoryMod) inventoryMod = import('./inventory.js?v=1').then(m => (inventoryLive = m));
+  inventoryMod.then(m => { if (currentView === 'inventory') m.open(el); }).catch(e => {
+    inventoryMod = null; console.error(e);
+    el.innerHTML = '<div class="mp-body"><div class="empty">Your items could not load. Check your connection and open this page again.</div></div>';
+  });
+}
+function refreshInventory() { if (inventoryLive && currentView === 'inventory') inventoryLive.refresh(); }
 
 // Tracks the last message timestamp we've already pinged for, per DM/group
 // DM, so a conversation doc changing for some unrelated reason (a setting
@@ -9477,7 +9614,8 @@ function paintProfileEffect(p) {
   return effect;
 }
 function paintProfileText(p, isSelf) {
-  $('profile-username').innerHTML = nameText(p, gapUnderscores(esc(displayNameOf(p)))) + premiumStar(p) + roleTag(p) + botTag(p);
+  $('profile-username').innerHTML = nameText(p, gapUnderscores(esc(displayNameOf(p)))) + premiumStar(p) + roleTag(p, true) + botTag(p);
+  $('profile-title').innerHTML = titleTag(p);
   $('profile-handle').textContent = p.username || '';
   $('profile-pronouns').textContent = p.pronouns || '';
   $('profile-pronouns').classList.toggle('hidden', !p.pronouns);
@@ -9557,7 +9695,7 @@ $('profile-badge-get').onclick = () => openShopAt('badges');
 // Its strips and tiles show what you're wearing, and pressing one lists what you own under it. Putting something on saves
 // at once, like in the Shop. The banner color, the name's colors and the text save with Save Profile; until then
 // profileDraft() has them, so the card shows them as you go.
-const PE_CATS = { nameplates: ['nameplates'], decorations: ['decorations', 'masks'], banners: ['banners'], profile_effects: ['profile_effects'], profile_frames: ['profile_frames'] };
+const PE_CATS = { nameplates: ['nameplates'], titles: ['titles'], decorations: ['decorations', 'masks'], banners: ['banners'], profile_effects: ['profile_effects'], profile_frames: ['profile_frames'] };
 const PE_PLUS = '<span class="pe-plus"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>';
 const PE_MINI = `<span class="pe-mini">${'<i></i>'.repeat(9)}</span>`;
 let pePick = '', peFind = '', peMax = 0, peBusy = false, peChanged = new Set();
@@ -9599,6 +9737,7 @@ function renderProfileBar() {
   const p = profileDraft(myProfile), at = c => document.querySelector(`#profile-edit-fields [data-pe="${c}"]`), me = (size, deco, mask) => avatarHTML(size, p.avatarColor, initials(p.username), null, p.avatarUrl, deco, undefined, mask);
   const effect = profileEffectById(p.equippedProfileEffect), frame = profileFrameById(p.equippedProfileFrame);
   at('nameplates').innerHTML = `${nameplateBgHTML(nameplateById(p.equippedNameplate), 'pe-plate-art')}<span class="pe-who">${me(28)}<i></i></span>`;
+  at('titles').innerHTML = titleTag(p) || PE_PLUS;
   $('change-avatar-btn').innerHTML = me(72);
   at('decorations').innerHTML = p.equippedDecoration || p.equippedMask ? avatarHTML(66, '', '', null, null, p.equippedDecoration, undefined, p.equippedMask) : avatarHTML(66, '', '', null, null) + PE_PLUS;
   at('banners').style.background = $('profile-banner').style.background;
@@ -9615,14 +9754,11 @@ function renderProfilePicks() {
     box.classList.toggle('hidden', !on);
     if (!grid) return;
     if (!on) { grid.innerHTML = ''; return; }
-    const mine = cats.flatMap(c => {
-      const def = SHOP_CATEGORY_DEFS[c], all = new Map(def.catalog.map(i => [i.id, i]));
-      return [...(myProfile[def.ownedField] || [])].reverse().map(id => all.get(id) || winterItemOf(c, id)).filter(Boolean).map(item => ({ c, item, on: peWorn(c) === item.id }));
-    }).sort((a, b) => b.on - a.on);
+    const mine = cats.flatMap(c => ownedItemsOf(c).map(item => ({ c, item, on: peWorn(c) === item.id }))).sort((a, b) => b.on - a.on);
     const hits = peFind ? mine.filter(x => String(x.item.name || '').toLowerCase().includes(peFind.toLowerCase())) : mine, shown = hits.slice(0, peMax);
     const typing = document.activeElement && document.activeElement.classList.contains('pe-find');
     grid.innerHTML = (mine.length > 30 ? `<input type="text" class="pe-find" placeholder="Search yours" aria-label="Search what you own" value="${esc(peFind)}">` : '')
-      + `<div class="pe-opts">${mine.some(x => x.on) && !peFind ? '<button type="button" class="pe-opt" data-pe-none="1">None</button>' : ''}${shown.map(x => `<button type="button" class="pe-opt${x.on ? ' on' : ''}" data-cat="${x.c}" data-id="${esc(x.item.id)}" title="${esc(x.item.name)}" aria-label="${esc(x.item.name)}" aria-pressed="${x.on}"><span class="bnd-art">${bundleTileArt(x.c, x.item)}</span></button>`).join('')}<button type="button" class="pe-opt" data-pe-shop="${cats[0]}" title="Get more in the Shop">Shop</button></div>`
+      + `<div class="pe-opts${box.dataset.peFor === 'titles' ? ' is-titles' : ''}">${mine.some(x => x.on) && !peFind ? '<button type="button" class="pe-opt" data-pe-none="1">None</button>' : ''}${shown.map(x => `<button type="button" class="pe-opt${x.on ? ' on' : ''}" data-cat="${x.c}" data-id="${esc(x.item.id)}" title="${esc(x.item.name)}" aria-label="${esc(x.item.name)}" aria-pressed="${x.on}">${x.c === 'titles' ? titleChipHTML(x.item) : `<span class="bnd-art">${bundleTileArt(x.c, x.item)}</span>`}</button>`).join('')}<button type="button" class="pe-opt" data-pe-shop="${cats[0]}" title="Get more in the Shop">Shop</button></div>`
       + (hits.length > shown.length ? '<button type="button" class="pt-more" data-pe-more="1">Show more</button>' : '');
     wireFxPreviews(grid);
     const find = grid.querySelector('.pe-find');
@@ -10869,6 +11005,7 @@ async function selectServer(server) {
   if (typeof ssSyncServerWatch === 'function') ssSyncServerWatch(server.id);
   document.querySelectorAll('#server-rail-list .rail-item').forEach(e => e.classList.remove('active'));
   $('rail-home').classList.remove('active');
+  railGamesOn(false);
   [...$('server-rail-list').children].forEach(el => { if (el.dataset.id === server.id) el.classList.add('active'); });
   $('side-header-title').textContent = server.name;
   $('side-header-chevron').classList.remove('hidden');
@@ -13508,7 +13645,7 @@ async function renderMemberPanel(members, ownerId, server) {
     return `
     <div class="member-row" data-u="${esc(uid)}">
       ${avatarHTML(32, p.avatarColor, initials(p.username), disp, p.avatarUrl, p.equippedDecoration, uid, p.equippedMask)}
-      <span class="mname${disp !== 'offline' ? ' online-name' : ''}"${nameStyle(p, roleColor)}>${nameText(p, gapUnderscores(esc(displayNameOf(p))))}${premiumStar(p)}${roleTag(p)}${botTag(p)}${ownerCrown(uid, ownerId)}${vanishedListFor(vanishData).includes(uid) && (uid === myUid || isOwner) ? `<span class="vanish-tag" title="${uid === myUid ? 'Only you and other owners can see you here' : 'Vanished. Only owners and co-owners can see this'}">Vanished</span>` : ''}</span>
+      <span class="mname${disp !== 'offline' ? ' online-name' : ''}"${nameStyle(p, roleColor)}>${nameText(p, gapUnderscores(esc(displayNameOf(p))))}${premiumStar(p)}${roleTag(p, true)}${botTag(p)}${ownerCrown(uid, ownerId)}${vanishedListFor(vanishData).includes(uid) && (uid === myUid || isOwner) ? `<span class="vanish-tag" title="${uid === myUid ? 'Only you and other owners can see you here' : 'Vanished. Only owners and co-owners can see this'}">Vanished</span>` : ''}${titleTag(p)}</span>
       ${topRole && topRole.color ? roleChipHTML(topRole) : ''}
       ${showGear ? `<span class="member-manage-btn" title="Manage Member" data-manage-uid="${esc(uid)}">${icon('gear')}</span>` : ''}
     </div>`;
@@ -14135,7 +14272,7 @@ async function renderMessages(rawMsgs) {
         if (roleColors.has(m.uid)) roleColor = roleColors.get(m.uid);
         else { roleColor = roleColorFor(currentServerData, m.uid); roleColors.set(m.uid, roleColor); }
       }
-      meta.innerHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p))))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
+      meta.innerHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p))))}${premiumStar(p)}${roleTag(p, true)}${titleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
       groupBody.appendChild(meta);
       groupBody.appendChild(buildMessageLineEl(m, canDelete));
       groupEl.innerHTML = avatarHTML(40, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask);
@@ -17477,6 +17614,7 @@ async function renderMobileNotif() {
   body.querySelectorAll('[data-openprofile]').forEach(b => b.onclick = () => openProfileModal(b.dataset.openprofile));
 }
 const YOU_ICONS = {
+  inventory: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v8.500a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 5 19.500z"/><path d="M9 5.300V4a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 4v1.300"/><path d="M8.500 21v-5a1.500 1.500 0 0 1 1.500-1.500h4a1.500 1.500 0 0 1 1.500 1.500v5M9.500 10h5"/></svg>',
   account: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.400 3.600-7 8-7s8 2.600 8 7H4Z"/></svg>',
   activity: ACT_ICONS.playing,
   keyboard: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm2 2.500v1.500h1.500V8.500H5Zm3.500 0v1.500H10V8.500H8.500Zm3.500 0v1.500h1.500V8.500H12Zm3.500 0v1.500H17V8.500h-1.500ZM5 12v1.500h1.500V12H5Zm3.500 3.500H15.500V14H8.500v1.500Z"/></svg>',
@@ -17523,7 +17661,7 @@ function renderMobileYou() {
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('quests', 'Games', 'activity')}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}</div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('inventory', 'Inventory', 'inventory')}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}</div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
@@ -17844,7 +17982,7 @@ async function executeHelldiveActions(actions) {
       } else if (t === 'open_view') {
         const v = String(a.view || '').toLowerCase();
         // (the home pages open through goHomePage; the old openShopView/openGamesView/... never existed, 2026-12-20)
-        const homeView = { shop: 'shop', friends: 'friends', games: 'quests', bank: 'bank', codes: 'codes', pass: 'pass', seasonalpass: 'pass', seasonal_pass: 'pass' }[v];
+        const homeView = { shop: 'shop', friends: 'friends', games: 'quests', inventory: 'inventory', bank: 'bank', codes: 'codes', pass: 'pass', seasonalpass: 'pass', seasonal_pass: 'pass' }[v];
         if (homeView) { goHomePage(homeView); done.push('opened ' + v.charAt(0).toUpperCase() + v.slice(1)); }
         else if (v === 'casino') { if (typeof window.openCasino === 'function') window.openCasino(); done.push('opened Casino'); }
         else if (v === 'sapphireai') { if (typeof window.openSapphireAI === 'function') window.openSapphireAI(); done.push('opened SapphireAI'); }
@@ -20787,6 +20925,7 @@ function fxTextHTML(text, fx) {
 function orbIconSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg>`; }
 
 function shopItemPreviewHTML(key, item, p = myProfile) {   // (p: who wears it, for a profile's wishlist)
+  if (key === 'titles') return `<div class="sic-title-preview">${avatarHTML(38, p.avatarColor, initials(p.username), null, p.avatarUrl)}<span class="stp-name">${esc(displayNameOf(p))}</span>${titleChipHTML(item)}</div>`;
   if (key === 'badges') return `<div class="sic-badge-preview">${badgeSvg(item.svg, item.color, 52)}</div>`;
   if (key === 'decorations') return `<div class="sic-deco-stage">${avatarHTML(72, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, item.id)}</div>`;
   if (key === 'masks') return `<div class="sic-deco-stage">${avatarHTML(72, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, null, undefined, item.id)}</div>`;
@@ -20867,7 +21006,7 @@ function wireFreeThemeButtons(wrap) {
 }
 
 function itemCutscenes(item) { return item.cutscenes || (item.cutscene ? [{ src: item.cutscene, label: 'Cutscene' }] : []); }
-const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping', fonts: 'Font' };
+const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping', fonts: 'Font', titles: 'Title' };
 function defaultPingCardHTML() {
   const active = !myProfile || !myProfile.equippedPing;
   return `<div class="shop-item-card is-music-card is-ping-card is-default-ping" data-item="__default__" data-cat="pings">
@@ -20905,7 +21044,7 @@ function shopItemCardHTML(key, item, showKind) {
     ${shopFavBtnHTML(key, item)}
     <div class="sic-preview">${shopItemPreviewHTML(key, item)}</div>
     ${showKind && SHOP_KIND_LABELS[key] ? `<div class="sic-kind">${esc(SHOP_KIND_LABELS[key])}</div>` : ''}
-    ${(key === 'themes' || key === 'music' || key === 'pings') ? '' : `<div class="sic-name"${key === 'fonts' ? '' : shopTitleFontAttr(item)}>${esc(item.name)}${item.animated && key !== 'profile_effects' ? '<span class="sic-animated-tag">Animated</span>' : ''}</div>`}
+    ${(key === 'themes' || key === 'music' || key === 'pings' || key === 'titles') ? '' : `<div class="sic-name"${key === 'fonts' ? '' : shopTitleFontAttr(item)}>${esc(item.name)}${item.animated && key !== 'profile_effects' ? '<span class="sic-animated-tag">Animated</span>' : ''}</div>`}
     ${item.desc ? `<div class="sic-desc">${esc(item.desc)}</div><button type="button" class="sic-more" data-more="1">More</button>` : ''}
     ${controls}
     ${owned && itemCutscenes(item).length ? `<div class="sic-replay" role="group" aria-label="Replay cutscenes">${itemCutscenes(item).map((c, n) => `<button type="button" class="sic-replay-seg" data-seg="${n}">Replay ${esc(c.label)}</button>`).join('')}</div>` : ''}
@@ -20944,6 +21083,7 @@ function wireShopCardButtons(wrap) {
       eggFindOnce('customping');
     };
   });
+  wrap.querySelectorAll('[data-open-pass]').forEach(b => { b.onclick = () => goHomePage('pass'); });
   wrap.querySelectorAll('.shop-item-card[data-cat]').forEach(card => {
     const key = card.dataset.cat;
     const id = card.dataset.item;
@@ -20975,8 +21115,17 @@ const FREE_THEME_FAV = 'freethemes', DEFAULT_PING_FAV = 'pings:__default__';
 // A Shop item by its kind and id, the Holiday tab's winter items included
 function shopItemOf(cat, id) {
   const def = SHOP_CATEGORY_DEFS[cat];
-  return (def && def.catalog.find(i => i.id === id)) || winterItemOf(cat, id) || null;
+  return (def && def.catalog.find(i => i.id === id)) || winterItemOf(cat, id) || (cat === 'titles' && EARNED_TITLE_BY_ID.get(id)) || null;
 }
+// What you own of one kind, newest first, and whether you're wearing it: the Inventory and the profile's editing bar
+function ownedItemsOf(cat, p = myProfile) {
+  const def = SHOP_CATEGORY_DEFS[cat];
+  if (!def || !p) return [];
+  const all = new Map(def.catalog.map(i => [i.id, i]));
+  const mine = [...new Set(p[def.ownedField] || [])].reverse().map(id => all.get(id) || winterItemOf(cat, id)).filter(Boolean);
+  return cat === 'titles' ? [...EARNED_TITLES.filter(t => titleEarned(t, p)), ...mine] : mine;
+}
+const itemWorn = (cat, id, p = myProfile) => (cat === 'badges' ? equippedBadgesOf(p).includes(id) : !!id && p[SHOP_CATEGORY_DEFS[cat].equipField] === id);
 const BUFF_GIVING = [1000, 10000, 50000, 250000, 1000000];   // Orbs given: 2, 4, 6, 8, 10% off the Shop
 const BUFF_RESPECT = [5000, 50000, 250000];                  // Orbs received: 10, 20, 30% more credit score, less FBI heat
 const BUFF_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
@@ -21122,6 +21271,7 @@ function wishTileArt(cat, item, p) {
   if (cat === 'decorations') return worn(item.id);
   if (cat === 'masks') return worn(null, item.id);
   if (cat === 'badges') return badgeSvg(item.svg, item.color, 64);
+  if (cat === 'titles') return `<span class="pw-title">${worn()}${titleChipHTML(item)}</span>`;
   if (cat === 'banners') return `<span class="pw-fill${item.animated ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))}"></span>`;
   if (cat === 'nameplates') return `<span class="pw-rows"><i></i><i></i><span class="pw-plate">${nameplateBgHTML(item, 'pw-plate-art')}</span><i></i><i></i></span>`;
   return shopItemPreviewHTML(cat, item, p);
@@ -21295,7 +21445,7 @@ document.addEventListener('fx-hack-summary', () => syncBuffsButton());
 })();
 
 // Featured is split into one section per kind of item. Pings & Music come first, so new tracks and pings sit at the top.
-const SHOP_FEATURED_ORDER = ['pings', 'music', 'fonts', 'themes', 'banners', 'decorations', 'masks', 'nameplates', 'profile_effects', 'profile_frames'];
+const SHOP_FEATURED_ORDER = ['pings', 'music', 'fonts', 'titles', 'themes', 'banners', 'decorations', 'masks', 'nameplates', 'profile_effects', 'profile_frames'];
 // Sets of items shown together at the top of Featured, whatever kind each one is (items say which with collection)
 // (bundle: the Bundles tab's bundle with the whole set, linked from the row while it's for sale)
 const SHOP_COLLECTIONS = [
@@ -21722,7 +21872,7 @@ function renderShopFeatured() {
   const rushCounts = shopCatalogCounts('rush');
   const activeCounts = shopSectionMode === 'rush' ? rushCounts : classicCounts;
   const rem = shopUnownedSummary();
-  const pillOrder = ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'pings', 'music', 'fonts'];
+  const pillOrder = ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'titles', 'pings', 'music', 'fonts'];
   const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : 'Entire Shop Owned'}</button>`;
   const heroBanner = `<div class="shop-rush-banner">
         <span class="shop-rush-title">${shopSectionMode === 'rush' ? 'The Great Shop Rush' : 'Original Shop'}</span>
@@ -21958,7 +22108,9 @@ function renderShopCategoryPane(key) {
   if (key === 'badges') {
     html += '<div class="shop-note">Equip or unequip any Shop badge you own to show or hide it on your profile. Hover over a badge on a profile to read it.</div>';
   }
-  const hasFree = key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length
+  if (key === 'titles') html += '<div class="shop-note">A title shows next to your name in chat, in member lists and on your profile. You can wear one at a time. The ones you earn are at the bottom.</div>';
+  const earnedHTML = key === 'titles' && f.sec === 'all' && !f.cats.length ? earnedTitlesHTML(q, f.owned) : '';
+  const hasFree = !!earnedHTML || key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length
     && THEMES.some(t => !q || t.name.toLowerCase().includes(q));
   if (key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length) {
     const free = THEMES.filter(t => !q || t.name.toLowerCase().includes(q));
@@ -21983,7 +22135,7 @@ function renderShopCategoryPane(key) {
   } else {
     html += `<div class="shop-section-label">${esc(f.sec !== 'all' ? f.sec : def.label)}${buyAllBtn(key, shown)}</div><div class="${gridCls}">${shown.map(i => shopItemCardHTML(key, i)).join('')}</div>`;
   }
-  html += moreHTML;
+  html += moreHTML + earnedHTML;
 
   const otherMatches = q ? otherEnabled.filter(i => shopItemMatchesQuery(i, q, catQ)).length : 0;
   if (otherMatches > 0) {
@@ -22051,6 +22203,7 @@ async function buyAllShopItems(key, ids) {
 
 function refreshOpenShopPanes(changedCat) {
   redrawProfileWish();
+  refreshInventory();
   if ($('shop-view').classList.contains('hidden')) return;
   $('shop-orb-amt').textContent = orbsLabel(myProfile);
   syncShopSectionBar();
@@ -22152,7 +22305,7 @@ async function equipShopItem(key, id, unequipFlag = false) {
       syncPingSoundFromProfile(myProfile);
     }
     if (key === 'fonts' && myProfile) { myProfile.equippedFont = nextVal; applyShopFont(nextVal); }
-    if (['nameplates', 'decorations', 'masks', 'banners', 'profile_effects', 'profile_frames'].includes(key) && myProfile) { myProfile[def.equipField] = nextVal; repaintMyProfile({ [def.equipField]: nextVal }); }
+    if (['nameplates', 'decorations', 'masks', 'banners', 'profile_effects', 'profile_frames', 'titles'].includes(key) && myProfile) { myProfile[def.equipField] = nextVal; repaintMyProfile({ [def.equipField]: nextVal }); }
     toast(nextVal ? (key === 'themes' && whiteThemeForced() ? 'Equipped. It appears when the white theme ends.' : 'Equipped.') : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
     refreshOpenShopPanes();
     if (nextVal) shopEquipEggs(key, nextVal);   // (easter eggs)
@@ -22161,7 +22314,7 @@ async function equipShopItem(key, id, unequipFlag = false) {
 // Easter eggs for putting things on (v4.71): one of Frixion's own nameplates, 3 different bought themes within 2
 // minutes, and a nameplate and a theme with the same name (Ocean, Aurora, Sunset, Galaxy or Lava). v4.72: the whole
 // black hole set at once.
-let freshPaintLog = [];
+let freshPaintLog = [], titleLog = [];
 function shopEquipEggs(key, id) {
   const builtinPlate = x => NAMEPLATES.some(n => n.id === x);
   if (key === 'nameplates' && builtinPlate(id) && !eggFoundSet.has('smoothplate')) eggFind('smoothplate');
@@ -22183,6 +22336,11 @@ function shopEquipEggs(key, id) {
   if (key === 'profile_frames' && !eggFoundSet.has('prismframe')) {
     const pf = profileFrameById(id);
     if (pf && Array.isArray(pf.colors) && pf.colors.length >= 2) eggFind('prismframe');
+  }
+  if (key === 'titles' && !eggFoundSet.has('manytitles')) {   // (v4.89: 3 different titles within a minute)
+    const now = Date.now();
+    titleLog = titleLog.filter(x => now - x.at < 60000 && x.id !== id).concat({ id, at: now });
+    if (titleLog.length >= 3) eggFind('manytitles');
   }
   if (key === 'pings') eggFindOnce('customping');
   if (key === 'fonts') eggFindOnce('newface');
@@ -22270,7 +22428,7 @@ const BUNDLE_ITEM_ID = /^(?!__)[A-Za-z0-9_-]{1,100}$/;
 const BUNDLE_OWNED = {
   decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates', profile_effects: 'ownedProfileEffects',
   profile_frames: 'ownedProfileFrames', badges: 'ownedBadges', themes: 'ownedThemes', banners: 'ownedBanners', music: 'ownedMusic',
-  pings: 'ownedPings', fonts: 'ownedFonts',
+  pings: 'ownedPings', fonts: 'ownedFonts', titles: 'ownedBadges',
 };
 // Items are 'kind:id', like favorites. pct: % off the items' total; or price: a set number of Orbs instead.
 const BUILTIN_BUNDLES = [
@@ -22407,6 +22565,7 @@ function bundleTileArt(cat, item) {
   if (cat === 'decorations') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, item.id);
   if (cat === 'masks') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, null, undefined, item.id);
   if (cat === 'badges') return badgeSvg(item.svg, item.color, 34);
+  if (cat === 'titles') return `<span class="bnd-title">${av(24)}${titleChipHTML(item)}</span>`;
   if (cat === 'nameplates') {
     const cls = 'sic-nameplate-preview bnd-plate' + (item.artUrl ? ' has-art' : '') + (item.cssClass ? ' ' + item.cssClass : '') + ((item.animated && !item.cssClass) ? ' nameplate-shimmer' : '');
     return `<span class="${cls}"${item.colors ? ` style="background:${esc(nameplateGradientCSS(item))}"` : ''}><span>${esc(displayNameOf(me))}</span></span>`;
@@ -25405,6 +25564,14 @@ async function renderAdminActions() {
         <button type="button" class="btn-secondary slim" id="admin-gubby-give-uncapped" title="Does NOT count toward the 9,000,000 GubbyCoin limit">Give (No Limit)</button>
       </div>
       <div class="ab-note" id="admin-gubby-cap" style="margin-top:6px;">Give counts toward the 9,000,000 limit. Give (No Limit) does not.</div>
+    </div>
+    <div class="admin-block" id="admin-xp-block">
+      <div class="ab-title">Seasonal Pass XP · <span id="admin-xp-now">Loading…</span></div>
+      <div class="ab-row">
+        <input id="admin-xp-amt" type="number" min="1" max="100000" step="1" placeholder="Amount of XP" aria-label="Amount of XP" class="fld-input">
+        <button type="button" class="btn-accent-inline slim" id="admin-xp-give" disabled>Give</button>
+      </div>
+      <div class="ab-note" id="admin-xp-note" style="margin-top:6px;">They get exactly this much. XP boosts don't change it. Only the Owner can give XP.</div>
     </div>` : ''}
     <div class="admin-block">
       <div class="ab-title">Frixion Premium · ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}</div>
@@ -25534,6 +25701,7 @@ async function renderAdminActions() {
     if (realOwner()) loadUserDevicesBlock(u.username);
   }
   if (realOwner() && $('admin-gubby-block')) loadAdminGubbyBlock(u.username);
+  if (realOwner() && $('admin-xp-block')) loadAdminXpBlock(u.username);
 }
 
 async function loadAdminGubbyBlock(username) {
@@ -25615,6 +25783,31 @@ async function adminSetOrbs(u, value, equilibrium) {
     toast(equilibrium ? `${u.username} now has exactly 0 Orbs.` : `${u.username} has ${fmtOrbs(to)} Orbs now.`);
     renderAdminActions();
   } catch (e) { toast('Could not set Orbs.', 'error'); }
+}
+// Seasonal Pass XP (the user, 2026-12-21: "Make it so OWNER ONLY can give XP in the system hub tab"). The server turns
+// everyone but the Owner away too, Co-Owners included.
+async function loadAdminXpBlock(username) {
+  const mine = () => adminSelectedUser === username && $('admin-xp-block'), btn = $('admin-xp-give'), amt = $('admin-xp-amt');
+  const show = r => {
+    if (!mine()) return;
+    const s = r.season, x = r.xp || {};
+    $('admin-xp-now').textContent = s ? `${s.name}, Level ${x.level} of ${s.levels}, ${Number(x.total || 0).toLocaleString()} XP` : 'No pass is on right now';
+    btn.disabled = amt.disabled = !s;
+  };
+  const fail = e => { if (mine()) $('admin-xp-now').textContent = e.message || 'Could not load it.'; };
+  btn.onclick = async () => {
+    const xp = Number(amt.value);
+    if (!Number.isInteger(xp) || xp < 1 || xp > 100000) { toast('Enter a whole number from 1 to 100,000.', 'error'); return; }
+    btn.disabled = true;
+    try {
+      show(await orbsCall('season', { action: 'owner_give', to: username, xp }));
+      amt.value = '';
+      toast(`Gave ${xp.toLocaleString()} XP to ${username}.`);
+      if (username === myUid && window.FxSeason) FxSeason.load();
+    } catch (e) { toast(e.message || 'Could not give XP.', 'error'); btn.disabled = false; }
+  };
+  amt.onkeydown = e => { if (e.key === 'Enter' && !btn.disabled) btn.click(); };
+  try { show(await orbsCall('season', { action: 'owner_look', to: username })); } catch (e) { fail(e); }
 }
 async function adminAdjustOrbs(username, sign) {
   const amt = parseInt($('admin-orbs-amt').value || '0', 10);
@@ -25844,9 +26037,9 @@ function ownedShopRows(u) {
   const rows = [];
   Object.entries(byField).forEach(([field, defs]) => {
     (u[field] || []).forEach(id => {
-      const def = defs.find(d => d.catalog.some(i => i.id === id));
-      const item = def && def.catalog.find(i => i.id === id);
-      rows.push({ field, id, name: item ? item.name : id, label: def ? def.label : 'Removed item', equipped: field === 'ownedBadges' ? equippedBadgesOf(u).includes(id) : defs.some(d => u[d.equipField] === id) });
+      const limited = limitedItems.get(id), def = limited ? SHOP_CATEGORY_DEFS[limited.cat] : defs.find(d => d.catalog.some(i => i.id === id));
+      const item = limited || (def && def.catalog.find(i => i.id === id));
+      rows.push({ field, id, name: item ? item.name : id, label: def ? def.label + (limited ? ' (limited)' : '') : 'Removed item', equipped: def === SHOP_CATEGORY_DEFS.badges ? equippedBadgesOf(u).includes(id) : defs.some(d => u[d.equipField] === id) });
     });
   });
   return rows;
@@ -25864,7 +26057,7 @@ async function adminRemoveItem(username, field, id) {
   if (!isOwner) { toast('Only the owner can remove items.', 'error'); return; }
   if (!guardPlatformTarget(username)) return;
   const defs = Object.values(SHOP_CATEGORY_DEFS).filter(d => d.ownedField === field);
-  const hit = defs.map(d => d.catalog.find(i => i.id === id)).find(Boolean);
+  const hit = defs.map(d => d.catalog.find(i => i.id === id)).find(Boolean) || limitedItems.get(id);
   const name = hit ? hit.name : id;
   confirmAction({
     title: 'Remove Item', body: `Remove ${name} from ${username}? It is taken off their account and unequipped. No Orbs are refunded.`, confirmLabel: 'Remove Item',
@@ -26200,7 +26393,7 @@ addEventListener('pagehide', () => {
 // The Shop's built-in prices, for functions/api/admin/buy, which can't read this file: the Owner's and Co-Owners' apps
 // save them to shopPrices/builtin whenever they differ (unless a newer version of Frixion already saved its own).
 function builtinShopPrices() {
-  const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, banners: SHOP_BANNERS, music: MUSIC_TRACKS, fonts: SHOP_FONTS };
+  const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, banners: SHOP_BANNERS, music: MUSIC_TRACKS, fonts: SHOP_FONTS, titles: SHOP_TITLES };
   return Object.fromEntries(Object.entries(lists).map(([cat, list]) =>
     [cat, Object.fromEntries(list.filter(i => !i.disabled && Number.isInteger(i.price) && i.price >= 0).map(i => [i.id, i.price]))]));
 }
@@ -29568,7 +29761,7 @@ function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 
 // page; online games, challenges and the queue go through the chess route (functions/_lib/frixion-chess.js).
 let chessMod = null, chessLive = null;   // chessLive: the module once it has loaded, so closing it doesn't wait a tick
 function openChess(stage) {
-  if (!chessMod) chessMod = import('./games/chess/chess.js?v=4').then(m => (chessLive = m));
+  if (!chessMod) chessMod = import('./games/chess/chess.js?v=5').then(m => (chessLive = m));
   chessMod.then(m => {
     if (currentGameId !== 'chess') return;
     m.open(stage, chessApi());
@@ -29790,7 +29983,8 @@ let gameBotOn = false, gameBotTimer = 0, gameBotSilent = false, gameBotLockInsta
 let gameBotLastBuy = 0, gameBotLastFloat = 0, gameBotLastSave = 0, gameBotLastStep = 0;
 const gameBotAllowed = () => realOwner();   // (v4.87: the real Owner only, never a Co-Owner; off in /sfmode)
 const gameBotActive = id => gameBotOn && gameBotAllowed() && (!id || currentGameId === id);
-const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && gameWin && !gameWin.hidden);
+// (chess locks its own board while BOT plays, so its lobby, bets and buttons still work)
+const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && currentGameId !== 'chess' && gameWin && !gameWin.hidden);
 
 // While BOT is on, block all human keyboard/text/focus input to the active game until BOT is turned off.
 // Keeps Escape (close game/overlay), the .fg-bar (BOT: ON toggle & close button), overlay chat (#ov-root)
@@ -29830,11 +30024,11 @@ function gameBotInstallLockout() {
 function gameBotSyncUI() {
   const allowed = gameBotAllowed();
   if (!allowed && gameBotOn) gameBotSet(false);
-  const locked = !!(allowed && gameBotOn);
+  const locked = !!(allowed && gameBotOn), holds = locked && currentGameId !== 'chess';
   const win = gameWin && gameWin.querySelector('.fg-window');
-  if (win) win.classList.toggle('bot-on', locked);
+  if (win) win.classList.toggle('bot-on', holds);
   const stage = gameWin && gameWin.querySelector('#game-stage');
-  if (stage) stage.inert = locked;
+  if (stage) stage.inert = holds;
   const btn = gameWin && gameWin.querySelector('#fg-bot-btn');
   if (!btn) return;
   btn.classList.toggle('hidden', !allowed);
@@ -31021,7 +31215,10 @@ const EGGS = [
   // December 2026 (the UI size keys and Christmas)
   { id: 'hohoho', t: 'e', name: 'Ho Ho Ho', how: 'Type "hohoho" anywhere.', hint: 'Type what Santa says, as one word.' },
   { id: 'resizer', t: 'e', name: 'Resizer', how: 'Change the UI size 10 times in 8 seconds (Ctrl + and Ctrl -).', hint: 'Ctrl + and Ctrl - change the size of Frixion. Use them 10 times, fast.' },
-  { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag.', hint: 'Find all the others.' },
+  // v4.89 (titles and the Inventory)
+  { id: 'manytitles', t: 'm', name: 'Identity Crisis', how: 'Equip 3 different titles within a minute.', hint: 'You can only wear one title at a time. Try a few, fast.' },
+  { id: 'emptypockets', t: 'e', name: 'Empty Pockets', how: 'Search your Inventory for "nothing".', hint: 'Look for nothing in your Inventory.' },
+  { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
 let eggFoundSet = new Set(), eggsLoaded = false, eggsLoadPromise = null;
@@ -31059,7 +31256,7 @@ function crackerCheck() {
   const left = EGGS.filter(e => !eggFoundSet.has(e.id)).length, KEY = 'frixion_cracker_told', told = `${myUid}:${EGGS.length}`;
   if (!left) { orbsCall('egg', { egg: 'lastegg' }).catch(() => {}); return; }
   try { if (localStorage.getItem(KEY) === told) return; localStorage.setItem(KEY, told); } catch (e) {}
-  eggToast('New easter eggs', `${left === 1 ? '1 new one was' : left + ' new ones were'} added. Find ${left === 1 ? 'it' : 'them'} to get your Cracker tag back.`);
+  eggToast('New easter eggs', `${left === 1 ? '1 new one was' : left + ' new ones were'} added. Find ${left === 1 ? 'it' : 'them'} to get your Cracker tag and title back.`);
 }
 // SHA-256 of a secret answer, the same way functions/api/admin/egg works it out.
 async function eggHash(answer) {
@@ -31346,13 +31543,15 @@ function eggEffect(id, first) {
     case 'scammed': eggToast('Scammed', 'The AI kept the tip. It always does.'); return;
     case 'hohoho': eggParticles('snow', 12000); eggToast('Merry Christmas.'); return;
     case 'resizer': eggToast('Resizer', 'Ctrl 0 sets it back to 100%.'); return;
+    case 'manytitles': eggToast('Identity Crisis', '3 titles in one minute.'); return;
+    case 'emptypockets': eggToast('Empty Pockets', 'You found nothing.'); return;
     case 'tabhopper': eggToast('Can\'t Decide', 'Left, right, left, right.'); return;
     case 'bigdreams': eggToast('Big Dreams', 'Someone is going to need a lot of Orbs.'); return;
     case 'makeover': eggToast('Makeover', 'Who is this? You look great.'); return;
     case 'jailshop': eggToast('Commissary', 'Orbs only. No IOUs.'); return;
     case 'jailbuy': eggToast('Contraband', 'Keep it out of sight.'); return;
     case 'jailall': eggToast('Kingpin', 'You run this block now.'); return;
-    case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag is yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
+    case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
 // ---- the triggers that live here (the rest are in the code they belong to: search for eggFind) ----
@@ -31445,7 +31644,7 @@ function renderEggSettings() {
   if (!el || !myProfile) return;
   const found = EGGS.filter(e => eggFoundSet.has(e.id));
   el.innerHTML = `<div class="egg-head"><span class="egg-title">Easter Eggs</span><span class="egg-count">${found.length} of ${EGGS.length} found</span></div>
-    <div class="egg-sub">${hasCracker(myProfile) ? 'You found all of them. The red Cracker tag is yours until new eggs get added.' : myProfile.cracker ? `New eggs were added since you got the Cracker tag. Find the last ${EGGS.length - found.length} to get it back.` : `They're hidden around Frixion. Each one gives Orbs the first time you find it, and harder ones give more. Find all ${EGGS.length} for a red Cracker tag next to your name.`}</div>
+    <div class="egg-sub">${hasCracker(myProfile) ? 'You found all of them. The red Cracker tag and the Cracker title are yours until new eggs get added.' : myProfile.cracker ? `New eggs were added since you got the Cracker tag and title. Find the last ${EGGS.length - found.length} to get them back.` : `They're hidden around Frixion. Each one gives Orbs the first time you find it, and harder ones give more. Find all ${EGGS.length} for a red Cracker tag next to your name.`}</div>
     <div class="egg-grid">${EGGS.map(e => eggFoundSet.has(e.id)
       ? `<button type="button" class="egg-chip found t-${e.t}" data-egg="${e.id}">${esc(e.name)}</button>`
       : `<button type="button" class="egg-chip t-${e.t}" data-egg="${e.id}">???</button>`).join('')}</div>
@@ -31494,6 +31693,7 @@ const EGG_GROUPS = [
   ['Deliveries & the Jail Commissary (v4.87)', ['tipdriver', 'factorydonor', 'scammed', 'jailshop', 'jailbuy', 'jailall']],
   ['Profiles (v4.88)', ['tabhopper', 'bigdreams', 'makeover']],
   ['Christmas & UI size (December 2026)', ['hohoho', 'resizer']],
+  ['Titles & Inventory (v4.89)', ['manytitles', 'emptypockets']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -31564,7 +31764,7 @@ async function obtainEggDirectly(id) {
 // ============================================================
 const QO_MAX = 30;
 const QO_KINDS = [
-  { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'pass', label: 'Seasonal Pass' }, { k: 'codes', label: 'Codes' },
+  { k: 'friends', label: 'Friends' }, { k: 'inventory', label: 'Inventory' }, { k: 'shop', label: 'Shop' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'pass', label: 'Seasonal Pass' }, { k: 'codes', label: 'Codes' },
   { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'applications', label: 'Applications' }, { k: 'sapphireai', label: 'SapphireAI' },
   { k: 'updatelog', label: 'Update Log' }, { k: 'batches', label: 'Batches' },   // (#143: Settings > App, opened straight to that page)
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
@@ -31740,7 +31940,7 @@ function qoOpen(x) {
   if (x.t === 'blackmarket') { if (typeof window.openBlackMarketWindow === 'function') window.openBlackMarketWindow(); else gone(); return; }
   if (x.t === 'panel') { if (isAdmin || isOwner) openAdminEntry(); else gone(); return; }
   if (x.t === 'codes') { openCodes(); return; }
-  if (['friends', 'shop', 'casino', 'bank', 'pass', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
+  if (['friends', 'inventory', 'shop', 'casino', 'bank', 'pass', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
   if (x.t === 'shopfav') {   // (#141)
     goHomePage('shop');
     const tab = document.querySelector('.shop-tab[data-shop-tab="favorites"]');

@@ -177,6 +177,7 @@ const seasonDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, activeSubPlanOf, resolveEffectiveUser,
   assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
   walletPath, hackUserPath, gubbyUserPath, gubbyCreditWrites, eggCount: () => EGG_COUNT,
+  USERNAME, isOwner: u => isRealOwner(u),     // (giving someone XP: the real Owner only, not Co-Owners)
 });
 // The writes for a Shop purchase that comes by delivery, on `to`'s list (the buyer's, or who a gift is for): the list
 // (checked against the read `toProf`) with the buyer's Orbs change riding along when it's their own list, the charge's
@@ -879,6 +880,7 @@ const SHOP = {
   music: ['ownedMusic', 'equippedMusic', null],
   pings: ['ownedPings', 'equippedPing', null],
   fonts: ['ownedFonts', 'equippedFont', null],   // (#129, v4.85: built-in only, priced from shopPrices/builtin)
+  titles: ['ownedBadges', 'equippedTitle', null],   // (2026-12-21: built-in only too; ids ttl_, kept with the badges, whose list only the server can add to)
 };
 // Staff-made songs and pings live in one config document each; fonts have none.
 const SHOP_CONFIG_DOC = { music: 'config/customMusic', pings: 'config/customPings' };
@@ -1326,6 +1328,7 @@ const EGGS = {
   jailshop: 'm', jailbuy: 'm', jailall: 'h',                              // #128 jail /shop: open it in jail, buy there, buy every item
   tabhopper: 'e', bigdreams: 'e', makeover: 'm',                          // v4.88 profiles: 6 tab switches in 5s, 10 things wished for, a whole new look
   hohoho: 'e', resizer: 'e',                                              // December 2026: "hohoho", 10 UI size changes in 8s
+  manytitles: 'm', emptypockets: 'e',                                     // v4.89: 3 titles worn in a minute, "nothing" searched in the Inventory
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
   codeb2: ['e', 'c886bb737cc711b2dfcb069ea8179dc430661db13a38113ddf718b9098f653c7'],
@@ -6807,7 +6810,7 @@ async function aiRoute(env, b, ctx = null) {
         '- {"type":"send_message","text":"..."} (sends a message to the currently open chat)',
         '- {"type":"draft_message","text":"..."} (puts a draft into the message box without sending)',
         '- {"type":"schedule_message","text":"...","delayMinutes":10} (schedules a message in the open chat)',
-        '- {"type":"open_view","view":"friends|games|casino|codes|shop|bank|settings|plugins|scheduled|sapphireai|terminal|announcements"}',
+        '- {"type":"open_view","view":"friends|games|inventory|casino|codes|shop|bank|settings|plugins|scheduled|sapphireai|terminal|announcements"}',
         '- {"type":"open_dm","username":"..."} (opens a DM with that username)',
         '- {"type":"toggle_plugin","plugin":"venion|terminal|nightlight|clankerplus","on":true}',
         '- {"type":"set_theme","theme":"dark|light|sync|ash|onyx"}',

@@ -13,7 +13,7 @@ const BUNDLE_ITEM_ID = /^(?!__)[A-Za-z0-9_-]{1,100}$/;
 const BUNDLE_OWNED = {
   decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates', profile_effects: 'ownedProfileEffects',
   profile_frames: 'ownedProfileFrames', badges: 'ownedBadges', themes: 'ownedThemes', banners: 'ownedBanners', music: 'ownedMusic',
-  pings: 'ownedPings', fonts: 'ownedFonts',
+  pings: 'ownedPings', fonts: 'ownedFonts', titles: 'ownedBadges',
 };
 // Items are 'kind:id', like favorites. pct: % off the items' total; or price: a set number of Orbs instead.
 const BUILTIN_BUNDLES = [

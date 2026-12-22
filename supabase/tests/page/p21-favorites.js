@@ -23,10 +23,12 @@ const go = async k => { switchShopTab(k, document.querySelector(`.shop-tab[data-
 {
   const bad = [];
   for (const k of ['featured', 'bundles', 'holiday', ...Object.keys(SHOP_CATEGORY_DEFS)]) {
-    const cards = [...(await go(k)).querySelectorAll('.shop-item-card, .bundle-card, .hol-item')], off = cards.filter(c => c.querySelectorAll('.sic-fav[data-fav]').length !== 1).length;
+    const cards = [...(await go(k)).querySelectorAll('.shop-item-card:not(.is-earned-title), .bundle-card, .hol-item')], off = cards.filter(c => c.querySelectorAll('.sic-fav[data-fav]').length !== 1).length;
     if (off || (!cards.length && ['featured', 'bundles', 'themes', 'pings'].includes(k))) bad.push([k, off, cards.length]);
   }
   check('every card in every Shop tab has one heart', !bad.length, bad);
+  const earned = [...(await go('titles')).querySelectorAll('.is-earned-title')];
+  check('...except titles you can only earn: nobody can buy you those', earned.length >= 9 && !earned.some(c => c.querySelector('.sic-fav')), earned.length);
 }
 (await go('themes')).querySelector('[data-free-theme="onyx"] .sic-fav').click();
 await saved(f => f.length === 1);

@@ -23,6 +23,7 @@ export const JANUARY = {
     0: 'lim_j_dc_frostwings', 10: 'lim_j_pe_blizzard', 18: 'lim_j_bd_wolf', 25: 'lim_j_pf_shatter', 34: 'lim_j_np_shards',
     42: 'lim_j_bn_wastes', 50: 'lim_j_dc_dragon', 58: 'lim_j_mk_ice', 66: 'lim_j_bn_avalanche', 75: 'lim_j_pe_heart',
   },
+  end: 'lim_j_ti_unfrozen', grow: [10, 5],
   gubbyFree: { 8: S, 21: S, 29: S, 38: M, 46: M, 54: M, 63: M, 71: L },
   gubbyPlus: { 5: S, 14: S, 22: S, 29: M, 38: M, 46: M, 54: M, 62: L, 71: L },
 };

@@ -1931,6 +1931,7 @@ body.theme-light .pe-pick .swatch.selected { border-color: #1e1f22; }
 .profile-box.fx-on .profile-fx-canvas { display: block; }
 .profile-fx-canvas.pfx-front { z-index: 6; }
 .profile-box.fx-on .profile-body { background: linear-gradient(transparent, color-mix(in srgb, var(--bg-secondary) 64%, transparent) 48px); }   /* (it fades in, so no edge shows across the effect) */
+.profile-box.fx-on .profile-main::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; background: linear-gradient(color-mix(in srgb, var(--bg-secondary) 64%, transparent), transparent); pointer-events: none; }   /* (and out again at the bottom) */
 .pfx-preview { height: 96px; }
 .pfx-preview canvas { display: block; width: 100%; height: 100%; }
 .profile-effect-overlay .particle, .sic-effect-preview .particle { position: absolute; top: -12%; will-change: top, transform, opacity; }
@@ -2103,6 +2104,48 @@ body.theme-light .pe-pick .swatch.selected { border-color: #1e1f22; }
 .sic-theme-name { font-size: 14px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.5); text-align: left; }
 .is-theme-card .sic-animated-tag { background: rgba(255,255,255,.18); color: #fff; flex-shrink: 0; }
 /* ============ EASTER EGGS (v4.62) ============ */
+/* Titles (2026-12-21, titleChipHTML): the tag someone picked to show next to their name. Flat, in normal letters, so it
+   never looks like a rank. The rarer it is, the more color it has; Mythic ones change color slowly. */
+.title-chip { --tt-ink: var(--text-muted); display: inline-block; max-width: 150px; margin-left: 6px; padding: 0 6px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  vertical-align: middle; font-size: 11px; font-weight: 600; line-height: 17px; letter-spacing: 0; text-transform: none; color: var(--tt-ink); background: var(--tt-a, rgba(140,146,158,.16)); }
+.tt-uncommon { --tt-ink: #5cc48d; --tt-a: rgba(72,190,130,.16); }
+.tt-rare { --tt-ink: #76b0ff; --tt-a: rgba(76,146,255,.18); }
+.tt-epic { --tt-ink: #c79bff; --tt-a: rgba(160,100,255,.2); }
+.tt-legendary { --tt-ink: #2b1b00; --tt-a: #e9ae33; }
+.tt-mythic { animation: ttShift 5s ease-in-out infinite alternate; }
+@keyframes ttShift { from { background-color: var(--tt-a); } to { background-color: var(--tt-b); } }
+html[data-epilepsy] .tt-mythic { animation: none; }
+@media (prefers-reduced-motion: reduce) { .tt-mythic { animation: none; } }
+body.theme-light .tt-uncommon { --tt-ink: #176b42; }
+body.theme-light .tt-rare { --tt-ink: #1c57ad; }
+body.theme-light .tt-epic { --tt-ink: #6a2fb8; }
+/* in a member list it's on its own line under the name */
+.member-row .title-chip { display: block; width: max-content; max-width: 100%; margin: 1px 0 0; }
+/* on a profile it's under the username; on a nameplate (they're dark) the tinted ones get a solid dark back */
+.profile-title:empty { display: none; }
+.profile-title { margin-top: 7px; line-height: 0; }
+.profile-title .title-chip { margin: 0; max-width: 100%; padding: 0 8px; font-size: 12.5px; line-height: 21px; border-radius: 5px; }
+.profile-name-block.has-nameplate .title-chip:is(.tt-common, .tt-uncommon, .tt-rare, .tt-epic) { background: rgba(14,15,18,.72); }
+.profile-name-block.has-nameplate .tt-common { --tt-ink: #d3d6dc; }
+body.theme-light .profile-name-block.has-nameplate .tt-uncommon { --tt-ink: #5cc48d; }
+body.theme-light .profile-name-block.has-nameplate .tt-rare { --tt-ink: #76b0ff; }
+body.theme-light .profile-name-block.has-nameplate .tt-epic { --tt-ink: #c79bff; }
+/* the Shop: you, your name, the title; the ones you earn show how far you are */
+.sic-title-preview { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-width: 0; }
+.sic-title-preview .stp-name { max-width: 100%; margin: 7px 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; line-height: 1.25; color: var(--text-normal); }
+.sic-title-preview .title-chip { margin: 0; max-width: 100%; }
+.tt-goal { display: flex; flex-direction: column; justify-content: center; gap: 5px; width: 100%; min-height: 32px; margin-top: auto; font-size: 12px; color: var(--text-muted); text-align: center; font-variant-numeric: tabular-nums; }
+.tt-bar { display: block; height: 6px; border-radius: 3px; overflow: hidden; background: var(--bg-modifier-selected); }
+.tt-bar i { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--accent); }
+/* small pictures of one: a bundle's tile, the Inventory, a wishlist, the profile's editing bar */
+.bnd-title, .pw-title { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; max-width: 100%; min-width: 0; }
+.bnd-title .title-chip, .pw-title .title-chip { margin: 0; max-width: 100%; }
+.bnd-title .title-chip { padding: 0 5px; font-size: 10px; line-height: 15px; }
+.pw-title { padding: 0 8px; gap: 8px; }
+.pe-strip .title-chip { margin: 0; font-size: 12.5px; line-height: 22px; padding: 0 9px; max-width: calc(100% - 20px); }
+.pe-opts.is-titles { display: flex; flex-wrap: wrap; }
+.is-titles .pe-opt { aspect-ratio: auto; height: 34px; padding: 0 9px; display: inline-flex; align-items: center; }
+.is-titles .title-chip { margin: 0; }
 .cracker-tag { display: inline-block; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; padding: 1px 6px;
   border-radius: 3px; margin-left: 5px; vertical-align: middle; background: #c4161c; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
 /* the name box at the bottom left is narrow: with a staff tag already there, the Cracker tag would be cut off */
@@ -3442,8 +3485,7 @@ body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: 
 .fg-bot-btn:hover { color: var(--text-normal); border-color: rgba(255,255,255,.22); }
 .fg-bot-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); flex-shrink: 0; }
 .fg-bot-btn.on {
-  color: #fff; background: rgba(35,165,90,.22); border-color: #23a55a;
-  box-shadow: 0 0 14px rgba(35,165,90,.35);
+  color: var(--text-normal); background: rgba(35,165,90,.22); border-color: #23a55a;
 }
 .fg-bot-btn.on .fg-bot-dot { background: #38e07b; box-shadow: 0 0 8px #38e07b; animation: fgBotPulse 1.4s ease-in-out infinite; }
 @keyframes fgBotPulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }

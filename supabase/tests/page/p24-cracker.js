@@ -16,7 +16,7 @@ try {
   await reload();
   check('...once', said() === '', said());
   renderEggSettings();
-  check('...and so does the egg list in Settings', /Find the last 2 to get it back/.test($('egg-block').textContent), $('egg-block').querySelector('.egg-sub').textContent);
+  check('...and so does the egg list in Settings', /Find the last 2 to get them back/.test($('egg-block').textContent), $('egg-block').querySelector('.egg-sub').textContent);
   const a = await orbsCall('egg', { egg: missing[0] }), b = await orbsCall('egg', { egg: missing[1] });
   check('finding both gives it back', !a.cracker && b.cracker === true && !!await until(() => hasCracker(myProfile)) && /cracker-tag/.test(roleTag(myProfile)), { a: a.cracker, b: b.cracker, c: myProfile.cracker });
   await T.patch('users/Sumi', { cracker: true });

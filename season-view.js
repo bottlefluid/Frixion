@@ -205,38 +205,44 @@ function markOwned(list) {
 // ============================================================
 const P = { el: null, sel: null, run: null, busy: '', season: '' };
 const passShown = () => !!P.el && P.el.isConnected && !P.el.classList.contains('hidden');
-const levelsOf = s => s.season.levels;
-const rewardAt = (s, row, lv) => (levelsOf(s)[lv] || {})[row] || null;
+const levelsOf = s => s.season.levels, lastOf = s => levelsOf(s).length - 1;
+// Rows: 'f' (free), 'p' (Seasonal Pass+) and 'e' (the endless Orbs after everything). The title for finishing the pass is
+// on the free row, one past the last level.
+const rewardAt = (s, row, lv) => (row === 'e' ? { t: 'orbs', n: s.season.endless.orbs } : row === 'f' && lv === lastOf(s) + 1 ? s.season.end : (levelsOf(s)[lv] || {})[row]) || null;
+const endlessLeft = s => Math.max(0, num(s.xp.endless) - num(s.claimed.e));
 // 'claimed', 'ready', 'plus' (needs Frixion Pro) or 'locked' (a higher level)
 function stateOf(s, row, lv) {
+  if (row === 'e') return endlessLeft(s) ? 'ready' : 'locked';
   if (s.claimed[row].includes(lv)) return 'claimed';
   if (row === 'p' && !s.plan.plus) return 'plus';
-  return lv <= s.xp.level ? 'ready' : 'locked';
+  return lv <= s.xp.level + (s.xp.level >= lastOf(s) ? 1 : 0) ? 'ready' : 'locked';
 }
 // What the big card shows until you pick something: something to claim, else the next limited item
 function pickReward(s) {
   const all = [];
-  levelsOf(s).forEach((l, lv) => ['f', 'p'].forEach(row => { if (l[row]) all.push({ row, lv, r: l[row], st: stateOf(s, row, lv) }); }));
+  const add = (row, lv) => { const r = rewardAt(s, row, lv); if (r) all.push({ row, lv, r, st: stateOf(s, row, lv) }); };
+  levelsOf(s).forEach((l, lv) => { add('f', lv); add('p', lv); });
+  add('f', lastOf(s) + 1); add('e', 0);
   const hit = all.find(x => x.st === 'ready' && x.r.t === 'item') || all.find(x => x.st === 'ready')
-    || all.find(x => x.r.t === 'item' && x.lv > s.xp.level && (x.row === 'f' || s.plan.plus)) || all[all.length - 1];
+    || all.find(x => x.r.t === 'item' && x.st === 'locked') || all[all.length - 1];
   return { row: hit.row, lv: hit.lv };
 }
 function stageHTML(s) {
-  const { row, lv } = P.sel, r = rewardAt(s, row, lv), it = itemOf(r), st = stateOf(s, row, lv), item = r && r.t === 'item';
-  let xpLeft = 0;
-  for (let i = s.xp.level + 1; i <= lv; i++) xpLeft += levelsOf(s)[i].need;
+  const { row, lv } = P.sel, r = rewardAt(s, row, lv), it = itemOf(r), st = stateOf(s, row, lv), item = r && r.t === 'item', last = lastOf(s), more = row === 'e', en = s.season.endless;
+  let xpLeft = more ? en.xp : 0;
+  for (let i = s.xp.level + 1; i <= Math.min(more ? last : lv, last); i++) xpLeft += levelsOf(s)[i].need;
   xpLeft = Math.max(0, xpLeft - s.xp.into);
   let btn;
   if (P.busy) btn = '<button type="button" class="sp-btn" disabled>Please wait...</button>';
-  else if (st === 'ready') btn = '<button type="button" class="sp-btn" data-sv="claim">Claim</button>';
+  else if (st === 'ready') btn = `<button type="button" class="sp-btn" data-sv="claim">${more ? `Claim ${fmtOrbs(endlessLeft(s) * en.orbs)} Orbs` : 'Claim'}</button>`;
   else if (st === 'plus') btn = '<button type="button" class="sp-btn is-plus" data-sv="plans">Get it with Frixion Pro</button>';
   else if (st === 'locked') btn = `<div class="sp-stage-need">${LOCK} ${xpLeft.toLocaleString()} XP to go</div>`;
   else if (item && it) { const on = wearing(r); btn = `<button type="button" class="sp-btn is-quiet" data-sv="wear" data-cat="${esc(r.cat)}" data-id="${esc(r.id)}" data-off="${on ? 1 : ''}">${on ? 'Unequip' : 'Equip'}</button>`; }
   else btn = `<div class="sp-stage-need is-done">${CHECK} Claimed</div>`;
-  return `<div class="sp-stage-top"><span>${lv ? `Level ${lv}` : 'Instant'}</span><span class="sp-stage-row${row === 'p' ? ' is-plus' : ''}">${row === 'p' ? 'Seasonal Pass+' : 'Free'}</span></div>
+  return `<div class="sp-stage-top"><span>${more ? 'Infinity' : lv > last ? `After level ${last}` : lv ? `Level ${lv}` : 'Instant'}</span><span class="sp-stage-row${row === 'p' ? ' is-plus' : ''}">${row === 'p' ? 'Seasonal Pass+' : 'Free'}</span></div>
     <div class="sp-stage-art${item ? ` is-${esc(r.cat)}` : ''}">${it ? shopItemPreviewHTML(r.cat, it) : rewardArt(r, 84)}</div>
     <div class="sp-stage-name">${esc(rewardName(r))}</div>
-    <div class="sp-stage-desc">${item ? `<b>Limited ${esc(kindOf(r.cat))}.</b> ${esc(it ? it.desc : '')}` : r.t === 'orbs' ? 'Orbs for the Shop, games and the Bank.' : 'GubbyCoin added to your wallet.'}</div>${btn}`;
+    <div class="sp-stage-desc">${item ? `<b>Limited ${esc(kindOf(r.cat))}.</b> ${esc(it ? it.desc : '')}` : more ? `After level ${last}, every ${en.xp} XP gives ${fmtOrbs(en.orbs)} more Orbs. There is no limit.` : r.t === 'orbs' ? 'Orbs for the Shop, games and the Bank.' : 'GubbyCoin added to your wallet.'}</div>${btn}`;
 }
 const BOW = '<svg class="sp-bow" viewBox="0 0 60 30" width="58" height="29" aria-hidden="true"><path d="M30 20C18 2 4 2 5 13s16 11 25 7z" fill="#ffd970"/><path d="M30 20C42 2 56 2 55 13s-16 11-25 7z" fill="#f0b93a"/><path d="M12 13q6-5 14 5M48 13q-6-5-14 5" stroke="#a8741a" stroke-width="1.600" fill="none"/><rect x="24.500" y="13" width="11" height="11" rx="3" fill="#ffe9a3"/><path d="M27 23l-7 7h7l3-5 3 5h7l-7-7z" fill="#e0a52c"/></svg>';
 const SHARDS = '<svg class="sp-bow" viewBox="0 0 90 34" width="88" height="33" aria-hidden="true"><path d="M8 34L16 14l10 20zM64 34l12-22 8 22z" fill="#5fb8e6"/><path d="M22 34L34 6l12 28zM48 34l12-24 8 24z" fill="#a8e4ff"/><path d="M34 6l12 28H34zM60 10l8 24h-9z" fill="#4c9fd0"/><path d="M36 34L46 0l12 34z" fill="#e6f9ff"/><path d="M46 0l12 34H45z" fill="#8fd4f5"/></svg>';
@@ -249,13 +255,24 @@ function cellHTML(s, row, lv, ice) {
     + `${ms ? (ice ? SHARDS : BOW) : ''}<span class="sp-cell-in"><span class="sp-cell-art">${item ? tileArt(r) : rewardArt(r, ms ? 50 : 40)}</span><span class="sp-cell-txt">${label}</span>${item ? `<span class="sp-cell-kind">${esc(kindOf(r.cat))}</span>` : ''}</span>`
     + `${st === 'claimed' ? `<span class="sp-mark is-check">${CHECK}</span>` : st === 'plus' ? `<span class="sp-mark">${LOCK}</span>` : st === 'ready' ? '<span class="sp-go" data-sv="claim-here">Claim</span>' : ''}</button>`;
 }
+// After the last level: the pass's title, then the endless Orbs. Everyone who finishes gets both.
+function endHTML(s) {
+  const last = lastOf(s), done = s.xp.level >= last, en = s.season.endless, cell = (row, lv, cls, label, inner) => {
+    const st = stateOf(s, row, lv), sel = P.sel && P.sel.row === row && P.sel.lv === lv;
+    return `<button type="button" class="sp-cell is-tall is-${st} ${cls}${sel ? ' is-sel' : ''}" data-sv="cell" data-row="${row}" data-lv="${lv}" aria-label="${esc(label)}${st === 'claimed' ? ', claimed' : st === 'ready' ? ', ready to claim' : ''}"><span class="sp-cell-in">${inner}</span>`
+      + `${st === 'claimed' ? `<span class="sp-mark is-check">${CHECK}</span>` : st === 'ready' ? '<span class="sp-go" data-sv="claim-here">Claim</span>' : ''}</button>`;
+  };
+  const t = s.season.end, it = itemOf(t);
+  return (t ? `<div class="sp-col is-end" data-col="${last + 1}">${cell('f', last + 1, 'is-item', `After level ${last}: the title ${rewardName(t)}`, `<span class="sp-tall-h">Finish the pass</span><span class="sp-end-t">${it ? titleChipHTML(it) : LOCK}</span><span class="sp-cell-kind">Title</span>`)}</div>` : '')
+    + `<div class="sp-col is-inf" data-col="inf"><span class="sp-inf-h">Infinity</span>${cell('e', 0, 'is-inf', `Infinity: ${en.orbs} Orbs for every ${en.xp} XP`, `${rewardArt({ t: 'orbs', n: 1e6 }, 72)}<span class="sp-cell-txt">${fmtOrbs(en.orbs)}</span><span class="sp-cell-kind">Every ${en.xp} XP</span><span class="sp-inf-n">&infin;${(num(s.claimed.e) + 1).toLocaleString()}</span>${done ? barHTML(s.xp.into, s.xp.need) : ''}`)}</div>`;
+}
 function trackHTML(s) {
-  const ice = s.season.theme === 'ice', at = s.xp.level, part = s.xp.need ? s.xp.into / s.xp.need : 0;
+  const ice = s.season.theme === 'ice', at = s.xp.level, last = lastOf(s), part = s.xp.need ? s.xp.into / s.xp.need : 0;
   const pct = v => Math.round(Math.max(0, Math.min(1, v)) * 100) + '%';
   const cols = levelsOf(s).map((l, lv) => {
     const fillL = lv <= at ? 1 : lv === at + 1 ? part * 2 - 1 : 0, fillR = lv < at ? 1 : lv === at ? part * 2 : 0;
-    return `<div class="sp-col${s.season.milestones.includes(lv) ? ' is-ms' : ''}${lv <= at ? ' is-reached' : ''}" data-col="${lv}"><div class="sp-slot is-free">${cellHTML(s, 'f', lv, ice)}</div><div class="sp-step" style="--l:${pct(fillL)};--r:${pct(fillR)}"><b>${lv}</b></div><div class="sp-slot is-plus">${cellHTML(s, 'p', lv, ice)}</div></div>`;
-  }).join('');
+    return `<div class="sp-col${s.season.milestones.includes(lv) ? ' is-ms' : ''}${lv <= at ? ' is-reached' : ''}${lv === last ? ' is-last' : ''}" data-col="${lv}"><div class="sp-slot is-free">${cellHTML(s, 'f', lv, ice)}</div><div class="sp-step" style="--l:${pct(fillL)};--r:${pct(fillR)}"><b>${lv}</b></div><div class="sp-slot is-plus">${cellHTML(s, 'p', lv, ice)}</div></div>`;
+  }).join('') + endHTML(s);
   return `<section class="sp-track-box" aria-label="Rewards">
     <button type="button" class="sp-arrow is-l" data-sv="left" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="sp-rows" aria-hidden="true"><span>Free</span><span class="is-plus">${s.plan.plus ? '' : LOCK} Seasonal Pass+</span></div>
@@ -274,7 +291,7 @@ function passHTML(s) {
   if (se.boost > 1) chips.push(`<span class="sp-chip is-boost" title="${esc(se.boostWhy)}"><b>${se.boost}x XP</b> for everyone</span>`);
   if (plan.mult > 1) chips.push(`<span class="sp-chip is-boost"><b>${plan.mult}x XP</b> with ${esc(plan.name)}</span>`);
   if (plan.plus) chips.push(`<span class="sp-chip is-plus">${CHECK} Seasonal Pass+</span>`);
-  const next = x.level < levelsOf(s).length - 1;
+  const last = lastOf(s), next = x.level < last, en = se.endless;
   const badgeArt = ice
     ? '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2l40 22 6 44-32 30H30L4 66l8-42z" fill="#e6f9ff"/><path d="M50 9l34 19 5 37-27 25H34L11 64l7-36z" fill="#12507a"/><path d="M50 9l34 19 5 37-27 25-12-8z" fill="#0b3557"/><path d="M50 9L18 28l-7 36z" fill="#2b84b5"/></svg>'
     : '<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="41" y="0" width="18" height="13" rx="3" fill="#d9a93c"/><circle cx="50" cy="55" r="44" fill="#f6cf6b"/><circle cx="50" cy="55" r="39" fill="#b3223a"/><path d="M50 16a39 39 0 0 1 0 78 52 52 0 0 0 0-78z" fill="#871428"/><path d="M22 38a33 33 0 0 1 17-15" stroke="#ff9aa8" stroke-width="5" stroke-linecap="round" fill="none"/></svg>';
@@ -283,7 +300,7 @@ function passHTML(s) {
       <div class="sp-hero-l">
         <h2 class="sp-title">${esc(se.name)}</h2><p class="sp-blurb">${esc(se.month)} Seasonal Pass. ${esc(se.blurb)}</p><div class="sp-chips">${chips.join('')}</div>
         <div class="sp-lvl"><div class="sp-lvl-b">${badgeArt}<span><i>Level</i><b>${x.level}</b></span></div>
-          <div class="sp-lvl-t"><div class="sp-lvl-n">${next ? `<b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to level ${x.level + 1}` : 'You finished the whole pass.'}</div>${barHTML(x.into, x.need)}
+          <div class="sp-lvl-t"><div class="sp-lvl-n">${next ? `<b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to level ${x.level + 1}` : `Pass finished. <b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to ${fmtOrbs(en.orbs)} more Orbs`}</div>${barHTML(x.into, x.need)}
           ${s.ready ? `<button type="button" class="sp-btn" data-sv="claim-all"${P.busy ? ' disabled' : ''}>${s.ready === 1 ? 'Claim 1 reward' : `Claim all ${s.ready} rewards`}</button>` : ''}</div></div>
       </div>
       <aside class="sp-stage" aria-live="polite">${stageHTML(s)}</aside>
@@ -296,6 +313,7 @@ function passHTML(s) {
         <div class="sp-how"><b>Play games.</b> Every 1,000 Orbs you earn from games gives ${Math.round(1000 / x.perOrbs)} XP. Today: ${Math.floor(x.games).toLocaleString()} of ${Math.floor(x.gamesMax).toLocaleString()} XP.</div>${barHTML(x.games, x.gamesMax)}
         <div class="sp-how"><b>Do quests.</b> They're tracked automatically, and the XP is added when one is done.</div>
         <div class="sp-how"><b>Have Frixion Ultra or Max.</b> Ultra gets 1.5x XP and Max gets 2x.</div>
+        <div class="sp-how"><b>Keep going after level ${last}.</b> Every ${en.xp} XP after that gives ${fmtOrbs(en.orbs)} Orbs, with no limit.</div>
         ${se.boost > 1 ? `<div class="sp-how">${esc(se.boostWhy)}</div>` : ''}
         <div class="sp-how is-faint">You keep limited items permanently. Rewards you reached can still be claimed for a week after the pass ends.</div></section></div>
   </div>`;
@@ -324,7 +342,7 @@ function paintPass() {
   P.el.innerHTML = passHTML(s);
   P.el.scrollTop = top;
   const track = P.el.querySelector('.sp-track');
-  if (keep != null) track.scrollLeft = keep; else toLevel(Math.max(P.sel.lv && stateOf(s, P.sel.row, P.sel.lv) === 'ready' ? P.sel.lv : 0, s.xp.level), false);
+  if (keep != null) track.scrollLeft = keep; else toLevel(P.sel.row === 'e' ? 'inf' : Math.max(P.sel.lv && stateOf(s, P.sel.row, P.sel.lv) === 'ready' ? P.sel.lv : 0, s.xp.level), false);
   wireTrack(track);
   wireFxPreviews(P.el.querySelector('.sp-cols'));
   runStage();

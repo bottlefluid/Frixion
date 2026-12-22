@@ -208,13 +208,14 @@
 /* evaluation bar: the white part grows from White's side */
 .chs .chs-evalbar {
   position: relative; width: 22px; height: var(--chs-board); overflow: hidden; border-radius: 6px;
-  background: #34363c; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+  background: #17181b;
 }
+.chs .chs-evalbar::after { content: ''; position: absolute; inset: 0; border: 1px solid rgba(128, 132, 142, .45); border-radius: 6px; pointer-events: none; }
 .chs .chs-eval-w { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f2f3f6; transition: height .5s cubic-bezier(.2, .8, .3, 1); }
 .chs .chs-evalbar.flip .chs-eval-w { top: 0; bottom: auto; }
 .chs .chs-eval-lbl {
   position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none;
-  font-size: 9.5px; font-weight: 800; line-height: 1; letter-spacing: -.3px; text-align: center; font-variant-numeric: tabular-nums;
+  font-size: 9px; font-weight: 800; line-height: 1; letter-spacing: -.45px; text-align: center; font-variant-numeric: tabular-nums;
 }
 .chs .chs-eval-lbl.at-bottom { bottom: 5px; }
 .chs .chs-eval-lbl.at-top { top: 5px; }
@@ -397,6 +398,8 @@
 /* style.css gives every game-window button min-height: 40px on phones; the round and small ones keep their own size */
 .chs .chs-pav, .chs .chs-row-av, .chs .chs-x, .chs .chs-iconbtn, .chs .chs-navbtn, .chs .chs-mv, .chs .chs-promo-btn, .chs .chs-opt, .chs .chs-tool, .chs .chs-palp { min-height: 0; }
 .chs .chs-iconbtn, .chs .chs-navbtn { min-height: 34px; }
+
+html[data-epilepsy] .chs .chs-eval-w { transition: none; }
 
 /* ---------- narrow screens: side panel under the board, no sideways overflow ---------- */
 @media (max-width: 819.98px) {

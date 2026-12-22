@@ -43,7 +43,7 @@ const HOUR = 3600000, DAY = 86400000;
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
 const PEOPLE = { Ann: {}, Bea: {}, Cal: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Dee: { subPlan: 'max', subUntil: Date.now() + 60 * DAY }, Eli: { subPlan: 'ultra', subUntil: Date.now() + 60 * DAY },
-  Fay: { subPlan: 'plus', subUntil: Date.now() + 60 * DAY }, Gus: {}, Hal: {}, Ivy: {}, Jon: { orbs: 900000 }, Kim: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Lou: {}, Max: {} };
+  Fay: { subPlan: 'plus', subUntil: Date.now() + 60 * DAY }, Root: {}, Coo: { coowner: true }, Ops: { op: true }, Fake: { owner: true }, Ned: {}, Oda: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Pam: {}, Gus: {}, Hal: {}, Ivy: {}, Jon: { orbs: 900000 }, Kim: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Lou: {}, Max: {} };
 for (const [name, extra] of Object.entries(PEOPLE)) {
   await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf(name), { username: name }]);
   await db.query('insert into public.users (id, data) values ($1, $2)', [name, { username: name, authUid: uidOf(name), orbs: 1000, ...extra }]);
@@ -80,22 +80,34 @@ section('1. The events and their dates');
 section('2. What\'s in the passes');
 {
   const all = new Set(H.LIMITED_ITEMS.map(i => i.id)), dec = S.SEASONS[0], jan = S.SEASONS[1];
-  const items = s => ['f', 'p'].flatMap(r => Array.from({ length: s.levels + 1 }, (_, l) => [r, l, S.rewardOf(s, r, l)])).filter(x => x[2] && x[2].t === 'item');
-  for (const [s, from, n] of [[dec, 'pass-2026-12', 15], [jan, 'pass-2027-01', 20]]) {
+  const items = s => ['f', 'p'].flatMap(r => Array.from({ length: s.levels + 2 }, (_, l) => [r, l, S.rewardOf(s, r, l)])).filter(x => x[2] && x[2].t === 'item');
+  for (const [s, from, n] of [[dec, 'pass-2026-12', 16], [jan, 'pass-2027-01', 21]]) {
     const got = items(s).map(x => x[2].id), want = H.LIMITED_ITEMS.filter(i => i.from === from).map(i => i.id);
     check(`${s.name}: all ${n} of its items are in it, once each`, got.length === n && new Set(got).size === n && want.length === n && want.every(i => got.includes(i)), { got: got.length, missing: want.filter(i => !got.includes(i)), odd: got.filter(i => !all.has(i)) });
     check(`${s.name}: every level has something on both rows, level 0 only on the plus row`, Array.from({ length: s.levels }, (_, l) => l + 1).every(l => S.rewardOf(s, 'f', l) && S.rewardOf(s, 'p', l)) && !S.rewardOf(s, 'f', 0) && S.rewardOf(s, 'p', 0).t === 'item');
     check(`${s.name}: milestones have a limited item on both rows`, S.MILESTONES.filter(m => m <= s.levels).every(m => S.rewardOf(s, 'f', m).t === 'item' && S.rewardOf(s, 'p', m).t === 'item'));
-    const gaps = r => { const l = items(s).filter(x => x[0] === r).map(x => x[1]); return l.slice(1).map((v, i) => v - l[i]); };
+    const gaps = r => { const l = items(s).filter(x => x[0] === r && x[1] <= s.levels).map(x => x[1]); return l.slice(1).map((v, i) => v - l[i]); };
     check(`${s.name}: a limited item every 5 to 10 levels`, ['f', 'p'].every(r => gaps(r).every(g => g >= 5 && g <= 10)), { f: gaps('f'), p: gaps('p') });
     const gub = ['f', 'p'].map(r => Array.from({ length: s.levels }, (_, l) => S.rewardOf(s, r, l + 1)).filter(x => x.t === 'gubby').length);
     check(`${s.name}: not too much GubbyCoin`, gub.every(g => g <= s.levels * 0.16), gub);
+    const end = S.rewardOf(s, 'f', s.levels + 1);
+    check(`${s.name}: a title at the very end, on the free row only`, end && end.t === 'item' && H.limitedItemById(end.id).cat === 'titles' && !S.rewardOf(s, 'p', s.levels + 1) && !S.rewardOf(s, 'f', s.levels + 2), end);
+  }
+  // The user's rule (2026-12-21): every pass can be finished with any subscription, also the ones without an XP boost.
+  // What games give in a day (300) and the quests that are always there (190 a day, 400 a week), and nothing else, has to
+  // leave room to miss days. December opened late, on the 21st.
+  for (const s of S.SEASONS) {
+    const from = s.id === '2026-12' ? ET(2026, 12, 22) : s.from, days = Math.floor((s.until - from) / DAY), weeks = Math.ceil(days / 7);
+    const need = Array.from({ length: s.levels }, (_, i) => S.xpNeed(i + 1, s)).reduce((a, b) => a + b, 0), can = (days * (300 + 190) + weeks * 400) * s.boost;
+    check(`${s.name}: can be finished without an XP boost, with days to spare`, need <= can * 0.8, { need, can, part: Math.round(need / can * 100) + '%' });
   }
   check('50 levels in December, 75 in January', dec.levels === 50 && jan.levels === 75);
-  check('XP: 50 each for the first 5, 100 for the next 5, then slowly more', [1, 5, 6, 10, 11, 15, 16, 50, 75].map(S.xpNeed).join() === '50,50,100,100,125,125,150,300,425');
-  const sum = n => Array.from({ length: n }, (_, i) => S.xpNeed(i + 1)).reduce((a, b) => a + b, 0);
-  check('9,250 XP for December, 18,625 for January', sum(50) === 9250 && sum(75) === 18625, [sum(50), sum(75)]);
-  check('levels from XP', S.levelOf(0, 50).level === 0 && S.levelOf(49, 50).level === 0 && S.levelOf(50, 50).level === 1 && S.levelOf(250, 50).level === 5 && S.levelOf(349, 50).level === 5 && S.levelOf(350, 50).level === 6 && S.levelOf(9250, 50).level === 50 && S.levelOf(99999, 50).level === 50);
+  check('XP: 50 each for the first 5, 100 for the next 5, then slowly more', [1, 5, 6, 10, 11, 15, 16, 50].map(l => S.xpNeed(l, dec)).join() === '50,50,100,100,115,115,130,220' && [11, 16, 75].map(l => S.xpNeed(l, jan)).join() === '110,120,230');
+  const sum = s => Array.from({ length: s.levels }, (_, i) => S.xpNeed(i + 1, s)).reduce((a, b) => a + b, 0);
+  check('7,450 XP for December, 11,800 for January', sum(dec) === 7450 && sum(jan) === 11800, [sum(dec), sum(jan)]);
+  check('levels from XP', [0, 49, 50, 250, 349, 350, 7449, 7450, 99999].map(x => S.levelOf(x, dec).level).join() === '0,0,1,5,5,6,49,50,50');
+  const e = x => { const l = S.levelOf(x, dec); return [l.into, l.need, l.endless].join('/'); };
+  check('past the last level: one more endless reward every 250 XP, with no end', e(7449) === '219/220/0' && e(7450) === '0/250/0' && e(7699) === '249/250/0' && e(7700) === '0/250/1' && e(7450 + 250 * 4000 + 7) === '7/250/4000', [e(7449), e(7450), e(7700)]);
   check('gift and popper items all exist', [...NY.POPPERS.items, NY.POPPERS.allDone, NY.POPPERS.welcome.item].every(i => all.has(i)) && H.LIMITED_ITEMS.filter(i => i.from === 'gift').length === 8 && H.LIMITED_ITEMS.filter(i => i.from === 'popper').length === 8);
   check('no limited item is in the regular Shop\'s deals list or has a price when it isn\'t sold', !H.DEAL_SHOP_ITEMS.some(i => H.LIMITED_ID.test(i.id)) && H.LIMITED_ITEMS.every(i => !!i.shop === Number.isInteger(i.price)));
 }
@@ -103,7 +115,7 @@ section('2. What\'s in the passes');
 // ---------------------------------------------------------------- 3
 section('3. Nothing of New Years comes out early');
 {
-  const SECRET = /lim_[ncje]_|2027-01|Long Freeze|Resolution|resolution|party popper/;
+  const SECRET = /lim_[ncje]_|2027-01|Long Freeze|Unfrozen|Resolution|resolution|party popper/;
   at(ET(2026, 12, 31, 23, 59));
   let r = await raw('season-items');
   check('its items: 404 one minute before midnight, and not kept by browsers', r.status === 404 && /no-store/.test(r.headers.get('Cache-Control')) && !SECRET.test(await r.text()));
@@ -126,7 +138,7 @@ section('3. Nothing of New Years comes out early');
   x = await call('giftshop', { token: T.Jon, to: 'Bea', cat: 'themes', id: 'lim_x_th_fireside' }); check('...but a Christmas Shop one can while it\'s on', x.status === 200 && x.price === 2200, x);
   // every file a browser can get (server files under functions/ are never served)
   const served = fs.readdirSync(ROOT).filter(f => /\.(js|css|html|json|webmanifest)$/.test(f) && !['eaglecraft.html', 'trip-preview.html'].includes(f));
-  const leaks = served.filter(f => /lim_[nj]_(th|np|pf|bn|pe|dc|mk|bd|ft)_/.test(fs.readFileSync(ROOT + f, 'utf8')) || /The Long Freeze/.test(fs.readFileSync(ROOT + f, 'utf8')));
+  const leaks = served.filter(f => /lim_[nj]_(th|np|pf|bn|pe|dc|mk|bd|ft|ti)_/.test(fs.readFileSync(ROOT + f, 'utf8')) || /The Long Freeze|Unfrozen/.test(fs.readFileSync(ROOT + f, 'utf8')));
   check('no file on the site names one', leaks.length === 0, leaks);
   at(ET(2027, 1, 1));
   r = await raw('season-items'); const j = await r.json();
@@ -189,20 +201,20 @@ section('5. Claiming');
   o = await orbs('Bea');
   const both = await Promise.all([1, 2, 3, 4].map(() => season('Bea', 'claim', { season: '2026-12', row: 'f', level: 2 })));
   check('four clicks at the same time pay once', both.filter(r => r.status === 200).length === 1 && await orbs('Bea') === o + 350, both.map(r => r.status));
-  for (const bad of [{ row: 'f', level: 0 }, { row: 'f', level: 51 }, { row: 'f', level: -1 }, { row: 'f', level: 1.5 }, { row: 'f', level: 'x' }, { season: 'nope', row: 'f', level: 1 }]) {
+  for (const bad of [{ row: 'f', level: 0 }, { row: 'f', level: 52 }, { row: 'p', level: 51 }, { row: 'f', level: -1 }, { row: 'f', level: 1.5 }, { row: 'f', level: 'x' }, { season: 'nope', row: 'f', level: 1 }]) {
     const r = await season('Bea', 'claim', { season: '2026-12', ...bad });
     if (r.status !== 404) check('odd claims are refused: ' + JSON.stringify(bad), false, r);
   }
   x = await season('Cal', 'claim', { season: '2026-12', row: 'p', level: 0 });
   check('Pro: the golden antlers at level 0', x.status === 200 && x.got.items[0].id === 'lim_d_dc_goldantlers' && (await doc('users/Cal')).ownedDecorations.includes('lim_d_dc_goldantlers'), x.got);
   // level 25 at once, on both rows
-  await setXp('Cal', '2026-12', 2900);
+  await setXp('Cal', '2026-12', 2650);
   x = await season('Cal');
-  check('3,000 XP (with what games gave): level 25', x.xp.level === 25 && x.xp.total === 3000, x.xp);
+  check('2,750 XP (with what games gave): level 25', x.xp.level === 25 && x.xp.total === 2750, x.xp);
   o = await orbs('Cal');
   const want = { orbs: 0, items: [] }, dec = S.SEASONS[0];
   for (let l = 1; l <= 25; l++) for (const r of ['f', 'p']) { const w = S.rewardOf(dec, r, l); if (w.t === 'orbs') want.orbs += w.n; if (w.t === 'item') want.items.push(w.id); }
-  await setXp('Cal', '2026-12', 2900, { p: [0] });
+  await setXp('Cal', '2026-12', 2650, { p: [0] });
   const all = await season('Cal', 'claim_all', { season: '2026-12' });
   const u = await doc('users/Cal');
   check('Claim All gives everything up to there', all.status === 200 && all.got.n === 50 && all.got.orbs === want.orbs && await orbs('Cal') === o + want.orbs && want.items.every(id => Object.values(u).some(v => Array.isArray(v) && v.includes(id))), { got: all.got, want });
@@ -221,6 +233,71 @@ section('5. Claiming');
   await upd('users/Gus', { bankBricked: true });
   check('not while your account is bricked', (await season('Gus', 'claim', { season: '2026-12', row: 'f', level: 3 })).status === 402);
   await upd('users/Gus', { bankBricked: false });
+}
+
+// ---------------------------------------------------------------- 5b
+section('5b. The title at the end, and Orbs without end');
+{
+  at(ET(2026, 12, 23, 9));
+  const id = '2026-12', claim = (n, more) => season(n, 'claim', { season: id, ...more });
+  await season('Ned');
+  await setXp('Ned', id, 7449);
+  let x = await season('Ned');
+  check('one XP short: level 49, no endless rewards', x.xp.level === 49 && x.xp.endless === 0 && x.season.end.id === 'lim_d_ti_nutcracker' && x.season.end.cat === 'titles' && x.season.endless.xp === 250 && x.season.endless.orbs === 2500, x.xp);
+  check('...the title and the Orbs are both refused', (await claim('Ned', { row: 'f', level: 51 })).status === 403 && (await claim('Ned', { row: 'e' })).status === 409);
+  await setXp('Ned', id, 7450);
+  x = await claim('Ned', { row: 'f', level: 51 });
+  check('finished: the title, without a subscription', x.status === 200 && x.got.items[0].id === 'lim_d_ti_nutcracker' && x.got.items[0].cat === 'titles' && (await doc('users/Ned')).ownedBadges.includes('lim_d_ti_nutcracker'), x.got || x);
+  check('...once', (await claim('Ned', { row: 'f', level: 51 })).status === 409);
+  check('...and no endless Orbs yet', (await claim('Ned', { row: 'e' })).status === 409);
+  const ready = (await season('Ned')).ready;
+  await setXp('Ned', id, 7450 + 760);
+  x = await season('Ned');
+  check('760 XP later: 3 endless rewards wait, 10 of 250 toward the next', x.xp.endless === 3 && x.xp.into === 10 && x.xp.need === 250 && x.xp.level === 50 && x.ready === ready + 3 && x.claimed.e === 0, { xp: x.xp, ready: [ready, x.ready] });
+  let o = await orbs('Ned');
+  const race = await Promise.all([1, 2, 3, 4].map(() => claim('Ned', { row: 'e' })));
+  check('four clicks at the same time: 7,500 Orbs, once', race.filter(r => r.status === 200).length === 1 && race.find(r => r.status === 200).got.endless === 3 && await orbs('Ned') === o + 7500, race.map(r => r.status));
+  x = await season('Ned');
+  check('claimed ones stay claimed', x.claimed.e === 3 && x.ready === ready && (await claim('Ned', { row: 'e' })).status === 409, [x.claimed, x.ready]);
+  await setXp('Ned', id, 7450 + 1000);
+  o = await orbs('Ned');
+  const all = await season('Ned', 'claim_all', { season: id });
+  let want = 2500; for (let l = 1; l <= 50; l++) { const w = S.rewardOf(S.SEASONS[0], 'f', l); if (w.t === 'orbs') want += w.n; }
+  check('Claim All takes the next one along with every level', all.status === 200 && all.got.endless === 1 && all.got.n === 51 && await orbs('Ned') === o + want && all.ready === 0, { got: all.got, want });
+  check('...and a second time there\'s nothing', (await season('Ned', 'claim_all', { season: id })).status === 409);
+  await season('Oda'); await setXp('Oda', id, 7450 + 500);
+  o = await orbs('Oda'); x = await claim('Oda', { row: 'e' });
+  check('Pro gets the same per step', x.status === 200 && x.got.orbs === 5000 && await orbs('Oda') === o + 5000, x.got);
+  await setXp('Oda', id, 7450);
+  x = await season('Oda'); check('less XP than what was claimed never turns negative', x.claimed.e === 2 && x.xp.endless === 0 && x.ready >= 0 && (await claim('Oda', { row: 'e' })).status === 409, x.ready);
+}
+
+// ---------------------------------------------------------------- 5c
+section('5c. Giving XP: the Owner only');
+{
+  at(ET(2026, 12, 23, 9));
+  const give = (n, to, xp) => season(n, 'owner_give', { to, xp }), look = (n, to) => season(n, 'owner_look', { to });
+  const none = async () => ((await doc(path('Pam'))) || { s: {} }).s['2026-12'];
+  for (const n of ['Coo', 'Ops', 'Ann', 'Fake']) {
+    const r = await give(n, 'Pam', 500), l = await look(n, 'Pam');
+    check(`${n === 'Coo' ? 'a Co-Owner' : n === 'Ops' ? 'an Admin' : n === 'Fake' ? 'someone who wrote owner on their own profile' : 'a player'} can't give it or look`, r.status === 403 && l.status === 403 && !(await none()), [r, l]);
+  }
+  check('nor themselves', (await give('Coo', 'Coo', 500)).status === 403);
+  let r = await look('Root', 'Pam');
+  check('the Owner sees where someone is', r.status === 200 && r.season.name === 'A Frixion Christmas' && r.xp.level === 0 && r.xp.total === 0 && !(await none()), r);
+  r = await give('Root', 'Pam', 300);
+  check('300 XP is exactly 300, not doubled', r.status === 200 && r.xp.total === 300 && r.xp.level === 5 && (await none()).xp === 300, r);
+  let x = await season('Pam');
+  check('...and it\'s there when they open Frixion, next to today\'s quest', x.xp.total === 400 && x.xp.level === 6 && x.daily.quests.length === 5 && x.news.length === 1, x.xp);
+  check('...with the rewards to claim', x.ready === 6 && (await season('Pam', 'claim', { season: '2026-12', row: 'f', level: 6 })).status === 200, x.ready);
+  await Promise.all([1, 2, 3, 4, 5].map(() => give('Root', 'Pam', 100)));
+  x = await season('Pam'); check('five at the same time all count', x.xp.total === 900 && x.claimed.f.join() === '6', x.xp);
+  r = await give('Root', 'Root', 50); check('the Owner can give it to themselves', r.status === 200 && r.xp.total === 50, r);
+  for (const bad of [0, -5, 1.5, 100001, 'abc', null]) { const q = await give('Root', 'Pam', bad); if (q.status !== 400) check('odd amounts are refused: ' + bad, false, q); }
+  check('unknown people and odd names are refused', (await give('Root', 'Nobody99', 50)).status === 404 && (await give('Root', 'a/b', 50)).status === 400 && (await give('Root', '', 50)).status === 400);
+  x = await season('Pam'); check('...and nothing changed', x.xp.total === 900, x.xp);
+  at(ET(2027, 2, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
+  at(ET(2026, 12, 23, 9));
 }
 
 // ---------------------------------------------------------------- 6
@@ -316,6 +393,9 @@ section('8. New Years');
   check('December\'s XP still counts, its rewards wait for a week', x.prev && x.prev.id === '2026-12' && x.prev.ready > 5 && x.xp.total < 200, x.prev);
   x = await season('Ann', 'claim_all', { season: '2026-12' });
   check('and can be claimed', x.status === 200 && x.got.items.some(i => i.id === 'lim_d_bd_mitten') && x.prev === null, x.got);
+  x = await season('Oda');
+  await setXp('Oda', '2026-12', 7450 + 750); x = await season('Oda');
+  check('...endless ones too', x.prev && x.prev.id === '2026-12' && (await season('Oda', 'claim_all', { season: '2026-12' })).got.endless === 1, x.prev);
   at(ET(2027, 1, 8, 1)); check('...not after that', (await season('Bea', 'claim_all', { season: '2026-12' })).status === 410);
   await earn('Ann', 1000);
   const od2 = await doc('orbDays/Ann'); check('game XP now goes to January, December\'s is kept apart', od2.sk === '2027-01' && od2.sx === 50 && od2.pk === '2026-12' && od2.px >= 600, od2);
