@@ -46,6 +46,12 @@
   Cache-Control: public, max-age=31536000, immutable
 /season-fx-2.js
   Cache-Control: public, max-age=31536000, immutable
+/season-fx-3.js
+  Cache-Control: public, max-age=31536000, immutable
+/season-lunar.js
+  Cache-Control: public, max-age=31536000, immutable
+/season-lunar.css
+  Cache-Control: public, max-age=31536000, immutable
 /inventory.js
   Cache-Control: public, max-age=31536000, immutable
 /inventory.css

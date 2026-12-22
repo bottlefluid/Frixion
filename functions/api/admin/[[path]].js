@@ -144,7 +144,7 @@ export async function onRequest(context) {
     if (route === 'delivery' && request.method === 'POST') return json(await deliveryRoute(env, await request.json().catch(() => ({})), deliveryDeps()));
     if (route === 'holiday' && request.method === 'POST') return json(await holidayRoute(env, await request.json().catch(() => ({})), holidayDeps(env)));
     if (route === 'season' && request.method === 'POST') return json(await seasonRoute(env, await request.json().catch(() => ({})), seasonDeps()));
-    if (route === 'season-items' && request.method === 'GET') return seasonItems(env);
+    if (route === 'season-items' && request.method === 'GET') return seasonItems(env, new URL(request.url).searchParams.get('m'));
     if (route.startsWith('hook/')) return json(await webhookPost(env, request, route.split('/').slice(1)));   // (from functions/api/webhooks)
     return json({ error: 'Not found.' }, 404);
   } catch (e) {

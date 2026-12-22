@@ -246,13 +246,43 @@ function stageHTML(s) {
 }
 const BOW = '<svg class="sp-bow" viewBox="0 0 60 30" width="58" height="29" aria-hidden="true"><path d="M30 20C18 2 4 2 5 13s16 11 25 7z" fill="#ffd970"/><path d="M30 20C42 2 56 2 55 13s-16 11-25 7z" fill="#f0b93a"/><path d="M12 13q6-5 14 5M48 13q-6-5-14 5" stroke="#a8741a" stroke-width="1.600" fill="none"/><rect x="24.500" y="13" width="11" height="11" rx="3" fill="#ffe9a3"/><path d="M27 23l-7 7h7l3-5 3 5h7l-7-7z" fill="#e0a52c"/></svg>';
 const SHARDS = '<svg class="sp-bow" viewBox="0 0 90 34" width="88" height="33" aria-hidden="true"><path d="M8 34L16 14l10 20zM64 34l12-22 8 22z" fill="#5fb8e6"/><path d="M22 34L34 6l12 28zM48 34l12-24 8 24z" fill="#a8e4ff"/><path d="M34 6l12 28H34zM60 10l8 24h-9z" fill="#4c9fd0"/><path d="M36 34L46 0l12 34z" fill="#e6f9ff"/><path d="M46 0l12 34H45z" fill="#8fd4f5"/></svg>';
-function cellHTML(s, row, lv, ice) {
+// How each month's pass looks: the picture at the top (scene), what goes over it (air), the picture behind your level
+// (badge) and what sits on a milestone's square (ms). A later month brings its own files: season.look, from the server.
+const LOOKS = {
+  christmas: {
+    scene: treeRoomScene, air: '<div class="sv-snow" aria-hidden="true"></div>', ms: BOW,
+    badge: '<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="41" y="0" width="18" height="13" rx="3" fill="#d9a93c"/><circle cx="50" cy="55" r="44" fill="#f6cf6b"/><circle cx="50" cy="55" r="39" fill="#b3223a"/><path d="M50 16a39 39 0 0 1 0 78 52 52 0 0 0 0-78z" fill="#871428"/><path d="M22 38a33 33 0 0 1 17-15" stroke="#ff9aa8" stroke-width="5" stroke-linecap="round" fill="none"/></svg>',
+  },
+  ice: {
+    scene: iceScene, air: '<div class="sv-snow is-storm" aria-hidden="true"></div>', ms: SHARDS,
+    badge: '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2l40 22 6 44-32 30H30L4 66l8-42z" fill="#e6f9ff"/><path d="M50 9l34 19 5 37-27 25H34L11 64l7-36z" fill="#12507a"/><path d="M50 9l34 19 5 37-27 25-12-8z" fill="#0b3557"/><path d="M50 9L18 28l-7 36z" fill="#2b84b5"/></svg>',
+  },
+};
+const lookName = se => (LOOKS[se.theme] ? se.theme : 'christmas');
+const lookLoads = new Map();     // theme -> 'loading', or 'failed' (then December's look stands in until the pass is opened again)
+let lookTry = 0;                 // (another address each time: some browsers remember a failed import)
+// Whether the page can be drawn now. If the month's own look isn't here yet, this gets it and draws the page after that.
+function lookReady(se) {
+  if (LOOKS[se.theme] || !se.look || lookLoads.get(se.theme) === 'failed') return true;
+  if (!lookLoads.has(se.theme)) {
+    lookLoads.set(se.theme, 'loading');
+    const css = new Promise((ok, no) => {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet'; l.href = se.look.css; l.onload = ok; l.onerror = () => { l.remove(); no(new Error('no styles')); };
+      document.head.appendChild(l);
+    });
+    const items = Promise.race([loadSeasonMonth(se.id), new Promise(ok => setTimeout(ok, 4000))]);   // (the page is drawn anyway if they take longer)
+    Promise.all([import(se.look.js + (lookTry++ ? '&try=' + lookTry : '')), css, items]).then(([m]) => { LOOKS[se.theme] = m.LOOK; }, e => { console.warn('Seasonal Pass look:', e && e.message); lookLoads.set(se.theme, 'failed'); }).then(paintPass);
+  }
+  return false;
+}
+function cellHTML(s, row, lv, look) {
   const r = rewardAt(s, row, lv), ms = s.season.milestones.includes(lv);
   if (!r) return '<div class="sp-cell is-none"><span>Start</span></div>';
   const st = stateOf(s, row, lv), item = r.t === 'item', sel = P.sel && P.sel.row === row && P.sel.lv === lv;
   const label = item ? esc(rewardName(r)) : r.t === 'orbs' ? fmtOrbs(r.n) : 'GubbyCoin';
   return `<button type="button" class="sp-cell is-${st}${item ? ' is-item' : ''}${ms ? ' is-ms' : ''}${sel ? ' is-sel' : ''}" data-sv="cell" data-row="${row}" data-lv="${lv}" aria-label="Level ${lv}, ${row === 'p' ? 'Seasonal Pass+' : 'free'}: ${esc(rewardName(r))}${st === 'claimed' ? ', claimed' : st === 'ready' ? ', ready to claim' : ''}">`
-    + `${ms ? (ice ? SHARDS : BOW) : ''}<span class="sp-cell-in"><span class="sp-cell-art">${item ? tileArt(r) : rewardArt(r, ms ? 50 : 40)}</span><span class="sp-cell-txt">${label}</span>${item ? `<span class="sp-cell-kind">${esc(kindOf(r.cat))}</span>` : ''}</span>`
+    + `${ms ? look.ms : ''}<span class="sp-cell-in"><span class="sp-cell-art">${item ? tileArt(r) : rewardArt(r, ms ? 50 : 40)}</span><span class="sp-cell-txt">${label}</span>${item ? `<span class="sp-cell-kind">${esc(kindOf(r.cat))}</span>` : ''}</span>`
     + `${st === 'claimed' ? `<span class="sp-mark is-check">${CHECK}</span>` : st === 'plus' ? `<span class="sp-mark">${LOCK}</span>` : st === 'ready' ? '<span class="sp-go" data-sv="claim-here">Claim</span>' : ''}</button>`;
 }
 // After the last level: the pass's title, then the endless Orbs. Everyone who finishes gets both.
@@ -267,11 +297,11 @@ function endHTML(s) {
     + `<div class="sp-col is-inf" data-col="inf"><span class="sp-inf-h">Infinity</span>${cell('e', 0, 'is-inf', `Infinity: ${en.orbs} Orbs for every ${en.xp} XP`, `${rewardArt({ t: 'orbs', n: 1e6 }, 72)}<span class="sp-cell-txt">${fmtOrbs(en.orbs)}</span><span class="sp-cell-kind">Every ${en.xp} XP</span><span class="sp-inf-n">&infin;${(num(s.claimed.e) + 1).toLocaleString()}</span>${done ? barHTML(s.xp.into, s.xp.need) : ''}`)}</div>`;
 }
 function trackHTML(s) {
-  const ice = s.season.theme === 'ice', at = s.xp.level, last = lastOf(s), part = s.xp.need ? s.xp.into / s.xp.need : 0;
+  const look = LOOKS[lookName(s.season)], at = s.xp.level, last = lastOf(s), part = s.xp.need ? s.xp.into / s.xp.need : 0;
   const pct = v => Math.round(Math.max(0, Math.min(1, v)) * 100) + '%';
   const cols = levelsOf(s).map((l, lv) => {
     const fillL = lv <= at ? 1 : lv === at + 1 ? part * 2 - 1 : 0, fillR = lv < at ? 1 : lv === at ? part * 2 : 0;
-    return `<div class="sp-col${s.season.milestones.includes(lv) ? ' is-ms' : ''}${lv <= at ? ' is-reached' : ''}${lv === last ? ' is-last' : ''}" data-col="${lv}"><div class="sp-slot is-free">${cellHTML(s, 'f', lv, ice)}</div><div class="sp-step" style="--l:${pct(fillL)};--r:${pct(fillR)}"><b>${lv}</b></div><div class="sp-slot is-plus">${cellHTML(s, 'p', lv, ice)}</div></div>`;
+    return `<div class="sp-col${s.season.milestones.includes(lv) ? ' is-ms' : ''}${lv <= at ? ' is-reached' : ''}${lv === last ? ' is-last' : ''}" data-col="${lv}"><div class="sp-slot is-free">${cellHTML(s, 'f', lv, look)}</div><div class="sp-step" style="--l:${pct(fillL)};--r:${pct(fillR)}"><b>${lv}</b></div><div class="sp-slot is-plus">${cellHTML(s, 'p', lv, look)}</div></div>`;
   }).join('') + endHTML(s);
   return `<section class="sp-track-box" aria-label="Rewards">
     <button type="button" class="sp-arrow is-l" data-sv="left" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -286,20 +316,17 @@ function questsHTML(title, set, note) {
   return `<section class="sp-card"><div class="sp-card-h"><h3>${title}</h3><span>${note} <b data-fx-until="${set.endsAt}">${F.left(set.endsAt - F.now())}</b></span></div>${rows}</section>`;
 }
 function passHTML(s) {
-  const se = s.season, x = s.xp, ice = se.theme === 'ice', plan = s.plan;
+  const se = s.season, x = s.xp, look = LOOKS[lookName(se)], plan = s.plan;
   const chips = [`<span class="sp-chip">Ends in <b data-fx-until="${se.endsAt}">${F.left(se.endsAt - F.now())}</b></span>`];
   if (se.boost > 1) chips.push(`<span class="sp-chip is-boost" title="${esc(se.boostWhy)}"><b>${se.boost}x XP</b> for everyone</span>`);
   if (plan.mult > 1) chips.push(`<span class="sp-chip is-boost"><b>${plan.mult}x XP</b> with ${esc(plan.name)}</span>`);
   if (plan.plus) chips.push(`<span class="sp-chip is-plus">${CHECK} Seasonal Pass+</span>`);
   const last = lastOf(s), next = x.level < last, en = se.endless;
-  const badgeArt = ice
-    ? '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2l40 22 6 44-32 30H30L4 66l8-42z" fill="#e6f9ff"/><path d="M50 9l34 19 5 37-27 25H34L11 64l7-36z" fill="#12507a"/><path d="M50 9l34 19 5 37-27 25-12-8z" fill="#0b3557"/><path d="M50 9L18 28l-7 36z" fill="#2b84b5"/></svg>'
-    : '<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="41" y="0" width="18" height="13" rx="3" fill="#d9a93c"/><circle cx="50" cy="55" r="44" fill="#f6cf6b"/><circle cx="50" cy="55" r="39" fill="#b3223a"/><path d="M50 16a39 39 0 0 1 0 78 52 52 0 0 0 0-78z" fill="#871428"/><path d="M22 38a33 33 0 0 1 17-15" stroke="#ff9aa8" stroke-width="5" stroke-linecap="round" fill="none"/></svg>';
-  return `<div class="sp-page sp-${esc(se.theme)}">
-    <header class="sp-hero">${ice ? iceScene() : treeRoomScene()}<div class="sv-snow${ice ? ' is-storm' : ''}" aria-hidden="true"></div>
+  return `<div class="sp-page sp-${lookName(se)}">
+    <header class="sp-hero">${look.scene()}${look.air}
       <div class="sp-hero-l">
         <h2 class="sp-title">${esc(se.name)}</h2><p class="sp-blurb">${esc(se.month)} Seasonal Pass. ${esc(se.blurb)}</p><div class="sp-chips">${chips.join('')}</div>
-        <div class="sp-lvl"><div class="sp-lvl-b">${badgeArt}<span><i>Level</i><b>${x.level}</b></span></div>
+        <div class="sp-lvl"><div class="sp-lvl-b">${look.badge}<span><i>Level</i><b>${x.level}</b></span></div>
           <div class="sp-lvl-t"><div class="sp-lvl-n">${next ? `<b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to level ${x.level + 1}` : `Pass finished. <b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to ${fmtOrbs(en.orbs)} more Orbs`}</div>${barHTML(x.into, x.need)}
           ${s.ready ? `<button type="button" class="sp-btn" data-sv="claim-all"${P.busy ? ' disabled' : ''}>${s.ready === 1 ? 'Claim 1 reward' : `Claim all ${s.ready} rewards`}</button>` : ''}</div></div>
       </div>
@@ -326,6 +353,7 @@ function runStage() {
   const cv = P.el && P.el.querySelector('.sp-stage canvas[data-fx]');
   if (cv) P.run = fxRun(cv, cv.dataset.fx, { seed: 7 });
 }
+const LOADING = '<div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading the Seasonal Pass...</div>';
 function paintPass() {
   if (!P.el || !P.el.isConnected) return;
   const s = F.state(), old = P.el.querySelector('.sp-track'), top = P.el.scrollTop, keep = old && P.season === (s && s.season && s.season.id) ? old.scrollLeft : null;
@@ -333,10 +361,11 @@ function paintPass() {
   if (!uid()) { P.el.innerHTML = '<div class="shop-empty-state"><b>Sign in first</b><span>Your Seasonal Pass is tied to your account.</span></div>'; return; }
   if (!s) {
     P.el.innerHTML = F.error() && !F.loading() ? `<div class="shop-empty-state"><b>The Seasonal Pass didn't load</b><span>${esc(F.error())}</span><button type="button" class="btn-accent-inline slim" data-sv="retry">Try again</button></div>`
-      : '<div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading the Seasonal Pass...</div>';
+      : LOADING;
     return;
   }
   if (!s.season) { P.el.innerHTML = `<div class="sp-page">${prevHTML(s)}<div class="shop-empty-state"><b>No Seasonal Pass right now</b><span>Check back later for the next one.</span></div></div>`; P.season = ''; return; }
+  if (!lookReady(s.season)) { P.el.innerHTML = LOADING; return; }
   if (P.season !== s.season.id) { P.season = s.season.id; P.sel = null; }
   if (!P.sel) P.sel = pickReward(s);
   P.el.innerHTML = passHTML(s);
@@ -393,7 +422,7 @@ async function claim(body) {
   paintPass();
 }
 const listWords = a => (a.length < 2 ? a[0] || '' : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
-export function openPass(el) { P.el = el; P.el.classList.add('sp-view'); P.sel = null; P.season = ''; paintPass(); }
+export function openPass(el) { lookLoads.forEach((v, k) => { if (v === 'failed') lookLoads.delete(k); }); P.el = el; P.el.classList.add('sp-view'); P.sel = null; P.season = ''; paintPass(); }
 
 // ============================================================
 // REWARDS ON SCREEN: what you just claimed, and opening gifts and poppers
@@ -412,7 +441,7 @@ function openOver(cls, label, html) {
   document.addEventListener('keydown', overKey, true);
   return el;
 }
-const themeNow = () => { const s = F.state(), p = F.phase(); return p === 'newyears' || p === 'balldrop' ? 'party' : s && s.season && s.season.theme === 'ice' ? 'ice' : 'christmas'; };
+const themeNow = () => { const s = F.state(), p = F.phase(); return p === 'newyears' || p === 'balldrop' ? 'party' : s && s.season ? lookName(s.season) : 'christmas'; };
 function rewardCard(r, i) {
   const it = itemOf(r), item = r.t === 'item';
   return `<div class="sv-card${item ? ' is-item' : ''}" style="--i:${i}"><div class="sv-card-art${item ? ` is-${esc(r.cat)}` : ''}">${it ? shopItemPreviewHTML(r.cat, it) : item ? LOCK : rewardArt(r, 72)}</div><b>${r.t === 'xp' ? `${num(r.n).toLocaleString()} XP` : esc(rewardName(r))}</b><span>${item ? `Limited ${esc(kindOf(r.cat))}` : r.t === 'xp' ? 'Seasonal Pass' : r.t === 'orbs' ? 'Orbs' : 'Added to your wallet'}</span>${item && it ? `<button type="button" class="sp-btn is-quiet" data-sv="wear" data-cat="${esc(r.cat)}" data-id="${esc(r.id)}">Equip</button>` : ''}</div>`;
@@ -420,7 +449,7 @@ function rewardCard(r, i) {
 function showGot(list, title) {
   const el = openOver('is-got is-' + themeNow(), title, `<div class="sv-rays" aria-hidden="true"></div><div class="sv-over-in"><h2>${esc(title)}</h2><div class="sv-cards">${list.map(rewardCard).join('')}</div><div class="sv-over-foot"><button type="button" class="sp-btn" data-sv="close">Done</button></div></div>`);
   wireFxPreviews(el);
-  el.querySelector('.sv-over-foot .sp-btn').focus();
+  el.querySelector('.sv-over-foot .sp-btn').focus({ preventScroll: true });   // (a long list starts at its first reward)
 }
 const GIFT_ART = `<svg viewBox="0 0 200 190" aria-hidden="true"><ellipse cx="100" cy="178" rx="78" ry="9" fill="#000" opacity=".3"/><g class="sv-box"><rect x="34" y="84" width="132" height="92" rx="7" fill="#c62f45"/><path d="M118 84h41a7 7 0 0 1 7 7v78a7 7 0 0 1-7 7h-41z" fill="#96202f"/><rect x="88" y="84" width="24" height="92" fill="#f6cf6b"/><path d="M104 84h8v92h-8z" fill="#d9a93c"/></g><g class="sv-lid"><rect x="24" y="58" width="152" height="32" rx="7" fill="#d83a52"/><path d="M122 58h47a7 7 0 0 1 7 7v18a7 7 0 0 1-7 7h-47z" fill="#a82638"/><rect x="86" y="58" width="28" height="32" fill="#ffdf8a"/><path d="M100 58C70 14 34 22 40 44s40 20 60 14z" fill="#ffd970"/><path d="M100 58c30-44 66-36 60-14s-40 20-60 14z" fill="#f0b93a"/><path d="M54 42q18-8 40 12M146 42q-18-8-40 12" stroke="#b27c1c" stroke-width="3" fill="none"/><rect x="88" y="42" width="24" height="22" rx="6" fill="#ffe9a3"/></g></svg>`;
 const POPPER_ART = `<svg viewBox="0 0 200 190" aria-hidden="true"><g class="sv-box"><path d="M38 172L92 62l58 58z" fill="#7c3aed"/><path d="M38 172l72-92 40 40z" fill="#5b21b6"/><path d="M58 131l35 24-16 9-27-17zM76 95l58 37-17 9-51-29z" fill="#f6cf6b"/><path d="M92 62c8-8 26-2 42 15s22 35 16 43-26 2-42-15-22-35-16-43z" fill="#2e1065"/></g><g class="sv-lid"><path d="M96 66c8-6 22 0 36 14s20 28 15 35-24 0-37-14-20-28-14-35z" fill="#f9d976"/><path d="M121 90q14-30 6-52M128 98q30-14 48-6M114 82q-8-24 6-44" stroke="#ff7ab6" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="160" cy="56" r="6" fill="#6fd3ff"/><circle cx="142" cy="30" r="5" fill="#ffd166"/><circle cx="178" cy="112" r="5" fill="#7ee787"/><path d="M160 28l9 4-7 8zM184 74l6 9-10 2z" fill="#ff5d6c"/></g></svg>`;

@@ -184,7 +184,7 @@ section('6. The winter Shop');
     : i.cat === 'profile_effects' ? ['falling', 'rising', 'floating', 'twinkling'].includes(i.style) && hex(i.color)
     : i.cat === 'fonts' ? typeof i.gf === 'string' && i.gf.length > 0 : false);
   ok('each has what the page needs to draw it', WINTER_ITEMS.every(drawn), WINTER_ITEMS.filter(i => !drawn(i)).map(i => i.id).join());
-  ok('themes only use background animations the page has', H.LIMITED_ITEMS.every(i => !i.anim || ['hue', 'holo', 'aurora', 'snow', 'xmas', 'fireworks', 'blizzard'].includes(i.anim)));
+  ok('themes only use background animations the page has', H.LIMITED_ITEMS.every(i => !i.anim || ['hue', 'holo', 'aurora', 'snow', 'xmas', 'fireworks', 'blizzard', 'lanterns'].includes(i.anim)));
   ok('plain text: no emoji', [...WINTER_ITEMS, ...Object.values(HOLIDAY_UPGRADES)].every(i => !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/u.test(JSON.stringify(i))));
   ok('deals pick winter items and regular ones, at catalog prices', DEAL_CATALOG.some(i => i.winter) && DEAL_CATALOG.some(i => !i.winter)
     && dealsFor('daily', T0, { more: true }).every(d => d.items.every(i => DEAL_CATALOG.some(c => c.cat === i.cat && c.id === i.id && c.price === i.price))));

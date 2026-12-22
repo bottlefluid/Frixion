@@ -6,7 +6,7 @@
 // Loaded deferred after script.js, before shop-plus.js and shop-holiday.js, which use window.FxSeason.
 (() => {
   'use strict';
-  const VIEW = './season-view.js?v=2', CSS = 'season.css?v=2';
+  const VIEW = './season-view.js?v=3', CSS = 'season.css?v=3';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const S = { uid: '', st: null, at: 0, skew: 0, busy: null, err: '', phase: null, due: 0, view: null };
   const subs = new Set(), ticks = new Set();
@@ -75,7 +75,7 @@
     const before = S.st;
     S.st = j; S.at = Date.now(); S.err = '';
     clock(j.now);
-    if (typeof loadNewYearItems === 'function' && ((j.event && j.event.id === 'newyears') || (j.season && j.season.theme === 'ice'))) loadNewYearItems();
+    if (Array.isArray(j.months) && typeof loadSeasonMonths === 'function') loadSeasonMonths(j.months);   // (what this month and the ones before it added)
     tell(j, before);
     badge();
     changed('status');
@@ -174,6 +174,7 @@
   window.FxSeason = {
     now, left, clock, call, load, fresh, earned, ready, view, openPass, eventNow, phase: phaseNow, tabName, paintClocks, boxName,
     state: () => S.st, error: () => S.err, loading: () => !!S.busy,
+    itemsCame: () => changed('items'),
     onChange: f => { subs.add(f); return () => subs.delete(f); },
     onTick: f => { ticks.add(f); return () => ticks.delete(f); },
   };

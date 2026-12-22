@@ -1,0 +1,123 @@
+/* February's Seasonal Pass (Lunar New Year), goes at the end of season.css: red and black lacquer with gold lines. The
+   drawings are LUNAR_... and lunarScene() in season-view.js. The free row is red, the Seasonal Pass+ row black. */
+.sp-page.sp-lunar {
+  --sp-text: #fff2dc; --sp-plus: #ffd97a; --sp-line: rgba(242, 193, 78, .24); --sp-fill: #f2c14e; --sp-cell: #3a0a11; --sp-cell2: #8f1721; --sp-edge: rgba(242, 193, 78, .36);
+  background: #120608;
+}
+.sp-lunar .sp-btn:not(.is-plus):not(.is-quiet) { color: #2a0d04; background: #f2c14e; }
+.sp-lunar .sp-btn.is-plus { background: #c8202f; }
+.sp-lunar .sp-bar > i { background: #f2c14e; }
+.sp-lunar .sp-q-xp { color: #ffd97a; }
+.sp-lunar .sp-card, .sp-lunar .sp-hero, .sp-lunar .sp-stage, .sp-lunar .sp-stage-art, .sp-lunar .sp-stage-need, .sp-lunar .sp-track-box, .sp-lunar .sp-track, .sp-lunar .sp-q, .sp-lunar .sp-plus, .sp-lunar .sp-prev, .sp-lunar .sp-arrow { border-radius: 6px; }
+.sp-lunar .sp-card { background: #240c0f; }
+.sp-lunar .sp-q { background: #17070a; }
+.sp-lunar .sp-q.is-done .sp-q-n, .sp-lunar .sp-stage-need.is-done { color: #7fdcb8; }
+.sp-lunar .sp-mark.is-check { background: #2f9e7a; }
+
+/* ---------- the top: the festival night, the lantern with your level, the big card ---------- */
+.sp-lunar .sp-hero { background: #1b0508; }
+.sp-lunar .sp-hero::after { background: linear-gradient(90deg, rgba(14,4,6,.9) 0%, rgba(14,4,6,.66) max(30%, 370px), transparent max(46%, 500px)); }   /* (px: the words are as wide on a small window) */
+.sp-lunar .sp-lvl-b span { padding: 0 0 4px; }
+.sp-lunar .sp-lvl-b i { color: #fff; opacity: 1; }
+.sp-lunar .sp-stage { background: #1c0809; }
+.sp-lunar .sp-stage-art { background: #35090f; box-shadow: inset 0 0 0 1px rgba(242,193,78,.22); }
+.sp-lunar .sp-prev { background: #240c0f; }
+.sp-lunar .sp-plus { background: #2a0f11; border-color: rgba(242,193,78,.45); }
+.sp-lunar .sp-plus b { color: #ffd97a; }
+
+/* ---------- the track: lanterns on a gold cord ---------- */
+.sp-lunar .sp-track-box { background: #0d0405; }
+.sp-lunar .sp-rows { background: linear-gradient(90deg, #0d0405 90px, transparent); border-radius: 6px 0 0 6px; }
+.sp-lunar .sp-arrow { background: rgba(18,6,8,.92); }
+.sp-lunar .sp-arrow:hover:not(:disabled) { background: #6b121c; }
+.sp-lunar .sp-step::before { height: 6px; margin-top: -3px; background: repeating-linear-gradient(115deg, rgba(110,52,8,.34) 0 2px, transparent 2px 7px), linear-gradient(90deg, var(--sp-fill) var(--l), #4a2616 var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, var(--sp-fill) var(--r), #4a2616 var(--r)) right / 50% 100% no-repeat; }
+.sp-lunar .sp-col:first-child .sp-step::before { background: repeating-linear-gradient(115deg, rgba(110,52,8,.34) 0 2px, transparent 2px 7px), linear-gradient(90deg, var(--sp-fill) var(--r), #4a2616 var(--r)); }
+.sp-lunar .sp-col.is-last .sp-step::before { background: repeating-linear-gradient(115deg, rgba(110,52,8,.34) 0 2px, transparent 2px 7px), linear-gradient(90deg, var(--sp-fill) var(--l), #4a2616 var(--l)); }
+.sp-lunar .sp-step b { min-width: 38px; height: 28px; padding: 0 8px; border: 0; border-radius: 19px / 14px; color: #e6cfae; background: #35141a; box-shadow: inset 8px 0 0 -4px rgba(0,0,0,.28), inset -8px 0 0 -4px rgba(0,0,0,.28); }
+.sp-lunar .sp-step b::before, .sp-lunar .sp-step b::after { content: ''; position: absolute; left: 50%; width: 16px; height: 4px; margin-left: -8px; border-radius: 1px; background: #7d5a22; }
+.sp-lunar .sp-step b::before { top: -3px; } .sp-lunar .sp-step b::after { bottom: -3px; }
+.sp-lunar .sp-col.is-reached .sp-step b { color: #fff; background: #d3222f; box-shadow: inset 8px 0 0 -4px #f0524c, inset -8px 0 0 -4px #96101d; }
+.sp-lunar .sp-col.is-reached .sp-step b::before, .sp-lunar .sp-col.is-reached .sp-step b::after { background: #f2c14e; }
+.sp-lunar .sp-col.is-ms .sp-step b { min-width: 52px; height: 34px; border-radius: 26px / 17px; }
+.sp-lunar .sp-col.is-ms .sp-step b::before, .sp-lunar .sp-col.is-ms .sp-step b::after { width: 24px; margin-left: -12px; }
+
+/* ---------- squares: lacquer with a gold line; a limited item's has gold corners too ---------- */
+.sp-lunar .sp-cell-in { border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(255,214,130,.34); }
+.sp-lunar .sp-slot.is-plus .sp-cell-in { background: #1f0c0f; box-shadow: inset 0 0 0 1px rgba(242,193,78,.42); }
+.sp-lunar .sp-cell.is-item .sp-cell-in { background: linear-gradient(135deg, #f2c14e 9px, transparent 9.5px), linear-gradient(225deg, #f2c14e 9px, transparent 9.5px), linear-gradient(45deg, #f2c14e 9px, transparent 9.5px), linear-gradient(315deg, #f2c14e 9px, transparent 9.5px), #a81a27; box-shadow: inset 0 0 0 1.5px #f2c14e; }
+.sp-lunar .sp-slot.is-plus .sp-cell.is-item .sp-cell-in { background: linear-gradient(135deg, #f2c14e 9px, transparent 9.5px), linear-gradient(225deg, #f2c14e 9px, transparent 9.5px), linear-gradient(45deg, #f2c14e 9px, transparent 9.5px), linear-gradient(315deg, #f2c14e 9px, transparent 9.5px), #3b1318; }
+.sp-lunar .sp-cell-kind { opacity: .85; }
+.sp-lunar .sp-cell.is-sel::after { border-radius: 9px; border-color: #fff3d0; }
+.sp-lunar .sp-go { bottom: -4px; color: #2a0d04; background: #f2c14e; box-shadow: 0 0 0 2px #0d0405; }   /* (any lower and it covers the lantern) */
+.sp-lunar .sp-slot.is-plus .sp-go { bottom: -10px; }
+.sp-lunar .sp-slot.is-free .sp-cell.is-ready:not(.is-ms) .sp-cell-in { padding-bottom: 18px; }
+.sp-lunar .sp-slot.is-plus .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-in { padding-bottom: 14px; }
+.sp-lunar .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-art { height: 46px; }
+.sp-lunar .sp-cell.is-none { border-radius: 6px; border-color: rgba(242,193,78,.4); opacity: 1; }
+/* claimed: dark, with the picture faded and the words still easy to read */
+.sp-lunar .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { opacity: 1; background: #2c0c11; box-shadow: inset 0 0 0 1px rgba(242,193,78,.2); }
+.sp-lunar .sp-slot.is-plus .sp-cell.is-claimed:not(.is-ms) .sp-cell-in { background: #170a0c; }
+.sp-lunar .sp-cell.is-claimed .sp-cell-art { opacity: .5; }
+.sp-lunar .sp-cell.is-claimed .sp-cell-txt { opacity: .8; }
+
+/* ---------- milestones: carved plaques with a gold cloud on top ---------- */
+.sp-lunar .sp-cell.is-ms { filter: drop-shadow(0 5px 9px rgba(0,0,0,.55)); }
+.sp-lunar .sp-cell.is-ms .sp-cell-in { gap: 4px; padding: 15px 14px 12px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='0' y2='1'%3E%3Cstop stop-color='%23ffe9a8'/%3E%3Cstop offset='.45' stop-color='%23f2c14e'/%3E%3Cstop offset='1' stop-color='%23a5691a'/%3E%3C/linearGradient%3E%3Cg id='w' fill='none' stroke='%23f2c14e' stroke-width='2.2' stroke-linecap='round' opacity='.42'%3E%3Cpath d='M13 48c9 0 12-9 6-13-5-3-10 2-7 6M13 62c14 2 22-6 19-13-3-6-12-4-10 1 1 3 4 3 5 1M13 74h11c8 0 10-8 4-9'/%3E%3C/g%3E%3C/defs%3E%3Cpath d='M14 1H140A13 13 0 0 0 153 14V118A13 13 0 0 0 140 131H14A13 13 0 0 0 1 118V14A13 13 0 0 0 14 1z' fill='url(%23r)' stroke='%232a0508' stroke-width='2'/%3E%3Cpath d='M18 6H136A12 12 0 0 0 148 18V114A12 12 0 0 0 136 126H18A12 12 0 0 0 6 114V18A12 12 0 0 0 18 6z' fill='%237d101b' stroke='%234a0a10' stroke-width='1.5'/%3E%3Cellipse cx='77' cy='54' rx='50' ry='40' fill='%23a31824'/%3E%3Cpath d='M21.5 10.5H132.5A11 11 0 0 0 143.5 21.5V110.5A11 11 0 0 0 132.5 121.5H21.5A11 11 0 0 0 10.5 110.5V21.5A11 11 0 0 0 21.5 10.5z' fill='none' stroke='%23f2c14e' stroke-width='1.2'/%3E%3Cuse href='%23w'/%3E%3Cuse href='%23w' transform='matrix(-1 0 0 1 154 0)'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-lunar .sp-slot.is-plus .sp-cell.is-ms .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='0' y2='1'%3E%3Cstop stop-color='%23ffe9a8'/%3E%3Cstop offset='.45' stop-color='%23f2c14e'/%3E%3Cstop offset='1' stop-color='%23a5691a'/%3E%3C/linearGradient%3E%3Cg id='w' fill='none' stroke='%23f2c14e' stroke-width='2.2' stroke-linecap='round' opacity='.42'%3E%3Cpath d='M13 48c9 0 12-9 6-13-5-3-10 2-7 6M13 62c14 2 22-6 19-13-3-6-12-4-10 1 1 3 4 3 5 1M13 74h11c8 0 10-8 4-9'/%3E%3C/g%3E%3C/defs%3E%3Cpath d='M14 1H140A13 13 0 0 0 153 14V118A13 13 0 0 0 140 131H14A13 13 0 0 0 1 118V14A13 13 0 0 0 14 1z' fill='url(%23r)' stroke='%232a0508' stroke-width='2'/%3E%3Cpath d='M18 6H136A12 12 0 0 0 148 18V114A12 12 0 0 0 136 126H18A12 12 0 0 0 6 114V18A12 12 0 0 0 18 6z' fill='%23160709' stroke='%234a0a10' stroke-width='1.5'/%3E%3Cellipse cx='77' cy='54' rx='50' ry='40' fill='%233a1014'/%3E%3Cpath d='M21.5 10.5H132.5A11 11 0 0 0 143.5 21.5V110.5A11 11 0 0 0 132.5 121.5H21.5A11 11 0 0 0 10.5 110.5V21.5A11 11 0 0 0 21.5 10.5z' fill='none' stroke='%23f2c14e' stroke-width='1.2'/%3E%3Cuse href='%23w'/%3E%3Cuse href='%23w' transform='matrix(-1 0 0 1 154 0)'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-lunar .sp-cell.is-ms .sp-cell-art { height: 56px; }
+.sp-lunar .sp-slot .sp-cell.is-ms.is-ready .sp-cell-in { gap: 2px; padding-bottom: 22px; }
+.sp-lunar .sp-slot .sp-cell.is-ms.is-ready .sp-cell-art { height: 50px; }
+.sp-lunar .sp-cell.is-ms.is-ready .sp-cell-art .bnd-art { transform: scale(1.1); }
+.sp-lunar .sp-slot.is-plus .sp-cell.is-ms { margin-top: 16px; }
+.sp-lunar .sp-cell.is-ms .sp-bow { top: -17px; }
+.sp-lunar .sp-cell.is-ms .sp-mark { top: 15px; right: 15px; }   /* (inside the hollowed corner) */
+.sp-lunar .sp-cell.is-ms.is-claimed .sp-cell-in { opacity: 1; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='0' y2='1'%3E%3Cstop stop-color='%23a18450'/%3E%3Cstop offset='.45' stop-color='%2386682f'/%3E%3Cstop offset='1' stop-color='%235d4417'/%3E%3C/linearGradient%3E%3Cg id='w' fill='none' stroke='%2380622c' stroke-width='2.2' stroke-linecap='round' opacity='.42'%3E%3Cpath d='M13 48c9 0 12-9 6-13-5-3-10 2-7 6M13 62c14 2 22-6 19-13-3-6-12-4-10 1 1 3 4 3 5 1M13 74h11c8 0 10-8 4-9'/%3E%3C/g%3E%3C/defs%3E%3Cpath d='M14 1H140A13 13 0 0 0 153 14V118A13 13 0 0 0 140 131H14A13 13 0 0 0 1 118V14A13 13 0 0 0 14 1z' fill='url(%23r)' stroke='%232a0508' stroke-width='2'/%3E%3Cpath d='M18 6H136A12 12 0 0 0 148 18V114A12 12 0 0 0 136 126H18A12 12 0 0 0 6 114V18A12 12 0 0 0 18 6z' fill='%23260a0f' stroke='%234a0a10' stroke-width='1.5'/%3E%3Cellipse cx='77' cy='54' rx='50' ry='40' fill='%2335111a'/%3E%3Cpath d='M21.5 10.5H132.5A11 11 0 0 0 143.5 21.5V110.5A11 11 0 0 0 132.5 121.5H21.5A11 11 0 0 0 10.5 110.5V21.5A11 11 0 0 0 21.5 10.5z' fill='none' stroke='%2380622c' stroke-width='1.2'/%3E%3Cuse href='%23w'/%3E%3Cuse href='%23w' transform='matrix(-1 0 0 1 154 0)'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-lunar .sp-slot.is-plus .sp-cell.is-ms.is-claimed .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='0' y2='1'%3E%3Cstop stop-color='%23a18450'/%3E%3Cstop offset='.45' stop-color='%2386682f'/%3E%3Cstop offset='1' stop-color='%235d4417'/%3E%3C/linearGradient%3E%3Cg id='w' fill='none' stroke='%2380622c' stroke-width='2.2' stroke-linecap='round' opacity='.42'%3E%3Cpath d='M13 48c9 0 12-9 6-13-5-3-10 2-7 6M13 62c14 2 22-6 19-13-3-6-12-4-10 1 1 3 4 3 5 1M13 74h11c8 0 10-8 4-9'/%3E%3C/g%3E%3C/defs%3E%3Cpath d='M14 1H140A13 13 0 0 0 153 14V118A13 13 0 0 0 140 131H14A13 13 0 0 0 1 118V14A13 13 0 0 0 14 1z' fill='url(%23r)' stroke='%232a0508' stroke-width='2'/%3E%3Cpath d='M18 6H136A12 12 0 0 0 148 18V114A12 12 0 0 0 136 126H18A12 12 0 0 0 6 114V18A12 12 0 0 0 18 6z' fill='%230f0506' stroke='%234a0a10' stroke-width='1.5'/%3E%3Cellipse cx='77' cy='54' rx='50' ry='40' fill='%23210c10'/%3E%3Cpath d='M21.5 10.5H132.5A11 11 0 0 0 143.5 21.5V110.5A11 11 0 0 0 132.5 121.5H21.5A11 11 0 0 0 10.5 110.5V21.5A11 11 0 0 0 21.5 10.5z' fill='none' stroke='%2380622c' stroke-width='1.2'/%3E%3Cuse href='%23w'/%3E%3Cuse href='%23w' transform='matrix(-1 0 0 1 154 0)'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-lunar .sp-cell.is-ms.is-claimed .sp-bow { filter: brightness(.62) saturate(.8); }
+
+/* ---------- after the last level: a paper scroll with the title, and the big lantern that never ends ---------- */
+.sp-lunar .sp-col.is-end .sp-cell-in { color: #4a0d12; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 236' preserveAspectRatio='none'%3E%3Cpath d='M10 14h144v208H10z' fill='%238f1721'/%3E%3Cpath d='M15 14h134v208H15z' fill='%23f2c14e'/%3E%3Cpath d='M16.5 14h131v208h-131z' fill='%23fbe9c8'/%3E%3Cpath d='M23 28h118v180H23z' fill='none' stroke='%23c9962f' stroke-width='1.5'/%3E%3Cpath d='M23 45a17 17 0 0 0 17-17M141 45a17 17 0 0 1-17-17M23 191a17 17 0 0 1 17 17M141 191a17 17 0 0 0-17 17' fill='none' stroke='%23c9962f' stroke-width='1.5'/%3E%3Cpath d='M4 4h156v16H4zM4 216h156v16H4z' fill='%23d9a03a'/%3E%3Cpath d='M4 4h156v5H4zM4 216h156v5H4z' fill='%23ffe39a'/%3E%3Cpath d='M4 16h156v4H4zM4 228h156v4H4z' fill='%238a5a14'/%3E%3Cpath d='M0 1h10v22H0zM154 1h10v22h-10zM0 213h10v22H0zM154 213h10v22h-10z' fill='%237a0f1a'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-lunar .sp-cell.is-inf .sp-cell-in { --sp-inf: #a81a27; border-radius: 46px / 62px; box-shadow: inset 0 0 0 3px #f2c14e, inset 16px 0 0 -6px #c92e37, inset -16px 0 0 -6px #7d101b; padding: 34px 22px 18px; }
+.sp-lunar .sp-end-t .title-chip { max-width: 100%; margin: 0; padding: 5px 9px; font-size: 14.5px; }
+.sp-lunar .sp-inf-h { border-radius: 4px; color: #2a0d04; }
+.sp-lunar .sp-cell.is-inf.is-sel::after { border-radius: 50px / 66px; }
+.sp-lunar .sp-cell.is-tall.is-claimed .sp-cell-in { opacity: .72; }
+
+/* ---------- sky lanterns going up over the scene ---------- */
+.sv-lanterns { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+/* (--x is from the right, like the scene, so none of them crosses the dragon's face) */
+.sv-lanterns i { --x: 622px; --s: 19px; --t: 34s; --y: 40%; position: absolute; right: var(--x); top: 0; width: var(--s); height: 100%; transform: translateY(var(--y)); animation: svRise var(--t) linear infinite; }
+.sv-lanterns i::before { content: ''; position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 40 / 54; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 54'%3E%3Cpath d='M8 5Q20-2 32 5 39 22 31 45H9Q1 22 8 5z' fill='%23f08a34'/%3E%3Cpath d='M8 5Q12 2.5 16 1.8 9 22 15 45H9Q1 22 8 5z' fill='%23ffb95e'/%3E%3Cpath d='M32 5Q28 2.5 25 1.9 32 22 26 45h5Q39 22 32 5z' fill='%23c9501f'/%3E%3Cpath d='M10 45Q8 38 6.5 31 20 25 33.5 31 32 38 30 45z' fill='%23ffe08a'/%3E%3Cpath d='M9 45h22v3H9z' fill='%237a2410'/%3E%3Cpath d='M20 53q-4-3 0-8 4 5 0 8z' fill='%23fff3c4'/%3E%3C/svg%3E") center / contain no-repeat; animation: svSway 4.6s ease-in-out infinite alternate; }
+.sv-lanterns i:nth-child(2) { --x: 566px; --s: 13px; --t: 44s; --y: 18%; animation-delay: -31s; }
+.sv-lanterns i:nth-child(3) { --x: 356px; --s: 22px; --t: 30s; --y: 66%; animation-delay: -9s; }
+.sv-lanterns i:nth-child(4) { --x: 408px; --s: 13px; --t: 47s; --y: 9%; animation-delay: -20s; }
+.sv-lanterns i:nth-child(5) { --x: 306px; --s: 17px; --t: 36s; --y: 34%; animation-delay: -26s; }
+.sv-lanterns i:nth-child(6) { --x: 664px; --s: 15px; --t: 42s; --y: 52%; animation-delay: -5s; }
+.sv-lanterns i:nth-child(7) { --x: 722px; --s: 12px; --t: 50s; --y: 74%; animation-delay: -38s; }
+.sv-lanterns i:nth-child(1) { animation-delay: -16s; }
+.sv-lanterns i:nth-child(even)::before { animation-duration: 5.8s; animation-delay: -2s; }
+@keyframes svRise { from { transform: translateY(102%); } to { transform: translateY(-34px); } }
+@keyframes svSway { from { transform: translateX(-5px) rotate(-4deg); } to { transform: translateX(5px) rotate(4deg); } }
+
+/* ---------- what you got ---------- */
+.sv-over.is-lunar { background: rgba(30,7,9,.97); }
+.is-lunar .sv-card { border-radius: 6px; background: #3f0d13; }
+.is-lunar .sv-card.is-item { background: #571019; box-shadow: inset 0 0 0 2px #f2c14e; }
+.is-lunar .sv-card-art { border-radius: 5px; }
+.sp-lunar .stp-name, .is-lunar .stp-name { color: #fff; }   /* (a title's preview; dark in the light theme otherwise) */
+.is-lunar .sv-over-foot .sp-btn:not(.is-quiet) { color: #2a0d04; background: #f2c14e; }
+
+@media (max-width: 860px) {
+  .sp-lunar .sp-hero::after { background: linear-gradient(180deg, rgba(14,4,6,.5), rgba(14,4,6,.82) 300px); }
+  .sp-lunar .sv-scene { inset: 0 -169px auto auto; width: 1506px; height: 320px; }
+  .sv-lanterns { height: 320px; }
+  .sv-lanterns i { right: calc((var(--x) - 182px) * .93); }
+}
+@media (max-width: 640px) {
+  .sp-lunar .sp-rows { background: linear-gradient(90deg, #0d0405 62px, transparent); }
+  .sp-lunar .sp-step b { min-width: 36px; }
+}
+
+/* Epilepsy mode and less motion: the lanterns hang still */
+html[data-epilepsy] .sv-lanterns i, html[data-epilepsy] .sv-lanterns i::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .sv-lanterns i, .sv-lanterns i::before { animation: none !important; } }

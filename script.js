@@ -359,8 +359,8 @@ const PREMIUM_COST_ORBS = 1400;
 // ---------- Limited items (#128; the events and the Seasonal Pass, 2026-12-21) ----------
 // Items that are only sold or given out for a while (ids wtr_ and lim_): holiday-data.js and season-items.js, shared
 // with the server. They aren't in the regular Shop's lists, so only the events and the Seasonal Pass hand them out, but
-// they stay owned for good, so every lookup below also checks them once they've loaded. The ones for New Years and
-// January are only on the server until January 1 (loadNewYearItems).
+// they stay owned for good, so every lookup below also checks them once they've loaded. The ones for New Years and for
+// every Seasonal Pass from January 2027 on are only on the server until their month begins (loadSeasonMonths).
 const LIMITED_ITEM_ID = /^(wtr|lim)_/;
 const limitedItems = new Map();   // id -> the item, ready to draw
 const winterItemOf = (cat, id) => { const i = typeof id === 'string' ? limitedItems.get(id) : null; return i && i.cat === cat ? i : null; };
@@ -385,28 +385,60 @@ function addLimitedItems(list) {
   if (!added) return;
   if (typeof myProfile !== 'undefined' && myProfile) { applyShopTheme(myProfile.equippedTheme); renderCurrentView(); }   // (also puts the worn font back on; names and pictures already on screen get theirs)
   if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes();
+  seasonItemsCame();
 }
+// Tells an open Seasonal Pass page that items or drawn effects have arrived, so it shows them
+function seasonItemsCame() { if (window.FxSeason) FxSeason.itemsCame(); }
 const seasonClock = () => (window.FxSeason ? FxSeason.now() : Date.now());
 // Whether you can buy it right now (the others come from the Seasonal Pass, gifts and party poppers)
 const limitedOnSale = item => !!(window.FxHolidayData && FxHolidayData.limitedPrice(item, seasonClock()) != null);
 import('./holiday-data.js?v=2').then(m => {
   addLimitedItems(m.LIMITED_ITEMS);
-  if (Date.now() >= m.NEW_YEAR_AT) loadNewYearItems();
+  loadSeasonMonths();
   // their drawn profile effects, once the page isn't busy
-  setTimeout(() => import('./season-fx.js?v=1').then(f => { Object.assign(FX_DRAW, f.FX); if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes(); }).catch(() => {}), 1500);
+  setTimeout(() => loadSeasonFx('./season-fx.js?v=1'), 1500);
 }).catch(e => console.warn('Limited items not loaded:', e && e.message));
-let newYearLoad = null;
-function loadNewYearItems() {
-  if (!newYearLoad) newYearLoad = (async () => {
-    const r = await fetch(`${ADMIN_API}/season-items`);
+// What each month adds: its items, their drawn effects (fx: a file) and, when a theme of its own moves, that background
+// (css, and its name in anims). The server's answer about your pass says which months are out (season-pass.js); the list
+// is kept on the device, so from then on they load together with the page.
+const seasonMonths = new Map();   // '2027-02' -> its load
+const seasonAnims = [];
+// A file with drawn effects. If it doesn't arrive, the next answer about your pass asks for it again, under another
+// address because some browsers remember a failed import.
+const seasonFx = new Map();       // file -> { tries, busy, done }
+function loadSeasonFx(file) {
+  if (!seasonFx.has(file)) seasonFx.set(file, { tries: 0, busy: false, done: false });
+  const s = seasonFx.get(file);
+  if (s.busy || s.done) return;
+  s.busy = true;
+  import(file + (s.tries++ ? '&try=' + s.tries : '')).then(f => {
+    s.done = true; Object.assign(FX_DRAW, f.FX);
+    if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes();
+    seasonItemsCame();
+  }).catch(() => {}).then(() => { s.busy = false; });
+}
+function loadSeasonMonth(id) {
+  if (!seasonMonths.has(id)) seasonMonths.set(id, (async () => {
+    const r = await fetch(`${ADMIN_API}/season-items?m=${id}`);
     if (!r.ok) throw new Error('not out yet');
     const j = await r.json(), m = await import('./holiday-data.js?v=2');
+    if (j.css) { const s = document.createElement('style'); s.textContent = j.css; document.head.appendChild(s); }
+    seasonAnims.push(...(j.anims || []));
     m.addLimited(j.items);
     addLimitedItems(j.items);
-    import('./season-fx-2.js?v=1').then(f => { Object.assign(FX_DRAW, f.FX); if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes(); }).catch(() => {});
+    if (j.fx) loadSeasonFx(j.fx);
     return true;
-  })().catch(() => { newYearLoad = null; return false; });
-  return newYearLoad;
+  })().catch(() => { seasonMonths.delete(id); return false; }));
+  return seasonMonths.get(id);
+}
+function loadSeasonMonths(list) {
+  const key = 'frixion_season_months';
+  try {
+    if (list) { const s = JSON.stringify(list); if (localStorage.getItem(key) !== s) localStorage.setItem(key, s); }
+    else list = JSON.parse(localStorage.getItem(key));
+  } catch (e) {}
+  if (Array.isArray(list)) list.forEach(id => { if (/^\d{4}-\d\d$/.test(id)) loadSeasonMonth(id); });
+  seasonFx.forEach((s, file) => loadSeasonFx(file));
 }
 
 // ---------- Avatar Decorations (Shop) ----------
@@ -1573,7 +1605,7 @@ function applyShopTheme(themeId) {
   // arrive from Firestore asynchronously) is left alone rather than reset —
   // subscribeCustomThemes re-applies once it knows about it.
   if (themeId && !t && (!customThemesLoaded || LIMITED_ITEM_ID.test(themeId))) return;
-  const SHOP_ANIM_CLASSES = ['shop-anim-hue', 'shop-anim-holo', 'shop-anim-aurora', 'shop-anim-blackhole', 'shop-anim-supernova', 'shop-anim-eclipse', 'shop-anim-nebula', 'shop-anim-crimsonrift', 'shop-anim-water', 'shop-anim-tornado', 'shop-anim-snow', 'shop-anim-xmas', 'shop-anim-fireworks', 'shop-anim-blizzard'];
+  const SHOP_ANIM_CLASSES = ['shop-anim-hue', 'shop-anim-holo', 'shop-anim-aurora', 'shop-anim-blackhole', 'shop-anim-supernova', 'shop-anim-eclipse', 'shop-anim-nebula', 'shop-anim-crimsonrift', 'shop-anim-water', 'shop-anim-tornado', 'shop-anim-snow', 'shop-anim-xmas', 'shop-anim-fireworks', 'shop-anim-blizzard', ...seasonAnims.map(a => 'shop-anim-' + a)];
   body.classList.remove(...SHOP_ANIM_CLASSES);
   if (!t) {
     ['--shop-theme-bg', '--bg-deepest', '--bg-secondary', '--bg-primary', '--bg-tertiary', '--bg-floating',
@@ -20972,7 +21004,7 @@ function shopItemPreviewHTML(key, item, p = myProfile) {   // (p: who wears it, 
   // the name sits on top of it (with a dark scrim behind the text for
   // legibility) instead of living in a separate line below — this is
   // also why themes skip the usual .sic-name block in shopItemCardHTML.
-  const CORNER_THEME_ANIMS = ['blackhole', 'supernova', 'eclipse', 'nebula', 'crimsonrift', 'water', 'tornado', 'snow', 'xmas', 'fireworks', 'blizzard'];
+  const CORNER_THEME_ANIMS = ['blackhole', 'supernova', 'eclipse', 'nebula', 'crimsonrift', 'water', 'tornado', 'snow', 'xmas', 'fireworks', 'blizzard', ...seasonAnims];
   if (key === 'themes') return `<div class="sic-theme-preview${CORNER_THEME_ANIMS.includes(item.anim) ? ' sic-theme-' + item.anim : ''}" style="background:linear-gradient(135deg, ${item.bg[0]} 0%, ${item.bg[1]} 55%, ${item.bg[2]} 100%);">
     <div class="sic-theme-overlay">
       <span class="sic-theme-name"${shopTitleFontAttr(item)}>${esc(item.name)}</span>
@@ -22558,10 +22590,16 @@ function bundleWearPlan(b) {
 const bundleWearing = (cat, id) => (cat === 'badges' ? equippedBadgesOf(myProfile).includes(id) : myProfile[SHOP_CATEGORY_DEFS[cat].equipField] === id);
 const BUNDLE_NOTE_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M9 18.2a2.8 2.8 0 1 1-2-2.7V5.4L19 3v12.2a2.8 2.8 0 1 1-2-2.7V7.6L9 9.4z"/></svg>';
 const BUNDLE_BELL_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M12 3a5.5 5.5 0 0 0-5.5 5.5v3.7L5 15.5h14l-1.5-3.3V8.5A5.5 5.5 0 0 0 12 3zm-2.3 14.2a2.3 2.3 0 0 0 4.6 0z"/></svg>';
+// A theme in small: servers on the left, messages and the message box, in the theme's own colors
+function themeMiniHTML(item) {
+  const line = (x, y, w, o) => `<rect x="${x}" y="${y}" width="${w}" height="4" rx="2" fill="#fff" opacity="${o}"/>`, a = esc(item.accent || '#5865f2');
+  return `<span class="bnd-swatch" style="background:linear-gradient(135deg, ${esc(item.bg[0])} 0%, ${esc(item.bg[1])} 55%, ${esc(item.bg[2])} 100%)"><svg viewBox="0 0 60 60" width="100%" height="100%" style="display:block" aria-hidden="true">`
+    + `<circle cx="11" cy="14" r="4.5" fill="${a}"/><circle cx="11" cy="27" r="4.5" fill="#fff" opacity=".2"/><circle cx="11" cy="40" r="4.5" fill="#fff" opacity=".2"/>${line(22, 10, 14, .75)}${line(22, 17, 28, .3)}${line(22, 26, 10, .75)}${line(22, 33, 22, .3)}<rect x="22" y="44" width="30" height="7" rx="3.5" fill="${a}" opacity=".9"/></svg></span>`;
+}
 // A small picture of one item, for its tile on a bundle's card
 function bundleTileArt(cat, item) {
   const me = myProfile, av = size => avatarHTML(size, me.avatarColor, initials(me.username), null, me.avatarUrl);
-  if (cat === 'themes') return `<span class="bnd-swatch" style="background:linear-gradient(135deg, ${esc(item.bg[0])} 0%, ${esc(item.bg[1])} 55%, ${esc(item.bg[2])} 100%)"></span>`;
+  if (cat === 'themes') return themeMiniHTML(item);
   if (cat === 'decorations') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, item.id);
   if (cat === 'masks') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, null, undefined, item.id);
   if (cat === 'badges') return badgeSvg(item.svg, item.color, 34);

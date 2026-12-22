@@ -13,7 +13,8 @@
 //     welcome                        New Years: the welcome gift, once
 //     owner_look { to }              Owner only: how far someone is in the pass that's on
 //     owner_give { to, xp }          Owner only: gives them exactly that much XP
-//   GET /api/admin/season-items      the New Years and January items, only once it's January 1 (404 before that)
+//   GET /api/admin/season-items?m=2027-02   what a month adds (its items, effects and theme backgrounds), only once that
+//                                    month has begun (404 before that). Without m: January's, for pages from before that
 // One document per player holds it all: referralCodes/season_<username>, which only the server can read or write (that
 // table has no access for players at all, so this needed no new SQL):
 //   { s: { <season>: { xp, f: [levels], p: [levels], e } },     XP from quests and gifts, and what's been claimed (e: how
@@ -27,6 +28,7 @@
 // anything else a player's own page can write, and nothing from the Casino.
 import { eventAt, limitedItemById, CHRISTMAS_AT, CHRISTMAS_DAY_END, NEW_YEAR_AT, EVENTS, hash32, rng } from '../../holiday-data.js';
 import { JANUARY, POPPERS, NEWYEAR_ITEMS } from './frixion-newyears.js';
+import { FEBRUARY, LUNAR_PACK } from './frixion-lunar.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -54,7 +56,8 @@ const DECEMBER = {
   gubbyFree: { 8: S, 21: S, 29: S, 38: M, 46: M },
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
-export const SEASONS = [DECEMBER, JANUARY];
+// (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -108,7 +111,7 @@ const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === i
 
 // ---------- Counters ----------
 const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts'];
-const NOT_BOUGHT = /^lim_[dgjce]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const NOT_BOUGHT = /^lim_[dgjcel]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
@@ -237,6 +240,11 @@ export function advance(raw, ctx) {
 // what in the document is worth a write (the counters alone are, once they've changed)
 const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && d.w && [d.w.k, d.w.done], d && d.x, d && d.y, d && d.c, d && d.p]);
 
+// ---------- What only the server has until its month begins ----------
+// items, fx (a file with their drawn effects), and css with anims (moving theme backgrounds the page doesn't have)
+export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': LUNAR_PACK };
+const monthsOut = now => SEASONS.filter(s => PACKS[s.id] && now >= s.from).map(s => s.id);
+
 // ---------- What the page sees ----------
 const gubbyText = units => (units / 1e16).toFixed(8).replace(/0+$/, '');
 const shown = r => (!r ? null : r.t === 'gubby' ? { t: 'gubby', n: gubbyText(r.units) } : r.t === 'item' ? { t: 'item', cat: (limitedItemById(r.id) || {}).cat, id: r.id } : r);
@@ -254,14 +262,14 @@ function viewOf(doc, ctx, news = []) {
   const today = dayKey(now), got = day && day.day === today ? num(day.got) : 0;
   const quests = (set, defs) => set.q.filter(id => defs[id]).map(id => ({ id, text: defs[id].text, have: set.have ? set.have[id] || 0 : 0, need: defs[id].need, xp: defs[id].xp * (season ? season.boost : 1) * mult, done: set.done.includes(id) }));
   const res = {
-    ok: true, now, event: ev && { id: ev.id, name: ev.name, endsAt: ev.endsAt }, news,
+    ok: true, now, months: monthsOut(now), event: ev && { id: ev.id, name: ev.name, endsAt: ev.endsAt }, news,
     plan: { id: plan ? plan.id : null, name: plan ? plan.name : '', plus, mult }, season: null, prev: null, box: null, leftover: null, popper: null,
     daily: { endsAt: dayStart(now) + DAY, quests: quests(doc.d, DAILY) }, weekly: { endsAt: weekStart(now) + 7 * DAY, quests: quests(doc.w, WEEKLY) },
   };
   if (season) {
     const st = seasonState(doc, season.id), xp = totalXp(doc, season.id, day), at = levelOf(xp, season), levels = [];
     for (let lv = 0; lv <= season.levels; lv++) levels.push({ need: lv ? xpNeed(lv, season) : 0, f: shown(rewardOf(season, 'f', lv)), p: shown(rewardOf(season, 'p', lv)) });
-    res.season = { id: season.id, name: season.name, month: season.month, theme: season.theme, blurb: season.blurb, endsAt: season.until, boost: season.boost, boostWhy: season.boostWhy || '', levels, end: season.end ? shown(rewardOf(season, 'f', season.levels + 1)) : null, milestones: MILESTONES.filter(m => m <= season.levels), endless: ENDLESS };
+    res.season = { id: season.id, name: season.name, month: season.month, theme: season.theme, look: season.look || null, blurb: season.blurb, endsAt: season.until, boost: season.boost, boostWhy: season.boostWhy || '', levels, end: season.end ? shown(rewardOf(season, 'f', season.levels + 1)) : null, milestones: MILESTONES.filter(m => m <= season.levels), endless: ENDLESS };
     res.xp = { total: Math.floor(xp), ...at, games: gameXpBase(got) * season.boost * mult, gamesMax: GAME_XP_DAY * season.boost * mult, perOrbs: XP_PER_ORBS / (season.boost * mult) };
     res.claimed = { f: st.f, p: st.p, e: st.e };
     res.ready = readyLevels(season, st, at.level, plus).length + endlessReady(st, at);
@@ -471,9 +479,9 @@ export async function seasonRoute(env, body, deps) {
   return fail(400, 'Unknown season action.');
 }
 
-// The items the page may not know about yet: 404 until January 1, then the same for everyone, so browsers can keep it.
-export function seasonItems(env) {
-  const now = seasonNow(env), head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
-  if (now < NEW_YEAR_AT) return new Response('{"error":"Not yet."}', { status: 404, headers: { ...head, 'Cache-Control': 'no-store' } });
-  return new Response(JSON.stringify({ items: NEWYEAR_ITEMS }), { headers: { ...head, 'Cache-Control': 'public, max-age=86400' } });
+// What a month adds: 404 until it begins, then the same for everyone, so browsers can keep it for a day.
+export function seasonItems(env, month) {
+  const id = month || '2027-01', head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
+  if (!monthsOut(seasonNow(env)).includes(id)) return new Response('{"error":"Not yet."}', { status: 404, headers: { ...head, 'Cache-Control': 'no-store' } });
+  return new Response(JSON.stringify(PACKS[id]), { headers: { ...head, 'Cache-Control': 'public, max-age=86400' } });
 }
