@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeDb, as, section, check, allow, deny, summary } from './harness.mjs';
+import { BUILTIN_BUNDLES } from '../../functions/_lib/frixion-bundles.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const read = f => fs.readFileSync(ROOT + f, 'utf8').replace(/\r\n/g, '\n');
@@ -28,6 +29,10 @@ check('common ones cost a few hundred Orbs and the rarest millions', Math.max(..
 check('ids and names are only used once, and bought and earned ids can\'t be mixed up', new Set(every.map(t => t.id)).size === every.length && new Set(every.map(t => t.name.toLowerCase())).size === every.length
   && SHOP_TITLES.every(t => /^ttl_[a-z]+$/.test(t.id)) && EARNED_TITLES.every(t => /^ttl_e_[a-z]+$/.test(t.id)), every.length);
 check('none of them reads like a staff rank or a bot', every.every(t => !/owner|admin|mod(erator)?$|staff|frixion|official|verified|premium|^app$|bot|support/i.test(t.name)));
+check('each built-in bundle has its own title, which says which bundle it\'s in and has its look in style.css', (css => BUILTIN_BUNDLES.every(b => {
+  const t = b.items.filter(k => k.startsWith('titles:')).map(k => SHOP_TITLES.find(x => 'titles:' + x.id === k));
+  return t.length === 1 && t[0] && t[0].section === 'Bundles' && t[0].desc === `Part of the ${b.name}.` && css.includes(`.tt-${t[0].look} {`) && T.titleChipHTML(t[0]).includes(`tt-set tt-${t[0].look}"`);
+}) && SHOP_TITLES.filter(t => t.section === 'Bundles').length === BUILTIN_BUNDLES.length)(read('style.css')));
 check('every one has colors for its rarity in style.css', (css => ['common', 'uncommon', 'rare', 'epic', 'legendary'].every(k => css.includes('.tt-' + k) || k === 'common') && css.includes('.title-chip'))(read('style.css')));
 
 section('Which title someone is wearing (wornTitle)');
@@ -41,7 +46,7 @@ check('earned ones by the numbers, also when the id was put in the owned list', 
 check('hours of games: 25, 100 and 500', [['dedicated', 25], ['veteran', 100], ['unstoppable', 500]].every(([id, h]) => wornTitle({ equippedTitle: 'ttl_e_' + id, stats: { gameMinutes: h * 60 } }) && !wornTitle({ equippedTitle: 'ttl_e_' + id, stats: { gameMinutes: h * 60 - 1 } })));
 check('Cracker needs every egg there is now, so adding eggs takes it off', wornTitle({ equippedTitle: 'ttl_e_cracker', cracker: 145 }).name === 'Cracker' && wornTitle({ equippedTitle: 'ttl_e_cracker', cracker: 143 }) === null && wornTitle({ equippedTitle: 'ttl_e_cracker', cracker: true }) === null);
 check('bots wear none', wornTitle({ bot: true, equippedTitle: 'ttl_ninja', ownedBadges: ['ttl_ninja'] }) === null);
-check('the tag itself: escaped, one element', every.every(t => /^<span class="title-chip [^"]+"[^>]*>[^<]+<\/span>$/.test(T.titleChipHTML(t))) && T.titleChipHTML(null) === '');
+check('the tag itself: escaped, one element (plus the picture, for a bundle\'s)', every.every(t => (t.look ? /^<span class="title-chip [^"]+"[^>]*>[^<]+<span class="tt-art" aria-hidden="true"><\/span><\/span>$/ : /^<span class="title-chip [^"]+"[^>]*>[^<]+<\/span>$/).test(T.titleChipHTML(t))) && T.titleChipHTML(null) === '');
 
 // ---------------- buying ----------------
 section('Buying titles (functions/api/admin)');

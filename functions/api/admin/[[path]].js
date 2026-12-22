@@ -912,13 +912,18 @@ function gsrPriceOf(cat, id) {
   const ti = h < 18 ? 0 : h < 34 ? 1 : h < 48 ? 2 : h < 60 ? 3 : h < 71 ? 4 : h < 80 ? 5 : h < 87 ? 6 : h < 92 ? 7 : h < 96 ? 8 : Math.min(tiers.length - 1, 9 + (h - 96));
   return wholePrice(tiers[Math.min(ti, tiers.length - 1)]);
 }
+// The titles in the built-in bundles (SHOP_TITLES in script.js, same prices; t-bundles.mjs checks). Known here too: until a
+// staff app has saved the new price list, or after an old tab saved the old one again, a bundle with a title that has no
+// price couldn't be bought at all.
+const SET_TITLES = { ttl_stareater: 2500, ttl_deepdiver: 2000, ttl_whirlwind: 2200 };
 // What an item costs, or null when it isn't for sale: the built-in price (shopPrices/builtin), else the Great Shop Rush
-// generated catalog, else the staff-made item's own, while it isn't switched off.
+// generated catalog, else a bundle title's, else the staff-made item's own, while it isn't switched off.
 function priceOf(cat, id, builtin, custom) {
   const list = builtin && builtin.data.p && builtin.data.p[cat];
   if (own(list, id)) return wholePrice(Number(list[id]));
   const gsr = gsrPriceOf(cat, id);
   if (gsr != null) return gsr;
+  if (cat === 'titles' && own(SET_TITLES, id)) return SET_TITLES[id];
   if (!SHOP[cat][2] && !configDocFor(cat)) return null;   // (fonts: only the built-in list)
   const coll = SHOP[cat][2], item = custom && (coll ? custom.data : (own(custom.data, id) ? custom.data[id] : null));
   if (!item || typeof item !== 'object' || item.disabled === true) return null;
@@ -1128,9 +1133,9 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
 
 // Shop Bundles (#151): every item in a bundle that the buyer doesn't own yet, at the bundle's price, in one commit like Buy
 // All. The bundles and their price math are in functions/_lib/frixion-bundles.js; staff-made ones (and staff changes to
-// the built-in ones) are in config/shopBundles. The page sends { bundle } to the buy route. Nothing gets equipped.
+// the built-in ones) are in config/shopBundles. The page sends { bundle, price } to the buy route. Nothing gets equipped.
 const BUNDLES_DOC = 'config/shopBundles';
-async function buyBundle(env, { token, bundle: bundleId, card, cardId }) {
+async function buyBundle(env, { token, bundle: bundleId, price: shown, card, cardId }) {
   const me = await caller(env, token);
   if (typeof bundleId !== 'string' || !BUNDLE_ID.test(bundleId)) fail(404, 'That bundle isn\'t in the Shop.');
   slowDown('buy:' + me.name, 60);
@@ -1151,6 +1156,9 @@ async function buyBundle(env, { token, bundle: bundleId, card, cardId }) {
     if (!q) fail(404, 'Part of that bundle isn\'t for sale right now.');
     if (!q.buy.length) fail(409, coming.size ? 'You already have everything in it, or it\'s on its way.' : 'You already own everything in it.');
     const price = applyFactory(q.price, u);   // (then the Factory's discount, as with every Shop buy, #128)
+    // Never more than their page showed: a tab from before an item was added still has the old, lower price. (A page that
+    // sends no price is from before 2026-12-22.)
+    if (!(typeof shown === 'number' && shown >= price)) fail(409, 'This bundle has changed. Reload Frixion to see its new price. Nothing was charged.');
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Bundle', applyFee: true });
     // #128: a bundle comes by delivery like any Shop buy, all in one truck, unless they have Instant Orders (or are
     // staff with Skip delivery on). Each item carries its share of the bundle price, so cancelling it refunds exactly

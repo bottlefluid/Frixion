@@ -78,14 +78,19 @@ check('the bundle code in script.js is the same as the server\'s', !!pageCopy &&
 // every built-in bundle's items are built into script.js (a theme, a badge row, ...)
 const missing = B.BUILTIN_BUNDLES.flatMap(b => b.items).filter(k => {
   const [cat, id] = k.split(':');
-  return cat === 'badges' ? !script.includes(`['${id}', `) : !script.includes(`{ id: '${id}', `);
+  return cat === 'badges' ? !script.includes(`['${id}', `) : cat === 'titles' ? !script.includes(`['${id.replace('ttl_', '')}', `) : !script.includes(`{ id: '${id}', `);
 });
 check('every item in a built-in bundle is in script.js', missing.length === 0, missing);
+// the bundles' titles: the server has their prices too, for when shopPrices/builtin doesn't
+const setTitles = new Function('return ' + /const SET_TITLES = (\{[^}]*\});/.exec(read('functions/api/admin/[[path]].js'))[1])();
+const bundleTitles = B.BUILTIN_BUNDLES.flatMap(b => b.items).filter(k => k.startsWith('titles:')).map(k => k.slice(7));
+check('every built-in bundle has one title, and the server\'s prices for them are script.js\'s', bundleTitles.length === B.BUILTIN_BUNDLES.length && Object.keys(setTitles).sort().join() === [...bundleTitles].sort().join()
+  && bundleTitles.every(id => new RegExp(`\\['${id.replace('ttl_', '')}', '[^']+', ${setTitles[id]}, `).test(script)), { setTitles, bundleTitles });
 // (css-parts/bundles.css until it's added to style.css on merging, then style.css)
 const css = ['css-parts/bundles.css', 'style.css'].filter(f => fs.existsSync(ROOT + f)).map(read).join('\n');
 check('the new sets have their looks in the CSS',
-  ['.nameplate-water', '.nameplate-tornado', '.frame-riptide', '.frame-cyclone', 'body.shop-anim-water', 'body.shop-anim-tornado', '.bundle-card', '.bnd-was']
-    .every(s => css.includes(s)) && /html\[data-epilepsy\][^{]*\.frame-riptide/.test(css));
+  ['.nameplate-water', '.nameplate-tornado', '.frame-riptide', '.frame-cyclone', 'body.shop-anim-water', 'body.shop-anim-tornado', '.bundle-card', '.bnd-was', '.tt-stareater', '.tt-deepdiver', '.tt-whirlwind']
+    .every(s => css.includes(s)) && /html\[data-epilepsy\][^{]*\.frame-riptide/.test(css) && /html\[data-epilepsy\][^{]*\.tt-set/.test(css));
 
 // ---------------- buying one through the server ----------------
 section('Buying bundles (functions/api/admin buy route, buyBundle)');
@@ -147,31 +152,47 @@ const P = { themes: { blackhole: 1500, water: 1500, tornado: 1600, plain: 200 },
   nameplates: { blackhole: 800, water: 750, tornado: 800 }, profile_effects: { 'fx-blackhole': 3600, 'fx-water': 3400, 'fx-tornado': 3600 },
   profile_frames: { eventhorizon: 800, riptide: 800, cyclone: 850 }, badges: { blackhole: 3000, water: 2800, tornado: 3000 },
   banners: { blackhole: 1000, water: 1000, tornado: 1000 } };
-await put('shopPrices/builtin', { v: '9.9.9', p: P });
+await put('shopPrices/builtin', { v: '9.9.9', p: P });   // (without the bundles' titles, as before a staff app has saved them)
 const fee = n => (n > 0 ? Math.max(1, Math.ceil(n / 100)) : 0);   // (Frixion Bank's main card: 1% Shop tax)
 
+const SHOWN = 1e6;   // (what the page showed, more than any bundle costs; the check on it is below)
 const ana = await person('Ana');
-let x = await call('buy', { token: ana, bundle: 'blackhole' });
+let x = await call('buy', { token: ana, bundle: 'blackhole', price: SHOWN });
 let p = await doc('users/Ana');
-check('the Black Hole Bundle: 10% off 11,450 is 10,305 (+1% tax)', x.status === 200 && x.ok && x.price === 10305 && x.full === 11450 && x.rest === 11450
-  && x.fee === fee(10305) && x.totalCharged === 10305 + fee(10305) && x.orbs === 50000 - 10305 - fee(10305) && p.orbs === x.orbs, x);
-check('...and all 7 items are owned, the banner too, in one write, with nothing equipped', p.ownedThemes.includes('blackhole') && p.ownedBanners.includes('blackhole') && p.ownedDecorations.includes('pocket-blackhole')
+check('the Black Hole Bundle: 10% off 13,950 is 12,555 (+1% tax)', x.status === 200 && x.ok && x.price === 12555 && x.full === 13950 && x.rest === 13950
+  && x.fee === fee(12555) && x.totalCharged === 12555 + fee(12555) && x.orbs === 50000 - 12555 - fee(12555) && p.orbs === x.orbs, x);
+check('...and all 8 items are owned, the title too, in one write, with nothing equipped', p.ownedThemes.includes('blackhole') && p.ownedBanners.includes('blackhole') && p.ownedDecorations.includes('pocket-blackhole')
   && p.ownedNameplates.includes('blackhole') && p.ownedProfileEffects.includes('fx-blackhole') && p.ownedProfileFrames.includes('eventhorizon')
-  && p.ownedBadges.includes('blackhole') && !p.equippedTheme && Array.isArray(p.equippedBadges) && p.equippedBadges.length === 0, p);
-x = await call('buy', { token: ana, bundle: 'blackhole' });
+  && p.ownedBadges.includes('blackhole') && p.ownedBadges.includes('ttl_stareater') && !p.equippedTheme && !p.equippedTitle && Array.isArray(p.equippedBadges) && p.equippedBadges.length === 0, p);
+x = await call('buy', { token: ana, bundle: 'blackhole', price: SHOWN });
 check('a second time: there\'s nothing left in it to buy', x.status === 409 && /already own everything/.test(x.error), x);
 
-const ben = await person('Ben', { ownedThemes: ['water'], ownedBadges: ['star'], equippedBadges: ['star'] });
-x = await call('buy', { token: ben, bundle: 'water' });
-p = await doc('users/Ben');
-check('owning the Water theme already: 10% off the other 9,450 is 8,505', x.ok && x.full === 10950 && x.rest === 9450 && x.price === 8505 && x.items.length === 6 && !x.items.includes('themes:water'), x);
-check('...the rest are added, and badges already on show stay as they were', p.ownedBadges.join() === 'star,water' && p.equippedBadges.join() === 'star'
-  && p.ownedThemes.join() === 'water' && p.ownedDecorations.join() === 'water-bubbles' && p.orbs === 50000 - 8505 - fee(8505), p);
+// the page says which price it showed, and nobody is charged more than that (2026-12-22: the titles made every bundle cost more)
+const gil = await person('Gil');
+const old = [];
+for (const price of [11654, undefined, '99999', null]) old.push(await call('buy', { token: gil, bundle: 'water', price }));
+p = await doc('users/Gil');
+check('a page that shows an old, lower price, or sends none: told to reload, and nothing is charged', old.every(r => r.status === 409 && /Reload Frixion/.test(r.error)) && p.orbs === 50000 && !p.ownedThemes, old);
+x = await call('buy', { token: gil, bundle: 'water', price: 11655 });
+check('...and the price it really costs goes through', x.ok && x.price === 11655, x);
 
-// someone who bought the whole set before it had a banner: only the banner is left to pay for
+const ben = await person('Ben', { ownedThemes: ['water'], ownedBadges: ['star'], equippedBadges: ['star'] });
+x = await call('buy', { token: ben, bundle: 'water', price: SHOWN });
+p = await doc('users/Ben');
+check('owning the Water theme already: 10% off the other 11,450 is 10,305', x.ok && x.full === 12950 && x.rest === 11450 && x.price === 10305 && x.items.length === 7 && !x.items.includes('themes:water'), x);
+check('...the rest are added, and badges already on show stay as they were', p.ownedBadges.join() === 'star,water,ttl_deepdiver' && p.equippedBadges.join() === 'star'
+  && p.ownedThemes.join() === 'water' && p.ownedDecorations.join() === 'water-bubbles' && p.orbs === 50000 - 10305 - fee(10305), p);
+
+// someone who bought the whole set before it had a banner or a title: only those are left to pay for
 const oldSet = await person('Olds', { ownedThemes: ['tornado'], ownedDecorations: ['tiny-tornado'], ownedNameplates: ['tornado'], ownedProfileEffects: ['fx-tornado'], ownedProfileFrames: ['cyclone'], ownedBadges: ['tornado'] });
-x = await call('buy', { token: oldSet, bundle: 'tornado' });
-check('a set from before it had a banner: the banner alone, 10% off (900)', x.ok && x.price === 900 && x.items.join() === 'banners:tornado', x);
+x = await call('buy', { token: oldSet, bundle: 'tornado', price: SHOWN });
+check('a set from before it had a banner or a title: those two alone, 10% off (2,880)', x.ok && x.price === 2880 && x.items.join() === 'banners:tornado,titles:ttl_whirlwind', x);
+x = await call('buy', { token: oldSet, cat: 'titles', id: 'ttl_deepdiver' });
+check('a bundle\'s title alone costs its own price (2,000)', x.ok && x.price === 2000 && (await doc('users/Olds')).ownedBadges.includes('ttl_deepdiver'), x);
+await put('shopPrices/builtin', { v: '9.9.9', p: { ...P, titles: { ttl_deepdiver: 1200 } } });
+x = await call('buy', { token: ana, cat: 'titles', id: 'ttl_deepdiver' });
+check('...or what the saved price list says, when it has one', x.ok && x.price === 1200, x);
+await put('shopPrices/builtin', { v: '9.9.9', p: P });
 
 // staff-made bundles (config/shopBundles), with a staff-made theme and mask priced from their own documents
 await put('shopThemes/sea_glass', { name: 'Sea Glass', desc: 'T', price: 300, colors: ['#113344', '#225566'], angle: 90, createdBy: 'Ana' });
@@ -186,21 +207,21 @@ await put('config/shopBundles', {
   tornado: { name: 'Storm Deal', items: ['themes:tornado', 'decorations:tiny-tornado', 'profile_frames:cyclone'], pct: 15 },
 });
 const cal = await person('Cal', { ownedNameplates: ['water'] });
-x = await call('buy', { token: cal, bundle: 'deep' });
+x = await call('buy', { token: cal, bundle: 'deep', price: SHOWN });
 p = await doc('users/Cal');
 check('a set price, shrunk by what they own: 1,000 x 750 / 1,500 = 500', x.ok && x.full === 1500 && x.rest === 750 && x.price === 500, x);
 check('...and a mask goes in the decorations list, like a bought mask', p.ownedDecorations.includes('snorkel') && p.ownedThemes.includes('sea_glass') && p.orbs === 50000 - 500 - fee(500), p);
-x = await call('buy', { token: cal, bundle: 'pricey' });
+x = await call('buy', { token: cal, bundle: 'pricey', price: SHOWN });
 check('a set price can be more than the items cost one by one (5,000 for 1,000 of items)', x.ok && x.full === 1000 && x.price === 5000, x);
-x = await call('buy', { token: cal, bundle: 'tornado' });
+x = await call('buy', { token: cal, bundle: 'tornado', price: SHOWN });
 check('staff changed the built-in Tornado bundle: their items and their 15% count', x.ok && x.full === 3200 && x.price === 3200 - 480 && x.items.length === 3, x);
 for (const id of ['greedy', 'tiny']) {
   x = await call('buy', { token: cal, bundle: id });
   check(`a discount outside 5 to 15% isn't sold (${id})`, x.status === 404, x);
 }
-x = await call('buy', { token: cal, bundle: 'hidden' });
+x = await call('buy', { token: cal, bundle: 'hidden', price: SHOWN });
 check('a hidden bundle isn\'t sold', x.status === 404, x);
-x = await call('buy', { token: cal, bundle: 'gone' });
+x = await call('buy', { token: cal, bundle: 'gone', price: SHOWN });
 check('one item not for sale: the bundle isn\'t either', x.status === 404 && /isn't for sale/.test(x.error), x);
 for (const id of ['nope', '../users/Ana', '', 7]) {
   x = await call('buy', { token: cal, bundle: id });
@@ -208,28 +229,28 @@ for (const id of ['nope', '../users/Ana', '', 7]) {
 }
 
 const dee = await person('Dee', { orbs: 100 });
-x = await call('buy', { token: dee, bundle: 'blackhole' });
+x = await call('buy', { token: dee, bundle: 'blackhole', price: SHOWN });
 p = await doc('users/Dee');
 check('not enough Orbs: declined, and nothing changes', x.status === 402 && /INSUFFICIENT FUNDS/.test(x.error) && p.orbs === 100 && !p.ownedThemes, x);
 
 const eve = await person('Eve', { buffs: { given: 10000, got: 0, gifts: 3, gotGifts: 0 } });
-x = await call('buy', { token: eve, bundle: 'blackhole' });
-check('the Blessing of Giving II (4% off) counts on bundles too: 10,305 -> 9,893', x.ok && x.price === 10305 - Math.floor(10305 * 4 / 100) && x.price === 9893, x);
+x = await call('buy', { token: eve, bundle: 'blackhole', price: SHOWN });
+check('the Blessing of Giving II (4% off) counts on bundles too: 12,555 -> 12,053', x.ok && x.price === 12555 - Math.floor(12555 * 4 / 100) && x.price === 12053, x);
 x = await call('buy', { token: eve, cat: 'themes', id: 'plain' });
 check('buying one item the usual way still works', x.ok && x.price === 192, x);
-x = await call('buy', { token: tokenOf('Nobody'), bundle: 'blackhole' });
+x = await call('buy', { token: tokenOf('Nobody'), bundle: 'blackhole', price: SHOWN });
 check('no account: refused', x.status === 403, x);
 
 // #128: without Instant Orders a bundle comes by delivery like any Shop buy: one truck, nothing owned yet, each item
 // carrying its share of the price (so a cancel refunds exactly what was paid), and what's on its way counts as had
 const fay = await person('Fay', { delivery: {}, ownedThemes: ['water'] });
-x = await call('buy', { token: fay, bundle: 'water' });
+x = await call('buy', { token: fay, bundle: 'water', price: SHOWN });
 p = await doc('users/Fay');
 const dl = Array.isArray(x.deliveries) ? x.deliveries : [], stored = Array.isArray(p.deliveries) ? p.deliveries : [];
-check('#128: a bundle comes by delivery: the rest (6 items) on one truck, charged now (8,505 + tax), nothing new owned yet',
-  x.ok && x.price === 8505 && dl.length === 6 && new Set(dl.map(d => d.order)).size === 1 && stored.length === 6 && stored.reduce((a, d) => a + d.price, 0) === 8505
-  && p.orbs === 50000 - 8505 - fee(8505) && p.ownedThemes.join() === 'water' && !p.ownedNameplates, { x, p });
-x = await call('buy', { token: fay, bundle: 'water' });
+check('#128: a bundle comes by delivery: the rest (7 items) on one truck, charged now (10,305 + tax), nothing new owned yet',
+  x.ok && x.price === 10305 && dl.length === 7 && new Set(dl.map(d => d.order)).size === 1 && stored.length === 7 && stored.reduce((a, d) => a + d.price, 0) === 10305
+  && p.orbs === 50000 - 10305 - fee(10305) && p.ownedThemes.join() === 'water' && !p.ownedNameplates, { x, p });
+x = await call('buy', { token: fay, bundle: 'water', price: SHOWN });
 check('#128: ...buying it again while the rest is on its way: nothing to pay for (409)', x.status === 409 && /on its way/.test(x.error || ''), x);
 x = await call('buy', { token: fay, cat: 'nameplates', id: 'water' });
 check('#128: ...and its nameplate alone can\'t be bought again while it\'s coming (409)', x.status === 409, x);

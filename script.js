@@ -1499,7 +1499,7 @@ function shopThemeById(id) { return SHOP_THEMES.find(t => t.id === id) || (typeo
 // sections below, and anything without one goes in "More".
 const SHOP_SECTIONED = ['decorations', 'masks', 'themes', 'titles'];
 const SHOP_SECTION_ORDER = {
-  titles: ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic'],
+  titles: ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Bundles'],
   decorations: ['Hats & Crowns', 'Ears & Horns', 'All Around'],
   masks: ['Masks'],
   themes: ['Neon', 'Warm', 'Cool', 'Nature', 'Dark & Space'],
@@ -1772,8 +1772,13 @@ const SHOP_TITLES = [];
   // (colors: the two it changes between, then the text's)
   ['Mythic', [['millionaire', 'Millionaire', 1000000, ['#0f7a4a', '#0b7285', '#ffffff']], ['celestial', 'Celestial', 2000000, ['#3b4cc0', '#7a3fc4', '#ffffff']],
     ['eternal', 'Eternal', 3500000, ['#b02a6b', '#7a2fb0', '#ffffff']], ['theone', 'The One', 5000000, ['#16181d', '#3d2f0a', '#ffd76a']]]],
-].forEach(([section, list]) => list.forEach(([id, name, price, colors]) => SHOP_TITLES.push({
+  // The ones in the built-in bundles (2026-12-22), each with a look of its own: .tt-<id> in style.css. The server knows their
+  // prices too (SET_TITLES in functions/api/admin), so change both together.
+  ['Bundles', [['stareater', 'Star Eater', 2500, null, ['space', 'Black Hole']], ['deepdiver', 'Deep Diver', 2000, null, ['water', 'Water']],
+    ['whirlwind', 'Whirlwind', 2200, null, ['tornado', 'Tornado']]]],
+].forEach(([section, list]) => list.forEach(([id, name, price, colors, set]) => SHOP_TITLES.push({
   id: 'ttl_' + id, name, price, section, tier: section.toLowerCase(), ...(colors ? { colors, animated: true } : {}),
+  ...(set ? { look: id, animated: true, collection: set[0], desc: `Part of the ${set[1]} Bundle.` } : {}),
   ...(['nightowl', 'samurai', 'archmage', 'phoenix'].includes(id) ? { featured: true } : {}),
 })));
 const titleNum = v => Math.max(0, Number(v) || 0);
@@ -1801,12 +1806,14 @@ function wornTitle(p) {
   if (earned) return titleEarned(earned, p) ? earned : null;
   return Array.isArray(p.ownedBadges) && p.ownedBadges.includes(id) ? SHOP_TITLE_BY_ID.get(id) || winterItemOf('titles', id) : null;
 }
-// The tag itself. A pass's title and Cracker have two colors of their own (background, text), a Mythic one three.
+// The tag itself. A pass's title and Cracker have two colors of their own (background, text), a Mythic one three. A bundle's
+// has its own look, with a small picture after the name (.tt-art).
 function titleChipHTML(t) {
   if (!t) return '';
   const c = Array.isArray(t.colors) ? t.colors.map(esc) : null;
   const look = !c ? '' : c.length > 2 ? ` style="--tt-a:${c[0]};--tt-b:${c[1]};--tt-ink:${c[2]}"` : ` style="--tt-a:${c[0]};--tt-ink:${c[1]}"`;
-  return `<span class="title-chip ${c ? (c.length > 2 ? 'tt-mythic' : 'tt-own') : 'tt-' + esc(t.tier || 'common')}"${look} title="${esc(t.desc || (t.section ? t.section + ' title' : 'Title'))}">${esc(t.name)}</span>`;
+  const cls = t.look ? 'tt-set tt-' + esc(t.look) : c ? (c.length > 2 ? 'tt-mythic' : 'tt-own') : 'tt-' + esc(t.tier || 'common');
+  return `<span class="title-chip ${cls}"${look} title="${esc(t.desc || (t.section ? t.section + ' title' : 'Title'))}">${esc(t.name)}${t.look ? '<span class="tt-art" aria-hidden="true"></span>' : ''}</span>`;
 }
 const titleTag = p => titleChipHTML(wornTitle(p));
 // Says so when you earn one. What you had last time is kept on this device, per account; the first time only writes it down.
@@ -3297,6 +3304,9 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-22', notes: [
+    'Every bundle has its own animated title now: Star Eater in the Black Hole Bundle, Deep Diver in the Water Bundle and Whirlwind in the Tornado Bundle. If you already own the rest of a bundle, you only pay for the title. They\'re also sold separately in the Titles tab.',
+  ] },
   { date: '2026-12-21', notes: [
     'Favorites: everything in the Shop has a heart now, including the free themes, the Default Ping, the Holiday tab and Bundles (one heart for the whole set).',
     'Wish lists: you can buy the limited Holiday items for people too, your own profile always shows where your Wish List is, and a gift that\'s already coming says "On its way" instead of Buy.',
@@ -21547,7 +21557,7 @@ function shopCatDerive(key, item) {
     const s = (SHOP_CAT_BY_ID[key] || {})[item.id] || cleanSectionName(item.section);
     out.push(s || (key === 'music' ? 'Songs' : key === 'pings' ? 'Sounds' : key === 'fonts' ? 'Fonts' : key === 'badges' ? 'Badges' : item.animated ? 'Animated' : 'Still'));
   }
-  if (item.collection === 'space') out.push('Space');
+  if (item.collection === 'space' && key !== 'titles') out.push('Space');
   return out;
 }
 function shopCatDerivedIds(key, item) {
@@ -22465,14 +22475,14 @@ const BUNDLE_OWNED = {
 // Items are 'kind:id', like favorites. pct: % off the items' total; or price: a set number of Orbs instead.
 const BUILTIN_BUNDLES = [
   { id: 'blackhole', name: 'Black Hole Bundle', pct: 10,
-    desc: 'Everything in the black hole set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:blackhole', 'banners:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole'] },
+    desc: 'Everything in the black hole set: the theme, banner, avatar decoration, nameplate, profile effect, frame, badge and title.',
+    items: ['themes:blackhole', 'banners:blackhole', 'decorations:pocket-blackhole', 'nameplates:blackhole', 'profile_effects:fx-blackhole', 'profile_frames:eventhorizon', 'badges:blackhole', 'titles:ttl_stareater'] },
   { id: 'water', name: 'Water Bundle', pct: 10,
-    desc: 'Everything in the water set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:water', 'banners:water', 'decorations:water-bubbles', 'nameplates:water', 'profile_effects:fx-water', 'profile_frames:riptide', 'badges:water'] },
+    desc: 'Everything in the water set: the theme, banner, avatar decoration, nameplate, profile effect, frame, badge and title.',
+    items: ['themes:water', 'banners:water', 'decorations:water-bubbles', 'nameplates:water', 'profile_effects:fx-water', 'profile_frames:riptide', 'badges:water', 'titles:ttl_deepdiver'] },
   { id: 'tornado', name: 'Tornado Bundle', pct: 10,
-    desc: 'Everything in the tornado set: the theme, banner, avatar decoration, nameplate, profile effect, frame and badge.',
-    items: ['themes:tornado', 'banners:tornado', 'decorations:tiny-tornado', 'nameplates:tornado', 'profile_effects:fx-tornado', 'profile_frames:cyclone', 'badges:tornado'] },
+    desc: 'Everything in the tornado set: the theme, banner, avatar decoration, nameplate, profile effect, frame, badge and title.',
+    items: ['themes:tornado', 'banners:tornado', 'decorations:tiny-tornado', 'nameplates:tornado', 'profile_effects:fx-tornado', 'profile_frames:cyclone', 'badges:tornado', 'titles:ttl_whirlwind'] },
 ];
 const bundleHas = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
 // 'kind:id' as [kind, id], or null when it isn't a Shop item
@@ -22708,8 +22718,8 @@ function buyShopBundle(id) {
         await flushEarn();   // Orbs a game just paid count too
         if (platformRank(myProfile) >= 2) await syncShopPrices();   // (new built-in items need their prices on the server first)
         const r = typeof bankWithPayment === 'function'
-          ? await bankWithPayment(`Buy ${b.name}`, q.price, pay => orbsCall('buy', { bundle: b.id, ...pay }))
-          : await orbsCall('buy', { bundle: b.id });
+          ? await bankWithPayment(`Buy ${b.name}`, q.price, pay => orbsCall('buy', { ...pay, bundle: b.id, price: q.price }))   // (the server never charges more than this)
+          : await orbsCall('buy', { bundle: b.id, price: q.price });
         if (shopDeliveryAnswer(r, b.name)) return;   // (#128: it comes by delivery, so nothing is owned yet)
         // the server added them to owned*; this page notes it straight away too (like buyShopItem), equipping nothing
         Object.entries((r && r.bought) || {}).forEach(([field, ids]) => { myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])]; });

@@ -2116,6 +2116,84 @@ body.theme-light .pe-pick .swatch.selected { border-color: #1e1f22; }
 @keyframes ttShift { from { background-color: var(--tt-a); } to { background-color: var(--tt-b); } }
 html[data-epilepsy] .tt-mythic { animation: none; }
 @media (prefers-reduced-motion: reduce) { .tt-mythic { animation: none; } }
+/* The titles in the Shop's bundles, each a small piece of its set. .tt-art is the picture after the name: it only makes the
+   room, and what's in it is drawn over the edges, so the tag stays as tall as any other. Sizes are in em because tags come
+   in several sizes. */
+.tt-set { position: relative; isolation: isolate; }
+.tt-set::before { content: ''; position: absolute; z-index: -1; pointer-events: none; }
+.tt-art { position: relative; display: inline-block; height: .8em; margin-left: .35em; vertical-align: -.05em; }
+.tt-art::before, .tt-art::after { content: ''; position: absolute; pointer-events: none; }
+/* Star Eater: a black hole with a turning disk, and stars slowly drifting into it */
+.tt-stareater { --tt-ink: #ffedd2; background: linear-gradient(90deg, #07050e, #150c20); }
+.tt-stareater::before {
+  inset: 0 1.2em 0 0;
+  background:
+    radial-gradient(1px 1px at 20% 9%, rgba(255,255,255,.6), transparent), radial-gradient(1px 1px at 58% 93%, rgba(223,230,255,.6), transparent),
+    radial-gradient(1px 1px at 86% 7%, rgba(255,255,255,.4), transparent);
+  background-size: 44px 100%;   /* (along the edges: in the middle they looked like accents on the letters) */
+  -webkit-mask: linear-gradient(90deg, #000 72%, transparent);
+  mask: linear-gradient(90deg, #000 72%, transparent);
+  animation: ttStarsIn 9s linear infinite;
+}
+@keyframes ttStarsIn { to { background-position: 44px 0; } }
+.tt-stareater .tt-art { width: 1.3em; }
+.tt-stareater .tt-art::before {   /* the disk, squashed into a tilted ring */
+  left: 50%; top: 50%; width: 1.7em; height: 1.7em; margin: -.85em 0 0 -.85em; border-radius: 50%;
+  background: conic-gradient(rgba(255,150,60,.25), rgba(255,180,90,.95), #fff4e0, rgba(255,120,40,.9), rgba(170,80,230,.7), rgba(255,150,60,.25));
+  -webkit-mask: radial-gradient(closest-side, transparent 36%, #000 42%, #000 72%, transparent 100%);
+  mask: radial-gradient(closest-side, transparent 36%, #000 42%, #000 72%, transparent 100%);
+  transform: rotate(-16deg) scaleY(.38) rotate(0deg); animation: ttDiskTurn 6s linear infinite;
+}
+@keyframes ttDiskTurn { from { transform: rotate(-16deg) scaleY(.38) rotate(0deg); } to { transform: rotate(-16deg) scaleY(.38) rotate(360deg); } }
+.tt-stareater .tt-art::after {   /* the hole, with a thin ring of bent light */
+  left: 50%; top: 50%; width: .84em; height: .84em; margin: -.42em 0 0 -.42em; border-radius: 50%;
+  background: radial-gradient(closest-side, #000 0 58%, #ffe9c8 66%, rgba(255,160,70,.6) 78%, transparent 100%);
+}
+/* Deep Diver: light coming down through the water, and a diver's bubbles going up one after another */
+.tt-deepdiver { --tt-ink: #eefaff; background: linear-gradient(180deg, #0f6ea8, #0a4c7c 50%, #062f4d); }
+.tt-deepdiver::before {
+  inset: 0 -12px 0 -44px; transform: skewX(-16deg);
+  background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(170,232,255,.22) 13px, transparent 18px 32px);
+  animation: ttSeaLight 8s linear infinite;
+}
+@keyframes ttSeaLight { from { transform: translateX(0) skewX(-16deg); } to { transform: translateX(32px) skewX(-16deg); } }
+.tt-deepdiver .tt-art { width: .8em; }
+.tt-deepdiver .tt-art::before, .tt-deepdiver .tt-art::after { border-radius: 50%; }
+.tt-deepdiver .tt-art::before {
+  left: .02em; top: .3em; width: .46em; height: .46em; box-shadow: inset 0 0 0 .09em rgba(214,245,255,.95); background: rgba(190,236,255,.25);
+  animation: ttBubble 4.6s linear infinite;
+}
+.tt-deepdiver .tt-art::after {
+  left: .52em; top: -.06em; width: .3em; height: .3em; background: rgba(224,248,255,.9);
+  animation: ttBubble 4.6s linear -2.3s infinite;   /* (half a turn apart, so one is always in view) */
+}
+@keyframes ttBubble {
+  0% { transform: translate(0, .95em) scale(.6); opacity: 0; } 12% { opacity: 1; } 50% { transform: translate(.08em, 0) scale(.85); }
+  88% { opacity: 1; } 100% { transform: translate(-.04em, -.95em) scale(1.1); opacity: 0; }
+}
+/* Whirlwind: wind blowing past, and a small twister that turns and sways */
+.tt-whirlwind { --tt-ink: #f1f8f4; background: linear-gradient(180deg, #4b5b55, #2a3631); }
+.tt-whirlwind::before {
+  inset: 0 0 0 -58px;
+  background:
+    linear-gradient(90deg, transparent 0 30%, rgba(236,246,241,.42) 78%, transparent) 0 10% / 58px 1px repeat-x,
+    linear-gradient(90deg, transparent 0 45%, rgba(236,246,241,.3) 80%, transparent) 31px 82% / 58px 1px repeat-x,
+    linear-gradient(90deg, transparent 0 38%, rgba(236,246,241,.36) 78%, transparent) 14px 97% / 58px 1px repeat-x;
+  animation: ttWind 5s linear infinite;
+}
+@keyframes ttWind { to { transform: translateX(58px); } }
+.tt-whirlwind .tt-art { width: .95em; }
+.tt-whirlwind .tt-art::before {
+  left: 0; right: 0; top: -.24em; bottom: -.3em;
+  background: repeating-linear-gradient(180deg, #eef6f2 0 1.5px, rgba(150,172,162,.75) 1.5px 3px, rgba(84,102,94,.9) 3px 4px);
+  clip-path: polygon(0 0, 100% 0, 68% 48%, 58% 100%, 42% 100%, 32% 48%);
+  transform-origin: 50% 100%;
+  animation: ttTwist 1.3s linear infinite, ttSway 3.6s ease-in-out infinite alternate;
+}
+@keyframes ttTwist { to { background-position: 0 -4px; } }
+@keyframes ttSway { from { transform: skewY(-7deg) skewX(-9deg); } to { transform: skewY(-7deg) skewX(9deg); } }
+html[data-epilepsy] .tt-set::before, html[data-epilepsy] .tt-set .tt-art::before, html[data-epilepsy] .tt-set .tt-art::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .tt-set::before, .tt-set .tt-art::before, .tt-set .tt-art::after { animation: none; } }
 body.theme-light .tt-uncommon { --tt-ink: #176b42; }
 body.theme-light .tt-rare { --tt-ink: #1c57ad; }
 body.theme-light .tt-epic { --tt-ink: #6a2fb8; }
@@ -2127,6 +2205,8 @@ body.theme-light .tt-epic { --tt-ink: #6a2fb8; }
 .profile-title .title-chip { margin: 0; max-width: 100%; padding: 0 8px; font-size: 12.5px; line-height: 21px; border-radius: 5px; }
 .profile-name-block.has-nameplate .title-chip:is(.tt-common, .tt-uncommon, .tt-rare, .tt-epic) { background: rgba(14,15,18,.72); }
 .profile-name-block.has-nameplate .tt-common { --tt-ink: #d3d6dc; }
+/* (a bundle's title on its own nameplate has the same colors as what's behind it, so it gets an edge) */
+.profile-name-block.has-nameplate .tt-set { box-shadow: 0 0 0 1px rgba(255,255,255,.38), 0 1px 5px rgba(0,0,0,.5); }
 body.theme-light .profile-name-block.has-nameplate .tt-uncommon { --tt-ink: #5cc48d; }
 body.theme-light .profile-name-block.has-nameplate .tt-rare { --tt-ink: #76b0ff; }
 body.theme-light .profile-name-block.has-nameplate .tt-epic { --tt-ink: #c79bff; }
