@@ -128,6 +128,7 @@ body.ocrng-open { overflow: hidden; }
 .oc-prompt kbd { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid var(--line); border-radius: 2px; background: rgba(0, 0, 0, .6); font: 800 14px "Montserrat", sans-serif; }
 .oc-lockmark { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px; color: #fff; filter: drop-shadow(0 1px 1px #000); pointer-events: none !important; }
 .oc-lockmark .ic { width: 24px; height: 24px; }
+#ocrng.oc-shiftlock .oc-canvas { cursor: none; }
 
 /* the roll */
 .oc-rollbar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; }
@@ -913,3 +914,5 @@ body.ocrng-open { overflow: hidden; }
 .oc-cmd-rules { margin: 0; padding: 10px 14px 10px 30px; max-width: 480px; text-align: left; border: 1.5px solid var(--line-dim); background: rgba(0, 0, 0, .35); display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; }
 .oc-cmd-won { margin: 0; color: var(--gold); font-weight: 700; }
 .oc-cmd-btns { display: flex; gap: 10px; }
+/* on a computer the fishing box covers the "Fish" prompt: hide it (on phones the prompt is the button you press) */
+#ocrng:not(.oc-touch):has(.oc-fishbar:not(.hidden)) .oc-prompt { visibility: hidden; }

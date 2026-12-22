@@ -11,9 +11,10 @@
 // player takes over.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { createMcPerson, createPortal, FX } from './xboss.js';
+import { over } from './solids.js';
 
 export const X_SLOT_MS = 6 * 3600000;          // every 6 hours
-const WINDOW = 30 * 60000, FIGHT_MS = 12 * 60000, ZONE = 62, CHASE = 230, SAFE = 26, GRAV = 72;
+const WINDOW = 30 * 60000, FIGHT_MS = 12 * 60000, ZONE = 62, CHASE = 520, SAFE = 42, GRAV = 72;
 // ZONE: who he fights around the Pit. CHASE: once you have hurt him he follows you anywhere on the island (with his
 // lunges that is a few seconds), except into the plaza around the spawn (SAFE), so the dead are left alone.
 const XHIT = 2.6;   // he is easier to hit than his size: hits count from this much further away
@@ -59,7 +60,7 @@ export function createXFight(ctx) {
     if (was && was.host !== v.host && v.host === uid) becomeHost();
   }
   function intro() {
-    ctx.chat('[Server]: ____X____ has appeared in the Pit, east of the plaza! Hurt him most to be his target.', '#b388ff');
+    ctx.chat('[Server]: ____X____ has appeared in the Pit, south-east of the plaza! Hurt him most to be his target.', '#b388ff');
     ctx.banner('____X____', 'HAS APPEARED IN THE PIT');
     ctx.sound('xspawn');
   }
@@ -102,16 +103,22 @@ export function createXFight(ctx) {
     for (const [i, m] of Object.entries(s.m || {})) H.mobs[i] = { pos: v3(m.p), vel: new THREE.Vector3(), yaw: m.r || 0, onGround: true, act: 'chase', t: 0, cd: 0, out: true };
   }
   const emit = e => { e.id = ++H.seq; e.t = S(); H.ev.push(e); if (H.ev.length > 16) H.ev.shift(); lastEv = e.id; play(e); };
-  function groundAt(pos) {
-    let g = Math.hypot(pos.x - ctx.arena.x, pos.z - ctx.arena.z) < 300 ? 0 : -50;
-    for (const b of ctx.colliders()) { if (b.water || pos.x < b.min.x || pos.x > b.max.x || pos.z < b.min.z || pos.z > b.max.z) continue; if (b.max.y <= pos.y + 1.3 && b.max.y > g) g = b.max.y; }
-    return g;
-  }
-  function physics(e, dt, noGrav) {
+  // everyone here moves like you do (walk.js): up steps, stopped by walls, and swimming where the water is deep
+  const floorAt = (x, y, z) => ctx.floor(x, y, z), groundAt = pos => floorAt(pos.x, pos.y + 1.3, pos.z);
+  const was = new THREE.Vector3();
+  function physics(e, dt, noGrav, r = 0.7) {
+    was.copy(e.pos);
     if (!noGrav) e.vel.y -= GRAV * dt;
-    e.pos.addScaledVector(e.vel, dt);
-    const g = groundAt(e.pos);
-    if (e.pos.y <= g) { e.pos.y = g; if (e.vel.y < 0) e.vel.y = 0; e.onGround = true; } else e.onGround = e.pos.y - g < 0.05;
+    const n = Math.min(8, Math.max(1, Math.ceil(Math.hypot(e.vel.x, e.vel.z) * dt / 1.2))), k = dt / n;
+    let on = false;
+    for (let i = 0; i < n; i++) {
+      was.copy(e.pos); e.pos.addScaledVector(e.vel, k);
+      const g0 = floorAt(was.x, was.y + 0.05, was.z); if (e.vel.y <= 0 && e.pos.y <= g0) { e.pos.y = g0; e.vel.y = 0; on = true; }
+      ctx.walk.slide(e.pos, was, { r, h: 4.6, step: 2.1, lift: e.vel.y <= 0, rise: e.vel.y > 0 });
+      const g = floorAt(e.pos.x, Math.max(was.y, e.pos.y) + 0.05, e.pos.z);
+      if (e.pos.y <= g) { e.pos.y = g; if (e.vel.y < 0) e.vel.y = 0; on = true; } else on = e.pos.y - g < 0.05;
+    }
+    e.onGround = on;
   }
   // who can be fought: everyone near the Pit who is alive. X wants whoever has done the most damage to him.
   function fighters() {
@@ -156,9 +163,9 @@ export function createXFight(ctx) {
       }
       case 'chase': {
         X.w = 'sword'; X.up = 0;
-        if (!tg) { const home = ctx.arena; if (flat(X.pos, home) > 4) { faceTo(X, home); const f = fwd(X.yaw); X.vel.x = f.x * 9; X.vel.z = f.z * 9; } else { X.vel.x = 0; X.vel.z = 0; } break; }
+        if (!tg) { const home = ctx.arena; if (flat(X.pos, home) > 4) { faceTo(X, home); const f = fwd(X.yaw); X.vel.x = f.x * 15; X.vel.z = f.z * 15; } else { X.vel.x = 0; X.vel.z = 0; } break; }
         faceTo(X, tg.pos);
-        const d = flat(X.pos, tg.pos), f = fwd(X.yaw), sp = d > 5.5 ? 14.5 : 0;
+        const d = flat(X.pos, tg.pos), f = fwd(X.yaw), sp = d > 5.5 ? 24 : 0;
         X.vel.x = f.x * sp; X.vel.z = f.z * sp;
         if (X.onGround && (tg.pos.y - X.pos.y > 2 || Math.random() < dt * 0.6) && d > 6) X.vel.y = 24;   // sprint-jumping, like a PvP player
         if (n < H.think) break;
@@ -251,7 +258,7 @@ export function createXFight(ctx) {
         }
         if (D.mace) {
           const hd = flat(X.pos, tgp);
-          { X.w = 'mace'; faceTo(X, tgp); const f = fwd(X.yaw), sp = Math.min(17, hd * 2.2); X.vel.x = f.x * sp; X.vel.z = f.z * sp; }
+          { X.w = 'mace'; faceTo(X, tgp); const f = fwd(X.yaw), sp = Math.min(27, hd * 2.8); X.vel.x = f.x * sp; X.vel.z = f.z * sp; }
           // where he will land, for the red ring everyone sees
           const h = X.pos.y - groundAt(X.pos), vy = -X.vel.y, tt = (-vy + Math.sqrt(vy * vy + 2 * GRAV * h)) / GRAV;
           D.ring = [X.pos.x + X.vel.x * tt, X.pos.z + X.vel.z * tt];
@@ -295,55 +302,52 @@ export function createXFight(ctx) {
     return poolNames;
   }
   // ---------------- finding the way ----------------
-  // Team null hunts everyone, anywhere, except in Limbo, on the tiny island out at sea, or very far away. They plan a
+  // Team null hunts everyone, anywhere on the island, except at The Edge (the tiny island out at sea). They plan a
   // route with A* over a map of where you can stand (2-stud cells, each with the height you would stand at: blocks
   // stacked up from the ground count, roofs and bridges above don't), stepping or jumping up to 4 studs and dropping any
   // distance, and follow it. With no route (inside a cave, up a tower) or when they get stuck, they throw an ender
   // pearl to get close, like real players.
-  const CS = 2;
+  const CS = 2, NEXT = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
   let nav = null;
   function buildNav() {
-    const B = ctx.bounds, x0 = B.minX - 30, z0 = B.minZ - 30, W = Math.ceil((B.maxX - B.minX + 60) / CS), D = Math.ceil((B.maxZ - B.minZ + 60) / CS);
-    const cells = Array.from({ length: W * D }, () => []);
-    for (const b of ctx.colliders()) {
-      if (b.water) continue;
-      const i0 = Math.max(0, Math.floor((b.min.x - x0) / CS)), i1 = Math.min(W - 1, Math.floor((b.max.x - x0 - 0.01) / CS));
-      const j0 = Math.max(0, Math.floor((b.min.z - z0) / CS)), j1 = Math.min(D - 1, Math.floor((b.max.z - z0 - 0.01) / CS));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) cells[j * W + i].push(b);
-    }
-    const h = new Float32Array(W * D);
+    const L = ctx.land, x0 = L.X0, z0 = L.Z0, W = L.NX * L.S / CS, D = L.NZ * L.S / CS, h = new Float32Array(W * D), wet = new Uint8Array(W * D);
     for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
-      const x = x0 + (i + 0.5) * CS, z = z0 + (j + 0.5) * CS, k = j * W + i;
-      let y = floorAt(x, -0.4, z); if (y < -5) y = -99;   // the sea, and the chasm in the cave
-      for (const b of cells[k].sort((a, c) => a.min.y - c.min.y)) if (b.min.y <= y + 0.6) y = Math.max(y, b.max.y);
-      h[k] = y;
+      const x = x0 + (i + 0.5) * CS, z = z0 + (j + 0.5) * CS, g = L.ground(x, z), w = L.waterAt(x, z), k = j * W + i;
+      h[k] = w !== null && g < w - 3.3 ? w - 3.3 : g; if (h[k] > g) wet[k] = 1;
     }
-    nav = { x0, z0, W, D, h };
+    // everything standing on the land, from the ground up
+    for (const b of [...ctx.solids.all].sort((a, c) => a.min.y - c.min.y)) {
+      if (b.water || b.max.x < x0 || b.min.x > x0 + W * CS || b.max.z < z0 || b.min.z > z0 + D * CS) continue;
+      const i0 = Math.max(0, Math.floor((b.min.x - 0.7 - x0) / CS)), i1 = Math.min(W - 1, Math.floor((b.max.x + 0.7 - x0) / CS)), j0 = Math.max(0, Math.floor((b.min.z - 0.7 - z0) / CS)), j1 = Math.min(D - 1, Math.floor((b.max.z + 0.7 - z0) / CS));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * W + i; if (b.max.y > h[k] && b.min.y <= h[k] + 0.6 && over(b, x0 + (i + 0.5) * CS, z0 + (j + 0.5) * CS, 0.7)) { h[k] = b.max.y; wet[k] = 0; } }
+    }
+    nav = { x0, z0, W, D, h, wet, g: new Float32Array(W * D), came: new Int32Array(W * D), seen: new Int32Array(W * D), shut: new Int32Array(W * D), run: 0 };
   }
   function findPath(from, to) {
     if (!nav) buildNav();
-    const { x0, z0, W, D, h } = nav;
+    const { x0, z0, W, D, h, wet, g, came, seen, shut } = nav, run = ++nav.run;
     const cellOf = p => Math.max(0, Math.min(D - 1, Math.floor((p.z - z0) / CS))) * W + Math.max(0, Math.min(W - 1, Math.floor((p.x - x0) / CS)));
     const start = cellOf(from), goal = cellOf(to), ti = goal % W, tj = (goal / W) | 0;
-    if (h[goal] < -50) return null;
-    const g = new Map([[start, 0]]), came = new Map(), closed = new Set(), open = [[0, start]];
-    const est = k => { const dx = Math.abs((k % W) - ti), dz = Math.abs(((k / W) | 0) - tj); return (dx + dz + (Math.SQRT2 - 2) * Math.min(dx, dz)) * CS; };
+    if (h[goal] < -50 || Math.abs(h[goal] - to.y) > 6) return null;   // up a tower or down in a cave: no way there on foot
+    g[start] = 0; seen[start] = run;
+    const open = [[0, start]];
+    const est = k => { const dx = Math.abs((k % W) - ti), dz = Math.abs(((k / W) | 0) - tj); return (dx + dz + (Math.SQRT2 - 2) * Math.min(dx, dz)) * CS * 1.15; };
     const push = (f, k) => { open.push([f, k]); let c = open.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (open[p][0] <= open[c][0]) break; [open[p], open[c]] = [open[c], open[p]]; c = p; } };
     const pop = () => { const top = open[0], last = open.pop(); if (open.length) { open[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < open.length && open[l][0] < open[m][0]) m = l; if (r < open.length && open[r][0] < open[m][0]) m = r; if (m === c) break; [open[m], open[c]] = [open[c], open[m]]; c = m; } } return top; };
     const ok = (a, b) => h[b] > -50 && h[b] - h[a] <= 4.2;
-    for (let guard = 0; open.length && guard < 9000; guard++) {
+    for (let guard = 0; open.length && guard < 26000; guard++) {
       const k = pop()[1];
-      if (k === goal) { const path = []; for (let c = k; c !== start; c = came.get(c)) path.push(c); path.reverse(); return path.map(c => ({ x: x0 + ((c % W) + 0.5) * CS, z: z0 + (((c / W) | 0) + 0.5) * CS, y: h[c] })); }
-      if (closed.has(k)) continue;
-      closed.add(k);
+      if (k === goal) { const path = []; for (let c = k; c !== start; c = came[c]) path.push(c); path.reverse(); return path.map(c => ({ x: x0 + ((c % W) + 0.5) * CS, z: z0 + (((c / W) | 0) + 0.5) * CS, y: h[c] })); }
+      if (shut[k] === run) continue;
+      shut[k] = run;
       const i = k % W, j = (k / W) | 0;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      for (const [di, dj] of NEXT) {
         const ni = i + di, nj = j + dj;
         if (ni < 0 || nj < 0 || ni >= W || nj >= D) continue;
         const nk = nj * W + ni;
         if (!ok(k, nk) || (di && dj && (!ok(k, j * W + ni) || !ok(k, nj * W + i)))) continue;   // no cutting corners
-        const cost = g.get(k) + (di && dj ? Math.SQRT2 : 1) * CS + Math.max(0, h[nk] - h[k]) * 0.5;
-        if (cost < (g.get(nk) ?? Infinity)) { g.set(nk, cost); came.set(nk, k); push(cost + est(nk), nk); }
+        const cost = g[k] + (di && dj ? Math.SQRT2 : 1) * CS * (wet[nk] ? 1.7 : 1) + Math.max(0, h[nk] - h[k]) * 0.5;
+        if (seen[nk] !== run || cost < g[nk]) { seen[nk] = run; g[nk] = cost; came[nk] = k; push(cost + est(nk), nk); }
       }
     }
     return null;
@@ -363,24 +367,6 @@ export function createXFight(ctx) {
     emit({ k: 'pearl', x: e.pos.x, y: e.pos.y, z: e.pos.z, x2: to.x, y2: to.y, z2: to.z });
     e.pos.copy(to); e.vel.set(0, 0, 0); e.path = null; e.pearlCd = n + 3500; e.moved = { t: n, p: e.pos.clone() };
   }
-  // where you would stand at (x, z) coming down from height y: the game's own rules (the sea, the chasm), like a player
-  const floorAt = (x, y, z) => (ctx.ground ? ctx.ground(x, y, z) : groundAt({ x, y: y - 1.3, z }));
-  function mobPhysics(e, dt) {
-    e.vel.y -= GRAV * dt;
-    e.pos.addScaledVector(e.vel, dt);
-    bump(e);
-    const g = floorAt(e.pos.x, e.pos.y + 1.3, e.pos.z);   // steps up to 1.3 studs without jumping
-    if (e.pos.y <= g) { e.pos.y = g; if (e.vel.y < 0) e.vel.y = 0; e.onGround = true; } else e.onGround = e.pos.y - g < 0.05;
-  }
-  // soldiers bump into walls and trees (anything taller than a step), like players do
-  function bump(e) {
-    for (const b of ctx.colliders()) {
-      if (b.water || b.max.y <= e.pos.y + 1.3 || b.min.y >= e.pos.y + 4.5) continue;
-      if (e.pos.x + 0.7 <= b.min.x || e.pos.x - 0.7 >= b.max.x || e.pos.z + 0.7 <= b.min.z || e.pos.z - 0.7 >= b.max.z) continue;
-      const dx1 = b.max.x - (e.pos.x - 0.7), dx2 = e.pos.x + 0.7 - b.min.x, dz1 = b.max.z - (e.pos.z - 0.7), dz2 = e.pos.z + 0.7 - b.min.z, mn = Math.min(dx1, dx2, dz1, dz2);
-      if (mn === dx1) e.pos.x += dx1; else if (mn === dx2) e.pos.x -= dx2; else if (mn === dz1) e.pos.z += dz1; else e.pos.z -= dz2;
-    }
-  }
   function mobTick(dt, n) {
     const P = xb.portal, M = xb.mobs || {}, list = mobTargets();
     for (const [i, m] of Object.entries(M)) {
@@ -396,19 +382,19 @@ export function createXFight(ctx) {
       if (e.act === 'swing' && e.t > 0.45) { e.act = 'chase'; e.t = 0; }
       let tg = null, best = 1e9;
       for (const f of list) { const d = e.pos.distanceTo(f.pos); if (d < best) { best = d; tg = f; } }
-      if (!tg) { e.vel.x = 0; e.vel.z = 0; mobPhysics(e, dt); continue; }
+      if (!tg) { e.vel.x = 0; e.vel.z = 0; physics(e, dt); continue; }
       // the route: re-planned every couple of seconds, or when the target has moved away from where it was going
       const close = best < 7 && Math.abs(tg.pos.y - e.pos.y) < 3;
       if (!close && (n > e.replan || !e.goal || flat(e.goal, tg.pos) > 8)) { e.path = findPath(e.pos, tg.pos); e.pi = 0; e.goal = tg.pos.clone(); e.replan = n + 1800 + Math.random() * 600; }
       let aim = tg.pos;
       if (!close && e.path && e.path.length) {
-        while (e.pi < e.path.length - 1 && Math.hypot(e.path[e.pi].x - e.pos.x, e.path[e.pi].z - e.pos.z) < 1.7) e.pi++;
+        while (e.pi < e.path.length - 1 && Math.hypot(e.path[e.pi].x - e.pos.x, e.path[e.pi].z - e.pos.z) < 2.2) e.pi++;
         aim = e.path[e.pi];
       }
       e.yaw = Math.atan2((close ? tg.pos : aim).x - e.pos.x, (close ? tg.pos : aim).z - e.pos.z);
-      const f = fwd(e.yaw), sp = (close ? best > 3 : true) && e.act !== 'swing' && e.act !== 'block' ? (m.gen ? 12.5 : 11) : 0;
+      const f = fwd(e.yaw), sp = (close ? best > 3 : true) && e.act !== 'swing' && e.act !== 'block' ? (m.gen ? 21 : 19) : 0;
       e.vel.x = f.x * sp; e.vel.z = f.z * sp;
-      if (e.onGround && ((aim.y !== undefined && aim.y - e.pos.y > 0.8) || (close && tg.pos.y - e.pos.y > 2))) e.vel.y = 25;   // up a step on the route (a jump is 4.3 studs)
+      if (e.onGround && ((aim.y !== undefined && aim.y - e.pos.y > 1.9) || (close && tg.pos.y - e.pos.y > 2))) e.vel.y = 25;   // up a step on the route (a jump is 4.3 studs)
       // no route, or stuck in the same place: an ender pearl
       if (!e.moved || n - e.moved.t > 2500) { if (e.moved && e.pos.distanceTo(e.moved.p) < 1.5 && best > 8 && n > (e.pearlCd || 0)) mobPearl(e, tg, n); else e.moved = { t: n, p: e.pos.clone() }; }
       if (!close && !e.path && best > 12 && n > (e.pearlCd || 0)) mobPearl(e, tg, n);
@@ -416,8 +402,8 @@ export function createXFight(ctx) {
         e.cd = n + (m.gen ? 750 : 950); e.act = 'swing'; e.t = 0;
         emit({ k: 'mob', i: +i, x: e.pos.x, y: e.pos.y, z: e.pos.z, yaw: e.yaw, r: 5, dmg: m.gen ? 12 : 8, kb: 12 });
       } else if (close && e.act === 'chase' && !((m.shieldOff || 0) > n) && Math.random() < dt * 0.25) { e.act = 'block'; e.t = 0; }
-      mobPhysics(e, dt);
-      if (e.pos.y < -8) mobPearl(e, tg, n);   // fell in the sea
+      physics(e, dt);
+      if (e.pos.y < -30) mobPearl(e, tg, n);
     }
     if (P && P.breakAt && n > P.breakAt && !H.portalBroke) { H.portalBroke = true; emit({ k: 'portalbreak' }); }
   }

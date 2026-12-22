@@ -162,7 +162,7 @@ export function createCmdFight(ctx) {
       case 'chase': {
         C.w = 'spear';
         if (!tg) { C.vel.x = 0; C.vel.z = 0; break; }
-        face(tp); const f = fwd(C.yaw), sp = d > 4.5 ? 14 : 0; C.vel.x = f.x * sp; C.vel.z = f.z * sp;
+        face(tp); const f = fwd(C.yaw), sp = d > 4.5 ? 23 : 0; C.vel.x = f.x * sp; C.vel.z = f.z * sp;
         if (C.onGround && d > 8 && Math.random() < dt * 0.7) C.vel.y = 22;
         if (swinging(tg) && d < 7 && n > C.cd.block && n > C.shieldOff && Math.random() < 0.55) { C.cd.block = n + (fast ? 3500 : 5000); go(C, 'block'); break; }
         if (d < 5.8 && n > C.cd.jab) { C.cd.jab = n + (fast ? 700 : 950); go(C, 'jab'); break; }
@@ -284,7 +284,7 @@ export function createCmdFight(ctx) {
       const to = want.sub(m.pos).setY(0);
       // keep a little apart from each other
       for (const o of alive) { if (o === m) continue; const dx = m.pos.x - o.pos.x, dz = m.pos.z - o.pos.z, dd = Math.hypot(dx, dz); if (dd < 2.4 && dd > 0.01) { to.x += dx / dd * (2.4 - dd) * 3; to.z += dz / dd * (2.4 - dd) * 3; } }
-      const sp = (m.gen ? 13.5 : 12.5) * (m.block ? 0.35 : 1), tl = to.length();
+      const sp = (m.gen ? 21 : 19) * (m.block ? 0.35 : 1), tl = to.length();
       if (tl > 0.3) { m.vel.x = to.x / tl * Math.min(sp, tl * 4); m.vel.z = to.z / tl * Math.min(sp, tl * 4); } else { m.vel.x = 0; m.vel.z = 0; }
       m.yaw = Math.atan2(tg.pos.x - m.pos.x, tg.pos.z - m.pos.z);
       m.walk += dt * Math.hypot(m.vel.x, m.vel.z) * 0.5;

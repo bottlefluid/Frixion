@@ -3306,6 +3306,8 @@ const UPDATES = [
 const BATCHES = [
   { date: '2026-12-22', notes: [
     'Every bundle has its own animated title now: Star Eater in the Black Hole Bundle, Deep Diver in the Water Bundle and Whirlwind in the Tornado Bundle. If you already own the rest of a bundle, you only pay for the title. They\'re also sold separately in the Titles tab.',
+    'Overcontrol RNG: the whole map is new and over 4 times as big. The trees are tall, the mountain has a trail to the top, waterfalls and a cave, the Jester has a big circus tent, and there are beaches, a river and a lake. Every old place is still on it.',
+    'Overcontrol RNG: you run 75% faster, you can swim and climb out of the water, and Shift Lock keeps your mouse in the center of the screen.',
   ] },
   { date: '2026-12-21', notes: [
     'Favorites: everything in the Shop has a heart now, including the free themes, the Default Ping, the Holiday tab and Bundles (one heart for the whole set).',
@@ -31048,7 +31050,7 @@ function openOcrng() {
   setGameApi();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
-  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=21');
+  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=22');
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([ocrngModule, claimed]).then(([m]) => {

@@ -610,7 +610,7 @@ export const SIDE_QUESTS = [
   { id: 'koi', giver: 'Marlin', where: 'the fish market', title: 'The One That Got Away', text: 'Marlin wants to see a Spirit Koi (Waterfall Pool) and a Moon Jelly (Sunset Lagoon, at night). Bring one of each.', reward: 'Golden Rod' },
   { id: 'ghost', giver: 'The Ghost', where: 'the graveyard, at night', title: 'Lost and Found', text: 'A ghost lost her locket in Tower Creek. Fish for it at night.', reward: 'Moon Locket and 5,000 coins' },
   { id: 'gladiator', giver: 'Nova', where: 'the daily shop', title: 'Gladiator', text: 'Knock out 5 players with PvP on.', reward: '3 Gladiator Potions' },
-  { id: 'parkour', giver: 'The sign', where: 'the Sky Parkour by the plaza', title: 'Head in the Clouds', text: 'Finish the floating parkour next to the plaza.', reward: '2,500 coins, and +30% luck for a minute every time you finish' },
+  { id: 'parkour', giver: 'The sign', where: 'the Sky Parkour, south-west of the plaza', title: 'Head in the Clouds', text: 'Finish the floating parkour south-west of the plaza.', reward: '2,500 coins, and +30% luck for a minute every time you finish' },
 ];
 export const SIDE_QUEST = Object.fromEntries(SIDE_QUESTS.map(q => [q.id, q]));
 // Codes anyone can redeem (the Owner and Co-Owners can make more in the Admin panel). Case-sensitive, like Sol's.

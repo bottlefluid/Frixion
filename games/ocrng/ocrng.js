@@ -1,7 +1,7 @@
 // ============================================================
 // OVERCONTROL RNG — a 3D aura-rolling game inside Frixion, modelled on Sol's RNG on Roblox.
-// One shared lobby for everyone (net.js) with a Roblox-style chat (chat.js), a studded island with a mountain and a
-// cave (world.js), blocky players and aura effects (avatar.js), aura moves (moves.js), music composed for every aura
+// One shared lobby for everyone (net.js) with a Roblox-style chat (chat.js), a big island to run, climb and swim around
+// (world.js, and walk.js for how you move on it), blocky players and aura effects (avatar.js), aura moves (moves.js), music composed for every aura
 // (music.js), and all the auras, potions, items, biomes and quests (data.js). Progress is saved to Firestore at
 // rngSaves/{username}. The Frixion Owner has an Owner tab with every aura and endless potions, and still rolls like
 // everyone else. The Owner and Co-Owners get an admin panel (biomes, time, the Jester, fly, and codes).
@@ -18,7 +18,7 @@ import { createXFight } from './xfight.js';
 import { createCmdFight, ARENA as CMD_ARENA, rocketSparks } from './cmdfight.js';
 import { makeItem, makeShield, makeElytra, makeChestplate, FX as MCFX } from './xboss.js';
 import { buildAvatar, AuraFX, shirtColorFor } from './avatar.js';
-import { createWorld, potionModel } from './world.js';
+import { createWorld, potionModel, EDGE } from './world.js';
 import { createNet } from './net.js';
 import { createChat } from './chat.js';
 import { createMusic } from './music.js';
@@ -27,9 +27,9 @@ import { createEquinoxCinematic, EQUINOX_MERGE, EQUINOX_LENGTH } from './cinemat
 import { glowTex } from './avatar.js';
 import { IC, potionArt, gearArt, handGearArt, fishArt, coinArt, starArt, titleArt, titleInfo } from './icons.js';
 
-const VERSION = '2.7';
+const VERSION = '2.8';
 const API = () => window.FrixionGameAPI;
-const WALK = 16, JUMP = 24, GRAVITY = 72, STEP = 1.25, R = 0.6, H = 5;
+const WALK = 28, JUMP = 24, GRAVITY = 72, STEP = 2, R = 0.6, H = 5;   // studs a second, and how high a step you walk up
 const ROLL_ANIM_MS = 2600, ROLL_COOLDOWN_MS = 600;
 const CAM_SENS = 0.016;   // radians per pixel at sensitivity 1 (and the default is 1.5): quick
 let G = null;
@@ -66,16 +66,15 @@ export async function open() {
     const quality = qualityFor();
     g.quality = quality;
     setupRenderer(quality);
-    setLoading('Building the island', 0.35);
-    await sleep(30);
+    // (each part waits for a frame, so the bar moves; the timer is for a tab in the background, which draws none)
+    g.world = await createWorld(g.scene, quality, async (text, k) => { setLoading(text, 0.1 + k * 0.7); await new Promise(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 150); }); if (gone()) throw new Error('closed while loading'); });
     if (gone()) return;
-    g.world = createWorld(g.scene, quality);
-    setLoading('Loading your auras', 0.6);
+    setLoading('Loading your auras', 0.86);
     await claimSession();
     if (gone()) return;
     await loadSave();
     if (gone()) return;
-    setLoading('Placing the studs', 0.8);
+    setLoading('Joining', 0.95);
     buildPlayer();
     setupInput();
     refreshWorldFlags();
@@ -361,7 +360,7 @@ const vol = k => G.save.settings.vol[k] ?? 0.6;
 function buildPlayer() {
   const a = buildAvatar(G.me.name, shirtColorFor(G.me.name));
   G.scene.add(a.root);
-  G.player = { avatar: a, pos: G.world.spawn.clone(), vel: new THREE.Vector3(), yaw: Math.PI, onGround: true, hp: 100, pvp: false, fly: false, noclip: false, fx: null, scale: 1 };
+  G.player = { avatar: a, pos: G.world.spawn.clone(), vel: new THREE.Vector3(), yaw: Math.PI, onGround: true, hp: 100, pvp: false, fly: false, noclip: false, fx: null, scale: 1, lag: 0, camLag: 0, airT: 0 };
   a.root.position.copy(G.player.pos);
   equip(G.save.equipped, true);
 }
@@ -407,34 +406,43 @@ function setupInput() {
     if (key === 'e') interact();
     if (key === 'r' && !G.panel) rollOnce();
     if (['z', 'x', 'c', 'v', 'f'].includes(key) && !G.panel) useMove(key);
-    if (key === 'shift' && !G.player.fly && !G.touch) setShiftLock(!G.shiftLock);
+    if (key === 'shift' && !G.player.fly && !G.touch) setShiftLock(!G.shiftLock); else grabMouse();
     if ([' ', 'w', 'a', 's', 'd', 'e', 'r', 'f', 'q', 'z', 'x', 'c', 'v', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(key)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
   on(window, 'keyup', e => { if (!G) return; const kk = e.key.toLowerCase(); k[kk] = false; if (kk === 'z' && G.holdPtr == null) { eqBeamRelease(); zRelease(); } }, true);
   on(window, 'blur', () => { for (const x in k) k[x] = false; if (G && G.player && G.player.blocking) setBlock(false); eqBeamRelease(); zRelease(); });
   on(window, 'mousemove', e => { if (G) G.mouse = { x: e.clientX, y: e.clientY }; });
+  on(document, 'mouseleave', () => { if (G) G.mouse = null; });
   // The camera turns as fast as the mouse moves: hold the right button (the cursor hides while you do), or drag with
-  // the left one. Shift Lock keeps it turning without holding anything.
+  // the left one. Shift Lock and first person hold the mouse in the middle of the screen, like Roblox (grabMouse).
   let dragging = false;
   on(cvs, 'mousedown', e => {
     if (!G.playing) return;
+    G.lockFree = false;
     // ____X____'s aura: the right button also raises the shield, like Minecraft (the camera still turns while you hold it)
-    if (e.button === 2) { dragging = true; if (!G.shiftLock && cvs.requestPointerLock) cvs.requestPointerLock(); if (xMoveOf('shield') && !G.panel) setBlock(true); }
-    if (e.button === 0) {
-      if ((G.moves || []).some(m => m.key === 'm1') && !G.panel) { useMove('m1'); if (firstPerson() && cvs.requestPointerLock && document.pointerLockElement !== cvs) cvs.requestPointerLock(); return; }
-      dragging = true; if (firstPerson() && cvs.requestPointerLock && document.pointerLockElement !== cvs) cvs.requestPointerLock();
-    }
+    if (e.button === 2) { dragging = true; G.turning = true; if (xMoveOf('shield') && !G.panel) setBlock(true); }
+    grabMouse();
+    if (e.button === 0) { if ((G.moves || []).some(m => m.key === 'm1') && !G.panel) { useMove('m1'); return; } dragging = true; }
   });
-  on(window, 'mouseup', e => { dragging = false; if (e.button === 2 && G.shieldPtr == null && G.player && G.player.blocking) setBlock(false); if (!G.shiftLock && !firstPerson() && document.pointerLockElement === cvs) document.exitPointerLock(); });
+  on(window, 'mouseup', e => { dragging = false; G.turning = false; if (e.button === 2 && G.shieldPtr == null && G.player && G.player.blocking) setBlock(false); if (!wantsMouse()) dropMouse(); });
   on(window, 'mousemove', e => {
     if (!G.playing || G.panel) return;
-    if (!(dragging || G.shiftLock || firstPerson() || document.pointerLockElement === cvs)) return;
-    if (firstPerson() && !dragging && document.pointerLockElement !== cvs) return;
+    const held = document.pointerLockElement === cvs;
+    if (!(dragging || G.shiftLock || firstPerson() || held)) return;
+    if (firstPerson() && !dragging && !held && !G.shiftLock) return;
+    if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return;   // (Windows sometimes reports one huge jump)
     const s = CAM_SENS * (G.save.settings.sens || 1);
     G.cam.yaw -= e.movementX * s;
     G.cam.pitch = Math.max(-1.2, Math.min(1.35, G.cam.pitch + e.movementY * s));
   });
-  on(document, 'pointerlockchange', () => { if (G && G.shiftLock && document.pointerLockElement !== cvs) setShiftLock(false); });
+  // Lost the mouse without letting go of it ourselves: that was Esc, so Shift Lock is off. Switching to another window
+  // leaves it on, and the next click or key takes the mouse back.
+  on(document, 'pointerlockchange', () => {
+    if (!G) return;
+    if (document.pointerLockElement === cvs) { if (!wantsMouse()) dropMouse(); return; }   // (it came after the button was let go)
+    if (now() - (G.lockDrop || 0) < 600 || !document.hasFocus()) return;
+    if (G.shiftLock) setShiftLock(false); else G.lockFree = true;
+  });
   on(cvs, 'contextmenu', e => e.preventDefault());
   on(cvs, 'wheel', e => { zoomBy(Math.sign(e.deltaY)); e.preventDefault(); }, { passive: false });
   // touch: a joystick on the left, drag anywhere else to turn, pinch to zoom
@@ -509,12 +517,29 @@ function setupInput() {
   on($q('[data-skip]'), 'click', endOffer);
   G.root.querySelectorAll('[data-open]').forEach(b => on(b, 'click', () => { $q('.oc-more').classList.add('hidden'); openPanel(b.dataset.open); }));
 }
-function setShiftLock(onOff) {
+// The mouse held in the middle of the screen, like Roblox: in Shift Lock, in first person, and while the right button
+// turns the camera. Browsers only allow it soon after a click or a key, and Shift alone doesn't count, so when one says
+// no, the next key or click asks again (and the loop does, now and then).
+const wantsMouse = () => !!(G && G.playing && !G.touch && !G.panel && !G.cutting && !G.cine && !G.lockFree && (G.shiftLock || firstPerson() || G.turning));
+function grabMouse() {
+  if (!wantsMouse()) return;
   const cvs = $q('.oc-canvas');
-  G.shiftLock = onOff;
+  if (!cvs.requestPointerLock || document.pointerLockElement === cvs) return;
+  try { const r = cvs.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+}
+function dropMouse() { if (document.pointerLockElement) { G.lockDrop = now(); document.exitPointerLock(); } }
+function setShiftLock(onOff) {
+  G.shiftLock = onOff; G.lockFree = false;
   $q('.oc-lockmark').classList.toggle('hidden', !onOff);
-  if (onOff && cvs.requestPointerLock) cvs.requestPointerLock();
-  if (!onOff && document.pointerLockElement === cvs) document.exitPointerLock();
+  G.root.classList.toggle('oc-shiftlock', onOff);
+  if (onOff) grabMouse(); else if (!wantsMouse()) dropMouse();
+}
+// Every frame: ask again when the mouse should be held and isn't. Where it can't be at all (an older version of the
+// computer app), the camera keeps turning while the cursor is against the side of the screen, so you can still look around.
+function mouseTick(dt, n) {
+  if (!wantsMouse() || document.pointerLockElement === $q('.oc-canvas')) return;
+  if (n > (G.lockTry || 0) && document.hasFocus()) { G.lockTry = n + 1200; grabMouse(); }
+  if (G.shiftLock && G.mouse) { const w = window.innerWidth, side = G.mouse.x <= 3 ? 1 : G.mouse.x >= w - 4 ? -1 : 0; G.cam.yaw += side * dt * 2.8; }
 }
 
 // ---------------- title screen and joining ----------------
@@ -537,6 +562,8 @@ function play() {
     if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen({ navigationUI: 'hide' }).then(() => { G && (G.wentFullscreen = true); return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(() => {});
   }
   G.titleCam = false; G.playing = true;
+  // take the mouse once and let go of it, while this click allows it: from then on Shift alone is enough for Shift Lock
+  if (!G.touch) { const cvs = $q('.oc-canvas'); try { const r = cvs.requestPointerLock && cvs.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
   $q('.oc-title').classList.add('gone');
   setTimeout(() => G && $q('.oc-title').classList.add('hidden'), 500);
   $q('.oc-hud').classList.remove('hidden');
@@ -567,17 +594,16 @@ function play() {
     },
   });
   G.xfight = createXFight({
-    scene: G.scene, net: G.net, uid: G.me.uid, arena: G.world.arena, colliders: () => G.world.colliders,
+    scene: G.scene, net: G.net, uid: G.me.uid, arena: G.world.arena, walk: G.world.walk, land: G.world.land, solids: G.world.solids, floor: standAt,
     spawn: G.world.spawn, lunge: (x, y, z) => playLunge(Math.max(0, 1 - Math.hypot(x - G.player.pos.x, z - G.player.pos.z) / 90)),
     player: () => G.player, isDead: () => !!G.respawning, others: () => [...G.others.values()].filter(o => o.placed).map(o => ({ uid: o.uid, pos: o.pos })),
     hurtMe, addFx: f => G.fxObjects.push(f), sound, shake: k => { G.shake = Math.max(G.shake || 0, k); },
     chat: (text, color) => G.chat && G.chat.system(text, color), banner: (big, small) => bossBanner(big, small),
     busy: () => !!(G.crawler && !G.crawler.dying), onWin: xReward, onMobKill: m => { toast(`You defeated ${m.name}. ` + giveReward({ coins: m.gen ? 6000 : 1500 }), 'gold'); },
     loadNames: () => fetch(new URL('./nullnames.txt', import.meta.url)).then(r => r.text()),
-    bounds: G.world.bounds, ground: groundUnder,
     bots: () => (G.twins ? G.twins.list.map((b, i) => ({ i, pos: b.pos, dead: b.dead })).filter(b => !b.dead) : []), hurtBot: (i, d, src) => twinHurt(i, d, src),
-    // where team null leaves you alone: Limbo, the tiny island out at sea, and anywhere very far away
-    safe: q => G.world.inLimbo(q) || Math.hypot(q.x - G.world.eggs.islet.pos.x, q.z - G.world.eggs.islet.pos.z) < 14 || Math.hypot(q.x - G.world.arena.x, q.z - G.world.arena.z) > 400,
+    // where team null leaves you alone: The Edge (the tiny island out at sea), Limbo and every other room that isn't on the island
+    safe: q => G.world.inLimbo(q) || !G.world.isHere(q) || Math.hypot(q.x - G.world.eggs.islet.pos.x, q.z - G.world.eggs.islet.pos.z) < 18,
   });
   // _________, the Commander: a fight on your own (see cmdfight.js) that only uses the database if an admin joins it
   G.cmd = createCmdFight({
@@ -646,15 +672,16 @@ function loop() {
   }
   env.time = time; env.weather = weather; env.jester = jester; env.progress = dayProgress(n);
   if (G.playing && !G.portraitBlock) { movePlayer(dt); eqTick(dt); zTick(); updateOthers(dt, t); checkPlaces(); checkEggs(); updatePickups(dt, t); }
+  mouseTick(dt, n);
   updateCamera(dt, t);
   const p = G.player;
-  p.avatar.root.position.copy(p.pos);
+  p.avatar.root.position.copy(p.pos); p.avatar.root.position.y += p.lag;
   p.avatar.root.rotation.y = p.yaw;
   const want = p.sizeUntil > n ? p.sizeTo : 1; p.scale += (want - p.scale) * Math.min(1, dt * 4); p.avatar.root.scale.setScalar(p.scale);
   const tk = p.tpAt ? (n - p.tpAt) / 420 : 1;
   if (tk < 1) { const e = 1 - tk; p.avatar.root.scale.set(p.scale * (1 - 0.75 * e), p.scale * (1 + 1.4 * e), p.scale * (1 - 0.75 * e)); }
   p.fx && p.fx.update(dt, t);
-  G.world.update(dt, t, { ...env, weather: G.cmdColliders ? 'hell' : G.world.inLimbo(p.pos) ? 'limbo' : env.weather, camPos: G.camera.position, player: p.pos });
+  G.world.update(dt, t, { ...env, weather: G.cmdColliders ? 'hell' : G.world.mood(p.pos) || env.weather, camPos: G.camera.position, player: p.pos });
   G.fxObjects = G.fxObjects.filter(f => f.update(dt));
   if (G.cine) G.cine.update(Math.min(0.25, raw));   // real time, so slow devices see it at the same pace as the music
   if (G.fishing) fishingTick(dt);
@@ -719,10 +746,11 @@ function slowTick() {
 }
 
 function movePlayer(dt) {
-  const p = G.player, k = G.input.keys, j = G.input.joy, n = now();
+  const p = G.player, k = G.input.keys, j = G.input.joy, n = now(), from = WAS.copy(p.pos);
+  { const e = Math.exp(-dt * 26), c = Math.exp(-dt * 11); p.lag *= e; p.camLag *= c; }
   const jumpPress = !!k[' '] && !p.jumpWas; p.jumpWas = !!k[' '];
   if (p.xdive) {
-    const prevY = p.pos.y; diveTick(dt); if (!p.noclip) collide(p, prevY);
+    diveTick(dt); if (!p.noclip) collide(p, from);
     if (p.xdive && (p.xdive.land || (p.xdive.stage >= 101 && p.onGround))) spearmaceHit(p.xdive);
     p.avatar.animate(dt, 0, true, null, null, { kind: p.xdive && p.xdive.stage === 100 ? 'lunge' : 'raise' });
     p.avatar.body.position.z = 0; keepInArena(p);
@@ -738,7 +766,8 @@ function movePlayer(dt) {
   const yaw = G.cam.yaw;
   const dirX = fx * Math.cos(yaw) + fz * Math.sin(yaw), dirZ = -fx * Math.sin(yaw) + fz * Math.cos(yaw);
   const flying = p.fly || p.flyUntil > n || p.flyToggle;
-  const speed = WALK * (flying ? 2.4 : 1) * (p.blocking ? 0.35 : 1) * (p.eating ? 0.45 : 1) * (G.eqBeam ? 0.45 : 1);
+  wetTick(p, n, flying);
+  const speed = WALK * (flying ? 2.2 : p.swim ? 0.62 : p.wade ? 0.75 : 1) * (p.blocking ? 0.35 : 1) * (p.eating ? 0.45 : 1) * (G.eqBeam ? 0.45 : 1);
   if (m > 0.05) { const len = Math.hypot(dirX, dirZ) || 1; p.vel.x = dirX / len * speed * m; p.vel.z = dirZ / len * speed * m; }
   else { p.vel.x = 0; p.vel.z = 0; }
   const want = G.shiftLock || firstPerson() ? yaw + Math.PI : m > 0.05 ? Math.atan2(p.vel.x, p.vel.z) : p.yaw;
@@ -749,82 +778,148 @@ function movePlayer(dt) {
   if (p.dash) { p.vel.x += p.dash.x; p.vel.z += p.dash.z; p.dash.t -= dt; if (p.dash.t <= 0) { if (p.dash.air && !p.onGround) p.carry = { x: p.dash.x * 0.6, z: p.dash.z * 0.6 }; p.dash = null; } }
   // a lunge from the air keeps going until you land, like Minecraft: the speed carries
   if (p.carry) { p.vel.x += p.carry.x; p.vel.z += p.carry.z; const kk = Math.pow(0.45, dt); p.carry.x *= kk; p.carry.z *= kk; if (p.onGround || Math.hypot(p.carry.x, p.carry.z) < 1) p.carry = null; }
-  const prevY = p.pos.y;
   p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
   if (flying) {
     p.vel.y = ((k[' '] ? 1 : 0) - (k.q ? 1 : 0)) * speed;
     p.pos.y += p.vel.y * dt;
+  } else if (p.climb) {
+    p.vel.y = 15; p.pos.y += p.vel.y * dt;
+  } else if (p.swim) {
+    // floating with your shoulders out, bobbing a little; from high up you go under first
+    p.vel.y += ((p.wl - 3.3 + Math.sin(n / 520) * 0.1 - p.pos.y) * 14 - p.vel.y * 3.4) * dt;
+    if (p.vel.y < -14) p.vel.y += (-14 - p.vel.y) * (1 - Math.exp(-9 * dt));
+    if (k[' '] && p.pos.y > p.wl - 4.2) { p.vel.y = 30; p.swim = false; p.leapt = n + 350; sound('jump'); drops(p.pos.x, p.wl, p.pos.z, { n: 8, up: 7, out: 3 }); }
+    p.pos.y += p.vel.y * dt;
   } else {
-    if (k[' '] && p.onGround) { p.vel.y = JUMP; p.onGround = false; sound('jump'); }
+    if (k[' '] && (p.onGround || (p.airT < 0.08 && p.vel.y <= 0))) { p.vel.y = JUMP; p.onGround = false; p.airT = 1; sound('jump'); }   // (a moment off the edge still counts)
     else if (jumpPress && !p.onGround && p.ely && cmdAura()) startGlide();   // jump again in the air: the elytra opens
     p.vel.y -= GRAVITY * dt;
     p.pos.y += p.vel.y * dt;
   }
-  if (!p.noclip) collide(p, prevY);
+  const fast = p.vel.y;
+  if (!p.noclip) collide(p, from);
+  // in the water, against the bank, a cliff or the dock: up you climb
+  // (also on from a low ledge you just climbed onto)
+  if (p.swim || p.wet) { p.wetAt = n; p.wetWl = p.wl; }
+  if (!flying && m > 0.05 && p.bumped && (p.climb ? p.pos.y < p.climb.top : n - (p.wetAt || 0) < 1200 && p.pos.y < p.wetWl + 2.5)) p.climb = { top: p.climb ? p.climb.top : p.wetWl + 18, until: n + 150 };
+  else if (p.climb && (flying || p.onGround || n > p.climb.until)) p.climb = null;
   keepInArena(p);
-  p.apex = p.onGround ? p.pos.y : Math.max(p.apex ?? p.pos.y, p.pos.y);   // where this fall started, for the mace
-  const pit = G.world.pit;
-  if (p.pos.x > pit.min.x && p.pos.x < pit.max.x && p.pos.z > pit.min.z && p.pos.z < pit.max.z && p.pos.y < pit.max.y) { p.pos.copy(pit.back); p.vel.set(0, 0, 0); toast('You fell into the dark. Back to the corridor.'); }
-  // into the sea: back to the last dry place you stood on
-  if (p.onGround && p.pos.y > -1 && Math.abs(p.pos.z) < 140 && Math.abs(p.pos.x) < 300) G.safe = p.pos.clone();
-  if (p.pos.y < -4 && Math.abs(p.pos.z) < 140 && Math.abs(p.pos.x) < 300) { p.pos.copy(G.safe || G.world.spawn); p.vel.set(0, 0, 0); toast('You fell in the water. Back to land.'); sound('splash'); }
-  if (p.pos.y < -60) { p.pos.copy(G.world.spawn); p.vel.set(0, 0, 0); toast('You fell out of the world. Back to spawn.'); }
+  p.apex = p.onGround || p.swim ? p.pos.y : Math.max(p.apex ?? p.pos.y, p.pos.y);   // where this fall started, for the mace
+  p.airT = p.onGround || p.swim || p.climb ? 0 : p.airT + dt;
+  if (p.onGround && fast < -30) drops(p.pos.x, p.pos.y + 0.2, p.pos.z, { n: 9, color: '#e9dfc8', size: 0.9, up: 2.5, out: 7, fall: 5, life: 0.5, opacity: 0.45 });
+  outOfBounds(p, dt);
   xShieldUp(p.avatar, !!p.blocking);
-  p.avatar.animate(dt, Math.hypot(p.vel.x, p.vel.z), !p.onGround && !flying, p.emote, floats(G.save.equipped) ? 'float' : null, xAct(p));
-  p.avatar.body.position.z = 0;
+  p.avatar.animate(dt, Math.hypot(p.vel.x, p.vel.z), p.airT > 0.05 && !flying, p.emote, p.climb ? 'climb' : p.swim ? 'swim' : floats(G.save.equipped) ? 'float' : null, xAct(p));
 }
-// Where you would land at (x, z) coming down from height y: the island (or the cave's chasm), the sea, and anything
-// you can stand on. The same rules as collide, for the wind charge and team null.
+const WAS = new THREE.Vector3(), AT = { x: 0, y: 0, z: 0 }, PRE = { x: 0, y: 0, z: 0 };
+// How high the water is at (x, z) near height y, or null: the sea, the lake, the river, and the pools up the mountain.
+function waterLevel(x, y, z) {
+  if (!G.world.isHere({ x, z })) return null;
+  for (const w of G.world.pools) if (Math.hypot(x - w.x, z - w.z) < w.R && Math.abs(y - w.y) < 9) return w.y;
+  return G.world.waterAt(x, z);
+}
+// In deep water you swim, in shallow water you walk a little slower. Going in and swimming make drops and ripples.
+function wetTick(p, n, flying) {
+  const x = p.pos.x, z = p.pos.z, wl = flying ? null : waterLevel(x, p.pos.y, z), was = p.swim, y0 = p.wetY ?? p.pos.y;
+  const deep = wl !== null && n > (p.leapt || 0) && G.world.walk.floor(x, p.pos.y + 0.05, z, R) < wl - 3.4;
+  p.wl = wl; p.swim = deep && !p.climb && p.pos.y < wl - (was ? 1.2 : 2.6); p.wetY = p.pos.y;
+  p.wet = !p.swim && wl !== null && p.onGround && wl - p.pos.y > 0.4; p.wade = p.wet && wl - p.pos.y > 1.5;
+  if (wl !== null && y0 > wl && p.pos.y <= wl && p.vel.y < -10) { const v = Math.min(1, -p.vel.y / 50); sound('splash'); drops(x, wl, z, { n: 10 + Math.round(v * 16), up: 9 + v * 13, out: 3 + v * 5 }); ripple(x, wl, z, 4 + v * 5, 0.9); }
+  if ((p.swim || (p.wade && p.moving)) && n > (p.ripT || 0)) { p.ripT = n + (p.moving ? 420 : 1300); ripple(x, wl, z, p.moving ? 3.2 : 2.4, p.moving ? 1 : 1.8); }
+}
+// The chasm in the cave, the current far out at sea, and the bottom of everything.
+function outOfBounds(p, dt) {
+  const W = G.world, pit = W.pit;
+  if (p.pos.x > pit.min.x && p.pos.x < pit.max.x && p.pos.z > pit.min.z && p.pos.z < pit.max.z && p.pos.y < pit.max.y) { p.pos.copy(pit.back); p.vel.set(0, 0, 0); toast('You fell into the dark. Back to the corridor.'); }
+  if (W.isHere(p.pos)) {
+    if (p.onGround && !p.wade && !p.climb) (G.safe || (G.safe = new THREE.Vector3())).copy(p.pos);   // the last dry place you stood on
+    const ox = Math.max(0, EDGE.x0 - p.pos.x) + Math.min(0, EDGE.x1 - p.pos.x), oz = Math.max(0, EDGE.z0 - p.pos.z) + Math.min(0, EDGE.z1 - p.pos.z);
+    if (ox || oz) {
+      if (p.swim) { const k = Math.min(1, dt * 1.1); p.pos.x += ox * k; p.pos.z += oz * k; }
+      if (Math.hypot(ox, oz) > 40 && p.pos.y < 0) { p.pos.copy(G.safe || W.spawn); p.vel.set(0, 0, 0); p.climb = null; toast('The current carried you back to land.'); }
+    }
+  }
+  if (p.pos.y < -60) { p.pos.copy(W.spawn); p.vel.set(0, 0, 0); toast('You fell out of the world. Back to spawn.'); }
+}
+// Drops of water (or dust) flying off from one spot, and a ring spreading on the water.
+let RING = null;
+function drops(x, y, z, { n = 10, color = '#eaf6ff', size = 0.42, up = 9, out = 4, fall = 34, life = 0.75, opacity = 0.9 } = {}) {
+  if (!G || !G.scene) return;
+  const g = new THREE.BufferGeometry(), P = new Float32Array(n * 3), V = [];
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, o = out * (0.4 + Math.random() * 0.6); P[i * 3] = x + Math.cos(a) * 0.6; P[i * 3 + 1] = y; P[i * 3 + 2] = z + Math.sin(a) * 0.6; V.push([Math.cos(a) * o, up * (0.4 + Math.random() * 0.6), Math.sin(a) * o]); }
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  const m = new THREE.Points(g, new THREE.PointsMaterial({ map: glowTex(), color, size, transparent: true, depthWrite: false, opacity })); m.frustumCulled = false; G.scene.add(m);
+  let t = 0;
+  G.fxObjects.push({ update(dt) {
+    t += dt;
+    if (t >= life) { m.parent && m.parent.remove(m); g.dispose(); m.material.dispose(); return false; }
+    for (let i = 0; i < n; i++) { const v = V[i]; v[1] -= fall * dt; P[i * 3] += v[0] * dt; P[i * 3 + 1] = Math.max(y - 0.1, P[i * 3 + 1] + v[1] * dt); P[i * 3 + 2] += v[2] * dt; }
+    g.attributes.position.needsUpdate = true; m.material.opacity = opacity * Math.min(1, (life - t) / life * 1.6);
+    return true;
+  } });
+}
+function ripple(x, y, z, r, life) {
+  if (!G || !G.scene) return;
+  RING = RING || new THREE.RingGeometry(0.88, 1, 26);
+  const m = new THREE.Mesh(RING, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false, opacity: 0.5 })); m.rotation.x = -Math.PI / 2; m.position.set(x, y + 0.06, z); m.renderOrder = 3; G.scene.add(m);
+  let t = 0;
+  G.fxObjects.push({ update(dt) { t += dt; const k = t / life; if (k >= 1) { m.parent && m.parent.remove(m); m.material.dispose(); return false; } m.scale.setScalar(0.8 + (r - 0.8) * (1 - (1 - k) * (1 - k))); m.material.opacity = 0.5 * (1 - k); return true; } });
+}
+// Where you would land at (x, z) coming down from height y: the land, anything you can stand on, or the water.
 function groundUnder(x, y, z) {
-  const B = G.world.bounds, pit = G.world.pit;
-  const inPit = x > pit.min.x && x < pit.max.x && z > pit.min.z && z < pit.max.z;
-  let g = (x >= B.minX && x <= B.maxX && z >= B.minZ && z <= B.maxZ) || Math.abs(z - 900) < 20 ? (inPit ? -10 : 0) : -Infinity;
-  for (const b of G.world.colliders) if (!b.water && x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && b.max.y <= y + 0.05 && b.max.y > g) g = b.max.y;
-  return g;
+  const g = G.world.walk.floor(x, y, z), w = waterLevel(x, y, z);
+  return w !== null && w > g && y >= w - 4.5 ? w : g > -90 ? g : -Infinity;
 }
-// Bump into blocks, step up small ledges (like stairs), stand on things.
-function collide(p, prevY) {
-  const C = G.world.colliders, B = G.world.bounds;
-  for (const b of C) {
-    if (p.pos.x + R <= b.min.x || p.pos.x - R >= b.max.x || p.pos.z + R <= b.min.z || p.pos.z - R >= b.max.z) continue;
-    if (p.pos.y >= b.max.y - 0.001 || p.pos.y + H <= b.min.y) continue;
-    if (!b.water && b.max.y - p.pos.y <= STEP && (p.onGround || p.vel.y <= 0)) { p.pos.y = b.max.y; p.vel.y = Math.max(0, p.vel.y); continue; }
-    if (p.vel.y > 0 && prevY + H <= b.min.y + 0.05) { p.pos.y = b.min.y - H; p.vel.y = 0; continue; }
-    const dx1 = b.max.x - (p.pos.x - R), dx2 = (p.pos.x + R) - b.min.x, dz1 = b.max.z - (p.pos.z - R), dz2 = (p.pos.z + R) - b.min.z;
-    const mn = Math.min(dx1, dx2, dz1, dz2);
-    if (mn === dx1) p.pos.x += dx1; else if (mn === dx2) p.pos.x -= dx2; else if (mn === dz1) p.pos.z += dz1; else p.pos.z -= dz2;
+// Where someone stands at (x, z) coming down from height y: in deep water that's swimming, up to the shoulders.
+function standAt(x, y, z) {
+  const g = G.world.walk.floor(x, y, z), w = waterLevel(x, y, z);
+  return w !== null && g < w - 3.3 ? w - 3.3 : g;
+}
+// From where you were to where you're going, in small steps: land on what is under you, stop at walls, walk up low steps
+// and down them without leaving the ground (walk.js has the rules). p.lag is how far behind you're drawn, so a step up
+// or down looks like a slope and not a jump.
+function collide(p, from) {
+  if (Math.hypot(p.pos.x - from.x, p.pos.z - from.z) > 12 || Math.abs(p.pos.y - from.y) > 16) from.copy(p.pos);   // (an ender pearl or a teleport: nothing in between counts)
+  const W = G.world.walk, dx = p.pos.x - from.x, dy = p.pos.y - from.y, dz = p.pos.z - from.z, stood = p.onGround;
+  const n = Math.min(14, Math.max(1, Math.ceil(Math.max(Math.hypot(dx, dz) / 0.9, Math.abs(dy) / 1.2))));
+  let ground = stood, head = false; p.bumped = false;
+  AT.x = from.x; AT.y = from.y; AT.z = from.z;
+  for (let i = 0; i < n; i++) {
+    PRE.x = AT.x; PRE.y = AT.y; PRE.z = AT.z;
+    if (!head || dy < 0) AT.y += dy / n;
+    if (p.vel.y <= 0) { const g = W.floor(PRE.x, PRE.y + 0.05, PRE.z, R); if (AT.y <= g) { AT.y = g; p.vel.y = 0; ground = true; } }
+    AT.x += dx / n; AT.z += dz / n;
+    const r = W.slide(AT, PRE, { r: R, h: H, step: ground || p.swim || p.climb ? STEP : Math.max(1.25, -dy / n + 0.05), lift: ground || p.swim || !!p.climb || p.vel.y <= 0, rise: p.vel.y > 0 });
+    if (r.head) { head = true; p.vel.y = 0; }
+    if (r.wall) p.bumped = true;
+    if (r.up > 0 && p.climb) { p.climb = null; p.vel.y = 0; }   // over the top
+    const g = W.floor(AT.x, AT.y + 0.05, AT.z, R);
+    if (AT.y < g || (p.vel.y <= 0 && (AT.y - g < 0.05 || (ground && AT.y - g <= STEP)))) { AT.y = g; ground = true; if (p.vel.y < 0) p.vel.y = 0; } else ground = false;
   }
-  const inPit = p.pos.x > G.world.pit.min.x && p.pos.x < G.world.pit.max.x && p.pos.z > G.world.pit.min.z && p.pos.z < G.world.pit.max.z;
-  let ground = (p.pos.x >= B.minX && p.pos.x <= B.maxX && p.pos.z >= B.minZ && p.pos.z <= B.maxZ) || Math.abs(p.pos.z - 900) < 20 ? (inPit ? -10 : 0) : -Infinity;
-  for (const b of C) {
-    if (b.water || p.pos.x + R * 0.7 <= b.min.x || p.pos.x - R * 0.7 >= b.max.x || p.pos.z + R * 0.7 <= b.min.z || p.pos.z - R * 0.7 >= b.max.z) continue;
-    if (b.max.y <= p.pos.y + 0.05 && b.max.y > ground) ground = b.max.y;
-  }
-  if (p.pos.y <= ground) { p.pos.y = ground; if (p.vel.y < 0) p.vel.y = 0; p.onGround = true; }
-  else p.onGround = p.pos.y - ground < 0.05;
+  p.pos.set(AT.x, AT.y, AT.z); p.onGround = ground;
+  const rose = AT.y - from.y;
+  if (ground && (stood || rose > 0.02) && Math.abs(rose) < 4.5) { p.lag -= rose; p.camLag -= rose; }
 }
 
 // The camera sits exactly where it should every frame (no drifting behind), like Roblox. Only the zoom eases.
 // Zoom in steps like Roblox (wheel, or I and O). All the way in is first person.
 const firstPerson = () => !!(G && G.cam && G.cam.zoom < 0.5 && !G.cine);
 function zoomBy(step) {
-  const c = G.cam, cvs = $q('.oc-canvas');
+  const c = G.cam;
   if (step < 0) c.zoom = c.zoom <= 4 ? 0 : Math.max(4, c.zoom - 3);
   else c.zoom = c.zoom < 0.5 ? 4 : Math.min(48, c.zoom + 3);
-  if (c.zoom < 0.5 && !G.touch && cvs.requestPointerLock && document.pointerLockElement !== cvs) { try { const r = cvs.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
-  if (c.zoom >= 0.5 && !G.shiftLock && document.pointerLockElement === cvs) document.exitPointerLock();
+  if (c.zoom < 0.5 && step < 0) { G.lockFree = false; grabMouse(); }
+  if (!wantsMouse()) dropMouse();
 }
 const floats = key => !!(key && auraKey(key).aura.float);
 function updateCamera(dt, t) {
   const cam = G.camera;
   if (G.cine) { G.cine.camera(cam); return; }
   if (G.titleCam) {
-    const a = t * 0.06;
-    cam.position.set(-20 + Math.cos(a) * 95, 42 + Math.sin(t * 0.2) * 4, Math.sin(a) * 80);
-    cam.lookAt(-30, 10, -10);
+    G.world.titleCam(cam, t);
     return;
   }
-  const p = G.player.pos, c = G.cam, s = G.player.scale;
+  const at = G.player.pos, p = { x: at.x, y: at.y + G.player.camLag, z: at.z }, c = G.cam, s = G.player.scale;
   c.dist += (c.zoom * Math.max(0.6, s) - c.dist) * Math.min(1, dt * 18);
   const lift = floats(G.save.equipped) ? 1.5 : 0;
   const dir = new THREE.Vector3(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
@@ -835,26 +930,13 @@ function updateCamera(dt, t) {
   if (fp) { const eye = new THREE.Vector3(p.x, p.y + (4.65 + lift) * s, p.z); cam.position.copy(eye); cam.lookAt(eye.sub(dir)); return; }
   const target = new THREE.Vector3(p.x, p.y + (4.5 + lift) * s, p.z);
   if (G.shiftLock) target.add(new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw)).multiplyScalar(1.75));
-  // like Roblox, the camera slides in when a wall is between it and you
-  let reach = c.dist;
-  for (const b of G.world.colliders) { if (b.water || b.cam === false) continue; const hit = rayBox(target, dir, b.min, b.max, reach); if (hit !== null) reach = hit; }
-  cam.position.copy(target).addScaledVector(dir, Math.max(1.2, reach - 0.35));
-  if (cam.position.y < 0.6) cam.position.y = 0.6;
+  // like Roblox, the camera slides in when a wall is between it and you (and eases back out when it's gone)
+  const reach = G.world.walk.ray(target, dir, c.dist);
+  c.see = c.see === undefined || reach < c.see ? reach : c.see + (reach - c.see) * Math.min(1, dt * 14);
+  cam.position.copy(target).addScaledVector(dir, Math.max(1.2, c.see - 0.35));
+  { const q = cam.position, w = waterLevel(q.x, q.y, q.z), low = Math.max(G.world.ground(q.x, q.z) + 0.6, w === null ? -99 : w + 0.5); if (q.y < low) q.y = low; }
   cam.lookAt(target);
   if (G.shake > 0.01) { cam.position.x += (Math.random() - 0.5) * G.shake; cam.position.y += (Math.random() - 0.5) * G.shake; G.shake *= Math.pow(0.02, dt); }
-}
-
-// where a ray from o along d first enters the box, or null (slab test)
-function rayBox(o, d, min, max, maxT) {
-  let t0 = 0, t1 = maxT;
-  for (const ax of ['x', 'y', 'z']) {
-    if (Math.abs(d[ax]) < 1e-9) { if (o[ax] < min[ax] || o[ax] > max[ax]) return null; continue; }
-    let tn = (min[ax] - o[ax]) / d[ax], tf = (max[ax] - o[ax]) / d[ax];
-    if (tn > tf) { const s = tn; tn = tf; tf = s; }
-    if (tn > t0) t0 = tn; if (tf < t1) t1 = tf;
-    if (t0 > t1) return null;
-  }
-  return t0 > 0 ? t0 : null;
 }
 
 function updateOthers(dt, t) {
@@ -875,7 +957,11 @@ function updateOthers(dt, t) {
     const gl = ca && o.gl ? o.gl - 1 : null;   // gliding, and how far they lean
     cmdGear(o.avatar, ca, ca && !!(o.data && o.data.ely), gl !== null ? (gl > 2.3 ? 0.25 : 1) : 0);
     if (gl !== null) { o.avatar.animate(dt, 0, false, null, null, xAct(o)); glidePose(o.avatar, gl); }
-    else { o.avatar.animate(dt, o.anim ? Math.max(sp, 8) : 0, o.target.y - o.pos.y > 0.5, o.data && o.data.emote, floats(o.key) ? 'float' : null, xa ? xAct(o) : null); o.avatar.body.position.z = 0; }
+    else {
+      const w = waterLevel(o.pos.x, o.pos.y, o.pos.z), fl = G.world.walk.floor(o.pos.x, o.pos.y + 1, o.pos.z), swim = w !== null && fl < w - 3.3 && o.pos.y < w - 1.6 && !floats(o.key);
+      if (swim && t > (o.ripT || 0) && o.pos.distanceTo(G.player.pos) < 90) { o.ripT = t + (o.anim ? 0.5 : 1.5); ripple(o.pos.x, w, o.pos.z, 3, 1.1); }
+      o.avatar.animate(dt, o.anim ? Math.max(sp, 8) : 0, !swim && o.pos.y - fl > 1.4, o.data && o.data.emote, swim ? 'swim' : floats(o.key) ? 'float' : null, xa ? xAct(o) : null);
+    }
     if (o.fx) o.fx.update(dt, t);
     eqRemote(o, dt);
     if (o.data && o.data.pvp && o.hp !== o.lastHp) { o.lastHp = o.hp; o.avatar.tag.userData.draw(o.data.name || o.uid, o.key, o.hp < 0 ? 100 : o.hp, { afk: o.data.afk }); }
@@ -1117,8 +1203,9 @@ function spawnPickup(forceId, near) {
   const used = new Set(G.pickups.map(p => p.spot));
   const spots = G.world.itemSpots.map((s, i) => i).filter(i => !used.has(i));
   if (!spots.length) return;
-  let spot = spots[Math.floor(Math.random() * spots.length)];
-  if (near) spot = spots.sort((a, b) => G.world.itemSpots[a].distanceTo(G.player.pos) - G.world.itemSpots[b].distanceTo(G.player.pos))[0];
+  // half of them lie at one of the 25 places nearest to you: it's a big island
+  spots.sort((a, b) => G.world.itemSpots[a].distanceTo(G.player.pos) - G.world.itemSpots[b].distanceTo(G.player.pos));
+  const spot = near ? spots[0] : spots[Math.floor(Math.random() * (Math.random() < 0.5 ? Math.min(25, spots.length) : spots.length))];
   const at = G.world.itemSpots[spot];
   const k = pickupKind(def), obj = new THREE.Group(), model = k.model();
   obj.add(model);
@@ -1130,7 +1217,7 @@ function spawnPickup(forceId, near) {
 }
 function updatePickups(dt, t) {
   G.pickupTimer = (G.pickupTimer || 0) - dt;
-  if (G.pickupTimer <= 0) { G.pickupTimer = 9 + Math.random() * 6; if (G.pickups.length < 12) spawnPickup(); }
+  if (G.pickupTimer <= 0) { G.pickupTimer = 9 + Math.random() * 6; if (G.pickups.length < 18) spawnPickup(); }
   const p = G.player.pos;
   for (let i = G.pickups.length - 1; i >= 0; i--) {
     const it = G.pickups[i];
@@ -1294,7 +1381,7 @@ function onRaid(r) {
   if (live && !G.crawler) {
     G.crawler = createCrawler(G.scene, G.world.arena);
     G.raidDmg = 0; G.raidStart = G.raid.start; G.nextSlam = n + 4000; G.player.raidHp = 100;
-    if (G.chat) G.chat.system('[Server]: THE CRAWLER has burst out of the sand in the Pit, east of the plaza! Everyone, fight it!', '#f0c87a');
+    if (G.chat) G.chat.system('[Server]: THE CRAWLER has burst out of the sand in the Pit, south-east of the plaza! Everyone, fight it!', '#f0c87a');
     sound('announce');
   }
   if (G.raid && G.raid.dead && G.crawler && !G.crawler.dying) { G.crawler.die(); G.crawler.dying = true; raidOver(true); }
@@ -1325,7 +1412,7 @@ function updateRaid(dt, t) {
   if (near && n > G.nextSlam && !G.portraitBlock) {
     G.nextSlam = n + 2600 + Math.random() * 1600;
     const at = p.pos.clone(), rad = 6.5;
-    G.crawler.telegraph(at.x, at.z, rad, 1.15, () => {
+    G.crawler.telegraph(at.x, at.z, rad, 0.95, () => {
       if (!G) return;
       sound('slam');
       if (G.twins) G.twins.list.forEach((b, i) => { if (!b.dead && Math.hypot(b.pos.x - at.x, b.pos.z - at.z) <= rad) twinHurt(i, 22, 'raid'); });
@@ -1428,7 +1515,7 @@ function startCmd() {
 }
 function enterArena(arena, msg) {
   const p = G.player;
-  G.cmdColliders = arena.colliders; G.world.colliders.push(...arena.colliders);
+  G.cmdColliders = arena.colliders; for (const b of arena.colliders) G.world.solids.add(b);
   p.raidHp = 100; p.knock = null; p.glide = null; p.joust = null; p.emace = null; p.xdive = null; p.carry = null;
   teleportTo(new THREE.Vector3(CMD_ARENA.x, 0.2, CMD_ARENA.z + 30), msg);
   p.yaw = Math.PI; G.cam.yaw = 0;   // facing where he comes down
@@ -1438,7 +1525,7 @@ function enterArena(arena, msg) {
 }
 // back out to the gate (or, for an admin, wherever they joined from)
 function leaveArena() {
-  if (G.cmdColliders) { const s = new Set(G.cmdColliders); for (let i = G.world.colliders.length - 1; i >= 0; i--) if (s.has(G.world.colliders[i])) G.world.colliders.splice(i, 1); G.cmdColliders = null; }
+  if (G.cmdColliders) { for (const b of G.cmdColliders) G.world.solids.remove(b); G.cmdColliders = null; }
   const p = G.player, b = $q('.oc-cmd-leave');
   p.glide = null; p.joust = null; p.emace = null; p.xdive = null; p.carry = null; p.knock = null; p.vel.set(0, 0, 0); p.raidHp = 100;
   if (cmdAura()) cmdGear(p.avatar, true, !!p.ely);
@@ -1723,7 +1810,7 @@ function showResult(res, quick) {
 async function cutscene(res) {
   const cut = $q('.oc-cut'), tier = tierOf(res.rarity), bw = res.aura.title && res.aura.title.bw;
   G.cutting = true; G.cutKey = res.aura.id;
-  if (document.pointerLockElement) document.exitPointerLock();
+  dropMouse();
   pickMusic();
   if (G.music) G.music.sting(48 + tierIndex(res.rarity), tierIndex(res.rarity) >= 6);
   if (res.aura.id === 'equinox' && !G.cine) { await equinoxCutscene(res, cut); return; }
@@ -2482,17 +2569,18 @@ function endGlide() {
 }
 // every frame in the air with the elytra (instead of walking)
 function flyTick(dt, jumpPress) {
-  const p = G.player, prevY = p.pos.y;
+  const p = G.player, from = WAS.copy(p.pos);
   if (p.joust) joustTick(dt);
   else if (p.emace) emaceTick(dt);
   else if (jumpPress || !p.ely || !cmdAura() || G.cine) { endGlide(); return; }
   else glideTick(dt);
-  if (!p.noclip) collide(p, prevY);
-  keepInArena(p);
+  if (!p.noclip) collide(p, from);
+  keepInArena(p); p.swim = false; p.climb = null; p.airT = 1;
   if (p.emace && p.emace.phase === 'dive' && p.onGround) emaceHit(p.emace);
   if (p.glide && p.onGround) { endGlide(); return; }
-  // into the sea, or out of the world: the usual rules take over
-  if ((p.pos.y < -4 && Math.abs(p.pos.z) < 140 && Math.abs(p.pos.x) < 300) || p.pos.y < -60) { p.glide = null; p.joust = null; p.emace = null; cmdGear(p.avatar, cmdAura(), !!p.ely); return; }
+  // into the water, or out of the world: the usual rules take over
+  const wl = waterLevel(p.pos.x, p.pos.y, p.pos.z);
+  if ((wl !== null && p.pos.y < wl - 0.5 && G.world.walk.floor(p.pos.x, p.pos.y + 0.05, p.pos.z) < wl - 3.4) || p.pos.y < -60) { p.wetY = wl === null ? p.pos.y : wl + 1; p.glide = null; p.joust = null; p.emace = null; cmdGear(p.avatar, cmdAura(), !!p.ely); return; }
   if (!p.glide && !p.joust && !p.emace) return;
   const hs = Math.hypot(p.vel.x, p.vel.z), vl = p.vel.length() || 1;
   p.glidePitch = Math.max(0.1, Math.min(Math.PI - 0.1, Math.PI / 2 - Math.atan2(p.vel.y, hs || 0.001)));
@@ -2984,7 +3072,7 @@ function twinsTick(dt) {
     const dx = want.x - b.pos.x, dz = want.z - b.pos.z, d = Math.hypot(dx, dz);
     let sp = 0;
     if (d > 90) b.pos.set(want.x, p.pos.y, want.z);
-    else if (d > 0.05) { sp = Math.min(30, d * 5); b.pos.x += dx / d * sp * dt; b.pos.z += dz / d * sp * dt; }
+    else if (d > 0.05) { sp = Math.min(70, d * 6); b.pos.x += dx / d * sp * dt; b.pos.z += dz / d * sp * dt; }
     const gy = groundUnder(b.pos.x, Math.max(b.pos.y, p.pos.y) + 3, b.pos.z), wy = flying || !Number.isFinite(gy) ? p.pos.y : gy;
     b.pos.y += (wy - b.pos.y) * Math.min(1, dt * 8);
     const face = tg ? tg.pos : sp > 2 ? want : null;
@@ -3142,7 +3230,7 @@ const TITLES = { storage: 'Aura Storage', collection: 'Collection', inventory: '
   cmdgate: 'The Commander\'s Gate', jake: 'Jake\'s Workshop', jack: 'Jack the Pumpkin', hex: 'Hex' + "'" + 's Halloween Auras', achievements: 'Achievements', pass: 'Season Pass', jukebox: 'Jukebox' };
 function openPanel(id) {
   if (G.fishing) stopFishing();
-  if (document.pointerLockElement) document.exitPointerLock();
+  dropMouse();
   G.panel = id;
   const box = $q('.oc-panel'), body = box.querySelector('.oc-panel-body');
   box.classList.remove('hidden');
@@ -3158,6 +3246,7 @@ function closePanel() {
   if (!G) return;
   G.panel = null;
   $q('.oc-panel').classList.add('hidden');
+  grabMouse();   // Shift Lock was on: it still is
 }
 const rerender = () => { if (G && G.panel) openPanel(G.panel); };
 const priceText = pr => pr.coins ? `$ ${fmt(pr.coins)}` : pr.f ? `F ${fmt(pr.f)}` : `V ${pr.void}`;
@@ -3735,7 +3824,7 @@ function renderAdmin(body, tab = G.adminTab || 'biomes') {
   let html = '';
   if (tab === 'biomes') html = `<h3>[ Biomes ] <small>5 minutes, for everyone</small></h3><div class="oc-adm-grid">${Object.values(WEATHERS).filter(w => w.id !== 'clear' && !w.hidden).map(w => tile('w:' + w.id, `[ ${w.name.toUpperCase()} ]`, w.event ? 'Halloween' : '', ws.weather && ws.weather.type === w.id && ws.weather.until > n, w.color)).join('')}${tile('w:stop', 'NORMAL', 'End the biome', false, '#9e9e9e', 'stop')}</div>`;
   if (tab === 'events') html = `
-    <h3>[ Raids ] <small>in the Pit, east of the plaza</small></h3><div class="oc-adm-grid">${tile('x:boss', '____X____', 'Summon him', G.xfight && G.xfight.live(), '#b388ff')}${tile('x:bossoff', 'SEND X AWAY', 'Ends his fight', false, '#9e9e9e', 'stop')}${tile('r:start', 'THE CRAWLER', 'Summon the worm', G.crawler && !G.crawler.dying, '#f0c87a')}${tile('r:stop', 'SEND IT AWAY', 'Ends the worm', false, '#9e9e9e', 'stop')}</div>
+    <h3>[ Raids ] <small>in the Pit, south-east of the plaza</small></h3><div class="oc-adm-grid">${tile('x:boss', '____X____', 'Summon him', G.xfight && G.xfight.live(), '#b388ff')}${tile('x:bossoff', 'SEND X AWAY', 'Ends his fight', false, '#9e9e9e', 'stop')}${tile('r:start', 'THE CRAWLER', 'Summon the worm', G.crawler && !G.crawler.dying, '#f0c87a')}${tile('r:stop', 'SEND IT AWAY', 'Ends the worm', false, '#9e9e9e', 'stop')}</div>
     <h3>[ _________ ] <small>fights going on now: join one to watch and help</small></h3><div class="oc-adm-grid">${cmdFightTiles(tile)}</div>
     <h3>[ Server Luck ] <small>10 minutes, for everyone</small></h3><div class="oc-adm-grid">${[2, 3, 10].map(m => tile('l:' + m, `LUCK x${m}`, 'Everyone rolls luckier', ws.luck && ws.luck.mult === m && ws.luck.until > n, '#ffd54f')).join('')}${tile('l:stop', 'NORMAL', 'End server luck', false, '#9e9e9e', 'stop')}</div>
     <h3>[ Time ] <small>10 minutes</small></h3><div class="oc-adm-grid">${tile('t:day', 'DAYTIME', 'Force day', ws.time && ws.time.mode === 'day' && ws.time.until > n, '#ffe082')}${tile('t:night', 'NIGHTTIME', 'Force night', ws.time && ws.time.mode === 'night' && ws.time.until > n, '#9fb4ff')}${tile('t:stop', 'NORMAL', 'Day and night as usual', false, '#9e9e9e', 'stop')}</div>
@@ -4126,7 +4215,7 @@ function adminAction(a) {
     if (v === 'summit') { const b = G.world.places.bell.pos; G.player.pos.set(b.x, b.y + 0.5, b.z + 2); G.player.vel.set(0, 0, 0); }
     if (v === 'stella') { G.player.pos.copy(G.world.stellaCamp); G.player.vel.set(0, 0, 0); }
     if (v === 'opfun') { const st = G.save.settings; st.opfun = !st.opfun; if (st.opfun) G.moveCd = {}; toast(st.opfun ? 'OpFun on: no cooldowns on anything.' : 'OpFun off.', st.opfun ? 'gold' : undefined); markDirty(); renderAbilities(); updateHud(); }
-    if (v === 'pit') { const a = G.world.arena; G.player.pos.set(a.x - 24, 1, a.z); G.player.vel.set(0, 0, 0); }
+    if (v === 'pit') { const a = G.world.arena; G.player.pos.set(a.x - 24, 0.5, a.z); G.player.vel.set(0, 0, 0); }
     if (v === 'cmdgate') { const g = G.world.places.cmdgate.pos; G.player.pos.set(g.x - 8, 0.2, g.z); G.player.vel.set(0, 0, 0); }
     return;
   }

@@ -146,11 +146,11 @@ export function buildAvatar(name, shirt) {
   const head = mk(1.25, 1.25, 1.25, headMats); head.position.y = 4.65; body.add(head);
   const tag = makeNameTag(name, 'common'); tag.position.y = 7.1; root.add(tag);
   const fxHolder = new THREE.Group(); root.add(fxHolder);
-  let walk = 0, clock = 0;
+  let walk = 0, clock = 0, flat = 0;
   return {
     root, body, tag, fxHolder, head, rightArm: armL, leftArm: armR,
     // emote: 'dance' or 'wave' (from the chat's /e commands), shown while standing still
-    // pose 'float': 『EQUINOX』 lifts you off the ground, arms spread out
+    // pose 'float': 『EQUINOX』 lifts you off the ground, arms spread out. 'swim' and 'climb' are what they say.
     animate(dt, speed, airborne, emote, pose, act) {
       this.base(dt, speed, airborne, emote, pose);
       armL.rotation.y = 0; armR.rotation.y = 0;
@@ -166,8 +166,24 @@ export function buildAvatar(name, shirt) {
     },
     base(dt, speed, airborne, emote, pose) {
       head.rotation.x = 0;
-      walk += dt * Math.min(speed, 24) * 0.55; clock += dt;
-      armL.rotation.z = 0; armR.rotation.z = 0; body.rotation.y = 0; body.position.y = 0; body.rotation.x = 0; fxHolder.position.y = 0; tag.position.y = 7.1;
+      walk += dt * Math.min(speed, 30) * 0.5; clock += dt;
+      armL.rotation.z = 0; armR.rotation.z = 0; body.rotation.y = 0; body.position.y = 0; body.position.z = 0; body.rotation.x = 0; fxHolder.position.y = 0; tag.position.y = 7.1;
+      // swimming: flat in the water and stroke after stroke while you move, upright and treading water when you don't
+      flat += ((pose === 'swim' ? Math.min(1, speed / 9) : 0) - flat) * Math.min(1, dt * 7);
+      if (pose === 'swim') {
+        const p = flat * 1.22, c = 2.6, tread = 1 - flat, w = clock * 5.2, q = clock * 2.1;
+        body.rotation.x = p; body.position.set(0, c - c * Math.cos(p) + flat * 0.75, -c * Math.sin(p)); body.rotation.y = Math.sin(w) * 0.16 * flat;
+        head.rotation.x = -p * 0.72;
+        armL.rotation.x = -(w % 6.283) * flat - (0.7 + Math.sin(q) * 0.35) * tread; armR.rotation.x = -((w + 3.1416) % 6.283) * flat - (0.7 - Math.sin(q) * 0.35) * tread;
+        armL.rotation.z = -0.12 * flat - (0.75 + Math.sin(q) * 0.2) * tread; armR.rotation.z = 0.12 * flat + (0.75 + Math.sin(q) * 0.2) * tread;
+        legL.rotation.x = Math.sin(clock * 11) * 0.38 * flat + Math.sin(q * 1.6) * 0.4 * tread; legR.rotation.x = -legL.rotation.x;
+        return;
+      }
+      if (pose === 'climb') {
+        const b = Math.sin(clock * 11);
+        armL.rotation.x = -2.55 + b * 0.5; armR.rotation.x = -2.55 - b * 0.5; legL.rotation.x = -0.35 - b * 0.55; legR.rotation.x = -0.35 + b * 0.55;
+        return;
+      }
       if (pose === 'float') {
         const lift = 1.5 + Math.sin(clock * 1.7) * 0.25;
         body.position.y = lift; fxHolder.position.y = lift; tag.position.y = 7.1 + 1.5;

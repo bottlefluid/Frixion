@@ -1,0 +1,370 @@
+// Overcontrol RNG: the building kit. Everything that stands still on the map is made with it: blocks, slabs with cut
+// corners, beams, limbs and loose triangles, each with its own colour. finish() merges it all into one mesh per 80 studs
+// of map (a few dozen draw calls), and works out two things once instead of every frame:
+//   - how much sky every corner can see (darker under trees, in corners and in caves);
+//   - the light of every lamp, fire and window, which the shader turns up at night.
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { glowTex } from './avatar.js';
+import { Solids } from './solids.js';
+
+export function rng(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// smooth value noise, about 0 to 1
+const hash = (i, j, s) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+export function noise(x, z, s = 0) {
+  const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+  return (hash(i, j, s) * (1 - a) + hash(i + 1, j, s) * a) * (1 - b) + (hash(i, j + 1, s) * (1 - a) + hash(i + 1, j + 1, s) * a) * b;
+}
+export const pick = (r, list) => list[Math.floor(r() * list.length) % list.length];
+export const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+const seen = new Map();
+export function rgb(c) {   // '#rrggbb' to [r, g, b], 0 to 255
+  if (typeof c !== 'string') return c;
+  let v = seen.get(c); if (!v) { const n = parseInt(c.slice(1), 16); seen.set(c, (v = [n >> 16 & 255, n >> 8 & 255, n & 255])); } return v;
+}
+export function blend(a, b, k) { a = rgb(a); b = rgb(b); return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; }
+export function shade(c, k) { c = rgb(c); return [Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k)]; }
+
+// ---------------- geometry that grows ----------------
+class Buf {
+  constructor() {
+    this.nv = 0; this.ni = 0; this.cap = 512; this.icap = 1024;
+    this.p = new Float32Array(this.cap * 3); this.n = new Int8Array(this.cap * 4); this.u = new Float32Array(this.cap * 2);
+    this.c = new Uint8Array(this.cap * 4); this.f = new Uint8Array(this.cap * 4); this.l = new Uint8Array(this.cap * 4); this.i = new Uint32Array(this.icap);
+  }
+  vert(x, y, z, nx, ny, nz, u, v, c, k, sway, emit, night) {
+    if (this.nv === this.cap) { this.cap *= 2; for (const [a, m] of [['p', 3], ['n', 4], ['u', 2], ['c', 4], ['f', 4], ['l', 4]]) { const o = this[a], w = new o.constructor(this.cap * m); w.set(o); this[a] = w; } }
+    const i = this.nv++, i3 = i * 3, i4 = i * 4, i2 = i * 2;
+    this.p[i3] = x; this.p[i3 + 1] = y; this.p[i3 + 2] = z;
+    this.n[i4] = nx * 127; this.n[i4 + 1] = ny * 127; this.n[i4 + 2] = nz * 127;
+    this.u[i2] = u; this.u[i2 + 1] = v;
+    this.c[i4] = Math.min(255, c[0] * k); this.c[i4 + 1] = Math.min(255, c[1] * k); this.c[i4 + 2] = Math.min(255, c[2] * k); this.c[i4 + 3] = 255;
+    this.f[i4] = sway * 255; this.f[i4 + 1] = emit * 255; this.f[i4 + 2] = night * 255; this.f[i4 + 3] = 255;
+    return i;
+  }
+  tri(a, b, c) {
+    if (this.ni + 3 > this.icap) { this.icap *= 2; const w = new Uint32Array(this.icap); w.set(this.i); this.i = w; }
+    this.i[this.ni++] = a; this.i[this.ni++] = b; this.i[this.ni++] = c;
+  }
+}
+
+// ---------------- what is where, in blocks of 2 studs (only for working out shade) ----------------
+const OX = -352, OY = -28, OZ = -352, NX = 352, NY = 128, NZ = 336;
+class Occ {
+  constructor() { this.a = new Uint8Array(NX * NY * NZ); }
+  hit(x, y, z) { const i = (x - OX) >> 1, j = (y - OY) >> 1, k = (z - OZ) >> 1; return i >= 0 && j >= 0 && k >= 0 && i < NX && j < NY && k < NZ ? this.a[(k * NX + i) * NY + j] : 0; }
+  column(x0, z0, x1, z1, top) {
+    const j1 = Math.min(NY, Math.floor((top - OY) / 2)); if (j1 <= 0) return;
+    for (let i = Math.max(0, (x0 - OX) >> 1); i < Math.min(NX, (x1 - OX) >> 1); i++) for (let k = Math.max(0, (z0 - OZ) >> 1); k < Math.min(NZ, (z1 - OZ) >> 1); k++) this.a.fill(1, (k * NX + i) * NY, (k * NX + i) * NY + j1);
+  }
+  box(cx, cy, cz, hx, hy, hz, m) {
+    const e = 0.3, ex = m ? Math.abs(m[0]) * hx + Math.abs(m[1]) * hy + Math.abs(m[2]) * hz : hx, ey = m ? Math.abs(m[3]) * hx + Math.abs(m[4]) * hy + Math.abs(m[5]) * hz : hy, ez = m ? Math.abs(m[6]) * hx + Math.abs(m[7]) * hy + Math.abs(m[8]) * hz : hz;
+    const i0 = Math.max(0, Math.floor((cx - ex - OX) / 2)), i1 = Math.min(NX - 1, Math.floor((cx + ex - OX) / 2)), j0 = Math.max(0, Math.floor((cy - ey - OY) / 2)), j1 = Math.min(NY - 1, Math.floor((cy + ey - OY) / 2)), k0 = Math.max(0, Math.floor((cz - ez - OZ) / 2)), k1 = Math.min(NZ - 1, Math.floor((cz + ez - OZ) / 2));
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+      const dx = OX + i * 2 + 1 - cx, dz = OZ + k * 2 + 1 - cz, at = (k * NX + i) * NY;
+      for (let j = j0; j <= j1; j++) {
+        const dy = OY + j * 2 + 1 - cy;
+        if (m ? Math.abs(dx * m[0] + dy * m[3] + dz * m[6]) <= hx + e && Math.abs(dx * m[1] + dy * m[4] + dz * m[7]) <= hy + e && Math.abs(dx * m[2] + dy * m[5] + dz * m[8]) <= hz + e
+          : Math.abs(dx) <= hx + e && Math.abs(dy) <= hy + e && Math.abs(dz) <= hz + e) this.a[at + j] = 1;
+      }
+    }
+  }
+}
+
+// turn around y, then x, then z, as a 3 by 3 (rows)
+function turn(rx, ry, rz) {
+  if (!rx && !ry && !rz) return null;
+  const a = Math.cos(rx), b = Math.sin(rx), c = Math.cos(ry), d = Math.sin(ry), e = Math.cos(rz), f = Math.sin(rz);
+  return [c * e + d * b * f, d * b * e - c * f, d * a, a * f, a * e, -b, c * b * f - d * e, d * f + c * b * e, c * a];
+}
+
+// ---------------- the material ----------------
+// One material for the whole map: a block's own colour, studs where wanted, soft shade, lamp light at night, swaying
+// leaves, and snow or sand settling on whatever faces up.
+let studTexture = null;
+function studTex() {
+  if (studTexture) return studTexture;
+  const S = 64, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, S, S);
+  g.filter = 'blur(1.5px)'; g.fillStyle = 'rgba(0,0,0,.30)'; g.beginPath(); g.arc(34.5, 35, 17.5, 0, 7); g.fill(); g.filter = 'none';
+  const r = g.createLinearGradient(18, 18, 46, 46); r.addColorStop(0, '#ffffff'); r.addColorStop(1, '#e9e9e9');
+  g.fillStyle = r; g.beginPath(); g.arc(32, 32, 16, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.10)'; g.lineWidth = 1.2; g.beginPath(); g.arc(32, 32, 15.6, -0.6, 2.2); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return (studTexture = t);
+}
+export const U = { uTime: { value: 0 }, uWind: { value: 1 }, uNight: { value: 0 }, uTop: { value: new THREE.Color('#ffffff') }, uTopAmt: { value: 0 }, uLeaf: { value: new THREE.Color('#000000') } };
+// The engine's own soft shadows read the shadow picture 17 or more times for every pixel. This reads it 4 times.
+const FAST_SHADOW = `
+float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+  shadowCoord.xyz /= shadowCoord.w; shadowCoord.z += shadowBias;
+  vec2 q = abs( shadowCoord.xy - 0.5 );
+  if ( q.x > 0.499 || q.y > 0.499 || shadowCoord.z > 1.0 ) return 1.0;
+  vec2 uv = shadowCoord.xy * shadowMapSize - 0.5, f = fract( uv ), t = 1.0 / shadowMapSize; uv = ( floor( uv ) + 0.5 ) * t;
+  float s = mix( mix( texture2DCompare( shadowMap, uv, shadowCoord.z ), texture2DCompare( shadowMap, uv + vec2( t.x, 0.0 ), shadowCoord.z ), f.x ),
+    mix( texture2DCompare( shadowMap, uv + vec2( 0.0, t.y ), shadowCoord.z ), texture2DCompare( shadowMap, uv + t, shadowCoord.z ), f.x ), f.y );
+  return mix( s, 1.0, smoothstep( 0.42, 0.499, max( q.x, q.y ) ) );
+}`;
+export function fastShadow(shader) {
+  if (shader.fragmentShader.includes('#include <shadowmap_pars_fragment>')) shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', THREE.ShaderChunk.shadowmap_pars_fragment.replace('float getShadow(', 'float getShadowSoft(') + '\n#ifdef USE_SHADOWMAP\n#if NUM_DIR_LIGHT_SHADOWS > 0\n' + FAST_SHADOW + '\n#endif\n#endif\n');
+}
+function mapMaterial(leaf, far) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: studTex() });
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+attribute vec4 fx; attribute vec4 lit; varying vec4 vFx; varying vec4 vLit; varying float vUp;
+uniform float uTime; uniform float uWind;`)
+      .replace('#include <color_vertex>', `vColor = vec4( color.rgb * ( color.rgb * ( color.rgb * 0.305306011 + 0.682171111 ) + 0.012522878 ), 1.0 );
+vFx = fx; vLit = lit; vUp = normal.y;`)
+      .replace('#include <begin_vertex>', `vec3 transformed = position;
+if ( fx.x > 0.0 ) { float ph = position.x * 0.045 + position.z * 0.06, a = fx.x * uWind;
+  transformed.x += ( sin( uTime * 0.9 + ph ) + 0.35 * sin( uTime * 2.3 + ph * 3.1 ) ) * a; transformed.z += cos( uTime * 0.7 + ph * 1.3 ) * a * 0.7; transformed.y += sin( uTime * 1.3 + ph * 2.0 ) * a * 0.3; }`);
+    fastShadow(s);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec4 vFx; varying vec4 vLit; varying float vUp; uniform float uNight; uniform vec3 uTop; uniform float uTopAmt; uniform vec3 uLeaf;`)
+      .replace('#include <color_fragment>', `diffuseColor.rgb *= vColor.rgb;
+diffuseColor.rgb = mix( diffuseColor.rgb, uTop, uTopAmt * smoothstep( 0.55, 0.85, vUp ) * smoothstep( 0.25, 0.6, vFx.w ) );`)
+      .replace('#include <aomap_fragment>', leaf ? `float ao = mix( 0.42, 1.0, vFx.w );
+reflectedLight.indirectDiffuse *= ao; reflectedLight.directDiffuse *= mix( 0.6, 1.0, vFx.w );
+totalEmissiveRadiance += diffuseColor.rgb * ( uLeaf * vFx.w + vLit.rgb * 2.4 * mix( uNight, 1.0, vLit.a ) );` : `float ao = vFx.w * vFx.w;
+reflectedLight.indirectDiffuse *= ao; reflectedLight.directDiffuse *= mix( 0.35, 1.0, vFx.w );
+totalEmissiveRadiance += diffuseColor.rgb * ( vLit.rgb * 2.4 * mix( uNight, 1.0, vLit.a ) + vFx.y * 1.6 + vFx.z * 2.2 * uNight );`);
+    // leaves right in front of the camera thin out, so a tree never hides you
+    // (only on the pieces near it: throwing pixels away costs time everywhere else)
+    if (leaf && !far) s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `float near = smoothstep( 7.0, 17.0, vViewPosition.z );
+if ( near < 1.0 && fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) > near ) discard;
+#include <map_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'ocmap' + (leaf ? far ? 'far' : 'leaf' : '');
+  return m;
+}
+
+// ---------------- the kit ----------------
+const FACES = [   // normal, across, up: +y, +x, -x, +z, -z, -y
+  [[0, 1, 0], [1, 0, 0], [0, 0, -1], 0, 2, 1], [[1, 0, 0], [0, 0, -1], [0, 1, 0], 2, 1, 0], [[-1, 0, 0], [0, 0, 1], [0, 1, 0], 2, 1, 0],
+  [[0, 0, 1], [1, 0, 0], [0, 1, 0], 0, 1, 2], [[0, 0, -1], [-1, 0, 0], [0, 1, 0], 0, 1, 2], [[0, -1, 0], [1, 0, 0], [0, 0, 1], 0, 2, 1]];
+const CHUNK = 80;
+export class Kit {
+  constructor(root, quality = 'medium') {
+    this.root = root; this.quality = quality; this.low = quality === 'low';
+    this.bufs = new Map(); this.solids = new Solids(); this.lamps = []; this.anim = []; this.occ = new Occ(); this.r = rng(12345); this.flames = [];
+    this.mats = { base: mapMaterial(false), leaf: mapMaterial(true) };
+  }
+  buf(layer, x, z) { const k = `${layer}|${Math.floor(x / CHUNK)}|${Math.floor(z / CHUNK)}`; let b = this.bufs.get(k); if (!b) this.bufs.set(k, (b = new Buf())); return b; }
+  // A block. (x, z) is its middle and y its bottom. o: ry, rx, rz (turns), top (colour of the top), studs ('top', 'all'
+  // or 'none'), j (how much its colour varies), grad (how dark the foot of its sides is, 0 to 1), sway, emit (glows
+  // always), night (glows at night), layer ('base', 'leaf' or 'detail'), solid (false: walk through it), cam (false: the
+  // camera ignores it), shade (false: throws no soft shade), bottom (false: its underside is never seen).
+  box(x, y, z, w, h, d, color, o = {}) {
+    const m = turn(o.rx || 0, o.ry || 0, o.rz || 0), b = this.buf(o.layer || 'base', x, z), hs = [w / 2, h / 2, d / 2], cy = y + h / 2;
+    const k = 1 + (this.r() - 0.5) * 2 * (o.j ?? 0.045), side = rgb(color), top = rgb(o.top || color), studs = o.studs || 'top', grad = o.grad ?? 1;
+    const seg = o.seg || 18, sway = o.sway || 0, emit = o.emit || 0, night = o.night || 0;
+    for (let f = 0; f < 6; f++) {
+      if (f === 5 && (o.bottom === false || (!m && y <= 0.05 && o.bottom !== true))) continue;
+      const [N, A, V, ai, vi, ni] = FACES[f], ha = hs[ai], hv = hs[vi], hn = hs[ni], c = f === 0 ? top : side, on = studs === 'all' || (studs === 'top' && f === 0);
+      const nx = m ? m[0] * N[0] + m[1] * N[1] + m[2] * N[2] : N[0], ny = m ? m[3] * N[0] + m[4] * N[1] + m[5] * N[2] : N[1], nz = m ? m[6] * N[0] + m[7] * N[1] + m[8] * N[2] : N[2];
+      const sa = Math.max(1, Math.ceil(ha * 2 / seg)), sv = Math.max(1, Math.ceil(hv * 2 / seg)), first = b.nv, fk = f === 5 ? 0.72 : 1;
+      for (let j = 0; j <= sv; j++) for (let i = 0; i <= sa; i++) {
+        const a = (i / sa * 2 - 1) * ha, v = (j / sv * 2 - 1) * hv;
+        const lx = N[0] * hn + A[0] * a + V[0] * v, ly = N[1] * hn + A[1] * a + V[1] * v, lz = N[2] * hn + A[2] * a + V[2] * v;
+        b.vert(x + (m ? m[0] * lx + m[1] * ly + m[2] * lz : lx), cy + (m ? m[3] * lx + m[4] * ly + m[5] * lz : ly), z + (m ? m[6] * lx + m[7] * ly + m[8] * lz : lz),
+          nx, ny, nz, on ? a + ha : 0, on ? v + hv : 0, c, k * fk * (f > 0 && f < 5 ? grad + (1 - grad) * (j / sv) : 1), sway, emit, night);
+      }
+      for (let j = 0; j < sv; j++) for (let i = 0; i < sa; i++) { const q = first + j * (sa + 1) + i, r = q + sa + 1; b.tri(q, q + 1, r + 1); b.tri(q, r + 1, r); }
+    }
+    this.body(x, y, z, w, h, d, o, m, hs, cy);
+    return this;
+  }
+  body(x, y, z, w, h, d, o, m, hs, cy) {
+    if (o.layer !== 'detail' && o.shade !== false) { const q = o.inset || 0, t = (1 + Math.min(1, o.inset === undefined ? 1 : o.taper ?? 0.9)) / 2; this.occ.box(x, cy, z, Math.max(0.6, (hs[0] - q) * t), hs[1], Math.max(0.6, (hs[2] - q) * t), m); }
+    if (o.solid ?? (!o.rx && !o.rz && o.layer !== 'detail')) this.solid(x, y, z, w, h, d, o);
+  }
+  // A block with its corners cut off (leaves, rocks, snow, clouds). o as for box, plus cut (how much of the corner goes)
+  // and taper (how wide the top is, next to the foot).
+  slab(x, y, z, w, h, d, color, o = {}) {
+    const m = turn(o.rx || 0, o.ry || 0, o.rz || 0), b = this.buf(o.layer || 'base', x, z), hx = w / 2, hy = h / 2, hz = d / 2, cy = y + hy;
+    const c = (o.cut ?? 0.28) * Math.min(w, d), k = 1 + (this.r() - 0.5) * 2 * (o.j ?? 0.05), tp = o.taper ?? 0.9, side = rgb(color), top = rgb(o.top || color), on = (o.studs || 'top') !== 'none';
+    const sway = o.sway || 0, emit = o.emit || 0, night = o.night || 0, P = [[hx - c, hz], [hx, hz - c], [hx, c - hz], [hx - c, -hz], [c - hx, -hz], [-hx, c - hz], [-hx, hz - c], [c - hx, hz]];
+    const put = (lx, ly, lz, nx, ny, nz, u, v, col, kk) => b.vert(x + (m ? m[0] * lx + m[1] * ly + m[2] * lz : lx), cy + (m ? m[3] * lx + m[4] * ly + m[5] * lz : ly), z + (m ? m[6] * lx + m[7] * ly + m[8] * lz : lz),
+      m ? m[0] * nx + m[1] * ny + m[2] * nz : nx, m ? m[3] * nx + m[4] * ny + m[5] * nz : ny, m ? m[6] * nx + m[7] * ny + m[8] * nz : nz, u, v, col, kk, sway, emit, night);
+    let f = b.nv; for (const [px, pz] of P) put(px * tp, hy, pz * tp, 0, 1, 0, on ? px + hx : 0, on ? pz + hz : 0, top, k);
+    for (let i = 1; i < 7; i++) b.tri(f, f + i, f + i + 1);
+    if (o.bottom !== false) { f = b.nv; for (const [px, pz] of P) put(px, -hy, pz, 0, -1, 0, 0, 0, side, k * 0.7); for (let i = 1; i < 7; i++) b.tri(f, f + i + 1, f + i); }
+    const g = o.grad ?? 0.86;
+    for (let i = 0; i < 8; i++) {
+      const [ax, az] = P[i], [bx, bz] = P[(i + 1) % 8], ex = bx - ax, ez = bz - az, L = Math.hypot(ex, ez) || 1, nx = -ez / L, nz = ex / L;
+      f = b.nv; put(ax, -hy, az, nx, 0, nz, 0, 0, side, k * g); put(bx, -hy, bz, nx, 0, nz, 0, 0, side, k * g); put(bx * tp, hy, bz * tp, nx, 0, nz, 0, 0, side, k); put(ax * tp, hy, az * tp, nx, 0, nz, 0, 0, side, k);
+      b.tri(f, f + 1, f + 2); b.tri(f, f + 2, f + 3);
+    }
+    this.body(x, y, z, w, h, d, { ...o, inset: c / 2 }, m, [hx, hy, hz], cy);
+    return this;
+  }
+  // A square beam from a to b, w wide and h high. Walk-through unless o.solid.
+  beam(a, b, w, h, color, o = {}) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz) || 0.01;
+    return this.box((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - h / 2, (a[2] + b[2]) / 2, w, h, L, color, { studs: 'none', solid: false, ...o, ry: Math.atan2(dx, dz), rx: -Math.asin(dy / L), rz: o.roll || 0 });
+  }
+  // A round pipe through the points P, with a thickness for each (trunks, branches, roots, poles, ropes). n sides, flat
+  // ones unless o.smooth. o.top: its colour at the far end. sway, sway1: how much it moves at the near and the far end.
+  tube(P, R, color, o = {}) {
+    const n = o.n || 7, m = P.length, bf = this.buf(o.layer || 'base', P[0][0], P[0][2]), c = rgb(color), c1 = rgb(o.top || color), k = 1 + (this.r() - 0.5) * 2 * (o.j ?? 0.05), g = o.grad ?? 1, s0 = o.sway || 0, s1 = o.sway1 ?? s0;
+    const rings = []; let tx = 0, ty = 0, tz = 0, ux = 0, uy = 1, uz = 0;
+    for (let i = 0; i < m; i++) {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(m - 1, i + 1)]; ux = b[0] - a[0]; uy = b[1] - a[1]; uz = b[2] - a[2]; const L = Math.hypot(ux, uy, uz) || 1; ux /= L; uy /= L; uz /= L;
+      if (!i) { if (Math.abs(uy) > 0.95) tx = 1; else ty = 1; }
+      const dot = tx * ux + ty * uy + tz * uz; tx -= ux * dot; ty -= uy * dot; tz -= uz * dot; const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+      const sx = uy * tz - uz * ty, sy = uz * tx - ux * tz, sz = ux * ty - uy * tx, ring = [];
+      for (let e = 0; e < n; e++) { const t = e / n * Math.PI * 2 + i * (o.twist || 0), ca = Math.cos(t), sa = Math.sin(t), nx = tx * ca + sx * sa, ny = ty * ca + sy * sa, nz = tz * ca + sz * sa, r = R[i] * (o.lumpy ? 1 + o.lumpy * Math.sin(e * 2.4 + P[0][0]) : 1); ring.push([P[i][0] + nx * r, P[i][1] + ny * r, P[i][2] + nz * r, nx, ny, nz]); }
+      rings.push(ring);
+    }
+    const at = i => { const t = i / (m - 1); return [blend(c, c1, t), k * (g + (1 - g) * Math.min(1, t * 3)), s0 + (s1 - s0) * t]; };
+    for (let i = 0; i < m - 1; i++) {
+      const [ca, ka, sa] = at(i), [cb, kb, sb] = at(i + 1);
+      for (let e = 0; e < n; e++) {
+        const q = [rings[i][e], rings[i][(e + 1) % n], rings[i + 1][(e + 1) % n], rings[i + 1][e]], v = bf.nv, mx = q[0][3] + q[1][3] + q[2][3] + q[3][3], my = q[0][4] + q[1][4] + q[2][4] + q[3][4], mz = q[0][5] + q[1][5] + q[2][5] + q[3][5], ml = Math.hypot(mx, my, mz) || 1, kk = 1 - (o.facet ?? 0.05) * ((e * 7) % 3 - 1);
+        for (let h = 0; h < 4; h++) { const p = q[h], hi = h > 1; bf.vert(p[0], p[1], p[2], o.smooth ? p[3] : mx / ml, o.smooth ? p[4] : my / ml, o.smooth ? p[5] : mz / ml, 0, 0, hi ? cb : ca, (hi ? kb : ka) * kk, hi ? sb : sa, o.emit || 0, o.night || 0); }
+        bf.tri(v, v + 1, v + 2); bf.tri(v, v + 2, v + 3);
+      }
+      if (o.layer !== 'detail' && o.shade !== false && Math.max(R[i], R[i + 1]) > 0.7) { const a = P[i], b = P[i + 1], s = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 3)); for (let h = 0; h <= s; h++) { const t = h / s, r = R[i] + (R[i + 1] - R[i]) * t; this.occ.box(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, r, 1, r, null); } }
+    }
+    if (o.cap) { const v = bf.nv, ring = rings[m - 1]; for (const p of ring) bf.vert(p[0], p[1], p[2], ux, uy, uz, 0, 0, rgb(o.capColor || c1), k, s1, o.emit || 0, o.night || 0); for (let i = 1; i < n - 1; i++) bf.tri(v, v + i, v + i + 1); }
+    return this;
+  }
+  limb(a, b, r0, r1, color, o) { return this.tube([a, b], [r0, r1], color, o); }
+  // A flat piece from 4 corners, counter-clockwise from the side you look at. o.both: seen from both sides.
+  // o.colors: a colour per corner. o.n: a normal of your own.
+  quad(a, b, c, d, color, o = {}) {
+    const bf = this.buf(o.layer || 'base', a[0], a[2]); let nx, ny, nz;
+    if (o.n) [nx, ny, nz] = o.n; else { const x1 = c[0] - a[0], y1 = c[1] - a[1], z1 = c[2] - a[2], x2 = d[0] - b[0], y2 = d[1] - b[1], z2 = d[2] - b[2]; nx = y1 * z2 - z1 * y2; ny = z1 * x2 - x1 * z2; nz = x1 * y2 - y1 * x2; const L = Math.hypot(nx, ny, nz) || 1; nx /= L; ny /= L; nz /= L; }
+    const P = [a, b, c, d], cs = o.colors, col = rgb(color || '#ffffff'), sw = o.sways;
+    for (let s = 0; s < (o.both ? 2 : 1); s++) {
+      const g = s && !o.n ? -1 : 1, f = bf.nv;
+      P.forEach((p, i) => bf.vert(p[0], p[1], p[2], nx * g, ny * g, nz * g, 0, 0, cs ? rgb(cs[i]) : col, 1, sw ? sw[i] : o.sway || 0, o.emit || 0, o.night || 0));
+      if (s) { bf.tri(f, f + 2, f + 1); bf.tri(f, f + 3, f + 2); } else { bf.tri(f, f + 1, f + 2); bf.tri(f, f + 2, f + 3); }
+    }
+    return this;
+  }
+  // Paving: one ring of n stones between two distances from (x, z), at height y. color(i): each stone's colour.
+  ring(x, y, z, r0, r1, n, color, o = {}) {
+    const g = o.gap ?? 0.12;
+    for (let i = 0; i < n; i++) { const c = color(i); if (!c) continue; const a0 = i / n * Math.PI * 2 + (o.turn || 0) + g / r1, a1 = (i + 1) / n * Math.PI * 2 + (o.turn || 0) - g / r1, p = (a, r) => [x + Math.cos(a) * r, y, z + Math.sin(a) * r]; this.quad(p(a1, r0 + g), p(a1, r1 - g), p(a0, r1 - g), p(a0, r0 + g), shade(c, 0.97 + this.r() * 0.06), { n: [0, 1, 0], ...o }); }
+    return this;
+  }
+  // Any three.js geometry, merged in. at: { x, y, z, rx, ry, rz, s or [sx, sy, sz] }
+  geo(geometry, at, color, o = {}) {
+    const g = geometry.index ? geometry.toNonIndexed() : geometry; if (!g.attributes.normal) g.computeVertexNormals();
+    const s = Array.isArray(at.s) ? at.s : [at.s || 1, at.s || 1, at.s || 1], M = new THREE.Matrix4().compose(new THREE.Vector3(at.x || 0, at.y || 0, at.z || 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(at.rx || 0, at.ry || 0, at.rz || 0, 'YXZ')), new THREE.Vector3(...s));
+    const Nm = new THREE.Matrix3().getNormalMatrix(M), v = new THREE.Vector3(), n = new THREE.Vector3(), b = this.buf(o.layer || 'base', at.x || 0, at.z || 0), c = rgb(color || '#ffffff'), P = g.attributes.position, N = g.attributes.normal, f = b.nv, k = 1 + (this.r() - 0.5) * 2 * (o.j ?? 0);
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(M); n.fromBufferAttribute(N, i).applyMatrix3(Nm).normalize(); b.vert(v.x, v.y, v.z, n.x, n.y, n.z, 0, 0, o.colorAt ? rgb(o.colorAt(P.getX(i), P.getY(i), P.getZ(i), i)) : c, k, o.sway || 0, o.emit || 0, o.night || 0); }
+    for (let i = 0; i < P.count; i += 3) b.tri(f + i, f + i + 1, f + i + 2);
+    if (g !== geometry) g.dispose(); geometry.dispose();
+    return this;
+  }
+  // Something you bump into but don't see. (x, z) is its middle, y its bottom.
+  solid(x, y, z, w, h, d, o = {}) {
+    const extra = o.cam === false ? { cam: false } : {}; if (o.water) extra.water = true; if (o.id) extra.id = o.id;
+    const ry = o.ry ? Math.atan2(Math.sin(o.ry), Math.cos(o.ry)) : 0;
+    return this.solids.add(Math.abs(ry) < 0.002 ? { min: new THREE.Vector3(x - w / 2, y, z - d / 2), max: new THREE.Vector3(x + w / 2, y + h, z + d / 2), ...extra } : { x, z, hx: w / 2, hz: d / 2, ry, y0: y, y1: y + h, ...extra });
+  }
+  // A light: it lights everything around it, worked out once (see finish). Lamps come on at night; always: true stays on
+  // (caves, fires, inside a tent). glow: how big its halo is, 0 for none.
+  lamp(x, y, z, o = {}) {
+    const c = rgb(o.color || '#ffb765');
+    this.lamps.push({ x, y, z, r: c[0] / 255, g: c[1] / 255, b: c[2] / 255, R: o.r || 34, p: o.p ?? 1, always: !!o.always });
+    if (o.glow !== 0) this.halo(x, y, z, o.color || '#ffb765', o.glow || 7, { always: o.always, k: o.k ?? 0.6, flicker: o.flicker });
+    return this;
+  }
+  halo(x, y, z, color, size, o = {}) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: o.always ? o.k ?? 0.6 : 0 }));
+    s.scale.set(size, size, 1); s.position.set(x, y, z); this.root.add(s); this.flames.push({ s, size, k: o.k ?? 0.6, always: !!o.always, flicker: o.flicker || 0, ph: x * 1.7 + z });
+    return s;
+  }
+  // Something built from blocks that moves as one piece: make(k) builds it around (0, 0, 0) with everything above. It is
+  // one mesh; what comes back can be moved, turned and shown or hidden. o.parent: put it into another one.
+  moving(make, o = {}) {
+    const k = Object.create(this), one = new Buf(); k.buf = () => one; k.occ = { box() {}, column() {} }; k.solids = { add() {} }; k.lamps = []; make(k);
+    for (let i = 3; i < one.nv * 4; i += 4) one.f[i] = 235;
+    const g = new THREE.BufferGeometry(), n = one.nv, A = (a, m, norm) => new THREE.BufferAttribute(a.slice(0, n * m), m, norm);
+    g.setAttribute('position', A(one.p, 3)); g.setAttribute('normal', A(one.n, 4, true)); g.setAttribute('uv', A(one.u, 2)); g.setAttribute('color', A(one.c, 4, true)); g.setAttribute('fx', A(one.f, 4, true)); g.setAttribute('lit', A(one.l, 4, true));
+    g.setIndex(new THREE.BufferAttribute(one.i.slice(0, one.ni), 1)); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, this.mats.base); m.castShadow = !this.low && o.shadow !== false; m.receiveShadow = !this.low; (o.parent || this.root).add(m); return m;
+  }
+  live(o) { this.root.add(o); return o; }           // something that moves: added as it is
+  animate(fn) { this.anim.push(fn); }               // (dt, t, env) => void, every frame
+  // ---- the last step ----
+  finish() {
+    for (const [k, b] of this.bufs) if (!k.startsWith('detail')) this.bury(b);
+    this.bake();
+    studTex().anisotropy = this.low ? 1 : this.quality === 'high' ? 4 : 2;
+    this.meshes = [];
+    for (const [k, b] of this.bufs) {
+      if (!b.ni) continue;
+      const [layer, i, j] = k.split('|'), cx = (+i + 0.5) * CHUNK, cz = (+j + 0.5) * CHUNK, g = new THREE.BufferGeometry(), p = b.p.slice(0, b.nv * 3);
+      for (let v = 0; v < p.length; v += 3) { p[v] -= cx; p[v + 2] -= cz; }   // around the middle of its chunk, so near chunks are drawn first
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(b.n.slice(0, b.nv * 4), 4, true));
+      g.setAttribute('uv', new THREE.BufferAttribute(b.u.slice(0, b.nv * 2), 2)); g.setAttribute('color', new THREE.BufferAttribute(b.c.slice(0, b.nv * 4), 4, true));
+      g.setAttribute('fx', new THREE.BufferAttribute(b.f.slice(0, b.nv * 4), 4, true)); g.setAttribute('lit', new THREE.BufferAttribute(b.l.slice(0, b.nv * 4), 4, true));
+      g.setIndex(new THREE.BufferAttribute(b.nv < 65536 ? Uint16Array.from(b.i.subarray(0, b.ni)) : b.i.slice(0, b.ni), 1));
+      g.computeBoundingSphere();
+      const mesh = new THREE.Mesh(g, this.mats[layer === 'leaf' ? 'leaf' : 'base']); mesh.position.set(cx, 0, cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.castShadow = !this.low && layer !== 'detail'; mesh.receiveShadow = !this.low; mesh.userData.layer = layer;
+      this.root.add(mesh); this.meshes.push(mesh);
+    }
+    this.bufs.clear(); this.occ = null;
+    return this;
+  }
+  // Leaves out what nobody can see: triangles with something solid right in front of all of them (leaves inside a tree,
+  // the inside of the mountain, ground under a building).
+  bury(b) {
+    const occ = this.occ, used = new Int32Array(b.nv).fill(-1), P = b.p, N = b.n; let ni = 0, nv = 0;
+    for (let t = 0; t < b.ni; t += 3) {
+      const A = [b.i[t], b.i[t + 1], b.i[t + 2]], cx = (P[A[0] * 3] + P[A[1] * 3] + P[A[2] * 3]) / 3, cy = (P[A[0] * 3 + 1] + P[A[1] * 3 + 1] + P[A[2] * 3 + 1]) / 3, cz = (P[A[0] * 3 + 2] + P[A[1] * 3 + 2] + P[A[2] * 3 + 2]) / 3;
+      const nx = N[A[0] * 4] / 127, ny = N[A[0] * 4 + 1] / 127, nz = N[A[0] * 4 + 2] / 127, inside = (x, y, z) => occ.hit(x + nx * 0.7, y + ny * 0.7, z + nz * 0.7) && occ.hit(x + nx * 2.1, y + ny * 2.1, z + nz * 2.1);
+      if (inside(cx, cy, cz)) {   // points all over it, about 2 studs apart
+        const [p, q, w] = A.map(v => v * 3), len = (i, j) => Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1], P[i + 2] - P[j + 2]), n = Math.max(2, Math.ceil(Math.max(len(p, q), len(q, w), len(w, p)) / 2.1)); let all = true;
+        for (let i = 0; i <= n && all; i++) for (let j = 0; j <= n - i; j++) { const a = i / n, c = j / n, e = 1 - a - c, at = k => { const m = k === 0 ? cx : k === 1 ? cy : cz; return m + (P[p + k] * a + P[q + k] * c + P[w + k] * e - m) * 1.1; }; if (!inside(at(0), at(1), at(2))) { all = false; break; } }
+        if (all) continue;
+      }
+      for (const v of A) { if (used[v] < 0) used[v] = nv++; b.i[ni++] = v; }
+    }
+    this.buried = (this.buried || 0) + (b.ni - ni) / 3;
+    const q = { p: new Float32Array(nv * 3), n: new Int8Array(nv * 4), u: new Float32Array(nv * 2), c: new Uint8Array(nv * 4), f: new Uint8Array(nv * 4), l: new Uint8Array(nv * 4) }, M = { p: 3, n: 4, u: 2, c: 4, f: 4, l: 4 };
+    for (let v = 0; v < b.nv; v++) if (used[v] >= 0) for (const a in M) { const m = M[a]; for (let e = 0; e < m; e++) q[a][used[v] * m + e] = b[a][v * m + e]; }
+    for (let t = 0; t < ni; t++) b.i[t] = used[b.i[t]];
+    Object.assign(b, q, { nv, ni, cap: nv });
+  }
+  bake() {
+    const occ = this.occ, LG = new Map(), LC = 32;
+    for (const L of this.lamps) for (let i = Math.floor((L.x - L.R) / LC); i <= Math.floor((L.x + L.R) / LC); i++) for (let j = Math.floor((L.z - L.R) / LC); j <= Math.floor((L.z + L.R) / LC); j++) { const k = i * 1000 + j; if (!LG.has(k)) LG.set(k, []); LG.get(k).push(L); }
+    const D = this.low ? [[1, 0, 0], [0.7, 0.7, 0], [0.7, -0.7, 0], [0.7, 0, 0.7], [0.7, 0, -0.7]] : [[1, 0, 0], [0.7, 0.7, 0], [0.7, -0.7, 0], [0.7, 0, 0.7], [0.7, 0, -0.7], [0.35, 0.66, 0.66], [0.35, -0.66, 0.66], [0.35, 0.66, -0.66], [0.35, -0.66, -0.66]];
+    const S = [1.2, 3.6, 7.5, 14], W = [1, 0.75, 0.5, 0.28], N = D.length;
+    for (const b of this.bufs.values()) for (let v = 0; v < b.nv; v++) {
+      const nx = b.n[v * 4] / 127, ny = b.n[v * 4 + 1] / 127, nz = b.n[v * 4 + 2] / 127, px = b.p[v * 3], py = b.p[v * 3 + 1], pz = b.p[v * 3 + 2], x = px + nx * 1.4, y = py + ny * 1.4, z = pz + nz * 1.4;
+      let tx, tz, bx, by, bz; if (Math.abs(ny) > 0.95) { tx = 1; tz = 0; bx = 0; by = 0; bz = 1; } else { const h = Math.hypot(nx, nz); tx = nz / h; tz = -nx / h; bx = ny * tz; by = nz * tx - nx * tz; bz = -ny * tx; }
+      let o = 0;
+      for (let d = 0; d < N; d++) { const q = D[d], dx = nx * q[0] + tx * q[1] + bx * q[2], dy = ny * q[0] + by * q[2], dz = nz * q[0] + tz * q[1] + bz * q[2]; for (let s = 0; s < 4; s++) if (occ.hit(x + dx * S[s], y + dy * S[s], z + dz * S[s])) { o += W[s]; break; } }
+      let sky = 1; for (let s = 6; s < 60; s += s * 0.6) if (occ.hit(x, y + s, z)) { sky = 0.62 + 0.3 * (s / 60); break; }
+      b.f[v * 4 + 3] = 255 * Math.max(0.16, (1 - o / N * 0.8) * sky);
+      const near = LG.get(Math.floor(px / LC) * 1000 + Math.floor(pz / LC)); if (!near) continue;
+      let R = 0, G = 0, B = 0, A = 0, T = 0;
+      for (const L of near) {
+        const dx = L.x - px, dy = L.y - py, dz = L.z - pz, dd = Math.hypot(dx, dy, dz); if (dd >= L.R) continue;
+        const f = 1 - dd / L.R, dot = dd < 2 ? 1 : (dx * nx + dy * ny + dz * nz) / dd; let p = L.p * f * f * Math.max(0.12, dot * 0.85 + 0.15); if (p < 0.012) continue;
+        if (dd > 5) { let dark = 0; for (let s = 1; s < 5; s++) { const t = s / 5; if (occ.hit(x + dx * t, y + dy * t, z + dz * t)) dark++; } p *= dark > 1 ? 0.22 : dark ? 0.6 : 1; }
+        R += L.r * p; G += L.g * p; B += L.b * p; T += p; if (L.always) A += p;
+      }
+      if (T) { const i = v * 4; b.l[i] = Math.min(255, R * 255); b.l[i + 1] = Math.min(255, G * 255); b.l[i + 2] = Math.min(255, B * 255); b.l[i + 3] = 255 * A / T; }
+    }
+  }
+  // each frame: time, halos, and the small things far away switched off
+  update(dt, t, env) {
+    U.uTime.value = t;
+    for (const f of this.anim) f(dt, t, env);
+    const n = U.uNight.value;
+    for (const f of this.flames) { const k = f.always ? 1 : n; f.s.visible = k > 0.02; if (!f.s.visible) continue; const w = f.flicker ? 1 + f.flicker * (Math.sin(t * 11 + f.ph) * 0.5 + Math.sin(t * 17.3 + f.ph * 2) * 0.5) : 1; f.s.material.opacity = f.k * k * w; f.s.scale.setScalar(f.size * (0.9 + 0.1 * w)); }
+    if ((this.cullT = (this.cullT || 0) - dt) > 0) return; this.cullT = 0.25;
+    const far = this.low ? 100 : this.quality === 'high' ? 230 : 150, c = env.camPos;
+    for (const m of this.meshes) if (m.userData.layer === 'leaf') { const s = m.geometry.boundingSphere, near = Math.hypot(s.center.x + m.position.x - c.x, s.center.y - c.y, s.center.z + m.position.z - c.z) - s.radius < 26; m.material = near ? this.mats.leaf : this.mats.far || (this.mats.far = mapMaterial(true, true)); }
+    else if (m.userData.layer === 'detail') { const s = m.geometry.boundingSphere; m.visible = Math.hypot(s.center.x + m.position.x - c.x, s.center.y - c.y, s.center.z + m.position.z - c.z) - s.radius < far; }
+  }
+}
