@@ -1,9 +1,10 @@
 // Slapfall: everyone in the game at the same time, on Firebase's Realtime Database (the section "slapfall" of
 // database.rules.json).
 //   roster/{name}   name, glove, slaps, m (the place), look, emote, fx (slap effect), ghost, out (until when OVERKILL is
-//                   out), s (which window of yours it is), t. Only written when something changes.
+//                   out), s (which window of yours it is), t. Only written when something changes. The Owner's bot has
+//                   bot (its glove), bm, bg and bo there: its place, ghost and out.
 //   pos/{name}      m, x, y, z, r, a (0 stands, 1 runs, 2 in the air, 3 tumbling, 4 knocked down), hp, t. Ten times a
-//                   second, and only while someone else is in the same place.
+//                   second, and only while someone else is in the same place. bm, bx, by, bz, br, ba, bh: the bot's.
 //   hits/{victim}   a slap: the one who was hit checks it, throws themselves, and answers in ok/{slapper}.
 //   fx              what others should see: swings, slaps, dashes. Each one deletes itself after 4 seconds.
 //   palms/{i}       when a coconut was picked and by whom.       tour/in, tour/out: who joined which tournament, who is out.
@@ -16,8 +17,8 @@ export function createNet(rtdb, firebase, uid, on) {
   const now = () => Date.now() + offset, quiet = p => p.catch(() => {});
   const listen = (r, ev, fn) => { r.on(ev, fn, () => {}); offs.push(() => r.off(ev, fn)); };
 
-  // positions are only sent and read while someone else is in your place
-  const company = () => Object.keys(roster).some(k => k !== uid && roster[k].m === info.m);
+  // positions are only sent and read while someone else is in your place (or a bot is there, or someone where yours is)
+  const company = () => Object.keys(roster).some(k => { const v = roster[k]; return k !== uid && (v.m === info.m || (info.bm && v.m === info.bm) || (v.bm && v.bm === info.m)); });
   function stream() {
     if (closed || company() === !!posOff) return;
     if (posOff) { posOff(); posOff = null; quiet(mine.pos.remove()); return; }
@@ -54,17 +55,17 @@ export function createNet(rtdb, firebase, uid, on) {
       listen(ref('palms'), 'child_added', palm); listen(ref('palms'), 'child_changed', palm);
       for (const k of ['in', 'out']) listen(ref('tour/' + k), 'value', s => { tour[k] = s.val() || {}; });
     },
-    update(part) { if (!info) return; Object.assign(info, part); quiet(mine.roster.update(part)); if (part.m) { lastKey = ''; stream(); } },
-    // soon: don't wait for the next tenth of a second (you were just thrown)
-    sendPos(p, soon) {
-      if (!posOff) return; const n = Date.now(), wait = n - last; if (wait < (soon ? 30 : 95)) return;
-      const v = { m: info.m, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), r: +p.r.toFixed(2), a: p.a, hp: p.hp }, key = Object.values(v).join(); if (key === lastKey && wait < 3000) return;
+    update(part) { if (!info) return; Object.assign(info, part); quiet(mine.roster.update(part)); if (part.m || 'bm' in part) { lastKey = ''; stream(); } },
+    // soon: don't wait for the next tenth of a second (you were just thrown). p: null while only your bot is to be seen
+    sendPos(p, soon, bot) {
+      if (!posOff) return; const n = Date.now(), wait = n - last; if (wait < (soon ? 30 : 95)) return; const f = q => +q.toFixed(2);
+      const v = p ? { m: info.m, x: f(p.x), y: f(p.y), z: f(p.z), r: f(p.r), a: p.a, hp: p.hp } : { m: '-', x: 0, y: 0, z: 0, r: 0, a: 0, hp: 0 }; if (bot) Object.assign(v, { bm: bot.m, bx: f(bot.x), by: f(bot.y), bz: f(bot.z), br: f(bot.r), ba: bot.a, bh: bot.hp }); const key = Object.values(v).join(); if (key === lastKey && wait < 3000) return;
       last = n; lastKey = key; v.t = Math.round(now()); quiet(mine.pos.set(v));
     },
     hidePos() { lastKey = ''; quiet(mine.pos.remove()); },
     hit(to, h) { quiet(ref('hits/' + to).push({ ...h, from: uid, t: Math.round(now()) })); },
     ok(to) { quiet(ref('ok/' + to).push({ by: uid, t: Math.round(now()) })); },
-    fx(f) { if (!company()) return; const r = ref('fx').push(); quiet(r.set({ ...f, uid, m: info.m, t: Math.round(now()) })); setTimeout(() => quiet(r.remove()), 4000); },
+    fx(f, m = info.m) { if (!company()) return; const r = ref('fx').push(); quiet(r.set({ ...f, uid, m, t: Math.round(now()) })); setTimeout(() => quiet(r.remove()), 4000); },
     palm(i, golden) { quiet(ref('palms/' + i).set({ by: uid, t: Math.round(now()), golden: !!golden })); },
     tourIn(slot) { tin = slot || 0; if (slot) tout = 0; quiet(slot ? mine.in.set(slot) : mine.in.remove()); if (slot) quiet(mine.out.remove()); },
     tourOut(slot) { tout = slot || 0; quiet(slot ? mine.out.set(slot) : mine.out.remove()); },

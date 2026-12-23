@@ -3338,6 +3338,7 @@ const UPDATES = [
 const BATCHES = [
   { date: '2026-12-23', notes: [
     'Slapfall has the same chat as Overcontrol RNG now, with the General and Server tabs, /help and /clear. General says when a tournament starts, and Server shows who unlocked a glove.',
+    'Every glove in Slapfall is a hand on a stick now, and Twin has one in each hand.',
     'Overcontrol RNG: large numbers are short now, like 31.7m or 300k. Stats also shows the full number.',
     'Shift + ` opens the overlay in Slapfall and Overcontrol RNG too.',
     'Phones: the picture in Slapfall and Overcontrol RNG keeps its shape, is sharper and fills the whole screen.',

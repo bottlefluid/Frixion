@@ -12,7 +12,7 @@
 //   ability: { name, until, of, on } | null, hp, owner,
 //   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
 // While a menu is open it keeps the keyboard: Esc, Tab, and 1 to 8 for the other menus don't reach the game.
-import { GLOVES, GLOVE, KINDS, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, slapsPerHit, gloveIn } from './rules.js';
+import { GLOVES, GLOVE, KINDS, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, slapsPerHit, gloveIn } from './rules.js';
 import { createEmoteRing, RING_PLACES } from '../avatar/ring.js';
 
 const PICS = new URL('./pics/', import.meta.url).href;
@@ -274,13 +274,15 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
         ${buy.length ? `<h3>Buy with Orbs</h3><div class="sfu-chips">${buy.map(e => `<button type="button" class="sfu-chip is-buy" data-k="b-${esc(e.id)}" data-do="buyEmote" data-v="${esc(e.id)}" aria-label="${e.coming ? `${esc(e.name)} is on its way` : `Buy ${esc(e.name)} for ${num(e.price)} Orbs`}" ${e.coming ? 'disabled' : ''}>${emotePic(e)}<span>${esc(e.name)}</span><em>${e.coming ? 'On its way' : orbIc + num(e.price)}</em></button>`).join('')}</div>` : ''}</div></div>` };
     },
     owner() {
-      const p = V.who, here = (S.players || []).slice(0, 12), n = Math.floor(Number(V.amount) || 0);
+      const p = V.who, here = (S.players || []).slice(0, 12), n = Math.floor(Number(V.amount) || 0), bot = S.bot ? S.bot.glove : V.bot || 'default';
       return { body: `<form class="sfu-tools" data-form="find">${find('who', V.whoText || '', 'Username')}<button type="submit" class="sfu-btn"><span>${busy('find') ? 'Finding' : 'Find'}</span></button></form>
         ${here.length ? `<div class="sfu-here">${here.map(x => `<button type="button" data-do="who" data-v="${esc(x.uid)}" class="${p && p.name === x.uid ? 'is-on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
         ${p ? `<div class="sfu-person" data-k="p-${esc(p.name)}"><div class="sfu-personhead"><h3>${esc(p.name)}</h3>${label(slapIc, num(p.slaps), 'Slaps')}${label(shardIc, num(p.shards), 'Shards')}</div>
           <div class="sfu-ownslaps"><b>Slaps</b><input type="text" inputmode="numeric" data-in="amount" value="${esc(V.amount || '')}" placeholder="0" maxlength="16" aria-label="Slaps">${btn('Give', 'own', { v: 'giveSlaps', off: !n })}${btn('Remove', 'own', { v: 'removeSlaps', off: !n, cls: 'brick' })}${btn('Set', 'own', { v: 'setSlaps', off: !/^\d+$/.test(V.amount || ''), cls: 'plain' })}</div>
           <ul class="sfu-owngloves">${GLOVES.map(g => `<li>${pic(g.id)}<span>${esc(g.name)}</span>${g.cost || g.kind !== 'slaps' ? flip((p.gloves || []).includes(g.id), 'ownGlove', `${g.name} for ${p.name}`, g.id) : '<small>Always</small>'}</li>`).join('')}</ul>
-          <div class="sfu-reset"><b>Reset progress</b>${V.reset === undefined ? btn('Reset', 'askReset', { cls: 'brick' }) : `<label>Type ${esc(p.name)} to reset all of their progress.<input type="text" data-in="reset" value="${esc(V.reset)}" autocomplete="off" spellcheck="false" maxlength="40"></label>${btn('Cancel', 'noReset', { cls: 'plain' })}${btn('Reset', 'own', { v: 'reset', cls: 'brick', off: V.reset.trim().toLowerCase() !== p.name.toLowerCase() })}`}</div></div>` : ''}` };
+          <div class="sfu-reset"><b>Reset progress</b>${V.reset === undefined ? btn('Reset', 'askReset', { cls: 'brick' }) : `<label>Type ${esc(p.name)} to reset all of their progress.<input type="text" data-in="reset" value="${esc(V.reset)}" autocomplete="off" spellcheck="false" maxlength="40"></label>${btn('Cancel', 'noReset', { cls: 'plain' })}${btn('Reset', 'own', { v: 'reset', cls: 'brick', off: V.reset.trim().toLowerCase() !== p.name.toLowerCase() })}`}</div></div>` : ''}
+        ${act.owner && act.owner.bot ? `<div class="sfu-bot" data-k="bot"><div class="sfu-bothead"><div><h3>Bot</h3><p>Attacks whoever is closest to it.</p></div>${S.bot ? btn('Remove', 'botOff', { cls: 'brick', name: 'Remove the bot' }) : btn(busy('bot') ? 'Summoning' : 'Summon', 'botOn', { name: 'Summon the bot' })}</div>
+          <div class="sfu-chips" role="radiogroup" aria-label="The bot's glove">${GLOVES.map(g => `<button type="button" role="radio" class="sfu-chip ${g.id === bot ? 'is-on' : ''}" data-k="bot-${g.id}" data-do="botGlove" data-v="${g.id}" aria-checked="${g.id === bot}">${pic(g.id)}<span>${esc(g.name)}</span></button>`).join('')}</div></div>` : ''}` };
     },
   };
   const retry = (go, text) => `<div class="sfu-none">${esc(text)}${btn('Try Again', go, { cls: 'plain small' })}</div>`;
@@ -357,6 +359,8 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     buyEmote(v) { run('emote', () => act.buyEmote(v), async ok => { if (!ok) return; const e = V.emotes.all.find(x => x.id === v); if (ok === 'coming') { if (e) e.coming = true; sound('buy'); return; } if (e) e.owned = true; sound('buy'); if (V.emotes.ring.length < RING_PLACES) saveRing([...V.emotes.ring, v]); }); },
     graphics(v) { setting('graphics', v); }, set(v) { setting(v, !({ shake: true, names: true, shiftLock: true, ...S.settings })[v]); },
     who(v) { lookUp(v); }, own(v) { const n = Math.floor(Number(V.amount) || 0); own(v, v === 'reset' ? undefined : n, () => { V.amount = ''; V.reset = undefined; }); }, ownGlove(v) { own((V.who.gloves || []).includes(v) ? 'takeGlove' : 'giveGlove', v); }, askReset() { V.reset = ''; draw(); }, noReset() { V.reset = undefined; draw(); },
+    botGlove(v) { if (!S.bot) { V.bot = v; sound('click'); draw(); } else if (v !== S.bot.glove) run('bot', () => act.owner.bot(v), () => sound('equip')); }, botOff() { V.bot = S.bot.glove; run('bot', () => act.owner.bot(null)); },
+    botOn() { run('bot', () => act.owner.bot(V.bot || 'default'), () => { if (S.bot && S.bot.area === S.area) close(); else if (S.bot) say(`The bot is in the ${AREAS[S.bot.area]}.`, 'good'); }); },   // (you see it come)
   };
   function corner(on) { const d = q('.sfu-drop'); if (d.hidden === !on) return; d.hidden = !on; q('.sfu-menubtn').setAttribute('aria-expanded', String(on)); sound('click'); }
   function open(name) {

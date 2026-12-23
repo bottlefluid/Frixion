@@ -34,6 +34,13 @@ export function createWorld(scene, { quality, still, gloveModel }) {
     const o = t ? { x, z, hx: b.w / 2, hz: b.d / 2, ry: t, y0: y, y1: y + b.h } : { min: new THREE.Vector3(x - b.w / 2, y, z - b.d / 2), max: new THREE.Vector3(x + b.w / 2, y + b.h, z + b.d / 2) };
     if (b.cam === false) o.cam = false; return w.kit.solids.add(o);
   }
+  function shift(w, t) {   // v.d: how far each one went
+    for (const v of w.movers) {
+      const q = v.m.at(t), d = v.d; d.x = q.x - v.at.x; d.y = q.y - v.at.y; d.z = q.z - v.at.z; v.at.x = q.x; v.at.y = q.y; v.at.z = q.z;
+      if (v.box && !w.fresh && !d.x && !d.y && !d.z) continue;
+      v.box = put(w, v.box, q.x, q.y - v.m.h, q.z, v.m, q.ry); for (const e of v.rim) e.box = put(w, e.box, q.x + e.r.x, q.y + (e.r.y || 0), q.z + e.r.z, e.r);
+    }
+  }
   const W = {
     get id() { return now && now.id; }, get place() { return now && now.place; }, get walk() { return now && now.walk; }, get movers() { return now ? now.movers : []; },
     has: id => done.has(id), get: id => done.get(id) || null,
@@ -41,17 +48,13 @@ export function createWorld(scene, { quality, still, gloveModel }) {
     use(id) { if (now) now.root.visible = false; now = done.get(id); now.root.visible = true; now.fresh = true; return now; },
     // Everything that moves goes to where it is at t. on: the one you stand on, and pos goes along with it.
     tick(t, on, pos) {
-      if (!now) return;
-      for (const v of now.movers) {
-        const q = v.m.at(t), d = v.d; d.x = q.x - v.at.x; d.y = q.y - v.at.y; d.z = q.z - v.at.z; v.at.x = q.x; v.at.y = q.y; v.at.z = q.z;
-        if (v.box && !now.fresh && !d.x && !d.y && !d.z) continue;
-        v.box = put(now, v.box, q.x, q.y - v.m.h, q.z, v.m, q.ry); for (const e of v.rim) e.box = put(now, e.box, q.x + e.r.x, q.y + (e.r.y || 0), q.z + e.r.z, e.r);
-        if (v === on && !now.fresh && Math.hypot(d.x, d.y, d.z) < 4) { pos.x += d.x; pos.y += d.y; pos.z += d.z; }
-      }
+      if (!now) return; shift(now, t);
+      if (on && !now.fresh && now.movers.includes(on)) { const d = on.d; if (Math.hypot(d.x, d.y, d.z) < 4) { pos.x += d.x; pos.y += d.y; pos.z += d.z; } }
       now.fresh = false;
     },
+    tickAt(id, t) { const w = done.get(id); if (w && w !== now) shift(w, t); },   // (the same in a place you aren't in)
     // the mover under someone's feet, or null
-    under(p) { if (now) for (const v of now.movers) if (Math.abs(p.y - v.at.y) < 0.2 && Math.abs(p.x - v.at.x) < v.m.w / 2 + 0.7 && Math.abs(p.z - v.at.z) < v.m.d / 2 + 0.7) return v; return null; },
+    under(p, w = now) { if (w) for (const v of w.movers) if (Math.abs(p.y - v.at.y) < 0.2 && Math.abs(p.x - v.at.x) < v.m.w / 2 + 0.7 && Math.abs(p.z - v.at.z) < v.m.d / 2 + 0.7) return v; return null; },
     // still over the mover you jumped from: you go along with it in the air too
     above: (v, p) => p.y > v.at.y - 0.2 && Math.abs(p.x - v.at.x) < v.m.w / 2 + 0.7 && Math.abs(p.z - v.at.z) < v.m.d / 2 + 0.7,
     // Others are shown a moment late, but what they stand on isn't: how far it went since.

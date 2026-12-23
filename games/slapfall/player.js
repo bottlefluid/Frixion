@@ -21,7 +21,7 @@ function createTag() {
     const key = `${name}|${slaps}|${hp}`; if (key === was) return; was = key;
     g.clearRect(0, 0, 512, 176); g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = '#1D2740';
     const text = (s, y, size, color) => { do { g.font = `800 ${size}px "Trebuchet MS", "Segoe UI", system-ui, sans-serif`; size -= 2; } while (g.measureText(s).width > 480 && size > 16); g.lineWidth = size * 0.24; g.strokeText(s, 256, y); g.fillStyle = color; g.fillText(s, 256, y); };
-    text(name, 62, 52, '#F3EAD7'); text(slaps === 1 ? '1 Slap' : `${Number(slaps || 0).toLocaleString('en-US')} Slaps`, 112, 38, '#F2BC49');
+    text(name, slaps === null ? 112 : 62, 52, '#F3EAD7'); if (slaps !== null) text(slaps === 1 ? '1 Slap' : `${Number(slaps || 0).toLocaleString('en-US')} Slaps`, 112, 38, '#F2BC49');
     if (hp < HP) { g.fillStyle = '#1D2740'; g.beginPath(); g.roundRect(116, 130, 280, 28, 8); g.fill(); if (hp > 0) { g.fillStyle = '#C8452F'; g.beginPath(); g.roundRect(121, 135, 270 * hp / HP, 18, 5); g.fill(); } }
     map.needsUpdate = true;
   };
