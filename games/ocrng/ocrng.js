@@ -109,6 +109,7 @@ export function close() {
   if (g.music) g.music.dispose();
   clearInterval(g.slowTimer);
   cancelAnimationFrame(g.raf);
+  if (g.sizes) g.sizes.disconnect();
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
   if (document.pointerLockElement) document.exitPointerLock();
   if (document.fullscreenElement && g.wentFullscreen) document.exitFullscreen().catch(() => {});
@@ -232,10 +233,18 @@ function setLoading(text, p) {
 
 // ---------------- renderer, scene, camera ----------------
 // (uiZoom: a bigger UI (ui-scale.js) makes the canvas smaller in page pixels, so the 3D keeps its real pixels)
-const maxRatio = quality => { const z = window.uiZoom || 1; return Math.min(window.devicePixelRatio || 1, (quality === 'high' ? 2 : quality === 'medium' ? 1.5 : 1) * z); };
+// How big the picture is shown, in page pixels: the page says it, not the window. A phone that is being turned still gives
+// the old width of its window for a moment and says nothing when it changes, and then everything was twice as wide.
+const shownAs = () => { const r = G.root; return r.clientWidth && r.clientHeight ? [r.clientWidth, r.clientHeight] : [window.innerWidth, window.innerHeight]; };
+// How many real pixels one page pixel gets at most: [this many; on a phone as many as make this many in all]. (A phone's
+// screen is small and has three real ones for each.)
+const SHARP = { low: [1, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] };
+const onPhone = () => Math.min(...shownAs()) < 600;
+const maxRatio = quality => { const [each, all] = SHARP[quality] || SHARP.medium, [w, h] = shownAs(); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
+const isTouch = () => API().isMobile() || (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
 function setupRenderer(quality) {
   const canvas = $q('.oc-canvas');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low' || isTouch(), powerPreference: 'high-performance' });
   renderer.setPixelRatio(maxRatio(quality));
   renderer.shadowMap.enabled = quality !== 'low';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -245,17 +254,20 @@ function setupRenderer(quality) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1200);
   G.renderer = renderer; G.scene = scene; G.camera = camera;
-  const fit = () => { const w = window.innerWidth, h = window.innerHeight; if (G.uiZoom !== window.uiZoom) { G.uiZoom = window.uiZoom; renderer.setPixelRatio(maxRatio(quality)); } renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); checkOrientation(); };
+  const fit = G.fit = () => {
+    const [w, h] = shownAs(); if (w === G.w && h === G.h && G.uiZoom === window.uiZoom) return false; const most = maxRatio(quality), pr = renderer.getPixelRatio(); G.w = w; G.h = h;
+    renderer.setPixelRatio(G.uiZoom !== window.uiZoom || pr >= G.sharp - 0.01 ? most : Math.min(pr, most)); G.sharp = most; G.uiZoom = window.uiZoom;   // (one that was lowered for a slow computer stays low)
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); checkOrientation(); return true;
+  };
   fit(); on(window, 'resize', fit);
+  G.sizes = new ResizeObserver(() => { if (G && G.renderer === renderer && fit() && G.playing) renderer.render(scene, camera); }); G.sizes.observe(G.root);   // (drawn at once: a canvas with a new size is empty)
   on(window, 'pagehide', () => { try { saveNow(); } catch (e) {} });   // (closing the tab never called close())
   if (screen.orientation) on(screen.orientation, 'change', fit);
 }
 // Phones play sideways. In portrait the game waits behind a "turn your phone" screen.
 function checkOrientation() {
   if (!G) return;
-  const touch = API().isMobile() || (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
-  const portrait = window.innerHeight > window.innerWidth;
-  G.portraitBlock = touch && portrait;
+  G.portraitBlock = isTouch() && G.h > G.w;
   $q('.oc-rotate').classList.toggle('hidden', !G.portraitBlock);
 }
 
@@ -587,7 +599,7 @@ function setShiftLock(onOff) {
 function mouseTick(dt, n) {
   if (!wantsMouse() || document.pointerLockElement === $q('.oc-canvas')) return;
   if (n > (G.lockTry || 0) && document.hasFocus()) { G.lockTry = n + 1200; grabMouse(); }
-  if (G.shiftLock && G.mouse) { const w = window.innerWidth, side = G.mouse.x <= 3 ? 1 : G.mouse.x >= w - 4 ? -1 : 0; G.cam.yaw += side * dt * 2.8; }
+  if (G.shiftLock && G.mouse) { const w = G.w, side = G.mouse.x <= 3 ? 1 : G.mouse.x >= w - 4 ? -1 : 0; G.cam.yaw += side * dt * 2.8; }
 }
 
 // ---------------- title screen and joining ----------------
@@ -761,16 +773,17 @@ function adaptResolution(raw) {
   if (a.t < 2) return;
   const fps = a.n / a.t, r = G.renderer, pr = r.getPixelRatio(), n = now();
   a.t = 0; a.n = 0;
-  const max = maxRatio(G.quality), z = window.uiZoom || 1, low = 0.75 * z;
-  const set = v => { r.setPixelRatio(v); r.setSize(window.innerWidth, window.innerHeight, false); };
+  const max = maxRatio(G.quality), z = window.uiZoom || 1, low = onPhone() ? Math.min(1.25, max * 0.6) : 0.75 * z;
+  const set = v => { r.setPixelRatio(v); r.setSize(G.w, G.h, false); };
   if (a.tried) { if (fps < a.tried.fps * 1.12) { a.stuck = true; set(a.tried.pr); } a.tried = null; return; }
-  if (fps < 40 && !a.stuck && pr > low) { if (++a.low >= 2) { a.low = 0; a.tried = { fps, pr }; a.hold = n + 20000; set(Math.max(low, pr - 0.2 * z)); } return; }
+  if (fps < 40 && !a.stuck && pr > low) { if (++a.low >= 2) { a.low = 0; a.tried = { fps, pr }; a.hold = n + 20000; set(Math.max(low, pr * 0.82)); } return; }
   a.low = 0;
-  if (fps > 57 && pr < max && n > a.hold) set(Math.min(max, pr + 0.1 * z));
+  if (fps > 57 && pr < max && n > a.hold) set(Math.min(max, pr * 1.1));
 }
 // Once a second: music, play time, the player list, the new day.
 function slowTick() {
   if (!G || !G.playing) return;
+  G.fit();
   G.save.stats.playSecs++;
   checkDay();
   pickMusic();
@@ -1052,7 +1065,7 @@ function showBubble(uid, text) {
 }
 function updateBubbles() {
   if (!G.bubbles.size) return;
-  const v = new THREE.Vector3(), w = window.innerWidth, h = window.innerHeight, n = now();
+  const v = new THREE.Vector3(), w = G.w, h = G.h, n = now();
   for (const [uid, b] of G.bubbles) {
     if (b.until < n) { b.el.remove(); G.bubbles.delete(uid); continue; }
     const av = (uid === G.me.uid ? G.player : G.others.get(uid) || {}).avatar;

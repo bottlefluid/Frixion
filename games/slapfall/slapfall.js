@@ -77,7 +77,7 @@ export async function open() {
 export function close() {
   const g = G; if (!g || g.closed) return;
   if (g.save) { const slot = g.tour ? g.tour.on && !g.tour.over && g.tour.slot : g.joined; if (slot) send('tour', { out: slot, up: standing(slot) }).catch(() => {}); sync(true); }
-  g.closed = true; cancelAnimationFrame(g.raf); clearInterval(g.slow);
+  g.closed = true; cancelAnimationFrame(g.raf); clearInterval(g.slow); if (g.sizes) g.sizes.disconnect();
   if (g.net) g.net.leave(!!g.taken); if (g.playing && API().playing) API().playing('', !!g.taken);   // (taken: another window of yours goes on playing)
   for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
@@ -136,17 +136,26 @@ function loading(k) {
 
 // ---------------- drawing ----------------
 // (uiZoom: a bigger UI (ui-scale.js) makes the canvas smaller in page pixels, so the 3D keeps its real pixels)
-const maxRatio = () => { const q = G.settings.graphics; return Math.min(window.devicePixelRatio || 1, (q === 'high' ? 2 : q === 'medium' ? 1.5 : 1.25) * (window.uiZoom || 1)); };
+// How big the picture is shown, in page pixels: the page says it, not the window. A phone that is being turned still gives
+// the old width of its window for a moment and says nothing when it changes, and then everything was twice as wide.
+const shownAs = () => { const r = G.root; return r.clientWidth && r.clientHeight ? [r.clientWidth, r.clientHeight] : [window.innerWidth, window.innerHeight]; };
+// How many real pixels one page pixel gets at most: [this many; on a phone as many as make this many in all]. (A phone's
+// screen is small and has three real ones for each.)
+const SHARP = { low: [1.25, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] };
+const onPhone = () => Math.min(...shownAs()) < 600;
+const maxRatio = () => { const [each, all] = SHARP[G.settings.graphics] || SHARP.medium, [w, h] = shownAs(); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
 function renderer() {
   const q = G.settings.graphics, gl = G.gl = new THREE.WebGLRenderer({ canvas: $q('.sf-canvas'), antialias: q !== 'low' || isTouch(), powerPreference: 'high-performance' });
   gl.setPixelRatio(maxRatio()); gl.shadowMap.enabled = q !== 'low'; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05;
   G.scene = new THREE.Scene(); G.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2400);
-  const fit = () => {
-    const w = window.innerWidth, h = window.innerHeight; if (G.zoomed !== window.uiZoom) { G.zoomed = window.uiZoom; gl.setPixelRatio(maxRatio()); }
+  G.fit = () => {
+    const [w, h] = shownAs(); if (w === G.w && h === G.h && G.zoomed === window.uiZoom) return false; const most = maxRatio(), pr = gl.getPixelRatio(); G.w = w; G.h = h;
+    gl.setPixelRatio(G.zoomed !== window.uiZoom || pr >= G.sharp - 0.01 ? most : Math.min(pr, most)); G.sharp = most; G.zoomed = window.uiZoom;   // (one that was lowered for a slow computer stays low)
     gl.setSize(w, h, false); G.camera.aspect = w / h; G.camera.updateProjectionMatrix();
-    G.sideways = isTouch() && h > w; $q('.sf-turn').classList.toggle('hidden', !G.sideways);   // (phones play sideways)
+    G.sideways = isTouch() && h > w; $q('.sf-turn').classList.toggle('hidden', !G.sideways); return true;   // (phones play sideways)
   };
-  fit(); on(window, 'resize', fit); if (screen.orientation) on(screen.orientation, 'change', fit);
+  G.fit(); on(window, 'resize', G.fit); if (screen.orientation) on(screen.orientation, 'change', G.fit);
+  G.sizes = new ResizeObserver(() => { if (G && G.gl === gl && G.fit() && G.playing) gl.render(G.scene, G.camera); }); G.sizes.observe(G.root);   // (drawn at once: a canvas with a new size is empty)
   on($q('.sf-turn'), 'click', e => { if (e.target.closest('.sf-out')) close(); else { G.asked1 = false; full(); } });   // (a tap turns the screen, where the browser can)
   on(window, 'pagehide', () => { sync(true); });
 }
@@ -154,29 +163,29 @@ const isTouch = () => API().isMobile() || (matchMedia('(pointer: coarse)').match
 // A slow computer draws fewer pixels until the game runs smoothly. It gets them back when there is room, but a number
 // that was too slow is only tried again after two minutes, then after four, eight and so on. If fewer pixels don't help,
 // something else is slow or the screen is just capped (a 30 Hz phone), so they come back and it rests a while.
-// A big screen may go down to 0.6 of its size, a smaller one to 0.75.
+// A big screen may go down to 0.6 of its size, a smaller one to 0.75, a phone to 0.6 of what it had.
 function adapt(raw) {
   const g = G, a = g.adapt || (g.adapt = { t: 0, n: 0, low: 0, tried: null, from: 0, rose: false, hold: 0, top: Infinity, again: 0, wait: 120000, rest: 0, calm: 15000, area: '' });
   if (!g.playing || !g.built || g.going || document.hidden || a.area !== g.area) { a.area = g.area; a.t = a.n = a.low = a.from = 0; a.tried = null; return; }
   if (raw > 0.5) return; a.t += raw; a.n++; if (a.t < 2) return;
-  const fps = a.n / a.t, pr = g.gl.getPixelRatio(), n = now(), z = window.uiZoom || 1, least = (window.innerWidth * window.innerHeight * z * z > 2.5e6 ? 0.6 : 0.75) * z, most = maxRatio(), was = a.tried, from = a.from, set = v => { g.gl.setPixelRatio(v); g.gl.setSize(window.innerWidth, window.innerHeight, false); }, later = () => { a.again = n + a.wait; if (a.rose) { a.rose = false; a.wait = Math.min(900000, a.wait * 2); } };   // (longer each time it went up for nothing)
+  const fps = a.n / a.t, pr = g.gl.getPixelRatio(), n = now(), z = window.uiZoom || 1, least = onPhone() ? Math.min(1.25, maxRatio() * 0.6) : (g.w * g.h * z * z > 2.5e6 ? 0.6 : 0.75) * z, most = maxRatio(), was = a.tried, from = a.from, set = v => { g.gl.setPixelRatio(v); g.gl.setSize(g.w, g.h, false); }, later = () => { a.again = n + a.wait; if (a.rose) { a.rose = false; a.wait = Math.min(900000, a.wait * 2); } };   // (longer each time it went up for nothing)
   a.t = a.n = a.from = 0; a.tried = null;
   if (was) { if (fps < was.fps * 1.1) { a.rest = n + a.calm; a.calm = Math.min(900000, a.calm * 2); set(was.pr); } else { a.top = was.pr; later(); a.hold = n + 10000; } return; }
   if (from && fps < 55) { a.top = pr; later(); set(from); return; }
-  if (fps < 48) { if (pr > least + 0.01 && n > a.rest && ++a.low >= 2) { a.low = 0; a.tried = { fps, pr }; set(Math.max(least, pr - 0.2 * z)); } return; }
-  a.low = 0; const up = Math.min(most, pr + 0.1 * z); if (fps > 57 && up > pr + 0.01 && n > a.hold && (up < a.top - 0.01 || n > a.again)) { a.from = pr; a.rose = true; set(up); }
+  if (fps < 48) { if (pr > least + 0.01 && n > a.rest && ++a.low >= 2) { a.low = 0; a.tried = { fps, pr }; set(Math.max(least, pr * 0.82)); } return; }
+  a.low = 0; const up = Math.min(most, pr * 1.1); if (fps > 57 && up > pr + 0.01 && n > a.hold && (up < a.top - 0.01 || n > a.again)) { a.from = pr; a.rose = true; set(up); }
 }
 // Graphics was changed: everything is built again at the new level, where you are (after a trip or a tournament).
 async function rebuild() {
   const g = G, id = g.area; if (g.redo = !!(g.going || g.tour)) return; const trip = ++g.trip; g.going = true; g.veil.to = 1; await sleep(220); if (G !== g) return; if (g.trip !== trip || g.tour) { g.redo = true; return; }
   const q = g.settings.graphics; for (const o of g.others.values()) stopTrail(o); stopTrail(g);
-  g.world.dispose(); g.sky.dispose(); g.fx.dispose(); g.gl.shadowMap.enabled = q !== 'low'; g.gl.setPixelRatio(maxRatio()); g.adapt = null;
+  g.world.dispose(); g.sky.dispose(); g.fx.dispose(); g.gl.shadowMap.enabled = q !== 'low'; g.gl.setPixelRatio(g.sharp = maxRatio()); g.adapt = null;
   g.sky = createSky(g.scene, { quality: q, still: g.still }); g.fx = createFx(g.scene, { still: g.still, quality: q }); g.world = createWorld(g.scene, { quality: q, still: g.still, gloveModel });
   $q('.sf-veil span').classList.remove('hidden');
   try { await g.world.load(id); } catch (e) { if (G === g) { console.error(e); API().toast('Slapfall could not load. Try again in a moment.', 'error'); close(); } return; }
   if (G !== g) return; if (g.trip !== trip) { fill(g); return; }   // (a tournament took you along)
   g.going = false; g.world.use(id); wire(id); g.run.enter(g.world); g.sky.use(g.world.place.sky, true);
-  g.gl.setSize(window.innerWidth, window.innerHeight, false); await frames(3); if (G !== g) return; if (g.trip === trip) { $q('.sf-veil span').classList.add('hidden'); g.veil.to = 0; }
+  g.gl.setSize(g.w, g.h, false); await frames(3); if (G !== g) return; if (g.trip === trip) { $q('.sf-veil span').classList.add('hidden'); g.veil.to = 0; }
   if (g.redo && !g.going && !g.tour) { rebuild(); return; }   // (changed again in the meantime)
   fill(g);
 }
@@ -536,7 +545,7 @@ function setLock(v) { const g = G; g.lock = v; g.lockFree = false; $q('.sf-lock'
 function mouseTick(dt) {   // (where the mouse can't be held at all, the camera turns while it's against the side of the screen)
   const g = G, n = now(); if (!wants() || document.pointerLockElement === $q('.sf-canvas')) return;
   if (n > (g.lockTry || 0) && document.hasFocus()) { g.lockTry = n + 1200; grab(); }
-  if (g.lock && g.mouse) g.cam.yaw += (g.mouse.x <= 3 ? 1 : g.mouse.x >= window.innerWidth - 4 ? -1 : 0) * dt * 2.8;
+  if (g.lock && g.mouse) g.cam.yaw += (g.mouse.x <= 3 ? 1 : g.mouse.x >= g.w - 4 ? -1 : 0) * dt * 2.8;
 }
 
 // ---------------- the camera ----------------
@@ -708,7 +717,7 @@ function bubbles() {
   const g = G; for (const [uid, b] of g.bubbles) {
     if (b.until < now()) { b.el.remove(); g.bubbles.delete(uid); continue; } const o = uid === g.me.uid ? g : g.others.get(uid), r = o && o.p.root; if (!r || !r.visible) { b.el.style.display = 'none'; continue; }
     W.copy(r.position); W.y += (o === g ? 5.8 : o.p.tag.position.y + o.p.tag.scale.y + 0.1); const d = W.distanceTo(g.camera.position); W.project(g.camera); if (W.z > 1 || d > 90) { b.el.style.display = 'none'; continue; }
-    b.el.style.display = ''; b.el.style.transform = `translate(${((W.x * 0.5 + 0.5) * window.innerWidth).toFixed(1)}px, ${((-W.y * 0.5 + 0.5) * window.innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
+    b.el.style.display = ''; b.el.style.transform = `translate(${((W.x * 0.5 + 0.5) * g.w).toFixed(1)}px, ${((-W.y * 0.5 + 0.5) * g.h).toFixed(1)}px) translate(-50%, -100%)`;
   }
 }
 function chatCommand(cmd, args) {
@@ -754,7 +763,7 @@ function show(soon) {
 function slow() {
   const g = G; if (!g || !g.playing) return; const n = now(), T = g.tour; g.beat = (g.beat || 0) + 1;
   if (T && T.on && !T.over) { T.away = document.hidden || g.sideways ? T.away || n : 0; if (T.away && n - T.away > 5000) { out(); g.ui.say('You were away, so you are out of the tournament.'); } }
-  tourTick(); if (!g.world.place) return; palmTick(); show();
+  g.fit(); tourTick(); if (!g.world.place) return; palmTick(); show();
   if (g.outUntil && n > g.outUntil) { g.outUntil = 0; g.p.hand.lit(true); g.net.update({ out: null }); }
   if (g.beat % 4) return;
   for (const o of g.others.values()) { dressOther(o); if (o.data.glove === 'overkill') o.p.hand.lit(!(o.data.out > now())); } dressMe();
