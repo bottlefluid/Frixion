@@ -1,6 +1,8 @@
 // Overcontrol RNG: the blocky players, the title over their heads, and every aura's effects.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { auraKey, tierIndex } from './data.js';
+import { createF6 } from '../avatar/f6.js';
+export { shirtColorFor } from '../avatar/items.js';
 
 // ---------------- textures drawn once on canvases ----------------
 const texCache = {};
@@ -59,15 +61,6 @@ const wingTex = () => canvasTex('wing', 128, 256, (g) => {
     g.restore();
   }
 });
-const faceTex = (skin) => canvasTex('face' + skin, 64, 64, (g, w) => {
-  g.fillStyle = skin; g.fillRect(0, 0, w, w);
-  g.fillStyle = '#111';
-  g.beginPath(); g.ellipse(22, 26, 3.5, 6, 0, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(42, 26, 3.5, 6, 0, 0, Math.PI * 2); g.fill();
-  g.lineWidth = 3.5; g.strokeStyle = '#111'; g.lineCap = 'round';
-  g.beginPath(); g.arc(32, 36, 12, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
-});
-
 // ---------------- the name over your head: your aura's title, then your name ----------------
 export function titleStyle(g, aura, x, y, w) {
   const t = aura.title || {};
@@ -127,87 +120,46 @@ export function makeNameTag(name, key) {
   return sprite;
 }
 
-// ---------------- the player model: Roblox-style blocks, 5 studs tall ----------------
-const SKIN = '#f5cd30';
-const boxMat = color => new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0.05 });
-export function shirtColorFor(name) {
-  let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return new THREE.Color().setHSL((h % 360) / 360, 0.55, 0.5).getStyle();
-}
-export function buildAvatar(name, shirt) {
-  const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
-  const mk = (w, h, d, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.castShadow = true; m.receiveShadow = true; return m; };
-  const skin = boxMat(SKIN), shirtM = boxMat(shirt), pants = boxMat('#2b3a67');
-  const torso = mk(2, 2, 1, shirtM); torso.position.y = 3; body.add(torso);
-  const limb = (x, y, mat) => { const pivot = new THREE.Group(); pivot.position.set(x, y, 0); const m = mk(1, 2, 1, mat); m.position.y = -1; pivot.add(m); body.add(pivot); return pivot; };
-  const legL = limb(-0.5, 2, pants), legR = limb(0.5, 2, pants), armL = limb(-1.5, 4, skin), armR = limb(1.5, 4, skin);
-  const headMats = [skin, skin, skin, skin, new THREE.MeshStandardMaterial({ map: faceTex(SKIN), roughness: 0.7 }), skin];
-  const head = mk(1.25, 1.25, 1.25, headMats); head.position.y = 4.65; body.add(head);
-  const tag = makeNameTag(name, 'common'); tag.position.y = 7.1; root.add(tag);
+// ---------------- the player: Frixion's F6 body (games/avatar/f6.js) with a name over it and room for an aura ----------------
+// look, items: what they wear (from the Customize page). Without one it's the standard body in that shirt color.
+export function buildAvatar(name, shirt, look = null, items = null) {
+  const root = new THREE.Group(), f6 = createF6({ look, items, shirt, name }), { body, head, joints: J } = f6; root.add(body);
+  const tag = makeNameTag(name, 'common'); root.add(tag);
   const fxHolder = new THREE.Group(); root.add(fxHolder);
-  let walk = 0, clock = 0, flat = 0;
+  let tagY = 7.1, clock = 0, spread = 1;
+  const fit = () => { tagY = Math.max(7.1, f6.top() + 1.8); tag.position.y = tagY; };   // (over a tall hat too)
+  fit(); f6.loaded = fit;
+  const FLOAT = { head: [0, 0, 0], armR: [0, 0, -1.45], armL: [0, 0, 1.45], legR: [0.12, 0, 0], legL: [0.12, 0, 0] }, to = (r, [x, y, z]) => r.set(r.x + (x - r.x) * spread, r.y + (y - r.y) * spread, r.z + (z - r.z) * spread);
   return {
-    root, body, tag, fxHolder, head, rightArm: armL, leftArm: armR,
-    // emote: 'dance' or 'wave' (from the chat's /e commands), shown while standing still
-    // pose 'float': 『EQUINOX』 lifts you off the ground, arms spread out. 'swim' and 'climb' are what they say.
+    root, body, tag, fxHolder, head, f6, rightArm: J.armR, leftArm: J.armL,
+    wear(l, list) { f6.setLook(l, list); fit(); },
+    // emote: 'dance', 'wave' or an emote item's id, shown while standing still
+    // pose 'float': 『EQUINOX』 lifts you off the ground, arms spread out. 'swim' and 'climb' are what they say, and 'still'
+    // is for flying with the elytra: straight, whatever animations someone wears.
     animate(dt, speed, airborne, emote, pose, act) {
       this.base(dt, speed, airborne, emote, pose);
-      armL.rotation.y = 0; armR.rotation.y = 0;
       if (!act) return;
-      // facing +z, the character's right arm is the one at -x (armL here) and its left the one at +x (armR)
-      const R = armL, Lf = armR, k = act.k || 0;
-      if (act.kind === 'swing' || act.kind === 'axe') { const e2 = k < 0.38 ? k / 0.38 : 1; R.rotation.x = -2.5 + e2 * 2.8; R.rotation.z = 0.25; body.rotation.y = (Math.min(1, k) - 0.5) * (act.kind === 'axe' ? 0.7 : 0.45); }
-      else if (act.kind === 'eat') { R.rotation.x = -1.75 + Math.sin(clock * 22) * 0.1; R.rotation.z = 0.5; head.rotation.x = 0.12 + Math.sin(clock * 22) * 0.06; }
-      else if (act.kind === 'raise') { R.rotation.x = -2.95; Lf.rotation.x = -0.6; }
-      else if (act.kind === 'lunge') { R.rotation.x = -1.55; body.rotation.x = 0.28; legR.rotation.x = -0.8; legL.rotation.x = 0.6; }
-      else if (act.kind === 'throw') { R.rotation.x = -2.6 + Math.min(1, k * 2.4) * 2.8; }
-      if (act.block) { Lf.rotation.x = -1.35; Lf.rotation.z = -0.5; }
+      const r = J.armR, l = J.armL, k = act.k || 0;
+      // (an arm that does something is straight first: a worn animation may hold it out to a side)
+      if (pose !== 'float') { if (act.kind) r.rotation.set(0, 0, 0); if (act.block || act.kind === 'raise') l.rotation.set(0, 0, 0); }
+      if (act.kind === 'swing' || act.kind === 'axe') { const e2 = k < 0.38 ? k / 0.38 : 1; r.rotation.x = -2.5 + e2 * 2.8; r.rotation.z = 0.25; body.rotation.y = (Math.min(1, k) - 0.5) * (act.kind === 'axe' ? 0.7 : 0.45); }
+      else if (act.kind === 'eat') { r.rotation.x = -1.75 + Math.sin(clock * 22) * 0.1; r.rotation.z = 0.5; head.rotation.x = 0.12 + Math.sin(clock * 22) * 0.06; }
+      else if (act.kind === 'raise') { r.rotation.x = -2.95; l.rotation.x = -0.6; }
+      else if (act.kind === 'lunge') { r.rotation.x = -1.55; body.rotation.x = 0.28; J.legL.rotation.set(-0.8, 0, 0); J.legR.rotation.set(0.6, 0, 0); }
+      else if (act.kind === 'throw') { r.rotation.x = -2.6 + Math.min(1, k * 2.4) * 2.8; }
+      if (act.block) { l.rotation.x = -1.35; l.rotation.z = -0.5; }
     },
     base(dt, speed, airborne, emote, pose) {
-      head.rotation.x = 0;
-      walk += dt * Math.min(speed, 30) * 0.5; clock += dt;
-      armL.rotation.z = 0; armR.rotation.z = 0; body.rotation.y = 0; body.position.y = 0; body.position.z = 0; body.rotation.x = 0; fxHolder.position.y = 0; tag.position.y = 7.1;
-      // swimming: flat in the water and stroke after stroke while you move, upright and treading water when you don't
-      flat += ((pose === 'swim' ? Math.min(1, speed / 9) : 0) - flat) * Math.min(1, dt * 7);
-      if (pose === 'swim') {
-        const p = flat * 1.22, c = 2.6, tread = 1 - flat, w = clock * 5.2, q = clock * 2.1;
-        body.rotation.x = p; body.position.set(0, c - c * Math.cos(p) + flat * 0.75, -c * Math.sin(p)); body.rotation.y = Math.sin(w) * 0.16 * flat;
-        head.rotation.x = -p * 0.72;
-        armL.rotation.x = -(w % 6.283) * flat - (0.7 + Math.sin(q) * 0.35) * tread; armR.rotation.x = -((w + 3.1416) % 6.283) * flat - (0.7 - Math.sin(q) * 0.35) * tread;
-        armL.rotation.z = -0.12 * flat - (0.75 + Math.sin(q) * 0.2) * tread; armR.rotation.z = 0.12 * flat + (0.75 + Math.sin(q) * 0.2) * tread;
-        legL.rotation.x = Math.sin(clock * 11) * 0.38 * flat + Math.sin(q * 1.6) * 0.4 * tread; legR.rotation.x = -legL.rotation.x;
-        return;
-      }
-      if (pose === 'climb') {
-        const b = Math.sin(clock * 11);
-        armL.rotation.x = -2.55 + b * 0.5; armR.rotation.x = -2.55 - b * 0.5; legL.rotation.x = -0.35 - b * 0.55; legR.rotation.x = -0.35 + b * 0.55;
-        return;
-      }
-      if (pose === 'float') {
-        const lift = 1.5 + Math.sin(clock * 1.7) * 0.25;
-        body.position.y = lift; fxHolder.position.y = lift; tag.position.y = 7.1 + 1.5;
-        armL.rotation.x = 0; armR.rotation.x = 0; armL.rotation.z = -1.45; armR.rotation.z = 1.45;
-        legL.rotation.x = 0.12; legR.rotation.x = 0.12;
-        body.rotation.x = Math.min(0.35, speed * 0.02);
-        return;
-      }
-      if (emote && speed < 1 && !airborne) {
-        if (emote === 'dance') {
-          const b = Math.sin(clock * 9);
-          armL.rotation.x = -2.6 + b * 0.5; armR.rotation.x = -2.6 - b * 0.5; armL.rotation.z = -0.4; armR.rotation.z = 0.4;
-          legL.rotation.x = Math.max(0, b) * 0.6; legR.rotation.x = Math.max(0, -b) * 0.6;
-          body.position.y = Math.abs(b) * 0.35; body.rotation.y = Math.sin(clock * 4.5) * 0.5;
-        } else {
-          armR.rotation.x = -2.9; armR.rotation.z = 0.35 + Math.sin(clock * 10) * 0.35; armL.rotation.x = 0; legL.rotation.x = 0; legR.rotation.x = 0;
-        }
-        return;
-      }
-      const s = airborne ? 0.6 : Math.min(1, speed / 10) * Math.sin(walk);
-      legL.rotation.x = s * 0.9; legR.rotation.x = -s * 0.9;
-      armL.rotation.x = airborne ? -2.6 : -s * 0.9; armR.rotation.x = airborne ? -2.6 : s * 0.9;
+      clock += dt; fxHolder.position.y = 0; tag.position.y = tagY;
+      if (pose !== 'float') { spread = 1; f6.move(dt, speed, airborne, emote, pose); return; }
+      const lift = 1.5 + Math.sin(clock * 1.7) * 0.25, k = f6.move(dt, speed, false, emote);
+      fxHolder.position.y = lift; tag.position.y = tagY + 1.5;
+      // (an emote is done up there too, and the arms go back out after it)
+      if (k === 'emote' || k === 'dance' || k === 'wave') spread = 0; else spread = Math.min(1, spread + dt * 5);
+      for (const j in FLOAT) to(J[j].rotation, FLOAT[j]);
+      to(body.rotation, [Math.min(0.35, speed * 0.02), 0, 0]); body.position.multiplyScalar(1 - spread); body.position.y += lift;
     },
-    dispose() { root.traverse(o => { if (o.geometry) o.geometry.dispose(); }); },
+    dispose() { f6.dispose(); root.traverse(o => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); }); tag.material.map.dispose(); tag.material.dispose(); },   // (and what the game put in its hands)
   };
 }
 

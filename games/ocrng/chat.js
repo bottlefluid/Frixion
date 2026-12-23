@@ -28,6 +28,7 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
   const ref = rtdb ? rtdb.ref(path) : null;
   const joinedAt = Date.now();
   let lastSent = 0, idleTimer = 0, off = null;
+  const again = {};   // the last line of each kind of news that can repeat (the mountain bell)
 
   function wake() {
     box.classList.remove('idle');
@@ -81,8 +82,14 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
 
   const api = {
     el: box,
-    // a line from the game itself, like "[Server]: Starfall has begun"
-    system(text, color = '#ffffff', ch = 'general') { line(`<span style="color:${color}">${esc(text)}</span>`, 'sys', ch); },
+    // a line from the game itself, like "[Server]: Starfall has begun". With a key, the same news again within a minute
+    // counts up on its line ("x7") instead of filling the chat.
+    system(text, color = '#ffffff', ch = 'general', key = '') {
+      const was = key && again[key], t = Date.now();
+      if (was && was.el.isConnected && was.text === text && t - was.t < 60000) { was.t = t; was.el.firstChild.textContent = `${text} (x${++was.n})`; return; }
+      const el = line(`<span style="color:${color}">${esc(text)}</span>`, 'sys', ch);
+      if (key) again[key] = { el, text, t, n: 1 };
+    },
     focus() { input.focus(); },
     get typing() { return document.activeElement === input; },
     destroy() { if (off) off(); clearTimeout(idleTimer); box.remove(); },

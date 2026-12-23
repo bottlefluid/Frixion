@@ -557,6 +557,18 @@ put('users/Gus', { ...data('users/Gus'), ownedBadges: ['old'], ownedThemes: [] }
   check('...so a cancel gives nothing back', a.cancelled === 1 && a.refunded === 0 && orbsOf('Inf') === before2);
   check('...and no Orbs number for infinite Orbs', !('orbs' in a));
 }
+{
+  // A kind this server doesn't know (bought on a site with a newer version) waits on the list instead of being lost
+  await simBuy('Rae', 'themes', 'known1', 100);
+  await simBuy('Rae', 'themes', 'soon1', 100);
+  put('users/Rae', { ...data('users/Rae'), deliveries: listOf('Rae').map(e => (JSON.stringify(e).includes('soon1') ? { ...e, cat: 'somethingnew' } : e)) });
+  T += 300000;
+  a = await call('Rae', 'claim');
+  check('a kind the server doesn\'t know stays on the list, the rest arrives', a.granted.length === 1 && data('users/Rae').ownedThemes.includes('known1') && listOf('Rae').length === 1 && listOf('Rae')[0].cat === 'somethingnew');
+  put('users/Rae', { ...data('users/Rae'), deliveries: listOf('Rae').map(e => ({ ...e, cat: 'themes' })) });
+  a = await call('Rae', 'claim');
+  check('...and arrives once the server knows it', a.granted.length === 1 && data('users/Rae').ownedThemes.includes('soon1') && listOf('Rae').length === 0);
+}
 
 console.log(`\n${pass} passed, ${failed} failed (${commits} commits)`);
 process.exit(failed ? 1 : 0);

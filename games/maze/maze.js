@@ -1,13 +1,14 @@
 // Mouse Maze (v4.64; reworked in v4.66): guide the mouse from the green square to the gold one without touching a wall.
-// 125 levels, each built from its own fixed seed, so a level is the same for everyone and every time. Computer only:
-// it needs a mouse and fullscreen (the Fullscreen button, or F11), and pauses whenever you leave fullscreen or the
-// window. Right-click does nothing here (so it can't be used to freeze the game).
+// 125 levels, each built from its own fixed seed, so a level is the same for everyone and every time. It opens in
+// fullscreen. Right-click does nothing here (so it can't be used to freeze the game).
 // v4.66 (request 39, "users are ANGRY"): the game has its own mouse. While you play, the browser's pointer is locked
 // and hidden (the Pointer Lock API: Esc gives it back and pauses), and the game moves a mouse of its own by how far you
 // move. So touching something puts the mouse straight back on your checkpoint, a new level starts it on the green
 // square (not where the last level's gold square was), and the gold square needs a CLICK to finish. Moves are still
 // checked along the whole line between two positions, so a fast flick can't jump through a wall. Browsers without
-// Pointer Lock play the old way (move your own pointer back onto the highlighted square).
+// Pointer Lock, or that refuse it (computer app versions before 2.5.5), play the old way: move your own pointer back
+// onto the highlighted square, in fullscreen. With the pointer locked it plays in a window too, and one click on the
+// paused maze brings back the mouse and fullscreen.
 // Orbs: a little for every clear (replays too) and more the first time, paid the way every Frixion game pays
 // (script.js gives this file `api`).
 const LEVELS = 125;
@@ -15,11 +16,12 @@ const W = 1600, H = 900;                       // the level's own units; the can
 let api = null, root = null, cv = null, ctx = null, raf = 0, level = null, state = 'menu', t0 = 0, deaths = 0;
 let progress = { best: 0, cleared: '' }, arm = null, last = null, paused = '', msg = '', msgUntil = 0, offFns = [];
 let pos = null, frozenUntil = 0, atEnd = false, flawless = 0, wonAt = 0, lockAt = 0;
-let botOn = false, botWp = 1, botLastAt = 0;
+let botOn = false, botWp = 1, botLastAt = 0, menuByHand = false;
+let noLock = false, everLocked = false, lockTries = 0, lockFailAt = 0, lockTimer = 0, wantFull = true;
 let padOn = false, padTouch = false, padSlow = false, padVec = { x: 0, y: 0 }, padPtrId = null, padLastAt = 0, padUsedRun = false, hwFinishPrev = false;
 let padEl = null, stickEl = null, knobEl = null, slowBtn = null, finBtn = null, padBtn = null;
 const botAllowed = () => !!(botOn && api && typeof api.isOwner === 'function' && api.isOwner());
-const canLock = () => !!(cv && cv.requestPointerLock);
+const canLock = () => !noLock && !!(cv && cv.requestPointerLock);
 const locked = () => !!cv && document.pointerLockElement === cv;
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 function reqFull(el) {
@@ -191,7 +193,26 @@ function resetStick() {
 function say(text, ms) { msg = text; msgUntil = performance.now() + (ms || 1600); }
 function lockPointer() {
   if (!canLock() || locked()) return;
-  try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  clearTimeout(lockTimer);
+  try { const p = cv.requestPointerLock(); if (p && p.catch) p.catch(lockRefused); } catch (e) { lockRefused(); }
+}
+// Said no to. Right after Esc a browser does that for a little over a second, so it's asked again by itself. One that has
+// never said yes won't later either: then the maze is played with your own pointer.
+function lockRefused() {
+  const now = performance.now();
+  if (!root || locked() || botAllowed() || padOn || now - lockFailAt < 80) return;   // (an event and a promise say it twice)
+  lockFailAt = now;
+  if (!document.hasFocus()) return;                                   // (another window is in front: the next click asks)
+  if (lockTries++ < (everLocked ? 5 : 1)) { lockTimer = setTimeout(lockPointer, 350); return; }
+  if (everLocked) return;
+  noLock = true; paused = '';
+  if (level && state === 'play') { state = 'arming'; last = null; pos = null; atEnd = false; say('Move the mouse onto the highlighted square.', 2600); }
+}
+// fullscreen (unless you left it with its button) and the mouse, from one click
+function takeOver() {
+  lockTries = 0;
+  lockPointer();
+  if (wantFull && !isFull()) reqFull(root).then(() => { if (state === 'play' && !padOn && !botAllowed()) lockPointer(); }).catch(() => {});
 }
 // The mouse goes onto a square (the start, or the checkpoint after a touch), held still a moment so a hand still moving
 // doesn't carry it straight into the next wall.
@@ -277,14 +298,14 @@ function onMove(e) {
 function onDown(e) {
   if (botAllowed() || e.button !== 0 || !level || state === 'menu' || state === 'won') return;
   if (padOn) { if (atEnd && state === 'play') clear(); return; }
-  if (canLock() && !locked()) { lockPointer(); return; }   // clicking the maze takes the mouse back
+  if (canLock() ? !locked() : paused === 'full') { takeOver(); return; }   // clicking the maze takes the mouse back
   if (paused) return;
   if (atEnd && state === 'play') clear();
 }
 function onLeave() { if (!botAllowed() && !padOn && !canLock() && state === 'play' && !paused) die('left'); }
 function checkPause() {
   if (botAllowed() || padOn) { paused = ''; return; }
-  const why = !isFull() ? 'full' : !document.hasFocus() ? 'focus' : (canLock() && level && state === 'play' && !locked()) ? 'lock' : '';
+  const why = canLock() ? (level && state === 'play' && !locked() ? 'lock' : '') : !isFull() ? 'full' : !document.hasFocus() ? 'focus' : '';
   if (why === paused) return;
   paused = why;
   if (why && state === 'play' && !canLock()) { state = 'arming'; last = null; }   // pick up again from the square you're on
@@ -391,7 +412,7 @@ function botFindSafeWp(p) {
 function botStep() {
   if (!botAllowed() || !level) return;
   const pnow = performance.now();
-  if (state === 'menu') { startLevel(progress.best >= LEVELS ? 1 : progress.best + 1); return; }
+  if (state === 'menu') { if (!menuByHand) startLevel(progress.best >= LEVELS ? 1 : progress.best + 1); return; }
   if (state === 'arming' && arm) { placeOn(arm, 0); state = 'play'; }
   if (state !== 'play' || pnow < frozenUntil) { botLastAt = pnow; return; }
   if (atEnd) { clear(); return; }
@@ -531,7 +552,7 @@ function draw(now) {
   pill(`Level ${level.n} of ${LEVELS}`, 14, 12, 'left');
   ctx.font = '600 13.5px Inter, sans-serif';
   pill(`Tries ${deaths}`, 14 + ctx.measureText(`Level ${level.n} of ${LEVELS}`).width + 34, 12, 'left');
-  const text = paused === 'full' ? 'Paused: Mouse Maze only plays in fullscreen. Press the Fullscreen button or F11.'
+  const text = paused === 'full' ? 'Paused. Click the maze to go back to fullscreen.'
     : paused === 'focus' ? 'Paused: click back into Frixion.'
     : paused === 'lock' ? 'Paused. Click the maze to keep playing (Esc lets go of the mouse).'
     : (now < msgUntil ? msg : state === 'arming' ? 'Move the mouse onto the highlighted square.' : atEnd ? (padOn ? 'Tap FINISH!' : 'Click to finish!') : '');
@@ -542,7 +563,7 @@ function draw(now) {
 function showMenu(on) {
   const m = root.querySelector('.mz-menu');
   root.classList.toggle('mz-in-menu', !!on);
-  if (!on) { m.hidden = true; return; }
+  if (!on) { m.hidden = true; menuByHand = false; return; }
   state = 'menu'; atEnd = false;
   resetStick();
   if (locked()) document.exitPointerLock();
@@ -559,11 +580,9 @@ function showMenu(on) {
   m.querySelectorAll('[data-lv]').forEach(b => { b.onclick = () => go(Number(b.dataset.lv)); });
 }
 function go(n) {
-  const needFs = !botAllowed() && !padOn && !isFull();
+  wantFull = true; lockTries = 0;
   startLevel(n);
-  if (needFs) {
-    reqFull(root).then(() => { if (state === 'play' && !padOn && !botAllowed()) lockPointer(); }).catch(() => {});
-  }
+  if (!botAllowed() && !padOn) takeOver();
 }
 
 export function open(stage, frixion) {
@@ -622,7 +641,8 @@ export function open(stage, frixion) {
   padBtn = root.querySelector('[data-mz="pad"]');
   const on = (el, ev, fn, opt) => { if (!el) return; el.addEventListener(ev, fn, opt); offFns.push(() => el.removeEventListener(ev, fn, opt)); };
   on(document, 'mousemove', onMove);              // (with the pointer locked, moves come to the document)
-  on(document, 'pointerlockchange', () => { if (locked()) lockAt = performance.now(); });
+  on(document, 'pointerlockchange', () => { if (locked()) { lockAt = performance.now(); everLocked = true; lockTries = 0; } });
+  on(document, 'pointerlockerror', lockRefused);
   on(cv, 'mousedown', onDown);
   on(cv, 'mouseleave', onLeave);
   on(root, 'contextmenu', e => e.preventDefault());       // no right-click menu in the maze
@@ -663,9 +683,13 @@ export function open(stage, frixion) {
   finBtn.onclick = () => { if (!botAllowed() && state === 'play' && atEnd) { padUsedRun = true; clear(); } };
   if (padBtn) padBtn.onclick = () => { if (!botAllowed()) setPadMode(!padOn); };
   root.querySelector('.mz-continue').onclick = () => go(progress.best >= LEVELS ? 1 : progress.best + 1);
-  root.querySelector('[data-mz="menu"]').onclick = () => showMenu(true);
+  root.querySelector('[data-mz="menu"]').onclick = () => { showMenu(true); menuByHand = true; };   // (BOT waits for you to pick a level)
   const fullBtn = root.querySelector('[data-mz="full"]');
-  if (fullBtn) fullBtn.onclick = () => { if (!fsEl()) reqFull(root).then(() => { if (state === 'play' && !padOn && !botAllowed()) lockPointer(); }).catch(() => {}); else exitFull(); };
+  if (fullBtn) fullBtn.onclick = () => {
+    if (fsEl()) { wantFull = false; exitFull(); return; }
+    wantFull = true; lockTries = 0;
+    reqFull(root).then(() => { if (state === 'play' && !padOn && !botAllowed()) lockPointer(); }).catch(() => {});
+  };
   syncPadUI();
   showMenu(true);
   raf = requestAnimationFrame(draw);
@@ -685,7 +709,8 @@ export function setBot(on) {
 export function close() {
   botOn = false; botWp = 1;
   padOn = false; padTouch = false; padSlow = false; padVec = { x: 0, y: 0 }; padPtrId = null; padLastAt = 0; padUsedRun = false;
-  cancelAnimationFrame(raf); raf = 0;
+  cancelAnimationFrame(raf); raf = 0; clearTimeout(lockTimer);
+  menuByHand = false; noLock = false; everLocked = false; lockTries = 0; lockFailAt = 0; wantFull = true;
   offFns.forEach(f => f()); offFns = [];
   if (cv && document.pointerLockElement === cv) document.exitPointerLock();
   if (fsEl() && root && (root.contains(fsEl()) || fsEl() === root)) exitFull();
@@ -694,4 +719,4 @@ export function close() {
 }
 // (for tests: the level as built, and where things stand)
 export const _build = build;
-export const _peek = () => ({ state, pos: pos && { ...pos }, atEnd, n: level && level.n, deaths, paused, onStart: !!(level && arm === level.start), start: level && middle(level.start), padOn, padTouch, padSlow });
+export const _peek = () => ({ state, pos: pos && { ...pos }, atEnd, n: level && level.n, deaths, paused, onStart: !!(level && arm === level.start), start: level && middle(level.start), padOn, padTouch, padSlow, noLock });

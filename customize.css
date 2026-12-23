@@ -1,0 +1,213 @@
+/* The Avatar half of the Customize page (customize.js): your avatar on the left, what there is to wear on the right. */
+#cz-avatar { --cza-page: var(--bg-primary); --cza-panel: var(--bg-secondary); --cza-tile: color-mix(in srgb, var(--text-normal) 8%, transparent); --cza-edge: color-mix(in srgb, var(--text-normal) 22%, transparent);
+  flex: 1; min-width: 0; min-height: 0; display: flex; isolation: isolate; }
+body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card); }
+.cza { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.cza button:focus-visible, .cza canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cza .btn-accent-inline:hover:not(:disabled), .cza .btn-secondary:hover:not(:disabled) { box-shadow: none; }
+.cza :is(.cza-pic, .cza-mini > *, .cza-place > *) { pointer-events: none; }   /* (a press belongs to the button: a picture that arrives in the middle of one would lose the click) */
+
+/* ---- the avatar ---- */
+.cza-side { position: relative; flex: none; width: clamp(272px, 37%, 400px); margin: 16px 0 16px 16px; border-radius: 12px; overflow: hidden; background: var(--cza-panel); }
+.cza-side::after { content: ''; position: absolute; inset: 0; z-index: 3; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--divider); pointer-events: none; }
+.cza-stage, .cza-view { position: absolute; inset: 0; }
+.cza-view { overflow: hidden; }
+.cza-view canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+.cza-view canvas:active { cursor: grabbing; }
+.cza-view canvas:focus-visible { outline-offset: -3px; border-radius: 12px; }
+.cza-f6, .cza-say { position: absolute; top: 12px; height: 24px; display: flex; align-items: center; font-size: 13px; font-weight: 600; color: var(--text-muted); pointer-events: none; }
+.cza-f6 { left: 12px; padding: 0 8px; border-radius: 6px; background: var(--cza-tile); }
+.cza-say { right: 14px; opacity: 0; transition: opacity .35s ease; }
+.cza-say.on { opacity: 1; }
+.cza-flat { position: absolute; inset: 56px 24px calc(var(--cza-foot, 0px) + 28px); display: flex; justify-content: center; }
+.cza-flat svg { height: 100%; max-width: 100%; }
+
+/* what you wear, and what you're trying on, lie over the bottom of the stage */
+.cza-worn { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; max-height: 128px; padding: 12px; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid var(--divider); background: var(--cza-panel); }
+.cza-mini { position: relative; flex: none; width: 46px; height: 46px; border-radius: 8px; background: var(--cza-tile); }
+.cza-mini > img, .cza-mini .cza-blank { display: block; width: 100%; height: 100%; padding: 3px; object-fit: contain; }
+.cza-mini i { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: inherit; background: rgba(0,0,0,.62); color: #fff; opacity: 0; transition: opacity .15s ease; }
+.cza-mini:hover i, .cza-mini:focus-visible i { opacity: 1; }
+.cza-try { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 12px; padding: 12px; border-top: 1px solid var(--divider); background: var(--cza-panel); animation: cza-rise .4s cubic-bezier(.2,.75,.25,1); }
+.cza-rows { display: flex; flex-direction: column; gap: 12px; max-height: calc(var(--cza-h, 600px) * .42); margin: -6px; padding: 6px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.cza-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
+.cza-thumb { flex: none; width: 54px; height: 54px; margin-right: 8px; border-radius: 8px; overflow: hidden; background: var(--cza-tile); }
+.cza-thumb > * { display: block; width: 100%; height: 100%; padding: 3px; object-fit: contain; }
+.cza-about { flex: 1; min-width: 0; padding-top: 5px; }
+.cza-about > * { font-size: 13.5px; line-height: 19px; color: var(--text-muted); overflow: hidden; }
+.cza-about > b { display: block; font-size: 15px; line-height: 21px; font-weight: 600; color: var(--text-normal); text-overflow: ellipsis; white-space: nowrap; }
+.cza-about > span { display: flex; gap: 10px; white-space: nowrap; }
+.cza-by { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cza-row:only-child .cza-about > b { white-space: normal; overflow-wrap: anywhere; }
+.cza-row > p { flex: 1 0 100%; margin-top: 4px; font-size: 13.5px; line-height: 19px; color: var(--text-muted); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.cza-x, #cz-avatar .cza-row .sic-fav { position: relative; inset: auto; flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: none; box-shadow: none; color: var(--text-muted); opacity: 1; }
+.cza-x:hover, #cz-avatar .cza-row .sic-fav:hover { background: var(--bg-modifier-hover); color: var(--text-normal); transform: none; }
+#cz-avatar .cza-row .sic-fav.on { color: #f23f43; }
+.cza-buy { width: 100%; min-height: 40px; border-radius: 8px; font-size: 15px; }
+.cza-buy[aria-disabled="true"] { background: var(--bg-modifier-selected); color: var(--text-muted); cursor: default; }
+.cza-price { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.cza-price svg { flex: none; color: #f0b232; }
+.cza-buy .cza-price { margin-left: 3px; }
+
+/* ---- the kinds of items ---- */
+.cza-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.cza-tabs { position: relative; flex: none; display: flex; gap: 2px; margin: 8px 20px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; box-shadow: inset 0 -1px 0 var(--divider); }
+.cza-tabs::-webkit-scrollbar, .cza-groups::-webkit-scrollbar { display: none; }
+.cza-tab { flex: none; height: 46px; padding: 0 11px; border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; color: var(--text-muted); transition: color .15s ease; }
+.cza-tab:hover, .cza-tab[aria-selected="true"] { color: var(--text-normal); }
+.cza .cza-tab:focus-visible, .cza .cza-group:focus-visible { outline-offset: -2px; }
+.cza-under { position: absolute; left: 0; bottom: 0; width: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); pointer-events: none; transition: left .32s cubic-bezier(.3,.7,.2,1), width .32s cubic-bezier(.3,.7,.2,1); }
+.cza-bar { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 14px 24px 10px; }
+.cza-groups { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.cza-group { flex: none; height: 34px; padding: 0 13px; border-radius: 17px; font-size: 14px; font-weight: 600; white-space: nowrap; color: var(--text-muted); transition: color .15s ease, background .15s ease; }
+.cza-group:hover { color: var(--text-normal); background: var(--bg-modifier-hover); }
+.cza-group[aria-pressed="true"] { color: var(--text-normal); background: var(--bg-modifier-selected); }
+.cza-count { flex: 1; min-width: 0; line-height: 36px; font-size: 14px; color: var(--text-muted); }
+.cza-tools { flex: none; display: flex; justify-content: flex-end; gap: 8px; width: 216px; }   /* (as wide with the sort button as without, so the groups stay where they are) */
+.cza-find { width: 172px; height: 36px; padding: 0 12px; border: 1px solid var(--divider); border-radius: 8px; background: var(--bg-input); color: var(--text-normal); font-size: 14px; outline: none; }
+.cza-find::placeholder { color: var(--text-muted); }
+.cza-find:focus { border-color: var(--accent); }
+.cza-sort { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid var(--divider); border-radius: 8px; color: var(--text-muted); }
+.cza-sort:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+
+/* ---- the cards ---- */
+.cza-list { flex: 1; min-height: 0; padding: 6px 16px 32px 24px; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; }
+.cza-sec + .cza-sec { margin-top: 28px; }
+.cza-sec h3 { margin-bottom: 10px; font-size: 15px; font-weight: 700; color: var(--text-normal); }
+.cza-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 18px 14px; }
+.cza-card { position: relative; min-width: 0; isolation: isolate; }
+.cza-card.is-new { animation: cza-in .55s cubic-bezier(.2,.75,.25,1) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.cza-pick { display: block; width: 100%; text-align: left; border-radius: 12px; }
+.cza-pic { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--cza-tile); box-shadow: inset 0 0 0 1px transparent; color: var(--text-muted); transition: box-shadow .2s ease; }
+.cza-pic > img, .cza-pic > .cza-blank { display: block; width: 100%; height: 100%; padding: 7%; object-fit: contain; transition: transform .5s cubic-bezier(.2,.75,.25,1); }
+.cza-pick:hover .cza-pic { box-shadow: inset 0 0 0 1px var(--cza-edge); }
+.cza-pick:hover .cza-pic > img { transform: scale(1.05); }
+.cza-card.is-on .cza-pic { box-shadow: inset 0 0 0 2px var(--accent); }
+.cza-card.is-here .cza-pic { animation: cza-here 1.8s ease both; }
+.cza .cza-pick:focus-visible { outline: none; }
+.cza-pick:focus-visible .cza-pic { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cza-name, .cza-line { display: block; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cza-name { margin-top: 8px; font-size: 14px; font-weight: 600; line-height: 19px; color: var(--text-normal); }
+.cza-line { min-height: 19px; font-size: 13px; line-height: 19px; color: var(--text-muted); }
+.cza-line b { font-weight: 600; color: var(--text-normal); }
+.cza-line .cza-price { vertical-align: top; }
+.cza-edit { position: absolute; top: 8px; left: 8px; z-index: 4; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; }
+.cza-edit.is-menu { left: auto; right: 8px; }
+.cza-edit:hover { background: var(--accent); }
+.cza-edit svg { width: 16px; height: 16px; }
+body.theme-light .cza-edit:not(:hover) { background: rgba(255,255,255,.94); color: #4e5058; box-shadow: 0 1px 3px rgba(0,0,0,.28); }
+/* (a finger needs more room than these show) */
+.cza-card .sic-fav::after, .cza-edit::after, .cza-x::after, .cza-row .sic-fav::after { content: ''; position: absolute; inset: -6px; }
+.cza-card.is-save .cza-pic { background: none; box-shadow: none; border: 2px dashed var(--cza-edge); }
+.cza-card.is-save .cza-pick:hover .cza-pic { border-color: var(--text-muted); color: var(--text-normal); }
+.cza-card.is-save .cza-pick[aria-disabled="true"] { cursor: default; opacity: .6; }
+/* the emote ring's ten places: in one row where there's room, else in two */
+.cza-sec.is-ring { container-type: inline-size; }
+.cza-ring { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; max-width: 380px; }
+@container (min-width: 520px) { .cza-ring { grid-template-columns: repeat(10, minmax(0, 1fr)); max-width: 740px; } }
+.cza-place { position: relative; display: block; aspect-ratio: 1; border-radius: 10px; background: var(--cza-tile); }
+.cza-place > img, .cza-place > .cza-blank { display: block; width: 100%; height: 100%; padding: 5px; object-fit: contain; }
+.cza-place > b { position: absolute; right: 7px; bottom: 3px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-muted); }
+.cza-place.is-none { background: none; box-shadow: inset 0 0 0 1px var(--cza-edge); }
+.cza-place:not(.is-none):hover { box-shadow: inset 0 0 0 1px var(--cza-edge); }
+.is-new .cza-place { animation: cza-in .5s cubic-bezier(.2,.75,.25,1) backwards; animation-delay: calc(var(--i) * 35ms); }
+.is-fresh { animation: cza-fade .5s ease both; }
+.cza-more { display: flex; justify-content: center; padding-top: 22px; }
+
+/* the body drawn flat: a picture that's still being made, an empty group, and the avatar itself without 3D */
+.cza-body { display: block; width: 100%; height: 100%; overflow: visible; }
+.cza-part { fill: color-mix(in srgb, var(--text-normal) 11%, transparent); }
+.cza-part.is-mark, .cza-extra { fill: color-mix(in srgb, var(--text-normal) 34%, transparent); }
+.cza-stroke { fill: none; stroke: color-mix(in srgb, var(--text-normal) 42%, transparent); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.cza-flat .cza-part { transition: fill .35s ease; }
+.cza-none { display: flex; flex-direction: column; align-items: center; padding: 36px 16px 48px; text-align: center; font-size: 14.5px; color: var(--text-muted); }
+.cza-none .cza-body { width: 112px; height: 141px; margin-bottom: 18px; }
+.cza-none b { max-width: 100%; font-size: 16px; font-weight: 600; color: var(--text-muted); overflow-wrap: anywhere; }
+.cza-none button { margin-top: 16px; }
+.cza-none .cza-part { animation: cza-block .6s cubic-bezier(.2,.75,.25,1) both; animation-delay: calc(var(--i, 0) * 110ms); }
+.cza-none .cza-extra { animation: cza-block .6s cubic-bezier(.2,.75,.25,1) .75s both; }
+
+/* ---- Skin Color ---- */
+.cza-skin { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 40px; padding: 10px 0 0 4px; }
+.cza-fig { --u: 4.6px; position: relative; flex: none; width: calc(40 * var(--u)); height: calc(52.5 * var(--u)); }
+.cza-limb { position: absolute; width: calc(10 * var(--u) - 2px); height: calc(20 * var(--u) - 2px); border-radius: 7px; background: var(--c); box-shadow: inset 0 0 0 1px rgba(127,127,127,.35); transition: background .35s ease, box-shadow .2s ease; }
+.cza-limb.is-head { left: calc(13.75 * var(--u)); top: 0; width: calc(12.5 * var(--u) - 2px); height: calc(12.5 * var(--u) - 2px); }
+.cza-limb.is-head svg { display: block; width: 100%; height: 100%; }
+.cza-limb.is-torso { left: calc(10 * var(--u)); top: calc(12.5 * var(--u)); width: calc(20 * var(--u) - 2px); }
+.cza-limb.is-armR { left: 0; top: calc(12.5 * var(--u)); }
+.cza-limb.is-armL { left: calc(30 * var(--u)); top: calc(12.5 * var(--u)); }
+.cza-limb.is-legR { left: calc(10 * var(--u)); top: calc(32.5 * var(--u)); }
+.cza-limb.is-legL { left: calc(20 * var(--u)); top: calc(32.5 * var(--u)); }
+.cza-limb:hover { box-shadow: inset 0 0 0 2px rgba(127,127,127,.7); }
+.cza-limb[aria-pressed="true"] { z-index: 1; box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 4px rgba(255,255,255,.85); }
+.cza-paint { flex: 1; min-width: 240px; max-width: 420px; display: flex; flex-direction: column; gap: 18px; }
+.cza-sets { display: flex; flex-wrap: wrap; gap: 6px; }
+.cza-tones { display: grid; grid-template-columns: repeat(auto-fill, 38px); gap: 10px 9px; }
+.cza-tone { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: var(--c); color: #fff; box-shadow: inset 0 0 0 1px rgba(127,127,127,.4); }
+.cza-tone svg { width: 18px; height: 18px; opacity: 0; transform: scale(.6); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); transition: opacity .15s ease, transform .25s cubic-bezier(.2,.75,.25,1); }
+.cza-tone[aria-pressed="true"] svg { opacity: 1; transform: none; }
+.cza-tone:hover { box-shadow: inset 0 0 0 2px rgba(127,127,127,.8); }
+.cza-mix { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cza-custom { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 14px 0 8px; border-radius: 8px; font-size: 14px; font-weight: 600; background: var(--bg-input); cursor: pointer; }
+.cza-custom:hover { background: var(--bg-modifier-selected); }
+.cza-custom input { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; overflow: hidden; background: none; cursor: pointer; }
+.cza-custom input::-webkit-color-swatch-wrapper { padding: 0; }
+.cza-custom input::-webkit-color-swatch { border: 1px solid rgba(127,127,127,.5); border-radius: 50%; }
+.cza-custom:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cza-custom input:focus { outline: none; }
+
+@keyframes cza-in { from { opacity: 0; transform: translateY(14px); } }
+@keyframes cza-rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes cza-fade { from { opacity: 0; } }
+@keyframes cza-block { from { opacity: 0; transform: translateY(-9px); } }
+@keyframes cza-here { 0%, 100% { background-color: var(--cza-tile); } 30% { background-color: var(--accent); } }
+
+/* ============================================================
+   NARROW (a phone, or a small window): the avatar on top, everything scrolls under it. --cza-h is the page's height.
+   ============================================================ */
+.cza.is-stack { flex-direction: column; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; scroll-padding: calc(var(--cza-h, 640px) * .4 + 60px) 0 calc(var(--cza-low, 0px) + 12px); }
+.is-stack .cza-side { display: contents; }
+.is-stack .cza-side::after { content: none; }
+.is-stack .cza-stage { position: sticky; top: 0; bottom: auto; z-index: 5; flex: none; height: calc(var(--cza-h, 640px) * .4); overflow: hidden; background: var(--cza-page); }
+.is-stack .cza-worn { flex-wrap: nowrap; max-height: none; padding: 6px 12px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-top: 0; background: none; }
+.is-stack .cza-flat { inset: 16px 24px calc(var(--cza-foot, 0px) + 12px); }
+.is-stack .cza-main { flex: 1 0 auto; display: block; }
+.is-stack .cza-tabs { position: sticky; top: calc(var(--cza-h, 640px) * .4); z-index: 4; margin: 0; padding: 0 8px; background: var(--cza-page); }
+.is-stack .cza-bar { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 0 8px; }
+.is-stack .cza-groups { flex: none; flex-wrap: nowrap; padding: 0 14px; overflow-x: auto; scrollbar-width: none; }
+.is-stack .cza-tools { width: auto; padding: 0 14px; }
+.is-stack .cza-find { flex: 1; width: auto; min-width: 0; height: 40px; font-size: 16px; }
+.is-stack .cza-sort { order: 1; width: 40px; height: 40px; }
+.is-stack .cza-count { flex: none; padding: 0 16px; line-height: 20px; }
+.is-stack .cza-count:empty { display: none; }
+.is-stack .cza-list { padding: 6px 14px 28px; overflow: visible; }
+.is-stack .cza-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; }
+.is-stack .cza-try { position: sticky; order: 2; flex: none; z-index: 6; margin: auto 0 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px)); border-radius: 18px 18px 0 0; background: var(--cza-panel); box-shadow: 0 0 0 1px var(--divider), 0 -6px 20px rgba(0,0,0,.22); }
+.is-stack .cza-rows { max-height: calc(var(--cza-h, 640px) * .28); }
+.is-stack .cza-skin { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 18px 20px; max-width: 460px; margin: 0 auto; padding: 4px 0 0; }
+.is-stack .cza-paint { display: contents; }
+.is-stack .cza-fig { --u: 4.25px; }
+.is-stack .cza-sets { flex-direction: column; align-items: flex-start; }
+.is-stack .cza-tones, .is-stack .cza-mix { grid-column: 1 / -1; justify-content: center; }
+.is-stack .cza-tones { grid-template-columns: repeat(auto-fit, 40px); gap: 8px 5px; }
+
+/* fingers */
+body.is-mobile .cza-tab { height: 48px; }
+body.is-mobile .cza-group { height: 40px; padding: 0 16px; border-radius: 20px; }
+body.is-mobile .cza-mini { width: 44px; height: 44px; }
+body.is-mobile .cza-x, body.is-mobile #cz-avatar .cza-row .sic-fav { width: 40px; height: 40px; }
+body.is-mobile .cza-find { border-radius: 20px; padding: 0 16px; font-size: 16px; }
+body.is-mobile .cza-sort { border-radius: 50%; }
+body.is-mobile .cza-buy { min-height: 46px; border-radius: 23px; }
+body.is-mobile .cza-tone { width: 40px; height: 40px; }
+body.is-mobile .cza-custom { min-height: 44px; border-radius: 22px; padding: 0 18px 0 12px; }
+@media (hover: none) { .cza-pick:hover .cza-pic > img { transform: none; } .cza-card:not(.is-on) .cza-pick:hover .cza-pic { box-shadow: inset 0 0 0 1px transparent; } .cza-mini:not(:focus-visible):hover i { opacity: 0; } }
+
+/* ---- a bought theme: its panels are see-through, so what lies over something repeats every layer behind it ---- */
+body.shop-theme-active :is(.cza-worn, .cza-try) { background: linear-gradient(var(--cza-panel), var(--cza-panel)), var(--bg-floating); }
+body.shop-theme-active .is-stack :is(.cza-stage, .cza-tabs) { background: linear-gradient(var(--cza-page), var(--cza-page)), linear-gradient(var(--bg-deepest), var(--bg-deepest)), var(--shop-theme-bg) fixed; }
+body.shop-theme-active .is-stack .cza-worn { background: none; }
+
+/* ---- nothing moves in Epilepsy mode or with reduced motion ---- */
+html[data-epilepsy] #cz-avatar *, html[data-epilepsy] #cz-avatar *::before, html[data-epilepsy] #cz-avatar *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { #cz-avatar *, #cz-avatar *::before, #cz-avatar *::after { animation: none !important; transition: none !important; } }

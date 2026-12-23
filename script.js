@@ -1789,7 +1789,7 @@ const EARNED_TITLES = [
   { id: 'ttl_e_generous', name: 'Generous', tier: 'rare', goal: 50000, unit: 'Orbs', have: p => titleNum(p.buffs && p.buffs.given), desc: 'Buy 50,000 Orbs worth of items for other people from their wishlists.' },
   { id: 'ttl_e_veteran', name: 'Veteran', tier: 'epic', goal: 100, unit: 'hours', have: titleHours, desc: 'Play games on Frixion for 100 hours.' },
   { id: 'ttl_e_highroller', name: 'High Roller', tier: 'epic', goal: 10000000, unit: 'Orbs', have: p => titleNum(p.casino && p.casino.wagered), desc: 'Bet 10,000,000 Orbs in the Casino in total.' },
-  { id: 'ttl_e_champion', name: 'Chess Champion', tier: 'legendary', goal: 100, unit: 'wins', have: p => titleNum(p.chess && p.chess.wins), desc: 'Win 100 online chess games.' },
+  { id: 'ttl_e_champion', name: 'Grandmaster', tier: 'legendary', goal: 100, unit: 'wins', have: p => titleNum(p.chess && p.chess.wins), desc: 'Win 100 online chess games.' },
   { id: 'ttl_e_philanthropist', name: 'Philanthropist', tier: 'legendary', goal: 1000000, unit: 'Orbs', have: p => titleNum(p.buffs && p.buffs.given), desc: 'Buy 1,000,000 Orbs worth of items for other people from their wishlists.' },
   { id: 'ttl_e_unstoppable', name: 'Unstoppable', tier: 'legendary', goal: 500, unit: 'hours', have: titleHours, desc: 'Play games on Frixion for 500 hours.' },
   { id: 'ttl_e_cracker', name: 'Cracker', colors: ['#d22f34', '#ffffff'], unit: 'eggs', get goal() { return EGGS.length; },
@@ -1828,7 +1828,7 @@ function noteEarnedTitles() {
   try { had = JSON.parse(localStorage.getItem(KEY)); localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) { return; }
   if (!Array.isArray(had)) return;
   const fresh = done.filter(id => !had.includes(id) && id !== 'ttl_e_cracker').map(id => EARNED_TITLE_BY_ID.get(id).name);   // (the last egg says it itself)
-  if (fresh.length) toast(`You earned ${fresh.length === 1 ? 'the title' : 'the titles'} ${fresh.join(' and ')}. Equip ${fresh.length === 1 ? 'it' : 'one'} in your Inventory.`);
+  if (fresh.length) toast(`You earned ${fresh.length === 1 ? 'the title' : 'the titles'} ${fresh.join(' and ')}. Equip ${fresh.length === 1 ? 'it' : 'one'} in Customize.`);
 }
 // The last part of the Shop's Titles tab: the ones you earn, with how far you are, and the current pass's
 function earnedTitleCardHTML(t) {
@@ -2237,6 +2237,9 @@ const SHOP_CATEGORY_DEFS = {
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
   fonts: { label: 'Fonts', get catalog() { return SHOP_FONTS; }, ownedField: 'ownedFonts', equipField: 'equippedFont' },   // (#129)
   titles: { label: 'Titles', get catalog() { return SHOP_TITLES; }, ownedField: 'ownedBadges', equipField: 'equippedTitle' },   // (the earned ones aren't in here: EARNED_TITLES)
+  // What your body in the 3D games wears. It's saved in users.avatar (saveAvatarLook()). avatarWorn doesn't exist on
+  // purpose, so nothing that sets a kind's equipField can write over it.
+  avatar: { label: 'Avatar Items', get catalog() { return avatarCatalog(); }, ownedField: 'ownedAvatar', equipField: 'avatarWorn' },
 };
 const PREMIUM_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const FRIXION_SUB_PLANS = {
@@ -2298,6 +2301,20 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.90', date: '2026-12-22', title: 'Avatars & Customize',
+    notes: [
+      'Everyone has an avatar now. It\'s who you play as in Overcontrol RNG, and every new 3D game will use it too.',
+      'Customize: a new button next to the word Shop. One half is your avatar, the other half is your profile, with everything that was in the Inventory.',
+      'Pick a color for each part of your body, wear what you own, and save up to 20 avatars. The first item is Shadowed Face, a head for 7,500 Orbs.',
+      'You can see avatar items on your own avatar before you buy them. They can go on your Wishlist, and you can send them as gifts.',
+      'Emotes: put up to 10 in a ring around your avatar. Dance and Wave are free. In Overcontrol RNG, press . to open the ring, or type /e and the emote\'s name.',
+      'Titles and Pings are under Browse in the Shop now.',
+      'Overcontrol RNG: the Crawler has a new body, new animations and 5 different attacks.',
+      'Overcontrol RNG: the holes in the mountain and the cave are closed, and crystals, rocks and many other things are solid now.',
+      'Overcontrol RNG: the mouse turns the camera about 30% faster, ringing the mountain bell writes in the Server chat, and the game has a new banner on the Games page.',
+      'Fixed Mouse Maze not taking your mouse on PC.',
+      'The Chess Champion title is called Grandmaster now.',
+    ] },
   { v: '4.89', date: '2026-12-21', title: 'Titles & Inventory',
     notes: [
       'Titles: a new Shop section. The title you equip shows next to your name in chat, in member lists and on your profile.',
@@ -3445,7 +3462,7 @@ const EMOJI_CATEGORIES = [
   } },
   { key: 'activities', label: 'Activities', icon: '⚽', items: {
     soccer:'⚽', basketball:'🏀', football:'🏈', baseball:'⚾', softball:'🥎', tennis:'🎾',
-    volleyball:'🏐', rugby:'🏉', frisbee:'🥏', pool_8ball:'🎱', bowling:'������', golf:'⛳', dart:'🎯',
+    volleyball:'🏐', rugby:'🏉', frisbee:'🥏', pool_8ball:'🎱', bowling:'🎳', golf:'⛳', dart:'🎯',
     fishing:'🎣', boxing:'🥊', martial_arts:'🥋', running:'🏃', swimmer:'🏊', surfing:'🏄',
     weightlifting:'🏋️', biking:'🚴', mountain_biking:'🚵', skateboard:'🛹', skiing:'⛷️',
     snowboarding:'🏂', ice_skate:'⛸️', trophy:'🏆', medal:'🏅', first_place:'🥇', second_place:'🥈',
@@ -3899,7 +3916,7 @@ let currentDMId = null;
 let currentDMOtherUid = null;
 let currentGroupDMId = null;
 let currentThreadId = null, currentThreadData = null;   // threads (not switched on yet)
-let currentView = 'none';    // 'none' | 'channel' | 'dm' | 'groupdm' | 'friends' | 'quests' | 'inventory' | 'pass' | 'shop' | 'casino' | 'bank'
+let currentView = 'none';    // 'none' | 'channel' | 'dm' | 'groupdm' | 'friends' | 'quests' | 'pass' | 'shop' | 'customize' | 'casino' | 'bank'
 let lastRawMessages = [];
 let lastChannelsList = [];
 // Member list panel: open by default in channels/group DMs (except on mobile,
@@ -6515,6 +6532,7 @@ $('logout-btn').onclick = async () => {
   setMobileTab('home');
   ovReset();
   musicStop();
+  closeCustomize();   // (a change to your avatar that's still waiting is saved)
   ggTradeLiveStop();
   ggRaccoonSeen = null;
   teardownPresence();
@@ -6522,8 +6540,8 @@ $('logout-btn').onclick = async () => {
   // this device stops getting their notifications (waited for: once signed out, the database won't let it)
   if (pushOn()) { await db.collection('pushSubs').doc(pushId).delete().catch(() => {}); pushId = null; }
   clearMyTypingDoc();
-  // Orbs a game just paid go out first (sent as this account, so they can't land on the next one)
-  await Promise.race([flushEarn(), new Promise(r => setTimeout(r, 3000))]);
+  // Orbs a game just paid go out first (sent as this account, so they can't land on the next one), and so does your avatar
+  await Promise.race([Promise.all([flushEarn(), avatarQueue]), new Promise(r => setTimeout(r, 3000))]);
   cleanupAllListeners();
   if (typeof bankResetOnLogout === 'function') bankResetOnLogout();
   if (typeof sapphireAiResetOnLogout === 'function') sapphireAiResetOnLogout();
@@ -6533,6 +6551,7 @@ $('logout-btn').onclick = async () => {
   claimsPromise = null; claimsSyncedThisSession = false; myIsRootOwner = false;   // (the next account to log in here asks for its own)
   myUid = null; myProfile = null; profileCache = {}; profileFetchedAt = {}; myLookSig = null; isAdmin = false; isOwner = false; sfMode = false; selfSnapshotPrimed = false; ephemeralMsgs = []; seedBotProfiles();
   profileInFlight.clear(); catalogsStarted.clear(); eggsLoadPromise = null; eggsLoaded = false;
+  resetAvatarItems();
   eggFoundSet = new Set(); eggOnce.clear();   // (the next account loads its own eggs: none of this one's carry over)
   if (typeof dmRenderRaf !== 'undefined' && dmRenderRaf) { cancelAnimationFrame(dmRenderRaf); dmRenderRaf = 0; }
   if (typeof msgWatchdog !== 'undefined' && msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
@@ -6869,6 +6888,7 @@ function initAppForUser() {
   unsub.self = db.collection('users').doc(myUid).onSnapshot(snap => {
     if (!snap.exists) return;
     myProfile = snap.data();
+    if (avatarWanted) myProfile.avatar = avatarWanted;   // (a save that's still on its way: saveAvatarLook())
     profileCache[myUid] = myProfile;
     if (OVERLAY_WINDOW) {
       // Only what the overlay shows. Bans, account deletion, redirects, music and games are the main window's job.
@@ -6900,6 +6920,7 @@ function initAppForUser() {
     chessNotice();          // a chess challenge, or an answer to yours (v4.85)
     shopGiftNotice();       // someone bought you something off your wish list (v4.85)
     syncBuffsButton();      // the Buffs button's count (v4.85)
+    if ([...comingTo(myProfile)].some(k => k.startsWith('avatar:'))) ensureAvatarItems();   // (so its name is known when it gets here)
     if (window.FxShopPlus) FxShopPlus.profileChanged();   // deliveries on their way or just in (#128, shop-plus.js)
     maybeShowAppPrompt();
     refreshPushSub();
@@ -6942,7 +6963,7 @@ function initAppForUser() {
     if (!$('settings-modal').classList.contains('hidden')) populateSettings();
     if (currentView === 'friends') renderFriendsView();
     if (currentView === 'quests') renderQuests();
-    refreshInventory();
+    refreshCustomize();
     noteEarnedTitles();
     // Avoid rebuilding the whole message list on every Orb / gameMinutes / activity / lastSeen profile tick
     const viewSig = JSON.stringify([
@@ -7088,7 +7109,7 @@ function renderServerRail(servers) {
 }
 
 $('rail-home').onclick = () => showHomeView();
-// Games is a button in the rail since 2026-12-21 (the Inventory has its old place in the Home list)
+// Games is a button in the rail since 2026-12-21
 $('rail-games').onclick = () => goHomePage('quests');
 $('rail-games').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goHomePage('quests'); } };
 function railGamesOn(on) { $('rail-games').classList.toggle('active', on); if (on) $('rail-home').classList.remove('active'); }
@@ -7762,7 +7783,7 @@ function hideMainPageViews() {
   railGamesOn(false);
   $('friends-view').classList.add('hidden');
   $('quests-view').classList.add('hidden');
-  $('inventory-view').classList.add('hidden');
+  closeCustomize();
   $('pass-view').classList.add('hidden');
   $('shop-view').classList.add('hidden');
   $('casino-view').classList.add('hidden');
@@ -7820,12 +7841,14 @@ function openCodes() {
   if (nav) nav.click();
   setTimeout(() => { if (!isMobile()) $('redeem-code-input').focus(); }, 50);
 }
-function openHomeMainView(which) {
+function openHomeMainView(which, want) {   // (want: what Customize opens at, see openCustomizeAt())
   if (which === 'codes') { openCodes(); return; }
+  if (which === 'inventory') { which = 'customize'; want = { ...want, half: 'profile' }; }   // (its old name)
   if (which !== 'friends' && typeof window.jailGuardNav === 'function') {
-    const labels = { quests: 'play Games', inventory: 'open your Inventory (Shop items)', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
+    const labels = { quests: 'play Games', customize: 'open Customize in the Shop', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
     if (!window.jailGuardNav(labels[which] || 'open that')) return;
   }
+  if (which === 'customize' && currentView === 'customize' && czHalf) { showCustomizeHalf((want && want.half) || czHalf, want); setMobilePane('chat'); return; }   // (it's open already)
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
   currentDMId = null; currentDMOtherUid = null; currentGroupDMId = null;
   if (unsub.messages) { unsub.messages(); unsub.messages = null; }
@@ -7842,9 +7865,9 @@ function openHomeMainView(which) {
   setChatHeaderHash('');
   if (which === 'friends') { currentView = 'friends'; $('chat-header-title').textContent = 'Friends'; $('friends-view').classList.remove('hidden'); renderFriendsView(); }
   else if (which === 'quests') { currentView = 'quests'; $('chat-header-title').textContent = 'Games'; $('quests-view').classList.remove('hidden'); renderQuests(); }
-  else if (which === 'inventory') { currentView = 'inventory'; $('chat-header-title').textContent = 'Inventory'; $('inventory-view').classList.remove('hidden'); openInventory(); }
+  else if (which === 'customize') { currentView = 'customize'; $('chat-header-title').textContent = 'Shop'; $('customize-view').classList.remove('hidden'); showCustomizeBtn('customize'); openCustomize(want); }
   else if (which === 'pass') { currentView = 'pass'; $('chat-header-title').textContent = 'Seasonal Pass'; $('pass-view').classList.remove('hidden'); if (window.FxSeason) FxSeason.openPass($('pass-view')); }
-  else if (which === 'shop') { currentView = 'shop'; $('chat-header-title').textContent = 'Shop'; $('shop-view').classList.remove('hidden'); openShop(); }
+  else if (which === 'shop') { currentView = 'shop'; $('chat-header-title').textContent = 'Shop'; $('shop-view').classList.remove('hidden'); showCustomizeBtn('shop'); if (shopBack) { ensureCatalogsLoaded(); ensureAvatarItems(); refreshOpenShopPanes(); } else openShop(); }
   else if (which === 'casino') { currentView = 'casino'; $('chat-header-title').textContent = 'Casino'; $('casino-view').classList.remove('hidden'); if (typeof openCasino === 'function') openCasino(); }
   else if (which === 'bank') { currentView = 'bank'; $('chat-header-title').textContent = 'Bank'; $('bank-view').classList.remove('hidden'); if (typeof openBank === 'function') openBank(); }
   if (which === 'quests') railGamesOn(true); else $('rail-home').classList.add('active');
@@ -7854,20 +7877,223 @@ function openHomeMainView(which) {
   if (typeof window.hackRenderChatHooks === 'function') window.hackRenderChatHooks();
 }
 
-// The Inventory (inventory.js with inventory.css, 2026-12-21): everything you own, to put on or take off. Loaded when
-// it's opened. refreshInventory() draws it again after anything that can change it; it does nothing while it's closed.
-let inventoryMod = null, inventoryLive = null;
-function openInventory() {
-  const el = $('inventory-view');
-  ensureCatalogsLoaded();
-  if (!inventoryLive) el.innerHTML = '<div class="mp-body"><div class="empty">Loading your items...</div></div>';
-  if (!inventoryMod) inventoryMod = import('./inventory.js?v=1').then(m => (inventoryLive = m));
-  inventoryMod.then(m => { if (currentView === 'inventory') m.open(el); }).catch(e => {
-    inventoryMod = null; console.error(e);
-    el.innerHTML = '<div class="mp-body"><div class="empty">Your items could not load. Check your connection and open this page again.</div></div>';
+// ---------- Customize (2026-12-22) ----------
+// The Shop's other page, behind the button next to the word Shop. Avatar (customize.js) is your body in the 3D games and
+// everything it can wear, to try on and buy. Profile (inventory.js) is everything else you own, to put on or take off.
+// Each half loads the first time it's opened. refreshCustomize() draws the open one again after anything that can change
+// it, and does nothing while the page is closed.
+const CZ_HALF_KEY = 'frixion_customize_half';
+let czHalf = '';         // the half that's open ('' while the page is closed)
+let shopBack = false;    // (going back to the Shop from here leaves it the way it was)
+let customizeMod = null, customizeLive = null, inventoryMod = null, inventoryLive = null, avatarMakerMod = null;
+const czCall = fn => { try { if (customizeLive) customizeLive[fn](); } catch (e) { console.error(e); } };   // (a mistake in there must not keep you on the page)
+const czNote = text => `<div class="mp-body"><div class="empty">${text}</div></div>`;
+// want: { half, item, tab, group }, all optional. Without a half it's the one you used last on this device.
+function openCustomize(want) {
+  let half = want && want.half;
+  if (!half) { try { half = localStorage.getItem(CZ_HALF_KEY); } catch (e) {} }
+  showCustomizeHalf(half === 'profile' ? 'profile' : 'avatar', want);
+}
+function showCustomizeHalf(half, want) {
+  if (czHalf === 'avatar' && half !== 'avatar') czCall('leave');
+  czHalf = half;
+  try { localStorage.setItem(CZ_HALF_KEY, half); } catch (e) {}
+  $('cz-halves').dataset.half = half;
+  ['avatar', 'profile'].forEach(h => { const b = $('cz-half-' + h), on = h === half; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+  $('cz-avatar').classList.toggle('hidden', half !== 'avatar');
+  $('inventory-view').classList.toggle('hidden', half !== 'profile');
+  syncCustomizeOrbs();
+  ensureCatalogsLoaded(); ensureAvatarItems();
+  if (half === 'avatar') openAvatarHalf(want); else openInventory();
+}
+function openAvatarHalf(want) {
+  const el = $('cz-avatar'), at = want && (want.item || want.tab || want.group) ? want : null;
+  if (!customizeLive) el.innerHTML = czNote('Loading your avatar...');
+  if (!customizeMod) customizeMod = import('./customize.js?v=1').then(m => (customizeLive = m));
+  customizeMod.then(m => (czHalf === 'avatar' ? m.open(el, at) : null)).catch(e => {
+    if (!customizeLive) customizeMod = null;
+    console.error(e);
+    el.innerHTML = czNote('Your avatar could not load. Check your connection and open this page again.');
   });
 }
-function refreshInventory() { if (inventoryLive && currentView === 'inventory') inventoryLive.refresh(); }
+function openInventory() {
+  const el = $('inventory-view');
+  if (!inventoryLive) el.innerHTML = czNote('Loading your items...');
+  if (!inventoryMod) inventoryMod = import('./inventory.js?v=2').then(m => (inventoryLive = m));
+  inventoryMod.then(m => { if (czHalf === 'profile') m.open(el); }).catch(e => {
+    if (!inventoryLive) inventoryMod = null;
+    console.error(e);
+    el.innerHTML = czNote('Your items could not load. Check your connection and open this page again.');
+  });
+}
+function closeCustomize() {   // (from hideMainPageViews(), and when you log out)
+  $('customize-view').classList.add('hidden');
+  showCustomizeBtn('');
+  const was = czHalf; czHalf = '';
+  if (was === 'avatar') czCall('leave');
+}
+function refreshCustomize() {
+  if (!czHalf) return;
+  syncCustomizeOrbs();
+  if (czHalf === 'avatar') czCall('refresh'); else if (inventoryLive) inventoryLive.refresh();
+}
+function syncCustomizeOrbs() {
+  const box = $('cz-orbs'), n = myProfile ? orbsLabel(myProfile) : '';
+  if (box.dataset.n !== n) { box.dataset.n = n; box.innerHTML = `${orbIconSVG(16)}<span>${esc(n)}</span>`; }
+}
+// The button is there on the Shop and on Customize. On Customize it's highlighted, and it and the word Shop both go back.
+function showCustomizeBtn(view) {
+  const btn = $('shop-customize-btn'), word = $('chat-header-title'), on = view === 'customize';
+  btn.classList.toggle('hidden', !view); btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on));
+  word.classList.toggle('is-link', on);
+  if (on) { word.setAttribute('role', 'button'); word.tabIndex = 0; word.title = 'Back to the Shop'; }
+  else ['role', 'tabindex', 'title'].forEach(a => word.removeAttribute(a));
+}
+function backToShop() { shopBack = true; try { goHomePage('shop'); } finally { shopBack = false; } }
+$('shop-customize-btn').onclick = () => (currentView === 'customize' ? backToShop() : openCustomizeAt());
+$('chat-header-title').addEventListener('click', () => { if (currentView === 'customize') backToShop(); });
+$('chat-header-title').addEventListener('keydown', e => { if (currentView === 'customize' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); backToShop(); } });
+['avatar', 'profile'].forEach((h, i, all) => {
+  const b = $('cz-half-' + h);
+  b.onclick = () => { if (czHalf !== h) showCustomizeHalf(h); };
+  b.onkeydown = e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); const o = $('cz-half-' + all[1 - i]); o.click(); o.focus(); };
+});
+// Opens it from anywhere. item: an id or the item itself, which is tried on.
+function openCustomizeAt(want) {
+  want = { ...want };
+  if (!want.half && (want.item || want.tab || want.group)) want.half = 'avatar';
+  goHomePage('customize', want);
+}
+// Staff make and change avatar items in games/avatar/maker.js: { id } to change one, { group } for a new one of that kind
+async function openAvatarMaker(want) {
+  if (!isAdmin && !isOwner) return;
+  try {
+    if (!avatarMakerMod) avatarMakerMod = import('./games/avatar/maker.js?v=1');
+    const m = await avatarMakerMod;
+    await ensureAvatarItems();
+    if (avatarItemsState === 'off') toast('Avatar items aren\'t set up on the server yet, so nothing can be saved.', 'error');
+    await m.openMaker({ ...want });
+  } catch (e) { avatarMakerMod = null; console.error(e); toast('The item maker could not load. Check your connection and try again.', 'error'); }
+}
+
+// ---- avatar items ----
+// avatarKit is games/avatar/items.js: the items that come with Frixion, the groups, and what a look may hold. Staff-made
+// ones are in shopAvatar, listened to from the first time something needs them (not at sign-in).
+let avatarKit = null, avatarKitLoad = null, staffAvatarItems = [], avatarAll = [], avatarMap = new Map();
+let avatarItemsState = '';   // '' not asked for, 'wait', 'ok', or 'off' when the table isn't there
+let avatarItemsReady = null, avatarItemsIn = null;   // (Ready: the kit is here and the list is on its way. In: the list's first answer.)
+const avatarCatalog = () => avatarAll;
+const avatarItemOf = id => avatarMap.get(id && typeof id === 'object' ? id.id : id) || null;
+function listAvatarItems() { avatarAll = avatarKit ? [...avatarKit.ITEMS, ...staffAvatarItems] : []; avatarMap = new Map(avatarAll.map(i => [i.id, i])); }
+function loadAvatarKit() {
+  if (!avatarKitLoad) avatarKitLoad = import('./games/avatar/items.js').then(m => { avatarKit = m; listAvatarItems(); return m; }, e => { avatarKitLoad = null; throw e; });
+  return avatarKitLoad;
+}
+function ensureAvatarItems() {
+  if (!myUid || OVERLAY_WINDOW) return loadAvatarKit().then(() => {});
+  if (!avatarItemsReady) {
+    const uid = myUid; let got;
+    avatarItemsState = 'wait';
+    avatarItemsIn = new Promise(r => { got = r; });
+    avatarItemsReady = loadAvatarKit().then(() => {
+      if (myUid !== uid) return;
+      startCatalog('avatar', () => subscribeAvatarItems(got));
+      avatarItemsChanged();
+    }, e => { avatarItemsReady = null; avatarItemsState = ''; got(); throw e; });
+    avatarItemsReady.catch(e => console.warn('Avatar items did not load.', e));   // (most callers don't wait for it)
+  }
+  return avatarItemsReady;
+}
+function subscribeAvatarItems(got) {
+  let had = new Map();
+  const made = i => timeValue(i.createdAt) || Number.MAX_SAFE_INTEGER;   // (one that's being saved right now has no time yet)
+  catalogUnsubs.push(db.collection('shopAvatar').onSnapshot(snap => {
+    const now = new Map();
+    snap.forEach(d => {   // (one that didn't change stays the same object, so nothing made from it is made again)
+      const raw = d.data(), sig = JSON.stringify(raw), was = had.get(d.id);
+      now.set(d.id, was && was.sig === sig ? was : { sig, item: avatarKit.cleanItem(d.id, raw) });
+    });
+    had = now;
+    staffAvatarItems = [...now.values()].map(x => x.item).filter(Boolean).sort((a, b) => made(b) - made(a));
+    avatarItemsState = 'ok'; got(); avatarItemsChanged();
+  }, err => { console.warn('The list of avatar items could not be read.', err); avatarItemsState = 'off'; got(); avatarItemsChanged(); }));
+}
+function avatarItemsChanged() {
+  listAvatarItems();
+  refreshOpenShopPanes(shopActiveTab === 'delivery' ? undefined : 'avatar');   // (the Delivery tab names them too)
+  if ($('admin-panel-modal').classList.contains('hidden')) return;
+  renderAdminAvatarList();
+  if (bundleEditorReady) { renderBundlePicked(); renderBundleSearch(); }
+}
+function resetAvatarItems() {   // (the next account loads its own)
+  staffAvatarItems = []; avatarItemsState = ''; avatarItemsReady = avatarItemsIn = avatarWanted = avatarBefore = null; avatarQueue = Promise.resolve(); avatarReads.clear();
+  listAvatarItems();
+}
+
+// ---- what an avatar wears (users.avatar) ----
+// A look with only what `owned` has. find: the items, so the limits of each group count too.
+function ownedLook(look, owned, find) {
+  const l = avatarKit.cleanLook(look, find), has = new Set(Array.isArray(owned) ? owned : []), mine = ids => ids.filter(id => has.has(id));
+  return { colors: l.colors, wear: mine(l.wear), moves: Object.fromEntries(Object.entries(l.moves).filter(([, id]) => has.has(id))), emotes: l.emotes.filter(id => has.has(id) || avatarKit.isFreeEmote(id)) };
+}
+// ...as it's saved: without the empty parts, and without the emote ring while it's the usual one (one id that isn't owned
+// would refuse the whole save)
+const avatarToSave = (look, owned = myProfile && myProfile.ownedAvatar) => Object.fromEntries(Object.entries(ownedLook(look, owned, avatarItemOf))
+  .filter(([k, v]) => (k === 'emotes' ? !avatarKit.isUsualRing(v) : (Array.isArray(v) ? v : Object.keys(v)).length)));
+let avatarWanted = null, avatarBefore = null;   // the look that's being saved (null: none), and the last one that was
+let avatarQueue = Promise.resolve();            // saves go one after another, so the last one is what stays
+function saveAvatarLook(look) {
+  if (!avatarKit) return loadAvatarKit().then(() => saveAvatarLook(look), () => false);
+  if (!myUid || !myProfile) return Promise.resolve(false);
+  const uid = myUid, next = avatarToSave(look);
+  if (!avatarWanted) avatarBefore = myProfile.avatar;
+  avatarWanted = myProfile.avatar = next;   // (shows at once)
+  const run = avatarQueue.then(async () => {
+    if (myUid !== uid || !myProfile) return false;
+    if (avatarWanted !== next) return true;   // (a newer one is right behind it)
+    try { await db.collection('users').doc(uid).update({ avatar: next }); }
+    catch (e) {
+      console.error(e);
+      if (myUid !== uid || !myProfile || avatarWanted !== next) return false;
+      avatarWanted = null;
+      if (avatarBefore) myProfile.avatar = avatarBefore; else delete myProfile.avatar;
+      toast('Could not save your avatar.', 'error');
+      refreshOpenShopPanes('avatar');
+      return false;
+    }
+    if (myUid === uid) { avatarBefore = next; if (avatarWanted === next) avatarWanted = null; }
+    return true;
+  });
+  avatarQueue = Promise.race([run, new Promise(r => setTimeout(r, 15000))]).catch(() => {});   // (one that hangs doesn't hold up the rest)
+  return run;
+}
+const avatarWears = (id, p) => !!(id && p && avatarKit && Array.isArray(p.ownedAvatar) && p.ownedAvatar.includes(id) && avatarKit.isWorn(avatarKit.cleanLook(p.avatar), id));
+
+// ---- for the 3D games (setGameApi()) ----
+// Someone's look with only what they own. hash: lookHash() of what they wear now, as their game says it. When the profile
+// this page has doesn't fit it, the profile is read again (for the same hash at most every half minute).
+const avatarReads = new Map();
+async function avatarLookOf(uid, hash) {
+  await loadAvatarKit();
+  const look = p => ownedLook(p && p.avatar, p && p.ownedAvatar), fits = l => hash == null || String(avatarKit.lookHash(l)) === String(hash);
+  if (uid === myUid) return look(myProfile);
+  const l = look(await getProfile(uid));
+  if (fits(l)) return l;
+  let r = avatarReads.get(uid);
+  if (!r || r.hash !== hash || Date.now() - r.at > 30000) {
+    const read = () => db.collection('users').doc(uid).get().then(s => { if (s.exists && myUid) { profileCache[uid] = s.data(); profileFetchedAt[uid] = Date.now(); } }, () => {});
+    r = { hash, at: Date.now(), go: read().then(() => (fits(look(profileCache[uid])) ? null : new Promise(ok => setTimeout(ok, 2500)).then(read))) };   // (their save can still be on its way)
+    avatarReads.set(uid, r);
+  }
+  await r.go;
+  return look(profileCache[uid]);
+}
+async function avatarItemsFor(ids) {
+  await ensureAvatarItems();
+  const want = [...new Set(ids || [])];
+  if (want.some(id => !avatarItemOf(id))) await Promise.race([avatarItemsIn, new Promise(r => setTimeout(r, 8000))]);
+  return new Map(want.map(id => [id, avatarItemOf(id)]).filter(x => x[1]));
+}
 
 // Tracks the last message timestamp we've already pinged for, per DM/group
 // DM, so a conversation doc changing for some unrelated reason (a setting
@@ -9603,6 +9829,7 @@ function openShopAt(tabKey, item) {
   closeModal('profile-modal');
   if (gameWin && !gameWin.hidden) closeGame();   // (a profile opened from chess sits over the game window)
   if (item && /^pass-/.test(item.from || '')) { goHomePage('pass'); return; }
+  if (tabKey === 'avatar') { openCustomizeAt({ half: 'avatar', item }); return; }   // (they're tried on and bought there)
   goHomePage('shop');
   if ($('shop-view').classList.contains('hidden')) return;   // (the Shop is closed to you right now)
   if (item && item.winter) { tabKey = 'holiday'; item = null; }
@@ -17658,7 +17885,6 @@ async function renderMobileNotif() {
   body.querySelectorAll('[data-openprofile]').forEach(b => b.onclick = () => openProfileModal(b.dataset.openprofile));
 }
 const YOU_ICONS = {
-  inventory: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v8.500a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 5 19.500z"/><path d="M9 5.300V4a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 4v1.300"/><path d="M8.500 21v-5a1.500 1.500 0 0 1 1.500-1.500h4a1.500 1.500 0 0 1 1.500 1.500v5M9.500 10h5"/></svg>',
   account: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.400 3.600-7 8-7s8 2.600 8 7H4Z"/></svg>',
   activity: ACT_ICONS.playing,
   keyboard: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm2 2.500v1.500h1.500V8.500H5Zm3.500 0v1.500H10V8.500H8.500Zm3.500 0v1.500h1.500V8.500H12Zm3.500 0v1.500H17V8.500h-1.500ZM5 12v1.500h1.500V12H5Zm3.500 3.500H15.500V14H8.500v1.500Z"/></svg>',
@@ -17705,7 +17931,7 @@ function renderMobileYou() {
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('inventory', 'Inventory', 'inventory')}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}</div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}</div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
@@ -18026,8 +18252,8 @@ async function executeHelldiveActions(actions) {
       } else if (t === 'open_view') {
         const v = String(a.view || '').toLowerCase();
         // (the home pages open through goHomePage; the old openShopView/openGamesView/... never existed, 2026-12-20)
-        const homeView = { shop: 'shop', friends: 'friends', games: 'quests', inventory: 'inventory', bank: 'bank', codes: 'codes', pass: 'pass', seasonalpass: 'pass', seasonal_pass: 'pass' }[v];
-        if (homeView) { goHomePage(homeView); done.push('opened ' + v.charAt(0).toUpperCase() + v.slice(1)); }
+        const homeView = { shop: 'shop', friends: 'friends', games: 'quests', customize: 'customize', avatar: 'customize', inventory: 'inventory', bank: 'bank', codes: 'codes', pass: 'pass', seasonalpass: 'pass', seasonal_pass: 'pass' }[v];
+        if (homeView) { goHomePage(homeView, v === 'avatar' ? { half: 'avatar' } : undefined); done.push('opened ' + v.charAt(0).toUpperCase() + v.slice(1)); }
         else if (v === 'casino') { if (typeof window.openCasino === 'function') window.openCasino(); done.push('opened Casino'); }
         else if (v === 'sapphireai') { if (typeof window.openSapphireAI === 'function') window.openSapphireAI(); done.push('opened SapphireAI'); }
         else if (v === 'terminal') { if (typeof openFullscreenTerminal === 'function') openFullscreenTerminal(); done.push('opened Terminal'); }
@@ -20968,7 +21194,11 @@ function fxTextHTML(text, fx) {
 // ============================================================
 function orbIconSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg>`; }
 
+// An avatar item's picture. One without (its picture couldn't be made) gets the F6 body, drawn flat.
+const AVATAR_FIGURE = `<svg viewBox="-1 -1 42 54.5" class="av-figure" aria-hidden="true">${[[13.75, 0, 12.5, 12.5], [10, 12.5, 20, 20], [0, 12.5, 10, 20], [30, 12.5, 10, 20], [10, 32.5, 10, 20], [20, 32.5, 10, 20]].map(([x, y, w, h]) => `<rect x="${x + 0.4}" y="${y + 0.4}" width="${w - 0.8}" height="${h - 0.8}" rx="1.5"/>`).join('')}</svg>`;
+const avatarPicHTML = item => (item.pic ? `<img class="av-pic" src="${esc(item.pic)}" alt="" loading="lazy" draggable="false">` : AVATAR_FIGURE);
 function shopItemPreviewHTML(key, item, p = myProfile) {   // (p: who wears it, for a profile's wishlist)
+  if (key === 'avatar') return `<div class="sic-avatar-preview">${avatarPicHTML(item)}</div>`;
   if (key === 'titles') return `<div class="sic-title-preview">${avatarHTML(38, p.avatarColor, initials(p.username), null, p.avatarUrl)}<span class="stp-name">${esc(displayNameOf(p))}</span>${titleChipHTML(item)}</div>`;
   if (key === 'badges') return `<div class="sic-badge-preview">${badgeSvg(item.svg, item.color, 52)}</div>`;
   if (key === 'decorations') return `<div class="sic-deco-stage">${avatarHTML(72, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, item.id)}</div>`;
@@ -21050,7 +21280,7 @@ function wireFreeThemeButtons(wrap) {
 }
 
 function itemCutscenes(item) { return item.cutscenes || (item.cutscene ? [{ src: item.cutscene, label: 'Cutscene' }] : []); }
-const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping', fonts: 'Font', titles: 'Title' };
+const SHOP_KIND_LABELS = { themes: 'Theme', decorations: 'Decoration', masks: 'Mask', nameplates: 'Nameplate', profile_effects: 'Profile Effect', profile_frames: 'Profile Frame', badges: 'Badge', banners: 'Banner', music: 'Music', pings: 'Ping', fonts: 'Font', titles: 'Title', avatar: 'Avatar Item' };
 function defaultPingCardHTML() {
   const active = !myProfile || !myProfile.equippedPing;
   return `<div class="shop-item-card is-music-card is-ping-card is-default-ping" data-item="__default__" data-cat="pings">
@@ -21075,13 +21305,14 @@ function shopItemCardHTML(key, item, showKind) {
       controls = `<div class="sic-music-controls" data-mstate="${mstate}">${musicCardControlsHTML(isCur, isPlaying)}</div>`;
     }
   } else {
-    const equipped = key === 'badges' ? (owned && equippedBadgesOf(myProfile).includes(item.id)) : (myProfile[def.equipField] === item.id);
+    const equipped = key === 'badges' || key === 'avatar' ? owned && itemWorn(key, item.id) : (myProfile[def.equipField] === item.id);
     const action = equipped ? 'unequip' : owned ? 'equip' : 'buy';
     const label = equipped ? 'Unequip' : owned ? 'Equip' : `${orbIconSVG(13)}<span>${fmtOrbs(shopPriceOf(item))}</span>`;
     const priceTip = action === 'buy' ? shopPriceTip(item) : '';
     const actionBtn = action === 'buy' && onWay ? onWay : `<button class="sic-btn${equipped ? ' is-equipped' : owned ? ' is-owned' : ''}" data-action="${action}"${priceTip}>${label}</button>`;
     controls = key === 'pings'
       ? `<div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-ping="${esc(item.id)}" aria-label="Test ${esc(item.name)}">Test</button>${actionBtn}</div>`
+      : key === 'avatar' && action === 'buy' && !onWay ? `<div class="sic-ping-actions sic-try"><button type="button" class="sic-ping-test" data-try-on="${esc(item.id)}" aria-label="Try on ${esc(item.name)}">Try on</button>${actionBtn}</div>`
       : actionBtn;
   }
   return `<div class="shop-item-card${key === 'themes' ? ' is-theme-card' : ''}${(key === 'music' || key === 'pings') ? ' is-music-card' : ''}${key === 'pings' ? ' is-ping-card' : ''}${item.hero ? ' is-hero' : ''}" data-item="${esc(item.id)}" data-cat="${key}">
@@ -21128,6 +21359,7 @@ function wireShopCardButtons(wrap) {
     };
   });
   wrap.querySelectorAll('[data-open-pass]').forEach(b => { b.onclick = () => goHomePage('pass'); });
+  wrap.querySelectorAll('[data-try-on]').forEach(b => { b.onclick = e => { e.stopPropagation(); openCustomizeAt({ half: 'avatar', item: b.dataset.tryOn }); }; });
   wrap.querySelectorAll('.shop-item-card[data-cat]').forEach(card => {
     const key = card.dataset.cat;
     const id = card.dataset.item;
@@ -21161,7 +21393,7 @@ function shopItemOf(cat, id) {
   const def = SHOP_CATEGORY_DEFS[cat];
   return (def && def.catalog.find(i => i.id === id)) || winterItemOf(cat, id) || (cat === 'titles' && EARNED_TITLE_BY_ID.get(id)) || null;
 }
-// What you own of one kind, newest first, and whether you're wearing it: the Inventory and the profile's editing bar
+// What you own of one kind, newest first, and whether you're wearing it: Customize and the profile's editing bar
 function ownedItemsOf(cat, p = myProfile) {
   const def = SHOP_CATEGORY_DEFS[cat];
   if (!def || !p) return [];
@@ -21169,7 +21401,7 @@ function ownedItemsOf(cat, p = myProfile) {
   const mine = [...new Set(p[def.ownedField] || [])].reverse().map(id => all.get(id) || winterItemOf(cat, id)).filter(Boolean);
   return cat === 'titles' ? [...EARNED_TITLES.filter(t => titleEarned(t, p)), ...mine] : mine;
 }
-const itemWorn = (cat, id, p = myProfile) => (cat === 'badges' ? equippedBadgesOf(p).includes(id) : !!id && p[SHOP_CATEGORY_DEFS[cat].equipField] === id);
+const itemWorn = (cat, id, p = myProfile) => (cat === 'badges' ? equippedBadgesOf(p).includes(id) : cat === 'avatar' ? avatarWears(id, p) : !!id && p[SHOP_CATEGORY_DEFS[cat].equipField] === id);
 const BUFF_GIVING = [1000, 10000, 50000, 250000, 1000000];   // Orbs given: 2, 4, 6, 8, 10% off the Shop
 const BUFF_RESPECT = [5000, 50000, 250000];                  // Orbs received: 10, 20, 30% more credit score, less FBI heat
 const BUFF_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
@@ -21243,10 +21475,10 @@ function syncFavHearts() {
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = favTip(on, keys.length);
   });
 }
-$('shop-view').addEventListener('click', e => {
+['shop-view', 'customize-view'].forEach(v => $(v).addEventListener('click', e => {
   const b = e.target.closest('.sic-fav[data-fav]');
   if (b) toggleFavorites(b.dataset.fav.split(' '));
-});
+}));
 async function toggleFavorites(keys) {
   if (!myProfile || !myUid) return;
   const cur = favList(), add = keys.filter(k => !cur.includes(k)), on = add.length > 0;
@@ -21256,13 +21488,13 @@ async function toggleFavorites(keys) {
   }
   const next = on ? [...add, ...cur].slice(0, FAV_MAX * 2) : cur.filter(x => !keys.includes(x));
   myProfile.favorites = next;   // (shows at once, and goes back if it doesn't save)
-  syncFavHearts(); redrawProfileWish();
+  syncFavHearts(); redrawProfileWish(); refreshCustomize();
   if (shopActiveTab === 'favorites') renderShopFavorites();
   try {
     await db.collection('users').doc(myUid).update({ favorites: next });
     if (on) eggFindOnce('heartfelt');
   } catch (e) {
-    myProfile.favorites = cur; syncFavHearts(); redrawProfileWish();
+    myProfile.favorites = cur; syncFavHearts(); redrawProfileWish(); refreshCustomize();
     if (shopActiveTab === 'favorites') renderShopFavorites();
     toast('Could not save that.', 'error');
   }
@@ -21327,6 +21559,7 @@ function renderProfileWishList(p, username, isSelf, isBot) {
   if (isBot || !p) { box.innerHTML = ''; return; }
   if (isSelf && myProfile) p = myProfile;
   if (Array.isArray(p.favorites) && p.favorites.length) ensureCatalogsLoaded();   // (staff-made items on it)
+  if (Array.isArray(p.favorites) && p.favorites.some(k => String(k).startsWith('avatar:'))) ensureAvatarItems();   // (this draws again when they're in)
   const all = favEntries(p).filter(e => SHOP_CATEGORY_DEFS[e.cat] && e.id !== '__default__'), want = all.filter(e => !e.owned);
   if (profileWishSort !== 'new') want.sort((a, b) => (shopPriceOf(a.item) - shopPriceOf(b.item)) * (profileWishSort === 'low' ? 1 : -1));
   const list = [...want, ...all.filter(e => e.owned)], coming = comingTo(p), who = displayNameOf(p);
@@ -21408,6 +21641,7 @@ function shopGiftNotice() {
   const fresh = [n, ...(Array.isArray(n.more) ? n.more : [])].filter(g => g && typeof g.from === 'string' && Number(g.at) > seen && Date.now() - Number(g.at) <= 3 * 86400000);
   if (!fresh.length) return;
   ensureCatalogsLoaded();
+  if (fresh.some(g => g.cat === 'avatar')) ensureAvatarItems();
   let tries = 0;
   const say = () => {
     if (myUid !== me) return;
@@ -21488,8 +21722,8 @@ document.addEventListener('fx-hack-summary', () => syncBuffsButton());
   btn.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
 })();
 
-// Featured is split into one section per kind of item. Pings & Music come first, so new tracks and pings sit at the top.
-const SHOP_FEATURED_ORDER = ['pings', 'music', 'fonts', 'titles', 'themes', 'banners', 'decorations', 'masks', 'nameplates', 'profile_effects', 'profile_frames'];
+// Featured is split into one section per kind of item: avatar items, then Pings & Music, so new tracks and pings sit near the top.
+const SHOP_FEATURED_ORDER = ['avatar', 'pings', 'music', 'fonts', 'titles', 'themes', 'banners', 'decorations', 'masks', 'nameplates', 'profile_effects', 'profile_frames'];
 // Sets of items shown together at the top of Featured, whatever kind each one is (items say which with collection)
 // (bundle: the Bundles tab's bundle with the whole set, linked from the row while it's for sale)
 const SHOP_COLLECTIONS = [
@@ -21815,6 +22049,7 @@ function shopUnownedSummary() {
   let count = 0, total = 0;
   const seenByField = {}, pend = shopPendingKeys();   // (#128: what's on its way isn't bought again)
   Object.entries(SHOP_CATEGORY_DEFS).forEach(([key, def]) => {
+    if (key === 'avatar' && avatarItemsState !== 'ok') return;   // (the server doesn't sell them before their table is there)
     const have = new Set((myProfile && myProfile[def.ownedField]) || []);
     const seen = seenByField[def.ownedField] || (seenByField[def.ownedField] = new Set());
     def.catalog.forEach(item => {
@@ -21841,27 +22076,28 @@ function updateBuyEntireShopBtn() {
     top.title = `Buy all ${count.toLocaleString()} remaining items across every category (${total.toLocaleString()} Orbs)`;
   }
 }
-function promptBuyEntireShop() {
+async function promptBuyEntireShop() {
   if (!myProfile || shopBuying) return;
+  await ensureAvatarItems().then(() => Promise.race([avatarItemsIn, new Promise(r => setTimeout(r, 5000))])).catch(() => {});   // (so the price has them in it)
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   const { count, total } = shopUnownedSummary();
   if (!count) { toast(shopPendingKeys().size ? 'Everything you don\'t own is already on its way.' : 'You already own the entire Shop.'); return; }
   const body = hasInfiniteOrbs(myProfile)
     ? `Buy all ${count.toLocaleString()} remaining items across every category in the Shop? Nothing gets equipped.`
     : `Buy all ${count.toLocaleString()} remaining items across every category in the Shop for ${fmtOrbs(total)} Orbs (${total.toLocaleString()} Orbs)? Nothing gets equipped.`;
-  confirmAction({ title: 'Buy Entire Shop', body, confirmLabel: 'Buy Entire Shop', danger: false, onConfirm: buyEntireShop });
+  confirmAction({ title: 'Buy Entire Shop', body, confirmLabel: 'Buy Entire Shop', danger: false, onConfirm: () => buyEntireShop(total) });
 }
-async function buyEntireShop() {
+async function buyEntireShop(total = shopUnownedSummary().total) {
   if (shopBuying) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   shopBuying = true;
   try {
     await flushEarn();
     if (myProfile && platformRank(myProfile) >= 2) await syncShopPrices();
-    const { total } = shopUnownedSummary();
+    // (`price`: what this page showed. The server never charges more: it answers with the new total, and you're asked again)
     const r = typeof bankWithPayment === 'function'
-      ? await bankWithPayment('Buy Entire Shop', total, pay => orbsCall('buyshop', pay))
-      : await orbsCall('buyshop', {});
+      ? await bankWithPayment('Buy Entire Shop', total, pay => orbsCall('buyshop', { ...pay, price: total }))
+      : await orbsCall('buyshop', { price: total });
     if (shopDeliveryAnswer(r, 'The Entire Shop')) return;   // (#128)
     Object.entries(r.added || {}).forEach(([field, ids]) => {
       myProfile[field] = [...new Set([...(myProfile[field] || []), ...ids])];
@@ -21871,8 +22107,11 @@ async function buyEntireShop() {
     if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
     checkAllBadges();
     refreshOpenShopPanes();
-  } catch (e) { if (!e.cancelled) toast(e.message || 'Could not buy the entire Shop.', 'error'); }
-  finally { shopBuying = false; }
+  } catch (e) {
+    if (e.total > total) {
+      confirmAction({ title: 'Buy Entire Shop', body: `The Shop has changed. Everything you don't own is now ${fmtOrbs(e.total)} Orbs (${e.total.toLocaleString()} Orbs). Buy it?`, confirmLabel: 'Buy Entire Shop', danger: false, onConfirm: () => buyEntireShop(e.total) });
+    } else if (!e.cancelled) toast(e.message || 'Could not buy the entire Shop.', 'error');
+  } finally { shopBuying = false; }
 }
 if ($('shop-buy-entire-btn')) $('shop-buy-entire-btn').onclick = promptBuyEntireShop;
 function renderShopFeatured() {
@@ -21916,7 +22155,7 @@ function renderShopFeatured() {
   const rushCounts = shopCatalogCounts('rush');
   const activeCounts = shopSectionMode === 'rush' ? rushCounts : classicCounts;
   const rem = shopUnownedSummary();
-  const pillOrder = ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'titles', 'pings', 'music', 'fonts'];
+  const pillOrder = ['avatar', 'themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'titles', 'pings', 'music', 'fonts'];
   const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : 'Entire Shop Owned'}</button>`;
   const heroBanner = `<div class="shop-rush-banner">
         <span class="shop-rush-title">${shopSectionMode === 'rush' ? 'The Great Shop Rush' : 'Original Shop'}</span>
@@ -21936,9 +22175,11 @@ function renderShopFeatured() {
     keys.forEach(key => {
       const def = SHOP_CATEGORY_DEFS[key];
       if (!def) return;
-      const items = def.catalog.filter(item => item.featured && !item.disabled && !item.collection && shopItemInSection(item, 'classic'));
+      // (avatar items: the ones that come with Frixion and the staff-made ones switched to show here. Customize has the rest.)
+      const items = def.catalog.filter(item => (item.featured || (key === 'avatar' && !item.custom)) && !item.disabled && !item.collection && shopItemInSection(item, 'classic'));
       if (!items.length) return;
-      sections.push(`<div class="shop-section-label">${esc(def.label)}</div><div class="${shopGridClass(key)}">${items.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
+      const all = key === 'avatar' ? classicCounts.counts.avatar : 0;
+      sections.push(`<div class="shop-section-label">${esc(def.label)}${all > items.length ? `<button type="button" class="shop-sec-more-link" data-jump-tab="avatar">See all ${all.toLocaleString()}</button>` : ''}</div><div class="${shopGridClass(key)}">${items.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
     });
   } else {
     ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'profile_effects', 'badges'].forEach(key => {
@@ -22247,7 +22488,7 @@ async function buyAllShopItems(key, ids) {
 
 function refreshOpenShopPanes(changedCat) {
   redrawProfileWish();
-  refreshInventory();
+  refreshCustomize();
   if ($('shop-view').classList.contains('hidden')) return;
   $('shop-orb-amt').textContent = orbsLabel(myProfile);
   syncShopSectionBar();
@@ -22324,6 +22565,15 @@ function replayCutscene(key, id, seg) {
 async function equipShopItem(key, id, unequipFlag = false) {
   const def = SHOP_CATEGORY_DEFS[key];
   if (!def) return;
+  if (key === 'avatar') {
+    const item = avatarItemOf(id);
+    if (!avatarKit || (!item && !unequipFlag)) return;
+    const l = avatarKit.cleanLook(myProfile.avatar, avatarItemOf);
+    const saved = saveAvatarLook(unequipFlag ? avatarKit.takeOff(l, id) : avatarKit.putOn(l, item, avatarItemOf));
+    refreshOpenShopPanes();
+    if (await saved) toast(unequipFlag ? 'Unequipped.' : 'Equipped.');
+    return;
+  }
   if (key === 'badges') {
     const cur = equippedBadgesOf(myProfile);
     const removing = unequipFlag || !id;
@@ -22391,7 +22641,7 @@ function shopEquipEggs(key, id) {
 }
 
 function openShop() {
-  ensureCatalogsLoaded();
+  ensureCatalogsLoaded(); ensureAvatarItems();
   shopActiveTab = 'featured';
   shopSectionMode = 'classic';
   Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
@@ -22407,6 +22657,7 @@ function openShop() {
 }
 
 function switchShopTab(tabKey, tabEl) {
+  if (tabKey === 'avatar') { $('shop-browse-menu').classList.add('hidden'); openCustomizeAt({ half: 'avatar' }); return; }   // (Customize is their tab)
   shopActiveTab = tabKey;
   document.querySelectorAll('.shop-tab').forEach(t => t.classList.remove('on'));
   if (tabEl) tabEl.classList.add('on');
@@ -22435,7 +22686,11 @@ document.querySelectorAll('.shop-tab[data-shop-tab]').forEach(tab => {
 document.querySelectorAll('.shop-browse-opt').forEach(opt => {
   opt.onclick = () => switchShopTab(opt.dataset.shopTab, $('shop-browse-toggle'));
 });
-$('shop-browse-toggle').onclick = (e) => { e.stopPropagation(); $('shop-browse-menu').classList.toggle('hidden'); };
+$('shop-browse-toggle').onclick = (e) => {
+  e.stopPropagation();
+  const m = $('shop-browse-menu'); m.style.left = '0'; m.classList.toggle('hidden');
+  m.style.left = Math.min(0, innerWidth - 8 - m.getBoundingClientRect().right) + 'px';   // (it stays inside a narrow window)
+};
 document.addEventListener('click', (e) => { if (!e.target.closest('.shop-browse-wrap')) $('shop-browse-menu').classList.add('hidden'); });
 $('shop-search').addEventListener('input', () => {
   shopLimits[shopActiveTab] = SHOP_PAGE_SIZE;
@@ -22472,7 +22727,7 @@ const BUNDLE_ITEM_ID = /^(?!__)[A-Za-z0-9_-]{1,100}$/;
 const BUNDLE_OWNED = {
   decorations: 'ownedDecorations', masks: 'ownedDecorations', nameplates: 'ownedNameplates', profile_effects: 'ownedProfileEffects',
   profile_frames: 'ownedProfileFrames', badges: 'ownedBadges', themes: 'ownedThemes', banners: 'ownedBanners', music: 'ownedMusic',
-  pings: 'ownedPings', fonts: 'ownedFonts', titles: 'ownedBadges',
+  pings: 'ownedPings', fonts: 'ownedFonts', titles: 'ownedBadges', avatar: 'ownedAvatar',
 };
 // Items are 'kind:id', like favorites. pct: % off the items' total; or price: a set number of Orbs instead.
 const BUILTIN_BUNDLES = [
@@ -22587,19 +22842,25 @@ function bundleQuoteForMe(b, find) {
   if (window.FxShopPlus && typeof FxShopPlus.applyFactory === 'function') q.price = FxShopPlus.applyFactory(q.price);
   return q;
 }
-// What Wear all puts on: every badge, and the first of each other kind (a staff-made bundle could hold two themes).
+// What Wear all puts on: every badge, the avatar items that fit together, and the first of each other kind (a staff-made
+// bundle could hold two themes).
 // Songs aren't worn, so they're left out.
 function bundleWearPlan(b) {
   const plan = [], slots = new Set();
+  let look = null;   // (an avatar with only this bundle's items on)
   b.items.forEach(k => {
     const [cat, id] = bundleItemKey(k), def = SHOP_CATEGORY_DEFS[cat];
     if (!def || cat === 'music' || !bundleOwns(cat, id)) return;
-    if (cat !== 'badges') { if (slots.has(def.equipField)) return; slots.add(def.equipField); }
+    if (cat === 'avatar') {   // (one that would take off another of them stays off)
+      const item = avatarItemOf(id), next = item && avatarKit.putOn(look || avatarKit.cleanLook(null), item, avatarItemOf);
+      if (!next || plan.some(p => p[0] === 'avatar' && !avatarKit.isWorn(next, p[1]))) return;
+      look = next;
+    } else if (cat !== 'badges') { if (slots.has(def.equipField)) return; slots.add(def.equipField); }
     plan.push([cat, id]);
   });
   return plan;
 }
-const bundleWearing = (cat, id) => (cat === 'badges' ? equippedBadgesOf(myProfile).includes(id) : myProfile[SHOP_CATEGORY_DEFS[cat].equipField] === id);
+const bundleWearing = (cat, id) => itemWorn(cat, id);
 const BUNDLE_NOTE_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M9 18.2a2.8 2.8 0 1 1-2-2.7V5.4L19 3v12.2a2.8 2.8 0 1 1-2-2.7V7.6L9 9.4z"/></svg>';
 const BUNDLE_BELL_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M12 3a5.5 5.5 0 0 0-5.5 5.5v3.7L5 15.5h14l-1.5-3.3V8.5A5.5 5.5 0 0 0 12 3zm-2.3 14.2a2.3 2.3 0 0 0 4.6 0z"/></svg>';
 // A theme in small: servers on the left, messages and the message box, in the theme's own colors
@@ -22612,6 +22873,7 @@ function themeMiniHTML(item) {
 function bundleTileArt(cat, item) {
   const me = myProfile, av = size => avatarHTML(size, me.avatarColor, initials(me.username), null, me.avatarUrl);
   if (cat === 'themes') return themeMiniHTML(item);
+  if (cat === 'avatar') return avatarPicHTML(item);
   if (cat === 'decorations') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, item.id);
   if (cat === 'masks') return avatarHTML(36, me.avatarColor, initials(me.username), null, me.avatarUrl, null, undefined, item.id);
   if (cat === 'badges') return badgeSvg(item.svg, item.color, 34);
@@ -22739,11 +23001,15 @@ function buyShopBundle(id) {
 async function wearShopBundle(id) {
   const b = findBundle(id, staffBundles), plan = b && myProfile ? bundleWearPlan(b) : [];
   if (!plan.length) return;
-  const change = {};
+  const change = {}, uid = myUid;
+  let look = null;
+  if (plan.some(p => p[0] === 'avatar')) { await avatarQueue; if (myUid !== uid || !myProfile) return; }   // (an avatar that's still being saved goes first)
   plan.forEach(([cat, itemId]) => {
     if (cat === 'badges') change.equippedBadges = [...new Set([...(change.equippedBadges || equippedBadgesOf(myProfile)), itemId])];
+    else if (cat === 'avatar') { const it = avatarItemOf(itemId); if (it) look = avatarKit.putOn(look || avatarKit.cleanLook(myProfile.avatar, avatarItemOf), it, avatarItemOf); }
     else change[SHOP_CATEGORY_DEFS[cat].equipField] = itemId;
   });
+  if (look) change.avatar = avatarToSave(look);
   // a bought theme goes with the Dark look underneath, as when one is equipped by itself (v4.62)
   if (change.equippedTheme && ['light', 'sync'].includes(myProfile.theme)) change.theme = 'dark';
   try {
@@ -22778,7 +23044,7 @@ function openAdminEntry() {
 
 let adminSelectedUser = null;
 function openAdminPanel() {
-  ensureCatalogsLoaded();
+  ensureCatalogsLoaded(); ensureAvatarItems();
   $('admin-panel-title').textContent = isOwner ? ownerPanelName() : 'Admin Panel';
   // Players and System Hub are two faces of the same panel — the owner sees
   // System Hub in Players' place (it does everything Players did, plus the
@@ -23043,7 +23309,7 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
       renderAdminProfileEffectList(); initEffectEditor();
       renderAdminProfileFrameList(); initFrameEditor();
       renderAdminBannerList(); initBannerEditor();
-      renderAdminMusicList();
+      renderAdminMusicList(); renderAdminAvatarList();
       if (isOwner) { renderAdminPingList(); initBankCardManager(); }
     }
     if (tab.dataset.adminTab === 'quests') { initGagAdmin(); initCcAdmin(); }
@@ -24974,8 +25240,26 @@ document.querySelectorAll('.shop-mgr-tab').forEach(tab => {
     if (section === 'music') updateMusicCardPreview();
     if (section === 'pings') updatePingCardPreview();
     if (section === 'bankcards') initBankCardManager();
+    if (section === 'avatar') { ensureAvatarItems(); renderAdminAvatarList(); }
   };
 });
+
+// ---- Avatar items in the Admin Panel (Shop > Avatar Items): the staff-made ones, each opening the item maker ----
+function renderAdminAvatarList() {
+  const wrap = $('admin-avatar-list');
+  if (!wrap) return;
+  const items = avatarAll.filter(i => i.custom), tag = i => [avatarKit.GROUPS[i.group].one, fmtOrbs(i.price) + ' Orbs', i.featured ? 'Featured' : '', i.disabled ? 'Not for sale' : ''].filter(Boolean).join(' · ');
+  wrap.innerHTML = items.map(i => {
+    const by = shopItemCreator(i);
+    return `<div class="admin-emoji-chip editable${canEditShopItem(i) ? '' : ' locked'}" data-id="${esc(i.id)}" title="Click to change it"><span class="admin-chip-av">${avatarPicHTML(i)}</span><span>${esc(i.name)}</span><span class="admin-chip-tag">${esc(tag(i))}</span>${by ? `<span class="admin-chip-by">by ${esc(shopCreatorName(by))}</span>` : ''}</div>`;
+  }).join('') || `<div class="empty">${avatarItemsState === 'wait' ? 'Loading...' : avatarItemsState === 'off' ? 'Avatar items aren\'t set up on the server yet.' : 'No staff-made avatar items yet.'}</div>`;
+  wrap.querySelectorAll('.admin-emoji-chip').forEach(c => { c.onclick = () => openAvatarMaker({ id: c.dataset.id }); });
+  // who made each one, looked up once
+  const need = [...new Set(items.map(shopItemCreator).filter(u => u && !profileCache[u] && !shopCreatorRequested.has(u)))];
+  need.forEach(u => shopCreatorRequested.add(u));
+  if (need.length) Promise.all(need.map(getProfile)).then(() => { if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminAvatarList(); });
+}
+$('admin-avatar-create').onclick = () => openAvatarMaker();
 
 // ---- Bundles in the Admin Panel (Shop > Bundles, #151) ----
 // Admins and up make, change, hide and delete bundles (config/shopBundles). A bundle is at least 2 items with either a
@@ -25176,7 +25460,7 @@ function initBundleEditor() {
   resetBundleEditor();
 }
 document.querySelectorAll('.admin-tab[data-admin-tab="shopmanage"], .shop-mgr-tab[data-shop-section="bundles"]').forEach(t => {
-  t.addEventListener('click', () => { ensureCatalogsLoaded(); initBundleEditor(); renderAdminBundleList(); });
+  t.addEventListener('click', () => { ensureCatalogsLoaded(); ensureAvatarItems(); initBundleEditor(); renderAdminBundleList(); });
 });
 
 // ---- Bank Card Brands Manager (Co-Owner + Owner in Panel > Shop > Bank Cards) ----
@@ -26089,7 +26373,7 @@ function ownedShopRows(u) {
     (u[field] || []).forEach(id => {
       const limited = limitedItems.get(id), def = limited ? SHOP_CATEGORY_DEFS[limited.cat] : defs.find(d => d.catalog.some(i => i.id === id));
       const item = limited || (def && def.catalog.find(i => i.id === id));
-      rows.push({ field, id, name: item ? item.name : id, label: def ? def.label + (limited ? ' (limited)' : '') : 'Removed item', equipped: def === SHOP_CATEGORY_DEFS.badges ? equippedBadgesOf(u).includes(id) : defs.some(d => u[d.equipField] === id) });
+      rows.push({ field, id, name: item ? item.name : id, label: def ? def.label + (limited ? ' (limited)' : '') : 'Removed item', equipped: def === SHOP_CATEGORY_DEFS.badges ? equippedBadgesOf(u).includes(id) : field === 'ownedAvatar' ? avatarWears(id, u) : defs.some(d => u[d.equipField] === id) });
     });
   });
   return rows;
@@ -26116,6 +26400,10 @@ async function adminRemoveItem(username, field, id) {
         const fresh = (await db.collection('users').doc(username).get()).data() || {};
         const patch = { [field]: FieldValue.arrayRemove(id) };
         defs.forEach(d => { if (fresh[d.equipField] === id) patch[d.equipField] = null; });
+        if (field === 'ownedAvatar' && fresh.avatar) {   // (off their avatar in the same edit: it may only hold what they own)
+          await loadAvatarKit();
+          patch.avatar = avatarToSave(avatarKit.takeOff(avatarKit.cleanLook(fresh.avatar), id), (fresh.ownedAvatar || []).filter(x => x !== id));
+        }
         await db.collection('users').doc(username).update(patch);
         toast(`Removed ${name} from ${username}.`);
       } catch (e) { toast(e.message || 'Could not remove that item.', 'error'); }
@@ -26340,6 +26628,7 @@ async function orbsCall(route, body) {
       quota: j.quota,
       limits: j.limits,
       configured: j.configured,
+      total: j.total,
     });
     if (typeof bankHandleApiError === 'function') bankHandleApiError(err);
     throw err;
@@ -26444,8 +26733,10 @@ addEventListener('pagehide', () => {
 // save them to shopPrices/builtin whenever they differ (unless a newer version of Frixion already saved its own).
 function builtinShopPrices() {
   const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, banners: SHOP_BANNERS, music: MUSIC_TRACKS, fonts: SHOP_FONTS, titles: SHOP_TITLES };
-  return Object.fromEntries(Object.entries(lists).map(([cat, list]) =>
+  const out = Object.fromEntries(Object.entries(lists).map(([cat, list]) =>
     [cat, Object.fromEntries(list.filter(i => !i.disabled && Number.isInteger(i.price) && i.price >= 0).map(i => [i.id, i.price]))]));
+  out.avatar = Object.fromEntries(avatarKit.ITEMS.map(i => [i.id, i.disabled ? -1 : i.price]));   // (the server knows these prices itself too, so one that isn't for sale has to say so: -1)
+  return out;
 }
 const versionNum = v => String(v || '0').split('.').reduce((a, x) => a * 1000 + (parseInt(x, 10) || 0), 0);
 const pricesKey = p => Object.keys(p || {}).sort().map(c => c + ':' + Object.keys(p[c] || {}).sort().map(id => id + '=' + p[c][id]).join(',')).join('|');
@@ -26455,6 +26746,7 @@ async function syncShopPrices() {
   // shopPrices/builtin (2026-12-20). If they never come, nothing is saved.
   for (let i = 0; i < 40 && !shopOverridesLoaded; i++) await new Promise(r => setTimeout(r, 250));
   if (!shopOverridesLoaded) return;
+  try { await loadAvatarKit(); } catch (e) { return; }   // (the built-in avatar items' prices)
   try {
     const ref = db.collection('shopPrices').doc('builtin');
     const snap = await ref.get();
@@ -29788,7 +30080,7 @@ const GAME_TILES = [
 // tb.mazeClr: one character per level, 1 for cleared) and its Orbs paid the same way.
 let mazeMod = null;
 function openMouseMaze(stage) {
-  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=8');
+  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=9');
   mazeMod.then(m => {
     if (currentGameId !== 'maze') return;
     m.open(stage, {
@@ -30036,9 +30328,16 @@ const gameBotActive = id => gameBotOn && gameBotAllowed() && (!id || currentGame
 // (chess locks its own board while BOT plays, so its lobby, bets and buttons still work)
 const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId && currentGameId !== 'chess' && gameWin && !gameWin.hidden);
 
-// While BOT is on, block all human keyboard/text/focus input to the active game until BOT is turned off.
-// Keeps Escape (close game/overlay), the .fg-bar (BOT: ON toggle & close button), overlay chat (#ov-root)
-// and browser/system shortcuts (Ctrl/Meta/Alt or overlay keybind) working normally.
+// While BOT is on, the person's own moves don't reach the game: the keys games use, and the mouse, touch and typing on the
+// game itself. Everything around it still works: the bar at the top, a game's menus (BOT_MENUS: levels, fullscreen, play
+// again), scrolling, F11 and the other F keys, Escape, Tab, shortcuts, the chat over the game, and typing anywhere else.
+const BOT_MENUS = '.mz-bar, .mz-menu, .ts-btn, .sn-btn, .gd-btn, .mg-restart, .xm-lvl, .xm-back2, .gg-shoptab';
+const BOT_KEYS = /^(Arrow(Up|Down|Left|Right)|Enter|Backspace|Delete|Spacebar)$/;
+// Is this part of the game itself, where BOT plays?
+function gameBotPlays(node) {
+  const el = node instanceof Element ? node : node && node.parentElement, stage = gameWin && gameWin.querySelector('#game-stage');
+  return !!(el && stage && el !== stage && stage.contains(el) && !el.closest(BOT_MENUS));
+}
 function gameBotInstallLockout() {
   if (gameBotLockInstalled) return;
   gameBotLockInstalled = true;
@@ -30049,25 +30348,24 @@ function gameBotInstallLockout() {
     const tgt = e.target instanceof Node ? e.target : null;
     if (tgt && typeof ovOpen !== 'undefined' && ovOpen && typeof ovRoot !== 'undefined' && ovRoot && ovRoot.contains(tgt)) return;
     if (typeof ovMatches === 'function' && typeof ovGetBind === 'function' && ovMatches(e, ovGetBind())) return;
-    e.preventDefault();
+    if (e.key && e.key.length > 1 && !BOT_KEYS.test(e.key)) return;
+    const el = tgt instanceof Element ? tgt : null, inGame = gameBotPlays(el);
+    if (el && !inGame && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+    // (Enter or Space on a menu button presses it, and the game doesn't hear the key)
+    if (!(el && !inGame && el.closest('button, a') && /^(Enter| |Spacebar)$/.test(e.key))) e.preventDefault();
     e.stopImmediatePropagation();
   };
   ['keydown', 'keyup', 'keypress'].forEach(ev => window.addEventListener(ev, blockKey, true));
   const blockStageInput = e => {
-    if (!e.isTrusted || !gameBotLocked()) return;
-    const tgt = e.target instanceof Node ? e.target : null;
-    const stage = gameWin && gameWin.querySelector('#game-stage');
-    if (tgt && stage && stage.contains(tgt)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
+    if (!e.isTrusted || !gameBotLocked() || !gameBotPlays(e.target)) return;
+    if (!/^(touch|pointermove|mousemove)/.test(e.type)) e.preventDefault();   // (a finger can still scroll the page)
+    e.stopImmediatePropagation();
   };
-  ['beforeinput', 'input', 'paste'].forEach(ev => document.addEventListener(ev, blockStageInput, true));
+  ['beforeinput', 'input', 'paste', 'pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'dragstart',
+    'touchstart', 'touchmove', 'touchend'].forEach(ev => window.addEventListener(ev, blockStageInput, { capture: true, passive: false }));
   document.addEventListener('focusin', e => {
     if (!gameBotLocked()) return;
-    const tgt = e.target instanceof Node ? e.target : null;
-    const stage = gameWin && gameWin.querySelector('#game-stage');
-    if (tgt && stage && stage.contains(tgt) && typeof tgt.blur === 'function') tgt.blur();
+    if (gameBotPlays(e.target) && typeof e.target.blur === 'function') e.target.blur();
   }, true);
 }
 
@@ -30077,8 +30375,6 @@ function gameBotSyncUI() {
   const locked = !!(allowed && gameBotOn), holds = locked && currentGameId !== 'chess';
   const win = gameWin && gameWin.querySelector('.fg-window');
   if (win) win.classList.toggle('bot-on', holds);
-  const stage = gameWin && gameWin.querySelector('#game-stage');
-  if (stage) stage.inert = holds;
   const btn = gameWin && gameWin.querySelector('#fg-bot-btn');
   if (!btn) return;
   btn.classList.toggle('hidden', !allowed);
@@ -30985,19 +31281,23 @@ function gameBotTick() {
 }
 
 function mountGameHubs() {
+  const sac = SAC_ON && platformRank(myProfile) >= 3;
   document.querySelectorAll('.fg-mount').forEach(root => {
+    // Built once: this runs on every change of your profile, and the banner's scene would start over each time.
+    if (root._hub === sac) return;
+    root._hub = sac;
     root.innerHTML =
       '<div class="fg-head"><p class="fg-sub">Games pay Orbs when a run ends. Spend them in the Shop.</p>' +
       '<span class="fg-chip"><span class="orb-ic"></span><b class="fg-orbs">0</b></span></div>' +
       '<div class="fg-left"><span class="orb-ic"></span><span class="fg-left-text"></span></div>' +   // (v4.68, request 63)
       '<div class="fg-grid">' +
-      // Overcontrol RNG: the big multiplayer game gets a banner as wide as three games
-      '<button type="button" class="fg-feature" data-ocrng="1"><span class="fgf-sky" aria-hidden="true"><span class="fgf-orb a"></span><span class="fgf-orb b"></span><span class="fgf-ring"></span></span>' +
-      '<span class="fgf-copy"><span class="fgf-title">Overcontrol RNG</span>' +
-      '<span class="fgf-sub">3D multiplayer. Roll for 50+ auras, fish, trade with the Jester and fight bosses.</span></span>' +
-      '<span class="fgf-play">Play</span></button>' +
+      // Overcontrol RNG: the big multiplayer game gets a banner as wide as a row (its scene: games/ocrng/banner.js)
+      '<button type="button" class="fg-feature ocb" data-ocrng="1"><span class="fgb-art" aria-hidden="true"></span>' +
+      '<span class="fgb-copy"><span class="fgf-title">Overcontrol RNG</span>' +
+      '<span class="fgf-sub">3D multiplayer. Roll for <span class="fgb-count">97</span> auras, fish, trade with the Jester and fight bosses.</span>' +
+      '<span class="fgb-row"><span class="fgf-play">Play</span><span class="fgb-now"></span></span></span></button>' +
       // Steal a Character: switched off (SAC_ON) until it's finished; then only the Owner sees it at first
-      (SAC_ON && platformRank(myProfile) >= 3 ? '<button type="button" class="fg-feature sac" data-sac="1"><span class="fgs-run" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
+      (sac ? '<button type="button" class="fg-feature sac" data-sac="1"><span class="fgs-run" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
       '<span class="fgf-copy"><span class="fgf-kicker">Owner preview · not public yet</span><span class="fgf-title">Steal a Character</span>' +
       '<span class="fgf-sub">Only you can see this until it is finished.</span></span>' +
       '<span class="fgf-play">PLAY</span></button>' : '') +
@@ -31014,8 +31314,19 @@ function mountGameHubs() {
       const tile = e.target.closest('.fg-tile');
       if (tile) openGame(tile.dataset.game);
     };
+    watchBanner(root.querySelector('.ocb'));
   });
   refreshCaps();
+}
+// The banner's scene loads the first time the banner is on screen. Without it the button still works.
+let bannerWatch = null;
+function watchBanner(btn) {
+  if (!bannerWatch) bannerWatch = new IntersectionObserver(list => list.forEach(e => {
+    if (!e.isIntersecting) return;
+    bannerWatch.unobserve(e.target);
+    import('./games/ocrng/banner.js?v=1').then(m => m.start(e.target)).catch(() => {});
+  }));
+  bannerWatch.observe(btn);
 }
 
 // ---------- Overcontrol RNG (games/ocrng/) ----------
@@ -31032,6 +31343,8 @@ function setGameApi() {
     rank: () => (sfMode ? 0 : platformRank(myProfile)),        // 3 Owner, 2 Co-Owner, 1 Admin (0 in sfmode)
     premium: () => isPremium(myProfile),
     orbs: () => (myProfile && myProfile.orbs) || 0,
+    avatarOf: avatarLookOf,        // (uid, hash): a promise for what someone's avatar wears, only things they own
+    avatarItems: avatarItemsFor,   // (ids): a promise for a Map of id to item
     // Takes n Orbs if you have them (counting ones a game just paid). Resolves true when paid.
     spendOrbs: n => (hasInfiniteOrbs(myProfile) ? Promise.resolve(true) : flushEarn().then(() => db.runTransaction(async tx => {
       const ref = db.collection('users').doc(myUid), d = await tx.get(ref);
@@ -31050,7 +31363,7 @@ function openOcrng() {
   setGameApi();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
-  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=22');
+  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=23');
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([ocrngModule, claimed]).then(([m]) => {
@@ -31265,9 +31578,9 @@ const EGGS = [
   // December 2026 (the UI size keys and Christmas)
   { id: 'hohoho', t: 'e', name: 'Ho Ho Ho', how: 'Type "hohoho" anywhere.', hint: 'Type what Santa says, as one word.' },
   { id: 'resizer', t: 'e', name: 'Resizer', how: 'Change the UI size 10 times in 8 seconds (Ctrl + and Ctrl -).', hint: 'Ctrl + and Ctrl - change the size of Frixion. Use them 10 times, fast.' },
-  // v4.89 (titles and the Inventory)
+  // v4.89 (titles and what you own)
   { id: 'manytitles', t: 'm', name: 'Identity Crisis', how: 'Equip 3 different titles within a minute.', hint: 'You can only wear one title at a time. Try a few, fast.' },
-  { id: 'emptypockets', t: 'e', name: 'Empty Pockets', how: 'Search your Inventory for "nothing".', hint: 'Look for nothing in your Inventory.' },
+  { id: 'emptypockets', t: 'e', name: 'Empty Pockets', how: 'Search for "nothing" in Customize.', hint: 'Look for nothing in Customize.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -31743,7 +32056,7 @@ const EGG_GROUPS = [
   ['Deliveries & the Jail Commissary (v4.87)', ['tipdriver', 'factorydonor', 'scammed', 'jailshop', 'jailbuy', 'jailall']],
   ['Profiles (v4.88)', ['tabhopper', 'bigdreams', 'makeover']],
   ['Christmas & UI size (December 2026)', ['hohoho', 'resizer']],
-  ['Titles & Inventory (v4.89)', ['manytitles', 'emptypockets']],
+  ['Titles & Customize (v4.89)', ['manytitles', 'emptypockets']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -31814,7 +32127,7 @@ async function obtainEggDirectly(id) {
 // ============================================================
 const QO_MAX = 30;
 const QO_KINDS = [
-  { k: 'friends', label: 'Friends' }, { k: 'inventory', label: 'Inventory' }, { k: 'shop', label: 'Shop' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'pass', label: 'Seasonal Pass' }, { k: 'codes', label: 'Codes' },
+  { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'customize', label: 'Customize' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'pass', label: 'Seasonal Pass' }, { k: 'codes', label: 'Codes' },
   { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'applications', label: 'Applications' }, { k: 'sapphireai', label: 'SapphireAI' },
   { k: 'updatelog', label: 'Update Log' }, { k: 'batches', label: 'Batches' },   // (#143: Settings > App, opened straight to that page)
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
@@ -31839,7 +32152,7 @@ function qoTargets(k) {
   return [];
 }
 function qoLabel(x) {
-  const kind = QO_KINDS.find(q => q.k === x.t);
+  const kind = QO_KINDS.find(q => q.k === (x.t === 'inventory' ? 'customize' : x.t));   // (one saved as 'inventory' opens its Profile half)
   if (!kind) return 'Unknown';
   if (x.t === 'panel') return isOwner ? ownerPanelName() : 'Admin Panel';
   if (!kind.pick) return kind.label;
@@ -31934,15 +32247,15 @@ function qoStartCapture(idx, rowBtn) {
 $('qo-kind').addEventListener('change', qoFillTargets);
 $('qo-add-btn').addEventListener('click', () => qoStartCapture());
 // Opens one of the Home pages (friends, shop, pass, quests) the same way the Home list does, from anywhere.
-function goHomePage(view) {
+function goHomePage(view, want) {
   if (view === 'codes') { openCodes(); return; }
   if (isMobile()) setMobileTab('home');
   if (currentServerId) showHomeView();
   clearHomeNavActive();
-  const nav = document.querySelector(`.home-nav-item[data-home-view="${view}"]`);
+  const nav = document.querySelector(`.home-nav-item[data-home-view="${['customize', 'inventory'].includes(view) ? 'shop' : view}"]`);   // (Customize is part of the Shop)
   if (nav) nav.classList.add('active');
   document.querySelectorAll('#dm-rows .dm-row.active').forEach(r => r.classList.remove('active'));
-  openHomeMainView(view);
+  openHomeMainView(view, want);
 }
 // (v4.66, request 46) A shortcut for something that opens on top of Frixion (Settings, the staff panel, a game) closes
 // it again when it's pressed while that's open. For a page (the Shop, Friends, a DM...) pressing it again changes nothing.
@@ -31990,7 +32303,7 @@ function qoOpen(x) {
   if (x.t === 'blackmarket') { if (typeof window.openBlackMarketWindow === 'function') window.openBlackMarketWindow(); else gone(); return; }
   if (x.t === 'panel') { if (isAdmin || isOwner) openAdminEntry(); else gone(); return; }
   if (x.t === 'codes') { openCodes(); return; }
-  if (['friends', 'inventory', 'shop', 'casino', 'bank', 'pass', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
+  if (['friends', 'customize', 'inventory', 'shop', 'casino', 'bank', 'pass', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
   if (x.t === 'shopfav') {   // (#141)
     goHomePage('shop');
     const tab = document.querySelector('.shop-tab[data-shop-tab="favorites"]');

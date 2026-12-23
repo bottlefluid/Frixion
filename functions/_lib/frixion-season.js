@@ -110,13 +110,14 @@ export function gameXpFields(prev, { got, add, plan, now }) {
 const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === id ? num(day.px) : 0) : 0);
 
 // ---------- Counters ----------
-const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts'];
+// (every list a Shop item can end up in. An item counts when it's there: one still on its way could be cancelled again)
+const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts', 'ownedAvatar'];
 const NOT_BOUGHT = /^lim_[dgjcel]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
-  let items = Array.isArray(u.deliveries) ? u.deliveries.length : 0;
-  for (const f of OWNED) for (const id of listOf(u, f)) if (!NOT_BOUGHT.test(id)) items++;
+  let items = 0;
+  for (const f of OWNED) for (const id of new Set(listOf(u, f))) if (!NOT_BOUGHT.test(id)) items++;   // (each once: a list may name one twice)
   return {
     tot: num(day && day.tot), min: num(u.stats && u.stats.gameMinutes), chess: num(u.chess && u.chess.games), wins: num(u.chess && u.chess.wins),
     gifts: num(u.buffs && u.buffs.gifts), items, mined: Math.floor(num(gu && gu.totalMinedUnits) / MINED_PER_MINUTE), eggs: Array.isArray(eggs && eggs.found) ? eggs.found.length : 0,

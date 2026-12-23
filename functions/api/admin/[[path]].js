@@ -36,6 +36,8 @@
 //                                 shopPrices/builtin for the ones built into script.js, which the Owner's and Co-Owners'
 //                                 apps keep in step with it (syncShopPrices()). With { token, bundle } instead it buys a
 //                                 Shop Bundle (#151, buyBundle): every item in it the buyer doesn't have, for less.
+//                                 cat 'avatar' is something for the avatar (2026-12-22): AVATAR_ITEMS below has the
+//                                 built-in ones' prices, and staff-made ones are in shopAvatar/<id>.
 //   POST /api/admin/code          { token, code }: redeems an Orbs or Premium code (redeemCodes/<code>).
 //   POST /api/admin/egg           { token, egg, answer? }: an easter egg was found (v4.62). Each of the 50 pays its Orbs once
 //                                 per account, on top of the 20,000 a day from games (the Owner's choice). What each one
@@ -786,6 +788,10 @@ const own = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnPro
 // Google's free plan allows so many database reads and writes a day; past that it answers 429 until it starts over
 // (midnight Pacific time)
 const OUT_OF_READS = 'Frixion reached its database limit for today. Try again later.';
+// Avatar items have a table of their own, which supabase/sql/024_avatar.sql makes. Until that has been run, the database
+// refuses every read of one ("no table for shopAvatar/*"), so a sale with one in it stops here, before anything is charged.
+const noAvatarTable = async r => r.status === 400 && /no table for shopAvatar\//.test(JSON.stringify(await r.clone().json().catch(() => '')));
+const NO_AVATAR_ITEMS = 'Avatar items aren\'t for sale yet. Nothing was charged.';
 
 // several documents in one read: { data, updateTime } for each path (null if it isn't there), in the same order
 async function fsGetMany(env, paths) {
@@ -793,6 +799,7 @@ async function fsGetMany(env, paths) {
   const r = await fetch(`${fsBase(env)}:batchGet`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env) },
     body: JSON.stringify({ documents: names }) });
   if (r.status === 429) fail(503, OUT_OF_READS);
+  if (await noAvatarTable(r)) fail(503, NO_AVATAR_ITEMS);
   if (!r.ok) fail(502, 'Could not read Frixion.');
   const got = new Map();
   for (const x of await r.json()) if (x.found) got.set(x.found.name, { data: decFields(x.found.fields), updateTime: x.found.updateTime });
@@ -881,6 +888,7 @@ const SHOP = {
   pings: ['ownedPings', 'equippedPing', null],
   fonts: ['ownedFonts', 'equippedFont', null],   // (#129, v4.85: built-in only, priced from shopPrices/builtin)
   titles: ['ownedBadges', 'equippedTitle', null],   // (2026-12-21: built-in only too; ids ttl_, kept with the badges, whose list only the server can add to)
+  avatar: ['ownedAvatar', null, 'shopAvatar'],   // (2026-12-22: no equipped field; what someone wears is their `avatar`, which the database checks)
 };
 // Staff-made songs and pings live in one config document each; fonts have none.
 const SHOP_CONFIG_DOC = { music: 'config/customMusic', pings: 'config/customPings' };
@@ -916,14 +924,19 @@ function gsrPriceOf(cat, id) {
 // staff app has saved the new price list, or after an old tab saved the old one again, a bundle with a title that has no
 // price couldn't be bought at all.
 const SET_TITLES = { ttl_stareater: 2500, ttl_deepdiver: 2000, ttl_whirlwind: 2200 };
+// The avatar items built into Frixion (ITEMS in games/avatar/items.js, same prices; t-avatar.mjs checks), known here for the
+// same reason. Their ids start with av_, which staff-made ones can't (024_avatar.sql).
+const AVATAR_ITEMS = { av_shadowedface: 7500 };
 // What an item costs, or null when it isn't for sale: the built-in price (shopPrices/builtin), else the Great Shop Rush
-// generated catalog, else a bundle title's, else the staff-made item's own, while it isn't switched off.
+// generated catalog, else a bundle title's or a built-in avatar item's, else the staff-made item's own, while it isn't
+// switched off.
 function priceOf(cat, id, builtin, custom) {
   const list = builtin && builtin.data.p && builtin.data.p[cat];
   if (own(list, id)) return wholePrice(Number(list[id]));
   const gsr = gsrPriceOf(cat, id);
   if (gsr != null) return gsr;
   if (cat === 'titles' && own(SET_TITLES, id)) return SET_TITLES[id];
+  if (cat === 'avatar' && own(AVATAR_ITEMS, id)) return AVATAR_ITEMS[id];
   if (!SHOP[cat][2] && !configDocFor(cat)) return null;   // (fonts: only the built-in list)
   const coll = SHOP[cat][2], item = custom && (coll ? custom.data : (own(custom.data, id) ? custom.data[id] : null));
   if (!item || typeof item !== 'object' || item.disabled === true) return null;
@@ -1198,16 +1211,20 @@ async function buyBundle(env, { token, bundle: bundleId, price: shown, card, car
   fail(409, 'Frixion is busy. Try again.');
 }
 
-// Lists up to 300 documents in a top-level collection (used by buyShop to include every staff-published Shop item).
+// Lists up to 300 documents in a top-level collection (used by buyShop to include every staff-published Shop item). null
+// for avatar items while their table isn't there yet.
 async function fsList(env, coll) {
   const r = await fetch(`${fsBase(env)}/${coll}?pageSize=300`, { headers: { Authorization: 'Bearer ' + await googleToken(env) } });
   if (r.status === 429) fail(503, OUT_OF_READS);
+  if (await noAvatarTable(r)) return null;
   if (!r.ok) fail(502, 'Could not read Frixion.');
   const j = await r.json().catch(() => ({}));
   return (j.documents || []).map(d => ({ id: String(d.name || '').split('/').pop(), data: decFields(d.fields) }));
 }
 // Buy Entire Shop: buys every unowned item across ALL Shop categories (built-in, Great Shop Rush, and staff-made) in one atomic commit.
-async function buyShop(env, { token, card, cardId }) {
+// price: what their page showed. The real total is never more than that (as in buyBundle): their page asks again with the new
+// one, `total` in the answer. A page from before 2026-12-22 sends none and doesn't know avatar items, so it doesn't buy them.
+async function buyShop(env, { token, price: shown, card, cardId }) {
   const me = await caller(env, token);
   slowDown('buy:' + me.name, 60);
   const colls = [...new Set(Object.values(SHOP).map(x => x[2]).filter(Boolean))];
@@ -1224,6 +1241,8 @@ async function buyShop(env, { token, card, cardId }) {
     const items = [];
     for (const cat of Object.keys(SHOP)) {
       const [owned, , coll] = SHOP[cat], slot = byField[owned];
+      if (coll && !listed[coll]) continue;   // (avatar items before 024_avatar.sql: the rest of the Shop is still sold)
+      if (cat === 'avatar' && typeof shown !== 'number') continue;
       const cfgDoc = cat === 'pings' ? customPingsDoc : cat === 'music' ? customMusicDoc : null;   // (fonts have none)
       const customMap = new Map();
       if (coll) {
@@ -1240,6 +1259,7 @@ async function buyShop(env, { token, card, cardId }) {
       const candidates = new Set();
       const bCat = builtin && builtin.data.p && builtin.data.p[cat];
       if (bCat && typeof bCat === 'object') for (const id of Object.keys(bCat)) candidates.add(id);
+      if (cat === 'avatar') for (const id of Object.keys(AVATAR_ITEMS)) candidates.add(id);
       const gsr = own(GSR_CATS, cat) ? GSR_CATS[cat] : null;
       if (gsr) {
         const [code, max] = gsr;
@@ -1260,6 +1280,7 @@ async function buyShop(env, { token, card, cardId }) {
       }
     }
     if (!count) fail(409, 'You already own the entire Shop.');
+    if (typeof shown === 'number' && !(total <= shown) && !infinite(u)) fail(409, 'The Shop has changed since you opened it. Nothing was charged.', { total, count });
     const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Buy Entire Shop', applyFee: true });
     if (!isInstant(u, authorityRank(env, me.name, u))) {   // #128: it all comes by delivery, in one truck
       const now = Date.now();
@@ -4839,7 +4860,8 @@ const FRIXION_KNOWLEDGE = [
   'Frixion facts (help users navigate Frixion accurately without inventing fake UI):',
   '- App & platforms: Discord-style real-time chat website at frixionbeta.pages.dev, desktop app FrxDesktop, Android APK, and iPhone Add-to-Home-Screen web app.',
   '- Chat & Voice/Video: Servers with categories, text channels, roles, threads, AutoMod (blocked words, external links w/ Frixion allowlist, anti-spam), Discord bridge, and webhooks; Friends, DMs (closable via ×), Group DMs, Message Forwarding, Bookmarks (up to 100), WebRTC Screenshare with LIVE sidebar badges, Do Not Disturb, /ping <message> (bypasses DND on 5-min cooldown), Sapphire moderation bot (/purge), and Wordle bot.',
-  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 114 Easter Eggs (50+ unlocks the Cracker tag). Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
+  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 147 Easter Eggs. Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
+  '- Customize (the button next to the word Shop at the top of the Shop): one half is your F6 avatar (a color for each body part, avatar items with a try-on before buying, animations, up to 20 saved avatars, and a ring of up to 10 emotes with Dance and Wave free), the other half is your profile with everything you own (titles, nameplates, decorations, badges, themes and more). The avatar is who you play as in the 3D games; it is not shown on profiles. In Overcontrol RNG press . for the emote ring, or type /e and the name of an emote.',
   '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4 Null, Sapphire 4 Core & legacy models under More models.',
   '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
   '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
@@ -6818,7 +6840,7 @@ async function aiRoute(env, b, ctx = null) {
         '- {"type":"send_message","text":"..."} (sends a message to the currently open chat)',
         '- {"type":"draft_message","text":"..."} (puts a draft into the message box without sending)',
         '- {"type":"schedule_message","text":"...","delayMinutes":10} (schedules a message in the open chat)',
-        '- {"type":"open_view","view":"friends|games|inventory|casino|codes|shop|bank|settings|plugins|scheduled|sapphireai|terminal|announcements"}',
+        '- {"type":"open_view","view":"friends|games|customize|avatar|casino|codes|shop|bank|settings|plugins|scheduled|sapphireai|terminal|announcements"}',
         '- {"type":"open_dm","username":"..."} (opens a DM with that username)',
         '- {"type":"toggle_plugin","plugin":"venion|terminal|nightlight|clankerplus","on":true}',
         '- {"type":"set_theme","theme":"dark|light|sync|ash|onyx"}',

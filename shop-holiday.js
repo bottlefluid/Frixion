@@ -141,6 +141,7 @@
     const p = me(), def = catDefs()[cat];
     if (!p || !def) return false;
     if (cat === 'badges') { const f = fn('equippedBadgesOf'); try { return !!(f && f(p).includes(id)); } catch (_) { return false; } }
+    if (cat === 'avatar') return typeof itemWorn === 'function' && itemWorn(cat, id);
     return p[def.equipField] === id;
   }
   // On its way to you: { at } (when it arrives; 0 when that isn't known), or null.

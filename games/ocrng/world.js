@@ -21,8 +21,8 @@ const KEEP = [[0, 0, 43], [150, -24, 62], [-84, -6, 21], [-78, -80, 19], [-196, 
 
 // step(text, k): what the loading screen shows. It waits for the next picture, so the bar keeps moving.
 export async function createWorld(scene, quality, step = async () => {}) {
-  const root = new THREE.Group(); scene.add(root);
-  const kit = new Kit(root, quality), solids = kit.solids;
+  const root = new THREE.Group(), island = new THREE.Group(), isHere = p => p.x > EDGE.x0 - 60 && p.x < EDGE.x1 + 60 && p.z > EDGE.z0 - 60 && p.z < EDGE.z1 + 60; root.add(island); scene.add(root);
+  const kit = new Kit(island, quality, root, isHere), solids = kit.solids;
   await step('Loading the land', 0.1);
   const sky = createSky(scene, quality), land = createLand(kit);
   await step('Loading the mountain', 0.22);
@@ -38,7 +38,8 @@ export async function createWorld(scene, quality, step = async () => {}) {
   await step('Loading the trees', 0.6);
   const clear = (x, z, r) => { for (const [a, b, q] of KEEP) if (Math.hypot(x - a, z - b) < q + r) return false; return true; };
   const bare = (x, z, r, tall) => { const g = land.ground(x, z); let ok = true; solids.near(x - r, z - r, x + r, z + r, b => { if (b.max.y > g + 0.25 && b.min.y < g + tall) ok = false; }); return ok; };   // nothing standing within r
-  plant(kit, land, (x, z, r) => clear(x, z, r * 0.8) && mt.free(x, z, r) && bare(x, z, Math.max(0.6, r * 0.6), 30));
+  const airy = (x, z, r) => { const g = land.ground(x, z), R = r + 5; let ok = true; solids.near(x - R, z - R, x + R, z + R, b => { const q = r + (b.pad || 0); if (!b.fine && b.max.y > g + 0.25 && b.min.y < g + 30 && b.max.x > x - q && b.min.x < x + q && b.max.z > z - q && b.min.z < z + q) ok = false; }); return ok; };   // the same for plants, which keep off a tree's whole crown but not its roots
+  plant(kit, land, (x, z, r) => clear(x, z, r * 0.8) && mt.free(x, z, r) && airy(x, z, Math.max(0.6, r * 0.6)));
   await step('Loading the light', 0.76);
   kit.finish();
   const walk = createWalk(land, solids);
@@ -55,10 +56,12 @@ export async function createWorld(scene, quality, step = async () => {}) {
   };
   lying(28, -130, 130, -100, 130, (x, z) => Math.hypot(x, z) > 19 && Math.hypot(x, z) < 135);
   lying(32, -300, 300, -290, 270, (x, z) => Math.hypot(x, z) > 130 && Math.hypot(x - far.arena.x, z - far.arena.z) > 40);
-  for (const k of [0.12, 0.27, 0.42, 0.57, 0.72, 0.87]) { const p = mt.trail[Math.floor(mt.trail.length * k)]; itemSpots.push(V3(p[0], p[1], p[2])); }
-  itemSpots.push(far.stellaCamp.clone(), far.live.parkourTop, V3(mt.summit.x + 5, mt.summit.y, mt.summit.z + 4), V3(-28, CAVE.floor, -160), V3(301, -1.84, 59.5));
+  const lay = (x, y, z) => itemSpots.push(V3(x, Math.max(y, walk.floor(x, y + 2, z, 0.5)), z));   // on top of the stones that lie there, not in them
+  for (const k of [0.12, 0.27, 0.42, 0.57, 0.72, 0.87]) lay(...mt.trail[Math.floor(mt.trail.length * k)]);
+  for (const p of [far.stellaCamp, far.live.parkourTop, V3(mt.summit.x + 5, mt.summit.y, mt.summit.z + 4), V3(-30.5, CAVE.floor, -160), V3(301, -1.84, 59.5)]) lay(p.x, p.y, p.z);
 
   const npcs = { ...town.npcs, ...far.npcs, jester: tent.jester }, moody = new Set(['ghost', 'jester']);   // (those two come and go by themselves)
+  for (const [id, n] of Object.entries(npcs)) if (id !== 'ghost') { const p = n.root.position; n.body = kit.solid(p.x, p.y, p.z, 2.2, 5, 1.4, { ry: n.root.rotation.y || 0.01, cam: false }); if (moody.has(id) || id === 'jack' || id === 'hex') solids.remove(n.body); }   // people are in your way too (the Ghost isn't)
   let spooky = false;
   const all = Object.entries(npcs), look = V3(0, 0, 0), eye = V3(0, 0, 0);
   return {
@@ -76,11 +79,11 @@ export async function createWorld(scene, quality, step = async () => {}) {
     mood: p => (far.inLimbo(p) || Math.hypot(p.x - far.nullRoom.spawn.x, p.z - far.nullRoom.spawn.z) < 40 ? 'limbo' : null),
     ringBell: far.ring, setBoard: data => town.board.draw(data),
     // On the island (or in the sea around it), and not in one of the rooms that are nowhere?
-    isHere: p => p.x > EDGE.x0 - 60 && p.x < EDGE.x1 + 60 && p.z > EDGE.z0 - 60 && p.z < EDGE.z1 + 60,
+    isHere,
     // Behind the title: slowly from side to side, south of the plaza, looking over the island at the mountain.
     titleCam(cam, t) { const a = Math.sin(t * 0.05) * 0.95; cam.position.copy(eye.set(Math.sin(a) * 215 + 8, 62 + Math.sin(t * 0.13) * 7, 28 + Math.cos(a) * 128)); cam.lookAt(look.set(Math.sin(a) * -34, 34, -96)); },
     update(dt, t, env) {
-      for (const [id, n] of all) { const p = n.root.position, near = Math.hypot(p.x - env.camPos.x, p.z - env.camPos.z) < 210; if (near) n.update && id !== 'jester' && n.update(dt, t); if (!moody.has(id)) n.root.visible = near && (spooky || (id !== 'jack' && id !== 'hex')); }
+      for (const [id, n] of all) { const p = n.root.position, near = Math.hypot(p.x - env.camPos.x, p.z - env.camPos.z) < 210; if (near) n.update && id !== 'jester' && n.update(dt, t); if (!moody.has(id)) n.root.visible = near && (spooky || (id !== 'jack' && id !== 'hex')); if (n.body && near && n.root.visible !== solids.all.has(n.body)) { if (n.root.visible) solids.add(n.body); else solids.remove(n.body); } }
       sky.update(dt, t, env); water.update(dt, t, env, sky.cur); kit.update(dt, t, env);
     },
   };

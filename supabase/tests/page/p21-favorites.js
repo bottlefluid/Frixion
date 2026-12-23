@@ -22,7 +22,7 @@ const go = async k => { switchShopTab(k, document.querySelector(`.shop-tab[data-
 // ---------- hearts ----------
 {
   const bad = [];
-  for (const k of ['featured', 'bundles', 'holiday', ...Object.keys(SHOP_CATEGORY_DEFS)]) {
+  for (const k of ['featured', 'bundles', 'holiday', ...Object.keys(SHOP_CATEGORY_DEFS).filter(k => k !== 'avatar')]) {   // (avatar items have no tab: they're in Customize)
     const cards = [...(await go(k)).querySelectorAll('.shop-item-card:not(.is-earned-title), .bundle-card, .hol-item')], off = cards.filter(c => c.querySelectorAll('.sic-fav[data-fav]').length !== 1).length;
     if (off || (!cards.length && ['featured', 'bundles', 'themes', 'pings'].includes(k))) bad.push([k, off, cards.length]);
   }

@@ -61,16 +61,18 @@ stState.cur.x = 0; // far from center block -> manual Space drop would instantly
 botBtn().click();
 const fgWinEl = gameWin.querySelector('.fg-window');
 const stageEl = gameWin.querySelector('#game-stage');
-check('lockout: .fg-window gets .bot-on, #game-stage is inert and pointer-events:none while BOT is on',
-  fgWinEl.classList.contains('bot-on') && stageEl.inert === true && getComputedStyle(stageEl).pointerEvents === 'none');
+check('lockout: with BOT on the tower is BOT\'s, but the page around it still takes clicks (Play, Fullscreen, scrolling)',
+  fgWinEl.classList.contains('bot-on') && !stageEl.inert && getComputedStyle(stageEl).pointerEvents !== 'none' && gameBotPlays(stageEl.querySelector('canvas'))
+  && !gameBotPlays(stageEl) && !gameBotPlays(stageEl.querySelector('.ts-btn')) && !gameBotPlays(fgWinEl.querySelector('.fg-x')));
+const passes = key => { const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; };
+check('lockout: F11, Tab and Page Down get through, the keys games use don\'t', ['F11', 'F5', 'Tab', 'PageDown', 'Home'].every(passes) && !['a', '5', 'ArrowLeft', 'Enter', 'Backspace'].some(passes));
 const spEvt = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
 window.dispatchEvent(spEvt);
 check('lockout: Space key is blocked while Stack Tower BOT is on (no accidental topple)',
   spEvt.defaultPrevented && stState.running && !stState.over);
 // Turning BOT OFF via the bar button immediately restores manual control
 botBtn().click();
-check('lockout: turning BOT OFF removes .bot-on, clears inert and restores pointer-events on #game-stage',
-  !gameBotOn && !fgWinEl.classList.contains('bot-on') && stageEl.inert === false && getComputedStyle(stageEl).pointerEvents !== 'none');
+check('lockout: turning BOT OFF removes .bot-on, and every key gets through again', !gameBotOn && !fgWinEl.classList.contains('bot-on') && passes('a') && passes('Enter'));
 stState.cur.x = stState.blocks[0].x;
 const blocksBefore = stState.blocks.length;
 document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));

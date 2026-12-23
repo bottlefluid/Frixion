@@ -193,7 +193,7 @@ function rewardName(r) {
   const it = itemOf(r);
   return it ? it.name : 'Limited item';
 }
-const wearing = r => { const def = SHOP_CATEGORY_DEFS[r.cat]; return !!def && (r.cat === 'badges' ? equippedBadgesOf(myProfile).includes(r.id) : myProfile[def.equipField] === r.id); };
+const wearing = r => { const def = SHOP_CATEGORY_DEFS[r.cat]; return !!def && (r.cat === 'badges' ? equippedBadgesOf(myProfile).includes(r.id) : r.cat === 'avatar' ? itemWorn(r.cat, r.id) : myProfile[def.equipField] === r.id); };
 const tileArt = r => { const it = itemOf(r); return it ? `<span class="bnd-art">${bundleTileArt(r.cat, it)}</span>` : `<span class="bnd-art sv-wait">${LOCK}</span>`; };
 // The server put these on your account; the page's own copy catches up through the live profile, and this is right away
 function markOwned(list) {

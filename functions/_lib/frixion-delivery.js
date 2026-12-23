@@ -358,7 +358,9 @@ export function giftNotice(prev, gifts, now = Date.now()) {
 // to both people's buffs (the Blessing of Giving and Respected Status, #141) and leave the shopGiftIn notice, and the
 // index records go. Sets deliveries when anything changed (or `changed`). Returns { pending, granted }.
 async function settleList(env, deps, ws, name, prof, list, now, changed = false) {
-  const due = list.filter(e => isDue(e, now)), pending = list.filter(e => !isDue(e, now));
+  // (a kind this server doesn't know, from a site that has a newer version, stays on the list until it does)
+  const ready = e => isDue(e, now) && grantPairs(e).every(([cat]) => fieldOf(deps.SHOP, cat));
+  const due = list.filter(ready), pending = list.filter(e => !ready(e));
   const granted = [];
   if (due.length) {
     const data = (prof && prof.data) || {}, add = new Map();

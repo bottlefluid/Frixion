@@ -1,6 +1,8 @@
 // Overcontrol RNG: the one shared lobby, on Firebase's Realtime Database.
-//   ocrng/roster/{name}  who is in the lobby: name, aura, shirt colour, PvP. Small, and only written when it changes.
-//   ocrng/pos/{name}     where each player is. Only sent while at least 2 people are in, so playing alone costs nothing.
+//   ocrng/roster/{name}  who is in the lobby: name, aura, shirt colour, PvP, look (the number of their avatar's look: a new
+//                        one means it has to be read again) and emote (its id). Small, and only written when it changes.
+//   ocrng/pos/{name}     where each player is, and a: 1 while they move, 2 while they climb. Only sent while at least 2
+//                        people are in, so playing alone costs nothing.
 //   ocrng/hits/{name}    aura attacks aimed at someone (applied only if both of you have PvP on).
 //   ocrng/fx             attack effects for everyone to see. Each one deletes itself after a few seconds.
 //   ocrng/announce       "X HAS FOUND EQUINOX" for very rare rolls.

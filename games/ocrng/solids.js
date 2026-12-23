@@ -13,7 +13,9 @@ export class Solids {
       const ex = Math.abs(b.c) * b.hx + Math.abs(b.s) * b.hz, ez = Math.abs(b.s) * b.hx + Math.abs(b.c) * b.hz;
       b.min = new THREE.Vector3(b.x - ex, b.y0, b.z - ez); b.max = new THREE.Vector3(b.x + ex, b.y1, b.z + ez);
     }
-    if (this.all.has(b)) return b;
+    return this.all.has(b) ? b : this.put(b);
+  }
+  put(b) {
     this.all.add(b); b._q = 0;
     this.cells(b, (k) => { let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(b); });
     return b;
@@ -21,6 +23,12 @@ export class Solids {
   remove(b) {
     if (!this.all.delete(b)) return;
     this.cells(b, (k) => { const a = this.grid.get(k), i = a ? a.indexOf(b) : -1; if (i >= 0) a.splice(i, 1); });
+  }
+  // A box that moves (a horse on the carousel): the same box, somewhere else. x, z: its middle, y0: its foot.
+  move(b, x, y0, z, ry) {
+    const h = b.max.y - b.min.y, c = Math.cos(ry), s = Math.sin(ry), ex = Math.abs(c) * b.hx + Math.abs(s) * b.hz, ez = Math.abs(s) * b.hx + Math.abs(c) * b.hz, f = Math.floor, x0 = x - ex, x1 = x + ex, z0 = z - ez, z1 = z + ez;
+    const far = f(x0 / CELL) !== f(b.min.x / CELL) || f(x1 / CELL) !== f(b.max.x / CELL) || f(z0 / CELL) !== f(b.min.z / CELL) || f(z1 / CELL) !== f(b.max.z / CELL); if (far) this.remove(b);
+    b.x = x; b.z = z; b.ry = ry || 1e-6; b.c = c; b.s = s; b.min.set(x0, y0, z0); b.max.set(x1, y0 + h, z1); if (far) this.put(b);
   }
   cells(b, fn) {
     const i0 = Math.floor(b.min.x / CELL), i1 = Math.floor(b.max.x / CELL), j0 = Math.floor(b.min.z / CELL), j1 = Math.floor(b.max.z / CELL);

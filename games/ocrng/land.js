@@ -94,9 +94,17 @@ function build(kit, land, C, at) {
     if (q.every(k => same(k, c)) && K[c] !== 2) { if (H[c] > -90) flat(i, j, 2, 2, c); } else q.forEach((k, e) => { if (H[k] > -90) flat(i + (e & 1), j + (e >> 1), 1, 1, k); });
   }
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const h = H[j * NX + i]; if (h > -14) kit.occ.column(X0 + i * S, Z0 + j * S, X0 + (i + 1) * S, Z0 + (j + 1) * S, h); }
+  // stones and roots that stick out of the high banks
+  const q = rng(91), stick = (h, foot, ax, az, bx, bz, nx, nz, n) => {
+    for (let ry = Math.atan2(nx, nz); n > q(); n--) {
+      const t = 0.06 + q() * 0.88, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      if (q() < 0.62) { const w = 0.8 + q() * 1.5; kit.slab(x + nx * 0.1, foot + 0.1 + q() * (h - foot - 2.4), z + nz * 0.1, w, 0.8, w * (0.55 + q() * 0.25), pick(q, ['#969aa1', '#a8a297', '#868a92']), { ry, rx: Math.PI / 2, taper: 0.62, cut: 0.3, studs: 'none', solid: false, layer: 'detail' }); }
+      else { const s = (q() - 0.5) * 1.8, d = 1.2 + q() * 1.8, p = (o, k, y) => [x + nx * o + nz * s * k, y, z + nz * o - nx * s * k]; kit.tube([p(-0.2, 0, h - 0.8), p(0.55, 0.3, h - 1 - d * 0.45), p(0.3, 1, h - 1 - d)], [0.2, 0.14, 0.04], pick(q, ['#8a6240', '#76522f', '#9a7049']), { n: 4, shade: false, layer: 'detail' }); }
+    }
+  };
   // sides: runs of up to 4 cells with the same heights on both sides
   const wall = (c, h, low, ax, az, bx, bz, nx, nz) => {
-    const L = Math.hypot(bx - ax, bz - az), b = kit.buf('base', (ax + bx) / 2, (az + bz) / 2), grass = K[c] === 1 || K[c] === 5, tall = h - low;
+    const L = Math.hypot(bx - ax, bz - az), b = kit.buf('base', (ax + bx) / 2, (az + bz) / 2), grass = K[c] === 1 || K[c] === 5, tall = h - low; if (grass && h - Math.max(low, SEA) > 4.2) stick(h, Math.max(low, SEA), ax, az, bx, bz, nx, nz, L / 4 * (low < SEA ? 0.3 : Math.min(1.3, tall / 6)));
     const face = (y0, y1, out, col, k0, k1) => { const v = b.nv, ox = nx * out, oz = nz * out; b.vert(ax + ox, y0, az + oz, nx, 0, nz, 0, 0, col, k0, 0, 0, 0); b.vert(bx + ox, y0, bz + oz, nx, 0, nz, 0, 0, col, k0, 0, 0, 0); b.vert(bx + ox, y1, bz + oz, nx, 0, nz, 0, 0, col, k1, 0, 0, 0); b.vert(ax + ox, y1, az + oz, nx, 0, nz, 0, 0, col, k1, 0, 0, 0); b.tri(v, v + 1, v + 2); b.tri(v, v + 2, v + 3); };
     if (!grass) { if (K[c] === 7) { let y = h, i = 0; while (y > low + 0.01) { const t = Math.min(y - low, 6), q = shade(C[c], Math.max(0.35, 0.8 - i * 0.12)); face(y - t, y, 0, q, 0.9, 1); y -= t; i++; } return; }
       const cs = K[c] === 0 ? shade(C[c], 0.9) : K[c] === 2 ? '#b79e74' : K[c] === 6 ? '#b8935a' : '#d5bd88'; let y = h; if (tall > 5) { face(h - 2, h, 0, rgb(cs), 1, 1); y = h - 2; } else { face(low, h, 0, rgb(cs), 0.9, 1); return; } layers(y); return; }
@@ -163,7 +171,7 @@ void main(){
   #include <colorspace_fragment>
 }`,
   });
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), mat); sea.rotation.x = -Math.PI / 2; sea.position.y = SEA; sea.renderOrder = 1; kit.root.add(sea);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), mat); sea.rotation.x = -Math.PI / 2; sea.position.y = SEA; sea.renderOrder = 1; kit.away.add(sea);
   // the river, lake and creek: rows of cells, a little under the banks
   const P = [], I = []; const quad = (x0, x1, z0, z1, y) => { const v = P.length / 3; P.push(x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0); I.push(v, v + 1, v + 2, v, v + 2, v + 3); };
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX;) { if (WL[j * NX + i] !== POOL) { i++; continue; } let e = i; while (e < NX && WL[j * NX + e] === POOL) e++; quad(X0 + i * S, X0 + e * S, Z0 + j * S, Z0 + (j + 1) * S, POOL); i = e; }
@@ -225,7 +233,8 @@ export function plant(kit, land, free) {
   }
   for (let k = 0, m = 0; k < 900 && m < 22; k++) { const x = 175 + r() * 130, z = 5 + r() * 105; if (land.kind(x, z) !== 3 || land.ground(x, z) < SEA + 3 || !room(x, z, 6)) continue; T.palm(kit, x, land.ground(x, z), z, 0.9 + r() * 0.4, { dir: Math.atan2(z - 58, x - 190) + (r() - 0.5) }); put.push([x, z, 6]); m++; }
   const some = (n, tries, f) => { let m = 0; for (let k = 0; k < tries && m < n; k++) { const x = -318 + r() * 640, z = -330 + r() * 612; if (f(x, z, land.kind(x, z))) m++; } };
-  some(low ? 90 : 170, 5000, (x, z, k) => { if ((k !== 1 && k !== 5) || !room(x, z, 3) || land.pathDist(x, z) < 1.5 || land.inland(x, z) < 5) return false; const zn = zone(x, z), t = r(), h = land.ground(x, z); if (t < 0.55) T.bush(kit, x, h, z, 0.8 + r() * 0.7, { leaf: { pine: 'pine', autumn: 'autumn', birch: 'gold', oak: 'oak' }[zn] || 'deep', berries: r() < 0.25 ? '#e2483d' : null }); else if (t < 0.86) T.rock(kit, x, h, z, 0.6 + r() * 1.1, { moss: true }); else if (t < 0.93) T.stump(kit, x, h, z, 0.8 + r() * 0.4); else T.log(kit, x, h, z, 9 + r() * 6, r() * 3); put.push([x, z, 3]); return true; });
+  some(low ? 90 : 170, 5000, (x, z, k) => { if ((k !== 1 && k !== 5) || !room(x, z, 3) || land.pathDist(x, z) < 1.5 || land.inland(x, z) < 5) return false; const zn = zone(x, z), t = r(), h = land.ground(x, z), firm = (R, a = 0, all = true) => { for (let i = 0; i < (all ? 4 : 2); i++) { const e = a + i * Math.PI / (all ? 2 : 1), d = land.ground(x + Math.cos(e) * R, z + Math.sin(e) * R) - h; if (d < -1.2 || (!all && d > 1.2)) return false; } return true; };   // (nothing that sticks out over an edge)
+    if (t < 0.55) T.bush(kit, x, h, z, 0.8 + r() * 0.7, { leaf: { pine: 'pine', autumn: 'autumn', birch: 'gold', oak: 'oak' }[zn] || 'deep', berries: r() < 0.25 ? '#e2483d' : null }); else if (t < 0.86) { const s = 0.6 + r() * 1.1; if (firm(s * 2.3)) T.rock(kit, x, h, z, s, { moss: true }); } else if (t < 0.93) { const s = 0.8 + r() * 0.4; if (firm(s * 1.6)) T.stump(kit, x, h, z, s); } else { const l = 9 + r() * 6, a = r() * 3; if (firm(l * 0.42, a, false)) T.log(kit, x, h, z, l, a); } put.push([x, z, 3]); return true; });
   some(low ? 24 : 60, 2500, (x, z, k) => { if (k !== 5 || !room(x, z, 1.5)) return false; T.mushrooms(kit, x, land.ground(x, z), z, { color: r() < 0.7 ? '#d5493b' : '#c79a52' }); return true; });
   // flowers stand in groups of one colour
   const FL = ['#ff6b6b', '#ffd54a', '#f3f0ff', '#c58bff', '#6fb7ff', '#ff9ecb'];

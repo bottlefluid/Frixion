@@ -1,6 +1,7 @@
-// The Inventory page: everything you own from the Shop, the events and the Seasonal Pass, to put on or take off.
-// script.js's openInventory() loads this when the page is opened and calls open(); refreshInventory() calls refresh()
-// after anything that can change what it shows. script.js's functions and consts are reached by name.
+// The Profile half of the Customize page: everything you own from the Shop, the events and the Seasonal Pass, to put on or
+// take off. (Avatar items are in the other half: customize.js.) script.js's openInventory() loads this and calls open();
+// refreshCustomize() calls refresh() after anything that can change what it shows. script.js's functions and consts are
+// reached by name.
 const PAGE = 60, GAP = 14, CARD_MIN = 140;   // (the Shop's grid)
 const SORTS = [['new', 'Newest first'], ['name', 'Name'], ['price', 'Price']];
 // With nothing of these on, you have the free one
@@ -16,13 +17,13 @@ let frame = 0, cssReady = null;
 function loadCss() {
   if (!cssReady) cssReady = new Promise((ok, bad) => {
     const l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = 'inventory.css?v=1'; l.onload = ok;
+    l.rel = 'stylesheet'; l.href = 'inventory.css?v=2'; l.onload = ok;
     l.onerror = () => { cssReady = null; l.remove(); bad(new Error('inventory.css did not load')); };
     document.head.appendChild(l);
   });
   return cssReady;
 }
-const showing = el => currentView === 'inventory' && !el.classList.contains('hidden');
+const showing = el => currentView === 'customize' && !el.classList.contains('hidden');
 
 export async function open(el) {
   await loadCss();
@@ -99,9 +100,10 @@ function keepFocus() {
 // WHAT YOU OWN
 // ============================================================
 const keyOf = (cat, id) => `${cat}:${id}`;
+const kindsHere = () => Object.entries(SHOP_CATEGORY_DEFS).filter(([cat]) => cat !== 'avatar');
 function wornNow() {
   const on = new Set();
-  for (const [cat, def] of Object.entries(SHOP_CATEGORY_DEFS)) {
+  for (const [cat, def] of kindsHere()) {
     if (cat === 'badges') equippedBadgesOf(myProfile).forEach(id => on.add(keyOf(cat, id)));
     else if (cat !== 'music' && myProfile[def.equipField]) on.add(keyOf(cat, myProfile[def.equipField]));
   }
@@ -112,7 +114,7 @@ const lookOf = i => `${i.name}|${i.price}|${i.font}|${i.banner}|${i.bannerPos}|$
 const hasCatalog = new Set();
 function gather() {
   const out = [];
-  for (const [cat, def] of Object.entries(SHOP_CATEGORY_DEFS)) {
+  for (const [cat, def] of kindsHere()) {
     const items = ownedItemsOf(cat).map(item => ({ key: keyOf(cat, item.id), cat, item, name: String(item.name || kindName(cat)), look: lookOf(item), on: cat !== 'music' && itemWorn(cat, item.id) }));
     if (!hasCatalog.has(cat) && (items.length || def.catalog.length)) hasCatalog.add(cat);
     if (hasCatalog.has(cat)) out.push({ cat, label: def.label, items });
@@ -187,7 +189,7 @@ function draw(force) {
 
 function drawNothing() {
   // staff-made items arrive a moment after the page opens
-  const waiting = Object.values(SHOP_CATEGORY_DEFS).some(d => (myProfile[d.ownedField] || []).length) && Date.now() - S.at < 5000;
+  const waiting = kindsHere().some(([, d]) => (myProfile[d.ownedField] || []).length) && Date.now() - S.at < 5000;
   if (waiting) { clearTimeout(S.late); S.late = setTimeout(() => draw(true), 5100 - (Date.now() - S.at)); }
   patch(S.list, [waiting ? { key: 'wait', sig: '1', html: () => '<div class="inv-none">Loading your items...</div>' }
     : { key: 'none', sig: '1', html: () => noneHTML('No items', 'Items you get from the Shop, events and the Seasonal Pass appear here.', '<button type="button" class="btn-accent-inline" data-do="shop" data-cat="featured" data-f="shop">Open Shop</button>') }]);

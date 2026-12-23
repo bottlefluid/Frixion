@@ -18,6 +18,8 @@ import { createXFight } from './xfight.js';
 import { createCmdFight, ARENA as CMD_ARENA, rocketSparks } from './cmdfight.js';
 import { makeItem, makeShield, makeElytra, makeChestplate, FX as MCFX } from './xboss.js';
 import { buildAvatar, AuraFX, shirtColorFor } from './avatar.js';
+import { ITEMS as AVATAR_ITEMS, FREE_EMOTES, isFreeEmote, picOf, cleanLook, cleanItem, lookIds, lookHash } from '../avatar/items.js';
+import { createEmoteRing } from '../avatar/ring.js';
 import { createWorld, potionModel, EDGE } from './world.js';
 import { createNet } from './net.js';
 import { createChat } from './chat.js';
@@ -31,8 +33,9 @@ const VERSION = '2.8';
 const API = () => window.FrixionGameAPI;
 const WALK = 28, JUMP = 24, GRAVITY = 72, STEP = 2, R = 0.6, H = 5;   // studs a second, and how high a step you walk up
 const ROLL_ANIM_MS = 2600, ROLL_COOLDOWN_MS = 600;
-const CAM_SENS = 0.016;   // radians per pixel at sensitivity 1 (and the default is 1.5): quick
+const CAM_SENS = 0.021;   // radians per pixel at sensitivity 1 (and the default is 1.5): quick
 let G = null;
+const EMOTE_ICON = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.9" r="2.3"/><path d="M4.8 6.4l4.4 4.2h5.6l4.4-4.2M9.2 10.6v5.2h5.6v-5.2M10 15.8L8.6 21M14 15.8l1.4 5.2"/></g></svg>';
 
 const $q = (sel, el) => (el || G.root).querySelector(sel);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -49,13 +52,14 @@ export async function open() {
   const rank = api.rank();
   const g = G = {
     me: { uid: me.uid, name: me.name, rank, owner: rank >= 3, staff: rank >= 2 },
-    root: buildShell(), listeners: [], others: new Map(), input: { keys: {}, joy: { x: 0, y: 0 } },
+    root: buildShell(), listeners: [], others: new Map(), looks: new Map(), input: { keys: {}, joy: { x: 0, y: 0 } },
     env: { time: 'day', weather: 'clear', jester: false, progress: 0 }, worldState: {}, effects: [], queued: [], rollBuffs: [],
     rolling: false, nextRollAt: 0, cam: { yaw: 0, pitch: 0.32, dist: 18, zoom: 18 }, panel: null, closed: false, shiftLock: false,
     fxObjects: [], pickups: [], bubbles: new Map(), moveCd: {}, moves: [], konami: [],
   };
   const gone = () => !g || g.closed || G !== g;
   document.body.appendChild(g.root);
+  if (api.playing) api.playing('Overcontrol RNG');   // (what your friends see you doing)
   document.body.classList.add('ocrng-open');
   // Testing on your own computer only: lets a test script look inside the running game. Never on the live site.
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__ocrngDebug = { state: () => G, interact: () => interact(), admin: a => adminAction(a), panel: id => openPanel(id), cut: key => cutscene(auraKey(key)), move: k => useMove(k), chat: t => G.chat && G.chat.system(t), spawn: id => spawnPickup(id, true), equip: k => equip(k), hurt: (d, o) => hurtMe(d, o), potion: id => usePotion(id, true), tp: (x, y, z) => teleportTo(new THREE.Vector3(x, y, z), 'Test teleport.'), zoom: s => zoomBy(s) };
@@ -97,6 +101,7 @@ export function close() {
   const g = G;
   g.closed = true;
   try { saveNow(); } catch (e) {}
+  try { const a = API(); if (a.playing) a.playing(''); } catch (e) {}
   try { if (g.cmd) g.cmd.finish('left'); } catch (e) {}
   if (g.sessionOff) g.sessionOff();
   if (g.net) g.net.leave();
@@ -121,7 +126,7 @@ function ensureCss() {
     f.id = 'ocrng-font'; f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap';
     document.head.appendChild(f);
   }
-  const href = new URL('./ocrng.css?v=' + VERSION + '.2', import.meta.url).href;   // (.2: vh and vw follow the UI size)
+  const href = new URL('./ocrng.css?v=' + VERSION + '.3', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu)
   const old = document.getElementById('ocrng-css');
   if (old && old.href === href) return;
   if (old) old.remove();
@@ -157,7 +162,7 @@ function buildShell() {
     <div class="oc-title-foot"><span class="oc-online"></span><span>v${VERSION}</span></div>
   </div>
   <div class="oc-hud hidden">
-    <div class="oc-topleft"><button type="button" class="oc-sq oc-exit" title="Back to Frixion">${IC.close}</button><button type="button" class="oc-sq oc-chat-btn" title="Chat (/)">${IC.chat}</button><button type="button" class="oc-sq oc-admin-btn hidden" data-open="admin" title="Admin Panel">${IC.admin}</button></div>
+    <div class="oc-topleft"><button type="button" class="oc-sq oc-exit" title="Back to Frixion">${IC.close}</button><button type="button" class="oc-sq oc-chat-btn" title="Chat (/)">${IC.chat}</button><button type="button" class="oc-sq oc-emote-btn" title="Emotes (.)">${EMOTE_ICON}</button><button type="button" class="oc-sq oc-admin-btn hidden" data-open="admin" title="Admin Panel">${IC.admin}</button></div>
     <div class="oc-menu">
       <button type="button" class="oc-sq" data-open="storage" title="Aura Storage" data-label="Auras">${IC.storage}</button>
       <button type="button" class="oc-sq" data-open="collection" title="Collection" data-label="Index">${IC.collection}</button>
@@ -215,7 +220,7 @@ function buildShell() {
   <div class="oc-rotate hidden"><div class="oc-rotate-phone">${IC.phone}</div><b>Turn your phone sideways</b><span>Overcontrol RNG plays in landscape.</span></div>`;
   const tips = ['Every 10th roll is twice as lucky. Watch the counter on the Roll button.', 'Day and night swap every 10 minutes. Solar only appears by day, Lunar only at night.', 'The Jester visits every 4 hours. Bring 5 Void Coins.',
     'Stella brews potions in a cave inside the mountain.', 'Nova\'s daily shop changes every day at midnight.', 'Biomes make some auras easier. Glitched lets you roll them all.',
-    'There are secrets all over the island.', 'Press / to chat.', 'Rare auras have moves. Z, X, C and V attack, F moves you.', 'Climb the mountain and ring the bell.'];
+    'There are secrets all over the island.', 'Press / to chat.', 'Press Period (.) for your emotes.', 'Rare auras have moves. Z, X, C and V attack, F moves you.', 'Climb the mountain and ring the bell.'];
   root.querySelector('.oc-load-tip').textContent = tips[Math.floor(Math.random() * tips.length)];
   return root;
 }
@@ -363,6 +368,47 @@ function buildPlayer() {
   G.player = { avatar: a, pos: G.world.spawn.clone(), vel: new THREE.Vector3(), yaw: Math.PI, onGround: true, hp: 100, pvp: false, fly: false, noclip: false, fx: null, scale: 1, lag: 0, camLag: 0, airT: 0 };
   a.root.position.copy(G.player.pos);
   equip(G.save.equipped, true);
+  dressMe();
+}
+// ---------------- avatars: everyone wears what they put on in Customize ----------------
+// Frixion reads the looks (API().avatarOf) and the staff-made items (API().avatarItems), and both are checked again here.
+// Without those two everyone has the standard body.
+const BUILT_IN = new Map(AVATAR_ITEMS.map(i => [i.id, i])), NOTHING = lookHash(null);
+// Puts a look on a player: colors and what is known already at once, the rest when it is there. still(): is this still the one to wear?
+async function dress(o, look, still) {
+  const items = new Map(), ask = [], put = () => { o.avatar.wear(look, items); o.worn = { look, items }; };
+  for (const id of lookIds(look)) { const it = BUILT_IN.get(id) || (o.worn && o.worn.items.get(id)); if (it) items.set(id, it); else ask.push(id); }
+  put();
+  if (!ask.length || !API().avatarItems) return;
+  const got = await API().avatarItems(ask); if (!got || !still()) return;
+  for (const id of ask) { const it = cleanItem(id, got.get(id)); if (it) items.set(id, it); }
+  put();
+}
+// Your own look, with only what you own in it. The others get a number for it, which changes when the look does.
+function myLook() {
+  const P = (API().me() || {}).profile || {}, own = new Set(Array.isArray(P.ownedAvatar) ? P.ownedAvatar : []), l = cleanLook(P.avatar);
+  l.wear = l.wear.filter(id => own.has(id)); l.emotes = l.emotes.filter(id => own.has(id) || isFreeEmote(id)); for (const m in l.moves) if (!own.has(l.moves[m])) delete l.moves[m];
+  return l;
+}
+// (once a second too: a look you changed on another device or in another tab goes on here)
+function dressMe() {
+  const g = G, p = G.player, look = myLook(), hash = lookHash(look); if (p.look === hash) return;
+  p.look = hash; if (G.net) G.net.update({ look: hash });
+  dress(p, look, () => G === g && p.look === hash).catch(() => {});
+}
+// Someone else's, when the number they send is a new one. Reads are limited each day and a number can change as often as
+// its sender likes, so a player's look is read again after 5 seconds at the earliest, then 10, 20 and so on up to 10
+// minutes (slowTick asks again). A read that failed is tried again only for the next number.
+function dressOther(o) {
+  const hash = o.data && o.data.look, g = G, n = now(), L = g.looks.get(o.uid);
+  if (!Number.isInteger(hash) || hash === (o.look ?? NOTHING)) return;
+  const put = (x, look) => { x.look = hash; dress(x, look, () => G === g && x.look === hash && g.others.get(x.uid) === x).catch(() => {}); };
+  if (hash === NOTHING) { put(o, cleanLook(null)); return; }
+  if (L && L.hash === hash) { if (L.look) put(o, L.look); return; }   // read already (or on its way, or it couldn't be)
+  if (!API().avatarOf || (L && n < L.next)) return;
+  const times = L && n < L.next + 600000 ? L.times + 1 : 0, read = { hash, times, next: n + Math.min(600000, 5000 * 2 ** times), look: null };
+  g.looks.set(o.uid, read);
+  (async () => { const l = cleanLook(await API().avatarOf(o.uid, hash)); if (G !== g || g.looks.get(o.uid) !== read) return; read.look = l; const x = g.others.get(o.uid); if (x) put(x, l); })().catch(() => {});
 }
 const drawMyTag = () => G.player.avatar.tag.userData.draw(G.me.name, G.save.equipped, G.player.pvp ? G.player.hp : null, { afk: G.afk });
 function equip(key, silent) {
@@ -395,7 +441,8 @@ function setupInput() {
     if (!G || !G.playing || typing(e)) return;
     const key = e.key.toLowerCase();
     if (G.lockOn) { if (key === 'escape') pickLock(''); else if (/^[1-9]$/.test(key)) pickLock(key === '1' ? 'nearest' : ((G.lockOn.list[+key - 2] || {}).id || '')); e.preventDefault(); e.stopImmediatePropagation(); return; }
-    if (e.key === 'Escape') { if (G.panel) closePanel(); else if (G.fishing) stopFishing(); e.stopImmediatePropagation(); return; }
+    if (e.key === 'Escape') { if (G.panel) closePanel(); else if (ringOpen()) closeEmotes(); else if (G.fishing) stopFishing(); e.stopImmediatePropagation(); return; }
+    if (key === '.' || (ringOpen() && G.ring.key(e))) { if (key === '.' && !e.repeat) toggleEmotes(); e.preventDefault(); e.stopImmediatePropagation(); return; }
     G.konami.push(key); if (G.konami.length > 10) G.konami.shift();
     if (G.konami.join() === KONAMI.join()) { G.konami = []; findEgg('konami'); }
     if (key === '/' && G.chat) { e.preventDefault(); e.stopImmediatePropagation(); G.chat.focus(); return; }
@@ -426,7 +473,7 @@ function setupInput() {
   });
   on(window, 'mouseup', e => { dragging = false; G.turning = false; if (e.button === 2 && G.shieldPtr == null && G.player && G.player.blocking) setBlock(false); if (!wantsMouse()) dropMouse(); });
   on(window, 'mousemove', e => {
-    if (!G.playing || G.panel) return;
+    if (!G.playing || G.panel || ringOpen()) return;
     const held = document.pointerLockElement === cvs;
     if (!(dragging || G.shiftLock || firstPerson() || held)) return;
     if (firstPerson() && !dragging && !held && !G.shiftLock) return;
@@ -495,6 +542,9 @@ function setupInput() {
   on($q('.oc-auto'), 'click', toggleAuto);
   on($q('.oc-quick'), 'click', toggleQuick);
   on($q('.oc-chat-btn'), 'click', () => G.chat && G.chat.focus());
+  on($q('.oc-emote-btn'), 'click', toggleEmotes);
+  G.ring = createEmoteRing({ host: $q('.oc-hud'), corner: 3, touch: () => G.touch, onPick: e => { startEmote(e.id); grabMouse(); }, onClose: () => G.root.classList.remove('oc-ringed') });
+  on(window, 'pointerdown', e => { if (G && ringOpen() && !(G.ring.has(e.target) || (e.target instanceof Element && e.target.closest('.oc-emote-btn')))) closeEmotes(); }, true);
   on($q('.oc-panel-x'), 'click', closePanel);
   on($q('.oc-panel'), 'click', e => { if (e.target.classList.contains('oc-panel')) closePanel(); });
   const abEl = $q('.oc-abilities'), moveOfBtn = b => b && shownMoves().find(m => m.key === b.dataset.move);
@@ -520,7 +570,7 @@ function setupInput() {
 // The mouse held in the middle of the screen, like Roblox: in Shift Lock, in first person, and while the right button
 // turns the camera. Browsers only allow it soon after a click or a key, and Shift alone doesn't count, so when one says
 // no, the next key or click asks again (and the loop does, now and then).
-const wantsMouse = () => !!(G && G.playing && !G.touch && !G.panel && !G.cutting && !G.cine && !G.lockFree && (G.shiftLock || firstPerson() || G.turning));
+const wantsMouse = () => !!(G && G.playing && !G.touch && !G.panel && !ringOpen() && !G.cutting && !G.cine && !G.lockFree && (G.shiftLock || firstPerson() || G.turning));
 function grabMouse() {
   if (!wantsMouse()) return;
   const cvs = $q('.oc-canvas');
@@ -616,7 +666,7 @@ function play() {
     onEnd: r => cmdEnded(r),
   });
   { const fx = G.net.fx; G.net.fx = f => { if (!cmdSolo()) fx(f); }; }   // alone with him, nothing you do goes out
-  G.net.join({ name: G.me.name, aura: G.save.equipped, shirt: shirtColorFor(G.me.name), pvp: false, rolls: G.save.rolls, ...(G.save.title ? { title: G.save.title } : {}), ...(G.save.flags.totemSpent ? { tot: 1 } : {}) });
+  G.net.join({ name: G.me.name, aura: G.save.equipped, shirt: shirtColorFor(G.me.name), look: G.player.look, pvp: false, rolls: G.save.rolls, ...(G.save.title ? { title: G.save.title } : {}), ...(G.save.flags.totemSpent ? { tot: 1 } : {}) });
   G.music = G.audio ? createMusic(G.audio) : null;
   loadLunge();
   setTimeout(() => { if (G) sweepEquinox(); }, 6000);
@@ -647,6 +697,7 @@ function updateOther(uid, d) {
   { const tt = o.fx && o.fx.group.getObjectByName('xtotem'); if (tt) tt.visible = !d.tot; }   // their totem is gone once it has saved them
   o.avatar.tag.userData.draw(d.name || uid, o.key, d.pvp ? (o.hp ?? 100) : null, { afk: d.afk });
   o.lastHp = o.hp;
+  dressOther(o);
 }
 function removeOther(uid) {
   const o = G.others.get(uid); if (!o) return;
@@ -690,7 +741,7 @@ function loop() {
   if (G.cmd) G.cmd.update(dt);
   if (G.playing) {
     if (G.save.settings.auto && canAuto() && !G.rolling && !G.cutting && n >= G.nextRollAt) rollOnce();
-    if (G.net && !cmdSolo()) G.net.sendPos({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.yaw, a: p.moving ? 1 : 0, hp: p.pvp ? p.hp : -1, ex: netExtras() });
+    if (G.net && !cmdSolo()) G.net.sendPos({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.yaw, a: p.climb ? 2 : p.moving ? 1 : 0, hp: p.pvp ? p.hp : -1, ex: netExtras() });
     if ((G.hudTick = (G.hudTick || 0) + dt) > 0.25) { G.hudTick = 0; updateHud(); if (G.cmdColliders) renderBossBar(); }
     updateAbilityCds();
     const b = buffs();
@@ -733,7 +784,7 @@ function slowTick() {
     if (p.absorb && n > (p.absorbUntil || 0)) p.absorb = 0;
     if (p.absorb || (p.regenUntil || 0) > n - 1500) renderBossBar(); }
   if (G.crawler) renderAbilities();   // the Punch button comes and goes by the Pit (nothing is rebuilt unless it does)
-  if (G.player.emoteUntil && G.player.emoteUntil < now()) { G.player.emote = null; G.player.emoteUntil = 0; if (G.net) G.net.update({ emote: null }); }
+  dressMe(); G.others.forEach(dressOther);
   // AFK after 5 minutes of nothing, like Roblox; a secret after 10
   const idle = now() - (G.lastInput || now());
   if (idle > 300000 && !G.afk) { G.afk = true; drawMyTag(); if (G.net) G.net.update({ afk: true }); }
@@ -749,6 +800,8 @@ function movePlayer(dt) {
   const p = G.player, k = G.input.keys, j = G.input.joy, n = now(), from = WAS.copy(p.pos);
   { const e = Math.exp(-dt * 26), c = Math.exp(-dt * 11); p.lag *= e; p.camLag *= c; }
   const jumpPress = !!k[' '] && !p.jumpWas; p.jumpWas = !!k[' '];
+  if (p.emote && (n > p.emoteUntil || k[' '] || p.xdive || p.joust || p.emace || p.glide)) endEmote();
+  if (ringOpen() && (G.fishing || G.cutting || G.cine || G.lockOn)) closeEmotes(false);
   if (p.xdive) {
     diveTick(dt); if (!p.noclip) collide(p, from);
     if (p.xdive && (p.xdive.land || (p.xdive.stage >= 101 && p.onGround))) spearmaceHit(p.xdive);
@@ -773,7 +826,7 @@ function movePlayer(dt) {
   const want = G.shiftLock || firstPerson() ? yaw + Math.PI : m > 0.05 ? Math.atan2(p.vel.x, p.vel.z) : p.yaw;
   let d = want - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); p.yaw += d * Math.min(1, dt * 28);
   p.moving = m > 0.05;
-  if (p.moving && p.emote) { p.emote = null; p.emoteUntil = 0; if (G.net) G.net.update({ emote: null }); }
+  if (p.moving && p.emote) endEmote();
   if (p.knock) { p.vel.x += p.knock.x; p.vel.z += p.knock.z; p.knock.x *= Math.pow(0.02, dt); p.knock.z *= Math.pow(0.02, dt); if (Math.hypot(p.knock.x, p.knock.z) < 0.5) p.knock = null; }
   if (p.dash) { p.vel.x += p.dash.x; p.vel.z += p.dash.z; p.dash.t -= dt; if (p.dash.t <= 0) { if (p.dash.air && !p.onGround) p.carry = { x: p.dash.x * 0.6, z: p.dash.z * 0.6 }; p.dash = null; } }
   // a lunge from the air keeps going until you land, like Minecraft: the speed carries
@@ -950,17 +1003,18 @@ function updateOthers(dt, t) {
     o.pos.lerp(o.target, 1 - Math.exp(-dt * 12));
     let d = o.targetYaw - o.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); o.yaw += d * Math.min(1, dt * 14);
     o.avatar.root.position.copy(o.pos); o.avatar.root.rotation.y = o.yaw;
-    const sp = before.distanceTo(o.pos) / Math.max(dt, 0.001);
+    // (their place comes 10 times a second, so how fast they go is evened out, or a run would flicker between walking and running)
+    const sp = o.sp = (o.sp || 0) + (Math.min(60, before.distanceTo(o.pos) / Math.max(dt, 0.001)) - (o.sp || 0)) * (1 - Math.exp(-dt * 5));
     const aid = o.key ? auraKey(o.key).aura.id : '', xa = aid === 'xboss' || aid === 'commander', ca = aid === 'commander';
     if (xa !== !!o.avatar.xgear) { xGear(o.avatar, xa); if (xa) xHold(o.avatar, ca ? 'mace' : 'sword'); }
     o.blocking = xa && !!(o.data && o.data.blk); if (xa) xShieldUp(o.avatar, o.blocking);
     const gl = ca && o.gl ? o.gl - 1 : null;   // gliding, and how far they lean
     cmdGear(o.avatar, ca, ca && !!(o.data && o.data.ely), gl !== null ? (gl > 2.3 ? 0.25 : 1) : 0);
-    if (gl !== null) { o.avatar.animate(dt, 0, false, null, null, xAct(o)); glidePose(o.avatar, gl); }
+    if (gl !== null) { o.avatar.animate(dt, 0, false, null, 'still', xAct(o)); glidePose(o.avatar, gl); }
     else {
       const w = waterLevel(o.pos.x, o.pos.y, o.pos.z), fl = G.world.walk.floor(o.pos.x, o.pos.y + 1, o.pos.z), swim = w !== null && fl < w - 3.3 && o.pos.y < w - 1.6 && !floats(o.key);
       if (swim && t > (o.ripT || 0) && o.pos.distanceTo(G.player.pos) < 90) { o.ripT = t + (o.anim ? 0.5 : 1.5); ripple(o.pos.x, w, o.pos.z, 3, 1.1); }
-      o.avatar.animate(dt, o.anim ? Math.max(sp, 8) : 0, !swim && o.pos.y - fl > 1.4, o.data && o.data.emote, swim ? 'swim' : floats(o.key) ? 'float' : null, xa ? xAct(o) : null);
+      o.avatar.animate(dt, o.anim ? Math.max(sp, 8) : 0, !swim && o.pos.y - fl > 1.4, o.data && o.data.emote, o.anim === 2 ? 'climb' : swim ? 'swim' : floats(o.key) ? 'float' : null, xa ? xAct(o) : null);
     }
     if (o.fx) o.fx.update(dt, t);
     eqRemote(o, dt);
@@ -980,9 +1034,9 @@ function updateBubbles() {
   const v = new THREE.Vector3(), w = window.innerWidth, h = window.innerHeight, n = now();
   for (const [uid, b] of G.bubbles) {
     if (b.until < n) { b.el.remove(); G.bubbles.delete(uid); continue; }
-    const holder = uid === G.me.uid ? G.player.avatar.root : (G.others.get(uid) || {}).avatar && G.others.get(uid).avatar.root;
-    if (!holder || !holder.visible) { b.el.style.display = 'none'; continue; }
-    v.copy(holder.position); v.y += 8.4 * (uid === G.me.uid ? G.player.scale : 1);
+    const av = (uid === G.me.uid ? G.player : G.others.get(uid) || {}).avatar;
+    if (!av || !av.root.visible) { b.el.style.display = 'none'; continue; }
+    v.copy(av.root.position); v.y += (av.tag.position.y + 1.3) * (uid === G.me.uid ? G.player.scale : 1);   // (over the name, however high that is)
     const dist = v.distanceTo(G.camera.position);
     v.project(G.camera);
     if (v.z > 1 || dist > 90) { b.el.style.display = 'none'; continue; }
@@ -991,20 +1045,37 @@ function updateBubbles() {
   }
 }
 function chatCommand(cmd, args) {
-  const p = G.player;
-  const emote = name => {
-    p.emote = name; p.emoteUntil = now() + 6000; if (G.net) G.net.update({ emote: name });
-    const b = G.world.places.bell.pos; if (name === 'dance' && Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < 12 && Math.abs(p.pos.y - b.y) < 5) findEgg('summitdance');
+  if (cmd === 'help') { G.chat.system('/e and a name, like /e dance: emotes. The Period key shows them all. /title: your titles. /clear: clear the chat. Press Tab for the player list.', '#bdbdbd'); return true; }
+  if (cmd === 'e' || cmd === 'emote') {
+    const plain = s => s.toLowerCase().replace(/\s+/g, ''), want = plain(args.join('')), list = myEmotes(), e = want && list.find(x => plain(x.name) === want);
+    if (e) startEmote(e.id); else G.chat.system('Emotes: ' + list.map(x => '/e ' + x.name.toLowerCase()).join(', '), '#bdbdbd');
     return true;
-  };
-  if (cmd === 'help') { G.chat.system('/e dance, /e wave: emotes. /title: your titles. /clear: clear the chat. Press Tab for the player list.', '#bdbdbd'); return true; }
-  if (cmd === 'e' || cmd === 'emote') { const e = (args[0] || '').toLowerCase(); if (e === 'dance' || e === 'wave') return emote(e); G.chat.system('Emotes: /e dance, /e wave', '#bdbdbd'); return true; }
-  if (cmd === 'dance' || cmd === 'wave') return emote(cmd);
+  }
+  if (cmd === 'dance' || cmd === 'wave') { startEmote(cmd); return true; }
   if (cmd === 'clear') { G.chat.el.querySelector('.oc-chat-log').innerHTML = ''; return true; }
   if (cmd === 'sol') { G.chat.system('[???]: The sun remembers every roll.', '#ffca28'); findEgg('solchat'); return true; }
   if (cmd === 'title') { G.chat.system(G.save.titles.length ? 'Your titles: ' + G.save.titles.join(', ') + '. Pick one in Settings, Miscellaneous.' : 'No titles yet. Achievements give them.', '#bdbdbd'); return true; }
   return false;
 }
+
+// ---------------- emotes: /e in the chat, or the ring (the . key, and a button on phones) ----------------
+// the ones in your ring, in its order (Dance and Wave until you change it)
+const ringOpen = () => !!(G && G.ring && G.ring.isOpen);
+const myEmotes = () => { const w = G.player.worn; return (w ? w.look.emotes : FREE_EMOTES.map(e => e.id)).map(id => FREE_EMOTES.find(e => e.id === id) || w.items.get(id)).filter(e => e && (!e.group || e.group === 'emote')); };
+// A looping one runs for 20 seconds, another one for its own length (a wave: 6 seconds). Moving or jumping ends it.
+function startEmote(id) {
+  const p = G.player, e = myEmotes().find(x => x.id === id); if (!e) return;
+  const loops = e.move ? e.move.loop : id === 'dance'; if (p.emote === id && !loops) return;   // (it is on already, and goes to its end)
+  p.emote = id; p.emoteUntil = now() + (loops ? 20 : e.move ? e.move.len : 6) * 1000; if (G.net) G.net.update({ emote: id });
+  const b = G.world.places.bell.pos; if (id === 'dance' && Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < 12 && Math.abs(p.pos.y - b.y) < 5) findEgg('summitdance');
+}
+function endEmote() { const p = G.player; p.emote = null; p.emoteUntil = 0; if (G.net) G.net.update({ emote: null }); }
+function toggleEmotes() {
+  if (ringOpen()) { closeEmotes(); return; }
+  if (!G.playing || G.panel || G.fishing || G.cutting || G.cine || G.lockOn || G.portraitBlock) return;
+  G.ring.open(myEmotes().map(e => ({ id: e.id, name: e.name, pic: e.move ? e.pic : picOf(e.id) }))); G.root.classList.add('oc-ringed'); dropMouse();
+}
+function closeEmotes(grab = true) { if (!ringOpen()) return; G.ring.close(); if (grab) grabMouse(); }   // (Shift Lock was on: it still is)
 
 // ---------------- places you can talk to, and the secrets ----------------
 function placeActive(id) {
@@ -1156,7 +1227,7 @@ function ringBell() {
   G.world.ringBell(); sound('bell');
   G.bellRings = [...(G.bellRings || []).filter(x => n - x < 20000), n];
   if (G.bellRings.length >= 10) findEgg('bellringer');
-  if (G.chat) G.chat.system(`${G.me.name} rang the bell on the mountain.`, '#ffe082');
+  if (G.chat) G.chat.system(`${G.me.name} rang the bell on the mountain.`, '#ffe082', 'server', 'bell');
   const side = G.save.quests.side;
   if (side.summit === 'active') { side.summit = 'done'; toast('Side quest done: The Bell at the Top. ' + giveReward({ potions: { fortune2: 3 } }), 'gold'); }
   progress('bell');
@@ -1379,14 +1450,14 @@ function onRaid(r) {
   G.raid = r && r.boss ? r : null;
   const live = G.raid && !G.raid.dead && !G.raid.gone && G.raid.until > n;
   if (live && !G.crawler) {
-    G.crawler = createCrawler(G.scene, G.world.arena);
-    G.raidDmg = 0; G.raidStart = G.raid.start; G.nextSlam = n + 4000; G.player.raidHp = 100;
+    G.crawler = createCrawler(G.scene, G.world.arena, { solids: G.world.solids, ground: G.world.ground, quality: G.quality, sound, shake: k => { if (G) G.shake = Math.max(G.shake || 0, k); }, me: G.player.pos, eye: G.camera.position, land: crawlerHit, compile: g => G.renderer.compileAsync(g, G.camera, G.scene) });
+    G.raidDmg = 0; G.raidStart = G.raid.start; G.player.raidHp = 100;
     if (G.chat) G.chat.system('[Server]: THE CRAWLER has burst out of the sand in the Pit, south-east of the plaza! Everyone, fight it!', '#f0c87a');
     sound('announce');
   }
   if (G.raid && G.raid.dead && G.crawler && !G.crawler.dying) { G.crawler.die(); G.crawler.dying = true; raidOver(true); }
-  if (G.raid && G.raid.gone && G.crawler && !G.crawler.dying) { G.crawler.die(); G.crawler.dying = true; raidOver(false); }
-  if (!G.raid && G.crawler && !G.crawler.dying) { G.crawler.die(); G.crawler.dying = true; }
+  if (G.raid && G.raid.gone && G.crawler && !G.crawler.dying) { G.crawler.leave(); G.crawler.dying = true; raidOver(false); }
+  if (!G.raid && G.crawler && !G.crawler.dying) { G.crawler.leave(); G.crawler.dying = true; }
   if (G.raid && G.raid.hp <= 0 && !G.raid.dead && G.raidDmg > 0) G.net.raidUpdate({ dead: true, killedAt: n });
   renderRaidBar();
   renderAbilities();
@@ -1403,26 +1474,24 @@ function raidOver(won) {
   G.raidDmg = 0;
 }
 function updateRaid(dt, t) {
-  const n = now(), r = G.raid, p = G.player;
-  const near = p.pos.distanceTo(G.world.arena) < 60;
-  if (!G.crawler.update(dt, t, near ? p.pos : null)) { G.crawler.dispose(); G.crawler = null; renderRaidBar(); renderAbilities(); return; }
-  if (!r || r.dead || r.gone || G.crawler.dying) return;
-  if (r.until < n) { if (G.raidDmg > 0) G.net.raidUpdate({ gone: true }); return; }
-  // the worm slams where you are standing (only on your own screen: everyone dodges their own slams)
-  if (near && n > G.nextSlam && !G.portraitBlock) {
-    G.nextSlam = n + 2600 + Math.random() * 1600;
-    const at = p.pos.clone(), rad = 6.5;
-    G.crawler.telegraph(at.x, at.z, rad, 0.95, () => {
-      if (!G) return;
-      sound('slam');
-      if (G.twins) G.twins.list.forEach((b, i) => { if (!b.dead && Math.hypot(b.pos.x - at.x, b.pos.z - at.z) <= rad) twinHurt(i, 22, 'raid'); });
-      const d = Math.hypot(G.player.pos.x - at.x, G.player.pos.z - at.z);
-      if (d > rad || G.player.pos.y - at.y > 5) return;
-      // like every other hit: the golden hearts take it first, and ____X____'s totem can save you
-      hurtMe(22, { src: 'raid', kx: (G.player.pos.x - at.x) / (d || 1) * 30, kz: (G.player.pos.z - at.z) / (d || 1) * 30, vy: 16, smash: true, how: 'was crushed by The Crawler', toast: 'The Crawler got you. Back to spawn.' });
-      renderRaidBar();
-    });
-  }
+  const n = now(), r = G.raid, p = G.player, on = !!r && !r.dead && !r.gone && !G.crawler.dying;
+  if (on && r.max) G.crawler.health = r.hp / r.max;   // below half it gets angry
+  // it goes for you while you are around the Pit (only on your own screen: everyone dodges their own worm)
+  const you = on && r.until > n && !G.portraitBlock && p.pos.distanceTo(G.world.arena) < 60 ? p.pos : null;
+  if (!G.crawler.update(dt, t, you)) { G.crawler.dispose(); G.crawler = null; onRaid(G.raid); return; }   // (a new raid may have begun while it was still sinking)
+  if (on && r.until < n && G.raidDmg > 0) G.net.raidUpdate({ gone: true });
+}
+// Something of the worm came down: h says what, how hard, and who is in it (raid.js, land). Your reflections can be hit too.
+const CRAWLER_HOW = { slam: 'was crushed', spit: 'was buried in sand', sweep: 'was swept away', dive: 'was swallowed', breach: 'was swallowed', arch: 'was crushed', roar: 'was blown away' };
+function crawlerHit(h) {
+  if (!G || !G.crawler || G.crawler.dying) return;
+  const p = G.player, a = G.world.arena;
+  if (h.dmg && G.twins) G.twins.list.forEach((b, i) => { if (!b.dead && h.in(b.pos, i + 1)) twinHurt(i, h.dmg, 'raid'); });
+  if (!h.in(p.pos, 0)) return;
+  // like every other hit: the golden hearts take it first, and ____X____'s totem can save you. A shield only stops the balls of sand.
+  const [kx, kz] = h.push(p.pos);
+  hurtMe(h.dmg, { src: 'raid', kx, kz, vy: h.vy, smash: !h.block, fx: a.x, fz: a.z, how: `${CRAWLER_HOW[h.kind]} by The Crawler`, toast: 'The Crawler got you. Back to spawn.' });
+  if (h.dmg) renderRaidBar();
 }
 // How much of a move hits the worm. It is big, so it counts as a circle around where it stands.
 function raidHitFrom(f, dmg) {
@@ -2588,7 +2657,7 @@ function flyTick(dt, jumpPress) {
   p.moving = true;
   const chest = !!(p.emace && p.emace.chest);
   cmdGear(p.avatar, true, !chest, p.vel.y < 0 ? 1 - Math.pow(Math.min(1, -p.vel.y / vl), 1.5) : 1);
-  p.avatar.animate(dt, 0, false, null, null, p.joust ? { kind: 'lunge' } : p.emace ? { kind: 'raise' } : null);
+  p.avatar.animate(dt, 0, false, null, 'still', p.joust ? { kind: 'lunge' } : p.emace ? { kind: 'raise' } : null);
   if (chest && p.emace.phase !== 'dive') { p.avatar.body.position.z = 0; return; }   // the chestplate's on: just falling
   glidePose(p.avatar, p.glidePitch);
 }
@@ -3031,18 +3100,19 @@ function twinsSummon() {
   toast('Reflections: two copies of you fight at your side for 30 seconds.', 'gold');
 }
 // a reflection: you, all in white (on your left) or all in black (on your right), with a sun over its head
-function twinAvatar(name, dark) {
-  const a = buildAvatar(name, dark ? '#141414' : '#f2f2f2');
-  const tint = m0 => { const m = m0.clone(); if (m.color) m.color.set(dark ? '#161616' : '#f4f4f4'); m.map = null; if (m.emissive) m.emissive.set(dark ? '#000000' : '#5a5a5a'); m.needsUpdate = true; return m; };
-  a.root.traverse(o => { if (!o.isMesh || !o.material) return; let t = o; while (t && t !== a.tag) t = t.parent; if (t === a.tag) return; o.material = Array.isArray(o.material) ? o.material.map(tint) : tint(o.material); });
+function twinAvatar(name, dark, worn) {
+  const a = buildAvatar(name, dark ? '#141414' : '#f2f2f2', worn && worn.look, worn && worn.items);
+  const tint = m0 => { const m = m0.clone(); if (m.color) m.color.set(dark ? '#161616' : '#f4f4f4'); m.map = null; m.emissiveMap = null; m.vertexColors = false; if (m.emissive) m.emissive.set(dark ? '#000000' : '#5a5a5a'); m.emissiveIntensity = 1; m.userData.twin = true; m.needsUpdate = true; return m; };
+  const paint = () => a.body.traverse(o => { if (o.isMesh && !o.material.userData.twin) o.material = tint(o.material); });
+  paint(); { const fit = a.f6.loaded; a.f6.loaded = () => { fit(); paint(); }; }   // (a model in the look can come later)
   const sun = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), new THREE.MeshBasicMaterial({ color: dark ? '#050505' : '#ffffff' }));
-  sun.position.y = 7.6; sun.add(eqGlow(dark ? '#ffffff' : '#ffffff', dark ? 2.2 : 3.4, dark ? 0.35 : 0.8)); a.root.add(sun);
+  sun.position.y = a.tag.position.y + 0.5; sun.add(eqGlow(dark ? '#ffffff' : '#ffffff', dark ? 2.2 : 3.4, dark ? 0.35 : 0.8)); a.root.add(sun);
   G.scene.add(a.root);
   return a;
 }
 function makeTwin(side) {
   const p = G.player, dark = side > 0, right = new THREE.Vector3(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
-  const a = twinAvatar(`${G.me.name}'s Reflection`, dark), pos = p.pos.clone().addScaledVector(right, 4.5 * side);
+  const a = twinAvatar(`${G.me.name}'s Reflection`, dark, p.worn), pos = p.pos.clone().addScaledVector(right, 4.5 * side);
   a.root.position.copy(pos);
   a.tag.userData.draw(`${G.me.name}'s Reflection`, 'equinox', 100, {});
   return { side, dark, pos, yaw: p.yaw, hp: 100, avatar: a, atkAt: now() + 900, acc: 0, act: null, beam: null };
@@ -3166,7 +3236,7 @@ function eqRemote(o, dt) {
     const v = bt ? bt.slice(i * 5, i * 5 + 5) : [], cur = o.eqT[i];
     if (v.length < 5 || !v[4]) { if (cur) { eqBlast(cur.pos.x, cur.pos.y + 3, cur.pos.z, 0.8); G.scene.remove(cur.avatar.root); cur.avatar.dispose(); if (cur.beam) cur.beam.finish(false); o.eqT[i] = null; } continue; }
     let t = cur;
-    if (!t) { t = o.eqT[i] = { avatar: twinAvatar(`${(o.data && o.data.name) || 'Someone'}'s Reflection`, i === 1), pos: new THREE.Vector3(v[0], v[1], v[2]), yaw: v[3], hp: null, beam: null }; t.avatar.root.position.copy(t.pos); }
+    if (!t) { t = o.eqT[i] = { avatar: twinAvatar(`${(o.data && o.data.name) || 'Someone'}'s Reflection`, i === 1, o.worn), pos: new THREE.Vector3(v[0], v[1], v[2]), yaw: v[3], hp: null, beam: null }; t.avatar.root.position.copy(t.pos); }
     const before = t.pos.clone();
     t.pos.lerp(new THREE.Vector3(v[0], v[1], v[2]), 1 - Math.exp(-dt * 12));
     let r = v[3] - t.yaw; r = Math.atan2(Math.sin(r), Math.cos(r)); t.yaw += r * Math.min(1, dt * 12);
@@ -3230,6 +3300,7 @@ const TITLES = { storage: 'Aura Storage', collection: 'Collection', inventory: '
   cmdgate: 'The Commander\'s Gate', jake: 'Jake\'s Workshop', jack: 'Jack the Pumpkin', hex: 'Hex' + "'" + 's Halloween Auras', achievements: 'Achievements', pass: 'Season Pass', jukebox: 'Jukebox' };
 function openPanel(id) {
   if (G.fishing) stopFishing();
+  closeEmotes(false);
   dropMouse();
   G.panel = id;
   const box = $q('.oc-panel'), body = box.querySelector('.oc-panel-body');
@@ -3762,7 +3833,7 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
     <div class="oc-set-row"><b>Cutscenes</b>${[['all', 'Eldritch and up'], ['rare', 'Cataclysmic and up'], ['off', 'Off']].map(([v, l]) => `<button type="button" class="oc-btn sm ${s.cutscenes === v ? 'ok' : ''}" data-cut="${v}">${l}</button>`).join('')}</div>`;
   if (tab === 'sound') html = `${slider('music', 'Background Music')}${slider('mine', 'My Aura BGM')}${slider('others', 'Others\' Aura BGM')}${slider('sfx', 'Sound Effects')}`;
   if (tab === 'controls') html = `<label class="oc-slider"><span>Camera Sensitivity</span><input type="range" min="25" max="800" step="5" value="${Math.round((s.sens || 1) * 100)}" data-sens><b>${(s.sens || 1).toFixed(2)}x</b></label>
-    <div class="oc-keys"><b>Keys</b><span>WASD: move. Space: jump. Hold right mouse: turn the camera. Wheel: zoom. Shift: Shift Lock.</span><span>R: roll. E: talk, fish, use. Z X C V: aura moves. F: mobility move. /: chat. Tab: player list.</span></div>`;
+    <div class="oc-keys"><b>Keys</b><span>WASD: move. Space: jump. Hold right mouse: turn the camera. Wheel: zoom. Shift: Shift Lock.</span><span>R: roll. E: talk, fish, use. Z X C V: aura moves. F: mobility move. /: chat. Period: emotes. Tab: player list.</span></div>`;
   if (tab === 'misc') html = `<div class="oc-set-row"><b>PvP</b><button type="button" class="oc-btn sm ${G.player.pvp ? 'bad' : ''}" data-pvp>${G.player.pvp ? 'On' : 'Off'}</button><small class="oc-dim">With PvP on, your aura's moves hit other players who have it on too, and theirs hit you.</small></div>
     ${check('bubbles', 'Chat bubbles over heads')}
     ${check('serverRolls', 'Server roll messages: rare finds from everyone, in the chat\'s Server tab')}
@@ -4369,6 +4440,10 @@ function sound(kind, n = 0) {
     case 'bell': chord(880, [0, 12, 19, 24], 2.6, 'sine', 0.07); chord(440, [0, 7], 2.2, 'triangle', 0.05); break;
     case 'splash': for (let i = 0; i < 5; i++) tone(300 + Math.random() * 500, 0.18, 'sine', 0.04, i * 0.03, 120); break;
     case 'slam': tone(70, 0.5, 'sawtooth', 0.12, 0, 35); tone(140, 0.3, 'square', 0.05); break;
+    // The Crawler: under the ground, breaking out of it, and its roar (n = 1: its last cry)
+    case 'rumble': noise(1.5, 0.2, 0, 90); tone(36, 1.5, 'sawtooth', 0.09, 0, 50); tone(58, 1.1, 'sine', 0.08, 0.15, 40); break;
+    case 'sandburst': noise(1, 0.26, 0, 480); noise(1.7, 0.09, 0.12, 2600); tone(56, 0.9, 'sawtooth', 0.14, 0, 24); break;
+    case 'wormroar': tone(62, 0.3, 'sawtooth', 0.08, 0, 112); [[112, 0.11], [118, 0.1], [170, 0.05], [71, 0.11]].forEach(([f, v]) => tone(f * (n ? 1.3 : 1), n ? 2.6 : 1.9, 'sawtooth', v, 0.22, f * (n ? 0.25 : 0.5))); noise(1.8, 0.2, 0.1, 620); noise(1.2, 0.08, 0.25, 2000); break;
     // ____X____ and team null
     case 'sword': noise(0.12, 0.09, 0, 2600); tone(520, 0.08, 'triangle', 0.03, 0, 300); break;
     case 'axe': noise(0.18, 0.12, 0, 900); tone(160, 0.2, 'square', 0.05, 0, 70); break;

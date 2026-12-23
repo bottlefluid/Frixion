@@ -336,6 +336,7 @@ async function runTerminalCommand(raw, ctx) {
 
   if (cmd === 'buy') {
     if (typeof ensureCatalogsLoaded === 'function') await Promise.resolve(ensureCatalogsLoaded()).catch(() => {});
+    if (typeof ensureAvatarItems === 'function') await ensureAvatarItems().catch(() => {});
     const found = resolveShopLookup(rest);
     if (found.err) {
       pushLines(lines, { t: 'err', s: found.err });

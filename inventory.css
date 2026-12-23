@@ -1,4 +1,4 @@
-/* The Inventory page (inventory.js). Its pictures and buttons are the Shop's and the profile's, from style.css. */
+/* The Profile half of the Customize page (inventory.js). Its pictures and buttons are the Shop's and the profile's, from style.css. */
 #inventory-view { --inv-bg: var(--bg-primary); --inv-tile: color-mix(in srgb, var(--text-normal) 6%, transparent); isolation: isolate; }   /* (so the filters stay under the header's line) */
 body.is-mobile #inventory-view { --inv-bg: var(--m-chat); border-radius: 0; }
 .inv-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; padding: 20px 24px 32px; position: relative; overflow-anchor: none; }

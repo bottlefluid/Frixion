@@ -78,6 +78,8 @@ function turn(rx, ry, rz) {
   return [c * e + d * b * f, d * b * e - c * f, d * a, a * f, a * e, -b, c * b * f - d * e, d * f + c * b * e, c * a];
 }
 
+const EIGHTH = turn(0, Math.PI / 4, 0);
+
 // ---------------- the material ----------------
 // One material for the whole map: a block's own colour, studs where wanted, soft shade, lamp light at night, swaying
 // leaves, and snow or sand settling on whatever faces up.
@@ -94,15 +96,20 @@ function studTex() {
   return (studTexture = t);
 }
 export const U = { uTime: { value: 0 }, uWind: { value: 1 }, uNight: { value: 0 }, uTop: { value: new THREE.Color('#ffffff') }, uTopAmt: { value: 0 }, uLeaf: { value: new THREE.Color('#000000') } };
-// The engine's own soft shadows read the shadow picture 17 or more times for every pixel. This reads it 4 times.
+// The engine's own soft shadows read the shadow picture 17 or more times for every pixel. This reads it 9 times, which is
+// enough for an edge without teeth, and not at all where a face looks away from the sun (that is dark anyway).
 const FAST_SHADOW = `
 float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
   shadowCoord.xyz /= shadowCoord.w; shadowCoord.z += shadowBias;
   vec2 q = abs( shadowCoord.xy - 0.5 );
   if ( q.x > 0.499 || q.y > 0.499 || shadowCoord.z > 1.0 ) return 1.0;
-  vec2 uv = shadowCoord.xy * shadowMapSize - 0.5, f = fract( uv ), t = 1.0 / shadowMapSize; uv = ( floor( uv ) + 0.5 ) * t;
-  float s = mix( mix( texture2DCompare( shadowMap, uv, shadowCoord.z ), texture2DCompare( shadowMap, uv + vec2( t.x, 0.0 ), shadowCoord.z ), f.x ),
-    mix( texture2DCompare( shadowMap, uv + vec2( 0.0, t.y ), shadowCoord.z ), texture2DCompare( shadowMap, uv + t, shadowCoord.z ), f.x ), f.y );
+#if NUM_DIR_LIGHTS > 0 && ! defined( FLAT_SHADED ) && ! defined( DOUBLE_SIDED )
+  if ( dot( vNormal, directionalLights[ 0 ].direction ) <= 0.0 ) return 1.0;
+#endif
+  vec2 uv = shadowCoord.xy * shadowMapSize, f = fract( uv ), a = 1.0 - f, t = 1.0 / shadowMapSize; uv = ( floor( uv ) + 0.5 ) * t; float z = shadowCoord.z;
+  float s = 0.25 * ( a.y * ( a.x * texture2DCompare( shadowMap, uv - t, z ) + texture2DCompare( shadowMap, uv - vec2( 0.0, t.y ), z ) + f.x * texture2DCompare( shadowMap, uv + vec2( t.x, - t.y ), z ) )
+    + a.x * texture2DCompare( shadowMap, uv - vec2( t.x, 0.0 ), z ) + texture2DCompare( shadowMap, uv, z ) + f.x * texture2DCompare( shadowMap, uv + vec2( t.x, 0.0 ), z )
+    + f.y * ( a.x * texture2DCompare( shadowMap, uv + vec2( - t.x, t.y ), z ) + texture2DCompare( shadowMap, uv + vec2( 0.0, t.y ), z ) + f.x * texture2DCompare( shadowMap, uv + t, z ) ) );
   return mix( s, 1.0, smoothstep( 0.42, 0.499, max( q.x, q.y ) ) );
 }`;
 export function fastShadow(shader) {
@@ -146,8 +153,9 @@ const FACES = [   // normal, across, up: +y, +x, -x, +z, -z, -y
   [[0, 0, 1], [1, 0, 0], [0, 1, 0], 0, 1, 2], [[0, 0, -1], [-1, 0, 0], [0, 1, 0], 0, 1, 2], [[0, -1, 0], [1, 0, 0], [0, 0, 1], 0, 2, 1]];
 const CHUNK = 80;
 export class Kit {
-  constructor(root, quality = 'medium') {
-    this.root = root; this.quality = quality; this.low = quality === 'low';
+  // root: where everything goes. away: where the rooms go that aren't on the island, and isle(p): is p on the island?
+  constructor(root, quality = 'medium', away = root, isle = () => true) {
+    this.root = root; this.away = away; this.isle = isle; this.quality = quality; this.low = quality === 'low';
     this.bufs = new Map(); this.solids = new Solids(); this.lamps = []; this.anim = []; this.occ = new Occ(); this.r = rng(12345); this.flames = [];
     this.mats = { base: mapMaterial(false), leaf: mapMaterial(true) };
   }
@@ -178,7 +186,17 @@ export class Kit {
   }
   body(x, y, z, w, h, d, o, m, hs, cy) {
     if (o.layer !== 'detail' && o.shade !== false) { const q = o.inset || 0, t = (1 + Math.min(1, o.inset === undefined ? 1 : o.taper ?? 0.9)) / 2; this.occ.box(x, cy, z, Math.max(0.6, (hs[0] - q) * t), hs[1], Math.max(0.6, (hs[2] - q) * t), m); }
-    if (o.solid ?? (!o.rx && !o.rz && o.layer !== 'detail')) this.solid(x, y, z, w, h, d, o);
+    if (o.solid ?? (!o.rx && !o.rz && o.layer !== 'detail')) this.shape(x, y, z, w, h, d, o, m);
+  }
+  // What you bump into of a block: the block itself. One that leans or gets narrower is a few layers (each too high to
+  // walk up on), and corners that are cut off are left out.
+  shape(x, y, z, w, h, d, o, m) {
+    const leaf = o.layer === 'leaf', tp = o.inset === undefined ? 1 : o.taper ?? 0.9, cut = (o.inset || 0) * 2, tilt = o.rx || o.rz ? m : null, lean = tilt ? Math.hypot(m[1], m[7]) * h : 0;
+    const n = Math.max(1, Math.min(leaf ? 2 : 6, Math.floor(h / 2.1), Math.round(Math.max(Math.abs(1 - tp) * Math.min(w, d) / 2, lean) / 0.9)));
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, f = 1 + (tp - 1) * t, a = w * f, b = d * f, c = cut * f, e = (t - 0.5) * h, hh = h / n * (tilt ? m[4] : 1), px = x + (tilt ? m[1] * e : 0), pz = z + (tilt ? m[7] * e : 0), py = y + h / 2 + e * (tilt ? m[4] : 1) - hh / 2, put = (u, v, turn = 0) => this.solid(px, py, pz, u, hh, v, turn ? { ...o, ry: (o.ry || 0) + turn } : { ...o, pad: Math.max(w - u, d - v) / 2 });
+      if (leaf || c < 0.7) put(a - c * (leaf ? 0.6 : 0.3), b - c * (leaf ? 0.6 : 0.3)); else if (c < 1.7 || Math.abs(a - b) > c) { put(a, b - c); put(a - c, b); } else { const q = (a + b - 2 * c) * 0.7071, g = c * 1.4142; put(a, b - 2 * c); put(a - 2 * c, b); put(q, g, Math.PI / 4); put(q, g, -Math.PI / 4); }
+    }
   }
   // A block with its corners cut off (leaves, rocks, snow, clouds). o as for box, plus cut (how much of the corner goes)
   // and taper (how wide the top is, next to the foot).
@@ -202,12 +220,14 @@ export class Kit {
   }
   // A square beam from a to b, w wide and h high. Walk-through unless o.solid.
   beam(a, b, w, h, color, o = {}) {
-    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz) || 0.01;
+    if (o.solid) { this.rod([a, b], [w / 2, w / 2], o); o = { ...o, solid: false }; } const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz) || 0.01;
     return this.box((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - h / 2, (a[2] + b[2]) / 2, w, h, L, color, { studs: 'none', solid: false, ...o, ry: Math.atan2(dx, dz), rx: -Math.asin(dy / L), rz: o.roll || 0 });
   }
   // A round pipe through the points P, with a thickness for each (trunks, branches, roots, poles, ropes). n sides, flat
   // ones unless o.smooth. o.top: its colour at the far end. sway, sway1: how much it moves at the near and the far end.
+  // Walk-through unless o.solid.
   tube(P, R, color, o = {}) {
+    if (o.solid) this.rod(P, R, o);
     const n = o.n || 7, m = P.length, bf = this.buf(o.layer || 'base', P[0][0], P[0][2]), c = rgb(color), c1 = rgb(o.top || color), k = 1 + (this.r() - 0.5) * 2 * (o.j ?? 0.05), g = o.grad ?? 1, s0 = o.sway || 0, s1 = o.sway1 ?? s0;
     const rings = []; let tx = 0, ty = 0, tz = 0, ux = 0, uy = 1, uz = 0;
     for (let i = 0; i < m; i++) {
@@ -226,7 +246,7 @@ export class Kit {
         for (let h = 0; h < 4; h++) { const p = q[h], hi = h > 1; bf.vert(p[0], p[1], p[2], o.smooth ? p[3] : mx / ml, o.smooth ? p[4] : my / ml, o.smooth ? p[5] : mz / ml, 0, 0, hi ? cb : ca, (hi ? kb : ka) * kk, hi ? sb : sa, o.emit || 0, o.night || 0); }
         bf.tri(v, v + 1, v + 2); bf.tri(v, v + 2, v + 3);
       }
-      if (o.layer !== 'detail' && o.shade !== false && Math.max(R[i], R[i + 1]) > 0.7) { const a = P[i], b = P[i + 1], s = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 3)); for (let h = 0; h <= s; h++) { const t = h / s, r = R[i] + (R[i + 1] - R[i]) * t; this.occ.box(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, r, 1, r, null); } }
+      if (o.layer !== 'detail' && o.shade !== false && Math.max(R[i], R[i + 1]) > 0.7) { const a = P[i], b = P[i + 1], s = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 3)); for (let h = 0; h <= s; h++) { const t = h / s, r = R[i] + (R[i + 1] - R[i]) * t, q = r > 1.6 ? r * 0.72 : r; for (const T of r > 1.6 ? [null, EIGHTH] : [null]) this.occ.box(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, q, 1, q, T); } }   // (round: two turned squares inside it)
     }
     if (o.cap) { const v = bf.nv, ring = rings[m - 1]; for (const p of ring) bf.vert(p[0], p[1], p[2], ux, uy, uz, 0, 0, rgb(o.capColor || c1), k, s1, o.emit || 0, o.night || 0); for (let i = 1; i < n - 1; i++) bf.tri(v, v + i, v + i + 1); }
     return this;
@@ -244,6 +264,14 @@ export class Kit {
       if (s) { bf.tri(f, f + 2, f + 1); bf.tri(f, f + 3, f + 2); } else { bf.tri(f, f + 1, f + 2); bf.tri(f, f + 2, f + 3); }
     }
     return this;
+  }
+  // One flat triangle, seen from the side `out` points to (whatever order its corners come in). out as a number: 1, seen
+  // from where the corners go counter-clockwise, or -1, from the other side.
+  tri(a, b, c, out, color, o = {}) {
+    const x1 = b[0] - a[0], y1 = b[1] - a[1], z1 = b[2] - a[2], x2 = c[0] - a[0], y2 = c[1] - a[1], z2 = c[2] - a[2]; let nx = y1 * z2 - z1 * y2, ny = z1 * x2 - x1 * z2, nz = x1 * y2 - y1 * x2; const L = Math.hypot(nx, ny, nz); if (L < 1e-4) return this;
+    const g = (typeof out === 'number' ? out : nx * out[0] + ny * out[1] + nz * out[2]) < 0 ? -1 / L : 1 / L, bf = this.buf(o.layer || 'base', (a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3), f = bf.nv, sw = o.sways; nx *= g; ny *= g; nz *= g;
+    [a, b, c].forEach((p, i) => bf.vert(p[0], p[1], p[2], nx, ny, nz, 0, 0, o.colors ? rgb(o.colors[i]) : rgb(color), 1, sw ? sw[i] : o.sway || 0, o.emit || 0, o.night || 0));
+    if (g > 0) bf.tri(f, f + 1, f + 2); else bf.tri(f, f + 2, f + 1); return this;
   }
   // Paving: one ring of n stones between two distances from (x, z), at height y. color(i): each stone's colour.
   ring(x, y, z, r0, r1, n, color, o = {}) {
@@ -263,9 +291,33 @@ export class Kit {
   }
   // Something you bump into but don't see. (x, z) is its middle, y its bottom.
   solid(x, y, z, w, h, d, o = {}) {
-    const extra = o.cam === false ? { cam: false } : {}; if (o.water) extra.water = true; if (o.id) extra.id = o.id;
+    const extra = o.cam === false ? { cam: false } : {}; if (o.water) extra.water = true; if (o.id) extra.id = o.id; if (o.fine) extra.fine = true; if (o.pad > 0) extra.pad = o.pad;   // (fine, pad: only for what grows next to it, see world.js)
     const ry = o.ry ? Math.atan2(Math.sin(o.ry), Math.cos(o.ry)) : 0;
     return this.solids.add(Math.abs(ry) < 0.002 ? { min: new THREE.Vector3(x - w / 2, y, z - d / 2), max: new THREE.Vector3(x + w / 2, y + h, z + d / 2), ...extra } : { x, z, hx: w / 2, hz: d / 2, ry, y0: y, y1: y + h, ...extra });
+  }
+  // The same in other shapes, made of a few boxes. The camera looks past these (cam: true: it doesn't).
+  // Round, r wide to every side:
+  drum(x, y, z, r, h, o = {}) {
+    const q = { cam: false, ...o }, ry = o.ry || 0; if (r < 0.75) { this.solid(x, y, z, r * 1.8, h, r * 1.8, q); return this; }
+    const n = r < 2 ? 2 : 4; for (let i = 0; i < n; i++) this.solid(x, y, z, r * (n > 2 ? 1.92 : 1.7), h, r * (n > 2 ? 0.8 : 1.7), { ...q, ry: ry + i * Math.PI / 4 }); return this;
+  }
+  // A pipe through the points P, R thick at each: trunks, roots, bones, crystals.
+  rod(P, R, o = {}) {
+    const q = { cam: false, ...o, ry: 0 };
+    for (let i = 0; i < P.length - 1; i++) {
+      const a = P[i], b = P[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], hl = Math.hypot(dx, dz), v = Math.abs(dy), L = Math.hypot(hl, v) || 1, up = v / L;
+      let n = Math.max(1, Math.ceil(Math.max(Math.min(hl, v) / 1.1, Math.abs(R[i] - R[i + 1]) / 0.7))); if (up > 0.6) n = Math.min(n, Math.max(1, Math.floor(v / 2.1)));   // (a steep one is no stairs)
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n, r = R[i] + (R[i + 1] - R[i]) * t, x = a[0] + dx * t, y = a[1] + dy * t, z = a[2] + dz * t, h = v / n + r * 1.84 * hl / L; if (r < 0.2) continue;
+        if (up > 0.9 && r > 0.75) this.drum(x, y - h / 2, z, r, h, { ...q, ry: 0.4 }); else this.solid(x, y - h / 2, z, hl / n + r * 1.84 * up, h, r * 1.84, { ...q, ry: Math.atan2(-dz, dx) });
+      }
+    }
+    return this;
+  }
+  // A railing or a fence from a to b (its top), so far down to its foot:
+  rail(a, b, down, o = {}) {
+    const n = Math.max(1, Math.ceil(Math.abs(b[1] - a[1]) / 0.9)), L = Math.hypot(b[0] - a[0], b[2] - a[2]), ry = Math.atan2(a[2] - b[2], b[0] - a[0]);
+    for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; this.solid(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - down, a[2] + (b[2] - a[2]) * t, L / n + 0.1, down, o.w || 0.4, { cam: false, ...o, ry }); } return this;
   }
   // A light: it lights everything around it, worked out once (see finish). Lamps come on at night; always: true stays on
   // (caves, fires, inside a tent). glow: how big its halo is, 0 for none.
@@ -283,7 +335,7 @@ export class Kit {
   // Something built from blocks that moves as one piece: make(k) builds it around (0, 0, 0) with everything above. It is
   // one mesh; what comes back can be moved, turned and shown or hidden. o.parent: put it into another one.
   moving(make, o = {}) {
-    const k = Object.create(this), one = new Buf(); k.buf = () => one; k.occ = { box() {}, column() {} }; k.solids = { add() {} }; k.lamps = []; make(k);
+    const k = Object.create(this), one = new Buf(); k.buf = () => one; k.occ = { box() {}, column() {} }; k.solids = { add(b) { return b; } }; k.lamps = []; make(k);
     for (let i = 3; i < one.nv * 4; i += 4) one.f[i] = 235;
     const g = new THREE.BufferGeometry(), n = one.nv, A = (a, m, norm) => new THREE.BufferAttribute(a.slice(0, n * m), m, norm);
     g.setAttribute('position', A(one.p, 3)); g.setAttribute('normal', A(one.n, 4, true)); g.setAttribute('uv', A(one.u, 2)); g.setAttribute('color', A(one.c, 4, true)); g.setAttribute('fx', A(one.f, 4, true)); g.setAttribute('lit', A(one.l, 4, true));
@@ -294,10 +346,10 @@ export class Kit {
   animate(fn) { this.anim.push(fn); }               // (dt, t, env) => void, every frame
   // ---- the last step ----
   finish() {
-    for (const [k, b] of this.bufs) if (!k.startsWith('detail')) this.bury(b);
+    for (const [k, b] of this.bufs) if (!k.startsWith('detail') && !k.startsWith('rock')) this.bury(b);   // ('rock': the skin of the cave, which has to stay whole)
     this.bake();
     studTex().anisotropy = this.low ? 1 : this.quality === 'high' ? 4 : 2;
-    this.meshes = [];
+    const { isle } = this; this.meshes = [];
     for (const [k, b] of this.bufs) {
       if (!b.ni) continue;
       const [layer, i, j] = k.split('|'), cx = (+i + 0.5) * CHUNK, cz = (+j + 0.5) * CHUNK, g = new THREE.BufferGeometry(), p = b.p.slice(0, b.nv * 3);
@@ -305,13 +357,31 @@ export class Kit {
       g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(b.n.slice(0, b.nv * 4), 4, true));
       g.setAttribute('uv', new THREE.BufferAttribute(b.u.slice(0, b.nv * 2), 2)); g.setAttribute('color', new THREE.BufferAttribute(b.c.slice(0, b.nv * 4), 4, true));
       g.setAttribute('fx', new THREE.BufferAttribute(b.f.slice(0, b.nv * 4), 4, true)); g.setAttribute('lit', new THREE.BufferAttribute(b.l.slice(0, b.nv * 4), 4, true));
-      g.setIndex(new THREE.BufferAttribute(b.nv < 65536 ? Uint16Array.from(b.i.subarray(0, b.ni)) : b.i.slice(0, b.ni), 1));
-      g.computeBoundingSphere();
+      g.setIndex(new THREE.BufferAttribute(this.order(b), 1));
+      g.computeBoundingSphere(); if (layer === 'detail') g.computeBoundingBox();
       const mesh = new THREE.Mesh(g, this.mats[layer === 'leaf' ? 'leaf' : 'base']); mesh.position.set(cx, 0, cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.castShadow = !this.low && layer !== 'detail'; mesh.receiveShadow = !this.low; mesh.userData.layer = layer;
-      this.root.add(mesh); this.meshes.push(mesh);
+      (isle(mesh.position) ? this.root : this.away).add(mesh); this.meshes.push(mesh);
     }
     this.bufs.clear(); this.occ = null;
     return this;
+  }
+  // The corners in the order they are drawn: what is out in the open and faces outwards first, what is in the shade behind
+  // it last. The picture is the same, but far less is painted that something else covers again right after (a third less by
+  // the falls). Triangles that hang together stay together.
+  order(b) {
+    const B = 32, { i: I, p: P, n: N, f: F, nv } = b, nt = b.ni / 3, at = new Uint8Array(nt), n = new Uint32Array(B + 1), out = nv < 65536 ? new Uint16Array(b.ni) : new Uint32Array(b.ni);
+    let cx = 0, cy = 0, cz = 0, q = 0, u = -1, v = -1, w = -1; for (let i = 0; i < nv * 3; i += 3) { cx += P[i]; cy += P[i + 1]; cz += P[i + 2]; } cx /= nv; cy /= nv; cz /= nv;
+    for (let t = 0; t < nt; t++) {
+      const a = I[t * 3], c = I[t * 3 + 1], d = I[t * 3 + 2];
+      if (a !== u && a !== v && a !== w && c !== u && c !== v && c !== w && d !== u && d !== v && d !== w) {
+        const open = (F[a * 4 + 3] + F[c * 4 + 3] + F[d * 4 + 3]) / 3, away = ((P[a * 3] - cx) * N[a * 4] + (P[a * 3 + 1] - cy) * N[a * 4 + 1] + (P[a * 3 + 2] - cz) * N[a * 4 + 2]) / 127;
+        q = Math.max(0, Math.min(B - 1, Math.floor((335 - open - away * 2) / 375 * B)));
+      }
+      at[t] = q; n[q + 1]++; u = a; v = c; w = d;
+    }
+    for (let i = 0; i < B; i++) n[i + 1] += n[i];
+    for (let t = 0; t < nt; t++) { const k = n[at[t]]++ * 3; out[k] = I[t * 3]; out[k + 1] = I[t * 3 + 1]; out[k + 2] = I[t * 3 + 2]; }
+    return out;
   }
   // Leaves out what nobody can see: triangles with something solid right in front of all of them (leaves inside a tree,
   // the inside of the mountain, ground under a building).
@@ -362,9 +432,10 @@ export class Kit {
     for (const f of this.anim) f(dt, t, env);
     const n = U.uNight.value;
     for (const f of this.flames) { const k = f.always ? 1 : n; f.s.visible = k > 0.02; if (!f.s.visible) continue; const w = f.flicker ? 1 + f.flicker * (Math.sin(t * 11 + f.ph) * 0.5 + Math.sin(t * 17.3 + f.ph * 2) * 0.5) : 1; f.s.material.opacity = f.k * k * w; f.s.scale.setScalar(f.size * (0.9 + 0.1 * w)); }
-    if ((this.cullT = (this.cullT || 0) - dt) > 0) return; this.cullT = 0.25;
-    const far = this.low ? 100 : this.quality === 'high' ? 230 : 150, c = env.camPos;
+    const c = env.camPos, here = this.isle(c); if (this.away !== this.root && here !== this.here) { this.here = here; this.root.visible = here; for (const m of this.meshes) if (m.parent === this.away) m.visible = !here; this.cullT = 0; }   // (from the rooms that are nowhere the island isn't there, and the other way round)
+    if (!here || (this.cullT = (this.cullT || 0) - dt) > 0) return; this.cullT = 0.25;
+    const far = this.low ? 100 : this.quality === 'high' ? 230 : 150;
     for (const m of this.meshes) if (m.userData.layer === 'leaf') { const s = m.geometry.boundingSphere, near = Math.hypot(s.center.x + m.position.x - c.x, s.center.y - c.y, s.center.z + m.position.z - c.z) - s.radius < 26; m.material = near ? this.mats.leaf : this.mats.far || (this.mats.far = mapMaterial(true, true)); }
-    else if (m.userData.layer === 'detail') { const s = m.geometry.boundingSphere; m.visible = Math.hypot(s.center.x + m.position.x - c.x, s.center.y - c.y, s.center.z + m.position.z - c.z) - s.radius < far; }
+    else if (m.userData.layer === 'detail') { const { min: a, max: b } = m.geometry.boundingBox, x = c.x - m.position.x, z = c.z - m.position.z; m.visible = Math.hypot(Math.max(a.x - x, 0, x - b.x), Math.max(a.y - c.y, 0, c.y - b.y), Math.max(a.z - z, 0, z - b.z)) < far; }   // (as far as its nearest piece could be)
   }
 }

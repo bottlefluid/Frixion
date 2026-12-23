@@ -916,3 +916,20 @@ body.ocrng-open { overflow: hidden; }
 .oc-cmd-btns { display: flex; gap: 10px; }
 /* on a computer the fishing box covers the "Fish" prompt: hide it (on phones the prompt is the button you press) */
 #ocrng:not(.oc-touch):has(.oc-fishbar:not(.hidden)) .oc-prompt { visibility: hidden; }
+
+/* ---------------- emotes ---------------- */
+/* the ring around you (games/avatar/ring.js), in this game's own lines */
+#ocrng .oc-hud { --er-fill: rgba(10, 10, 14, .84); --er-hot: rgba(58, 60, 72, .95); --er-line: rgba(255, 255, 255, .72); --er-hot-line: #fff; --er-edge: 1.5px; --er-dim: rgba(255, 255, 255, .5); }
+#ocrng .er-ring { --w: min(440px, calc(94vw / var(--ui-zoom, 1)), max(calc(66vh / var(--ui-zoom, 1)), min(calc(92vmin / var(--ui-zoom, 1)), 360px))); width: var(--w); top: clamp(calc(var(--w) / 2 + 6px), 56%, calc(100% - var(--w) / 2 - 6px)); }
+.oc-emote-btn { display: none; }
+#ocrng.oc-touch .oc-emote-btn { display: inline-flex; }
+#ocrng.oc-ringed :is(.oc-prompt, .oc-crosshair) { visibility: hidden; }
+#ocrng.oc-shiftlock.oc-ringed .oc-canvas { cursor: default; }
+@media (max-height: 520px) {
+  /* no room for messages under the ring: they come up beside it */
+  #ocrng.oc-ringed .oc-toasts { bottom: auto; top: 6px; }
+  #ocrng.oc-touch.oc-ringed .oc-chat { visibility: hidden; }
+  /* one more button beside the chat: it starts 40px further in, and ends where it did */
+  #ocrng.oc-touch .oc-chat { left: 132px; width: min(300px, calc(36vw / var(--ui-zoom, 1) - 40px)); }
+  #ocrng.oc-touch:has(.oc-admin-btn:not(.hidden)) .oc-chat { left: 172px; }
+}

@@ -22,7 +22,7 @@ const LOOK = {
   pumpkinmoon: { top: '#1a0b00', bottom: '#7a3a04', fog: '#3a1a02', sun: 1.35, hemi: 1.3, sunColor: '#ffa040', sky: '#ffc48a', near: 50, far: 520 },
   graveyard: { top: '#1c2420', bottom: '#5a6a61', fog: '#404e46', sun: 1.1, hemi: 1.25, sunColor: '#b8d8c0', near: 22, far: 300 },
   bloodrain: { top: '#2a0000', bottom: '#7a0f0f', fog: '#450808', sun: 1.3, hemi: 1.25, sunColor: '#ff5252', sky: '#ff9a9a', near: 36, far: 400, settle: ['#5a0d10', 0.4] },
-  limbo: { top: '#000000', bottom: '#0a0a0a', fog: '#000000', sun: 0.8, hemi: 1.1, sunColor: '#ffffff', near: 25, far: 95 },
+  limbo: { top: '#000000', bottom: '#0a0a0a', fog: '#000000', sun: 0.8, hemi: 1.2, sunColor: '#ffffff', sky: '#e4e4ec', ground: '#a9a9b6', near: 25, far: 95 },
 };
 const DARK = ['rain', 'null', 'hell', 'starfall', 'corruption', 'sandstorm', 'glitched', 'pumpkinmoon', 'graveyard', 'bloodrain'];
 const DULL = ['rain', 'null', 'sandstorm', 'corruption', 'graveyard', 'bloodrain', 'hell', 'glitched'];   // no clear sun

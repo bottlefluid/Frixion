@@ -54,7 +54,7 @@ export function signLabel(name, role, accent) {
   s.scale.set(7.2, 1.8, 1); return s;
 }
 
-// A wooden sign on two posts, facing ry (0: south). o.s: size, o.hang: without posts (on a wall).
+// A wooden sign on two posts, facing ry (0: south). o.s: size, o.hang: without posts (on a wall), o.both: written on both sides.
 export function sign(kit, x, y, z, ry, title, sub, accent, o = {}) {
   const s = o.s || 1, c = Math.cos(ry), d = Math.sin(ry), at = (lx, ly, lz) => [x + c * lx + d * lz, y + ly, z - d * lx + c * lz], wood = o.wood || '#7a5434', H = o.hang ? 0 : 2.6 * s;
   const part = (lx, ly, lz, w, h, dd, col, q = {}) => { const [px, py, pz] = at(lx, ly, lz); kit.box(px, py, pz, w, h, dd, col, { ry, studs: 'none', solid: false, layer: 'base', ...q }); };
@@ -65,8 +65,8 @@ export function sign(kit, x, y, z, ry, title, sub, accent, o = {}) {
     g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 3; for (const yy of [100, 200]) { g.beginPath(); g.moveTo(0, yy); g.lineTo(768, yy); g.stroke(); }
     g.strokeStyle = accent; g.lineWidth = 9; g.strokeRect(12, 12, 744, 276); g.textAlign = 'center'; g.fillStyle = '#ffffff'; g.font = `800 82px ${FONT}`; g.fillText(title, 384, 142, 660); g.fillStyle = accent; g.font = `600 42px ${FONT}`; g.fillText(sub, 384, 222, 660);
   });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(7 * s, 2.74 * s), new THREE.MeshLambertMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.32 })); const [px, py, pz] = at(0, H + 1.55 * s, 0.23 * s); m.position.set(px, py, pz); m.rotation.y = ry; kit.root.add(m);
-  if (!o.hang) kit.solid(x, y, z, 7.4 * s, H + 3.4 * s, 0.7 * s, { ry, cam: false });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(7 * s, 2.74 * s), new THREE.MeshLambertMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.32 })); const [px, py, pz] = at(0, H + 1.55 * s, 0.23 * s); m.position.set(px, py, pz); m.rotation.y = ry; kit.root.add(m); if (o.both) { const b = m.clone(); b.position.set(...at(0, H + 1.55 * s, -0.23 * s)); b.rotation.y = ry + Math.PI; kit.root.add(b); }
+  if (!o.hang) { kit.solid(x, y, z, 7.6 * s, H + 3.4 * s, 0.6 * s, { ry, cam: false }); for (const e of [-1, 1]) { const q = at(e * 3.8 * s, 0, 0); kit.solid(...q, 0.62 * s, H + 3.7 * s, 0.62 * s, { ry, cam: false }); } } else if (o.solid !== false) kit.solid(...at(0, -0.25 * s, 0), 7.8 * s, 3.7 * s, 0.7 * s, { ry, cam: false });
   return m;
 }
 
@@ -118,12 +118,19 @@ export function bottle(kit, x, y, z, color, s = 1) {
   kit.geo(new THREE.SphereGeometry(0.42 * s, 8, 6), { x, y: y + 0.42 * s, z }, color, { emit: 0.35, night: 0.3, layer: 'detail' });
   kit.geo(new THREE.CylinderGeometry(0.14 * s, 0.17 * s, 0.4 * s, 6), { x, y: y + 0.95 * s, z }, '#e2f1f8', { layer: 'detail' }); kit.geo(new THREE.CylinderGeometry(0.17 * s, 0.13 * s, 0.18 * s, 6), { x, y: y + 1.2 * s, z }, '#a1887f', { layer: 'detail' });
 }
-export function cardTex() {
-  return textCanvas(64, 96, x => {
-    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 64, 96); x.strokeStyle = '#6a1b9a'; x.lineWidth = 4; x.strokeRect(2, 2, 60, 92);
-    x.fillStyle = '#111'; x.font = '800 18px Montserrat, sans-serif'; x.fillText('A', 7, 22);
-    x.beginPath(); x.moveTo(32, 30); x.bezierCurveTo(14, 46, 18, 62, 30, 58); x.lineTo(26, 72); x.lineTo(38, 72); x.lineTo(34, 58); x.bezierCurveTo(46, 62, 50, 46, 32, 30); x.fill();
-  });
+// The Jester's cards, side by side: the ace of spades, the queen of hearts, the joker and the back of a card.
+const SUIT = {
+  A: ['#43307a', x => { x.moveTo(0, -30); x.bezierCurveTo(-34, 0, -26, 24, -4, 14); x.lineTo(-10, 30); x.lineTo(10, 30); x.lineTo(4, 14); x.bezierCurveTo(26, 24, 34, 0, 0, -30); }],
+  Q: ['#d6336c', x => { x.moveTo(0, 28); x.bezierCurveTo(-46, -4, -24, -40, 0, -16); x.bezierCurveTo(24, -40, 46, -4, 0, 28); }],
+  J: ['#8f3fca', x => { x.moveTo(-26, 26); x.bezierCurveTo(-22, 0, -30, -14, -44, -8); x.bezierCurveTo(-36, -34, -14, -24, -9, -8); x.lineTo(0, -34); x.lineTo(9, -8); x.bezierCurveTo(14, -24, 36, -34, 44, -8); x.bezierCurveTo(30, -14, 22, 0, 26, 26); }] };
+export function cardTex(list = ['A']) {
+  const n = list.length; return textCanvas(192 * n, 288, x => list.forEach((k, i) => {
+    x.setTransform(1.5, 0, 0, 1.5, i * 192, 0); x.fillStyle = '#7a3bb0'; x.fillRect(0, 0, 128, 192); x.fillStyle = k === 'back' ? '#8f4fc8' : '#fffaf0'; x.fillRect(7, 7, 114, 178); x.strokeStyle = '#f2b92f'; x.lineWidth = 2; x.strokeRect(11, 11, 106, 170);
+    if (k === 'back') { for (let a = 0; a < 5; a++) for (let b = 0; b < 8; b++) { const u = 21.4 + a * 21.3, v = 21.4 + b * 21.3; x.fillStyle = (a + b) % 2 ? '#ffd257' : '#6d2fa4'; x.beginPath(); x.moveTo(u, v - 9); x.lineTo(u + 8, v); x.lineTo(u, v + 9); x.lineTo(u - 8, v); x.fill(); } return; }
+    const [c, path] = SUIT[k], suit = (u, v, s) => { x.save(); x.translate(u, v); x.scale(s, s); x.beginPath(); path(x); x.fill(); x.restore(); }; x.fillStyle = c; suit(64, 96, k === 'J' ? 1.02 : 1.25);
+    if (k === 'J') { x.fillStyle = '#f2b92f'; for (const [u, v] of [[-44, -5], [0, -38], [44, -5]]) { x.beginPath(); x.arc(64 + u * 1.02, 96 + v * 1.02, 6, 0, 7); x.fill(); } x.fillRect(35, 119, 58, 9); x.fillStyle = c; }
+    x.font = '800 26px ' + FONT; x.textAlign = 'center'; for (let e = 0; e < 2; e++) { x.fillText(k, 26, 38); suit(26, 52, 0.26); x.transform(-1, 0, 0, -1, 128, 192); }
+  }));
 }
 export function terminalTex() {
   return textCanvas(256, 170, x => {

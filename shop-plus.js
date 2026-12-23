@@ -525,7 +525,7 @@ function applyFactory(price) {
 function equipState(cat, id) {
   const p = prof(), defs = shopDefs(), def = defs && defs[cat];
   if (!p || !def || cat === 'music' || !(Array.isArray(p[def.ownedField]) && p[def.ownedField].includes(id))) return 'none';
-  const on = cat === 'badges' ? (typeof equippedBadgesOf === 'function' && equippedBadgesOf(p).includes(id)) : p[def.equipField] === id;
+  const on = cat === 'badges' ? (typeof equippedBadgesOf === 'function' && equippedBadgesOf(p).includes(id)) : cat === 'avatar' ? itemWorn(cat, id) : p[def.equipField] === id;
   return on ? 'on' : 'off';
 }
 // The freezer's choices: your Orbs and each of your cards that paid for something still on its way (shown by its last
