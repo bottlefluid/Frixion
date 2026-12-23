@@ -3377,6 +3377,7 @@ const BATCHES = [
     'Slapfall: the signs can be read from behind too.',
     'Overcontrol RNG: lamps no longer turn the ground white at night, long aura names are centered when you roll them, and the Commander\'s fight no longer stops when a soldier lands the last hit.',
     'The same message shows once now instead of stacking up.',
+    'The message about new easter eggs only shows once now, and only if you had the Cracker tag until they were added.',
   ] },
   { date: '2026-12-22', notes: [
     'Every bundle has its own animated title now: Star Eater in the Black Hole Bundle, Deep Diver in the Water Bundle and Whirlwind in the Tornado Bundle. If you already own the rest of a bundle, you only pay for the title. They\'re also sold separately in the Titles tab.',
@@ -32257,13 +32258,16 @@ async function loadEggs() {
   })().finally(() => { if (myUid !== uid || !eggsLoaded) eggsLoadPromise = null; });
   return eggsLoadPromise;
 }
-// Someone who had the Cracker tag before the newest eggs: says why it's off (once for each batch of new eggs). If they
-// have every egg after all, Frixion's server puts it back on.
+// Someone who had the Cracker tag until new eggs were added: says once why it's off, and not again before they've had the tag again
+// (crackerTold on the profile: the tag they were told about). If they have every egg after all, Frixion's server puts it back on.
 function crackerCheck() {
-  if (!myProfile || !myProfile.cracker || hasCracker(myProfile)) return;
-  const left = EGGS.filter(e => !eggFoundSet.has(e.id)).length, KEY = 'frixion_cracker_told', told = `${myUid}:${EGGS.length}`;
+  const had = myProfile && myProfile.cracker;
+  if (!had || hasCracker(myProfile)) return;
+  const left = EGGS.filter(e => !eggFoundSet.has(e.id)).length;
   if (!left) { orbsCall('egg', { egg: 'lastegg' }).catch(() => {}); return; }
-  try { if (localStorage.getItem(KEY) === told) return; localStorage.setItem(KEY, told); } catch (e) {}
+  if (!(had >= 152) || myProfile.crackerTold >= had) return;   // (tags from before there were 152 eggs have been gone for a while)
+  myProfile.crackerTold = had;
+  db.collection('users').doc(myUid).update({ crackerTold: had }).catch(() => {});
   eggToast('New easter eggs', `${left === 1 ? '1 new one was' : left + ' new ones were'} added. Find ${left === 1 ? 'it' : 'them'} to get your Cracker tag and title back.`);
 }
 // SHA-256 of a secret answer, the same way functions/api/admin/egg works it out.

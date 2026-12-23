@@ -2,19 +2,28 @@
 const { check, wait, until } = T;
 check('Sumi logs in', await T.login('Sumi'));
 await wait(1500); document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => m.classList.add('hidden'));
-const all = EGGS.map(e => e.id), missing = ['tabhopper', 'bigdreams'], TOLD = 'frixion_cracker_told';
+const all = EGGS.map(e => e.id), missing = ['tabhopper', 'bigdreams'], real = EGGS.length;
+// (eggs that only this page has, for "new ones were added since")
+const more = n => { EGGS.length = real; for (let i = 0; i < n; i++) EGGS.push({ id: 'extra' + i, t: 'e', name: 'Extra', how: '', hint: '' }); };
 const reload = async () => { eggFoundSet = new Set(); eggsLoadPromise = null; eggsLoaded = false; document.querySelectorAll('.egg-toast').forEach(t => t.remove()); await loadEggs(); await wait(150); };
 const said = () => [...document.querySelectorAll('.egg-toast')].map(t => t.innerText.replace(/\s+/g, ' ')).join(' | ');
 try {
-  localStorage.removeItem(TOLD);
-  await T.put('eggs/Sumi', { found: all.filter(id => !missing.includes(id)) });
-  await T.patch('users/Sumi', { cracker: EGGS.length - 2 });
-  check('the profile arrives', !!await until(() => myProfile.cracker === EGGS.length - 2));
-  await reload();
+  await T.put('eggs/Sumi', { found: all });
+  await T.patch('users/Sumi', { cracker: 140, crackerTold: null });
+  check('the profile arrives', !!await until(() => myProfile.cracker === 140));
+  more(2); await reload();
+  check('a tag from long ago: the tag is off, and nothing is said', !hasCracker(myProfile) && said() === '', said());
+  await T.patch('users/Sumi', { cracker: real }); await until(() => myProfile.cracker === real); await reload();
   check('two eggs were added since: the tag is off, everywhere', !hasCracker(myProfile) && crackerTag(myProfile) === '' && !/cracker-tag/.test(roleTag(myProfile)));
   check('...and Frixion says why', /2 new ones were added/.test(said()), said());
   await reload();
   check('...once', said() === '', said());
+  check('...on every device', !!await until(async () => (await db.collection('users').doc('Sumi').get()).data().crackerTold === real));
+  more(5); await reload();
+  check('...and not again when even more are added', said() === '', said());
+  more(0);
+  await T.put('eggs/Sumi', { found: all.filter(id => !missing.includes(id)) }); await T.patch('users/Sumi', { cracker: EGGS.length - 2 });
+  await until(() => myProfile.cracker === EGGS.length - 2); await reload();
   renderEggSettings();
   check('...and so does the egg list in Settings', /Find the last 2 to get them back/.test($('egg-block').textContent), $('egg-block').querySelector('.egg-sub').textContent);
   const a = await orbsCall('egg', { egg: missing[0] }), b = await orbsCall('egg', { egg: missing[1] });
@@ -24,6 +33,6 @@ try {
   await reload();
   check('...but comes back by itself for someone who has every egg', !!await until(() => hasCracker(myProfile)) && said() === '', { c: myProfile.cracker, said: said() });
 } finally {
-  await T.put('eggs/Sumi', { found: [] }); await T.patch('users/Sumi', { cracker: null }); localStorage.removeItem(TOLD);
+  more(0); await T.put('eggs/Sumi', { found: [] }); await T.patch('users/Sumi', { cracker: null, crackerTold: null });
 }
 return T.report();
