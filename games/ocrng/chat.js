@@ -70,7 +70,7 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
     if (Date.now() - lastSent < 900) { api.system('You are sending messages too fast.', '#ff8a80'); return; }
     lastSent = Date.now();
     // same word filter as the main chat (script.js; Owner and Co-Owner are exempt)
-    if (typeof window.applyMessageFilter === 'function') text = window.applyMessageFilter(text);
+    if (typeof window.applyMessageFilter === 'function') text = window.applyMessageFilter(text).slice(0, 150);
     if (!ref) { line(`<b style="color:${nameColor(name)}">[${esc(name)}]:</b> <span>${esc(text)}</span>`); if (onMessage) onMessage(uid, name, text); return; }
     const r = ref.push({ uid, name, text, t: Date.now() });
     r.onDisconnect().remove();

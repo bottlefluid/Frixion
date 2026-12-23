@@ -22,7 +22,10 @@ const KEEP = [[0, 0, 43], [150, -24, 62], [-84, -6, 21], [-78, -80, 19], [-196, 
 // step(text, k): what the loading screen shows. It waits for the next picture, so the bar keeps moving.
 export async function createWorld(scene, quality, step = async () => {}) {
   const root = new THREE.Group(), island = new THREE.Group(), isHere = p => p.x > EDGE.x0 - 60 && p.x < EDGE.x1 + 60 && p.z > EDGE.z0 - 60 && p.z < EDGE.z1 + 60; root.add(island); scene.add(root);
-  const kit = new Kit(island, quality, root, isHere), solids = kit.solids;
+  // The island is only switched off near the rooms that are nowhere: the Null room, the jukebox, Limbo and the Commander's
+  // arena. (Whoever flies out over the sea still sees it.)
+  const ROOMS = [[0, 900], [0, 1100], [-1300, 0], [1400, 0]], shows = p => isHere(p) || !ROOMS.some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 200);
+  const kit = new Kit(island, quality, root, isHere, shows), solids = kit.solids;
   await step('Loading the land', 0.1);
   const sky = createSky(scene, quality), land = createLand(kit);
   await step('Loading the mountain', 0.22);

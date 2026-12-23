@@ -191,7 +191,7 @@ export function createF6({ look = null, items = null, shirt = '', name = '' } = 
 
   // ---- moving ----
   const pose = emptyPose(), P = {}, last = {}; for (const j of JOINTS) { P[j] = [0, 0, 0]; last[j] = [0, 0, 0]; } P.at = [0, 0, 0]; last.at = [0, 0, 0];
-  const s = { walk: 0, clock: 0, speed: 0 }, V = new THREE.Vector3(); let flatness = 0, was = '', mix = 1, from = null, t = 0, wasY = null, fall = false;
+  const s = { walk: 0, clock: 0, speed: 0 }, V = new THREE.Vector3(), arms = [-0.7, -0.7]; let flatness = 0, was = '', mix = 1, from = null, t = 0, wasY = null, fall = false;
   function put(o) {   // degrees and studs -> the joints. The root turns around the middle of the torso.
     for (const j of ['head', 'armL', 'armR', 'legL', 'legR', 'root']) for (let i = 0; i < 3; i++) P[j][i] = o[j][i] * R;
     M4.makeRotationFromEuler(E.set(P.root[0], P.root[1], P.root[2])); const v = V.set(0, 3, 0).applyMatrix4(M4); P.at[0] = o.root[3] - v.x; P.at[1] = o.root[4] + 3 - v.y; P.at[2] = o.root[5] - v.z;
@@ -202,11 +202,14 @@ export function createF6({ look = null, items = null, shirt = '', name = '' } = 
     body.rotation.set(g('root', 0), g('root', 1), g('root', 2)); body.position.set(g('at', 0), g('at', 1), g('at', 2));
     for (const j in P) for (let i = 0; i < 3; i++) last[j][i] = g(j, i);
   }
-  const swim = o => {   // flat in the water and stroke after stroke while you move, upright and treading water when you don't
+  // Flat in the water and stroke after stroke while you move, upright and treading water when you don't. An arm reaches
+  // forward over the water and pulls back under it, and it goes the short way from one of the two to the other.
+  const swim = dt => {
     const p = flatness * 1.22, c = 2.6, tread = 1 - flatness, w = s.clock * 5.2, q = s.clock * 2.1, kick = Math.sin(s.clock * 11) * 0.38 * flatness + Math.sin(q * 1.6) * 0.4 * tread;
     P.root = [p, Math.sin(w) * 0.16 * flatness, 0]; P.at = [0, c - c * Math.cos(p) + flatness * 0.75, -c * Math.sin(p)]; P.head = [-p * 0.72, 0, 0];
-    P.armR = [-(w % 6.283) * flatness - (0.7 + Math.sin(q) * 0.35) * tread, 0, -0.12 * flatness - (0.75 + Math.sin(q) * 0.2) * tread]; P.armL = [-((w + 3.1416) % 6.283) * flatness - (0.7 - Math.sin(q) * 0.35) * tread, 0, 0.12 * flatness + (0.75 + Math.sin(q) * 0.2) * tread];
-    P.legR = [kick, 0, 0]; P.legL = [-kick, 0, 0]; return o;
+    for (const i of [0, 1]) { const to = flatness > 0.35 ? w + i * Math.PI : -0.7 + (i ? 1 : -1) * Math.sin(q) * 0.35; arms[i] = angle(arms[i] + angle(to - arms[i]) * (1 - Math.exp(-dt * 16))); }
+    P.armR = [arms[0], 0, -0.12 * flatness - (0.75 + Math.sin(q) * 0.2) * tread]; P.armL = [arms[1], 0, 0.12 * flatness + (0.75 + Math.sin(q) * 0.2) * tread];
+    P.legR = [kick, 0, 0]; P.legL = [-kick, 0, 0];
   };
   // the item someone wears for a move, or null: the standard one plays
   const movesLike = g => { const it = known.get(now.moves[g]); return it && it.group === g && it.move ? it : null; };
@@ -225,7 +228,7 @@ export function createF6({ look = null, items = null, shirt = '', name = '' } = 
     if (key !== was) { from = {}; for (const j in last) from[j] = J[j] ? [J[j].rotation.x, J[j].rotation.y, J[j].rotation.z] : last[j].slice(); mix = was ? 0 : 1; was = key; t = 0; }   // (from what is on screen, with anything a game put on top)
     mix = Math.min(1, mix + dt / 0.16); t += dt * (k === 'walk' ? Math.max(0.5, Math.min(1.8, speed / 14)) : k === 'run' ? Math.max(0.6, Math.min(1.7, speed / 28)) : 1);
     for (const j of JOINTS) pose[j].fill(0);
-    if (it) put(sample(it.move, t, pose)); else if (k === 'swim') swim(); else put(k === 'still' ? pose : STANDARD[k](s, pose));
+    if (it) put(sample(it.move, t, pose)); else if (k === 'swim') swim(dt); else put(k === 'still' ? pose : STANDARD[k](s, pose));
     show(); return k;
   }
   // shows one pose as it is (the animation editor, item pictures)

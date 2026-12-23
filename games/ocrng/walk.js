@@ -8,7 +8,7 @@ export function createWalk(land, solids) {
   function floor(x, y, z, r = 0) {
     let f = land.ground(x, z);
     if (r) for (const [a, b] of [[r, r], [r, -r], [-r, r], [-r, -r]]) { const g = land.ground(x + a, z + b); if (g > f && g <= y + 0.05) f = g; }
-    solids.near(x - r - 0.01, z - r - 0.01, x + r + 0.01, z + r + 0.01, b => { if (!b.water && b.max.y <= y + 0.05 && b.max.y > f && over(b, x, z, r)) f = b.max.y; });
+    const m = r * 1.42 + 0.01; solids.near(x - m, z - m, x + m, z + m, b => { if (!b.water && b.max.y <= y + 0.05 && b.max.y > f && over(b, x, z, r)) f = b.max.y; });
     return f;
   }
   // Walk from `from` to `pos` (moved already): walls stop you, low steps lift you. First along x, then along z, so you
@@ -21,6 +21,7 @@ export function createWalk(land, solids) {
     pos.z = from.z; half(pos, x1 - from.x, 0, from.y, o, y1 + o.step);
     const dz = z1 - from.z; pos.z += dz; half(pos, 0, dz, from.y, o, y1 + o.step);
     if (land.ground(pos.x, pos.z) > pos.y + (o.lift ? o.step : 0) + 0.001 || (Math.abs(pos.x - x1) + Math.abs(pos.z - z1) > 1.4 && open(from, y1, o))) { pos.x = from.x; pos.y = y1; pos.z = from.z; res.wall = true; res.up = 0; }   // (never into a cliff, and nothing throws you away from a place where you fit: then you stay there)
+    if (res.up > 0) { const f = Math.max(y1, floor(pos.x, pos.y, pos.z, o.r)); if (f < pos.y) { pos.y = f; res.up = f - y1; } }   // (pushed off the step you were lifted onto: then you're not on it, or you'd hang in the air there)
     return res;
   }
   function open(p, y, o) { for (const b of list) if (y < b.max.y - 0.001 && y + o.h > b.min.y + 0.02 && pushOut(b, p.x, p.z, o.r)) return false; return true; }
@@ -51,7 +52,13 @@ export function createWalk(land, solids) {
   function ray(o, d, far) {
     let t = far; const x1 = o.x + d.x * far, z1 = o.z + d.z * far;
     solids.near(Math.min(o.x, x1), Math.min(o.z, z1), Math.max(o.x, x1) + 0.01, Math.max(o.z, z1) + 0.01, b => { if (b.water || b.cam === false) return; const hit = rayHit(b, o, d, t); if (hit !== null) t = hit; });
-    for (let s = 0.5; s < t; s += 0.5) if (land.ground(o.x + d.x * s, o.z + d.z * s) > o.y + d.y * s) { t = s; break; }
+    let i = Math.floor((o.x - X0) / S), j = Math.floor((o.z - Z0) / S), s = 0; const none = land.VOID ?? -99;
+    while (s < t) {   // the land: from the edge of one cell to the next, so the answer is exact
+      const g = i < 0 || j < 0 || i >= NX || j >= NZ ? none : H[j * NX + i], ex = d.x ? (X0 + (i + (d.x > 0 ? 1 : 0)) * S - o.x) / d.x : Infinity, ez = d.z ? (Z0 + (j + (d.z > 0 ? 1 : 0)) * S - o.z) / d.z : Infinity, e = Math.min(ex, ez, t);
+      if (o.y + d.y * s < g) return s;                      // in through its side
+      if (o.y + d.y * e < g) return (g - o.y) / d.y;        // down through its top
+      s = e; if (ex < ez) i += d.x > 0 ? 1 : -1; else j += d.z > 0 ? 1 : -1;
+    }
     return t;
   }
   return { floor, slide, ray, land, solids };

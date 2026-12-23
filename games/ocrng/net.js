@@ -25,7 +25,7 @@ export function createNet(rtdb, firebase, uid, on) {
     if (streaming) return;
     streaming = true;
     const pr = ref('pos');
-    const add = s => { if (s.key !== uid) on.pos(s.key, s.val()); };
+    const real = v => v && [v.x, v.y, v.z].every(n => Number.isFinite(n) && Math.abs(n) < 1e4), add = s => { const v = s.val(); if (s.key !== uid && real(v)) on.pos(s.key, v); };
     const rem = s => on.posGone(s.key);
     pr.on('child_added', add); pr.on('child_changed', add); pr.on('child_removed', rem);
     posOff = () => { pr.off('child_added', add); pr.off('child_changed', add); pr.off('child_removed', rem); };

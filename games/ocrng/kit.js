@@ -95,7 +95,7 @@ function studTex() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return (studTexture = t);
 }
-export const U = { uTime: { value: 0 }, uWind: { value: 1 }, uNight: { value: 0 }, uTop: { value: new THREE.Color('#ffffff') }, uTopAmt: { value: 0 }, uLeaf: { value: new THREE.Color('#000000') } };
+export const U = { uTime: { value: 0 }, uWind: { value: 1 }, uNight: { value: 0 }, uTop: { value: new THREE.Color('#ffffff') }, uTopAmt: { value: 0 }, uLeaf: { value: new THREE.Color('#000000') }, uFar: { value: 170 } };
 // The engine's own soft shadows read the shadow picture 17 or more times for every pixel. This reads it 9 times, which is
 // enough for an edge without teeth, and not at all where a face looks away from the sun (that is dark anyway).
 const FAST_SHADOW = `
@@ -110,12 +110,12 @@ float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, floa
   float s = 0.25 * ( a.y * ( a.x * texture2DCompare( shadowMap, uv - t, z ) + texture2DCompare( shadowMap, uv - vec2( 0.0, t.y ), z ) + f.x * texture2DCompare( shadowMap, uv + vec2( t.x, - t.y ), z ) )
     + a.x * texture2DCompare( shadowMap, uv - vec2( t.x, 0.0 ), z ) + texture2DCompare( shadowMap, uv, z ) + f.x * texture2DCompare( shadowMap, uv + vec2( t.x, 0.0 ), z )
     + f.y * ( a.x * texture2DCompare( shadowMap, uv + vec2( - t.x, t.y ), z ) + texture2DCompare( shadowMap, uv + vec2( 0.0, t.y ), z ) + f.x * texture2DCompare( shadowMap, uv + t, z ) ) );
-  return mix( s, 1.0, smoothstep( 0.42, 0.499, max( q.x, q.y ) ) );
+  return mix( s, 1.0, smoothstep( 0.30, 0.499, max( q.x, q.y ) ) );
 }`;
 export function fastShadow(shader) {
   if (shader.fragmentShader.includes('#include <shadowmap_pars_fragment>')) shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', THREE.ShaderChunk.shadowmap_pars_fragment.replace('float getShadow(', 'float getShadowSoft(') + '\n#ifdef USE_SHADOWMAP\n#if NUM_DIR_LIGHT_SHADOWS > 0\n' + FAST_SHADOW + '\n#endif\n#endif\n');
 }
-function mapMaterial(leaf, far) {
+function mapMaterial(leaf, far, small) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: studTex() });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U);
@@ -129,7 +129,7 @@ if ( fx.x > 0.0 ) { float ph = position.x * 0.045 + position.z * 0.06, a = fx.x 
   transformed.x += ( sin( uTime * 0.9 + ph ) + 0.35 * sin( uTime * 2.3 + ph * 3.1 ) ) * a; transformed.z += cos( uTime * 0.7 + ph * 1.3 ) * a * 0.7; transformed.y += sin( uTime * 1.3 + ph * 2.0 ) * a * 0.3; }`);
     fastShadow(s);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec4 vFx; varying vec4 vLit; varying float vUp; uniform float uNight; uniform vec3 uTop; uniform float uTopAmt; uniform vec3 uLeaf;`)
+varying vec4 vFx; varying vec4 vLit; varying float vUp; uniform float uNight; uniform vec3 uTop; uniform float uTopAmt; uniform vec3 uLeaf; uniform float uFar;`)
       .replace('#include <color_fragment>', `diffuseColor.rgb *= vColor.rgb;
 diffuseColor.rgb = mix( diffuseColor.rgb, uTop, uTopAmt * smoothstep( 0.55, 0.85, vUp ) * smoothstep( 0.25, 0.6, vFx.w ) );`)
       .replace('#include <aomap_fragment>', leaf ? `float ao = mix( 0.42, 1.0, vFx.w );
@@ -142,8 +142,12 @@ totalEmissiveRadiance += diffuseColor.rgb * ( vLit.rgb * 2.4 * mix( uNight, 1.0,
     if (leaf && !far) s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `float near = smoothstep( 7.0, 17.0, vViewPosition.z );
 if ( near < 1.0 && fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) > near ) discard;
 #include <map_fragment>`);
+    // grass, flowers and small stones thin out before they are switched off, so no patch of them pops up in front of you
+    if (small) s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `float gone = smoothstep( uFar - 45.0, uFar - 10.0, length( vViewPosition ) );
+if ( gone > 0.0 && fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) < gone ) discard;
+#include <map_fragment>`);
   };
-  m.customProgramCacheKey = () => 'ocmap' + (leaf ? far ? 'far' : 'leaf' : '');
+  m.customProgramCacheKey = () => 'ocmap' + (leaf ? far ? 'far' : 'leaf' : small ? 'small' : '');
   return m;
 }
 
@@ -153,11 +157,12 @@ const FACES = [   // normal, across, up: +y, +x, -x, +z, -z, -y
   [[0, 0, 1], [1, 0, 0], [0, 1, 0], 0, 1, 2], [[0, 0, -1], [-1, 0, 0], [0, 1, 0], 0, 1, 2], [[0, -1, 0], [1, 0, 0], [0, 0, 1], 0, 2, 1]];
 const CHUNK = 80;
 export class Kit {
-  // root: where everything goes. away: where the rooms go that aren't on the island, and isle(p): is p on the island?
-  constructor(root, quality = 'medium', away = root, isle = () => true) {
-    this.root = root; this.away = away; this.isle = isle; this.quality = quality; this.low = quality === 'low';
+  // root: where everything goes. away: where the rooms go that aren't on the island, isle(p): is p on the island, and
+  // shows(c): is the island there to see from c?
+  constructor(root, quality = 'medium', away = root, isle = () => true, shows = isle) {
+    this.root = root; this.away = away; this.isle = isle; this.shows = shows; this.quality = quality; this.low = quality === 'low';
     this.bufs = new Map(); this.solids = new Solids(); this.lamps = []; this.anim = []; this.occ = new Occ(); this.r = rng(12345); this.flames = [];
-    this.mats = { base: mapMaterial(false), leaf: mapMaterial(true) };
+    this.mats = { base: mapMaterial(false), leaf: mapMaterial(true), detail: mapMaterial(false, false, !this.low) };
   }
   buf(layer, x, z) { const k = `${layer}|${Math.floor(x / CHUNK)}|${Math.floor(z / CHUNK)}`; let b = this.bufs.get(k); if (!b) this.bufs.set(k, (b = new Buf())); return b; }
   // A block. (x, z) is its middle and y its bottom. o: ry, rx, rz (turns), top (colour of the top), studs ('top', 'all'
@@ -359,7 +364,7 @@ export class Kit {
       g.setAttribute('fx', new THREE.BufferAttribute(b.f.slice(0, b.nv * 4), 4, true)); g.setAttribute('lit', new THREE.BufferAttribute(b.l.slice(0, b.nv * 4), 4, true));
       g.setIndex(new THREE.BufferAttribute(this.order(b), 1));
       g.computeBoundingSphere(); if (layer === 'detail') g.computeBoundingBox();
-      const mesh = new THREE.Mesh(g, this.mats[layer === 'leaf' ? 'leaf' : 'base']); mesh.position.set(cx, 0, cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.castShadow = !this.low && layer !== 'detail'; mesh.receiveShadow = !this.low; mesh.userData.layer = layer;
+      const mesh = new THREE.Mesh(g, this.mats[layer === 'leaf' || layer === 'detail' ? layer : 'base']); mesh.position.set(cx, 0, cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.castShadow = !this.low && layer !== 'detail'; mesh.receiveShadow = !this.low; mesh.userData.layer = layer;
       (isle(mesh.position) ? this.root : this.away).add(mesh); this.meshes.push(mesh);
     }
     this.bufs.clear(); this.occ = null;
@@ -432,9 +437,9 @@ export class Kit {
     for (const f of this.anim) f(dt, t, env);
     const n = U.uNight.value;
     for (const f of this.flames) { const k = f.always ? 1 : n; f.s.visible = k > 0.02; if (!f.s.visible) continue; const w = f.flicker ? 1 + f.flicker * (Math.sin(t * 11 + f.ph) * 0.5 + Math.sin(t * 17.3 + f.ph * 2) * 0.5) : 1; f.s.material.opacity = f.k * k * w; f.s.scale.setScalar(f.size * (0.9 + 0.1 * w)); }
-    const c = env.camPos, here = this.isle(c); if (this.away !== this.root && here !== this.here) { this.here = here; this.root.visible = here; for (const m of this.meshes) if (m.parent === this.away) m.visible = !here; this.cullT = 0; }   // (from the rooms that are nowhere the island isn't there, and the other way round)
-    if (!here || (this.cullT = (this.cullT || 0) - dt) > 0) return; this.cullT = 0.25;
-    const far = this.low ? 100 : this.quality === 'high' ? 230 : 150;
+    const c = env.camPos, here = this.shows(c); if (this.away !== this.root && here !== this.here) { this.here = here; this.root.visible = here; for (const m of this.meshes) if (m.parent === this.away) m.visible = !here; this.cullT = 0; }   // (from the rooms that are nowhere the island isn't there, and the other way round)
+    if (!here || (this.cullT = (this.cullT || 0) - dt) > 0) return; this.cullT = 0.1;
+    const far = this.low ? 100 : this.quality === 'high' ? 240 : 170; U.uFar.value = far;
     for (const m of this.meshes) if (m.userData.layer === 'leaf') { const s = m.geometry.boundingSphere, near = Math.hypot(s.center.x + m.position.x - c.x, s.center.y - c.y, s.center.z + m.position.z - c.z) - s.radius < 26; m.material = near ? this.mats.leaf : this.mats.far || (this.mats.far = mapMaterial(true, true)); }
     else if (m.userData.layer === 'detail') { const { min: a, max: b } = m.geometry.boundingBox, x = c.x - m.position.x, z = c.z - m.position.z; m.visible = Math.hypot(Math.max(a.x - x, 0, x - b.x), Math.max(a.y - c.y, 0, c.y - b.y), Math.max(a.z - z, 0, z - b.z)) < far; }   // (as far as its nearest piece could be)
   }

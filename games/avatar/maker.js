@@ -108,7 +108,7 @@ function drawTemplate(group) {
 const START = { idle: ['Idle', 3.32, 4, 1.9], walk: ['Walk', 0.88, 4, 1], run: ['Run', 0.44, 4, 1], jump: ['Jump', 0.5, 1, 1], fall: ['Fall', 0.5, 1, 1], climb: ['Climb', 0.56, 4, 11], swim: ['Swim', 1.2, 8, 0], dance: ['Dance', 1.44, 8, 4.5], wave: ['Wave', 0.64, 4, 10] };
 const trim = p => { const o = {}; for (const j of JOINTS) if (p[j].some(v => Math.abs(v) > 1e-3)) o[j] = p[j].map((v, i) => rnd(v, j === 'root' && i > 2 ? 3 : 1)); return o; };
 function swimming(u) {   // flat in the water, one stroke of each arm and two kicks (f6.js swims in code)
-  const w = u * 360, kick = Math.sin(2 * w * R) * 22; return { root: [70, Math.sin(w * R) * 9, 0, 0, 0.49, 0.38], head: [-50, 0, 0], armR: [-w, 0, -7], armL: [-180 - w, 0, 7], legR: [kick, 0, 0], legL: [-kick, 0, 0] };
+  const w = u * 360, kick = Math.sin(2 * w * R) * 22; return { root: [70, Math.sin(w * R) * 9, 0, 0, 0.49, 0.38], head: [-50, 0, 0], armR: [w, 0, -7], armL: [180 + w, 0, 7], legR: [kick, 0, 0], legL: [-kick, 0, 0] };
 }
 function standardMove(k) {
   const [, len, n, speed] = START[k], swim = k === 'swim', keys = [];

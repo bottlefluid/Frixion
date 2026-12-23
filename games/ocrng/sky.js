@@ -86,8 +86,8 @@ float s = max(dot(d, sunDir), 0.0); c += glow * (0.22 * pow(s, 6.0) + 0.35 * pow
 
   const fx = makeWeather(scene, low);
   const cur = { top: new THREE.Color(LOOK.day.top), bottom: new THREE.Color(LOOK.day.bottom), fog: new THREE.Color(LOOK.day.fog), sun: 3.3, hemi: 2.15, stars: 0, near: 130, far: 1150, sunColor: new THREE.Color('#fff2dc'), skyC: new THREE.Color('#d3e8ff'), ground: new THREE.Color('#a3966f'), night: 0, settle: 0, wind: 1, first: true };
-  const tmp = new THREE.Color(), tmp2 = new THREE.Color(), dir = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3();
-  let glitchT = 0, tick = 0;
+  const tmp = new THREE.Color(), tmp2 = new THREE.Color(), dir = new THREE.Vector3(), was = new THREE.Vector3(), mid = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), at = new THREE.Vector3();
+  let glitchT = 0, tick = 0, ms = 0.016, slow = 0, lazy = false;
   return {
     sun, hemi, cur,
     update(dt, t, env) {
@@ -111,11 +111,16 @@ float s = max(dot(d, sunDir), 0.0); c += glow * (0.22 * pow(s, 6.0) + 0.35 * pow
       hemi.intensity = cur.hemi; hemi.color.copy(cur.skyC); hemi.groundColor.copy(cur.ground);
       sun.intensity = cur.sun; sun.color.copy(cur.sunColor);
       // the sun goes from the east over the south to the west; the moon takes the same way at night
-      const a = Math.round(env.progress * 600) / 600 * Math.PI; dir.set(Math.cos(a) * 300, Math.sin(a) * 235 + 62, 205).normalize();
+      const a = Math.round(env.progress * 6000) / 6000 * Math.PI; dir.set(Math.cos(a) * 300, Math.sin(a) * 235 + 62, 205).normalize();
       if (!low) {   // the shadow picture follows you in whole steps of its own dots, so shadows don't crawl
-        right.set(dir.z, 0, -dir.x).normalize(); up.crossVectors(dir, right); const step = RANGE * 2 / MAP, u = Math.round(env.player.dot(right) / step) * step, v = Math.round(env.player.dot(up) / step) * step;
+        right.set(dir.z, 0, -dir.x).normalize(); up.crossVectors(dir, right); const step = RANGE * 2 / MAP;
+        mid.set(Math.round(env.player.x / 64) * 64, 0, Math.round(env.player.z / 64) * 64); const u = mid.dot(right) + Math.round((env.player.dot(right) - mid.dot(right)) / step) * step, v = mid.dot(up) + Math.round((env.player.dot(up) - mid.dot(up)) / step) * step;   // (the dots are counted from a place near you, so the sun's turning hardly moves them there)
         at.copy(right).multiplyScalar(u).addScaledVector(up, v).addScaledVector(dir, env.player.dot(dir));
-        if (++tick % (high ? 2 : 3) === 0 || cur.first) sun.shadow.needsUpdate = true;
+        // While you move it is drawn anew for every picture: on an older one your shadow stays behind you, and your body flies
+        // out of the place where it was and into its own shadow. A computer that stays under 45 pictures a second goes back
+        // to every 2nd or 3rd one.
+        ms += (dt - ms) * 0.03; slow = ms > 0.022 ? slow + 1 : 0; if (slow > 150) lazy = true;
+        if (++tick % (high ? 2 : 3) === 0 || cur.first || (!lazy && was.distanceToSquared(env.player) > 1e-6)) sun.shadow.needsUpdate = true; was.copy(env.player);
       } else at.copy(env.player);
       sun.target.position.copy(at); sun.position.copy(at).addScaledVector(dir, 330);
       const cam = env.camPos; sky.position.copy(cam); starSets.forEach((o, i) => { o.position.copy(cam); o.material.opacity = cur.stars * (i ? 0.7 + 0.3 * Math.sin(t * (0.7 + i * 0.5)) : 0.9); o.visible = cur.stars > 0.01; });
@@ -125,7 +130,7 @@ float s = max(dot(d, sunDir), 0.0); c += glow * (0.22 * pow(s, 6.0) + 0.35 * pow
       const cv = w !== 'limbo'; cloudMat.uniforms.lit.value.set(night ? '#4a5f9c' : '#ffffff').lerp(cur.bottom, DULL.includes(w) ? 0.75 : 0.12).lerp(tmp.set('#ffd2ab'), warm * 0.5); cloudMat.uniforms.dim.value.copy(cur.top).lerp(cloudMat.uniforms.lit.value, night ? 0.45 : 0.62); cloudMat.uniforms.haze.value.copy(skyMat.uniforms.bottom.value);
       for (const c of clouds) {
         c.mesh.visible = cv; if (!cv) continue;
-        c.list.forEach((o, i) => { o.x += o.v * dt * (0.6 + 0.8 * cur.wind); if (o.x > 850) o.x -= 1700; cm.compose(cp.set(o.x, o.y, o.z), cq.setFromAxisAngle(upY, o.ry), cs.setScalar(o.s)); c.mesh.setMatrixAt(i, cm); }); c.mesh.instanceMatrix.needsUpdate = true;
+        c.list.forEach((o, i) => { o.x += o.v * dt * (0.6 + 0.8 * cur.wind); if (o.x > 850) o.x -= 1700; const e = Math.max(0, Math.min(1, (850 - Math.abs(o.x)) / 120)); cm.compose(cp.set(o.x, o.y, o.z), cq.setFromAxisAngle(upY, o.ry), cs.setScalar(o.s * e * e * (3 - 2 * e))); c.mesh.setMatrixAt(i, cm); }); c.mesh.instanceMatrix.needsUpdate = true;   // (a cloud shrinks away before it changes sides, and grows again there)
       }
       fx.update(dt, t, w, cam);
       cur.first = false;
@@ -187,7 +192,7 @@ function makeWeather(scene, low) {
         });
         lineGeo.attributes.position.needsUpdate = true;
       }
-      if (cubes.visible) cubes.children.forEach(m => { const u = m.userData; m.position.set(cam.x + u.x, cam.y + u.y + Math.sin(t * u.s) * 2, cam.z + u.z); m.rotation.x += dt * u.s; m.rotation.y += dt * u.s * 1.3; });
+      if (cubes.visible) cubes.children.forEach(m => { const u = m.userData; m.position.set(wrap(u.x, cam.x, 140), wrap(u.y, cam.y + 11, 34) + Math.sin(t * u.s) * 2, wrap(u.z, cam.z, 140)); m.rotation.x += dt * u.s; m.rotation.y += dt * u.s * 1.3; });
     },
   };
 }

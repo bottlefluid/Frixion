@@ -15,6 +15,7 @@ import {
 } from './data.js';
 import { createCrawler } from './raid.js';
 import { createXFight } from './xfight.js';
+import { createTurn } from './turn.js';
 import { createCmdFight, ARENA as CMD_ARENA, rocketSparks } from './cmdfight.js';
 import { makeItem, makeShield, makeElytra, makeChestplate, FX as MCFX } from './xboss.js';
 import { buildAvatar, AuraFX, shirtColorFor } from './avatar.js';
@@ -54,7 +55,7 @@ export async function open() {
     me: { uid: me.uid, name: me.name, rank, owner: rank >= 3, staff: rank >= 2 },
     root: buildShell(), listeners: [], others: new Map(), looks: new Map(), input: { keys: {}, joy: { x: 0, y: 0 } },
     env: { time: 'day', weather: 'clear', jester: false, progress: 0 }, worldState: {}, effects: [], queued: [], rollBuffs: [],
-    rolling: false, nextRollAt: 0, cam: { yaw: 0, pitch: 0.32, dist: 18, zoom: 18 }, panel: null, closed: false, shiftLock: false,
+    rolling: false, nextRollAt: 0, cam: { yaw: 0, pitch: 0.32, dist: 18, zoom: 18 }, turn: createTurn(), panel: null, closed: false, shiftLock: false,
     fxObjects: [], pickups: [], bubbles: new Map(), moveCd: {}, moves: [], konami: [],
   };
   const gone = () => !g || g.closed || G !== g;
@@ -82,7 +83,6 @@ export async function open() {
     buildPlayer();
     setupInput();
     refreshWorldFlags();
-    g.clock = new THREE.Clock();
     loop();
     setLoading('Ready', 1);
     await sleep(500);
@@ -478,9 +478,7 @@ function setupInput() {
     if (!(dragging || G.shiftLock || firstPerson() || held)) return;
     if (firstPerson() && !dragging && !held && !G.shiftLock) return;
     if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return;   // (Windows sometimes reports one huge jump)
-    const s = CAM_SENS * (G.save.settings.sens || 1);
-    G.cam.yaw -= e.movementX * s;
-    G.cam.pitch = Math.max(-1.2, Math.min(1.35, G.cam.pitch + e.movementY * s));
+    G.turn.mouse(e, CAM_SENS * (G.save.settings.sens || 1));
   });
   // Lost the mouse without letting go of it ourselves: that was Esc, so Shift Lock is off. Switching to another window
   // leaves it on, and the next click or key takes the mouse back.
@@ -509,7 +507,7 @@ function setupInput() {
           G.input.joy = { x: dx, y: dy }; knob.style.transform = `translate(${dx * 32}px, ${dy * 32}px)`;
         } else if (t.identifier === turnId && last) {
           const s = 0.022 * (G.save.settings.sens || 1);
-          G.cam.yaw -= (t.clientX - last.x) * s; G.cam.pitch = Math.max(-1.2, Math.min(1.35, G.cam.pitch + (t.clientY - last.y) * s * 0.8)); last = { x: t.clientX, y: t.clientY };
+          G.turn.add((t.clientX - last.x) * s, (t.clientY - last.y) * s * 0.8); last = { x: t.clientX, y: t.clientY };
         }
       }
       if (e.touches.length === 2 && pinch) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); const z = Math.max(pinch.zoom, 3) * pinch.d / d; G.cam.zoom = z < 3.5 ? 0 : Math.min(48, z); }
@@ -627,8 +625,8 @@ function play() {
     joined: (uid, d, already) => { addOther(uid, d); if (!already) G.chat.system(`${d.name || uid} joined the game.`, '#bdbdbd'); },
     changed: (uid, d) => updateOther(uid, d),
     left: uid => { const o = G.others.get(uid); if (o) G.chat.system(`${(o.data && o.data.name) || uid} left the game.`, '#bdbdbd'); removeOther(uid); },
-    pos: (uid, p) => { const o = G.others.get(uid); if (o) { o.target.set(p.x, p.y, p.z); o.targetYaw = p.r; o.anim = p.a; o.hp = p.hp; o.bm = p.bm || null; o.bt = p.bt || null; o.gl = p.gl || 0; if (!o.placed) { o.pos.copy(o.target); o.placed = true; } o.seen = now(); } },
-    posGone: uid => { const o = G.others.get(uid); if (o) o.placed = false; },
+    pos: (uid, p) => { const o = G.others.get(uid); if (!o || ![p.r, p.t].every(Number.isFinite)) return; trackAdd(o, p); o.anim = p.a; o.hp = p.hp; o.bm = p.bm || null; o.bt = p.bt || null; o.gl = p.gl || 0; if (!o.placed) { o.pos.set(p.x, p.y, p.z); o.yaw = p.r; o.placed = true; } o.seen = now(); },
+    posGone: uid => { const o = G.others.get(uid); if (o) { o.placed = false; o.track = null; } },
     hit: h => takeHit(h),
     fx: f => { if (String(f.kind).startsWith('mc')) { mcFx(f, false); return; } if (/^eq(end|spin|clash|bolt|summon)$/.test(f.kind)) { eqFx(f); return; } if (f.kind === 'equinox') { remoteEquinox(f); return; } if (f.kind === 'death') { G.chat && G.chat.system(String(f.text || '').slice(0, 120), '#ffffff'); return; } const fxo = castFx(G.scene, f); if (fxo) G.fxObjects.push(fxo); },
     announce: a => announce(a),
@@ -686,7 +684,7 @@ function addOther(uid, d) {
   const a = buildAvatar(d.name || uid, d.shirt || shirtColorFor(uid));
   a.root.visible = false;
   G.scene.add(a.root);
-  const o = { uid, data: d, avatar: a, fx: null, key: null, pos: new THREE.Vector3(0, -50, 0), target: new THREE.Vector3(0, -50, 0), yaw: 0, targetYaw: 0, placed: false, hp: 100 };
+  const o = { uid, data: d, avatar: a, fx: null, key: null, pos: new THREE.Vector3(0, -50, 0), yaw: 0, track: null, placed: false, hp: 100 };
   G.others.set(uid, o);
   updateOther(uid, d);
 }
@@ -707,10 +705,10 @@ function removeOther(uid) {
 }
 
 // ---------------- the main loop ----------------
-function loop() {
+function loop(at) {   // at: the time this picture is for. (A clock read in here says when the computer got to it, up to 3 ms off.)
   if (!G) return;
   G.raf = requestAnimationFrame(loop);
-  const raw = G.clock.getDelta(), dt = Math.min(0.05, raw), t = G.clock.elapsedTime, n = now();
+  const raw = at && G.at ? Math.max(0, at - G.at) / 1000 : 0, dt = Math.min(0.05, raw), t = G.time = (G.time || 0) + raw, n = now(); G.at = at;
   adaptResolution(raw);
   const env = G.env, ws = G.worldState || {};
   const time = timeOfDay(n, ws), weather = weatherAt(n, ws), jester = jesterHere(n, ws);
@@ -722,16 +720,18 @@ function loop() {
     if (time !== env.time) G.chat && G.chat.system(time === 'night' ? '[Server]: Night has fallen.' : '[Server]: The sun has risen.', time === 'night' ? '#9fb4ff' : '#ffe082');
   }
   env.time = time; env.weather = weather; env.jester = jester; env.progress = dayProgress(n);
-  if (G.playing && !G.portraitBlock) { movePlayer(dt); eqTick(dt); zTick(); updateOthers(dt, t); checkPlaces(); checkEggs(); updatePickups(dt, t); }
+  G.turn.tick(dt, G.cam, -1.2, 1.35);
+  if (G.playing && !G.portraitBlock) { movePlayer(dt); zTick(); updateOthers(dt, t); checkPlaces(); checkEggs(); updatePickups(dt, t); }
   mouseTick(dt, n);
-  updateCamera(dt, t);
+  updateCamera(dt, t); G.camera.updateMatrixWorld();   // (now, so chat bubbles are placed with this picture's camera)
   const p = G.player;
   p.avatar.root.position.copy(p.pos); p.avatar.root.position.y += p.lag;
   p.avatar.root.rotation.y = p.yaw;
   const want = p.sizeUntil > n ? p.sizeTo : 1; p.scale += (want - p.scale) * Math.min(1, dt * 4); p.avatar.root.scale.setScalar(p.scale);
   const tk = p.tpAt ? (n - p.tpAt) / 420 : 1;
   if (tk < 1) { const e = 1 - tk; p.avatar.root.scale.set(p.scale * (1 - 0.75 * e), p.scale * (1 + 1.4 * e), p.scale * (1 - 0.75 * e)); }
-  p.fx && p.fx.update(dt, t);
+  p.fx && p.fx.update(dt, t); wings(p.avatar, dt);
+  if (G.playing && !G.portraitBlock) eqTick(dt);   // (after the body and its suns are in place, or the beam starts where they were)
   G.world.update(dt, t, { ...env, weather: G.cmdColliders ? 'hell' : G.world.mood(p.pos) || env.weather, camPos: G.camera.position, player: p.pos });
   G.fxObjects = G.fxObjects.filter(f => f.update(dt));
   if (G.cine) G.cine.update(Math.min(0.25, raw));   // real time, so slow devices see it at the same pace as the music
@@ -798,12 +798,12 @@ function slowTick() {
 
 function movePlayer(dt) {
   const p = G.player, k = G.input.keys, j = G.input.joy, n = now(), from = WAS.copy(p.pos);
-  { const e = Math.exp(-dt * 26), c = Math.exp(-dt * 11); p.lag *= e; p.camLag *= c; }
+  { const e = Math.exp(-dt * 18), c = Math.exp(-dt * 14); p.lag *= e; p.camLag *= c; }
   const jumpPress = !!k[' '] && !p.jumpWas; p.jumpWas = !!k[' '];
   if (p.emote && (n > p.emoteUntil || k[' '] || p.xdive || p.joust || p.emace || p.glide)) endEmote();
   if (ringOpen() && (G.fishing || G.cutting || G.cine || G.lockOn)) closeEmotes(false);
   if (p.xdive) {
-    diveTick(dt); if (!p.noclip) collide(p, from);
+    diveTick(dt); p.lie = 0; if (!p.noclip) collide(p, from);
     if (p.xdive && (p.xdive.land || (p.xdive.stage >= 101 && p.onGround))) spearmaceHit(p.xdive);
     p.avatar.animate(dt, 0, true, null, null, { kind: p.xdive && p.xdive.stage === 100 ? 'lunge' : 'raise' });
     p.avatar.body.position.z = 0; keepInArena(p);
@@ -824,7 +824,7 @@ function movePlayer(dt) {
   if (m > 0.05) { const len = Math.hypot(dirX, dirZ) || 1; p.vel.x = dirX / len * speed * m; p.vel.z = dirZ / len * speed * m; }
   else { p.vel.x = 0; p.vel.z = 0; }
   const want = G.shiftLock || firstPerson() ? yaw + Math.PI : m > 0.05 ? Math.atan2(p.vel.x, p.vel.z) : p.yaw;
-  let d = want - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); p.yaw += d * Math.min(1, dt * 28);
+  let d = want - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); p.held = G.shiftLock || firstPerson() ? Math.min(1, (p.held || 0) + dt * 8) : 0; p.yaw += d * Math.max(p.held, 1 - Math.exp(-dt * 38));   // (Shift Lock: turned in at once, then exactly with the camera)
   p.moving = m > 0.05;
   if (p.moving && p.emote) endEmote();
   if (p.knock) { p.vel.x += p.knock.x; p.vel.z += p.knock.z; p.knock.x *= Math.pow(0.02, dt); p.knock.z *= Math.pow(0.02, dt); if (Math.hypot(p.knock.x, p.knock.z) < 0.5) p.knock = null; }
@@ -850,7 +850,7 @@ function movePlayer(dt) {
     p.pos.y += p.vel.y * dt;
   }
   const fast = p.vel.y;
-  if (!p.noclip) collide(p, from);
+  if (!p.noclip) collide(p, from, flying);
   // in the water, against the bank, a cliff or the dock: up you climb
   // (also on from a low ledge you just climbed onto)
   if (p.swim || p.wet) { p.wetAt = n; p.wetWl = p.wl; }
@@ -863,6 +863,7 @@ function movePlayer(dt) {
   outOfBounds(p, dt);
   xShieldUp(p.avatar, !!p.blocking);
   p.avatar.animate(dt, Math.hypot(p.vel.x, p.vel.z), p.airT > 0.05 && !flying, p.emote, p.climb ? 'climb' : p.swim ? 'swim' : floats(G.save.equipped) ? 'float' : null, xAct(p));
+  getUp(p, dt);
 }
 const WAS = new THREE.Vector3(), AT = { x: 0, y: 0, z: 0 }, PRE = { x: 0, y: 0, z: 0 };
 // How high the water is at (x, z) near height y, or null: the sea, the lake, the river, and the pools up the mountain.
@@ -931,7 +932,7 @@ function standAt(x, y, z) {
 // From where you were to where you're going, in small steps: land on what is under you, stop at walls, walk up low steps
 // and down them without leaving the ground (walk.js has the rules). p.lag is how far behind you're drawn, so a step up
 // or down looks like a slope and not a jump.
-function collide(p, from) {
+function collide(p, from, air) {   // air: flying, so the ground only stops you and doesn't hold you
   if (Math.hypot(p.pos.x - from.x, p.pos.z - from.z) > 12 || Math.abs(p.pos.y - from.y) > 16) from.copy(p.pos);   // (an ender pearl or a teleport: nothing in between counts)
   const W = G.world.walk, dx = p.pos.x - from.x, dy = p.pos.y - from.y, dz = p.pos.z - from.z, stood = p.onGround;
   const n = Math.min(14, Math.max(1, Math.ceil(Math.max(Math.hypot(dx, dz) / 0.9, Math.abs(dy) / 1.2))));
@@ -947,7 +948,7 @@ function collide(p, from) {
     if (r.wall) p.bumped = true;
     if (r.up > 0 && p.climb) { p.climb = null; p.vel.y = 0; }   // over the top
     const g = W.floor(AT.x, AT.y + 0.05, AT.z, R);
-    if (AT.y < g || (p.vel.y <= 0 && (AT.y - g < 0.05 || (ground && AT.y - g <= STEP)))) { AT.y = g; ground = true; if (p.vel.y < 0) p.vel.y = 0; } else ground = false;
+    if (AT.y < g || (p.vel.y <= 0 && (AT.y - g < 0.05 || (ground && !air && AT.y - g <= STEP)))) { AT.y = g; ground = true; if (p.vel.y < 0) p.vel.y = 0; } else ground = false;
   }
   p.pos.set(AT.x, AT.y, AT.z); p.onGround = ground;
   const rose = AT.y - from.y;
@@ -982,16 +983,37 @@ function updateCamera(dt, t) {
   $q('.oc-crosshair').classList.toggle('hidden', !fp);
   if (fp) { const eye = new THREE.Vector3(p.x, p.y + (4.65 + lift) * s, p.z); cam.position.copy(eye); cam.lookAt(eye.sub(dir)); return; }
   const target = new THREE.Vector3(p.x, p.y + (4.5 + lift) * s, p.z);
-  if (G.shiftLock) target.add(new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw)).multiplyScalar(1.75));
-  // like Roblox, the camera slides in when a wall is between it and you (and eases back out when it's gone)
-  const reach = G.world.walk.ray(target, dir, c.dist);
-  c.see = c.see === undefined || reach < c.see ? reach : c.see + (reach - c.see) * Math.min(1, dt * 14);
-  cam.position.copy(target).addScaledVector(dir, Math.max(1.2, c.see - 0.35));
-  { const q = cam.position, w = waterLevel(q.x, q.y, q.z), low = Math.max(G.world.ground(q.x, q.z) + 0.6, w === null ? -99 : w + 0.5); if (q.y < low) q.y = low; }
+  // in Shift Lock: over your right shoulder, as far as there is room
+  const walk = G.world.walk, side = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw)), room = G.shiftLock ? Math.min(1.75, Math.max(0, walk.ray(target, side, 2.4) - 0.6)) : 0;
+  c.side = (c.side || 0) + (room - (c.side || 0)) * (1 - Math.exp(-dt * 16)); target.addScaledVector(side, c.side);
+  // like Roblox, the camera slides in when a wall is between it and you, and back out when it's gone. c.gap is how much
+  // nearer that is: a spring that starts gently and never swings past, quick on the way in. (After a teleport: at once.)
+  const want = c.dist - walk.ray(target, dir, c.dist);
+  if (!c.at || c.at.distanceToSquared(target) > 144) { c.at = new THREE.Vector3(); c.gap = want; c.run = 0; } c.at.copy(target);
+  { const q = c.gap - want, w = q < 0 ? 40 : 14, e = Math.exp(-w * dt), k = (c.run + w * q) * dt; c.run = (c.run - w * k) * e; c.gap = Math.max(0, want + (q + k) * e); }
+  cam.position.copy(target).addScaledVector(dir, Math.max(1.2, (c.see = c.dist - c.gap) - 0.35));
+  // a little over the land (one height for every 4 studs, so this comes and goes softly) and never under water
+  { const q = cam.position, w = waterLevel(q.x, q.y, q.z), g = G.world.ground(q.x, q.z) + 0.6 - q.y; c.up = (c.up || 0) + ((g > 0 && g < 1.5 ? g : 0) - (c.up || 0)) * (1 - Math.exp(-dt * 20)); q.y += c.up; if (w !== null && q.y < w + 0.5) q.y = w + 0.5; }
   cam.lookAt(target);
   if (G.shake > 0.01) { cam.position.x += (Math.random() - 0.5) * G.shake; cam.position.y += (Math.random() - 0.5) * G.shake; G.shake *= Math.pow(0.02, dt); }
 }
 
+// Their place comes 10 times a second, with the time it was sent. They are shown a little late, on the line between two
+// places they really were at, so they go as evenly as on their own screen. (Their clock may be wrong: only its steps count.)
+function trackAdd(o, p) {
+  const L = o.track || (o.track = []), q = L[L.length - 1], w = performance.now() - p.t + 110;
+  if (q && p.t <= q.t && q.t - p.t < 1500) return;
+  if (q && (p.t < q.t || Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) > 30)) L.length = 0;   // (a teleport, or their clock was set back: there at once)
+  else if (q && p.t - q.t > 260) L.push({ ...q, t: p.t - 100 });   // (they stood still, and nothing was sent)
+  L.push({ t: p.t, x: p.x, y: p.y, z: p.z, r: p.r, a: p.a }); if (L.length > 12) L.shift();
+  o.late = o.late === undefined || Math.abs(w - o.late) > 1500 ? w : o.late + (w - o.late) * (w > o.late ? 0.35 : 0.04);
+}
+function trackAt(o) {
+  const L = o.track, t = performance.now() - o.late; while (L.length > 2 && L[1].t <= t) L.shift();
+  const a = L[0], b = L[1] || a, k = b === a ? 0 : Math.max(0, Math.min(b.a ? 1 + 120 / (b.t - a.t) : 1, (t - a.t) / (b.t - a.t)));
+  o.pos.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
+  o.yaw = a.r + Math.atan2(Math.sin(b.r - a.r), Math.cos(b.r - a.r)) * Math.min(1, k);
+}
 function updateOthers(dt, t) {
   const lobby = (G.cmdColliders && G.cmd && G.cmd.id) || '';
   for (const o of G.others.values()) {
@@ -1000,8 +1022,7 @@ function updateOthers(dt, t) {
     o.avatar.root.visible = visible;
     if (!visible) continue;
     const before = o.pos.clone();
-    o.pos.lerp(o.target, 1 - Math.exp(-dt * 12));
-    let d = o.targetYaw - o.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); o.yaw += d * Math.min(1, dt * 14);
+    trackAt(o);
     o.avatar.root.position.copy(o.pos); o.avatar.root.rotation.y = o.yaw;
     // (their place comes 10 times a second, so how fast they go is evened out, or a run would flicker between walking and running)
     const sp = o.sp = (o.sp || 0) + (Math.min(60, before.distanceTo(o.pos) / Math.max(dt, 0.001)) - (o.sp || 0)) * (1 - Math.exp(-dt * 5));
@@ -1009,12 +1030,12 @@ function updateOthers(dt, t) {
     if (xa !== !!o.avatar.xgear) { xGear(o.avatar, xa); if (xa) xHold(o.avatar, ca ? 'mace' : 'sword'); }
     o.blocking = xa && !!(o.data && o.data.blk); if (xa) xShieldUp(o.avatar, o.blocking);
     const gl = ca && o.gl ? o.gl - 1 : null;   // gliding, and how far they lean
-    cmdGear(o.avatar, ca, ca && !!(o.data && o.data.ely), gl !== null ? (gl > 2.3 ? 0.25 : 1) : 0);
-    if (gl !== null) { o.avatar.animate(dt, 0, false, null, 'still', xAct(o)); glidePose(o.avatar, gl); }
+    cmdGear(o.avatar, ca, ca && !!(o.data && o.data.ely), gl !== null ? (gl > 2.3 ? 0.25 : 1) : 0); wings(o.avatar, dt);
+    if (gl !== null) { o.lean = o.lie ? o.lean + (gl - o.lean) * (1 - Math.exp(-dt * 12)) : gl; o.lie = Math.min(1, (o.lie || 0) + dt * 5); o.avatar.animate(dt, 0, false, null, 'still', xAct(o)); glidePose(o.avatar, o.lean * o.lie * (2 - o.lie)); }
     else {
       const w = waterLevel(o.pos.x, o.pos.y, o.pos.z), fl = G.world.walk.floor(o.pos.x, o.pos.y + 1, o.pos.z), swim = w !== null && fl < w - 3.3 && o.pos.y < w - 1.6 && !floats(o.key);
       if (swim && t > (o.ripT || 0) && o.pos.distanceTo(G.player.pos) < 90) { o.ripT = t + (o.anim ? 0.5 : 1.5); ripple(o.pos.x, w, o.pos.z, 3, 1.1); }
-      o.avatar.animate(dt, o.anim ? Math.max(sp, 8) : 0, !swim && o.pos.y - fl > 1.4, o.data && o.data.emote, o.anim === 2 ? 'climb' : swim ? 'swim' : floats(o.key) ? 'float' : null, xa ? xAct(o) : null);
+      o.avatar.animate(dt, o.anim ? Math.max(sp, 8) : 0, !swim && o.pos.y - fl > 1.4, o.data && o.data.emote, o.anim === 2 ? 'climb' : swim ? 'swim' : floats(o.key) ? 'float' : null, xa ? xAct(o) : null); getUp(o, dt);
     }
     if (o.fx) o.fx.update(dt, t);
     eqRemote(o, dt);
@@ -1587,7 +1608,7 @@ function enterArena(arena, msg) {
   G.cmdColliders = arena.colliders; for (const b of arena.colliders) G.world.solids.add(b);
   p.raidHp = 100; p.knock = null; p.glide = null; p.joust = null; p.emace = null; p.xdive = null; p.carry = null;
   teleportTo(new THREE.Vector3(CMD_ARENA.x, 0.2, CMD_ARENA.z + 30), msg);
-  p.yaw = Math.PI; G.cam.yaw = 0;   // facing where he comes down
+  p.yaw = Math.PI; G.cam.yaw = 0; G.turn.stop();   // facing where he comes down
   if (G.net) G.net.update({ cmd: G.cmd.id });
   $q('.oc-cmd-leave').classList.remove('hidden');
   renderBossBar(); pickMusic();
@@ -2608,10 +2629,15 @@ function cmdGear(av, on, ely, spread = 0) {
     chest.armR.position.y = -1; av.rightArm.add(chest.armR);
     chest.armL.position.y = -1; av.leftArm.add(chest.armL);
     e.group.position.set(0, 4, -0.5); av.body.add(e.group);
-    g = av.cmdgear = { chest, ely: e };
+    g = av.cmdgear = { chest, ely: e, at: 0 };
   }
-  g.ely.group.visible = !!ely; g.ely.spread(spread);
+  g.ely.group.visible = !!ely; g.to = ely ? spread : 0;
   g.chest.torso.visible = g.chest.armR.visible = g.chest.armL.visible = !ely;
+}
+// every frame: the wings open and fold in about a quarter of a second
+function wings(av, dt) {
+  const g = av.cmdgear; if (!g || g.at === g.to) return;
+  g.at = Math.abs(g.to - g.at) < 0.004 ? g.to : g.at + (g.to - g.at) * (1 - Math.exp(-dt * 14)); g.ely.spread(g.at);
 }
 // Flying, Minecraft's way: lying along the flight, turned about the middle of the body, arms back, head up.
 // pitch: 0 upright, PI/2 flat, PI head first straight down.
@@ -2626,6 +2652,8 @@ function netExtras() {
   if ((p.glide || p.joust || p.emace) && p.glidePitch) ex.gl = +(1 + p.glidePitch).toFixed(2);
   return Object.keys(ex).length ? ex : undefined;
 }
+// upright again after a flight, in a sixth of a second (you, and everyone else)
+function getUp(p, dt) { if (p.lie > 0) { p.lie = Math.max(0, p.lie - dt * 6); glidePose(p.avatar, p.lean * p.lie * (2 - p.lie)); } }
 function startGlide() {
   const p = G.player;
   p.glide = { boostUntil: 0 }; p.carry = null; p.dash = null;
@@ -2653,13 +2681,13 @@ function flyTick(dt, jumpPress) {
   if (!p.glide && !p.joust && !p.emace) return;
   const hs = Math.hypot(p.vel.x, p.vel.z), vl = p.vel.length() || 1;
   p.glidePitch = Math.max(0.1, Math.min(Math.PI - 0.1, Math.PI / 2 - Math.atan2(p.vel.y, hs || 0.001)));
-  if (hs > 1) p.yaw = Math.atan2(p.vel.x, p.vel.z);
+  if (hs > 1) { const d = Math.atan2(p.vel.x, p.vel.z) - p.yaw; p.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * Math.max(p.lie || 0, 1 - Math.exp(-dt * 14)); }
   p.moving = true;
   const chest = !!(p.emace && p.emace.chest);
   cmdGear(p.avatar, true, !chest, p.vel.y < 0 ? 1 - Math.pow(Math.min(1, -p.vel.y / vl), 1.5) : 1);
   p.avatar.animate(dt, 0, false, null, 'still', p.joust ? { kind: 'lunge' } : p.emace ? { kind: 'raise' } : null);
-  if (chest && p.emace.phase !== 'dive') { p.avatar.body.position.z = 0; return; }   // the chestplate's on: just falling
-  glidePose(p.avatar, p.glidePitch);
+  if (chest && p.emace.phase !== 'dive') { p.avatar.body.position.z = 0; getUp(p, dt); return; }   // the chestplate's on: just falling
+  p.lie = Math.min(1, (p.lie || 0) + dt * 5); p.lean = p.glidePitch; glidePose(p.avatar, p.lean * p.lie * (2 - p.lie));   // (over from standing in 0.2 seconds)
 }
 // Minecraft's elytra, tick for tick (its numbers are in blocks a tick, 20 ticks a second)
 function glideTick(dt) {

@@ -36,9 +36,10 @@ export class Solids {
   }
   // every box touching the rectangle, once each
   near(x0, z0, x1, z1, fn) {
-    const q = ++this.q, i1 = Math.floor(x1 / CELL), j1 = Math.floor(z1 / CELL);
-    for (let i = Math.floor(x0 / CELL); i <= i1; i++) for (let j = Math.floor(z0 / CELL); j <= j1; j++) {
-      const a = this.grid.get(key(i, j)); if (!a) continue;
+    const q = ++this.q, i0 = Math.floor(x0 / CELL), j0 = Math.floor(z0 / CELL), ni = Math.floor(x1 / CELL) - i0, nj = Math.floor(z1 / CELL) - j0;
+    if (!(ni < 1000 && nj < 1000)) return;   // (no one is that wide)
+    for (let i = 0; i <= ni; i++) for (let j = 0; j <= nj; j++) {
+      const a = this.grid.get(key(i0 + i, j0 + j)); if (!a) continue;
       for (let n = 0; n < a.length; n++) { const b = a[n]; if (b._q === q) continue; b._q = q; if (b.max.x > x0 && b.min.x < x1 && b.max.z > z0 && b.min.z < z1) fn(b); }
     }
   }
