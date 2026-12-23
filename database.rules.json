@@ -107,6 +107,178 @@
       "sac": {
         ".write": "auth != null && auth.token.r >= 2"
       }
+    },
+    "slapfall": {
+      ".read": "auth != null",
+      "roster": {
+        "$name": {
+          ".write": "auth != null && auth.token.n === $name",
+          ".validate": "newData.hasChildren(['name', 'm'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 64"
+          },
+          "m": {
+            ".validate": "newData.isString() && newData.val().length <= 12"
+          },
+          "$other": {
+            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64))"
+          },
+          "emote": {
+            ".validate": "newData.hasChildren() || newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)",
+            "$other": {
+              ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64))"
+            }
+          }
+        }
+      },
+      "pos": {
+        "$name": {
+          ".write": "auth != null && auth.token.n === $name",
+          ".validate": "newData.hasChildren(['m', 'x', 'y', 'z'])",
+          "m": {
+            ".validate": "newData.isString() && newData.val().length <= 12"
+          },
+          "x": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "y": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "z": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+          },
+          "r": {
+            ".validate": "newData.isNumber()"
+          },
+          "hp": {
+            ".validate": "newData.isNumber()"
+          },
+          "t": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64))"
+          }
+        }
+      },
+      "hits": {
+        "$name": {
+          ".write": "auth != null && auth.token.n === $name && !newData.exists()",
+          "$hit": {
+            ".write": "auth != null && auth.token.n != null && (data.exists() ? auth.token.n === $name && !newData.exists() : auth.token.n !== $name && newData.child('from').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 10000 && root.child('slapfall/roster').child($name).exists())",
+            ".validate": "$hit.length <= 40 && newData.hasChildren(['from', 'g', 'm', 'dx', 'dz', 'x', 'z', 't'])",
+            "from": {
+              ".validate": "newData.isString() && newData.val().length <= 64"
+            },
+            "g": {
+              ".validate": "newData.isString() && newData.val().length <= 16"
+            },
+            "m": {
+              ".validate": "newData.isString() && newData.val().length <= 12"
+            },
+            "k": {
+              ".validate": "newData.isString() && newData.val().length <= 12"
+            },
+            "dx": {
+              ".validate": "newData.isNumber()"
+            },
+            "dz": {
+              ".validate": "newData.isNumber()"
+            },
+            "x": {
+              ".validate": "newData.isNumber()"
+            },
+            "z": {
+              ".validate": "newData.isNumber()"
+            },
+            "t": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "ok": {
+        "$name": {
+          ".write": "auth != null && auth.token.n === $name && !newData.exists()",
+          "$id": {
+            ".write": "auth != null && auth.token.n != null && (data.exists() ? auth.token.n === $name && !newData.exists() : auth.token.n !== $name && newData.child('by').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 10000 && root.child('slapfall/roster').child($name).exists())",
+            ".validate": "$id.length <= 40 && newData.hasChildren(['by', 't'])",
+            "by": {
+              ".validate": "newData.isString() && newData.val().length <= 64"
+            },
+            "t": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      },
+      "fx": {
+        "$id": {
+          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 10000)",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 't'])",
+          "$other": {
+            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64))"
+          }
+        }
+      },
+      "palms": {
+        "$i": {
+          ".write": "auth != null && auth.token.n != null && $i.matches(/^[0-7]$/) && newData.child('by').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 10000",
+          "by": {
+            ".validate": "newData.isString() && newData.val().length <= 64"
+          },
+          "t": {
+            ".validate": "newData.isNumber()"
+          },
+          "golden": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "tour": {
+        "in": {
+          "$name": {
+            ".write": "auth != null && auth.token.n === $name",
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          }
+        },
+        "out": {
+          "$name": {
+            ".write": "auth != null && auth.token.n === $name",
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          }
+        }
+      },
+      "chat": {
+        "$id": {
+          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 3600000)",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 'name', 'text', 't'])",
+          "uid": {
+            ".validate": "newData.isString() && newData.val().length <= 64"
+          },
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 64"
+          },
+          "text": {
+            ".validate": "newData.isString() && newData.val().length <= 150"
+          },
+          "t": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }

@@ -5676,6 +5676,19 @@ html[data-epilepsy] .fgb-beam, html[data-epilepsy] .fgb-tag b { animation: none 
   .fgb-tag i { font-size: 11.5px; }
 }
 @media (prefers-reduced-motion: reduce) { .fgb-beam, .fgb-tag b { animation: none !important; } }
+/* the Slapfall banner next to it (games/slapfall/banner.js) has the same shape */
+.fg-feature.slb { --fgb-ink: 24, 34, 58; }
+.slb .fgb-art { background: #8fb9dc; }
+.slb .fgb-shade { background: linear-gradient(90deg, rgba(24, 34, 58, .93) 0%, rgba(24, 34, 58, .84) 22%, rgba(24, 34, 58, .55) 38%, rgba(24, 34, 58, .26) 51%, rgba(24, 34, 58, .08) 63%, rgba(24, 34, 58, 0) 76%); }   /* (its sky is bright, so the shade has to end without an edge) */
+
+/* Slapfall is over the whole page (2000): paying with a card, being asked, and short messages still have to show above it */
+body.slapfall-open :is(#card-pay-modal, #confirm-modal, #toast-stack) { z-index: 2100; }
+/* In both 3D games clicks and taps go through a message, unless it's one to click. In Slapfall it's above your slaps; on a phone it's at the top, clear of the buttons */
+body:is(.slapfall-open, .ocrng-open) #toast-stack { pointer-events: none; align-items: flex-end; max-width: 400px; }
+body:is(.slapfall-open, .ocrng-open) .toast[role=button] { pointer-events: auto; }
+body.slapfall-open #toast-stack { bottom: 124px; }
+@media (orientation: landscape) { body.is-touch:is(.slapfall-open, .ocrng-open) #toast-stack { top: 58px; bottom: auto; left: 150px; right: 204px; max-width: none; } }
+body.ocrng-open #toast-stack { z-index: 2100; }   /* (an invitation to Slapfall shows over Overcontrol RNG too) */
 
 /* Games page: the Steal a Character banner, with characters walking down a runway along its bottom edge */
 .fg-feature.sac { padding-bottom: 50px; background: radial-gradient(120% 140% at 85% 15%, #ff5fa2 0%, #7c3aed 50%, #1b0b3a 100%); }

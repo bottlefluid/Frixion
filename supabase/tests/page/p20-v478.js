@@ -243,7 +243,7 @@ check('v4.78: UPDATES has 4.78, EGGS total is at least 105, every egg is in a gr
   entireBtn.click();
   await until(() => !$('confirm-modal').classList.contains('hidden'), 3000);
   $('confirm-modal-confirm-btn').click();
-  const ownedEverything = await until(() => shopUnownedSummary().count === 0, 8000);
+  const ownedEverything = await until(() => shopUnownedSummary().count === 0 && /Entire Shop Owned/.test($('shop-buy-entire-btn').textContent), 8000);   // (the button is redrawn a moment after the list)
   check('Buy Entire Shop buys every item across all categories and switches button to Entire Shop Owned',
     !!ownedEverything && (myProfile.ownedThemes || []).length >= 1050 && (myProfile.ownedBanners || []).length >= 800
     && (myProfile.ownedProfileFrames || []).length >= 800 && /Entire Shop Owned/.test($('shop-buy-entire-btn').textContent),

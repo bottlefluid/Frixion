@@ -71,6 +71,7 @@ import {
   deliveryIndexWrites, deliveryShown, deliveryPending, pendingIdsByField, splitAmount, giftNotice,
 } from '../../_lib/frixion-delivery.js';
 import { holidayRoute, livePrice } from '../../_lib/frixion-holiday.js';
+import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
 import { seasonRoute, seasonItems, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
 import { LIMITED_ID } from '../../../holiday-data.js';
 import { cardFrozen } from '../../_lib/frixion-fbi.js';
@@ -146,6 +147,7 @@ export async function onRequest(context) {
     if (route === 'delivery' && request.method === 'POST') return json(await deliveryRoute(env, await request.json().catch(() => ({})), deliveryDeps()));
     if (route === 'holiday' && request.method === 'POST') return json(await holidayRoute(env, await request.json().catch(() => ({})), holidayDeps(env)));
     if (route === 'season' && request.method === 'POST') return json(await seasonRoute(env, await request.json().catch(() => ({})), seasonDeps()));
+    if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'season-items' && request.method === 'GET') return seasonItems(env, new URL(request.url).searchParams.get('m'));
     if (route.startsWith('hook/')) return json(await webhookPost(env, request, route.split('/').slice(1)));   // (from functions/api/webhooks)
     return json({ error: 'Not found.' }, 404);
@@ -174,6 +176,13 @@ function holidayDeps(env) {
     rankOf: u => authorityRank(env, who, u),
   };
 }
+// Slapfall (functions/_lib/frixion-slapfall.js)
+const slapfallDeps = () => ({
+  caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, bannedNow, activeSubPlanOf, resolveEffectiveUser,
+  assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
+  walletPath, hackUserPath, gubbyUserPath, cardPath, loadMainCardAndGubby, parseGubbyUnits, formatGubbyUnits, earnCapOf, utcDay, nextUtcDay,
+  USERNAME, isOwner: u => isRealOwner(u),     // (the Owner's tools: the real Owner only, not Co-Owners)
+});
 // The Seasonal Pass and the events' gifts (functions/_lib/frixion-season.js)
 const seasonDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, activeSubPlanOf, resolveEffectiveUser,
@@ -1357,6 +1366,7 @@ const EGGS = {
   jailshop: 'm', jailbuy: 'm', jailall: 'h',                              // #128 jail /shop: open it in jail, buy there, buy every item
   tabhopper: 'e', bigdreams: 'e', makeover: 'm',                          // v4.88 profiles: 6 tab switches in 5s, 10 things wished for, a whole new look
   hohoho: 'e', resizer: 'e',                                              // December 2026: "hohoho", 10 UI size changes in 8s
+  highfive: 'e', goldencoco: 'm',                                          // v4.91: Slapfall (a wave on the giant hand, a golden coconut)
   manytitles: 'm', emptypockets: 'e',                                     // v4.89: 3 titles worn in a minute, "nothing" searched in the Inventory
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
   codeb1: ['e', '4f3cd88dc035fd4d04dda074fd7ced1722751824644c1a27a700dfd5d06ba19e'],
@@ -4656,6 +4666,8 @@ async function terminateAccount(env, { token, username }) {
     const [still] = await fsGetMany(env, [`users/${target}`]);
     if (!still && USERNAME.test(target)) await chessAccountGone(env, target, chessDeps(env));
   } catch (e) { console.error('chess cleanup after deleting', target, e); }
+  // Slapfall's save and its place among the most slaps
+  try { if (USERNAME.test(target) && !(await fsGetMany(env, [`users/${target}`]))[0]) await slapfallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('slapfall cleanup after deleting', target, e); }
 
   return { ok: true, target, authDeleted, cleaned };
 }
@@ -4860,11 +4872,11 @@ const FRIXION_KNOWLEDGE = [
   'Frixion facts (help users navigate Frixion accurately without inventing fake UI):',
   '- App & platforms: Discord-style real-time chat website at frixionbeta.pages.dev, desktop app FrxDesktop, Android APK, and iPhone Add-to-Home-Screen web app.',
   '- Chat & Voice/Video: Servers with categories, text channels, roles, threads, AutoMod (blocked words, external links w/ Frixion allowlist, anti-spam), Discord bridge, and webhooks; Friends, DMs (closable via ×), Group DMs, Message Forwarding, Bookmarks (up to 100), WebRTC Screenshare with LIVE sidebar badges, Do Not Disturb, /ping <message> (bypasses DND on 5-min cooldown), Sapphire moderation bot (/purge), and Wordle bot.',
-  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 147 Easter Eggs. Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
+  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 149 Easter Eggs. Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
   '- Customize (the button next to the word Shop at the top of the Shop): one half is your F6 avatar (a color for each body part, avatar items with a try-on before buying, animations, up to 20 saved avatars, and a ring of up to 10 emotes with Dance and Wave free), the other half is your profile with everything you own (titles, nameplates, decorations, badges, themes and more). The avatar is who you play as in the 3D games; it is not shown on profiles. In Overcontrol RNG press . for the emote ring, or type /e and the name of an emote.',
   '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4 Null, Sapphire 4 Core & legacy models under More models.',
   '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
-  '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
+  '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG) and Slapfall (3D: slap players off islands in the sky, 5 gloves, two arenas, a tournament every 10 minutes, Shards for crates with slap effects, 1 slap converts to 1 Orb); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
   '- Settings > Applications: Connect your GitHub account (All repositories or Only selected repositories so Sapphire Code can read, edit, and commit directly to GitHub).',
   '- Settings > App: SapphireAI (Chat + Code modes, midnight ET daily reset; Sapphire 4 Null, Sapphire 4 Core, Sapphire 4 Flux default, Sapphire 4 Bolt, plus Sapphire 3.8 Spark under More models; Effort Low–Max; Manual/Auto/Turbo permission modes; ULTRACODE same-model parallel swarm; Local PC folder via browser or FrxDesktop & Cloud GitHub environments; instant chat creation & 24/7 background Chat/Cloud execution), Archive (Frixion Firebase), and Quick Open shortcuts.',
 ].join('\n');

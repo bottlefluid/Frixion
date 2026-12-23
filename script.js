@@ -2301,6 +2301,21 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.91', date: '2026-12-23', title: 'Slapfall',
+    notes: [
+      'Slapfall: a new 3D game on the Games page. You play as your avatar and slap other players off islands in the sky.',
+      '5 gloves, each with its own ability. Slaps unlock Twin (40), Frostbite (85) and Phantom (666), and you keep your slaps. OVERKILL is in Slapfall\'s Shop for Gubbycoin.',
+      'Two portals: the Normal Arena has six islands with a windmill, a frozen pond, geysers and a hot-air balloon. In the Default Only Arena everyone has the Default glove.',
+      'Palm Island: slap a palm and a coconut falls, with slaps inside.',
+      'A tournament starts every 10 minutes when 2 or more people join. The floor breaks away piece by piece, and the last one standing wins slaps and Shards.',
+      'Shards open crates with slap effects. There are Daily Rewards, and you can turn slaps into Orbs: 1 slap is 1 Orb.',
+      'Frixion Pro, Ultra and Max count every slap twice.',
+      'Your emote ring works in Slapfall too, and you can invite your friends from inside the game.',
+      'Overcontrol RNG: the camera and your movement are smooth now, on foot and while flying. The elytra\'s wings open and fold slowly.',
+      'Fixed: your arms turned the wrong way when you swam.',
+      'Fixed: in Overcontrol RNG you could hang in the air when a wall pushed you off a step.',
+      '2 new easter eggs (149 total).',
+    ] },
   { v: '4.90', date: '2026-12-22', title: 'Avatars & Customize',
     notes: [
       'Everyone has an avatar now. It\'s who you play as in Overcontrol RNG, and every new 3D game will use it too.',
@@ -4973,6 +4988,7 @@ const OVERLAY_WINDOW = !!DESKTOP && new URLSearchParams(location.search).get('ov
 if (OVERLAY_WINDOW) document.documentElement.classList.add('ov-window');
 let desktopActivity = null, desktopDetectSent = null;   // desktopActivity: the game / Spotify song the app found on this computer
 let myActivityPublished = null, activityDebounce = 0, musicStartedAt = 0, rpcGameStartedAt = 0, rpcMedia = null;   // rpcMedia: { el, type, name, startedAt } for a chat file that is playing
+let playing3d = '';   // the 3D game that's open (it says so itself: playing() in setGameApi)
 const rpcStr = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '');
 function cleanActivity(a) {
   if (!a || typeof a !== 'object') return null;
@@ -4997,6 +5013,7 @@ function computeMyActivity() {
     const g = GAME_TILES.find(x => x.id === currentGameId);
     if (g) return cleanActivity({ type: 'playing', name: g.title, details: 'on Frixion', startedAt: rpcGameStartedAt || null, source: 'game' });
   }
+  if (playing3d) return cleanActivity({ type: 'playing', name: playing3d, details: 'on Frixion', startedAt: rpcGameStartedAt || null, source: 'game' });
   if (rpcMedia) return cleanActivity({ type: rpcMedia.type, name: rpcMedia.name, details: 'in a Frixion chat', startedAt: rpcMedia.startedAt, source: 'media' });
   if (musicTrack) {
     // Built-in songs keep their banner (or dedicated rpcImage, e.g. Equinox) on this site. Friends need the full address.
@@ -5014,7 +5031,7 @@ function activityRefresh() { clearTimeout(activityDebounce); activityDebounce = 
 let gameMinutesWaiting = 0;
 function playingSomething() {
   if (document.visibilityState !== 'visible' || !myUid) return false;
-  return !!((typeof currentGameId !== 'undefined' && currentGameId) || document.getElementById('ocrng') || currentView === 'casino');
+  return !!((typeof currentGameId !== 'undefined' && currentGameId) || game3dOpen() || currentView === 'casino');
 }
 // (the rules let it go up at most 10 at a time and at most every 9 minutes, stamped with the server's time, so it can
 // only ever grow as fast as real time)
@@ -6918,6 +6935,7 @@ function initAppForUser() {
     showGiftNotice();       // someone gifted you Orbs (v4.68)
     ggTradeNotice();        // a Grow a Garden trade offer, or an answer to yours (v4.69)
     chessNotice();          // a chess challenge, or an answer to yours (v4.85)
+    slapNotice();           // a friend's invite to Slapfall (v4.91)
     shopGiftNotice();       // someone bought you something off your wish list (v4.85)
     syncBuffsButton();      // the Buffs button's count (v4.85)
     if ([...comingTo(myProfile)].some(k => k.startsWith('avatar:'))) ensureAvatarItems();   // (so its name is known when it gets here)
@@ -7525,7 +7543,7 @@ async function checkForNewVersion() {
   try { if (sessionStorage.getItem('frixion_reloaded_for') === live) return; } catch (e) {}
   // (v4.68, request 70: any focused box counts, even an empty one between two messages, and so does an open phone keyboard)
   const el = document.activeElement, typing = (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) || document.body.classList.contains('keyboard-open');
-  if (!typing && !currentGameId && !document.getElementById('ocrng') && !document.querySelector('.modal-overlay:not(.hidden)') && !ssLocalStream && !ssWatchingUid) {
+  if (!typing && !currentGameId && !game3dOpen() && !document.querySelector('.modal-overlay:not(.hidden)') && !ssLocalStream && !ssWatchingUid) {
     try { sessionStorage.setItem('frixion_reloaded_for', live); } catch (e) {}
     location.reload(); return;
   }
@@ -20887,7 +20905,7 @@ function musicKeys() {
 }
 function musicKeysActive() {
   return currentView === 'shop' && shopActiveTab === 'music' && !musicKeyCapturing && !OVERLAY_WINDOW
-    && !(gameWin && !gameWin.hidden) && !document.getElementById('ocrng') && !document.querySelector('.modal-overlay:not(.hidden)');
+    && !(gameWin && !gameWin.hidden) && !game3dOpen() && !document.querySelector('.modal-overlay:not(.hidden)');
 }
 function musicKeyAct(id) {
   const a = musicAudio;
@@ -26610,11 +26628,11 @@ const earnCap = () => {
 };
 let earnGotKnown = null;   // { day, got, at }: what games have paid you today, as the server last said (v4.68)
 let earnQueued = 0, earnSending = 0, earnFor = null, earnTimer = 0, earnTries = 0, earnChain = Promise.resolve(), earnCapDay = '', lastIdToken = '';
-async function orbsCall(route, body) {
+async function orbsCall(route, body, o) {   // (o: more fetch options)
   if (!auth.currentUser) throw new Error('Sign in again, then try once more.');
   const token = lastIdToken = await auth.currentUser.getIdToken();
   let r;
-  try { r = await fetch(`${ADMIN_API}/${route}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token, ...body }) }); }
+  try { r = await fetch(`${ADMIN_API}/${route}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token, ...body }), ...(o || {}) }); }
   catch (e) { throw Object.assign(new Error('Could not reach Frixion. Check your connection and try again.'), { offline: true }); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) {
@@ -30215,8 +30233,9 @@ function chessNotice() {
   if (profileCache[n.from]) say(profileCache[n.from]);
   else getProfile(n.from).then(say, () => say(null));
 }
-// A toast that opens that chess game when it's clicked, kept up twice as long as a normal one.
-function chessToast(msg, id) {
+// A toast that does something when it's clicked (chess: opens that game), kept up twice as long as a normal one.
+function chessToast(msg, id) { goToast(msg, () => chessGo(m => { if (id && typeof m.openGame === 'function') m.openGame(id); })); }
+function goToast(msg, act) {
   const stack = $('toast-stack');
   if (!stack) return;
   const el = document.createElement('div');
@@ -30226,7 +30245,7 @@ function chessToast(msg, id) {
   el.setAttribute('role', 'button');
   el.tabIndex = 0;
   let timer = 0;
-  const go = () => { clearTimeout(timer); el.remove(); chessGo(m => { if (id && typeof m.openGame === 'function') m.openGame(id); }); };
+  const go = () => { clearTimeout(timer); el.remove(); act(); };
   el.onclick = go;
   el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
   stack.appendChild(el);
@@ -31296,6 +31315,11 @@ function mountGameHubs() {
       '<span class="fgb-copy"><span class="fgf-title">Overcontrol RNG</span>' +
       '<span class="fgf-sub">3D multiplayer. Roll for <span class="fgb-count">97</span> auras, fish, trade with the Jester and fight bosses.</span>' +
       '<span class="fgb-row"><span class="fgf-play">Play</span><span class="fgb-now"></span></span></span></button>' +
+      // Slapfall (its scene: games/slapfall/banner.js)
+      '<button type="button" class="fg-feature ocb slb" data-slapfall="1"><span class="fgb-art" aria-hidden="true"></span>' +
+      '<span class="fgb-copy"><span class="fgf-title">Slapfall</span>' +
+      '<span class="fgf-sub">3D multiplayer. Slap people off islands in the sky, unlock gloves and win tournaments.</span>' +
+      '<span class="fgb-row"><span class="fgf-play">Play</span><span class="fgb-now"></span></span></span></button>' +
       // Steal a Character: switched off (SAC_ON) until it's finished; then only the Owner sees it at first
       (sac ? '<button type="button" class="fg-feature sac" data-sac="1"><span class="fgs-run" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
       '<span class="fgf-copy"><span class="fgf-kicker">Owner preview · not public yet</span><span class="fgf-title">Steal a Character</span>' +
@@ -31308,13 +31332,13 @@ function mountGameHubs() {
       if (feature) {
         if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
-        if (feature.dataset.sac) openSac(); else openOcrng();
+        if (feature.dataset.sac) openSac(); else if (feature.dataset.slapfall) openSlapfall(); else openOcrng();
         return;
       }
       const tile = e.target.closest('.fg-tile');
       if (tile) openGame(tile.dataset.game);
     };
-    watchBanner(root.querySelector('.ocb'));
+    root.querySelectorAll('.ocb').forEach(watchBanner);
   });
   refreshCaps();
 }
@@ -31324,7 +31348,7 @@ function watchBanner(btn) {
   if (!bannerWatch) bannerWatch = new IntersectionObserver(list => list.forEach(e => {
     if (!e.isIntersecting) return;
     bannerWatch.unobserve(e.target);
-    import('./games/ocrng/banner.js?v=1').then(m => m.start(e.target)).catch(() => {});
+    (e.target.dataset.slapfall ? import('./games/slapfall/banner.js?v=1') : import('./games/ocrng/banner.js?v=1')).then(m => m.start(e.target)).catch(() => {});
   }));
   bannerWatch.observe(btn);
 }
@@ -31345,6 +31369,15 @@ function setGameApi() {
     orbs: () => (myProfile && myProfile.orbs) || 0,
     avatarOf: avatarLookOf,        // (uid, hash): a promise for what someone's avatar wears, only things they own
     avatarItems: avatarItemsFor,   // (ids): a promise for a Map of id to item
+    ...slapApi,
+    egg: id => eggFind(id),
+    // (name): what your friends see you playing; ('') when it's closed. quiet: another window of yours goes on playing it,
+    // so what your friends see stays as it is.
+    playing: (name, quiet) => {
+      playing3d = name || ''; rpcGameStartedAt = name ? Date.now() : 0;
+      if (!quiet) { activityRefresh(); return; }
+      clearTimeout(activityDebounce); myActivityPublished = JSON.stringify(computeMyActivity()); renderSelfPanel(); renderHomeActivity();
+    },
     // Takes n Orbs if you have them (counting ones a game just paid). Resolves true when paid.
     spendOrbs: n => (hasInfiniteOrbs(myProfile) ? Promise.resolve(true) : flushEarn().then(() => db.runTransaction(async tx => {
       const ref = db.collection('users').doc(myUid), d = await tx.get(ref);
@@ -31361,6 +31394,7 @@ function openOcrng() {
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Overcontrol RNG')) return;
   setGameApi();
+  if (slapPending || document.getElementById('slapfall')) closeSlapfall();   // (one 3D game at a time)
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
   if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=23');
@@ -31378,6 +31412,83 @@ function openOcrng() {
     toast('Overcontrol RNG could not load. Check your connection and try again.', 'error');
   });
 }
+// ---------- Slapfall (games/slapfall/) ----------
+// Frixion's 3D slapping game. Its server part is functions/_lib/frixion-slapfall.js; the players meet in the Realtime
+// Database under "slapfall".
+const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall'));
+let slapModule = null, slapGen = 0, slapPending = false;
+function openSlapfall() {
+  if (!myUid || !myProfile) return;
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('play Slapfall')) return;
+  setGameApi();
+  if (ocrngPending || document.getElementById('ocrng')) { ocrngOpenGen++; ocrngPending = false; if (ocrngModule) ocrngModule.then(m => m.close()).catch(() => {}); }   // (one 3D game at a time)
+  const gen = ++slapGen;
+  slapPending = true;
+  if (!slapModule) slapModule = import('./games/slapfall/slapfall.js?v=1');
+  ensureAvatarItems().catch(() => {});   // (the emotes)
+  const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
+  Promise.all([slapModule, claimed]).then(([m]) => {
+    if (gen !== slapGen) return;
+    slapPending = false;
+    return m.open();
+  }).catch(err => {
+    if (gen !== slapGen) return;
+    slapPending = false;
+    slapModule = null;
+    console.error(err);
+    toast('Slapfall could not load. Check your connection and try again.', 'error');
+  });
+}
+function closeSlapfall() {
+  slapGen++; slapPending = false;
+  if (slapModule) slapModule.then(m => m.close()).catch(() => {});
+}
+// what only Slapfall gets from Frixion, next to what every 3D game gets
+const slapApi = {
+  slapCall: (action, body, o) => orbsCall('slapfall', { ...(body || {}), action }, o),   // (o: fetch options, keepalive for the last slaps when the page closes)
+  friends: async () => {
+    const list = ((myProfile && myProfile.friends) || []).slice();
+    await Promise.all(list.map(u => getProfile(u).catch(() => null)));
+    return list.map(u => ({ uid: u, name: displayNameOf(profileCache[u] || { username: u }) || u, online: computeDisplayStatus(u) !== 'offline' }));
+  },
+  // the emotes you have and the ones on sale, and the ring of 10 that every 3D game uses
+  emotes: () => {
+    if (!avatarKit || !myProfile) return { all: [], ring: [] };
+    const has = new Set(myProfile.ownedAvatar || []), coming = shopPendingKeys();
+    return {
+      all: [...avatarKit.FREE_EMOTES.map(e => ({ id: e.id, name: e.name, pic: e.pic, price: 0, owned: true, free: true })),
+        ...avatarCatalog().filter(i => i.group === 'emote' && (has.has(i.id) || !i.disabled)).map(i => ({ id: i.id, name: i.name, pic: i.pic, price: shopPriceOf(i), owned: has.has(i.id), free: false, coming: coming.has('avatar:' + i.id) }))],
+      ring: ownedLook(myProfile.avatar, myProfile.ownedAvatar, avatarItemOf).emotes,
+    };
+  },
+  buyEmote: async id => {
+    const it = avatarItemOf(id);
+    if (!it || it.group !== 'emote') return false;
+    await buyShopItem('avatar', id);
+    return (myProfile.ownedAvatar || []).includes(id) ? true : shopPendingKeys().has('avatar:' + id) ? 'coming' : false;
+  },
+  saveRing: ids => saveAvatarLook({ ...(myProfile.avatar || {}), emotes: ids }),
+};
+// A friend invited you to Slapfall (slapIn on your profile, which the server writes): said once per device, and only
+// while it's fresh. Clicking it opens the game.
+function slapNotice() {
+  const n = myProfile && myProfile.slapIn;
+  if (!n || typeof n !== 'object' || typeof n.from !== 'string' || !(Number(n.at) > 0)) return;
+  const key = 'frixion_slap_seen_' + myUid;
+  let seen = 0; try { seen = Number(localStorage.getItem(key)) || 0; } catch (e) {}
+  if (Number(n.at) <= seen) return;
+  try { localStorage.setItem(key, String(n.at)); } catch (e) {}
+  if (Date.now() - Number(n.at) > 15 * 60000 || (myBlocks || []).includes(n.from)) return;
+  const say = p => {
+    const who = displayNameOf(p || { username: n.from }) || n.from;
+    if (document.getElementById('slapfall') || slapPending) return;   // (already there)
+    goToast(`${who} invited you to Slapfall. ${chessIsTouch() ? 'Tap' : 'Click'} to play.`, openSlapfall);
+  };
+  if (profileCache[n.from]) say(profileCache[n.from]);
+  else getProfile(n.from).then(say, () => say(null));
+}
+
 // ---------- Steal a Character (games/sac/) ----------
 function openSac() {
   if (!SAC_ON || !myUid || !myProfile || platformRank(myProfile) < 3) return;   // off, and then the Owner only at first
@@ -31581,6 +31692,9 @@ const EGGS = [
   // v4.89 (titles and what you own)
   { id: 'manytitles', t: 'm', name: 'Identity Crisis', how: 'Equip 3 different titles within a minute.', hint: 'You can only wear one title at a time. Try a few, fast.' },
   { id: 'emptypockets', t: 'e', name: 'Empty Pockets', how: 'Search for "nothing" in Customize.', hint: 'Look for nothing in Customize.' },
+  // v4.91 (Slapfall)
+  { id: 'highfive', t: 'e', name: 'High Five', how: 'Wave in the middle of the giant hand in the Slapfall lobby.', hint: 'The Slapfall lobby is a giant hand. Wave to it.' },
+  { id: 'goldencoco', t: 'm', name: 'Golden Coconut', how: 'Get a golden coconut on Palm Island in Slapfall.', hint: 'One in twelve coconuts on Palm Island is golden.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -31914,6 +32028,8 @@ function eggEffect(id, first) {
     case 'jailshop': eggToast('Commissary', 'Orbs only. No IOUs.'); return;
     case 'jailbuy': eggToast('Contraband', 'Keep it out of sight.'); return;
     case 'jailall': eggToast('Kingpin', 'You run this block now.'); return;
+    case 'highfive': eggToast('High Five', 'You waved to the giant hand.'); return;
+    case 'goldencoco': eggToast('Golden Coconut', '1 in 12 coconuts is golden.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -32057,6 +32173,7 @@ const EGG_GROUPS = [
   ['Profiles (v4.88)', ['tabhopper', 'bigdreams', 'makeover']],
   ['Christmas & UI size (December 2026)', ['hohoho', 'resizer']],
   ['Titles & Customize (v4.89)', ['manytitles', 'emptypockets']],
+  ['Slapfall (v4.91)', ['highfive', 'goldencoco']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -32142,7 +32259,7 @@ function qoList() {
   const l = myProfile && Array.isArray(myProfile.quickOpen) ? myProfile.quickOpen : [];
   return l.filter(x => x && typeof x.t === 'string' && x.b && typeof x.b.code === 'string').slice(0, QO_MAX);
 }
-function qoGameChoices() { return [{ id: 'ocrng', label: 'Overcontrol RNG' }, ...GAME_TILES.map(g => ({ id: g.id, label: g.title }))]; }
+function qoGameChoices() { return [{ id: 'ocrng', label: 'Overcontrol RNG' }, { id: 'slapfall', label: 'Slapfall' }, ...GAME_TILES.map(g => ({ id: g.id, label: g.title }))]; }
 // What one kind can point at right now (your DMs, groups, servers, or the games).
 function qoTargets(k) {
   if (k === 'dm') return (window.__myDMs || []).map(d => { const o = d.participants.find(p => p !== myUid); return { id: d.id, label: displayNameOf(profileCache[o] || { username: o }) }; });
@@ -32272,6 +32389,7 @@ function qoToggledShut(x) {
     if (ocrngModule) ocrngModule.then(m => m.close()).catch(() => {});
     shut = true;
   }
+  else if (x.t === 'game' && x.id === 'slapfall' && (slapPending || document.getElementById('slapfall'))) { closeSlapfall(); shut = true; }
   else if (x.t === 'game' && gameWin && !gameWin.hidden && currentGameId === x.id) { closeGame(); shut = true; }
   if (shut) {   // (an easter egg: five times in ten seconds)
     const now = Date.now();
@@ -32325,6 +32443,7 @@ function qoOpen(x) {
     selectServer(s);
   } else if (x.t === 'game') {
     if (x.id === 'ocrng') openOcrng();
+    else if (x.id === 'slapfall') openSlapfall();
     else if (GAME_TILES.some(g => g.id === x.id)) openGame(x.id);
     else gone();
   }

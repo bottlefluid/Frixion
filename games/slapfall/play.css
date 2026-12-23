@@ -1,0 +1,74 @@
+/* Slapfall: the frame around the game: the loading banner, the clouds between places, Phantom's view, the touch buttons,
+   chat and speech bubbles. The menus and everything else on the screen are slapfall.css. All of it is inside #slapfall. */
+#slapfall { --cream: #F3EAD7; --brick: #C8452F; --navy: #1D2740; --mustard: #E0A526; --teal: #2F8F86; --w: calc(100vw / var(--ui-zoom, 1)); --h: calc(100vh / var(--ui-zoom, 1));
+  position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: #bfdcea; color: var(--cream); font-family: "Nunito", "Inter", "Trebuchet MS", system-ui, sans-serif; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  --er-fill: rgba(29, 39, 64, .92); --er-line: #0f1628; --er-seam: rgba(243, 234, 215, .5); --er-hot: #C8452F; --er-hot-line: #7F2618; --er-text: #F3EAD7; --er-dim: rgba(243, 234, 215, .66); --er-z: 24; }
+body.slapfall-open { overflow: hidden; }
+#slapfall .hidden { display: none; }
+#slapfall .sf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+
+/* ---------- Phantom: very dark red, and black closing in from the sides ---------- */
+.sf-dark { position: absolute; inset: 0; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s .45s; mix-blend-mode: multiply; background: radial-gradient(ellipse 62% 66% at 50% 50%, rgb(150, 24, 26) 0%, rgb(104, 11, 14) 44%, rgb(34, 2, 5) 76%, rgb(8, 0, 1) 100%); }
+.sf-ghosted .sf-dark { opacity: 1; visibility: visible; transition: opacity .45s ease; }
+
+/* ---------- white cloud between two places ---------- */
+.sf-veil { position: absolute; inset: 0; z-index: 40; pointer-events: none; display: grid; place-items: center; background: radial-gradient(ellipse 70% 60% at 30% 35%, #fff 0%, rgba(255, 255, 255, 0) 70%), radial-gradient(ellipse 80% 70% at 75% 70%, #fbf7ee 0%, rgba(251, 247, 238, 0) 72%), #eef1f0; }
+.sf-veil span { color: var(--navy); font-size: 22px; font-weight: 800; }
+
+/* ---------- loading ---------- */
+.sf-load { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: min(54px, calc(var(--h) * .07)); transition: opacity .6s ease;
+  background: radial-gradient(ellipse 46% 20% at 16% 92%, #fff 40%, rgba(255, 255, 255, 0) 72%), radial-gradient(ellipse 52% 26% at 62% 100%, #fffdf8 45%, rgba(255, 253, 248, 0) 74%), radial-gradient(ellipse 36% 18% at 96% 88%, #f6f3ea 40%, rgba(246, 243, 234, 0) 72%), linear-gradient(#7fb6d2, #bfdcea 55%, #f0ead9); }
+.sf-load.gone { opacity: 0; pointer-events: none; }
+.sf-hang { position: relative; width: min(620px, calc(var(--w) * .74), calc(var(--h) * 1.15)); padding: 5.2% 5.4% 9.4%; box-sizing: border-box; transform-origin: 50% -30px; animation: sf-sway 6.4s ease-in-out infinite alternate; filter: drop-shadow(0 14px 12px rgba(29, 39, 64, .28)); }
+.sf-hang::before { content: ''; position: absolute; inset: 0; z-index: -1; background: repeating-linear-gradient(90deg, rgba(120, 96, 60, .07) 0 1px, transparent 1px 4px), repeating-linear-gradient(0deg, rgba(120, 96, 60, .06) 0 1px, transparent 1px 4px), linear-gradient(90deg, #e6dac0, #f6eedd 14%, #ece1ca 34%, #f8f1e2 58%, #e9ddc5 80%, #f2e8d4);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 87.5% 84%, 75% 100%, 62.5% 84%, 50% 100%, 37.5% 84%, 25% 100%, 12.5% 84%, 0 100%); }
+.sf-hang::after { content: ''; position: absolute; left: -5%; right: -5%; top: -11px; height: 18px; border-radius: 9px; background: linear-gradient(#b98757, #8a5c34 55%, #6b4526); box-shadow: inset 12px 0 0 #7a4f2b, inset -12px 0 0 #7a4f2b; }
+.sf-word { display: block; width: 100%; height: auto; overflow: visible; }
+.sf-word path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.sf-word .sh { stroke: rgba(29, 39, 64, .3); stroke-width: 18; transform: translate(1.5px, 3.5px); }
+.sf-word .ft { stroke-width: 17; }
+.sf-word .st { stroke: rgba(255, 250, 238, .82); stroke-width: 1.7; stroke-dasharray: 5 4; }
+.sf-seam { width: min(440px, calc(var(--w) * .6)); height: auto; overflow: visible; }
+.sf-seam path { fill: none; stroke-linecap: round; }
+.sf-seam .mark { stroke: rgba(29, 39, 64, .28); stroke-width: 2; stroke-dasharray: 1 9; }
+.sf-seam .thread { stroke: var(--brick); stroke-width: 4; stroke-dasharray: 100; stroke-dashoffset: 100; }
+.sf-seam .needle path { fill: #5b6474; } .sf-seam .needle .eye { stroke: #e9eef2; stroke-width: 1.4; }
+@keyframes sf-sway { from { transform: rotate(-.7deg); } to { transform: rotate(.7deg); } }
+
+/* ---------- touch: a stick and three leather buttons ---------- */
+.sf-pad { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+.sf-stick { position: absolute; left: max(22px, env(safe-area-inset-left)); bottom: 22px; width: 118px; height: 118px; border-radius: 50%; pointer-events: auto; touch-action: none; background: rgba(29, 39, 64, .3); box-shadow: inset 0 0 0 2px rgba(243, 234, 215, .34); }
+.sf-stick::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; border: 1.5px dashed rgba(243, 234, 215, .4); }
+.sf-stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: radial-gradient(circle at 40% 32%, #c08e5c, #946036); box-shadow: 0 3px 6px rgba(15, 20, 36, .45), inset 0 0 0 4px #946036, inset 0 0 0 5.5px rgba(243, 234, 215, .55); }
+#slapfall .sf-b { position: absolute; pointer-events: auto; touch-action: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--cream); background: radial-gradient(circle at 42% 30%, #3b4968, var(--navy)); box-shadow: 0 4px 8px rgba(15, 20, 36, .45); opacity: .92; }
+.sf-b::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; border: 1.6px dashed rgba(243, 234, 215, .55); }
+.sf-b svg { width: 56%; height: 56%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#slapfall .sf-b-slap { right: max(24px, env(safe-area-inset-right)); bottom: 74px; width: 92px; height: 92px; background: radial-gradient(circle at 42% 30%, #dc6850, #a93522); }
+#slapfall .sf-b-jump { right: calc(max(24px, env(safe-area-inset-right)) + 104px); bottom: 66px; width: 66px; height: 66px; }
+#slapfall .sf-b-act { right: calc(max(24px, env(safe-area-inset-right)) + 82px); bottom: 142px; width: 60px; height: 60px; background: radial-gradient(circle at 42% 30%, #46a79c, #1f665f); }
+#slapfall .sf-b-act.on { background: radial-gradient(circle at 42% 30%, #f0bd4c, #b07b0e); color: var(--navy); }
+#slapfall .sf-b.down { transform: scale(.93); opacity: 1; }
+.sf-lock { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; pointer-events: none; opacity: .85; }
+.sf-lock svg { width: 100%; height: 100%; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; filter: drop-shadow(0 1px 1.5px rgba(15, 20, 36, .8)); }
+.sf-turn { position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--navy); color: var(--cream); font-size: 19px; }
+.sf-turn svg { width: 84px; height: 84px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#slapfall .sf-out { margin-top: 10px; padding: 12px 28px; border: 0; border-radius: 8px; background: #B23A26; color: var(--cream); font: inherit; font-weight: 800; touch-action: manipulation; }
+#slapfall .sf-out:active { background: #8F2D1D; }
+
+/* ---------- chat ---------- */
+#slapfall .oc-chat { position: absolute; z-index: 11; top: 12px; left: 142px; width: min(330px, calc(var(--w) * .25)); display: flex; flex-direction: column; gap: 5px; transition: opacity .4s; }
+#slapfall .oc-chat-tabs, #slapfall .oc-chat-log[data-ch="server"] { display: none; }
+#slapfall .oc-chat-log { max-height: 122px; overflow-y: auto; scrollbar-width: none; padding: 5px 9px; border-radius: 6px; background: rgba(29, 39, 64, .42); font-size: 14px; font-weight: 700; line-height: 1.36; text-shadow: 0 1px 2px rgba(15, 20, 36, .85); }
+#slapfall .oc-chat-log:empty { visibility: hidden; }
+#slapfall .oc-chat-line { overflow-wrap: anywhere; }
+#slapfall .oc-chat-bar { margin: 0; }
+#slapfall .oc-chat-bar input { box-sizing: border-box; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; outline: none; background: rgba(29, 39, 64, .5); color: var(--cream); font: 700 13.5px/1 inherit; font-family: inherit; user-select: text; }
+#slapfall .oc-chat-bar input::placeholder { color: rgba(243, 234, 215, .72); }
+#slapfall .oc-chat.typing .oc-chat-bar input { background: rgba(29, 39, 64, .92); box-shadow: inset 0 0 0 1.5px var(--cream); }
+#slapfall .oc-chat.idle .oc-chat-log { opacity: 0; pointer-events: none; } #slapfall .oc-chat.idle { opacity: .72; }
+.sf-bubbles { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+.sf-bubble { position: absolute; left: 0; top: 0; max-width: 230px; padding: 7px 12px; border-radius: 11px 13px 12px 10px; background: var(--cream); color: var(--navy); font-size: 14px; font-weight: 700; line-height: 1.3; text-align: center; overflow-wrap: anywhere; box-shadow: 0 2px 6px rgba(15, 20, 36, .32), inset 0 0 0 1px rgba(29, 39, 64, .16); }
+.sf-bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-top-color: var(--cream); border-bottom: 0; }
+#slapfall.sf-touch .oc-chat { top: 6px; left: 124px; width: min(250px, calc(var(--w) * .28)); } #slapfall.sf-touch .oc-chat-log { max-height: 58px; padding: 3px 7px; font-size: 12px; } #slapfall.sf-touch .oc-chat-bar input { height: 27px; font-size: 12px; }
+html[data-epilepsy] #slapfall .sf-hang { animation: none; } html[data-epilepsy] .sf-dark { transition: none; }
+@media (prefers-reduced-motion: reduce) { #slapfall .sf-hang { animation: none; } .sf-dark { transition: none; } }
