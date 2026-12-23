@@ -3,6 +3,8 @@
 #slapfall { --cream: #F3EAD7; --brick: #C8452F; --navy: #1D2740; --mustard: #E0A526; --teal: #2F8F86; --w: calc(100vw / var(--ui-zoom, 1)); --h: calc(100vh / var(--ui-zoom, 1));
   position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: #bfdcea; color: var(--cream); font-family: "Nunito", "Inter", "Trebuchet MS", system-ui, sans-serif; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
   --er-fill: rgba(29, 39, 64, .92); --er-line: #0f1628; --er-seam: rgba(243, 234, 215, .5); --er-hot: #C8452F; --er-hot-line: #7F2618; --er-text: #F3EAD7; --er-dim: rgba(243, 234, 215, .66); --er-z: 24; }
+/* the picture reaches the edge of a phone's screen, beside the camera too (phone.js); what you read and tap keeps clear of it */
+#slapfall { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); touch-action: manipulation; -webkit-touch-callout: none; }
 body.slapfall-open { overflow: hidden; }
 #slapfall .hidden { display: none; }
 #slapfall .sf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
@@ -37,15 +39,15 @@ body.slapfall-open { overflow: hidden; }
 
 /* ---------- touch: a stick and three leather buttons ---------- */
 .sf-pad { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
-.sf-stick { position: absolute; left: max(22px, env(safe-area-inset-left)); bottom: 22px; width: 118px; height: 118px; border-radius: 50%; pointer-events: auto; touch-action: none; background: rgba(29, 39, 64, .3); box-shadow: inset 0 0 0 2px rgba(243, 234, 215, .34); }
+.sf-stick { position: absolute; left: calc(22px + var(--sl)); bottom: 22px; width: 118px; height: 118px; border-radius: 50%; pointer-events: auto; touch-action: none; background: rgba(29, 39, 64, .3); box-shadow: inset 0 0 0 2px rgba(243, 234, 215, .34); }
 .sf-stick::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; border: 1.5px dashed rgba(243, 234, 215, .4); }
 .sf-stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: radial-gradient(circle at 40% 32%, #c08e5c, #946036); box-shadow: 0 3px 6px rgba(15, 20, 36, .45), inset 0 0 0 4px #946036, inset 0 0 0 5.5px rgba(243, 234, 215, .55); }
 #slapfall .sf-b { position: absolute; pointer-events: auto; touch-action: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--cream); background: radial-gradient(circle at 42% 30%, #3b4968, var(--navy)); box-shadow: 0 4px 8px rgba(15, 20, 36, .45); opacity: .92; }
 .sf-b::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; border: 1.6px dashed rgba(243, 234, 215, .55); }
 .sf-b svg { width: 56%; height: 56%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-#slapfall .sf-b-slap { right: max(24px, env(safe-area-inset-right)); bottom: 74px; width: 92px; height: 92px; background: radial-gradient(circle at 42% 30%, #dc6850, #a93522); }
-#slapfall .sf-b-jump { right: calc(max(24px, env(safe-area-inset-right)) + 104px); bottom: 66px; width: 66px; height: 66px; }
-#slapfall .sf-b-act { right: calc(max(24px, env(safe-area-inset-right)) + 82px); bottom: 142px; width: 60px; height: 60px; background: radial-gradient(circle at 42% 30%, #46a79c, #1f665f); }
+#slapfall .sf-b-slap { right: calc(24px + var(--sr)); bottom: 74px; width: 92px; height: 92px; background: radial-gradient(circle at 42% 30%, #dc6850, #a93522); }
+#slapfall .sf-b-jump { right: calc(128px + var(--sr)); bottom: 66px; width: 66px; height: 66px; }
+#slapfall .sf-b-act { right: calc(106px + var(--sr)); bottom: 142px; width: 60px; height: 60px; background: radial-gradient(circle at 42% 30%, #46a79c, #1f665f); }
 #slapfall .sf-b-act.on { background: radial-gradient(circle at 42% 30%, #f0bd4c, #b07b0e); color: var(--navy); }
 #slapfall .sf-b.down { transform: scale(.93); opacity: 1; }
 .sf-lock { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; pointer-events: none; opacity: .85; }
@@ -55,20 +57,11 @@ body.slapfall-open { overflow: hidden; }
 #slapfall .sf-out { margin-top: 10px; padding: 12px 28px; border: 0; border-radius: 8px; background: #B23A26; color: var(--cream); font: inherit; font-weight: 800; touch-action: manipulation; }
 #slapfall .sf-out:active { background: #8F2D1D; }
 
-/* ---------- chat ---------- */
-#slapfall .oc-chat { position: absolute; z-index: 11; top: 12px; left: 142px; width: min(330px, calc(var(--w) * .25)); display: flex; flex-direction: column; gap: 5px; transition: opacity .4s; }
-#slapfall .oc-chat-tabs, #slapfall .oc-chat-log[data-ch="server"] { display: none; }
-#slapfall .oc-chat-log { max-height: 122px; overflow-y: auto; scrollbar-width: none; padding: 5px 9px; border-radius: 6px; background: rgba(29, 39, 64, .42); font-size: 14px; font-weight: 700; line-height: 1.36; text-shadow: 0 1px 2px rgba(15, 20, 36, .85); }
-#slapfall .oc-chat-log:empty { visibility: hidden; }
-#slapfall .oc-chat-line { overflow-wrap: anywhere; }
-#slapfall .oc-chat-bar { margin: 0; }
-#slapfall .oc-chat-bar input { box-sizing: border-box; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; outline: none; background: rgba(29, 39, 64, .5); color: var(--cream); font: 700 13.5px/1 inherit; font-family: inherit; user-select: text; }
-#slapfall .oc-chat-bar input::placeholder { color: rgba(243, 234, 215, .72); }
-#slapfall .oc-chat.typing .oc-chat-bar input { background: rgba(29, 39, 64, .92); box-shadow: inset 0 0 0 1.5px var(--cream); }
-#slapfall .oc-chat.idle .oc-chat-log { opacity: 0; pointer-events: none; } #slapfall .oc-chat.idle { opacity: .72; }
+/* ---------- chat: Overcontrol RNG's (../ocrng/chat.js, chat.css), beside the Menu and chat buttons ---------- */
+#slapfall .oc-chat { top: 10px; left: calc(168px + var(--sl)); width: max(250px, min(330px, calc(var(--w) * .25))); }
+@media (max-width: 1180px) { #slapfall .oc-chat { font-size: 13px; } }
+#slapfall.sf-touch .oc-chat { top: 5px; left: calc(102px + var(--sl)); width: min(250px, calc(var(--w) * .28)); }
+#slapfall.sf-touch:has(.sfu:not(.is-folded)) .oc-chat { left: calc(172px + var(--sl)); width: calc(min(250px, calc(var(--w) * .28)) - 70px); }   /* (the menus are out: beside them) */
 .sf-bubbles { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
-.sf-bubble { position: absolute; left: 0; top: 0; max-width: 230px; padding: 7px 12px; border-radius: 11px 13px 12px 10px; background: var(--cream); color: var(--navy); font-size: 14px; font-weight: 700; line-height: 1.3; text-align: center; overflow-wrap: anywhere; box-shadow: 0 2px 6px rgba(15, 20, 36, .32), inset 0 0 0 1px rgba(29, 39, 64, .16); }
-.sf-bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-top-color: var(--cream); border-bottom: 0; }
-#slapfall.sf-touch .oc-chat { top: 6px; left: 124px; width: min(250px, calc(var(--w) * .28)); } #slapfall.sf-touch .oc-chat-log { max-height: 58px; padding: 3px 7px; font-size: 12px; } #slapfall.sf-touch .oc-chat-bar input { height: 27px; font-size: 12px; }
 html[data-epilepsy] #slapfall .sf-hang { animation: none; } html[data-epilepsy] .sf-dark { transition: none; }
 @media (prefers-reduced-motion: reduce) { #slapfall .sf-hang { animation: none; } .sf-dark { transition: none; } }

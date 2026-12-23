@@ -197,7 +197,7 @@ export function advance(raw, ctx) {
   const { now, u, day, plan } = ctx, doc = normDoc(raw), cur = countersOf(ctx), news = [], season = seasonAt(now), out = { doc, news, orbs: 0, items: [] };
   const today = dayKey(now), got = day && day.day === today ? num(day.got) : 0;
   const mult = (season ? season.boost : 1) * planMult(plan);
-  const addXp = base => { if (!season) return 0; const x = base * mult; seasonState(doc, season.id).xp += x; return x; };
+  const addXp = base => { if (!season) return 0; const x = base * mult, st = seasonState(doc, season.id); st.xp = Math.min(XP_MOST, st.xp + x); return x; };
   out.addXp = addXp;
   // (what you did since the last call still counts for the new day, unless that was long ago)
   const from = doc.c && now - num(doc.ca) < 36 * HOUR ? doc.c : cur;
@@ -312,7 +312,10 @@ function rollBox(box, opened, left) {
   return box.table[0][1];
 }
 
-const GIVE_XP_MAX = 100000;      // the most XP the Owner can give in one go
+// The Owner gives as much XP as they want (the user, 2026-12-23: "any number from 0 - infinite"). A pass holds up to the
+// biggest number that is still counted exactly, and Inf fills it up.
+export const XP_MOST = Number.MAX_SAFE_INTEGER;
+const givenXp = v => { const t = String(v ?? '').replace(/[,\s]/g, ''); return /^(?:inf|infinite|infinity|\u221e)$/i.test(t) ? XP_MOST : /^\d+$/.test(t) ? Math.min(XP_MOST, Number(t)) : NaN; };
 
 export async function seasonRoute(env, body, deps) {
   const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, activeSubPlanOf, resolveEffectiveUser,
@@ -393,20 +396,20 @@ export async function seasonRoute(env, body, deps) {
   // System Hub (the user, 2026-12-21: "Make it so OWNER ONLY can give XP"). Exactly that much: never doubled, and it
   // counts for nothing else (no quest, no gifts). Co-Owners and Admins are refused here too.
   if (action === 'owner_look' || action === 'owner_give') {
-    const to = String(b.to || '').trim(), xp = Number(b.xp), giving = action === 'owner_give';
+    const to = String(b.to || '').trim(), xp = givenXp(b.xp), giving = action === 'owner_give';
     if (!deps.USERNAME.test(to)) fail(400, 'Enter a username.');
     for (let t = 0; t < 6; t++) {
       const [prof, them, sDoc, dayDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, seasonPath(to), `orbDays/${to}`]);
       const u = await resolveEffectiveUser(env, me.name, mine(prof, me)), season = seasonAt(now);
       if (!deps.isOwner(u)) fail(403, 'Owner only.');
       if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
-      if (giving && (!Number.isInteger(xp) || xp < 1 || xp > GIVE_XP_MAX)) fail(400, `Enter a whole number from 1 to ${GIVE_XP_MAX.toLocaleString('en-US')}.`);
+      if (giving && !(xp >= 0)) fail(400, 'Enter a whole number, or Inf.');
       if (!season && giving) fail(409, 'There\'s no Seasonal Pass right now.');
       if (!season) return { ok: true, to, season: null };
       const doc = normDoc(sDoc && sDoc.data);
-      if (giving) seasonState(doc, season.id).xp += xp;
-      const total = totalXp(doc, season.id, dayDoc && dayDoc.data), answer = { ok: true, to, season: { id: season.id, name: season.name, levels: season.levels }, xp: { total: Math.floor(total), ...levelOf(total, season) } };
-      if (!giving || await fsCommit(env, [setDocWrite(env, seasonPath(to), doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })])) return answer;
+      if (giving) { const st = seasonState(doc, season.id); st.xp = Math.min(XP_MOST, st.xp + xp); }
+      const total = totalXp(doc, season.id, dayDoc && dayDoc.data), answer = { ok: true, to, season: { id: season.id, name: season.name, levels: season.levels }, xp: { total: Math.floor(total), ...levelOf(total, season) }, full: num(doc.s[season.id] && doc.s[season.id].xp) >= XP_MOST };
+      if (!giving || !xp || await fsCommit(env, [setDocWrite(env, seasonPath(to), doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })])) return answer;
     }
     fail(409, 'Frixion is busy. Try again.');
   }

@@ -30,24 +30,27 @@ export function felt(g, text, x, y, size, color, o = {}) {
 // picture [left, bottom, right, top], sway: how far its lower edge moves (studs), pin: held at the bottom too, lean: hangs forward,
 // at(u, v): puts a point somewhere else (u, v 0 to 1) -> [x, y, z, nx, ny, nz]
 export class Cloths {
-  constructor() { this.P = []; this.N = []; this.UV = []; this.W = []; this.Q = []; this.C = []; this.I = []; }
+  constructor() { this.P = []; this.N = []; this.UV = []; this.M = []; this.W = []; this.Q = []; this.C = []; this.I = []; }
   add({ p = [0, 0, 0], ry = 0, w = 1, h = 1, uv = [0, 0, 1, 1], sway = 0.3, pin = 0, lean = 0, nx = 8, ny = 10, ph = 0, color = '#ffffff', at = null }) {
     const c = Math.cos(ry), s = Math.sin(ry), base = this.P.length / 3, col = new THREE.Color(color);
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
       const u = i / nx, v = j / ny; let X, Y, Z, n = [s, 0, c]; if (at) { const q = at(u, v); X = q[0]; Y = q[1]; Z = q[2]; n = q.slice(3); } else { const a = (u - 0.5) * w; X = p[0] + c * a + s * lean * v; Y = p[1] - v * h; Z = p[2] - s * a + c * lean * v; }
-      this.P.push(X, Y, Z); this.N.push(...n); this.UV.push(uv[0] + (uv[2] - uv[0]) * u, uv[3] - (uv[3] - uv[1]) * v); this.C.push(col.r, col.g, col.b);
+      this.P.push(X, Y, Z); this.N.push(...n); this.UV.push(uv[0] + (uv[2] - uv[0]) * u, uv[3] - (uv[3] - uv[1]) * v); this.M.push(uv[0] + uv[2]); this.C.push(col.r, col.g, col.b);
       this.W.push(sway * (pin ? Math.sin(v * Math.PI) * (1 - pin) + v * pin : v * (0.35 + 0.65 * v)), ph); this.Q.push(u * w, v * h);
     }
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = base + j * (nx + 1) + i, b = a + nx + 1; this.I.push(a, b, b + 1, a, b + 1, a + 1); }
     return this;
   }
   mesh(map, { glow = 0.12, shadow = true } = {}) {
-    const g = new THREE.BufferGeometry(); for (const [n, a, k] of [['position', this.P, 3], ['normal', this.N, 3], ['uv', this.UV, 2], ['color', this.C, 3], ['wv', this.W, 2], ['wq', this.Q, 2]]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); g.setIndex(this.I); g.computeBoundingSphere();
+    const g = new THREE.BufferGeometry(); for (const [n, a, k] of [['position', this.P, 3], ['normal', this.N, 3], ['uv', this.UV, 2], ['color', this.C, 3], ['wv', this.W, 2], ['wq', this.Q, 2], ['wm', this.M, 1]]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); g.setIndex(this.I); g.computeBoundingSphere();
     const HEAD = '#include <common>\nattribute vec2 wv; attribute vec2 wq; uniform float uTime;', MOVE = (n) => `float wa = uTime * 1.05 + wv.y + wq.y * 0.42, wb = uTime * 1.7 + wq.x * 1.15 + wv.y * 2.0 + wq.y * 0.7; vec3 transformed = position + ${n} * wv.x * (0.62 * sin(wa) + 0.38 * sin(wb));`;
     const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 }); m.onBeforeCompile = s => {
-      s.uniforms.uTime = U.uTime; fastShadow(s); s.vertexShader = s.vertexShader.replace('#include <common>', HEAD).replace('#include <beginnormal_vertex>', `float w0 = uTime * 1.7 + wq.x * 1.15 + wv.y * 2.0 + wq.y * 0.7; vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), normal)); float dv = wv.x * (0.26 * cos(uTime * 1.05 + wv.y + wq.y * 0.42) + 0.27 * cos(w0)); vec3 objectNormal = normalize(normal - side * wv.x * 0.44 * cos(w0) + vec3(0.0, dv, 0.0));`).replace('#include <begin_vertex>', MOVE('normal'));
-      s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * ${glow.toFixed(3)};`);
-    }; m.customProgramCacheKey = () => 'cloth' + glow;
+      s.uniforms.uTime = U.uTime; fastShadow(s); s.vertexShader = s.vertexShader.replace('#include <common>', HEAD + '\nattribute float wm; varying float vMid;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMid = wm;').replace('#include <beginnormal_vertex>', `float w0 = uTime * 1.7 + wq.x * 1.15 + wv.y * 2.0 + wq.y * 0.7; vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), normal)); float dv = wv.x * (0.26 * cos(uTime * 1.05 + wv.y + wq.y * 0.42) + 0.27 * cos(w0)); vec3 objectNormal = normalize(normal - side * wv.x * 0.44 * cos(w0) + vec3(0.0, dv, 0.0));`).replace('#include <begin_vertex>', MOVE('normal'));
+      // (from behind the picture is turned round, so a sign reads right from both sides; right in front of the camera it thins out, so none fills the screen)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMid;').replace('#include <map_fragment>', `float near = smoothstep( 5.0, 8.5, vViewPosition.z );
+if ( near < 1.0 && fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) > near ) discard;
+vec2 at = vMapUv; if ( ! gl_FrontFacing ) at.x = vMid - at.x; diffuseColor *= texture2D( map, at );`).replace('#include <aomap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * ${glow.toFixed(3)};`);
+    }; m.customProgramCacheKey = () => 'cloth2' + glow;
     const o = new THREE.Mesh(g, m); o.receiveShadow = true; o.castShadow = shadow;
     if (shadow) { const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5, side: THREE.DoubleSide }); d.onBeforeCompile = s => { s.uniforms.uTime = U.uTime; s.vertexShader = s.vertexShader.replace('#include <common>', HEAD + ' ').replace('#include <begin_vertex>', MOVE('normal')); }; o.customDepthMaterial = d; }
     return o;

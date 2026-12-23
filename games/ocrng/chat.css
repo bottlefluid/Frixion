@@ -1,0 +1,34 @@
+/* The chat of Frixion's 3D games, the same one in Overcontrol RNG and in Slapfall (chat.js, which loads this file): the
+   two tabs, the messages, the line to type in and the bubbles over heads. Where it sits on the screen is each game's own:
+   #ocrng .oc-chat in ocrng.css, #slapfall .oc-chat in slapfall/play.css. (!important: #ocrng and .sfu set up their buttons) */
+.oc-chat { position: absolute; z-index: 11; display: flex; flex-direction: column; gap: 4px; color: #fff; font-family: "Montserrat", "Gotham", "Segoe UI", system-ui, sans-serif; font-size: 16px; font-weight: 600; letter-spacing: .01em; text-shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 3px rgba(0, 0, 0, .6); transition: opacity .4s; }
+.oc-chat .hidden { display: none; }
+.oc-chat-tabs { display: flex; gap: 2px; }
+.oc-chat-tabs button { position: relative; padding: 3px 10px !important; border: 0; border-radius: 4px 4px 0 0; background: rgba(0, 0, 0, .3) !important; color: #cfcfcf !important; font: inherit; letter-spacing: inherit; text-shadow: inherit; cursor: pointer; touch-action: manipulation; }
+.oc-chat-tabs button.on { background: rgba(0, 0, 0, .55) !important; color: #fff !important; }
+.oc-chat-new { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: #ff5252; }
+.oc-chat-log { max-height: 150px; overflow-y: auto; padding: 6px 8px; border-radius: 4px; background: rgba(0, 0, 0, .3); font-size: 14px; line-height: 1.35; scrollbar-width: thin; }
+.oc-chat-line { padding: 1px 0; overflow-wrap: anywhere; }
+.oc-chat-line b, .oc-chat-line.sys { font-weight: 700; }
+.oc-chat-bar { margin: 0; }
+.oc-chat-bar input { box-sizing: border-box; width: 100%; height: 32px; margin: 0; padding: 0 10px; border: 0; border-radius: 4px; outline: none; background: rgba(0, 0, 0, .45); color: #fff; font: inherit; letter-spacing: inherit; text-shadow: none; user-select: text; -webkit-user-select: text; }
+.oc-chat-bar input::placeholder { color: rgba(255, 255, 255, .6); }
+/* nobody has said anything for a while: only the last lines, faint */
+.oc-chat.idle { opacity: .55; }
+.oc-chat.idle .oc-chat-log { background: transparent; }
+.oc-chat.idle :is(.oc-chat-tabs, .oc-chat-bar) { opacity: 0; }
+.oc-chat.typing { opacity: 1; }
+.oc-chat.typing .oc-chat-bar input { background: rgba(0, 0, 0, .65); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .7); }
+/* what someone just said, over their head */
+.oc-bubble { position: absolute; left: 0; top: 0; max-width: 220px; padding: 6px 10px; border-radius: 10px; background: #fff; color: #222; font-family: "Montserrat", "Gotham", "Segoe UI", system-ui, sans-serif; font-size: 13.5px; font-weight: 600; line-height: 1.3; text-align: center; text-shadow: none; overflow-wrap: anywhere; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+.oc-bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-top-color: #fff; border-bottom: 0; }
+/* phones: smaller, and a finger that turns the camera goes through a chat nobody is using */
+@media (max-height: 520px) {
+  .oc-chat, .oc-chat-tabs button, .oc-chat-bar input { font-size: 13px !important; }
+  .oc-chat-tabs button { padding: 2px 9px !important; }
+  .oc-chat-log { max-height: 66px; padding: 3px 7px; font-size: 11.5px; }
+  .oc-chat-bar input { height: 26px; }
+  .oc-chat.idle .oc-chat-bar { display: none; }
+  .oc-bubble { max-width: 180px; padding: 5px 9px; font-size: 12px; }
+}
+:is(.oc-touch, .sf-touch) .oc-chat.idle { opacity: .5; pointer-events: none !important; }

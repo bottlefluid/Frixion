@@ -9,7 +9,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import {
   AURAS, AURA, auraKey, rollAura, POTIONS, POTION, ITEMS, ITEM, WEATHERS, tierOf, tierIndex, STRANGE, POTION_RENAMES,
-  timeOfDay, dayProgress, weatherAt, TIERS, weatherEndsAt, jesterHere, fmt, fmtTime, zalgo, movesFor, elementOf,
+  timeOfDay, dayProgress, weatherAt, TIERS, weatherEndsAt, jesterHere, fmt, short, fmtTime, zalgo, movesFor, elementOf,
   FISH, FISHES, FISHING_SPOTS, catchFish, dailyStock, dayIndex, PICKUPS, DAILY_QUESTS, dailyQuests, SIDE_QUEST, BUILTIN_CODES,
   GEARS, GEAR, HEX_SHOP, isSpecial, MUTATIONS, ACHIEVEMENTS, CHEST_POOLS, SEASON, PASS_REWARDS, JACK_SHOP, mariDeals, MARI_SLOT_MS, RAID, loreOf, isHalloween, HALLOWEEN_BIOMES, WEATHER_SLOT_MS,
 } from './data.js';
@@ -24,6 +24,7 @@ import { createEmoteRing } from '../avatar/ring.js';
 import { createWorld, potionModel, EDGE } from './world.js';
 import { createNet } from './net.js';
 import { createChat } from './chat.js';
+import { wholeScreen } from './phone.js';
 import { createMusic } from './music.js';
 import { castFx, hitTest } from './moves.js';
 import { createEquinoxCinematic, EQUINOX_MERGE, EQUINOX_LENGTH } from './cinematics.js';
@@ -42,7 +43,9 @@ const $q = (sel, el) => (el || G.root).querySelector(sel);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const now = () => Date.now();
-const x2 = v => (Math.round(v * 100) / 100).toString();
+const x2 = v => (v >= 1000 ? short(v) : (Math.round(v * 100) / 100).toString());
+// a number in a panel: short when it's big, and the mouse shows the whole one
+const num = n => (n >= 10000 ? `<span title="${fmt(n)}">${short(n)}</span>` : fmt(n));
 
 // ---------------- opening and closing ----------------
 export async function open() {
@@ -62,6 +65,7 @@ export async function open() {
   document.body.appendChild(g.root);
   if (api.playing) api.playing('Overcontrol RNG');   // (what your friends see you doing)
   document.body.classList.add('ocrng-open');
+  if (isTouch()) g.unwhole = wholeScreen('#000');
   // Testing on your own computer only: lets a test script look inside the running game. Never on the live site.
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__ocrngDebug = { state: () => G, interact: () => interact(), admin: a => adminAction(a), panel: id => openPanel(id), cut: key => cutscene(auraKey(key)), move: k => useMove(k), chat: t => G.chat && G.chat.system(t), spawn: id => spawnPickup(id, true), equip: k => equip(k), hurt: (d, o) => hurtMe(d, o), potion: id => usePotion(id, true), tp: (x, y, z) => teleportTo(new THREE.Vector3(x, y, z), 'Test teleport.'), zoom: s => zoomBy(s) };
   try {
@@ -115,7 +119,7 @@ export function close() {
   if (document.fullscreenElement && g.wentFullscreen) document.exitFullscreen().catch(() => {});
   if (g.renderer) { g.renderer.dispose(); g.renderer.forceContextLoss && g.renderer.forceContextLoss(); }
   if (g.audio) g.audio.close().catch(() => {});
-  g.root.remove();
+  g.root.remove(); if (g.unwhole) g.unwhole();
   document.body.classList.remove('ocrng-open');
   G = null;
 }
@@ -127,7 +131,7 @@ function ensureCss() {
     f.id = 'ocrng-font'; f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap';
     document.head.appendChild(f);
   }
-  const href = new URL('./ocrng.css?v=' + VERSION + '.3', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu)
+  const href = new URL('./ocrng.css?v=' + VERSION + '.5', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
   const old = document.getElementById('ocrng-css');
   if (old && old.href === href) return;
   if (old) old.remove();
@@ -207,6 +211,7 @@ function buildShell() {
     <div class="oc-lockmark hidden">${IC.lock}</div>
     <div class="oc-joy hidden"><span class="knob"></span></div>
     <button type="button" class="oc-jump hidden">Jump</button>
+    <button type="button" class="oc-down hidden">Down</button>
     <button type="button" class="oc-act hidden">E</button>
     <div class="oc-bubbles"></div>
     <div class="oc-batch hidden"></div>
@@ -221,7 +226,7 @@ function buildShell() {
   <div class="oc-rotate hidden"><div class="oc-rotate-phone">${IC.phone}</div><b>Turn your phone sideways</b><span>Overcontrol RNG plays in landscape.</span></div>`;
   const tips = ['Every 10th roll is twice as lucky. Watch the counter on the Roll button.', 'Day and night swap every 10 minutes. Solar only appears by day, Lunar only at night.', 'The Jester visits every 4 hours. Bring 5 Void Coins.',
     'Stella brews potions in a cave inside the mountain.', 'Nova\'s daily shop changes every day at midnight.', 'Biomes make some auras easier. Glitched lets you roll them all.',
-    'There are secrets all over the island.', 'Press / to chat.', 'Press Period (.) for your emotes.', 'Rare auras have moves. Z, X, C and V attack, F moves you.', 'Climb the mountain and ring the bell.'];
+    'There are secrets all over the island.', 'Climb the mountain and ring the bell.', ...(isTouch() ? ['Two fingers zoom the camera.', 'Rare auras have moves. Their buttons are around Jump.'] : ['Press / to chat.', 'Press Period (.) for your emotes.', 'Rare auras have moves. Z, X, C and V attack, F moves you.'])];
   root.querySelector('.oc-load-tip').textContent = tips[Math.floor(Math.random() * tips.length)];
   return root;
 }
@@ -450,7 +455,7 @@ function setupInput() {
   if (document.activeElement && document.activeElement.blur && !G.root.contains(document.activeElement)) document.activeElement.blur();
   const typing = e => e.target instanceof Node && G.root.contains(e.target) && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || (e.target.tagName === 'INPUT' && /^(text|search|number)$/.test(e.target.type)));
   on(window, 'keydown', e => {
-    if (!G || !G.playing || typing(e)) return;
+    if (!G || !G.playing || typing(e) || over()) return;
     const key = e.key.toLowerCase();
     if (G.lockOn) { if (key === 'escape') pickLock(''); else if (/^[1-9]$/.test(key)) pickLock(key === '1' ? 'nearest' : ((G.lockOn.list[+key - 2] || {}).id || '')); e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (e.key === 'Escape') { if (G.panel) closePanel(); else if (ringOpen()) closeEmotes(); else if (G.fishing) stopFishing(); e.stopImmediatePropagation(); return; }
@@ -485,7 +490,7 @@ function setupInput() {
   });
   on(window, 'mouseup', e => { dragging = false; G.turning = false; if (e.button === 2 && G.shieldPtr == null && G.player && G.player.blocking) setBlock(false); if (!wantsMouse()) dropMouse(); });
   on(window, 'mousemove', e => {
-    if (!G.playing || G.panel || ringOpen()) return;
+    if (!G.playing || G.panel || ringOpen() || over()) return;
     const held = document.pointerLockElement === cvs;
     if (!(dragging || G.shiftLock || firstPerson() || held)) return;
     if (firstPerson() && !dragging && !held && !G.shiftLock) return;
@@ -497,7 +502,7 @@ function setupInput() {
   on(document, 'pointerlockchange', () => {
     if (!G) return;
     if (document.pointerLockElement === cvs) { if (!wantsMouse()) dropMouse(); return; }   // (it came after the button was let go)
-    if (now() - (G.lockDrop || 0) < 600 || !document.hasFocus()) return;
+    if (now() - (G.lockDrop || 0) < 600 || !document.hasFocus() || over()) return;
     if (G.shiftLock) setShiftLock(false); else G.lockFree = true;
   });
   on(cvs, 'contextmenu', e => e.preventDefault());
@@ -510,38 +515,34 @@ function setupInput() {
     $q('.oc-players').classList.add('closed');
     const joy = $q('.oc-joy'), knob = joy.querySelector('.knob');
     let joyId = null, turnId = null, last = null, pinch = null;
-    on(joy, 'touchstart', e => { const t = e.changedTouches[0]; joyId = t.identifier; e.preventDefault(); }, { passive: false });
+    // (the fingers on the picture itself: the one on the joystick or a button is not part of a pinch)
+    const free = e => [...e.touches].filter(t => t.target === cvs), apart = l => Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY), turns = t => { turnId = t.identifier; last = { x: t.clientX, y: t.clientY }; };
+    const push = t => { const r = joy.getBoundingClientRect(); let dx = (t.clientX - r.left - r.width / 2) / (r.width / 2), dy = (t.clientY - r.top - r.height / 2) / (r.height / 2); const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; } G.input.joy = m < 0.12 ? { x: 0, y: 0 } : { x: dx, y: dy }; knob.style.transform = `translate(${dx * 32}px, ${dy * 32}px)`; };
+    on(joy, 'touchstart', e => { const t = e.changedTouches[0]; joyId = t.identifier; push(t); e.preventDefault(); }, { passive: false });
     on(window, 'touchmove', e => {
       for (const t of e.changedTouches) {
-        if (t.identifier === joyId) {
-          const r = joy.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-          let dx = (t.clientX - cx) / (r.width / 2), dy = (t.clientY - cy) / (r.height / 2); const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
-          G.input.joy = { x: dx, y: dy }; knob.style.transform = `translate(${dx * 32}px, ${dy * 32}px)`;
-        } else if (t.identifier === turnId && last) {
-          const s = 0.022 * (G.save.settings.sens || 1);
-          G.turn.add((t.clientX - last.x) * s, (t.clientY - last.y) * s * 0.8); last = { x: t.clientX, y: t.clientY };
-        }
+        if (t.identifier === joyId) push(t);
+        else if (t.identifier === turnId && last) { const s = 0.022 * (G.save.settings.sens || 1); if (!pinch) G.turn.add((t.clientX - last.x) * s, (t.clientY - last.y) * s * 0.8); last = { x: t.clientX, y: t.clientY }; }
       }
-      if (e.touches.length === 2 && pinch) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); const z = Math.max(pinch.zoom, 3) * pinch.d / d; G.cam.zoom = z < 3.5 ? 0 : Math.min(48, z); }
+      const l = pinch && free(e); if (l && l.length > 1) { const z = Math.max(pinch.zoom, 3) * pinch.d / Math.max(20, apart(l)); G.cam.zoom = z < 3.5 ? 0 : Math.min(48, z); }
     }, { passive: true });
-    on(cvs, 'touchstart', e => {
-      if (e.touches.length === 2) { pinch = { d: Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY), zoom: G.cam.zoom }; turnId = null; return; }
-      const t = e.changedTouches[0]; if (turnId === null) { turnId = t.identifier; last = { x: t.clientX, y: t.clientY }; }
-    }, { passive: true });
-    on(window, 'touchend', e => {
-      for (const t of e.changedTouches) {
-        if (t.identifier === joyId) { joyId = null; G.input.joy = { x: 0, y: 0 }; knob.style.transform = ''; }
-        if (t.identifier === turnId) { turnId = null; last = null; }
-      }
-      if (e.touches.length < 2) pinch = null;
-    });
-    on($q('.oc-jump'), 'touchstart', e => { e.preventDefault(); G.input.keys[' '] = true; setTimeout(() => { if (G) G.input.keys[' '] = false; }, 150); }, { passive: false });
+    on(cvs, 'touchstart', e => { const l = free(e); if (l.length > 1) pinch = { d: apart(l), zoom: G.cam.zoom }; else turns(e.changedTouches[0]); }, { passive: true });
+    // (touchcancel: the phone took the fingers away, for a call or a swipe from the edge)
+    const lift = e => {
+      const l = free(e); for (const t of e.changedTouches) { if (t.identifier === joyId) { joyId = null; G.input.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === turnId) { turnId = null; last = null; } }
+      if (l.length < 2) pinch = null; if (l.length === 1 && turnId === null) turns(l[0]);
+    };
+    on(window, 'touchend', lift); on(window, 'touchcancel', lift);
+    for (const [s, key] of [['.oc-jump', ' '], ['.oc-down', 'q']]) {
+      const b = $q(s); let off = 0; const up = () => { clearTimeout(off); off = setTimeout(() => { if (G) G.input.keys[key] = false; }, 90); };   // (a very short tap still counts)
+      on(b, 'touchstart', e => { e.preventDefault(); clearTimeout(off); G.input.keys[key] = true; if (key === ' ' && G.player) G.player.jumpWas = false; }, { passive: false }); on(b, 'touchend', up); on(b, 'touchcancel', up);
+    }
     on($q('.oc-act'), 'click', () => interact());
     on($q('.oc-prompt'), 'click', () => interact());   // on phones the prompt itself is the button
   }
   // AFK: nothing pressed for 5 minutes
-  const awake = () => { G.lastInput = now(); if (G.afk) { G.afk = false; drawMyTag(); if (G.net) G.net.update({ afk: null }); } };
-  ['keydown', 'mousedown', 'touchstart', 'wheel'].forEach(ev => on(window, ev, awake, { passive: true }));
+  const awake = () => { G.lastInput = now(); if (G.audio && G.audio.state !== 'running' && G.audio.state !== 'closed') G.audio.resume().catch(() => {}); if (G.afk) { G.afk = false; drawMyTag(); if (G.net) G.net.update({ afk: null }); } };
+  ['keydown', 'mousedown', 'touchstart', 'touchend', 'wheel'].forEach(ev => on(window, ev, awake, { passive: true }));   // (touchend: only then does a phone let the sound go on after a call)
   G.lastInput = now();
   on($q('.oc-menu-btn'), 'click', () => $q('.oc-more').classList.toggle('hidden'));
   on($q('.oc-exit'), 'click', () => close());
@@ -580,7 +581,8 @@ function setupInput() {
 // The mouse held in the middle of the screen, like Roblox: in Shift Lock, in first person, and while the right button
 // turns the camera. Browsers only allow it soon after a click or a key, and Shift alone doesn't count, so when one says
 // no, the next key or click asks again (and the loop does, now and then).
-const wantsMouse = () => !!(G && G.playing && !G.touch && !G.panel && !ringOpen() && !G.cutting && !G.cine && !G.lockFree && (G.shiftLock || firstPerson() || G.turning));
+const over = () => document.body.classList.contains('ov-open');   // (Frixion's overlay is open: it has the keys and the mouse)
+const wantsMouse = () => !!(G && G.playing && !G.touch && !G.panel && !ringOpen() && !G.cutting && !G.cine && !G.lockFree && (G.shiftLock || firstPerson() || G.turning) && !over());
 function grabMouse() {
   if (!wantsMouse()) return;
   const cvs = $q('.oc-canvas');
@@ -630,8 +632,9 @@ function play() {
   if (G.me.owner) $q('.oc-admin-btn').classList.remove('hidden');   // events and codes are the Frixion Owner's alone, not Co-Owners'
   G.cam.yaw = G.player.yaw + Math.PI;
   const api = API();
-  G.chat = createChat({ host: $q('.oc-hud'), rtdb: api.rtdb, uid: G.me.uid, name: G.me.name, onMessage: (uid, name, text) => showBubble(uid, text), onCommand: chatCommand });
-  G.chat.system('Welcome to Overcontrol RNG. Press / to chat, and type /help for commands.', '#bdbdbd');
+  G.chat = createChat({ host: $q('.oc-hud'), rtdb: api.rtdb, uid: G.me.uid, name: G.me.name, onMessage: (uid, name, text) => showBubble(uid, text), onCommand: chatCommand, touch: G.touch,
+    welcome: `Welcome to Overcontrol RNG. ${G.touch ? 'Type' : 'Press / to chat, and type'} /help for commands.`,
+    help: `/e and a name, like /e dance: emotes.${G.touch ? '' : ' The Period key shows them all.'} /title: your titles. /clear: clear the chat.${G.touch ? '' : ' Press Tab for the player list.'}` });
   G.net = createNet(api.rtdb, api.firebase, G.me.uid, {
     // (people who were already here when you came in aren't announced: net.js says so with `already`)
     joined: (uid, d, already) => { addOther(uid, d); if (!already) G.chat.system(`${d.name || uid} joined the game.`, '#bdbdbd'); },
@@ -831,7 +834,8 @@ function movePlayer(dt) {
   const m = Math.min(1, Math.hypot(fx, fz));
   const yaw = G.cam.yaw;
   const dirX = fx * Math.cos(yaw) + fz * Math.sin(yaw), dirZ = -fx * Math.sin(yaw) + fz * Math.cos(yaw);
-  const flying = p.fly || p.flyUntil > n || p.flyToggle;
+  const flying = !!(p.fly || p.flyUntil > n || p.flyToggle);
+  if (G.touch && flying !== !!G.downShown) { G.downShown = flying; $q('.oc-down').classList.toggle('hidden', !flying); k.q = false; }
   wetTick(p, n, flying);
   const speed = WALK * (flying ? 2.2 : p.swim ? 0.62 : p.wade ? 0.75 : 1) * (p.blocking ? 0.35 : 1) * (p.eating ? 0.45 : 1) * (G.eqBeam ? 0.45 : 1);
   if (m > 0.05) { const len = Math.hypot(dirX, dirZ) || 1; p.vel.x = dirX / len * speed * m; p.vel.z = dirZ / len * speed * m; }
@@ -1079,14 +1083,12 @@ function updateBubbles() {
   }
 }
 function chatCommand(cmd, args) {
-  if (cmd === 'help') { G.chat.system('/e and a name, like /e dance: emotes. The Period key shows them all. /title: your titles. /clear: clear the chat. Press Tab for the player list.', '#bdbdbd'); return true; }
   if (cmd === 'e' || cmd === 'emote') {
     const plain = s => s.toLowerCase().replace(/\s+/g, ''), want = plain(args.join('')), list = myEmotes(), e = want && list.find(x => plain(x.name) === want);
     if (e) startEmote(e.id); else G.chat.system('Emotes: ' + list.map(x => '/e ' + x.name.toLowerCase()).join(', '), '#bdbdbd');
     return true;
   }
   if (cmd === 'dance' || cmd === 'wave') { startEmote(cmd); return true; }
-  if (cmd === 'clear') { G.chat.el.querySelector('.oc-chat-log').innerHTML = ''; return true; }
   if (cmd === 'sol') { G.chat.system('[???]: The sun remembers every roll.', '#ffca28'); findEgg('solchat'); return true; }
   if (cmd === 'title') { G.chat.system(G.save.titles.length ? 'Your titles: ' + G.save.titles.join(', ') + '. Pick one in Settings, Miscellaneous.' : 'No titles yet. Achievements give them.', '#bdbdbd'); return true; }
   return false;
@@ -1223,10 +1225,10 @@ function glitchTo(where, msg) {
 // Rewards: { coins, f, void, potions: { id: n }, items: [id] } -> "+2 Lucky Potion, +500 coins"
 function giveReward(r, label = true) {
   const out = [], b = buffs();
-  if (r.coins) { const c = Math.round(r.coins * b.coin); G.save.coins += c; out.push(`+${fmt(c)} coins`); }
-  if (r.f) { G.save.f += r.f; out.push(`+${fmt(r.f)} F`); }
-  if (r.void) { G.save.void += r.void; out.push(`+${r.void} Void Coin${r.void > 1 ? 's' : ''}`); }
-  for (const [id, n] of Object.entries(r.potions || {})) if (POTION[id]) { G.save.potions[id] = potionCount(id) + n; out.push(`+${n} ${POTION[id].name}`); }
+  if (r.coins) { const c = Math.round(r.coins * b.coin); G.save.coins += c; out.push(`+${short(c)} coins`); }
+  if (r.f) { G.save.f += r.f; out.push(`+${short(r.f)} F`); }
+  if (r.void) { G.save.void += r.void; out.push(`+${short(r.void)} Void Coin${r.void > 1 ? 's' : ''}`); }
+  for (const [id, n] of Object.entries(r.potions || {})) if (POTION[id]) { G.save.potions[id] = potionCount(id) + n; out.push(`+${short(n)} ${POTION[id].name}`); }
   for (const id of r.items || []) if (ITEM[id]) { G.save.items[id] = true; out.push(ITEM[id].name); }
   for (const id of r.gears || []) if (GEAR[id]) { G.save.gears[id] = (G.save.gears[id] || 0) + 1; out.push(GEAR[id].name); }
   let gotAura = false;
@@ -1236,7 +1238,7 @@ function giveReward(r, label = true) {
     G.save.auras[a.key] = auraCount(a.key) + n; G.save.found[a.aura.id] = true; gotAura = true;
     if (a.rarity > auraKey(G.save.best).rarity) G.save.best = a.key;
     G.save.bestTier = Math.max(G.save.bestTier || 0, tierIndex(a.rarity));
-    out.push(`${n > 1 ? fmt(n) + 'x ' : ''}${a.name}`);
+    out.push(`${n > 1 ? short(n) + 'x ' : ''}${a.name}`);
   }
   if (gotAura) checkAchievements();
   if (r.title && !G.save.titles.includes(r.title)) { G.save.titles.push(r.title); out.push(`the title ${r.title}`); }
@@ -1335,7 +1337,7 @@ function updatePickups(dt, t) {
   }
 }
 function collect(def) {
-  if (def.kind === 'coins') { const c = Math.round((def.min + Math.random() * (def.max - def.min)) * buffs().coin); G.save.coins += c; toast(`+${fmt(c)} coins`, 'gold'); sound('coin'); }
+  if (def.kind === 'coins') { const c = Math.round((def.min + Math.random() * (def.max - def.min)) * buffs().coin); G.save.coins += c; toast(`+${short(c)} coins`, 'gold'); sound('coin'); }
   else if (def.kind === 'potion') { G.save.potions[def.id] = potionCount(def.id) + 1; toast(`You picked up a ${POTION[def.id].name}.`, 'gold'); sound('potion'); }
   else if (def.kind === 'star') { const side = G.save.quests.side; if (side.stella === 'active') { side.stella = 'star'; toast('You found a Stella\'s Star. Bring it to Stella in the mountain cave.', 'gold'); sound('secret'); } }
   else if (def.kind === 'token') { const n = 1 + Math.floor(Math.random() * 3); G.save.tokens += n; toast(`+${n} Pumpkin Token${n > 1 ? 's' : ''}. Jack at the graveyard trades them.`, 'gold'); sound('coin'); }
@@ -1502,7 +1504,7 @@ function raidOver(won) {
     G.raidRewarded = G.raidStart;
     G.save.stats.raids = (G.save.stats.raids || 0) + 1;
     const extra = Math.random() < RAID.duneChance ? { dune: 1 } : {};
-    toast(`You helped defeat The Crawler (${fmt(G.raidDmg)} damage). ` + giveReward({ ...RAID.reward, potions: { ...RAID.reward.potions, ...extra } }), 'gold');
+    toast(`You helped defeat The Crawler (${short(G.raidDmg)} damage). ` + giveReward({ ...RAID.reward, potions: { ...RAID.reward.potions, ...extra } }), 'gold');
     addXp(300); sound('secret'); checkAchievements();
   }
   G.raidDmg = 0;
@@ -1576,7 +1578,7 @@ function xReward(r) {
   const tiers = [{ void: 3, potions: { heavenly: 2, transcendent: 1, chest3: 2 } }, { void: 2, potions: { heavenly: 1, chest3: 1 } }, { void: 1, potions: { bound: 1, chest2: 2 } }];
   const top = tiers[r.rank - 1] || { potions: { chest2: 1 } };
   const got = giveReward({ coins: 15000, void: top.void || 0, potions: { lucky: 5, speed: 5, ...top.potions } });
-  toast(`____X____ is defeated! You were #${r.rank} of ${r.players} with ${fmt(r.dmg)} damage. ${got}`, 'gold');
+  toast(`____X____ is defeated! You were #${r.rank} of ${r.players} with ${short(r.dmg)} damage. ${got}`, 'gold');
   if (r.aura) {
     s.auras.xboss = (s.auras.xboss || 0) + 1; s.found.xboss = true;
     const res = auraKey('xboss');
@@ -1602,7 +1604,7 @@ function renderCmdGate(body) {
       <li>Team null comes through two portals in waves: 50 soldiers and 2 generals.</li>
       <li>Beat him for the _________ aura.</li>
     </ul>
-    ${won ? `<p class="oc-cmd-won">You've beaten him ${won === 1 ? 'once' : fmt(won) + ' times'}.</p>` : ''}
+    ${won ? `<p class="oc-cmd-won">You've beaten him ${won === 1 ? 'once' : short(won) + ' times'}.</p>` : ''}
     <div class="oc-cmd-btns"><button type="button" class="oc-btn bad" data-cmdgo>Fight him</button><button type="button" class="oc-btn" data-cmdno>Not yet</button></div>
   </div>`;
   body.querySelector('[data-cmdgo]').onclick = () => startCmd();
@@ -1647,7 +1649,7 @@ function cmdLeaveAsk() {
   const b = $q('.oc-cmd-leave');
   if (!G.cmd || !G.cmdColliders) return;
   if (G.cmd.mode === 'guest' || !G.cmd.live()) { cmdLeave(G.cmd.mode === 'guest' ? 'You left the fight.' : ''); return; }
-  if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Leave? It counts as a loss. Click again.'; setTimeout(() => { if (G && b.classList.contains('armed')) { b.classList.remove('armed'); b.textContent = 'Leave the fight'; } }, 4000); return; }
+  if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = `Leave? It counts as a loss. ${G.touch ? 'Tap' : 'Click'} again.`; setTimeout(() => { if (G && b.classList.contains('armed')) { b.classList.remove('armed'); b.textContent = 'Leave the fight'; } }, 4000); return; }
   cmdLeave('You left the fight with _________.');
 }
 // How it ended (cmdfight.js says): you won, or (watching someone's fight) they did, or it just ended.
@@ -1706,11 +1708,11 @@ function renderBossBar() {
   if (ci) {   // _________: his health, team null's waves and your damage
     bar.classList.remove('p2');
     bar.querySelector('i').style.width = (ci.dead ? 0 : Math.max(0, Math.min(1, ci.hp / ci.max)) * 100).toFixed(1) + '%';
-    bar.querySelector('small').textContent = ci.dead ? 'Defeated' : `${fmt(Math.max(0, Math.ceil(ci.hp)))} / ${fmt(ci.max)}   Team null: wave ${Math.max(1, Math.min(ci.wave, ci.waves))} of ${ci.waves}, ${ci.mobs} here   Your damage: ${fmt(Math.round(ci.myDmg))}`;
+    bar.querySelector('small').textContent = ci.dead ? 'Defeated' : `${short(Math.max(0, Math.ceil(ci.hp)))} / ${short(ci.max)}   Team null: wave ${Math.max(1, Math.min(ci.wave, ci.waves))} of ${ci.waves}, ${ci.mobs} here   Your damage: ${short(Math.round(ci.myDmg))}`;
   } else if (near) {
     bar.classList.toggle('p2', info.phase === 2);
     bar.querySelector('i').style.width = (info.dead ? 0 : Math.max(0, Math.min(1, info.hp / info.max)) * 100).toFixed(1) + '%';
-    bar.querySelector('small').textContent = info.dead ? 'Defeated' : `${Math.max(0, Math.ceil(info.hp))} / ${info.max}${info.phase === 2 ? '   Phase 2' : ''}${info.mobsTotal ? `   Team null: ${info.mobs} left` : ''}   Your damage: ${fmt(info.myDmg)}${info.rank ? ` (#${info.rank})` : ''}   ${fmtTime(Math.max(0, info.left))}`;
+    bar.querySelector('small').textContent = info.dead ? 'Defeated' : `${short(Math.max(0, Math.ceil(info.hp)))} / ${short(info.max)}${info.phase === 2 ? '   Phase 2' : ''}${info.mobsTotal ? `   Team null: ${info.mobs} left` : ''}   Your damage: ${short(info.myDmg)}${info.rank ? ` (#${info.rank})` : ''}   ${fmtTime(Math.max(0, info.left))}`;
   }
   const p = G.player, raid = near || !!ci || (G.crawler && !G.crawler.dying && p.pos.distanceTo(G.world.arena) < 70);
   const show = raid || p.pvp || p.absorb > 0 || (p.regenUntil || 0) > now() || !!p.eating;
@@ -1729,7 +1731,7 @@ function renderRaidBar() {
   bar.classList.toggle('hidden', !live);
   if (!live) return;
   bar.querySelector('i').style.width = Math.max(0, r.hp / r.max * 100) + '%';
-  bar.querySelector('.oc-raid-hp span').textContent = `${fmt(Math.max(0, r.hp))} / ${fmt(r.max)}`;
+  bar.querySelector('.oc-raid-hp span').textContent = `${short(Math.max(0, r.hp))} / ${short(r.max)}`;
   bar.querySelector('small').textContent = `Your HP ${Math.max(0, Math.round(G.player.raidHp ?? 100))}  |  ${fmtTime(r.until - now())} left`;
 }
 
@@ -1829,7 +1831,7 @@ async function runBatch() {
   if (best.rarity > auraKey(s.best).rarity) s.best = best.key;
   s.bestTier = Math.max(s.bestTier || 0, tierIndex(best.rarity));
   if (counts.jackpot) s.coins += 77 * counts.jackpot;
-  if (counts.voids) { s.void += counts.voids; toast(`Your rolls dropped ${counts.voids} Void Coin${counts.voids > 1 ? 's' : ''}.`, 'gold'); }
+  if (counts.voids) { s.void += counts.voids; toast(`Your rolls dropped ${short(counts.voids)} Void Coin${counts.voids > 1 ? 's' : ''}.`, 'gold'); }
   progress('rolls', done);
   if (G.env.weather !== 'clear') progress('biomeRolls', done);
   if (counts.rare) progress('rare', counts.rare);
@@ -1857,9 +1859,9 @@ function showBatch(done, got, finished) {
   const el = $q('.oc-batch'), total = Math.max(done, G.batchTotal || done);
   el.classList.remove('hidden');
   const top = [...got.values()].sort((a, b) => b.res.rarity - a.res.rarity).slice(0, 6);
-  el.innerHTML = `<div class="oc-batch-head"><b>${esc(G.batchLabel || 'Instant Rolls')}</b><span>${finished ? `${fmt(done)} rolls` : `Rolling ${fmt(done)} / ${fmt(total)}`}</span></div>
+  el.innerHTML = `<div class="oc-batch-head"><b>${esc(G.batchLabel || 'Instant Rolls')}</b><span>${finished ? `${short(done)} rolls` : `Rolling ${short(done)} / ${short(total)}`}</span></div>
     <div class="oc-batch-bar"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>
-    ${top.map(x => `<div class="oc-batch-row"><span class="nm"></span><span class="oc-tier t-${tierOf(x.res.rarity).id}">${tierOf(x.res.rarity).label}</span><b>x${fmt(x.n)}</b></div>`).join('')}`;
+    ${top.map(x => `<div class="oc-batch-row"><span class="nm"></span><span class="oc-tier t-${tierOf(x.res.rarity).id}">${tierOf(x.res.rarity).label}</span><b>x${short(x.n)}</b></div>`).join('')}`;
   el.querySelectorAll('.oc-batch-row .nm').forEach((n, i) => paintName(n, top[i].res.name, top[i].res, 'nm'));
   clearTimeout(G.batchHide);
   if (finished) el.onclick = () => el.classList.add('hidden');
@@ -2039,7 +2041,7 @@ function updateHud() {
   $q('.oc-daytime').textContent = env.time === 'day' ? 'DAYTIME' : 'NIGHTTIME';
   const sl = ws.luck && ws.luck.until > n ? ws.luck : null;
   $q('.oc-luckline').innerHTML = `Luck <b>${x2(luck)}x</b><span class="sep"></span>Speed <b>${x2(b.speed)}x</b>${sl ? `<span class="sep"></span><b class="oc-server">SERVER LUCK x${sl.mult} ${fmtTime(sl.until - n)}</b>` : ''}`;
-  $q('.oc-money').innerHTML = `<span class="oc-pill coin">$ ${fmt(s.coins)}</span><span class="oc-pill f">F ${fmt(s.f)}</span>${s.void ? `<span class="oc-pill void">V ${fmt(s.void)}</span>` : ''}`;
+  $q('.oc-money').innerHTML = `<span class="oc-pill coin">$ ${short(s.coins)}</span><span class="oc-pill f">F ${short(s.f)}</span>${s.void ? `<span class="oc-pill void">V ${short(s.void)}</span>` : ''}`;
   // potions at work, bottom right like Sol's: one icon per potion (with a count), hover or tap one to see what it does,
   // and only the first row until you press the expand button
   const chips = [];
@@ -2051,8 +2053,8 @@ function updateHud() {
   const queued = new Map(), perRoll = new Map();
   G.queued.forEach(id => queued.set(id, (queued.get(id) || 0) + 1));
   G.rollBuffs.forEach(r => perRoll.set(r.id, (perRoll.get(r.id) || 0) + r.left));
-  queued.forEach((c, id) => chip('q:' + id, POTION[id], c > 1 ? 'x' + fmt(c) : 'next', { name: POTION[id].name, color: POTION[id].color, text: POTION[id].desc, left: c > 1 ? `${fmt(c)} waiting, one per roll` : 'Works on your next roll' }, true));
-  perRoll.forEach((left, id) => { const p = POTION[id] || { name: 'Gemstone Gauntlet', color: '#ff6ec7', shape: 'gem', desc: 'A gem lit up: extra luck or roll speed.' }; chip('r:' + id, p, fmt(left), { name: p.name, color: p.color, text: p.desc, left: `${fmt(left)} rolls left` }, true); });
+  queued.forEach((c, id) => chip('q:' + id, POTION[id], c > 1 ? 'x' + short(c) : 'next', { name: POTION[id].name, color: POTION[id].color, text: POTION[id].desc, left: c > 1 ? `${short(c)} waiting, one per roll` : 'Works on your next roll' }, true));
+  perRoll.forEach((left, id) => { const p = POTION[id] || { name: 'Gemstone Gauntlet', color: '#ff6ec7', shape: 'gem', desc: 'A gem lit up: extra luck or roll speed.' }; chip('r:' + id, p, short(left), { name: p.name, color: p.color, text: p.desc, left: `${short(left)} rolls left` }, true); });
   G.buffTips = Object.fromEntries(chips.map(c => [c.k, c.tip]));
   const shown = G.buffsOpen ? chips : chips.slice(0, BUFF_ROW);
   let html = shown.map(c => c.html).join('');
@@ -2078,7 +2080,7 @@ function renderPlayers() {
     const a = auraKey(r.aura || 'common');
     // like Sol's, your leaderboard title sits under your name with its little picture
     const ttl = r.title ? `<span class="t">${titleArt(r.title, 'oc-ttl')}<small style="color:${titleInfo(r.title).color}">${esc(r.title)}</small></span>` : '';
-    rows.push(`<div class="oc-pl-row${r.uid === G.me.uid ? ' me' : ''}"><span class="n"><span class="nm">${esc(r.name)}</span>${ttl}</span><span class="r">${fmt(r.rolls)}</span><span class="a" style="color:${a.mut ? a.mut.color : a.aura.c}">${esc(a.name)}</span></div>`);
+    rows.push(`<div class="oc-pl-row${r.uid === G.me.uid ? ' me' : ''}"><span class="n"><span class="nm">${esc(r.name)}</span>${ttl}</span><span class="r">${num(r.rolls)}</span><span class="a" style="color:${a.mut ? a.mut.color : a.aura.c}">${esc(a.name)}</span></div>`);
   }
   const html = `<div class="oc-pl-head"><span class="n">Players (${list.length})</span><span class="r">Rolls</span><span class="a">Aura</span></div>${rows.join('')}`;
   if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
@@ -2099,10 +2101,10 @@ function toast(text, kind) {
 function announce(a) {
   if (G.save.settings.serverRolls === false) return;
   const { aura, mut, name, rarity } = auraKey(a.key);
-  if (G.chat) G.chat.system(`[Server]: ${a.name} HAS FOUND ${name.toUpperCase()}, CHANCE OF 1 IN ${fmt(rarity)}`, mut ? mut.color : aura.c === '#ffffff' ? '#e0e0e0' : aura.c, 'server');
+  if (G.chat) G.chat.system(`[Server]: ${a.name} HAS FOUND ${name.toUpperCase()}, CHANCE OF 1 IN ${short(rarity).toUpperCase()}`, mut ? mut.color : aura.c === '#ffffff' ? '#e0e0e0' : aura.c, 'server');
   if (tierIndex(rarity) < 4) return;
   const el = $q('.oc-announce');
-  el.innerHTML = `<span>${esc(a.name)} HAS FOUND</span><b class="oc-ann-name"></b><span>1 IN ${fmt(rarity)}</span>`;
+  el.innerHTML = `<span>${esc(a.name)} HAS FOUND</span><b class="oc-ann-name"></b><span>1 IN ${short(rarity).toUpperCase()}</span>`;
   paintName(el.querySelector('.oc-ann-name'), name, { aura, mut }, 'oc-rt-name oc-ann-name');
   el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   sound('announce');
@@ -2195,8 +2197,8 @@ function useMove(key) {
   if (m.kind === 'dash') { p.dash = { x: d.x * m.dist * 4, z: d.z * m.dist * 4, t: 0.22 }; Object.assign(f, { x2: p.pos.x + d.x * m.dist, y2: p.pos.y, z2: p.pos.z + d.z * m.dist }); }
   if (m.kind === 'blink') { const to = p.pos.clone().add(new THREE.Vector3(d.x * m.dist, 0.5, d.z * m.dist)); Object.assign(f, { x2: to.x, y2: to.y, z2: to.z }); p.pos.copy(to); p.vel.set(0, 0, 0); p.tpAt = n; sound('teleport'); }
   if (m.kind === 'leap') { p.vel.y = Math.sqrt(2 * GRAVITY * m.h); p.onGround = false; p.dash = { x: d.x * m.dist * 1.6, z: d.z * m.dist * 1.6, t: 0.6 }; Object.assign(f, { x2: p.pos.x + d.x * m.dist, y2: p.pos.y + m.h, z2: p.pos.z + d.z * m.dist }); }
-  if (m.kind === 'flight' && m.toggle) { p.flyToggle = !p.flyToggle; p.flyUntil = 0; f.dur = 0.8; toast(p.flyToggle ? `${m.name}: flight on. ${G.touch ? 'Jump goes up.' : 'Space goes up, Q goes down.'} Press F again to land.` : `${m.name}: flight off.`); }
-  else if (m.kind === 'flight') { p.flyUntil = n + m.dur * 1000; toast(`${m.name}: you can fly for ${m.dur} seconds. Space goes up, Q goes down.`); }
+  if (m.kind === 'flight' && m.toggle) { p.flyToggle = !p.flyToggle; p.flyUntil = 0; f.dur = 0.8; toast(p.flyToggle ? `${m.name}: flight on. ${G.touch ? 'Jump goes up, Down goes down. Tap the move again to land.' : 'Space goes up, Q goes down. Press F again to land.'}` : `${m.name}: flight off.`); }
+  else if (m.kind === 'flight') { p.flyUntil = n + m.dur * 1000; toast(`${m.name}: you can fly for ${m.dur} seconds. ${G.touch ? 'Jump goes up, Down goes down.' : 'Space goes up, Q goes down.'}`); }
   Object.keys(f).forEach(k => { if (f[k] === undefined || Number.isNaN(f[k])) delete f[k]; });   // the database refuses empty values
   const fx = castFx(G.scene, f); if (fx) G.fxObjects.push(fx);
   if (G.net) {
@@ -2216,7 +2218,7 @@ function togglePvp() {
   renderBossBar();
   drawMyTag();
   if (G.net) G.net.update({ pvp: p.pvp });
-  toast(p.pvp ? 'PvP on. Your aura\'s moves (Z, X, C, V) hit other players who have PvP on.' : 'PvP off. Other players can\'t hit you.');
+  toast(p.pvp ? 'PvP on. Your aura\'s moves hit other players who have PvP on.' : 'PvP off. Other players can\'t hit you.');
 }
 function updateHp() { const p = G.player; $q('.oc-hp i').style.width = Math.max(0, p.hp) + '%'; $q('.oc-hp span').textContent = Math.max(0, Math.round(p.hp)); }
 function takeHit(h) {
@@ -2807,7 +2809,7 @@ function emaceHit(E) {
   if (t.kind === 'player') { if (G.net && p.pvp) { G.net.hit(t.uid, { dmg, vy: 20, fx: f.x, fz: f.z, by: G.me.name, aura: '_________', move: 'Elytra Mace', smash: 1 }); twinsNote('p:' + t.uid); } }
   else if (t.kind === 'boss') { bossDamage(t.id, dmg); twinsNote(t.id); }
   else if (t.kind === 'raid') raidHitFrom({ kind: 'punch' }, dmg);
-  if (E.hits >= EMACE.hits) { toast(`Elytra Mace: ${EMACE.hits} hits, ${fmt(E.total)} damage.`, 'gold'); endEmace(); p.vel.set(0, 30, 0); return; }
+  if (E.hits >= EMACE.hits) { toast(`Elytra Mace: ${EMACE.hits} hits, ${short(E.total)} damage.`, 'gold'); endEmace(); p.vel.set(0, 30, 0); return; }
   const g = { kind: 'mcgust', x: f.x, y: f.y, z: f.z }; mcFx(g, true); if (G.net) G.net.fx(g);
   p.vel.set(0, 55, 0); E.phase = 'bounce'; E.pt = 0; E.chest = true;   // Wind Burst: up for the next one
 }
@@ -3361,9 +3363,9 @@ function closePanel() {
   grabMouse();   // Shift Lock was on: it still is
 }
 const rerender = () => { if (G && G.panel) openPanel(G.panel); };
-const priceText = pr => pr.coins ? `$ ${fmt(pr.coins)}` : pr.f ? `F ${fmt(pr.f)}` : `V ${pr.void}`;
+const priceText = pr => pr.coins ? `$ ${short(pr.coins, true)}` : pr.f ? `F ${short(pr.f, true)}` : `V ${short(pr.void, true)}`;
 const priceClass = pr => pr.coins ? 'coin' : pr.f ? 'f' : 'void';
-const moneyRow = () => `<div class="oc-money-row"><span class="oc-pill coin">$ ${fmt(G.save.coins)}</span><span class="oc-pill f">F ${fmt(G.save.f)}</span><span class="oc-pill void">V ${fmt(G.save.void)}</span></div>`;
+const moneyRow = () => `<div class="oc-money-row"><span class="oc-pill coin">$ ${num(G.save.coins)}</span><span class="oc-pill f">F ${num(G.save.f)}</span><span class="oc-pill void">V ${num(G.save.void)}</span></div>`;
 const tabsHtml = (tabs, cur) => `<div class="oc-tabs">${tabs.map(([id, label]) => `<button type="button" data-tab="${id}" class="${cur === id ? 'on' : ''}">${label}</button>`).join('')}</div>`;
 const onlyText = a => { const o = a.only; if (!o) return a.native ? `${WEATHERS[a.native].name}: ${WEATHERS[a.native].bt}x as likely` : ''; if (o.legacy) return 'Only for players who had 『EQUINOX』 before it changed'; if (o.boss && a.id === 'commander') return 'Only from beating _________ (the Commander) alone, with one life'; if (o.boss) return 'Only from beating ____X____: most damage, no deaths, 250 damage or more'; if (o.time) return o.time === 'day' ? 'Only during the day' : 'Only at night'; if (o.weather === 'halloween') return 'Only during the Halloween event (or from Hex)'; const w = WEATHERS[o.weather]; return w ? `Only in ${w.name}` : ''; };
 
@@ -3399,7 +3401,7 @@ function auraInfo(t, el, { owner } = {}) {
   el.innerHTML = `<div class="oc-info-name"></div><div class="oc-info-line">${tierLine(r.rarity, r.mut)}</div>
     ${a.sub && !hidden ? `<div class="oc-info-line dim">${esc(a.sub)}</div>` : ''}
     ${onlyText(a) ? `<div class="oc-info-line dim">${esc(onlyText(a))}</div>` : ''}
-    ${!owner && !hidden ? `<div class="oc-info-line">Owned: <b>${fmt(auraCount(r.key))}</b></div>` : ''}
+    ${!owner && !hidden ? `<div class="oc-info-line">Owned: <b>${num(auraCount(r.key))}</b></div>` : ''}
     ${!hidden ? `<div class="oc-info-line dim lore">${esc(loreOf(a.id))}</div>` : ''}
     ${moves.length && !hidden ? `<div class="oc-moves">${moves.map(m => `<div><kbd>${m.key.toUpperCase()}</kbd>${esc(m.name)}${m.dmg ? `<small>${m.dmg} dmg</small>` : '<small>move</small>'}</div>`).join('')}</div>` : ''}
     <div class="oc-info-actions"></div>`;
@@ -3428,9 +3430,9 @@ function renderStorage(body, tab = G.storeTab || 'storage') {
   const tabs = [['storage', 'Storage'], ['special', 'Special'], ...(isOwner() ? [['owner', 'Owner']] : [])];
   if (tab === 'owner' && !isOwner()) tab = 'storage';
   const keys = tab === 'owner' ? AURAS.map(a => a.id) : tab === 'special' ? AURAS.filter(isSpecial).map(a => a.id) : Object.keys(G.save.auras).filter(k => G.save.auras[k] > 0);
-  const tiles = keys.map(k => auraTile(k, { count: tab === 'owner' ? null : fmt(auraCount(k)), dim: tab === 'special' && !auraCount(k) && !isOwner() })).sort((a, b) => b.r.rarity - a.r.rarity);
+  const tiles = keys.map(k => auraTile(k, { count: tab === 'owner' ? null : num(auraCount(k)), dim: tab === 'special' && !auraCount(k) && !isOwner() })).sort((a, b) => b.r.rarity - a.r.rarity);
   storageLayout(body, { tabs, tab, tiles, after: paintTiles, info: (t, el) => auraInfo(t, el, { owner: tab === 'owner' }), onTab: tb => renderStorage(body, tb) });
-  if (tab === 'storage') body.querySelector('.oc-store-top').insertAdjacentHTML('beforeend', `<div class="oc-found">Storage [${fmt(Object.values(G.save.auras).reduce((a, b) => a + b, 0))}]</div>`);
+  if (tab === 'storage') body.querySelector('.oc-store-top').insertAdjacentHTML('beforeend', `<div class="oc-found">Storage [${num(Object.values(G.save.auras).reduce((a, b) => a + b, 0))}]</div>`);
   if (tab === 'special') body.querySelector('.oc-store-top').insertAdjacentHTML('beforeend', '<div class="oc-found">Limited and boss auras</div>');
 }
 function renderCollection(body) {
@@ -3445,14 +3447,14 @@ function renderInventory(body, tab = G.invTab || 'items') {
   G.invTab = tab;
   const tabs = [['items', 'Items'], ['gears', 'Gears'], ['fish', 'Fish']];
   if (isOwner()) tabs.push(['owner', 'Owner']);
-  const potionTile = (p, free) => ({ id: 'p:' + p.id, search: p.name.toLowerCase(), count: free ? '∞' : fmt(potionCount(p.id)), html: potionArt(p, 'oc-tile-art'), p });
-  const gearTile = (g, free) => ({ id: 'gear:' + g.id, search: g.name.toLowerCase(), eq: G.save.hands[g.hand] === g.id, count: free ? null : fmt(G.save.gears[g.id] || 0), html: handGearArt(g, 'oc-tile-art'), gear: g });
+  const potionTile = (p, free) => ({ id: 'p:' + p.id, search: p.name.toLowerCase(), count: free ? '∞' : num(potionCount(p.id)), html: potionArt(p, 'oc-tile-art'), p });
+  const gearTile = (g, free) => ({ id: 'gear:' + g.id, search: g.name.toLowerCase(), eq: G.save.hands[g.hand] === g.id, count: free ? null : num(G.save.gears[g.id] || 0), html: handGearArt(g, 'oc-tile-art'), gear: g });
   const charmTile = (i, free) => ({ id: 'g:' + i.id, search: i.name.toLowerCase(), eq: free && !!G.save.ownerGear[i.id], html: gearArt(i, 'oc-tile-art'), g: i });
   // a potion: how many to use, and deleting some (with a confirmation)
   const potionInfo = (p, free, el) => {
     const verb = p.chest ? 'Open' : 'Use', owned = potionCount(p.id), max = p.biome ? 1 : free ? 100 : owned;
     el.innerHTML = `${potionArt(p, 'oc-info-art')}<div class="oc-info-title2">${esc(p.name)}</div><div class="oc-info-line dim">${esc(p.desc)}</div>
-      ${free ? '' : `<div class="oc-info-line">Owned: <b>${fmt(owned)}</b></div>`}${max > 0 ? amountHtml(max) : ''}<div class="oc-info-actions"><button type="button" class="oc-btn ok" data-use ${max > 0 ? '' : 'disabled'}>${verb}</button>${free ? '' : `<button type="button" class="oc-btn bad" data-del ${owned > 0 ? '' : 'disabled'}>Delete</button>`}</div>`;
+      ${free ? '' : `<div class="oc-info-line">Owned: <b>${num(owned)}</b></div>`}${max > 0 ? amountHtml(max) : ''}<div class="oc-info-actions"><button type="button" class="oc-btn ok" data-use ${max > 0 ? '' : 'disabled'}>${verb}</button>${free ? '' : `<button type="button" class="oc-btn bad" data-del ${owned > 0 ? '' : 'disabled'}>Delete</button>`}</div>`;
     wireAmount(el, max);
     el.querySelector('[data-use]').onclick = () => { const n = amountOf(el, max); for (let i = 0; i < n; i++) if (!usePotion(p.id, free)) break; rerender(); };
     const del = el.querySelector('[data-del]');
@@ -3466,7 +3468,7 @@ function renderInventory(body, tab = G.invTab || 'items') {
   const gearInfo = (g, free, el) => {
     const worn = G.save.hands[g.hand] === g.id;
     el.innerHTML = `${handGearArt(g, 'oc-info-art')}<div class="oc-info-title2">${esc(g.name)}</div><div class="oc-info-line dim">${g.hand === 'left' ? 'Left hand' : 'Right hand'}</div><div class="oc-info-line dim">${esc(g.desc)}</div>
-      ${free ? '' : `<div class="oc-info-line">Owned: <b>${fmt(G.save.gears[g.id] || 0)}</b></div>`}<div class="oc-info-actions"><button type="button" class="oc-btn ${worn ? 'bad' : 'ok'}">${worn ? 'Unequip' : 'Equip'}</button></div>`;
+      ${free ? '' : `<div class="oc-info-line">Owned: <b>${num(G.save.gears[g.id] || 0)}</b></div>`}<div class="oc-info-actions"><button type="button" class="oc-btn ${worn ? 'bad' : 'ok'}">${worn ? 'Unequip' : 'Equip'}</button></div>`;
     el.querySelector('button').onclick = () => { G.save.hands[g.hand] = worn ? null : g.id; toast(worn ? `Took off ${g.name}.` : `${g.name} is on your ${g.hand} hand.`); markDirty(); updateHud(); rerender(); };
   };
   const charmInfo = (i, free, el) => {
@@ -3478,13 +3480,13 @@ function renderInventory(body, tab = G.invTab || 'items') {
   if (tab === 'items') tiles = POTIONS.filter(p => !p.hidden && potionCount(p.id) > 0).map(p => potionTile(p, false));
   else if (tab === 'gears') tiles = [...GEARS.filter(g => (G.save.gears[g.id] || 0) > 0).map(g => gearTile(g, false)), ...ITEMS.filter(i => G.save.items[i.id]).map(i => charmTile(i, false))];
   else if (tab === 'owner') tiles = [...POTIONS.filter(p => !p.hidden).map(p => potionTile(p, true)), ...GEARS.map(g => gearTile(g, true)), ...ITEMS.map(i => charmTile(i, true))];
-  else tiles = FISH.filter(f => (G.save.fish[f.id] || 0) > 0).map(f => ({ id: 'f:' + f.id, search: f.name.toLowerCase(), count: fmt(G.save.fish[f.id]), html: fishArt(f.color, 'oc-tile-art'), f }));
+  else tiles = FISH.filter(f => (G.save.fish[f.id] || 0) > 0).map(f => ({ id: 'f:' + f.id, search: f.name.toLowerCase(), count: num(G.save.fish[f.id]), html: fishArt(f.color, 'oc-tile-art'), f }));
   const free = tab === 'owner';
   const info = (t, el) => {
     if (t.p) return potionInfo(t.p, free, el);
     if (t.gear) return gearInfo(t.gear, free, el);
     if (t.g) return charmInfo(t.g, free, el);
-    el.innerHTML = `${fishArt(t.f.color, 'oc-info-art')}<div class="oc-info-title2">${esc(t.f.name)}</div><div class="oc-info-line dim">${t.f.junk ? 'Worth nothing. Marlin takes it anyway.' : `Marlin pays ${t.f.value} F each.`}</div><div class="oc-info-line">Owned: <b>${fmt(G.save.fish[t.f.id])}</b></div>`;
+    el.innerHTML = `${fishArt(t.f.color, 'oc-info-art')}<div class="oc-info-title2">${esc(t.f.name)}</div><div class="oc-info-line dim">${t.f.junk ? 'Worth nothing. Marlin takes it anyway.' : `Marlin pays ${t.f.value} F each.`}</div><div class="oc-info-line">Owned: <b>${num(G.save.fish[t.f.id])}</b></div>`;
   };
   storageLayout(body, { tabs, tab, tiles, info, onTab: tb => renderInventory(body, tb) });
   if (tab === 'gears' || tab === 'owner') {
@@ -3522,7 +3524,7 @@ function usePotion(id, free = false) {
   } else if (p.size) { G.player.sizeTo = p.size === 'min' ? 0.45 : 2.2; G.player.sizeUntil = now() + p.secs * 1000; addEffect(id); toast(`${p.name} is working.`, 'gold'); }
   else if (p.oneRoll) { G.queued.push(id); toast(`${p.name} is ready for your next roll.`, 'gold'); }
   else if (p.batch) queueBatch(p.batch, p.name);
-  else if (p.boost) { G.rollBuffs.push({ id, left: p.boost.n }); toast(`${p.name} works on your next ${fmt(p.boost.n)} rolls.`, 'gold'); }
+  else if (p.boost) { G.rollBuffs.push({ id, left: p.boost.n }); toast(`${p.name} works on your next ${short(p.boost.n, true)} rolls.`, 'gold'); }
   else { addEffect(id); toast(`${p.name} is working.`, 'gold'); }
   G.save.stats.potions++; progress('potions');
   sound('potion'); markDirty(); updateHud();
@@ -3635,9 +3637,9 @@ function renderMarlin(body) {
   const fish = FISH.filter(f => (G.save.fish[f.id] || 0) > 0);
   const total = fish.reduce((s, f) => s + f.value * G.save.fish[f.id], 0);
   body.innerHTML = `<p class="oc-intro">Fresh fish, fair prices. I pay in F.</p>${questCard('koi')}
-    ${fish.length ? `<div class="oc-list">${fish.map(f => `<div class="oc-row">${fishArt(f.color)}<div class="oc-row-text"><b>${esc(f.name)}</b><span>x${G.save.fish[f.id]} at ${f.value} F each</span></div><span class="oc-price f">F ${fmt(f.value * G.save.fish[f.id])}</span><button type="button" class="oc-btn sm" data-sell="${f.id}">Sell</button></div>`).join('')}</div>
-    <button type="button" class="oc-btn wide ok" data-sellall>Sell all for F ${fmt(total)}</button>` : '<p class="oc-empty">You have no fish. Fish at any glowing ring by the water, then come back.</p>'}`;
-  const sell = ids => { let got = 0; ids.forEach(id => { got += FISHES[id].value * (G.save.fish[id] || 0); G.save.fish[id] = 0; }); G.save.f += got; toast(`Sold for ${fmt(got)} F.`, 'gold'); sound('coin'); markDirty(); updateHud(); renderMarlin(body); };
+    ${fish.length ? `<div class="oc-list">${fish.map(f => `<div class="oc-row">${fishArt(f.color)}<div class="oc-row-text"><b>${esc(f.name)}</b><span>x${num(G.save.fish[f.id])} at ${f.value} F each</span></div><span class="oc-price f">F ${num(f.value * G.save.fish[f.id])}</span><button type="button" class="oc-btn sm" data-sell="${f.id}">Sell</button></div>`).join('')}</div>
+    <button type="button" class="oc-btn wide ok" data-sellall>Sell all for F ${num(total)}</button>` : '<p class="oc-empty">You have no fish. Fish at any glowing ring by the water, then come back.</p>'}`;
+  const sell = ids => { let got = 0; ids.forEach(id => { got += FISHES[id].value * (G.save.fish[id] || 0); G.save.fish[id] = 0; }); G.save.f += got; toast(`Sold for ${short(got)} F.`, 'gold'); sound('coin'); markDirty(); updateHud(); renderMarlin(body); };
   body.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => sell([b.dataset.sell]));
   const all = body.querySelector('[data-sellall]'); if (all) all.onclick = () => sell(fish.map(f => f.id));
   wireQuestCards(body);
@@ -3703,8 +3705,8 @@ function renderJake(body, hand = G.jakeHand || 'right') {
     ${tabsHtml([['right', 'Right hand: luck and speed'], ['left', 'Left hand: the bonus roll']], hand)}
     <div class="oc-list">${list.map(g => {
       const parts = recipeParts(g.recipe), ok = parts.every(x => x.have >= x.n), owned = G.save.gears[g.id] || 0;
-      return `<div class="oc-row recipe">${handGearArt(g)}<div class="oc-row-text"><b>${esc(g.name)}${owned ? ` <small class="oc-owned">x${owned}</small>` : ''}</b><span>${esc(g.desc)}</span>
-        <span class="oc-need">${parts.map(x => `<i class="${x.have >= x.n ? 'ok' : 'no'}">${fmt(Math.min(x.have, x.n))}/${fmt(x.n)} ${esc(x.name)}</i>`).join('')}</span></div>
+      return `<div class="oc-row recipe">${handGearArt(g)}<div class="oc-row-text"><b>${esc(g.name)}${owned ? ` <small class="oc-owned">x${num(owned)}</small>` : ''}</b><span>${esc(g.desc)}</span>
+        <span class="oc-need">${parts.map(x => `<i class="${x.have >= x.n ? 'ok' : 'no'}">${short(Math.min(x.have, x.n))}/${short(x.n, true)} ${esc(x.name)}</i>`).join('')}</span></div>
         <button type="button" class="oc-btn sm ok" data-craft="${g.id}" ${ok ? '' : 'disabled'}>Craft</button></div>`;
     }).join('')}</div>`;
   body.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => renderJake(body, b.dataset.tab));
@@ -3728,10 +3730,10 @@ function renderJake(body, hand = G.jakeHand || 'right') {
 // Hex sells Halloween auras for coins (the crown of the season also takes Pumpkin Tokens), only during the event.
 function renderHex(body) {
   const keep = body.scrollTop, s = G.save;
-  body.innerHTML = `<p class="oc-npc-intro">Once a year, darling, and never again until next October. Coins, please. For 『HALLOWED』, Pumpkin Tokens too.</p>
-    <div class="oc-money-row"><span class="oc-pill coin">$ ${fmt(s.coins)}</span><span class="oc-pill token">Tokens ${fmt(s.tokens)}</span></div>
+  body.innerHTML = `<p class="oc-intro">Once a year, darling, and never again until next October. Coins, please. For 『HALLOWED』, Pumpkin Tokens too.</p>
+    <div class="oc-money-row"><span class="oc-pill coin">$ ${num(s.coins)}</span><span class="oc-pill token">Tokens ${num(s.tokens)}</span></div>
     <div class="oc-list">${HEX_SHOP.map((o, i) => { const a = auraKey(o.aura), can = s.coins >= o.coins && s.tokens >= (o.tokens || 0);
-      return `<div class="oc-row"><div class="oc-row-text"><b data-hexname="${i}"></b><span>1 in ${fmt(a.rarity)} ${tierOf(a.rarity).label}  |  Owned: ${fmt(auraCount(a.key))}</span></div><span class="oc-price ${can ? '' : 'no'}">$ ${fmt(o.coins)}${o.tokens ? ` + ${o.tokens} tokens` : ''}</span><button type="button" class="oc-btn sm ok" data-hex="${i}" ${can ? '' : 'disabled'}>Buy</button></div>`; }).join('')}</div>`;
+      return `<div class="oc-row"><div class="oc-row-text"><b data-hexname="${i}"></b><span>1 in ${num(a.rarity)} ${tierOf(a.rarity).label}  |  Owned: ${num(auraCount(a.key))}</span></div><span class="oc-price ${can ? '' : 'no'}">$ ${short(o.coins, true)}${o.tokens ? ` + ${o.tokens} tokens` : ''}</span><button type="button" class="oc-btn sm ok" data-hex="${i}" ${can ? '' : 'disabled'}>Buy</button></div>`; }).join('')}</div>`;
   body.querySelectorAll('[data-hexname]').forEach(el => { const a = auraKey(HEX_SHOP[+el.dataset.hexname].aura); paintName(el, a.name, a, 'oc-row-aura'); });
   body.querySelectorAll('[data-hex]').forEach(b => b.onclick = () => {
     const o = HEX_SHOP[+b.dataset.hex], a = auraKey(o.aura);
@@ -3744,7 +3746,7 @@ function renderHex(body) {
 function renderJack(body) {
   if (!isHalloween()) { body.innerHTML = '<p class="oc-empty">Jack only comes out for Halloween.</p>'; return; }
   body.innerHTML = `<p class="oc-intro">Heh heh. Pumpkin Tokens fall all over the island this time of year. Bring them to me.</p>
-    <div class="oc-money-row"><span class="oc-pill token">Tokens ${fmt(G.save.tokens)}</span></div>
+    <div class="oc-money-row"><span class="oc-pill token">Tokens ${num(G.save.tokens)}</span></div>
     <div class="oc-list">${JACK_SHOP.map((o, i) => {
       const thing = o.kind === 'potion' ? POTION[o.id] : o.kind === 'gear' ? GEAR[o.id] : { name: `Title: ${o.id}`, desc: 'Wear it under your name.' };
       const art = o.kind === 'potion' ? potionArt(thing) : o.kind === 'gear' ? handGearArt(thing) : `<span class="oc-titleart">T</span>`;
@@ -3762,7 +3764,7 @@ function renderJack(body) {
 // ---------------- achievements and the season pass ----------------
 function renderAchievements(body) {
   const got = G.save.achievements, done = Object.keys(got).length;
-  const rewardText = r => [r.coins ? `$ ${fmt(r.coins)}` : '', r.void ? `${r.void} Void Coin${r.void > 1 ? 's' : ''}` : '', ...Object.entries(r.potions || {}).map(([id, n]) => `${n} ${POTION[id].name}`)].filter(Boolean).join(', ');
+  const rewardText = r => [r.coins ? `$ ${short(r.coins, true)}` : '', r.void ? `${r.void} Void Coin${r.void > 1 ? 's' : ''}` : '', ...Object.entries(r.potions || {}).map(([id, n]) => `${n} ${POTION[id].name}`)].filter(Boolean).join(', ');
   body.innerHTML = `<p class="oc-intro">${done}/${ACHIEVEMENTS.length} done. Every 10 achievements give +5% luck permanently (you have +${5 * Math.floor(done / 10)}%).</p>
     <div class="oc-list">${ACHIEVEMENTS.map(a => `<div class="oc-quest${got[a.id] ? ' got' : ''}"><div class="oc-q-text"><b>${esc(a.name)}${a.title ? ` <small class="oc-titletag">Title: ${esc(a.title)}</small>` : ''}</b><span>${esc(a.desc)}</span><span>Reward: ${esc(rewardText(a.reward))}</span></div><span class="oc-q-state ${got[a.id] ? 'ok' : ''}">${got[a.id] ? 'Done' : 'Locked'}</span></div>`).join('')}</div>`;
 }
@@ -3770,9 +3772,9 @@ function renderPass(body) {
   const keep = body.scrollTop, keepX = (body.querySelector('.oc-pass') || {}).scrollLeft || 0;
   const lv = passLevel(), prem = API().premium(), P = G.save.pass;
   const open = PASS_REWARDS.filter(r => lv.level >= r.level && (!P.free.includes(r.level) || (prem && !P.prem.includes(r.level)))).length;
-  const rewardText = r => [r.coins ? `$ ${fmt(r.coins)}` : '', r.void ? `${r.void} Void` : '', ...Object.entries(r.potions || {}).map(([id, n]) => `${n} ${POTION[id].name}`), ...(r.gears || []).map(id => GEAR[id].name + ' (gear)')].filter(Boolean).join(', ');
+  const rewardText = r => [r.coins ? `$ ${short(r.coins, true)}` : '', r.void ? `${r.void} Void` : '', ...Object.entries(r.potions || {}).map(([id, n]) => `${n} ${POTION[id].name}`), ...(r.gears || []).map(id => GEAR[id].name + ' (gear)')].filter(Boolean).join(', ');
   body.innerHTML = `<div class="oc-pass-head"><b>${esc(SEASON.name)}</b><span>Level ${lv.level}/${SEASON.levels}</span></div>
-    <div class="oc-bar big"><i style="width:${lv.need ? Math.round(lv.xp / lv.need * 100) : 100}%"></i><em>${lv.need ? `${fmt(lv.xp)} / ${fmt(lv.need)} XP` : 'Max level'}</em></div>
+    <div class="oc-bar big"><i style="width:${lv.need ? Math.round(lv.xp / lv.need * 100) : 100}%"></i><em>${lv.need ? `${num(lv.xp)} / ${num(lv.need)} XP` : 'Max level'}</em></div>
     <div class="oc-pass-tools"><p class="oc-empty">XP comes from rolling, fishing, picking up items, quests, secrets, achievements and raids. The second row is for Frixion Premium.</p><button type="button" class="oc-btn ok" data-claimall ${open ? '' : 'disabled'}>Claim all${open ? ` (${open})` : ''}</button></div>
     <div class="oc-pass">${PASS_REWARDS.map(r => {
       const reached = lv.level >= r.level, gotF = P.free.includes(r.level), gotP = P.prem.includes(r.level);
@@ -3815,8 +3817,8 @@ function renderQuests(body) {
   const q = G.save.quests, left = 86400000 - (now() % 86400000);
   const daily = G.todays.map(d => {
     const n = q.prog[d.id] || 0, done = n >= d.goal, claimed = q.claimed.includes(d.id);
-    const reward = [d.reward.coins ? `$ ${fmt(d.reward.coins)}` : '', ...Object.entries(d.reward.potions || {}).map(([id, k]) => `${k} ${POTION[id].name}`)].filter(Boolean).join(', ');
-    return `<div class="oc-quest${claimed ? ' claimed' : ''}"><div class="oc-q-text"><b>${esc(d.text)}</b><span>Reward: ${esc(reward)}</span><div class="oc-bar"><i style="width:${Math.round(n / d.goal * 100)}%"></i><em>${fmt(n)}/${fmt(d.goal)}</em></div></div>
+    const reward = [d.reward.coins ? `$ ${short(d.reward.coins, true)}` : '', ...Object.entries(d.reward.potions || {}).map(([id, k]) => `${k} ${POTION[id].name}`)].filter(Boolean).join(', ');
+    return `<div class="oc-quest${claimed ? ' claimed' : ''}"><div class="oc-q-text"><b>${esc(d.text)}</b><span>Reward: ${esc(reward)}</span><div class="oc-bar"><i style="width:${Math.round(n / d.goal * 100)}%"></i><em>${short(n)}/${short(d.goal, true)}</em></div></div>
       <button type="button" class="oc-btn sm ok" data-claim="${d.id}" ${done && !claimed ? '' : 'disabled'}>${claimed ? 'Claimed' : 'Claim'}</button></div>`;
   }).join('');
   const side = Object.values(SIDE_QUEST).map(sq => {
@@ -3841,7 +3843,7 @@ async function loadBoard() {
     ]);
     if (!G) return;
     G.board = {
-      rolls: rolls.docs.map(d => ({ name: d.data().name || d.id, value: fmt(d.data().rolls || 0) })),
+      rolls: rolls.docs.map(d => ({ name: d.data().name || d.id, value: short(d.data().rolls || 0), full: fmt(d.data().rolls || 0) })),
       rare: rare.docs.map(d => { const a = auraKey(d.data().best || 'common'); return { name: d.data().name || d.id, value: a.name, color: a.mut ? a.mut.color : a.aura.c }; }),
     };
     G.world.setBoard(G.board);
@@ -3851,12 +3853,13 @@ function renderStats(body, tab = G.statsTab || 'you', fresh = false) {
   G.statsTab = tab;
   const s = G.save, st = s.stats, best = auraKey(s.best);
   const row = (label, value) => `<div class="oc-stat"><span>${label}</span><b>${value}</b></div>`;
-  const list = (rows) => rows && rows.length ? rows.map((r, i) => `<div class="oc-stat"><span>${i + 1}. ${esc(r.name)}</span><b style="${r.color ? 'color:' + r.color : ''}">${esc(r.value)}</b></div>`).join('') : '<p class="oc-empty">Loading...</p>';
+  const both = (n, sign = '') => (n >= 10000 ? `<small>${fmt(n)}</small>${sign}${short(n)}` : sign + fmt(n));   // (short, and the whole number beside it)
+  const list = (rows) => rows && rows.length ? rows.map((r, i) => `<div class="oc-stat"><span>${i + 1}. ${esc(r.name)}</span><b style="${r.color ? 'color:' + r.color : ''}"${r.full ? ` title="${r.full}"` : ''}>${esc(r.value)}</b></div>`).join('') : '<p class="oc-empty">Loading...</p>';
   body.innerHTML = tabsHtml([['you', 'You'], ['top', 'Top Players']], tab) + (tab === 'you' ? `<div class="oc-stats-grid">
-    ${row('Rolls', fmt(s.rolls))}${row('Best aura', '<span class="oc-best"></span>')}${row('Auras found', `${Object.keys(s.found).filter(id => AURA[id]).length}/${AURAS.length}`)}
-    ${row('Fish caught', fmt(st.fish))}${row('Items picked up', fmt(st.pickups))}${row('Potions used', fmt(st.potions))}
-    ${row('Moves used', fmt(st.moves))}${row('PvP knockouts', fmt(st.kos))}${row('Secrets', `${Object.keys(s.eggs).filter(e => EGGS.includes(e)).length}/${EGGS.length}`)}
-    ${row('Time played', fmtTime(st.playSecs * 1000))}${row('Coins', '$ ' + fmt(s.coins))}${row('Side quests done', `${Object.values(s.quests.side).filter(v => v === 'done' || (v && v.state === 'done')).length}/${Object.keys(SIDE_QUEST).length}`)}</div>`
+    ${row('Rolls', both(s.rolls))}${row('Best aura', '<span class="oc-best"></span>')}${row('Auras found', `${Object.keys(s.found).filter(id => AURA[id]).length}/${AURAS.length}`)}
+    ${row('Fish caught', both(st.fish))}${row('Items picked up', both(st.pickups))}${row('Potions used', both(st.potions))}
+    ${row('Moves used', both(st.moves))}${row('PvP knockouts', both(st.kos))}${row('Secrets', `${Object.keys(s.eggs).filter(e => EGGS.includes(e)).length}/${EGGS.length}`)}
+    ${row('Time played', fmtTime(st.playSecs * 1000))}${row('Coins', both(s.coins, '$ '))}${row('Side quests done', `${Object.values(s.quests.side).filter(v => v === 'done' || (v && v.state === 'done')).length}/${Object.keys(SIDE_QUEST).length}`)}</div>`
     : `<div class="oc-two"><div><h3>Most rolls</h3>${list(G.board && G.board.rolls)}</div><div><h3>Rarest aura</h3>${list(G.board && G.board.rare)}</div></div>`);
   const bestEl = body.querySelector('.oc-best'); if (bestEl) paintName(bestEl, best.name, best, 'oc-best');
   body.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => renderStats(body, b.dataset.tab));
@@ -3874,7 +3877,7 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
     <div class="oc-set-row"><b>Cutscenes</b>${[['all', 'Eldritch and up'], ['rare', 'Cataclysmic and up'], ['off', 'Off']].map(([v, l]) => `<button type="button" class="oc-btn sm ${s.cutscenes === v ? 'ok' : ''}" data-cut="${v}">${l}</button>`).join('')}</div>`;
   if (tab === 'sound') html = `${slider('music', 'Background Music')}${slider('mine', 'My Aura BGM')}${slider('others', 'Others\' Aura BGM')}${slider('sfx', 'Sound Effects')}`;
   if (tab === 'controls') html = `<label class="oc-slider"><span>Camera Sensitivity</span><input type="range" min="25" max="800" step="5" value="${Math.round((s.sens || 1) * 100)}" data-sens><b>${(s.sens || 1).toFixed(2)}x</b></label>
-    <div class="oc-keys"><b>Keys</b><span>WASD: move. Space: jump. Hold right mouse: turn the camera. Wheel: zoom. Shift: Shift Lock.</span><span>R: roll. E: talk, fish, use. Z X C V: aura moves. F: mobility move. /: chat. Period: emotes. Tab: player list.</span></div>`;
+    ${G.touch ? '<div class="oc-keys"><b>Controls</b><span>Left circle: move. A finger anywhere else: turn the camera. Two fingers: zoom.</span><span>To talk, fish or use something, tap its name on the screen.</span></div>' : `<div class="oc-keys"><b>Keys</b><span>WASD: move. Space: jump. Hold right mouse: turn the camera. Wheel: zoom. Shift: Shift Lock.</span><span>R: roll. E: talk, fish, use. Z X C V: aura moves. F: mobility move. /: chat. Period: emotes. Tab: player list.</span></div>`}`;
   if (tab === 'misc') html = `<div class="oc-set-row"><b>PvP</b><button type="button" class="oc-btn sm ${G.player.pvp ? 'bad' : ''}" data-pvp>${G.player.pvp ? 'On' : 'Off'}</button><small class="oc-dim">With PvP on, your aura's moves hit other players who have it on too, and theirs hit you.</small></div>
     ${check('bubbles', 'Chat bubbles over heads')}
     ${check('serverRolls', 'Server roll messages: rare finds from everyone, in the chat\'s Server tab')}
@@ -3988,8 +3991,8 @@ function renderAdmin(body, tab = G.adminTab || 'biomes') {
       const g = readPick(body.querySelector('[data-gall]')), r = auraKey(g.key), roster = Object.entries((G.net && G.net.roster) || {}).filter(([u]) => u !== G.me.uid);
       applyGift(r.key, g.n, G.me.name, true);
       for (const [u] of roster) await G.net.gift(u, { key: r.key, n: g.n, by: G.me.name }).catch(() => {});
-      toast(`Gave everyone in the lobby (${roster.length + 1}) ${g.n > 1 ? fmt(g.n) + 'x ' : ''}${r.name}.`, 'gold');
-      if (G.chat && roster.length) G.chat.system(`[Admin]: ${G.me.name} gave everyone ${g.n > 1 ? fmt(g.n) + 'x ' : ''}${r.name}!`, '#ffd54f', 'server');
+      toast(`Gave everyone in the lobby (${roster.length + 1}) ${g.n > 1 ? short(g.n) + 'x ' : ''}${r.name}.`, 'gold');
+      if (G.chat && roster.length) G.chat.system(`[Admin]: ${G.me.name} gave everyone ${g.n > 1 ? short(g.n) + 'x ' : ''}${r.name}!`, '#ffd54f', 'server');
     };
     input.onkeydown = e => { if (e.key === 'Enter') find(); e.stopPropagation(); };
     body.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { input.value = b.dataset.pick; find(); });
@@ -4060,7 +4063,7 @@ function wirePicker(el) {
     rows = [...AURAS].filter(a => (tierF === 'all' || (tierF === 'special' ? isSpecial(a) : tierOf(a.rarity).id === tierF)) && (!s || a.name.toLowerCase().includes(s) || a.id.includes(s)))
       .sort((a, b) => b.rarity - a.rarity);
     hi = Math.max(0, Math.min(hi, rows.length - 1));
-    list.innerHTML = rows.length ? rows.map((a, i) => `<button type="button" class="oc-apick-row${a.id === el.dataset.aura ? ' sel' : ''}${i === hi ? ' hi' : ''}" data-ap-id="${a.id}"><i style="background:${a.c}"></i><span class="nm"></span>${isSpecial(a) ? '<em>SPECIAL</em>' : ''}<span class="oc-tier t-${tierOf(a.rarity).id}">${tierOf(a.rarity).label}</span><small>1 in ${fmt(a.rarity)}</small></button>`).join('') : '<p class="oc-empty">No aura matches.</p>';
+    list.innerHTML = rows.length ? rows.map((a, i) => `<button type="button" class="oc-apick-row${a.id === el.dataset.aura ? ' sel' : ''}${i === hi ? ' hi' : ''}" data-ap-id="${a.id}"><i style="background:${a.c}"></i><span class="nm"></span>${isSpecial(a) ? '<em>SPECIAL</em>' : ''}<span class="oc-tier t-${tierOf(a.rarity).id}">${tierOf(a.rarity).label}</span><small>1 in ${short(a.rarity)}</small></button>`).join('') : '<p class="oc-empty">No aura matches.</p>';
     list.querySelectorAll('.oc-apick-row').forEach((b, i) => paintName(b.querySelector('.nm'), rows[i].name, rows[i], 'nm'));
   };
   const open = on => {
@@ -4095,13 +4098,13 @@ function readPick(el) {
   return { key: p.dataset.mut ? `${p.dataset.aura}:${p.dataset.mut}` : p.dataset.aura, n: amt ? Math.max(1, Math.min(1000000, Math.floor(+amt.value || 1))) : 1 };
 }
 async function giveAura(to, name, key, n) {
-  const r = auraKey(key), what = `${n > 1 ? fmt(n) + 'x ' : ''}${r.name}`;
+  const r = auraKey(key), what = `${n > 1 ? short(n) + 'x ' : ''}${r.name}`;
   if (to === G.me.uid) { applyGift(r.key, n, G.me.name, true); return; }
   try { await G.net.gift(to, { key: r.key, n, by: G.me.name }); toast(`Gave ${name} ${what}. ${G.net.roster[to] ? 'They have it now.' : 'They get it the next time they play.'}`, 'gold'); }
   catch (e) { toast('Could not send that.', 'warn'); }
 }
 function applyGift(key, n, by, self) {
-  const s = G.save, r = auraKey(key), what = `${n > 1 ? fmt(n) + 'x ' : ''}${r.name}`;
+  const s = G.save, r = auraKey(key), what = `${n > 1 ? short(n) + 'x ' : ''}${r.name}`;
   s.auras[r.key] = auraCount(r.key) + n; s.found[r.aura.id] = true;
   if (r.rarity > auraKey(s.best).rarity) s.best = r.key;
   s.bestTier = Math.max(s.bestTier || 0, tierIndex(r.rarity));

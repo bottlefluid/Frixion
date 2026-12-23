@@ -8,7 +8,7 @@
 // out by the game of the one who was hit: it checks the slap, throws you, and tells the server who it was.
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { GLOVE, isGlove, waitOf, slapsPerHit, COLD, HP, REACH, launch, PALMS, ONE_NUT, TOUR, slotAt, startOf, prizeOf, gloveIn, AREAS } from './rules.js';
+import { GLOVE, GLOVES, isGlove, waitOf, slapsPerHit, COLD, HP, REACH, launch, PALMS, ONE_NUT, TOUR, slotAt, startOf, prizeOf, gloveIn, AREAS } from './rules.js';
 import { createWorld, placeTime } from './world.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook, HIT_AT, FREEZE } from './player.js';
 import { createNet } from './net.js';
@@ -20,6 +20,7 @@ import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
 import { createChat } from '../ocrng/chat.js';
+import { wholeScreen } from '../ocrng/phone.js';
 
 const API = () => window.FrixionGameAPI;
 const TURN = 0.0315;   // radians a pixel at camera speed 1, as in Overcontrol RNG
@@ -47,7 +48,7 @@ export async function open() {
     joined: 0, tour: null, palms: Array.from({ length: PALMS.n }, () => ({ t: 0, golden: false })), bubbles: new Map(), veil: { is: 1, to: 1 },
   };
   const gone = () => g.closed || G !== g;
-  document.body.appendChild(g.root); document.body.classList.add('slapfall-open');
+  document.body.appendChild(g.root); document.body.classList.add('slapfall-open'); if (isTouch()) g.unwhole = wholeScreen('#1D2740');
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__slapDebug = { state: () => G, slap, ability, go, hit: takeHit };   // (for test scripts on your own computer)
   try {
     loading(0.04); await sleep(40); if (gone()) return;
@@ -86,7 +87,7 @@ export function close() {
   g.others.forEach(o => o.p.dispose()); if (g.p) g.p.dispose();
   for (const k of ['world', 'fx', 'sky', 'sfx']) if (g[k] && g[k].dispose) try { g[k].dispose(); } catch (e) { console.error(e); }
   if (g.gl) { g.gl.dispose(); g.gl.forceContextLoss(); }
-  g.root.remove(); document.body.classList.remove('slapfall-open'); G = null;
+  g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('slapfall-open'); G = null;
 }
 // The other places are built while you're in one. (One that couldn't be is asked for again when you go there.)
 async function fill(g) {
@@ -210,7 +211,7 @@ function take(a) {
       for (const id of s.gloves) if (!was.gloves.includes(id) && GLOVE[id].kind !== 'paid') { g.ui.say(`You unlocked ${GLOVE[id].name}.`, 'good'); g.sfx.play('unlock'); }
       if (s.glove !== was.glove && s.glove !== g.wants) hold(s.glove);
     }
-    pedestals(); if (g.net && s.total !== g.told) { g.told = s.total; g.net.update({ slaps: s.total }); }
+    pedestals(); if (g.net && s.total !== g.told) { if (was) progress(g.me.name, was.total, s.total); g.told = s.total; g.net.update({ slaps: s.total }); }
   }
   if (a.top && g.world) for (const w of ['lobby']) { const l = g.world.get(w); if (l && l.place.board) l.place.board(g.top); }
   show(true); return a;
@@ -458,7 +459,8 @@ function tourTick() {
     if (!T.on && !T.over && ((up.length < 2 && n - T.at > 2000 && (!up.length || since > 13500)) || since > TOUR.max + 5000)) { const w = T.last && g.net.tour.out[T.last] !== T.slot ? T.last : ''; T.over = true; T.winner = w && ((g.net.roster[w] || {}).name || w); setTimeout(() => { if (G === g && g.tour === T) leaveTour(); }, 3500); }
   } else if (left <= TOUR.soon && left > 0) {
     info = { phase: 'soon', startsAt: startOf(slot + 1), prize: prizeOf(slot + 1), joined: inTour(slot + 1).length, me: g.joined === slot + 1 ? 'in' : 'none' };
-    const s = Math.ceil(left / 1000); if (g.joined && s <= 5 && s !== g.ticked) { g.ticked = s; g.sfx.play('tick'); }
+    const s = Math.ceil(left / 1000); if (g.net && g.soon !== slot + 1 && s > 3) { g.soon = slot + 1; news(`A tournament starts in ${s > 55 ? '1 minute' : s + ' seconds'}. Prize: ${info.prize.slaps} Slaps and ${info.prize.shards} Shards.`, '#FFD54F'); }
+    if (g.joined && s <= 5 && s !== g.ticked) { g.ticked = s; g.sfx.play('tick'); }
   }
   g.ui.tour(info);
 }
@@ -468,7 +470,7 @@ function startTour(slot, all) {
   }, () => { if (G === g) leaveTour(); });
 }
 async function claim(T) {
-  const g = G; try { const a = await ask('tour', { won: T.slot }); if (G !== g || g.tour !== T) return; T.over = true; T.winner = g.me.name; if (!T.on) g.net.tourOut(0); const p = a.prize || prizeOf(T.slot); g.sfx.music('win'); g.sfx.play('win'); g.fx.win(chest(g.run.pos)); g.ui.say(`You won ${p.slaps} Slaps and ${p.shards} Shards.`, 'good'); setTimeout(() => { if (G === g && g.tour === T) leaveTour(); }, 6000); } catch (e) {}   // (not yet: asked again in a moment)
+  const g = G; try { const a = await ask('tour', { won: T.slot }); if (G !== g || g.tour !== T) return; T.over = true; T.winner = g.me.name; if (!T.on) g.net.tourOut(0); g.net.update({ won: T.slot }); wonBy(g.me.name, T.slot); const p = a.prize || prizeOf(T.slot); g.sfx.music('win'); g.sfx.play('win'); g.fx.win(chest(g.run.pos)); g.ui.say(`You won ${p.slaps} Slaps and ${p.shards} Shards.`, 'good'); setTimeout(() => { if (G === g && g.tour === T) leaveTour(); }, 6000); } catch (e) {}   // (not yet: asked again in a moment)
 }
 function out() {   // you fell: you watch the rest from above
   const g = G, T = g.tour; if (T.over) { leaveTour(); return; } T.on = false; g.net.tourOut(T.slot); g.net.hidePos(); g.p.root.visible = false; stopTrail(g); g.sfx.play('lose'); ask('tour', { out: T.slot, up: standing(T.slot) }).catch(() => {}); g.veil.to = 0; g.cam.yaw = 0.6; tourTick();
@@ -484,7 +486,7 @@ function input() {
   const typing = e => e.target instanceof Element && g.root.contains(e.target) && !!e.target.closest('textarea, select, input:not([type=range]):not([type=checkbox]):not([type=button])');
   const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase());
   on(window, 'keydown', e => {
-    if (document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return;   // (one of Frixion's own windows is open over the game)
+    if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return;   // (one of Frixion's own windows is open over the game)
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (g.ui.isOpen) { for (const x in k) k[x] = false; return; }   // (a menu has the keyboard to itself: ui.js)
     if (key === 'escape') { if (ringOpen()) closeRing(); else if ($q('.sfu-drop:not([hidden])')) return; e.stopImmediatePropagation(); return; }
@@ -504,13 +506,13 @@ function input() {
   });
   on(window, 'mouseup', e => { if (e.button === 2) g.turning = false; if (!wants()) drop(); });
   on(window, 'mousemove', e => {
-    g.mouse = { x: e.clientX }; const held = document.pointerLockElement === cvs; if (!g.playing || g.ui.isOpen || ringOpen() || !(g.turning || g.lock || held)) return;
+    g.mouse = { x: e.clientX }; const held = document.pointerLockElement === cvs; if (!g.playing || g.ui.isOpen || ringOpen() || over() || !(g.turning || g.lock || held)) return;
     if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return;   // (Windows sometimes reports one huge jump)
     g.turn.mouse(e, TURN * g.settings.camera);
   });
   // Lost the mouse without letting go of it ourselves: that was Esc, so Shift Lock is off. Switching to another window
   // leaves it on, and the next click or key takes the mouse back.
-  on(document, 'pointerlockchange', () => { if (document.pointerLockElement === cvs) { if (!wants()) drop(); return; } if (now() - (g.dropped || 0) < 600 || !document.hasFocus()) return; if (g.lock) setLock(false); else g.lockFree = true; });
+  on(document, 'pointerlockchange', () => { if (document.pointerLockElement === cvs) { if (!wants()) drop(); return; } if (now() - (g.dropped || 0) < 600 || !document.hasFocus() || over()) return; if (g.lock) setLock(false); else g.lockFree = true; });
   on(cvs, 'contextmenu', e => e.preventDefault());
   on(cvs, 'wheel', e => { g.cam.zoom = clamp(g.cam.zoom + Math.sign(e.deltaY) * 2.5, 7, 42); e.preventDefault(); }, { passive: false });
   if (g.touch) touch(cvs);
@@ -520,17 +522,17 @@ const look = (x, y, s) => G.turn.add(x * s * G.settings.camera, y * s * G.settin
 function touch(cvs) {
   const g = G; g.root.classList.add('sf-touch'); $q('.sf-pad').classList.remove('hidden'); const st = $q('.sf-stick'), knob = $q('i', st); let sid = null, tid = null, last = null, pinch = null;
   const push = t => { const r = st.getBoundingClientRect(); let x = (t.clientX - r.left - r.width / 2) / (r.width / 2), y = (t.clientY - r.top - r.height / 2) / (r.height / 2); const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } g.joy = m < 0.12 ? { x: 0, y: 0 } : { x, y }; knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`; };
+  const free = e => [...e.touches].filter(t => t.target === cvs), apart = l => Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY), turns = t => { tid = t.identifier; last = { x: t.clientX, y: t.clientY }; };   // (free: the fingers on the picture itself)
   on(st, 'touchstart', e => { const t = e.changedTouches[0]; sid = t.identifier; push(t); wake(); e.preventDefault(); }, { passive: false });
   on(window, 'touchmove', e => {
     for (const t of e.changedTouches) if (t.identifier === sid) push(t); else if (t.identifier === tid && last) { if (!pinch) look(t.clientX - last.x, (t.clientY - last.y) * 0.85, 0.0062); last = { x: t.clientX, y: t.clientY }; }
-    if (pinch) { const l = [...e.touches].filter(t => t.identifier !== sid); if (l.length > 1) g.cam.zoom = clamp(pinch.zoom * pinch.d / Math.max(20, Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY)), 7, 42); }
+    const l = pinch && free(e); if (l && l.length > 1) g.cam.zoom = clamp(pinch.zoom * pinch.d / Math.max(20, apart(l)), 7, 42);
   }, { passive: true });
   on(cvs, 'touchstart', e => {
-    wake(); full(); const l = [...e.touches].filter(t => t.target === cvs && t.identifier !== sid);
-    if (l.length > 1) { pinch = { d: Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY), zoom: g.cam.zoom }; return; } const t = e.changedTouches[0]; tid = t.identifier; last = { x: t.clientX, y: t.clientY };
+    wake(); full(); const l = free(e); if (l.length > 1) pinch = { d: apart(l), zoom: g.cam.zoom }; else turns(e.changedTouches[0]);
   }, { passive: true });
-  const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; g.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === tid) { tid = null; last = null; } } if ([...e.touches].filter(t => t.identifier !== sid).length < 2) pinch = null; };
-  on(window, 'touchend', end); on(window, 'touchcancel', end);
+  const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; g.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === tid) { tid = null; last = null; } } const l = free(e); if (l.length < 2) pinch = null; if (l.length === 1 && tid === null) turns(l[0]); };   // (the finger left over after a pinch turns the camera)
+  on(window, 'touchend', end); on(window, 'touchcancel', end); on(window, 'touchend', wake);   // (only when a finger lifts does a phone let the sound start, or go on after a call)
   const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); };
   key('.sf-b-slap', slap); key('.sf-b-act', ability); key('.sf-b-jump', () => { g.press = true; g.keys[' '] = true; }, () => { g.keys[' '] = false; });
 }
@@ -538,7 +540,8 @@ function full() { const g = G, el = document.documentElement; if (g.asked1 || !e
 const wake = () => { G.sfx.resume(); G.lastInput = now(); };
 // The mouse is held in the middle of the screen in Shift Lock and while the right button turns the camera. Browsers only
 // allow it soon after a click or a key, and Shift alone doesn't count, so the next one asks again (and the loop, now and then).
-const wants = () => !!(G && G.playing && !G.touch && !G.ui.isOpen && !ringOpen() && !G.lockFree && (G.lock || G.turning));
+const over = () => document.body.classList.contains('ov-open');   // (Frixion's overlay is open: it has the keys and the mouse)
+const wants = () => !!(G && G.playing && !G.touch && !G.ui.isOpen && !ringOpen() && !G.lockFree && (G.lock || G.turning) && !over());
 function grab() { const c = $q('.sf-canvas'); if (!wants() || !c.requestPointerLock || document.pointerLockElement === c) return; try { const r = c.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
 function drop() { if (document.pointerLockElement) { G.dropped = now(); document.exitPointerLock(); } }
 function setLock(v) { const g = G; g.lock = v; g.lockFree = false; $q('.sf-lock').classList.toggle('hidden', !v); if (v) grab(); else if (!wants()) drop(); }
@@ -622,8 +625,8 @@ function veil(dt) {
 function join() {
   const g = G, api = API();
   g.net = createNet(api.rtdb, api.firebase, g.me.uid, {
-    joined: (uid, d, already) => { add(uid, d); if (!already) g.chat.system(`${d.name || uid} joined.`, '#CDBFA6'); },
-    changed: (uid, d) => update(uid, d), left: uid => { const o = g.others.get(uid); if (o) g.chat.system(`${o.data.name || uid} left.`, '#CDBFA6'); remove(uid); },
+    joined: (uid, d, already) => { add(uid, d); if (!already) g.chat.system(`${d.name || uid} joined the game.`, '#bdbdbd'); },
+    changed: (uid, d) => update(uid, d), left: uid => { const o = g.others.get(uid); if (o) g.chat.system(`${o.data.name || uid} left the game.`, '#bdbdbd'); remove(uid); },
     pos: (uid, v) => {
       const o = g.others.get(uid); if (!o || !v || ![v.x, v.y, v.z, v.r, v.t].every(Number.isFinite) || Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) > 5000) return;   // (nobody can be that far away)
       if (v.m !== o.m) { o.m = v.m; o.gone = false; o.track.clear(); o.downUntil = 0; }
@@ -636,7 +639,8 @@ function join() {
     elsewhere: () => { api.toast('Slapfall was opened somewhere else, so this window closed.', 'warn'); g.taken = true; close(); },
     denied: () => { if (!g.denied) { g.denied = true; g.ui.say('Nobody else can be shown right now. You can still look around.', 'bad'); } },
   });
-  g.chat = createChat({ host: g.root, rtdb: api.rtdb, uid: g.me.uid, name: g.me.name, path: 'slapfall/chat', onMessage: bubble, onCommand: chatCommand }); const say = $q('.oc-chat-bar input'); if (say && g.touch) say.placeholder = 'Tap here to chat';
+  g.chat = createChat({ host: g.root, rtdb: api.rtdb, uid: g.me.uid, name: g.me.name, path: 'slapfall/chat', onMessage: bubble, onCommand: chatCommand, touch: g.touch,
+    welcome: `Welcome to Slapfall. ${g.touch ? 'Type' : 'Press / to chat, and type'} /help for commands.`, help: `/e and a name, like /e dance: emotes.${g.touch ? '' : ' The Period key shows them all.'} /clear: clear the chat.` });
   g.net.join({ name: g.me.name, glove: g.wants, slaps: g.save.total, m: g.area, look: g.look, ...(g.save.effect ? { fx: g.save.effect } : {}) }); g.told = g.save.total; g.inAt = now();
 }
 // Somebody says your slap counted, and you didn't slap them: that's the Owner's game, which changed something of yours.
@@ -659,7 +663,8 @@ function add(uid, d) {
   g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: 'default', still: g.still, low: g.settings.graphics === 'low' }), track: createTrack(), m: '', here: false, speed: 0, stride: 0, since: 0, area: d.m }); update(uid, d);
 }
 function update(uid, d) {
-  const g = G, o = g.others.get(uid); if (!o) return add(uid, d); if (!d) return; if (d.m !== o.area) { o.area = d.m; o.since = now(); o.gone = false; o.track.clear(); } o.data = d;
+  const g = G, o = g.others.get(uid); if (!o) return add(uid, d); if (!d) return; if (d.m !== o.area) { o.area = d.m; o.since = now(); o.gone = false; o.track.clear(); }
+  if (o.data !== d) { progress(d.name || uid, o.data.slaps || 0, d.slaps || 0); if (d.won && d.won !== o.data.won && d.won === slotAt(now()) && g.net) wonBy(d.name || uid, d.won); } o.data = d;
   const id = shown(o); o.p.hand.set(gloveIn(d.m, id)); if (id === 'overkill') o.p.hand.lit(!(d.out > now())); dressOther(o); show(true);
 }
 function remove(uid) { const g = G, o = g.others.get(uid); if (!o) return; stopTrail(o); o.p.dispose(); g.others.delete(uid); const b = g.bubbles.get(uid); if (b) { b.el.remove(); g.bubbles.delete(uid); } show(true); }
@@ -710,8 +715,17 @@ function seen(f) {
 }
 
 // ---------------- chat, bubbles and emotes ----------------
+// The game's own news, written like Overcontrol RNG's: in General what is going on, in Server who got what.
+const news = (text, color, ch) => { if (G && G.chat) G.chat.system(`[Server]: ${text}`, color, ch); };
+const ROUND = [1000, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000];
+function progress(name, was, is) {   // someone's slaps went from was to is
+  if (!(is > was)) return;
+  for (const v of GLOVES) if (v.kind !== 'paid' && v.cost > was && v.cost <= is) news(`${name} HAS UNLOCKED ${v.name.toUpperCase()}, ${v.cost.toLocaleString('en-US')} SLAPS`, '#F1C865', 'server');
+  const r = ROUND.filter(x => x > was && x <= is).pop(); if (r) news(`${name} HAS REACHED ${r.toLocaleString('en-US')} SLAPS`, '#9ED8C6', 'server');
+}
+const wonBy = (name, slot) => { const p = prizeOf(slot); news(`${name} HAS WON THE TOURNAMENT: ${p.slaps} SLAPS AND ${p.shards} SHARDS`, '#FFD54F', 'server'); };
 function bubble(uid, name, text) {
-  const g = G; let b = g.bubbles.get(uid); if (!b) { const el = document.createElement('div'); el.className = 'sf-bubble'; $q('.sf-bubbles').appendChild(el); b = { el }; g.bubbles.set(uid, b); } b.el.textContent = text; b.until = now() + 7000;
+  const g = G; let b = g.bubbles.get(uid); if (!b) { const el = document.createElement('div'); el.className = 'oc-bubble'; $q('.sf-bubbles').appendChild(el); b = { el }; g.bubbles.set(uid, b); } b.el.textContent = text; b.until = now() + 7000;
 }
 function bubbles() {
   const g = G; for (const [uid, b] of g.bubbles) {
@@ -721,7 +735,7 @@ function bubbles() {
   }
 }
 function chatCommand(cmd, args) {
-  if (cmd === 'e' || cmd === 'emote') { const plain = s => s.toLowerCase().replace(/\s+/g, ''), l = ringList().filter(Boolean), e = l.find(x => plain(x.name) === plain(args.join(''))); if (e) emote(e.id); else G.chat.system('Emotes: ' + l.map(x => '/e ' + x.name.toLowerCase()).join(', '), '#CDBFA6'); return true; }
+  if (cmd === 'e' || cmd === 'emote') { const plain = s => s.toLowerCase().replace(/\s+/g, ''), l = ringList().filter(Boolean), e = l.find(x => plain(x.name) === plain(args.join(''))); if (e) emote(e.id); else G.chat.system('Emotes: ' + l.map(x => '/e ' + x.name.toLowerCase()).join(', '), '#bdbdbd'); return true; }
   if (cmd === 'dance' || cmd === 'wave') { emote(cmd); return true; }
   return false;
 }
@@ -740,7 +754,7 @@ function menus() {
   const act = {
     wear, effect: async id => { const a = await set('effect', { id }); g.net.update({ fx: id || null }); return a; }, buy: id => set('buy', { id }), crate: () => set('crate'), daily: () => set('daily'), convert: n => set('convert', { n }),
     friends: () => api.friends(), invite: to => set('invite', { to }), emotes: () => api.emotes(), buyEmote: id => api.buyEmote(id), saveRing: ids => api.saveRing(ids), emoteRing: toggleRing, setting,
-    lobby: () => { if (g.tour) leaveTour(); else go('lobby'); }, leave: () => close(), joinTour,
+    lobby: () => { if (g.tour) leaveTour(); else go('lobby'); }, leave: () => close(), joinTour, chat: () => { if (g.chat) g.chat.focus(); },
     owner: { find: async who => (await set('owner', { who, what: 'find' })).who, do: async (who, what, v) => { const them = (await set('owner', { who, what, ...(what === 'giveGlove' || what === 'takeGlove' ? { glove: v } : { n: v }) })).who; if (G === g && g.net && them && them.name !== g.me.name && g.net.roster[them.name]) g.net.ok(them.name); return them; } },   // (their game looks again: lookAgain)
   };
   g.ui = createUi({ root: g.root, act, still: g.still, touch: g.touch, now, sound: n => g.sfx.play(n) });

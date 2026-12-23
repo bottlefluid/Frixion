@@ -5687,8 +5687,10 @@ body.slapfall-open :is(#card-pay-modal, #confirm-modal, #toast-stack) { z-index:
 body:is(.slapfall-open, .ocrng-open) #toast-stack { pointer-events: none; align-items: flex-end; max-width: 400px; }
 body:is(.slapfall-open, .ocrng-open) .toast[role=button] { pointer-events: auto; }
 body.slapfall-open #toast-stack { bottom: 124px; }
-@media (orientation: landscape) { body.is-touch:is(.slapfall-open, .ocrng-open) #toast-stack { top: 58px; bottom: auto; left: 150px; right: 204px; max-width: none; } }
+@media (orientation: landscape) { body.is-touch:is(.slapfall-open, .ocrng-open) #toast-stack { top: 58px; bottom: auto; left: calc(150px + env(safe-area-inset-left, 0px)); right: calc(204px + env(safe-area-inset-right, 0px)); max-width: none; } }
 body.ocrng-open #toast-stack { z-index: 2100; }   /* (an invitation to Slapfall shows over Overcontrol RNG too) */
+/* the overlay (Shift + `) opens over both 3D games, without the blur: that would be worked out again for every frame of the game */
+body:is(.slapfall-open, .ocrng-open) #ov-root { z-index: 2050; -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* Games page: the Steal a Character banner, with characters walking down a runway along its bottom edge */
 .fg-feature.sac { padding-bottom: 50px; background: radial-gradient(120% 140% at 85% 15%, #ff5fa2 0%, #7c3aed 50%, #1b0b3a 100%); }

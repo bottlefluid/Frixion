@@ -3336,6 +3336,17 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-23', notes: [
+    'Slapfall has the same chat as Overcontrol RNG now, with the General and Server tabs, /help and /clear. General says when a tournament starts, and Server shows who unlocked a glove.',
+    'Overcontrol RNG: large numbers are short now, like 31.7m or 300k. Stats also shows the full number.',
+    'Shift + ` opens the overlay in Slapfall and Overcontrol RNG too.',
+    'Phones: the picture in Slapfall and Overcontrol RNG keeps its shape, is sharper and fills the whole screen.',
+    'Overcontrol RNG on phones: you can turn the camera while you walk, hold Jump to keep jumping, and use the Down button while you fly.',
+    'Slapfall and Overcontrol RNG: buttons no longer cover each other on small phones, tablets and small windows.',
+    'Slapfall: the signs can be read from behind too.',
+    'Overcontrol RNG: lamps no longer turn the ground white at night, long aura names are centered when you roll them, and the Commander\'s fight no longer stops when a soldier lands the last hit.',
+    'The same message shows once now instead of stacking up.',
+  ] },
   { date: '2026-12-22', notes: [
     'Every bundle has its own animated title now: Star Eater in the Black Hole Bundle, Deep Diver in the Water Bundle and Whirlwind in the Tornado Bundle. If you already own the rest of a bundle, you only pay for the title. They\'re also sold separately in the Titles tab.',
     'Overcontrol RNG: the whole map is new and over 4 times as big. The trees are tall, the mountain has a trail to the top, waterfalls and a cave, the Jester has a big circus tent, and there are beaches, a river and a lake. Every old place is still on it.',
@@ -4036,7 +4047,10 @@ function toast(msg, type = '') {
   const el = document.createElement('div');
   el.className = 'toast' + (type ? ' ' + type : '');
   el.textContent = msg;
-  $('toast-stack').appendChild(el);
+  // the same message again (a button pressed a few times) comes in once more instead of piling up
+  const stack = $('toast-stack'), same = [...stack.children].find(t => t.className === el.className && t.textContent === el.textContent && !t.hasAttribute('role'));
+  if (same) same.remove();
+  stack.appendChild(el);
   setTimeout(() => el.remove(), 4000);
 }
 // Shared by avatarHTML() and the profile modal (which builds its own avatar
@@ -7921,7 +7935,7 @@ function showCustomizeHalf(half, want) {
   $('cz-avatar').classList.toggle('hidden', half !== 'avatar');
   $('inventory-view').classList.toggle('hidden', half !== 'profile');
   syncCustomizeOrbs();
-  ensureCatalogsLoaded(); ensureAvatarItems();
+  ensureCatalogsLoaded(); ensureAvatarItems(true);
   if (half === 'avatar') openAvatarHalf(want); else openInventory();
 }
 function openAvatarHalf(want) {
@@ -7988,8 +8002,8 @@ async function openAvatarMaker(want) {
   try {
     if (!avatarMakerMod) avatarMakerMod = import('./games/avatar/maker.js?v=1');
     const m = await avatarMakerMod;
-    await ensureAvatarItems();
-    if (avatarItemsState === 'off') toast('Avatar items aren\'t set up on the server yet, so nothing can be saved.', 'error');
+    await ensureAvatarItems(true);
+    avatarItemsIn.then(() => { if (avatarItemsState === 'off') toast('Avatar items can\'t be saved yet. The Owner has to run SQL 024 first.', 'error'); });
     await m.openMaker({ ...want });
   } catch (e) { avatarMakerMod = null; console.error(e); toast('The item maker could not load. Check your connection and try again.', 'error'); }
 }
@@ -8007,8 +8021,11 @@ function loadAvatarKit() {
   if (!avatarKitLoad) avatarKitLoad = import('./games/avatar/items.js').then(m => { avatarKit = m; listAvatarItems(); return m; }, e => { avatarKitLoad = null; throw e; });
   return avatarKitLoad;
 }
-function ensureAvatarItems() {
+// again: someone opened a place that needs them. When their table wasn't there the last time (its SQL ran after this page was
+// opened), it's looked for again, so nobody has to restart the app.
+function ensureAvatarItems(again) {
   if (!myUid || OVERLAY_WINDOW) return loadAvatarKit().then(() => {});
+  if (again === true && avatarItemsState === 'off') { avatarItemsReady = null; catalogsStarted.delete('avatar'); }
   if (!avatarItemsReady) {
     const uid = myUid; let got;
     avatarItemsState = 'wait';
@@ -22659,7 +22676,7 @@ function shopEquipEggs(key, id) {
 }
 
 function openShop() {
-  ensureCatalogsLoaded(); ensureAvatarItems();
+  ensureCatalogsLoaded(); ensureAvatarItems(true);
   shopActiveTab = 'featured';
   shopSectionMode = 'classic';
   Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
@@ -23062,7 +23079,7 @@ function openAdminEntry() {
 
 let adminSelectedUser = null;
 function openAdminPanel() {
-  ensureCatalogsLoaded(); ensureAvatarItems();
+  ensureCatalogsLoaded(); ensureAvatarItems(true);
   $('admin-panel-title').textContent = isOwner ? ownerPanelName() : 'Admin Panel';
   // Players and System Hub are two faces of the same panel — the owner sees
   // System Hub in Players' place (it does everything Players did, plus the
@@ -25258,7 +25275,7 @@ document.querySelectorAll('.shop-mgr-tab').forEach(tab => {
     if (section === 'music') updateMusicCardPreview();
     if (section === 'pings') updatePingCardPreview();
     if (section === 'bankcards') initBankCardManager();
-    if (section === 'avatar') { ensureAvatarItems(); renderAdminAvatarList(); }
+    if (section === 'avatar') { ensureAvatarItems(true); renderAdminAvatarList(); }
   };
 });
 
@@ -25270,7 +25287,7 @@ function renderAdminAvatarList() {
   wrap.innerHTML = items.map(i => {
     const by = shopItemCreator(i);
     return `<div class="admin-emoji-chip editable${canEditShopItem(i) ? '' : ' locked'}" data-id="${esc(i.id)}" title="Click to change it"><span class="admin-chip-av">${avatarPicHTML(i)}</span><span>${esc(i.name)}</span><span class="admin-chip-tag">${esc(tag(i))}</span>${by ? `<span class="admin-chip-by">by ${esc(shopCreatorName(by))}</span>` : ''}</div>`;
-  }).join('') || `<div class="empty">${avatarItemsState === 'wait' ? 'Loading...' : avatarItemsState === 'off' ? 'Avatar items aren\'t set up on the server yet.' : 'No staff-made avatar items yet.'}</div>`;
+  }).join('') || `<div class="empty">${avatarItemsState === 'wait' ? 'Loading...' : avatarItemsState === 'off' ? 'The Owner has to run SQL 024 first.' : 'No staff-made avatar items yet.'}</div>`;
   wrap.querySelectorAll('.admin-emoji-chip').forEach(c => { c.onclick = () => openAvatarMaker({ id: c.dataset.id }); });
   // who made each one, looked up once
   const need = [...new Set(items.map(shopItemCreator).filter(u => u && !profileCache[u] && !shopCreatorRequested.has(u)))];
@@ -25920,10 +25937,10 @@ async function renderAdminActions() {
     <div class="admin-block" id="admin-xp-block">
       <div class="ab-title">Seasonal Pass XP · <span id="admin-xp-now">Loading…</span></div>
       <div class="ab-row">
-        <input id="admin-xp-amt" type="number" min="1" max="100000" step="1" placeholder="Amount of XP" aria-label="Amount of XP" class="fld-input">
+        <input id="admin-xp-amt" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Amount of XP, or Inf" aria-label="Amount of XP, or Inf" class="fld-input">
         <button type="button" class="btn-accent-inline slim" id="admin-xp-give" disabled>Give</button>
       </div>
-      <div class="ab-note" id="admin-xp-note" style="margin-top:6px;">They get exactly this much. XP boosts don't change it. Only the Owner can give XP.</div>
+      <div class="ab-note" id="admin-xp-note" style="margin-top:6px;">Any whole number. Inf gives the most a pass can hold. XP boosts don't change it. Only the Owner can give XP.</div>
     </div>` : ''}
     <div class="admin-block">
       <div class="ab-title">Frixion Premium · ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}</div>
@@ -26148,13 +26165,13 @@ async function loadAdminXpBlock(username) {
   };
   const fail = e => { if (mine()) $('admin-xp-now').textContent = e.message || 'Could not load it.'; };
   btn.onclick = async () => {
-    const xp = Number(amt.value);
-    if (!Number.isInteger(xp) || xp < 1 || xp > 100000) { toast('Enter a whole number from 1 to 100,000.', 'error'); return; }
+    const xp = amt.value.replace(/[,\s]/g, ''), inf = /^(?:inf|infinite|infinity|\u221e)$/i.test(xp);
+    if (!inf && !/^\d+$/.test(xp)) { toast('Enter a whole number, or Inf.', 'error'); return; }
     btn.disabled = true;
     try {
-      show(await orbsCall('season', { action: 'owner_give', to: username, xp }));
+      const r = await orbsCall('season', { action: 'owner_give', to: username, xp }); show(r);
       amt.value = '';
-      toast(`Gave ${xp.toLocaleString()} XP to ${username}.`);
+      toast(r.full ? `${username} has the most XP a pass can hold now.` : `Gave ${BigInt(xp).toLocaleString()} XP to ${username}.`);
       if (username === myUid && window.FxSeason) FxSeason.load();
     } catch (e) { toast(e.message || 'Could not give XP.', 'error'); btn.disabled = false; }
   };
@@ -31422,7 +31439,7 @@ function openSlapfall() {
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Slapfall')) return;
   setGameApi();
-  if (ocrngPending || document.getElementById('ocrng')) { ocrngOpenGen++; ocrngPending = false; if (ocrngModule) ocrngModule.then(m => m.close()).catch(() => {}); }   // (one 3D game at a time)
+  if (ocrngPending || document.getElementById('ocrng')) closeOcrng();   // (one 3D game at a time)
   const gen = ++slapGen;
   slapPending = true;
   if (!slapModule) slapModule = import('./games/slapfall/slapfall.js?v=1');
@@ -31443,6 +31460,14 @@ function openSlapfall() {
 function closeSlapfall() {
   slapGen++; slapPending = false;
   if (slapModule) slapModule.then(m => m.close()).catch(() => {});
+}
+function closeOcrng() {
+  ocrngOpenGen++; ocrngPending = false;
+  if (ocrngModule) ocrngModule.then(m => m.close()).catch(() => {});
+}
+function close3dGames() {
+  if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
+  if (slapPending || document.getElementById('slapfall')) closeSlapfall();
 }
 // what only Slapfall gets from Frixion, next to what every 3D game gets
 const slapApi = {
@@ -32384,11 +32409,7 @@ function qoToggledShut(x) {
   else if (x.t === 'sapphireai' && $('sapphire-ai-modal') && !$('sapphire-ai-modal').classList.contains('hidden')) { closeModal('sapphire-ai-modal'); shut = true; }
   else if (x.t === 'blackmarket' && $('hack-win') && !$('hack-win').classList.contains('hidden')) { $('hack-win').classList.add('hidden'); shut = true; }
   else if (x.t === 'panel' && $('admin-panel-modal') && !$('admin-panel-modal').classList.contains('hidden')) { closeModal('admin-panel-modal'); shut = true; }
-  else if (x.t === 'game' && x.id === 'ocrng' && (ocrngPending || document.getElementById('ocrng'))) {
-    ocrngOpenGen++; ocrngPending = false;
-    if (ocrngModule) ocrngModule.then(m => m.close()).catch(() => {});
-    shut = true;
-  }
+  else if (x.t === 'game' && x.id === 'ocrng' && (ocrngPending || document.getElementById('ocrng'))) { closeOcrng(); shut = true; }
   else if (x.t === 'game' && x.id === 'slapfall' && (slapPending || document.getElementById('slapfall'))) { closeSlapfall(); shut = true; }
   else if (x.t === 'game' && gameWin && !gameWin.hidden && currentGameId === x.id) { closeGame(); shut = true; }
   if (shut) {   // (an easter egg: five times in ten seconds)
@@ -32402,6 +32423,7 @@ function qoOpen(x) {
   if (qoToggledShut(x)) return;
   eggFind('quickopen');   // (an easter egg)
   if (x.t !== 'game' && gameWin && !gameWin.hidden) closeGame();
+  if (x.t !== 'game') close3dGames();
   if (x.t !== 'settings') closeModal('settings-modal');
   const gone = () => toast('That no longer exists. Change the shortcut in Settings > Quick Open.', 'error');
   if (x.t === 'settings') { openSettings(); return; }
@@ -32565,12 +32587,13 @@ window.addEventListener('keydown', (e) => {
   if (ovOpen && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); ovClose(); return; }
   const b = ovGetBind();
   if (!ovMatches(e, b)) return;
-  // Don't hijack a character while typing in a normal message box. Inside games and
+  // Don't hijack a character while typing in a normal message box (a 3D game's chat is one too). Inside games and
   // inside the overlay itself the shortcut always works.
   const t = document.activeElement;
   const inGame = !!(gameWin && !gameWin.hidden);
   const plain = !b.ctrl && !b.alt && !b.meta;
-  if (plain && isTypingTarget(t) && !(ovRoot && ovRoot.contains(t)) && !inGame) return;
+  const slider = !!t && t.tagName === 'INPUT' && /^(range|checkbox|radio|button)$/.test(t.type);
+  if (plain && isTypingTarget(t) && !slider && !(ovRoot && ovRoot.contains(t)) && !inGame) return;
   e.preventDefault(); e.stopImmediatePropagation();
   if (ovOpen) ovClose(); else ovShow();
 }, true);
@@ -32582,6 +32605,8 @@ function ovShow() {
   ovPrevFocus = document.activeElement;
   ovOpen = true;
   ovRoot.hidden = false;
+  document.body.classList.add('ov-open');   // (a 3D game leaves the keys and the mouse alone while this is there)
+  if (document.pointerLockElement) document.exitPointerLock();
   ovPlaceWindow(ovPanel, 'panel', OV_PANEL_MIN, ovDefaultPanelRect);
   ovRoot.querySelectorAll('.ov-tab').forEach(t => t.classList.toggle('on', t.dataset.ovTab === ovTab));
   ovRoot.querySelector('.ov-search').value = ovQuery;
@@ -32596,6 +32621,7 @@ function ovClose() {
   if (ovOpen) {
     ovOpen = false;
     ovRoot.hidden = true;
+    document.body.classList.remove('ov-open');
     clearInterval(ovTimer);
     ovChats.slice().forEach(c => ovCloseChat(c, false));
     ovStopBrowsing();

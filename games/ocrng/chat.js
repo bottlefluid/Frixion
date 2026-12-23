@@ -1,18 +1,26 @@
-// Overcontrol RNG: the in-game chat, like Roblox's. Press / (or tap the chat button) to type, Enter to send.
-// Nothing is saved: a message lives in the Realtime Database for 20 seconds so everyone in the lobby sees it, then it
-// deletes itself (and anything left behind is removed when its sender disconnects). The game also posts its own
-// server messages here: biomes starting, the Jester, rare rolls.
+// The chat of Frixion's 3D games (Overcontrol RNG and Slapfall have the same one), like Roblox's. Press / (or tap the
+// chat button) to type, Enter to send. Nothing is saved: a message lives in the Realtime Database for 20 seconds so
+// everyone in the game sees it, then it deletes itself (and anything left behind is removed when its sender disconnects).
+// The games also post their own news here: biomes starting, the Jester, rare rolls, tournaments, unlocked gloves.
 const NAME_COLORS = ['#fd2943', '#01a2ff', '#02b857', '#a75ea6', '#f0841c', '#ebc71e', '#e8b0d7', '#d7c59a'];
 const nameColor = name => { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return NAME_COLORS[h % NAME_COLORS.length]; };
 
-// path: where the messages go (Steal a Character has its own chat)
-export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path = 'ocrng/chat' }) {
+// Its look (chat.css) and its font, asked for as soon as a game loads, so the chat never shows without them.
+(() => {
+  const add = (id, href) => { if (document.getElementById(id)) return; const l = document.createElement('link'); l.id = id; l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); };
+  add('oc-chat-css', new URL('./chat.css?v=1', import.meta.url).href);
+  add('ocrng-font', 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap');
+})();
+
+// path: where the messages go (each game has its own). touch: a phone, so the words don't name keys.
+// welcome, help: the first line, and what /help says.
+export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path = 'ocrng/chat', touch = false, welcome = '', help = '' }) {
   const box = document.createElement('div');
   box.className = 'oc-chat idle';
   // two tabs like a Roblox chat window: General (players and the game) and Server (who found what, everywhere)
   box.innerHTML = '<div class="oc-chat-tabs"><button type="button" data-ch="general" class="on">General</button><button type="button" data-ch="server">Server<i class="oc-chat-new hidden"></i></button></div>'
     + '<div class="oc-chat-log" data-ch="general"></div><div class="oc-chat-log hidden" data-ch="server"></div>'
-    + '<form class="oc-chat-bar"><input class="oc-chat-input" maxlength="150" autocomplete="off" spellcheck="false" placeholder="To chat click here or press &quot;/&quot; key"></form>';
+    + '<form class="oc-chat-bar"><input class="oc-chat-input" maxlength="150" autocomplete="off" spellcheck="false" aria-label="Chat" enterkeyhint="send" placeholder="' + (touch ? 'Tap here to chat' : 'To chat click here or press &quot;/&quot; key') + '"></form>';
   host.appendChild(box);
   const logs = { general: box.querySelector('[data-ch="general"].oc-chat-log'), server: box.querySelector('[data-ch="server"].oc-chat-log') };
   const log = logs.general, form = box.querySelector('form'), input = box.querySelector('input');
@@ -66,13 +74,18 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
     input.value = '';
     if (!text) { input.blur(); return; }
     // a command if it is one; anything else that starts with / is just said, slash and all
-    if (text.startsWith('/') && onCommand) { const [cmd, ...args] = text.slice(1).split(' '); if (cmd && onCommand(cmd.toLowerCase(), args)) return; }
+    if (text.startsWith('/')) {
+      const [cmd, ...args] = text.slice(1).split(' '), what = cmd.toLowerCase();
+      if (what === 'help' && help) { api.system(help, '#bdbdbd'); return; }
+      if (what === 'clear') { log.innerHTML = ''; return; }
+      if (cmd && onCommand && onCommand(what, args)) return;
+    }
     if (Date.now() - lastSent < 900) { api.system('You are sending messages too fast.', '#ff8a80'); return; }
     lastSent = Date.now();
     // same word filter as the main chat (script.js; Owner and Co-Owner are exempt)
     if (typeof window.applyMessageFilter === 'function') text = window.applyMessageFilter(text).slice(0, 150);
     if (!ref) { line(`<b style="color:${nameColor(name)}">[${esc(name)}]:</b> <span>${esc(text)}</span>`); if (onMessage) onMessage(uid, name, text); return; }
-    const r = ref.push({ uid, name, text, t: Date.now() });
+    const r = ref.push({ uid, name, text, t: Date.now() }, err => { if (err) api.system('Your message could not be sent.', '#ff8a80'); });
     r.onDisconnect().remove();
     setTimeout(() => { r.remove().catch(() => {}); r.onDisconnect().cancel(); }, 20000);
   });
@@ -90,9 +103,10 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
       const el = line(`<span style="color:${color}">${esc(text)}</span>`, 'sys', ch);
       if (key) again[key] = { el, text, t, n: 1 };
     },
-    focus() { input.focus(); },
+    focus() { wake(); input.focus(); },   // (awake first: on a phone the line isn't there while the chat rests)
     get typing() { return document.activeElement === input; },
     destroy() { if (off) off(); clearTimeout(idleTimer); box.remove(); },
   };
+  if (welcome) api.system(welcome, '#bdbdbd');
   return api;
 }

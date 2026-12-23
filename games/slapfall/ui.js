@@ -154,7 +154,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
       <filter id="sfu-fuzz" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".55" numOctaves="3" seed="2"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.5 0 0 0 -.62"/></filter>
       <pattern id="sfu-felt" width="64" height="64" patternUnits="userSpaceOnUse"><rect width="64" height="64" filter="url(#sfu-fuzz)"/></pattern></defs></svg>
     <div class="sfu-hud">
-      <div class="sfu-corner"><button type="button" class="sfu-menubtn" data-do="corner" aria-expanded="false" aria-haspopup="true"><i></i>Menu</button><div class="sfu-drop" hidden>${btn('Back to the Lobby', 'lobby', { cls: 'plain' })}${btn('Leave Slapfall', 'leave', { cls: 'brick' })}</div></div>
+      <div class="sfu-corner"><button type="button" class="sfu-menubtn" data-do="corner" aria-expanded="false" aria-haspopup="true" aria-label="Menu"><i></i><span>Menu</span></button><button type="button" class="sfu-menubtn sfu-talk" data-do="talk" aria-label="Chat"${val(touch) ? '' : ' title="Chat (/)"'}>${svg(24, 24, '<path d="M4 5.500h16v10H10l-4.500 3.500v-3.500H4z"/>')}</button><div class="sfu-drop" hidden>${btn('Back to the Lobby', 'lobby', { cls: 'plain' })}${btn('Leave Slapfall', 'leave', { cls: 'brick' })}</div></div>
       <nav class="sfu-side" aria-label="Menus"><button type="button" class="sfu-fold" data-do="fold" aria-label="Menus"><i></i></button><div class="sfu-patches">${MENUS.map(([id, name, short], i) => `<button type="button" data-do="open" data-v="${id}" aria-label="${name}" class="sfu-one is-${id}" style="--i:${i}">${patch(id, i + 1)}${id === 'daily' ? '<b class="sfu-pin" hidden></b>' : ''}<span>${short || name}</span></button>`).join('')}</div></nav>
       <div class="sfu-tour" hidden></div><ol class="sfu-list" aria-label="Players here"></ol>
       <div class="sfu-low"><div class="sfu-prompt" hidden></div><div class="sfu-hp" role="img" hidden><i></i></div><div class="sfu-ability" hidden></div></div>
@@ -279,7 +279,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
       return { body: `<form class="sfu-tools" data-form="find">${find('who', V.whoText || '', 'Username')}<button type="submit" class="sfu-btn"><span>${busy('find') ? 'Finding' : 'Find'}</span></button></form>
         ${here.length ? `<div class="sfu-here">${here.map(x => `<button type="button" data-do="who" data-v="${esc(x.uid)}" class="${p && p.name === x.uid ? 'is-on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
         ${p ? `<div class="sfu-person" data-k="p-${esc(p.name)}"><div class="sfu-personhead"><h3>${esc(p.name)}</h3>${label(slapIc, num(p.slaps), 'Slaps')}${label(shardIc, num(p.shards), 'Shards')}</div>
-          <div class="sfu-ownslaps"><b>Slaps</b><input type="text" inputmode="numeric" data-in="amount" value="${esc(V.amount || '')}" placeholder="0" maxlength="9" aria-label="Slaps">${btn('Give', 'own', { v: 'giveSlaps', off: !n })}${btn('Remove', 'own', { v: 'removeSlaps', off: !n, cls: 'brick' })}${btn('Set', 'own', { v: 'setSlaps', off: !/^\d+$/.test(V.amount || ''), cls: 'plain' })}</div>
+          <div class="sfu-ownslaps"><b>Slaps</b><input type="text" inputmode="numeric" data-in="amount" value="${esc(V.amount || '')}" placeholder="0" maxlength="16" aria-label="Slaps">${btn('Give', 'own', { v: 'giveSlaps', off: !n })}${btn('Remove', 'own', { v: 'removeSlaps', off: !n, cls: 'brick' })}${btn('Set', 'own', { v: 'setSlaps', off: !/^\d+$/.test(V.amount || ''), cls: 'plain' })}</div>
           <ul class="sfu-owngloves">${GLOVES.map(g => `<li>${pic(g.id)}<span>${esc(g.name)}</span>${g.cost || g.kind !== 'slaps' ? flip((p.gloves || []).includes(g.id), 'ownGlove', `${g.name} for ${p.name}`, g.id) : '<small>Always</small>'}</li>`).join('')}</ul>
           <div class="sfu-reset"><b>Reset progress</b>${V.reset === undefined ? btn('Reset', 'askReset', { cls: 'brick' }) : `<label>Type ${esc(p.name)} to reset all of their progress.<input type="text" data-in="reset" value="${esc(V.reset)}" autocomplete="off" spellcheck="false" maxlength="40"></label>${btn('Cancel', 'noReset', { cls: 'plain' })}${btn('Reset', 'own', { v: 'reset', cls: 'brick', off: V.reset.trim().toLowerCase() !== p.name.toLowerCase() })}`}</div></div>` : ''}` };
     },
@@ -340,6 +340,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   const DO = {
     open(v) { open(v); }, shut() { close(); }, back() { V.look = null; if (stopFx) stopFx(); draw(); }, corner() { corner(q('.sfu-drop').hidden); },
     fold() { folded = !folded; try { localStorage.setItem('slapfall.side', folded ? '1' : '0'); } catch (e) {} sound('click'); hud(); },
+    talk() { corner(false); if (act.chat) act.chat(); },
     lobby() { corner(false); Promise.resolve().then(() => act.lobby()).catch(bad); }, leave() { corner(false); Promise.resolve().then(() => act.leave()).catch(bad); },
     tourOn() { Promise.resolve().then(() => act.joinTour(true)).catch(bad); }, tourOff() { Promise.resolve().then(() => act.joinTour(false)).catch(bad); },
     tab(v) { V.tab = v; V.look = null; V.find = ''; const f = room.querySelector('.sfu-find input'); if (f) f.value = ''; draw(); }, look(v) { V.look = { tab: V.tab || 'gloves', id: v }; draw(); room.querySelector('.sfu-hang').focus({ preventScroll: true }); },
@@ -385,7 +386,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   on(el, 'error', e => { const p = e.target.dataset && e.target.dataset.pic; if (!p || missing.has(p)) return; missing.add(p); requestAnimationFrame(() => { hud(); draw(); }); }, true);
   on(room, 'keydown', e => { if (e.target.classList && e.target.classList.contains('er-place') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); place(+e.target.dataset.place); } if (!(e.ctrlKey || e.metaKey || e.altKey)) e.stopPropagation(); });
   on(document, 'keydown', e => {
-    if (document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return;   // (one of Frixion's own windows is open over the game)
+    if (document.querySelector('body.ov-open, #card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return;   // (one of Frixion's own windows is open over the game)
     if (!menu) { if (e.key === 'Escape' && !q('.sfu-drop').hidden) { corner(false); e.stopPropagation(); e.preventDefault(); } return; }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (V.crate) (V.crate.done ? DO.crateDone : DO.skip)(); else if (V.ask) DO.noAsk(); else if (V.look) DO.back(); else close(); return; }
     if (e.key === 'Tab') {

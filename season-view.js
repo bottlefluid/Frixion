@@ -328,7 +328,7 @@ function passHTML(s) {
         <h2 class="sp-title">${esc(se.name)}</h2><p class="sp-blurb">${esc(se.month)} Seasonal Pass. ${esc(se.blurb)}</p><div class="sp-chips">${chips.join('')}</div>
         <div class="sp-lvl"><div class="sp-lvl-b">${look.badge}<span><i>Level</i><b>${x.level}</b></span></div>
           <div class="sp-lvl-t"><div class="sp-lvl-n">${next ? `<b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to level ${x.level + 1}` : `Pass finished. <b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to ${fmtOrbs(en.orbs)} more Orbs`}</div>${barHTML(x.into, x.need)}
-          ${s.ready ? `<button type="button" class="sp-btn" data-sv="claim-all"${P.busy ? ' disabled' : ''}>${s.ready === 1 ? 'Claim 1 reward' : `Claim all ${s.ready} rewards`}</button>` : ''}</div></div>
+          ${s.ready ? `<button type="button" class="sp-btn" data-sv="claim-all"${P.busy ? ' disabled' : ''}>${s.ready === 1 ? 'Claim 1 reward' : `Claim all ${num(s.ready).toLocaleString()} rewards`}</button>` : ''}</div></div>
       </div>
       <aside class="sp-stage" aria-live="polite">${stageHTML(s)}</aside>
     </header>

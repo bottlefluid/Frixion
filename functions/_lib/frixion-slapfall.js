@@ -23,7 +23,7 @@ const HOLDS = 60, START = 5;          // a bucket holds this many seconds, and a
 const HURT = 2, HOT = 3;              // hits a second: on one person, and with OVERKILL
 const SEEN = 600000, ALIVE = 20000;   // how long someone counts as here, and as still in a tournament
 const FIRST_WIN = 12000, LAST_WIN = 30000, WITNESS = 60000;   // WITNESS: how long ago someone else must have seen the winner on the stage at most
-const MOST = 1e12, TOP_KEEP = 25, TOP_SHOW = 10, TOUR_FULL = 32, INVITE_AGAIN = 30000;
+const MOST = 1e15, TOP_KEEP = 25, TOP_SHOW = 10, TOUR_FULL = 32, INVITE_AGAIN = 30000;
 
 const list = v => (Array.isArray(v) ? v : []);
 const count = v => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -324,7 +324,7 @@ export async function slapfallRoute(env, body, deps) {
   }
 
   if (action === 'owner') {
-    const who = String(b.who || '').trim(), real = USERNAME.test(who), what = String(b.what || 'find'), n = whole(b.n, what === 'setSlaps' ? 0 : 1, MOST);
+    const who = String(b.who || '').trim(), real = USERNAME.test(who), what = String(b.what || 'find'), n = whole(b.n, 0, Infinity);   // (any number: a save holds up to MOST)
     for (let t = 0; t < 8; t++) {
       await wait(t);
       const [prof, own, ...found] = await fsGetMany(env, [`users/${me.name}`, path, ...(real ? [`users/${who}`, slapfallPath(who)] : [])]);
@@ -343,7 +343,7 @@ export async function slapfallRoute(env, body, deps) {
         if (n === null) fail(400, 'Enter a whole number of slaps.');
         if (what === 'giveSlaps') addSlaps(s, n);
         else if (what === 'removeSlaps') { s.total = Math.max(0, s.total - Math.min(n, s.slaps)); s.slaps = Math.max(0, s.slaps - n); }
-        else { s.slaps = s.total = n; unlock(s); }
+        else { s.slaps = s.total = Math.min(MOST, n); unlock(s); }
       } else if (what === 'reset') {   // (what they paid Gubbycoin for stays theirs, and so do the gloves the Owner took)
         Object.assign(s, { slaps: 0, total: 0, hits: 0, shards: 0, gloves: GLOVES.filter(g => (g.kind === 'paid' ? s.gloves.includes(g.id) : g.id === 'default')).map(g => g.id), effects: [], effect: null, dailyDay: 0 });
         if (!s.gloves.includes(s.glove)) s.glove = 'default';

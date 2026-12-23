@@ -46,7 +46,7 @@ const HOUR = 3600000, DAY = 86400000;
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
 const PEOPLE = { Ann: {}, Bea: {}, Cal: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Dee: { subPlan: 'max', subUntil: Date.now() + 60 * DAY }, Eli: { subPlan: 'ultra', subUntil: Date.now() + 60 * DAY },
-  Fay: { subPlan: 'plus', subUntil: Date.now() + 60 * DAY }, Root: {}, Coo: { coowner: true }, Ops: { op: true }, Fake: { owner: true }, Ned: {}, Oda: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Pam: {}, Gus: {}, Hal: {}, Ivy: {}, Jon: { orbs: 900000 }, Kim: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Lou: {}, Max: {} };
+  Fay: { subPlan: 'plus', subUntil: Date.now() + 60 * DAY }, Root: {}, Coo: { coowner: true }, Ops: { op: true }, Fake: { owner: true }, Ned: {}, Oda: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Pam: {}, Una: {}, Vic: {}, Gus: {}, Hal: {}, Ivy: {}, Jon: { orbs: 900000 }, Kim: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Lou: {}, Max: {} };
 for (const [name, extra] of Object.entries(PEOPLE)) {
   await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf(name), { username: name }]);
   await db.query('insert into public.users (id, data) values ($1, $2)', [name, { username: name, authUid: uidOf(name), orbs: 1000, ...extra }]);
@@ -309,9 +309,18 @@ section('5c. Giving XP: the Owner only');
   await Promise.all([1, 2, 3, 4, 5].map(() => give('Root', 'Pam', 100)));
   x = await season('Pam'); check('five at the same time all count', x.xp.total === 900 && x.claimed.f.join() === '6', x.xp);
   r = await give('Root', 'Root', 50); check('the Owner can give it to themselves', r.status === 200 && r.xp.total === 50, r);
-  for (const bad of [0, -5, 1.5, 100001, 'abc', null]) { const q = await give('Root', 'Pam', bad); if (q.status !== 400) check('odd amounts are refused: ' + bad, false, q); }
+  for (const bad of [-5, 1.5, 'abc', '1e5', '', null]) { const q = await give('Root', 'Pam', bad); if (q.status !== 400) check('odd amounts are refused: ' + bad, false, q); }
+  r = await give('Root', 'Pam', '0'); check('0 is fine and changes nothing', r.status === 200 && r.xp.total === 900, r.xp);
   check('unknown people and odd names are refused', (await give('Root', 'Nobody99', 50)).status === 404 && (await give('Root', 'a/b', 50)).status === 400 && (await give('Root', '', 50)).status === 400);
   x = await season('Pam'); check('...and nothing changed', x.xp.total === 900, x.xp);
+  // any number (the user, 2026-12-23: "any number from 0 - infinite"), on someone else
+  r = await give('Root', 'Una', '1,142,141,241,441'); check('1,142,141,241,441 XP is exactly that', r.status === 200 && r.xp.total === 1142141241441 && r.xp.level === 50 && !r.full, r);
+  x = await season('Una'); const una0 = await orbs('Una'), left = x.xp.endless; let got = await season('Una', 'claim_all', { season: '2026-12' });
+  check('...every reward after the last level is there and is claimed in one go', left > 4e9 && got.status === 200 && got.got.endless === left && await orbs('Una') === una0 + got.got.orbs && got.got.orbs >= left * 2500, [left, got.got, await orbs('Una')]);
+  check('...once', (await season('Una', 'claim_all', { season: '2026-12' })).status === 409);
+  for (const [say, n] of [['Inf', 'Inf'], ['a number with 400 digits', '9'.repeat(400)], ['more on top of it', '5']]) { r = await give('Root', 'Vic', n); check(`${say}: the pass is full, and still counts right`, r.status === 200 && r.full === true && r.xp.total === Number.MAX_SAFE_INTEGER && r.xp.level === 50, r); }
+  x = await season('Vic'); check('...also with the XP of a quest on top', x.status === 200 && Number.isSafeInteger(x.xp.total) || x.xp.total >= Number.MAX_SAFE_INTEGER, x.xp);
+  got = await season('Vic', 'claim_all', { season: '2026-12' }); check('...and it can be claimed', got.status === 200 && got.got.orbs > 9e16 - 1e13 && Number.isFinite(await orbs('Vic')), [got.got, await orbs('Vic')]);
   at(ET(2027, 3, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
   at(ET(2026, 12, 23, 9));
 }

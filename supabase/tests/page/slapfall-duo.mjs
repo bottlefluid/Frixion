@@ -103,7 +103,7 @@ const PARTS = {
     const st = await A.J("await FrixionGameAPI.slapCall('state')"); ok('a fresh answer says the same', st.me && st.me.slaps === s1.slaps, st);
     const p = (await A.J('S().world.place.palms.map(p => [p.x, p.y, p.z, p.r || 1, p.i])'))[2]; await A.ev(`put(${p[0]}, ${p[1]} + .2, ${p[2] - p[3] - 1.6}, 0)`); await sleep(500); await A.click(...A.mid); await A.ev(`await waitFor(() => S().save.slaps > ${s1.slaps}, 6000); await zz(1300)`); await A.shot('play-palm');
     const s2 = await A.J('S().save'), got = s2.slaps - s1.slaps; ok('a coconut gave 2 to 5 slaps, or 15', (got >= 2 && got <= 5) || got === 15, got); ok('the other one sees that it is picked', (await B.J(`S().palms[${p[4]}].t`)) > Date.now() - 60000);
-    const c = await A.J("await FrixionGameAPI.slapCall('convert', { n: 3 })"); await A.ev(`await waitFor(() => myProfile.orbs === ${orbs0 + 3}, 6000)`); ok('3 slaps became 3 Orbs', c.added === 3 && (await A.J('myProfile.orbs')) === orbs0 + 3 && c.me.slaps === s2.slaps - 3 && c.me.total === s2.total, c);
+    const c = await A.J("await FrixionGameAPI.slapCall('convert', { n: 3 })"); await A.ev(`await waitFor(() => myProfile.orbs === ${orbs0 + 3}, 6000)`); ok('3 slaps became 3 Orbs', c.added === 3 && (await A.J('myProfile.orbs')) === orbs0 + 3 && c.me.slaps === s2.slaps - 3 && c.me.total === s2.total, [orbs0, await A.J('myProfile.orbs'), s2.slaps, s2.total, c]);
     await A.ev(`put(${s[0]}, ${s[1]}, ${s[2]}, 0)`); await sleep(300); const f0 = await A.J('P()'); await A.key('e', 'KeyE', 69); await sleep(1100); const f1 = await A.J('P()'); ok('Fart Blast moves you', Math.hypot(f1.x - f0.x, f1.z - f0.z) > 6, [f0, f1]);
     ok('closed cleanly', await closed(A)); await closed(B);
   }),

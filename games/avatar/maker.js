@@ -708,7 +708,7 @@ function start(item, group) {
       saving = false; toast(item || doc.disabled ? `${doc.name} is saved.` : `${doc.name} is in the Shop.`); close(); if (typeof refreshCustomize === 'function') refreshCustomize();
     } catch (e) {
       console.error(e); const file = { photo: 'The item\'s picture', picture: 'The picture', model: 'The 3D file' }[stage], m = String((e && e.message) || '');
-      toast(stage !== 'write' ? `${file} could not be uploaded, so nothing was saved. Check your connection and try again.` : e.code === 'invalid-argument' ? (/^no table|^not a /i.test(m) ? 'Avatar items aren\'t set up on the server yet, so nothing was saved.' : m) : e.code === 'permission-denied' ? 'You can\'t change this item.' : e.code === 'not-found' ? 'This item was deleted while you were working on it.' : 'The item could not be saved. Check your connection and try again.', 'error');
+      toast(stage !== 'write' ? `${file} could not be uploaded, so nothing was saved. Check your connection and try again.` : e.code === 'invalid-argument' ? (/^no table|^not a /i.test(m) ? 'Nothing was saved. The Owner has to run SQL 024 first.' : m) : e.code === 'permission-denied' ? 'You can\'t change this item.' : e.code === 'not-found' ? 'This item was deleted while you were working on it.' : 'The item could not be saved. Check your connection and try again.', 'error');
     } finally { saving = false; el.classList.remove('is-saving'); say(''); }
   }
   function remove() {

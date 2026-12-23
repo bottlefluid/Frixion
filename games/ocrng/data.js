@@ -821,6 +821,15 @@ export function fmt(n) {
   if (n >= 1e15) return n.toExponential(2).replace('e+', 'e');
   return Math.floor(n).toLocaleString('en-US');
 }
+// A big number on the screen: 9,999, then 12.7k, 339k, 31.7m, 1.25b. Rounded down, so it never says more than there is.
+// exact (a price, a reward): only when nothing gets lost, so 1,500,000 is 1.5m and 77,777 stays 77,777.
+const SHORT = ['', 'k', 'm', 'b', 't'];
+export function short(n, exact) {
+  if (!(n >= 10000 && n < 1e15)) return fmt(n);
+  const i = n >= 1e12 ? 4 : n >= 1e9 ? 3 : n >= 1e6 ? 2 : 1, unit = 1000 ** i, f = n >= 100 * unit ? 1 : n >= 10 * unit ? 10 : 100;
+  const s = Math.floor(n / (unit / f)) / f;
+  return exact && Math.round(s * unit) !== n ? fmt(n) : s + SHORT[i];
+}
 export function fmtTime(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}h ${m}m` : m ? `${m}:${String(r).padStart(2, '0')}` : `${r}s`;

@@ -78,26 +78,14 @@ body.ocrng-open { overflow: hidden; }
 .oc-menu .oc-admin-btn .ic { color: var(--gold); }
 
 /* the chat (Roblox-style) */
-.oc-chat { position: absolute; top: 58px; left: 10px; width: min(400px, calc(40vw / var(--ui-zoom, 1))); display: flex; flex-direction: column; gap: 4px; transition: opacity .4s; }
-.oc-chat-log { max-height: 150px; overflow-y: auto; padding: 6px 8px; background: rgba(0, 0, 0, .3); border-radius: 4px; font-size: 14px; font-weight: 600; line-height: 1.35; scrollbar-width: thin; }
-.oc-chat-line { word-wrap: break-word; padding: 1px 0; }
-.oc-chat-line b { font-weight: 700; }
-.oc-chat-bar input { width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 4px; background: rgba(0, 0, 0, .45); font-size: 13.5px; font-weight: 600; outline: none; text-shadow: none; }
-.oc-chat-bar input::placeholder { color: rgba(255, 255, 255, .6); }
-.oc-chat.idle .oc-chat-log { background: transparent; }
-.oc-chat.idle { opacity: .55; }
-.oc-chat.idle .oc-chat-bar { opacity: 0; }
-.oc-chat.typing { opacity: 1; }
-.oc-chat.typing .oc-chat-bar input { background: rgba(0, 0, 0, .65); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .7); }
-.oc-chat-line.sys { font-weight: 700; }
+/* the chat's look is in chat.css; here only its place */
+#ocrng .oc-chat { top: 58px; left: 10px; width: min(400px, calc(40vw / var(--ui-zoom, 1))); }
 .oc-bubbles { position: absolute; inset: 0; pointer-events: none !important; overflow: hidden; }
-.oc-bubble { position: absolute; left: 0; top: 0; max-width: 220px; padding: 6px 10px; border-radius: 10px; background: #fff; color: #222; font-size: 13.5px; font-weight: 600; text-shadow: none; text-align: center; line-height: 1.3; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
-.oc-bubble::after { content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -7px; border: 7px solid transparent; border-top-color: #fff; border-bottom: 0; }
 
 /* the player list (top right), like Roblox's leaderboard */
-.oc-players { position: absolute; top: 10px; right: 10px; width: 270px; background: rgba(0, 0, 0, .45); border-radius: 4px; overflow: hidden; font-size: 12.5px; }
+.oc-players { position: absolute; top: 10px; right: 10px; width: 286px; background: rgba(0, 0, 0, .45); border-radius: 4px; overflow: hidden; font-size: 12.5px; }
 .oc-players.closed { display: none; }
-.oc-pl-head, .oc-pl-row { display: grid; grid-template-columns: 1fr 58px 92px; gap: 6px; padding: 5px 10px; align-items: center; }
+.oc-pl-head, .oc-pl-row { display: grid; grid-template-columns: minmax(0, 1fr) 42px minmax(0, 1fr); gap: 8px; padding: 5px 10px; align-items: center; }
 .oc-pl-head { background: rgba(0, 0, 0, .35); font-weight: 700; color: #e6e6e6; }
 .oc-pl-row { border-top: 1px solid rgba(255, 255, 255, .06); }
 .oc-pl-row.me { background: rgba(255, 255, 255, .08); }
@@ -150,11 +138,11 @@ body.ocrng-open { overflow: hidden; }
 .oc-rolltext .oc-rt-actions { pointer-events: auto; display: flex; gap: 10px; margin-top: 10px; }
 .oc-rt-name { font-size: clamp(34px, calc(5.5vw / var(--ui-zoom, 1)), 62px); font-weight: 800; white-space: nowrap; line-height: 1.1; letter-spacing: .02em;
   text-shadow: 0 2px 0 rgba(0, 0, 0, .55), 0 0 18px currentColor, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000; }
-.oc-rt-name.gold, .oc-rt-name.violet, .oc-rt-name.rainbow, .oc-rt-name.bw { -webkit-background-clip: text; background-clip: text; color: transparent !important; text-shadow: none; -webkit-text-stroke: 1px rgba(0, 0, 0, .7); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .7)); }
+.oc-rt-name.gold, .oc-rt-name.violet, .oc-rt-name.rainbow, .oc-rt-name.bw { -webkit-background-clip: text; background-clip: text; color: transparent !important; text-shadow: none; --rim: rgba(0, 0, 0, .8); filter: drop-shadow(0 0 1px var(--rim)) drop-shadow(0 0 .6px var(--rim)) drop-shadow(0 2px 2px rgba(0, 0, 0, .7)); }   /* (a stroke would draw lines inside the letters, where the font's shapes overlap) */
 .oc-rt-name.gold { background-image: linear-gradient(180deg, #fff6c2, #ffcc33 55%, #e08a00); }
 .oc-rt-name.violet { background-image: linear-gradient(180deg, #f1e8ff, #a77bff 60%, #6a3fd6); }
 .oc-rt-name.rainbow { background-image: linear-gradient(90deg, #ff5252, #ffd740, #69f0ae, #40c4ff, #b388ff, #ff4081); background-size: 200% 100%; animation: ocRainbow 2s linear infinite; }
-.oc-rt-name.bw { background-image: linear-gradient(90deg, #fff 0%, #fff 49.5%, #0a0a0a 50.5%, #0a0a0a 100%); -webkit-text-stroke: 1px #8a8a8a; }
+.oc-rt-name.bw { background-image: linear-gradient(90deg, #fff 0%, #fff 49.5%, #0a0a0a 50.5%, #0a0a0a 100%); --rim: #9a9a9a; }
 @keyframes ocRainbow { to { background-position: 200% 0; } }
 .oc-rt-sub { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px; margin-top: 4px; font-size: 16px; font-weight: 700; }
 .oc-rolltext.rolling .oc-rt-name { opacity: .85; }
@@ -307,6 +295,7 @@ body.ocrng-open { overflow: hidden; }
 .oc-stat { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; border: 1px solid var(--line-dim); background: rgba(255, 255, 255, .03); font-size: 13px; }
 .oc-stat span { color: #c9c9d0; font-weight: 500; }
 .oc-stat b { font-weight: 700; text-align: right; }
+.oc-stat b small { margin-right: 8px; font-size: 11px; font-weight: 500; color: #9a9aa4; font-variant-numeric: tabular-nums; }
 .oc-best { font-size: 14px !important; white-space: normal !important; }
 .oc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .oc-two > div { display: flex; flex-direction: column; gap: 5px; }
@@ -445,7 +434,6 @@ body.ocrng-open { overflow: hidden; }
 /* on phones the prompt itself is the button: tap "Talk to Stella" */
 #ocrng.oc-touch .oc-prompt { pointer-events: auto !important; cursor: pointer; padding: 5px 16px 5px 5px; border: 1.5px solid var(--gold); border-radius: 24px; background: rgba(0, 0, 0, .62); }
 #ocrng.oc-touch .oc-prompt kbd { border-color: var(--gold); border-radius: 50%; color: var(--gold); }
-#ocrng.oc-touch .oc-chat.idle { opacity: .5; }
 
 @media (max-height: 520px) {
   .oc-topleft { top: 6px; left: 8px; }
@@ -455,10 +443,7 @@ body.ocrng-open { overflow: hidden; }
   .oc-menu .oc-sq { width: 36px; height: 36px; }
   .oc-more { left: 44px; top: 0; bottom: auto; min-width: 150px; }
   .oc-more button { height: 34px; font-size: 12px; }
-  .oc-chat { top: 6px; left: 92px; width: min(300px, calc(36vw / var(--ui-zoom, 1))); }
-  .oc-chat-log { max-height: 64px; padding: 3px 6px; font-size: 11px; }
-  .oc-chat-bar input { height: 26px; font-size: 12px; }
-  .oc-chat.idle .oc-chat-bar { display: none; }
+  #ocrng .oc-chat { top: 6px; left: 92px; width: min(300px, calc(36vw / var(--ui-zoom, 1))); }
   .oc-bl { left: auto; right: 10px; bottom: auto; top: 6px; align-items: flex-end; gap: 1px; }
   .oc-bl .oc-pvp-btn { pointer-events: auto; margin-top: 4px; padding: 3px 10px !important; font-size: 11px; }
   .oc-biome { font-size: 15px; }
@@ -598,11 +583,6 @@ body.ocrng-open { overflow: hidden; }
 .oc-tip span { font-size: 12px; font-weight: 600; color: #e6e6e6; }
 .oc-tip small { font-size: 11px; color: #b9b9c2; }
 /* chat tabs, like a Roblox chat window */
-.oc-chat-tabs { display: flex; gap: 2px; }
-.oc-chat-tabs button { position: relative; padding: 3px 10px !important; border-radius: 4px 4px 0 0; background: rgba(0, 0, 0, .3) !important; font-size: 12px; font-weight: 700; color: #cfcfcf !important; }
-.oc-chat-tabs button.on { background: rgba(0, 0, 0, .55) !important; color: #fff !important; }
-.oc-chat-new { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: #ff5252; }
-.oc-chat.idle .oc-chat-tabs { opacity: 0; }
 /* leaderboard titles */
 .oc-ttl { width: 16px; height: 16px; flex: none; display: block; }
 .oc-ttl.big { width: 34px; height: 34px; }
@@ -672,7 +652,6 @@ body.ocrng-open { overflow: hidden; }
   .oc-adm-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
   .oc-adm-tile { min-height: 46px; }
   .oc-titles { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
-  .oc-chat-tabs button { padding: 2px 8px !important; font-size: 10.5px; }
 }
 @media (max-height: 520px) {
   #ocrng.oc-touch .oc-br .oc-buffs { width: 300px; max-width: none; }
@@ -711,7 +690,7 @@ body.ocrng-open { overflow: hidden; }
 .oc-tile.dim { opacity: .42; }
 .oc-tile.dim:hover { opacity: .7; }
 /* the Season Pass: claim all */
-.oc-pass-tools { display: flex; align-items: center; gap: 12px; }
+.oc-pass-tools { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
 .oc-pass-tools p { flex: 1; margin: 0; }
 /* Hex's aura names */
 .oc-row-aura { font-size: 15px; font-weight: 800; text-shadow: 0 1px 2px #000, 0 0 8px currentColor; }
@@ -933,3 +912,52 @@ body.ocrng-open { overflow: hidden; }
   #ocrng.oc-touch .oc-chat { left: 132px; width: min(300px, calc(36vw / var(--ui-zoom, 1) - 40px)); }
   #ocrng.oc-touch:has(.oc-admin-btn:not(.hidden)) .oc-chat { left: 172px; }
 }
+
+/* ---------- 2.8.4: phones ---------- */
+/* the picture reaches the edge of the screen, beside the camera too (phone.js); what you read and tap keeps clear of it */
+#ocrng { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); touch-action: manipulation; -webkit-touch-callout: none; }
+.oc-hud { left: var(--sl); right: var(--sr); }
+.oc-bubbles, .oc-lockon { left: calc(-1 * var(--sl)); right: calc(-1 * var(--sr)); }   /* (these two lie over the whole picture) */
+.oc-title-foot { padding: 0 calc(18px + var(--sr)) 0 calc(18px + var(--sl)); }
+.cut-skip { right: calc(18px + var(--sr)); }
+#ocrng .oc-down { font-size: 11px; padding: 0; }
+.oc-down { position: absolute; right: 104px; bottom: 26px; width: 56px; height: 56px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .7) !important; background: rgba(0, 0, 0, .35) !important; font-size: 12px; font-weight: 800; touch-action: none; }
+@media (max-height: 520px) {
+  .oc-panel-box { padding: 0 var(--sr) 0 var(--sl); }
+  .oc-rollbar { --half: 199px; bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - 6px)); }
+  /* four moves or more reach further in: Roll and its two switches move over, between them and the joystick */
+  #ocrng.oc-touch:has(.oc-ab[data-move="v"]) .oc-rollbar { left: max(calc(132px + var(--half)), min(50%, calc(100% - 208px - var(--half)))); }
+  .oc-down { right: 86px; bottom: 134px; width: 48px; height: 48px; }
+  #ocrng.oc-touch:has(.oc-ab[data-move="m1"]) .oc-down { right: 26px; bottom: 148px; }
+  #ocrng.oc-touch:has(.oc-down:not(.hidden)) .oc-hp { bottom: 200px; }
+  #ocrng.oc-touch:has(.oc-down:not(.hidden)) .oc-br .oc-buffs { bottom: 222px; }
+}
+@media (max-height: 520px) and (max-width: 740px) {
+  #ocrng.oc-touch .oc-rollbar { --half: 151px; gap: 7px; }
+  #ocrng.oc-touch .oc-roll { width: 144px; } #ocrng.oc-touch .oc-toggle { width: 72px; }
+}
+/* tablets: the biome, the money and the moves make room for the joystick and Jump */
+@media (min-height: 521px) {
+  #ocrng.oc-touch .oc-bl { left: auto; right: 12px; bottom: auto; top: 10px; align-items: flex-end; }
+  #ocrng.oc-touch .oc-br { right: 22px; bottom: 108px; }
+  #ocrng.oc-touch .oc-down { bottom: 33px; }
+}
+/* the loading screen clears first, then the title comes: never two logos at once */
+.oc-loading > * { transition: opacity .2s ease; }
+.oc-loading.gone > * { opacity: 0; }
+.oc-title { animation: ocFade .45s ease .25s backwards; }
+/* "Nothing here yet." in a grid of tiles: the whole row */
+.oc-grid > .oc-empty { grid-column: 1 / -1; }
+/* long names in a rare roll's scene break in the middle of the screen */
+.oc-rt-name.cut-name { text-align: center; }
+/* small windows: messages start under the chat, a prompt sits above the Crawler's bar, the player list under the money */
+@media (max-height: 520px) {
+  .oc-toasts { top: 132px; }
+  .oc-hud:has(> .oc-announce.show) > .oc-toasts { top: 176px; }
+  .oc-raidbar { bottom: 76px; }
+  .oc-hud:has(> .oc-raidbar:not(.hidden)) > .oc-prompt { bottom: 130px; }
+  #ocrng:not(.oc-touch) .oc-players { top: 86px; }
+}
+/* four moves and more would lie over Quick Roll in a narrow window: they go above it */
+@media (max-width: 1160px) { #ocrng:not(.oc-touch):has(.oc-ab[data-move="c"]) .oc-br { bottom: 88px; } }
+@media (max-width: 1160px) and (max-height: 520px) { #ocrng:not(.oc-touch):has(.oc-ab[data-move="c"]) .oc-br { bottom: 70px; } #ocrng:not(.oc-touch):has(.oc-ab[data-move="c"]) .oc-raidbar { left: calc(50% - 62px); } }

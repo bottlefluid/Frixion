@@ -59,7 +59,7 @@ export function rocketSparks(scene, x, y, z) {
 
 export function createCmdFight(ctx) {
   const scene = ctx.scene;
-  let F = null;
+  let F = null, busy = false, ending = false;   // a blow can end the fight in the middle of a frame: it's cleared away when the frame is done
 
   // ---------------- starting and ending ----------------
   // host: your own fight. guest: an admin watching (and helping in) someone else's.
@@ -357,12 +357,14 @@ export function createCmdFight(ctx) {
   function update(dt) {
     if (!F) return;
     const n = performance.now();
+    busy = true;
     if (F.mode === 'host' && !F.over) {
       const list = fighters();
       waveTick(n); cmdTick(dt, n, list); mobTick(dt, n, list);
       if (Object.keys(F.guests).length && n > F.sendAt) { F.sendAt = n + 125; publish(); }
     }
     draw(dt);
+    busy = false; if (ending) { ending = false; stop(); }
   }
   // what's drawn: from the simulation (host) or from what the host sends (guest)
   function draw(dt) {
@@ -444,7 +446,7 @@ export function createCmdFight(ctx) {
       const id = F.id;
       if (F.mode === 'host' && Object.keys(F.guests).length && ctx.net) { publish(); setTimeout(() => ctx.net.ref(`ocrng/cmd/${id}`).remove().catch(() => {}), 3000); }
       if (F.mode === 'guest' && ctx.net) ctx.net.ref(`ocrng/cmd/${id}/join/${ctx.uid}`).remove().catch(() => {});
-      stop();
+      if (busy) ending = true; else stop();
     },
     get hasGuests() { return !!(F && F.mode === 'host' && Object.keys(F.guests).length); },
     state: () => F,   // everything about the fight going on, for tests

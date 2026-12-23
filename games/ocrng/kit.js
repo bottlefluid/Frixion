@@ -88,7 +88,7 @@ function studTex() {
   if (studTexture) return studTexture;
   const S = 64, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, S, S);
-  g.filter = 'blur(1.5px)'; g.fillStyle = 'rgba(0,0,0,.30)'; g.beginPath(); g.arc(34.5, 35, 17.5, 0, 7); g.fill(); g.filter = 'none';
+  const soft = g.createRadialGradient(34.5, 35, 14, 34.5, 35, 21); [[0, 0.3], [0.25, 0.27], [0.5, 0.15], [0.75, 0.03], [1, 0]].forEach(([k, a]) => soft.addColorStop(k, `rgba(0,0,0,${a})`)); g.fillStyle = soft; g.fillRect(12, 12, 46, 46);   // (not with the canvas's own blur: Safari has none)
   const r = g.createLinearGradient(18, 18, 46, 46); r.addColorStop(0, '#ffffff'); r.addColorStop(1, '#e9e9e9');
   g.fillStyle = r; g.beginPath(); g.arc(32, 32, 16, 0, 7); g.fill();
   g.strokeStyle = 'rgba(0,0,0,.10)'; g.lineWidth = 1.2; g.beginPath(); g.arc(32, 32, 15.6, -0.6, 2.2); g.stroke();
@@ -131,12 +131,13 @@ if ( fx.x > 0.0 ) { float ph = position.x * 0.045 + position.z * 0.06, a = fx.x 
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec4 vFx; varying vec4 vLit; varying float vUp; uniform float uNight; uniform vec3 uTop; uniform float uTopAmt; uniform vec3 uLeaf; uniform float uFar;`)
       .replace('#include <color_fragment>', `diffuseColor.rgb *= vColor.rgb;
-diffuseColor.rgb = mix( diffuseColor.rgb, uTop, uTopAmt * smoothstep( 0.55, 0.85, vUp ) * smoothstep( 0.25, 0.6, vFx.w ) );`)
+float top = uTopAmt * smoothstep( 0.55, 0.85, vUp ) * smoothstep( 0.25, 0.6, vFx.w ); diffuseColor.rgb = mix( diffuseColor.rgb, uTop, top );
+vec3 lamp = diffuseColor.rgb * vLit.rgb * 2.4 * mix( uNight, 1.0, vLit.a ) * ( 1.0 - 0.4 * top ); lamp /= 1.0 + 1.6 * max( 0.0, max( lamp.r, max( lamp.g, lamp.b ) ) - 0.22 );`)   // (the light of the lamps: pale stone and snow stay below white)
       .replace('#include <aomap_fragment>', leaf ? `float ao = mix( 0.42, 1.0, vFx.w );
 reflectedLight.indirectDiffuse *= ao; reflectedLight.directDiffuse *= mix( 0.6, 1.0, vFx.w );
-totalEmissiveRadiance += diffuseColor.rgb * ( uLeaf * vFx.w + vLit.rgb * 2.4 * mix( uNight, 1.0, vLit.a ) );` : `float ao = vFx.w * vFx.w;
+totalEmissiveRadiance += diffuseColor.rgb * uLeaf * vFx.w + lamp;` : `float ao = vFx.w * vFx.w;
 reflectedLight.indirectDiffuse *= ao; reflectedLight.directDiffuse *= mix( 0.35, 1.0, vFx.w );
-totalEmissiveRadiance += diffuseColor.rgb * ( vLit.rgb * 2.4 * mix( uNight, 1.0, vLit.a ) + vFx.y * 1.6 + vFx.z * 2.2 * uNight );`);
+totalEmissiveRadiance += diffuseColor.rgb * ( vFx.y * 1.6 + vFx.z * 2.2 * uNight ) + lamp;`);
     // leaves right in front of the camera thin out, so a tree never hides you
     // (only on the pieces near it: throwing pixels away costs time everywhere else)
     if (leaf && !far) s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `float near = smoothstep( 7.0, 17.0, vViewPosition.z );

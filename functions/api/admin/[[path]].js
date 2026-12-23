@@ -3761,7 +3761,7 @@ async function bankRoute(env, b) {
     const to = String(b.to || '').trim();
     if (!USERNAME.test(to)) fail(400, 'Enter a valid username.');
     const countTowardLimit = b.countTowardLimit !== false;
-    const units = parseGubbyUnits(b.amount);
+    const units = parseGubbyUnits(b.amount, { max: 10n ** 300n });   // (the Owner gives as much as they want)
     for (let i = 0; i < 5; i++) {
       const [prof, them, guDoc, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, gubbyUserPath(to), GUBBY_GLOBAL_PATH]);
       const u = await resolveEffectiveUser(env, me.name, mine(prof, me));

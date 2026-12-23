@@ -78,11 +78,12 @@
 .sfu-none { padding: 38px 12px; display: grid; gap: 14px; justify-items: center; text-align: center; color: var(--soft); font-size: 16px; }
 
 /* ---------------- on the screen while you play ---------------- */
-.sfu-hud { position: absolute; inset: 0; }
+.sfu-hud { position: absolute; inset: 0 var(--sr, 0px) 0 var(--sl, 0px); }
 .sfu-hud button, .sfu-room, .sfu-drop { pointer-events: auto; }
-.sfu-corner { position: absolute; left: 12px; top: 12px; z-index: 6; }
+.sfu-corner { position: absolute; left: 12px; top: 12px; z-index: 6; display: flex; gap: 8px; }
 .sfu .sfu-menubtn { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 16px 1px 12px; color: var(--cream); font-size: 15px; font-weight: 800; border-radius: 6px 9px 7px 8px; background: var(--felt), var(--ink); box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 4.200px rgba(243, 234, 215, .28), 0 3px 6px rgba(12, 16, 30, .45); }
 .sfu-menubtn:hover { filter: brightness(1.25); }
+.sfu .sfu-talk { width: 40px; padding: 0 0 1px; justify-content: center; } .sfu-talk svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .sfu-menubtn i { width: 18px; height: 15px; background: linear-gradient(var(--cream) 0 0) 0 0 / 100% 3px no-repeat, linear-gradient(var(--mustard) 0 0) 0 50% / 100% 3px no-repeat, linear-gradient(var(--cream) 0 0) 0 100% / 100% 3px no-repeat; }
 .sfu .sfu-drop { position: absolute; left: 0; top: 48px; display: grid; gap: 12px; padding: 18px; }
 .sfu-side { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center; margin-top: 70px; }
@@ -120,10 +121,10 @@
 .is-waiting .sfu-thread { color: var(--mustard); margin-right: 40px; } .is-waiting .sfu-thread svg:first-child { clip-path: inset(0 calc(100% - var(--p)) 0 0); transition: clip-path .1s linear; } .is-waiting .sfu-needle { display: block; }
 .is-waiting .sfu-abname kbd { opacity: .45; }
 .sfu .sfu-ability.is-on { --c: #6E1F19; } .sfu .sfu-ability.is-cold { --c: #4B5058; } .is-cold .sfu-thread { color: #A9C9D4; } .is-cold .sfu-abname b { color: #CFE6EE; }
-.sfu-tour { position: absolute !important; top: 10px; left: calc(154px + min(330px, 25%)); right: 238px; margin: 0 auto; width: fit-content; display: flex; align-items: center; gap: 18px; padding: 11px 22px 12px; color: var(--cream); --c: var(--brick); --st: var(--st-cream); --sw: 8px; --in: 1px; }
+.sfu-tour { position: absolute !important; top: 10px; left: calc(180px + min(330px, 25%)); right: 238px; margin: 0 auto; width: fit-content; display: flex; align-items: center; gap: 18px; padding: 11px 22px 12px; color: var(--cream); --c: var(--brick); --st: var(--st-cream); --sw: 8px; --in: 1px; }
 .sfu-tour > div { min-width: 0; } .sfu-tour b { display: block; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; } .sfu-tour small { display: block; font-size: 13.500px; font-weight: 700; }
 .sfu-prize { display: flex; align-items: center; gap: 6px; font-size: 16px; white-space: nowrap; } .sfu-prize b { margin-right: 6px; } .sfu-prize .sfu-ic { width: 24px; height: 24px; }
-.sfu-tour .sfu-btn { flex: none; }
+.sfu-tour .sfu-btn { flex: none; min-width: max-content; }
 .sfu-list { position: absolute !important; right: 12px; top: 12px; width: 214px; padding: 9px 14px 10px !important; color: #FBF5E8; font-size: 14px; --c: rgba(29, 39, 64, .82); --tex: linear-gradient(transparent, transparent); }
 .sfu-list:empty { display: none; }
 .sfu .sfu-list::before { box-shadow: none; }
@@ -137,7 +138,7 @@
 @keyframes sfu-say { from { opacity: 0; transform: translateY(16px) scale(.96); } }
 
 /* ---------------- a menu: cloth on a rod ---------------- */
-.sfu-room { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 34px 22px 20px; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.sfu-room { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 34px calc(22px + var(--sr, 0px)) 20px calc(22px + var(--sl, 0px)); grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .sfu-veil { position: absolute; inset: 0; background: rgba(16, 21, 38, .46); animation: sfu-in .2s; }
 @keyframes sfu-in { from { opacity: 0; } }
 .sfu-hang { position: relative; display: flex; flex-direction: column; width: min(var(--w, 1000px), 100%); max-height: 100%; min-height: 0; padding-top: 24px; outline: none; transform-origin: 50% -200px; animation: sfu-hang .46s cubic-bezier(.2, .75, .3, 1.12); }
@@ -280,13 +281,13 @@
 /* ---------------- small windows: a phone held sideways ---------------- */
 @media (max-height: 640px) {
   .sfu-side { margin-top: 24px; } .sfu .sfu-one { height: 50px; } .sfu-one > span { font-size: 11.500px; line-height: 12px; margin-top: -3px; } .sfu-patch { width: 40px; height: 40px; } .sfu-patches { gap: 5px; }
-  .sfu-room { padding: 14px 16px 14px; } .sfu-panel > header { min-height: 50px; padding-bottom: 8px; } .sfu-panel h2 { font-size: 28px; }
+  .sfu-room { padding: 14px calc(16px + var(--sr, 0px)) 14px calc(16px + var(--sl, 0px)); } .sfu-panel > header { min-height: 50px; padding-bottom: 8px; } .sfu-panel h2 { font-size: 28px; }
 }
 @media (max-height: 460px) {
-  .sfu-room { padding: 5px 21px 8px; } .sfu-hang { padding-top: 15px; } .sfu-rod { height: 11px; top: 1px; } .sfu-rod::before, .sfu-rod::after { width: 17px; height: 17px; top: -3px; } .sfu-rod b { height: 24px; top: -2px; width: 30px; }
+  .sfu-room { padding: 5px calc(21px + var(--sr, 0px)) 8px calc(21px + var(--sl, 0px)); } .sfu-hang { padding-top: 15px; } .sfu-rod { height: 11px; top: 1px; } .sfu-rod::before, .sfu-rod::after { width: 17px; height: 17px; top: -3px; } .sfu-rod b { height: 24px; top: -2px; width: 30px; }
   .sfu .sfu-panel { padding: 9px 5px 9px; --in: 1px; --sw: 8px; } .sfu-panel > header { min-height: 42px; padding: 2px 12px 4px 17px; } .sfu-panel h2 { font-size: 24px; } .sfu .sfu-x { width: 40px; height: 40px; background-size: 36px; } .sfu-body { --pad: 12px; padding: 4px var(--pad) 10px; margin: 0 5px; } .sfu-label { height: 28px; font-size: 14px; padding: 0 10px; }
   .sfu-low { bottom: 10px; gap: 7px; } .sfu .sfu-ability { min-width: 190px; padding: 6px 16px 7px; } .sfu-abname { font-size: 14.500px; min-height: 20px; } .sfu .sfu-prompt { min-height: 34px; font-size: 14.500px; padding: 4px 14px 5px; } .sfu-hp { width: 190px; height: 14px; }
-  .sfu-list { width: 168px; font-size: 13px; padding: 6px 11px 7px !important; top: 8px; right: 8px; } .sfu-list li { padding: 1.500px 0; } .sfu-tour { top: 6px; padding: 7px 16px 8px; gap: 12px; } .sfu-tour b { font-size: 15px; } .sfu-tour small { font-size: 12.500px; } .sfu-prize { font-size: 14px; } .sfu .sfu-tour .sfu-btn { min-height: 36px; } .sfu-corner { left: 8px; top: 8px; }
+  .sfu-list { width: 168px; font-size: 13px; padding: 6px 11px 7px !important; top: 8px; right: 8px; } .sfu-list li { padding: 1.500px 0; } .sfu-tour { top: 6px; padding: 7px 16px 8px; gap: 12px; } .sfu-tour b { font-size: 15px; } .sfu-tour small { font-size: 12.500px; } .sfu-prize { font-size: 14px; } .sfu .sfu-tour .sfu-btn { min-height: 36px; } .sfu-corner { left: 8px; top: 8px; gap: 6px; }
   .sfu-hand { width: 56px; height: 60px; } .sfu-nums b { font-size: 24px; -webkit-text-stroke-width: 5px; } .sfu-says { bottom: 96px; } .is-open .sfu-says { bottom: 12px; } .sfu .sfu-say { padding: 8px 20px 9px; font-size: 14.500px; }
   .sfu-side { top: 54px; transform: none; margin-top: 0; align-items: flex-start; } .sfu-patches { grid-template-columns: repeat(2, auto); padding-left: 8px; } .is-folded .sfu-patches { margin-left: -137px; } .sfu .sfu-one { width: 62px; height: 60px; } .sfu-patch { width: 46px; height: 46px; } .sfu-one > span { font-size: 12px; } .sfu .sfu-fold { height: 56px; width: 24px; }
   .sfu-bag { width: min(116px, 92%); } .sfu-day h4 { font-size: 16px; margin-top: 0; } .sfu-day p { font-size: 14px; min-height: 36px; line-height: 1.25; } .sfu-next { font-size: 16px; margin-top: 2px !important; }
@@ -296,9 +297,11 @@
   .sfu-over { inset: 5px; padding: 8px; } .sfu .sfu-ticket { padding: 34px 24px 20px; gap: 8px; } .sfu-eyelet { top: 10px; } .sfu-over.is-crate { grid-template-columns: auto minmax(220px, auto); align-items: center; gap: 0 44px; } .sfu-scene { width: 220px; margin-top: 62px; } .sfu-result { min-height: 0; }
 }
 @media (min-width: 1500px) { .sfu-tour { right: 484px; } }
+@media (max-width: 1180px) { .sfu-list { width: 168px; } .sfu-tour { left: calc(180px + max(250px, min(330px, 25%))); right: 192px; display: grid; grid-template: auto auto / minmax(0, auto) auto; gap: 0 14px; } .sfu-tour .sfu-btn { grid-area: 1 / 2 / 3 / 3; padding: 5px 13px 6px; } .sfu-prize .sfu-ic { width: 20px; height: 20px; } }
 /* on touch the thumbs are at the bottom, so your slaps go to the top, over the players */
 .is-touch .sfu-count { right: 10px; bottom: auto; top: 2px; gap: 2px; } .is-touch .sfu-list { top: 52px; } .is-touch .sfu-hand { width: 44px; height: 48px; } .is-touch .sfu-nums { display: flex; align-items: center; gap: 7px; } .is-touch .sfu-nums b { font-size: 21px; -webkit-text-stroke-width: 5px; } .is-touch .sfu-nums span { font-size: 14px; padding: 0 8px 1px; margin: 0; } .is-touch .sfu-plus { top: 40px; }
-.is-touch .sfu-tour { left: calc(136px + min(250px, 28%)); right: 190px; display: grid; grid-template: auto auto / auto auto; gap: 0 14px; } .is-touch .sfu-tour .sfu-btn { grid-area: 1 / 2 / 3 / 3; padding: 5px 13px 6px; } .is-touch .sfu-prize .sfu-ic { width: 20px; height: 20px; }
+.is-touch .sfu-menubtn { width: 40px; padding: 0 0 1px; justify-content: center; } .is-touch .sfu-menubtn span { display: none; }
+.is-touch .sfu-tour { left: calc(114px + min(250px, 28%)); right: 190px; display: grid; grid-template: auto auto / minmax(0, auto) auto; gap: 0 14px; } .is-touch .sfu-tour .sfu-btn { grid-area: 1 / 2 / 3 / 3; padding: 5px 13px 6px; } .is-touch .sfu-prize .sfu-ic { width: 20px; height: 20px; }
 @media (max-width: 960px) { .sfu-shelf { gap: 4px; padding: 0; } .sfu .sfu-shelf .sfu-btn { padding: 6px 8px 7px; font-size: 12.500px; } .sfu-shelf .sfu-btn > span { gap: 5px; } }
 @media (max-width: 800px) { .sfu-paid, .sfu-cratebox, .sfu-large, .sfu-emotes { grid-template-columns: minmax(0, 1fr); } .sfu .sfu-hide { grid-row: auto; } .sfu-ringside { position: static; } .sfu-hoop { position: relative; top: 0; padding: 26px; } .sfu-odds { columns: 1; } .sfu-low { max-width: 60%; } }
 
