@@ -162,10 +162,12 @@ async function supabaseToken() {
   }
   return fresh.token;
 }
-const sbClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { accessToken: supabaseToken });
+// (keepalive: what a page sends while it's being closed still arrives, up to 64 KB. A 3D game's last save goes this way.)
+const sbFetch = (url, o) => fetch(url, document.visibilityState === 'hidden' && o && typeof o.body === 'string' && o.body.length < 45000 ? { ...o, keepalive: true } : o);
+const sbClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { accessToken: supabaseToken, global: { fetch: sbFetch } });
 // (v4.64's copy on this device is fdb's now: it keeps accounts and profiles between visits for logging in when the
 // database is out for the day, and answers get({ source: 'cache' }))
-const db = createFdb(sbClient, { signedIn: () => !!auth.currentUser });
+const db = createFdb(sbClient, { signedIn: () => !!auth.currentUser, uid: () => auth.currentUser && auth.currentUser.uid });
 // Live updates carry the sign-in's token too: supabase-js gets the new one as soon as it changes (signing in or out,
 // Firebase's hourly refresh) instead of at its next heartbeat, 25 seconds later. fdb.js starts and stops them with it.
 auth.onIdTokenChanged(() => { sbTokenCache = null; sbClient.realtime.setAuth().catch(() => {}); db.signInChanged(); });
@@ -677,6 +679,7 @@ function fxRun(canvas, kind, opts) {
   canvas.classList.toggle('pfx-front', run.front);
   const tick = now => {
     if (run.stopped) return;
+    if (!canvas.isConnected) { stop(); return; }   // (its page was drawn again without it)
     run.raf = requestAnimationFrame(tick);
     if (!run.t0) run.t0 = now;
     const t = now - run.t0;
@@ -2301,6 +2304,33 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.92', date: '2026-12-23', title: 'Voice Calls',
+    notes: [
+      'Voice calls in DMs and group chats. Press the phone at the top of a chat to call. Up to 10 people can be in a call.',
+      'Voice channels for servers: choose Voice when you create a channel. The server\'s roles decide who can connect, speak, mute, deafen and move people.',
+      'In a call you can mute or deafen yourself, share your screen, and press a person to change their volume.',
+      'Settings > Voice: microphone, speaker, a microphone test, Push to Talk, noise suppression and echo cancellation. Ctrl + Shift + M mutes you, Ctrl + Shift + D deafens you.',
+      'Calls connect people directly. Strict networks, such as those of some schools, can block them.',
+      'Join: when a friend is in Overcontrol RNG or Slapfall, press Join in your friends list or on their profile to start next to them.',
+      'Phones: Saved Messages are on the You page now.',
+      'Epilepsy mode and your device\'s reduced motion setting now stop every moving theme, nameplate, frame and profile effect.',
+      'More than 400 bugs fixed. These are the ones you may have noticed:',
+      'Chats: files and voice messages no longer go to the wrong chat when you switch chats while they upload. When a message can\'t be sent, your text and files stay in the box.',
+      'Chats: messages no longer go missing after you were away, pinned messages are no longer deleted after 7 days, and autocorrect no longer changes links and normal words.',
+      'Scheduled messages work in threads and in channels with slowmode. One that can\'t be sent is kept.',
+      'Mentions in bold text and in spoilers send a notification now, and links that end in a bracket open the right page.',
+      'Notifications: @everyone reaches every member, spoilers stay hidden, and logging out stops them on that device.',
+      'People you blocked can no longer send you gifts, loan requests, cards or trades.',
+      'Games: playing on two devices no longer overwrites your newer progress, and Orbs you won are no longer lost when the connection drops.',
+      'Liquid Dash, Typing Sprint, Block Blast, Stack Tower and Brick Breaker run at the same speed on every screen.',
+      'Daily Word and Sudoku stay correct when they are open at midnight.',
+      'Chess: Cancel takes you out of the queue, rematches work every time, and running out of time is a draw when your opponent has no way to checkmate you.',
+      'Overcontrol RNG: Quick Roll no longer takes your Orbs twice, Premium\'s 1.25x luck counts for Warp and Transcendent Potions, and Stella no longer uses locked auras.',
+      'Bank and Casino: the payment window always shows the price, a double click no longer pays twice, and all texts can be read in the light theme.',
+      'Upgrading a subscription asks first and shows the time that ends on the old one.',
+      'SapphireAI Code no longer saves a shortened version of a long file, remembers your request, and Stop always stops it. You can scroll up while an answer is written.',
+      '3 new easter eggs (152 total).',
+    ] },
   { v: '4.91', date: '2026-12-23', title: 'Slapfall',
     notes: [
       'Slapfall: a new 3D game on the Games page. You play as your avatar and slap other players off islands in the sky.',
@@ -3541,7 +3571,7 @@ const EMOJI_CATEGORIES = [
     black_circle:'⚫', white_circle:'⚪', red_square:'🟥', blue_square:'🟦',
   } },
 ];
-const SHORTCODE_MAP = Object.assign({}, ...EMOJI_CATEGORIES.map(c => c.items));
+const SHORTCODE_MAP = Object.assign(Object.create(null), ...EMOJI_CATEGORIES.map(c => c.items));
 // Shop items, emojis and stickers that staff publish live in the database, and parts of them end up inside HTML
 // attributes and CSS. They are cleaned once, as they arrive: colours must be real colours and pictures real addresses.
 const SHOP_DESC_MAX = 5000;   // the longest a Shop item's description can be (#152; it was 80 characters)
@@ -3561,13 +3591,14 @@ function cleanCatalogItem(raw) {
   if (typeof it.desc === 'string' && it.desc.length > SHOP_DESC_MAX) it.desc = it.desc.slice(0, SHOP_DESC_MAX);
   return it;
 }
-let customEmojis = {}; // name -> { name, dataUrl }
+let customEmojis = Object.create(null); // name -> { name, dataUrl } (no built-in names, so :constructor: is just text)
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);   // (every object also answers to 'constructor' and the like)
 // The Shop, emoji, sticker and word-filter listeners, closed when you log out (they need a sign-in, and logging back in
 // starts them again).
 let catalogUnsubs = [];
 function subscribeCustomEmojis() {
   catalogUnsubs.push(db.collection('customEmojis').onSnapshot(snap => {
-    const map = {};
+    const map = Object.create(null);
     snap.forEach(d => { const e = cleanCatalogItem(d.data()); if (e.dataUrl) map[d.id] = e; });
     customEmojis = map;
     renderEmojiPickerGrids();
@@ -3636,21 +3667,21 @@ function subscribeCustomProfileFrames() {
 }
 // [label](https://link) shows as a clickable "label". /hyperlink writes this form, and
 // anyone can type it too. The destination is always visible on hover.
-const MASKED_LINK_RE = /\[([^\[\]\n]{1,120})\]\((https?:\/\/[^\s()<>"']{1,500})\)/gi;
+const MASKED_LINK_RE = /\[([^\[\]\n]{1,120})\]\((https?:\/\/[^\s()<>"'\uE000-\uE007]{1,500})\)/gi;
 // ---------- Discord's text formatting ----------
 // **bold**  *italic* or _italic_  __underline__  ~~strike~~  `code`  ```code block```  ||spoiler||, and at the start of a
 // line: > quote, >>> (quotes the rest), # ## ### headings, -# small text, - list. Code is cut out first so nothing inside
 // it is formatted, and links are set aside while the marks are read so a link with _ or * in it stays whole.
 // _Underscores_ only count at the edges of words, so snake_case names and :emoji_names: are left alone.
 const MD_CODE_RE = /```(?:([a-z0-9+#-]{1,20})\n)?([\s\S]*?)```|`([^`\n]+)`/gi;
-const MD_URL_RE = /\b(?:https?:\/\/|www\.)(?:(?!&quot;|&#39;)[^\s<>"'])+/gi;
+const MD_URL_RE = /\b(?:https?:\/\/|www\.)(?:(?!&quot;|&#39;)[^\s<>"'\uE000-\uE007])+/gi;
 function mdInline(s) {
   return s
     .replace(/\*\*\*(?=\S)([^\n]*?\S)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^\w])__(?=\S)([^\n]*?\S)__(?!\w)/g, '$1<u>$2</u>')
+    .replace(/(^|[^\w@])__(?=\S)([^\n]*?\S)__(?!\w)/g, '$1<u>$2</u>')
     .replace(/\*(?=[^\s*])([^\n*]*?[^\s*])\*/g, '<em>$1</em>')
-    .replace(/(^|[^\w])_(?=[^\s_])([^\n_]*?[^\s_])_(?!\w)/g, '$1<em>$2</em>')
+    .replace(/(^|[^\w@])_(?=[^\s_])([^\n_]*?[^\s_])_(?!\w)/g, '$1<em>$2</em>')   // (not in @_name_)
     .replace(/~~(?=\S)([^\n]*?\S)~~/g, '<s>$1</s>')
     .replace(/\|\|(?=\S)([^\n]*?\S)\|\|/g, '<span class="md-spoiler" role="button" tabindex="0" title="Spoiler">$1</span>');
 }
@@ -3688,7 +3719,7 @@ function mdPlain(s) {
     .replace(/^(?:>>> |> |#{1,3} |-# )/gm, '')
     .replace(/\*\*|__|~~/g, '')
     .replace(/(^|[^\w*])\*(?=[^\s*])([^\n*]*?[^\s*])\*/g, '$1$2')
-    .replace(/(^|[^\w])_(?=[^\s_])([^\n_]*?[^\s_])_(?!\w)/g, '$1$2');
+    .replace(/(^|[^\w@])_(?=[^\s_])([^\n_]*?[^\s_])_(?!\w)/g, '$1$2');
 }
 // Click (or Enter on) a spoiler to show it. Until then a link inside it can't be clicked.
 document.addEventListener('click', e => {
@@ -3704,8 +3735,11 @@ document.addEventListener('keydown', e => {
 // A message's text as it shows: formatted, or exactly as typed when it was sent with /raw (v4.60).
 function msgTextHTML(m) { return m && m.raw ? esc(String(m.text || '')) : renderMessageText(m.text); }
 function renderMessageText(rawText) {
+  // The characters U+E000 to U+E007 stand in for links and code below: they never come from a message itself, and a web
+  // address stops at one, or the tag put back in its place would end up inside another link's address.
+  rawText = String(rawText == null ? '' : rawText).replace(/[\uE000-\uE007]/g, '');
   const codes = [];
-  const src = String(rawText).replace(MD_CODE_RE, (_, lang, block, inline) => {
+  const src = rawText.replace(MD_CODE_RE, (_, lang, block, inline) => {
     if (inline != null) { codes.push(`<code class="md-code">${esc(inline)}</code>`); return `\uE002${codes.length - 1}\uE003`; }
     codes.push(`<pre class="md-pre"><code>${esc(block.replace(/^\n+|\n+$/g, ''))}</code></pre>`);
     return `\uE004${codes.length - 1}\uE005`;
@@ -3716,8 +3750,8 @@ function renderMessageText(rawText) {
   const safe = mdBlocks(esc(stripped).replace(MD_URL_RE, u => { urls.push(u); return `\uE006${urls.length - 1}\uE007`; }));
   const withEmoji = safe.replace(/:([a-z0-9_]+):/gi, (whole, name) => {
     const key = name.toLowerCase();
-    if (customEmojis[key]) return `<img class="custom-emoji" src="${esc(customEmojis[key].dataUrl)}" alt=":${esc(key)}:" title=":${esc(key)}:">`;
-    if (SHORTCODE_MAP[key]) return `<span class="native-emoji">${SHORTCODE_MAP[key]}</span>`;
+    if (hasOwn(customEmojis, key)) return `<img class="custom-emoji" src="${esc(customEmojis[key].dataUrl)}" alt=":${esc(key)}:" title=":${esc(key)}:">`;
+    if (hasOwn(SHORTCODE_MAP, key)) return `<span class="native-emoji">${SHORTCODE_MAP[key]}</span>`;
     return whole;
   });
   // @mentions only "glow" when that user is actually in the current
@@ -3747,15 +3781,15 @@ function renderMessageText(rawText) {
 // (rather than only pinging users currently online) since precisely
 // tracking "was I online the instant this was sent" isn't worth the
 // complexity for what's fundamentally the same "hey, pay attention" signal.
+// Looked for in the text as it shows: formatted, so bold and spoilers don't hide a name, and without its code.
+const mentionText = text => mdBlocks(esc(String(text || '').replace(/[\uE000-\uE007]/g, '').replace(MD_CODE_RE, '\uE002')));
+const mentionedNames = text => [...mentionText(text).matchAll(/(?:^|[\s(>])@([A-Za-z0-9_]{3,24})\b/g)].map(m => m[1]);
+// (the plain text has to match too: that's what the database checks the Mention Everyone permission with)
+const EVERYONE_RE = /(^|[\s(>])@(everyone|here)\b/i;
+const pingsEveryone = text => EVERYONE_RE.test(text || '') && EVERYONE_RE.test(mentionText(text));
 function messageTextMentionsMe(text, allowEveryone = true) {
-  if (!text || !myUid) return false;
-  const re = /(^|[\s(>])@([A-Za-z0-9_]{3,24})\b/g;
-  let match;
-  while ((match = re.exec(text))) {
-    const lower = match[2].toLowerCase();
-    if ((allowEveryone && (lower === 'everyone' || lower === 'here')) || match[2] === myUid) return true;
-  }
-  return false;
+  if (!text || !myUid || !text.includes('@')) return false;
+  return (allowEveryone && pingsEveryone(text)) || mentionedNames(text).includes(myUid);
 }
 
 // Runs last, after emoji/mention HTML has already been injected — the
@@ -3764,7 +3798,7 @@ function messageTextMentionsMe(text, allowEveryone = true) {
 // placed into.
 function linkifyText(html) {
   // The text is already escaped, so a quote shows up as &quot; or &#39; and ends the link there.
-  return html.replace(/\b((?:https?:\/\/|www\.)(?:(?!&quot;|&#39;)[^\s<>"'])+)/gi, (match) => {
+  return html.replace(/\b((?:https?:\/\/|www\.)(?:(?!&quot;|&#39;)[^\s<>"'\uE000-\uE007])+)/gi, (match) => {
     // Trim trailing punctuation that's almost always sentence punctuation
     // rather than part of the link, but keep a closing bracket/paren that
     // balances one earlier in the URL.
@@ -3773,8 +3807,8 @@ function linkifyText(html) {
     while (url.length) {
       const last = url[url.length - 1];
       if (!/[.,!?;:'")\]]/.test(last)) break;
-      if (last === ')' && (url.match(/\(/g) || []).length > (url.match(/\)/g) || []).length) break;
-      if (last === ']' && (url.match(/\[/g) || []).length > (url.match(/\]/g) || []).length) break;
+      if (last === ')' && (url.match(/\(/g) || []).length >= (url.match(/\)/g) || []).length) break;
+      if (last === ']' && (url.match(/\[/g) || []).length >= (url.match(/\]/g) || []).length) break;
       trail = last + trail;
       url = url.slice(0, -1);
     }
@@ -3874,20 +3908,29 @@ function subscribeMessageFilter() {
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminFilterList();
   }));
 }
+// The letters and numbers of a filtered word, in any alphabet; $ and @ in it count as the s and a they stand for.
+const filterLetters = word => [...String(word).toLowerCase().replace(/\$/g, 's').replace(/@/g, 'a')].filter(c => /[\p{L}\p{N}\p{M}]/u.test(c));
 function buildFilterRegex(word) {
-  const chars = word.toLowerCase().split('').filter(c => /[a-z0-9]/.test(c));
+  const chars = filterLetters(word);
   if (!chars.length) return null;
   const parts = chars.map(c => (LEET_CLASSES[c] ? `[${LEET_CLASSES[c]}]` : c) + '+');
-  const body = parts.join('[^a-z0-9]*');
-  try { return new RegExp(`(?<![a-z0-9])${body}(?![a-z0-9])`, 'gi'); } catch (e) { return null; }
+  const body = parts.join('[^\\p{L}\\p{N}]*');
+  try { return new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, 'giu'); } catch (e) { return null; }
+}
+// "he'll" isn't "hell", and numbers alone ("4 $55") aren't a word made of letters.
+const SHORT_FORM_RE = /^(?:(?:s?he|we|i|it|you|they|who|that|there|here|where|what|how|let)['\u2019](?:ll|re|ve|s|d|m)|(?:ca|do|wo|is|are|was|were|has|have|had|did|does|could|would|should|might|must|need|ai)n['\u2019]t)$/i;
+function censorWord(text, word) {
+  const re = buildFilterRegex(word);
+  if (!re) return text;
+  const lettered = /\p{L}/u.test(word), quoted = /['\u2019]/.test(word);
+  return text.replace(re, hit => ((lettered && !/\p{L}|[@!|]|\$\$/u.test(hit)) || (!quoted && SHORT_FORM_RE.test(hit)) ? hit : '[CENSORED]'));
 }
 function applyMessageFilter(text) {
   if (!filterEnabled || isOwner) return text;      // master switch off, or the sender is an Owner / Co-Owner
   let out = text;
   for (const w of filteredWords) {
     if (disabledFilterWords.includes(w)) continue;
-    const re = buildFilterRegex(w);
-    if (re) out = out.replace(re, '[CENSORED]');
+    out = censorWord(out, w);
   }
   return out;
 }
@@ -3917,7 +3960,7 @@ function applyAdminVisibility() {
   if (adminEl) adminEl.classList.toggle('hidden', !isAdmin || isOwner);
   if (ownerEl) { ownerEl.classList.toggle('hidden', !isOwner); ownerEl.textContent = ownerPanelName(); }
   if ($('announcements-nav')) $('announcements-nav').classList.toggle('hidden', !realOwner());
-  for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai', 'admin-tab-move']) {
+  for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai']) {
     if ($(tid)) $(tid).classList.toggle('hidden', !realOwner());
   }
   for (const tid of ['shop-mgr-pings-tab', 'shop-mgr-bankcards-tab']) {
@@ -4040,6 +4083,16 @@ function genCode(len = 6) {
   return out;
 }
 const CHANNEL_NAME_MAX = 20;
+// A voice channel has a speaker instead of the #, and its name keeps capitals and spaces, like on Discord (v4.92).
+const VOICE_ICON = '<svg class="voice-hash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6"/><path d="M18 6.5a8 8 0 0 1 0 11"/></svg>';
+const isVoiceChannel = c => !!c && c.type === 'voice';
+const channelLabel = c => (isVoiceChannel(c) ? '' : '#') + ((c && c.name) || 'channel');
+const channelNameFor = (type, raw) => (type === 'voice' ? String(raw).replace(/\s+/g, ' ').trim().slice(0, 20) : sanitizeChannelName(raw));
+// the channel a server opens with: the first one to read in
+function firstChannelOf(list, server) {
+  const all = list.filter(c => canViewChannel(c, server, myUid));
+  return all.find(c => !isVoiceChannel(c)) || all[0];
+}
 function sanitizeChannelName(s) {
   return s.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9\-_]/g, '').replace(/-{2,}/g, '-').slice(0, CHANNEL_NAME_MAX) || 'new-channel';
 }
@@ -4286,7 +4339,7 @@ function badgesFor(p, self) {
   if (activeSub) out.push({ key: 'premium', color: '#f4a4ff', title: activeSub.name, tier: activeSub.name.replace('Frixion ', '').toUpperCase(), text: premiumUntilText(p.subUntil || p.premiumUntil, { month: 'long', day: 'numeric' }) ? `${activeSub.name} until ${premiumUntilText(p.subUntil || p.premiumUntil, { month: 'long', day: 'numeric' })}` : `${activeSub.name} until... forever` });
   const born = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate() : null;
   if (born) {
-    const days = Math.floor((Date.now() - born.getTime()) / 86400000), t = tierOf(BADGE_AGE_TIERS, days);
+    const days = Math.max(0, Math.floor((Date.now() - born.getTime()) / 86400000)), t = tierOf(BADGE_AGE_TIERS, days);
     out.push({ key: 'age', color: t[2], title: 'Account Age', tier: t[1], text: `Member since ${born.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` });
   }
   const st = p.stats || {}, hours = Math.floor((Number(st.gameMinutes) || 0) / 60), gt = tierOf(BADGE_GAME_TIERS, hours);
@@ -4323,10 +4376,11 @@ function renderProfileBadges(p, self) {
     btn.addEventListener('focus', show);
     btn.addEventListener('mouseleave', hideBadgeTip);
     btn.addEventListener('blur', hideBadgeTip);
-    btn.addEventListener('click', e => { e.stopPropagation(); if (badgeTipFor === btn) hideBadgeTip(); else show(); });
+    // (a tap on a phone opens it by itself just before the click: only a card that was already open closes)
+    btn.addEventListener('click', e => { e.stopPropagation(); if (badgeTipFor === btn && Date.now() - badgeTipAt > 500) hideBadgeTip(); else show(); });
   });
 }
-let badgeTipFor = null;
+let badgeTipFor = null, badgeTipAt = 0;
 const badgesRead = new Set();
 function readBadge(b) { badgesRead.add(b.key + ':' + b.tier); if (badgesRead.size >= 8) eggFindOnce('badgefan'); }
 function showBadgeTip(btn, b) {
@@ -4338,6 +4392,7 @@ function showBadgeTip(btn, b) {
   const r = btn.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
   tip.style.top = Math.max(8, r.top - h - 10) + 'px';
+  if (badgeTipFor !== btn) badgeTipAt = Date.now();
   badgeTipFor = btn;
 }
 function hideBadgeTip() { const tip = $('badge-tip'); if (tip) tip.classList.remove('on'); badgeTipFor = null; }
@@ -4452,12 +4507,28 @@ async function maybeMigrateEveryonePerms(server) {
   const roles = serverRoles(server);
   const stored = roles.find(r => r.id === 'everyone');
   if (stored && stored.permsV2) return;
-  const merged = { ...everyoneRole(server), permsV2: true };
-  const next = stored ? roles.map(r => (r.id === 'everyone' ? merged : r)) : [merged, ...roles];
-  try { await db.collection('servers').doc(server.id).update({ roles: next }); }
+  const change = srv => {
+    const now = serverRoles(srv), old = now.find(r => r.id === 'everyone'), merged = { ...everyoneRole(srv), permsV2: true };
+    return old && old.permsV2 ? null : { roles: old ? now.map(r => (r.id === 'everyone' ? merged : r)) : [merged, ...now] };
+  };
+  try { await editServerRoles(server.id, change); }
   catch (e) { console.warn('Could not upgrade @everyone permissions.', e); }
 }
 function serverRoles(server) { return (server && server.roles) || []; }
+// The roles are one list in the server's document. A change starts from that list as it is now in the database, not as
+// this page last saw it, so two people editing roles at once don't undo each other. change(server) gives the fields to
+// write, or null for nothing.
+async function editServerRoles(sid, change) {
+  const ref = db.collection('servers').doc(sid);
+  const upd = await db.runTransaction(async t => {
+    const snap = await t.get(ref);
+    if (!snap.exists) throw new Error('This server no longer exists.');
+    const u = change({ id: sid, ...snap.data() });
+    if (u) t.update(ref, u);
+    return u || {};
+  });
+  if (currentServerId === sid && currentServerData) currentServerData = { ...currentServerData, ...upd };
+}
 function memberRolesOf(server, uid) {
   const ids = (server && server.memberRoles && server.memberRoles[uid]) || [];
   return serverRoles(server).filter(r => ids.includes(r.id));
@@ -4505,6 +4576,7 @@ const CHANNEL_PERMISSION_KEYS = [
   'attachFiles', 'addReactions', 'useExternalEmoji', 'useExternalStickers', 'mentionEveryone',
   'manageMessages', 'pinMessages', 'bypassSlowmode', 'manageThreads', 'readMessageHistory',
   'sendTTS', 'sendVoiceMessages', 'createPolls', 'useApplicationCommands', 'useActivities', 'useExternalApps',
+  'connect', 'speak', 'useVAD', 'muteMembers', 'deafenMembers', 'moveMembers',
 ];
 const CHANNEL_PERM_LABELS = { manageChannels: 'Manage Channel', manageRoles: 'Manage Permissions' };
 function channelPermissionsFor(channel, server, uid) {
@@ -4539,6 +4611,13 @@ function canHere(perm) {
   const ch = currentChannelObj();
   return ch ? hasChannelPerm(ch, currentServerData, myUid, perm) : true;
 }
+// Pinning, deleting other people's messages and changing a channel need the permission from your roles in the server, and the
+// channel's own settings can only take it away: that's what the database goes by.
+const keepsPerm = (channel, server, perm) => hasServerPerm(server, myUid, perm) && (!channel || !canViewChannel(channel, server, myUid) || hasChannelPerm(channel, server, myUid, perm));
+function keepsHere(perm) {
+  if (currentView !== 'channel' || !currentServerData) return true;
+  return keepsPerm(currentChannelObj(), currentServerData, perm);
+}
 // Timeouts live on the server doc as timeouts: { uid: untilMillis }.
 function timeoutUntil(server, uid) {
   const t = server && server.timeouts && server.timeouts[uid];
@@ -4568,18 +4647,21 @@ async function logAudit(serverId, action) {
   if (!serverId) return;
   try {
     const ref = db.collection('servers').doc(serverId);
-    const snap = await ref.get();
-    const log = (snap.exists && Array.isArray(snap.data().auditLog)) ? snap.data().auditLog : [];
-    log.push({ at: Date.now(), by: myUid, action: String(action).slice(0, 200) });
-    await ref.update({ auditLog: log.slice(-100) });
+    const entry = { at: Date.now(), by: myUid, action: String(action).slice(0, 200) };
+    // (a transaction: two entries written at the same moment both stay)
+    await db.runTransaction(async t => {
+      const snap = await t.get(ref);
+      const log = (snap.exists && Array.isArray(snap.data().auditLog)) ? snap.data().auditLog : [];
+      t.update(ref, { auditLog: [...log, entry].slice(-100) });
+    });
   } catch (e) { console.warn('Audit log write failed', e); }
 }
-// Permissions for things Frixion doesn't have (voice and Stage channels, Activities, apps you add to your account) stay
-// out of the role and channel editors until those exist (v4.69, request 50). Everything the editors show works: threads,
-// private threads, voice messages, webhooks and events joined the rest in v4.69, so nothing says "Coming soon" now.
+// Permissions for things Frixion doesn't have (cameras, a soundboard, Stage channels, Activities, apps you add to your
+// account) stay out of the role and channel editors until those exist (v4.69, request 50). Everything the editors show
+// works: threads, private threads, voice messages, webhooks and events since v4.69, voice channels since v4.92.
 const HIDDEN_PERMISSIONS = new Set([
-  'connect', 'speak', 'video', 'useSoundboard', 'useExternalSounds', 'useVAD', 'prioritySpeaker', 'muteMembers',
-  'deafenMembers', 'moveMembers', 'setVoiceChannelStatus', 'useActivities', 'useExternalApps', 'requestToSpeak',
+  'video', 'useSoundboard', 'useExternalSounds', 'prioritySpeaker', 'setVoiceChannelStatus', 'useActivities',
+  'useExternalApps', 'requestToSpeak',
 ]);
 const shownPermissions = group => SERVER_PERMISSIONS.filter(p => (!group || p.group === group) && !HIDDEN_PERMISSIONS.has(p.key));
 // The username itself is permanent (it's the Firestore doc ID), but anyone
@@ -4730,7 +4812,7 @@ function reloadProfile(uid) {
 }
 const LOOK_FIELDS = ['displayName', 'avatarUrl', 'avatarColor', 'bannerColor', 'bio', 'pronouns', 'discordTag', 'nameGradient', 'premiumUntil', 'subPlan', 'subUntil',
   'equippedDecoration', 'equippedMask', 'equippedNameplate', 'equippedProfileEffect', 'equippedProfileFrame', 'equippedBanner', 'equippedBadges', 'ownedBadges', 'equippedTitle',
-  'owner', 'coowner', 'op', 'cracker', 'sfMode', 'dnd'];   // (sfMode: /sfmode hides your staff tag on everyone's screen, not just yours)
+  'owner', 'coowner', 'op', 'cracker', 'sfMode', 'dnd', 'customRank', 'staffBadges', 'hideOrbs'];   // (sfMode: /sfmode hides your staff tag on everyone's screen, not just yours)
 let myLookSig = null;
 function noteMyLook(p) {
   const sig = JSON.stringify(LOOK_FIELDS.map(f => (p[f] === undefined ? null : p[f])));
@@ -5133,13 +5215,33 @@ function activityArtHTML(a, cls) {
   let h = 0; for (const ch of a.name || '') h = (h * 31 + ch.charCodeAt(0)) % 360;
   return `<div class="${cls} rpc-art-glyph" style="background:linear-gradient(135deg,hsl(${h} 55% 44%),hsl(${(h + 50) % 360} 60% 30%))">${actIcon(a)}${own}</div>`;
 }
-function activityCardHTML(a) {
+function activityCardHTML(a, uid) {   // (uid: whose it is, for the Join button)
   if (!a) return '';
   const clock = a.startedAt ? `<div class="rpc-clock"><span class="rpc-clock-ico">${actIcon(a)}</span><span class="rpc-clock-val" data-start="${a.startedAt}">${fmtClock(Date.now() - a.startedAt)}</span></div>` : '';
   return `<div class="rpc-card"><div class="rpc-head">${esc(ACTIVITY_TYPES[a.type])}</div><div class="rpc-body">
     ${activityArtHTML(a, 'rpc-img')}
-    <div class="rpc-text"><div class="rpc-name">${esc(a.name)}</div>${a.details ? `<div class="rpc-line">${esc(a.details)}</div>` : ''}${a.state ? `<div class="rpc-line">${esc(a.state)}</div>` : ''}${clock}</div></div></div>`;
+    <div class="rpc-text"><div class="rpc-name">${esc(a.name)}</div>${a.details ? `<div class="rpc-line">${esc(a.details)}</div>` : ''}${a.state ? `<div class="rpc-line">${esc(a.state)}</div>` : ''}${clock}</div>${uid ? joinButtonHTML(uid) : ''}</div></div>`;
 }
+// The Join button (v4.92): next to a friend who is in one of the 3D games. One click opens it and brings you to them.
+const JOIN_GAMES = { 'Overcontrol RNG': () => openOcrng, 'Slapfall': () => openSlapfall };
+function joinableGame(uid) {
+  if (!uid || uid === myUid || !myProfile || !(myProfile.friends || []).includes(uid)) return '';
+  const a = activityOf(uid);
+  return a && a.source === 'game' && Object.hasOwn(JOIN_GAMES, a.name) ? a.name : '';
+}
+const joinButtonHTML = uid => { const g = joinableGame(uid); return g ? `<button type="button" class="join-btn" data-joinfriend="${esc(uid)}" title="Join ${esc(displayNameOf(profileCache[uid] || { username: uid }))} in ${esc(g)}">Join</button>` : ''; };
+function joinFriend(uid) {
+  const g = joinableGame(uid);
+  if (!g) { toast(`${displayNameOf(profileCache[uid] || { username: uid })} isn't in a 3D game right now.`); return; }
+  ['profile-modal', 'quick-open-modal'].forEach(id => { if ($(id) && !$(id).classList.contains('hidden')) closeModal(id); });
+  JOIN_GAMES[g]()(uid);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-joinfriend]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  joinFriend(b.dataset.joinfriend);
+}, true);
 // Keeps every visible clock ticking (one timer for all of them, and it only does work while there is one on screen).
 setInterval(() => {
   if (pageHidden()) return;
@@ -5155,7 +5257,7 @@ function renderHomeActivity() {
     const p = profileCache[u] || { username: u, avatarColor: '#5865f2' };
     return `<div class="rpc-home-card" data-openprofile="${esc(u)}">
       ${activityArtHTML(a, 'rpch-art')}
-      <div class="rpch-text"><div class="rpch-who">${esc(displayNameOf(p))}</div><div class="rpch-act">${esc(activityLine(a))}</div>${a.details ? `<div class="rpch-sub">${esc(a.details)}</div>` : ''}</div></div>`;
+      <div class="rpch-text"><div class="rpch-who">${esc(displayNameOf(p))}</div><div class="rpch-act">${esc(activityLine(a))}</div>${a.details ? `<div class="rpch-sub">${esc(a.details)}</div>` : ''}</div>${joinButtonHTML(u)}</div>`;
   }).join('');
   wrap.querySelectorAll('[data-openprofile]').forEach(b => b.onclick = () => openProfileModal(b.dataset.openprofile));
   // Friends whose profile hasn't been fetched yet get filled in once it arrives.
@@ -5267,7 +5369,7 @@ function confirmAction({ title, body, confirmLabel, danger = true, input, onConf
   field.classList.toggle('hidden', !input);
   field.value = '';
   if (input) { field.placeholder = input.placeholder || ''; field.maxLength = input.maxLength || 120; }
-  btn.onclick = async () => { const typed = field.value.trim(); closeModal('confirm-modal'); await onConfirm(typed); };
+  btn.onclick = async () => { btn.onclick = null; const typed = field.value.trim(); closeModal('confirm-modal'); await onConfirm(typed); };   // (once: on a phone it can still be tapped while it slides away)
   openModal('confirm-modal');
   if (input) setTimeout(() => field.focus(), 50);
 }
@@ -5324,8 +5426,11 @@ document.querySelectorAll('[data-back]').forEach(el => {
     openModal(el.dataset.back);
   });
 });
+// A click on the dark part closes a window, if the press started there too (not when selecting text ends outside it).
+let overlayPress = null;
+document.addEventListener('pointerdown', e => { overlayPress = e.target; }, true);
 document.querySelectorAll('.modal-overlay').forEach(ov => {
-  ov.addEventListener('click', (e) => { if (e.target === ov) ov.classList.add('hidden'); });
+  ov.addEventListener('click', (e) => { if (e.target === ov && overlayPress === ov && !ov.classList.contains('sheet-closing') && !ov.classList.contains('closing')) closeModal(ov.id); });
 });
 
 // ============================================================
@@ -5403,11 +5508,16 @@ function renderExploreServers(servers) {
         </div>
         <button type="button" class="btn-secondary slim explore-server-join${joined ? ' joined' : ''}">${joined ? 'Open' : 'Join'}</button>
       `;
-      row.querySelector('.explore-server-join').onclick = () => joinExploreServer(s, joined);
+      const joinBtn = row.querySelector('.explore-server-join');
+      joinBtn.onclick = oneAtATime(joinBtn, () => joinExploreServer(s, joined));
       wrap.appendChild(row);
     });
 }
 
+// A button that does one thing at a time: a double click doesn't start it twice.
+function oneAtATime(btn, fn) {
+  return async () => { if (btn.disabled) return; btn.disabled = true; try { await fn(); } finally { btn.disabled = false; } };
+}
 async function joinExploreServer(server, alreadyJoined) {
   try {
     if (!alreadyJoined) await joinServerById(server.id);
@@ -5495,6 +5605,7 @@ function banRedirect() {
 function showBanScreen(ban, signedIn) {
   if (deviceBan.banned) return;                           // a device ban outranks an account ban notice
   setTimeout(banRedirect, 0);                             // after the ban screen is up
+  if (window.FxVoice) FxVoice.leave({ quiet: true });
   musicStop();
   let el = $('ban-screen');
   if (!el) { el = document.createElement('div'); el.id = 'ban-screen'; document.body.append(el); }
@@ -5737,6 +5848,7 @@ async function registerDevice(username) {
 
 function showDeviceBanScreen(reason, network) {
   setTimeout(banRedirect, 0);                             // after the ban screen is up (banRedirect())
+  if (window.FxVoice) FxVoice.leave({ quiet: true });
   let el = $('ban-screen');
   if (!el) { el = document.createElement('div'); el.id = 'ban-screen'; document.body.append(el); }
   clearInterval(banScreenTimer);
@@ -5850,18 +5962,24 @@ function tagNetworks(list) {
   list.forEach(x => { x.tag = '#' + (seen[code(x, 4)] > 1 ? code(x, 6) : code(x, 4)); });
 }
 const netTagHTML = x => (x.tag ? ` <span class="net-tag">${esc(x.tag)}</span>` : '');
-async function renderIpsPane() {
+// (kept: 'search' while typing or 'pick' after a click on a row filters the list that's already here instead of reading it all again)
+let ipsLoading = null, ipsRun = 0;
+async function renderIpsPane(kept) {
   if (!realOwner()) return;
   const list = $('ips-list');
   if (!list) return;
-  const q = ($('ips-search').value || '').toLowerCase().trim();
-  list.innerHTML = '<div class="empty">Loading...</div>';
+  const run = ++ipsRun, q = ($('ips-search').value || '').toLowerCase().trim();
+  if (!kept || !ipsLoading) {
+    list.innerHTML = '<div class="empty">Loading...</div>';
+    ipsLoading = Promise.all([db.collection('ips').get(), db.collection('bannedIps').get()]);
+  }
   const ips = [], bans = {};
   try {
-    const [a, b] = await Promise.all([db.collection('ips').get(), db.collection('bannedIps').get()]);
+    const [a, b] = await ipsLoading;
+    if (run !== ipsRun) return;   // (a newer search or load draws instead)
     a.forEach(d => ips.push({ id: d.id, ...d.data() }));
     b.forEach(d => { bans[d.id] = d.data(); });
-  } catch (e) { list.innerHTML = '<div class="empty">Could not load networks.</div>'; return; }
+  } catch (e) { if (run === ipsRun) { ipsLoading = null; list.innerHTML = '<div class="empty">Could not load networks.</div>'; } return; }
   for (const [id, b] of Object.entries(bans)) if (!ips.some(x => x.id === id)) ips.push({ id, label: b.label || id });
   ips.forEach(x => { x.ban = bans[x.id] || null; x.seen = x.lastSeen && x.lastSeen.toMillis ? x.lastSeen.toMillis() : 0; x.accounts = x.accounts || []; x.devices = x.devices || []; });
   tagNetworks(ips);
@@ -5872,8 +5990,8 @@ async function renderIpsPane() {
       <span class="ar-name">${esc(x.label || 'Unknown')}${netTagHTML(x)}<small class="dev-sub">${plural(x.accounts.length, 'account')} · ${plural(x.devices.length, 'device')}${x.ids.length > 1 ? ' · ' + plural(x.ids.length, 'address', 'addresses') : ''}${x.ids.includes(myIpId) ? ' · yours' : ''}</small></span>
       ${x.allBanned ? '<span class="ban-tag">Banned</span>' : x.ban ? '<span class="ban-tag">Partly banned</span>' : ''}
     </div>`).join('') || '<div class="empty">No networks yet. Networks appear here after someone signs in on them.</div>';
-  list.querySelectorAll('.admin-row').forEach(row => { row.onclick = () => { adminSelectedIp = row.dataset.ip; renderIpsPane(); }; });
-  renderIpDetail(ipsCache.find(x => x.ids.includes(adminSelectedIp)) || null);
+  list.querySelectorAll('.admin-row').forEach(row => { row.onclick = () => { adminSelectedIp = row.dataset.ip; renderIpsPane('pick'); }; });
+  if (kept !== 'search') renderIpDetail(ipsCache.find(x => x.ids.includes(adminSelectedIp)) || null);
 }
 // One row per network (v4.68, request 69: the same network kept showing up). Entries with the same label that share an
 // account are one network whose address changed: until v4.68 each IPv6 address got its own entry, and most homes get a
@@ -5924,7 +6042,7 @@ async function renderIpDetail(x) {
       <div class="ab-row"><span class="ab-note">${x.ban ? `Banned ${esc(fmtDeviceTime(x.ban.at))}${x.ban.by ? ' by ' + esc(x.ban.by) : ''}.` : mine ? 'You can\'t ban the network you\'re on.' : 'Bans everyone on this network, on any device or account.'}</span>
         ${x.ban ? '<button class="btn-secondary slim" id="ip-unban-btn">Unban Network</button>' : `<button class="btn-danger slim" id="ip-ban-btn" ${mine ? 'disabled' : ''}>Ban Network</button>`}</div>
     </div>`;
-  wrap.querySelectorAll('.dev-chip[data-u]').forEach(b => { b.onclick = () => { adminSelectedUser = b.dataset.u; document.querySelector('.admin-tab[data-admin-tab="systemhub"]').click(); renderAdminList(); }; });
+  wrap.querySelectorAll('.dev-chip[data-u]').forEach(b => { b.onclick = () => { document.querySelector('.admin-tab[data-admin-tab="systemhub"]').click(); adminSelectedUser = b.dataset.u; renderAdminActions(); }; });
   wrap.querySelectorAll('.dev-chip[data-dev]').forEach(b => { b.onclick = () => { adminSelectedDevice = b.dataset.dev; document.querySelector('.admin-tab[data-admin-tab="devices"]').click(); }; });
   if ($('ip-ban-btn')) $('ip-ban-btn').onclick = () => adminBanIp(x);
   if ($('ip-unban-btn')) $('ip-unban-btn').onclick = () => adminUnbanIp(x);
@@ -5958,15 +6076,16 @@ const fmtDeviceTime = ms => ms ? new Date(ms).toLocaleString(undefined, clockOpt
 const browsersLabel = g => g.browsers.length > 2 ? g.browsers.slice(0, 2).join(', ') + ' +' + (g.browsers.length - 2) : g.browsers.join(', ');
 let deviceGroupsCache = [];
 
-async function renderDevicesPane() {
+let devicesLoading = null, devicesRun = 0;   // (as in renderIpsPane)
+async function renderDevicesPane(kept) {
   if (!realOwner()) return;
   const list = $('devices-list');
   if (!list) return;
-  const q = ($('devices-search').value || '').toLowerCase().trim();
-  list.innerHTML = '<div class="empty">Loading...</div>';
+  const run = ++devicesRun, q = ($('devices-search').value || '').toLowerCase().trim();
+  if (!kept || !devicesLoading) { list.innerHTML = '<div class="empty">Loading...</div>'; devicesLoading = db.collection('devices').get(); }
   let devs = [];
-  try { const snap = await db.collection('devices').get(); snap.forEach(d => devs.push(d.data())); }
-  catch (e) { list.innerHTML = '<div class="empty">Could not load devices.</div>'; return; }
+  try { const snap = await devicesLoading; if (run !== devicesRun) return; snap.forEach(d => devs.push(d.data())); }
+  catch (e) { if (run === devicesRun) { devicesLoading = null; list.innerHTML = '<div class="empty">Could not load devices.</div>'; } return; }
   let groups = groupDevices(devs);
   deviceGroupsCache = groups;
   // A device that shares an account with a banned device is worth a look: it can be the same person on a new browser.
@@ -5985,8 +6104,9 @@ async function renderDevicesPane() {
     </div>`;
   }).join('') || '<div class="empty">No devices yet. Devices appear here after someone signs in on them.</div>';
   list.querySelectorAll('.admin-row').forEach(row => {
-    row.onclick = () => { adminSelectedDevice = row.dataset.d; renderDevicesPane(); };
+    row.onclick = () => { adminSelectedDevice = row.dataset.d; renderDevicesPane('pick'); };
   });
+  if (kept === 'search') return;   // (what's open on the right stays)
   const sel = deviceGroupsCache.find(g => g.members.some(m => m.id === adminSelectedDevice)) || null;
   renderDeviceDetail(sel, bannedAccounts);
 }
@@ -6062,7 +6182,7 @@ async function renderDeviceDetail(g, bannedAccounts) {
         ${g.allBanned ? '' : `<button class="btn-danger slim" id="device-ban-btn" ${mine ? 'disabled' : ''}>${g.anyBanned ? 'Ban The Rest' : 'Ban Device'}</button>`}</div>
     </div>`;
   wrap.querySelectorAll('.dev-chip[data-u]').forEach(b => {
-    b.onclick = () => { adminSelectedUser = b.dataset.u; document.querySelector('.admin-tab[data-admin-tab="systemhub"]').click(); renderAdminList(); };
+    b.onclick = () => { document.querySelector('.admin-tab[data-admin-tab="systemhub"]').click(); adminSelectedUser = b.dataset.u; renderAdminActions(); };
   });
   wrap.querySelectorAll('[data-rm-member]').forEach(b => { b.onclick = () => adminRemoveDeviceEntry(g.members.find(m => m.id === b.dataset.rmMember)); });
   wireUnlinkBtns(wrap, 'devices', g.members.map(m => m.id), g.name || 'this device', renderDevicesPane);
@@ -6407,15 +6527,18 @@ async function createProfile(user, username) {
     createdAt: FieldValue.serverTimestamp(),
   };
   const ref = db.collection('users').doc(username);
-  await db.runTransaction(async t => { if ((await t.get(ref)).exists) throw Object.assign(new Error('That username is already taken.'), { code: 'taken' }); t.set(ref, data); });
-  await db.collection('accounts').doc(user.uid).set({ username, at: Date.now() });
+  await db.runTransaction(async t => { if ((await t.get(ref)).exists) throw Object.assign(new Error('That username is already taken.'), { code: 'taken' });
+    // (both in one go, the profile first: one without the other would hold the name with nobody able to log in to it)
+    t.set(ref, data); t.set(db.collection('accounts').doc(user.uid), { username, at: Date.now() }); });
   myUid = username; myProfile = data; profileCache[myUid] = data;
   setSession(username);
   enterApp();
 }
 function usernameProblem(username) {
   if (username.length < 3) return 'Username must be at least 3 characters.';
+  if (username.length > 24) return 'Username can be at most 24 characters.';
   if (!/^[A-Za-z0-9_]+$/.test(username)) return 'Letters, numbers, and underscores only.';
+  if (/^(everyone|here)$/i.test(username)) return 'That username can\'t be used.';   // (@everyone and @here mean something else)
   return '';
 }
 function authView(id) { ['login-view', 'register-view', 'forgot-view'].forEach(v => $(v).classList.toggle('hidden', v !== id)); }
@@ -6523,7 +6646,11 @@ $('register-btn').onclick = async () => {
     // If the profile can't be made (the name is taken, or the daily limit), the new sign-in comes back out, so it never
     // holds the name on its own (v4.64).
     try { await createProfile(cred.user, username); }
-    catch (e) { await cred.user.delete().catch(() => auth.signOut()); throw e; }
+    catch (e) {
+      await cred.user.delete().catch(() => auth.signOut());
+      // (the names that are refused here: taken in other capitals, or one of Frixion's own)
+      throw e.code === 'permission-denied' ? Object.assign(new Error('That username is already taken.'), { code: 'taken' }) : e;
+    }
   } catch (e) {
     err.textContent = e.code === 'taken' ? e.message : authErrorText(e);
   }
@@ -6535,6 +6662,10 @@ $('register-btn').onclick = async () => {
 function renderAccountSignin() {
   const box = $('account-signin'), user = auth.currentUser;
   if (!box || !user || !myUid) return;
+  if (myUid === 'Guest') {   // (one account for everyone who plays as Guest: a password set on it would log all the others out)
+    box.innerHTML = '<div class="as-row"><div class="as-text">Guest account<small>Everyone who plays as Guest shares this account, so it has no password to set.</small></div></div>';
+    return;
+  }
   const google = user.providerData.some(p => p.providerId === 'google.com'), hasPass = user.providerData.some(p => p.providerId === 'password');
   box.innerHTML = `
     ${google && !hasPass ? '<div class="as-row as-warn"><div class="as-text">Set a password<small>Continue with Google is gone. Without a password you can\'t log in again after you log out.</small></div></div>' : ''}
@@ -6561,30 +6692,52 @@ function renderAccountSignin() {
 }
 
 $('logout-btn').onclick = async () => {
+  const leaving = myUid;
   setMobileTab('home');
   ovReset();
+  close3dGames();   // (now, so it can still save as this account)
   musicStop();
   closeCustomize();   // (a change to your avatar that's still waiting is saved)
+  // what the games haven't saved yet (cookies are only saved now and then) goes out while you're still signed in
+  const gameSaves = [cookieEngine ? saveCookies() : null, currentGameId === 'growgarden' ? saveGarden() : null];
+  closeGame();
+  // what you hadn't sent yet goes: the next account to log in here would find it in the message box
+  stopVoiceRecording(false);
+  exitCommandMode();
+  clearReplyTarget();   // (and the attached files)
+  $('composer-input').value = ''; autoResize($('composer-input'));
   ggTradeLiveStop();
   ggRaccoonSeen = null;
   teardownPresence();
+  saveGameMinutes();
   try { if (myUid) await db.collection('users').doc(myUid).update({ status: 'offline' }); } catch (e) {}
   // this device stops getting their notifications (waited for: once signed out, the database won't let it)
+  pushFor = myUid;   // (and nothing registers it again while signing out)
   if (pushOn()) { await db.collection('pushSubs').doc(pushId).delete().catch(() => {}); pushId = null; }
   clearMyTypingDoc();
   // Orbs a game just paid go out first (sent as this account, so they can't land on the next one), and so does your avatar
-  await Promise.race([Promise.all([flushEarn(), avatarQueue]), new Promise(r => setTimeout(r, 3000))]);
+  await Promise.race([Promise.all([flushEarn(), avatarQueue, ...gameSaves]), new Promise(r => setTimeout(r, 3000))]);
   cleanupAllListeners();
+  stopVoiceRecording(false); voiceStop(); helldiveReset();
+  clearReplyTarget(); clearDraftAttachments();
   if (typeof bankResetOnLogout === 'function') bankResetOnLogout();
   if (typeof sapphireAiResetOnLogout === 'function') sapphireAiResetOnLogout();
+  if (typeof terminalResetOnLogout === 'function') terminalResetOnLogout();
+  if (typeof hackResetOnLogout === 'function') hackResetOnLogout();
   setSession(null);
   await auth.signOut().catch(() => {});
   stopGameEngines();
   claimsPromise = null; claimsSyncedThisSession = false; myIsRootOwner = false;   // (the next account to log in here asks for its own)
   myUid = null; myProfile = null; profileCache = {}; profileFetchedAt = {}; myLookSig = null; isAdmin = false; isOwner = false; sfMode = false; selfSnapshotPrimed = false; ephemeralMsgs = []; seedBotProfiles();
+  gameMinutesWaiting = 0; gameMinutesSavedAt = 0;   // (time played on this account isn't the next one's)
+  window.__myDMs = []; window.__myGroupDMs = []; window.__myServers = [];   // (nor its chats: the next one would see them until its own arrive)
+  $('dm-rows').innerHTML = ''; $('server-rail-list').innerHTML = ''; $('messages').innerHTML = '';
+  forgetSavedCopies(leaving);
   profileInFlight.clear(); catalogsStarted.clear(); eggsLoadPromise = null; eggsLoaded = false;
   resetAvatarItems();
   eggFoundSet = new Set(); eggOnce.clear();   // (the next account loads its own eggs: none of this one's carry over)
+  earnGotKnown = null; earnCapDay = ''; earnTries = 0;   // (what games paid today is per account too)
+  adminUsers = []; adminUsersAt = 0;
   if (typeof dmRenderRaf !== 'undefined' && dmRenderRaf) { cancelAnimationFrame(dmRenderRaf); dmRenderRaf = 0; }
   if (typeof msgWatchdog !== 'undefined' && msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
   if (typeof chatMsgCache !== 'undefined') chatMsgCache.clear();
@@ -6592,6 +6745,12 @@ $('logout-btn').onclick = async () => {
   if (typeof serverCategoriesCache !== 'undefined') serverCategoriesCache.clear();
   if (typeof sweptAt !== 'undefined') sweptAt.clear();
   try { localStorage.removeItem(PING_SOUND_KEY); } catch (e) {}
+  // the app icon, the card and balance on the Subscriptions page and who made which Shop item belong to this account too
+  clearTimeout(appIconSaveT); appIconSaveT = 0; appIconPaneNum = null;
+  clearLocalAppIcon();
+  subCache = { gubbyText: '0', mainLast4: '', plans: null };
+  ['subscriptions-pane-body', 'subscriptions-modal-body'].forEach(id => { const h = $(id); if (h) { delete h.dataset.subFetchedAt; h.innerHTML = ''; } });
+  shopCreatorRequested.clear(); favPending = [];
   if (pingAudioEl) { try { pingAudioEl.pause(); } catch (e) {} }
   if (pingPreviewEl) { try { pingPreviewEl.pause(); } catch (e) {} }
   pingAudioEl = null; pingAudioSrc = ''; pingPreviewEl = null;
@@ -6599,7 +6758,8 @@ $('logout-btn').onclick = async () => {
   applyAdminVisibility();
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
   lastThreadsList = []; lastChannelsList = [];   // (or the next account to log in here would see their private threads for a moment)
-  currentDMId = null; currentDMOtherUid = null; currentView = 'none';
+  currentDMId = null; currentDMOtherUid = null; currentGroupDMId = null; currentView = 'none'; pushFor = null; conversationPreviewCache.clear();
+  applyShopTheme(null);   // (its colors sit on the page itself, and the login page would keep them)
   document.body.className = '';
   // ...but is-mobile and is-touch say what this device is, not who's signed in: without them the next account got the
   // old phone layout until a reload (v4.70, request 77)
@@ -6625,14 +6785,15 @@ function cleanupAllListeners() {
   if (unsub.blocks) unsub.blocks();
   if (unsub.bookmarks) unsub.bookmarks();
   if (unsub.closedDMs) unsub.closedDMs();
+  if (unsub.places) { unsub.places(); unsub.places = null; }
   if (unsub.pinnedDMs) { unsub.pinnedDMs(); unsub.pinnedDMs = null; }
   myPinnedDMs = [];
   if (unsub.siteBroadcast) { unsub.siteBroadcast(); unsub.siteBroadcast = null; }
   broadcastPrimed = false;
   removeSiteAnnouncementBanner();
   stopScheduledMsgs();
-  if (typeof ssTeardownAll === 'function') ssTeardownAll();
-  myBlocks = []; revealedBlocked.clear();
+  if (typeof ssSignOut === 'function') ssSignOut();
+  myBlocks = []; revealedBlocked.clear(); clearTimeout(composerTimer); clearTimeout(loanCheckTimer); loanCheckFor = 0;
   if (typeof myBookmarks !== 'undefined') myBookmarks = [];
   if (typeof myClosedDMs !== 'undefined') myClosedDMs = {};
   stopServerChannelListeners();
@@ -6876,6 +7037,14 @@ function saveBootCache(uid) {
     } catch (e) {}
   }, 400);
 }
+// Logging out: the copies of this account's chats and of the profiles it saw don't stay in the browser.
+function forgetSavedCopies(uid) {
+  clearTimeout(bootCacheSaveT);
+  try {
+    localStorage.removeItem(BOOT_CACHE_PREFIX + uid);
+    Object.keys(localStorage).filter(k => /^fdb:(users|accounts)\//.test(k)).forEach(k => localStorage.removeItem(k));
+  } catch (e) {}
+}
 const catalogsStarted = new Set();
 function startCatalog(key, fn) {
   if (catalogsStarted.has(key)) return;
@@ -6905,8 +7074,8 @@ let lastSelfViewSig = '';
 function initAppForUser() {
   lastSelfViewSig = '';
   initPresence();
+  subscribeBlocks();
   if (!OVERLAY_WINDOW) {
-    subscribeBlocks();
     subscribeSiteBroadcast();
     startScheduledMsgs();
     const cached = loadBootCache(myUid);
@@ -6921,6 +7090,7 @@ function initAppForUser() {
     if (!snap.exists) return;
     myProfile = snap.data();
     if (avatarWanted) myProfile.avatar = avatarWanted;   // (a save that's still on its way: saveAvatarLook())
+    if (favPending.length) myProfile.favorites = favPending.reduce(favApply, favList());   // (hearts still on their way: toggleFavorites())
     profileCache[myUid] = myProfile;
     if (OVERLAY_WINDOW) {
       // Only what the overlay shows. Bans, account deletion, redirects, music and games are the main window's job.
@@ -6956,7 +7126,7 @@ function initAppForUser() {
     if ([...comingTo(myProfile)].some(k => k.startsWith('avatar:'))) ensureAvatarItems();   // (so its name is known when it gets here)
     if (window.FxShopPlus) FxShopPlus.profileChanged();   // deliveries on their way or just in (#128, shop-plus.js)
     maybeShowAppPrompt();
-    refreshPushSub();
+    if (pushFor !== myUid) refreshPushSub();   // (once per sign-in, not at every change of your profile)
     maybeAskPush();
     const liveBan = banStatus(myProfile);
     if (liveBan.banned) showBanScreen(liveBan, true);   // banned while signed in
@@ -7016,6 +7186,7 @@ function initAppForUser() {
     const servers = [];
     snap.forEach(d => servers.push({ id: d.id, ...d.data() }));
     window.__myServers = servers;
+    channelsAgain(servers);
     saveBootCache(myUid);
     servers.forEach(syncServerCard);
     if (typeof ovOnServersChanged === 'function') ovOnServersChanged();
@@ -7058,6 +7229,7 @@ function initAppForUser() {
   subscribeReadSync();
   subscribeClosedDMs();
   subscribePinnedDMs();
+  subscribePlaces();
   // Defer non-critical background reads & stagger Shop/Emoji catalogs so boot & active chats load without contention
   const bootUid = myUid;
   setTimeout(() => {
@@ -7105,6 +7277,7 @@ function applyTheme(themeKey) {
         if (myProfile && myProfile.theme === 'sync') applyTheme('sync');
       });
     }
+    if (typeof syncAppIconOnThemeChange === 'function') syncAppIconOnThemeChange();
     return;
   }
   if (key !== 'dark' && key !== 'light') document.body.classList.add('theme-' + key);
@@ -7151,7 +7324,7 @@ $('rail-add-server').onclick = () => openModal('server-choice-modal');
 $('choice-create').onclick = () => { closeModal('server-choice-modal'); openModal('create-server-modal'); };
 $('choice-join').onclick = () => { closeModal('server-choice-modal'); openModal('join-server-modal'); };
 
-$('confirm-create-server').onclick = async () => {
+$('confirm-create-server').onclick = oneAtATime($('confirm-create-server'), async () => {
   const name = applyMessageFilter($('new-server-name').value.trim());
   const code = $('new-server-code').value.trim().toLowerCase();
   $('create-server-error').textContent = '';
@@ -7165,12 +7338,13 @@ $('confirm-create-server').onclick = async () => {
       memberRoles: {}, bannedUsers: [],
     });
     await ref.collection('channels').add({ name: 'general', categoryId: null, autoDelete: true, createdAt: FieldValue.serverTimestamp() });
+    await ref.collection('channels').add({ name: 'General', type: 'voice', categoryId: null, autoDelete: true, createdAt: FieldValue.serverTimestamp() });
     $('new-server-name').value = ''; $('new-server-code').value = ''; updateNewServerCodePreview();
     closeModal('create-server-modal');
     toast('Server created.');
     db.collection('users').doc(myUid).update({ 'stats.serversCount': FieldValue.increment(1) }).catch(() => {});
   } catch (e) { $('create-server-error').textContent = e.message; }
-};
+});
 
 // Invite links look like https://frixionbeta.pages.dev/abc12 (new servers use a
 // 4 to 6 character code; older servers keep theirs). Older ?invite= links still work, and so do links to
@@ -7250,7 +7424,7 @@ async function syncServerCard(s) {
   } catch (e) { serverCardsKnown.delete(s.id); }
 }
 
-$('confirm-join-server').onclick = async () => {
+$('confirm-join-server').onclick = oneAtATime($('confirm-join-server'), async () => {
   const code = parseInviteCode($('join-server-code').value);
   $('join-server-error').textContent = '';
   if (!code) { $('join-server-error').textContent = 'Please enter an invite code or link.'; return; }
@@ -7262,7 +7436,7 @@ $('confirm-join-server').onclick = async () => {
     closeModal('join-server-modal');
     toast('Joined server.');
   } catch (e) { $('join-server-error').textContent = e.message; }
-};
+});
 
 let pendingInviteDoc = null;
 async function openInvitePreview(code) {
@@ -7281,7 +7455,7 @@ async function openInvitePreview(code) {
     openModal('invite-preview-modal');
   } catch (e) { toast(e.message || 'Could not load that invite.', 'error'); }
 }
-$('invite-accept-btn').onclick = async () => {
+$('invite-accept-btn').onclick = oneAtATime($('invite-accept-btn'), async () => {
   if (!pendingInviteDoc) return;
   try {
     await joinServerDoc(pendingInviteDoc);
@@ -7289,7 +7463,7 @@ $('invite-accept-btn').onclick = async () => {
     toast('Joined server.');
     pendingInviteDoc = null;
   } catch (e) { $('invite-error').textContent = e.message; }
-};
+});
 function handleInviteFromUrl() {
   const code = inviteCodeFromLocation();
   if (!code) return;
@@ -7557,8 +7731,10 @@ async function checkForNewVersion() {
   // (never twice for the same version: if a reload didn't bring it, something else is going on, so leave it be)
   try { if (sessionStorage.getItem('frixion_reloaded_for') === live) return; } catch (e) {}
   // (v4.68, request 70: any focused box counts, even an empty one between two messages, and so does an open phone keyboard)
-  const el = document.activeElement, typing = (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) || document.body.classList.contains('keyboard-open');
-  if (!typing && !currentGameId && !game3dOpen() && !document.querySelector('.modal-overlay:not(.hidden)') && !ssLocalStream && !ssWatchingUid) {
+  const el = document.activeElement, typing = (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) || document.body.classList.contains('keyboard-open')
+    || draftAttachments.length || voiceRec || ['casino', 'customize'].includes(currentView)   // (nor while something isn't sent, saved or finished yet)
+    || [...document.querySelectorAll('textarea')].some(t => t.offsetParent && t.value.trim());
+  if (!typing && !currentGameId && !game3dOpen() && !document.querySelector('.modal-overlay:not(.hidden)') && !ssLocalStream && !ssWatchingUid && !(window.FxVoice && FxVoice.busy())) {
     try { sessionStorage.setItem('frixion_reloaded_for', live); } catch (e) {}
     location.reload(); return;
   }
@@ -7831,6 +8007,7 @@ function showHomeView() {
   if (unsub.categories) { unsub.categories(); unsub.categories = null; }
   if (unsub.messages) { unsub.messages(); unsub.messages = null; }
   if (unsub.typing) { unsub.typing(); unsub.typing = null; }
+  voiceStop();
   clearMyTypingDoc();
   renderTypingIndicator([]);
   $('rail-home').classList.add('active');
@@ -7858,6 +8035,7 @@ function clearHomeNavActive() {
 
 document.querySelectorAll('.home-nav-item[data-home-view]').forEach(item => {
   item.onclick = () => {
+    if (!homePageAllowed(item.dataset.homeView)) return;
     clearHomeNavActive();
     item.classList.add('active');
     // Deselect any DM row so only one thing in the sidebar is highlighted.
@@ -7874,18 +8052,22 @@ function openCodes() {
   if (nav) nav.click();
   setTimeout(() => { if (!isMobile()) $('redeem-code-input').focus(); }, 50);
 }
+// Jail: may this page be opened? (Says why if not. Asked before the sidebar marks it.)
+function homePageAllowed(which) {
+  if (which === 'friends' || which === 'codes' || typeof window.jailGuardNav !== 'function') return true;   // (openCodes() asks for itself)
+  const labels = { quests: 'play Games', customize: 'open Customize in the Shop', inventory: 'open Customize in the Shop', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
+  return window.jailGuardNav(labels[which] || 'open that');
+}
 function openHomeMainView(which, want) {   // (want: what Customize opens at, see openCustomizeAt())
   if (which === 'codes') { openCodes(); return; }
   if (which === 'inventory') { which = 'customize'; want = { ...want, half: 'profile' }; }   // (its old name)
-  if (which !== 'friends' && typeof window.jailGuardNav === 'function') {
-    const labels = { quests: 'play Games', customize: 'open Customize in the Shop', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
-    if (!window.jailGuardNav(labels[which] || 'open that')) return;
-  }
+  if (!homePageAllowed(which)) return;
   if (which === 'customize' && currentView === 'customize' && czHalf) { showCustomizeHalf((want && want.half) || czHalf, want); setMobilePane('chat'); return; }   // (it's open already)
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
   currentDMId = null; currentDMOtherUid = null; currentGroupDMId = null;
   if (unsub.messages) { unsub.messages(); unsub.messages = null; }
   if (unsub.typing) { unsub.typing(); unsub.typing = null; }
+  voiceStop();
   clearMyTypingDoc();
   renderTypingIndicator([]);
   $('welcome-view').classList.add('hidden');
@@ -7942,7 +8124,7 @@ function showCustomizeHalf(half, want) {
 function openAvatarHalf(want) {
   const el = $('cz-avatar'), at = want && (want.item || want.tab || want.group) ? want : null;
   if (!customizeLive) el.innerHTML = czNote('Loading your avatar...');
-  if (!customizeMod) customizeMod = import('./customize.js?v=1').then(m => (customizeLive = m));
+  if (!customizeMod) customizeMod = import('./customize.js?v=2').then(m => (customizeLive = m));
   customizeMod.then(m => (czHalf === 'avatar' ? m.open(el, at) : null)).catch(e => {
     if (!customizeLive) customizeMod = null;
     console.error(e);
@@ -8001,7 +8183,7 @@ function openCustomizeAt(want) {
 async function openAvatarMaker(want) {
   if (!isAdmin && !isOwner) return;
   try {
-    if (!avatarMakerMod) avatarMakerMod = import('./games/avatar/maker.js?v=1');
+    if (!avatarMakerMod) avatarMakerMod = import('./games/avatar/maker.js?v=2');
     const m = await avatarMakerMod;
     await ensureAvatarItems(true);
     avatarItemsIn.then(() => { if (avatarItemsState === 'off') toast('Avatar items can\'t be saved yet. The Owner has to run SQL 024 first.', 'error'); });
@@ -8147,6 +8329,7 @@ function maybePingForConversationSnapshot(snap, isFirstSync, kind) {
     conversationLastNotifiedAt[d.id] = millis;
     // Establish the baseline on first sync without retroactively pinging
     // for every DM/group that already existed when the app loaded.
+    if (lm.call && window.FxVoice) return;            // a call rings instead (see checkRing in voice.js)
     if (!isFirstSync && !isConversationMuted(kind, d.id) && !isBlocked(lm.username)) { playPingSound(!!lm.pingAnyway); notifyConversation(kind, d.id, data); }
   });
 }
@@ -8292,18 +8475,19 @@ function loadLastRead() {
   if (lastReadFor === myUid && lastRead) return lastRead;
   lastReadFor = myUid;
   try { lastRead = JSON.parse(localStorage.getItem(lastReadKey()) || 'null'); } catch (e) { lastRead = null; }
-  if (!lastRead || typeof lastRead !== 'object') { lastRead = { _since: Date.now() }; saveLastRead(); }
+  if (!lastRead || typeof lastRead !== 'object') { lastRead = { _since: serverNow() }; saveLastRead(); }
   return lastRead;
 }
 function saveLastRead() { try { localStorage.setItem(lastReadKey(), JSON.stringify(lastRead)); } catch (e) {} }
-// at: the newest message's time, so a computer clock that runs a little slow can't leave it looking unread. That
+// at: the newest message's time. The time read is the server's too (serverNow), so a computer clock that runs ahead
+// can't make the next messages look read. That
 // (the server's time) is also what your other devices are told, so a device whose clock is off can't make things look
 // read or unread on the others.
 function markConversationRead(id, at) {
   if (!myUid || !id) return;
-  const read = loadLastRead(), t = Math.max(Date.now(), at || 0);
+  const read = loadLastRead(), t = Math.max(serverNow(), at || 0);
   if ((read[id] || 0) < t) { read[id] = t; saveLastRead(); }
-  queueReadSync(id, at || Date.now());
+  queueReadSync(id, at || serverNow());
 }
 const conversationTime = id => { const c = (window.__myDMs || []).concat(window.__myGroupDMs || []).find(x => x.id === id); return c ? timeValue(c.updatedAt) : 0; };
 // ---- READ ON EVERY DEVICE ----
@@ -8313,7 +8497,7 @@ const conversationTime = id => { const c = (window.__myDMs || []).concat(window.
 let readSynced = {}, readPending = null, readTimer = 0;
 const readDocRef = () => db.collection('users').doc(myUid).collection('meta').doc('read');
 function queueReadSync(id, t) {
-  if (OVERLAY_WINDOW || !myUid || !t || t <= (readSynced[id] || 0) || (readPending && t <= (readPending[id] || 0))) return;
+  if (!myUid || !t || t <= (readSynced[id] || 0) || (readPending && t <= (readPending[id] || 0))) return;
   (readPending = readPending || {})[id] = t;
   if (!readTimer) readTimer = setTimeout(flushReadSync, 8000);
 }
@@ -8381,7 +8565,7 @@ function serverUnreadState(sid) {
   return { unread, mentions };
 }
 function unreadDMCount() {
-  return (window.__myDMs || []).filter(c => !isConversationMuted('dm', c.id) && isConversationUnread(c)).length +
+  return (window.__myDMs || []).filter(c => !isDMClosed(c) && !isConversationMuted('dm', c.id) && isConversationUnread(c)).length +
     (window.__myGroupDMs || []).filter(c => !isConversationMuted('gdm', c.id) && isConversationUnread(c)).length;
 }
 function setCountBadge(el, n, cls) {
@@ -8464,6 +8648,27 @@ function syncServerChannelListeners(servers) {
   });
   refreshUnread();
 }
+// The database only gives you the channels you may see, and no live update comes for one you lost or gained through a role,
+// so they are read again when that may have changed (chv: when somebody changed who sees a channel).
+const channelAccess = {};
+function channelsAgain(servers) {
+  for (const s of servers) {
+    const now = JSON.stringify([myUid, s.ownerId, s.chv || 0, s.roles || [], (s.memberRoles || {})[myUid] || []]), was = channelAccess[s.id];
+    channelAccess[s.id] = now;
+    if (was && was !== now) { db.readAgain(`servers/${s.id}/channels`); db.readAgain(`servers/${s.id}/threads`); }
+  }
+}
+// Somebody took you out of a server or group: you can't read it any more, so this note of your own tells the page.
+function subscribePlaces() {
+  if (unsub.places) { unsub.places(); unsub.places = null; }
+  if (!myUid) return;
+  let was;
+  unsub.places = db.collection('users').doc(myUid).collection('meta').doc('places').onSnapshot(snap => {
+    const at = (snap.exists && snap.data().at) || 0;
+    if (was !== undefined && at !== was) { db.readAgain('servers'); db.readAgain('groupDMs'); }
+    was = at;
+  }, () => {});
+}
 function stopServerChannelListeners() {
   serverChannelWanted.clear();
   Object.keys(serverChannelUnsubs).forEach(sid => { serverChannelUnsubs[sid](); delete serverChannelUnsubs[sid]; delete serverChannels[sid]; });
@@ -8502,13 +8707,11 @@ function noteChannelMessage(sid, cid, payload, ref, tid, channelName) {
   const channel = (serverChannels[sid] || {})[cid] || lastChannelsList.find(c => c.id === cid) || {};
   const text = previewForMessage(payload).slice(0, 200);
   const raw = payload.raw ? '' : (payload.text || '');   // (/raw text mentions nobody)
-  const everyone = /(^|[\s(>])@(everyone|here)\b/i.test(raw) && payload.everyoneBlocked !== true;
+  const everyone = pingsEveryone(raw) && payload.everyoneBlocked !== true;
   if (!tid) db.collection('servers').doc(sid).collection('channels').doc(cid).update({ lastMessageAt: FieldValue.serverTimestamp(), lastMessage: { uid: myUid, text, everyone, mid: ref.id, ...(payload.pingAnyway ? { pingAnyway: true } : {}) } }).catch(() => {});
   const members = new Set((server && server.members) || []);
   const targets = new Set();
-  let m;
-  const re = /(^|[\s(>])@([A-Za-z0-9_]{3,24})\b/g;
-  while ((m = re.exec(raw))) if (members.has(m[2])) targets.add(m[2]);
+  mentionedNames(raw).forEach(u => { if (members.has(u)) targets.add(u); });
   if (payload.replyTo && payload.replyTo.uid && members.has(payload.replyTo.uid)) targets.add(payload.replyTo.uid);
   targets.delete(myUid);
   [...targets].slice(0, 25).forEach(u => db.collection('users').doc(u).collection('mentions').add({
@@ -8656,7 +8859,6 @@ setTimeout(function bridgeNudge() {
   if (any) bridgeCall('tick', {}).catch(() => {});
 }, 15000);
 // ---- Channel Settings > Discord ----
-let csDiscordCode = '';
 async function renderChannelDiscordPane() {
   const box = $('cs-discord'), ch = csChannel && (lastChannelsList.find(c => c.id === csChannel.id) || csChannel);
   if (!box || !ch) return;
@@ -8671,11 +8873,10 @@ async function renderChannelDiscordPane() {
   }
   box.innerHTML = '<p class="ss-hint">Checking the Discord bridge...</p>';
   let info = null;
-  try { info = await bridgeCall('info'); } catch (e) {}
+  try { info = await bridgeCall(`info?sid=${encodeURIComponent(currentServerId)}&cid=${encodeURIComponent(ch.id)}`); } catch (e) {}
   if (!csChannel || csChannel.id !== ch.id || $('cs-pane-discord').classList.contains('hidden')) return;
   if (!info || !info.ready) { box.innerHTML = `<div class="cs-dc-card off">${linkIcon}<div class="cs-dc-card-text"><b>Not set up yet</b><span>${esc((info && info.error) || 'The Discord bridge needs a Discord bot first. The site\'s owner sets that up.')}</span></div></div>`; return; }
-  if (!csDiscordCode) { const a = new Uint8Array(6); crypto.getRandomValues(a); csDiscordCode = [...a].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join(''); }
-  const code = `frixion-link-${csDiscordCode}`;
+  const code = `frixion-link-${info.code || ''}`;   // (made by the server, for this channel only)
   box.innerHTML = `
     <p class="ss-hint">Link #${esc(ch.name)} with a channel in your Discord server. Messages sent in either one appear in both, with each person's name and profile picture.</p>
     <ol class="cs-dc-steps">
@@ -8693,10 +8894,9 @@ async function renderChannelDiscordPane() {
     if (!isSnowflake(id)) { msg.textContent = 'That doesn\'t look like a channel ID. It\'s a long number, like 1234567890123456789.'; return; }
     btn.disabled = true; msg.textContent = 'Checking Discord...';
     try {
-      const r = await bridgeCall('verify', { sid: currentServerId, cid: ch.id, channel: id, code: csDiscordCode });
+      const r = await bridgeCall('verify', { sid: currentServerId, cid: ch.id, channel: id });
       await channelRef(ch.id).update({ discord: { channel: r.channel, name: r.name, guild: r.guild, since: r.since, sig: r.sig, by: myUid, at: Date.now() } });
       bridgeList(currentServerId, ch.id, r.channel);
-      csDiscordCode = '';
       toast(`#${ch.name} is linked with #${r.name} on Discord.`);
       logAudit(currentServerId, `linked #${ch.name} with #${r.name} on Discord`);
       setTimeout(renderChannelDiscordPane, 300);
@@ -8778,6 +8978,7 @@ function maybeNotifyEveryone(sid, c, prev) {
 let pendingChannelOpen = null;
 function openNotifyTarget(o) {
   if (!o || !myUid) return;
+  if (o.type === 'dm' && (typeof o.other !== 'string' || ![dmIdFor(myUid, o.other), [myUid, o.other].sort().join('-')].includes(o.id))) return;   // (a notification for another account that was signed in here)
   setMobileTab('home');
   if (o.type === 'dm' || o.type === 'gdm') {
     if (currentServerId) showHomeView();
@@ -8860,6 +9061,7 @@ if (ANDROID_APP) {
   window.frixionAndroidBack = () => {
     const modal = [...document.querySelectorAll('.modal-overlay:not(.hidden):not(.sheet-closing):not(.closing)')].pop();   // (not one already sliding away)
     if (modal && modal.id) { closeModal(modal.id); return true; }
+    if (modal) { const x = modal.querySelector('.x'); if (x) x.click(); else modal.remove(); return true; }   // (made on the spot, like the audit log)
     const open = ['emoji-picker-panel', 'sticker-picker-panel', 'gif-picker-panel', 'composer-action-menu'].map(id => $(id)).filter(el => el && !el.classList.contains('hidden'));
     if (open.length) { open.forEach(el => el.classList.add('hidden')); return true; }
     if ($('app').classList.contains('member-list-open')) { closeMemberPanel(true); return true; }
@@ -8880,7 +9082,7 @@ if (ANDROID_APP) {
 function openWhenReady(o) {
   if (!o || typeof o !== 'object') return;
   let tries = 0;
-  const go = () => { if (myUid) openNotifyTarget(o); else if (++tries < 60) setTimeout(go, 500); };
+  const go = () => { if (myUid && (o.type !== 'ch' || serverById(o.sid))) openNotifyTarget(o); else if (++tries < 60) setTimeout(go, 500); };   // (a channel: once your servers are in)
   go();
 }
 
@@ -8964,9 +9166,11 @@ async function turnOffPush() {
   try { const reg = pushReg || await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {}
 }
 // After signing in: a device that already allowed notifications gets (or keeps) them, for whoever is signed in now
+let pushFor = null;   // the account this device was last registered for
 async function refreshPushSub() {
   if (!pushSupported() || Notification.permission !== 'granted' || !notifyOn()) return;
-  await turnOnPush();
+  const uid = pushFor = myUid;
+  if (await turnOnPush() === 'failed' && pushFor === uid) setTimeout(() => { if (pushFor === uid && myUid === uid) pushFor = null; }, 60000);   // (tried again with the next change)
 }
 // Asks once in a while (after "Not now", a week later), when nothing else is open
 function maybeAskPush() {
@@ -8986,12 +9190,14 @@ function maybeAskPush() {
   }, 6000);
 }
 // After a message goes into a DM, a group, or a channel with a mention, reply or @everyone in it
+// (with many devices it takes several calls: the answer says where to go on)
 function pushOut(o) {
   if (!myUid || !o || !o.mid) return;
-  fetch(`${PUSH_API}/send`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ ...o, uid: myUid }) }).catch(() => {});
+  fetch(`${PUSH_API}/send`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ ...o, uid: o.uid || myUid }) })
+    .then(r => r.json()).then(j => { if (j && j.more && j.part < 100) pushOut({ ...o, uid: o.uid || myUid, part: j.part, after: j.after }); }).catch(() => {});
 }
 // (/raw text mentions nobody: a reply still reaches who it replies to)
-const mayNotify = p => !!(p && (p.replyTo || (!p.raw && /(^|[\s(>])@([A-Za-z0-9_]{3,24}|everyone|here)\b/i.test(p.text || ''))));
+const mayNotify = p => !!(p && (p.replyTo || (!p.raw && mentionedNames(p.text).length)));
 // A group's picture (v4.62: anyone in the group can set one), or the people icon. `typing` adds the typing dots.
 function groupIconHTML(g, size, typing) {
   const url = g && safeUrl(g.iconUrl, 'image');
@@ -9021,20 +9227,22 @@ function subscribeClosedDMs() {
       renderDMRows();
     }, () => {});
 }
-async function persistClosedDMs() {
+// (only this one DM's entry: another tab or device may have closed others in the meantime)
+async function saveClosedDM(dmId, at) {
   if (!myUid) return;
-  try { await db.collection('users').doc(myUid).collection('meta').doc('closedDMs').set({ map: myClosedDMs }); } catch (e) {}
+  try { await db.collection('users').doc(myUid).collection('meta').doc('closedDMs').set({ map: { [dmId]: at || FieldValue.delete() } }, { merge: true }); } catch (e) {}
 }
 function reopenDM(dmId) {
   if (!dmId || !(dmId in myClosedDMs)) return;
   delete myClosedDMs[dmId];
-  persistClosedDMs();
+  saveClosedDM(dmId, 0);
 }
 function closeDM(dmId) {
   if (!myUid || !dmId) return;
   const dm = (window.__myDMs || []).find(c => c.id === dmId);
   myClosedDMs[dmId] = Math.max(Date.now(), (dm ? convTime(dm) : 0) + 1);
-  persistClosedDMs();
+  saveClosedDM(dmId, myClosedDMs[dmId]);
+  markConversationRead(dmId, dm ? convTime(dm) : Date.now()); refreshUnread();   // (or it kept counting as unread with nothing to open)
   setDMPinned('dm:' + dmId, false);
   if (currentView === 'dm' && currentDMId === dmId) {
     if (unsub.messages) { unsub.messages(); unsub.messages = null; }
@@ -9064,7 +9272,7 @@ async function setDMPinned(rk, on) {
   if (!myUid || !rk || on === myPinnedDMs.includes(rk) || (on && myPinnedDMs.length >= DM_PIN_MAX)) return;
   myPinnedDMs = on ? [...myPinnedDMs, rk] : myPinnedDMs.filter(x => x !== rk);
   renderDMRows();
-  try { await db.collection('users').doc(myUid).collection('meta').doc('pinnedDMs').set({ list: myPinnedDMs }); }
+  try { await db.collection('users').doc(myUid).collection('meta').doc('pinnedDMs').set({ list: on ? FieldValue.arrayUnion(rk) : FieldValue.arrayRemove(rk) }, { merge: true }); }
   catch (e) { toast('Could not save that.', 'error'); }
   if (on && myPinnedDMs.length >= 3) eggFindOnce('toprow');
 }
@@ -9166,6 +9374,7 @@ function renderDMRows() {
     wrap.appendChild(row);
   });
   applyDmFilter();
+  if (window.FxVoice) FxVoice.paint();
 }
 
 // ---------- Phone home screen: the Messages header above the DM list ----------
@@ -9208,14 +9417,24 @@ function applyDmFilter() {
 
 $('dm-add-btn').onclick = () => { $('new-dm-username').value = ''; $('new-dm-error').textContent = ''; openModal('new-dm-modal'); };
 
+// Your DM with someone: its id, where it is, and what's there now. Two pairs of names can join to the same id ("ann_bob"
+// with "zed", "ann" with "bob_zed"): when the usual one belongs to another pair, yours has a - between the names, which
+// no name can have (fx.dm_create_ok only takes that one then).
+async function dmWith(other) {
+  const usual = dmIdFor(myUid, other);
+  let ref = db.collection('dms').doc(usual), snap = null;
+  try { snap = await ref.get(); } catch (e) { if (e.code !== 'permission-denied') throw e; }
+  if (snap && (!snap.exists || [myUid, other].every(u => (snap.data().participants || []).includes(u)))) return { id: usual, ref, snap };
+  const id = [myUid, other].sort().join('-');
+  ref = db.collection('dms').doc(id);
+  return { id, ref, snap: await ref.get() };
+}
 async function startDMWith(uname) {
   if (uname === myUid) return;
   const snap = await db.collection('users').doc(uname).get();
   if (!snap.exists) { toast('No user found with that username.', 'error'); return; }
   profileCache[uname] = snap.data();
-  const id = dmIdFor(myUid, uname);
-  const ref = db.collection('dms').doc(id);
-  const dsnap = await ref.get();
+  const { id, ref, snap: dsnap } = await dmWith(uname);
   if (!dsnap.exists) {
     // refused when they blocked you (v4.61); like Discord, it doesn't say so
     try { await ref.set({ participants: [myUid, uname], autoDelete: true, createdAt: FieldValue.serverTimestamp() }); }
@@ -9230,6 +9449,7 @@ $('confirm-new-dm').onclick = async () => {
   $('new-dm-error').textContent = '';
   if (!uname) { $('new-dm-error').textContent = 'Enter a username.'; return; }
   if (uname === myProfile.username) { $('new-dm-error').textContent = "That's your own username."; return; }
+  if (uname.includes('/')) { $('new-dm-error').textContent = 'No user found with that username.'; return; }   // (a / is a path to the database)
   try {
     await startDMWith(uname);
     closeModal('new-dm-modal');
@@ -9263,7 +9483,7 @@ function openConversationSheet(kind) {
   const rows = [['members-toggle', 'Members'], ['edit-group-toggle', 'Edit Group'], ['add-member-toggle', 'Add Friends'], ['pins-toggle', 'Pinned Messages'],
     ['bookmarks-toggle', 'Saved Messages'], ['mute-toggle', isMuted() ? 'Unmute' : 'Mute'], ['search-toggle', 'Search'], ['leave-group-toggle', 'Leave Group']]
     .filter(([id]) => !$(id).classList.contains('hidden'));
-  const title = (kind === 'channel' ? '#' : '') + $('chat-header-title').textContent;
+  const title = (kind === 'channel' && !isVoiceChannel(currentChannelObj()) ? '#' : '') + $('chat-header-title').textContent;
   const backdrop = document.createElement('div');
   backdrop.className = 'action-sheet-backdrop';
   backdrop.innerHTML = `<div class="action-sheet"><div class="as-title">${esc(title)}</div><div class="as-actions">${rows.map(([id, label]) => {
@@ -9279,7 +9499,7 @@ function openConversationSheet(kind) {
 
 async function selectDM(id, otherUid) {
   reopenDM(id);
-  clearReplyTarget();
+  clearReplyTarget(); clearDraftAttachments(); voiceStop();
   clearMyTypingDoc();
   currentServerId = null; currentServerData = null; currentChannelId = null; currentGroupDMId = null; currentThreadId = null; currentThreadData = null;
   exitCommandMode();
@@ -9318,13 +9538,14 @@ async function selectDM(id, otherUid) {
     getProfile(otherUid).then(p => {
       if (currentView !== 'dm' || currentDMId !== id || !p) return;
       $('chat-header-title').textContent = p.username;
+      renderChatHeaderAvatar();
       $('composer-input').placeholder = `Message @${p.username}`;
     });
   }
 }
 
 async function selectGroupDM(id) {
-  clearReplyTarget();
+  clearReplyTarget(); clearDraftAttachments(); voiceStop();
   clearMyTypingDoc();
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
   currentDMId = null; currentDMOtherUid = null;
@@ -9460,6 +9681,7 @@ $('leave-group-toggle').onclick = () => {
           if (next) upd.ownerId = next;
         }
         await db.collection('groupDMs').doc(id).update(upd);
+        if (window.FxVoice && FxVoice.room() === 'gdm:' + id) FxVoice.leave();
         if (currentGroupDMId === id) showHomeView();
         toast(`You left ${name}.`);
       } catch (e) { toast(e.message || 'Could not leave the group.', 'error'); }
@@ -9469,7 +9691,8 @@ $('leave-group-toggle').onclick = () => {
 $('confirm-new-group-dm').onclick = async () => {
   const checks = [...$('group-dm-friend-picker').querySelectorAll('input:checked')].map(i => i.value);
   if (checks.length < 2) { toast('Pick at least 2 friends for a group.'); return; }
-  const name = applyMessageFilter($('new-group-dm-name').value.trim());
+  const name = applyMessageFilter($('new-group-dm-name').value.trim()), btn = $('confirm-new-group-dm');
+  btn.disabled = true;   // (a second press made a second group)
   try {
     const participants = [myUid, ...checks];
     const ref = await db.collection('groupDMs').add({
@@ -9480,17 +9703,21 @@ $('confirm-new-group-dm').onclick = async () => {
     toast('Group created.');
     selectGroupDM(ref.id);
   } catch (e) { toast('Could not create group.', 'error'); }
+  finally { btn.disabled = false; }
 };
 
 $('confirm-add-to-group').onclick = async () => {
   const checks = [...$('add-to-group-friend-picker').querySelectorAll('input:checked')].map(i => i.value);
   if (!checks.length || !currentGroupDMId) { toast('Pick at least one friend.'); return; }
+  const btn = $('confirm-add-to-group'), gid = currentGroupDMId;
+  btn.disabled = true;
   try {
-    await db.collection('groupDMs').doc(currentGroupDMId).update({ participants: FieldValue.arrayUnion(...checks) });
-    postSystemMessage(db.collection('groupDMs').doc(currentGroupDMId).collection('messages'), { system: 'add', place: 'group', uid: myUid, username: myProfile.username, targets: checks });
+    await db.collection('groupDMs').doc(gid).update({ participants: FieldValue.arrayUnion(...checks) });
+    postSystemMessage(db.collection('groupDMs').doc(gid).collection('messages'), { system: 'add', place: 'group', uid: myUid, username: myProfile.username, targets: checks });
     closeModal('add-to-group-modal');
     toast('Added to group.');
   } catch (e) { toast('Could not add to group.', 'error'); }
+  finally { btn.disabled = false; }
 };
 
 // ============================================================
@@ -9745,7 +9972,8 @@ async function renderProfileLoans(username, isSelf, isBot) {
       cls = 'done';
       text = l.status === 'gift' ? `${name(l.from)} gifted ${fmtOrbs(l.amount)} Orbs to ${name(l.to)}.`
         : l.status === 'paid' ? `${name(l.to)} paid back ${fmtOrbs(l.amount)} Orbs to ${name(l.from)}${l.late ? ', late' : ''}.`
-        : l.status === 'denied' ? `${name(l.from)} denied a request for ${fmtOrbs(l.amount)} Orbs.` : `${name(l.to)} cancelled a request for ${fmtOrbs(l.amount)} Orbs.`;
+        : l.status === 'denied' ? `${name(l.from)} denied a request for ${fmtOrbs(l.amount)} Orbs.`
+        : l.status === 'ended' ? `The loan of ${fmtOrbs(l.amount)} Orbs from ${name(l.from)} ended, because that account was deleted.` : `${name(l.to)} cancelled a request for ${fmtOrbs(l.amount)} Orbs.`;
     }
     return `<div class="loan-row ${cls}" data-loan="${esc(l.id)}"><div class="loan-text">${text}${note}</div>${act ? `<div class="loan-acts">${act}</div>` : ''}</div>`;
   });
@@ -9757,6 +9985,7 @@ async function renderProfileLoans(username, isSelf, isBot) {
     renderProfileLoans(username, isSelf, isBot);
   };
   const run = async (body, done) => {
+    box.querySelectorAll('[data-loan] button').forEach(b => { b.disabled = true; });   // (a second press paid twice)
     try { const r = await orbsCall('loan', body); if (r.orbs != null) myProfile.orbs = r.orbs; if (typeof bankRefresh === 'function') bankRefresh(); toast(done(r)); }
     catch (e) { toast(e.message || 'That didn\'t work.', 'error'); }
     renderProfileLoans(username, isSelf, isBot);
@@ -9767,6 +9996,7 @@ async function renderProfileLoans(username, isSelf, isBot) {
     if (q('[data-loan-no]')) q('[data-loan-no]').onclick = () => run({ action: 'answer', id, yes: false }, () => 'Request denied.');
     if (q('[data-loan-cancel]')) q('[data-loan-cancel]').onclick = () => run({ action: 'cancel', id }, () => 'Request cancelled.');
     if (q('[data-loan-pay]')) q('[data-loan-pay]').onclick = () => run({ action: 'pay', id, amount: Math.floor(Number(q('[data-loan-amt]').value)) }, r => {
+      if (r.ended) return 'That account was deleted, so you don\'t owe this any more.';
       if (r.done && r.credit > 0 && !r.late) eggFind('ontime');   // (an easter egg)
       return r.done ? `Paid back in full.${r.credit > 0 ? ` Credit +${r.credit}.` : ''}` : `Paid ${fmtOrbs(r.paid)}. ${fmtOrbs(r.owed)} left.`;
     });
@@ -9780,7 +10010,7 @@ function scheduleLoanCheck() {
   loanCheckFor = at;
   clearTimeout(loanCheckTimer);
   const wait = at - Date.now() + 5000;
-  if (wait > 86400000) return;
+  if (wait > 86400000) { loanCheckTimer = setTimeout(() => { loanCheckFor = 0; scheduleLoanCheck(); }, 43200000); return; }   // (days away: looked at again later)
   loanCheckTimer = setTimeout(() => { orbsCall('loan', { action: 'check' }).catch(() => {}); }, Math.max(1500, wait));
 }
 // a profile's own banner color: gradients from before v4.64 show as their first color
@@ -9881,7 +10111,7 @@ function paintProfileAvatar(p, username) {
 }
 function paintProfileActivity(username) {
   const a = activityOf(username), box = $('profile-activity');
-  box.innerHTML = a ? activityCardHTML(a) : '';
+  box.innerHTML = a ? activityCardHTML(a, username) : '';
   box.classList.toggle('hidden', !a);
 }
 // (they came online, went idle or started a game while their profile is open)
@@ -9957,10 +10187,10 @@ function renderProfileActions(p, username, isSelf, isBot) {
   $('profile-message-btn').onclick = away(() => { if (gameWin && !gameWin.hidden) closeGame(); startDMWith(username); });   // (v4.85: a profile opened from chess sits over the game window)
   if ($('profile-add-friend')) $('profile-add-friend').onclick = async () => {
     try { await sendFriendRequest(username); } catch (e) { toast('Could not send the request.', 'error'); }
-    openProfileModal(username);
+    if (profileShows(username)) openProfileModal(username);
   };
-  if ($('profile-cancel-req')) $('profile-cancel-req').onclick = async () => { await cancelFriendRequest(username); openProfileModal(username); };
-  if ($('profile-accept-req')) $('profile-accept-req').onclick = async () => { await respondFriendRequest(username, true); openProfileModal(username); };
+  if ($('profile-cancel-req')) $('profile-cancel-req').onclick = async () => { await cancelFriendRequest(username); if (profileShows(username)) openProfileModal(username); };
+  if ($('profile-accept-req')) $('profile-accept-req').onclick = async () => { await respondFriendRequest(username, true); if (profileShows(username)) openProfileModal(username); };
   $('profile-gifts-btn').onclick = e => showButtonMenu(e.currentTarget, [
     { id: 'profile-orbgift-btn', label: 'Gift Orbs', run: away(() => openOrbGiftModal(username)) },
     { id: 'profile-gubbygift-btn', label: 'Gift Gubbys', run: away(() => openGubbyGiftModal(username)) },
@@ -10516,10 +10746,6 @@ $('image-preview-img').addEventListener('click', e => {
   e.stopPropagation();
   setImageViewerZoom(imageViewerZoom === 0 ? 1 : 0);
 });
-// clicking the dark backdrop closes the viewer
-$('image-preview-modal').addEventListener('click', e => {
-  if (e.target === $('image-preview-modal')) closeModal('image-preview-modal');
-});
 
 // ---------- copying pictures (v4.58) ----------
 // The clipboard only takes pictures as PNG, so the picture is drawn onto a canvas and copied from there (the places
@@ -10704,7 +10930,10 @@ function previewDraftAttachment(id) {
   if (d.type === 'image') {
     openImageViewer(d.previewUrl, d.file && d.file.name);
   } else {
-    window.open(URL.createObjectURL(d.file), '_blank');
+    // Only what can't run a script opens as itself: a web page or SVG opened here would run as Frixion, with your sign-in.
+    const safe = /^(video|audio)\/|^application\/pdf$/.test(d.file.type), url = URL.createObjectURL(safe ? d.file : new Blob([d.file], { type: /^text\/|[/+](json|xml|javascript)$|^$/.test(d.file.type) ? 'text/plain' : 'application/octet-stream' }));
+    window.open(url, '_blank');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 }
 function renderAttachmentDraft() {
@@ -10774,12 +11003,17 @@ function toLocalDatetimeValue(ms) {
 }
 function currentTargetLabel(tgt) {
   if (!tgt) return 'Chat';
-  if (tgt.view === 'dm') return currentDMOtherUid ? `@${currentDMOtherUid}` : 'DM';
+  if (tgt.view === 'dm') {   // (its own person: another DM may be open by now)
+    const d = (window.__myDMs || []).find(x => x.id === tgt.dmId);
+    const o = d ? (d.participants || []).find(p => p !== myUid) : tgt.dmId === currentDMId ? currentDMOtherUid : '';
+    return o ? `@${o}` : 'DM';
+  }
   if (tgt.view === 'groupdm') {
     const g = typeof groupById === 'function' ? groupById(tgt.gdmId) : null;
     return (g && g.name) || 'Group DM';
   }
-  if (tgt.view === 'channel') return (tgt.chObj && tgt.chObj.name ? `#${tgt.chObj.name}` : 'Channel');
+  if (tgt.view === 'channel' && tgt.tid && tgt.tData && tgt.tData.name) return `${tgt.tData.name} (thread)`;
+  if (tgt.view === 'channel') return (tgt.chObj && tgt.chObj.name ? channelLabel(tgt.chObj) : 'Channel');
   return 'Chat';
 }
 function schedTargetSerializable(tgt) {
@@ -10796,10 +11030,23 @@ function schedTargetSerializable(tgt) {
     label: currentTargetLabel(tgt),
   };
 }
-async function persistScheduledMsgs(list) {
-  if (!myUid) return;
-  scheduledMsgs = list;
-  await db.collection('users').doc(myUid).collection('meta').doc('scheduledMsgs').set({ items: list });
+// A private list of mine (meta/<name>.items) is changed on top of what's saved, so a list that hasn't loaded here or a
+// change from another device is never written over. change(items) returns the new list, or null to leave it as it is.
+async function changeMyList(name, change) {
+  const ref = db.collection('users').doc(myUid).collection('meta').doc(name);
+  let next = null;
+  await db.runTransaction(async t => {
+    const s = await t.get(ref), d = s.exists ? s.data() : null;
+    next = change(d && Array.isArray(d.items) ? d.items : []);
+    if (next) t.set(ref, { items: next });
+  });
+  return next;
+}
+async function editScheduled(change) {
+  const uid = myUid;
+  if (!uid) return;
+  const next = await changeMyList('scheduledMsgs', change);
+  if (next && myUid === uid) { scheduledMsgs = next; renderScheduledMsgsList(); }
 }
 function renderScheduledMsgsList() {
   const sorted = [...scheduledMsgs].sort((a, b) => a.sendAt - b.sendAt);
@@ -10808,15 +11055,14 @@ function renderScheduledMsgsList() {
     if (!sorted.length) { listEl.innerHTML = '<div class="sched-empty">No scheduled messages yet.</div>'; continue; }
     listEl.innerHTML = sorted.map(it => {
       const when = new Date(it.sendAt).toLocaleString(undefined, clockOpts({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
-      return `<div class="sched-row"><div class="sched-row-body"><div class="sched-row-text">${esc(it.text)}</div><div class="sched-row-meta">${esc(it.target && it.target.label || 'Chat')} · ${esc(when)}</div></div><button type="button" class="btn-secondary slim" data-sched-cancel="${esc(it.id)}">Unschedule</button></div>`;
+      return `<div class="sched-row"><div class="sched-row-body"><div class="sched-row-text">${esc(it.text)}</div><div class="sched-row-meta">${it.failed ? 'Not sent · ' : ''}${esc(it.target && it.target.label || 'Chat')} · ${esc(when)}</div></div><button type="button" class="btn-secondary slim" data-sched-cancel="${esc(it.id)}">${it.failed ? 'Remove' : 'Unschedule'}</button></div>`;
     }).join('');
     listEl.querySelectorAll('[data-sched-cancel]').forEach(btn => {
       btn.onclick = async () => {
-        const id = btn.dataset.schedCancel;
+        const id = btn.dataset.schedCancel, failed = scheduledMsgs.some(x => x.id === id && x.failed);
         try {
-          await persistScheduledMsgs(scheduledMsgs.filter(x => x.id !== id));
-          renderScheduledMsgsList();
-          toast('Message unscheduled.');
+          await editScheduled(items => items.filter(x => x.id !== id));
+          toast(failed ? 'Message removed.' : 'Message unscheduled.');
         } catch (e) { toast(e.message || 'Could not unschedule message.', 'error'); }
       };
     });
@@ -10828,41 +11074,58 @@ async function saveScheduledMessage(text, sendAt, targetSnap) {
   if (!Number.isFinite(sendAt) || sendAt <= Date.now() + 5000) { toast('Pick a time in the future.', 'error'); return false; }
   const target = schedTargetSerializable(targetSnap || snapshotCurrentTarget());
   if (!target) { toast('Open a chat first.', 'error'); return false; }
-  const item = { id: 'sch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), text: clean.slice(0, 4000), sendAt, createdAt: Date.now(), target };
+  const tooLong = messageTooLong(clean);
+  if (tooLong) { toast(tooLong, 'error'); return false; }
+  const item = { id: 'sch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), text: clean, sendAt, createdAt: Date.now(), target };
   try {
-    await persistScheduledMsgs([...scheduledMsgs, item]);
+    await editScheduled(items => [...items, item]);
     const when = new Date(sendAt).toLocaleString(undefined, clockOpts({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
     toast(`Scheduled for ${when}.`);
-    renderScheduledMsgsList();
     return true;
   } catch (e) { toast(e.message || 'Could not schedule message.', 'error'); return false; }
 }
+// The channel and server as they are now, not as they were when it was scheduled (permissions, slowmode, the Discord link).
+async function schedTargetNow(t) {
+  if (!t || t.view !== 'channel') return t;
+  const sref = db.collection('servers').doc(t.sid), load = async ref => { const s = await ref.get(); if (!s.exists) throw new Error('That channel is gone.'); return { id: s.id, ...s.data() }; };
+  return { ...t, chObj: (serverChannels[t.sid] || {})[t.cid] || await load(sref.collection('channels').doc(t.cid)), srv: serverById(t.sid) || await load(sref) };
+}
+const SCHED_CLAIM_MS = 120000;
+const schedSent = new Set();   // sent from here: never again, also if taking it off the list didn't get through yet
 async function flushScheduledMsgs() {
   if (schedFlushing || !myUid || !scheduledMsgs.length) return;
-  const now = Date.now();
-  const due = scheduledMsgs.filter(x => x && Number(x.sendAt) <= now);
+  const uid = myUid, now = Date.now();
+  const due = scheduledMsgs.filter(x => x && !x.failed && Number(x.sendAt) <= now && (schedSent.has(x.id) || !(Number(x.claimedAt) > now - SCHED_CLAIM_MS)));
   if (!due.length) return;
   schedFlushing = true;
   try {
-    const sentIds = new Set();
-    for (const item of due) {
+    for (const { id, target } of due) {
+      if (myUid !== uid) return;
+      // in jail, bricked, or in a channel's slowmode it waits for its turn instead of being thrown away
+      const t = target || {};
+      if (!schedSent.has(id) && (jailedNoChat() || targetSlowmodeLeft(t) > 0 || (t.view === 'channel' && automodCooldownUntil(t.sid) > Date.now()) || (t.view !== 'channel' && typeof isAccountBricked === 'function' && isAccountBricked()))) continue;
+      let item = null;
       try {
-        await sendToCurrentConversation({
-          text: item.text,
-          uid: myUid,
-          username: (myProfile && myProfile.username) || myUid,
-          createdAt: FieldValue.serverTimestamp(),
-        }, item.target);
-        sentIds.add(item.id);
+        if (!schedSent.has(id)) {
+          // One tab or device takes it first, so it's sent once. If that one closes halfway, another may try after 2 minutes.
+          await editScheduled(items => {
+            item = items.find(x => x && x.id === id && !x.failed && !(Number(x.claimedAt) > Date.now() - SCHED_CLAIM_MS)) || null;
+            return item ? items.map(x => (x === item ? { ...x, claimedAt: Date.now() } : x)) : null;
+          });
+          if (!item || myUid !== uid) continue;
+          const to = await schedTargetNow(item.target);
+          if (targetSlowmodeLeft(to) > 0) continue;   // (its slowmode wasn't known yet: tried again when the claim runs out)
+          await sendToCurrentConversation({ text: item.text, uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp() }, to);
+          schedSent.add(id);
+        }
+        await editScheduled(items => items.filter(x => x.id !== id));
       } catch (e) {
         console.warn('Scheduled message send failed:', e);
-        sentIds.add(item.id);
-        toast(`Could not send scheduled message to ${item.target && item.target.label || 'chat'}.`, 'error');
+        // no connection: it stays, and is tried again. Refused: it stays in the list as not sent, so the text isn't lost.
+        if (!item || schedSent.has(id) || /^(unavailable|aborted|resource-exhausted|unauthenticated)$/.test(e && e.code)) continue;
+        toast(`Could not send scheduled message to ${item.target && item.target.label || 'chat'}. It's still in your scheduled messages.`, 'error');
+        await editScheduled(items => items.map(x => (x.id === id ? { ...x, failed: true } : x))).catch(() => {});
       }
-    }
-    if (sentIds.size) {
-      await persistScheduledMsgs(scheduledMsgs.filter(x => !sentIds.has(x.id)));
-      renderScheduledMsgsList();
     }
   } finally { schedFlushing = false; }
 }
@@ -11013,8 +11276,9 @@ function extractKlipyUrl(item) {
     null
   );
 }
+let gifSeq = 0;   // (a slow answer to an earlier search doesn't replace the newer one)
 async function klipySearch(query) {
-  const grid = $('gif-grid');
+  const grid = $('gif-grid'), seq = ++gifSeq;
   if (!GIF_API_KEY) {
     grid.innerHTML = '<div class="ep-empty">GIF search needs a free KLIPY API key added in script.js (GIF_API_KEY).</div>';
     return;
@@ -11027,6 +11291,7 @@ async function klipySearch(query) {
       : `https://api.klipy.com/api/v1/${GIF_API_KEY}/gifs/trending?customer_id=${customerId}&per_page=24`;
     const res = await fetch(endpoint);
     const data = await res.json();
+    if (seq !== gifSeq) return;
     if (data.result === false) {
       console.warn('KLIPY error response:', data);
       grid.innerHTML = '<div class="ep-empty">GIF search failed. See the browser console for details.</div>';
@@ -11054,6 +11319,7 @@ async function klipySearch(query) {
       };
     });
   } catch (e) {
+    if (seq !== gifSeq) return;
     console.warn('KLIPY search error:', e);
     grid.innerHTML = '<div class="ep-empty">GIF search failed. See the browser console for details.</div>';
   }
@@ -11105,7 +11371,7 @@ function friendRowHTML(username, kind) {
   let actions = '';
   if (kind === 'friend') {
     // On a phone the Message button is a round chat-bubble button, as in Discord's app.
-    actions = `<button class="btn-secondary slim" data-msg="${esc(username)}" aria-label="Message"><svg class="fr-msg-ico" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2.5c5.5 0 10 3.8 10 8.6s-4.5 8.6-10 8.6c-1.3 0-2.6-.2-3.7-.6L3.6 21a.6.6 0 0 1-.8-.7l1.1-3.9C2.7 15 2 13.1 2 11.1 2 6.3 6.5 2.5 12 2.5Z"/></svg><span class="fr-msg-label">Message</span></button><span class="hover-icon-btn" data-remove="${esc(username)}" title="Remove Friend">${icon('trash')}</span>`;
+    actions = `${joinButtonHTML(username)}<button class="btn-secondary slim" data-msg="${esc(username)}" aria-label="Message"><svg class="fr-msg-ico" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2.5c5.5 0 10 3.8 10 8.6s-4.5 8.6-10 8.6c-1.3 0-2.6-.2-3.7-.6L3.6 21a.6.6 0 0 1-.8-.7l1.1-3.9C2.7 15 2 13.1 2 11.1 2 6.3 6.5 2.5 12 2.5Z"/></svg><span class="fr-msg-label">Message</span></button><span class="hover-icon-btn" data-remove="${esc(username)}" title="Remove Friend">${icon('trash')}</span>`;
   } else if (kind === 'incoming') {
     actions = `<button class="btn-accent-inline slim" data-accept="${esc(username)}">Accept</button><button class="btn-secondary slim" data-decline="${esc(username)}">Decline</button>`;
   } else if (kind === 'blocked') {
@@ -11129,7 +11395,9 @@ function wireFriendRowButtons() {
   document.querySelectorAll('[data-openprofile]').forEach(b => b.onclick = () => openProfileModal(b.dataset.openprofile));
 }
 
+let friendsSeq = 0;   // (another tab picked while the profiles load: the older list stays out)
 async function renderFriendsView(mode) {
+  const seq = ++friendsSeq;
   const activeTab = document.querySelector('.friends-tab.on');
   mode = mode || (activeTab && activeTab.dataset.friendsTab) || 'all';
   updateFriendReqBadge();
@@ -11141,18 +11409,21 @@ async function renderFriendsView(mode) {
   const wrap = $('friends-list-pane');
   if (mode === 'pending') {
     await Promise.all([...incoming, ...outgoing].map(u => getProfile(u)));
+    if (seq !== friendsSeq) return;
     let html = '';
     if (incoming.length) html += `<div class="side-section-label">Incoming — ${incoming.length}</div>` + incoming.map(u => friendRowHTML(u, 'incoming')).join('');
     if (outgoing.length) html += `<div class="side-section-label">Outgoing — ${outgoing.length}</div>` + outgoing.map(u => friendRowHTML(u, 'outgoing')).join('');
     wrap.innerHTML = html || '<div class="empty">No pending requests.</div>';
   } else if (mode === 'blocked') {
     await Promise.all(myBlocks.map(u => getProfile(u)));
+    if (seq !== friendsSeq) return;
     wrap.innerHTML = myBlocks.length
       ? `<div class="side-section-label">Blocked — ${myBlocks.length}</div>` + myBlocks.map(u => friendRowHTML(u, 'blocked')).join('')
       : '<div class="empty">You haven\'t blocked anyone. You can block someone from their profile.</div>';
   } else {
     const friends = myProfile.friends || [];
     await Promise.all(friends.map(u => getProfile(u)));
+    if (seq !== friendsSeq) return;
     wrap.innerHTML = friends.length
       ? `<div class="side-section-label">All Friends: ${friends.length}</div>` + friends.map(u => friendRowHTML(u, 'friend')).join('')
       : '<div class="empty">No friends yet. Add some from the Add Friend tab.</div>';
@@ -11165,6 +11436,7 @@ $('send-friend-req-btn').onclick = async () => {
   $('add-friend-error').textContent = '';
   if (!uname) { $('add-friend-error').textContent = 'Enter a username.'; return; }
   if (uname === myUid) { $('add-friend-error').textContent = "That's your own username."; eggFind('selfadd'); return; }
+  if (uname.includes('/')) { $('add-friend-error').textContent = 'No user found with that username.'; return; }
   try {
     const snap = await db.collection('users').doc(uname).get();
     if (!snap.exists) { $('add-friend-error').textContent = 'No user found with that username.'; return; }
@@ -11197,13 +11469,13 @@ async function respondFriendRequest(username, accept) {
   } catch (e) { toast('Something went wrong.', 'error'); }
 }
 async function cancelFriendRequest(username) {
-  try { await friendBatch({ outgoingRequests: FieldValue.arrayRemove(username) }, { incomingRequests: FieldValue.arrayRemove(myUid) }, username); } catch (e) {}
+  try { await friendBatch({ outgoingRequests: FieldValue.arrayRemove(username) }, { incomingRequests: FieldValue.arrayRemove(myUid) }, username); } catch (e) { toast('Something went wrong.', 'error'); }
 }
 async function removeFriend(username) {
   confirmAction({
     title: 'Remove Friend', body: `Remove ${username} as a friend?`, confirmLabel: 'Remove Friend',
     onConfirm: async () => {
-      try { await friendBatch({ friends: FieldValue.arrayRemove(username) }, { friends: FieldValue.arrayRemove(myUid) }, username); } catch (e) {}
+      try { await friendBatch({ friends: FieldValue.arrayRemove(username) }, { friends: FieldValue.arrayRemove(myUid) }, username); } catch (e) { toast('Something went wrong.', 'error'); }
     },
   });
 }
@@ -11234,6 +11506,8 @@ function subscribeBlocks() {
   if (unsub.blocks) unsub.blocks();
   unsub.blocks = blocksRef().onSnapshot(s => {
     myBlocks = s.exists && Array.isArray(s.data().list) ? s.data().list : [];
+    ovChats.forEach(ovRenderMsgs);
+    if (OVERLAY_WINDOW) return;
     renderCurrentView();
     if (currentView === 'friends') renderFriendsView();
     refreshChannelComposerState();
@@ -11247,12 +11521,12 @@ async function pruneBlocks() {
   pruningBlocks = true;
   try {
     await Promise.all(myBlocks.map(u => getProfile(u)));
-    for (const u of myBlocks.filter(u => profileCache[u] && platformRank(profileCache[u]) > platformRank(myProfile))) await setBlocked(u, false).catch(() => {});
+    const rank = p => (p.sfMode ? 0 : platformRank(p));   // (someone in /sfmode counts as a player, as in canBlock())
+    for (const u of myBlocks.filter(u => profileCache[u] && rank(profileCache[u]) > platformRank(myProfile))) await setBlocked(u, false).catch(() => {});
   } finally { pruningBlocks = false; }
 }
 async function setBlocked(username, on) {
-  const dmRef = db.collection('dms').doc(dmIdFor(myUid, username));
-  const dm = await dmRef.get().catch(() => null);
+  const { ref: dmRef, snap: dm } = await dmWith(username).catch(() => ({}));
   const batch = db.batch();
   batch.set(blocksRef(), { list: on ? FieldValue.arrayUnion(username) : FieldValue.arrayRemove(username) }, { merge: true });
   if (on) {
@@ -11333,7 +11607,7 @@ async function selectServer(server) {
       if (lastChannelsList.some(c => c.id === want.cid)) { pendingChannelOpen = null; openChannelTarget(want); }
       else scheduleLoadingView();
     } else {
-      const firstVisible = lastChannelsList.find(c => canViewChannel(c, server, myUid));
+      const firstVisible = firstChannelOf(lastChannelsList, server);
       if (firstVisible && !isMobile()) selectChannel(firstVisible);
       else showWelcome();
     }
@@ -11431,6 +11705,7 @@ function runServerMenuAction(action, server) {
           leavingServerId = server.id;
           if (!vanishedListFor(server).includes(myUid)) await postServerLeaveMessage(server.id);   // already vanished = already announced
           await db.collection('servers').doc(server.id).update({ members: FieldValue.arrayRemove(myUid), vanished: FieldValue.arrayRemove(myUid) });
+          if (window.FxVoice && (FxVoice.room() || '').startsWith(`ch:${server.id}:`)) FxVoice.leave();
           if (currentServerId === server.id) showHomeView();
           toast(`You left ${server.name}.`);
         } catch (e) { toast(e.message || 'Could not leave the server.', 'error'); }
@@ -11723,7 +11998,8 @@ $('save-server-btn').onclick = async () => {
   const name = applyMessageFilter($('edit-server-name').value.trim());
   if (!name || !currentServerId || !currentServerData) return;
   if (!hasServerPerm(currentServerData, myUid, 'manageServer')) { toast('You need Manage Server permission to do that.', 'error'); return; }
-  await db.collection('servers').doc(currentServerId).update({ name, description: applyMessageFilter($('edit-server-desc').value.trim().slice(0, 300)) });
+  try { await db.collection('servers').doc(currentServerId).update({ name, description: applyMessageFilter($('edit-server-desc').value.trim().slice(0, 300)) }); }
+  catch (e) { toast(e.message || 'Could not save the server.', 'error'); return; }
   closeModal('server-settings-modal');
   toast('Server updated.');
 };
@@ -11740,12 +12016,7 @@ $('delete-server-btn').onclick = async () => {
     title: 'Delete Server', body: `Delete "${name}" permanently? This cannot be undone.`, confirmLabel: 'Delete Server',
     onConfirm: async () => {
       try {
-        const chSnap = await db.collection('servers').doc(sid).collection('channels').get();
-        for (const ch of chSnap.docs) {
-          const msgSnap = await ch.ref.collection('messages').get();
-          await Promise.all(msgSnap.docs.map(m => m.ref.delete()));
-          await ch.ref.delete();
-        }
+        // (its channels, messages, threads, events and webhooks go with it in the database: fx.server_gone())
         await db.collection('servers').doc(sid).delete();
         db.collection('serverCards').doc(sid).delete().catch(() => {});   // its card in Explore Servers goes too
         closeModal('server-settings-modal');
@@ -11959,13 +12230,13 @@ async function reorderRolesByDrag(draggedId, targetId) {
   const movingDown = ordered.indexOf(dragged) < ordered.indexOf(target);
   ordered.splice(ordered.indexOf(dragged), 1);
   ordered.splice(ordered.indexOf(target) + (movingDown ? 1 : 0), 0, dragged);
-  const newRoles = serverRoles(currentServerData).map(r => {
-    if (r.id === 'everyone') return r;
-    return { ...r, position: ordered.length - ordered.findIndex(x => x.id === r.id) };
-  });
   try {
-    await db.collection('servers').doc(currentServerId).update({ roles: newRoles });
-    currentServerData = { ...currentServerData, roles: newRoles };
+    await editServerRoles(currentServerId, srv => {
+      // (a role made since then stays at the bottom)
+      const now = serverRoles(srv).filter(r => r.id !== 'everyone'), at = id => ordered.findIndex(x => x.id === id);
+      const ids = [...now.filter(r => at(r.id) >= 0).sort((a, b) => at(a.id) - at(b.id)), ...now.filter(r => at(r.id) < 0)].map(r => r.id);
+      return { roles: serverRoles(srv).map(r => (r.id === 'everyone' ? r : { ...r, position: ids.length - ids.indexOf(r.id) })) };
+    });
     renderRolesPane();
   } catch (e) { toast(e.message || 'Could not reorder roles.', 'error'); }
 }
@@ -12049,7 +12320,7 @@ function renderRoleEditView(root) {
       </aside>
       <section class="dr-edit-main">
         <div class="dr-edit-head"><h3>Edit Role &mdash; <span id="dr-edit-title-name">${esc(isEveryone ? '@everyone' : v.name)}</span></h3></div>
-        ${!canEdit ? '<div class="dr-locked">You can only edit roles ranked below your highest role.</div>' : ''}
+        ${!canEdit ? '<div class="dr-locked">Only the server owner and Administrators can edit roles.</div>' : ''}
         <div class="dr-tabs" role="tablist">
           ${!isEveryone ? tabBtn('display', 'Display') : ''}
           ${tabBtn('permissions', 'Permissions')}
@@ -12107,15 +12378,16 @@ function renderRoleEditView(root) {
     colorInput.addEventListener('change', () => renderRolesPane());
     $('role-hoist-input').onchange = (e) => { v.hoist = e.target.checked; pending(); };
     $('delete-role-btn').onclick = () => {
+      const sid = currentServerId;
       confirmAction({
         title: `Delete '${role.name}'`, body: `Are you sure you want to delete the ${role.name} role? This cannot be undone.`, confirmLabel: 'Okay',
         onConfirm: async () => {
-          const roles = serverRoles(currentServerData).filter(r => r.id !== role.id);
-          const memberRoles = { ...(currentServerData.memberRoles || {}) };
-          Object.keys(memberRoles).forEach(uid => { memberRoles[uid] = (memberRoles[uid] || []).filter(id => id !== role.id); });
           try {
-            await db.collection('servers').doc(currentServerId).update({ roles, memberRoles });
-            currentServerData = { ...currentServerData, roles, memberRoles };
+            await editServerRoles(sid, srv => {
+              const memberRoles = { ...(srv.memberRoles || {}) };
+              Object.keys(memberRoles).forEach(uid => { memberRoles[uid] = (memberRoles[uid] || []).filter(id => id !== role.id); });
+              return { roles: serverRoles(srv).filter(r => r.id !== role.id), memberRoles };
+            });
             rolesView = 'list'; selectedRoleId = null; resetRoleEditorState();
             renderRolesPane();
             toast('Role deleted.');
@@ -12172,17 +12444,20 @@ async function saveRoleEdits(role) {
   const isEveryone = role.id === 'everyone';
   const state = { ...roleEditorPending, name: isEveryone ? '@everyone' : applyMessageFilter((roleEditorPending.name || '').trim()) };
   if (!state.name) { toast('Enter a role name.'); flashUnsavedBar(); return; }
-  if (!canEditRole(role)) { toast('You can only edit roles ranked below your highest role.', 'error'); return; }
+  if (!canEditRole(role)) { toast('Only the server owner and Administrators can edit roles.', 'error'); return; }
   // No privilege escalation: a non-owner can only hand out permissions they hold themselves.
   const mine = serverPermissionsFor(currentServerData, myUid);
   const escalated = state.permissions.filter(p => !mine.has(p) && !(role.permissions || []).includes(p));
   if (escalated.length) { toast("You can't grant permissions you don't have yourself.", 'error'); return; }
-  let roles = serverRoles(currentServerData);
-  if (!roles.find(r => r.id === role.id)) roles = [...roles, { ...role }];
-  roles = roles.map(r => r.id === role.id ? { ...r, ...state } : r);
   try {
-    await db.collection('servers').doc(currentServerId).update({ roles });
-    currentServerData = { ...currentServerData, roles };
+    await editServerRoles(currentServerId, srv => {
+      let roles = serverRoles(srv);
+      if (!roles.find(r => r.id === role.id)) {
+        if (!isEveryone) throw new Error('This role was deleted.');
+        roles = [...roles, { ...role }];
+      }
+      return { roles: roles.map(r => (r.id === role.id ? { ...r, ...state } : r)) };
+    });
     resetRoleEditorState();
     renderRolesPane();
     toast('Role saved.');
@@ -12227,7 +12502,9 @@ async function writeMemberRole(sid, server, uid, roleId, add) {
   let j = -1;
   raw.forEach((r, k) => { if (mine.includes(r.id) && (j < 0 || (r.position || 0) > (raw[j].position || 0))) j = k; });
   const memberRoles = { ...(server.memberRoles || {}), [uid]: add ? [...new Set([...list, roleId])] : list.filter(id => id !== roleId) };
-  await db.collection('servers').doc(sid).update({ memberRoles, roleEdit: { m: uid, i: raw.findIndex(r => r.id === roleId), j } });
+  // (only this member's entry is written: someone else may be giving another member a role right now)
+  await db.collection('servers').doc(sid).update(new db.FieldPath('memberRoles', uid), add ? FieldValue.arrayUnion(roleId) : FieldValue.arrayRemove(roleId),
+    'roleEdit', { m: uid, i: raw.findIndex(r => r.id === roleId), j });
   return memberRoles;
 }
 async function setMemberRole(uid, roleId, add) {
@@ -12244,15 +12521,12 @@ async function createServerRole() {
   if (!currentServerData) return;
   if (!canEditRoles()) { toast('Only the server owner and Administrators can make roles.'); return; }
   if (roleFormIsDirty(roleEditorPending, roleEditorSnapshot)) { flashUnsavedBar(); return; }
-  const shifted = serverRoles(currentServerData).map(r => r.id === 'everyone' ? r : { ...r, position: (r.position || 0) + 1 });
   const newRole = {
     id: 'role_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     name: 'new role', color: null, hoist: false, permissions: [], position: 1,
   };
-  const roles = [...shifted, newRole];
   try {
-    await db.collection('servers').doc(currentServerId).update({ roles });
-    currentServerData = { ...currentServerData, roles };
+    await editServerRoles(currentServerId, srv => ({ roles: [...serverRoles(srv).map(r => (r.id === 'everyone' ? r : { ...r, position: (r.position || 0) + 1 })), newRole] }));
     openRoleEditor(newRole.id);
   } catch (e) { toast(e.message || 'Could not create role.', 'error'); }
 }
@@ -12398,7 +12672,7 @@ function subscribeChannels(serverId) {
       }
       // PC jumps straight into the first channel you can see; on a phone
       // you stay on the channel list and pick one yourself, like Discord.
-      const firstVisible = channels.find(c => canViewChannel(c, currentServerData, myUid));
+      const firstVisible = firstChannelOf(channels, currentServerData);
       if (!currentChannelId && firstVisible && !isMobile()) selectChannel(firstVisible);
       else if (!currentChannelId) showWelcome();
       else if (!channels.some(c => c.id === currentChannelId)) {
@@ -12443,32 +12717,27 @@ function renderChannelRows(channels) {
   const buildChannelRow = (c) => {
     const restricted = isChannelPrivate(c);
     const rk = currentServerId ? 'ch:' + currentServerId + ':' + c.id : '';
-    const row = document.createElement('div');
-    row.className = 'channel-row' + (currentChannelId === c.id && !currentThreadId ? ' active' : '');
+    const row = document.createElement('div'), voice = isVoiceChannel(c);
+    row.className = 'channel-row' + (voice ? ' is-voice' : '') + (currentChannelId === c.id && !currentThreadId ? ' active' : '');
     row.dataset.cid = c.id;
     if (rk) row.dataset.room = rk;
-    row.innerHTML = `<span class="hash">#</span><span class="cname">${esc(c.name)}</span>` +
+    row.innerHTML = `<span class="hash">${voice ? VOICE_ICON : '#'}</span><span class="cname">${esc(c.name)}</span>` +
       (restricted ? `<span class="i channel-lock-icon" title="Restricted to certain roles">${icon('shield')}</span>` : '') +
       (rk && typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
       (canManage ? `<span class="channel-perms-btn" title="Channel Permissions">${icon('gear')}</span><span class="del-channel" title="Delete channel">${icon('trash')}</span>` : '');
-    row.onclick = () => selectChannel(c);
+    row.onclick = () => {
+      selectChannel(c);
+      // (on a phone the channel opens first, with a button to join)
+      if (voice && !isMobile() && window.FxVoice && currentChannelId === c.id && canHere('connect')) FxVoice.join(ssCurrentRoomMeta());
+    };
     if (canManage) {
       row.querySelector('.channel-perms-btn').onclick = (e) => { e.stopPropagation(); openChannelSettings(c); };
       row.querySelector('.del-channel').onclick = (e) => {
         e.stopPropagation();
+        const sid = currentServerId;
         confirmAction({
-          title: 'Delete Channel', body: `Delete #${c.name}? This cannot be undone.`, confirmLabel: 'Delete Channel',
-          onConfirm: async () => {
-            const msgSnap = await db.collection('servers').doc(currentServerId).collection('channels').doc(c.id).collection('messages').get();
-            await Promise.all(msgSnap.docs.map(m => m.ref.delete()));
-            const sid = currentServerId;
-            if (currentChannelId === c.id) {
-              if (unsub.messages) { unsub.messages(); unsub.messages = null; }
-              currentChannelId = null; currentView = 'none'; showWelcome(); setMobilePane('list');
-            }
-            await db.collection('servers').doc(sid).collection('channels').doc(c.id).delete();
-            logAudit(sid, `deleted #${c.name}`);
-          },
+          title: 'Delete Channel', body: `Delete ${channelLabel(c)}? This cannot be undone.`, confirmLabel: 'Delete Channel',
+          onConfirm: () => deleteChannel(sid, c),
         });
       };
     }
@@ -12530,6 +12799,23 @@ function renderChannelRows(channels) {
   });
   updateChannelRowBadges();
   refreshChannelComposerState();
+  if (typeof ssSyncKeys === 'function') ssSyncKeys();
+  if (window.FxVoice) FxVoice.paint();
+}
+
+// Deletes a channel (its button in the list and the one in Channel Settings). The database takes its messages and threads along.
+async function deleteChannel(sid, c) {
+  if (currentServerId === sid && !keepsPerm(c, currentServerData, 'manageChannels')) { toast('You need Manage Channels permission to delete this channel.', 'error'); return false; }
+  const ref = db.collection('servers').doc(sid).collection('channels').doc(c.id);
+  try {
+    await ref.delete();
+  } catch (e) { toast(e.message || 'Could not delete the channel.', 'error'); return false; }
+  if (currentServerId === sid && currentChannelId === c.id) {
+    if (unsub.messages) { unsub.messages(); unsub.messages = null; }
+    currentChannelId = null; currentThreadId = null; currentThreadData = null; currentView = 'none'; showWelcome(); setMobilePane('list');
+  }
+  logAudit(sid, `deleted ${channelLabel(c)}`);
+  return true;
 }
 
 // ---- composer: send permission + slowmode ----
@@ -12555,7 +12841,7 @@ function slowmodeRemaining(channel) {
 }
 function renderSlowmodeIndicator() {
   const el = $('slowmode-indicator');
-  const channel = currentView === 'channel' ? currentChannelObj() : null;
+  const channel = currentView === 'channel' && !currentThreadId ? currentChannelObj() : null;   // (threads have none)
   clearInterval(slowmodeTimer);
   if (!channel || !channel.slowmode) { el.classList.add('hidden'); return; }
   const tick = () => {
@@ -12569,8 +12855,12 @@ function renderSlowmodeIndicator() {
   tick();
   slowmodeTimer = setInterval(tick, 1000);
 }
+let composerTimer = null;   // when a timeout or mute runs out, the message box comes back by itself
 function refreshChannelComposerState() {
   const input = $('composer-input');
+  clearTimeout(composerTimer);
+  const ends = [isTimedOutHere() ? timeoutUntil(currentServerData, myUid) : 0, (myProfile && Number(myProfile.mutedUntil)) || 0].filter(t => t > Date.now());
+  if (ends.length) composerTimer = setTimeout(refreshChannelComposerState, Math.min(2147483000, Math.min(...ends) - Date.now() + 300));
   // a DM with someone you blocked has no message box, just Unblock (v4.61)
   const blockedDm = currentView === 'dm' && isBlocked(currentDMOtherUid) ? currentDMOtherUid : null;
   renderBlockedBar(blockedDm);
@@ -12597,7 +12887,7 @@ function refreshChannelComposerState() {
   const muted = isSiteMuted();
   input.disabled = !canSend || !!tUntil || muted;
   input.placeholder = muted ? siteMuteText() : tUntil ? `You are timed out for ${timeoutLeftText(tUntil)}.`
-    : canSend ? (thread ? `Message ${thread.name}` : `Message #${channel.name}`)
+    : canSend ? (thread ? `Message ${thread.name}` : `Message ${channelLabel(channel)}`)
     : lockedOut ? 'This thread is locked. Only people who can manage threads can post here.'
     : thread ? 'You do not have permission to send messages in threads here.' : 'You do not have permission to send messages in this channel.';
   $('thread-menu-btn').classList.toggle('hidden', !thread);
@@ -12628,7 +12918,7 @@ const csClone = (o) => JSON.parse(JSON.stringify(o || {}));
 
 function openChannelSettings(channel) {
   if (!currentServerData) return;
-  if (!hasChannelPerm(channel, currentServerData, myUid, 'manageChannels') && !hasServerPerm(currentServerData, myUid, 'manageChannels')) {
+  if (!keepsPerm(channel, currentServerData, 'manageChannels')) {
     toast('You need Manage Channels permission to edit this channel.'); return;
   }
   csChannel = channel;
@@ -12644,7 +12934,7 @@ function openChannelSettings(channel) {
   }
   csTarget = 'everyone';
   csDiscordCode = '';
-  $('cs-title').textContent = '# ' + channel.name;
+  $('cs-title').textContent = isVoiceChannel(channel) ? channel.name : '# ' + channel.name;
   $('cs-name').value = channel.name;
   $('cs-topic').value = channel.topic || '';
   const idx = Math.max(0, SLOWMODE_STEPS.indexOf(channel.slowmode || 0));
@@ -12694,7 +12984,7 @@ function renderChannelPermsPane() {
   const o = csOverwrites[csTarget] || { allow: [], deny: [] };
   const byGroup = {};
   shownPermissions().filter(p => CHANNEL_PERMISSION_KEYS.includes(p.key)).forEach(p => { (byGroup[p.group] = byGroup[p.group] || []).push(p); });
-  const labels = { general: 'General Channel Permissions', membership: 'Membership Permissions', text: 'Text Channel Permissions', apps: 'Apps Permissions' };
+  const labels = { general: 'General Channel Permissions', membership: 'Membership Permissions', text: 'Text Channel Permissions', voice: 'Voice Channel Permissions', apps: 'Apps Permissions' };
   $('cs-perm-list').innerHTML = Object.keys(byGroup).map(g => `<div class="cs-group-label">${labels[g] || g}</div>` + byGroup[g].map(p => {
     const state = (o.allow || []).includes(p.key) ? 'allow' : (o.deny || []).includes(p.key) ? 'deny' : 'inherit';
     const btn = (v, sym, lbl) => `<button type="button" data-perm="${p.key}" data-v="${v}" class="${state === v ? 'on' : ''}" aria-pressed="${state === v}" aria-label="${lbl} ${esc(CHANNEL_PERM_LABELS[p.key] || p.label)}">${sym}</button>`;
@@ -12728,11 +13018,11 @@ $('cs-private-toggle').onchange = () => {
 function channelRef(id) { return db.collection('servers').doc(currentServerId).collection('channels').doc(id); }
 $('cs-save-overview').onclick = async () => {
   if (!csChannel) return;
-  const name = sanitizeChannelName(applyMessageFilter($('cs-name').value || ''));
+  const name = channelNameFor(csChannel.type, applyMessageFilter($('cs-name').value || ''));
   if (!name) { toast('Enter a channel name.'); return; }
   try {
     await channelRef(csChannel.id).update({ name, topic: applyMessageFilter($('cs-topic').value.trim().slice(0, 1024)), slowmode: SLOWMODE_STEPS[+$('cs-slowmode').value] });
-    $('cs-title').textContent = '# ' + name;
+    $('cs-title').textContent = isVoiceChannel(csChannel) ? name : '# ' + name;
     toast('Channel updated.');
   } catch (e) { toast(e.message || 'Could not save the channel.', 'error'); }
 };
@@ -12747,16 +13037,10 @@ $('cs-save-perms').onclick = async () => {
 };
 $('cs-delete-btn').onclick = () => {
   if (!csChannel) return;
-  const c = csChannel;
+  const c = csChannel, sid = currentServerId;
   confirmAction({
-    title: 'Delete Channel', body: `Delete #${c.name}? This cannot be undone.`, confirmLabel: 'Delete Channel',
-    onConfirm: async () => {
-      const msgSnap = await channelRef(c.id).collection('messages').get();
-      await Promise.all(msgSnap.docs.map(m => m.ref.delete()));
-      await channelRef(c.id).delete();
-      closeModal('channel-settings-modal');
-      if (currentChannelId === c.id) { currentChannelId = null; showWelcome(); }
-    },
+    title: 'Delete Channel', body: `Delete ${channelLabel(c)}? This cannot be undone.`, confirmLabel: 'Delete Channel',
+    onConfirm: async () => { if (await deleteChannel(sid, c)) closeModal('channel-settings-modal'); },
   });
 };
 
@@ -12792,25 +13076,34 @@ function openCreateChannelModal(categoryId) {
   $('new-channel-name').value = '';
   populateCategorySelect();
   $('new-channel-category').value = categoryId || '';
+  setNewChannelType('text');
   openModal('create-channel-modal');
   setTimeout(() => $('new-channel-name').focus(), 30);
 }
 $('channel-add-btn').onclick = () => openCreateChannelModal(null);
+let newChannelType = 'text';
+function setNewChannelType(type) {
+  newChannelType = type;
+  $('new-channel-types').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.type === type); b.setAttribute('aria-checked', b.dataset.type === type); });
+  $('new-channel-name').placeholder = type === 'voice' ? 'New Voice Channel' : 'new-channel';
+}
+$('new-channel-types').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setNewChannelType(b.dataset.type); $('new-channel-name').focus(); } });
 
 async function createChannelFromModal() {
   const rawName = applyMessageFilter(($('new-channel-name').value || '').trim());
   if (!rawName) { toast('Enter a channel name.'); return; }
-  const name = sanitizeChannelName(rawName);
+  const type = newChannelType, name = channelNameFor(type, rawName), label = channelLabel({ type, name });
   const categoryId = $('new-channel-category').value || null;
   if (!currentServerId) return;
   if (!hasServerPerm(currentServerData, myUid, 'manageChannels')) { toast('You need Manage Channels permission to do that.', 'error'); return; }
   const btn = $('confirm-create-channel');
+  if (btn.disabled) return;   // (Enter pressed twice)
   btn.disabled = true;
   try {
-    await db.collection('servers').doc(currentServerId).collection('channels').add({ name, categoryId, autoDelete: true, createdAt: FieldValue.serverTimestamp() });
-    logAudit(currentServerId, `created #${name}`);
+    await db.collection('servers').doc(currentServerId).collection('channels').add({ name, categoryId, autoDelete: true, createdAt: FieldValue.serverTimestamp(), ...(type === 'voice' ? { type } : {}) });
+    logAudit(currentServerId, `created ${type === 'voice' ? 'voice channel ' : ''}${label}`);
     closeModal('create-channel-modal');
-    toast(`Created #${name}.`);
+    toast(`Created ${label}.`);
   } catch (e) { toast(e.message || 'Could not create the channel.', 'error'); }
   finally { btn.disabled = false; }
 }
@@ -12828,6 +13121,7 @@ async function createCategoryFromModal() {
   if (!name || !currentServerId) { toast('Enter a category name.'); return; }
   if (!hasServerPerm(currentServerData, myUid, 'manageChannels')) { toast('You need Manage Channels permission to do that.', 'error'); return; }
   const btn = $('confirm-create-category');
+  if (btn.disabled) return;
   btn.disabled = true;
   try {
     await db.collection('servers').doc(currentServerId).collection('categories').add({ name, createdAt: FieldValue.serverTimestamp() });
@@ -12842,7 +13136,7 @@ $('new-category-name').addEventListener('keydown', e => { if (e.key === 'Enter')
 
 function selectChannel(channel) {
   if (!canViewChannel(channel, currentServerData, myUid)) { toast("You don't have access to that channel."); return; }
-  clearReplyTarget();
+  clearReplyTarget(); clearDraftAttachments(); voiceStop();
   clearMyTypingDoc();
   exitCommandMode();
   currentChannelId = channel.id;
@@ -12852,8 +13146,9 @@ function selectChannel(channel) {
   markChannelRead(currentServerId, channel.id);
   subscribeTyping();
   setChatHeaderHash('#', 'channel');
+  if (isVoiceChannel(channel)) $('chat-header-hash').innerHTML = VOICE_ICON;
   $('chat-header-title').textContent = channel.name;
-  $('composer-input').placeholder = `Message #${channel.name}`;
+  $('composer-input').placeholder = `Message ${channelLabel(channel)}`;
   refreshChannelComposerState();
   $('members-toggle').classList.toggle('hidden', isMobile());   // no member list on phones (v4.64)
   applyDefaultMemberListState();
@@ -12880,7 +13175,7 @@ function channelSnapHandler(channelId) {
         if (Date.now() - sentAt > 60000) return;
         const pingedMe = (!m.raw && messageTextMentionsMe(m.text || '', m.everyoneBlocked !== true)) || !!(m.pingAnyway && m.replyTo && m.replyTo.uid === myUid);
         if (!isBlocked(m.uid) && pingedMe) playPingSound(!!m.pingAnyway);
-        if (m.tts && m.text && 'speechSynthesis' in window) {
+        if (m.tts && m.text && !isBlocked(m.uid) && 'speechSynthesis' in window) {
           try { speechSynthesis.speak(new SpeechSynthesisUtterance(`${m.username || 'Someone'} said ${m.text.slice(0, 300)}`)); } catch (e) {}
         }
       });
@@ -12898,7 +13193,7 @@ function channelSnapHandler(channelId) {
 // number of replies. Permissions come from the channel (Create Public Threads, Send Messages in Threads).
 // ============================================================
 let lastThreadsList = [];
-const threadRef = tid => db.collection('servers').doc(currentServerId).collection('threads').doc(tid);
+const threadRef = (tid, sid = currentServerId) => db.collection('servers').doc(sid).collection('threads').doc(tid);
 const THREAD_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4V5z"/><path d="M8 9h8M8 12h5"/></svg>';
 function activeThreadsFor(cid) {
   const weekAgo = Date.now() - 7 * 86400000;
@@ -12911,6 +13206,13 @@ function subscribeThreads(serverId) {
     lastThreadsList = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
     const open = currentThreadId && lastThreadsList.find(t => t.id === currentThreadId);
     if (open) currentThreadData = open;
+    else if (currentThreadId && snap.docChanges().some(c => c.type === 'removed' && c.doc.id === currentThreadId)) {
+      // The open thread left the list: deleted, you were taken out of it, or only older than the newest 50
+      const tid = currentThreadId;
+      threadRef(tid, serverId).get().then(d => d.exists, e => e.code !== 'permission-denied').then(there => {
+        if (!there && currentThreadId === tid && currentServerId === serverId && goToThreadParent()) toast('This thread is no longer available.');
+      });
+    }
     if (open && open.private && Array.isArray(open.members) && open.members.length >= 5 && open.members.includes(myUid)) eggFindOnce('secretclub');   // (an easter egg)
     renderChannelRows(lastChannelsList);
   }, () => {});
@@ -12918,7 +13220,7 @@ function subscribeThreads(serverId) {
 function selectThread(t) {
   const parent = lastChannelsList.find(c => c.id === t.channelId);
   if (!parent || !canViewChannel(parent, currentServerData, myUid)) { toast("You don't have access to that thread."); return; }
-  clearReplyTarget();
+  clearReplyTarget(); clearDraftAttachments(); voiceStop();
   clearMyTypingDoc();
   exitCommandMode();
   currentChannelId = parent.id;
@@ -13013,7 +13315,7 @@ function subscribeEvents(serverId) {
   if (unsub.events) unsub.events();
   serverEvents = [];
   renderEventsCount();
-  unsub.events = db.collection('servers').doc(serverId).collection('events').orderBy('startAt').limit(50).onSnapshot(snap => {
+  unsub.events = db.collection('servers').doc(serverId).collection('events').orderBy('startAt', 'desc').limit(50).onSnapshot(snap => {
     serverEvents = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderEventsCount();
     if (!$('events-modal').classList.contains('hidden') && $('ev-form').classList.contains('hidden')) renderEventsList();
@@ -13031,11 +13333,13 @@ function renderEventsCount() {
   $('server-events-count').classList.toggle('live', live);
 }
 function eventWhen(e) {
-  if (eventLive(e)) return `Happening now${e.endAt ? ', until ' + timeStr(Number(e.endAt)) : ''}`;
-  const s = new Date(Number(e.startAt)), sameDay = new Date().toDateString() === s.toDateString();
+  // (an end on another day says which)
+  const s = new Date(Number(e.startAt)), sameDay = new Date().toDateString() === s.toDateString(), end = new Date(Number(e.endAt));
+  const until = from => (end.toDateString() === from.toDateString() ? timeStr(end) : end.toLocaleString([], clockOpts({ weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })));
+  if (eventLive(e)) return `Happening now${e.endAt ? ', until ' + until(new Date()) : ''}`;
   return (sameDay ? 'Today at ' + timeStr(s)
     : s.toLocaleString([], clockOpts({ weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })))
-    + (e.endAt ? ' to ' + timeStr(Number(e.endAt)) : '');
+    + (e.endAt ? ' to ' + until(s) : '');
 }
 function openEvents() {
   if (!currentServerData) return;
@@ -13105,6 +13409,7 @@ $('ev-save').onclick = async () => {
   if (!name) { toast('Give the event a name.'); return; }
   if (!Number.isFinite(startAt)) { toast('Pick when it starts.'); return; }
   if (endAt !== null && !(endAt > startAt)) { toast('The end time must be after the start time.'); return; }
+  if (eventEnd({ startAt, endAt }) <= Date.now()) { toast('Pick a time that is still to come.'); return; }
   const fields = { name, description: applyMessageFilter($('ev-desc').value.trim().slice(0, 1000)), startAt, endAt, place: applyMessageFilter($('ev-place').value.replace(/\s+/g, ' ').trim().slice(0, 100)), channelId: $('ev-channel').value || null };
   const coll = db.collection('servers').doc(currentServerId).collection('events');
   $('ev-save').disabled = true;
@@ -13212,9 +13517,11 @@ $('mute-toggle').onclick = () => {
   toast(wasMuted ? 'Unmuted.' : 'Muted. You can still open it manually.');
 };
 
-function canPin() {
-  if (currentView === 'dm' || currentView === 'groupdm') return true;
-  return !!(currentServerData && (canHere('pinMessages') || canHere('manageMessages')));
+// (what the database lets you pin: in a DM or group your own messages; in a server, with the permission from your roles)
+const pinsOwnOnly = () => currentView === 'dm' || currentView === 'groupdm';
+function canPin(m) {
+  if (pinsOwnOnly()) return !m || m.uid === myUid;
+  return !!(currentServerData && (keepsHere('pinMessages') || keepsHere('manageMessages')));
 }
 $('pins-toggle').onclick = () => {
   renderPinnedList(lastRawMessages.filter(m => m.pinned));
@@ -13226,13 +13533,13 @@ $('pins-toggle').onclick = () => {
 };
 function renderPinnedList(pinned) {
   const wrap = $('pinned-list');
-  if (!pinned.length) { wrap.innerHTML = '<div class="empty">No pinned messages yet. Hover a message and click the pin to pin it.</div>'; return; }
+  if (!pinned.length) { wrap.innerHTML = `<div class="empty">No pinned messages yet. ${isMobile() ? 'Hold a message and choose Pin Message.' : 'Hover a message and click the pin to pin it.'}</div>`; return; }
   wrap.innerHTML = pinned.map(m => {
     const p = profileCache[m.uid] || { username: m.username || 'Unknown User', avatarColor: '#5865f2' };
     return `<div class="pinned-row" data-mid="${esc(m.id)}">
       ${avatarHTML(34, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask)}
       <div class="pr-body">
-        <div class="pr-head"><span class="pr-author">${esc(p.username)}</span><span class="pr-time">${timeStr(m.createdAt)}</span></div>
+        <div class="pr-head"><span class="pr-author">${esc(p.username)}</span><span class="pr-time">${m.createdAt ? new Date(timeValue(m.createdAt)).toLocaleString([], clockOpts({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''}</span></div>
         <div class="pr-text">${m.poll ? `Poll: ${esc(m.poll.question)}` : msgTextHTML(m)}</div>
       </div>
       ${canPin() ? `<span class="pr-unpin" title="Unpin">${icon('trash')}</span>` : ''}
@@ -13271,10 +13578,13 @@ function sweepOldMessages(ref) {
     if (!myUid || !msgListen || msgListen.path !== ref.path) return;
     try {
       const cutoff = firebase.firestore.Timestamp.fromMillis(Date.now() - MESSAGE_TTL_MS);
-      const snap = await ref.where('createdAt', '<', cutoff).limit(50).get();
-      if (snap.empty) return;
+      // Pinned messages stay. (50 at a time; if the oldest 50 are all pinned, it looks further.)
+      const old = async n => { const snap = await ref.where('createdAt', '<', cutoff).limit(n).get(); return { full: snap.size >= n, docs: snap.docs.filter(d => !d.data().pinned).slice(0, 50) }; };
+      let r = await old(50);
+      if (!r.docs.length && r.full) r = await old(300);
+      if (!r.docs.length) return;
       const batch = db.batch();
-      snap.forEach(d => batch.delete(d.ref));
+      r.docs.forEach(d => batch.delete(d.ref));
       await batch.commit();
     } catch (e) { console.warn('Auto-delete sweep failed', e); }
   }, 15000);
@@ -13282,6 +13592,7 @@ function sweepOldMessages(ref) {
 async function togglePin(msgId, forceUnpin) {
   const msg = lastRawMessages.find(m => m.id === msgId);
   const newVal = forceUnpin ? false : !(msg && msg.pinned);
+  if (msg && !canPin(msg)) { toast(pinsOwnOnly() ? 'Here you can pin and unpin only your own messages.' : 'You need the Pin Messages permission to do that.', 'error'); return; }
   const ref = msgRef(msgId);
   if (!ref) return;
   try { await ref.update({ pinned: newVal }); } catch (e) { toast('Could not update pin.', 'error'); }
@@ -13455,19 +13766,25 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
       venionOnLiveSnapshot(coll.path, msgLive, nextLive);
     }
     // If new live messages push older ones out of the live window, retain those in msgOlder instead of losing scrollback.
-    if (msgLive.length >= MSG_INITIAL && nextLive.length >= MSG_INITIAL) {
-      const nextIds = new Set(nextLive.map(x => x.id));
+    // Not one message in common: there may be more in between (the connection was gone, or the chat was closed), so what
+    // was loaded before goes and scrolling up reads it again, instead of leaving a hole.
+    const nextIds = new Set(nextLive.map(x => x.id));
+    const gap = nextLive.length >= MSG_INITIAL && msgLive.length > 0 && !msgLive.some(x => nextIds.has(x.id));
+    if (gap) {
+      msgOlder = []; msgPrefetch = null; msgPrefetchPromise = null; msgHasMore = true;
+    } else if (msgLive.length && nextLive.length >= MSG_INITIAL) {
+      const keep = !wasFirst || msgOlder.length > 0 || !msgHasMore;
       const oldestLiveT = timeValue(nextLive[0] && nextLive[0].createdAt) || Infinity;
       const olderMap = new Map(msgOlder.map(x => [x.id, x]));
       let pushedOut = false;
       msgLive.forEach(oldItem => {
         const t = timeValue(oldItem && oldItem.createdAt);
         if (oldItem && oldItem.id && !nextIds.has(oldItem.id) && t > 0 && t < oldestLiveT) {
-          if (!wasFirst || msgOlder.length > 0) olderMap.set(oldItem.id, oldItem);
+          if (keep) olderMap.set(oldItem.id, oldItem);
           pushedOut = true;
         }
       });
-      if (!wasFirst || msgOlder.length > 0) msgOlder = [...olderMap.values()];
+      if (keep) msgOlder = [...olderMap.values()];
       else if (pushedOut) msgPrefetch = null;
     }
     if (wasFirst && cachedOldestLiveTs && msgOlder.length === 0) {
@@ -13478,7 +13795,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
     if (wasFirst && msgOlder.length === 0 && nextLive.length < MSG_INITIAL) msgHasMore = false;
     saveChatCache(coll.path);
     onSnap(snap, wasFirst, mergeChatMsgs(msgOlder, msgLive));
-    if (wasFirst && hasOlderMessages() && !(msgPrefetch && msgPrefetch.path === coll.path)) scheduleOlderPrefetch(900);
+    if ((wasFirst || gap) && hasOlderMessages() && !(msgPrefetch && msgPrefetch.path === coll.path)) scheduleOlderPrefetch(900);
   }, err => {
     if (tok !== msgListenToken) return;
     if (msgWatchdog) { clearTimeout(msgWatchdog); msgWatchdog = null; }
@@ -13518,10 +13835,14 @@ function oldestLoadedTimestamp() {
   }
   return null;
 }
+// Whose profiles these messages still need. Only things that can be a username: an odd value in a message is left alone.
+function msgMissingProfiles(list) {
+  return [...new Set(list.flatMap(m => [m.uid, m.replyTo && m.replyTo.uid, ...(Array.isArray(m.targets) ? m.targets : [])]))]
+    .filter(u => typeof u === 'string' && u && !u.includes('/') && !profileCache[u] && !u.startsWith('discord:') && !u.startsWith('webhook:'));
+}
 function warmProfilesForMsgs(list) {
   if (!Array.isArray(list) || !list.length || typeof getProfile !== 'function') return;
-  const uids = [...new Set(list.flatMap(m => [m.uid, m.replyTo && m.replyTo.uid, ...(m.targets || [])]).filter(Boolean))];
-  const missing = uids.filter(u => !profileCache[u] && !String(u).startsWith('discord:') && !String(u).startsWith('webhook:'));
+  const missing = msgMissingProfiles(list);
   if (missing.length) Promise.allSettled(missing.map(u => getProfile(u)));
 }
 function scheduleOlderPrefetch(delayMs = 150) {
@@ -13548,7 +13869,7 @@ function prefetchOlderMessages(tok, batchSize) {
   const p = (async () => {
     try {
       const snap = await coll.where('createdAt', '<', oldestTs).orderBy('createdAt', 'desc').limit(n).get();
-      if (tok !== msgListenToken) return null;
+      if (tok !== msgListenToken || !msgPrefetchPromise || msgPrefetchPromise.promise !== p) return null;
       const fetched = snap.docs.map(d => ({ id: d.id, ...d.data() })).reverse();
       const hasMoreAfter = fetched.length >= n;
       const seen = new Set([...msgOlder.map(m => m.id), ...msgLive.map(m => m.id)]);
@@ -13711,7 +14032,7 @@ function openMessageActionSheet(msgId, heldImg) {
   closeActionSheet();
   closeReactPopover();
 
-  const canDel = m.uid === myUid || !!m.venionDeleted;
+  const canDel = m.uid === myUid || !!m.venionDeleted || (currentView === 'channel' && !!currentServerData && hasServerPerm(currentServerData, myUid, 'manageMessages'));
   const canEditThis = m.uid === myUid && !m.sticker && !m.venionDeleted;
   const threadAct = currentView === 'channel' && !currentThreadId && !m.system && !m.venionDeleted && (m.thread && m.thread.id ? 'Open Thread' : canStartThread() ? 'Create Thread' : '');
   const pinnable = canPin() && !m.venionDeleted;
@@ -13727,12 +14048,12 @@ function openMessageActionSheet(msgId, heldImg) {
       <div class="as-actions">
         ${canEditThis ? `<button type="button" class="as-item" data-act="edit">${icon('edit')}<span>Edit Message</span></button>` : ''}
         <button type="button" class="as-item" data-act="reply">${icon('reply')}<span>Reply</span></button>
-        ${!m.ephemeral ? `<button type="button" class="as-item" data-act="forward">${icon('forward')}<span>Forward Message</span></button>` : ''}
+        ${canForward(m) ? `<button type="button" class="as-item" data-act="forward">${icon('forward')}<span>Forward Message</span></button>` : ''}
         ${!m.ephemeral ? `<button type="button" class="as-item" data-act="bookmark">${icon('bookmark')}<span>${isMessageBookmarked(msgId) ? 'Remove Bookmark' : 'Save Message'}</span></button>` : ''}
         ${threadAct ? `<button type="button" class="as-item" data-act="thread">${THREAD_ICON}<span>${threadAct}</span></button>` : ''}
         ${m.text ? `<button type="button" class="as-item" data-act="copy">${icon('copy')}<span>Copy Text</span></button>` : ''}
         ${imgUrl ? `<button type="button" class="as-item" data-act="copyimg">${icon('copy')}<span>Copy Image</span></button>` : ''}
-        ${pinnable ? `<button type="button" class="as-item" data-act="pin">${icon('pin')}<span>${m.pinned ? 'Unpin Message' : 'Pin Message'}</span></button>` : ''}
+        ${pinnable && canPin(m) ? `<button type="button" class="as-item" data-act="pin">${icon('pin')}<span>${m.pinned ? 'Unpin Message' : 'Pin Message'}</span></button>` : ''}
         ${canDel ? `<button type="button" class="as-item as-danger" data-act="delete">${icon('trash')}<span>Delete Message</span></button>` : ''}
       </div>
     </div>`;
@@ -13871,7 +14192,7 @@ $('messages').addEventListener('click', (e) => {
   const m = line && findRenderedOrVenionMsg(line.dataset.mid);
   if (!m) { setQuickDelete(false); return; }
   e.preventDefault(); e.stopPropagation();
-  const canDelete = m.uid === myUid || !!m.venionDeleted || (currentView === 'channel' && currentServerData && canHere('manageMessages'));
+  const canDelete = m.uid === myUid || !!m.venionDeleted || (currentView === 'channel' && currentServerData && keepsHere('manageMessages'));
   if (!canDelete) { toast("You can't delete that message.", 'error'); return; }
   deleteMessage(m.id);
 }, true);
@@ -13929,11 +14250,14 @@ $('member-panel-back').onclick = () => closeMemberPanel(true);
   panel.addEventListener('touchcancel', end);
 })();
 
+let memberPanelSeq = 0;
 async function renderMemberPanel(members, ownerId, server) {
+  const seq = ++memberPanelSeq;
   const vanishData = server || (currentView === 'groupdm' ? groupById(currentGroupDMId) : null);
   const iAmVanished = vanishedListFor(vanishData).includes(myUid);
   members = withoutVanished(members || [], vanishData);
   await Promise.all(members.map(uid => getProfile(uid)));
+  if (seq !== memberPanelSeq) return;   // (another chat's list was asked for meanwhile)
   const canManageMembers = server && ['manageRoles', 'kickMembers', 'banMembers', 'timeoutMembers', 'manageNicknames'].some(k => hasServerPerm(server, myUid, k));
   const online = [], offline = [];
   members.forEach(uid => {
@@ -14053,14 +14377,14 @@ function renderCurrentView() {
 // ============================================================
 function reactionEmojiMarkup(e) {
   const custom = /^:(.+):$/.exec(e);
-  if (custom && customEmojis[custom[1]]) {
+  if (custom && hasOwn(customEmojis, custom[1])) {
     return `<img class="reaction-emoji-img" src="${customEmojis[custom[1]].dataUrl}" alt=":${esc(custom[1])}:">`;
   }
   return esc(e);
 }
 function reactionsHTML(reactions) {
   if (!reactions) return '';
-  const entries = Object.entries(reactions).filter(([, arr]) => arr && arr.length);
+  const entries = Object.entries(reactions).filter(([, arr]) => Array.isArray(arr) && arr.length);
   if (!entries.length) return '';
   return `<div class="reaction-row">` + entries.map(([e, arr]) =>
     `<button type="button" class="reaction-pill${arr.includes(myUid) ? ' mine' : ''}" data-e="${esc(e)}">${reactionEmojiMarkup(e)}<span>${arr.length}</span></button>`
@@ -14092,14 +14416,17 @@ const msgMediaCache = new Map();     // "messageId:index" -> the <audio>/<video>
 const msgMediaFailed = new Set();    // keys whose file the browser couldn't play (show a note instead)
 let msgMediaUsed = new Set();
 let msgMediaPausedMusic = false;     // true while the Shop song is paused so a chat video/audio can be heard
+// (a bad connection fails the same way as a file the browser can't play, so it can be tried again)
+function msgMediaNote(key, kind, url) {
+  const note = document.createElement('div');
+  note.className = 'msg-media-err';
+  note.innerHTML = 'This file could not be played here. <a href="#" class="eph-dismiss">Try again</a> or use the download button.';
+  note.querySelector('a').onclick = e => { e.preventDefault(); e.stopPropagation(); msgMediaFailed.delete(key); note.replaceWith(getMsgMediaEl(key, kind, url)); };
+  return note;
+}
 function getMsgMediaEl(key, kind, url) {
   msgMediaUsed.add(key);
-  if (msgMediaFailed.has(key)) {
-    const note = document.createElement('div');
-    note.className = 'msg-media-err';
-    note.textContent = "Your browser can't play this file here. Use the download button.";
-    return note;
-  }
+  if (msgMediaFailed.has(key)) return msgMediaNote(key, kind, url);
   let el = msgMediaCache.get(key);
   if (el && el.dataset.url !== url) { disposeMsgMedia(key); el = null; }
   if (!el) {
@@ -14109,10 +14436,7 @@ function getMsgMediaEl(key, kind, url) {
     if (kind === 'video') el.playsInline = true;
     el.addEventListener('error', () => {
       msgMediaFailed.add(key); msgMediaCache.delete(key);
-      const note = document.createElement('div');
-      note.className = 'msg-media-err';
-      note.textContent = "Your browser can't play this file here. Use the download button.";
-      if (el.isConnected) el.replaceWith(note);
+      if (el.isConnected) el.replaceWith(msgMediaNote(key, kind, url));
     });
     msgMediaCache.set(key, el);
   }
@@ -14128,6 +14452,7 @@ function disposeMsgMedia(key) {
 // Called at the end of every render: players for messages that are no longer on screen are stopped and dropped.
 function purgeMsgMedia() {
   [...msgMediaCache.keys()].forEach(k => { if (!msgMediaUsed.has(k)) disposeMsgMedia(k); });
+  voiceReattach();
   msgMediaMaybeResumeMusic();
 }
 function msgMediaMaybeResumeMusic() {
@@ -14155,6 +14480,11 @@ document.addEventListener('play', (e) => {
   }
 }, true));
 
+const voiceMsgHTML = (url, duration) => `<div class="voice-msg" data-vurl="${esc(url)}" data-vdur="${Number(duration) || 0}">
+          <button type="button" class="vm-play" aria-label="Play voice message">${VOICE_PLAY_SVG}</button>
+          <div class="vm-bar" aria-hidden="true"><div class="vm-fill"></div></div>
+          <span class="vm-time">${voiceClock(Number(duration) || 0)}</span>
+        </div>`;
 function attachmentHTML(m, canDelete) {
   // m.attachments (array) covers new multi-image messages; m.attachment
   // (singular) is kept for backward compatibility with older messages.
@@ -14183,11 +14513,7 @@ function attachmentHTML(m, canDelete) {
         return `<div class="msg-att-item${delClass}"><img src="${esc(shownUrl)}"${fallback} alt="${esc(a.name)}" loading="lazy" decoding="async">${delBtn}</div>`;
       }
       // a voice message (v4.69): a play button, how far along it is, and how long it is
-      if (a.voice) return `<div class="msg-att-item is-voice${delClass}"><div class="voice-msg" data-vurl="${esc(url)}" data-vdur="${Number(a.duration) || 0}">
-          <button type="button" class="vm-play" aria-label="Play voice message">${VOICE_PLAY_SVG}</button>
-          <div class="vm-bar" aria-hidden="true"><div class="vm-fill"></div></div>
-          <span class="vm-time">${voiceClock(Number(a.duration) || 0)}</span>
-        </div>${delBtn}</div>`;
+      if (a.voice) return `<div class="msg-att-item is-voice${delClass}">${voiceMsgHTML(url, a.duration)}${delBtn}</div>`;
       const dlHref = esc(attachmentDownloadUrl(url)), dlName = esc(a.name || 'file');
       const kind = attachmentMediaKind(a);
       // Audio and video play right here. The file name and a download button sit under the player.
@@ -14218,7 +14544,7 @@ function pollExpiresAtMs(poll) {
 function pollTimeLeft(expiresAtMs) {
   const ms = expiresAtMs - Date.now();
   if (ms <= 0) return 'Final results';
-  const mins = Math.round(ms / 60000);
+  const mins = Math.max(1, Math.ceil(ms / 60000));
   if (mins < 60) return `${mins} minute${mins === 1 ? '' : 's'} left`;
   const hours = Math.round(mins / 60);
   if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} left`;
@@ -14231,7 +14557,7 @@ function pollTimeLeft(expiresAtMs) {
 function emojiTokenHTML(token) {
   if (!token) return '';
   const m = /^:([a-z0-9_]+):$/i.exec(token);
-  if (m && customEmojis[m[1].toLowerCase()]) {
+  if (m && hasOwn(customEmojis, m[1].toLowerCase())) {
     const ce = customEmojis[m[1].toLowerCase()];
     return `<img class="custom-emoji" src="${esc(ce.dataUrl)}" alt=":${esc(ce.name)}:" title=":${esc(ce.name)}:">`;
   }
@@ -14301,14 +14627,27 @@ function purgeResultHTML(m) {
   return `<div class="purge-card">${icon('check')}<span>Deleted <b>${n}</b> message${n === 1 ? '' : 's'}</span></div>`;
 }
 
+// A message that can't be drawn says so in its own line instead of leaving the whole chat empty.
+function messageLineOrNote(m, canDelete) {
+  try { return buildMessageLineEl(m, canDelete); }
+  catch (e) {
+    console.warn('Could not show a message.', e);
+    const line = document.createElement('div');
+    line.className = 'msg-line'; line.dataset.mid = m.id;
+    line.innerHTML = '<div class="msg-row-wrap"><span class="msg-text"><i>This message can\'t be shown.</i></span></div>';
+    return line;
+  }
+}
 function buildMessageLineEl(m, canDelete) {
   if (m.ephemeral) {
     const el = document.createElement('div');
     el.className = 'msg-line is-ephemeral';
     el.dataset.mid = m.id;
-    el.innerHTML = `<div class="msg-row-wrap"><span class="msg-text">${esc(m.text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</span></div>` +
-      `<div class="eph-foot"><span class="eph-eye">${icon('eye')}</span>Only you can see this <span class="eph-dot">•</span> <a href="#" class="eph-dismiss">Dismiss message</a></div>`;
-    el.querySelector('.eph-dismiss').onclick = (e) => { e.preventDefault(); dismissEphemeral(m.id); };
+    el.innerHTML = `<div class="msg-row-wrap"><span class="msg-text">${renderMessageText(m.text)}</span></div>` +
+      `<div class="eph-foot"><span class="eph-eye">${icon('eye')}</span>Only you can see this <span class="eph-dot">•</span> ${m.insert ? '<a href="#" class="eph-dismiss" data-insert="1">Put it in the message box</a> <span class="eph-dot">•</span> ' : ''}<a href="#" class="eph-dismiss" data-dismiss="1">Dismiss message</a></div>`;
+    el.querySelector('[data-dismiss]').onclick = (e) => { e.preventDefault(); dismissEphemeral(m.id); };
+    const ins = el.querySelector('[data-insert]');
+    if (ins) ins.onclick = (e) => { e.preventDefault(); fillComposer(m.insert); dismissEphemeral(m.id); };
     return el;
   }
   const pinnable = canPin() && !m.venionDeleted;
@@ -14328,15 +14667,17 @@ function buildMessageLineEl(m, canDelete) {
   // keeping the whole reply row — icon included — inside its own normal
   // bounds instead of reaching outside them.
   if (m.replyTo) {
-    const rp = profileCache[m.replyTo.uid];
+    // the quote shows the real message while it's loaded here, not what the reply says it was
+    const orig = lastRawMessages.find(x => x.id === m.replyTo.id);
+    const rp = profileCache[orig ? orig.uid : m.replyTo.uid];
     const avatarUrl = (rp && rp.avatarUrl) || DEFAULT_AVATAR_URL;
     const replyEl = document.createElement('div');
     replyEl.className = 'msg-reply-ref';
     replyEl.innerHTML =
       `<span class="reply-corner-icon"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M5 3 V8 a3 3 0 0 0 3 3 H13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` +
       `<img class="reply-avatar" ${pfpImgAttrs(avatarUrl)} alt="">` +
-      `<span class="mrr-user">${esc(m.replyTo.username)}</span>` +
-      `<span class="mrr-text">${esc(m.replyTo.text || '')}</span>`;
+      `<span class="mrr-user">${esc((rp && displayNameOf(rp)) || (orig ? orig.username : m.replyTo.username))}</span>` +
+      `<span class="mrr-text">${esc(orig ? replyPreview(orig) : m.replyTo.text || '')}</span>`;
     replyEl.onclick = () => jumpToMessage(m.replyTo.id);
     line.appendChild(replyEl);
   }
@@ -14365,12 +14706,12 @@ function buildMessageLineEl(m, canDelete) {
     `<span class="msg-hover-actions">` +
     (!m.venionDeleted ? `<span class="hover-icon-btn react-btn" title="Add Reaction">${icon('smiley')}</span>` : '') +
     (!m.venionDeleted ? `<span class="hover-icon-btn reply-msg" title="Reply">${icon('reply')}</span>` : '') +
-    (!m.ephemeral && !m.venionDeleted ? `<span class="hover-icon-btn forward-msg" title="Forward Message">${icon('forward')}</span>` : '') +
+    (canForward(m) ? `<span class="hover-icon-btn forward-msg" title="Forward Message">${icon('forward')}</span>` : '') +
     (!m.ephemeral && !m.venionDeleted ? `<span class="hover-icon-btn bookmark-msg${bookmarked ? ' on' : ''}" title="${bookmarked ? 'Remove Bookmark' : 'Save Message'}">${icon('bookmark')}</span>` : '') +
     ((m.text || m.venionDeletedText) ? `<span class="hover-icon-btn copy-msg" title="Copy Text">${icon('copy')}</span>` : '') +
     (canThread ? `<span class="hover-icon-btn thread-msg" title="Create Thread">${THREAD_ICON}</span>` : '') +
     (canEditThis ? `<span class="hover-icon-btn edit-msg" title="Edit">${icon('edit')}</span>` : '') +
-    (pinnable ? `<span class="hover-icon-btn pin-msg${m.pinned ? ' on' : ''}" title="${m.pinned ? 'Unpin' : 'Pin Message'}">${icon('pin')}</span>` : '') +
+    (pinnable && canPin(m) ? `<span class="hover-icon-btn pin-msg${m.pinned ? ' on' : ''}" title="${m.pinned ? 'Unpin' : 'Pin Message'}">${icon('pin')}</span>` : '') +
     (effectiveCanDel ? `<span class="hover-icon-btn del-msg" title="${m.venionDeleted ? 'Delete from Venion log' : 'Delete'}">${icon('trash')}</span>` : '') +
     `</span>`;
   if (!m.venionDeleted) {
@@ -14378,13 +14719,13 @@ function buildMessageLineEl(m, canDelete) {
     rowWrap.querySelector('.reply-msg').onclick = () => setReplyTarget(m.id);
   }
   if (!m.ephemeral && !m.venionDeleted) {
-    rowWrap.querySelector('.forward-msg').onclick = () => openForwardModal(m.id);
+    if (canForward(m)) rowWrap.querySelector('.forward-msg').onclick = () => openForwardModal(m.id);
     rowWrap.querySelector('.bookmark-msg').onclick = () => toggleBookmark(m.id);
   }
   if (m.text || m.venionDeletedText) rowWrap.querySelector('.copy-msg').onclick = () => copyText(m.text || m.venionDeletedText, 'Text copied.');   // v4.62, like the phone's Copy Text
   if (canThread) rowWrap.querySelector('.thread-msg').onclick = () => openCreateThread(m.id);
   if (canEditThis) rowWrap.querySelector('.edit-msg').onclick = () => startEditMessage(m.id);
-  if (pinnable) rowWrap.querySelector('.pin-msg').onclick = () => togglePin(m.id);
+  if (pinnable && canPin(m)) rowWrap.querySelector('.pin-msg').onclick = () => togglePin(m.id);
   if (effectiveCanDel) rowWrap.querySelector('.del-msg').onclick = () => deleteMessage(m.id);
   rowWrap.querySelectorAll('.msg-fwd-img').forEach(img => {
     img.onclick = (e) => { e.stopPropagation(); openImageViewer(img.src, img.alt || 'Image'); };
@@ -14396,7 +14737,10 @@ function buildMessageLineEl(m, canDelete) {
       e.stopPropagation();
       if (btn.dataset.venionAttidx != null) venionDeleteLoggedAttachment(m.id, parseInt(btn.dataset.venionAttidx, 10));
       else if (m.venionDeleted) venionDeleteLoggedAttachment(m.id, parseInt(btn.dataset.attidx, 10));
-      else deleteMessageAttachment(m.id, parseInt(btn.dataset.attidx, 10));
+      else {
+        const i = parseInt(btn.dataset.attidx, 10), a = (m.attachments || [m.attachment])[i];
+        deleteMessageAttachment(m.id, i, a && a.url);
+      }
     };
   });
   if (m.poll) {
@@ -14446,6 +14790,14 @@ function jumpToMessage(id) {
 // Every render gets a number. A render that had to wait for profiles gives up if a newer one started meanwhile
 // (a new message arrived, or you switched to another conversation), so an old list can never be drawn over a newer one.
 let messagesRenderSeq = 0;
+let pollEndTimer = null;
+function unshownMessageEl(m, canDelete) {
+  const el = document.createElement('div');
+  el.className = 'msg-group';
+  el.innerHTML = `<div class="msg-body"><div class="msg-line" data-mid="${esc(m.id)}"><div class="msg-row-wrap"><span class="msg-text">This message can't be shown.</span>${canDelete ? ' <a href="#" class="eph-dismiss">Delete</a>' : ''}</div></div></div>`;
+  if (canDelete) el.querySelector('.eph-dismiss').onclick = e => { e.preventDefault(); deleteMessage(m.id); };
+  return el;
+}
 async function renderMessages(rawMsgs) {
   const seq = ++messagesRenderSeq;
   const searching = searchActive;
@@ -14468,11 +14820,13 @@ async function renderMessages(rawMsgs) {
     if (m.ext && m.ext.src === 'discord' && u.startsWith('discord:')) profileCache[u] = discordProfile(m.ext);
     else if (m.ext && m.ext.src === 'webhook' && u.startsWith('webhook:')) profileCache[u] = webhookProfile(m.ext);   // (a webhook's post, v4.69)
   });
-  const uids = [...new Set(msgs.flatMap(m => [m.uid, m.replyTo && m.replyTo.uid, ...(m.targets || [])]).filter(Boolean))];
-  const missingProfiles = uids.filter(u => !profileCache[u] && !String(u).startsWith('discord:') && !String(u).startsWith('webhook:'));
+  const missingProfiles = msgMissingProfiles(msgs);
   const wrap = $('messages');
   const prevTop = wrap.scrollTop;
   const wasAtBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80;
+  const wasEmpty = !wrap.querySelector('.msg-line');
+  const editWas = wrap.querySelector('.msg-edit-input');
+  const editSel = editWas && (document.activeElement === editWas || (ckField && ckField.el === editWas)) ? [editWas.selectionStart, editWas.selectionEnd] : null;
   wrap.innerHTML = '';
   msgMediaUsed = new Set();
 
@@ -14485,10 +14839,11 @@ async function renderMessages(rawMsgs) {
   if (!searching && !msgs.length) {
     msgForceBottom = false;
     const inThread = currentView === 'channel' && !!currentThreadId;
-    const name = currentView === 'channel' && !inThread ? `#${$('chat-header-title').textContent}` : $('chat-header-title').textContent;
+    const voice = currentView === 'channel' && !inThread && isVoiceChannel((serverChannels[currentServerId] || {})[currentChannelId] || (lastChannelsList || []).find(c => c.id === currentChannelId));
+    const name = currentView === 'channel' && !inThread && !voice ? `#${$('chat-header-title').textContent}` : $('chat-header-title').textContent;
     wrap.innerHTML = `
       <div class="convo-start">
-        <span class="convo-start-icon">${inThread ? THREAD_ICON : currentView === 'channel' ? '#' : icon('people')}</span>
+        <span class="convo-start-icon">${inThread ? THREAD_ICON : voice ? VOICE_ICON : currentView === 'channel' ? '#' : icon('people')}</span>
         <h2>Welcome to ${esc(name)}!</h2>
         <p>${inThread ? 'This is the start of the thread.' : currentView === 'channel' ? 'This is the start of the channel.' : 'This is the beginning of your conversation.'}</p>
       </div>`;
@@ -14498,7 +14853,7 @@ async function renderMessages(rawMsgs) {
 
   let lastUid = null, lastMillis = 0, lastDay = null, groupEl = null, groupBody = null, blockedRun = null;
   const inChannel = currentView === 'channel' && !!currentServerData;
-  const canManageChannelMsgs = inChannel && hasServerPerm(currentServerData, myUid, 'manageMessages');
+  const canManageChannelMsgs = inChannel && keepsHere('manageMessages');
   const roleColors = new Map();
   const frag = document.createDocumentFragment();
   if (!searching && msgs.length) {
@@ -14516,7 +14871,7 @@ async function renderMessages(rawMsgs) {
     }
   }
 
-  msgs.forEach(m => {
+  const drawMsg = m => {
     const millis = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : Date.now();
     // dayStr() always formats a real date (e.g. "September 2, 2026") — it never
     // returns the word "Today". A message you just sent has no createdAt yet
@@ -14565,7 +14920,7 @@ async function renderMessages(rawMsgs) {
     const canDelete = m.uid === myUid || !!m.venionDeleted || canManageChannelMsgs;
 
     if (sameGroup && groupBody) {
-      groupBody.appendChild(buildMessageLineEl(m, canDelete));
+      groupBody.appendChild(messageLineOrNote(m, canDelete));
     } else {
       groupEl = document.createElement('div');
       groupEl.className = 'msg-group';
@@ -14581,21 +14936,39 @@ async function renderMessages(rawMsgs) {
       }
       meta.innerHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p))))}${premiumStar(p)}${roleTag(p, true)}${titleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
       groupBody.appendChild(meta);
-      groupBody.appendChild(buildMessageLineEl(m, canDelete));
+      groupBody.appendChild(messageLineOrNote(m, canDelete));
       groupEl.innerHTML = avatarHTML(40, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask);
       groupEl.appendChild(groupBody);
       frag.appendChild(groupEl);
     }
     lastUid = m.uid; lastMillis = millis;
+  };
+  msgs.forEach(m => {
+    // one message the page can't draw never takes the rest of the chat with it
+    try { drawMsg(m); } catch (e) {
+      console.warn('This message could not be drawn:', m.id, e);
+      frag.appendChild(unshownMessageEl(m, m.uid === myUid || canManageChannelMsgs));
+      lastUid = null; groupEl = null; groupBody = null; blockedRun = null;
+    }
   });
   wrap.appendChild(frag);
+  // the edit box is a new one after a redraw: it gets the cursor back if it had it
+  const editNow = wrap.querySelector('.msg-edit-input');
+  if (editNow) {
+    sizeEditBox(editNow);
+    if (editSel) {
+      if (!editNow.readOnly) editNow.focus({ preventScroll: true });
+      editNow.setSelectionRange(editSel[0], editSel[1]);
+      if (ckField && ckField.el === editNow) positionCkCursor();
+    }
+  }
 
   purgeMsgMedia();
   if (!searching && msgKeepFromBottom && rawMsgs.length > msgKeepFromBottom.count) {
     wrap.scrollTop = wrap.scrollHeight - msgKeepFromBottom.dist;   // older messages arrived above: stay where you were
     msgKeepFromBottom = null;
     msgForceBottom = false;
-  } else if (!searching && (msgForceBottom || wasAtBottom || (!prevTop && msgs.length <= MSG_INITIAL))) {
+  } else if (!searching && (msgForceBottom || wasAtBottom || wasEmpty)) {
     wrap.scrollTop = wrap.scrollHeight;
     if (msgs.length) msgForceBottom = false;
   } else if (!searching && prevTop > 0) {
@@ -14603,12 +14976,16 @@ async function renderMessages(rawMsgs) {
   }
   lastMsgScrollTop = wrap.scrollTop;
   if (missingProfiles.length) {
+    const again = () => { if (seq === messagesRenderSeq && ['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages); };
+    // drawn again only when one really came in: without a connection, or for a name that can't load, it waits before it tries again
     Promise.allSettled(missingProfiles.map(u => getProfile(u))).then(() => {
-      if (seq === messagesRenderSeq && (currentView === 'channel' || currentView === 'dm' || currentView === 'groupdm')) {
-        renderMessages(lastRawMessages);
-      }
+      if (missingProfiles.some(u => profileCache[u])) again(); else setTimeout(again, 10000);
     });
   }
+  // the next poll that ends shows its final results by itself
+  clearTimeout(pollEndTimer);
+  const ends = msgs.map(m => (m.poll ? Number(pollExpiresAtMs(m.poll)) || 0 : 0)).filter(t => t > Date.now());
+  if (ends.length) pollEndTimer = setTimeout(() => { if (seq === messagesRenderSeq && ['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages); }, Math.min(2147483000, Math.min(...ends) - Date.now() + 500));
   if (typeof window.hackRenderChatHooks === 'function') window.hackRenderChatHooks();
 }
 
@@ -14644,7 +15021,7 @@ function toggleReactPopover(anchorEl, msgId) {
     const customWrap = pop.querySelector('.rp-custom-grid');
     customWrap.innerHTML = customNames.length
       ? customNames.map(n => `<button type="button" title=":${esc(n)}:"><img src="${esc(customEmojis[n].dataUrl)}" alt=":${esc(n)}:"></button>`).join('')
-      : '<div class="ep-empty">No custom emoji yet</div>';
+      : `<div class="ep-empty">${q ? 'No matches' : 'No custom emoji yet'}</div>`;
     customWrap.querySelectorAll('button').forEach((btn, i) => { btn.onclick = () => doReact(`:${customNames[i]}:`); });
 
     const sectionsWrap = pop.querySelector('.rp-standard-sections');
@@ -14701,6 +15078,18 @@ async function toggleReaction(msgId, emoji) {
 // attachment stays); the per-image trash icon (see attachmentHTML) only
 // drops that one attachment and leaves the text alone. A message with
 // only one or the other still deletes outright — nothing would be left.
+// The chat list shows a DM's or group's newest message: once that one is deleted, or loses its text or a file, it shows
+// what's left. Asked before deleting; what it gives back writes it afterwards (left: the message without what went, or null
+// if all of it did).
+function previewAfterDelete(id) {
+  const ref = currentView === 'dm' ? db.collection('dms').doc(currentDMId) : currentView === 'groupdm' ? db.collection('groupDMs').doc(currentGroupDMId) : null;
+  const all = mergeChatMsgs(msgOlder, msgLive).filter(m => !m.venionDeleted), n = all.length - 1;
+  if (!ref || n < 0 || all[n].id !== id) return () => {};
+  return left => {
+    const m = left || all[n - 1];   // (a preview may only carry your own name: someone else's message isn't shown again)
+    ref.update({ lastMessage: { text: m && m.uid === myUid ? previewForMessage(m) : 'Message deleted', username: myProfile.username } }).catch(() => {});
+  };
+}
 async function deleteMessage(id) {
   const path = msgListen && msgListen.path;
   if (path && typeof venionTryRemoveFull === 'function' && venionTryRemoveFull(path, id, lastRawMessages)) {
@@ -14726,11 +15115,13 @@ async function deleteMessage(id) {
       }
     }
     const hasAttachment = !!(data && ((data.attachments && data.attachments.length) || data.attachment));
-    if (hasAttachment && data.text && data.text.trim()) {
+    const textOnly = hasAttachment && data.text && data.text.trim(), notePreview = previewAfterDelete(id);
+    if (textOnly) {
       await ref.update({ text: '', edited: false });
     } else {
       await ref.delete();
     }
+    notePreview(textOnly ? { ...data, text: '' } : null);
     if (data && data.dc && !data.ext) bridgeSync(here, id, data.dc);   // a Discord user's message stays in Discord
     if (msgListen && msgListen.path && typeof lastRawMessages !== 'undefined' && msgOlder.every(x => x.id !== id)) {
       const freshLive = msgLive.filter(x => x.id !== id || (hasAttachment && data && data.text && data.text.trim()));
@@ -14742,27 +15133,32 @@ async function deleteMessage(id) {
     }
   } catch (e) { toast('Could not delete message.', 'error'); }
 }
-async function deleteMessageAttachment(id, idx) {
+async function deleteMessageAttachment(id, idx, url) {
   const path = msgListen && msgListen.path;
   try {
     const ref = msgRef(id);
     if (!ref) return;
     const here = bridgeHere();
-    const snap = await ref.get();
-    const data = snap.data();
-    if (!data) return;
-    const atts = (data.attachments || (data.attachment ? [data.attachment] : [])).slice();
-    if (idx < 0 || idx >= atts.length) return;
-    const removed = atts.splice(idx, 1)[0];
-    if (isPluginEnabled('venion') && path && removed) {
-      if (!atts.length && !(data.text && data.text.trim())) venionLogFullMessage(path, { id, ...data });
+    let data = null, removed = null, left = [];
+    const notePreview = previewAfterDelete(id);
+    // found by its address and written in one go, so two quick deletes can't take the wrong file or bring one back
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      data = snap.exists ? snap.data() : null; removed = null;
+      if (!data) return;
+      left = (data.attachments || (data.attachment ? [data.attachment] : [])).slice();
+      const at = url ? left.findIndex(a => a && a.url === url) : idx;
+      if (at < 0 || at >= left.length) return;
+      removed = left.splice(at, 1)[0];
+      if (!left.length && !(data.text && data.text.trim())) tx.delete(ref);
+      else tx.update(ref, { attachments: left, attachment: FieldValue.delete() });
+    });
+    if (!removed) return;
+    if (isPluginEnabled('venion') && path) {
+      if (!left.length && !(data.text && data.text.trim())) venionLogFullMessage(path, { id, ...data });
       else venionLogPartialAttachments(path, { id, ...data }, [removed]);
     }
-    if (!atts.length && !(data.text && data.text.trim())) {
-      await ref.delete();
-    } else {
-      await ref.update({ attachments: atts, attachment: FieldValue.delete() });
-    }
+    notePreview(left.length || (data.text && data.text.trim()) ? { ...data, attachments: left, attachment: null } : null);
     if (data.dc && !data.ext) bridgeSync(here, id, data.dc);
   } catch (e) { toast('Could not delete image.', 'error'); }
 }
@@ -14811,12 +15207,18 @@ function buildEditBoxInto(rowWrap, m) {
       if (!newText) { toast('Message can\'t be empty. Delete it instead.'); return; }
       { const tooLong = newText !== (m.text || '') && messageTooLong(newText); if (tooLong) { toast(tooLong, 'error'); return; } }
       if (newText !== (m.text || '')) {
-        const here = bridgeHere();
-        try { await msgRef(m.id).update({ text: newText, edited: true }); }
+        // an edit follows the same rules as a new message
+        if (isSiteMuted()) { toast(siteMuteText(), 'error'); return; }
+        if (isTimedOutHere()) { toast(`You are timed out in this server for ${timeoutLeftText(timeoutUntil(currentServerData, myUid))}.`, 'error'); return; }
+        const am = currentView === 'channel' && currentServerData ? checkServerAutoMod(currentServerData, newText, false) : null;
+        if (am && am.blocked) { toast(am.reason, 'error'); return; }
+        const here = bridgeHere(), noPing = EVERYONE_RE.test(newText) && !canHere('mentionEveryone');
+        try { await msgRef(m.id).update({ text: newText, edited: true, ...(noPing ? { everyoneBlocked: true } : {}) }); }
         catch (e) { toast('Could not save edit.', 'error'); return; }
         bridgeSync(here, m.id);
       }
     }
+    if (editingMessageId !== m.id) return;   // (another message is being edited by now)
     editingMessageId = null;
     editingDraft = '';
     if (isMobile() && useCustomKeyboard()) hideCustomKeyboard();
@@ -14850,6 +15252,7 @@ function buildEditBoxInto(rowWrap, m) {
     ta.focus();
     ta.setSelectionRange(ta.value.length, ta.value.length);
     ta.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;   // still picking a word
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
       else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
     });
@@ -14860,6 +15263,7 @@ function buildEditBoxInto(rowWrap, m) {
 function startEditMessage(msgId) {
   const m = lastRawMessages.find(x => x.id === msgId);
   if (!m || m.uid !== myUid) return; // only your own messages, ever
+  if (editingMessageId && editingMessageId !== msgId) { editingMessageId = null; renderMessages(lastRawMessages); }   // one at a time
   const line = document.querySelector(`.msg-line[data-mid="${CSS.escape(msgId)}"]`);
   const rowWrap = line && line.querySelector('.msg-row-wrap');
   if (!rowWrap || rowWrap.querySelector('.msg-edit-box')) return;
@@ -14878,26 +15282,32 @@ async function copyMessageText(m) {
 
 // ---------- replying ----------
 let replyTarget = null;
-function setReplyTarget(msgId) {
-  const m = lastRawMessages.find(x => x.id === msgId);
-  if (!m) return;
-  closeActionSheet();
-  const uname = (profileCache[m.uid] && displayNameOf(profileCache[m.uid])) || m.username || 'Unknown User';
+// a message in one short line, as a reply quotes it
+function replyPreview(m) {
   const atts = m.attachments || (m.attachment ? [m.attachment] : []);
   const preview = m.sticker ? `Sent a sticker: ${m.sticker.name}` : m.gifUrl ? 'Sent a GIF' :
     m.poll ? `Poll: ${m.poll.question}` :
     m.wordle ? 'Wordle game' :
     atts.length > 1 ? `Sent ${atts.length} files` : atts.length ? `Sent a file: ${atts[0].name || ''}` : mdPlain((m.text || '').replace(MASKED_LINK_RE, '$1'));
-  replyTarget = { id: m.id, uid: m.uid, username: uname, text: preview.slice(0, 150) };
-  $('reply-bar-username').textContent = uname;
-  $('reply-bar').classList.remove('hidden');
+  return preview.slice(0, 150);
+}
+function setReplyTarget(msgId) {
+  const m = lastRawMessages.find(x => x.id === msgId);
+  if (!m) return;
+  closeActionSheet();
+  const uname = (profileCache[m.uid] && displayNameOf(profileCache[m.uid])) || m.username || 'Unknown User';
+  showReplyTarget({ id: m.id, uid: m.uid, username: uname, text: replyPreview(m) });
   if (isMobile() && useCustomKeyboard()) showCustomKeyboard(); else $('composer-input').focus();
 }
 function clearReplyTarget() {
   replyTarget = null;
   $('reply-bar').classList.add('hidden');
-  clearDraftAttachments();
   closeMentionPopup();
+}
+function showReplyTarget(r) {
+  replyTarget = r;
+  $('reply-bar-username').textContent = r.username;
+  $('reply-bar').classList.remove('hidden');
 }
 $('reply-bar-close').onclick = clearReplyTarget;
 
@@ -15044,8 +15454,55 @@ async function addChannelMessage(sid, cid, ch, payload) {
   const ref = chan.collection('messages').doc(), batch = db.batch();
   batch.set(ref, payload);
   batch.set(chan.collection('slow').doc(myUid), { at: FieldValue.serverTimestamp() });
+  const was = lastChannelSendAt[cid];
+  lastChannelSendAt[cid] = Date.now(); renderSlowmodeIndicator();
+  try { await batch.commit(); }
+  catch (e) { lastChannelSendAt[cid] = was; renderSlowmodeIndicator(); throw e; }   // (a message that didn't go out starts no wait)
+  return ref;
+}
+// A new message in a DM or group chat, with the line the chat list shows for it in the same write, so one never goes without the other.
+async function addConvMessage(conv, payload, last) {
+  const ref = conv.collection('messages').doc(), batch = db.batch();
+  batch.set(ref, payload);
+  batch.update(conv, { updatedAt: FieldValue.serverTimestamp(), lastMessage: last });
   await batch.commit();
   return ref;
+}
+// The server and channel a message goes to, which may not be the ones that are open.
+function targetPlace(tgt) {
+  if (!tgt || tgt.view !== 'channel') return { server: null, ch: null };
+  const here = tgt.sid === currentServerId && currentServerData;
+  const server = here ? currentServerData : (window.__myServers || []).find(s => s.id === tgt.sid) || tgt.srv || null;
+  const ch = (here && lastChannelsList.find(c => c.id === tgt.cid)) || (serverChannels[tgt.sid] || {})[tgt.cid]
+    || (tgt.label && !tgt.srv ? null : tgt.chObj) || null;   // (a scheduled message's own copy only knows the channel's name, until schedTargetNow() reads it)
+  return { server, ch };
+}
+function canIn(tgt, perm) {
+  const { server, ch } = targetPlace(tgt);
+  return !(server && ch) || hasChannelPerm(ch, server, myUid, perm);
+}
+// Seconds until you can post there again (threads have no slowmode).
+function targetSlowmodeLeft(tgt) {
+  const { server, ch } = targetPlace(tgt);
+  if (!server || !ch || !ch.slowmode || tgt.tid) return 0;
+  if (['bypassSlowmode', 'manageChannels', 'manageMessages'].some(p => hasChannelPerm(ch, server, myUid, p))) return 0;
+  return Math.max(0, Math.ceil(((lastChannelSendAt[ch.id] || 0) + ch.slowmode * 1000 - Date.now()) / 1000));
+}
+const jailedNoChat = () => typeof window.isJailedClient === 'function' && window.isJailedClient() && !(typeof window.jailPass === 'function' && window.jailPass('chat'));
+// What every way to post goes through (polls, stickers, GIFs, voice messages, commands...): the Bank, the Jail and the
+// server's AutoMod. The message box checks them itself, before it's emptied.
+async function guardSend(tgt, payload) {
+  const dm = tgt.view === 'dm' || tgt.view === 'groupdm';
+  if (dm && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) throw new Error('Account bricked. Add a payment method to send DMs.');
+  if (tgt.view === 'channel' && jailedNoChat()) throw new Error('You can\'t chat in Servers while you are in jail.');
+  const left = targetSlowmodeLeft(tgt);   // (before AutoMod, which counts every message it looks at)
+  if (left > 0) throw new Error(`Slowmode is on. You can send another message in ${left}s.`);
+  if (tgt.view === 'channel') {
+    const { server } = targetPlace(tgt), p = payload.poll;
+    const res = server ? checkServerAutoMod(server, [payload.text, p && p.question, ...((p && p.answers) || []).map(a => a.text)].filter(Boolean).join('\n'), !tgt.label) : null;   // (a scheduled message isn't posting too fast)
+    if (res && res.blocked) throw new Error(res.reason);
+  }
+  if (dm && jailedNoChat() && typeof window.hackBeforeSendDm === 'function') await window.hackBeforeSendDm(tgt.view, true);   // (refused: it throws the reason)
 }
 function snapshotCurrentTarget() {
   const view = currentView;
@@ -15070,33 +15527,44 @@ function filterOutgoing(payload) {
   }
   return payload;
 }
-async function sendToCurrentConversation(payload, targetOverride = null) {
+// checked: the message box already did what guardSend does (AutoMod counts messages, so only once).
+async function sendToCurrentConversation(payload, targetOverride = null, checked = false) {
   filterOutgoing(payload);
   const tgt = targetOverride || snapshotCurrentTarget();
-  const { view, dmId, gdmId, sid, cid, chObj, tid, tData } = tgt;
+  const { view, dmId, gdmId, sid, cid, tid, tData } = tgt;
+  const { server, ch: chObj } = targetPlace(tgt);
   if (isSiteMuted()) throw new Error(siteMuteText());
-  if (view === 'channel' && (currentServerId !== sid || currentServerData) && currentServerData && currentServerId === sid) {
-    if (isTimedOutHere()) throw new Error(`You are timed out for ${timeoutLeftText(timeoutUntil(currentServerData, myUid))}.`);
-    if (!canHere('sendMessages')) throw new Error('You do not have permission to send messages in this channel.');
-    if (payload.sticker && !canHere('useExternalStickers')) throw new Error('You cannot use stickers in this channel.');
-    if (payload.gifUrl && !canHere('embedLinks')) throw new Error('You cannot post GIFs or embeds in this channel.');
-    if (payload.attachments && payload.attachments.length && !canHere('attachFiles')) throw new Error('You do not have permission to attach files in this channel.');
-    if (payload.poll && !canHere('createPolls')) throw new Error('You do not have permission to create polls in this channel.');
+  if (server && chObj) {
+    const until = isServerOwnerLevel(server, myUid) || hasServerPerm(server, myUid, 'administrator') ? 0 : timeoutUntil(server, myUid);
+    if (until) throw new Error(`You are timed out for ${timeoutLeftText(until)}.`);
+    if (!tid && !canIn(tgt, 'sendMessages')) throw new Error('You do not have permission to send messages in this channel.');
+    if (tid && !canIn(tgt, 'sendMessagesInThreads')) throw new Error('You do not have permission to send messages in threads here.');
+    if (payload.sticker && !canIn(tgt, 'useExternalStickers')) throw new Error('You cannot use stickers in this channel.');
+    if (payload.gifUrl && !canIn(tgt, 'embedLinks')) throw new Error('You cannot post GIFs or embeds in this channel.');
+    if (payload.attachments && payload.attachments.length && !canIn(tgt, 'attachFiles')) throw new Error('You do not have permission to attach files in this channel.');
+    if (payload.poll && !canIn(tgt, 'createPolls')) throw new Error('You do not have permission to create polls in this channel.');
+    // (the database refuses @everyone without this mark from someone who may not use it, /raw and code included)
+    if (EVERYONE_RE.test(payload.text || '') && !canIn(tgt, 'mentionEveryone')) payload.everyoneBlocked = true;
+  }
+  if (!checked) await guardSend(tgt, payload);
+  // a message that was deleted while you wrote your reply can't be quoted anymore: yours goes out without the quote
+  if (payload.replyTo && tgt.coll && !lastRawMessages.some(x => x.id === payload.replyTo.id)) {
+    const o = await tgt.coll.doc(payload.replyTo.id).get().catch(() => null);
+    if (o && !o.exists) delete payload.replyTo;
   }
   let ref;
   if (view === 'channel' && tid) {
     if (!sid || !cid) throw new Error('No conversation selected.');
-    if (currentServerId === sid && !canHere('sendMessagesInThreads')) throw new Error('You do not have permission to send messages in threads here.');
     const priv = !!(tData && tData.private);
     const starter = !priv && tData && tData.starterId;   // (a private thread shows nothing on it)
     // In a private thread, mentioning someone from the server adds them to it first, like Discord (v4.69)
-    if (priv && payload.text && currentServerId === sid && currentServerData) {
-      const inServer = new Set((currentServerData && currentServerData.members) || []), inIt = new Set(tData.members || []);
+    if (priv && payload.text && server) {
+      const inServer = new Set(server.members || []), inIt = new Set(tData.members || []);
       const add = [...new Set([...payload.text.matchAll(/@([A-Za-z0-9_]{1,40})/g)].map(x => x[1]))].filter(u => inServer.has(u) && !inIt.has(u)).slice(0, 20);
-      if (add.length) await threadRef(tid).update({ members: FieldValue.arrayUnion(...add) }).then(() => { if (tData) tData.members = [...inIt, ...add]; }).catch(() => {});
+      if (add.length) await threadRef(tid, sid).update({ members: FieldValue.arrayUnion(...add) }).then(() => { if (tData) tData.members = [...inIt, ...add]; }).catch(() => {});
     }
-    ref = await threadRef(tid).collection('messages').add(payload);
-    threadRef(tid).update({ lastMessageAt: FieldValue.serverTimestamp(), messageCount: FieldValue.increment(1) }).catch(() => {});
+    ref = await threadRef(tid, sid).collection('messages').add(payload);
+    threadRef(tid, sid).update({ lastMessageAt: FieldValue.serverTimestamp(), messageCount: FieldValue.increment(1) }).catch(() => {});
     // the message the thread started from shows how many replies it has
     if (starter) db.collection('servers').doc(sid).collection('channels').doc(cid).collection('messages').doc(starter).update({ 'thread.count': FieldValue.increment(1) }).catch(() => {});
     noteChannelMessage(sid, cid, payload, ref, tid);
@@ -15111,20 +15579,12 @@ async function sendToCurrentConversation(payload, targetOverride = null) {
     db.collection('users').doc(myUid).update({ 'dailyStats.channelsMessaged': FieldValue.increment(1) }).catch(() => {});
   } else if (view === 'dm') {
     if (!dmId) throw new Error('No conversation selected.');
-    ref = await db.collection('dms').doc(dmId).collection('messages').add(payload);
-    await db.collection('dms').doc(dmId).update({
-      updatedAt: FieldValue.serverTimestamp(),
-      lastMessage: { text: previewForMessage(payload), username: myProfile.username, ...(payload.pingAnyway ? { pingAnyway: true } : {}) },
-    });
+    ref = await addConvMessage(db.collection('dms').doc(dmId), payload, { text: previewForMessage(payload), username: myProfile.username, ...(payload.pingAnyway ? { pingAnyway: true } : {}) });
     pushOut({ kind: 'dm', id: dmId, mid: ref.id });
     db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1) }).catch(() => {});
   } else if (view === 'groupdm') {
     if (!gdmId) throw new Error('No conversation selected.');
-    ref = await db.collection('groupDMs').doc(gdmId).collection('messages').add(payload);
-    await db.collection('groupDMs').doc(gdmId).update({
-      updatedAt: FieldValue.serverTimestamp(),
-      lastMessage: { text: previewForMessage(payload), username: myProfile.username, ...(payload.pingAnyway ? { pingAnyway: true } : {}) },
-    });
+    ref = await addConvMessage(db.collection('groupDMs').doc(gdmId), payload, { text: previewForMessage(payload), username: myProfile.username, ...(payload.pingAnyway ? { pingAnyway: true } : {}) });
     pushOut({ kind: 'gdm', id: gdmId, mid: ref.id });
     db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1) }).catch(() => {});
   } else {
@@ -15144,13 +15604,12 @@ async function postBotMessage(payload, targetOverride = null) {
   const tgt = targetOverride || snapshotCurrentTarget();
   const { view, dmId, gdmId, coll } = tgt;
   if (!coll) return;
-  await coll.add(payload);
   const preview = { text: previewForMessage(payload), username: payload.username };
-  if (view === 'dm' && dmId) {
-    await db.collection('dms').doc(dmId).update({ updatedAt: FieldValue.serverTimestamp(), lastMessage: preview });
-  } else if (view === 'groupdm' && gdmId) {
-    await db.collection('groupDMs').doc(gdmId).update({ updatedAt: FieldValue.serverTimestamp(), lastMessage: preview });
-  }
+  // (in jail a bot's card counts as one of your texts too)
+  if ((view === 'dm' || view === 'groupdm') && jailedNoChat() && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm(view))) return;
+  if (view === 'dm' && dmId) await addConvMessage(db.collection('dms').doc(dmId), payload, preview);
+  else if (view === 'groupdm' && gdmId) await addConvMessage(db.collection('groupDMs').doc(gdmId), payload, preview);
+  else await coll.add(payload);
 }
 
 // ============================================================
@@ -15186,19 +15645,31 @@ function withoutVanished(list, data) {
   return v.length ? (list || []).filter(u => u === myUid || !v.includes(u)) : (list || []);
 }
 function visibleMemberCount(s) { return withoutVanished(s && s.members, s).length; }
-function postEphemeral(text) {
-  ephemeralMsgs.push({ id: 'eph-' + Date.now() + Math.random().toString(36).slice(2, 6), key: convKey(), text, ts: Date.now() });
-  if (currentView === 'channel' || currentView === 'dm' || currentView === 'groupdm') renderMessages(lastRawMessages);
-  else toast(text.replace(/\*\*/g, ''));
+// The chat (or thread) that's open right now.
+function placeKey() { return `${convKey()}|${(currentView === 'channel' && currentThreadId) || ''}`; }
+// (place: the chat it belongs to, when that may not be the open one anymore; insert: text its link puts in the message box)
+function postEphemeral(text, place = placeKey(), insert = null) {
+  ephemeralMsgs.push({ id: 'eph-' + Date.now() + Math.random().toString(36).slice(2, 6), key: place, text, insert, ts: Date.now() });
+  if (place !== placeKey()) toast('The answer is in the chat where you asked for it.');
+  else if (currentView === 'channel' || currentView === 'dm' || currentView === 'groupdm') renderMessages(lastRawMessages);
+  else toast(mdPlain(text));
+}
+function fillComposer(text) {
+  const box = $('composer-input');
+  if (!box) return;
+  box.value = text;
+  autoResize(box);
+  updateComposerCharCount();
+  box.focus();
 }
 function dismissEphemeral(id) {
   ephemeralMsgs = ephemeralMsgs.filter(e => e.id !== id);
   renderMessages(lastRawMessages);
 }
 function ephemeralsHere() {
-  const k = convKey();
+  const k = placeKey();
   return ephemeralMsgs.filter(e => e.key === k).map(e => ({
-    id: e.id, ephemeral: true, text: e.text, uid: SAPPHIRE_BOT_UID, username: SAPPHIRE_BOT_PROFILE.username,
+    id: e.id, ephemeral: true, text: e.text, insert: e.insert, uid: SAPPHIRE_BOT_UID, username: SAPPHIRE_BOT_PROFILE.username,
     createdAt: { toMillis: () => e.ts, toDate: () => new Date(e.ts) },
   }));
 }
@@ -15212,27 +15683,28 @@ const SYS_WELCOMES = [
   '{u} is here.', 'Good to see you, {u}.',
 ];
 function sysNameHTML(uid) { return `<b class="sys-name">${esc(displayNameOf(profileCache[uid] || { username: uid }))}</b>`; }
-function systemTextHTML(m) {
+function systemTextHTML(m, plain) {
   const who = sysNameHTML(m.uid);
+  if (m.system === 'call') return window.FxVoice ? FxVoice.messageHTML(m, who, plain) : `${who} started a call.`;
   const place = m.place === 'server' ? 'server' : 'group';
   if (m.system === 'leave') return `${who} left the ${place}.`;
   if (m.system === 'add') {
-    const names = (m.targets || []).map(sysNameHTML);
+    const names = (Array.isArray(m.targets) ? m.targets : []).map(sysNameHTML);
     const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : (names[0] || 'someone');
     return `${who} added ${list} to the group.`;
   }
   if (place === 'server') {
     let h = 0; String(m.id || m.uid).split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; });
-    return SYS_WELCOMES[h % SYS_WELCOMES.length].replace('{u}', who);
+    return SYS_WELCOMES[h % SYS_WELCOMES.length].replace('{u}', () => who);
   }
   return `${who} joined the group.`;
 }
-function systemPlainText(m) { const d = document.createElement('div'); d.innerHTML = systemTextHTML(m); return d.textContent; }
+function systemPlainText(m) { const d = document.createElement('div'); d.innerHTML = systemTextHTML(m, true); return d.textContent; }
 function buildSystemMessageEl(m) {
   const el = document.createElement('div');
-  el.className = 'sys-msg sys-' + (m.system === 'leave' ? 'leave' : 'join');
+  el.className = 'sys-msg sys-' + (m.system === 'leave' ? 'leave' : m.system === 'call' ? 'call' : 'join');
   el.dataset.mid = m.id;
-  const arrow = m.system === 'leave'
+  const arrow = m.system === 'call' && window.FxVoice ? FxVoice.svg(FxVoice.icon.phone, 17) : m.system === 'leave'
     ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H9"/></svg>'
     : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h10M11 8l4 4-4 4M15 4h4v16h-4"/></svg>';
   el.innerHTML = `<span class="sys-ico">${arrow}</span><span class="sys-text">${systemTextHTML(m)}</span><span class="sys-time">${esc(timeStr(m.createdAt) || timeStr(new Date()))}</span>`;
@@ -15243,7 +15715,7 @@ async function postServerJoinMessage(serverId) {
   try {
     const snap = await db.collection('servers').doc(serverId).collection('channels').get();
     const ms = d => { const c = d.data().createdAt; return c && c.toMillis ? c.toMillis() : 0; };
-    const first = snap.docs.slice().sort((a, b) => ms(a) - ms(b))[0];
+    const first = snap.docs.filter(d => !isVoiceChannel(d.data())).sort((a, b) => ms(a) - ms(b))[0];
     if (!first) return;
     await postSystemMessage(db.collection('servers').doc(serverId).collection('channels').doc(first.id).collection('messages'), { system: 'join', place: 'server', uid: myUid, username: myProfile.username });
   } catch (e) { /* a missing welcome line is not worth an error */ }
@@ -15252,7 +15724,7 @@ async function postServerLeaveMessage(serverId) {
   try {
     const snap = await db.collection('servers').doc(serverId).collection('channels').get();
     const ms = d => { const c = d.data().createdAt; return c && c.toMillis ? c.toMillis() : 0; };
-    const first = snap.docs.slice().sort((a, b) => ms(a) - ms(b))[0];
+    const first = snap.docs.filter(d => !isVoiceChannel(d.data())).sort((a, b) => ms(a) - ms(b))[0];
     if (!first) return;
     await postSystemMessage(db.collection('servers').doc(serverId).collection('channels').doc(first.id).collection('messages'), { system: 'leave', place: 'server', uid: myUid, username: myProfile.username });
   } catch (e) { /* ignore */ }
@@ -15397,7 +15869,7 @@ async function runPurgeCommand(rawCountText) {
     const echoRef = await sendToCurrentConversation({
       text: purgeText,
       uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
-    }, tgt);
+    }, tgt, true);
     await postBotMessage({
       uid: SAPPHIRE_BOT_UID, username: SAPPHIRE_BOT_PROFILE.username, createdAt: FieldValue.serverTimestamp(),
       purgeResult: { count: totalDeleted },
@@ -15505,6 +15977,7 @@ function formatPingCooldown(ms) {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+let jailDmWaiting = false;
 async function sendMessage() {
   const input = $('composer-input');
   // #128: "/shop" in jail opens the jail's Commissary instead, in any chat, before anything else (it never uses up a
@@ -15522,11 +15995,11 @@ async function sendMessage() {
   // (jail: no Servers, unless they have the Chatterbox Pass)
   if (currentView === 'channel' && typeof window.jailGuardNav === 'function' && !window.jailGuardNav('chat in Servers')) return;
   const sendChannel = currentView === 'channel' ? currentChannelObj() : null;
-  if (sendChannel && currentServerData && !hasChannelPerm(sendChannel, currentServerData, myUid, 'sendMessages')) {
-    toast('You do not have permission to send messages in this channel.');
+  if (sendChannel && currentServerData && !hasChannelPerm(sendChannel, currentServerData, myUid, currentThreadId ? 'sendMessagesInThreads' : 'sendMessages')) {
+    toast(currentThreadId ? 'You do not have permission to send messages in threads here.' : 'You do not have permission to send messages in this channel.');
     return;
   }
-  if (sendChannel && input.value.trim() && slowmodeRemaining(sendChannel) > 0) {
+  if (sendChannel && !currentThreadId && (input.value.trim() || draftAttachments.length) && slowmodeRemaining(sendChannel) > 0) {
     toast(`Slowmode is on. You can send another message in ${slowmodeRemaining(sendChannel)}s.`);
     return;
   }
@@ -15543,7 +16016,7 @@ async function sendMessage() {
     toast('You do not have permission to attach files in this channel.', 'error');
     return;
   }
-  if (sendChannel && /^\/(poll|purge|mute|unmute|ban|unban|kick|wordle)\b/i.test(raw) && !canHere('useApplicationCommands')) {
+  if (sendChannel && /^\/(poll|purge|mute|unmute|ban|unban|kick|wordle|clanker|helldive|terminal)\b/i.test(raw) && !canHere('useApplicationCommands')) {
     toast('You do not have permission to use commands in this channel.', 'error');
     return;
   }
@@ -15568,7 +16041,7 @@ async function sendMessage() {
     pingAnywayFlag = true;
   }
   if (raw && !canHere('useExternalEmoji')) {
-    const usesCustom = (raw.match(/:([A-Za-z0-9_]+):/g) || []).some(code => customEmojis[code.slice(1, -1)]);
+    const usesCustom = (raw.match(/:([A-Za-z0-9_]+):/g) || []).some(code => hasOwn(customEmojis, code.slice(1, -1)));
     if (usesCustom) { toast('You cannot use custom emoji in this channel.', 'error'); return; }
   }
   // Typing "/poll" alone and hitting Enter opens the poll composer instead
@@ -15707,11 +16180,15 @@ async function sendMessage() {
       return;
     }
   }
+  // where it goes is settled now: the jail check and the uploads take a while, and another chat may be open by then
+  const tgt = snapshotCurrentTarget(), place = placeKey(), reply = replyTarget, typed = input.value;
   if ((currentView === 'dm' || currentView === 'groupdm') && typeof window.isJailedClient === 'function' && window.isJailedClient() && typeof window.hackBeforeSendDm === 'function') {
-    const ok = await window.hackBeforeSendDm();
-    if (!ok) return;
+    if (jailDmWaiting) return;   // (Enter twice sends once)
+    jailDmWaiting = true;
+    try { if (!(await window.hackBeforeSendDm(tgt.view))) return; }
+    catch (e) { toast(e.message || 'Failed to send message.', 'error'); return; }
+    finally { jailDmWaiting = false; }
   }
-  if (sendChannel && sendChannel.slowmode) { lastChannelSendAt[sendChannel.id] = Date.now(); renderSlowmodeIndicator(); }
   input.value = '';
   autoResize(input);
   updateComposerCharCount();
@@ -15719,13 +16196,13 @@ async function sendMessage() {
   closeMentionPopup();
   draftAttachments = [];
   renderAttachmentDraft();
+  clearReplyTarget();
   const text = raw ? applyMessageFilter(raw) : '';
   const payload = { text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() };
   if (ttsFlag) payload.tts = true;
   if (rawFlag) payload.raw = true;
   if (pingAnywayFlag) payload.pingAnyway = true;
-  if (text && !rawFlag && /(^|[\s(>])@(everyone|here)\b/i.test(text) && !canHere('mentionEveryone')) payload.everyoneBlocked = true;
-  if (replyTarget) payload.replyTo = { id: replyTarget.id, uid: replyTarget.uid, username: replyTarget.username, text: replyTarget.text };
+  if (reply) payload.replyTo = { id: reply.id, uid: reply.uid, username: reply.username, text: reply.text };
   const prevPingAt = pingAnywayFlag ? getPingAnywayLastAt() : 0;
   if (pingAnywayFlag) setPingAnywayLastAt(Date.now());
   try {
@@ -15740,20 +16217,27 @@ async function sendMessage() {
       for (const d of pendingAttachments) {
         n++;
         const label = total > 1 ? `Uploading file ${n} of ${total}` : `Uploading ${d.file.name}`;
-        const url = await uploadFileGeneric(d.file, d.type === 'image', pct => { if (barText) barText.textContent = `${label}… ${pct}%`; });
-        uploaded.push({ url, type: d.type, name: d.file.name, size: d.file.size });
-        if (d.previewUrl) URL.revokeObjectURL(d.previewUrl);
+        d.url = d.url || await uploadFileGeneric(d.file, d.type === 'image', pct => { if (barText) barText.textContent = `${label}… ${pct}%`; });   // (kept for a second try)
+        uploaded.push({ url: d.url, type: d.type, name: d.file.name, size: d.file.size });
       }
       bar.classList.add('hidden');
       payload.attachments = uploaded;
     }
-    await sendToCurrentConversation(payload);
-    clearReplyTarget();
+    const left = targetSlowmodeLeft(tgt);
+    if (left > 0) throw new Error(`Slowmode is on. You can send another message in ${left}s.`);   // (another message may have gone out during the upload)
+    await sendToCurrentConversation(payload, tgt, true);
+    pendingAttachments.forEach(d => { if (d.previewUrl) URL.revokeObjectURL(d.previewUrl); });
   } catch (e) {
     if (pingAnywayFlag) setPingAnywayLastAt(prevPingAt);
     $('upload-progress').classList.add('hidden');
+    // nothing is lost: what you wrote, picked and replied to comes back, unless you're in another chat or already writing
+    if (placeKey() === place) {
+      if (!input.value) { input.value = typed; autoResize(input); updateComposerCharCount(); }
+      if (!draftAttachments.length && pendingAttachments.length) { draftAttachments = pendingAttachments; renderAttachmentDraft(); updateComposerSendBtn(); }
+      if (reply && !replyTarget) showReplyTarget(reply);
+    } else pendingAttachments.forEach(d => { if (d.previewUrl) URL.revokeObjectURL(d.previewUrl); });
     // a DM the database refuses: usually the other person blocked you (Discord doesn't say so either)
-    if (currentView === 'dm' && /permission/i.test(String(e.code || e.message))) toast('Your message could not be delivered.', 'error');
+    if (tgt.view === 'dm' && /permission/i.test(String(e.code || e.message))) toast('Your message could not be delivered.', 'error');
     else toast(e.message || 'Failed to send message.', 'error');
   }
 }
@@ -15767,13 +16251,18 @@ const VOICE_PLAY_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="cu
 const VOICE_PAUSE_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>';
 const voiceClock = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 function voiceMessagesOk() { return !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
-let voiceRec = null;   // { rec, chunks, stream, started, timer, mime }
+let voiceRec = null;   // { rec, chunks, stream, started, timer, mime, tgt, place }
+let voiceStarting = false;   // the browser is asking for the microphone
 async function startVoiceRecording() {
-  if (voiceRec) return;
+  if (voiceRec || voiceStarting) return;
   if (!voiceMessagesOk()) { toast('This browser can\'t record audio.', 'error'); return; }
+  const tgt = snapshotCurrentTarget(), place = placeKey(), who = myUid;   // it goes to the chat it's recorded in, wherever you are by the end
   let stream;
+  voiceStarting = true;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
   catch (e) { toast('Frixion needs your microphone for a voice message. Allow it for this site, then try again.', 'error'); return; }
+  finally { voiceStarting = false; }
+  if (myUid !== who) { stream.getTracks().forEach(t => t.stop()); return; }
   const types = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
   const mime = types.find(t => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)) || '';
   let rec;
@@ -15781,7 +16270,7 @@ async function startVoiceRecording() {
   catch (e) { stream.getTracks().forEach(t => t.stop()); toast('Could not start recording.', 'error'); return; }
   const chunks = [];
   rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-  voiceRec = { rec, chunks, stream, started: Date.now(), mime: rec.mimeType || mime || 'audio/webm' };
+  voiceRec = { rec, chunks, stream, started: Date.now(), mime: rec.mimeType || mime || 'audio/webm', tgt, place };
   rec.start(250);
   $('voice-rec').classList.remove('hidden');
   $('voice-rec-time').textContent = '0:00';
@@ -15789,7 +16278,7 @@ async function startVoiceRecording() {
   voiceRec.timer = setInterval(() => {
     const ms = voiceRec ? Date.now() - voiceRec.started : 0;
     $('voice-rec-time').textContent = voiceClock(ms / 1000);
-    if (ms >= VOICE_MAX_MS) stopVoiceRecording(true);
+    if (ms >= VOICE_MAX_MS) stopVoiceRecording(['channel', 'dm', 'groupdm'].includes(currentView));   // (on another page nothing shows that it's still recording)
     else if (ms >= VOICE_MAX_MS - 15000) $('voice-rec-note').textContent = 'Sends automatically at 3:00';
   }, 250);
 }
@@ -15804,27 +16293,33 @@ function stopVoiceRecording(send) {
     v.stream.getTracks().forEach(t => t.stop());
     if (!send) return;
     if (ms < 800) { toast('That was too short to send.'); return; }
-    sendVoiceMessage(new Blob(v.chunks, { type: v.mime }), ms, v.mime);
+    sendVoiceMessage(new Blob(v.chunks, { type: v.mime }), ms, v.mime, v.tgt, v.place);
   };
   try { v.rec.stop(); } catch (e) { v.stream.getTracks().forEach(t => t.stop()); }
 }
-async function sendVoiceMessage(blob, ms, mime) {
-  if (currentView !== 'channel' && currentView !== 'dm' && currentView !== 'groupdm') return;
-  if (currentView === 'channel' && !canHere('sendVoiceMessages')) { toast('You do not have permission to send voice messages here.', 'error'); return; }
+async function sendVoiceMessage(blob, ms, mime, tgt, place) {
+  if (!['channel', 'dm', 'groupdm'].includes(tgt.view)) return;
+  { const left = targetSlowmodeLeft(tgt); if (left > 0) { toast(`Slowmode is on. You can send another message in ${left}s.`); return; } }
+  if (!canIn(tgt, 'sendVoiceMessages')) { toast('You do not have permission to send voice messages here.', 'error'); return; }
   const type = String(mime || 'audio/webm').split(';')[0], ext = /mp4|m4a|aac/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm';
   const file = new File([blob], `voice-message.${ext}`, { type });
   const bar = $('upload-progress');
   bar.classList.remove('hidden');
   bar.innerHTML = '<div class="spinner small"></div><span>Sending your voice message...</span>';
+  const reply = placeKey() === place ? replyTarget : null;
+  if (reply) clearReplyTarget();
   try {
     const url = await uploadFileGeneric(file, false, pct => { const s = bar.querySelector('span'); if (s) s.textContent = `Sending your voice message... ${pct}%`; });
     const payload = { text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
       attachments: [{ url, type: 'file', name: file.name, size: file.size, voice: true, duration: Math.round(ms / 100) / 10 }] };
-    if (replyTarget) payload.replyTo = { id: replyTarget.id, uid: replyTarget.uid, username: replyTarget.username, text: replyTarget.text };
-    await sendToCurrentConversation(payload);
-    clearReplyTarget();
+    if (reply) payload.replyTo = { id: reply.id, uid: reply.uid, username: reply.username, text: reply.text };
+    await sendToCurrentConversation(payload, tgt);
+    if (placeKey() !== place) toast('Voice message sent to the chat you recorded it in.');
     if (ms >= VOICE_MAX_MS - 1000) eggFind('longwinded');   // talked until the recorder stopped (an easter egg)
-  } catch (e) { toast(e.message || 'Could not send the voice message.', 'error'); }
+  } catch (e) {
+    if (reply && !replyTarget && placeKey() === place) showReplyTarget(reply);
+    toast(e.message || 'Could not send the voice message.', 'error');
+  }
   finally { bar.classList.add('hidden'); }
 }
 $('voice-btn').onclick = () => { if (voiceRec) stopVoiceRecording(true); else startVoiceRecording(); };
@@ -15832,22 +16327,40 @@ $('voice-btn').addEventListener('mousedown', e => e.preventDefault());   // (kee
 $('voice-rec-send').onclick = () => stopVoiceRecording(true);
 $('voice-rec-cancel').onclick = () => stopVoiceRecording(false);
 // playing one: one at a time, with its bar and time moving along
-let voicePlaying = null;   // { audio, box }
+let voicePlaying = null;   // { audio, box, url }
 function toggleVoiceMessage(box) {
   if (voicePlaying && voicePlaying.box === box) {
     const a = voicePlaying.audio;
     if (a.paused) a.play().catch(() => {}); else a.pause();
     return;
   }
-  if (voicePlaying) { voicePlaying.audio.pause(); voiceShow(voicePlaying.box, voicePlaying.audio, true); }
+  voiceStop();
   const audio = new Audio(box.dataset.vurl), dur = Number(box.dataset.vdur) || 0;
-  voicePlaying = { audio, box };
-  audio.ontimeupdate = () => voiceShow(box, audio);
-  audio.onplay = audio.onpause = () => voiceShow(box, audio);
-  audio.onended = () => { voiceShow(box, audio, true); if (voicePlaying && voicePlaying.audio === audio) voicePlaying = null; };
-  audio.onerror = () => { toast('Could not play that voice message.', 'error'); voiceShow(box, audio, true); voicePlaying = null; };
+  const vp = voicePlaying = { audio, box, url: box.dataset.vurl };
+  const failed = e => {
+    if (voicePlaying !== vp || (e && e.name === 'AbortError')) return;   // (another one was started, or it was paused right away)
+    toast('Could not play that voice message.', 'error'); voiceStop();
+  };
+  audio.ontimeupdate = audio.onplay = audio.onpause = () => { if (voicePlaying === vp) voiceShow(vp.box, audio); };
+  audio.onended = () => { if (voicePlaying === vp) { voicePlaying = null; voiceShow(vp.box, audio, true); } };
+  audio.onerror = () => failed();
   box.dataset.vdur = dur;
-  audio.play().catch(() => { toast('Could not play that voice message.', 'error'); voicePlaying = null; });
+  audio.play().catch(failed);
+}
+function voiceStop() {
+  const vp = voicePlaying;
+  if (!vp) return;
+  voicePlaying = null;
+  vp.audio.pause(); voiceShow(vp.box, vp.audio, true);
+}
+// The list is built again on every change: what's playing goes on in its new row, and stops if that's gone.
+function voiceReattach() {
+  const vp = voicePlaying;
+  if (!vp || vp.box.isConnected) return;
+  const box = [...$('messages').querySelectorAll('.voice-msg')].find(b => b.dataset.vurl === vp.url);
+  if (!box) { voiceStop(); return; }
+  vp.box = box;
+  voiceShow(box, vp.audio);
 }
 function voiceShow(box, audio, reset) {
   if (!box.isConnected) return;
@@ -16102,19 +16615,26 @@ function subscribeTyping() {
   if (unsub.typing) { unsub.typing(); unsub.typing = null; }
   const coll = typingCollectionRef();
   if (!coll) { renderTypingIndicator([]); return; }
-  unsub.typing = coll.onSnapshot(snap => {
-    const now = Date.now();
-    const names = [];
+  // who is typing, and when their last sign came in; a quiet page writes nothing, so a timer drops it
+  let seen = {}, first = true, timer = null, sig = '';
+  const draw = () => {
+    const now = Date.now(), names = Object.values(seen).filter(t => now - t.at <= TYPING_STALE_MS).map(t => t.name);
+    if (names.length && !timer) timer = setInterval(draw, 2000);
+    if (!names.length && timer) { clearInterval(timer); timer = null; }
+    if (names.join('\n') !== sig || !names.length) { sig = names.join('\n'); renderTypingIndicator(names); }
+  };
+  const off = coll.onSnapshot(snap => {
+    const next = {};
     snap.forEach(d => {
-      if (d.id === myUid) return;
-      const data = d.data();
-      const ts = data.updatedAt && data.updatedAt.toMillis ? data.updatedAt.toMillis() : 0;
-      if (ts && now - ts > TYPING_STALE_MS) return;
-      if (isBlocked(d.id)) return;   // someone you blocked (v4.61)
-      names.push(data.username || d.id);
+      if (d.id === myUid || isBlocked(d.id)) return;   // someone you blocked (v4.61)
+      const data = d.data(), ts = data.updatedAt && data.updatedAt.toMillis ? data.updatedAt.toMillis() : 0, was = seen[d.id];
+      // counted from when it arrived here, so a computer whose clock is off still shows it
+      next[d.id] = { name: data.username || d.id, ts, at: was && was.ts === ts ? was.at : first && ts ? ts - serverOffset : Date.now() };
     });
-    renderTypingIndicator(names);
+    seen = next; first = false;
+    draw();
   });
+  unsub.typing = () => { clearInterval(timer); timer = null; off(); };
 }
 $('composer-input').addEventListener('input', (e) => { autoResize(e.target); commandInputChanged(e.target); updateSlashState(e.target); updateMentionState(e.target); updateComposerCharCount(); noteComposerTyping(); });
 
@@ -16150,8 +16670,8 @@ const FRIXION_APPS = [
   // Sapphire adds moderation commands. Server owners can add it to their own server, where the
   // commands only affect that server's members. Frixion staff (owner, co-owners, admins) can use
   // Sapphire everywhere without adding it, and their commands act on the whole of Frixion.
-  { id: 'sapphire', name: 'Sapphire', command: 'purge', commands: ['purge', 'mute', 'unmute', 'ban', 'unban', 'kick'],
-    desc: 'Moderation commands for your server: /purge, /mute, /unmute, /ban, /unban and /kick. They only affect your server\'s members.', avatar: SAPPHIRE_AVATAR_URL },
+  { id: 'sapphire', name: 'Sapphire', command: 'mute', commands: ['mute', 'unmute', 'ban', 'unban', 'kick'],   // (/purge isn't part of it: that's the Owner's, and those the Owner gave it to)
+    desc: 'Moderation commands for your server: /mute, /unmute, /ban, /unban and /kick. They only affect your server\'s members.', avatar: SAPPHIRE_AVATAR_URL },
 ];
 const isFrixionStaff = () => !!(isAdmin || isOwner);
 // A short list of an app's commands, each with its icon and what it does. Used on the Add App page
@@ -16187,7 +16707,7 @@ function sapphireModeFor(action) {
 }
 function appsAvailableHere() {
   return FRIXION_APPS.filter(a => a.id === 'sapphire'
-    ? (a.commands || []).some(c => sapphireModeFor(c))
+    ? ['purge', ...a.commands].some(c => sapphireModeFor(c))
     : appInstalledHere(a.id));
 }
 function canAddServerApps(server) { return !!server && isServerOwnerLevel(server, myUid); }
@@ -16295,13 +16815,14 @@ async function startWordleGame() {
     return;
   }
   if (currentView === 'channel' && !canHere('useApplicationCommands')) { toast('You do not have permission to use commands in this channel.', 'error'); return; }
+  const tgt = snapshotCurrentTarget();
   try {
-    const echoRef = await sendToCurrentConversation({ text: '/wordle', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() });
+    const echoRef = await sendToCurrentConversation({ text: '/wordle', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, tgt);
     await postBotMessage({
       uid: WORDLE_BOT_UID, username: WORDLE_BOT_PROFILE.username, createdAt: FieldValue.serverTimestamp(),
       wordle: { puzzle: Math.floor(Math.random() * WORDLE_WORDS.length), startedBy: myUid, plays: {} },
       replyTo: echoRef ? { id: echoRef.id, uid: myUid, username: myProfile.username, text: '/wordle' } : null,
-    });
+    }, tgt);
   } catch (e) { toast(e.message || 'Could not start Wordle.', 'error'); }
 }
 
@@ -17005,6 +17526,40 @@ const CK_DICTIONARY = new Set([
   'reasonable','victoria','filed','allowing','wishlist','vacations','recipe','ties','ranging','stability',
   'reasonably','offshore','flooring','gorgeous','fought','entirely','packaging','ranking','extras','argument',
   'shoulder','pontiac','vulnerable','township','islamic','critics','powerful','remained','sad','circulation',
+  // how people really write in a chat (the list above comes from websites, and turned "sorry" into "story")
+  ...`lol lmao lmfao omg idk ayo bruh bro tbh ngl imo btw brb gtg nah yeah yea yep nope hey hii heyy sup wsg wyd hbu ily
+  gonna wanna gotta kinda sorta dunno lemme gimme cuz tho thx pls plz ppl msg msgs lmk smh irl afk ggs noob dude
+  dudes bros guys homie vibe vibes vibing chill cringe sus lit fam bestie slay cap nocap yeet simp stan rizz sigma
+  skibidi gyatt ohio mid goat goated pog poggers kek lel rofl wtf stfu haha hahaha hehe hihi huh hmm hmmm umm uhh
+  welp oops yikes yay aww awww nvm idc idgaf tysm glhf dms pfp pfps gif gifs emoji emojis sticker stickers meme
+  memes spam spammer troll trolling trolls ping pings pinged admin admins mod mods discord frixion roblox minecraft
+  fortnite youtube tiktok twitch snapchat insta instagram reddit slapfall orbs orb casino gamble gambling wordle
+  sapphire overcontrol com org www tester testers beta alpha hacker hackers hacked hack hacks bug bugs glitch
+  glitches lag laggy lagging laggin mute muted unmute ban banned unban kick kicked avatar avatars theme themes emote
+  emotes boss bossfight glove gloves loot grind grinding noobs pro pros nerf nerfed buff buffed dang damn crap heck
+  hell ass dope lowkey highkey deadass finna boutta tryna ima imma aint dont cant wont didnt doesnt isnt wasnt
+  couldnt shouldnt wouldnt havent hasnt youre theyre thats whats hows wheres ill ive hes shes lets okay okie okey
+  alr alright bet yall mom mum dad sis cousin crush cute ugly weird crazy insane wild scary funny hilarious boring
+  tired sleepy hungry mad angry happy sorry thank hello goodbye bye goodnight tomorrow tmr tmrw tonight yesterday
+  homework teacher math lunch dinner breakfast pizza burger taco fries soda cookie cookies cake candy pancake waffle
+  dog dogs cat cats puppy kitty bunny ate bag ball bed bee bell bird bite blew bored bowl brain bread broke broken
+  brush bus busy buddy calm came candle catch caught cheat cheater cheated cheese chicken chose clown cold cook cool
+  copy corn count cow cried cry dance dark dirt dirty draw drawn drew drink drove drum duck dumb eat eaten egg eggs
+  elbow empty enemy enemies evil excited fail failed fake fall farm fat fell felt fight fish fix fixed flag flew fly
+  fog foot forgot fox fridge frog froze frozen gave ghost giant glad glass gone grass grew grow guess gun hair hang
+  happen hat hate hated heavy hid hide hit hold holy hope hug huge hunt hurt ice jail joke jokes joking juice jump
+  jumped kill killed kid king kiss knew knife lamp late laugh lazy leaf leave leg lick lie lied lion listen lonely
+  lose loser loses lost loud loved loves luck lucky lying magic mask maybe meant mess met milk mine mirror miss
+  missed mix monkey moon mouse mouth moved mud nail neck nice noise nose nuts ouch oven owned pack paid pain paint
+  pan pants pen pie pig pink pin pipe played players playing poor pop pot pray prison proud pull punch push quit
+  quiet rage raid rain rare rat reach ready reset rich ride ring rip river robot roll rope rough rude running rush
+  sand sat saw scare scared scream seen selfie sent shy sick sing sink sit skin skip sky sleep slept slow slap
+  slapped smell smile smoke snack snake snow soap sock sold song soon soup spawn speak spin spoke stairs stand stare
+  stole stolen stone stood stop storm stuck stupid suck sucks sweet swim swing sword tail talked tall taste teeth
+  thief threw throw tie tiny toe told tongue tooth touch toy trades trading trap tree trick tried twin uncle aunt
+  upset wait waiting wake walk walked wash waste wear went wet wife win wind wing winner wins wolf woke won wood
+  wore worse worst worth wow wrong yell yours zero zoo christmas santa snowman presents halloween easter birthday
+  smart`.split(/\s+/),
 ]);
 // Synced to the account (users/{username}.autocorrect) instead of
 // localStorage, so it follows you between devices — same pattern as
@@ -17043,27 +17598,38 @@ function renderQuickTextList() {
       <input type="text" class="quicktext-input" maxlength="300" value="${esc(t)}">
       <button type="button" class="quicktext-remove" title="Remove">${icon('trash')}</button>
     </div>`).join('') || `<p class="desc" style="margin:0;font-size:12px;">No quick text yet.</p>`;
+  // The rows stay where they are while they're saved: building the list again took the box you were typing in, or the
+  // button you were pressing, away.
+  const save = async (list, sorry) => {
+    const was = getQuickTexts();
+    if (myProfile) myProfile.quickTexts = list;
+    try { await db.collection('users').doc(myUid).update({ quickTexts: list }); }
+    catch (err) { if (myProfile) myProfile.quickTexts = was; toast(sorry, 'error'); renderQuickTextList(); }
+  };
   wrap.querySelectorAll('.quicktext-row').forEach(row => {
-    const i = parseInt(row.dataset.i, 10);
     const input = row.querySelector('.quicktext-input');
-    const commit = async () => {
-      const list = getQuickTexts().slice();
-      const val = input.value.trim();
-      if (!val) { list.splice(i, 1); }
-      else list[i] = val;
-      try { await db.collection('users').doc(myUid).update({ quickTexts: list }); }
-      catch (err) { toast('Could not save quick text.', 'error'); return; }
-      renderQuickTextList();
+    const drop = sorry => {
+      const list = getQuickTexts().slice(), i = [...wrap.querySelectorAll('.quicktext-row')].indexOf(row);
+      if (i < 0 || row.dataset.gone) return;
+      row.dataset.gone = '1';
+      list.splice(i, 1);
+      row.remove();
+      save(list, sorry);
+      if (!list.length) renderQuickTextList();
+    };
+    const commit = () => {
+      const list = getQuickTexts().slice(), i = [...wrap.querySelectorAll('.quicktext-row')].indexOf(row), val = input.value.trim();
+      if (i < 0 || row.dataset.gone) return;
+      if (!val) { drop('Could not save quick text.'); return; }
+      if (list[i] === val) return;
+      list[i] = val;
+      save(list, 'Could not save quick text.');
     };
     input.addEventListener('blur', commit);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
-    row.querySelector('.quicktext-remove').onclick = async () => {
-      const list = getQuickTexts().slice();
-      list.splice(i, 1);
-      try { await db.collection('users').doc(myUid).update({ quickTexts: list }); }
-      catch (err) { toast('Could not remove that.', 'error'); return; }
-      renderQuickTextList();
-    };
+    const del = row.querySelector('.quicktext-remove');
+    del.addEventListener('mousedown', e => e.preventDefault());
+    del.onclick = () => drop('Could not remove that.');
   });
 }
 $('quicktext-add-btn').addEventListener('click', async () => {
@@ -17072,6 +17638,7 @@ $('quicktext-add-btn').addEventListener('click', async () => {
   list.push('');
   try { await db.collection('users').doc(myUid).update({ quickTexts: list }); }
   catch (err) { toast('Could not add that.', 'error'); return; }
+  if (myProfile) myProfile.quickTexts = list;
   renderQuickTextList();
   const rows = $('quicktext-list').querySelectorAll('.quicktext-input');
   if (rows.length) rows[rows.length - 1].focus();
@@ -17115,10 +17682,12 @@ function ckWordBoundaryCheck(el) {
   let checkPos = pos;
   if (checkPos > 0 && el.value[checkPos - 1] === ' ') checkPos -= 1;
   const before = el.value.slice(0, checkPos);
-  const m = /([A-Za-z]+)$/.exec(before);
-  if (!m) return;
+  // only a plain word by itself: not the end of a link, an :emoji:, a @name, "don't" or NASA, and not someone's name here
+  const m = /(\S+)$/.exec(before);
+  if (!m || !/^[A-Za-z][a-z]+$/.test(m[1])) return;
   const word = m[1];
   if (word.length < 3) return;
+  if (currentContextUsernames().some(u => String(u).toLowerCase() === word.toLowerCase())) return;
   const wordStart = checkPos - word.length;
   const lower = word.toLowerCase();
   if (CK_DICTIONARY.has(lower)) return;
@@ -17664,7 +18233,6 @@ function closeEmojiPickerPanel() {
   panel.style.left = '';
   panel.style.top = '';
   emojiPickerTarget = null;
-  document.removeEventListener('click', emojiPickerOutsideClick);
 }
 function emojiPickerOutsideClick(e) {
   const panel = $('emoji-picker-panel');
@@ -17681,7 +18249,7 @@ function renderEmojiPickerGrids() {
   const customNames = Object.keys(customEmojis).filter(n => !q || n.includes(q)).sort();
   customWrap.innerHTML = customNames.length
     ? customNames.map(n => `<button type="button" title=":${esc(n)}:"><img src="${esc(customEmojis[n].dataUrl)}" alt=":${esc(n)}:"></button>`).join('')
-    : '<div class="ep-empty">No custom emoji yet</div>';
+    : `<div class="ep-empty">${q ? 'No matches' : 'No custom emoji yet'}</div>`;
   customWrap.querySelectorAll('button').forEach((btn, i) => { btn.onclick = () => applyEmojiPick({ custom: customNames[i] }); });
 
   const sectionsWrap = $('ep-standard-sections');
@@ -17807,7 +18375,15 @@ async function renderAppDownloads(box) {
   if (appOS === 'ios') { box.innerHTML = IOS_STEPS; return; }   // nothing to download: the home screen instead
   box.innerHTML = `<a class="app-dl-main" href="${APP_RELEASES_PAGE}" target="_blank" rel="noopener">Download the app</a>`;
   const rel = await getAppRelease();
-  if (appOS === 'android' && !(rel && rel.android)) { box.innerHTML = '<div class="app-dl-tip">The Android app isn\'t out yet.</div>'; return; }
+  if (!rel) {
+    appReleaseP = null;   // (asked again next time)
+    if (appOS === 'android') {
+      box.innerHTML = '<div class="app-dl-tip">Could not load the download right now.</div><button type="button" class="btn-secondary slim">Try again</button>';
+      box.querySelector('button').onclick = () => renderAppDownloads(box);
+      return;
+    }
+  }
+  if (appOS === 'android' && !rel.android) { box.innerHTML = '<div class="app-dl-tip">The Android app isn\'t out yet.</div>'; return; }
   const links = appDownloadLinks(rel);
   const mine = links.filter(l => labelOS(l.label) === appOS);
   const others = links.filter(l => labelOS(l.label) !== appOS);
@@ -17902,6 +18478,7 @@ async function renderMobileNotif() {
   const box = $('mobile-notif-page');
   if (!myProfile) return;
   const incoming = myProfile.incomingRequests || [];
+  const oldBody = box.querySelector('.mpage-body'), scrolled = oldBody ? oldBody.scrollTop : 0;
   box.innerHTML = `<div class="mpage-title">${MPAGE_BACK}<span>Notifications</span></div><div class="mpage-body"><div class="mpage-empty">Loading…</div></div>`;
   await Promise.all(incoming.map(u => getProfile(u)));
   if (mobileTab !== 'notif') return;
@@ -17916,6 +18493,7 @@ async function renderMobileNotif() {
       <div class="mnotif-text"><div class="mnotif-name">${esc(displayNameOf(p) || u)}</div><div class="mnotif-sub">Sent you a friend request</div></div>
       <button type="button" class="mnotif-btn yes" data-accept="${esc(u)}" title="Accept" aria-label="Accept"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="mnotif-btn" data-decline="${esc(u)}" title="Ignore" aria-label="Ignore"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
   }).join('');
+  body.scrollTop = scrolled;
   body.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => respondFriendRequest(b.dataset.accept, true));
   body.querySelectorAll('[data-decline]').forEach(b => b.onclick = () => respondFriendRequest(b.dataset.decline, false));
   body.querySelectorAll('[data-openprofile]').forEach(b => b.onclick = () => openProfileModal(b.dataset.openprofile));
@@ -17940,7 +18518,10 @@ const YOU_ICONS = {
   privacy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z"/></svg>',
   casino: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Zm1.500 4a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM8.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Z"/></svg>',
   bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/></svg>',
+  town: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 20.500h19M4.500 20.500v-8L8.500 9l4 3.500v8M12.500 11V4.500h7v16M16 8.500h.01M16 12.500h.01M16 16.500h.01M8.500 20.500v-4"/></svg>',
   egg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5C8.5 2.5 5 9.2 5 14.2a7 7 0 0 0 14 0C19 9.2 15.5 2.5 12 2.5Z"/></svg>',
+  voice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  saved: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>',
   archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg>',
   apps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
   ai: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Zm0 3.1L7.8 9.2 12 16.9l4.2-7.7L12 5.6Z"/></svg>',
@@ -17960,6 +18541,7 @@ function renderMobileYou() {
   // Friends, the Shop, Games and the Seasonal Pass sit here on a phone, the way Discord keeps its extras out of the Messages screen.
   const reqs = (p.incomingRequests || []).length;
   const page = (view, label, icon, badge) => `<button type="button" class="myou-row" data-yview="${view}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span>${badge ? `<span class="myou-badge">${badge > 9 ? '9+' : badge}</span>` : ''}<svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
+  const oldBody = box.querySelector('.mpage-body'), scrolled = oldBody ? oldBody.scrollTop : 0;   // (it redraws while you're on it)
   box.innerHTML = `<div class="mpage-title">${MPAGE_BACK}<span>You</span></div><div class="mpage-body">
     <button type="button" class="myou-card" id="myou-card">
       ${avatarHTML(72, p.avatarColor, initials(p.username), computeDisplayStatus(myUid), p.avatarUrl, p.equippedDecoration, myUid, p.equippedMask)}
@@ -17967,14 +18549,15 @@ function renderMobileYou() {
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}</div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${window.FxSeason && FxSeason.recap() ? `<button type="button" class="myou-row" id="myou-recap"><span class="myou-ico">${YOU_ICONS.town}</span><span class="myou-label">Your ${FxSeason.recap()}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>` : ''}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}<button type="button" class="myou-row" id="myou-saved"><span class="myou-ico">${YOU_ICONS.saved}</span><span class="myou-label">Saved Messages</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
-    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
+    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-voice', 'Voice', 'voice')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
     <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-batches', 'Batches', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}<button type="button" class="myou-row" id="myou-terminal"><span class="myou-ico">${YOU_ICONS.apps}</span><span class="myou-label">Terminal</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
   </div>`;
+  box.querySelector('.mpage-body').scrollTop = scrolled;
   $('myou-card').onclick = () => openProfileModal(myUid);
   box.querySelectorAll('[data-ypane]').forEach(b => b.onclick = () => {
     openSettings();
@@ -17982,6 +18565,8 @@ function renderMobileYou() {
     if (nav) nav.click();
   });
   box.querySelectorAll('[data-ystaff]').forEach(b => b.onclick = () => $(b.dataset.ystaff === 'owner' ? 'open-owner-panel' : 'open-admin-panel').click());
+  if ($('myou-recap')) $('myou-recap').onclick = () => FxSeason.openRecap();
+  $('myou-saved').onclick = () => openBookmarksModal();
   if ($('myou-terminal')) $('myou-terminal').onclick = () => { if (typeof window.openFullscreenTerminal === 'function') window.openFullscreenTerminal(); };
   if ($('myou-sapphire-ai')) $('myou-sapphire-ai').onclick = () => { if (typeof openSapphireAI === 'function') openSapphireAI(); };
   box.querySelectorAll('[data-yview]').forEach(b => b.onclick = () => {
@@ -18050,6 +18635,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     if (item.dataset.pane === 'pane-quickopen') renderQuickOpen();
     if (item.dataset.pane === 'pane-music') renderMusicKeys($('music-keys-settings'));
     if (item.dataset.pane === 'pane-eggguide') renderEggGuide();
+    if (item.dataset.pane === 'pane-voice') { if (window.FxVoice) FxVoice.settings($('voice-settings')); else $('voice-settings').innerHTML = '<p class="desc">This browser can\'t make voice calls.</p>'; }
     if (item.dataset.pane === 'pane-activity') populateRpc();
     if (item.dataset.pane === 'pane-app') populateAppPane();
     if (item.dataset.pane === 'pane-applications' && typeof renderApplicationsPane === 'function') renderApplicationsPane();
@@ -18128,12 +18714,35 @@ function renderHelldiveMsgs() {
     box.innerHTML = `<div class="hd-empty">Type a command below and <b>${esc(clankerModelName(clankerModelId()))}</b> will reply and run actions inside Frixion.<br>Uses your SapphireAI credits at <b>8x</b>.</div>`;
     return;
   }
-  box.innerHTML = helldiveHistory.map(m => {
+  box.innerHTML = helldiveHistory.map((m, i) => {
     const cls = m.role === 'user' ? 'is-user' : 'is-bot';
     const meta = m.meta ? `<div class="hd-msg-meta">${esc(m.meta)}</div>` : '';
-    return `<div class="hd-msg ${cls}">${esc(m.text)}${meta}</div>`;
+    const quote = m.quote ? `<div class="hd-ask-text">${esc(m.quote)}</div>` : '';
+    const ask = m.answer ? `<div class="hd-ask-row"><button type="button" class="btn-primary slim" data-hd-ask="${i}" data-yes="1">${esc(m.yes)}</button><button type="button" class="btn-secondary slim" data-hd-ask="${i}">Cancel</button></div>` : '';
+    return `<div class="hd-msg ${cls}">${esc(m.text)}${quote}${ask}${meta}</div>`;
   }).join('');
+  box.querySelectorAll('[data-hd-ask]').forEach(b => { const m = helldiveHistory[+b.dataset.hdAsk]; b.onclick = () => m && m.answer && m.answer(!!b.dataset.yes); });
   box.scrollTop = box.scrollHeight;
+}
+// HELLDIVE reads the open chat, so a message in it could try to give it orders. What it sends or changes for you is
+// shown first, word for word, and happens only when you press the button.
+function helldiveAsk(text, quote, yes) {
+  return new Promise(resolve => {
+    const m = { role: 'bot', text, quote, yes };
+    m.answer = ok => { m.answer = null; m.meta = ok ? '' : 'Cancelled'; renderHelldiveMsgs(); resolve(ok); };
+    helldiveHistory.push(m);
+    $('helldive-win').classList.remove('hidden');
+    renderHelldiveMsgs();
+  });
+}
+function helldiveCancelAsks() { helldiveHistory.forEach(m => { if (m.answer) m.answer(false); }); }
+function helldiveReset() {
+  helldiveCancelAsks();
+  helldiveHistory = []; helldiveBusy = false;
+  if ($('helldive-win')) $('helldive-win').classList.add('hidden');
+  if ($('helldive-send')) $('helldive-send').disabled = false;
+  if ($('helldive-input')) $('helldive-input').value = '';
+  renderHelldiveMsgs();
 }
 function openHelldiveWindow(initialCmd) {
   if (!isPluginEnabled('clankerplus')) { toast('Turn on Clanker + under Settings > App > Plugins first.', 'error'); return; }
@@ -18145,7 +18754,8 @@ function openHelldiveWindow(initialCmd) {
   const inp = $('helldive-input');
   if (inp) {
     if (typeof initialCmd === 'string' && initialCmd.trim()) {
-      sendHelldivePrompt(initialCmd.trim());
+      if (helldiveBusy) { inp.value = initialCmd.trim(); toast('HELLDIVE is still working.'); inp.focus(); }
+      else sendHelldivePrompt(initialCmd.trim());
     } else {
       inp.focus();
     }
@@ -18154,12 +18764,13 @@ function openHelldiveWindow(initialCmd) {
 async function sendHelldivePrompt(rawText) {
   const prompt = String(rawText || '').trim();
   if (!prompt || helldiveBusy) return;
-  const model = clankerModelId();
+  const model = clankerModelId(), who = myUid, target = snapshotCurrentTarget();   // (what it sends goes to the chat it was asked in)
   helldiveBusy = true;
   const sendBtn = $('helldive-send');
   if (sendBtn) sendBtn.disabled = true;
   helldiveHistory.push({ role: 'user', text: prompt });
-  helldiveHistory.push({ role: 'bot', text: 'Thinking…', meta: `${clankerModelName(model)} · 8x credits` });
+  const bot = { role: 'bot', text: 'Thinking…', meta: `${clankerModelName(model)} · 8x credits` };
+  helldiveHistory.push(bot);
   renderHelldiveMsgs();
   const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-60) : [];
   const compact = srcMsgs.map(m => {
@@ -18171,28 +18782,33 @@ async function sendHelldivePrompt(rawText) {
   }).filter(Boolean);
   try {
     const res = await orbsCall('ai', { action: 'clanker', mode: 'helldive', model, hint: prompt, messages: compact });
-    const done = await executeHelldiveActions(res.actions);
+    if (myUid !== who) return;   // (logged out meanwhile)
+    bot.text = res.reply || 'Done.';
+    const done = await executeHelldiveActions(res.actions, prompt, target);
     const metaParts = [res.model || clankerModelName(model)];
     if (done.length) metaParts.push(`Actions: ${done.join(', ')}`);
     if (res.tokensUsed) metaParts.push(`${res.tokensUsed.toLocaleString()} credits`);
-    helldiveHistory[helldiveHistory.length - 1] = { role: 'bot', text: res.reply || 'Done.', meta: metaParts.join(' · ') };
+    bot.meta = metaParts.join(' · ');
   } catch (e) {
-    helldiveHistory[helldiveHistory.length - 1] = { role: 'bot', text: `Error: ${(e && e.message) || 'Could not reach SapphireAI.'}` };
+    bot.text = `Error: ${(e && e.message) || 'Could not reach SapphireAI.'}`; bot.meta = '';
   } finally {
-    helldiveBusy = false;
-    if (sendBtn) sendBtn.disabled = false;
-    renderHelldiveMsgs();
+    if (myUid === who) {
+      helldiveBusy = false;
+      if (sendBtn) sendBtn.disabled = false;
+      renderHelldiveMsgs();
+    }
   }
 }
 function wireHelldiveWindow() {
   const win = $('helldive-win'), head = $('helldive-drag'), closeBtn = $('helldive-close'), inp = $('helldive-input'), sendBtn = $('helldive-send');
   if (!win || !head || win.dataset.wired) return;
   win.dataset.wired = '1';
-  if (closeBtn) closeBtn.onclick = () => win.classList.add('hidden');
+  if (closeBtn) closeBtn.onclick = () => { helldiveCancelAsks(); win.classList.add('hidden'); };
   const submit = () => {
     if (!inp) return;
     const v = inp.value.trim();
     if (!v) return;
+    if (helldiveBusy) { toast('HELLDIVE is still working.'); return; }
     inp.value = '';
     sendHelldivePrompt(v);
   };
@@ -18269,22 +18885,30 @@ function renderClankerSettingsPane() {
   const openBtn = $('clanker-open-helldive-btn');
   if (openBtn) openBtn.onclick = () => { closeModal('settings-modal'); openHelldiveWindow(); };
 }
-async function executeHelldiveActions(actions) {
-  const done = [];
+// target: the chat the command was given in, wherever they are by now
+async function executeHelldiveActions(actions, cmd = '', target = snapshotCurrentTarget()) {
+  const done = [], who = myUid, chatOpen = () => ['channel', 'dm', 'groupdm'].includes(target.view);
   for (const a of (Array.isArray(actions) ? actions : [])) {
     if (!a || typeof a !== 'object') continue;
+    if (myUid !== who) break;
     const t = String(a.type || '');
     try {
       if (t === 'send_message' && typeof a.text === 'string' && a.text.trim()) {
-        await sendToCurrentConversation({ text: a.text.trim().slice(0, 4000), uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp() });
+        const text = a.text.trim().slice(0, 4000);
+        if (!chatOpen()) { toast('Open a chat first.', 'error'); continue; }
+        if (!(await helldiveAsk(`Send this to ${currentTargetLabel(target)}?`, text, 'Send'))) continue;
+        await sendToCurrentConversation({ text, uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp() }, target);
         done.push('sent message');
       } else if (t === 'draft_message' && typeof a.text === 'string') {
-        const box = $('composer-input');
-        if (box) { box.value = a.text.slice(0, 4000); autoResize(box); updateComposerCharCount(); box.focus(); done.push('drafted message'); }
+        const text = a.text.slice(0, 4000);
+        if ($('composer-input').value.trim() && !(await helldiveAsk('Replace what is in your message box with this?', text, 'Replace'))) continue;
+        fillComposer(text); done.push('drafted message');
       } else if (t === 'schedule_message' && typeof a.text === 'string' && a.text.trim()) {
         const mins = Math.max(1, Math.min(43200, Number(a.delayMinutes) || 10));
-        await saveScheduledMessage(a.text.trim(), Date.now() + mins * 60000, snapshotCurrentTarget());
-        done.push(`scheduled message (+${mins}m)`);
+        const text = a.text.trim().slice(0, 4000);
+        if (!chatOpen()) { toast('Open a chat first.', 'error'); continue; }
+        if (!(await helldiveAsk(`Send this to ${currentTargetLabel(target)} in ${mins} minute${mins === 1 ? '' : 's'}?`, text, 'Schedule'))) continue;
+        if (await saveScheduledMessage(text, Date.now() + mins * 60000, target)) done.push(`scheduled message (+${mins}m)`);
       } else if (t === 'open_view') {
         const v = String(a.view || '').toLowerCase();
         // (the home pages open through goHomePage; the old openShopView/openGamesView/... never existed, 2026-12-20)
@@ -18293,15 +18917,20 @@ async function executeHelldiveActions(actions) {
         else if (v === 'casino') { if (typeof window.openCasino === 'function') window.openCasino(); done.push('opened Casino'); }
         else if (v === 'sapphireai') { if (typeof window.openSapphireAI === 'function') window.openSapphireAI(); done.push('opened SapphireAI'); }
         else if (v === 'terminal') { if (typeof openFullscreenTerminal === 'function') openFullscreenTerminal(); done.push('opened Terminal'); }
-        else if (v === 'plugins') { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-plugins"]'); if (nav) nav.click(); done.push('opened Plugins'); }
-        else if (v === 'scheduled') { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-scheduled"]'); if (nav) nav.click(); done.push('opened Scheduled Messages'); }
-        else if (v === 'announcements' && realOwner()) { openModal('settings-modal'); const nav = document.querySelector('[data-pane="pane-announcements"]'); if (nav) nav.click(); done.push('opened Announcements'); }
-        else if (v === 'settings') { openModal('settings-modal'); done.push('opened Settings'); }
+        else if (v === 'plugins') { openSettings(); const nav = document.querySelector('[data-pane="pane-plugins"]'); if (nav) nav.click(); done.push('opened Plugins'); }
+        else if (v === 'scheduled') { openSettings(); const nav = document.querySelector('[data-pane="pane-scheduled"]'); if (nav) nav.click(); done.push('opened Scheduled Messages'); }
+        else if (v === 'announcements' && realOwner()) { openSettings(); const nav = document.querySelector('[data-pane="pane-announcements"]'); if (nav) nav.click(); done.push('opened Announcements'); }
+        else if (v === 'settings') { openSettings(); done.push('opened Settings'); }
       } else if (t === 'open_dm' && typeof a.username === 'string' && a.username.trim()) {
-        await startDMWith(a.username.trim()); done.push(`opened DM with ${a.username.trim()}`);
+        const name = a.username.trim();
+        if (!cmd.toLowerCase().includes(name.toLowerCase()) && !(await helldiveAsk(`Open a DM with ${name}?`, '', 'Open'))) continue;
+        await startDMWith(name);
+        target = currentView === 'dm' && currentDMOtherUid === name ? snapshotCurrentTarget() : { view: 'none' };   // (what comes next is for this DM)
+        if (target.view === 'dm') done.push(`opened DM with ${name}`);
       } else if (t === 'toggle_plugin' && typeof a.plugin === 'string') {
         const pid = a.plugin.trim().toLowerCase();
-        if (FRIXION_PLUGINS.some(p => p.id === pid)) { setPluginEnabled(pid, !!a.on); done.push(`${a.on ? 'enabled' : 'disabled'} ${pid}`); }
+        const plugin = FRIXION_PLUGINS.find(p => p.id === pid);
+        if (plugin && await helldiveAsk(`Turn ${a.on ? 'on' : 'off'} the ${plugin.name || pid} plugin?`, '', a.on ? 'Turn on' : 'Turn off')) { setPluginEnabled(pid, !!a.on); done.push(`${a.on ? 'enabled' : 'disabled'} ${pid}`); }
       } else if (t === 'set_theme' && typeof a.theme === 'string') {
         const th = a.theme.trim().toLowerCase();
         if (['dark', 'light', 'sync', 'ash', 'onyx'].includes(th)) {
@@ -18317,7 +18946,7 @@ async function executeHelldiveActions(actions) {
         runClankerCommand('summarize');
         done.push('summarized chat');
       }
-    } catch (_) {}
+    } catch (e) { toast((e && e.message) || 'HELLDIVE could not do that.', 'error'); }
   }
   return done;
 }
@@ -18346,7 +18975,7 @@ async function runClankerCommand(rawArgs) {
     postEphemeral('Tell HELLDIVE what to do, e.g. `/helldive open shop` or `/helldive say hi`.');
     return;
   }
-  const model = clankerModelId();
+  const model = clankerModelId(), place = placeKey(), who = myUid;   // the answer goes to the chat it was asked in
   const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-80) : [];
   const compact = srcMsgs
     .map(m => {
@@ -18365,25 +18994,22 @@ async function runClankerCommand(rawArgs) {
   postEphemeral(sub === 'summarize' ? '*Clanker + is summarizing this conversation...*' : sub === 'helldive' ? '*HELLDIVE is executing your command (8x credits)...*' : '*Clanker + is drafting your next message...*');
   try {
     const res = await orbsCall('ai', { action: 'clanker', mode: sub, model, hint, messages: compact });
+    if (myUid !== who) return;
     if (sub === 'summarize') {
-      postEphemeral(`**Summary (${res.model || 'Sapphire'}):**\n${res.text}${res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used)*` : ''}`);
+      postEphemeral(`**Summary (${res.model || 'Sapphire'}):**\n${res.text}${res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used)*` : ''}`, place);
     } else if (sub === 'write') {
-      const box = $('composer-input');
-      if (box) {
-        box.value = res.text;
-        autoResize(box);
-        updateComposerCharCount();
-        box.focus();
-      }
-      toast(`Clanker + drafted a message with ${res.model || 'Sapphire'}.`);
+      if (placeKey() === place && !$('composer-input').value.trim()) {
+        fillComposer(res.text);
+        toast(`Clanker + drafted a message with ${res.model || 'Sapphire'}.`);
+      } else postEphemeral(res.text, place, res.text);   // (never over something you're writing, or in another chat)
     } else {
-      const done = await executeHelldiveActions(res.actions);
+      const done = await executeHelldiveActions(res.actions, hint);
       const actNote = done.length ? `\n*Actions: ${done.join(', ')}*` : '';
       const tokNote = res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used · 8x HELLDIVE)*` : '';
       postEphemeral(`**HELLDIVE (${res.model || 'Sapphire'}):** ${res.reply || 'Done.'}${actNote}${tokNote}`);
     }
   } catch (e) {
-    postEphemeral(`Clanker + error: ${(e && e.message) || 'Could not reach SapphireAI.'}`);
+    if (myUid === who) postEphemeral(`Clanker + error: ${(e && e.message) || 'Could not reach SapphireAI.'}`, place);
   }
 }
 const NIGHT_LIGHT_STRENGTH_KEY = 'frixion_night_light_strength_v1';
@@ -18869,192 +19495,28 @@ function renderPluginsPane() {
 if ($('archive-firebase-btn')) $('archive-firebase-btn').onclick = () => { window.location.href = 'https://frixionfirebase.pages.dev'; };
 if ($('open-sapphire-ai')) $('open-sapphire-ai').onclick = () => { closeModal('settings-modal'); if (typeof openSapphireAI === 'function') openSapphireAI(); };
 
-let puterAppsState = null;
 let ghAppsState = null;
 let ghAppsFilter = '';
 let ghAppsSelectedDraft = null;
 let ghAppsScopeDraft = null;
 let ghAppsOAuthWired = false;
-let frixionPuterLoadPromise = null;
-let puterHandoffActive = null;
-
-function frixionFormatPuterErr(err, fallback) {
-  if (!err) return fallback || 'Could not sign in with Puter.';
-  if (typeof err === 'string') return err;
-  const msg = err.message || err.msg || err.error_description || (typeof err.error === 'string' ? err.error : '');
-  return msg ? String(msg) : (fallback || 'Could not sign in with Puter.');
-}
-
-window.frixionPuterPending = function frixionPuterPending() {
-  if (!puterHandoffActive || puterHandoffActive.cancelled || puterHandoffActive.done) return null;
-  return { url: puterHandoffActive.url };
-};
-
-window.frixionReopenPuterConnect = function frixionReopenPuterConnect() {
-  const cur = puterHandoffActive;
-  if (!cur || cur.cancelled || cur.done || !cur.url) return false;
-  window.open(cur.url, '_blank');
-  return true;
-};
-
-function frixionStopPuterHandoff(reasonMsg, { cancelled = true } = {}) {
-  const cur = puterHandoffActive;
-  if (!cur) return;
-  puterHandoffActive = null;
-  cur.cancelled = !!cancelled;
-  cur.done = true;
-  if (cur.timer) { clearTimeout(cur.timer); cur.timer = null; }
-  if (cancelled && cur.code && typeof orbsCall === 'function' && myUid) {
-    orbsCall('ai', { action: 'puter_handoff_cancel', code: cur.code }).catch(() => {});
-  }
-  if (typeof window.sapphireAiPuterPendingChanged === 'function') window.sapphireAiPuterPendingChanged(false, '');
-  if ($('apps-puter-card')) drawApplicationsPane();
-  if (cur.reject) {
-    const err = Object.assign(new Error(reasonMsg || 'Puter sign-in was cancelled.'), { cancelled: !!cancelled });
-    cur.reject(err);
-  }
-}
-
-window.frixionCancelPuterConnect = function frixionCancelPuterConnect() {
-  frixionStopPuterHandoff('Puter sign-in was cancelled.', { cancelled: true });
-};
-
-window.frixionLoadPuter = function frixionLoadPuter() {
-  if (window.puter && window.puter.auth) return Promise.resolve(window.puter);
-  if (frixionPuterLoadPromise) return frixionPuterLoadPromise;
-  frixionPuterLoadPromise = new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = 'https://js.puter.com/v2/';
-    s.async = true;
-    s.onload = () => {
-      if (window.puter && window.puter.auth) resolve(window.puter);
-      else { frixionPuterLoadPromise = null; reject(new Error('Puter SDK did not initialize.')); }
-    };
-    s.onerror = () => {
-      frixionPuterLoadPromise = null;
-      reject(new Error('Could not load Puter SDK. Check your connection or ad blocker.'));
-    };
-    document.head.appendChild(s);
-  });
-  return frixionPuterLoadPromise;
-};
-
-async function frixionConnectPuterViaBrowser({ forceSignIn = false } = {}) {
-  frixionStopPuterHandoff('Started a new Puter sign-in attempt.', { cancelled: true });
-  const startRes = await orbsCall('ai', { action: 'puter_handoff_start' });
-  const code = startRes && startRes.code ? String(startRes.code).trim() : '';
-  if (!code) throw new Error('Could not start Puter sign-in.');
-  const origin = /^https?:/i.test(location.origin) ? location.origin : 'https://frixionbeta.pages.dev';
-  const url = `${origin}/puter-connect.html#code=${encodeURIComponent(code)}${forceSignIn ? '&switch=1' : ''}`;
-  window.open(url, '_blank');
-
-  return new Promise((resolve, reject) => {
-    const sessionObj = {
-      code,
-      url,
-      expiresAt: Number(startRes.expiresAt) || (Date.now() + 10 * 60 * 1000),
-      timer: null,
-      cancelled: false,
-      done: false,
-      resolve,
-      reject,
-    };
-    puterHandoffActive = sessionObj;
-    if (typeof window.sapphireAiPuterPendingChanged === 'function') window.sapphireAiPuterPendingChanged(true, url);
-    if ($('apps-puter-card')) drawApplicationsPane();
-    toast('Finish signing in to Puter in your browser…');
-
-    const scheduleNext = () => {
-      if (sessionObj.cancelled || sessionObj.done || puterHandoffActive !== sessionObj) return;
-      sessionObj.timer = setTimeout(tick, 1500);
-    };
-
-    const tick = async () => {
-      if (sessionObj.cancelled || sessionObj.done || puterHandoffActive !== sessionObj) return;
-      if (!myUid) {
-        frixionStopPuterHandoff('Signed out before completing Puter sign-in.', { cancelled: true });
-        return;
-      }
-      if (Date.now() > sessionObj.expiresAt + 5000) {
-        frixionStopPuterHandoff('Puter sign-in timed out. Try again.', { cancelled: false });
-        return;
-      }
-      try {
-        const pollRes = await orbsCall('ai', { action: 'puter_handoff_poll', code });
-        if (sessionObj.cancelled || sessionObj.done || puterHandoffActive !== sessionObj) return;
-        if (pollRes && pollRes.status === 'done' && pollRes.connected) {
-          sessionObj.done = true;
-          puterHandoffActive = null;
-          if (typeof window.sapphireAiPuterPendingChanged === 'function') window.sapphireAiPuterPendingChanged(false, '');
-          const saved = { ok: true, connected: true, username: pollRes.username || '' };
-          puterAppsState = saved;
-          if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(saved);
-          if ($('apps-puter-card')) drawApplicationsPane();
-          resolve(saved);
-          return;
-        }
-        if (pollRes && pollRes.status === 'expired') {
-          frixionStopPuterHandoff('Puter sign-in link expired. Try again.', { cancelled: false });
-          return;
-        }
-      } catch (err) {
-        if (sessionObj.cancelled || sessionObj.done || puterHandoffActive !== sessionObj) return;
-        if (err && (err.status === 401 || err.status === 403 || err.status === 404)) {
-          frixionStopPuterHandoff(frixionFormatPuterErr(err, 'Could not complete Puter sign-in.'), { cancelled: false });
-          return;
-        }
-      }
-      scheduleNext();
-    };
-
-    scheduleNext();
-  });
-}
-
-window.frixionConnectPuter = async function frixionConnectPuter({ forceSignIn = false } = {}) {
-  if (window.frixionDesktop && window.frixionDesktop.isDesktop) {
-    return frixionConnectPuterViaBrowser({ forceSignIn });
-  }
-  const puter = (window.puter && window.puter.auth && typeof window.puter.auth.signIn === 'function')
-    ? window.puter
-    : await window.frixionLoadPuter();
-  if (!puter || !puter.auth || typeof puter.auth.signIn !== 'function') {
-    throw new Error('Could not start Puter sign-in.');
-  }
-  let tok = !forceSignIn && typeof puter.authToken === 'string' ? puter.authToken.trim() : '';
-  if (!tok) {
-    let res;
-    try {
-      res = await puter.auth.signIn();
-    } catch (err) {
-      const code = err && err.error ? String(err.error) : '';
-      const msg = frixionFormatPuterErr(err, 'Could not sign in with Puter.');
-      throw Object.assign(new Error(msg), { cancelled: code === 'auth_window_closed' || /closed by the user/i.test(msg), code });
-    }
-    tok = String((res && res.token) || puter.authToken || '').trim();
-  }
-  if (!tok) throw Object.assign(new Error('Puter sign-in was cancelled.'), { cancelled: true });
-  const saved = await orbsCall('ai', { action: 'puter_connect', puterToken: tok });
-  puterAppsState = saved;
-  if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(saved);
-  return saved;
-};
-
 async function renderApplicationsPane() {
   const box = $('applications-pane-body');
   if (!box) return;
-  if (!(window.frixionDesktop && window.frixionDesktop.isDesktop)) {
-    window.frixionLoadPuter().catch(() => {});
-  }
   if (!ghAppsOAuthWired) {
     ghAppsOAuthWired = true;
-    window.addEventListener('message', ev => {
-      if (ev && ev.data && ev.data.type === 'frixion-github-linked' && ev.data.ok) {
-        toast('GitHub account linked.');
-        renderApplicationsPane();
-        if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
-      }
-    });
+    let ghState = '';   // (the same sign-in can be told twice)
+    const linked = async ev => {
+      const d = ev && ev.data;
+      if (!d || d.type !== 'frixion-github-linked' || !d.ok || ev.origin !== new URL(ADMIN_API).origin || d.state === ghState) return;
+      ghState = d.state;
+      try { await orbsCall('github', { action: 'oauth_finish', state: d.state, finish: d.finish }); } catch (e) { toast(e.message || 'Could not connect GitHub.', 'error'); return; }
+      toast('GitHub account linked.');
+      renderApplicationsPane();
+      if (typeof window.sapphireAiGithubUpdated === 'function') window.sapphireAiGithubUpdated();
+    };
+    window.addEventListener('message', linked);
+    try { new BroadcastChannel('frixion-github').onmessage = linked; } catch (e) {}
   }
   if (!myUid) {
     box.innerHTML = '<div class="apps-card"><div class="apps-sub">Sign in to connect applications.</div></div>';
@@ -19062,12 +19524,7 @@ async function renderApplicationsPane() {
   }
   box.innerHTML = '<div class="apps-card"><div class="apps-sub">Loading connected applications...</div></div>';
   try {
-    const [pRes, gRes] = await Promise.all([
-      orbsCall('ai', { action: 'puter_status' }).catch(() => ({ ok: true, connected: false, username: '' })),
-      orbsCall('github', { action: 'status' }),
-    ]);
-    puterAppsState = pRes;
-    ghAppsState = gRes;
+    ghAppsState = await orbsCall('github', { action: 'status' });
     ghAppsScopeDraft = ghAppsState.scopeMode || 'all';
     ghAppsSelectedDraft = new Set(Array.isArray(ghAppsState.selectedRepos) ? ghAppsState.selectedRepos : []);
     drawApplicationsPane();
@@ -19079,56 +19536,6 @@ async function renderApplicationsPane() {
 function drawApplicationsPane() {
   const box = $('applications-pane-body');
   if (!box || !ghAppsState) return;
-  const pState = puterAppsState || { connected: false, username: '' };
-  const pPending = typeof window.frixionPuterPending === 'function' ? window.frixionPuterPending() : null;
-  const puterPendingHtml = pPending ? `
-    <div class="apps-gh-profile" id="apps-puter-pending-box">
-      <div style="min-width:0;flex:1">
-        <div class="apps-gh-name">Finish signing in to Puter in your browser…</div>
-        <div class="apps-gh-login">Complete Puter sign-in in the browser tab that opened. Frixion will connect automatically.</div>
-      </div>
-      <button type="button" class="btn-primary slim" id="apps-puter-reopen-btn">Open Browser</button>
-      <button type="button" class="btn-secondary slim" id="apps-puter-cancel-btn">Cancel</button>
-    </div>` : '';
-  const puterSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 19.5 7v10L12 21.5 4.5 17V7L12 2.5Z"/><path d="m12 12 7.5-5M12 12v9.5M12 12 4.5 7"/></svg>';
-  const puterHtml = `<div class="apps-card" id="apps-puter-card">
-    <div class="apps-head">
-      <div class="apps-brand">
-        <div class="apps-brand-ico">${puterSvg}</div>
-        <div><div class="apps-title">Puter</div><div class="apps-sub">Sign in with your free Puter account to use all SapphireAI models.</div></div>
-      </div>
-      <span class="apps-badge${pState.connected ? ' is-on' : ''}">${pState.connected ? 'Connected' : 'Not Connected'}</span>
-    </div>
-    ${puterPendingHtml}
-    ${pState.connected ? `
-      <div class="apps-gh-profile">
-        <div class="apps-brand-ico" style="width:32px;height:32px;border-radius:50%">${esc((pState.username || 'P')[0].toUpperCase())}</div>
-        <div style="min-width:0;flex:1">
-          <div class="apps-gh-name">Puter Account</div>
-          <div class="apps-gh-login">@${esc(pState.username || 'puter')} · Powering SapphireAI &amp; Sapphire Code</div>
-        </div>
-        <button type="button" class="btn-secondary slim" id="apps-puter-signin-btn">Switch Account</button>
-      </div>
-      <div class="apps-actions">
-        <button type="button" class="btn-primary slim" id="apps-puter-open-btn">Open SapphireAI</button>
-        <span style="flex:1"></span>
-        <button type="button" class="btn-danger slim" id="apps-puter-disconnect-btn">Disconnect</button>
-      </div>
-    ` : `
-      <div class="apps-actions">
-        <button type="button" class="btn-primary slim" id="apps-puter-signin-btn">Sign in with Puter</button>
-      </div>
-      <div class="apps-pat-box">
-        <label class="field" style="margin:0"><span style="font-size:12px;color:var(--text-muted);display:block;margin-bottom:4px">Or paste a Puter Auth Token</span></label>
-        <div class="apps-pat-row">
-          <input type="password" id="apps-puter-tok-inp" class="fld-input" placeholder="Paste Puter auth token..." autocomplete="off">
-          <button type="button" class="btn-primary slim" id="apps-puter-tok-btn">Connect Puter</button>
-        </div>
-        <div class="apps-sub"><a href="https://puter.com/dashboard" target="_blank" rel="noopener">Get a Puter auth token</a> (each user uses their own free monthly Puter allowance).</div>
-      </div>
-    `}
-  </div>`;
-
   const ghSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>';
   let ghHtml = '';
   if (!ghAppsState.connected) {
@@ -19204,77 +19611,11 @@ function drawApplicationsPane() {
 
   box.innerHTML = ghHtml;
 
-  if ($('apps-puter-reopen-btn')) {
-    $('apps-puter-reopen-btn').onclick = () => {
-      if (typeof window.frixionReopenPuterConnect === 'function') window.frixionReopenPuterConnect();
-    };
-  }
-  if ($('apps-puter-cancel-btn')) {
-    $('apps-puter-cancel-btn').onclick = () => {
-      if (typeof window.frixionCancelPuterConnect === 'function') window.frixionCancelPuterConnect();
-    };
-  }
-
-  if ($('apps-puter-signin-btn')) {
-    $('apps-puter-signin-btn').onclick = async () => {
-      $('apps-puter-signin-btn').disabled = true;
-      try {
-        await window.frixionConnectPuter({ forceSignIn: true });
-        toast(puterAppsState && puterAppsState.username ? `Connected Puter as @${puterAppsState.username}.` : 'Puter connected.');
-        drawApplicationsPane();
-      } catch (err) {
-        if (!(err && err.cancelled)) {
-          toast(frixionFormatPuterErr(err, 'Could not sign in with Puter.'), 'error');
-        }
-      } finally {
-        if ($('apps-puter-signin-btn')) $('apps-puter-signin-btn').disabled = false;
-      }
-    };
-  }
-  if ($('apps-puter-tok-btn')) {
-    $('apps-puter-tok-btn').onclick = async () => {
-      const tok = ($('apps-puter-tok-inp').value || '').trim();
-      if (!tok) { toast('Paste your Puter auth token first.', 'error'); return; }
-      $('apps-puter-tok-btn').disabled = true;
-      try {
-        puterAppsState = await orbsCall('ai', { action: 'puter_connect', puterToken: tok });
-        if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(puterAppsState);
-        toast(`Connected Puter as @${puterAppsState.username || 'puter'}.`);
-        drawApplicationsPane();
-      } catch (err) {
-        toast((err && err.message) || 'Could not verify Puter token.', 'error');
-      } finally {
-        if ($('apps-puter-tok-btn')) $('apps-puter-tok-btn').disabled = false;
-      }
-    };
-  }
-  if ($('apps-puter-open-btn')) {
-    $('apps-puter-open-btn').onclick = () => {
-      closeModal('settings-modal');
-      if (typeof openSapphireAI === 'function') openSapphireAI();
-    };
-  }
-  if ($('apps-puter-disconnect-btn')) {
-    $('apps-puter-disconnect-btn').onclick = async () => {
-      try {
-        if (window.puter && window.puter.auth && typeof window.puter.auth.signOut === 'function') {
-          await window.puter.auth.signOut().catch(() => {});
-        }
-        puterAppsState = await orbsCall('ai', { action: 'puter_disconnect' });
-        if (typeof window.sapphireAiPuterUpdated === 'function') window.sapphireAiPuterUpdated(puterAppsState);
-        toast('Puter disconnected.');
-        drawApplicationsPane();
-      } catch (err) {
-        toast((err && err.message) || 'Could not disconnect Puter.', 'error');
-      }
-    };
-  }
-
   if (!ghAppsState.connected) {
     if ($('apps-gh-oauth-btn')) {
       $('apps-gh-oauth-btn').onclick = async () => {
         try {
-          const r = await orbsCall('github', { action: 'oauth_start' });
+          const r = await orbsCall('github', { action: 'oauth_start', site: location.origin });
           if (r && r.url) window.open(r.url, 'frixion_gh_oauth', 'width=640,height=740');
         } catch (err) { toast(err.message || 'Could not start GitHub sign-in.', 'error'); }
       };
@@ -19544,6 +19885,7 @@ function renderSubscriptionsView(host) {
       if (typeof bankRefresh === 'function') bankRefresh();
       renderSelfPanel();
       updateEarnLeft();
+      if (window.FxSeason) FxSeason.load();   // (Seasonal Pass+ and more XP come with it)
       renderSubscriptionsView(host);
       if (r.converted) {
         toast(`Converted to ${r.planName}. ${fmtSubRemaining(r.convertedMs)} remaining (0 Gubbys).`);
@@ -19571,6 +19913,14 @@ function renderSubscriptionsView(host) {
           danger: false,
           onConfirm: () => runPlanChange(planId, btn),
         });
+      } else if (active) {
+        confirmAction({
+          title: `Upgrade to ${p.name}`,
+          body: `Pay ${p.priceStr} Gubbys for 1 month of ${p.name}, starting now? The ${fmtSubRemaining(remMs)} left on ${active.name} ends and isn't added.`,
+          confirmLabel: 'Upgrade',
+          danger: false,
+          onConfirm: () => runPlanChange(planId, btn),
+        });
       } else {
         runPlanChange(planId, btn);
       }
@@ -19591,8 +19941,10 @@ function renderSubscriptionsView(host) {
 
 window.subSyncOnLogin = async function subSyncOnLogin(silent = false) {
   if (!myUid) return null;
+  const uid = myUid;
   try {
     const r = await orbsCall('bank', { action: 'sub_status' });
+    if (myUid !== uid) return null;   // (someone else signed in here meanwhile)
     if (myProfile) {
       myProfile.subPlan = r.subPlan || null;
       myProfile.subUntil = r.subUntil || null;
@@ -19686,32 +20038,41 @@ async function giftPremiumTo(recipientUsername) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('gift Frixion Premium')) return;
   await flushEarn();
   const fresh = (await db.collection('users').doc(myUid).get()).data();
-  if ((fresh.orbs || 0) < PREMIUM_COST_ORBS) { toast(`You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.`); return; }
+  if (hasInfiniteOrbs(fresh) && platformRank(fresh) < 1) { toast('Infinite Orbs can\'t pay for gifted Premium.', 'error'); return; }   // (the database wants to see the Orbs go down; staff may make codes)
+  if (!hasInfiniteOrbs(fresh) && (fresh.orbs || 0) < PREMIUM_COST_ORBS) { toast(`You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.`); return; }
   const days = Math.round(PREMIUM_DURATION_MS / 86400000);
   closeModal('gift-modal');
   confirmAction({
     title: 'Gift Frixion Premium', body: `Gift Frixion Premium to ${recipientUsername} for ${PREMIUM_COST_ORBS} Orbs?`,
     confirmLabel: 'Gift Premium', danger: false,
     onConfirm: async () => {
+  let code = null;
   try {
-    let code;
+    // the DM first: someone who blocked you can't get the code, so nothing is paid
+    let ref;
+    try {
+      const dm = await dmWith(recipientUsername), dsnap = dm.snap;
+      ref = dm.ref;
+      if (!dsnap.exists) await ref.set({ participants: [myUid, recipientUsername], autoDelete: true, createdAt: FieldValue.serverTimestamp() });
+      else if (!realOwner() && (dsnap.data().blockedBy || []).includes(recipientUsername)) throw Object.assign(new Error('blocked'), { code: 'permission-denied' });
+    } catch (e) { toast(e.code === 'permission-denied' ? `You can't message ${recipientUsername}, so you can't gift them Premium. Nothing was charged.` : 'Something went wrong. Nothing was charged.', 'error'); return; }
     try { code = await buyPremiumCode(days, true); } catch (e) {
       if (e.message === 'busy') return;
       toast(e.message === 'not-enough-orbs' ? `You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.` : 'Something went wrong.', 'error');
       return;
     }
-    const dmId = dmIdFor(myUid, recipientUsername);
-    const ref = db.collection('dms').doc(dmId);
-    const dsnap = await ref.get();
-    if (!dsnap.exists) await ref.set({ participants: [myUid, recipientUsername], autoDelete: true, createdAt: FieldValue.serverTimestamp() });
     await ref.collection('messages').add({
       text: `Gifted Frixion Premium. Redeem this code in Settings > Frixion App for ${days} days: ${code}`,
       uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
     });
-    await ref.update({ updatedAt: FieldValue.serverTimestamp() });
+    code = null;   // (they have it now)
+    await ref.update({ updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
     toast(`Gifted Premium to ${recipientUsername}.`);
     closeModal('gift-modal');
-  } catch (e) { toast('Something went wrong.', 'error'); }
+  } catch (e) {
+    if (code) showCodeModal(code, `The message to ${recipientUsername} could not be sent. Give them this code yourself.`);   // (it's paid for)
+    else toast('Something went wrong.', 'error');
+  }
     },
   });
 }
@@ -20195,7 +20556,8 @@ function renderBadgeOverlayCanvas(cfg, count) {
 }
 
 let lastUnreadTotal = 0;
-let appIconPreviewCount = null;
+let appIconPreviewCount = null;   // the number on the real icon while Test in Tab runs
+let appIconPaneNum = null;   // the number picked for the picture in Settings > App Icon (null = the live one)
 let appIconPreviewTimer = 0;
 let appIconBaseUrl = '';
 let appIconBaseSig = '';
@@ -20279,9 +20641,9 @@ async function applyAppIcon() {
   } catch (e) {}
 
   if (appIconTouchSig !== baseSig) {
-    appIconTouchSig = baseSig;
     const [touch180, pwa192] = await Promise.all([renderAppIconCanvas(cfg, 180, 0), renderAppIconCanvas(cfg, 192, 0)]);
     if (seq !== appIconRenderSeq) return;
+    appIconTouchSig = baseSig;   // (only now: a newer call that gave this one up has to draw it itself)
     const touchLink = $('app-touch-icon') || document.querySelector('link[rel="apple-touch-icon"]');
     if (touchLink) touchLink.href = isCustom ? touch180 : 'icons/apple-touch-icon.png';
     const maniLink = $('app-manifest') || document.querySelector('link[rel="manifest"]');
@@ -20324,11 +20686,13 @@ async function applyAppIcon() {
 
   if (DESKTOP) {
     if (typeof DESKTOP.setAppIcon === 'function' && appIconDesktopSig !== baseSig) {
-      appIconDesktopSig = baseSig;
       if (isCustom) {
         const png256 = await renderAppIconCanvas(cfg, 256, 0);
-        if (seq === appIconRenderSeq) try { DESKTOP.setAppIcon(png256); } catch (e) {}
+        if (seq !== appIconRenderSeq) return;
+        appIconDesktopSig = baseSig;
+        try { DESKTOP.setAppIcon(png256); } catch (e) {}
       } else {
+        appIconDesktopSig = baseSig;
         try { DESKTOP.setAppIcon(null); } catch (e) {}
       }
     }
@@ -20354,14 +20718,29 @@ function setAppIconCfg(patch, saveRemote = true) {
   applyAppIcon();
   if (saveRemote && myUid) {
     clearTimeout(appIconSaveT);
+    const uid = myUid;
     appIconSaveT = setTimeout(() => {
-      db.collection('users').doc(myUid).update({ appIcon: next }).catch(() => {});
+      appIconSaveT = 0;
+      db.collection('users').doc(uid).update({ appIcon: next }).catch(() => {});
     }, 250);
   }
   return next;
 }
+// Back to the default icon on this device (reset on another one, or logged out).
+function clearLocalAppIcon() {
+  try {
+    if (!localStorage.getItem(APP_ICON_KEY) && !localStorage.getItem(APP_ICON_BOOT_KEY)) return false;
+    localStorage.removeItem(APP_ICON_KEY); localStorage.removeItem(APP_ICON_BOOT_KEY);
+  } catch (e) { return false; }
+  applyAppIcon();
+  return true;
+}
 function syncAppIconFromProfile(p) {
-  if (!p || !p.appIcon || typeof p.appIcon !== 'object') return;
+  if (!p || appIconSaveT) return;   // (a pick that isn't saved yet wins)
+  if (!p.appIcon || typeof p.appIcon !== 'object') {
+    if (clearLocalAppIcon() && $('appicon-pane-body') && !$('pane-appicon').classList.contains('hidden')) renderAppIconPane();
+    return;
+  }
   const remote = normalizeAppIconCfg(p.appIcon);
   const local = appIconCfg();
   if (JSON.stringify(remote) !== JSON.stringify(local)) {
@@ -20402,7 +20781,7 @@ function renderAppIconPane() {
   const vis = resolveAppIconVisual(cfg);
   const curPreset = APP_ICON_PRESETS.find(p => p.id === cfg.preset) || APP_ICON_PRESETS[0];
   const titleNow = cfg.mode === 'image' ? 'Custom Image' : cfg.mode === 'custom' ? 'Custom Colors' : curPreset.name;
-  const previewNum = appIconPreviewCount !== null ? appIconPreviewCount : (lastUnreadTotal > 0 ? lastUnreadTotal : 1);
+  const previewNum = appIconPaneNum !== null ? appIconPaneNum : (lastUnreadTotal > 0 ? lastUnreadTotal : 1);
   const showPreviewBadge = cfg.badgeEnabled !== false && previewNum > 0;
   const badgeText = previewNum > 99 ? '99+' : String(previewNum);
   const tileBgStyle = cfg.mode === 'image' && cfg.imgUrl
@@ -20440,7 +20819,7 @@ function renderAppIconPane() {
         <div class="appicon-preview-title">${esc(titleNow)}</div>
         <div class="appicon-preview-sub">Live unread: <b>${lastUnreadTotal}</b> · Badge: <b>${cfg.badgeEnabled ? (cfg.badgeStyle === 'match' ? 'Match Icon' : cfg.badgeStyle === 'custom' ? 'Custom' : 'Classic Red') : 'Off'}</b></div>
         <div class="appicon-chip-row">
-          ${previewChips.map(c => `<button type="button" class="appicon-chip${appIconPreviewCount === c.v ? ' on' : ''}" data-preview-num="${c.v === null ? 'live' : c.v}">${esc(c.label)}</button>`).join('')}
+          ${previewChips.map(c => `<button type="button" class="appicon-chip${appIconPaneNum === c.v ? ' on' : ''}" data-preview-num="${c.v === null ? 'live' : c.v}">${esc(c.label)}</button>`).join('')}
           <button type="button" class="btn-secondary slim" id="appicon-test-tab">Test in Tab (5s)</button>
         </div>
       </div>
@@ -20519,9 +20898,7 @@ function renderAppIconPane() {
   });
   host.querySelectorAll('[data-preview-num]').forEach(btn => {
     btn.onclick = () => {
-      clearTimeout(appIconPreviewTimer);
-      appIconPreviewCount = btn.dataset.previewNum === 'live' ? null : Number(btn.dataset.previewNum);
-      syncAppIconBadge();
+      appIconPaneNum = btn.dataset.previewNum === 'live' ? null : Number(btn.dataset.previewNum);
       renderAppIconPane();
     };
   });
@@ -20598,7 +20975,8 @@ function renderAppIconPane() {
   };
   if ($('appicon-reset-btn')) $('appicon-reset-btn').onclick = () => {
     clearTimeout(appIconPreviewTimer);
-    appIconPreviewCount = null;
+    clearTimeout(appIconSaveT); appIconSaveT = 0;   // (a color picked just before)
+    appIconPreviewCount = appIconPaneNum = null;
     try { localStorage.removeItem(APP_ICON_KEY); localStorage.removeItem(APP_ICON_BOOT_KEY); } catch (e) {}
     appIconBaseSig = '';
     appIconTouchSig = '';
@@ -20852,11 +21230,14 @@ function musicSeekTo(target) {
   musicPendingSeek = target;
   a.currentTime = target;
   syncMusicPlayerUI();
+  const n = a._seekN = (a._seekN || 0) + 1;
   if (a._fromBlob || target < 3) return;
+  // Only the newest jump is checked, and only for being far behind it (the song started over): what it played since is
+  // ahead of it. Nearly the whole song behind is a song that ended and looped.
   const check = () => {
-    if (musicAudio !== a || a._fromBlob) return;
-    const missed = Math.abs((Number(a.currentTime) || 0) - target) > 3 && Math.abs((Number(a.currentTime) || 0) - target) < a.duration - 3;
-    if (missed) musicSeekFromBlob(a, target);
+    if (musicAudio !== a || a._fromBlob || a._seekN !== n) return;
+    const behind = target - (Number(a.currentTime) || 0);
+    if (behind > 3 && behind < a.duration - 3 - 2 * (a.playbackRate || 1)) musicSeekFromBlob(a, target);
   };
   a.addEventListener('seeked', () => setTimeout(check, 150), { once: true });
   setTimeout(check, 1500);
@@ -20976,12 +21357,12 @@ function musicKeyCapture(id, btn) {
   if (musicKeyCapturing) return;
   musicKeyCapturing = true;
   btn.classList.add('capturing'); btn.textContent = 'Press the keys… (Esc to cancel)';
-  const finish = () => {
+  const stop = () => {
     musicKeyCapturing = false;
     window.removeEventListener('keydown', onKey, true);
     document.removeEventListener('mousedown', onAway, true);
-    renderMusicKeysEverywhere();
   };
+  const finish = () => { stop(); renderMusicKeysEverywhere(); };
   const onKey = e => {
     e.preventDefault(); e.stopImmediatePropagation();
     if (!e.code || e.code === 'Unidentified' || /^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;   // wait for the real key
@@ -20993,7 +21374,8 @@ function musicKeyCapture(id, btn) {
     finish();
     eggFindOnce('dj');
   };
-  const onAway = e => { if (e.target !== btn) finish(); };
+  // (nothing changed, so only this button goes back: drawing the list again here would take away the one being clicked)
+  const onAway = e => { if (e.target === btn) return; stop(); btn.classList.remove('capturing'); btn.textContent = 'Change'; };
   window.addEventListener('keydown', onKey, true);
   document.addEventListener('mousedown', onAway, true);
 }
@@ -21515,6 +21897,10 @@ function syncFavHearts() {
   const b = e.target.closest('.sic-fav[data-fav]');
   if (b) toggleFavorites(b.dataset.fav.split(' '));
 }));
+// Each press is saved as what it adds or takes off, one after another, on the list as it is in the database then: quick
+// presses and a second device can't undo each other. favPending: the ones that aren't saved yet.
+const favApply = (list, d) => (d.on ? [...d.keys.filter(k => !list.includes(k)), ...list].slice(0, FAV_MAX * 2) : list.filter(x => !d.keys.includes(x)));
+let favPending = [], favQueue = Promise.resolve();
 async function toggleFavorites(keys) {
   if (!myProfile || !myUid) return;
   const cur = favList(), add = keys.filter(k => !cur.includes(k)), on = add.length > 0;
@@ -21522,16 +21908,28 @@ async function toggleFavorites(keys) {
     toast(`You can have up to ${FAV_MAX} favorites. Remove ${add.length > 1 ? 'some' : 'one'} first.`, 'error');
     return;
   }
-  const next = on ? [...add, ...cur].slice(0, FAV_MAX * 2) : cur.filter(x => !keys.includes(x));
-  myProfile.favorites = next;   // (shows at once, and goes back if it doesn't save)
-  syncFavHearts(); redrawProfileWish(); refreshCustomize();
-  if (shopActiveTab === 'favorites') renderShopFavorites();
-  try {
-    await db.collection('users').doc(myUid).update({ favorites: next });
-    if (on) eggFindOnce('heartfelt');
-  } catch (e) {
-    myProfile.favorites = cur; syncFavHearts(); redrawProfileWish(); refreshCustomize();
+  const d = { on, keys: on ? add : keys.filter(k => cur.includes(k)) }, uid = myUid, ref = db.collection('users').doc(uid);
+  const draw = () => {
+    syncFavHearts(); redrawProfileWish(); refreshCustomize();
     if (shopActiveTab === 'favorites') renderShopFavorites();
+  };
+  favPending.push(d);
+  myProfile.favorites = favApply(cur, d);   // (shows at once, and goes back if it doesn't save)
+  draw();
+  const save = favQueue.then(() => db.runTransaction(async tx => {
+    const p = (await tx.get(ref)).data() || {};
+    tx.update(ref, { favorites: favApply((Array.isArray(p.favorites) ? p.favorites : []).filter(x => typeof x === 'string'), d) });
+  }));
+  favQueue = save.catch(() => {});
+  try {
+    await save;
+    favPending = favPending.filter(x => x !== d);
+    if (on && myUid === uid) eggFindOnce('heartfelt');
+  } catch (e) {
+    favPending = favPending.filter(x => x !== d);
+    if (myUid !== uid || !myProfile) return;
+    myProfile.favorites = favApply(favList(), { on: !on, keys: d.keys });
+    draw();
     toast('Could not save that.', 'error');
   }
 }
@@ -22030,10 +22428,10 @@ function startShopEditCats(type, item) {
   $('shop-edit-newcat').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
 }
 // Saves what was picked in the editor. An item with the same categories it started with stays unset, so it keeps following its section.
-async function saveShopEditCats(type, id, item) {
+async function saveShopEditCats(type, id, item, [picked, made]) {   // (picked, made: shopEditCatSel and shopEditCatNew as they were when Save was pressed)
   const next = shopCatClone(), key = type + ':' + id;
-  shopEditCatNew.forEach((name, cid) => { if (shopEditCatSel.has(cid)) shopCatAdd(next, type, name); });
-  const sel = [...shopEditCatSel].filter(cid => !next.gone.has(type + ':' + cid));
+  made.forEach((name, cid) => { if (picked.has(cid)) shopCatAdd(next, type, name); });
+  const sel = [...picked].filter(cid => !next.gone.has(type + ':' + cid));
   const def = shopCatDerivedIds(type, item);
   if (!sel.length || (sel.length === def.length && sel.every(x => def.includes(x)))) delete next.assign[key];
   else next.assign[key] = sel;
@@ -22192,7 +22590,7 @@ function renderShopFeatured() {
   const activeCounts = shopSectionMode === 'rush' ? rushCounts : classicCounts;
   const rem = shopUnownedSummary();
   const pillOrder = ['avatar', 'themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'titles', 'pings', 'music', 'fonts'];
-  const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : 'Entire Shop Owned'}</button>`;
+  const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : shopPendingKeys().size ? 'The Rest Is On Its Way' : 'Entire Shop Owned'}</button>`;
   const heroBanner = `<div class="shop-rush-banner">
         <span class="shop-rush-title">${shopSectionMode === 'rush' ? 'The Great Shop Rush' : 'Original Shop'}</span>
         <div class="shop-rush-sub">${shopSectionMode === 'rush' ? 'Generated variations of themes, nameplates, profile frames, banners, avatar decorations and profile effects.' : 'Handcrafted items from before The Great Shop Rush, plus staff-made releases.'}</div>
@@ -22404,7 +22802,7 @@ function renderShopCategoryPane(key) {
 
   const lim = shopLimits[key] || SHOP_PAGE_SIZE;
   const shown = list.slice(0, lim);
-  const showToolbar = allEnabled.length > 24;
+  const showToolbar = allEnabled.length > 24 || f.owned !== 'all' || f.sort !== 'default';   // (a filter set in the other section can be turned off here)
   const toolbarHTML = showToolbar ? `<div class="shop-filter-bar" data-shop-toolbar="${key}">
     <span class="shop-filter-count">${list.length.toLocaleString()} ${list.length === 1 ? 'item' : 'items'}${list.length > shown.length ? ` · showing ${shown.length.toLocaleString()}` : ''}</span>
     <select class="shop-filter-select" data-sf="owned" aria-label="Ownership">
@@ -23093,7 +23491,6 @@ function openAdminPanel() {
   $('admin-tab-ips').classList.toggle('hidden', !realOwner());
   $('admin-tab-purgeperms').classList.toggle('hidden', !realOwner());
   if ($('admin-tab-infai')) $('admin-tab-infai').classList.toggle('hidden', !realOwner());
-  $('admin-tab-move').classList.toggle('hidden', !realOwner());
   adminSelectedDevice = null; adminSelectedIp = null;
   document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('on'));
   document.querySelectorAll('.admin-pane').forEach(p => p.classList.add('hidden'));
@@ -23227,97 +23624,10 @@ async function setInfAiTokens(name, on, inp) {
 }
 
 if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows);
-// ---------- Supabase: moving the data (the Owner's alone) ----------
-// Frixion is moving its database from Firestore to Supabase (supabase/PLAN.md on the supabase branch). This copies every
-// kind of document across through functions/api/admin/move, a page at a time (the server reads Firestore with the
-// service account and writes Supabase with its secret key), and keeps on this device where it got to, so it can stop
-// and carry on. Count first: each document copied is one of Firebase's daily reads.
-const MOVE_KEY = 'frixion_move';
-let moveRun = null;   // { stop } while counting or copying
-function moveState() { try { return JSON.parse(localStorage.getItem(MOVE_KEY) || '{}') || {}; } catch (e) { return {}; } }
-function moveKeep(s) { try { localStorage.setItem(MOVE_KEY, JSON.stringify(s)); } catch (e) {} }
-async function moveAsk(body) {
-  const token = await auth.currentUser.getIdToken();
-  const r = await fetch(`${ADMIN_API}/move`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token, ...body }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || `The server answered ${r.status}.`), { status: r.status });
-  return j;
-}
-const moveWhy = e => (e && e.status === 503 && /limit/i.test(e.message) ? 'Firebase\'s daily reads ran out. They reset at midnight Pacific time. Press Carry On then to continue from here.' : (e && e.message) || 'Something went wrong.');
-const moveN = n => Number(n || 0).toLocaleString();
-function renderMovePane(msg) {
-  if (!$('move-list')) return;
-  const s = moveState(), groups = s.groups || [], counts = s.counts || {}, copied = s.copied || {}, done = s.done || {};
-  if (msg !== undefined) $('move-status').textContent = msg;
-  $('move-count').disabled = $('move-copy').disabled = $('move-reset').disabled = !!moveRun;
-  $('move-stop').disabled = !moveRun;
-  const started = groups.some(g => copied[g] || done[g]), finished = groups.length > 0 && groups.every(g => done[g]);
-  $('move-copy').textContent = !moveRun && started && !finished ? 'Carry On' : 'Copy';
-  if (!realOwner()) { $('move-list').innerHTML = '<div class="empty">Only the Owner can move Frixion\'s data.</div>'; return; }
-  if (!groups.length) { $('move-list').innerHTML = '<div class="empty">Press Count to see how much there is to copy.</div>'; return; }
-  const total = groups.reduce((n, g) => n + (counts[g] || 0), 0), moved = groups.reduce((n, g) => n + (copied[g] || 0), 0);
-  const row = (name, sub) => `<div class="admin-row"><span class="ar-name">${esc(name)}<small class="dev-sub">${esc(sub)}</small></span></div>`;
-  $('move-list').innerHTML = row('Everything', `${s.counted ? moveN(total) + ' documents in Firebase' : 'not counted yet'}, ${moveN(moved)} copied${finished ? ', done' : ''}`) +
-    groups.map(g => row(g, [counts[g] != null ? moveN(counts[g]) + ' in Firebase' : '', copied[g] ? moveN(copied[g]) + ' copied' : '', done[g] ? 'done' : ''].filter(Boolean).join(', ') || 'waiting')).join('') +
-    ((s.unknown || []).length ? `<div class="empty">Supabase has no table for these, so they aren't copied: ${esc(s.unknown.join(', '))}</div>` : '') +
-    ((s.skipped || []).length ? `<div class="empty">Not copied (${s.skipped.length}): ${esc(s.skipped.slice(0, 20).join('; '))}${s.skipped.length > 20 ? '; ...' : ''}</div>` : '');
-}
-$('move-count').onclick = async () => {
-  if (!realOwner() || moveRun) return;
-  const run = moveRun = { stop: false };
-  renderMovePane('Counting...');
-  try {
-    const { groups, unknown } = await moveAsk({ action: 'plan' });
-    const s = moveState();
-    s.groups = groups; s.unknown = unknown || []; s.counts = {}; s.counted = false;
-    for (const g of groups) {
-      if (run.stop) break;
-      s.counts[g] = (await moveAsk({ action: 'count', group: g })).count;
-      moveKeep(s); renderMovePane(`Counting ${g}...`);
-    }
-    s.counted = !run.stop; moveKeep(s);
-    const total = groups.reduce((n, g) => n + (s.counts[g] || 0), 0);
-    moveRun = null;
-    renderMovePane(s.counted ? `${moveN(total)} documents. Copying them all uses about ${moveN(total)} of Firebase's reads (50,000 a day are free, and Frixion uses some of those).` : 'Stopped.');
-  } catch (e) { moveRun = null; renderMovePane(moveWhy(e)); }
-};
-$('move-copy').onclick = async () => {
-  if (!realOwner() || moveRun) return;
-  const run = moveRun = { stop: false };
-  renderMovePane('Copying...');
-  try {
-    const s = moveState();
-    if (!s.groups) s.groups = (await moveAsk({ action: 'plan' })).groups;
-    s.copied = s.copied || {}; s.done = s.done || {}; s.after = s.after || {}; s.skipped = s.skipped || [];
-    let size = 200;
-    for (const g of s.groups) {
-      while (!s.done[g] && !run.stop) {
-        const r = await moveAsk({ action: 'copy', group: g, after: s.after[g] || null, size });
-        if (r.retrySmaller) { size = Math.max(1, Math.floor(size / 4)); continue; }   // (down to the one Supabase won't take)
-        s.copied[g] = (s.copied[g] || 0) + r.copied;
-        s.skipped.push(...(r.skipped || []));
-        if (r.last) s.after[g] = r.last;
-        if (r.done) s.done[g] = true;
-        moveKeep(s);
-        renderMovePane(`Copying ${g}...`);
-        size = Math.min(200, size * 2);
-      }
-      if (run.stop) break;
-    }
-    moveRun = null;
-    const all = s.groups.every(g => s.done[g]);
-    renderMovePane(all ? `Done: ${moveN(s.groups.reduce((n, g) => n + (s.copied[g] || 0), 0))} documents copied into Supabase.` : s.groups.some(g => s.copied[g] || s.done[g]) ? 'Stopped. Press Carry On to continue.' : 'Stopped.');
-  } catch (e) { moveRun = null; renderMovePane(moveWhy(e)); }
-};
-$('move-stop').onclick = () => { if (moveRun) { moveRun.stop = true; renderMovePane('Stopping after this page...'); } };
-$('move-reset').onclick = () => confirmAction({
-  title: 'Start Over', body: 'Forget what was counted and copied on this device? Data already in Supabase stays there. Copying again writes it again.',
-  confirmLabel: 'Start Over', danger: false, onConfirm: () => { moveKeep({}); renderMovePane(''); },
-});
-$('admin-search').addEventListener('input', renderAdminList);
-if ($('system-hub-search')) $('system-hub-search').addEventListener('input', renderAdminList);
-if ($('devices-search')) $('devices-search').addEventListener('input', renderDevicesPane);
-if ($('ips-search')) $('ips-search').addEventListener('input', renderIpsPane);
+$('admin-search').addEventListener('input', searchAdminList);
+if ($('system-hub-search')) $('system-hub-search').addEventListener('input', searchAdminList);
+if ($('devices-search')) $('devices-search').addEventListener('input', () => renderDevicesPane('search'));
+if ($('ips-search')) $('ips-search').addEventListener('input', () => renderIpsPane('search'));
 if ($('devices-cleanup-btn')) $('devices-cleanup-btn').onclick = adminCleanUpDevices;
 
 document.querySelectorAll('.admin-tab').forEach(tab => {
@@ -23330,7 +23640,6 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
     if (tab.dataset.adminTab === 'ips') renderIpsPane();
     if (tab.dataset.adminTab === 'purgeperms') renderPurgePerms();
     if (tab.dataset.adminTab === 'infai') renderInfAiTokens();
-    if (tab.dataset.adminTab === 'move') renderMovePane();
     if (tab.dataset.adminTab === 'ranks') { rankMakerPreview(); renderRanksPane(); }
     if (tab.dataset.adminTab === 'emojis') renderAdminEmojiList();
     if (tab.dataset.adminTab === 'stickers') renderAdminStickerList();
@@ -23413,16 +23722,17 @@ function gagLoadForEdit(kind, id) {
   const it = GAG_KINDS[kind].list().find(x => x.id === id);
   if (!it) return;
   const p = GAG_PREFIX[kind], set = (sfx, v) => { if ($(p + sfx)) $(p + sfx).value = v == null ? '' : v; };
+  const exact = v => Number((Number(v) || 0).toFixed(6));   // (not rounded, or saving would change it; only 0.07 * 100 = 7.000000000000001 is)
   set('-name', it.name); set('-ic', it.ic); set('-rarity', ggRar(it.rarity)); set('-cost', it.cost);
   if (kind === 'seeds') {
-    set('-grow', Math.round((it.grow || 0) / 1000)); set('-sell', it.sell); set('-weight', it.baseWeight);
+    set('-grow', exact(it.grow / 1000)); set('-sell', it.sell); set('-weight', it.baseWeight);
     $('gag-seed-fn').value = GAG_SEED_FNS[it.fn] ? it.fn : 'none';
-    set('-fnval', it.fn === 'multi' ? it.fnVal : Math.round((it.fnVal || 0) * 100));
+    set('-fnval', it.fn === 'multi' ? it.fnVal : exact(it.fnVal * 100));
   } else if (kind === 'sprinklers') {
-    set('-speed', Math.round((it.speed || 0) * 100)); set('-weight', Math.round((it.weight || 0) * 100));
-    set('-mut', Math.round((it.mutation || 0) * 100)); set('-sell', Math.round((it.sellBoost || 0) * 100));
+    set('-speed', exact(it.speed * 100)); set('-weight', exact(it.weight * 100));
+    set('-mut', exact(it.mutation * 100)); set('-sell', exact(it.sellBoost * 100));
   } else {
-    gagResetAbilities(ggPetAbilities(it).map(a => ({ fn: a.fn, val: a.fn === 'mult' ? a.val : Math.round(a.val * 100) })));
+    gagResetAbilities(ggPetAbilities(it).map(a => ({ fn: a.fn, val: a.fn === 'mult' ? a.val : exact(a.val * 100) })));
   }
   gagSetEditing(kind, id);
   const form = document.querySelector(`[data-gag-section="${kind}"] .gag-form`);
@@ -23486,9 +23796,9 @@ function initGagAdmin() {
         document.querySelectorAll('.gag-section').forEach(sec => sec.classList.toggle('hidden', sec.dataset.gagSection !== tab.dataset.gagSection));
       };
     });
-    $('gag-seed-publish').onclick = () => gagPublish('seeds');
-    $('gag-spr-publish').onclick = () => gagPublish('sprinklers');
-    $('gag-pet-publish').onclick = () => gagPublish('pets');
+    $('gag-seed-publish').onclick = onceAtATime(() => gagPublish('seeds'));
+    $('gag-spr-publish').onclick = onceAtATime(() => gagPublish('sprinklers'));
+    $('gag-pet-publish').onclick = onceAtATime(() => gagPublish('pets'));
   }
   loadGardenContent().then(() => { renderGagLists(); gagRenderStock(); });
   gagRenderWeatherNow();
@@ -23515,13 +23825,17 @@ function gagRenderStock() {
   $('gag-stock-seeds').innerHTML = rows('seeds', GG_SEEDS);
   $('gag-stock-sprinklers').innerHTML = rows('sprinklers', GG_SPRINKLERS);
   // (the whole document each time: the chances, plus this restock's added or reset stock while it lasts, v4.70)
-  const write = async (chances, now, said) => {
+  const write = async (chances, now, said, keepTyped) => {
     try {
       const keep = now && now.w === ggStockWindow() ? now : null;
       await db.collection('config').doc('gardenStock').set({ seeds: chances.seeds, sprinklers: chances.sprinklers, now: keep });
       ggStockChances = chances; ggStockNow = keep;
       toast(said);
+      // (chances typed but not saved yet stay in their boxes)
+      const typed = keepTyped ? [...document.querySelectorAll('.gag-stock-pct')].map(i => [i.dataset.kind + ':' + i.dataset.id, i.value]) : [];
       gagRenderStock();
+      const by = new Map(typed);
+      document.querySelectorAll('.gag-stock-pct').forEach(i => { const k = i.dataset.kind + ':' + i.dataset.id; if (by.has(k)) i.value = by.get(k); });
       if (currentGameId === 'growgarden' && !ggVisit) renderGGShop();
     } catch (e) { toast(e.code === 'permission-denied' ? 'Only the Owner and Co-Owners can change the stock.' : 'Could not save the stock.', 'error'); }
   };
@@ -23531,7 +23845,7 @@ function gagRenderStock() {
     const w = ggStockWindow(), now = ggStockNow && ggStockNow.w === w ? JSON.parse(JSON.stringify(ggStockNow)) : { w, seeds: {}, sprinklers: {} };
     now[kind][id] = Math.max(0, Math.min(9999, Math.floor(n)));
     const it = kind === 'seeds' ? GG_SEED_MAP[id] : GG_SPRINKLER_MAP[id];
-    write(ggStockChances, now, n > 0 ? `${it ? it.name : id}: ${now[kind][id]} in stock for everyone until the next restock.` : `${it ? it.name : id} is sold out for everyone until the next restock.`);
+    write(ggStockChances, now, n > 0 ? `${it ? it.name : id}: ${now[kind][id]} in stock for everyone until the next restock.` : `${it ? it.name : id} is sold out for everyone until the next restock.`, true);
   };
   document.querySelectorAll('[data-stock-add]').forEach(b => {
     b.onclick = () => {
@@ -23553,6 +23867,12 @@ function gagRenderStock() {
   };
   $('gag-stock-reset').onclick = () => save({ seeds: {}, sprinklers: {} });
 }
+const onceAtATime = run => async e => {
+  const b = e.currentTarget;
+  if (b.disabled) return;
+  b.disabled = true;
+  try { await run(e); } finally { b.disabled = false; }
+};
 function gagCommon(prefix) {
   const name = ($(prefix + '-name').value || '').trim();
   const ic = ($(prefix + '-ic').value || '').trim();
@@ -23844,8 +24164,11 @@ $('admin-sticker-publish').onclick = async () => {
     $('admin-sticker-file').value = '';
     $('admin-sticker-name').value = '';
     toast(`Published sticker "${name}"`);
+    renderAdminStickerList();
   } catch (e) { toast(e.message || 'Failed to publish sticker.', 'error'); }
 };
+// The trash icons of the staff lists: a delete that didn't work says so.
+const staffDelete = (coll, id) => db.collection(coll).doc(id).delete().catch(e => toast(e.message || 'Could not delete.', 'error'));
 async function renderAdminStickerList() {
   const wrap = $('admin-sticker-list');
   wrap.innerHTML = '<div class="empty">Loading...</div>';
@@ -23857,7 +24180,7 @@ async function renderAdminStickerList() {
       ? items.map(s => `<div class="admin-emoji-chip" data-n="${esc(s.name)}"><img src="${esc(safeUrl(s.dataUrl, 'image'))}" alt="" style="width:32px;height:32px;"><span>${esc(s.name)}</span><span class="rm" title="Delete">${icon('trash')}</span></div>`).join('')
       : '<div class="empty">No stickers yet.</div>';
     wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
-      btn.onclick = async () => { await db.collection('stickers').doc(btn.closest('.admin-emoji-chip').dataset.n).delete(); renderAdminStickerList(); };
+      btn.onclick = async () => { await staffDelete('stickers', btn.closest('.admin-emoji-chip').dataset.n); renderAdminStickerList(); };
     });
   } catch (e) { wrap.innerHTML = '<div class="empty">Could not load stickers.</div>'; }
 }
@@ -23928,7 +24251,7 @@ $('admin-emoji-publish').onclick = async () => {
   const name = ($('admin-emoji-name').value || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
   if (!file) { toast('Choose an image first.'); return; }
   if (!name) { toast('Enter a shortcode name (letters, numbers, underscore).'); return; }
-  if (customEmojis[name]) { toast('That shortcode is already taken.'); return; }
+  if (hasOwn(customEmojis, name)) { toast('That shortcode is already taken.'); return; }
   try {
     const dataUrl = await resizeImageToDataURL(file, 48, 48);
     await db.collection('customEmojis').doc(name).set({ name, dataUrl, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
@@ -23945,7 +24268,7 @@ function renderAdminEmojiList() {
     ? names.map(n => `<div class="admin-emoji-chip" data-n="${esc(n)}"><img src="${esc(customEmojis[n].dataUrl)}" alt=""><span>:${esc(n)}:</span><span class="rm" title="Delete">${icon('trash')}</span></div>`).join('')
     : '<div class="empty">No custom emojis yet.</div>';
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
-    btn.onclick = async () => { await db.collection('customEmojis').doc(btn.closest('.admin-emoji-chip').dataset.n).delete(); };
+    btn.onclick = () => staffDelete('customEmojis', btn.closest('.admin-emoji-chip').dataset.n);
   });
 }
 
@@ -24245,7 +24568,7 @@ function adminDecoChipHTML(d) {
 }
 function wireAdminDecoChipDeletes(wrap) {
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
-    btn.onclick = async () => { await db.collection('shopDecorations').doc(btn.closest('.admin-emoji-chip').dataset.id).delete(); };
+    btn.onclick = () => staffDelete('shopDecorations', btn.closest('.admin-emoji-chip').dataset.id);
   });
 }
 // Decorations and avatar masks live in the same collection but are managed in separate admin sections.
@@ -24342,7 +24665,7 @@ function renderAdminThemeList() {
     ? customThemes.map(t => `<div class="admin-emoji-chip editable" data-id="${esc(t.id)}"><span class="admin-theme-chip-swatch" style="background:linear-gradient(135deg, ${t.bg[0]}, ${t.bg[1]}, ${t.bg[2]});"></span><span>${esc(t.name)}</span><span class="rm" title="Delete">${icon('trash')}</span></div>`).join('')
     : '<div class="empty">No custom themes yet.</div>';
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
-    btn.onclick = async () => { await db.collection('shopThemes').doc(btn.closest('.admin-emoji-chip').dataset.id).delete(); };
+    btn.onclick = () => staffDelete('shopThemes', btn.closest('.admin-emoji-chip').dataset.id);
   });
   finishAdminShopList(wrap, 'themes');
 }
@@ -24410,7 +24733,7 @@ function renderAdminNameplateList() {
     ? customNameplates.map(n => `<div class="admin-emoji-chip editable" data-id="${esc(n.id)}"><span class="admin-theme-chip-swatch" style="background:${esc(nameplateGradientCSS(n))};"></span><span>${esc(n.name)}</span><span class="rm" title="Delete">${icon('trash')}</span></div>`).join('')
     : '<div class="empty">No custom nameplates yet.</div>';
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
-    btn.onclick = async () => { await db.collection('shopNameplates').doc(btn.closest('.admin-emoji-chip').dataset.id).delete(); };
+    btn.onclick = () => staffDelete('shopNameplates', btn.closest('.admin-emoji-chip').dataset.id);
   });
   finishAdminShopList(wrap, 'nameplates');
 }
@@ -24533,7 +24856,7 @@ function renderAdminProfileEffectList() {
     ? customProfileEffects.map(e => `<div class="admin-emoji-chip editable" data-id="${esc(e.id)}"><span class="admin-theme-chip-swatch" style="background:${e.color};"></span><span>${esc(e.name)}</span><span class="rm" title="Delete">${icon('trash')}</span></div>`).join('')
     : '<div class="empty">No custom profile effects yet.</div>';
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
-    btn.onclick = async () => { await db.collection('shopProfileEffects').doc(btn.closest('.admin-emoji-chip').dataset.id).delete(); };
+    btn.onclick = () => staffDelete('shopProfileEffects', btn.closest('.admin-emoji-chip').dataset.id);
   });
   finishAdminShopList(wrap, 'profile_effects');
 }
@@ -24620,10 +24943,13 @@ function renderAdminProfileFrameList() {
     ? customProfileFrames.map(f => `<div class="admin-emoji-chip editable" data-id="${esc(f.id)}"><span class="admin-theme-chip-swatch" style="background:${esc(frameGradientCSS(f) || f.color || '#5865f2')};"></span><span>${esc(f.name)}</span><span class="rm" title="Delete">${icon('trash')}</span></div>`).join('')
     : '<div class="empty">No custom profile frames yet.</div>';
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
-    btn.onclick = async () => { await db.collection('shopProfileFrames').doc(btn.closest('.admin-emoji-chip').dataset.id).delete(); };
+    btn.onclick = () => staffDelete('shopProfileFrames', btn.closest('.admin-emoji-chip').dataset.id);
   });
   finishAdminShopList(wrap, 'profile_frames');
 }
+
+// Publish and Generate work once at a time: a double click made the same item (or another code) twice.
+['deco-publish-btn', 'theme-publish-btn', 'nameplate-publish-btn', 'banner-publish-btn', 'effect-publish-btn', 'frame-publish-btn', 'gen-code-btn'].forEach(id => { $(id).onclick = onceAtATime($(id).onclick); });
 
 // ---------- Staff: add a song ----------
 let lastCustomMusicSig = null;
@@ -24935,12 +25261,13 @@ function canEditShopItem(item) {
 }
 const shopCreatorName = by => { const p = profileCache[by]; return (p && displayNameOf(p)) || by; };
 const shopCreatorRequested = new Set();
+const shopCreatorsAsked = names => names.forEach(u => shopCreatorRequested.delete(u));   // (after the list was drawn again: one that didn't load is asked for the next time)
 // Looks up the creators of a list's items once, then draws the list again so the "by" names and locks are right.
 function loadShopCreators(type, items) {
   const need = [...new Set(items.map(shopItemCreator).filter(Boolean))].filter(u => !profileCache[u] && !shopCreatorRequested.has(u));
   if (!need.length) return;
   need.forEach(u => shopCreatorRequested.add(u));
-  Promise.all(need.map(getProfile)).then(() => { if (!$('admin-panel-modal').classList.contains('hidden')) SHOP_EDIT_TYPES[type].render(); });
+  Promise.all(need.map(getProfile)).then(() => { if (!$('admin-panel-modal').classList.contains('hidden')) SHOP_EDIT_TYPES[type].render(); }).finally(() => shopCreatorsAsked(need));
 }
 function finishAdminShopList(wrap, type) {
   const def = SHOP_EDIT_TYPES[type];
@@ -25120,7 +25447,7 @@ async function openShopItemEditor(type, id) {
 
 $('shop-edit-save-btn').onclick = async () => {
   if (!shopEditTarget || (!isAdmin && !isOwner)) return;
-  const { type, id, isCustom } = shopEditTarget;
+  const target = shopEditTarget, { type, id, isCustom } = target;
   if (type === 'pings' && !isOwner) { toast('Owner and Co-Owners only.', 'error'); return; }
   const def = SHOP_EDIT_TYPES[type];
   if (isCustom && !canEditShopItem(def.custom().find(x => x.id === id))) { toast('You can not change this item.', 'error'); return; }
@@ -25134,6 +25461,14 @@ $('shop-edit-save-btn').onclick = async () => {
   if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
   const update = { name, desc, price, featured: $('shop-edit-featured').checked, font: shopFontById($('shop-edit-font').value) ? $('shop-edit-font').value : null };
   if (SHOP_SECTIONED.includes(type)) update.section = cleanSectionName($('shop-edit-section').value);
+  // read before anything uploads: another item can be open in this window by the time that's done
+  const disabled = !!($('shop-edit-disabled') && $('shop-edit-disabled').checked), cats = [new Set(shopEditCatSel), new Map(shopEditCatNew)];
+  const extras = !isCustom ? [] : [...$('shop-edit-extra').querySelectorAll('[data-path]')].map(input => {
+    const kind = input.dataset.type;
+    let val = kind === 'checkbox' ? input.checked : kind === 'emoji-layout' ? input._editor.getLayers() : kind === 'color-list' ? colorListValues(input.id) : input.value;
+    if (kind === 'number') val = Math.max(0, Math.min(360, parseInt(val, 10) || 0));
+    return [input.dataset.path, val];
+  });
   try {
     if (type === 'music') {
       const f = $('shop-edit-banner-file') && $('shop-edit-banner-file').files[0];
@@ -25179,11 +25514,8 @@ $('shop-edit-save-btn').onclick = async () => {
     }
     if (isCustom) {
       const item = def.custom().find(x => x.id === id) || {};
-      $('shop-edit-extra').querySelectorAll('[data-path]').forEach(input => {
-        const kind = input.dataset.type;
-        let val = kind === 'checkbox' ? input.checked : kind === 'emoji-layout' ? input._editor.getLayers() : kind === 'color-list' ? colorListValues(input.id) : input.value;
-        if (kind === 'number') val = Math.max(0, Math.min(360, parseInt(val, 10) || 0));
-        const [root, idx] = input.dataset.path.split('.');
+      extras.forEach(([path, val]) => {
+        const [root, idx] = path.split('.');
         if (idx !== undefined) {
           if (!update[root]) update[root] = [...(item[root] || [])];
           update[root][Number(idx)] = val;
@@ -25197,17 +25529,17 @@ $('shop-edit-save-btn').onclick = async () => {
         if (!update.emojis.length) { toast('Add at least one emoji.'); return; }
         update.emoji = update.emojis[0].e;
       }
-      if (type === 'music') { update.disabled = !!($('shop-edit-disabled') && $('shop-edit-disabled').checked); await db.collection('config').doc('customMusic').set({ [id]: update }, { merge: true }); }
-      else if (type === 'pings') { update.disabled = !!($('shop-edit-disabled') && $('shop-edit-disabled').checked); await db.collection('config').doc('customPings').set({ [id]: update }, { merge: true }); }
+      if (type === 'music') { update.disabled = disabled; await db.collection('config').doc('customMusic').set({ [id]: update }, { merge: true }); }
+      else if (type === 'pings') { update.disabled = disabled; await db.collection('config').doc('customPings').set({ [id]: update }, { merge: true }); }
       else await db.collection(def.collection).doc(id).update(update);
     } else {
       await db.collection('config').doc('shopOverrides').set({ [shopOverrideKey(type, id)]: update }, { merge: true });
     }
     if (isOwner && SHOP_CATEGORY_DEFS[type]) {
       const cur = SHOP_CATEGORY_DEFS[type].catalog.find(x => x.id === id) || {};
-      await saveShopEditCats(type, id, SHOP_SECTIONED.includes(type) ? { ...cur, section: update.section } : cur);
+      await saveShopEditCats(type, id, SHOP_SECTIONED.includes(type) ? { ...cur, section: update.section } : cur, cats);
     }
-    closeModal('shop-edit-modal');
+    if (shopEditTarget === target) closeModal('shop-edit-modal');
     toast(`Saved "${name}".`);
   } catch (e) { toast(e.message || 'Could not save changes.', 'error'); }
 };
@@ -25293,7 +25625,7 @@ function renderAdminAvatarList() {
   // who made each one, looked up once
   const need = [...new Set(items.map(shopItemCreator).filter(u => u && !profileCache[u] && !shopCreatorRequested.has(u)))];
   need.forEach(u => shopCreatorRequested.add(u));
-  if (need.length) Promise.all(need.map(getProfile)).then(() => { if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminAvatarList(); });
+  if (need.length) Promise.all(need.map(getProfile)).then(() => { if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminAvatarList(); }).finally(() => shopCreatorsAsked(need));
 }
 $('admin-avatar-create').onclick = () => openAvatarMaker();
 
@@ -25471,7 +25803,7 @@ function renderAdminBundleList() {
   const need = [...new Set(mine.map(b => shopItemCreator(staffBundles[b.id])).filter(u => u && !profileCache[u] && !shopCreatorRequested.has(u)))];
   if (need.length) {
     need.forEach(u => shopCreatorRequested.add(u));
-    Promise.all(need.map(getProfile)).then(() => { if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminBundleList(); });
+    Promise.all(need.map(getProfile)).then(() => { if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminBundleList(); }).finally(() => shopCreatorsAsked(need));
   }
   wrap.querySelectorAll('.admin-emoji-chip[data-id]:not([data-builtin])').forEach(c => {
     const raw = staffBundles[c.dataset.id], by = shopItemCreator(raw);
@@ -25532,7 +25864,7 @@ function bcMgrUpdatePreview() {
     bgType: bcMgr.bgType,
     bgColor: $('bc-mgr-color1') ? $('bc-mgr-color1').value : '#1e293b',
     bgColor2: $('bc-mgr-color2') ? $('bc-mgr-color2').value : '#0f172a',
-    bgAngle: $('bc-mgr-angle') ? parseInt($('bc-mgr-angle').value, 10) || 135 : 135,
+    bgAngle: $('bc-mgr-angle') ? Number($('bc-mgr-angle').value) : 135,
     bgImage: imgUrl,
     iconUrl,
     textColor: bcMgr.textColor,
@@ -25714,7 +26046,7 @@ async function initBankCardManager() {
           bgType: bcMgr.bgType,
           bgColor: $('bc-mgr-color1').value,
           bgColor2: $('bc-mgr-color2').value,
-          bgAngle: parseInt($('bc-mgr-angle').value, 10) || 135,
+          bgAngle: Number($('bc-mgr-angle').value),
           textColor: bcMgr.textColor,
           feePct: parseFloat($('bc-mgr-fee-pct').value) || 0,
           createFeePct: parseFloat($('bc-mgr-create-fee-pct').value) || 0,
@@ -25817,6 +26149,7 @@ $('admin-filter-add').onclick = async () => {
   const word = ($('admin-filter-word').value || '').trim().toLowerCase();
   if (!word) { toast('Enter a word first.'); return; }
   if (filteredWords.includes(word)) { toast('That word is already filtered.'); return; }
+  if (filterLetters(word).length < 2) { toast('Enter a word with at least 2 letters or numbers.'); return; }
   try {
     await db.collection('config').doc('filter').set({ words: FieldValue.arrayUnion(word) }, { merge: true });
     $('admin-filter-word').value = '';
@@ -25867,17 +26200,33 @@ function activeAdminListEl() { return isOwner ? 'system-hub-user-list' : 'admin-
 function activeAdminSearchEl() { return isOwner ? 'system-hub-search' : 'admin-search'; }
 function activeAdminActionsEl() { return isOwner ? 'system-hub-actions' : 'admin-actions'; }
 
+// Reads everyone and draws the list. Searching and picking someone use what was read (adminUsers), so a typed letter or a
+// click doesn't read every account again.
+let adminUsers = [], adminUsersAt = 0, adminListRun = 0;   // adminUsersAt: when they were read, -1 while they're being read
 async function renderAdminList() {
   const list = $(activeAdminListEl());
   if (!list) return;
-  const q = ($(activeAdminSearchEl()).value || '').toLowerCase();
+  const run = ++adminListRun;
+  adminUsersAt = -1;
   list.innerHTML = '<div class="empty">Loading...</div>';
-  let users = [];
+  renderAdminActions();
+  const users = [];
   try {
     const snap = await db.collection('users').get();
     snap.forEach(d => users.push(d.data()));
-  } catch (e) { list.innerHTML = '<div class="empty">Could not load users.</div>'; return; }
-  users = users.filter(u => !q || u.username.toLowerCase().includes(q)).sort((a, b) => a.username.localeCompare(b.username));
+  } catch (e) { if (run === adminListRun) { adminUsersAt = 0; list.innerHTML = '<div class="empty">Could not load users.</div>'; } return; }
+  if (run !== adminListRun || !myUid) return;
+  adminUsers = users.sort((a, b) => a.username.localeCompare(b.username)); adminUsersAt = Date.now();
+  drawAdminList();
+}
+function searchAdminList() {
+  if (adminUsersAt < 0) return;   // (the list on its way looks at the box when it gets here)
+  if (Date.now() - adminUsersAt > 60000) renderAdminList(); else drawAdminList();
+}
+function drawAdminList() {
+  const list = $(activeAdminListEl());
+  if (!list) return;
+  const q = ($(activeAdminSearchEl()).value || '').toLowerCase(), users = adminUsers.filter(u => !q || u.username.toLowerCase().includes(q));
   list.innerHTML = users.map(u => {
     const ban = banStatus(u);
     return `<div class="admin-row ${adminSelectedUser === u.username ? 'on' : ''}" data-u="${esc(u.username)}">
@@ -25887,16 +26236,24 @@ async function renderAdminList() {
     </div>`;
   }).join('') || '<div class="empty">No users found.</div>';
   list.querySelectorAll('.admin-row').forEach(row => {
-    row.onclick = () => { adminSelectedUser = row.dataset.u; renderAdminList(); renderAdminActions(); };
+    row.onclick = () => {
+      adminSelectedUser = row.dataset.u;
+      list.querySelectorAll('.admin-row').forEach(x => x.classList.toggle('on', x === row));
+      renderAdminActions();
+    };
   });
-  renderAdminActions();
 }
 
 async function renderAdminActions() {
   const wrap = $(activeAdminActionsEl());
   if (!wrap) return;
-  if (!adminSelectedUser) { wrap.innerHTML = '<div class="empty">Select a user to manage.</div>'; return; }
-  const snap = await db.collection('users').doc(adminSelectedUser).get();
+  const who = adminSelectedUser;
+  if (!who) { wrap.dataset.who = ''; wrap.innerHTML = '<div class="empty">Select a user to manage.</div>'; return; }
+  if (wrap.dataset.who !== who) { wrap.dataset.who = who; wrap.innerHTML = '<div class="empty">Loading...</div>'; }   // (never someone else's buttons)
+  let snap;
+  try { snap = await db.collection('users').doc(who).get(); }
+  catch (e) { if (adminSelectedUser === who) { wrap.dataset.who = ''; wrap.innerHTML = '<div class="empty">Could not load this user.</div>'; } return; }
+  if (adminSelectedUser !== who) return;   // (someone else was picked meanwhile)
   if (!snap.exists) { wrap.innerHTML = '<div class="empty">User not found.</div>'; adminSelectedUser = null; return; }
   const u = snap.data();
   if (!canEditPlatformUser(u)) {
@@ -26051,15 +26408,15 @@ async function renderAdminActions() {
   $('admin-premium-grant').onclick = () => adminAdjustPremium(u.username, 1);
   $('admin-premium-remove').onclick = () => adminAdjustPremium(u.username, -1);
   const hook = (id, fn) => { if ($(id)) $(id).onclick = fn; };   // (a control a same-rank target doesn't get isn't there)
-  hook('admin-unban-btn', adminUnban); hook('admin-ban-btn', adminBan);
-  hook('admin-unmute-btn', adminUnmute); hook('admin-mute-btn', adminMute);
+  hook('admin-unban-btn', () => adminUnban(u.username)); hook('admin-ban-btn', () => adminBan(u.username));
+  hook('admin-unmute-btn', () => adminUnmute(u.username)); hook('admin-mute-btn', () => adminMute(u.username));
   if (isOwner) {
     hook('admin-deop-btn', () => adminSetOp(u.username, false));
     hook('admin-op-btn', () => adminSetOp(u.username, true));
     hook('admin-redirect-btn', () => adminRedirect(u.username));
     if (realOwner()) showPasswordHelp(u.username);
-    hook('admin-delete-btn', adminDelete);
-    hook('admin-fake-delete-btn', adminFakeDelete);
+    hook('admin-delete-btn', () => adminDelete(u.username));
+    hook('admin-fake-delete-btn', () => adminFakeDelete(u.username));
     wrap.querySelectorAll('[data-rm-item]').forEach(b => { b.onclick = () => adminRemoveItem(u.username, b.dataset.field, b.dataset.id); });
     const itemSearch = wrap.querySelector('[data-items-search]');
     if (itemSearch) itemSearch.oninput = () => {
@@ -26104,15 +26461,17 @@ async function loadAdminGubbyBlock(username) {
 }
 
 async function adminAdjustPremium(username, sign) {
-  const days = parseInt($('admin-premium-days').value || '0', 10);
-  if (!days || days < 1) { toast('Enter a number of days.'); return; }
+  const days = Math.trunc(Number($('admin-premium-days').value));   // (a number box takes 1e6 too, which parseInt reads as 1)
+  if (!Number.isFinite(days) || days < 1) { toast('Enter a number of days.'); return; }
   try {
     const snap = await db.collection('users').doc(username).get();
     const u = snap.data() || {};
     // An account on the subscription plans (subMigrated, or a subPlan) reads subPlan/subUntil, not premiumUntil, so the
     // grant writes those, the same way a Premium code does (2026-12-20; before, it did nothing for those accounts).
     // Only owner-level staff may write the plan fields (supabase/sql/019_security.sql).
-    if (u.subMigrated === true || u.subPlan) {
+    // One who hasn't opened Frixion since the plans came gets them too: at their next sign-in, premiumUntil without a plan
+    // is cleared as old Premium time (sub_status on the server).
+    if (isOwner || u.subMigrated === true || u.subPlan) {
       if (!isOwner) { toast(`${username} is on a subscription plan. A Co-Owner or the Owner can change its time.`, 'error'); return; }
       const now = Date.now(), cur = activeSubPlan(u), ms = days * 86400000;
       const curUntil = cur ? Math.max(now, Number(u.subUntil || u.premiumUntil) || 0) : now;
@@ -26129,8 +26488,7 @@ async function adminAdjustPremium(username, sign) {
         await db.collection('users').doc(username).update({ subUntil: until, premiumUntil: until });
       }
     } else if (sign > 0) {
-      const base = isPremium(u) ? u.premiumUntil : Date.now();
-      await db.collection('users').doc(username).update({ premiumUntil: base + days * 86400000 });
+      toast('Only a Co-Owner or the Owner can give Premium time.', 'error'); return;
     } else {
       const base = isPremium(u) ? u.premiumUntil : Date.now();
       const newUntil = Math.max(Date.now() - 1, base - days * 86400000);
@@ -26180,8 +26538,8 @@ async function loadAdminXpBlock(username) {
   try { show(await orbsCall('season', { action: 'owner_look', to: username })); } catch (e) { fail(e); }
 }
 async function adminAdjustOrbs(username, sign) {
-  const amt = parseInt($('admin-orbs-amt').value || '0', 10);
-  if (!amt || amt < 1) { toast('Enter an amount.'); return; }
+  const amt = Math.trunc(Number($('admin-orbs-amt').value));
+  if (!Number.isFinite(amt) || amt < 1) { toast('Enter an amount.'); return; }
   try {
     await db.collection('users').doc(username).update({ orbs: FieldValue.increment(sign * amt) });
     toast(`${sign > 0 ? 'Granted' : 'Removed'} ${amt} Orbs ${sign > 0 ? 'to' : 'from'} ${username}.`);
@@ -26257,50 +26615,47 @@ function guardPlatformTarget(username) {
 async function adminSetOp(username, val) {
   if (!isOwner) { toast('Only the owner can grant or remove admin.', 'error'); return; }
   if (!guardPlatformTarget(username)) return;
-  await db.collection('users').doc(username).update({ op: val });
+  try { await db.collection('users').doc(username).update({ op: val }); }
+  catch (e) { toast(e.message || 'Could not change that.', 'error'); return; }
   refreshClaimsFor(username);
   if (username === myUid) { isAdmin = val; applyAdminVisibility(); }
   toast(val ? `Made ${username} an admin.` : `Removed admin from ${username}.`);
   renderAdminList();
 }
 
-async function adminBan() {
+// (these act on the person whose buttons were drawn, never on whoever is picked by the time it's pressed)
+async function adminBan(username) {
   const reason = ($('admin-ban-reason').value || '').trim() || 'No reason given';
-  if (!adminSelectedUser) return;
-  if (!guardPlatformTarget(adminSelectedUser)) return;
+  if (!guardPlatformTarget(username)) return;
   // No timer: the ban lasts until someone presses Unban.
-  await db.collection('users').doc(adminSelectedUser).update({ banned: true, banReason: reason, bannedUntil: null });
-  toast(`Banned ${adminSelectedUser}.`);
-  renderAdminList(); renderAdminActions();
+  await adminPunish(username, { banned: true, banReason: reason, bannedUntil: null }, `Banned ${username}.`);
+}
+async function adminPunish(username, change, said) {
+  try { await db.collection('users').doc(username).update(change); }
+  catch (e) { toast(e.message || 'Could not do that.', 'error'); return; }
+  toast(said);
+  renderAdminList();
 }
 // Muting follows the same hierarchy as banning: owners can act on anyone, co-owners on admins
 // and members, admins on members. guardPlatformTarget() enforces it.
 // Checks rank against the user's current document rather than a cached copy.
 async function mayManage(username) {
-  const snap = await db.collection('users').doc(username).get();
+  let snap;
+  try { snap = await db.collection('users').doc(username).get(); } catch (e) { toast(e.message || 'Could not do that.', 'error'); return false; }
   if (!snap.exists || !canManagePlatformUser(snap.data())) { toast("You can't manage someone who outranks you.", 'error'); return false; }
   return true;
 }
-async function adminMute() {
+async function adminMute(username) {
   const reason = ($('admin-mute-reason').value || '').trim() || 'No reason given';
-  if (!adminSelectedUser) return;
-  if (!(await mayManage(adminSelectedUser))) return;
+  if (!(await mayManage(username))) return;
   // No timer: the mute lasts until someone presses Unmute.
-  await db.collection('users').doc(adminSelectedUser).update({ mutedUntil: INDEFINITE_MUTE_UNTIL, muteReason: reason });
-  toast(`Muted ${adminSelectedUser}.`);
-  renderAdminList(); renderAdminActions();
+  await adminPunish(username, { mutedUntil: INDEFINITE_MUTE_UNTIL, muteReason: reason }, `Muted ${username}.`);
 }
-async function adminUnmute() {
-  if (!adminSelectedUser || !(await mayManage(adminSelectedUser))) return;
-  await db.collection('users').doc(adminSelectedUser).update({ mutedUntil: null, muteReason: '' });
-  toast(`Unmuted ${adminSelectedUser}.`);
-  renderAdminList(); renderAdminActions();
+async function adminUnmute(username) {
+  if (await mayManage(username)) await adminPunish(username, { mutedUntil: null, muteReason: '' }, `Unmuted ${username}.`);
 }
-async function adminUnban() {
-  if (!adminSelectedUser) return;
-  await db.collection('users').doc(adminSelectedUser).update({ banned: false, banReason: '', bannedUntil: null });
-  toast(`Unbanned ${adminSelectedUser}.`);
-  renderAdminList(); renderAdminActions();
+async function adminUnban(username) {
+  await adminPunish(username, { banned: false, banReason: '', bannedUntil: null }, `Unbanned ${username}.`);
 }
 // (ADMIN_API, the Owner tools' address, is set at the top, next to the database)
 // The Realtime Database (the games' shared lobby, database.rules.json) can't look at profiles, so it knows who is writing
@@ -26371,16 +26726,20 @@ function showPasswordHelp(username) {
   showUnusedCodes(username);
 }
 async function showUnusedCodes(username) {
-  let ids = [];
+  let ids = null;
   try { ids = (await db.collection('loginCodes').where('username', '==', username).get()).docs.map(d => d.id); } catch (e) {}
   const box = $('admin-pass-codes');
   if (!box || adminSelectedUser !== username) return;
+  if (!ids) { box.innerHTML = '<div class="ab-note" style="margin-top:8px">Could not load the unused one-time passwords.</div>'; return; }
   box.innerHTML = ids.length ? `<div class="ab-row" style="margin-top:8px"><span class="ab-note">${plural(ids.length, 'unused one-time password')}.</span>
     <button class="btn-secondary slim" id="admin-codes-cancel">Cancel ${ids.length === 1 ? 'It' : 'Them'}</button></div>` : '';
   if ($('admin-codes-cancel')) $('admin-codes-cancel').onclick = async () => {
-    await Promise.all(ids.map(id => db.collection('loginCodes').doc(id).delete().catch(() => {})));
-    if ($('admin-pass-out')) $('admin-pass-out').innerHTML = '';
-    toast(ids.length === 1 ? 'It won\'t work anymore.' : 'They won\'t work anymore.');
+    const res = await Promise.allSettled(ids.map(id => db.collection('loginCodes').doc(id).delete()));
+    if (res.some(x => x.status === 'rejected')) toast(ids.length === 1 ? 'Could not cancel it. It still works.' : 'Could not cancel all of them. Try again.', 'error');
+    else {
+      if ($('admin-pass-out')) $('admin-pass-out').innerHTML = '';
+      toast(ids.length === 1 ? 'It won\'t work anymore.' : 'They won\'t work anymore.');
+    }
     showUnusedCodes(username);
   };
 }
@@ -26448,26 +26807,29 @@ async function adminRemoveItem(username, field, id) {
   });
 }
 
-async function adminDelete() {
+async function adminDelete(target) {
   if (!isOwner) { toast('Only the owner can delete accounts.', 'error'); return; }
-  if (!adminSelectedUser || !guardPlatformTarget(adminSelectedUser)) return;
-  const target = adminSelectedUser;
+  if (!guardPlatformTarget(target)) return;
   confirmAction({
     title: 'Delete Account', body: `Immediately delete ${target} and all their data, DMs, groups and friend entries? This cannot be undone.`, confirmLabel: 'Delete Account',
     onConfirm: async () => {
       try {
-        const token = await auth.currentUser.getIdToken(true);
-        const r = await fetch(`${ADMIN_API}/terminate`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain' },
-          body: JSON.stringify({ token, username: target }),
-        });
-        const j = await r.json().catch(() => ({}));
+        let r, j, round = 0;
+        do {   // (a big account takes several rounds)
+          const token = await auth.currentUser.getIdToken(!round);
+          r = await fetch(`${ADMIN_API}/terminate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain' },
+            body: JSON.stringify({ token, username: target }),
+          });
+          j = await r.json().catch(() => ({}));
+        } while (r.ok && j.hasMore && ++round < 200);
         if (!r.ok || !j.ok) throw new Error(j.error || 'Could not delete account.');
         delete profileCache[target];
+        if (j.authDeleted === false) { toast(`${target}'s data is deleted, but the sign-in is still there. Delete the account again to remove it.`, 'error'); return; }
         toast(`${target} was deleted from the database.`);
       } catch (e) { toast(e.message || 'Could not delete account.', 'error'); return; }
-      adminSelectedUser = null;
+      if (adminSelectedUser === target) adminSelectedUser = null;
       renderAdminList();
     },
   });
@@ -26497,10 +26859,9 @@ async function cleanupDeletedAccount(target) {
   return done;
 }
 // Owner-only rehearsal: identical sequence for the target, but it just signs them out.
-async function adminFakeDelete() {
+async function adminFakeDelete(target) {
   if (!isOwner) { toast('Only the owner can fake delete.', 'error'); return; }
-  if (!adminSelectedUser || !guardPlatformTarget(adminSelectedUser)) return;
-  const target = adminSelectedUser;
+  if (!guardPlatformTarget(target)) return;
   confirmAction({
     title: 'Fake Delete', body: `Play the full Account Terminated sequence for ${target}? Nothing is deleted. They are only signed out at the end.`, confirmLabel: 'Fake Delete', danger: false,
     onConfirm: async () => {
@@ -26590,8 +26951,8 @@ function avatarBox(u, size) {
 
 // Games write Toblox-shaped changes. `coins` is the Orb balance: what a game paid out goes to the server (queueEarn(),
 // v4.57), what it cost comes off right here, and everything else is stored under `tb`.
-async function dbUpdateUser(uid, changes) {
-  const update = {};
+async function dbUpdateUser(uid, changes, idle) {   // (idle: only what Cookie Clicker baked while it's closed, see GAME_SYNC)
+  const update = {}, stamps = [];
   for (const [key, val] of Object.entries(changes)) if (key !== 'coins') update['tb.' + key] = val;
   let spend = 0;
   if (uid === myUid) {
@@ -26602,12 +26963,63 @@ async function dbUpdateUser(uid, changes) {
       else if (delta < 0) spend = delta;
     }
     Object.assign(UC, changes);
+    for (const g in GAME_SYNC) {
+      if (!Object.keys(changes).some(k => GAME_SYNC[g].test(k))) continue;
+      const id = GAME_PAGE + (++gameRevN), was = gameRevs[g], rev = `${idle && was ? was.split('|')[0] : id}|${id}`;
+      gameRevs[g] = update[`tb.${g}Rev`] = rev;
+      gameSaving[g] = (gameSaving[g] || 0) + 1;
+      stamps.push([g, was, rev]);
+    }
   }
-  if (spend && !hasInfiniteOrbs(myProfile)) {   // (infinite Orbs never go down, v4.64)
-    await flushEarn();   // Orbs a game just paid have to be in before they can be spent
-    update.orbs = firebase.firestore.FieldValue.increment(spend);
+  try {
+    if (spend && !hasInfiniteOrbs(myProfile)) {   // (infinite Orbs never go down, v4.64)
+      await flushEarn();   // Orbs a game just paid have to be in before they can be spent
+      update.orbs = firebase.firestore.FieldValue.increment(spend);
+    }
+    if (Object.keys(update).length) await db.collection('users').doc(uid).update(update);
+  } catch (e) {
+    stamps.forEach(([g, was, rev]) => { if (gameRevs[g] === rev) gameRevs[g] = was; });
+    throw e;
+  } finally {
+    stamps.forEach(([g]) => { gameSaving[g]--; });
+    if (stamps.length && myUid === uid && gameStateOwner === uid && myProfile) syncGames(myProfile.tb);
   }
-  if (Object.keys(update).length) await db.collection('users').doc(uid).update(update);
+}
+
+// One account open twice (two devices or tabs): every save of a game that keeps something writes a new stamp with it
+// (tb.<game>Rev). A page that sees a stamp it didn't write takes over that game's saved state, because each page only
+// read it at sign-in and would write its own older one back. A stamp is "<last real move>|<this save>": cookies baked
+// while Cookie Clicker is closed keep the first half, so they never replace what someone is playing elsewhere.
+const GAME_SYNC = { cookie: /^cookie/, gg: /^gg[A-Z]/, dw: /^dw/, su: /^su/ };
+const GAME_BESTS = ['geoBest', 'snakeBest', 'mergeBest', 'typingBest', 'aimBest', 'blastBest', 'stackBest', 'crushBest', 'brickBest', 'simonBest', 'mazeBest'];
+const GAME_PAGE = Math.random().toString(36).slice(2, 10) + '-';
+let gameRevs = {}, gameSeen = new Set(), gameSaving = {}, gameRevN = 0;   // gameRevs: the stamps of what UC holds now
+const GAME_REDRAW = {
+  cookie: () => { _cookieSavedSig = cookieSig(); if (currentGameId === 'cookie') { renderCookieShop(); updateCookieView(); } },
+  gg: () => { if (currentGameId !== 'growgarden') return; ggInitState(); _ggSavedSig = JSON.stringify(ggSaveData()); if (!ggVisit) renderGardenAll(); },
+  dw: () => { if (currentGameId !== 'dailyword') return; const typed = dwState && dwState.current; renderDailyWord(); if (typed && dwState && !dwState.done) { dwState.current = typed; dwDraw(); } },
+  su: () => { if (currentGameId !== 'sudoku') return; const sel = suState ? suState.sel : -1; renderSudoku(); if (suState) { suState.sel = sel; suDraw(); } },
+};
+function syncGames(tb) {
+  if (!tb) return;
+  for (const k of GAME_BESTS) if (Number(tb[k]) > (Number(UC[k]) || 0)) UC[k] = tb[k];
+  if (tb.memoryBest > 0 && !(UC.memoryBest <= tb.memoryBest && UC.memoryBest > 0)) UC.memoryBest = tb.memoryBest;   // (fewer moves is better)
+  if (typeof tb.mazeClr === 'string' && tb.mazeClr !== UC.mazeClr) {   // (one character a level: cleared on either counts)
+    const a = typeof UC.mazeClr === 'string' ? UC.mazeClr : '', b = tb.mazeClr;
+    UC.mazeClr = Array.from({ length: Math.max(a.length, b.length) }, (_, i) => (a[i] === '1' || b[i] === '1' ? '1' : a[i] || b[i])).join('');
+  }
+  const mine = r => String(r || '').split('|').pop().startsWith(GAME_PAGE);
+  for (const g in GAME_SYNC) {
+    const rev = tb[g + 'Rev'], cur = gameRevs[g];
+    if (typeof rev !== 'string' || rev === cur || gameSaving[g] > 0 || (mine(cur) && (mine(rev) || gameSeen.has(rev)))) continue;   // (the same, or older than what's here)
+    gameSeen.add(rev); gameRevs[g] = rev;
+    if (g === 'cookie' && cur && cur.split('|')[0] === rev.split('|')[0]) {   // the same run with only baking in between: the one with more stays
+      const more = (UC.cookiesAllTime || 0) - (tb.cookiesAllTime || 0);
+      if (currentGameId === 'cookie' || more >= 0) { if (more > 0) _cookieSavedSig = ''; continue; }
+    }
+    for (const k of Object.keys(tb)) if (GAME_SYNC[g].test(k)) UC[k] = tb[k];
+    GAME_REDRAW[g]();
+  }
 }
 
 // Called from the profile snapshot: load saved game state once per login, then
@@ -26617,8 +27029,10 @@ function syncGameState(profile) {
     gameStateOwner = myUid;
     Object.keys(UC).forEach(k => delete UC[k]);
     Object.assign(UC, gameDefaults(), profile.tb || {});
+    gameRevs = {}; gameSeen = new Set(); gameSaving = {};
+    for (const g in GAME_SYNC) if (UC[g + 'Rev']) { gameRevs[g] = String(UC[g + 'Rev']); gameSeen.add(gameRevs[g]); }
     startCookieEngine();
-  }
+  } else syncGames(profile.tb);
   UC.coins = settledOrbs = (profile.orbs || 0) + pendingOrbs();
   refreshCaps();
 }
@@ -26645,7 +27059,8 @@ const earnCap = () => {
   return sp ? sp.earnCap : EARN_CAP;
 };
 let earnGotKnown = null;   // { day, got, at }: what games have paid you today, as the server last said (v4.68)
-let earnQueued = 0, earnSending = 0, earnFor = null, earnTimer = 0, earnTries = 0, earnChain = Promise.resolve(), earnCapDay = '', lastIdToken = '';
+let earnBatch = null;      // { id, n }: the Orbs being sent. Kept until the server answers; the id stops it from adding them twice
+let earnQueued = 0, earnFor = null, earnTimer = 0, earnTries = 0, earnChain = Promise.resolve(), earnCapDay = '', lastIdToken = '';
 async function orbsCall(route, body, o) {   // (o: more fetch options)
   if (!auth.currentUser) throw new Error('Sign in again, then try once more.');
   const token = lastIdToken = await auth.currentUser.getIdToken();
@@ -26659,6 +27074,8 @@ async function orbsCall(route, body, o) {   // (o: more fetch options)
       declined: !!j.declined,
       bricked: !!j.bricked,
       needCard: !!j.needCard,
+      noCredit: !!j.noCredit,
+      needForfeit: !!j.needForfeit,
       code: j.code || '',
       declines: j.declines,
       quota: j.quota,
@@ -26672,7 +27089,7 @@ async function orbsCall(route, body, o) {   // (o: more fetch options)
   return j;
 }
 // Orbs still on their way to the server count in the balance games show.
-function pendingOrbs() { return earnFor === myUid ? earnQueued + earnSending : 0; }
+function pendingOrbs() { return earnFor === myUid ? earnQueued + (earnBatch ? earnBatch.n : 0) : 0; }
 // Enough Orbs for something that costs n? (Infinite Orbs from the Owner panel always are, v4.64.)
 function hasOrbsFor(n) { return !!(myProfile && (hasInfiniteOrbs(myProfile) || (myProfile.orbs || 0) + pendingOrbs() >= n)); }
 function settleOrbs() {
@@ -26683,7 +27100,7 @@ function settleOrbs() {
 // What games pay is gathered for a moment and sent together, so a game that pays often makes one request.
 function queueEarn(n) {
   if (typeof isAccountBricked === 'function' && isAccountBricked()) return;
-  if (earnFor !== myUid) { earnQueued = 0; earnFor = myUid; }
+  if (earnFor !== myUid) { earnQueued = 0; earnBatch = null; earnFor = myUid; }
   earnQueued += n;
   if (auth.currentUser) auth.currentUser.getIdToken().then(t => { lastIdToken = t; }).catch(() => {});
   if (!earnTimer) earnTimer = setTimeout(flushEarn, 10000);   // (closing a game, buying something or leaving sends it right away)
@@ -26695,24 +27112,31 @@ function flushEarn() {
   return earnChain;
 }
 async function sendEarn() {
-  const n = earnQueued, who = earnFor;
-  if (!n || !who || who !== myUid) { earnQueued = 0; return; }
-  if (typeof isAccountBricked === 'function' && isAccountBricked()) { earnQueued = 0; return; }
-  earnQueued = 0; earnSending += n;
+  const who = earnFor;
+  if (!who || who !== myUid || (typeof isAccountBricked === 'function' && isAccountBricked())) { earnQueued = 0; earnBatch = null; return; }
+  if (!earnBatch) {
+    if (!earnQueued) return;
+    earnBatch = { id: crypto.randomUUID(), n: earnQueued };
+    earnQueued = 0;
+  }
+  const b = earnBatch, mine = () => earnBatch === b && myUid === who;
+  let more = false;
   try {
-    const res = await orbsCall('earn', { n });
+    const res = await orbsCall('earn', { n: b.n, id: b.id });
+    if (mine()) { earnBatch = null; more = earnQueued > 0; }
     earnTries = 0;
     if (Number.isFinite(res.cap) && Number.isFinite(res.left)) earnGotKnown = { day: new Date().toISOString().slice(0, 10), got: Math.max(0, res.cap - res.left), at: Date.now() };
-    if (res.added < n) earnCapped();
+    if (res.added < b.n) earnCapped();
     if (window.FxSeason) FxSeason.earned(res.xp);   // (Orbs from games are Seasonal Pass XP too)
   } catch (e) {
-    // no connection: tried again a few times, a little later each time; anything else (signed out, banned) drops it
-    if (e.offline && ++earnTries <= 3 && myUid === who) { earnQueued += n; earnTimer = setTimeout(flushEarn, 5000 * earnTries); }
-    else console.warn('Orbs not added:', e.message);
-  } finally {
-    earnSending -= n;
-    settleOrbs();
-  }
+    // no connection, or the server is busy: sent again until it answers, a little later each time. Anything else (signed out,
+    // banned) drops it
+    const again = e.offline || e.code === 'auth/network-request-failed' || e.status === 409 || e.status === 429 || e.status >= 500;
+    if (!mine()) return;
+    if (again) { clearTimeout(earnTimer); earnTimer = setTimeout(flushEarn, Math.min(60000, 5000 * ++earnTries)); }
+    else { earnBatch = null; console.warn('Orbs not added:', e.message); }
+  } finally { settleOrbs(); }
+  if (more) await sendEarn();   // (what a game paid meanwhile)
 }
 // The day the limit counts is UTC, so it starts over at a different hour wherever you are.
 function earnResetText() {
@@ -26757,20 +27181,23 @@ function loadEarnLeft() {
   if (myUid) earnRoom().catch(() => {});
 }
 // Leaving: what's waiting goes now, and on the way out (pagehide) by beacon, which needs no answer.
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && earnQueued) flushEarn(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && pendingOrbs()) flushEarn(); });
+addEventListener('online', () => { if (pendingOrbs()) flushEarn(); });
 addEventListener('pagehide', () => {
-  if (earnQueued > 0 && earnFor === myUid && lastIdToken && navigator.sendBeacon) {
-    navigator.sendBeacon(`${ADMIN_API}/earn`, JSON.stringify({ token: lastIdToken, n: earnQueued }));
-    earnQueued = 0;
-  }
+  if (earnFor !== myUid || !lastIdToken || !navigator.sendBeacon) return;
+  const send = b => navigator.sendBeacon(`${ADMIN_API}/earn`, JSON.stringify({ token: lastIdToken, n: b.n, id: b.id }));
+  if (earnBatch) send(earnBatch);
+  if (earnQueued > 0) send({ id: crypto.randomUUID(), n: earnQueued });
+  earnBatch = null; earnQueued = 0;
 });
 
-// The Shop's built-in prices, for functions/api/admin/buy, which can't read this file: the Owner's and Co-Owners' apps
+// The Shop's built-in prices, without staff's price edits (the server reads those from config/shopOverrides itself, so one
+// counts as soon as it's saved or reset), for functions/api/admin/buy, which can't read this file: the Owner's and Co-Owners' apps
 // save them to shopPrices/builtin whenever they differ (unless a newer version of Frixion already saved its own).
 function builtinShopPrices() {
   const lists = { decorations: AVATAR_DECORATIONS, nameplates: NAMEPLATES, profile_effects: PROFILE_EFFECTS, profile_frames: PROFILE_FRAMES, badges: SHOP_BADGES, themes: SHOP_THEMES, banners: SHOP_BANNERS, music: MUSIC_TRACKS, fonts: SHOP_FONTS, titles: SHOP_TITLES };
   const out = Object.fromEntries(Object.entries(lists).map(([cat, list]) =>
-    [cat, Object.fromEntries(list.filter(i => !i.disabled && Number.isInteger(i.price) && i.price >= 0).map(i => [i.id, i.price]))]));
+    [cat, Object.fromEntries(list.map(i => [i, (builtinShopOriginals.get(shopOverrideKey(cat, i.id)) || i).price]).filter(([i, price]) => !i.disabled && Number.isInteger(price) && price >= 0).map(([i, price]) => [i.id, price]))]));
   out.avatar = Object.fromEntries(avatarKit.ITEMS.map(i => [i.id, i.disabled ? -1 : i.price]));   // (the server knows these prices itself too, so one that isn't for sale has to say so: -1)
   return out;
 }
@@ -27026,8 +27453,11 @@ function startCookieEngine(){
   _cookieSavedSig=cookieSig(); _cookieSaveAt=Date.now();   // just loaded: nothing to save yet
   ccStartContent();
   if(cookieEngine) clearInterval(cookieEngine);
-  let achTick=0;
+  let achTick=0, tickAt=Date.now();
   cookieEngine=setInterval(()=>{
+    const now=Date.now();
+    if(now-tickAt>150000) _cookieSaveAt=now;   // (the device was asleep: hear what other devices saved before saving here)
+    tickAt=now;
     const cps=cookieCPS(); if(cps>0){ const add=cps*0.2*cookieMult()*ccRushMult(); UC.cookies=(UC.cookies||0)+add; UC.cookiesAllTime=(UC.cookiesAllTime||0)+add; UC.cookiesRun=cookieBaked()+add; }
     UC.cookieRunSecs=(UC.cookieRunSecs||0)+0.2;
     if(currentGameId==='cookie'){ updateCookieView(); if(++achTick%10===0) ccCheckAch(); }
@@ -27042,7 +27472,7 @@ async function saveCookies(){
   const sig=cookieSig(); if(sig===_cookieSavedSig) return;   // nothing new: no write
   _cookieSavedSig=sig; UC.cookieLastSave=Date.now();
   try{ await dbUpdateUser(getU(), {cookies:UC.cookies, cookiesAllTime:UC.cookiesAllTime, cookiesRun:cookieBaked(), cookieRunSecs:UC.cookieRunSecs||0, cookieBuildings:UC.cookieBuildings, cookieUpgrades:UC.cookieUpgrades||[], cookieLastSave:UC.cookieLastSave,
-    cookieAch:UC.cookieAch||[], cookieClicks:UC.cookieClicks||0, cookieLucky:UC.cookieLucky||0, cookieCashouts:UC.cookieCashouts||0, cookieBestRun:UC.cookieBestRun||0}); }catch(e){}
+    cookieAch:UC.cookieAch||[], cookieClicks:UC.cookieClicks||0, cookieLucky:UC.cookieLucky||0, cookieCashouts:UC.cookieCashouts||0, cookieBestRun:UC.cookieBestRun||0}, currentGameId!=='cookie'); }catch(e){ _cookieSavedSig=''; }
 }
 // Achievements (v4.62): checked every 2 seconds while the game is open, and right after a buy or a cash-out.
 function ccStats(){
@@ -27082,7 +27512,7 @@ function ccCatchLucky(){
   else { ccBuff.storm=Date.now()+15000; showToast('Lucky Crumb: Click Storm! Clicks x10 for 15 seconds.'); }
   ccCheckAch(); updateCookieView(); ccScheduleLucky();
 }
-function ccCleanup(){ ccStopLucky(true); }
+function ccCleanup(){ if(currentGameId==='cookie') saveCookies(); ccStopLucky(true); }   // (closing it saves the clicks right away)
 // Buying several buildings at once (v4.62): the price of the next n, and how many you can afford.
 function ckPriceN(b,owned,n){ const g=b.growth||1.15; return Math.floor(b.base*Math.pow(g,owned)*(Math.pow(g,n)-1)/(g-1)); }
 function ckMaxAfford(b,owned){ const g=b.growth||1.15, c=UC.cookies||0, first=b.base*Math.pow(g,owned); if(c<first) return 0; return Math.max(1, Math.floor(Math.log(1+c*(g-1)/first)/Math.log(g))); }
@@ -27213,7 +27643,7 @@ function cashOutCookies(){
       UC.cookies=0; UC.cookiesRun=0; UC.cookieRunSecs=0; UC.cookieBuildings={}; UC.cookieUpgrades=[];
       UC.coins=(UC.coins||0)+paid;
       ccCheckAch();
-      await dbUpdateUser(getU(), {coins:UC.coins, cookies:0, cookiesRun:0, cookieRunSecs:0, cookieBuildings:{}, cookieUpgrades:[], cookieBestRun:UC.cookieBestRun, cookieCashouts:UC.cookieCashouts, cookieAch:UC.cookieAch||[]});
+      await dbUpdateUser(getU(), {coins:UC.coins, cookiesAllTime:UC.cookiesAllTime||0, cookieClicks:UC.cookieClicks||0, cookieLucky:UC.cookieLucky||0, cookies:0, cookiesRun:0, cookieRunSecs:0, cookieBuildings:{}, cookieUpgrades:[], cookieBestRun:UC.cookieBestRun, cookieCashouts:UC.cookieCashouts, cookieAch:UC.cookieAch||[]});
       _cookieSavedSig=cookieSig();   // (that was the save)
       refreshCaps();
       if(currentGameId==='cookie'){ renderCookieShop(); updateCookieView(); }
@@ -27469,6 +27899,7 @@ function ggInitState(){
   if(!UC) return;
   if(UC.ggInfSheckles===true || UC.ggSheckles>=GG_MAX_FINITE) UC.ggSheckles=Infinity;
   else if(typeof UC.ggSheckles!=='number') UC.ggSheckles=50;
+  if(UC.ggSheckles<0) UC.ggSheckles=0;   // (left by a double cash-out)
   if(UC.ggInfShecklesAllTime===true || UC.ggShecklesAllTime>=GG_MAX_FINITE) UC.ggShecklesAllTime=Infinity;
   else if(typeof UC.ggShecklesAllTime!=='number') UC.ggShecklesAllTime=0;
   if(!Array.isArray(UC.ggPlots)) UC.ggPlots=[];
@@ -27666,6 +28097,7 @@ function renderGardenAll(){
         <div id="gg-shopbody"></div>
       </div>
     </div>`;
+  document.getElementById('gg-plots').onpointerdown=()=>{ ggPressUntil=Date.now()+2000; };
   renderGGPlots(); renderGardenPets(); renderGGShop(); updateGGBank(); ggWeatherTick(true); ggQuestBadge();
 }
 // The weather line above the garden, and the weather drawn over it. force: redraw even if nothing changed.
@@ -27686,7 +28118,7 @@ function ggWeatherTick(force){
   _ggStockShown=w;
   const rs=document.getElementById('gg-restock'); if(rs) rs.textContent='Restocks in '+ggClock(GG_RESTOCK_MS-(now%GG_RESTOCK_MS));
 }
-function ggSetShopTab(t){ ggShopTab=t; document.querySelectorAll('.gg-shoptab').forEach(b=>b.classList.toggle('on', b.dataset.tab===t)); renderGGShop(); renderGGPlots(); }
+function ggSetShopTab(t){ const body=document.getElementById('gg-shopbody'); if(t==='trades'&&body) body.innerHTML=''; ggShopTab=t; document.querySelectorAll('.gg-shoptab').forEach(b=>b.classList.toggle('on', b.dataset.tab===t)); renderGGShop(); renderGGPlots(); }
 function ggToggleShovel(){ ggShovel=!ggShovel; const b=document.querySelector('.gg-shovel-btn'); if(b) b.classList.toggle('on',ggShovel); renderGGPlots(); if(ggShovel) showToast('Shovel ready. Tap a plant to dig it up.'); }
 function renderGGPlots(){
   const wrap=document.getElementById('gg-plots'); if(!wrap) return;
@@ -27710,8 +28142,13 @@ function renderGGPlots(){
       <span class="gg-plant" style="${ready?'':'opacity:'+(0.4+0.6*prog).toFixed(2)+';transform:scale('+(0.7+0.3*prog).toFixed(2)+')'}">${s?s.ic:'🌱'}</span>
       ${ready?`<span class="gg-ready-tag">${fmtWeight(ggPlotWeight(p))}${muts.length?' &middot; x'+fmtNum(ggMutMult(muts)):''}</span>`:`<div class="gg-grow"><div class="gg-grow-bar" style="width:${pct}%"></div></div>`}</div>`;
   }
-  wrap.innerHTML=html;
+  if(wrap._html===html) return;
+  wrap._html=html; wrap.innerHTML=html;
 }
+// While the mouse is down on a plot, the engine leaves the plots alone: a plot that's drawn again between pressing and
+// letting go never gets the click.
+let ggPressUntil=0;
+['pointerup','pointercancel'].forEach(ev=>addEventListener(ev,()=>{ if(ggPressUntil) setTimeout(()=>{ ggPressUntil=0; },0); }));
 // ---- Visiting someone else's garden (v4.68, request 64) ----
 // Their garden as it is right now, read from their profile (one read), drawn like yours with nothing to tap or buy. It
 // replaces your garden on the screen until Back to My Garden; your garden keeps growing (and saving) meanwhile.
@@ -27839,6 +28276,7 @@ function ggMove(items,sign){ GG_KINDS.forEach(kind=>Object.entries((items&&items
 // go. Someone who keeps their garden private can't be offered trades, but their own offer can be changed: their side
 // then lists only what that offer had.
 let ggTradeWith=null, ggTradeCounter=null;
+const GG_TRADE_KINDS_MOST=20, GG_TRADE_MOST=999;   // the most a side can hold: different things, and of each (tradeItems on the server)
 let ggTradeSel={side:null,keys:new Set()};   // (#144) the items picked by clicking them; one side at a time
 const GG_TRADE_DESC='Pick how many of each to give and get. What you give is held in the trade until they accept or decline.';
 async function ggOpenTrade(name,counterOf){
@@ -27857,9 +28295,9 @@ async function ggOpenTrade(name,counterOf){
     const rows=[];
     GG_KINDS.forEach(kind=>Object.entries((bp&&bp[kind])||{}).forEach(([id,n])=>{
       n=Math.floor(Number(n)||0); if(!(n>0)||!ggOkId(id)) return;
-      const it=ggItem(kind,id), nm=escapeHtml(it?it.name:id), blind=side==='want'&&hidden, max=blind?999:n, v=Math.min(max,start(side,kind,id));
+      const it=ggItem(kind,id), nm=escapeHtml(it?it.name:id), blind=side==='want'&&hidden, max=blind?GG_TRADE_MOST:Math.min(GG_TRADE_MOST,n), v=Math.min(max,start(side,kind,id));
       rows.push(`<div class="gg-trade-row${v?' on':''}" data-side="${side}" data-key="${kind}|${id}"><span class="gg-seed-ic">${it?it.ic:'?'}</span><span class="gg-trade-name">${nm}<small>${blind?`${n} in their offer`:`${n} ${side==='give'?'in your backpack':'in theirs'}`}</small></span>
-        <span class="gg-step"><button type="button" data-step="-1" aria-label="One less ${nm}">\u2212</button><input type="text" inputmode="numeric" autocomplete="off" value="${v}" data-trade="${side}" data-kind="${kind}" data-id="${id}" data-max="${max}" data-all="${n}" aria-label="How many ${nm}"><button type="button" data-step="1" aria-label="One more ${nm}">+</button></span></div>`);
+        <span class="gg-step"><button type="button" data-step="-1" aria-label="One less ${nm}">\u2212</button><input type="text" inputmode="numeric" autocomplete="off" value="${v}" data-trade="${side}" data-kind="${kind}" data-id="${id}" data-max="${max}" data-all="${Math.min(max,n)}" aria-label="How many ${nm}"><button type="button" data-step="1" aria-label="One more ${nm}">+</button></span></div>`);
     }));
     return rows.join('')||`<div class="gg-empty">${side==='give'?'Your backpack is empty. Buy seeds or sprinklers first.':'Their backpack is empty right now.'}</div>`;
   };
@@ -27927,6 +28365,7 @@ $('gg-trade-modal').addEventListener('change',ev=>{ const inp=ev.target.closest(
 $('gg-trade-send').onclick=async()=>{
   const give=ggTradePicked('give'), want=ggTradePicked('want'), to=ggTradeWith, counter=ggTradeCounter;
   if(ggTradeText(give)==='nothing'&&ggTradeText(want)==='nothing'){ showToast('Pick what you give or what you want.'); return; }
+  if([give,want].some(x=>GG_KINDS.reduce((n,k)=>n+Object.keys(x[k]).length,0)>GG_TRADE_KINDS_MOST)){ showToast('A trade can hold up to '+GG_TRADE_KINDS_MOST+' different things on each side.'); return; }
   if(!ggHas(give)){ showToast('Your backpack doesn\'t have all of that.'); return; }
   $('gg-trade-send').disabled=true;
   try{
@@ -27939,7 +28378,7 @@ $('gg-trade-send').onclick=async()=>{
     try{ await saveGarden(true); }catch(err){ await dbUpdateUser(getU(), { ggBackpack: ggBp() }); }   // the trade holds them now
     closeModal('gg-trade-modal');
     showToast(counter?`Sent your counteroffer to ${to}. Their first offer was declined.`:`Offer sent to ${to}. It's in your Trades tab until they answer.`);
-    if(currentGameId==='growgarden'){ if(!ggVisit) renderGGShop(); }
+    if(currentGameId==='growgarden'&&!ggVisit){ if(ggShopTab==='trades') ggRenderTrades(); else renderGGShop(); }
   }catch(e){ showToast(e.message||'Could not send the offer.'); }
   finally{ $('gg-trade-send').disabled=false; }
 };
@@ -27968,7 +28407,7 @@ async function ggCollectTrades(list){
 }
 async function ggRenderTrades(){
   const body=document.getElementById('gg-shopbody'); if(!body) return;
-  body.innerHTML='<div class="gg-empty">Loading trades...</div>';
+  body.innerHTML='<div class="gg-empty gg-trade-load">Loading trades...</div>';
   let got;
   try{ got=await ggLoadTrades(); }catch(e){ if(ggShopTab==='trades') body.innerHTML='<div class="gg-empty">Could not load trades.</div>'; return; }
   if(ggShopTab!=='trades'||!document.getElementById('gg-shopbody')) return;
@@ -28091,7 +28530,7 @@ function ggDrawShop(body){
   if(ggShopTab==='sell'){ body.innerHTML=ggSellShopHtml(); return; }
   if(ggShopTab==='quests'){ body.innerHTML=ggQuestsHtml(); return; }
   if(ggShopTab==='backpack'){ body.innerHTML=ggBackpackHtml(); return; }
-  if(ggShopTab==='trades'){ ggRenderTrades(); return; }
+  if(ggShopTab==='trades'){ if(!body.querySelector('.gg-trade-new,.gg-trade-load')) ggRenderTrades(); return; }   // (they refresh themselves: a harvest doesn't read them all again)
     const rows=GG_SEEDS.map(s=>{
     const sel=ggSel===s.id;
     const left=ggStockLeft(s,'seeds');
@@ -28326,22 +28765,26 @@ function ggExpand(){
   renderGGPlots(); updateGGBank(); saveGarden();
   showToast('New plot unlocked. You now have '+UC.ggUnlocked+' plots.');
 }
+let ggCashing=false;
 async function ggCashOut(){
-  if(!UC) return;
-  let caps=Math.floor((UC.ggSheckles||0)/GG_CASH_RATE);
-  if(caps<1){ showToast('Need at least '+fmtNum(GG_CASH_RATE)+' Sheckles to cash out.'); return; }
-  // only what today's limit from games still has room for (v4.57); the rest of the Sheckles stay
-  const room=await earnRoom();
-  if(room<1){ showToast(earnCapText()); return; }
-  caps=Math.min(caps, room);
-  const isInf=UC.ggSheckles===Infinity || UC.ggInfSheckles===true || UC.ggSheckles>=GG_MAX_FINITE;
-  if(!isInf && Number.isFinite(UC.ggSheckles)) UC.ggSheckles-=caps*GG_CASH_RATE;
-  UC.coins=(UC.coins||0)+caps; trackQuest('caps',caps);
-  const p=dbUpdateUser(getU(), { ggSheckles:ggFiniteNum(UC.ggSheckles), ggInfSheckles:isInf, coins:UC.coins });
-  if(isInf) UC.ggSheckles=Infinity;
-  await p;
-  refreshCaps(); updateGGBank(); renderGGShop();
-  showToast('Cashed out '+fmtOrbs(caps)+' Orb'+(caps>1?'s':'')+'!');
+  if(!UC||ggCashing) return;   // (one at a time: a double click paid twice)
+  if((UC.ggSheckles||0)<GG_CASH_RATE){ showToast('Need at least '+fmtNum(GG_CASH_RATE)+' Sheckles to cash out.'); return; }
+  ggCashing=true;
+  try{
+    // only what today's limit from games still has room for (v4.57); the rest of the Sheckles stay
+    const room=await earnRoom();
+    if(room<1){ showToast(earnCapText()); return; }
+    const caps=Math.min(Math.floor((UC.ggSheckles||0)/GG_CASH_RATE), room);   // (counted now: some may have been spent meanwhile)
+    if(caps<1) return;
+    const isInf=UC.ggSheckles===Infinity || UC.ggInfSheckles===true || UC.ggSheckles>=GG_MAX_FINITE;
+    if(!isInf && Number.isFinite(UC.ggSheckles)) UC.ggSheckles-=caps*GG_CASH_RATE;
+    UC.coins=(UC.coins||0)+caps; trackQuest('caps',caps);
+    const p=dbUpdateUser(getU(), { ggSheckles:ggFiniteNum(UC.ggSheckles), ggInfSheckles:isInf, coins:UC.coins });
+    if(isInf) UC.ggSheckles=Infinity;
+    await p;
+    refreshCaps(); updateGGBank(); renderGGShop();
+    showToast('Cashed out '+fmtOrbs(caps)+' Orb'+(caps>1?'s':'')+'!');
+  } finally { ggCashing=false; }
 }
 function ggFloat(i, text, mut){
   try{
@@ -28354,7 +28797,7 @@ function ggFloat(i, text, mut){
 }
 function startGGEngine(){ stopGGEngine(); ggEngine=setInterval(()=>{
   if(currentGameId==='growgarden' && document.getElementById('gg-plots')){
-    renderGGPlots();
+    if(Date.now()>ggPressUntil) renderGGPlots();
     ggWeatherTick();
     if(Date.now()-_ggPetStepAt>2600){ _ggPetStepAt=Date.now(); ggPetStep(); }
   }
@@ -28421,11 +28864,30 @@ function renderGeoDash(){
   </div>`;
   gdInit();
 }
+// These games draw 380 high, whatever height the CSS gives the canvas (it's lower on phones), so the width follows the
+// shape it's shown in. Otherwise the picture is squashed.
+function gameCanvasW(cv, least){ const w=(cv.parentElement&&cv.parentElement.clientWidth)||640, h=cv.clientHeight; return Math.max(least, Math.round(h>40?w*380/h:w)); }
+// Turning the phone (or resizing the window) changes that shape. Between runs the game is set up again for it; during one
+// the picture stays whole, with room at the sides (object-fit in style.css).
+const GAME_FIT={ geodash:[()=>gdState,gdInit], stack:[()=>stState,stInit], brick:[()=>bkState,bkInit], snake:[()=>snakeState,snakeInit] };
+let gameFitTimer=0;
+addEventListener('resize',()=>{
+  if(!GAME_FIT[currentGameId]) return;
+  clearTimeout(gameFitTimer);
+  gameFitTimer=setTimeout(()=>{
+    const fit=GAME_FIT[currentGameId], was=fit&&fit[0]();
+    if(!was||was.running||was.alive||performance.now()-was.dyingAt<1000||!was.cv.isConnected) return;
+    if(was.cv.parentElement.clientWidth===was.boxW) return;   // (a phone's address bar only changes the height)
+    was.cv.style.width=was.cv.style.height='';
+    fit[1]();
+    const s=fit[0](); ['attempts','started','dead','over','dyingAt'].forEach(k=>{ if(was[k]!==undefined) s[k]=was[k]; });
+  },250);
+});
 function gdInit(){
   const cv=document.getElementById('gd-canvas'); if(!cv) return;
-  const W=Math.max(320, (cv.parentElement&&cv.parentElement.clientWidth)||640), H=380;
+  const W=gameCanvasW(cv,320), H=380;
   sharpCanvas(cv,W,H);
-  gdState={ cv, ctx:cv.getContext('2d'), W, H, groundY:H-56, ceil:16, size:28, x:90,
+  gdState={ cv, boxW:cv.parentElement.clientWidth, ctx:cv.getContext('2d'), W, H, groundY:H-56, ceil:16, size:28, x:90,
     y:H-56-28, vy:0, grav:0.96, jump:-13.6, baseSpeed:6.8, speed:6.8, speedMult:1.0, speedIdx:0,
     shipUp:0.62, shipDown:0.50, shipMax:6.8, ufoFlap:-7.6, ufoGrav:0.62, ballMax:10.5, swingMax:7.2, gravDir:1,
     dist:0, score:0, attempts:0, obstacles:[], trail:[], beams:[], sawRot:0,
@@ -28547,7 +29009,7 @@ function gdStart(){
   if(!gdState){ gdInit(); }
   const ov=document.getElementById('gd-overlay'); if(ov) ov.style.display='none';
   const s=gdState;
-  s.started=true; s.dead=false; s.running=true; s.attempts=(s.attempts||0)+1;
+  s.started=true; s.dead=false; s.running=true; s.stepAt=0; s.attempts=(s.attempts||0)+1;
   s.mode='cube'; s.mini=false; s.size=28; s.holding=false; s.gravDir=1; s.y=s.groundY-s.size; s.vy=0; s.grounded=true;
   s.dist=0; s.score=0; s.speedMult=1.0; s.speedIdx=0; s.speed=s.baseSpeed; s.rot=0; s.flash=0; s.shield=false; s.invuln=0; s._egg600=false;
   s.colors=gdThemeColors(); gdSeed();
@@ -28555,9 +29017,25 @@ function gdStart(){
   const att=document.getElementById('gd-att'); if(att) att.textContent=s.attempts;
   gdLoop();
 }
+// How many steps a game has to take for this picture: always 60 a second. They used to take one step for every picture
+// the screen draws, so a 144 Hz screen played 2.4 times as fast as a 60 Hz one.
+function gameSteps(s){
+  const step=1000/60, now=performance.now(); let d=s.stepAt?now-s.stepAt:step; s.stepAt=now;
+  if(Math.abs(d-step)<1.5||d>400) d=step;   // (a normal 60 Hz picture is exactly one step; so is coming back to the tab)
+  s.stepDue=Math.min(100,(s.stepDue||0)+d);
+  const n=Math.floor(s.stepDue/step+0.001);
+  s.stepDue=Math.max(0,s.stepDue-n*step);
+  return n;
+}
 function gdLoop(){
   const s=gdState; if(!s||!s.running) return;
   if(currentGameId!=='geodash'||!document.body.contains(s.cv)){ gdLeave(); return; }
+  for(let n=gameSteps(s);n>0;n--){ gdStep(s); if(!s.running) return; }
+  gdDraw();
+  const sc=document.getElementById('gd-score'); if(sc) sc.textContent=s.score;
+  s.raf=requestAnimationFrame(gdLoop);
+}
+function gdStep(s){
   if(gameBotActive('geodash')) gameBotGeoDash(s);
   s.speed=Math.min(11.4, (s.baseSpeed + s.dist/20000)*s.speedMult);
   s.dist+=s.speed; s.score=Math.floor(s.dist/10);
@@ -28614,10 +29092,7 @@ function gdLoop(){
     else if(o.type==='portal'&&!o.used&&o.x<=s.x+s.size/2){ o.used=true; gdSetMode(s,o.mode,o.mini); }
   }
   if(s.flash>0) s.flash--;
-  if(gdCollide(s)){ if(s.shield){ s.shield=false; s.invuln=s.dist+240; s.flash=18; showToast('Shield used.'); } else { gdDie(); return; } }
-  gdDraw();
-  const sc=document.getElementById('gd-score'); if(sc) sc.textContent=s.score;
-  s.raf=requestAnimationFrame(gdLoop);
+  if(gdCollide(s)){ if(s.shield){ s.shield=false; s.invuln=s.dist+240; s.flash=18; showToast('Shield used.'); } else gdDie(); }
 }
 function gdCollide(s){
   if(s.invuln && s.dist < s.invuln) return false;
@@ -28830,7 +29305,7 @@ function snakeInit(){
   let rows=Math.max(12, Math.floor(340/cell));
   if((cols&1)&&(rows&1)) rows++;
   sharpCanvas(cv,cols*cell,rows*cell);
-  snakeState={ cv, ctx:cv.getContext('2d'), cell, cols, rows, body:[], dir:{x:1,y:0}, nextDir:{x:1,y:0}, food:null, eaten:0, alive:false, started:false, colors:snakeColors(), touch:null, prev:null, stepAt:0, stepMs:130, raf:0, fx:[], eatAt:0, foodAt:0, dyingAt:0 };
+  snakeState={ cv, boxW:cv.parentElement.clientWidth, ctx:cv.getContext('2d'), cell, cols, rows, body:[], dir:{x:1,y:0}, nextDir:{x:1,y:0}, food:null, eaten:0, alive:false, started:false, colors:snakeColors(), touch:null, prev:null, stepAt:0, stepMs:130, raf:0, fx:[], eatAt:0, foodAt:0, dyingAt:0 };
   if(snakeKeyHandler) document.removeEventListener('keydown', snakeKeyHandler);
   snakeKeyHandler=function(e){ if(currentGameId!=='snake'||!snakeState) return; const k=(e.key||'').toLowerCase(); let d=null;
     if(k==='arrowup'||k==='w') d={x:0,y:-1}; else if(k==='arrowdown'||k==='s') d={x:0,y:1}; else if(k==='arrowleft'||k==='a') d={x:-1,y:0}; else if(k==='arrowright'||k==='d') d={x:1,y:0}; else return;
@@ -28900,7 +29375,7 @@ function snakeDraw(){
   const crash=s.dyingAt? now-s.dyingAt : -1;
   const p = s.alive ? Math.min(1,(now-s.stepAt)/s.stepMs) : 1;
   c.save();
-  if(crash>=0 && crash<500){ const k=1-crash/500; c.translate(Math.sin(crash/16)*cell*0.35*k, Math.cos(crash/21)*cell*0.2*k); }
+  if(crash>=0 && crash<500 && shakeAllowed()){ const k=1-crash/500; c.translate(Math.sin(crash/16)*cell*0.35*k, Math.cos(crash/21)*cell*0.2*k); }
   const g=c.createLinearGradient(0,0,0,H); g.addColorStop(0,col.bg); g.addColorStop(1,darken(col.bg,6)); c.fillStyle=g; c.fillRect(-20,-20,W+40,H+40);
   c.strokeStyle='rgba(255,255,255,.04)'; c.lineWidth=1;
   for(let x=cell;x<W;x+=cell){ c.beginPath(); c.moveTo(x+.5,0); c.lineTo(x+.5,H); c.stroke(); }
@@ -28918,7 +29393,7 @@ function snakeDraw(){
     for(let i=0;i<6;i++){ const a=i*Math.PI/3+0.4, d=cell*(0.5+k*1.0); c.beginPath(); c.arc(x+Math.cos(a)*d, y+Math.sin(a)*d, Math.max(0.5,cell*0.09*(1-k)),0,Math.PI*2); c.fill(); } });
   const n=s.body.length; if(!n){ c.restore(); return; }
   const pts=s.body.map((b,i)=>{ const q=(s.prev&&s.prev[i])||b; return { x:(q.x+(b.x-q.x)*p)*cell+cell/2, y:(q.y+(b.y-q.y)*p)*cell+cell/2 }; });
-  const hurt = crash>=0 && Math.floor(crash/90)%2===0;
+  const hurt = crash>=0 && (epilepsyMode() || Math.floor(crash/90)%2===0);   // (steady red in Epilepsy mode)
   const body = hurt ? '#e34b4b' : col.snake;
   c.lineJoin='round'; c.lineCap='round';
   const trace=()=>{ c.beginPath(); c.moveTo(pts[0].x,pts[0].y); for(let i=1;i<n;i++) c.lineTo(pts[i].x,pts[i].y); if(n===1) c.lineTo(pts[0].x+0.1,pts[0].y); c.stroke(); };
@@ -29070,7 +29545,7 @@ function renderTyping(){
 function tsStart(){
   if(!tsState) return; const s=tsState;
   const ov=document.getElementById('ts-overlay'); if(ov) ov.style.display='none';
-  s.words.forEach(w=>w.el.remove()); s.words=[]; s.lives=3; s.cleared=0; s.speed=1.1; s.spawnT=15; s.running=true;
+  s.words.forEach(w=>w.el.remove()); s.words=[]; s.lives=3; s.cleared=0; s.speed=1.1; s.spawnT=15; s.running=true; s.stepAt=0;
   tsUpdateHud();
   const inp=document.getElementById('ts-input'); if(inp){ inp.value=''; if(!gameBotActive('typing')) inp.focus(); }
   tsLoop();
@@ -29085,11 +29560,14 @@ function tsSpawn(){
 function tsLoop(){
   const s=tsState; if(!s||!s.running) return;
   if(currentGameId!=='typing'||!document.body.contains(s.field)){ tsCleanup(); return; }
+  for(let n=gameSteps(s);n>0;n--){ tsStep(s); if(!s.running) return; }
+  s.raf=requestAnimationFrame(tsLoop);
+}
+function tsStep(s){
   s.spawnT--; if(s.spawnT<=0){ tsSpawn(); s.spawnT=Math.max(34, 105 - s.cleared*1.4); }
   s.speed=Math.min(3.4, 1.1 + s.cleared*0.025);
   for(let i=s.words.length-1;i>=0;i--){ const w=s.words[i]; w.x-=s.speed; w.el.style.left=w.x+'px';
     if(w.x < -10 - w.el.offsetWidth){ w.el.remove(); s.words.splice(i,1); s.lives--; tsUpdateHud(); if(s.lives<=0){ tsGameOver(); return; } } }
-  s.raf=requestAnimationFrame(tsLoop);
 }
 function tsUpdateHud(){
   const s=tsState; const cl=document.getElementById('ts-cleared'); if(cl) cl.textContent=s.cleared;
@@ -29184,7 +29662,10 @@ function renderDailyWord(){
   const stage=document.getElementById('game-stage'); if(!stage||!UC) return;
   const today=todayStr();
   if(UC.dwDate!==today){ UC.dwDate=today; UC.dwRows=[]; UC.dwDone=null; UC.dwHints=[]; }
-  dwState={ word:DW_WORDS[dailyWordIndex()], rows:(UC.dwRows||[]).slice(), current:'', done:UC.dwDone||null, hints:(UC.dwHints||[]).slice() };
+  const word=DW_WORDS[dailyWordIndex()];
+  if(UC.dwDone==='win'&&!(UC.dwRows||[]).includes(word)) UC.dwDone=null;   // (a "solved" that was left over from the day before)
+  if(UC.dwDone==='lose'&&(UC.dwRows||[]).length<6) UC.dwDone=null;
+  dwState={ day:today, word, rows:(UC.dwRows||[]).slice(), current:'', done:UC.dwDone||null, hints:(UC.dwHints||[]).slice() };
   stage.innerHTML=`<div class="dw-wrap">
     <div class="dw-head"><div class="dw-title">Daily Word</div><div class="dw-sub">One five-letter word for everyone today. Fewer guesses pay more Orbs.</div></div>
     <div class="dw-board" id="dw-board"></div>
@@ -29224,8 +29705,8 @@ async function dwSubmit(){
   const s=dwState; if(!s||s.done) return;
   if(s.current.length<5){ const m=document.getElementById('dw-msg'); if(m){ m.textContent='Needs 5 letters.'; m.className='dw-msg bad'; } return; }
   const guess=s.current; s.rows.push(guess); s.current='';
-  UC.dwRows=s.rows.slice(); UC.dwDate=todayStr();
-  const win=guess===s.word; const save={dwRows:UC.dwRows, dwDate:UC.dwDate};
+  UC.dwRows=s.rows.slice(); UC.dwDate=s.day; UC.dwDone=null;   // (the day this word is for, even when it's finished after midnight)
+  const win=guess===s.word; const save={dwRows:UC.dwRows, dwDate:UC.dwDate, dwDone:null};
   if(win){ s.done='win'; UC.dwDone='win'; save.dwDone='win';
     const caps=DW_REWARDS[s.rows.length]||20; UC.coins=(UC.coins||0)+caps; save.coins=UC.coins;
     showToast('Daily Word solved! +'+caps+' Orbs'); }
@@ -29291,13 +29772,13 @@ function bbStart(){
   if(!bbState) bbInit(); const s=bbState;
   const ov=document.getElementById('bb-overlay'); if(ov) ov.style.display='none';
   for(let r=0;r<s.rows;r++)for(let c=0;c<s.cols;c++) s.grid[r][c]=null;
-  s.score=0; s.lines=0; s.dropC=0; s.dropI=48; s.over=false; s.running=true; s.next=null;
+  s.score=0; s.lines=0; s.dropC=0; s.dropI=48; s.over=false; s.running=true; s.stepAt=0; s.next=null;
   bbSpawn(); bbUpdateHud(); bbLoop();
 }
 function bbLoop(){
   const s=bbState; if(!s||!s.running) return;
   if(currentGameId!=='blockblast'||!document.body.contains(s.cv)){ bbCleanup(); return; }
-  s.dropC++; if(s.dropC>=s.dropI){ s.dropC=0; bbGravity(); }
+  for(let n=gameSteps(s);n>0&&s.running;n--){ s.dropC++; if(s.dropC>=s.dropI){ s.dropC=0; bbGravity(); } }
   bbDraw(); s.raf=requestAnimationFrame(bbLoop);
 }
 function bbGravity(){ const s=bbState; if(!s.piece) return; if(!bbCollide(s,s.piece.m,s.piece.x,s.piece.y+1)) s.piece.y++; else bbLock(); }
@@ -29368,8 +29849,9 @@ function renderSudoku(){
   const gen=suGen(seed);
   if(UC.suDate!==today){ UC.suDate=today; UC.suProgress=gen.puzzle; UC.suDone=null; }
   const given=gen.puzzle.split('').map(ch=>ch==='.'?0:+ch);
-  const prog=(UC.suProgress||gen.puzzle).split('').map(ch=>ch==='.'?0:+ch);
-  suState={ given, cells:prog, solution:gen.solution, sel:-1, done:UC.suDone||null };
+  const prog=(UC.suProgress||gen.puzzle).split('').map((ch,i)=>given[i]||(ch==='.'?0:+ch));   // (the printed numbers are always today's)
+  if(UC.suDone&&!suValid(prog)) UC.suDone=null;
+  suState={ day:today, given, cells:prog, solution:gen.solution, sel:-1, done:UC.suDone||null };
   stage.innerHTML=`<div class="su-wrap">
     <div class="su-head"><div class="su-title">Sudoku</div><div class="su-sub">Today's puzzle, the same for every player. Fill it so every row, column and box has 1 to 9.</div></div>
     <div class="su-board" id="su-board"></div>
@@ -29404,13 +29886,13 @@ function suDraw(){
 function suSel(i){ const s=suState; if(!s||s.done) return; s.sel=i; suDraw(); }
 function suInput(n){ const s=suState; if(!s||s.done||s.sel<0||s.given[s.sel]) return; s.cells[s.sel]=n; suAfterInput(); }
 function suErase(){ const s=suState; if(!s||s.done||s.sel<0||s.given[s.sel]) return; s.cells[s.sel]=0; suAfterInput(); }
-function suAfterInput(){ const s=suState; UC.suProgress=s.cells.map(v=>v||'.').join('');
-  if(suValid(s.cells)){ s.done='win'; UC.suDone='win'; UC.coins=(UC.coins||0)+SU_REWARD; try{ dbUpdateUser(getU(),{coins:UC.coins,suDone:'win',suProgress:UC.suProgress,suDate:todayStr()}); }catch(e){} refreshCaps(); showToast('Sudoku solved! +'+SU_REWARD+' Orbs'); }
-  else { try{ dbUpdateUser(getU(),{suProgress:UC.suProgress,suDate:todayStr()}); }catch(e){} }
+function suAfterInput(){ const s=suState; UC.suProgress=s.cells.map(v=>v||'.').join(''); UC.suDate=s.day; UC.suDone=null;
+  if(suValid(s.cells)){ s.done='win'; UC.suDone='win'; UC.coins=(UC.coins||0)+SU_REWARD; try{ dbUpdateUser(getU(),{coins:UC.coins,suDone:'win',suProgress:UC.suProgress,suDate:s.day}); }catch(e){} refreshCaps(); showToast('Sudoku solved! +'+SU_REWARD+' Orbs'); }
+  else { try{ dbUpdateUser(getU(),{suProgress:UC.suProgress,suDate:s.day,suDone:null}); }catch(e){} }
   suDraw();
 }
 function suBuildPad(){ const pad=document.getElementById('su-pad'); if(!pad) return; let html=''; for(let n=1;n<=9;n++) html+=`<button class="su-key" onclick="suInput(${n})">${n}</button>`; html+='<button class="su-key su-erase" onclick="suErase()">Erase</button>'; pad.innerHTML=html; }
-function suCleanup(){ if(suKeyHandler){ document.removeEventListener('keydown', suKeyHandler); suKeyHandler=null; } if(suState&&UC&&getU()&&!suState.done){ try{ dbUpdateUser(getU(),{suProgress:suState.cells.map(v=>v||'.').join(''),suDate:todayStr()}); }catch(e){} } suState=null; }
+function suCleanup(){ if(suKeyHandler){ document.removeEventListener('keydown', suKeyHandler); suKeyHandler=null; } const s=suState; suState=null; if(!s||!UC||!getU()||s.done) return; const now=s.cells.map(v=>v||'.').join(''); if(now!==UC.suProgress){ UC.suProgress=now; try{ dbUpdateUser(getU(),{suProgress:now,suDate:s.day,suDone:null}); }catch(e){} } }
 
 // ============================================================
 //  CONNECT FOUR vs REED
@@ -29482,7 +29964,8 @@ function c4Play(col){
   if(c4Wins(s.board,1)){ c4End('win'); s.busy=false; return; }
   if(!c4Cols(s.board).length){ c4End('draw'); s.busy=false; return; }
   s.turn=2; const st=document.getElementById('c4-status'); if(st) st.textContent='Reed is thinking...';
-  setTimeout(()=>{ if(!c4State||c4State.over){ if(c4State) c4State.busy=false; return; }
+  const board=s.board;
+  setTimeout(()=>{ if(c4State!==s||s.board!==board||s.over) return;   // (closed, or a new game was started)
     const mv=c4Minimax(s.board,5,-Infinity,Infinity,true)[1];
     const col2=(mv==null? c4Cols(s.board)[0] : mv);
     c4Drop(s.board,col2,2); c4Draw();
@@ -29515,9 +29998,9 @@ function renderStack(){
 }
 function stInit(){
   const cv=document.getElementById('st-canvas'); if(!cv) return;
-  const W=Math.max(300,(cv.parentElement&&cv.parentElement.clientWidth)||640), H=380;
+  const W=gameCanvasW(cv,300), H=380;
   sharpCanvas(cv,W,H);
-  stState={ cv, ctx:cv.getContext('2d'), W, H, blockH:26, blocks:[], cur:null, speed:3, dir:1, running:false, over:false, raf:0, colors:stColors() };
+  stState={ cv, boxW:cv.parentElement.clientWidth, ctx:cv.getContext('2d'), W, H, blockH:26, blocks:[], cur:null, speed:3, dir:1, running:false, over:false, raf:0, colors:stColors() };
   if(stKeyHandler) document.removeEventListener('keydown', stKeyHandler);
   stKeyHandler=function(e){ if((e.code==='Space'||e.key===' ')&&currentGameId==='stack'){ e.preventDefault(); stDrop(); } };
   document.addEventListener('keydown', stKeyHandler);
@@ -29528,16 +30011,18 @@ function stStart(){
   if(!stState) stInit(); const s=stState;
   const ov=document.getElementById('st-overlay'); if(ov) ov.style.display='none';
   const baseW=Math.min(180, s.W*0.42);
-  s.blocks=[{x:(s.W-baseW)/2, w:baseW}]; s.speed=3; s.dir=1; s.over=false; s.running=true; s.colors=stColors();
+  s.blocks=[{x:(s.W-baseW)/2, w:baseW}]; s.speed=3; s.dir=1; s.over=false; s.running=true; s.stepAt=0; s.colors=stColors();
   s.cur={ x:0, w:baseW };
   stUpdateHud(); stLoop();
 }
 function stLoop(){
   const s=stState; if(!s||!s.running) return;
   if(currentGameId!=='stack'||!document.body.contains(s.cv)){ stCleanup(); return; }
-  s.cur.x+=s.speed*s.dir;
-  if(s.cur.x<=0){ s.cur.x=0; s.dir=1; } else if(s.cur.x+s.cur.w>=s.W){ s.cur.x=s.W-s.cur.w; s.dir=-1; }
-  if(gameBotActive('stack')) gameBotStack(s);
+  for(let n=gameSteps(s);n>0&&s.running;n--){
+    s.cur.x+=s.speed*s.dir;
+    if(s.cur.x<=0){ s.cur.x=0; s.dir=1; } else if(s.cur.x+s.cur.w>=s.W){ s.cur.x=s.W-s.cur.w; s.dir=-1; }
+    if(gameBotActive('stack')) gameBotStack(s);
+  }
   stDraw(); s.raf=requestAnimationFrame(stLoop);
 }
 function stDrop(){
@@ -29594,6 +30079,7 @@ function mmStart(){
   mmState={ cards:deck.map(v=>({val:v, flipped:false, matched:false})), first:-1, busy:false, moves:0, matched:0, done:false, peek:false };
   const msg=document.getElementById('mm-msg'); if(msg){ msg.textContent=''; msg.className='mm-msg'; }
   const mv=document.getElementById('mm-moves'); if(mv) mv.textContent='0';
+  const bd=document.getElementById('mm-board'); if(bd) bd.innerHTML='';   // (dealt again, face down: turning the old cards back showed the new pictures)
   mmDraw();
 }
 // The board is built once and cards are updated in place, so flipping is a real CSS
@@ -29800,13 +30286,13 @@ function renderBrick(){
 }
 function bkInit(){
   const cv=document.getElementById('bk-canvas'); if(!cv) return;
-  const W=Math.max(300,(cv.parentElement&&cv.parentElement.clientWidth)||640), H=380;
+  const W=gameCanvasW(cv,300), H=380;
   sharpCanvas(cv,W,H);
-  bkState={ cv, ctx:cv.getContext('2d'), W, H, paddle:{x:W/2-45,w:90,h:12}, ball:null, bricks:[], lives:3, score:0, level:1, running:false, over:false, raf:0, colors:bkColors() };
+  bkState={ cv, boxW:cv.parentElement.clientWidth, ctx:cv.getContext('2d'), W, H, paddle:{x:W/2-45,w:90,h:12}, ball:null, bricks:[], lives:3, score:0, level:1, running:false, over:false, raf:0, colors:bkColors() };
   if(bkKeyHandler) document.removeEventListener('keydown', bkKeyHandler);
   bkKeyHandler=function(e){ if(currentGameId!=='brick'||!bkState) return; const p=bkState.paddle; if(e.key==='ArrowLeft'){ e.preventDefault(); p.x=Math.max(0,p.x-28); } else if(e.key==='ArrowRight'){ e.preventDefault(); p.x=Math.min(bkState.W-p.w,p.x+28); } };
   document.addEventListener('keydown', bkKeyHandler);
-  cv.onpointermove=function(e){ if(!bkState) return; const rect=cv.getBoundingClientRect(); const mx=(e.clientX-rect.left)*(bkState.W/rect.width); bkState.paddle.x=Math.max(0,Math.min(bkState.W-bkState.paddle.w, mx-bkState.paddle.w/2)); };
+  cv.onpointermove=function(e){ if(!bkState) return; const rect=cv.getBoundingClientRect(), k=Math.min(rect.width/bkState.W,rect.height/bkState.H); const mx=(e.clientX-rect.left-(rect.width-bkState.W*k)/2)/k; bkState.paddle.x=Math.max(0,Math.min(bkState.W-bkState.paddle.w, mx-bkState.paddle.w/2)); };
   cv.onpointerdown=function(){ if(bkState&&!bkState.running&&!bkState.over) bkStart(); };
   bkBuildBricks(); bkResetBall(); bkDraw();
 }
@@ -29818,12 +30304,16 @@ function bkResetBall(){ const s=bkState; s.ball={ x:s.W/2, y:s.H-42, vx:(Math.ra
 function bkStart(){
   if(!bkState) bkInit(); const s=bkState;
   const ov=document.getElementById('bk-overlay'); if(ov) ov.style.display='none';
-  s.lives=3; s.score=0; s.level=1; s.over=false; s.running=true; s.colors=bkColors();
+  s.lives=3; s.score=0; s.level=1; s.over=false; s.running=true; s.stepAt=0; s.colors=bkColors();
   bkBuildBricks(); bkResetBall(); bkUpdateHud(); bkLoop();
 }
 function bkLoop(){
   const s=bkState; if(!s||!s.running) return;
   if(currentGameId!=='brick'||!document.body.contains(s.cv)){ bkCleanup(); return; }
+  for(let n=gameSteps(s);n>0;n--){ bkStep(s); if(!s.running) return; }
+  bkDraw(); s.raf=requestAnimationFrame(bkLoop);
+}
+function bkStep(s){
   const b=s.ball, prevY=b.y; b.x+=b.vx; b.y+=b.vy;
   if(b.x-b.r<0){ b.x=b.r; b.vx=Math.abs(b.vx); } else if(b.x+b.r>s.W){ b.x=s.W-b.r; b.vx=-Math.abs(b.vx); }
   if(b.y-b.r<0){ b.y=b.r; b.vy=Math.abs(b.vy); }
@@ -29833,7 +30323,6 @@ function bkLoop(){
   if(b.y-b.r>s.H){ s.lives--; bkUpdateHud(); if(s.lives<=0){ bkOver(); return; } bkResetBall(); }
   for(const br of s.bricks){ if(!br.alive) continue; if(b.x>br.x-b.r && b.x<br.x+br.w+b.r && b.y>br.y-b.r && b.y<br.y+br.h+b.r){ br.alive=false; s.score+=10; b.vy=-b.vy; bkUpdateHud(); break; } }
   if(s.bricks.every(br=>!br.alive)){ s.level++; bkBuildBricks(); bkResetBall(); s.ball.vx*=1.06; s.ball.vy*=1.06; }
-  bkDraw(); s.raf=requestAnimationFrame(bkLoop);
 }
 function bkUpdateHud(){ const s=bkState; const sc=document.getElementById('bk-score'); if(sc) sc.textContent=s.score; const lv=document.getElementById('bk-lives'); if(lv) lv.innerHTML='<span style="color:#e34b4b">'+'♥'.repeat(Math.max(0,s.lives))+'</span>'; }
 function bkDraw(){
@@ -29907,7 +30396,7 @@ function smOver(){
   try{ dbUpdateUser(getU(),{coins:UC.coins, simonBest:UC.simonBest}); }catch(e){}
   refreshCaps();
   const bb=document.getElementById('sm-best'); if(bb) bb.textContent=UC.simonBest||0;
-  const msg=document.getElementById('sm-msg'); if(msg) msg.textContent='Wrong! You reached round '+rounds+'.'+(caps>0?(' +'+caps+' Orbs.'):'');
+  const msg=document.getElementById('sm-msg'); if(msg) msg.textContent='Wrong! You finished '+rounds+' round'+(rounds===1?'':'s')+'.'+(caps>0?(' +'+caps+' Orbs.'):'');
   const b=document.getElementById('sm-startbtn'); if(b){ b.style.display=''; b.textContent='Play again'; }
   if(caps>0) showToast('Color Simon: +'+caps+' Orbs!');
 }
@@ -29929,7 +30418,7 @@ function renderXtraMath(){
   const stage=document.getElementById('game-stage'); if(!stage||!UC) return;
   xtraState={level:null, problem:null, next:null, streak:0, solved:0, earned:0};
   stage.innerHTML=`<div class="xm-wrap">
-    <div class="xm-head"><div class="xm-title">X-tra Math</div><div class="xm-sub">Solve problems for Orbs. Harder levels pay more. Problems are written by AI.</div></div>
+    <div class="xm-head"><div class="xm-title">X-tra Math</div><div class="xm-sub">Solve problems for Orbs. Harder levels pay more.</div></div>
     <div class="xm-stats"><span>Solved <b id="xm-solved">0</b></span><span>Streak <b id="xm-streak">0</b></span><span>Earned <b id="xm-earned">0</b> <span class="orb-ic"></span></span></div>
     <div class="xm-levels" id="xm-levels">${XTRA_LEVELS.map(L=>`<button class="xm-lvl" onclick="xtraPick(${L.lv})"><span class="xm-lvl-n">Level ${L.lv}</span><span class="xm-lvl-name">${L.name}</span><span class="xm-lvl-rw"><span class="orb-ic"></span> ${L.reward}+</span></button>`).join('')}</div>
     <div class="xm-play" id="xm-play" style="display:none"></div>
@@ -30019,7 +30508,7 @@ function xtraFmt(n){ return (Math.abs(n-Math.round(n))<1e-9)?String(Math.round(n
 async function xtraSubmit(){
   const st=xtraState; if(!st||!st.problem||st.problem.answered) return;   // (one answer per problem: Enter again in the 750 ms before the next one paid it twice)
   const aEl=document.getElementById('xm-answer'), fb=document.getElementById('xm-fb');
-  const guess=parseNum(aEl?aEl.value:'');
+  const guess=parseNum(aEl?aEl.value:''), p=st.problem, next=()=>{ if(currentGameId==='xtramath'&&xtraState===st&&st.problem===p) xtraServe(); };   // (not when Skip or another level already brought a new one)
   if(guess===null){ if(fb){ fb.textContent='Type a number. Fractions like 3/4 work.'; fb.className='xm-fb warn'; } return; }
   st.problem.answered=true;
   if(Math.abs(guess-st.problem.a)<1e-6){
@@ -30031,11 +30520,11 @@ async function xtraSubmit(){
     set('xm-solved',st.solved); set('xm-streak',st.streak); set('xm-earned',st.earned);
     if(fb){ fb.textContent='Correct! +'+reward+' Orbs'+(bonus?(' ('+bonus+' streak bonus)'):''); fb.className='xm-fb ok'; }
     showToast('Correct! +'+reward+' Orbs');
-    setTimeout(()=>{ if(currentGameId==='xtramath') xtraServe(); }, gameBotActive('xtramath') ? 220 : 750);
+    setTimeout(next, gameBotActive('xtramath') ? 220 : 750);
   } else {
     st.streak=0; const sEl=document.getElementById('xm-streak'); if(sEl) sEl.textContent=0;
     if(fb){ fb.textContent='Wrong. The answer was '+xtraFmt(st.problem.a)+'. Loading the next problem...'; fb.className='xm-fb bad'; }
-    setTimeout(()=>{ if(currentGameId==='xtramath') xtraServe(); }, 1500);
+    setTimeout(next, 1500);
   }
 }
 function xtraSkip(){
@@ -30116,7 +30605,7 @@ const GAME_TILES = [
 // tb.mazeClr: one character per level, 1 for cleared) and its Orbs paid the same way.
 let mazeMod = null;
 function openMouseMaze(stage) {
-  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=9');
+  if (!mazeMod) mazeMod = import('./games/maze/maze.js?v=10');
   mazeMod.then(m => {
     if (currentGameId !== 'maze') return;
     m.open(stage, {
@@ -30139,7 +30628,7 @@ function mzCleanup() { if (mazeMod) mazeMod.then(m => { if (typeof m.setBot === 
 // page; online games, challenges and the queue go through the chess route (functions/_lib/frixion-chess.js).
 let chessMod = null, chessLive = null;   // chessLive: the module once it has loaded, so closing it doesn't wait a tick
 function openChess(stage) {
-  if (!chessMod) chessMod = import('./games/chess/chess.js?v=5').then(m => (chessLive = m));
+  if (!chessMod) chessMod = import('./games/chess/chess.js?v=6').then(m => (chessLive = m));
   chessMod.then(m => {
     if (currentGameId !== 'chess') return;
     m.open(stage, chessApi());
@@ -30201,6 +30690,8 @@ function chessApi() {
     sapphireAvatar: SAPPHIRE_AVATAR_URL,
     ratingOf: p => chessElo(p),
     call: (action, body) => orbsCall('chess', { ...(body || {}), action }),
+    // (the page is closing: a beacon needs no answer)
+    leaveQueue: () => { if (lastIdToken && navigator.sendBeacon) navigator.sendBeacon(`${ADMIN_API}/chess`, JSON.stringify({ token: lastIdToken, action: 'unqueue' })); },
     listen: (id, onData, onError) => {
       if (!CHESS_DOC_ID.test(String(id))) { let on = true; Promise.resolve().then(() => { if (on) onData(null); }); return () => { on = false; }; }
       return db.collection('chessGames').doc(id).onSnapshot(s => onData(docOf(s)), e => { if (onError) onError(e); });
@@ -30238,6 +30729,8 @@ function chessNotice() {
   try { localStorage.setItem(key, String(n.at)); } catch (e) {}
   if (Date.now() - Number(n.at) > 3 * 86400000) return;
   if (currentGameId === 'chess' && chessMod) chessMod.then(m => { if (typeof m.notice === 'function') m.notice(n); }).catch(() => {});
+  // The queue paired you (90 seconds to choose the bets): an open chess window opens the game itself.
+  if (n.kind === 'matched' && (currentGameId === 'chess' || Date.now() - Number(n.at) > 90000)) return;
   const id = typeof n.id === 'string' ? n.id : '', tc = Number(n.tc) || 0;
   // the Orbs each side puts in (v4.86): a whole number, 0 or missing for none
   const betN = Number(n.bet), bet = Number.isFinite(betN) && betN >= 1 ? Math.floor(betN) : 0;
@@ -30247,6 +30740,7 @@ function chessNotice() {
     if (n.kind === 'challenge') chessToast(`${who} challenged you to chess (${tc > 0 ? tc + ' min' : 'no clock'}${betTxt ? ', ' + betTxt : ''}). ${chessIsTouch() ? 'Tap' : 'Click'} to answer.`, id);
     else if (n.kind === 'accepted') chessToast(`${who} accepted your chess challenge${betTxt ? ` (${betTxt})` : ''}.`, id);
     else if (n.kind === 'declined') toast(`${who} declined your chess challenge.`);
+    else if (n.kind === 'matched') chessToast(`You're paired with ${who} for a chess game. ${chessIsTouch() ? 'Tap' : 'Click'} to open it.`, id);
   };
   if (profileCache[n.from]) say(profileCache[n.from]);
   else getProfile(n.from).then(say, () => say(null));
@@ -30326,6 +30820,7 @@ function openGame(id) {
   if (!game || !myUid) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
+  close3dGames();   // (it would start behind it)
   ensureGameWindow();
   gameBotSet(false);
   GAME_CLEANUPS().forEach(fn => fn());
@@ -30347,7 +30842,7 @@ function closeGame() {
   gameBotSet(false);
   GAME_CLEANUPS().forEach(fn => { try { fn(); } catch (e) {} });
   currentGameId = null; rpcGameStartedAt = 0;
-  if (earnQueued) flushEarn();
+  if (pendingOrbs()) flushEarn();
   activityRefresh();
   if (gameWin) { gameWin.hidden = true; gameWin.querySelector('#game-stage').innerHTML = ''; }
 }
@@ -31387,6 +31882,8 @@ function setGameApi() {
     orbs: () => (myProfile && myProfile.orbs) || 0,
     avatarOf: avatarLookOf,        // (uid, hash): a promise for what someone's avatar wears, only things they own
     avatarItems: avatarItemsFor,   // (ids): a promise for a Map of id to item
+    // (uid): a promise for the name on someone's account (staff: the word filter leaves the Owner and Co-Owners alone)
+    personOf: uid => getProfile(uid).then(p => ({ name: displayNameOf(p) || uid, staff: !!(p && (p.owner || p.coowner)) })),
     ...slapApi,
     egg: id => eggFind(id),
     // (name): what your friends see you playing; ('') when it's closed. quiet: another window of yours goes on playing it,
@@ -31406,22 +31903,23 @@ function setGameApi() {
   };
 }
 let ocrngOpenGen = 0, ocrngPending = false;
-function openOcrng() {
+function openOcrng(join) {   // join: a friend's name, to start next to them
   if (!myUid || !myProfile) return;
   // (here, not only on the Games page: Quick Open came straight here and skipped Jail, 2026-12-20)
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Overcontrol RNG')) return;
   setGameApi();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();   // (one 3D game at a time)
+  if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
-  if (!ocrngModule) ocrngModule = import('./games/ocrng/ocrng.js?v=23');
+  if (!ocrngModule) { ocrngModule = import('./games/ocrng/ocrng.js?v=24'); ocrngModule.catch(() => { ocrngModule = null; }); }   // (a load that failed is forgotten, also when it was closed meanwhile)
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([ocrngModule, claimed]).then(([m]) => {
     if (gen !== ocrngOpenGen) return;   // canceled (e.g. Quick Open shortcut toggled shut before load finished)
     ocrngPending = false;
-    return m.open();
+    return m.open(typeof join === 'string' ? { join } : {});
   }).catch(err => {
     if (gen !== ocrngOpenGen) return;
     ocrngPending = false;
@@ -31435,21 +31933,22 @@ function openOcrng() {
 // Database under "slapfall".
 const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall'));
 let slapModule = null, slapGen = 0, slapPending = false;
-function openSlapfall() {
+function openSlapfall(join) {
   if (!myUid || !myProfile) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Slapfall')) return;
   setGameApi();
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();   // (one 3D game at a time)
+  if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++slapGen;
   slapPending = true;
-  if (!slapModule) slapModule = import('./games/slapfall/slapfall.js?v=1');
+  if (!slapModule) { slapModule = import('./games/slapfall/slapfall.js?v=1'); slapModule.catch(() => { slapModule = null; }); }
   ensureAvatarItems().catch(() => {});   // (the emotes)
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([slapModule, claimed]).then(([m]) => {
     if (gen !== slapGen) return;
     slapPending = false;
-    return m.open();
+    return m.open(typeof join === 'string' ? { join } : {});
   }).catch(err => {
     if (gen !== slapGen) return;
     slapPending = false;
@@ -31472,7 +31971,7 @@ function close3dGames() {
 }
 // what only Slapfall gets from Frixion, next to what every 3D game gets
 const slapApi = {
-  slapCall: (action, body, o) => orbsCall('slapfall', { ...(body || {}), action }, o),   // (o: fetch options, keepalive for the last slaps when the page closes)
+  slapCall: (action, body, o) => orbsCall('slapfall', { ...(body || {}), action }, o).then(r => { if (r && r.xp && window.FxSeason) FxSeason.earned(r.xp); return r; }),   // (o: fetch options, keepalive for the last slaps when the page closes)
   friends: async () => {
     const list = ((myProfile && myProfile.friends) || []).slice();
     await Promise.all(list.map(u => getProfile(u).catch(() => null)));
@@ -31509,7 +32008,7 @@ function slapNotice() {
   const say = p => {
     const who = displayNameOf(p || { username: n.from }) || n.from;
     if (document.getElementById('slapfall') || slapPending) return;   // (already there)
-    goToast(`${who} invited you to Slapfall. ${chessIsTouch() ? 'Tap' : 'Click'} to play.`, openSlapfall);
+    goToast(`${who} invited you to Slapfall. ${chessIsTouch() ? 'Tap' : 'Click'} to play.`, () => openSlapfall());
   };
   if (profileCache[n.from]) say(profileCache[n.from]);
   else getProfile(n.from).then(say, () => say(null));
@@ -31709,7 +32208,7 @@ const EGGS = [
   { id: 'jailbuy', t: 'm', name: 'Contraband', how: 'Buy something from the jail Commissary.', hint: 'Spend some Orbs behind bars.' },
   { id: 'jailall', t: 'h', name: 'Kingpin', how: 'Own everything in the jail Commissary.', hint: 'Buy out the whole Commissary.' },
   // v4.88 (the new profiles)
-  { id: 'tabhopper', t: 'e', name: 'Can\'t Decide', how: 'Switch tabs on a profile 6 times in 5 seconds.', hint: 'Profiles have tabs. Keep switching.' },
+  { id: 'tabhopper', t: 'e', name: 'Tab Hopper', how: 'Switch tabs on a profile 6 times in 5 seconds.', hint: 'Profiles have tabs. Keep switching.' },
   { id: 'bigdreams', t: 'e', name: 'Big Dreams', how: 'Have 10 things you don\'t own on your wishlist, then look at your profile.', hint: 'Dream big, ten times.' },
   { id: 'makeover', t: 'm', name: 'Makeover', how: 'Pick a nameplate, a decoration, an effect and a frame in Edit Profile without closing your profile.', hint: 'Change your whole look at once.' },
   // December 2026 (the UI size keys and Christmas)
@@ -31721,10 +32220,14 @@ const EGGS = [
   // v4.91 (Slapfall)
   { id: 'highfive', t: 'e', name: 'High Five', how: 'Wave in the middle of the giant hand in the Slapfall lobby.', hint: 'The Slapfall lobby is a giant hand. Wave to it.' },
   { id: 'goldencoco', t: 'm', name: 'Golden Coconut', how: 'Get a golden coconut on Palm Island in Slapfall.', hint: 'One in twelve coconuts on Palm Island is golden.' },
+  // v4.92 (voice calls and the Join button)
+  { id: 'ringring', t: 'e', name: 'Ring Ring', how: 'Join a voice call.', hint: 'Someone should pick up the phone.' },
+  { id: 'micflick', t: 'm', name: 'Is This Thing On?', how: 'Mute and unmute 10 times within 10 seconds in a voice call.', hint: 'Switch your microphone on and off during a call, fast.' },
+  { id: 'plusone', t: 'm', name: 'Right Behind You', how: 'Join a friend in a 3D game with the Join button.', hint: 'A friend is in a 3D game. Go to them.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
-let eggFoundSet = new Set(), eggsLoaded = false, eggsLoadPromise = null;
+let eggFoundSet = new Set(), eggsLoaded = false, eggsLoadPromise = null, eggsRetry = 0;
 const eggBusy = new Set();
 function ensureEggsLoaded() {
   if (eggsLoaded) return Promise.resolve();
@@ -31741,15 +32244,17 @@ async function loadEggs() {
       if (myUid === uid) {
         const remote = ((s.exists && s.data().found) || []).filter(id => EGG_BY_ID[id]);
         eggFoundSet = new Set([...eggFoundSet, ...remote]);
+        eggsLoaded = true;
         crackerCheck();
+        // (the last one comes by itself: asked again here, for whoever left before it did)
+        if (eggFoundSet.size === EGGS.length - 1 && !eggFoundSet.has('lastegg')) setTimeout(() => { if (myUid === uid) eggFind('lastegg'); }, 3000);
       }
-    } catch (e) {}
+    } catch (e) { if (!eggsRetry) eggsRetry = setTimeout(() => { eggsRetry = 0; if (myUid) ensureEggsLoaded(); }, 15000); }
     if (myUid === uid) {
-      eggsLoaded = true;
       if (!$('settings-modal').classList.contains('hidden')) renderEggSettings();
       if (location.hash.toLowerCase() === '#egg') eggHashCheck();
     }
-  })().finally(() => { if (myUid !== uid) eggsLoadPromise = null; });
+  })().finally(() => { if (myUid !== uid || !eggsLoaded) eggsLoadPromise = null; });
   return eggsLoadPromise;
 }
 // Someone who had the Cracker tag before the newest eggs: says why it's off (once for each batch of new eggs). If they
@@ -31799,14 +32304,19 @@ async function eggClaim(egg, answer) {
 }
 // (the clock eggs only once per visit, or they'd go off every 20 seconds during their minute)
 const eggOnce = new Set();
-function eggFindOnce(id) { if (eggOnce.has(id)) return; eggOnce.add(id); eggFind(id); }
+// (one that couldn't be saved may be tried again a minute later)
+function eggFindOnce(id) {
+  if (eggOnce.has(id)) return;
+  eggOnce.add(id);
+  eggFind(id).then(() => { if (!eggFoundSet.has(id)) setTimeout(() => eggOnce.delete(id), 60000); });
+}
 // ---- the surprises ----
 function eggToast(title, sub) {
   const el = document.createElement('div');
   el.className = 'egg-toast';
   el.innerHTML = `<div class="egg-toast-t">${esc(title)}</div>${sub ? `<div class="egg-toast-s">${esc(sub)}</div>` : ''}`;
   // (two at once, like an egg's own note and then "Easter egg found", stack instead of covering each other)
-  const below = [...document.querySelectorAll('.egg-toast:not(.out)')].reduce((y, t) => Math.max(y, t.getBoundingClientRect().bottom), 0);
+  const below = [...document.querySelectorAll('.egg-toast:not(.out)')].reduce((y, t) => Math.max(y, t.offsetTop + t.offsetHeight), 0);   // (its place without the slide it comes in with)
   if (below) el.style.top = Math.round(below + 8) + 'px';
   document.body.appendChild(el);
   setTimeout(() => el.classList.add('out'), 4200);
@@ -31833,6 +32343,7 @@ function eggCutscene(lines, opts = {}) {
 }
 // Falling confetti, snow, or green letters, drawn on one canvas for a few seconds.
 function eggParticles(kind, ms) {
+  if (fxStill()) { if (kind !== 'confetti') eggToast(`${kind === 'snow' ? 'Snow' : 'Code'} would fall right now`, 'Epilepsy mode or reduced motion is on, so nothing moves.'); return; }
   const cv = document.createElement('canvas');
   cv.className = 'egg-canvas';
   document.body.appendChild(cv);
@@ -31869,6 +32380,7 @@ function eggParticles(kind, ms) {
 // the screen stays still and a note says why, so it doesn't look broken. The egg still counts.
 function eggMotion(cls, ms, what) {
   if (!shakeAllowed()) { eggToast(what, 'Reduce screen shake is on, so the screen stays still.'); return; }
+  if (fxStill()) { eggToast(what, 'Reduced motion is on, so the screen stays still.'); return; }
   const root = document.documentElement;
   root.classList.add(cls);
   setTimeout(() => root.classList.remove(cls), ms);
@@ -31901,7 +32413,8 @@ function eggScreensaver() {
   };
   const stop = () => { cancelAnimationFrame(raf); ov.remove(); eggSaverOn = false; ['mousemove', 'keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(t => window.removeEventListener(t, stop, true)); };
   setTimeout(() => ['mousemove', 'keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(t => window.addEventListener(t, stop, true)), 400);
-  raf = requestAnimationFrame(step);
+  if (fxStill()) logo.style.transform = `translate(${(innerWidth - logo.offsetWidth) / 2}px, ${(innerHeight - logo.offsetHeight) / 2}px)`;
+  else raf = requestAnimationFrame(step);
 }
 const RIDDLE_ONE = ['One more thing, a riddle for you:', 'I have keys but no locks, and space but no room. You can enter, but you can\'t go inside. What am I?', 'Put your answer in Codes (Settings > Frixion App).'];
 const RIDDLE_TWO = ['Riddle two:', 'In Grow a Garden, the rarest weather leaves a word on your crops. What is it?', 'Answer in Codes again.'];
@@ -31921,7 +32434,7 @@ function eggEffect(id, first) {
     case 'spin': eggMotion('egg-spin', 1300, 'The screen would spin right now'); return;
     case 'pi': eggToast('3.14159', 'Pi, if you didn\'t know.'); return;
     case 'logo10': eggToast('That\'s the Home button.'); return;
-    case 'avatar7': { const av = document.querySelector('#profile-avatar'); if (av && shakeAllowed()) { av.classList.remove('egg-avspin'); void av.offsetWidth; av.classList.add('egg-avspin'); } eggToast('Feeling dizzy?'); return; }
+    case 'avatar7': { const av = document.querySelector('#profile-avatar'); if (av && shakeAllowed() && !fxStill()) { av.classList.remove('egg-avspin'); void av.offsetWidth; av.classList.add('egg-avspin'); } eggToast('Feeling dizzy?'); return; }
     case 'version5': eggToast('Yes, it\'s the latest one.'); return;
     case 'orbchip': eggToast('Still the same number of Orbs.'); return;
     case 'settings10': eggToast('Make up your mind!'); return;
@@ -32048,7 +32561,7 @@ function eggEffect(id, first) {
     case 'resizer': eggToast('Resizer', 'Ctrl 0 sets it back to 100%.'); return;
     case 'manytitles': eggToast('Identity Crisis', '3 titles in one minute.'); return;
     case 'emptypockets': eggToast('Empty Pockets', 'You found nothing.'); return;
-    case 'tabhopper': eggToast('Can\'t Decide', 'Left, right, left, right.'); return;
+    case 'tabhopper': eggToast('Tab Hopper', 'Left, right, left, right.'); return;
     case 'bigdreams': eggToast('Big Dreams', 'Someone is going to need a lot of Orbs.'); return;
     case 'makeover': eggToast('Makeover', 'Who is this? You look great.'); return;
     case 'jailshop': eggToast('Commissary', 'Orbs only. No IOUs.'); return;
@@ -32056,6 +32569,9 @@ function eggEffect(id, first) {
     case 'jailall': eggToast('Kingpin', 'You run this block now.'); return;
     case 'highfive': eggToast('High Five', 'You waved to the giant hand.'); return;
     case 'goldencoco': eggToast('Golden Coconut', '1 in 12 coconuts is golden.'); return;
+    case 'ringring': eggToast('Ring Ring', 'You picked up.'); return;
+    case 'micflick': eggToast('Is This Thing On?', 'Yes. Everyone heard that.'); return;
+    case 'plusone': eggToast('Right Behind You', 'They didn\'t see you coming.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -32200,6 +32716,7 @@ const EGG_GROUPS = [
   ['Christmas & UI size (December 2026)', ['hohoho', 'resizer']],
   ['Titles & Customize (v4.89)', ['manytitles', 'emptypockets']],
   ['Slapfall (v4.91)', ['highfive', 'goldencoco']],
+  ['Voice calls & Join (v4.92)', ['ringring', 'micflick', 'plusone']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -32392,6 +32909,7 @@ $('qo-add-btn').addEventListener('click', () => qoStartCapture());
 // Opens one of the Home pages (friends, shop, pass, quests) the same way the Home list does, from anywhere.
 function goHomePage(view, want) {
   if (view === 'codes') { openCodes(); return; }
+  if (!homePageAllowed(view)) return;
   if (isMobile()) setMobileTab('home');
   if (currentServerId) showHomeView();
   clearHomeNavActive();
@@ -32567,6 +33085,7 @@ function ovStartCapture() {
       toast('Add Ctrl or Alt to that key, or pick a function key.', 'error');
       return;
     }
+    if (qoList().some(x => ovMatches(e, x.b))) { toast('Quick Open already uses that shortcut. Pick another.', 'error'); return; }
     finish();
     ovSaveBind(b);
   };
@@ -32893,7 +33412,7 @@ function ovServersListHTML() {
   const server = ovServerById(ovBrowseSid);
   if (!server) return '';
   const visible = ovChannels.filter(c => canViewChannel(c, server, myUid) && (!q || (c.name || '').toLowerCase().includes(q)));
-  const chanRow = (c) => `<button type="button" class="ov-row ov-chan" data-sid="${esc(server.id)}" data-cid="${esc(c.id)}"><span class="ov-hash">#</span><span class="ov-row-copy"><span class="ov-row-name">${esc(c.name)}</span></span></button>`;
+  const chanRow = (c) => `<button type="button" class="ov-row ov-chan" data-sid="${esc(server.id)}" data-cid="${esc(c.id)}"><span class="ov-hash">${isVoiceChannel(c) ? VOICE_ICON : '#'}</span><span class="ov-row-copy"><span class="ov-row-name">${esc(c.name)}</span></span></button>`;
   let html = `<button type="button" class="ov-row ov-back" data-back="1"><span class="ov-back-arrow">‹</span><span class="ov-row-copy"><span class="ov-row-name">${esc(server.name)}</span><span class="ov-row-sub">All servers</span></span></button>`;
   const loose = visible.filter(c => !c.categoryId || !ovCats.some(k => k.id === c.categoryId));
   html += loose.map(chanRow).join('');
@@ -32963,7 +33482,7 @@ function ovAttr(s) { return esc(s).replace(/"/g, '&quot;'); }
 function ovSafeUrl(u) { return /^(https?:|data:image\/|blob:)/i.test(u || '') ? ovAttr(u) : ''; }
 function ovAutosize(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 96) + 'px'; }
 function ovKeyOf(t) { return t.kind === 'dm' ? 'dm:' + t.uid : `ch:${t.sid}:${t.cid}`; }
-function ovCommandText(raw) { return /^\/(mute|unmute|ban|unban|kick)\b/i.test(raw); }
+function ovCommandText(raw) { return /^\/(mute|unmute|ban|unban|kick|purge|venpurge|vanish|unvanish|sfmode|terminal|clanker|helldive|wordle|poll|xyzzy|ping|tts|raw|spoiler)\b/i.test(raw); }
 
 // Why can't I type in this channel right now? '' means I can.
 function ovChannelBlockReason(chat) {
@@ -32981,7 +33500,7 @@ function ovRefreshComposer(chat) {
   const input = chat.el.querySelector('.ov-input');
   const why = ovChannelBlockReason(chat);
   input.disabled = !!why;
-  input.placeholder = why || `Message #${chat.channel ? chat.channel.name : 'channel'}`;
+  input.placeholder = why || `Message ${channelLabel(chat.channel)}`;
 }
 
 async function ovOpenChat(target) {
@@ -32999,10 +33518,9 @@ async function ovOpenChat(target) {
 
   if (target.kind === 'dm') {
     const p = await getProfile(target.uid);
-    chat.id = dmIdFor(myUid, target.uid);
     try {
-      const ref = db.collection('dms').doc(chat.id);
-      const snap = await ref.get();
+      const { id, ref, snap } = await dmWith(target.uid);
+      chat.id = id;
       if (!snap.exists) {
         await ref.set({ participants: [myUid, target.uid], autoDelete: true, createdAt: FieldValue.serverTimestamp() });
         db.collection('users').doc(myUid).update({ 'stats.dmsStarted': FieldValue.increment(1) }).catch(() => {});
@@ -33018,7 +33536,7 @@ async function ovOpenChat(target) {
     if (!server) { toast('You are not in that server.', 'error'); return; }
     chat.id = target.cid;
     headHTML = `<span class="ov-srv-ico small">${serverIconInner(server)}</span>` +
-      `<div class="ov-chat-who"><div class="ov-chat-name">#<span class="ov-chan-name">…</span></div>` +
+      `<div class="ov-chat-who"><div class="ov-chat-name"><span class="ov-chan-name">…</span></div>` +
       `<div class="ov-chat-status">${esc(server.name)}</div></div>`;
     placeholder = 'Message #channel';
     label = 'Message channel';
@@ -33071,8 +33589,8 @@ async function ovOpenChat(target) {
         if (!canViewChannel(chat.channel, server, myUid)) { toast("You don't have access to that channel.", 'error'); ovCloseChat(chat, true); return; }
       } else if (!canViewChannel(chat.channel, server, myUid)) { ovCloseChat(chat, true); return; }
       const nm = chat.el.querySelector('.ov-chan-name');
-      if (nm) nm.textContent = chat.channel.name;
-      input.setAttribute('aria-label', `Message #${chat.channel.name}`);
+      if (nm) nm.textContent = channelLabel(chat.channel);
+      input.setAttribute('aria-label', `Message ${channelLabel(chat.channel)}`);
       ovRefreshComposer(chat);
     }, () => ovCloseChat(chat, true));
   }
@@ -33082,7 +33600,11 @@ async function ovOpenChat(target) {
       // channels have many authors; make sure we know who they are before drawing
       const missing = [...new Set(chat.msgs.map(m => m.uid))].filter(u => u && !profileCache[u]);
       if (missing.length) await Promise.all(missing.map(getProfile));
-      if (ovChats.includes(chat)) ovRenderMsgs(chat);
+      if (!ovChats.includes(chat)) return;
+      ovRenderMsgs(chat);
+      // reading a DM here is reading it (a moment later than its newest message: the DM itself is stamped just after that)
+      const last = chat.msgs[chat.msgs.length - 1];
+      if (chat.kind === 'dm' && last) { markConversationRead(chat.id, Math.max(timeValue(last.createdAt) + 3000, conversationTime(chat.id))); if (!OVERLAY_WINDOW) { refreshUnread(); renderDMRows(); } }
     }, () => { if (ovChats.includes(chat)) ovCloseChat(chat, true); });
   if (!input.disabled) input.focus();
 }
@@ -33112,8 +33634,13 @@ function ovMsgBody(m) {
 }
 function ovRenderMsgs(chat) {
   const box = chat.el.querySelector('.ov-msgs');
-  let html = '', prev = null;
+  let html = '', prev = null, hidden = 0;
+  const fold = () => { if (hidden) html += `<div class="ov-msg first"><div class="ov-gutter"></div><div class="ov-msg-main"><div class="ov-text ov-note">${hidden} blocked message${hidden === 1 ? '' : 's'}</div></div></div>`; hidden = 0; };
   chat.msgs.forEach(m => {
+    if (!m.system && isBlocked(m.uid)) { hidden++; prev = null; return; }   // (someone you blocked, as in the main chat)
+    fold();
+    let body;
+    try { body = ovMsgBody(m); } catch (e) { body = '<div class="ov-text ov-note">This message can\'t be shown.</div>'; }
     const p = profileCache[m.uid] || { username: m.username || m.uid, avatarColor: '#5865f2' };
     const grouped = prev && prev.uid === m.uid && timeValue(m.createdAt) - timeValue(prev.createdAt) < 5 * 60 * 1000;
     html += `<div class="ov-msg${grouped ? '' : ' first'}">` +
@@ -33121,9 +33648,10 @@ function ovRenderMsgs(chat) {
         : `<div class="ov-gutter">${avatarHTML(32, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, m.uid, p.equippedMask)}</div>`) +
       '<div class="ov-msg-main">' +
       (grouped ? '' : `<div class="ov-msg-meta"><span class="ov-msg-name">${esc(displayNameOf(p))}</span><span class="ov-msg-time">${esc(timeStr(m.createdAt))}</span></div>`) +
-      ovMsgBody(m) + '</div></div>';
+      body + '</div></div>';
     prev = m;
   });
+  fold();
   const empty = chat.kind === 'dm'
     ? `Say hi to ${esc(displayNameOf(profileCache[chat.uid] || { username: chat.uid }))}.`
     : `No messages in #${esc(chat.channel ? chat.channel.name : 'this channel')} yet.`;
@@ -33135,15 +33663,15 @@ async function ovSend(chat, input) {
   const raw = input.value.trim();
   if (!raw) return;
   if (typeof window.hackJailShopCommand === 'function' && window.hackJailShopCommand(raw)) { input.value = ''; ovAutosize(input); return; }   // (#128: the jail /shop)
-  // Moderation commands only work in the main window, inside a server. Here they do nothing.
-  if (ovCommandText(raw)) { input.value = ''; ovAutosize(input); return; }
+  // Commands only work in the main window. (Posted from here, everyone would read them.)
+  if (ovCommandText(raw)) { toast('Use that command in the main window.', 'error'); return; }
   if (isSiteMuted()) { toast(siteMuteText(), 'error'); return; }
   // the same Jail and Bank rules as the main composer (2026-12-20: the overlay skipped them)
   const jailedNow = typeof window.isJailedClient === 'function' && window.isJailedClient();
   if (chat.kind === 'channel' && jailedNow && !(typeof window.jailGuardNav === 'function' && window.jailGuardNav('chat in Servers'))) return;   // (the Chatterbox Pass lets them)
   if (chat.kind !== 'channel' && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
-  if (chat.kind !== 'channel' && jailedNow && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm())) return;
   { const tooLong = messageTooLong(raw); if (tooLong) { toast(tooLong, 'error'); return; } }
+  if (chat.kind !== 'channel' && jailedNow && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm(chat.kind))) return;
   let server = null, ch = null;
   if (chat.kind === 'channel') {
     server = ovServerById(chat.sid); ch = chat.channel;
@@ -33165,9 +33693,8 @@ async function ovSend(chat, input) {
   const payload = { text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() };
   try {
     if (chat.kind === 'dm') {
-      const ref = db.collection('dms').doc(chat.id);
-      await ref.collection('messages').add(payload);
-      await ref.update({ updatedAt: FieldValue.serverTimestamp(), lastMessage: { text: previewForMessage({ text }), username: myProfile.username } });
+      const sent = await addConvMessage(db.collection('dms').doc(chat.id), payload, { text: previewForMessage({ text }), username: myProfile.username });
+      pushOut({ kind: 'dm', id: chat.id, mid: sent.id });
       db.collection('users').doc(myUid).update({
         'dailyStats.dmsMessaged': FieldValue.increment(1),
         'stats.messagesSent': FieldValue.increment(1),
@@ -33175,9 +33702,9 @@ async function ovSend(chat, input) {
       }).catch(() => {});
     } else {
       if (/(^|[\s(>])@(everyone|here)\b/i.test(text) && !hasChannelPerm(ch, server, myUid, 'mentionEveryone')) payload.everyoneBlocked = true;
-      if (ch.slowmode) lastChannelSendAt[ch.id] = Date.now();
       const sent = await addChannelMessage(chat.sid, chat.cid, ch, payload);
       noteChannelMessage(chat.sid, chat.cid, payload, sent, null, chat.channel && chat.channel.name);
+      if (mayNotify(payload)) pushOut({ kind: 'ch', sid: chat.sid, cid: chat.cid, mid: sent.id });
       bridgeOut(chat.sid, chat.cid, sent, ch);
       db.collection('users').doc(myUid).update({
         'dailyStats.channelsMessaged': FieldValue.increment(1),
@@ -33193,46 +33720,52 @@ async function ovSend(chat, input) {
 }
 
 // ============================================================
-// SCREENSHARE (v4.75) — peer-to-peer WebRTC (silent video)
-// Signaling runs over Supabase Realtime Broadcast + Presence on one
-// topic per room ('screen:' + roomKey), so video goes straight from
-// sharer to viewer with zero database writes or SQL tables.
-// The sharer enforces room membership & block checks before ever
-// creating a peer connection or sending an SDP offer.
+// SCREENSHARE (v4.75): the picture goes straight from the sharer to each viewer (WebRTC), without sound.
+// Who shares where, and what two people tell each other to get connected, goes through FxRooms (voice.js, since v4.92):
+// the server says who may be in a room, and nobody else can read along. The sharer checks each viewer again, live.
 // ============================================================
 const SS_ICE_SERVERS = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
 ];
 const SS_MAX_VIEWERS = 8;
-const SS_MAX_DM_WATCH = 12;
+const SS_MAX_DM_WATCH = 12;       // the newest DMs and groups show in the list when someone shares or calls there
 
-const ssChannels = new Map();     // roomKey -> { key, ch, joined, sharers: Map, wantTrack, readyCbs }
-const ssSrvChannels = new Map();  // sid -> { sid, ch, joined, liveRooms: Map<roomKey, Set<uid>>, wantTrack }
-let ssDmWatched = new Set();      // top recent DM / Group DM roomKeys watched for sidebar LIVE badges
 let ssViewRoom = null;
 let ssHostRoom = null;
 let ssHostMeta = null;            // room metadata captured when sharing began
+let ssHostLine = null;            // how the viewers reach me (FxRooms.join)
+let ssHostRun = 0, ssHostNo = 0, ssHostTimer = null;
 let ssLocalStream = null;
 let ssHostPreviewHidden = false;
-const ssHostPeers = new Map();    // viewerUid -> { uid, sessionId, pc, pendingIce, connected, discTimer }
+const ssHostPeers = new Map();    // viewer -> { uid, id, t, no, pc, pendingIce, connected, discTimer }
 let ssLastTrackedViewers = -1;
 
 let ssWatchRoom = null;
 let ssWatchingUid = null;
-let ssWatchingName = '';
-let ssWatchSessionId = '';
+let ssWatchLine = null;
+let ssWatchTicket = null;         // the sharer's ticket
+let ssWatchRun = 0, ssWatchNo = 0;   // (which of the sharer's offers counts)
 let ssWatchPc = null;
 let ssRemoteStream = null;
 let ssWatchState = 'idle';        // 'idle' | 'connecting' | 'live' | 'reconnecting' | 'error'
 let ssWatchError = '';
 let ssWatchIceQueue = [];
-let ssWatchedSeenInPresence = false;
 let ssWatchRetryTimer = null;
 let ssWatchTimeoutTimer = null;
 let ssBoundStream = null;
 
+// A profile to draw with right now: the loaded one, or only the name until it has loaded (then() draws again).
+const profileNowAsked = new Map();
+function profileNow(uid, then) {
+  if (uid === myUid && myProfile) return myProfile;
+  if (profileCache[uid]) return profileCache[uid];
+  if (!(Date.now() - profileNowAsked.get(uid) < 30000)) { profileNowAsked.set(uid, Date.now()); getProfile(uid).then(then).catch(() => {}); }
+  return { username: uid };
+}
+const ssNameOf = uid => displayNameOf(profileNow(uid, ssRenderUI)) || uid;
+
 function ssCanWatch() {
-  return typeof window.RTCPeerConnection === 'function' && !!sbClient;
+  return !!(window.FxRooms && FxRooms.ok());
 }
 function ssCanShare() {
   return !!(ssCanWatch() && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
@@ -33262,7 +33795,7 @@ function ssCurrentRoomMeta() {
   if (currentThreadId) {
     return { key, kind: 'th', sid: currentServerId, cid: currentChannelId, tid: currentThreadId, server: currentServerData, channel: ch, thread: currentThreadData, label: titleText || 'Thread' };
   }
-  return { key, kind: 'ch', sid: currentServerId, cid: currentChannelId, server: currentServerData, channel: ch, label: '#' + (titleText || (ch && ch.name) || 'channel') };
+  return { key, kind: 'ch', sid: currentServerId, cid: currentChannelId, server: currentServerData, channel: ch, label: (isVoiceChannel(ch) ? '' : '#') + (titleText || (ch && ch.name) || 'channel') };
 }
 function ssCanViewerWatch(viewerUid) {
   if (!viewerUid || typeof viewerUid !== 'string' || viewerUid === myUid || isBlocked(viewerUid)) return false;
@@ -33293,144 +33826,46 @@ function ssCanViewerWatch(viewerUid) {
   }
   return true;
 }
-function ssHostPresencePayload() {
-  let count = 0;
-  for (const peer of ssHostPeers.values()) { if (peer.connected) count++; }
-  ssLastTrackedViewers = count;
-  return {
-    sharing: true,
-    uid: myUid,
-    name: (myProfile && displayNameOf(myProfile)) || myUid || 'Someone',
-    since: (ssHostMeta && ssHostMeta.since) || Date.now(),
-    viewers: count,
-  };
-}
-function ssSend(entry, event, payload) {
-  if (!entry || !entry.ch) return;
-  try { entry.ch.send({ type: 'broadcast', event, payload }); } catch (e) {}
-}
-function ssWhenJoined(entry, fn) {
-  if (!entry) return;
-  if (entry.joined) { fn(); return; }
-  entry.readyCbs.push(fn);
-}
-function ssEnsureChannel(roomKey) {
-  if (!roomKey || !sbClient || !myUid) return null;
-  const existing = ssChannels.get(roomKey);
-  if (existing) return existing;
-  const ch = sbClient.channel('screen:' + roomKey, {
-    config: { broadcast: { self: false }, presence: { key: myUid } },
-  });
-  const entry = { key: roomKey, ch, joined: false, sharers: new Map(), wantTrack: null, readyCbs: [] };
-  ssChannels.set(roomKey, entry);
-  ch.on('presence', { event: 'sync' }, () => ssOnPresenceSync(entry));
-  ch.on('broadcast', { event: 'watch-req' }, ({ payload }) => ssOnWatchReq(entry, payload));
-  ch.on('broadcast', { event: 'offer' }, ({ payload }) => ssOnOffer(entry, payload));
-  ch.on('broadcast', { event: 'answer' }, ({ payload }) => ssOnAnswer(entry, payload));
-  ch.on('broadcast', { event: 'ice' }, ({ payload }) => ssOnIce(entry, payload));
-  ch.on('broadcast', { event: 'watch-stop' }, ({ payload }) => ssOnWatchStop(entry, payload));
-  ch.on('broadcast', { event: 'share-stop' }, ({ payload }) => ssOnShareStop(entry, payload));
-  ch.on('broadcast', { event: 'watch-denied' }, ({ payload }) => ssOnWatchDenied(entry, payload));
-  ch.subscribe(status => {
-    if (ssChannels.get(roomKey) !== entry) return;
-    if (status === 'SUBSCRIBED') {
-      entry.joined = true;
-      if (entry.wantTrack) { try { ch.track(entry.wantTrack); } catch (e) {} }
-      const cbs = entry.readyCbs.splice(0);
-      cbs.forEach(fn => { try { fn(); } catch (e) {} });
-      ssOnPresenceSync(entry);
-    }
-  });
-  return entry;
-}
-function ssReleaseUnusedChannels() {
-  for (const [key, entry] of [...ssChannels.entries()]) {
-    if (key === ssViewRoom || key === ssHostRoom || ssDmWatched.has(key)) continue;
-    ssChannels.delete(key);
-    try { entry.ch.untrack(); } catch (e) {}
-    try { sbClient.removeChannel(entry.ch); } catch (e) {}
+// who shares a screen in a room: [{ uid, since, viewers, t }], t being their ticket
+function ssSharers(roomKey) {
+  const by = new Map();
+  if (roomKey && ssCanWatch()) for (const p of FxRooms.people(roomKey, 'w')) {
+    if (p.t.sh && (p.t.u === myUid || !isBlocked(p.t.u))) by.set(p.t.u, { uid: p.t.u, since: p.at, viewers: p.n, t: p.t });
   }
+  return [...by.values()];
 }
-function ssEnsureServerChannel(sid) {
-  if (!sid || !sbClient || !myUid) return null;
-  const existing = ssSrvChannels.get(sid);
-  if (existing) return existing;
-  const ch = sbClient.channel('screen-srv:' + sid, {
-    config: { presence: { key: myUid } },
-  });
-  const entry = { sid, ch, joined: false, liveRooms: new Map(), wantTrack: null };
-  ssSrvChannels.set(sid, entry);
-  ch.on('presence', { event: 'sync' }, () => ssOnServerPresenceSync(entry));
-  ch.subscribe(status => {
-    if (ssSrvChannels.get(sid) !== entry) return;
-    if (status === 'SUBSCRIBED') {
-      entry.joined = true;
-      if (entry.wantTrack) { try { ch.track(entry.wantTrack); } catch (e) {} }
-      ssOnServerPresenceSync(entry);
-    }
-  });
-  return entry;
-}
-function ssOnServerPresenceSync(entry) {
-  if (!entry || ssSrvChannels.get(entry.sid) !== entry) return;
-  let st = {};
-  try { st = entry.ch.presenceState() || {}; } catch (e) {}
-  const liveRooms = new Map();
-  for (const [key, metas] of Object.entries(st)) {
-    const arr = Array.isArray(metas) ? metas : [];
-    const m = arr.slice().reverse().find(x => x && x.sharing === true && x.cid);
-    if (!m) continue;
-    const uid = String(m.uid || key || '');
-    if (!uid || (uid !== myUid && isBlocked(uid))) continue;
-    const rk = m.tid ? 'th:' + entry.sid + ':' + m.cid + ':' + m.tid : 'ch:' + entry.sid + ':' + m.cid;
-    if (!liveRooms.has(rk)) liveRooms.set(rk, new Set());
-    liveRooms.get(rk).add(uid);
-  }
-  entry.liveRooms = liveRooms;
-  ssRefreshSidebarLive();
-}
+const ssViewerCount = () => [...ssHostPeers.values()].filter(p => p.connected).length;
+
+// ---------- which chats to look at ----------
+// The open server, for its channel list. Each channel's entries are locked with a key of its own.
 function ssSyncServerWatch(sid) {
-  const want = new Set();
-  if (myUid && ssCanWatch()) {
-    if (sid) want.add(sid);
-    if (ssLocalStream && ssHostMeta && ssHostMeta.sid) want.add(ssHostMeta.sid);
-  }
-  for (const id of want) ssEnsureServerChannel(id);
-  for (const [id, entry] of [...ssSrvChannels.entries()]) {
-    if (want.has(id)) continue;
-    ssSrvChannels.delete(id);
-    try { entry.ch.untrack(); } catch (e) {}
-    try { sbClient.removeChannel(entry.ch); } catch (e) {}
-  }
+  if (!ssCanWatch()) return;
+  FxRooms.want('server', myUid && sid ? ['srv:' + sid] : []);
+  ssSyncKeys();
   ssRefreshSidebarLive();
+}
+function ssSyncKeys() {
+  if (!ssCanWatch()) return;
+  const sid = myUid && currentServerId, s = currentServerData;
+  const chans = sid && s ? lastChannelsList.filter(c => canViewChannel(c, s, myUid)) : [];
+  FxRooms.setKeyRooms([
+    ...chans.filter(c => c.type === 'voice' || c.id === currentChannelId).map(c => `ch:${sid}:${c.id}`),
+    ...(currentThreadId && sid ? [`th:${sid}:${currentChannelId}:${currentThreadId}`] : []),
+    ...chans.map(c => `ch:${sid}:${c.id}`),
+    ...chans.flatMap(c => activeThreadsFor(c.id).map(t => `th:${sid}:${c.id}:${t.id}`)),
+  ]);
 }
 function ssSyncDmWatches() {
-  if (!myUid || !ssCanWatch()) {
-    ssDmWatched = new Set();
-    ssReleaseUnusedChannels();
-    ssRefreshSidebarLive();
-    return;
-  }
-  const convs = [
+  if (!ssCanWatch()) return;
+  const convs = myUid ? [
     ...(window.__myDMs || []).map(c => ({ key: 'dm:' + c.id, t: convTime(c) })),
     ...(window.__myGroupDMs || []).map(c => ({ key: 'gdm:' + c.id, t: convTime(c) })),
-  ].sort((a, b) => b.t - a.t).slice(0, SS_MAX_DM_WATCH);
-  ssDmWatched = new Set(convs.map(x => x.key));
-  for (const k of ssDmWatched) ssEnsureChannel(k);
-  ssReleaseUnusedChannels();
-  ssRefreshSidebarLive();
+  ].sort((a, b) => b.t - a.t).slice(0, SS_MAX_DM_WATCH) : [];
+  FxRooms.want('dms', convs.map(x => x.key));
+  if (window.FxVoice) FxVoice.chats();
 }
 function ssIsRoomLive(roomKey) {
-  if (!roomKey) return false;
-  if (ssLocalStream && ssHostRoom === roomKey) return true;
-  const entry = ssChannels.get(roomKey);
-  if (entry && entry.sharers.size > 0) return true;
-  if (roomKey.startsWith('ch:') || roomKey.startsWith('th:')) {
-    const sid = roomKey.split(':')[1];
-    const sEntry = ssSrvChannels.get(sid);
-    if (sEntry && sEntry.liveRooms.has(roomKey) && sEntry.liveRooms.get(roomKey).size > 0) return true;
-  }
-  return false;
+  return !!roomKey && ((ssLocalStream && ssHostRoom === roomKey) || ssSharers(roomKey).length > 0);
 }
 function ssRefreshSidebarLive() {
   document.querySelectorAll('#dm-rows .dm-row[data-room], #channel-rows .channel-row[data-room], #channel-rows .thread-row[data-room]').forEach(row => {
@@ -33448,50 +33883,24 @@ function ssRefreshSidebarLive() {
     }
   });
 }
-function ssOnPresenceSync(entry) {
-  if (!entry || ssChannels.get(entry.key) !== entry) return;
-  let st = {};
-  try { st = entry.ch.presenceState() || {}; } catch (e) {}
-  const next = new Map();
-  for (const [key, metas] of Object.entries(st)) {
-    const arr = Array.isArray(metas) ? metas : [];
-    const m = arr.slice().reverse().find(x => x && x.sharing === true);
-    if (!m) continue;
-    const uid = String(m.uid || key || '');
-    if (!uid || (uid !== myUid && isBlocked(uid))) continue;
-    next.set(uid, {
-      uid,
-      name: String(m.name || uid).slice(0, 40),
-      since: Number(m.since) || Date.now(),
-      viewers: Math.max(0, Number(m.viewers) || 0),
-    });
-  }
-  entry.sharers = next;
-  if (entry.key === ssViewRoom && ssWatchingUid && ssWatchRoom === entry.key) {
-    if (next.has(ssWatchingUid)) {
-      ssWatchedSeenInPresence = true;
-      const info = next.get(ssWatchingUid);
-      if (info && info.name) ssWatchingName = info.name;
-    } else if (ssWatchedSeenInPresence) {
-      ssStopWatching({ quiet: false, endedMsg: (ssWatchingName || 'They') + ' stopped sharing.' });
-      ssRefreshSidebarLive();
-      return;
-    }
-  }
-  ssRenderUI();
-  ssRefreshSidebarLive();
-}
-
 function ssSyncRoom() {
   const next = (myUid && ssCanWatch()) ? ssCurrentRoomKey() : null;
   if (next !== ssViewRoom) {
     if (ssWatchingUid && ssWatchRoom !== next) ssStopWatching({ quiet: true });
     ssViewRoom = next;
-    if (ssViewRoom) ssEnsureChannel(ssViewRoom);
-    ssReleaseUnusedChannels();
+    if (ssCanWatch()) { FxRooms.want('view', next ? [FxRooms.feedOf(next)] : []); ssSyncKeys(); }
   }
   ssRenderUI();
+  if (window.FxVoice) FxVoice.paint();
 }
+// Someone started or stopped sharing. When the one you watch is gone and so is the picture, that's the end of it.
+function ssCheckWatched() {
+  if (!ssWatchingUid || ssWatchState === 'error') return;
+  const gone = !(ssWatchPc && ssWatchPc.connectionState === 'connected') && FxRooms.ready(ssWatchRoom)
+    && !ssSharers(ssWatchRoom).some(s => FxRooms.idOf(s.t) === FxRooms.idOf(ssWatchTicket));
+  if (gone || isBlocked(ssWatchingUid)) ssStopWatching({ endedMsg: ssNameOf(ssWatchingUid) + ' stopped sharing.' });
+}
+if (window.FxRooms) FxRooms.onChange(() => { ssCheckWatched(); ssRenderUI(); ssRefreshSidebarLive(); });
 
 function ssUpdateHeaderBtn() {
   const btn = $('screenshare-toggle');
@@ -33509,12 +33918,32 @@ function ssClearWatchTimers() {
   if (ssWatchTimeoutTimer) { clearTimeout(ssWatchTimeoutTimer); ssWatchTimeoutTimer = null; }
 }
 
+// ---------- connecting ----------
+// The addresses a connection can be reached at go to the other one in small batches.
+function ssSendIce(pc, line, ticket, no) {
+  let list = [];
+  pc.onicecandidate = ev => {
+    if (!ev.candidate) return;
+    if (!list.length) setTimeout(() => { FxRooms.say(line, ticket(), 'ice', { no, list }); list = []; }, 200);
+    list.push(ev.candidate.toJSON());
+  };
+}
+function ssAddIce(pc, queue, d) {
+  if (!Array.isArray(d.list)) return;
+  if (queue.length < 100) queue.push(...d.list.slice(0, 40));
+  if (pc.remoteDescription) for (const c of queue.splice(0)) pc.addIceCandidate(c).catch(() => {});
+}
+function ssClosePc(pc) {
+  pc.ontrack = pc.onicecandidate = pc.onconnectionstatechange = null;
+  try { pc.close(); } catch (e) {}
+}
+
 function ssCloseHostPeer(viewerUid, skipSync) {
   const peer = ssHostPeers.get(viewerUid);
   if (!peer) return;
   ssHostPeers.delete(viewerUid);
   if (peer.discTimer) { clearTimeout(peer.discTimer); peer.discTimer = null; }
-  try { peer.pc.onicecandidate = null; peer.pc.onconnectionstatechange = null; peer.pc.oniceconnectionstatechange = null; peer.pc.close(); } catch (e) {}
+  ssClosePc(peer.pc);
   if (!skipSync) {
     ssTuneHostBitrates();
     ssSyncHostViewerCount();
@@ -33540,13 +33969,8 @@ function ssTuneHostBitrates() {
 
 function ssSyncHostViewerCount() {
   if (!ssLocalStream || !ssHostRoom) return;
-  const entry = ssChannels.get(ssHostRoom);
-  let count = 0;
-  for (const peer of ssHostPeers.values()) { if (peer.connected) count++; }
-  if (entry && count !== ssLastTrackedViewers) {
-    entry.wantTrack = ssHostPresencePayload();
-    if (entry.joined) { try { entry.ch.track(entry.wantTrack); } catch (e) {} }
-  }
+  const count = ssViewerCount();
+  if (count !== ssLastTrackedViewers) { ssLastTrackedViewers = count; FxRooms.touch('w'); }
   ssRenderUI();
 }
 
@@ -33587,43 +34011,45 @@ async function ssStartSharing() {
   const meta = ssCurrentRoomMeta();
   if (!meta) return;
   if (ssLocalStream && ssHostRoom === meta.key) { ssStopSharing(); return; }
-  if (ssLocalStream) ssStopSharing({ silent: true });
 
   const stream = await ssCaptureDisplay();
   if (!stream) return;
   const vTrack = stream.getVideoTracks()[0];
-  // If room changed while user was in the OS screen picker, bind to the room they clicked Share from.
+  // (it's shared in the chat Share was pressed in, also when you went to another one while choosing)
+  if (ssLocalStream) ssStopSharing({ silent: true });
   if (ssWatchingUid) ssStopWatching({ quiet: true });
-  meta.since = Date.now();
+  const run = ++ssHostRun;
+  meta.since = FxRooms.clock();
   ssLocalStream = stream;
   ssHostRoom = meta.key;
   ssHostMeta = meta;
   ssHostPreviewHidden = false;
-  ssLastTrackedViewers = -1;
+  ssLastTrackedViewers = 0;
   vTrack.addEventListener('ended', () => {
     if (ssLocalStream === stream) ssStopSharing();
   });
-  const entry = ssEnsureChannel(meta.key);
-  if (entry) {
-    entry.wantTrack = ssHostPresencePayload();
-    if (entry.joined) { try { entry.ch.track(entry.wantTrack); } catch (e) {} }
-  }
-  if ((meta.kind === 'ch' || meta.kind === 'th') && meta.sid) {
-    const sEntry = ssEnsureServerChannel(meta.sid);
-    if (sEntry) {
-      sEntry.wantTrack = {
-        sharing: true,
-        uid: myUid,
-        name: (myProfile && displayNameOf(myProfile)) || myUid || 'Someone',
-        cid: meta.cid,
-        tid: meta.tid || null,
-      };
-      if (sEntry.joined) { try { sEntry.ch.track(sEntry.wantTrack); } catch (e) {} }
-    }
-  }
+  ssRenderUI();
+  const end = text => { if (run === ssHostRun) { ssStopSharing({ silent: true }); toast(text, 'error'); } };
+  const mayNot = "You can't share your screen while you are muted or timed out.";
+  let line = null;
+  try {
+    line = await FxRooms.join(meta.key, 'screen', {
+      hear: (ev, t, d) => { if (run === ssHostRun && ssHostLine) ssHostHear(ev, t, d); },
+      renewed: () => { if (line.me.sh) FxRooms.touch('w'); else end(mayNot); },
+      lost: e => end(e.message),
+    });
+  } catch (e) { end(e.message); return; }
+  if (run !== ssHostRun || !line.me.sh) { FxRooms.leave(line); end(mayNot); return; }
+  ssHostLine = line;
+  ssHostTimer = setInterval(ssCheckViewers, 20000);
+  FxRooms.publish('w', { room: meta.key, line, state: () => ({ at: meta.since, n: ssViewerCount() }) });
   eggFindOnce('watchparty');
   ssRenderUI();
   ssRefreshSidebarLive();
+}
+// Whoever may not see this chat anymore stops seeing the screen.
+function ssCheckViewers() {
+  for (const p of [...ssHostPeers.values()]) if (p.t.e < FxRooms.clock() - 60000 || !ssCanViewerWatch(p.uid)) ssCloseHostPeer(p.uid);
 }
 
 async function ssSwitchScreen() {
@@ -33654,275 +34080,182 @@ async function ssSwitchScreen() {
 
 function ssStopSharing(opts) {
   const silent = !!(opts && opts.silent);
-  const hostRoom = ssHostRoom;
-  const hostMeta = ssHostMeta;
-  const stream = ssLocalStream;
+  const stream = ssLocalStream, line = ssHostLine;
+  ssHostRun++;
+  clearInterval(ssHostTimer);
   ssLocalStream = null;
   ssHostRoom = null;
   ssHostMeta = null;
+  ssHostLine = null;
   ssHostPreviewHidden = false;
   ssLastTrackedViewers = -1;
-  for (const uid of [...ssHostPeers.keys()]) ssCloseHostPeer(uid, true);
+  for (const p of [...ssHostPeers.values()]) { if (line) FxRooms.say(line, p.t, 'share-stop', null, true); ssCloseHostPeer(p.uid, true); }
   if (stream) {
     stream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
   }
-  if (hostRoom) {
-    const entry = ssChannels.get(hostRoom);
-    if (entry) {
-      entry.wantTrack = null;
-      ssSend(entry, 'share-stop', { from: myUid });
-      try { entry.ch.untrack(); } catch (e) {}
-    }
-  }
-  if (hostMeta && hostMeta.sid) {
-    const sEntry = ssSrvChannels.get(hostMeta.sid);
-    if (sEntry) {
-      sEntry.wantTrack = null;
-      try { sEntry.ch.untrack(); } catch (e) {}
-    }
-  }
-  ssSyncServerWatch(currentServerId);
-  ssReleaseUnusedChannels();
+  if (line) { FxRooms.publish('w', null); FxRooms.leave(line); }
   ssRenderUI();
   ssRefreshSidebarLive();
   if (!silent && stream) toast('Stopped sharing your screen.');
 }
 
-async function ssOnWatchReq(entry, p) {
-  if (!ssLocalStream || entry.key !== ssHostRoom) return;
-  if (!p || p.to !== myUid || !p.from || !p.sessionId) return;
-  const from = String(p.from);
-  const sessionId = String(p.sessionId);
-  if (!ssCanViewerWatch(from)) return;
-  if (!ssHostPeers.has(from) && ssHostPeers.size >= SS_MAX_VIEWERS) {
-    ssSend(entry, 'watch-denied', { to: from, from: myUid, sessionId, reason: 'full' });
-    return;
-  }
+// ---------- what the sharer hears from the viewers ----------
+function ssHostHear(ev, t, d) {
+  if (ev === 'watch-req') { ssOnWatchReq(t); return; }
+  const peer = ssHostPeers.get(t.u);
+  if (!peer || peer.id !== FxRooms.idOf(t)) return;
+  if (t.i > peer.t.i) peer.t = t;            // (their ticket, renewed)
+  if (ev === 'watch-stop') ssCloseHostPeer(t.u);
+  else if (ev === 'answer' && d && d.no === peer.no && !peer.pc.remoteDescription) {
+    peer.pc.setRemoteDescription({ type: 'answer', sdp: String(d.sdp) }).then(() => ssAddIce(peer.pc, peer.pendingIce, { list: [] }))
+      .catch(() => { if (ssHostPeers.get(peer.uid) === peer) ssCloseHostPeer(peer.uid); });
+  } else if (ev === 'ice' && d && d.no === peer.no) ssAddIce(peer.pc, peer.pendingIce, d);
+}
+async function ssOnWatchReq(t) {
+  const from = t.u, line = ssHostLine;
+  if (!ssLocalStream || !ssCanViewerWatch(from)) return;
+  if (!ssHostPeers.has(from) && ssHostPeers.size >= SS_MAX_VIEWERS) { FxRooms.say(line, t, 'watch-denied', { reason: 'full' }, true); return; }
   ssCloseHostPeer(from, true);
-  const pc = new RTCPeerConnection({ iceServers: SS_ICE_SERVERS });
-  const peer = { uid: from, sessionId, pc, pendingIce: [], connected: false, discTimer: null };
-  ssHostPeers.set(from, peer);
   const vTrack = ssLocalStream.getVideoTracks()[0];
-  if (!vTrack) { ssCloseHostPeer(from); return; }
+  if (!vTrack) return;
+  const pc = new RTCPeerConnection({ iceServers: line.ice || SS_ICE_SERVERS });
+  const peer = { uid: from, id: FxRooms.idOf(t), t, no: ++ssHostNo, pc, pendingIce: [], connected: false, discTimer: null };
+  ssHostPeers.set(from, peer);
   pc.addTrack(vTrack, ssLocalStream);
-  pc.onicecandidate = ev => {
-    if (ev.candidate && ssHostPeers.get(from) === peer) {
-      ssSend(entry, 'ice', { to: from, from: myUid, dir: 'h2v', sessionId, candidate: ev.candidate });
-    }
-  };
-  const onState = () => {
+  ssSendIce(pc, line, () => peer.t, peer.no);
+  pc.onconnectionstatechange = () => {
     if (ssHostPeers.get(from) !== peer) return;
-    const st = pc.connectionState || pc.iceConnectionState;
-    if (st === 'connected' || st === 'completed') {
+    const st = pc.connectionState;
+    if (st === 'connected') {
       if (peer.discTimer) { clearTimeout(peer.discTimer); peer.discTimer = null; }
       if (!peer.connected) { peer.connected = true; ssSyncHostViewerCount(); }
     } else if (st === 'failed' || st === 'closed') {
       ssCloseHostPeer(from);
-    } else if (st === 'disconnected') {
-      if (!peer.discTimer) {
-        peer.discTimer = setTimeout(() => {
-          if (ssHostPeers.get(from) === peer && (pc.connectionState === 'disconnected' || pc.iceConnectionState === 'disconnected')) {
-            ssCloseHostPeer(from);
-          }
-        }, 6000);
-      }
+    } else if (st === 'disconnected' && !peer.discTimer) {
+      peer.discTimer = setTimeout(() => {
+        peer.discTimer = null;
+        if (ssHostPeers.get(from) === peer && pc.connectionState === 'disconnected') ssCloseHostPeer(from);
+      }, 10000);
     }
   };
-  pc.onconnectionstatechange = onState;
-  pc.oniceconnectionstatechange = onState;
   try {
-    const offer = await pc.createOffer();
+    await pc.setLocalDescription(await pc.createOffer());
     if (ssHostPeers.get(from) !== peer) return;
-    await pc.setLocalDescription(offer);
     ssTuneHostBitrates();
-    ssSend(entry, 'offer', { to: from, from: myUid, sessionId, sdp: pc.localDescription });
+    FxRooms.say(line, t, 'offer', { no: peer.no, sdp: pc.localDescription.sdp }, true);
   } catch (e) {
-    ssCloseHostPeer(from);
+    if (ssHostPeers.get(from) === peer) ssCloseHostPeer(from);
   }
 }
 
-async function ssOnAnswer(entry, p) {
-  if (!ssLocalStream || entry.key !== ssHostRoom) return;
-  if (!p || p.to !== myUid || !p.from || !p.sdp) return;
-  const peer = ssHostPeers.get(String(p.from));
-  if (!peer || peer.sessionId !== String(p.sessionId || '')) return;
-  try {
-    await peer.pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
-    const q = peer.pendingIce.splice(0);
-    for (const c of q) { try { await peer.pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {} }
-  } catch (e) {
-    ssCloseHostPeer(peer.uid);
-  }
-}
-
-async function ssOnIce(entry, p) {
-  if (!p || p.to !== myUid || !p.from || !p.candidate) return;
-  if (p.dir === 'v2h') {
-    if (!ssLocalStream || entry.key !== ssHostRoom) return;
-    const peer = ssHostPeers.get(String(p.from));
-    if (!peer || peer.sessionId !== String(p.sessionId || '')) return;
-    if (peer.pc.remoteDescription) {
-      try { await peer.pc.addIceCandidate(new RTCIceCandidate(p.candidate)); } catch (e) {}
-    } else if (peer.pendingIce.length < 64) {
-      peer.pendingIce.push(p.candidate);
-    }
-  } else if (p.dir === 'h2v') {
-    if (!ssWatchPc || entry.key !== ssWatchRoom) return;
-    if (String(p.from) !== ssWatchingUid || String(p.sessionId || '') !== ssWatchSessionId) return;
-    if (ssWatchPc.remoteDescription) {
-      try { await ssWatchPc.addIceCandidate(new RTCIceCandidate(p.candidate)); } catch (e) {}
-    } else if (ssWatchIceQueue.length < 64) {
-      ssWatchIceQueue.push(p.candidate);
-    }
-  }
-}
-
-function ssOnWatchStop(entry, p) {
-  if (!ssLocalStream || entry.key !== ssHostRoom) return;
-  if (!p || p.to !== myUid || !p.from) return;
-  const peer = ssHostPeers.get(String(p.from));
-  if (!peer) return;
-  if (p.sessionId && peer.sessionId !== String(p.sessionId)) return;
-  ssCloseHostPeer(peer.uid);
-}
-
-function ssWatchSharer(uid, name) {
-  if (!ssCanWatch() || !ssViewRoom || !uid || uid === myUid) return;
-  const roomKey = ssViewRoom;
-  const entry = ssEnsureChannel(roomKey);
-  if (!entry) return;
-  if (ssWatchingUid) ssStopWatching({ quiet: true });
+// ---------- watching ----------
+async function ssWatchSharer(uid) {
+  const roomKey = ssViewRoom, s = ssSharers(roomKey).find(x => x.uid === uid);
+  if (uid === myUid || !ssCanWatch()) return;
+  if (ssWatchingUid) ssStopWatching(s ? { quiet: true } : { endedMsg: ssNameOf(uid) + ' stopped sharing.' });
+  if (!s) return;
   if (ssLocalStream && ssHostRoom === roomKey) ssHostPreviewHidden = true;
 
-  const sessionId = myUid + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+  const run = ++ssWatchRun;
   ssWatchRoom = roomKey;
   ssWatchingUid = uid;
-  ssWatchingName = name || uid;
-  ssWatchSessionId = sessionId;
+  ssWatchTicket = s.t;
+  ssWatchNo = 0;
   ssWatchState = 'connecting';
   ssWatchError = '';
+  ssWatchTimeoutTimer = setTimeout(() => {
+    if (ssWatchState === 'connecting') ssWatchFailed(run, "Couldn't connect to this screen share. Make sure they're still sharing, or try again.");
+  }, 16000);
+  ssRenderUI();
+  let line = null;
+  try {
+    line = await FxRooms.join(roomKey, 'screen', {
+      hear: (ev, t, d) => { if (run === ssWatchRun) ssWatchHear(ev, t, d); },
+      renewed: () => FxRooms.say(line, ssWatchTicket, 'still', null, true),   // (the sharer sees that I still may)
+      lost: e => { if (run === ssWatchRun) ssStopWatching({ endedMsg: e.message }); },
+    });
+  } catch (e) { ssWatchFailed(run, e.message); return; }
+  if (run !== ssWatchRun) { FxRooms.leave(line); return; }
+  ssWatchLine = line;
+  const ask = () => FxRooms.say(line, ssWatchTicket, 'watch-req', null, true);
+  ask();
+  ssWatchRetryTimer = setTimeout(() => { if (run === ssWatchRun && !ssWatchNo) ask(); }, 3500);
+}
+function ssWatchFailed(run, text) {
+  if (run !== ssWatchRun) return;
+  ssClearWatchTimers();
+  ssWatchState = 'error';
+  ssWatchError = text;
+  ssRenderUI();
+}
+function ssWatchHear(ev, t, d) {
+  if (FxRooms.idOf(t) !== FxRooms.idOf(ssWatchTicket)) return;
+  if (t.i > ssWatchTicket.i) ssWatchTicket = t;
+  if (ev === 'offer' && d && d.no > ssWatchNo) ssOnOffer(d);
+  else if (ev === 'ice' && d && ssWatchPc && d.no === ssWatchNo) ssAddIce(ssWatchPc, ssWatchIceQueue, d);
+  else if (ev === 'share-stop') ssStopWatching({ endedMsg: ssNameOf(ssWatchingUid) + ' stopped sharing.' });
+  else if (ev === 'watch-denied') ssWatchFailed(ssWatchRun, `This screen share is full (${SS_MAX_VIEWERS}/${SS_MAX_VIEWERS} viewers).`);
+}
+async function ssOnOffer(d) {
+  const line = ssWatchLine, run = ssWatchRun;
+  if (ssWatchPc) ssClosePc(ssWatchPc);
+  ssWatchNo = d.no;
   ssWatchIceQueue = [];
-  ssWatchedSeenInPresence = entry.sharers.has(uid);
-
-  const pc = new RTCPeerConnection({ iceServers: SS_ICE_SERVERS });
-  ssWatchPc = pc;
+  const pc = ssWatchPc = new RTCPeerConnection({ iceServers: line.ice || SS_ICE_SERVERS });
   pc.ontrack = ev => {
     if (ssWatchPc !== pc) return;
-    const stream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
-    ssRemoteStream = stream;
+    ssRemoteStream = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
+    if (pc.connectionState === 'connected') live();
+  };
+  const live = () => {
     ssWatchState = 'live';
     ssWatchError = '';
     ssClearWatchTimers();
     eggFindOnce('watchparty');
     ssRenderUI();
   };
-  pc.onicecandidate = ev => {
-    if (ev.candidate && ssWatchPc === pc) {
-      ssSend(entry, 'ice', { to: uid, from: myUid, dir: 'v2h', sessionId, candidate: ev.candidate });
-    }
-  };
-  const onState = () => {
+  ssSendIce(pc, line, () => ssWatchTicket, d.no);
+  pc.onconnectionstatechange = () => {
     if (ssWatchPc !== pc) return;
-    const st = pc.connectionState || pc.iceConnectionState;
-    if (st === 'connected' || st === 'completed') {
-      if (ssRemoteStream) {
-        ssWatchState = 'live';
-        ssWatchError = '';
-        ssClearWatchTimers();
-        ssRenderUI();
-      }
-    } else if (st === 'disconnected') {
+    const st = pc.connectionState;
+    if (st === 'connected') { if (ssRemoteStream) live(); }
+    else if (st === 'disconnected') {
       if (ssWatchState === 'live') { ssWatchState = 'reconnecting'; ssRenderUI(); }
+      ssCheckWatched();
     } else if (st === 'failed') {
-      ssWatchState = 'error';
-      ssWatchError = "Couldn't connect directly. A strict Wi-Fi or firewall may be blocking peer-to-peer video.";
-      ssClearWatchTimers();
-      ssRenderUI();
+      ssCheckWatched();
+      ssWatchFailed(run, "Couldn't connect directly. A strict Wi-Fi or firewall may be blocking peer-to-peer video.");
     }
   };
-  pc.onconnectionstatechange = onState;
-  pc.oniceconnectionstatechange = onState;
-
-  ssWhenJoined(entry, () => {
-    if (ssWatchPc !== pc || ssWatchSessionId !== sessionId) return;
-    ssSend(entry, 'watch-req', { to: uid, from: myUid, sessionId });
-  });
-  ssWatchRetryTimer = setTimeout(() => {
-    if (ssWatchPc === pc && ssWatchSessionId === sessionId && !pc.remoteDescription && ssWatchState === 'connecting') {
-      ssSend(entry, 'watch-req', { to: uid, from: myUid, sessionId });
-    }
-  }, 2800);
-  ssWatchTimeoutTimer = setTimeout(() => {
-    if (ssWatchPc === pc && ssWatchSessionId === sessionId && ssWatchState === 'connecting') {
-      ssWatchState = 'error';
-      ssWatchError = "Couldn't connect to this screen share. Make sure they're still sharing, or try again.";
-      ssRenderUI();
-    }
-  }, 14000);
-  ssRenderUI();
-}
-
-async function ssOnOffer(entry, p) {
-  if (!ssWatchPc || entry.key !== ssWatchRoom) return;
-  if (!p || p.to !== myUid || String(p.from) !== ssWatchingUid || String(p.sessionId || '') !== ssWatchSessionId || !p.sdp) return;
-  const pc = ssWatchPc;
   try {
-    await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
-    const q = ssWatchIceQueue.splice(0);
-    for (const c of q) { try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {} }
-    const answer = await pc.createAnswer();
+    await pc.setRemoteDescription({ type: 'offer', sdp: String(d.sdp) });
+    ssAddIce(pc, ssWatchIceQueue, { list: [] });
+    await pc.setLocalDescription(await pc.createAnswer());
     if (ssWatchPc !== pc) return;
-    await pc.setLocalDescription(answer);
-    ssSend(entry, 'answer', { to: ssWatchingUid, from: myUid, sessionId: ssWatchSessionId, sdp: pc.localDescription });
+    FxRooms.say(line, ssWatchTicket, 'answer', { no: d.no, sdp: pc.localDescription.sdp }, true);
   } catch (e) {
-    if (ssWatchPc === pc) {
-      ssWatchState = 'error';
-      ssWatchError = 'Failed to establish video stream. Try again.';
-      ssClearWatchTimers();
-      ssRenderUI();
-    }
+    if (ssWatchPc === pc) ssWatchFailed(run, 'Failed to establish video stream. Try again.');
   }
-}
-
-function ssOnShareStop(entry, p) {
-  if (!p || !p.from) return;
-  if (entry.key === ssWatchRoom && String(p.from) === ssWatchingUid) {
-    ssStopWatching({ quiet: false, endedMsg: (ssWatchingName || 'They') + ' stopped sharing.' });
-  }
-}
-
-function ssOnWatchDenied(entry, p) {
-  if (!p || p.to !== myUid || entry.key !== ssWatchRoom) return;
-  if (String(p.from) !== ssWatchingUid || String(p.sessionId || '') !== ssWatchSessionId) return;
-  ssClearWatchTimers();
-  ssWatchState = 'error';
-  ssWatchError = p.reason === 'full'
-    ? `This screen share is full (${SS_MAX_VIEWERS}/${SS_MAX_VIEWERS} viewers).`
-    : "You can't watch this screen share right now.";
-  ssRenderUI();
 }
 
 function ssStopWatching(opts) {
   const quiet = !!(opts && opts.quiet);
   const endedMsg = opts && opts.endedMsg;
+  ssWatchRun++;
   ssClearWatchTimers();
-  if (ssWatchingUid && ssWatchRoom) {
-    const entry = ssChannels.get(ssWatchRoom);
-    if (entry) ssSend(entry, 'watch-stop', { to: ssWatchingUid, from: myUid, sessionId: ssWatchSessionId });
+  if (ssWatchLine) {
+    FxRooms.say(ssWatchLine, ssWatchTicket, 'watch-stop', null, true);
+    FxRooms.leave(ssWatchLine);
+    ssWatchLine = null;
   }
-  if (ssWatchPc) {
-    try { ssWatchPc.ontrack = null; ssWatchPc.onicecandidate = null; ssWatchPc.onconnectionstatechange = null; ssWatchPc.oniceconnectionstatechange = null; ssWatchPc.close(); } catch (e) {}
-    ssWatchPc = null;
-  }
+  if (ssWatchPc) { ssClosePc(ssWatchPc); ssWatchPc = null; }
   ssWatchRoom = null;
   ssWatchingUid = null;
-  ssWatchingName = '';
-  ssWatchSessionId = '';
+  ssWatchTicket = null;
   ssRemoteStream = null;
   ssWatchState = 'idle';
   ssWatchError = '';
   ssWatchIceQueue = [];
-  ssWatchedSeenInPresence = false;
   if (document.pictureInPictureElement && document.pictureInPictureElement.id === 'screen-video') {
     document.exitPictureInPicture().catch(() => {});
   }
@@ -33937,22 +34270,25 @@ function ssTeardownAll() {
   if (ssWatchingUid) ssStopWatching({ quiet: true });
   if (ssLocalStream) ssStopSharing({ silent: true });
   ssViewRoom = null;
-  ssDmWatched = new Set();
-  for (const [id, entry] of [...ssSrvChannels.entries()]) {
-    ssSrvChannels.delete(id);
-    try { entry.ch.untrack(); } catch (e) {}
-    try { sbClient.removeChannel(entry.ch); } catch (e) {}
-  }
-  ssReleaseUnusedChannels();
   ssRenderUI();
   ssRefreshSidebarLive();
 }
+// signing out: calls and screens end, and nothing of this account's chats is kept
+function ssSignOut() {
+  if (window.FxVoice) FxVoice.reset();
+  ssTeardownAll();
+  if (window.FxRooms) FxRooms.reset();
+}
 
-function ssReturnToHostRoom() {
-  const m = ssHostMeta;
+// Opens the chat a screen is shared in or a call is in (m: see ssCurrentRoomMeta).
+function ssOpenRoom(m) {
   if (!m) return;
-  if (m.kind === 'dm') { selectDM(m.dmId, m.otherUid); return; }
-  if (m.kind === 'gdm') { selectGroupDM(m.gdmId); return; }
+  setMobileTab('home');
+  if (m.kind === 'dm' || m.kind === 'gdm') {
+    if (currentServerId) showHomeView();
+    if (m.kind === 'dm') selectDM(m.dmId, m.otherUid); else selectGroupDM(m.gdmId);
+    return;
+  }
   if (m.kind === 'ch' || m.kind === 'th') {
     const openTarget = () => {
       if (m.kind === 'th') { openThreadById(m.tid); return; }
@@ -33960,8 +34296,9 @@ function ssReturnToHostRoom() {
       if (ch) selectChannel(ch);
     };
     if (currentServerId === m.sid) { openTarget(); return; }
-    if (m.server) {
-      selectServer(m.server);
+    const server = serverById(m.sid) || m.server;         // (as it is now, not as it was when the call was joined)
+    if (server) {
+      selectServer(server);
       let tries = 0;
       const poll = setInterval(() => {
         tries++;
@@ -33985,8 +34322,7 @@ function ssRenderUI() {
   const hosting = !!(ssLocalStream && ssHostRoom);
   const hostingHere = hosting && ssHostRoom === ssViewRoom;
   if (hosting && !hostingHere) {
-    let vCount = 0;
-    for (const peer of ssHostPeers.values()) { if (peer.connected) vCount++; }
+    const vCount = ssViewerCount();
     const where = (ssHostMeta && ssHostMeta.label) || 'another chat';
     $('ss-away-text').textContent = `Sharing screen in ${where}` + (vCount ? ` · ${vCount} watching` : '');
     awayBar.classList.remove('hidden');
@@ -34000,11 +34336,10 @@ function ssRenderUI() {
   const showStage = watchingHere || showLocalPreview;
 
   // 3. In-room live banner (active sharers we aren't currently watching, plus hidden local preview prompt)
-  const entry = ssViewRoom ? ssChannels.get(ssViewRoom) : null;
+  const sharers = ssSharers(ssViewRoom);
   const rows = [];
   if (hostingHere && ssHostPreviewHidden) {
-    let vCount = 0;
-    for (const peer of ssHostPeers.values()) { if (peer.connected) vCount++; }
+    const vCount = ssViewerCount();
     rows.push(
       `<div class="ss-banner-row">`
       + `<span class="ss-live-dot" aria-hidden="true"></span>`
@@ -34016,21 +34351,19 @@ function ssRenderUI() {
       + `</div></div>`
     );
   }
-  if (entry) {
-    for (const s of entry.sharers.values()) {
-      if (s.uid === myUid) continue;
-      if (watchingHere && s.uid === ssWatchingUid) continue;
-      const viewersText = s.viewers > 0 ? `${s.viewers} watching` : 'Silent';
-      rows.push(
-        `<div class="ss-banner-row">`
-        + `<span class="ss-live-dot" aria-hidden="true"></span>`
-        + `<div class="ss-banner-info"><span class="ss-banner-name">${esc(s.name)} is sharing their screen</span>`
-        + `<span class="ss-banner-sub">${esc(viewersText)}</span></div>`
-        + `<div class="ss-banner-acts">`
-        + `<button type="button" class="ss-btn ss-btn-accent" data-ss-watch="${esc(s.uid)}" data-ss-name="${esc(s.name)}">Watch</button>`
-        + `</div></div>`
-      );
-    }
+  for (const s of sharers) {
+    if (s.uid === myUid) continue;
+    if (watchingHere && s.uid === ssWatchingUid) continue;
+    const viewersText = s.viewers > 0 ? `${s.viewers} watching` : 'Silent';
+    rows.push(
+      `<div class="ss-banner-row">`
+      + `<span class="ss-live-dot" aria-hidden="true"></span>`
+      + `<div class="ss-banner-info"><span class="ss-banner-name">${esc(ssNameOf(s.uid))} is sharing their screen</span>`
+      + `<span class="ss-banner-sub">${esc(viewersText)}</span></div>`
+      + `<div class="ss-banner-acts">`
+      + `<button type="button" class="ss-btn ss-btn-accent" data-ss-watch="${esc(s.uid)}">Watch</button>`
+      + `</div></div>`
+    );
   }
   if (rows.length && ssViewRoom) {
     banner.innerHTML = rows.join('');
@@ -34071,9 +34404,9 @@ function ssRenderUI() {
     hidePreviewBtn.classList.add('hidden');
     stopBtn.classList.add('hidden');
     leaveBtn.classList.remove('hidden');
-    const info = entry && entry.sharers.get(ssWatchingUid);
+    const info = sharers.find(x => x.uid === ssWatchingUid);
     const vCount = info ? info.viewers : 0;
-    titleEl.textContent = `${ssWatchingName}'s screen`;
+    titleEl.textContent = `${ssNameOf(ssWatchingUid)}'s screen`;
     metaEl.textContent = vCount > 0 ? `${vCount} watching · Silent` : 'Silent';
     pill.classList.remove('connecting', 'error');
     if (ssWatchState === 'live') {
@@ -34098,7 +34431,7 @@ function ssRenderUI() {
       statusText.textContent = 'CONNECTING';
       spinner.classList.remove('hidden');
       retryBtn.classList.add('hidden');
-      overlayMsg.textContent = `Connecting to ${ssWatchingName}...`;
+      overlayMsg.textContent = `Connecting to ${ssNameOf(ssWatchingUid)}...`;
       overlay.classList.remove('hidden');
     }
     if (ssBoundStream !== ssRemoteStream) {
@@ -34113,8 +34446,7 @@ function ssRenderUI() {
     hidePreviewBtn.classList.remove('hidden');
     stopBtn.classList.remove('hidden');
     leaveBtn.classList.add('hidden');
-    let vCount = 0;
-    for (const peer of ssHostPeers.values()) { if (peer.connected) vCount++; }
+    const vCount = ssViewerCount();
     pill.classList.remove('connecting', 'error');
     statusText.textContent = 'LIVE';
     titleEl.textContent = 'Your screen (preview)';
@@ -34135,10 +34467,10 @@ $('screenshare-toggle').addEventListener('keydown', e => { if (e.key === 'Enter'
 $('ss-stop-btn').addEventListener('click', () => ssStopSharing());
 $('ss-switch-btn').addEventListener('click', () => ssSwitchScreen());
 $('ss-away-stop').addEventListener('click', () => ssStopSharing());
-$('ss-away-return').addEventListener('click', () => ssReturnToHostRoom());
+$('ss-away-return').addEventListener('click', () => ssOpenRoom(ssHostMeta));
 $('ss-leave-btn').addEventListener('click', () => ssStopWatching({ quiet: true }));
 $('ss-hide-preview-btn').addEventListener('click', () => { ssHostPreviewHidden = true; ssRenderUI(); });
-$('ss-retry-btn').addEventListener('click', () => { if (ssWatchingUid) ssWatchSharer(ssWatchingUid, ssWatchingName); });
+$('ss-retry-btn').addEventListener('click', () => { if (ssWatchingUid) ssWatchSharer(ssWatchingUid); });
 $('ss-size-btn').addEventListener('click', () => {
   const stage = $('screen-stage');
   const exp = stage.classList.toggle('expanded');
@@ -34170,7 +34502,7 @@ $('ss-fs-btn').addEventListener('click', ssToggleFullscreen);
 $('screen-video').addEventListener('dblclick', ssToggleFullscreen);
 $('screen-banner').addEventListener('click', e => {
   const watchBtn = e.target.closest('[data-ss-watch]');
-  if (watchBtn) { ssWatchSharer(watchBtn.dataset.ssWatch, watchBtn.dataset.ssName); return; }
+  if (watchBtn) { ssWatchSharer(watchBtn.dataset.ssWatch); return; }
   const actBtn = e.target.closest('[data-ss-act]');
   if (!actBtn) return;
   if (actBtn.dataset.ssAct === 'show-preview') { ssHostPreviewHidden = false; ssRenderUI(); }
@@ -34187,10 +34519,7 @@ window.addEventListener('pagehide', () => {
 // server in localStorage with zero extra DB tables or SQL.
 // ============================================================
 const AUTOMOD_COOLDOWN_MS = 5 * 60 * 1000;
-const AUTOMOD_FRIXION_HOSTS = new Set([
-  'frixionbeta.pages.dev', 'frixion.pages.dev', 'frixionchat.pages.dev',
-  'frixion2.pages.dev', 'liquidalt.pages.dev', 'localhost', '127.0.0.1',
-]);
+const AUTOMOD_FRIXION_HOSTS = new Set([...FRIXION_SITES.map(s => new URL(s).hostname), 'frx-attachments.pages.dev', 'frixionfirebase.pages.dev', 'localhost', '127.0.0.1']);
 const automodRecent = new Map(); // sid -> [{ ts, norm }]
 
 function automodBypass(server, uid) {
@@ -34273,7 +34602,9 @@ function automodFindExternalLink(text) {
   }
   return false;
 }
-function checkServerAutoMod(server, text) {
+// (spam: false for an edit or a scheduled message, which don't count as posting too fast. The database checks the words and
+// links again.)
+function checkServerAutoMod(server, text, spam = true) {
   const am = server && server.automod;
   if (!am || !am.enabled || automodBypass(server, myUid)) return { blocked: false };
   const cdUntil = automodCooldownUntil(server.id);
@@ -34290,12 +34621,13 @@ function checkServerAutoMod(server, text) {
     return { blocked: true, reason };
   };
   if (str && Array.isArray(am.words) && am.words.length) {
+    const flat = str.normalize('NFC').replace(/\s+/g, ' ');
     for (const rawWord of am.words) {
-      const w = String(rawWord || '').trim();
+      const w = String(rawWord || '').normalize('NFC').replace(/\s+/g, ' ').trim();
       if (!w) continue;
       const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(?:^|[^A-Za-z0-9_])${escaped}(?=$|[^A-Za-z0-9_])`, 'i');
-      if (re.test(str)) {
+      const re = new RegExp(`(?:^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'iu');
+      if (re.test(flat)) {
         return trigger('Your message was blocked because it contains a restricted word or phrase.');
       }
     }
@@ -34303,7 +34635,7 @@ function checkServerAutoMod(server, text) {
   if (str && am.blockLinks && automodFindExternalLink(str)) {
     return trigger('External links are not allowed in this server.');
   }
-  if (am.antiSpam) {
+  if (spam && am.antiSpam) {
     const now = Date.now();
     const norm = str.toLowerCase().replace(/\s+/g, ' ').trim();
     const recent = (automodRecent.get(server.id) || []).filter(e => now - e.ts < 10000);
@@ -34332,7 +34664,7 @@ let myBookmarks = [];
 function currentPlaceLabel() {
   if (currentView === 'channel') {
     const ch = lastChannelsList.find(c => c.id === currentChannelId);
-    const chPart = currentThreadData ? currentThreadData.name : ('#' + ((ch && ch.name) || 'channel'));
+    const chPart = currentThreadData ? currentThreadData.name : channelLabel(ch);
     const srvPart = (currentServerData && currentServerData.name) || 'Server';
     return `${chPart} · ${srvPart}`;
   }
@@ -34373,10 +34705,10 @@ function subscribeBookmarks() {
       syncBookmarksUI();
     }, () => {});
 }
-async function persistBookmarks(items) {
-  if (!myUid) return;
-  const clean = items.slice(0, MAX_BOOKMARKS);
-  await db.collection('users').doc(myUid).collection('meta').doc('bookmarks').set({ items: clean }, { merge: true });
+// (shown once it's saved: see changeMyList())
+async function changeBookmarks(change) {
+  const uid = myUid, next = await changeMyList('bookmarks', change);
+  if (next && myUid === uid) { myBookmarks = next; syncBookmarksUI(); }
 }
 async function toggleBookmark(msgId) {
   if (!myUid || !msgId) return;
@@ -34386,10 +34718,7 @@ async function toggleBookmark(msgId) {
   const exists = myBookmarks.some(b => b.id === key || b.mid === msgId);
   try {
     if (exists) {
-      const next = myBookmarks.filter(b => b.id !== key && b.mid !== msgId);
-      myBookmarks = next;
-      syncBookmarksUI();
-      await persistBookmarks(next);
+      await changeBookmarks(items => items.filter(b => b.id !== key && b.mid !== msgId));
       toast('Removed from Saved Messages.');
     } else {
       const authorProfile = profileCache[m.uid] || { username: m.username || m.uid || 'Unknown' };
@@ -34406,10 +34735,13 @@ async function toggleBookmark(msgId) {
         attachments: atts,
         savedAt: Date.now(),
       };
-      const next = [item, ...myBookmarks.filter(b => b.id !== key)].slice(0, MAX_BOOKMARKS);
-      myBookmarks = next;
-      syncBookmarksUI();
-      await persistBookmarks(next);
+      let full = false;
+      await changeBookmarks(items => {
+        const rest = items.filter(b => b.id !== key);
+        full = rest.length >= MAX_BOOKMARKS;
+        return full ? null : [item, ...rest];
+      });
+      if (full) { toast(`You can save up to ${MAX_BOOKMARKS} messages. Remove one first.`, 'error'); return; }
       toast('Message saved to Bookmarks.');
       eggFindOnce('savedforlater');
     }
@@ -34437,8 +34769,8 @@ function renderBookmarksModal() {
       if (!safe) return '';
       const fb = safe !== raw ? ` data-cdn-src="${raw}"` : '';
       return a.type === 'image'
-        ? `<img class="msg-fwd-img" src="${esc(safe)}"${fb} alt="${esc(a.name || 'Image')}" loading="lazy">`
-        : `<a class="msg-fwd-file" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
+        ? `<img class="msg-fwd-img" src="${safe}"${fb} alt="${esc(a.name || 'Image')}" loading="lazy">`
+        : `<a class="msg-fwd-file" href="${safe}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
     }).join('')}</div>` : '';
     return `<div class="bm-item" data-bmid="${esc(b.id)}">
       <div class="bm-head">
@@ -34466,10 +34798,7 @@ function renderBookmarksModal() {
   list.querySelectorAll('[data-bm-del]').forEach(btn => {
     btn.onclick = async () => {
       const id = btn.dataset.bmDel;
-      const next = myBookmarks.filter(x => x.id !== id);
-      myBookmarks = next;
-      syncBookmarksUI();
-      try { await persistBookmarks(next); toast('Removed from Saved Messages.'); }
+      try { await changeBookmarks(items => items.filter(x => x.id !== id)); toast('Removed from Saved Messages.'); }
       catch (e) { toast(e.message || 'Could not remove bookmark.', 'error'); }
     };
   });
@@ -34482,14 +34811,15 @@ function openBookmarksModal() {
 $('bookmarks-toggle').addEventListener('click', () => openBookmarksModal());
 $('bookmarks-toggle').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openBookmarksModal(); } });
 $('bookmarks-search').addEventListener('input', () => renderBookmarksModal());
-$('bookmarks-modal').addEventListener('click', e => { if (e.target === $('bookmarks-modal')) closeModal('bookmarks-modal'); });
 
 // ============================================================
 // MESSAGE FORWARDING (v4.77)
 // Forward any message to a DM, group chat, or server channel.
 // ============================================================
 let forwardSource = null;
-let forwardTargetsCache = [];
+let forwardTargetsCache = [];   // (null while they load)
+// (a purge note, a Wordle game or a terminal card is nothing anywhere else)
+const canForward = m => !m.ephemeral && !m.venionDeleted && !m.purgeResult && !m.wordle && !m.terminal;
 
 function forwardedCardHTML(f) {
   if (!f || typeof f !== 'object') return '';
@@ -34510,10 +34840,11 @@ function forwardedCardHTML(f) {
       if (!safe) return;
       const fb = safe !== raw ? ` data-cdn-src="${raw}"` : '';
       aHtml += a.type === 'image'
-        ? `<img class="msg-fwd-img" src="${esc(safe)}"${fb} alt="${esc(a.name || 'Image')}" loading="lazy">`
-        : `<a class="msg-fwd-file" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
+        ? `<img class="msg-fwd-img" src="${safe}"${fb} alt="${esc(a.name || 'Image')}" loading="lazy">`
+        : a.voice ? voiceMsgHTML(safeUrl(a.url, 'media'), a.duration)
+        : `<a class="msg-fwd-file" href="${safe}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(a.name || 'File')}</span></a>`;
     });
-    if (gif) aHtml += `<img class="msg-fwd-img" src="${esc(gif)}" alt="GIF" loading="lazy">`;
+    if (gif) aHtml += `<img class="msg-fwd-img" src="${gif}" alt="GIF" loading="lazy">`;
     if (aHtml) content += `<div class="msg-fwd-atts">${aHtml}</div>`;
   }
   if (!content) content = `<div class="msg-fwd-text">Forwarded message</div>`;
@@ -34524,17 +34855,21 @@ function buildForwardSnapshot(m) {
     return { ...m.forwarded };
   }
   const p = profileCache[m.uid] || { username: m.username || m.uid || 'Unknown' };
-  const rawAtts = m.attachments || (m.attachment ? [m.attachment] : []);
-  const atts = rawAtts.slice(0, 4).map(a => ({ url: a.url || '', type: a.type || 'file', name: a.name || 'File', size: a.size || 0 })).filter(a => a.url);
+  const inner = m.forwarded || {};   // (a forward with a note: the note, then what it forwarded)
+  const rawAtts = [...(m.attachments || (m.attachment ? [m.attachment] : [])), ...(inner.attachments || [])];
+  const atts = rawAtts.slice(0, 10).map(a => ({ url: a.url || '', type: a.type || 'file', name: a.name || 'File', size: a.size || 0, ...(a.voice ? { voice: true, duration: Number(a.duration) || 0 } : {}) })).filter(a => a.url);
+  const text = [m.text || '', inner.text ? `[Forwarded from ${inner.from || 'Unknown'}]: ${inner.text}` : '',
+    m.poll ? [m.poll.question, ...(m.poll.answers || []).map(a => '- ' + ((a && a.text) || ''))].join('\n') : ''].filter(Boolean).join('\n');
   const out = {
     from: displayNameOf(p),
     uid: m.uid || '',
     where: currentPlaceLabel(),
-    text: String(m.text || '').slice(0, 2000),
+    text: text.slice(0, 10000),
   };
   if (atts.length) out.attachments = atts;
-  if (m.gifUrl) out.gifUrl = m.gifUrl;
-  if (m.sticker && m.sticker.dataUrl) out.sticker = { name: m.sticker.name || 'Sticker', dataUrl: m.sticker.dataUrl };
+  if (m.gifUrl || inner.gifUrl) out.gifUrl = m.gifUrl || inner.gifUrl;
+  const sticker = m.sticker || inner.sticker;
+  if (sticker && sticker.dataUrl) out.sticker = { name: sticker.name || 'Sticker', dataUrl: sticker.dataUrl };
   return out;
 }
 async function loadForwardTargets() {
@@ -34562,12 +34897,13 @@ async function loadForwardTargets() {
     }
     chans.forEach(ch => {
       if (!canViewChannel(ch, s, myUid) || !hasChannelPerm(ch, s, myUid, 'sendMessages')) return;
-      targets.push({ key: `ch:${s.id}:${ch.id}`, kind: 'channel', group: 'Server Channels', sid: s.id, cid: ch.id, server: s, channel: ch, name: '#' + ch.name, sub: s.name || 'Server' });
+      targets.push({ key: `ch:${s.id}:${ch.id}`, kind: 'channel', group: 'Server Channels', sid: s.id, cid: ch.id, server: s, channel: ch, name: channelLabel(ch), sub: s.name || 'Server' });
     });
   }));
   return targets;
 }
 function renderForwardTargets() {
+  if (!forwardTargetsCache) return;
   const wrap = $('forward-targets');
   const q = ($('forward-search').value || '').trim().toLowerCase();
   const list = q ? forwardTargetsCache.filter(t => `${t.name} ${t.sub}`.toLowerCase().includes(q)) : forwardTargetsCache;
@@ -34584,25 +34920,23 @@ function renderForwardTargets() {
     rows.forEach(t => {
       html += `<div class="fwd-target-row" data-fwd-key="${esc(t.key)}">
         <div class="fwd-target-info"><div class="fwd-target-name">${esc(t.name)}</div><div class="fwd-target-sub">${esc(t.sub)}</div></div>
-        <button type="button" class="fwd-send-btn" data-fwd-send="${esc(t.key)}"${t.sent ? ' disabled' : ''}>${t.sent ? 'Sent' : 'Send'}</button>
+        <button type="button" class="fwd-send-btn" data-fwd-send="${esc(t.key)}"${t.sent || t.busy ? ' disabled' : ''}>${t.sent ? 'Sent' : t.busy ? 'Sending...' : 'Send'}</button>
       </div>`;
     });
   });
   wrap.innerHTML = html;
   wrap.querySelectorAll('[data-fwd-send]').forEach(btn => {
     btn.onclick = async () => {
-      const t = forwardTargetsCache.find(x => x.key === btn.dataset.fwdSend);
-      if (!t || t.sent || !forwardSource) return;
+      const t = (forwardTargetsCache || []).find(x => x.key === btn.dataset.fwdSend);
+      if (!t || t.sent || t.busy || !forwardSource) return;
+      t.busy = true;
       btn.disabled = true;
       btn.textContent = 'Sending...';
-      const ok = await sendForwardedMessage(t, forwardSource, ($('forward-note').value || '').trim());
-      if (ok) {
-        t.sent = true;
-        btn.textContent = 'Sent';
-      } else {
-        btn.disabled = false;
-        btn.textContent = 'Send';
-      }
+      t.sent = await sendForwardedMessage(t, forwardSource, ($('forward-note').value || '').trim());
+      t.busy = false;
+      if (!btn.isConnected) { renderForwardTargets(); return; }   // (drawn again meanwhile, by typing in the search)
+      btn.disabled = t.sent;
+      btn.textContent = t.sent ? 'Sent' : 'Send';
     };
   });
 }
@@ -34616,11 +34950,11 @@ async function sendForwardedMessage(target, fwd, note) {
   // Jail: no Servers, and DMs count against the jail DM limit, as in the main composer (2026-12-20)
   const jailedNow = typeof window.isJailedClient === 'function' && window.isJailedClient();
   if (jailedNow && target.kind !== 'dm' && target.kind !== 'gdm' && !(typeof window.jailGuardNav === 'function' && window.jailGuardNav('chat in Servers'))) return false;   // (the Chatterbox Pass lets them)
-  if (jailedNow && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm())) return false;
   const cleanNote = note ? applyMessageFilter(note.slice(0, 400)) : '';
   const combinedCheck = [cleanNote, fwd.text || ''].filter(Boolean).join(' ');
   const tooLong = messageTooLong(cleanNote);
   if (tooLong) { toast(tooLong, 'error'); return false; }
+  if (jailedNow && target.kind !== 'channel' && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm(target.kind))) return false;
 
   const payload = {
     text: cleanNote,
@@ -34631,26 +34965,19 @@ async function sendForwardedMessage(target, fwd, note) {
   };
   try {
     if (target.kind === 'dm') {
-      const ref = db.collection('dms').doc(target.id);
-      const sent = await ref.collection('messages').add(payload);
-      await ref.update({
-        updatedAt: FieldValue.serverTimestamp(),
-        lastMessage: { text: previewForMessage(payload), username: myProfile.username },
-      });
+      const sent = await addConvMessage(db.collection('dms').doc(target.id), payload, { text: previewForMessage(payload), username: myProfile.username });
       pushOut({ kind: 'dm', id: target.id, mid: sent.id });
     } else if (target.kind === 'gdm') {
-      const ref = db.collection('groupDMs').doc(target.id);
-      const sent = await ref.collection('messages').add(payload);
-      await ref.update({
-        updatedAt: FieldValue.serverTimestamp(),
-        lastMessage: { text: previewForMessage(payload), username: myProfile.username },
-      });
+      const sent = await addConvMessage(db.collection('groupDMs').doc(target.id), payload, { text: previewForMessage(payload), username: myProfile.username });
       pushOut({ kind: 'gdm', id: target.id, mid: sent.id });
     } else if (target.kind === 'channel') {
       const s = target.server, ch = target.channel;
       if (!isServerOwnerLevel(s, myUid) && !hasServerPerm(s, myUid, 'administrator') && timeoutUntil(s, myUid)) {
         toast(`You are timed out in ${s.name}.`, 'error'); return false;
       }
+      const noPerm = [[(fwd.attachments || []).length, 'attachFiles', 'files'], [fwd.gifUrl, 'embedLinks', 'GIFs'], [fwd.sticker, 'useExternalStickers', 'stickers']]
+        .find(([has, perm]) => has && !hasChannelPerm(ch, s, myUid, perm));
+      if (noPerm) { toast(`You can't post ${noPerm[2]} in #${ch.name}.`, 'error'); return false; }
       const amRes = checkServerAutoMod(s, combinedCheck);
       if (amRes.blocked) { toast(amRes.reason, 'error'); return false; }
       const bypass = ['bypassSlowmode', 'manageChannels', 'manageMessages'].some(p => hasChannelPerm(ch, s, myUid, p));
@@ -34659,7 +34986,6 @@ async function sendForwardedMessage(target, fwd, note) {
         if (left > 0) { toast(`Slowmode is on in #${ch.name}. Wait ${left}s.`); return false; }
       }
       if (/(^|[\s(>])@(everyone|here)\b/i.test(cleanNote) && !hasChannelPerm(ch, s, myUid, 'mentionEveryone')) payload.everyoneBlocked = true;
-      if (ch.slowmode) lastChannelSendAt[ch.id] = Date.now();
       const sent = await addChannelMessage(target.sid, target.cid, ch, payload);
       noteChannelMessage(target.sid, target.cid, payload, sent, null, ch.name);
       if (mayNotify(payload)) pushOut({ kind: 'ch', sid: target.sid, cid: target.cid, mid: sent.id });
@@ -34679,19 +35005,21 @@ async function sendForwardedMessage(target, fwd, note) {
 }
 async function openForwardModal(msgId) {
   const m = lastRawMessages.find(x => x.id === msgId);
-  if (!m || m.system || m.ephemeral) return;
-  forwardSource = buildForwardSnapshot(m);
+  if (!m || m.system || !canForward(m)) return;
+  const src = forwardSource = buildForwardSnapshot(m);
+  forwardTargetsCache = null;
   $('forward-note').value = '';
   $('forward-search').value = '';
   const prevText = forwardSource.text || previewForMessage(m);
   $('forward-preview').innerHTML = `<div class="fwd-preview-meta">${esc(forwardSource.from)} · ${esc(forwardSource.where)}</div><div class="fwd-preview-text">${esc(prevText.slice(0, 260))}</div>`;
   $('forward-targets').innerHTML = '<div class="bm-empty">Loading destinations...</div>';
   openModal('forward-modal');
-  forwardTargetsCache = await loadForwardTargets();
+  const targets = await loadForwardTargets();
+  if (forwardSource !== src) return;   // (another message since)
+  forwardTargetsCache = targets;
   renderForwardTargets();
 }
 $('forward-search').addEventListener('input', () => renderForwardTargets());
-$('forward-modal').addEventListener('click', e => { if (e.target === $('forward-modal')) closeModal('forward-modal'); });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('forward-modal').classList.contains('hidden')) closeModal('forward-modal');

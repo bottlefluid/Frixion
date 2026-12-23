@@ -1,7 +1,7 @@
 // Chess online in the page (2026-12-21): the evaluation bar in games between players, and the Owner's BOT playing them.
 // Tester (the Owner) is on the page; Sumi plays through the server route with a token of their own.
 const { check, wait, until } = T;
-const E = await import('/games/chess/engine.js?v=2');
+const E = await import('/games/chess/engine.js?v=3');
 const $q = s => document.querySelector('.chs ' + s), peek = () => chessLive._peek();
 const click = s => { const e = $q(s); if (e) e.click(); return !!e; };
 const bot = on => { const b = $('fg-bot-btn'); if (/ON/.test(b.textContent) !== on) b.click(); };

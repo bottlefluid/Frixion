@@ -194,6 +194,19 @@ x = await call('buy', { token: ana, cat: 'titles', id: 'ttl_deepdiver' });
 check('...or what the saved price list says, when it has one', x.ok && x.price === 1200, x);
 await put('shopPrices/builtin', { v: '9.9.9', p: P });
 
+// a price staff changed in the Shop editor (config/shopOverrides) counts at once, before an Owner's app has saved the list again
+await put('config/shopOverrides', { themes__plain: { name: 'Plain', price: 100 }, nameplates__water: { price: 1000 }, badges__star: { price: -5 }, themes__nothere: { price: 1 } });
+const eda = await person('Eda');
+x = await call('buy', { token: eda, cat: 'themes', id: 'plain' });
+check('staff lowered a built-in theme from 200 to 100: 100 is charged', x.ok && x.price === 100, x);
+x = await call('buyall', { token: eda, cat: 'nameplates', ids: ['blackhole', 'water'] });
+check('Buy All counts it too, a raised one here (800 + 1,000)', x.ok && x.total === 1800, x);
+x = await call('buy', { token: eda, cat: 'themes', id: 'nothere' });
+check('an edit alone doesn\'t put something up for sale', x.status === 404, x);
+await put('config/shopOverrides', {});
+x = await call('buy', { token: await person('Fay'), cat: 'themes', id: 'plain' });
+check('reset: the built-in price again (200)', x.ok && x.price === 200, x);
+
 // staff-made bundles (config/shopBundles), with a staff-made theme and mask priced from their own documents
 await put('shopThemes/sea_glass', { name: 'Sea Glass', desc: 'T', price: 300, colors: ['#113344', '#225566'], angle: 90, createdBy: 'Ana' });
 await put('shopDecorations/snorkel', { name: 'Snorkel', desc: 'M', price: 450, mask: true, image: 'https://res.cloudinary.com/a97nqv9w/image/upload/x.png', createdBy: 'Ana' });

@@ -1,0 +1,184 @@
+/* Voice calls and voice channels (voice.js, v4.92). Every color comes from the theme's variables, so the light theme and
+   the Shop themes fit by themselves. Changed something here? index.html needs a new ?v= for it. */
+
+/* ---------- round buttons: microphone, headphones, screen, hang up, accept ---------- */
+.vc-btn {
+  width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; display: inline-grid; place-items: center; flex-shrink: 0;
+  background: var(--bg-modifier-selected); color: var(--text-normal); cursor: pointer; transition: background .16s ease, color .16s ease;
+}
+.vc-btn:hover { background: color-mix(in srgb, var(--text-normal) 22%, transparent); }
+.vc-btn.off { color: var(--danger); }
+.vc-btn.off.mod { opacity: .6; cursor: default; }
+.vc-btn.end { background: var(--danger); color: #fff; }
+.vc-btn.end svg { transform: rotate(135deg); }
+.vc-btn.end:hover { background: var(--danger-hover); }
+.vc-btn.go { background: var(--online); color: #fff; }
+.vc-btn.go:hover { background: color-mix(in srgb, var(--online) 82%, #000); }
+/* the line through a muted microphone draws itself */
+.vc-slash { stroke-dasharray: 23; stroke-dashoffset: 23; transition: stroke-dashoffset .24s ease; }
+.vc-btn.off .vc-slash, .vc-flag .vc-slash { stroke-dashoffset: 0; }
+
+/* ---------- a person ---------- */
+.vc-person[hidden], .vc-person [hidden], .vc-row [hidden], .vc-hud [hidden] { display: none !important; }
+.vc-face { position: relative; display: block; flex-shrink: 0; border-radius: 50%; }
+.vc-face::after { content: ''; position: absolute; inset: -4px; border: 3px solid var(--online); border-radius: 50%; opacity: 0; transform: scale(.94); transition: opacity .14s ease, transform .14s ease; pointer-events: none; }
+.talk > .vc-face::after { opacity: 1; transform: none; }
+.vc-flag { display: grid; place-items: center; color: var(--text-muted); }
+.vc-flag.mod { color: var(--danger); }
+.vc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- the call above the messages ---------- */
+#call-stage {
+  display: flex; flex-direction: column; align-items: center; gap: 14px; flex-shrink: 0; margin: 10px 16px 4px; padding: 18px 16px 16px;
+  border: 1px solid var(--divider); border-radius: 10px; background: var(--bg-secondary); animation: vcOpen .26s cubic-bezier(.2, .8, .3, 1);
+}
+.vc-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 6px; max-height: calc(44vh / var(--ui-zoom, 1)); overflow-y: auto; padding: 6px 0 0; }
+.vc-person {
+  position: relative; width: 108px; padding: 0 4px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  color: var(--text-normal); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; animation: vcIn .32s cubic-bezier(.2, .8, .3, 1) both;
+}
+.vc-person > .vc-name { max-width: 100%; }
+.vc-person.wait > .vc-face .avatar { opacity: .5; }
+.vc-face .avatar { transition: opacity .4s ease; }
+.vc-person > .vc-flag { position: absolute; left: calc(50% + 14px); top: 46px; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-tertiary); border: 3px solid var(--bg-secondary); color: var(--text-normal); }
+.vc-person > .vc-flag.mod { color: var(--danger); }
+.vc-sub { margin-top: -6px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+/* a circle that keeps drawing itself around whoever is being called */
+.vc-around { position: absolute; left: 50%; top: -6px; width: 84px; height: 84px; margin-left: -42px; pointer-events: none; }
+.vc-draw { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.vc-draw circle { fill: none; stroke: var(--text-muted); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 251.4; animation: vcDraw 3.4s cubic-bezier(.45, 0, .3, 1) infinite; }
+.vc-note { font-size: 13px; line-height: 1.4; color: var(--text-muted); text-align: center; max-width: 460px; }
+.vc-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+.vc-time { min-width: 44px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.vc-join { height: 38px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--online); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .16s ease; }
+.vc-join:hover { background: color-mix(in srgb, var(--online) 82%, #000); }
+.vc-join[data-vc="leave"] { background: var(--bg-modifier-selected); color: var(--text-normal); }
+.vc-hold { height: 42px; padding: 0 18px; border: 0; border-radius: 21px; background: var(--accent); color: #fff; font: inherit; font-size: 14px; font-weight: 600; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.vc-hold:active { background: var(--online); }
+/* next to a shared screen: one row */
+#call-stage.slim { flex-direction: row; justify-content: space-between; gap: 10px; padding: 8px 12px; }
+#call-stage.slim .vc-people { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; gap: 2px; padding: 5px 5px 5px 0; }
+#call-stage.slim .vc-person { width: 48px; padding: 0; }
+#call-stage.slim .vc-face { zoom: .5; }
+#call-stage.slim .vc-person > .vc-name, #call-stage.slim .vc-sub, #call-stage.slim .vc-around, #call-stage.slim .vc-note { display: none; }
+#call-stage.slim .vc-person > .vc-flag { left: calc(50% + 4px); top: 18px; width: 22px; height: 22px; border-width: 2px; }
+#call-stage.slim .vc-btn { width: 36px; height: 36px; }
+
+/* ---------- where you are talking: above your name, and in other chats on a phone ---------- */
+#voice-panel, #call-bar { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 7px 8px 7px 6px; background: var(--bg-tertiary); border-bottom: 1px solid var(--divider); }
+#voice-panel .vc-btn, #call-bar .vc-btn { width: 32px; height: 32px; }
+#voice-panel .vc-btn svg, #call-bar .vc-btn svg { width: 17px; height: 17px; }
+#voice-panel { animation: vcUp .24s cubic-bezier(.2, .8, .3, 1); }
+.vp-where { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 4px; border: 0; border-radius: 6px; background: none; color: var(--text-normal); font: inherit; text-align: left; cursor: pointer; }
+.vp-where:hover { background: var(--bg-modifier-hover); }
+.vp-state { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; color: color-mix(in srgb, var(--online) 78%, var(--text-normal)); }
+.vp-state.bad { color: var(--text-muted); }
+.vp-room { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-muted); }
+#call-bar { padding: 6px 12px; }
+#call-bar .vp-where { flex-direction: row; align-items: baseline; gap: 8px; }
+body.is-mobile #voice-panel { position: absolute; z-index: 84; left: 8px; right: 14px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 66px); padding: 8px 10px; border: 0; border-radius: 22px; background: var(--m-pill); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+body.is-mobile #voice-panel .vc-btn { width: 40px; height: 40px; }
+body.is-mobile:has(#voice-panel:not(.hidden)) :is(#channel-list, #dm-list) { padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
+
+/* ---------- the lists on the left ---------- */
+.voice-hash { width: 18px; height: 18px; display: block; }
+.channel-row .hash:has(.voice-hash) { display: grid; place-items: center; }
+#chat-header-hash .voice-hash { width: 20px; height: 20px; }
+.channel-row.is-in { color: var(--text-normal); }
+.channel-row.is-in .hash { color: var(--online); opacity: 1; }
+.vc-list { display: flex; flex-direction: column; gap: 1px; margin: 0 0 4px 26px; }
+.vc-list:empty { display: none; }
+.vc-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border: 0; border-radius: 4px; background: none; color: var(--text-muted); font: inherit; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; }
+.vc-row:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.vc-row > .vc-name { flex: 1; }
+.vc-row .vc-face::after, .vc-hud .vc-face::after { inset: -2px; border-width: 2px; }
+.vc-row > .ss-side-live { margin: 0; }
+.vc-side { display: grid; place-items: center; flex-shrink: 0; margin-left: 6px; color: var(--online); }
+#call-toggle.is-live { color: var(--online); }
+#call-toggle.is-in { color: var(--danger); }
+#call-toggle.is-in svg { transform: rotate(135deg); }
+body.is-mobile #chat-header #call-toggle.is-live { color: var(--online); }
+body.is-mobile #chat-header #call-toggle.is-in { color: var(--danger); }
+.sys-msg.sys-call .sys-ico { color: var(--online); }
+.vc-inline { margin-left: 4px; padding: 2px 10px; border: 0; border-radius: 6px; background: var(--online); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.vc-inline:hover { background: color-mix(in srgb, var(--online) 82%, #000); }
+
+/* ---------- someone calls you ---------- */
+#call-ring {
+  position: fixed; z-index: 2200; left: 50%; top: calc(18px + env(safe-area-inset-top)); width: 300px; max-width: calc(100vw / var(--ui-zoom, 1) - 24px); margin-left: -150px;
+  display: grid; justify-items: center; gap: 14px; padding: 24px 18px 20px; border: 1px solid var(--divider); border-radius: 14px;
+  background: var(--bg-floating); color: var(--text-normal); box-shadow: 0 18px 50px rgba(0, 0, 0, .4); animation: vcDrop .32s cubic-bezier(.2, .8, .3, 1);
+}
+#call-ring .vc-draw { inset: -8%; width: 116%; height: 116%; }
+#call-ring .vc-draw circle { stroke: var(--online); }
+.cr-text { display: grid; gap: 3px; min-width: 0; max-width: 100%; text-align: center; font-size: 13px; color: var(--text-muted); }
+.cr-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; color: var(--text-normal); }
+.cr-acts { display: flex; gap: 34px; }
+.cr-acts .vc-btn { width: 48px; height: 48px; }
+/* (small and out of the way while you play) */
+#call-ring.corner { left: auto; top: auto; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); margin: 0; width: 290px; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 12px 14px 12px 16px; }
+#call-ring.corner .cr-text { text-align: left; }
+#call-ring.corner .cr-text b { font-size: 15px; }
+#call-ring.corner .cr-acts { gap: 8px; }
+#call-ring.corner .vc-btn { width: 38px; height: 38px; }
+
+/* ---------- over a game: who is in the call ---------- */
+#call-hud { position: fixed; z-index: 2100; left: calc(10px + env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); display: grid; gap: 7px; pointer-events: none; }
+.vc-hud { display: flex; align-items: center; gap: 7px; width: max-content; max-width: 190px; padding: 3px 9px 3px 3px; border-radius: 17px; background: rgba(0, 0, 0, .42); color: #fff; font-size: 12.5px; font-weight: 600; opacity: .55; transition: opacity .2s ease; }
+.vc-hud.talk { opacity: 1; }
+.vc-hud .vc-flag { color: #fff; }
+.vc-hud .vc-flag.mod { color: #ff7b7e; }
+
+/* ---------- one person's menu ---------- */
+#vc-pop { position: fixed; z-index: 400; width: 236px; padding: 10px; border: 1px solid var(--divider); border-radius: 10px; background: var(--bg-floating); color: var(--text-normal); box-shadow: 0 12px 34px rgba(0, 0, 0, .35); animation: vcIn .16s ease; }
+.vc-pop-head { display: flex; align-items: center; gap: 10px; padding: 4px 6px 10px; font-size: 15px; }
+.vc-pop-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-pop-vol { display: grid; gap: 6px; padding: 4px 6px 8px; font-size: 13px; color: var(--text-muted); }
+.vc-pop-vol input { width: 100%; accent-color: var(--accent); }
+.vc-pop-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 34px; padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--text-normal); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.vc-pop-row:hover { background: var(--bg-modifier-hover); }
+.vc-pop-row.danger { color: var(--danger); }
+.vc-pop-row select { min-width: 0; max-width: 130px; height: 28px; border: 1px solid var(--divider); border-radius: 6px; background: var(--bg-input); color: var(--text-normal); font: inherit; font-size: 13px; }
+body.is-mobile #vc-pop { left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); width: auto; padding: 14px; border-radius: 22px; animation: vcUp .22s cubic-bezier(.2, .8, .3, 1); }
+body.is-mobile .vc-pop-row { min-height: 46px; font-size: 16px; }
+
+/* ---------- Settings, Voice, and the kind of a new channel ---------- */
+.vs-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; }
+.vs-test { display: flex; align-items: center; gap: 14px; margin: 2px 0 14px; }
+.vs-test .btn-accent-inline { min-width: 148px; }
+.vs-meter { flex: 1; display: flex; gap: 3px; height: 18px; min-width: 0; }
+.vs-meter i { flex: 1; border-radius: 2px; background: var(--bg-modifier-selected); transition: background .14s ease; }
+.vs-meter i.on { background: var(--online); }
+.vs-row { margin-bottom: 16px; }
+#voice-settings .vs-note { margin-top: 20px; font-size: 13px; line-height: 1.5; }
+#vs-key { min-width: 96px; }
+.ch-types { display: grid; gap: 8px; }
+.ch-types button { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--divider); border-radius: 8px; background: var(--bg-modifier-hover); color: var(--text-normal); font: inherit; text-align: left; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
+.ch-types button.on { border-color: var(--accent); background: var(--accent-soft); }
+.ch-types .hash, .ch-types svg { width: 20px; flex-shrink: 0; text-align: center; font-size: 20px; line-height: 1; color: var(--text-muted); }
+.ch-types b, .ch-types small { display: block; }
+.ch-types small { margin-top: 1px; font-size: 12.5px; color: var(--text-muted); }
+
+@keyframes vcIn { from { opacity: 0; transform: scale(.86); } }
+@keyframes vcOpen { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes vcUp { from { opacity: 0; transform: translateY(10px); } }
+@keyframes vcDrop { from { opacity: 0; transform: translateY(-26px); } }
+@keyframes vcDraw { 0% { stroke-dashoffset: 251.4; opacity: 1; } 62% { stroke-dashoffset: 0; opacity: 1; } 82% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+
+/* phones and small windows */
+body.is-mobile #call-stage { margin: 8px 10px 4px; padding: 16px 10px 14px; border-radius: 16px; }
+body.is-mobile .vc-btn { width: 46px; height: 46px; }
+body.is-mobile #call-stage.slim .vc-btn, body.is-mobile #call-bar .vc-btn { width: 36px; height: 36px; }
+body.is-mobile .vc-list { margin-left: 34px; }
+body.is-mobile .vc-row { min-height: 38px; font-size: 15px; }
+@media (max-height: 460px) { #call-stage:not(.slim) { flex-direction: row; justify-content: space-between; padding: 10px 14px; } #call-stage .vc-people { max-height: 118px; } }
+
+/* stands still for Epilepsy mode and reduced motion */
+html[data-epilepsy] .vc-draw circle { animation: none; stroke-dasharray: 7 7; }
+html[data-epilepsy] :is(#call-stage, .vc-person, #voice-panel, #call-ring, #vc-pop) { animation: none; }
+html[data-epilepsy] .vc-face::after, html[data-epilepsy] .vc-slash, html[data-epilepsy] .vc-hud { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .vc-draw circle { animation: none; stroke-dasharray: 7 7; }
+  #call-stage, .vc-person, #voice-panel, #call-ring, #vc-pop { animation: none; }
+  .vc-face::after, .vc-slash, .vc-hud { transition: none; }
+}

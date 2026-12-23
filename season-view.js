@@ -405,6 +405,8 @@ function pick(row, lv) {
   st.innerHTML = stageHTML(F.state());
   runStage();
 }
+// The server said no: it may have been claimed or opened on another device, so ask what's true now
+const behind = e => { if (e.status) F.load(); };
 async function claim(body) {
   if (P.busy) return;
   P.busy = '1'; paintPass();
@@ -418,7 +420,7 @@ async function claim(body) {
     if (list.some(r => r.t === 'item')) showGot(list, list.length > 1 ? 'You got' : 'New limited item');
     else say(`Claimed ${listWords(list.map(rewardName))}.`);
     if (body.action !== 'claim') P.sel = null;
-  } catch (e) { P.busy = ''; say(e.message, 'error'); }
+  } catch (e) { P.busy = ''; say(e.message, 'error'); behind(e); }
   paintPass();
 }
 const listWords = a => (a.length < 2 ? a[0] || '' : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
@@ -460,9 +462,12 @@ async function openBoxes(kind, n) {
   const el = openOver(`is-open is-${popper ? 'party' : 'christmas'}`, `Opening ${word}`, `<div class="sv-rays" aria-hidden="true"></div><canvas class="sv-confetti" aria-hidden="true"></canvas><div class="sv-over-in"><div class="sv-unbox is-shake">${popper ? POPPER_ART : GIFT_ART}</div><div class="sv-cards"></div><div class="sv-over-foot"></div></div>`);
   over.locked = true;
   const began = Date.now(), still = fxStill();
+  // (a dead connection can take minutes to give up: after 8 seconds this can be closed)
+  const slow = setTimeout(() => { if (!el.isConnected) return; over.locked = false; el.querySelector('.sv-over-foot').innerHTML = '<button type="button" class="sp-btn is-quiet" data-sv="close">Close</button>'; }, 8000);
   try {
     const j = await F.call('open', { kind, n });
-    if (!el.isConnected) return;
+    clearTimeout(slow);
+    if (!el.isConnected) { say('What was inside is on your account now.'); return; }   // (closed while it took so long)
     const list = j.opened.map(o => (o.item ? { t: 'item', ...o.item } : o.orbs ? { t: 'orbs', n: o.orbs } : o.gubby ? { t: 'gubby', n: o.gubby } : { t: 'xp', n: o.xp }));
     markOwned(list.filter(r => r.t === 'item'));
     await wait(still ? 0 : Math.max(0, 850 - (Date.now() - began)));
@@ -480,7 +485,7 @@ async function openBoxes(kind, n) {
     el.querySelector('.sv-over-foot').innerHTML = `${more ? `<button type="button" class="sp-btn" data-sv="open" data-kind="${kind}" data-n="1">Open another (${more} left)</button>` : ''}<button type="button" class="sp-btn ${more ? 'is-quiet' : ''}" data-sv="close">Done</button>`;
     over.locked = false;
     el.querySelector('.sp-btn').focus();
-  } catch (e) { closeOver(); say(e.message, 'error'); }
+  } catch (e) { clearTimeout(slow); if (el.isConnected) closeOver(); say(e.message, 'error'); behind(e); }
 }
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 const PARTY = ['#ff5d6c', '#ffd166', '#6fd3ff', '#c084fc', '#7ee787', '#ffffff'];
@@ -609,7 +614,7 @@ async function playGame() {
     try {
       const j = await F.call('round_end', { round, score: st.score }), r = (j.box || {}).round || { got: 0, max: 0 }, togo = Math.max(0, r.max - r.got);
       line = j.gave ? `<h3>You got ${plural(j.gave, F.boxName(party ? 'popper' : 'gift', 1), F.boxName(party ? 'popper' : 'gift', 2))}</h3><p>You scored ${st.score}. ${togo ? `${plural(togo, 'more round')} can win a reward${r.daily ? ' today' : ''}.` : `That was the last round that counts${r.daily ? ' today' : ''}, but you can keep playing.`}</p>`
-        : `<h3>You scored ${st.score}</h3><p>${togo ? `Get ${tiers[0][0]} for ${plural(tiers[0][1], F.boxName(party ? 'popper' : 'gift', 1))}, or ${top} for ${tiers[tiers.length - 1][1]}.` : 'You already won every reward from this game' + (r.daily ? ' today.' : '.')}</p>`;
+        : `<h3>You scored ${st.score}</h3><p>${j.late ? 'That round took too long, so it doesn\'t count.' : togo ? `Get ${tiers[0][0]} for ${plural(tiers[0][1], F.boxName(party ? 'popper' : 'gift', 1))}${tiers.length > 1 ? `, or ${top} for ${tiers[tiers.length - 1][1]}` : ''}.` : 'You already won every reward from this game' + (r.daily ? ' today.' : '.')}</p>`;
     } catch (e) { line = `<h3>You scored ${st.score}</h3><p>${esc(e.message)}</p>`; }
     if (!el.isConnected) return;
     msg.innerHTML = `${line}<div class="sv-over-foot"><button type="button" class="sp-btn" data-sv="game-go">Play again</button><button type="button" class="sp-btn is-quiet" data-sv="close">Done</button></div>`;
@@ -680,7 +685,7 @@ export function boxHTML(phase) {
       out += `<div class="ev-two"><section class="sp-card"><div class="sp-card-h"><h3>${popper ? 'Resolutions' : 'Gift quests'}</h3><span>${b.quests.filter(q => q.done).length} of ${b.quests.length} done</span></div>${boxQuests(b)}${b.allDone ? `<div class="ev-alldone${b.allDone.owned ? ' is-owned' : ''}">${tileArt({ t: 'item', ...b.allDone })}<span><b>Keep them all</b>${esc((itemOf(b.allDone) || { name: 'A limited item' }).name)}, a limited ${esc(kindOf(b.allDone.cat).toLowerCase())}</span></div>` : ''}</section>
         <section class="sp-card"><div class="sp-card-h"><h3>${popper ? 'More poppers' : 'More gifts'}</h3></div>
           <div class="sp-q${gm.got >= gm.max ? ' is-done' : ''}"><div class="sp-q-main"><span class="sp-q-txt">Earn Orbs from games. Every ${fmtOrbs(gm.per)} is 1 ${one}</span><span class="sp-q-n">${gm.got >= gm.max ? CHECK : `${gm.got} / ${gm.max}`}</span></div>${gm.got >= gm.max ? '' : barHTML(gm.got, gm.max)}<span class="sp-q-xp">Up to ${gm.max}${gm.daily ? ' a day' : ''}</span></div>
-          <button type="button" class="ev-play" data-sv="play"><span class="ev-play-art">${popper ? '<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M14 30h32l-3 24H17z" fill="#111827"/><path d="M15 36h30l-.8 7H15.800z" fill="#7c3aed"/><ellipse cx="30" cy="30" rx="24" ry="5" fill="#1f2937"/><path d="M12 8l8 3-5 6zM38 4l8 5-8 5z" fill="#ff7ab6"/><circle cx="30" cy="14" r="4" fill="#ffd166"/><circle cx="49" cy="20" r="3.500" fill="#6fd3ff"/></svg>' : `<svg viewBox="0 0 60 60" aria-hidden="true">${gift(8, 20, 14, 12, '#2f8f6b', '#1f6b4e', '#fff')}${gift(36, 16, 13, 11, '#3d6fd6', '#2a4fa0', '#fff')}<path d="M14 32q-8 14 0 24h32q8-10 0-24z" fill="#a82638"/><ellipse cx="30" cy="32" rx="18" ry="5" fill="#4a0f1a"/><path d="M12 33q18 9 36 0" stroke="#f7fbff" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`}</span><span><b>Play ${g.name}</b><i>30 seconds. Score ${r.tiers[0][0]} for ${plural(r.tiers[0][1], one, many)}, ${r.tiers[1] ? `${r.tiers[1][0]} for ${r.tiers[1][1]}` : 'or more'}. ${togo ? `${plural(togo, 'round')} left that ${togo === 1 ? 'counts' : 'count'}${r.daily ? ' today' : ''}.` : 'No more rounds that count' + (r.daily ? ' today.' : '.')}</i></span></button></section></div>`;
+          <button type="button" class="ev-play" data-sv="play"><span class="ev-play-art">${popper ? '<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M14 30h32l-3 24H17z" fill="#111827"/><path d="M15 36h30l-.8 7H15.800z" fill="#7c3aed"/><ellipse cx="30" cy="30" rx="24" ry="5" fill="#1f2937"/><path d="M12 8l8 3-5 6zM38 4l8 5-8 5z" fill="#ff7ab6"/><circle cx="30" cy="14" r="4" fill="#ffd166"/><circle cx="49" cy="20" r="3.500" fill="#6fd3ff"/></svg>' : `<svg viewBox="0 0 60 60" aria-hidden="true">${gift(8, 20, 14, 12, '#2f8f6b', '#1f6b4e', '#fff')}${gift(36, 16, 13, 11, '#3d6fd6', '#2a4fa0', '#fff')}<path d="M14 32q-8 14 0 24h32q8-10 0-24z" fill="#a82638"/><ellipse cx="30" cy="32" rx="18" ry="5" fill="#4a0f1a"/><path d="M12 33q18 9 36 0" stroke="#f7fbff" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`}</span><span><b>Play ${g.name}</b><i>30 seconds. Score ${r.tiers[0][0]}${r.tiers[1] ? '' : ' or more'} for ${plural(r.tiers[0][1], one, many)}${r.tiers[1] ? `, ${r.tiers[1][0]} for ${r.tiers[1][1]}` : ''}. ${togo ? `${plural(togo, 'round')} left that ${togo === 1 ? 'counts' : 'count'}${r.daily ? ' today' : ''}.` : 'No more rounds that count' + (r.daily ? ' today.' : '.')}</i></span></button></section></div>`;
     }
   }
   const l = s.leftover;
@@ -751,7 +756,7 @@ let working = false;
 async function once(btn, run) {
   if (working) return;
   working = true; if (btn) btn.disabled = true;
-  try { await run(); } catch (e) { say(e.message, 'error'); } finally { working = false; if (btn && btn.isConnected) btn.disabled = false; }
+  try { await run(); } catch (e) { say(e.message, 'error'); behind(e); } finally { working = false; if (btn && btn.isConnected) btn.disabled = false; }
 }
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-sv]');
@@ -765,7 +770,7 @@ document.addEventListener('click', e => {
   else if (act === 'claim-prev') claim({ action: 'claim_all', season: F.state().prev.id });
   else if (act === 'plans') openPremiumModal();
   else if (act === 'left' || act === 'right') { const t = P.el.querySelector('.sp-track'); t.scrollBy({ left: (act === 'left' ? -1 : 1) * t.clientWidth * .75, behavior: fxStill() ? 'auto' : 'smooth' }); }
-  else if (act === 'wear') once(b, async () => { await equipShopItem(b.dataset.cat, b.dataset.id, !!b.dataset.off); if (over && over.el.contains(b)) { b.textContent = 'Equipped'; b.dataset.sv = ''; } else if (passShown() && P.sel) pick(P.sel.row, P.sel.lv); });
+  else if (act === 'wear') once(b, async () => { await equipShopItem(b.dataset.cat, b.dataset.id, !!b.dataset.off); if (over && over.el.contains(b)) { if (wearing({ cat: b.dataset.cat, id: b.dataset.id })) { b.textContent = 'Equipped'; b.dataset.sv = ''; } } else if (passShown() && P.sel) pick(P.sel.row, P.sel.lv); });
   else if (act === 'close') closeOver();
   else if (act === 'open') openBoxes(b.dataset.kind, num(b.dataset.n) || 1);
   else if (act === 'play') playGame();

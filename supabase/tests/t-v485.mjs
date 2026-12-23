@@ -10,7 +10,7 @@ for (const [name, extra] of Object.entries({ Coo: { coowner: true }, Bob: {}, Ca
 const J = x => JSON.stringify(x);
 const setMe = (who, patch, target = who) => as(db, who, 'update public.users set data = data || $2::jsonb where id = $1', [target, J(patch)]);
 const server = patch => as(db, 'server', "update public.users set data = data || $1::jsonb where id = 'Bob'", [J(patch)]);
-const newUser = (name, extra) => as(db, name, 'insert into public.users (id, data) values ($1, $2)', [name, J({ username: name, authUid: uidOf(name), orbs: 50, ...extra })]);
+const newUser = (name, extra) => as(db, name, 'insert into public.users (id, data) values ($1, $2)', [name, J({ username: name, authUid: uidOf(name), createdAt: { $t: Date.now() }, orbs: 50, ...extra })]);
 
 section('1. Fonts');
 await deny('Bob can\'t give himself a font', setMe('Bob', { ownedFonts: ['lobster'] }));

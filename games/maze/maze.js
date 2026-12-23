@@ -362,7 +362,7 @@ function padStep(now) {
       if (gp.buttons[0] && gp.buttons[0].pressed) hwFin = true;
     }
   } catch (_) {}
-  if (hwFin && !hwFinishPrev && atEnd) { padUsedRun = true; clear(); }
+  if (hwFin && !hwFinishPrev && atEnd) { hwFinishPrev = true; padUsedRun = true; clear(); return; }
   hwFinishPrev = hwFin;
   const mag = Math.hypot(vx, vy);
   if (mag < 0.04 || now < frozenUntil) return;
@@ -474,11 +474,13 @@ function drawZone(z, fill, label, glow) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, z.x + z.w / 2, z.y + z.h / 2);
   }
 }
+const calm = () => document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 // the game's mouse: a pointer arrow, white with a dark edge
-function drawPointer(p, s, blink) {
-  if (blink) return;
+function drawPointer(p, s, alpha) {
+  if (!alpha) return;
   const k = 1 / s;                                // (about the same size on every screen)
   ctx.save();
+  ctx.globalAlpha = alpha;
   ctx.translate(p.x, p.y); ctx.scale(k, k);
   ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 19); ctx.lineTo(4.5, 14.5); ctx.lineTo(8, 22); ctx.lineTo(11, 20.6); ctx.lineTo(7.6, 13.4); ctx.lineTo(13.6, 13.4); ctx.closePath();
   ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0b0d12'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
@@ -506,7 +508,12 @@ function draw(now) {
   raf = requestAnimationFrame(draw);
   checkPause();
   if (botAllowed()) botStep();
-  else padStep(performance.now());
+  else {
+    const at = performance.now();
+    padStep(at);
+    // a red thing can also run into a mouse that stands still
+    if (state === 'play' && pos && !paused && at >= frozenUntil && hitsObstacle(pos, (at - t0) / 1000)) die('wall');
+  }
   if (finBtn) {
     const rdy = state === 'play' && atEnd;
     if (finBtn.disabled === rdy) { finBtn.disabled = !rdy; finBtn.classList.toggle('ready', rdy); }
@@ -531,7 +538,7 @@ function draw(now) {
   level.rects.forEach(r => { roundRect(r.x - edge, r.y - edge, r.w + edge * 2, r.h + edge * 2, edge * 1.5); ctx.fill(); });
   ctx.fillStyle = '#232835';
   level.rects.forEach(r => ctx.fillRect(r.x, r.y, r.w, r.h));
-  const t = (now - t0) / 1000, beat = 0.5 + 0.5 * Math.sin(now / 260);
+  const t = (now - t0) / 1000, still = calm(), beat = still ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260);
   drawZone(level.start, '#2faf4e', 'START', 0);
   level.checkpoints.forEach(c => drawZone(c, arm === c ? '#5aa8ff' : '#2f6fb8', '', arm === c ? 14 : 0));
   level.tricks.forEach(tr => drawZone(tr, tr.kind === 'fakeend' ? '#e3b23c' : '#2f6fb8', tr.kind === 'fakeend' ? 'FINISH' : '', 0));
@@ -546,7 +553,7 @@ function draw(now) {
   });
   ctx.restore();
   if (state === 'arming' && arm) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.strokeRect(arm.x - 4, arm.y - 4, arm.w + 8, arm.h + 8); ctx.setLineDash([]); }
-  if (pos && (canLock() || botAllowed() || padOn) && state !== 'menu') drawPointer(pos, s / dpr, now < frozenUntil && Math.floor(now / 90) % 2 === 0);
+  if (pos && (canLock() || botAllowed() || padOn) && state !== 'menu') drawPointer(pos, s / dpr, now >= frozenUntil ? 1 : still ? 0.5 : Math.floor(now / 90) % 2);   // (held: it blinks, or is just see-through)
   // what's going on: level and tries at the top, messages at the bottom
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   pill(`Level ${level.n} of ${LEVELS}`, 14, 12, 'left');

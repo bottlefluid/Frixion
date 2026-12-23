@@ -2,6 +2,7 @@
 // notation, how games end, and Sapphire. No database needed: run it with plain node.
 // DEEP=1 also runs the long perft counts (a few million positions each).
 import * as C from '../../games/chess/engine.js';
+import { cantMate } from '../../functions/_lib/frixion-chess.js';
 
 let pass = 0, fail = 0;
 const section = t => console.log('\n' + t);
@@ -87,6 +88,12 @@ check('Stalemate', st.over && st.reason === 'stalemate' && st.result === '1/2-1/
 check('King vs king is a draw', C.gameStatus(C.fromFen('8/8/8/8/8/8/8/K1k5 w - - 0 1')).reason === 'material');
 check('King and bishop vs king is a draw', C.gameStatus(C.fromFen('8/8/8/8/8/8/8/KB2k3 w - - 0 1')).reason === 'material');
 check('Bishops on the same color: a draw', C.gameStatus(C.fromFen('8/8/8/8/8/8/2b5/KB2k3 w - - 0 1')).reason === 'material');
+// Running out of time against someone who can never checkmate is a draw. White has the pieces named first.
+const never = (mine, theirs) => cantMate(`4k3/${theirs}/8/8/8/8/8/${mine}`, 'w');
+check('Out of time: a lone king, a knight against queens, and one-color bishops against rooks, queens or their own color can\'t win',
+  never('4K3', 'q7') && never('1N2K3', '8') && never('1N2K3', 'qq6') && never('1B2K3', '8') && never('1B2K3', 'q7') && never('1B2K3', 'r7') && never('1B2K3', '1b6'));
+check('...but these can',
+  ['r7', 'b7', 'n7', 'p7'].every(t => !never('1N2K3', t)) && ['b7', 'n7', 'p7'].every(t => !never('1B2K3', t)) && !never('1NN1K3', '8') && !never('1BN1K3', '8') && !never('1BB1K3', '8') && !never('R3K3', '8') && !never('4K2P', '8'));
 check('Two knights can still play on', !C.gameStatus(C.fromFen('4k3/8/8/8/8/8/8/1NN1K3 w - - 0 1')).over);
 r = C.replay(['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1']);
 check('Twice isn\'t a repetition yet', !C.gameStatus(r.s, r.keys).over);

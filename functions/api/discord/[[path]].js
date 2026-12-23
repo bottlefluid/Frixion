@@ -47,6 +47,7 @@ const FIRESTORE = 'https://firestore.googleapis.com/v1/projects/liquidalt/databa
 // Supabase instead and is answered in Firestore's shapes (functions/_lib/firestore-on-supabase.js), so the code below
 // stays as it is. ENV is the site's settings, the same for every request.
 import { firestoreFetch } from '../../_lib/firestore-on-supabase.js';
+import { censorFor } from '../../_lib/frixion-filter.js';
 let ENV = null;
 const fetch = (url, init) => firestoreFetch(ENV, url, init);
 const FIREBASE_KEY = 'AIzaSyCaDVRWLOSgC_Nl0YOeoG86G_hd_LKdW2U';   // the site's public web key
@@ -66,7 +67,7 @@ export async function onRequest({ request, env, params }) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const route = [].concat(params.path || []).join('/'), url = new URL(request.url);
   try {
-    if (route === 'info' && request.method === 'GET') return json(await info(env));
+    if (route === 'info' && request.method === 'GET') return json(await info(env, url));
     if (!env.DISCORD_BOT_TOKEN) fail(503, 'The Discord bridge is not set up on this site yet.');
     if (route === 'pull' && request.method === 'GET') return json(await pull(env, url));
     if (request.method === 'POST') {
@@ -109,12 +110,13 @@ async function botUser(env) {
   bot = { token: env.DISCORD_BOT_TOKEN, user };
   return user;
 }
-async function info(env) {
+async function info(env, url) {
   const db = await dbStatus(env);
   if (!env.DISCORD_BOT_TOKEN) return { ready: false, db };
   const me = await botUser(env).catch(() => null);
   if (!me) return { ready: false, db, error: 'The bot token was refused. Make a new one and save it again.' };
-  return { ready: true, db, bot: me.username, invite: `https://discord.com/oauth2/authorize?client_id=${me.id}&scope=bot&permissions=${PERMS}` };
+  const sid = url.searchParams.get('sid') || '', cid = url.searchParams.get('cid') || '';
+  return { ready: true, db, ...(ID.test(sid) && ID.test(cid) ? { code: await codeFor(env, sid, cid) } : {}), bot: me.username, invite: `https://discord.com/oauth2/authorize?client_id=${me.id}&scope=bot&permissions=${PERMS}` };
 }
 // The webhook the bot posts through in a Discord channel (one per channel, made the first time it's needed).
 const hooks = new Map();
@@ -220,9 +222,10 @@ async function fsPatch(env, path, data, when) {
   const r = await fsCommit(env, [{ update: { name: fsName(env, path), fields: encFields(fields) }, updateMask: { fieldPaths: Object.keys(data) }, currentDocument: typeof when === 'string' ? { updateTime: when } : when || { exists: true } }]);
   return r.ok;
 }
-// a new document, only if there isn't one there already (false if there is)
+// a new document, only if there isn't one there already (false if there is; an error if the database couldn't say)
 async function fsCreate(env, path, data) {
   const r = await fsCommit(env, [{ update: { name: fsName(env, path), fields: encFields(data) }, currentDocument: { exists: false } }]);
+  if (r.status === 429 || r.status >= 500) fail(502, 'Could not save that.');
   return r.ok;
 }
 async function fsDelete(env, path) {
@@ -253,6 +256,12 @@ async function sign(env, sid, cid, channel) {
   const s = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${sid}/${cid}/${channel}`));
   return [...new Uint8Array(s)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
+// The code someone posts in Discord to link this Frixion channel. It's made here and only fits this one, so a code seen in
+// a Discord channel can't link it to anyone else's Frixion channel.
+async function codeFor(env, sid, cid) {
+  const hex = await sign(env, sid, cid, 'code');
+  return Array.from({ length: 6 }, (_, i) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[parseInt(hex.slice(i * 2, i * 2 + 2), 16) % 32]).join('');
+}
 const same = (a, b) => { if (typeof a !== 'string' || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 // A channel's link, read from its document (and remembered for 30 seconds, so a channel open on several screens
 // doesn't read it every few seconds). No link is only remembered for 3: a channel that was just linked asks right
@@ -280,14 +289,14 @@ async function runsServer(env, guild, uid) {
   for (const r of member.roles || []) perms |= roles.get(r) || 0n;
   return (perms & (8n | 16n | 32n | (1n << 29n))) !== 0n;
 }
-async function verify(env, { sid, cid, channel, code }) {
-  if (!ID.test(sid || '') || !ID.test(cid || '') || !SNOWFLAKE.test(channel || '') || !/^[A-Z0-9]{6}$/.test(code || '')) fail(400, 'Something is missing. Paste the channel ID again.');
+async function verify(env, { sid, cid, channel }) {
+  if (!ID.test(sid || '') || !ID.test(cid || '') || !SNOWFLAKE.test(channel || '')) fail(400, 'Something is missing. Paste the channel ID again.');
   const [server, here] = await Promise.all([fsGet(env, `servers/${sid}`, ['name']), fsGet(env, `servers/${sid}/channels/${cid}`, ['name'])]);
   if (!server || !here) fail(404, 'That Frixion channel no longer exists.');
   const ch = await dc(env, 'GET', `/channels/${channel}`).catch(e => fail(e.status === 429 ? 429 : 404, e.status === 429 ? e.message : 'The bot can\'t see that Discord channel. Invite the bot to the server, check the channel ID, and make sure the bot can view the channel.', e.extra));
   if (ch.type !== 0 && ch.type !== 5) fail(400, 'That Discord channel isn\'t a text channel.');
   const [guild, recent] = await Promise.all([dc(env, 'GET', `/guilds/${ch.guild_id}`), dc(env, 'GET', `/channels/${channel}/messages?limit=30`)]);
-  const tag = `frixion-link-${code}`.toLowerCase();
+  const code = await codeFor(env, sid, cid), tag = `frixion-link-${code}`.toLowerCase();
   const post = (recent || []).find(m => (m.content || '').toLowerCase().includes(tag) && Date.now() - Date.parse(m.timestamp) < 20 * 60000);
   if (!post) fail(404, `The code isn't in #${ch.name} yet. Post frixion-link-${code} there, then press Verify. If it's already there, turn on Message Content Intent for the bot in the Discord Developer Portal.`);
   if (!(await runsServer(env, guild, post.author.id))) fail(403, 'The code has to be posted by the Discord server\'s owner, or by someone who can manage the server, its channels or its webhooks.');
@@ -342,7 +351,13 @@ async function send(env, { sid, cid, mid, uid }, origin) {
     const p = ((m.uid === hint ? user : await fsGet(env, `users/${m.uid}`, PROFILE)) || {}).data || {}, nick = server && server.data.nicknames && server.data.nicknames[m.uid];
     const avatar = /^https:\/\//.test(p.avatarUrl || '') ? p.avatarUrl : `${origin}/default-avatar.png`;
     const sent = await hookSend(env, link.channel, { content, username: hookName(nick || p.displayName || p.username || m.username), avatar_url: avatar, allowed_mentions: { parse: [] } }, hook);
-    await fsPatch(env, path, { dc: sent.id });
+    await fsPatch(env, path, { dc: sent.id }).catch(() => false);
+    // edited or deleted here while it was on its way: the copy follows (their own sync didn't know about it yet)
+    try {
+      const now = await fsGet(env, path), text = now ? discordText(now.data) : '';
+      if (text !== content) await hookEdit(env, link.channel, sent.id, text ? { content: text, allowed_mentions: { parse: [] } } : null);
+      if (now && !text) await fsPatch(env, path, { dc: undefined });
+    } catch (e) { console.error(e); }
     return { ok: true, id: sent.id };
   } catch (e) {
     await fsPatch(env, path, { dcClaim: 0 }).catch(() => {});   // so it can be tried again
@@ -363,6 +378,7 @@ async function sync(env, { sid, cid, mid, dc: copy }) {
   const id = m ? m.dc : copy;
   if (!SNOWFLAKE.test(id || '')) fail(400, 'Something is missing.');
   if (!m && await findByDc(env, sid, cid, id)) return { ok: true, skipped: 'still here' };
+  if (m && (await byDc(env, sid, cid, id, 2)).some(o => o.id !== mid)) return { ok: true, skipped: 'not from here' };   // (two messages claim one copy: neither changes it)
   const content = m ? discordText(m) : '';
   const r = await hookEdit(env, link.channel, id, content ? { content, allowed_mentions: { parse: [] } } : null);
   // nothing left to show: the message stops pointing at the deleted copy, so the tick doesn't delete it here as well
@@ -452,6 +468,7 @@ async function pull(env, url) {
   const gone = String(url.searchParams.get('gone') || '').split(',').filter(x => ID.test(x)).slice(0, 20);
   if (gone.length && w.list.length) out.removed = await removeGone(env, sid, cid, link, w, gone).catch(() => 0);
   const nb = buckets.get(link.channel);
+  out.messages = out.messages.map(m => ({ id: m.id }));   // (anyone can ask, so not what was said: that's in the channel, for its members)
   return { ...out, pace: nb && nb.left <= 1 && nb.until > Date.now() ? Math.ceil(nb.until - Date.now()) : 0 };
 }
 // Deleted in Discord, so deleted here (v4.54): each message a screen names is checked against this look at Discord, and
@@ -475,28 +492,54 @@ async function removeGone(env, sid, cid, link, w, mids) {
 // timer does. Screens asking at the same moment share one import of each message here.
 const importing = new Map();   // Discord message id -> its import, while running (and a minute after)
 async function importPulled(env, sid, cid, link, out) {
-  const done = BigInt(newestOf(link.since, link.last));
-  const fresh = (out.messages || []).filter(d => d && SNOWFLAKE.test(d.id || '') && BigInt(d.id) > done);
+  const newer = done => (out.messages || []).filter(d => d && SNOWFLAKE.test(d.id || '') && BigInt(d.id) > BigInt(done));
+  let fresh = newer(newestOf(link.since, link.last));
+  if (fresh.length) {
+    const got = await placeOf(env, sid, cid, link);
+    if (!got) { links.delete(sid + '/' + cid); return 0; }
+    fresh = newer(got);
+  }
   const dir = `servers/${sid}/channels/${cid}/messages`;
-  const made = (await Promise.all(fresh.map(d => {
+  const done = await Promise.all(fresh.map(d => {
     if (!importing.has(d.id)) {
       importing.set(d.id, (async () => {
         if (await fsGet(env, `${dir}/dc_${d.id}`, ['dc']).catch(() => null)) return null;   // already over (another copy of this function)
         const m = await importedMessage(env, sid, cid, d);
         return m && await fsCreate(env, `${dir}/dc_${d.id}`, m) ? m : null;
-      })().catch(() => null));
+      })().catch(() => { importing.delete(d.id); return tooOld(d.id) ? null : false; }));   // (false: try it again)
       setTimeout(() => importing.delete(d.id), 60000);
     }
     return importing.get(d.id);
-  }))).filter(Boolean);
-  const newest = made.reduce((a, b) => (!a || BigInt(b.dc) > BigInt(a.dc) ? b : a), null);
-  const up = {}, last = newestOf(out.last, link.last);
+  }));
+  const made = done.filter(Boolean), miss = fresh.filter((d, i) => done[i] === false).map(d => BigInt(d.id)).reduce((a, b) => (a === null || b < a ? b : a), null);
+  if (miss !== null) out.last = String(miss - 1n);   // (nobody goes past one that couldn't be added)
+  const newest = made.reduce((a, b) => (!a || BigInt(b.dc) > BigInt(a.dc) ? b : a), null), last = newestOf(out.last, link.last);
   // how far it got: saved with anything new, or when the saved place is more than 10 minutes behind
-  if (BigInt(last) > BigInt(newestOf(link.last)) && (newest || snowflakeMs(last) - snowflakeMs(newestOf(link.last, link.since)) > 600000)) { up['discord.last'] = last; link.last = last; }
-  if (newest) up.lastMessageAt = newest.createdAt, up.lastMessage = { uid: newest.uid, text: (newest.text || (newest.attachments ? 'Sent a file' : '')).slice(0, 200), everyone: false, mid: 'dc_' + newest.dc };
-  if (Object.keys(up).length) await fsPatch(env, `servers/${sid}/channels/${cid}`, up).catch(() => {});
+  const save = BigInt(last) > BigInt(newestOf(link.last)) && (newest || snowflakeMs(last) - snowflakeMs(newestOf(link.last, link.since)) > 600000);
+  if (save) link.last = last;
+  if (save || newest) await stamp(env, sid, cid, link, save ? last : '', newest).catch(() => {});
   return made.length;
 }
+// How far a linked channel has got, read fresh right before anything is added: a message from before that was added once
+// already, and may have been deleted here since. null when it isn't linked to that Discord channel any more.
+async function placeOf(env, sid, cid, link) {
+  const doc = await fsGet(env, `servers/${sid}/channels/${cid}`, ['discord']), d = doc && doc.data.discord;
+  return d && d.channel === link.channel ? newestOf(link.since, d.since, d.last) : null;
+}
+// Saves how far it got (last) and the channel's newest message, for the dots. Neither ever goes back: someone may have
+// written in Frixion in the meantime.
+async function stamp(env, sid, cid, link, last, newest) {
+  const path = `servers/${sid}/channels/${cid}`;
+  for (let i = 0; i < 3; i++) {
+    const doc = await fsGet(env, path, ['discord', 'lastMessageAt']), d = doc && doc.data.discord, up = {};
+    if (!d || d.channel !== link.channel) return false;
+    if (last && BigInt(last) > BigInt(newestOf(d.last))) up['discord.last'] = last;
+    if (newest && !(doc.data.lastMessageAt > newest.createdAt.getTime())) { up.lastMessageAt = newest.createdAt; up.lastMessage = { uid: newest.uid, text: (newest.text || (newest.attachments ? 'Sent a file' : '')).slice(0, 200), everyone: false, mid: 'dc_' + newest.dc }; }
+    if (!Object.keys(up).length || await fsPatch(env, path, up, doc.updateTime)) return true;
+  }
+  return false;
+}
+const tooOld = id => Date.now() - snowflakeMs(id) > 600000;   // one that still can't be added after 10 minutes is given up on
 
 // ---------------- Discord to Frixion, with nobody watching ----------------
 // Every linked channel (listed in discordLinks, which Frixion keeps up to date) gets what was said in Discord since
@@ -530,25 +573,32 @@ async function tick(env) {
 async function importChannel(env, l) {
   const { sid, cid } = l, k = sid + '/' + cid, link = await linkOf(env, sid, cid, 300000);
   if (!link) { cursors.delete(k); return 0; }
-  const c = cursors.get(k) || { last: '', saved: link.last || '', ...seenOf(l, link.channel) };
+  let c = cursors.get(k);
+  if (!c || c.channel !== link.channel || c.since !== link.since) c = { channel: link.channel, since: link.since, last: '', saved: link.last || '', ...seenOf(l, link.channel) };   // (linked again, or to another channel: a new start)
   const after = newestOf(link.since, link.last, c.last);
   // what's new is among the newest 50, unless more than that came since the last pass: then the 50 after it go first
   const w = await discordList(env, link);
   const behind = w.list.length >= 50 && BigInt(w.list[0].id) > BigInt(after);
-  const { last, messages } = behind ? await discordSince(env, link, after)
+  let { last, messages } = behind ? await discordSince(env, link, after)
     : { last: newestOf(after, ...w.list.map(m => m.id)), messages: w.list.filter(m => BigInt(m.id) > BigInt(after) && w.keep(m)).map(fromDiscord) };
   let made = 0, newest = null;
-  const added = new Set();
+  const added = new Set(), got = messages.length ? await placeOf(env, sid, cid, link) : '0';
+  if (!got) { links.delete(k); cursors.delete(k); return 0; }
   for (const d of messages) {
-    const m = await importedMessage(env, sid, cid, d);
-    if (m && await fsCreate(env, `servers/${sid}/channels/${cid}/messages/dc_${d.id}`, m)) { made++; newest = m; added.add(d.id); }
+    if (BigInt(d.id) <= BigInt(got)) continue;
+    try {
+      const m = await importedMessage(env, sid, cid, d);
+      if (m && await fsCreate(env, `servers/${sid}/channels/${cid}/messages/dc_${d.id}`, m)) { made++; newest = m; added.add(d.id); }
+    } catch (e) {
+      if (tooOld(d.id)) continue;
+      last = String(BigInt(d.id) - 1n);   // (the next pass goes on from this one)
+      break;
+    }
   }
   // how far it got (saved with anything new, or every 10 minutes), and the channel's newest message, for the dots
   c.last = newestOf(c.last, last);
-  const up = {};
-  if (BigInt(c.last) > BigInt(c.saved || '0') && (newest || !c.saved || snowflakeMs(c.last) - snowflakeMs(c.saved) > 600000)) { up['discord.last'] = c.last; c.saved = c.last; }
-  if (newest) { up.lastMessageAt = newest.createdAt; up.lastMessage = { uid: newest.uid, text: (newest.text || (newest.attachments ? 'Sent a file' : '')).slice(0, 200), everyone: false, mid: 'dc_' + newest.dc }; }
-  if (Object.keys(up).length) await fsPatch(env, `servers/${sid}/channels/${cid}`, up);
+  const save = BigInt(c.last) > BigInt(c.saved || '0') && (newest || !c.saved || snowflakeMs(c.last) - snowflakeMs(c.saved) > 600000);
+  if ((save || newest) && await stamp(env, sid, cid, link, save ? c.last : '', newest) && save) c.saved = c.last;
   await recheck(env, l, link, c, w, added);
   cursors.set(k, c);
   return made;
@@ -569,15 +619,16 @@ async function recheck(env, l, link, c, w, added) {
     if (w.ours(m)) now.set(m.id, 'w');
     else if (w.keep(m)) now.set(m.id, m.edited_timestamp ? Date.parse(m.edited_timestamp) || 1 : 0);
   }
-  // fewer than 50 is the whole channel; otherwise anything older than the oldest of them has only scrolled out
-  const from = w.list.length < 50 ? 0n : BigInt(w.list[0].id), jobs = [];
+  // fewer than 50 is the whole channel; otherwise anything older than the oldest of them has only scrolled out. Nothing
+  // from before the link counts either
+  const from = w.list.length < 50 ? BigInt(link.since) + 1n : BigInt(newestOf(w.list[0].id, String(BigInt(link.since) + 1n))), jobs = [];
   const gone = (id, was) => (was === 'w' ? findByDc(env, sid, cid, id).then(o => o && fsDelete(env, `${dir}/${o.id}`)) : fsDelete(env, `${dir}/dc_${id}`));
   for (const [id, was] of c.seen) if (!now.has(id) && BigInt(id) >= from) jobs.push(gone(id, was));
   for (const m of w.list) {
     const t = now.get(m.id);
     if (typeof t !== 'number' || !t || added.has(m.id) || c.seen.get(m.id) === t) continue;
     const d = fromDiscord(m);
-    jobs.push(fsPatch(env, `${dir}/dc_${m.id}`, { text: String(d.text || (d.stickers.length ? `[sticker: ${d.stickers[0]}]` : '')).slice(0, 4000), edited: true }));
+    jobs.push(clean(env, d.text || (d.stickers.length ? `[sticker: ${d.stickers[0]}]` : '')).then(t2 => fsPatch(env, `${dir}/dc_${m.id}`, { text: t2.slice(0, 4000), edited: true })));
   }
   const seen = link.channel + '|' + [...now].map(([id, t]) => id + ':' + t).join(' ');
   if (seen !== c.seenSaved) {
@@ -595,16 +646,18 @@ function seenOf(l, channel) {
   const seen = new Map(ch === channel && list ? list.split(' ').map(x => { const [id, t] = x.split(':'); return [id, t === 'w' ? 'w' : Number(t) || 0]; }) : []);
   return { seen, seenSaved: l.seen || '' };
 }
+// Frixion's word filter, for what Discord users write
+const clean = (env, text) => censorFor(env, (e, path) => fsGet(e, path).then(d => d && d.data), null, String(text || ''));
 // a Discord message as a Frixion one (the same fields an open Frixion writes: see DISCORD BRIDGE in script.js)
 async function importedMessage(env, sid, cid, d) {
   if (!d || !SNOWFLAKE.test(d.id || '') || !d.author) return null;
-  const ext = { src: 'discord', id: String(d.author.id), name: String(d.author.name || 'Discord user').slice(0, 80), tag: String(d.author.tag || '').slice(0, 40), avatar: /^https:\/\//.test(d.author.avatar || '') ? d.author.avatar : '', bot: !!d.author.bot };
-  const m = { uid: 'discord:' + ext.id, username: ext.name, ext, dc: d.id, createdAt: new Date(d.at || Date.now()), text: String(d.text || (d.stickers && d.stickers.length ? `[sticker: ${d.stickers[0]}]` : '')).slice(0, 4000) };
+  const ext = { src: 'discord', id: String(d.author.id), name: (await clean(env, d.author.name || 'Discord user')).slice(0, 80), tag: (await clean(env, d.author.tag)).slice(0, 40), avatar: /^https:\/\//.test(d.author.avatar || '') ? d.author.avatar : '', bot: !!d.author.bot };
+  const m = { uid: 'discord:' + ext.id, username: ext.name, ext, dc: d.id, createdAt: new Date(d.at || Date.now()), text: (await clean(env, d.text || (d.stickers && d.stickers.length ? `[sticker: ${d.stickers[0]}]` : ''))).slice(0, 4000) };
   const files = (d.files || []).filter(f => f && /^https?:\/\//.test(f.url || '')).slice(0, 10);
   if (files.length) m.attachments = await Promise.all(files.map(async f => { const a = { url: f.url, name: String(f.name || 'file').slice(0, 200), type: /^image\//.test(f.type || '') ? 'image' : 'file', size: +f.size || 0 }; return { ...a, url: await rehost(a) }; }));
   if (d.reply) {
     const o = d.reply.hook ? await findByDc(env, sid, cid, d.reply.id) : null;   // a reply to a message from Frixion
-    m.replyTo = { id: o ? o.id : 'dc_' + d.reply.id, uid: o ? o.uid : 'discord:' + d.reply.uid, username: o ? (o.username || '') : String(d.reply.name || ''), text: String(d.reply.text || '').slice(0, 200) };
+    m.replyTo = { id: o ? o.id : 'dc_' + d.reply.id, uid: o ? o.uid : 'discord:' + d.reply.uid, username: o ? (o.username || '') : await clean(env, d.reply.name), text: (await clean(env, (o && oneLine(o.text)) || d.reply.text)).slice(0, 200) };
   }
   return m.text || m.attachments ? m : null;
 }
@@ -618,12 +671,10 @@ async function rehost(a) {
   } catch (e) { return a.url; }
 }
 // the Frixion message that went to Discord as this Discord message
-async function findByDc(env, sid, cid, id) {
-  const q = { structuredQuery: { from: [{ collectionId: 'messages' }], where: { fieldFilter: { field: { fieldPath: 'dc' }, op: 'EQUAL', value: { stringValue: id } } }, limit: 1 } };
+const findByDc = async (env, sid, cid, id) => (await byDc(env, sid, cid, id, 1))[0] || null;
+async function byDc(env, sid, cid, id, limit) {
+  const q = { structuredQuery: { from: [{ collectionId: 'messages' }], where: { fieldFilter: { field: { fieldPath: 'dc' }, op: 'EQUAL', value: { stringValue: id } } }, limit } };
   const r = await dbFetch(env, `${fsBase(env)}/${docPath(`servers/${sid}/channels/${cid}`)}:runQuery`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(q) });
-  if (!r.ok) return null;
-  const hit = ((await r.json().catch(() => [])) || []).find(x => x.document);
-  if (!hit) return null;
-  const f = decFields(hit.document.fields);
-  return { id: hit.document.name.split('/').pop(), uid: f.uid, username: f.username };
+  if (!r.ok) return [];
+  return ((await r.json().catch(() => [])) || []).filter(x => x.document).map(x => { const f = decFields(x.document.fields); return { id: x.document.name.split('/').pop(), uid: f.uid, username: f.username, text: f.text }; });
 }

@@ -10,12 +10,12 @@ check('System Hub lists the accounts', !!(await until(() => /Nova/.test(listText
 adminSelectedUser = 'Nova';
 await renderAdminActions();
 $('admin-ban-reason').value = 'page test';
-await adminBan();
+await adminBan('Nova');
 check('ban Nova', !!(await until(async () => (await doc('users/Nova')).banned === true)));
-await adminUnban();
+await adminUnban('Nova');
 check('unban Nova', !!(await until(async () => (await doc('users/Nova')).banned === false)));
 $('admin-mute-reason').value = 'quiet';
-await adminMute();
+await adminMute('Nova');
 check('mute Nova', !!(await until(async () => !!(await doc('users/Nova')).mutedUntil)));
 await renderAdminActions();
 const orbs0 = (await doc('users/Nova')).orbs;
@@ -35,7 +35,7 @@ check('make a code', !!(await until(async () => { const c = await doc('redeemCod
 $('admin-filter-word').value = 'pagebadword';
 await $('admin-filter-add').onclick();
 check('add a word to the filter', !!(await until(async () => ((await doc('config/filter')).words || []).includes('pagebadword'))));
-for (const [tab, el] of [['devices', 'devices-list'], ['ips', 'ips-list'], ['conversations', null], ['codes', null], ['ranks', null], ['move', 'move-list']]) {
+for (const [tab, el] of [['devices', 'devices-list'], ['ips', 'ips-list'], ['conversations', null], ['codes', null], ['ranks', null]]) {
   document.querySelector(`.admin-tab[data-admin-tab="${tab}"]`).click();
   await T.wait(1500);
   const pane = $('admin-pane-' + tab), text = (el ? $(el) : pane).innerText || '';

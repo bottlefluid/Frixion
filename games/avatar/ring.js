@@ -79,7 +79,8 @@ export function createEmoteRing({ host, onPick, onClose, touch = false, still = 
     el: box, open, close, pick, dispose() { list = null; box.remove(); },
     get isOpen() { return !!list; },
     // 1 to 9 and 0, on the number row or the number pad. An empty place does nothing, and the game doesn't get the key either.
-    key(e) { if (!list || !/^\d$/.test(e.key)) return false; pick((+e.key + 9) % 10); return true; },
+    // (e.code: on a French keyboard the number row types & é " without Shift)
+    key(e) { const d = /^\d$/.test(e.key) ? e.key : (/^Digit(\d)$/.exec(e.code || '') || [])[1]; if (!list || !d) return false; pick((+d + 9) % 10); return true; },
     has: node => node instanceof Node && box.contains(node),
   };
 }

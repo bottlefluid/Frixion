@@ -35,7 +35,19 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
   box.querySelectorAll('.oc-chat-tabs button').forEach(b => b.addEventListener('click', () => { show(b.dataset.ch); wake(); }));
   const ref = rtdb ? rtdb.ref(path) : null;
   const joinedAt = Date.now();
-  let lastSent = 0, idleTimer = 0, off = null;
+  let lastSent = 0, idleTimer = 0, off = null, offset = 0, last = Promise.resolve();
+  // Who wrote it: the name of their account, not the one in the message, which can say anything.
+  const people = new Map();
+  function whoIs(id, said) {
+    const api = window.FrixionGameAPI;
+    if (id === uid) return { name, staff: true };   // (yours went through the word filter already)
+    if (!api || !api.personOf) return { name: said };
+    if (!people.has(id)) {
+      const p = Promise.race([api.personOf(id), new Promise(r => setTimeout(r, 3000))]).catch(() => null).then(v => { if (!v) people.delete(id); return v || { name: id }; });
+      people.set(id, p);
+    }
+    return people.get(id);
+  }
   const again = {};   // the last line of each kind of news that can repeat (the mountain bell)
 
   function wake() {
@@ -60,12 +72,18 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
     const q = ref.limitToLast(25);
     const add = s => {
       const m = s.val();
-      if (!m || !m.text || (m.t || 0) < joinedAt - 1500) return;
-      line(`<b style="color:${nameColor(m.name)}">[${esc(m.name)}]:</b> <span>${esc(m.text)}</span>`);
-      if (onMessage) onMessage(m.uid, m.name, m.text);
+      if (!m || typeof m.text !== 'string' || !m.text || (m.t || 0) - offset < joinedAt - 1500) return;
+      last = last.then(() => whoIs(String(m.uid), String(m.name))).then(p => {
+        if (!off) return;   // (closed since)
+        const text = p.staff || typeof window.applyMessageFilter !== 'function' ? m.text : window.applyMessageFilter(m.text);
+        line(`<b style="color:${nameColor(p.name)}">[${esc(p.name)}]:</b> <span>${esc(text)}</span>`);
+        if (onMessage) onMessage(m.uid, p.name, text);
+      }).catch(e => console.error(e));
     };
-    q.on('child_added', add);
-    off = () => q.off('child_added', add);
+    // the database's clock: on a computer whose own is off, every message looked old
+    const clock = rtdb.ref('.info/serverTimeOffset'), tick = s => { offset = s.val() || 0; };
+    clock.on('value', tick); q.on('child_added', add);
+    off = () => { clock.off('value', tick); q.off('child_added', add); off = null; };
   }
 
   form.addEventListener('submit', e => {
@@ -85,7 +103,7 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
     // same word filter as the main chat (script.js; Owner and Co-Owner are exempt)
     if (typeof window.applyMessageFilter === 'function') text = window.applyMessageFilter(text).slice(0, 150);
     if (!ref) { line(`<b style="color:${nameColor(name)}">[${esc(name)}]:</b> <span>${esc(text)}</span>`); if (onMessage) onMessage(uid, name, text); return; }
-    const r = ref.push({ uid, name, text, t: Date.now() }, err => { if (err) api.system('Your message could not be sent.', '#ff8a80'); });
+    const r = ref.push({ uid, name, text, t: Date.now() + offset }, err => { if (err) api.system('Your message could not be sent.', '#ff8a80'); });
     r.onDisconnect().remove();
     setTimeout(() => { r.remove().catch(() => {}); r.onDisconnect().cancel(); }, 20000);
   });

@@ -21,6 +21,7 @@ import { makeItem, makeShield, makeElytra, makeChestplate, FX as MCFX } from './
 import { buildAvatar, AuraFX, shirtColorFor } from './avatar.js';
 import { ITEMS as AVATAR_ITEMS, FREE_EMOTES, isFreeEmote, picOf, cleanLook, cleanItem, lookIds, lookHash } from '../avatar/items.js';
 import { createEmoteRing } from '../avatar/ring.js';
+import { freeShared } from '../avatar/f6.js';
 import { createWorld, potionModel, EDGE } from './world.js';
 import { createNet } from './net.js';
 import { createChat } from './chat.js';
@@ -43,13 +44,22 @@ const $q = (sel, el) => (el || G.root).querySelector(sel);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const now = () => Date.now();
+// The database's clock, for everything all games share (biomes, day and night, raids, the daily shop, codes). now() is for
+// what only this screen times: cooldowns, animations.
+let clockOff = 0;
+const srvNow = () => Date.now() + clockOff;
+const soon = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('no answer')), ms))]);
+// Something another player sent must never stop the picture: it is said once in the console, and the game goes on.
+const told = new Set();
+function guard(fn) { try { return fn(); } catch (e) { const k = String(e && e.message); if (!told.has(k)) { told.add(k); console.error(e); } } }
 const x2 = v => (v >= 1000 ? short(v) : (Math.round(v * 100) / 100).toString());
 // a number in a panel: short when it's big, and the mouse shows the whole one
 const num = n => (n >= 10000 ? `<span title="${fmt(n)}">${short(n)}</span>` : fmt(n));
 
 // ---------------- opening and closing ----------------
-export async function open() {
-  if (G) return;
+// join: a friend's name (v4.92, the Join button): no title screen, and once you're in you go to them.
+export async function open({ join } = {}) {
+  if (G) { if (join && G.playing) follow(join); return; }
   ensureCss();
   const api = API();
   const me = api.me();
@@ -91,7 +101,11 @@ export async function open() {
     setLoading('Ready', 1);
     await sleep(500);
     if (gone()) return;
-    showTitle();
+    if (!join) { showTitle(); return; }
+    $q('.oc-loading').classList.add('gone');
+    setTimeout(() => G === g && $q('.oc-loading').classList.add('hidden'), 600);
+    play();
+    follow(join);
   } catch (e) {
     if (gone()) return;   // closed mid-load (e.g. Quick Open toggled shut): cancel silently, never show an error toast
     console.error(e);
@@ -117,7 +131,7 @@ export function close() {
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
   if (document.pointerLockElement) document.exitPointerLock();
   if (document.fullscreenElement && g.wentFullscreen) document.exitFullscreen().catch(() => {});
-  if (g.renderer) { g.renderer.dispose(); g.renderer.forceContextLoss && g.renderer.forceContextLoss(); }
+  if (g.renderer) { freeShared(); g.renderer.dispose(); g.renderer.forceContextLoss && g.renderer.forceContextLoss(); }
   if (g.audio) g.audio.close().catch(() => {});
   g.root.remove(); if (g.unwhole) g.unwhole();
   document.body.classList.remove('ocrng-open');
@@ -266,7 +280,8 @@ function setupRenderer(quality) {
   };
   fit(); on(window, 'resize', fit);
   G.sizes = new ResizeObserver(() => { if (G && G.renderer === renderer && fit() && G.playing) renderer.render(scene, camera); }); G.sizes.observe(G.root);   // (drawn at once: a canvas with a new size is empty)
-  on(window, 'pagehide', () => { try { saveNow(); } catch (e) {} });   // (closing the tab never called close())
+  on(window, 'pagehide', () => { const d = dirtySince; try { saveNow(); } catch (e) {} if (!document.hidden) dirtySince = d; });   // (closing the tab never called close(). The visibilitychange right after this sends it again, in a way that outlives the page)
+  on(document, 'visibilitychange', () => { if (document.hidden && dirtySince) saveNow(); });   // (a phone may never say pagehide)
   if (screen.orientation) on(screen.orientation, 'change', fit);
 }
 // Phones play sideways. In portrait the game waits behind a "turn your phone" screen.
@@ -286,13 +301,15 @@ const blankSave = () => ({
   // gears worn in each hand, and the ones you own; auras you locked; achievements, titles, the season pass
   gears: {}, hands: { left: null, right: null }, locked: {}, achievements: {}, titles: [], title: '', pass: { xp: 0, free: [], prem: [] },
   tokens: 0, keys: {}, biomes: {}, caught: {}, flags: {}, qblockDay: 0, bestTier: 0,
+  batchLeft: 0,   // instant rolls that were still going when the game closed
 });
 async function loadSave() {
   const api = API();
   G.saveRef = api.db.collection('rngSaves').doc(G.me.uid);
   let data = {};
-  let ok = false;
-  for (let i = 0; i < 3 && !ok; i++) { try { const d = await G.saveRef.get(); data = d.exists ? d.data() : {}; ok = true; } catch (e) { await sleep(900); } }
+  let ok = false, there = false;
+  G.loadedAt = srvNow();
+  for (let i = 0; i < 3 && !ok; i++) { try { const d = await G.saveRef.get(); there = d.exists; data = there ? d.data() : {}; ok = true; } catch (e) { await sleep(900); if (!G) return; } }
   if (!ok) { G.loadFailed = true; setTimeout(() => toast('Your save didn' + "'" + 't load, so this session won' + "'" + 't save over it. Reopen the game to try again.', 'warn'), 3000); }
   const b = blankSave(), s = { ...b, ...data };
   s.settings = { ...b.settings, ...(data.settings || {}), vol: { ...b.settings.vol, ...((data.settings || {}).vol || {}) } };
@@ -325,25 +342,41 @@ async function loadSave() {
   if (s.settings.serverRolls === undefined) s.settings.serverRolls = true;
   if (!s.settings.sensV2) { if (s.settings.sens === 1) s.settings.sens = 1.5; s.settings.sensV2 = true; }
   if (!s.auras[s.equipped] && !G.me.owner && s.equipped !== 'common') s.equipped = 'common';
+  G.batchResume = Math.max(0, Math.min(1000000, Math.floor(+s.batchLeft || 0)));
   checkDay();
+  // The save says which window has it from here on, so one that was asleep can't write its older one over it (saveNow).
+  // (never before the one that is there: a computer whose clock was ahead may have written it)
+  s.sess = G.sessionId; s.sessAt = Math.max(G.sessAt || srvNow(), (+data.sessAt || 0) + 1); G.loadedAt = Math.max(G.loadedAt, +data.wipedAt || 0);
+  if (ok && there) G.saveRef.set({ sess: s.sess, sessAt: s.sessAt }, { merge: true }).catch(() => {});
+  G.looked = ok && !!G.claimed;   // (it was just read, so the first save needn't look again)
+  // Everyone can read a save (the leaderboard), so a code you used is kept as a fingerprint, not as the code
+  for (const k of Object.keys(s.redeemed)) if (!/^[0-9a-f]{32}$/.test(k)) { const id = await codeId(k); if (id !== k) { s.redeemed[id] = s.redeemed[k]; delete s.redeemed[k]; setTimeout(() => markDirty(), 0); } }
 }
 // One game per account at a time, like Roblox. Opening Overcontrol RNG somewhere else makes this window save one last
 // time and close, so two windows can never save over each other (that is how progress went backwards).
 async function claimSession() {
-  let ref; try { ref = API().rtdb.ref('ocrng/session/' + G.me.uid); } catch (e) { return; }
-  const myId = G.sessionId = Math.random().toString(36).slice(2) + Date.now().toString(36);   // kept here: G is gone once the game closes
+  const g = G, myId = g.sessionId = Math.random().toString(36).slice(2) + Date.now().toString(36);   // kept here: G is gone once the game closes
+  let ref; try { ref = API().rtdb.ref('ocrng/session/' + g.me.uid); } catch (e) { return; }
+  const clock = API().rtdb.ref('.info/serverTimeOffset'), tick = s => { clockOff = s.val() || 0; };
+  clock.on('value', tick); g.sessionOff = () => clock.off('value', tick);
+  // (a lobby that can't be reached never answers: after 5 seconds the game starts without it, and every save looks first)
   let had = null;
-  try { had = (await ref.get()).val(); } catch (e) {}
-  try { await ref.set({ id: G.sessionId, t: Date.now() }); } catch (e) { return; }
-  if (had && had.id && Date.now() - (had.t || 0) < 12 * 3600000) await sleep(1600);   // let the other window save first
-  const watch = s => { const v = s.val(); if (G && G.sessionId === myId && !G.kicked && v && v.id && v.id !== myId) sessionTaken(); };
-  ref.on('value', watch);
-  G.sessionOff = () => { ref.off('value', watch); ref.transaction(v => (v && v.id === myId ? null : v)).catch(() => {}); };
+  try { had = (await soon(ref.get(), 5000)).val(); } catch (e) {}
+  if (G !== g) return;
+  try { await soon(ref.set({ id: myId, t: srvNow() }), 5000); g.claimed = true; } catch (e) { if (e.message !== 'no answer') return; }
+  g.sessAt = srvNow();
+  if (g.claimed && had && had.id && srvNow() - (had.t || 0) < 12 * 3600000) await sleep(1600);   // let the other window save first
+  if (G !== g) return;
+  // (nobody has it: another device had it meanwhile and closed. While the lobby can't be reached nobody says so. Then a save looks first)
+  const watch = s => { const v = s.val(); if (G !== g || g.kicked) return; if (!v) g.looked = false; else if (v.id && v.id !== myId) sessionTaken(); };
+  const link = API().rtdb.ref('.info/connected'), linked = s => { g.linked = !!s.val(); g.looked = false; };
+  ref.on('value', watch, () => {}); link.on('value', linked);
+  g.sessionOff = () => { clock.off('value', tick); ref.off('value', watch); link.off('value', linked); ref.transaction(v => (v && v.id === myId ? null : v)).catch(() => {}); };
 }
 function sessionTaken() {
-  if (G.save && !G.loadFailed) saveNow();
+  if (G.save && !G.loadFailed) saveNow({ check: true });
   G.kicked = true;
-  API().toast('Overcontrol RNG was opened somewhere else, so this window closed. Your progress is saved.', 'warn');
+  API().toast('Overcontrol RNG was opened somewhere else, so this window closed.', 'warn');
   close();
 }
 // Saved 3 s after the last change, but never more than 15 s after the first unsaved one: Auto Roll changes the save
@@ -355,16 +388,56 @@ function markDirty() {
   const t = Date.now();
   if (!dirtySince) dirtySince = t;
   if (t - dirtySince >= 15000) { saveNow(); return; }
-  saveTimer = setTimeout(saveNow, 3000);
+  saveTimer = setTimeout(() => saveNow(), 3000);
 }
-function saveNow() {
-  dirtySince = 0;
-  if (!G || !G.saveRef || !G.save || G.wiped || G.kicked || G.loadFailed) return;
-  clearTimeout(saveTimer);
-  G.save.effects = G.effects.filter(e => e.until > now()).map(e => ({ ...e, left: e.until - now() }));
-  G.save.queued = G.queued; G.save.rollBuffs = G.rollBuffs;
-  G.save.name = G.me.name; G.save.bestRarity = auraKey(G.save.best).rarity;
-  G.saveRef.set(JSON.parse(JSON.stringify(G.save))).catch(() => {});
+function packSave(g) {
+  const s = g.save;
+  s.effects = g.effects.filter(e => e.until > now()).map(e => ({ ...e, left: e.until - now() }));
+  s.queued = g.queued; s.rollBuffs = g.rollBuffs;
+  s.batchLeft = (g.batchQueue || 0) + (g.batchResume || 0);
+  s.name = g.me.name; s.bestRarity = auraKey(s.best).rarity;
+  return JSON.parse(JSON.stringify(s));
+}
+// Resolves true once it's in the database; if it didn't get there it tries again. One at a time, so an older one can't
+// land last (not when the page is going away: then it goes at once).
+function saveNow({ g = G, check = false } = {}) {
+  if (g === G) { dirtySince = 0; clearTimeout(saveTimer); }
+  if (!g || !g.saveRef || !g.save || g.wiped || g.kicked || g.loadFailed) return Promise.resolve(false);
+  const go = () => (g.wiped ? false : writeSave(g, check));
+  return g.saving = g.saving && !document.hidden ? soon(g.saving, 8000).catch(() => {}).then(go) : go();
+}
+// The first save, and any after this computer slept or lost its connection (or without the lobby, which tells windows about
+// each other), looks at what is there first: a save from a window opened later, or a wipe, is newer than this one and stays.
+async function writeSave(g, check) {
+  const gifts = g.giftsIn || []; g.giftsIn = [];
+  const look = check || !g.looked || !g.claimed || !g.linked || g.saveFails > 0 || (g.tickAt && Date.now() - g.tickAt > 10000);
+  try {
+    if (!look) await g.saveRef.set(packSave(g));
+    else {
+      await API().db.runTransaction(async tx => {
+        const d = await tx.get(g.saveRef), v = d.exists ? d.data() : {}, wiped = (v.wipedAt || 0) > g.loadedAt;
+        if (wiped || (v.sess && v.sess !== g.save.sess && (v.sessAt || 0) > g.save.sessAt)) throw Object.assign(new Error('a newer save is there'), { newer: wiped ? 'wiped' : 'played' });
+        tx.set(g.saveRef, packSave(g));
+      });
+      g.looked = true;
+    }
+    g.saveFails = 0; gifts.forEach(done => done());
+    return true;
+  } catch (e) {
+    g.giftsIn = gifts.concat(g.giftsIn);
+    if (e && e.newer) {
+      g.looked = false;
+      if (G === g && !g.kicked && !g.wiped) { g.kicked = true; API().toast(e.newer === 'wiped' ? 'The Owner wiped your Overcontrol RNG data.' : 'You played somewhere else, so this window closed. Open the game again to go on.', 'warn'); close(); }
+      return false;
+    }
+    g.saveFails = (g.saveFails || 0) + 1;
+    if (G === g) {
+      if (g.saveFails === 1) toast('Couldn\'t save. Trying again.', 'warn');
+      if (!dirtySince) dirtySince = Date.now();
+      clearTimeout(saveTimer); saveTimer = setTimeout(() => saveNow(), g.saveFails === 1 ? 5000 : 15000);
+    } else if (g.saveFails < 6) setTimeout(() => writeSave(g, true), 5000);   // (closed meanwhile)
+    return false;
+  }
 }
 
 // What you have. The Owner also has the Owner tabs, with everything.
@@ -637,19 +710,19 @@ function play() {
     help: `/e and a name, like /e dance: emotes.${G.touch ? '' : ' The Period key shows them all.'} /title: your titles. /clear: clear the chat.${G.touch ? '' : ' Press Tab for the player list.'}` });
   G.net = createNet(api.rtdb, api.firebase, G.me.uid, {
     // (people who were already here when you came in aren't announced: net.js says so with `already`)
-    joined: (uid, d, already) => { addOther(uid, d); if (!already) G.chat.system(`${d.name || uid} joined the game.`, '#bdbdbd'); },
-    changed: (uid, d) => updateOther(uid, d),
+    joined: (uid, d, already) => { named(uid, d); addOther(uid, d); if (!already) person(uid).then(x => G && G.chat && G.chat.system(`${x.name} joined the game.`, '#bdbdbd')); },
+    changed: (uid, d) => { named(uid, d); updateOther(uid, d); },
     left: uid => { const o = G.others.get(uid); if (o) G.chat.system(`${(o.data && o.data.name) || uid} left the game.`, '#bdbdbd'); removeOther(uid); },
     pos: (uid, p) => { const o = G.others.get(uid); if (!o || ![p.r, p.t].every(Number.isFinite)) return; trackAdd(o, p); o.anim = p.a; o.hp = p.hp; o.bm = p.bm || null; o.bt = p.bt || null; o.gl = p.gl || 0; if (!o.placed) { o.pos.set(p.x, p.y, p.z); o.yaw = p.r; o.placed = true; } o.seen = now(); },
     posGone: uid => { const o = G.others.get(uid); if (o) { o.placed = false; o.track = null; } },
     hit: h => takeHit(h),
-    fx: f => { if (String(f.kind).startsWith('mc')) { mcFx(f, false); return; } if (/^eq(end|spin|clash|bolt|summon)$/.test(f.kind)) { eqFx(f); return; } if (f.kind === 'equinox') { remoteEquinox(f); return; } if (f.kind === 'death') { G.chat && G.chat.system(String(f.text || '').slice(0, 120), '#ffffff'); return; } const fxo = castFx(G.scene, f); if (fxo) G.fxObjects.push(fxo); },
-    announce: a => announce(a),
+    fx: f => { if (!G) return; if (String(f.kind).startsWith('mc')) { mcFx(f, false); return; } if (/^eq(end|spin|clash|bolt|summon)$/.test(f.kind)) { eqFx(f); return; } if (f.kind === 'equinox') { remoteEquinox(f); return; } if (f.kind === 'death') { deathLine(f); return; } const fxo = castFx(G.scene, f); if (fxo) G.fxObjects.push(fxo); },
+    announce: a => person(a.uid).then(x => { if (G) announce({ key: a.key, name: x.name }); }),
     world: w => { G.worldState = w; },
     raid: r => onRaid(r),
-    xboss: v => G.xfight && G.xfight.onState(v),
+    xboss: v => G.xfight && guard(() => G.xfight.onState(v)),
     wiped: at => onWiped(at),
-    gift: (g, done) => onGift(g, done),
+    gift: (g, done, key) => onGift(g, done, key),
     denied: () => {
       if (!G || G.netDenied) return;
       G.netDenied = true;
@@ -670,7 +743,7 @@ function play() {
   });
   // _________, the Commander: a fight on your own (see cmdfight.js) that only uses the database if an admin joins it
   G.cmd = createCmdFight({
-    scene: G.scene, uid: G.me.uid, net: api.rtdb ? { ref: path => api.rtdb.ref(path) } : null,
+    scene: G.scene, uid: G.me.uid, clock: srvNow, net: api.rtdb ? { ref: path => api.rtdb.ref(path) } : null,
     player: () => G.player, isDead: () => !!G.respawning, others: () => [...G.others.values()].filter(o => o.placed && !o.away).map(o => ({ uid: o.uid, pos: o.pos, act: o.act })),
     hurtMe, addFx: f => G.fxObjects.push(f), sound, shake: k => { G.shake = Math.max(G.shake || 0, k); },
     chat: (text, color) => G.chat && G.chat.system(text, color), banner: (big, small) => bossBanner(big, small),
@@ -679,6 +752,7 @@ function play() {
     onEnd: r => cmdEnded(r),
   });
   { const fx = G.net.fx; G.net.fx = f => { if (!cmdSolo()) fx(f); }; }   // alone with him, nothing you do goes out
+  { const g = G, hit = g.net.hit; g.hitAt = new Map(); g.net.hit = (to, h) => { if (!h.ko) g.hitAt.set(to, now()); hit(to, h); }; }   // (who you hit, so only they can say you knocked them out)
   G.net.join({ name: G.me.name, aura: G.save.equipped, shirt: shirtColorFor(G.me.name), look: G.player.look, pvp: false, rolls: G.save.rolls, ...(G.save.title ? { title: G.save.title } : {}), ...(G.save.flags.totemSpent ? { tot: 1 } : {}) });
   G.music = G.audio ? createMusic(G.audio) : null;
   loadLunge();
@@ -687,13 +761,69 @@ function play() {
   refreshToggles();
   updateHud();
   progress('none');
+  if (G.batchResume) { toast(`${fmt(G.batchResume)} of your instant rolls were still waiting.`, 'gold'); const n = G.batchResume; G.batchResume = 0; queueBatch(n, 'Instant Rolls'); }
   loadBoard();
   G.slowTimer = setInterval(slowTick, 1000);
   if (isOwner()) toast('Owner: everything is in the Owner tabs of Aura Storage and the Inventory.', 'gold');
   sound('join');
 }
 
+// ---------------- the Join button (v4.92) ----------------
+// To a friend, right beside them. A secret you haven't found stays one, and the climb up the mountain stays yours: then
+// you start at the plaza, or at the foot of it.
+async function follow(uid) {
+  const g = G; let o = null;
+  for (let i = 0; i < 100 && G === g && !((o = g.others.get(uid)) && (o.placed || (o.data && o.data.cmd))); i++) await sleep(100);
+  if (G !== g) return;
+  if (o && o.data && o.data.cmd) { toast(`${o.data.name || uid} is fighting _________ right now.`, 'warn'); return; }
+  if (!o || !o.placed) { toast(`${(o && o.data && o.data.name) || uid} isn't in the game right now.`, 'warn'); return; }
+  await sleep(500);   // (so you see the plaza before you leave it)
+  if (G !== g || !g.others.get(uid) || g.respawning) return;
+  const W = g.world, q = o.pos, name = (o.data && o.data.name) || uid, secret = Object.entries(W.eggs).some(([id, e]) => !g.save.eggs[id] && id !== 'summit' && inEgg(e, q, 6));
+  if (!W.isHere(q) || secret) { toast(`${name} is in a place you haven't found yet.`, 'warn'); return; }
+  const [fx, fy, fz] = W.trail[0], foot = new THREE.Vector3(fx, fy, fz);
+  if (q.y > foot.y + 14 && Math.hypot(q.x - W.summit.x, q.z - W.summit.z) < 125) { teleportTo(besideSpot(foot, foot) || foot, `${name} is on the mountain. The trail starts here.`); }
+  else {
+    const spot = besideSpot(q, null, o.yaw);
+    if (!spot) { toast(`${name} is out of reach right now.`, 'warn'); return; }
+    teleportTo(spot, `You joined ${name}.`);
+    g.player.yaw = Math.atan2(q.x - spot.x, q.z - spot.z); g.cam.yaw = g.player.yaw + Math.PI + 0.6;   // (a little from the side, so you see them both)
+  }
+  const api = API(); if (api.egg) api.egg('plusone');
+}
+const inEgg = (e, p, more = 0) => (e.box ? p.x > e.box.min.x - more && p.x < e.box.max.x + more && p.z > e.box.min.z - more && p.z < e.box.max.z + more && p.y > e.box.min.y - more && p.y < e.box.max.y + more
+  : Math.hypot(p.x - e.pos.x, p.z - e.pos.z) < e.r + more && Math.abs(p.y - e.pos.y) < 4 + more);
+// A free spot next to q: ground at about the same height with nothing in between. Under someone who flies, it's the ground.
+function besideSpot(q, fallback, yaw = 0) {
+  const W = G.world.walk, y0 = standAt(q.x, q.y + 1.5, q.z); if (y0 < -90) return fallback;
+  for (const d of [5, 7, 3.5]) for (let i = 0; i < 8; i++) {
+    const a = yaw + Math.PI + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.785, x = q.x + Math.sin(a) * d, z = q.z + Math.cos(a) * d, y = standAt(x, y0 + 3, z);
+    if (Math.abs(y - y0) > 2.6) continue;
+    if (W.ray({ x: q.x, y: y0 + 3, z: q.z }, { x: (x - q.x) / d, y: 0, z: (z - q.z) / d }, d + 1) < d + 0.9) continue;
+    return new THREE.Vector3(x, y + 0.1, z);
+  }
+  return new THREE.Vector3(q.x, y0 + 0.1, q.z);
+}
+
 // ---------------- other players ----------------
+// Their name is the one on their account (script.js, personOf), not what their game says: anybody can send any name.
+const people = new Map();
+function person(uid) {
+  if (G && uid === G.me.uid) return Promise.resolve({ name: G.me.name });
+  if (!people.has(uid)) people.set(uid, soon(Promise.resolve(API().personOf ? API().personOf(uid) : null), 5000).catch(() => null).then(v => { if (!v) people.delete(uid); return v || { name: uid }; }).then(v => { if (v.name) names.set(uid, v.name); return v; }));
+  return people.get(uid);
+}
+const names = new Map();
+function named(uid, d) {
+  d.name = names.get(uid) || uid;
+  person(uid).then(x => { const o = G && G.others.get(uid); if (o && o.data && o.data.name !== x.name) { o.data.name = x.name; updateOther(uid, o.data); } });
+}
+// "Nova was crushed by The Crawler": their name, and only ways to die that the game has
+const DEATHS = / (died|was (?:crushed|buried in sand|swept away|swallowed|blown away) by The Crawler|was (?:blown away|skewered|smashed|jousted|slain) by (?:____X____|_________)(?: using \[[A-Za-z ]{1,20}\])?|was slain by [\w ]{1,20})$/;
+function deathLine(f) {
+  const how = (DEATHS.exec(' ' + f.text) || [])[1] || 'died', clean = typeof window.applyMessageFilter === 'function' ? window.applyMessageFilter(how) : how;
+  person(f.uid).then(x => { if (G && G.chat) G.chat.system(`${x.name} ${clean}`, '#ffffff'); });
+}
 function addOther(uid, d) {
   if (G.others.has(uid)) return updateOther(uid, d);
   const a = buildAvatar(d.name || uid, d.shirt || shirtColorFor(uid));
@@ -726,7 +856,7 @@ function loop(at) {   // at: the time this picture is for. (A clock read in here
   const raw = at && G.at ? Math.max(0, at - G.at) / 1000 : 0, dt = Math.min(0.05, raw), t = G.time = (G.time || 0) + raw, n = now(); G.at = at;
   adaptResolution(raw);
   const env = G.env, ws = G.worldState || {};
-  const time = timeOfDay(n, ws), weather = weatherAt(n, ws), jester = jesterHere(n, ws);
+  const sn = srvNow(), time = timeOfDay(sn, ws), weather = weatherAt(sn, ws), jester = jesterHere(sn, ws);
   if (G.playing) {
     if (G.save) G.save.biomes[weather] = true;
     if (weather !== env.weather) announceWeather(weather, env.weather);
@@ -734,7 +864,7 @@ function loop(at) {   // at: the time this picture is for. (A clock read in here
     if (!jester && env.jester) G.chat && G.chat.system('[Server]: The Jester has left.', '#d6a8ff');
     if (time !== env.time) G.chat && G.chat.system(time === 'night' ? '[Server]: Night has fallen.' : '[Server]: The sun has risen.', time === 'night' ? '#9fb4ff' : '#ffe082');
   }
-  env.time = time; env.weather = weather; env.jester = jester; env.progress = dayProgress(n);
+  env.time = time; env.weather = weather; env.jester = jester; env.progress = dayProgress(sn);
   G.turn.tick(dt, G.cam, -1.2, 1.35);
   if (G.playing && !G.portraitBlock) { movePlayer(dt); zTick(); updateOthers(dt, t); checkPlaces(); checkEggs(); updatePickups(dt, t); }
   mouseTick(dt, n);
@@ -742,17 +872,17 @@ function loop(at) {   // at: the time this picture is for. (A clock read in here
   const p = G.player;
   p.avatar.root.position.copy(p.pos); p.avatar.root.position.y += p.lag;
   p.avatar.root.rotation.y = p.yaw;
-  const want = p.sizeUntil > n ? p.sizeTo : 1; p.scale += (want - p.scale) * Math.min(1, dt * 4); p.avatar.root.scale.setScalar(p.scale);
+  const big = G.effects.find(e => e.until > n && POTION[e.id] && POTION[e.id].size), want = p.sizeUntil > n ? p.sizeTo : big ? (POTION[big.id].size === 'min' ? 0.45 : 2.2) : 1; p.scale += (want - p.scale) * Math.min(1, dt * 4); p.avatar.root.scale.setScalar(p.scale);
   const tk = p.tpAt ? (n - p.tpAt) / 420 : 1;
   if (tk < 1) { const e = 1 - tk; p.avatar.root.scale.set(p.scale * (1 - 0.75 * e), p.scale * (1 + 1.4 * e), p.scale * (1 - 0.75 * e)); }
   p.fx && p.fx.update(dt, t); wings(p.avatar, dt);
   if (G.playing && !G.portraitBlock) eqTick(dt);   // (after the body and its suns are in place, or the beam starts where they were)
   G.world.update(dt, t, { ...env, weather: G.cmdColliders ? 'hell' : G.world.mood(p.pos) || env.weather, camPos: G.camera.position, player: p.pos });
-  G.fxObjects = G.fxObjects.filter(f => f.update(dt));
+  G.fxObjects = G.fxObjects.filter(f => guard(() => f.update(dt)));
   if (G.cine) G.cine.update(Math.min(0.25, raw));   // real time, so slow devices see it at the same pace as the music
   if (G.fishing) fishingTick(dt);
-  if (G.crawler) updateRaid(dt, t);
-  if (G.xfight) G.xfight.update(dt);
+  if (G.crawler) guard(() => updateRaid(dt, t));
+  if (G.xfight) guard(() => G.xfight.update(dt));
   if (G.cmd) G.cmd.update(dt);
   if (G.playing) {
     if (G.save.settings.auto && canAuto() && !G.rolling && !G.cutting && n >= G.nextRollAt) rollOnce();
@@ -788,6 +918,7 @@ function slowTick() {
   if (!G || !G.playing) return;
   G.fit();
   G.save.stats.playSecs++;
+  { const t = Date.now(); if (G.tickAt && t - G.tickAt > 10000) G.looked = false; G.tickAt = t; }   // (the computer slept: see saveNow)
   checkDay();
   pickMusic();
   renderPlayers();
@@ -1033,31 +1164,32 @@ function trackAt(o) {
 }
 function updateOthers(dt, t) {
   const lobby = (G.cmdColliders && G.cmd && G.cmd.id) || '';
-  for (const o of G.others.values()) {
-    o.away = ((o.data && o.data.cmd) || '') !== lobby;   // in a fight with _________ that you're not in (or you're in one): not here
-    const visible = o.placed && G.net && G.net.streaming && !o.away;
-    o.avatar.root.visible = visible;
-    if (!visible) continue;
-    const before = o.pos.clone();
-    trackAt(o);
-    o.avatar.root.position.copy(o.pos); o.avatar.root.rotation.y = o.yaw;
-    // (their place comes 10 times a second, so how fast they go is evened out, or a run would flicker between walking and running)
-    const sp = o.sp = (o.sp || 0) + (Math.min(60, before.distanceTo(o.pos) / Math.max(dt, 0.001)) - (o.sp || 0)) * (1 - Math.exp(-dt * 5));
-    const aid = o.key ? auraKey(o.key).aura.id : '', xa = aid === 'xboss' || aid === 'commander', ca = aid === 'commander';
-    if (xa !== !!o.avatar.xgear) { xGear(o.avatar, xa); if (xa) xHold(o.avatar, ca ? 'mace' : 'sword'); }
-    o.blocking = xa && !!(o.data && o.data.blk); if (xa) xShieldUp(o.avatar, o.blocking);
-    const gl = ca && o.gl ? o.gl - 1 : null;   // gliding, and how far they lean
-    cmdGear(o.avatar, ca, ca && !!(o.data && o.data.ely), gl !== null ? (gl > 2.3 ? 0.25 : 1) : 0); wings(o.avatar, dt);
-    if (gl !== null) { o.lean = o.lie ? o.lean + (gl - o.lean) * (1 - Math.exp(-dt * 12)) : gl; o.lie = Math.min(1, (o.lie || 0) + dt * 5); o.avatar.animate(dt, 0, false, null, 'still', xAct(o)); glidePose(o.avatar, o.lean * o.lie * (2 - o.lie)); }
-    else {
-      const w = waterLevel(o.pos.x, o.pos.y, o.pos.z), fl = G.world.walk.floor(o.pos.x, o.pos.y + 1, o.pos.z), swim = w !== null && fl < w - 3.3 && o.pos.y < w - 1.6 && !floats(o.key);
-      if (swim && t > (o.ripT || 0) && o.pos.distanceTo(G.player.pos) < 90) { o.ripT = t + (o.anim ? 0.5 : 1.5); ripple(o.pos.x, w, o.pos.z, 3, 1.1); }
-      o.avatar.animate(dt, o.anim ? Math.max(sp, 8) : 0, !swim && o.pos.y - fl > 1.4, o.data && o.data.emote, o.anim === 2 ? 'climb' : swim ? 'swim' : floats(o.key) ? 'float' : null, xa ? xAct(o) : null); getUp(o, dt);
-    }
-    if (o.fx) o.fx.update(dt, t);
-    eqRemote(o, dt);
-    if (o.data && o.data.pvp && o.hp !== o.lastHp) { o.lastHp = o.hp; o.avatar.tag.userData.draw(o.data.name || o.uid, o.key, o.hp < 0 ? 100 : o.hp, { afk: o.data.afk }); }
+  for (const o of G.others.values()) guard(() => updateOne(o, dt, t, lobby));
+}
+function updateOne(o, dt, t, lobby) {
+  o.away = ((o.data && o.data.cmd) || '') !== lobby;   // in a fight with _________ that you're not in (or you're in one): not here
+  const visible = o.placed && G.net && G.net.streaming && !o.away;
+  o.avatar.root.visible = visible;
+  if (!visible) return;
+  const before = o.pos.clone();
+  trackAt(o);
+  o.avatar.root.position.copy(o.pos); o.avatar.root.rotation.y = o.yaw;
+  // (their place comes 10 times a second, so how fast they go is evened out, or a run would flicker between walking and running)
+  const sp = o.sp = (o.sp || 0) + (Math.min(60, before.distanceTo(o.pos) / Math.max(dt, 0.001)) - (o.sp || 0)) * (1 - Math.exp(-dt * 5));
+  const aid = o.key ? auraKey(o.key).aura.id : '', xa = aid === 'xboss' || aid === 'commander', ca = aid === 'commander';
+  if (xa !== !!o.avatar.xgear) { xGear(o.avatar, xa); if (xa) xHold(o.avatar, ca ? 'mace' : 'sword'); }
+  o.blocking = xa && !!(o.data && o.data.blk); if (xa) xShieldUp(o.avatar, o.blocking);
+  const gl = ca && o.gl ? o.gl - 1 : null;   // gliding, and how far they lean
+  cmdGear(o.avatar, ca, ca && !!(o.data && o.data.ely), gl !== null ? (gl > 2.3 ? 0.25 : 1) : 0); wings(o.avatar, dt);
+  if (gl !== null) { o.lean = o.lie ? o.lean + (gl - o.lean) * (1 - Math.exp(-dt * 12)) : gl; o.lie = Math.min(1, (o.lie || 0) + dt * 5); o.avatar.animate(dt, 0, false, null, 'still', xAct(o)); glidePose(o.avatar, o.lean * o.lie * (2 - o.lie)); }
+  else {
+    const w = waterLevel(o.pos.x, o.pos.y, o.pos.z), fl = G.world.walk.floor(o.pos.x, o.pos.y + 1, o.pos.z), swim = w !== null && fl < w - 3.3 && o.pos.y < w - 1.6 && !floats(o.key);
+    if (swim && t > (o.ripT || 0) && o.pos.distanceTo(G.player.pos) < 90) { o.ripT = t + (o.anim ? 0.5 : 1.5); ripple(o.pos.x, w, o.pos.z, 3, 1.1); }
+    o.avatar.animate(dt, o.anim ? Math.max(sp, 8) : 0, !swim && o.pos.y - fl > 1.4, o.data && o.data.emote, o.anim === 2 ? 'climb' : swim ? 'swim' : floats(o.key) ? 'float' : null, xa ? xAct(o) : null); getUp(o, dt);
   }
+  if (o.fx) o.fx.update(dt, t);
+  eqRemote(o, dt);
+  if (o.data && o.data.pvp && o.hp !== o.lastHp) { o.lastHp = o.hp; o.avatar.tag.userData.draw(o.data.name || o.uid, o.key, o.hp < 0 ? 100 : o.hp, { afk: o.data.afk }); }
 }
 
 // ---------------- chat bubbles over heads, and chat commands ----------------
@@ -1191,13 +1323,11 @@ function findEgg(id) {
 }
 function checkEggs() {
   const p = G.player.pos, eggs = G.world.eggs;
+  if (G.inNull && now() - G.nullAt > 2000 && p.distanceTo(G.world.nullRoom.spawn) > 150) G.inNull = false;   // out another way (a portal, dying): the glitch works again
   for (const [id, e] of Object.entries(eggs)) {
     if (e.night && G.env.time !== 'night') continue;
-    let inside;
-    if (e.box) inside = p.x > e.box.min.x && p.x < e.box.max.x && p.z > e.box.min.z && p.z < e.box.max.z && p.y > e.box.min.y && p.y < e.box.max.y;
-    else inside = Math.hypot(p.x - e.pos.x, p.z - e.pos.z) < e.r && Math.abs(p.y - e.pos.y) < 4;
-    if (!inside) continue;
-    if (id === 'glitch' && !G.inNull) { G.inNull = true; glitchTo(G.world.nullRoom.spawn, 'You slipped through a glitch.'); }
+    if (!inEgg(e, p)) continue;
+    if (id === 'glitch' && !G.inNull) { G.inNull = true; G.nullAt = now(); glitchTo(G.world.nullRoom.spawn, 'You slipped through a glitch.'); }
     if (id === 'sun' && G.env.time === 'night') findEgg('moonsun');
     findEgg(id);
   }
@@ -1376,7 +1506,7 @@ function buffs() {
   // +5% luck for every 10 achievements, like Sol's
   b.luck += 0.05 * Math.floor(Object.keys(G.save.achievements).length / 10);
   b.luck = Math.max(0.1, b.luck) * base; b.speed = Math.max(0.25, b.speed);
-  const sl = (G.worldState || {}).luck; b.server = sl && sl.until > now() ? sl.mult : 1;
+  const sl = (G.worldState || {}).luck; b.server = sl && sl.until > srvNow() ? sl.mult : 1;
   return b;
 }
 const hasGear = id => (G.save.gears[id] || 0) > 0 || isOwner();
@@ -1401,7 +1531,7 @@ function addEffect(id, out) {
 
 // ---------------- quests ----------------
 function checkDay() {
-  const day = dayIndex(now()), q = G.save.quests;
+  const day = dayIndex(srvNow()), q = G.save.quests;
   if (q.day !== day) { q.day = day; q.prog = {}; q.claimed = []; }
   G.todays = dailyQuests(day);
 }
@@ -1457,7 +1587,7 @@ function addXp(n) {
 
 // ---------------- the ? block on the tiny island: one prize a day ----------------
 function hitQBlock() {
-  const day = dayIndex(now());
+  const day = dayIndex(srvNow());
   findEgg('qblock');
   if (G.save.qblockDay === day) { toast('The ? block is empty. Come back tomorrow.'); return; }
   G.save.qblockDay = day;
@@ -1471,18 +1601,18 @@ function hitQBlock() {
 // draws it and makes it attack them; hits from aura moves (and punches) go into the shared health.
 function maybeStartRaid() {
   if (!G.net || G.netDenied) return;
-  const n = now(), r = G.raid, slot = Math.floor(n / WEATHER_SLOT_MS);
+  const n = srvNow(), r = G.raid, slot = Math.floor(n / WEATHER_SLOT_MS);
   if (G.env.weather !== 'sandstorm' || (r && !r.dead && !r.gone && r.until > n) || G.raidTriedSlot === slot || (G.xfight && G.xfight.live())) return;
   G.raidTriedSlot = slot;
   if (r && r.slot === slot) return;
   startRaid(slot);
 }
 function startRaid(slot, by) {
-  const players = Math.max(1, G.net.count || 1), max = Math.max(RAID.hpMin, RAID.hpPer * players), n = now();
+  const players = Math.max(1, G.net.count || 1), max = Math.max(RAID.hpMin, RAID.hpPer * players), n = srvNow();
   G.net.raidStart({ boss: RAID.id, hp: max, max, start: n, until: n + RAID.mins * 60000, slot: slot ?? -1, by: by || 'the sand' }).catch(() => {});
 }
 function onRaid(r) {
-  const was = G.raid, n = now();
+  const was = G.raid, n = srvNow();
   G.raid = r && r.boss ? r : null;
   const live = G.raid && !G.raid.dead && !G.raid.gone && G.raid.until > n;
   if (live && !G.crawler) {
@@ -1510,12 +1640,12 @@ function raidOver(won) {
   G.raidDmg = 0;
 }
 function updateRaid(dt, t) {
-  const n = now(), r = G.raid, p = G.player, on = !!r && !r.dead && !r.gone && !G.crawler.dying;
+  const n = srvNow(), r = G.raid, p = G.player, on = !!r && !r.dead && !r.gone && !G.crawler.dying;
   if (on && r.max) G.crawler.health = r.hp / r.max;   // below half it gets angry
   // it goes for you while you are around the Pit (only on your own screen: everyone dodges their own worm)
   const you = on && r.until > n && !G.portraitBlock && p.pos.distanceTo(G.world.arena) < 60 ? p.pos : null;
   if (!G.crawler.update(dt, t, you)) { G.crawler.dispose(); G.crawler = null; onRaid(G.raid); return; }   // (a new raid may have begun while it was still sinking)
-  if (on && r.until < n && G.raidDmg > 0) G.net.raidUpdate({ gone: true });
+  if (on && r.until < n) { if (G.raidDmg > 0) G.net.raidUpdate({ gone: true }); if (!G.crawler.dying) { G.crawler.leave(); G.crawler.dying = true; raidOver(false); } }   // (the update comes back through onRaid before it returns)
 }
 // Something of the worm came down: h says what, how hard, and who is in it (raid.js, land). Your reflections can be hit too.
 const CRAWLER_HOW = { slam: 'was crushed', spit: 'was buried in sand', sweep: 'was swept away', dive: 'was swallowed', breach: 'was swallowed', arch: 'was crushed', roar: 'was blown away' };
@@ -1582,6 +1712,8 @@ function xReward(r) {
   if (r.aura) {
     s.auras.xboss = (s.auras.xboss || 0) + 1; s.found.xboss = true;
     const res = auraKey('xboss');
+    if (res.rarity > auraKey(s.best).rarity) s.best = 'xboss';
+    s.bestTier = Math.max(s.bestTier || 0, tierIndex(res.rarity));
     if (G.net) G.net.announce({ name: G.me.name, key: 'xboss', rarity: res.rarity });
     setTimeout(() => { if (G) cutscene(res).then(() => { if (G && s.settings.autoEquip && res.rarity > auraKey(s.equipped).rarity) equip('xboss'); }); }, 1500);
   } else if (r.rank === 1) toast(r.died ? 'You were #1, but you died, so no ____X____ aura this time.' : 'You were #1, but the ____X____ aura needs at least 250 damage.', 'warn');
@@ -1654,9 +1786,10 @@ function cmdLeaveAsk() {
 }
 // How it ended (cmdfight.js says): you won, or (watching someone's fight) they did, or it just ended.
 function cmdEnded(r) {
-  if (r === 'win') { cmdReward(); setTimeout(() => { if (G && G.cmdColliders) { G.cmd.finish('win'); leaveArena(); toast('Back at the Commander\'s Gate.'); } }, 7000); return; }
+  const f = G.cmd.state(), same = () => G && G.cmdColliders && G.cmd.state() === f;   // (not the next fight, if you went straight back in)
+  if (r === 'win') { cmdReward(); setTimeout(() => { if (same()) { G.cmd.finish('win'); leaveArena(); toast('Back at the Commander\'s Gate.'); } }, 7000); return; }
   toast(r === 'guest-win' ? '_________ is defeated!' : 'The fight is over.', r === 'guest-win' ? 'gold' : undefined);
-  setTimeout(() => { if (G && G.cmdColliders) { G.cmd.finish('left'); leaveArena(); } }, 4000);
+  setTimeout(() => { if (same()) { G.cmd.finish('left'); leaveArena(); } }, 4000);
 }
 // one life: dying ends the fight, and you're back at the gate (an admin watching just leaves it)
 function cmdDied() {
@@ -1674,6 +1807,7 @@ function cmdReward() {
   toast(`_________ is defeated! ${got}`, 'gold');
   const res = auraKey('commander');
   if (res.rarity > auraKey(s.best).rarity) s.best = 'commander';
+  s.bestTier = Math.max(s.bestTier || 0, tierIndex(res.rarity));
   if (G.net) G.net.announce({ name: G.me.name, key: 'commander', rarity: res.rarity });
   setTimeout(() => { if (G) cutscene(res).then(() => { if (G && s.settings.autoEquip && res.rarity > auraKey(s.equipped).rarity) equip('commander'); }); }, 1500);
   addXp(800); sound('secret'); checkAchievements(); markDirty();
@@ -1690,7 +1824,7 @@ async function joinCmd(host) {
   if (!r || r.cmd !== host) { toast('That fight is over.', 'warn'); return; }
   closePanel();
   G.cmdBack = G.player.pos.clone();
-  try { await API().rtdb.ref(`ocrng/cmd/${host}/join/${G.me.uid}`).set({ name: G.me.name, t: Date.now() }); } catch (e) { toast('Could not join that fight.', 'warn'); return; }
+  try { const jr = API().rtdb.ref(`ocrng/cmd/${host}/join/${G.me.uid}`); jr.onDisconnect().remove().catch(() => {}); await jr.set({ name: G.me.name, t: srvNow() }); } catch (e) { toast('Could not join that fight.', 'warn'); return; }
   enterArena(G.cmd.start(host, 'guest'), `${r.name || host}'s fight with _________.`);
 }
 function bossBanner(big, small) {
@@ -1727,12 +1861,12 @@ function renderBossBar() {
   }
 }
 function renderRaidBar() {
-  const bar = $q('.oc-raidbar'), r = G.raid, live = r && !r.dead && !r.gone && r.until > now() && G.crawler;
+  const bar = $q('.oc-raidbar'), r = G.raid, live = r && !r.dead && !r.gone && r.until > srvNow() && G.crawler;
   bar.classList.toggle('hidden', !live);
   if (!live) return;
   bar.querySelector('i').style.width = Math.max(0, r.hp / r.max * 100) + '%';
   bar.querySelector('.oc-raid-hp span').textContent = `${short(Math.max(0, r.hp))} / ${short(r.max)}`;
-  bar.querySelector('small').textContent = `Your HP ${Math.max(0, Math.round(G.player.raidHp ?? 100))}  |  ${fmtTime(r.until - now())} left`;
+  bar.querySelector('small').textContent = `Your HP ${Math.max(0, Math.round(G.player.raidHp ?? 100))}  |  ${fmtTime(r.until - srvNow())} left`;
 }
 
 // ---------------- rolling ----------------
@@ -1802,16 +1936,18 @@ async function runBatch() {
   while (G && (G.rolling || G.cutting)) await sleep(100);
   if (!G) return;
   G.rolling = true;
-  const s = G.save, got = new Map(), counts = { rare: 0, anom: 0, jackpot: 0, voids: 0 };
-  let done = 0, best = null;
+  const g0 = G, s = G.save, got = new Map();
+  let done = 0, best = null, voids = 0;
   showBatch(0, got, false);
-  while (G && G.batchQueue > 0) {
+  // (what each part found is yours at once, and what is left of the queue is saved: closing the game loses nothing)
+  while (G === g0 && G.batchQueue > 0) {
+    const counts = { rare: 0, anom: 0, jackpot: 0, voids: 0 };
     const chunk = Math.min(4000, G.batchQueue); G.batchQueue -= chunk;
-    const b = buffs(), bi = bonusInfo(), worn = wornGears(), tide = worn.some(g => g.tide), jack = worn.some(g => g.jackpotCoins);
+    const b = buffs(), bi = bonusInfo(), prem = API().premium() ? 1.25 : 1, worn = wornGears(), tide = worn.some(g => g.tide), jack = worn.some(g => g.jackpotCoins);
     const weather = G.world.inLimbo(G.player.pos) ? 'limbo' : G.env.weather;
     for (let i = 0; i < chunk; i++) {
       const bonus = tenthRoll();
-      const res = rollAura(b.luck * (bonus ? (bi.all || bi.mult) : 1) * b.server, G.env.time, weather, { gem: b.gem, mut: b.mut, anyWeather: bonus && tide ? [...b.anyWeather, 'rain'] : b.anyWeather });
+      const res = rollAura(b.luck * (bonus ? (bi.all || bi.mult) : 1) * b.server * prem, G.env.time, weather, { gem: b.gem, mut: b.mut, anyWeather: bonus && tide ? [...b.anyWeather, 'rain'] : b.anyWeather });
       s.rolls++;
       s.auras[res.key] = (s.auras[res.key] || 0) + 1;
       s.found[res.aura.id] = true;
@@ -1823,20 +1959,21 @@ async function runBatch() {
       const g = got.get(res.key); if (g) g.n++; else got.set(res.key, { res, n: 1 });
       if (!best || res.rarity > best.rarity) best = res;
     }
-    done += chunk;
+    done += chunk; voids += counts.voids;
+    if (best.rarity > auraKey(s.best).rarity) s.best = best.key;
+    s.bestTier = Math.max(s.bestTier || 0, tierIndex(best.rarity));
+    s.coins += 77 * counts.jackpot; s.void += counts.voids;
+    progress('rolls', chunk);
+    if (G.env.weather !== 'clear') progress('biomeRolls', chunk);
+    if (counts.rare) progress('rare', counts.rare);
+    if (counts.anom) progress('anom', counts.anom);
+    addXp(Math.floor(done / 20) - Math.floor((done - chunk) / 20));
+    markDirty();
     showBatch(done, got, false);
     await sleep(16);
   }
-  if (!G) return;
-  if (best.rarity > auraKey(s.best).rarity) s.best = best.key;
-  s.bestTier = Math.max(s.bestTier || 0, tierIndex(best.rarity));
-  if (counts.jackpot) s.coins += 77 * counts.jackpot;
-  if (counts.voids) { s.void += counts.voids; toast(`Your rolls dropped ${short(counts.voids)} Void Coin${counts.voids > 1 ? 's' : ''}.`, 'gold'); }
-  progress('rolls', done);
-  if (G.env.weather !== 'clear') progress('biomeRolls', done);
-  if (counts.rare) progress('rare', counts.rare);
-  if (counts.anom) progress('anom', counts.anom);
-  addXp(Math.floor(done / 20));
+  if (G !== g0 || !best) return;
+  if (voids) toast(`Your rolls dropped ${short(voids)} Void Coin${voids > 1 ? 's' : ''}.`, 'gold');
   showBatch(done, got, true);
   G.batching = false; G.batchTotal = 0;
   markDirty();
@@ -1979,10 +2116,16 @@ function toggleAuto() {
 }
 async function toggleQuick() {
   if (!canQuick()) {
+    const g = G;
+    if (g.buying) return;
+    if (g.loadFailed) { toast('Your save didn\'t load, so nothing can be bought now. Reopen the game to try again.', 'warn'); return; }
     if ((API().orbs() || 0) < 5000) { toast('Quick Roll costs 5,000 Orbs. Play Frixion games to earn more.', 'warn'); return; }
-    const ok = await API().spendOrbs(5000).catch(() => false);
+    g.buying = true;
+    const ok = await API().spendOrbs(5000).catch(() => false).finally(() => { g.buying = false; });
+    if (ok) g.save.quickRoll = true;
+    if (G !== g) { if (ok) g.saveRef.set({ quickRoll: true }, { merge: true }).catch(() => {}); return; }   // (closed while it was paid: it is still yours)
     if (!ok) { toast('Not enough Orbs for Quick Roll.', 'warn'); return; }
-    G.save.quickRoll = true; toast('Quick Roll unlocked. Rolls skip the animation while it is on.', 'gold'); sound('secret');
+    toast('Quick Roll unlocked. Rolls skip the animation while it is on.', 'gold'); sound('secret'); saveNow();
   }
   G.save.settings.quick = !G.save.settings.quick; refreshToggles(); markDirty();
 }
@@ -2032,15 +2175,15 @@ function showBuffTip(k) {
 }
 function updateHud() {
   if (!G || !G.save) return;
-  const s = G.save, env = G.env, n = now(), b = buffs(), ws = G.worldState || {};
+  const s = G.save, env = G.env, n = now(), sn = srvNow(), b = buffs(), ws = G.worldState || {};
   const luck = luckNow(b);
   // bottom left, like Sol's: the biome in brackets, the time of day, then money
   const limbo = G.world.inLimbo(G.player.pos), w = limbo ? WEATHERS.limbo : WEATHERS[env.weather] || WEATHERS.clear;
-  const left = env.weather !== 'clear' && !limbo ? weatherEndsAt(n, ws) - n : 0;
+  const left = env.weather !== 'clear' && !limbo ? weatherEndsAt(sn, ws) - sn : 0;
   $q('.oc-biome').innerHTML = `<span style="color:${w.color}">[ ${w.name.toUpperCase()} ]</span>${left > 0 ? `<small>${fmtTime(left)}</small>` : ''}`;
   $q('.oc-daytime').textContent = env.time === 'day' ? 'DAYTIME' : 'NIGHTTIME';
-  const sl = ws.luck && ws.luck.until > n ? ws.luck : null;
-  $q('.oc-luckline').innerHTML = `Luck <b>${x2(luck)}x</b><span class="sep"></span>Speed <b>${x2(b.speed)}x</b>${sl ? `<span class="sep"></span><b class="oc-server">SERVER LUCK x${sl.mult} ${fmtTime(sl.until - n)}</b>` : ''}`;
+  const sl = ws.luck && ws.luck.until > sn ? ws.luck : null;
+  $q('.oc-luckline').innerHTML = `Luck <b>${x2(luck)}x</b><span class="sep"></span>Speed <b>${x2(b.speed)}x</b>${sl ? `<span class="sep"></span><b class="oc-server">SERVER LUCK x${sl.mult} ${fmtTime(sl.until - sn)}</b>` : ''}`;
   $q('.oc-money').innerHTML = `<span class="oc-pill coin">$ ${short(s.coins)}</span><span class="oc-pill f">F ${short(s.f)}</span>${s.void ? `<span class="oc-pill void">V ${short(s.void)}</span>` : ''}`;
   // potions at work, bottom right like Sol's: one icon per potion (with a count), hover or tap one to see what it does,
   // and only the first row until you press the expand button
@@ -2101,6 +2244,7 @@ function toast(text, kind) {
 function announce(a) {
   if (G.save.settings.serverRolls === false) return;
   const { aura, mut, name, rarity } = auraKey(a.key);
+  if (rarity < 100000) return;   // (only these are ever announced)
   if (G.chat) G.chat.system(`[Server]: ${a.name} HAS FOUND ${name.toUpperCase()}, CHANCE OF 1 IN ${short(rarity).toUpperCase()}`, mut ? mut.color : aura.c === '#ffffff' ? '#e0e0e0' : aura.c, 'server');
   if (tierIndex(rarity) < 4) return;
   const el = $q('.oc-announce');
@@ -2221,8 +2365,22 @@ function togglePvp() {
   toast(p.pvp ? 'PvP on. Your aura\'s moves hit other players who have PvP on.' : 'PvP off. Other players can\'t hit you.');
 }
 function updateHp() { const p = G.player; $q('.oc-hp i').style.width = Math.max(0, p.hp) + '%'; $q('.oc-hp span').textContent = Math.max(0, Math.round(p.hp)); }
-function takeHit(h) {
-  const p = G.player;
+// What another player's game says it did to you. Their page could say anything, so: only from somebody who is here with PvP
+// on and near enough (the longest move reaches about 140 studs), with numbers a move can have, and under their real name.
+// A knockout only counts if you did hit them.
+function cleanHit(h) {
+  const who = G.net && G.net.roster[h.from], o = G.others.get(h.from), p = G.player;
+  if (!who || !o || !o.placed) return null;
+  const num = (v, max) => (Number.isFinite(v) ? Math.max(-max, Math.min(max, v)) : 0), text = v => { const t = String(v || '').slice(0, 40); return typeof window.applyMessageFilter === 'function' ? window.applyMessageFilter(t) : t; };
+  const by = who.name || h.from;
+  if (h.ko) { const at = G.hitAt && G.hitAt.get(h.from); if (!at || now() - at > 10000) return null; G.hitAt.delete(h.from); return { ko: true, by, from: h.from }; }
+  if (!who.pvp || Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) > 170) return null;
+  return { from: h.from, by: /'s Reflection$/.test(h.by) ? by + "'s Reflection" : by, dmg: Math.max(0, num(h.dmg, 300)), kx: num(h.kx, 80), kz: num(h.kz, 80), vy: Math.max(0, num(h.vy, 60)), aura: text(h.aura), move: text(h.move),
+    ...(Number.isFinite(h.fx) && Number.isFinite(h.fz) ? { fx: h.fx, fz: h.fz } : {}), ...(h.bot === 0 || h.bot === 1 ? { bot: h.bot } : {}), axe: !!h.axe, smash: !!h.smash, eq: !!h.eq, reflect: !!h.reflect };
+}
+function takeHit(raw) {
+  const p = G.player, h = cleanHit(raw);
+  if (!h) return;
   if (h.ko) {   // you knocked someone out
     G.save.stats.kos++;
     const g = G.save.quests.side.gladiator;
@@ -2372,7 +2530,7 @@ function lockTargets() {
   const p = G.player, out = [];
   for (const t of bossTargets()) out.push({ ...t, kind: 'boss' });
   const r = G.raid, a = G.world.arena;   // The Crawler, while it's up
-  if (G.crawler && !G.crawler.dying && r && !r.dead && !r.gone && r.until > now()) out.push({ id: 'crawler', name: 'The Crawler', pos: new THREE.Vector3(a.x, 0, a.z), kind: 'raid' });
+  if (G.crawler && !G.crawler.dying && r && !r.dead && !r.gone && r.until > srvNow()) out.push({ id: 'crawler', name: 'The Crawler', pos: new THREE.Vector3(a.x, 0, a.z), kind: 'raid' });
   if (p.pvp) for (const o of G.others.values()) if (o.placed && !o.away && o.data && o.data.pvp) out.push({ id: 'p:' + o.uid, uid: o.uid, name: o.data.name || o.uid, pos: o.pos, kind: 'player' });
   for (const t of out) t.d = t.pos.distanceTo(p.pos);
   return out.filter(t => t.d < 220).sort((a, b) => a.d - b.d);
@@ -3521,7 +3679,7 @@ function usePotion(id, free = false) {
     const out = pool.find(o => (r -= o.w) <= 0) || pool[0];
     addEffect(id, out);
     toast(`${p.name}: ${out.name}.`, out.luck < 0 || out.speed < 0 ? 'warn' : 'gold');
-  } else if (p.size) { G.player.sizeTo = p.size === 'min' ? 0.45 : 2.2; G.player.sizeUntil = now() + p.secs * 1000; addEffect(id); toast(`${p.name} is working.`, 'gold'); }
+  } else if (p.size) { G.player.sizeUntil = 0; addEffect(id); toast(`${p.name} is working.`, 'gold'); }
   else if (p.oneRoll) { G.queued.push(id); toast(`${p.name} is ready for your next roll.`, 'gold'); }
   else if (p.batch) queueBatch(p.batch, p.name);
   else if (p.boost) { G.rollBuffs.push({ id, left: p.boost.n }); toast(`${p.name} works on your next ${short(p.boost.n, true)} rolls.`, 'gold'); }
@@ -3594,7 +3752,7 @@ function renderShop(id, body = $q('.oc-panel-body')) {
 }
 // Mari's specials: three deals that change every 15 minutes, one of each per player
 function mariDealsHtml() {
-  const n = now(), slot = Math.floor(n / MARI_SLOT_MS), deals = mariDeals(n), bought = G.save.mariSlot === slot ? G.save.mariBought || [] : [];
+  const n = srvNow(), slot = Math.floor(n / MARI_SLOT_MS), deals = mariDeals(n), bought = G.save.mariSlot === slot ? G.save.mariBought || [] : [];
   return `<h3>Special deals <small>new ones in ${fmtTime(MARI_SLOT_MS - (n % MARI_SLOT_MS))}</small></h3><div class="oc-list">${deals.map((o, i) => {
     const thing = o.kind === 'void' ? { name: 'Void Coin', desc: 'Trade 5 with the Jester for an Oblivion Potion.', price: o.price } : POTION[o.id], price = o.price || thing.price, sold = bought.includes(i);
     const btn = `<button type="button" class="oc-btn sm" data-deal="${i}" ${sold || !canAfford(price) ? 'disabled' : ''}>${sold ? 'Sold out' : 'Buy'}</button>`;
@@ -3602,7 +3760,7 @@ function mariDealsHtml() {
   }).join('')}</div><h3>Always in stock</h3>`;
 }
 function buyDeal(i, after) {
-  const n = now(), slot = Math.floor(n / MARI_SLOT_MS), o = mariDeals(n)[i];
+  const n = srvNow(), slot = Math.floor(n / MARI_SLOT_MS), o = mariDeals(n)[i];
   if (G.save.mariSlot !== slot) { G.save.mariSlot = slot; G.save.mariBought = []; }
   if (!o || G.save.mariBought.includes(i)) return;
   const price = o.price || POTION[o.id].price;
@@ -3613,10 +3771,10 @@ function buyDeal(i, after) {
 }
 // Nova: five deals a day, one of each per player. Changes at midnight UTC.
 function renderDaily(body) {
-  const day = dayIndex(now());
+  const day = dayIndex(srvNow());
   if (G.save.daily.day !== day) G.save.daily = { day, bought: [] };
   const stock = dailyStock(day);
-  const left = 86400000 - (now() % 86400000);
+  const left = 86400000 - (srvNow() % 86400000);
   body.innerHTML = `<p class="oc-intro">New deals every day. You can buy one of each. Next deals in <b>${fmtTime(left)}</b>.</p>${questCard('gladiator')}${moneyRow()}
     <div class="oc-list">${stock.map((o, i) => {
       const sold = G.save.daily.bought.includes(i) || (o.kind === 'item' && G.save.items[o.id]);
@@ -3648,10 +3806,10 @@ function renderMarlin(body) {
 function renderStella(body) {
   const side = G.save.quests.side, open = side.stella === 'done';
   const recipes = POTIONS.filter(p => p.recipe);
-  const have = (kind, id) => (kind === 'auras' ? auraCount(id) : potionCount(id));
+  const have = haveFor;   // (locked auras are never used)
   const parts = p => Object.entries(p.recipe).flatMap(([kind, list]) => Object.entries(list).map(([id, n]) => ({ kind, id, n, name: kind === 'auras' ? AURA[id].name : POTION[id].name, ok: have(kind, id) >= n })));
   body.innerHTML = `<p class="oc-intro">${open ? 'Ah, a fellow brewer. Bring me what a recipe needs and I will brew it for you.' : 'My cauldron has gone cold. I need one Stella\'s Star to light it again. They only fall during Starfall.'}</p>${questCard('stella')}
-    ${open ? `<div class="oc-list">${recipes.map(p => { const ps = parts(p), ok = ps.every(x => x.ok); return `<div class="oc-row recipe">${potionArt(p)}<div class="oc-row-text"><b>${esc(p.name)}</b><span>${esc(p.desc)}</span><span class="oc-need">${ps.map(x => `<i class="${x.ok ? 'ok' : 'no'}">${x.n} ${esc(x.name)}${x.kind === 'auras' ? ' (aura)' : ''}</i>`).join('')}</span></div><button type="button" class="oc-btn sm ok" data-craft="${p.id}" ${ok ? '' : 'disabled'}>Brew</button></div>`; }).join('')}</div>` : ''}`;
+    ${open ? `<div class="oc-list">${recipes.map(p => { const ps = parts(p), ok = ps.every(x => x.ok); return `<div class="oc-row recipe">${potionArt(p)}<div class="oc-row-text"><b>${esc(p.name)}</b><span>${esc(p.desc)}</span><span class="oc-need">${ps.map(x => `<i class="${x.ok ? 'ok' : 'no'}">${x.n} ${esc(x.name)}${x.kind === 'auras' ? (G.save.locked[x.id] ? ' (aura, locked)' : ' (aura)') : ''}</i>`).join('')}</span></div><button type="button" class="oc-btn sm ok" data-craft="${p.id}" ${ok ? '' : 'disabled'}>Brew</button></div>`; }).join('')}</div>` : ''}`;
   body.querySelectorAll('[data-craft]').forEach(b => b.onclick = () => {
     const p = POTION[b.dataset.craft], ps = parts(p);
     if (!ps.every(x => x.ok)) return;
@@ -3676,15 +3834,16 @@ function renderTerminal(body) {
 const NATURAL_BIOMES = ['windy', 'rain', 'snow', 'sandstorm', 'hell', 'starfall', 'heaven', 'corruption', 'null'];
 function useBiomeItem(p, free) {
   if (!G.net || G.netDenied) { toast('Biome items need the lobby. Try again when you are online.', 'warn'); return false; }
-  const ws = G.worldState || {}, n = now();
+  const ws = G.worldState || {}, n = srvNow();
   if (ws.weather && ws.weather.until > n) { toast(`A biome someone started is still going (${fmtTime(ws.weather.until - n)} left).`, 'warn'); return false; }
   let type = p.biome;
   if (type === 'random') type = NATURAL_BIOMES[Math.floor(Math.random() * NATURAL_BIOMES.length)];
   if (type === 'strange') type = Math.random() < 0.1 ? 'glitched' : NATURAL_BIOMES[Math.floor(Math.random() * NATURAL_BIOMES.length)];
   if (!free) G.save.potions[p.id] = potionCount(p.id) - 1;
-  G.net.setWorld({ weather: { type, until: n + 5 * 60000, by: G.me.name } });
-  toast(`${p.name}: ${WEATHERS[type].name} is starting for everyone.`, 'gold');
-  sound('weather'); markDirty();
+  const g = G;
+  g.net.setWorld({ weather: { type, until: n + 5 * 60000, by: g.me.name } }).then(() => { if (G !== g) return; toast(`${p.name}: ${WEATHERS[type].name} is starting for everyone.`, 'gold'); sound('weather'); },
+    () => { if (!free) g.save.potions[p.id] = (g.save.potions[p.id] || 0) + 1; if (G !== g) { saveNow({ g }); return; } toast(`The biome couldn't start, so you still have your ${p.name}.`, 'warn'); markDirty(); });
+  markDirty();
   return true;
 }
 
@@ -3814,7 +3973,7 @@ function renderJukebox(body) {
 // ---------------- quests, stats ----------------
 function renderQuests(body) {
   checkDay();
-  const q = G.save.quests, left = 86400000 - (now() % 86400000);
+  const q = G.save.quests, left = 86400000 - (srvNow() % 86400000);
   const daily = G.todays.map(d => {
     const n = q.prog[d.id] || 0, done = n >= d.goal, claimed = q.claimed.includes(d.id);
     const reward = [d.reward.coins ? `$ ${short(d.reward.coins, true)}` : '', ...Object.entries(d.reward.potions || {}).map(([id, k]) => `${k} ${POTION[id].name}`)].filter(Boolean).join(', ');
@@ -3908,22 +4067,37 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
   }
 }
 // Codes: a few built in, and the ones the Owner and Co-Owners make in the Admin panel (Firestore: rngCodes/{code}).
+async function codeId(code) {
+  if (!window.crypto || !crypto.subtle) return code;
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ocrng:' + code));
+  return [...new Uint8Array(h)].slice(0, 16).map(x => x.toString(16).padStart(2, '0')).join('');
+}
 async function redeemCode(code) {
-  if (!code) return false;
-  if (G.save.redeemed[code]) { toast('You already redeemed that code.', 'warn'); return false; }
-  let reward = BUILTIN_CODES[code];
+  const g = G;
+  if (!code || g.redeeming) return false;
+  if (g.loadFailed) { toast('Your save didn\'t load, so codes can\'t be used now. Reopen the game to try again.', 'warn'); return false; }
+  g.redeeming = true;
+  try { return await useCode(g, code); } finally { g.redeeming = false; }
+}
+async function useCode(g, code) {
+  const id = await codeId(code);
+  if (G !== g) return false;
+  if (Object.hasOwn(g.save.redeemed, id)) { toast('You already redeemed that code.', 'warn'); return false; }
+  let reward = Object.hasOwn(BUILTIN_CODES, code) ? BUILTIN_CODES[code] : null;
   if (!reward) {
     try {
       const ref = API().db.collection('rngCodes').doc(code), d = await ref.get();
+      if (G !== g) return false;
       if (!d.exists) { toast('That code doesn\'t exist. Codes are case-sensitive.', 'warn'); return false; }
       const c = d.data();
-      if (c.expires && c.expires < now()) { toast('That code has expired.', 'warn'); return false; }
+      if (c.expires && c.expires < srvNow()) { toast('That code has expired.', 'warn'); return false; }
       if (c.maxUses && (c.uses || 0) >= c.maxUses) { toast('That code has been used up.', 'warn'); return false; }
       reward = c.reward || {};
-      ref.update({ uses: API().FieldValue.increment(1) }).catch(() => {});
-    } catch (e) { toast('Couldn\'t check that code. Try again.', 'warn'); return false; }
+      await ref.update({ uses: API().FieldValue.increment(1) });
+      if (G !== g) return false;
+    } catch (e) { if (G === g) toast(e && e.code === 'permission-denied' ? 'You used that code before, or it was just used up.' : 'Couldn\'t check that code. Try again.', 'warn'); return false; }
   }
-  G.save.redeemed[code] = now();
+  G.save.redeemed[id] = srvNow();
   toast('Code redeemed: ' + giveReward(reward), 'gold'); sound('secret'); saveNow();
   return reward;
 }
@@ -3934,7 +4108,7 @@ async function redeemCode(code) {
 function renderAdmin(body, tab = G.adminTab || 'biomes') {
   if (!G.me.owner) { body.innerHTML = ''; return; }
   G.adminTab = tab;
-  const ws = G.worldState || {}, n = now();
+  const ws = G.worldState || {}, n = srvNow();
   const tile = (act, label, sub, onNow, color, cls = '') => `<button type="button" class="oc-adm-tile${onNow ? ' on' : ''}${cls ? ' ' + cls : ''}" data-a="${act}" style="--c:${color || '#ffffff'}"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}${onNow ? '<i>ACTIVE</i>' : ''}</button>`;
   let html = '';
   if (tab === 'biomes') html = `<h3>[ Biomes ] <small>5 minutes, for everyone</small></h3><div class="oc-adm-grid">${Object.values(WEATHERS).filter(w => w.id !== 'clear' && !w.hidden).map(w => tile('w:' + w.id, `[ ${w.name.toUpperCase()} ]`, w.event ? 'Halloween' : '', ws.weather && ws.weather.type === w.id && ws.weather.until > n, w.color)).join('')}${tile('w:stop', 'NORMAL', 'End the biome', false, '#9e9e9e', 'stop')}</div>`;
@@ -3999,11 +4173,14 @@ function renderAdmin(body, tab = G.adminTab || 'biomes') {
   }
   if (tab === 'codes') wireCodes(body);
 }
-// Put a player's roll count back (or change it). Your own changes at once; someone playing right now sees it after
-// they rejoin.
+// Put a player's roll count back (or change it). Your own changes at once; someone playing right now gets it through the
+// gift inbox, or their next save would put the old number back.
 async function setRolls(id, name, n) {
   if (id === G.me.uid) { G.save.rolls = n; markDirty(); saveNow(); renderPlayers(); toast(`Your rolls are ${fmt(n)} now.`, 'gold'); return; }
-  try { await API().db.collection('rngSaves').doc(id).update({ rolls: n }); toast(`${name} has ${fmt(n)} rolls now. If they are playing, they see it after rejoining.`, 'gold'); } catch (e) { toast('Could not change their rolls.', 'warn'); }
+  try {
+    if (G.net && G.net.roster[id]) await G.net.gift(id, { rolls: n, by: G.me.name }); else await API().db.collection('rngSaves').doc(id).update({ rolls: n });
+    toast(`${name} has ${fmt(n)} rolls now.`, 'gold');
+  } catch (e) { toast('Could not change their rolls.', 'warn'); }
 }
 // 『EQUINOX』 (and its mutations) as 『LEGACY EQUINOX』
 const toLegacy = k => { const r = auraKey(k); return r.aura.id === 'equinox' ? 'legacyequinox' + (r.mut ? ':' + r.mut.id : '') : k; };
@@ -4113,11 +4290,15 @@ function applyGift(key, n, by, self) {
   sound('secret'); checkAchievements(); markDirty();
 }
 // a gift arrived: take it, save, then clear it from the inbox (a game that couldn't load its save leaves it for later)
-function onGift(g, done) {
+function onGift(g, done, key) {
   if (!G || !G.save || G.loadFailed || G.wiped) return;
+  const had = G.save.gotGifts || (G.save.gotGifts = []);
+  if (key && had.includes(key)) { done(); return; }   // (saved before, but the inbox wasn't cleared)
+  if (key) { had.push(key); if (had.length > 30) had.shift(); }
+  if (Number.isFinite(g.rolls) && g.rolls >= 0) { G.save.rolls = Math.floor(g.rolls); renderPlayers(); updateHud(); }
   const n = Math.floor(+g.n || 0), r = auraKey(g.key);
-  if (n >= 1 && n <= 1000000 && r.key === String(g.key)) applyGift(r.key, n, String(g.by || 'The Owner').slice(0, 40));
-  saveNow(); done();
+  if (g.key && n >= 1 && n <= 1000000 && r.key === String(g.key)) applyGift(r.key, n, String(g.by || 'The Owner').slice(0, 40));
+  (G.giftsIn || (G.giftsIn = [])).push(done); saveNow();   // (cleared from the inbox once the save has it)
 }
 // A save by username, or by the name it was saved under.
 async function findSave(q) {
@@ -4135,7 +4316,7 @@ async function findSave(q) {
 // Wipe: the save becomes empty, and a game they have open hears about it, stops saving and closes.
 async function wipeSave(id, name) {
   try {
-    await API().db.collection('rngSaves').doc(id).set({ name, wipedAt: now(), wipedBy: G.me.name });
+    await API().db.collection('rngSaves').doc(id).set({ name, wipedAt: srvNow(), wipedBy: G.me.name });
     if (G.net) G.net.wipe(id).catch(() => {});
     toast(`Wiped ${name}'s Overcontrol RNG data.`, 'gold');
     if (G.chat) G.chat.system(`[Admin]: ${name}'s data was wiped.`, '#ff8a80');
@@ -4143,7 +4324,7 @@ async function wipeSave(id, name) {
 }
 function onWiped(at) {
   if (!G) return;
-  if (G.wipeBase === undefined) { G.wipeBase = at || 0; return; }   // the first value is from before you joined
+  if (G.wipeBase === undefined && !(at > G.loadedAt)) { G.wipeBase = at || 0; return; }   // the first value is from before you joined (unless it came after your save was read, on the title screen)
   if (!at || at === G.wipeBase) return;
   G.wiped = true;
   API().toast('The Owner wiped your Overcontrol RNG data.', 'warn');
@@ -4199,7 +4380,7 @@ function rewardChip(e, i) {
   if (edit) return `<span class="oc-rw" style="--c:${info.c}">${name}${info.once ? '' : `<input type="number" min="1" max="1000000000" value="${e.n}" data-rw-n="${i}" title="How many">`}<button type="button" data-rw-x="${i}" title="Remove">${IC.close}</button></span>`;
   return `<span class="oc-rw" style="--c:${info.c}">${info.once || (e.n === 1 && !CODE_CAT_OF[e.kind]) ? '' : `<small>${fmt(e.n)}</small>`}${name}</span>`;
 }
-const codeState = c => (c.expires && c.expires < now() ? 'expired' : c.maxUses && (c.uses || 0) >= c.maxUses ? 'used up' : 'live');
+const codeState = c => (c.expires && c.expires < srvNow() ? 'expired' : c.maxUses && (c.uses || 0) >= c.maxUses ? 'used up' : 'live');
 const CODE_RE = /^[A-Za-z0-9_-]{3,24}$/;
 function codesHtml() {
   return `<h3>[ Make a Code ] <small>players redeem them in Settings, Miscellaneous</small></h3>
@@ -4274,8 +4455,9 @@ async function saveCode(body) {
   const ref = API().db.collection('rngCodes').doc(code);
   try {
     if (!editing && (await ref.get()).exists) { toast(`${code} already exists. Press Edit on it in the list to change it.`, 'warn'); return; }
-    const ed = editing ? F.edit : {};
-    await ref.set({ reward: toReward(F.list), maxUses: F.uses, uses: ed.uses || 0, expires: F.hours ? now() + F.hours * 3600000 : 0, by: ed.by || G.me.name, made: ed.made || now(), ...(editing ? { edited: now() } : {}) });
+    const d = { reward: toReward(F.list), maxUses: F.uses, expires: F.hours ? srvNow() + F.hours * 3600000 : 0 };
+    if (editing) await ref.update({ ...d, edited: srvNow() });   // (how often it was used isn't touched: people may be using it right now)
+    else await ref.set({ ...d, uses: 0, by: G.me.name, made: srvNow() });
     toast(editing ? `Saved ${code}.` : `Code ${code} is live.`, 'gold'); sound('secret');
     Object.assign(F, { code: '', uses: 0, hours: 0, list: [], edit: null });
     renderAdmin(body, 'codes');
@@ -4305,13 +4487,13 @@ function drawCodes(body) {
     return `<div class="oc-coderow${st === 'live' ? '' : ' ended'}">
       <div class="oc-coderow-top"><b class="oc-codename">${esc(c.id)}</b><em class="st-${st === 'live' ? 'live' : 'ended'}">${st.toUpperCase()}</em><span class="grow"></span><button type="button" class="oc-adm-btn sm" data-copy="${esc(c.id)}">Copy</button><button type="button" class="oc-adm-btn sm" data-edit="${esc(c.id)}">Edit</button><button type="button" class="oc-adm-btn sm bad" data-del="${esc(c.id)}">Delete</button></div>
       <div class="oc-rws">${fromReward(c.reward || {}).map(e => rewardChip(e)).join('') || '<small>No rewards</small>'}</div>
-      <small class="oc-coderow-info">Used ${fmt(c.uses || 0)}${c.maxUses ? ' of ' + fmt(c.maxUses) : ', no limit'} · ${c.expires ? (c.expires < now() ? 'ended ' + fmtTime(now() - c.expires) + ' ago' : 'ends in ' + fmtTime(c.expires - now())) : 'never ends'} · by ${esc(c.by || '?')}</small>
+      <small class="oc-coderow-info">Used ${fmt(c.uses || 0)}${c.maxUses ? ' of ' + fmt(c.maxUses) : ', no limit'} · ${c.expires ? (c.expires < srvNow() ? 'ended ' + fmtTime(srvNow() - c.expires) + ' ago' : 'ends in ' + fmtTime(c.expires - srvNow())) : 'never ends'} · by ${esc(c.by || '?')}</small>
     </div>`;
   }).join('') : `<p class="oc-empty">${list.length ? 'No code matches.' : 'No codes yet.'}</p>`;
   box.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { const code = b.dataset.copy; (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(() => toast(`Copied ${code}.`)).catch(() => toast(`The code is ${code}.`)); });
   box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
     const c = list.find(x => x.id === b.dataset.edit); if (!c) return;
-    Object.assign(F, { code: c.id, uses: c.maxUses || 0, hours: c.expires && c.expires > now() ? Math.ceil((c.expires - now()) / 3600000) : 0, list: fromReward(c.reward || {}),
+    Object.assign(F, { code: c.id, uses: c.maxUses || 0, hours: c.expires && c.expires > srvNow() ? Math.ceil((c.expires - srvNow()) / 3600000) : 0, list: fromReward(c.reward || {}),
       edit: { id: c.id, uses: c.uses || 0, made: c.made, by: c.by } });
     renderAdmin(body, 'codes'); body.scrollTop = 0;
   });
@@ -4321,7 +4503,7 @@ function drawCodes(body) {
   });
 }
 function adminAction(a) {
-  const [k, v] = a.split(':'), n = now(), net = G.net;
+  const [k, v] = a.split(':'), n = srvNow(), net = G.net;
   if (!G.me.owner) return;
   if (k === 'm') {
     if (v === 'fly') { G.player.fly = !G.player.fly; G.player.vel.y = 0; if (G.player.fly && G.shiftLock) setShiftLock(false); toast(G.player.fly ? 'Fly on.' : 'Fly off.'); }

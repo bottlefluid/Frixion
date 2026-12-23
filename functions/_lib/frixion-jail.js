@@ -294,8 +294,9 @@ export async function jailShopAction(action, ctx) {
   };
 
   if (action === 'jailshop_status') {
-    const st = await load();
-    return answer(st, st.jailed && !st.found.has('jailshop') ? { egg: 'jailshop' } : {});
+    const st = await load(), egg = st.jailed && !st.found.has('jailshop');
+    if (egg && deps.eggEarned) await deps.fsCommit(env, deps.eggEarned(env, me.name, 'jailshop'));
+    return answer(st, egg ? { egg: 'jailshop' } : {});
   }
 
   if (action === 'jailshop_buy') {
@@ -343,11 +344,12 @@ export async function jailShopAction(action, ctx) {
         ...(chg.extraWrites || []),
         saveShop(st),
       ];
-      const done = await deps.fsCommit(env, writes);
-      if (!done) continue;
       const eggs = [];
       if (!st.found.has('jailbuy')) eggs.push('jailbuy');
       if (allBought(st.js) && !st.found.has('jailall')) eggs.push('jailall');
+      if (eggs.length && deps.eggEarned) writes.push(...deps.eggEarned(env, me.name, ...eggs));
+      const done = await deps.fsCommit(env, writes);
+      if (!done) continue;
       const bal = chg.selfMainDelta && typeof deps.orbsAfter === 'function' ? deps.orbsAfter(done, 0) : null;
       return answer(st, {
         bought: id,

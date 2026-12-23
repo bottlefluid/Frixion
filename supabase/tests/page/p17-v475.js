@@ -1,6 +1,5 @@
-// v4.75 in the page: peer-to-peer WebRTC Screenshare (silent video) in DMs, group chats and server channels,
-// sharer-side membership enforcement (rejects outsiders), real 2-peer Offer/Answer/ICE video delivery,
-// away-sharing Return/Stop bar, preview hide/show, mobile watch-only fallback, and 3 new eggs (96 total).
+// v4.75 in the page: the sharer's side of the screenshare (silent video) in DMs, group chats and server channels, away-sharing
+// Return/Stop bar, preview hide/show, phones that can't share, and 3 new eggs (96 total). Two people: voice-duo.mjs.
 const { check, until, wait } = T;
 const hideModals = () => document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => m.classList.add('hidden'));
 
@@ -59,7 +58,7 @@ navigator.mediaDevices.getDisplayMedia = async (opts) => {
 // ---------- 1. Host flow in DM + Unauthorized rejection + Authorized 2-peer WebRTC ----------
 await until(() => Array.isArray(window.__myDMs) && window.__myDMs.some(d => d.id === 'Sumi_Tester'), 6000);
 await selectDM('Sumi_Tester', 'Sumi');
-await until(() => ssViewRoom === 'dm:Sumi_Tester' && ssChannels.get('dm:Sumi_Tester')?.joined, 6000);
+await until(() => ssViewRoom === 'dm:Sumi_Tester' && FxRooms.ready('dm:Sumi_Tester'), 6000);
 check('v4.75: Share Screen button is visible in DM header', !$('screenshare-toggle').classList.contains('hidden'));
 
 // Start sharing via the real header button
@@ -74,62 +73,7 @@ check('v4.75: clicking Share Screen captures silent video (audio: false) and sho
 check('v4.75: starting a screenshare unlocks the Front Row (watchparty) egg',
   !!(await until(() => eggFoundSet.has('watchparty'), 5000)));
 
-// Connect a second real Supabase Realtime client as remote peer (testing both Nova=outsider & Sumi=participant)
-const remoteSb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const dmChan = remoteSb.channel('screen:dm:Sumi_Tester', { config: { broadcast: { self: false }, presence: { key: 'Sumi' } } });
-const offersForNova = [];
-let sumiGotTrack = false, sumiConnected = false, sumiGotShareStop = false;
-const sumiPc = new RTCPeerConnection({ iceServers: [] });
-const sumiPendingIce = [];
-sumiPc.ontrack = ev => { if (ev.track && ev.track.kind === 'video') sumiGotTrack = true; };
-sumiPc.onconnectionstatechange = () => { if (sumiPc.connectionState === 'connected') sumiConnected = true; };
-sumiPc.onicecandidate = ev => {
-  if (ev.candidate) dmChan.send({ type: 'broadcast', event: 'ice', payload: { to: 'Tester', from: 'Sumi', dir: 'v2h', sessionId: 'sumi-s1', candidate: ev.candidate } });
-};
-
-dmChan.on('broadcast', { event: 'offer' }, async ({ payload }) => {
-  if (payload.to === 'Nova') { offersForNova.push(payload); return; }
-  if (payload.to !== 'Sumi' || payload.sessionId !== 'sumi-s1') return;
-  await sumiPc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-  for (const c of sumiPendingIce.splice(0)) { try { await sumiPc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {} }
-  const ans = await sumiPc.createAnswer();
-  await sumiPc.setLocalDescription(ans);
-  dmChan.send({ type: 'broadcast', event: 'answer', payload: { to: 'Tester', from: 'Sumi', sessionId: 'sumi-s1', sdp: sumiPc.localDescription } });
-});
-dmChan.on('broadcast', { event: 'ice' }, async ({ payload }) => {
-  if (payload.to !== 'Sumi' || payload.dir !== 'h2v' || payload.sessionId !== 'sumi-s1') return;
-  if (sumiPc.remoteDescription) { try { await sumiPc.addIceCandidate(new RTCIceCandidate(payload.candidate)); } catch (e) {} }
-  else sumiPendingIce.push(payload.candidate);
-});
-dmChan.on('broadcast', { event: 'share-stop' }, ({ payload }) => {
-  if (payload && payload.from === 'Tester') sumiGotShareStop = true;
-});
-
-let dmJoined = false;
-dmChan.subscribe(st => { if (st === 'SUBSCRIBED') dmJoined = true; });
-await until(() => dmJoined, 5000);
-await until(() => {
-  const st = dmChan.presenceState();
-  return st && st.Tester && st.Tester.some(m => m.sharing === true);
-}, 5000);
-check('v4.75: remote peer sees Tester live in Realtime Presence',
-  !!(dmChan.presenceState().Tester && dmChan.presenceState().Tester.some(m => m.sharing === true)));
-
-// Security: outsider Nova is NOT in DM Sumi_Tester -> sharer must silently reject watch-req!
-dmChan.send({ type: 'broadcast', event: 'watch-req', payload: { to: 'Tester', from: 'Nova', sessionId: 'evil-1' } });
-await wait(450);
-check('v4.75: sharer rejects unauthorized outsider (Nova) from watching a DM screenshare',
-  offersForNova.length === 0 && !ssHostPeers.has('Nova'), { offersForNova: offersForNova.length, hasPeer: ssHostPeers.has('Nova') });
-
-// Authorized participant Sumi requests stream -> real WebRTC Offer/Answer/ICE + live video track!
-dmChan.send({ type: 'broadcast', event: 'watch-req', payload: { to: 'Tester', from: 'Sumi', sessionId: 'sumi-s1' } });
-check('v4.75: authorized DM peer (Sumi) completes real WebRTC handshake and receives live video track',
-  !!(await until(() => sumiGotTrack && sumiConnected, 8000)),
-  { sumiGotTrack, sumiConnected, pcState: sumiPc.connectionState });
-
-check('v4.75: sharer stage displays live viewer count ("1 watching")',
-  !!(await until(() => /1 watching/.test($('ss-meta').textContent), 5000)),
-  { meta: $('ss-meta').textContent });
+// (who may watch, and the picture on the other side: voice-duo.mjs channel, with two real browsers, and t-voice.mjs)
 
 // Away-sharing bar when navigating to Friends, and Return jumps back to DM
 openHomeMainView('friends');
@@ -153,94 +97,21 @@ check('v4.75: Show Preview restores the local preview stage', !$('screen-stage')
 
 // Stop Sharing cleans up everything and notifies viewers
 $('ss-stop-btn').click();
-check('v4.75: Stop Sharing closes peers, ends media tracks, hides stage and notifies Sumi',
-  !!(await until(() => sumiGotShareStop && !ssLocalStream && ssHostPeers.size === 0 && $('screen-stage').classList.contains('hidden'), 5000))
+check('v4.75: Stop Sharing closes peers, ends media tracks and hides the stage',
+  !!(await until(() => !ssLocalStream && ssHostPeers.size === 0 && $('screen-stage').classList.contains('hidden'), 5000))
   && nextFake.stream.getVideoTracks()[0].readyState === 'ended');
 
-sumiPc.close();
-remoteSb.removeChannel(dmChan);
-
-// ---------- 2. Viewer flow in a Server Channel (Sumi shares -> Tester watches!) ----------
+// ---------- 2. A server channel, and a phone, which can't share ----------
 const srvRow = await until(() => document.querySelector('#server-rail-list .rail-item'), 5000);
 srvRow.click();
-await until(() => currentView === 'channel' && currentServerId === 'pcs01' && !!currentChannelId && ssChannels.get(ssViewRoom)?.joined, 6000);
-const chRoom = ssViewRoom;
-check('v4.75: Share Screen button is visible in server channel header',
-  chRoom.startsWith('ch:pcs01:') && !$('screenshare-toggle').classList.contains('hidden'), { chRoom });
-
-// Remote host Sumi goes live in this channel
-const sumiFake = makeFakeScreenStream('SUMI CHANNEL STREAM', '#a855f7');
-const hostChan = remoteSb.channel('screen:' + chRoom, { config: { broadcast: { self: false }, presence: { key: 'Sumi' } } });
-const hostPcs = new Map();
-hostChan.on('broadcast', { event: 'watch-req' }, async ({ payload }) => {
-  if (payload.to !== 'Sumi') return;
-  const pc = new RTCPeerConnection({ iceServers: [] });
-  hostPcs.set(payload.from, { pc, sessionId: payload.sessionId, pending: [] });
-  pc.addTrack(sumiFake.stream.getVideoTracks()[0], sumiFake.stream);
-  pc.onicecandidate = ev => {
-    if (ev.candidate) hostChan.send({ type: 'broadcast', event: 'ice', payload: { to: payload.from, from: 'Sumi', dir: 'h2v', sessionId: payload.sessionId, candidate: ev.candidate } });
-  };
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  hostChan.send({ type: 'broadcast', event: 'offer', payload: { to: payload.from, from: 'Sumi', sessionId: payload.sessionId, sdp: pc.localDescription } });
-});
-hostChan.on('broadcast', { event: 'answer' }, async ({ payload }) => {
-  const h = hostPcs.get(payload.from);
-  if (!h || h.sessionId !== payload.sessionId) return;
-  await h.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-  for (const c of h.pending.splice(0)) { try { await h.pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {} }
-});
-hostChan.on('broadcast', { event: 'ice' }, async ({ payload }) => {
-  const h = hostPcs.get(payload.from);
-  if (!h || payload.dir !== 'v2h' || h.sessionId !== payload.sessionId) return;
-  if (h.pc.remoteDescription) { try { await h.pc.addIceCandidate(new RTCIceCandidate(payload.candidate)); } catch (e) {} }
-  else h.pending.push(payload.candidate);
-});
-
-let hostJoined = false;
-hostChan.subscribe(async st => {
-  if (st === 'SUBSCRIBED') {
-    hostJoined = true;
-    await hostChan.track({ sharing: true, uid: 'Sumi', name: 'Sumi', since: Date.now(), viewers: 0 });
-  }
-});
-await until(() => hostJoined, 5000);
-
-// Tester sees live banner and clicks Watch
-check('v4.75: server channel shows live "Sumi is sharing their screen" banner with Watch button',
-  !!(await until(() => !$('screen-banner').classList.contains('hidden') && !!$('screen-banner').querySelector('[data-ss-watch="Sumi"]'), 5000)));
-
-$('screen-banner').querySelector('[data-ss-watch="Sumi"]').click();
-check('v4.75: clicking Watch receives real decoded video frames in #screen-video (LIVE, muted, playsinline)',
-  !!(await until(() => ssWatchState === 'live' && $('screen-video').videoWidth > 0 && $('screen-video').videoHeight > 0, 8000))
-  && $('ss-status-text').textContent === 'LIVE'
-  && $('screen-video').muted === true
-  && $('screen-video').playsInline === true,
-  { state: ssWatchState, w: $('screen-video').videoWidth, h: $('screen-video').videoHeight });
-
-// Expand / Compact button works
-$('ss-size-btn').click();
-check('v4.75: Expand button toggles expanded stage height', $('screen-stage').classList.contains('expanded'));
-$('ss-size-btn').click();
-
-// Simulate phone without getDisplayMedia: Share button hides, while watching continues uninterrupted!
+await until(() => currentView === 'channel' && currentServerId === 'pcs01' && !!currentChannelId && /^ch:pcs01:/.test(ssViewRoom || ''), 6000);
+check('v4.75: Share Screen button is visible in server channel header', /^ch:pcs01:/.test(ssViewRoom || '') && !$('screenshare-toggle').classList.contains('hidden'), { room: ssViewRoom });
 const savedGdm = navigator.mediaDevices.getDisplayMedia;
 navigator.mediaDevices.getDisplayMedia = undefined;
 ssUpdateHeaderBtn();
-check('v4.75: on devices without getDisplayMedia (phones), Share button hides while watching still works',
-  $('screenshare-toggle').classList.contains('hidden') && !$('screen-stage').classList.contains('hidden') && ssWatchState === 'live');
+check('v4.75: on devices without getDisplayMedia (phones), the Share button hides', $('screenshare-toggle').classList.contains('hidden'));
 navigator.mediaDevices.getDisplayMedia = savedGdm;
 ssUpdateHeaderBtn();
-
-// Remote host stops sharing -> viewer stage closes automatically
-hostChan.send({ type: 'broadcast', event: 'share-stop', payload: { from: 'Sumi' } });
-await hostChan.untrack();
-check('v4.75: when sharer stops, viewer stage closes cleanly and peer connection is released',
-  !!(await until(() => ssWatchState === 'idle' && !ssWatchPc && $('screen-stage').classList.contains('hidden'), 5000)));
-
-for (const h of hostPcs.values()) h.pc.close();
-sumiFake.stop();
-remoteSb.removeChannel(hostChan);
 
 // ---------- 3. Group DM room key & header button ----------
 if (Array.isArray(window.__myGroupDMs) && window.__myGroupDMs.length) {

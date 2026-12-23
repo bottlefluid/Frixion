@@ -651,7 +651,8 @@ async function deliveryOnce(env, b, deps, me, action, now) {
     ws.pin(me.name, prof);   // (the charge was checked against this read of the balance)
     if (chg.selfMainDelta) ws.inc(me.name, 'orbs', chg.selfMainDelta);
   }
-  const writes = ws.build(chg ? chg.extraWrites : []);
+  const eggs = extra.egg && deps.eggEarned ? deps.eggEarned(env, me.name, extra.egg) : [];   // (noted here, so the egg can be claimed)
+  const writes = ws.build([...(chg ? chg.extraWrites : []), ...eggs]);
   if (writes.length && !(await fsCommit(env, writes))) return null;
   const uAfter = nextD ? { ...u, delivery: nextD } : u;
   if (chg) {
@@ -742,6 +743,11 @@ async function freezeOnce(env, b, deps, me, now, ctx) {
   const r = await settleList(env, deps, ws, me.name, prof, ownKeep, now, ownCancel.length > 0);
   for (const f of foreign) ws.set(f.name, f.prof, 'deliveries', f.keep);
   for (const { doc, e } of cancels) ws.txDropEntry(doc, e);
+  // An event deal that was cancelled counts as never used (users.holiday, frixion-holiday.js).
+  for (const [name, p, gone] of [[me.name, prof, ownCancel], ...foreign.map(f => [f.name, f.prof, f.cancel])]) {
+    const h = isObj(p.data.holiday) ? p.data.holiday : {}, uses = isObj(h.uses) ? h.uses : {}, back = new Set(gone.map(e => e.deal).filter(id => typeof id === 'string' && has(uses, id)));
+    if (back.size) ws.set(name, p, 'holiday', { ...h, uses: Object.fromEntries(Object.entries(uses).filter(([id]) => !back.has(id))) });
+  }
   for (const k of drop) ws.txDel(me.name, k);
   const refunds = await planRefunds(env, deps, ws, cancels, known, now, panOf);
   if (cancels.length) ws.set(me.name, prof, 'delivery', { ...d, freezerAt: now });

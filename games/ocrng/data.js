@@ -194,7 +194,7 @@ export const MUTATIONS = {
 export function auraKey(key) {
   let [id, m] = String(key || 'common').split(':');
   if (AURA_RENAMES[id]) id = AURA_RENAMES[id];
-  const aura = AURA[id] || AURA.common, mut = MUTATIONS[m] || null;
+  const aura = AURA[id] || AURA.common, mut = Object.hasOwn(MUTATIONS, m || '') ? MUTATIONS[m] : null;
   return { key: mut ? `${aura.id}:${mut.id}` : aura.id, aura, mut, rarity: aura.rarity * (mut ? mut.mult : 1), name: mut ? `${mut.name} ${aura.name}` : aura.name };
 }
 

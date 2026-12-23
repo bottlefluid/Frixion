@@ -26,6 +26,9 @@ const fsState = {
   busy: false,
 };
 
+// In a chat card everyone in the conversation reads the lines, and they stay in the message: these are for the Terminal app.
+const PRIVATE_CMDS = ['dm', 'balance', 'bal', 'sub', 'subscription'];
+
 function promptPrefixFor(ownerName) {
   const who = String(ownerName || (typeof myUid !== 'undefined' && myUid) || 'user');
   return `C:\\Users\\${who}>`;
@@ -122,7 +125,7 @@ async function execTerminalBuy(cat, item) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) {
     return { err: 'Bank account bricked. Update your payment method first.' };
   }
-  if (typeof isJailedClient === 'function' && isJailedClient()) {
+  if (typeof isJailedClient === 'function' && isJailedClient() && !(typeof window.jailPass === 'function' && window.jailPass('shop'))) {
     return { err: 'Locked in Solitary Jail: cannot use the Shop.' };
   }
   const def = SHOP_CATEGORY_DEFS[cat];
@@ -174,12 +177,6 @@ async function execTerminalPurchaseSub(planId) {
 }
 
 async function execTerminalDm(targetRaw, textRaw) {
-  if (typeof isJailedClient === 'function' && isJailedClient()) {
-    if (typeof window.hackBeforeSendDm === 'function') {
-      const ok = await window.hackBeforeSendDm();
-      if (!ok) return { err: 'DM blocked by jail message limit.' };
-    }
-  }
   const target = String(targetRaw || '').replace(/^@/, '').trim();
   const msgText = String(textRaw || '').trim();
   if (!target || !msgText) return { err: 'Usage: dm <username> <message>' };
@@ -193,9 +190,11 @@ async function execTerminalDm(targetRaw, textRaw) {
     return { err: `User "${target}" not found.` };
   }
   profileCache[target] = snap.data();
-  const id = typeof dmIdFor === 'function' ? dmIdFor(myUid, target) : [myUid, target].sort().join('_');
-  const ref = db.collection('dms').doc(id);
-  const dsnap = await ref.get();
+  const { ref, snap: dsnap } = await dmWith(target);
+  // (counted here, once there's someone to send it to)
+  if (typeof isJailedClient === 'function' && isJailedClient() && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm('dm'))) {
+    return { err: 'DM blocked by jail message limit.' };
+  }
   if (!dsnap.exists) {
     try {
       await ref.set({ participants: [myUid, target], autoDelete: true, createdAt: FieldValue.serverTimestamp() });
@@ -218,6 +217,12 @@ async function runTerminalCommand(raw, ctx) {
   const input = String(raw || '').trim();
   const lines = ctx.lines;
   const prefix = promptPrefixFor(ctx.owner);
+  const first = input.replace(/^[>\s]+/, '').split(/\s+/)[0].toLowerCase();
+  if (ctx.pub && PRIVATE_CMDS.includes(first)) {   // (what was typed isn't put in the card either)
+    ctx.pending = null;
+    pushLines(lines, { t: 'err', s: `Everyone in this chat can read this terminal. Use "${first}" in Settings > App > Terminal.` });
+    return { done: true };
+  }
   pushLines(lines, { t: 'cmd', s: `${prefix}${input}` });
   if (!input) return { done: true };
 
@@ -250,18 +255,19 @@ async function runTerminalCommand(raw, ctx) {
     return { done: true };
   }
 
-  const parts = input.split(/\s+/);
-  const cmd = parts[0].toLowerCase().replace(/^>/, '');
-  const rest = input.slice(parts[0].length).trim();
+  const cmd = first;
+  const rest = input.replace(/^[>\s]+/, '').slice(first.length).trim();
 
   if (cmd === 'help' || cmd === '?') {
     pushLines(lines,
       { t: 'out', s: 'Available commands:' },
-      { t: 'out', s: '  dm <username> <message>   Send a direct message' },
+      ...(ctx.pub ? [] : [{ t: 'out', s: '  dm <username> <message>   Send a direct message' }]),
       { t: 'out', s: '  buy <item>                Buy a Shop item (e.g. buy theme_disco)' },
       { t: 'out', s: '  purchase <plan>           Subscribe (frixion-go/plus/pro/ultra/max)' },
-      { t: 'out', s: '  balance                   Show your Orbs & Main Card GubbyCoin' },
-      { t: 'out', s: '  sub                       Check active subscription status' },
+      ...(ctx.pub ? [] : [
+        { t: 'out', s: '  balance                   Show your Orbs & Main Card GubbyCoin' },
+        { t: 'out', s: '  sub                       Check active subscription status' },
+      ]),
       { t: 'out', s: '  whoami                    Show current Frixion user' },
       { t: 'out', s: '  clear / cls               Clear terminal output' },
       { t: 'out', s: '  logout                    Log out of Frixion' },
@@ -503,6 +509,17 @@ function closeFullscreenTerminal() {
   if (modal) modal.classList.add('hidden');
 }
 
+// Logging out: the next account doesn't get this one's lines, history (Arrow Up) or an unanswered purchase.
+function terminalResetOnLogout() {
+  closeFullscreenTerminal();
+  fsState.lines = [...TERM_HEADER];
+  fsState.pending = null;
+  fsState.history = [];
+  fsState.histIdx = -1;
+  if ($('frx-term-lines')) $('frx-term-lines').innerHTML = '';
+  if ($('frx-term-input')) $('frx-term-input').value = '';
+}
+
 // ---------- Inline Public Chat Terminal (/terminal plugin) ----------
 async function openChatTerminalCommand() {
   if (typeof isPluginEnabled === 'function' && !isPluginEnabled('terminal')) {
@@ -600,6 +617,7 @@ function wireChatTerminalEl(rowWrap, m) {
         lines,
         pending: m.terminal.pending || null,
         owner: m.terminal.owner || m.uid || myUid,
+        pub: true,
       };
       try {
         const res = await runTerminalCommand(raw, ctx);
@@ -628,6 +646,7 @@ function wireChatTerminalEl(rowWrap, m) {
 
 window.openFullscreenTerminal = openFullscreenTerminal;
 window.closeFullscreenTerminal = closeFullscreenTerminal;
+window.terminalResetOnLogout = terminalResetOnLogout;
 window.openChatTerminalCommand = openChatTerminalCommand;
 window.chatTerminalCardHTML = chatTerminalCardHTML;
 window.wireChatTerminalEl = wireChatTerminalEl;

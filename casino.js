@@ -26,6 +26,8 @@ const utcDay = () => new Date().toISOString().slice(0, 10);
 
 let view = 'lobby';     // the lobby, or the id of the game on screen
 let live = 0;           // goes up whenever the page changes, so animations from before stop
+let held = 0;           // won Orbs that aren't shown yet: the wheel, reels or ball are still moving
+let asking = 0;         // one-click bets on their way to the server
 const recent = {};      // game id -> last results, newest first
 const casinoRec = () => (typeof myProfile !== 'undefined' && myProfile && myProfile.casino && typeof myProfile.casino === 'object' ? myProfile.casino : {});
 const gamesLeft = () => { const c = casinoRec(); return DAY_GAMES - (c.day === utcDay() ? Math.max(0, Number(c.n) || 0) : 0); };
@@ -33,28 +35,35 @@ const infinite = () => typeof myProfile !== 'undefined' && !!myProfile && (myPro
 const balance = () => (infinite() ? Infinity : typeof myProfile !== 'undefined' && myProfile ? Math.floor(myProfile.orbs || 0) : 0);
 
 // ---------- talking to the server ----------
-async function call(game, action, body) {
+// what a bet costs, for the payment window
+const costOf = (game, action, body) => Number(game === 'cases' ? (CASES[body && body.box] || {}).price : game === 'mega' ? 1000
+  : game === 'blackjack' && action === 'double' ? (casinoRec().open || {}).b
+  : body && (body.bet || (Array.isArray(body.bets) ? body.bets.reduce((s, r) => s + (Number(r.a) || 0), 0) : 0))) || 0;
+// quiet: no message when it fails (Crash asks again by itself)
+async function call(game, action, body, quiet) {
+  const at = live, quick = action === 'play';
   const send = pay => orbsCall('casino', Object.assign({ game, action }, body || {}, pay || {}));
   const apply = j => {
     if (j.orbs != null && typeof myProfile !== 'undefined' && myProfile) myProfile.orbs = j.orbs;
+    if (quick && at === live && j.payout > 0 && j.paidWith && j.paidWith.isMain && j.paidWith.owner === myUid) held += j.payout;   // (result() shows it)
     if (j.paidWith && !j.paidWith.isMain && typeof bankSyncOnLogin === 'function') bankSyncOnLogin();
     if (j.fair && game !== 'fair') rememberBet(game, body, j);
     if (body && Number(body.bet) >= 1e6 && typeof eggFind === 'function') eggFind('bigbet');   // (an easter egg: a million on one game)
     showTop();
     return j;
   };
+  if (quick) asking++;
   try {
     return apply(await send());
   } catch (x) {
     if (x && x.needCard && typeof bankWithPayment === 'function') {
       const label = `Casino · ${GAME_BY_ID[game] ? GAME_BY_ID[game].name : game}`;
-      const amt = Number(body && (body.bet || (Array.isArray(body.bets) ? body.bets.reduce((s, r) => s + (Number(r.a) || 0), 0) : 0))) || 0;
-      try { return apply(await bankWithPayment(label, amt, send)); }
+      try { return apply(await bankWithPayment(label, costOf(game, action, body), send)); }
       catch (x2) { if (!x2.cancelled) toast(x2.message || 'Something went wrong.', 'error'); throw x2; }
     }
-    toast(x.message || 'Something went wrong.', 'error');
+    if (!quiet) toast(x.message || 'Something went wrong.', 'error');
     throw x;
-  }
+  } finally { if (quick) { asking--; showTop(); } }
 }
 
 // ---------- Provably Fair (v4.67) ----------
@@ -273,7 +282,7 @@ async function renderRef() {
       : `<div class="cz-fair-change"><input type="text" id="cz-ref-new" maxlength="16" placeholder="Make your code (3 to 16 letters and digits)" autocomplete="off"><button type="button" class="cz-btn" id="cz-ref-make">Make code</button></div>`}
     ${r && r.canJoin ? `<div class="cz-fair-change"><input type="text" id="cz-ref-join" maxlength="16" placeholder="A friend's code" autocomplete="off"><button type="button" class="cz-btn" id="cz-ref-join-btn">Use code</button></div>` : ''}
     ${r && r.referredBy ? `<p class="cz-panel-text">You joined with ${e(r.referredBy)}'s code.</p>` : ''}
-    <p class="cz-panel-text cz-fine">New accounts can use a code on their first day, before their first Casino game. Accounts on the same device or network as the code's owner can't use it. Bets made with infinite Orbs don't pay referrals.</p>`;
+    <p class="cz-panel-text cz-fine">New accounts can use a code on their first day, before their first Casino game. Accounts on the same device or network as the code's owner can't use it. Your shares are paid from what the house keeps of a friend's bets, so after a big win part of them comes with later bets. Bets made with infinite Orbs or a credit card don't pay referrals.</p>`;
   el('cz-ref-close').onclick = () => toggleRef();
   if (el('cz-ref-copy')) el('cz-ref-copy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied.'); } catch (x) { el('cz-ref-link').select(); } };
   if (el('cz-ref-make')) el('cz-ref-make').onclick = async () => {
@@ -287,7 +296,7 @@ async function renderRef() {
 }
 function showTop() {
   if (!el('cz-bal')) return;
-  el('cz-bal').textContent = infinite() ? 'Inf' : fmt(balance());
+  el('cz-bal').textContent = infinite() ? 'Inf' : fmt(Math.max(0, balance() - held));
   const n = gamesLeft();
   el('cz-left').textContent = n > 0 ? `${n} game${n === 1 ? '' : 's'} left today` : 'No games left today. Resets at midnight UTC.';
   showOpenNote();
@@ -302,7 +311,7 @@ function showOpenNote() {
   el('cz-open-go').onclick = () => openGame(o.g);
 }
 function lobby() {
-  view = 'lobby'; live++;
+  view = 'lobby'; live++; held = 0;
   const page = el('cz-page');
   if (!page) return;
   const mega = casinoRec().mega;
@@ -316,7 +325,7 @@ function lobby() {
 }
 // the frame every game sits in: settings on one side, the game on the other, recent results under it
 function frame(id, sideHTML, stageHTML) {
-  view = id; live++;
+  view = id; live++; held = 0;
   const g = GAME_BY_ID[id], page = el('cz-page');
   page.innerHTML = `<div class="cz-game cz-g-${id}">
     <div class="cz-game-head"><button type="button" class="cz-back" id="cz-back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>All games</button>
@@ -362,6 +371,7 @@ function readBet(id, need) {
   return v;
 }
 function result(stake, payout, extra) {
+  if (held) { held = Math.max(0, held - payout); showTop(); }
   const box = el('cz-result');
   if (!box) return;
   const won = payout > stake, push = payout === stake && payout > 0;
@@ -414,6 +424,7 @@ function wireSeg(id, onPick) {
   const box = el(id);
   box.querySelectorAll('button').forEach(b => { b.onclick = () => { if (busyNow) return; box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); onPick(b.dataset.v); }; });
 }
+const segPick = (id, v) => el(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v)));
 const segValue = id => { const b = el(id) && el(id).querySelector('button.on'); return b ? b.dataset.v : null; };
 
 // Dice: a roll from 0.00 to 99.99, under or over your line
@@ -578,7 +589,7 @@ function rps() {
         const tie = j.house === pick;
         result(j.stake, j.payout, tie ? 'a tie' : `${RPS_NAMES[pick]} vs ${RPS_NAMES[j.house]}`);
         addRecent('rps', tie ? 'Tie' : j.payout ? 'Win' : 'Loss', j.payout > j.stake);
-      } catch (x) {} finally { if (mine === live) { busyNow = false; document.querySelectorAll('[data-rps]').forEach(x => { x.disabled = false; }); } }
+      } catch (x) { if (mine === live) el('cz-rps-house').innerHTML = ''; } finally { if (mine === live) { busyNow = false; document.querySelectorAll('[data-rps]').forEach(x => { x.disabled = false; }); } }
     };
   });
 }
@@ -957,15 +968,19 @@ function roulette() {
   };
   const takeOff = k => {
     if (spinning || !bets[k]) return;
-    bets[k] -= Math.min(bets[k], chip);
+    const off = Math.min(bets[k], chip);
+    bets[k] -= off; history.push([k, -off]);
     if (!bets[k]) delete bets[k];
     paint();
   };
   document.querySelectorAll('[data-rb]').forEach(b => {
     b.onclick = () => add(b.dataset.rb, chip);
-    b.oncontextmenu = ev => { ev.preventDefault(); takeOff(b.dataset.rb); };
-    let hold = 0;
-    b.addEventListener('touchstart', () => { hold = setTimeout(() => { hold = -1; takeOff(b.dataset.rb); }, 550); }, { passive: true });
+    let hold = 0, down = 0, x0 = 0, y0 = 0;
+    // (Android sends this for a long press too: the timer below already takes that chip off)
+    b.oncontextmenu = ev => { ev.preventDefault(); if (Date.now() - down > 1000) takeOff(b.dataset.rb); };
+    b.addEventListener('touchstart', ev => { clearTimeout(hold); down = Date.now(); x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; hold = setTimeout(() => { hold = -1; takeOff(b.dataset.rb); }, 550); }, { passive: true });
+    b.addEventListener('touchmove', ev => { if (hold !== -1 && Math.hypot(ev.touches[0].clientX - x0, ev.touches[0].clientY - y0) > 8) { clearTimeout(hold); hold = 0; } }, { passive: true });
+    b.addEventListener('touchcancel', () => { clearTimeout(hold); hold = 0; });
     b.addEventListener('touchend', ev => { if (hold === -1) ev.preventDefault(); clearTimeout(hold); hold = 0; });
   });
   document.querySelectorAll('[data-chipv]').forEach(b => {
@@ -975,8 +990,8 @@ function roulette() {
     if (spinning) return;
     const last = history.pop();
     if (!last) return;
-    bets[last[0]] -= last[1];
-    if (bets[last[0]] <= 0) delete bets[last[0]];
+    const v = (bets[last[0]] || 0) - last[1];
+    if (v > 0) bets[last[0]] = v; else delete bets[last[0]];
     paint();
   };
   el('cz-rt-clear').onclick = () => { if (!spinning) { bets = {}; history.length = 0; paint(); } };
@@ -1085,10 +1100,13 @@ function playing(on) {
     if (x.tagName === 'DIV') x.classList.toggle('locked', on); else x.disabled = on;
   });
 }
-function wireGiveUp(game, after) {
+// A game that was given up or cashed out in another tab: this one stops (and forgets its own ticket, not a newer game's).
+const GONE = 'That game is already over.';
+function dropStep(game, ticket, after) { const s = saved(game); if (s && s.ticket === ticket) save(game, null); after(); }
+function wireGiveUp(game, ticket, after) {
   el('cz-giveup').onclick = () => confirmAction({
     title: 'Give up this game?', body: 'You lose your bet.', confirmLabel: 'Give Up',
-    onConfirm: async () => { try { await call(game, 'forfeit'); save(game, null); after(); } catch (x) {} },
+    onConfirm: async () => { const t = ticket(); try { await call(game, 'forfeit', { ticket: t }); dropStep(game, t, after); } catch (x) { if (x.message === GONE) dropStep(game, t, after); } },
   });
 }
 
@@ -1103,7 +1121,7 @@ function mines() {
   let st = null, going = false;
   const mine = live;
   const stats = () => {
-    const m = st ? st.p.m : Number(el('cz-mines-n').value), k = st ? st.path.length : 0, bet = st ? st.b : Number(el('cz-bet').value) || 0;
+    const m = going ? st.p.m : Number(el('cz-mines-n').value), k = going ? st.path.length : 0, bet = going ? st.b : Number(el('cz-bet').value) || 0;
     el('cz-step-stats').innerHTML = `<span>Next tile<b>${fmtX(minesMult(m, k + 1))}</b></span><span>Now<b>${k ? fmtX(minesMult(m, k)) : '-'}</b></span>`;
     el('cz-cash').textContent = k ? `Cash out ${fmt(Math.min(WIN_MAX, Math.floor(bet * minesMult(m, k))))} Orbs` : 'Cash out';
     el('cz-cash').disabled = !k;
@@ -1116,8 +1134,10 @@ function mines() {
     if (i === hit) { t.classList.remove('dim'); t.classList.add('boom'); }
     t.disabled = true;
   });
+  const fresh = () => { if (!going && st) { st = null; reset(); } stats(); };   // (a new setting or bet: the last game's board goes)
+  const off = () => { if (mine !== live) return; going = false; playing(false); el('cz-mines-rand').classList.add('hidden'); clearResult(); fresh(); };
   const begin = s => {
-    st = s; going = true; playing(true); el('cz-mines-rand').classList.remove('hidden');
+    st = s; going = true; playing(true); el('cz-mines-rand').classList.remove('hidden'); el('cz-mines-n').value = s.p.m;
     reset();
     tiles().forEach(t => { t.disabled = false; });
     st.path.forEach(i => { const t = tiles()[i]; t.classList.add('gem'); t.innerHTML = GEM; t.disabled = true; });
@@ -1129,7 +1149,7 @@ function mines() {
     result(st.b, r.payout || 0, r.lost != null ? 'hit a mine' : `${st.path.length - (r.lost != null ? 1 : 0)} gem${st.path.length === 1 ? '' : 's'}`);
     addRecent('mines', r.payout ? fmtX(r.payout / st.b) : '0x', r.payout > st.b);
     save('mines', null);
-    showTop();
+    showTop(); stats();
   };
   const pick = async i => {
     if (!going || busyNow || st.path.includes(i)) return;
@@ -1141,6 +1161,7 @@ function mines() {
       const r = await call('mines', 'step', { ticket: st.ticket, path });
       if (mine !== live) return;
       t.classList.remove('wait');
+      if (r.gone) { toast(GONE); dropStep('mines', st.ticket, off); return; }
       st.path = path;
       if (r.over) { end(r); return; }
       t.classList.add('gem'); t.innerHTML = GEM; t.disabled = true;
@@ -1150,9 +1171,9 @@ function mines() {
   };
   tiles().forEach(t => { t.onclick = () => pick(Number(t.dataset.mt)); });
   el('cz-mines-rand').onclick = () => { const free = [...Array(25).keys()].filter(i => !st.path.includes(i)); if (free.length) pick(free[Math.floor(Math.random() * free.length)]); };
-  el('cz-mines-n').onchange = () => { store.set('mines_n', Number(el('cz-mines-n').value)); stats(); };
-  wireBet('mines', stats);
-  wireGiveUp('mines', () => { if (mine === live) { going = false; playing(false); reset(); clearResult(); stats(); } });
+  el('cz-mines-n').onchange = () => { store.set('mines_n', Number(el('cz-mines-n').value)); fresh(); };
+  wireBet('mines', fresh);
+  wireGiveUp('mines', () => st && st.ticket, off);
   el('cz-go').onclick = async () => {
     const bet = readBet('mines');
     if (bet == null || busyNow) return;
@@ -1167,7 +1188,7 @@ function mines() {
   el('cz-cash').onclick = async () => {
     if (!going || busyNow || !st.path.length) return;
     busyNow = true;
-    try { const r = await call('mines', 'cashout', { ticket: st.ticket, path: st.path }); if (mine === live) end(r); } catch (x) {} finally { busyNow = false; }
+    try { const r = await call('mines', 'cashout', { ticket: st.ticket, path: st.path }); if (mine === live) end(r); } catch (x) { if (x.message === GONE) dropStep('mines', st.ticket, off); } finally { busyNow = false; }
   };
   stats();
   resumeStep('mines').then(x => { if (!x || mine !== live) return; if (x.st) begin(x.st); }).catch(() => {});
@@ -1213,14 +1234,17 @@ function towers() {
     try {
       const r = await call('towers', 'step', { ticket: st.ticket, path });
       if (mine !== live) return;
+      if (r.gone) { toast(GONE); dropStep('towers', st.ticket, off); return; }
       st.path = path;
       if (r.over) { end(r); return; }
       save('towers', st); draw();
     } catch (x) {} finally { busyNow = false; }
   };
-  wireSeg('cz-tw-l', v => { store.set('towers_l', v); draw(); });
-  wireBet('towers', draw);
-  wireGiveUp('towers', () => { if (mine === live) { going = false; st = null; playing(false); clearResult(); draw(); } });
+  const fresh = () => { if (!going) st = null; draw(); };   // (a new setting or bet: the last game's board goes)
+  const off = () => { if (mine === live) { going = false; playing(false); clearResult(); fresh(); } };
+  wireSeg('cz-tw-l', v => { store.set('towers_l', v); fresh(); });
+  wireBet('towers', fresh);
+  wireGiveUp('towers', () => st && st.ticket, off);
   el('cz-go').onclick = async () => {
     const bet = readBet('towers');
     if (bet == null || busyNow) return;
@@ -1235,10 +1259,10 @@ function towers() {
   el('cz-cash').onclick = async () => {
     if (!going || busyNow || !st.path.length) return;
     busyNow = true;
-    try { const r = await call('towers', 'cashout', { ticket: st.ticket, path: st.path }); if (mine === live) end(r); } catch (x) {} finally { busyNow = false; }
+    try { const r = await call('towers', 'cashout', { ticket: st.ticket, path: st.path }); if (mine === live) end(r); } catch (x) { if (x.message === GONE) dropStep('towers', st.ticket, off); } finally { busyNow = false; }
   };
   draw();
-  resumeStep('towers').then(x => { if (!x || mine !== live || !x.st) return; st = x.st; going = true; playing(true); draw(); }).catch(() => {});
+  resumeStep('towers').then(x => { if (!x || mine !== live || !x.st) return; st = x.st; segPick('cz-tw-l', st.p.l); going = true; playing(true); draw(); }).catch(() => {});
 }
 
 // Crossing: lanes of traffic; each lane you cross pays more, one hit and it's over
@@ -1254,7 +1278,7 @@ function cross() {
     const l = level(), lanes = CROSS[l][1], n = st ? st.path : 0;
     let h = `<div class="cz-lane start">${!going && hitLane == null && !st ? `<div class="cz-runner">${RUNNER}</div>` : n === 0 && going ? `<div class="cz-runner">${RUNNER}</div>` : ''}</div>`;
     for (let i = 0; i < lanes; i++) {
-      const here = going ? i === n - 1 : hitLane === i;
+      const here = going || hitLane == null ? i === n - 1 : hitLane === i;
       h += `<div class="cz-lane ${i < n && hitLane !== i ? 'crossed' : ''} ${hitLane === i ? 'hit' : ''} ${going && i === n ? 'next' : ''}"><span class="cz-lane-x">${fmtX(crossMult(l, i + 1))}</span>${here ? `<div class="cz-runner ${hitLane === i ? 'down' : ''}">${RUNNER}</div>` : ''}${hitLane === i ? '<div class="cz-car"></div>' : ''}</div>`;
     }
     el('cz-road').innerHTML = h;
@@ -1280,14 +1304,17 @@ function cross() {
     try {
       const r = await call('cross', 'step', { ticket: st.ticket, path: n });
       if (mine !== live) return;
+      if (r.gone) { toast(GONE); dropStep('cross', st.ticket, off); return; }
       st.path = n;
       if (r.over) { end(r); return; }
       save('cross', st); draw();
     } catch (x) {} finally { busyNow = false; }
   };
-  wireSeg('cz-cr-l', v => { store.set('cross_l', v); draw(); });
-  wireBet('cross', () => draw());
-  wireGiveUp('cross', () => { if (mine === live) { st = null; setGoing(false); clearResult(); draw(); } });
+  const fresh = () => { if (!going) st = null; draw(); };   // (a new setting or bet: the last game's road goes)
+  const off = () => { if (mine === live) { setGoing(false); clearResult(); fresh(); } };
+  wireSeg('cz-cr-l', v => { store.set('cross_l', v); fresh(); });
+  wireBet('cross', fresh);
+  wireGiveUp('cross', () => st && st.ticket, off);
   el('cz-go').onclick = async () => {
     const bet = readBet('cross');
     if (bet == null || busyNow) return;
@@ -1302,10 +1329,10 @@ function cross() {
   el('cz-cash').onclick = async () => {
     if (!going || busyNow || !st.path) return;
     busyNow = true;
-    try { const r = await call('cross', 'cashout', { ticket: st.ticket, path: st.path }); if (mine === live) end(r); } catch (x) {} finally { busyNow = false; }
+    try { const r = await call('cross', 'cashout', { ticket: st.ticket, path: st.path }); if (mine === live) end(r); } catch (x) { if (x.message === GONE) dropStep('cross', st.ticket, off); } finally { busyNow = false; }
   };
   draw();
-  resumeStep('cross').then(x => { if (!x || mine !== live || !x.st) return; st = x.st; setGoing(true); draw(); }).catch(() => {});
+  resumeStep('cross').then(x => { if (!x || mine !== live || !x.st) return; st = x.st; segPick('cz-cr-l', st.p.l); setGoing(true); draw(); }).catch(() => {});
 }
 
 // cards: rank 1..13 (A..K), suit 0..3 (spades, hearts, diamonds, clubs)
@@ -1373,6 +1400,7 @@ function hilo() {
     try {
       const r = await call('hilo', 'step', { ticket: st.ticket, path });
       if (mine !== live) return;
+      if (r.gone) { toast(GONE); dropStep('hilo', st.ticket, off); return; }
       st.path = path;
       if (r.over) { end(r); return; }
       cards = r.cards; save('hilo', st);
@@ -1385,7 +1413,8 @@ function hilo() {
   el('cz-hl-l').onclick = () => move('l');
   el('cz-hl-s').onclick = () => move('s');
   wireBet('hilo');
-  wireGiveUp('hilo', () => { if (mine === live) { setGoing(false); cards = []; st = null; clearResult(); draw(); } });
+  const off = () => { if (mine === live) { setGoing(false); cards = []; st = null; clearResult(); draw(); } };
+  wireGiveUp('hilo', () => st && st.ticket, off);
   el('cz-go').onclick = async () => {
     const bet = readBet('hilo');
     if (bet == null || busyNow) return;
@@ -1400,7 +1429,7 @@ function hilo() {
   el('cz-cash').onclick = async () => {
     if (!going || busyNow) return;
     busyNow = true;
-    try { const r = await call('hilo', 'cashout', { ticket: st.ticket, path: st.path }); if (mine === live) end(r); } catch (x) {} finally { busyNow = false; }
+    try { const r = await call('hilo', 'cashout', { ticket: st.ticket, path: st.path }); if (mine === live) end(r); } catch (x) { if (x.message === GONE) dropStep('hilo', st.ticket, off); } finally { busyNow = false; }
   };
   draw();
   resumeStep('hilo').then(x => { if (!x || mine !== live || !x.st) return; st = x.st; cards = x.r.cards || []; setGoing(true); draw(); }).catch(() => {});
@@ -1517,7 +1546,18 @@ function runCrash(r, mine) {
   el('cz-cr-num').textContent = '1.00x'; el('cz-cr-num').className = 'cz-cr-num';
   el('cz-cash').textContent = 'Cash out';
   // the server holds this answer until the round ends, then settles it
-  const watch = () => call('crash', 'watch', { id: r.id }).then(j => { if (!j.over) return watch(); crashEnded(r, j, mine); }).catch(() => { if (!r.done) setTimeout(watch, 2000); });
+  // (it goes on after leaving the Casino, so an auto cash-out is still paid; no connection: said once, asked again less and less often)
+  const who = myUid;
+  let fails = 0;
+  const watch = () => {
+    if (myUid !== who) { if (crashRound === r) crashRound = null; return; }
+    if (r.done || crashRound !== r) return;
+    call('crash', 'watch', { id: r.id }, true).then(j => { fails = 0; if (!j.over) return watch(); crashEnded(r, j, mine); }).catch(x => {
+      if (r.done) return;
+      if (!fails && mine === live && myUid === who) toast(x.message || 'Something went wrong.', 'error');
+      setTimeout(watch, Math.min(30000, 2000 * 2 ** fails++));
+    });
+  };
   watch();
   const tick = () => {
     if (mine !== live || crashRound !== r) return;
@@ -1534,11 +1574,13 @@ function runCrash(r, mine) {
 function crashEnded(r, j, mine) {
   if (r.done) return;
   r.done = true; r.point = j.point; r.at = j.at;
-  busyNow = false;
   if (mine !== live) return;
+  busyNow = false;
   el('cz-go').classList.remove('hidden'); el('cz-cash').classList.add('hidden');
   el('cz-bet').disabled = false; el('cz-cr-auto').disabled = false;
   document.querySelectorAll('[data-cz-bet]').forEach(b => { b.disabled = false; });
+  // (settled elsewhere, and another round has ended since: how this one went isn't known any more)
+  if (j.payout === undefined || j.point == null) { drawCrash(null, 1, 'idle'); el('cz-cr-sub').textContent = 'This round is over.'; showTop(); return; }
   const paid = j.payout || 0;
   if (paid > 0) {
     result(r.bet, paid, `cashed out at ${fmtX(j.at)}`);
@@ -1574,7 +1616,7 @@ function drawCrash(r, m, state) {
   const rate = r ? r.rate : 0.17, tNow = Math.log(Math.max(1, m)) / rate;
   const tMax = Math.max(8, tNow * 1.15), mMax = Math.max(2, m * 1.2), pad = 36;
   const X = t => pad + (t / tMax) * (W - pad - 12), Y = v => H - pad - ((v - 1) / (mMax - 1)) * (H - pad - 16);
-  const css = getComputedStyle(document.documentElement);
+  const css = getComputedStyle(document.body);   // (themes set their colors there)
   g.strokeStyle = css.getPropertyValue('--divider') || 'rgba(255,255,255,.08)';
   g.fillStyle = css.getPropertyValue('--text-faint') || '#777';
   g.font = '11px Inter, sans-serif';
@@ -1598,7 +1640,7 @@ function drawCrash(r, m, state) {
 }
 
 // ---------- Mega Ticket: 1,000 Orbs, drawn 24 hours later, 1 in 100 wins 97,000 ----------
-let megaTimer = 0;
+let megaTimer = 0, megaShown = 0;   // megaShown: until when a drawn ticket's result stays up
 function mega() {
   frame('mega', `<div class="cz-stats"><span>Ticket<b>1,000 Orbs</b></span><span>Prize<b>97,000 Orbs</b></span><span>Chance<b>1 in 100</b></span></div>
     <button type="button" class="cz-go" id="cz-go">Buy a ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it. Come back then to see the result.</div>`,
@@ -1621,7 +1663,9 @@ function mega() {
           busyNow = true;
           try {
             const j = await call('mega', 'claim');
+            if (myProfile) myProfile.casino = Object.assign({}, casinoRec(), { mega: null });
             if (mine !== live) return;
+            megaShown = Date.now() + 2500;
             box.innerHTML = `<div class="cz-ticket ${j.won ? 'won' : ''}">${icon('mega', 54)}<span>${j.won ? 'It won 97,000 Orbs.' : 'It didn\'t win.'}</span></div>`;
             result(1000, j.payout || 0);
             addRecent('mega', j.won ? 'Won' : 'No', j.won);
@@ -1664,7 +1708,14 @@ function openGame(id) {
   clearInterval(megaTimer);
   OPENERS[id]();
 }
+let lastUid = null;
 window.openCasino = function () {
+  // someone else signed in: nothing of the last person stays
+  if (lastUid !== myUid) {
+    if (lastUid && el('casino-root')) delete el('casino-root').dataset.ready;
+    Object.keys(recent).forEach(k => delete recent[k]);
+    view = 'lobby'; live++; held = 0; busyNow = false; crashRound = null; megaPaint = null; lastUid = myUid;
+  }
   if (!shell()) return;
   if (view !== 'lobby' && OPENERS[view]) openGame(view); else lobby();
 };
@@ -1675,7 +1726,7 @@ window.casinoLeave = function () {
 window.casinoProfileChanged = function () {
   const v = el('casino-view');
   if (!v || v.classList.contains('hidden')) return;
-  showTop();
-  if (view === 'mega' && megaPaint && !busyNow) megaPaint();
+  if (!asking) showTop();   // (it would give a bet's result away)
+  if (view === 'mega' && megaPaint && !busyNow && Date.now() > megaShown) megaPaint();
 };
 })();

@@ -40,8 +40,8 @@ await allow('Bob still edits the rest of his profile', set('Bob', 'Bob', { bio: 
 await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf('Newbie'), { username: 'Newbie' }]);
 await db.query('delete from public.accounts where id = $1', [uidOf('Newbie')]);
 await deny('a new account can\'t start already referred', as(db, 'Newbie', 'insert into public.users (id, data) values ($1, $2)',
-  ['Newbie', JSON.stringify({ username: 'Newbie', authUid: uidOf('Newbie'), orbs: 50, referredBy: 'Bob' })]));
+  ['Newbie', JSON.stringify({ username: 'Newbie', authUid: uidOf('Newbie'), createdAt: { $t: Date.now() }, orbs: 50, referredBy: 'Bob' })]));
 await allow('...but can be made without it', as(db, 'Newbie', 'insert into public.users (id, data) values ($1, $2)',
-  ['Newbie', JSON.stringify({ username: 'Newbie', authUid: uidOf('Newbie'), orbs: 50 })]));
+  ['Newbie', JSON.stringify({ username: 'Newbie', authUid: uidOf('Newbie'), createdAt: { $t: Date.now() }, orbs: 50 })]));
 
 process.exit(summary() ? 1 : 0);

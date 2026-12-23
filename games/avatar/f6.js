@@ -134,6 +134,17 @@ export function model(url) {
   if (!models.has(url)) models.set(url, fetch(url).then(r => { if (!r.ok) throw new Error('model ' + r.status); return r.arrayBuffer(); }).then(readGLB).catch(e => { models.delete(url); throw e; }));
   return models.get(url);
 }
+// three.js leaves a listener of every renderer on what it drew, and what is shared here outlives them all: call this before
+// a renderer is thrown away, or it stays in memory. Everything stays usable, a renderer that is still open sends it to the
+// graphics card again.
+const loose = g => g.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const t of [o.material.map, o.material.emissiveMap]) if (t) t.dispose(); o.material.dispose(); });
+export function freeShared() {
+  for (const e of textures.values()) e.t.dispose();
+  for (const x of [...drawn.values(), ...blocks.values(), ...Object.values(made), ...Object.values(mats)]) x.dispose();
+  for (const m of models.values()) m.then(x => loose(x.group), () => {});
+}
+// a picture or model from a file on this device, once nobody needs it any more (the item maker)
+export function forget(url) { const e = textures.get(url); if (e) { e.t.dispose(); textures.delete(url); } models.delete(url); }
 
 // ---------------- the body ----------------
 const HEAD_Y = 4.65, CUBE = [1.25, 1.25, 1.25];

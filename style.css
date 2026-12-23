@@ -2809,6 +2809,7 @@ body.is-mobile .rail-item { width: 44px; height: 44px; }
 .modal-overlay { z-index: 100; animation: frxFade .14s ease; }
 .ds-settings-layer { z-index: 150; }
 #confirm-modal { z-index: 400; }
+#card-pay-modal { z-index: 1300; }   /* (the Black Market window, 1200, and the Terminal, 950, ask for payments too) */
 #toast-stack { z-index: 1000; }
 .modal-overlay:not(.ds-settings-layer) > .modal-box {
   animation: frxPop .18s cubic-bezier(.2,.9,.3,1.15);
@@ -3735,6 +3736,7 @@ body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: 
 .fg-window .ts-input:focus{outline:none;border-color:var(--accent)}
 .fg-window .ts-input.wrong{border-color:#e34b4b;animation:tsShake .2s}
 @keyframes tsShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+@media (prefers-reduced-motion: reduce){.fg-window .ts-input.wrong{animation:none}}
 .fg-window .ts-overlay,.fg-window .at-overlay{position:absolute;inset:0;top:42px;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6)}
 .fg-window .ts-card{text-align:center;padding:24px 28px;background:var(--card-bg);border:1px solid var(--border-strong);border-radius:14px;max-width:430px;box-shadow:var(--shadow-lg)}
 .fg-window .ts-title{font-family:var(--font-display,inherit);font-size:1.9rem;letter-spacing:.05em;color:var(--accent);text-transform:uppercase}
@@ -3987,6 +3989,7 @@ body.theme-light .fg-window .fg-chip b { color: var(--text-normal); }
 /* Touch: no double-tap zoom or accidental text selection while playing, canvases own their gestures */
 .fg-window button, .fg-tile { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .fg-window canvas { touch-action: none; max-width: 100%; }
+.fg-window :is(.gd-canvas, .st-canvas, .bk-canvas) { object-fit: contain; }   /* (never pulled out of shape when the phone turns during a run) */
 .fg-stage { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 
 @media (max-width: 760px) {
@@ -4641,6 +4644,7 @@ body.is-mobile .sic-try > .sic-ping-test { border-radius: 22px; }
 html.is-shaking { overflow: hidden; background: #000; }
 html[data-no-shake] .ds-unsaved.shake,
 html[data-no-shake] .fg-window .mm-card.shake,
+html[data-no-shake] .fg-window .ts-input.wrong,
 html[data-no-shake] .wordle-row.shake { animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .fx-equinox .fx-letters, .fx-echo { animation: none; }
@@ -4732,6 +4736,25 @@ html[data-epilepsy] .fx-echo { display: none; }
 html[data-epilepsy] #terminate-screen .term-wall { opacity: .8; }
 html[data-epilepsy] #terminate-screen .term-title::before,
 html[data-epilepsy] #terminate-screen .term-title::after { display: none; }
+/* The same list for both: Epilepsy mode, and a computer or phone that asks for less motion. Shop themes (behind SapphireAI too),
+   nameplates, frames, rare names, the garden's weather and the jail window's Overdrive stand still; an effect's particles stand
+   spread out over the profile instead of falling. */
+html[data-epilepsy] :is(.nameplate-aurora, .nameplate-galaxy, .nameplate-lava, .frame-custom-glow, .frame-neon, .frame-rainbow, .frame-plasma, .fgb-beam, .fg-bot-dot, .smp-eq i, .jail-window-box.fxj-od, .fg-window .gg-wx-layer, .fg-window .gg-pet-body, .fg-window .gg-plot.ready, .fg-window .gg-plot.ready .gg-plant, .fg-window .ck-lucky, :is(.fg-window, .gag-item) :is(.r-super, .r-prismatic, .r-transcendent, .r-null)) { animation: none !important; }
+html[data-epilepsy] :is(body[class*="shop-anim-"], body[class*="shop-anim-"] #sapphire-ai-modal, .sic-theme-preview, .nameplate-blazing, .nameplate-starfall, .nameplate-aurora, .nameplate-cybergrid, .nameplate-galaxy, .nameplate-blackhole, .frame-custom-gradient, .frame-rainbow, .frame-plasma, .frame-eventhorizon)::before { animation: none !important; }
+html[data-epilepsy] :is(body[class*="shop-anim-"], .nameplate-shimmer)::after { animation: none !important; }
+html[data-epilepsy] :is([class*="effect-"] .particle) { animation: none !important; top: 12%; }
+html[data-epilepsy] :is([class*="effect-"] .particle):nth-child(4n+1) { top: 34%; }
+html[data-epilepsy] :is([class*="effect-"] .particle):nth-child(4n+2) { top: 58%; }
+html[data-epilepsy] :is([class*="effect-"] .particle):nth-child(4n+3) { top: 80%; }
+@media (prefers-reduced-motion: reduce) {
+  :is(.nameplate-aurora, .nameplate-galaxy, .nameplate-lava, .frame-custom-glow, .frame-neon, .frame-rainbow, .frame-plasma, .fgb-beam, .fg-bot-dot, .smp-eq i, .jail-window-box.fxj-od, .fg-window .gg-wx-layer, .fg-window .gg-pet-body, .fg-window .gg-plot.ready, .fg-window .gg-plot.ready .gg-plant, .fg-window .ck-lucky, :is(.fg-window, .gag-item) :is(.r-super, .r-prismatic, .r-transcendent, .r-null)) { animation: none !important; }
+  :is(body[class*="shop-anim-"], body[class*="shop-anim-"] #sapphire-ai-modal, .sic-theme-preview, .nameplate-blazing, .nameplate-starfall, .nameplate-aurora, .nameplate-cybergrid, .nameplate-galaxy, .nameplate-blackhole, .frame-custom-gradient, .frame-rainbow, .frame-plasma, .frame-eventhorizon)::before { animation: none !important; }
+  :is(body[class*="shop-anim-"], .nameplate-shimmer)::after { animation: none !important; }
+  :is([class*="effect-"] .particle) { animation: none !important; top: 12%; }
+  :is([class*="effect-"] .particle):nth-child(4n+1) { top: 34%; }
+  :is([class*="effect-"] .particle):nth-child(4n+2) { top: 58%; }
+  :is([class*="effect-"] .particle):nth-child(4n+3) { top: 80%; }
+}
 
 /* ============================================================
    PHONE REWORK (body.is-mobile only; desktop and tablets are untouched)
@@ -4832,7 +4855,9 @@ body.is-mobile #settings-modal > .modal-box { width: 100%; max-width: 100%; heig
 body.is-mobile #confirm-modal { align-items: center; }
 body.is-mobile #confirm-modal > .modal-box { width: calc(92vw / var(--ui-zoom, 1)); max-width: 420px; border-radius: 24px; animation: frxPop .22s cubic-bezier(.2,.9,.3,1.15); }
 body.is-mobile .ds-settings-layer { animation: frxSlideInRight .32s cubic-bezier(.22,.8,.3,1); }
+.modal-overlay.sheet-closing { pointer-events: none; }   /* (on its way out: a second tap doesn't press its buttons again) */
 body.is-mobile .modal-overlay.sheet-closing:not(.ds-settings-layer) { animation: frxBackdropOut .23s ease forwards; }
+body.is-mobile .modal-overlay.sheet-closing > * { pointer-events: none; }   /* a second tap on a button doesn't count while the window slides away */
 body.is-mobile .modal-overlay.sheet-closing:not(.ds-settings-layer) > .modal-box { animation: frxSheetDown .23s cubic-bezier(.4,0,.8,.4) forwards; }
 body.is-mobile .modal-overlay.sheet-closing#confirm-modal > .modal-box { animation: none; opacity: 0; transition: opacity .2s; }
 body.is-mobile .ds-settings-layer.sheet-closing { animation: frxSlideOutRight .23s cubic-bezier(.4,0,.8,.4) forwards; }
@@ -4968,6 +4993,9 @@ html[data-liquid-glass] .toast,
 html[data-liquid-glass] #mention-popup,
 html[data-liquid-glass] .mht-menu,
 html[data-liquid-glass] #user-panel,
+html[data-liquid-glass] #call-ring,
+html[data-liquid-glass] #vc-pop,
+html[data-liquid-glass] body.is-mobile #voice-panel,
 html[data-liquid-glass] body.is-mobile #mobile-user-pill {
   background:
     radial-gradient(120% 90% at 0% 0%, rgba(255,255,255,calc(.30 * var(--glass-hl, 1))) 0%, rgba(255,255,255,0) 55%),
@@ -5003,6 +5031,9 @@ html[data-liquid-glass] .toast,
 html[data-liquid-glass] #mention-popup,
 html[data-liquid-glass] .mht-menu,
 html[data-liquid-glass] #user-panel,
+html[data-liquid-glass] #call-ring,
+html[data-liquid-glass] #vc-pop,
+html[data-liquid-glass] body.is-mobile #voice-panel,
 html[data-liquid-glass] body.is-mobile #mobile-user-pill { background: rgba(44, 46, 56, .92) !important; }
 }
 html[data-liquid-glass] .server-menu, html[data-liquid-glass] .composer-action-menu, html[data-liquid-glass] #emoji-picker-panel,
@@ -5117,7 +5148,7 @@ body.is-mobile #app.member-list-open #member-panel { background: color-mix(in sr
 .sys-join .sys-ico { color: #3ba55d; }
 .sys-leave .sys-ico { color: #ed4245; }
 .sys-name { color: var(--text-normal); font-weight: 600; }
-.sys-time { margin-left: 4px; font-size: 11px; color: var(--text-faint); }
+.sys-time { flex: none; margin-left: 4px; font-size: 11px; white-space: nowrap; color: var(--text-faint); }
 @keyframes sysIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 body.is-mobile .sys-msg { margin: 4px 10px; font-size: 14px; }
 body.is-mobile .sys-ico { flex-basis: 32px; }
@@ -5178,6 +5209,12 @@ body.is-mobile .sys-ico { flex-basis: 32px; }
 .rpc-clock-ico svg { width: 16px; height: 16px; }
 .rpc-clock-val { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .rpc-preview .rpc-card { margin: 0; }
+/* the Join button next to a friend in a 3D game (v4.92) */
+.join-btn { flex-shrink: 0; height: 32px; padding: 0 16px; border: 0; border-radius: 6px; background: var(--online); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .16s ease; }
+.join-btn:hover { background: color-mix(in srgb, var(--online) 82%, #000); }
+.rpc-body .join-btn, .rpc-home-card .join-btn { margin-left: auto; }
+body.is-mobile .join-btn { height: 40px; border-radius: 20px; }
+body.is-mobile .rpc-home-card .join-btn { height: 34px; padding: 0 14px; }
 .rpc-none { color: var(--text-muted); font-size: 14px; padding: 4px 0; }
 .rpc-form { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; padding: 14px; border-radius: 12px; background: rgba(255,255,255,.04); }
 .rpc-form-title { font-weight: 800; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
@@ -5478,6 +5515,8 @@ body.is-mobile #attach-btn svg path { transform: scale(1.75); transform-origin: 
 
 /* phone: a channel or group keeps only search and members up top; tapping its name opens the rest in a sheet */
 body.is-mobile #chat-header:is([data-kind="channel"], [data-kind="group"]) :is(#mute-toggle, #pins-toggle, #bookmarks-toggle, #add-member-toggle, #leave-group-toggle) { display: none; }
+/* (a DM's name keeps its room next to the call button: Saved Messages is on the You page) */
+body.is-mobile #chat-header[data-kind="dm"] #bookmarks-toggle { display: none; }
 .as-title { padding: 2px 14px 10px; font-size: 18px; font-weight: 800; color: var(--text-header, var(--text-normal)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-item > svg { flex: none; width: 20px; height: 20px; }
 /* Discord's selected server has no glow */
@@ -6509,7 +6548,7 @@ body.is-mobile .shop-filter-select { flex: 1 1 130px; min-width: 0; }
   border: 1px solid rgba(255, 255, 255, .09);
 }
 .bank-kicker { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .9px; color: var(--accent); margin-bottom: 4px; }
-.bank-hero h2 { margin: 0; font-size: 22px; }
+.bank-hero h2 { margin: 0; font-size: 22px; color: #fff; }
 .bank-hero-sub { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
 .bank-orb-chip { font-size: 14px; padding: 7px 14px; }
 
@@ -6702,6 +6741,13 @@ body.is-mobile .shop-filter-select { flex: 1 1 130px; min-width: 0; }
 .bh-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; font-size: 12px; }
 .bh-amt.pos { color: #4ade80; font-weight: 700; }
 .bh-amt.neg { color: #f87171; font-weight: 700; }
+/* the light theme: the same colors, dark enough to read on white */
+body.theme-light .bank-alert-danger { color: #991b1b; }
+body.theme-light .bank-alert-warn { color: #92400e; }
+body.theme-light .bci-badge.is-def { color: #166534; }
+body.theme-light .bci-badge.is-lock { color: #3730a3; }
+body.theme-light .bc-int-warn, body.theme-light .bh-amt.neg { color: #b91c1c; }
+body.theme-light .bh-amt.pos { color: #15803d; }
 .bh-time { color: var(--text-muted); font-size: 11px; }
 
 .cpay-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
@@ -7383,6 +7429,8 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 .hd-msg { padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.42; word-break: break-word; white-space: pre-wrap; }
 .hd-msg.is-user { align-self: flex-end; max-width: 85%; background: var(--accent, #5865f2); color: #fff; }
 .hd-msg.is-bot { align-self: flex-start; max-width: 92%; background: var(--bg-secondary); color: var(--text-normal, var(--text-primary)); border: 1px solid var(--divider); }
+.hd-ask-text { margin-top: 6px; padding: 6px 8px; max-height: 160px; overflow-y: auto; border-radius: 6px; background: var(--bg-tertiary); }
+.hd-ask-row { display: flex; gap: 8px; margin-top: 8px; }
 .hd-msg-meta { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
 .hd-empty { font-size: 12.5px; color: var(--text-muted); text-align: center; margin: auto 0; padding: 12px; line-height: 1.45; }
 .hd-foot { display: flex; align-items: center; gap: 8px; padding: 10px; border-top: 1px solid var(--divider); background: var(--bg-secondary); flex-shrink: 0; }
@@ -7933,6 +7981,8 @@ html[data-night-light="1"]::after {
 /* Frixion Bank Security Tab + Frozen/Dynamic Badges */
 .bci-badge.is-frozen { background: rgba(239, 68, 68, .18); color: #f87171; border-color: rgba(239, 68, 68, .4); }
 .bci-badge.is-sec { background: rgba(56, 189, 248, .15); color: #38bdf8; border-color: rgba(56, 189, 248, .35); }
+body.theme-light .bci-badge.is-frozen { color: #b91c1c; }
+body.theme-light .bci-badge.is-sec { color: #0369a1; }
 .bank-card-item.is-frozen-item { border-color: rgba(239, 68, 68, .48); }
 .bsec-wrap { display: flex; flex-direction: column; gap: 14px; }
 .bsec-alerts { display: flex; flex-direction: column; gap: 10px; }
@@ -8896,6 +8946,7 @@ body.is-mobile .shop-cm-row { flex-wrap: nowrap; }
 /* the four upgrades (on the Bank Security tab's .bsec-card) */
 .dlv-up-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 .dlv-moot { display: block; margin-top: 6px; font-weight: 600; color: #fbbf24; }
+body.theme-light .dlv-moot { color: #92400e; }
 .dlv-price { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
 .dlv-price svg { color: #f0b232; flex-shrink: 0; }
 
@@ -9330,6 +9381,7 @@ body.fxj-open #toast-stack { z-index: 1300; }
 .jail-window-box.fxj-laser { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .jail-window-box.fxj-holding { transform: scale(.97); border-color: #fb923c; }
 .jail-window-box.fxj-od { border-color: #ea580c; animation: fxjOverdrive .45s ease-in-out infinite alternate; }
+html[data-epilepsy] .jail-window-box.fxj-od { box-shadow: 0 0 0 2px rgba(234, 88, 12, .75), 0 0 20px rgba(249, 115, 22, .55); }
 @keyframes fxjOverdrive {
   from { box-shadow: 0 0 0 2px rgba(234, 88, 12, .45), 0 0 12px rgba(249, 115, 22, .35); }
   to { box-shadow: 0 0 0 2px rgba(234, 88, 12, .8), 0 0 26px rgba(249, 115, 22, .7); }

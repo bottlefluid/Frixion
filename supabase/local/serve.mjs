@@ -108,7 +108,7 @@ function whoFrom(token) {
 const bearer = req => { const h = req.headers.authorization || ''; return h.startsWith('Bearer ') ? h.slice(7) : (req.headers.apikey || null); };
 
 // ---------------- PostgREST's part: /rest/v1/rpc/<function> ----------------
-const RPCS = new Set(['fx_commit', 'fx_get', 'fx_query', 'fx_routes', 'fx_get_many', 'fx_load']);
+const RPCS = new Set(['fx_commit', 'fx_get', 'fx_query', 'fx_routes', 'fx_get_many', 'fx_load', 'fx_recap']);
 // Postgres errors as PostgREST sends them (its status for each SQLSTATE)
 function statusFor(code, who) {
   if (code === '42501') return who.role === 'anon' ? 401 : 403;
@@ -434,6 +434,8 @@ const ENVS = {
   admin: { ...SB, FIRESTORE_URL: 'http://127.0.0.1:8080/v1/projects/liquidalt/databases/(default)/documents', FIRESTORE_BEARER: 'owner',
     AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1',
     OWNER_USERNAME: process.env.OWNER_USERNAME || 'Tester',
+    // (voice calls are signed with the service account's key online; here with one made for this run)
+    VOICE_KEY: crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey,
     AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2',
     PUTER_API_URL: `http://127.0.0.1:${PORT_AI_MOCK}`,
     GITHUB_API_URL: `http://127.0.0.1:${PORT_GH_MOCK}` },

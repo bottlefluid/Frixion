@@ -300,6 +300,7 @@
     let routesP = null, seq = 0;
     const inflight = new Set();   // writes on their way (waitForPendingWrites)
     const queue = [];             // ...those this page's live lists show already: { writes, at }, oldest first
+    const listening = new Set();  // { coll, load }: for readAgain()
     const watchers = new Set();   // live listeners, told when this page writes and when the database answers
     function tell(paths, results) {
       for (const fn of [...watchers]) { try { fn(paths, results); } catch (e) { console.warn('fdb listener:', e && e.message); } }
@@ -411,9 +412,21 @@
       f.channel = null; f.up = false;
       if (ch) db._removeChannel(ch);
     }
+    // Between visits only your own account and profile stay on this device (opts.uid: who is signed in). Other people's used
+    // to stay as well, until the browser's room for Frixion was full; those go the first time yours is kept.
+    const mineToKeep = (path, raw) => { const id = opts.uid && opts.uid(); return !opts.uid || (!!id && (path === 'accounts/' + id || !!(raw && raw.authUid === id))); };
+    let tidied = !opts.uid;
+    function tidy() {
+      tidied = true;
+      for (const k of Object.keys(storage)) if (/^fdb:(accounts|users)\//.test(k)) {
+        let raw = null; try { raw = JSON.parse(storage.getItem(k)).raw; } catch (e) {}
+        if (!mineToKeep(k.slice(4), raw)) storage.removeItem(k);
+      }
+    }
     function remember(path, raw, updatedAt) {
-      cache.set(path, { raw, updatedAt });
-      if (storage && KEEP.test(path)) { try { storage.setItem('fdb:' + path, JSON.stringify({ raw, updatedAt })); } catch (e) {} }
+      cache.delete(path); cache.set(path, { raw, updatedAt });
+      if (cache.size > 1000) cache.delete(cache.keys().next().value);   // (the one that was read longest ago)
+      if (storage && KEEP.test(path) && mineToKeep(path, raw)) { try { if (!tidied) tidy(); storage.setItem('fdb:' + path, JSON.stringify({ raw, updatedAt })); } catch (e) {} }
     }
     function saved(path) {
       if (cache.has(path)) return cache.get(path);
@@ -542,7 +555,8 @@
         } finally { inflight.delete(p); }
         res.forEach(r => { if (r.data !== undefined) remember(r.path, r.data, r.updatedAt); });
         if (item) queue.splice(queue.indexOf(item), 1);
-        tell(paths, res.map((r, i) => ({ path: r.path, data: r.data, updatedAt: r.updatedAt, gone: !!(writes[i] && writes[i].delete) })));
+        // (no data and not deleted: written, but this person can't read it any more, like a group they just left)
+        tell(paths, res.map((r, i) => ({ path: r.path, data: r.data, updatedAt: r.updatedAt, gone: !!(writes[i] && writes[i].delete), lost: r.data === null && !!writes[i] && !writes[i].delete && !writes[i].verify })));
         return res;
       },
       // this page's writes on their way to one document (docPath) or to a collection's documents: id -> [{ w, at }]
@@ -557,6 +571,9 @@
         }
         return out;
       },
+      // reads what is listened to in a collection once more: what you may see changed, and no live update says that
+      readAgain(collPath) { for (const l of [...listening]) if (l.coll === collPath) l.load(); },
+      _listening: listening,
       _watch(fn) { watchers.add(fn); return () => watchers.delete(fn); },
       _listen(target, args) { return listen(db, target, args); },
       _routeFor: routeFor,
@@ -771,30 +788,33 @@
       const when = del ? tsNum(payload.commit_timestamp) : -Infinity;
       if (take(del ? { id, raw: null, deletedAt: when > -Infinity ? when : null } : { id, raw: row.data, updatedAt: row.updated_at || null, live: true })) emit(false);
     }
-    // this page's own writes: on their way (results null), or the database's answers ({ path, data, updatedAt, gone })
+    // this page's own writes: on their way (results null), or the database's answers ({ path, data, updatedAt, gone, lost })
     const unwatch = db._watch((paths, results) => {
       if (stopped || ![...paths].some(ours)) return;
       for (const r of results || []) {
         if (!ours(r.path)) continue;
         const id = r.path.slice(r.path.lastIndexOf('/') + 1);
-        if (r.gone) take({ id, raw: null });
+        if (r.gone || (r.lost && !isDoc)) take({ id, raw: null });
         else if (r.data != null) take({ id, raw: r.data, updatedAt: r.updatedAt });
       }
       if (emitted) emit(false);
     });
+    const self = { coll: collPath, load };
+    db._listening.add(self);
     load();
     db._routeFor(collPath).then(route => {
       if (stopped) return;
       apply.route = route;
       unfollow = db._follow(route, isDoc ? target.id : null, {
         change: p => { if (!stopped) apply(p); },
-        // (a first read that's still fresh needs no second one; a reconnect, a slow start or a failed read does)
-        up: again => { if (!stopped && (again || failed || (emitted && Date.now() - initialLoadAt > 5000))) load(); },
+        // (what changed between the first read and this moment never comes by itself. A chat is always read again, or a message
+        // sent just then would stay away; anything else when the start took a while, after a reconnect or a failed read)
+        up: again => { if (!stopped && (again || failed || collPath.endsWith('/messages') || (emitted && Date.now() - initialLoadAt > 1500))) load(); },
       });
     }).catch(report);
     return function unsubscribe() {
       stopped = true;
-      unwatch();
+      unwatch(); db._listening.delete(self);
       if (refill) clearTimeout(refill);
       if (retry) clearTimeout(retry);
       if (unfollow) unfollow();

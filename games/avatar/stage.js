@@ -1,7 +1,7 @@
 // An avatar to look at and dress, on a little piece of the island: the Customize page and the item maker. It turns when you
 // drag it, comes closer when you scroll, looks at your mouse, and what you put on falls into place.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { createF6, buildParts } from './f6.js';
+import { createF6, buildParts, freeShared } from './f6.js';
 import { ACCESSORIES, isMove } from './items.js';
 import { lightUp } from './photo.js';
 
@@ -209,7 +209,7 @@ export function createStage(canvas, { look = null, items = null, shirt = '', nam
     inset(px) { if (V.wantLow === null) V.low = px; V.wantLow = px; dirty = true; }, get building() { return !!rising || falling.size > 0; },
     redraw() { dirty = true; }, zoom(z) { V.wantZoom = z; dirty = true; }, face(y) { V.wantYaw = y; dirty = true; },
     get doing() { return D ? D.kind : ''; }, stop() { D = null; dirty = true; },
-    dispose() { cancelAnimationFrame(raf); size.disconnect(); seen.disconnect(); offs.forEach(f => f()); a.dispose(); scene.traverse(o => { if (o.isMesh && o.userData.own) o.geometry.dispose(); }); gl.dispose(); gl.forceContextLoss(); },
+    dispose() { cancelAnimationFrame(raf); size.disconnect(); seen.disconnect(); offs.forEach(f => f()); a.dispose(); scene.traverse(o => { if (o.isMesh && o.userData.own) o.geometry.dispose(); }); freeShared(); gl.dispose(); gl.forceContextLoss(); },
   };
   if (land && build && !calm()) rise(); else if (land) whole();
   measure(); resize(); if (build && !calm()) assemble(land ? 0.9 : 0); step(0); render(); first = false; raf = requestAnimationFrame(frame);

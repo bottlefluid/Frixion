@@ -6,9 +6,10 @@
 // Loaded deferred after script.js, before shop-plus.js and shop-holiday.js, which use window.FxSeason.
 (() => {
   'use strict';
-  const VIEW = './season-view.js?v=5', CSS = 'season.css?v=3';
+  const VIEW = './season-view.js?v=6', CSS = 'season.css?v=3';
+  const RECAP = './recap.js?v=1', RECAP_CSS = 'recap.css?v=1';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
-  const S = { uid: '', st: null, at: 0, skew: 0, busy: null, err: '', phase: null, due: 0, view: null };
+  const S = { uid: '', st: null, at: 0, skew: 0, busy: null, err: '', phase: null, due: 0, view: null, css: null, tries: 0 };
   const subs = new Set(), ticks = new Set();
   const uid = () => (typeof myUid !== 'undefined' && myUid ? String(myUid) : '');
   const isOverlay = () => typeof OVERLAY_WINDOW !== 'undefined' && !!OVERLAY_WINDOW;
@@ -77,7 +78,7 @@
     clock(j.now);
     if (Array.isArray(j.months) && typeof loadSeasonMonths === 'function') loadSeasonMonths(j.months);   // (what this month and the ones before it added)
     tell(j, before);
-    badge();
+    badge(); recapRow();
     changed('status');
   }
   // Asks again (what a game just paid is sent first, so its XP counts). One at a time.
@@ -117,7 +118,7 @@
     if (before && before.season && j.season && before.season.id === j.season.id && j.xp.level > before.xp.level) {
       say(`Seasonal Pass level ${j.xp.level}.${j.ready ? ` You have ${j.ready} ${j.ready === 1 ? 'reward' : 'rewards'} to claim.` : ''}`);
     } else if (before && before.season && j.season && before.season.id === j.season.id && j.xp.endless > (before.xp.endless || 0)) {   // (past the last level)
-      say(`You earned ${fmtOrbs((j.xp.endless - (before.xp.endless || 0)) * j.season.endless.orbs)} more Orbs in the Seasonal Pass.`);
+      say(`${fmtOrbs((j.xp.endless - (before.xp.endless || 0)) * j.season.endless.orbs)} more Orbs are ready to claim in the Seasonal Pass.`);
     }
   }
   const ready = () => (S.st ? (S.st.ready || 0) + (S.st.prev ? S.st.prev.ready : 0) : 0);
@@ -127,14 +128,17 @@
   }
 
   // ---------- The pages (season-view.js, loaded when needed) ----------
+  const sheet = href => new Promise((ok, no) => {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = href; l.onload = ok; l.onerror = () => { l.remove(); no(new Error('no styles')); };
+    document.head.appendChild(l);
+  });
   function view() {
     if (!S.view) {
-      const css = new Promise(ok => {
-        const l = document.createElement('link');
-        l.rel = 'stylesheet'; l.href = CSS; l.onload = l.onerror = ok;
-        document.head.appendChild(l);
-      });
-      S.view = Promise.all([import(VIEW), css]).then(([m]) => m).catch(e => { S.view = null; throw e; });
+      S.css = S.css || sheet(CSS).catch(e => { S.css = null; throw e; });
+      // (another address only after the script itself failed: some browsers remember that, and two copies would claim twice)
+      const js = import(VIEW + (S.tries ? '&try=' + S.tries : '')).catch(e => { S.tries++; throw e; });
+      S.view = Promise.all([js, S.css]).then(([m]) => m).catch(e => { S.view = null; throw e; });
     }
     return S.view;
   }
@@ -143,6 +147,27 @@
     view().then(m => m.openPass(el)).catch(e => { console.warn('Seasonal Pass:', e); el.innerHTML = '<div class="shop-empty-state"><b>The Seasonal Pass didn\'t load</b><span>Check your connection, then open it again.</span></div>'; });
     if (!fresh(15 * SEC)) load();
   }
+  // Your 2026 (recap.js, loaded when it's opened): a row in the sidebar from New Year's Eve on, and one message about it
+  const R = { mod: null, css: null, tries: 0, year: 0 };
+  const recap = () => (S.st && S.st.recap) || 0;
+  function openRecap() {
+    if (!R.mod) {
+      R.css = R.css || sheet(RECAP_CSS).catch(e => { R.css = null; throw e; });
+      const js = import(RECAP + (R.tries ? '&try=' + R.tries : '')).catch(e => { R.tries++; throw e; });
+      R.mod = Promise.all([js, R.css]).then(([m]) => m).catch(e => { R.mod = null; throw e; });
+    }
+    R.mod.then(m => m.open()).catch(e => { console.warn('Your year:', e); say('It didn\'t load. Check your connection, then try again.', 'error'); });
+  }
+  function recapRow() {
+    const y = recap(), row = document.getElementById('home-recap');
+    if (row) row.classList.toggle('hidden', !y);
+    if (y !== R.year) { R.year = y; if (typeof updateMobileTabbar === 'function') updateMobileTabbar(); }
+    if (!y || isOverlay() || now() < Date.UTC(y, 11, 31, 5)) return;
+    const key = `frx_recap_${y}_${uid()}`;
+    try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
+    if (typeof goToast === 'function') goToast(`Your ${y} is ready. ${window.matchMedia('(hover: none)').matches ? 'Tap' : 'Click'} to open.`, openRecap);
+  }
+
   function changed(why) { subs.forEach(f => { try { f(why); } catch (e) { console.warn('Season page:', e); } }); }
 
   // Signed in, out, or as someone else: what the server said before was about another account
@@ -151,7 +176,7 @@
     if (id === S.uid) return;
     S.uid = id; S.st = null; S.at = 0; S.err = '';
     S.due = id ? Date.now() + 7000 : 0;   // (after everything else has loaded: this also counts "Open Frixion")
-    badge(); changed('user');
+    badge(); recapRow(); changed('user');
   }
 
   // ---------- Every second ----------
@@ -164,15 +189,17 @@
     ticks.forEach(f => { try { f(); } catch (e) {} });
     if (!id || isOverlay()) return;
     if (S.due && Date.now() >= S.due) { S.due = 0; load(); }
-    // a new day (new quests, "Open Frixion" again) while it's open
-    else if (S.st && !S.busy && S.st.daily && now() >= S.st.daily.endsAt && Date.now() - S.at > MIN) S.due = Date.now() + Math.random() * 15000;
+    // a new day (new quests, "Open Frixion" again) or a new month's pass (at midnight Eastern) while it's open
+    else if (S.st && !S.busy && [S.st.daily, S.st.season].some(x => x && now() >= x.endsAt) && Date.now() - S.at > MIN) S.due = Date.now() + Math.random() * 15000;
   }
   setInterval(tick, SEC);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   setTimeout(syncNames, 0);
+  const recapNav = document.getElementById('home-recap');
+  if (recapNav) { recapNav.onclick = openRecap; recapNav.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRecap(); } }; }
 
   window.FxSeason = {
-    now, left, clock, call, load, fresh, earned, ready, view, openPass, eventNow, phase: phaseNow, tabName, paintClocks, boxName,
+    now, left, clock, call, load, fresh, earned, ready, view, openPass, recap, openRecap, eventNow, phase: phaseNow, tabName, paintClocks, boxName,
     state: () => S.st, error: () => S.err, loading: () => !!S.busy,
     itemsCame: () => changed('items'),
     onChange: f => { subs.add(f); return () => subs.delete(f); },

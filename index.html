@@ -28,6 +28,7 @@
 <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="style.css?v=179">
 <link rel="stylesheet" href="casino.css?v=2">
+<link rel="stylesheet" href="voice.css?v=1">
 </head>
 <body>
 
@@ -138,7 +139,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <h1>Welcome back!</h1>
       <p class="sub" id="login-sub">Log in with your username and password.</p>
       <div class="auth-error" id="login-error"></div>
-      <div class="field"><label>Username</label><input type="text" id="login-username" autocomplete="username"></div>
+      <div class="field"><label>Username</label><input type="text" id="login-username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
       <div class="field"><label>Password</label><input type="password" id="login-password" autocomplete="current-password"></div>
       <button class="btn-primary" id="login-btn">Log In</button>
       <button type="button" class="btn-guest-login" id="guest-login-btn">Play as Guest</button>
@@ -160,7 +161,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <h1>Create an account</h1>
       <p class="sub">Pick a username and password. No email needed.</p>
       <div class="auth-error" id="register-error"></div>
-      <div class="field"><label>Username</label><input type="text" id="reg-username" maxlength="24" autocomplete="username"></div>
+      <div class="field"><label>Username</label><input type="text" id="reg-username" maxlength="24" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
       <div class="field"><label>Password</label><input type="password" id="reg-password" autocomplete="new-password"></div>
       <button class="btn-primary" id="register-btn">Continue</button>
       <div class="auth-switch">Already have an account? <a id="show-login">Log In</a></div>
@@ -250,6 +251,10 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <span>Seasonal Pass</span>
           <span class="hn-badge hidden" id="pass-ready-badge">0</span>
         </div>
+        <div class="home-nav-item hidden" id="home-recap" role="button" tabindex="0">
+          <span class="hn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 20.500h19"/><path d="M4.500 20.500v-8L8.500 9l4 3.500v8"/><path d="M12.500 11V4.500h7v16"/><path d="M16 8.500h.01M16 12.500h.01M16 16.500h.01M8.500 20.500v-4"/></svg></span>
+          <span>Your 2026</span>
+        </div>
         <div class="home-nav-item" data-home-view="shop">
           <span class="hn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg></span>
           <span>Shop</span>
@@ -310,6 +315,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <svg class="chat-header-chev" id="chat-header-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
       <span class="chat-topic hidden" id="chat-header-topic"></span>
       <div class="chat-header-actions">
+        <span class="hdr-icon-btn hidden" id="call-toggle" title="Start Voice Call" role="button" tabindex="0"></span>
         <span class="hdr-icon-btn hidden" id="screenshare-toggle" title="Share Screen" role="button" tabindex="0">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M9.5 10.5L12 8l2.5 2.5M12 8v5"/></svg>
         </span>
@@ -989,7 +995,13 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: create channel ============ -->
 <div class="modal-overlay hidden" id="create-channel-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Create Text Channel</h2><span class="x" data-close="create-channel-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Create Channel</h2><span class="x" data-close="create-channel-modal">✕</span></div>
+    <div class="field"><label id="new-channel-type-label">Channel Type</label>
+      <div class="ch-types" id="new-channel-types" role="radiogroup" aria-labelledby="new-channel-type-label">
+        <button type="button" role="radio" data-type="text"><span class="hash">#</span><span><b>Text</b><small>Messages, pictures and polls</small></span></button>
+        <button type="button" role="radio" data-type="voice"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6"/><path d="M18 6.5a8 8 0 0 1 0 11"/></svg><span><b>Voice</b><small>Voice calls and screen sharing</small></span></button>
+      </div>
+    </div>
     <div class="field"><label>Channel Name</label><input type="text" id="new-channel-name" maxlength="20" placeholder="new-channel"></div>
     <div class="field"><label>Category</label><select id="new-channel-category" class="fld-input"></select></div>
     <div class="modal-actions">
@@ -1339,6 +1351,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="nav-item" data-pane="pane-appicon">App Icon</div>
       <div class="nav-item" data-pane="pane-accessibility">Accessibility</div>
       <div class="nav-item" data-pane="pane-notifications">Notifications</div>
+      <div class="nav-item" data-pane="pane-voice">Voice</div>
       <div class="nav-item" data-pane="pane-scheduled">Scheduled Messages</div>
       <div class="nav-item" data-pane="pane-applications">Applications</div>
       <div class="nav-label">App</div>
@@ -1580,6 +1593,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div id="payment-settings-root"></div>
     </div>
 
+    <div class="settings-pane hidden" id="pane-voice">
+        <h2>Voice</h2>
+        <div id="voice-settings"></div>
+        <div class="egg-tip">Try switching your microphone on and off during a call.</div>
+    </div>
+
     <div class="settings-pane hidden" id="pane-notifications">
         <h2>Notifications</h2>
         <p class="desc">Frixion notifies you about direct messages, group messages and messages that mention you (or @everyone) while you aren't looking at it. Muted chats don't notify you.</p>
@@ -1615,7 +1634,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
       <div class="settings-pane hidden" id="pane-applications">
         <h2>Applications</h2>
-        <p class="desc">Connect your Puter and GitHub accounts so SapphireAI can run AI models and Sapphire Code can read, edit, and build your projects.</p>
+        <p class="desc">Connect your GitHub account so Sapphire Code can read, edit and build your projects.</p>
         <div id="applications-pane-body"></div>
       </div>
 
@@ -1752,7 +1771,6 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <button class="admin-tab hidden" data-admin-tab="ips" id="admin-tab-ips">IP</button>
       <button class="admin-tab hidden" data-admin-tab="purgeperms" id="admin-tab-purgeperms">Purge Perms</button>
       <button class="admin-tab hidden" data-admin-tab="infai" id="admin-tab-infai">Infinite AI Tokens</button>
-      <button class="admin-tab hidden" data-admin-tab="move" id="admin-tab-move">Supabase</button>
     </div>
 
     <div class="admin-pane" id="admin-pane-players">
@@ -2440,19 +2458,6 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="admin-user-list" id="infai-list"></div>
       </div>
     </div>
-    <div class="admin-pane hidden" id="admin-pane-move">
-      <div class="purgeperm-pane">
-        <p class="purgeperm-note">Copies all of Frixion's data from Firebase into Supabase, for the switch. Each document copied uses one of Firebase's daily reads, so count first. Progress is saved on this device: if it stops (you close this, or the daily reads run out), press Carry On to continue.</p>
-        <div class="purgeperm-add" style="flex-wrap:wrap">
-          <button class="btn-secondary slim" id="move-count">Count</button>
-          <button class="btn-accent-inline slim" id="move-copy">Copy</button>
-          <button class="btn-secondary slim" id="move-stop" disabled>Stop</button>
-          <button class="btn-secondary slim" id="move-reset">Start Over</button>
-        </div>
-        <p class="purgeperm-note" id="move-status"></p>
-        <div class="admin-user-list" id="move-list"></div>
-      </div>
-    </div>
   </div>
 </div>
 
@@ -2870,6 +2875,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
+<script defer src="voice.js?v=1"></script>
 <script defer src="script.js?v=249"></script>
 <script defer src="bank.js?v=13"></script>
 <script defer src="hacker.js?v=13"></script>
@@ -2881,5 +2887,6 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <script defer src="terminal.js?v=5"></script>
 <script defer src="casino.js?v=7"></script>
 <script defer src="sapphire-ai.js?v=13"></script>
+<div hidden><div id="admin-pane-move"></div><div id="admin-tab-move"></div><button type="button" id="move-copy"></button><button type="button" id="move-count"></button><div id="move-list"></div><button type="button" id="move-reset"></button><div id="move-status"></div><button type="button" id="move-stop"></button></div>
 </body>
 </html>

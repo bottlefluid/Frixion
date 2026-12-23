@@ -5,7 +5,7 @@
 // chessGames/{id} (supabase/sql/021) is written only by this; the players can read it.
 //   POST /api/admin/chess { token, action, ... }
 //     queue               join the public queue, or keep your place (the page asks again every few seconds while
-//                         waiting); pairs you with whoever is waiting, closest rating first
+//                         waiting); pairs you with whoever is waiting, closest rating first (they get a notice too)
 //     unqueue             leave it (answers { game } instead when someone was paired with you first)
 //     challenge { to, color, rated }   challenge someone (they get a notice: chessIn on their profile)
 //     accept / decline { id }   (who was challenged)      cancel { id }   (who sent it)
@@ -78,8 +78,9 @@ export function timeState(d, now) {
   return { left, up: left <= 0 };
 }
 // Whether `side` can never checkmate, whatever both players do (FIDE: running out of time against that is a draw).
-// Helpmates count: K+N can mate a king that has any other man to block with (K+B vs K+N is mate in the corner), and
-// bishops that all stand on one square color can't mate unless the other side has something off that color.
+// Helpmates count: K+N can mate a king that has a pawn, rook, bishop or knight to block with (K+B vs K+N is mate in the
+// corner), but not one with only queens, which can always take the knight. Bishops that all stand on one square color
+// can't mate unless the other side has a pawn, a knight or a bishop off that color (rooks and queens can always step in).
 export function cantMate(fen, side) {
   const mine = [], theirs = [];
   let r = 0, f = 0;
@@ -92,8 +93,8 @@ export function cantMate(fen, side) {
   }
   if (!mine.length) return true;                                        // a lone king
   if (mine.some(x => x.p === 'p' || x.p === 'q' || x.p === 'r')) return false;
-  if (mine.length === 1 && mine[0].p === 'n') return !theirs.length;    // K+N: only against a bare king
-  if (mine.every(x => x.p === 'b' && x.sq === mine[0].sq)) return theirs.every(x => x.p === 'b' && x.sq === mine[0].sq);
+  if (mine.length === 1 && mine[0].p === 'n') return !theirs.some(x => x.p !== 'q');   // K+N
+  if (mine.every(x => x.p === 'b' && x.sq === mine[0].sq)) return !theirs.some(x => x.p === 'p' || x.p === 'n' || (x.p === 'b' && x.sq !== mine[0].sq));
   return false;                                                          // two knights, N+B, bishops on both colors
 }
 // What each side gets back from a bet game's pot: the winner what was taken from them plus the loser's whole amount
@@ -115,6 +116,8 @@ function potOut(d, result) {
   if (!(bet > 0)) return null;
   return win ? { w: win === 'w' ? st.w + bet : 0, b: win === 'b' ? st.b + bet : 0 } : st;
 }
+// what one side put in (as putIn in games/chess/chess.js)
+function putIn(d, side) { return d.bets && typeof d.bets === 'object' ? betsOf(d)[side] : Math.max(0, Math.floor(Number(d.bet) || 0)); }
 function finish(d, result, reason, now) {
   const out = { status: 'over', result, reason, endedAt: now, drawOffer: null };
   if (d.rated !== false && result) {
@@ -178,6 +181,8 @@ function kit(env, deps) {
           { fieldPath: `chess.${won ? 'wins' : lost ? 'losses' : 'draws'}`, increment: enc(1) });
       }
       if (tf.length) out.push({ transform: { document: docName(env, `users/${name}`), fieldTransforms: tf }, currentDocument: { exists: true } });
+      // (the All In easter egg: won with a bet of 10,000 or more)
+      if (d.pot === 'held' && putIn(d, side) >= 10000 && fin.result === (side === 'w' ? '1-0' : '0-1') && deps.eggEarned) out.push(...deps.eggEarned(env, name, 'allin'));
     }
     return out;
   };
@@ -262,6 +267,7 @@ export async function chessRoute(env, b, deps) {
           auth: authOf(meWhite ? u.authUid : tp.data.authUid, meWhite ? tp.data.authUid : u.authUid) }, now);
         const left = { status: 'left', game: id, at: now };
         const writes = [create(id, g), set(w.id, { status: 'matched', game: id, at: now }, w.updateTime),
+          notice(them, { at: now, from: me.name, kind: 'matched', id }),   // (they may have just left the chess window)
           // (my own place always, with a precondition, so two requests at once can't start two games)
           q ? set(qid, left, q.updateTime) : create(qid, { kind: 'queue', players: [me.name], tc: TC, rating: myElo, ...left })];
         if (await fsCommit(env, writes)) return { ok: true, now, game: id, data: shown(id, g) };
@@ -342,6 +348,9 @@ export async function chessRoute(env, b, deps) {
           fields = { ...startGame({ white, black, rated: d.rated !== false, ratings: { w: chessElo(prof2(white)), b: chessElo(prof2(black)) },
             auth: authOf(prof2(white).authUid, prof2(black).authUid) }, now), bet: 0, decidedAt: now };
           extra.push(notice(d.from, { at: now, from: me.name, kind: 'accepted', id }));
+          // (both had asked for a rematch: my own challenge to them is answered too, or it would block the next one)
+          const mineToo = (await fsQuery(env, 'chessGames', [['from', me.name], ['status', 'challenge']], OPEN_MAX + 5)).filter(x => x.data.to === d.from);
+          extra.push(...mineToo.map(x => set(x.id, { status: 'cancelled', decidedAt: now }, x.updateTime)));
         }
       }
     } else if (d.status === 'bets') {

@@ -36,19 +36,23 @@ function toFx(v) {
   throw oops(501, 'UNIMPLEMENTED', 'That kind of value isn\'t kept: ' + Object.keys(v).join());
 }
 const fieldsToFx = f => Object.fromEntries(Object.entries(f || {}).map(([k, x]) => [k, toFx(x)]));
-function fromFx(v, prefix) {
+// (a player can put anything on their own profile: a time that isn't one stays a plain map, and what's nested past MAX_DEEP
+// reads as null, so one bad value can't make every read of that profile fail)
+const MAX_TIME = 8.64e15, MAX_DEEP = 200;
+function fromFx(v, prefix, deep = 0) {
   if (v === null || v === undefined) return { nullValue: null };
   if (typeof v === 'boolean') return { booleanValue: v };
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : Number.isFinite(v) ? { doubleValue: v }
     : { doubleValue: v > 0 ? 'Infinity' : v < 0 ? '-Infinity' : 'NaN' };   // (as Firestore's REST API writes them: JSON has no Infinity)
   if (typeof v === 'string') return { stringValue: v };
-  if (Array.isArray(v)) return { arrayValue: v.length ? { values: v.map(x => fromFx(x, prefix)) } : {} };
+  if (deep >= MAX_DEEP) return { nullValue: null };
+  if (Array.isArray(v)) return { arrayValue: v.length ? { values: v.map(x => fromFx(x, prefix, deep + 1)) } : {} };
   const keys = Object.keys(v);
-  if (keys.length === 1 && keys[0] === '$t' && typeof v.$t === 'number') return { timestampValue: new Date(v.$t).toISOString() };
+  if (keys.length === 1 && keys[0] === '$t' && typeof v.$t === 'number' && Math.abs(v.$t) <= MAX_TIME) return { timestampValue: new Date(v.$t).toISOString() };
   if (keys.length === 1 && keys[0] === '$ref' && typeof v.$ref === 'string') return { referenceValue: prefix + v.$ref };
-  return { mapValue: { fields: fieldsFromFx(v, prefix) } };
+  return { mapValue: { fields: fieldsFromFx(v, prefix, deep + 1) } };
 }
-const fieldsFromFx = (o, prefix) => Object.fromEntries(Object.entries(o || {}).map(([k, x]) => [k, fromFx(x, prefix)]));
+const fieldsFromFx = (o, prefix, deep = 0) => Object.fromEntries(Object.entries(o || {}).map(([k, x]) => [k, fromFx(x, prefix, deep)]));
 
 // Firestore field paths: names joined by dots, a name with other characters in backticks
 function fieldPath(fp) {
@@ -90,6 +94,8 @@ const INF = '\u0000inf\u0000';
 const bigJson = v => JSON.stringify(v, (k, x) => (typeof x === 'number' && (x === Infinity || x === -Infinity) ? (x > 0 ? INF : '-' + INF) : x))
   .replace(/"(-?)\\u0000inf\\u0000"/g, (m, sign) => sign + '1e309');
 export { bigJson as _bigJsonForTests };
+// One of the database's own functions that only the server's key may call (public.fx_recap)
+export const callDb = (env, name, args) => (env && env.SUPABASE_URL && env.SUPABASE_SECRET_KEY ? rpc(env, name, args) : Promise.reject(new Error('Supabase isn\'t set up here.')));
 async function rpc(env, name, args) {
   const key = env.SUPABASE_SECRET_KEY;
   const r = await fetch(`${String(env.SUPABASE_URL).replace(/\/+$/, '')}/rest/v1/rpc/${name}`, { method: 'POST',

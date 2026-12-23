@@ -422,7 +422,7 @@ export async function fbiAction(action, ctx) {
     if (want && want.length > 60) fail(400, 'That is too many cards at once.');
     for (let i = 0; i < 5; i++) {
       const { u, hk, rest } = await load([deps.walletPath(me.name)]);
-      if (jailedNow(hk, u)) fail(403, "You can't do that from jail.");
+      if (until !== 0 && jailedNow(hk, u)) fail(403, "You can't do that from jail.");   // (unfreezing is fine, or nobody could pay their bail)
       if (hk.protections.absoluteZero !== true) fail(403, 'You need the Absolute Zero Transactions Freezer for that.');
       const wal = rest[0] && rest[0].data ? rest[0].data : {};
       const myIds = [...new Set((Array.isArray(wal.cardIds) ? wal.cardIds : []).map(x => String(x || '')).filter(Boolean))];

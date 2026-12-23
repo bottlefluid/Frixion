@@ -151,7 +151,11 @@
     if (ownedLocal(cat, id)) return null;
     const sp = plus();
     if (sp && typeof sp.pendingFor === 'function') {
-      try { const p = sp.pendingFor(cat, id); if (p) return { at: num(p.readyAt) }; } catch (_) {}
+      try {
+        const p = sp.pendingFor(cat, id);
+        if (p) return { at: num(p.readyAt) };
+        if (nowS() < st.pending.get(keyOf(cat, id))) st.pending.delete(keyOf(cat, id));   // (not due yet and not on its way: the order was cancelled)
+      } catch (_) {}
     }
     const at = st.pending.get(keyOf(cat, id));
     if (at != null && nowS() < at + ARRIVE_GRACE) return { at };

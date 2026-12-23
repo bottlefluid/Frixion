@@ -18,6 +18,7 @@ import { createFx } from './fx.js';
 import { gloveModel } from './gloves.js';
 import { createUi } from './ui.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
+import { freeShared } from '../avatar/f6.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
 import { createChat } from '../ocrng/chat.js';
@@ -39,8 +40,8 @@ const calm = () => document.documentElement.hasAttribute('data-epilepsy') || mat
 const QUIET = { play() {}, loop: () => ({ stop() {}, move() {} }), music() {}, listen() {}, set() {}, resume() {}, dispose() {} };
 
 // ---------------- opening and closing ----------------
-export async function open() {
-  if (G) return;
+export async function open({ join: friend } = {}) {   // friend: whose Join button you pressed (v4.92)
+  if (G) { if (friend && G.playing) follow(friend); return; }
   css();
   const api = API(), me = api.me();
   const g = G = {
@@ -68,7 +69,7 @@ export async function open() {
     await frames(3); if (gone()) return;
     loading(1); join(); g.playing = true; if (api.playing) api.playing('Slapfall');   // (your friends see it)
     g.slow = setInterval(slow, 250);
-    await sleep(260); if (gone()) return;
+    if (friend) { await follow(friend); if (gone()) return; } else await sleep(260); if (gone()) return;   // (you come out of the loading screen next to them)
     $q('.sf-load').classList.add('gone'); g.veil.to = 0; g.sfx.play('spawn'); g.fx.spawn(g.run.pos);
     setTimeout(() => { if (!gone()) $q('.sf-load').remove(); }, 700);
     fill(g);
@@ -88,7 +89,7 @@ export function close() {
   if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
   g.others.forEach(o => o.p.dispose()); if (g.p) g.p.dispose();
   for (const k of ['world', 'fx', 'sky', 'sfx']) if (g[k] && g[k].dispose) try { g[k].dispose(); } catch (e) { console.error(e); }
-  if (g.gl) { g.gl.dispose(); g.gl.forceContextLoss(); }
+  if (g.gl) { freeShared(); g.gl.dispose(); g.gl.forceContextLoss(); }
   g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('slapfall-open'); G = null;
 }
 // The other places are built while you're in one. (One that couldn't be is asked for again when you go there.)
@@ -292,16 +293,34 @@ function enter(id, spot) {
 }
 // Through white cloud to another place (or back to the start of the lobby). Only a tournament cuts in on a trip that is
 // still under way, and then the older one goes no further.
-async function go(id, { spot, sound } = {}) {
+async function go(id, { spot, sound, to } = {}) {   // to: the friend you want to stand next to
   const g = G; if (g.going) return; const trip = ++g.trip, off = () => G !== g || g.trip !== trip; g.going = true; g.veil.to = 1; if (sound) g.sfx.play(sound); endEmote(); ghostOff(); if (g.ui.isOpen) g.ui.close(); closeRing();
   if (id !== g.area) sync(); await sleep(g.veil.is > 0.9 ? 60 : 230); if (off()) return;
   try {
     if (!g.world.has(id)) { $q('.sf-veil span').classList.remove('hidden'); await g.world.load(id); if (off()) return; }
   } catch (e) { if (off()) return; console.error(e); g.ui.say(`${AREAS[id]} could not load. Try again in a moment.`, 'bad'); id = 'lobby'; }
   $q('.sf-veil span').classList.add('hidden'); const other = id !== g.area; enter(id, spot); g.net.update({ m: id }); g.net.sendPos(mine(), true);
+  if (to) { await standNextTo(to, off); if (off()) return; }
   if (other) g.sfx.music(id === 'lobby' ? 'lobby' : id === 'stage' ? 'stage' : 'arena');
   await frames(3); if (off()) return; g.going = false; g.veil.to = 0; g.sfx.play('spawn', { volume: 0.7 }); g.fx.spawn(g.run.pos);
   if (g.redo && !g.tour) rebuild();
+}
+// The Join button (v4.92): to the place a friend is in, right beside them. Nobody gets on the stage in the middle of a round.
+async function follow(uid) {
+  const g = G; let o; for (let i = 0; i < 60 && G === g && !(o = g.others.get(uid)); i++) await sleep(100);
+  if (G !== g || g.tour) return; const name = (o && o.data.name) || uid; if (!o) { g.ui.say(`${name} isn't in Slapfall right now.`); return; }
+  for (let i = 0; i < 20 && G === g && g.going; i++) await sleep(100); if (G !== g || g.tour) return;
+  const m = o.data.m; if (m === 'stage' || !Object.hasOwn(AREAS, m)) { g.ui.say(`${name} is in the tournament. They come back here after it.`); return; }
+  await go(m, { to: uid }); if (G !== g || g.area !== m) return; g.ui.say(`You joined ${name}.`, 'good'); if (API().egg) API().egg('plusone');
+}
+async function standNextTo(uid, off) {   // (they start sending where they are once somebody else is there; someone invisible stays it)
+  const g = G; let o; for (let i = 0; i < 40; i++) { o = g.others.get(uid); if (!o || o.data.m !== g.area || o.data.ghost) return; if (o.here && o.track.out.y > (g.world.place.kill ?? -70) + 20 && (i > 8 || !(o.track.last.a > 1))) break; await sleep(80); if (off()) return; }
+  if (!o || !o.here) return; const q = o.track.out, W = g.world.walk, y0 = W.floor(q.x, q.y + 0.5, q.z); if (q.y - y0 > 40) return;
+  for (const d of [6, 8, 4]) for (let i = 0; i < 8; i++) {
+    const a = (q.r || 0) + Math.PI + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.785, x = q.x + Math.sin(a) * d, z = q.z + Math.cos(a) * d, y = W.floor(x, y0 + 2.5, z, 0.8); if (Math.abs(y - y0) > 2) continue;
+    if (W.ray({ x: q.x, y: y0 + 3, z: q.z }, { x: (x - q.x) / d, y: 0, z: (z - q.z) / d }, d + 1) < d + 0.9) continue;
+    const yaw = Math.atan2(q.x - x, q.z - z); g.run.put(x, y + 0.05, z, yaw); g.cam.yaw = yaw + Math.PI + 0.6; g.cam.was.copy(g.run.pos); g.net.sendPos(mine(), true); return;
+  }
 }
 const mine = () => { const r = G.run; return { x: r.pos.x, y: r.pos.y, z: r.pos.z, r: r.yaw, a: r.act, hp: G.hp }; };
 function fell() {
@@ -687,7 +706,8 @@ function veil(dt) {
 function join() {
   const g = G, api = API();
   g.net = createNet(api.rtdb, api.firebase, g.me.uid, {
-    joined: (uid, d, already) => { add(uid, d); if (!already) g.chat.system(`${d.name || uid} joined the game.`, '#bdbdbd'); },
+    ...(api.personOf ? { nameOf: uid => api.personOf(uid).then(p => p && p.name) } : {}),
+    joined: (uid, d, already) => { add(uid, d); if (!already) Promise.resolve(api.personOf ? api.personOf(uid).catch(() => null) : d).then(p => { if (G === g) g.chat.system(`${(p && p.name) || uid} joined the game.`, '#bdbdbd'); }); },
     changed: (uid, d) => update(uid, d), left: uid => { const o = g.others.get(uid); if (o) g.chat.system(`${o.data.name || uid} left the game.`, '#bdbdbd'); remove(uid); remove(uid + BOT); },
     pos: function pos(uid, v) {
       if (v && v.bm) pos(uid + BOT, { m: v.bm, x: v.bx, y: v.by, z: v.bz, r: v.br, a: v.ba, hp: v.bh, t: v.t });

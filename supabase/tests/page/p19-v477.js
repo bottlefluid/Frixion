@@ -1,5 +1,5 @@
 // v4.77 in the page:
-// - #2: Live sidebar LIVE badges for screenshare (DM + Server Channel) + checkForNewVersion reload guard while sharing/watching
+// - #2: checkForNewVersion reload guard while sharing/watching
 // - #3a: Server AutoMod (Server Settings tab, blocked words, external links w/ Frixion exemption, anti-spam flood/duplicate, 5m cooldown, staff bypass)
 // - #3b: Message Forwarding (hover button + modal search across DMs & channels + optional comment -> renders .msg-forwarded card + passiton egg)
 // - #3c: Bookmarks / Saved Messages (hover toggle -> private users/{uid}/meta/bookmarks + header Saved Messages modal w/ search & remove + savedforlater egg)
@@ -17,43 +17,10 @@ check('v4.77: UPDATES has 4.77 and EGGS total is at least 102',
   UPDATES.some(u => u.v === '4.77') && EGGS.length >= 102 && !!EGG_BY_ID.centurion && !!EGG_BY_ID.savedforlater && !!EGG_BY_ID.passiton,
   { v: UPDATES[0].v, count: EGGS.length });
 
-// ---------- 2. Live Sidebar LIVE Badges (#2) ----------
-// 2a. DM sidebar LIVE badge when remote peer Sumi tracks presence on screen:dm:Sumi_Tester
-const remoteSb = window.supabase.createClient('http://127.0.0.1:54321', 'local-anon-key', {
-  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-});
-await until(() => ssDmWatched.has('dm:Sumi_Tester') && ssChannels.get('dm:Sumi_Tester')?.joined, 6000);
-const dmPeerCh = remoteSb.channel('screen:dm:Sumi_Tester', { config: { presence: { key: 'Sumi' } } });
-let dmPeerJoined = false;
-dmPeerCh.subscribe(st => { if (st === 'SUBSCRIBED') dmPeerJoined = true; });
-await until(() => dmPeerJoined, 5000);
-dmPeerCh.track({ sharing: true, uid: 'Sumi', name: 'Sumi', since: Date.now(), viewers: 0 });
-check('v4.77: DM row in sidebar shows green LIVE badge when remote peer shares screen',
-  !!(await until(() => !!document.querySelector('#dm-rows .dm-row[data-room="dm:Sumi_Tester"] .ss-side-live'), 5000)));
-dmPeerCh.untrack();
-check('v4.77: DM LIVE badge disappears immediately when remote peer stops sharing',
-  !!(await until(() => !document.querySelector('#dm-rows .dm-row[data-room="dm:Sumi_Tester"] .ss-side-live'), 5000)));
-await remoteSb.removeChannel(dmPeerCh);
-
-// 2b. Server channel sidebar LIVE badge when remote peer shares in #general via screen-srv:pcs01
-const srv = window.__myServers.find(s => s.id === 'pcs01');
-await selectServer(srv);
+// ---------- 2. The reload guard while sharing (#2) ----------
+// (the LIVE badges come from signed marks since v4.92: voice-duo.mjs channel)
+await selectServer(window.__myServers.find(s => s.id === 'pcs01'));
 await until(() => currentServerId === 'pcs01' && !!document.querySelector('#channel-rows .channel-row[data-room="ch:pcs01:general"]'), 6000);
-await until(() => ssSrvChannels.get('pcs01')?.joined, 6000);
-const remoteSb2 = window.supabase.createClient('http://127.0.0.1:54321', 'local-anon-key', {
-  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-});
-const srvPeerCh = remoteSb2.channel('screen-srv:pcs01', { config: { presence: { key: 'Sumi' } } });
-let srvPeerJoined = false;
-srvPeerCh.subscribe(st => { if (st === 'SUBSCRIBED') srvPeerJoined = true; });
-await until(() => srvPeerJoined, 5000);
-srvPeerCh.track({ sharing: true, uid: 'Sumi', name: 'Sumi', cid: 'general', tid: null });
-check('v4.77: server channel row shows green LIVE badge when remote peer shares in that channel',
-  !!(await until(() => !!document.querySelector('#channel-rows .channel-row[data-room="ch:pcs01:general"] .ss-side-live'), 5000)));
-srvPeerCh.untrack();
-check('v4.77: server channel LIVE badge disappears when remote peer stops sharing',
-  !!(await until(() => !document.querySelector('#channel-rows .channel-row[data-room="ch:pcs01:general"] .ss-side-live'), 5000)));
-await remoteSb2.removeChannel(srvPeerCh);
 
 // 2c. checkForNewVersion() does NOT auto-reload while actively sharing (shows versionBar instead)
 const realFetch = window.fetch;

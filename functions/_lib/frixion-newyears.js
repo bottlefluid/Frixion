@@ -33,6 +33,7 @@ const EVENT = EVENTS.find(e => e.id === 'newyears');
 // from each resolution. Every 4th one you pop has a limited item in it, until you have all of them.
 export const POPPERS = {
   id: 'y', kind: 'popper', earnFrom: EVENT.from, earnUntil: EVENT.endsAt, openUntil: EVENT.endsAt + 7 * DAY,
+  pass: JANUARY.id,   // (only this pass's rewards count for its 'claims' resolution)
   daily: true, free: 1, games: { per: 2000, max: 3 }, round: { game: 'confetti', max: 2, tiers: [[12, 1]] },
   every: 4, itemChance: 0.08,
   items: ['lim_c_th_afterparty', 'lim_c_bn_morningafter', 'lim_c_np_glitter', 'lim_c_pf_partylights', 'lim_c_pe_streamers', 'lim_c_dc_goldcrown', 'lim_c_mk_glitter', 'lim_c_bd_luckystar'],

@@ -3,7 +3,7 @@
 // No database needed: node supabase/tests/t-filter.mjs
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { censor, censorFor, filterExempt, buildFilterRegex, resetFilterCache } from '../../functions/_lib/frixion-filter.js';
+import { censor, censorFor, censorWord, filterExempt, buildFilterRegex, resetFilterCache } from '../../functions/_lib/frixion-filter.js';
 
 let bad = 0;
 const check = (name, ok, extra) => { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) { bad++; if (extra !== undefined) console.log('     ', extra); } };
@@ -12,14 +12,19 @@ const read = p => fs.readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'u
 // 1. the same matching as script.js (its functions are pulled out of the file and run)
 const src = read('../../script.js');
 const grab = re => { const m = src.match(re); if (!m) throw new Error('not found in script.js: ' + re); return m[0]; };
-const pageCode = [grab(/const LEET_CLASSES = [^\n]*/), grab(/function buildFilterRegex\(word\) \{[\s\S]*?\n\}/)].join('\n');
-const pageRegex = new Function(pageCode + '\nreturn buildFilterRegex;')();
+const pageCode = [grab(/const LEET_CLASSES = [^\n]*/), grab(/const filterLetters = [^\n]*/), grab(/const SHORT_FORM_RE = [^\n]*/), grab(/function buildFilterRegex\(word\) \{[\s\S]*?\n\}/), grab(/function censorWord\(text, word\) \{[\s\S]*?\n\}/)].join('\n');
+const { pageRegex, pageCensor } = new Function(pageCode + '\nreturn { pageRegex: buildFilterRegex, pageCensor: censorWord };')();
 const words = ['zorbo', 'b4d word', 'Ass', '!!!'];
 const samples = ['zorbo', 'Z0RB0 rocks', 'z o r b o', 'zzorrbboo', 'a zorbo. and b4dword', 'bad word', 'class assist', 'ASS', 'a$$ hat', 'plain', 'zorboz', '1zorbo'];
 for (const s of samples) for (const w of words) {
   const a = pageRegex(w), b = buildFilterRegex(w);
   check(`same match as the page: "${w}" in "${s}"`, (a ? s.replace(a, '#') : s) === (b ? s.replace(b, '#') : s));
 }
+for (const [word, text, want] of [
+  ['hell', "he'll be there, h3ll", "he'll be there, [CENSORED]"], ['ass', '4 $55, a$$', '4 $55, [CENSORED]'], ['a$$', 'I have a dog, ass', 'I have a dog, [CENSORED]'],
+  ['zorbot', "zorbo't, can't, 4:55", "[CENSORED], can't, 4:55"], ['ass', "as's @$$ 4$$ $4.55", '[CENSORED] [CENSORED] [CENSORED] $4.55'], ['were', "we're here", "we're here"],
+  ['1488', '1488 x', '[CENSORED] x'], ['\u043f\u0440\u0438\u0432\u0435\u0442', '\u041f\u0440\u0438\u0432\u0435\u0442, x', '[CENSORED], x'], ['ass', '\u00e9ass', '\u00e9ass'],
+]) check(`"${word}" in "${text}"`, pageCensor(text, word) === want && censorWord(text, word) === want, [pageCensor(text, word), censorWord(text, word)]);
 
 // 2. censor()
 const cfg = { words: ['zorbo', 'ass'], disabledWords: ['ass'], enabled: true };

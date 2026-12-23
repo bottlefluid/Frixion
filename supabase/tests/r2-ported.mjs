@@ -29,7 +29,7 @@ async function seed() {
   await user('Banned', { banned: true, bannedUntil: null });
   await user('Expired', { banned: true, bannedUntil: Date.now() - 1000 });
   // a profile from before Orbs and the Shop existed (no orbs field, no owned lists)
-  await setDoc('owner', 'users/Oldie', { username: 'Oldie', authUid: uidOf('Oldie'), avatarColor: '#5865f2', friends: [], incomingRequests: [], outgoingRequests: [], banned: false, op: false, premiumUntil: null });
+  await setDoc('owner', 'users/Oldie', { username: 'Oldie', authUid: uidOf('Oldie'), createdAt: { $t: Date.now() }, avatarColor: '#5865f2', friends: [], incomingRequests: [], outgoingRequests: [], banned: false, op: false, premiumUntil: null });
   await setDoc('owner', `accounts/${uidOf('Oldie')}`, { username: 'Oldie', at: 1 });
   await updateDoc('owner', 'users/Alice', { incomingRequests: ['Bob'] });
   // a sign-in that claimed Alice's name in accounts/ before the rules got stricter (Alice's profile names her own)
@@ -55,7 +55,7 @@ async function seed() {
   await setDoc('owner', 'servers/s1/threads/t5', { channelId: 'c3', name: 'secret thread', createdBy: 'Mo', messageCount: 0 });
   await setDoc('owner', 'servers/s1/threads/t5/messages/tm5', { uid: 'Mo', text: 'thread secret', createdAt: new Date() });
   await setDoc('owner', 'servers/s1/channels/c2', { name: 'bridged', autoDelete: false, discord: { channel: '111111111111111111', sig: 'abc', last: '1', since: '1' } });
-  await setDoc('owner', 'servers/s1/channels/c1/messages/m1', { uid: 'Bob', username: 'Bob', text: 'hello', createdAt: new Date(), reactions: {}, attachments: [{ url: 'https://x/a.png' }] });
+  await setDoc('owner', 'servers/s1/channels/c1/messages/m1', { uid: 'Bob', username: 'Bob', text: 'hello @Alice', createdAt: new Date(), reactions: {}, attachments: [{ url: 'https://x/a.png' }] });
   await setDoc('owner', 'servers/s1/channels/c1/messages/old1', { uid: 'Bob', username: 'Bob', text: 'old', createdAt: daysAgo(8) });
   await setDoc('owner', 'servers/s1/channels/c2/messages/old2', { uid: 'Bob', username: 'Bob', text: 'old but kept', createdAt: daysAgo(8) });
   await setDoc('owner', 'servers/s1/channels/c1/messages/poll1', { uid: 'Bob', username: 'Bob', createdAt: new Date(), type: 'poll', poll: { question: 'q', answers: [{ text: 'a' }, { text: 'b' }], allowMultiple: false, votes: { Alice: [0] } } });
@@ -79,7 +79,7 @@ async function seed() {
   await setDoc('owner', 'config/filter', { words: ['badword'] });
   await setDoc('owner', 'devices/dev_aaaa', { id: 'dev_aaaa', accounts: ['Alice'], banned: false });
   await setDoc('owner', 'devices/dev_bbbb', { id: 'dev_bbbb', accounts: ['Carol'], banned: true, banReason: 'x' });
-  await setDoc('owner', 'pushSubs/p1', { uid: 'Bob', endpoint: 'https://push.example/bob', p256dh: 'k', auth: 'a', muted: [] });
+  await setDoc('owner', 'pushSubs/p1', { uid: 'Bob', endpoint: 'https://fcm.googleapis.com/bob', p256dh: 'k', auth: 'a', muted: [] });
   await setDoc('owner', 'discordLinks/s1__c2', { sid: 's1', cid: 'c2', channel: '111111111111111111', at: 1, seen: 'x' });
   await setDoc('owner', 'rngSaves/Alice', { rolls: 5, name: 'Alice' });
   await setDoc('owner', 'rngCodes/RNG1', { reward: { rolls: 10 }, maxUses: 5, uses: 1 });
@@ -105,16 +105,16 @@ async function seed() {
   await deny('Eve changes which account her sign-in is', updateDoc('Eve', `accounts/${uidOf('Eve')}`, { username: 'Alice' }));
   await deny('Bob reads Alice\'s accounts/ entry', getDoc('Bob', `accounts/${uidOf('Alice')}`));
   await allow('Alice reads her own accounts/ entry', getDoc('Alice', `accounts/${uidOf('Alice')}`));
-  await allow('Newbie signs up: the profile first...', setDoc('Newbie', 'users/Newbie', { username: 'Newbie', authUid: uidOf('Newbie'), op: false, banned: false, premiumUntil: null, orbs: 50 }));
+  await allow('Newbie signs up: the profile first...', setDoc('Newbie', 'users/Newbie', { username: 'Newbie', authUid: uidOf('Newbie'), createdAt: { $t: Date.now() }, op: false, banned: false, premiumUntil: null, orbs: 50 }));
   await allow('...then its accounts/ entry', setDoc('Newbie', `accounts/${uidOf('Newbie')}`, { username: 'Newbie', at: 1 }));
-  await deny('Newbie makes a second profile', setDoc('Newbie', 'users/Newbie2', { username: 'Newbie2', authUid: uidOf('Newbie'), op: false, orbs: 50 }));
-  await deny('new sign-in Sneaky makes itself an admin', setDoc('Sneaky', 'users/Sneaky', { username: 'Sneaky', authUid: uidOf('Sneaky'), op: true, orbs: 50 }));
-  await deny('new sign-in Rich starts with 999999 Orbs', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), orbs: 999999 }));
-  await deny('new sign-in makes a profile tied to another sign-in', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Alice'), orbs: 50 }));
-  await deny('new sign-in starts out owning Shop items (v4.57)', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), orbs: 50, ownedThemes: ['aurora'] }));
-  await deny('...or wearing one', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), orbs: 50, equippedDecoration: 'halo' }));
-  await deny('...or with a two-color banner (Premium)', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), orbs: 50, bannerColor: 'linear-gradient(135deg,#123456,#654321)' }));
-  await deny('...or with Orbs written as text', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), orbs: '50' }));
+  await deny('Newbie makes a second profile', setDoc('Newbie', 'users/Newbie2', { username: 'Newbie2', authUid: uidOf('Newbie'), createdAt: { $t: Date.now() }, op: false, orbs: 50 }));
+  await deny('new sign-in Sneaky makes itself an admin', setDoc('Sneaky', 'users/Sneaky', { username: 'Sneaky', authUid: uidOf('Sneaky'), createdAt: { $t: Date.now() }, op: true, orbs: 50 }));
+  await deny('new sign-in Rich starts with 999999 Orbs', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), createdAt: { $t: Date.now() }, orbs: 999999 }));
+  await deny('new sign-in makes a profile tied to another sign-in', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Alice'), createdAt: { $t: Date.now() }, orbs: 50 }));
+  await deny('new sign-in starts out owning Shop items (v4.57)', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), createdAt: { $t: Date.now() }, orbs: 50, ownedThemes: ['aurora'] }));
+  await deny('...or wearing one', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), createdAt: { $t: Date.now() }, orbs: 50, equippedDecoration: 'halo' }));
+  await deny('...or with a two-color banner (Premium)', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), createdAt: { $t: Date.now() }, orbs: 50, bannerColor: 'linear-gradient(135deg,#123456,#654321)' }));
+  await deny('...or with Orbs written as text', setDoc('Rich', 'users/Rich', { username: 'Rich', authUid: uidOf('Rich'), createdAt: { $t: Date.now() }, orbs: '50' }));
 
   section('Your own profile');
   await allow('Alice edits her bio', updateDoc('Alice', 'users/Alice', { bio: 'hi' }));
@@ -588,9 +588,9 @@ async function seed() {
   section('Push notifications');
   await allow('Bob reads his device\'s subscription', getDoc('Bob', 'pushSubs/p1'));
   await deny('Alice reads Bob\'s subscription', getDoc('Alice', 'pushSubs/p1'));
-  await deny('Alice subscribes a device for Bob', setDoc('Alice', 'pushSubs/p2', { uid: 'Bob', endpoint: 'https://push.example/x' }));
-  await deny('Alice takes over Bob\'s subscription without its address', setDoc('Alice', 'pushSubs/p1', { uid: 'Alice', endpoint: 'https://push.example/alice' }));
-  await allow('the same device signing in as Alice takes it over', setDoc('Alice', 'pushSubs/p1', { uid: 'Alice', endpoint: 'https://push.example/bob' }));
+  await deny('Alice subscribes a device for Bob', setDoc('Alice', 'pushSubs/p2', { uid: 'Bob', endpoint: 'https://fcm.googleapis.com/x' }));
+  await deny('Alice takes over Bob\'s subscription without its address', setDoc('Alice', 'pushSubs/p1', { uid: 'Alice', endpoint: 'https://fcm.googleapis.com/alice' }));
+  await allow('the same device signing in as Alice takes it over', setDoc('Alice', 'pushSubs/p1', { uid: 'Alice', endpoint: 'https://fcm.googleapis.com/bob' }));
   await deny('Bob deletes it now that it\'s Alice\'s', delDoc('Bob', 'pushSubs/p1'));
   await allow('Alice turns it off', delDoc('Alice', 'pushSubs/p1'));
 
@@ -675,7 +675,7 @@ async function seed() {
   await deny('Rm gives himself purge perms', updateDoc('Rm', 'users/Rm', { purgePerm: true }));
   await deny('Mod (admin) gives Rm purge perms', updateDoc('Mod', 'users/Rm', { purgePerm: true }));
   await deny("Co (co-owner) gives Rm purge perms (the Owner's alone)", updateDoc('Co', 'users/Rm', { purgePerm: true }));
-  await deny('a new sign-in starts out with purge perms', setDoc('Pg', 'users/Pg', { username: 'Pg', authUid: uidOf('Pg'), orbs: 50, purgePerm: true }));
+  await deny('a new sign-in starts out with purge perms', setDoc('Pg', 'users/Pg', { username: 'Pg', authUid: uidOf('Pg'), createdAt: { $t: Date.now() }, orbs: 50, purgePerm: true }));
   await allow('Owner1 gives Rm purge perms', updateDoc('Owner1', 'users/Rm', { purgePerm: true }));
   await allow("Rm (purge perms) deletes Bob's message in a channel he can see", delDoc('Rm', 'servers/s1/channels/c1/messages/pp1'));
   await allow("...and posts Sapphire's purge card", setDoc('Rm', 'servers/s1/channels/c1/messages/pc1', { uid: 'bot-sapphire', username: 'Sapphire', purgeResult: { count: 1 }, createdAt: new Date() }));
@@ -686,7 +686,7 @@ async function seed() {
   await allow('Owner1 takes them away', commit('Owner1', [write('users/Rm', { merge: ['purgePerm'], exists: true })]));
   await deny("Rm can't purge any more", delDoc('Rm', 'servers/s1/channels/c1/messages/pp2'));
 
-  section('A server with 9 roles (the rules go through the first 8)');
+  section('A server with 9 roles (every role counts)');
   {
     // (positions added 2026-12-20 for 019's role order: real roles always have one, and Mo's Banner must sit above Bob)
     const roles = [{ id: 'everyone', name: '@everyone', permissions: EVERYONE, permsV2: true, position: 0 }];
@@ -700,7 +700,7 @@ async function seed() {
     await allow('Mo (8th role: Ban Members) bans Bob', commit('Mo', [write('servers/big', { set: { banInfo: { Bob: { by: 'Mo', at: 1, reason: '' } } }, merge: ['banInfo.Bob'], remove: { members: ['Bob'] }, union: { bannedUsers: ['Bob'] } })]));
     await deny('Kid (6 roles, none of them Ban Members) bans Dan', commit('Kid', [write('servers/big', { set: { banInfo: { Dan: { by: 'Kid' } } }, merge: ['banInfo.Dan'], remove: { members: ['Dan'] }, union: { bannedUsers: ['Dan'] } })]));
     await deny('Kid renames the server', updateDoc('Kid', 'servers/big', { name: 'pwned' }));
-    await deny('Dan (9th role: Administrator, past the 8 the rules read) renames it', updateDoc('Dan', 'servers/big', { name: 'pwned' }));
+    await allow('Dan (9th role: Administrator) renames it', updateDoc('Dan', 'servers/big', { name: 'Big 2' }));
     await allow('Mo pins a message', updateDoc('Mo', 'servers/big/channels/bc/messages/bm1', { pinned: true }));
     await deny('Kid pins a message', updateDoc('Kid', 'servers/big/channels/bc/messages/bm1', { pinned: false }));
     await allow('Mo makes a channel', setDoc('Mo', 'servers/big/channels/bc2', { name: 'x' }));
@@ -731,7 +731,7 @@ async function seed() {
   await deny('Blk messages Mod there now', setDoc('Blk', 'dms/Blk_Mod/messages/b3', { uid: 'Blk', text: 'hey', createdAt: new Date() }));
   await deny('Pal makes a DM with a block already in it', setDoc('Pal', 'dms/Fren_Pal', { participants: ['Pal', 'Fren'], autoDelete: true, blockedBy: ['Fren'] }));
   await allow('Pal makes a plain DM with Fren', setDoc('Pal', 'dms/Fren_Pal', { participants: ['Pal', 'Fren'], autoDelete: true }));
-  await allow('Blk unblocks Pest in their DM', commit('Blk', [write('dms/Blk_Pest', { remove: { blockedBy: ['Blk'] } })]));
+  await allow('Blk unblocks Pest, on his list and in their DM', commit('Blk', [write('users/Blk/meta/blocks', { remove: { list: ['Pest'] } }), write('dms/Blk_Pest', { remove: { blockedBy: ['Blk'] } })]));
   await allow('...and Pest can message him again', setDoc('Pest', 'dms/Blk_Pest/messages/b4', { uid: 'Pest', text: 'thanks', createdAt: new Date() }));
 
   section('Server deletion');
@@ -743,7 +743,7 @@ async function seed() {
   // Frixion's admins write there and anyone reads. Its rules are at the end of firestore.rules.
   section('Gavinperri (another site on this project)');
   {
-    await setDoc('owner', 'users/BanMod', { username: 'BanMod', authUid: uidOf('BanMod'), avatarColor: '#5865f2', orbs: 50, friends: [], incomingRequests: [], outgoingRequests: [], banned: true, bannedUntil: null, op: true, premiumUntil: null });
+    await setDoc('owner', 'users/BanMod', { username: 'BanMod', authUid: uidOf('BanMod'), createdAt: { $t: Date.now() }, avatarColor: '#5865f2', orbs: 50, friends: [], incomingRequests: [], outgoingRequests: [], banned: true, bannedUntil: null, op: true, premiumUntil: null });
     await setDoc('owner', `accounts/${uidOf('BanMod')}`, { username: 'BanMod', at: 1 });
     const D = 'site_gavinperri_doc', pics = 'site_gavinperri_images', d1 = `${D}/doc1`, lib = `${D}/library`;
     // What one save writes: the live copy and the same thing filed in its history (o changes one side or the other).
@@ -1036,9 +1036,9 @@ async function seed() {
     await allow('Dan gifts Premium: 1400 Orbs and the gift counted in the same transaction', commit('Dan', [
       write('users/Dan', { inc: { orbs: -1400, 'stats.giftsGiven': 1 } }),
       write('redeemCodes/GIFT465', { set: { code: 'GIFT465', type: 'premium', value: 3, createdBy: 'Dan', maxUses: 1, uses: 0, usedBy: [], redeemedBy: null, redeemedAt: null }, exists: false })]));
-    await deny('a new account starts with game time', setDoc('Fresh', 'users/Fresh', { username: 'Fresh', authUid: uidOf('Fresh'), op: false, banned: false, premiumUntil: null, orbs: 50, stats: { gameMinutes: 9000 } }));
-    await deny('a new account starts with gifts', setDoc('Fresh', 'users/Fresh', { username: 'Fresh', authUid: uidOf('Fresh'), op: false, banned: false, premiumUntil: null, orbs: 50, stats: { giftsGiven: 25 } }));
-    await allow('...but one that starts at zero signs up fine', setDoc('Fresh', 'users/Fresh', { username: 'Fresh', authUid: uidOf('Fresh'), op: false, banned: false, premiumUntil: null, orbs: 50, stats: { messagesSent: 0, reactionsGiven: 0, dmsStarted: 0, serversCount: 0 } }));
+    await deny('a new account starts with game time', setDoc('Fresh', 'users/Fresh', { username: 'Fresh', authUid: uidOf('Fresh'), createdAt: { $t: Date.now() }, op: false, banned: false, premiumUntil: null, orbs: 50, stats: { gameMinutes: 9000 } }));
+    await deny('a new account starts with gifts', setDoc('Fresh', 'users/Fresh', { username: 'Fresh', authUid: uidOf('Fresh'), createdAt: { $t: Date.now() }, op: false, banned: false, premiumUntil: null, orbs: 50, stats: { giftsGiven: 25 } }));
+    await allow('...but one that starts at zero signs up fine', setDoc('Fresh', 'users/Fresh', { username: 'Fresh', authUid: uidOf('Fresh'), createdAt: { $t: Date.now() }, op: false, banned: false, premiumUntil: null, orbs: 50, stats: { messagesSent: 0, reactionsGiven: 0, dmsStarted: 0, serversCount: 0 } }));
     await deny('Alice gives herself the Tester badge', updateDoc('Alice', 'users/Alice', { staffBadges: ['tester'] }));
     await deny('Mod (admin) gives Eve the Tester badge', updateDoc('Mod', 'users/Eve', { staffBadges: ['tester'] }));
     await allow('Co gives Eve the Tester badge', updateDoc('Co', 'users/Eve', { staffBadges: ['tester'] }));

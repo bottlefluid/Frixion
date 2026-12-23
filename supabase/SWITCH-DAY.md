@@ -50,8 +50,9 @@ so going back means publishing that pinned link, not main's.
 
 ## After
 
-- Firestore stays locked as a backup; only the server can read it (/move-to-supabase could copy again from it).
+- Firestore stays locked as a backup; only the server can read it.
 - Watch Supabase's Usage page (database size, egress, Realtime connections) for the first days.
-- move-to-supabase.html, the Owner panel's Supabase tab and /api/admin/move can go once nothing needs a copy any more.
+- move-to-supabase.html, the Owner panel's Supabase tab, /api/admin/move and t-move.mjs were taken out on 2026-12-23: copying
+  again would have written the old Firebase data over the current data.
 - The CLAUDE.md section about publishing Firestore rules for other sites becomes out of date (other sites' data now
   goes into Frixion's supabase/sql).

@@ -345,6 +345,8 @@ section('6. Christmas Day');
   let re = await season('Ivy', 'round_end', { round: rs.round, score: 50 });
   check('a round that ended too fast gives nothing', re.status === 200 && re.gave === 0, re);
   check('and can\'t be sent again', (await season('Ivy', 'round_end', { round: rs.round, score: 50 })).status === 409);
+  const slow = await season('Ivy', 'round_start'); ENV.SEASON_SHIFT_MS = String(Number(ENV.SEASON_SHIFT_MS) + 180000);
+  re = await season('Ivy', 'round_end', { round: slow.round, score: 25 }); check('one that took 3 minutes gives nothing, and says why', re.status === 200 && re.gave === 0 && re.late === true, re);
   let gave = 0, tt = ET(2026, 12, 25, 9);
   for (let i = 0; i < 6; i++) { at(tt); const s = await season('Ivy', 'round_start'); at(tt + 30500); const r = await season('Ivy', 'round_end', { round: s.round, score: 25 }); gave += r.gave; tt += 60000; }
   check('4 good rounds count, 2 gifts each', gave === 8, gave);
@@ -359,6 +361,10 @@ section('6. Christmas Day');
   const race = await Promise.all([1, 2, 3].map(() => season('Ivy', 'open', { n: 5 })));
   check('three windows opening the same 5 gifts: 5 opened', (await season('Ivy')).box.opened === 15 && race.reduce((s, r) => s + (r.opened ? r.opened.length : 0), 0) === 5, race.map(r => r.status));
   check('none left', (await season('Ivy', 'open')).status === 409);
+  // the quest about claiming a reward is done by that claim itself, in its own answer, and paid once
+  const pam = (await season('Pam')).box.have; x = await season('Pam', 'claim', { season: '2026-12', row: 'f', level: 5 });
+  check('claiming a pass reward finishes its quest right away', x.status === 200 && x.box.have === pam + 1 && x.box.quests.find(q => q.id === 'pass').done && x.news.length === 1 && x.got.n === 1, { have: [pam, x.box && x.box.have], news: x.news });
+  check('...once', (await season('Pam', 'claim', { season: '2026-12', row: 'f', level: 4 })).box.have === pam + 1 && (await season('Pam')).box.have === pam + 1);
   // a gift earned on the day can be opened later
   at(ET(2026, 12, 25, 20)); await season('Lou');
   at(ET(2027, 1, 3));
@@ -415,9 +421,11 @@ section('8. New Years');
   check('poppers: every 4th has a limited item', op.status === 200 && op.opened[3].item && op.opened[7].item && op.opened.every(o => !o.item || o.item.id.startsWith('lim_c_')), op.opened);
   // December's rewards after it ended
   x = await season('Ann');
+  const claimsOf = r => r.box.quests.find(q => q.id === 'pass').have, was = claimsOf(x);
   check('December\'s XP still counts, its rewards wait for a week', x.prev && x.prev.id === '2026-12' && x.prev.ready > 5 && x.xp.total < 200, x.prev);
   x = await season('Ann', 'claim_all', { season: '2026-12' });
   check('and can be claimed', x.status === 200 && x.got.items.some(i => i.id === 'lim_d_bd_mitten') && x.prev === null, x.got);
+  check('they don\'t count for the resolution about January\'s pass', claimsOf(x) === was && claimsOf(await season('Ann')) === was, [was, claimsOf(x)]);
   x = await season('Oda');
   await setXp('Oda', '2026-12', 7450 + 750); x = await season('Oda');
   check('...endless ones too', x.prev && x.prev.id === '2026-12' && (await season('Oda', 'claim_all', { season: '2026-12' })).got.endless === 1, x.prev);
@@ -460,5 +468,69 @@ section('9. February: Lunar New Year');
   at(ET(2027, 3, 2)); x = await season('Kim');
   check('March has no pass yet: the page is told so, and what came out stays out', x.status === 200 && x.season === null && x.months.length === 2 && (await earn('Kim', 500)).status === 200 && (await pack('2027-02')).status === 200);
 }
+// ---------------------------------------------------------------- 10
+section('10. Found in the sweep (2026-12-23)');
+{
+  at(ET(2026, 12, 28, 12));
+  const add = async (name, more = {}) => { await db.query('insert into public.accounts (id, data) values ($1, $2) on conflict do nothing', [uidOf(name), { username: name }]); await db.query('insert into public.users (id, data) values ($1, $2)', [name, { username: name, authUid: uidOf(name), orbs: 1e6, ...more }]); T[name] = tokenOf(name); };
+  for (const n of ['Zed', 'Yan', 'Xia', 'Wes', 'Tia', 'Rob', 'Sue', 'Pip', 'Qi']) await add(n);
+  await upd('users/Wes', { delivery: { upgrades: { instant: true } } });
+  // a broken value on someone's own profile doesn't stop the server from reading it
+  await call('chess', { token: T.Zed, action: 'queue' });
+  const write = (name, json) => as(db, name, 'select public.fx_commit($1) r', [`[{"path":"users/${name}","update":{"note1":${json}}}]`]);
+  await write('Zed', '{"$t":1e300}'); await write('Yan', '['.repeat(3000) + ']'.repeat(3000));
+  check('a broken value on a profile stops nobody', (await call('chess', { token: T.Xia, action: 'queue' })).status === 200 && (await season('Yan')).status === 200 && (await season('Zed')).status === 200);
+  let x = await call('terminate', { token: T.Root, username: 'Zed' }); check('...and it can be deleted', x.status === 200 && !(await doc('users/Zed')), x);
+  // a wish list gift paid with the other person's own Main card
+  const cardOf = async name => (await call('bank', { token: T[name], action: 'summary' })).cards.find(c => c.isMain), sue = await cardOf('Sue');
+  for (const [who, id] of [['Tia', 'gsr_th_0001'], ['Wes', 'gsr_th_0002']]) {
+    await cardOf(who); await upd('users/Sue', { favorites: ['themes:' + id] });
+    const was = await orbs('Sue'); x = await call('giftshop', { token: T[who], to: 'Sue', cat: 'themes', id, card: { number: sue.number, cvv: sue.cvv } });
+    const u = await doc('users/Sue'); check(`a gift paid with their own Main card (${who === 'Wes' ? 'right away' : 'by delivery'})`, x.status === 200 && x.totalCharged > 0 && was - u.orbs === x.totalCharged && (who === 'Wes' ? u.ownedThemes.includes(id) : u.deliveries.length === 1), x);
+  }
+  // an event deal that gets cancelled was never used
+  const hol = more => call('holiday', { token: T.Rob, action: 'status', ...more }), rob = await cardOf('Rob');
+  await call('bank', { token: T.Rob, action: 'set_default_method', cardId: rob.id });
+  const id = (await hol()).daily.find(d => d.ok).id, quest = async () => (await season('Rob')).daily.quests.find(q => q.id === 'deal1').done, ready = async () => (await hol()).daily.find(d => d.id === id).readyAt === 0;
+  await season('Rob'); const sd = await doc(path('Rob')); await put(path('Rob'), { ...sd, d: { ...sd.d, q: ['show', 'deal1'], done: [] } });
+  x = await hol({ action: 'buy_deal', id }); check('a deal on its way isn\'t the quest yet', x.status === 200 && !await ready() && !await quest(), x.error);
+  x = await call('delivery', { token: T.Rob, action: 'freeze', cards: 'all' }); check('cancelled: all Orbs back, the deal can be used again, no quest', x.cancelled > 0 && await orbs('Rob') === 1e6 && await ready() && !await quest(), x);
+  await hol({ action: 'buy_deal', id }); await upd('users/Rob', { deliveries: (await doc('users/Rob')).deliveries.map(e => ({ ...e, readyAt: Date.now() - 5000 })) });
+  await call('delivery', { token: T.Rob, action: 'claim' }); check('arrived: the quest is done and the deal waits', await quest() && !await ready());
+  // whoever takes a deleted player's name starts from nothing
+  const old = await cardOf('Pip');
+  await put('orbDays/Pip', { day: '2026-12-28', got: 0, tot: 5000, sk: '2026-12', sx: 7450 }); await put('eggs/Pip', { found: ['a'] }); await put('aiChats/Pip', { chats: [] }); await put('aiUsage/!github_Pip', { connected: true, token: 'x', login: 'pip' });
+  await put('users/Pip/meta/bookmarks', { items: [1] }); await put('users/Pip/mentions/m1', { from: 'Ann', at: 1, text: 'hi' });
+  await call('terminate', { token: T.Root, username: 'Pip' }); await add('Pip');
+  const left = []; for (const p of ['orbDays/Pip', 'eggs/Pip', 'aiChats/Pip', 'aiUsage/!github_Pip', 'users/Pip/meta/bookmarks', 'users/Pip/mentions/m1', `referralCodes/bank_card_${old.number}`]) if (await doc(p)) left.push(p);
+  check('a deleted player\'s XP, eggs, chats, sign-ins, bookmarks, mentions and Main card are gone', !left.length, left);
+  x = await call('loan', { token: T.Tia, action: 'gift', to: 'Sue', amount: 1000, card: { number: old.number, cvv: old.cvv } }); check('...so the old card can\'t spend the new player\'s Orbs', x.status !== 200 && await orbs('Pip') === 1e6, x);
+  // January
+  at(ET(2027, 1, 2)); await setXp('Qi', '2026-12', 6000); const pass = async () => (await season('Qi')).box.quests.find(q => q.id === 'pass').have;
+  await season('Qi', 'claim_all', { season: '2026-12' }); check('December\'s rewards don\'t count for the January resolution', await pass() === 0);
+  await setXp('Qi', '2027-01', 3000); await season('Qi', 'claim_all', { season: '2027-01' }); check('...January\'s do', await pass() > 3);
+  for (let i = 0, got = false; i < 60 && !got; i++) { const d = await doc(path('Qi')); await put(path('Qi'), { ...d, y: { ...d.y, n: 5000 } }); got = (await season('Qi', 'open', { n: 10, kind: 'popper' })).opened.some(o => o.gubby); }
+  const h = (await doc('referralCodes/gubby_user_Qi')).history; check('GubbyCoin from a popper is listed as that', h[0].title === 'From a party popper', h[0]);
+  at(Date.UTC(2027, 0, 15, 1)); const early = await season('Tia'); at(Date.UTC(2027, 0, 15, 12)); const late = await season('Xia'), ids = r => r.daily.quests.map(q => q.id).join();
+  check('the day an event ends everyone has the same quests, none for a deal', ids(early) === ids(late) && !/deal1/.test(ids(early)), [ids(early), ids(late)]);
+}
 ENV.SEASON_SHIFT_MS = '';
+// ----------------------------------------------------------------
+section('Orbs from games: a page that never got its answer sends the same Orbs again');
+{
+  await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf('Rex'), { username: 'Rex' }]);
+  await db.query('insert into public.users (id, data) values ($1, $2)', ['Rex', { username: 'Rex', authUid: uidOf('Rex'), orbs: 1000 }]);
+  const token = tokenOf('Rex'), id = 'a1b2c3d4-lost-answer', send = (n, more) => call('earn', { token, n, ...more });
+  const a = await send(7, { id }), b = await send(7, { id });
+  await send(1);   // (a page from before the update sends no id)
+  const c = await send(7, { id }), d = await send(7, { id: id + '2' }), bad = await send(2, { id: { x: 1 } });
+  check('added once, however often it\'s sent', a.added === 7 && b.added === 7 && c.added === 7 && d.added === 7 && bad.added === 2 && await orbs('Rex') === 1017 && (await doc('orbDays/Rex')).got === 17, { a, b, c, d, bad, orbs: await orbs('Rex') });
+  const day = await doc('orbDays/Rex');
+  await put('orbDays/Rex', { ...day, day: '2020-01-01' });
+  const e = await send(7, { id }), f = await send(3, { id: id + '3' });
+  check('also over midnight, and the new day counts from 0', e.added === 7 && f.added === 3 && await orbs('Rex') === 1020 && (await doc('orbDays/Rex')).got === 3, { e, f });
+  const over = await call('gagtrade', { token, action: 'offer', to: 'Ann', give: { seeds: { carrot: 1000 } }, want: {} });
+  check('a garden trade over the limit says what the limit is', over.status === 400 && /999/.test(over.error || ''), over);
+}
+
 summary();

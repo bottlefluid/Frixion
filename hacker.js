@@ -31,16 +31,16 @@ const CONSOLE_META = {
 
 const PROT_ITEMS = [
   { key: 'cvvRotator', name: 'Dynamic CVV Rotator', tag: 'PASSIVE · PERMANENT', cost: 35000, desc: 'Automatically scrambles your cards\' 3-digit CVVs every 6 hours so leaked details expire.' },
-  { key: 'honeypot', name: 'Honeypot Decoy Card', tag: 'TRAP · MAX 2 HELD', cost: 15000, desc: 'Plants a fake Ghost Card in front of your real cards. Cracking it pays 0 Orbs and alerts FBI (+1 Wanted Star).' },
+  { key: 'honeypot', name: 'Honeypot Decoy Card', tag: 'TRAP · MAX 2 HELD', cost: 15000, desc: 'Plants a fake Ghost Card among your real cards. Cracking it pays 0 Orbs and alerts FBI (+1 Wanted Star).' },
   { key: 'hw2fa', name: 'Hardware 2FA Key', tag: 'PASSIVE · PERMANENT', cost: 75000, desc: 'Raises the 2FA level on your cards (Tier 3 hackers get a quick check too) and cuts max attempts by 30%.' },
   { key: 'tripwire', name: 'Auto-Freeze Tripwire', tag: '7 DAYS OR 1 TRIGGER', cost: 10000, desc: 'If one hit drains over 25% of your card balance, freezes the card for 12 hours and sends a 1-click Replace alert.' },
-  { key: 'insurance', name: 'FBI Fraud Insurance Plus+', tag: '14-DAY PASS', cost: 25000, desc: 'Raises Bank refund limit from 250K to 750K Orbs, waives card replacement fees, and auto-tips FBI if caught within 24h.' },
+  { key: 'insurance', name: 'FBI Fraud Insurance Plus+', tag: '14-DAY PASS', cost: 25000, desc: 'Raises the refund limit from 250K to 750K Orbs (refunds are taken back from the hacker), waives card replacement fees, and auto-tips FBI if caught within 24h.' },
   { key: 'vpnPing', name: 'VPN Masking Ping', tag: 'SINGLE-USE INTEL', cost: 20000, desc: 'After a hack, shows a blurred username hint for the attacker (e.g. K***r99) if the Orbs aren\'t laundered yet.' },
 ];
 
 const st = {
   data: null,
-  loading: false,
+  loading: null,     // the status call that's on its way
   winOpen: false,
   tab: 'market',     // 'market' | 'console' | 'launder' | 'privacy'
   activeTier: 1,
@@ -100,7 +100,7 @@ async function hackPayCall(action, body, meta) {
   if (typeof window.bankWithPayment === 'function') {
     const label = (meta && meta.title) ? meta.title : 'Payment';
     const amt = Number(meta && meta.amount) || 0;
-    return await window.bankWithPayment(label, amt, extra => hackCall(action, { ...body, ...extra }));
+    return await window.bankWithPayment(label, amt, extra => hackCall(action, { ...body, ...extra }), { frozenOk: !!(meta && meta.frozenOk) });
   }
   return await hackCall(action, body);
 }
@@ -303,6 +303,8 @@ function syncJailUiState() {
 
   if (st.data && st.data.court && st.data.court.active) {
     openCourtModal();
+  } else if ($('court-submit-btn') && !$('court-submit-btn').disabled) {
+    closeCourtModal();   // (the case is over: answered in another tab. Not while its verdict is on the way or on screen)
   }
 }
 
@@ -575,20 +577,17 @@ window.hackRenderChatHooks = function () {
   else removeJailWindow();
 };
 
-window.hackBeforeSendDm = async function () {
+// view: what it goes to ('dm', 'groupdm' or 'gdm'; the main composer's is the open view). Everything but a Server is a DM here.
+// throws: the caller shows the reason itself (otherwise it's shown here and the answer is false).
+window.hackBeforeSendDm = async function (view = typeof currentView === 'undefined' ? 'dm' : currentView, throws = false) {
+  const no = text => { if (throws) throw new Error(text); if (typeof toast === 'function') toast(text, 'error'); return false; };
   if (!window.isJailedClient()) return true;
   if (window.jailPass('chat')) return true;   // Chatterbox Pass Unlimited: no text limit (#128)
-  if (typeof currentView !== 'undefined' && currentView !== 'dm') {
-    if (typeof toast === 'function') toast('While in Jail, you can only send DMs.', 'error');
-    return false;
-  }
+  if (!['dm', 'groupdm', 'gdm'].includes(view)) return no('While in Jail, you can only send DMs.');
   const j = st.data.jail;
-  if ((Number(j.msgsUsed) || 0) >= (Number(j.msgsMax) || 15)) {
-    if (typeof toast === 'function') toast('You\'re out of jail DMs. Pay bail or break out.', 'error');
-    return false;
-  }
-  const res = await hackCall('jail_consume_msg');
-  applyHackState(res);
+  if ((Number(j.msgsUsed) || 0) >= (Number(j.msgsMax) || 15)) return no('You\'re out of jail DMs. Pay bail or break out.');
+  try { applyHackState(await hackCall('jail_consume_msg')); }
+  catch (e) { return no((e && e.message) || 'Could not send that. Try again.'); }
   return true;
 };
 
@@ -605,7 +604,13 @@ function openCourtModal() {
     </div>`;
     document.body.appendChild(modal);
   }
+  // Every summary comes through here (every 45 seconds, and after most clicks): the same case isn't drawn again, or your
+  // statement would be gone while you type it.
+  const box = $('court-body');
+  const key = 'c' + ((st.data && st.data.court && st.data.court.createdAt) || 0);
+  if (!modal.classList.contains('hidden') && box.dataset.key === key) return;
   modal.classList.remove('hidden');
+  box.dataset.key = key;
   renderCourtBody();
 }
 
@@ -895,7 +900,7 @@ function renderBlackMarketBody(body) {
         renderHackWindow();
         if (typeof toast === 'function') toast(`${CONSOLE_META[t].name} unlocked!`, 'success');
       } catch (err) {
-        if (typeof toast === 'function') toast(err.message || 'Could not unlock console.', 'error');
+        if (!err.cancelled && typeof toast === 'function') toast(err.message || 'Could not unlock console.', 'error');
         b.disabled = false;
       }
     };
@@ -991,7 +996,7 @@ function renderHackStage() {
     return;
   }
   if (!st.scanResult) {
-    area.innerHTML = '<div class="hc-empty">Enter a username to scan Debit and Credit cards.</div>';
+    area.innerHTML = '<div class="hc-empty">Enter a username to scan Debit cards.</div>';
     return;
   }
   if (st.scanResult.unhackable) {
@@ -1000,7 +1005,7 @@ function renderHackStage() {
   }
   const cards = st.scanResult.cards || [];
   if (!cards.length) {
-    area.innerHTML = `<div class="hc-empty">No hackable Debit or Credit cards found on @${e(st.scanResult.target)}.</div>`;
+    area.innerHTML = `<div class="hc-empty">No hackable Debit cards found on @${e(st.scanResult.target)}.</div>`;
     return;
   }
   area.innerHTML = `<div class="hc-card-list">${cards.map(c => {
@@ -1032,6 +1037,15 @@ function renderHackStage() {
       }
     };
   });
+}
+
+// A failed try's answer has the tries left or the lockout: onto that card in the list, which came from the scan.
+function noteFailedTry(s, r) {
+  const c = ((st.scanResult && st.scanResult.cards) || []).find(x => x.id === s.cardId);
+  if (!c || !r) return;
+  if (r.triesLeft !== undefined) c.triesLeft = r.triesLeft;
+  if (r.lockedUntil !== undefined) c.lockedUntil = r.lockedUntil;
+  if (r.lockedPermanent !== undefined) c.lockedPermanent = r.lockedPermanent;
 }
 
 function renderSessionChallenge(area) {
@@ -1105,9 +1119,11 @@ function renderSessionChallenge(area) {
         $('hc-2fa-prog').textContent = `Pins locked: ${lockedCount} / ${pinsNeeded}`;
       } else {
         clearInterval(tmr);
+        $('hc-2fa-hit').disabled = true;   // (one miss, one try)
         try {
           const r = await hackCall('hack_submit', { sessionId: s.sessionId, target: s.target, passed: false, captchaAnswer: '' });
-          if (typeof toast === 'function') toast(r.error || '2FA bypass missed.', 'error');
+          noteFailedTry(s, r);
+          if (typeof toast === 'function') toast(r.why || '2FA bypass missed.', 'error');
         } catch (_) {}
         st.session = null;
         await refreshHackStatus();
@@ -1161,15 +1177,17 @@ function renderSessionChallenge(area) {
     try {
       const res = await hackCall('hack_submit', { sessionId: s.sessionId, target: s.target, passed: true, captchaAnswer: ans });
       if (res.honeypot) {
+        const before = Number(st.data && st.data.wanted && st.data.wanted.stars) || 0;
         st.session = null;
         applyHackState(res);
-        if (typeof toast === 'function') toast('That was a Honeypot Decoy Card. 0 Orbs and +1 Wanted Star.', 'error');
+        if (typeof toast === 'function') toast(`That was a Honeypot Decoy Card. 0 Orbs${(Number(res.stars) || 0) > before ? ' and +1 Wanted Star' : ''}.`, 'error');
         renderHackWindow();
         return;
       }
       if (!res.ok) {
         st.session = null;
-        if (typeof toast === 'function') toast(res.error || 'Breach rejected by FBI.', 'error');
+        noteFailedTry(s, res);
+        if (typeof toast === 'function') toast(res.why || 'Breach rejected by FBI.', 'error');
         await refreshHackStatus();
         renderHackStage();
         return;
@@ -1241,13 +1259,24 @@ function renderLaunderBody(body) {
       renderHackWindow();
     } catch (err) {
       if (typeof toast === 'function') toast(err.message || 'Transfer failed.', 'error');
-      renderHackWindow();
+      if ($('hc-cashout-btn')) $('hc-cashout-btn').disabled = false;   // (the names and amounts stay as typed)
     }
   };
 }
 
 // ---------- PROFILE VISIBILITY SETTINGS (#pane-privacy + Console) ----------
 function renderProfileVisBody(container, compact = false) {
+  if (!st.data) {   // (not loaded yet: "Everyone" would be a guess, and saving it would open a hidden profile)
+    container.innerHTML = '<div class="setting-desc pvis-wait">Loading…</div>';
+    refreshHackStatus().then(() => {
+      const w = container.querySelector('.pvis-wait');
+      if (!w) return;
+      if (st.data) { renderProfileVisBody(container, compact); return; }
+      w.innerHTML = `Couldn't load your profile privacy. <button type="button" class="btn-secondary slim">Try Again</button>`;
+      w.querySelector('button').onclick = () => renderProfileVisBody(container, compact);
+    });
+    return;
+  }
   const pv = (st.data && st.data.profileVis) || { mode: 'open', presets: {}, users: [] };
   const p = pv.presets || {};
   const suf = compact ? 'w' : 's';
@@ -1287,9 +1316,17 @@ function renderProfileVisBody(container, compact = false) {
     const presets = {};
     container.querySelectorAll('[data-pv-pre]').forEach(c => { presets[c.dataset.pvPre] = c.checked; });
     const users = ($(`pvis-users-${suf}`)?.value || '').split(',').map(x => x.trim()).filter(Boolean);
-    const res = await hackCall('profile_vis_save', { mode, presets, users });
-    applyHackState(res);
-    if (typeof toast === 'function') toast('Profile visibility updated.', 'success');
+    const btn = $(`pvis-save-${suf}`);
+    btn.disabled = true;
+    try {
+      const res = await hackCall('profile_vis_save', { mode, presets, users });
+      applyHackState(res);
+      if (typeof toast === 'function') toast('Profile visibility updated.', 'success');
+    } catch (err) {
+      if (typeof toast === 'function') toast(err.message || "Couldn't save your profile privacy.", 'error');
+    } finally {
+      btn.disabled = false;
+    }
   };
 }
 
@@ -1301,11 +1338,14 @@ window.renderPrivacyVisSection = function () {
 // ---------- BANK SECURITY TAB (#117) ----------
 window.renderBankSecurityTab = function (body) {
   if (!body) return;
-  if (!st.data && !st.loading) {
+  if (!st.data) {
     body.innerHTML = '<div class="bank-empty">Loading security systems…</div>';
     refreshHackStatus().then(() => {
       const b = $('bank-tab-body');
-      if (b) window.renderBankSecurityTab(b);
+      if (!b || !document.querySelector('.bank-tab.on[data-btab="security"]')) return;   // (another tab is open by now)
+      if (st.data) { window.renderBankSecurityTab(b); return; }
+      b.innerHTML = '<div class="bank-empty">Couldn\'t load your card security. <button type="button" class="btn-secondary slim">Try Again</button></div>';
+      b.querySelector('button').onclick = () => window.renderBankSecurityTab(b);
     });
     return;
   }
@@ -1372,7 +1412,7 @@ window.renderBankSecurityTab = function (body) {
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
         if (typeof toast === 'function') toast(`Activated ${meta.name}!`, 'success');
       } catch (err) {
-        if (typeof toast === 'function') toast(err.message || 'Purchase failed.', 'error');
+        if (!err.cancelled && typeof toast === 'function') toast(err.message || 'Purchase failed.', 'error');
         btn.disabled = false;
       }
     };
@@ -1385,7 +1425,7 @@ window.renderBankSecurityTab = function (body) {
         applyHackState(res);
         window.renderBankSecurityTab(body);
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
-        if (typeof toast === 'function') toast(res.toCard ? `Put ${fmt(res.refunded)} Orbs back on your credit card •••• ${res.cardLast4 || ''}.` : `Refunded ${fmt(res.refunded)} Orbs.`, 'success');
+        if (typeof toast === 'function') toast(res.toCard ? `Put ${fmt(res.refunded)} Orbs back on your credit card •••• ${res.cardLast4 || ''}.` : `Refunded ${fmt(res.refunded)} Orbs.${res.left > 0 ? ` The hacker still has ${fmt(res.left)} to pay back, so claim it again later.` : ''}`, 'success');
       } catch (err) {
         if (typeof toast === 'function') toast(err.message, 'error');
         btn.disabled = false;
@@ -1432,14 +1472,14 @@ window.hackReplaceCard = async function (cardId) {
       window.renderBankSecurityTab($('bank-tab-body'));
     }
   } catch (err) {
-    if (typeof toast === 'function') toast(err.message || 'Could not replace card.', 'error');
+    if (!err.cancelled && typeof toast === 'function') toast(err.message || 'Could not replace card.', 'error');
   }
 };
 
 // ---------- PROFILE MODAL VISIBILITY + SNITCH + BAIL HOOKS ----------
 async function payBailFlow(target, bailCost) {
   try {
-    const res = await hackPayCall('jail_pay_bail', { target }, { title: `Pay Bail (${target})`, amount: bailCost });
+    const res = await hackPayCall('jail_pay_bail', { target }, { title: `Pay Bail (${target})`, amount: bailCost, frozenOk: typeof myUid !== 'undefined' && target === myUid });
     applyHackState(res);
     if (typeof window.bankRefresh === 'function') window.bankRefresh();
     if (typeof toast === 'function') toast(`Bail paid for @${target}.`, 'success');
@@ -1448,22 +1488,14 @@ async function payBailFlow(target, bailCost) {
       openProfileModal(target);
     }
   } catch (err) {
-    if (typeof toast === 'function') toast(err.message || 'Could not pay bail.', 'error');
+    if (!err.cancelled && typeof toast === 'function') toast(err.message || 'Could not pay bail.', 'error');
   }
 }
 
 // still: is their profile the one that's open? (closed while it loaded: no message about it afterwards)
 window.hackCheckProfileOpen = async function (username, still) {
   try {
-    const friends = (typeof myProfile !== 'undefined' && myProfile && Array.isArray(myProfile.friends)) ? myProfile.friends : [];
-    const dms = Array.isArray(window.__myDMs) ? window.__myDMs : [];
-    const srvs = Array.isArray(window.__myServers) ? window.__myServers : [];
-    const rel = {
-      isFriend: friends.includes(username),
-      hasDm: dms.some(d => Array.isArray(d.participants) && d.participants.includes(username)),
-      sharedServer: srvs.some(s => Array.isArray(s.members) && s.members.includes(username)),
-    };
-    const res = await hackCall('profile_check', { target: username, rel });
+    const res = await hackCall('profile_check', { target: username });   // (friends, DMs and shared Servers are looked up by the server)
     if (!res.allowed) {
       if (typeof toast === 'function' && (!still || still())) toast(`@${username}'s profile is hidden by their privacy filter.`, 'error');
       return { allowed: false };
@@ -1520,7 +1552,7 @@ window.hackDecorateProfileModal = function (username, info) {
         if (typeof toast === 'function') {
           toast(res.reward > 0
             ? `Reported @${username} to the FBI. Reward: +${fmt(res.reward)} Orbs.`
-            : `Issued higher-rank FBI warrant against @${username}.`, 'success');
+            : res.higherRank ? `Issued higher-rank FBI warrant against @${username}.` : `Reported @${username} to the FBI. They had no Orbs left for the reward.`, 'success');
         }
         if (typeof window.bankRefresh === 'function') window.bankRefresh();
         if (typeof openProfileModal === 'function') openProfileModal(username);
@@ -1640,25 +1672,34 @@ function scheduleOnlineTick() {
 }
 
 async function refreshHackStatus(opts = {}) {
-  if (st.loading) return st.data;
-  st.loading = true;
-  try {
-    const res = await hackCall('status', opts.discover ? { discover: true } : {});
-    applyHackState(res);
+  if (st.loading && !opts.discover) return st.loading;   // (the one that's on its way)
+  const uid = typeof myUid !== 'undefined' ? myUid : '';
+  const run = (async () => {
+    try {
+      const res = await hackCall('status', opts.discover ? { discover: true } : {});
+      if (typeof myUid === 'undefined' || myUid === uid) applyHackState(res);   // (not the last account's)
+    } catch (_) {
+    } finally {
+      if (st.loading === run) st.loading = null;
+    }
     return st.data;
-  } catch (_) {
-    return st.data;
-  } finally {
-    st.loading = false;
-  }
+  })();
+  st.loading = run;
+  return run;
 }
 window.refreshHackStatus = refreshHackStatus;
 window.hackState = () => st.data;
 
-window.hackInitForUser = function () {
+// Logging out (and before the next account's status loads): nothing of this account's jail, court case or console stays.
+window.hackResetOnLogout = function () {
   if (st.pollTimer) clearInterval(st.pollTimer);
   if (st.onlineTimer) clearInterval(st.onlineTimer);
+  st.pollTimer = st.onlineTimer = null;
   st.data = null;
+  st.loading = null;
+  window.hackDiscoveredBlackMarket = false;
+  st.clickQueue = 0; st.clickQueueEst = 0; st.clickInflightEst = 0;
+  if (st.clickFlushTimer) { clearTimeout(st.clickFlushTimer); st.clickFlushTimer = null; }
   window.fxHackSummary = null;
   st.session = null;
   st.scanResult = null;
@@ -1669,6 +1710,11 @@ window.hackInitForUser = function () {
   if ($('hack-win')) $('hack-win').classList.add('hidden');
   removeJailBanner();
   removeJailWindow();
+  if ($('fbi-court-modal')) $('fbi-court-modal').remove();
+};
+
+window.hackInitForUser = function () {
+  window.hackResetOnLogout();
   setTimeout(() => { refreshHackStatus(); }, 1800);   // (its answer also sends the first online tick, with 1+ stars)
   st.pollTimer = setInterval(() => {
     if (document.hidden) return;   // (not in a background tab: each one is a server call)

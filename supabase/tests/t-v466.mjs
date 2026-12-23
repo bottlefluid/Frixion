@@ -67,9 +67,9 @@ await allow('...but can still edit the rest of his profile', set('Bob', 'Bob', {
 await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf('Newbie'), { username: 'Newbie' }]);
 await db.query('delete from public.accounts where id = $1', [uidOf('Newbie')]);
 await deny('A new account can\'t start with one', as(db, 'Newbie', 'insert into public.users (id, data) values ($1, $2)',
-  ['Newbie', JSON.stringify({ username: 'Newbie', authUid: uidOf('Newbie'), orbs: 50, ...notice })]));
+  ['Newbie', JSON.stringify({ username: 'Newbie', authUid: uidOf('Newbie'), createdAt: { $t: Date.now() }, orbs: 50, ...notice })]));
 await allow('...but can be made without it', as(db, 'Newbie', 'insert into public.users (id, data) values ($1, $2)',
-  ['Newbie', JSON.stringify({ username: 'Newbie', authUid: uidOf('Newbie'), orbs: 50 })]));
+  ['Newbie', JSON.stringify({ username: 'Newbie', authUid: uidOf('Newbie'), createdAt: { $t: Date.now() }, orbs: 50 })]));
 
 section('53: a deleted Shop item leaves everyone\'s lists');
 const T1 = 'AbCdEfGhIjKlMnOpQrSt', T2 = 'ZyXwVuTsRqPoNmLkJiHg';

@@ -152,7 +152,7 @@ const TITLE_INFO = {
   'Helping Hand': ['#f48fb1', 'heart'], 'Gladiator': ['#ef5350', 'swords'], 'Raider': ['#f0c87a', 'swords'], 'Tinkerer': ['#bcaaa4', 'hammer'], 'Alchemist': ['#7c4dff', 'flask'], 'Seasoned': ['#ffd54f', 'ticket'],
   'Totem Popper': ['#e8d84a', 'totem'], '____X____': ['#b388ff', 'x'], 'Outranked': ['#e0e0e0', 'swords'],
 };
-export function titleInfo(t) { const [color, icon] = TITLE_INFO[t] || ['#ffd54f', 'star']; return { color, icon }; }
+export function titleInfo(t) { const [color, icon] = Object.hasOwn(TITLE_INFO, t) ? TITLE_INFO[t] : ['#ffd54f', 'star']; return { color, icon }; }
 export function titleArt(t, cls = 'oc-ttl') {
   const { color, icon } = titleInfo(t);
   return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><rect x=".75" y=".75" width="22.5" height="22.5" rx="3" fill="rgba(0,0,0,.6)" stroke="${color}" stroke-width="1.5"/><g transform="translate(4 4) scale(.667)" fill="${color}" stroke="${color}" stroke-linecap="round" stroke-linejoin="round">${TP[icon] || TP.star}</g></svg>`;

@@ -70,7 +70,7 @@ function wipe() {
   clearTimeout(s.wait); clearTimeout(s.sayT);
   s.size.disconnect(); s.eye.disconnect(); s.watch.disconnect();
   document.removeEventListener('visibilitychange', flushHidden); window.removeEventListener('pagehide', flushHidden);
-  film.length = 0; recipes.clear();
+  film.length = 0; recipes.clear(); asked.clear();   // (the next account that signs in here looks the makers up again)
   if (s.stage) s.stage.dispose();
   s.el.innerHTML = '';
 }
@@ -268,11 +268,14 @@ function go(want) {
 // ============================================================
 // THE STAGE
 // ============================================================
+// (another address after a failure: some browsers remember a failed import)
+const fails = {};
+const part = f => import(`./games/avatar/${f}.js${fails[f] ? '?try=' + fails[f] : ''}`).catch(e => { fails[f] = (fails[f] || 0) + 1; throw e; });
 async function startStage() {
   const s = S;
   let cv = null;
   try {
-    const m = await import('./games/avatar/stage.js');
+    const m = await part('stage');
     if (S !== s) return;
     cv = document.createElement('canvas');
     cv.tabIndex = 0; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Your avatar');
@@ -365,10 +368,11 @@ async function roll() {
     if (!what || shots.has(key)) continue;
     let url = '';
     try {
-      const c = await (await import('./games/avatar/photo.js')).photo(what());
+      const c = await (await part('photo')).photo(what());
       url = await new Promise(ok => c.toBlob(b => ok(b ? URL.createObjectURL(b) : ''), 'image/webp', 0.9));
     } catch (e) { console.warn('A picture could not be made.', e); }
-    shots.set(key, url); recipes.delete(key);
+    if (url) shots.set(key, url);   // (without one it's tried again the next time the tile is drawn)
+    recipes.delete(key);
     if (S && url) S.root.querySelectorAll('[data-shot]').forEach(n => { if (n.dataset.shot === key) n.outerHTML = `<img src="${esc(url)}" class="is-fresh" alt="" draggable="false">`; });
     await new Promise(r => setTimeout(r, 40));
   }

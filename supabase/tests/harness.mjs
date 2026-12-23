@@ -37,7 +37,8 @@ export const SUPABASE_TOKEN = { iss: 'https://qhiedomoxvmhamjflysa.supabase.co/a
 export async function makeDb(files) {
   const db = new PGlite();
   await db.exec(BOOT);
-  const list = files || fs.readdirSync(SQL_DIR).filter(f => /^\d+_.*\.sql$/.test(f)).sort();
+  // (SQL_UPTO=24 leaves the newer files out: does the new page still work while the newest one hasn't been run yet?)
+  const list = files || fs.readdirSync(SQL_DIR).filter(f => /^\d+_.*\.sql$/.test(f) && parseInt(f, 10) <= (Number(process.env.SQL_UPTO) || 1e9)).sort();
   for (const f of list) {
     try { await db.exec(fs.readFileSync(`${SQL_DIR}/${f}`, 'utf8')); }
     catch (e) { throw new Error(`${f}: ${e.message}`); }

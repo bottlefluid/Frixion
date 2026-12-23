@@ -4,7 +4,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { GROUPS, TABS, ACCESSORIES, MAX_PARTS, MAX_KEYS, SHAPES, MATERIALS, HEAD_SHAPES, isMove, isFile, hex, cleanPart, cleanItem, itemDoc } from './items.js';
 import { JOINTS, STANDARD, emptyPose, fullPose, sample } from './moves.js';
-import { TEMPLATE, createF6, buildParts, partMatrix, model } from './f6.js';
+import { TEMPLATE, createF6, buildParts, partMatrix, model, freeShared, forget } from './f6.js';
 import { GLB_MAX_BYTES, readGLB, placed, modelError } from './glb.js';
 import { lightUp, photo } from './photo.js';
 
@@ -252,7 +252,7 @@ function createView(cv, on, calm, ink) {
 
   return {
     f6, scene, kick, look, cast, flat, unit, onPlane, eye, dir, redraw() { stale = true; kick(); }, set roll(v) { roll = v; kick(); }, get busy() { return !!act && !act.camera; },
-    dispose() { dead = true; cancelAnimationFrame(raf); box.disconnect(); f6.dispose(); gl.dispose(); gl.forceContextLoss(); },
+    dispose() { dead = true; cancelAnimationFrame(raf); box.disconnect(); f6.dispose(); freeShared(); gl.dispose(); gl.forceContextLoss(); },
   };
 }
 
@@ -723,7 +723,7 @@ function start(item, group) {
   function leave() { if (saving || gone) return; if (!dirty()) { close(); return; } confirmAction({ title: 'Close without saving?', body: item ? `Your changes to ${item.name} will be lost.` : 'This item will be lost.', confirmLabel: 'Close', onConfirm: close }); }
   function close() {
     if (gone) return; gone = true; playing = false; clearTimeout(shotT); watch.disconnect(); fit.disconnect(); for (const [t, f] of KEYS) window.removeEventListener(t, f, true); closeModal(el.id);
-    setTimeout(() => { if (view) view.dispose(); el.remove(); for (const u of [...files.keys(), ...baked.values()]) URL.revokeObjectURL(u); }, el.classList.contains('hidden') ? 0 : 260);
+    setTimeout(() => { if (view) view.dispose(); el.remove(); for (const u of [...files.keys(), ...baked.values()]) { forget(u); images.delete(u); URL.revokeObjectURL(u); } }, el.classList.contains('hidden') ? 0 : 260);
   }
   // Something else can hide this window (the app's Back button, signing out). Then a question or a menu on top of it goes
   // first, and with unsaved work it comes back and asks.

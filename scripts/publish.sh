@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Publish the current tracked changes, and keep the old version in both backups.
+# Publish the files you name, and keep the old version in both backups.
 #
-#   scripts/publish.sh "commit message" [paths...]
+#   scripts/publish.sh "commit message" file [more files...]
 #
-# Without paths, tracked changes are committed. Pass paths to include new
-# files (for example: scripts/publish.sh "Add page" new-page.html).
+# Name every file that belongs to the change. Without names it only finishes a
+# publish that stopped after its commit: it never picks changed files itself,
+# because someone else's unfinished work may be in the same folder.
 #
 # It publishes without asking, so it can run as soon as the checks pass.
 # Set ASK=1 to confirm first. Set DRY_RUN=1 to stop before the commit or push.
@@ -30,7 +31,7 @@ BRANCH="${FRIXION_BRANCH:-main}"
 MESSAGE="${1:-}"
 
 if [ -z "$MESSAGE" ]; then
-  echo "usage: $0 \"commit message\" [paths...]" >&2
+  echo "usage: $0 \"commit message\" file [more files...]" >&2
   exit 2
 fi
 shift
@@ -43,8 +44,10 @@ fi
 
 if [ "$#" -gt 0 ]; then
   git add -- "$@"
-else
-  git add -u
+elif ! git diff --quiet; then
+  echo "Name the files to publish. Changed files right now:" >&2
+  git diff --name-only >&2
+  exit 2
 fi
 
 if git diff --cached --quiet; then

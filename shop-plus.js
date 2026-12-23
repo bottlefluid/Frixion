@@ -355,6 +355,7 @@ function applyAnswer(r, sentAt) {
   if (r.orbs != null) setOrbs(r.orbs);
   if (Array.isArray(r.granted) && r.granted.length) gotItems(r.granted);
   if (r.egg) egg(r.egg);
+  if (num(r.cancelled) > 0 && window.FxHoliday) FxHoliday.refresh();   // (the event tab can sell those again)
   badge();
   return r;
 }
@@ -851,6 +852,9 @@ async function run(kind, fn) {
     if (paneOpen() && st.kind === 'delivery') paintDelivery();
   }
 }
+// ' (+N tax)' when the card that paid added some
+const tax = r => { const fee = num(r && r.paidWith && r.paidWith.fee); return fee > 0 ? ` (+${full(fee)} tax)` : ''; };
+const taxNote = n => { const t = typeof bankTaxOn === 'function' ? bankTaxOn(n) : 0; return t > 0 ? ` Your card adds ${full(t)} Orbs of tax.` : ''; };
 function doTip() {
   const o = ordersOf(pendingList()).find(x => x.key === st.tipFor), amt = Math.floor(num(st.tipAmt));
   if (!o) { say('Pick an order to tip for first.', 'error'); return; }
@@ -861,9 +865,9 @@ function doTip() {
     const r = applyAnswer(await payCall('Tip Your Driver', amt, 'tip', { id: o.id, orbs: amt }), sentAt);
     st.tipAmt = '';
     const cut = num(r && r.cut), ai = r && r.egg === 'scammed' || view().upgrades.aiDrivers;
-    if (ai) say('Your AI driver took the tip. The delivery time didn\'t change.');
-    else if (cut > 0) say(`Tip sent. The delivery is ${dur(cut)} faster now.`);
-    else say('Tip sent. This delivery was already as fast as tips can make it.');
+    if (ai) say('Your AI driver took the tip. The delivery time didn\'t change.' + tax(r));
+    else if (cut > 0) say(`Tip sent. The delivery is ${dur(cut)} faster now.` + tax(r));
+    else say('Tip sent. This delivery was already as fast as tips can make it.' + tax(r));
   });
 }
 function doDonate() {
@@ -873,20 +877,20 @@ function doDonate() {
   const body = room <= 0 ? 'The Factory keeps it. You already have the full 10% off, so it has no effect.'
     : amt > room ? `The Factory keeps it, and the whole Shop is permanently 10% off for you. ${full(amt - room)} of it has no effect.`
     : `The Factory keeps it, and the whole Shop is permanently ${pctText(mirrorPct(v.donated + amt))} off for you.`;
-  confirmOr({ title: `Donate ${full(amt)} Orbs?`, body, confirmLabel: 'Donate', danger: false }, () => run('donate', async () => {
-    applyAnswer(await payCall('Donate to the Factory', amt, 'donate', { orbs: amt }), Date.now());
+  confirmOr({ title: `Donate ${full(amt)} Orbs?`, body: body + taxNote(amt), confirmLabel: 'Donate', danger: false }, () => run('donate', async () => {
+    const r = applyAnswer(await payCall('Donate to the Factory', amt, 'donate', { orbs: amt }), Date.now());
     st.donAmt = '';
     const pct = factoryPct();
-    say(pct >= FACTORY_MAX - 1e-9 ? 'Donation sent. You have the full 10% off the Shop.' : `Donation sent. The whole Shop is ${pctText(pct)} off for you now.`);
+    say((pct >= FACTORY_MAX - 1e-9 ? 'Donation sent. You have the full 10% off the Shop.' : `Donation sent. The whole Shop is ${pctText(pct)} off for you now.`) + tax(r));
     if (typeof refreshOpenShopPanes === 'function' && !paneOpen()) { try { refreshOpenShopPanes(); } catch (_) {} }
   }));
 }
 function doUpgrade(key) {
   const u = UPGRADES.find(x => x.key === key);
   if (!u || view().upgrades[key]) return;
-  confirmOr({ title: `Buy ${u.name}?`, body: `Costs ${full(u.cost)} Orbs once. Permanent. ${u.desc}`, confirmLabel: 'Buy', danger: false }, () => run('upgrade', async () => {
-    applyAnswer(await payCall(`Buy ${u.name}`, u.cost, 'upgrade', { item: key }), Date.now());
-    say(u.done);
+  confirmOr({ title: `Buy ${u.name}?`, body: `Costs ${full(u.cost)} Orbs once. Permanent. ${u.desc}${taxNote(u.cost)}`, confirmLabel: 'Buy', danger: false }, () => run('upgrade', async () => {
+    const r = applyAnswer(await payCall(`Buy ${u.name}`, u.cost, 'upgrade', { item: key }), Date.now());
+    say(u.done + tax(r));
   }));
 }
 function setSkip(on) {

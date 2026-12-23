@@ -19,11 +19,11 @@ for (const [f, v] of [['subPlan', 'max'], ['subUntil', Date.now() + 9e11], ['sub
 }
 await allow('Bob still changes his bio', setMe('Bob', { bio: 'hi' }));
 await deny('A new account can\'t start with subPlan max', as(db, 'New1', 'insert into public.users (id, data) values ($1, $2)',
-  ['New1', J({ username: 'New1', authUid: uidOf('New1'), orbs: 50, subPlan: 'max', subUntil: Date.now() + 9e11 })]));
+  ['New1', J({ username: 'New1', authUid: uidOf('New1'), createdAt: { $t: Date.now() }, orbs: 50, subPlan: 'max', subUntil: Date.now() + 9e11 })]));
 await deny('...or with cfOwner', as(db, 'New1', 'insert into public.users (id, data) values ($1, $2)',
-  ['New1', J({ username: 'New1', authUid: uidOf('New1'), orbs: 50, cfOwner: true })]));
+  ['New1', J({ username: 'New1', authUid: uidOf('New1'), createdAt: { $t: Date.now() }, orbs: 50, cfOwner: true })]));
 await allow('...but a plain new account is fine', as(db, 'New1', 'insert into public.users (id, data) values ($1, $2)',
-  ['New1', J({ username: 'New1', authUid: uidOf('New1'), orbs: 50 })]));
+  ['New1', J({ username: 'New1', authUid: uidOf('New1'), createdAt: { $t: Date.now() }, orbs: 50 })]));
 await deny('A Co-Owner can\'t make themself root Owner (cfOwner)', setMe('Coo', { cfOwner: true }));
 await deny('...or write ownerGrantedBy on someone', setMe('Coo', { ownerGrantedBy: 'Coo' }, 'Bob'));
 await deny('The Owner can\'t write cfOwner from the page either', setMe('Owner', { cfOwner: true }));

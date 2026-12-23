@@ -82,6 +82,11 @@
 .cz-pay-row b { color: var(--text-normal); }
 .r0 b, .cz-item.r0 b { color: #b5bac1; } .r1 b, .cz-item.r1 b { color: #57c26a; } .r2 b, .cz-item.r2 b { color: #4aa3ff; }
 .r3 b, .cz-item.r3 b { color: #b06cff; } .r4 b, .cz-item.r4 b { color: #f0b232; } .r5 b, .cz-item.r5 b { color: #ff5a5f; }
+/* the light theme: the same colors, dark enough to read on white */
+body.theme-light .cz { --cz-green: #15803d; --cz-gold: #a16207; --cz-red: #c4262e; }
+body.theme-light .cz .r0 b { color: #5c5e66; } body.theme-light .cz .r1 b { color: #15803d; } body.theme-light .cz .r2 b { color: #1d64c8; }
+body.theme-light .cz .r3 b { color: #7c3aed; } body.theme-light .cz .r4 b { color: #a16207; } body.theme-light .cz .r5 b { color: #c4262e; }
+body.theme-light .cz-kn.hit { color: #fff !important; }
 
 /* Dice */
 .cz-dice { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 14px; }
@@ -245,7 +250,7 @@
 .cz-lane.next { background: rgba(255,255,255,.05); }
 .cz-lane.hit { background: rgba(229,72,77,.22); }
 .cz-lane-x { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; font-size: 11.5px; font-weight: 700; color: #cfd2d8; }
-.cz-lane.crossed .cz-lane-x { color: var(--cz-green); }
+.cz-lane.crossed .cz-lane-x { color: #3ddc97; }
 .cz-runner { width: 46px; height: 46px; transition: transform .25s; }
 .cz-runner.down { transform: rotate(90deg) scale(.85); opacity: .7; }
 .cz-car { position: absolute; top: 18%; left: 50%; width: 34px; height: 56px; margin-left: -17px; border-radius: 7px; background: #e5484d; box-shadow: inset 0 10px 0 rgba(255,255,255,.25), inset 0 -8px 0 rgba(0,0,0,.25); }

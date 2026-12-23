@@ -17,7 +17,7 @@
 // Slaps from other players: a victim reports them, so what counts is limited by how fast the slapper's glove is and by how
 // often anyone can be slapped, both as a bucket that fills with time and holds a minute.
 import { GLOVES, GLOVE, isGlove, slapsPerHit, gloveIn, unlockedBy, X2_RANK, ITEM, CRATE, EFFECT, effectFor, DAILY, PALMS, ONE_NUT, nut, TOUR, startOf, prizeOf } from '../../games/slapfall/rules.js';
-import { seasonNow } from './frixion-season.js';
+import { seasonNow, gameXpFields } from './frixion-season.js';
 
 const COLL = 'referralCodes/', TOP = COLL + 'slapfall_top', PALM_DOC = COLL + 'slapfall_palms', TOUR_DOC = COLL + 'slapfall_tour';
 export const slapfallPath = name => COLL + 'slapfall_user_' + name;   // (with user_: someone could be called top or palms)
@@ -235,8 +235,8 @@ export async function slapfallRoute(env, body, deps) {
     });
   }
 
-  // Slaps into Orbs. They count toward the day's Orbs from games, in the same document earn uses (the fields for the
-  // Seasonal Pass in it stay as they are).
+  // Slaps into Orbs. They count toward the day's Orbs from games, in the same document earn uses, and are
+  // Seasonal Pass XP like those.
   if (action === 'convert') {
     const n = whole(b.n, 1, MOST);
     if (!n) fail(400, 'Enter a whole number of slaps.');
@@ -246,10 +246,11 @@ export async function slapfallRoute(env, body, deps) {
       if (n > s.slaps) fail(402, `You have ${fmt(s.slaps)} slaps.`);
       if (n > left) fail(409, left ? `You can turn ${fmt(left)} more slaps into Orbs today.` : 'You reached today\'s limit of Orbs from games. It starts over at midnight UTC.');
       s.slaps -= n; c.changed = true;
+      const pass = gameXpFields(day && day.data, { got: used, add: n, plan: activeSubPlanOf(u), now: seasonNow(env) }), more = Object.entries(pass.fields);
       c.writes.push(
-        { update: { name: docName(env, `orbDays/${me.name}`), fields: { day: enc(utcDay(seasonNow(env))), got: enc(used + n), at: enc(new Date()) } }, updateMask: { fieldPaths: ['day', 'got', 'at'] }, currentDocument: pre(day) },
+        { update: { name: docName(env, `orbDays/${me.name}`), fields: { day: enc(utcDay(seasonNow(env))), got: enc(used + n), at: enc(new Date()), ...Object.fromEntries(more.map(([k, v]) => [k, encAny(v)])) } }, updateMask: { fieldPaths: ['day', 'got', 'at', ...more.map(([k]) => k)] }, currentDocument: pre(day) },
         { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(n) }] }, currentDocument: { exists: true } });
-      return { added: n, orbs: { left: left - n, cap, resetsAt } };
+      return { added: n, orbs: { left: left - n, cap, resetsAt }, ...(pass.xp ? { xp: pass.xp } : {}) };
     }, [`orbDays/${me.name}`]);
   }
 

@@ -145,7 +145,7 @@ check('51: Nova\'s Orbs set past the largest number', big.ok && (await doc('user
 x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, side: 'h' });
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
-const EGG_TOTAL = 149;   // every egg the server knows (v4.91 highfive, goldencoco; 124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall; December hohoho, resizer; v4.89 manytitles, emptypockets)
+const EGG_TOTAL = 152;   // every egg the server knows (v4.92 ringring, micflick, plusone; v4.91 highfive, goldencoco; 124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall; December hohoho, resizer; v4.89 manytitles, emptypockets)
 x = await call('admin', 'egg', { token: nova, egg: 'equilibrium' });
 check(`the new eggs are known to the server (${EGG_TOTAL} in all)`, x.ok && x.total === EGG_TOTAL, x);
 x = await call('admin', 'egg', { token: nova, egg: 'matchingset' });
@@ -562,6 +562,9 @@ section('v4.85 and v4.87 on the server: online chess (#126)');
   const qa2 = await chess(airTok, 'unqueue');
   check('v4.86 chess queue: Air leaving the queue after being paired gets the game back instead', qa2.ok && qa2.game === qs.game, qa2);
   await chess(airTok, 'abort', { id: qs.game });
+  const noAllIn = await call('admin', 'egg', { token: sumi, egg: 'allin' });
+  check('an egg the server can check isn\'t paid on the page\'s word (All In without a big won bet)', noAllIn.status === 409, noAllIn);
+  await put('eggs/Sumi', { ...(await doc('eggs/Sumi') || { found: [] }), earned: ['allin'] });
   x = await call('admin', 'egg', { token: sumi, egg: 'allin' });   // (Sumi: Nova's eggs later in the file hit the egg route's per-minute limit)
   check('v4.86: the All In egg is known to the server', x.ok && x.total === EGG_TOTAL, x);
   await Promise.all([setOrbs('Air', orbs0.Air), setOrbs('Sumi', orbs0.Sumi)]);
@@ -655,7 +658,8 @@ x = await call('admin', 'referral', { token: vee, action: 'join', code: 'NOVA1' 
 check('...once', x.status === 409, x);
 const earned0 = ((await doc('users/Nova')).referral || {}).earned || 0, wag0 = ((await doc('users/Air')).casino || {}).wagered || 0;
 x = await call('admin', 'casino', { token: vee, game: 'coinflip', bet: 10000, side: 'h' });
-const expect = Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, x.payout - 10000) * 0.05) + (wag0 < 10000 ? 10000 : 0);
+// (the two shares never pass what the house keeps of the bets: 2.7%, the rest waits for later bets)
+const expect = Math.min(270, Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, x.payout - 10000) * 0.05)) + (wag0 < 10000 ? 10000 : 0);
 check('56: Nova earns from Air\'s bet: 10% of the house edge, 5% of a win, and 10,000 at 10,000 bet', ((await doc('users/Nova')).referral.earned - earned0) === expect, { expect, earned: (await doc('users/Nova')).referral, payout: x.payout, wag0 });
 await call('admin', 'referral', { token: sumi, action: 'make', code: 'SUMI1' });
 await rpc('fx_commit', { writes: [{ path: 'users/Tester', updatePaths: [[['createdAt'], { $t: Date.now() }], [['casino'], {}]] }] });
@@ -854,6 +858,9 @@ await put('servers/pcs01/channels/general/messages/pm7', { uid: 'Sumi', username
 const n2 = pushed.length;
 x = await call('push', 'send', { kind: 'ch', sid: 'pcs01', cid: 'general', mid: 'pm7', uid: 'Sumi' });
 check('pingAnyway still respects blocks (blocked Sumi still cannot push Air)', x.status === 200 && pushed.length === n2, { x, pushed: pushed.slice(n2) });
+x = await call('admin', 'loan', { token: sumi, action: 'gift', to: 'Air', amount: 1, note: 'hi' });
+check('someone on Air\'s block list can\'t gift Air Orbs with a note', x.status === 403, x);
+await rpc('fx_commit', { writes: [{ path: 'users/Air/meta/blocks', delete: true }] });   // (later tests send Air things again)
 // (2026-12-20) the server keeps /ping's cooldown too (3 s on this test stack, 5 minutes live), for members: a page can
 // set pingAnyway on every message itself. The Owner's pings above have no cooldown.
 await deviceOf('sub-tester', 'Tester');
@@ -880,8 +887,9 @@ const say = body => fetch(DC + '/test/say', { method: 'POST', body: JSON.stringi
 const state = () => fetch(DC + '/test/state').then(r => r.json());
 x = await call('discord', 'info', null, 'GET');
 check('info: answers', x.status === 200, x);
-await say({ author: OWNER, content: 'frixion-link-ABC123' });
-x = await call('discord', 'verify', { sid: 'pcs01', cid: 'general', channel: CHANNEL.id, code: 'ABC123' });
+const linkCode = (await call('discord', 'info?sid=pcs01&cid=general', null, 'GET')).code;   // (made by the server, for this channel only)
+await say({ author: OWNER, content: 'frixion-link-' + linkCode });
+x = await call('discord', 'verify', { sid: 'pcs01', cid: 'general', channel: CHANNEL.id });
 check('verify: linked by the Discord server\'s owner', x.channel === CHANNEL.id && typeof x.sig === 'string', x);
 // what the page saves next (script.js: the channel's discord field and the discordLinks entry)
 await rpc('fx_commit', { writes: [
@@ -1474,7 +1482,7 @@ check('v4.81: stopping a stream early persists already-subtracted tokens & parti
   { before: airBeforeAbort.quota, after: airAfterAbort.quota, chatsAfter: airAfterAbort.chats.length });
 
 // 7. Puter provider summary + secret hygiene
-const multiEnv = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1', PUTER_TOKEN: 'pt-sec-main', PUTER_1: 'pt-sec-1', PUTER_2: 'pt-sec-2', PUTER_3: 'pt-sec-3' };
+const multiEnv = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: SECRET, FIRESTORE_BEARER: 'owner', AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1', PUTER_TOKEN: 'pt-sec-main', PUTER_1: 'pt-sec-1', PUTER_2: 'pt-sec-2', PUTER_3: 'pt-sec-3' };
 const multiRes = await adminMod.onRequest({
   request: new Request('http://127.0.0.1:8788/api/admin/info', { method: 'GET' }),
   env: multiEnv,
@@ -1824,7 +1832,8 @@ const airMainForBet = (await bankCall(airTok, 'summary')).cards.find(c => c.isMa
 const novaMainPre = (await doc('users/Nova')).orbs;
 const novaRefPreEarned = ((await doc('users/Nova')).referral || {}).earned || 0;
 const refBetRes = await call('admin', 'casino', { token: airTok, game: 'coinflip', bet: 10000, side: 'h', cardId: airMainForBet.id });
-const expectedRefCut = Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, refBetRes.payout - 10000) * 0.05) + 10000;
+// (both shares together stop at 2.7% of the bet, what the house keeps; the rest waits)
+const expectedRefCut = Math.min(270, Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, refBetRes.payout - 10000) * 0.05)) + 10000;
 const novaPostDoc = await doc('users/Nova');
 const novaRefCardPost = await doc('referralCodes/bank_card_' + novaRefCard.id);
 check('Payment routing (Casino referral earnings): referral cut lands in referrer default Debit card while Main Debit stays untouched',
@@ -2092,7 +2101,8 @@ check('v4.83: Nova buys all 6 Bank > Security protections (max 2 honeypots enfor
 
 // 4. Honeypot Decoy Card trap (+0 Orbs, +1 Wanted Star) + HW 2FA forces Tier 3 2FA & cuts T2 tries 30% (25 -> 18)
 const hpScan = await hackCall(airTokV482, 'scan_target', { tier: 2, target: 'Nova' });
-const hpCard = (hpScan.cards || []).find(c => c.isHoneypot || String(c.id).startsWith('hp_'));
+const decoyId = ((await doc('referralCodes/hack_user_Nova')).protections.decoy || {}).id;   // (it looks like any other card)
+const hpCard = (hpScan.cards || []).find(c => c.id === decoyId);
 const realBigScan = (hpScan.cards || []).find(c => c.id === novaBigCard.id);
 let hpTrapRes = null;
 if (hpCard) {
@@ -2171,10 +2181,16 @@ check('v4.83: Fraud Insurance Plus+ waives card replacement fee and issues unfro
   && replacedCardObj && !replacedCardObj.frozenUntil && replacedCardObj.number.slice(-4) === replaceRes.last4,
   { replaceRes, novaOrbsPreReplace, novaOrbsPostReplace, replacedCardObj });
 
+// The refund came out of what Air still had, so there's nothing left to give back twice
+const airAfterRefund = await doc('referralCodes/hack_user_Air');
+check('claim_refund takes the Orbs back from the hacker', airAfterRefund.hotOrbs === 0, { hotOrbs: airAfterRefund.hotOrbs });
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Air', updatePaths: [[['hotOrbs'], 300000], [['hotAt'], Date.now()]] }] });
+
 // 7. Tier 2 Clock Config + Laundering across Splits + Tier 1 5m Cooldown
 const t2Cfg = await hackCall(airTokV482, 'console_settings', { tier: 2, tier2Hour: 14, tier2Min: 30, tier2Tz: 'America/New_York' });
 await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Nova', updatePaths: [[['tiers'], [1, 2, 3]]] }] });
 const t3Cfg = await hackCall(nova, 'console_settings', { tier: 3, untraceable: false });
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Air', updatePaths: [[['hotOrbs'], 300000]] }] });   // (the refund took them back)
 const sixSplits = Array.from({ length: 6 }, () => ({ to: 'Air', amount: 50000 }));
 const sixDeny = await hackCall(airTokV482, 'hack_cashout', { splits: sixSplits });
 const goodLaunder = await hackCall(airTokV482, 'hack_cashout', {
@@ -2199,11 +2215,15 @@ const courtVerdict = await hackCall(airTokV482, 'court_plea', { plea: 'guilty', 
 const jailBankBlock = await bankCall(airTokV482, 'create', { type: 'debit', brand: 'frixion_bank', amount: 100, note: 'Jailed' });
 const jailEarnBlock = await call('admin', 'earn', { token: airTokV482, n: 10 });
 const jailDmTick = await hackCall(airTokV482, 'jail_consume_msg', {});
+// (25 hits a second count at most, 100 saved up: filled up before each batch here)
+const rested = () => rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Air', updatePaths: [[['jail', 'clickLeft'], 100]] }] });
 let click500a = null;
-for (let i = 0; i < 10; i++) click500a = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
+for (let i = 0; i < 10; i++) await rested(), click500a = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
+let clickTooFast = null;   // (150 more without a pause: only what was saved up counts)
+for (let i = 0; i < 3; i++) clickTooFast = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
 const earlyEscapeDeny = await hackCall(airTokV482, 'jail_escape', {});
 let click500b = null;
-for (let i = 0; i < 10; i++) click500b = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
+for (let i = 0; i < 10; i++) await rested(), click500b = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
 const escapeRes = await hackCall(airTokV482, 'jail_escape', {});
 
 // Peer bail test on Air (non-immune user)
@@ -2218,14 +2238,14 @@ check('v4.83: Whitelist visibility, Snitch -> AI Court -> Solitary Jail (blocks 
   && courtVerdict.ok && courtVerdict.verdict?.guilty === true && (courtVerdict.jail?.days >= 1)
   && jailBankBlock.status === 403 && jailEarnBlock.status === 403
   && jailDmTick.ok && jailDmTick.jail?.msgsUsed === 1
-  && click500a.clicks === 500 && earlyEscapeDeny.status === 400
+  && click500a.clicks === 500 && clickTooFast.clicks >= 550 && clickTooFast.clicks < 600 && earlyEscapeDeny.status === 400
   && click500b.clicks === 1000 && click500b.readyToBreak === true
   && escapeRes.ok && escapeRes.egg === 'jailbreak' && (escapeRes.wanted?.stars >= 1)
   && peerBailRes.ok && airAfterBail.jail?.active !== true,
-  { visAllowSumi, visBlockAir, snitchRes, courtVerdict, jailBankBlock, jailEarnBlock, jailDmTick, click500a, earlyEscapeDeny, click500b, escapeRes, peerBailRes, airAfterBail });
+  { visAllowSumi, visBlockAir, snitchRes, courtVerdict, jailBankBlock, jailEarnBlock, jailDmTick, click500a, clickTooFast, earlyEscapeDeny, click500b, escapeRes, peerBailRes, airAfterBail });
 
 // 9. Verify all 4 new v4.83 Easter Eggs -> 124 total
-await put('eggs/Nova', { found: [] });
+await put('eggs/Nova', { found: [], earned: ['jailbreak', 'vpntrace'] });   // (these two are noted by the jail and Bank routes)
 const v483Eggs = await Promise.all(['blackmarket', 'jailbreak', 'peekaboo', 'vpntrace'].map(egg => call('admin', 'egg', { token: nova, egg })));
 check('v4.83: all 4 new Easter Eggs pay their tiers (100, 500, 1000, 250) out of 124 total',
   v483Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v483Eggs.map(r => r.orbs).join() === '100,500,1000,250', v483Eggs);
@@ -2425,13 +2445,15 @@ check('v4.84 (#121): buying a Shop Badge does not auto-equip it and preserves ex
 // 7. #123 Rat Out to FBI infinite Orbs glitch fixed: single atomic bounty payout, stars/bounty cleared
 await rpc('fx_commit', { writes: [
   { path: 'referralCodes/hack_user_Air', set: { ...freshHackDoc, wanted: { stars: 5, bounty: 75000, reasons: ['Heist'], lastCrimeAt: Date.now() }, court: null, jail: null } },
+  { path: 'users/Air', updatePaths: [[['orbs'], 100000]] },   // (the wanted player pays the reward)
 ] });
 const snitchOnce = await hackCall(nova, 'snitch', { target: 'Air' });
 const snitchTwice = await hackCall(nova, 'snitch', { target: 'Air' });
 const airCheckPostSnitch = await hackCall(nova, 'profile_check', { target: 'Air', rel: {} });
 const airHackDocPost = await doc('referralCodes/hack_user_Air');
+const airOrbsPostSnitch = (await doc('users/Air')).orbs;
 check('v4.84 (#123): Rat Out pays bounty once (75,000), clears wanted stars/bounty atomically & blocks repeat snitch',
-  snitchOnce.ok && snitchOnce.reward === 75000
+  snitchOnce.ok && snitchOnce.reward === 75000 && airOrbsPostSnitch === 25000
   && snitchTwice.status === 409
   && airCheckPostSnitch.canSnitch === false
   && Number(airHackDocPost?.wanted?.stars || 0) === 0

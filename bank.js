@@ -171,6 +171,7 @@ const state = {
   openDrawer: null,   // { cardId, mode: 'topup'|'withdraw'|'pay'|'transfer'|'gubby' }
   draftType: 'gift',
   draftBrand: 'frixion_bank',
+  draft: {},          // what's typed on Create Card: amount, limit, note
   gubby: {
     loaded: false,
     loading: false,
@@ -260,7 +261,7 @@ function brandFaceStyle(b) {
     }
   }
   if (b.bgType === 'gradient') {
-    const ang = Math.max(0, Math.min(360, Number(b.bgAngle) || 135));
+    const ang = Math.max(0, Math.min(360, Number.isFinite(Number(b.bgAngle ?? 135)) ? Number(b.bgAngle ?? 135) : 135));
     const c1 = b.bgColor || '#1e293b', c2 = b.bgColor2 || '#0f172a';
     return `background:linear-gradient(${ang}deg, ${e(c1)}, ${e(c2)});color:${txt};`;
   }
@@ -387,7 +388,29 @@ function bankResetOnLogout() {
   state.revealed.clear();
   state.flipped.clear();
   state.openDrawer = null;
+  state.draft = {};
+  if (checkout) checkout.cancel();
+  ['bank-root', 'payment-settings-root'].forEach(id => { if ($(id)) $(id).innerHTML = ''; });   // (nothing typed here is kept for the next person)
   syncBrickedBanner();
+}
+
+// A redraw keeps what's typed in the Bank's own boxes, and the cursor where it was. `drawer`: the boxes under a card
+// only when the same one is still open.
+function keepTyped(root, draw) {
+  const own = el => /^(bc|bp-|ps-)/.test(el.id), drawer = JSON.stringify(state.openDrawer), act = document.activeElement;
+  const typed = [...root.querySelectorAll('input[id]')].filter(el => own(el) && (el.value !== el.defaultValue || el === act))
+    .map(el => ({ id: el.id, v: el.value, same: el.value === el.defaultValue, on: el === act, at: el.type === 'text' ? el.selectionStart : null }));
+  const was = root.dataset.drawer;
+  draw();
+  root.dataset.drawer = drawer;
+  typed.forEach(x => {
+    const el = $(x.id);
+    if (!el || !root.contains(el) || (x.id.startsWith('bcd-') && was !== drawer)) return;
+    const v = x.same ? el.value : x.v;
+    if (x.on) { try { el.focus({ preventScroll: true }); } catch (_) {} el.value = ''; }   // (emptied first, so the cursor ends up after the text)
+    el.value = v;
+    if (x.on && x.at != null) { try { el.setSelectionRange(x.at, x.at); } catch (_) {} }
+  });
 }
 
 function bankProfileChanged() {
@@ -541,13 +564,23 @@ function renderCardDrawerHTML(c) {
   return '';
 }
 
+// One payment at a time: a second click does nothing until the first one is answered, also on a button drawn meanwhile.
+let moneyBusy = false;
+async function once(fn) {
+  if (moneyBusy) return;
+  const show = () => ['bcd-submit', 'bcd-payfull', 'bc-issue-btn'].forEach(id => { const b = $(id); if (b) b.disabled = moneyBusy; });
+  moneyBusy = true; show();
+  try { await fn(); } finally { moneyBusy = false; show(); }
+}
+
 function wireCardDrawer(c) {
   const box = document.querySelector(`.bc-drawer[data-drawer="${c.id}"]`);
   if (!box) return;
   const mode = state.openDrawer && state.openDrawer.mode;
   $('bcd-close').onclick = () => { state.openDrawer = null; renderBankView(); };
+  ['bcd-submit', 'bcd-payfull'].forEach(id => { if ($(id)) $(id).disabled = moneyBusy; });
   if (mode === 'topup') {
-    $('bcd-submit').onclick = async () => {
+    $('bcd-submit').onclick = () => once(async () => {
       const amount = parseInt($('bcd-amount').value, 10);
       if (!Number.isInteger(amount) || amount < 1) { toast('Enter a whole Orb amount of at least 1.'); return; }
       try {
@@ -558,9 +591,9 @@ function wireCardDrawer(c) {
       } catch (err) {
         if (!err.cancelled) toast(err.message || 'Top-up failed.', 'error');
       }
-    };
+    });
   } else if (mode === 'withdraw') {
-    $('bcd-submit').onclick = async () => {
+    $('bcd-submit').onclick = () => once(async () => {
       const amount = parseInt($('bcd-amount').value, 10);
       if (!Number.isInteger(amount) || amount < 1) { toast('Enter a valid amount.'); return; }
       try {
@@ -569,9 +602,9 @@ function wireCardDrawer(c) {
         state.openDrawer = null;
         await loadBankSummary(true);
       } catch (err) { toast(err.message || 'Withdrawal failed.', 'error'); }
-    };
+    });
   } else if (mode === 'pay') {
-    const runPay = async amtVal => {
+    const runPay = amtVal => once(async () => {
       const numAmt = amtVal === 'full' ? Math.ceil(Number(c.owed) || 0) : parseInt(amtVal, 10);
       if (!Number.isInteger(numAmt) || numAmt < 1) { toast('Enter a valid payment amount.'); return; }
       try {
@@ -582,11 +615,11 @@ function wireCardDrawer(c) {
       } catch (err) {
         if (!err.cancelled) toast(err.message || 'Payment failed.', 'error');
       }
-    };
+    });
     $('bcd-submit').onclick = () => runPay($('bcd-amount').value);
     if ($('bcd-payfull')) $('bcd-payfull').onclick = () => runPay('full');
   } else if (mode === 'transfer') {
-    $('bcd-submit').onclick = async () => {
+    $('bcd-submit').onclick = () => once(async () => {
       const to = ($('bcd-to').value || '').trim();
       if (!to) { toast('Enter a username.'); return; }
       try {
@@ -595,7 +628,7 @@ function wireCardDrawer(c) {
         state.openDrawer = null;
         await loadBankSummary(true);
       } catch (err) { toast(err.message || 'Transfer failed.', 'error'); }
-    };
+    });
   }
 }
 
@@ -788,13 +821,14 @@ function renderBankCreateTab(wrap) {
       <div class="bank-sec-title">Brand</div>
       <div class="bank-brand-grid">${brandBtns}</div>
       ${t === 'credit'
-        ? `<div class="field"><label for="bc-create-limit">Spending Limit (optional)</label><input type="number" id="bc-create-limit" min="1" placeholder="No limit (leave blank)"></div>`
-        : `<div class="field"><label for="bc-create-amount">${t === 'gift' ? 'Gift Amount (min 10 Orbs)' : 'Opening Deposit (0+ Orbs)'}</label><input type="number" id="bc-create-amount" min="${t === 'gift' ? 10 : 0}" value="${t === 'gift' ? 500 : 1000}"></div>`}
-      <div class="field"><label for="bc-create-note">Label / Memo (optional)</label><input type="text" id="bc-create-note" maxlength="60" placeholder="${t === 'gift' ? 'e.g. Birthday Gift' : 'e.g. Shopping Card'}"></div>
+        ? `<div class="field"><label for="bc-create-limit">Spending Limit (optional)</label><input type="number" id="bc-create-limit" min="1" value="${e(state.draft.limit || '')}" placeholder="No limit (leave blank)"></div>`
+        : `<div class="field"><label for="bc-create-amount">${t === 'gift' ? 'Gift Amount (min 10 Orbs)' : 'Opening Deposit (0+ Orbs)'}</label><input type="number" id="bc-create-amount" min="${t === 'gift' ? 10 : 0}" value="${e(state.draft.amount != null ? state.draft.amount : t === 'gift' ? 500 : 1000)}"></div>`}
+      <div class="field"><label for="bc-create-note">Label / Memo (optional)</label><input type="text" id="bc-create-note" maxlength="60" value="${e(state.draft.note || '')}" placeholder="${t === 'gift' ? 'e.g. Birthday Gift' : 'e.g. Shopping Card'}"></div>
       <button type="button" class="btn-accent-inline" id="bc-issue-btn">Issue ${e(b.name)} ${t === 'gift' ? 'Gift Card' : t === 'credit' ? 'Credit Card' : 'Debit Card'}</button>
     </div>
   </div>`;
 
+  ['amount', 'limit', 'note'].forEach(k => { const el = $('bc-create-' + k); if (el) el.oninput = () => { state.draft[k] = el.value; }; });
   wrap.querySelectorAll('[data-pick-type]').forEach(el => { el.onclick = () => { state.draftType = el.dataset.pickType; renderBankView(); }; });
   wrap.querySelectorAll('[data-pick-brand]').forEach(el => { el.onclick = () => { state.draftBrand = el.dataset.pickBrand; renderBankView(); }; });
   $('bc-draft-flip').onclick = () => {
@@ -802,7 +836,9 @@ function renderBankCreateTab(wrap) {
     if (typeof eggFindOnce === 'function') eggFindOnce('plastic');
     renderBankView();
   };
-  $('bc-issue-btn').onclick = async () => {
+  const issue = $('bc-issue-btn');
+  issue.disabled = moneyBusy;
+  issue.onclick = () => once(async () => {
     if (!bankGuardAction('issue cards')) return;
     const note = ($('bc-create-note').value || '').trim();
     const payload = { type: state.draftType, brand: state.draftBrand, note };
@@ -816,8 +852,6 @@ function renderBankCreateTab(wrap) {
     }
     const cPctFee = state.draftType !== 'credit' && baseAmt > 0 && b.createFeePct > 0 ? Math.ceil(baseAmt * b.createFeePct / 100) : 0;
     const chargeAmt = baseAmt + cPctFee + (Number(b.createFeeFlat) || 0);
-    const btn = $('bc-issue-btn');
-    btn.disabled = true;
     try {
       const res = chargeAmt > 0
         ? await bankWithPayment(`Issue ${b.name} ${state.draftType}`, chargeAmt, pay => bankCall('create', { ...payload, ...pay }))
@@ -825,12 +859,13 @@ function renderBankCreateTab(wrap) {
       if (state.draftType === 'gift' && typeof eggFindOnce === 'function') eggFindOnce('giftcard');
       toast(`Issued ${b.name} •••• ${res.card.number.slice(-4)}!` + (res.createFee > 0 ? ` (Card fee: ${fmtExact(res.createFee)})` : ''));
       state.tab = 'cards';
+      state.draft = {};
       state.revealed.add(res.card.id);
       await loadBankSummary(true);
     } catch (err) {
       if (!err.cancelled) toast(err.message || 'Could not create card.', 'error');
-    } finally { btn.disabled = false; }
-  };
+    }
+  });
 }
 
 function availMethodText(m) {
@@ -929,7 +964,7 @@ function wirePaymentsShared(root, idPrefix) {
       addBtn.disabled = true;
       try {
         const res = await bankCall('add_method', { number, cvv, setDefault: true });
-        numEl.value = ''; $(`${idPrefix}-cvv`).value = '';
+        ['num', 'cvv'].forEach(k => { const el = $(`${idPrefix}-${k}`); if (el) el.value = ''; });   // (looked up again: the page may have been redrawn meanwhile)
         if (res.unbricked) {
           state.bricked = false;
           if (typeof myProfile !== 'undefined' && myProfile) myProfile.bankBricked = false;
@@ -982,6 +1017,7 @@ let mineFlushedSec = 0;
 let mineHoldFrom = 0;
 let mineTickTimer = 0;
 let mineInFlight = false;
+let mineRetryAt = 0;   // after a failed one: no other before this
 let minePointerId = null;
 
 function gubbyDisplayedUnits() {
@@ -1020,19 +1056,20 @@ const mineDue = () => mineCreditedSec - mineFlushedSec >= (mineFlushedSec ? 10 :
 async function flushMining(force = false) {
   if (mineInFlight) return;
   const secToSend = Math.min(15, mineCreditedSec - mineFlushedSec);
-  if (secToSend < 1 || (!force && !mineDue())) return;
+  if (secToSend < 1 || (!force && (!mineDue() || Date.now() < mineRetryAt))) return;
   mineInFlight = true;
   let ok = false;
   try {
     const res = await bankCall('gubby_mine', { seconds: secToSend });
     mineFlushedSec += Number(res.secondsGranted || secToSend);
-    ok = true;
+    ok = true; mineRetryAt = 0;
     applyGubbyPayload(res);
     const mc = state.cards.find(x => x.isMain);
     if (mc && res.balanceUnits != null) mc.gubbyUnits = String(res.balanceUnits);
     if (typeof eggFindOnce === 'function') eggFindOnce('gubbyminer');
     updateGubbyStatsInPlace();
   } catch (err) {
+    mineRetryAt = Date.now() + (err && err.status === 429 ? 10000 : 5000);
     if (err && (err.status === 409 || err.status === 402 || err.status === 403)) {
       stopMiningHold(true);
       toast(err.message || 'Mining stopped.', 'error');
@@ -1154,13 +1191,15 @@ function renderGubbyTab(wrap) {
   }
 }
 
+// today's entries: the time; older ones with their date
+const histTime = at => (new Date(at).toDateString() === new Date().toDateString() ? timeStr(at) : fmtWhen(at));
 function renderBankPaymentsTab(wrap) {
   const histHTML = state.history.length
     ? state.history.map(h => `<div class="bh-row${h.ok === false ? ' is-dec' : ''}">
         <div class="bh-title">${e(h.title)}</div>
         <div class="bh-right">
-          ${h.amount ? `<span class="bh-amt ${h.amount > 0 ? 'pos' : 'neg'}">${h.amount > 0 ? '+' : ''}${fmt(h.amount)}</span>` : '<span class="bh-amt neg">DECLINED</span>'}
-          <span class="bh-time">${timeStr(h.at)}</span>
+          ${h.amount ? `<span class="bh-amt ${h.amount > 0 ? 'pos' : 'neg'}">${h.amount > 0 ? '+' : ''}${fmt(h.amount)}</span>` : h.ok === false ? '<span class="bh-amt neg">DECLINED</span>' : ''}
+          <span class="bh-time">${e(histTime(h.at))}</span>
         </div>
       </div>`).join('')
     : '<div class="bank-empty">No recent bank activity.</div>';
@@ -1170,7 +1209,9 @@ function renderBankPaymentsTab(wrap) {
 
 function renderBankView() {
   const root = $('bank-root');
-  if (!root) return;
+  if (root) keepTyped(root, () => drawBankView(root));
+}
+function drawBankView(root) {
   if (mineHoldActive && state.tab !== 'gubby') stopMiningHold(false);
   const inf = typeof hasInfiniteOrbs === 'function' && hasInfiniteOrbs(myProfile);
   const bal = myProfile ? (inf ? Infinity : Math.max(0, Number(myProfile.orbs) || 0)) : 0;
@@ -1211,6 +1252,9 @@ function renderBankView() {
 function renderPaymentSettingsContent() {
   const root = $('payment-settings-root');
   if (!root) return;
+  keepTyped(root, () => drawPaymentSettings(root));
+}
+function drawPaymentSettings(root) {
   root.innerHTML = renderPaymentsSharedHTML('ps') + `<div class="ps-foot"><button type="button" class="btn-secondary slim" id="ps-open-bank">Open Frixion Bank</button></div>`;
   wirePaymentsShared(root, 'ps');
   const ob = $('ps-open-bank');
@@ -1227,10 +1271,16 @@ function renderPaymentSettings() {
 
 // ---------- Manual Checkout Prompt (when Auto-Pay default is OFF) ----------
 // opts.noCredit: credit cards only buy things, so loading a card, Orb gifts and credit bills hide them (2026-12-20).
+// It can close without its buttons (a click beside it, Back, Escape), and a second payment can open it again: both end
+// the one before, so whoever waits for it always gets an answer.
+let checkout = null;   // the open one: { cancel }
 function openCardCheckoutModal(label, amount, callFn, opts = {}) {
   return new Promise((resolve, reject) => {
     const modal = $('card-pay-modal');
     if (!modal) { reject(new Error('No payment method on file.')); return; }
+    if (checkout) checkout.cancel();
+    const me = checkout = {};
+    let paying = false;
     $('cpay-title').textContent = label || 'Pay with Card';
     $('cpay-sub').textContent = amount > 0 ? `Total: ${fmtExact(amount)}` : '';
     $('cpay-num').value = '';
@@ -1244,7 +1294,7 @@ function openCardCheckoutModal(label, amount, callFn, opts = {}) {
       qp.innerHTML = methods.length
         ? `<div class="cpay-qlabel">Saved cards</div>` + methods.map(m => {
             // A frozen card can't pay (#128): it shows, but can't be picked.
-            if (methodFrozen(m)) {
+            if (methodFrozen(m) && !opts.frozenOk) {
               return `<button type="button" class="btn-secondary slim cpay-frozen" disabled title="${e(methodFrozenText(m))}">${e(m.brandName)} •••• ${e(m.last4)} (Frozen)</button>`;
             }
             const feePct = Number(m.feePct != null ? m.feePct : getBrand(m.brand).feePct) || 0;
@@ -1253,19 +1303,7 @@ function openCardCheckoutModal(label, amount, callFn, opts = {}) {
           }).join('')
         : '';
       qp.querySelectorAll('[data-cpay-id]').forEach(b => {
-        b.onclick = async () => {
-          $('cpay-err').textContent = '';
-          b.disabled = true;
-          try {
-            const res = await callFn({ cardId: b.dataset.cpayId });
-            cleanup();
-            resolve(res);
-          } catch (err) {
-            b.disabled = false;
-            $('cpay-err').textContent = err.message || 'Card declined.';
-            if (err.bricked && !realOwnerClient()) { cleanup(); reject(err); }
-          }
-        };
+        b.onclick = () => pay({ cardId: b.dataset.cpayId });
       });
     }
 
@@ -1274,43 +1312,60 @@ function openCardCheckoutModal(label, amount, callFn, opts = {}) {
     const closeBtn = modal.querySelector('[data-close="card-pay-modal"]');
     const cancelBtn = $('cpay-cancel');
     const submitBtn = $('cpay-submit');
-    if (submitBtn) submitBtn.disabled = false;
+    const lock = on => {
+      paying = on;
+      [cancelBtn, submitBtn, ...(qp ? qp.querySelectorAll('[data-cpay-id]') : [])].forEach(b => { if (b) b.disabled = on; });
+    };
+    lock(false);
+    const watch = new MutationObserver(() => { if (modal.classList.contains('hidden')) cancel(); });
     const cleanup = () => {
+      watch.disconnect();
+      if (checkout !== me) return;   // (another payment has the window now)
+      checkout = null;
       modal.classList.add('hidden');
       if (closeBtn) closeBtn.onclick = null;
       if (cancelBtn) cancelBtn.onclick = null;
       if (submitBtn) { submitBtn.disabled = false; submitBtn.onclick = null; }
     };
-    const cancel = () => { cleanup(); reject(Object.assign(new Error('Payment cancelled.'), { cancelled: true })); };
-    if (closeBtn) closeBtn.onclick = cancel;
-    if (cancelBtn) cancelBtn.onclick = cancel;
-    submitBtn.onclick = async () => {
-      const number = cleanDigits(numEl.value), cvv = cleanCvv($('cpay-cvv').value);
+    // (not while a payment is on its way: its answer decides)
+    const cancel = me.cancel = () => { if (paying) return; cleanup(); reject(Object.assign(new Error('Payment cancelled.'), { cancelled: true })); };
+    const pay = async (how, then) => {
+      if (paying || checkout !== me) return;
       $('cpay-err').textContent = '';
-      submitBtn.disabled = true;
+      lock(true);
       try {
-        const res = await callFn({ card: { number, cvv } });
-        if ($('cpay-save').checked && /^\d{16}$/.test(number) && /^\d{3}$/.test(cvv)) {
-          bankCall('add_method', { number, cvv, setDefault: true }).then(() => loadBankSummary(true)).catch(() => {});
-        }
+        const res = await callFn(how);
+        if (then) then();
         cleanup();
         resolve(res);
       } catch (err) {
-        submitBtn.disabled = false;
+        const gone = checkout !== me || modal.classList.contains('hidden');
+        if (gone || (err.bricked && !realOwnerClient())) { cleanup(); reject(err); return; }
+        lock(false);
         $('cpay-err').textContent = err.message || 'Card declined.';
-        if (err.bricked && !realOwnerClient()) { cleanup(); reject(err); }
       }
     };
-    modal.classList.remove('hidden');
+    if (closeBtn) closeBtn.onclick = cancel;
+    if (cancelBtn) cancelBtn.onclick = cancel;
+    submitBtn.onclick = () => {
+      const number = cleanDigits(numEl.value), cvv = cleanCvv($('cpay-cvv').value), save = $('cpay-save').checked;
+      pay({ card: { number, cvv } }, () => {
+        if (save && /^\d{16}$/.test(number) && /^\d{3}$/.test(cvv)) {
+          bankCall('add_method', { number, cvv, setDefault: true }).then(() => loadBankSummary(true)).catch(() => {});
+        }
+      });
+    };
+    openModal('card-pay-modal');
+    watch.observe(modal, { attributes: true, attributeFilter: ['class'] });
   });
 }
 
-async function bankWithPayment(label, amount, callFn) {
+async function bankWithPayment(label, amount, callFn, opts = {}) {   // (opts.frozenOk: your own bail, the one thing your own frozen card can pay)
   if (!bankGuardAction(label ? label.toLowerCase() : 'pay')) {
     throw Object.assign(new Error('Account bricked.'), { bricked: true, cancelled: true });
   }
   // A frozen payment card would only be declined (and declines add up), so ask for another card straight away (#128).
-  const frozenDef = Number(amount) > 0 ? frozenDefaultMethod() : null;
+  const frozenDef = Number(amount) > 0 && !opts.frozenOk ? frozenDefaultMethod() : null;
   if (frozenDef) {
     return await openCardCheckoutModal(label, amount, callFn, { note: `Your payment card •••• ${frozenDef.last4} is frozen. Pick another card.` });
   }
@@ -1319,7 +1374,7 @@ async function bankWithPayment(label, amount, callFn) {
   } catch (err) {
     if (err && err.needCard) {
       if (!state.loaded) await loadBankSummary(true);
-      return await openCardCheckoutModal(label, amount, callFn, err.noCredit ? { noCredit: true, note: err.message } : {});
+      return await openCardCheckoutModal(label, amount, callFn, { ...opts, ...(err.noCredit ? { noCredit: true, note: err.message } : {}) });
     }
     throw err;
   }
@@ -1341,6 +1396,11 @@ window.bankApplyGubbyPayload = applyGubbyPayload;
 window.renderPaymentSettings = renderPaymentSettings;
 window.bankWithPayment = bankWithPayment;
 window.bankHandleApiError = bankHandleApiError;
+// The tax your payment method adds to a purchase of n Orbs (the server's sum), 0 when none is set.
+window.bankTaxOn = n => {
+  const m = state.savedMethods.find(x => x.id === state.defaultMethodId), pct = m ? Number(m.feePct != null ? m.feePct : getBrand(m.brand).feePct) || 0 : 0;
+  return pct > 0 && n > 0 ? Math.max(1, Math.ceil(n * pct / 100)) : 0;
+};
 window.isAccountBricked = isAccountBricked;
 window.bankGuardAction = bankGuardAction;
 // For cardsec.js (#128): your cards as the bank route last sent them, whether that has happened yet, a load if it hasn't,

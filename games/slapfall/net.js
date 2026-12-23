@@ -11,6 +11,14 @@
 // Everything of yours goes away when you leave or disconnect.
 export function createNet(rtdb, firebase, uid, on) {
   const ref = p => rtdb.ref('slapfall/' + p), offs = [], roster = {}, tour = { in: {}, out: {} };
+  // Their name is the one on their account (on.nameOf), not what their game says: anybody can send any name.
+  const names = new Map();
+  function named(k, v) {
+    if (!v || k === uid || !on.nameOf) return v;
+    if (names.has(k)) v.name = names.get(k);
+    else { v.name = k; on.nameOf(k).then(n => { if (!n) return; names.set(k, n); if (roster[k]) roster[k].name = n; }).catch(() => {}); }
+    return v;
+  }
   const mine = { roster: ref('roster/' + uid), pos: ref('pos/' + uid), hits: ref('hits/' + uid), ok: ref('ok/' + uid), in: ref('tour/in/' + uid), out: ref('tour/out/' + uid) };
   const sid = Math.random().toString(36).slice(2, 10);
   let info = null, posOff = null, last = 0, lastKey = '', offset = 0, closed = false, tin = 0, tout = 0;   // tin, tout: the tournament you joined, and the one you're out of
@@ -39,10 +47,10 @@ export function createNet(rtdb, firebase, uid, on) {
       listen(rtdb.ref('.info/serverTimeOffset'), 'value', s => { offset = s.val() || 0; });
       listen(rtdb.ref('.info/connected'), 'value', s => { if (s.val() && !closed) here(); });
       const rr = ref('roster'); let settled = false;   // (who was here before you is added quietly)
-      listen(rr, 'child_added', s => { roster[s.key] = s.val(); if (s.key !== uid) on.joined(s.key, s.val(), !settled); stream(); });
+      listen(rr, 'child_added', s => { roster[s.key] = named(s.key, s.val()); if (s.key !== uid) on.joined(s.key, roster[s.key], !settled); stream(); });
       rr.once('value').then(() => { settled = true; }, () => { settled = true; });
       listen(rr, 'child_changed', s => {
-        const v = roster[s.key] = s.val();
+        const v = roster[s.key] = named(s.key, s.val());
         if (s.key !== uid) on.changed(s.key, v); else if (v.s && v.s !== sid && on.elsewhere) on.elsewhere();
         stream();
       });

@@ -63,6 +63,22 @@ function haveOf(u, deps) {
   const coming = pendingOf(u, deps);
   return i => listOf(u, ownedFieldOf(deps, i.cat)).includes(i.id) || coming(i);
 }
+// The built-in prices (shopPrices/builtin, which an Owner's or Co-Owner's app saves) with staff's price edits
+// (config/shopOverrides, "cat__id": { price }), which count as soon as they're saved in the Shop editor. Only for items
+// that are for sale already.
+export function staffPrices(builtin, edits) {
+  const p = builtin && builtin.data && builtin.data.p, e = edits && edits.data;
+  if (!p || typeof p !== 'object' || !e || typeof e !== 'object') return builtin;
+  const out = { ...p };
+  for (const [key, v] of Object.entries(e)) {
+    const at = key.indexOf('__'), cat = key.slice(0, at), id = key.slice(at + 2);
+    if (at < 1 || !v || typeof v !== 'object' || !own(p, cat) || !own(p[cat], id)) continue;
+    if (!Number.isInteger(v.price) || v.price < 0) continue;
+    if (out[cat] === p[cat]) out[cat] = { ...p[cat] };
+    out[cat][id] = v.price;
+  }
+  return { ...builtin, data: { ...builtin.data, p: out } };
+}
 // A deal item's live price: limited items their own price while their event is on; regular Shop items the price in
 // shopPrices/builtin (so staff price edits count), or the catalog's when that list hasn't been saved for the category
 // yet. null when it isn't for sale.
@@ -142,8 +158,9 @@ function mergeUserWrite(raw, name, fields, tf, pre, fail) {
 
 // Charges for these items and gives them (now, or as deliveries) in one commit on the buyer's profile, plus whatever
 // the charge writes (a card, the wallet's history). items: [{ cat, id, name, share }] (share: the item's part of the
-// deal's price, which splits a refund). null when something changed since prof was read (try again).
-async function commitPurchase(env, deps, me, prof, u, { items, final, cashback = 0, label, card, cardId, holiday = null, now }) {
+// deal's price, which splits a refund). deal: its id, kept on the deliveries so cancelling them gives the deal back.
+// null when something changed since prof was read (try again).
+async function commitPurchase(env, deps, me, prof, u, { items, final, cashback = 0, label, card, cardId, holiday = null, deal = '', now }) {
   const { fsCommit, docName, enc, encAny, prepareCardCharge, fail } = deps;
   const payout = cashback > 0 && final > 0 && !isInf(deps, u) ? Math.min(final, Math.floor(cashback)) : 0;
   const chg = await prepareCardCharge(env, me, prof, u, final, { card, cardId, label, applyFee: true, ...(payout ? { payout } : {}) });
@@ -163,7 +180,7 @@ async function commitPurchase(env, deps, me, prof, u, { items, final, cashback =
     if (byField.ownedBadges && !Array.isArray(u.equippedBadges)) fields.equippedBadges = encAny(listOf(u, 'ownedBadges'));   // (as the Shop's buy does)
     write = userWrite(name, fields, tf, pre);
   } else {
-    entries = makeDeliveryEntries({ items: items.map(i => ({ cat: i.cat, item: i.id, name: i.name, price: Math.max(0, Math.floor(Number(i.share) || 0)) })), paid, now, ms: deliveryMsFor(u) });
+    entries = makeDeliveryEntries({ items: items.map(i => ({ cat: i.cat, item: i.id, name: i.name, price: Math.max(0, Math.floor(Number(i.share) || 0)), ...(deal ? { extra: { deal } } : {}) })), paid, now, ms: deliveryMsFor(u) });
     write = mergeUserWrite(await deliveryAppendWrite(env, deps, me.name, prof, entries), name, fields, tf, pre, fail);
     index = deliveryIndexWrites(env, deps, me.name, entries) || [];   // (someone else's card paid: their freezer can find it)
   }
@@ -192,7 +209,10 @@ export async function holidayRoute(env, body, deps) {
   const b = body && typeof body === 'object' ? body : {};
   const me = await caller(env, b.token);
   const action = String(b.action || 'status');
-  const read = () => fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin']);
+  const read = async () => {
+    const [prof, builtin, edits] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/shopOverrides']);
+    return [prof, staffPrices(builtin, edits)];
+  };
   const card = b.card, cardId = b.cardId, clock = () => seasonNow(env);   // (what date the events go by; deliveries use the real clock)
 
   if (action === 'status') {
@@ -218,7 +238,7 @@ export async function holidayRoute(env, body, deps) {
       if (!q.ok) fail(409, q.note || 'You can\'t use that deal right now.');
       const items = q.buy.map(i => ({ cat: i.cat, id: i.id, name: i.name, share: i.price }));
       const holiday = { upgrades: h.upgrades, uses: { ...pruneUses(h.uses, now), [id]: now } };
-      const r = await commitPurchase(env, deps, me, prof, u, { items, final: q.final, cashback: q.cashback, label: 'Shop Event Deal', card, cardId, holiday, now: Date.now() });
+      const r = await commitPurchase(env, deps, me, prof, u, { items, final: q.final, cashback: q.cashback, label: 'Shop Event Deal', card, cardId, holiday, deal: id, now: Date.now() });
       if (!r) continue;
       return { ...holidayStatus(afterBuy(u, deps, { items, entries: r.entries, instant: r.instant, holiday }), builtin, now, deps), ...boughtAnswer(deps, u, r, items, q.final), deal: id };
     }

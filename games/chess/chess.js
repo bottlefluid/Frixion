@@ -9,11 +9,11 @@
 import {
   START_FEN, fromFen, legalMoves, play, findMove, san, uciOf, moveFrom, moveTo, movePromo, isCapture, isCastle,
   pieceAt, turnOf, inCheck, repKey, gameStatus, replay, think, sapphireLevel, whiteScore, whiteMate, toFen, isEdit, editBoard,
-} from './engine.js?v=2';
+} from './engine.js?v=3';
 
 // ---------- constants ----------
 const CSS_HREF = new URL('./chess.css?v=4', import.meta.url).href;
-const WORKER_URL = new URL('./worker.js?v=2', import.meta.url);
+const WORKER_URL = new URL('./worker.js?v=3', import.meta.url);
 const STOCKFISH_URL = new URL('./stockfish/stockfish-19-lite-single.js', import.meta.url).href;   // (the Owner's game BOT plays with it)
 const PIECE_CODES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'];
 const VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
@@ -53,12 +53,14 @@ let game = null;           // the game on screen (startBotGame / openOnline)
 let ui = null;             // the game view's elements
 let lobby = null;          // the lobby's own state
 let queue = null;          // the public queue while waiting
+let leaving = null;        // telling the server we left the queue, until it's done
 let pieces = new Map();    // board square -> { el, code }: the piece pictures
 let sel = -1;              // the selected square
 let drag = null;           // a piece being dragged
 let promo = null;          // the promotion picker while it's open
 let pendingIntent = null;  // openGame() / challenge() called just before open()
-let myRating = null;       // my rating after a rated game ended here (a cached profile can lag behind)
+let myRating = null;       // my rating after a rated game ended here (a cached profile can lag behind for a moment)
+let ratedAt = 0;           // when that was
 let ratingFor = '';        // whose account myRating belongs to
 let cssReady = null;
 let preloaded = null;
@@ -79,6 +81,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const me = () => { try { return String((api && api.me()) || ''); } catch { return ''; } };
 const other = side => (side === 'w' ? 'b' : 'w');
 const clampElo = v => { const n = Math.round((Number(v) || 1200) / 50) * 50; return Math.max(250, Math.min(2500, n)); };
+const justRated = () => (myRating != null && Date.now() - ratedAt < 30000 ? myRating : null);
 const reward = elo => Math.round(20 + elo / 20);
 const tcLabel = tc => (Number(tc) > 0 ? `${Number(tc)} min` : 'No clock');
 const isNarrow = () => !!(window.matchMedia && window.matchMedia(NARROW_MQ).matches);
@@ -136,6 +139,20 @@ function loadPrefs() {
 }
 const savePrefs = () => writeJSON(PREFS_KEY, prefs);
 
+// Calls fn every ms, in the background too: a hidden page's own timers slow down to once a minute, a worker's don't.
+// Returns what stops it.
+function steady(ms, fn) {
+  let w = null, url = '', iv = 0;
+  const slow = () => { if (!iv) iv = setInterval(fn, ms); };
+  try {
+    url = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ms})`], { type: 'text/javascript' }));
+    w = new Worker(url);
+    w.onmessage = () => fn();
+    w.onerror = e => { if (e && e.preventDefault) e.preventDefault(); slow(); };
+  } catch { slow(); }
+  return () => { clearInterval(iv); if (w) { w.onerror = null; w.terminate(); } if (url) URL.revokeObjectURL(url); };
+}
+
 // Timers that are cleared together: `gTimers` when the game view is left, `timers` when the window closes.
 function after(ms, fn, set = gTimers) { const id = setTimeout(() => { set.delete(id); fn(); }, ms); set.add(id); return id; }
 function every(ms, fn, set = gTimers) { const id = setInterval(fn, ms); set.add(id); return id; }
@@ -171,7 +188,7 @@ function person(name) {
       };
       return { user: name, name: shown, rating, avatar };
     });
-    people.set(name, p);
+    if (name !== me()) people.set(name, p);   // (your own changes while you're here)
   }
   return p;
 }
@@ -221,6 +238,7 @@ export function open(stageEl, frixion) {
   listen(window, 'keydown', onEscape, true);
   listen(window, 'keydown', onKey);
   listen(document, 'pointerdown', onDocDown, true);
+  listen(window, 'pagehide', () => { if (queue) { try { api.leaveQueue(); } catch { /* the place runs out by itself */ } } });
   if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(() => layout()); ro.observe(stage); }
   else listen(window, 'resize', layout);
   showLobby();
@@ -373,7 +391,7 @@ function lobbyHTML(saved) {
         <div class="chs-hero-av chs-my-av"></div>
         <div class="chs-hero-text">
           <div class="chs-hero-name chs-my-name">${esc(me())}</div>
-          <div class="chs-hero-num"><b class="chs-my-rating">${myRating != null ? myRating : '...'}</b><span>Rating</span></div>
+          <div class="chs-hero-num"><b class="chs-my-rating">${justRated() ?? '...'}</b><span>Rating</span></div>
         </div>
       </div>
       <ul class="chs-facts">
@@ -424,7 +442,7 @@ function fillMyCard() {
     const av = root.querySelector('.chs-my-av'), nm = root.querySelector('.chs-my-name'), rt = root.querySelector('.chs-my-rating');
     if (av) av.innerHTML = p.avatar(64);
     if (nm) nm.textContent = p.name;
-    if (rt) rt.textContent = String(myRating != null ? myRating : p.rating != null ? p.rating : 1200);
+    if (rt) rt.textContent = String(justRated() ?? p.rating ?? 1200);
   });
 }
 // Avatars and display names in the lobby's lists, filled in as the profiles come.
@@ -449,9 +467,9 @@ function renderQueueFoot() {
 }
 function startQueue() {
   if (queue || !root) return;
-  const q = { early: null, startedAt: Date.now(), busy: false, ready: false, fails: 0, opening: false, stale: new Set(), iv: 0, tick: 0, unsub: null };
+  const q = { early: null, startedAt: Date.now(), busy: false, ready: false, fails: 0, opening: false, stale: new Set(), ask: null, stop: null, tick: 0, unsub: null };
   queue = q;
-  q.iv = setInterval(() => queueAsk(q), 8000);
+  q.stop = steady(8000, () => queueAsk(q));
   q.tick = setInterval(() => {
     const el = root && root.querySelector('.chs-wait-time');
     if (el && queue === q) el.textContent = fmtElapsed(Date.now() - q.startedAt);
@@ -459,28 +477,38 @@ function startQueue() {
   // The other player's request can make the game: our place turns 'matched', so open it right away.
   try { q.unsub = api.listen('q_' + me(), d => { q.early = d; queueDoc(q, d); }, () => {}); } catch { q.unsub = null; }
   renderQueueFoot();
-  queueAsk(q);
+  if (leaving) leaving.then(() => queueAsk(q)); else queueAsk(q);   // (Find a game right after Cancel: one after the other)
 }
 function stopQueue(tellServer) {
   const q = queue;
   if (!q) return;
   queue = null;
-  clearInterval(q.iv);
+  q.stop();
   clearInterval(q.tick);
   if (q.unsub) { try { q.unsub(); } catch { /* gone */ } }
-  if (tellServer && api) {
-    const my = sess;
-    // (a match can win the race with Cancel: then the server hands back the game)
-    call('unqueue').then(ans => { if (ans && ans.game && my === sess && root && !queue && view === 'lobby') { sound('start'); openOnline(String(ans.game)); } }).catch(() => {});
-  }
+  if (tellServer && api) leaveQueue(q);
   renderQueueFoot();
+}
+// Leaving waits for the ask that's still on its way: that one would put us back in the queue. A match can win the race
+// (either answer can hold the game): it opens if we're still in the lobby, else it's called off so nobody waits for us.
+function leaveQueue(q) {
+  const my = sess;
+  const done = Promise.all([q.ask, leaving]).then(([got]) => call('unqueue').then(ans => ans.game || got, () => got)).then(async id => {
+    if (!id) return;
+    id = String(id);
+    if (queue) { await queueFound(queue, id, null, serverNow()); return; }
+    const d = await api.getGame(id);
+    if (queue || !freshPair(d, serverNow()) || (game && game.id === id)) return;
+    if (my === sess && root && view === 'lobby') { sound('start'); openOnline(id, d); } else await call('abort', { id });
+  }).catch(() => {}).finally(() => { if (leaving === done) leaving = null; });
+  leaving = done;
 }
 function queueAsk(q) {
   if (queue !== q || q.busy) return;
   q.busy = true;
-  call('queue').then(ans => {
+  q.ask = call('queue').then(ans => {
     q.busy = false;
-    if (queue !== q) return;
+    if (queue !== q) return ans.game || null;   // (leaveQueue takes it from here)
     q.fails = 0;
     if (ans.game) { queueFound(q, String(ans.game), ans.data || null, Number(ans.now) || serverNow()); return; }
     q.ready = true;
@@ -495,19 +523,19 @@ function queueAsk(q) {
     }
   });
 }
+// A game the server just paired us in (one already under way, or nearly out of time, is an old pairing).
+const freshPair = (d, now) => !!d && Array.isArray(d.players) && d.players.includes(me())
+  && ((d.status === 'bets' && now < (Number(d.betsUntil) || 0) - 5000)
+    || (d.status === 'active' && playedOf(d) < 2 && now - (Number(d.turnSince) || 0) <= FIRST_MOVE_MS - 5000));
 // The server paired us. An old pairing nobody picked up (the game was never started) is finished off quietly and
 // the search goes on.
 async function queueFound(q, id, data, now) {
   let d = data;
   if (!d) { try { d = await api.getGame(id); } catch { d = null; } }
   if (queue !== q) return;
-  const started = !!d && playedOf(d) >= 2;   // (a game already under way is an old pairing, not a new one)
-  const mine = !!d && Array.isArray(d.players) && d.players.includes(me());
-  const fresh = mine && ((d.status === 'bets' && now < (Number(d.betsUntil) || 0) - 5000)
-    || (d.status === 'active' && !started && now - (Number(d.turnSince) || 0) <= FIRST_MOVE_MS - 5000));
-  if (fresh) { stopQueue(false); sound('start'); openOnline(id, d); return; }
+  if (freshPair(d, now)) { stopQueue(false); sound('start'); openOnline(id, d); return; }
   q.stale.add(id);
-  if (d && (d.status === 'bets' || (d.status === 'active' && !started))) call('flag', { id }).catch(() => {});
+  if (d && (d.status === 'bets' || (d.status === 'active' && playedOf(d) < 2))) call('flag', { id }).catch(() => {});
   q.ready = true;
   queueAsk(q);
 }
@@ -1291,7 +1319,7 @@ function fillBars() {
   };
   if (g.mode === 'bot') {
     set(ui.top, { name: 'Sapphire', rating: g.elo, av: `<img class="chs-sapph-av" src="${esc(sapphireAvatar())}" alt="">`, user: '' });
-    fill(ui.bot, me(), null);
+    fill(ui.bot, me(), justRated());
   } else {
     const d = g.doc, r = d.ratings || {};
     fill(ui.top, g.oppUser, Number.isFinite(Number(r[opp])) && r[opp] != null ? Number(r[opp]) : null);
@@ -1708,8 +1736,9 @@ function sapphireTurn() {
   const g = game;
   if (!g || g.mode !== 'bot' || g.over || g.searchFor) return;
   const ply = g.line.moves.length, t0 = Date.now(), wait = 400 + Math.random() * 600;   // (never feels instant)
+  const job = g.sapphJob = {};   // (so an answer from before an Undo isn't played on the new position)
   g.searchFor = 'sapphire';
-  const still = () => game === g && g.searchFor === 'sapphire' && !g.over && g.line.moves.length === ply;
+  const still = () => game === g && g.searchFor === 'sapphire' && g.sapphJob === job && !g.over && g.line.moves.length === ply;
   askMove({ fen: g.line.startFen, moves: g.line.ucis.slice(), mode: 'move', elo: g.elo }).then(ans => {
     if (!still()) return;
     after(Math.max(0, wait - (Date.now() - t0)), () => {
@@ -2092,11 +2121,14 @@ function onlineMove(m, byBot) {
 function onlineCall(action, body) {
   const g = game;
   if (!g || g.mode !== 'online' || !g.doc) return;
+  const k = action + (body && body.answer || '');
+  if (g.calling === k) return;   // (a double click)
+  g.calling = k;
   call(action, { id: g.id, ...(body || {}) }).then(ans => { if (game === g && ans.data) applyDoc(ans.data, 'answer'); })
     .catch(err => {
       toast(err.message || 'That didn\'t work. Try again.', 'error');
       if (err.status === 409 && /Time ran out/i.test(err.message || '')) api.getGame(g.id).then(x => { if (game === g && x) applyDoc(x, 'get'); }).catch(() => {});   // (the game shows the timeout)
-    });
+    }).finally(() => { if (g.calling === k) g.calling = ''; });
 }
 function onlineEnded() {
   const g = game, d = g.doc;
@@ -2111,7 +2143,7 @@ function onlineEnded() {
   const extra = [];
   if (res && d.rated !== false && d.delta && d.ratings) {
     const before = Number(d.ratings[mine]) || 1200, dl = Number(d.delta[mine]) || 0, now = Math.max(100, before + dl);
-    myRating = now;
+    myRating = now; ratedAt = Date.now();
     extra.push(`Rating <b>${now}</b> (${dl >= 0 ? '+' : ''}${dl})`);
   }
   const got = !!(d.payout && Number(d.payout[mine]) > 0);
@@ -2121,7 +2153,7 @@ function onlineEnded() {
     else if (net < 0) extra.push(`<b>-${esc(fmtN(-net))}</b> Orbs`);
     else extra.push(`Your ${esc(fmtN(putIn(d, mine)))} Orbs were returned.`);
   }
-  if (won && potOf(d) >= 20000 && !(ownerHere() && (d.moves || []).some(u => isEdit(String(u))))) egg('allin');
+  if (won && putIn(d, mine) >= 10000 && !(ownerHere() && (d.moves || []).some(u => isEdit(String(u))))) egg('allin');
   showResult({ kind: !res ? 'abort' : won ? 'win' : draw ? 'draw' : 'loss', title: !res ? 'Game cancelled' : won ? 'You won' : draw ? 'Draw' : 'You lost',
     why: !res ? (d.reason === 'bets' ? 'Time ran out to choose bets, so it doesn\'t count.' : 'It ended before both sides moved, so it doesn\'t count.') : sentenceFor(g), extra });
 }
@@ -2179,6 +2211,7 @@ function rematch() {
   if (g.mode === 'bot') { startBotGame(g.elo, g.choice); return; }
   const d = g.doc;
   if (!d || g.rematchSent || g.rematchBusy || !g.oppUser) return;
+  if (g.offer) { acceptRematch(); return; }   // (they asked first)
   g.rematchBusy = true;
   drawActions();
   // the same rated setting, colors swapped (color: the challenger's pieces); the bets are chosen again once it starts
@@ -2202,7 +2235,8 @@ function acceptRematch() {
     if (ans.data && (ans.data.status === 'bets' || ans.data.status === 'active')) { sound('start'); openOnline(o.id, ans.data); }
   }).catch(err => {
     toast(err.message || 'Couldn\'t start the rematch.', 'error');
-    if (game === g && !g.offer && err.status !== 404 && err.status !== 410) { g.offer = o; drawBanner(); }   // (the banner stays, so they can try again)
+    const gone = err.status === 404 || err.status === 410 || (err.status === 409 && !/busy/i.test(err.message || ''));   // (taken back, answered or expired)
+    if (game === g && !g.offer && !gone) { g.offer = o; drawBanner(); }   // (the banner stays, so they can try again)
   });
 }
 function declineRematch() {

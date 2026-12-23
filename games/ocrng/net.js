@@ -14,18 +14,64 @@
 //   ocrng/gifts/{name}   auras the Owner gave this player, waiting until their game picks them up (right away if they
 //                        are playing), so their own save can never write over a gift.
 // Everyone leaves the roster automatically when they disconnect.
+import { WEATHERS, RAID } from './data.js';
+// What other players send can hold anything (their page can be changed), so only what the game uses comes in, and nothing
+// that could stop the game or be drawn a million times.
+const fin = Number.isFinite, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const WHO = { name: 'string', aura: 'string', shirt: 'string', title: 'string', emote: 'string', cmd: 'string', look: 'number', rolls: 'number', pvp: 1, afk: 1, tot: 1, blk: 1, ely: 1 };
+export function cleanWho(d) {
+  const out = {};
+  for (const [k, t] of Object.entries(WHO)) { const v = d && d[k]; if (t === 1 ? v === true || fin(v) : t === 'number' ? fin(v) : typeof v === 'string') out[k] = t === 'string' ? v.slice(0, 80) : v; }
+  if (out.shirt && !/^#[0-9a-f]{3,8}$/i.test(out.shirt)) delete out.shirt;
+  return out;
+}
+export function cleanPos(v) {
+  if (!v || ![v.x, v.y, v.z].every(n => fin(n) && Math.abs(n) < 1e4)) return null;
+  const list = (a, min, max) => (Array.isArray(a) && a.length >= min && a.length <= max && a.every(n => fin(n) && Math.abs(n) < 1e4) ? a : null);
+  return { x: v.x, y: v.y, z: v.z, r: v.r, t: v.t, a: v.a, hp: fin(v.hp) ? Math.min(100, v.hp) : 100, gl: fin(v.gl) ? clamp(v.gl, -3, 5) : 0, bm: list(v.bm, 4, 4), bt: list(v.bt, 5, 10) };
+}
+const FX_KINDS = /^(burst|orbs|beam|meteor|vortex|storm|nova|blink|tp|dash|leap|flight|equinox|death|mc(sweep|gust|throw|pearl|smash|lunge|heal|wind|rocket|joust|totem)|eq(end|spin|clash|bolt|summon))$/;
+const FX_MOST = { r: 60, w: 30, len: 120, range: 120, dist: 120, n: 12, dur: 10, power: 3, tier: 10, seed: 1e6 };
+export function cleanFx(f) {
+  if (!f || typeof f.kind !== 'string' || !FX_KINDS.test(f.kind)) return null;
+  const out = { kind: f.kind, uid: String(f.uid) };
+  if (f.kind === 'death') { out.text = String(f.text || '').slice(0, 160); return out; }
+  for (const [k, v] of Object.entries(f)) if (fin(v)) out[k] = Object.hasOwn(FX_MOST, k) ? clamp(v, 0, FX_MOST[k]) : clamp(v, -1e4, 1e4);
+  if (![out.x, out.y, out.z].every(fin)) return null;
+  for (const k of ['x', 'y', 'z']) if (!fin(out[k + '2'])) out[k + '2'] = out[k];
+  if (/^(sword|axe|mace|spear)$/.test(f.w)) out.w = f.w;
+  if (typeof f.c === 'string' && /^#[0-9a-f]{3,8}$/i.test(f.c)) out.c = f.c;
+  if (!fin(out.yaw)) out.yaw = 0;
+  return out;
+}
+export function cleanWorld(w, n) {
+  const out = {}, on = v => v && fin(v.until);
+  if (!w || typeof w !== 'object') return out;
+  if (on(w.weather) && Object.hasOwn(WEATHERS, String(w.weather.type)) && !WEATHERS[w.weather.type].hidden) out.weather = { type: String(w.weather.type), until: Math.min(w.weather.until, n + 310000) };   // (a biome lasts 5 minutes)
+  if (on(w.time) && (w.time.mode === 'day' || w.time.mode === 'night')) out.time = { mode: w.time.mode, until: w.time.until };
+  if (on(w.luck) && fin(w.luck.mult)) out.luck = { mult: w.luck.mult, until: w.luck.until };
+  if (fin(w.jesterUntil)) out.jesterUntil = w.jesterUntil;
+  return out;
+}
+// (a raid that says it goes on for longer than a raid can is nobody's raid)
+export function cleanRaid(r, n) {
+  if (!r || r.boss !== RAID.id || ![r.hp, r.max, r.start, r.until].every(fin) || r.max <= 0 || r.until > n + (RAID.mins + 1) * 60000) return null;
+  return { boss: r.boss, hp: clamp(r.hp, 0, r.max), max: r.max, start: r.start, until: r.until, slot: fin(r.slot) ? r.slot : -1, dead: !!r.dead, gone: !!r.gone };
+}
 export function createNet(rtdb, firebase, uid, on) {
   const ref = p => rtdb.ref('ocrng/' + p);
   const roster = {}, offs = [];
   const myRoster = ref('roster/' + uid), myPos = ref('pos/' + uid);
   let streaming = false, posOff = null, lastSent = 0, lastKey = '', joinedAt = Date.now(), offset = 0;
+  // the database's clock, so every game agrees when things happen (a computer's own can be minutes off)
+  const now = () => Date.now() + offset;
   const listen = (r, ev, fn) => { r.on(ev, fn); offs.push(() => r.off(ev, fn)); };
 
   function startStreaming() {
     if (streaming) return;
     streaming = true;
     const pr = ref('pos');
-    const real = v => v && [v.x, v.y, v.z].every(n => Number.isFinite(n) && Math.abs(n) < 1e4), add = s => { const v = s.val(); if (s.key !== uid && real(v)) on.pos(s.key, v); };
+    const add = s => { const v = s.key !== uid && cleanPos(s.val()); if (v) on.pos(s.key, v); };
     const rem = s => on.posGone(s.key);
     pr.on('child_added', add); pr.on('child_changed', add); pr.on('child_removed', rem);
     posOff = () => { pr.off('child_added', add); pr.off('child_changed', add); pr.off('child_removed', rem); };
@@ -45,6 +91,7 @@ export function createNet(rtdb, firebase, uid, on) {
     roster,
     join(info) {
       joinedAt = Date.now();
+      listen(rtdb.ref('.info/serverTimeOffset'), 'value', s => { offset = s.val() || 0; });
       myRoster.onDisconnect().remove(); myPos.onDisconnect().remove();
       ref('hits/' + uid).onDisconnect().remove();
       ref('hits/' + uid).remove().catch(() => {});
@@ -54,20 +101,19 @@ export function createNet(rtdb, firebase, uid, on) {
       // The first batch is everyone already in the lobby when you come in: they get added quietly (already = true),
       // so your chat doesn't say they "joined". The database sends a ref's value event after its first child events.
       let settled = false;
-      listen(rr, 'child_added', s => { roster[s.key] = s.val(); if (s.key !== uid) on.joined(s.key, s.val(), !settled); checkStreaming(); });
+      listen(rr, 'child_added', s => { const d = roster[s.key] = cleanWho(s.val()); if (s.key !== uid) on.joined(s.key, d, !settled); checkStreaming(); });
       rr.once('value', () => { settled = true; }).catch(() => { settled = true; });
-      listen(rr, 'child_changed', s => { roster[s.key] = s.val(); if (s.key !== uid) on.changed(s.key, s.val()); });
+      listen(rr, 'child_changed', s => { const d = roster[s.key] = cleanWho(s.val()); if (s.key !== uid) on.changed(s.key, d); });
       listen(rr, 'child_removed', s => { delete roster[s.key]; if (s.key !== uid) on.left(s.key); checkStreaming(); });
-      listen(ref('hits/' + uid), 'child_added', s => { const h = s.val(); s.ref.remove().catch(() => {}); if (h && Date.now() - (h.t || 0) < 5000) on.hit(h); });
-      listen(ref('fx').limitToLast(8), 'child_added', s => { const f = s.val(); if (f && f.uid !== uid && Date.now() - (f.t || 0) < 4000) on.fx(f); });
+      listen(ref('hits/' + uid), 'child_added', s => { const h = s.val(); s.ref.remove().catch(() => {}); if (h && Math.abs(now() - (h.t || 0)) < 5000) on.hit(h); });
+      listen(ref('fx').limitToLast(8), 'child_added', s => { const v = s.val(), f = v && v.uid !== uid && Math.abs(now() - (v.t || 0)) < 4000 && cleanFx(v); if (f) on.fx(f); });
       const shown = new Set();   // announcements clear themselves out, which can bring an older one back to the end: show each once
-      listen(ref('announce').limitToLast(1), 'child_added', s => { const a = s.val(); if (a && !shown.has(s.key) && (a.t || 0) > joinedAt - 15000) { shown.add(s.key); on.announce(a); } });
-      listen(ref('world'), 'value', s => on.world(s.val() || {}));
-      listen(rtdb.ref('.info/serverTimeOffset'), 'value', s => { offset = s.val() || 0; });
+      listen(ref('announce').limitToLast(1), 'child_added', s => { const a = s.val(); if (a && !shown.has(s.key) && (a.t || 0) - offset > joinedAt - 15000) { shown.add(s.key); on.announce(a); } });
+      listen(ref('world'), 'value', s => on.world(cleanWorld(s.val(), now())));
       listen(ref('xboss'), 'value', s => on.xboss && on.xboss(s.val()));
       listen(ref('wipe/' + uid), 'value', s => on.wiped && on.wiped(s.val()));
-      listen(ref('gifts/' + uid), 'child_added', s => { const g = s.val(); if (g && on.gift) on.gift(g, () => s.ref.remove().catch(() => {})); });
-      listen(ref('raid'), 'value', s => on.raid && on.raid(s.val()));
+      listen(ref('gifts/' + uid), 'child_added', s => { const g = s.val(); if (g && on.gift) on.gift(g, () => s.ref.remove().catch(() => {}), s.key); });
+      listen(ref('raid'), 'value', s => on.raid && on.raid(cleanRaid(s.val(), now())));
       // once: the announcements that piled up before they cleared themselves out after a minute
       ref('sweeps/announce1').transaction(v => (v ? undefined : Date.now())).then(r => { if (r && r.committed) ref('announce').remove().catch(() => {}); }).catch(() => {});
     },
@@ -75,26 +121,25 @@ export function createNet(rtdb, firebase, uid, on) {
     // Where you are, at most 10 times a second, and only when something changed.
     sendPos(p) {
       if (!streaming) return;
-      const now = Date.now();
-      if (now - lastSent < 100) return;
+      const t = Date.now();
+      if (t - lastSent < 100) return;
       const ex = p.ex ? JSON.stringify(p.ex) : '';
       const key = `${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)},${p.r.toFixed(2)},${p.a},${p.hp},${ex}`;
-      if (key === lastKey && now - lastSent < 3000) return;
-      lastSent = now; lastKey = key;
-      myPos.set({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), r: +p.r.toFixed(3), a: p.a, hp: p.hp, t: now, ...(p.ex || {}) }).catch(() => {});
+      if (key === lastKey && t - lastSent < 3000) return;
+      lastSent = t; lastKey = key;
+      myPos.set({ x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), r: +p.r.toFixed(3), a: p.a, hp: p.hp, t, ...(p.ex || {}) }).catch(() => {});
     },
-    hit(target, h) { ref('hits/' + target).push({ ...h, from: uid, t: Date.now() }).catch(() => {}); },
-    fx(f) { const r = ref('fx').push({ ...f, uid, t: Date.now() }); setTimeout(() => r.remove().catch(() => {}), 4000); },
-    announce(a) { const r = ref('announce').push({ ...a, uid, t: Date.now() }); r.catch(() => {}); r.onDisconnect().remove(); setTimeout(() => { r.remove().catch(() => {}); r.onDisconnect().cancel(); }, 60000); },
+    hit(target, h) { ref('hits/' + target).push({ ...h, from: uid, t: now() }).catch(() => {}); },
+    fx(f) { const r = ref('fx').push({ ...f, uid, t: now() }); setTimeout(() => r.remove().catch(() => {}), 4000); },
+    announce(a) { const r = ref('announce').push({ ...a, uid, t: now() }); r.catch(() => {}); r.onDisconnect().remove(); setTimeout(() => { r.remove().catch(() => {}); r.onDisconnect().cancel(); }, 60000); },
     setWorld(partial) { return ref('world').update(partial); },
     // only starts if nothing is being fought already (or the last fight is over)
-    raidStart(state) { return ref('raid').transaction(cur => (!cur || cur.dead || cur.gone || cur.until < Date.now() ? state : undefined)); },
+    raidStart(state) { return ref('raid').transaction(cur => (!cur || cur.dead || cur.gone || !cleanRaid(cur, now()) || cur.until < now() ? state : undefined)); },
     raidHit(dmg) { return ref('raid/hp').transaction(hp => (typeof hp === 'number' ? Math.max(0, hp - dmg) : hp)); },
     raidUpdate(fields) { return ref('raid').update(fields).catch(() => {}); },
     raidClear() { return ref('raid').remove().catch(() => {}); },
     clearWorld() { return ref('world').remove(); },
-    // the database's clock, so every game agrees when things happen
-    serverNow: () => Date.now() + offset,
+    serverNow: now,
     xStart(state) { const n = Date.now() + offset; return ref('xboss').transaction(cur => (!cur || cur.gone || (cur.life && cur.life.dead) || (cur.until || 0) < n ? state : undefined)); },
     xSet(fields) { return ref('xboss').update(fields).catch(() => {}); },
     xLife(fn) { return ref('xboss/life').transaction(fn); },

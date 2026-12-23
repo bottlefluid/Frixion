@@ -417,7 +417,8 @@ section('15. card_freeze');
   r = await W.run('Al', 'card_freeze', { cards: [A], until: -1 });
   check('Already like that: no write', r.ok && r.changed === 0 && W.commits() === n0);
   W.hack('Al', { protections: { absoluteZero: true }, jail: { until: T0 + 1000 } });
-  check('From jail: 403', await rejects(W.run('Al', 'card_freeze', { cards: 'all', until: 0 }), 403));
+  check('Freezing from jail: 403', await rejects(W.run('Al', 'card_freeze', { cards: 'all', until: -1 }), 403));
+  check('Unfreezing from jail works', (await W.run('Al', 'card_freeze', { cards: 'all', until: 0 })).ok && card(A).frozenUntil === 0);
 }
 
 section('16. Unknown action');

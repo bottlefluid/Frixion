@@ -232,13 +232,17 @@ await deny('...or take off a Flashbang\'s white theme', setMe('Zoe', { forcedThe
 await allow('...but she can still change her bio', setMe('Zoe', { bio: 'hi' }));
 await allow('the server writes them', as(db, 'server', "update public.users set data = data || $1::jsonb where id = 'Zoe'", [J({ forcedTheme: { id: 'light', until: Date.now() + 300000 }, delivery: { donated: 10 } })]));
 await deny('...and once set, she can\'t remove them either', setMe('Zoe', { forcedTheme: null }));
-const newUser = (name, extra) => as(db, name, 'insert into public.users (id, data) values ($1, $2)', [name, J({ username: name, authUid: uidOf(name), orbs: 0, ...extra })]);
+const newUser = (name, extra) => as(db, name, 'insert into public.users (id, data) values ($1, $2)', [name, J({ username: name, authUid: uidOf(name), orbs: 0, createdAt: { $t: Date.now() }, ...extra })]);
 await deny('a new account can\'t start with a delivery list', newUser('Neo', { deliveries: [{ id: 'd1' }] }));
 await deny('...or a forced theme', newUser('Neo', { forcedTheme: { id: 'dark', until: 1 } }));
 await allow('...a plain new account is fine', newUser('Neo', {}));
 
 // ---------------------------------------------------------------- 13
 section('13. The six new eggs');
+await put('eggs/Sam', { found: [] });
+x = await call('egg', { token: T.Sam, egg: 'jailall' });
+check('an egg the server can check isn\'t paid on the page\'s word', x.status === 409, x);
+await put('eggs/Sam', { found: [], earned: ['tipdriver', 'factorydonor', 'scammed', 'jailshop', 'jailbuy', 'jailall'] });
 for (const [egg, orbs] of [['tipdriver', 100], ['factorydonor', 250], ['scammed', 500], ['jailshop', 250], ['jailbuy', 250], ['jailall', 500]]) {
   x = await call('egg', { token: T.Sam, egg });
   check(`${egg} pays ${orbs}`, x.ok && x.orbs === orbs, x);

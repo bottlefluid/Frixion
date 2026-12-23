@@ -1,14 +1,24 @@
 // The word filter on the server (request 147). The page already censors chat messages with config/filter
 // (applyMessageFilter in script.js); any text that goes through a server route before other people see it
 // (loan and gift notes, trade notes, webhook posts) has to go through the same rules here, or the filter is easy to skip.
-// Keep buildFilterRegex and the leet table in step with script.js.
+// Keep buildFilterRegex, censorWord and the leet table in step with script.js (and fx.censor_word in supabase/sql).
 const LEET_CLASSES = { a: 'a4@', b: 'b8', e: 'e3', g: 'g9', i: 'i1!|', l: 'l1', o: 'o0', s: 's5$', t: 't7', z: 'z2' };
 
+// The letters and numbers of a filtered word, in any alphabet; $ and @ in it count as the s and a they stand for.
+const filterLetters = word => [...String(word).toLowerCase().replace(/\$/g, 's').replace(/@/g, 'a')].filter(c => /[\p{L}\p{N}\p{M}]/u.test(c));
 export function buildFilterRegex(word) {
-  const chars = String(word).toLowerCase().split('').filter(c => /[a-z0-9]/.test(c));
+  const chars = filterLetters(word);
   if (!chars.length) return null;
   const parts = chars.map(c => (LEET_CLASSES[c] ? `[${LEET_CLASSES[c]}]` : c) + '+');
-  try { return new RegExp(`(?<![a-z0-9])${parts.join('[^a-z0-9]*')}(?![a-z0-9])`, 'gi'); } catch (e) { return null; }
+  try { return new RegExp(`(?<![\\p{L}\\p{N}])${parts.join('[^\\p{L}\\p{N}]*')}(?![\\p{L}\\p{N}])`, 'giu'); } catch (e) { return null; }
+}
+// "he'll" isn't "hell", and numbers alone ("4 $55") aren't a word made of letters.
+const SHORT_FORM_RE = /^(?:(?:s?he|we|i|it|you|they|who|that|there|here|where|what|how|let)['\u2019](?:ll|re|ve|s|d|m)|(?:ca|do|wo|is|are|was|were|has|have|had|did|does|could|would|should|might|must|need|ai)n['\u2019]t)$/i;
+export function censorWord(text, word) {
+  const re = buildFilterRegex(word);
+  if (!re) return text;
+  const lettered = /\p{L}/u.test(word), quoted = /['\u2019]/.test(word);
+  return text.replace(re, hit => ((lettered && !/\p{L}|[@!|]|\$\$/u.test(hit)) || (!quoted && SHORT_FORM_RE.test(hit)) ? hit : '[CENSORED]'));
 }
 
 // cfg is config/filter: { words, disabledWords, enabled }. Off when enabled is false.
@@ -19,8 +29,7 @@ export function censor(cfg, text) {
   let out = text;
   for (const w of words) {
     if (off.includes(w)) continue;
-    const re = buildFilterRegex(w);
-    if (re) out = out.replace(re, '[CENSORED]');
+    out = censorWord(out, w);
   }
   return out;
 }

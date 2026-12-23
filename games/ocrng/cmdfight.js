@@ -58,7 +58,7 @@ export function rocketSparks(scene, x, y, z) {
 }
 
 export function createCmdFight(ctx) {
-  const scene = ctx.scene;
+  const scene = ctx.scene, clock = ctx.clock || Date.now;   // (clock: the database's, for what goes between two games)
   let F = null, busy = false, ending = false;   // a blow can end the fight in the middle of a frame: it's cleared away when the frame is done
 
   // ---------------- starting and ending ----------------
@@ -96,7 +96,7 @@ export function createCmdFight(ctx) {
   // ---------------- events: what happens, for whoever is in the fight to see (and be hit by) ----------------
   function emit(e) {
     e.id = ++F.seq; play(e);
-    if (F.mode === 'host' && Object.keys(F.guests).length && ctx.net) { const r = ctx.net.ref(`ocrng/cmd/${F.id}/ev`).push({ ...e, t: Date.now() }); r.catch(() => {}); setTimeout(() => r.remove().catch(() => {}), 3000); }
+    if (F.mode === 'host' && Object.keys(F.guests).length && ctx.net) { const r = ctx.net.ref(`ocrng/cmd/${F.id}/ev`).push({ ...e, t: clock() }); r.catch(() => {}); setTimeout(() => r.remove().catch(() => {}), 3000); }
   }
   function play(e) {
     const me = ctx.player(), mp = me.pos, add = f => f && ctx.addFx(f);
@@ -332,7 +332,7 @@ export function createCmdFight(ctx) {
       let d = dmg, broke = false;
       if (t.act === 'block') { const dx = me.x - t.pos.x, dz = me.z - t.pos.z, dl = Math.hypot(dx, dz) || 1; if ((dx * Math.sin(t.yaw) + dz * Math.cos(t.yaw)) / dl > 0.2) { if (f.axe) { broke = true; ctx.sound('shieldbreak'); } else { d = Math.max(1, Math.round(dmg * 0.15)); ctx.sound('block'); } } }
       if (F.mode === 'host') damage(t.uid, d, broke);
-      else if (ctx.net) ctx.net.ref(`ocrng/cmd/${F.id}/hit`).push({ id: t.uid, d, broke: broke ? 1 : 0, t: Date.now() }).catch(() => {});
+      else if (ctx.net) ctx.net.ref(`ocrng/cmd/${F.id}/hit`).push({ id: t.uid, d, broke: broke ? 1 : 0, t: clock() }).catch(() => {});
       F.myDmg += d;
     }
     return hits.map(t => (t.uid === 'c' ? 'cmd' : 'cmd' + t.uid));
@@ -403,7 +403,7 @@ export function createCmdFight(ctx) {
   // The host sends what's happening 8 times a second only while an admin is in; an admin's hits come back to the host.
   function publish() {
     const C = F.C, r2 = x => Math.round(x * 100) / 100;
-    const s = { t: Date.now(), over: F.over || null, wave: F.wave, ring: F.ring || null, c: C ? [r2(C.pos.x), r2(C.pos.y), r2(C.pos.z), r2(C.yaw), C.act, C.ely, C.w, Math.round(C.hp), r2(C.t)] : null, m: F.mobs.filter(m => m.out && !(m.dead && m.deadT > 1.4)).map(m => [m.i, r2(m.pos.x), r2(m.pos.y), r2(m.pos.z), r2(m.yaw), m.act, m.block ? 1 : 0, m.dead ? 1 : 0, m.gen ? 1 : 0, Math.round(m.hp), m.name]) };
+    const s = { t: clock(), over: F.over || null, wave: F.wave, ring: F.ring || null, c: C ? [r2(C.pos.x), r2(C.pos.y), r2(C.pos.z), r2(C.yaw), C.act, C.ely, C.w, Math.round(C.hp), r2(C.t)] : null, m: F.mobs.filter(m => m.out && !(m.dead && m.deadT > 1.4)).map(m => [m.i, r2(m.pos.x), r2(m.pos.y), r2(m.pos.z), r2(m.yaw), m.act, m.block ? 1 : 0, m.dead ? 1 : 0, m.gen ? 1 : 0, Math.round(m.hp), m.name]) };
     ctx.net.ref(`ocrng/cmd/${F.id}/s`).set(s).catch(() => {});
   }
   // on the host: watch for admins joining, and take their hits
@@ -411,13 +411,14 @@ export function createCmdFight(ctx) {
     if (!ctx.net || F.mode !== 'host') return;
     const jr = ctx.net.ref(`ocrng/cmd/${F.id}/join`), hr = ctx.net.ref(`ocrng/cmd/${F.id}/hit`);
     const onJoin = s => { const v = s.val() || {}; F.guests[s.key] = v.name || s.key; if (!F.cleanup) { F.cleanup = true; ctx.net.ref(`ocrng/cmd/${F.id}`).onDisconnect().remove(); } ctx.chat(`[Admin]: ${v.name || 'An admin'} joined your fight.`, '#ffd54f'); publish(); };
-    const onHit = s => { const h = s.val(); s.ref.remove().catch(() => {}); if (h && Date.now() - (h.t || 0) < 5000) damage(h.id, Math.max(0, Math.min(5000, +h.d || 0)), !!h.broke); };
-    jr.on('child_added', onJoin); hr.on('child_added', onHit);
-    F.offs.push(() => { jr.off('child_added', onJoin); hr.off('child_added', onHit); });
+    const onHit = s => { const h = s.val(); s.ref.remove().catch(() => {}); if (h && Math.abs(clock() - (h.t || 0)) < 5000) damage(h.id, Math.max(0, Math.min(5000, +h.d || 0)), !!h.broke); };
+    const onLeave = s => { if (F) delete F.guests[s.key]; };   // (nobody watching: nothing more to send)
+    jr.on('child_added', onJoin); jr.on('child_removed', onLeave); hr.on('child_added', onHit);
+    F.offs.push(() => { jr.off('child_added', onJoin); jr.off('child_removed', onLeave); hr.off('child_added', onHit); });
   }
   // on an admin's game: what the host sends
   function guestSync() {
-    const sr = ctx.net.ref(`ocrng/cmd/${F.id}/s`), er = ctx.net.ref(`ocrng/cmd/${F.id}/ev`).limitToLast(10), joined = Date.now();
+    const sr = ctx.net.ref(`ocrng/cmd/${F.id}/s`), er = ctx.net.ref(`ocrng/cmd/${F.id}/ev`).limitToLast(10), joined = clock();
     const onS = s => {
       const v = s.val(); if (!v || !F) return;
       if (v.c) { const c = F.view.c || (F.view.c = { pos: new THREE.Vector3(v.c[0], v.c[1], v.c[2]), vel: new THREE.Vector3() }); c.vel.set((v.c[0] - c.pos.x) * 8, (v.c[1] - c.pos.y) * 8, (v.c[2] - c.pos.z) * 8); c.pos.set(v.c[0], v.c[1], v.c[2]); c.yaw = v.c[3]; c.act = v.c[4]; c.ely = v.c[5]; c.w = v.c[6]; c.hp = v.c[7]; c.t = v.c[8]; c.max = CMD.hp; }
@@ -464,7 +465,7 @@ export function createCmdFight(ctx) {
       return out;
     },
     // straight damage (Equilized, reflections' bolts): 'cmd' for him, 'cmdm3' for a soldier
-    damage(id, d) { if (!live()) return; const t = id === 'cmd' ? 'c' : String(id).replace('cmdm', 'm'); if (F.mode === 'host') damage(t, Math.round(d)); else if (ctx.net) ctx.net.ref(`ocrng/cmd/${F.id}/hit`).push({ id: t, d: Math.round(d), t: Date.now() }).catch(() => {}); F.myDmg += d; },
+    damage(id, d) { if (!live()) return; const t = id === 'cmd' ? 'c' : String(id).replace('cmdm', 'm'); if (F.mode === 'host') damage(t, Math.round(d)); else if (ctx.net) ctx.net.ref(`ocrng/cmd/${F.id}/hit`).push({ id: t, d: Math.round(d), t: clock() }).catch(() => {}); F.myDmg += d; },
     info() {
       if (!F) return null;
       const C = F.mode === 'host' ? F.C : F.view.c, mobs = (F.mode === 'host' ? F.mobs : F.view.mobs).filter(m => !m.dead);

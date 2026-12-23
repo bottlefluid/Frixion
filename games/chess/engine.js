@@ -509,7 +509,7 @@ export function think(rootState, { depth = 4, timeMs = 1000, noise = 0, randomCh
     const chk = inCheck(s);
     if (chk) d++;
     if (ply > 0) {
-      if (s.half >= 100) return 0;
+      if (s.half >= 100) return chk && !legalMoves(s).length ? -MATE + ply : 0;   // (checkmate counts before the 50-move draw)
       for (let n = 2; n <= s.half && path.length - 1 - n >= 0; n += 2) if (path[path.length - 1 - n] === s.hash) return 0;   // (path ends with this position)
       alpha = Math.max(alpha, -MATE + ply); beta = Math.min(beta, MATE - ply);
       if (alpha >= beta) return alpha;

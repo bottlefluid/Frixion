@@ -74,8 +74,6 @@
     selectedPerm: loadSavedPerm(),
     mode: 'chat',
     env: loadLs(ENV_STORAGE_KEY, 'cloud') === 'local' ? 'local' : 'cloud',
-    puter: null,
-    puterPending: null,
     ghStatus: null,
     ghRepo: loadLs(REPO_STORAGE_KEY, ''),
     ghBranch: loadLs(BRANCH_STORAGE_KEY, 'main'),
@@ -93,6 +91,9 @@
     renamingChatId: null,
     menuChatId: null,
     uidLoaded: null,
+    picks: {},          // chat id -> { model, effort, perm } picked here and still on their way to the server
+    shownChat: null,    // the chat that's drawn, and whether the next drawing goes to its end
+    toEnd: false,
   };
   let effortCloseTimer = null;
   let moreCloseTimer = null;
@@ -100,6 +101,9 @@
 
   const el = id => document.getElementById(id);
   const escHtml = s => (typeof esc === 'function' ? esc(s) : String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  // The server's list, with what was just picked here on top
+  const setChats = list => { state.chats = list.map(c => (c && state.picks[c.id] ? { ...c, ...state.picks[c.id] } : c)); };
+  const atEnd = box => box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const activeChat = () => state.chats.find(c => c.id === state.activeChatId) || null;
   const modelById = id => state.models.find(m => m.id === id) || state.models.find(m => m.default) || state.models[0];
   const effortById = id => state.efforts.find(e => e.id === id) || state.efforts.find(e => e.default) || state.efforts[0];
@@ -186,7 +190,7 @@
 
   function renderAiMarkdown(raw) {
     const blocks = [];
-    const text = String(raw || '').replace(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+    const text = String(raw || '').replace(/```([a-zA-Z0-9_+#.-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
       const idx = blocks.length;
       const safeLang = escHtml((lang || 'code').trim() || 'code');
       const cleanCode = String(code || '').replace(/\n$/, '');
@@ -208,10 +212,10 @@
         html += `<li>${formatInline(ul[1])}</li>`;
         continue;
       }
-      const ol = /^\s*\d+[.)]\s+(.+)$/.exec(line);
+      const ol = /^\s*(\d{1,9})[.)]\s+(.+)$/.exec(line);
       if (ol) {
-        if (listType !== 'ol') { closeList(); listType = 'ol'; html += '<ol>'; }
-        html += `<li>${formatInline(ol[1])}</li>`;
+        if (listType !== 'ol') { closeList(); listType = 'ol'; html += `<ol start="${Number(ol[1])}">`; }   // (a blank line or code in between ends the list: go on counting)
+        html += `<li>${formatInline(ol[2])}</li>`;
         continue;
       }
       closeList();
@@ -336,33 +340,6 @@
   function openPremiumUpgrade() {
     closeAllPopovers();
     if (typeof openModal === 'function') openModal('premium-modal');
-  }
-
-  async function connectPuterFromSapphire(forceSignIn = false, cancelToast = '') {
-    if (typeof window.frixionConnectPuter !== 'function') {
-      openGithubSettings();
-      if (cancelToast) toast(cancelToast, 'err');
-      return null;
-    }
-    try {
-      const st = await window.frixionConnectPuter({ forceSignIn });
-      state.puter = st;
-      state.puterPending = null;
-      renderBanner();
-      syncComposer();
-      toast(st && st.username ? `Connected Puter as @${st.username}.` : 'Puter account connected.');
-      return st;
-    } catch (err) {
-      state.puterPending = typeof window.frixionPuterPending === 'function' ? window.frixionPuterPending() : null;
-      renderBanner();
-      if (err && err.cancelled) {
-        if (cancelToast) toast(cancelToast, 'err');
-      } else {
-        const msg = err && (err.message || err.msg || err.error_description || (typeof err.error === 'string' ? err.error : ''));
-        toast(msg || 'Could not connect Puter. Try Settings > Applications.', 'err');
-      }
-      return null;
-    }
   }
 
   function openGithubSettings() {
@@ -585,6 +562,19 @@
     }
   }
 
+  // Saved with the chat, or the next answer from the server would put the old one back
+  function savePick(patch) {
+    const ch = activeChat();
+    if (!ch) return;
+    Object.assign(ch, patch);
+    if (ch.id === '__pending__' || typeof orbsCall !== 'function') return;
+    const cid = ch.id, p = { ...state.picks[cid], ...patch };
+    state.picks[cid] = p;
+    orbsCall('ai', { action: 'update_chat', chatId: cid, ...patch })
+      .catch(err => toast(err.message || 'Could not update conversation.', 'err'))
+      .finally(() => { if (state.picks[cid] === p) delete state.picks[cid]; });
+  }
+
   function bindModelMenuClicks(container) {
     if (!container) return;
     container.querySelectorAll('.sai-model-opt').forEach(btn => {
@@ -597,8 +587,7 @@
           return;
         }
         state.selectedModel = m.id;
-        const active = activeChat();
-        if (active) active.model = m.id;
+        savePick({ model: m.id });
         closeAllPopovers();
         renderModelControls();
         renderBanner();
@@ -674,8 +663,7 @@
         btn.onclick = e => {
           e.stopPropagation();
           state.selectedEffort = effortById(btn.dataset.effort).id;
-          const active = activeChat();
-          if (active) active.effort = state.selectedEffort;
+          savePick({ effort: state.selectedEffort });
           closeAllPopovers();
           renderModelControls();
         };
@@ -696,6 +684,8 @@
   function updateStreamingDom() {
     const bubble = el('sai-streaming-bubble');
     if (!bubble) { renderMessages(); return; }
+    const box = el('sai-messages');
+    const follow = !!box && atEnd(box);   // (scrolled up to read: it stays there)
     bubble.innerHTML = `${renderAiMarkdown(state.streamingText)}<span class="sai-streaming-cursor"></span>`;
     const meta = el('sai-streaming-meta');
     if (meta) {
@@ -703,8 +693,7 @@
       const tok = state.streamingTokens > 0 ? `${Number(state.streamingTokens).toLocaleString('en-US')} tokens` : '';
       meta.textContent = [mCfg.name, tok].filter(Boolean).join(' · ');
     }
-    const box = el('sai-messages');
-    if (box) box.scrollTop = box.scrollHeight;
+    if (follow) box.scrollTop = box.scrollHeight;
   }
 
   function isChatActivelyRunning(ch) {
@@ -728,6 +717,7 @@
       stage.classList.add('is-home');
       stage.classList.remove('is-chat');
       box.innerHTML = '';
+      state.shownChat = null;
       return;
     }
 
@@ -798,18 +788,14 @@
       }
     }
     html += '</div>';
+    // The same chat drawn again stays where you're reading, unless you're at its end, and keeps an answer you're typing
+    const same = state.shownChat === ch.id;
+    const top = same && !state.toEnd && !atEnd(box) ? box.scrollTop : -1;
+    const typing = same ? el('sai-q-custom-inp') : null;
+    const typed = typing ? { v: typing.value, on: document.activeElement === typing } : null;
+    state.shownChat = ch.id;
+    state.toEnd = false;
     box.innerHTML = html;
-
-    box.querySelectorAll('.sai-copy-btn').forEach(btn => {
-      btn.onclick = () => {
-        const pre = btn.closest('.sai-code') && btn.closest('.sai-code').querySelector('pre code');
-        if (!pre) return;
-        navigator.clipboard.writeText(pre.textContent || '').then(() => {
-          btn.textContent = 'Copied';
-          setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
-        }).catch(() => toast('Could not copy code.', 'err'));
-      };
-    });
 
     box.querySelectorAll('.sai-q-opt').forEach(btn => {
       btn.onclick = () => submitQuestionAnswer(ch.id, btn.dataset.ans || '');
@@ -817,6 +803,7 @@
     const custBtn = el('sai-q-custom-btn');
     const custInp = el('sai-q-custom-inp');
     if (custBtn && custInp) {
+      if (typed) { custInp.value = typed.v; if (typed.on) custInp.focus(); }
       custBtn.onclick = () => submitQuestionAnswer(ch.id, custInp.value.trim());
       custInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submitQuestionAnswer(ch.id, custInp.value.trim()); } };
     }
@@ -825,7 +812,7 @@
     if (appYes) appYes.onclick = () => submitApprovalDecision(ch.id, true);
     if (appNo) appNo.onclick = () => submitApprovalDecision(ch.id, false);
 
-    box.scrollTop = box.scrollHeight;
+    box.scrollTop = top >= 0 ? top : box.scrollHeight;
   }
 
   function syncComposer() {
@@ -1024,8 +1011,9 @@
     if (act === 'new_window') {
       const url = new URL(location.href);
       url.searchParams.set('sapphire', chat.id);
-      const w = window.open(url.toString(), '_blank', 'noopener');
-      if (!w) toast('Allow popups to open this chat in a new window.', 'err');
+      const w = window.open(url.toString(), '_blank');   // (with 'noopener' it always gives null)
+      if (w) w.opener = null;
+      else toast('Allow popups to open this chat in a new window.', 'err');
       return;
     }
     if (act === 'unread') { commitChatPatch(cid, { unread: !chat.unread }); return; }
@@ -1049,11 +1037,12 @@
     renderMessages();
     try {
       const res = await orbsCall('ai', { action: 'update_chat', chatId: cid, ...patch });
-      if (Array.isArray(res.chats)) state.chats = res.chats;
+      if (Array.isArray(res.chats) && !state.sending) setChats(res.chats);
       renderSidebar();
       renderMessages();
     } catch (err) {
-      state.chats[idx] = prev;
+      const at = state.chats.findIndex(c => c.id === cid);   // (the list can have changed by now)
+      if (at !== -1) for (const k of Object.keys(patch)) state.chats[at] = { ...state.chats[at], [k]: prev[k] };
       renderSidebar();
       renderMessages();
       toast(err.message || 'Could not update conversation.', 'err');
@@ -1185,7 +1174,8 @@
             const { dir, name } = await resolveFsaPath(lf.handle, fp, false);
             const fh = await dir.getFileHandle(name);
             const f = await fh.getFile();
-            files.push({ path: fp, content: (await f.text()).slice(0, 80000) });
+            const text = await f.text();
+            files.push({ path: fp, content: text.slice(0, 80000), ...(text.length > 80000 ? { cut: true } : {}) });
           }
         } catch (e) {
           files.push({ path: fp, error: e.message || 'Read failed' });
@@ -1194,8 +1184,13 @@
       return { files };
     }
     if (clientTool.type === 'write_files') {
-      const applied = [];
+      const applied = [], skipped = [];
       for (const ch of (clientTool.changes || [])) {
+        // Sapphire sees at most the first 60,000 characters of a file (AI_READ_CHARS on the server), so writing its version of a longer one would cut the rest off
+        if (ch.op !== 'delete') {
+          const [was] = (await executeLocalClientTool({ type: 'read_files', files: [ch.path] })).files;
+          if (was && (was.error ? (lf.files || []).includes(ch.path) : String(was.content || '').length > 60000)) { skipped.push(ch.path); continue; }
+        }
         if (lf.kind === 'electron') {
           if (ch.op === 'delete') await window.frixionDesktop.codeFs.deleteFile(lf.folderId, ch.path);
           else await window.frixionDesktop.codeFs.writeFile(lf.folderId, ch.path, ch.content || '');
@@ -1217,7 +1212,7 @@
       }
       if (lf.kind === 'electron') lf.files = await window.frixionDesktop.codeFs.listFiles(lf.folderId);
       else lf.files = await walkDirectoryHandle(lf.handle);
-      return { applied };
+      return { applied, skipped };
     }
     return {};
   }
@@ -1227,18 +1222,30 @@
     const isOpen = !!(modal && !modal.classList.contains('hidden'));
     const anyBgRunning = isOpen && !state.sending && state.chats.some(c => isChatActivelyRunning(c));
     if (anyBgRunning && !state.pollTimer) {
+      let n = 0, last = '';
       state.pollTimer = setInterval(async () => {
         const m = el('sapphire-ai-modal');
         if (!m || m.classList.contains('hidden') || state.sending || typeof orbsCall !== 'function') {
           if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
           return;
         }
+        if (++n > 33 && n % 6) return;   // (after a minute: every 11 seconds)
+        const uid = myUid;
         try {
           const res = await orbsCall('ai', { action: 'poll', chatId: state.activeChatId });
+          if (state.sending || myUid !== uid) return;   // (a message went out meanwhile: this list doesn't have it)
+          const now = JSON.stringify([res.quota, res.limits, res.chats]);
+          if (now === last) return;
+          last = now;
           if (res.quota) state.quota = res.quota;
           if (res.limits) state.limits = res.limits;
-          if (Array.isArray(res.chats)) state.chats = res.chats;
-          renderAll();
+          if (Array.isArray(res.chats)) setChats(res.chats);
+          renderQuota();
+          renderBanner();
+          if (!state.renamingChatId && !state.menuChatId) renderSidebar();
+          renderMessages();
+          syncComposer();
+          ensureBgPoll();
         } catch (_) {}
       }, 1800);
     } else if (!anyBgRunning && state.pollTimer) {
@@ -1248,23 +1255,24 @@
   }
 
   async function loadStatus() {
-    if (state.loading || typeof orbsCall !== 'function') return;
+    if (state.loading || typeof orbsCall !== 'function' || typeof myUid !== 'string' || !myUid) return;
+    const uid = myUid;
     state.loading = true;
     try {
       const [res, gh] = await Promise.all([
         orbsCall('ai', { action: 'status' }),
         orbsCall('github', { action: 'status' }).catch(() => null),
       ]);
+      if (myUid !== uid) return;   // (logged out meanwhile)
       state.configured = !!res.configured;
       state.needsSql = !!res.needsSql;
-      if (res.puter) state.puter = res.puter;
       state.quota = res.quota || null;
       state.limits = res.limits || null;
       if (Array.isArray(res.models) && res.models.length) state.models = res.models;
       if (Array.isArray(res.efforts) && res.efforts.length) state.efforts = res.efforts;
       if (Array.isArray(res.perms) && res.perms.length) state.perms = res.perms;
-      state.chats = Array.isArray(res.chats) ? res.chats : [];
-      state.uidLoaded = typeof myUid === 'string' ? myUid : null;
+      if (!state.sending) setChats(Array.isArray(res.chats) ? res.chats : []);   // (a message being sent isn't in this list; its own answers bring the chats)
+      state.uidLoaded = uid;
 
       if (gh) {
         state.ghStatus = gh;
@@ -1278,7 +1286,7 @@
         if (state.ghRepo) loadBranchesForRepo(state.ghRepo).catch(() => {});
       }
 
-      if (state.pendingChatId) {
+      if (state.pendingChatId && !state.sending) {
         const match = state.chats.find(c => c.id === state.pendingChatId);
         state.pendingChatId = null;
         if (match) {
@@ -1295,15 +1303,14 @@
         state.selectedModel = modelById(null).id;
       }
     } catch (err) {
-      toast(err.message || 'Could not load SapphireAI.', 'err');
+      if (myUid === uid) toast(err.message || 'Could not load SapphireAI.', 'err');
     } finally {
-      state.loading = false;
-      renderAll();
+      if (myUid === uid) { state.loading = false; renderAll(); }   // (logging out resets it for the next account)
     }
   }
 
   function startNewChat() {
-    if (state.sending) return;
+    if (state.sending) { toast('Wait for the answer or press Stop.', 'info'); return; }
     closeAllPopovers();
     state.activeChatId = null;
     if (state.showArchived) state.showArchived = false;
@@ -1355,14 +1362,14 @@
   function stopGeneration() {
     const ch = activeChat();
     const cid = state.activeChatId || (ch && ch.id);
-    const runId = state.activeRunId || (ch && ch.run && ch.run.id) || undefined;
+    const runId = (state.sending ? state.activeRunId : ch && ch.run && ch.run.id) || undefined;
     const ac = state.activeAbort;
     state.activeAbort = null;
     if (ac) try { ac.abort(); } catch (_) {}
     if (cid && typeof orbsCall === 'function' && (state.sending || isChatActivelyRunning(ch))) {
       orbsCall('ai', { action: 'stop', chatId: cid, runId }).then(res => {
         if (res && res.quota) state.quota = res.quota;
-        if (res && Array.isArray(res.chats)) state.chats = res.chats;
+        if (res && Array.isArray(res.chats)) setChats(res.chats);
         renderAll();
       }).catch(() => {});
     }
@@ -1422,7 +1429,7 @@
           if (pendingIdx !== -1 && ev.chat) state.chats[pendingIdx] = ev.chat;
           state.activeChatId = ev.chatId;
         }
-        if (Array.isArray(ev.chats)) state.chats = ev.chats;
+        if (Array.isArray(ev.chats)) setChats(ev.chats);
         if (Array.isArray(ev.steps)) state.liveSteps = ev.steps;
         if (Array.isArray(ev.swarm)) state.liveSwarm = ev.swarm;
         if (ev.quota) state.quota = ev.quota;
@@ -1501,11 +1508,13 @@
       }
       return finalDone;
     }
-    return null;
+    // Its run is still waiting for the last file step: it ends here, so the chat isn't left working
+    toast('Stopped after 8 file steps. Send a message to continue.', 'info');
+    return await orbsCall('ai', { action: 'stop', chatId: payload.chatId }).catch(() => null);
   }
 
   async function sendPrompt() {
-    if (state.sending || typeof orbsCall !== 'function') return;
+    if (state.sending || isChatActivelyRunning(activeChat()) || typeof orbsCall !== 'function') return;
     const inp = el('sai-input');
     const prompt = String((inp && inp.value) || '').trim();
     if (!prompt) return;
@@ -1568,6 +1577,7 @@
     const ac = new AbortController();
     state.activeAbort = ac;
     state.sending = true;
+    state.toEnd = true;
     state.waitingSlow = false;
     state.streamingText = '';
     state.streamingTokens = 0;
@@ -1611,7 +1621,7 @@
         if (finalDone.configured != null) state.configured = finalDone.configured !== false;
         if (finalDone.quota) state.quota = finalDone.quota;
         if (finalDone.limits) state.limits = finalDone.limits;
-        if (Array.isArray(finalDone.chats)) state.chats = finalDone.chats;
+        if (Array.isArray(finalDone.chats)) setChats(finalDone.chats);
         state.activeChatId = finalDone.chatId || (finalDone.chat && finalDone.chat.id) || state.activeChatId;
 
         if (typeof eggFindOnce === 'function') {
@@ -1664,14 +1674,18 @@
   async function submitQuestionAnswer(cid, answer) {
     if (state.sending || !answer || !cid) return;
     const ch = state.chats.find(c => c.id === cid);
+    const sent = { role: 'user', text: `Answer: ${answer}`, at: Date.now() };
     if (ch) {
       const last = ch.messages[ch.messages.length - 1];
       if (last && last.question) last.question.answer = answer;
-      ch.messages.push({ role: 'user', text: `Answer: ${answer}`, at: Date.now() });
+      ch.messages.push(sent);
     }
+    let failed = false;
     const ac = new AbortController();
     state.activeAbort = ac;
     state.sending = true;
+    state.toEnd = true;
+    state.activeRunId = null;
     state.liveSteps = (ch && ch.run && ch.run.steps) || [];
     state.liveSwarm = (ch && ch.run && ch.run.swarm) || [];
     renderAll();
@@ -1680,16 +1694,28 @@
       if (done) {
         if (done.quota) state.quota = done.quota;
         if (done.limits) state.limits = done.limits;
-        if (Array.isArray(done.chats)) state.chats = done.chats;
+        if (Array.isArray(done.chats)) setChats(done.chats);
       }
     } catch (err) {
       if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not submit answer.', 'err');
+      if (state.activeRunId) setTimeout(() => { if (!state.sending) loadStatus(); }, 250);   // (it did arrive: the server knows how far it got)
+      else if (ch) {   // the question is open again
+        const at = ch.messages.indexOf(sent);
+        if (at !== -1) ch.messages.splice(at, 1);
+        const last = ch.messages[ch.messages.length - 1];
+        if (last && last.question) delete last.question.answer;
+        failed = true;
+      }
     } finally {
       if (state.activeAbort === ac) state.activeAbort = null;
       state.sending = false;
+      state.streamingText = '';
+      state.streamingTokens = 0;
       state.liveSteps = [];
       state.liveSwarm = [];
+      state.activeRunId = null;
       renderAll();
+      if (failed && el('sai-q-custom-inp')) el('sai-q-custom-inp').value = answer;
     }
   }
 
@@ -1699,6 +1725,8 @@
     const ac = new AbortController();
     state.activeAbort = ac;
     state.sending = true;
+    state.toEnd = true;
+    state.activeRunId = null;
     state.liveSteps = (ch && ch.run && ch.run.steps) || [];
     state.liveSwarm = (ch && ch.run && ch.run.swarm) || [];
     renderAll();
@@ -1707,15 +1735,19 @@
       if (done) {
         if (done.quota) state.quota = done.quota;
         if (done.limits) state.limits = done.limits;
-        if (Array.isArray(done.chats)) state.chats = done.chats;
+        if (Array.isArray(done.chats)) setChats(done.chats);
       }
     } catch (err) {
       if (!err || err.name !== 'AbortError') toast((err && err.message) || 'Could not apply changes.', 'err');
+      if (state.activeRunId) setTimeout(() => { if (!state.sending) loadStatus(); }, 250);
     } finally {
       if (state.activeAbort === ac) state.activeAbort = null;
       state.sending = false;
+      state.streamingText = '';
+      state.streamingTokens = 0;
       state.liveSteps = [];
       state.liveSwarm = [];
+      state.activeRunId = null;
       renderAll();
     }
   }
@@ -1762,10 +1794,20 @@
     if (menuBtn) menuBtn.onclick = toggleSidebar;
     if (sbToggle) sbToggle.onclick = toggleSidebar;
     if (bd) bd.onclick = closeMobileDrawer;
+    const msgBox = el('sai-messages');
+    if (msgBox) msgBox.addEventListener('click', e => {   // (one for all code blocks: those in an answer that's still coming too)
+      const btn = e.target.closest('.sai-copy-btn');
+      const pre = btn && btn.closest('.sai-code') && btn.closest('.sai-code').querySelector('pre code');
+      if (!pre) return;
+      navigator.clipboard.writeText(pre.textContent || '').then(() => {
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+      }).catch(() => toast('Could not copy code.', 'err'));
+    });
     if (send) send.onclick = () => ((state.sending || isChatActivelyRunning(activeChat())) ? stopGeneration() : sendPrompt());
 
     const switchMode = m => {
-      if (state.sending) return;
+      if (state.sending) { if (m !== state.mode) toast('Wait for the answer or press Stop.', 'info'); return; }
       state.mode = m;
       const cur = activeChat();
       if (cur && cur.mode !== m) state.activeChatId = null;
@@ -1861,23 +1903,31 @@
       };
     }
 
+    // Hovering opens these with a mouse, tapping with a finger (a tap also counts as hovering: it opened and closed at once).
+    // A mouse is always over it when it clicks, so a click leaves it open.
+    const hover = fn => e => { if (e.pointerType === 'mouse') fn(); };
+    const flyClick = (trig, menu, show, hide) => {
+      let mouse = false;
+      trig.onpointerdown = e => { mouse = e.pointerType === 'mouse'; };
+      trig.onclick = e => { e.stopPropagation(); if (menu.classList.contains('hidden') || (mouse && e.detail)) show(); else hide(); };
+    };
     const modelList = el('sai-model-list');
-    if (modelList) modelList.onmouseenter = () => { hideEffortFlyout(); hideMoreModelsFlyout(); };
+    if (modelList) modelList.onpointerenter = hover(() => { hideEffortFlyout(); hideMoreModelsFlyout(); });
 
     if (effTrig && effWrap && effMenu) {
-      effWrap.onmouseenter = () => openEffortFlyout();
-      effWrap.onmouseleave = () => scheduleCloseEffortFlyout(180);
-      effMenu.onmouseenter = () => cancelEffortClose();
-      effMenu.onmouseleave = () => scheduleCloseEffortFlyout(160);
-      effTrig.onclick = e => { e.stopPropagation(); if (effMenu.classList.contains('hidden')) openEffortFlyout(); else hideEffortFlyout(); };
+      effWrap.onpointerenter = hover(() => openEffortFlyout());
+      effWrap.onpointerleave = hover(() => scheduleCloseEffortFlyout(180));
+      effMenu.onpointerenter = hover(() => cancelEffortClose());
+      effMenu.onpointerleave = hover(() => scheduleCloseEffortFlyout(160));
+      flyClick(effTrig, effMenu, openEffortFlyout, hideEffortFlyout);
     }
 
     if (moreTrig && moreWrap && moreMenu) {
-      moreWrap.onmouseenter = () => openMoreModelsFlyout();
-      moreWrap.onmouseleave = () => scheduleCloseMoreFlyout(180);
-      moreMenu.onmouseenter = () => cancelMoreClose();
-      moreMenu.onmouseleave = () => scheduleCloseMoreFlyout(160);
-      moreTrig.onclick = e => { e.stopPropagation(); if (moreMenu.classList.contains('hidden')) openMoreModelsFlyout(); else hideMoreModelsFlyout(); };
+      moreWrap.onpointerenter = hover(() => openMoreModelsFlyout());
+      moreWrap.onpointerleave = hover(() => scheduleCloseMoreFlyout(180));
+      moreMenu.onpointerenter = hover(() => cancelMoreClose());
+      moreMenu.onpointerleave = hover(() => scheduleCloseMoreFlyout(160));
+      flyClick(moreTrig, moreMenu, openMoreModelsFlyout, hideMoreModelsFlyout);
     }
 
     if (permBtn && permMenu) {
@@ -1895,8 +1945,7 @@
           const mode = permById(btn.dataset.perm).id;
           state.selectedPerm = mode;
           try { localStorage.setItem(PERM_STORAGE_KEY, mode); } catch (_) {}
-          const ch = activeChat();
-          if (ch) ch.perm = mode;
+          savePick({ perm: mode });
           closeAllPopovers();
           renderModelControls();
         };
@@ -1960,10 +2009,6 @@
     }
     closeAllPopovers();
     closeMobileDrawer();
-    if (!(window.frixionDesktop && window.frixionDesktop.isDesktop) && typeof window.frixionLoadPuter === 'function') {
-      window.frixionLoadPuter().catch(() => {});
-    }
-    state.puterPending = typeof window.frixionPuterPending === 'function' ? window.frixionPuterPending() : null;
     if (typeof openModal === 'function') openModal('sapphire-ai-modal');
     renderAll();
     const inp = el('sai-input');
@@ -1972,19 +2017,7 @@
   };
 
   window.sapphireAiGithubUpdated = refreshGithubState;
-  window.sapphireAiPuterPendingChanged = function sapphireAiPuterPendingChanged(pending, url) {
-    state.puterPending = pending ? { url: url || '' } : null;
-    renderBanner();
-  };
-  window.sapphireAiPuterUpdated = function sapphireAiPuterUpdated(st) {
-    state.puter = st || null;
-    state.puterPending = null;
-    renderBanner();
-    syncComposer();
-  };
-
   window.sapphireAiResetOnLogout = function sapphireAiResetOnLogout() {
-    if (typeof window.frixionCancelPuterConnect === 'function') window.frixionCancelPuterConnect();
     if (state.activeAbort) { try { state.activeAbort.abort(); } catch (_) {} state.activeAbort = null; }
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
     if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
@@ -1996,16 +2029,24 @@
     state.activeRunId = null;
     state.quota = null;
     state.limits = null;
-    state.puter = null;
-    state.puterPending = null;
     state.ghStatus = null;
     state.localFolder = null;
+    state.ghRepo = '';
+    state.ghBranch = 'main';
+    state.ghBranches = ['main'];
+    try { localStorage.removeItem(REPO_STORAGE_KEY); localStorage.removeItem(BRANCH_STORAGE_KEY); } catch (_) {}
+    for (const id of ['sai-input', 'sai-search-input']) if (el(id)) el(id).value = '';   // (what they were typing)
+    if (el('sai-search-clear')) el('sai-search-clear').classList.add('hidden');
+    if (el('sai-messages')) el('sai-messages').innerHTML = '';
+    state.picks = {};
+    state.shownChat = null;
     state.chats = [];
     state.activeChatId = null;
     state.pendingChatId = null;
     state.configured = true;
     state.needsSql = false;
     state.uidLoaded = null;
+    state.loading = false;
     state.search = '';
     state.showArchived = false;
     state.renamingChatId = null;

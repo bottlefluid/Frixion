@@ -242,7 +242,7 @@ for (const [label, avatarSaves] of [['21 of them', Array.from({ length: 21 }, ()
 await allow('deleting them', mine('Amy', { avatarSaves: null }));
 
 section('New profiles');
-const signUp = (name, extra) => as(db, name, 'insert into public.users (id, data) values ($1, $2)', [name, JSON.stringify({ username: name, authUid: uidOf(name), orbs: 50, ...extra })]);
+const signUp = (name, extra) => as(db, name, 'insert into public.users (id, data) values ($1, $2)', [name, JSON.stringify({ username: name, authUid: uidOf(name), createdAt: { $t: Date.now() }, orbs: 50, ...extra })]);
 await deny('can\'t start with an item', signUp('Newa', { ownedAvatar: [FACE] }));
 await deny('...an empty list of them', signUp('Newb', { ownedAvatar: [] }));
 await deny('...an avatar', signUp('Newc', { avatar: { colors: { head: '#ffffff' } } }));

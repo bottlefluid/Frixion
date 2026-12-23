@@ -1,7 +1,7 @@
 // Pictures of avatars and of avatar items, drawn one after another by a small 3D renderer of its own. It is made when the
 // first picture is asked for and goes away when nobody has wanted one for a while.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { createF6, buildParts, model } from './f6.js';
+import { createF6, buildParts, model, freeShared } from './f6.js';
 import { ACCESSORIES, isMove } from './items.js';
 import { STANDARD, sample, emptyPose } from './moves.js';
 
@@ -61,7 +61,7 @@ async function draw({ item = null, look = null, items = null, shirt = '', name =
   const cam = new THREE.PerspectiveCamera(fov, w / h, 0.05, d + 40), at = new THREE.Vector3(1, 0, 0).multiplyScalar(mid(0)).addScaledVector(up, mid(1)).addScaledVector(to, mid(2));
   cam.position.copy(at).addScaledVector(to, d); cam.lookAt(at);
   if (!gl) gl = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  clearTimeout(bin); bin = setTimeout(() => { if (gl) { gl.dispose(); gl.forceContextLoss(); gl = null; } }, 30000);
+  clearTimeout(bin); bin = setTimeout(() => { if (gl) { freeShared(); gl.dispose(); gl.forceContextLoss(); gl = null; } }, 30000);
   gl.setPixelRatio(1); gl.setSize(w, h, false); gl.render(scene, cam);
   const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(gl.domElement, 0, 0);
   if (f6) f6.dispose();

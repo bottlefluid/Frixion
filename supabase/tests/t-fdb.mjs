@@ -349,4 +349,24 @@ section('Live changes, shared (v4.88)');
   check('...but not forever: then it says so, once', errs.join() === 'unavailable' && !seen.includes('?'), errs); stop2();
 }
 
+section('What stays on the device, and reading a list again');
+{
+  const box = { getItem(k) { return k in this ? this[k] : null; }, setItem(k, v) { this[k] = String(v); }, removeItem(k) { delete this[k]; } };
+  for (const f of ['getItem', 'setItem', 'removeItem']) Object.defineProperty(box, f, { value: box[f], enumerable: false });
+  box['fdb:users/Carl'] = '{}'; box['fdb:accounts/zz'] = '{}'; box.session = 'x';
+  await db.query("update public.users set data = data || jsonb_build_object('authUid', $1::text) where id = 'Alice'", [uidOf('Alice')]);
+  const f = createFdb(fakeSupabase(db, 'Alice', hub), { storage: box, uid: () => uidOf('Alice') });
+  await f.collection('users').doc('Bob').get(); await f.collection('users').doc('Alice').get(); await f.collection('accounts').doc(uidOf('Alice')).get();
+  const kept = Object.keys(box).filter(k => /^fdb:(users|accounts)/.test(k)).sort().join();
+  check('only your own account and profile are kept, older ones of others go, the rest stays', kept === ['fdb:accounts/' + uidOf('Alice'), 'fdb:users/Alice'].sort().join() && box.session === 'x', kept);
+  check('...Bob\'s is still at hand while the page is open', (await f.collection('users').doc('Bob').get({ source: 'cache' })).data().username === 'Bob');
+  await db.query("insert into public.servers (id, data) values ('again1', $1)", [JSON.stringify({ name: 'A', ownerId: 'Bob', members: ['Alice', 'Bob'] })]);
+  const seen = [], off = f.collection('servers').where('members', 'array-contains', 'Alice').onSnapshot(x => seen.push(x.docs.map(y => y.id).includes('again1')));
+  await wait(300);
+  await db.query("update public.servers set data = jsonb_set(data, '{members}', '[\"Bob\"]') where id = 'again1'");
+  await wait(100); f.readAgain('servers'); await wait(300);
+  check('readAgain: a server you were taken out of leaves the list', seen[0] === true && seen[seen.length - 1] === false, seen);
+  off(); const n = seen.length; f.readAgain('servers'); await wait(200);
+  check('...and does nothing once nobody listens', seen.length === n);
+}
 process.exit(summary() ? 1 : 0);
