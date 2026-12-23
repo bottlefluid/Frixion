@@ -25,14 +25,13 @@ const sum = p => [p.slaps && many(p.slaps, 'Slap'), p.shards && many(p.shards, '
 const svg = (w, h, inner, cls = '') => `<svg class="${cls}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${inner}</svg>`;
 
 // ---------- drawn things ----------
-const SKIN = { default: ['#B98350', '#75492A', '#8F5F37'], twin: ['#C8452F', '#7A2417', '#2F8F86'], frostbite: ['#C9DDE4', '#6F8E9B', '#F6F4EC'], phantom: ['#CFC9BA', '#7F7A70', '#B9B2A2'], overkill: ['#3A3537', '#171416', '#5A3524'], cream: ['#F3EAD7', '#1D2740', '#E0A526'] };
+const SKIN = { default: ['#E3A97E', '#93553A', '#B9854E'], twin: ['#3FA08F', '#17595C', '#C79E63'], frostbite: ['#8CCBEE', '#33709C', '#9FB0BB'], phantom: ['#77729A', '#33304A', '#4D4A58'], overkill: ['#F21212', '#7F0608', '#2E2020'], cream: ['#F3EAD7', '#1D2740', '#E0A526'] };   // the hand, its lines, the stick
 const HAND = [[35, 54, 30, 20], [48, 52, 48, 12], [61, 54, 66, 18], [73, 62, 82, 34], [31, 76, 11, 53]];
-function handArt(id) {   // a sewn glove, palm to you, 100 x 116
-  const [c, d, cuff] = SKIN[id] || SKIN.default, lines = (w, s) => HAND.map(([a, b, x, y]) => `<path d="M${a} ${b}L${x} ${y}" stroke="${s}" stroke-width="${w}" stroke-linecap="round"/>`).join(''), palm = 'M26 50Q50 40 80 56Q84 74 74 92H33Q21 72 26 50Z';
-  return `<g fill="none">${lines(19, d)}<path d="${palm}" fill="${d}" stroke="${d}" stroke-width="5" stroke-linejoin="round"/>${lines(14, c)}<path d="${palm}" fill="${c}"/>
-    <path d="M40 57Q41 50 41 44M54 55Q55 50 55 44M67 60Q69 54 70 49" stroke="${d}" stroke-width="1.8" stroke-linecap="round" opacity=".8"/>
-    <path d="M36 80Q42 63 66 66M44 86Q50 74 68 76" stroke="${id === 'overkill' ? '#FF8A2B' : d}" stroke-width="1.8" stroke-dasharray="4 3" stroke-linecap="round" opacity=".75"/>
-    <path d="M28 90H78L81 110Q54 115 26 110Z" fill="${cuff}" stroke="${d}" stroke-width="2.6" stroke-linejoin="round"/><path d="M31 95H76M30 106Q54 110 77 106" stroke="${id === 'cream' ? '#1D2740' : '#F3EAD7'}" stroke-width="1.5" stroke-dasharray="4 3" opacity=".75"/></g>`;
+function handArt(id) {   // a hand on a stick, palm to you, 100 x 116
+  const [c, d, wood] = SKIN[id] || SKIN.default, lines = (w, s) => HAND.map(([a, b, x, y]) => `<path d="M${a} ${b}L${x} ${y}" stroke="${s}" stroke-width="${w}" stroke-linecap="round"/>`).join(''), palm = 'M26 50Q50 40 80 56Q84 74 70 87Q62 93 61 98H45Q44 93 37 88Q21 72 26 50Z', stick = 'M50 76L45 111';
+  return `<g fill="none"><path d="${stick}" stroke="${d}" stroke-width="12" stroke-linecap="round"/><path d="${stick}" stroke="${wood}" stroke-width="7.500" stroke-linecap="round"/><g transform="translate(9 -3) scale(.82)">${lines(19, d)}<path d="${palm}" fill="${d}" stroke="${d}" stroke-width="5" stroke-linejoin="round"/>${lines(14, c)}<path d="${palm}" fill="${c}"/>
+    <path d="M40 57Q41 50 41 44M54 55Q55 50 55 44M67 60Q69 54 70 49" stroke="${d}" stroke-width="1.8" stroke-linecap="round" opacity=".8"/><path d="M34 76Q43 62 68 68M44 85Q48 72 66 74" stroke="${d}" stroke-width="2" stroke-linecap="round" opacity=".6"/></g>
+    <path d="M43.500 79H57M42.500 84.500H56M42 90H55" stroke="${d}" stroke-width="6.500" stroke-linecap="round"/><path d="M43.500 79H57M42.500 84.500H56M42 90H55" stroke="${id === 'cream' ? '#C8452F' : '#F3EAD7'}" stroke-width="3.600" stroke-linecap="round"/></g>`;
 }
 const SHARD = '<path d="M20 10Q14 2 20 1Q27 1 22 11" fill="none" stroke="#C9A24A" stroke-width="2" stroke-linecap="round"/><path d="M14 9L29 7L36 20L30 37L17 41L7 27Z" fill="#2F8F86" stroke="#17544F" stroke-width="2" stroke-linejoin="round"/><path d="M14 9L29 7L25 19L12 22Z" fill="#7CC9BF"/><path d="M25 19L36 20L30 37L20 31Z" fill="#247369"/><path d="M12 22L25 19L20 31L17 41L7 27Z" fill="#46A79C"/><circle cx="20.500" cy="12.500" r="2.300" fill="#123F3B"/>';
 const ORB = '<circle cx="21" cy="21" r="17" fill="#f0b232"/><path d="M5.400 27.500a17 17 0 0 0 31.200 0a19.500 19.500 0 0 1-31.200 0z" fill="#b97708"/><circle cx="15.500" cy="15" r="4.500" fill="#fff" opacity=".8"/>';

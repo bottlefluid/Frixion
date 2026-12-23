@@ -12,7 +12,7 @@ const LIST = [
   { id: 'twin', name: 'Twin', kind: 'slaps', cost: 40, power: 50, speed: 12, ability: 'x2 Slaps', passive: true,
     text: 'Every hit counts as 2 slaps. With x2 Slaps it counts as 3.' },
   { id: 'frostbite', name: 'Frostbite', kind: 'slaps', cost: 85, power: 48, speed: 14, ability: 'Cold Hands', passive: true,
-    text: 'Slows whoever you hit. If they wear OVERKILL, it goes out for 12 seconds.' },
+    text: 'Slows whoever you hit. If they use OVERKILL, it goes out for 12 seconds.' },
   { id: 'phantom', name: 'Phantom', kind: 'slaps', cost: 666, power: 44, speed: 16, ability: 'Invisibility', cooldown: 25,
     text: 'Press E to turn invisible until you slap someone or press E again.' },
   { id: 'overkill', name: 'OVERKILL', kind: 'paid', cost: 0, item: 'overkill', power: Infinity, speed: Infinity, ability: 'Hot Touch', passive: true,

@@ -48,7 +48,7 @@ async function launch(port, who, { size = WIN ? '1280,720' : '960,540', phone = 
   for (let i = 0; i < 80; i++) { if (await ev("return typeof orbsCall === 'function' && !!document.getElementById('auth-screen')") === true) break; await sleep(300); } await sleep(1000);
   await ev(`window.zz = ms => new Promise(r => setTimeout(r, ms));
     await new (Object.getPrototypeOf(async function () {}).constructor)(await (await fetch('/supabase/tests/page/helpers.js', { cache: 'no-store' })).text())();
-    window.noPop = setInterval(() => document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => { if (/Turn on notifications|Get the Frixion app/.test(m.textContent)) m.classList.add('hidden'); }), 60);`);
+    window.noPop = setInterval(() => document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => { if (/Turn on notifications|Get the Frixion app|with a one-time password/.test(m.textContent)) m.classList.add('hidden'); }), 60);`);
   const [w, h] = size.split(',').map(Number);
   return { ev, send, errs, who, mid: [w / 2, h / 2],
     J: async x => { const r = await ev(`return JSON.stringify(${x})`); try { return JSON.parse(r); } catch (e) { return String(r); } },

@@ -50,10 +50,11 @@ export function createPerson(scene, { name, glove, still, low, mine }) {
       if (dt <= 0) return;
       const act = s.act, loose = act >= 3;
       a.move(dt, loose ? 0 : s.speed, act === 2, loose ? null : s.emote, loose ? 'still' : null);
+      if (!loose) hand.carry(dt, { speed: s.speed, air: act === 2, busy: !!s.emote });
       if (act === 3) { p.tumbled += dt; tumblePose(a, p.tumbled, p.spin); } else p.tumbled = 0;
       if (act === 4) {   // knocked down: over backwards, and embers after that
         p.down += dt; const k = Math.min(1, p.down / 0.42), e = k * k * (3 - 2 * k) + Math.sin(k * Math.PI) * 0.06, B = a.body, out = clamp((p.down - 0.7) / 0.9, 0, 1);
-        B.rotation.x = -e * 1.5; B.position.y = e * 0.55; a.joints.armR.rotation.set(-0.4 * e, 0, -1.1 * e); a.joints.armL.rotation.set(-0.3 * e, 0, 1.2 * e); a.joints.legL.rotation.z = 0.2 * e; a.joints.legR.rotation.z = -0.16 * e;
+        B.rotation.x = -e * 1.5; B.position.y = e * 0.55; a.joints.armR.rotation.set(-0.4 * e, 0, -1.1 * e); a.joints.armL.rotation.set(-0.3 * e, 0, 1.2 * e); a.joints.legL.rotation.z = 0.2 * e; a.joints.legR.rotation.z = -0.16 * e; hand.pose(0.2, 62, 1, 104 - 80 * e);
         burn(out);
       } else if (p.down) { p.down = 0; burn(0); }
       if (!loose) {   // leaning into a run and into turns, and giving way on landing
@@ -73,7 +74,7 @@ export function createPerson(scene, { name, glove, still, low, mine }) {
   // to embers: dark, then smaller and gone
   function burn(k) {
     if (!k && !burnt) return; burnt = k > 0; a.body.visible = k < 1;
-    for (const m of Object.values(a.skins)) { if (!m.userData.was) m.userData.was = m.color.clone(); m.color.copy(m.userData.was).multiplyScalar(1 - 0.93 * Math.min(1, k * 1.6)); m.emissive.setRGB(0.9 * k * (1 - k) * 3, 0.24 * k * (1 - k) * 3, 0); if (!k) delete m.userData.was; }
+    for (const m of Object.values(a.skins)) { if (!m.userData.was) m.userData.was = m.color.clone(); m.color.copy(m.userData.was).multiplyScalar(1 - 0.93 * Math.min(1, k * 1.6)); m.emissive.setRGB(0.95 * k * (1 - k) * 3, 0.07 * k * (1 - k) * 3, 0.03 * k * (1 - k) * 3); if (!k) delete m.userData.was; }
     for (const x of [...a.cloth, ...a.extra]) x.visible = k < 0.3; const s = 1 - 0.55 * k * k; a.body.scale.set(s, s, s);
   }
   return p;

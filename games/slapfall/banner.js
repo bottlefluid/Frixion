@@ -7,12 +7,12 @@ import { GLOVES, slotAt, startOf } from './rules.js';
 
 const DIR = new URL('./banner/', import.meta.url).href, H = 440, TAU = Math.PI * 2;
 // in the hand picture's own pixels: its width, where the person stands, one stud there. Then how the two strips are cut.
-const WIDE = 3040, FEET = [2400, 397.7], STUD = 32.27, MAN = { px: 240, fly: 128, n: 12, studs: 6.6 }, SWAT = { px: 256, n: 9, studs: 7.6 };
+const WIDE = 3040, FEET = [2400, 397.7], STUD = 32.27, MAN = { px: 240, fly: 128, n: 12, studs: 6.6 }, SWAT = { px: 288, n: 9, studs: 9 };
 const SKY = [-591, -268];   // the open sky between thumb and finger, seen from the person's feet: that's where everyone ends up
 const WAIT = 2.5, HIT = 0.13, STOP = 0.07;   // seconds: until the swing, from its start to the slap, how long the slap stands still
 // how long it takes to get there (in seconds), how high the way there goes, and what flies off
 const THROW = { default: [1.35, 95, 'dust'], twin: [1.15, 110, 'dust'], frostbite: [1.2, 100, 'snow'], phantom: [1.2, 90, 'dark'], overkill: [0.6, 30, 'ember'] };
-const COLORS = { dust: ['#fff7e6', '#e9dcc0', '#d9c7a2'], snow: ['#ffffff', '#cfeaff', '#9fd3f5'], dark: ['#5a1420', '#2a0d14', '#8a2434'], ember: ['#ffd27a', '#ff8a2b', '#e2471d'] };
+const COLORS = { dust: ['#fff7e6', '#e9dcc0', '#d9c7a2'], snow: ['#ffffff', '#cfeaff', '#9fd3f5'], dark: ['#5a1420', '#2a0d14', '#8a2434'], ember: ['#ff5a48', '#e2121a', '#5a0508'] };
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = x => 1 - Math.pow(1 - clamp(x), 3), soft = x => { x = clamp(x); return x * x * (3 - 2 * x); };
 const still = () => (typeof fxStill === 'function' ? fxStill() : matchMedia('(prefers-reduced-motion: reduce)').matches);
 const clock = () => (typeof serverNow === 'function' ? serverNow() : Date.now());
