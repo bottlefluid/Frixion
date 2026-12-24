@@ -3366,6 +3366,9 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-24', notes: [
+    'The computer app, version 2.5.6: right-click its icon in the tray to see whether "Start with my computer" is on, and to turn it on or off there (Windows and Mac). "Restart to update" is in the same menu once an update is ready (Windows and Linux).',
+  ] },
   { date: '2026-12-23', notes: [
     'Slapfall has the same chat as Overcontrol RNG now, with the General and Server tabs, /help and /clear. General says when a tournament starts, and Server shows who unlocked a glove.',
     'Every glove in Slapfall is a hand on a stick now, and Twin has one in each hand.',
