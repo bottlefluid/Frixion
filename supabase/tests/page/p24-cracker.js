@@ -2,7 +2,7 @@
 const { check, wait, until } = T;
 check('Sumi logs in', await T.login('Sumi'));
 await wait(1500); document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => m.classList.add('hidden'));
-const all = EGGS.map(e => e.id), missing = ['tabhopper', 'bigdreams'], real = EGGS.length;
+const all = EGGS.map(e => e.id), missing = ['tabhopper', 'manytitles'], real = EGGS.length;
 // (eggs that only this page has, for "new ones were added since")
 const more = n => { EGGS.length = real; for (let i = 0; i < n; i++) EGGS.push({ id: 'extra' + i, t: 'e', name: 'Extra', how: '', hint: '' }); };
 const reload = async () => { eggFoundSet = new Set(); eggsLoadPromise = null; eggsLoaded = false; document.querySelectorAll('.egg-toast').forEach(t => t.remove()); await loadEggs(); await wait(150); };

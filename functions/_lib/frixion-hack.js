@@ -14,6 +14,7 @@ import {
   SECURITY_ITEMS, heatGainMultiplier, launderHeatCount, heatMods, clearOnSentence, flashbangOnHack, cardFrozen, fbiAction,
 } from './frixion-fbi.js';
 import * as fbiExtras from './frixion-fbi.js';   // (helpers outside the shared contract, used only when they're there)
+import { textPicture, newSeed } from './frixion-picture.js';
 
 export const DAY_MS = 86400000;
 export const SIX_HOURS_MS = 6 * 3600 * 1000;
@@ -69,6 +70,7 @@ export function defaultHackData() {
     hotHeat: 0,
     seized: 0,                                 // (hot Orbs the court took: refunds are paid out of them first)
     lastTransferAt: 0,
+    lastCaptchaAt: 0,
     stolenTotal: 0,
     trail: [],
     cardLockouts: {},
@@ -124,6 +126,7 @@ export function normHackData(raw) {
     hotHeat: Math.max(0, Number(raw.hotHeat) || 0),
     seized: Math.max(0, Math.floor(Number(raw.seized) || 0)),
     lastTransferAt: Math.max(0, Number(raw.lastTransferAt) || 0),
+    lastCaptchaAt: Math.max(0, Number(raw.lastCaptchaAt) || 0),
     stolenTotal: Math.max(0, Math.floor(Number(raw.stolenTotal) || 0)),
     trail: Array.isArray(raw.trail) ? raw.trail.slice(0, 25) : [],
     cardLockouts: raw.cardLockouts && typeof raw.cardLockouts === 'object' ? { ...raw.cardLockouts } : {},
@@ -465,6 +468,69 @@ function randInt(min, max) {
   const r = new Uint32Array(1);
   crypto.getRandomValues(r);
   return min + (r[0] % (max - min + 1));
+}
+
+// ---- A hack's stages (hack_start, hack_step, hack_submit) ----
+// The session (sessions[id] in the hack doc, never sent to the page) knows which stage is open and what's right. What a
+// stage needs only goes out once the one before it is done, and every answer names the step it's for (n). With any other
+// number nothing is judged, the answer is where the hack stands now: a click or a request that came twice costs nothing.
+const RELOAD_TO_HACK = 'Reload Frixion to hack cards.';   // (for pages from before the server ran the stages)
+const PIN_LEVELS = {   // speed: % of the bar every 20 ms, width: of the target window in %
+  easy: { pins: 1, speed: 2.1, width: 34 },
+  medium: { pins: 2, speed: 2.6, width: 34 },
+  hard: { pins: 3, speed: 3.5, width: 24 },
+  extreme: { pins: 4, speed: 4.4, width: 20 },
+};
+const PIN_APART_MS = 120, PIN_EARLY_MS = 400;   // between two pins at least; how far the page's clock may be ahead
+const CAPTCHA_APART_MS = 10000;                 // between two captcha answers of one account (not the Owner's and Co-Owners')
+const NEW_PICTURES = 3;                         // for one hack
+const CAPTCHA_TAGS = ['FRX-ORB', 'CVV-99', 'NOOB-7', 'ZERO-0', 'VOID-8', 'HACK-4', 'BANK-6'];
+// Hex characters that look alike. The bytes of one hack never have two of a group in the same place, so none of them can
+// be taken for another.
+const LOOKALIKES = ['0CD', '17', '2', '39', '4A', '56', '8B', 'EF'];
+
+// Where the needle is `ms` after it started, in % of the bar: from 10 to the right, then back and forth between 4 and 96.
+// (hacker.js draws it with the same two functions.)
+export function needleAt(ms, speed) {
+  const way = (6 + ms / 20 * speed) % 184;
+  return 4 + (way > 92 ? 184 - way : way);
+}
+// Was it in the window at any moment of the last 40 ms? (A screen is a little behind.)
+export function pinHit(at, speed, zone, width) {
+  const a = needleAt(Math.max(0, at - 40), speed), b = needleAt(at, speed);
+  return Math.min(a, b) <= zone + width && Math.max(a, b) >= zone;
+}
+
+function shuffled(list) {
+  const l = [...list];
+  for (let i = l.length - 1; i > 0; i--) { const k = randInt(0, i); [l[i], l[k]] = [l[k], l[i]]; }
+  return l;
+}
+
+// Opens a stage, or the same one with something new to solve: the next pin's window, the bytes and their order, the sum.
+function openStage(sess, stage) {
+  sess.stage = stage;
+  sess.n = (sess.n || 0) + 1;
+  if (stage === 'pin') { sess.zone = randInt(12, 87 - sess.width); return; }
+  sess.seed = newSeed();
+  if (stage === 'bytes') {
+    const side = () => shuffled(LOOKALIKES).slice(0, sess.crackSteps).map(g => g[randInt(0, g.length - 1)]);
+    const right = side();
+    sess.bytes = side().map((c, i) => c + right[i]);
+    sess.order = shuffled(sess.bytes);
+  } else {
+    const a = randInt(10, 89), b = randInt(3, 19);
+    sess.sum = `${a} + ${b}`;
+    sess.captchaAnswer = `${sess.tag}-${a + b}`;
+  }
+}
+
+// The open stage for the page. The right order and the sum only go out as a picture (the same one if it's asked for again).
+function stageView(sess) {
+  const view = { ok: true, sessionId: sess.id, stage: sess.stage, n: sess.n };
+  if (sess.stage === 'pin') return { ...view, pins: sess.pins, locked: sess.locked, speed: sess.speed, width: sess.width, zone: sess.zone };
+  const bytes = sess.stage === 'bytes';
+  return { ...view, ...(bytes ? { bytes: sess.bytes } : { tag: sess.tag }), picture: textPicture(bytes ? sess.order.join(' ') : sess.sum, sess.seed), newPictures: sess.newPictures };
 }
 
 function sentenceCase(s) {
@@ -959,7 +1025,69 @@ export async function hackRoute(env, b, deps) {
     return { ok: true, target, unhackable: false, cards };
   }
 
+  // The hack someone is in the middle of (their documents and its session), or why there is none
+  const openHack = async sid => {
+    const [prof, myHkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
+    const u = await resU(me.name, mine(prof, me));
+    const myHk = loadHk(myHkDoc && myHkDoc.data);
+    assertNotJailed(myHk, fail, 'submit hack attempt', now, u, env, me.name, deps);
+    assertNoCourt(myHk, u);
+    const sess = myHk.sessions[sid];
+    if (!sess || sess.expiresAt < now) fail(404, 'Hack session expired.');
+    if (!sess.stage) fail(409, RELOAD_TO_HACK);
+    return { prof, myHkDoc, u, myHk, sess };
+  };
+  const saveHack = (myHk, myHkDoc, more = []) => fsCommit(env, [setDocWrite(env, hackUserPath(me.name), myHk, myHkDoc ? { updateTime: myHkDoc.updateTime } : { exists: false }), ...more]);
+  const untraceableNow = (u, myHk, sess) => isStaffImmune(u, env, me.name, deps)
+    || (sess.tier === 3 && effectiveTiersFor(u, myHk).includes(3) && myHk.settings.untraceable !== false);
+
+  // A stage was missed: one try is gone (at the most allowed: a lockout, stars and heat) and the hack is over. The answer for
+  // the page, or null when someone else saved first.
+  const loseTry = async ({ prof, myHkDoc, u, myHk, sess }, tHk, why) => {
+    const immune = isStaffImmune(u, env, me.name, deps), untraceable = untraceableNow(u, myHk, sess);
+    const lo = myHk.cardLockouts[sess.cardId] || { strikes: 0, lockedUntil: 0, permanent: false, triesUsed: 0 };
+    const maxA = maxAttemptsFor(sess.tier, tHk.protections.hw2fa, sess.diffLevel || 3);
+    let lockoutMsg = '';
+    if (!immune) {
+      lo.triesUsed = (Number(lo.triesUsed) || 0) + 1;
+      if (Number.isFinite(maxA) && lo.triesUsed >= maxA) {
+        lo.triesUsed = 0;
+        lo.strikes = (Number(lo.strikes) || 0) + 1;
+        if (lo.strikes >= 3) {
+          lo.permanent = true;
+          lockoutMsg = 'FBI tracked max failed attempts: PERMANENTLY banned from hacking this card.';
+        } else if (lo.strikes === 2) {
+          lo.lockedUntil = now + SEVEN_DAYS_MS;
+          lockoutMsg = 'FBI tracked repeat max attempts: 7-day lockout on this card.';
+        } else {
+          lo.lockedUntil = now + DAY_MS;
+          lockoutMsg = 'FBI tracked max attempts: 24-hour lockout on this card.';
+        }
+        if (!untraceable) {
+          addHeat(myHk, u, 45, now);
+          raiseStars(myHk, Math.min(5, Math.max(myHk.wanted.stars, 1) + 1), prof, now);
+          myHk.wanted.bounty = Math.max(myHk.wanted.bounty, myHk.wanted.stars * 12000);
+        }
+        for (const [k, other] of Object.entries(myHk.sessions)) if (other.cardId === sess.cardId) delete myHk.sessions[k];   // (locked: no other hack of this card goes on)
+      } else if (!untraceable) {
+        addHeat(myHk, u, Number(sess.heatOnFail) || 12, now);
+      }
+      myHk.cardLockouts[sess.cardId] = lo;
+    }
+    delete myHk.sessions[sess.id];
+    if (!await saveHack(myHk, myHkDoc)) return null;
+    return {
+      ok: false,
+      why: lockoutMsg || why,   // (not "error": the page's call throws those, and this answer has to be read)
+      triesLeft: immune || !Number.isFinite(maxA) ? null : Math.max(0, maxA - lo.triesUsed),
+      lockedUntil: immune ? 0 : (lo.lockedUntil || 0),
+      lockedPermanent: immune ? false : !!lo.permanent,
+      hotHeat: immune ? 0 : Math.round(myHk.hotHeat),
+    };
+  };
+
   if (action === 'hack_start') {
+    if (Number(b.v) !== 2) fail(409, RELOAD_TO_HACK);
     const target = String(b.target || '').trim();
     const cardId = String(b.cardId || '').trim();
     const tier = Math.max(1, Math.min(3, Math.floor(Number(b.tier) || 1)));
@@ -1004,109 +1132,88 @@ export async function hackRoute(env, b, deps) {
       const twoFaLevel = twoFaLevelFor(tier, hw, diff.twoFaShift);
       const requireCrack = tier < 3; // Lower tiers do extra hard work before obtaining PAN & CVV
 
-      const capWords = ['FRX-ORB', 'CVV-99', 'NOOB-7', 'ZERO-0', 'VOID-8', 'HACK-4', 'BANK-6'];
-      const capA = randInt(10, 49), capB = randInt(3, 19);
-      const captchaCode = capWords[randInt(0, capWords.length - 1)] + '-' + (capA + capB);
       const sessionId = 'hs_' + now.toString(36) + randInt(1000, 9999);
+      const sess = {
+        id: sessionId, target, cardId, isHoneypot, tier,
+        require2fa, twoFaLevel, requireCrack,
+        diffLevel: diff.level, diffLabel: diff.label, heatOnFail: diff.heatOnFail, crackSteps: diff.crackSteps,
+        ...(require2fa ? { ...(PIN_LEVELS[twoFaLevel] || PIN_LEVELS.easy), locked: 0, lastAt: 0 } : {}),
+        tag: CAPTCHA_TAGS[randInt(0, CAPTCHA_TAGS.length - 1)], newPictures: NEW_PICTURES,
+        cracked: false, drained: false, createdAt: now, expiresAt: now + 600000,
+      };
+      openStage(sess, require2fa ? 'pin' : requireCrack ? 'bytes' : 'captcha');
 
       const sessKeys = Object.keys(myHk.sessions);
       if (sessKeys.length >= 8) {
         for (const k of sessKeys.slice(0, sessKeys.length - 7)) delete myHk.sessions[k];
       }
-      myHk.sessions[sessionId] = {
-        id: sessionId, target, cardId, isHoneypot, tier,
-        require2fa, twoFaLevel, requireCrack,
-        diffLevel: diff.level, diffLabel: diff.label, heatOnFail: diff.heatOnFail, crackSteps: diff.crackSteps,
-        captchaPrompt: `Compute FBI Checksum: ${capA} + ${capB} + tag "${captchaCode.split('-')[0]}" -> format ${captchaCode.split('-')[0]}-${captchaCode.split('-')[1]}-<sum>`,
-        captchaAnswer: `${captchaCode.split('-')[0]}-${captchaCode.split('-')[1]}-${capA + capB}`,
-        cracked: false, drained: false, createdAt: now, expiresAt: now + 600000,
-      };
+      myHk.sessions[sessionId] = sess;
 
-      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), myHk, myHkDoc ? { updateTime: myHkDoc.updateTime } : { exists: false })]);
-      if (done) {
-        const [tag, mid] = myHk.sessions[sessionId].captchaAnswer.split('-');
-        return {
-          ok: true,
-          sessionId,
-          tier,
-          require2fa,
-          twoFaLevel,
-          requireCrack,
-          crackSteps: diff.crackSteps,
-          hackDifficulty: diff.label,
-          hackDiffLevel: diff.level,
-          captchaQuestion: `FBI Gate: solve ${capA} + ${capB} and enter ${tag}-${mid}-<sum>`,
-          captchaMath: { a: capA, b: capB, prefix: `${tag}-${mid}` },
-        };
+      if (await saveHack(myHk, myHkDoc)) {
+        return { ...stageView(sess), tier, require2fa, twoFaLevel, requireCrack, hackDifficulty: diff.label, hackDiffLevel: diff.level };
       }
     }
     fail(409, 'Busy starting hack session.');
   }
 
+  // One answer to the open stage: a pin (`at`: ms since the page started the needle), the bytes (`order`), or a new picture
+  if (action === 'hack_step') {
+    const step = String(b.step || '');
+    for (let i = 0; i < 4; i++) {
+      const h = await openHack(String(b.sessionId || '')), { myHk, sess } = h;
+      if (b.n !== sess.n || (step === 'picture' && sess.stage === 'pin')) return stageView(sess);
+      let right = false;
+      if (step === 'picture') {
+        if (!(sess.newPictures > 0)) fail(429, 'No new pictures left for this hack.');
+        sess.newPictures--;
+        openStage(sess, sess.stage);
+        right = true;
+      } else if (step === sess.stage && step === 'pin') {
+        right = Number.isFinite(b.at) && b.at >= sess.lastAt + PIN_APART_MS && b.at <= now - sess.createdAt + PIN_EARLY_MS
+          && pinHit(b.at, sess.speed, sess.zone, sess.width);
+        if (right) {
+          sess.lastAt = b.at;
+          sess.locked++;
+          openStage(sess, sess.locked < sess.pins ? 'pin' : sess.requireCrack ? 'bytes' : 'captcha');
+        }
+      } else if (step === sess.stage && step === 'bytes') {
+        right = Array.isArray(b.order) && b.order.length === sess.order.length && sess.order.every((x, k) => x === b.order[k]);
+        if (right) openStage(sess, 'captcha');
+      }
+      if (right) {
+        // (the last new picture is an easter egg: noted here, so it can be claimed)
+        const egg = step === 'picture' && sess.newPictures === 0 && deps.eggEarned ? deps.eggEarned(env, me.name, 'fresheyes') : [];
+        if (await saveHack(myHk, h.myHkDoc, egg)) return stageView(sess);
+        continue;
+      }
+      const [tHDoc] = await fsGetMany(env, [hackUserPath(sess.target)]);   // (their Hardware 2FA Key: fewer tries)
+      const lost = await loseTry(h, loadHk(tHDoc && tHDoc.data), sess.stage === 'bytes' ? 'Wrong byte order.' : 'Security bypass failed.');
+      if (lost) return lost;
+    }
+    fail(409, 'Busy verifying hack.');
+  }
+
+  // The last stage: only with every stage before it done does the right sum get the card. (`passed` from older pages is ignored.)
   if (action === 'hack_submit') {
     const sid = String(b.sessionId || '');
-    const passed = b.passed === true;
     const capIn = String(b.captchaAnswer || '').trim().toUpperCase();
     for (let i = 0; i < 4; i++) {
-      const [prof, myHkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
-      const u = await resU(me.name, mine(prof, me));
-      const myHk = loadHk(myHkDoc && myHkDoc.data);
-      assertNotJailed(myHk, fail, 'submit hack attempt', now, u, env, me.name, deps);
-      assertNoCourt(myHk, u);
-      const sess = myHk.sessions[sid];
-      if (!sess || sess.expiresAt < now) fail(404, 'Hack session expired.');
+      const h = await openHack(sid), { prof, myHkDoc, u, myHk, sess } = h;
+      if (b.n !== sess.n) return stageView(sess);
+      const immune = isStaffImmune(u, env, me.name, deps), untraceable = untraceableNow(u, myHk, sess), atCaptcha = sess.stage === 'captcha';
+      if (!immune && !sess.cracked) {   // (an answer that came twice gets the card again)
+        const wait = Math.ceil((myHk.lastCaptchaAt + CAPTCHA_APART_MS - now) / 1000);
+        if (atCaptcha && wait > 0) fail(429, `Wait ${wait} second${wait === 1 ? '' : 's'}, then send it again.`);
+        myHk.lastCaptchaAt = now;
+      }
 
       const [tUserDoc, tHDoc] = await fsGetMany(env, [`users/${sess.target}`, hackUserPath(sess.target)]);   // (whose card it is: the session says)
       const tHk = loadHk(tHDoc && tHDoc.data);
       const [cDoc] = sess.isHoneypot ? [null] : await fsGetMany(env, [cardPath(sess.cardId)]);
 
-      const immune = isStaffImmune(u, env, me.name, deps);
-      const eff = effectiveTiersFor(u, myHk);
-      const untraceable = immune || (sess.tier === 3 && eff.includes(3) && myHk.settings.untraceable !== false);
-      const capOk = capIn === sess.captchaAnswer;
-      const success = passed && capOk;
-
-      if (!success) {
-        const lo = myHk.cardLockouts[sess.cardId] || { strikes: 0, lockedUntil: 0, permanent: false, triesUsed: 0 };
-        const maxA = maxAttemptsFor(sess.tier, tHk.protections.hw2fa, sess.diffLevel || 3);
-        let lockoutMsg = '';
-        if (!immune) {
-          lo.triesUsed = (Number(lo.triesUsed) || 0) + 1;
-          if (Number.isFinite(maxA) && lo.triesUsed >= maxA) {
-            lo.triesUsed = 0;
-            lo.strikes = (Number(lo.strikes) || 0) + 1;
-            if (lo.strikes >= 3) {
-              lo.permanent = true;
-              lockoutMsg = 'FBI tracked max failed attempts: PERMANENTLY banned from hacking this card.';
-            } else if (lo.strikes === 2) {
-              lo.lockedUntil = now + SEVEN_DAYS_MS;
-              lockoutMsg = 'FBI tracked repeat max attempts: 7-day lockout on this card.';
-            } else {
-              lo.lockedUntil = now + DAY_MS;
-              lockoutMsg = 'FBI tracked max attempts: 24-hour lockout on this card.';
-            }
-            if (!untraceable) {
-              addHeat(myHk, u, 45, now);
-              raiseStars(myHk, Math.min(5, Math.max(myHk.wanted.stars, 1) + 1), prof, now);
-              myHk.wanted.bounty = Math.max(myHk.wanted.bounty, myHk.wanted.stars * 12000);
-            }
-          } else if (!untraceable) {
-            addHeat(myHk, u, Number(sess.heatOnFail) || 12, now);
-          }
-          myHk.cardLockouts[sess.cardId] = lo;
-        }
-        delete myHk.sessions[sid];
-        const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), myHk, myHkDoc ? { updateTime: myHkDoc.updateTime } : { exists: false })]);
-        if (done) {
-          return {
-            ok: false,
-            why: lockoutMsg || (passed ? 'CAPTCHA verification failed.' : 'Security bypass failed.'),   // (not "error": the page's call throws those, and this answer has to be read)
-            triesLeft: immune || !Number.isFinite(maxA) ? null : Math.max(0, maxA - lo.triesUsed),
-            lockedUntil: immune ? 0 : (lo.lockedUntil || 0),
-            lockedPermanent: immune ? false : !!lo.permanent,
-            hotHeat: immune ? 0 : Math.round(myHk.hotHeat),
-          };
-        }
+      if (!atCaptcha || capIn !== sess.captchaAnswer) {
+        const lost = await loseTry(h, tHk, atCaptcha ? 'CAPTCHA verification failed.' : 'Security bypass failed.');
+        if (lost) return lost;
         continue;
       }
 
@@ -1149,9 +1256,8 @@ export async function hackRoute(env, b, deps) {
       const maxSteal = Math.max(0, Math.floor(Math.min(cardAvail, Number.isFinite(capW.remaining) ? capW.remaining : Infinity)));
       const effCvv = effectiveCardCvv(c, tHk, now);
 
-      myHk.sessions[sid] = { ...sess, cracked: true };
-      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), myHk, myHkDoc ? { updateTime: myHkDoc.updateTime } : { exists: false })]);
-      if (done) {
+      sess.cracked = true;
+      if (await saveHack(myHk, myHkDoc)) {
         return {
           ok: true,
           cracked: true,
@@ -1598,6 +1704,7 @@ export async function hackRoute(env, b, deps) {
       if (luck < 0.01) {
         blocked = false;
         bypassEgg = true;
+        if (deps.eggEarned) await fsCommit(env, deps.eggEarned(env, me.name, 'peekaboo'));   // (noted here, so the egg can be claimed)
       }
     }
     const myAuth = authorityRankOf(u, env, me.name, deps);

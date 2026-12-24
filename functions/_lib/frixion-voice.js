@@ -130,7 +130,7 @@ export const voiceAccountGone = (env, name, { fsCommit, docName }) => fsCommit(e
 
 export async function voiceRoute(env, body, deps) {
   const { caller, mine, fsGetMany, fsCommit, docName, docFields, setDocWrite, fail, slowDown, authorityRank, resolveEffectiveUser, assertNotBricked, jailCheck,
-    walletPath, hackUserPath, externalFetch, USERNAME } = deps;
+    walletPath, hackUserPath, externalFetch, USERNAME, eggEarned } = deps;
   const b = body && typeof body === 'object' ? body : {}, action = String(b.action || '');
   const me = await caller(env, b.token);
   slowDown('voice:' + me.name, 120);
@@ -164,7 +164,7 @@ export async function voiceRoute(env, body, deps) {
     if (!/^[A-Za-z0-9_-]{87}$/.test(key) || !/^[A-Za-z0-9]{16,32}$/.test(s)) fail(400, 'Something is missing.');
     if (action === 'join') slowDown('voicejoin:' + me.name, 25);
     for (let t = 0; t < 6; t++) {
-      const { docs, when, u, rank } = await read([hackUserPath(me.name), walletPath(me.name), atPath(me.name), ...pathsOf(R), ...(R.talk ? [] : [modPath(R.id)])]);
+      const { docs, when, u, rank } = await read([hackUserPath(me.name), walletPath(me.name), atPath(me.name), `eggs/${me.name}`, ...pathsOf(R), ...(R.talk ? [] : [modPath(R.id)])]);
       const may = mayIn(R, docs, me.name, rank), d = docs.get(mainPath(R));
       if (!may) fail(403, R.talk ? 'You aren\'t in this chat anymore.' : 'You can\'t see that channel.');
       const jailed = what => jailCheck({ data: docs.get(hackUserPath(me.name)) }, u, env, me.name, what);
@@ -176,6 +176,8 @@ export async function voiceRoute(env, body, deps) {
         if (!R.talk) jailed('chat in servers');
         ticket.w = 's';
         if (!out && !mutedNow(u)) ticket.sh = 1;   // (may share, not only watch)
+        const eggs = map(docs.get(`eggs/${me.name}`));   // (an easter egg, noted here once so it can be claimed)
+        if (action === 'join' && ![...list(eggs.found), ...list(eggs.earned)].includes('watchparty')) writes.push(...eggEarned(env, me.name, 'watchparty'));
       } else {
         ticket.w = 'c';
         if (mutedNow(u)) fail(403, 'You are muted on Frixion, so you can\'t join calls.');

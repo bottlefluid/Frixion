@@ -69,7 +69,7 @@ export async function slapfallAccountGone(env, name, { fsGetMany, fsCommit, setD
 export async function slapfallRoute(env, body, deps) {
   const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, bannedNow, activeSubPlanOf, resolveEffectiveUser,
     assertNotBricked, jailCheck, walletPath, hackUserPath, gubbyUserPath, cardPath, loadMainCardAndGubby, parseGubbyUnits, formatGubbyUnits,
-    earnCapOf, utcDay, nextUtcDay, isOwner, USERNAME } = deps;
+    earnCapOf, utcDay, nextUtcDay, isOwner, USERNAME, eggEarned } = deps;
   const b = body && typeof body === 'object' ? body : {}, action = String(b.action || 'state');
   const me = await caller(env, b.token), path = slapfallPath(me.name);
   slowDown('slapfall:' + me.name, 150);
@@ -264,7 +264,7 @@ export async function slapfallRoute(env, body, deps) {
       const inside = nut(random()), slaps = inside.slaps * (c.x2 ? 2 : 1);
       at[palm] = c.s.nutAt = c.now;
       addSlaps(c.s, slaps);
-      c.writes.push(setDocWrite(env, PALM_DOC, { at }, pre(doc)));
+      c.writes.push(setDocWrite(env, PALM_DOC, { at }, pre(doc)), ...(inside.golden ? eggEarned(env, me.name, 'goldencoco') : []));   // (noted, so the egg can be claimed)
       c.changed = true;
       return { slaps, golden: inside.golden };
     }, [PALM_DOC]);

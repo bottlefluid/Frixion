@@ -48,9 +48,13 @@ do $$ declare t text; begin
   for t in select tablename from pg_tables where schemaname = 'public' loop
     execute format('create trigger zz_local_capture after insert or update or delete on public.%I for each row execute function fx_local.capture()', t);
   end loop;
+  -- (the Owner panel's Database tab: these belong to the local copy)
+  if to_regprocedure('fx.parts_now()') is not null then
+    execute $x$insert into fx.parts (kind, name, print) select kind, name, print from fx.parts_now() where kind = 'trigger' and name like '%.zz_local_capture'$x$;
+  end if;
 end $$;`;
 
-let db = null, PK = {}, COLS = {};
+let db = null, PK = {}, COLS = {}, LIVE = { tables: [] };
 async function start() {
   const t0 = Date.now();
   const fresh = await makeDb();
@@ -62,6 +66,10 @@ async function start() {
     from information_schema.columns where table_schema = 'public' group by table_name`);
   PK = Object.fromEntries(pk.rows.map(r => [r.tbl, r.cols]));
   COLS = Object.fromEntries(cols.rows.map(r => [r.tbl, r.cols]));
+  // what goes out live is up to the publication: which tables, and whether inserts, updates and deletes
+  LIVE = (await fresh.query(`select pubinsert as "INSERT", pubupdate as "UPDATE", pubdelete as "DELETE",
+    array(select tablename::text from pg_publication_tables where pubname = p.pubname and schemaname = 'public') as tables
+    from pg_publication p where pubname = 'supabase_realtime'`)).rows[0] || LIVE;
   if (db) await db.close().catch(() => {});
   db = fresh;
   log(`database ready: ${Object.keys(PK).length} tables, ${Date.now() - t0} ms`);
@@ -108,7 +116,7 @@ function whoFrom(token) {
 const bearer = req => { const h = req.headers.authorization || ''; return h.startsWith('Bearer ') ? h.slice(7) : (req.headers.apikey || null); };
 
 // ---------------- PostgREST's part: /rest/v1/rpc/<function> ----------------
-const RPCS = new Set(['fx_commit', 'fx_get', 'fx_query', 'fx_routes', 'fx_get_many', 'fx_load', 'fx_recap']);
+const RPCS = new Set(['fx_commit', 'fx_get', 'fx_query', 'fx_routes', 'fx_get_many', 'fx_load', 'fx_recap', 'fx_status']);
 // Postgres errors as PostgREST sends them (its status for each SQLSTATE)
 function statusFor(code, who) {
   if (code === '42501') return who.role === 'anon' ? 401 : 403;
@@ -181,7 +189,8 @@ async function supabaseHttp(req, res) {
 // Just enough of the WebSocket protocol (RFC 6455: text frames, ping, close) and of Phoenix channels (join, leave,
 // heartbeat, access_token) for supabase-js's Postgres Changes. As Supabase does it: inserts and updates go to each
 // subscriber whose filter matches and whose read rules let them see the row (checked as them), deletes go to every
-// subscriber whose filter matches the old row's key (no rules: the row is gone), with only the key in old_record.
+// subscriber whose filter matches the old row's key (no rules: the row is gone), with only the key in old_record. The
+// publication decides what is sent at all (LIVE): no deletes since SQL 026.
 const sockets = new Set();
 let bindingSeq = 1000, presSeq = 1;
 function presStateFor(topic) {
@@ -311,9 +320,11 @@ function phoenix(conn, text) {
     const presKey = String((cfg.presence && cfg.presence.key) || ('p_' + (++presSeq)));
     const broadcastSelf = !!(cfg.broadcast && cfg.broadcast.self);
     if (conn.channels.has(m.topic)) leaveTopic(conn, m.topic);
-    conn.channels.set(m.topic, { joinRef: m.join_ref, who, bindings, presKey, broadcastSelf, pres: null });
+    // (one table that isn't in the publication: Supabase says yes first, then starts none of the channel's subscriptions)
+    const refused = bindings.some(b => !LIVE.tables.includes(b.table));
+    conn.channels.set(m.topic, { joinRef: m.join_ref, who, bindings: refused ? [] : bindings, presKey, broadcastSelf, pres: null });
     answer('ok', { postgres_changes: bindings.map(b => Object.assign({ id: b.id, event: b.event, schema: b.schema, table: b.table }, b.filter !== undefined ? { filter: b.filter } : {})) });
-    if (bindings.length) push(conn, { join_ref: m.join_ref, ref: null, topic: m.topic, event: 'system', payload: { channel: m.topic.replace(/^realtime:/, ''), extension: 'postgres_changes', message: 'Subscribed to PostgreSQL', status: 'ok' } });
+    if (bindings.length) push(conn, { join_ref: m.join_ref, ref: null, topic: m.topic, event: 'system', payload: { channel: m.topic.replace(/^realtime:/, ''), extension: 'postgres_changes', message: refused ? 'Unable to subscribe to changes with given parameters' : 'Subscribed to PostgreSQL', status: refused ? 'error' : 'ok' } });
     if (cfg.presence) push(conn, { join_ref: m.join_ref, ref: null, topic: m.topic, event: 'presence_state', payload: presStateFor(m.topic) });
     return;
   }
@@ -357,6 +368,7 @@ function filterOk(filter, row) {
 }
 async function dispatch(changes) {
   for (const c of changes) {
+    if (!LIVE[c.op] || !LIVE.tables.includes(c.tbl)) continue;
     const pk = PK[c.tbl] || ['id'];
     const keyOf = row => Object.fromEntries(pk.map(k => [k, row[k]]));
     const isDelete = c.op === 'DELETE', row = isDelete ? keyOf(c.old) : c.rec;

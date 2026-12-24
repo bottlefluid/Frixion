@@ -96,7 +96,7 @@ async function seed() {
   await deny('signed-out visitor reads the word filter list', query(null, '', 'config'));
   await allow('Alice lists the stickers', query('Alice', '', 'stickers'));
   await deny('signed-out visitor lists every profile', query(null, '', 'users'));
-  await allow('Alice lists profiles (games, leaderboards)', query('Alice', '', 'users'));
+  await deny('Alice lists everyone\'s profiles (allowed before SQL 026)', query('Alice', '', 'users'));
   await deny('a sign-in whose accounts/ entry claims Alice edits her bio', updateDoc('Squat', 'users/Alice', { bio: 'pwned' }));
   await deny('...and reads her DMs', query('Squat', 'dms/Alice_Bob', 'messages'));
   await deny('...and posts as her', setDoc('Squat', 'servers/s1/channels/c1/messages/sq1', { uid: 'Alice', text: 'hi', createdAt: new Date() }));
@@ -307,11 +307,18 @@ async function seed() {
   await allow('Rm gives Kid the Mod role (it ranks below his own)', updateDoc('Rm', 'servers/s1', { memberRoles: { Mo: ['r-mod'], Ad: ['r-admin'], Rm: ['r-roles'], Kid: ['r-mod'] }, roleEdit: { m: 'Kid', i: 1, j: 3 } }));
   await deny('Rm gives Kid the Admin role too, claiming the Mod role is his own', updateDoc('Rm', 'servers/s1', { memberRoles: { Mo: ['r-mod'], Ad: ['r-admin'], Rm: ['r-roles'], Kid: ['r-mod', 'r-admin'] }, roleEdit: { m: 'Kid', i: 2, j: 1 } }));
   await deny('Rm gives Kid two roles in one go', updateDoc('Rm', 'servers/s1', { memberRoles: { Mo: ['r-mod'], Ad: ['r-admin'], Rm: ['r-roles'], Kid: ['r-mod', 'r-admin', 'everyone'] }, roleEdit: { m: 'Kid', i: 2, j: 3 } }));
-  await allow('Ad (Administrator) gives Kid the Cool role instead', updateDoc('Ad', 'servers/s1', { memberRoles: { Mo: ['r-mod'], Ad: ['r-admin'], Rm: ['r-roles'], Kid: ['r-cool'] }, roleEdit: { m: 'Kid', i: 1, j: 3 } }));
+  await deny('Ad (Administrator) gives Kid the Cool role (it ranks above his own)', updateDoc('Ad', 'servers/s1', { memberRoles: { Mo: ['r-mod'], Ad: ['r-admin'], Rm: ['r-roles'], Kid: ['r-cool'] }, roleEdit: { m: 'Kid', i: 1, j: 3 } }));
+  await allow('Alice (the owner) gives Kid the Cool role instead', updateDoc('Alice', 'servers/s1', { memberRoles: { Mo: ['r-mod'], Ad: ['r-admin'], Rm: ['r-roles'], Kid: ['r-cool'] }, roleEdit: { m: 'Kid', i: 1, j: 3 } }));
   await deny('Rm takes the Cool role off Kid (it ranks above his own)', updateDoc('Rm', 'servers/s1', { memberRoles: { Mo: ['r-mod'], Ad: ['r-admin'], Rm: ['r-roles'], Kid: [] }, roleEdit: { m: 'Kid', i: 4, j: 3 } }));
   await deny('Rm (Manage Roles) recolors a role (only the owner and Administrators edit roles)', commit('Rm', [write('servers/s1', { set: { roles: [
       { id: 'everyone', name: '@everyone', permissions: ['viewChannels', 'sendMessages', 'addReactions'], position: 0, permsV2: true },
       { id: 'r-mod', name: 'Mod', permissions: ['manageMessages', 'kickMembers'], position: 1 },
+      { id: 'r-admin', name: 'Admin', permissions: ['administrator'], position: 2 },
+      { id: 'r-roles', name: 'Role Manager', permissions: ['manageRoles'], position: 3 },
+      { id: 'r-cool', name: 'Cool', permissions: ['addReactions'], position: 4, color: '#ff0000' }] }, merge: ['roles'], exists: true })]));
+  await deny('Ad (Administrator) recolors the Cool role (it ranks above his own)', commit('Ad', [write('servers/s1', { set: { roles: [
+      { id: 'everyone', name: '@everyone', permissions: ['viewChannels', 'sendMessages', 'addReactions'], position: 0, permsV2: true },
+      { id: 'r-mod', name: 'Mod', permissions: ['manageMessages', 'kickMembers', 'administrator'], position: 1 },
       { id: 'r-admin', name: 'Admin', permissions: ['administrator'], position: 2 },
       { id: 'r-roles', name: 'Role Manager', permissions: ['manageRoles'], position: 3 },
       { id: 'r-cool', name: 'Cool', permissions: ['addReactions'], position: 4, color: '#ff0000' }] }, merge: ['roles'], exists: true })]));
@@ -320,13 +327,13 @@ async function seed() {
       { id: 'r-mod', name: 'Mod', permissions: ['manageMessages', 'kickMembers', 'administrator'], position: 1 },
       { id: 'r-admin', name: 'Admin', permissions: ['administrator'], position: 2 },
       { id: 'r-roles', name: 'Role Manager', permissions: ['manageRoles'], position: 3 },
-      { id: 'r-cool', name: 'Cool', permissions: ['addReactions'], position: 4, color: '#ff0000' }] }, merge: ['roles'], exists: true })]));
+      { id: 'r-cool', name: 'Cool', permissions: ['addReactions'], position: 4 }] }, merge: ['roles'], exists: true })]));
   await allow('...and takes it back', commit('Ad', [write('servers/s1', { set: { roles: [
       { id: 'everyone', name: '@everyone', permissions: ['viewChannels', 'sendMessages', 'addReactions'], position: 0, permsV2: true },
       { id: 'r-mod', name: 'Mod', permissions: ['manageMessages', 'kickMembers'], position: 1 },
       { id: 'r-admin', name: 'Admin', permissions: ['administrator'], position: 2 },
       { id: 'r-roles', name: 'Role Manager', permissions: ['manageRoles'], position: 3 },
-      { id: 'r-cool', name: 'Cool', permissions: ['addReactions'], position: 4, color: '#ff0000' }] }, merge: ['roles'], exists: true })]));
+      { id: 'r-cool', name: 'Cool', permissions: ['addReactions'], position: 4 }] }, merge: ['roles'], exists: true })]));
   await deny('Kid adds the Sapphire app (owner only)', commit('Kid', [write('servers/s1', { union: { apps: ['sapphire'] } })]));
   await allow('Alice adds the Sapphire app', commit('Alice', [write('servers/s1', { union: { apps: ['sapphire'] } })]));
   await allow('Eve makes her own server', setDoc('Eve', 'servers/s2', { name: 'Eve', ownerId: 'Eve', members: ['Eve'], inviteCode: 'evee', roles: [], memberRoles: {}, bannedUsers: [] }, { serverTime: ['createdAt'], full: true, exists: false }));
@@ -556,7 +563,10 @@ async function seed() {
   await allow('Alice lists her DMs', query('Alice', '', 'dms', ['participants', 'ARRAY_CONTAINS', 'Alice']));
   await deny('Alice lists everyone\'s DMs', query('Alice', '', 'dms'));
   await allow('Mod lists DMs (Admin Panel auto-delete switches)', query('Mod', '', 'dms'));
-  await allow('Carol starts a DM with Dan', setDoc('Carol', 'dms/Carol_Dan', { participants: ['Carol', 'Dan'], autoDelete: true }));
+  await deny('Carol (banned) starts a DM with Dan (allowed before SQL 026)', setDoc('Carol', 'dms/Carol_Dan', { participants: ['Carol', 'Dan'], autoDelete: true }));
+  await updateDoc('owner', 'users/Carol', { banned: false });
+  await allow('...and once the ban is over', setDoc('Carol', 'dms/Carol_Dan', { participants: ['Carol', 'Dan'], autoDelete: true }));
+  await updateDoc('owner', 'users/Carol', { banned: true });
   await deny('Carol makes a DM between Alice and Dan', setDoc('Carol', 'dms/Alice_Dan', { participants: ['Alice', 'Dan'] }));
   await deny('Carol adds herself to Alice and Bob\'s DM', updateDoc('Carol', 'dms/Alice_Bob', { participants: ['Alice', 'Bob', 'Carol'] }));
   await allow('Bob sends Alice a DM', setDoc('Bob', 'dms/Alice_Bob/messages/d2', { uid: 'Bob', text: 'hey', createdAt: new Date() }));
@@ -1050,7 +1060,7 @@ async function seed() {
     await allow('Alice lets go of the Crown badge', commit('Alice', [write('users/Alice', { remove: { ownedBadges: ['crown'] } })]));
     await allow('Bob reads the Shop badges', query('Bob', '', 'shopBadges'));
     await deny('Bob adds a Shop badge', setDoc('Bob', 'shopBadges/b1', { name: 'Free', price: 0 }));
-    await allow('Mod (staff) adds a Shop badge', setDoc('Mod', 'shopBadges/b1', { name: 'Gem', price: 900 }));
+    await allow('Mod (staff) adds a Shop badge', setDoc('Mod', 'shopBadges/Badge000000000000001', { name: 'Gem', price: 900 }));
   }
   process.exit(summary() ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });

@@ -16,6 +16,8 @@ for (const [name, extra] of Object.entries(people)) {
 const set = (who, target, patch) => as(db, who, 'update public.users set data = data || $2::jsonb where id = $1', [target, JSON.stringify(patch)]);
 const drop = (who, target, key) => as(db, who, 'update public.users set data = data - $2 where id = $1', [target, key]);
 const del = (who, target) => as(db, who, 'delete from public.users where id = $1', [target]);
+// (an Admin's page saves through fx_commit; since SQL 026 someone else's row can't be reached directly)
+const save = (who, target, update) => as(db, who, 'select public.fx_commit($1::jsonb) r', [JSON.stringify([{ path: 'users/' + target, update }])]);
 const data = async id => ((await db.query('select data from public.users where id = $1', [id])).rows[0] || {}).data;
 
 section('48: Co-Owners on another Co-Owner');
@@ -36,16 +38,16 @@ await deny('Co1 still can\'t touch the Owner\'s Orbs', set('Co1', 'Owner', { orb
 await deny('...nor delete the Owner\'s account (allowed before v4.66)', del('Co1', 'Owner'));
 
 section('48: Admins');
-await allow('Adm1 gives Adm2 Orbs', set('Adm1', 'Adm2', { orbs: 777 }));
-await allow('...and Premium', set('Adm1', 'Adm2', { premiumUntil: Date.now() + 86400000 }));
-await deny('...but can\'t ban Adm2 any more (allowed before v4.66)', set('Adm1', 'Adm2', { banned: true }));
-await deny('...nor time Adm2 out', set('Adm1', 'Adm2', { mutedUntil: Date.now() + 60000 }));
-await deny('Admins still can\'t give Shop items, even to the same rank', set('Adm1', 'Adm2', { ownedThemes: ['aurora'] }));
-await allow('Adm1 bans Bob (lower rank)', set('Adm1', 'Bob', { banned: true, banReason: 'test' }));
-await allow('...and lifts it', set('Adm1', 'Bob', { banned: false }));
+await allow('Adm1 gives Adm2 Orbs', save('Adm1', 'Adm2', { orbs: 777 }));
+await allow('...and Premium', save('Adm1', 'Adm2', { premiumUntil: Date.now() + 86400000 }));
+await deny('...but can\'t ban Adm2 any more (allowed before v4.66)', save('Adm1', 'Adm2', { banned: true }));
+await deny('...nor time Adm2 out', save('Adm1', 'Adm2', { mutedUntil: Date.now() + 60000 }));
+await deny('Admins still can\'t give Shop items, even to the same rank', save('Adm1', 'Adm2', { ownedThemes: ['aurora'] }));
+await allow('Adm1 bans Bob (lower rank)', save('Adm1', 'Bob', { banned: true, banReason: 'test' }));
+await allow('...and lifts it', save('Adm1', 'Bob', { banned: false }));
 await allow('Co1 bans Adm1 (higher rank)', set('Co1', 'Adm1', { banned: true }));
 await allow('...and lifts it', set('Co1', 'Adm1', { banned: false }));
-await deny('Adm1 can\'t touch Co1 at all', set('Adm1', 'Co1', { orbs: 1 }));
+await deny('Adm1 can\'t touch Co1 at all', save('Adm1', 'Co1', { orbs: 1 }));
 
 section('Deleting accounts');
 await allow('Co1 deletes Dave (lower rank)', del('Co1', 'Dave'));

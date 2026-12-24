@@ -28,8 +28,21 @@ if (srv) {
   openManageMemberModal('Sumi', currentServerData);
   $('mm-ban-btn').onclick();
   await T.confirm();
-  const s = await until(async () => { const d = await doc('servers/' + srv.id); return d && !d.members.includes('Sumi') && (d.bannedUsers || []).includes('Sumi') ? d : null; });
+  const s = await until(async () => { const d = await doc('servers/' + srv.id), b = await doc(`servers/${srv.id}/private/bans`) || d; return d && !d.members.includes('Sumi') && (b.bannedUsers || []).includes('Sumi') ? b : null; });
   check('ban Sumi from the server', !!s);
   check('...with who and when', !!s && s.banInfo && s.banInfo.Sumi && s.banInfo.Sumi.by === 'Tester');
+  openServerSettings('bans');
+  const lift = await until(() => $('bans-list').querySelector('[data-unban="Sumi"]'));
+  check('Server Settings, Bans: she is on the list', !!lift && $('bans-count').textContent === '1 banned' && /Banned by/.test($('bans-list').textContent), $('bans-list').textContent);
+  if (lift) await lift.onclick();
+  check('...until the ban is revoked', !!(await until(async () => { const b = await doc(`servers/${srv.id}/private/bans`) || await doc('servers/' + srv.id); return !(b.bannedUsers || []).includes('Sumi') && /No bans/.test($('bans-list').textContent); })));
+  closeModal('server-settings-modal');
+  const noted = async () => ((await doc(`servers/${srv.id}/private/log`) || await doc('servers/' + srv.id)).auditLog || []).map(e => e.action);
+  check('...and the audit log has both', !!(await until(async () => { const l = await noted(); return l.includes('banned Sumi') && l.includes('unbanned Sumi'); })));
+  await openAuditLog(currentServerData);
+  const log = document.querySelector('.frx-info-modal');
+  check('Audit Log shows them', !!log && /unbanned Sumi/.test(log.textContent), log && log.textContent.slice(0, 200));
+  if (log) log.querySelector('.x').onclick();
+  await T.patch('servers/' + srv.id, { bannedUsers: ['Sumi'], banInfo: s.banInfo });   // (banned again, as the server writes it: p5-others tries to come back)
 }
 return T.report();

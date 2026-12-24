@@ -30,7 +30,6 @@ check('a bundle can hold avatar items, in the page\'s copy of the rules too', BU
 
 // ---------------- the server, on this test's own database ----------------
 const db = await makeDb(fs.readdirSync(SQL_DIR).filter(f => /^\d+_.*\.sql$/.test(f) && f < SQL).sort());
-await db.exec('create publication supabase_realtime');   // (Supabase has it: 024 adds its table there for live updates)
 const SB = 'http://supabase.test';
 let chain = Promise.resolve();
 const locked = fn => { const p = chain.then(fn); chain = p.catch(() => {}); return p; };
@@ -119,7 +118,7 @@ check('...saved avatars that are right stay', (l => l.length === 1 && l[0].name 
 check('...their own colors and everything else stay', p.bio === 'hi' && same(p.ownedThemes, ['plain']) && p.orbs === 50000, p);
 check('an avatar that isn\'t a real one goes altogether', !('avatar' in await doc('users/Mess')) && !('avatar' in await doc('users/Text')) && !('ownedAvatar' in await doc('users/Text')));
 check('profiles with none of that aren\'t touched', await others() === before);
-check('its table gets live updates', same((await db.query('select tablename from pg_publication_tables where pubname = \'supabase_realtime\'')).rows.map(r => r.tablename), ['shop_avatar']));
+check('its table gets live updates', (await db.query('select tablename from pg_publication_tables where pubname = \'supabase_realtime\'')).rows.some(r => r.tablename === 'shop_avatar'));
 
 // ---------------- items ----------------
 section('Making items: staff only');

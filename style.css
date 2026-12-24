@@ -1484,6 +1484,14 @@ label.re-member-addable input[type="checkbox"] { margin-left: auto; }
 .purgeperm-pane .admin-row { cursor: default; justify-content: space-between; gap: 10px; }
 .purgeperm-pane .admin-row.is-perm-on { background: var(--accent-soft); }
 .purgeperm-pane .admin-row .dev-sub { margin-left: 6px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
+/* Owner panel > Database: is the newest SQL file run, are the newest rules published? */
+.dbs-line { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; }
+.dbs-dot { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--text-faint); }
+.dbs-dot.ok { background: var(--online); }
+.dbs-dot.bad { background: var(--danger); }
+.dbs-links { flex-wrap: wrap; margin-top: 12px; }
+.dbs-links a { text-decoration: none; }
+.dbs-wrong { max-height: 180px; overflow: auto; margin: 10px 0 0; padding: 10px; border-radius: 4px; background: var(--bg-tertiary); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .admin-right { flex: 1; overflow-y: auto; border-left: 1px solid var(--divider); padding-left: 20px; }
 .empty { color: var(--text-faint); font-size: 14px; padding: 10px 0; }
 .admin-right .empty { color: var(--text-faint); font-size: 14px; padding-top: 10px; }
@@ -3416,6 +3424,9 @@ body.shop-theme-active .server-menu {
 .tri button.on[data-v="deny"] { background: #da373c; color: #fff; }
 .tri button.on[data-v="inherit"] { background: #4e5058; color: #fff; }
 .tri button.on[data-v="allow"] { background: #23a55a; color: #fff; }
+.cs-perm-col .ss-hint { margin-top: 0; }
+.cs-perm-row.locked { opacity: .5; }
+.cs-perm-row.locked .tri { pointer-events: none; }
 .ss-search { width: 100%; margin-bottom: 12px; }
 .bans-list { display: flex; flex-direction: column; }
 .ban-row { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-bottom: 1px solid var(--divider); }
@@ -4086,7 +4097,7 @@ body.shop-theme-active .fg-window .fg-chip { background: rgba(0,0,0,.3); }
 .bans-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 16px; text-align: center; color: var(--text-muted); border: 1px dashed var(--divider); border-radius: 12px; }
 .bans-empty b { font-size: 18px; color: var(--text-normal); }
 .bans-empty-icon { display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; margin-bottom: 8px; color: var(--online); background: rgba(35,165,90,.12); border-radius: 50%; }
-@media (max-width: 640px) { .ban-row { flex-wrap: wrap; } .ban-revoke { width: 100%; } .bans-head { flex-direction: column; gap: 8px; } }
+@media (max-width: 640px) { .ban-row { flex-wrap: wrap; } .ban-revoke { width: 100%; } .bans-head { flex-direction: column; gap: 8px; margin-bottom: 14px; } }
 .ban-tag.mute-tag { background: #b8860b; }
 
 /* ---- account ban notice ---- */
@@ -6931,7 +6942,7 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 .sai-top-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .sai-avatar-xs { width: 24px; height: 24px; border-radius: 0; object-fit: contain; flex-shrink: 0; border: none; background: transparent; }
 .sai-head-titles { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.sai-head-titles h2 { font-size: 14px; font-weight: 700; margin: 0; color: var(--text-normal); white-space: nowrap; }
+.sai-head-titles h2 { font-size: 14px; font-weight: 700; margin: 0; min-width: 0; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sai-head-sep { color: var(--text-faint); font-size: 13px; }
 .sai-head-sub { font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
 .sai-top-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
@@ -7051,8 +7062,8 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 }
 .sai-compose-input-wrap textarea::placeholder { color: var(--text-muted); }
 
-.sai-compose-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+.sai-compose-bar {   /* (Code's buttons get a row of their own where both halves don't fit side by side) */
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px;
   padding: 6px 10px 10px 16px; min-height: 44px;
 }
 .sai-bar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -7305,7 +7316,7 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 .sai-q-opt span { font-size: 11.5px; color: var(--text-muted); }
 .sai-q-custom-row { display: flex; gap: 8px; align-items: center; }
 .sai-q-custom-row input {
-  flex: 1; height: 34px; border-radius: 8px; border: 1px solid var(--divider);
+  flex: 1; min-width: 0; height: 34px; border-radius: 8px; border: 1px solid var(--divider);
   background: var(--bg-input); color: var(--text-normal); padding: 0 10px; font-size: 13px;
 }
 .sai-question-answered {
@@ -7320,6 +7331,10 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
   color: #3ba55d; font-size: 11.5px; font-weight: 600; text-decoration: none;
 }
 .sai-commit-chip:hover { filter: brightness(1.12); }
+.sai-more-files > summary { display: inline-block; margin-top: 8px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.sai-more-files > summary::-webkit-details-marker { display: none; }
+.sai-more-files > summary:hover { color: var(--text-normal); }
+.sai-more-files[open] > summary > :first-child, .sai-more-files:not([open]) > summary > :last-child { display: none; }
 
 .brand-custom.is-dark-text .bc-type-pill { background: rgba(17, 24, 39, .1); border-color: rgba(17, 24, 39, .28); }
 .brand-custom.is-dark-text .bc-pan { text-shadow: 0 1px 0 rgba(255, 255, 255, .65); }
@@ -7831,6 +7846,7 @@ html[data-night-light="1"]::after {
   border: 1px solid rgba(255, 255, 255, .14);
 }
 .hcs-title { font-size: 13.5px; font-weight: 700; color: var(--text-normal); margin-bottom: 4px; }
+.hcs-title .fbi-seal-svg { width: 20px; height: 20px; vertical-align: -5px; }
 .hcs-sub { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; }
 .hc-bar-track {
   position: relative;
@@ -7849,6 +7865,8 @@ html[data-night-light="1"]::after {
   border-left: 1px solid #4ade80;
   border-right: 1px solid #4ade80;
 }
+.hc-bar-zone.is-hit { background: rgba(34, 197, 94, .75); }
+.hc-bar-zone.is-miss { background: rgba(239, 68, 68, .4); border-color: #f87171; }
 .hc-bar-needle {
   position: absolute;
   top: 0;
@@ -7868,8 +7886,15 @@ html[data-night-light="1"]::after {
   color: var(--text-normal);
   margin-bottom: 8px;
 }
-.hc-crack-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.hc-pic-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.hc-pic { display: block; height: 72px; max-width: 100%; object-fit: contain; border-radius: 8px; background: #eeeeee; user-select: none; }   /* (the picture's own paper: it can be scaled down without a seam) */
+.hc-crack-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.hc-step-box .hc-scan-row { flex-wrap: wrap; margin-bottom: 0; }
+.hc-step-box .hc-scan-row .fld-input { flex: 1 1 130px; min-width: 0; }
+.hc-crack-grid.is-many { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
 .hc-byte-btn { padding: 7px 6px; font-weight: 700; }
+.hc-byte-btn:disabled.on { opacity: 1; cursor: default; }
+.hc-byte-no { min-width: 16px; padding: 0 4px; border-radius: 4px; background: rgba(0, 0, 0, .28); font-size: 11px; line-height: 16px; text-align: center; }
 .hc-cracked-box {
   padding: 12px;
   border-radius: 8px;
@@ -8073,6 +8098,9 @@ body.theme-light .bci-badge.is-sec { color: #0369a1; }
   }
   .jail-window-box svg { width: 92px; height: 72px; }
   .pvis-users { flex-direction: column; align-items: stretch; }
+}
+@media (max-height: 500px) {   /* a phone on its side: the window hung below the screen */
+  .hack-win { top: 8px; height: calc(calc(100vh / var(--ui-zoom, 1)) - 16px); min-height: 0; }
 }
 
 /* ---- v4.84: Terminal App & /terminal Chat Cards (theme-adaptive via CSS vars) ---- */
@@ -9310,6 +9338,9 @@ body.theme-light .bci-frozen-line b { color: #0369a1; }
   z-index: 1205;
 }
 .hack-win.fxj-win:focus { outline: none; }
+@media (max-height: 500px) {   /* a phone on its side, the same as .hack-win */
+  .hack-win.fxj-win { top: 8px; height: calc(calc(100vh / var(--ui-zoom, 1)) - 16px); min-height: 0; }
+}
 .fxj-titlebar { touch-action: none; }
 .fxj-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 2px; }
 .fxj-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }

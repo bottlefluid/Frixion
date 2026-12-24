@@ -22,6 +22,15 @@ export function seeded(seed) {
   let s = (seed * 2654435761) >>> 0;
   return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+// The numbers of a batch of rolls: a seed (32 hex digits) gives the same ones here and on the server. (sfc32, 53 bits each)
+export function numbersOf(seed) {
+  let [a, b, c, d] = [0, 8, 16, 24].map(i => parseInt(seed.slice(i, i + 8), 16) | 0);
+  const next = () => { const t = (a + b | 0) + d | 0; d = d + 1 | 0; a = b ^ b >>> 9; b = c + (c << 3) | 0; c = (c << 21 | c >>> 11) + t | 0; return t >>> 0; };
+  for (let i = 0; i < 12; i++) next();
+  return () => (next() * 2097152 + (next() >>> 11)) / 9007199254740992;
+}
+// One roll takes three of them: the first says which aura, the other two its mutation.
+export const threeOf = (rand = Math.random) => [rand(), rand(), rand()];
 export const hashStr = str => { let h = 2166136261; for (const ch of String(str)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
 
 // ---------------- rarity tiers (what colour a roll flashes, how big the reveal is) ----------------
@@ -230,8 +239,8 @@ export const HALLOWEEN_BIOMES = ['pumpkinmoon', 'graveyard', 'bloodrain'];
 // Rarest first: each aura you could get right now succeeds with luck / rarity. If none do, you get Common.
 // opts.gem: extra luck for gem auras (Jewelry Potion). opts.mut: how many times more often auras mutate.
 // opts.anyWeather: biomes whose own auras can be rolled anyway (Universe Potion: starfall).
-export function rollAura(luck, time, weather, opts = {}, rand = Math.random) {
-  let got = AURA.common;
+export function rollAura(luck, time, weather, opts = {}, [u, r, r2] = threeOf()) {
+  let got = AURA.common, sum = 0, miss = 1;   // (sum: the chance of this aura or a rarer one)
   const gem = opts.gem || 1, mm = opts.mut || 1, anyW = opts.anyWeather || [];
   const bt = (WEATHERS[weather] || WEATHERS.clear).bt;
   for (const a of AURAS_RAREST_FIRST) {
@@ -246,24 +255,38 @@ export function rollAura(luck, time, weather, opts = {}, rand = Math.random) {
     }
     let l = GEM_AURAS.has(a.id) ? luck * gem : luck;
     if (a.native && a.native === weather) l *= bt;
-    if (rand() < l / a.rarity) { got = a; break; }
+    const p = Math.min(1, l / a.rarity); sum += miss * p; miss *= 1 - p;
+    if (p === 1 || u < sum) { got = a; break; }
   }
   // Auras rarer than 1 in 1,000 sometimes mutate.
   let mut = null;
   if (got.rarity >= 1000) {
-    const r = rand();
     const corrupt = weather === 'corruption' ? 1 / 15 : 1 / 80;   // Corruption corrupts more often
     if (weather === 'glitched' && r < mm / 8) mut = 'glitched';
     else if (weather === 'null' && r < mm / 20) mut = 'glitched';
     else if (r < mm * corrupt) mut = 'corrupted';
     else if (r < mm * (corrupt + 1 / 30)) mut = 'shiny';
     if (!mut) {   // a second chance for the newer ones, so the old odds stay the same
-      const r2 = rand(), b = Object.values(MUTATIONS).find(m => m.biome && (m.biome === weather || (m.id === 'voidborn' && weather === 'limbo')));
+      const b = Object.values(MUTATIONS).find(m => m.biome && (m.biome === weather || (m.id === 'voidborn' && weather === 'limbo')));
       if (b && r2 < mm / 20) mut = b.id;
       else if (r2 > 1 - mm / 400) mut = 'prismatic';
     }
   }
   return auraKey(mut ? `${got.id}:${mut}` : got.id);
+}
+
+// The rarest of n rolls at this luck, without a biome, potions or gear: what the server counts for the Top Players board.
+export function rarestOf(n, luck, rand) {
+  let best = null, low = 1, can = 0, miss = 1;   // can: the chance of 1 in 1,000 or rarer, which can mutate
+  for (const a of AURAS_RAREST_FIRST) { if (a.rarity < 1000) break; if (a.only) continue; const p = Math.min(1, luck / a.rarity); can += miss * p; miss *= 1 - p; }
+  for (let i = 0; i < n; i++) {
+    const nums = threeOf(rand);
+    if (nums[0] >= low && nums[0] >= can) continue;   // (no rarer than what's there)
+    low = Math.min(low, nums[0]);
+    const res = rollAura(luck, '', 'clear', {}, nums);
+    if (!best || res.rarity > best.rarity) best = res;
+  }
+  return best || auraKey('common');
 }
 
 // ---------------- aura moves ----------------

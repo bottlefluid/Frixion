@@ -68,6 +68,7 @@ import {
 } from '../../_lib/frixion-delivery.js';
 import { holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday.js';
 import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
+import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
 import { recapRoute, recapYear, recapPath } from '../../_lib/frixion-recap.js';   // Your 2026
@@ -112,7 +113,10 @@ export async function onRequest(context) {
     if (route === 'banner' && request.method === 'POST') return json(await setBanner(env, await request.json().catch(() => ({}))));
     if (route === 'loan' && request.method === 'POST') return json(await loanRoute(env, await request.json().catch(() => ({}))));
     if (route === 'referral' && request.method === 'POST') return json(await referralRoute(env, await request.json().catch(() => ({}))));
-    if (route === 'code' && request.method === 'POST') return json(await redeemCode(env, await request.json().catch(() => ({}))));
+    if (route === 'code' && request.method === 'POST') {   // ({ gift: true } makes one, { code } redeems one)
+      const b = await request.json().catch(() => ({}));
+      return json(await (b && b.gift === true ? giftCode(env, b) : redeemCode(env, b)));
+    }
     if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
     if (route === 'purge' && request.method === 'POST') return json(await purgeMessages(env, await request.json().catch(() => ({}))));
     if (route === 'terminate' && request.method === 'POST') return json(await terminateAccount(env, await request.json().catch(() => ({}))));
@@ -146,6 +150,7 @@ export async function onRequest(context) {
     if (route === 'season' && request.method === 'POST') return json(await seasonRoute(env, await request.json().catch(() => ({})), seasonDeps()));
     if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
+    if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
     if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));
     if (route === 'season-items' && request.method === 'GET') return seasonItems(env, new URL(request.url).searchParams.get('m'));
     if (route.startsWith('hook/')) return json(await webhookPost(env, request, route.split('/').slice(1)));   // (from functions/api/webhooks)
@@ -180,13 +185,13 @@ const slapfallDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, bannedNow, activeSubPlanOf, resolveEffectiveUser,
   assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
   walletPath, hackUserPath, gubbyUserPath, cardPath, loadMainCardAndGubby, parseGubbyUnits, formatGubbyUnits, earnCapOf, utcDay, nextUtcDay,
-  USERNAME, isOwner: u => isRealOwner(u),     // (the Owner's tools: the real Owner only, not Co-Owners)
+  USERNAME, eggEarned, isOwner: u => isRealOwner(u),     // (the Owner's tools: the real Owner only, not Co-Owners)
 });
 // Voice calls and screenshares (functions/_lib/frixion-voice.js)
 const voiceDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, docFields, setDocWrite, fail, slowDown, authorityRank, resolveEffectiveUser, assertNotBricked,
   jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
-  walletPath, hackUserPath, externalFetch: (url, init) => globalThis.fetch(url, init), USERNAME,
+  walletPath, hackUserPath, externalFetch: (url, init) => globalThis.fetch(url, init), USERNAME, eggEarned,
 });
 // The Seasonal Pass and the events' gifts (functions/_lib/frixion-season.js)
 const seasonDeps = () => ({
@@ -287,7 +292,14 @@ const authBase = env => env.AUTH_URL || IDENTITY;
 const dec = v => ('stringValue' in v ? v.stringValue : 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? Number(v.doubleValue) : 'booleanValue' in v ? v.booleanValue
   : 'timestampValue' in v ? Date.parse(v.timestampValue) : 'mapValue' in v ? decFields(v.mapValue.fields) : 'arrayValue' in v ? (v.arrayValue.values || []).map(dec) : 'nullValue' in v ? null : undefined);
 const decFields = f => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, dec(v)]));
+// One call of this server may send 50 requests (Cloudflare's free plan): every read, every save, every request to GitHub
+// and to the AI is one. An AI call counts its own (env.net, aiRoute), so a long job can stop in time and go on in the next.
+const AI_CALL_MAX = 48;    // (50, and two for what isn't seen from here)
+const AI_CALL_KEEP = 7;    // kept back, to save where the job is (three tries) and to hand it on
+const countRequest = env => { if (env && env.net) env.net.n++; };
+const requestsLeft = env => (env && env.net ? AI_CALL_MAX - env.net.n : Infinity);
 async function fsGet(env, path) {
+  countRequest(env);
   const r = await fetch(`${fsBase(env)}/${path.split('/').map(encodeURIComponent).join('/')}`, { headers: { Authorization: 'Bearer ' + await googleToken(env) } });
   if (r.status === 404) return null;
   if (r.status === 429) fail(503, 'Frixion reached its database limit for today. Try again later.');
@@ -816,6 +828,7 @@ const NO_AVATAR_ITEMS = 'Avatar items aren\'t for sale yet. Nothing was charged.
 // several documents in one read: { data, updateTime } for each path (null if it isn't there), in the same order
 async function fsGetMany(env, paths) {
   const names = paths.map(p => docName(env, p));
+  countRequest(env);
   const r = await fetch(`${fsBase(env)}:batchGet`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env) },
     body: JSON.stringify({ documents: names }) });
   if (r.status === 429) fail(503, OUT_OF_READS);
@@ -827,6 +840,7 @@ async function fsGetMany(env, paths) {
 }
 // these writes together, or none: null when one of their checks failed because something changed since it was read
 async function fsCommit(env, writes) {
+  countRequest(env);
   const r = await fetch(`${fsBase(env)}:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env) },
     body: JSON.stringify({ writes }) });
   if (r.ok) return r.json();
@@ -1148,7 +1162,7 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
     if (!isInstant(u, authorityRank(env, me.name, u))) {
       const now = Date.now();
       const entries = makeDeliveryEntries({ items: [{ cat, item: id, name: '', price, base }], paid: deliveryPaidFrom(chg, to), now, ms: deliveryMsFor(u), from: me.name });
-      const done = await fsCommit(env, deliveryBuyWrites(env, me, prof, to, them, chg, entries, toTf));
+      const done = await fsCommit(env, [...deliveryBuyWrites(env, me, prof, to, them, chg, entries, toTf), ...eggEarned(env, me.name, 'wishgranted')]);
       if (done) {
         return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith,
           deliveries: deliveryShown(entries), to, now };
@@ -1176,6 +1190,7 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
         currentDocument: { updateTime: them.updateTime },
       },
       ...chg.extraWrites,
+      ...eggEarned(env, me.name, 'wishgranted'),
     ]);
     if (done) return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
@@ -1398,6 +1413,7 @@ const EGGS = {
   tabhopper: 'e', bigdreams: 'e', makeover: 'm',                          // v4.88 profiles: 6 tab switches in 5s, 10 things wished for, a whole new look
   hohoho: 'e', resizer: 'e',                                              // December 2026: "hohoho", 10 UI size changes in 8s
   highfive: 'e', goldencoco: 'm',                                          // v4.91: Slapfall (a wave on the giant hand, a golden coconut)
+  oldnews: 'e', fresheyes: 'e',                                            // v4.93: a forward of something more than 5 days old, all 3 new pictures in one hack
   ringring: 'e', micflick: 'm', plusone: 'm',                              // v4.92: voice calls (joining one, the microphone 10 times) and the Join button
   manytitles: 'm', emptypockets: 'e',                                     // v4.89: 3 titles worn in a minute, "nothing" searched in the Inventory
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
@@ -1410,57 +1426,165 @@ const EGGS = {
   riddle3: ['l', '78be81c5a939aa73a905369bd86a8616a912917ac1612936a08c310482a53e7d'],
 };
 const EGG_COUNT = Object.keys(EGGS).length;
-// Eggs for something only this server does (a bet, a tip, the jail...): the action itself notes them in eggs/<name>.earned,
-// in the same commit, and only a noted one is paid. The others happen in the page, so its word is all there is.
+// Eggs for something only this server does (a bet, a tip, a trade, the jail...): the action itself notes them in
+// eggs/<name>.earned, in the same commit, and only a noted one is paid.
 const PROVEN_EGGS = new Set(['tipdriver', 'factorydonor', 'scammed', 'jailshop', 'jailbuy', 'jailall', 'jailbreak', 'vpntrace', 'allin', 'bigbet',
-  'triple', 'tenx', 'zerohero', 'onepointoh', 'ontime']);
+  'triple', 'tenx', 'zerohero', 'onepointoh', 'ontime', 'sixseven', 'wishgranted', 'firsttrade', 'haggler', 'goldencoco', 'peekaboo', 'watchparty', 'fresheyes']);
 const eggEarned = (env, name, ...ids) => (ids.length ? [{ transform: { document: docName(env, `eggs/${name}`),
   fieldTransforms: [{ fieldPath: 'earned', appendMissingElements: { values: ids.map(enc) } }] } }] : []);
+// Eggs that leave something behind in the database (v4.93): ok(x) looks at it. x = { u: the profile, w: the wallet, d: one more
+// document, me, now, off: how many minutes their clock is ahead of UTC }. doc is that document's path; at is what the path
+// has to look like that the page names itself (a message, a thread, an event); clock: the page says its offset.
+// The other eggs, and those marked slow, are paid at a pace: 3,000 Orbs at once, then 3,000 an hour (EGG_PACE milliseconds an
+// Orb). One that comes sooner waits in eggs/<name>.later, and is paid in its turn when the page asks again.
+const EGG_PACE = 1200, EGG_BURST = 3600000, EGG_OFF_KEEP = 3 * 86400000;
+const EGG_OLD_PAGES = Date.parse('2027-01-15T00:00:00Z');   // (until then a page from before v4.93, which names no path or offset, is paid at the pace)
+const eggOrbs = id => EGG_ORBS[[].concat(EGGS[id])[0]];
+const eggList = v => (Array.isArray(v) ? v : []);
+const eggLog = (d, kind, words) => eggList(d.history).some(h => h && h.kind === kind && (!words || words.test(String(h.title))));
+const eggSaid = (d, words) => eggList(d.chats).some(c => eggList(c && c.messages).some(m => m && m.role === 'user' && words.test(String(m.text))));
+const eggWish = (u, k) => { const [, cat, id] = /^(\w+):(.+)$/.exec(String(k)) || []; return own(SHOP, cat) && id !== '__default__' && !eggList(u[SHOP[cat][0]]).includes(id); };
+// (is it between these two minutes of their day)
+const eggClock = (x, from, to, ms = x.now) => (((Math.floor(ms / 60000) + x.off - from) % 1440) + 1440) % 1440 <= to - from;
+// The built-in items that count, the same ids as in script.js (NAMEPLATES, PROFILE_FRAMES, SHOP_BADGES)
+const EGG_PLATES = ['blazing', 'starfall', 'ocean', 'aurora', 'blossom', 'cybergrid', 'sunset', 'galaxy', 'lava', 'blackhole', 'planetrise', 'water', 'tornado'];
+const EGG_FRAMES = ['golden', 'neon', 'thorns', 'ice', 'rainbow', 'rosevine', 'emerald', 'plasma', 'eventhorizon', 'riptide', 'cyclone'];
+const EGG_BADGES = ['star', 'heart', 'orbit', 'moon', 'flame', 'bolt', 'ghost', 'skull', 'cat', 'clover', 'crown', 'diamond', 'blackhole', 'water', 'tornado'];
+const EGG_MSG = /^(?:(?:dms|groupDMs)\/[\w-]{1,120}|servers\/[\w-]{1,120}\/(?:channels|threads)\/[\w-]{1,120})\/messages\/[\w-]{1,120}$/;
+const EGG_CHECKS = {
+  // the profile
+  hideorbs: { ok: x => x.u.hideOrbs === true },
+  keepout: { ok: x => x.u.hideGarden === true },
+  glassphone: { ok: x => x.u.a11yLiquidGlass === true },
+  lightmode: { ok: x => x.u.theme === 'light' && !x.u.equippedTheme },
+  displayegg: { ok: x => /^egg$/i.test(String(x.u.displayName).trim()) },
+  rainbowname: { ok: x => eggList(x.u.nameGradient).length >= 8 },
+  equilibrium: { ok: x => x.u.orbs === 0 && !infinite(x.u) },
+  heartfelt: { ok: x => eggList(x.u.favorites).length > 0 },
+  bigdreams: { ok: x => eggList(x.u.favorites).filter(k => eggWish(x.u, k)).length >= 10 },
+  quickopen: { ok: x => eggList(x.u.quickOpen).length > 0 },
+  quickflip: { slow: true, ok: x => eggList(x.u.quickOpen).length > 0 },
+  seedcheck: { ok: x => fairOf(x.u).e > 0 && Number(casinoOf(x.u).games) > 0 },
+  // what they wear and own
+  newface: { ok: x => !!x.u.equippedFont },
+  smoothplate: { ok: x => EGG_PLATES.includes(x.u.equippedNameplate) },
+  matchingset: { ok: x => EGG_PLATES.includes(x.u.equippedNameplate) && x.u.equippedTheme === x.u.equippedNameplate },
+  cosmicwardrobe: { ok: x => ['supernova', 'eclipse', 'nebula', 'crimsonrift'].includes(x.u.equippedTheme) },
+  lostinspace: { ok: ({ u }) => u.equippedTheme === 'blackhole' && u.equippedNameplate === 'blackhole' && u.equippedProfileEffect === 'fx-blackhole'
+    && u.equippedProfileFrame === 'eventhorizon' && u.equippedDecoration === 'pocket-blackhole' },
+  prismframe: { ok: x => !!x.u.equippedProfileFrame && !EGG_FRAMES.includes(x.u.equippedProfileFrame) },
+  makeover: { ok: x => ['ownedNameplates', 'ownedDecorations', 'ownedProfileEffects', 'ownedProfileFrames'].every(k => eggList(x.u[k]).length > 0) },
+  allbadges: { ok: x => EGG_BADGES.every(id => eggList(x.u.ownedBadges).includes(id)) },
+  freshpaint: { slow: true, ok: x => eggList(x.u.ownedThemes).length >= 3 },
+  // the bank, and what else is saved for them
+  bankrupt: { ok: x => Number(x.w.declines) > 0 || eggLog(x.w, 'decline') },
+  taxseason: { ok: x => eggLog(x.w, 'charge', /% tax: /) },
+  giftcard: { ok: x => eggLog(x.w, 'create', / GIFT /) },
+  gubbyminer: { doc: n => gubbyUserPath(n), ok: x => toBigIntUnits(x.d.totalMinedUnits) > 0n },
+  gubbygift: { doc: n => gubbyUserPath(n), ok: x => eggLog(x.d, 'give_out') },
+  blackmarket: { doc: n => hackUserPath(n), ok: x => x.d.discovered === true },
+  sapphirehi: { doc: n => aiChatsPath(n), ok: x => eggSaid(x.d, /\S/) },
+  sapphirelore: { doc: n => aiChatsPath(n), ok: x => eggSaid(x.d, /\bfrixion\b|\borbs?\b|\bsapphire\b/i) },
+  sapphirechats: { doc: n => aiChatsPath(n), ok: x => eggList(x.d.chats).length >= 3 },
+  ringring: { doc: n => `referralCodes/voice_at_${n}`, ok: x => Number(x.d.at) > 0 },
+  micflick: { slow: true, doc: n => `referralCodes/voice_at_${n}`, ok: x => x.now - Number(x.d.at) < 86400000 },
+  highfive: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
+  maxedout: { doc: n => `orbDays/${n}`, ok: x => x.d.day === utcDay(x.now) && Number(x.d.got) >= earnCapOf(x.u) },
+  toprow: { doc: n => `users/${n}/meta/pinnedDMs`, ok: x => eggList(x.d.list).length >= 3 },
+  cleandms: { doc: n => `users/${n}/meta/closedDMs`, ok: x => Object.keys(x.d.map || {}).length > 0 },
+  savedforlater: { doc: n => `users/${n}/meta/bookmarks`, ok: x => eggList(x.d.items).length > 0 },
+  // something they sent or made
+  eggmsg: { at: EGG_MSG, ok: x => x.d.uid === x.me && /^egg$/i.test(String(x.d.text).trim()) },
+  longwinded: { at: EGG_MSG, ok: x => x.d.uid === x.me && eggList(x.d.attachments).some(a => a && a.voice === true && Number(a.duration) >= 179) },
+  passiton: { at: EGG_MSG, ok: x => x.d.uid === x.me && !!x.d.forwarded },
+  oldnews: { at: EGG_MSG, newer: true, ok: x => x.d.uid === x.me && Number((x.d.forwarded || {}).at) > 0 && x.now - x.d.forwarded.at > 5 * 86400000 },   // (at: written by the database)
+  secretclub: { at: /^servers\/[\w-]{1,120}\/threads\/[\w-]{1,120}$/, ok: x => x.d.private === true && eggList(x.d.members).length >= 5 && x.d.members.includes(x.me) },
+  midnightevent: { at: /^servers\/[\w-]{1,120}\/events\/[\w-]{1,120}$/, clock: true, ok: x => x.d.createdBy === x.me && [0, 60, 1380].some(m => eggClock(x, m, m, Number(x.d.startAt))) },   // (an hour off: the clocks may change before it)
+  // the time of day, a few minutes early or late
+  threeam: { clock: true, ok: x => eggClock(x, 178, 197) },
+  eleveneleven: { clock: true, ok: x => eggClock(x, 669, 674) || eggClock(x, 1389, 1394) },
+  midnight: { clock: true, ok: x => eggClock(x, 1438, 1444) },
+};
+// The offset that counts: the page's, unless it's more than an hour away from the one it gave first. That one is kept for
+// three days, so after a trip the new one counts soon, and a change to summer time at once.
+function eggOff(has, off, now) {
+  const real = Number.isInteger(off) && off >= -720 && off <= 840 && off % 15 === 0 ? off : NaN;
+  if (!(now - Number(has.offAt) < EGG_OFF_KEEP)) return real;
+  return Math.abs(((real - Number(has.off) + 2160) % 1440) - 720) <= 60 ? real : Number(has.off);
+}
 async function eggHash(answer) {
   const a = String(answer == null ? '' : answer).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 64);
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('frixion-egg:' + a));
   return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
-async function findEgg(env, { token, egg: id, answer, ownerGrant }) {
+async function findEgg(env, { token, egg: id, answer, ownerGrant, at, off }) {
   const me = await caller(env, token);
+  const ask = id === 'later';   // (not an egg: the page asks for the ones that had to wait)
   const def = typeof id === 'string' && own(EGGS, id) ? [].concat(EGGS[id]) : null;
-  if (!def) fail(404, 'That isn\'t an egg.');
+  if (!def && !ask) fail(404, 'That isn\'t an egg.');
   slowDown('egg:' + me.name, 40);
-  const orbs = EGG_ORBS[def[0]];
+  const C = def && own(EGG_CHECKS, id) ? EGG_CHECKS[id] : null;
+  const bare = !!C && !C.newer && ((!!C.at && at === undefined) || (!!C.clock && off === undefined));   // (a page from before v4.93, which doesn't have the newer eggs)
+  const more = !C || bare ? null : C.doc ? C.doc(me.name) : C.at && typeof at === 'string' && C.at.test(at) ? at : null;
+  let looked = false;
   for (let i = 0; i < 6; i++) {
-    const [prof, rec, wDoc, day = null] = await fsGetMany(env, [`users/${me.name}`, `eggs/${me.name}`, walletPath(me.name), ...(id === 'maxedout' ? [`orbDays/${me.name}`] : [])]);
+    const [prof, rec, wDoc, dDoc = null] = await fsGetMany(env, [`users/${me.name}`, `eggs/${me.name}`, walletPath(me.name), ...(more ? [more] : [])]);
     const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
     assertNotBricked(u, wDoc && wDoc.data);
     const directGrant = ownerGrant === true;
     if (directGrant && u.owner !== true) fail(403, 'Only the Owner can directly obtain eggs.');
-    if (!directGrant && def[1] && await eggHash(answer) !== def[1]) fail(403, 'That isn\'t it.');
-    const found = rec && Array.isArray(rec.data.found) ? rec.data.found.filter(x => typeof x === 'string' && own(EGGS, x)) : [];
+    if (!directGrant && def && def[1] && await eggHash(answer) !== def[1]) fail(403, 'That isn\'t it.');
+    const has = rec ? rec.data : {}, now = seasonNow(env), known = v => eggList(v).filter(x => typeof x === 'string' && own(EGGS, x));
+    const found = known(has.found), later = known(has.later).filter(x => !found.includes(x)), all = [...found, ...later];
     if (found.includes(id)) {
       // (someone who has them all but not the tag: it was earned back when it was only `true`)
       if (found.length >= EGG_COUNT && !(Number(u.cracker) >= EGG_COUNT)) {
         await fsCommit(env, [{ update: { name: docName(env, `users/${me.name}`), fields: { cracker: enc(EGG_COUNT) } }, updateMask: { fieldPaths: ['cracker'] }, currentDocument: { exists: true } }]);
       }
-      return { ok: true, already: true, found, total: EGG_COUNT };
+      return { ok: true, already: true, found: all, ...(later.length ? { later } : {}), total: EGG_COUNT };
     }
-    // (409: the page keeps quiet about these)
-    if (!directGrant && PROVEN_EGGS.has(id) && !(rec && Array.isArray(rec.data.earned) && rec.data.earned.includes(id))) fail(409, 'Not yet.');
-    if (!directGrant && id === 'maxedout' && !(day && day.data.day === utcDay(seasonNow(env)) && Number(day.data.got) >= earnCapOf(u))) fail(409, 'Not yet.');
-    if (!directGrant && id === 'riddle2' && !found.includes('riddle1')) fail(403, 'Solve the first riddle first.');
-    if (!directGrant && id === 'riddle3' && !found.includes('riddle2')) fail(403, 'Solve the second riddle first.');
-    if (id === 'lastegg' && found.length < EGG_COUNT - 1) fail(403, 'Not yet.');
-    const now = [...new Set([...found, id])], all = now.length >= EGG_COUNT;
+    const isNew = !ask && !later.includes(id), x = { u, w: wDoc ? wDoc.data : {}, d: dDoc ? dDoc.data : {}, me: me.name, now, off: C && C.clock ? eggOff(has, off, now) : NaN };
+    if (isNew && !directGrant) {
+      // (409: the page keeps quiet about these)
+      if (PROVEN_EGGS.has(id) && !eggList(has.earned).includes(id)) fail(409, 'Not yet.');
+      if (C && !(bare ? now < EGG_OLD_PAGES : C.ok(x))) {
+        if (looked || bare) fail(409, 'Not yet.');
+        looked = true;   // (what it looks at may still be on its way to the database: looks once more)
+        await new Promise(done => setTimeout(done, 1000));
+        continue;
+      }
+      if (id === 'riddle2' && !all.includes('riddle1')) fail(403, 'Solve the first riddle first.');
+      if (id === 'riddle3' && !all.includes('riddle2')) fail(403, 'Solve the second riddle first.');
+    }
+    if (isNew && id === 'lastegg' && all.length < EGG_COUNT - 1) fail(403, 'Not yet.');
+    // Paid now: this one if it doesn't have to wait its turn, and the first ones in the line as far as the pace allows. The Owner
+    // can take any egg, so theirs never wait; the last egg waits only for the ones before it.
+    const line = [...later], paid = [], cost = e => (u.owner === true || e === 'lastegg' ? 0 : eggOrbs(e) * EGG_PACE);
+    if (isNew) (id === 'lastegg' || (!directGrant && !PROVEN_EGGS.has(id) && (!C || C.slow || bare)) ? line : paid).push(id);
+    const was = Math.max(now, Number(has.pace) || 0);
+    let pace = was;
+    while (line.length && pace + cost(line[0]) <= now + EGG_BURST) { pace += cost(line[0]); paid.push(line.shift()); }
+    const got = [...found, ...paid], every = paid.length > 0 && got.length >= EGG_COUNT, due = l => l.reduce((t, e) => t + cost(e), pace) - EGG_BURST - now;
+    // (later: found, but the Orbs are still to come; next: the first of them, in milliseconds)
+    const says = { found: [...got, ...line], ...(line.length ? { later: line, next: due(line.slice(0, 1)) } : {}), total: EGG_COUNT };
+    if (!isNew && !paid.length) return { ok: true, already: true, ...says };
+    const fields = { found: got, at: new Date(), ...(line.length || later.length ? { later: line } : {}), ...(pace > was ? { pace } : {}),
+      ...(isNew && !directGrant && x.off === off && !(now - Number(has.offAt) < EGG_OFF_KEEP) ? { off, offAt: now } : {}) };
+    const orbs = paid.reduce((n, e) => n + eggOrbs(e), 0), also = paid.filter(e => e !== id);
     // paid once: only if the list is still what was read (or still missing)
     const done = await fsCommit(env, [
-      { update: { name: docName(env, `eggs/${me.name}`), fields: { found: enc(now), at: enc(new Date()) } }, updateMask: { fieldPaths: ['found', 'at'] },
+      { update: { name: docName(env, `eggs/${me.name}`), fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, enc(v)])) }, updateMask: { fieldPaths: Object.keys(fields) },
         currentDocument: rec ? { updateTime: rec.updateTime } : { exists: false } },
-      all
+      ...(!paid.length ? [] : [every
         ? { update: { name: docName(env, `users/${me.name}`), fields: { cracker: enc(EGG_COUNT) } }, updateMask: { fieldPaths: ['cracker'] },
             updateTransforms: [{ fieldPath: 'orbs', increment: enc(orbs) }], currentDocument: { exists: true } }
-        : { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(orbs) }] }, currentDocument: { exists: true } },
+        : { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(orbs) }] }, currentDocument: { exists: true } }]),
     ]);
-    if (done) return { ok: true, orbs, found: now, total: EGG_COUNT, cracker: all, balance: orbsAfter(done, 1) };
+    // (also: others of theirs that were paid with it; wait: this one's Orbs come later, in that many milliseconds)
+    if (done) return { ok: true, ...(paid.includes(id) ? { orbs: eggOrbs(id) } : { already: true, ...(isNew ? { wait: due(line) } : {}) }), ...(also.length ? { also } : {}),
+      ...says, cracker: every, balance: paid.length ? orbsAfter(done, 1) : null };
   }
-  fail(409, 'Frixion is busy. Try again.');
+  fail(503, 'Frixion is busy. Try again.');   // (the page sends it again by itself)
 }
 
 // Codes (Settings > Codes): FRX-XXXX-XXXX ones bought with Orbs, or whatever staff typed. Each account can use a code
@@ -1519,6 +1643,31 @@ async function redeemCode(env, { token, code }) {
     }
     const done = await fsCommit(env, writes);
     if (done) return { ok: true, type, value, ...(until ? { premiumUntil: until } : { orbs: orbsAfter(done, 1) }) };
+  }
+  fail(409, 'Frixion is busy. Try again.');
+}
+// Gifted Premium from someone with infinite Orbs (v4.93). Everybody else's page pays for the code and makes it in one write, and the
+// database checks that the Orbs went (buyPremiumCode in script.js). Nothing is taken from infinite Orbs, so theirs is made here,
+// GIFT_CODES a day at most. The day's count is kept where only the server reads and writes.
+const GIFT_CODES = 10, GIFT_CODE_DAYS = 30;   // (PREMIUM_DURATION_MS in script.js)
+const giftCodesPath = name => `referralCodes/premium_gifts_${name}`;
+async function giftCode(env, { token }) {
+  const me = await caller(env, token), path = giftCodesPath(me.name);
+  slowDown('giftcode:' + me.name, 20);
+  for (let i = 0; i < 6; i++) {
+    const [prof, made, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, path, walletPath(me.name), hackUserPath(me.name)]);
+    const u = mine(prof, me);
+    assertNotBricked(u, wDoc && wDoc.data);
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'gift Frixion Premium', Date.now(), u, env, me.name, JAIL_DEPS);
+    if (!infinite(u)) fail(403, 'You don\'t have infinite Orbs.');
+    const day = utcDay(), n = made && made.data.day === day ? Math.max(0, Number(made.data.n) || 0) : 0;
+    if (n >= GIFT_CODES) fail(429, `You've gifted Premium ${GIFT_CODES} times today. Resets at midnight UTC.`);
+    const s = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => OTP_CHARS[b % OTP_CHARS.length]).join(''), code = `FRX-${s.slice(0, 4)}-${s.slice(4)}`;
+    const done = await fsCommit(env, [
+      setDocWrite(env, `redeemCodes/${code}`, { code, type: 'premium', value: GIFT_CODE_DAYS, createdBy: me.name, bought: true, gifted: true, maxUses: 1, uses: 0, usedBy: [], redeemedBy: null, createdAt: new Date(), redeemedAt: null }, { exists: false }),
+      setDocWrite(env, path, { day, n: n + 1 }, made ? { updateTime: made.updateTime } : { exists: false }),
+    ]);
+    if (done) return { ok: true, code, days: GIFT_CODE_DAYS, left: GIFT_CODES - n - 1 };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -2357,6 +2506,7 @@ async function orbGift(env, me, { to, amount, note, card, cardId }) {
         updateTransforms: [...(dep.recipientMainDelta ? [{ fieldPath: 'orbs', increment: enc(dep.recipientMainDelta) }] : []), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(me.name)] } }], currentDocument: { exists: true } },
       ...extra,
       ...dep.extraWrites,
+      ...(n === 67 ? eggEarned(env, me.name, 'sixseven') : []),
     ]);
     if (done) return { ok: true, gift: loanShown({ id, data: gift }), orbs: senderDelta ? orbsAfter(done, 1) : (Number(u.orbs) || 0), paidWith: chg.paidWith, depositedTo: dep.dest };
   }
@@ -2629,7 +2779,8 @@ async function gardenTrade(env, b) {
       if (d.fromDone === true) fail(409, 'Already collected.');
       fields = { fromDone: true };
     } else fail(400, 'That isn\'t a trade action.');
-    const done = await fsCommit(env, [tradeSet(env, id, fields, t.updateTime), ...(made ? [tradeCreate(env, made.id, made.d)] : []), ...(note ? [note] : [])]);
+    const egg = made ? 'haggler' : action === 'accept' || (action === 'collect' && d.status === 'accepted') ? 'firsttrade' : null;
+    const done = await fsCommit(env, [tradeSet(env, id, fields, t.updateTime), ...(made ? [tradeCreate(env, made.id, made.d)] : []), ...(note ? [note] : []), ...(egg ? eggEarned(env, me.name, egg) : [])]);
     if (done) return { ok: true, trade: tradeShown(id, { ...d, ...fields }), ...(made ? { counter: tradeShown(made.id, made.d) } : {}) };
   }
   fail(409, 'Frixion is busy. Try again.');
@@ -4713,17 +4864,19 @@ async function terminateAccount(env, { token, username }) {
 
   // Everything kept under the name itself, together with the profile.
   await commit([aiChatsPath(target), aiUsagePath(target), aiPuterPath(target), aiGithubPath(target), `orbDays/${target}`, `eggs/${target}`, `rngSaves/${target}`, `rngSaves/sac_${target}`, `sacSaves/${target}`,
-    walletPath(target), gubbyUserPath(target), hackUserPath(target), `referralCodes/delivery_tx_${target}`, seasonPath(target), recapPath(target), `users/${target}`].map(goes));
+    walletPath(target), gubbyUserPath(target), hackUserPath(target), `referralCodes/delivery_tx_${target}`, giftCodesPath(target), seasonPath(target), recapPath(target), `users/${target}/meta/places`, `users/${target}`].map(goes));
   if ((await fsGetMany(env, [`users/${target}`]))[0]) fail(502, `${target} could not be deleted. Try again.`);
 
-  // Online chess (v4.86): once the profile is really gone, close that player's challenges and queue place and end their
-  // games (the other player wins, bet included), so whoever takes the name next doesn't inherit them. Best effort: chess
-  // never stops a delete.
+  // Once the profile is really gone, what the games keep under the name. Best effort: none of it stops a delete.
   if (USERNAME.test(target)) {
-    try { await chessAccountGone(env, target, chessDeps(env)); } catch (e) { console.error('chess cleanup after deleting', target, e); }
     // Slapfall's save and its place among the most slaps
     try { await slapfallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('slapfall cleanup after deleting', target, e); }
+    // Overcontrol RNG's counted rolls and its places among the Top Players
+    try { await ocrngAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('ocrng cleanup after deleting', target, e); }
     try { await voiceAccountGone(env, target, voiceDeps()); } catch (e) { console.error('voice cleanup after deleting', target, e); }
+    // Online chess (v4.86): closes that player's challenges and queue place and ends their games (the other player wins, bet
+    // included), so whoever takes the name next doesn't inherit them. Last: with many games it needs all requests that are left.
+    try { await chessAccountGone(env, target, chessDeps(env)); } catch (e) { console.error('chess cleanup after deleting', target, e); }
   }
 
   return { ok: true, target, authDeleted, cleaned };
@@ -4809,16 +4962,17 @@ function bumpAiKeyUsage(env, provider, ki) {
     .catch(() => {});
 }
 
+const AI_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: AI_RESET_TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
 function aiLocalDay(ms = Date.now()) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: AI_RESET_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date(ms));
+  const parts = AI_DAY.formatToParts(new Date(ms));
   const get = t => (parts.find(p => p.type === t) || {}).value || '00';
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+let aiMidnight = { day: '', at: 0 };   // (worked out once a day: every piece of an answer asks for it)
 function nextAiLocalMidnight(ms = Date.now()) {
   const todayEt = aiLocalDay(ms);
+  if (aiMidnight.day === todayEt) return aiMidnight.at;
   let lo = ms;
   let hi = ms + 30 * 60000;
   while (aiLocalDay(hi) === todayEt) hi += 30 * 60000;
@@ -4827,7 +4981,8 @@ function nextAiLocalMidnight(ms = Date.now()) {
     if (aiLocalDay(mid) === todayEt) lo = mid;
     else hi = mid;
   }
-  return Math.ceil(hi / 1000) * 1000;
+  aiMidnight = { day: todayEt, at: Math.ceil(hi / 1000) * 1000 };
+  return aiMidnight.at;
 }
 
 // Named Sapphire models exposed to Frixion (backed by Puter AI models; underlying IDs stay server-side).
@@ -4933,7 +5088,7 @@ const FRIXION_KNOWLEDGE = [
   'Frixion facts (help users navigate Frixion accurately without inventing fake UI):',
   '- App & platforms: Discord-style real-time chat website at frixionbeta.pages.dev, desktop app FrxDesktop, Android APK, and iPhone Add-to-Home-Screen web app.',
   '- Chat & Voice/Video: Servers with categories, text channels, roles, threads, AutoMod (blocked words, external links w/ Frixion allowlist, anti-spam), Discord bridge, and webhooks; Friends, DMs (closable via ×), Group DMs, Message Forwarding, Bookmarks (up to 100), WebRTC Screenshare with LIVE sidebar badges, Do Not Disturb, /ping <message> (bypasses DND on 5-min cooldown), Sapphire moderation bot (/purge), and Wordle bot.',
-  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find 149 Easter Eggs. Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
+  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find ' + EGG_COUNT + ' Easter Eggs. Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
   '- Customize (the button next to the word Shop at the top of the Shop): one half is your F6 avatar (a color for each body part, avatar items with a try-on before buying, animations, up to 20 saved avatars, and a ring of up to 10 emotes with Dance and Wave free), the other half is your profile with everything you own (titles, nameplates, decorations, badges, themes and more). The avatar is who you play as in the 3D games; it is not shown on profiles. In Overcontrol RNG press . for the emote ring, or type /e and the name of an emote.',
   '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4 Null, Sapphire 4 Core & legacy models under More models.',
   '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
@@ -5546,8 +5701,9 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
 
     let dropTemp = false;
     let retried429 = false;
-    for (let subTry = 0; subTry < 3 && attempts < limitFor(c); subTry++) {
+    for (let subTry = 0; subTry < 3 && attempts < limitFor(c) && requestsLeft(env) > AI_CALL_KEEP + 2; subTry++) {
       attempts++;
+      countRequest(env);
       bumpAiKeyUsage(env, c.provider, c.ki);
       try {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: false, omitTemperature: dropTemp });
@@ -5737,13 +5893,12 @@ function createSapphireStreamFilter(needTitle) {
   };
 }
 
-async function commitAiUsageOnly(env, name, today, deltaTokens, tierFallback, onChats = null) {   // (onChats: gets the chats out of the same request)
+async function commitAiUsageOnly(env, name, today, deltaTokens, tierFallback) {
   const delta = Math.trunc(Number(deltaTokens) || 0);   // (below 0 gives some back)
   if (!delta) return null;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 4 && requestsLeft(env) > 1; attempt++) {
     today = aiLocalDay();   // (the answer may have started before midnight)
-    const [pNow, uNowDoc, infNowDoc, chatsNow] = await fsGetMany(env, [`users/${name}`, aiUsagePath(name), AI_INF_TOKENS_PATH, ...(onChats ? [aiChatsPath(name)] : [])]);
-    if (onChats) onChats(chatsNow);
+    const [pNow, uNowDoc, infNowDoc] = await fsGetMany(env, [`users/${name}`, aiUsagePath(name), AI_INF_TOKENS_PATH]);
     const uNow = pNow && pNow.data ? pNow.data : {};
     const qNow = aiLimitsOf(uNow, hasInfTokens(infNowDoc, name));
     const prevUsed = uNowDoc && uNowDoc.data && uNowDoc.data.day === today ? Math.max(0, Number(uNowDoc.data.used) || 0) : 0;
@@ -5814,7 +5969,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
     if (externalSignal && externalSignal.aborted) break;
     if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
     if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
-    if (attempts >= maxAttempts) break;
+    if (attempts >= maxAttempts || requestsLeft(env) <= AI_CALL_KEEP) break;
     if (attempts >= limitFor(c)) {
       if (c.kind !== 'puter_driver' && hasDriver) continue;
       break;
@@ -5825,9 +5980,10 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
       : (/opus/i.test(c.model) ? 120000 : 90000);
     let dropTemp = false;
     let retried429 = false;
-    for (let subTry = 0; subTry < 3 && attempts < limitFor(c); subTry++) {
+    for (let subTry = 0; subTry < 3 && attempts < limitFor(c) && requestsLeft(env) > AI_CALL_KEEP; subTry++) {
       if (externalSignal && externalSignal.aborted) break;
       attempts++;
+      countRequest(env);
       const abortLink = linkedAbort(externalSignal, reqTimeoutMs);
       try {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: true, omitTemperature: dropTemp });
@@ -5889,6 +6045,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   }
 
   if (externalSignal && externalSignal.aborted) fail(499, 'Stopped generating.');
+  if (requestsLeft(env) <= AI_CALL_KEEP) fail(503, 'Sapphire is busy right now. Try again in a minute.', { configured: true, callFull: true });
   throwClassifiedSapphireFailure({ puter: groups.some(g => /^puter/.test(g.provider)), actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, lastStatus, rejectedTokens, storedPuterToken: opts.storedPuterToken });
 }
 
@@ -5959,7 +6116,7 @@ function sanitizeCodeChanges(raw) {
 function sanitizeCommits(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
-  for (const c of raw.slice(0, 24)) {
+  for (const c of raw.slice(0, 256)) {   // (16 answers of the AI with 16 files each)
     if (!c || typeof c.path !== 'string') continue;
     out.push({
       path: String(c.path).slice(0, 180),
@@ -6025,10 +6182,13 @@ function sanitizeRunObj(r) {
     ...(r.continuation && typeof r.continuation === 'object' && ['running', 'waiting_question', 'waiting_approval', 'waiting_local'].includes(validStatus) ? { continuation: {
       ...r.continuation,
       fileTree: Array.isArray(r.continuation.fileTree) ? r.continuation.fileTree.slice(0, 250) : [],
-      history: Array.isArray(r.continuation.history) ? r.continuation.history.slice(-20) : [],
+      history: Array.isArray(r.continuation.history) ? r.continuation.history.slice(-60) : [],
     } } : {}),
     ...(typeof r.error === 'string' && r.error ? { error: r.error.slice(0, 300) } : {}),
     ...(r.stopRequested ? { stopRequested: true } : {}),
+    ...(Number(r.part) > 0 ? { part: Math.floor(Number(r.part)) } : {}),   // (calls that took this job over)
+    ...(Number(r.lost) > 0 ? { lost: Math.floor(Number(r.lost)) } : {}),   // (… because the one before was gone)
+    ...(Number(r.waiting) > 0 && validStatus === 'running' ? { waiting: Number(r.waiting) } : {}),   // (since when it waits for the next call)
   };
 }
 
@@ -6250,6 +6410,7 @@ function base64ToUtf8(b64) {
 
 async function ghFetch(env, token, relUrl, init = {}) {
   const base = githubApiBase(env);
+  countRequest(env);
   const r = await fetch(`${base}${relUrl}`, {
     ...init,
     headers: {
@@ -6260,6 +6421,7 @@ async function ghFetch(env, token, relUrl, init = {}) {
     },
     signal: AbortSignal.timeout(20000),
   });
+  if (r.redirected && env.net) { env.net.n++; env.net.twice = true; }   // (a renamed repo: GitHub sends every request on to its new name)
   return r;
 }
 
@@ -6328,7 +6490,7 @@ async function ghReadFile(env, token, repo, branch, rawPath) {
   return { path: filePath, content: text.slice(0, 80000), sha: String(j.sha || ''), ...(text.length > 80000 ? { cut: true } : {}) };
 }
 
-async function ghWriteFile(env, token, repo, branch, rawPath, content, commitMessage) {
+async function ghWriteFile(env, token, repo, branch, rawPath, content, commitMessage, again = false) {
   const filePath = normalizeRelRepoPath(rawPath);
   if (!filePath) throw new Fail(400, `Invalid file path: ${rawPath}`);
   const encPath = filePath.split('/').map(encodeURIComponent).join('/');
@@ -6342,6 +6504,7 @@ async function ghWriteFile(env, token, repo, branch, rawPath, content, commitMes
     let was = '';
     if (cj && typeof cj.content === 'string') { try { was = base64ToUtf8(cj.content); } catch (_) {} }
     if (cj && (cj.encoding === 'none' || was.length > AI_READ_CHARS)) return { path: filePath, tooLong: true };
+    if (again && sha && was === String(content || '')) return { path: filePath, sha };   // (the call that's gone had saved it already)
   } else if (cur.status !== 404) throw new Fail(502, `GitHub could not open ${filePath}: ${cur.status}`);
   const msg = String(commitMessage || `Update ${filePath} via Sapphire Code`).slice(0, 140);
   const put = await ghFetch(env, token, `/repos/${repo}/contents/${encPath}`, {
@@ -6583,12 +6746,44 @@ function settleStaleRuns(chats, name, now = Date.now()) {
   });
 }
 
+// A Code job may need more requests than one call has: it saves where it is, and the next call takes it over. Once it was
+// handed on, or when its call is gone (nothing saved for 5 minutes, twice at most).
+const AI_CODE_TURNS = 16;        // answers of the AI for one message, over all its calls
+const AI_CODE_CALLS = 60;        // calls for one message (a very large job takes about 25)
+const canTakeRun = (r, wait = 0, now = Date.now()) => !!(r && r.status === 'running' && !r.stopRequested && r.mode === 'code' && r.env !== 'local'
+  && r.continuation && Number.isFinite(r.continuation.step) && !(r.part >= AI_CODE_CALLS)
+  && (r.waiting ? now - r.waiting >= wait : now - r.updatedAt > AI_RUN_STALE_MS && !(r.lost > 1)));
+// Only one call gets it: the number goes up in the save that checks it, and a call with an older number can't save any more.
+async function takeRun(env, name, chatId, runId, wait = 0, cDoc = null) {
+  const res = await mutateAiState(env, name, '', ({ chats }) => {
+    const cur = chats.find(c => c.id === chatId), r = cur && cur.run;
+    if (!r || r.id !== runId || !canTakeRun(r, wait)) return { abort: true };
+    const run = { ...r, part: (r.part || 0) + 1, lost: r.waiting ? 0 : (r.lost || 0) + 1, waiting: 0, updatedAt: Date.now() };
+    return { chats: chats.map(c => (c === cur ? { ...cur, run } : c)), taken: { ...cur, run } };
+  }, { includeUsage: false, includeProf: false, initialDocs: cDoc ? { cDoc } : null });
+  return res && res.ok ? res.taken : null;
+}
+// The AI gets the whole job again with every question. The texts of files read long ago are left out when it gets too much
+// (and those files count as not read, or it would write them from memory).
+const AI_HISTORY_CHARS = 240000;
+function trimHistory(list, seen) {
+  let sum = list.reduce((n, m) => n + String(m.text || '').length, 0);
+  return list.map((m, i) => {
+    if (sum <= AI_HISTORY_CHARS || i >= list.length - 2 || m.role !== 'user' || !/^Read files result:/.test(m.text)) return m;
+    const names = [...m.text.matchAll(/^--- (.+) ---$/gm)].map(x => x[1]);
+    names.forEach(p => { seen[p.toLowerCase()] = 'part'; });
+    const text = `Read files result:\n(${names.join(', ')}: read earlier, the text is left out here. Read a file again before you write it.)`;
+    sum -= m.text.length - text.length;
+    return { ...m, text };
+  });
+}
+
 // ---------------- 24/7 Background State Mutation & Code / ULTRACODE Engine ----------------
 async function mutateAiState(env, name, today, fn, opts = {}) {
   const includeUsage = opts.includeUsage !== false;
   const includeProf = opts.includeProf !== false;
   const initialDocs = opts.initialDocs || null;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 5 && requestsLeft(env) > 1; attempt++) {
     today = aiLocalDay();   // (the answer may have started before midnight)
     let cDoc, uDoc, infDoc, pDoc;
     if (attempt === 0 && initialDocs) {
@@ -6865,6 +7060,7 @@ function finishSteps(steps) {
 }
 
 async function aiRoute(env, b, ctx = null) {
+  env = { ...env, net: { n: 2 } };   // (2: a fresh copy of this server may have to get Google's keys and a token first)
   const action = String((b && b.action) || 'status');
   const today = aiLocalDay();
   const cfg = aiConfiguredSummary(env);
@@ -7152,16 +7348,16 @@ async function aiRoute(env, b, ctx = null) {
     return { ok: true, cancelled: true };
   }
 
-  if (action === 'status' || action === 'poll') {
+  // The account's chats and what's left today, as the page gets them
+  async function stateNow() {
     const { prof, usageDoc, chatsDoc, infDoc, puterDoc, needsSql } = await readAiStateDocs(env, me.name);
-    const u = mine(prof, me);
+    const u = action === 'continue_bg' ? (prof && prof.data) || {} : mine(prof, me);
     const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
-    const used = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
+    const used = usageDoc && usageDoc.data && usageDoc.data.day === aiLocalDay() ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
     const rawChats = settleStaleRuns(sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP), me.name);
     const chats = publicAiChats(rawChats);
     const reqCid = typeof (b && b.chatId) === 'string' ? b.chatId.trim() : '';
-    const focusChat = reqCid ? (chats.find(c => c.id === reqCid) || null) : null;
-    return {
+    return { prof, chatsDoc, qInfo, used, rawChats, answer: {
       ok: true,
       configured: cfg.configured,
       providers: cfg.providers,
@@ -7171,9 +7367,38 @@ async function aiRoute(env, b, ctx = null) {
       quota: buildAiQuota(qInfo, used),
       limits: buildAiLimits(qInfo),
       ...(action === 'status' ? publicSapphireCatalog() : {}),
-      chat: focusChat,
+      chat: reqCid ? (chats.find(c => c.id === reqCid) || null) : null,
       chats,
-    };
+    } };
+  }
+  // Jail counts for a job's next call too (a ban is seen with the sign-in)
+  const jailedNow = async prof => {
+    const u = await resolveEffectiveUser(env, me.name, prof && prof.data), [hkDoc] = await fsGetMany(env, [hackUserPath(me.name)]);
+    try { assertNotJailed(hkDoc && hkDoc.data, fail, 'use SapphireAI', Date.now(), u, env, me.name, JAIL_DEPS); } catch (_) { return true; }
+    return false;
+  };
+  // Goes on with a job that was taken over (takeRun), from what its last call saved
+  const nextCall = (ch, { qInfo, used }, away = false) => ({ emit, bgAbort, isStreamClosed }) => {
+    const r = ch.run, cont = r.continuation;
+    return executeCodeRun({
+      chatId: ch.id, runId: r.id, envType: 'cloud', repo: r.repo || ch.repo || '', branch: r.branch || ch.branch || 'main', localFolderName: '', ultracode: !!r.ultracode,
+      initialTree: cont.fileTree, initialHistory: cont.history, initialSteps: r.steps || [], initialSwarm: r.swarm || [], initialCommits: r.commits || [],
+      modelCfg: resolveSapphireModel(r.model), effortCfg: resolveSapphireEffort(r.effort), permCfg: resolveSapphirePerm(r.perm), qInfo, usedBefore: used,
+      emit, bgAbort, isStreamClosed, reqUrl: ctx && ctx.request ? ctx.request.url : '', readOnly: !!r.readOnly, initialSeen: cont.seen,
+      part: r.part, saved: { step: cont.step, turn: cont.turn, notes: cont.notes, tokens: r.tokensUsed, lost: r.lost }, away,
+    });
+  };
+
+  if (action === 'status' || action === 'poll') {
+    const now = await stateNow();
+    // A job waits for its next call and the page that had it didn't ask for one within 3 seconds (an older page, or a new
+    // one that was just opened): this request does it, and answers when it's done
+    const due = action === 'poll' && now.rawChats.find(c => canTakeRun(c.run, 3000) && !ACTIVE_RUNS.has(`${me.name}:${c.id}`));
+    if (due && ctx && ctx.request) {
+      const ch = await jailedNow(now.prof) ? null : await takeRun(env, me.name, due.id, due.run.id, 3000, now.chatsDoc);
+      if (ch) return await launchStreamingOrBgRun(nextCall(ch, now, now.answer.chat == null || now.answer.chat.id !== ch.id), { chatId: ch.id, runId: ch.run.id, answer: async () => (await stateNow()).answer });
+    }
+    return now.answer;
   }
 
   if (action === 'stop') {
@@ -7214,6 +7439,7 @@ async function aiRoute(env, b, ctx = null) {
             stopped: true,
             ...(r.steps && r.steps.length ? { steps: markStoppedSteps(r.steps) } : {}),
             ...(r.swarm && r.swarm.length ? { swarm: r.swarm } : {}),
+            ...(r.commits && r.commits.length ? { commits: r.commits } : {}),
             ...(r.ultracode ? { ultracode: true } : {}),
           }].slice(-AI_MAX_MSGS);
       const nextChat = {
@@ -7306,10 +7532,10 @@ async function aiRoute(env, b, ctx = null) {
     if (initUsage) { committedDelta += billedInput; queuedTargetDelta = committedDelta; }
 
     const checkpointBoth = (forceChat = false) => {
-      if (isStopped()) return;
+      if (isStopped() || requestsLeft(env) < 11) return;   // (what's left is for the end of the answer)
       const live = computeLiveBilled();
       const pending = live - queuedTargetDelta;
-      const due = Date.now() - lastPersistAt >= 1200;
+      const due = Date.now() - lastPersistAt >= (isStreamClosed() ? 3000 : Math.max(1200, (Date.now() - opened.startedAt) / 3));   // (the longer the answer, the rarer)
       if ((pending >= 160 && due) || (forceChat && due)) {
         queuedTargetDelta += Math.max(0, pending);
         lastPersistAt = Date.now();
@@ -7545,9 +7771,13 @@ async function aiRoute(env, b, ctx = null) {
   }
 
   // Helper for Code + ULTRACODE background agentic loop
-  async function executeCodeRun({ chatId, runId, envType, repo, branch, localFolderName, ultracode, initialTree, initialHistory, initialSteps, initialSwarm, initialCommits, initialGhData = null, usedBefore = 0, modelCfg, effortCfg, permCfg, qInfo, puterToken = '', forcePuter = false, emit, bgAbort, isStreamClosed, reqUrl, approvedNow = false, readOnly = null, initialSeen = null, initialPlan = null, finishNow = '' }) {
+  async function executeCodeRun({ chatId, runId, envType, repo, branch, localFolderName, ultracode, initialTree, initialHistory, initialSteps, initialSwarm, initialCommits, initialGhData = null, usedBefore = 0, modelCfg, effortCfg, permCfg, qInfo, puterToken = '', forcePuter = false, emit, bgAbort, isStreamClosed, reqUrl, approvedNow = false, readOnly = null, initialSeen = null, initialPlan = null, finishNow = '', part = 0, saved: before = null, away = false }) {
     const startWall = Date.now();
-    let totalBilled = 0;
+    let totalBilled = (before && before.tokens) || 0;   // (before: what the last call of this job left)
+    let step = (before && before.step) || 0;            // answers of the AI so far
+    let turn = (before && before.turn) || null;         // the answer being worked off (again: a call that's gone may have saved some of its files)
+    if (turn && before.lost) turn = { ...turn, again: true };
+    let did = false;
     let uncommittedTok = 0;
     let usedEst = Math.max(0, Number(usedBefore) || 0);
     let steps = sanitizeStepList(initialSteps);
@@ -7566,53 +7796,67 @@ async function aiRoute(env, b, ctx = null) {
     const lastUserPrompt = [...history].reverse().find(m => m && m.role === 'user' && !/^(?:Read files result:|Local files read:|Applied )/.test(String(m.text || '')));   // (not the text of files)
     // (what the request said, kept on the run: after a file is read, the last "user" text is that file)
     const readOnlyRequest = readOnly != null ? !!readOnly : !!(lastUserPrompt && AI_READ_ONLY.test(String(lastUserPrompt.text || '')));
+    // This job, still running, and no other call has taken it over
+    const ours = cur => !!(cur && cur.run && cur.run.id === runId && cur.run.status === 'running' && (cur.run.part || 0) === part && !cur.run.stopRequested);
     const emitIfOpen = (ev, data) => { if (!isStreamClosed() && emit) emit(ev, data); };
-    // Stopped, replaced or deleted. Stop may have reached another copy of this server, so the database is asked too. One call
-    // may only make 50 requests: the usage saved after every answer of the AI brings the chats along (sawChats), and it's only
-    // asked for them alone when that was a while ago.
+    // Stopped, replaced or deleted. Stop may have reached another copy of this server, so the database is asked too: every save
+    // of the job does (saveJob), and in between it's only asked when that was a while ago.
     let askedAt = Date.now();
-    const sawChats = d => {
-      askedAt = Date.now();
-      const c = ((d && d.data && d.data.chats) || []).find(x => x && x.id === chatId);
-      if (c && c.run && c.run.id === runId && !c.run.stopRequested) return false;
-      bgAbort.abort();
-      return true;
-    };
     const isStopped = async now => {
       const m = ACTIVE_RUNS.get(`${me.name}:${chatId}`);
       if (bgAbort.signal.aborted || (m && m.runId === runId && m.stopped)) return true;
       if (Date.now() - askedAt < (now ? 2000 : 8000)) return false;
       askedAt = Date.now();
       const got = await fsGetMany(env, [aiChatsPath(me.name)]).catch(() => null);
-      return !!got && sawChats(got[0]);
+      if (!got || ours(((got[0] && got[0].data && got[0].data.chats) || []).find(x => x && x.id === chatId))) return false;
+      bgAbort.abort();
+      return true;
     };
-    const saved = [], notes = [];   // commits made in this call, and what the answer has to say besides Sapphire's own words
+    const saved = [], notes = [...((before && before.notes) || [])];   // commits made in this call, and what the answer has to say besides Sapphire's own words
+    // Is it time for the next call? Too few requests are left for what comes now, or Frixion was closed (this copy has about 30 seconds then)
+    const nearEnd = (need, toGithub = 0) => requestsLeft(env) < need + toGithub * (env.net.twice ? 2 : 1) + AI_CALL_KEEP || (isStreamClosed() && did && Date.now() - startWall > 15000);
 
-    const pushProgress = async (nextRunPatch = {}, usageDelta = 0) => {
-      const d = Math.max(0, Math.floor(Number(usageDelta) || 0));
+    // Where the job is, saved with the tokens of every answer of the AI: each one counts once, and the next call can go on
+    // from there. hand: the next call may take it now.
+    const saveJob = async (hand = false) => {
+      const d = Math.floor(uncommittedTok);
       const res = await mutateAiState(env, me.name, today, ({ chats }) => {
         const cur = chats.find(c => c.id === chatId);
-        if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+        if (!ours(cur)) return { gone: true, usageDelta: d };   // (stopped, replaced, or another call has it: only the tokens are counted)
         const updated = {
           ...cur,
           updatedAt: Date.now(),
-          run: {
-            ...cur.run,
-            steps,
-            swarm,
-            commits,
-            tokensUsed: totalBilled || cur.run.tokensUsed || 0,
-            updatedAt: Date.now(),
-            ...nextRunPatch,
-          },
+          run: { ...cur.run, steps, swarm, commits, tokensUsed: totalBilled || cur.run.tokensUsed || 0, updatedAt: Date.now(), ...(hand ? { waiting: Date.now() } : {}), continuation: { fileTree, history, seen, step, turn, notes } },
         };
         return { chats: [updated, ...chats.filter(c => c.id !== chatId)], ...(d > 0 ? { usageDelta: d } : {}) };
-      }, { includeUsage: d > 0 });
-      if (d > 0 && res && res.ok) uncommittedTok = Math.max(0, uncommittedTok - d);
+      });
+      askedAt = Date.now();
+      if (res && res.ok) { uncommittedTok = Math.max(0, uncommittedTok - d); usedEst = Math.max(usedEst, res.nextUsed || 0); }
+      if (res && res.gone) bgAbort.abort();
+      return res && !res.gone ? res : null;
+    };
+    // Hands the job on. An open page is told that there's more and asks for the next call (an older one gets there by polling);
+    // without a page, this server calls itself. If nobody comes, it waits: opening SapphireAI again goes on with it.
+    const handOn = async () => {
+      const res = await saveJob(true);
+      if (!res) return null;
+      if (!isStreamClosed()) {
+        const safeChats = publicAiChats(res.chats);
+        return { ok: true, more: true, chatId, runId, chat: safeChats[0], chats: safeChats, quota: buildAiQuota(res.qNow, res.nextUsed), limits: buildAiLimits(res.qNow) };
+      }
+      const sig = waitUntilFn && reqUrl ? await signContinueToken(env, me.name, chatId, runId) : '';
+      if (sig) {
+        countRequest(env);
+        waitUntilFn(fetch(reqUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Sapphire-Continue': sig },
+          body: JSON.stringify({ action: 'continue_bg', name: me.name, chatId, runId }),
+        }).catch(() => {}));
+      }
+      return null;
     };
 
     const runOneModel = async (mCfg, roleName, extraMsg, histOverride, runOpts = {}) => {
-      const deferCommit = !!runOpts.deferCommit;
       const maxAttempts = Number(runOpts.maxAttempts) > 0 ? Number(runOpts.maxAttempts) : (ultracode ? 6 : 10);
       const timeoutMs = Number(runOpts.timeoutMs) > 0 ? Number(runOpts.timeoutMs) : (ultracode ? 45000 : 90000);
       const maxAllowedNow = qInfo.unlimitedTokens ? Infinity : Math.max(0, qInfo.dailyTokens - usedEst);
@@ -7649,23 +7893,18 @@ async function aiRoute(env, b, ctx = null) {
       totalBilled += billed;
       uncommittedTok += billed;
       usedEst += billed;
+      did = true;
       const curQuota = buildAiQuota(qInfo, usedEst);
       emitIfOpen('usage', { tokensUsed: totalBilled, quota: curQuota });
-      if (!deferCommit && uncommittedTok > 0) {
-        const flushAmt = uncommittedTok;
-        const usageRes = await commitAiUsageOnly(env, me.name, today, flushAmt, qInfo.tier, sawChats);
-        if (usageRes) {
-          uncommittedTok = Math.max(0, uncommittedTok - flushAmt);
-          usedEst = usageRes.used;
-        }
-      }
       return { raw: res.reply, billed, quota: buildAiQuota(qInfo, usedEst) };
     };
 
-    const applyOrPauseWrites = async (changes, commitMsg, summaryMsg) => {
-      if (readOnlyRequest && Array.isArray(changes) && changes.length) notes.push('Nothing was changed, because you asked for no changes.');
-      if (readOnlyRequest || !Array.isArray(changes) || !changes.length) return { paused: false, newCommits: [] };
-      if (permCfg.id === 'manual' && !approvedNow) {
+    // Writes what `turn` asks for. { leave }: this call ends here with that answer
+    const applyOrPauseWrites = async () => {
+      const { changes, commitMessage: commitMsg, message: summaryMsg } = turn;
+      if (readOnlyRequest && changes.length) notes.push('Nothing was changed, because you asked for no changes.');
+      if (readOnlyRequest || !changes.length) return { newCommits: [] };
+      if (permCfg.id === 'manual' && !turn.approved) {
         const pendingApproval = {
           title: 'Apply Code Changes',
           summary: summaryMsg || `Sapphire wants to apply ${changes.length} file change(s). Approve?`,
@@ -7674,7 +7913,7 @@ async function aiRoute(env, b, ctx = null) {
         };
         const pauseRes = await mutateAiState(env, me.name, today, ({ chats }) => {
           const cur = chats.find(c => c.id === chatId);
-          if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+          if (!ours(cur)) return { abort: true };
           const msgObj = {
             role: 'assistant',
             text: pendingApproval.summary,
@@ -7708,7 +7947,7 @@ async function aiRoute(env, b, ctx = null) {
         if (pauseRes && pauseRes.ok) uncommittedTok = 0;
         const safeChat = pauseRes && pauseRes.updated ? publicAiChats([pauseRes.updated])[0] : null;
         emitIfOpen('approval', { chatId, pendingApproval, steps, swarm, chat: safeChat });
-        return { ok: true, paused: true, chatId, chat: safeChat, chats: pauseRes ? publicAiChats(pauseRes.chats) : [] };
+        return { leave: { ok: true, paused: true, chatId, chat: safeChat, chats: (pauseRes && pauseRes.chats) ? publicAiChats(pauseRes.chats) : [] } };
       }
 
       changes.forEach(c => { seen[c.path.toLowerCase()] = 'full'; });   // (it wrote all of it)
@@ -7716,7 +7955,7 @@ async function aiRoute(env, b, ctx = null) {
         const clientTool = { type: 'write_files', changes, commitMessage: commitMsg || 'Apply local changes' };
         const pauseRes = await mutateAiState(env, me.name, today, ({ chats }) => {
           const cur = chats.find(c => c.id === chatId);
-          if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+          if (!ours(cur)) return { abort: true };
           const updated = {
             ...cur,
             updatedAt: Date.now(),
@@ -7737,27 +7976,30 @@ async function aiRoute(env, b, ctx = null) {
         if (pauseRes && pauseRes.ok) uncommittedTok = 0;
         const safeChat = pauseRes && pauseRes.updated ? publicAiChats([pauseRes.updated])[0] : null;
         emitIfOpen('client_tool', { chatId, runId, clientTool, steps, swarm, chat: safeChat });
-        return { ok: true, paused: true, chatId, chat: safeChat, chats: pauseRes ? publicAiChats(pauseRes.chats) : [] };
+        return { leave: { ok: true, paused: true, chatId, chat: safeChat, chats: (pauseRes && pauseRes.chats) ? publicAiChats(pauseRes.chats) : [] } };
       }
 
       // Cloud GitHub commits
-      const newCommits = [];
-      for (const ch of changes) {
-        if (await isStopped()) { await noteSaved(); return { stopped: true }; }
+      while (turn.changes.length) {
+        if (nearEnd(1, 2)) return { leave: await handOn() };
+        if (await isStopped()) { await noteSaved(); return { leave: { stopped: true } }; }
+        const ch = turn.changes[0];
         const cm = ch.op === 'delete'
           ? await ghDeleteFile(env, ghData.token, repo, branch || 'main', ch.path, commitMsg)
-          : await ghWriteFile(env, ghData.token, repo, branch || 'main', ch.path, ch.content, commitMsg);
+          : await ghWriteFile(env, ghData.token, repo, branch || 'main', ch.path, ch.content, commitMsg, !!turn.again);
+        did = true;
+        turn = { ...turn, changes: turn.changes.slice(1), made: cm.tooLong ? turn.made : [...(turn.made || []), cm] };
         if (cm.tooLong) { notes.push(`${cm.path} wasn't changed: it is too long to edit here.`); continue; }
-        newCommits.push(cm);
         saved.push(cm);
         commits = [...commits, cm];
+        emitIfOpen('saved', { files: commits.length });
       }
-      return { paused: false, newCommits };
+      return { newCommits: turn.made || [] };
     };
     // Stopped between two commits: the answer that Stop left behind gets the ones that were already made
     const noteSaved = () => (!saved.length ? null : mutateAiState(env, me.name, today, ({ chats }) => {
       const cur = chats.find(c => c.id === chatId);
-      if (!cur || !cur.run || cur.run.id !== runId) return { abort: true };
+      if (!cur || !cur.run || cur.run.id !== runId || cur.run.status !== 'stopped' || (cur.run.part || 0) !== part) return { abort: true };
       const last = cur.messages[cur.messages.length - 1];
       const updated = { ...cur, run: { ...cur.run, commits }, messages: last && last.role === 'assistant' && last.stopped ? [...cur.messages.slice(0, -1), { ...last, commits }] : cur.messages };
       return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
@@ -7768,7 +8010,7 @@ async function aiRoute(env, b, ctx = null) {
       const clientTool = { type: 'read_files', files };
       const pauseRes = await mutateAiState(env, me.name, today, ({ chats }) => {
         const cur = chats.find(c => c.id === chatId);
-        if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+        if (!ours(cur)) return { abort: true };
         const updated = {
           ...cur,
           updatedAt: Date.now(),
@@ -7784,12 +8026,12 @@ async function aiRoute(env, b, ctx = null) {
       return { ok: true, chatId, chat: safeChat, chats: publicAiChats(pauseRes.chats), clientTool };
     };
 
-    const finishCode = async (finalMessage, nextSteps, nextCommits) => {
-      const doneSteps = finishSteps(nextSteps);
+    const finishCode = async (finalMessage, nextSteps, nextCommits, allDone = true) => {
+      const doneSteps = allDone ? finishSteps(nextSteps) : markStoppedSteps(nextSteps);
       const cleanTxt = [String(finalMessage || 'Completed Code task.').trim(), ...new Set(notes)].join('\n\n').slice(0, AI_MAX_REPLY_CHARS);
       const fin = await mutateAiState(env, me.name, today, ({ chats }) => {
         const cur = chats.find(c => c.id === chatId);
-        if (!cur || (cur.run && (cur.run.stopRequested || cur.run.id !== runId))) return { abort: true };
+        if (!ours(cur)) return { abort: true };
         const msgObj = {
           role: 'assistant',
           text: cleanTxt,
@@ -7805,7 +8047,7 @@ async function aiRoute(env, b, ctx = null) {
         };
         const updated = {
           ...cur,
-          unread: isStreamClosed(),
+          unread: isStreamClosed() || away,
           updatedAt: Date.now(),
           run: {
             id: runId,
@@ -7864,7 +8106,7 @@ async function aiRoute(env, b, ctx = null) {
         }
       }
 
-      if (ultracode && !approvedNow) {
+      if (ultracode && !approvedNow && !turn) {
         if (!swarm.length) swarm = buildUltracodeRoster(modelCfg);
         if (!initialPlan) steps = [
           { title: 'Architect scans files and splits up the work', status: 'in_progress' },
@@ -7880,7 +8122,7 @@ async function aiRoute(env, b, ctx = null) {
           ? 'Produce a read-only ULTRACODE analysis plan: pick up to 4 key paths in "files" to inspect, provide checklist "steps", and 2 parallel analysis "tasks" for Builder 1 and Builder 2. Keep "changes": [].'
           : 'Produce the ULTRACODE plan, checklist steps, up to 4 key paths in "files" (every file a builder will change or make has to be listed, new ones too: a file nobody asked for here can\'t be written), and 2 parallel builder "tasks" (or ask_question if needed).';
         // (initialPlan: a Local folder's files came back, so the Architect is already done)
-        const archTurnRaw = initialPlan ? null : await runOneModel(archCfg, 'Architect', archPrompt, null, { deferCommit: true });
+        const archTurnRaw = initialPlan ? null : await runOneModel(archCfg, 'Architect', archPrompt);
         if (await isStopped(true)) return null;
         const archTurn = initialPlan ? { action: 'done', message: '', ...initialPlan, files: [], steps: [], changes: [], question: null } : parseCodeAgentTurn(archTurnRaw.raw);
         if (archTurn.steps.length) steps = archTurn.steps;
@@ -7892,7 +8134,7 @@ async function aiRoute(env, b, ctx = null) {
           emitIfOpen('swarm', { swarm });
           const qPause = await mutateAiState(env, me.name, today, ({ chats }) => {
             const cur = chats.find(c => c.id === chatId);
-            if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+            if (!ours(cur)) return { abort: true };
             const msgObj = {
               role: 'assistant', text: archTurn.message || archTurn.question.prompt, at: Date.now(),
               tokens: totalBilled, model: archCfg.id, effort: effortCfg.id, perm: permCfg.id,
@@ -7927,23 +8169,27 @@ async function aiRoute(env, b, ctx = null) {
           }
         }
 
-        // Phase 2: Parallel Builders (Builder 1 + Builder 2 simultaneously, defer usage commit until merged!)
+        // Phase 2: Parallel Builders (Builder 1 + Builder 2 simultaneously)
         swarm = swarm.map((w, idx) => idx === 0
           ? { ...w, status: 'done', note: 'Planned' }
           : (idx === 1 || idx === 2 ? { ...w, status: 'working', note: readOnlyRequest ? 'Analyzing' : 'Writing code' } : w));
         steps = steps.map((s, i) => i === 0 ? { ...s, status: 'done' } : (i === 1 ? { ...s, status: 'in_progress' } : s));
         emitIfOpen('steps', { steps });
         emitIfOpen('swarm', { swarm });
-        await pushProgress({}, uncommittedTok);
-
+        turn = { action: 'build', message: archTurn.message, tasks: archTurn.tasks, changes: archTurn.changes || [], filesText: extraCtx };
+        await saveJob();
+        if (bgAbort.signal.aborted) return null;
+      }
+      if (turn && turn.action === 'build') {
+        if (envType === 'cloud' && nearEnd(16)) return await handOn();   // (16: twice the keys' counts and six tries, saving the answers)
         const b1Cfg = resolveSapphireModel(swarm[1].modelId);
         const b2Cfg = resolveSapphireModel(swarm[2].modelId);
-        const t1Focus = (archTurn.tasks[0] && archTurn.tasks[0].focus) || (readOnlyRequest ? 'Analyze frontend architecture, key flows, and UI structure. Return changes: [].' : 'Implement primary code changes cleanly.');
-        const t2Focus = (archTurn.tasks[1] && archTurn.tasks[1].focus) || (readOnlyRequest ? 'Analyze backend APIs, data models, and configuration. Return changes: [].' : 'Add complementary utilities, error guards, or tests/docs cleanly.');
+        const t1Focus = (turn.tasks[0] && turn.tasks[0].focus) || (readOnlyRequest ? 'Analyze frontend architecture, key flows, and UI structure. Return changes: [].' : 'Implement primary code changes cleanly.');
+        const t2Focus = (turn.tasks[1] && turn.tasks[1].focus) || (readOnlyRequest ? 'Analyze backend APIs, data models, and configuration. Return changes: [].' : 'Add complementary utilities, error guards, or tests/docs cleanly.');
 
         const [b1Res, b2Res] = await Promise.all([
-          runOneModel(b1Cfg, 'Builder 1', `Architect summary: ${archTurn.message}\nAssigned focus: ${t1Focus}${extraCtx}`, null, { deferCommit: true }),
-          runOneModel(b2Cfg, 'Builder 2', `Architect summary: ${archTurn.message}\nAssigned focus: ${t2Focus}${extraCtx}`, null, { deferCommit: true }),
+          runOneModel(b1Cfg, 'Builder 1', `Architect summary: ${turn.message}\nAssigned focus: ${t1Focus}${turn.filesText}`),
+          runOneModel(b2Cfg, 'Builder 2', `Architect summary: ${turn.message}\nAssigned focus: ${t2Focus}${turn.filesText}`),
         ]);
         if (await isStopped(true)) return null;
 
@@ -7958,13 +8204,11 @@ async function aiRoute(env, b, ctx = null) {
         steps = steps.map((s, i) => i <= 1 ? { ...s, status: 'done' } : { ...s, status: 'in_progress' });
         emitIfOpen('steps', { steps });
         emitIfOpen('swarm', { swarm });
-        await pushProgress({}, uncommittedTok);
 
         // Phase 3: Reviewer merges parallel builder outputs
-        const revCfg = resolveSapphireModel(swarm[3].modelId);
         const combinedChanges = new Map();
         if (!readOnlyRequest) {
-          for (const ch of [...(archTurn.changes || []), ...(b1Turn.changes || []), ...(b2Turn.changes || [])]) {
+          for (const ch of [...turn.changes, ...(b1Turn.changes || []), ...(b2Turn.changes || [])]) {
             combinedChanges.set(ch.path, ch);
           }
         }
@@ -7981,22 +8225,28 @@ async function aiRoute(env, b, ctx = null) {
               `Builder 2 (${b2Cfg.name}) note: ${b2Turn.message} | changes: ${JSON.stringify(b2Turn.changes)}`,
               'Return final unified JSON with action ("write_files" if any file edits apply, else "done"), merged changes, commitMessage, completed steps, and clear final message.',
             ].join('\n');
-        const revRes = await runOneModel(revCfg, 'Reviewer', revPrompt, null, { deferCommit: true });
+        turn = { action: 'review', prompt: revPrompt, changes: [...combinedChanges.values()], commitMessage: b1Turn.commitMessage, message: [b1Turn.message, b2Turn.message].filter(Boolean)[0] || '' };
+        await saveJob();
+        if (bgAbort.signal.aborted) return null;
+      }
+      if (turn && turn.action === 'review') {
+        if (envType === 'cloud' && nearEnd(9)) return await handOn();   // (9: the keys' counts, six tries, saving the answer)
+        const revRes = await runOneModel(resolveSapphireModel(swarm[3].modelId), 'Reviewer', turn.prompt);
         if (await isStopped(true)) return null;
         const revTurn = parseCodeAgentTurn(revRes.raw);
-        const allChanges = readOnlyRequest ? [] : (revTurn.changes.length ? revTurn.changes : [...combinedChanges.values()]);
+        const allChanges = readOnlyRequest ? [] : (revTurn.changes.length ? revTurn.changes : turn.changes);
         const refused = cantWrite(allChanges, true);
         const finalChanges = allChanges.filter(c => !refused.includes(c));
         const refusedNote = refused.length ? `\n\nNot changed, because the whole file wasn't read: ${refused.map(c => c.path).join(', ')}.` : '';
         swarm = swarm.map((w, idx) => idx === 3 ? { ...w, status: 'done', note: readOnlyRequest ? 'Complete' : `${finalChanges.length} merged` } : w);
         emitIfOpen('swarm', { swarm });
 
+        const summary = (revTurn.message || turn.message || 'ULTRACODE swarm finished.') + refusedNote;
         if (!readOnlyRequest && finalChanges.length) {
-          const wr = await applyOrPauseWrites(finalChanges, revTurn.commitMessage || b1Turn.commitMessage || 'ULTRACODE swarm update', (revTurn.message || 'ULTRACODE swarm prepared file updates.') + refusedNote);
-          if (wr.paused || wr.stopped) return wr;
-        }
-        const summary = ([revTurn.message, b1Turn.message, b2Turn.message].filter(Boolean)[0] || 'ULTRACODE swarm finished.') + refusedNote;
-        return await finishCode(summary, revTurn.steps.length ? revTurn.steps : steps, commits);
+          turn = { action: 'write_files', changes: finalChanges, commitMessage: revTurn.commitMessage || turn.commitMessage || 'ULTRACODE swarm update', message: summary, steps: revTurn.steps.length ? revTurn.steps : steps, last: true };
+          await saveJob();
+          if (bgAbort.signal.aborted) return null;
+        } else return await finishCode(summary, revTurn.steps.length ? revTurn.steps : steps, commits);
       }
 
       // Standard single-agent iterative Code loop (or resuming right after Manual approval)
@@ -8006,9 +8256,9 @@ async function aiRoute(env, b, ctx = null) {
         const cur = curChats.find(c => c.id === chatId);
         const pa = cur && cur.run && cur.run.pendingApproval;
         if (pa && pa.changes && pa.changes.length) {
-          const wr = await applyOrPauseWrites(pa.changes, pa.commitMessage, pa.summary);
-          if (wr.paused || wr.stopped) return wr;
-          return await finishCode(wr.newCommits.length ? `Applied ${wr.newCommits.length} approved change(s).` : 'No file was changed.', steps, commits);
+          turn = { action: 'write_files', changes: pa.changes, commitMessage: pa.commitMessage, message: pa.summary, steps, approved: true, last: true };
+          await saveJob();
+          if (bgAbort.signal.aborted) return null;
         }
       }
 
@@ -8022,18 +8272,28 @@ async function aiRoute(env, b, ctx = null) {
       emitIfOpen('steps', { steps });
 
       let refusedMsg = '';
-      for (let stepIdx = 0; stepIdx < 6; stepIdx++) {
+      while (turn || step < AI_CODE_TURNS) {
         if (await isStopped()) return null;
-        const modelTurn = await runOneModel(modelCfg, '', null);
-        if (await isStopped(true)) return null;
-        const turn = parseCodeAgentTurn(modelTurn.raw);
-        if (turn.steps.length) steps = turn.steps;
-        emitIfOpen('steps', { steps });
+        if (!turn) {
+          if (envType === 'cloud' && nearEnd(4)) return await handOn();   // (4: the keys' counts, one try, saving the answer)
+          let raw;
+          try { ({ raw } = await runOneModel(modelCfg, '', null)); }
+          catch (err) {
+            if (envType === 'cloud' && did && err && err.extra && err.extra.callFull) return await handOn();   // (busy keys used this call up: the next one tries them all)
+            throw err;
+          }
+          step++;
+          turn = { ...parseCodeAgentTurn(raw), raw };
+          if (turn.steps.length) steps = turn.steps;
+          emitIfOpen('steps', { steps });
+          if (turn.action !== 'done') await saveJob();   // (the last answer is saved with the end)
+          if (bgAbort.signal.aborted) return null;
+        }
 
         if (turn.action === 'ask_question' && turn.question) {
           const qPause = await mutateAiState(env, me.name, today, ({ chats }) => {
             const cur = chats.find(c => c.id === chatId);
-            if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
+            if (!ours(cur)) return { abort: true };
             const msgObj = {
               role: 'assistant',
               text: turn.message || turn.question.prompt,
@@ -8046,84 +8306,75 @@ async function aiRoute(env, b, ctx = null) {
               ...cur,
               ...(turn.title ? { title: turn.title } : {}),
               updatedAt: Date.now(),
-              run: { ...cur.run, status: 'waiting_question', pendingQuestion: turn.question, steps, commits, updatedAt: Date.now(), continuation: { fileTree, history: [...history, { role: 'assistant', text: modelTurn.raw }], seen } },
+              run: { ...cur.run, status: 'waiting_question', pendingQuestion: turn.question, steps, commits, updatedAt: Date.now(), continuation: { fileTree, history: [...history, { role: 'assistant', text: turn.raw }], seen } },
               messages: [...cur.messages, msgObj].slice(-AI_MAX_MSGS),
             };
             return { chats: [updated, ...chats.filter(c => c.id !== chatId)], updated };
           });
           const safeChat = qPause && qPause.updated ? publicAiChats([qPause.updated])[0] : null;
           emitIfOpen('question', { chatId, question: turn.question, steps, chat: safeChat });
-          return { ok: true, chatId, chat: safeChat, chats: qPause ? publicAiChats(qPause.chats) : [], waitingQuestion: turn.question };
+          return { ok: true, chatId, chat: safeChat, chats: (qPause && qPause.chats) ? publicAiChats(qPause.chats) : [], waitingQuestion: turn.question };
         }
 
         if (turn.action === 'read_files' && turn.files.length) {
           if (envType === 'local') {
-            history = [...history, { role: 'assistant', text: modelTurn.raw }];
+            history = [...history, { role: 'assistant', text: turn.raw }];
             return await pauseForLocalRead(turn.files);
           }
-          const readRes = await Promise.all(turn.files.slice(0, 6).map(fp => ghReadFile(env, ghData.token, repo, branch || 'main', fp)));
+          const files = turn.files.slice(0, 6);
+          if (nearEnd(0, files.length)) return await handOn();
+          const readRes = await Promise.all(files.map(fp => ghReadFile(env, ghData.token, repo, branch || 'main', fp)));
+          did = true;
           const toolText = 'Read files result:\n' + readFilesText(readRes, seen);
-          history = [...history, { role: 'assistant', text: modelTurn.raw }, { role: 'user', text: toolText }];
-        } else if (!readOnlyRequest && turn.action === 'write_files' && cantWrite(turn.changes, envType === 'local').length) {
+          history = trimHistory([...history, { role: 'assistant', text: turn.raw }, { role: 'user', text: toolText }], seen);
+        } else if (!readOnlyRequest && turn.action === 'write_files' && !turn.last && !turn.made && cantWrite(turn.changes, envType === 'local').length) {
           const names = cantWrite(turn.changes, envType === 'local').map(c => c.path).join(', ');
           refusedMsg = `Nothing was changed. These files weren't read whole: ${names}.`;
-          history = [...history, { role: 'assistant', text: modelTurn.raw }, { role: 'user', text: `Nothing was written: a write replaces the whole file, and you haven't read all of ${names}. Read each one on its own first. If one is still cut then, leave it out and tell the user it's too long to edit here.` }];
-        } else if (!readOnlyRequest && turn.action === 'write_files' && turn.changes.length) {
+          history = [...history, { role: 'assistant', text: turn.raw }, { role: 'user', text: `Nothing was written: a write replaces the whole file, and you haven't read all of ${names}. Read each one on its own first. If one is still cut then, leave it out and tell the user it's too long to edit here.` }];
+        } else if (!readOnlyRequest && turn.action === 'write_files' && (turn.changes.length || turn.made)) {
           refusedMsg = '';
-          const wr = await applyOrPauseWrites(turn.changes, turn.commitMessage, turn.message);
-          if (wr.paused || wr.stopped) return wr;
-          if (turn.message && (turn.steps.length && turn.steps.every(s => s.status === 'done'))) {
+          const wr = await applyOrPauseWrites();
+          if ('leave' in wr) return wr.leave;
+          if (turn.approved) return await finishCode(wr.newCommits.length ? `Applied ${wr.newCommits.length} approved change(s).` : 'No file was changed.', steps, commits);
+          if (turn.last || (turn.message && turn.steps.length && turn.steps.every(s => s.status === 'done'))) {
             return await finishCode(turn.message, turn.steps, commits);
           }
-          history = [...history, { role: 'assistant', text: modelTurn.raw }, { role: 'user', text: `Applied ${wr.newCommits.length} GitHub commit(s): ${wr.newCommits.map(c => c.path + ' (' + c.sha + ')').join(', ')}.${notes.length ? ' ' + notes.join(' ') : ''} Now return action "done" with final summary.` }];
+          history = [...history, { role: 'assistant', text: turn.raw }, { role: 'user', text: `Applied ${wr.newCommits.length} GitHub commit(s): ${wr.newCommits.map(c => c.path + ' (' + c.sha + ')').join(', ')}.${notes.length ? ' ' + notes.join(' ') : ''} Now return action "done" with final summary.` }];
         } else {
           if (readOnlyRequest && turn.changes.length) notes.push('Nothing was changed, because you asked for no changes.');
           return await finishCode(turn.message || 'Done.', turn.steps.length ? turn.steps : steps, commits);
         }
 
-        // Frixion was closed: the next steps go to a new call of this server
-        if (envType === 'cloud' && isStreamClosed() && waitUntilFn && reqUrl && Date.now() - startWall > 15000 && stepIdx < 5) {   // (a closed page leaves this copy about 30 seconds)
-          const contOk = await mutateAiState(env, me.name, today, ({ chats }) => {
-            const cur = chats.find(c => c.id === chatId);
-            if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
-            const updated = { ...cur, run: { ...cur.run, steps, commits, continuation: { fileTree, history, seen }, updatedAt: Date.now() } };
-            return { chats: [updated, ...chats.filter(c => c.id !== chatId)] };
-          });
-          const sig = contOk && contOk.ok ? await signContinueToken(env, me.name, chatId, runId) : '';
-          if (sig) {
-            waitUntilFn(fetch(reqUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-Sapphire-Continue': sig },
-              body: JSON.stringify({ action: 'continue_bg', name: me.name, chatId, runId }),
-            }).catch(() => {}));
-            return null;
-          }
-        }
+        turn = null;
       }
-      return await finishCode(refusedMsg || 'Code run finished.', steps, commits);
+      return await finishCode(refusedMsg || `Stopped after ${AI_CODE_TURNS} steps. Send a message to continue.`, steps, commits, false);
     } catch (err) {
-      await mutateAiState(env, me.name, today, ({ chats }) => {
+      const end = await mutateAiState(env, me.name, today, ({ chats }) => {
         const cur = chats.find(c => c.id === chatId);
-        if (!cur || !cur.run || cur.run.id !== runId || cur.run.stopRequested) return { abort: true };
-        const msg = ((err && err.message) || 'Code run stopped with an error.') + (saved.length ? `\n\nAlready saved: ${saved.map(c => c.path).join(', ')}.` : '');
+        if (!ours(cur)) return { abort: true };
+        const msg = ((err && err.message) || 'Code run stopped with an error.') + (commits.length ? `\n\nAlready saved: ${commits.map(c => c.path).join(', ')}.` : '');
         const updated = {
           ...cur,
           updatedAt: Date.now(),
           run: { ...cur.run, status: 'error', error: msg, steps: markStoppedSteps(steps), commits, updatedAt: Date.now() },
-          messages: [...cur.messages, { role: 'assistant', text: msg, at: Date.now(), model: modelCfg.id, effort: effortCfg.id, perm: permCfg.id, steps: markStoppedSteps(steps), ...(saved.length ? { commits } : {}) }].slice(-AI_MAX_MSGS),
+          messages: [...cur.messages, { role: 'assistant', text: msg, at: Date.now(), model: modelCfg.id, effort: effortCfg.id, perm: permCfg.id, steps: markStoppedSteps(steps), ...(commits.length ? { commits } : {}) }].slice(-AI_MAX_MSGS),
         };
         const outDelta = uncommittedTok;
         return { chats: [updated, ...chats.filter(c => c.id !== chatId)], ...(outDelta > 0 ? { usageDelta: outDelta } : {}) };
       });
+      if (end && end.ok) uncommittedTok = 0;
       throw err;
+    } finally {
+      if (uncommittedTok >= 1) await commitAiUsageOnly(env, me.name, today, uncommittedTok, qInfo.tier).catch(() => {});   // (stopped right after an answer: it counts all the same)
     }
   }
 
-  // Launch helper shared by 'send', 'answer', 'code_tool_result', 'continue_bg'
-  async function launchStreamingOrBgRun(runnerFn, { wantStream, chatId, runId, initialStartPayload }) {
+  // Launch helper shared by 'send', 'answer', 'code_tool_result', 'continue', 'continue_bg' and 'poll'
+  // (answer: nothing is told while it works, only spaces to keep the line open, and then this as plain JSON. closed: nobody listens)
+  async function launchStreamingOrBgRun(runnerFn, { wantStream, chatId, runId, initialStartPayload, answer = null, closed = false }) {
     const runKey = `${me.name}:${chatId}`;
     const prevRun = ACTIVE_RUNS.get(runKey);
-    if (prevRun && prevRun.runId !== runId) {
+    if (prevRun) {
       prevRun.stopped = true;
       try { prevRun.controller.abort(); } catch (_) {}
     }
@@ -8132,15 +8383,13 @@ async function aiRoute(env, b, ctx = null) {
 
     const cleanupMap = () => {
       const cur = ACTIVE_RUNS.get(runKey);
-      if (cur && cur.runId === runId) ACTIVE_RUNS.delete(runKey);
+      if (cur && cur.controller === bgAbort) ACTIVE_RUNS.delete(runKey);   // (the job's next call has the same runId)
     };
 
-    if (!wantStream) {
-      try {
-        return await runnerFn({ emit: () => {}, bgAbort, isStreamClosed: () => false });
-      } finally {
-        cleanupMap();
-      }
+    if (!wantStream && !answer) {
+      const going = runnerFn({ emit: () => {}, bgAbort, isStreamClosed: () => closed }).finally(cleanupMap);
+      if (closed && waitUntilFn) waitUntilFn(going.catch(() => {}));   // (whoever called this goes away before it's done)
+      return await going;
     }
 
     const { readable, writable } = new TransformStream();
@@ -8158,8 +8407,8 @@ async function aiRoute(env, b, ctx = null) {
         return writer.write(bytes).catch(() => { streamClosed = true; });
       });
     };
-    const emit = (ev, obj) => writeRaw(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`);
-    const heartbeat = setInterval(() => writeRaw(': keepalive\n\n'), 10000);
+    const emit = answer ? () => {} : (ev, obj) => writeRaw(`event: ${ev}\ndata: ${JSON.stringify(obj)}\n\n`);
+    const heartbeat = setInterval(() => writeRaw(answer ? ' ' : ': keepalive\n\n'), 10000);
 
     const bgPromise = (async () => {
       try {
@@ -8174,6 +8423,7 @@ async function aiRoute(env, b, ctx = null) {
       } finally {
         clearInterval(heartbeat);
         cleanupMap();
+        if (answer && !streamClosed) writeRaw(JSON.stringify(await answer().catch(e => ({ error: (e && e.message) || 'Could not read Frixion.' }))));
         await writeChain.catch(() => {});
         if (!streamClosed) {
           streamClosed = true;
@@ -8187,7 +8437,7 @@ async function aiRoute(env, b, ctx = null) {
     return new Response(readable, {
       status: 200,
       headers: {
-        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Content-Type': answer ? 'application/json' : 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-store',
         'X-Accel-Buffering': 'no',
         ...CORS,
@@ -8201,38 +8451,15 @@ async function aiRoute(env, b, ctx = null) {
     return (pDoc && pDoc.data && pDoc.data.connected && typeof pDoc.data.token === 'string') ? pDoc.data.token.trim() : '';
   };
 
-  if (action === 'continue_bg') {
-    const cid = String((b && b.chatId) || '').trim();
-    const runId = String((b && b.runId) || '').trim();
-    const { prof, usageDoc, chatsDoc, infDoc, puterDoc } = await readAiStateDocs(env, me.name);
-    const u = prof && prof.data ? prof.data : {};
-    const qInfo = aiLimitsOf(u, hasInfTokens(infDoc, me.name));
-    const usedBefore = usageDoc && usageDoc.data && usageDoc.data.day === today ? Math.max(0, Number(usageDoc.data.used) || 0) : 0;
-    const puterToken = resolvePuterTokenFrom(b, puterDoc);
-    const chats = sanitizeAiChats(chatsDoc && chatsDoc.data && chatsDoc.data.chats, AI_CHATS_OWNER_CAP);
-    const ch = chats.find(c => c.id === cid);
-    if (!ch || !ch.run || ch.run.id !== runId || ch.run.status !== 'running' || ch.run.stopRequested) return { ok: true, skipped: true };
-    const cont = ch.run.continuation || {};
-    const bgAbort = new AbortController();
-    ACTIVE_RUNS.set(`${me.name}:${cid}`, { runId, controller: bgAbort, stopped: false });
-    try {
-      const going = executeCodeRun({
-        chatId: cid, runId,
-        envType: ch.env || 'cloud', repo: ch.repo || '', branch: ch.branch || 'main',
-        localFolderName: ch.localFolderName || '', ultracode: !!ch.ultracode,
-        initialTree: cont.fileTree || [], initialHistory: cont.history || ch.messages.map(m => ({ role: m.role, text: m.text })),
-        initialSteps: ch.run.steps || [], initialSwarm: ch.run.swarm || [], initialCommits: ch.run.commits || [],
-        modelCfg: resolveSapphireModel(ch.run.model), effortCfg: resolveSapphireEffort(ch.run.effort), permCfg: resolveSapphirePerm(ch.run.perm),
-        qInfo, usedBefore, puterToken, emit: () => {}, bgAbort, isStreamClosed: () => true, reqUrl: ctx && ctx.request ? ctx.request.url : '',
-        readOnly: !!ch.run.readOnly, initialSeen: cont.seen,
-      });
-      if (waitUntilFn) waitUntilFn(going.catch(() => {}));   // (whoever called this goes away before it's done)
-      await going;
-    } finally {
-      const m = ACTIVE_RUNS.get(`${me.name}:${cid}`);
-      if (m && m.runId === runId) ACTIVE_RUNS.delete(`${me.name}:${cid}`);
-    }
-    return { ok: true };
+  // The next call of a Code job: the page that has it asks for it, or this server itself when Frixion was closed
+  if (action === 'continue' || action === 'continue_bg') {
+    const own = action === 'continue', cid = String((b && b.chatId) || '').trim(), runId = String((b && b.runId) || '').trim();
+    if (own) slowDown('ai_next:' + me.name, 60);
+    const now = await stateNow();
+    if (!own && (!now.prof || bannedNow(now.prof.data) || await jailedNow(now.prof))) return { ok: true, skipped: true };
+    const ch = await takeRun(env, me.name, cid, runId, 0, now.chatsDoc);
+    if (!ch) return own ? { ...now.answer, skipped: true } : { ok: true, skipped: true };
+    return (await launchStreamingOrBgRun(nextCall(ch, now), { wantStream: own && b.stream === true, chatId: cid, runId, closed: !own, initialStartPayload: { runId, steps: ch.run.steps || [], swarm: ch.run.swarm || [], saved: (ch.run.commits || []).length } })) || { ok: true };
   }
 
   // Each answer is counted while it's written, so many at once would go past the day's tokens
@@ -8474,7 +8701,7 @@ async function aiRoute(env, b, ctx = null) {
         const updated = {
           ...cur,
           updatedAt: Date.now(),
-          run: { ...cur.run, id: runId, status: 'running', stopRequested: false, updatedAt: Date.now() },
+          run: { ...cur.run, id: runId, status: 'running', part: 0, waiting: 0, lost: 0, continuation: null, stopRequested: false, updatedAt: Date.now() },
           messages: [...cur.messages, { role: 'user', text: 'Approved proposed changes.', at: Date.now() }].slice(-AI_MAX_MSGS),
         };
         return { chats: [updated, ...cList.filter(x => x.id !== cid)], updated };
@@ -8507,7 +8734,7 @@ async function aiRoute(env, b, ctx = null) {
         const updated = {
           ...cur,
           updatedAt: Date.now(),
-          run: { ...cur.run, id: runId, status: 'running', pendingQuestion: null, readOnly, stopRequested: false, updatedAt: Date.now() },
+          run: { ...cur.run, id: runId, status: 'running', part: 0, waiting: 0, lost: 0, continuation: null, pendingQuestion: null, readOnly, stopRequested: false, updatedAt: Date.now() },
           messages: nextMsgs.slice(-AI_MAX_MSGS),
         };
         return { chats: [updated, ...cList.filter(x => x.id !== cid)], updated };
@@ -8536,7 +8763,7 @@ async function aiRoute(env, b, ctx = null) {
       const updated = {
         ...cur,
         updatedAt: Date.now(),
-        run: { ...cur.run, id: runId, status: 'running', clientTool: null, stopRequested: false, updatedAt: Date.now() },
+        run: { ...cur.run, id: runId, status: 'running', part: 0, waiting: 0, lost: 0, continuation: null, clientTool: null, stopRequested: false, updatedAt: Date.now() },
       };
       return { chats: [updated, ...cList.filter(x => x.id !== cid)], updated };
     });

@@ -45,7 +45,7 @@ const st = {
   tab: 'market',     // 'market' | 'console' | 'launder' | 'privacy'
   activeTier: 1,
   scanResult: null,
-  session: null,     // { ...from server, twoFaOk, crackOk, crackedCard, maxSteal, honeypot }
+  session: null,     // the hack that's open: { ...the open stage from the server, target, cardId, t0, crackedCard, maxSteal }
   pollTimer: null,
   clickQueue: 0,          // window clicks not sent yet (each one is sent as delta 1; the server multiplies by click power)
   clickQueueOd: false,    // one batch shares one Overdrive flag
@@ -1028,8 +1028,8 @@ function renderHackStage() {
     btn.onclick = async () => {
       btn.disabled = true;
       try {
-        const res = await hackCall('hack_start', { target: st.scanResult.target, cardId: btn.dataset.hackCard, tier: st.activeTier });
-        st.session = { ...res, target: st.scanResult.target, cardId: btn.dataset.hackCard, twoFaOk: !res.require2fa, crackOk: !res.requireCrack };
+        const res = await hackCall('hack_start', { v: 2, target: st.scanResult.target, cardId: btn.dataset.hackCard, tier: st.activeTier });
+        st.session = { ...res, target: st.scanResult.target, cardId: btn.dataset.hackCard };
         renderHackStage();
       } catch (err) {
         if (typeof toast === 'function') toast(err.message || 'Cannot breach card.', 'error');
@@ -1080,127 +1080,177 @@ function renderSessionChallenge(area) {
     return;
   }
 
-  // Step A: Interactive 2FA Minigame
-  if (!s.twoFaOk) {
-    const pinsNeeded = s.twoFaLevel === 'extreme' ? 4 : s.twoFaLevel === 'hard' ? 3 : s.twoFaLevel === 'medium' ? 2 : 1;
-    area.innerHTML = `<div class="hc-step-box">
-      <div class="hcs-title">STAGE 1: 2FA LOCK BYPASS (${e(String(s.twoFaLevel || 'hard').toUpperCase())})</div>
-      <p class="hcs-sub">Click "Lock Pin" when the signal bar enters the highlighted target window (${pinsNeeded} pin${pinsNeeded === 1 ? '' : 's'}).</p>
-      <div class="hc-bar-track"><div class="hc-bar-zone" id="hc-2fa-zone"></div><div class="hc-bar-needle" id="hc-2fa-needle"></div></div>
-      <div class="hc-2fa-foot"><span id="hc-2fa-prog">Pins locked: 0 / ${pinsNeeded}</span><button type="button" class="btn-accent-inline slim" id="hc-2fa-hit">Lock Pin</button></div>
-    </div>`;
-    let pos = 10, dir = 1, lockedCount = 0;
-    const speed = s.twoFaLevel === 'extreme' ? 4.4 : s.twoFaLevel === 'hard' ? 3.5 : s.twoFaLevel === 'medium' ? 2.6 : 2.1;
-    const zoneW = s.twoFaLevel === 'extreme' ? 20 : s.twoFaLevel === 'hard' ? 24 : 34;
-    let zoneLeft = 36;
-    const syncZone = () => {
-      const z = $('hc-2fa-zone');
-      if (z) { z.style.left = zoneLeft + '%'; z.style.width = zoneW + '%'; }
-    };
-    syncZone();
-    const tmr = setInterval(() => {
-      if (!$('hc-2fa-needle') || !st.session) { clearInterval(tmr); return; }
-      pos += dir * speed;
-      if (pos >= 96) { pos = 96; dir = -1; }
-      if (pos <= 4) { pos = 4; dir = 1; }
-      $('hc-2fa-needle').style.left = pos + '%';
-    }, 20);
-    $('hc-2fa-hit').onclick = async () => {
-      if (pos >= zoneLeft && pos <= zoneLeft + zoneW) {
-        lockedCount++;
-        if (lockedCount >= pinsNeeded) {
-          clearInterval(tmr);
-          s.twoFaOk = true;
-          renderHackStage();
-          return;
-        }
-        zoneLeft = 12 + Math.floor(Math.random() * (76 - zoneW));
-        syncZone();
-        $('hc-2fa-prog').textContent = `Pins locked: ${lockedCount} / ${pinsNeeded}`;
-      } else {
-        clearInterval(tmr);
-        $('hc-2fa-hit').disabled = true;   // (one miss, one try)
-        try {
-          const r = await hackCall('hack_submit', { sessionId: s.sessionId, target: s.target, passed: false, captchaAnswer: '' });
-          noteFailedTry(s, r);
-          if (typeof toast === 'function') toast(r.why || '2FA bypass missed.', 'error');
-        } catch (_) {}
-        st.session = null;
-        await refreshHackStatus();
-        renderHackStage();
-      }
-    };
+  area.onkeydown = ev => { if (ev.repeat && ev.target.closest('button')) ev.preventDefault(); };   // (a key held down is one press)
+  if (s.stage === 'pin') renderPinStage(area, s);
+  else if (s.stage === 'bytes') renderBytesStage(area, s);
+  else renderCaptchaStage(area, s);
+  area.scrollIntoView({ block: 'nearest' });   // (a phone's window is lower than the console)
+}
+
+// ---- The stages of a hack. The server opens each one, keeps what's right and judges every answer (frixion-hack.js's
+// hack_step and hack_submit); the page shows the open one and sends what was pressed, with the step's number (n). ----
+
+// Where the needle is `ms` after it started, and whether it was in the window (the same as in frixion-hack.js)
+function needleAt(ms, speed) {
+  const way = (6 + ms / 20 * speed) % 184;
+  return 4 + (way > 92 ? 184 - way : way);
+}
+function pinHit(at, speed, zone, width) {
+  const a = needleAt(Math.max(0, at - 40), speed), b = needleAt(at, speed);
+  return Math.min(a, b) <= zone + width && Math.max(a, b) >= zone;
+}
+
+// Sends one answer; the stage's buttons are off until the server's is here. It didn't get through: the reason is shown
+// and `again` runs, nothing is lost. Otherwise what comes next is on screen: the stage after it, the card, or the list.
+async function sendStage(area, s, action, body, again) {
+  if (s.busy) return;
+  s.busy = true;
+  const off = [...area.querySelectorAll('button:not(:disabled)')];
+  off.forEach(b => { b.disabled = true; });
+  const pressedAt = performance.now();
+  let res;
+  try { res = await hackCall(action, { sessionId: s.sessionId, n: s.n, ...body }); }
+  catch (err) {
+    s.busy = false;
+    if (st.session !== s) return;
+    if (typeof toast === 'function') toast(err.message || 'Verification failed.', 'error');
+    if (err.status === 404) { st.session = null; renderHackStage(); return; }   // (it ran out, or the card is gone)
+    off.forEach(b => { b.disabled = false; });
+    if (again) again();
     return;
   }
+  s.busy = false;
+  if (st.session !== s) return;   // (another card or account by now)
+  if (res.honeypot) {
+    const before = Number(st.data && st.data.wanted && st.data.wanted.stars) || 0;
+    st.session = null;
+    applyHackState(res);
+    if (typeof toast === 'function') toast(`That was a Honeypot Decoy Card. 0 Orbs${(Number(res.stars) || 0) > before ? ' and +1 Wanted Star' : ''}.`, 'error');
+    renderHackWindow();
+    return;
+  }
+  if (!res.ok) {
+    s.busy = true;
+    await new Promise(r => setTimeout(r, Math.max(0, 700 - (performance.now() - pressedAt))));   // (long enough to see where it went wrong)
+    if (st.session !== s) return;
+    st.session = null;
+    noteFailedTry(s, res);
+    if (typeof toast === 'function') toast(res.why || 'Breach rejected by FBI.', 'error');
+    await refreshHackStatus();
+    renderHackStage();
+    return;
+  }
+  if (res.cracked) {
+    s.crackedCard = res.card;
+    s.maxSteal = res.maxSteal;
+    if (res.flashbang) noteFlashbang(res.flashbang);   // (#128: that card's owner had a Flashbang Trigger)
+  } else {
+    Object.assign(s, res);
+    s.picked = [];
+  }
+  renderHackStage();
+}
+// The keyboard goes on where the new stage is, if it was in this window (or nowhere) before.
+function focusStage(el) {
+  const at = document.activeElement;
+  if (el && (!at || at === document.body || at.closest('#hack-win'))) el.focus({ preventScroll: true });
+}
+// The server's picture and the button for another one. How wide it is stands at the start of the file: so nothing jumps
+// when it's drawn.
+const pictureWidth = url => { const head = atob(String(url).slice(22, 50)); return head.charCodeAt(18) * 256 + head.charCodeAt(19); };
+const pictureHtml = (s, alt) => `<div class="hc-pic-row">
+      <img class="hc-pic" src="${e(s.picture)}" width="${pictureWidth(s.picture)}" alt="${e(alt)}" draggable="false">
+      <button type="button" class="btn-secondary slim" id="hc-new-pic"${s.newPictures > 0 ? '' : ' disabled'}>New picture (${Number(s.newPictures) || 0})</button>
+    </div>`;
+const wirePicture = (area, s) => { $('hc-new-pic').onclick = () => sendStage(area, s, 'hack_step', { step: 'picture' }).then(() => { if (st.session === s && s.newPictures === 0 && typeof eggFindOnce === 'function') eggFindOnce('fresheyes'); }); };
 
-  const crackNeed = Math.max(2, Math.min(6, Number(s.crackSteps) || 3));
-  // Step B: Hard Work Cracker (Lower Tiers 1 & 2) + FBI CAPTCHA
+// Stage 1: the needle runs by the clock from the moment it's first shown; a press sends how long that was.
+function renderPinStage(area, s) {
   area.innerHTML = `<div class="hc-step-box">
-    ${s.requireCrack ? `
-      <div class="hcs-title">STAGE 2: LOWER-TIER PAN/CVV KEY DECRYPTION (${e(String(s.hackDifficulty || 'Standard').toUpperCase())})</div>
-      <p class="hcs-sub">Tier ${s.tier} requires decoding all ${crackNeed} cipher bytes below before the FBI CAPTCHA unlocks card details.</p>
-      <div class="hc-crack-grid" id="hc-crack-grid"></div>
-    ` : ''}
-    <div class="hcs-title">${s.requireCrack ? 'STAGE 3' : 'STAGE 2'}: ${FBI_ICON_SVG} FBI CAPTCHA CHECK</div>
-    <div class="hcs-captcha-q">${e(s.captchaQuestion)}</div>
+    <div class="hcs-title">STAGE 1: 2FA LOCK BYPASS (${e(String(s.twoFaLevel || 'hard').toUpperCase())})</div>
+    <p class="hcs-sub">Click "Lock Pin" when the signal bar enters the highlighted target window (${s.pins} pin${s.pins === 1 ? '' : 's'}).</p>
+    <div class="hc-bar-track"><div class="hc-bar-zone" id="hc-2fa-zone" style="left:${s.zone}%;width:${s.width}%"></div><div class="hc-bar-needle" id="hc-2fa-needle"></div></div>
+    <div class="hc-2fa-foot"><span id="hc-2fa-prog">Pins locked: ${s.locked} / ${s.pins}</span><button type="button" class="btn-accent-inline slim" id="hc-2fa-hit">Lock Pin</button></div>
+  </div>`;
+  const needle = $('hc-2fa-needle'), zone = $('hc-2fa-zone'), btn = $('hc-2fa-hit');
+  const shown = performance.now();
+  if (!s.t0) s.t0 = shown;
+  let at = 0, stopped = false, down = 0;   // at: the press that's on its way
+  const draw = () => {
+    if (!needle.isConnected || !st.winOpen) return;
+    needle.style.left = needleAt(stopped ? at : performance.now() - s.t0, s.speed) + '%';
+    if (!stopped) requestAnimationFrame(draw);
+  };
+  draw();
+  const press = () => {
+    if (s.busy || performance.now() - shown < 250) return;   // (sooner it's the second half of a double click)
+    if (!at) {
+      at = Math.round(performance.now() - s.t0);
+      const hit = pinHit(at, s.speed, s.zone, s.width);
+      zone.classList.add(hit ? 'is-hit' : 'is-miss');
+      if (hit) $('hc-2fa-prog').textContent = `Pins locked: ${s.locked + 1} / ${s.pins}`;
+      else { stopped = true; draw(); }   // (one miss, one try)
+    }
+    sendStage(area, s, 'hack_step', { step: 'pin', at }, () => { btn.textContent = 'Send again'; focusStage(btn); });   // (the same press again)
+  };
+  // Pressing down counts, so the needle is where you saw it. A click without one before it comes from the keyboard.
+  btn.onpointerdown = ev => { if (ev.button === 0) { down = performance.now(); press(); } };
+  btn.onclick = ev => { if (!down || (!ev.detail && performance.now() - down > 800)) press(); };
+  focusStage(btn);
+}
+
+// Stage 2 (Tiers 1 and 2): the bytes in the order the picture shows. They're sent with the last one.
+function renderBytesStage(area, s) {
+  const picked = s.picked || (s.picked = []);
+  area.innerHTML = `<div class="hc-step-box">
+    <div class="hcs-title">STAGE ${s.require2fa ? 2 : 1}: LOWER-TIER PAN/CVV KEY DECRYPTION (${e(String(s.hackDifficulty || 'Standard').toUpperCase())})</div>
+    <p class="hcs-sub">Press the bytes in the order shown.</p>
+    ${pictureHtml(s, 'Picture with the order of the bytes')}
+    <div class="hc-crack-grid${s.bytes.length > 4 ? ' is-many' : ''}">${s.bytes.map(b => `<button type="button" class="btn-secondary slim hc-byte-btn" data-byte="${e(b)}"></button>`).join('')}</div>
+    <div class="hc-2fa-foot"><span id="hc-byte-prog"></span><button type="button" class="btn-secondary slim" id="hc-byte-clear">Clear</button></div>
+  </div>`;
+  wirePicture(area, s);
+  const btns = [...area.querySelectorAll('[data-byte]')];
+  const paint = () => {
+    btns.forEach(b => {
+      const no = picked.indexOf(b.dataset.byte) + 1;
+      b.innerHTML = `${no ? `<span class="hc-byte-no">${no}</span>` : ''}${e(b.dataset.byte)}`;
+      b.classList.toggle('on', !!no);
+      b.disabled = !!no;
+    });
+    $('hc-byte-prog').textContent = `Bytes pressed: ${picked.length} / ${btns.length}`;
+    $('hc-byte-clear').disabled = !picked.length;
+    focusStage(btns.find(b => !b.disabled));
+  };
+  btns.forEach(b => {
+    b.onclick = () => {
+      if (s.busy) return;
+      picked.push(b.dataset.byte);
+      paint();
+      if (picked.length === btns.length) sendStage(area, s, 'hack_step', { step: 'bytes', order: picked }, () => { picked.pop(); paint(); });   // (press the last one again)
+    };
+  });
+  $('hc-byte-clear').onclick = () => { if (!s.busy) { picked.length = 0; paint(); } };
+  paint();
+}
+
+// The last stage: the sum in the picture
+function renderCaptchaStage(area, s) {
+  area.innerHTML = `<div class="hc-step-box">
+    <div class="hcs-title">STAGE ${1 + !!s.require2fa + !!s.requireCrack}: ${FBI_ICON_SVG} FBI CAPTCHA CHECK</div>
+    <div class="hcs-captcha-q">FBI Gate: solve the sum and enter ${e(s.tag)}-&lt;sum&gt;</div>
+    ${pictureHtml(s, 'Picture with a sum')}
     <div class="hc-scan-row">
-      <input type="text" id="hc-cap-in" class="fld-input" placeholder="Enter exact solved token...">
+      <input type="text" id="hc-cap-in" class="fld-input" placeholder="Enter exact solved token..." maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <button type="button" class="btn-accent-inline slim" id="hc-cap-submit">Extract Card Info</button>
     </div>
   </div>`;
-
-  if (s.requireCrack && !s.crackOk) {
-    const grid = $('hc-crack-grid');
-    const glyphs = ['0xA7', '0x3F', '0xC9', '0x1B', '0x7E', '0xD4'];
-    const decoded = Array.from({ length: crackNeed }, () => false);
-    const targetSeq = [1, 2, 0, 3, 5, 4];
-    grid.innerHTML = Array.from({ length: crackNeed }, (_, idx) => `
-      <button type="button" class="btn-secondary slim hc-byte-btn" data-byte="${idx}">Byte #${idx + 1}: Locked (${glyphs[targetSeq[idx % targetSeq.length]]})</button>
-    `).join('');
-    grid.querySelectorAll('[data-byte]').forEach(b => {
-      b.onclick = () => {
-        const i = Number(b.dataset.byte);
-        decoded[i] = true;
-        b.classList.add('on');
-        b.textContent = `Byte #${i + 1}: Decoded`;
-        if (decoded.every(Boolean)) s.crackOk = true;
-      };
-    });
-  } else {
-    s.crackOk = true;
-  }
-
-  $('hc-cap-submit').onclick = async () => {
-    if (!s.crackOk) { if (typeof toast === 'function') toast(`Decode all ${crackNeed} cipher bytes first.`, 'error'); return; }
-    const ans = ($('hc-cap-in').value || '').trim();
-    $('hc-cap-submit').disabled = true;
-    try {
-      const res = await hackCall('hack_submit', { sessionId: s.sessionId, target: s.target, passed: true, captchaAnswer: ans });
-      if (res.honeypot) {
-        const before = Number(st.data && st.data.wanted && st.data.wanted.stars) || 0;
-        st.session = null;
-        applyHackState(res);
-        if (typeof toast === 'function') toast(`That was a Honeypot Decoy Card. 0 Orbs${(Number(res.stars) || 0) > before ? ' and +1 Wanted Star' : ''}.`, 'error');
-        renderHackWindow();
-        return;
-      }
-      if (!res.ok) {
-        st.session = null;
-        noteFailedTry(s, res);
-        if (typeof toast === 'function') toast(res.why || 'Breach rejected by FBI.', 'error');
-        await refreshHackStatus();
-        renderHackStage();
-        return;
-      }
-      s.crackedCard = res.card;
-      s.maxSteal = res.maxSteal;
-      if (res.flashbang) noteFlashbang(res.flashbang);   // (#128: that card's owner had a Flashbang Trigger)
-      renderHackStage();
-    } catch (err) {
-      if (typeof toast === 'function') toast(err.message || 'Verification failed.', 'error');
-      if ($('hc-cap-submit')) $('hc-cap-submit').disabled = false;
-    }
-  };
+  wirePicture(area, s);
+  const inp = $('hc-cap-in');
+  const send = () => { const ans = inp.value.trim(); if (ans) sendStage(area, s, 'hack_submit', { captchaAnswer: ans }); else inp.focus(); };
+  $('hc-cap-submit').onclick = send;
+  inp.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); send(); } };
+  if (!document.body.classList.contains('is-mobile')) focusStage(inp);   // (a phone's keyboard would cover the picture)
 }
 
 function renderLaunderBody(body) {

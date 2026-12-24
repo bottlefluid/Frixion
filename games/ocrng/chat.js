@@ -2,6 +2,7 @@
 // chat button) to type, Enter to send. Nothing is saved: a message lives in the Realtime Database for 20 seconds so
 // everyone in the game sees it, then it deletes itself (and anything left behind is removed when its sender disconnects).
 // The games also post their own news here: biomes starting, the Jester, rare rolls, tournaments, unlocked gloves.
+import { lately } from './lately.js';
 const NAME_COLORS = ['#fd2943', '#01a2ff', '#02b857', '#a75ea6', '#f0841c', '#ebc71e', '#e8b0d7', '#d7c59a'];
 const nameColor = name => { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return NAME_COLORS[h % NAME_COLORS.length]; };
 
@@ -69,7 +70,6 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   if (ref) {
-    const q = ref.limitToLast(25);
     const add = s => {
       const m = s.val();
       if (!m || typeof m.text !== 'string' || !m.text || (m.t || 0) - offset < joinedAt - 1500) return;
@@ -82,8 +82,9 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
     };
     // the database's clock: on a computer whose own is off, every message looked old
     const clock = rtdb.ref('.info/serverTimeOffset'), tick = s => { offset = s.val() || 0; };
-    clock.on('value', tick); q.on('child_added', add);
-    off = () => { clock.off('value', tick); q.off('child_added', add); off = null; };
+    clock.on('value', tick);
+    const stop = lately(rtdb, ref, add);
+    off = () => { clock.off('value', tick); stop(); off = null; };
   }
 
   form.addEventListener('submit', e => {

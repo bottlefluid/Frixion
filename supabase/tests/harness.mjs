@@ -25,7 +25,8 @@ create function auth.role() returns text language sql stable as $$
 $$;
 grant execute on all functions in schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
-`;
+create publication supabase_realtime;
+`;   // (the publication: what goes out live, empty at first like Supabase's)
 
 // A made-up Firebase sign-in id per test name, as rules2.test.js makes them. Sign-in stays on Firebase: Supabase gets
 // Firebase's token (Third-Party Auth), so a test person carries Firebase's claims for the liquidalt project.

@@ -8,10 +8,10 @@
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import {
-  AURAS, AURA, auraKey, rollAura, POTIONS, POTION, ITEMS, ITEM, WEATHERS, tierOf, tierIndex, STRANGE, POTION_RENAMES,
+  AURAS, AURA, auraKey, rollAura, numbersOf, threeOf, POTIONS, POTION, ITEMS, ITEM, WEATHERS, tierOf, tierIndex, STRANGE, POTION_RENAMES,
   timeOfDay, dayProgress, weatherAt, TIERS, weatherEndsAt, jesterHere, fmt, short, fmtTime, zalgo, movesFor, elementOf,
   FISH, FISHES, FISHING_SPOTS, catchFish, dailyStock, dayIndex, PICKUPS, DAILY_QUESTS, dailyQuests, SIDE_QUEST, BUILTIN_CODES,
-  GEARS, GEAR, HEX_SHOP, isSpecial, MUTATIONS, ACHIEVEMENTS, CHEST_POOLS, SEASON, PASS_REWARDS, JACK_SHOP, mariDeals, MARI_SLOT_MS, RAID, loreOf, isHalloween, HALLOWEEN_BIOMES, WEATHER_SLOT_MS,
+  GEARS, GEAR, HEX_SHOP, isSpecial, MUTATIONS, ACHIEVEMENTS, CHEST_POOLS, SEASON, PASS_REWARDS, JACK_SHOP, mariDeals, MARI_SLOT_MS, RAID, loreOf, isHalloween, HALLOWEEN_BIOMES, WEATHER_SLOT_MS, WEATHER_LEN_MS,
 } from './data.js';
 import { createCrawler } from './raid.js';
 import { createXFight } from './xfight.js';
@@ -302,6 +302,7 @@ const blankSave = () => ({
   gears: {}, hands: { left: null, right: null }, locked: {}, achievements: {}, titles: [], title: '', pass: { xp: 0, free: [], prem: [] },
   tokens: 0, keys: {}, biomes: {}, caught: {}, flags: {}, qblockDay: 0, bestTier: 0,
   batchLeft: 0,   // instant rolls that were still going when the game closed
+  nums: null, late: 0,   // the server's numbers for your next rolls, and how many you rolled without them (see roll)
 });
 async function loadSave() {
   const api = API();
@@ -762,7 +763,7 @@ function play() {
   updateHud();
   progress('none');
   if (G.batchResume) { toast(`${fmt(G.batchResume)} of your instant rolls were still waiting.`, 'gold'); const n = G.batchResume; G.batchResume = 0; queueBatch(n, 'Instant Rolls'); }
-  loadBoard();
+  askServer();
   G.slowTimer = setInterval(slowTick, 1000);
   if (isOwner()) toast('Owner: everything is in the Owner tabs of Aura Storage and the Inventory.', 'gold');
   sound('join');
@@ -923,7 +924,7 @@ function slowTick() {
   pickMusic();
   renderPlayers();
   if (G.net && Math.abs((G.lastRollsSent || 0) - G.save.rolls) >= 25) { G.lastRollsSent = G.save.rolls; G.net.update({ rolls: G.save.rolls }); }
-  if ((G.boardTick = (G.boardTick || 0) + 1) >= 120) { G.boardTick = 0; loadBoard(); }
+  if (Date.now() > G.askAt && ((G.save.late && usedUp(G.save)) || (G.board && G.board.failed))) askServer();
   if (G.raid) renderRaidBar();
   if (G.player.raidHp < 100 && !G.respawning && now() - (G.player.lastHurt || 0) > 4000) G.player.raidHp = Math.min(100, G.player.raidHp + 5);
   { const p = G.player, n = now();   // the golden apple: Regeneration, and golden hearts that wear off after 2 minutes
@@ -1608,12 +1609,19 @@ function maybeStartRaid() {
   startRaid(slot);
 }
 function startRaid(slot, by) {
-  const players = Math.max(1, G.net.count || 1), max = Math.max(RAID.hpMin, RAID.hpPer * players), n = srvNow();
+  const players = Math.max(1, G.net.count || 1), max = Math.min(100000, Math.max(RAID.hpMin, RAID.hpPer * players)), n = srvNow();
   G.net.raidStart({ boss: RAID.id, hp: max, max, start: n, until: n + RAID.mins * 60000, slot: slot ?? -1, by: by || 'the sand' }).catch(() => {});
+}
+// It only comes in a sandstorm, or when the Owner calls it: one that came without either is nobody's. (If a newer biome has
+// begun since, or none is known, it can't be told any more, and it counts.)
+function cameInSand({ slot, start }) {
+  const w = (G.worldState || {}).weather;
+  return slot < 0 || [start, start - 3000].some(t => weatherAt(t) === 'sandstorm') || !w || w.until - WEATHER_LEN_MS > start || (w.type === 'sandstorm' && w.until > start - 3000);
 }
 function onRaid(r) {
   const was = G.raid, n = srvNow();
-  G.raid = r && r.boss ? r : null;
+  if (r && r.start !== G.raidSeen) { G.raidSeen = r.start; G.raidReal = cameInSand(r); }   // (looked at once, when it comes)
+  G.raid = r && r.boss && G.raidReal ? r : null;
   const live = G.raid && !G.raid.dead && !G.raid.gone && G.raid.until > n;
   if (live && !G.crawler) {
     G.crawler = createCrawler(G.scene, G.world.arena, { solids: G.world.solids, ground: G.world.ground, quality: G.quality, sound, shake: k => { if (G) G.shake = Math.max(G.shake || 0, k); }, me: G.player.pos, eye: G.camera.position, land: crawlerHit, compile: g => G.renderer.compileAsync(g, G.camera, G.scene) });
@@ -1870,6 +1878,34 @@ function renderRaidBar() {
 }
 
 // ---------------- rolling ----------------
+// The numbers of your rolls come from the server, for a few minutes ahead, and it counts them for the Top Players board.
+// Nobody waits for them: a roll without any (offline, or the next ones aren't here yet) takes its own, and the server
+// hears how many those were (late) the next time.
+const usedUp = s => !s.nums || s.nums.used >= s.nums.n;
+function roll(luck, weather, opts) {
+  const s = G.save, a = s.nums;
+  if (usedUp(s)) { s.late++; return rollAura(luck, G.env.time, weather, opts); }
+  if (!G.rand) { G.rand = numbersOf(a.seed); for (let i = 0; i < a.used * 3; i++) G.rand(); }   // (on from where the last game stopped)
+  a.used++;
+  return rollAura(luck, G.env.time, weather, opts, threeOf(G.rand));
+}
+const server = async (action, body) => soon(API().ocrngCall(action, body), 20000);
+// Gets the lists for the board, and once your numbers are used up the next ones: about 3 minutes of rolls. (askAt: when it
+// may ask by itself again)
+function askServer() {
+  const g = G, s = g.save, a = s.nums, next = usedUp(s);
+  if (g.asking) return g.asking;
+  g.askAt = Date.now() + 120000;
+  const each = (ROLL_COOLDOWN_MS + (s.settings.quick && canQuick() ? 0 : ROLL_ANIM_MS)) / buffs().speed;
+  return g.asking = (async () => {
+    try {
+      const r = await server(next ? 'rolls' : 'state', next ? { n: Math.min(20000, Math.ceil(180000 / each)), after: a && a.seed, late: s.late } : {});
+      if (next) { s.nums = { seed: r.seed, n: r.n, used: 0 }; s.late = Math.max(0, s.late - r.took); g.rand = null; if (G === g) markDirty(); }
+      if (G === g) await showBoard(r.top);
+    } catch (e) { g.board = g.board || { failed: true }; }
+    g.asking = null;
+  })();
+}
 async function rollOnce() {
   if (!G || !G.playing || G.rolling || G.cutting || G.portraitBlock || (!opfun() && now() < G.nextRollAt)) return;
   G.rolling = true;
@@ -1881,7 +1917,7 @@ async function rollOnce() {
   const worn = wornGears(), bonus = tenthRoll();
   const anyWeather = [...b.anyWeather, ...(bonus && worn.some(g => g.tide) ? ['rain'] : [])];
   const rollWeather = G.world.inLimbo(G.player.pos) ? 'limbo' : G.env.weather;
-  const res = rollAura(luck, G.env.time, rollWeather, { gem: b.gem, mut: b.mut, anyWeather });
+  const res = roll(luck, rollWeather, { gem: b.gem, mut: b.mut, anyWeather });
   const s = G.save;
   s.rolls++;
   s.bestTier = Math.max(s.bestTier || 0, tierIndex(res.rarity));
@@ -1947,7 +1983,7 @@ async function runBatch() {
     const weather = G.world.inLimbo(G.player.pos) ? 'limbo' : G.env.weather;
     for (let i = 0; i < chunk; i++) {
       const bonus = tenthRoll();
-      const res = rollAura(b.luck * (bonus ? (bi.all || bi.mult) : 1) * b.server * prem, G.env.time, weather, { gem: b.gem, mut: b.mut, anyWeather: bonus && tide ? [...b.anyWeather, 'rain'] : b.anyWeather });
+      const res = roll(b.luck * (bonus ? (bi.all || bi.mult) : 1) * b.server * prem, weather, { gem: b.gem, mut: b.mut, anyWeather: bonus && tide ? [...b.anyWeather, 'rain'] : b.anyWeather });
       s.rolls++;
       s.auras[res.key] = (s.auras[res.key] || 0) + 1;
       s.found[res.aura.id] = true;
@@ -3992,37 +4028,30 @@ function renderQuests(body) {
     toast('Quest done: ' + giveReward(d.reward), 'gold'); sound('secret'); progress('none'); renderQuests(body);
   });
 }
-async function loadBoard() {
-  if (!G) return;
-  const api = API();
-  try {
-    const [rolls, rare] = await Promise.all([
-      api.db.collection('rngSaves').orderBy('rolls', 'desc').limit(8).get(),
-      api.db.collection('rngSaves').orderBy('bestRarity', 'desc').limit(8).get(),
-    ]);
-    if (!G) return;
-    G.board = {
-      rolls: rolls.docs.map(d => ({ name: d.data().name || d.id, value: short(d.data().rolls || 0), full: fmt(d.data().rolls || 0) })),
-      rare: rare.docs.map(d => { const a = auraKey(d.data().best || 'common'); return { name: d.data().name || d.id, value: a.name, color: a.mut ? a.mut.color : a.aura.c }; }),
-    };
-    G.world.setBoard(G.board);
-  } catch (e) { G.world.setBoard({ rolls: [], rare: [] }); }
+// The lists the server keeps (askServer), with the names on the accounts
+async function showBoard(top) {
+  const g = G, rolls = x => ({ value: short(x.n), full: fmt(x.n) }), aura = x => { const a = auraKey(x.best); return { value: a.name, color: a.mut ? a.mut.color : a.aura.c }; };
+  const rows = (l, more) => Promise.all(l.map(async x => ({ name: (await person(x.name)).name, ...more(x) })));
+  const board = { since: new Date(top.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }), rolls: await rows(top.rolls, rolls), rare: await rows(top.rare, aura), old: await rows(top.old, aura) };
+  if (g && G === g) { g.board = board; g.world.setBoard(board); }
 }
 function renderStats(body, tab = G.statsTab || 'you', fresh = false) {
   G.statsTab = tab;
-  const s = G.save, st = s.stats, best = auraKey(s.best);
+  const s = G.save, st = s.stats, best = auraKey(s.best), top = G.board || {};
   const row = (label, value) => `<div class="oc-stat"><span>${label}</span><b>${value}</b></div>`;
   const both = (n, sign = '') => (n >= 10000 ? `<small>${fmt(n)}</small>${sign}${short(n)}` : sign + fmt(n));   // (short, and the whole number beside it)
-  const list = (rows) => rows && rows.length ? rows.map((r, i) => `<div class="oc-stat"><span>${i + 1}. ${esc(r.name)}</span><b style="${r.color ? 'color:' + r.color : ''}"${r.full ? ` title="${r.full}"` : ''}>${esc(r.value)}</b></div>`).join('') : '<p class="oc-empty">Loading...</p>';
+  const list = (rows, from = 1) => rows && rows.length ? rows.map((r, i) => `<div class="oc-stat"><span>${from + i}. ${esc(r.name)}</span><b style="${r.color ? 'color:' + r.color : ''}"${r.full ? ` title="${r.full}"` : ''}>${esc(r.value)}</b></div>`).join('') : `<p class="oc-empty">${rows ? 'Nobody yet.' : top.failed ? 'Could not load this. Try again later.' : 'Loading...'}</p>`;
   body.innerHTML = tabsHtml([['you', 'You'], ['top', 'Top Players']], tab) + (tab === 'you' ? `<div class="oc-stats-grid">
     ${row('Rolls', both(s.rolls))}${row('Best aura', '<span class="oc-best"></span>')}${row('Auras found', `${Object.keys(s.found).filter(id => AURA[id]).length}/${AURAS.length}`)}
     ${row('Fish caught', both(st.fish))}${row('Items picked up', both(st.pickups))}${row('Potions used', both(st.potions))}
     ${row('Moves used', both(st.moves))}${row('PvP knockouts', both(st.kos))}${row('Secrets', `${Object.keys(s.eggs).filter(e => EGGS.includes(e)).length}/${EGGS.length}`)}
     ${row('Time played', fmtTime(st.playSecs * 1000))}${row('Coins', both(s.coins, '$ '))}${row('Side quests done', `${Object.values(s.quests.side).filter(v => v === 'done' || (v && v.state === 'done')).length}/${Object.keys(SIDE_QUEST).length}`)}</div>`
-    : `<div class="oc-two"><div><h3>Most rolls</h3>${list(G.board && G.board.rolls)}</div><div><h3>Rarest aura</h3>${list(G.board && G.board.rare)}</div></div>`);
+    : `<div class="oc-two"><div><h3>Most rolls</h3>${list(top.rolls)}</div><div><h3>Rarest aura</h3>${list(top.rare)}</div></div>${top.since ? `
+    <p class="oc-empty">Since ${top.since}, rolls count at normal luck, up to 144,000 a day.</p>` : ''}${top.old && top.old.length ? `
+    <h3>Rarest aura before ${top.since}</h3><div class="oc-two">${[0, 4].map(i => `<div>${top.old[i] ? list(top.old.slice(i, i + 4), i + 1) : ''}</div>`).join('')}</div>` : ''}`);
   const bestEl = body.querySelector('.oc-best'); if (bestEl) paintName(bestEl, best.name, best, 'oc-best');
   body.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => renderStats(body, b.dataset.tab));
-  if (tab === 'top' && !fresh) loadBoard().then(() => { if (G && G.panel === 'stats' && G.statsTab === 'top') renderStats(body, 'top', true); });
+  if (tab === 'top' && !fresh && (!top.since || Date.now() > G.askAt)) askServer().then(() => { if (G && G.panel === 'stats' && G.statsTab === 'top') renderStats(body, 'top', true); });
 }
 
 // ---------------- settings, like Sol's: tabs along the top, and Redeem Code under Misc ----------------
@@ -4173,12 +4202,14 @@ function renderAdmin(body, tab = G.adminTab || 'biomes') {
   }
   if (tab === 'codes') wireCodes(body);
 }
+const changeBoard = x => server('owner', x).then(r => showBoard(r.top)).catch(e => toast(`Could not change the Top Players board. ${e.message}`, 'warn'));
 // Put a player's roll count back (or change it). Your own changes at once; someone playing right now gets it through the
 // gift inbox, or their next save would put the old number back.
 async function setRolls(id, name, n) {
-  if (id === G.me.uid) { G.save.rolls = n; markDirty(); saveNow(); renderPlayers(); toast(`Your rolls are ${fmt(n)} now.`, 'gold'); return; }
+  changeBoard({ who: id, what: 'rolls', n });
+  if (id === G.me.uid) { Object.assign(G.save, { rolls: n, nums: null, late: 0 }); markDirty(); saveNow(); renderPlayers(); toast(`Your rolls are ${fmt(n)} now.`, 'gold'); return; }
   try {
-    if (G.net && G.net.roster[id]) await G.net.gift(id, { rolls: n, by: G.me.name }); else await API().db.collection('rngSaves').doc(id).update({ rolls: n });
+    if (G.net && G.net.roster[id]) await G.net.gift(id, { rolls: n, by: G.me.name }); else await API().db.collection('rngSaves').doc(id).update({ rolls: n, nums: null, late: 0 });
     toast(`${name} has ${fmt(n)} rolls now.`, 'gold');
   } catch (e) { toast('Could not change their rolls.', 'warn'); }
 }
@@ -4295,7 +4326,7 @@ function onGift(g, done, key) {
   const had = G.save.gotGifts || (G.save.gotGifts = []);
   if (key && had.includes(key)) { done(); return; }   // (saved before, but the inbox wasn't cleared)
   if (key) { had.push(key); if (had.length > 30) had.shift(); }
-  if (Number.isFinite(g.rolls) && g.rolls >= 0) { G.save.rolls = Math.floor(g.rolls); renderPlayers(); updateHud(); }
+  if (Number.isFinite(g.rolls) && g.rolls >= 0) { Object.assign(G.save, { rolls: Math.floor(g.rolls), nums: null, late: 0 }); renderPlayers(); updateHud(); }
   const n = Math.floor(+g.n || 0), r = auraKey(g.key);
   if (g.key && n >= 1 && n <= 1000000 && r.key === String(g.key)) applyGift(r.key, n, String(g.by || 'The Owner').slice(0, 40));
   (G.giftsIn || (G.giftsIn = [])).push(done); saveNow();   // (cleared from the inbox once the save has it)
@@ -4318,6 +4349,7 @@ async function wipeSave(id, name) {
   try {
     await API().db.collection('rngSaves').doc(id).set({ name, wipedAt: srvNow(), wipedBy: G.me.name });
     if (G.net) G.net.wipe(id).catch(() => {});
+    changeBoard({ who: id, what: 'wipe' });
     toast(`Wiped ${name}'s Overcontrol RNG data.`, 'gold');
     if (G.chat) G.chat.system(`[Admin]: ${name}'s data was wiped.`, '#ff8a80');
   } catch (e) { toast('Couldn\'t wipe that save.', 'warn'); }

@@ -15,6 +15,7 @@
 //                        are playing), so their own save can never write over a gift.
 // Everyone leaves the roster automatically when they disconnect.
 import { WEATHERS, RAID } from './data.js';
+import { lately } from './lately.js';
 // What other players send can hold anything (their page can be changed), so only what the game uses comes in, and nothing
 // that could stop the game or be drawn a million times.
 const fin = Number.isFinite, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -57,6 +58,36 @@ export function cleanWorld(w, n) {
 export function cleanRaid(r, n) {
   if (!r || r.boss !== RAID.id || ![r.hp, r.max, r.start, r.until].every(fin) || r.max <= 0 || r.until > n + (RAID.mins + 1) * 60000) return null;
   return { boss: r.boss, hp: clamp(r.hp, 0, r.max), max: r.max, start: r.start, until: r.until, slot: fin(r.slot) ? r.slot : -1, dead: !!r.dead, gone: !!r.gone };
+}
+// ____X____'s fight, the same way: he and his soldiers do what their own moves can do, at most as hard as xfight.js makes them.
+const X_ACT = /^(spawn|chase|sword|axe|lunge|spam|pearl|charge|eat|block|totem|air|smash|dead|swing)$/, X_HOLD = /^(sword|axe|spear|pearl|wind|apple|mace|totem)$/;
+const X_EV = /^(sweep|axe|mob|lgo|lunge|gust|smash|throw|pearl|totem|heal|xdie|poof|join|leave|portalbreak)$/;
+const X_MOST = { r: 8, r1: 6, r2: 10, w: 5, kb: 25, vy: 40, power: 2.5, dur: 3, arc: 10, dmg: 1e4 }, X_DMG = { sweep: 13, axe: 22, mob: 12, lunge: 15, gust: 3 };
+const near = q => fin(q) && Math.abs(q) < 1e4, list0 = o => (o && typeof o === 'object' ? o : {}), table = (o, fn) => Object.fromEntries(Object.entries(list0(o)).map(([k, v]) => [k, fn(v)]).filter(([, v]) => v));
+const xBody = b => (b && Array.isArray(b.p) && b.p.length === 3 && b.p.every(near) && near(b.r) && X_ACT.test(b.a)
+  ? { p: b.p, r: b.r, a: b.a, k: fin(b.k) ? b.k : 0, w: X_HOLD.test(b.w) ? b.w : 'sword', up: b.up ? 1 : 0, ring: Array.isArray(b.ring) && b.ring.length === 2 && b.ring.every(near) ? b.ring : 0 } : null);
+function xEvent(e) {
+  if (!e || !X_EV.test(e.k) || !(e.id >= 0 && e.id <= 1e6)) return null;
+  const out = { k: String(e.k), id: e.id, yaw: 0 };
+  for (const [k, v] of Object.entries(e)) if (k !== 'id' && k !== 't' && fin(v)) out[k] = Object.hasOwn(X_MOST, k) ? clamp(v, 0, X_MOST[k]) : clamp(v, -1e4, 1e4);
+  if (!/^(leave|portalbreak)$/.test(out.k) && ![out.x, out.y, out.z].every(fin)) return null;
+  for (const k of ['x', 'y', 'z']) if (!fin(out[k + '2'])) out[k + '2'] = out[k];
+  if (Object.hasOwn(X_DMG, out.k)) out.dmg = Math.min(out.dmg || 0, X_DMG[out.k]);
+  if (out.k === 'throw') { out.kind = e.kind === 'pearl' ? 'pearl' : 'wind'; out.dur = Math.max(0.1, out.dur || 0.3); out.arc = out.arc || 0; }
+  return out;
+}
+export function cleanXboss(v, n) {
+  const L = v && v.life;
+  if (!L || ![v.id, v.until, v.hb, L.hp, L.max, L.phase].every(fin) || v.until > n + 13 * 60000) return null;   // (he stays for 12 minutes)
+  const s = v.s || {}, x = xBody(s.x), num = q => (fin(q) ? q : 0), P = v.portal;
+  return {
+    id: v.id, slot: v.slot, until: v.until, host: String(v.host), hb: v.hb, gone: !!v.gone, gaps: num(v.gaps),
+    life: { hp: L.hp, max: L.max, phase: L.phase, dead: !!L.dead, inv: num(L.inv), deadAt: num(L.deadAt), shieldOff: num(L.shieldOff) },
+    mobs: table(v.mobs, m => m && fin(m.hp) && fin(m.at) && { name: String(m.name).replace(/[^A-Za-z0-9_]/g, '').slice(0, 16) || 'null', gen: !!m.gen, hp: m.hp, max: num(m.max), dead: !!m.dead, by: String(m.by || ''), at: m.at, shieldOff: num(m.shieldOff) }),
+    portal: P && [P.x, P.z, P.yaw].every(near) && fin(P.at) && fin(P.breakAt) ? P : null,
+    dmg: table(v.dmg, num), died: table(v.died, num),
+    s: x && { x, m: table(s.m, xBody), ev: Object.values(list0(s.ev)).slice(0, 16).map(xEvent).filter(Boolean) },
+  };
 }
 export function createNet(rtdb, firebase, uid, on) {
   const ref = p => rtdb.ref('ocrng/' + p);
@@ -106,11 +137,10 @@ export function createNet(rtdb, firebase, uid, on) {
       listen(rr, 'child_changed', s => { const d = roster[s.key] = cleanWho(s.val()); if (s.key !== uid) on.changed(s.key, d); });
       listen(rr, 'child_removed', s => { delete roster[s.key]; if (s.key !== uid) on.left(s.key); checkStreaming(); });
       listen(ref('hits/' + uid), 'child_added', s => { const h = s.val(); s.ref.remove().catch(() => {}); if (h && Math.abs(now() - (h.t || 0)) < 5000) on.hit(h); });
-      listen(ref('fx').limitToLast(8), 'child_added', s => { const v = s.val(), f = v && v.uid !== uid && Math.abs(now() - (v.t || 0)) < 4000 && cleanFx(v); if (f) on.fx(f); });
-      const shown = new Set();   // announcements clear themselves out, which can bring an older one back to the end: show each once
-      listen(ref('announce').limitToLast(1), 'child_added', s => { const a = s.val(); if (a && !shown.has(s.key) && (a.t || 0) - offset > joinedAt - 15000) { shown.add(s.key); on.announce(a); } });
+      offs.push(lately(rtdb, ref('fx'), s => { const v = s.val(), f = v && v.uid !== uid && Math.abs(now() - (v.t || 0)) < 4000 && cleanFx(v); if (f) on.fx(f); }));
+      offs.push(lately(rtdb, ref('announce'), s => { const a = s.val(); if (a && (a.t || 0) - offset > joinedAt - 15000) on.announce(a); }));
       listen(ref('world'), 'value', s => on.world(cleanWorld(s.val(), now())));
-      listen(ref('xboss'), 'value', s => on.xboss && on.xboss(s.val()));
+      listen(ref('xboss'), 'value', s => on.xboss && on.xboss(cleanXboss(s.val(), now())));
       listen(ref('wipe/' + uid), 'value', s => on.wiped && on.wiped(s.val()));
       listen(ref('gifts/' + uid), 'child_added', s => { const g = s.val(); if (g && on.gift) on.gift(g, () => s.ref.remove().catch(() => {}), s.key); });
       listen(ref('raid'), 'value', s => on.raid && on.raid(cleanRaid(s.val(), now())));
@@ -140,13 +170,15 @@ export function createNet(rtdb, firebase, uid, on) {
     raidClear() { return ref('raid').remove().catch(() => {}); },
     clearWorld() { return ref('world').remove(); },
     serverNow: now,
-    xStart(state) { const n = Date.now() + offset; return ref('xboss').transaction(cur => (!cur || cur.gone || (cur.life && cur.life.dead) || (cur.until || 0) < n ? state : undefined)); },
+    // (false: only once the database has said which game runs him does that game begin. Two that both began at once would
+    // leave one of them alone with a fight of its own)
+    xStart(state) { const n = Date.now() + offset; return ref('xboss').transaction(cur => (!cur || cur.gone || (cur.life && cur.life.dead) || !cleanXboss(cur, n) || cur.until < n ? state : undefined), undefined, false); },
     xSet(fields) { return ref('xboss').update(fields).catch(() => {}); },
     xLife(fn) { return ref('xboss/life').transaction(fn); },
     xMob(i, fn) { return ref('xboss/mobs/' + i).transaction(fn); },
     xDmg(n) { return ref('xboss/dmg/' + uid).set(n).catch(() => {}); },
     xDied() { return ref('xboss/died/' + uid).transaction(n => (n || 0) + 1).catch(() => {}); },
-    xHost(me) { const n = Date.now() + offset; return ref('xboss').transaction(cur => (cur && !cur.gone && !(cur.life && cur.life.dead) && (cur.hb || 0) < n - 3500 ? { ...cur, host: me, hb: n } : undefined)); },
+    xHost(me) { const n = Date.now() + offset; return ref('xboss').transaction(cur => (cur && !cur.gone && !(cur.life && cur.life.dead) && (cur.hb || 0) < n - 3500 ? { ...cur, host: me, hb: n } : undefined), undefined, false); },
     wipe(name) { return ref('wipe/' + name).set(Date.now() + offset); },
     gift(to, g) { return ref('gifts/' + to).push({ ...g, t: Date.now() + offset }); },
     leave() {

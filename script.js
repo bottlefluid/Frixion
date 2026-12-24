@@ -3378,6 +3378,16 @@ const BATCHES = [
     'Overcontrol RNG: lamps no longer turn the ground white at night, long aura names are centered when you roll them, and the Commander\'s fight no longer stops when a soldier lands the last hit.',
     'The same message shows once now instead of stacking up.',
     'The message about new easter eggs only shows once now, and only if you had the Cracker tag until they were added.',
+    'Servers: a role that gets Manage Channel, Manage Permissions, Manage Messages or Pin Messages for a single channel can use them in that channel now.',
+    'Servers: Administrators only change, give and take roles that are below their own highest role.',
+    'Forwarded messages: point at the top line to see when the message was sent.',
+    'The typing line goes away as soon as the message arrives.',
+    'SapphireAI Code: large jobs and long answers finish now instead of ending with an error.',
+    'Hacking a card: the byte order and the sum are shown as pictures now, and you can ask for up to 3 new pictures.',
+    'Overcontrol RNG: the Top Players board counts rolls at normal luck now, up to 144,000 a day. The list of the rarest auras starts over, and the one from before is in Stats.',
+    'Overcontrol RNG: two games that started ____X____ at the same moment are in the same fight now.',
+    'Easter eggs: if you find many in a short time, some of the Orbs arrive later. The eggs count immediately. One easter egg that could not be found can be found now.',
+    '2 new easter eggs (154 total).',
   ] },
   { date: '2026-12-22', notes: [
     'Every bundle has its own animated title now: Star Eater in the Black Hole Bundle, Deep Diver in the Water Bundle and Whirlwind in the Tornado Bundle. If you already own the rest of a bundle, you only pay for the title. They\'re also sold separately in the Titles tab.',
@@ -3961,7 +3971,7 @@ function applyAdminVisibility() {
   if (adminEl) adminEl.classList.toggle('hidden', !isAdmin || isOwner);
   if (ownerEl) { ownerEl.classList.toggle('hidden', !isOwner); ownerEl.textContent = ownerPanelName(); }
   if ($('announcements-nav')) $('announcements-nav').classList.toggle('hidden', !realOwner());
-  for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai']) {
+  for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai', 'admin-tab-database']) {
     if ($(tid)) $(tid).classList.toggle('hidden', !realOwner());
   }
   for (const tid of ['shop-mgr-pings-tab', 'shop-mgr-bankcards-tab']) {
@@ -4421,7 +4431,7 @@ const SERVER_PERMISSION_GROUPS = [
 const SERVER_PERMISSIONS = [
   { key: 'viewChannels', group: 'general', label: 'View Channels', desc: 'Allows members to view channels by default (excluding private channels).' },
   { key: 'manageChannels', group: 'general', label: 'Manage Channels', desc: 'Allows members to create, edit, or delete channels and categories.' },
-  { key: 'manageRoles', group: 'general', label: 'Manage Roles', desc: 'Allows members to create new roles and edit or delete roles lower than their highest role. Also allows members to change which roles can see individual channels.' },
+  { key: 'manageRoles', group: 'general', label: 'Manage Roles', desc: 'Allows members to give and take roles lower than their highest role, and to change the permissions of channels they can manage.' },
   { key: 'createExpressions', group: 'general', label: 'Create Expressions', desc: 'Allows members to add custom emoji, stickers, and sounds in this server.' },
   { key: 'manageExpressions', group: 'general', label: 'Manage Expressions', desc: 'Allows members to edit or remove custom emoji, stickers, and sounds in this server.' },
   { key: 'viewAuditLog', group: 'general', label: 'View Audit Log', desc: 'Allows members to view a record of who made which changes in this server.' },
@@ -4572,7 +4582,7 @@ function roleChipHTML(role) {
 // View Channel in a channel means losing every other permission there too.
 // `visibleToRoles` is the older "only these roles can see it" setting.
 const CHANNEL_PERMISSION_KEYS = [
-  'viewChannels', 'manageChannels', 'manageRoles', 'manageWebhooks', 'createInvite',
+  'viewChannels', 'manageChannels', 'manageRoles',
   'sendMessages', 'sendMessagesInThreads', 'createPublicThreads', 'createPrivateThreads', 'embedLinks',
   'attachFiles', 'addReactions', 'useExternalEmoji', 'useExternalStickers', 'mentionEveryone',
   'manageMessages', 'pinMessages', 'bypassSlowmode', 'manageThreads', 'readMessageHistory',
@@ -4580,6 +4590,10 @@ const CHANNEL_PERMISSION_KEYS = [
   'connect', 'speak', 'useVAD', 'muteMembers', 'deafenMembers', 'moveMembers',
 ];
 const CHANNEL_PERM_LABELS = { manageChannels: 'Manage Channel', manageRoles: 'Manage Permissions' };
+const CHANNEL_PERM_DESCS = {
+  manageChannels: "Allows members to change this channel's name, topic and slowmode, or delete it.",
+  manageRoles: 'Allows members who can manage this channel to change its permissions, but only the ones they have themselves.',
+};
 function channelPermissionsFor(channel, server, uid) {
   const base = serverPermissionsFor(server, uid);
   if (!server || !channel || isServerOwnerLevel(server, uid) || base.has('administrator')) return base;
@@ -4612,9 +4626,14 @@ function canHere(perm) {
   const ch = currentChannelObj();
   return ch ? hasChannelPerm(ch, currentServerData, myUid, perm) : true;
 }
-// Pinning, deleting other people's messages and changing a channel need the permission from your roles in the server, and the
-// channel's own settings can only take it away: that's what the database goes by.
-const keepsPerm = (channel, server, perm) => hasServerPerm(server, myUid, perm) && (!channel || !canViewChannel(channel, server, myUid) || hasChannelPerm(channel, server, myUid, perm));
+// Pinning, deleting other people's messages and changing a channel: with the permission from your roles in the server, unless the
+// channel's own settings take it away, or from those settings themselves (the database counts them since SQL 026).
+let channelRulesIn = false;
+function askChannelRules() {
+  if (!channelRulesIn) db._routeFor('servers/-/private').then(() => { channelRulesIn = true; if (currentServerId) { renderChannelRows(lastChannelsList); renderCurrentView(); } }, () => {});
+}
+const keepsPerm = (channel, server, perm) => (hasServerPerm(server, myUid, perm) && (!channel || !canViewChannel(channel, server, myUid) || hasChannelPerm(channel, server, myUid, perm)))
+  || (channelRulesIn && !!channel && hasChannelPerm(channel, server, myUid, perm));
 function keepsHere(perm) {
   if (currentView !== 'channel' || !currentServerData) return true;
   return keepsPerm(currentChannelObj(), currentServerData, perm);
@@ -4643,7 +4662,20 @@ function serverNickFor(uid, server = currentServerData) {
   if (!server || !server.nicknames) return '';
   return server.nicknames[uid] || '';
 }
-// Lightweight audit log kept on the server doc (last 100 entries).
+// A server's audit log ('log': auditLog) and its bans ('bans': bannedUsers, banInfo) are documents of their own since SQL 026,
+// for whoever may see them. Before that they were in the server's document. ref: where a ban is lifted.
+async function serverPrivate(server, what) {
+  const ref = db.collection('servers').doc(server.id), own = ref.collection('private').doc(what);
+  try {
+    const snap = await own.get();
+    return { ...(snap.exists ? snap.data() : {}), ref: own };
+  } catch (e) {
+    if (e.code !== 'invalid-argument') throw e;
+    return { auditLog: server.auditLog, bannedUsers: server.bannedUsers, banInfo: server.banInfo, ref };
+  }
+}
+// The audit log keeps the last 100 entries. They are written into the server's document, like a new ban, and the database
+// puts them where they belong.
 async function logAudit(serverId, action) {
   if (!serverId) return;
   try {
@@ -6736,7 +6768,7 @@ $('logout-btn').onclick = async () => {
   forgetSavedCopies(leaving);
   profileInFlight.clear(); catalogsStarted.clear(); eggsLoadPromise = null; eggsLoaded = false;
   resetAvatarItems();
-  eggFoundSet = new Set(); eggOnce.clear();   // (the next account loads its own eggs: none of this one's carry over)
+  eggFoundSet = new Set(); eggOnce.clear(); eggLater = new Set(); eggUnsent.clear(); eggLaterAt = 0;   // (the next account loads its own eggs: none of this one's carry over)
   earnGotKnown = null; earnCapDay = ''; earnTries = 0;   // (what games paid today is per account too)
   adminUsers = []; adminUsersAt = 0;
   if (typeof dmRenderRaf !== 'undefined' && dmRenderRaf) { cancelAnimationFrame(dmRenderRaf); dmRenderRaf = 0; }
@@ -7183,6 +7215,7 @@ function initAppForUser() {
     }
   });
 
+  askChannelRules();
   unsub.servers = db.collection('servers').where('members', 'array-contains', myUid).onSnapshot(snap => {
     const servers = [];
     snap.forEach(d => servers.push({ id: d.id, ...d.data() }));
@@ -7336,7 +7369,7 @@ $('confirm-create-server').onclick = oneAtATime($('confirm-create-server'), asyn
     const ref = await db.collection('servers').add({
       name, ownerId: myUid, members: [myUid], inviteCode: code, createdAt: FieldValue.serverTimestamp(),
       roles: [{ id: 'everyone', name: '@everyone', color: null, permissions: DEFAULT_EVERYONE_PERMISSIONS.slice(), position: 0, permsV2: true }],
-      memberRoles: {}, bannedUsers: [],
+      memberRoles: {},
     });
     await ref.collection('channels').add({ name: 'general', categoryId: null, autoDelete: true, createdAt: FieldValue.serverTimestamp() });
     await ref.collection('channels').add({ name: 'General', type: 'voice', categoryId: null, autoDelete: true, createdAt: FieldValue.serverTimestamp() });
@@ -8650,23 +8683,25 @@ function syncServerChannelListeners(servers) {
   refreshUnread();
 }
 // The database only gives you the channels you may see, and no live update comes for one you lost or gained through a role,
-// so they are read again when that may have changed (chv: when somebody changed who sees a channel).
+// so they are read again when that may have changed (chv: when somebody changed who sees a channel, or deleted a channel,
+// category, thread or event).
 const channelAccess = {};
 function channelsAgain(servers) {
   for (const s of servers) {
     const now = JSON.stringify([myUid, s.ownerId, s.chv || 0, s.roles || [], (s.memberRoles || {})[myUid] || []]), was = channelAccess[s.id];
     channelAccess[s.id] = now;
-    if (was && was !== now) { db.readAgain(`servers/${s.id}/channels`); db.readAgain(`servers/${s.id}/threads`); }
+    if (was && was !== now) for (const list of ['channels', 'categories', 'threads', 'events']) db.readAgain(`servers/${s.id}/${list}`);
   }
 }
-// Somebody took you out of a server or group: you can't read it any more, so this note of your own tells the page.
+// Somebody took you out of a server or group, or it was deleted (a DM too, with an account): you can't read it any more, so this
+// note of your own tells the page.
 function subscribePlaces() {
   if (unsub.places) { unsub.places(); unsub.places = null; }
   if (!myUid) return;
   let was;
   unsub.places = db.collection('users').doc(myUid).collection('meta').doc('places').onSnapshot(snap => {
     const at = (snap.exists && snap.data().at) || 0;
-    if (was !== undefined && at !== was) { db.readAgain('servers'); db.readAgain('groupDMs'); }
+    if (was !== undefined && at !== was) for (const list of ['servers', 'groupDMs', 'dms']) db.readAgain(list);
     was = at;
   }, () => {});
 }
@@ -10053,8 +10088,11 @@ function renderNameGradientPicker() {
   draw();
 }
 
+// Infinite Orbs pay nothing, so the server makes their gift codes, up to 10 a day (giftCode in functions/api/admin). Staff make codes themselves.
+const PREMIUM_GIFTS_A_DAY = 10;
+const giftsByServer = p => hasInfiniteOrbs(p) && platformRank(p) < 1;
 function openGiftModal(username) {
-  $('gift-modal-desc').textContent = `Send Frixion Premium to ${username}.`;
+  $('gift-modal-desc').textContent = `Send Frixion Premium to ${username}.${giftsByServer(myProfile) ? ` With infinite Orbs you can gift it ${PREMIUM_GIFTS_A_DAY} times a day.` : ''}`;
   $('gift-modal-orb-amt').textContent = orbsLabel(myProfile);
   $('confirm-gift-premium').onclick = () => giftPremiumTo(username);
   openModal('gift-modal');
@@ -11656,11 +11694,11 @@ function buildServerMenuItems(server) {
   const groups = [
     [
       can('createInvite') && { id: 'invite', icon: 'invite', label: 'Invite to Server' },
-      (can('manageServer') || can('manageRoles')) && { id: 'settings', icon: 'settings', label: 'Server Settings' },
+      ['manageServer', 'manageRoles', 'banMembers', 'manageWebhooks'].some(can) && { id: 'settings', icon: 'settings', label: 'Server Settings' },
       can('manageRoles') && { id: 'roles', icon: 'roles', label: 'Manage Roles' },
       can('manageChannels') && { id: 'channel', icon: 'channel', label: 'Create Channel' },
       can('manageChannels') && { id: 'category', icon: 'category', label: 'Create Category' },
-      can('manageChannels') && currentChannelId && { id: 'edit-channel', icon: 'settings', label: 'Edit Current Channel' },
+      currentChannelId && keepsPerm(currentChannelObj(), server, 'manageChannels') && { id: 'edit-channel', icon: 'settings', label: 'Edit Current Channel' },
       canOpenAddApp(server) && { id: 'add-app', icon: 'app', label: 'Add App' },
     ],
     [
@@ -11705,7 +11743,8 @@ function runServerMenuAction(action, server) {
         try {
           leavingServerId = server.id;
           if (!vanishedListFor(server).includes(myUid)) await postServerLeaveMessage(server.id);   // already vanished = already announced
-          await db.collection('servers').doc(server.id).update({ members: FieldValue.arrayRemove(myUid), vanished: FieldValue.arrayRemove(myUid) });
+          await db.collection('servers').doc(server.id).update({ members: FieldValue.arrayRemove(myUid), vanished: FieldValue.arrayRemove(myUid) })
+            .catch(e => { if (serverById(server.id)) throw e; });   // (no longer in it: that's left too)
           if (window.FxVoice && (FxVoice.room() || '').startsWith(`ch:${server.id}:`)) FxVoice.leave();
           if (currentServerId === server.id) showHomeView();
           toast(`You left ${server.name}.`);
@@ -11773,24 +11812,28 @@ function openNicknameEditor(server, uid) {
 }
 async function openAuditLog(server) {
   if (!hasServerPerm(server, myUid, 'viewAuditLog')) { toast('You do not have permission to view the audit log.', 'error'); return; }
-  const log = [...(server.auditLog || [])].reverse();
+  let log;
+  try { log = [...((await serverPrivate(server, 'log')).auditLog || [])].reverse(); }
+  catch (e) { toast('Could not load the audit log.', 'error'); return; }
   await Promise.all([...new Set(log.map(e => e.by))].map(u => getProfile(u)));
   openInfoModal('Audit Log', log.length
     ? `<ul class="frx-audit-list">${log.map(e => `<li><b>${esc(displayNameOf(profileCache[e.by] || { username: e.by }))}</b> ${esc(e.action)}<time>${esc(new Date(e.at).toLocaleString([], clockOpts()))}</time></li>`).join('')}</ul>`
     : '<div class="empty">No entries yet. Kicks, bans, timeouts, nickname and channel changes appear here.</div>');
 }
-function openServerInsights(server) {
+async function openServerInsights(server) {
   if (!hasServerPerm(server, myUid, 'viewServerInsights')) { toast('You do not have permission to view insights.', 'error'); return; }
   const members = server.members || [];
   const online = members.filter(u => computeDisplayStatus(u) !== 'offline').length;
   const mobile = members.filter(u => computeDisplayStatus(u) !== 'offline' && isOnMobile(u)).length;
   const timedOut = Object.keys(server.timeouts || {}).filter(u => timeoutUntil(server, u)).length;
   const stat = (n, l) => `<div class="frx-stat"><div class="frx-stat-n">${n}</div><div class="frx-stat-l">${l}</div></div>`;
+  // (how many are banned, for whoever may see the list)
+  const bans = hasServerPerm(server, myUid, 'banMembers') ? await serverPrivate(server, 'bans').catch(() => null) : null;
   openInfoModal('Server Insights', `<div class="frx-stats">
     ${stat(members.length, 'Members')}${stat(online, 'Online now')}${stat(mobile, 'On mobile')}
     ${stat(lastChannelsList.length, 'Channels')}${stat(lastCategoriesList.length, 'Categories')}
     ${stat(serverRoles(server).filter(r => r.id !== 'everyone').length, 'Roles')}
-    ${stat((server.bannedUsers || []).length, 'Banned')}${stat(timedOut, 'Timed out')}
+    ${bans ? stat((bans.bannedUsers || []).length, 'Banned') : ''}${stat(timedOut, 'Timed out')}
   </div>`);
 }
 
@@ -11895,11 +11938,22 @@ $('wh-copy').onclick = () => copyText($('wh-url').value, 'Webhook link copied. K
 // a message a webhook posted: its name and picture come with it, with an APP tag
 const webhookProfile = ext => ({ username: ext.name || 'Webhook', displayName: ext.name || 'Webhook', avatarUrl: ext.avatar || '', avatarColor: '#5865f2', status: 'offline', premiumUntil: null, bot: true, webhook: true });
 
-async function renderBansList() {
-  const list = $('bans-list');
+let bansShown = null;   // the open server's bans (serverPrivate()), read when the tab opens
+async function loadBansList() {
   const server = currentServerData || {};
-  const banned = server.bannedUsers || [];
-  const info = server.banInfo || {};
+  bansShown = null;
+  renderBansList();
+  const bans = await serverPrivate(server, 'bans').catch(() => ({ failed: true }));
+  if (currentServerId !== server.id) return;
+  bansShown = bans;
+  renderBansList();
+}
+async function renderBansList() {
+  const list = $('bans-list'), shown = bansShown;
+  $('bans-count').classList.toggle('hidden', !shown || !!shown.failed);
+  if (!shown || shown.failed) { list.innerHTML = `<div class="bans-empty">${shown ? 'Could not load the bans. Try again later.' : 'Loading bans&hellip;'}</div>`; return; }
+  const banned = shown.bannedUsers || [];
+  const info = shown.banInfo || {};
   const q = $('bans-search').value.trim().toLowerCase();
   $('bans-count').textContent = `${banned.length} banned`;
   $('bans-count').classList.toggle('none', !banned.length);
@@ -11908,6 +11962,7 @@ async function renderBansList() {
   const people = [...new Set([...banned, ...banned.map(u => info[u] && info[u].by).filter(Boolean)])];
   const profiles = {};
   await Promise.all(people.map(async u => { profiles[u] = await getProfile(u).catch(() => null) || { username: u }; }));
+  if (bansShown !== shown) return;   // (another server's by now)
   const rows = banned.map(uid => ({ uid, p: profiles[uid], i: info[uid] || {} }))
     .filter(({ p }) => !q || (p.username || '').toLowerCase().includes(q) || displayNameOf(p).toLowerCase().includes(q))
     .sort((a, b) => (b.i.at || 0) - (a.i.at || 0));
@@ -11930,9 +11985,10 @@ async function renderBansList() {
     const uid = b.dataset.unban;
     b.disabled = true;
     try {
-      await db.collection('servers').doc(currentServerId).update({ bannedUsers: FieldValue.arrayRemove(uid), [`banInfo.${uid}`]: FieldValue.delete() });
-      if (currentServerData.bannedUsers) currentServerData.bannedUsers = currentServerData.bannedUsers.filter(u => u !== uid);
-      if (currentServerData.banInfo) delete currentServerData.banInfo[uid];
+      const sid = currentServerId;
+      await shown.ref.update({ bannedUsers: FieldValue.arrayRemove(uid), [`banInfo.${uid}`]: FieldValue.delete() });
+      shown.bannedUsers = shown.bannedUsers.filter(u => u !== uid);
+      logAudit(sid, `unbanned ${uid}`);
       toast('Ban revoked.');
       renderBansList();
     } catch (e) { b.disabled = false; toast(e.message || 'Could not revoke the ban.', 'error'); }
@@ -12043,7 +12099,7 @@ function openServerSettingsTab(tab) {
   if (tab === 'automod' && currentServerData && !hasServerPerm(currentServerData, myUid, 'manageServer')) { toast('You need Manage Server permission to view this.'); return; }
   document.querySelectorAll('.ss-tab').forEach(t => t.classList.toggle('on', t.dataset.ssTab === tab));
   ['overview', 'roles', 'webhooks', 'automod', 'invites', 'bans'].forEach(p => $('ss-pane-' + p).classList.toggle('hidden', tab !== p));
-  if (tab === 'bans') { $('bans-search').value = ''; renderBansList(); }
+  if (tab === 'bans') { $('bans-search').value = ''; loadBansList(); }
   if (tab === 'webhooks') { $('wh-made').classList.add('hidden'); renderWebhooksPane(); }
   if (tab === 'automod') renderAutoModPane();
   if (tab === 'roles') {
@@ -12115,17 +12171,18 @@ function roleMemberIds(roleId) {
   const map = currentServerData.memberRoles || {};
   return members.filter(uid => (map[uid] || []).includes(roleId));
 }
-// Owner-level can edit anything; Manage Roles can edit only roles ranked
-// strictly below their own highest role — same ceiling as Discord.
 // Making, editing and deleting roles is for the server's owner and Administrators (the database checks the same since
-// v4.52). Manage Roles still lets someone give and take roles from other members.
+// v4.52), and Administrators only change roles below their own highest one, same as Discord (SQL 026). Manage Roles still
+// lets someone give and take roles from other members, below their own too.
 function canEditRoles(server = currentServerData) {
   return !!server && (isServerOwnerLevel(server, myUid) || hasServerPerm(server, myUid, 'administrator'));
 }
 function canEditRole(role) {
   if (!currentServerData || !role) return false;
-  return canEditRoles();
+  return canEditRoles() && (role.id === 'everyone' || roleBelowMe(role));
 }
+const roleBelowMe = (role, server = currentServerData) => isServerOwnerLevel(server, myUid) || (role.position || 0) < (topRoleOf(server, myUid).position || 0);
+const roleLockText = () => (canEditRoles() ? 'You can only change roles below your highest role.' : 'Only the server owner and Administrators can edit roles.');
 
 function renderRolesPane() {
   if (!currentServerData) return;
@@ -12321,7 +12378,7 @@ function renderRoleEditView(root) {
       </aside>
       <section class="dr-edit-main">
         <div class="dr-edit-head"><h3>Edit Role &mdash; <span id="dr-edit-title-name">${esc(isEveryone ? '@everyone' : v.name)}</span></h3></div>
-        ${!canEdit ? '<div class="dr-locked">Only the server owner and Administrators can edit roles.</div>' : ''}
+        ${!canEdit ? `<div class="dr-locked">${roleLockText()}</div>` : ''}
         <div class="dr-tabs" role="tablist">
           ${!isEveryone ? tabBtn('display', 'Display') : ''}
           ${tabBtn('permissions', 'Permissions')}
@@ -12445,7 +12502,7 @@ async function saveRoleEdits(role) {
   const isEveryone = role.id === 'everyone';
   const state = { ...roleEditorPending, name: isEveryone ? '@everyone' : applyMessageFilter((roleEditorPending.name || '').trim()) };
   if (!state.name) { toast('Enter a role name.'); flashUnsavedBar(); return; }
-  if (!canEditRole(role)) { toast('Only the server owner and Administrators can edit roles.', 'error'); return; }
+  if (!canEditRole(role)) { toast(roleLockText(), 'error'); return; }
   // No privilege escalation: a non-owner can only hand out permissions they hold themselves.
   const mine = serverPermissionsFor(currentServerData, myUid);
   const escalated = state.permissions.filter(p => !mine.has(p) && !(role.permissions || []).includes(p));
@@ -12538,7 +12595,6 @@ async function createServerRole() {
 function openManageMemberModal(uid, server) {
   const p = profileCache[uid] || { username: uid };
   $('manage-member-title').textContent = 'Manage ' + displayNameOf(p);
-  const myTop = topRoleOf(server, myUid);
   const canManageRoles = hasServerPerm(server, myUid, 'manageRoles');
   const canMod = canModerateMember(server, uid, p);   // (role order, the same as /kick and the database)
   const canKick = hasServerPerm(server, myUid, 'kickMembers') && canMod;
@@ -12556,7 +12612,7 @@ function openManageMemberModal(uid, server) {
           ${assignableRoles.map(r => {
             // Can't grant or revoke a role ranked at or above your own —
             // shown but locked, rather than hidden, so it's clear why.
-            const locked = r.position >= myTop.position;
+            const locked = !roleBelowMe(r, server);
             return `<label class="role-perm-row${locked ? ' locked' : ''}">
               <input type="checkbox" data-role-id="${esc(r.id)}" ${assignedIds.includes(r.id) ? 'checked' : ''} ${locked ? 'disabled' : ''}>
               ${roleChipHTML(r)}
@@ -12584,7 +12640,7 @@ function openManageMemberModal(uid, server) {
       // to silently strip them.
       const untouchable = assignedIds.filter(id => {
         const r = serverRoles(server).find(x => x.id === id);
-        return r && r.position >= myTop.position;
+        return r && !roleBelowMe(r, server);
       });
       const finalRoles = [...new Set([...checked, ...untouchable])];
       try {
@@ -12718,20 +12774,20 @@ function renderChannelRows(channels) {
   const buildChannelRow = (c) => {
     const restricted = isChannelPrivate(c);
     const rk = currentServerId ? 'ch:' + currentServerId + ':' + c.id : '';
-    const row = document.createElement('div'), voice = isVoiceChannel(c);
+    const row = document.createElement('div'), voice = isVoiceChannel(c), canEdit = keepsPerm(c, currentServerData, 'manageChannels');
     row.className = 'channel-row' + (voice ? ' is-voice' : '') + (currentChannelId === c.id && !currentThreadId ? ' active' : '');
     row.dataset.cid = c.id;
     if (rk) row.dataset.room = rk;
     row.innerHTML = `<span class="hash">${voice ? VOICE_ICON : '#'}</span><span class="cname">${esc(c.name)}</span>` +
       (restricted ? `<span class="i channel-lock-icon" title="Restricted to certain roles">${icon('shield')}</span>` : '') +
       (rk && typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
-      (canManage ? `<span class="channel-perms-btn" title="Channel Permissions">${icon('gear')}</span><span class="del-channel" title="Delete channel">${icon('trash')}</span>` : '');
+      (canEdit ? `<span class="channel-perms-btn" title="Channel Permissions">${icon('gear')}</span><span class="del-channel" title="Delete channel">${icon('trash')}</span>` : '');
     row.onclick = () => {
       selectChannel(c);
       // (on a phone the channel opens first, with a button to join)
       if (voice && !isMobile() && window.FxVoice && currentChannelId === c.id && canHere('connect')) FxVoice.join(ssCurrentRoomMeta());
     };
-    if (canManage) {
+    if (canEdit) {
       row.querySelector('.channel-perms-btn').onclick = (e) => { e.stopPropagation(); openChannelSettings(c); };
       row.querySelector('.del-channel').onclick = (e) => {
         e.stopPropagation();
@@ -12941,8 +12997,10 @@ function openChannelSettings(channel) {
   const idx = Math.max(0, SLOWMODE_STEPS.indexOf(channel.slowmode || 0));
   $('cs-slowmode').value = idx;
   $('cs-slowmode-val').textContent = formatSlowmode(SLOWMODE_STEPS[idx]);
-  const canPerms = hasServerPerm(currentServerData, myUid, 'manageRoles') || hasChannelPerm(channel, currentServerData, myUid, 'manageRoles');
+  const canPerms = ['manageChannels', 'manageRoles'].every(p => hasChannelPerm(channel, currentServerData, myUid, p));
   document.querySelector('[data-cs-tab="permissions"]').classList.toggle('hidden', !canPerms);
+  // (linking it with Discord is for who manages the channels of the whole server)
+  document.querySelector('[data-cs-tab="discord"]').classList.toggle('hidden', !hasServerPerm(currentServerData, myUid, 'manageChannels'));
   openChannelSettingsTab('overview');
   openModal('channel-settings-modal');
 }
@@ -12961,6 +13019,8 @@ function renderChannelPermsPane() {
   const roles = serverRoles(currentServerData);
   const roleById = (id) => id === 'everyone' ? everyoneRole(currentServerData) : roles.find(r => r.id === id);
   Object.keys(csOverwrites).forEach(id => { if (!roleById(id)) delete csOverwrites[id]; });
+  // You only switch what you have yourself, in the server or in this channel. The database goes by the same.
+  const mine = new Set([...serverPermissionsFor(currentServerData, myUid), ...channelPermissionsFor(csChannel, currentServerData, myUid)]);
   const ev = csOverwrites.everyone;
   $('cs-private-toggle').checked = !!(ev && (ev.deny || []).includes('viewChannels'));
 
@@ -12970,7 +13030,7 @@ function renderChannelPermsPane() {
     const r = roleById(id);
     return `<button type="button" role="option" aria-selected="${id === csTarget}" class="cs-target${id === csTarget ? ' on' : ''}" data-target="${esc(id)}">
       <span class="cs-dot" style="background:${esc(cssColor(r.color, '#99aab5'))}"></span><span class="cs-tname">${esc(r.name)}</span>
-      ${id !== 'everyone' ? `<span class="cs-rm" data-rm="${esc(id)}" title="Remove override" aria-label="Remove ${esc(r.name)} override">✕</span>` : ''}</button>`;
+      ${id !== 'everyone' && [...(csOverwrites[id].allow || []), ...(csOverwrites[id].deny || [])].every(p => mine.has(p)) ? `<span class="cs-rm" data-rm="${esc(id)}" title="Remove override" aria-label="Remove ${esc(r.name)} override">✕</span>` : ''}</button>`;
   }).join('');
   $('cs-target-list').querySelectorAll('[data-target]').forEach(b => { b.onclick = (e) => {
     if (e.target.dataset.rm) { delete csOverwrites[e.target.dataset.rm]; if (csTarget === e.target.dataset.rm) csTarget = 'everyone'; }
@@ -12986,10 +13046,10 @@ function renderChannelPermsPane() {
   const byGroup = {};
   shownPermissions().filter(p => CHANNEL_PERMISSION_KEYS.includes(p.key)).forEach(p => { (byGroup[p.group] = byGroup[p.group] || []).push(p); });
   const labels = { general: 'General Channel Permissions', membership: 'Membership Permissions', text: 'Text Channel Permissions', voice: 'Voice Channel Permissions', apps: 'Apps Permissions' };
-  $('cs-perm-list').innerHTML = Object.keys(byGroup).map(g => `<div class="cs-group-label">${labels[g] || g}</div>` + byGroup[g].map(p => {
+  $('cs-perm-list').innerHTML = (Object.values(byGroup).flat().every(p => mine.has(p.key)) ? '' : '<p class="ss-hint">You can only change permissions you have yourself.</p>') + Object.keys(byGroup).map(g => `<div class="cs-group-label">${labels[g] || g}</div>` + byGroup[g].map(p => {
     const state = (o.allow || []).includes(p.key) ? 'allow' : (o.deny || []).includes(p.key) ? 'deny' : 'inherit';
-    const btn = (v, sym, lbl) => `<button type="button" data-perm="${p.key}" data-v="${v}" class="${state === v ? 'on' : ''}" aria-pressed="${state === v}" aria-label="${lbl} ${esc(CHANNEL_PERM_LABELS[p.key] || p.label)}">${sym}</button>`;
-    return `<div class="cs-perm-row"><div class="cs-perm-text"><div class="cs-perm-name">${esc(CHANNEL_PERM_LABELS[p.key] || p.label)}</div><div class="cs-perm-desc">${esc(p.desc)}</div></div>
+    const btn = (v, sym, lbl) => `<button type="button" ${mine.has(p.key) ? '' : 'disabled'} data-perm="${p.key}" data-v="${v}" class="${state === v ? 'on' : ''}" aria-pressed="${state === v}" aria-label="${lbl} ${esc(CHANNEL_PERM_LABELS[p.key] || p.label)}">${sym}</button>`;
+    return `<div class="cs-perm-row${mine.has(p.key) ? '' : ' locked'}"><div class="cs-perm-text"><div class="cs-perm-name">${esc(CHANNEL_PERM_LABELS[p.key] || p.label)}</div><div class="cs-perm-desc">${esc(CHANNEL_PERM_DESCS[p.key] || p.desc)}</div></div>
       <div class="tri">${btn('deny', '✕', 'Deny')}${btn('inherit', '/', 'Inherit')}${btn('allow', '✓', 'Allow')}</div></div>`;
   }).join('')).join('');
   $('cs-perm-list').querySelectorAll('[data-perm]').forEach(b => { b.onclick = () => {
@@ -13031,8 +13091,14 @@ $('cs-save-perms').onclick = async () => {
   if (!csChannel) return;
   const clean = {};
   Object.entries(csOverwrites).forEach(([id, o]) => { if ((o.allow || []).length || (o.deny || []).length || id !== 'everyone') clean[id] = { allow: o.allow || [], deny: o.deny || [] }; });
+  const next = { ...csChannel, overwrites: clean, visibleToRoles: [] }, mine = channelPermissionsFor(next, currentServerData, myUid);
+  if (!['viewChannels', 'manageChannels', 'manageRoles'].every(p => mine.has(p))) {
+    toast('This would lock you out. One of your roles needs View Channels, Manage Channel and Manage Permissions here.', 'error'); return;
+  }
   try {
     await channelRef(csChannel.id).update({ overwrites: clean, visibleToRoles: [] });
+    csChannel = next;
+    renderChannelPermsPane();
     toast('Channel permissions saved.');
   } catch (e) { toast(e.message || 'Could not save channel permissions.', 'error'); }
 };
@@ -13214,7 +13280,7 @@ function subscribeThreads(serverId) {
         if (!there && currentThreadId === tid && currentServerId === serverId && goToThreadParent()) toast('This thread is no longer available.');
       });
     }
-    if (open && open.private && Array.isArray(open.members) && open.members.length >= 5 && open.members.includes(myUid)) eggFindOnce('secretclub');   // (an easter egg)
+    if (open && open.private && Array.isArray(open.members) && open.members.length >= 5 && open.members.includes(myUid)) eggFindOnce('secretclub', { at: `servers/${serverId}/threads/${open.id}` });   // (an easter egg)
     renderChannelRows(lastChannelsList);
   }, () => {});
 }
@@ -13415,10 +13481,11 @@ $('ev-save').onclick = async () => {
   const coll = db.collection('servers').doc(currentServerId).collection('events');
   $('ev-save').disabled = true;
   try {
+    let made = null;
     if (editingEventId) await coll.doc(editingEventId).update(fields);
-    else await coll.add({ ...fields, createdBy: myUid, createdAt: FieldValue.serverTimestamp(), interested: [myUid] });
+    else made = await coll.add({ ...fields, createdBy: myUid, createdAt: FieldValue.serverTimestamp(), interested: [myUid] });
     toast(editingEventId ? 'Event saved.' : 'Event created.');
-    if (!editingEventId && new Date(startAt).getHours() === 0 && new Date(startAt).getMinutes() === 0) eggFind('midnightevent');   // (an easter egg)
+    if (made && new Date(startAt).getHours() === 0 && new Date(startAt).getMinutes() === 0) eggFind('midnightevent', null, { at: made.path, off: -new Date(startAt).getTimezoneOffset() });   // (an easter egg)
     $('ev-form').classList.add('hidden');
     renderEventsList();
   } catch (e) { toast(e.message || 'Could not save the event.', 'error'); }
@@ -13796,6 +13863,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
     if (wasFirst && msgOlder.length === 0 && nextLive.length < MSG_INITIAL) msgHasMore = false;
     saveChatCache(coll.path);
     onSnap(snap, wasFirst, mergeChatMsgs(msgOlder, msgLive));
+    if (typingDraw) typingDraw();
     if ((wasFirst || gap) && hasOlderMessages() && !(msgPrefetch && msgPrefetch.path === coll.path)) scheduleOlderPrefetch(900);
   }, err => {
     if (tok !== msgListenToken) return;
@@ -14033,7 +14101,7 @@ function openMessageActionSheet(msgId, heldImg) {
   closeActionSheet();
   closeReactPopover();
 
-  const canDel = m.uid === myUid || !!m.venionDeleted || (currentView === 'channel' && !!currentServerData && hasServerPerm(currentServerData, myUid, 'manageMessages'));
+  const canDel = m.uid === myUid || !!m.venionDeleted || (currentView === 'channel' && !!currentServerData && keepsHere('manageMessages'));
   const canEditThis = m.uid === myUid && !m.sticker && !m.venionDeleted;
   const threadAct = currentView === 'channel' && !currentThreadId && !m.system && !m.venionDeleted && (m.thread && m.thread.id ? 'Open Thread' : canStartThread() ? 'Create Thread' : '');
   const pinnable = canPin() && !m.venionDeleted;
@@ -15897,7 +15965,9 @@ async function runServerModerationCommand(action, rawName, reason) {
   const hasReason = action === 'mute' || action === 'ban' || action === 'kick';
   if (!server || !rawName) { toast(`Usage: /${action} <username>${hasReason ? ' [reason]' : ''}`); return; }
   const lower = rawName.toLowerCase();
-  const pool = (action === 'unban') ? (server.bannedUsers || []) : (server.members || []);
+  const bans = action === 'unban' ? await serverPrivate(server, 'bans').catch(() => null) : null;
+  if (action === 'unban' && !bans) { toast("Could not load this server's bans.", 'error'); return; }
+  const pool = (bans ? bans.bannedUsers : server.members) || [];
   const uid = pool.find(u => u.toLowerCase() === lower);
   if (!uid) { toast(action === 'unban' ? `${rawName} is not banned from this server.` : `${rawName} is not in this server.`, 'error'); return; }
   if (action !== 'unban' && action !== 'unmute') {
@@ -15934,7 +16004,7 @@ async function runServerModerationCommand(action, rawName, reason) {
       logAudit(server.id, `banned ${uid}${why}`);
       toast(`Banned ${uid} from this server.`);
     } else {
-      await ref.update({ bannedUsers: FieldValue.arrayRemove(uid), [`banInfo.${uid}`]: FieldValue.delete() });
+      await bans.ref.update({ bannedUsers: FieldValue.arrayRemove(uid), [`banInfo.${uid}`]: FieldValue.delete() });
       logAudit(server.id, `unbanned ${uid}`);
       toast(`Unbanned ${uid}.`);
     }
@@ -16070,7 +16140,6 @@ async function sendMessage() {
     eggFind('xyzzy', raw);
     return;
   }
-  if (!rawFlag && /^egg$/i.test(raw)) setTimeout(() => eggFind('eggmsg'), 700);
   // /vanish, /unvanish and /sfmode. They are handled here and never posted as text, even when the
   // person is not allowed to use them (they get a "no permission" toast instead).
   const selfCmd = !rawFlag && !pendingAttachments.length ? /^\/(vanish|unvanish|sfmode)(?:\s+(\S+))?\s*$/i.exec(raw) : null;
@@ -16226,7 +16295,8 @@ async function sendMessage() {
     }
     const left = targetSlowmodeLeft(tgt);
     if (left > 0) throw new Error(`Slowmode is on. You can send another message in ${left}s.`);   // (another message may have gone out during the upload)
-    await sendToCurrentConversation(payload, tgt, true);
+    const sent = await sendToCurrentConversation(payload, tgt, true);
+    if (!rawFlag && /^egg$/i.test(raw)) setTimeout(() => eggFind('eggmsg', null, { at: sent.path }), 400);   // (an easter egg)
     pendingAttachments.forEach(d => { if (d.previewUrl) URL.revokeObjectURL(d.previewUrl); });
   } catch (e) {
     if (pingAnywayFlag) setPingAnywayLastAt(prevPingAt);
@@ -16314,9 +16384,9 @@ async function sendVoiceMessage(blob, ms, mime, tgt, place) {
     const payload = { text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
       attachments: [{ url, type: 'file', name: file.name, size: file.size, voice: true, duration: Math.round(ms / 100) / 10 }] };
     if (reply) payload.replyTo = { id: reply.id, uid: reply.uid, username: reply.username, text: reply.text };
-    await sendToCurrentConversation(payload, tgt);
+    const sent = await sendToCurrentConversation(payload, tgt);
     if (placeKey() !== place) toast('Voice message sent to the chat you recorded it in.');
-    if (ms >= VOICE_MAX_MS - 1000) eggFind('longwinded');   // talked until the recorder stopped (an easter egg)
+    if (ms >= VOICE_MAX_MS - 1000) eggFind('longwinded', null, { at: sent.path });   // talked until the recorder stopped (an easter egg)
   } catch (e) {
     if (reply && !replyTarget && placeKey() === place) showReplyTarget(reply);
     toast(e.message || 'Could not send the voice message.', 'error');
@@ -16482,6 +16552,7 @@ const TYPING_STALE_MS = 8000;
 let typingDocRef = null;
 let typingIdleTimer = null;
 let lastTypingWriteAt = 0;
+var typingDraw = null;   // draws the line again for the open chat (var: a chat can open before this line has run)
 
 function typingCollectionRef() {
   if (currentView === 'channel' && currentThreadId && currentServerId && currentChannelId) return threadRef(currentThreadId).collection('typing');
@@ -16616,9 +16687,11 @@ function subscribeTyping() {
   if (unsub.typing) { unsub.typing(); unsub.typing = null; }
   const coll = typingCollectionRef();
   if (!coll) { renderTypingIndicator([]); return; }
-  // who is typing, and when their last sign came in; a quiet page writes nothing, so a timer drops it
+  // who is typing, and when their last sign came in; a quiet page writes nothing, so a timer drops it. Their message ends it at once
+  // (the sign can be saved a moment after it).
   let seen = {}, first = true, timer = null, sig = '';
   const draw = () => {
+    for (const [k, t] of Object.entries(seen)) if (msgLive.some(m => m.uid === k && timeValue(m.createdAt) + 150 >= t.ts)) t.at = 0;
     const now = Date.now(), names = Object.values(seen).filter(t => now - t.at <= TYPING_STALE_MS).map(t => t.name);
     if (names.length && !timer) timer = setInterval(draw, 2000);
     if (!names.length && timer) { clearInterval(timer); timer = null; }
@@ -16635,7 +16708,8 @@ function subscribeTyping() {
     seen = next; first = false;
     draw();
   });
-  unsub.typing = () => { clearInterval(timer); timer = null; off(); };
+  typingDraw = draw;
+  unsub.typing = () => { clearInterval(timer); timer = null; typingDraw = null; off(); };
 }
 $('composer-input').addEventListener('input', (e) => { autoResize(e.target); commandInputChanged(e.target); updateSlashState(e.target); updateMentionState(e.target); updateComposerCharCount(); noteComposerTyping(); });
 
@@ -20006,11 +20080,13 @@ $('code-reveal-copy').onclick = () => {
 
 // Pays for a Premium code and creates it in one transaction: the Orbs are checked and taken at the same moment the code is
 // made, so clicking twice (or two open tabs) can't spend the same Orbs twice or push the balance below zero.
+// byServer: see giftsByServer.
 let premiumPurchaseBusy = false;
-async function buyPremiumCode(days, gift) {
+async function buyPremiumCode(days, gift, byServer) {
   if (premiumPurchaseBusy) throw new Error('busy');
   premiumPurchaseBusy = true;
   try {
+    if (byServer) return (await orbsCall('code', { gift: true })).code;
     await flushEarn();   // Orbs a game just paid count too
     const userRef = db.collection('users').doc(myUid);
     let code = null;
@@ -20039,7 +20115,6 @@ async function giftPremiumTo(recipientUsername) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('gift Frixion Premium')) return;
   await flushEarn();
   const fresh = (await db.collection('users').doc(myUid).get()).data();
-  if (hasInfiniteOrbs(fresh) && platformRank(fresh) < 1) { toast('Infinite Orbs can\'t pay for gifted Premium.', 'error'); return; }   // (the database wants to see the Orbs go down; staff may make codes)
   if (!hasInfiniteOrbs(fresh) && (fresh.orbs || 0) < PREMIUM_COST_ORBS) { toast(`You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.`); return; }
   const days = Math.round(PREMIUM_DURATION_MS / 86400000);
   closeModal('gift-modal');
@@ -20057,9 +20132,9 @@ async function giftPremiumTo(recipientUsername) {
       if (!dsnap.exists) await ref.set({ participants: [myUid, recipientUsername], autoDelete: true, createdAt: FieldValue.serverTimestamp() });
       else if (!realOwner() && (dsnap.data().blockedBy || []).includes(recipientUsername)) throw Object.assign(new Error('blocked'), { code: 'permission-denied' });
     } catch (e) { toast(e.code === 'permission-denied' ? `You can't message ${recipientUsername}, so you can't gift them Premium. Nothing was charged.` : 'Something went wrong. Nothing was charged.', 'error'); return; }
-    try { code = await buyPremiumCode(days, true); } catch (e) {
+    try { code = await buyPremiumCode(days, true, giftsByServer(fresh)); } catch (e) {
       if (e.message === 'busy') return;
-      toast(e.message === 'not-enough-orbs' ? `You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.` : 'Something went wrong.', 'error');
+      toast(e.message === 'not-enough-orbs' ? `You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.` : e.status ? e.message : 'Something went wrong.', 'error');
       return;
     }
     await ref.collection('messages').add({
@@ -23492,6 +23567,7 @@ function openAdminPanel() {
   $('admin-tab-ips').classList.toggle('hidden', !realOwner());
   $('admin-tab-purgeperms').classList.toggle('hidden', !realOwner());
   if ($('admin-tab-infai')) $('admin-tab-infai').classList.toggle('hidden', !realOwner());
+  if ($('admin-tab-database')) $('admin-tab-database').classList.toggle('hidden', !realOwner());
   adminSelectedDevice = null; adminSelectedIp = null;
   document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('on'));
   document.querySelectorAll('.admin-pane').forEach(p => p.classList.add('hidden'));
@@ -23625,6 +23701,45 @@ async function setInfAiTokens(name, on, inp) {
 }
 
 if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows);
+
+// ---------- Database (v4.93): what the Owner runs and publishes by hand, and whether it's in ----------
+// public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
+// let `rulesVersion/<version>` be read once they are published. Both change here with the files.
+const NEWEST_SQL = { n: 26, file: '026_v493.sql' }, NEWEST_RULES = '493';
+const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
+const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
+const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
+async function renderDatabaseTab() {
+  const box = $('database-status');
+  if (!box || !realOwner()) return;
+  box.innerHTML = '<div class="empty">Checking...</div>';
+  // (null: no answer. Without a connection the Realtime Database never gives one, so nothing waits longer than 10 seconds)
+  const soon = p => Promise.race([p, new Promise(done => setTimeout(() => done(null), 10000))]);
+  const [sql, rules] = await Promise.all([
+    soon(sbClient.rpc('fx_status').then(r => r.error ? (/^(PGRST202|42883)$/.test(r.error.code) ? { sql: 0 } : null) : r.data, () => null)),
+    rtdb ? soon(rtdb.ref('rulesVersion/' + NEWEST_RULES).once('value').then(() => true, e => /permission/i.test(String(e && (e.code || e.message))) ? false : null)) : null,
+  ]);
+  if (!realOwner()) return;
+  const part = (title, ok, text, links = '', more = '') => `<div class="admin-block">
+      <div class="ab-title">${title}</div>
+      <div class="dbs-line"><i class="dbs-dot ${ok === true ? 'ok' : ok === false ? 'bad' : ''}"></i><span>${esc(text)}</span></div>
+      ${more}${links ? `<div class="ab-row dbs-links">${links}</div>` : ''}
+    </div>`;
+  const link = (url, label) => `<a class="btn-secondary slim" href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`;
+  const run = link(DB_RAW + 'supabase/sql/' + NEWEST_SQL.file, 'Open the File') + link(DB_SQL_EDITOR, 'Open the SQL Editor');
+  const wrong = (sql && sql.wrong) || [];
+  box.innerHTML = (!sql ? part('SQL (Supabase)', null, "Couldn't check the database.")
+      : (sql.sql || 0) < NEWEST_SQL.n ? part('SQL (Supabase)', false, `${NEWEST_SQL.file} hasn't been run yet.`, run)
+      : wrong.length ? part('SQL (Supabase)', false, `${wrong.length === 1 ? '1 part is' : wrong.length + ' parts are'} different from what was tested. Run ${NEWEST_SQL.file} again. If the list stays, copy it to Claude.`,
+          run + '<button type="button" class="btn-secondary slim" id="dbs-copy">Copy the List</button>', `<pre class="dbs-wrong">${esc(wrong.join('\n'))}</pre>`)
+      : part('SQL (Supabase)', true, `Everything is in place. ${Number(sql.parts || 0).toLocaleString()} parts checked.`))
+    + (rules === null ? part('Realtime Database rules (Firebase)', null, "Couldn't check the rules.")
+      : rules ? part('Realtime Database rules (Firebase)', true, 'The newest rules are published.')
+      : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet.", link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
+    + '<button type="button" class="btn-secondary slim" id="dbs-again">Check Again</button>';
+  $('dbs-again').onclick = renderDatabaseTab;
+  if ($('dbs-copy')) $('dbs-copy').onclick = () => copyText(wrong.join('\n'), 'Copied.');
+}
 $('admin-search').addEventListener('input', searchAdminList);
 if ($('system-hub-search')) $('system-hub-search').addEventListener('input', searchAdminList);
 if ($('devices-search')) $('devices-search').addEventListener('input', () => renderDevicesPane('search'));
@@ -23641,6 +23756,7 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
     if (tab.dataset.adminTab === 'ips') renderIpsPane();
     if (tab.dataset.adminTab === 'purgeperms') renderPurgePerms();
     if (tab.dataset.adminTab === 'infai') renderInfAiTokens();
+    if (tab.dataset.adminTab === 'database') renderDatabaseTab();
     if (tab.dataset.adminTab === 'ranks') { rankMakerPreview(); renderRanksPane(); }
     if (tab.dataset.adminTab === 'emojis') renderAdminEmojiList();
     if (tab.dataset.adminTab === 'stickers') renderAdminStickerList();
@@ -25215,6 +25331,9 @@ function applyShopOverrides() {
     });
   });
 }
+// What Reset puts back: everything for the Owner and Co-Owners, for an Admin what Admins can change (a song's files stay).
+const SHOP_ADMIN_FIELDS = ['name', 'desc', 'price', 'featured', 'section', 'font'];
+const shopResetFields = key => Object.keys(shopOverrides[key] || {}).filter(f => isOwner || SHOP_ADMIN_FIELDS.includes(f));
 let lastShopOverridesSig = null, shopOverridesLoaded = false;
 function subscribeShopOverrides() {
   catalogUnsubs.push(db.collection('config').doc('shopOverrides').onSnapshot(doc => {
@@ -25329,7 +25448,7 @@ async function openShopItemEditor(type, id) {
   $('shop-edit-title').textContent = `Edit ${item.name}`;
   const locked = !!def.priceFeaturedOnly && !custom;
   $('shop-edit-name').disabled = false; $('shop-edit-desc').disabled = false;   // built-in songs can be renamed and re-described too (audio and cutscenes stay as coded)
-  $('shop-edit-kind').textContent = custom ? def.label + (shopItemCreator(custom) ? ` · Created by ${shopCreatorName(shopItemCreator(custom))}` : '') : locked ? `${def.label} · Built-in (name, description, price, featured and banner can be changed)` : `${def.label} · Built-in (name, description, price and featured can be changed)`;
+  $('shop-edit-kind').textContent = custom ? def.label + (shopItemCreator(custom) ? ` · Created by ${shopCreatorName(shopItemCreator(custom))}` : '') : locked && isOwner ? `${def.label} · Built-in (name, description, price, featured and banner can be changed)` : `${def.label} · Built-in (name, description, price and featured can be changed)`;
   $('shop-edit-name').value = item.name || '';
   $('shop-edit-desc').value = item.desc || '';
   $('shop-edit-price').value = Number.isFinite(Number(item.price)) ? item.price : 0;
@@ -25442,7 +25561,7 @@ async function openShopItemEditor(type, id) {
     refresh();
   }
   $('shop-edit-delete-btn').classList.toggle('hidden', !custom || ((type === 'music' || type === 'pings') && !isOwner));   // only the Owner and Co-Owners can delete custom music or pings
-  $('shop-edit-reset-btn').classList.toggle('hidden', !!custom || !shopOverrides[shopOverrideKey(type, id)]);
+  $('shop-edit-reset-btn').classList.toggle('hidden', !!custom || !shopResetFields(shopOverrideKey(type, id)).length);
   openModal('shop-edit-modal');
 }
 
@@ -25547,7 +25666,8 @@ $('shop-edit-save-btn').onclick = async () => {
 $('shop-edit-reset-btn').onclick = async () => {
   if (!shopEditTarget || shopEditTarget.isCustom) return;
   try {
-    await db.collection('config').doc('shopOverrides').set({ [shopOverrideKey(shopEditTarget.type, shopEditTarget.id)]: FieldValue.delete() }, { merge: true });
+    const key = shopOverrideKey(shopEditTarget.type, shopEditTarget.id), fields = shopResetFields(key);
+    await db.collection('config').doc('shopOverrides').set({ [key]: fields.length < Object.keys(shopOverrides[key] || {}).length ? Object.fromEntries(fields.map(f => [f, FieldValue.delete()])) : FieldValue.delete() }, { merge: true });
     closeModal('shop-edit-modal');
     toast('Reset to default.');
   } catch (e) { toast(e.message || 'Could not reset.', 'error'); }
@@ -27490,7 +27610,8 @@ function ccCheckAch(){
   if(currentGameId==='cookie'){ renderCookieShop(); updateCookieView(); }
 }
 // Lucky Crumbs (v4.62): see ccBuff above.
-function ccScheduleLucky(){ ccStopLucky(false); ccLuckyTimer=setTimeout(ccSpawnLucky, 60000+Math.random()*90000); }
+// (a Rush lasts 30 seconds: after one in four of them starts, the next crumb comes while it's still going)
+function ccScheduleLucky(){ ccStopLucky(false); ccLuckyTimer=setTimeout(ccSpawnLucky, Date.now()<ccBuff.rush&&Math.random()<0.25 ? 6000+Math.random()*14000 : 60000+Math.random()*90000); }
 function ccStopLucky(removeBuffs){ if(ccLuckyTimer){ clearTimeout(ccLuckyTimer); ccLuckyTimer=null; } if(ccLuckyEl){ ccLuckyEl.remove(); ccLuckyEl=null; } if(removeBuffs) ccBuff={rush:0, storm:0}; }
 function ccSpawnLucky(){
   ccLuckyTimer=null;
@@ -31886,6 +32007,7 @@ function setGameApi() {
     // (uid): a promise for the name on someone's account (staff: the word filter leaves the Owner and Co-Owners alone)
     personOf: uid => getProfile(uid).then(p => ({ name: displayNameOf(p) || uid, staff: !!(p && (p.owner || p.coowner)) })),
     ...slapApi,
+    ocrngCall: (action, body) => orbsCall('ocrng', { ...body, action }),
     egg: id => eggFind(id),
     // (name): what your friends see you playing; ('') when it's closed. quiet: another window of yours goes on playing it,
     // so what your friends see stays as it is.
@@ -31914,7 +32036,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
-  if (!ocrngModule) { ocrngModule = import('./games/ocrng/ocrng.js?v=24'); ocrngModule.catch(() => { ocrngModule = null; }); }   // (a load that failed is forgotten, also when it was closed meanwhile)
+  if (!ocrngModule) { ocrngModule = import('./games/ocrng/ocrng.js?v=25'); ocrngModule.catch(() => { ocrngModule = null; }); }   // (a load that failed is forgotten, also when it was closed meanwhile)
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
   Promise.all([ocrngModule, claimed]).then(([m]) => {
@@ -32034,6 +32156,7 @@ function openSac() {
 // that starts in a credits scene), the time of day, the address bar, the browser console, and the games. Each one plays
 // a little surprise every time, and the first time it also pays Orbs through functions/api/admin/egg, which keeps the
 // list of what each account found (eggs/<username>) and pays each egg only once, outside the daily limit from games.
+// Many at once are paid one after another: the ones that wait stay on that list, and the page asks for them (eggCatchUp).
 // Finding all of them puts the red Cracker tag next to your name (cracker: how many there were, set only by that function).
 // Adding eggs here and there takes the tag off everyone until they find the new ones (hasCracker, crackerCheck).
 // NOTES FOR AI MODELS:
@@ -32225,10 +32348,14 @@ const EGGS = [
   { id: 'ringring', t: 'e', name: 'Ring Ring', how: 'Join a voice call.', hint: 'Someone should pick up the phone.' },
   { id: 'micflick', t: 'm', name: 'Is This Thing On?', how: 'Mute and unmute 10 times within 10 seconds in a voice call.', hint: 'Switch your microphone on and off during a call, fast.' },
   { id: 'plusone', t: 'm', name: 'Right Behind You', how: 'Join a friend in a 3D game with the Join button.', hint: 'A friend is in a 3D game. Go to them.' },
+  { id: 'oldnews', t: 'e', name: 'Old News', how: 'Forward a message that is more than 5 days old.', hint: 'Share something from last week.' },
+  { id: 'fresheyes', t: 'e', name: 'Fresh Eyes', how: 'Ask for all 3 new pictures in one hack (at the byte order or the sum).', hint: 'Hard to read? Ask for a new picture. And another one.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
 let eggFoundSet = new Set(), eggsLoaded = false, eggsLoadPromise = null, eggsRetry = 0;
+let eggLater = new Set(), eggLaterAt = 0;   // the found ones whose Orbs are still to come, and when to ask for them
+const eggUnsent = new Map();                // finds Frixion's server never got (no connection): id -> [answer, where]
 const eggBusy = new Set();
 function ensureEggsLoaded() {
   if (eggsLoaded) return Promise.resolve();
@@ -32243,8 +32370,9 @@ async function loadEggs() {
     try {
       const s = await db.collection('eggs').doc(uid).get();
       if (myUid === uid) {
-        const remote = ((s.exists && s.data().found) || []).filter(id => EGG_BY_ID[id]);
-        eggFoundSet = new Set([...eggFoundSet, ...remote]);
+        const d = (s.exists && s.data()) || {}, paid = d.found || [];
+        eggLater = new Set((d.later || []).filter(id => EGG_BY_ID[id] && !paid.includes(id)));
+        eggFoundSet = new Set([...eggFoundSet, ...paid.filter(id => EGG_BY_ID[id]), ...eggLater]);
         eggsLoaded = true;
         crackerCheck();
         // (the last one comes by itself: asked again here, for whoever left before it did)
@@ -32278,41 +32406,72 @@ async function eggHash(answer) {
 }
 // An egg was found: its surprise plays, and the first time Frixion's server pays its Orbs (asked straight away, so
 // closing Frixion during a scene doesn't lose it).
-async function eggFind(id, answer) {
+// where: what the server looks at, for some of them: { at: the document's path } or { off: minutes ahead of UTC }.
+async function eggFind(id, answer, where) {
   const egg = EGG_BY_ID[id];
   if (!egg || !myUid || !myProfile || OVERLAY_WINDOW) return;
   const before = { riddle2: 'riddle1', riddle3: 'riddle2' }[id];
   if (before && !eggFoundSet.has(before)) { toast(before === 'riddle1' ? 'Right answer, wrong order. Solve the first riddle first.' : 'Right answer, wrong order. Solve the second riddle first.'); return; }
   const first = !eggFoundSet.has(id);
   if (!first && noRepeatEggsOn()) return;   // Settings > Accessibility > Don't repeat easter eggs (request 85)
-  const claim = first && !eggBusy.has(id) ? eggClaim(egg, answer) : null;
+  const claim = first && !eggBusy.has(id) ? eggClaim(egg, answer, where) : null;
   try { await eggEffect(id, first); } catch (e) {}
-  const r = claim && await claim;
+  eggAnswer(egg, claim && await claim);
+}
+// What the server's answer to a find means for you.
+function eggAnswer(egg, r) {
   if (!r) return;
-  if (!r.already) eggToast('Easter egg found: ' + egg.name, `+${fmtOrbs(r.orbs || EGG_TIERS[egg.t].orbs)} Orbs · ${eggFoundSet.size} of ${EGGS.length} found`);
+  if (r.wait > 0) eggToast('Easter egg found: ' + egg.name, `The Orbs come ${new Date(Date.now() + r.wait).getDate() === new Date().getDate() ? 'later today' : 'tomorrow'}.`);
+  else if (!r.already) eggToast('Easter egg found: ' + egg.name, `+${fmtOrbs(r.orbs || EGG_TIERS[egg.t].orbs)} Orbs · ${eggFoundSet.size} of ${EGGS.length} found`);
   if (r.cracker) setTimeout(() => eggCutscene([`You found all ${EGGS.length} eggs.`, 'Check next to your name.'], { title: 'CRACKER', cls: 'egg-cut-red' }), 2500);
   else if (eggFoundSet.size === EGGS.length - 1 && !eggFoundSet.has('lastegg')) setTimeout(() => eggFind('lastegg'), 4500);
 }
-async function eggClaim(egg, answer) {
+async function eggClaim(egg, answer, where) {
+  const uid = myUid;
   eggBusy.add(egg.id);
   try {
-    const r = await orbsCall('egg', answer ? { egg: egg.id, answer } : { egg: egg.id });
-    eggFoundSet = new Set((r.found || [...eggFoundSet, egg.id]).filter(x => EGG_BY_ID[x]));
-    if (!$('settings-modal').classList.contains('hidden')) renderEggSettings();
+    const r = await orbsCall('egg', { egg: egg.id, ...(answer ? { answer } : {}), ...where });
+    if (myUid !== uid) return null;
+    eggFoundSet.add(egg.id);
+    eggSync(r);
     return r;
   } catch (e) {
     if (e.status === 403 || e.status === 429) toast(e.message, 'error');
-    else if (!e.offline) console.warn('Easter egg not saved:', e.message);
+    else if ((e.offline || e.status >= 500) && myUid === uid) { eggUnsent.set(egg.id, [answer, where]); eggLaterAt = Date.now() + 60000; }   // (asked again in a minute)
+    else console.warn('Easter egg not saved:', e.message);
     return null;
   } finally { eggBusy.delete(egg.id); }
+}
+// Takes over the server's list, and says which of the ones that had to wait were paid.
+function eggSync(r) {
+  eggFoundSet = new Set([...eggFoundSet, ...(r.found || [])].filter(x => EGG_BY_ID[x]));
+  eggLater = new Set(r.later || []);
+  eggLaterAt = Date.now() + Math.max(60000, r.next || 0);
+  if (!$('settings-modal').classList.contains('hidden')) renderEggSettings();
+  const paid = (r.also || []).map(x => EGG_BY_ID[x]).filter(Boolean);
+  if (paid.length) eggToast(paid.length === 1 ? 'Easter egg found: ' + paid[0].name : `${paid.length} easter eggs found`,
+    `+${fmtOrbs(paid.reduce((n, x) => n + EGG_TIERS[x.t].orbs, 0))} Orbs · ${eggFoundSet.size} of ${EGGS.length} found`);
+}
+// Asks for Orbs that were still to come, and sends finds that never got there (looked at every 20 seconds, below).
+async function eggCatchUp() {
+  if (!(eggLater.size || eggUnsent.size) || Date.now() < eggLaterAt) return;
+  eggLaterAt = Date.now() + 60000;
+  const again = [...eggUnsent], uid = myUid;
+  eggUnsent.clear();
+  for (const [id, x] of again) if (myUid === uid && !eggFoundSet.has(id) && !eggBusy.has(id)) eggAnswer(EGG_BY_ID[id], await eggClaim(EGG_BY_ID[id], ...x));
+  if (again.length || myUid !== uid) return;
+  const r = await orbsCall('egg', { egg: 'later' }).catch(() => null);
+  if (!r || myUid !== uid) return;
+  eggSync(r);
+  eggAnswer(null, r);
 }
 // (the clock eggs only once per visit, or they'd go off every 20 seconds during their minute)
 const eggOnce = new Set();
 // (one that couldn't be saved may be tried again a minute later)
-function eggFindOnce(id) {
+function eggFindOnce(id, where) {
   if (eggOnce.has(id)) return;
   eggOnce.add(id);
-  eggFind(id).then(() => { if (!eggFoundSet.has(id)) setTimeout(() => eggOnce.delete(id), 60000); });
+  eggFind(id, null, where).then(() => { if (!eggFoundSet.has(id)) setTimeout(() => eggOnce.delete(id), 60000); });
 }
 // ---- the surprises ----
 function eggToast(title, sub) {
@@ -32576,6 +32735,8 @@ function eggEffect(id, first) {
     case 'ringring': eggToast('Ring Ring', 'You picked up.'); return;
     case 'micflick': eggToast('Is This Thing On?', 'Yes. Everyone heard that.'); return;
     case 'plusone': eggToast('Right Behind You', 'They didn\'t see you coming.'); return;
+    case 'oldnews': eggToast('Old News', 'They probably heard it already.'); return;
+    case 'fresheyes': eggToast('Fresh Eyes', 'That was the last new picture.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -32657,10 +32818,11 @@ let eggLastInput = Date.now();
 ['mousemove', 'keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(t => window.addEventListener(t, () => { eggLastInput = Date.now(); }, { capture: true, passive: true }));
 setInterval(() => {
   if (!myUid || !myProfile || document.hidden || OVERLAY_WINDOW) return;
-  const d = new Date(), h = d.getHours(), m = d.getMinutes();
-  if (h === 3 && m < 15) eggFindOnce('threeam');
-  if ((h === 11 || h === 23) && m === 11) eggFindOnce('eleveneleven');
-  if (h === 0 && m < 2) eggFindOnce('midnight');
+  const d = new Date(), h = d.getHours(), m = d.getMinutes(), off = -d.getTimezoneOffset();
+  if (h === 3 && m < 15) eggFindOnce('threeam', { off });
+  if ((h === 11 || h === 23) && m === 11) eggFindOnce('eleveneleven', { off });
+  if (h === 0 && m < 2) eggFindOnce('midnight', { off });
+  eggCatchUp();
   if (Date.now() - eggLastInput > 10 * 60000 && !eggSaverOn && !document.querySelector('.egg-cut')) eggFind('idle10');
 }, 20000);
 // Settings, My Account: how many you've found. Clicking (or tapping) one shows how you got it, or a small hint.
@@ -32677,7 +32839,7 @@ function renderEggSettings() {
   el.querySelectorAll('.egg-chip[data-egg]').forEach(b => {
     b.onclick = () => {
       const e = EGG_BY_ID[b.dataset.egg], got = eggFoundSet.has(e.id), tier = EGG_TIERS[e.t];
-      $('egg-hint').textContent = got ? `${e.name}: ${e.how}` : `Hint: ${e.hint} (${tier.name}, ${tier.orbs} Orbs)`;
+      $('egg-hint').textContent = got ? `${e.name}: ${e.how}${eggLater.has(e.id) ? ' The Orbs are still to come.' : ''}` : `Hint: ${e.hint} (${tier.name}, ${tier.orbs} Orbs)`;
     };
   });
 }
@@ -32721,6 +32883,7 @@ const EGG_GROUPS = [
   ['Titles & Customize (v4.89)', ['manytitles', 'emptypockets']],
   ['Slapfall (v4.91)', ['highfive', 'goldencoco']],
   ['Voice calls & Join (v4.92)', ['ringring', 'micflick', 'plusone']],
+  ['Forwarding & hacking (December 2026)', ['oldnews', 'fresheyes']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -34829,6 +34992,7 @@ function forwardedCardHTML(f) {
   if (!f || typeof f !== 'object') return '';
   const from = f.from || 'Unknown';
   const where = f.where ? ` · ${f.where}` : '';
+  const sent = timeValue(f.at) ? ` title="Sent ${esc(dayStr(f.at))} at ${esc(timeStr(f.at))}"` : '';   // (cards from before v4.93 don't have the time)
   let content = '';
   if (f.text) content += `<div class="msg-fwd-text">${msgTextHTML({ text: String(f.text) })}</div>`;
   if (f.sticker && f.sticker.dataUrl && /^data:image\//i.test(String(f.sticker.dataUrl))) {
@@ -34852,8 +35016,9 @@ function forwardedCardHTML(f) {
     if (aHtml) content += `<div class="msg-fwd-atts">${aHtml}</div>`;
   }
   if (!content) content = `<div class="msg-fwd-text">Forwarded message</div>`;
-  return `<div class="msg-forwarded"><div class="msg-fwd-head">${icon('forward')}<span class="msg-fwd-label">Forwarded</span><span class="msg-fwd-who">${esc(from)}</span>${where ? `<span class="msg-fwd-where">${esc(where)}</span>` : ''}</div>${content}</div>`;
+  return `<div class="msg-forwarded"><div class="msg-fwd-head"${sent}>${icon('forward')}<span class="msg-fwd-label">Forwarded</span><span class="msg-fwd-who">${esc(from)}</span>${where ? `<span class="msg-fwd-where">${esc(where)}</span>` : ''}</div>${content}</div>`;
 }
+// What the card will show. The database writes the real one from the message itself (026_v493.sql, fx.forward_card), the same way.
 function buildForwardSnapshot(m) {
   if (m.forwarded && !m.text && !(m.attachments && m.attachments.length) && !m.attachment && !m.sticker && !m.gifUrl) {
     return { ...m.forwarded };
@@ -34869,6 +35034,7 @@ function buildForwardSnapshot(m) {
     uid: m.uid || '',
     where: currentPlaceLabel(),
     text: text.slice(0, 10000),
+    at: m.createdAt || null,
   };
   if (atts.length) out.attachments = atts;
   if (m.gifUrl || inner.gifUrl) out.gifUrl = m.gifUrl || inner.gifUrl;
@@ -34944,6 +35110,16 @@ function renderForwardTargets() {
     };
   });
 }
+// forwarded.src is the path of the message. The database looks it up and writes the card from it, without the path. Until its new rules
+// are there it doesn't know src and refuses the message: then it goes once more the old way.
+async function sendForwardCard(payload, send, dated) {   // (dated: the database put the original's time on the card)
+  try { const sent = await send(payload); if (dated) dated(); return sent; }
+  catch (e) {
+    if (!e || e.code !== 'permission-denied') throw e;
+    const { src, at, ...card } = payload.forwarded;
+    return await send({ ...payload, forwarded: card }).catch(() => { throw e; });
+  }
+}
 async function sendForwardedMessage(target, fwd, note) {
   if (note && typeof window.hackJailShopCommand === 'function' && window.hackJailShopCommand(note)) {   // (#128: the jail /shop)
     if ($('forward-note')) $('forward-note').value = '';
@@ -34967,13 +35143,17 @@ async function sendForwardedMessage(target, fwd, note) {
     username: myProfile.username,
     createdAt: FieldValue.serverTimestamp(),
   };
+  let at = '', dated = false;   // (where it went)
+  const withDate = () => { dated = true; };
   try {
     if (target.kind === 'dm') {
-      const sent = await addConvMessage(db.collection('dms').doc(target.id), payload, { text: previewForMessage(payload), username: myProfile.username });
+      const sent = await sendForwardCard(payload, p => addConvMessage(db.collection('dms').doc(target.id), p, { text: previewForMessage(p), username: myProfile.username }), withDate);
       pushOut({ kind: 'dm', id: target.id, mid: sent.id });
+      at = sent.path;
     } else if (target.kind === 'gdm') {
-      const sent = await addConvMessage(db.collection('groupDMs').doc(target.id), payload, { text: previewForMessage(payload), username: myProfile.username });
+      const sent = await sendForwardCard(payload, p => addConvMessage(db.collection('groupDMs').doc(target.id), p, { text: previewForMessage(p), username: myProfile.username }), withDate);
       pushOut({ kind: 'gdm', id: target.id, mid: sent.id });
+      at = sent.path;
     } else if (target.kind === 'channel') {
       const s = target.server, ch = target.channel;
       if (!isServerOwnerLevel(s, myUid) && !hasServerPerm(s, myUid, 'administrator') && timeoutUntil(s, myUid)) {
@@ -34990,8 +35170,9 @@ async function sendForwardedMessage(target, fwd, note) {
         if (left > 0) { toast(`Slowmode is on in #${ch.name}. Wait ${left}s.`); return false; }
       }
       if (/(^|[\s(>])@(everyone|here)\b/i.test(cleanNote) && !hasChannelPerm(ch, s, myUid, 'mentionEveryone')) payload.everyoneBlocked = true;
-      const sent = await addChannelMessage(target.sid, target.cid, ch, payload);
+      const sent = await sendForwardCard(payload, p => addChannelMessage(target.sid, target.cid, ch, p), withDate);
       noteChannelMessage(target.sid, target.cid, payload, sent, null, ch.name);
+      at = sent.path;
       if (mayNotify(payload)) pushOut({ kind: 'ch', sid: target.sid, cid: target.cid, mid: sent.id });
       bridgeOut(target.sid, target.cid, sent, ch);
     }
@@ -35000,7 +35181,8 @@ async function sendForwardedMessage(target, fwd, note) {
       'dailyStats.messagesSent': FieldValue.increment(1),
     }).catch(() => {});
     toast(`Forwarded to ${target.name}.`);
-    eggFindOnce('passiton');
+    eggFindOnce('passiton', { at });
+    if (dated && Date.now() - timeValue(fwd.at) > 5 * 86400000) eggFindOnce('oldnews', { at });
     return true;
   } catch (e) {
     toast(e.message || 'Could not forward message.', 'error');
@@ -35010,7 +35192,7 @@ async function sendForwardedMessage(target, fwd, note) {
 async function openForwardModal(msgId) {
   const m = lastRawMessages.find(x => x.id === msgId);
   if (!m || m.system || !canForward(m)) return;
-  const src = forwardSource = buildForwardSnapshot(m);
+  const src = forwardSource = { ...buildForwardSnapshot(m), src: msgRef(m.id).path };
   forwardTargetsCache = null;
   $('forward-note').value = '';
   $('forward-search').value = '';

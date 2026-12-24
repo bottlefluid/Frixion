@@ -300,7 +300,7 @@
     let routesP = null, seq = 0;
     const inflight = new Set();   // writes on their way (waitForPendingWrites)
     const queue = [];             // ...those this page's live lists show already: { writes, at }, oldest first
-    const listening = new Set();  // { coll, load }: for readAgain()
+    const listening = new Set();  // { coll, load, follow }: for readAgain() and routesAgain()
     const watchers = new Set();   // live listeners, told when this page writes and when the database answers
     function tell(paths, results) {
       for (const fn of [...watchers]) { try { fn(paths, results); } catch (e) { console.warn('fdb listener:', e && e.message); } }
@@ -362,17 +362,17 @@
     // arrives. Signed out nothing can be followed (Supabase refuses, and supabase-js would keep asking), so it waits for a
     // sign-in. The Shop's own lists hardly ever change, so they start once the page has settled.
     const WHOLE = new Set(['config', 'channels']), LATER = /^(custom_emojis|stickers|shop_)/;
-    const feeds = new Map();   // 'table|filter' -> { tbl, filter, subs, channel, up, waited, turn, timer }
+    const feeds = new Map();   // 'table|filter' -> { tbl, filter, place, subs, channel, up, waited, turn, timer }
     const follows = path => feeds.has('users|id=eq.' + path.slice(6));   // (your own profile is the one the page follows)
     const signedIn = () => !opts.signedIn || !!opts.signedIn();
     function follow(route, docId, listener) {
       const n = WHOLE.has(route.tbl) ? -1 : route.ids.length;
       // (the closest parent's column narrows what Supabase sends; a document with no parent: its own id)
       const filter = n > 0 ? `${route.cols[n - 1]}=eq.${route.ids[n - 1]}` : n === 0 && docId != null ? `id=eq.${docId}` : '';
-      const key = route.tbl + '|' + filter;
+      const place = route.place || '', key = route.tbl + '|' + filter + (place && '|' + place);
       let f = feeds.get(key);
       if (!f) {
-        f = { tbl: route.tbl, filter, subs: new Set(), channel: null, up: false, waited: false, turn: 0, timer: null };
+        f = { tbl: route.tbl, filter, place, subs: new Set(), channel: null, up: false, waited: false, turn: 0, timer: null };
         feeds.set(key, f);
         if (LATER.test(route.tbl) && opts.later !== 0) f.timer = setTimeout(openFeed, (opts.later || 15000) * (1 + Math.random() / 3), f);
         else openFeed(f);
@@ -396,15 +396,27 @@
       if (mine !== f.turn || !f.subs.size) return;
       const ch = sb.channel('fdb-' + db._nextId());
       f.channel = ch;
-      ch.on('postgres_changes', Object.assign({ event: '*', schema: 'public', table: f.tbl }, f.filter ? { filter: f.filter } : {}), p => { for (const l of [...f.subs]) l.change(p); })
-        .subscribe((status, err) => {
-          if (f.channel !== ch) return;
-          if (status === 'SUBSCRIBED') {
-            const again = f.up || f.waited;   // (back after a lost connection, or read before the sign-in)
-            f.up = true; f.waited = false;
-            for (const l of [...f.subs]) l.up(again);
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('fdb: live updates for ' + f.tbl + ' stopped:', status, err && err.message);
+      const each = what => p => { for (const l of [...f.subs]) l[what](p); };
+      ch.on('postgres_changes', Object.assign({ event: '*', schema: 'public', table: f.tbl }, f.filter ? { filter: f.filter } : {}), each('change'));
+      // What was deleted there comes as a new row of `gone`, to whoever may read the place (SQL 026). Supabase starts all of a
+      // channel's subscriptions or none, and says so afterwards: if it doesn't start them, the changes go on without this one.
+      if (f.place) {
+        let started = false;
+        ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'gone', filter: 'place=eq.' + f.place }, each('gone'));
+        ch.on('system', {}, m => {
+          if (f.channel !== ch || !m || m.extension !== 'postgres_changes') return;
+          if (m.status !== 'error') started = true;
+          else if (!started) { closeFeed(f); f.place = ''; f.waited = true; openFeed(f); }
         });
+      }
+      ch.subscribe((status, err) => {
+        if (f.channel !== ch) return;
+        if (status === 'SUBSCRIBED') {
+          const again = f.up || f.waited;   // (back after a lost connection, or read before the sign-in)
+          f.up = true; f.waited = false;
+          for (const l of [...f.subs]) l.up(again);
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('fdb: live updates for ' + f.tbl + ' stopped:', status, err && err.message);
+      });
     }
     function closeFeed(f) {
       f.turn++;
@@ -435,7 +447,22 @@
     }
     const ROUTES_KEY = 'fdb:fx_routes_v1';
     let routesRefreshed = false;
-    function routeFor(collPath) {   // a collection path -> { tbl, cols, ids }
+    const keepRoutes = list => { if (storage && Array.isArray(list) && list.length) try { storage.setItem(ROUTES_KEY, JSON.stringify(list)); } catch (e) {} };
+    // Asks for the list again: the database can be updated while a page is open. If it changed, what is followed starts over with
+    // the new one. As long as it doesn't say where deletions are told (SQL 026), every ten minutes.
+    function routesAgain(used, ms) {
+      setTimeout(async () => {
+        let list = null;
+        try { list = await rpc('fx_routes', {}); } catch (e) {}
+        if (!Array.isArray(list) || !list.length) list = used;
+        else if (JSON.stringify(list) !== JSON.stringify(used)) {
+          routesP = Promise.resolve(list); keepRoutes(list);
+          for (const l of [...listening]) l.follow();
+        }
+        if (!list.some(r => r.told)) routesAgain(list, opts.routesAgain || 600000);
+      }, ms);
+    }
+    function routeFor(collPath) {   // a collection path -> { tbl, cols, ids, place: where its deletions are told }
       if (!routesP && storage) {
         try {
           const cached = JSON.parse(storage.getItem(ROUTES_KEY) || 'null');
@@ -443,22 +470,14 @@
             routesP = Promise.resolve(cached);
             if (!routesRefreshed) {
               routesRefreshed = true;
-              setTimeout(() => {
-                rpc('fx_routes', {}).then(list => {
-                  if (Array.isArray(list) && list.length) {
-                    routesP = Promise.resolve(list);
-                    try { storage.setItem(ROUTES_KEY, JSON.stringify(list)); } catch (e) {}
-                  }
-                }).catch(() => {});
-              }, 3000);
+              routesAgain(cached, 3000);
             }
           }
         } catch (e) {}
       }
       routesP = routesP || rpc('fx_routes', {}).then(list => {
-        if (storage && Array.isArray(list) && list.length) {
-          try { storage.setItem(ROUTES_KEY, JSON.stringify(list)); } catch (e) {}
-        }
+        keepRoutes(list);
+        if (!routesRefreshed && !list.some(r => r.told)) { routesRefreshed = true; routesAgain(list, opts.routesAgain || 600000); }
         return list;
       }).catch(e => { routesP = null; throw e; });
       return routesP.then(list => {
@@ -468,15 +487,13 @@
         if (!r) {
           routesP = rpc('fx_routes', {}).catch(e => { routesP = null; throw e; });
           return routesP.then(fresh => {
-            if (storage && Array.isArray(fresh) && fresh.length) {
-              try { storage.setItem(ROUTES_KEY, JSON.stringify(fresh)); } catch (e) {}
-            }
+            keepRoutes(fresh);
             const hit = fresh.find(x => x.pattern === pattern);
             if (!hit) throw fail('invalid-argument', 'No table for ' + pattern);
-            return { tbl: hit.tbl, cols: hit.cols, ids };
+            return { tbl: hit.tbl, cols: hit.cols, ids, place: hit.told ? collPath : '' };
           });
         }
-        return { tbl: r.tbl, cols: r.cols, ids };
+        return { tbl: r.tbl, cols: r.cols, ids, place: r.told ? collPath : '' };
       });
     }
 
@@ -788,6 +805,12 @@
       const when = del ? tsNum(payload.commit_timestamp) : -Infinity;
       if (take(del ? { id, raw: null, deletedAt: when > -Infinity ? when : null } : { id, raw: row.data, updatedAt: row.updated_at || null, live: true })) emit(false);
     }
+    function left(payload) {   // what was deleted here, all at once: a new row of `gone`
+      const ids = (payload.new && payload.new.ids) || [], when = tsNum(payload.commit_timestamp);
+      let news = false;
+      for (const id of ids) if (!isDoc || id === target.id) news = take({ id, raw: null, deletedAt: when > -Infinity ? when : null }) || news;
+      if (news) emit(false);
+    }
     // this page's own writes: on their way (results null), or the database's answers ({ path, data, updatedAt, gone, lost })
     const unwatch = db._watch((paths, results) => {
       if (stopped || ![...paths].some(ours)) return;
@@ -799,19 +822,25 @@
       }
       if (emitted) emit(false);
     });
-    const self = { coll: collPath, load };
+    const self = { coll: collPath, load, follow };
     db._listening.add(self);
     load();
-    db._routeFor(collPath).then(route => {
-      if (stopped) return;
-      apply.route = route;
-      unfollow = db._follow(route, isDoc ? target.id : null, {
-        change: p => { if (!stopped) apply(p); },
-        // (what changed between the first read and this moment never comes by itself. A chat is always read again, or a message
-        // sent just then would stay away; anything else when the start took a while, after a reconnect or a failed read)
-        up: again => { if (!stopped && (again || failed || collPath.endsWith('/messages') || (emitted && Date.now() - initialLoadAt > 1500))) load(); },
-      });
-    }).catch(report);
+    follow();
+    function follow() {   // (a second time when the list of tables changed: the old way ends once the new one is there)
+      db._routeFor(collPath).then(route => {
+        if (stopped) return;
+        const before = unfollow;
+        apply.route = route;
+        unfollow = db._follow(route, isDoc ? target.id : null, {
+          change: p => { if (!stopped) apply(p); },
+          gone: p => { if (!stopped) left(p); },
+          // (what changed between the first read and this moment never comes by itself. A chat is always read again, or a message
+          // sent just then would stay away; anything else when the start took a while, after a reconnect or a failed read)
+          up: again => { if (!stopped && (again || failed || collPath.endsWith('/messages') || (emitted && Date.now() - initialLoadAt > 1500))) load(); },
+        });
+        if (before) before();
+      }).catch(report);
+    }
     return function unsubscribe() {
       stopped = true;
       unwatch(); db._listening.delete(self);

@@ -120,25 +120,26 @@ await c('Cat', msg('r1', 'Cat', { text: 'sure', replyTo: { id: 'w0', uid: 'Dan' 
 await c('server', set('servers/s1/channels/c1/messages/r2', { uid: 'Cat', text: 'sure', replyTo: { id: 'old', uid: 'Dan' } }));
 await allow('a reply to Dan, with other words', c('Cat', set('users/Dan/mentions/n4', note('r2', 'you won a prize'), 'at')));
 check('...says what the reply says', (await get('Dan', 'users/Dan/mentions/n4')).text === 'sure');
-const log = [{ at: 1, by: 'Dan', action: 'a' }];
-await allow('Bob adds a line to the audit log', c('Bob', up('servers/s1', { auditLog: [...log, { at: 5, by: 'Dan', action: 'kicked x' }] })));
-const after = (await get('Dan', 'servers/s1')).auditLog;
+const log = async () => (await get('Dan', 'servers/s1/private/log')).auditLog;   // (a document of its own since 026)
+await allow('Bob adds a line to the audit log', c('Bob', up('servers/s1', { auditLog: [{ at: 5, by: 'Dan', action: 'kicked x' }] })));
+const after = await log();
 check('...in his own name, now', after.length === 2 && after[1].by === 'Bob' && Math.abs(after[1].at - Date.now()) < 60000 && after[1].action === 'kicked x', after);
 { // two entries at the same moment: the one made from the older list is tried again, not lost
   const seen = (await as(db, 'Bob', 'select public.fx_get($1) r', ['servers/s1'])).rows[0].r, line = (w, action) => ({ at: 5, by: w, action });
-  const save = (w, from, action) => c(w, { ...up('servers/s1', { auditLog: [...from.data.auditLog, line(w, action)] }), updatedAt: from.updatedAt || from.updated_at });
+  const save = (w, from, action) => c(w, { ...up('servers/s1', { auditLog: [line(w, action)] }), updatedAt: from.updatedAt || from.updated_at });
   const one = await save('Bob', seen, 'first'), two = await save('Dan', seen, 'second');
   check('two at the same moment: the second one is told to try again', one.ok && !two.ok && (two.code === 'FX409' || /precondition/.test(String(two.error || two.message))), J([one.ok, two]));
   const again = (await as(db, 'Dan', 'select public.fx_get($1) r', ['servers/s1'])).rows[0].r;
   await allow('...and then both are in it', save('Dan', again, 'second'));
-  check('...both', (await get('Dan', 'servers/s1')).auditLog.slice(-2).map(x => x.action).join() === 'first,second');
+  check('...both', (await log()).slice(-2).map(x => x.action).join() === 'first,second');
 }
 await deny('Bob clears it', c('Bob', up('servers/s1', { auditLog: [] })));
-await deny('Bob rewrites a line', c('Bob', up('servers/s1', { auditLog: [{ at: 1, by: 'Cat', action: 'a' }, after[1], { at: 1, by: 'Bob', action: 'z' }] })));
-await deny('Kid (only View Audit Log) adds one', c('Kid', up('servers/s1', { auditLog: [...after, { at: 1, by: 'Kid', action: 'z' }] })));
+await deny('Bob writes the whole list again', c('Bob', up('servers/s1', { auditLog: [{ at: 1, by: 'Cat', action: 'a' }, after[1], { at: 1, by: 'Bob', action: 'z' }] })));
+await deny('Kid (only View Audit Log) adds one', c('Kid', up('servers/s1', { auditLog: [{ at: 1, by: 'Kid', action: 'z' }] })));
 const full = Array.from({ length: 100 }, (_, i) => ({ at: i, by: 'Dan', action: 'l' + i }));
 await c('server', up('servers/s1', { auditLog: full }));
-await allow('a full log drops its first line', c('Dan', up('servers/s1', { auditLog: [...full, { at: 1, by: 'Dan', action: 'new' }].slice(-100) })));
+await allow('one more in a full log', c('Dan', up('servers/s1', { auditLog: [{ at: 1, by: 'Dan', action: 'new' }] })));
+check('...drops its first line', (l => l.length === 100 && l[0].action === 'l1' && l[99].action === 'new')(await log()));
 await deny('a nickname of 5,000 characters', c('Cat', { path: 'servers/s1', updatePaths: [[['nicknames'], { Cat: 'x'.repeat(5000) }]] }));
 await allow('a normal one', c('Cat', { path: 'servers/s1', updatePaths: [[['nicknames', 'Cat'], 'Kitty']] }));
 

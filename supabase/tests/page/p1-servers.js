@@ -16,7 +16,7 @@ await until(() => currentServerId === sid && currentServerData);
 openCreateChannelModal(null); $('new-channel-name').value = 'second';
 await createChannelFromModal();
 check('a channel through its form', !!(await until(async () => (await sql("select 1 from public.channels where server_id = $1 and data->>'name' = 'second'", [sid])).length)));
-check('the audit log notes it', !!(await until(async () => ((await doc('servers/' + sid)).auditLog || []).some(a => /second/.test(a.action)))));
+check('the audit log notes it', !!(await until(async () => ((await doc(`servers/${sid}/private/log`) || await doc('servers/' + sid)).auditLog || []).some(a => /second/.test(a.action)))));
 openModal('create-category-modal'); $('new-category-name').value = 'voice stuff';
 await createCategoryFromModal();
 check('a category through its form', !!(await until(async () => (await sql("select 1 from public.categories where server_id = $1 and data->>'name' = 'VOICE STUFF'", [sid])).length)));

@@ -59,6 +59,7 @@
     streamingTokens: 0,
     liveSteps: [],
     liveSwarm: [],
+    liveSaved: 0,   // files the running Code job has saved
     activeRunId: null,
     activeAbort: null,
     pollTimer: null,
@@ -246,8 +247,11 @@
     }).join('')}</div>`;
   }
 
-  function renderCommitsHTML(commits) {
+  function renderCommitsHTML(commits, all = false) {
     if (!Array.isArray(commits) || !commits.length) return '';
+    if (!all && commits.length > 24) {   // (a large job: the first 12 files, so its answer stays in view)
+      return renderCommitsHTML(commits.slice(0, 12), true) + `<details class="sai-more-files"><summary><span>Show ${commits.length - 12} more files</span><span>Show fewer files</span></summary>${renderCommitsHTML(commits.slice(12), true)}</details>`;
+    }
     return `<div class="sai-commit-list">${commits.map(c => {
       const shortSha = c.sha ? ` · ${String(c.sha).slice(0, 7)}` : '';
       const tag = c.deleted ? 'Deleted ' : 'Committed ';
@@ -700,6 +704,12 @@
     return !!(ch && ch.run && ch.run.status === 'running');
   }
 
+  // What a Code job says while it works: "Running Sapphire Code… 12 files saved"
+  function codeWaitText(ch) {
+    const n = state.sending ? state.liveSaved : ((ch && ch.run && ch.run.commits) || []).length;
+    return (state.ultracode || (ch && ch.ultracode) ? 'ULTRACODE swarm working in the background…' : 'Running Sapphire Code…') + (n ? ` ${n} file${n === 1 ? '' : 's'} saved` : '');
+  }
+
   function renderMessages() {
     const stage = el('sai-stage');
     const box = el('sai-messages');
@@ -782,7 +792,7 @@
         const waitTxt = state.waitingSlow
           ? 'This model is busy, so replies are taking a few minutes longer than usual…'
           : (state.mode === 'code' || (ch && ch.mode === 'code')
-            ? (state.ultracode || (ch && ch.ultracode) ? 'ULTRACODE swarm working in the background…' : 'Running Sapphire Code…')
+            ? codeWaitText(ch)
             : (bgRunning ? 'Continuing reply in background…' : 'Thinking…'));
         html += `<div class="sai-msg is-ai sai-thinking is-thinking"><img class="sai-avatar-msg" alt="Sapphire" src="${escHtml(src)}"><div class="sai-msg-col">${swarmHtml}${stepsHtml}<div class="sai-bubble is-ai sai-thinking-bubble"><span class="sai-dots"><span></span><span></span><span></span></span><span class="sai-thinking-text">${escHtml(waitTxt)}</span></div></div></div>`;
       }
@@ -793,9 +803,11 @@
     const top = same && !state.toEnd && !atEnd(box) ? box.scrollTop : -1;
     const typing = same ? el('sai-q-custom-inp') : null;
     const typed = typing ? { v: typing.value, on: document.activeElement === typing } : null;
+    const opened = same ? [...box.querySelectorAll('.sai-more-files')].map(d => d.open) : [];
     state.shownChat = ch.id;
     state.toEnd = false;
     box.innerHTML = html;
+    box.querySelectorAll('.sai-more-files').forEach((d, i) => { d.open = !!opened[i]; });
 
     box.querySelectorAll('.sai-q-opt').forEach(btn => {
       btn.onclick = () => submitQuestionAnswer(ch.id, btn.dataset.ans || '');
@@ -1432,9 +1444,14 @@
         if (Array.isArray(ev.chats)) setChats(ev.chats);
         if (Array.isArray(ev.steps)) state.liveSteps = ev.steps;
         if (Array.isArray(ev.swarm)) state.liveSwarm = ev.swarm;
+        state.liveSaved = ev.saved || ((ev.chat && ev.chat.run && ev.chat.run.commits) || []).length;
         if (ev.quota) state.quota = ev.quota;
         if (ev.limits) state.limits = ev.limits;
-        renderAll();
+        if (ev.chatId) renderAll();   // (the next part of a job looks the same)
+      } else if (evName === 'saved') {
+        state.liveSaved = Number(ev.files) || 0;
+        const tt = document.querySelector('#sai-messages .sai-thinking-text');
+        if (tt) tt.textContent = codeWaitText(activeChat());
       } else if (evName === 'usage') {
         if (ev.tokensUsed) state.streamingTokens = ev.tokensUsed;
         if (ev.quota) { state.quota = ev.quota; renderQuota(); }
@@ -1489,10 +1506,19 @@
   }
 
   async function runStreamWithLocalTools(initialPayload, ac) {
-    let payload = initialPayload;
-    for (let hop = 0; hop < 8; hop++) {
-      const { finalDone, pendingTool } = await streamAiAction(payload, ac);
+    let payload = initialPayload, soFar = null;
+    for (let hop = 0; hop < 8;) {
+      const { finalDone, pendingTool } = await streamAiAction(payload, ac).catch(e => {
+        if (soFar && e instanceof TypeError) return { finalDone: { ...soFar, more: false } };   // (the connection was lost: the job is saved, and polling goes on with it)
+        throw e;
+      });
+      if (finalDone && finalDone.more) {   // (a large job: it's saved up to here, and the next call goes on)
+        soFar = finalDone;
+        payload = { action: 'continue', chatId: finalDone.chatId, runId: finalDone.runId };
+        continue;
+      }
       if (pendingTool && pendingTool.clientTool) {
+        hop++;
         if (Array.isArray(pendingTool.steps)) state.liveSteps = pendingTool.steps;
         if (Array.isArray(pendingTool.swarm)) state.liveSwarm = pendingTool.swarm;
         renderMessages();
@@ -1588,7 +1614,7 @@
     const waitMs = (typeof window.__saiSlowWaitMs === 'number' && window.__saiSlowWaitMs > 0) ? window.__saiSlowWaitMs : SLOW_WAIT_MS;
     if (slowWaitTimer) { clearTimeout(slowWaitTimer); slowWaitTimer = null; }
     slowWaitTimer = setTimeout(() => {
-      if (!state.sending || state.streamingText) return;
+      if (!state.sending || state.streamingText || state.mode === 'code') return;   // (a Code job may well take minutes)
       state.waitingSlow = true;
       const tt = document.querySelector('#sai-messages .sai-thinking-text');
       if (tt) tt.textContent = 'This model is busy, so replies are taking a few minutes longer than usual…';
@@ -1664,6 +1690,7 @@
       state.streamingTokens = 0;
       state.liveSteps = [];
       state.liveSwarm = [];
+      state.liveSaved = 0;
       state.activeRunId = null;
       renderAll();
       if (inp) inp.focus();
@@ -1713,6 +1740,7 @@
       state.streamingTokens = 0;
       state.liveSteps = [];
       state.liveSwarm = [];
+      state.liveSaved = 0;
       state.activeRunId = null;
       renderAll();
       if (failed && el('sai-q-custom-inp')) el('sai-q-custom-inp').value = answer;
@@ -1747,6 +1775,7 @@
       state.streamingTokens = 0;
       state.liveSteps = [];
       state.liveSwarm = [];
+      state.liveSaved = 0;
       state.activeRunId = null;
       renderAll();
     }

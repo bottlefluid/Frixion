@@ -1,20 +1,38 @@
 {
   "rules": {
+    "rulesVersion": {
+      "$v": { ".read": "auth != null && $v === '493'" }
+    },
     "presence": {
       ".read": "auth != null",
       "$uid": {
-        ".write": "auth != null && auth.uid === $uid"
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren() && newData.getPriority() === null",
+        "connections": {
+          ".validate": "newData.hasChildren() && newData.getPriority() === null",
+          "$c": {
+            ".validate": "$c.length <= 40 && newData.hasChildren() && newData.getPriority() === null",
+            "$f": { ".validate": "(($f.matches(/^(idle|mobile|app)$/) && newData.isBoolean()) || ($f.matches(/^(at|seen|idleSince)$/) && newData.isNumber())) && newData.getPriority() === null" }
+          }
+        },
+        "activity": {
+          ".validate": "newData.hasChildren(['type', 'name']) && newData.getPriority() === null",
+          "image": { ".validate": "newData.isString() && newData.val().length <= 24100 && newData.getPriority() === null" },
+          "startedAt": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+          "$f": { ".validate": "$f.matches(/^(type|name|details|state|source)$/) && newData.isString() && newData.val().length <= 200 && newData.getPriority() === null" }
+        },
+        "$f": { ".validate": "$f.matches(/^(rev|lastChanged)$/) && newData.isNumber() && newData.getPriority() === null" }
       }
     },
     "typingTo": {
       "$to": {
         ".read": "auth != null && auth.uid === $to",
         "$from": {
-          ".write": "auth != null && auth.uid === $from && auth.token.n != null",
-          ".validate": "newData.hasChildren(['c', 'n', 'at'])",
-          "c": { ".validate": "newData.isString() && newData.val().matches(/^(dm|gdm):[A-Za-z0-9_-]{1,100}$/)" },
-          "n": { ".validate": "newData.val() === auth.token.n" },
-          "at": { ".validate": "newData.val() === now" },
+          ".write": "auth != null && auth.uid === $from && auth.token.n != null && $to.length <= 128",
+          ".validate": "newData.hasChildren(['c', 'n', 'at']) && newData.getPriority() === null",
+          "c": { ".validate": "newData.isString() && newData.val().matches(/^(dm|gdm):[A-Za-z0-9_-]{1,100}$/) && newData.getPriority() === null" },
+          "n": { ".validate": "newData.val() === auth.token.n && newData.getPriority() === null" },
+          "at": { ".validate": "newData.val() === now && newData.getPriority() === null" },
           "$other": { ".validate": false }
         }
       }
@@ -24,84 +42,296 @@
       "roster": {
         "$name": {
           ".write": "auth != null && auth.token.n === $name",
-          ".validate": "!newData.exists() || !newData.child('name').exists() || (newData.child('name').isString() && newData.child('name').val().length <= 64)"
+          ".validate": "newData.hasChildren() && newData.getPriority() === null",
+          "name": { ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null" },
+          "$f": { ".validate": "(($f.matches(/^(aura|shirt|title|emote|cmd)$/) && newData.isString() && newData.val().length <= 80) || ($f.matches(/^(look|rolls|t)$/) && newData.isNumber()) || ($f.matches(/^(pvp|afk|tot|blk|ely)$/) && (newData.isBoolean() || newData.isNumber()))) && newData.getPriority() === null" }
         }
       },
       "pos": {
         "$name": {
-          ".write": "auth != null && auth.token.n === $name"
+          ".write": "auth != null && auth.token.n === $name",
+          ".validate": "newData.hasChildren(['x', 'y', 'z']) && newData.getPriority() === null",
+          "bm": {
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
+            "$i": { ".validate": "$i.matches(/^[0-3]$/) && newData.isNumber() && newData.getPriority() === null" }
+          },
+          "bt": {
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
+            "$i": { ".validate": "$i.matches(/^[0-9]$/) && newData.isNumber() && newData.getPriority() === null" }
+          },
+          "$f": { ".validate": "$f.matches(/^(x|y|z|r|a|hp|t|gl)$/) && newData.isNumber() && newData.getPriority() === null" }
         }
       },
       "session": {
         "$name": {
-          ".write": "auth != null && auth.token.n === $name"
+          ".write": "auth != null && auth.token.n === $name",
+          ".validate": "newData.hasChildren(['id', 't']) && newData.getPriority() === null",
+          "id": { ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null" },
+          "t": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+          "$other": { ".validate": false }
         }
       },
       "hits": {
         "$name": {
-          ".write": "auth != null && auth.token.n === $name",
+          ".write": "auth != null && auth.token.n === $name && !newData.exists()",
           "$hit": {
-            ".write": "auth != null && auth.token.n != null && !data.exists() && newData.child('from').val() === auth.token.n"
+            ".write": "auth != null && auth.token.n != null && (data.exists() ? auth.token.n === $name && !newData.exists() : newData.child('from').val() === auth.token.n && root.child('ocrng/roster').child($name).exists())",
+            ".validate": "$hit.length <= 40 && newData.hasChildren(['from', 't']) && newData.getPriority() === null",
+            "t": { ".validate": "newData.isNumber() && newData.val() <= now + 3600000 && newData.getPriority() === null" },
+            "$f": { ".validate": "(($f.matches(/^(from|by|aura|move)$/) && newData.isString() && newData.val().length <= 120) || ($f.matches(/^(dmg|kx|kz|fx|fz|vy|axe|smash|eq|reflect|bot)$/) && newData.isNumber()) || ($f === 'ko' && newData.isBoolean())) && newData.getPriority() === null" }
           }
         }
       },
       "fx": {
         "$id": {
-          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n)"
+          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n)",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 'kind', 't']) && newData.getPriority() === null",
+          "text": { ".validate": "newData.isString() && newData.val().length <= 200 && newData.getPriority() === null" },
+          "t": { ".validate": "newData.isNumber() && newData.val() <= now + 3600000 && newData.getPriority() === null" },
+          "$f": { ".validate": "(($f.matches(/^(uid|kind|c|w)$/) && newData.isString() && newData.val().length <= 40) || ($f.matches(/^(x|y|z|x2|y2|z2|yaw|r|tier|len|w|dist|n|range|dur|seed|axe|power|full|dark|small)$/) && newData.isNumber())) && newData.getPriority() === null" }
         }
       },
       "announce": {
         "$id": {
-          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 120000) : newData.child('uid').val() === auth.token.n)"
+          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 120000) : newData.child('uid').val() === auth.token.n)",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 'key', 't']) && newData.getPriority() === null",
+          "rarity": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+          "t": { ".validate": "newData.isNumber() && newData.val() <= now + 3600000 && newData.getPriority() === null" },
+          "$f": { ".validate": "$f.matches(/^(uid|name|key)$/) && newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" }
         }
       },
       "chat": {
         "$id": {
-          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n && newData.child('text').isString() && newData.child('text').val().length <= 150 && newData.child('name').isString() && newData.child('name').val().length <= 64)"
+          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n)",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 'name', 'text', 't']) && newData.getPriority() === null",
+          "uid": { ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null" },
+          "name": { ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null" },
+          "text": { ".validate": "newData.isString() && newData.val().length <= 150 && newData.getPriority() === null" },
+          "t": { ".validate": "newData.isNumber() && newData.val() <= now + 3600000 && newData.getPriority() === null" },
+          "$other": { ".validate": false }
         }
       },
       "world": {
         ".write": "auth != null && auth.token.r >= 2",
+        ".validate": "newData.hasChildren() && newData.getPriority() === null",
         "weather": {
-          ".write": "auth != null && auth.token.n != null && newData.exists() && newData.child('type').isString() && newData.child('until').isNumber() && newData.child('until').val() <= now + 900000"
-        }
+          ".write": "auth != null && auth.token.n != null && newData.child('type').isString() && newData.child('type').val().matches(/^(windy|rain|snow|sandstorm|hell|starfall|heaven|corruption|null|glitched)$/) && newData.child('until').isNumber() && newData.child('until').val() > now && newData.child('until').val() <= now + 500000 && (!data.child('until').isNumber() || data.child('until').val() < now + 2000 || data.child('until').val() > now + 900000)",
+          ".validate": "newData.hasChildren(['type', 'until']) && newData.getPriority() === null",
+          "type": { ".validate": "newData.isString() && newData.val().length <= 20 && newData.getPriority() === null" },
+          "until": { ".validate": "newData.isNumber() && newData.val() <= now + 900000 && newData.getPriority() === null" },
+          "by": { ".validate": "newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" },
+          "$other": { ".validate": false }
+        },
+        "time": {
+          ".validate": "newData.hasChildren(['mode', 'until']) && newData.getPriority() === null",
+          "until": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+          "$f": { ".validate": "$f.matches(/^(mode|by)$/) && newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" }
+        },
+        "luck": {
+          ".validate": "newData.hasChildren(['mult', 'until']) && newData.getPriority() === null",
+          "by": { ".validate": "newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" },
+          "$f": { ".validate": "$f.matches(/^(mult|until)$/) && newData.isNumber() && newData.getPriority() === null" }
+        },
+        "jesterUntil": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+        "$other": { ".validate": false }
       },
       "raid": {
-        ".write": "auth != null && auth.token.n != null && (newData.exists() || auth.token.r >= 2)"
+        ".write": "auth != null && auth.token.n != null && (auth.token.r >= 2 || ((!data.child('until').isNumber() || data.child('until').val() < now + 2000 || data.child('until').val() > now + 690000 || data.child('dead').val() === true || data.child('gone').val() === true) && (!data.child('slot').isNumber() || data.child('slot').val() < newData.child('slot').val() || data.child('slot').val() * 480000 > now + 690000) && newData.child('slot').val() % 1 === 0 && newData.child('start').val() >= newData.child('slot').val() * 480000 && newData.child('start').val() < newData.child('slot').val() * 480000 + 480000 && newData.child('start').val() > now - 200000 && newData.child('until').val() === newData.child('start').val() + 480000 && newData.child('hp').val() === newData.child('max').val() && !newData.child('dead').exists() && !newData.child('gone').exists() && !newData.child('killedAt').exists()))",
+        ".validate": "newData.hasChildren(['boss', 'hp', 'max', 'start', 'until', 'slot']) && newData.getPriority() === null",
+        "boss": { ".validate": "newData.val() === 'crawler' && newData.getPriority() === null" },
+        "hp": {
+          ".write": "auth != null && auth.token.n != null && newData.isNumber() && (newData.val() === data.val() || (newData.val() < data.val() && data.parent().child('until').val() > now - 5000 && data.parent().child('dead').val() !== true && data.parent().child('gone').val() !== true))",
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.getPriority() === null"
+        },
+        "max": { ".validate": "newData.isNumber() && newData.val() >= 6000 && newData.val() <= 100000 && newData.getPriority() === null" },
+        "start": { ".validate": "newData.isNumber() && newData.val() <= now + 200000 && newData.getPriority() === null" },
+        "until": { ".validate": "newData.isNumber() && newData.val() <= now + 690000 && newData.getPriority() === null" },
+        "slot": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+        "by": { ".validate": "newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" },
+        "dead": {
+          ".write": "auth != null && auth.token.n != null && newData.val() === true && data.parent().child('hp').val() <= 0",
+          ".validate": "newData.isBoolean() && newData.getPriority() === null"
+        },
+        "killedAt": {
+          ".write": "auth != null && auth.token.n != null && newData.exists() && data.parent().child('hp').val() <= 0",
+          ".validate": "newData.isNumber() && newData.val() <= now + 3600000 && newData.getPriority() === null"
+        },
+        "gone": {
+          ".write": "auth != null && auth.token.n != null && newData.val() === true && data.parent().child('until').val() < now + 5000",
+          ".validate": "newData.isBoolean() && newData.getPriority() === null"
+        },
+        "$other": { ".validate": false }
       },
       "xboss": {
-        ".write": "auth != null && auth.token.n != null && (newData.exists() || auth.token.r >= 2)"
+        ".write": "auth != null && auth.token.n != null && (auth.token.r >= 2 || (newData.child('host').val() === auth.token.n && newData.child('hb').val() > now - 60000 && !newData.child('gone').exists() && !newData.child('life/dead').exists() && (((!data.child('until').isNumber() || data.child('until').val() < now + 2000 || data.child('until').val() > now + 780000 || data.child('gone').val() === true || data.child('life/dead').val() === true) && newData.child('slot').val() !== data.child('slot').val() && newData.child('slot').val() % 1 === 0 && newData.child('start').val() >= newData.child('slot').val() * 21600000 && newData.child('start').val() < newData.child('slot').val() * 21600000 + 1810000 && newData.child('start').val() > now - 60000 && newData.child('id').val() === newData.child('start').val() && newData.child('until').val() === newData.child('start').val() + 720000 && newData.child('life/hp').val() === 1000 && newData.child('life/max').val() === 1000 && newData.child('life/phase').val() === 1 && !newData.child('gaps').exists() && !newData.child('portal').exists() && !newData.child('mobs').exists() && !newData.child('dmg').exists() && !newData.child('died').exists()) || (data.child('hb').val() < now - 3000 && data.child('gone').val() !== true && data.child('life/dead').val() !== true && newData.child('id').val() === data.child('id').val() && newData.child('slot').val() === data.child('slot').val() && newData.child('start').val() === data.child('start').val() && newData.child('until').val() === data.child('until').val() && newData.child('gaps').val() === data.child('gaps').val() && newData.child('life/hp').val() <= data.child('life/hp').val() && newData.child('life/max').val() === data.child('life/max').val() && newData.child('life/phase').val() === data.child('life/phase').val() && newData.child('life/inv').val() === data.child('life/inv').val() && newData.child('portal').exists() === data.child('portal').exists() && newData.child('mobs').exists() === data.child('mobs').exists() && newData.child('dmg').exists() === data.child('dmg').exists() && (newData.child('died').exists() || !data.child('died').exists())))))",
+        ".validate": "newData.hasChildren(['id', 'slot', 'start', 'until', 'host', 'hb', 'life']) && newData.getPriority() === null",
+        "id": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+        "slot": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+        "start": { ".validate": "newData.isNumber() && newData.val() <= now + 10000 && newData.getPriority() === null" },
+        "until": { ".validate": "newData.isNumber() && newData.val() <= now + 780000 && newData.getPriority() === null" },
+        "host": { ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null" },
+        "by": { ".validate": "newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" },
+        "hb": {
+          ".write": "auth != null && auth.token.n != null && data.parent().child('host').val() === auth.token.n && newData.exists()",
+          ".validate": "newData.isNumber() && newData.val() <= now + 10000 && newData.getPriority() === null"
+        },
+        "gone": {
+          ".write": "auth != null && auth.token.n != null && newData.val() === true && data.parent().child('until').val() < now + 5000",
+          ".validate": "newData.isBoolean() && newData.getPriority() === null"
+        },
+        "gaps": {
+          ".write": "auth != null && auth.token.n != null && data.parent().child('host').val() === auth.token.n && newData.val() > (data.exists() ? data.val() : 0)",
+          ".validate": "newData.isNumber() && newData.val() <= 4 && newData.getPriority() === null"
+        },
+        "life": {
+          ".write": "auth != null && auth.token.n != null && data.parent().child('until').val() > now - 5000 && data.parent().child('gone').val() !== true && ((newData.child('phase').val() === data.child('phase').val() && newData.child('max').val() === data.child('max').val() && newData.child('inv').val() === data.child('inv').val() && ((newData.child('hp').val() <= data.child('hp').val() && (newData.child('hp').val() === data.child('hp').val() || data.child('inv').val() < now + 1000) && (newData.child('dead').val() === data.child('dead').val() || (newData.child('dead').val() === true && newData.child('hp').val() === 0 && data.child('phase').val() === 2))) || (data.parent().child('host').val() === auth.token.n && data.child('phase').val() === 2 && data.child('hp').val() < 1250 && newData.child('hp').val() <= data.child('hp').val() + 100 && !data.child('dead').exists() && !newData.child('dead').exists()))) || (data.child('phase').val() === 1 && data.child('inv').val() < now + 1000 && newData.child('phase').val() === 2 && newData.child('hp').val() > 0 && newData.child('hp').val() <= 2500 && newData.child('max').val() === 2500 && !newData.child('dead').exists()))",
+          ".validate": "newData.hasChildren(['hp', 'max', 'phase', 'inv']) && newData.getPriority() === null",
+          "hp": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.getPriority() === null" },
+          "dead": { ".validate": "newData.isBoolean() && newData.getPriority() === null" },
+          "$f": { ".validate": "$f.matches(/^(max|phase|inv|totemAt|shieldOff|deadAt)$/) && newData.isNumber() && newData.val() <= now + 10000 && newData.getPriority() === null" }
+        },
+        "dmg": {
+          ".validate": "newData.hasChildren() && newData.getPriority() === null",
+          "$name": {
+            ".write": "auth != null && auth.token.n === $name && newData.exists()",
+            ".validate": "newData.isNumber() && ($name === auth.token.n ? newData.val() >= 0 && newData.val() <= 1000000 : newData.val() === data.val()) && newData.getPriority() === null"
+          }
+        },
+        "died": {
+          ".validate": "newData.hasChildren() && newData.getPriority() === null",
+          "$name": {
+            ".write": "auth != null && auth.token.n === $name && newData.isNumber() && newData.val() > (data.exists() ? data.val() : 0)",
+            ".validate": "newData.isNumber() && ($name === auth.token.n || newData.val() === data.val()) && newData.getPriority() === null"
+          }
+        },
+        "portal": {
+          ".write": "auth != null && auth.token.n != null && data.parent().child('host').val() === auth.token.n && !data.exists()",
+          ".validate": "newData.hasChildren(['x', 'z', 'yaw', 'at', 'breakAt']) && newData.getPriority() === null",
+          "$f": { ".validate": "$f.matches(/^(x|z|yaw|at|breakAt)$/) && newData.isNumber() && newData.val() <= now + 30000 && newData.getPriority() === null" }
+        },
+        "mobs": {
+          ".write": "auth != null && auth.token.n != null && data.parent().child('host').val() === auth.token.n && !data.exists()",
+          ".validate": "newData.hasChildren() && newData.getPriority() === null",
+          "$i": {
+            ".write": "auth != null && auth.token.n != null && data.exists() && newData.child('hp').val() <= data.child('hp').val() && newData.child('name').val() === data.child('name').val() && newData.child('gen').val() === data.child('gen').val() && newData.child('max').val() === data.child('max').val() && newData.child('at').val() === data.child('at').val() && ((newData.child('dead').val() === data.child('dead').val() && newData.child('by').val() === data.child('by').val()) || (data.child('dead').val() !== true && newData.child('dead').val() === true && newData.child('hp').val() === 0 && newData.child('by').val() === auth.token.n))",
+            ".validate": "$i.matches(/^[0-4]$/) && newData.hasChildren(['name', 'hp', 'max', 'at']) && newData.getPriority() === null",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40 && newData.getPriority() === null" },
+            "by": { ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null" },
+            "hp": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 250 && newData.getPriority() === null" },
+            "$f": { ".validate": "(($f.matches(/^(gen|dead)$/) && newData.isBoolean()) || ($f.matches(/^(max|at|shieldOff)$/) && newData.isNumber() && newData.val() <= now + 30000)) && newData.getPriority() === null" }
+          }
+        },
+        "s": {
+          ".write": "auth != null && auth.token.n != null && data.parent().child('host').val() === auth.token.n && newData.exists()",
+          ".validate": "newData.hasChildren(['t', 'x']) && newData.getPriority() === null",
+          "t": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+          "x": {
+            ".validate": "newData.hasChildren(['p', 'a']) && newData.getPriority() === null",
+            "p": {
+              ".validate": "newData.hasChildren(['0', '1', '2']) && newData.getPriority() === null",
+              "$i": { ".validate": "$i.matches(/^[0-2]$/) && newData.isNumber() && newData.getPriority() === null" }
+            },
+            "ring": {
+              ".validate": "(newData.isNumber() || newData.hasChildren(['0', '1'])) && newData.getPriority() === null",
+              "$i": { ".validate": "$i.matches(/^[0-1]$/) && newData.isNumber() && newData.getPriority() === null" }
+            },
+            "$f": { ".validate": "(($f.matches(/^(a|w)$/) && newData.isString() && newData.val().length <= 12) || ($f.matches(/^(r|k|up)$/) && newData.isNumber())) && newData.getPriority() === null" }
+          },
+          "m": {
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
+            "$i": {
+              ".validate": "$i.matches(/^[0-4]$/) && newData.hasChildren(['p', 'a']) && newData.getPriority() === null",
+              "p": {
+                ".validate": "newData.hasChildren(['0', '1', '2']) && newData.getPriority() === null",
+                "$j": { ".validate": "$j.matches(/^[0-2]$/) && newData.isNumber() && newData.getPriority() === null" }
+              },
+              "$f": { ".validate": "(($f.matches(/^(a|w)$/) && newData.isString() && newData.val().length <= 12) || ($f.matches(/^(r|k)$/) && newData.isNumber())) && newData.getPriority() === null" }
+            }
+          },
+          "ev": {
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
+            "$i": {
+              ".validate": "$i.matches(/^(1[0-5]|[0-9])$/) && newData.hasChildren(['k', 'id', 't']) && newData.getPriority() === null",
+              "$f": { ".validate": "(($f.matches(/^(k|kind)$/) && newData.isString() && newData.val().length <= 12) || ($f.matches(/^(t|i|x|y|z|x2|y2|z2|yaw|axe|self|dmg)$/) && newData.isNumber()) || ($f.matches(/^(r|r1|r2|w|dur|arc|power)$/) && newData.isNumber() && newData.val() <= 12) || ($f.matches(/^(kb|vy)$/) && newData.isNumber() && newData.val() <= 60) || ($f === 'id' && newData.isNumber() && newData.val() <= 1000000)) && newData.getPriority() === null" }
+            }
+          },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
       },
       "wipe": {
         "$name": {
-          ".write": "auth != null && auth.token.r >= 2"
+          ".write": "auth != null && auth.token.r >= 2",
+          ".validate": "newData.isNumber() && newData.getPriority() === null"
         }
       },
       "gifts": {
         "$name": {
           "$id": {
-            ".write": "auth != null && (auth.token.r >= 2 || (auth.token.n === $name && !newData.exists()))"
+            ".write": "auth != null && (auth.token.r >= 2 || (auth.token.n === $name && !newData.exists()))",
+            ".validate": "newData.hasChildren(['by', 't']) && newData.getPriority() === null",
+            "$f": { ".validate": "(($f.matches(/^(key|by)$/) && newData.isString() && newData.val().length <= 120) || ($f.matches(/^(n|rolls|t)$/) && newData.isNumber())) && newData.getPriority() === null" }
           }
         }
       },
       "sweeps": {
         "$key": {
-          ".write": "auth != null && auth.token.n != null && !data.exists() && newData.exists()"
+          ".write": "auth != null && auth.token.n != null && !data.exists() && newData.exists() && ($key === 'announce1' || auth.token.r >= 2)",
+          ".validate": "(newData.isNumber() || newData.hasChildren(['at'])) && newData.getPriority() === null",
+          "$f": { ".validate": "$f.matches(/^(at|players)$/) && newData.isNumber() && newData.getPriority() === null" }
         }
       },
       "cmd": {
         "$host": {
           ".write": "auth != null && auth.token.n === $host",
+          ".validate": "newData.hasChildren() && newData.getPriority() === null",
           "join": {
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
             "$name": {
-              ".write": "auth != null && auth.token.n === $name && auth.token.r >= 2"
+              ".write": "auth != null && auth.token.n === $name && auth.token.r >= 2",
+              ".validate": "newData.hasChildren(['name', 't']) && newData.getPriority() === null",
+              "name": { ".validate": "newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" },
+              "t": { ".validate": "newData.isNumber() && newData.getPriority() === null" },
+              "$other": { ".validate": false }
             }
           },
           "hit": {
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
             "$id": {
-              ".write": "auth != null && auth.token.r >= 2 && !data.exists()"
+              ".write": "auth != null && auth.token.r >= 2 && !data.exists()",
+              ".validate": "$id.length <= 40 && newData.hasChildren(['id', 'd', 't']) && newData.getPriority() === null",
+              "id": { ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null" },
+              "$f": { ".validate": "$f.matches(/^(d|broke|t)$/) && newData.isNumber() && newData.getPriority() === null" }
             }
-          }
+          },
+          "ev": {
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
+            "$id": {
+              ".validate": "$id.length <= 40 && newData.hasChildren(['k', 't']) && newData.getPriority() === null",
+              "$f": { ".validate": "(($f.matches(/^(k|name)$/) && newData.isString() && newData.val().length <= 40) || ($f.matches(/^(id|t|i|j|x|y|z|x2|z2|fx|fz|yaw|r|r1|r2|w|dmg|splash|kb|power|crit)$/) && newData.isNumber())) && newData.getPriority() === null" }
+            }
+          },
+          "s": {
+            ".validate": "newData.hasChildren(['t']) && newData.getPriority() === null",
+            "over": { ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null" },
+            "ring": {
+              ".validate": "newData.hasChildren() && newData.getPriority() === null",
+              "$i": { ".validate": "$i.matches(/^[0-1]$/) && newData.isNumber() && newData.getPriority() === null" }
+            },
+            "c": {
+              ".validate": "newData.hasChildren() && newData.getPriority() === null",
+              "$i": { ".validate": "$i.matches(/^[0-8]$/) && (newData.isNumber() || (newData.isString() && newData.val().length <= 12)) && newData.getPriority() === null" }
+            },
+            "m": {
+              ".validate": "newData.hasChildren() && newData.getPriority() === null",
+              "$i": {
+                ".validate": "$i.length <= 2 && newData.hasChildren() && newData.getPriority() === null",
+                "$j": { ".validate": "$j.matches(/^(10|[0-9])$/) && (newData.isNumber() || (newData.isString() && newData.val().length <= 40)) && newData.getPriority() === null" }
+              }
+            },
+            "$f": { ".validate": "$f.matches(/^(t|wave)$/) && newData.isNumber() && newData.getPriority() === null" }
+          },
+          "$other": { ".validate": false }
         }
       },
       "sac": {
@@ -113,20 +343,20 @@
       "roster": {
         "$name": {
           ".write": "auth != null && auth.token.n === $name",
-          ".validate": "newData.hasChildren(['name', 'm'])",
+          ".validate": "newData.hasChildren(['name', 'm']) && newData.getPriority() === null",
           "name": {
-            ".validate": "newData.isString() && newData.val().length <= 64"
+            ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
           },
           "m": {
-            ".validate": "newData.isString() && newData.val().length <= 12"
+            ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
           },
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64))"
+            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           },
           "emote": {
-            ".validate": "newData.hasChildren() || newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)",
+            ".validate": "(newData.hasChildren() || newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null",
             "$other": {
-              ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64))"
+              ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
             }
           }
         }
@@ -134,30 +364,30 @@
       "pos": {
         "$name": {
           ".write": "auth != null && auth.token.n === $name",
-          ".validate": "newData.hasChildren(['m', 'x', 'y', 'z'])",
+          ".validate": "newData.hasChildren(['m', 'x', 'y', 'z']) && newData.getPriority() === null",
           "m": {
-            ".validate": "newData.isString() && newData.val().length <= 12"
+            ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
           },
           "x": {
-            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000 && newData.getPriority() === null"
           },
           "y": {
-            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000 && newData.getPriority() === null"
           },
           "z": {
-            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000"
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000 && newData.getPriority() === null"
           },
           "r": {
-            ".validate": "newData.isNumber()"
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
           },
           "hp": {
-            ".validate": "newData.isNumber()"
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
           },
           "t": {
-            ".validate": "newData.isNumber()"
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
           },
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64))"
+            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           }
         }
       },
@@ -166,33 +396,33 @@
           ".write": "auth != null && auth.token.n === $name && !newData.exists()",
           "$hit": {
             ".write": "auth != null && auth.token.n != null && (data.exists() ? auth.token.n === $name && !newData.exists() : auth.token.n !== $name && newData.child('from').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 10000 && root.child('slapfall/roster').child($name).exists())",
-            ".validate": "$hit.length <= 40 && newData.hasChildren(['from', 'g', 'm', 'dx', 'dz', 'x', 'z', 't'])",
+            ".validate": "$hit.length <= 40 && newData.hasChildren(['from', 'g', 'm', 'dx', 'dz', 'x', 'z', 't']) && newData.getPriority() === null",
             "from": {
-              ".validate": "newData.isString() && newData.val().length <= 64"
+              ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
             },
             "g": {
-              ".validate": "newData.isString() && newData.val().length <= 16"
+              ".validate": "newData.isString() && newData.val().length <= 16 && newData.getPriority() === null"
             },
             "m": {
-              ".validate": "newData.isString() && newData.val().length <= 12"
+              ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
             },
             "k": {
-              ".validate": "newData.isString() && newData.val().length <= 12"
+              ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
             },
             "dx": {
-              ".validate": "newData.isNumber()"
+              ".validate": "newData.isNumber() && newData.getPriority() === null"
             },
             "dz": {
-              ".validate": "newData.isNumber()"
+              ".validate": "newData.isNumber() && newData.getPriority() === null"
             },
             "x": {
-              ".validate": "newData.isNumber()"
+              ".validate": "newData.isNumber() && newData.getPriority() === null"
             },
             "z": {
-              ".validate": "newData.isNumber()"
+              ".validate": "newData.isNumber() && newData.getPriority() === null"
             },
             "t": {
-              ".validate": "newData.isNumber()"
+              ".validate": "newData.isNumber() && newData.getPriority() === null"
             },
             "$other": {
               ".validate": false
@@ -205,12 +435,12 @@
           ".write": "auth != null && auth.token.n === $name && !newData.exists()",
           "$id": {
             ".write": "auth != null && auth.token.n != null && (data.exists() ? auth.token.n === $name && !newData.exists() : auth.token.n !== $name && newData.child('by').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 10000 && root.child('slapfall/roster').child($name).exists())",
-            ".validate": "$id.length <= 40 && newData.hasChildren(['by', 't'])",
+            ".validate": "$id.length <= 40 && newData.hasChildren(['by', 't']) && newData.getPriority() === null",
             "by": {
-              ".validate": "newData.isString() && newData.val().length <= 64"
+              ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
             },
             "t": {
-              ".validate": "newData.isNumber()"
+              ".validate": "newData.isNumber() && newData.getPriority() === null"
             },
             "$other": {
               ".validate": false
@@ -221,23 +451,24 @@
       "fx": {
         "$id": {
           ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 10000)",
-          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 't'])",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 't']) && newData.getPriority() === null",
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64))"
+            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           }
         }
       },
       "palms": {
         "$i": {
+          ".validate": "newData.hasChildren(['by', 't']) && newData.getPriority() === null",
           ".write": "auth != null && auth.token.n != null && $i.matches(/^[0-7]$/) && newData.child('by').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 10000",
           "by": {
-            ".validate": "newData.isString() && newData.val().length <= 64"
+            ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
           },
           "t": {
-            ".validate": "newData.isNumber()"
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
           },
           "golden": {
-            ".validate": "newData.isBoolean()"
+            ".validate": "newData.isBoolean() && newData.getPriority() === null"
           },
           "$other": {
             ".validate": false
@@ -248,31 +479,31 @@
         "in": {
           "$name": {
             ".write": "auth != null && auth.token.n === $name",
-            ".validate": "newData.isNumber() && newData.val() >= 0"
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.getPriority() === null"
           }
         },
         "out": {
           "$name": {
             ".write": "auth != null && auth.token.n === $name",
-            ".validate": "newData.isNumber() && newData.val() >= 0"
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.getPriority() === null"
           }
         }
       },
       "chat": {
         "$id": {
           ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 3600000)",
-          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 'name', 'text', 't'])",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 'name', 'text', 't']) && newData.getPriority() === null",
           "uid": {
-            ".validate": "newData.isString() && newData.val().length <= 64"
+            ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
           },
           "name": {
-            ".validate": "newData.isString() && newData.val().length <= 64"
+            ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
           },
           "text": {
-            ".validate": "newData.isString() && newData.val().length <= 150"
+            ".validate": "newData.isString() && newData.val().length <= 150 && newData.getPriority() === null"
           },
           "t": {
-            ".validate": "newData.isNumber()"
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
           },
           "$other": {
             ".validate": false

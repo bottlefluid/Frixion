@@ -8,6 +8,9 @@ const createFdb = require('../../fdb.js');
 const { Timestamp, FieldValue, FieldPath } = createFdb;
 
 const db = await makeDb();
+// (this file deletes in users/*/meta, which no page does: since SQL 026 such deletions are only told where it says so)
+const TOLD = (await db.query("select 1 from information_schema.columns where table_schema = 'fx' and table_name = 'routes' and column_name = 'told'")).rows.length > 0;
+if (TOLD) await db.query("update fx.routes set told = true where tbl = 'user_meta'");
 for (const n of ['Alice', 'Bob']) {
   await db.query('insert into public.users (id, data) values ($1, $2)', [n, { username: n, authUid: uidOf(n), orbs: 100, friends: [] }]);
   await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf(n), { username: n, at: 1 }]);
@@ -125,13 +128,14 @@ stop();
 await alice2.collection('users').doc('Alice').collection('meta').doc('live2').set({ n: 7 });
 await wait(30);
 check('after unsubscribing: nothing more', seen[seen.length - 1].ch === 'removed:live1');
-const profiles = [];
-const stopP = bob.collection('users').doc('Alice').onSnapshot(sn => profiles.push(sn.data().bio || ''));
+const profiles = [], bobs = [];
+const stopP = alice2.collection('users').doc('Alice').onSnapshot(sn => profiles.push(sn.data().bio || '')), stopB = bob.collection('users').doc('Alice').onSnapshot(sn => bobs.push(sn.data().bio || ''));
 await wait(60);
 await alice.collection('users').doc('Alice').update({ bio: 'hello' });
 await wait(30);
-check('a document listener (Bob watching Alice\'s profile) sees her new bio', profiles[profiles.length - 1] === 'hello', profiles);
-stopP();
+check('a document listener (her profile, on her other device) sees her new bio', profiles[profiles.length - 1] === 'hello', profiles);
+check('Bob gets it by asking again; since SQL 026 nobody can follow someone else\'s profile', (await bob.collection('users').doc('Alice').get()).data().bio === 'hello' && bobs.join() === '', bobs);
+stopP(); stopB();
 const sneaky = [];
 const stopS = bob.collection('users').doc('Alice').collection('meta').onSnapshot(sn => sneaky.push(sn.size), () => sneaky.push('err'));
 await wait(60);
@@ -318,7 +322,8 @@ section('Reads asked for together (v4.88, supabase/sql/023)');
 section('Live changes, shared (v4.88)');
 {
   let on = true; const made = [], sb = fakeSupabase(db, 'Alice', hub), chan = sb.channel, drop = sb.removeChannel; let closed = 0;
-  sb.channel = n => { const c = chan(n), was = c.on; c.on = (t, b, cb) => { made.push(b.table + (b.filter ? ' ' + b.filter : '')); return was(t, b, cb); }; return c; };
+  const told = [];   // (and what else goes with them, on the same channels)
+  sb.channel = n => { const c = chan(n), was = c.on; c.on = (t, b, cb) => { if (b.table) (b.table === 'gone' ? told : made).push(b.table + (b.filter ? ' ' + b.filter : '')); return was(t, b, cb); }; return c; };
   sb.removeChannel = c => { closed++; drop(c); };
   const f = createFdb(sb, { storage: null, signedIn: () => on, later: 60 }), got = {};
   const see = (k, ref) => ref.onSnapshot(x => { (got[k] = got[k] || []).push(x.docs ? x.docs.map(d => d.id).join() : x.exists ? x.data() : null); });
@@ -326,6 +331,7 @@ section('Live changes, shared (v4.88)');
   await wait(40);
   check('nine listeners, four subscriptions (own things, settings, own profile, channels)', made.slice().sort().join() === 'channels,config,user_meta user_id=eq.Alice,users id=eq.Alice', made);
   await wait(80); check('...and the Shop\'s list a little later', made.length === 5 && made[4] === 'shop_themes', made);
+  if (TOLD) check('...two of them with what is deleted there', told.join() === 'gone place=eq.users/Alice/meta,gone place=eq.shopThemes', told);
   await meta(alice2, 's1').set({ v: 'one' }); await wait(120);
   check('a change reaches the listener it\'s for', got.m1.at(-1) && got.m1.at(-1).v === 'one' && got.all.at(-1).includes('s1'), got.m1);
   check('...and not its neighbors', got.m2.length === 1 && got.m2[0] === null, got.m2);

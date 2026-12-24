@@ -258,6 +258,7 @@ check(`the page and the server list the same ${pageEggs.size} eggs, with the sam
 // The Cracker tag keeps how many eggs there were, so adding eggs takes it off until the new ones are found too
 const allEggs = [...serverEggs.keys()], N = allEggs.length, noSecret = allEggs.filter(k => k !== 'lastegg' && new RegExp('\\b' + k + ": '").test(serverBlock)), [newA, newB] = noSecret.slice(-2);
 await put('eggs/Bob', { found: allEggs.filter(k => k !== newA && k !== newB) }); await upd('users/Bob', { cracker: N - 2 });
+await put('referralCodes/voice_at_Bob', { s: 'x', room: 'dm:x', at: Date.now() });   // (one of the two is for a call that day)
 x = await call('egg', { token: T.Bob, egg: newA });
 check('two new eggs: finding one of them doesn\'t give the tag back yet', x.ok && x.cracker === false && (await doc('users/Bob')).cracker === N - 2, x);
 x = await call('egg', { token: T.Bob, egg: 'lastegg' });

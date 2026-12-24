@@ -88,7 +88,7 @@ await reset(); await deny('Dan can\'t rename Cat (above him)', nick('Dan', 'Cat'
 await reset(); await allow('Cat renames Zed', nick('Cat', 'Zed', 'Z'));
 await reset(); await allow('Cat renames herself', nick('Cat', 'Cat', 'Kitty'));
 await reset(); await allow('Dan unbans someone (permission only)',
-  (async () => { await db.query("update public.servers set data = data || '{\"bannedUsers\":[\"Old\"]}'::jsonb where id = 's1'"); return as(db, 'Dan', "update public.servers set data = jsonb_set(data, '{bannedUsers}', '[]'::jsonb) where id = 's1'"); })());
+  (async () => { await db.query("update public.servers set data = data || '{\"bannedUsers\":[\"Old\"]}'::jsonb where id = 's1'"); return as(db, 'Dan', "update public.server_private set data = jsonb_set(data, '{bannedUsers}', '[]'::jsonb) where server_id = 's1' and id = 'bans'"); })());
 await reset(); await allow('Eve still leaves on her own', as(db, 'Eve', 'select public.fx_commit($1::jsonb) as r', [J([{ path: 'servers/s1', update: { members: without(S1.members, 'Eve') } }])]));
 
 section('4. Channel stamps match their message');
@@ -144,16 +144,15 @@ section('6. The one-time cleanup (and running 019 twice)');
   check('a Co-Owner loses one too (only an Owner can be the root Owner)', got.Coo === false);
   check('leftover false/null flags go as well', got.Dan === false);
 
-  // part 7: with a publication like Supabase's, every table gets in, and a second run skips the ones already there
+  // part 7: every table gets into the live-updates list, and another run skips the ones already there (t-live.mjs has what's in it since 026)
   let pubErr = null;
   try {
-    await db.exec('create publication supabase_realtime');
     const sql = readFileSync(new URL('../sql/019_security.sql', import.meta.url), 'utf8');
     await db.exec(sql);
     await db.exec(sql);
   } catch (e) { pubErr = e.message; }
   check('019 fills the live-updates list and runs again over it', !pubErr, pubErr);
-  const { rows: [pc] } = await db.query("select (select count(distinct tbl) from fx.routes) as want, (select count(*) from pg_publication_tables where pubname = 'supabase_realtime') as got");
+  const { rows: [pc] } = await db.query("select (select count(distinct tbl) from fx.routes) as want, (select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and tablename <> 'gone') as got");
   check('every table with a route is in it', Number(pc.got) === Number(pc.want) && Number(pc.want) > 40, pc);
 }
 
