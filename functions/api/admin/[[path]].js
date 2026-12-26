@@ -5013,8 +5013,8 @@ const AI_GLM = { from: 'nvidia', model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Fla
 const AI_SMALLEST = { from: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b', name: 'Nemotron 3.5 Bolt' };
 const SAPPHIRE_MODEL_CHAINS = {
   'sapphire-4-null': [AI_SPEED, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
-  'sapphire-4-core': [AI_QWEN, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
-  'sapphire-4-flux': [AI_KIMI, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
+  'sapphire-4-core': [AI_KIMI, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
+  'sapphire-4-flux': [AI_QWEN, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
   'sapphire-4-bolt': [AI_ERGO, AI_DEEPSEEK, AI_SMALLEST, AI_ULTRA],
   'sapphire-3.8-spark': [AI_GEMMA, AI_DEEPSEEK, AI_GLM, AI_ULTRA],
 };
@@ -5545,7 +5545,7 @@ const aiModelId = c => `${c.provider}:${c.model}`;
 function aiThinking(g, modelCfg, effortCfg, room, short) {
   const m = g.about || {}, deep = AI_THINK_EFFORTS.includes(effortCfg.id);
   if (m.always) return { tooBig: short, room: Math.max(room, AI_ALWAYS_ROOM), ...(m.levels ? { effort: effortCfg.id === 'max' ? 'max' : deep ? 'high' : 'low' } : {}) };
-  if (m.off) return short || effortCfg.id === 'low' ? { effort: m.off, room: 0 } : { room: Math.max(room, AI_ALWAYS_ROOM) };
+  if (m.off) return short || !deep ? { effort: m.off, room: 0 } : { room: Math.max(room, AI_ALWAYS_ROOM) };
   // (NVIDIA's models think unless told not to, Inferaft's only when asked)
   const think = g.provider === 'inferaft' && (modelCfg.id === 'sapphire-4-null' || deep);
   return { think, room: think || g.provider === 'nvidia' ? room : 0 };
