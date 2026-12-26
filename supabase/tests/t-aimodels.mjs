@@ -1,0 +1,112 @@
+// SapphireAI: which AI answers, and what happens when one is busy, slow or gone. The real server file with the real SQL in
+// memory and two fake providers. Run: node t-aimodels.mjs (see harness.mjs)
+import { makeDb, as, uidOf, section, check, summary } from './harness.mjs';
+
+const SB = 'http://supabase.test', INF = 'https://inferaft.com/v1/chat/completions', NV = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const db = await makeDb();
+const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+let line = Promise.resolve(), asks = [], act = () => 'ok';
+async function rpc(name, args) {
+  const keys = Object.keys(args), vals = keys.map(k => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]));
+  const p = line.then(() => as(db, 'server', `select public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) r`, vals));
+  line = p.catch(() => {});
+  return p;
+}
+const enc = new TextEncoder();
+const sse = parts => new Response(new ReadableStream({ start(c) { for (const p of parts) c.enqueue(enc.encode(`data: ${p === 'end' ? '[DONE]' : JSON.stringify(p)}\n\n`)); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+globalThis.fetch = async (input, init = {}) => {
+  const url = String(input.url || input);
+  if (url.startsWith(SB)) { const r = await rpc(url.split('/').pop(), JSON.parse(init.body || '{}')); return r.ok ? J(r.rows[0].r) : J({ code: r.code, message: r.error }, 400); }
+  if (url !== INF && url !== NV) throw new Error('no such address here: ' + url);
+  const b = JSON.parse(init.body), a = { from: url === INF ? 'inferaft' : 'nvidia', key: new Headers(init.headers).get('authorization').slice(7), model: b.model, max: b.max_tokens, think: !!(b.chat_template_kwargs && b.chat_template_kwargs.enable_thinking), system: String(b.messages[0].content) };
+  asks.push(a);
+  const what = act(a);
+  if (what === 'silent') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason), { once: true }));
+  if (typeof what === 'number') return J({ error: { message: what === 402 ? 'Daily quota exceeded' : what === 401 ? `Invalid API key ${a.key}` : 'No' } }, what);
+  if (!b.stream) return J({ choices: [{ message: { content: 'OK' } }], usage: { total_tokens: 30 } });
+  if (what === 'thought') return sse([{ choices: [{ delta: { reasoning: 'Hmm.' } }] }, { choices: [{ delta: {}, finish_reason: 'length' }] }, 'end']);
+  return sse([{ choices: [{ delta: { reasoning_content: 'secret thought' } }] }, { choices: [{ delta: { content: 'Hello from ' + a.from } }] }, { choices: [], usage: { total_tokens: 50 } }, 'end']);
+};
+
+const base = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: 'test-secret', FIRESTORE_BEARER: 'owner', TEST_TOKENS: '1', OWNER_USERNAME: 'Root', AI_FIRST_WAIT_MS: '300' };
+const BOTH = { INFERAFT_1: 'inf-a', NVIDIA_1: 'nv-a', NVIDIA_2: 'nv-b', NVIDIA_3: 'nv-c', NVIDIA_4: 'nv-d' };
+let copies = 0, server, keys;
+const open = new Set();
+// (a new copy of the server remembers nothing of what failed before)
+async function fresh(k = BOTH, how = () => 'ok') { await Promise.all([...open]); keys = k; act = how; asks = []; server = await import('../../functions/api/admin/[[path]].js?' + ++copies); }
+const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+const token = name => { const t = Math.floor(Date.now() / 1000); return `${b64({ alg: 'none' })}.${b64({ aud: 'liquidalt', iss: 'https://securetoken.google.com/liquidalt', sub: uidOf(name), n: name, iat: t, exp: t + 3600 })}.x`; };
+async function post(name, body, path = 'ai', method = 'POST') {
+  const r = await server.onRequest({ request: new Request('http://self.test/api/admin/' + path, method === 'GET' ? {} : { method, headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: token(name), ...body }) }), env: { ...base, ...keys }, params: { path: [path] }, waitUntil(p) { const q = Promise.resolve(p).catch(() => {}).finally(() => open.delete(q)); open.add(q); } });
+  return { status: r.status, ...(await r.json()) };
+}
+async function person(name, extra = {}) {
+  await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf(name), { username: name }]);
+  await db.query('insert into public.users (id, data) values ($1, $2)', [name, { username: name, authUid: uidOf(name), orbs: 0, ...extra }]);
+}
+const chat = async (model, effort = 'medium', name = 'Cleo') => {
+  await post(name, { action: 'clear_chats' });
+  const r = await post(name, { action: 'send', mode: 'chat', prompt: 'Hello', model, effort });
+  await Promise.all([...open]);
+  const list = (await post(name, { action: 'status' })).chats || [], m = list[0] ? list[0].messages : [];
+  return { r, text: m.length ? m[m.length - 1].text : '' };
+};
+const tried = () => asks.map(a => `${a.from}:${a.model.split('/').pop()}`).join(' ');
+
+await person('Root', { owner: true }); await person('Cleo', { coowner: true }); await person('Ann');
+
+section('Which AI answers');
+await fresh();
+let x = await chat('sapphire-4-null');
+check('Null: DeepSeek on Inferaft, and it thinks first', asks.length === 1 && asks[0].from === 'inferaft' && asks[0].model === 'deepseek-v4.1-flash' && asks[0].think && x.text === 'Hello from inferaft', { asks, x });
+check('thinking has its own room, the answer keeps its 2,048', asks[0] && asks[0].max === 4096, asks[0]);
+await fresh(); await chat('sapphire-4-flux');
+check('Flux: the same one without thinking', tried() === 'inferaft:deepseek-v4.1-flash' && !asks[0].think && asks[0].max === 2048, asks);
+await fresh(); await chat('sapphire-4-flux', 'high');
+check('Flux on High thinks', asks[0].think && asks[0].max === 3072 + 4096, asks[0]);
+await fresh(); await chat('sapphire-4-core');
+check('Core: Ultra on NVIDIA', tried() === 'nvidia:nemotron-3-ultra-550b-a55b', tried());
+await fresh(); await chat('sapphire-4-bolt');
+check('Bolt: the smallest', tried() === 'nvidia:nemotron-3.5-bolt-e4b', tried());
+await fresh({ INFERACT_1: 'inf-x' }); await chat('sapphire-4-core');
+check('only Inferaft, typed INFERACT_1: it answers for Core too', tried() === 'inferaft:deepseek-v4.1-flash' && asks[0].key === 'inf-x', asks);
+await fresh({ NVIDIA_1: 'nv-a' }); x = await chat('sapphire-4-null');
+check('only NVIDIA: Null runs on Ultra', tried() === 'nvidia:nemotron-3-ultra-550b-a55b' && x.text === 'Hello from nvidia', tried());
+
+section('When it fails');
+await fresh(BOTH, a => (a.from === 'inferaft' ? 429 : 'ok')); x = await chat('sapphire-4-flux');
+check('Inferaft busy: NVIDIA answers', tried() === 'inferaft:deepseek-v4.1-flash nvidia:minimax-m3.1-flash' && x.text === 'Hello from nvidia', tried());
+await fresh(BOTH, a => (a.from === 'inferaft' ? 402 : 'ok')); await chat('sapphire-4-flux'); await chat('sapphire-4-flux');
+check("the day's tokens used up: the next question goes to NVIDIA right away", tried() === 'inferaft:deepseek-v4.1-flash nvidia:minimax-m3.1-flash nvidia:minimax-m3.1-flash', tried());
+await fresh(BOTH, a => (a.from === 'inferaft' ? 'silent' : 'ok')); const t0 = Date.now(); x = await chat('sapphire-4-null');
+check('no answer in time: the next one is asked', x.text === 'Hello from nvidia' && Date.now() - t0 < 5000 && asks.length === 2, { ms: Date.now() - t0, tried: tried() });
+await fresh(BOTH, a => (a.model.includes('ultra') ? 500 : 'ok')); await chat('sapphire-4-core');
+check('a broken model is asked once, not with every key', tried() === 'nvidia:nemotron-3-ultra-550b-a55b inferaft:deepseek-v4.1-flash', tried());
+await fresh(BOTH, () => 429); x = await chat('sapphire-4-null');
+check('all busy: a clear message, and never the smallest model', /busy/i.test(x.text + JSON.stringify(x.r)) && !tried().includes('bolt') && asks.length === 7, { tried: tried(), x });
+check('no names in it', !/inferaft|nvidia|deepseek|nemotron|minimax/i.test(JSON.stringify(x)), x);
+await fresh(BOTH, () => 'thought'); x = await chat('sapphire-4-null');
+check('only thoughts came: it says so', /thought about it for too long/.test(x.text), x.text);
+await fresh(BOTH, a => (a.think ? 400 : 'ok')); x = await chat('sapphire-4-null');
+check('thinking refused: asked once more without', asks.length === 2 && !asks[1].think && x.text === 'Hello from inferaft', asks);
+
+section('Keys');
+await fresh(); for (let i = 0; i < 8; i++) await chat('sapphire-4-core');
+const share = {}; asks.forEach(a => { share[a.key] = (share[a.key] || 0) + 1; });
+check('8 questions, 4 keys, 2 each', Object.keys(share).length === 4 && Object.values(share).every(n => n === 2), share);
+check('thoughts stay out of the answer', !/secret thought/.test((await chat('sapphire-4-flux')).text));
+check('Sapphire is told not to name it', asks.every(a => /Inferaft/.test(a.system) && /DeepSeek/.test(a.system)));
+
+section("The Owner's check");
+await fresh(BOTH, a => (a.key === 'nv-b' ? 401 : 'ok')); let s = await post('Root', { action: 'sources' });
+check('says which answer, and why one does not', s.status === 200 && s.sources.length === 2 && s.sources[0].name === 'Inferaft' && s.sources[0].ok === 1 && s.sources[1].keys === 4 && s.sources[1].ok === 3 && /^401 Invalid API key/.test(s.sources[1].why), s);
+check('no key in it', !/inf-a|nv-[abcd]/.test(JSON.stringify(s)), s);
+await fresh({ NVIDIA_1: 'nv-a' }); s = await post('Root', { action: 'sources' });
+check('a site without the Inferaft key says so', s.sources[0].name === 'Inferaft' && s.sources[0].keys === 0, s);
+asks = [];
+for (const who of ['Ann', 'Cleo']) { const n = await post(who, { action: 'sources' }); check(who + ' may not', n.status === 403 && !n.sources, n); }
+check('and nothing was asked for them', asks.length === 0, asks);
+const info = await post('', {}, 'info', 'GET');
+check('/info names no provider', info.ai && info.ai.configured === true && !/inferaft|nvidia|nv-a/i.test(JSON.stringify(info.ai)), info.ai);
+
+process.exit(summary() ? 1 : 0);

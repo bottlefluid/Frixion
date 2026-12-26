@@ -3366,6 +3366,9 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-25', notes: [
+    'SapphireAI: Sapphire 4 Null runs on a smarter model now. When a model is busy, another large one answers instead of the smallest one. Answers also have more room, so long thinking cuts them off less often.',
+  ] },
   { date: '2026-12-24', notes: [
     'The computer app, version 2.5.6: right-click its icon in the tray to see whether "Start with my computer" is on, and to turn it on or off there (Windows and Mac). "Restart to update" is in the same menu once an update is ready (Windows and Linux).',
   ] },
@@ -23723,9 +23726,10 @@ async function renderDatabaseTab() {
     rtdb ? soon(rtdb.ref('rulesVersion/' + NEWEST_RULES).once('value').then(() => true, e => /permission/i.test(String(e && (e.code || e.message))) ? false : null)) : null,
   ]);
   if (!realOwner()) return;
+  const line = (ok, text) => `<div class="dbs-line"><i class="dbs-dot ${ok === true ? 'ok' : ok === false ? 'bad' : ''}"></i><span>${esc(text)}</span></div>`;
   const part = (title, ok, text, links = '', more = '') => `<div class="admin-block">
       <div class="ab-title">${title}</div>
-      <div class="dbs-line"><i class="dbs-dot ${ok === true ? 'ok' : ok === false ? 'bad' : ''}"></i><span>${esc(text)}</span></div>
+      ${line(ok, text)}
       ${more}${links ? `<div class="ab-row dbs-links">${links}</div>` : ''}
     </div>`;
   const link = (url, label) => `<a class="btn-secondary slim" href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`;
@@ -23739,8 +23743,15 @@ async function renderDatabaseTab() {
     + (rules === null ? part('Realtime Database rules (Firebase)', null, "Couldn't check the rules.")
       : rules ? part('Realtime Database rules (Firebase)', true, 'The newest rules are published.')
       : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet.", link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
+    + `<div class="admin-block"><div class="ab-title">SapphireAI</div><div id="dbs-ai">${line(null, 'Checking...')}</div></div>`
     + '<button type="button" class="btn-secondary slim" id="dbs-again">Check Again</button>';
   $('dbs-again').onclick = renderDatabaseTab;
+  // (which AI answers on this site: the server asks every key a tiny question, up to 20 seconds)
+  const ai = $('dbs-ai');
+  orbsCall('ai', { action: 'sources' }).then(r => (r.sources || []).map(x => line(x.keys > 0 && x.ok === x.keys,
+    !x.keys ? `${x.name}: no key on this site. A new key counts after the next deployment.`
+      : `${x.name}: ${x.ok} of ${x.keys} ${x.keys === 1 ? 'key answers' : 'keys answer'}${x.ok ? `, the fastest in ${(x.ms / 1000).toFixed(1)} seconds` : ''}.${x.why ? `${x.ok ? ' The others:' : ''} ${x.why}` : ''}`)).join(''),
+  e => line(null, (e && e.message) || "Couldn't check SapphireAI.")).then(html => { ai.innerHTML = html; });
   if ($('dbs-copy')) $('dbs-copy').onclick = () => copyText(wrong.join('\n'), 'Copied.');
 }
 $('admin-search').addEventListener('input', searchAdminList);

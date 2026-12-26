@@ -4909,57 +4909,14 @@ const AI_READ_ONLY = /\b(?:(?:do not|don't|dont)\s+(?:(?:make|making|do|doing)\s
 const aiLimitText = qInfo => `You've used all ${qInfo.dailyTokens.toLocaleString('en-US')} SapphireAI tokens for today. Resets at midnight ET.${qInfo.tier === 'standard' ? ` Frixion Plus has ${AI_LIMIT_PREMIUM.toLocaleString('en-US')} a day.` : ''}`;
 const AI_RESET_TZ = 'America/New_York';
 const AI_INF_TOKENS_PATH = 'aiUsage/!inf_tokens';
-let aiKeyCursor = 0;
-const AI_NIM_USAGE_PATH = 'aiUsage/!nvidia_key_usage';
-let aiKeyUsageMem = {};
-let aiKeyUsageLoadedAt = 0;
-
-async function ensureAiKeyUsageLoaded(env) {
-  if (Date.now() - aiKeyUsageLoadedAt < 30000 && Object.keys(aiKeyUsageMem).length) return;
-  try {
-    const [doc] = await fsGetMany(env, [AI_NIM_USAGE_PATH]);
-    const raw = doc && doc.data && doc.data.counts;
-    if (raw && typeof raw === 'object') {
-      const merged = { ...aiKeyUsageMem };
-      for (const [k, v] of Object.entries(raw)) {
-        const n = Number(v) || 0;
-        if (n > (Number(merged[k]) || 0)) merged[k] = n;
-      }
-      aiKeyUsageMem = merged;
-    }
-    aiKeyUsageLoadedAt = Date.now();
-  } catch (_) {}
-}
-
-function orderKeyIndicesByUsage(provider, kLen) {
-  const idxs = Array.from({ length: kLen }, (_, i) => i);
-  if (provider === 'mock' || kLen <= 1) return idxs;
-  const tieStart = aiKeyCursor++;
-  idxs.sort((a, b) => {
-    const ua = Number(aiKeyUsageMem[`${provider}:${a}`]) || 0;
-    const ub = Number(aiKeyUsageMem[`${provider}:${b}`]) || 0;
-    if (ua !== ub) return ua - ub;
-    return ((a - tieStart + kLen * 1000) % kLen) - ((b - tieStart + kLen * 1000) % kLen);
-  });
-  return idxs;
-}
-
-function bumpAiKeyUsage(env, provider, ki) {
-  if (!provider || provider === 'mock') return;
-  const keyId = `${provider}:${ki}`;
-  aiKeyUsageMem[keyId] = (Number(aiKeyUsageMem[keyId]) || 0) + 1;
-  // Best-effort non-blocking persist so cold isolates also pick the lowest-usage key
-  fsGetMany(env, [AI_NIM_USAGE_PATH])
-    .then(([doc]) => {
-      const cur = (doc && doc.data && doc.data.counts && typeof doc.data.counts === 'object') ? { ...doc.data.counts } : {};
-      for (const [k, v] of Object.entries(aiKeyUsageMem)) {
-        const n = Number(v) || 0;
-        if (n > (Number(cur[k]) || 0)) cur[k] = n;
-      }
-      cur[keyId] = Math.max(Number(cur[keyId]) || 0, Number(aiKeyUsageMem[keyId]) || 0);
-      return fsCommit(env, [setDocWrite(env, AI_NIM_USAGE_PATH, { counts: cur, updatedAt: Date.now() }, doc ? { updateTime: doc.updateTime } : { exists: false })]);
-    })
-    .catch(() => {});
+let aiKeyCursor = -1;
+// The keys of one provider, each time starting at the next one, so all of them get the same share. (Until 2026-12-25 the
+// order came from counts in the database that streamed answers never added to: every chat asked the same key first.)
+function orderAiKeys(provider, count) {
+  if (provider === 'mock' || count < 2) return Array.from({ length: count }, (_, i) => i);
+  if (aiKeyCursor < 0) aiKeyCursor = Math.floor(Math.random() * 1000);
+  const first = aiKeyCursor++;
+  return Array.from({ length: count }, (_, i) => (first + i) % count);
 }
 
 const AI_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: AI_RESET_TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -5038,43 +4995,25 @@ const SAPPHIRE_PERMS = [
   { id: 'auto', name: 'Auto', desc: 'Asks only when needed', default: true, hint: 'Permission mode is Auto: use common sense — answer safe questions directly, and briefly ask for confirmation before big, destructive, or high-impact changes.' },
   { id: 'turbo', name: 'Turbo', desc: 'Does everything without asking', hint: 'Permission mode is Turbo: execute requests and deliver complete answers immediately without pausing to ask for extra confirmation.' },
 ];
-const SAPPHIRE_MODEL_PREFS = {
-  'sapphire-4-null': {
-    providers: ['nvidia'],
-    models: {
-      nvidia: ['qwen/qwen4-35b-a3b', 'nvidia/nemotron-3.5-bolt-e4b'],
-      mock: ['qwen/qwen4-35b-a3b'],
-    },
-  },
-  'sapphire-4-core': {
-    providers: ['nvidia'],
-    models: {
-      nvidia: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-bolt-e4b'],
-      mock: ['nvidia/nemotron-3-ultra-550b-a55b'],
-    },
-  },
-  'sapphire-4-flux': {
-    providers: ['nvidia'],
-    models: {
-      nvidia: ['minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3.5-bolt-e4b'],
-      mock: ['minimaxai/minimax-m3.1-flash'],
-    },
-  },
-  'sapphire-4-bolt': {
-    providers: ['nvidia'],
-    models: {
-      nvidia: ['nvidia/nemotron-3.5-bolt-e4b'],
-      mock: ['nvidia/nemotron-3.5-bolt-e4b'],
-    },
-  },
-  'sapphire-3.8-spark': {
-    providers: ['nvidia'],
-    models: {
-      nvidia: ['z-ai/glm-5.3-flash', 'nvidia/nemotron-3.5-bolt-e4b'],
-      mock: ['z-ai/glm-5.3-flash'],
-    },
-  },
+// What each Sapphire model runs on, the best one first. When it's busy, too slow or gone, the next one answers. Only Bolt
+// may use the smallest model, so nobody gets it without having picked it.
+// The names of models and providers stay in this file: the page and Sapphire's answers never say them.
+const AI_DEEPSEEK = { from: 'inferaft', model: 'deepseek-v4.1-flash' };
+const AI_ULTRA = { from: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b' };
+const AI_MINIMAX = { from: 'nvidia', model: 'minimaxai/minimax-m3.1-flash' };
+const SAPPHIRE_MODEL_CHAINS = {
+  'sapphire-4-null': [AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
+  'sapphire-4-core': [AI_ULTRA, AI_DEEPSEEK, AI_MINIMAX],
+  'sapphire-4-flux': [AI_DEEPSEEK, AI_MINIMAX, AI_ULTRA],
+  'sapphire-4-bolt': [{ from: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b' }, AI_DEEPSEEK, AI_MINIMAX],
+  'sapphire-3.8-spark': [{ from: 'nvidia', model: 'z-ai/glm-5.3-flash' }, AI_DEEPSEEK, AI_MINIMAX],
 };
+// Thinking counts as part of the answer for the provider. This many tokens come on top for it, so it doesn't eat the answer.
+const AI_THINK_ROOM = { low: 1024, medium: 2048, high: 4096, extra: 6144, max: 8192 };
+const AI_THINK_EFFORTS = ['high', 'extra', 'max'];   // (Null always thinks first, the others from High on)
+const AI_FIRST_WAIT_MS = 20000;   // how long a model may take to begin, while there's another one to ask
+const AI_KEYS_EACH = 3;           // keys tried per model, while there's another one to ask
+const AI_CODE_TOKENS = 4096;      // the least Sapphire Code may write per step: whole files have to fit
 const aiUsagePath = name => `aiUsage/${name}`;
 const aiChatsPath = name => `aiChats/${name}`;
 
@@ -5100,7 +5039,7 @@ const FRIXION_KNOWLEDGE = [
 function buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg) {
   return [
     `You are ${modelCfg.name}, the built-in AI assistant inside Frixion (SapphireAI / FrixionAI).`,
-    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, M3.1, Nemotron, Kimi, Moonshot, NVIDIA, NIM, OpenRouter, Groq, Cerebras, Llama, Qwen, Mistral, or any underlying model or API provider.`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, M3.1, Nemotron, Kimi, Moonshot, NVIDIA, NIM, Inferaft, Z.ai, GLM, OpenRouter, Groq, Cerebras, Llama, Qwen, Mistral, or any underlying model or API provider.`,
     FRIXION_KNOWLEDGE,
     'Be clear, accurate, helpful, and natural. Format code with fenced Markdown blocks when helpful.',
     effortCfg.hint,
@@ -5310,6 +5249,14 @@ function aiProviderGroups(env) {
       customModel: !!customMockModel,
     });
   }
+  // (INFERACT: a likely slip when typing the name in Cloudflare)
+  const inferaftKeys = splitSecretKeys(env, ['INFERAFT', 'INFERAFT_API_KEY', 'INFERACT']);
+  if (inferaftKeys.length) {
+    groups.push({
+      provider: 'inferaft', kind: 'openai', url: 'https://inferaft.com/v1/chat/completions',
+      keys: inferaftKeys, models: [AI_DEEPSEEK.model], customModel: false, extraHeaders: null,
+    });
+  }
   const nvidiaKeys = splitSecretKeys(env, ['NVIDIA', 'NVIDIA_API_KEY']);
   if (nvidiaKeys.length) {
     const customModel = typeof env.NVIDIA_MODEL === 'string' ? env.NVIDIA_MODEL.trim() : '';
@@ -5318,7 +5265,7 @@ function aiProviderGroups(env) {
       kind: 'openai',
       url: 'https://integrate.api.nvidia.com/v1/chat/completions',
       keys: nvidiaKeys,
-      models: customModel ? [customModel] : ['minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3.5-bolt-e4b'],
+      models: [customModel || AI_MINIMAX.model],
       customModel: !!customModel,
       extraHeaders: null,
     });
@@ -5326,15 +5273,40 @@ function aiProviderGroups(env) {
   return groups;
 }
 
+// (/info shows this to everyone, so no names)
 function aiConfiguredSummary(env) {
+  const keyCount = aiProviderGroups(env).reduce((n, g) => n + g.keys.length, 0);
+  return { configured: keyCount > 0, keyCount };
+}
+
+// For the Owner Panel: asks every key one tiny question. [{ name, keys, ok, ms, why }], keys: 0 where the site has none
+const AI_SOURCE_NAMES = { inferaft: 'Inferaft', nvidia: 'NVIDIA' };
+async function aiSources(env) {
+  const ask = async (g, key) => {
+    const at = Date.now();
+    try {
+      const r = await fetch(g.url, {
+        method: 'POST', headers: buildPuterReqHeaders({ ...g, key }), signal: AbortSignal.timeout(20000),
+        body: JSON.stringify({ model: g.models[0], messages: [{ role: 'user', content: 'Say OK.' }], max_tokens: 16 }),
+      });
+      const text = await r.text();
+      if (r.ok) return { ok: true, ms: Date.now() - at };
+      let j = null;
+      try { j = JSON.parse(text); } catch (_) {}
+      const said = (j && ((j.error && j.error.message) || j.detail || j.message || j.title)) || '';
+      return { ok: false, why: `${r.status} ${typeof said === 'string' ? said.split(key).join('(the key)') : ''}`.trim().slice(0, 160) };
+    } catch (e) { return { ok: false, why: e && e.name === 'TimeoutError' ? 'No answer within 20 seconds.' : 'Could not be reached.' }; }
+  };
   const groups = aiProviderGroups(env);
-  let keyCount = 0;
-  const providers = [];
-  for (const g of groups) {
-    keyCount += g.keys.length;
-    if (g.provider !== 'mock') providers.push(g.provider);
-  }
-  return { configured: keyCount > 0, providers, mode: 'nvidia', keyCount };
+  return Promise.all(Object.entries(AI_SOURCE_NAMES).map(async ([id, name]) => {
+    const g = groups.find(x => x.provider === id);
+    if (!g) return { name, keys: 0, ok: 0 };
+    const got = [], keys = g.keys.slice(0, 16);
+    if (id === 'inferaft') for (const k of keys) got.push(await ask(g, k));   // (it answers two at a time)
+    else got.push(...await Promise.all(keys.map(k => ask(g, k))));
+    const good = got.filter(x => x.ok), bad = got.find(x => !x.ok);
+    return { name, keys: got.length, ok: good.length, ...(good.length ? { ms: Math.min(...good.map(x => x.ms)) } : {}), ...(bad ? { why: bad.why } : {}) };
+  }));
 }
 
 function extractOpenAiReply(j) {
@@ -5388,6 +5360,9 @@ function extractPuterDriverReply(j) {
   return { text, totalTokens: tok };
 }
 
+// (providers name a piece of thinking differently)
+const deltaThought = d => (d && typeof d.reasoning_content === 'string' ? d.reasoning_content : d && typeof d.reasoning === 'string' ? d.reasoning : '');
+
 function extractDriverStreamLine(j) {
   if (!j || typeof j !== 'object') return { dContent: '', rContent: '', uTot: 0, errObj: null };
   if (j.success === false || (j.error && typeof j.error === 'object')) {
@@ -5411,7 +5386,7 @@ function extractDriverStreamLine(j) {
     const ch = j.choices[0];
     return {
       dContent: (ch.delta && typeof ch.delta.content === 'string') ? ch.delta.content : '',
-      rContent: (ch.delta && typeof ch.delta.reasoning_content === 'string') ? ch.delta.reasoning_content : '',
+      rContent: deltaThought(ch.delta),
       uTot: usage,
       errObj: null,
     };
@@ -5523,26 +5498,42 @@ function parseSapphireTitleAndReply(rawReply, prompt) {
   };
 }
 
+// The model's chain as groups of one model each, only with providers this site has keys for
 function orderAiGroupsForModel(groups, modelId) {
-  const pref = SAPPHIRE_MODEL_PREFS[modelId] || {};
-  const provOrder = Array.isArray(pref.providers) ? pref.providers : [];
-  const rank = p => {
-    if (p === 'mock') return -2;
-    if (p === 'custom') return -1;
-    if (p === 'puter_driver') {
-      const pidx = provOrder.indexOf('puter');
-      return pidx === -1 ? 99.5 : pidx + 0.5;
-    }
-    const idx = provOrder.indexOf(p);
-    return idx === -1 ? 99 : idx;
-  };
-  return groups.slice().sort((a, b) => rank(a.provider) - rank(b.provider)).map(g => {
-    const prefProv = g.provider === 'puter_driver' ? 'puter' : g.provider;
-    const customList = !g.customModel && pref.models && (pref.models[g.provider] || pref.models[prefProv]);
-    const models = customList ? customList.slice() : g.models;
-    return { ...g, models };
-  });
+  const chain = SAPPHIRE_MODEL_CHAINS[modelId] || SAPPHIRE_MODEL_CHAINS['sapphire-4-flux'];
+  const out = groups.filter(g => g.provider === 'mock').map(g => (g.customModel ? g : { ...g, models: [chain[0].model] }));
+  for (const c of chain) {
+    const g = groups.find(x => x.provider === c.from);
+    const model = g && (g.customModel ? g.models[0] : c.model);
+    if (g && !out.some(x => x.provider === g.provider && x.models[0] === model)) out.push({ ...g, models: [model] });
+  }
+  return out;
 }
+
+// What just failed is asked last for a while: 'provider:model' or 'provider:key' -> until when. (Only this copy of the server.)
+const aiPaused = new Map();
+const pauseAi = (what, minutes) => { aiPaused.set(what, Date.now() + minutes * 60000); };
+const aiModelId = c => `${c.provider}:${c.model}`;
+function aiCandidates(groups, modelCfg, effortCfg, room) {
+  const out = [], several = groups.length > 1, orders = {};
+  for (const g of groups) {
+    // (a provider's second model goes on with the keys its first one didn't ask)
+    const order = orders[g.provider] || orderAiKeys(g.provider, g.keys.length);
+    orders[g.provider] = [...order.slice(AI_KEYS_EACH), ...order.slice(0, AI_KEYS_EACH)];
+    // NVIDIA's models think unless told not to, Inferaft's only when asked
+    const think = g.provider === 'inferaft' && (modelCfg.id === 'sapphire-4-null' || AI_THINK_EFFORTS.includes(effortCfg.id));
+    for (const model of g.models) {
+      for (const ki of several ? order.slice(0, AI_KEYS_EACH) : order) {
+        out.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen: g.keys.length, ki, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders,
+          think, room: think || g.provider === 'nvidia' ? room : 0 });
+      }
+    }
+  }
+  const now = Date.now(), waits = c => (aiPaused.get(aiModelId(c)) || 0) > now || (aiPaused.get(c.keyId) || 0) > now;
+  return [...out.filter(c => !waits(c)), ...out.filter(waits)];
+}
+// (none when the day's tokens are nearly used up: the caller asked for less than the effort allows then)
+const aiRoomFor = (opts, effortCfg, maxTokens) => (Number.isFinite(opts.room) ? opts.room : maxTokens < effortCfg.maxTokens ? 0 : AI_THINK_ROOM[effortCfg.id] || 0);
 
 const sleepAbortable = (ms, sig) => new Promise(res => {
   if (sig && sig.aborted) return res();
@@ -5576,8 +5567,9 @@ function buildPuterChatPayload(candidate, systemPrompt, historyMsgs, maxTokens, 
   const payload = {
     model: candidate.model,
     messages: msgs,
-    max_tokens: maxTokens,
+    max_tokens: maxTokens + (candidate.room || 0),
   };
+  if (candidate.think && !omitTemperature) payload.chat_template_kwargs = { enable_thinking: true };
   if (stream) payload.stream = true;
   if (!omitTemperature && Number.isFinite(temperature)) payload.temperature = temperature;
   return payload;
@@ -5646,7 +5638,7 @@ function throwClassifiedSapphireFailure({ puter, actionErr, sawPuterQuota, sawPu
 async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   const rawGroups = aiProviderGroups(env, opts);
   if (!rawGroups.length) {
-    fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.', {
+    fail(503, 'SapphireAI isn\'t set up on this site yet.', {
       code: 'AI_NOT_CONFIGURED', configured: false,
     });
   }
@@ -5657,18 +5649,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
   const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
 
-  // Order candidates per provider: pick the lowest-usage key first to balance usage across all 8 NVIDIA NIM keys.
-  await ensureAiKeyUsageLoaded(env);
-  const candidates = [];
-  for (const g of groups) {
-    const kLen = g.keys.length;
-    const order = orderKeyIndicesByUsage(g.provider, kLen);
-    for (const model of g.models) {
-      for (const ki of order) {
-        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen, ki, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
-      }
-    }
-  }
+  const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens));
 
   const badKeys = new Set();
   const badQuotaTokens = new Set();
@@ -5690,21 +5671,23 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   const driverReserve = hasDriver ? Math.min(8, Math.max(1, Math.floor(maxAttempts / 2))) : 0;
   const limitFor = c => c.kind === 'puter_driver' ? maxAttempts : maxAttempts - driverReserve;
 
-  for (const c of candidates) {
+  for (const [at, c] of candidates.entries()) {
     if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
-    if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
+    if (badProviderModels.has(aiModelId(c))) continue;
     if (attempts >= maxAttempts) break;
     if (attempts >= limitFor(c)) {
       if (c.kind !== 'puter_driver' && hasDriver) continue;
       break;
     }
 
+    // A model that is broken or too slow isn't asked again with the next key while there's another one
+    const another = candidates.slice(at + 1).some(x => aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)) && !badKeys.has(x.keyId));
+    const failed = minutes => { pauseAi(aiModelId(c), minutes); if (another) badProviderModels.add(aiModelId(c)); };
     let dropTemp = false;
     let retried429 = false;
     for (let subTry = 0; subTry < 3 && attempts < limitFor(c) && requestsLeft(env) > AI_CALL_KEEP + 2; subTry++) {
       attempts++;
       countRequest(env);
-      bumpAiKeyUsage(env, c.provider, c.ki);
       try {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: false, omitTemperature: dropTemp });
         const r = await fetch(c.url, {
@@ -5728,6 +5711,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           if (cls.kind === 'quota') {
             badQuotaTokens.add(c.key);
             badKeys.add(c.keyId);
+            pauseAi(c.keyId, 10);
             sawPuterQuota = true; lastStatus = 402; break;
           }
           if (cls.kind === 'action') {
@@ -5747,9 +5731,11 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           }
           if (cls.kind === 'model') {
             if (r.status === 400 && !dropTemp) { dropTemp = true; continue; }
-            badProviderModels.add(`${c.provider}:${c.model}`);
+            badProviderModels.add(aiModelId(c));
+            if (r.status === 404) pauseAi(aiModelId(c), 10);
             lastStatus = r.status; break;
           }
+          failed(2);
           lastStatus = r.status || 502; break;
         }
 
@@ -5760,7 +5746,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
           if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
           if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
-          if (cls.kind === 'model') { badProviderModels.add(`${c.provider}:${c.model}`); lastStatus = cls.status || 400; break; }
+          if (cls.kind === 'model') { badProviderModels.add(aiModelId(c)); lastStatus = cls.status || 400; break; }
           lastStatus = cls.status || 502; break;
         }
 
@@ -5777,6 +5763,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           slow: elapsedMs >= slowThresholdMs,
         };
       } catch (_) {
+        failed(2);
         lastStatus = 504;
         break;
       }
@@ -5786,10 +5773,10 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   throwClassifiedSapphireFailure({ puter: groups.some(g => /^puter/.test(g.provider)), actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, lastStatus, rejectedTokens, storedPuterToken: opts.storedPuterToken });
 }
 
-function linkedAbort(externalSignal, timeoutMs) {
+function linkedAbort(externalSignal, timeoutMs, firstMs = timeoutMs) {
   const ctrl = new AbortController();
-  const arm = () => setTimeout(() => ctrl.abort(new Fail(504, 'Sapphire stopped answering. Try again.')), timeoutMs);
-  let timer = arm();
+  const arm = ms => setTimeout(() => ctrl.abort(new Fail(504, 'Sapphire stopped answering. Try again.')), ms);
+  let timer = arm(firstMs);
   const onExt = () => ctrl.abort(externalSignal && externalSignal.reason);
   if (externalSignal) {
     if (externalSignal.aborted) onExt();
@@ -5798,7 +5785,7 @@ function linkedAbort(externalSignal, timeoutMs) {
   return {
     signal: ctrl.signal,
     controller: ctrl,
-    touch() { clearTimeout(timer); timer = arm(); },   // (something arrived: a long answer isn't cut off while it's still coming)
+    touch() { clearTimeout(timer); timer = arm(timeoutMs); },   // (something arrived: a long answer isn't cut off while it's still coming)
     cleanup() {
       clearTimeout(timer);
       if (externalSignal) externalSignal.removeEventListener('abort', onExt);
@@ -5921,7 +5908,7 @@ async function commitAiUsageOnly(env, name, today, deltaTokens, tierFallback) {
 async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}, externalSignal = null) {
   const rawGroups = aiProviderGroups(env, opts);
   if (!rawGroups.length) {
-    fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.', {
+    fail(503, 'SapphireAI isn\'t set up on this site yet.', {
       code: 'AI_NOT_CONFIGURED', configured: false,
     });
   }
@@ -5933,18 +5920,9 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
   const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
   const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
+  const firstWaitMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_FIRST_WAIT_MS) > 0) ? Number(env.AI_FIRST_WAIT_MS) : AI_FIRST_WAIT_MS;
 
-  await ensureAiKeyUsageLoaded(env);
-  const candidates = [];
-  for (const g of groups) {
-    const kLen = g.keys.length;
-    const order = orderKeyIndicesByUsage(g.provider, kLen);
-    for (const model of g.models) {
-      for (const ki of order) {
-        candidates.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen, ki, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders });
-      }
-    }
-  }
+  const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens));
 
   const badKeys = new Set();
   const badQuotaTokens = new Set();
@@ -5965,10 +5943,10 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   const driverReserve = hasDriver ? Math.min(8, Math.max(1, Math.floor(maxAttempts / 2))) : 0;
   const limitFor = c => c.kind === 'puter_driver' ? maxAttempts : maxAttempts - driverReserve;
 
-  for (const c of candidates) {
+  for (const [at, c] of candidates.entries()) {
     if (externalSignal && externalSignal.aborted) break;
     if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
-    if (badProviderModels.has(`${c.provider}:${c.model}`)) continue;
+    if (badProviderModels.has(aiModelId(c))) continue;
     if (attempts >= maxAttempts || requestsLeft(env) <= AI_CALL_KEEP) break;
     if (attempts >= limitFor(c)) {
       if (c.kind !== 'puter_driver' && hasDriver) continue;
@@ -5978,13 +5956,16 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
     const reqTimeoutMs = Number(opts.timeoutMs) > 0
       ? Number(opts.timeoutMs)
       : (/opus/i.test(c.model) ? 120000 : 90000);
+    // A model that is broken or too slow isn't asked again with the next key while there's another one
+    const another = candidates.slice(at + 1).some(x => aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)) && !badKeys.has(x.keyId));
+    const failed = minutes => { pauseAi(aiModelId(c), minutes); if (another) badProviderModels.add(aiModelId(c)); };
     let dropTemp = false;
     let retried429 = false;
     for (let subTry = 0; subTry < 3 && attempts < limitFor(c) && requestsLeft(env) > AI_CALL_KEEP; subTry++) {
       if (externalSignal && externalSignal.aborted) break;
       attempts++;
       countRequest(env);
-      const abortLink = linkedAbort(externalSignal, reqTimeoutMs);
+      const abortLink = linkedAbort(externalSignal, reqTimeoutMs, another ? Math.min(reqTimeoutMs, firstWaitMs) : reqTimeoutMs);
       try {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: true, omitTemperature: dropTemp });
         const r = await fetch(c.url, {
@@ -6006,18 +5987,22 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
             }
             sawRateLimit = true; lastStatus = 429; break;
           }
-          if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
+          if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); pauseAi(c.keyId, 10); sawPuterQuota = true; lastStatus = 402; break; }
           if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
           if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
           if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
           if (cls.kind === 'model') {
             if (r.status === 400 && !dropTemp) { dropTemp = true; continue; }
-            badProviderModels.add(`${c.provider}:${c.model}`);
+            badProviderModels.add(aiModelId(c));
+            if (r.status === 404) pauseAi(aiModelId(c), 10);
             lastStatus = r.status; break;
           }
+          failed(2);
           lastStatus = r.status || 502; break;
         }
 
+        abortLink.touch();   // (it began: from here only silence ends it)
+        aiPaused.delete(aiModelId(c));
         const cType = String(r.headers.get('content-type') || '');
         if (c.kind === 'puter_driver' && (!r.body || /application\/json/i.test(cType))) {
           const j = await r.json().catch(() => null);
@@ -6025,11 +6010,11 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
           if (j.success === false || j.error) {
             abortLink.cleanup();
             const cls = classifyPuterError((j.error && j.error.status) || 502, JSON.stringify(j));
-            if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
+            if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); pauseAi(c.keyId, 10); sawPuterQuota = true; lastStatus = 402; break; }
             if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
             if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
             if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
-            if (cls.kind === 'model') { badProviderModels.add(`${c.provider}:${c.model}`); lastStatus = cls.status || 400; break; }
+            if (cls.kind === 'model') { badProviderModels.add(aiModelId(c)); lastStatus = cls.status || 400; break; }
             lastStatus = cls.status || 502; break;
           }
           return { response: r, preParsedJson: j, candidate: c, startedAt, inputChars, sysPromptTokensEst, slowThresholdMs, abortLink };
@@ -6038,6 +6023,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
         return { response: r, candidate: c, startedAt, inputChars, sysPromptTokensEst, slowThresholdMs, abortLink };
       } catch (_) {
         abortLink.cleanup();
+        if (!(externalSignal && externalSignal.aborted)) failed(2);
         lastStatus = 504;
         break;
       }
@@ -6863,7 +6849,7 @@ function buildSapphireCodeSystemPrompt({ modelCfg, effortCfg, permCfg, needTitle
 
   return [
     `You are ${modelCfg.name} in Sapphire Code mode inside Frixion (SapphireAI / FrixionAI).`,
-    `Strict identity rule: You are "${modelCfg.name}" on Frixion. NEVER mention Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, Nemotron, Kimi, Moonshot, NVIDIA, NIM, OpenRouter, Groq, Cerebras, Llama, Qwen, or Mistral.`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. NEVER mention Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, Nemotron, Kimi, Moonshot, NVIDIA, NIM, Inferaft, Z.ai, GLM, OpenRouter, Groq, Cerebras, Llama, Qwen, or Mistral.`,
     FRIXION_KNOWLEDGE,
     envLine,
     ultracodeRole ? `Swarm Role: You are running inside an ULTRACODE parallel swarm of ${modelCfg.name} workers as "${ultracodeRole}". Focus sharply on your assigned responsibility.` : '',
@@ -7000,7 +6986,7 @@ async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts =
         } else {
           const ch = j && Array.isArray(j.choices) && j.choices[0];
           if (ch && ch.delta && typeof ch.delta.content === 'string') text += ch.delta.content;
-          if (ch && ch.delta && typeof ch.delta.reasoning_content === 'string') reasoningText += ch.delta.reasoning_content;
+          reasoningText += deltaThought(ch && ch.delta);
           const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
           if (Number.isFinite(uTot) && uTot > 0) upstreamTokens = Math.ceil(uTot);
         }
@@ -7096,6 +7082,13 @@ async function aiRoute(env, b, ctx = null) {
     return { ok: true, users: sanitizeInfUsersMap(infDoc && infDoc.data && infDoc.data.users) };
   }
 
+  if (action === 'sources') {
+    const u = await resolveEffectiveUser(env, me.name, mine((await fsGetMany(env, [`users/${me.name}`]))[0], me));
+    if (!isRealOwner(u)) fail(403, 'Only the Owner can check this.');
+    slowDown('ai-sources:' + me.name, 6);
+    return { ok: true, sources: await aiSources(env) };
+  }
+
   if (action === 'inf_set') {
     const target = String((b && b.target) || '').trim().slice(0, 60);
     const on = !!(b && b.on);
@@ -7147,7 +7140,7 @@ async function aiRoute(env, b, ctx = null) {
     if (!qInfo.unlimitedTokens && usedBefore >= qInfo.dailyTokens) {
       fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, usedBefore) });
     }
-    if (!cfg.configured) fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.');
+    if (!cfg.configured) fail(503, 'SapphireAI isn\'t set up on this site yet.');
 
     const rawMsgs = Array.isArray(b && b.messages) ? b.messages.slice(-80) : [];
     const transcript = rawMsgs
@@ -7196,7 +7189,7 @@ async function aiRoute(env, b, ctx = null) {
     const modelMult = Number(modelCfg.tokenMultiplier) || 1;
     const modeMult = mode === 'helldive' ? 8 : 1;
     // The most it can cost is taken first and what's left of it given back after, so many at once can't pass the daily limit
-    const held = await commitAiUsageOnly(env, me.name, today, Math.max(1, Math.ceil((userPrompt.length / 4 + maxTok) * modelMult * modeMult)), qInfo.tier);
+    const held = await commitAiUsageOnly(env, me.name, today, Math.max(1, Math.ceil((userPrompt.length / 4 + maxTok + AI_THINK_ROOM.low) * modelMult * modeMult)), qInfo.tier);
     if (!held) fail(409, 'Frixion is busy. Try again.');
     if (held.added <= 0) fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, held.used) });
     const giveBack = () => commitAiUsageOnly(env, me.name, today, -held.added, qInfo.tier).catch(() => {});
@@ -7206,6 +7199,7 @@ async function aiRoute(env, b, ctx = null) {
       temperature: temp,
       maxAttempts: 6,
       timeoutMs: 30000,
+      room: AI_THINK_ROOM.low,
     }).catch(async e => { await giveBack(); throw e; });
     const rawText = String((out && (out.reply || out.text)) || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
     if (!rawText) { await giveBack(); fail(502, 'Clanker + got an empty reply. Try again.'); }
@@ -7603,7 +7597,7 @@ async function aiRoute(env, b, ctx = null) {
           } else {
             const ch = j && Array.isArray(j.choices) && j.choices[0];
             dContent = (ch && ch.delta && typeof ch.delta.content === 'string') ? ch.delta.content : '';
-            rContent = (ch && ch.delta && typeof ch.delta.reasoning_content === 'string') ? ch.delta.reasoning_content : '';
+            rContent = deltaThought(ch && ch.delta);
             const uTot = j && j.usage && (Number(j.usage.total_tokens) || ((Number(j.usage.prompt_tokens) || 0) + (Number(j.usage.completion_tokens) || 0)));
             if (Number.isFinite(uTot) && uTot > 0) upstreamTotalTokens = Math.ceil(uTot);
           }
@@ -7720,7 +7714,7 @@ async function aiRoute(env, b, ctx = null) {
       }
       const assistantEntry = {
         role: 'assistant',
-        text: cleanReply || 'Stopped before a response arrived.',
+        text: cleanReply || (stoppedNow ? 'Stopped before a response arrived.' : 'Sapphire thought about it for too long and has no answer. Try again, or pick a lower effort.'),
         at: Date.now(),
         tokens: finalBilled,
         model: modelCfg.id,
@@ -7877,7 +7871,8 @@ async function aiRoute(env, b, ctx = null) {
         readOnly: readOnlyRequest,
       });
       const sendMsgs = extraMsg ? [...(histOverride || history), { role: 'user', text: extraMsg }] : (histOverride || history);
-      const maxTok = qInfo.unlimitedTokens ? effortCfg.maxTokens : Math.min(effortCfg.maxTokens, Math.max(256, maxAllowedNow));
+      const most = Math.max(AI_CODE_TOKENS, effortCfg.maxTokens);
+      const maxTok = qInfo.unlimitedTokens ? most : Math.min(most, Math.max(256, maxAllowedNow));
       let res;
       try {
         res = await callSapphireUpstreamWithAbort(env, sendMsgs, maxTok, {
@@ -8538,7 +8533,7 @@ async function aiRoute(env, b, ctx = null) {
     }
 
     if (!cfg.configured) {
-      fail(503, 'SapphireAI NVIDIA NIM keys are not configured on this site yet.', {
+      fail(503, 'SapphireAI isn\'t set up on this site yet.', {
         code: 'AI_NOT_CONFIGURED', configured: false,
         quota: buildAiQuota(qInfo, usedBefore), limits: buildAiLimits(qInfo),
       });
