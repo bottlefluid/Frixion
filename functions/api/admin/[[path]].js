@@ -4998,20 +4998,25 @@ const SAPPHIRE_PERMS = [
 // What each Sapphire model runs on, the best one first. When it's busy, too slow or gone, the next one answers. Only Bolt
 // may use the smallest model, so nobody gets it without having picked it.
 // The names of models and providers stay in this file: the page and Sapphire's answers never say them.
-const AI_DEEPSEEK = { from: 'inferaft', model: 'deepseek-v4.1-flash' };
-const AI_ULTRA = { from: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b' };
-const AI_MINIMAX = { from: 'nvidia', model: 'minimaxai/minimax-m3.1-flash' };
+const AI_DEEPSEEK = { from: 'inferaft', model: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' };
+const AI_ULTRA = { from: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'Nemotron 3 Ultra' };
+const AI_MINIMAX = { from: 'nvidia', model: 'minimaxai/minimax-m3.1-flash', name: 'MiniMax M3.1 Flash' };
+const AI_GLM = { from: 'nvidia', model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' };
+const AI_SMALLEST = { from: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b', name: 'Nemotron 3.5 Bolt' };
 const SAPPHIRE_MODEL_CHAINS = {
   'sapphire-4-null': [AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
   'sapphire-4-core': [AI_ULTRA, AI_DEEPSEEK, AI_MINIMAX],
-  'sapphire-4-flux': [AI_DEEPSEEK, AI_MINIMAX, AI_ULTRA],
-  'sapphire-4-bolt': [{ from: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b' }, AI_DEEPSEEK, AI_MINIMAX],
-  'sapphire-3.8-spark': [{ from: 'nvidia', model: 'z-ai/glm-5.3-flash' }, AI_DEEPSEEK, AI_MINIMAX],
+  'sapphire-4-flux': [AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
+  'sapphire-4-bolt': [AI_SMALLEST, AI_DEEPSEEK, AI_ULTRA],
+  'sapphire-3.8-spark': [AI_GLM, AI_DEEPSEEK, AI_ULTRA],
 };
 // Thinking counts as part of the answer for the provider. This many tokens come on top for it, so it doesn't eat the answer.
 const AI_THINK_ROOM = { low: 1024, medium: 2048, high: 4096, extra: 6144, max: 8192 };
 const AI_THINK_EFFORTS = ['high', 'extra', 'max'];   // (Null always thinks first, the others from High on)
-const AI_FIRST_WAIT_MS = 20000;   // how long a model may take to begin, while there's another one to ask
+// How long a model may take to begin, while there's another one to ask. (NVIDIA's either begin within a few seconds or hang for
+// minutes: 2026-12-25, when none of them answered within 20 seconds.) Whole: the same where the answer comes in one piece.
+const AI_FIRST_WAIT_MS = { inferaft: 20000, nvidia: 5000 }, AI_WHOLE_WAIT_MS = { inferaft: 25000, nvidia: 10000 };
+const aiWaitMs = (env, table, c) => (env && env.TEST_TOKENS === '1' && Number(env.AI_FIRST_WAIT_MS)) || table[c.provider] || Infinity;   // (tests don't wait that long)
 const AI_KEYS_EACH = 3;           // keys tried per model, while there's another one to ask
 const AI_CODE_TOKENS = 4096;      // the least Sapphire Code may write per step: whole files have to fit
 const aiUsagePath = name => `aiUsage/${name}`;
@@ -5279,15 +5284,14 @@ function aiConfiguredSummary(env) {
   return { configured: keyCount > 0, keyCount };
 }
 
-// For the Owner Panel: asks every key one tiny question. [{ name, keys, ok, ms, why }], keys: 0 where the site has none
-const AI_SOURCE_NAMES = { inferaft: 'Inferaft', nvidia: 'NVIDIA' };
+// For the Owner Panel: one tiny question per key, a line per model. [{ name, keys, ok, ms, why }], keys: 0 where the site has none
 async function aiSources(env) {
-  const ask = async (g, key) => {
+  const ask = async (g, key, model) => {
     const at = Date.now();
     try {
       const r = await fetch(g.url, {
         method: 'POST', headers: buildPuterReqHeaders({ ...g, key }), signal: AbortSignal.timeout(20000),
-        body: JSON.stringify({ model: g.models[0], messages: [{ role: 'user', content: 'Say OK.' }], max_tokens: 16 }),
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Say OK.' }], max_tokens: 16 }),
       });
       const text = await r.text();
       if (r.ok) return { ok: true, ms: Date.now() - at };
@@ -5295,17 +5299,25 @@ async function aiSources(env) {
       try { j = JSON.parse(text); } catch (_) {}
       const said = (j && ((j.error && j.error.message) || j.detail || j.message || j.title)) || '';
       return { ok: false, why: `${r.status} ${typeof said === 'string' ? said.split(key).join('(the key)') : ''}`.trim().slice(0, 160) };
-    } catch (e) { return { ok: false, why: e && e.name === 'TimeoutError' ? 'No answer within 20 seconds.' : 'Could not be reached.' }; }
+    } catch (e) { return { ok: false, silent: true, why: e && e.name === 'TimeoutError' ? 'No answer within 20 seconds.' : 'Could not be reached.' }; }
   };
-  const groups = aiProviderGroups(env);
-  return Promise.all(Object.entries(AI_SOURCE_NAMES).map(async ([id, name]) => {
+  const groups = aiProviderGroups(env), lanes = [];
+  for (const [id, name, models] of [['inferaft', 'Inferaft', [AI_DEEPSEEK]], ['nvidia', 'NVIDIA', [AI_ULTRA, AI_MINIMAX, AI_GLM, AI_SMALLEST]]]) {
     const g = groups.find(x => x.provider === id);
-    if (!g) return { name, keys: 0, ok: 0 };
-    const got = [], keys = g.keys.slice(0, 16);
-    if (id === 'inferaft') for (const k of keys) got.push(await ask(g, k));   // (it answers two at a time)
-    else got.push(...await Promise.all(keys.map(k => ask(g, k))));
+    if (!g) { lanes.push({ name, keys: [] }); continue; }
+    // (every key once, shared out among the models; each model at least once)
+    const list = g.customModel ? [{ model: g.models[0], name: g.models[0] }] : models, keys = g.keys.slice(0, 16);
+    list.forEach((m, i) => {
+      const mine = keys.filter((_, k) => k % list.length === i);
+      lanes.push({ g, name: `${name} (${m.name})`, model: m.model, keys: mine.length ? mine : [keys[i % keys.length]] });
+    });
+  }
+  // One question at a time per model: this server may only have 6 open at once, and a model that hangs would keep the others waiting
+  return Promise.all(lanes.map(async l => {
+    const got = [];
+    for (const k of l.keys) { got.push(await ask(l.g, k, l.model)); if (got[got.length - 1].silent) break; }
     const good = got.filter(x => x.ok), bad = got.find(x => !x.ok);
-    return { name, keys: got.length, ok: good.length, ...(good.length ? { ms: Math.min(...good.map(x => x.ms)) } : {}), ...(bad ? { why: bad.why } : {}) };
+    return { name: l.name, keys: got.length, ok: good.length, ...(good.length ? { ms: Math.min(...good.map(x => x.ms)) } : {}), ...(bad ? { why: bad.why } : {}) };
   }));
 }
 
@@ -5530,7 +5542,10 @@ function aiCandidates(groups, modelCfg, effortCfg, room) {
     }
   }
   const now = Date.now(), waits = c => (aiPaused.get(aiModelId(c)) || 0) > now || (aiPaused.get(c.keyId) || 0) > now;
-  return [...out.filter(c => !waits(c)), ...out.filter(waits)];
+  const list = [...out.filter(c => !waits(c)), ...out.filter(waits)];
+  // When everything was busy or slow, Inferaft is asked once more at the end, with all the time it needs (it lets questions wait in line)
+  const again = several && out.find(c => c.provider === 'inferaft');
+  return again ? [...list, { ...again, again: true }] : list;
 }
 // (none when the day's tokens are nearly used up: the caller asked for less than the effort allows then)
 const aiRoomFor = (opts, effortCfg, maxTokens) => (Number.isFinite(opts.room) ? opts.room : maxTokens < effortCfg.maxTokens ? 0 : AI_THINK_ROOM[effortCfg.id] || 0);
@@ -5673,7 +5688,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
 
   for (const [at, c] of candidates.entries()) {
     if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
-    if (badProviderModels.has(aiModelId(c))) continue;
+    if (badProviderModels.has(aiModelId(c)) && !c.again) continue;
     if (attempts >= maxAttempts) break;
     if (attempts >= limitFor(c)) {
       if (c.kind !== 'puter_driver' && hasDriver) continue;
@@ -5681,8 +5696,9 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
     }
 
     // A model that is broken or too slow isn't asked again with the next key while there's another one
-    const another = candidates.slice(at + 1).some(x => aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)) && !badKeys.has(x.keyId));
+    const another = candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId));
     const failed = minutes => { pauseAi(aiModelId(c), minutes); if (another) badProviderModels.add(aiModelId(c)); };
+    if (c.again && sawRateLimit) await sleepAbortable(2000, null);
     let dropTemp = false;
     let retried429 = false;
     for (let subTry = 0; subTry < 3 && attempts < limitFor(c) && requestsLeft(env) > AI_CALL_KEEP + 2; subTry++) {
@@ -5694,7 +5710,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           method: 'POST',
           headers: buildPuterReqHeaders(c),
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : (/opus/i.test(c.model) ? 120000 : 90000)),
+          signal: AbortSignal.timeout(Math.min(Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : (/opus/i.test(c.model) ? 120000 : 90000), another ? aiWaitMs(env, AI_WHOLE_WAIT_MS, c) : Infinity)),
         });
 
         if (!r.ok) {
@@ -5763,7 +5779,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           slow: elapsedMs >= slowThresholdMs,
         };
       } catch (_) {
-        failed(2);
+        failed(c.provider === 'nvidia' ? 10 : 2);
         lastStatus = 504;
         break;
       }
@@ -5920,7 +5936,6 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
   const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
   const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
-  const firstWaitMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_FIRST_WAIT_MS) > 0) ? Number(env.AI_FIRST_WAIT_MS) : AI_FIRST_WAIT_MS;
 
   const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens));
 
@@ -5946,7 +5961,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   for (const [at, c] of candidates.entries()) {
     if (externalSignal && externalSignal.aborted) break;
     if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
-    if (badProviderModels.has(aiModelId(c))) continue;
+    if (badProviderModels.has(aiModelId(c)) && !c.again) continue;
     if (attempts >= maxAttempts || requestsLeft(env) <= AI_CALL_KEEP) break;
     if (attempts >= limitFor(c)) {
       if (c.kind !== 'puter_driver' && hasDriver) continue;
@@ -5957,15 +5972,16 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
       ? Number(opts.timeoutMs)
       : (/opus/i.test(c.model) ? 120000 : 90000);
     // A model that is broken or too slow isn't asked again with the next key while there's another one
-    const another = candidates.slice(at + 1).some(x => aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)) && !badKeys.has(x.keyId));
+    const another = candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId));
     const failed = minutes => { pauseAi(aiModelId(c), minutes); if (another) badProviderModels.add(aiModelId(c)); };
+    if (c.again && sawRateLimit) await sleepAbortable(2000, externalSignal);
     let dropTemp = false;
     let retried429 = false;
     for (let subTry = 0; subTry < 3 && attempts < limitFor(c) && requestsLeft(env) > AI_CALL_KEEP; subTry++) {
       if (externalSignal && externalSignal.aborted) break;
       attempts++;
       countRequest(env);
-      const abortLink = linkedAbort(externalSignal, reqTimeoutMs, another ? Math.min(reqTimeoutMs, firstWaitMs) : reqTimeoutMs);
+      const abortLink = linkedAbort(externalSignal, reqTimeoutMs, another ? Math.min(reqTimeoutMs, aiWaitMs(env, AI_FIRST_WAIT_MS, c)) : reqTimeoutMs);
       try {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: true, omitTemperature: dropTemp });
         const r = await fetch(c.url, {
@@ -6023,7 +6039,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
         return { response: r, candidate: c, startedAt, inputChars, sysPromptTokensEst, slowThresholdMs, abortLink };
       } catch (_) {
         abortLink.cleanup();
-        if (!(externalSignal && externalSignal.aborted)) failed(2);
+        if (!(externalSignal && externalSignal.aborted)) failed(c.provider === 'nvidia' ? 10 : 2);
         lastStatus = 504;
         break;
       }
