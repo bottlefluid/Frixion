@@ -23715,10 +23715,14 @@ const NEWEST_SQL = { n: 26, file: '026_v493.sql' }, NEWEST_RULES = '493';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
+const DB_EDITOR = 'https://frixiondatabase.pages.dev/';   // the Owner's editor for the data: its own server lets only the real Owner in
 async function renderDatabaseTab() {
   const box = $('database-status');
   if (!box || !realOwner()) return;
-  box.innerHTML = '<div class="empty">Checking...</div>';
+  const link = (url, label) => `<a class="btn-secondary slim" href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`;
+  const foot = `<div class="ab-row dbs-links" style="margin-top:0"><button type="button" class="btn-secondary slim" id="dbs-again">Check Again</button>${link(DB_EDITOR, 'Frixion Database')}</div>`;
+  box.innerHTML = '<div class="empty">Checking...</div>' + foot;
+  $('dbs-again').disabled = true;
   // (null: no answer. Without a connection the Realtime Database never gives one, so nothing waits longer than 10 seconds)
   const soon = p => Promise.race([p, new Promise(done => setTimeout(() => done(null), 10000))]);
   const [sql, rules] = await Promise.all([
@@ -23732,7 +23736,6 @@ async function renderDatabaseTab() {
       ${line(ok, text)}
       ${more}${links ? `<div class="ab-row dbs-links">${links}</div>` : ''}
     </div>`;
-  const link = (url, label) => `<a class="btn-secondary slim" href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`;
   const run = link(DB_RAW + 'supabase/sql/' + NEWEST_SQL.file, 'Open the File') + link(DB_SQL_EDITOR, 'Open the SQL Editor');
   const wrong = (sql && sql.wrong) || [];
   box.innerHTML = (!sql ? part('SQL (Supabase)', null, "Couldn't check the database.")
@@ -23744,7 +23747,7 @@ async function renderDatabaseTab() {
       : rules ? part('Realtime Database rules (Firebase)', true, 'The newest rules are published.')
       : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet.", link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
     + `<div class="admin-block"><div class="ab-title">SapphireAI</div><div id="dbs-ai">${line(null, 'Checking...')}</div></div>`
-    + '<button type="button" class="btn-secondary slim" id="dbs-again">Check Again</button>';
+    + foot;
   $('dbs-again').onclick = renderDatabaseTab;
   // (which AI answers on this site: the server asks every key a tiny question, up to 20 seconds)
   const ai = $('dbs-ai');
