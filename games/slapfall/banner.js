@@ -11,8 +11,9 @@ const WIDE = 3040, FEET = [2400, 397.7], STUD = 32.27, MAN = { px: 240, fly: 128
 const SKY = [-591, -268];   // the open sky between thumb and finger, seen from the person's feet: that's where everyone ends up
 const WAIT = 2.5, HIT = 0.13, STOP = 0.07;   // seconds: until the swing, from its start to the slap, how long the slap stands still
 // how long it takes to get there (in seconds), how high the way there goes, and what flies off
-const THROW = { default: [1.35, 95, 'dust'], twin: [1.15, 110, 'dust'], frostbite: [1.2, 100, 'snow'], phantom: [1.2, 90, 'dark'], overkill: [0.6, 30, 'ember'] };
-const COLORS = { dust: ['#fff7e6', '#e9dcc0', '#d9c7a2'], snow: ['#ffffff', '#cfeaff', '#9fd3f5'], dark: ['#5a1420', '#2a0d14', '#8a2434'], ember: ['#ff5a48', '#e2121a', '#5a0508'] };
+const THROW = { default: [1.35, 95, 'dust'], twin: [1.15, 110, 'dust'], frostbite: [1.2, 100, 'snow'], phantom: [1.2, 90, 'dark'], underkill: [1.25, 80, 'ice'], overkill: [0.6, 30, 'ember'] };
+const SWING = GLOVES.filter(g => THROW[g.id]);   // (SPECTATOR doesn't slap)
+const COLORS = { dust: ['#fff7e6', '#e9dcc0', '#d9c7a2'], snow: ['#ffffff', '#cfeaff', '#9fd3f5'], ice: ['#8cc8ff', '#2b7de8', '#123f9a'], dark: ['#5a1420', '#2a0d14', '#8a2434'], ember: ['#ff5a48', '#e2121a', '#5a0508'] };
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = x => 1 - Math.pow(1 - clamp(x), 3), soft = x => { x = clamp(x); return x * x * (3 - 2 * x); };
 const still = () => (typeof fxStill === 'function' ? fxStill() : matchMedia('(prefers-reduced-motion: reduce)').matches);
 const clock = () => (typeof serverNow === 'function' ? serverNow() : Date.now());
@@ -61,9 +62,9 @@ export function start(btn) {
   }
   // the next glove. (Its picture may still be on its way: until then the person just stands there.)
   async function next(wait = 0) {
-    turn++; glove = GLOVES[turn % GLOVES.length]; who = turn % 3; t0 = T + wait; landed = struck = false; swat = null; const mine = glove;
+    turn++; glove = SWING[turn % SWING.length]; who = turn % 3; t0 = T + wait; landed = struck = false; swat = null; const mine = glove;
     try { const p = await pic('glove-' + mine.id); if (glove === mine) { swat = p; t0 = Math.max(t0, T - 1); } } catch (e) { if (glove === mine) setTimeout(() => { if (glove === mine && !swat && btn.isConnected) next(0.2); }, 5000); }   // (it didn't load: the next glove in 5 seconds)
-    pic('glove-' + GLOVES[(turn + 1) % GLOVES.length].id).catch(() => {});
+    pic('glove-' + SWING[(turn + 1) % SWING.length].id).catch(() => {});
   }
   function say(on) {
     tag.classList.toggle('on', !!on); if (!on || tagName.textContent === glove.name) return;

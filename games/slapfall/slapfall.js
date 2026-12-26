@@ -4,15 +4,15 @@
 //   rules.js   every number (the server uses the same)     world.js   the places: lobby.js, arena.js, solo.js, stage.js
 //   player.js  bodies and how they move                    net.js     everyone else, over Firebase
 //   gloves.js, fx.js, sky.js, sfx.js   what you see and hear            ui.js   the menus and everything on the screen
-//   bot.js, ways.js   the Owner's bot and how it finds its way
+//   bot.js, ways.js   the bots (the Owner's, and BOT MODE's) and how they find their way
 // Slaps, Shards and gloves are Frixion's server's to give (functions/_lib/frixion-slapfall.js). Being slapped is worked
 // out by the game of the one who was hit: it checks the slap, throws you, and tells the server who it was.
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { GLOVE, GLOVES, isGlove, waitOf, slapsPerHit, COLD, HP, REACH, launch, PALMS, ONE_NUT, TOUR, slotAt, startOf, prizeOf, gloveIn, AREAS } from './rules.js';
+import { GLOVE, GLOVES, isGlove, waitOf, slapsPerHit, COLD, HP, REACH, launch, FROZEN, PALMS, ONE_NUT, TOUR, slotAt, startOf, prizeOf, gloveIn, placeOf, AREAS, BOTS, botsOpen, botGlove } from './rules.js';
 import { createWorld, placeTime } from './world.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook, HIT_AT, FREEZE } from './player.js';
-import { createNet } from './net.js';
+import { createNet, botsOf, botWord } from './net.js';
 import { createSky } from './sky.js';
 import { createFx } from './fx.js';
 import { gloveModel } from './gloves.js';
@@ -28,7 +28,7 @@ const API = () => window.FrixionGameAPI;
 const TURN = 0.0315;   // radians a pixel at camera speed 1, as in Overcontrol RNG
 const PANELS = ['shop', 'inventory', 'settings', 'daily', 'convert', 'invite', 'emotes', 'owner'];
 const NEW = 2000;     // how long after coming in nobody can slap you
-const BOT = '#bot';   // the Owner's bot is in g.others under their name and this
+const BOT = '#bot';   // a bot is in g.others under the name of whose game it runs in, this and its number
 let G = null;
 
 const $q = (s, el) => (el || G.root).querySelector(s);
@@ -47,12 +47,12 @@ export async function open({ join: friend } = {}) {   // friend: whose Join butt
   const g = G = {
     me: { uid: me.uid, name: me.name }, root: shell(), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false,
     settings: readSettings(api), still: calm(), sfx: QUIET, closed: false, area: '', inAt: 0, cam: { yaw: 0, pitch: 0.3, zoom: 17, dist: 17, see: 17, off: new THREE.Vector3(), was: new THREE.Vector3(), fov: 70, kp: 0, kr: 0, vp: 0, vr: 0 }, turn: createTurn(),
-    save: null, top: [], orbs: { left: 0, cap: 0, resetsAt: 0 }, gubby: '0', owner: false, pending: [], got: {}, synced: 0, pause: 0, wait: 0, trip: 0, slapped: new Map(), lastHitBy: new Map(), strikes: [], nextSlap: 0, hold: 0, hp: HP, ghost: false, outUntil: 0, cools: {}, get cool() { return g.cools[held()] || null; }, owns: Object.create(null), bots: Object.create(null), bot: null, asks: new Map(),
+    save: null, top: [], orbs: { left: 0, cap: 0, resetsAt: 0 }, gubby: '0', owner: false, pending: [], got: {}, synced: 0, pause: 0, wait: 0, trip: 0, slapped: new Map(), lastHitBy: new Map(), strikes: [], nextSlap: 0, hold: 0, hp: HP, ghost: false, frozen: 0, outUntil: 0, cools: {}, get cool() { return g.cools[held()] || null; }, owns: Object.create(null), bots: Object.create(null), crew: [], room: '', telling: false, beaten: 0, asks: new Map(),
     joined: 0, tour: null, palms: Array.from({ length: PALMS.n }, () => ({ t: 0, golden: false })), bubbles: new Map(), veil: { is: 1, to: 1 },
   };
   const gone = () => g.closed || G !== g;
   document.body.appendChild(g.root); document.body.classList.add('slapfall-open'); if (isTouch()) g.unwhole = wholeScreen('#1D2740');
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__slapDebug = { state: () => G, slap, ability, go, hit: takeHit };   // (for test scripts on your own computer)
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__slapDebug = { state: () => G, slap, ability, go, hit: takeHit, follow, freeze };   // (for test scripts on your own computer)
   try {
     loading(0.04); await sleep(40); if (gone()) return;
     renderer();
@@ -117,7 +117,7 @@ function shell() {
   const seam = 'M4 12C60 2 96 22 150 12S250 2 300 12S392 22 446 12';
   root.innerHTML = `
   <canvas class="sf-canvas"></canvas>
-  <div class="sf-dark"></div>
+  <div class="sf-dark"></div><div class="sf-frost"></div>
   <div class="sf-bubbles"></div>
   <div class="sf-pad hidden"><div class="sf-stick"><i></i></div>
     <button type="button" class="sf-b sf-b-act" aria-label="Ability"><svg viewBox="0 0 48 48"><path d="M8 30c9-2 12-16 23-18M10 39c8-1 14-10 26-13M31 6l6 6-7 5M35 20l6 5-7 5"/></svg></button>
@@ -223,8 +223,11 @@ const ask = async (action, body) => take(await call(action, body));
 // The gloves the others really have, the server says (g.owns). It's asked about everyone who wears one it hasn't said yes
 // to, about the same one again after a minute. Until it says yes, they slap like Default (takeHit).
 const has = (uid, id) => id === 'default' || (G.owns[uid] || []).includes(id);
-const asksOf = o => (o.bot ? [] : [isGlove(o.data.glove) && !has(o.uid, o.data.glove) && o.uid + '/' + o.data.glove, isGlove(o.data.bot) && G.bots[o.uid] !== o.data.bot && o.uid + BOT + o.data.bot].filter(Boolean));   // (the same for a bot somebody says they have)
-const unsure = n => [...G.others.values()].filter(o => asksOf(o).some(k => n - (G.asks.get(k) || 0) > (G.bots[o.uid] ? 3000 : 60000))).slice(0, 40);   // (sooner for the Owner, whose bot can take another glove at any time)
+const asksOf = o => {   // (the same for the bots somebody says they have outside of BOT MODE)
+  if (o.bot) return []; const real = G.bots[o.uid], all = botsOf(o.data).filter(b => b.m !== 'bots'), odd = all.some(b => !real || real[b.i] !== b.glove);
+  return [isGlove(o.data.glove) && !has(o.uid, o.data.glove) && o.uid + '/' + o.data.glove, odd && o.uid + BOT + (real ? all.map(b => b.i + b.glove) : '')].filter(Boolean);
+};
+const unsure = n => [...G.others.values()].filter(o => asksOf(o).some(k => n - (G.asks.get(k) || 0) > (G.bots[o.uid] ? 3000 : 60000))).slice(0, 40);   // (sooner for the Owner, who can have another bot at any time)
 const shown = o => { const id = o.data.glove; return isGlove(id) && (o.bot || !G.owns[o.uid] || has(o.uid, id)) ? id : 'default'; };   // (what you see on their hand)
 // Who slapped you since the last time, at most every 8 seconds, and right away when you go somewhere else or leave. It's
 // also how you learn which of your own slaps counted. A server that doesn't answer is asked again, later each time.
@@ -242,7 +245,7 @@ function sync(leaving) {
 // ---------------- you ----------------
 const HOOKS = {
   jump() { G.sfx.play('jump', { volume: 0.7 }); endEmote(); },
-  land(speed, thrown) { const g = G, at = g.run.pos; g.p.squash = Math.min(0.34, speed / 190); g.sfx.play('land', { at, volume: clamp(speed / 60, 0.25, 1) }); if (speed > 24 || thrown) g.fx.land(at, speed); if (thrown) { stopTrail(g); kick(0, 0, 0.35); } if (g.dead && !g.run.down) g.run.down = 1; },
+  land(speed, thrown) { const g = G, at = g.run.pos; if (!g.frozen) g.p.squash = Math.min(0.34, speed / 190); g.sfx.play('land', { at, volume: clamp(speed / 60, 0.25, 1) }); if (speed > 24 || thrown) g.fx.land(at, speed); if (thrown) { stopTrail(g); kick(0, 0, 0.35); } if (g.dead && !g.run.down) g.run.down = 1; },
   wall(speed) { const g = G, q = g.run.pos; g.sfx.play('land', { at: q, volume: 1, pitch: 0.8 }); g.fx.land({ x: q.x, y: q.y + 2.4, z: q.z }, speed); kick(0, 0, 0.5); },
   step() { if (!G.ghost) G.sfx.play('step', { at: G.run.pos, volume: 0.35, kind: ground(G.run.pos) }); },
 };
@@ -253,17 +256,19 @@ function body() {
 // what is under someone's feet, for the sound of steps
 function ground(q) {
   const w = G.world.place; if (w.kind) return w.kind(q.x, q.z); if (w.slip && w.slip(q.x, q.z) > 0.2) return 'snow';
-  return G.area === 'solo' ? 'sand' : G.area === 'normal' ? 'grass' : 'stone';
+  return G.area === 'solo' ? 'sand' : G.area === 'normal' || G.area === 'bots' ? 'grass' : 'stone';
 }
 // the glove that counts now: Default in some places, and while OVERKILL is out
 const isOut = () => G.outUntil > now();
 const doused = () => isOut() && gloveIn(G.area, G.wants) === 'overkill';   // (then it slaps like Default, and E does nothing)
 const held = () => (doused() ? 'default' : gloveIn(G.area, G.wants));
+const spectating = () => held() === 'spectator';   // (nobody can slap you, and you can't slap anyone)
 function hold(id) {
-  const g = G; g.wants = id; ghostOff(); g.p.hand.set(gloveIn(g.area, id)); if (id === 'overkill') g.p.hand.lit(!isOut()); if (g.net) g.net.update({ glove: id }); pedestals(); show(true);
+  const g = G; g.wants = id; ghostOff(); g.p.hand.set(gloveIn(g.area, id)); g.p.spirit(spectating()); if (g.run.free && !spectating()) g.run.float(false); if (id === 'overkill') g.p.hand.lit(!isOut()); if (g.net) g.net.update({ glove: id }); pedestals(); show(true);
 }
 async function wear(id) {
   const g = G, was = g.wants; if (id === was) return; if (!g.save.gloves.includes(id)) throw new Error(`You don't have ${GLOVE[id].name} yet.`);
+  if ((id === 'spectator' || was === 'spectator') && (g.area === 'normal' || g.area === 'bots')) throw new Error('You can only change to or from SPECTATOR in the Lobby.');   // (not in the middle of a fight)
   hold(id); try { await ask('wear', { glove: id }); } catch (e) { if (G === g && g.wants === id) hold(was); throw e; }
 }
 function myLook() {   // only what you own; the others get a number for it, which changes when the look does
@@ -283,23 +288,24 @@ function spawnAt(place) {   // the spot furthest from everyone
 function wire(id) {   // what the game tells a place, after it was built
   const p = G.world.place; if (id === 'lobby') { if (p.board) p.board(G.top); G.stood = ''; pedestals(); }
   if (id === 'stage') { p.on = (what, x, y, z) => G && G.sfx.play(what, { at: { x, y, z } }); if (G.tour) p.round(G.tour.slot, placeTime(startOf(G.tour.slot))); }
-  if (id === 'normal') G.palms.forEach(q => { q.shown = ''; });
+  if (id === 'normal' || id === 'bots') G.palms.forEach(q => { q.shown = ''; });
 }
-function enter(id, spot) {
-  const g = G, w = g.world.use(id), s = spot || spawnAt(w.place); g.area = id; if (!Object.keys(g.got).length) g.gotIn = id; wire(id);
+function enter(id, spot, room = '') {   // room: whose BOT MODE
+  const g = G; if (g.area !== id || g.room !== room) { dismiss(g.crew.filter(inMode)); g.beaten = 0; g.last = null; g.telling = false; } const w = g.world.use(id), s = spot || spawnAt(w.place); g.area = id; g.room = room; thaw(true); if (!Object.keys(g.got).length) g.gotIn = id; wire(id);
   g.geyser = []; g.run.enter(g.world); g.run.put(s.x, s.y, s.z, s.ry || 0); g.cam.yaw = (s.ry || 0) + Math.PI; g.cam.pitch = 0.26; g.cam.off.set(0, 0, 0); g.cam.was.copy(g.run.pos); g.cam.see = g.cam.dist = g.cam.zoom;
   g.turn.stop(); Object.assign(g.cam, { base: null, out: [0, 0], pop: [0, 0], lift: 0, side: 0, tow: 0, rush: 3, flew: false });
-  g.sky.use(w.place.sky || id, true); g.inAt = now(); g.hp = HP; g.dead = 0; g.hold = 0; g.strikes.length = 0; g.p.hand.set(gloveIn(id, g.wants)); stopTrail(g); show(true);
+  g.sky.use(w.place.sky || id, true); g.inAt = now(); g.hp = HP; g.dead = 0; g.hold = 0; g.strikes.length = 0; g.p.hand.set(gloveIn(id, g.wants)); g.p.spirit(spectating()); stopTrail(g); for (const o of [...g.others.values()]) if (!o.bot) botsFrom(o.uid, o.data); show(true);
 }
 // Through white cloud to another place (or back to the start of the lobby). Only a tournament cuts in on a trip that is
 // still under way, and then the older one goes no further.
-async function go(id, { spot, sound, to } = {}) {   // to: the friend you want to stand next to
-  const g = G; if (g.going) return; const trip = ++g.trip, off = () => G !== g || g.trip !== trip; g.going = true; g.veil.to = 1; if (sound) g.sfx.play(sound); endEmote(); ghostOff(); if (g.ui.isOpen) g.ui.close(); closeRing();
+async function go(id, { spot, sound, to, room } = {}) {   // to: the friend you want to stand next to. room: whose BOT MODE, your own without it
+  const g = G; if (g.going) return; if (id === 'bots' && !botsOpen(now())) { g.ui.say('BOT MODE is over.'); return; } const trip = ++g.trip, off = () => G !== g || g.trip !== trip; g.going = true; g.veil.to = 1; if (sound) g.sfx.play(sound); endEmote(); ghostOff(); if (g.ui.isOpen) g.ui.close(); closeRing();
   if (id !== g.area) sync(); await sleep(g.veil.is > 0.9 ? 60 : 230); if (off()) return;
   try {
     if (!g.world.has(id)) { $q('.sf-veil span').classList.remove('hidden'); await g.world.load(id); if (off()) return; }
   } catch (e) { if (off()) return; console.error(e); g.ui.say(`${AREAS[id]} could not load. Try again in a moment.`, 'bad'); id = 'lobby'; }
-  $q('.sf-veil span').classList.add('hidden'); const other = id !== g.area; enter(id, spot); g.net.update({ m: id }); g.net.sendPos(mine(), true);
+  $q('.sf-veil span').classList.add('hidden'); const other = id !== g.area; enter(id, spot, id === 'bots' ? room || g.me.uid : ''); g.net.update({ m: id, room: g.room || null, nap: null }); g.net.sendPos(mine(), true);
+  if (id === 'bots' && hostOf() === g.me.uid) { await fillRoom(); if (off()) return; }
   if (to) { await standNextTo(to, off); if (off()) return; }
   if (other) g.sfx.music(id === 'lobby' ? 'lobby' : id === 'stage' ? 'stage' : 'arena');
   await frames(3); if (off()) return; g.going = false; g.veil.to = 0; g.sfx.play('spawn', { volume: 0.7 }); g.fx.spawn(g.run.pos);
@@ -311,7 +317,7 @@ async function follow(uid) {
   if (G !== g || g.tour) return; const name = (o && o.data.name) || uid; if (!o) { g.ui.say(`${name} isn't in Slapfall right now.`); return; }
   for (let i = 0; i < 20 && G === g && g.going; i++) await sleep(100); if (G !== g || g.tour) return;
   const m = o.data.m; if (m === 'stage' || !Object.hasOwn(AREAS, m)) { g.ui.say(`${name} is in the tournament. They come back here after it.`); return; }
-  await go(m, { to: uid }); if (G !== g || g.area !== m) return; g.ui.say(`You joined ${name}.`, 'good'); if (API().egg) API().egg('plusone');
+  await go(m, { to: uid, room: o.data.room }); if (G !== g || g.area !== m) return; g.ui.say(`You joined ${name}.`, 'good'); if (API().egg) API().egg('plusone');
 }
 async function standNextTo(uid, off) {   // (they start sending where they are once somebody else is there; someone invisible stays it)
   const g = G; let o; for (let i = 0; i < 40; i++) { o = g.others.get(uid); if (!o || o.data.m !== g.area || o.data.ghost) return; if (o.here && o.track.out.y > (g.world.place.kill ?? -70) + 20 && (i > 8 || !(o.track.last.a > 1))) break; await sleep(80); if (off()) return; }
@@ -330,9 +336,9 @@ function fell() {
 }
 
 // ---------------- slaps ----------------
-const able = () => G.playing && !G.going && !G.dead && !G.run.fly && !G.run.down && !G.sideways && !(G.tour && !G.tour.on);
+const able = () => G.playing && !G.going && !G.dead && !G.frozen && !G.run.fly && !G.run.down && !G.sideways && !(G.tour && !G.tour.on);
 function slap() {
-  const g = G; if (!able()) return; const t = performance.now();
+  const g = G; if (!able() || spectating()) return; const t = performance.now();
   if (t < g.nextSlap) { g.again = g.nextSlap - t < 140; return; }   // (a click just before you can counts for when you can)
   g.again = false; g.nextSlap = t + waitOf(held()); endEmote();
   // someone right next to you, but a little to the side: you turn to them
@@ -353,111 +359,192 @@ function strike(id) {
   (P.palms || []).forEach(p => { const d = within(p.x, p.y, p.z, p.r || 1); if (!d) return; any = true; slapPalm(p.i); });
   if (!any) g.fx.whiff({ x: q.x + fx * 3, y: q.y + 3.2, z: q.z + fz * 3 }, { x: fx, y: 0, z: fz });
 }
-function target(i, dx, dz, pw) { const T = (G.world.place.targets || [])[i]; if (!T) return; const s = T.hit(dx, dz, Math.min(pw, 400)); if (s) G.sfx.play(s, { at: T }); G.fx.slap({ x: T.x - dx * T.r * 0.7, y: T.y, z: T.z - dz * T.r * 0.7 }, { x: dx, y: 0, z: dz }, Math.min(pw, 60), G.save.effect); }
-const open2 = o => now() - (o.since || 0) > NEW && !(o.downUntil > now());   // (someone who can be slapped)
+function target(i, dx, dz, pw) { const T = (G.world.place.targets || [])[i]; if (!T) return; const s = T.hit(dx, dz, Math.min(pw, 400)); if (s) G.sfx.play(s, { at: T }); G.fx.slap({ x: T.x - dx * T.r * 0.7, y: T.y, z: T.z - dz * T.r * 0.7 }, { x: dx, y: 0, z: dz }, Math.min(Math.abs(pw), 60), G.save.effect); }
+const wears = o => gloveIn(o.data.m, shown(o));   // (the glove that counts on them)
+const open2 = o => now() - (o.since || 0) > NEW && !(o.downUntil > now()) && wears(o) !== 'spectator';   // (someone who can be slapped)
 // Your slap reached someone, or your bot's did (b): you see, hear and feel it now, and their game decides (takeHit).
+const chilly = (id, on) => id === 'underkill' || on === 'underkill';   // (Cold Touch: then whoever slapped freezes)
 function land(o, id, dx, dz, touch, b) {
-  const g = G, pw = GLOVE[id].power, s = o.track.out, L = launch(pw), at = { x: s.x - dx * 0.7, y: s.y + 3.4, z: s.z - dz * 0.7 }, q = (b || g).run.pos, m = (b || g).area, k = (b ? 'bot' : o.bot ? 'onbot' : '') + (touch ? 'touch' : '');
+  const g = G, pw = Math.abs(GLOVE[id].power), s = o.track.out, L = launch(GLOVE[id].power), at = { x: s.x - dx * 0.7, y: s.y + 3.4, z: s.z - dz * 0.7 }, q = (b || g).run.pos, m = (b || g).area, k = (b ? 'bot' + b.i : o.bot ? 'onbot' + o.i : '') + (touch ? 'touch' : ''), cold = chilly(id, wears(o));
   if (m === g.area) {
-    impact(at, dx, dz, id, b ? null : g.save.effect); (b ? b.o : g).p.freeze = o.p.freeze = FREEZE; o.p.spin = Math.random() < 0.5 ? -1 : 1; o.trailPower = pw;
-    if (touch) o.track.out.a = 4; else o.track.throwOff(g.world, dx, dz, L.up, L.out);
+    impact(at, dx, dz, id, b ? null : g.save.effect); (b ? b.o : g).p.freeze = o.p.freeze = FREEZE; o.p.spin = Math.random() < 0.5 ? -1 : 1; o.trailPower = pw; o.track.throwOff(g.world, dx, dz, L.up, L.out);
   }
-  if (!b) { kick(dx, dz, touch ? 0.5 : clamp(0.45 + pw / 130, 0.5, 1.3)); g.hold = FREEZE; g.slapped.set(o.uid, now()); }
+  if (!b) { kick(dx, dz, touch ? 0.7 : clamp(0.45 + pw / 130, 0.5, 1.3)); g.hold = FREEZE; g.slapped.set(o.uid, now()); if (o.bot && m === 'bots') { g.beaten++; g.ui.hit(1); show(true); } }
   if (id === 'overkill') o.downUntil = now() + 2600; if (id === 'frostbite') o.cold = now() + COLD.ms;
-  if (o.mine) botHit(id, dx, dz, touch); else g.net.hit(o.bot || o.uid, { g: id, m, dx: +dx.toFixed(3), dz: +dz.toFixed(3), x: +q.x.toFixed(2), z: +q.z.toFixed(2), ...(k ? { k } : {}) });
-  g.net.fx({ k: 'slap', v: o.uid, g: id, x: +at.x.toFixed(1), y: +at.y.toFixed(1), z: +at.z.toFixed(1), dx: +dx.toFixed(2), dz: +dz.toFixed(2), ...(b ? { b: 1 } : {}) }, m); if (!b) ghostOff();
+  if (o.mine) botHit(o.mine, id, dx, dz); else g.net.hit(o.bot || o.uid, { g: id, m, dx: +dx.toFixed(3), dz: +dz.toFixed(3), x: +q.x.toFixed(2), z: +q.z.toFixed(2), ...(k ? { k } : {}) });
+  g.net.fx({ k: 'slap', v: o.uid, g: id, x: +at.x.toFixed(1), y: +at.y.toFixed(1), z: +at.z.toFixed(1), dx: +dx.toFixed(2), dz: +dz.toFixed(2), ...(b ? { b: b.i + 1 } : {}) }, b && den(b)); if (!b) ghostOff();
+  if (cold) { if (b) iceBot(b); else freeze(); } else if (!b && !o.bot && o.data.glove === 'underkill') setTimeout(() => { if (G === g && g.area === m && !g.going && !g.frozen && has(o.uid, 'underkill')) freeze(); }, 1200);   // (they just put it on, and the server hadn't said yet that it's theirs)
 }
 function impact(at, dx, dz, id, effect) {
-  const g = G, pw = GLOVE[id].power; g.fx.slap(at, { x: dx, y: 0.35, z: dz }, Math.min(pw, 400), effect || null); g.sfx.play(pw > 100 ? 'slapbig' : 'slap', { at });
-  if (id === 'overkill') { g.fx.burn(at); g.sfx.play('overkill', { at }); } else if (id === 'frostbite') { g.fx.snow(at); g.sfx.play('cold', { at, volume: 0.7 }); }
+  const g = G, pw = Math.abs(GLOVE[id].power); g.fx.slap(at, { x: dx, y: 0.35, z: dz }, Math.min(pw, 400), effect || null); g.sfx.play(pw > 100 ? 'slapbig' : 'slap', { at });
+  if (id === 'overkill') { g.fx.burn(at); g.sfx.play('overkill', { at }); } else if (id === 'frostbite' || id === 'underkill') { g.fx.snow(at); g.sfx.play('cold', { at, volume: 0.7 }); }
 }
 // Someone's game says it slapped you, or (k) its bot did, or it slapped your bot. Only what can be true counts.
+const KIND = /^(on)?(?:bot(\d\d?))?(touch)?$/;
 function takeHit(h) {
-  const g = G, k = String(h.k || ''), by = k.startsWith('bot'), b = k.startsWith('onbot') ? g.bot : null, o = g.others.get(by ? h.from + BOT : h.from), t = now(), q = (b || g).run.pos, m = (b || g).area; if (!g.playing || !o || h.m !== m || !isGlove(h.g)) return;
-  if (b ? b.dead || b.away || t - b.o.since < NEW : k.startsWith('onbot') || g.going || g.dead || g.area === 'lobby' || t - g.inAt < NEW || (g.tour && !g.tour.on)) return;
-  const real = by ? o.data.glove : gloveIn(m, isGlove(o.data.glove) && has(h.from, o.data.glove) ? o.data.glove : 'default'), id = real === 'overkill' && o.data.out > t ? 'default' : h.g === real ? real : 'default';
+  const g = G, K = KIND.exec(String(h.k || '')); if (!g.playing || !K || (K[1] && !K[2])) return;
+  const by = !K[1] && !!K[2], b = K[1] ? g.crew.find(x => x.i === +K[2]) : null, o = g.others.get(by ? h.from + BOT + +K[2] : h.from), t = now(), q = (b || g).run.pos, m = (b || g).area; if (!o || (K[1] && !b) || h.m !== m || !isGlove(h.g)) return;
+  if (b ? b.dead || b.away || t - b.o.since < NEW : g.going || g.dead || g.area === 'lobby' || t - g.inAt < NEW || (g.tour && !g.tour.on) || spectating()) return;
+  if (m === 'bots' && placeOf(o.data) !== placeOf(den(b || g))) return;   // (somebody else's BOT MODE)
+  const real = by ? o.data.glove : gloveIn(m, isGlove(o.data.glove) && has(h.from, o.data.glove) ? o.data.glove : 'default'), id = real === 'overkill' && o.data.out > t ? 'default' : h.g === real ? real : 'default'; if (id === 'spectator') return;
   if (![h.x, h.z, h.dx, h.dz].every(Number.isFinite) || Math.hypot(h.x - q.x, h.z - q.z) > REACH.far + 8) return;
   const s = o.track.last; if (!s || s.m !== m || Math.hypot(h.x - s.x, h.z - s.z) > 30) return;   // (they aren't here, or not where they say)
-  const who = o.uid + (b ? '>' : ''), was = g.lastHitBy.get(who) || 0; if (now() - was < waitOf(id) - 150) return; g.lastHitBy.set(who, now());
-  const l = Math.hypot(h.dx, h.dz) || 1, dx = h.dx / l, dz = h.dz / l, touch = k.endsWith('touch') && id === 'overkill', L = launch(GLOVE[id].power), at = { x: q.x - dx * 0.7, y: q.y + 3.4, z: q.z - dz * 0.7 };
-  if (b) { if (m === g.area) { impact(at, dx, dz, id, o.data.fx); b.o.p.freeze = o.p.freeze = FREEZE; b.o.trailPower = GLOVE[id].power; b.o.p.spin = dx > 0 ? 1 : -1; } botHit(id, dx, dz, touch); return; }
-  if (!by) { g.net.ok(h.from); g.got[h.from] = (g.got[h.from] || 0) + 1; g.gotIn = g.area; } endEmote();   // (a bot's slaps count for nobody)
+  if (o.stiff > t) return; if (chilly(id, b ? b.held : held())) o.stiff = t + FROZEN - 500;   // (they have to be frozen right now)
+  const who = o.uid + (b ? '>' + b.i : ''), was = g.lastHitBy.get(who) || 0; if (now() - was < waitOf(id) - 150) return; g.lastHitBy.set(who, now());
+  const l = Math.hypot(h.dx, h.dz) || 1, dx = h.dx / l, dz = h.dz / l, L = launch(GLOVE[id].power), at = { x: q.x - dx * 0.7, y: q.y + 3.4, z: q.z - dz * 0.7 };
+  if (b) { if (m === g.area) { impact(at, dx, dz, id, o.data.fx); b.o.p.freeze = o.p.freeze = FREEZE; b.o.trailPower = Math.abs(GLOVE[id].power); b.o.p.spin = dx > 0 ? 1 : -1; } botHit(b, id, dx, dz); return; }
+  if (!by && g.area !== 'bots') { g.net.ok(h.from); g.got[h.from] = (g.got[h.from] || 0) + 1; g.gotIn = g.area; } endEmote();   // (a bot's slaps count for nobody, and nothing counts in BOT MODE)
   impact(at, dx, dz, id, o.data.fx); kick(dx, dz, 1.5); g.hold = FREEZE; g.p.freeze = FREEZE; o.p.freeze = FREEZE; g.p.spin = Math.random() < 0.5 ? -1 : 1; g.strikes.length = 0;
   if (id === 'frostbite') { g.run.slow = COLD.ms / 1000; if (held() === 'overkill') putOut(); }
-  if (id === 'overkill') die(touch, dx, dz);
-  if (!touch) { g.run.launch(dx, dz, L.up, L.out); startTrail(g, g.p.root, GLOVE[id].power); }
+  if (id === 'overkill') { g.hp = 0; g.dead = now() + 2000; }
+  g.run.launch(dx, dz, L.up, L.out); startTrail(g, g.p.root, GLOVE[id].power);
   g.sendSoon = true; g.wasHit = now(); show(true); return true;
 }
-// ---------------- the Owner's bot ----------------
-// It runs in the Owner's game (bot.js). In the others' games it's there once Frixion's server says that the Owner has one (sync:
-// bots), and what it does is checked like a player's (takeHit). Slaps by it and on it count for nobody.
-async function summon(glove) {   // it comes, or takes this glove. null: it goes
-  const g = G; if (!glove) { if (!g.bot) return; g.bot = null; remove(g.me.uid + BOT); g.net.update({ bot: null, bm: null, bg: null, bo: null }); show(true); await ask('owner', { what: 'bot', glove: null }).catch(() => {}); return; }
-  await ask('owner', { what: 'bot', glove }); if (G !== g) return; let b = g.bot;
-  if (b) { b.wear(glove); Object.assign(b.o.data, { glove, out: null }); b.o.p.hand.set(glove); b.o.p.hand.lit(true); g.net.update({ bot: glove, bo: null }); show(true); return; }
-  const area = g.area === 'solo' ? 'solo' : 'normal', [M] = await Promise.all([import('./bot.js'), g.world.load(area)]); if (G !== g || g.bot) return;
-  const w = g.world.get(area), here = () => b.area === g.area, tell = f => g.net.fx({ ...f, b: 1 }, b.area), at = () => chest(b.run.pos), play = (n, o) => { if (here()) g.sfx.play(n, { at: b.run.pos, ...o }); };
-  b = g.bot = M.createBot({
+// ---------------- frozen ----------------
+// Cold Touch: whoever slaps UNDERKILL, and UNDERKILL itself after it slapped someone. You can still be thrown.
+function freeze() {
+  const g = G; g.frozen = now() + FROZEN; g.strikes.length = 0; g.again = false; g.aim = g.run.dash = null; endEmote(); ghostOff(); g.p.ice(true); icy(chest(g.run.pos), true); g.root.classList.add('sf-iced');
+  if (held() === 'overkill') putOut(); g.net.update({ ice: Math.round(g.frozen) }); g.sendSoon = true; show(true);
+}
+function thaw(quiet) { const g = G; if (!g.frozen) return; g.frozen = 0; g.p.ice(false); g.root.classList.remove('sf-iced'); if (!quiet) icy(chest(g.run.pos), false); g.net.update({ ice: null }); show(true); }
+function icy(at, on) { const g = G; if (on) { g.fx.snow(at); g.sfx.play('cold', { at }); } else { g.fx.shatter(at); g.sfx.play('shatter', { at }); } }
+
+// ---------------- bots ----------------
+// A bot runs in one player's game (bot.js, g.crew): the Owner's in theirs, BOT MODE's in that of whoever has opened it. In the
+// others' games the Owner's are there once Frixion's server says so (sync: bots), and what a bot does is checked like a
+// player's (takeHit). Slaps by them and on them count for nobody.
+const inMode = b => b.i >= BOTS.own, den = b => ({ m: b.area, room: b.room }), botName = i => (i >= BOTS.own ? `Bot ${i - BOTS.own + 1}` : i ? `Bot ${i + 1}` : 'Bot');
+const tellBot = b => { if (!inMode(b) || G.telling) G.net.update({ ['b' + b.i]: botWord(b.o.data) }); };   // (alone in BOT MODE nobody has to know)
+function recruit(M, i, glove, area, spot) {
+  const g = G, w = g.world.get(area), here = () => b.area === g.area, tell = f => g.net.fx({ ...f, b: i + 1 }, den(b)), at = () => chest(b.run.pos), play = (n, o) => { if (here()) g.sfx.play(n, { at: b.run.pos, ...o }); };
+  const b = M.createBot({
     now, under: (p, v) => g.world.under(p, v), above: (v, p) => g.world.above(v, p),
     swing() { b.o.p.slap(); if (b.o.here) play('whiff', { volume: 0.4 }); if (!b.ghost) tell({ k: 'swing' }); },
     land(p, id, dx, dz, touch) {
-      if (p.o) { land(p.o, id, dx, dz, touch, b); return; } const q = g.run.pos, f = v => +v.toFixed(2), at = [f(q.x), f(q.y + 3.4), f(q.z)];   // (you)
-      if (takeHit({ from: g.me.uid, g: id, m: b.area, dx, dz, x: b.run.pos.x, z: b.run.pos.z, k: touch ? 'bottouch' : 'bot' })) tell({ k: 'slap', v: g.me.uid, g: id, x: at[0], y: at[1], z: at[2], dx: f(dx), dz: f(dz) });
+      if (p.o) { land(p.o, id, dx, dz, touch, b); return; } const q = g.run.pos, f = v => +v.toFixed(2), at = [f(q.x), f(q.y + 3.4), f(q.z)], cold = chilly(id, held());   // (you)
+      if (!takeHit({ from: g.me.uid, g: id, m: b.area, dx, dz, x: b.run.pos.x, z: b.run.pos.z, k: 'bot' + i + (touch ? 'touch' : '') })) return;
+      tell({ k: 'slap', v: g.me.uid, g: id, x: at[0], y: at[1], z: at[2], dx: f(dx), dz: f(dz) }); if (cold) iceBot(b);
     },
     dash(x, z) { const q = b.run.pos; if (here()) blast({ x: q.x - x, y: q.y + 2.2, z: q.z - z }, x, z, false); tell({ k: 'dash', dx: +x.toFixed(2), dz: +z.toFixed(2), i: 0 }); },
-    ghost(on) { b.o.data.ghost = on; if (here()) g.fx[on ? 'vanish' : 'appear'](at()); play(on ? 'ghostin' : 'ghostout', { volume: 0.5 }); g.net.update({ bg: on || null }); tell({ k: on ? 'vanish' : 'appear' }); },
-    gone() { stopTrail(b.o); }, back() { b.o.gone = false; b.o.downUntil = 0; b.o.cold = 0; if (here()) { g.fx.spawn(b.run.pos); play('spawn', { volume: 0.5 }); } },
+    ghost(on) { b.o.data.ghost = on; if (here()) g.fx[on ? 'vanish' : 'appear'](at()); play(on ? 'ghostin' : 'ghostout', { volume: 0.5 }); tellBot(b); tell({ k: on ? 'vanish' : 'appear' }); },
+    gone() { stopTrail(b.o); },
+    back() {
+      Object.assign(b.o, { gone: false, downUntil: 0, cold: 0, stiff: 0, since: now() }); if (here()) { g.fx.spawn(b.run.pos); play('spawn', { volume: 0.4 }); } if (!inMode(b) && !b.o.data.ice) return;
+      b.o.data.ice = 0; if (inMode(b)) { b.wear(botGlove(Math.random())); b.outUntil = 0; Object.assign(b.o.data, { glove: b.glove, out: 0 }); b.o.p.hand.set(b.glove); if (b.glove === 'overkill') b.o.p.hand.lit(true); } tellBot(b);   // (in BOT MODE with another glove each time)
+    },
   });
-  b.area = area; b.glove = glove; b.w = null; b.put(beside(w) || w.place.spawns[Math.floor(Math.random() * w.place.spawns.length)], NEW);
-  b.o = addBot(g.me.uid, { name: 'Bot', glove, m: area }, b); if (here()) { g.fx.spawn(b.run.pos); play('spawn'); } g.net.update({ bot: glove, bm: area }); show(true);
+  Object.assign(b, { i, area, room: area === 'bots' ? g.room : '', glove, keen: inMode({ i }) && i % 2 ? 0.45 : 0 }); b.put(spot || (!inMode(b) && beside(area, w)) || openSpawn(w, inMode(b) && i < BOTS.own + 3), NEW);   // (keen: every second bot of BOT MODE goes for players rather than for other bots)
+  b.o = addBot(g.me.uid, i, { name: botName(i), glove, ...den(b), ghost: false, out: 0, ice: 0 }, b); g.crew.push(b); if (here() && g.veil.is < 0.5) { g.fx.spawn(b.run.pos); play('spawn', { volume: 0.6 }); } tellBot(b); return b;
 }
+// they go
+function dismiss(list) { const g = G, part = {}; if (!list.length) return; g.crew = g.crew.filter(b => !list.includes(b)); for (const b of list) { remove(b.o.uid); if (!inMode(b) || g.telling) part['b' + b.i] = null; } if (Object.keys(part).length) g.net.update(part); show(true); }
 // a free spot a few steps in front of you, where you see it come
-function beside(w) {
-  const g = G, q = g.run.pos; if (g.area !== w.id || !g.run.ground) return null;
-  for (const d of [13, 9, 6]) for (const a of [0, 0.4, -0.4, 0.9, -0.9, 1.6, -1.6, 3.1]) { const y = g.cam.yaw + Math.PI + a, x = q.x + Math.sin(y) * d, z = q.z + Math.cos(y) * d, f = w.walk.floor(x, q.y + 2, z, 1), s = { x, y: f, z }; if (Math.abs(f - q.y) > 3.5 || w.walk.slide(s, { x, y: f, z }, { r: 1.2, h: 5, step: 0.6, lift: false, rise: false }).wall) continue; return { x, y: f + 0.05, z, ry: y + Math.PI }; }
+function beside(area, w) {
+  const g = G, q = g.run.pos; if (g.area !== area || !g.run.ground) return null;
+  for (const d of [13, 9, 17, 6]) for (const a of [0, 0.4, -0.4, 0.9, -0.9, 1.6, -1.6, 3.1]) { const y = g.cam.yaw + Math.PI + a, x = q.x + Math.sin(y) * d, z = q.z + Math.cos(y) * d, f = w.walk.floor(x, q.y + 2, z, 1), s = { x, y: f, z }; if (Math.abs(f - q.y) > 3.5 || g.crew.some(b => b.area === area && Math.hypot(b.run.pos.x - x, b.run.pos.z - z) < 3.5) || w.walk.slide(s, { x, y: f, z }, { r: 1.2, h: 5, step: 0.6, lift: false, rise: false }).wall) continue; return { x, y: f + 0.05, z, ry: y + Math.PI }; }
   return null;
 }
-function addBot(owner, data, mine) {
-  const g = G, uid = owner + BOT, o = { uid, bot: owner, mine: mine || null, data, p: createPerson(g.scene, { name: 'Bot', glove: data.glove, still: g.still, low: g.settings.graphics === 'low' }), track: mine ? mine.track : createTrack(), m: mine ? data.m : '', here: false, speed: 0, stride: 0, since: now(), area: data.m };
-  g.others.set(uid, o); import('./bot.js').then(M => { if (G === g && g.others.get(uid) === o) o.turn = M.doll(o.p, g.still); }, () => {}); return o;
+// one of the spots people come in at where no bot is
+function openSpawn(w, close) { const g = G, L = w.place.spawns, ok = L.filter(s => !g.crew.some(b => g.world.get(b.area) === w && Math.hypot(b.run.pos.x - s.x, b.run.pos.z - s.z) < 9) && (g.world.place !== w.place || Math.hypot(g.run.pos.x - s.x, g.run.pos.z - s.z) > 12)), l = ok.length ? ok : L, far = s => Math.hypot(g.run.pos.x - s.x, g.run.pos.z - s.z); return close ? [...l].sort((a, b) => far(a) - far(b))[0] : l[Math.floor(Math.random() * l.length)]; }
+function addBot(owner, i, data, mine) {
+  const g = G, uid = owner + BOT + i, o = { uid, bot: owner, i, mine: mine || null, data, p: createPerson(g.scene, { name: data.name, glove: data.glove, still: g.still, low: g.settings.graphics === 'low' }), track: mine ? mine.track : createTrack(), m: mine ? data.m : '', here: false, speed: 0, stride: 0, since: now(), area: placeOf(data) };
+  g.others.set(uid, o); import('./bot.js').then(M => { if (G === g && g.others.get(uid) === o) o.turn = M.doll(o.p, g.still, i); }, () => {}); return o;
 }
-function botOf(uid, d) {   // someone says they have a bot: it's there if the server says so too
-  const g = G, id = uid + BOT, o = g.others.get(id), glove = g.bots[uid]; if (!isGlove(d.bot) || !isGlove(glove) || !Object.hasOwn(AREAS, d.bm)) { if (o) remove(id); return; }
-  const data = { name: 'Bot', glove, m: d.bm, ghost: d.bg === true, out: d.bo }, q = o || addBot(uid, data); if (q.area !== data.m) { q.area = data.m; q.since = now(); q.gone = false; q.track.clear(); }
-  q.data = data; q.p.hand.set(glove); if (glove === 'overkill') q.p.hand.lit(!(data.out > now()));
-}
-function botHit(id, dx, dz, touch) {   // yours was slapped
-  const g = G, b = g.bot; if (!b) return;
-  if (id === 'frostbite') { b.run.slow = COLD.ms / 1000; b.o.cold = now() + COLD.ms; if (b.held === 'overkill') { b.outUntil = b.o.data.out = Math.round(now() + COLD.out); b.o.p.hand.lit(false); if (b.area === g.area) { g.fx.out(chest(b.run.pos)); g.sfx.play('out', { at: b.run.pos }); } g.net.update({ bo: b.outUntil }); g.net.fx({ k: 'out', b: 1 }, b.area); } }
-  b.hit(id, dx, dz, touch); g.sendSoon = true;
-}
-function botTick(dt, t, ms) {
-  const g = G, b = g.bot; if (!b) return; const w = g.world.get(b.area), same = b.area === g.area, list = []; if (!w) return; g.world.tickAt(b.area, t);
-  if (same && !g.going && !g.dead && now() - g.inAt > NEW) { const { pos: q, vel: v, act } = g.run; list.push({ id: g.me.uid, x: q.x, y: q.y, z: q.z, vx: v.x, vz: v.z, act, hidden: g.ghost }); }
-  for (const o of g.others.values()) {
-    if (o.bot || o.m !== b.area || o.data.m !== b.area || !o.track.last || o.gone || (same && !o.near)) continue; const s = o.track.out;
-    if (!same) { o.track.update(dt, ms, (x, y, z) => w.walk.floor(x, y, z)); if (s.y < (w.place.kill ?? -70) + 4) { o.gone = true; o.track.clear(); continue; } }
-    if (open2(o) && ms - (o.heard || 0) < 8000) list.push({ id: o.uid, o, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, act: s.a, hidden: !!o.data.ghost });   // (someone who hasn't been heard of for a while is away)
+// The bots somebody says they have: the Owner's are there if the server says so too, those of BOT MODE for whoever is in there with them.
+function botsFrom(uid, d) {
+  const g = G, real = g.bots[uid] || [], here = new Set();
+  for (const b of d ? botsOf(d) : []) {
+    if (!isGlove(b.glove) || b.glove === 'spectator' || !['normal', 'solo', 'bots'].includes(b.m)) continue;
+    if (b.m === 'bots' ? b.i < BOTS.own || b.i >= BOTS.own + BOTS.n || d.m !== 'bots' || d.nap || placeOf(b) !== placeOf(den(g)) : b.i >= BOTS.own || real[b.i] !== b.glove) continue;
+    const id = uid + BOT + b.i, data = { ...b, name: botName(b.i) }, q = g.others.get(id) || addBot(uid, b.i, data), at = placeOf(data); here.add(id); if (q.area !== at) { q.area = at; q.since = now(); q.gone = false; q.track.clear(); }
+    if (q.data.glove !== data.glove) q.since = Math.max(q.since, now() - NEW + 500); q.data = data; q.p.hand.set(b.glove); if (b.glove === 'overkill') q.p.hand.lit(!(b.out > now()));
   }
-  b.o.m = b.area; b.tick(dt, t, w, list); if (b.outUntil && now() > b.outUntil) { b.outUntil = 0; b.o.data.out = null; b.o.p.hand.lit(true); g.net.update({ bo: null }); }
-  if (g.sideways || (g.tour && !g.tour.on)) g.net.sendPos(null, false, b.at());   // (you aren't sent then: you)
+  for (const o of [...g.others.values()]) if (o.bot === uid && !o.mine && !here.has(o.uid)) remove(o.uid);
+}
+function botHit(b, id, dx, dz) {   // yours was slapped
+  if (!G.crew.includes(b) || b.dead || b.away) return;
+  if (id === 'frostbite') { b.run.slow = COLD.ms / 1000; b.o.cold = now() + COLD.ms; if (b.held === 'overkill') botOut(b); }
+  b.hit(id, dx, dz); G.sendSoon = true;
+}
+function botOut(b) { const g = G; b.outUntil = b.o.data.out = Math.round(now() + COLD.out); b.o.p.hand.lit(false); if (b.area === g.area) { g.fx.out(chest(b.run.pos)); g.sfx.play('out', { at: b.run.pos }); } tellBot(b); g.net.fx({ k: 'out', b: b.i + 1 }, den(b)); }
+function iceBot(b) { if (b.held === 'overkill') botOut(b); b.freeze(b.o.data.ice = Math.round(now() + FROZEN)); tellBot(b); }
+function botsTick(dt, t, ms) {
+  const g = G; if (!g.crew.length) return; const lists = new Map(), moved = new Set();
+  for (const b of g.crew) {
+    const w = g.world.get(b.area); if (!w) continue; const first = !moved.has(w); if (first) { moved.add(w); g.world.tickAt(b.area, t); }
+    let list = lists.get(b.area); if (!list) lists.set(b.area, list = whoIsIn(b.area, w, dt, ms));
+    b.o.m = b.area; b.tick(dt, t, w, list.filter(p => p.id !== b.o.uid), first); if (b.outUntil && now() > b.outUntil) { b.outUntil = b.o.data.out = 0; b.o.p.hand.lit(true); tellBot(b); }
+    if (b.o.data.ice && now() > b.o.data.ice) { b.o.data.ice = 0; tellBot(b); }
+  }
+  if (g.sideways || (g.tour && !g.tour.on)) g.net.sendPos(null, false, crewAt());   // (you aren't sent then: you)
+}
+const crewAt = () => G.crew.map(b => { const v = b.at(); return v && { ...v, i: b.i, room: b.room }; }).filter(Boolean);
+// Everyone a bot can go after there: the players, and in BOT MODE the other bots too.
+function whoIsIn(area, w, dt, ms) {
+  const g = G, same = area === g.area, list = [];
+  if (same && !g.going && !g.dead && now() - g.inAt > NEW && !spectating()) { const { pos: q, vel: v, act } = g.run; list.push({ id: g.me.uid, x: q.x, y: q.y, z: q.z, vx: v.x, vz: v.z, act, hidden: g.ghost }); }
+  for (const o of g.others.values()) {
+    if (o.bot ? area !== 'bots' || !o.mine || !inMode(o.mine) || o.mine.dead : o.m !== area || o.data.m !== area) continue; if (!o.track.last || o.gone || (same && !o.near)) continue; const s = o.track.out;
+    if (!same) { o.track.update(dt, ms, (x, y, z) => w.walk.floor(x, y, z)); if (s.y < (w.place.kill ?? -70) + 4) { o.gone = true; o.track.clear(); continue; } }
+    if (open2(o) && (o.mine || ms - (o.heard || 0) < 8000)) list.push({ id: o.uid, o, x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, act: s.a, hidden: !!o.data.ghost });   // (someone who hasn't been heard of for a while is away)
+  }
+  return list;
+}
+// The Owner's: n more of them with this glove ('random': each with another one), beside them or in the Normal Arena.
+const gloves10 = more => Array.from({ length: BOTS.own }, (_, i) => { const b = more.find(x => x.i === i) || G.crew.find(x => x.i === i); return b ? b.glove : null; });
+async function summon(glove, n = 1) {
+  const g = G, free = Array.from({ length: BOTS.own }, (_, i) => i).filter(i => !g.crew.some(b => b.i === i)).slice(0, n); if (!free.length) throw new Error(`You can have ${BOTS.own} bots at the same time.`);
+  const add = free.map(i => ({ i, glove: glove === 'random' ? botGlove(Math.random()) : glove })), area = g.area === 'solo' ? 'solo' : 'normal';
+  await ask('owner', { what: 'bots', bots: gloves10(add) }); const [M] = await Promise.all([import('./bot.js'), g.world.load(area)]);
+  for (const b of add) { if (G !== g) return; if (!g.crew.some(x => x.i === b.i)) recruit(M, b.i, b.glove, area); await sleep(90); } show(true);
+}
+async function unsummon(i) { const g = G; dismiss(g.crew.filter(b => !inMode(b) && (i === undefined || b.i === i))); await ask('owner', { what: 'bots', bots: gloves10([]) }).catch(() => {}); }   // (all of them without a number)
+
+// ---------------- BOT MODE ----------------
+// The Normal Arena full of bots, in your own game: nothing is sent while you're alone in there. When a friend comes along (the
+// Join button: follow), your game tells theirs what the bots do, over the same database as everything else. Whose room it
+// is runs them. While that one is away it's the first of the others by name, and the bots go on from where they were.
+const roommates = () => [...G.others.values()].filter(o => !o.bot && placeOf(o.data) === placeOf(den(G)));
+function hostOf() { const g = G, all = roommates().filter(o => !o.data.nap).map(o => o.uid); if (!document.hidden) all.push(g.me.uid); return all.includes(g.room) ? g.room : all.sort()[0]; }
+async function fillRoom() {
+  const g = G, room = g.room; if (g.filling) return; g.filling = true;
+  try {
+    const [M] = await Promise.all([import('./bot.js'), g.world.load('bots')]), n = g.touch || g.settings.graphics === 'low' ? BOTS.few : BOTS.n, was = g.last && now() - g.last.at < 4000 ? g.last.list : [];
+    for (let i = BOTS.own; i < BOTS.own + n; i++) {
+      if (G !== g || g.area !== 'bots' || g.room !== room) return; if (g.crew.some(b => b.i === i)) continue;
+      const s = was.find(x => x.i === i); recruit(M, i, s ? s.glove : botGlove(Math.random()), 'bots', s); await frames(1);
+    }
+  } finally { g.filling = false; }
+}
+function roomTick() {
+  const g = G; if (g.area !== 'bots' || g.going || g.tour) return; if (!botsOpen(now())) { g.ui.say('BOT MODE is over.'); go('lobby'); return; }
+  const host = hostOf(), mine = g.crew.filter(inMode); if (!host) return;
+  if (host !== g.me.uid) {
+    dismiss(mine); g.telling = false; const list = [...g.others.values()].filter(o => o.bot === host && o.near && o.track.out.y > (g.world.place.kill ?? -70) + 40).map(({ i, data, track: { out: s } }) => ({ i, glove: data.glove, x: s.x, y: s.y + 0.1, z: s.z, ry: s.r }));
+    if (list.length) g.last = { at: now(), list }; return;
+  }
+  if (mine.length < BOTS.few) fillRoom();
+  const seen = g.net.with(den(g)); if (seen !== g.telling) { g.telling = seen; g.net.update(Object.fromEntries(mine.map(b => ['b' + b.i, seen ? botWord(b.o.data) : null]))); }
 }
 
-function die(touch, dx, dz) { const g = G; g.hp = 0; g.dead = now() + 2000; if (touch) { g.run.down = 1; g.run.vel.set(dx * 9, 0, dz * 9); g.run.fly = g.run.dash = null; } }
 function putOut() { const g = G; g.outUntil = now() + COLD.out; g.p.hand.lit(false); g.sfx.play('out', { at: g.run.pos }); g.fx.out({ x: g.run.pos.x, y: g.run.pos.y + 2.4, z: g.run.pos.z }); g.net.update({ out: Math.round(now() + COLD.out) }); g.net.fx({ k: 'out' }); }
-function startTrail(o, obj, pw) { stopTrail(o); o.trail = G.fx.trail(obj, Math.min(pw || 50, 400)); }
+function startTrail(o, obj, pw) { stopTrail(o); o.trail = G.fx.trail(obj, Math.min(Math.abs(pw || 50), 400)); }
 function stopTrail(o) { if (o.trail) { o.trail(); o.trail = null; } }
 
 // ---------------- abilities ----------------
 const waiting = () => (G.cool && G.cool.id === held() ? Math.max(0, G.cool.until - now()) : 0);
 function ability() {
   const g = G, id = held(); if (g.near && !g.near.done) { g.near.go(); return; }
-  if (!able() || GLOVE[id].passive || doused()) return;
+  if (!able()) return; if (id === 'spectator') { fly(); return; } if (GLOVE[id].passive || doused()) return;
   if (waiting()) { g.sfx.play('no', { volume: 0.5 }); return; }
   if (id === 'phantom') { if (g.ghost) ghostOff(); else ghostOn(); return; }
   if (g.run.dash) return;
   const x = -Math.sin(g.cam.yaw), z = -Math.cos(g.cam.yaw), air = !g.run.ground, q = g.run.pos; endEmote();
   g.run.blast(x, z); g.run.yaw = Math.atan2(x, z); wait(id); blast({ x: q.x - x, y: q.y + 2.2, z: q.z - z }, x, z, air); g.net.fx({ k: 'dash', dx: +x.toFixed(2), dz: +z.toFixed(2), i: air ? 1 : 0 });
+}
+// SPECTATOR: E lifts you off, and E again lets you down. You stay over the islands and above the clouds.
+function fly() {
+  const g = G, p = g.run, up = !p.free; p.float(up, { x: 0, z: 0, r: g.area === 'lobby' ? 130 : 260, low: (g.world.place.kill ?? -70) + 34, high: 130 }); endEmote(); g.fx[up ? 'vanish' : 'appear'](chest(p.pos)); g.sfx.play(up ? 'ghostin' : 'ghostout', { volume: 0.5 }); g.sendSoon = true; show(true);
 }
 function blast(at, x, z, air) { G.fx.fart(at, { x, y: 0, z }, air ? 1.5 : 1); G.sfx.play('fart', { at, pitch: air ? 0.92 : 1 }); }
 function wait(id) { const of = GLOVE[id].cooldown * 1000; G.cools[id] = { id, until: now() + of, of }; show(true); }   // (each glove has its own)
@@ -471,7 +558,7 @@ const chest = q => ({ x: q.x, y: q.y + 2.8, z: q.z });
 
 // ---------------- coconuts, geysers, pedestals and portals ----------------
 async function slapPalm(i) {
-  const g = G, p = g.world.place.palms.find(x => x.i === i), s = g.palms[i], q = g.run.pos; p.shake(); g.sfx.play('palm', { at: p }); kick(Math.sin(g.run.yaw), Math.cos(g.run.yaw), 0.4); g.net.fx({ k: 'palm', i });
+  const g = G, p = g.world.place.palms.find(x => x.i === i), s = g.palms[i], q = g.run.pos; p.shake(); g.sfx.play('palm', { at: p }); kick(Math.sin(g.run.yaw), Math.cos(g.run.yaw), 0.4); g.net.fx({ k: 'palm', i }); if (g.area === 'bots') return;   // (no coconuts in BOT MODE)
   if (now() < (s.until || 0) || s.busy) return; const full = now() - s.t >= PALMS.again;   // (when it was picked is what the players say, and only for the look: the server knows)
   if (now() - (g.nutAt || 0) < PALMS.wait) { if (full) g.ui.say(ONE_NUT); return; }
   s.busy = true;
@@ -483,7 +570,7 @@ function dropNut(i, golden, x, z) {
   g.sfx.play('nut', { at: p }); P.dropNut(i, { golden: !!golden }, x, z); setTimeout(() => { if (G === g && g.area === 'normal') { g.sfx.play('nutopen', { at: p }); g.fx.nut({ x: p.x, y: p.y + 1, z: p.z }, !!golden); } }, 850);
 }
 function palmTick() {
-  const P = G.world.place; if (!P.palms) return; const t = now();
+  const P = G.world.place; if (!P.palms) return; const t = now(); if (G.area === 'bots') { for (const p of P.palms) { const s = G.palms[p.i]; if (s && s.shown !== 'none') { s.shown = 'none'; p.set('none', false, 0); } } return; }
   for (const p of P.palms) { const s = G.palms[p.i]; if (!s) continue; const k = (t - s.t) / PALMS.again, st = k >= 1 ? 'grown' : k < 0.3 ? 'none' : 'growing', key = st === 'growing' ? st + Math.floor(k * 60) : st; if (key === s.shown) continue; s.shown = key; p.set(st, false, clamp((k - 0.3) / 0.7, 0, 1)); }
 }
 function geysers(t) {
@@ -492,7 +579,7 @@ function geysers(t) {
     const s = g.geyser[i] || (g.geyser[i] = { up: -1, said: -1 }), n = Math.floor((t - v.first) / v.every), ph = t - v.first - n * v.every, far = Math.hypot(g.run.pos.x - v.x, g.run.pos.z - v.z), at = { x: v.x, y: v.y, z: v.z };
     if (ph > v.every - 3 && s.said !== n) { s.said = n; if (far < 120) g.sfx.play('bubble', { at }); }
     if (ph >= 1.1) return; if (s.blew !== n) { s.blew = n; if (far < 160) { g.sfx.play('geyser', { at, volume: v.up > 60 ? 1 : 0.6 }); g.fx.steam(at); } }
-    if (s.up !== n && far < v.r + 0.6 && g.run.pos.y - v.y < 9 && g.run.pos.y > v.y - 3 && !g.run.down) { s.up = n; const a = far > 0.4 ? Math.atan2(g.run.pos.x - v.x, g.run.pos.z - v.z) : g.run.yaw; g.run.launch(Math.sin(a), Math.cos(a), v.up, v.out || 0); g.p.spin = 1; startTrail(g, g.p.root, 40); kick(0, 0, 0.8); g.sendSoon = true; }
+    if (s.up !== n && far < v.r + 0.6 && g.run.pos.y - v.y < 9 && g.run.pos.y > v.y - 3 && !g.run.down && !g.run.free) { s.up = n; const a = far > 0.4 ? Math.atan2(g.run.pos.x - v.x, g.run.pos.z - v.z) : g.run.yaw; g.run.launch(Math.sin(a), Math.cos(a), v.up, v.out || 0); g.p.spin = 1; startTrail(g, g.p.root, 40); kick(0, 0, 0.8); g.sendSoon = true; }
   });
 }
 function pedestals() {
@@ -511,7 +598,7 @@ function nearby() {
     }
   }
   g.near = near; const key = near ? near.key + near.text : ''; if (key !== g.asked) { g.asked = key; g.ui.prompt(near ? { key: near.key, text: near.text } : null); if (g.touch) $q('.sf-b-act').classList.toggle('on', !!(near && near.key)); }
-  if (P.portals && !g.going && !g.dead) for (const p of P.portals) if (Math.hypot(p.x - q.x, p.z - q.z) < p.r && Math.abs(p.y - q.y) < 9) { g.fx.portal(chest(q)); go(p.to, { sound: 'portal' }); break; }
+  if (P.portals && !g.going && !g.dead) for (const p of P.portals) if ((p.to !== 'bots' || botsOpen(now())) && Math.hypot(p.x - q.x, p.z - q.z) < p.r && Math.abs(p.y - q.y) < 9) { g.fx.portal(chest(q)); go(p.to, { sound: 'portal' }); break; }
 }
 
 // ---------------- tournaments ----------------
@@ -594,6 +681,7 @@ function input() {
   // Lost the mouse without letting go of it ourselves: that was Esc, so Shift Lock is off. Switching to another window
   // leaves it on, and the next click or key takes the mouse back.
   on(document, 'pointerlockchange', () => { if (document.pointerLockElement === cvs) { if (!wants()) drop(); return; } if (now() - (g.dropped || 0) < 600 || !document.hasFocus() || over()) return; if (g.lock) setLock(false); else g.lockFree = true; });
+  on(document, 'visibilitychange', () => { if (g.net && g.area === 'bots') g.net.update({ nap: document.hidden || null }); });   // (somebody else runs the bots until you're back: hostOf)
   on(cvs, 'contextmenu', e => e.preventDefault());
   on(cvs, 'wheel', e => { g.cam.zoom = clamp(g.cam.zoom + Math.sign(e.deltaY) * 2.5, 7, 42); e.preventDefault(); }, { passive: false });
   if (g.touch) touch(cvs);
@@ -669,7 +757,7 @@ function loop(at) {   // at: the time this picture is for. (A clock read in here
   const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.25), off = now() - at; g.at = at; g.clock = Math.abs(off - g.clock) < 200 ? g.clock + (off - g.clock) * 0.02 : off; const ms = at + g.clock, t = placeTime(ms); if (!g.world.place) { veil(dt); return; }   // (everything is being built again)
   adapt(raw); g.turn.tick(dt, g.cam, -1.15, 1.35);
   g.world.tick(t, g.run.on, g.run.pos);
-  if (g.playing) botTick(dt, t, ms); if (!g.sideways) you(dt, t);
+  if (g.playing) botsTick(dt, t, ms); if (!g.sideways) you(dt, t);
   everyone(dt, t, ms); mouseTick(dt); camera(dt);
   ENV.camPos = g.camera.position; ENV.focus = g.tour && !g.tour.on ? W.set(0, 0, 0) : g.run.pos; ENV.now = ms;
   g.world.update(dt, t, ENV); g.sky.update(dt, t, ENV); g.fx.update(dt, t, g.camera);
@@ -678,10 +766,14 @@ function loop(at) {   // at: the time this picture is for. (A clock read in here
 }
 function you(dt, t) {
   const g = G, p = g.run, k = g.keys, menu = g.ui.isOpen && !g.touch, f = Math.min(g.hold, dt), md = dt - f; g.hold -= f;
-  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + g.joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + g.joy.y; if (menu || g.chat && g.chat.typing || (g.tour && !g.tour.on) || g.dead) fx = fz = 0;
+  if (g.frozen && now() > g.frozen) thaw(); const stiff = g.frozen > 0;
+  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + g.joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + g.joy.y; if (menu || g.chat && g.chat.typing || (g.tour && !g.tour.on) || g.dead || stiff) fx = fz = 0;
   const m = Math.hypot(fx, fz), s = m > 1 ? 1 / m : 1, y = g.cam.yaw; IN.x = (fx * Math.cos(y) + fz * Math.sin(y)) * s; IN.z = (-fx * Math.sin(y) + fz * Math.cos(y)) * s;
   if (g.aim && (g.aim.t -= dt) <= 0) g.aim = null;
-  IN.jump = !!k[' '] && !menu; IN.press = g.press && !menu; IN.lock = !!g.lock; IN.face = g.lock || g.turning && m > 0.05 ? y + Math.PI : g.aim ? g.aim.a : null; if (md > 0) g.press = false;
+  IN.jump = !!k[' '] && !menu && !stiff; IN.press = g.press && !menu && !stiff; IN.lock = !!g.lock; IN.face = stiff ? null : g.lock || g.turning && m > 0.05 ? y + Math.PI : g.aim ? g.aim.a : null; if (md > 0) g.press = false;
+  if (p.free) {   // flying: forward is where the camera looks, level while it looks about straight ahead; jump goes up
+    const c = g.cam.pitch, a = c > 0.5 ? c - 0.5 : c < 0.05 ? c - 0.05 : 0, h = Math.cos(a); IN.x = (fx * Math.cos(y) + fz * h * Math.sin(y)) * s; IN.z = (-fx * Math.sin(y) + fz * h * Math.cos(y)) * s; IN.y = clamp(fz * s * Math.sin(a) + (IN.jump ? 0.7 : 0), -1, 1);
+  }
   if (!(g.tour && !g.tour.on) && !(g.going && g.veil.is > 0.95)) {
     if (md > 0) { p.move(md, IN); p.on = p.ground ? g.world.under(p.pos) : p.on && g.world.above(p.on, p.pos) ? p.on : null; }
     for (const q of g.strikes) if ((q.left -= md) <= 0) { q.done = true; strike(q.id); } if (g.strikes.length) g.strikes = g.strikes.filter(q => !q.done);
@@ -691,12 +783,12 @@ function you(dt, t) {
   if (g.dead) { if ((g.ember = (g.ember || 0) - dt) < 0) { g.ember = 0.22; g.fx.burn(chest(p.pos)); } if (now() > g.dead && !g.going) { g.dead = now() + 9e6; go('lobby'); } }
   if (p.moving && g.emote) endEmote(); if (g.emote && now() > g.emoteEnds) endEmote();
   const run = Math.hypot(p.vel.x, p.vel.z); g.p.cold(p.slow > 0);
-  g.p.animate(dt, t, { speed: p.moving ? run : 0, act: p.dash ? 2 : p.act, emote: g.emote, lean: p.dash ? 0.5 : p.moving ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : p.pos.y - g.world.walk.floor(p.pos.x, p.pos.y, p.pos.z) });
+  g.p.animate(dt, t, { speed: p.moving || p.free ? run : 0, act: p.dash ? 2 : p.act, emote: g.emote, lean: p.dash ? 0.5 : p.moving ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : p.pos.y - g.world.walk.floor(p.pos.x, p.pos.y, p.pos.z) });
   g.p.place(p.pos, p.yaw, p.lag, g.camera.position);
-  if (g.net && g.playing && !(g.tour && !g.tour.on)) { g.net.sendPos(mine(), g.sendSoon || p.act !== g.sentAct, g.bot && g.bot.at()); g.sendSoon = false; g.sentAct = p.act; }
+  if (g.net && g.playing && !(g.tour && !g.tour.on)) { g.net.sendPos(mine(), g.sendSoon || p.act !== g.sentAct, crewAt()); g.sendSoon = false; g.sentAct = p.act; }
 }
 // OVERKILL doesn't need a slap: whoever you touch is out
-function touching() { const g = G; if (g.area === 'lobby' || g.dead || held() !== 'overkill' || now() - g.inAt < NEW) return; const q = g.run.pos; for (const o of g.others.values()) { if (!o.near || !open2(o)) continue; const s = o.track.out, dx = s.x - q.x, dz = s.z - q.z, d = Math.hypot(dx, dz); if (d < REACH.touch && Math.abs(s.y - q.y) < 4.6) land(o, 'overkill', dx / (d || 1), dz / (d || 1), true); } }
+function touching() { const g = G; if (g.area === 'lobby' || g.dead || held() !== 'overkill' || now() - g.inAt < NEW) return; const q = g.run.pos; for (const o of g.others.values()) { if (!o.near || !open2(o)) continue; const s = o.track.out, dx = s.x - q.x, dz = s.z - q.z, d = Math.hypot(dx, dz); if (d < REACH.touch && Math.abs(s.y - q.y) < 4.6) land(o, 'overkill', dx / (d || 1), dz / (d || 1), true); if (g.frozen) return; } }
 function veil(dt) {
   const g = G, v = g.veil, p = g.run, kill = (g.world.place || {}).kill ?? -70, deep = g.playing && !(g.tour && !g.tour.on) ? clamp((-p.pos.y - (-kill - 26)) / 22, 0, 1) : 0, to = Math.max(v.to, deep);
   v.is += clamp(to - v.is, -dt * 2.6, dt * (deep ? 9 : 5.5)); const key = v.is.toFixed(2); if (key !== v.shown) { v.shown = key; const el = $q('.sf-veil'); el.style.opacity = key; el.style.visibility = v.is < 0.01 ? 'hidden' : ''; }
@@ -708,15 +800,15 @@ function join() {
   g.net = createNet(api.rtdb, api.firebase, g.me.uid, {
     ...(api.personOf ? { nameOf: uid => api.personOf(uid).then(p => p && p.name) } : {}),
     joined: (uid, d, already) => { add(uid, d); if (!already) Promise.resolve(api.personOf ? api.personOf(uid).catch(() => null) : d).then(p => { if (G === g) g.chat.system(`${(p && p.name) || uid} joined the game.`, '#bdbdbd'); }); },
-    changed: (uid, d) => update(uid, d), left: uid => { const o = g.others.get(uid); if (o) g.chat.system(`${o.data.name || uid} left the game.`, '#bdbdbd'); remove(uid); remove(uid + BOT); },
+    changed: (uid, d) => update(uid, d), left: uid => { const o = g.others.get(uid); if (o) g.chat.system(`${o.data.name || uid} left the game.`, '#bdbdbd'); remove(uid); botsFrom(uid, null); },
     pos: function pos(uid, v) {
-      if (v && v.bm) pos(uid + BOT, { m: v.bm, x: v.bx, y: v.by, z: v.bz, r: v.br, a: v.ba, hp: v.bh, t: v.t });
+      for (const k in v || {}) if (/^b\d\d?$/.test(k) && typeof v[k] === 'string') { const [m, x, y, z, r, a, hp] = v[k].split(','); pos(uid + BOT + k.slice(1), { m, x: +x, y: +y, z: +z, r: +r, a: +a, hp: +hp, t: v.t }); }   // (their bots)
       const o = g.others.get(uid); if (!o || !v || ![v.x, v.y, v.z, v.r, v.t].every(Number.isFinite) || Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) > 5000) return;   // (nobody can be that far away)
       if (v.m !== o.m) { o.m = v.m; o.gone = false; o.track.clear(); o.downUntil = 0; }
       if (o.gone) { if (v.y < ((g.world.place || {}).kill ?? -70) + 10) return; o.gone = false; o.track.clear(); }   // (still falling, or up again)
       o.heard = now(); o.track.add(v, o.heard);
     },
-    posGone: uid => { for (const id of [uid, uid + BOT]) { const o = g.others.get(id); if (o) o.track.clear(); } },
+    posGone: uid => { for (const o of g.others.values()) if (o.uid === uid || (o.bot === uid && !o.mine)) o.track.clear(); },
     hit: takeHit, ok: counted, fx: seen,
     palm: (i, v) => { const s = g.palms[i]; if (!s || !Number.isFinite(v.t) || v.t <= s.t) return; s.t = Math.min(v.t, now()); if (v.by !== g.me.uid && now() - v.t < 2500) { const o = g.others.get(v.by), q = o && o.here ? o.track.out : (g.area === 'normal' && g.world.place && g.world.place.palms[i]) || { x: 0, z: 0 }; dropNut(i, v.golden, q.x, q.z); } },
     elsewhere: () => { api.toast('Slapfall was opened somewhere else, so this window closed.', 'warn'); g.taken = true; close(); },
@@ -743,12 +835,12 @@ function counted(h) {   // your slap counted
 }
 function add(uid, d) {
   const g = G; if (g.others.has(uid)) return update(uid, d);
-  g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: 'default', still: g.still, low: g.settings.graphics === 'low' }), track: createTrack(), m: '', here: false, speed: 0, stride: 0, since: 0, area: d.m }); update(uid, d);
+  g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: 'default', still: g.still, low: g.settings.graphics === 'low' }), track: createTrack(), m: '', here: false, speed: 0, stride: 0, since: 0, area: placeOf(d) }); update(uid, d);
 }
 function update(uid, d) {
-  const g = G, o = g.others.get(uid); if (!o) return add(uid, d); if (!d) return; if (d.m !== o.area) { o.area = d.m; o.since = now(); o.gone = false; o.track.clear(); }
+  const g = G, o = g.others.get(uid); if (!o) return add(uid, d); if (!d) return; const at = placeOf(d); if (at !== o.area) { o.area = at; o.since = now(); o.gone = false; o.stiff = 0; o.track.clear(); }
   if (o.data !== d) { progress(d.name || uid, o.data.slaps || 0, d.slaps || 0); if (d.won && d.won !== o.data.won && d.won === slotAt(now()) && g.net) wonBy(d.name || uid, d.won); } o.data = d;
-  const id = shown(o); o.p.hand.set(gloveIn(d.m, id)); if (id === 'overkill') o.p.hand.lit(!(d.out > now())); dressOther(o); botOf(uid, d); show(true);
+  const id = shown(o); o.p.hand.set(gloveIn(d.m, id)); if (id === 'overkill') o.p.hand.lit(!(d.out > now())); o.p.spirit(gloveIn(d.m, id) === 'spectator'); dressOther(o); botsFrom(uid, d); show(true);
 }
 function remove(uid) { const g = G, o = g.others.get(uid); if (!o) return; stopTrail(o); o.p.dispose(); g.others.delete(uid); const b = g.bubbles.get(uid); if (b) { b.el.remove(); g.bubbles.delete(uid); } show(true); }
 // Someone's look, when the number they send is a new one. Reads are limited each day and a number can change as often as
@@ -763,33 +855,33 @@ function dressOther(o) {
 }
 const MOVED = { x: 0, y: 0, z: 0 };
 function everyone(dt, t, ms) {
-  const g = G, floor = (x, y, z) => g.world.walk.floor(x, y, z), many = g.others.size > 7;
+  const g = G, floor = (x, y, z) => g.world.walk.floor(x, y, z), many = g.others.size > 7, spot = placeOf(den(g)), clock = now();
   for (const o of g.others.values()) {
-    const p = o.p; o.near = !!(g.net && (o.mine || g.net.streaming) && o.m === g.area && o.data.m === g.area && o.track.last && !o.gone); o.here = o.near && !o.data.ghost;
+    const p = o.p; o.near = !!(g.net && (o.mine || g.net.streaming) && o.m === g.area && placeOf(o.data) === spot && o.track.last && !o.gone); o.here = o.near && !o.data.ghost;
     if (!o.near) { p.root.visible = false; stopTrail(o); continue; }
     const s = o.track.update(dt - Math.min(p.freeze, dt), ms, floor), was = o.act; if (!s) { p.root.visible = false; continue; }
     { const q = o.moved || (o.moved = { x: 0, y: 0, z: 0 }), e = 1 - Math.exp(-dt * 10); if (o.track.guessing) MOVED.x = MOVED.y = MOVED.z = 0; else g.world.since(s, t, o.track.delay / 1000, MOVED); for (const n of ['x', 'y', 'z']) s[n] += q[n] += (MOVED[n] - q[n]) * e; }
     const act = o.act = !o.mine && o.downUntil > now() && !o.track.guessing ? 4 : s.a, at = s, sp = Math.min(40, Math.hypot(s.vx, s.vz)), far = Math.hypot(s.x - g.run.pos.x, s.z - g.run.pos.z); o.speed += (sp - o.speed) * (1 - Math.exp(-dt * 12));
-    const yaw = Math.atan2(Math.sin(s.r), Math.cos(s.r)), turn = dt > 0 ? turned(yaw, o.yaw ?? yaw) / dt : 0; o.yaw = yaw; p.root.visible = o.here; p.tag.visible = g.settings.names; p.tag.draw(o.data.name || o.uid, o.bot ? null : o.data.slaps || 0, act === 4 ? 0 : s.hp ?? HP); p.cold(o.cold > now()); if (o.turn) o.turn(dt, act === 1 ? o.speed : 0);
+    const yaw = Math.atan2(Math.sin(s.r), Math.cos(s.r)), turn = dt > 0 ? turned(yaw, o.yaw ?? yaw) / dt : 0; o.yaw = yaw; p.root.visible = o.here; p.tag.visible = g.settings.names; p.tag.draw(o.data.name || o.uid, o.bot ? null : o.data.slaps || 0, act === 4 ? 0 : s.hp ?? HP); p.cold(o.cold > clock); { const left = (o.data.ice || 0) - clock, iced = left > 0 && left < FROZEN + 1000; if (iced !== p.isIced) { p.ice(iced); if (o.here) icy(chest(s), iced); } } if (o.turn) o.turn(dt, act === 1 ? o.speed : 0);
     p.hand.lite = many || far > 60;
     p.animate(dt, t, { speed: act === 1 ? Math.max(o.speed, 9) : 0, act, emote: o.data.emote || null, lean: act === 1 ? 0.07 : 0, tilt: act === 1 ? clamp(-turn * 0.012, -0.12, 0.12) : 0, ground: act >= 2 ? Math.max(0, s.y - floor(s.x, s.y + 0.3, s.z)) : 0 });
     p.place(at, yaw, 0, g.camera.position);
     if (act !== was && o.here) {   // what they just did, to hear and see
       if (act === 3) startTrail(o, p.root, o.trailPower); else stopTrail(o);
-      if (act === 2 && was <= 1 && s.vy > 5) g.sfx.play('jump', { at, volume: 0.45 }); if (act <= 1 && (was === 2 || was === 3)) { g.sfx.play('land', { at, volume: was === 3 ? 0.8 : 0.3 }); p.squash = was === 3 ? 0.25 : 0.12; if (was === 3) g.fx.land(at, 40); }
+      if (act === 2 && was <= 1 && s.vy > 5 && wears(o) !== 'spectator') g.sfx.play('jump', { at, volume: 0.45 }); if (act <= 1 && (was === 2 || was === 3)) { g.sfx.play('land', { at, volume: was === 3 ? 0.8 : 0.3 }); p.squash = was === 3 ? 0.25 : 0.12; if (was === 3) g.fx.land(at, 40); }
     }
     if (act === 1 && o.here && far < 50 && (o.stride += sp * dt) > 6.6) { o.stride = 0; g.sfx.play('step', { at, volume: 0.25, kind: ground(s) }); }
     if (act === 4 && (o.ember = (o.ember || 0) - dt) < 0) { o.ember = 0.22; g.fx.burn(chest(s)); }
-    if (s.y < (g.world.place.kill ?? -70) + 4) { if (o.here) { g.fx.fall(at); g.sfx.play('fall', { at, volume: 0.5 }); } o.gone = true; o.track.clear(); stopTrail(o); p.root.visible = false; }
+    if (s.y < (g.world.place.kill ?? -70) + 4) { if (o.here) { g.fx.fall(at); g.sfx.play('fall', { at, volume: 0.5 }); } o.gone = true; o.stiff = 0; o.track.clear(); stopTrail(o); p.root.visible = false; }
   }
 }
 // What someone else did, as their game says it.
 function seen(f) {
-  const g = G, o = g.others.get(f.b ? f.uid + BOT : f.uid); if (!o || f.m !== g.area || !g.world.place) return; const s = o.track.last ? o.track.out : null, way = [f.dx, f.dz].every(v => Number.isFinite(v) && Math.abs(v) < 1.1); if (!s || (!way && ['slap', 'dash', 'target'].includes(f.k))) return; const at = chest(s);
+  const g = G, o = g.others.get(f.b ? f.uid + BOT + (f.b - 1) : f.uid); if (!o || f.m !== g.area || (f.m === 'bots' && f.room !== g.room) || !g.world.place) return; const s = o.track.last ? o.track.out : null, way = [f.dx, f.dz].every(v => Number.isFinite(v) && Math.abs(v) < 1.1); if (!s || (!way && ['slap', 'dash', 'target'].includes(f.k))) return; const at = chest(s);
   if (f.k === 'swing') { if (o.here) { o.p.slap(); g.sfx.play('whiff', { at, volume: 0.4 }); } }
   else if (f.k === 'slap') {
     if (f.v === g.me.uid || !isGlove(f.g) || ![f.x, f.y, f.z].every(Number.isFinite)) return; const v = g.others.get(f.v); if (!v || !v.near || v.mine) return; const q = v.track.out;
-    impact({ x: q.x - f.dx * 0.7, y: q.y + 3.4, z: q.z - f.dz * 0.7 }, f.dx, f.dz, f.g, o.data.fx); o.p.freeze = v.p.freeze = FREEZE; v.trailPower = GLOVE[f.g].power; v.p.spin = f.dx > 0 ? 1 : -1; if (f.g === 'frostbite') v.cold = now() + COLD.ms;
+    impact({ x: q.x - f.dx * 0.7, y: q.y + 3.4, z: q.z - f.dz * 0.7 }, f.dx, f.dz, f.g, o.data.fx); o.p.freeze = v.p.freeze = FREEZE; v.trailPower = Math.abs(GLOVE[f.g].power); v.p.spin = f.dx > 0 ? 1 : -1; if (f.g === 'frostbite') v.cold = now() + COLD.ms;
   } else if (f.k === 'dash') blast({ x: s.x - f.dx, y: s.y + 2.2, z: s.z - f.dz }, f.dx, f.dz, f.i === 1);
   else if (f.k === 'vanish') { g.fx.vanish(at); g.sfx.play('ghostin', { at, volume: 0.5 }); } else if (f.k === 'appear') { g.fx.appear(at); g.sfx.play('ghostout', { at, volume: 0.5 }); }
   else if (f.k === 'out') { g.fx.out(at); g.sfx.play('out', { at }); o.p.hand.lit(false); }
@@ -837,8 +929,8 @@ function menus() {
   const act = {
     wear, effect: async id => { const a = await set('effect', { id }); g.net.update({ fx: id || null }); return a; }, buy: id => set('buy', { id }), crate: () => set('crate'), daily: () => set('daily'), convert: n => set('convert', { n }),
     friends: () => api.friends(), invite: to => set('invite', { to }), emotes: () => api.emotes(), buyEmote: id => api.buyEmote(id), saveRing: ids => api.saveRing(ids), emoteRing: toggleRing, setting,
-    lobby: () => { if (g.tour) leaveTour(); else go('lobby'); }, leave: () => close(), joinTour, chat: () => { if (g.chat) g.chat.focus(); },
-    owner: { find: async who => (await set('owner', { who, what: 'find' })).who, do: async (who, what, v) => { const them = (await set('owner', { who, what, ...(what === 'giveGlove' || what === 'takeGlove' ? { glove: v } : { n: v }) })).who; if (G === g && g.net && them && them.name !== g.me.name && g.net.roster[them.name]) g.net.ok(them.name); return them; }, bot: summon },   // (their game looks again: lookAgain)
+    lobby: () => { if (g.tour) leaveTour(); else go('lobby'); }, follow, egg: id => { if (API().egg) API().egg(id); }, leave: () => close(), joinTour, chat: () => { if (g.chat) g.chat.focus(); },
+    owner: { find: async who => (await set('owner', { who, what: 'find' })).who, do: async (who, what, v) => { const them = (await set('owner', { who, what, ...(what === 'giveGlove' || what === 'takeGlove' ? { glove: v } : { n: v }) })).who; if (G === g && g.net && them && them.name !== g.me.name && g.net.roster[them.name]) g.net.ok(them.name); return them; }, summon, unsummon },   // (their game looks again: lookAgain)
   };
   g.ui = createUi({ root: g.root, act, still: g.still, touch: g.touch, now, sound: n => g.sfx.play(n) });
   g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } });
@@ -852,15 +944,17 @@ function setting(key, v) {
 function show(soon) {
   const g = G; if (!g || !g.ui || !g.save) return; if (soon) { if (g.showing) return; g.showing = true; Promise.resolve().then(() => { g.showing = false; if (G === g && !g.closed) show(); }); return; }
   const s = g.save, id = held(), v = GLOVE[id], pending = g.pending.reduce((a, b) => a + b.n, 0), cool = g.cool && g.cool.id === id && g.cool.until > now() ? g.cool : null;
-  const players = [{ uid: g.me.uid, name: g.me.name, slaps: s.total + pending, glove: gloveIn(g.area, g.wants), area: g.area }]; for (const o of g.others.values()) if (!o.bot) players.push({ uid: o.uid, name: o.data.name || o.uid, slaps: o.data.slaps || 0, glove: gloveIn(o.data.m, shown(o)), area: o.data.m });
+  const players = [{ uid: g.me.uid, name: g.me.name, slaps: s.total + pending, glove: gloveIn(g.area, g.wants), area: g.area, room: g.room }]; for (const o of g.others.values()) if (!o.bot) players.push({ uid: o.uid, name: o.data.name || o.uid, slaps: o.data.slaps || 0, glove: gloveIn(o.data.m, shown(o)), area: o.data.m, room: o.data.room || '' });
   g.ui.set({ me: g.me, slaps: s.slaps, pending, total: s.total, shards: s.shards, gloves: s.gloves, glove: g.wants, outUntil: isOut() ? g.outUntil : 0, x2: s.x2, effects: s.effects, effect: s.effect, daily: s.daily, orbs: g.orbs, gubby: g.gubby, top: g.top, area: g.area, players,
-    ability: { name: v.ability, passive: !!v.passive, until: cool ? cool.until : 0, of: cool ? cool.of : (v.cooldown || 0) * 1000, on: g.ghost }, hp: g.hp, owner: g.owner, bot: g.bot ? { glove: g.bot.glove, area: g.bot.area } : null, settings: { ...g.settings } });
+    ability: { name: v.ability, passive: !!v.passive, until: cool ? cool.until : 0, of: cool ? cool.of : (v.cooldown || 0) * 1000, second: v.second || '', on: g.ghost || g.run.free, frozen: g.frozen }, hp: g.hp, owner: g.owner, bots: g.crew.filter(b => !inMode(b)).map(b => ({ i: b.i, name: botName(b.i), glove: b.glove, area: b.area })), room: g.area === 'bots' ? { of: g.room, beaten: g.beaten } : null, settings: { ...g.settings } });
 }
 // Four times a second.
+// (an easter egg: 15 seconds on the Frozen Pond's ice without a step)
+function chill(n) { const g = G, S = g.world.place.slip, q = g.run.pos, v = g.run.vel; if (!S || !g.run.ground || g.going || g.frozen || S(q.x, q.z) < 0.5 || Math.hypot(v.x, v.z) > 0.4) g.chill = 0; else if (!g.chill) g.chill = n; else if (n - g.chill > 15000) { g.chill = Infinity; if (API().egg) API().egg('coldfeet'); } }
 function slow() {
   const g = G; if (!g || !g.playing) return; const n = now(), T = g.tour; g.beat = (g.beat || 0) + 1;
   if (T && T.on && !T.over) { T.away = document.hidden || g.sideways ? T.away || n : 0; if (T.away && n - T.away > 5000) { out(); g.ui.say('You were away, so you are out of the tournament.'); } }
-  g.fit(); tourTick(); if (!g.world.place) return; palmTick(); show();
+  g.fit(); tourTick(); if (!g.world.place) return; palmTick(); roomTick(); chill(n); show();
   if (g.outUntil && n > g.outUntil) { g.outUntil = 0; g.p.hand.lit(true); g.net.update({ out: null }); }
   if (g.beat % 4) return;
   for (const o of g.others.values()) { if (!o.bot) dressOther(o); if (o.data.glove === 'overkill') o.p.hand.lit(!(o.data.out > now())); } dressMe();

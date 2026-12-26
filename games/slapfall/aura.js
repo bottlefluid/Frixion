@@ -1,6 +1,6 @@
 // Slapfall: what moves around a glove. OVERKILL: dark curls of smoke, red bolts now and then, sparks (pale smoke once it has
-// gone out). Phantom: thin smoke. Frostbite: snow. All of one glove is one draw call, and it lives in the world, not in the
-// glove, so it stays behind for a moment when the glove moves.
+// gone out). UNDERKILL: the same in blue. Phantom: thin smoke, and SPECTATOR even less. Frostbite: snow. All of one glove is one
+// draw call, and it lives in the world, not in the glove, so it stays behind for a moment when the glove moves.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { drawTex } from '../avatar/f6.js';
 import { rng, noise, smooth } from '../ocrng/kit.js';
@@ -40,13 +40,15 @@ const sheet = () => { const t = drawTex('slap-aura', 1024, 1024, paint); t.color
 // How each one looks and moves. smoke: how many, how fast they rise, how long they last, their size first and last, how thick
 const LIKE = {
   red: { dark: '#1a0003', mid: '#c4060f', glow: '#ff0d08', core: '#ff5a48', smoke: [20, 0.42, 2.7, 1.15, 2.2, 0.95], bolts: 4, sparks: 9 },
+  blue: { dark: '#00061f', mid: '#0a3fd8', glow: '#1f6bff', core: '#a9d2ff', smoke: [20, 0.42, 2.7, 1.15, 2.2, 0.95], bolts: 4, sparks: 9 },
+  mist: { dark: '#3b3f49', mid: '#b9bec9', glow: '#000000', core: '#ffffff', smoke: [6, 0.26, 3.6, 0.7, 1.6, 0.34], bolts: 0, sparks: 0 },
   ash: { dark: '#8c8783', mid: '#dcd8d3', glow: '#000000', core: '#ffffff', smoke: [9, 0.7, 3, 0.9, 2.2, 0.5], bolts: 0, sparks: 0 },
   shade: { dark: '#2a2738', mid: '#8f8ab0', glow: '#000000', core: '#c9c5e6', smoke: [9, 0.34, 3.2, 0.8, 1.7, 0.62], bolts: 0, sparks: 0 },
   snow: { dark: '#ffffff', mid: '#ffffff', glow: '#000000', core: '#ffffff', smoke: [0], bolts: 0, sparks: 0, flakes: 14 },
 };
 const mats = {};
 const material = kind => mats[kind] || (mats[kind] = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, toneMapped: kind !== 'red', blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
+  transparent: true, depthWrite: false, toneMapped: kind !== 'red' && kind !== 'blue', blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
   uniforms: { uMap: { value: sheet() }, ...Object.fromEntries(['dark', 'mid', 'glow', 'core'].map(k => ['u' + k, { value: new THREE.Color(LIKE[kind][k]) }])) },
   // (at: place and size, in the world. how: turned by, which picture, how much of it shows, how far it winds up)
   vertexShader: `attribute vec4 at; attribute vec4 how; varying vec2 vUv; varying vec2 vCell; varying float vA; varying float vWind;

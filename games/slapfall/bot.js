@@ -1,6 +1,6 @@
-// Slapfall: the Owner's bot, a doll that goes after whoever is closest to it, with the legs, the reach and the waits of a
-// player. createBot: what it decides and does, which runs in the Owner's game only (slapfall.js says who is there and carries
-// out its slaps). doll: how it looks, for everyone.
+// Slapfall: the bots (the Owner's, and those in BOT MODE), dolls that go after whoever is closest to them, with the legs, the
+// reach and the waits of a player. createBot: what one decides and does, which runs in one game only (slapfall.js says who is
+// there and carries out its slaps). doll: how it looks, for everyone.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { GLOVE, waitOf, REACH, HP, launch } from './rules.js';
 import { createRunner, R, STEP, HIT_AT } from './player.js';
@@ -17,39 +17,42 @@ export function createBot(act) {
   const run = createRunner({ jump() {}, step() {}, wall() {}, land() { if (b.dead && !run.down) run.down = 1; } }), known = new Map(), skip = new Map(), burnt = new Map();
   let ways = null, blown = [], strikes = [], aim = null, path = null, leg = 0, hop = 0, after = '', from = 0, next = 0, sees = 0, cool = 0, looked = 0, straight = false, planned = 0, stuck = 0, aside = 0, side = 1, flips = 0, rest = 0, home = null, facing = 0;
   const b = {
-    run, w: null, area: '', glove: 'default', dead: 0, away: 0, ghost: false, outUntil: 0,
+    run, w: null, area: '', glove: 'default', dead: 0, away: 0, ghost: false, outUntil: 0, ice: 0,
     get held() { return b.glove === 'overkill' && b.outUntil > act.now() ? 'default' : b.glove; },
     // where it is, for the others, or null while it's away
     at: () => (b.away || !b.w ? null : { m: b.area, x: run.pos.x, y: run.pos.y, z: run.pos.z, r: run.yaw, a: run.act, hp: b.dead ? 0 : HP }),
-    // the same for the Owner's own screen, in the shape of createTrack (player.js)
+    // the same for the screen of the one it runs for, in the shape of createTrack (player.js)
     track: {
       out, guessing: false, delay: 0, get last() { return b.away || !b.w ? null : { m: b.area, x: run.pos.x, z: run.pos.z }; }, clear() {}, add() {}, throwOff() {},
       update() { const q = run.pos, v = run.vel; out.x = q.x; out.y = q.y + run.lag; out.z = q.z; out.r = run.yaw; out.a = run.dash ? 2 : run.act; out.hp = b.dead ? 0 : HP; out.vx = v.x; out.vy = v.y; out.vz = v.z; return out; },
     },
     wear(id) { b.glove = id; b.outUntil = 0; cool = act.now() + 1500; if (b.ghost) see(); },
-    put(s, wait) { run.put(s.x, s.y, s.z, s.ry || 0); run.on = null; b.dead = b.away = 0; path = null; hop = 0; strikes = []; aim = null; sees = 0; stuck = 0; facing = s.ry || 0; from = act.now() + wait; },
-    // it was slapped with id: thrown, or right down when it was touched
-    hit(id, dx, dz, touch) {
+    put(s, wait) { run.put(s.x, s.y, s.z, s.ry || 0); run.on = null; b.dead = b.away = b.ice = 0; path = null; hop = 0; strikes = []; aim = null; sees = 0; stuck = 0; facing = s.ry || 0; from = act.now() + wait; },
+    // UNDERKILL: it stands still until then
+    freeze(until) { b.ice = until; strikes = []; aim = null; path = null; hop = 0; run.dash = null; },
+    // it was slapped with id
+    hit(id, dx, dz) {
       const L = launch(GLOVE[id].power); strikes = []; path = null; hop = 0; sees = 0; next = Math.max(next, act.now() + 250); if (id === 'overkill') b.dead = act.now() + 2000;
-      if (touch) { run.down = 1; run.vel.set(dx * 9, 0, dz * 9); run.fly = run.dash = null; } else run.launch(dx, dz, L.up, L.out);
+      run.launch(dx, dz, L.up, L.out);
     },
     tick,
   };
   const see = () => { b.ghost = false; cool = act.now() + GLOVE.phantom.cooldown * 1000 + rnd(500, 4000); act.ghost(false); };
 
-  // One frame. t: the place's clock. people: [{ id, x, y, z, vx, vz, act, hidden }], everyone in its place who can be slapped
-  function tick(dt, t, w, people) {
+  // One frame. t: the place's clock. people: [{ id, x, y, z, vx, vz, act, hidden }], everyone in its place who can be slapped.
+  // grow: it's the one that works on the ways of its place in this frame
+  function tick(dt, t, w, people, grow = true) {
     const n = act.now(); if (!w) return;   // (its place is being built)
     if (w !== b.w) { b.w = w; ways = w.ways || (w.ways = createWays(w)); run.enter(w); run.on = null; path = null; hop = 0; blown = []; }
-    ways.grow(2.5);
+    if (grow) ways.grow(2.5);
     if (b.away) { if (n < b.away) return; b.put(comeIn(people), 700); act.back(); }
     { const v = run.on; if (v && Math.hypot(v.d.x, v.d.y, v.d.z) < 4) { run.pos.x += v.d.x; run.pos.y += v.d.y; run.pos.z += v.d.z; } }
     I.x = I.z = 0; I.press = I.jump = false; I.face = null; if (aim && (aim.t -= dt) <= 0) aim = null;
-    if (run.fly) { if (home) steer(run.pos, home.x, home.z, I); } else if (!run.down && !b.dead) { const who = pick(people, n); if (who) chase(who, n, dt); else { after = ''; idle(n, t); } if (aim) I.face = aim.a; }
+    if (n < b.ice) ; else if (run.fly) { if (home) steer(run.pos, home.x, home.z, I); } else if (!run.down && !b.dead) { const who = pick(people, n); if (who) chase(who, n, dt); else { after = ''; idle(n, t); } if (aim) I.face = aim.a; }
     run.move(dt, I); run.on = run.ground ? act.under(run.pos, w) : run.on && act.above(run.on, run.pos) ? run.on : null;
     if (run.ground && !run.fly && ways.ready) home = ways.near(run.pos.x, run.pos.y, run.pos.z) || home;
     for (const s of strikes) if ((s.left -= dt) <= 0) { s.done = true; strike(s.id, people); } if (strikes.length) strikes = strikes.filter(s => !s.done);
-    if (b.held === 'overkill' && !b.dead && n > from) for (const p of people) { const dx = p.x - run.pos.x, dz = p.z - run.pos.z, d = Math.hypot(dx, dz); if (d < REACH.touch && Math.abs(p.y - run.pos.y) < 4.6 && !((burnt.get(p.id) || 0) > n)) { burnt.set(p.id, n + 2600); act.land(p, 'overkill', dx / (d || 1), dz / (d || 1), true); } }
+    if (b.held === 'overkill' && !b.dead && n > from && n > b.ice) for (const p of people) { const dx = p.x - run.pos.x, dz = p.z - run.pos.z, d = Math.hypot(dx, dz); if (d < REACH.touch && Math.abs(p.y - run.pos.y) < 4.6 && !((burnt.get(p.id) || 0) > n)) { burnt.set(p.id, n + 2600); act.land(p, 'overkill', dx / (d || 1), dz / (d || 1), true); if (b.held !== 'overkill') break; } }
     geysers(t);
     if (run.pos.y < (w.place.kill ?? -70)) { b.away = n + 1600; act.gone(); } else if (b.dead && n > b.dead) { b.away = n + 900; act.gone(); }
   }
@@ -60,7 +63,7 @@ export function createBot(act) {
   // The closest one it can see. It stays with someone unless another is clearly closer, and leaves out for a moment whoever it can't get to.
   function pick(people, n) {
     let best = null, far = Infinity; const q = run.pos;
-    for (const p of people) { if (p.hidden) continue; const d = Math.hypot(p.x - q.x, p.z - q.z, (p.y - q.y) * 1.2) - (p.id === after ? 4 : 0) + ((skip.get(p.id) || 0) > n ? 400 : 0); if (d < far) { far = d; best = p; } }
+    for (const p of people) { if (p.hidden) continue; const d = Math.hypot(p.x - q.x, p.z - q.z, (p.y - q.y) * 1.2) * (b.keen && !(p.o && p.o.bot) ? b.keen : 1) - (p.id === after ? 4 : 0) + ((skip.get(p.id) || 0) > n ? 400 : 0); if (d < far) { far = d; best = p; } }
     if (best && best.id !== after) { after = best.id; path = hop ? path : null; planned = looked = 0; sees = 0; } return best;
   }
   // the ground someone is on or over; over nothing, the last they were on
@@ -169,10 +172,12 @@ function cloths() {
 }
 // The left half of the head's and the torso's picture is their front, every other side has the right half: plain cloth.
 const FRONT = [0, 0, 292.5, 559], PLAIN = [292.5, 0, 585, 559], WRAP = [PLAIN, PLAIN, PLAIN, PLAIN, FRONT, PLAIN];
-// p: a body from createPerson. Gives back what turns its key: (dt, how fast it runs).
-export function doll(p, still) {
-  const a = p.a, T = cloths(), S = a.skins; for (const k in S) { S[k].map = T[k === 'head' || k === 'torso' ? k : 'limb']; S[k].color.set(k.startsWith('leg') ? '#c9b28c' : '#ffffff'); S[k].roughness = 0.95; S[k].needsUpdate = true; } a.skull.geometry = block(1.25, 1.25, 1.25, 0.16, WRAP, 'doll'); a.torso.children.find(o => o.material === S.torso).geometry = block(2, 2, 1, 0.07, WRAP, 'doll');
-  const brass = new THREE.MeshStandardMaterial({ color: '#C99B3F', roughness: 0.36, metalness: 0.55 }), wool = new THREE.MeshStandardMaterial({ color: WOOL, roughness: 1 }), key = new THREE.Group(), tuft = new THREE.Group();
+// Each one of several has wool and cloth of its own color, so you can tell them apart.
+const KINDS = [[WOOL, '#ffffff', '#c9b28c'], [TEAL, '#e6eee4', '#a9b8a4'], [MUSTARD, '#fff0d2', '#b39a78'], ['#6A6675', '#e2dce2', '#8f8894'], ['#6E8B45', '#eef0d6', '#a3a279'], ['#5B8FB5', '#dfe9ef', '#93a7b4'], ['#8A4B6B', '#f3dfe4', '#b08e96'], [CREAM, '#cbb596', '#8f7a5c']];
+// p: a body from createPerson. i: which one of them it is. Gives back what turns its key: (dt, how fast it runs).
+export function doll(p, still, i = 0) {
+  const a = p.a, T = cloths(), S = a.skins, [hair, tint, legs] = KINDS[i % KINDS.length]; for (const k in S) { S[k].map = T[k === 'head' || k === 'torso' ? k : 'limb']; S[k].color.set(k.startsWith('leg') ? legs : tint); S[k].roughness = 0.95; S[k].needsUpdate = true; } a.skull.geometry = block(1.25, 1.25, 1.25, 0.16, WRAP, 'doll'); a.torso.children.find(o => o.material === S.torso).geometry = block(2, 2, 1, 0.07, WRAP, 'doll');
+  const brass = new THREE.MeshStandardMaterial({ color: '#C99B3F', roughness: 0.36, metalness: 0.55 }), wool = new THREE.MeshStandardMaterial({ color: hair, roughness: 1 }), key = new THREE.Group(), tuft = new THREE.Group();
   const add = (to, geo, m, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz); o.castShadow = true; o.receiveShadow = true; o.userData.own = o.userData.ownMat = true; to.add(o); };
   add(key, new THREE.CylinderGeometry(0.1, 0.1, 0.62, 10), brass, 0, 0, -0.31, Math.PI / 2); add(key, new THREE.CylinderGeometry(0.2, 0.24, 0.12, 14), brass, 0, 0, -0.06, Math.PI / 2);
   for (const s of [-1, 1]) add(key, new THREE.TorusGeometry(0.27, 0.085, 8, 20), brass, s * 0.3, 0, -0.66, 0, 0, 0, 1, 0.86, 1);

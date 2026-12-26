@@ -13,6 +13,12 @@ body.slapfall-open { overflow: hidden; }
 .sf-dark { position: absolute; inset: 0; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .45s ease, visibility 0s .45s; mix-blend-mode: multiply; background: radial-gradient(ellipse 62% 66% at 50% 50%, rgb(150, 24, 26) 0%, rgb(104, 11, 14) 44%, rgb(34, 2, 5) 76%, rgb(8, 0, 1) 100%); }
 .sf-ghosted .sf-dark { opacity: 1; visibility: visible; transition: opacity .45s ease; }
 
+/* ---------- frozen by UNDERKILL: frost from the sides ---------- */
+.sf-frost { position: absolute; inset: 0; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .3s ease, visibility 0s .3s;
+  background: radial-gradient(ellipse 60% 62% at 50% 50%, rgba(214, 238, 252, 0) 52%, rgba(206, 234, 251, .5) 78%, rgba(240, 250, 255, .92) 100%), repeating-conic-gradient(from 8deg at 50% 50%, rgba(255, 255, 255, .16) 0 1.3deg, rgba(255, 255, 255, 0) 2.1deg 6.7deg, rgba(255, 255, 255, .1) 7.4deg 8deg, rgba(255, 255, 255, 0) 9deg 13.1deg);
+  -webkit-mask: radial-gradient(ellipse 58% 60% at 50% 50%, transparent 58%, #000 92%); mask: radial-gradient(ellipse 58% 60% at 50% 50%, transparent 58%, #000 92%); }
+.sf-iced .sf-frost { opacity: 1; visibility: visible; transition: opacity .16s ease; }
+
 /* ---------- white cloud between two places ---------- */
 .sf-veil { position: absolute; inset: 0; z-index: 40; pointer-events: none; display: grid; place-items: center; background: radial-gradient(ellipse 70% 60% at 30% 35%, #fff 0%, rgba(255, 255, 255, 0) 70%), radial-gradient(ellipse 80% 70% at 75% 70%, #fbf7ee 0%, rgba(251, 247, 238, 0) 72%), #eef1f0; }
 .sf-veil span { color: var(--navy); font-size: 22px; font-weight: 800; }

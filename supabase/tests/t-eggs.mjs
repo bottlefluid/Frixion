@@ -130,6 +130,8 @@ const F = {
   ringring: [{}, { 'referralCodes/voice_at_*': { s: 's', room: 'dm:x', at: 1 } }],
   micflick: [{ 'referralCodes/voice_at_*': { s: 's', room: 'dm:x', at: () => Date.now() + shift - 25 * HOUR } }, { 'referralCodes/voice_at_*': { s: 's', room: 'dm:x', at: () => Date.now() + shift } }],
   highfive: [{}, { 'referralCodes/slapfall_user_*': { seen: 1 } }],
+  openshut: [{}, { 'referralCodes/slapfall_user_*': { seen: 1 } }],
+  coldfeet: [{}, { 'referralCodes/slapfall_user_*': { seen: 1 } }],
   maxedout: [{ 'orbDays/*': { day: () => new Date(Date.now() + shift - 24 * HOUR).toISOString().slice(0, 10), got: 1e6 } }, { 'orbDays/*': { day: () => new Date(Date.now() + shift).toISOString().slice(0, 10), got: 1e6 } }],
   toprow: [{ 'users/*/meta/pinnedDMs': { list: ['dm:a', 'dm:b'] } }, { 'users/*/meta/pinnedDMs': { list: ['dm:a', 'dm:b', 'gdm:c'] } }],
   cleandms: [{ 'users/*/meta/closedDMs': { map: {} } }, { 'users/*/meta/closedDMs': { map: { x: 1 } } }],

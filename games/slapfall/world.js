@@ -4,6 +4,8 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 import { Kit, U } from '../ocrng/kit.js';
 import { createWalk } from '../ocrng/walk.js';
 
+// BOT MODE is the Normal Arena itself, built once for both.
+const SAME = { bots: 'normal' }, real = id => SAME[id] || id;
 const FILE = { lobby: () => import('./lobby.js'), normal: () => import('./arena.js'), solo: () => import('./solo.js'), stage: () => import('./stage.js') };
 
 // The server's clock as the places get it: seconds, from 7200 up, and back there every two hours. (The whole number is too
@@ -43,16 +45,16 @@ export function createWorld(scene, { quality, still, gloveModel }) {
   }
   const W = {
     get id() { return now && now.id; }, get place() { return now && now.place; }, get walk() { return now && now.walk; }, get movers() { return now ? now.movers : []; },
-    has: id => done.has(id), get: id => done.get(id) || null,
-    load(id, step = () => {}) { if (!jobs.has(id)) { const j = make(id, step); j.catch(() => { if (!over) jobs.delete(id); }); jobs.set(id, j); } return jobs.get(id); },
-    use(id) { if (now) now.root.visible = false; now = done.get(id); now.root.visible = true; now.fresh = true; return now; },
+    has: id => done.has(real(id)), get: id => done.get(real(id)) || null,
+    load(at, step = () => {}) { const id = real(at); if (!jobs.has(id)) { const j = make(id, step); j.catch(() => { if (!over) jobs.delete(id); }); jobs.set(id, j); } return jobs.get(id); },
+    use(id) { if (now) now.root.visible = false; now = done.get(real(id)); now.root.visible = true; now.fresh = true; return now; },
     // Everything that moves goes to where it is at t. on: the one you stand on, and pos goes along with it.
     tick(t, on, pos) {
       if (!now) return; shift(now, t);
       if (on && !now.fresh && now.movers.includes(on)) { const d = on.d; if (Math.hypot(d.x, d.y, d.z) < 4) { pos.x += d.x; pos.y += d.y; pos.z += d.z; } }
       now.fresh = false;
     },
-    tickAt(id, t) { const w = done.get(id); if (w && w !== now) shift(w, t); },   // (the same in a place you aren't in)
+    tickAt(id, t) { const w = done.get(real(id)); if (w && w !== now) shift(w, t); },   // (the same in a place you aren't in)
     // the mover under someone's feet, or null
     under(p, w = now) { if (w) for (const v of w.movers) if (Math.abs(p.y - v.at.y) < 0.2 && Math.abs(p.x - v.at.x) < v.m.w / 2 + 0.7 && Math.abs(p.z - v.at.z) < v.m.d / 2 + 0.7) return v; return null; },
     // still over the mover you jumped from: you go along with it in the air too

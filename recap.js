@@ -238,7 +238,7 @@ function glove(c, s = 1) {
   const f = (x, y, h) => rect(x, y, 8, h, c, 4) + rect(x + 5.4, y + 4, 2.6, h - 8, dim(c, .16), 1.300);
   return `<g transform="scale(${s})">${rect(-2.6, -40, 5.2, 52, '#8a5c37', 1.5)}${rect(.9, -40, 1.7, 52, '#6f4829', .8)}${f(-17, -88, 26)}${f(-8.3, -93, 30)}${f(.4, -91, 28)}${f(9.1, -85, 24)}${rect(-17, -70, 34.2, 32, c, 7)}${rect(9, -68, 8.2, 28, dim(c, .16), 5)}<g transform="rotate(-38 -15 -50)">${rect(-24, -66, 9, 24, c, 4.5)}</g>${rect(-11, -42, 22, 7, dim(c, .3), 2)}${line('M-10 -54q10 5 20 -1M-11 -61q9 -4 14 1', dim(c, .22), 1.4)}</g>`;
 }
-const GLOVE_LOOK = { default: '#f0c39a', twin: '#f3c93f', frostbite: '#9adcf2', phantom: '#b9c0cf', overkill: '#e2202c' };
+const GLOVE_LOOK = { default: '#f0c39a', twin: '#f3c93f', frostbite: '#9adcf2', phantom: '#b9c0cf', underkill: '#2b6bf0', spectator: '#c9cdd6', overkill: '#e2202c' };
 // a player: a head, a body, legs; the arms are drawn where they're needed
 function player(x, y, s, c, o = {}) {
   const X = v => x + v * s, Y = v => y + v * s, skin = o.skin || '#f2c9a0';

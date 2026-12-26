@@ -3,8 +3,10 @@
 // the game shows is what the server charges and pays. No three.js and no page in here.
 
 // ---------- gloves ----------
-// power: how many studs one slap throws someone. speed: 10 is one slap a second, 20 would be two.
+// power: how many studs one slap throws someone (below 0: the other way, towards the slapper and past them).
+// speed: 10 is one slap a second, 20 would be two, and with 0 it can't slap at all.
 // kind: how you get it ('slaps', 'paid'; 'badge' comes later). cooldown: the ability's, in seconds.
+// second: what E does beside a passive ability.
 // The pedestals, the Inventory and the Shop go by price, so a new glove always lands between the right two.
 const LIST = [
   { id: 'default', name: 'Default', kind: 'slaps', cost: 0, power: 30, speed: 10, ability: 'Fart Blast', cooldown: 5,
@@ -15,18 +17,24 @@ const LIST = [
     text: 'Slows whoever you hit. If they use OVERKILL, it goes out for 12 seconds.' },
   { id: 'phantom', name: 'Phantom', kind: 'slaps', cost: 666, power: 44, speed: 16, ability: 'Invisibility', cooldown: 25,
     text: 'Press E to turn invisible until you slap someone or press E again.' },
+  { id: 'underkill', name: 'UNDERKILL', kind: 'slaps', cost: 1000, power: -20, speed: 24, ability: 'Cold Touch', passive: true,
+    text: 'Whoever slaps you freezes for 5 seconds, and OVERKILL goes out. If you slap someone, you freeze for 5 seconds.' },
+  { id: 'spectator', name: 'SPECTATOR', kind: 'paid', cost: 0, item: 'spectator', power: 0, speed: 0, ability: 'Invincibility', passive: true, second: 'Fly',
+    text: 'Nobody can slap you, and you can\'t slap anyone. Press E to fly, and press E again to stop.' },
   { id: 'overkill', name: 'OVERKILL', kind: 'paid', cost: 0, item: 'overkill', power: Infinity, speed: Infinity, ability: 'Hot Touch', passive: true,
-    text: 'One touch empties their health bar. No limit on how fast you slap.' },
+    text: 'One touch empties their health bar and throws them. No limit on how fast you slap.' },
 ];
 const usdOf = g => (g.kind === 'paid' ? ITEM[g.item].usd : 0);
 export const KINDS = { slaps: 'Slaps Glove', paid: 'Paid Glove', badge: 'Badge Glove' };
 export const COLD = { ms: 3000, slow: 0.5, out: 12000 };   // Frostbite: how long and how much it slows, how long OVERKILL stays out
+export const FROZEN = 5000;                                // UNDERKILL: how long it freezes someone
 export const HP = 100;
 
 // ---------- what Gubbycoin buys ----------
 // gubby: the price in Gubbycoin (1 Gubbycoin = $653,353.053), written out so page and server never round differently
 export const SHOP = [
-  { id: 'overkill', name: 'OVERKILL', glove: 'overkill', usd: 25, gubby: '0.0000382642', text: 'A glove. One touch empties their health bar.' },
+  { id: 'overkill', name: 'OVERKILL', glove: 'overkill', usd: 25, gubby: '0.0000382642', text: 'A glove. One touch empties their health bar and throws them.' },
+  { id: 'spectator', name: 'SPECTATOR', glove: 'spectator', usd: 4, gubby: '0.0000061223', text: 'A glove. Nobody can slap you, and you can fly.' },
   { id: 'x2', name: 'x2 Slaps', x2: true, usd: 10, gubby: '0.0000153057', text: 'Every slap counts twice, forever. Frixion Pro, Ultra and Max have this too.' },
   { id: 'slaps50', name: '50 Slaps', slaps: 50, usd: 0.5, gubby: '0.0000007653' },
   { id: 'slaps250', name: '250 Slaps', slaps: 250, usd: 2, gubby: '0.0000030611' },
@@ -37,7 +45,7 @@ export const ITEM = Object.fromEntries(SHOP.map(i => [i.id, i]));
 export const GLOVES = LIST.slice().sort((a, b) => (a.kind === 'paid') - (b.kind === 'paid') || usdOf(a) - usdOf(b) || a.cost - b.cost);
 export const GLOVE = Object.fromEntries(GLOVES.map(g => [g.id, g]));
 export const isGlove = id => typeof id === 'string' && Object.hasOwn(GLOVE, id);
-// how long until you can slap again, in milliseconds
+// how long until you can slap again, in milliseconds (speed 0: Infinity, so never)
 export const waitOf = id => (GLOVE[id].speed === Infinity ? 0 : 10000 / GLOVE[id].speed);
 // how many slaps one hit is worth. x2: the pass, or Frixion Pro and up
 export const slapsPerHit = (glove, x2) => 1 + (x2 ? 1 : 0) + (glove === 'twin' ? 1 : 0);
@@ -49,10 +57,11 @@ export const unlockedBy = slaps => GLOVES.filter(g => g.kind === 'slaps' && slap
 export const GRAVITY = 90;                 // studs a second, each second
 export const REACH = { far: 7.5, side: 70, high: 7, touch: 3.4 };   // studs, degrees to each side, studs up or down; touch: OVERKILL's Hot Touch
 const FARTHEST = 400;                      // OVERKILL
-// how fast someone leaves the ground, up and out, so that they land about `power` studs away
+// how fast someone leaves the ground, up and out, so that they land about `power` studs away. A power below 0 throws them
+// the other way (out is below 0 then), towards the slapper.
 export function launch(power) {
-  const p = Math.min(power, FARTHEST), up = Math.min(95, 16 + p * 0.5);
-  return { up, out: p / (2 * up / GRAVITY) };
+  const p = Math.min(Math.abs(power), FARTHEST), up = Math.min(95, 16 + p * 0.5), out = p / (2 * up / GRAVITY);
+  return { up, out: power < 0 ? -out : out };
 }
 
 // ---------- slap effects ----------
@@ -97,6 +106,18 @@ export const startOf = slot => slot * TOUR.every;
 export const prizeOf = slot => ({ slaps: 100 + hash(slot, 1) % 101, shards: 10 + hash(slot, 2) % 16 });
 
 // ---------- places ----------
-export const AREAS = { lobby: 'Lobby', normal: 'Normal Arena', solo: 'Default Only Arena', stage: 'Tournament' };
+export const AREAS = { lobby: 'Lobby', normal: 'Normal Arena', solo: 'Default Only Arena', stage: 'Tournament', bots: 'BOT MODE' };
 // the glove that counts in a place, whatever someone wears
 export const gloveIn = (area, glove) => (area === 'solo' || area === 'stage' ? 'default' : glove);
+// Where someone (or a bot) is, from { m, room }: in BOT MODE everybody who opens it has a room of their own, called like them.
+export const placeOf = d => (d.m === 'bots' ? 'bots:' + d.room : d.m);
+
+// ---------- bots ----------
+// BOT MODE is the Normal Arena full of bots. They run in the game of whoever opened it, nothing in there counts (no slaps,
+// no coconuts), and friends can come in. It closes together with the New Years Event. n: how many there are (few: on a phone
+// or with low graphics). own: how many the Owner can have in the arenas. rare: how often one of them has OVERKILL
+export const BOTS = { n: 8, few: 6, own: 10, rare: 1 / 500, until: Date.UTC(2027, 0, 15, 5) };   // (midnight Eastern after January 14)
+export const botsOpen = now => now < BOTS.until;
+const ORDINARY = GLOVES.filter(g => g.id !== 'overkill' && g.speed > 0).map(g => g.id);
+// the glove a bot in there gets. roll: 0 to just under 1
+export const botGlove = roll => (roll < BOTS.rare ? 'overkill' : ORDINARY[Math.floor((roll - BOTS.rare) / (1 - BOTS.rare) * ORDINARY.length)] || 'default');

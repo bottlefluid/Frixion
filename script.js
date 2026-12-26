@@ -2304,6 +2304,16 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.94', date: '2026-12-26', title: 'BOT MODE',
+    notes: [
+      'Slapfall: BOT MODE, a third portal in the Lobby. It leads to the Normal Arena full of bots with random gloves. Slaps in there are only for fun and don\'t count. It is open until January 14.',
+      'Friends can join your BOT MODE: press Join next to your name in Slapfall\'s Invite menu, in the friends list or on your profile.',
+      'New glove: UNDERKILL (1,000 slaps). Power -20, so it throws people towards you. Whoever slaps you freezes for 5 seconds, and OVERKILL goes out. If you slap someone, you freeze for 5 seconds.',
+      'New glove: SPECTATOR, in Slapfall\'s Shop for Gubbycoin. You look like a ghost, nobody can slap you, and E lets you fly.',
+      'OVERKILL: touching someone throws them now, just like a slap.',
+      'Slapfall\'s menu buttons close their menu when you press them again.',
+      '2 new easter eggs (156 total).',
+    ] },
   { v: '4.92', date: '2026-12-23', title: 'Voice Calls',
     notes: [
       'Voice calls in DMs and group chats. Press the phone at the top of a chat to call. Up to 10 people can be in a call.',
@@ -32367,6 +32377,9 @@ const EGGS = [
   { id: 'plusone', t: 'm', name: 'Right Behind You', how: 'Join a friend in a 3D game with the Join button.', hint: 'A friend is in a 3D game. Go to them.' },
   { id: 'oldnews', t: 'e', name: 'Old News', how: 'Forward a message that is more than 5 days old.', hint: 'Share something from last week.' },
   { id: 'fresheyes', t: 'e', name: 'Fresh Eyes', how: 'Ask for all 3 new pictures in one hack (at the byte order or the sum).', hint: 'Hard to read? Ask for a new picture. And another one.' },
+  // v4.94 (Slapfall)
+  { id: 'openshut', t: 'e', name: 'Open, Shut', how: 'Open and close Daily Rewards in Slapfall 5 times within 10 seconds, with its button or its key.', hint: 'In Slapfall, one button opens and closes Daily Rewards. Use it a lot, fast.' },
+  { id: 'coldfeet', t: 'm', name: 'Cold Feet', how: 'Stand still on the ice of the Frozen Pond in Slapfall for 15 seconds.', hint: 'One of Slapfall\'s islands has ice. Stand on it and wait.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -32754,6 +32767,8 @@ function eggEffect(id, first) {
     case 'plusone': eggToast('Right Behind You', 'They didn\'t see you coming.'); return;
     case 'oldnews': eggToast('Old News', 'They probably heard it already.'); return;
     case 'fresheyes': eggToast('Fresh Eyes', 'That was the last new picture.'); return;
+    case 'openshut': eggToast('Open, Shut', 'The rewards are still the same.'); return;
+    case 'coldfeet': eggToast('Cold Feet', 'Your socks are wet now.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -32901,6 +32916,7 @@ const EGG_GROUPS = [
   ['Slapfall (v4.91)', ['highfive', 'goldencoco']],
   ['Voice calls & Join (v4.92)', ['ringring', 'micflick', 'plusone']],
   ['Forwarding & hacking (December 2026)', ['oldnews', 'fresheyes']],
+  ['Slapfall (v4.94)', ['openshut', 'coldfeet']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

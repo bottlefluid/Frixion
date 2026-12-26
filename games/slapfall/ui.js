@@ -4,15 +4,16 @@
 //   ui.set(state)            the whole state or only what changed (its shape: below)
 //   ui.say(text, kind)       a line on a ribbon. kind: 'bad' (a refusal), 'good', or nothing
 //   ui.prompt({ key, text }) what E does here; null takes it away
-//   ui.open(name)            shop · inventory · settings · daily · convert · invite · emotes · owner (the same one again: nothing happens)
+//   ui.open(name)            shop · inventory · settings · daily · convert · invite · emotes · owner (the same one again: it closes)
 //   ui.close(), ui.isOpen, ui.hit(n), ui.dispose()
 //   ui.tour({ phase: 'soon' | 'on' | 'over', startsAt, prize: { slaps, shards }, joined, me: 'none' | 'in' | 'out', left, winner })   or null
 // state = { me: { uid, name }, slaps, pending, total, shards, gloves: [ids], glove, outUntil, x2: null | 'pass' | 'plan', effects: [ids], effect,
-//   daily: { day, ready, nextAt }, orbs: { left, cap, resetsAt }, gubby: '0.0001', area, players: [{ uid, name, slaps, area }],
-//   ability: { name, until, of, on } | null, hp, owner,
+//   daily: { day, ready, nextAt }, orbs: { left, cap, resetsAt }, gubby: '0.0001', area, players: [{ uid, name, slaps, area, room }],
+//   ability: { name, passive, second, until, of, on, frozen } | null, hp, owner, bots: [{ i, name, glove, area }] (the Owner's),
+//   room: { of, beaten } | null (in BOT MODE: whose, and how many bots you slapped),
 //   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
 // While a menu is open it keeps the keyboard: Esc, Tab, and 1 to 8 for the other menus don't reach the game.
-import { GLOVES, GLOVE, KINDS, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, slapsPerHit, gloveIn } from './rules.js';
+import { GLOVES, GLOVE, KINDS, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, BOTS, FROZEN, slapsPerHit, gloveIn } from './rules.js';
 import { createEmoteRing, RING_PLACES } from '../avatar/ring.js';
 
 const PICS = new URL('./pics/', import.meta.url).href;
@@ -25,7 +26,7 @@ const sum = p => [p.slaps && many(p.slaps, 'Slap'), p.shards && many(p.shards, '
 const svg = (w, h, inner, cls = '') => `<svg class="${cls}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${inner}</svg>`;
 
 // ---------- drawn things ----------
-const SKIN = { default: ['#E3A97E', '#93553A', '#B9854E'], twin: ['#3FA08F', '#17595C', '#C79E63'], frostbite: ['#8CCBEE', '#33709C', '#9FB0BB'], phantom: ['#77729A', '#33304A', '#4D4A58'], overkill: ['#F21212', '#7F0608', '#2E2020'], cream: ['#F3EAD7', '#1D2740', '#E0A526'] };   // the hand, its lines, the stick
+const SKIN = { default: ['#E3A97E', '#93553A', '#B9854E'], twin: ['#3FA08F', '#17595C', '#C79E63'], frostbite: ['#8CCBEE', '#33709C', '#9FB0BB'], phantom: ['#77729A', '#33304A', '#4D4A58'], underkill: ['#2B7DE8', '#0B2F78', '#232B3A'], spectator: ['#A9B3BA', '#EEF3F5', '#87929A'], overkill: ['#F21212', '#7F0608', '#2E2020'], cream: ['#F3EAD7', '#1D2740', '#E0A526'] };   // the hand, its lines, the stick
 const HAND = [[35, 54, 30, 20], [48, 52, 48, 12], [61, 54, 66, 18], [73, 62, 82, 34], [31, 76, 11, 53]];
 function handArt(id) {   // a hand on a stick, palm to you, 100 x 116
   const [c, d, wood] = SKIN[id] || SKIN.default, lines = (w, s) => HAND.map(([a, b, x, y]) => `<path d="M${a} ${b}L${x} ${y}" stroke="${s}" stroke-width="${w}" stroke-linecap="round"/>`).join(''), palm = 'M26 50Q50 40 80 56Q84 74 70 87Q62 93 61 98H45Q44 93 37 88Q21 72 26 50Z', stick = 'M50 76L45 111';
@@ -126,7 +127,7 @@ const find = (key, v, hint) => `<label class="sfu-find">${svg(24, 24, '<circle c
 const label = (ic, text, title) => `<span class="sfu-label" title="${title}">${ic}<b>${text}</b></span>`;
 const until = (at, before = '') => `<span data-until="${at || 0}" data-before="${before}"></span>`;
 const none = text => `<p class="sfu-none">${text}</p>`;
-const stat = (name, v, most) => `<div class="sfu-stat"><span>${name}</span><b>${lim(v)}</b><i style="--p:${v === Infinity ? 100 : Math.min(100, v / most * 100)}%"></i></div>`;
+const stat = (name, v, most) => `<div class="sfu-stat"><span>${name}</span><b>${lim(v)}</b><i style="--p:${v === Infinity ? 100 : Math.min(100, Math.abs(v) / most * 100)}%"></i></div>`;
 // Makes the page like the new one while leaving everything that's the same alone: focus, scrolling, typing, pictures
 function morph(a, b) {
   if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName || (a.nodeType === 1 && a.dataset.k !== b.dataset.k)) { a.replaceWith(b); return; }
@@ -170,22 +171,22 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   function hud() {
     el.classList.toggle('is-touch', val(touch)); el.classList.toggle('is-still', calm()); el.classList.toggle('is-folded', folded); el.classList.toggle('is-owner', !!S.owner);
     q('.sfu-fold').setAttribute('aria-expanded', String(!folded));
-    put('hand', pic(glove()), v => { q('.sfu-hand').innerHTML = v; }); put('n', num(slaps()), v => { q('.sfu-nums b').textContent = v; q('.sfu-count').setAttribute('aria-label', v + ' slaps'); });
-    put('x', times(), v => { const s = q('.sfu-nums span'); s.hidden = v < 2; s.textContent = 'x' + v; });
+    const R = S.room; put('hand', pic(glove()), v => { q('.sfu-hand').innerHTML = v; }); put('n', num(R ? R.beaten : slaps()), v => { q('.sfu-nums b').textContent = v; q('.sfu-count').setAttribute('aria-label', v + (R ? ' bots slapped' : ' slaps')); });
+    put('x', R ? 'Bots slapped' : times() < 2 ? '' : 'x' + times(), v => { const s = q('.sfu-nums span'); s.hidden = !v; s.textContent = v; });
     put('pin', !!(S.daily && S.daily.ready), v => { q('.sfu-pin').hidden = !v; });
     const hp = Math.max(0, Math.min(HP, S.hp ?? HP)); show(q('.sfu-hp'), hp < HP); put('hp', hp, v => { const h = q('.sfu-hp'); h.style.setProperty('--p', v / HP * 100 + '%'); h.setAttribute('aria-label', `Health ${Math.round(v)}`); });
-    const here = (S.players || []).filter(p => !p.area || !S.area || p.area === S.area).sort((a, b) => b.slaps - a.slaps), most = val(touch) ? 4 : 8;
+    const here = (S.players || []).filter(p => !p.area || !S.area || (p.area === S.area && (!R || p.room === R.of))).sort((a, b) => b.slaps - a.slaps), most = val(touch) ? 4 : 8;
     put('list', here.slice(0, most).map(p => `<li class="${p.uid === S.me.uid ? 'is-me' : ''}"><span>${esc(p.name)}</span><b>${num(p.slaps)}</b></li>`).join('') + (here.length > most ? `<li class="is-more">${here.length - most} more</li>` : ''), v => { q('.sfu-list').innerHTML = v; });
     tick();
   }
   const THREAD = `<svg viewBox="0 0 200 14" preserveAspectRatio="none" aria-hidden="true"><path d="M2 7H198" stroke="#000" stroke-opacity=".4" stroke-width="3" stroke-dasharray="9 5" transform="translate(0 1.500)"/><path d="M2 7H198" stroke="currentColor" stroke-width="3" stroke-dasharray="9 5"/></svg>`;
   const NEEDLE = svg(58, 26, '<path d="M2 13C8 3 14 23 21 12C24 8 26 9 29 12" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/><path d="M27 14.500L55 11.200" stroke="#0E1424" stroke-width="4.600" stroke-linecap="round" opacity=".5"/><path d="M27 14L55 11" stroke="#E8E6DF" stroke-width="2.800" stroke-linecap="round"/><path d="M29 13.700L34 13.200" stroke="#59606E" stroke-width="1.200" stroke-linecap="round"/>', 'sfu-needle');
   function tick() {
-    if (dead) return; const t = now(), a = S.ability, box = q('.sfu-ability'), cold = glove() === 'overkill' && S.outUntil > t, rest = cold ? S.outUntil - t : a && a.until > t ? a.until - t : 0;
-    let of = cold ? 12000 : (a && a.of) || 1; if (of < 1000) of *= 1000;
+    if (dead) return; const t = now(), a = S.ability, box = q('.sfu-ability'), ice = !!a && a.frozen > t, cold = ice || (glove() === 'overkill' && S.outUntil > t), rest = ice ? a.frozen - t : cold ? S.outUntil - t : a && a.until > t ? a.until - t : 0, name = ice ? 'Frozen' : cold ? 'OVERKILL is out' : a ? a.name : '';
+    let of = ice ? FROZEN : cold ? 12000 : (a && a.of) || 1; if (of < 1000) of *= 1000;
     show(box, !!a || cold);
     if (a || cold) {
-      put('ab', [cold ? 'OVERKILL is out' : a.name, rest > 0, !!(a && a.on), cold].join('|'), () => { box.className = 'sfu-ability' + (cold ? ' is-cold' : '') + (rest > 0 ? ' is-waiting' : '') + (a && a.on ? ' is-on' : ''); box.innerHTML = `<div class="sfu-abname">${cold || val(touch) || (a && a.passive) ? '' : '<kbd>E</kbd>'}<span>${esc(cold ? 'OVERKILL is out' : a.name)}</span><b></b></div><div class="sfu-thread">${THREAD}${NEEDLE}</div>`; });
+      put('ab', [name, rest > 0, !!(a && a.on), cold].join('|'), () => { box.className = 'sfu-ability' + (cold ? ' is-cold' : '') + (rest > 0 ? ' is-waiting' : '') + (a && a.on ? ' is-on' : ''); box.innerHTML = `<div class="sfu-abname">${cold || val(touch) || (a && a.passive) ? '' : '<kbd>E</kbd>'}<span>${esc(name)}</span><b></b></div>${!cold && a.second ? `<div class="sfu-abname is-second">${val(touch) ? '' : '<kbd>E</kbd>'}<span>${esc(a.second)}</span></div>` : ''}<div class="sfu-thread">${THREAD}${NEEDLE}</div>`; });
       put('abn', rest > 0 ? String(Math.ceil(rest / 1000)) : '', v => { box.querySelector('b').textContent = v; }); if (rest > 0) box.style.setProperty('--p', Math.min(100, rest / of * 100).toFixed(1) + '%');
     }
     for (const n of el.querySelectorAll('[data-until]')) { const s = n.dataset.before + clock(n.dataset.until - t); if (n.textContent !== s) n.textContent = s; }
@@ -220,12 +221,13 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   const clasp = text => `<div class="sfu-clasp"><i></i><span>${text}</span></div>`;
   const VIEWS = {
     shop() {
-      const o = ITEM.overkill, x = ITEM.x2, packs = SHOP.filter(i => i.slaps);
+      const o = ITEM.overkill, x = ITEM.x2, gh = ITEM.spectator, G = GLOVE.spectator, packs = SHOP.filter(i => i.slaps);
       return { tags: label(slapIc, num(slaps()), 'Slaps'), body: `
         <section class="sfu-part"><div class="sfu-parthead"><h3>Gubbycoin</h3>${label(gubbyIc, esc(S.gubby || '0'), 'Your Gubbycoin')}</div><div class="sfu-paid">
           <article class="sfu-hide"><div class="sfu-big">${pic('overkill', 'OVERKILL')}</div><div class="sfu-hidetext"><h4>OVERKILL</h4><p>${esc(GLOVE.overkill.text)}</p><dl><div><dt>Power</dt><dd>${lim(GLOVE.overkill.power)}</dd></div><div><dt>Speed</dt><dd>${lim(GLOVE.overkill.speed)}</dd></div><div><dt>Ability</dt><dd>${esc(GLOVE.overkill.ability)}</dd></div></dl>${has('overkill') ? '<div class="sfu-have">Owned</div>' : price(o)}</div></article>
           <article class="sfu-wool"><div class="sfu-mid">${pic('x2', 'x2 Slaps')}</div><div><h4>${esc(x.name)}</h4><p>${esc(x.text)}</p>${S.x2 === 'pass' ? '<div class="sfu-have">Owned</div>' : S.x2 === 'plan' ? '<div class="sfu-have">Included in your plan</div>' : price(x)}</div></article>
           <div class="sfu-shelf">${packs.map((p, i) => `<article class="is-${i + 1}"><div>${pic('slaps' + (i + 1), p.name)}</div><h4>${esc(p.name)}</h4>${price(p)}</article>`).join('')}<i class="sfu-plank"></i></div>
+          <article class="sfu-wool sfu-mist"><div class="sfu-mid">${pic('spectator', 'SPECTATOR')}</div><div><h4>SPECTATOR</h4><p>${esc(words(G))}</p><dl><div><dt>Power</dt><dd>${lim(G.power)}</dd></div><div><dt>Speed</dt><dd>${lim(G.speed)}</dd></div><div><dt>Abilities</dt><dd>${esc(G.ability)}, ${esc(G.second)}</dd></div></dl>${has('spectator') ? '<div class="sfu-have">Owned</div>' : price(gh)}</div></article>
         </div></section>
         <section class="sfu-part is-shards"><div class="sfu-parthead"><h3>Shards</h3>${label(shardIc, num(S.shards), 'Your Shards')}</div><div class="sfu-cratebox">
           <div class="sfu-buycrate">${crate()}<h4>${CRATE.name}</h4>${btn(busy('crate') ? 'Opening' : `Open ${shardIc}${CRATE.price}`, 'crate', { cls: 'cream', name: `Open for ${CRATE.price} Shards` })}<p>One slap effect. If you already have it, you get ${CRATE.again} Shards back.</p></div>
@@ -264,7 +266,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     },
     invite() {
       const s = (V.find || '').trim().toLowerCase(), l = V.friends && V.friends.filter(f => !s || f.name.toLowerCase().includes(s)).sort((a, b) => b.online - a.online || a.name.localeCompare(b.name));
-      return { body: find('find', V.find || '', 'Search friends') + (!l ? (V.friendsBad ? retry('friendsAgain', V.friendsBad) : none('Loading friends')) : !l.length ? none(s ? 'Nothing found' : 'No friends yet') : `<ul class="sfu-friends">${l.map(f => { const sent = (invited.get(f.uid) || 0) > now(); return `<li data-k="f-${esc(f.uid)}" class="${f.online ? 'is-online' : ''}">${face(f)}<div><b>${esc(f.name)}</b><small>${f.online ? 'Online' : 'Offline'}</small></div>${btn(sent ? 'Invited' : busy('i-' + f.uid) ? 'Inviting' : 'Invite', 'invite', { v: f.uid, cls: sent ? 'moss small' : 'small', off: sent, name: `Invite ${f.name}` })}</li>`; }).join('')}</ul>`) };
+      return { body: find('find', V.find || '', 'Search friends') + (!l ? (V.friendsBad ? retry('friendsAgain', V.friendsBad) : none('Loading friends')) : !l.length ? none(s ? 'Nothing found' : 'No friends yet') : `<ul class="sfu-friends">${l.map(f => { const sent = (invited.get(f.uid) || 0) > now(); const at = (S.players || []).find(p => p.uid === f.uid), room = at && at.area === 'bots' && !(S.room && S.room.of === at.room); return `<li data-k="f-${esc(f.uid)}" class="${f.online ? 'is-online' : ''}">${face(f)}<div><b>${esc(f.name)}</b><small>${at ? AREAS[at.area] || 'Online' : f.online ? 'Online' : 'Offline'}</small></div>${room ? btn('Join', 'joinRoom', { v: f.uid, cls: 'small', name: `Join ${f.name}'s BOT MODE` }) : ''}${btn(sent ? 'Invited' : busy('i-' + f.uid) ? 'Inviting' : 'Invite', 'invite', { v: f.uid, cls: sent ? 'moss small' : 'small', off: sent, name: `Invite ${f.name}` })}</li>`; }).join('')}</ul>`) };
     },
     emotes() {
       const m = emotes(); if (!m) return { body: V.emoteBad ? retry('emotesAgain', V.emoteBad) : none('Loading emotes') };
@@ -274,23 +276,26 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
         ${buy.length ? `<h3>Buy with Orbs</h3><div class="sfu-chips">${buy.map(e => `<button type="button" class="sfu-chip is-buy" data-k="b-${esc(e.id)}" data-do="buyEmote" data-v="${esc(e.id)}" aria-label="${e.coming ? `${esc(e.name)} is on its way` : `Buy ${esc(e.name)} for ${num(e.price)} Orbs`}" ${e.coming ? 'disabled' : ''}>${emotePic(e)}<span>${esc(e.name)}</span><em>${e.coming ? 'On its way' : orbIc + num(e.price)}</em></button>`).join('')}</div>` : ''}</div></div>` };
     },
     owner() {
-      const p = V.who, here = (S.players || []).slice(0, 12), n = Math.floor(Number(V.amount) || 0), bot = S.bot ? S.bot.glove : V.bot || 'default';
+      const p = V.who, here = (S.players || []).slice(0, 12), n = Math.floor(Number(V.amount) || 0), bots = S.bots || [], bot = V.bot || 'default', how = V.bots || 1;
       return { body: `<form class="sfu-tools" data-form="find">${find('who', V.whoText || '', 'Username')}<button type="submit" class="sfu-btn"><span>${busy('find') ? 'Finding' : 'Find'}</span></button></form>
         ${here.length ? `<div class="sfu-here">${here.map(x => `<button type="button" data-do="who" data-v="${esc(x.uid)}" class="${p && p.name === x.uid ? 'is-on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
         ${p ? `<div class="sfu-person" data-k="p-${esc(p.name)}"><div class="sfu-personhead"><h3>${esc(p.name)}</h3>${label(slapIc, num(p.slaps), 'Slaps')}${label(shardIc, num(p.shards), 'Shards')}</div>
           <div class="sfu-ownslaps"><b>Slaps</b><input type="text" inputmode="numeric" data-in="amount" value="${esc(V.amount || '')}" placeholder="0" maxlength="16" aria-label="Slaps">${btn('Give', 'own', { v: 'giveSlaps', off: !n })}${btn('Remove', 'own', { v: 'removeSlaps', off: !n, cls: 'brick' })}${btn('Set', 'own', { v: 'setSlaps', off: !/^\d+$/.test(V.amount || ''), cls: 'plain' })}</div>
           <ul class="sfu-owngloves">${GLOVES.map(g => `<li>${pic(g.id)}<span>${esc(g.name)}</span>${g.cost || g.kind !== 'slaps' ? flip((p.gloves || []).includes(g.id), 'ownGlove', `${g.name} for ${p.name}`, g.id) : '<small>Always</small>'}</li>`).join('')}</ul>
           <div class="sfu-reset"><b>Reset progress</b>${V.reset === undefined ? btn('Reset', 'askReset', { cls: 'brick' }) : `<label>Type ${esc(p.name)} to reset all of their progress.<input type="text" data-in="reset" value="${esc(V.reset)}" autocomplete="off" spellcheck="false" maxlength="40"></label>${btn('Cancel', 'noReset', { cls: 'plain' })}${btn('Reset', 'own', { v: 'reset', cls: 'brick', off: V.reset.trim().toLowerCase() !== p.name.toLowerCase() })}`}</div></div>` : ''}
-        ${act.owner && act.owner.bot ? `<div class="sfu-bot" data-k="bot"><div class="sfu-bothead"><div><h3>Bot</h3><p>Attacks whoever is closest to it.</p></div>${S.bot ? btn('Remove', 'botOff', { cls: 'brick', name: 'Remove the bot' }) : btn(busy('bot') ? 'Summoning' : 'Summon', 'botOn', { name: 'Summon the bot' })}</div>
-          <div class="sfu-chips" role="radiogroup" aria-label="The bot's glove">${GLOVES.map(g => `<button type="button" role="radio" class="sfu-chip ${g.id === bot ? 'is-on' : ''}" data-k="bot-${g.id}" data-do="botGlove" data-v="${g.id}" aria-checked="${g.id === bot}">${pic(g.id)}<span>${esc(g.name)}</span></button>`).join('')}</div></div>` : ''}` };
+        ${act.owner && act.owner.summon ? `<div class="sfu-bot" data-k="bot"><div class="sfu-bothead"><div><h3>Bots</h3><p>They attack whoever is closest to them. ${bots.length} of ${BOTS.own} are out.</p></div><div class="sfu-pick" role="radiogroup" aria-label="How many bots">${[1, 2, 3, 5, 10].map(v => `<button type="button" role="radio" aria-checked="${v === how}" data-do="botN" data-v="${v}">${v}</button>`).join('')}</div>${btn(busy('bot') ? 'Summoning' : 'Summon', 'botOn', { off: bots.length >= BOTS.own, name: `Summon ${how} ${how === 1 ? 'bot' : 'bots'}` })}</div>
+          <div class="sfu-chips" role="radiogroup" aria-label="The bots' glove">${[{ id: 'random', name: 'Random' }, ...GLOVES.filter(g => g.speed)].map(g => `<button type="button" role="radio" class="sfu-chip ${g.id === bot ? 'is-on' : ''}" data-k="bot-${g.id}" data-do="botGlove" data-v="${g.id}" aria-checked="${g.id === bot}">${g.id === 'random' ? DICE : pic(g.id)}<span>${esc(g.name)}</span></button>`).join('')}</div>
+          ${bots.length ? `<ul class="sfu-owngloves">${bots.map(b => `<li data-k="b-${b.i}">${pic(b.glove)}<span>${esc(b.name)}<small>${esc(AREAS[b.area])}</small></span>${btn('Remove', 'botOff', { v: b.i, cls: 'plain small', name: `Remove ${b.name}` })}</li>`).join('')}</ul>${bots.length > 1 ? btn('Remove All', 'botsOff', { cls: 'brick' }) : ''}` : ''}</div>` : ''}` };
     },
   };
   const retry = (go, text) => `<div class="sfu-none">${esc(text)}${btn('Try Again', go, { cls: 'plain small' })}</div>`;
   const face = f => (f.pic ? `<img class="sfu-face1" src="${esc(f.pic)}" alt="">` : `<i class="sfu-face1" style="--h:${['#B23A26', '#24746C', '#1D2740', '#5D7738', '#9A6A10'][[...f.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 5]}">${esc([...f.name][0] || '')}</i>`);
+  const DICE = svg(48, 48, '<rect x="8" y="8" width="32" height="32" rx="7" fill="none" stroke="currentColor" stroke-width="4"/><g fill="currentColor"><circle cx="17" cy="17" r="3.4"/><circle cx="31" cy="17" r="3.4"/><circle cx="24" cy="24" r="3.4"/><circle cx="17" cy="31" r="3.4"/><circle cx="31" cy="31" r="3.4"/></g>', 'sfu-pic');
   const FIG = svg(48, 48, '<circle cx="24" cy="11" r="6"/><path d="M24 18V30M24 21L12 13M24 21L35 28M24 30L16 43M24 30L33 42"/>', 'sfu-pic sfu-fig'), emotePic = e => (e.pic && !missing.has(e.pic) ? `<img class="sfu-pic" src="${esc(e.pic)}" alt="" data-pic="${esc(e.pic)}" draggable="false">` : FIG);
   const wear = g => (S.glove === g.id ? '<div class="sfu-have">Equipped</div>' : has(g.id) ? btn('Equip', 'wear', { v: g.id, name: `Equip ${g.name}` }) : g.kind === 'paid' ? btn('In the Shop', 'open', { v: 'shop', cls: 'brick', name: `${g.name} in the Shop` }) : clasp(slaps() < g.cost ? `${num(g.cost - slaps())} more ${g.cost - slaps() === 1 ? 'slap' : 'slaps'}` : 'Locked'));
   const useFx = e => (S.effect === e.id ? btn('In Use', 'effect', { v: '', cls: 'moss', name: `Stop using ${e.name}` }) : hasFx(e.id) ? btn('Use', 'effect', { v: e.id, name: `Use ${e.name}` }) : clasp(CRATE.name));
-  const bigGlove = g => `<div class="sfu-large" data-k="big-${g.id}"><div class="sfu-hoop g-${g.id}">${pic(g.id, g.name)}</div><div class="sfu-about"><small>${KINDS[g.kind]}</small><h3>${esc(g.name)}</h3>${stat('Power', g.power, 100)}${stat('Speed', g.speed, 20)}<dl class="sfu-facts"><div><dt>Slaps a second</dt><dd>${g.speed === Infinity ? 'No limit' : g.speed / 10}</dd></div><div><dt>Costs</dt><dd>${g.kind === 'paid' ? ITEM[g.item].gubby + ' Gubbycoin' : g.cost ? many(g.cost, 'slap') : 'Free'}</dd></div><div><dt>${g.passive ? 'Passive ability' : 'Ability'}</dt><dd>${esc(g.ability)}</dd></div>${g.cooldown ? `<div><dt>Cooldown</dt><dd>${g.cooldown} seconds</dd></div>` : ''}</dl><p>${esc(val(touch) ? g.text.replace(/\b([Pp])ress E\b/g, '$1ress the green button') : g.text)}</p>${wear(g)}</div></div>`;
+  const words = g => (val(touch) ? g.text.replace('press E again', 'press it again').replace(/\b([Pp])ress E\b/g, '$1ress the green button') : g.text);
+  const bigGlove = g => `<div class="sfu-large" data-k="big-${g.id}"><div class="sfu-hoop g-${g.id}">${pic(g.id, g.name)}</div><div class="sfu-about"><small>${KINDS[g.kind]}</small><h3>${esc(g.name)}</h3>${stat('Power', g.power, 100)}${stat('Speed', g.speed, 24)}<dl class="sfu-facts"><div><dt>Slaps a second</dt><dd>${g.speed === Infinity ? 'No limit' : g.speed / 10}</dd></div><div><dt>Costs</dt><dd>${g.kind === 'paid' ? ITEM[g.item].gubby + ' Gubbycoin' : g.cost ? many(g.cost, 'slap') : 'Free'}</dd></div><div><dt>${g.passive ? 'Passive ability' : 'Ability'}</dt><dd>${esc(g.ability)}</dd></div>${g.second ? `<div><dt>Second ability</dt><dd>${esc(g.second)}</dd></div>` : ''}${g.cooldown ? `<div><dt>Cooldown</dt><dd>${g.cooldown} seconds</dd></div>` : ''}</dl><p>${esc(words(g))}</p>${wear(g)}</div></div>`;
   const bigFx = e => `<div class="sfu-large" data-k="big-${e.id}"><div class="sfu-hoop is-fx"><canvas data-own data-fx="${e.id}"></canvas></div><div class="sfu-about"><small class="t-${e.tier}">${e.tier}</small><h3>${e.name}</h3><dl class="sfu-facts"><div><dt>From</dt><dd>${CRATE.name}</dd></div><div><dt>Chance</dt><dd>${e.odds}%</dd></div></dl><p>Flies off whoever you slap.</p><div class="sfu-pair">${btn('Play', 'playFx', { cls: 'plain' })}${useFx(e)}</div></div></div>`;
   const askBox = a => `<div class="sfu-over" data-k="ask"><div class="sfu-ticket" role="alertdialog" aria-label="${esc(a.title)}"><i class="sfu-eyelet"></i><h3>${esc(a.title)}</h3><p>${a.html}</p>${a.short ? '<p class="is-short">You don\'t have enough Gubbycoin.</p>' : ''}<div class="sfu-pair">${btn('Cancel', 'noAsk', { cls: 'plain', off: busy('buy') })}${btn(busy('buy') ? 'Buying' : 'Buy', 'yes', { cls: 'brick', off: a.short })}</div></div></div>`;
   const crateBox = c => { const e = EFFECT[c.effect]; return `<div class="sfu-over is-crate ${c.done ? 'is-done' : ''} ${c.still ? 'is-calm' : ''}" data-k="crate${c.n}" data-do="skip"><div class="sfu-scene" role="alertdialog" aria-label="${e.name}"><canvas data-own data-crate></canvas>${crate()}<div class="sfu-won">${pic('fx-' + e.id)}</div></div><div class="sfu-result"><small class="t-${e.tier}">${e.tier}</small><h3>${e.name}</h3>${c.again ? `<p>You already have this. ${CRATE.again} Shards back.</p>` : ''}<div class="sfu-pair">${btn('Done', 'crateDone', { cls: 'plain' })}${btn(`Open ${shardIc}${CRATE.price}`, 'crate', { cls: 'cream', off: S.shards < CRATE.price, name: `Open another for ${CRATE.price} Shards` })}${S.effect === e.id ? '<div class="sfu-have">In Use</div>' : btn('Use', 'effect', { v: e.id })}</div></div></div>`; };
@@ -339,7 +344,8 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   const own = (what, v, done) => run('own', () => act.owner.do(V.who.name, what, v), r => { const p = r && (r.player || r); if (p && typeof p === 'object' && 'slaps' in p) V.who = { ...V.who, ...p, name: p.name || V.who.name }; else lookUp(V.who.name); if (done) done(); say('Saved', 'good'); });
   const lookUp = name => { name = String(name || '').trim(); if (!name) return; V.whoText = name; run('find', () => act.owner.find(name), r => { const p = r && (r.player || r); V.who = p && typeof p === 'object' ? { gloves: [], ...p, name: p.name || name } : null; V.amount = ''; V.reset = undefined; if (!V.who) say('No player with that name.', 'bad'); }); };
   const DO = {
-    open(v) { open(v); }, shut() { close(); }, back() { V.look = null; if (stopFx) stopFx(); draw(); }, corner() { corner(q('.sfu-drop').hidden); },
+    open(v) { toggle(v); }, shut(v, at) { const b = at && document.elementsFromPoint(at.clientX, at.clientY).map(x => x.closest('.sfu-hud [data-do=open]')).find(Boolean); if (b) toggle(b.dataset.v); else close(); },   // (small screens: the buttons lie under the dark layer, and still work)
+    back() { V.look = null; if (stopFx) stopFx(); draw(); }, corner() { corner(q('.sfu-drop').hidden); },
     fold() { folded = !folded; try { localStorage.setItem('slapfall.side', folded ? '1' : '0'); } catch (e) {} sound('click'); hud(); },
     talk() { corner(false); if (act.chat) act.chat(); },
     lobby() { corner(false); Promise.resolve().then(() => act.lobby()).catch(bad); }, leave() { corner(false); Promise.resolve().then(() => act.leave()).catch(bad); },
@@ -353,16 +359,19 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     daily() { const r = DAILY[(S.daily || {}).day || 0]; run('daily', () => act.daily(), () => { sound('daily'); say(`${sum(r).join(' and ')} collected.`, 'good'); }); },
     max() { V.n = Math.max(0, Math.min(S.slaps || 0, (S.orbs || {}).left || 0)); draw(); }, convert() { const n = Number(room.querySelector('[data-in="n"]').value); run('convert', () => act.convert(n), () => { V.n = undefined; sound('convert'); say(`${many(n, 'Orb')} added.`, 'good'); }); },
     friendsAgain() { friends(); draw(); }, emotesAgain() { V.emoteBad = null; draw(); },
+    joinRoom(v) { close(); act.follow(v); },
     invite(v) { run('i-' + v, () => act.invite(v), () => { invited.set(v, now() + 30000); setTimeout(() => { if (menu === 'invite') draw(); }, 30100); }); },
     ring(v) { const m = V.emotes; if (!m) return; if (m.ring.includes(v)) { V.at = undefined; saveRing(m.ring.filter(x => x !== v)); } else if (V.at !== undefined) { const r = [...m.ring]; r[V.at] = v; V.at = undefined; saveRing(r); } else if (m.ring.length >= RING_PLACES) bad(new Error('The ring is full. Remove an emote first.')); else saveRing([...m.ring, v]); },
     unring() { const r = [...V.emotes.ring]; r.splice(V.at, 1); V.at = undefined; saveRing(r); }, playRing() { close(); act.emoteRing(); },
     buyEmote(v) { run('emote', () => act.buyEmote(v), async ok => { if (!ok) return; const e = V.emotes.all.find(x => x.id === v); if (ok === 'coming') { if (e) e.coming = true; sound('buy'); return; } if (e) e.owned = true; sound('buy'); if (V.emotes.ring.length < RING_PLACES) saveRing([...V.emotes.ring, v]); }); },
     graphics(v) { setting('graphics', v); }, set(v) { setting(v, !({ shake: true, names: true, shiftLock: true, ...S.settings })[v]); },
     who(v) { lookUp(v); }, own(v) { const n = Math.floor(Number(V.amount) || 0); own(v, v === 'reset' ? undefined : n, () => { V.amount = ''; V.reset = undefined; }); }, ownGlove(v) { own((V.who.gloves || []).includes(v) ? 'takeGlove' : 'giveGlove', v); }, askReset() { V.reset = ''; draw(); }, noReset() { V.reset = undefined; draw(); },
-    botGlove(v) { if (!S.bot) { V.bot = v; sound('click'); draw(); } else if (v !== S.bot.glove) run('bot', () => act.owner.bot(v), () => sound('equip')); }, botOff() { V.bot = S.bot.glove; run('bot', () => act.owner.bot(null)); },
-    botOn() { run('bot', () => act.owner.bot(V.bot || 'default'), () => { if (S.bot && S.bot.area === S.area) close(); else if (S.bot) say(`The bot is in the ${AREAS[S.bot.area]}.`, 'good'); }); },   // (you see it come)
+    botGlove(v) { V.bot = v; sound('click'); draw(); }, botN(v) { V.bots = Number(v); sound('click'); draw(); }, botOff(v) { run('bot', () => act.owner.unsummon(Number(v))); }, botsOff() { run('bot', () => act.owner.unsummon()); },
+    botOn() { run('bot', () => act.owner.summon(V.bot || 'default', V.bots || 1), () => { const b = (S.bots || []).at(-1); if (!b) return; if (b.area === S.area) close(); else say(`${S.bots.length === 1 ? 'The bot is' : 'The bots are'} in the ${AREAS[b.area]}.`, 'good'); }); },   // (you see them come)
   };
   function corner(on) { const d = q('.sfu-drop'); if (d.hidden === !on) return; d.hidden = !on; q('.sfu-menubtn').setAttribute('aria-expanded', String(on)); sound('click'); }
+  let flaps = [];   // (an easter egg: Daily Rewards opened and closed 5 times in 10 seconds)
+  const toggle = name => { const shut = name === menu; if (shut) close(); else open(name); if (name === 'daily') { flaps = [...flaps.filter(t => now() - t < 10000), now()]; if (shut && flaps.length > 9) { flaps = []; if (act.egg) act.egg('openshut'); } } };   // (a menu's own button or key closes it again)
   function open(name) {
     if (dead || !VIEWS[name] || name === menu || (name === 'owner' && !S.owner)) return; if (!menu) before = document.activeElement; sendRing(); if (V.crate && V.crate.t) V.crate.t.forEach(clearTimeout);
     corner(false); menu = name; V = {}; last = ''; el.classList.add('is-open'); sound('open'); if (name === 'invite') friends(); draw(); room.querySelector('.sfu-hang').focus({ preventScroll: true }); if (val(touch) && !folded) { folded = true; hud(); }
@@ -375,7 +384,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
 
   // ---------- mouse, touch and keys ----------
   const on = (t, ev, f, o) => { t.addEventListener(ev, f, o); off.push(() => t.removeEventListener(ev, f, o)); };
-  on(el, 'click', e => { const b = e.target.closest && e.target.closest('[data-do]'); if (b && !b.disabled && DO[b.dataset.do]) DO[b.dataset.do](b.dataset.v); if (b && b.closest('.sfu-hud') && e.detail) b.blur(); e.stopPropagation(); });
+  on(el, 'click', e => { const b = e.target.closest && e.target.closest('[data-do]'); if (b && !b.disabled && DO[b.dataset.do]) DO[b.dataset.do](b.dataset.v, b.classList.contains('sfu-veil') ? e : null); if (b && b.closest('.sfu-hud') && e.detail) b.blur(); e.stopPropagation(); });
   for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'wheel', 'dblclick']) on(el, ev, e => e.stopPropagation(), { passive: true });
   on(el, 'submit', e => { e.preventDefault(); if (e.target.dataset.form === 'find') lookUp(room.querySelector('[data-in="who"]').value); });
   on(el, 'input', e => {
@@ -396,7 +405,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
       const l = [...room.querySelectorAll('button, input, [tabindex="0"]')].filter(n => !n.disabled && !n.closest('[inert]') && n.getClientRects().length), i = l.indexOf(document.activeElement); if (!l.length) return;
       if (e.shiftKey ? i <= 0 : i === l.length - 1 || !room.contains(document.activeElement)) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); } e.stopPropagation(); return;
     }
-    if (/^[1-8]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target.nodeName === 'INPUT' && e.target.type !== 'range')) { e.stopPropagation(); e.preventDefault(); if (!e.repeat && !V.ask && !V.crate) open(MENUS[+e.key - 1][0]); }
+    if (/^[1-8]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target.nodeName === 'INPUT' && e.target.type !== 'range')) { e.stopPropagation(); e.preventDefault(); if (!e.repeat && !V.ask && !V.crate) toggle(MENUS[+e.key - 1][0]); }
   }, true);
   on(document, 'pointerdown', e => { if (!q('.sfu-drop').hidden && !(e.target instanceof Element && e.target.closest('.sfu-corner'))) corner(false); }, true);
   const timer = setInterval(tick, 100); hud();

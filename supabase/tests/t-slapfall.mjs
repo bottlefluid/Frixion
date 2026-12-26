@@ -324,7 +324,7 @@ section('11. The Owner\'s tools');
   const own = (n, who, what, more) => slap(n, 'owner', { who, what, ...more });
   await give('Two', { slaps: 0, total: 0, barred: [], gloves: ['default'], glove: 'default' });
   for (const n of ['Coo', 'Ops', 'Ann', 'Fake']) {
-    const l = []; for (const what of ['find', 'giveGlove', 'takeGlove', 'giveSlaps', 'removeSlaps', 'setSlaps', 'reset', 'bot']) l.push(await own(n, n, what, { glove: 'overkill', n: 100 }));
+    const l = []; for (const what of ['find', 'giveGlove', 'takeGlove', 'giveSlaps', 'removeSlaps', 'setSlaps', 'reset', 'bots']) l.push(await own(n, n, what, { glove: 'overkill', bots: ['overkill'], n: 100 }));
     check(`${n} (${n === 'Coo' ? 'a Co-Owner' : n === 'Ops' ? 'an Admin' : n === 'Fake' ? 'owner written on the profile' : 'a player'}): every tool refused`, l.every(x => x.status === 403) && !((await save(n)) || { gloves: [] }).gloves.includes('overkill'), codes(l));
   }
   check('state says who the Owner is', (await slap('Root')).owner === true && (await slap('Coo')).owner === false && (await slap('Fake')).owner === false);
@@ -342,13 +342,22 @@ section('11. The Owner\'s tools');
   check('the Owner\'s typing mistakes', codes(await Promise.all([own('Root', 'Two', 'giveSlaps', { n: -5 }), own('Root', 'Two', 'giveSlaps', { n: '5' }), own('Root', 'Two', 'giveSlaps', { n: 1.5 }), own('Root', 'Nobody', 'find'), own('Root', '../x', 'find'), own('Root', 'Two', 'giveGlove', { glove: 'nope' }), own('Root', 'Two', 'takeGlove', { glove: 'default' }), own('Root', 'Two', 'explode')])) === '400,400,400,404,400,400,400,400');
   r = await own('Root', 'New2', 'giveSlaps', { n: 50 }); check('someone who never played yet has them when they come', r.who.played === false && (await slap('New2')).me.slaps === 50);
   r = await own('Root', 'Root', 'giveSlaps', { n: 5 }); check('on themselves: their own numbers come back right', r.me.slaps === 5 && r.who.slaps === 5);
-  // the Owner's bot: the others' games only show it when the server says that there is one
-  const bots = async () => (await slap('Ann', 'sync', { who: ['Root', 'Coo', 'Fake', 'Two'] })).bots; r = await own('Root', undefined, 'bot', { glove: 'frostbite' });
-  check('the Owner\'s bot, and the others can ask for its glove', r.status === 200 && r.bot === 'frostbite' && r.me.slaps === 5 && JSON.stringify(await bots()) === '{"Root":"frostbite"}', [r, await bots()]);
-  check('another glove; what isn\'t one is refused', (await own('Root', undefined, 'bot', { glove: 'overkill' })).bot === 'overkill' && codes([await own('Root', undefined, 'bot', { glove: 'nope' }), await own('Root', undefined, 'bot'), await own('Root', undefined, 'bot', { glove: ['twin'] })]) === '400,400,400' && (await bots()).Root === 'overkill');
-  for (const n of ['Coo', 'Fake', 'Two']) await give(n, { bot: 'overkill' }); check('nobody else has one, even if their save says so', JSON.stringify(await bots()) === '{"Root":"overkill"}', await bots());
-  await fresh('Root', 'Vic'); await slap('Vic', 'sync', { got: { Root: 1 } }); check('it stays when the Owner\'s slaps are counted', (await save('Root')).slaps > 5 && (await bots()).Root === 'overkill', await save('Root'));
-  check('and it goes', (await own('Root', undefined, 'bot', { glove: null })).bot === null && (await bots()) === undefined && !('bot' in await save('Root')), await save('Root'));
+  // the Owner's bots: the others' games only show them when the server says that they are there
+  const bots = async () => (await slap('Ann', 'sync', { who: ['Root', 'Coo', 'Fake', 'Two'] })).bots, crew = l => own('Root', undefined, 'bots', { bots: l }); r = await crew(['frostbite', null, 'underkill']);
+  check('the Owner\'s bots, and the others can ask for their gloves', r.status === 200 && r.bots.join() === 'frostbite,,underkill' && r.me.slaps === 5 && JSON.stringify(await bots()) === '{"Root":["frostbite",null,"underkill"]}', [r, await bots()]);
+  const wrong = []; for (const l of [['nope'], undefined, 'twin', [['twin']], ['spectator'], ['__proto__'], [5], Array(11).fill('twin'), { 0: 'twin', length: 1 }]) wrong.push(await crew(l));
+  check('ten with OVERKILL; what isn\'t a glove, SPECTATOR and more than ten are refused', (await crew(Array(10).fill('overkill'))).bots.length === 10 && codes(wrong) === Array(9).fill(400).join() && (await bots()).Root.join() === Array(10).fill('overkill').join(), wrong.map(x => x.status));
+  for (const n of ['Coo', 'Fake', 'Two']) await give(n, { bots: ['overkill'] }); await crew(['twin']); check('nobody else has any, even if their save says so', JSON.stringify(await bots()) === '{"Root":["twin"]}', await bots());
+  await fresh('Root', 'Vic'); await slap('Vic', 'sync', { got: { Root: 1 } }); check('they stay when the Owner\'s slaps are counted', (await save('Root')).slaps > 5 && (await bots()).Root.join() === 'twin', await save('Root'));
+  check('and they go', !(await crew([null, null])).bots.length && (await bots()) === undefined && !('bots' in await save('Root')), await save('Root'));
+
+  // UNDERKILL, SPECTATOR and BOT MODE
+  await give('Two', { gloves: ['default'], barred: [], slaps: 999, total: 999, glove: 'default', x2: false }); await fresh('Two', 'Vic'); await slap('Vic', 'sync', { got: { Two: 1 }, area: 'normal' });
+  r = await save('Two'); check('UNDERKILL is there at 1,000 slaps, not before', r.slaps === 1000 && r.gloves.includes('underkill') && !R.unlockedBy(999).includes('underkill'), r);
+  check('and it can be worn', (await slap('Two', 'wear', { glove: 'underkill' })).me.glove === 'underkill' && (await slap('Vic', 'wear', { glove: 'underkill' })).status === 403);
+  await fresh('Two', 'Vic'); const calm = await save('Two'); await slap('Vic', 'sync', { got: { Two: 3 }, area: 'bots' }); check('slaps in BOT MODE count for nobody', JSON.stringify([(await save('Two')).slaps, (await save('Two')).hits]) === JSON.stringify([calm.slaps, calm.hits]), await save('Two'));
+  check('SPECTATOR isn\'t for slaps', !R.unlockedBy(1e15).includes('spectator') && (await slap('Two', 'wear', { glove: 'spectator' })).status === 403);
+  await own('Root', 'Two', 'giveGlove', { glove: 'spectator' }); r = await slap('Two', 'wear', { glove: 'spectator' }); await fresh('Two', 'Vic'); await slap('Vic', 'sync', { got: { Two: 3 }, area: 'normal' }); check('and who wears it gets no slaps', r.me.glove === 'spectator' && (await save('Two')).slaps === 1000, await save('Two'));
 }
 
 section('12. Most slaps');

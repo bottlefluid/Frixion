@@ -4,13 +4,13 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 import { rng, shade, blend, pick, smooth, noise, U } from '../ocrng/kit.js';
 import { frame, WOOD } from '../ocrng/builds.js';
 import { createLand } from './land.js';
-import { GLOVES } from './rules.js';
+import { GLOVES, botsOpen } from './rules.js';
 import { buildHand, grainy, height as G, palmTop, onWalk, near, mossAt, edge, LINES, POOL, WATER, FINGERS, THUMB } from './lobby-hand.js';
 import { Cloths, canvas, piece, stitch, rect, felt, gloveShape, flat, FONT, INK, CREAM, BRICK, MUSTARD, TEAL } from './cloth.js';
 
 const TAU = Math.PI * 2, { sin, cos, min, max, hypot, atan2, PI } = Math, STONE = ['#d3c4a8', '#c7b799', '#dccfb4', '#bcab8c'], POLE = '#8a6340', ROPE = '#cdb588';
 const BOX = { studs: 'none', solid: false }, FINE = { ...BOX, layer: 'detail' };
-const ACCENT = { default: '#A9713D', twin: BRICK, frostbite: '#5B8FB5', phantom: '#6A6675', overkill: '#2E2927' }, MORE = [TEAL, MUSTARD, '#6E8B45', '#8C4A5E', '#3E5C86', '#B8683A'];
+const ACCENT = { default: '#A9713D', twin: BRICK, frostbite: '#5B8FB5', phantom: '#6A6675', underkill: '#2F5FA0', spectator: '#87909A', overkill: '#2E2927' }, MORE = [TEAL, MUSTARD, '#6E8B45', '#8C4A5E', '#3E5C86', '#B8683A'];
 const costOf = g => (g.kind === 'paid' ? 'In the Shop' : g.kind === 'badge' ? 'Badge' : g.cost ? `${g.cost.toLocaleString('en-US')} Slaps` : 'Free');
 const say = n => (n === Infinity ? 'No limit' : String(n));
 
@@ -76,9 +76,9 @@ float f = pow(1.0 - max(dot(e, n), 0.0), 3.0), sp = pow(max(dot(reflect(-e, n), 
     const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, at: { value: new THREE.Vector3(F.x, F.y, F.z) } }, vertexShader: 'uniform float uTime; uniform vec3 at; varying float a; void main(){ float k = fract(uTime * (0.32 + position.y * 0.12) + position.z), d = k * k * 70.0, s = position.x * 2.0 - 1.0; a = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.5, 1.0, k)); vec4 v = modelViewMatrix * vec4(at.x + s * (1.7 + k * 3.4), at.y + 0.5 - d + 1.3 * k, at.z + 0.6 + k * (3.0 + position.y * 4.5), 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp(130.0 * (0.5 + position.y) / -v.z, 1.0, 9.0); }', fragmentShader: 'varying float a; void main(){ gl_FragColor = vec4(0.93, 0.98, 1.0, a * 0.8 * (1.0 - smoothstep(0.25, 0.5, length(gl_PointCoord - 0.5)))); }' })); m.frustumCulled = false; m.renderOrder = 3; kit.live(m); }
 
   // ---------- the pedestals ----------
-  const n = GLOVES.length, { size: S, list } = spots(n), CW = 512, CH = 640, cols = 4, rowsN = Math.ceil(n / cols), AW = CW * cols, AH = rowsN * CH + 256, atlas = canvas(AW, AH, g => {
+  const n = GLOVES.length, { size: S, list } = spots(n), CW = 512, CH = 640, cols = 4, rowsN = Math.ceil(n / cols), AW = CW * cols, AH = rowsN * CH + 512, open = botsOpen(Date.now()), atlas = canvas(AW, AH, g => {
     GLOVES.forEach((q, i) => banner(g, (i % cols) * CW, Math.floor(i / cols) * CH, CW, CH, q, ACCENT[q.id] || MORE[i % MORE.length], i));
-    [['Normal Arena', TEAL], ['Default Only Arena', BRICK]].forEach(([t, c], i) => sign(g, i * 1024, rowsN * CH, 1024, 256, t, c, i));
+    [['Normal Arena', TEAL], ['Default Only Arena', BRICK], ['BOT MODE', '#3E5C86', 'Limited Time']].forEach(([t, c, more], i) => sign(g, (i % 2) * 1024, rowsN * CH + (i >> 1) * 256, 1024, 256, t, c, i, more));
   }), hang = new Cloths(), uvOf = (x, y, w, h) => [x / AW, 1 - (y + h) / AH, (x + w) / AW, 1 - y / AH], TOP = 3.1;
   place.pedestals = list.map((p, i) => {
     const q = GLOVES[i], c = ACCENT[q.id] || MORE[i % MORE.length], y = max(...[0, 1, 2, 3].map(k => palmTop(p.x + cos(k * 1.57) * 1.8, p.z + sin(k * 1.57) * 1.8))), lo = min(...[0, 1, 2, 3].map(k => palmTop(p.x + cos(k * 1.57) * 2.3, p.z + sin(k * 1.57) * 2.3))), f = frame(kit, p.x, y, p.z, p.ry), a = STONE[i % 4], dark = shade(a, 0.8);
@@ -105,7 +105,7 @@ float f = pow(1.0 - max(dot(e, n), 0.0), 3.0), sp = pow(max(dot(reflect(-e, n), 
   moves.push((dt, t) => { place.pedestals.forEach((p, i) => { const m = p.model; m.rotation.y = p.ry + sin(t * 0.55 + i) * 0.8; if (m.userData.tick) { m.userData.curl(0.06 + 0.06 * sin(t * 0.9 + i * 1.3)); m.userData.tick(dt, t); } if (p.at !== p.want) { p.at = p.want > p.at ? min(p.want, p.at + dt * 1.4) : max(p.want, p.at - dt * 1.4); clasp(p, i); } }); });
 
   // ---------- the portals between the fingers ----------
-  const sky = canvas(1024, 640, g => { sew(g, 0, 'normal'); sew(g, 512, 'solo'); }), curtains = new Cloths();
+  const sky = canvas(1536, 640, g => { sew(g, 0, 'normal'); sew(g, 512, 'solo'); sew(g, 1024, 'bots'); }), curtains = new Cloths();
   place.portals = [];
   for (const [i, x, z, ry] of [[0, -28.4, -45.2, 0.1], [1, 0, -46.4, -0.02], [2, 27.6, -41, -0.2]]) {
     const y = max(Y(x, z), Y(x - 2, z + 1.5), Y(x + 2, z + 1.5)), f = frame(kit, x, y, z, ry), P = 5.7, H = 13.4, c = STONE[i];
@@ -117,13 +117,13 @@ float f = pow(1.0 - max(dot(e, n), 0.0), 3.0), sp = pow(max(dot(reflect(-e, n), 
       f.geo(new THREE.IcosahedronGeometry(0.95, 1), { x: e * P, y: h + 2.05, z: 0 }, shade(c, 1.05), { colorAt: (a, b) => shade(c, 0.94 + b * 0.14) });
     }
     f.solid(0, 0, -1.6, 12, 14, 1.4, { cam: false });
-    if (i < 2) {
+    if (i < 2 || open) {
       f.tube([[-P + 1, H - 0.4, 0], [P - 1, H - 0.4, 0]], [0.2, 0.2], POLE, { n: 8 }); for (let k = 0; k < 9; k++) f.tube(Array.from({ length: 7 }, (_, a) => [-4.4 + k * 1.1, H - 0.42 + cos(a / 6 * TAU) * 0.32, sin(a / 6 * TAU) * 0.32]), Array(7).fill(0.06), '#8a6a2c', { n: 4, layer: 'detail' });
-      curtains.add({ p: f.p(0, H - 0.68, 0), ry, w: 9.3, h: H - 1.05, uv: [i / 2 + 0.002, 0, i / 2 + 0.498, 1], sway: still ? 0.15 : 0.55, pin: 0.35, ph: i * 2.2, nx: 14, ny: 18 });
+      curtains.add({ p: f.p(0, H - 0.68, 0), ry, w: 9.3, h: H - 1.05, uv: [(i + 0.004) / 3, 0, (i + 0.996) / 3, 1], sway: still ? 0.15 : 0.55, pin: 0.35, ph: i * 2.2, nx: 14, ny: 18 });
       f.tube([[-P + 0.2, H + 5.1, 0.5], [P - 0.2, H + 5.1, 0.5]], [0.2, 0.2], POLE, { n: 7, cap: true }); for (const e of [-1, 1]) f.tube([[e * (P - 0.6), H - 0.6, -0.4], [e * (P - 0.6), H + 5.5, 0.5]], [0.24, 0.18], POLE, { n: 7, cap: true });
-      hang.add({ p: f.p(0, H + 5.15, 0.58), ry, w: 11.4, h: 2.85, uv: uvOf(i * 1024, rowsN * CH, 1024, 256), sway: still ? 0.05 : 0.2, ph: 4 + i, nx: 14, ny: 5 });
-      const q = f.p(0, 0.3, 0); place.portals.push({ to: i ? 'solo' : 'normal', x: q[0], y: q[1], z: q[2], r: 3.6 });
-    } else {   // not open yet: a rope across, one of its knots with a rag tied to it
+      hang.add({ p: f.p(0, H + 5.15, 0.58), ry, w: 11.4, h: 2.85, uv: uvOf((i % 2) * 1024, rowsN * CH + (i >> 1) * 256, 1024, 256), sway: still ? 0.05 : 0.2, ph: 4 + i, nx: 14, ny: 5 });
+      const q = f.p(0, 0.3, 0); place.portals.push({ to: ['normal', 'solo', 'bots'][i], x: q[0], y: q[1], z: q[2], r: 3.6 });
+    } else {   // BOT MODE is over: a rope across, one of its knots with a rag tied to it
       f.tube([[-P + 1, H - 0.4, 0], [P - 1, H - 0.4, 0]], [0.2, 0.2], shade(POLE, 0.8), { n: 8 }); for (const [a, b, s] of [[3.2, 4.1, 0.9], [5.4, 4.9, 0.7]]) { f.tube(Array.from({ length: 9 }, (_, k) => { const u = k / 8; return [-P + 1 + u * (P * 2 - 2), a + (b - a) * u - sin(u * PI) * s, 1.05]; }), Array(9).fill(0.2), ROPE, { n: 6, twist: 0.5, facet: 0.16 }); for (const e of [-1, 1]) for (let q = 0; q < 3; q++) f.tube(Array.from({ length: 17 }, (_, k) => [e * P + cos(k / 16 * TAU) * 1.42, (e < 0 ? a : b) + (q - 1) * 0.34 + k * 0.01, sin(k / 16 * TAU) * 1.42]), Array(17).fill(0.18), ROPE, { n: 6 }); }
       f.quad([-0.5, 1.5, 1.28], [0.6, 1.3, 1.34], [0.45, 2.95, 1.24], [-0.3, 2.98, 1.24], BRICK, { both: true, sways: [0.12, 0.12, 0, 0] }); f.solid(0, 0, 0.6, 9.2, 9, 1.4, { cam: false });
     }
@@ -213,21 +213,29 @@ function banner(g, x, y, w, h, q, c, i) {
   row(196, 'Power', say(q.power), 1); row(276, 'Speed', say(q.speed), 1); felt(g, q.ability, w / 2, 358, 44, INK, { max: w - 130, weight: 800 });
   const pw = 312, ph = 92, px = (w - pw) / 2, py = 422, t = (i % 2 ? 1 : -1) * 0.022; piece(g, rect(g, px, py, pw, ph, t, 9, i + 5), c, { box: [px, py, pw, ph], lift: 4, seed: i + 40 }); stitch(g, rect(g, px + 11, py + 11, pw - 22, ph - 22, t, 5, i + 5), shade2(c, 1.7), 3.5, [12, 9]); g.translate(w / 2, py + ph / 2 + 2); g.rotate(t); felt(g, costOf(q), 0, 0, 46, CREAM, { max: pw - 52 }); g.restore();
 }
-function sign(g, x, y, w, h, text, c, i) {
+function sign(g, x, y, w, h, text, c, i, more) {
   g.save(); g.translate(x, y); const out = (e = 0) => (d = 0) => { g.beginPath(); g.moveTo(8 + e + d, 4 + e * 0.8 + d); g.lineTo(w - 8 - e + d, 4 + e * 0.8 + d); g.lineTo(w - 8 - e * 1.7 + d, h * 0.45 + d); g.lineTo(w - 26 - e + d, h - 10 - e + d); g.quadraticCurveTo(w / 2 + d, h - 30 - e + d, 26 + e + d, h - 10 - e + d); g.lineTo(8 + e * 1.7 + d, h * 0.45 + d); g.closePath(); }, B = [0, 0, w, h];
-  piece(g, out(0), c, { box: B, seed: i + 60 }); stitch(g, out(16), CREAM, 5, [18, 12]); felt(g, text, w / 2, h * 0.5, 124, CREAM, { max: w - 150, sewn: shade2(c, 0.75) }); g.restore();
+  piece(g, out(0), c, { box: B, seed: i + 60 }); stitch(g, out(16), CREAM, 5, [18, 12]); if (more) felt(g, more, w / 2, h * 0.69, 84, '#F1C865', { max: w - 150, weight: 800 }); felt(g, text, w / 2, h * (more ? 0.325 : 0.5), more ? 108 : 124, CREAM, { max: w - 150, sewn: shade2(c, 0.75) }); g.restore();
 }
 const shade2 = (c, k) => { const v = parseInt(c.slice(1), 16), f = a => Math.max(0, Math.min(255, Math.round(a * k + (k > 1.4 ? 30 : 0)))); return `rgb(${f(v >> 16 & 255)},${f(v >> 8 & 255)},${f(v & 255)})`; };
 // a curtain of sky, put together from scraps, with what is behind it sewn on
 function sew(g, x, what) {
-  const w = 512, h = 640, r = rng(what === 'solo' ? 77 : 41), solo = what === 'solo', cols = solo ? ['#f3c27c', '#eeb06a', '#e39a62', '#c98a78', '#9d86a0', '#7f7fa8'] : ['#d9eefa', '#b9def5', '#97cdf0', '#76b8e8', '#5aa3dd', '#468fcf'];
+  const w = 512, h = 640, r = rng(what === 'solo' ? 77 : 41), solo = what === 'solo', cols = what === 'bots' ? ['#dfe9cf', '#bfd6b8', '#93bfa6', '#6aa392', '#4d877f', '#3b6d6b'] : solo ? ['#f3c27c', '#eeb06a', '#e39a62', '#c98a78', '#9d86a0', '#7f7fa8'] : ['#d9eefa', '#b9def5', '#97cdf0', '#76b8e8', '#5aa3dd', '#468fcf'];
   g.save(); g.beginPath(); g.rect(x, 0, w, h); g.clip(); g.translate(x, 0); piece(g, rect(g, 0, 0, w, h), cols[2], { box: [0, 0, w, h] });
   const nx = 4, ny = 6, V = (i, j) => { const q = rng(i * 31 + j * 7 + (solo ? 5 : 1)); return [i / nx * w + (i && i < nx ? (q() - 0.5) * 56 : 0), j / ny * h + (j && j < ny ? (q() - 0.5) * 46 : 0)]; };
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const P = [V(i, j), V(i + 1, j), V(i + 1, j + 1), V(i, j + 1)], mx = P.reduce((s, p) => s + p[0], 0) / 4, my = P.reduce((s, p) => s + p[1], 0) / 4, path = e => (d = 0) => { g.beginPath(); P.forEach(([a, b], k) => { const L = hypot(mx - a, my - b); g[k ? 'lineTo' : 'moveTo'](a + (mx - a) / L * e + d, b + (my - b) / L * e + d); }); g.closePath(); }; piece(g, path(-3), cols[max(0, min(5, 5 - j + (r() < 0.35 ? (r() < 0.5 ? 1 : -1) : 0)))], { lift: 2, box: [mx - 90, my - 80, 180, 160], seed: j * 9 + i }); stitch(g, path(10), 'rgba(255,255,255,.85)', 3, [10, 8]); }
   const blob = (P, c, e = {}) => { const path = (d = 0) => { g.beginPath(); P.forEach((p, k) => { const n = P[(k + 1) % P.length], a = (p[0] + n[0]) / 2 + d, b = (p[1] + n[1]) / 2 + d; if (!k) g.moveTo(a, b); else void 0; const m = P[(k + 2) % P.length]; g.quadraticCurveTo(n[0] + d, n[1] + d, (n[0] + m[0]) / 2 + d, (n[1] + m[1]) / 2 + d); }); g.closePath(); }; piece(g, path, c, { lift: 5, box: [0, 0, w, h], seed: 8 }); stitch(g, path, e.thread || shade2(c, 1.8), 3.5, [10, 8]); };
   const cloud = (a, b, s) => blob([[a - 60 * s, b + 16 * s], [a - 58 * s, b - 14 * s], [a - 28 * s, b - 18 * s], [a - 8 * s, b - 42 * s], [a + 26 * s, b - 30 * s], [a + 38 * s, b - 12 * s], [a + 64 * s, b - 8 * s], [a + 62 * s, b + 18 * s]], '#fbf6ea', { thread: '#b9c8d6' });
   const isle = (a, b, s, top) => { blob([[a - 62 * s, b], [a + 62 * s, b], [a + 40 * s, b + 34 * s], [a + 12 * s, b + 74 * s], [a - 10 * s, b + 62 * s], [a - 40 * s, b + 32 * s]], '#a5815c'); blob([[a - 76 * s, b + 6 * s], [a - 56 * s, b - 20 * s], [a, b - 26 * s], [a + 56 * s, b - 18 * s], [a + 76 * s, b + 8 * s], [a, b + 16 * s]], top); };
-  if (solo) { cloud(110, 130, 0.9); cloud(410, 210, 0.75); isle(256, 370, 2.3, '#8a9a56'); const ring = (R, c, lw, dash) => { g.save(); g.lineWidth = lw; g.strokeStyle = c; if (dash) g.setLineDash(dash); g.beginPath(); g.ellipse(256, 358, R, R * 0.24, 0, 0, TAU); if (!dash && R > 100) { g.fillStyle = '#ecd29a'; g.fill(); } g.stroke(); g.restore(); }; ring(138, '#a9713d', 15); ring(138, '#e7cf9f', 8, [16, 12]); ring(92, '#cfae6c', 4, [12, 9]); ring(48, '#cfae6c', 4, [12, 9]); cloud(150, 585, 1.2); cloud(390, 560, 1); }
+  // a doll's head: sackcloth, two buttons, a mouth of thread and a tuft of wool
+  const doll = (a, b, s, c, hair, eye) => {
+    for (let k = 0; k < 5; k++) { const u = -0.9 + k * 0.45; g.strokeStyle = hair; g.lineWidth = 15 * s; g.lineCap = 'round'; g.beginPath(); g.arc(a + sin(u) * 26 * s, b - 104 * s - cos(u) * 16 * s, 17 * s, u - 2.6, u + 1.4); g.stroke(); }
+    const T = s * 90, P = rect(g, a - T, b - T, T * 2, T * 2, 0.03, 12, 6), Q = rect(g, a - T + 12 * s, b - T + 12 * s, T * 2 - 24 * s, T * 2 - 24 * s, 0.03, 8, 6); piece(g, P, c, { lift: 6, box: [a - T - 10, b - T - 10, T * 2 + 20, T * 2 + 20], seed: 11 }); stitch(g, Q, shade2(c, 0.62), 3.5, [10, 8]);
+    [[-36, INK], [36, eye]].forEach(([e, d]) => { const X = a + e * s, Y = b - 14 * s, R = 21 * s; piece(g, (q = 0) => { g.beginPath(); g.arc(X + q, Y + q, R, 0, TAU); g.closePath(); }, d, { lift: 3, box: [X - R, Y - R, R * 2, R * 2], seed: 4 }); g.strokeStyle = CREAM; g.lineWidth = 4 * s; const n = R * 0.32; g.beginPath(); g.moveTo(X - n, Y - n); g.lineTo(X + n, Y + n); g.moveTo(X + n, Y - n); g.lineTo(X - n, Y + n); g.stroke(); });
+    g.strokeStyle = INK; g.lineWidth = 5 * s; g.beginPath(); g.moveTo(a - 46 * s, b + 34 * s); g.quadraticCurveTo(a, b + 66 * s, a + 46 * s, b + 34 * s); g.stroke(); for (let k = 0; k <= 5; k++) { const u = k / 5, X = a + (-46 + 92 * u) * s, Y = b + (34 + 64 * u * (1 - u)) * s; g.beginPath(); g.moveTo(X - (u - 0.5) * 5, Y - 8 * s); g.lineTo(X + (u - 0.5) * 5, Y + 8 * s); g.stroke(); }
+  };
+  if (what === 'bots') { cloud(96, 96, 0.8); cloud(420, 130, 0.9); doll(118, 318, 0.78, '#b9bfa0', '#6E8B45', MUSTARD); doll(398, 322, 0.78, '#d6bd97', MUSTARD, BRICK); doll(256, 410, 1.25, '#C6A26A', BRICK, TEAL); cloud(80, 592, 1); cloud(430, 584, 1.1); }
+  else if (solo) { cloud(110, 130, 0.9); cloud(410, 210, 0.75); isle(256, 370, 2.3, '#8a9a56'); const ring = (R, c, lw, dash) => { g.save(); g.lineWidth = lw; g.strokeStyle = c; if (dash) g.setLineDash(dash); g.beginPath(); g.ellipse(256, 358, R, R * 0.24, 0, 0, TAU); if (!dash && R > 100) { g.fillStyle = '#ecd29a'; g.fill(); } g.stroke(); g.restore(); }; ring(138, '#a9713d', 15); ring(138, '#e7cf9f', 8, [16, 12]); ring(92, '#cfae6c', 4, [12, 9]); ring(48, '#cfae6c', 4, [12, 9]); cloud(150, 585, 1.2); cloud(390, 560, 1); }
   else { cloud(400, 100, 0.95); cloud(90, 180, 0.8); isle(330, 250, 0.85, '#d9b96a'); isle(130, 330, 1, '#7d9b4b'); isle(385, 420, 1.05, '#e9eef2'); isle(190, 505, 0.8, '#b5573f'); for (const [a, b, c, d] of [[196, 316, 276, 262], [200, 350, 306, 408], [250, 494, 322, 446]]) stitch(g, q => { g.beginPath(); g.moveTo(a + q, b + q); g.quadraticCurveTo((a + c) / 2 + q, (b + d) / 2 + 24 + q, c + q, d + q); }, '#7a4f2b', 6, [9, 8]); cloud(70, 590, 1); cloud(440, 570, 1.1); }
   g.strokeStyle = 'rgba(29,39,64,.35)'; g.lineWidth = 10; g.strokeRect(0, 0, w, h); g.restore();
 }

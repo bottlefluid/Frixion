@@ -5,18 +5,19 @@
 //     state                          your save, the most slaps, today's Orb limit, your Gubbycoin
 //     sync { got: { name: n }, area, who: [name] }   who slapped you how often since the last time; without got: you're still here.
 //                                    answers { owns }: the gloves that everyone named in got or who really has,
-//                                    and { bots }: the glove of the Owner's bot, when the Owner is one of them and has one
+//                                    and { bots }: the gloves of the Owner's bots (by their number), when the Owner is one of
+//                                    them and has any. Nothing counts in the area 'bots' (BOT MODE)
 //     wear { glove }   effect { id }   buy { id }   crate   daily   convert { n }   nut { palm }   invite { to }
 //     tour { join: slot | here: slot, up | out: slot, up | won: slot }   up: the names of the others you see on the stage
-//     owner { who, what, glove, n }   the real Owner only; answers { who } too, that player's numbers. what: 'bot' is the
-//                                    Owner's own bot and its glove (null: none)
+//     owner { who, what, glove, n }   the real Owner only; answers { who } too, that player's numbers. what: 'bots' are the
+//                                    Owner's own bots, a glove for each number (null: that one isn't there)
 // Kept in referralCodes/, which only the server can read or write: slapfall_user_<name> (the save), slapfall_top,
 // slapfall_palms and slapfall_tour (the tournament people are joining or playing; the next one takes its place).
 // A save is only written if nobody changed it since it was read. Otherwise it's read again and everything is checked
 // again, so two requests at once can't spend, win or collect the same thing twice.
 // Slaps from other players: a victim reports them, so what counts is limited by how fast the slapper's glove is and by how
 // often anyone can be slapped, both as a bucket that fills with time and holds a minute.
-import { GLOVES, GLOVE, isGlove, slapsPerHit, gloveIn, unlockedBy, X2_RANK, ITEM, CRATE, EFFECT, effectFor, DAILY, PALMS, ONE_NUT, nut, TOUR, startOf, prizeOf } from '../../games/slapfall/rules.js';
+import { GLOVES, GLOVE, isGlove, slapsPerHit, gloveIn, unlockedBy, X2_RANK, ITEM, CRATE, EFFECT, effectFor, DAILY, PALMS, ONE_NUT, nut, BOTS, TOUR, startOf, prizeOf } from '../../games/slapfall/rules.js';
 import { seasonNow, gameXpFields } from './frixion-season.js';
 
 const COLL = 'referralCodes/', TOP = COLL + 'slapfall_top', PALM_DOC = COLL + 'slapfall_palms', TOUR_DOC = COLL + 'slapfall_tour';
@@ -34,6 +35,7 @@ const fmt = n => Math.floor(n).toLocaleString('en-US');
 const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 const rateOf = glove => Math.min(HOT, GLOVE[glove].speed / 10);
 const filled = (left, at, rate, now) => Math.min(rate * HOLDS, left + Math.max(0, now - at) / 1000 * rate);
+const crewOf = v => { const l = list(v).slice(0, BOTS.own).map(id => (isGlove(id) && GLOVE[id].speed > 0 ? id : null)); return l.some(Boolean) ? l : null; };   // (the Owner's bots)
 const nowOf = env => Date.now() + (Number(env && env.SLAPFALL_SHIFT_MS) || 0);   // (the tests move this clock)
 
 // ---------- the save ----------
@@ -49,7 +51,7 @@ function saveOf(doc, uid, now) {
     dailyDay: count(d.dailyDay) % DAILY.length, dailyAt: count(d.dailyAt), nutAt: count(d.nutAt), seen: count(d.seen), asked: list(d.asked),
     room: d.auth ? count(d.room) : START, roomAt: count(d.roomAt) || now, hurt: d.auth ? count(d.hurt) : START, hurtAt: count(d.hurtAt) || now,
   };
-  if (isGlove(d.bot)) s.bot = d.bot;
+  const crew = crewOf(d.bots); if (crew) s.bots = crew;
   unlock(s);
   if (!s.gloves.includes(s.glove)) s.glove = 'default';
   if (!s.effects.includes(s.effect)) s.effect = null;
@@ -139,7 +141,7 @@ export async function slapfallRoute(env, body, deps) {
 
   if (action === 'sync') {
     const got = [];
-    for (const [name, v] of Object.entries(b.got && typeof b.got === 'object' ? b.got : {}).slice(0, 40)) {
+    if (b.area !== 'bots') for (const [name, v] of Object.entries(b.got && typeof b.got === 'object' ? b.got : {}).slice(0, 40)) {
       const n = whole(v, 1, 1e6);
       if (n && name !== me.name && USERNAME.test(name)) got.push([name, n]);
     }
@@ -148,7 +150,7 @@ export async function slapfallRoute(env, body, deps) {
       const { s, now } = c, owns = {}, bots = {}, answer = { owns };
       for (const [i, name] of names.entries()) {
         const prof = c.docs[i * 2], t = prof && prof.data.authUid ? saveOf(c.docs[i * 2 + 1], prof.data.authUid, now) : null; owns[name] = t ? t.gloves : ['default'];
-        if (t && t.bot && isOwner(await resolveEffectiveUser(env, name, prof.data))) { bots[name] = t.bot; answer.bots = bots; }
+        if (t && t.bots && isOwner(await resolveEffectiveUser(env, name, prof.data))) { bots[name] = t.bots; answer.bots = bots; }
       }
       if (!got.length) return answer;
       s.hurt = filled(s.hurt, s.hurtAt, HURT, now); s.hurtAt = now;
@@ -337,10 +339,10 @@ export async function slapfallRoute(env, body, deps) {
       const [prof, own, ...found] = await fsGetMany(env, [`users/${me.name}`, path, ...(real ? [`users/${who}`, slapfallPath(who)] : [])]);
       const u = await resolveEffectiveUser(env, me.name, mine(prof, me)), now = nowOf(env), [them, doc] = found;
       if (!isOwner(u)) fail(403, 'Only the Owner can do that.');
-      if (what === 'bot') {
-        const s = saveOf(own, me.uid, now); if (b.glove !== null && !isGlove(b.glove)) fail(400, 'Pick a glove.');
-        s.bot = b.glove; s.seen = now; if (!s.bot) delete s.bot; if (!await fsCommit(env, [setDocWrite(env, path, s, pre(own))])) continue;
-        return { ok: true, now, me: viewOf(s, u, now), bot: s.bot || null };
+      if (what === 'bots') {
+        const s = saveOf(own, me.uid, now), crew = crewOf(b.bots); if (!Array.isArray(b.bots) || b.bots.length > BOTS.own || b.bots.some((id, i) => id !== null && (!crew || crew[i] !== id))) fail(400, 'Pick a glove.');
+        if (crew) s.bots = crew; else delete s.bots; s.seen = now; if (!await fsCommit(env, [setDocWrite(env, path, s, pre(own))])) continue;
+        return { ok: true, now, me: viewOf(s, u, now), bots: crew || [] };
       }
       if (!real) fail(400, 'Enter a username.');
       if (!them || them.data.terminated === true || !them.data.authUid) fail(404, 'No account has that username.');

@@ -150,12 +150,14 @@ const CLOCK = { value: 0 }, IN = {
   red: { net: '#ff5a55', much: 0.62, cut: 0.3, rim: '#ffe4df', edge: [0.72, 0.96], see: 1, o: { toneMapped: false, emissive: '#ff0000', emissiveIntensity: 0.34, roughness: 0.5 } },
   ash: { net: '#7a1410', much: 0.5, cut: 0.3, rim: '#a39a97', edge: [0.6, 1.15], see: 1, grey: '#4a4142', o: { roughness: 0.95 } },   // (coal, with a last bit of red in its cracks)
   shade: { net: '#a59fd0', much: 0.42, rim: '#dcd8f6', edge: [0.35, 1], see: 0.4, o: { transparent: true, emissive: '#38344f', emissiveIntensity: 0.55, roughness: 0.6 } },
+  blue: { net: '#6fa8ff', much: 0.62, cut: 0.3, rim: '#e4f1ff', edge: [0.72, 0.96], see: 1, o: { toneMapped: false, emissive: '#0030ff', emissiveIntensity: 0.4, roughness: 0.5 } },
+  block: { net: '#ffffff', much: 0.34, rim: '#f6fcff', edge: [0.35, 1.05], see: 0.4, o: { transparent: true, depthWrite: false, emissive: '#2f86bd', emissiveIntensity: 0.4, roughness: 0.08 } },   // (a block of ice around someone)
   ice: { net: '#ffffff', much: 0.5, rim: '#f4fbff', edge: [0.45, 1.05], see: 1, o: { emissive: '#1f5f8c', emissiveIntensity: 0.42, roughness: 0.16 } },
 };
 function lively(key) {
   if (made[key]) return made[key]; const k = IN[key], net = tile('net', CLOTH.net); net.wrapS = net.wrapT = THREE.RepeatWrapping; net.colorSpace = THREE.NoColorSpace; const m = mat(key, k.o);
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uNet: { value: net }, uClock: key === 'ice' || key === 'ash' ? { value: 3 } : CLOCK, uVein: { value: C(k.net) }, uRim: { value: C(k.rim) }, uMuch: { value: k.much }, uCut: { value: k.cut || 0.12 }, uSee: { value: k.see }, uGrey: { value: C(k.grey || '#000000') }, uEdge: { value: new THREE.Vector2(...k.edge) } });
+    Object.assign(s.uniforms, { uNet: { value: net }, uClock: key === 'ice' || key === 'ash' || key === 'block' ? { value: 3 } : CLOCK, uVein: { value: C(k.net) }, uRim: { value: C(k.rim) }, uMuch: { value: k.much }, uCut: { value: k.cut || 0.12 }, uSee: { value: k.see }, uGrey: { value: C(k.grey || '#000000') }, uEdge: { value: new THREE.Vector2(...k.edge) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D uNet; uniform float uClock, uMuch, uCut, uSee; uniform vec3 uVein, uRim, uGrey; uniform vec2 uEdge;').replace('#include <emissivemap_fragment>', `
 vec2 pq = vAt.xy * 0.4 + vAt.z * vec2( 0.55, 0.3 ); float n1 = texture2D( uNet, pq + uClock * vec2( 0.013, -0.021 ) ).g, n2 = texture2D( uNet, pq.yx * 0.83 + 0.4 - uClock * vec2( 0.017, 0.009 ) ).g;
@@ -166,7 +168,26 @@ diffuseColor.a *= mix( uSee, 1.0, clamp( brink * brink * 1.3 + veins * 0.6, 0.0,
   m.customProgramCacheKey = () => 'slap-lively'; return m;
 }
 const MATS = { skin: { cloth: 'skin', bumpScale: 0.8, roughness: 0.6 }, wood: { cloth: 'wood', bumpScale: 1.4, roughness: 0.72 }, cord: { roughness: 0.9 }, metal: { roughness: 0.28, metalness: 0.45 }, crystal: { roughness: 0.12, emissive: '#1d4a68', emissiveIntensity: 0.55 }, snow: { roughness: 0.95, emissive: '#5f7f96', emissiveIntensity: 0.25 }, felt: { cloth: 'felt', bumpScale: 2, roughness: 1 } };
-const material = key => (IN[key] ? lively(key) : mat(key, MATS[key]));
+// A ghost: grey, hardly there, a thin white edge, and threads of light that run down it like rain on a window. For the hand
+// itself and, on a copy of whatever they are made of, for the body of whoever wears it.
+const RAIN = `varying vec3 vAt; uniform float uClock;
+float rain( vec3 p ) { float s = 0.0; for ( int k = 0; k < 2; k ++ ) { float n = float( k ), c = ( p.x + p.z * 0.9 ) * ( 5.0 + n * 6.0 ) + n * 3.7, h = fract( sin( floor( c ) * 127.1 + n * 31.7 ) * 43758.5453 ), g = fract( h * 57.3 ), y = fract( p.y * ( 0.2 + 0.2 * g ) + h * 9.0 + uClock * ( 0.05 + 0.1 * g ) ), w = abs( fract( c ) - 0.5 );
+s += step( 0.25, h ) * smoothstep( 0.17, 0.03, w ) * smoothstep( 0.0, 0.06, y ) * smoothstep( 0.8, 0.1, y ) * ( 0.5 + 0.5 * g ) * ( 1.0 - smoothstep( 0.35, 1.1, fwidth( c ) ) ); } return min( s, 1.0 ); }`;
+function haunt(m) {
+  const own = m.onBeforeCompile, key = m.customProgramCacheKey, round = m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial;
+  m.onBeforeCompile = (s, r) => {
+    if (own) own.call(m, s, r); s.uniforms.uClock = CLOCK;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${RAIN}`).replace('#include <opaque_fragment>', `
+float drops = rain( vAt ), edge = ${round ? 'smoothstep( 0.5, 0.95, 1.0 - abs( dot( normal, normalize( vViewPosition ) ) ) )' : '0.0'};
+outgoingLight = mix( vec3( 0.035, 0.038, 0.05 ), vec3( 0.34, 0.36, 0.42 ), clamp( dot( outgoingLight, vec3( 0.3, 0.59, 0.11 ) ), 0.0, 1.0 ) ) + vec3( 0.62, 0.66, 0.74 ) * drops + vec3( 0.8, 0.84, 0.92 ) * edge;
+diffuseColor.a *= min( 1.0, 0.44 + 0.5 * edge + 0.4 * drops );
+#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'slap-ghost|' + (key ? key.call(m) : ''); m.transparent = true; m.depthWrite = true; return m;
+}
+const ghostly = () => made.ghost || haunt(mat('ghost', { roughness: 0.6 }));
+const material = key => (key === 'ghost' ? ghostly() : IN[key] ? lively(key) : mat(key, MATS[key])), THIN = new Set(['shade', 'ghost']);
 
 // ---------------- a hand on a stick ----------------
 // The stick stands on y = 0, the wrist is at WRIST and the fingers end around y = 4.2. It is held at GRIP.
@@ -250,6 +271,18 @@ const LIST = {
     s.skin(0, H.box, lite ? 0.12 : 0.062, (p, n, l) => o.copy(base).lerp(deep, 0.75 * smooth(0.95, 0.5, l) + 0.35 * smooth(0.25, -0.08, p[1] - WRIST)).lerp(hot, 0.5 * tipness(p, H.F)));
     return join(s, [1], ['red'], stick(lite, { wood: '#3a2a2a', dark: '#150c0d', cord: '#b3121a', cord2: '#e2161e' }), { around: 'red' });
   },
+  // ---- the same hand in blue, and cold
+  underkill(lite) {
+    const H = handShape({ long: 1.04, thin: 0.94 }), s = new Sew(H.f, H.bend, lite), base = C('#0a45f2'), deep = C('#04146e'), hot = C('#3f8dff'), o = new THREE.Color();
+    s.skin(0, H.box, lite ? 0.12 : 0.062, (p, n, l) => o.copy(base).lerp(deep, 0.75 * smooth(0.95, 0.5, l) + 0.35 * smooth(0.25, -0.08, p[1] - WRIST)).lerp(hot, 0.5 * tipness(p, H.F)));
+    return join(s, [1], ['blue'], stick(lite, { wood: '#26304a', dark: '#0c101c', cord: '#1546c8', cord2: '#2b6bf0' }), { around: 'blue' });
+  },
+  // ---- a ghost's
+  spectator(lite) {
+    const H = handShape({ long: 1.1, thin: 0.8 }), s = new Sew(H.f, H.bend, lite), base = C('#8d939f'), deep = C('#3c404a'), pale = C('#e6eaf2'), o = new THREE.Color();
+    s.skin(0, H.box, lite ? 0.12 : 0.062, (p, n, l) => o.copy(base).lerp(deep, 0.6 * smooth(0.95, 0.5, l) + 0.4 * smooth(0.6, 0, p[1] - WRIST)).lerp(pale, 0.5 * tipness(p, H.F))); lines(s, H.F, deep, null, 1);
+    return join(s, [1], ['ghost'], stick(lite, { wood: '#7b7f89', dark: '#3a3d45', cord: '#c9cdd6', cord2: '#a4a9b4' }), { around: 'mist' });
+  },
   // ---- not to hold: the gold one that stands for a Slap in pictures
   token(lite) {
     const H = handShape(), s = new Sew(H.f, H.bend, lite), base = C('#e9a62c'), deep = C('#9c5a12'), pale = C('#ffdf8a'), o = new THREE.Color();
@@ -269,7 +302,7 @@ export function gloveModel(id, side = 0) {
   if (!LIST[id]) id = 'default';
   const g = new THREE.Group(), ud = g.userData, hand = [], parts = [], pair = id === 'twin' && !side; let now = null, lite = null, calm = false, curl = 0, on = true; const aura = createAura(g);
   const stands = pair ? [1, -1].map(k => { const h = new THREE.Group(); h.position.set(-0.06 * k, 0, 0.11 * k); h.rotation.z = -0.27 * k; h.scale.set(k * 0.88, 0.88, 0.88); g.add(h); return h; }) : [g]; if (side < 0) g.scale.x = -1;
-  const mesh = (geo, m) => { const x = new THREE.Mesh(geo, material(m)); x.castShadow = m !== 'shade'; x.receiveShadow = m !== 'red' && m !== 'shade'; if (m === 'shade') x.renderOrder = 2; return x; };
+  const mesh = (geo, m) => { const x = new THREE.Mesh(geo, material(m)); x.castShadow = !THIN.has(m); x.receiveShadow = m !== 'red' && m !== 'blue' && !THIN.has(m); if (THIN.has(m)) x.renderOrder = 2; return x; };
   const dress = () => {
     lite = !!ud.lite; now = shape(id, lite); for (const x of [...hand.splice(0), ...parts.splice(0).map(p => p.x)]) x.removeFromParent();
     for (const h of stands) {
@@ -355,15 +388,39 @@ function faint(m, on) {
 export function ghostLook(avatar, on, mine = false) {
   avatar.ghosted = on ? (mine ? 'mine' : 'gone') : null; avatar.body.visible = !on || mine; avatar.body.traverse(m => { if (m.userData.aura) m.visible = !on; else if (m.isMesh && m.material) faint(m, on && mine); });
 }
+// SPECTATOR: whoever wears it is a ghost, clothes and all (the glove has its own). Called again after new clothes.
+const ghosts = new WeakMap();
+export function spiritLook(avatar, on) {
+  const walk = m => {
+    if (m.userData.curl) return; for (const c of m.children) walk(c); if (!m.isMesh || !m.material || m.userData.aura) return;
+    if (m.userData.alive) { m.material = m.userData.alive; m.castShadow = m.userData.shades; delete m.userData.alive; } if (!on || Array.isArray(m.material)) return;
+    const s = m.material; let f = ghosts.get(s); if (!f || (s.map !== f.map && !(s.map && f.map))) { f = s.clone(); f.onBeforeCompile = s.onBeforeCompile; f.customProgramCacheKey = s.customProgramCacheKey; haunt(f); ghosts.set(s, f); } if (s.color) f.color.copy(s.color); f.map = s.map || null;
+    m.userData.alive = s; m.userData.shades = m.castShadow; m.material = f; m.castShadow = false;
+  };
+  walk(avatar.body);
+}
+// UNDERKILL: a block of ice around someone, with spikes where it stands
+let lump = null;
+export function iceLook(avatar, on) {
+  if (!!avatar.iced === !!on) return; if (!on) { for (const m of avatar.iced) m.removeFromParent(); avatar.iced = null; return; }
+  coldLook(avatar, false); coldLook(avatar, true);
+  if (!lump) {   // (a box with its corners knocked about, in flat faces)
+    const b = new THREE.BoxGeometry(1, 1, 1, 3, 4, 2), p = b.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = k => noise(x * 5.3 + k, y * 6.1 + 3, z * 4.7 + k * 2) - 0.5, r = 1 - 0.2 * smooth(0.1, 0.5, y) - 0.16 * (abs(x) > 0.45 && abs(z) > 0.45 ? 1 : 0); p.setXYZ(i, x * 4.9 * r + n(1) * 0.75, (y + 0.5) * 6.5 + (y > -0.45 ? n(2) * 0.9 : 0), z * 3.1 * r + n(3) * 0.6); }
+    lump = b.toNonIndexed(); lump.computeVertexNormals(); const q = lump.attributes.position, c = []; for (let i = 0; i < q.count; i++) { const k = 0.72 + 0.28 * smooth(0, 6, q.getY(i)); c.push(0.6 * k, 0.86 * k, k); } lump.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  }
+  const m = new THREE.Mesh(lump, material('block')), list = [m]; m.renderOrder = 4; avatar.body.add(m);
+  for (const [x, z, s, h, a, b] of [[-2.1, 1.1, 3.2, 3.4, 0.25, 0.3], [-1.1, 1.65, 2.6, 2.4, 0.35, 0.1], [0.4, 1.7, 3, 3, 0.3, -0.1], [1.7, 1.3, 3.4, 3.7, 0.25, -0.3], [2.4, 0, 2.6, 2.6, 0, -0.4], [1.5, -1.4, 3, 3.1, -0.3, -0.25], [-0.5, -1.6, 2.8, 2.7, -0.35, 0.1], [-2, -1, 3, 3.3, -0.2, 0.35]]) { const k = new THREE.Mesh(shardGeo(), material('ice')); k.position.set(x, -0.1, z); k.rotation.set(a, 0, b); k.scale.set(s, h, s); k.castShadow = true; avatar.body.add(k); list.push(k); }
+  avatar.iced = list;
+}
 // Frost over the whole body: a rimed skin, icicles on the shoulders and arms, snow on the head
 const rime = () => drawTex('slap-rime', 256, 256, g => { const r = rng(8); g.clearRect(0, 0, 256, 256); for (let i = 0; i < 260; i++) { const e = r() * 4 | 0, u = r() * 256, d = r() ** 2 * 120, [x, y] = [[u, d], [u, 256 - d], [d, u], [256 - d, u]][e], s = 5 + r() * 15, a = r() * PI; g.strokeStyle = `rgba(${225 + r() * 30 | 0},247,255,${0.55 + r() * 0.4})`; g.lineWidth = 1.5 + r() * 2; for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(x - cos(a + k * PI / 3) * s, y - sin(a + k * PI / 3) * s); g.lineTo(x + cos(a + k * PI / 3) * s, y + sin(a + k * PI / 3) * s); g.stroke(); } } g.globalCompositeOperation = 'destination-over'; g.fillStyle = 'rgba(176,220,244,.42)'; g.fillRect(0, 0, 256, 256); });
-let shard = null; const FULL = [0, 0, 585, 559], ALL = [FULL, FULL, FULL, FULL, FULL, FULL];
+let shard = null; const shardGeo = () => { if (!shard) { shard = new THREE.LatheGeometry([[0.1, 0], [0.09, 0.16], [0.001, 0.62]].map(q => new THREE.Vector2(...q)), 5).toNonIndexed(); shard.computeVertexNormals(); const n = shard.attributes.position.count; shard.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [0.62, 0.86, 1][i % 3]), 3)); } return shard; };
+const FULL = [0, 0, 585, 559], ALL = [FULL, FULL, FULL, FULL, FULL, FULL];
 export function coldLook(avatar, on) {
   if (!!avatar.frozen === !!on) return; if (!on) { for (const m of avatar.frozen) m.removeFromParent(); avatar.frozen = null; return; }
   const list = [], J = avatar.joints, skin = (made.rime = made.rime || new THREE.MeshStandardMaterial({ map: rime(), transparent: true, depthWrite: false, roughness: 0.25, polygonOffset: true, polygonOffsetFactor: -3 })), add = (to, geo, m, p, r, s) => { const x = new THREE.Mesh(geo, m); x.position.set(...p); if (r) x.rotation.set(...r); if (s) x.scale.set(...s); x.receiveShadow = true; to.add(x); list.push(x); };
   add(avatar.torso, block(2.07, 2.07, 1.07, 0.1, ALL, 'rime'), skin, [0, 0, 0]); for (const k of ['armL', 'armR', 'legL', 'legR']) add(J[k], block(1.07, 2.07, 1.07, 0.1, ALL, 'rime'), skin, [0, -1, 0]); add(J.head, block(1.32, 1.32, 1.32, 0.12, ALL, 'rime'), skin, [0, 0, 0]);
-  if (!shard) { shard = new THREE.LatheGeometry([[0.1, 0], [0.09, 0.16], [0.001, 0.62]].map(q => new THREE.Vector2(...q)), 5).toNonIndexed(); shard.computeVertexNormals(); const n = shard.attributes.position.count; shard.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [0.62, 0.86, 1][i % 3]), 3)); }
-  const ice = material('ice'), pi = PI; for (const [j, x, y, z, s] of [['armL', -0.3, 0, 0.35, 0.8], ['armL', 0.15, 0, -0.2, 1.1], ['armL', 0.38, 0, 0.3, 0.7], ['armR', -0.35, 0, 0.25, 1], ['armR', 0.05, 0, -0.3, 0.75], ['armR', 0.3, 0, 0.35, 0.65]]) add(J[j], shard, ice, [x, y - 0.02, z], [z * 0.8, 0, -x], [s, s, s]);
+  shardGeo(); const ice = material('ice'), pi = PI; for (const [j, x, y, z, s] of [['armL', -0.3, 0, 0.35, 0.8], ['armL', 0.15, 0, -0.2, 1.1], ['armL', 0.38, 0, 0.3, 0.7], ['armR', -0.35, 0, 0.25, 1], ['armR', 0.05, 0, -0.3, 0.75], ['armR', 0.3, 0, 0.35, 0.65]]) add(J[j], shard, ice, [x, y - 0.02, z], [z * 0.8, 0, -x], [s, s, s]);
   for (const [j, x, y, z, s] of [['head', 0.45, -0.62, 0.5, 0.5], ['head', -0.4, -0.62, 0.55, 0.65], ['head', -0.55, -0.62, -0.2, 0.5], ['armL', 0.35, -2, 0.4, 0.7], ['armL', -0.2, -2, 0.42, 0.95], ['armL', 0.4, -2, -0.3, 0.6]]) add(J[j], shard, ice, [x, y + 0.04, z], [pi, 0, 0], [s, s, s]);
   avatar.frozen = list;
 }

@@ -1,14 +1,22 @@
 // Slapfall: everyone in the game at the same time, on Firebase's Realtime Database (the section "slapfall" of
 // database.rules.json).
 //   roster/{name}   name, glove, slaps, m (the place), look, emote, fx (slap effect), ghost, out (until when OVERKILL is
-//                   out), s (which window of yours it is), t. Only written when something changes. The Owner's bot has
-//                   bot (its glove), bm, bg and bo there: its place, ghost and out.
+//                   out), ice (until when they are frozen), room (whose BOT MODE they are in), nap (their window is
+//                   hidden), s (which window of yours it is), t. Only written when something changes. b0 to b17: their bots,
+//                   each one as "glove|place|ghost|out until|frozen until" (botWord).
 //   pos/{name}      m, x, y, z, r, a (0 stands, 1 runs, 2 in the air, 3 tumbling, 4 knocked down), hp, t. Ten times a
-//                   second, and only while someone else is in the same place. bm, bx, by, bz, br, ba, bh: the bot's.
+//                   second, and only while someone else is in the same place. b0 to b17: the bots', "m,x,y,z,r,a,hp".
 //   hits/{victim}   a slap: the one who was hit checks it, throws themselves, and answers in ok/{slapper}.
 //   fx              what others should see: swings, slaps, dashes. Each one deletes itself after 4 seconds.
 //   palms/{i}       when a coconut was picked and by whom.       tour/in, tour/out: who joined which tournament, who is out.
 // Everything of yours goes away when you leave or disconnect.
+// Somebody with bots in BOT MODE and nobody else in there sends nothing about them: then they are only in their own game.
+import { placeOf } from './rules.js';
+
+export const botWord = b => [b.glove, b.m, b.ghost ? 1 : '', b.out || '', b.ice || ''].join('|');
+// the bots in somebody's roster entry
+export const botsOf = d => Object.keys(d).filter(k => /^b\d\d?$/.test(k) && typeof d[k] === 'string').map(k => { const [glove, m, ghost, out, ice] = d[k].split('|'); return { i: +k.slice(1), glove, m, room: d.room, ghost: ghost === '1', out: +out || 0, ice: +ice || 0 }; });
+
 export function createNet(rtdb, firebase, uid, on) {
   const ref = p => rtdb.ref('slapfall/' + p), offs = [], roster = {}, tour = { in: {}, out: {} };
   // Their name is the one on their account (on.nameOf), not what their game says: anybody can send any name.
@@ -25,8 +33,9 @@ export function createNet(rtdb, firebase, uid, on) {
   const now = () => Date.now() + offset, quiet = p => p.catch(() => {});
   const listen = (r, ev, fn) => { r.on(ev, fn, () => {}); offs.push(() => r.off(ev, fn)); };
 
-  // positions are only sent and read while someone else is in your place (or a bot is there, or someone where yours is)
-  const company = () => Object.keys(roster).some(k => { const v = roster[k]; return k !== uid && (v.m === info.m || (info.bm && v.m === info.bm) || (v.bm && v.bm === info.m)); });
+  // positions are only sent and read while someone else is in your place (or their bot is there, or someone where yours is)
+  let people = new Set();   // the places the others are in
+  const company = () => { const at = placeOf(info), theirs = Object.keys(roster).filter(k => k !== uid).map(k => roster[k]); people = new Set(theirs.map(placeOf)); return people.has(at) || theirs.some(v => botsOf(v).some(b => placeOf(b) === at)) || botsOf(info).some(b => people.has(placeOf(b))); };
   function stream() {
     if (closed || company() === !!posOff) return;
     if (posOff) { posOff(); posOff = null; quiet(mine.pos.remove()); return; }
@@ -35,7 +44,7 @@ export function createNet(rtdb, firebase, uid, on) {
     posOff = () => { r.off('child_added', add); r.off('child_changed', add); r.off('child_removed', gone); };
   }
   function here() {   // (again after the connection was lost: the database has removed everything of ours by then)
-    for (const r of Object.values(mine)) r.onDisconnect().remove();
+    for (const r of Object.values(mine)) quiet(r.onDisconnect().remove());
     mine.roster.set({ ...info, s: sid, t: firebase.database.ServerValue.TIMESTAMP }).catch(e => { if (on.denied) on.denied(e); });
     if (tin) quiet(mine.in.set(tin)); if (tout) quiet(mine.out.set(tout));
     lastKey = '';
@@ -63,17 +72,19 @@ export function createNet(rtdb, firebase, uid, on) {
       listen(ref('palms'), 'child_added', palm); listen(ref('palms'), 'child_changed', palm);
       for (const k of ['in', 'out']) listen(ref('tour/' + k), 'value', s => { tour[k] = s.val() || {}; });
     },
-    update(part) { if (!info) return; Object.assign(info, part); quiet(mine.roster.update(part)); if (part.m || 'bm' in part) { lastKey = ''; stream(); } },
-    // soon: don't wait for the next tenth of a second (you were just thrown). p: null while only your bot is to be seen
-    sendPos(p, soon, bot) {
-      if (!posOff) return; const n = Date.now(), wait = n - last; if (wait < (soon ? 30 : 95)) return; const f = q => +q.toFixed(2);
-      const v = p ? { m: info.m, x: f(p.x), y: f(p.y), z: f(p.z), r: f(p.r), a: p.a, hp: p.hp } : { m: '-', x: 0, y: 0, z: 0, r: 0, a: 0, hp: 0 }; if (bot) Object.assign(v, { bm: bot.m, bx: f(bot.x), by: f(bot.y), bz: f(bot.z), br: f(bot.r), ba: bot.a, bh: bot.hp }); const key = Object.values(v).join(); if (key === lastKey && wait < 3000) return;
+    update(part) { if (!info) return; Object.assign(info, part); quiet(mine.roster.update(part)); if (part.m || Object.keys(part).some(k => /^b\d/.test(k))) { lastKey = ''; stream(); } },
+    with: d => people.has(placeOf(d)),   // (is somebody else there?)
+    // soon: don't wait for the next tenth of a second (you were just thrown). p: null while only your bots are to be seen.
+    // Many bots at once go a little less often.
+    sendPos(p, soon, bots = []) {
+      if (!posOff) return; const n = Date.now(), wait = n - last, seen = bots.filter(b => people.has(placeOf(b))); if (wait < (soon ? 30 : seen.length > 3 ? 130 : 95)) return; const f = q => +q.toFixed(2);
+      const v = p ? { m: info.m, x: f(p.x), y: f(p.y), z: f(p.z), r: f(p.r), a: p.a, hp: p.hp } : { m: '-', x: 0, y: 0, z: 0, r: 0, a: 0, hp: 0 }; for (const b of seen) v['b' + b.i] = [b.m, f(b.x), f(b.y), f(b.z), f(b.r), b.a, b.hp].join(); const key = Object.values(v).join(); if (key === lastKey && wait < 3000) return;
       last = n; lastKey = key; v.t = Math.round(now()); quiet(mine.pos.set(v));
     },
     hidePos() { lastKey = ''; quiet(mine.pos.remove()); },
     hit(to, h) { quiet(ref('hits/' + to).push({ ...h, from: uid, t: Math.round(now()) })); },
     ok(to) { quiet(ref('ok/' + to).push({ by: uid, t: Math.round(now()) })); },
-    fx(f, m = info.m) { if (!company()) return; const r = ref('fx').push(); quiet(r.set({ ...f, uid, m, t: Math.round(now()) })); setTimeout(() => quiet(r.remove()), 4000); },
+    fx(f, d = info) { if (!people.has(placeOf(d))) return; const r = ref('fx').push(); quiet(r.set({ ...f, uid, m: d.m, ...(d.m === 'bots' ? { room: d.room } : {}), t: Math.round(now()) })); setTimeout(() => quiet(r.remove()), 4000); },
     palm(i, golden) { quiet(ref('palms/' + i).set({ by: uid, t: Math.round(now()), golden: !!golden })); },
     tourIn(slot) { tin = slot || 0; if (slot) tout = 0; quiet(slot ? mine.in.set(slot) : mine.in.remove()); if (slot) quiet(mine.out.remove()); },
     tourOut(slot) { tout = slot || 0; quiet(slot ? mine.out.set(slot) : mine.out.remove()); },

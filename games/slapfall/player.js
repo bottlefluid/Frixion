@@ -4,9 +4,9 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 import { createF6 } from '../avatar/f6.js';
 import { ITEMS, cleanLook, cleanItem, lookIds } from '../avatar/items.js';
 import { GRAVITY, HP, COLD } from './rules.js';
-import { wearGlove, swingPose, tumblePose, ghostLook, coldLook } from './gloves.js';
+import { wearGlove, swingPose, tumblePose, ghostLook, coldLook, spiritLook, iceLook } from './gloves.js';
 
-export const RUN = 24, JUMP = Math.sqrt(2 * GRAVITY * 7), R = 0.7, H = 5, STEP = 2;
+export const RUN = 24, FLY = 40, JUMP = Math.sqrt(2 * GRAVITY * 7), R = 0.7, H = 5, STEP = 2;
 export const HIT_AT = 0.09, SWING = 0.4, FREEZE = 0.045;   // seconds: when a slap lands, how long the swing takes, how long a hit stands still
 const turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -36,20 +36,27 @@ export function createPerson(scene, { name, glove, still, low, mine }) {
   const root = new THREE.Group(), a = createF6({ name }), tag = createTag(); root.add(a.body, tag); tag.visible = !mine; scene.add(root);
   const hand = wearGlove(a, glove, { still });
   let blob = null; if (low) { blob = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false })); blob.rotation.x = -Math.PI / 2; blob.renderOrder = 1; root.add(blob); }
-  let tagY = a.top() + 0.9, cold = false, ghost = false, burnt = false;
+  let tagY = a.top() + 0.9, cold = false, ghost = false, burnt = false, spirit = false, iced = false, glide = 0;
   const p = {
     root, a, hand, tag, swing: null, side: 1, freeze: 0, squash: 0, lean: 0, tilt: 0, tumbled: 0, spin: 1, down: 0,
     slap() { p.side = -p.side; p.swing = { t: 0, side: p.side }; },
-    fit() { tagY = a.top() + 0.9; },
+    fit() { tagY = a.top() + 0.9; if (spirit) spiritLook(a, true); },
     ghost(on) { if (on === ghost) return; ghost = on; ghostLook(a, on, !!mine); },
-    cold(on) { if (on === cold) return; cold = on; coldLook(a, on); },
+    cold(on) { if (on === cold) return; cold = on; if (!iced) coldLook(a, on); },
     get isCold() { return cold; },
+    // SPECTATOR's body. UNDERKILL's ice: you stay the way you were when it got you
+    spirit(on) { if (on === spirit) return; spirit = on; spiritLook(a, on); },
+    ice(on) { if (on === iced) return; iced = on; p.swing = null; iceLook(a, on); if (!on && !cold) coldLook(a, false); },
+    get isIced() { return iced; },
     // One frame. s: { speed, act (0 to 4, see net.js), emote, lean, tilt, ground (how far down it is) }. Standing still for a hit stops it all.
     animate(dt, t, s) {
       const f = Math.min(p.freeze, dt); p.freeze -= f; dt -= f; hand.tick(dt, t);
       if (dt <= 0) return;
-      const act = s.act, loose = act >= 3;
-      a.move(dt, loose ? 0 : s.speed, act === 2, loose ? null : s.emote, loose ? 'still' : null);
+      if (blob) { const d = s.ground; blob.visible = d < 30 && !ghost; blob.position.y = 0.08 - d; blob.scale.setScalar(clamp(1 - d / 34, 0.2, 1)); }
+      if (iced && s.act !== 4) return;
+      const act = s.act, loose = act >= 3, afloat = spirit && act === 2;
+      a.move(dt, loose || afloat ? 0 : s.speed, act === 2 && !afloat, loose ? null : s.emote, loose || afloat ? 'still' : null);
+      if (afloat) hover(dt, t, s.speed); else glide = 0;
       if (!loose) hand.carry(dt, { speed: s.speed, air: act === 2, busy: !!s.emote });
       if (act === 3) { p.tumbled += dt; tumblePose(a, p.tumbled, p.spin); } else p.tumbled = 0;
       if (act === 4) {   // knocked down: over backwards, and embers after that
@@ -65,12 +72,17 @@ export function createPerson(scene, { name, glove, still, low, mine }) {
         const w = p.swing; w.t += dt; if (w.t >= SWING) p.swing = null;
         else swingPose(a, w.t < HIT_AT ? 0.45 * w.t / HIT_AT : 0.45 + 0.55 * (1 - (1 - (w.t - HIT_AT) / (SWING - HIT_AT)) ** 1.7), w.side);
       }
-      if (blob) { const d = s.ground; blob.visible = d < 30 && !ghost; blob.position.y = 0.08 - d; blob.scale.setScalar(clamp(1 - d / 34, 0.2, 1)); }
     },
     // the name keeps its size on screen a little when someone is far away, or right in front of the camera
     place(pos, yaw, y = 0, camPos) { root.position.set(pos.x, pos.y + y, pos.z); root.rotation.y = yaw; if (tag.visible) { const d = Math.hypot(camPos.x - pos.x, camPos.y - pos.y, camPos.z - pos.z), k = (d < 15 ? Math.max(0.4, d / 15) : clamp(d / 34, 1, 2.4)) * 6.4; tag.scale.set(k, k * 176 / 512, 1); tag.position.y = tagY; } },
-    dispose() { scene.remove(root); ghostLook(a, false, !!mine); hand.dispose(); a.dispose(); tag.gone(); if (blob) { blob.geometry.dispose(); blob.material.dispose(); } },
+    dispose() { scene.remove(root); ghostLook(a, false, !!mine); spiritLook(a, false); hand.dispose(); a.dispose(); tag.gone(); if (blob) { blob.geometry.dispose(); blob.material.dispose(); } },
   };
+  // a ghost in the air: upright and swaying when it stays where it is, leaning far forward with its legs behind it when it flies
+  function hover(dt, t, speed) {
+    glide += (Math.min(1, speed / FLY) - glide) * (1 - Math.exp(-dt * 5)); const w = (f, q, k) => (still ? 0 : Math.sin(t * f + q) * k), J = a.joints, B = a.body, lean = 0.1 + 0.95 * glide + w(1.3, 0, 0.05);
+    B.rotation.set(lean, 0, w(0.9, 1, 0.05)); B.position.set(0, 3 - 3 * Math.cos(lean) + w(1.7, 0, 0.16), -3 * Math.sin(lean));   // (turned around the middle of the body)
+    J.head.rotation.x = -0.75 * lean; J.legR.rotation.set(0.16 + 0.3 * glide + w(1.6, 0, 0.14), 0, -0.03); J.legL.rotation.set(0.34 + 0.16 * glide + w(1.6, 1.4, 0.16), 0, 0.03); J.armL.rotation.set(0.25 + 0.75 * glide + w(1.4, 2, 0.12), 0, 0.3 + w(1.2, 0, 0.07));
+  }
   // to embers: dark, then smaller and gone
   function burn(k) {
     if (!k && !burnt) return; burnt = k > 0; a.body.visible = k < 1;
@@ -98,17 +110,20 @@ export { cleanLook };
 // hooks: jump(), land(speed, thrown), wall(speed), step()
 export function createRunner(hooks) {
   const V = () => new THREE.Vector3(), from = V(), at = { x: 0, y: 0, z: 0 }, pre = { x: 0, y: 0, z: 0 };
-  const p = { pos: V(), vel: V(), yaw: 0, ground: true, airT: 0, lag: 0, camLag: 0, fly: null, skid: 0, dash: null, on: null, want: 0, slow: 0, down: 0, stride: 0, moving: false, bumped: false, turn: 0, act: 0 };
+  const p = { pos: V(), vel: V(), yaw: 0, ground: true, airT: 0, lag: 0, camLag: 0, fly: null, free: false, skid: 0, dash: null, on: null, want: 0, slow: 0, down: 0, stride: 0, moving: false, bumped: false, turn: 0, act: 0 };
   let walk = null, slip = null;
 
   p.enter = place => { walk = place.walk; slip = place.place.slip || null; };
-  p.put = (x, y, z, ry) => { p.pos.set(x, y, z); p.vel.set(0, 0, 0); p.yaw = ry; p.fly = p.dash = p.on = null; p.skid = p.slow = p.down = p.lag = p.camLag = p.airT = p.want = p.act = 0; p.ground = true; };
+  p.put = (x, y, z, ry) => { p.pos.set(x, y, z); p.vel.set(0, 0, 0); p.yaw = ry; p.fly = p.dash = p.on = null; p.free = false; p.skid = p.slow = p.down = p.lag = p.camLag = p.airT = p.want = p.act = 0; p.ground = true; };
   // thrown: (x, z) is the direction, up and out how fast. You tumble until you land.
-  p.launch = (x, z, up, out) => { const l = Math.hypot(x, z) || 1; p.vel.set(x / l * out, up, z / l * out); p.fly = { t: 0 }; p.dash = null; p.on = null; p.skid = 0; p.ground = false; p.airT = 0.2; p.lag = p.camLag = 0; };
+  p.launch = (x, z, up, out) => { const l = Math.hypot(x, z) || 1; p.vel.set(x / l * out, up, z / l * out); p.fly = { t: 0 }; p.free = false; p.dash = null; p.on = null; p.skid = 0; p.ground = false; p.airT = 0.2; p.lag = p.camLag = 0; };
   // Fart Blast: 20 studs on the ground, 46 in the air, fast at first and easing out
   p.blast = (x, z) => { const air = !p.ground, far = air ? 45.5 : 20.5, T = air ? 0.72 : 0.36; p.dash = { x, z, T, v: 2 * far / T, t: 0, air }; if (air) p.vel.y = Math.max(p.vel.y, 13); p.vel.x = p.vel.z = 0; };
 
-  // dt: this frame. i: { x, z (where to, in the world, 0 to 1 long), jump (held), face (the way to look, or null) }
+  // SPECTATOR flies: no weight, no jumping, and never higher or farther out than `most`
+  p.float = (on, most) => { p.free = on; p.most = most; p.fly = p.dash = p.on = null; p.skid = p.want = 0; if (on) { p.ground = false; p.airT = 0.1; p.vel.y = Math.max(p.vel.y, 12); } };
+
+  // dt: this frame. i: { x, z (where to, in the world, 0 to 1 long), y (only while you fly: up or down), jump (held), face (the way to look, or null) }
   p.move = (dt, i) => {
     { const e = Math.exp(-dt * 26); p.lag *= e; p.camLag *= Math.exp(-dt * 11); }
     p.slow = Math.max(0, p.slow - dt); p.want = i.press ? 0.12 : Math.max(0, p.want - dt);
@@ -122,6 +137,12 @@ export function createRunner(hooks) {
   function step(dt, i) {
     from.copy(p.pos); const v = p.vel;
     p.skid = Math.max(0, p.skid - dt);
+    if (p.free && !p.down) {
+      const e = Math.exp(-dt * 5), go = (k, to) => { p.pos[k] += to * dt + (v[k] - to) * (1 - e) / 5; v[k] = to + (v[k] - to) * e; }, m = p.most, far = Math.hypot(p.pos.x - m.x, p.pos.z - m.z);
+      go('x', i.x * FLY); go('y', (i.y || 0) * FLY); go('z', i.z * FLY);
+      if (far > m.r) { const k = m.r / far; p.pos.x = m.x + (p.pos.x - m.x) * k; p.pos.z = m.z + (p.pos.z - m.z) * k; } p.pos.y = clamp(p.pos.y, m.low, m.high);
+      collide(false); p.ground = false; p.airT += dt; return;
+    }
     if (p.down) { v.x *= Math.exp(-dt * 5); v.z *= Math.exp(-dt * 5); p.pos.x += v.x * dt; p.pos.z += v.z * dt; }
     else if (p.fly) { p.fly.t += dt; v.x += i.x * 11 * dt; v.z += i.z * 11 * dt; p.pos.x += v.x * dt; p.pos.z += v.z * dt; }
     else {
