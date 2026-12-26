@@ -7,7 +7,7 @@
 (() => {
   'use strict';
   const VIEW = './season-view.js?v=6', CSS = 'season.css?v=3';
-  const RECAP = './recap.js?v=2', RECAP_CSS = 'recap.css?v=1';
+  const RECAP = './recap.js?v=3', RECAP_CSS = 'recap.css?v=1';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const S = { uid: '', st: null, at: 0, skew: 0, busy: null, err: '', phase: null, due: 0, view: null, css: null, tries: 0 };
   const subs = new Set(), ticks = new Set();
