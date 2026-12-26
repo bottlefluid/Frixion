@@ -354,6 +354,7 @@ section('11. The Owner\'s tools');
   // UNDERKILL, SPECTATOR and BOT MODE
   await give('Two', { gloves: ['default'], barred: [], slaps: 999, total: 999, glove: 'default', x2: false }); await fresh('Two', 'Vic'); await slap('Vic', 'sync', { got: { Two: 1 }, area: 'normal' });
   r = await save('Two'); check('UNDERKILL is there at 1,000 slaps, not before', r.slaps === 1000 && r.gloves.includes('underkill') && !R.unlockedBy(999).includes('underkill'), r);
+  check('The Flex is there at 100,000 slaps, not before; one slap is enough, and bots don\'t get it by themselves', R.unlockedBy(1e5).includes('flex') && !R.unlockedBy(99999).includes('flex') && R.knocksOut('flex') && R.knocksOut('overkill') && !R.knocksOut('underkill') && !R.knocksOut('twin') && R.GLOVE.flex.power === 20 && R.GLOVE.flex.speed === 32 && Array.from({ length: 400 }, (_, i) => R.botGlove(() => (i % 100) / 100)).every(id => id !== 'flex'));
   check('and it can be worn', (await slap('Two', 'wear', { glove: 'underkill' })).me.glove === 'underkill' && (await slap('Vic', 'wear', { glove: 'underkill' })).status === 403);
   await fresh('Two', 'Vic'); const calm = await save('Two'); await slap('Vic', 'sync', { got: { Two: 3 }, area: 'bots' }); check('slaps in BOT MODE count for nobody', JSON.stringify([(await save('Two')).slaps, (await save('Two')).hits]) === JSON.stringify([calm.slaps, calm.hits]), await save('Two'));
   check('SPECTATOR isn\'t for slaps', !R.unlockedBy(1e15).includes('spectator') && (await slap('Two', 'wear', { glove: 'spectator' })).status === 403);

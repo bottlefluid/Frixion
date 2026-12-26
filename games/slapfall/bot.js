@@ -2,7 +2,7 @@
 // reach and the waits of a player. createBot: what one decides and does, which runs in one game only (slapfall.js says who is
 // there and carries out its slaps). doll: how it looks, for everyone.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { GLOVE, waitOf, REACH, HP, launch } from './rules.js';
+import { GLOVE, waitOf, REACH, HP, launch, knocksOut, outFor } from './rules.js';
 import { createRunner, R, STEP, HIT_AT } from './player.js';
 import { createWays, steer } from './ways.js';
 import { block } from '../avatar/f6.js';
@@ -32,7 +32,7 @@ export function createBot(act) {
     freeze(until) { b.ice = until; strikes = []; aim = null; path = null; hop = 0; run.dash = null; },
     // it was slapped with id
     hit(id, dx, dz) {
-      const L = launch(GLOVE[id].power); strikes = []; path = null; hop = 0; sees = 0; next = Math.max(next, act.now() + 250); if (id === 'overkill') b.dead = act.now() + 2000;
+      const L = launch(GLOVE[id].power); strikes = []; path = null; hop = 0; sees = 0; next = Math.max(next, act.now() + 250); if (knocksOut(id)) b.dead = act.now() + outFor(id);
       run.launch(dx, dz, L.up, L.out);
     },
     tick,
@@ -52,7 +52,7 @@ export function createBot(act) {
     run.move(dt, I); run.on = run.ground ? act.under(run.pos, w) : run.on && act.above(run.on, run.pos) ? run.on : null;
     if (run.ground && !run.fly && ways.ready) home = ways.near(run.pos.x, run.pos.y, run.pos.z) || home;
     for (const s of strikes) if ((s.left -= dt) <= 0) { s.done = true; strike(s.id, people); } if (strikes.length) strikes = strikes.filter(s => !s.done);
-    if (b.held === 'overkill' && !b.dead && n > from && n > b.ice) for (const p of people) { const dx = p.x - run.pos.x, dz = p.z - run.pos.z, d = Math.hypot(dx, dz); if (d < REACH.touch && Math.abs(p.y - run.pos.y) < 4.6 && !((burnt.get(p.id) || 0) > n)) { burnt.set(p.id, n + 2600); act.land(p, 'overkill', dx / (d || 1), dz / (d || 1), true); if (b.held !== 'overkill') break; } }
+    if (b.held === 'overkill' && !b.dead && n > from && n > b.ice) for (const p of people) { const dx = p.x - run.pos.x, dz = p.z - run.pos.z, d = Math.hypot(dx, dz); if (d < REACH.touch && Math.abs(p.y - run.pos.y) < 4.6 && !((burnt.get(p.id) || 0) > n)) { burnt.set(p.id, n + outFor('overkill') + 600); act.land(p, 'overkill', dx / (d || 1), dz / (d || 1), true); if (b.held !== 'overkill') break; } }
     geysers(t);
     if (run.pos.y < (w.place.kill ?? -70)) { b.away = n + 1600; act.gone(); } else if (b.dead && n > b.dead) { b.away = n + 900; act.gone(); }
   }
@@ -131,7 +131,7 @@ export function createBot(act) {
     const q = run.pos, yaw = aim ? aim.a : run.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw); let any = false;
     for (const p of people) {
       const x = p.x - q.x, z = p.z - q.z, d = Math.hypot(x, z); if (d > REACH.far || Math.abs(p.y - q.y) > REACH.high || (d >= 1.6 && Math.abs(turned(Math.atan2(x, z), yaw)) > SIDE)) continue;
-      const dx = fx * 0.55 + x / (d || 1) * 0.45, dz = fz * 0.55 + z / (d || 1) * 0.45, l = Math.hypot(dx, dz) || 1; if (id === 'overkill') burnt.set(p.id, act.now() + 2600); act.land(p, id, dx / l, dz / l, false); any = true;
+      const dx = fx * 0.55 + x / (d || 1) * 0.45, dz = fz * 0.55 + z / (d || 1) * 0.45, l = Math.hypot(dx, dz) || 1; if (knocksOut(id)) burnt.set(p.id, act.now() + outFor(id) + 600); act.land(p, id, dx / l, dz / l, false); any = true;
     }
     if (any && b.ghost) see();
   }

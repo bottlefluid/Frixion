@@ -1,5 +1,5 @@
 // Slapfall: what moves around a glove. OVERKILL: dark curls of smoke, red bolts now and then, sparks (pale smoke once it has
-// gone out). UNDERKILL: the same in blue. Phantom: thin smoke, and SPECTATOR even less. Frostbite: snow. All of one glove is one
+// gone out). UNDERKILL: the same in blue. Phantom: thin smoke, and SPECTATOR even less. Frostbite: snow. The Flex: gold dust. All of one glove is one
 // draw call, and it lives in the world, not in the glove, so it stays behind for a moment when the glove moves.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { drawTex } from '../avatar/f6.js';
@@ -45,6 +45,7 @@ const LIKE = {
   ash: { dark: '#8c8783', mid: '#dcd8d3', glow: '#000000', core: '#ffffff', smoke: [9, 0.7, 3, 0.9, 2.2, 0.5], bolts: 0, sparks: 0 },
   shade: { dark: '#2a2738', mid: '#8f8ab0', glow: '#000000', core: '#c9c5e6', smoke: [9, 0.34, 3.2, 0.8, 1.7, 0.62], bolts: 0, sparks: 0 },
   snow: { dark: '#ffffff', mid: '#ffffff', glow: '#000000', core: '#ffffff', smoke: [0], bolts: 0, sparks: 0, flakes: 14 },
+  gold: { dark: '#8a5a10', mid: '#ffce5a', glow: '#ffb42e', core: '#fff4cf', smoke: [0], bolts: 0, sparks: 8 },
 };
 const mats = {};
 const material = kind => mats[kind] || (mats[kind] = new THREE.ShaderMaterial({

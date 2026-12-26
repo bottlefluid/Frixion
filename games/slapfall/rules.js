@@ -6,7 +6,7 @@
 // power: how many studs one slap throws someone (below 0: the other way, towards the slapper and past them).
 // speed: 10 is one slap a second, 20 would be two, and with 0 it can't slap at all.
 // kind: how you get it ('slaps', 'paid'; 'badge' comes later). cooldown: the ability's, in seconds.
-// second: what E does beside a passive ability.
+// second: what E does beside a passive ability. damage: what one slap takes from their health.
 // The pedestals, the Inventory and the Shop go by price, so a new glove always lands between the right two.
 const LIST = [
   { id: 'default', name: 'Default', kind: 'slaps', cost: 0, power: 30, speed: 10, ability: 'Fart Blast', cooldown: 5,
@@ -19,9 +19,11 @@ const LIST = [
     text: 'Press E to turn invisible until you slap someone or press E again.' },
   { id: 'underkill', name: 'UNDERKILL', kind: 'slaps', cost: 1000, power: -20, speed: 24, ability: 'Cold Touch', passive: true,
     text: 'Whoever slaps you freezes for 5 seconds, and OVERKILL goes out. If you slap someone, you freeze for 5 seconds.' },
+  { id: 'flex', name: 'The Flex', kind: 'slaps', cost: 100000, power: 20, speed: 32, damage: 100, ability: 'Gold Touch', passive: true,
+    text: 'One slap empties their health bar and turns them into gold.' },
   { id: 'spectator', name: 'SPECTATOR', kind: 'paid', cost: 0, item: 'spectator', power: 0, speed: 0, ability: 'Invincibility', passive: true, second: 'Fly',
     text: 'Nobody can slap you, and you can\'t slap anyone. Press E to fly, and press E again to stop.' },
-  { id: 'overkill', name: 'OVERKILL', kind: 'paid', cost: 0, item: 'overkill', power: Infinity, speed: Infinity, ability: 'Hot Touch', passive: true,
+  { id: 'overkill', name: 'OVERKILL', kind: 'paid', cost: 0, item: 'overkill', power: Infinity, speed: Infinity, damage: 100, ability: 'Hot Touch', passive: true,
     text: 'One touch empties their health bar and throws them. No limit on how fast you slap.' },
 ];
 const usdOf = g => (g.kind === 'paid' ? ITEM[g.item].usd : 0);
@@ -45,6 +47,8 @@ export const ITEM = Object.fromEntries(SHOP.map(i => [i.id, i]));
 export const GLOVES = LIST.slice().sort((a, b) => (a.kind === 'paid') - (b.kind === 'paid') || usdOf(a) - usdOf(b) || a.cost - b.cost);
 export const GLOVE = Object.fromEntries(GLOVES.map(g => [g.id, g]));
 export const isGlove = id => typeof id === 'string' && Object.hasOwn(GLOVE, id);
+export const knocksOut = id => (GLOVE[id].damage || 0) >= HP;   // (one slap and they're out)
+export const outFor = id => (id === 'flex' ? 2600 : 2000);   // ms until they're back in the lobby (The Flex: they stand there in gold for a moment)
 // how long until you can slap again, in milliseconds (speed 0: Infinity, so never)
 export const waitOf = id => (GLOVE[id].speed === Infinity ? 0 : 10000 / GLOVE[id].speed);
 // how many slaps one hit is worth. x2: the pass, or Frixion Pro and up
@@ -118,6 +122,6 @@ export const placeOf = d => (d.m === 'bots' ? 'bots:' + d.room : d.m);
 // or with low graphics). own: how many the Owner can have in the arenas. rare: how often one of them has OVERKILL
 export const BOTS = { n: 8, few: 6, own: 10, rare: 1 / 500, until: Date.UTC(2027, 0, 15, 5) };   // (midnight Eastern after January 14)
 export const botsOpen = now => now < BOTS.until;
-const ORDINARY = GLOVES.filter(g => g.id !== 'overkill' && g.speed > 0).map(g => g.id);
+const ORDINARY = GLOVES.filter(g => !knocksOut(g.id) && g.speed > 0).map(g => g.id);
 // the glove a bot in there gets. roll: 0 to just under 1
 export const botGlove = roll => (roll < BOTS.rare ? 'overkill' : ORDINARY[Math.floor((roll - BOTS.rare) / (1 - BOTS.rare) * ORDINARY.length)] || 'default');

@@ -146,7 +146,7 @@ check('51: Nova\'s Orbs set past the largest number', big.ok && (await doc('user
 x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, side: 'h' });
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
-const EGG_TOTAL = 156;   // every egg the server knows (v4.94 openshut, coldfeet; v4.93 oldnews, fresheyes; v4.92 ringring, micflick, plusone; v4.91 highfive, goldencoco; 124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall; December hohoho, resizer; v4.89 manytitles, emptypockets)
+const EGG_TOTAL = 157;   // every egg the server knows (v4.94 openshut, coldfeet, dinnerbell; v4.93 oldnews, fresheyes; v4.92 ringring, micflick, plusone; v4.91 highfive, goldencoco; 124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall; December hohoho, resizer; v4.89 manytitles, emptypockets)
 // (the Owner's Obtain: without what the server looks at first, and without the pace; those are tested in t-eggs.mjs)
 const testerWas = await doc('users/Tester');
 x = await call('admin', 'egg', { token: tester, ownerGrant: true, egg: 'equilibrium' });

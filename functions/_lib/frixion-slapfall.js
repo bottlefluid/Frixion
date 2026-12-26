@@ -33,7 +33,7 @@ const count = v => (Number.isFinite(v) && v > 0 ? v : 0);
 const whole = (v, min, max) => (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null);
 const fmt = n => Math.floor(n).toLocaleString('en-US');
 const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
-const rateOf = glove => Math.min(HOT, GLOVE[glove].speed / 10);
+const rateOf = glove => (GLOVE[glove].speed === Infinity ? HOT : GLOVE[glove].speed / 10);
 const filled = (left, at, rate, now) => Math.min(rate * HOLDS, left + Math.max(0, now - at) / 1000 * rate);
 const crewOf = v => { const l = list(v).slice(0, BOTS.own).map(id => (isGlove(id) && GLOVE[id].speed > 0 ? id : null)); return l.some(Boolean) ? l : null; };   // (the Owner's bots)
 const nowOf = env => Date.now() + (Number(env && env.SLAPFALL_SHIFT_MS) || 0);   // (the tests move this clock)

@@ -50,6 +50,7 @@ body.slapfall-open { overflow: hidden; }
 .sf-stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: radial-gradient(circle at 40% 32%, #c08e5c, #946036); box-shadow: 0 3px 6px rgba(15, 20, 36, .45), inset 0 0 0 4px #946036, inset 0 0 0 5.5px rgba(243, 234, 215, .55); }
 #slapfall .sf-b { position: absolute; pointer-events: auto; touch-action: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--cream); background: radial-gradient(circle at 42% 30%, #3b4968, var(--navy)); box-shadow: 0 4px 8px rgba(15, 20, 36, .45); opacity: .92; }
 .sf-b::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; border: 1.6px dashed rgba(243, 234, 215, .55); }
+#slapfall.sf-inlobby .sf-b-slap, #slapfall.sf-inlobby .sf-b-act:not(.on) { display: none; }   /* (in the lobby gloves are only put on) */
 .sf-b svg { width: 56%; height: 56%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 #slapfall .sf-b-slap { right: calc(24px + var(--sr)); bottom: 74px; width: 92px; height: 92px; background: radial-gradient(circle at 42% 30%, #dc6850, #a93522); }
 #slapfall .sf-b-jump { right: calc(128px + var(--sr)); bottom: 66px; width: 66px; height: 66px; }

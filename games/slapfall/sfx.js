@@ -148,6 +148,9 @@ const S = {
   overkill: { n: 2, db: 1, far: 2, vary: 0.04, top: 3, rank: 4, make: r => {
     const o = mk(1.3); add(o, smack(r, 0.2, 1.3), 0, 1); sing(o, 0, 1.2, hit(0.2, 0.006, 0.5), slide(120, 41, 0.09)); air(o, r, 0.004, 1.1, hit(0.17, 0.008, 1.4), slide(3600, 260, 0.13), 'lp', 0.8);
     ring(o, 0.002, [[187, 0.3, 0.11], [311, 0.24, 0.09], [502, 0.17, 0.07], [823, 0.1, 0.05], [1270, 0.06, 0.03]]); bits(r, 34, 0.05, 1, early(1.5), (t, k) => air(o, r, t, 0.012, hit(0.0022, 0.0004, mix(r, 0.2, 1) * (1 - k)), mix(r, 1100, 3600), 'bp', 1.6)); return room(drive(o, 1.7), { time: 0.7, size: 0.7, wet: 0.14, dark: 2000 }); } },
+  flex: { n: 2, db: 0, far: 2, vary: 0.02, top: 3, rank: 4, make: r => { const o = mk(1.3); add(o, smack(r, 0.2, 1.1), 0, 1); for (const [t, f, v] of [[0.01, 1180, 0.5], [0.09, 1570, 0.4], [0.17, 2360, 0.4]]) ring(o, t, coin(r, f, v).map(([a, b, c]) => [a, b, c * 3])); return room(o, { time: 0.6, size: 0.5, wet: 0.2 }); } },
+  // somebody of gold falls to pieces: plates and coins on the ground
+  riches: { n: 3, db: -9, far: 1.6, vary: 0.04, make: r => { const o = mk(1.5); air(o, r, 0, 0.09, hit(0.014, 0.0005, 0.7), 1900, 'bp', 0.7); ring(o, 0, [[mix(r, 540, 610), 0.5, 0.14], [mix(r, 1130, 1260), 0.34, 0.11], [mix(r, 2010, 2200), 0.2, 0.07]]); bits(r, 20, 0.03, 0.85, early(1.5), (t, k) => { const v = mix(r, 0.12, 0.42) * (1 - k * 0.75); ring(o, t, coin(r, mix(r, 1250, 2500), v)); air(o, r, t, 0.006, hit(0.001, 0.0003, v * 0.7), 3300, 'bp', 1); }); return room(o, { time: 0.5, size: 0.45, wet: 0.16 }); } },
   equip: { n: 2, db: -10, make: r => { const x = mk(0.5), o = mk(0.5); pushes(x, r, 0, 0.17, line([[0, 65], [0.17, 150]]), swell(0.18, 0.6, 1), 0.0006, 0.5, 0.5); add(o, body(x, [[640, 3, 1.2], [1350, 3, 0.9], [2300, 3, 0.4]], 0), 0, 1.2); air(o, r, 0.02, 0.2, swell(0.2, 0.6, 0.3), 1100, 'bp', 0.9); ring(o, 0.215, [[1480, 0.4, 0.012], [2350, 0.25, 0.01], [610, 0.5, 0.016]]); air(o, r, 0.215, 0.05, hit(0.008, 0.0005, 0.8), 1500, 'bp', 0.8); sing(o, 0.215, 0.1, hit(0.02, 0.002, 0.5), slide(190, 120, 0.02)); return room(o, { time: 0.2, size: 0.25, wet: 0.13 }); } },
   open: { n: 2, db: -15, make: r => { const o = mk(0.34); air(o, r, 0, 0.24, swell(0.24, 0.3, 0.7), line([[0, 500], [0.2, 1500]]), 'bp', 0.9); air(o, r, 0.1, 0.09, swell(0.09, 0.25, 0.5), 900, 'bp', 0.8); ring(o, 0.15, wood(420, 0.25, 0.8)); return o; } },
   close: { n: 2, db: -16, make: r => { const o = mk(0.3); air(o, r, 0, 0.2, swell(0.2, 0.35, 0.7), line([[0, 1400], [0.18, 450]]), 'bp', 0.9); ring(o, 0.13, wood(330, 0.35, 0.8)); return o; } },
@@ -188,9 +191,9 @@ const S = {
   lose: { n: 1, db: -10, vary: 0, rank: 4, make: r => { const o = mk(2.2); pluck(o, r, [['A4', 0], ['F4', 0.26], ['D4', 0.52], ['Bb2', 0.86], ['F3', 0.885], ['D4', 0.91]], { len: 1.25, dull: 0.45, bright: 0.3 }); drum(o, r, 0.86, 0.7, 70); return room(o, { time: 1, size: 0.7, wet: 0.2, dark: 2500 }); } },
 };
 export const NAMES = Object.keys(S);
-// the sounds that are files: [file in sounds/, how loud next to the slap in dB]. overkill has its own slap in it, so
-// slapbig stays quiet; ghost plays again every 1 to 2 seconds for as long as you're invisible.
-const FILES = { slap: ['slap', 0], fart: ['fart', -4], overkill: ['overkill', 2.5], out: ['extinguish', -5], ghost: ['ghost', -10] };
+// the sounds that are files: [file in sounds/, how loud next to the slap in dB]. overkill and flex have their own slap in them,
+// so slapbig stays quiet; ghost plays again every 1 to 2 seconds for as long as you're invisible.
+const FILES = { slap: ['slap', 0], fart: ['fart', -4], overkill: ['overkill', 2.5], flex: ['flex', 2], out: ['extinguish', -5], ghost: ['ghost', -10] };
 
 // how loud something is to the ear: the loudest 60 ms, with the deep end counted less
 function loud(ch) {

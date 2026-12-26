@@ -4,7 +4,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 import { createF6 } from '../avatar/f6.js';
 import { ITEMS, cleanLook, cleanItem, lookIds } from '../avatar/items.js';
 import { GRAVITY, HP, COLD } from './rules.js';
-import { wearGlove, swingPose, tumblePose, ghostLook, coldLook, spiritLook, iceLook } from './gloves.js';
+import { wearGlove, swingPose, tumblePose, ghostLook, coldLook, spiritLook, iceLook, goldLook, dropGold } from './gloves.js';
 
 export const RUN = 24, FLY = 40, JUMP = Math.sqrt(2 * GRAVITY * 7), R = 0.7, H = 5, STEP = 2;
 export const HIT_AT = 0.09, SWING = 0.4, FREEZE = 0.045;   // seconds: when a slap lands, how long the swing takes, how long a hit stands still
@@ -36,11 +36,11 @@ export function createPerson(scene, { name, glove, still, low, mine }) {
   const root = new THREE.Group(), a = createF6({ name }), tag = createTag(); root.add(a.body, tag); tag.visible = !mine; scene.add(root);
   const hand = wearGlove(a, glove, { still });
   let blob = null; if (low) { blob = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false })); blob.rotation.x = -Math.PI / 2; blob.renderOrder = 1; root.add(blob); }
-  let tagY = a.top() + 0.9, cold = false, ghost = false, burnt = false, spirit = false, iced = false, glide = 0;
+  let tagY = a.top() + 0.9, cold = false, ghost = false, burnt = false, spirit = false, iced = false, glide = 0, gold = 0, lean = 0, rock = 0;
   const p = {
     root, a, hand, tag, swing: null, side: 1, freeze: 0, squash: 0, lean: 0, tilt: 0, tumbled: 0, spin: 1, down: 0,
     slap() { p.side = -p.side; p.swing = { t: 0, side: p.side }; },
-    fit() { tagY = a.top() + 0.9; if (spirit) spiritLook(a, true); },
+    fit() { tagY = a.top() + 0.9; if (spirit) spiritLook(a, true); if (gold) goldLook(a, gold * 9 + 0.01, true); },
     ghost(on) { if (on === ghost) return; ghost = on; ghostLook(a, on, !!mine); },
     cold(on) { if (on === cold) return; cold = on; if (!iced) coldLook(a, on); },
     get isCold() { return cold; },
@@ -48,11 +48,15 @@ export function createPerson(scene, { name, glove, still, low, mine }) {
     spirit(on) { if (on === spirit) return; spirit = on; spiritLook(a, on); },
     ice(on) { if (on === iced) return; iced = on; p.swing = null; iceLook(a, on); if (!on && !cold) coldLook(a, false); },
     get isIced() { return iced; },
+    // The Flex: gold from now on, stiff as they were when it hit them. broke: they've just gone to pieces
+    broke: false, gold(on) { if (on === gold > 0) return; if (on) { gold = 1e-4; lean = rock = 0; p.swing = null; p.squash = 0; } else { gold = 0; goldLook(a, 0); a.body.visible = !ghost || !!mine; a.body.rotation.set(0, 0, 0); a.body.position.set(0, 0, 0); } p.broke = false; },
+    get isGold() { return gold > 0; },
     // One frame. s: { speed, act (0 to 4, see net.js), emote, lean, tilt, ground (how far down it is) }. Standing still for a hit stops it all.
     animate(dt, t, s) {
-      const f = Math.min(p.freeze, dt); p.freeze -= f; dt -= f; hand.tick(dt, t);
-      if (dt <= 0) return;
+      const f = Math.min(p.freeze, dt); p.freeze -= f; dt -= f; hand.tick(gold ? 0 : dt, t);
+      if (dt <= 0) { if (gold) goldLook(a, gold * 9 + 0.01); return; }
       if (blob) { const d = s.ground; blob.visible = d < 30 && !ghost; blob.position.y = 0.08 - d; blob.scale.setScalar(clamp(1 - d / 34, 0.2, 1)); }
+      if (gold) { statue(dt, s.act); return; }
       if (iced && s.act !== 4) return;
       const act = s.act, loose = act >= 3, afloat = spirit && act === 2;
       a.move(dt, loose || afloat ? 0 : s.speed, act === 2 && !afloat, loose ? null : s.emote, loose || afloat ? 'still' : null);
@@ -75,13 +79,19 @@ export function createPerson(scene, { name, glove, still, low, mine }) {
     },
     // the name keeps its size on screen a little when someone is far away, or right in front of the camera
     place(pos, yaw, y = 0, camPos) { root.position.set(pos.x, pos.y + y, pos.z); root.rotation.y = yaw; if (tag.visible) { const d = Math.hypot(camPos.x - pos.x, camPos.y - pos.y, camPos.z - pos.z), k = (d < 15 ? Math.max(0.4, d / 15) : clamp(d / 34, 1, 2.4)) * 6.4; tag.scale.set(k, k * 176 / 512, 1); tag.position.y = tagY; } },
-    dispose() { scene.remove(root); ghostLook(a, false, !!mine); spiritLook(a, false); hand.dispose(); a.dispose(); tag.gone(); if (blob) { blob.geometry.dispose(); blob.material.dispose(); } },
+    dispose() { scene.remove(root); ghostLook(a, false, !!mine); spiritLook(a, false); dropGold(a); hand.dispose(); a.dispose(); tag.gone(); if (blob) { blob.geometry.dispose(); blob.material.dispose(); } },
   };
   // a ghost in the air: upright and swaying when it stays where it is, leaning far forward with its legs behind it when it flies
   function hover(dt, t, speed) {
     glide += (Math.min(1, speed / FLY) - glide) * (1 - Math.exp(-dt * 5)); const w = (f, q, k) => (still ? 0 : Math.sin(t * f + q) * k), J = a.joints, B = a.body, lean = 0.1 + 0.95 * glide + w(1.3, 0, 0.05);
     B.rotation.set(lean, 0, w(0.9, 1, 0.05)); B.position.set(0, 3 - 3 * Math.cos(lean) + w(1.7, 0, 0.16), -3 * Math.sin(lean));   // (turned around the middle of the body)
     J.head.rotation.x = -0.75 * lean; J.legR.rotation.set(0.16 + 0.3 * glide + w(1.6, 0, 0.14), 0, -0.03); J.legL.rotation.set(0.34 + 0.16 * glide + w(1.6, 1.4, 0.16), 0, 0.03); J.armL.rotation.set(0.25 + 0.75 * glide + w(1.4, 2, 0.12), 0, 0.3 + w(1.2, 0, 0.07));
+  }
+  // Of gold: thrown leaning back in one piece, rocking to a stop on its feet where it lands, and in pieces 2 seconds after the hit.
+  function statue(dt, act) {
+    const B = a.body; gold += dt; if (act === 3) { lean += (0.62 - lean) * (1 - Math.exp(-dt * 5)); rock = 0; } else rock += dt;
+    const x = -(act === 3 ? lean : lean * Math.exp(-rock * 3.2) * Math.cos(rock * 11)), k = Math.sin(Math.abs(x)); B.rotation.set(x, 0, 0); if (act === 3) B.position.set(0, 2.9 - 2.9 * Math.cos(x), -2.9 * Math.sin(x)); else B.position.set(0, k * 0.5, 0);
+    goldLook(a, gold * 9 + 0.01); if (gold >= 2 && B.visible && act !== 3) { B.visible = false; p.broke = true; }
   }
   // to embers: dark, then smaller and gone
   function burn(k) {

@@ -187,7 +187,34 @@ diffuseColor.a *= min( 1.0, 0.44 + 0.5 * edge + 0.4 * drops );
   m.customProgramCacheKey = () => 'slap-ghost|' + (key ? key.call(m) : ''); m.transparent = true; m.depthWrite = true; return m;
 }
 const ghostly = () => made.ghost || haunt(mat('ghost', { roughness: 0.6 }));
-const material = key => (key === 'ghost' ? ghostly() : IN[key] ? lively(key) : mat(key, MATS[key])), THIN = new Set(['shade', 'ghost']);
+// Polished gold. It mirrors a sky, a dark line where the land begins and warm ground, all worked out here, and now and then a
+// light runs over it. For The Flex, and on a copy of whatever they're made of, for somebody it slapped: then it spreads
+// from their chest (from: where that is, far: how far the gold has come).
+const GOLD = `varying vec3 vGilt; uniform vec3 uFrom; uniform float uFar, uShine;
+vec3 gilt( vec3 n, vec3 v, float light, float tone ) {
+  n = normalize( n + 0.045 * vec3( sin( vGilt.y * 5.0 + vGilt.x * 3.0 ), sin( vGilt.z * 5.5 + vGilt.y * 3.5 ), sin( vGilt.x * 5.0 + vGilt.z * 4.0 ) ) ); vec3 r = reflect( - v, n ); float y = r.y + 0.05 * sin( r.x * 5.0 + r.z * 3.0 );
+  vec3 c = mix( vec3( 0.5, 0.2, 0.015 ), vec3( 0.78, 0.36, 0.025 ), smoothstep( -1.0, -0.35, y ) ); c = mix( c, vec3( 0.4, 0.15, 0.008 ), smoothstep( -0.6, -0.14, y ) ); c = mix( c, vec3( 1.0, 0.45, 0.03 ), smoothstep( -0.16, 0.3, y ) ); c = mix( c, vec3( 1.0, 0.62, 0.11 ), smoothstep( 0.3, 0.95, y ) );
+  c = mix( c, vec3( 1.0, 0.75, 0.28 ), 0.5 * pow( 1.0 - clamp( dot( n, v ), 0.0, 1.0 ), 3.0 ) ) * tone * ( 0.4 + 0.62 * light );
+  return c + vec3( 1.0, 0.85, 0.5 ) * ( 0.8 * pow( max( dot( r, vec3( -0.446, 0.743, 0.499 ) ), 0.0 ), 60.0 ) * ( 0.3 + 0.7 * light ) + 0.42 * pow( max( 0.0, sin( dot( vGilt, vec3( 0.5, 0.8, 0.35 ) ) - uShine * 1.1 ) ), 60.0 ) );
+}`;
+function gild(m, U) {
+  const own = m.onBeforeCompile, key = m.customProgramCacheKey, round = m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial;
+  m.onBeforeCompile = (s, r) => {
+    if (own) own.call(m, s, r); s.uniforms.uShine = CLOCK; s.uniforms.uFrom = U.from; s.uniforms.uFar = U.far;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGilt;').replace('#include <project_vertex>', '#include <project_vertex>\nvGilt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${GOLD}`).replace('#include <opaque_fragment>', `
+float ahead = uFar - distance( vGilt, uFrom ) + 0.12 * sin( vGilt.x * 9.0 + vGilt.y * 7.0 );
+if ( ahead > 0.0 ) {
+  vec3 gn = ${round ? 'inverseTransformDirection( normal, viewMatrix )' : 'normalize( cross( dFdx( vGilt ), dFdy( vGilt ) ) )'}, W = vec3( 0.3, 0.59, 0.11 ); float base = dot( diffuseColor.rgb, W );
+  outgoingLight = gilt( gn, normalize( cameraPosition - vGilt ), ${round ? 'clamp( dot( outgoingLight, W ) / max( base, 0.03 ) * 0.62, 0.0, 1.25 )' : '0.8'}, mix( 0.62, 1.0, smoothstep( 0.02, 0.42, base ) ) );
+  outgoingLight = mix( vec3( 1.0, 0.94, 0.7 ), outgoingLight, smoothstep( 0.0, 0.5, ahead ) );
+}
+#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'slap-gold|' + (key ? key.call(m) : ''); return m;
+}
+const golden = () => made.gold || gild(mat('gold', { roughness: 0.45 }), { from: { value: new V3() }, far: { value: 1e6 } });
+const material = key => (key === 'gold' ? golden() : key === 'ghost' ? ghostly() : IN[key] ? lively(key) : mat(key, MATS[key])), THIN = new Set(['shade', 'ghost']);
 
 // ---------------- a hand on a stick ----------------
 // The stick stands on y = 0, the wrist is at WRIST and the fingers end around y = 4.2. It is held at GRIP.
@@ -276,6 +303,14 @@ const LIST = {
     const H = handShape({ long: 1.04, thin: 0.94 }), s = new Sew(H.f, H.bend, lite), base = C('#0a45f2'), deep = C('#04146e'), hot = C('#3f8dff'), o = new THREE.Color();
     s.skin(0, H.box, lite ? 0.12 : 0.062, (p, n, l) => o.copy(base).lerp(deep, 0.75 * smooth(0.95, 0.5, l) + 0.35 * smooth(0.25, -0.08, p[1] - WRIST)).lerp(hot, 0.5 * tipness(p, H.F)));
     return join(s, [1], ['blue'], stick(lite, { wood: '#26304a', dark: '#0c101c', cord: '#1546c8', cord2: '#2b6bf0' }), { around: 'blue' });
+  },
+  // ---- solid gold, with a ring on two of its fingers
+  flex(lite) {
+    const H = handShape({ long: 1.02, thin: 1.02 }), s = new Sew(H.f, H.bend, lite), base = C('#ffd36a'), deep = C('#6b4210'), o = new THREE.Color();
+    s.skin(0, H.box, lite ? 0.12 : 0.055, (p, n, l) => o.copy(base).lerp(deep, 0.85 * smooth(0.94, 0.5, l) + 0.3 * smooth(0.1, -0.08, p[1] - WRIST))); lines(s, H.F, C('#4a2b08'), C('#fff0c0'), 1);
+    const band = (q, k, gem) => { const a = new V3(...q[0].slice(0, 3)), up = new V3(...q[1].slice(0, 3)).sub(a), at = a.clone().addScaledVector(up, k), r = q[0][3] + ((q[1][3] || q[0][3]) - q[0][3]) * k + 0.012; s.add(1, new THREE.TorusGeometry(r, 0.036, lite ? 5 : 8, lite ? 10 : 22), M(at.toArray(), up.toArray()).multiply(new THREE.Matrix4().makeRotationX(PI / 2)), C('#eef3f7')); for (const z of lite ? [-1] : [-1, 1]) s.add(2, new THREE.OctahedronGeometry(0.1, 0), M([at.x, at.y, z * (r + 0.05)], up.toArray(), [1, 1, 0.75]), C(gem), { hard: true }); };
+    band(H.F[2], 0.45, '#dff4ff'); band(H.F[0], 0.5, '#ff4a55');
+    const st = stick(lite, { wood: '#ffd36a', dark: '#8a5a18', cord: '#8e1622', cord2: '#c4202e' }); st.mats[0] = 'gold'; return join(s, [1, 1, 1], ['gold', 'metal', 'crystal'], st, { around: 'gold' });
   },
   // ---- a ghost's
   spectator(lite) {
@@ -399,6 +434,21 @@ export function spiritLook(avatar, on) {
   };
   walk(avatar.body);
 }
+// The Flex: somebody turns into gold, clothes, glove and all. far: how far from their chest it has come by now, 0: they're
+// themselves again. Called with every frame until all of it is gold, and again after new clothes (fresh).
+export function goldLook(avatar, far, fresh) {
+  const was = avatar.gilt, mend = m => { if (m.userData.plain) { m.material = m.userData.plain; delete m.userData.plain; } if (m.userData.aura) m.visible = true; for (const c of m.children) mend(c); };
+  if (!far) { if (was && was.on) { was.on = false; mend(avatar.body); } return; }
+  const G = was || (avatar.gilt = { on: false, far: { value: 0 }, from: { value: new V3() }, mats: new Map() }); G.far.value = far; avatar.torso.getWorldPosition(G.from.value); G.from.value.y += 0.2;
+  if (G.on && !fresh) return; if (G.on) mend(avatar.body); G.on = true;
+  const walk = m => {
+    for (const c of m.children) walk(c); if (m.userData.aura) { m.visible = false; return; } if (!m.isMesh || !m.material || Array.isArray(m.material)) return;
+    const s = m.material; let f = G.mats.get(s); if (!f) { f = s.clone(); f.onBeforeCompile = s.onBeforeCompile; f.customProgramCacheKey = s.customProgramCacheKey; f.toneMapped = true; if (s.transparent && !s.map) { f.transparent = false; f.depthWrite = true; f.opacity = 1; } gild(f, G); G.mats.set(s, f); }
+    if (s.color) f.color.copy(s.color); if (!!f.map !== !!s.map) f.needsUpdate = true; f.map = s.map || null; m.userData.plain = s; m.material = f;
+  };
+  walk(avatar.body);
+}
+export const dropGold = avatar => { goldLook(avatar, 0); if (avatar.gilt) for (const m of avatar.gilt.mats.values()) m.dispose(); avatar.gilt = null; };
 // UNDERKILL: a block of ice around someone, with spikes where it stands
 let lump = null;
 export function iceLook(avatar, on) {
