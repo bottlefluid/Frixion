@@ -1338,6 +1338,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     <div id="settings-nav">
       <div class="nav-label">User Settings</div>
       <div class="nav-item active" data-pane="pane-account">My Account</div>
+      <div class="nav-item" data-pane="pane-inventory">Inventory</div>
       <div class="nav-item" data-pane="pane-activity">Activity Status</div>
       <div class="nav-item" data-pane="pane-privacy">Privacy</div>
       <div class="nav-item" data-pane="pane-keyboard">Keyboard</div>
@@ -1386,6 +1387,12 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="seclog-block hidden" id="seclog-block"></div>
         <div class="egg-block" id="egg-block"></div>
         <span class="egg-dot" id="egg-dot" aria-hidden="true"></span>
+      </div>
+
+      <!-- everything you own (inventory.js) -->
+      <div class="settings-pane hidden" id="pane-inventory">
+        <h2>Inventory</h2>
+        <div id="inventory-pane"></div>
       </div>
 
       <div class="settings-pane hidden" id="pane-privacy">

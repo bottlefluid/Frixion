@@ -1,5 +1,5 @@
-// Slapfall's arena: six small islands close together in the sky, the bridges between them, and a balloon that flies
-// around them all. Each island is in a file of its own; what they are made of is in arena-ground.js.
+// Slapfall's arena: six small islands close together in the sky, the bridges between them, the Castle high above, and a
+// balloon that flies around them all. Each island is in a file of its own; what they are made of is in arena-ground.js.
 import { createLand } from './land.js';
 import { TAU, CLOTH, soft } from './arena-ground.js';
 import { OAK, meadow, butterflies } from './arena-meadow.js';
@@ -8,6 +8,7 @@ import { windmillHill } from './arena-mill.js';
 import { frozenPond } from './arena-frost.js';
 import { ruins } from './arena-ruins.js';
 import { geyserTerraces } from './arena-geyser.js';
+import { castle } from './arena-castle.js';
 import { plankBridge, stoneBridge, ropeBridge, trunkBridge, bobbingStones, islets, balloon } from './arena-paths.js';
 
 const D = Math.PI / 180;
@@ -27,14 +28,16 @@ export async function build(kit0, o) {
   await rest();
   const G = geyserTerraces(kit, land, { x: -18, z: 116, R: 35, y: -1, ways: [[back(A.geyser), -1]] });
   await rest();
+  const C = castle(kit, { x: -128, z: 116, y: 80, R: 36, face: Math.atan2(-116, 128), still });   // (no bridge and no spawn: only the balloon gets there)
+  await rest();
   plankBridge(kit, M, P, A.palm); stoneBridge(kit, M, W, A.mill); ropeBridge(kit, M, Q, A.ruins); trunkBridge(kit, M, F, A.frost); islets(kit, land, F, W, A.chain); const stones = bobbingStones(kit, M, G, A.geyser);
   await rest();
-  const B = balloon(kit, [[M, 64 * D, 0, 1], [P, 346 * D, 1, 0, 3], [W, 4 * D, 1, 0], [F, -158 * D, -1, 0], [Q, 178 * D, -1, 0], [G, 8 * D, 1, 0]],
-    [[[48, 9, 90], [112, 10, 112], [166, 10, 78]], [[162, 12, 8], [148, 14, -36]], [[128, 20, -122], [80, 26, -148], [0, 28, -152], [-104, 19, -134]], [[-122, 16, -84], [-160, 14, -40]], [[-160, 14, 60], [-110, 14, 116], [-60, 12, 164], [8, 13, 172], [40, 8, 146]], [[34, 8, 98]]], still);
+  const B = balloon(kit, [[M, 64 * D, 0, 1], [P, 346 * D, 1, 0, 3], [W, 4 * D, 1, 0], [F, -158 * D, -1, 0], [Q, 178 * D, -1, 0], [C, 178 * D, -1, 0], [G, 8 * D, 1, 0]],
+    [[[48, 9, 90], [112, 10, 112], [166, 10, 78]], [[162, 12, 8], [148, 14, -36]], [[128, 20, -122], [80, 26, -148], [0, 28, -152], [-104, 19, -134]], [[-122, 16, -84], [-160, 14, -40]], [[-182, 26, 52], [-188, 62, 92]], [[-186, 88, 144], [-150, 72, 188], [-92, 40, 194], [-46, 20, 182], [8, 13, 172], [40, 8, 146]], [[34, 8, 98]]], still);
   butterflies(kit, [[-20, 5, 24, 7, CLOTH.mustard], [-26, 4.5, 14, 5, CLOTH.cream], [-14, 6, 30, 8, '#7fb4d8'], [24, 4.6, 18, 6, CLOTH.brick], [30, 5, -24, 6, CLOTH.cream], [-34, 5, -18, 7, CLOTH.mustard]]);
   // where people come in: around the oak, further out, facing it, and one on every other island
   const spawns = [], put = (I, x, z, tx, tz) => { let ok = I.inside(x, z, 5); kit.solids.near(x - 2.5, z - 2.5, x + 2.5, z + 2.5, b => { if (b.max.y > I.h(x, z) + 0.6 && b.min.y < I.h(x, z) + 7) ok = false; }); if (ok) spawns.push({ x, y: Math.max(land.ground(x, z), I.h(x, z)) + 0.05, z, ry: Math.atan2(tx - x, tz - z) }); return ok; };
   put(M, -30, 20, OAK.x, OAK.z); for (let i = 0; i < 11; i++) for (let k = 0; k < 6; k++) { const a = 2.45 + (i + 0.5) / 11 * TAU * 0.96 + k * 0.05, d = [34, 42, 30, 38, 46, 26][(i * 2 + k) % 6]; if (put(M, OAK.x + Math.cos(a) * d, OAK.z + Math.sin(a) * d, OAK.x, OAK.z)) break; }
   for (const I of [P, W, F, Q, G]) for (let k = 0, n = 0; k < 24 && n < 1; k++) { const a = Math.atan2(-I.z, -I.x) + 0.45 + k * 0.23, d = I.R - 6.5; if (put(I, I.x + Math.cos(a) * d, I.z + Math.sin(a) * d, I.x, I.z)) n++; }
-  return { land, spawns, kill: -70, sky: 'normal', update() {}, movers: [M.swing, ...W.movers, ...stones, B], slip: F.slip, targets: W.targets, palms: P.palms, dropNut: P.dropNut, geysers: G.geysers };
+  return { land, spawns, kill: -70, sky: 'normal', update() {}, movers: [M.swing, ...W.movers, ...stones, B], slip: F.slip, targets: W.targets, palms: P.palms, dropNut: P.dropNut, geysers: G.geysers, castle: { x: C.x, z: C.z, y: 80, R: 36, throne: C.throne }, cannon: C.cannon };
 }

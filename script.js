@@ -2304,6 +2304,20 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.95', date: '2026-12-26', title: 'The Castle',
+    notes: [
+      'Slapfall: the Castle, a new island high above the Normal Arena. Only the hot air balloon goes there.',
+      'The Castle has a cannon. Press E to aim it with your movement keys. Click to shoot a cannonball at the islands, or press E to shoot yourself there. The red circle shows where it lands. It takes 10 seconds to reload.',
+      'The hot air balloon still stops at all 6 islands, and then at the Castle.',
+      'Badges in Slapfall. The first one is Frozen Flame: slap a player with Frostbite while their OVERKILL is burning. Your badges are in Slapfall\'s Inventory.',
+      'UNDERKILL is a badge glove now and needs Frozen Flame. When you slap someone, you freeze for 5 seconds. When someone slaps you, they are thrown back with a power of 20, and you still fly.',
+      'Frozen players can\'t be slapped.',
+      'OVERKILL burns again as soon as you are out and come back.',
+      'Settings > Inventory: everything you own in one place, from the Shop to your avatar items, your Slapfall gloves and badges and your Overcontrol RNG auras.',
+      'Slapfall and Overcontrol RNG: you can move and jump while a menu is open.',
+      'New prices for the slap packs in Slapfall\'s Shop.',
+      '2 new easter eggs (159 total).',
+    ] },
   { v: '4.94', date: '2026-12-26', title: 'BOT MODE',
     notes: [
       'Slapfall: BOT MODE, a third portal in the Lobby. It leads to the Normal Arena full of bots with random gloves. Slaps in there are only for fun and don\'t count. It is open until January 14.',
@@ -8184,11 +8198,10 @@ function openAvatarHalf(want) {
     el.innerHTML = czNote('Your avatar could not load. Check your connection and open this page again.');
   });
 }
-function openInventory() {
-  const el = $('inventory-view');
+function openInventory(el = $('inventory-view')) {   // (or User Settings > Inventory: everything you own)
   if (!inventoryLive) el.innerHTML = czNote('Loading your items...');
-  if (!inventoryMod) inventoryMod = import('./inventory.js?v=2').then(m => (inventoryLive = m));
-  inventoryMod.then(m => { if (czHalf === 'profile') m.open(el); }).catch(e => {
+  if (!inventoryMod) inventoryMod = import('./inventory.js?v=3').then(m => (inventoryLive = m));
+  inventoryMod.then(m => m.open(el)).catch(e => {
     if (!inventoryLive) inventoryMod = null;
     console.error(e);
     el.innerHTML = czNote('Your items could not load. Check your connection and open this page again.');
@@ -8201,9 +8214,10 @@ function closeCustomize() {   // (from hideMainPageViews(), and when you log out
   if (was === 'avatar') czCall('leave');
 }
 function refreshCustomize() {
+  if (inventoryLive) inventoryLive.refresh();   // (does nothing while neither of its two places is open)
   if (!czHalf) return;
   syncCustomizeOrbs();
-  if (czHalf === 'avatar') czCall('refresh'); else if (inventoryLive) inventoryLive.refresh();
+  if (czHalf === 'avatar') czCall('refresh');
 }
 function syncCustomizeOrbs() {
   const box = $('cz-orbs'), n = myProfile ? orbsLabel(myProfile) : '';
@@ -18606,6 +18620,7 @@ const YOU_ICONS = {
   shield: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5.500V11c0 5 3.400 9.300 8 11 4.600-1.700 8-6 8-11V5.500L12 2Z"/></svg>',
   logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H9"/></svg>',
   friends: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.600"/><path d="M2.500 20c0-3.700 2.900-6.300 6.500-6.300s6.500 2.600 6.500 6.300H2.500Z"/><circle cx="17.200" cy="9" r="2.700"/><path d="M16.800 13.800c2.800.2 4.700 2.600 4.700 6.200h-4.300c0-2.400-.8-4.500-2.200-5.800.5-.3 1.200-.4 1.800-.4Z"/></svg>',
+  inventory: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.500a6 6 0 0 1 12 0V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9.500ZM9.500 4V3.500a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V4M9 15h6v6H9v-6ZM9.500 9.500h5"/></svg>',
   shop: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.500 7V6a3.500 3.500 0 0 1 7 0v1H19a1 1 0 0 1 1 1l-1 12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1L4 8a1 1 0 0 1 1-1h3.500Zm2 0h3V6a1.500 1.500 0 0 0-3 0v1Z"/></svg>',
   pass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V6.500A1.500 1.500 0 0 1 4.500 5h15A1.500 1.500 0 0 1 21 6.500V9a3 3 0 0 0 0 6v2.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500V15a3 3 0 0 0 0-6z"/><path d="M12 9l1 2 2.200.3-1.600 1.500.4 2.200-2-1-2 1 .4-2.200-1.600-1.500 2.200-.3z"/></svg>',
   codes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.500 5.500l-3 13"/></svg>',
@@ -18646,7 +18661,7 @@ function renderMobileYou() {
     <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${window.FxSeason && FxSeason.recap() ? `<button type="button" class="myou-row" id="myou-recap"><span class="myou-ico">${YOU_ICONS.town}</span><span class="myou-label">Your ${FxSeason.recap()}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>` : ''}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}<button type="button" class="myou-row" id="myou-saved"><span class="myou-ico">${YOU_ICONS.saved}</span><span class="myou-label">Saved Messages</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
-    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-voice', 'Voice', 'voice')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
+    <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-inventory', 'Inventory', 'inventory')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-voice', 'Voice', 'voice')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
     <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-batches', 'Batches', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}<button type="button" class="myou-row" id="myou-terminal"><span class="myou-ico">${YOU_ICONS.apps}</span><span class="myou-label">Terminal</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
@@ -18718,6 +18733,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
     item.classList.add('active');
     document.querySelectorAll('.settings-pane').forEach(p => p.classList.add('hidden'));
     $(item.dataset.pane).classList.remove('hidden');
+    if (item.dataset.pane === 'pane-inventory') { ensureCatalogsLoaded(); ensureAvatarItems(true); openInventory($('inventory-pane')); }
     if (item.dataset.pane === 'pane-updates') renderUpdates();
     if (item.dataset.pane === 'pane-batches') renderBatches();
     if (item.dataset.pane === 'pane-appicon') renderAppIconPane();
@@ -32384,6 +32400,9 @@ const EGGS = [
   { id: 'openshut', t: 'e', name: 'Open, Shut', how: 'Open and close Daily Rewards in Slapfall 5 times within 10 seconds, with its button or its key.', hint: 'In Slapfall, one button opens and closes Daily Rewards. Use it a lot, fast.' },
   { id: 'coldfeet', t: 'm', name: 'Cold Feet', how: 'Stand still on the ice of the Frozen Pond in Slapfall for 15 seconds.', hint: 'One of Slapfall\'s islands has ice. Stand on it and wait.' },
   { id: 'dinnerbell', t: 'e', name: 'Dinner Bell', how: 'Ring the gong in the Slapfall lobby 5 times within 10 seconds.', hint: 'The Slapfall lobby has a gong. Once is not enough.' },
+  // v4.95 (Slapfall's Castle)
+  { id: 'humancannon', t: 'e', name: 'Human Cannonball', how: 'Shoot yourself out of the Castle\'s cannon in Slapfall.', hint: 'Slapfall\'s cannon isn\'t only for cannonballs.' },
+  { id: 'ownthrone', t: 'm', name: 'Heavy Is the Head', how: 'Stand still on the throne in Slapfall\'s Castle for 10 seconds.', hint: 'The Castle in Slapfall has an empty seat.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -32774,6 +32793,8 @@ function eggEffect(id, first) {
     case 'openshut': eggToast('Open, Shut', 'The rewards are still the same.'); return;
     case 'coldfeet': eggToast('Cold Feet', 'Your socks are wet now.'); return;
     case 'dinnerbell': eggToast('Dinner Bell', 'Nobody is coming to eat.'); return;
+    case 'humancannon': eggToast('Human Cannonball', 'Mind the landing.'); return;
+    case 'ownthrone': eggToast('Heavy Is the Head', 'There is no crown yet.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -32922,6 +32943,7 @@ const EGG_GROUPS = [
   ['Voice calls & Join (v4.92)', ['ringring', 'micflick', 'plusone']],
   ['Forwarding & hacking (December 2026)', ['oldnews', 'fresheyes']],
   ['Slapfall (v4.94)', ['openshut', 'coldfeet', 'dinnerbell']],
+  ['Slapfall\'s Castle (v4.95)', ['humancannon', 'ownthrone']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

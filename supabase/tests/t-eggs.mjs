@@ -133,6 +133,8 @@ const F = {
   openshut: [{}, { 'referralCodes/slapfall_user_*': { seen: 1 } }],
   coldfeet: [{}, { 'referralCodes/slapfall_user_*': { seen: 1 } }],
   dinnerbell: [{}, { 'referralCodes/slapfall_user_*': { seen: 1 } }],
+  humancannon: [{}, { 'referralCodes/slapfall_user_*': { seen: 1 } }],
+  ownthrone: [{}, { 'referralCodes/slapfall_user_*': { seen: 1 } }],
   maxedout: [{ 'orbDays/*': { day: () => new Date(Date.now() + shift - 24 * HOUR).toISOString().slice(0, 10), got: 1e6 } }, { 'orbDays/*': { day: () => new Date(Date.now() + shift).toISOString().slice(0, 10), got: 1e6 } }],
   toprow: [{ 'users/*/meta/pinnedDMs': { list: ['dm:a', 'dm:b'] } }, { 'users/*/meta/pinnedDMs': { list: ['dm:a', 'dm:b', 'gdm:c'] } }],
   cleandms: [{ 'users/*/meta/closedDMs': { map: {} } }, { 'users/*/meta/closedDMs': { map: { x: 1 } } }],

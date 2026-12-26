@@ -961,3 +961,12 @@ body.ocrng-open { overflow: hidden; }
 /* four moves and more would lie over Quick Roll in a narrow window: they go above it */
 @media (max-width: 1160px) { #ocrng:not(.oc-touch):has(.oc-ab[data-move="c"]) .oc-br { bottom: 88px; } }
 @media (max-width: 1160px) and (max-height: 520px) { #ocrng:not(.oc-touch):has(.oc-ab[data-move="c"]) .oc-br { bottom: 70px; } #ocrng:not(.oc-touch):has(.oc-ab[data-move="c"]) .oc-raidbar { left: calc(50% - 62px); } }
+
+/* ---------- 2.9: you can walk while a menu is open ---------- */
+/* on phones these menus leave the joystick and Jump free; the ones full of auras and items still fill the screen */
+#ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) { background: none; pointer-events: none; align-items: flex-start; padding: 12px 12px 160px; }
+#ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) .oc-panel-box { pointer-events: auto; }
+@media (max-height: 520px) {
+  #ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) { padding: 8px calc(94px + var(--sr)) 8px calc(138px + var(--sl)); align-items: center; }
+  #ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) .oc-panel-box { height: 100%; padding: 0; border: 1.5px solid var(--line); }
+}

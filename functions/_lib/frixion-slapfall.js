@@ -3,7 +3,9 @@
 // numbers the page shows (games/slapfall/rules.js).
 //   POST /api/admin/slapfall { token, action, ... }      every answer has { now, me }
 //     state                          your save, the most slaps, today's Orb limit, your Gubbycoin
-//     sync { got: { name: n }, area, who: [name] }   who slapped you how often since the last time; without got: you're still here.
+//     owned                          what you own, without playing (User Settings, Inventory)
+//     sync { got: { name: n }, area, who: [name], cold: [name] }   who slapped you how often since the last time; without got:
+//                                    you're still here. cold: which of them put your OVERKILL out with Frostbite (their badge).
 //                                    answers { owns }: the gloves that everyone named in got or who really has,
 //                                    and { bots }: the gloves of the Owner's bots (by their number), when the Owner is one of
 //                                    them and has any. Nothing counts in the area 'bots' (BOT MODE)
@@ -17,7 +19,7 @@
 // again, so two requests at once can't spend, win or collect the same thing twice.
 // Slaps from other players: a victim reports them, so what counts is limited by how fast the slapper's glove is and by how
 // often anyone can be slapped, both as a bucket that fills with time and holds a minute.
-import { GLOVES, GLOVE, isGlove, slapsPerHit, gloveIn, unlockedBy, X2_RANK, ITEM, CRATE, EFFECT, effectFor, DAILY, PALMS, ONE_NUT, nut, BOTS, TOUR, startOf, prizeOf } from '../../games/slapfall/rules.js';
+import { GLOVES, GLOVE, isGlove, slapsPerHit, gloveIn, unlockedBy, X2_RANK, ITEM, CRATE, EFFECT, effectFor, BADGES, DAILY, PALMS, ONE_NUT, nut, BOTS, TOUR, startOf, prizeOf } from '../../games/slapfall/rules.js';
 import { seasonNow, gameXpFields } from './frixion-season.js';
 
 const COLL = 'referralCodes/', TOP = COLL + 'slapfall_top', PALM_DOC = COLL + 'slapfall_palms', TOUR_DOC = COLL + 'slapfall_tour';
@@ -39,17 +41,18 @@ const crewOf = v => { const l = list(v).slice(0, BOTS.own).map(id => (isGlove(id
 const nowOf = env => Date.now() + (Number(env && env.SLAPFALL_SHIFT_MS) || 0);   // (the tests move this clock)
 
 // ---------- the save ----------
-const unlock = s => { for (const id of unlockedBy(s.slaps)) if (!s.gloves.includes(id) && !s.barred.includes(id)) s.gloves.push(id); };
+const unlock = s => { for (const id of [...unlockedBy(s.slaps), ...BADGES.filter(x => s.badges[x.id] && x.glove).map(x => x.glove)]) if (!s.gloves.includes(id) && !s.barred.includes(id)) s.gloves.push(id); };
 function addSlaps(s, n) { s.slaps = Math.min(MOST, s.slaps + n); s.total = Math.min(MOST, s.total + n); unlock(s); }
 // A save belongs to one sign-in: whoever takes a deleted account's name starts from nothing.
 function saveOf(doc, uid, now) {
   const d = doc && doc.data && doc.data.auth === uid ? doc.data : {};
   const s = {
     auth: uid, slaps: count(d.slaps), total: count(d.total), hits: count(d.hits), shards: count(d.shards),
-    gloves: list(d.gloves).filter(isGlove), barred: list(d.barred).filter(isGlove), glove: d.glove, x2: d.x2 === true,
+    gloves: list(d.gloves).filter(id => isGlove(id) && (d.v >= 2 || GLOVE[id].kind !== 'badge')), barred: list(d.barred).filter(isGlove), glove: d.glove, x2: d.x2 === true,
     effects: list(d.effects).filter(id => Object.hasOwn(EFFECT, id)), effect: d.effect || null,
     dailyDay: count(d.dailyDay) % DAILY.length, dailyAt: count(d.dailyAt), nutAt: count(d.nutAt), seen: count(d.seen), asked: list(d.asked),
     room: d.auth ? count(d.room) : START, roomAt: count(d.roomAt) || now, hurt: d.auth ? count(d.hurt) : START, hurtAt: count(d.hurtAt) || now,
+    v: 2, badges: Object.fromEntries(BADGES.map(x => [x.id, count(d.badges && d.badges[x.id])]).filter(x => x[1])),   // (when you got each. Before 2, UNDERKILL was unlocked with slaps)
   };
   const crew = crewOf(d.bots); if (crew) s.bots = crew;
   unlock(s);
@@ -84,7 +87,7 @@ export async function slapfallRoute(env, body, deps) {
   const dailyReady = (s, now) => utcDay(now) > utcDay(s.dailyAt);
   const viewOf = (s, u, now) => ({
     slaps: s.slaps, total: s.total, hits: s.hits, shards: s.shards, gloves: GLOVES.filter(g => s.gloves.includes(g.id)).map(g => g.id), glove: s.glove,
-    x2: x2Of(s, u), effects: s.effects, effect: s.effect, daily: { day: s.dailyDay, ready: dailyReady(s, now), nextAt: midnight(now) },
+    x2: x2Of(s, u), badges: s.badges, effects: s.effects, effect: s.effect, daily: { day: s.dailyDay, ready: dailyReady(s, now), nextAt: midnight(now) },
   });
   const orbsLeft = (u, day) => {
     const cap = earnCapOf(u), used = day && day.data.day === utcDay(seasonNow(env)) ? count(day.data.got) : 0;
@@ -130,6 +133,12 @@ export async function slapfallRoute(env, body, deps) {
     return busy();
   }
 
+  // User Settings > Inventory: what you own here, for somebody who may never have played. Nothing is saved.
+  if (action === 'owned') {
+    const [prof, doc] = await fsGetMany(env, [`users/${me.name}`, path]), u = await resolveEffectiveUser(env, me.name, mine(prof, me)), now = nowOf(env);
+    return { ok: true, now, me: doc && doc.data.auth === me.uid ? viewOf(saveOf(doc, me.uid, now), u, now) : null };
+  }
+
   if (action === 'state') {
     return go(async c => {
       const top = c.docs[1] ? list(c.docs[1].data.list) : [], mineThere = top.find(x => x.name === me.name);
@@ -163,6 +172,7 @@ export async function slapfallRoute(env, body, deps) {
         if (hits < 1) return;
         t.room = room - hits; t.roomAt = now; s.hurt -= hits;
         t.hits += hits;
+        if (b.area === 'normal' && s.glove === 'overkill' && t.glove === 'frostbite' && list(b.cold).includes(name) && !t.badges.frost) t.badges.frost = now;
         addSlaps(t, hits * slapsPerHit(gloveIn(b.area, t.glove), !!x2Of(t, prof.data)));
         c.writes.push(setDocWrite(env, slapfallPath(name), t, { updateTime: doc.updateTime }));
         c.totals.push([name, t.total]);
@@ -359,7 +369,7 @@ export async function slapfallRoute(env, body, deps) {
         else if (what === 'removeSlaps') { s.total = Math.max(0, s.total - Math.min(n, s.slaps)); s.slaps = Math.max(0, s.slaps - n); }
         else { s.slaps = s.total = Math.min(MOST, n); unlock(s); }
       } else if (what === 'reset') {   // (what they paid Gubbycoin for stays theirs, and so do the gloves the Owner took)
-        Object.assign(s, { slaps: 0, total: 0, hits: 0, shards: 0, gloves: GLOVES.filter(g => (g.kind === 'paid' ? s.gloves.includes(g.id) : g.id === 'default')).map(g => g.id), effects: [], effect: null, dailyDay: 0 });
+        Object.assign(s, { slaps: 0, total: 0, hits: 0, shards: 0, gloves: GLOVES.filter(g => (g.kind === 'paid' ? s.gloves.includes(g.id) : g.id === 'default')).map(g => g.id), badges: {}, effects: [], effect: null, dailyDay: 0 });
         if (!s.gloves.includes(s.glove)) s.glove = 'default';
       } else if (what !== 'find') fail(400, 'That isn\'t one of the Owner\'s tools.');
       if (what !== 'find') {

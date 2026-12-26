@@ -3,7 +3,7 @@
 import { THREE, TAU, CLOTH, WOOD, ROPE, STONE, rng, noise, pick, blend, shade, smooth, isle, strip, tri, blob, bush, tuft, flower, boulder, stitch } from './arena-ground.js';
 import { frame } from '../ocrng/builds.js';
 
-const ROUND = 144, WAIT = 6, WOOL = [CLOTH.brick, CLOTH.cream, CLOTH.mustard, CLOTH.teal, CLOTH.navy];   // ROUND: seconds for the balloon's whole trip. The clock jumps back every 7200, so everything here fits in that
+const ROUND = 180, WAIT = 6, WOOL = [CLOTH.brick, CLOTH.cream, CLOTH.mustard, CLOTH.teal, CLOTH.navy];   // ROUND: seconds for the balloon's whole trip. The clock jumps back every 7200, so everything here fits in that
 
 // From a point on one island's edge to the one opposite: p(t, side, up) and what the kit needs to turn things along it
 function way(A, B, a, over = 1.5) {

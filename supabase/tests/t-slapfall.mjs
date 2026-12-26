@@ -159,7 +159,7 @@ const left = async name => BigInt((await doc(await card(name))).gubbyUnits || 0)
 {
   await slap('Poor');
   let r = await slap('Poor', 'buy', { id: 'slaps50' });
-  check('with nothing: refused, and it says what it costs', r.status === 402 && r.error.includes('0.0000007653') && (await save('Poor')).slaps === 0, r);
+  check('with nothing: refused, and it says what it costs', r.status === 402 && r.error.includes(R.ITEM.slaps50.gubby) && (await save('Poor')).slaps === 0, r);
   await money('Poor', UNITS(R.ITEM.overkill.gubby) - 1n); r = await slap('Poor', 'buy', { id: 'overkill' });
   check('one ten-quadrillionth too little: refused, nothing charged', r.status === 402 && await left('Poor') === UNITS(R.ITEM.overkill.gubby) - 1n && !(await save('Poor')).gloves.includes('overkill'));
   await money('Poor', UNITS(R.ITEM.overkill.gubby)); r = await slap('Poor', 'buy', { id: 'overkill' });
@@ -353,14 +353,23 @@ section('11. The Owner\'s tools');
   await fresh('Root', 'Vic'); await slap('Vic', 'sync', { got: { Root: 1 } }); check('they stay when the Owner\'s slaps are counted', (await save('Root')).slaps > 5 && (await bots()).Root.join() === 'twin', await save('Root'));
   check('and they go', !(await crew([null, null])).bots.length && (await bots()) === undefined && !('bots' in await save('Root')), await save('Root'));
 
-  // UNDERKILL, SPECTATOR and BOT MODE
-  await give('Two', { gloves: ['default'], barred: [], slaps: 999, total: 999, glove: 'default', x2: false }); await fresh('Two', 'Vic'); await slap('Vic', 'sync', { got: { Two: 1 }, area: 'normal' });
-  r = await save('Two'); check('UNDERKILL is there at 1,000 slaps, not before', r.slaps === 1000 && r.gloves.includes('underkill') && !R.unlockedBy(999).includes('underkill'), r);
-  check('The Flex is there at 100,000 slaps, not before; one slap is enough, and bots don\'t get it by themselves', R.unlockedBy(1e5).includes('flex') && !R.unlockedBy(99999).includes('flex') && R.knocksOut('flex') && R.knocksOut('overkill') && !R.knocksOut('underkill') && !R.knocksOut('twin') && R.GLOVE.flex.power === 20 && R.GLOVE.flex.speed === 32 && Array.from({ length: 400 }, (_, i) => R.botGlove(() => (i % 100) / 100)).every(id => id !== 'flex'));
+  // UNDERKILL and its badge, SPECTATOR and BOT MODE
+  await give('Two', { gloves: ['default', 'frostbite'], barred: [], slaps: 1000, total: 1000, glove: 'frostbite', x2: false, badges: {} }); await give('Vic', { gloves: ['default', 'overkill'], barred: [], glove: 'overkill' });
+  const cold = async (more, area = 'normal') => { later(2000); await fresh('Two', 'Vic'); await slap('Vic', 'sync', { got: { Two: 1 }, cold: ['Two'], area, ...more }); return (await slap('Two')).me; }, none = m => !m.badges.frost && !m.gloves.includes('underkill');
+  check('UNDERKILL isn\'t there for slaps', !R.unlockedBy(1e15).includes('underkill') && none((await slap('Two')).me));
+  const no = [await cold({ got: undefined }), await cold({ cold: undefined }), await cold({ cold: ['Ann'] }), await cold({ cold: 'Two' }), await cold({ cold: [['Two']] }), await cold({}, 'bots'), await cold({}, 'solo'), await cold({}, 'lobby')];
+  await give('Two', { glove: 'default' }); no.push(await cold({})); await give('Two', { glove: 'frostbite' }); await give('Vic', { glove: 'default' }); no.push(await cold({})); await give('Vic', { glove: 'overkill' });
+  await give('Two', { seen: clock() }); await slap('Two', 'sync', { cold: ['Two'], area: 'normal' }); no.push((await slap('Two')).me);
+  check('no badge without a slap, by name only, in BOT MODE, in Solo, with another glove, without OVERKILL, or from yourself', no.every(none), no.map(m => m.badges));
+  r = await cold({}); const at = r.badges.frost; check('OVERKILL put out with Frostbite: the badge, and UNDERKILL with it', at > 0 && Math.abs(at - clock()) < 5000 && r.gloves.includes('underkill'), r); r = await cold({}); check('it\'s given once', r.badges.frost === at && r.gloves.filter(g => g === 'underkill').length === 1, r);
   check('and it can be worn', (await slap('Two', 'wear', { glove: 'underkill' })).me.glove === 'underkill' && (await slap('Vic', 'wear', { glove: 'underkill' })).status === 403);
+  r = await own('Root', 'Two', 'takeGlove', { glove: 'underkill' }); check('the Owner can take the glove (the badge stays) and give it back', !r.who.gloves.includes('underkill') && r.who.badges.frost === at && (await own('Root', 'Two', 'giveGlove', { glove: 'underkill' })).who.gloves.includes('underkill'), r.who);
+  await give('Vic', { gloves: ['default', 'twin', 'underkill'], glove: 'underkill', badges: null, v: null }); r = (await slap('Vic')).me; await slap('Vic', 'wear', { glove: 'twin' }); check('unlocked with slaps before there was a badge: gone, the other gloves stay', r.gloves.join() === 'default,twin' && r.glove === 'default' && !(await save('Vic')).gloves.includes('underkill') && (await save('Vic')).v === 2, r);
+  await give('Vic', { badges: { frost: 'x', other: 5 } }); check('a broken badge is none', JSON.stringify((await slap('Vic')).me.badges) === '{}'); await own('Root', 'Vic', 'giveGlove', { glove: 'underkill' }); check('given by the Owner it stays, without the badge', (await slap('Vic')).me.gloves.includes('underkill') && !(await slap('Vic')).me.badges.frost); await own('Root', 'Vic', 'takeGlove', { glove: 'underkill' });
+  check('The Flex is there at 100,000 slaps, not before; one slap is enough, and bots don\'t get it by themselves', R.unlockedBy(1e5).includes('flex') && !R.unlockedBy(99999).includes('flex') && R.knocksOut('flex') && R.knocksOut('overkill') && !R.knocksOut('underkill') && !R.knocksOut('twin') && R.GLOVE.flex.power === 20 && R.GLOVE.flex.speed === 32 && Array.from({ length: 400 }, (_, i) => R.botGlove(() => (i % 100) / 100)).every(id => id !== 'flex'));
   await fresh('Two', 'Vic'); const calm = await save('Two'); await slap('Vic', 'sync', { got: { Two: 3 }, area: 'bots' }); check('slaps in BOT MODE count for nobody', JSON.stringify([(await save('Two')).slaps, (await save('Two')).hits]) === JSON.stringify([calm.slaps, calm.hits]), await save('Two'));
   check('SPECTATOR isn\'t for slaps', !R.unlockedBy(1e15).includes('spectator') && (await slap('Two', 'wear', { glove: 'spectator' })).status === 403);
-  await own('Root', 'Two', 'giveGlove', { glove: 'spectator' }); r = await slap('Two', 'wear', { glove: 'spectator' }); await fresh('Two', 'Vic'); await slap('Vic', 'sync', { got: { Two: 3 }, area: 'normal' }); check('and who wears it gets no slaps', r.me.glove === 'spectator' && (await save('Two')).slaps === 1000, await save('Two'));
+  await own('Root', 'Two', 'giveGlove', { glove: 'spectator' }); r = await slap('Two', 'wear', { glove: 'spectator' }); await fresh('Two', 'Vic'); await slap('Vic', 'sync', { got: { Two: 3 }, area: 'normal' }); check('and who wears it gets no slaps', r.me.glove === 'spectator' && (await save('Two')).slaps === calm.slaps, await save('Two'));
 }
 
 section('12. Most slaps');

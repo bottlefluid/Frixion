@@ -1,7 +1,8 @@
-// The Profile half of the Customize page: everything you own from the Shop, the events and the Seasonal Pass, to put on or
-// take off. (Avatar items are in the other half: customize.js.) script.js's openInventory() loads this and calls open();
-// refreshCustomize() calls refresh() after anything that can change what it shows. script.js's functions and consts are
-// reached by name.
+// Everything you own, in two places. The Profile half of the Customize page (#inventory-view) has what comes from the Shop,
+// the events and the Seasonal Pass, to put on or take off. (Avatar items are in the other half: customize.js.)
+// User Settings > Inventory (#inventory-pane) has all of that, your avatar items, and what's yours in Slapfall and
+// Overcontrol RNG (EXTRA). script.js's openInventory() loads this and calls open(); refreshCustomize() calls refresh()
+// after anything that can change what it shows. script.js's functions and consts are reached by name.
 const PAGE = 60, GAP = 14, CARD_MIN = 140;   // (the Shop's grid)
 const SORTS = [['new', 'Newest first'], ['name', 'Name'], ['price', 'Price']];
 // With nothing of these on, you have the free one
@@ -17,13 +18,16 @@ let frame = 0, cssReady = null;
 function loadCss() {
   if (!cssReady) cssReady = new Promise((ok, bad) => {
     const l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = 'inventory.css?v=2'; l.onload = ok;
+    l.rel = 'stylesheet'; l.href = 'inventory.css?v=3'; l.onload = ok;
     l.onerror = () => { cssReady = null; l.remove(); bad(new Error('inventory.css did not load')); };
     document.head.appendChild(l);
   });
   return cssReady;
 }
-const showing = el => currentView === 'customize' && !el.classList.contains('hidden');
+const inSettings = el => el.id === 'inventory-pane';
+const showing = el => (inSettings(el) ? !$('settings-modal').classList.contains('hidden') && !el.parentElement.classList.contains('hidden') : currentView === 'customize' && !el.classList.contains('hidden'));
+// (Settings opens over the Customize page: only one of the two is alive, and the page comes back when Settings closes)
+const openPage = () => [$('inventory-pane'), $('inventory-view')].find(showing);
 
 export async function open(el) {
   await loadCss();
@@ -34,7 +38,7 @@ export function refresh() {
   if (!page || frame) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
-    if (!showing(page)) return;
+    if (!showing(page)) { const other = openPage(); if (other && other !== page) start(other); return; }
     if (!S || S.uid !== myUid) start(page); else draw();
   });
 }
@@ -52,8 +56,9 @@ function start(el) {
   page = el;
   el.innerHTML = myUid && !myProfile ? '<div class="inv-none">Loading your items...</div>' : '';
   if (!myUid || !myProfile) return;
+  const all = inSettings(el);
   el.innerHTML = `<div class="inv-body">
-    <section class="inv-top" aria-labelledby="inv-h-on"><h2 id="inv-h-on">Equipped</h2>
+    <section class="inv-top"${all ? ' hidden' : ''} aria-labelledby="inv-h-on"><h2 id="inv-h-on">Equipped</h2>
       <div class="inv-wear"><div class="inv-me" aria-hidden="true"></div><div class="inv-slots"></div></div></section>
     <div class="inv-chips" role="group" aria-label="Filter your items"></div>
     <div class="inv-head"><h2 class="inv-title"></h2><span class="inv-count" role="status"></span>
@@ -62,21 +67,23 @@ function start(el) {
     <div class="inv-list"></div>
   </div>`;
   const at = c => el.querySelector('.inv-' + c);
-  S = { el, uid: myUid, filter: 'all', find: '', sort: 'new', max: PAGE, busy: new Set(), first: wornNow(), at: Date.now(), kinds: null, me: '', cols: 0, late: 0,
+  S = { el, all, games: [], uid: myUid, filter: 'all', find: '', sort: 'new', max: PAGE, busy: new Set(), first: wornNow(), at: Date.now(), kinds: null, me: '', cols: 0, late: 0,
     body: at('body'), meBox: at('me'), slots: at('slots'), chips: at('chips'), title: at('title'), count: at('count'), findBox: at('find'), sortBtn: at('sort'), list: at('list') };
   S.body.addEventListener('click', onClick);
+  S.scroll = all ? $('settings-content') : S.body;
   const top = at('top');
-  S.body.addEventListener('scroll', e => { const b = e.currentTarget; b.classList.toggle('is-stuck', b.scrollTop > top.offsetTop + top.offsetHeight); }, { passive: true });
+  if (!all) S.body.addEventListener('scroll', e => { const b = e.currentTarget; b.classList.toggle('is-stuck', b.scrollTop > top.offsetTop + top.offsetHeight); }, { passive: true });
   S.findBox.addEventListener('input', () => { S.find = S.findBox.value.trim().toLowerCase(); newView(); if (S.find === 'nothing') eggFindOnce('emptypockets'); });
   S.findBox.addEventListener('keydown', e => { if (e.key === 'Escape' && S.find) { e.stopPropagation(); clearFind(); } });
   keepFocus();
   S.size = new ResizeObserver(() => {
     if (!S) return;
-    if (!showing(S.el) || S.uid !== myUid) wipe();   // (its size is 0 once another page is open)
+    if (!showing(S.el) || S.uid !== myUid) { wipe(); const other = openPage(); if (other) start(other); }   // (its size is 0 once another page is open)
     else if (S.list.clientWidth && colsNow() !== S.cols) draw(true);
   });
   S.size.observe(S.list);
   draw(true);
+  if (all) loadGames(S);
 }
 
 // A redrawn card is a new element: whatever had the focus in it gets it again.
@@ -100,7 +107,7 @@ function keepFocus() {
 // WHAT YOU OWN
 // ============================================================
 const keyOf = (cat, id) => `${cat}:${id}`;
-const kindsHere = () => Object.entries(SHOP_CATEGORY_DEFS).filter(([cat]) => cat !== 'avatar');
+const kindsHere = () => Object.entries(SHOP_CATEGORY_DEFS).filter(([cat]) => cat !== 'avatar' || (S && S.all));
 function wornNow() {
   const on = new Set();
   for (const [cat, def] of kindsHere()) {
@@ -112,6 +119,28 @@ function wornNow() {
 // (staff can change these on one of Frixion's own items, which stays the same object)
 const lookOf = i => `${i.name}|${i.price}|${i.font}|${i.banner}|${i.bannerPos}|${!!i.desc}|${i.cutscenes ? i.cutscenes.length : 0}`;
 const hasCatalog = new Set();
+// What isn't from the Shop, only in Settings: { cat: what one of them is called }
+const EXTRA = { slap_gloves: 'Slapfall Glove', slap_effects: 'Slap Effect', slap_badges: 'Slapfall Badge', rng_auras: 'Overcontrol RNG Aura' };
+const slapPic = id => `<img class="inv-game" src="games/slapfall/pics/${esc(id)}.webp" alt="" draggable="false">`;
+async function loadGames(s) {
+  const few = n => n.toLocaleString('en-US', n < 1e6 ? {} : { notation: 'compact', maximumFractionDigits: 1 });
+  const quiet = p => p.catch(e => { console.warn('inventory', e); return null; });
+  const [slap, rng] = await Promise.all([quiet(orbsCall('slapfall', { action: 'owned' })), quiet(db.collection('rngSaves').doc(s.uid).get().then(d => (d.exists ? d.data() : null)))]);
+  const [R, D] = await Promise.all([slap && slap.me ? quiet(import('./games/slapfall/rules.js')) : null, rng && rng.auras ? quiet(import('./games/ocrng/data.js')) : null]);
+  if (S !== s) return;
+  const add = (cat, label, items) => { if (items.length) s.games.push({ cat, label, items: items.map(item => ({ key: keyOf(cat, item.id), cat, item, name: item.name, look: '', on: !!item.on })) }); };
+  if (R) {
+    const m = slap.me, day = at => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    add('slap_gloves', 'Slapfall Gloves', R.GLOVES.filter(g => m.gloves.includes(g.id)).map(g => ({ id: g.id, name: g.name, on: m.glove === g.id, note: `Power ${g.power === Infinity ? 'unlimited' : Math.abs(g.power)}`, art: slapPic(g.id) })));
+    add('slap_effects', 'Slap Effects', R.EFFECTS.filter(x => m.effects.includes(x.id)).map(x => ({ id: x.id, name: x.name, on: m.effect === x.id, note: x.tier, art: slapPic('fx-' + x.id) })));
+    add('slap_badges', 'Slapfall Badges', R.BADGES.filter(x => m.badges[x.id]).map(x => ({ id: x.id, name: x.name, note: `Earned ${day(m.badges[x.id])}`, art: slapPic('badge-' + x.id) })));
+  }
+  if (D) {
+    const have = Object.entries(rng.auras).filter(([, n]) => Number(n) > 0).map(([key, n]) => ({ a: D.auraKey(key), key, n: Number(n) })).filter(x => x.a && x.a.aura).sort((x, y) => y.a.rarity - x.a.rarity);
+    add('rng_auras', 'Overcontrol RNG Auras', have.map(({ a, key, n }) => ({ id: key, name: a.name, on: rng.equipped === key, note: `1 in ${few(a.rarity)}${n > 1 ? `, x${few(n)}` : ''}`, art: `<span class="inv-aura" style="--c:${esc(a.aura.c)}"><b>${esc(a.name)}</b></span>` })));
+  }
+  if (s.games.length) draw(true);
+}
 function gather() {
   const out = [];
   for (const [cat, def] of kindsHere()) {
@@ -119,7 +148,7 @@ function gather() {
     if (!hasCatalog.has(cat) && (items.length || def.catalog.length)) hasCatalog.add(cat);
     if (hasCatalog.has(cat)) out.push({ cat, label: def.label, items });
   }
-  return out;
+  return S.all ? out.concat(S.games) : out;
 }
 const sameItems = (a, b) => a.length === b.length && a.every((x, i) => { const y = b[i]; return x.item === y.item && x.look === y.look && x.on === y.on; });
 const sameKinds = (a, b) => !!b && a.length === b.length && a.every((k, i) => k.cat === b[i].cat && k.label === b[i].label && sameItems(k.items, b[i].items));
@@ -128,7 +157,7 @@ const meSig = p => JSON.stringify([displayNameOf(p), p.username, p.avatarUrl, p.
 
 // The order of a view is set when it opens (what you wear first): a card doesn't move away when its button is pressed.
 function inOrder(items) {
-  const first = S.first, list = items.map((x, i) => ({ x, i, w: first.has(x.key) ? 0 : 1, p: S.sort === 'price' ? shopPriceOf(x.item) : 0 }));
+  const first = S.first, list = items.map((x, i) => ({ x, i, w: first.has(x.key) ? 0 : 1, p: S.sort === 'price' && !EXTRA[x.cat] ? shopPriceOf(x.item) : 0 }));
   const by = S.sort === 'name' ? (a, b) => byName.compare(a.x.name, b.x.name) : S.sort === 'price' ? (a, b) => b.p - a.p : () => 0;
   return list.sort((a, b) => a.w - b.w || by(a, b) || a.i - b.i).map(o => o.x);
 }
@@ -179,9 +208,8 @@ function draw(force) {
   S.body.classList.toggle('is-empty', !all.length);
   if (!all.length) { drawNothing(); return; }
   // (a title makes the card at the top taller: the items you're looking at stay where they are)
-  const at = S.body.scrollTop, y = at && S.list.offsetTop;
-  drawMe(kinds);
-  drawSlots(kinds);
+  const at = S.all ? 0 : S.body.scrollTop, y = at && S.list.offsetTop;
+  if (!S.all) { drawMe(kinds); drawSlots(kinds); }
   if (y && S.list.offsetTop !== y) S.body.scrollTop = at + S.list.offsetTop - y;
   drawChips(kinds, all.length, limited.length);
   drawList(kinds, limited);
@@ -219,7 +247,7 @@ function drawMe(kinds) {
   wireFxPreviews(S.meBox);
 }
 
-const kindName = cat => SHOP_KIND_LABELS[cat] || SHOP_CATEGORY_DEFS[cat].label;
+const kindName = cat => EXTRA[cat] || SHOP_KIND_LABELS[cat] || SHOP_CATEGORY_DEFS[cat].label;
 function drawSlots(kinds) {
   wireFxPreviewsIn(patch(S.slots, kinds.filter(k => k.cat !== 'music').map(k => {
     const on = k.items.filter(x => x.on), many = k.cat === 'badges';
@@ -271,6 +299,7 @@ function drawList(kinds, limited) {
 
 function noteOf(x) {
   const i = x.item;
+  if (EXTRA[x.cat]) return x.on ? '' : i.note;
   if (S.sort === 'price' && Number(i.price) > 0) return `${fmtOrbs(shopPriceOf(i))} Orbs`;
   if (S.filter === 'limited' || (S.filter === 'all' && S.find)) return kindName(x.cat);
   if (x.cat === 'titles' && !i.winter) return i.section || 'Earned';
@@ -283,8 +312,8 @@ function musicState(id) {
 function card(x) {
   const busy = S.busy.has(x.key), note = noteOf(x), mstate = x.cat === 'music' ? musicState(x.item.id) : '';
   return { key: x.key, sig: [S.me, itemSig(x.item), x.look, x.on, busy, note, mstate].join('|'), html: () => {
-    const { cat, item, name } = x, key = esc(x.key), art = `<span class="pw-art">${safe(() => wishTileArt(cat, item, myProfile))}</span>`;
-    const main = cat === 'music' ? `<div class="sic-music-controls inv-do" data-mstate="${mstate}">${musicCardControlsHTML(mstate !== 'idle', mstate === 'playing')}</div>`
+    const { cat, item, name } = x, key = esc(x.key), art = `<span class="pw-art">${EXTRA[cat] ? item.art : safe(() => wishTileArt(cat, item, myProfile))}</span>`;
+    const main = EXTRA[cat] ? '' : cat === 'avatar' ? `<div class="inv-do"><button type="button" class="sic-btn is-owned" data-do="customize" data-f="customize:${key}" aria-label="Customize with ${esc(name)}">Customize</button></div>` : cat === 'music' ? `<div class="sic-music-controls inv-do" data-mstate="${mstate}">${musicCardControlsHTML(mstate !== 'idle', mstate === 'playing')}</div>`
       : `<div class="inv-do">${cat === 'pings' ? `<button type="button" class="sic-btn is-owned" data-do="test" data-f="test:${key}" aria-label="Test ${esc(name)}">Test</button>` : ''}
         <button type="button" class="sic-btn ${x.on ? 'is-equipped' : 'is-owned'}" data-do="equip" data-f="equip:${key}" aria-label="${x.on ? 'Unequip' : 'Equip'} ${esc(name)}"${busy ? ' aria-disabled="true" aria-busy="true"' : ''}>${x.on ? 'Unequip' : 'Equip'}</button></div>`;
     return `<div class="inv-card shop-item-card${x.on ? ' is-on' : ''}" role="group" aria-label="${esc(name)}, ${esc(kindName(cat))}${x.on ? ', equipped' : ''}" data-cat="${esc(cat)}" data-item="${esc(item.id)}" data-key="${key}">
@@ -313,6 +342,7 @@ function setFilter(cat, from) {
     if (from === 'all') chip.focus({ preventScroll: true });
   }
   // the filters stay at the top of the page while you scroll; the new list starts right under them
+  if (S.all) { const up = S.body.offsetTop + S.chips.offsetTop - 12; if (S.scroll.scrollTop > up) S.scroll.scrollTop = up; return; }
   const top = S.list.parentElement.querySelector('.inv-head').offsetTop - S.chips.offsetHeight, y = S.body.scrollTop;
   if (y > top) S.body.scrollTop = top;
   else if (from === 'slot' && S.list.offsetTop - y > S.body.clientHeight * 0.6) S.body.scrollTo({ top, behavior: calm() ? 'auto' : 'smooth' });
@@ -340,10 +370,11 @@ function onClick(e) {
   else if (what === 'slot') setFilter(b.dataset.cat, 'slot');
   else if (what === 'more') showMore();
   else if (what === 'clear') clearFind();
-  else if (what === 'shop') openShopAt(b.dataset.cat);
+  else if (what === 'shop') { if (S.all) closeModal('settings-modal'); openShopAt(b.dataset.cat); }
   else if (what === 'sort') showButtonMenu(b, SORTS.map(([id, label]) => ({ label, on: S.sort === id, run: () => { if (!S || !myProfile) return; S.sort = id; newView(); S.sortBtn.focus({ preventScroll: true }); } })));
   else if (!x) return;
   else if (what === 'equip') equip(x);
+  else if (what === 'customize') { closeModal('settings-modal'); openCustomizeAt({ half: 'avatar', item: x.item.id }); }
   else if (what === 'about') openShopDesc(x.cat, x.item.id);
   else if (what === 'test') { previewPingAudio(x.item.src); eggFindOnce('customping'); }
   else if (what === 'cuts') showButtonMenu(b, itemCutscenes(x.item).map((c, n) => ({ label: `Replay ${c.label}`, run: () => replayCutscene(x.cat, x.item.id, n) })));

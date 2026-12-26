@@ -125,8 +125,8 @@ export function createRunner(hooks) {
 
   p.enter = place => { walk = place.walk; slip = place.place.slip || null; };
   p.put = (x, y, z, ry) => { p.pos.set(x, y, z); p.vel.set(0, 0, 0); p.yaw = ry; p.fly = p.dash = p.on = null; p.free = false; p.skid = p.slow = p.down = p.lag = p.camLag = p.airT = p.want = p.act = 0; p.ground = true; };
-  // thrown: (x, z) is the direction, up and out how fast. You tumble until you land.
-  p.launch = (x, z, up, out) => { const l = Math.hypot(x, z) || 1; p.vel.set(x / l * out, up, z / l * out); p.fly = { t: 0 }; p.free = false; p.dash = null; p.on = null; p.skid = 0; p.ground = false; p.airT = 0.2; p.lag = p.camLag = 0; };
+  // thrown: (x, z) is the direction, up and out how fast. You tumble until you land. stop: and stay where you come down
+  p.launch = (x, z, up, out, stop) => { const l = Math.hypot(x, z) || 1; p.vel.set(x / l * out, up, z / l * out); p.fly = { t: 0, stop }; p.free = false; p.dash = null; p.on = null; p.skid = 0; p.ground = false; p.airT = 0.2; p.lag = p.camLag = 0; };
   // Fart Blast: 20 studs on the ground, 46 in the air, fast at first and easing out
   p.blast = (x, z) => { const air = !p.ground, far = air ? 45.5 : 20.5, T = air ? 0.72 : 0.36; p.dash = { x, z, T, v: 2 * far / T, t: 0, air }; if (air) p.vel.y = Math.max(p.vel.y, 13); p.vel.x = p.vel.z = 0; };
 
@@ -170,7 +170,7 @@ export function createRunner(hooks) {
     collide(stood);
     if (p.bumped) { if (p.dash && p.dash.t > 0.05) p.dash = null; if (p.fly && out > 14) { v.x *= -0.12; v.z *= -0.12; hooks.wall(out); } }
     if (p.ground && !stood) {
-      if (p.fly) { p.fly = null; p.skid = 0.32; v.x *= 0.45; v.z *= 0.45; hooks.land(-fell, true); }
+      if (p.fly) { const k = p.fly.stop ? 0 : 0.45; p.fly = null; p.skid = 0.32; v.x *= k; v.z *= k; hooks.land(-fell, true); }
       else if (fell < -14) hooks.land(-fell, false);
     }
     p.airT = p.ground ? 0 : p.airT + dt;

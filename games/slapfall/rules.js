@@ -5,7 +5,7 @@
 // ---------- gloves ----------
 // power: how many studs one slap throws someone (below 0: the other way, towards the slapper and past them).
 // speed: 10 is one slap a second, 20 would be two, and with 0 it can't slap at all.
-// kind: how you get it ('slaps', 'paid'; 'badge' comes later). cooldown: the ability's, in seconds.
+// kind: how you get it ('slaps', 'paid', or 'badge': badge says which one). cooldown: the ability's, in seconds.
 // second: what E does beside a passive ability. damage: what one slap takes from their health.
 // The pedestals, the Inventory and the Shop go by price, so a new glove always lands between the right two.
 const LIST = [
@@ -17,8 +17,8 @@ const LIST = [
     text: 'Slows whoever you hit. If they use OVERKILL, it goes out for 12 seconds.' },
   { id: 'phantom', name: 'Phantom', kind: 'slaps', cost: 666, power: 44, speed: 16, ability: 'Invisibility', cooldown: 25,
     text: 'Press E to turn invisible until you slap someone or press E again.' },
-  { id: 'underkill', name: 'UNDERKILL', kind: 'slaps', cost: 1000, power: -20, speed: 24, ability: 'Cold Touch', passive: true,
-    text: 'Whoever slaps you freezes for 5 seconds, and OVERKILL goes out. If you slap someone, you freeze for 5 seconds.' },
+  { id: 'underkill', name: 'UNDERKILL', kind: 'badge', badge: 'frost', cost: 0, power: -20, speed: 24, ability: 'Cold Touch', passive: true,
+    text: 'Whoever slaps you is knocked back, and OVERKILL goes out. If you slap someone, you freeze for 5 seconds. Nobody can slap you while you are frozen.' },
   { id: 'flex', name: 'The Flex', kind: 'slaps', cost: 100000, power: 20, speed: 32, damage: 100, ability: 'Gold Touch', passive: true,
     text: 'One slap empties their health bar and turns them into gold.' },
   { id: 'spectator', name: 'SPECTATOR', kind: 'paid', cost: 0, item: 'spectator', power: 0, speed: 0, ability: 'Invincibility', passive: true, second: 'Fly',
@@ -29,7 +29,7 @@ const LIST = [
 const usdOf = g => (g.kind === 'paid' ? ITEM[g.item].usd : 0);
 export const KINDS = { slaps: 'Slaps Glove', paid: 'Paid Glove', badge: 'Badge Glove' };
 export const COLD = { ms: 3000, slow: 0.5, out: 12000 };   // Frostbite: how long and how much it slows, how long OVERKILL stays out
-export const FROZEN = 5000;                                // UNDERKILL: how long it freezes someone
+export const FROZEN = 5000, BACK = 20;                     // UNDERKILL: how long it freezes itself after a slap, and with which power whoever slaps it is thrown back
 export const HP = 100;
 
 // ---------- what Gubbycoin buys ----------
@@ -38,14 +38,15 @@ export const SHOP = [
   { id: 'overkill', name: 'OVERKILL', glove: 'overkill', usd: 25, gubby: '0.0000382642', text: 'A glove. One touch empties their health bar and throws them.' },
   { id: 'spectator', name: 'SPECTATOR', glove: 'spectator', usd: 4, gubby: '0.0000061223', text: 'A glove. Nobody can slap you, and you can fly.' },
   { id: 'x2', name: 'x2 Slaps', x2: true, usd: 10, gubby: '0.0000153057', text: 'Every slap counts twice, forever. Frixion Pro, Ultra and Max have this too.' },
-  { id: 'slaps50', name: '50 Slaps', slaps: 50, usd: 0.5, gubby: '0.0000007653' },
-  { id: 'slaps250', name: '250 Slaps', slaps: 250, usd: 2, gubby: '0.0000030611' },
-  { id: 'slaps1000', name: '1,000 Slaps', slaps: 1000, usd: 6, gubby: '0.0000091834' },
-  { id: 'slaps10000', name: '10,000 Slaps', slaps: 10000, usd: 40, gubby: '0.0000612226' },
+  { id: 'slaps50', name: '50 Slaps', slaps: 50, usd: 7.5, gubby: '0.0000114792' },
+  { id: 'slaps250', name: '250 Slaps', slaps: 250, usd: 30, gubby: '0.0000459170' },
+  { id: 'slaps1000', name: '1,000 Slaps', slaps: 1000, usd: 90, gubby: '0.0001377509' },
+  { id: 'slaps10000', name: '10,000 Slaps', slaps: 10000, usd: 600, gubby: '0.0009183396' },
 ];
 export const ITEM = Object.fromEntries(SHOP.map(i => [i.id, i]));
 
-export const GLOVES = LIST.slice().sort((a, b) => (a.kind === 'paid') - (b.kind === 'paid') || usdOf(a) - usdOf(b) || a.cost - b.cost);
+const ROW = { slaps: 0, badge: 1, paid: 2 };
+export const GLOVES = LIST.slice().sort((a, b) => ROW[a.kind] - ROW[b.kind] || usdOf(a) - usdOf(b) || a.cost - b.cost);
 export const GLOVE = Object.fromEntries(GLOVES.map(g => [g.id, g]));
 export const isGlove = id => typeof id === 'string' && Object.hasOwn(GLOVE, id);
 export const knocksOut = id => (GLOVE[id].damage || 0) >= HP;   // (one slap and they're out)
@@ -58,9 +59,18 @@ export const X2_RANK = 3;   // Frixion Go 1, Plus 2, Pro 3, Ultra 4, Max 5
 // the gloves these slaps are enough for
 export const unlockedBy = slaps => GLOVES.filter(g => g.kind === 'slaps' && slaps >= g.cost).map(g => g.id);
 
+// ---------- badges ----------
+// Given once, by the server, when it can tell that it's true. glove: what comes with it.
+export const BADGES = [
+  { id: 'frost', name: 'Frozen Flame', text: 'Slap a player with Frostbite while their OVERKILL is burning. Bots do not count.', glove: 'underkill' },
+];
+export const BADGE = Object.fromEntries(BADGES.map(b => [b.id, b]));
+
 // ---------- being thrown ----------
 export const GRAVITY = 90;                 // studs a second, each second
 export const REACH = { far: 7.5, side: 70, high: 7, touch: 3.4 };   // studs, degrees to each side, studs up or down; touch: OVERKILL's Hot Touch
+export const HIGH = 58;                    // studs: only the Castle is higher than this
+export const GUN = { every: 10000, reach: 9, power: 45, near: 9.5 };   // the Castle's cannon: how long between two shots (everybody's), how wide the circle is, how hard a cannonball throws, how close you have to stand
 const FARTHEST = 400;                      // OVERKILL
 // how fast someone leaves the ground, up and out, so that they land about `power` studs away. A power below 0 throws them
 // the other way (out is below 0 then), towards the slapper.

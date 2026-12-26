@@ -3,7 +3,7 @@
 //     still, touch: a value or a function · now(): the server's clock in ms (Date.now without it) · sound(name): plays one of sfx.js's
 //   ui.set(state)            the whole state or only what changed (its shape: below)
 //   ui.say(text, kind)       a line on a ribbon. kind: 'bad' (a refusal), 'good', or nothing
-//   ui.prompt({ key, text }) what E does here; null takes it away
+//   ui.prompt({ key, text }) what E does here, or { keys: [[key, text], ...] } for several; null takes it away
 //   ui.open(name)            shop · inventory · settings · daily · convert · invite · emotes · owner (the same one again: it closes)
 //   ui.close(), ui.isOpen, ui.hit(n), ui.dispose()
 //   ui.tour({ phase: 'soon' | 'on' | 'over', startsAt, prize: { slaps, shards }, joined, me: 'none' | 'in' | 'out', left, winner })   or null
@@ -12,8 +12,8 @@
 //   ability: { name, passive, second, until, of, on, frozen } | null, hp, owner, bots: [{ i, name, glove, area }] (the Owner's),
 //   room: { of, beaten } | null (in BOT MODE: whose, and how many bots you slapped),
 //   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
-// While a menu is open it keeps the keyboard: Esc, Tab, and 1 to 8 for the other menus don't reach the game.
-import { GLOVES, GLOVE, KINDS, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, BOTS, FROZEN, slapsPerHit, gloveIn } from './rules.js';
+// While a menu is open it keeps Esc, Tab, and 1 to 8 for the other menus. You can still walk and jump (slapfall.js).
+import { GLOVES, GLOVE, KINDS, BADGES, BADGE, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, BOTS, FROZEN, slapsPerHit, gloveIn } from './rules.js';
 import { createEmoteRing, RING_PLACES } from '../avatar/ring.js';
 
 const PICS = new URL('./pics/', import.meta.url).href;
@@ -113,7 +113,7 @@ function fxArt(id) { if (!fxPics[id]) { const c = document.createElement('canvas
 // ---------- pictures, with a drawn one for when the file can't be loaded ----------
 const missing = new Set();
 const pile = n => svg(140, 116, [[20, 0, -8], [2, 14, -30], [44, 12, 22], [10, 26, -60], [40, 30, 50]].slice(0, n).reverse().map(([x, y, a]) => `<g transform="translate(${x} ${y}) rotate(${a} 50 58) scale(.86)">${handArt(n > 3 ? 'default' : a < 0 ? 'default' : 'twin')}</g>`).join(''), 'sfu-pic');
-const drawn = { shard: () => svg(42, 42, SHARD, 'sfu-pic'), slaps1: () => pile(1), slaps2: () => pile(3), slaps3: () => pile(5), slaps4: () => pile(5), x2: () => svg(100, 116, `<g transform="translate(-9 2) rotate(-10 50 58)">${handArt('twin')}</g><g transform="translate(9 4) rotate(12 50 58)">${handArt('default')}</g>`, 'sfu-pic') };
+const drawn = { 'badge-frost': () => svg(100, 100, '<circle cx="50" cy="50" r="47" fill="#1D2740" stroke="#6DB0D8" stroke-width="6" stroke-dasharray="3 1.500"/><path d="M31 23L42 17L59 16L71 23L74 38L72 58L73 73L66 82L50 85L35 83L27 73L29 55L27 38Z" fill="#6DB0D8" stroke="#ECFAFF" stroke-width="1.500"/><path d="M50 27Q64 42 60 55Q57 66 50 66Q40 65 40 53Q40 47 45 43Q46 49 49 49Q53 42 50 27Z" fill="#F21212"/>', 'sfu-pic'), shard: () => svg(42, 42, SHARD, 'sfu-pic'), slaps1: () => pile(1), slaps2: () => pile(3), slaps3: () => pile(5), slaps4: () => pile(5), x2: () => svg(100, 116, `<g transform="translate(-9 2) rotate(-10 50 58)">${handArt('twin')}</g><g transform="translate(9 4) rotate(12 50 58)">${handArt('default')}</g>`, 'sfu-pic') };
 function pic(name, alt = '') {
   if (!missing.has(name)) return `<img class="sfu-pic" src="${PICS}${name}.webp" alt="${esc(alt)}" data-pic="${name}" draggable="false">`;
   return drawn[name] ? drawn[name]() : name.startsWith('fx-') ? fxArt(name.slice(3)) : svg(100, 116, handArt(name), 'sfu-pic');
@@ -124,6 +124,7 @@ const btn = (label, go, o = {}) => `<button type="button" class="sfu-btn ${o.cls
 const flip = (on, go, name, v) => `<button type="button" class="sfu-switch" role="switch" aria-checked="${!!on}" aria-label="${esc(name)}" data-do="${go}" ${v !== undefined ? `data-v="${esc(v)}"` : ''}><i></i></button>`;
 const slide = (key, min, max, step, v, name, cls = '') => `<input type="range" class="sfu-range ${cls}" data-in="${key}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(name)}" style="--p:${((v - min) / Math.max(1e-9, max - min) * 100).toFixed(2)}%">`;
 const find = (key, v, hint) => `<label class="sfu-find">${svg(24, 24, '<circle cx="10" cy="10" r="6.500" fill="none" stroke="currentColor" stroke-width="2.600"/><path d="M15 15L21 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>', 'sfu-ic')}<input type="text" data-in="${key}" value="${esc(v)}" placeholder="${hint}" aria-label="${hint}" maxlength="40" autocomplete="off" spellcheck="false"></label>`;
+const day = at => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const label = (ic, text, title) => `<span class="sfu-label" title="${title}">${ic}<b>${text}</b></span>`;
 const until = (at, before = '') => `<span data-until="${at || 0}" data-before="${before}"></span>`;
 const none = text => `<p class="sfu-none">${text}</p>`;
@@ -146,7 +147,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   if (typeof window.loadShopFonts === 'function') try { window.loadShopFonts(['nunito']); } catch (e) {}   // (Frixion's own; without it: Inter)
   const val = f => !!(typeof f === 'function' ? f() : f), calm = () => val(still) || document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   let S = { me: {}, slaps: 0, pending: 0, shards: 0, gloves: ['default'], glove: 'default', effects: [], effect: null, x2: null, daily: null, orbs: null, gubby: '0', players: [], ability: null, hp: HP, settings: {} };
-  let menu = null, V = {}, info = null, asked = null, dead = false, before = null, stopFx = null, off = [];
+  let tabbed = false, menu = null, V = {}, info = null, asked = null, dead = false, before = null, stopFx = null, off = [];
   const el = document.createElement('div'); el.className = 'sfu';
   el.innerHTML = `<svg class="sfu-defs" aria-hidden="true"><defs>
       <filter id="sfu-cut" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency=".021" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter>
@@ -159,7 +160,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
       <div class="sfu-tour" hidden></div><ol class="sfu-list" aria-label="Players here"></ol>
       <div class="sfu-low"><div class="sfu-prompt" hidden></div><div class="sfu-hp" role="img" hidden><i></i></div><div class="sfu-ability" hidden></div></div>
       <div class="sfu-count"><div class="sfu-hand"></div><div class="sfu-nums"><b></b><span hidden></span></div></div>
-    </div><div class="sfu-room" hidden></div><div class="sfu-says" role="status" aria-live="polite"></div>`;
+    </div><div class="sfu-room" hidden></div><div class="sfu-says" role="status" aria-live="polite"></div><div class="sfu-awards" role="status" aria-live="polite"></div>`;
   root.append(el);
   const q = s => el.querySelector(s), room = q('.sfu-room'), says = q('.sfu-says'), was = {};
   const put = (k, v, f) => { if (was[k] !== v) { was[k] = v; f(v); } };
@@ -205,6 +206,11 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     const n = document.createElement('div'); n.className = 'sfu-say' + (kind ? ' is-' + kind : ''); n.dataset.t = text; n.innerHTML = `<span>${esc(text)}</span>`; says.append(n);
     setTimeout(() => { n.classList.add('is-going'); setTimeout(() => n.remove(), calm() ? 0 : 260); }, 2600 + String(text).length * 35);
   }
+  // a badge you just got: its patch falls onto a strip of cloth, and the strip rolls up again
+  function badge(b) {
+    if (dead) return; const n = document.createElement('div'); n.className = 'sfu-award'; n.innerHTML = `<div class="sfu-awardcloth"><small>Badge earned</small><b>${esc(b.name)}</b>${b.glove ? `<span>You unlocked ${esc(GLOVE[b.glove].name)}.</span>` : ''}</div><div class="sfu-awardpic">${pic('badge-' + b.id)}</div>`;
+    q('.sfu-awards').append(n); setTimeout(() => { n.classList.add('is-going'); setTimeout(() => n.remove(), calm() ? 0 : 420); }, 7000);
+  }
   function hit(n = 1) {
     const box = q('.sfu-count'); if (calm()) return;
     const t = document.createElement('i'); t.className = 'sfu-plus'; t.textContent = '+' + n; t.style.setProperty('--x', rnd(-16, 16).toFixed(0) + 'px'); box.append(t); setTimeout(() => t.remove(), 900);
@@ -212,7 +218,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   }
   function prompt(p) {
     asked = p; const box = q('.sfu-prompt'); show(box, !!p); if (!p) return;
-    put('prompt', `${val(touch) || !p.key ? '' : `<kbd>${esc(p.key)}</kbd>`}<span>${esc(p.text)}</span>`, v => { box.innerHTML = v; });
+    put('prompt', (p.keys || [[p.key, p.text]]).map(([k, t]) => `${val(touch) || !k ? '' : `<kbd>${esc(k)}</kbd>`}<span>${esc(t)}</span>`).join(''), v => { box.innerHTML = v; });
   }
 
   // ---------- the menus ----------
@@ -236,9 +242,10 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     inventory() {
       const tab = V.tab || 'gloves', s = (V.find || '').trim().toLowerCase(), hit = n => !s || n.toLowerCase().includes(s), W = V.look;
       if (W && W.tab === tab) return { back: true, tags: label(slapIc, num(slaps()), 'Slaps'), body: tab === 'gloves' ? bigGlove(GLOVE[W.id]) : bigFx(EFFECT[W.id]) };
-      const tabs = `<div class="sfu-tools"><div class="sfu-tabs" role="tablist">${[['gloves', 'Gloves'], ['effects', 'Effects'], ['emotes', 'Emotes']].map(([id, n]) => `<button type="button" role="tab" aria-selected="${tab === id}" data-do="tab" data-v="${id}">${n}</button>`).join('')}</div>${find('find', V.find || '', 'Search')}</div>`;
+      const tabs = `<div class="sfu-tools"><div class="sfu-tabs" role="tablist">${[['gloves', 'Gloves'], ['badges', 'Badges'], ['effects', 'Effects'], ['emotes', 'Emotes']].map(([id, n]) => `<button type="button" role="tab" aria-selected="${tab === id}" data-do="tab" data-v="${id}">${n}</button>`).join('')}</div>${find('find', V.find || '', 'Search')}</div>`;
       let cards = '';
       if (tab === 'gloves') cards = GLOVES.filter(g => hit(g.name) || hit(g.ability) || hit(KINDS[g.kind])).map(g => `<article class="sfu-swatch g-${g.id} ${has(g.id) ? '' : 'is-locked'} ${S.glove === g.id ? 'is-worn' : ''}" data-k="g-${g.id}"><button type="button" class="sfu-face" data-do="look" data-v="${g.id}" aria-label="${esc(g.name)}"><small>${KINDS[g.kind]}</small><div class="sfu-mid">${pic(g.id)}</div><h4>${esc(g.name)}</h4><p><span>Power <b>${lim(g.power)}</b></span><span>Speed <b>${lim(g.speed)}</b></span></p><em>${esc(g.ability)}</em></button>${wear(g)}</article>`).join('');
+      else if (tab === 'badges') cards = BADGES.filter(b => hit(b.name) || hit(b.text)).map(b => { const at = (S.badges || {})[b.id]; return `<article class="sfu-swatch is-badge ${at ? '' : 'is-locked'}" data-k="d-${b.id}"><div class="sfu-face"><div class="sfu-mid">${pic('badge-' + b.id)}</div><div><h4>${esc(b.name)}</h4><p>${esc(b.text)}</p>${b.glove ? `<em>Comes with ${esc(GLOVE[b.glove].name)}</em>` : ''}</div></div>${at ? `<div class="sfu-have">Earned ${day(at)}</div>` : clasp('Locked')}</article>`; }).join('');
       else if (tab === 'effects') cards = EFFECTS.filter(e => hit(e.name) || hit(e.tier)).map(e => `<article class="sfu-swatch is-fx t-${e.tier} ${hasFx(e.id) ? '' : 'is-locked'} ${S.effect === e.id ? 'is-worn' : ''}" data-k="e-${e.id}"><button type="button" class="sfu-face" data-do="look" data-v="${e.id}" aria-label="${e.name}"><small>${e.tier}</small><div class="sfu-mid">${pic('fx-' + e.id)}</div><h4>${e.name}</h4></button>${useFx(e)}</article>`).join('');
       else {
         const m = emotes(); if (!m) return { body: tabs + (V.emoteBad ? retry('emotesAgain', V.emoteBad) : none('Loading emotes')) };
@@ -292,10 +299,10 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   const face = f => (f.pic ? `<img class="sfu-face1" src="${esc(f.pic)}" alt="">` : `<i class="sfu-face1" style="--h:${['#B23A26', '#24746C', '#1D2740', '#5D7738', '#9A6A10'][[...f.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 5]}">${esc([...f.name][0] || '')}</i>`);
   const DICE = svg(48, 48, '<rect x="8" y="8" width="32" height="32" rx="7" fill="none" stroke="currentColor" stroke-width="4"/><g fill="currentColor"><circle cx="17" cy="17" r="3.4"/><circle cx="31" cy="17" r="3.4"/><circle cx="24" cy="24" r="3.4"/><circle cx="17" cy="31" r="3.4"/><circle cx="31" cy="31" r="3.4"/></g>', 'sfu-pic');
   const FIG = svg(48, 48, '<circle cx="24" cy="11" r="6"/><path d="M24 18V30M24 21L12 13M24 21L35 28M24 30L16 43M24 30L33 42"/>', 'sfu-pic sfu-fig'), emotePic = e => (e.pic && !missing.has(e.pic) ? `<img class="sfu-pic" src="${esc(e.pic)}" alt="" data-pic="${esc(e.pic)}" draggable="false">` : FIG);
-  const wear = g => (S.glove === g.id ? '<div class="sfu-have">Equipped</div>' : has(g.id) ? btn('Equip', 'wear', { v: g.id, name: `Equip ${g.name}` }) : g.kind === 'paid' ? btn('In the Shop', 'open', { v: 'shop', cls: 'brick', name: `${g.name} in the Shop` }) : clasp(slaps() < g.cost ? `${num(g.cost - slaps())} more ${g.cost - slaps() === 1 ? 'slap' : 'slaps'}` : 'Locked'));
+  const wear = g => (S.glove === g.id ? '<div class="sfu-have">Equipped</div>' : has(g.id) ? btn('Equip', 'wear', { v: g.id, name: `Equip ${g.name}` }) : g.kind === 'paid' ? btn('In the Shop', 'open', { v: 'shop', cls: 'brick', name: `${g.name} in the Shop` }) : g.kind === 'badge' ? btn('See the Badge', 'tab', { v: 'badges', cls: 'plain', name: `See the badge for ${g.name}` }) : clasp(slaps() < g.cost ? `${num(g.cost - slaps())} more ${g.cost - slaps() === 1 ? 'slap' : 'slaps'}` : 'Locked'));
   const useFx = e => (S.effect === e.id ? btn('In Use', 'effect', { v: '', cls: 'moss', name: `Stop using ${e.name}` }) : hasFx(e.id) ? btn('Use', 'effect', { v: e.id, name: `Use ${e.name}` }) : clasp(CRATE.name));
   const words = g => (val(touch) ? g.text.replace('press E again', 'press it again').replace(/\b([Pp])ress E\b/g, '$1ress the green button') : g.text);
-  const bigGlove = g => `<div class="sfu-large" data-k="big-${g.id}"><div class="sfu-hoop g-${g.id}">${pic(g.id, g.name)}</div><div class="sfu-about"><small>${KINDS[g.kind]}</small><h3>${esc(g.name)}</h3>${stat('Power', g.power, 100)}${stat('Speed', g.speed, 32)}<dl class="sfu-facts"><div><dt>Slaps a second</dt><dd>${g.speed === Infinity ? 'No limit' : g.speed / 10}</dd></div><div><dt>Costs</dt><dd>${g.kind === 'paid' ? ITEM[g.item].gubby + ' Gubbycoin' : g.cost ? many(g.cost, 'slap') : 'Free'}</dd></div><div><dt>${g.passive ? 'Passive ability' : 'Ability'}</dt><dd>${esc(g.ability)}</dd></div>${g.second ? `<div><dt>Second ability</dt><dd>${esc(g.second)}</dd></div>` : ''}${g.cooldown ? `<div><dt>Cooldown</dt><dd>${g.cooldown} seconds</dd></div>` : ''}</dl><p>${esc(words(g))}</p>${wear(g)}</div></div>`;
+  const bigGlove = g => `<div class="sfu-large" data-k="big-${g.id}"><div class="sfu-hoop g-${g.id}">${pic(g.id, g.name)}</div><div class="sfu-about"><small>${KINDS[g.kind]}</small><h3>${esc(g.name)}</h3>${stat('Power', g.power, 100)}${stat('Speed', g.speed, 32)}<dl class="sfu-facts"><div><dt>Slaps a second</dt><dd>${g.speed === Infinity ? 'No limit' : g.speed / 10}</dd></div><div><dt>${g.kind === 'badge' ? 'Badge' : 'Costs'}</dt><dd>${g.kind === 'badge' ? esc(BADGE[g.badge].name) : g.kind === 'paid' ? ITEM[g.item].gubby + ' Gubbycoin' : g.cost ? many(g.cost, 'slap') : 'Free'}</dd></div><div><dt>${g.passive ? 'Passive ability' : 'Ability'}</dt><dd>${esc(g.ability)}</dd></div>${g.second ? `<div><dt>Second ability</dt><dd>${esc(g.second)}</dd></div>` : ''}${g.cooldown ? `<div><dt>Cooldown</dt><dd>${g.cooldown} seconds</dd></div>` : ''}</dl><p>${esc(words(g))}</p>${wear(g)}</div></div>`;
   const bigFx = e => `<div class="sfu-large" data-k="big-${e.id}"><div class="sfu-hoop is-fx"><canvas data-own data-fx="${e.id}"></canvas></div><div class="sfu-about"><small class="t-${e.tier}">${e.tier}</small><h3>${e.name}</h3><dl class="sfu-facts"><div><dt>From</dt><dd>${CRATE.name}</dd></div><div><dt>Chance</dt><dd>${e.odds}%</dd></div></dl><p>Flies off whoever you slap.</p><div class="sfu-pair">${btn('Play', 'playFx', { cls: 'plain' })}${useFx(e)}</div></div></div>`;
   const askBox = a => `<div class="sfu-over" data-k="ask"><div class="sfu-ticket" role="alertdialog" aria-label="${esc(a.title)}"><i class="sfu-eyelet"></i><h3>${esc(a.title)}</h3><p>${a.html}</p>${a.short ? '<p class="is-short">You don\'t have enough Gubbycoin.</p>' : ''}<div class="sfu-pair">${btn('Cancel', 'noAsk', { cls: 'plain', off: busy('buy') })}${btn(busy('buy') ? 'Buying' : 'Buy', 'yes', { cls: 'brick', off: a.short })}</div></div></div>`;
   const crateBox = c => { const e = EFFECT[c.effect]; return `<div class="sfu-over is-crate ${c.done ? 'is-done' : ''} ${c.still ? 'is-calm' : ''}" data-k="crate${c.n}" data-do="skip"><div class="sfu-scene" role="alertdialog" aria-label="${e.name}"><canvas data-own data-crate></canvas>${crate()}<div class="sfu-won">${pic('fx-' + e.id)}</div></div><div class="sfu-result"><small class="t-${e.tier}">${e.tier}</small><h3>${e.name}</h3>${c.again ? `<p>You already have this. ${CRATE.again} Shards back.</p>` : ''}<div class="sfu-pair">${btn('Done', 'crateDone', { cls: 'plain' })}${btn(`Open ${shardIc}${CRATE.price}`, 'crate', { cls: 'cream', off: S.shards < CRATE.price, name: `Open another for ${CRATE.price} Shards` })}${S.effect === e.id ? '<div class="sfu-have">In Use</div>' : btn('Use', 'effect', { v: e.id })}</div></div></div>`; };
@@ -372,9 +379,9 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   function corner(on) { const d = q('.sfu-drop'); if (d.hidden === !on) return; d.hidden = !on; q('.sfu-menubtn').setAttribute('aria-expanded', String(on)); sound('click'); }
   let flaps = [];   // (an easter egg: Daily Rewards opened and closed 5 times in 10 seconds)
   const toggle = name => { const shut = name === menu; if (shut) close(); else open(name); if (name === 'daily') { flaps = [...flaps.filter(t => now() - t < 10000), now()]; if (shut && flaps.length > 9) { flaps = []; if (act.egg) act.egg('openshut'); } } };   // (a menu's own button or key closes it again)
-  function open(name) {
-    if (dead || !VIEWS[name] || name === menu || (name === 'owner' && !S.owner)) return; if (!menu) before = document.activeElement; sendRing(); if (V.crate && V.crate.t) V.crate.t.forEach(clearTimeout);
-    corner(false); menu = name; V = {}; last = ''; el.classList.add('is-open'); sound('open'); if (name === 'invite') friends(); draw(); room.querySelector('.sfu-hang').focus({ preventScroll: true }); if (val(touch) && !folded) { folded = true; hud(); }
+  function open(name, tab) {
+    if (tab && name === menu) DO.tab(tab); if (dead || !VIEWS[name] || name === menu || (name === 'owner' && !S.owner)) return; if (!menu) before = document.activeElement; sendRing(); if (V.crate && V.crate.t) V.crate.t.forEach(clearTimeout);
+    corner(false); menu = name; tabbed = false; V = tab ? { tab } : {}; last = ''; el.classList.add('is-open'); sound('open'); if (name === 'invite') friends(); draw(); room.querySelector('.sfu-hang').focus({ preventScroll: true }); if (val(touch) && !folded) { folded = true; hud(); }
   }
   function close() {
     if (!menu) return; sendRing(); if (V.crate && V.crate.t) V.crate.t.forEach(clearTimeout); if (stopFx) stopFx(); if (ring) { ring.dispose(); ring = null; ringOf = ''; }
@@ -401,17 +408,17 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     if (document.querySelector('body.ov-open, #card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return;   // (one of Frixion's own windows is open over the game)
     if (!menu) { if (e.key === 'Escape' && !q('.sfu-drop').hidden) { corner(false); e.stopPropagation(); e.preventDefault(); } return; }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (V.crate) (V.crate.done ? DO.crateDone : DO.skip)(); else if (V.ask) DO.noAsk(); else if (V.look) DO.back(); else close(); return; }
-    if (e.key === 'Tab') {
+    if (e.key === 'Tab') { tabbed = true;
       const l = [...room.querySelectorAll('button, input, [tabindex="0"]')].filter(n => !n.disabled && !n.closest('[inert]') && n.getClientRects().length), i = l.indexOf(document.activeElement); if (!l.length) return;
       if (e.shiftKey ? i <= 0 : i === l.length - 1 || !room.contains(document.activeElement)) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); } e.stopPropagation(); return;
     }
     if (/^[1-8]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target.nodeName === 'INPUT' && e.target.type !== 'range')) { e.stopPropagation(); e.preventDefault(); if (!e.repeat && !V.ask && !V.crate) toggle(MENUS[+e.key - 1][0]); }
   }, true);
-  on(document, 'pointerdown', e => { if (!q('.sfu-drop').hidden && !(e.target instanceof Element && e.target.closest('.sfu-corner'))) corner(false); }, true);
+  on(document, 'pointerdown', e => { tabbed = false; if (!q('.sfu-drop').hidden && !(e.target instanceof Element && e.target.closest('.sfu-corner'))) corner(false); }, true);
   const timer = setInterval(tick, 100); hud();
   return {
     set(s) { S = { ...S, ...s, me: s.me || S.me, settings: { ...S.settings, ...s.settings } }; if (menu === 'owner' && !S.owner) close(); hud(); draw(); },
-    say, prompt, open, close, hit, tour(i) { const fresh = i && i.phase === 'soon' && i.me !== 'in' && !(info && info.phase === 'soon'); info = i; band(); if (fresh && menu) say(`A tournament starts in ${clock(i.startsAt - now())}.`); }, get isOpen() { return !!menu; }, get name() { return menu; }, el,
+    say, badge, prompt, open, close, hit, tour(i) { const fresh = i && i.phase === 'soon' && i.me !== 'in' && !(info && info.phase === 'soon'); info = i; band(); if (fresh && menu) say(`A tournament starts in ${clock(i.startsAt - now())}.`); }, get isOpen() { return !!menu; }, get name() { return menu; }, get tabbed() { return tabbed; }, el,
     dispose() { if (dead) return; close(); dead = true; clearInterval(timer); clearTimeout(ringT); off.forEach(f => f()); el.remove(); },
   };
 }

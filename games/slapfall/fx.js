@@ -171,6 +171,18 @@ export function createFx(scene, { still = false, quality = 'high' } = {}) {
     // the last one standing
     win(at) { const C = ['#c8452f', '#e0a526', '#2f8f86', '#f3ead7', '#e87f9b', '#3b63b8']; for (let k = 0; k < 3; k++) { const a = k / 3 * PI * 2, p = { x: at.x + cos(a) * 3.5, y: at.y, z: at.z + sin(a) * 3.5 }; job(still ? 0.7 : 1.4, dt => { if (r() > dt * 40 * much) return; throwOut(['paper', 'paper', 'curl', 'star'], 4, p, { x: -cos(a), z: -sin(a) }, { out: 4, along: 4, up: 36, size: [0.35, 0.75], wide: 1.3, c: C, life: 3.2, g: 18, drag: 1.1, sway: 1, spin: 8, low: 0, bounce: 0 }); }); } hoop('ring', at0(at, 0.15), LIE, 1, 14, 0.9, '#ffd873'); },
     steam(at) { many(18, () => put('puff', at.x + rr(-0.6, 0.6), at.y + rr(-0.6, 0.5), at.z + rr(-0.6, 0.6), rr(-1.6, 1.6), rr(3, 9), rr(-1.6, 1.6), { size: [0.6, rr(1.8, 3)], life: rr(0.9, 1.9), c: ['#ffffff', '#e4ecef'], a: 0.8, melt: true, drag: 1.2, g: -1, turn: rr(-0.5, 0.5), spin: rr(-0.5, 0.5), wait: r() * 0.35 })); },
+    // the Castle's cannon: fire and smoke out of its mouth, the thin smoke behind a ball, and where it comes down
+    muzzle(at, dir) {
+      const d = { x: dir.x, z: dir.z }, Y = dir.y; put('glow', at.x, at.y, at.z, 0, 0, 0, { size: [4, 9], c: '#ffb45a', a: 0.7, life: 0.22, glow: 0.7, fade: 0.9 }); hoop('hoop', { x: at.x + dir.x, y: at.y + dir.y, z: at.z + dir.z }, facing(d, Y), 1.4, 9, 1.1, ['#fff6e4', '#d9d2c6'], { melt: true });
+      many(26, () => { const v = rr(4, 30); put('puff', at.x + rr(-0.5, 0.5), at.y + rr(-0.5, 0.5), at.z + rr(-0.5, 0.5), dir.x * v + rr(-4, 4), Y * v + rr(-2, 4), dir.z * v + rr(-4, 4), { size: [1.1, rr(2.6, 4.6)], life: rr(0.9, 2.1), c: pick([['#ffe9c2', '#cfc7ba'], ['#f4efe6', '#c9c2b6'], ['#e2dccf', '#b3aca1']]), a: 0.9, melt: true, drag: 2.6, g: -1.6, turn: rr(-0.5, 0.5), spin: rr(-0.4, 0.4) }); });
+      throwOut('bar', 16, at, d, { mode: FLY, out: 7, along: 30, up: 14, size: [0.1, 0.2], c: ['#ffd873', '#ff9a2e', '#fff1bd'], life: 0.6, g: 30, drag: 1.2, glow: 0.2, long: 0.03 });
+    },
+    wisp(at) { put('puff', at.x, at.y, at.z, rr(-0.6, 0.6), rr(-0.3, 0.9), rr(-0.6, 0.6), { size: [1.5, 0.7], life: rr(0.5, 0.8), c: ['#efe9dd', '#cfc8bc'], a: 0.6, melt: true, turn: rr(-0.5, 0.5) }); },
+    boom(at) {
+      const d = { x: 0, z: 0 }, low = at0(at, 0.5); put('glow', at.x, at.y + 1.6, at.z, 0, 0, 0, { size: [6, 14], c: '#ff9a3c', a: 0.6, life: 0.26, glow: 0.6, fade: 0.9 }); hoop('hoop', at0(at, 0.5), LIE, 3, 24, 0.95, ['#f1e6cf', '#cdbf9f'], { melt: true }); hoop('ring', at0(at, 0.3), LIE, 2, 20, 0.45, '#fff3da', { a: 0.75 });
+      many(24, (i, n) => { const a = i / n * PI * 2 + r() * 0.3, v = rr(12, 24); put('puff', at.x + cos(a), at.y + rr(0.4, 1.6), at.z + sin(a), cos(a) * v, rr(1, 7), sin(a) * v, { size: [1.2, rr(2.6, 4.4)], life: rr(0.9, 1.7), c: pick([['#e9d9b4', '#d6c7a4'], ['#cdbb93', '#dccfb0'], ['#8d8577', '#c4bba9']]), melt: true, drag: 3.6, g: -0.8, turn: rr(-0.5, 0.5) }); });
+      puffs(12, low, d, { out: 4, up: 12, size: 3, c: ['#6f665b', '#b8ae9e'], life: 1.6, rise: 3 }); throwOut('chip', 30, low, d, { out: 14, along: 0, up: 22, size: [0.2, 0.7], c: ['#8a7a5e', '#6d6250', '#a4957a', '#55703c'], life: 1.7, g: 44, low: 0.5 }); throwOut('leaf2', 9, low, d, { out: 8, along: 0, up: 13, size: [0.4, 0.8], c: ['#7f9e45', '#5f8238'], life: 2, g: 7, drag: 2.2, sway: 0.8, low: 0.5 });
+    },
     count: () => live.length,
     update(dt, t, camera) {
       dt = min(dt, 0.1); now += dt; if (now - looked > 1) { looked = now; light(); }

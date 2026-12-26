@@ -1415,6 +1415,7 @@ const EGGS = {
   highfive: 'e', goldencoco: 'm',                                          // v4.91: Slapfall (a wave on the giant hand, a golden coconut)
   oldnews: 'e', fresheyes: 'e',                                            // v4.93: a forward of something more than 5 days old, all 3 new pictures in one hack
   openshut: 'e', coldfeet: 'm', dinnerbell: 'e',                           // v4.94: Slapfall (Daily Rewards opened and closed 5 times, 15 seconds still on the ice, the gong rung 5 times)
+  humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
   ringring: 'e', micflick: 'm', plusone: 'm',                              // v4.92: voice calls (joining one, the microphone 10 times) and the Join button
   manytitles: 'm', emptypockets: 'e',                                     // v4.89: 3 titles worn in a minute, "nothing" searched in the Inventory
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
@@ -1493,6 +1494,8 @@ const EGG_CHECKS = {
   openshut: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
   coldfeet: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
   dinnerbell: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
+  humancannon: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
+  ownthrone: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
   maxedout: { doc: n => `orbDays/${n}`, ok: x => x.d.day === utcDay(x.now) && Number(x.d.got) >= earnCapOf(x.u) },
   toprow: { doc: n => `users/${n}/meta/pinnedDMs`, ok: x => eggList(x.d.list).length >= 3 },
   cleandms: { doc: n => `users/${n}/meta/closedDMs`, ok: x => Object.keys(x.d.map || {}).length > 0 },

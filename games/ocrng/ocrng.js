@@ -541,7 +541,7 @@ function setupInput() {
     if (key === 'tab') { e.preventDefault(); $q('.oc-players').classList.toggle('closed'); return; }
     if (e.repeat && ['e', 'r', 'f', 'z', 'x', 'c', 'v', 'shift'].includes(key)) return;
     k[key] = true;
-    if (key === 'e') interact();
+    if (key === 'e') { if (G.panel && G.near) closePanel(); interact(); }
     if (key === 'r' && !G.panel) rollOnce();
     if (['z', 'x', 'c', 'v', 'f'].includes(key) && !G.panel) useMove(key);
     if (key === 'shift' && !G.player.fly && !G.touch) setShiftLock(!G.shiftLock); else grabMouse();
@@ -564,7 +564,7 @@ function setupInput() {
   });
   on(window, 'mouseup', e => { dragging = false; G.turning = false; if (e.button === 2 && G.shieldPtr == null && G.player && G.player.blocking) setBlock(false); if (!wantsMouse()) dropMouse(); });
   on(window, 'mousemove', e => {
-    if (!G.playing || G.panel || ringOpen() || over()) return;
+    if (!G.playing || (G.panel && !G.turning) || ringOpen() || over()) return;
     const held = document.pointerLockElement === cvs;
     if (!(dragging || G.shiftLock || firstPerson() || held)) return;
     if (firstPerson() && !dragging && !held && !G.shiftLock) return;
@@ -632,6 +632,7 @@ function setupInput() {
   on(window, 'pointerdown', e => { if (G && ringOpen() && !(G.ring.has(e.target) || (e.target instanceof Element && e.target.closest('.oc-emote-btn')))) closeEmotes(); }, true);
   on($q('.oc-panel-x'), 'click', closePanel);
   on($q('.oc-panel'), 'click', e => { if (e.target.classList.contains('oc-panel')) closePanel(); });
+  const beside = e => e.target.classList.contains('oc-panel'); on($q('.oc-panel'), 'mousedown', e => { if (e.button === 2 && beside(e)) dragging = G.turning = true; }); on($q('.oc-panel'), 'contextmenu', e => { if (beside(e)) e.preventDefault(); });   // (beside an open menu the right button still turns the camera)
   const abEl = $q('.oc-abilities'), moveOfBtn = b => b && shownMoves().find(m => m.key === b.dataset.move);
   // the shield button blocks for as long as it is held, by that finger (letting go of the joystick doesn't drop it)
   on(abEl, 'pointerdown', e => { const m = moveOfBtn(e.target.closest('[data-move]')); if (m && m.kind === 'shield') { e.preventDefault(); G.shieldPtr = e.pointerId; setBlock(true); } if (m && m.hold) { e.preventDefault(); G.holdPtr = e.pointerId; useMove(m.key); } });
@@ -962,7 +963,7 @@ function movePlayer(dt) {
   eatTick();
   let fx = (k.d || k.arrowright ? 1 : 0) - (k.a || k.arrowleft ? 1 : 0) + j.x;
   let fz = (k.s || k.arrowdown ? 1 : 0) - (k.w || k.arrowup ? 1 : 0) + j.y;
-  if ((G.panel && !G.touch) || G.fishing || (G.chat && G.chat.typing) || G.cine) { fx = 0; fz = 0; }
+  if (G.fishing || (G.chat && G.chat.typing) || G.cine) { fx = 0; fz = 0; }   // (an open menu doesn't stop you)
   const m = Math.min(1, Math.hypot(fx, fz));
   const yaw = G.cam.yaw;
   const dirX = fx * Math.cos(yaw) + fz * Math.sin(yaw), dirZ = -fx * Math.sin(yaw) + fz * Math.cos(yaw);

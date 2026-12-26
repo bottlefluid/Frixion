@@ -2,7 +2,7 @@
 // reach and the waits of a player. createBot: what one decides and does, which runs in one game only (slapfall.js says who is
 // there and carries out its slaps). doll: how it looks, for everyone.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { GLOVE, waitOf, REACH, HP, launch, knocksOut, outFor } from './rules.js';
+import { GLOVE, waitOf, REACH, HIGH, HP, launch, knocksOut, outFor } from './rules.js';
 import { createRunner, R, STEP, HIT_AT } from './player.js';
 import { createWays, steer } from './ways.js';
 import { block } from '../avatar/f6.js';
@@ -35,6 +35,8 @@ export function createBot(act) {
       const L = launch(GLOVE[id].power); strikes = []; path = null; hop = 0; sees = 0; next = Math.max(next, act.now() + 250); if (knocksOut(id)) b.dead = act.now() + outFor(id);
       run.launch(dx, dz, L.up, L.out);
     },
+    // it slapped UNDERKILL
+    knock(dx, dz, L) { strikes = []; aim = null; path = null; hop = 0; sees = 0; run.launch(dx, dz, L.up, L.out); },
     tick,
   };
   const see = () => { b.ghost = false; cool = act.now() + GLOVE.phantom.cooldown * 1000 + rnd(500, 4000); act.ghost(false); };
@@ -60,10 +62,10 @@ export function createBot(act) {
   function comeIn(people) { const L = b.w.place.spawns, ok = L.filter(s => !people.some(p => Math.hypot(p.x - s.x, p.z - s.z) < 16)), l = ok.length ? ok : L; return l[Math.floor(Math.random() * l.length)]; }
 
   // ---------------- whom ----------------
-  // The closest one it can see. It stays with someone unless another is clearly closer, and leaves out for a moment whoever it can't get to.
+  // The closest one it can see, and not somebody up at the Castle, where it can't get to. It stays with someone unless another is clearly closer, and leaves out for a moment whoever it can't get to.
   function pick(people, n) {
     let best = null, far = Infinity; const q = run.pos;
-    for (const p of people) { if (p.hidden) continue; const d = Math.hypot(p.x - q.x, p.z - q.z, (p.y - q.y) * 1.2) * (b.keen && !(p.o && p.o.bot) ? b.keen : 1) - (p.id === after ? 4 : 0) + ((skip.get(p.id) || 0) > n ? 400 : 0); if (d < far) { far = d; best = p; } }
+    for (const p of people) { if (p.hidden || (p.y > HIGH) !== (q.y > HIGH)) continue; const d = Math.hypot(p.x - q.x, p.z - q.z, (p.y - q.y) * 1.2) * (b.keen && !(p.o && p.o.bot) ? b.keen : 1) - (p.id === after ? 4 : 0) + ((skip.get(p.id) || 0) > n ? 400 : 0); if (d < far) { far = d; best = p; } }
     if (best && best.id !== after) { after = best.id; path = hop ? path : null; planned = looked = 0; sees = 0; } return best;
   }
   // the ground someone is on or over; over nothing, the last they were on
