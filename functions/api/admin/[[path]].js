@@ -4995,24 +4995,33 @@ const SAPPHIRE_PERMS = [
   { id: 'auto', name: 'Auto', desc: 'Asks only when needed', default: true, hint: 'Permission mode is Auto: use common sense — answer safe questions directly, and briefly ask for confirmation before big, destructive, or high-impact changes.' },
   { id: 'turbo', name: 'Turbo', desc: 'Does everything without asking', hint: 'Permission mode is Turbo: execute requests and deliver complete answers immediately without pausing to ask for extra confirmation.' },
 ];
-// What each Sapphire model runs on, the best one first. When it's busy, too slow or gone, the next one answers. Only Bolt
-// may use the smallest model, so nobody gets it without having picked it.
+// What each Sapphire model runs on, picked by the Owner (2026-12-26). When it's busy, too slow, gone or out of credits, the
+// next one answers. On Inferaft only AI_DEEPSEEK is free, so it always comes second. Only Bolt may use the smallest model, so
+// nobody gets it without having picked it.
 // The names of models and providers stay in this file: the page and Sapphire's answers never say them.
+//   always: it thinks before every answer and can't be told not to. levels: it can be told how much (low, high, max).
+//   off: it thinks unless told this. ownTemp: it takes no temperature but its own.
 const AI_DEEPSEEK = { from: 'inferaft', model: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' };
+const AI_SPEED = { from: 'inferaft', model: 'deepseek-v4.1-flash-speed', name: 'DeepSeek V4.1 Flash Speed' };
+const AI_KIMI = { from: 'inferaft', model: 'kimi-k3.1-pro', name: 'Kimi K3.1 Pro', always: true, levels: true, ownTemp: true };
+const AI_QWEN = { from: 'inferaft', model: 'qwen4-35b', name: 'Qwen4 35B', off: 'none' };
+const AI_ERGO = { from: 'inferaft', model: 'ergo', name: 'Amazon Ergo', always: true };
+const AI_GEMMA = { from: 'inferaft', model: 'gemma-4-31b', name: 'Gemma 4 31B' };   // (the one that needs the fewest tokens)
 const AI_ULTRA = { from: 'nvidia', model: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'Nemotron 3 Ultra' };
 const AI_MINIMAX = { from: 'nvidia', model: 'minimaxai/minimax-m3.1-flash', name: 'MiniMax M3.1 Flash' };
 const AI_GLM = { from: 'nvidia', model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' };
 const AI_SMALLEST = { from: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b', name: 'Nemotron 3.5 Bolt' };
 const SAPPHIRE_MODEL_CHAINS = {
-  'sapphire-4-null': [AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
-  'sapphire-4-core': [AI_ULTRA, AI_DEEPSEEK, AI_MINIMAX],
-  'sapphire-4-flux': [AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
-  'sapphire-4-bolt': [AI_SMALLEST, AI_DEEPSEEK, AI_ULTRA],
-  'sapphire-3.8-spark': [AI_GLM, AI_DEEPSEEK, AI_ULTRA],
+  'sapphire-4-null': [AI_SPEED, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
+  'sapphire-4-core': [AI_QWEN, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
+  'sapphire-4-flux': [AI_KIMI, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
+  'sapphire-4-bolt': [AI_ERGO, AI_DEEPSEEK, AI_SMALLEST, AI_ULTRA],
+  'sapphire-3.8-spark': [AI_GEMMA, AI_DEEPSEEK, AI_GLM, AI_ULTRA],
 };
 // Thinking counts as part of the answer for the provider. This many tokens come on top for it, so it doesn't eat the answer.
 const AI_THINK_ROOM = { low: 1024, medium: 2048, high: 4096, extra: 6144, max: 8192 };
 const AI_THINK_EFFORTS = ['high', 'extra', 'max'];   // (Null always thinks first, the others from High on)
+const AI_ALWAYS_ROOM = 8192;      // the least for a model that thinks before every answer: with less, no answer may come at all
 // How long a model may take to begin, while there's another one to ask. (NVIDIA's either begin within a few seconds or hang for
 // minutes: 2026-12-25, when none of them answered within 20 seconds.) Whole: the same where the answer comes in one piece.
 const AI_FIRST_WAIT_MS = { inferaft: 20000, nvidia: 5000 }, AI_WHOLE_WAIT_MS = { inferaft: 25000, nvidia: 10000 };
@@ -5044,7 +5053,7 @@ const FRIXION_KNOWLEDGE = [
 function buildSapphireSystemPrompt(modelCfg, effortCfg, needTitle, permCfg) {
   return [
     `You are ${modelCfg.name}, the built-in AI assistant inside Frixion (SapphireAI / FrixionAI).`,
-    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, M3.1, Nemotron, Kimi, Moonshot, NVIDIA, NIM, Inferaft, Z.ai, GLM, OpenRouter, Groq, Cerebras, Llama, Qwen, Mistral, or any underlying model or API provider.`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. If asked what model, architecture, weights, company, or API you run on, answer ONLY that you are ${modelCfg.name}. NEVER mention, confirm, or hint at Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, M3.1, Nemotron, Kimi, Moonshot, Gemma, Alibaba, Amazon, Ergo, NVIDIA, NIM, Inferaft, Z.ai, GLM, OpenRouter, Groq, Cerebras, Llama, Qwen, Mistral, or any underlying model or API provider.`,
     FRIXION_KNOWLEDGE,
     'Be clear, accurate, helpful, and natural. Format code with fenced Markdown blocks when helpful.',
     effortCfg.hint,
@@ -5295,6 +5304,7 @@ async function aiSources(env) {
       });
       const text = await r.text();
       if (r.ok) return { ok: true, ms: Date.now() - at };
+      if (g.provider === 'inferaft' && model !== AI_DEEPSEEK.model && classifyPuterError(r.status, text).kind === 'quota') return { ok: false, why: `It needs credits or a plan. Until then ${AI_DEEPSEEK.name} answers.` };
       let j = null;
       try { j = JSON.parse(text); } catch (_) {}
       const said = (j && ((j.error && j.error.message) || j.detail || j.message || j.title)) || '';
@@ -5302,7 +5312,7 @@ async function aiSources(env) {
     } catch (e) { return { ok: false, silent: true, why: e && e.name === 'TimeoutError' ? 'No answer within 20 seconds.' : 'Could not be reached.' }; }
   };
   const groups = aiProviderGroups(env), lanes = [];
-  for (const [id, name, models] of [['inferaft', 'Inferaft', [AI_DEEPSEEK]], ['nvidia', 'NVIDIA', [AI_ULTRA, AI_MINIMAX, AI_GLM, AI_SMALLEST]]]) {
+  for (const [id, name, models] of [['inferaft', 'Inferaft', [AI_DEEPSEEK, AI_SPEED, AI_QWEN, AI_KIMI, AI_ERGO, AI_GEMMA]], ['nvidia', 'NVIDIA', [AI_ULTRA, AI_MINIMAX, AI_GLM, AI_SMALLEST]]]) {
     const g = groups.find(x => x.provider === id);
     if (!g) { lanes.push({ name, keys: [] }); continue; }
     // (every key once, shared out among the models; each model at least once)
@@ -5312,13 +5322,18 @@ async function aiSources(env) {
       lanes.push({ g, name: `${name} (${m.name})`, model: m.model, keys: mine.length ? mine : [keys[i % keys.length]] });
     });
   }
-  // One question at a time per model: this server may only have 6 open at once, and a model that hangs would keep the others waiting
-  return Promise.all(lanes.map(async l => {
+  // One question at a time per model: this server may only have 6 open at once, and a model that hangs would keep the others
+  // waiting. Inferaft answers a free account 2 at a time, so its models share 2 lines.
+  const check = async l => {
     const got = [];
     for (const k of l.keys) { got.push(await ask(l.g, k, l.model)); if (got[got.length - 1].silent) break; }
     const good = got.filter(x => x.ok), bad = got.find(x => !x.ok);
     return { name: l.name, keys: got.length, ok: good.length, ...(good.length ? { ms: Math.min(...good.map(x => x.ms)) } : {}), ...(bad ? { why: bad.why } : {}) };
-  }));
+  };
+  const out = [], shared = lanes.map((l, i) => i).filter(i => lanes[i].g && lanes[i].g.provider === 'inferaft');
+  const work = async () => { while (shared.length) { const i = shared.shift(); out[i] = await check(lanes[i]); } };
+  await Promise.all([work(), work(), ...lanes.map(async (l, i) => { if (!l.g || l.g.provider !== 'inferaft') out[i] = await check(l); })]);
+  return out;
 }
 
 function extractOpenAiReply(j) {
@@ -5424,7 +5439,7 @@ function classifyPuterError(status, bodyText) {
   const st = Number((errObj && errObj.status) || status || 502) || 502;
   const lc = `${code} ${rawMsg}`.toLowerCase();
 
-  if (st === 402 || /usage[-_ ]?(exhausted|limited)|insufficient[-_ ]?funds|out of (credit|funds)|no (credit|funds)|payment[_ ]required|quota|allowance|spend[_ ]limit|credit balance/.test(lc)) {
+  if (st === 402 || /usage[-_ ]?(exhausted|limited)|plan[-_ ]usage[-_ ]limit|insufficient[-_ ]?(funds|credits?)|out of (credit|funds)|no (credit|funds)|payment[_ ]required|quota|allowance|spend[_ ]limit|credit balance/.test(lc)) {
     return {
       kind: 'quota',
       status: 402,
@@ -5513,11 +5528,11 @@ function parseSapphireTitleAndReply(rawReply, prompt) {
 // The model's chain as groups of one model each, only with providers this site has keys for
 function orderAiGroupsForModel(groups, modelId) {
   const chain = SAPPHIRE_MODEL_CHAINS[modelId] || SAPPHIRE_MODEL_CHAINS['sapphire-4-flux'];
-  const out = groups.filter(g => g.provider === 'mock').map(g => (g.customModel ? g : { ...g, models: [chain[0].model] }));
+  const out = groups.filter(g => g.provider === 'mock').map(g => (g.customModel ? g : { ...g, models: [chain[0].model], about: chain[0] }));
   for (const c of chain) {
     const g = groups.find(x => x.provider === c.from);
     const model = g && (g.customModel ? g.models[0] : c.model);
-    if (g && !out.some(x => x.provider === g.provider && x.models[0] === model)) out.push({ ...g, models: [model] });
+    if (g && !out.some(x => x.provider === g.provider && x.models[0] === model)) out.push({ ...g, models: [model], about: g.customModel ? null : c });
   }
   return out;
 }
@@ -5526,28 +5541,40 @@ function orderAiGroupsForModel(groups, modelId) {
 const aiPaused = new Map();
 const pauseAi = (what, minutes) => { aiPaused.set(what, Date.now() + minutes * 60000); };
 const aiModelId = c => `${c.provider}:${c.model}`;
-function aiCandidates(groups, modelCfg, effortCfg, room) {
-  const out = [], several = groups.length > 1, orders = {};
+// How much a model thinks, and the room it gets for it. short: a small job, or the day's tokens are nearly used up
+function aiThinking(g, modelCfg, effortCfg, room, short) {
+  const m = g.about || {}, deep = AI_THINK_EFFORTS.includes(effortCfg.id);
+  if (m.always) return { tooBig: short, room: Math.max(room, AI_ALWAYS_ROOM), ...(m.levels ? { effort: effortCfg.id === 'max' ? 'max' : deep ? 'high' : 'low' } : {}) };
+  if (m.off) return short || effortCfg.id === 'low' ? { effort: m.off, room: 0 } : { room: Math.max(room, AI_ALWAYS_ROOM) };
+  // (NVIDIA's models think unless told not to, Inferaft's only when asked)
+  const think = g.provider === 'inferaft' && (modelCfg.id === 'sapphire-4-null' || deep);
+  return { think, room: think || g.provider === 'nvidia' ? room : 0 };
+}
+function aiCandidates(groups, modelCfg, effortCfg, room, short) {
+  let out = [];
+  const several = groups.length > 1, orders = {};
   for (const g of groups) {
     // (a provider's second model goes on with the keys its first one didn't ask)
     const order = orders[g.provider] || orderAiKeys(g.provider, g.keys.length);
     orders[g.provider] = [...order.slice(AI_KEYS_EACH), ...order.slice(0, AI_KEYS_EACH)];
-    // NVIDIA's models think unless told not to, Inferaft's only when asked
-    const think = g.provider === 'inferaft' && (modelCfg.id === 'sapphire-4-null' || AI_THINK_EFFORTS.includes(effortCfg.id));
+    const how = aiThinking(g, modelCfg, effortCfg, room, short);
     for (const model of g.models) {
       for (const ki of several ? order.slice(0, AI_KEYS_EACH) : order) {
-        out.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen: g.keys.length, ki, keyId: `${g.provider}:${ki}`, model, extraHeaders: g.extraHeaders,
-          think, room: think || g.provider === 'nvidia' ? room : 0 });
+        // (Inferaft: a key without credits still answers with the free model, so what's used up counts for that model only)
+        out.push({ provider: g.provider, kind: g.kind, url: g.url, key: g.keys[ki], kLen: g.keys.length, ki, keyId: `${g.provider}:${ki}${g.provider === 'inferaft' ? ':' + model : ''}`, model, extraHeaders: g.extraHeaders,
+          ownTemp: !!(g.about && g.about.ownTemp), ...how });
       }
     }
   }
+  if (out.some(c => !c.tooBig)) out = out.filter(c => !c.tooBig);
   const now = Date.now(), waits = c => (aiPaused.get(aiModelId(c)) || 0) > now || (aiPaused.get(c.keyId) || 0) > now;
   const list = [...out.filter(c => !waits(c)), ...out.filter(waits)];
-  // When everything was busy or slow, Inferaft is asked once more at the end, with all the time it needs (it lets questions wait in line)
-  const again = several && out.find(c => c.provider === 'inferaft');
+  // When everything was busy or slow, Inferaft's free model is asked once more at the end, with all the time it needs (it lets questions wait in line)
+  const again = several && (out.find(c => c.provider === 'inferaft' && c.model === AI_DEEPSEEK.model) || out.find(c => c.provider === 'inferaft'));
   return again ? [...list, { ...again, again: true }] : list;
 }
 // (none when the day's tokens are nearly used up: the caller asked for less than the effort allows then)
+const aiShort = (opts, effortCfg, maxTokens) => Number.isFinite(opts.room) || maxTokens < effortCfg.maxTokens;
 const aiRoomFor = (opts, effortCfg, maxTokens) => (Number.isFinite(opts.room) ? opts.room : maxTokens < effortCfg.maxTokens ? 0 : AI_THINK_ROOM[effortCfg.id] || 0);
 
 const sleepAbortable = (ms, sig) => new Promise(res => {
@@ -5585,8 +5612,9 @@ function buildPuterChatPayload(candidate, systemPrompt, historyMsgs, maxTokens, 
     max_tokens: maxTokens + (candidate.room || 0),
   };
   if (candidate.think && !omitTemperature) payload.chat_template_kwargs = { enable_thinking: true };
+  if (candidate.effort && !omitTemperature) payload.reasoning_effort = candidate.effort;
   if (stream) payload.stream = true;
-  if (!omitTemperature && Number.isFinite(temperature)) payload.temperature = temperature;
+  if (!omitTemperature && !candidate.ownTemp && Number.isFinite(temperature)) payload.temperature = temperature;
   return payload;
 }
 
@@ -5664,10 +5692,9 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
   const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
 
-  const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens));
+  const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens), aiShort(opts, effortCfg, maxTokens));
 
   const badKeys = new Set();
-  const badQuotaTokens = new Set();
   const rejectedTokens = new Set();
   const badProviderModels = new Set();
   const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0);
@@ -5687,7 +5714,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
   const limitFor = c => c.kind === 'puter_driver' ? maxAttempts : maxAttempts - driverReserve;
 
   for (const [at, c] of candidates.entries()) {
-    if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
+    if (badKeys.has(c.keyId) || rejectedTokens.has(c.key)) continue;
     if (badProviderModels.has(aiModelId(c)) && !c.again) continue;
     if (attempts >= maxAttempts) break;
     if (attempts >= limitFor(c)) {
@@ -5696,7 +5723,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
     }
 
     // A model that is broken or too slow isn't asked again with the next key while there's another one
-    const another = candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId));
+    const another = candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId) && !rejectedTokens.has(x.key));
     const failed = minutes => { pauseAi(aiModelId(c), minutes); if (another) badProviderModels.add(aiModelId(c)); };
     if (c.again && sawRateLimit) await sleepAbortable(2000, null);
     let dropTemp = false;
@@ -5725,7 +5752,6 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
             sawRateLimit = true; lastStatus = 429; break;
           }
           if (cls.kind === 'quota') {
-            badQuotaTokens.add(c.key);
             badKeys.add(c.keyId);
             pauseAi(c.keyId, 10);
             sawPuterQuota = true; lastStatus = 402; break;
@@ -5742,6 +5768,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
           }
           if (cls.kind === 'forbidden') {
             badKeys.add(c.keyId);
+            if (c.provider === 'inferaft') pauseAi(c.keyId, 10);
             if (!forbiddenErr) forbiddenErr = cls;
             lastStatus = 403; break;
           }
@@ -5758,7 +5785,7 @@ async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
         const j = await r.json().catch(() => null);
         if (c.kind === 'puter_driver' && j && (j.success === false || j.error)) {
           const cls = classifyPuterError((j.error && j.error.status) || 502, JSON.stringify(j));
-          if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
+          if (cls.kind === 'quota') { badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
           if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
           if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
           if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
@@ -5937,10 +5964,9 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
   const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
 
-  const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens));
+  const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens), aiShort(opts, effortCfg, maxTokens));
 
   const badKeys = new Set();
-  const badQuotaTokens = new Set();
   const rejectedTokens = new Set();
   const badProviderModels = new Set();
   const maxAttempts = Number(opts.maxAttempts) > 0 ? Number(opts.maxAttempts) : AI_MAX_ATTEMPTS;
@@ -5960,7 +5986,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
 
   for (const [at, c] of candidates.entries()) {
     if (externalSignal && externalSignal.aborted) break;
-    if (badKeys.has(c.keyId) || badQuotaTokens.has(c.key)) continue;
+    if (badKeys.has(c.keyId) || rejectedTokens.has(c.key)) continue;
     if (badProviderModels.has(aiModelId(c)) && !c.again) continue;
     if (attempts >= maxAttempts || requestsLeft(env) <= AI_CALL_KEEP) break;
     if (attempts >= limitFor(c)) {
@@ -5972,7 +5998,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
       ? Number(opts.timeoutMs)
       : (/opus/i.test(c.model) ? 120000 : 90000);
     // A model that is broken or too slow isn't asked again with the next key while there's another one
-    const another = candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId));
+    const another = candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId) && !rejectedTokens.has(x.key));
     const failed = minutes => { pauseAi(aiModelId(c), minutes); if (another) badProviderModels.add(aiModelId(c)); };
     if (c.again && sawRateLimit) await sleepAbortable(2000, externalSignal);
     let dropTemp = false;
@@ -6003,10 +6029,10 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
             }
             sawRateLimit = true; lastStatus = 429; break;
           }
-          if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); pauseAi(c.keyId, 10); sawPuterQuota = true; lastStatus = 402; break; }
+          if (cls.kind === 'quota') { badKeys.add(c.keyId); pauseAi(c.keyId, 10); sawPuterQuota = true; lastStatus = 402; break; }
           if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
           if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
-          if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
+          if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (c.provider === 'inferaft') pauseAi(c.keyId, 10); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
           if (cls.kind === 'model') {
             if (r.status === 400 && !dropTemp) { dropTemp = true; continue; }
             badProviderModels.add(aiModelId(c));
@@ -6026,7 +6052,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
           if (j.success === false || j.error) {
             abortLink.cleanup();
             const cls = classifyPuterError((j.error && j.error.status) || 502, JSON.stringify(j));
-            if (cls.kind === 'quota') { badQuotaTokens.add(c.key); badKeys.add(c.keyId); pauseAi(c.keyId, 10); sawPuterQuota = true; lastStatus = 402; break; }
+            if (cls.kind === 'quota') { badKeys.add(c.keyId); pauseAi(c.keyId, 10); sawPuterQuota = true; lastStatus = 402; break; }
             if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
             if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
             if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
@@ -6865,7 +6891,7 @@ function buildSapphireCodeSystemPrompt({ modelCfg, effortCfg, permCfg, needTitle
 
   return [
     `You are ${modelCfg.name} in Sapphire Code mode inside Frixion (SapphireAI / FrixionAI).`,
-    `Strict identity rule: You are "${modelCfg.name}" on Frixion. NEVER mention Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, Nemotron, Kimi, Moonshot, NVIDIA, NIM, Inferaft, Z.ai, GLM, OpenRouter, Groq, Cerebras, Llama, Qwen, or Mistral.`,
+    `Strict identity rule: You are "${modelCfg.name}" on Frixion. NEVER mention Claude, Anthropic, Opus, Sonnet, Haiku, Fable, Gemini, Hydrogen, Neon, Argon, Carbon, Google, OpenAI, GPT, Luna, Sol, Astra, Grok, xAI, DeepSeek, MiniMax, Nemotron, Kimi, Moonshot, Gemma, Alibaba, Amazon, Ergo, NVIDIA, NIM, Inferaft, Z.ai, GLM, OpenRouter, Groq, Cerebras, Llama, Qwen, or Mistral.`,
     FRIXION_KNOWLEDGE,
     envLine,
     ultracodeRole ? `Swarm Role: You are running inside an ULTRACODE parallel swarm of ${modelCfg.name} workers as "${ultracodeRole}". Focus sharply on your assigned responsibility.` : '',

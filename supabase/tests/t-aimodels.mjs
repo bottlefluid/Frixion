@@ -18,7 +18,7 @@ globalThis.fetch = async (input, init = {}) => {
   const url = String(input.url || input);
   if (url.startsWith(SB)) { const r = await rpc(url.split('/').pop(), JSON.parse(init.body || '{}')); return r.ok ? J(r.rows[0].r) : J({ code: r.code, message: r.error }, 400); }
   if (url !== INF && url !== NV) throw new Error('no such address here: ' + url);
-  const b = JSON.parse(init.body), a = { from: url === INF ? 'inferaft' : 'nvidia', key: new Headers(init.headers).get('authorization').slice(7), model: b.model, max: b.max_tokens, think: !!(b.chat_template_kwargs && b.chat_template_kwargs.enable_thinking), system: String(b.messages[0].content) };
+  const b = JSON.parse(init.body), a = { from: url === INF ? 'inferaft' : 'nvidia', key: new Headers(init.headers).get('authorization').slice(7), model: b.model, max: b.max_tokens, think: !!(b.chat_template_kwargs && b.chat_template_kwargs.enable_thinking), effort: b.reasoning_effort, temp: b.temperature, system: String(b.messages[0].content) };
   asks.push(a);
   const what = act(a);
   if (what === 'silent') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason), { once: true }));
@@ -51,6 +51,8 @@ const chat = async (model, effort = 'medium', name = 'Cleo') => {
   const list = (await post(name, { action: 'status' })).chats || [], m = list[0] ? list[0].messages : [];
   return { r, text: m.length ? m[m.length - 1].text : '' };
 };
+const PAID = ['deepseek-v4.1-flash-speed', 'qwen4-35b', 'kimi-k3.1-pro', 'ergo', 'gemma-4-31b'], FREE = 'inferaft:deepseek-v4.1-flash', ULTRA = 'nvidia:nemotron-3-ultra-550b-a55b';
+const broke = then => a => (PAID.includes(a.model) ? 402 : then ? then(a) : 'ok');   // (a free Inferaft key: no credits)
 const tried = () => asks.map(a => `${a.from}:${a.model.split('/').pop()}`).join(' ');
 
 await person('Root', { owner: true }); await person('Cleo', { coowner: true }); await person('Ann');
@@ -58,61 +60,81 @@ await person('Root', { owner: true }); await person('Cleo', { coowner: true }); 
 section('Which AI answers');
 await fresh();
 let x = await chat('sapphire-4-null');
-check('Null: DeepSeek on Inferaft, and it thinks first', asks.length === 1 && asks[0].from === 'inferaft' && asks[0].model === 'deepseek-v4.1-flash' && asks[0].think && x.text === 'Hello from inferaft', { asks, x });
+check('Null: DeepSeek Speed, and it thinks first', tried() === 'inferaft:deepseek-v4.1-flash-speed' && asks[0].think && x.text === 'Hello from inferaft', { asks, x });
 check('thinking has its own room, the answer keeps its 2,048', asks[0] && asks[0].max === 4096, asks[0]);
-await fresh(); await chat('sapphire-4-flux');
-check('Flux: the same one without thinking', tried() === 'inferaft:deepseek-v4.1-flash' && !asks[0].think && asks[0].max === 2048, asks);
-await fresh(); await chat('sapphire-4-flux', 'high');
-check('Flux on High thinks', asks[0].think && asks[0].max === 3072 + 4096, asks[0]);
 await fresh(); await chat('sapphire-4-core');
-check('Core: Ultra on NVIDIA', tried() === 'nvidia:nemotron-3-ultra-550b-a55b', tried());
+check('Core: Qwen4 35B, which thinks by itself', tried() === 'inferaft:qwen4-35b' && !asks[0].effort && asks[0].max === 2048 + 8192, asks);
+await fresh(); await chat('sapphire-4-core', 'low');
+check('Core on Low: told not to think', asks[0].effort === 'none' && asks[0].max === 1024, asks[0]);
+await fresh(); await chat('sapphire-4-flux');
+check('Flux: Kimi, thinking little, with its own temperature', tried() === 'inferaft:kimi-k3.1-pro' && asks[0].effort === 'low' && asks[0].temp === undefined && asks[0].max === 2048 + 8192, asks);
+await fresh(); await chat('sapphire-4-flux', 'high'); await chat('sapphire-4-flux', 'max');
+check('Flux on High and Max thinks more', asks.map(a => a.effort).join(' ') === 'high max', asks);
 await fresh(); await chat('sapphire-4-bolt');
-check('Bolt: the smallest', tried() === 'nvidia:nemotron-3.5-bolt-e4b', tried());
+check('Bolt: Ergo, with room to think', tried() === 'inferaft:ergo' && asks[0].max === 2048 + 8192 && !asks[0].effort, asks);
+await fresh(); await chat('sapphire-3.8-spark');
+check('Spark: Gemma, without thinking', tried() === 'inferaft:gemma-4-31b' && !asks[0].think && asks[0].max === 2048, asks);
 await fresh({ INFERACT_1: 'inf-x' }); await chat('sapphire-4-core');
-check('only Inferaft, typed INFERACT_1: it answers for Core too', tried() === 'inferaft:deepseek-v4.1-flash' && asks[0].key === 'inf-x', asks);
+check('only Inferaft, typed INFERACT_1: it works', tried() === 'inferaft:qwen4-35b' && asks[0].key === 'inf-x', asks);
 await fresh({ NVIDIA_1: 'nv-a' }); x = await chat('sapphire-4-null');
-check('only NVIDIA: Null runs on Ultra', tried() === 'nvidia:nemotron-3-ultra-550b-a55b' && x.text === 'Hello from nvidia', tried());
+check('only NVIDIA: Null runs on Ultra', tried() === ULTRA && x.text === 'Hello from nvidia', tried());
+
+section('A free key without credits');
+for (const m of ['sapphire-4-null', 'sapphire-4-core', 'sapphire-4-flux', 'sapphire-4-bolt', 'sapphire-3.8-spark']) {
+  await fresh(BOTH, broke()); x = await chat(m); const n = asks.length; await chat(m);
+  check(m + ': the free DeepSeek answers, and the next question goes there directly', n === 2 && asks.slice(1).map(a => `${a.from}:${a.model}`).join(' ') === `${FREE} ${FREE}` && x.text === 'Hello from inferaft', tried());
+}
+await fresh(BOTH, a => (PAID.includes(a.model) ? 403 : 'ok')); x = await chat('sapphire-4-flux'); await chat('sapphire-4-flux');
+check('the same when it says "not allowed"', tried() === `inferaft:kimi-k3.1-pro ${FREE} ${FREE}` && x.text === 'Hello from inferaft', tried());
+await fresh(BOTH, a => (a.model === 'kimi-k3.1-pro' ? 402 : 'ok')); await chat('sapphire-4-flux'); await chat('sapphire-4-core');
+check("one model without credits doesn't stop the others", tried() === `inferaft:kimi-k3.1-pro ${FREE} inferaft:qwen4-35b`, tried());
+await fresh({ INFERAFT_1: 'inf-a', INFERAFT_2: 'inf-b' }, a => (a.key === 'inf-a' && a.model !== 'deepseek-v4.1-flash' ? 402 : 'ok')); for (let k = 0; k < 4; k++) await chat('sapphire-4-flux');
+check('with two keys the one with credits is used', asks.filter(a => a.key === 'inf-b' && a.model === 'kimi-k3.1-pro').length === 4 && asks.length <= 5, tried());
 
 section('When it fails');
 await fresh(BOTH, a => (a.from === 'inferaft' ? 429 : 'ok')); x = await chat('sapphire-4-flux');
-check('Inferaft busy: NVIDIA answers', tried() === 'inferaft:deepseek-v4.1-flash nvidia:nemotron-3-ultra-550b-a55b' && x.text === 'Hello from nvidia', tried());
+check('Inferaft busy: NVIDIA answers', tried() === `inferaft:kimi-k3.1-pro ${FREE} ${ULTRA}` && x.text === 'Hello from nvidia', tried());
 await fresh(BOTH, a => (a.from === 'inferaft' ? 402 : 'ok')); await chat('sapphire-4-flux'); await chat('sapphire-4-flux');
-check("the day's tokens used up: the next question goes to NVIDIA right away", tried() === 'inferaft:deepseek-v4.1-flash nvidia:nemotron-3-ultra-550b-a55b nvidia:nemotron-3-ultra-550b-a55b', tried());
+check("the free tokens used up too: the next question goes to NVIDIA right away", tried() === `inferaft:kimi-k3.1-pro ${FREE} ${ULTRA} ${ULTRA}`, tried());
 await fresh(BOTH, a => (a.from === 'inferaft' ? 'silent' : 'ok')); const t0 = Date.now(); x = await chat('sapphire-4-null');
-check('no answer in time: the next one is asked', x.text === 'Hello from nvidia' && Date.now() - t0 < 5000 && asks.length === 2, { ms: Date.now() - t0, tried: tried() });
-await fresh(BOTH, a => (a.model.includes('ultra') ? 500 : 'ok')); await chat('sapphire-4-core');
-check('a broken model is asked once, not with every key', tried() === 'nvidia:nemotron-3-ultra-550b-a55b inferaft:deepseek-v4.1-flash', tried());
+check('no answer in time: the next one is asked', x.text === 'Hello from nvidia' && Date.now() - t0 < 5000 && asks.length === 3, { ms: Date.now() - t0, tried: tried() });
+await fresh({ NVIDIA_1: 'nv-a', NVIDIA_2: 'nv-b' }, a => (a.model.includes('ultra') ? 500 : 'ok')); await chat('sapphire-4-core');
+check('a broken model is asked once, not with every key', tried() === `${ULTRA} nvidia:minimax-m3.1-flash`, tried());
 await fresh(BOTH, () => 429); x = await chat('sapphire-4-null');
-check('all busy: a clear message, and never the smallest model', /busy/i.test(x.text + JSON.stringify(x.r)) && !tried().includes('bolt') && asks.length === 8 && asks[7].from === 'inferaft', { tried: tried(), x });
-check('no names in it', !/inferaft|nvidia|deepseek|nemotron|minimax/i.test(JSON.stringify(x)), x);
-for (const m of ['sapphire-4-core', 'sapphire-4-bolt', 'sapphire-3.8-spark']) {
-  await fresh(BOTH, a => (a.from === 'nvidia' ? 'silent' : 'ok')); x = await chat(m); await chat(m);
-  check(m + ' with NVIDIA hanging: Inferaft answers, and the next question goes there directly', x.text === 'Hello from inferaft' && asks.map(a => a.from).join(' ') === 'nvidia inferaft inferaft', tried());
-}
+check('all busy: a clear message, and never the smallest model', /busy/i.test(x.text + JSON.stringify(x.r)) && !tried().includes('bolt') && asks.length === 9 && asks[8].model === 'deepseek-v4.1-flash', { tried: tried(), x });
+check('no names in it', !/inferaft|nvidia|deepseek|nemotron|minimax|kimi|qwen|ergo|gemma/i.test(JSON.stringify(x)), x);
 let first = true;
-await fresh(BOTH, a => (a.from === 'nvidia' ? 'silent' : first ? ((first = false), 429) : 'ok')); x = await chat('sapphire-4-flux');
-check('Inferaft busy and NVIDIA hanging: Inferaft is asked once more', x.text === 'Hello from inferaft' && asks.map(a => a.from).join(' ') === 'inferaft nvidia nvidia inferaft', tried());
+await fresh(BOTH, broke(a => (a.from === 'nvidia' ? 'silent' : first ? ((first = false), 429) : 'ok'))); x = await chat('sapphire-4-flux');
+check('the free one busy and NVIDIA hanging: the free one is asked once more', x.text === 'Hello from inferaft' && asks.map(a => a.from).join(' ') === 'inferaft inferaft nvidia nvidia inferaft' && asks[4].model === 'deepseek-v4.1-flash', tried());
 await fresh(BOTH, a => (a.from === 'inferaft' ? 401 : 500)); x = await chat('sapphire-4-flux');
-check('a refused key is not asked again', asks.filter(a => a.from === 'inferaft').length === 1, tried());
-await fresh(BOTH, a => (a.from === 'nvidia' ? 'silent' : 'ok')); x = await post('Cleo', { action: 'clanker', mode: 'summarize', messages: [{ who: 'Ann', text: 'Hello' }], model: 'sapphire-4-bolt' });
-check('Clanker too', x.status === 200 && asks.map(a => a.from).join(' ') === 'nvidia inferaft', { x, tried: tried() });
+check('a refused key is not asked again, for no model', asks.filter(a => a.from === 'inferaft').length === 1, tried());
 await fresh(BOTH, () => 'thought'); x = await chat('sapphire-4-null');
 check('only thoughts came: it says so', /thought about it for too long/.test(x.text), x.text);
-await fresh(BOTH, a => (a.think ? 400 : 'ok')); x = await chat('sapphire-4-null');
-check('thinking refused: asked once more without', asks.length === 2 && !asks[1].think && x.text === 'Hello from inferaft', asks);
+await fresh(BOTH, a => (a.think || a.effort ? 400 : 'ok')); x = await chat('sapphire-4-null'); await chat('sapphire-4-flux');
+check('thinking refused: asked once more without', tried() === 'inferaft:deepseek-v4.1-flash-speed inferaft:deepseek-v4.1-flash-speed inferaft:kimi-k3.1-pro inferaft:kimi-k3.1-pro' && !asks[1].think && !asks[3].effort && x.text === 'Hello from inferaft', asks);
+
+section('Small jobs');
+for (const [m, want] of [['sapphire-4-bolt', FREE], ['sapphire-4-flux', FREE], ['sapphire-4-core', 'inferaft:qwen4-35b'], ['sapphire-3.8-spark', 'inferaft:gemma-4-31b']]) {
+  await fresh(); x = await post('Cleo', { action: 'clanker', mode: 'summarize', messages: [{ who: 'Ann', text: 'Hello' }], model: m });
+  check(`Clanker with ${m}: no model that has to think first`, x.status === 200 && tried() === want && (m !== 'sapphire-4-core' || asks[0].effort === 'none'), { x, asks });
+}
+await fresh(BOTH, a => (a.from === 'inferaft' ? 'silent' : 'ok')); x = await post('Cleo', { action: 'clanker', mode: 'summarize', messages: [{ who: 'Ann', text: 'Hello' }], model: 'sapphire-4-bolt' });
+check('Clanker with Inferaft hanging: NVIDIA answers', x.status === 200 && asks.map(a => a.from).join(' ') === 'inferaft nvidia', { x, tried: tried() });
 
 section('Keys');
-await fresh(); for (let i = 0; i < 8; i++) await chat('sapphire-4-core');
+await fresh({ NVIDIA_1: 'nv-a', NVIDIA_2: 'nv-b', NVIDIA_3: 'nv-c', NVIDIA_4: 'nv-d' }); for (let i = 0; i < 8; i++) await chat('sapphire-4-core');
 const share = {}; asks.forEach(a => { share[a.key] = (share[a.key] || 0) + 1; });
 check('8 questions, 4 keys, 2 each', Object.keys(share).length === 4 && Object.values(share).every(n => n === 2), share);
 check('thoughts stay out of the answer', !/secret thought/.test((await chat('sapphire-4-flux')).text));
-check('Sapphire is told not to name it', asks.every(a => /Inferaft/.test(a.system) && /DeepSeek/.test(a.system)));
+check('Sapphire is told not to name it', asks.every(a => /Inferaft/.test(a.system) && /DeepSeek/.test(a.system) && /Ergo/.test(a.system) && /Gemma/.test(a.system)));
 
 section("The Owner's check");
 await fresh(BOTH, a => (a.key === 'nv-b' ? 401 : 'ok')); let s = await post('Root', { action: 'sources' });
-check('a line per model: which answer, and why one does not', s.status === 200 && s.sources.length === 5 && s.sources[0].name === 'Inferaft (DeepSeek V4.1 Flash)' && s.sources.filter(l => l.ok === 1).length === 4 && s.sources.some(l => l.ok === 0 && /^401 Invalid API key/.test(l.why)), s);
-check('every key was asked once', asks.length === 5 && new Set(asks.map(a => a.key)).size === 5 && new Set(asks.map(a => a.model)).size === 5, asks);
+check('a line per model: which answer, and why one does not', s.status === 200 && s.sources.length === 10 && s.sources[0].name === 'Inferaft (DeepSeek V4.1 Flash)' && s.sources.filter(l => l.ok === 1).length === 9 && s.sources.some(l => l.ok === 0 && /^401 Invalid API key/.test(l.why)), s);
+check('every key and every model was asked', asks.length === 10 && new Set(asks.map(a => a.key)).size === 5 && new Set(asks.map(a => a.model)).size === 10, asks);
 check('no key in it', !/inf-a|nv-[abcd]/.test(JSON.stringify(s)), s);
+await fresh(BOTH, broke()); s = await post('Root', { action: 'sources' });
+check('without credits it says what is missing', s.sources.filter(l => l.why === 'It needs credits or a plan. Until then DeepSeek V4.1 Flash answers.').length === 5 && s.sources[0].ok === 1, s);
 await fresh({ NVIDIA_1: 'nv-a' }); s = await post('Root', { action: 'sources' });
 check('a site without the Inferaft key says so', s.sources[0].name === 'Inferaft' && s.sources[0].keys === 0, s);
 asks = [];
