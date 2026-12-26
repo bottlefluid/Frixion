@@ -371,7 +371,7 @@ export function wearGlove(avatar, id, { still = false } = {}) {
   const api = {
     get id() { return now; }, get two() { return now === 'twin'; }, sides,
     set(to) {
-      if (to === now) return; drop(); now = to; sides.push(hold(1)); if (to === 'twin') sides.push(hold(-1));
+      if (to === now) return; drop(); now = to; if (to) sides.push(hold(1)); if (to === 'twin') sides.push(hold(-1));   // (null: nothing in the hand)
       for (const s of sides) { s.g = gloveModel(to, s.k); s.g.userData.still = still; s.g.userData.lite = less; s.g.userData.lit(on); s.pivot.add(s.g); s.g.userData.tick(0, 0); put(s); } if (avatar.ghosted) ghostLook(avatar, true, avatar.ghosted === 'mine');
     },
     lit(v) { on = !!v; for (const s of sides) s.g.userData.lit(on); }, set lite(v) { less = !!v; for (const s of sides) s.g.userData.lite = less; }, get lite() { return less; },

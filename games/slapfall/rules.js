@@ -41,6 +41,7 @@ export const SHOP = [
   { id: 'slaps50', name: '50 Slaps', slaps: 50, usd: 0.5, gubby: '0.0000007653' },
   { id: 'slaps250', name: '250 Slaps', slaps: 250, usd: 2, gubby: '0.0000030611' },
   { id: 'slaps1000', name: '1,000 Slaps', slaps: 1000, usd: 6, gubby: '0.0000091834' },
+  { id: 'slaps10000', name: '10,000 Slaps', slaps: 10000, usd: 40, gubby: '0.0000612226' },
 ];
 export const ITEM = Object.fromEntries(SHOP.map(i => [i.id, i]));
 

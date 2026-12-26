@@ -250,7 +250,7 @@ const HOOKS = {
   step() { if (!G.ghost) G.sfx.play('step', { at: G.run.pos, volume: 0.35, kind: ground(G.run.pos) }); },
 };
 function body() {
-  const g = G; g.p = createPerson(g.scene, { name: g.me.name, glove: gloveIn('lobby', g.save.glove), still: g.still, low: g.settings.graphics === 'low', mine: true });
+  const g = G; g.p = createPerson(g.scene, { name: g.me.name, glove: inHand('lobby', g.save.glove), still: g.still, low: g.settings.graphics === 'low', mine: true });
   g.run = createRunner(HOOKS); g.wants = g.save.glove;
 }
 // what is under someone's feet, for the sound of steps
@@ -262,9 +262,10 @@ function ground(q) {
 const isOut = () => G.outUntil > now();
 const doused = () => isOut() && gloveIn(G.area, G.wants) === 'overkill';   // (then it slaps like Default, and E does nothing)
 const held = () => (doused() ? 'default' : gloveIn(G.area, G.wants));
-const spectating = () => held() === 'spectator';   // (nobody can slap you, and you can't slap anyone)
+const inHand = (area, id) => (area === 'lobby' ? null : gloveIn(area, id));   // (in the lobby a glove is only equipped: nobody holds one there)
+const spectating = () => G.area !== 'lobby' && held() === 'spectator';   // (nobody can slap you, and you can't slap anyone)
 function hold(id) {
-  const g = G; g.wants = id; ghostOff(); g.p.hand.set(gloveIn(g.area, id)); g.p.spirit(spectating()); if (g.run.free && !spectating()) g.run.float(false); if (id === 'overkill') g.p.hand.lit(!isOut()); if (g.net) g.net.update({ glove: id }); pedestals(); show(true);
+  const g = G; g.wants = id; ghostOff(); g.p.hand.set(inHand(g.area, id)); g.p.spirit(spectating()); if (g.run.free && !spectating()) g.run.float(false); if (id === 'overkill') g.p.hand.lit(!isOut()); if (g.net) g.net.update({ glove: id }); pedestals(); show(true);
 }
 async function wear(id) {
   const g = G, was = g.wants; if (id === was) return; if (!g.save.gloves.includes(id)) throw new Error(`You don't have ${GLOVE[id].name} yet.`);
@@ -294,7 +295,7 @@ function enter(id, spot, room = '') {   // room: whose BOT MODE
   const g = G; if (g.area !== id || g.room !== room) { dismiss(g.crew.filter(inMode)); g.beaten = 0; g.last = null; g.telling = false; } const w = g.world.use(id), s = spot || spawnAt(w.place); g.area = id; g.room = room; g.root.classList.toggle('sf-inlobby', id === 'lobby'); g.p.gold(false); thaw(true); if (!Object.keys(g.got).length) g.gotIn = id; wire(id);
   g.geyser = []; g.run.enter(g.world); g.run.put(s.x, s.y, s.z, s.ry || 0); g.cam.yaw = (s.ry || 0) + Math.PI; g.cam.pitch = 0.26; g.cam.off.set(0, 0, 0); g.cam.was.copy(g.run.pos); g.cam.see = g.cam.dist = g.cam.zoom;
   g.turn.stop(); Object.assign(g.cam, { base: null, out: [0, 0], pop: [0, 0], lift: 0, side: 0, tow: 0, rush: 3, flew: false });
-  g.sky.use(w.place.sky || id, true); g.inAt = now(); g.hp = HP; g.dead = 0; g.hold = 0; g.strikes.length = 0; g.p.hand.set(gloveIn(id, g.wants)); g.p.spirit(spectating()); stopTrail(g); for (const o of [...g.others.values()]) if (!o.bot) botsFrom(o.uid, o.data); show(true);
+  g.sky.use(w.place.sky || id, true); g.inAt = now(); g.hp = HP; g.dead = 0; g.hold = 0; g.strikes.length = 0; g.p.hand.set(inHand(id, g.wants)); g.p.spirit(spectating()); stopTrail(g); for (const o of [...g.others.values()]) if (!o.bot) botsFrom(o.uid, o.data); show(true);
 }
 // Through white cloud to another place (or back to the start of the lobby). Only a tournament cuts in on a trip that is
 // still under way, and then the older one goes no further.
@@ -851,7 +852,7 @@ function add(uid, d) {
 function update(uid, d) {
   const g = G, o = g.others.get(uid); if (!o) return add(uid, d); if (!d) return; const at = placeOf(d); if (at !== o.area) { o.area = at; o.since = now(); o.gone = false; o.stiff = 0; o.track.clear(); }
   if (o.data !== d) { progress(d.name || uid, o.data.slaps || 0, d.slaps || 0); if (d.won && d.won !== o.data.won && d.won === slotAt(now()) && g.net) wonBy(d.name || uid, d.won); } o.data = d;
-  const id = shown(o); o.p.hand.set(gloveIn(d.m, id)); if (id === 'overkill') o.p.hand.lit(!(d.out > now())); o.p.spirit(gloveIn(d.m, id) === 'spectator'); dressOther(o); botsFrom(uid, d); show(true);
+  const id = shown(o); o.p.hand.set(inHand(d.m, id)); if (id === 'overkill') o.p.hand.lit(!(d.out > now())); o.p.spirit(inHand(d.m, id) === 'spectator'); dressOther(o); botsFrom(uid, d); show(true);
 }
 function remove(uid) { const g = G, o = g.others.get(uid); if (!o) return; stopTrail(o); o.p.dispose(); g.others.delete(uid); const b = g.bubbles.get(uid); if (b) { b.el.remove(); g.bubbles.delete(uid); } show(true); }
 // Someone's look, when the number they send is a new one. Reads are limited each day and a number can change as often as

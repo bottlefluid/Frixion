@@ -176,6 +176,8 @@ const left = async name => BigInt((await doc(await card(name))).gubbyUnits || 0)
   await money('Rich', UNITS(R.ITEM.slaps1000.gubby) * 2n + 5n); await give('Rich', { slaps: 0, total: 0 });
   l = await times(6, () => slap('Rich', 'buy', { id: 'slaps1000' }));
   check('six packs at once with money for two: two, and never below zero', won(l).length === 2 && (await save('Rich')).slaps === 2000 && await left('Rich') === 5n, [codes(l), (await save('Rich')).slaps]);
+  await money('Rich', UNITS(R.ITEM.slaps10000.gubby)); await give('Rich', { slaps: 0, total: 0 }); r = await slap('Rich', 'buy', { id: 'slaps10000' });
+  check('10,000 slaps: all of them, for exactly its price', r.status === 200 && (await save('Rich')).slaps === 10000 && await left('Rich') === 0n, [r, (await save('Rich')).slaps]);
   check('a pack unlocks gloves, x2 doesn\'t double it', (await save('Rich')).gloves.includes('phantom'));
   check('things the Shop doesn\'t have', (await times(6, i => slap('Rich', 'buy', { id: ['constructor', '__proto__', 'phantom', null, 1, ['x2']][i] }))).every(x => x.status === 404));
   await money('Rich', 0n); await upd('referralCodes/gubby_user_Rich', { balanceUnits: UNITS(R.ITEM.slaps50.gubby).toString() }); r = await slap('Rich', 'buy', { id: 'slaps50' });
