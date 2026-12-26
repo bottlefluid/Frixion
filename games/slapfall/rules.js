@@ -7,7 +7,8 @@
 // speed: 10 is one slap a second, 20 would be two, and with 0 it can't slap at all.
 // kind: how you get it ('slaps', 'paid', or 'badge': badge says which one). cooldown: the ability's, in seconds.
 // second: what E does beside a passive ability. damage: what one slap takes from their health.
-// The pedestals, the Inventory and the Shop go by price, so a new glove always lands between the right two.
+// Everywhere the order is paid gloves, badge gloves, slaps gloves, each by price, so a new glove always lands between the right two.
+// (The lobby has the paid and badge ones on the left of the walk and the slaps ones on the right.)
 const LIST = [
   { id: 'default', name: 'Default', kind: 'slaps', cost: 0, power: 30, speed: 10, ability: 'Fart Blast', cooldown: 5,
     text: 'Press E to dash forward. Jump first and it takes you much farther.' },
@@ -45,7 +46,7 @@ export const SHOP = [
 ];
 export const ITEM = Object.fromEntries(SHOP.map(i => [i.id, i]));
 
-const ROW = { slaps: 0, badge: 1, paid: 2 };
+const ROW = { paid: 0, badge: 1, slaps: 2 };
 export const GLOVES = LIST.slice().sort((a, b) => ROW[a.kind] - ROW[b.kind] || usdOf(a) - usdOf(b) || a.cost - b.cost);
 export const GLOVE = Object.fromEntries(GLOVES.map(g => [g.id, g]));
 export const isGlove = id => typeof id === 'string' && Object.hasOwn(GLOVE, id);

@@ -2316,6 +2316,7 @@ const UPDATES = [
       'Settings > Inventory: everything you own in one place, from the Shop to your avatar items, your Slapfall gloves and badges and your Overcontrol RNG auras.',
       'Slapfall and Overcontrol RNG: you can move and jump while a menu is open.',
       'New prices for the slap packs in Slapfall\'s Shop.',
+      'Slapfall\'s Lobby: paid and badge gloves are on the left of the walk and slap gloves on the right. The Inventory has the same order.',
       '2 new easter eggs (159 total).',
     ] },
   { v: '4.94', date: '2026-12-26', title: 'BOT MODE',
@@ -32029,7 +32030,7 @@ function watchBanner(btn) {
   if (!bannerWatch) bannerWatch = new IntersectionObserver(list => list.forEach(e => {
     if (!e.isIntersecting) return;
     bannerWatch.unobserve(e.target);
-    (e.target.dataset.slapfall ? import('./games/slapfall/banner.js?v=1') : import('./games/ocrng/banner.js?v=1')).then(m => m.start(e.target)).catch(() => {});
+    (e.target.dataset.slapfall ? import('./games/slapfall/banner.js?v=2') : import('./games/ocrng/banner.js?v=1')).then(m => m.start(e.target)).catch(() => {});
   }));
   bannerWatch.observe(btn);
 }

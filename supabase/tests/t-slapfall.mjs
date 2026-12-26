@@ -337,7 +337,7 @@ section('11. The Owner\'s tools');
   r = await own('Root', 'Two', 'giveGlove', { glove: 'phantom' }); check('give it back, and OVERKILL for free', r.who.gloves.includes('phantom') && !r.who.barred.length && (await own('Root', 'Two', 'giveGlove', { glove: 'overkill' })).who.gloves.includes('overkill'));
   check('remove more than there are: 0, not less', (await own('Root', 'Two', 'removeSlaps', { n: 9999 })).who.slaps === 0 && (await own('Root', 'Two', 'setSlaps', { n: 0 })).status === 200 && (await own('Root', 'Two', 'setSlaps', { n: 55 })).who.slaps === 55);
   await give('Two', { shards: 9, effects: ['dust'], effect: 'dust', x2: true }); r = await own('Root', 'Two', 'reset');
-  check('reset: all progress gone, what was paid for stays', r.who.slaps === 0 && r.who.total === 0 && r.who.shards === 0 && r.who.gloves.join() === 'default,overkill' && !r.who.effects.length && r.who.x2 === 'pass', r.who);
+  check('reset: all progress gone, what was paid for stays', r.who.slaps === 0 && r.who.total === 0 && r.who.shards === 0 && r.who.gloves.join() === 'overkill,default' && !r.who.effects.length && r.who.x2 === 'pass', r.who);
   // (any number, 0 included; what's more than a save holds fills it up)
   check('0 is fine and changes nothing', (r = await own('Root', 'Two', 'giveSlaps', { n: 0 })).status === 200 && r.who.slaps === 0, r);
   check('a huge number fills the save up', (r = await own('Root', 'Two', 'giveSlaps', { n: 1e300 })).status === 200 && r.who.slaps === 1e15 && (await own('Root', 'Two', 'setSlaps', { n: 1e18 })).who.slaps === 1e15 && (await own('Root', 'Two', 'removeSlaps', { n: 1e300 })).who.slaps === 0 && (await own('Root', 'Two', 'reset')).status === 200, r);

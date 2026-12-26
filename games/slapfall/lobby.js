@@ -19,11 +19,17 @@ const LIFE = LINES.life, LEN = [0]; for (let i = 1; i < LIFE.length; i++) LEN.pu
 const TOTAL = LEN[LEN.length - 1];
 function walkAt(t) { const s = max(0, min(0.9999, t)) * TOTAL; let i = 0; while (LEN[i + 1] < s) i++; const k = (s - LEN[i]) / (LEN[i + 1] - LEN[i]), a = LIFE[i], b = LIFE[i + 1], L = hypot(b[0] - a[0], b[1] - a[1]); return { x: a[0] + (b[0] - a[0]) * k, z: a[1] + (b[1] - a[1]) * k, dx: (b[0] - a[0]) / L, dz: (b[1] - a[1]) / L }; }
 const wet = (x, z, r) => near(LINES.head, x, z)[0] < r + 1.6 || near(LINES.heart, x, z)[0] < r + 1.6 || near(LINES.out, x, z)[0] < r + 1.6 || hypot(x - POOL.x, z - POOL.z) < POOL.r + r;
-// Spreads n pedestals evenly along both sides of the walk, in order, never in the water
-export function spots(n) {
-  const free = []; for (let t = 0.15; t <= 0.86; t += 0.004) { const p = walkAt(t); if (![-1, 1].some(s => wet(p.x - p.dz * s * 8, p.z + p.dx * s * 8, 1.9))) free.push(t); }
-  const step = (free.length - 1) / max(1, n - 1), size = min(1, max(0.72, step * 0.004 * TOTAL * 2 / 8.5));
-  return { size, list: Array.from({ length: n }, (_, i) => { const p = walkAt(free[Math.round(n === 1 ? free.length / 2 : i * step)]), s = i % 2 ? -1 : 1, x = p.x - p.dz * s * 8, z = p.z + p.dx * s * 8, fx = p.dz * s * 0.8 - p.dx * 0.72, fz = -p.dx * s * 0.8 - p.dz * 0.72; return { x, z, ry: atan2(fx, fz) }; }) };
+// Spreads n pedestals evenly along one side of the walk (s: 1 is the right one as you come in, -1 the left one), in order, never in the water.
+// The left one starts later: where you come in, it would stand in front of you
+function row(n, s) {
+  const free = []; for (let t = s > 0 ? 0.15 : 0.225; t <= 0.86; t += 0.004) { const p = walkAt(t); if (!wet(p.x - p.dz * s * 8, p.z + p.dx * s * 8, 1.9)) free.push(t); }
+  const step = (free.length - 1) / max(1, n - 1);
+  return { size: min(1, max(0.72, step * 0.004 * TOTAL / 8.5)), list: Array.from({ length: n }, (_, i) => { const p = walkAt(free[Math.round(n === 1 ? free.length / 2 : i * step)]), x = p.x - p.dz * s * 8, z = p.z + p.dx * s * 8, fx = p.dz * s * 0.8 - p.dx * 0.72, fz = -p.dx * s * 0.8 - p.dz * 0.72; return { x, z, ry: atan2(fx, fz) }; }) };
+}
+// Where every glove stands: paid ones and then badge ones on the left, the ones for slaps on the right
+export function spots(gloves) {
+  const right = gloves.filter(g => g.kind === 'slaps'), left = gloves.filter(g => g.kind !== 'slaps'), R = row(right.length, 1), L = row(left.length, -1);
+  return { size: min(R.size, L.size), list: gloves.map(g => (g.kind === 'slaps' ? R.list[right.indexOf(g)] : L.list[left.indexOf(g)])) };
 }
 
 export async function build(kit, o = {}) {
@@ -76,7 +82,7 @@ float f = pow(1.0 - max(dot(e, n), 0.0), 3.0), sp = pow(max(dot(reflect(-e, n), 
     const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: U.uTime, at: { value: new THREE.Vector3(F.x, F.y, F.z) } }, vertexShader: 'uniform float uTime; uniform vec3 at; varying float a; void main(){ float k = fract(uTime * (0.32 + position.y * 0.12) + position.z), d = k * k * 70.0, s = position.x * 2.0 - 1.0; a = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.5, 1.0, k)); vec4 v = modelViewMatrix * vec4(at.x + s * (1.7 + k * 3.4), at.y + 0.5 - d + 1.3 * k, at.z + 0.6 + k * (3.0 + position.y * 4.5), 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp(130.0 * (0.5 + position.y) / -v.z, 1.0, 9.0); }', fragmentShader: 'varying float a; void main(){ gl_FragColor = vec4(0.93, 0.98, 1.0, a * 0.8 * (1.0 - smoothstep(0.25, 0.5, length(gl_PointCoord - 0.5)))); }' })); m.frustumCulled = false; m.renderOrder = 3; kit.live(m); }
 
   // ---------- the pedestals ----------
-  const n = GLOVES.length, { size: S, list } = spots(n), CW = 512, CH = 640, cols = 4, rowsN = Math.ceil(n / cols), AW = CW * cols, AH = rowsN * CH + 512, open = botsOpen(Date.now()), atlas = canvas(AW, AH, g => {
+  const n = GLOVES.length, { size: S, list } = spots(GLOVES), CW = 512, CH = 640, cols = 4, rowsN = Math.ceil(n / cols), AW = CW * cols, AH = rowsN * CH + 512, open = botsOpen(Date.now()), atlas = canvas(AW, AH, g => {
     GLOVES.forEach((q, i) => banner(g, (i % cols) * CW, Math.floor(i / cols) * CH, CW, CH, q, ACCENT[q.id] || MORE[i % MORE.length], i));
     [['Normal Arena', TEAL], ['Default Only Arena', BRICK], ['BOT MODE', '#3E5C86', 'Limited Time']].forEach(([t, c, more], i) => sign(g, (i % 2) * 1024, rowsN * CH + (i >> 1) * 256, 1024, 256, t, c, i, more));
   }), hang = new Cloths(), uvOf = (x, y, w, h) => [x / AW, 1 - (y + h) / AH, (x + w) / AW, 1 - y / AH], TOP = 3.1;
@@ -101,7 +107,7 @@ float f = pow(1.0 - max(dot(e, n), 0.0), 3.0), sp = pow(max(dot(reflect(-e, n), 
   half.removeFromParent(); const halves = new THREE.InstancedMesh(half.geometry, half.material, n * 2); halves.castShadow = !low; halves.receiveShadow = !low; halves.frustumCulled = false; kit.live(halves);
   const lamp = kit.moving(k => { k.slab(0, 0, 0, 1.1, 0.2, 1.1, '#5b3a22', BOX); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) k.box(a * 0.36, 0.2, b * 0.36, 0.11, 1.05, 0.11, '#6d4527', BOX); k.box(0, 0.2, 0, 0.3, 0.42, 0.3, '#f3ead7', BOX); k.geo(new THREE.ConeGeometry(0.14, 0.42, 6), { y: 0.84 }, '#ffb545', { emit: 1 }); k.box(0, 0.24, 0, 0.6, 0.95, 0.02, '#ffd88a', { ...BOX, emit: 0.5 }); k.box(0, 0.24, 0, 0.02, 0.95, 0.6, '#ffd88a', { ...BOX, emit: 0.5 }); k.slab(0, 1.25, 0, 1.2, 0.45, 1.2, '#5b3a22', { ...BOX, taper: 0.35 }); k.tube(Array.from({ length: 9 }, (_, i) => [cos(i / 8 * PI) * 0.32, 1.65 + sin(i / 8 * PI) * 0.4, 0]), Array(9).fill(0.05), '#3a3530', { n: 5 }); }), glow = kit.halo(0, -500, 0, '#ffb765', 5, { always: true, k: 0.32 }); lamp.visible = false; lamp.scale.setScalar(1.15);
   const M = new THREE.Matrix4(), M2 = new THREE.Matrix4(), M3 = new THREE.Matrix4(), clasp = (p, i) => { const e = p.at * p.at * (3 - 2 * p.at); for (const s of [0, 1]) { M.makeRotationY(p.ry + s * PI).setPosition(p.x, p.y + 0.42, p.z); M2.makeTranslation(1.62, 0, 0); M3.makeRotationZ(e * 1.95); halves.setMatrixAt(i * 2 + s, M.multiply(M2).multiply(M3)); } halves.instanceMatrix.needsUpdate = true; };
-  let lit = -1; place.pedestals.forEach((p, i) => { p.setState = s => { if (s === p.state) return; const fresh = !p.state; p.state = s; p.want = s === 'locked' ? 0 : 1; if (fresh || still) { p.at = p.want; clasp(p, i); } if (s === 'worn') lit = i; else if (lit === i) lit = -1; lamp.visible = lit >= 0; if (lit >= 0) { const l = place.pedestals[lit].lamp; lamp.position.set(...l); lamp.rotation.y = place.pedestals[lit].ry; glow.position.set(l[0], l[1] + 1, l[2]); } else glow.position.y = -500; }; p.setState(i ? 'locked' : 'worn'); });
+  let lit = -1; place.pedestals.forEach((p, i) => { p.setState = s => { if (s === p.state) return; const fresh = !p.state; p.state = s; p.want = s === 'locked' ? 0 : 1; if (fresh || still) { p.at = p.want; clasp(p, i); } if (s === 'worn') lit = i; else if (lit === i) lit = -1; lamp.visible = lit >= 0; if (lit >= 0) { const l = place.pedestals[lit].lamp; lamp.position.set(...l); lamp.rotation.y = place.pedestals[lit].ry; glow.position.set(l[0], l[1] + 1, l[2]); } else glow.position.y = -500; }; p.setState(p.id === 'default' ? 'worn' : 'locked'); });
   moves.push((dt, t) => { place.pedestals.forEach((p, i) => { const m = p.model; m.rotation.y = p.ry + sin(t * 0.55 + i) * 0.8; if (m.userData.tick) { m.userData.curl(0.06 + 0.06 * sin(t * 0.9 + i * 1.3)); m.userData.tick(dt, t); } if (p.at !== p.want) { p.at = p.want > p.at ? min(p.want, p.at + dt * 1.4) : max(p.want, p.at - dt * 1.4); clasp(p, i); } }); });
 
   // ---------- the portals between the fingers ----------
