@@ -46,9 +46,8 @@ const FIRESTORE = 'https://firestore.googleapis.com/v1/projects/liquidalt/databa
 // (Supabase switch) With SUPABASE_URL and SUPABASE_SECRET_KEY set, every Firestore REST request in this file goes to
 // Supabase instead and is answered in Firestore's shapes (functions/_lib/firestore-on-supabase.js), so the code below
 // stays as it is. ENV is the site's settings, the same for every request.
-import { firestoreFetch, callDb } from '../../_lib/firestore-on-supabase.js';
+import { firestoreFetch } from '../../_lib/firestore-on-supabase.js';
 import { censorFor } from '../../_lib/frixion-filter.js';
-import { pictureId } from '../../_lib/frixion-pictures.js';
 let ENV = null;
 const fetch = (url, init) => firestoreFetch(ENV, url, init);
 const FIREBASE_KEY = 'AIzaSyCaDVRWLOSgC_Nl0YOeoG86G_hd_LKdW2U';   // the site's public web key
@@ -146,7 +145,7 @@ async function hookSend(env, channel, msg, known) {
 }
 const snowflakeOf = ms => String((BigInt(Math.floor(ms)) - 1420070400000n) << 22n);
 function avatarOf(u) {
-  if (u.avatar) return `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=128`;
+  if (u.avatar) return `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.${u.avatar.startsWith('a_') ? 'gif' : 'png'}?size=128`;
   const i = u.discriminator && u.discriminator !== '0' ? Number(u.discriminator) % 5 : Number((BigInt(u.id) >> 22n) % 6n);
   return `https://cdn.discordapp.com/embed/avatars/${i}.png`;
 }
@@ -655,54 +654,18 @@ async function importedMessage(env, sid, cid, d) {
   const ext = { src: 'discord', id: String(d.author.id), name: (await clean(env, d.author.name || 'Discord user')).slice(0, 80), tag: (await clean(env, d.author.tag)).slice(0, 40), avatar: /^https:\/\//.test(d.author.avatar || '') ? d.author.avatar : '', bot: !!d.author.bot };
   const m = { uid: 'discord:' + ext.id, username: ext.name, ext, dc: d.id, createdAt: new Date(d.at || Date.now()), text: (await clean(env, d.text || (d.stickers && d.stickers.length ? `[sticker: ${d.stickers[0]}]` : ''))).slice(0, 4000) };
   const files = (d.files || []).filter(f => f && /^https?:\/\//.test(f.url || '')).slice(0, 10);
-  if (files.length) m.attachments = await Promise.all(files.map(async f => { const a = { url: f.url, name: String(f.name || 'file').slice(0, 200), type: /^image\//.test(f.type || '') ? 'image' : 'file', size: +f.size || 0 }; return { ...a, url: await rehost(a, f.type || '', d.id) }; }));
-  // Frixion looks at every picture first (functions/_lib/frixion-pictures.js). What isn't allowed is left out, and what couldn't be
-  // looked at is tried again with the next pass, for 2 minutes.
-  const seen = await looked(env, [ext.avatar, ...(m.attachments || []).map(a => a.url)].filter(Boolean));
-  if (seen) {
-    const list = m.attachments || [];
-    if (list.some(a => seen[a.url] === 'wait') && Date.now() - snowflakeMs(d.id) < 120000) throw new Error('The pictures aren\'t looked at yet.');
-    if (seen[ext.avatar] !== 'ok') ext.avatar = '';
-    const kept = list.filter(a => seen[a.url] === 'ok');
-    if (kept.length) m.attachments = kept; else delete m.attachments;
-    if (!m.text && list.length > kept.length) m.text = list.length - kept.length > 1 ? '[files removed]' : list[0].type === 'image' ? '[picture removed]' : '[file removed]';
-  }
+  if (files.length) m.attachments = await Promise.all(files.map(async f => { const a = { url: f.url, name: String(f.name || 'file').slice(0, 200), type: /^image\//.test(f.type || '') ? 'image' : 'file', size: +f.size || 0 }; return { ...a, url: await rehost(a) }; }));
   if (d.reply) {
     const o = d.reply.hook ? await findByDc(env, sid, cid, d.reply.id) : null;   // a reply to a message from Frixion
     m.replyTo = { id: o ? o.id : 'dc_' + d.reply.id, uid: o ? o.uid : 'discord:' + d.reply.uid, username: o ? (o.username || '') : await clean(env, d.reply.name), text: (await clean(env, (o && oneLine(o.text)) || d.reply.text)).slice(0, 200) };
   }
   return m.text || m.attachments ? m : null;
 }
-// { address: 'ok' | 'no' | 'wait' }, or null while the database doesn't ask for it yet (SQL 027). The AIs' keys are on the main site
-// only, so this leaves a note that only the server can write, and the main site looks at what stands in it.
-const LOOKER = env => (env.TEST_TOKENS === '1' && env.PICTURE_LOOKER) || 'https://frixionbeta.pages.dev/api/admin/picture';
-async function looked(env, urls) {
-  const out = {}, ids = await Promise.all(urls.map(pictureId));
-  if (!urls.length) return out;
-  let got;
-  try { got = await callDb(env, 'fx_picture_look', { ids }); } catch (e) { if (/Could not find the function|isn't set up here|does not exist/i.test(e.message)) return null; throw e; }
-  urls.forEach((u, i) => { const k = got.seen[ids[i]]; if (k) out[u] = k.ok ? 'ok' : 'no'; });
-  const left = [...new Set(urls)].filter(u => !out[u]);
-  for (const u of left) out[u] = 'wait';
-  if (left.length) {
-    const id = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''), note = 'referralCodes/pask_' + id;
-    try {
-      await fsCreate(env, note, { list: left, at: Date.now() });
-      const r = await globalThis.fetch(LOOKER(env), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'ticket', ticket: id }), signal: AbortSignal.timeout(80000) });
-      const j = await r.json();
-      left.forEach((u, i) => { if (Array.isArray(j.got) && ['ok', 'no'].includes(j.got[i])) out[u] = j.got[i]; });
-    } catch (e) { console.warn('pictures from Discord:', e && e.message); }
-    await fsDelete(env, note).catch(() => {});
-  }
-  return out;
-}
-async function rehost(a, mime, id) {
+async function rehost(a) {
   if (!/^https:\/\/(cdn|media)\.discordapp\.(com|net)\//.test(a.url) || (a.size || 0) > 10 * 1024 * 1024) return a.url;
   try {
     const fd = new FormData(); fd.append('file', a.url); fd.append('upload_preset', CLOUDINARY.preset);
-    const kind = a.type === 'image' ? 'image' : /^(video|audio)\//.test(mime) ? 'video' : 'raw';
-    if (kind === 'raw') fd.append('public_id', `discord/${id}/${a.name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.{2,}/g, '.').replace(/^\./, '_').slice(-80)}`);   // (its name, with the ending, or a download has none)
-    const r = await fetch(`${(env => (env && env.TEST_TOKENS === '1' && env.PICTURE_TEST_URL ? env.PICTURE_TEST_URL + '/up/' : `https://api.cloudinary.com/v1_1/${CLOUDINARY.cloud}/`))(ENV)}${kind}/upload`, { method: 'POST', body: fd });
+    const r = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY.cloud}/${a.type === 'image' ? 'image' : 'auto'}/upload`, { method: 'POST', body: fd });
     const j = await r.json();
     return (j && j.secure_url) || a.url;
   } catch (e) { return a.url; }
