@@ -1,4 +1,5 @@
 // Overcontrol RNG: the blocky players, the title over their heads, and every aura's effects.
+import { lit } from './card.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { auraKey, tierIndex } from './data.js';
 import { createF6 } from '../avatar/f6.js';
@@ -305,7 +306,7 @@ export class AuraFX {
     }
     if (L.t === 'crystals') {
       const grp = new THREE.Group(); grp.position.y = 2.6;
-      const mat = new THREE.MeshStandardMaterial({ color: L.c, emissive: L.c, emissiveIntensity: 0.55, metalness: 0.35, roughness: 0.15, transparent: true, opacity: 0.92 });
+      const mat = lit({ color: L.c, emissive: L.c, emissiveIntensity: 0.55, metalness: 0.35, roughness: 0.15, transparent: true, opacity: 0.92 });
       const items = [];
       for (let i = 0; i < L.n; i++) { const m = new THREE.Mesh(new THREE.OctahedronGeometry(L.size || 0.28), mat); m.scale.y = 1.6; grp.add(m); items.push(m); }
       push(grp, (dt, t) => items.forEach((m, i) => {

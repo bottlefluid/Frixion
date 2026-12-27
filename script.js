@@ -3395,6 +3395,11 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-27', notes: [
+    'Slapfall and Overcontrol RNG load faster, most of all on older computers.',
+    'New graphics level "Very low" in both games. Weak graphics cards start on it automatically. You can change it in the game\'s settings.',
+    'Slapfall now opens on older graphics cards. If a graphics card stops during a game, the game opens again on a lower level. If a browser has 3D graphics turned off, a message says so.',
+  ] },
   { date: '2026-12-25', notes: [
     'SapphireAI: Sapphire 4 Null runs on a smarter model now. When a model is busy, another large one answers instead of the smallest one. Answers also have more room, so long thinking cuts them off less often.',
   ] },
@@ -32464,6 +32469,18 @@ function setGameApi() {
   };
 }
 let ocrngOpenGen = 0, ocrngPending = false;
+// What the 3D games are made of (under games/, without .js). Asked for all at once: otherwise the browser only finds out
+// about the next file when it has read the one before.
+const GAME_FILES = {
+  slapfall: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/kit ocrng/lately ocrng/phone ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
+  ocrng: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/phone ocrng/places ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
+  unusual: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/kit ocrng/lately ocrng/phone ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-calm unusual/floors-dark unusual/floors-loud unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
+};
+const gameAsked = {};
+function askForGame(id) {
+  if (gameAsked[id]) return; gameAsked[id] = true;
+  for (const f of ['https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js', ...GAME_FILES[id].split(' ').map(n => `./games/${n}.js`)]) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f; document.head.appendChild(l); }
+}
 function openOcrng(join) {   // join: a friend's name, to start next to them
   if (!myUid || !myProfile) return;
   // (here, not only on the Games page: Quick Open came straight here and skipped Jail, 2026-12-20)
@@ -32475,6 +32492,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
+  askForGame('ocrng');
   if (!ocrngModule) { ocrngModule = import('./games/ocrng/ocrng.js?v=25'); ocrngModule.catch(() => { ocrngModule = null; }); }   // (a load that failed is forgotten, also when it was closed meanwhile)
   // the shared lobby needs the sign-in's claims first (ensureClaims()); if they can't be had, the game plays solo
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
@@ -32505,6 +32523,7 @@ function openSlapfall(join) {
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++slapGen;
   slapPending = true;
+  askForGame('slapfall');
   if (!slapModule) { slapModule = import('./games/slapfall/slapfall.js?v=1'); slapModule.catch(() => { slapModule = null; }); }
   ensureAvatarItems().catch(() => {});   // (the emotes)
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
@@ -32550,6 +32569,7 @@ function openUnusual(join) {
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ueGen;
   uePending = true;
+  askForGame('unusual');
   if (!ueModule) { ueModule = import('./games/unusual/unusual.js?v=1'); ueModule.catch(() => { ueModule = null; }); }
   ensureAvatarItems().catch(() => {});   // (the emotes)
   const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);

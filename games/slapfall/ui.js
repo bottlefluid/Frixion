@@ -11,8 +11,9 @@
 //   daily: { day, ready, nextAt }, orbs: { left, cap, resetsAt }, gubby: '0.0001', area, players: [{ uid, name, slaps, area, room }],
 //   ability: { name, passive, second, until, of, on, frozen } | null, hp, owner, bots: [{ i, name, glove, area }] (the Owner's),
 //   room: { of, beaten } | null (in BOT MODE: whose, and how many bots you slapped),
-//   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
+//   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'lowest' | 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
 // While a menu is open it keeps Esc, Tab, and 1 to 8 for the other menus. You can still walk and jump (slapfall.js).
+import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
 import { GLOVES, GLOVE, KINDS, BADGES, BADGE, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, BOTS, FROZEN, slapsPerHit, gloveIn } from './rules.js';
 import { createEmoteRing, RING_PLACES } from '../avatar/ring.js';
 
@@ -256,7 +257,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     settings() {
       const s = { sound: .8, music: .5, shake: true, camera: 1, graphics: 'medium', names: true, shiftLock: true, ...S.settings }, row = (name, c) => `<div class="sfu-row"><span>${name}</span>${c}</div>`, pct = v => `<output>${Math.round(v * 100)}%</output>`;
       return { body: `<div class="sfu-rows">${row('Sound', slide('set:sound', 0, 1, .05, s.sound, 'Sound') + pct(s.sound))}${row('Music', slide('set:music', 0, 1, .05, s.music, 'Music') + pct(s.music))}${row('Camera Speed', slide('set:camera', .2, 3, .1, s.camera, 'Camera Speed') + pct(s.camera))}
-        ${row('Graphics', `<div class="sfu-pick" role="radiogroup" aria-label="Graphics">${['low', 'medium', 'high'].map(v => `<button type="button" role="radio" aria-checked="${s.graphics === v}" data-do="graphics" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div>`)}
+        ${row('Graphics', `<div class="sfu-pick" role="radiogroup" aria-label="Graphics">${LEVELS.map(v => `<button type="button" role="radio" aria-checked="${s.graphics === v}" data-do="graphics" data-v="${v}">${LEVEL_NAMES[v]}</button>`).join('')}</div>`)}
         ${row('Screen Shake', flip(s.shake, 'set', 'Screen Shake', 'shake'))}${row('Show Names', flip(s.names, 'set', 'Show Names', 'names'))}${row('Shift Lock', flip(s.shiftLock, 'set', 'Shift Lock', 'shiftLock'))}</div>` };
     },
     daily() {

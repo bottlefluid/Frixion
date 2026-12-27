@@ -8,6 +8,7 @@
 //   view(dt, camera)     the look over the barrel, easing in and out of the normal one
 //   tick(ms)             the balls that are in the air. hit(s) when one comes down.
 // Everybody works out the same curve from where it goes to and when it left, so a shot is one small message.
+import { lit } from '../ocrng/card.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { GRAVITY, GUN } from './rules.js';
 
@@ -42,7 +43,7 @@ function createRing(scene) {
 }
 
 export function createCannon({ scene, still, place, walk, now, fx, sfx, hit }) {
-  const ballGeo = new THREE.IcosahedronGeometry(1.15, 2), ballMat = new THREE.MeshStandardMaterial({ color: '#33353b', roughness: 0.55, metalness: 0.35 }), ring = createRing(scene), rings = [], shots = [];
+  const ballGeo = new THREE.IcosahedronGeometry(1.15, 2), ballMat = lit({ color: '#33353b', roughness: 0.55, metalness: 0.35 }), ring = createRing(scene), rings = [], shots = [];
   const EYE = new THREE.Vector3(), DIR = new THREE.Vector3(), HERE = new THREE.Vector3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), Y = new THREE.Vector3(0, 1, 0), O = new THREE.Vector3();
   const cam = { yaw: null, pitch: 0.5 }; let on = false, at = null, climb = null, k = 0, vx = 0, vz = 0, beat = 0;
   const gun = () => (place() || {}).cannon || null, eye = () => { const c = gun(), a = clamp(max((cam.pitch - 0.5) / 0.3, (Math.abs(turned(cam.yaw, c.face + PI)) - 0.45) / 0.6), 0, 1), back = BACK - a * a * (3 - 2 * a) * 27; EYE.set(c.x + sin(cam.yaw) * back, c.y + UP, c.z + cos(cam.yaw) * back); DIR.set(-sin(cam.yaw) * cos(cam.pitch), -sin(cam.pitch), -cos(cam.yaw) * cos(cam.pitch)); };

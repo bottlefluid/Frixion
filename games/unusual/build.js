@@ -3,6 +3,7 @@
 // and y its foot. 1 unit is a stud, people are 5 tall. What stands still becomes one mesh, what moves is a mesh of its own.
 // finish() works out once, for every corner, how much light gets there (darker in corners and under things) and what the
 // lamps add. The surfaces (o.of: wood, cloth, tiles, bricks, brass ...) are drawn by the shader, so they are sharp from near by.
+import { plain, sloped, OLD_V, OLD_F } from '../ocrng/card.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { Solids } from '../ocrng/solids.js';
 import { createWalk } from '../ocrng/walk.js';
@@ -24,6 +25,17 @@ float edge( float a, float x ) { float w = max( fwidth( x ), 1e-4 ); return smoo
 vec3 wood( vec3 c, vec2 s ) { float a = vn( vec2( s.x * 0.2, s.y * 2.2 + vn( s * 0.35 ) * 2.5 ) ), b = vn( vec2( s.x * 0.9, s.y * 15.0 ) ); return c * ( 1.0 + ( a - 0.5 ) * 0.34 + ( b - 0.5 ) * 0.24 * fine( vec2( s.x * 0.9, s.y * 15.0 ) ) ); }
 void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, inout float metal ) {
   if ( k == 0 ) { gloss = 0.1; return; }
+#ifdef BARE
+  vec2 f = fract( s ), e = min( f, 1.0 - f );
+  if ( k == 7 ) c = mix( c, d, step( 0.5, abs( f.x - 0.5 ) * 2.0 ) ); else if ( k == 8 ) c = mix( c, d, 0.6 * step( length( f - 0.5 ), 0.17 ) );
+  else if ( k == 9 ) { vec2 q = vec2( s.x, s.y * 2.6 ); q.x += mod( floor( q.y ), 2.0 ) * 0.5; q = fract( q ); c = mix( c, d, step( min( min( q.x, 1.0 - q.x ) * 2.6, min( q.y, 1.0 - q.y ) ), 0.075 ) ); }
+  else if ( k == 10 ) { if ( mod( floor( s.x ) + floor( s.y ), 2.0 ) > 0.5 ) c = d; c *= 1.0 - 0.38 * step( min( e.x, e.y ), 0.012 ); } else if ( k == 11 ) c = mix( c, d, step( 0.585, vn( o.xy * 0.62 + o.z * 0.4 ) ) );
+  else if ( k == 12 ) c = mix( c, d, ( step( 0.5, f.x ) + step( 0.5, f.y ) ) * 0.5 ); else if ( k == 13 ) c = mix( d, c, step( 0.24, length( f - 0.5 ) ) );
+  else if ( k == 17 ) c = mix( h21( floor( s ) + 9.1 ) < 0.5 ? c : d, vec3( 0.96, 0.93, 0.86 ), step( min( e.x, e.y ), 0.04 ) * 0.6 ); else if ( k == 18 ) c = mix( c, d, clamp( vn( s * 0.4 ) * 2.0 - 0.5, 0.0, 1.0 ) );
+  else if ( k == 19 || k == 22 ) { if ( k == 19 ) c = mix( c, d, h21( vec2( floor( s.y ), floor( s.x / 5.2 + h21( vec2( floor( s.y ), 7.7 ) ) ) ) ) * 0.9 ); c *= 1.0 - 0.6 * step( e.y, 0.03 ); }
+  else if ( k == 20 ) c *= 0.72 + 0.42 * smoothstep( 0.1, 0.75, abs( f.x - 0.5 ) * 2.0 ); else if ( k == 23 ) c = mix( c, d, step( 0.5, fract( s.x + s.y ) ) );
+  return;
+#endif
 #ifdef LITE
   if ( k < 6 || ( k > 13 && k < 17 ) || k == 18 ) { float a = vn( k == 1 ? vec2( s.x * 0.4, s.y * 5.0 ) : s * 0.8 ); if ( k == 18 ) c = mix( c, d, clamp( a * 2.0 - 0.5, 0.0, 1.0 ) ); else c *= 0.9 + 0.2 * a; if ( k == 5 ) metal = 1.0; return; }
 #endif
@@ -52,31 +64,33 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
   if ( k == 22 ) { float f = fract( s.y ), id = floor( s.y ); c = wood( c * ( 0.9 + 0.2 * h21( vec2( id, 3.3 ) ) ), vec2( s.x, s.y ) + id * 7.0 ); c *= 1.0 - 0.6 * ( 1.0 - edge( 0.05, min( f, 1.0 - f ) ) ); gloss = 0.16; return; }
   if ( k == 23 ) { c = mix( c, d, edge( 0.5, fract( s.x + s.y ) ) ); c *= 1.0 + ( vn( s * 6.0 ) - 0.5 ) * 0.1; gloss = 0.2; return; }
 }`;
-function makeMaterial(lite) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true }); if (lite) m.defines = { LITE: 1 };
+function makeMaterial(lite, bare = plain()) {   // (bare: on Very low only flat colours and simple patterns)
+  const m = sloped(new THREE.MeshLambertMaterial({ vertexColors: true })); if (lite) m.defines = bare ? { BARE: 1 } : { LITE: 1 };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, LOOK);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-attribute vec4 two; attribute vec4 fx; attribute vec4 lit; attribute vec2 st; varying vec3 vTwo; varying vec4 vFx; varying vec3 vLamp; varying vec2 vSt; varying vec3 vAt; flat varying float vKind;
+${OLD_V}attribute vec4 two; attribute vec4 fx; attribute vec4 lit; attribute vec2 st; varying vec3 vTwo; varying vec4 vFx; varying vec3 vLamp; varying vec2 vSt; varying vec3 vAt; flat varying float vKind;
 vec3 lin( vec3 c ) { return c * ( c * ( c * 0.305306011 + 0.682171111 ) + 0.012522878 ); }`)
       .replace('#include <color_vertex>', 'vColor = vec4( lin( color.rgb ), 1.0 ); vTwo = lin( two.rgb ); vKind = floor( two.a * 255.0 + 0.5 ); vFx = fx; vLamp = lit.rgb; vSt = st; vAt = position;');
     fastShadow(s);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vTwo; varying vec4 vFx; varying vec3 vLamp; varying vec2 vSt; varying vec3 vAt; flat varying float vKind; uniform vec3 uAir; uniform vec3 uDeep; uniform vec3 uSunAt; uniform float uLamp; float gloss = 0.0; float metal = 0.0;
+${OLD_F}varying vec3 vTwo; varying vec4 vFx; varying vec3 vLamp; varying vec2 vSt; varying vec3 vAt; flat varying float vKind; uniform vec3 uAir; uniform vec3 uDeep; uniform vec3 uSunAt; uniform float uLamp; float gloss = 0.0; float metal = 0.0;
 ${SURFACE}`)
       .replace('#include <color_fragment>', `vec3 own = vColor.rgb; surface( int( vKind + 0.5 ), vSt, vAt, own, vTwo, gloss, metal ); diffuseColor.rgb *= own;
 vec3 lamp = diffuseColor.rgb * vLamp * 2.4 * uLamp; lamp /= 1.0 + 1.1 * max( 0.0, max( lamp.r, max( lamp.g, lamp.b ) ) - 0.4 );`)
       .replace('#include <aomap_fragment>', `float ao = vFx.x * vFx.x; reflectedLight.indirectDiffuse *= ao; reflectedLight.directDiffuse *= mix( 0.4, 1.0, vFx.x ); totalEmissiveRadiance += lamp;`)
       .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;', `vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;
+#ifndef BARE
 if ( gloss + metal > 0.0 ) { vec3 eye = normalize( vViewPosition ), r = inverseTransformDirection( reflect( - eye, normal ), viewMatrix ); float rim = pow( 1.0 - max( dot( eye, normal ), 0.0 ), 4.0 ), spark = pow( max( dot( r, uSunAt ), 0.0 ), 46.0 );
   vec3 round = mix( uDeep, uAir, smoothstep( -0.3, 0.7, r.y + 0.16 * sin( r.x * 5.0 + r.z * 3.0 ) ) );
   outgoingLight = mix( outgoingLight, diffuseColor.rgb * ( round * 1.15 + spark * 1.6 * uAir ) * mix( 0.45, 1.0, vFx.x ) + outgoingLight * 0.35, metal * 0.8 );
   outgoingLight += ( round * ( 0.05 + 0.5 * rim ) + spark * 0.5 * uAir ) * gloss * vFx.x * 0.6; }
+#endif
 outgoingLight = mix( outgoingLight, diffuseColor.rgb, vFx.y );`);
   };
-  m.customProgramCacheKey = () => 'unusual' + (lite ? 1 : 0); return m;
+  m.customProgramCacheKey = () => 'unusual' + (lite ? bare ? 2 : 1 : 0); return m;
 }
-const shared = [null, null], material = lite => shared[+!!lite] || (shared[+!!lite] = makeMaterial(!!lite));
+const shared = [null, null, null], material = lite => { const i = lite ? plain() ? 2 : 1 : 0; return shared[i] || (shared[i] = makeMaterial(!!lite)); };
 
 // ---------------- corners, collected ----------------
 const M = new THREE.Matrix4(), N = new THREE.Matrix3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), V = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), seen = new Map();
@@ -305,4 +319,4 @@ export function createKit({ still = false, low = false } = {}) {
   return K;
 }
 const S3 = s => new THREE.Vector3(...s), slab = (x0, y0, z0, x1, y1, z1) => ({ kind: 0, x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, m: [1, 0, 0, 0, 1, 0, 0, 0, 1], ex: (x1 - x0) / 2, ey: (y1 - y0) / 2, ez: (z1 - z0) / 2 });
-export function freeShapes() { for (const i of [0, 1]) { if (shared[i]) shared[i].dispose(); shared[i] = null; } if (halo) halo.dispose(); halo = null; }
+export function freeShapes() { for (const i of [0, 1, 2]) { if (shared[i]) shared[i].dispose(); shared[i] = null; } if (halo) halo.dispose(); halo = null; }

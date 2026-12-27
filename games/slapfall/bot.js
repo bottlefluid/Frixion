@@ -1,6 +1,7 @@
 // Slapfall: the bots (the Owner's, and those in BOT MODE), dolls that go after whoever is closest to them, with the legs, the
 // reach and the waits of a player. createBot: what one decides and does, which runs in one game only (slapfall.js says who is
 // there and carries out its slaps). doll: how it looks, for everyone.
+import { lit } from '../ocrng/card.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { GLOVE, waitOf, REACH, HIGH, HP, launch, knocksOut, outFor } from './rules.js';
 import { createRunner, R, STEP, HIT_AT } from './player.js';
@@ -179,7 +180,7 @@ const KINDS = [[WOOL, '#ffffff', '#c9b28c'], [TEAL, '#e6eee4', '#a9b8a4'], [MUST
 // p: a body from createPerson. i: which one of them it is. Gives back what turns its key: (dt, how fast it runs).
 export function doll(p, still, i = 0) {
   const a = p.a, T = cloths(), S = a.skins, [hair, tint, legs] = KINDS[i % KINDS.length]; for (const k in S) { S[k].map = T[k === 'head' || k === 'torso' ? k : 'limb']; S[k].color.set(k.startsWith('leg') ? legs : tint); S[k].roughness = 0.95; S[k].needsUpdate = true; } a.skull.geometry = block(1.25, 1.25, 1.25, 0.16, WRAP, 'doll'); a.torso.children.find(o => o.material === S.torso).geometry = block(2, 2, 1, 0.07, WRAP, 'doll');
-  const brass = new THREE.MeshStandardMaterial({ color: '#C99B3F', roughness: 0.36, metalness: 0.55 }), wool = new THREE.MeshStandardMaterial({ color: hair, roughness: 1 }), key = new THREE.Group(), tuft = new THREE.Group();
+  const brass = lit({ color: '#C99B3F', roughness: 0.36, metalness: 0.55 }), wool = lit({ color: hair, roughness: 1 }), key = new THREE.Group(), tuft = new THREE.Group();
   const add = (to, geo, m, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz); o.castShadow = true; o.receiveShadow = true; o.userData.own = o.userData.ownMat = true; to.add(o); };
   add(key, new THREE.CylinderGeometry(0.1, 0.1, 0.62, 10), brass, 0, 0, -0.31, Math.PI / 2); add(key, new THREE.CylinderGeometry(0.2, 0.24, 0.12, 14), brass, 0, 0, -0.06, Math.PI / 2);
   for (const s of [-1, 1]) add(key, new THREE.TorusGeometry(0.27, 0.085, 8, 20), brass, s * 0.3, 0, -0.66, 0, 0, 0, 1, 0.86, 1);

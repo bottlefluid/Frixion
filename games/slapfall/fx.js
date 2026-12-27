@@ -72,7 +72,7 @@ void main() {
 }`;
 
 export function createFx(scene, { still = false, quality = 'high' } = {}) {
-  const MAX = quality === 'low' ? 700 : quality === 'medium' ? 1200 : 1800, much = (quality === 'low' ? 0.5 : quality === 'medium' ? 0.75 : 1) * (still ? 0.6 : 1), slow = still ? 0.6 : 1;
+  const MAX = quality === 'lowest' ? 400 : quality === 'low' ? 700 : quality === 'medium' ? 1200 : 1800, much = (quality === 'lowest' ? 0.35 : quality === 'low' ? 0.5 : quality === 'medium' ? 0.75 : 1) * (still ? 0.6 : 1), slow = still ? 0.6 : 1;
   const geo = new THREE.InstancedBufferGeometry(), quad = new THREE.PlaneGeometry(1, 1); geo.index = quad.index; geo.setAttribute('position', quad.attributes.position);
   const A = ['aAt', 'aTurn', 'aCol', 'aHow'].map(n => { const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(n, a); return a; }); geo.instanceCount = 0;
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { uMap: { value: atlas() }, uLight: { value: new THREE.Color(1, 1, 1) }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });

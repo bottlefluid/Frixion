@@ -2,6 +2,7 @@
 // heights, brown cliffs down to the sea, beaches, a river from the mountain to a lake, and paths to every place. The
 // same grid tells the game how high the ground is and where the water is.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { isLow } from './card.js';
 import { rng, noise, rgb, blend, shade, smooth, pick, U } from './kit.js';
 import * as T from './trees.js';
 
@@ -191,7 +192,7 @@ void main(){
         const tx = tex.clone(); tx.needsUpdate = true; const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tx, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false })); m.renderOrder = 3; kit.root.add(m); falls.push({ m, tx, speed, op });
       };
       mk(w, 0, 0.92, 0.85); mk(w * 0.7, 0.5, 0.6, 1.25);
-      const e = pts[pts.length - 1]; if (o.mist !== 0) mist(kit, e[0], e[1], e[2], w, quality === 'low' ? 5 : 10);
+      const e = pts[pts.length - 1]; if (o.mist !== 0) mist(kit, e[0], e[1], e[2], w, isLow(quality) ? 5 : 10);
     },
     update(dt, t, env, cur) {
       const k = cur.night, lum = Math.min(1.12, 0.32 + cur.sun * 0.12 + cur.hemi * 0.16), un = mat.uniforms;

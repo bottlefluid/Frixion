@@ -22,6 +22,7 @@ import { createUi } from './ui.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
+import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
 import { createChat } from '../ocrng/chat.js';
@@ -57,29 +58,29 @@ export async function open({ join: friend } = {}) {
       posGone: uid => { const o = g.others.get(uid); if (o) o.track.clear(); },
       elsewhere: () => { api.toast('Unusual Events was opened somewhere else, so this window closed.', 'warn'); g.taken = true; close(); }, denied: () => { g.denied = true; },
     }); g.net.clock();
-    renderer(); const save = ask('state'); save.catch(() => {});
+    begin('unusual', g.settings.graphics); renderer(); const save = ask('state'); save.catch(() => {});
     try { g.sfx = createSound(); g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); } catch (e) {}   // (without sound the game still runs)
-    const o = { still: g.still, low: g.settings.graphics === 'low' }; g.cabin = buildCabin(o); await sleep(0); g.lobby = buildLobby(o); g.scene.add(g.cabin.k.root, g.lobby.k.root); g.puffs = createPuffs(g.scene, g.still); g.capShape = capMesh();
+    const o = { still: g.still, low: isLow(g.settings.graphics) }; g.cabin = buildCabin(o); await sleep(0); g.lobby = buildLobby(o); g.scene.add(g.cabin.k.root, g.lobby.k.root); g.puffs = createPuffs(g.scene, g.still); g.capShape = capMesh();
     g.keeper = createRider(g.scene, 'moe', o); g.keeper.put(g.lobby.keeper[0], g.lobby.keeper[3], g.lobby.keeper[1], g.lobby.keeper[2]);
     g.pics = await pictures(160, () => sleep(0), gone).catch(e => { console.warn(e); return null; }); await save; if (gone()) return;
     g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.run = createRunner(HOOKS); input(); g.ui = createUi(g, UI); chat(); dressMe();
     g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
-    enter('lobby'); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
+    enter('lobby'); const bad = await warm(g.gl, g.scene, g.camera, { over: gone }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } begun(); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
     g.net.join({ name: g.me.name, m: 'lobby', look: g.look }); g.playing = true; if (OPEN && api.playing) api.playing('Unusual Events');   // (friends don't see a game that isn't open yet)
     await sleep(500); if (gone()) return; $q('.ue-load').classList.add('gone'); g.veil.to = 0; setTimeout(() => { if (!gone()) $q('.ue-load').remove(); }, 600);
     if (friend) { for (let i = 0; i < 40 && !gone() && !g.others.has(friend); i++) await sleep(100); const f = !gone() && g.others.get(friend); if (f && f.data.m === 'lift') go('lift'); }
   } catch (e) {
-    if (gone()) return; console.error(e); api.toast(e && e.said ? e.message : 'Unusual Events could not load. Try again in a moment.', 'error'); close();
+    if (gone() || gaveUp(g.gl)) return; console.error(e); api.toast(e && e.said ? e.message : `Unusual Events could not load. Try again in a moment.${why(e)}`, 'error'); close();
   }
 }
 export function close() {
-  const g = G; if (!g || g.closed) return; if (g.claim) g.claim(); g.closed = true; cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect();
+  const g = G; if (!g || g.closed) return; if (g.claim) g.claim(); g.closed = true; begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect();
   if (g.net) g.net.leave(!!g.taken); if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
   dropFloor(); g.others.forEach(o => o.p.dispose()); for (const r of g.riders.values()) r.dispose(); if (g.keeper) g.keeper.dispose(); takeOff(); if (g.p) g.p.dispose(); if (g.cabin) { g.cabin.shed(null); g.cabin.k.dispose(); } if (g.lobby) g.lobby.k.dispose(); g.sfx.dispose();
-  if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('unusual-open'); G = null;
+  if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('unusual-open'); G = null;
 }
-function readSettings(api) { let s = {}; try { s = JSON.parse(localStorage.getItem('unusual.settings')) || {}; } catch (e) {} return { sound: 0.7, music: 0.35, shake: true, camera: 1, graphics: api.isMobile() ? 'low' : 'medium', names: true, shiftLock: true, ...s }; }
+function readSettings(api) { let s = {}; try { s = JSON.parse(localStorage.getItem('unusual.settings')) || {}; } catch (e) {} return { sound: 0.7, music: 0.35, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, graphics: startLevel('unusual', s.graphics, s.picked, api.isMobile()) }; }
 function shell() {
   const r = document.createElement('div'); r.id = 'unusual'; r.innerHTML = `<canvas class="ue-canvas"></canvas><div class="ue-red"></div><div class="ue-bubbles"></div>
   <div class="ue-pad hidden"><div class="ue-stick"><i></i></div><button type="button" class="ue-b ue-b-use hidden"></button><button type="button" class="ue-b ue-b-jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M13 27L24 15l11 12M24 16v21"/></svg></button></div>
@@ -90,11 +91,12 @@ function shell() {
 // ---------------- drawing ----------------
 // The page says how big the picture is, not the window (a phone being turned gives the old size for a moment).
 const shownAs = () => { const r = G.root; return r.clientWidth && r.clientHeight ? [r.clientWidth, r.clientHeight] : [window.innerWidth, window.innerHeight]; };
-const SHARP = { low: [1.25, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] }, onPhone = () => Math.min(...shownAs()) < 600;
-const maxRatio = () => { const [each, all] = SHARP[G.settings.graphics] || SHARP.medium, [w, h] = shownAs(); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
+const SHARP = { lowest: [0, LOWEST], low: [1.25, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] }, onPhone = () => Math.min(...shownAs()) < 600;
+const maxRatio = () => { const [each, all] = SHARP[G.settings.graphics] || SHARP.medium, [w, h] = shownAs(); if (!each) return lowRatio(w, h); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
 function renderer() {
-  const g = G, q = g.settings.graphics, gl = g.gl = new THREE.WebGLRenderer({ canvas: $q('.ue-canvas'), antialias: q !== 'low' || isTouch(), powerPreference: 'high-performance' });
-  gl.setPixelRatio(maxRatio()); gl.shadowMap.enabled = q !== 'low'; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; gl.localClippingEnabled = true; g.scene = new THREE.Scene(); g.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 900); g.scene.add(g.camera);
+  const g = G, q = g.settings.graphics, gl = g.gl = makeGl($q('.ue-canvas'), q, isTouch());
+  g.lower = onLost(gl, 'unusual', () => g.settings.graphics, { closed: () => g.closed, again: v => { close(); open(); if (v !== q) API().toast(`Your graphics card stopped. The graphics are on ${LEVEL_NAMES[v]} now.`, 'warn'); }, end: t => { API().toast(t, 'error'); close(); } });
+  gl.setPixelRatio(maxRatio()); gl.shadowMap.enabled = shadows(gl, q); gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; gl.localClippingEnabled = true; g.scene = new THREE.Scene(); g.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 900); g.scene.add(g.camera);
   g.hemi = new THREE.HemisphereLight('#ffffff', '#cbc5ba', 1.5); g.sun = new THREE.DirectionalLight('#ffffff', 1.6); g.sun.castShadow = true; g.sun.shadow.mapSize.setScalar(q === 'high' ? 2048 : 1024); Object.assign(g.sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 190 }); g.sun.shadow.bias = -0.0006; g.sun.shadow.normalBias = 0.05; g.scene.add(g.hemi, g.sun, g.sun.target);
   g.torch = new THREE.SpotLight('#fff2cf', 0, 70, 0.5, 0.55, 1); g.scene.add(g.torch, g.torch.target);
   { const s = new THREE.SphereGeometry(600, 24, 12), c = new Float32Array(s.attributes.position.count * 3); s.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.dome = new THREE.Mesh(s, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); g.dome.renderOrder = -1; g.dome.frustumCulled = false; g.scene.add(g.dome); }
@@ -132,7 +134,7 @@ const UI = {
     if (!(g.save.bag[id] > 0) || g.using) return; if (id === 'sandwich' && g.hp >= most()) { g.ui.say('Your health is full.'); return; } g.using = true;
     try { await ask('use', { id }); if (G !== g) return; if (id === 'sandwich') { heal(50); g.sfx.play('crunch'); } else { effect('fast', 20); g.sfx.play('sip'); } } catch (e) { if (G === g) g.ui.say(e.message || 'That did not work. Try again.', 'bad'); } finally { g.using = false; }
   },
-  setting(k, v) { const g = G; g.settings[k] = v; try { localStorage.setItem('unusual.settings', JSON.stringify(g.settings)); } catch (e) {} g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); if (k === 'graphics') { g.gl.shadowMap.enabled = v !== 'low'; g.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); g.w = 0; g.fit(); } if (k === 'shiftLock' && !v) setLock(false); },
+  setting(k, v) { const g = G; g.settings[k] = v; if (k === 'graphics') { g.settings.picked = true; levelPicked('unusual'); } try { localStorage.setItem('unusual.settings', JSON.stringify({ ...g.settings, graphics: g.settings.picked ? g.settings.graphics : undefined })); } catch (e) {} g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); if (k === 'graphics') { setLevel(g.gl, v); g.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); g.w = 0; g.fit(); } if (k === 'shiftLock' && !v) setLock(false); },
   ring: () => toggleRing(), opened: () => { closeRing(); drop(); }, closed: () => grab(), interact: () => interact(),
 };
 
@@ -187,7 +189,7 @@ async function go(area) {
 function dropFloor() { const g = G; if (!g.floor) return; if (g.floor.place.dispose) g.floor.place.dispose(); g.floor.place.k.dispose(); g.floor = null; }
 // The floor of stop s is built (again) in front of the doors.
 function visit(s) {
-  const g = G; if (g.floor && g.floor.n === s.n) return; dropFloor(); const F = FLOORS[s.id], k = createKit({ still: g.still, low: g.settings.graphics === 'low' }), place = BUILD[s.id](k, { r: rng(s.seed), seed: s.seed, secs: F.secs, n: s.n, scene: g.scene, still: g.still, low: g.settings.graphics === 'low' }); place.k = k; k.finish(); g.scene.add(k.root); k.root.visible = g.area === 'lift';
+  const g = G; if (g.floor && g.floor.n === s.n) return; dropFloor(); const F = FLOORS[s.id], k = createKit({ still: g.still, low: isLow(g.settings.graphics) }), place = BUILD[s.id](k, { r: rng(s.seed), seed: s.seed, secs: F.secs, n: s.n, scene: g.scene, still: g.still, low: isLow(g.settings.graphics) }); place.k = k; k.finish(); g.scene.add(k.root); k.root.visible = g.area === 'lift';
   // one place to walk in: the elevator's things and the floor's
   g.cabin.into(k.solids); if (place.shed) { k.solid(0, CABIN.h, -0.35, 27, 30, 0.7, { cam: false }); k.solid(0, CABIN.h, CABIN.z / 2 + 0.5, CABIN.x * 2 + 5, 8, CABIN.z + 3); }   // outdoors: nobody gets onto the elevator's roof, and the camera not into it
   const caps = (place.loose || []).slice(0, F.loose).map(q => { const m = g.capShape.clone(); m.position.set(...(typeof q === 'function' ? q(0) : q)); k.root.add(m); return { m, q, got: false }; });
@@ -198,7 +200,7 @@ function seat(s, late) {
   const g = G, here = ridersAt(s.n), next = ridersAt(s.n + 1), outside = g.floor.place.out || [[-9, -7, 0], [9, -7, 0], [-12, -10, 0]];
   for (const [id, r] of g.riders) if (!(id in here) && !(id in next)) { r.dispose(); g.riders.delete(id); }
   for (const id of new Set([...Object.keys(here), ...Object.keys(next)])) {
-    let r = g.riders.get(id); const inside = id in here; if (!r) { r = createRider(g.scene, id, { still: g.still, low: g.settings.graphics === 'low' }); r.root.visible = g.area === 'lift'; r.line = mix(s.n, id.length) % 4; g.riders.set(id, r); r.put(0, -50, 0); }
+    let r = g.riders.get(id); const inside = id in here; if (!r) { r = createRider(g.scene, id, { still: g.still, low: isLow(g.settings.graphics) }); r.root.visible = g.area === 'lift'; r.line = mix(s.n, id.length) % 4; g.riders.set(id, r); r.put(0, -50, 0); }
     if (inside) { const [x, z] = SPOTS[here[id]]; if (r.pos.y < -1 || !inCabin(r.pos)) r.put(x, 0, z, Math.PI); else r.go(x, z); r.stays = id in next; r.waits = false; } else { const q = outside[next[id] % outside.length]; r.put(q[0], q[3] || 0, q[1], q[2] || 0); r.waits = true; r.stays = true; }
     r.off = false; r.seat = SPOTS[(id in next ? next : here)[id]]; r.exit = outside[(here[id] || 0) % outside.length]; r.gave = false;
   }
@@ -346,7 +348,7 @@ function prompt() { const g = G, u = g.ui.isOpen ? null : nearest(); g.use = u; 
 function interact() { const g = G; if (g.ui.isOpen) { g.ui.close(); return; } const u = nearest(); if (u && now() - (g.used || 0) > 250) { g.used = now(); u.run(); } }
 
 // ---------------- everyone else ----------------
-function add(uid, d) { const g = G; if (g.others.has(uid)) return update(uid, d); g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: null, still: g.still, low: g.settings.graphics === 'low' }), track: createTrack(), m: '', speed: 0 }); update(uid, d); }
+function add(uid, d) { const g = G; if (g.others.has(uid)) return update(uid, d); g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: null, still: g.still, low: isLow(g.settings.graphics) }), track: createTrack(), m: '', speed: 0 }); update(uid, d); }
 function update(uid, d) { const o = G.others.get(uid); if (!o) return add(uid, d); if (!d) return; if (d.m !== o.data.m) o.track.clear(); o.data = d; dressOther(o); G.ui && G.ui.show(); }
 function remove(uid) { const o = G.others.get(uid); if (!o) return; o.p.dispose(); G.others.delete(uid); const b = G.bubbles.get(uid); if (b) { b.el.remove(); G.bubbles.delete(uid); } G.ui && G.ui.show(); }
 const NOTHING = lookHash(null);

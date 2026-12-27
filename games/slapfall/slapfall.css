@@ -228,7 +228,7 @@
 
 /* Settings */
 .sfu-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 56px; font-size: 16.500px; font-weight: 800; } .sfu-row + .sfu-row { border-top: 1.500px dashed rgba(70, 55, 25, .38); } .sfu-row output { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
-.sfu-row > :is(.sfu-switch, .sfu-pick) { grid-column: 2 / 4; justify-self: end; } .sfu .sfu-pick button { border-radius: 6px; min-height: 40px; }
+.sfu-row > :is(.sfu-switch, .sfu-pick) { grid-column: 2 / 4; justify-self: end; } .sfu .sfu-pick button { border-radius: 6px; min-height: 40px; padding: 0 13px 1px; white-space: nowrap; }
 
 /* Daily Rewards */
 .sfu-string { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 0 4px; } .sfu-string > svg { position: absolute; left: calc(var(--pad) * -1); top: 0; width: calc(100% + 2 * var(--pad)); height: 60px; }

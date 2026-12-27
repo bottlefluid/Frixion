@@ -2,6 +2,7 @@
 // first stars at dusk, and the light. Each place has its own time of day (LOOK). The places are all around (0, 0, 0), so
 // the clouds are too.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { isLow, OLD_V, OLD_F } from '../ocrng/card.js';
 import { U, rng } from '../ocrng/kit.js';
 
 // top, mid, low: the sky from overhead down to the horizon. dir: where the sun stands. lit, dim: a cloud's bright and its
@@ -60,7 +61,7 @@ function cloudPicture(low) {
 }
 
 export function createSky(scene, { quality = 'medium', still = false } = {}) {
-  const low = quality === 'low', high = quality === 'high', r = rng(77), group = new THREE.Group(), bin = []; scene.add(group);
+  const low = isLow(quality), bare = quality === 'lowest', high = quality === 'high', r = rng(77), group = new THREE.Group(), bin = []; scene.add(group);
   const keep = (g, m) => { bin.push(g, m); return [g, m]; }, C = v => ({ value: new THREE.Color(v) });
   // shared by the sky, the sea and the clouds, so that they always fit each other
   const u = { top: C('#000'), mid: C('#000'), low: C('#000'), sunC: C('#000'), lit: C('#000'), dim: C('#000'), dir: { value: new THREE.Vector3(0, 1, 0) }, glow: { value: 0 }, time: { value: 0 } };
@@ -93,13 +94,13 @@ c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5
   const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); gg.setIndex(I);
   const seaMesh = new THREE.Mesh(...keep(gg, new THREE.ShaderMaterial({
     uniforms: { ...u, map: { value: sea } },
-    vertexShader: `uniform sampler2D map; uniform float time; varying vec3 vW; varying vec2 vA; varying vec2 vB;
+    vertexShader: `${OLD_V}uniform sampler2D map; uniform float time; varying vec3 vW; varying vec2 vA; varying vec2 vB;
 void main(){ vec3 p = position; vA = p.xz / ${TILE}.0 + vec2(time * 0.0016, time * 0.0005); vB = mat2(0.8, 0.6, -0.6, 0.8) * p.xz / ${(TILE * 2.7).toFixed(1)} + vec2(-time * 0.0004, time * 0.0005);
 float h = textureLod(map, vA, 4.5).b * 46.0 + textureLod(map, vB, 3.5).b * 58.0; p.y = ${SEA}.0 - 46.0 + h * (1.0 - smoothstep(500.0, 1700.0, length(p.xz))) + 46.0 * smoothstep(500.0, 1700.0, length(p.xz)); vW = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-    fragmentShader: `uniform sampler2D map; uniform vec3 lit; uniform vec3 dim; varying vec3 vW; varying vec2 vA; varying vec2 vB; ${AIR}
+    fragmentShader: `${OLD_F}uniform sampler2D map; uniform vec3 lit; uniform vec3 dim; varying vec3 vW; varying vec2 vA; varying vec2 vB; ${AIR}
 void main(){ vec4 a = texture2D(map, vA), b = texture2D(map, vB); vec2 sd = normalize(dir.xz), sb = mat2(0.8, 0.6, -0.6, 0.8) * sd;
-vec2 na = (a.rg - 0.5) * 2.0, nb = transpose(mat2(0.8, 0.6, -0.6, 0.8)) * ((b.rg - 0.5) * 2.0); vec2 s = na * 0.9 + nb * 0.8; vec3 n = normalize(vec3(s.x, 0.75, s.y));
-float h = a.b * 46.0 + b.b * 58.0, sh = 0.0; for (int i = 1; i < 4; i++) { float q = float(i) * 17.0; sh = max(sh, (textureLod(map, vA + sd * q / ${TILE}.0, 2.0).b * 46.0 + textureLod(map, vB + sb * q / ${(TILE * 2.7).toFixed(1)}, 1.0).b * 58.0 - h) - q * dir.y / max(0.25, length(dir.xz)) * 0.8); }
+vec2 na = (a.rg - 0.5) * 2.0, nb = mat2(0.8, -0.6, 0.6, 0.8) * ((b.rg - 0.5) * 2.0); vec2 s = na * 0.9 + nb * 0.8; vec3 n = normalize(vec3(s.x, 0.75, s.y));
+float h = a.b * 46.0 + b.b * 58.0, sh = 0.0;${bare ? '' : ` for (int i = 1; i < 4; i++) { float q = float(i) * 17.0; sh = max(sh, (textureLod(map, vA + sd * q / ${TILE}.0, 2.0).b * 46.0 + textureLod(map, vB + sb * q / ${(TILE * 2.7).toFixed(1)}, 1.0).b * 58.0 - h) - q * dir.y / max(0.25, length(dir.xz)) * 0.8); }`}
 float l = clamp(dot(n, normalize(dir + vec3(0.0, 0.25, 0.0))) * 0.62 + 0.42, 0.0, 1.0) * (1.0 - 0.55 * smoothstep(0.0, 16.0, sh)); l = mix(l, 1.0, 0.12) * mix(0.55, 1.0, a.a) * mix(0.68, 1.0, smoothstep(0.15, 0.75, b.a));
 vec3 e = vW - cameraPosition; float D = length(e); vec3 d = e / D, c = mix(dim, lit, smoothstep(0.12, 0.92, l)); c += sunC * glow * 0.10 * l * pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(dir.x, 0.0, dir.z))), 0.0), 4.0);
 c = mix(c, air(vec3(d.x, 0.0, d.z)), smoothstep(120.0, 1500.0, D) * 0.93 + 0.07 * smoothstep(1400.0, 1800.0, D)); gl_FragColor = vec4(c, 1.0);
@@ -108,7 +109,7 @@ c = mix(c, air(vec3(d.x, 0.0, d.z)), smoothstep(120.0, 1500.0, D) * 0.93 + 0.07 
 
   // ---- clouds that stand up: pictures that turn towards you, lit from where the sun is. The farthest are drawn first ----
   const puffs = cloudPicture(low); bin.push(puffs);
-  const N = low ? 20 : 34, list = Array.from({ length: N }, (_, i) => { const deep = i % 3 !== 0, a = i * 2.39996 + r() * 0.5, d = deep ? 430 + r() * 900 : 520 + r() * 800, w = deep ? 260 + r() * 330 : 150 + r() * 230; return { a, d, w, y: deep ? -98 + r() * 16 : 110 + r() * 250, n: i % 4, flip: r() < 0.5 ? -1 : 1, v: (0.5 + r() * 0.7) * (deep ? 0.0009 : 0.0018) }; }).sort((a, b) => b.d - a.d);
+  const N = bare ? 12 : low ? 20 : 34, list = Array.from({ length: N }, (_, i) => { const deep = i % 3 !== 0, a = i * 2.39996 + r() * 0.5, d = deep ? 430 + r() * 900 : 520 + r() * 800, w = deep ? 260 + r() * 330 : 150 + r() * 230; return { a, d, w, y: deep ? -98 + r() * 16 : 110 + r() * 250, n: i % 4, flip: r() < 0.5 ? -1 : 1, v: (0.5 + r() * 0.7) * (deep ? 0.0009 : 0.0018) }; }).sort((a, b) => b.d - a.d);
   const pg = new THREE.InstancedBufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3)); pg.setIndex([0, 1, 2, 0, 2, 3]); pg.instanceCount = N;
   const IA = new Float32Array(N * 4), IB = new Float32Array(N * 3); list.forEach((o, i) => { IA.set([o.a, o.d, o.w, o.y], i * 4); IB.set([o.n, o.flip, o.v], i * 3); }); pg.setAttribute('ia', new THREE.InstancedBufferAttribute(IA, 4)); pg.setAttribute('ib', new THREE.InstancedBufferAttribute(IB, 3));
   const cloudMesh = new THREE.Mesh(...keep(pg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...u, map: { value: puffs } },

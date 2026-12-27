@@ -2,12 +2,13 @@
 // a palm, fingers and a thumb, melted together) and covered with one skin; creases, nails, icicles and cord are laid on it.
 // Every corner also knows where it goes when the hand closes, so one number (curl) bends the fingers.
 // A glove's shape is made once and shared by everyone who holds it.
+import { lit, plain, sloped } from '../ocrng/card.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { block, drawTex } from '../avatar/f6.js';
 import { rng, noise, smooth } from '../ocrng/kit.js';
 import { createAura } from './aura.js';
 
-const { abs, min, max, sin, cos, hypot, PI, sign, exp } = Math, R = PI / 180, V3 = THREE.Vector3;
+const { abs, min, max, sin, cos, sqrt, PI, sign, exp } = Math, hypot = (a, b, c = 0) => sqrt(a * a + b * b + c * c), R = PI / 180, V3 = THREE.Vector3;
 const C = c => new THREE.Color(c), lerp = (a, b, k) => a + (b - a) * k, bump = (x, m, w) => exp(-(((x - m) / w) ** 2));
 
 // ---------------- soft shapes ----------------
@@ -140,10 +141,12 @@ const CLOTH = {
   // the net of light on the bottom of a pool: bright where three or more of them meet
   net: () => { const a = cells(5, 23), b = cells(3, 11); return (x, y) => { const u = wrap(x + (soft(x, y, 4, 2) - 0.5) * 60), v = wrap(y + (soft(x, y, 4, 9) - 0.5) * 60), [d, e] = a(u, v), [p, q] = b(v, u); return 0.8 * (1 - smooth(0, 0.2, e - d)) ** 1.6 + 0.5 * (1 - smooth(0, 0.16, q - p)) ** 1.4 + 0.12 * soft(x, y, 7, 5); }; },
 };
-const made = {};
+const made = {}; let madeBare = false;
+const fresh = () => { if (madeBare !== plain()) { madeBare = plain(); for (const k in made) delete made[k]; } };   // (Very low makes them of something simpler)
 function mat(key, o = {}) {
+  fresh();
   if (made[key]) return made[key]; const { cloth, ...rest } = o, t = cloth && tile(cloth, CLOTH[cloth]); if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; rest.map = rest.bumpMap = t; }
-  return (made[key] = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...rest }));
+  return (made[key] = lit({ vertexColors: true, roughness: 0.85, ...rest }));
 }
 // A hand with light in it: a net that moves slowly over it, and a rim. see: how much of the middle is there (1: all of it)
 const CLOCK = { value: 0 }, IN = {
@@ -155,7 +158,7 @@ const CLOCK = { value: 0 }, IN = {
   ice: { net: '#ffffff', much: 0.5, rim: '#f4fbff', edge: [0.45, 1.05], see: 1, o: { emissive: '#1f5f8c', emissiveIntensity: 0.42, roughness: 0.16 } },
 };
 function lively(key) {
-  if (made[key]) return made[key]; const k = IN[key], net = tile('net', CLOTH.net); net.wrapS = net.wrapT = THREE.RepeatWrapping; net.colorSpace = THREE.NoColorSpace; const m = mat(key, k.o);
+  fresh(); if (made[key]) return made[key]; const k = IN[key], net = tile('net', CLOTH.net); net.wrapS = net.wrapT = THREE.RepeatWrapping; net.colorSpace = THREE.NoColorSpace; const m = mat(key, k.o);
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uNet: { value: net }, uClock: key === 'ice' || key === 'ash' || key === 'block' ? { value: 3 } : CLOCK, uVein: { value: C(k.net) }, uRim: { value: C(k.rim) }, uMuch: { value: k.much }, uCut: { value: k.cut || 0.12 }, uSee: { value: k.see }, uGrey: { value: C(k.grey || '#000000') }, uEdge: { value: new THREE.Vector2(...k.edge) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
@@ -174,7 +177,7 @@ const RAIN = `varying vec3 vAt; uniform float uClock;
 float rain( vec3 p ) { float s = 0.0; for ( int k = 0; k < 2; k ++ ) { float n = float( k ), c = ( p.x + p.z * 0.9 ) * ( 5.0 + n * 6.0 ) + n * 3.7, h = fract( sin( floor( c ) * 127.1 + n * 31.7 ) * 43758.5453 ), g = fract( h * 57.3 ), y = fract( p.y * ( 0.2 + 0.2 * g ) + h * 9.0 + uClock * ( 0.05 + 0.1 * g ) ), w = abs( fract( c ) - 0.5 );
 s += step( 0.25, h ) * smoothstep( 0.17, 0.03, w ) * smoothstep( 0.0, 0.06, y ) * smoothstep( 0.8, 0.1, y ) * ( 0.5 + 0.5 * g ) * ( 1.0 - smoothstep( 0.35, 1.1, fwidth( c ) ) ); } return min( s, 1.0 ); }`;
 function haunt(m) {
-  const own = m.onBeforeCompile, key = m.customProgramCacheKey, round = m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial;
+  sloped(m); const own = m.onBeforeCompile, key = m.customProgramCacheKey, round = m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial;
   m.onBeforeCompile = (s, r) => {
     if (own) own.call(m, s, r); s.uniforms.uClock = CLOCK;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
@@ -186,7 +189,7 @@ diffuseColor.a *= min( 1.0, 0.44 + 0.5 * edge + 0.4 * drops );
   };
   m.customProgramCacheKey = () => 'slap-ghost|' + (key ? key.call(m) : ''); m.transparent = true; m.depthWrite = true; return m;
 }
-const ghostly = () => made.ghost || haunt(mat('ghost', { roughness: 0.6 }));
+const ghostly = () => fresh() || made.ghost || haunt(mat('ghost', { roughness: 0.6 }));
 // Polished gold. It mirrors a sky, a dark line where the land begins and warm ground, all worked out here, and now and then a
 // light runs over it. For The Flex, and on a copy of whatever they're made of, for somebody it slapped: then it spreads
 // from their chest (from: where that is, far: how far the gold has come).
@@ -198,7 +201,7 @@ vec3 gilt( vec3 n, vec3 v, float light, float tone ) {
   return c + vec3( 1.0, 0.85, 0.5 ) * ( 0.8 * pow( max( dot( r, vec3( -0.446, 0.743, 0.499 ) ), 0.0 ), 60.0 ) * ( 0.3 + 0.7 * light ) + 0.42 * pow( max( 0.0, sin( dot( vGilt, vec3( 0.5, 0.8, 0.35 ) ) - uShine * 1.1 ) ), 60.0 ) );
 }`;
 function gild(m, U) {
-  const own = m.onBeforeCompile, key = m.customProgramCacheKey, round = m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial;
+  sloped(m); const own = m.onBeforeCompile, key = m.customProgramCacheKey, round = m.isMeshStandardMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial;
   m.onBeforeCompile = (s, r) => {
     if (own) own.call(m, s, r); s.uniforms.uShine = CLOCK; s.uniforms.uFrom = U.from; s.uniforms.uFar = U.far;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGilt;').replace('#include <project_vertex>', '#include <project_vertex>\nvGilt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
@@ -213,7 +216,7 @@ if ( ahead > 0.0 ) {
   };
   m.customProgramCacheKey = () => 'slap-gold|' + (key ? key.call(m) : ''); return m;
 }
-const golden = () => made.gold || gild(mat('gold', { roughness: 0.45 }), { from: { value: new V3() }, far: { value: 1e6 } });
+const golden = () => fresh() || made.gold || gild(mat('gold', { roughness: 0.45 }), { from: { value: new V3() }, far: { value: 1e6 } });
 const material = key => (key === 'gold' ? golden() : key === 'ghost' ? ghostly() : IN[key] ? lively(key) : mat(key, MATS[key])), THIN = new Set(['shade', 'ghost']);
 
 // ---------------- a hand on a stick ----------------
@@ -333,7 +336,7 @@ const shape = (id, lite) => { const k = id + (lite ? '~' : ''); if (!shapes.has(
 // it has gone out), lite (true: less detail), still (true: nothing around it moves), dispose().
 // Twin shows both of its hands; with side 1 or -1 it is only the right or the left one.
 // id 'token' is the gold one that stands for a Slap.
-export function gloveModel(id, side = 0) {
+export function gloveModel(id, side = 0, less = false) {
   if (!LIST[id]) id = 'default';
   const g = new THREE.Group(), ud = g.userData, hand = [], parts = [], pair = id === 'twin' && !side; let now = null, lite = null, calm = false, curl = 0, on = true; const aura = createAura(g);
   const stands = pair ? [1, -1].map(k => { const h = new THREE.Group(); h.position.set(-0.06 * k, 0, 0.11 * k); h.rotation.z = -0.27 * k; h.scale.set(k * 0.88, 0.88, 0.88); g.add(h); return h; }) : [g]; if (side < 0) g.scale.x = -1;
@@ -347,7 +350,7 @@ export function gloveModel(id, side = 0) {
     heat();
   };
   const heat = () => { calm = !!ud.still; if (id === 'overkill') hand[0].material = material(on ? 'red' : 'ash'); aura.set(id === 'overkill' ? (on ? 'red' : 'ash') : now.around || null, lite, calm); };
-  ud.id = id; ud.curl = k => { curl = k; for (const x of hand) x.morphTargetInfluences[0] = k; }; ud.lit = v => { if (on !== !!v) { on = !!v; heat(); } };
+  ud.lite = less; ud.id = id; ud.curl = k => { curl = k; for (const x of hand) x.morphTargetInfluences[0] = k; }; ud.lit = v => { if (on !== !!v) { on = !!v; heat(); } };
   ud.tick = (dt, t) => {
     if (lite !== !!ud.lite) dress(); else if (calm !== !!ud.still) heat(); const down = g.matrixWorld.elements[5] < 0; if (!ud.still) CLOCK.value = t;
     for (const { x, swing, turn } of parts) { const [a, k, s, z] = swing, m = ud.still ? 0 : 1; x.rotation.set((down ? PI - a : a) + sin(t * s) * k * m, turn, z + sin(t * s * 0.77 + 1) * k * 0.6 * m, 'YXZ'); }
@@ -364,7 +367,7 @@ export const triangles = id => shape(id, false).geo.reduce((n, g) => n + g.index
 // arm points ahead). Twin has a second one in the left arm.
 const FIST = -1.58, REST = { curl: 0.07, twist: 62, size: 1, lean: 104 }, ARMS = { one: -64, two: -52 };
 export function wearGlove(avatar, id, { still = false } = {}) {
-  const J = avatar.joints, sides = []; let now = null, on = true, less = false, up = 0, walk = 0, sway = 0;
+  const J = avatar.joints, sides = []; let now = null, on = true, less = plain(), up = 0, walk = 0, sway = 0;
   const hold = k => { const arm = k > 0 ? J.armR : J.armL, pivot = new THREE.Group(); pivot.position.y = FIST; arm.add(pivot); return { k, arm, pivot, g: null, P: { ...REST }, posed: false }; };
   const put = s => { const P = s.P; s.pivot.rotation.set(-(P.lean + (s.posed ? 0 : sway)) * R, s.k * P.twist * R, PI, 'XYZ'); s.pivot.scale.setScalar(P.size); s.g.position.y = -GRIP; s.g.userData.curl(P.curl); };
   const drop = () => { for (const s of sides.splice(0)) { s.g.userData.dispose(); s.arm.remove(s.pivot); } };
@@ -372,7 +375,7 @@ export function wearGlove(avatar, id, { still = false } = {}) {
     get id() { return now; }, get two() { return now === 'twin'; }, sides,
     set(to) {
       if (to === now) return; drop(); now = to; if (to) sides.push(hold(1)); if (to === 'twin') sides.push(hold(-1));   // (null: nothing in the hand)
-      for (const s of sides) { s.g = gloveModel(to, s.k); s.g.userData.still = still; s.g.userData.lite = less; s.g.userData.lit(on); s.pivot.add(s.g); s.g.userData.tick(0, 0); put(s); } if (avatar.ghosted) ghostLook(avatar, true, avatar.ghosted === 'mine');
+      for (const s of sides) { s.g = gloveModel(to, s.k, less); s.g.userData.still = still; s.g.userData.lit(on); s.pivot.add(s.g); s.g.userData.tick(0, 0); put(s); } if (avatar.ghosted) ghostLook(avatar, true, avatar.ghosted === 'mine');
     },
     lit(v) { on = !!v; for (const s of sides) s.g.userData.lit(on); }, set lite(v) { less = !!v; for (const s of sides) s.g.userData.lite = less; }, get lite() { return less; },
     // (swingPose and tumblePose say how it is held. k: 1 the right one, -1 the left one, 0 all)
@@ -468,7 +471,7 @@ let shard = null; const shardGeo = () => { if (!shard) { shard = new THREE.Lathe
 const FULL = [0, 0, 585, 559], ALL = [FULL, FULL, FULL, FULL, FULL, FULL];
 export function coldLook(avatar, on) {
   if (!!avatar.frozen === !!on) return; if (!on) { for (const m of avatar.frozen) m.removeFromParent(); avatar.frozen = null; return; }
-  const list = [], J = avatar.joints, skin = (made.rime = made.rime || new THREE.MeshStandardMaterial({ map: rime(), transparent: true, depthWrite: false, roughness: 0.25, polygonOffset: true, polygonOffsetFactor: -3 })), add = (to, geo, m, p, r, s) => { const x = new THREE.Mesh(geo, m); x.position.set(...p); if (r) x.rotation.set(...r); if (s) x.scale.set(...s); x.receiveShadow = true; to.add(x); list.push(x); };
+  const list = [], J = avatar.joints, skin = (made.rime = made.rime || lit({ map: rime(), transparent: true, depthWrite: false, roughness: 0.25, polygonOffset: true, polygonOffsetFactor: -3 })), add = (to, geo, m, p, r, s) => { const x = new THREE.Mesh(geo, m); x.position.set(...p); if (r) x.rotation.set(...r); if (s) x.scale.set(...s); x.receiveShadow = true; to.add(x); list.push(x); };
   add(avatar.torso, block(2.07, 2.07, 1.07, 0.1, ALL, 'rime'), skin, [0, 0, 0]); for (const k of ['armL', 'armR', 'legL', 'legR']) add(J[k], block(1.07, 2.07, 1.07, 0.1, ALL, 'rime'), skin, [0, -1, 0]); add(J.head, block(1.32, 1.32, 1.32, 0.12, ALL, 'rime'), skin, [0, 0, 0]);
   shardGeo(); const ice = material('ice'), pi = PI; for (const [j, x, y, z, s] of [['armL', -0.3, 0, 0.35, 0.8], ['armL', 0.15, 0, -0.2, 1.1], ['armL', 0.38, 0, 0.3, 0.7], ['armR', -0.35, 0, 0.25, 1], ['armR', 0.05, 0, -0.3, 0.75], ['armR', 0.3, 0, 0.35, 0.65]]) add(J[j], shard, ice, [x, y - 0.02, z], [z * 0.8, 0, -x], [s, s, s]);
   for (const [j, x, y, z, s] of [['head', 0.45, -0.62, 0.5, 0.5], ['head', -0.4, -0.62, 0.55, 0.65], ['head', -0.55, -0.62, -0.2, 0.5], ['armL', 0.35, -2, 0.4, 0.7], ['armL', -0.2, -2, 0.42, 0.95], ['armL', 0.4, -2, -0.3, 0.6]]) add(J[j], shard, ice, [x, y + 0.04, z], [pi, 0, 0], [s, s, s]);

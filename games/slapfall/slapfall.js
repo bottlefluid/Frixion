@@ -21,6 +21,7 @@ import { gloveModel } from './gloves.js';
 import { createUi } from './ui.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
+import { LEVEL_NAMES, why, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, LOWEST, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
 import { createChat } from '../ocrng/chat.js';
@@ -57,33 +58,34 @@ export async function open({ join: friend } = {}) {   // friend: whose Join butt
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__slapDebug = { state: () => G, slap, ability, go, aimGun, hit: takeHit, follow, freeze };   // (for test scripts on your own computer)
   try {
     loading(0.04); await sleep(40); if (gone()) return;
-    renderer();
+    begin('slapfall', g.settings.graphics); renderer();
     const save = call('state').then(a => { if (!gone()) take(a); });
     save.catch(() => {});
     import('./sfx.js').then(m => { if (gone()) return; g.sfx = m.createSfx(); g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); g.sfx.music('lobby'); }, () => {});   // (without sound the game still runs)
+    import('./lobby-hand.js').then(m => m.ready(isLow(g.settings.graphics))).catch(() => {});   // (its file is on its way while the sky is made)
     g.sky = createSky(g.scene, { quality: g.settings.graphics, still: g.still }); g.fx = createFx(g.scene, { still: g.still, quality: g.settings.graphics });
     g.world = createWorld(g.scene, { quality: g.settings.graphics, still: g.still, gloveModel });
-    await g.world.load('lobby', k => { if (!gone()) loading(0.08 + k * 0.72); }); if (gone()) return;
-    await save; if (gone()) return;
-    loading(0.9);
+    await g.world.load('lobby', k => { if (!gone()) loading(0.08 + k * 0.42); }); if (gone()) return;
+    await save; if (gone() || gaveUp(g.gl)) return;
     body(); input(); menus(); dressMe(); enter('lobby');
+    const bad = await warm(g.gl, g.scene, g.camera, { step: k => loading(0.52 + k * 0.4), over: gone }); if (gone()) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
     g.at = performance.now(); g.raf = requestAnimationFrame(loop);
     await frames(3); if (gone()) return;
-    loading(1); join(); g.playing = true; if (api.playing) api.playing('Slapfall');   // (your friends see it)
+    begun(); loading(1); join(); g.playing = true; if (api.playing) api.playing('Slapfall');   // (your friends see it)
     g.slow = setInterval(slow, 250);
     if (friend) { await follow(friend); if (gone()) return; } else await sleep(260); if (gone()) return;   // (you come out of the loading screen next to them)
     $q('.sf-load').classList.add('gone'); g.veil.to = 0; g.sfx.play('spawn'); g.fx.spawn(g.run.pos);
     setTimeout(() => { if (!gone()) $q('.sf-load').remove(); }, 700);
     fill(g);
   } catch (e) {
-    if (gone()) return;
-    console.error(e); api.toast(e && e.said ? e.message : 'Slapfall could not load. Try again in a moment.', 'error'); close();
+    if (gone() || gaveUp(g.gl)) return;
+    console.error(e); api.toast(e && e.said ? e.message : `Slapfall could not load. Try again in a moment.${why(e)}`, 'error'); close();
   }
 }
 export function close() {
   const g = G; if (!g || g.closed) return;
   if (g.save) { const slot = g.tour ? g.tour.on && !g.tour.over && g.tour.slot : g.joined; if (slot) send('tour', { out: slot, up: standing(slot) }).catch(() => {}); sync(true); }
-  g.closed = true; cancelAnimationFrame(g.raf); clearInterval(g.slow); if (g.sizes) g.sizes.disconnect();
+  g.closed = true; begun(); cancelAnimationFrame(g.raf); clearInterval(g.slow); if (g.sizes) g.sizes.disconnect();
   if (g.net) g.net.leave(!!g.taken); if (g.playing && API().playing) API().playing('', !!g.taken);   // (taken: another window of yours goes on playing)
   for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
@@ -91,13 +93,13 @@ export function close() {
   if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
   g.others.forEach(o => o.p.dispose()); if (g.p) g.p.dispose();
   for (const k of ['gun', 'world', 'fx', 'sky', 'sfx']) if (g[k] && g[k].dispose) try { g[k].dispose(); } catch (e) { console.error(e); }
-  if (g.gl) { freeShared(); g.gl.dispose(); g.gl.forceContextLoss(); }
+  if (g.gl) { freeShared(); g.gl.dispose(); g.gl.forceContextLoss(); } leave();
   g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('slapfall-open'); G = null;
 }
 // The other places are built while you're in one. (One that couldn't be is asked for again when you go there.)
 async function fill(g) {
   const w = g.world, off = () => G !== g || g.world !== w; g.built = false;
-  for (const id of ['lobby', 'normal', 'solo']) { await sleep(300); if (off()) return; await w.load(id).catch(e => { if (!off()) console.error(e); }); }
+  for (const id of ['lobby', 'normal', 'solo']) { await sleep(300); if (off()) return; await w.load(id).then(p => warm(g.gl, g.scene, g.camera, { root: p.root, over: off })).catch(e => { if (!off()) console.error(e); }); }
   if (!off()) g.built = true;
 }
 const frames = n => new Promise(r => { const f = () => (--n > 0 ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); setTimeout(r, 400); });
@@ -106,7 +108,7 @@ function css() {
 }
 function readSettings(api) {
   let s = {}; try { s = JSON.parse(localStorage.getItem('slapfall.settings')) || {}; } catch (e) {}
-  return { sound: 0.7, music: 0.35, shake: true, camera: 1, graphics: api.isMobile() ? 'low' : 'medium', names: true, shiftLock: true, ...s };
+  return { sound: 0.7, music: 0.35, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, graphics: startLevel('slapfall', s.graphics, s.picked, api.isMobile()) };
 }
 
 // ---------------- the page around the game ----------------
@@ -147,12 +149,13 @@ function loading(k) {
 const shownAs = () => { const r = G.root; return r.clientWidth && r.clientHeight ? [r.clientWidth, r.clientHeight] : [window.innerWidth, window.innerHeight]; };
 // How many real pixels one page pixel gets at most: [this many; on a phone as many as make this many in all]. (A phone's
 // screen is small and has three real ones for each.)
-const SHARP = { low: [1.25, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] };
+const SHARP = { lowest: [0, LOWEST], low: [1.25, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] };
 const onPhone = () => Math.min(...shownAs()) < 600;
-const maxRatio = () => { const [each, all] = SHARP[G.settings.graphics] || SHARP.medium, [w, h] = shownAs(); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
+const maxRatio = () => { const [each, all] = SHARP[G.settings.graphics] || SHARP.medium, [w, h] = shownAs(); if (!each) return lowRatio(w, h); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
 function renderer() {
-  const q = G.settings.graphics, gl = G.gl = new THREE.WebGLRenderer({ canvas: $q('.sf-canvas'), antialias: q !== 'low' || isTouch(), powerPreference: 'high-performance' });
-  gl.setPixelRatio(maxRatio()); gl.shadowMap.enabled = q !== 'low'; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05;
+  const q = G.settings.graphics, gl = G.gl = makeGl($q('.sf-canvas'), q, isTouch());
+  gl.setPixelRatio(maxRatio()); gl.shadowMap.enabled = shadows(gl, q); gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05;
+  { const g = G; g.lower = onLost(gl, 'slapfall', () => g.settings.graphics, { closed: () => g.closed, again: v => { close(); open(); if (v !== q) API().toast(`Your graphics card stopped. The graphics are on ${LEVEL_NAMES[v]} now.`, 'warn'); }, end: t => { API().toast(t, 'error'); close(); } }); }
   G.scene = new THREE.Scene(); G.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2400);
   G.fit = () => {
     const [w, h] = shownAs(); if (w === G.w && h === G.h && G.zoomed === window.uiZoom) return false; const most = maxRatio(), pr = gl.getPixelRatio(); G.w = w; G.h = h;
@@ -174,7 +177,7 @@ function adapt(raw) {
   const g = G, a = g.adapt || (g.adapt = { t: 0, n: 0, low: 0, tried: null, from: 0, rose: false, hold: 0, top: Infinity, again: 0, wait: 120000, rest: 0, calm: 15000, area: '' });
   if (!g.playing || !g.built || g.going || document.hidden || a.area !== g.area) { a.area = g.area; a.t = a.n = a.low = a.from = 0; a.tried = null; return; }
   if (raw > 0.5) return; a.t += raw; a.n++; if (a.t < 2) return;
-  const fps = a.n / a.t, pr = g.gl.getPixelRatio(), n = now(), z = window.uiZoom || 1, least = onPhone() ? Math.min(1.25, maxRatio() * 0.6) : (g.w * g.h * z * z > 2.5e6 ? 0.6 : 0.75) * z, most = maxRatio(), was = a.tried, from = a.from, set = v => { g.gl.setPixelRatio(v); g.gl.setSize(g.w, g.h, false); }, later = () => { a.again = n + a.wait; if (a.rose) { a.rose = false; a.wait = Math.min(900000, a.wait * 2); } };   // (longer each time it went up for nothing)
+  const fps = a.n / a.t, pr = g.gl.getPixelRatio(), n = now(), z = window.uiZoom || 1, least = g.settings.graphics === 'lowest' ? maxRatio() * 0.7 : onPhone() ? Math.min(1.25, maxRatio() * 0.6) : (g.w * g.h * z * z > 2.5e6 ? 0.6 : 0.75) * z, most = maxRatio(), was = a.tried, from = a.from, set = v => { g.gl.setPixelRatio(v); g.gl.setSize(g.w, g.h, false); }, later = () => { a.again = n + a.wait; if (a.rose) { a.rose = false; a.wait = Math.min(900000, a.wait * 2); } };   // (longer each time it went up for nothing)
   a.t = a.n = a.from = 0; a.tried = null;
   if (was) { if (fps < was.fps * 1.1) { a.rest = n + a.calm; a.calm = Math.min(900000, a.calm * 2); set(was.pr); } else { a.top = was.pr; later(); a.hold = n + 10000; } return; }
   if (from && fps < 55) { a.top = pr; later(); set(from); return; }
@@ -185,10 +188,10 @@ function adapt(raw) {
 async function rebuild() {
   const g = G, id = g.area; if (g.redo = !!(g.going || g.tour)) return; const trip = ++g.trip; g.going = true; g.veil.to = 1; await sleep(220); if (G !== g) return; if (g.trip !== trip || g.tour) { g.redo = true; return; }
   const q = g.settings.graphics; for (const o of g.others.values()) stopTrail(o); stopTrail(g);
-  offGun(); g.gun.clear(); g.world.dispose(); g.sky.dispose(); g.fx.dispose(); g.gl.shadowMap.enabled = q !== 'low'; g.gl.setPixelRatio(g.sharp = maxRatio()); g.adapt = null;
+  offGun(); g.gun.clear(); g.world.dispose(); g.sky.dispose(); g.fx.dispose(); setLevel(g.gl, q); g.gl.setPixelRatio(g.sharp = maxRatio()); g.adapt = null;
   g.sky = createSky(g.scene, { quality: q, still: g.still }); g.fx = createFx(g.scene, { still: g.still, quality: q }); g.world = createWorld(g.scene, { quality: q, still: g.still, gloveModel });
   $q('.sf-veil span').classList.remove('hidden');
-  try { await g.world.load(id); } catch (e) { if (G === g) { console.error(e); API().toast('Slapfall could not load. Try again in a moment.', 'error'); close(); } return; }
+  try { await g.world.load(id); } catch (e) { if (G === g && !gaveUp(g.gl)) { console.error(e); API().toast('Slapfall could not load. Try again in a moment.', 'error'); close(); } return; }
   if (G !== g) return; if (g.trip !== trip) { fill(g); return; }   // (a tournament took you along)
   g.going = false; g.world.use(id); wire(id); g.run.enter(g.world); g.sky.use(g.world.place.sky, true);
   g.gl.setSize(g.w, g.h, false); await frames(3); if (G !== g) return; if (g.trip === trip) { $q('.sf-veil span').classList.add('hidden'); g.veil.to = 0; }
@@ -253,7 +256,7 @@ const HOOKS = {
   step() { if (!G.ghost) G.sfx.play('step', { at: G.run.pos, volume: 0.35, kind: ground(G.run.pos) }); },
 };
 function body() {
-  const g = G; g.p = createPerson(g.scene, { name: g.me.name, glove: inHand('lobby', g.save.glove), still: g.still, low: g.settings.graphics === 'low', mine: true });
+  const g = G; g.p = createPerson(g.scene, { name: g.me.name, glove: inHand('lobby', g.save.glove), still: g.still, low: isLow(g.settings.graphics), mine: true });
   g.run = createRunner(HOOKS); g.wants = g.save.glove; const sees = () => G === g;
   g.gun = createCannon({ scene: g.scene, still: g.still, now, place: () => g.world.place, walk: () => g.world.walk, sfx: (n, at) => { if (sees()) g.sfx.play(n, { at }); }, fx: { muzzle: (...a) => g.fx.muzzle(...a), boom: at => { g.fx.boom(at); const d = Math.hypot(at.x - g.camera.position.x, at.y - g.camera.position.y, at.z - g.camera.position.z); if (d < 110) kick(0, 0, 0.9 * (1 - d / 110)); }, wisp: at => g.fx.wisp(at) }, hit: blasted });
 }
@@ -462,7 +465,7 @@ function beside(area, w) {
 // one of the spots people come in at where no bot is
 function openSpawn(w, close) { const g = G, L = w.place.spawns, ok = L.filter(s => !g.crew.some(b => g.world.get(b.area) === w && Math.hypot(b.run.pos.x - s.x, b.run.pos.z - s.z) < 9) && (g.world.place !== w.place || Math.hypot(g.run.pos.x - s.x, g.run.pos.z - s.z) > 12)), l = ok.length ? ok : L, far = s => Math.hypot(g.run.pos.x - s.x, g.run.pos.z - s.z); return close ? [...l].sort((a, b) => far(a) - far(b))[0] : l[Math.floor(Math.random() * l.length)]; }
 function addBot(owner, i, data, mine) {
-  const g = G, uid = owner + BOT + i, o = { uid, bot: owner, i, mine: mine || null, data, p: createPerson(g.scene, { name: data.name, glove: data.glove, still: g.still, low: g.settings.graphics === 'low' }), track: mine ? mine.track : createTrack(), m: mine ? data.m : '', here: false, speed: 0, stride: 0, since: now(), area: placeOf(data) };
+  const g = G, uid = owner + BOT + i, o = { uid, bot: owner, i, mine: mine || null, data, p: createPerson(g.scene, { name: data.name, glove: data.glove, still: g.still, low: isLow(g.settings.graphics) }), track: mine ? mine.track : createTrack(), m: mine ? data.m : '', here: false, speed: 0, stride: 0, since: now(), area: placeOf(data) };
   g.others.set(uid, o); import('./bot.js').then(M => { if (G === g && g.others.get(uid) === o) o.turn = M.doll(o.p, g.still, i); }, () => {}); return o;
 }
 // The bots somebody says they have: the Owner's are there if the server says so too, those of BOT MODE for whoever is in there with them.
@@ -529,7 +532,7 @@ function hostOf() { const g = G, all = roommates().filter(o => !o.data.nap).map(
 async function fillRoom() {
   const g = G, room = g.room; if (g.filling) return; g.filling = true;
   try {
-    const [M] = await Promise.all([import('./bot.js'), g.world.load('bots')]), n = g.touch || g.settings.graphics === 'low' ? BOTS.few : BOTS.n, was = g.last && now() - g.last.at < 4000 ? g.last.list : [];
+    const [M] = await Promise.all([import('./bot.js'), g.world.load('bots')]), n = g.touch || isLow(g.settings.graphics) ? BOTS.few : BOTS.n, was = g.last && now() - g.last.at < 4000 ? g.last.list : [];
     for (let i = BOTS.own; i < BOTS.own + n; i++) {
       if (G !== g || g.area !== 'bots' || g.room !== room) return; if (g.crew.some(b => b.i === i)) continue;
       const s = was.find(x => x.i === i); recruit(M, i, s ? s.glove : botGlove(Math.random()), 'bots', s); await frames(1);
@@ -907,7 +910,7 @@ function counted(h) {   // your slap counted
 }
 function add(uid, d) {
   const g = G; if (g.others.has(uid)) return update(uid, d);
-  g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: 'default', still: g.still, low: g.settings.graphics === 'low' }), track: createTrack(), m: '', here: false, speed: 0, stride: 0, since: 0, area: placeOf(d) }); update(uid, d);
+  g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: 'default', still: g.still, low: isLow(g.settings.graphics) }), track: createTrack(), m: '', here: false, speed: 0, stride: 0, since: 0, area: placeOf(d) }); update(uid, d);
 }
 function update(uid, d) {
   const g = G, o = g.others.get(uid); if (!o) return add(uid, d); if (!d) return; const at = placeOf(d); if (at !== o.area) { o.area = at; o.since = now(); o.gone = false; o.stiff = 0; o.track.clear(); }
@@ -935,7 +938,7 @@ function everyone(dt, t, ms) {
     { const q = o.moved || (o.moved = { x: 0, y: 0, z: 0 }), e = 1 - Math.exp(-dt * 10); if (o.track.guessing) MOVED.x = MOVED.y = MOVED.z = 0; else g.world.since(s, t, o.track.delay / 1000, MOVED); for (const n of ['x', 'y', 'z']) s[n] += q[n] += (MOVED[n] - q[n]) * e; }
     const act = o.act = !o.mine && o.downUntil > now() && !o.track.guessing ? 4 : s.a, at = s, sp = Math.min(40, Math.hypot(s.vx, s.vz)), far = Math.hypot(s.x - g.run.pos.x, s.z - g.run.pos.z); o.speed += (sp - o.speed) * (1 - Math.exp(-dt * 12));
     const yaw = Math.atan2(Math.sin(s.r), Math.cos(s.r)), turn = dt > 0 ? turned(yaw, o.yaw ?? yaw) / dt : 0; o.yaw = yaw; p.root.visible = o.here; p.tag.visible = g.settings.names; p.tag.draw(o.data.name || o.uid, o.bot ? null : o.data.slaps || 0, act === 4 ? 0 : s.hp ?? HP); p.cold(o.cold > clock); { const left = (o.data.ice || 0) - clock, iced = left > 0 && left < FROZEN + 1000; if (iced !== p.isIced) { p.ice(iced); if (o.here) icy(chest(s), iced); } } if (o.turn) o.turn(dt, act === 1 ? o.speed : 0);
-    p.hand.lite = many || far > 60; if (o.data.gun && !g.gun.on && atGun(o)) g.world.place.cannon.aim(s.r, 0.55);
+    p.hand.lite = many || far > 60 || g.settings.graphics === 'lowest'; if (o.data.gun && !g.gun.on && atGun(o)) g.world.place.cannon.aim(s.r, 0.55);
     p.animate(dt, t, { speed: act === 1 ? Math.max(o.speed, 9) : 0, act, emote: o.data.emote || null, lean: act === 1 ? 0.07 : 0, tilt: act === 1 ? clamp(-turn * 0.012, -0.12, 0.12) : 0, ground: act >= 2 ? Math.max(0, s.y - floor(s.x, s.y + 0.3, s.z)) : 0 });
     p.place(at, yaw, 0, g.camera.position); if (o.here) crumbs(p, s);
     if (act !== was && o.here) {   // what they just did, to hear and see
@@ -1013,7 +1016,8 @@ function menus() {
   on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true); show(true);
 }
 function setting(key, v) {
-  const g = G, s = g.settings; if (!(key in s) || s[key] === v) return; s[key] = v; try { localStorage.setItem('slapfall.settings', JSON.stringify(s)); } catch (e) {}
+  const g = G, s = g.settings; if (!(key in s) || s[key] === v) return; s[key] = v; if (key === 'graphics') { s.picked = true; levelPicked('slapfall'); }
+  try { localStorage.setItem('slapfall.settings', JSON.stringify({ ...s, graphics: s.picked ? s.graphics : undefined })); } catch (e) {}
   if (key === 'sound' || key === 'music') g.sfx.set({ [key]: v }); if (key === 'graphics') rebuild(); if (key === 'shiftLock' && !v && g.lock) setLock(false); show(true);
 }
 // What the screen shows, a few times a second and at once when something happened.

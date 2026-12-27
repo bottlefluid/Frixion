@@ -1,13 +1,14 @@
 // Overcontrol RNG: characters, signs, boards and other small things the map's files share.
+import { lit, plain } from './card.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { glowTex, buildAvatar } from './avatar.js';
 import { shade } from './kit.js';
 
 const mats = new Map();
 export function plainMat(color, opts = {}) {
-  const key = `${color}|${opts.emissive || ''}|${opts.opacity || 1}|${opts.glow || 0}|${opts.metal || 0}`;
+  const key = `${plain() ? 'plain|' : ''}${color}|${opts.emissive || ''}|${opts.opacity || 1}|${opts.glow || 0}|${opts.metal || 0}`;
   if (mats.has(key)) return mats.get(key);
-  const m = new THREE.MeshStandardMaterial({ color, roughness: opts.rough ?? 0.7, metalness: opts.metal ?? 0.03, emissive: opts.emissive || '#000000', emissiveIntensity: opts.emissive ? (opts.glow || 0.8) : 0, transparent: (opts.opacity || 1) < 1, opacity: opts.opacity || 1 });
+  const m = lit({ color, roughness: opts.rough ?? 0.7, metalness: opts.metal ?? 0.03, emissive: opts.emissive || '#000000', emissiveIntensity: opts.emissive ? (opts.glow || 0.8) : 0, transparent: (opts.opacity || 1) < 1, opacity: opts.opacity || 1 });
   mats.set(key, m); return m;
 }
 export function textCanvas(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
@@ -106,11 +107,11 @@ export function statsBoard(kit, x, y, z, ry) {
 // A small 3D potion bottle (Stella's shelf, and potions lying on the ground).
 export function potionModel(color, s = 1) {
   const g = new THREE.Group();
-  const liquid = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45, roughness: 0.25, transparent: true, opacity: 0.92 });
-  const glass = new THREE.MeshStandardMaterial({ color: '#dff3ff', transparent: true, opacity: 0.35, roughness: 0.1 });
+  const liquid = lit({ color, emissive: color, emissiveIntensity: 0.45, roughness: 0.25, transparent: true, opacity: 0.92 });
+  const glass = lit({ color: '#dff3ff', transparent: true, opacity: 0.35, roughness: 0.1 });
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.42 * s, 14, 10), liquid); body.position.y = 0.42 * s; g.add(body);
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * s, 0.16 * s, 0.36 * s, 10), glass); neck.position.y = 0.92 * s; g.add(neck);
-  const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * s, 0.13 * s, 0.16 * s, 10), new THREE.MeshStandardMaterial({ color: '#a1887f' })); cork.position.y = 1.16 * s; g.add(cork);
+  const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * s, 0.13 * s, 0.16 * s, 10), lit({ color: '#a1887f' })); cork.position.y = 1.16 * s; g.add(cork);
   return g;
 }
 // The same bottle as part of the map (shelves full of them cost nothing extra).

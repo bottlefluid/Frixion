@@ -30,6 +30,7 @@ import { createMusic } from './music.js';
 import { castFx, hitTest } from './moves.js';
 import { createEquinoxCinematic, EQUINOX_MERGE, EQUINOX_LENGTH } from './cinematics.js';
 import { glowTex } from './avatar.js';
+import { LEVELS, LEVEL_NAMES, why, LOWEST, isLow, lit, startLevel, levelPicked, begin, begun, makeGl, shadows, lowRatio, warm, onLost, gaveUp, leave } from './card.js';
 import { IC, potionArt, gearArt, handGearArt, fishArt, coinArt, starArt, titleArt, titleInfo } from './icons.js';
 
 const VERSION = '2.8';
@@ -84,20 +85,21 @@ export async function open({ join } = {}) {
     if (gone()) return;
     const quality = qualityFor();
     g.quality = quality;
-    setupRenderer(quality);
+    begin('ocrng', quality); setupRenderer(quality);
     // (each part waits for a frame, so the bar moves; the timer is for a tab in the background, which draws none)
-    g.world = await createWorld(g.scene, quality, async (text, k) => { setLoading(text, 0.1 + k * 0.7); await new Promise(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 150); }); if (gone()) throw new Error('closed while loading'); });
+    g.world = await createWorld(g.scene, quality, async (text, k) => { setLoading(text, 0.1 + k * 0.5); await new Promise(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 150); }); if (gone()) throw new Error('closed while loading'); });
     if (gone()) return;
-    setLoading('Loading your auras', 0.86);
+    setLoading('Loading your auras', 0.62);
     await claimSession();
     if (gone()) return;
     await loadSave();
     if (gone()) return;
-    setLoading('Joining', 0.95);
+    setLoading('Joining', 0.66);
     buildPlayer();
     setupInput();
     refreshWorldFlags();
-    loop();
+    const bad = await warm(g.renderer, g.scene, g.camera, { step: k => setLoading('Joining', 0.66 + k * 0.32), over: gone }); if (gone() || gaveUp(g.renderer)) return; if (bad && quality !== 'lowest') { g.lower('lowest'); return; }
+    begun(); loop();
     setLoading('Ready', 1);
     await sleep(500);
     if (gone()) return;
@@ -107,9 +109,9 @@ export async function open({ join } = {}) {
     play();
     follow(join);
   } catch (e) {
-    if (gone()) return;   // closed mid-load (e.g. Quick Open toggled shut): cancel silently, never show an error toast
+    if (gone() || gaveUp(g.renderer)) return;   // closed mid-load (e.g. Quick Open toggled shut): cancel silently, never show an error toast
     console.error(e);
-    api.toast('Overcontrol RNG hit a problem while loading. Try again in a moment.', 'error');
+    api.toast(e && e.said ? e.message : `Overcontrol RNG could not load. Try again in a moment.${why(e)}`, 'error');
     close();
   }
 }
@@ -131,7 +133,7 @@ export function close() {
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
   if (document.pointerLockElement) document.exitPointerLock();
   if (document.fullscreenElement && g.wentFullscreen) document.exitFullscreen().catch(() => {});
-  if (g.renderer) { freeShared(); g.renderer.dispose(); g.renderer.forceContextLoss && g.renderer.forceContextLoss(); }
+  if (g.renderer) { freeShared(); g.renderer.dispose(); g.renderer.forceContextLoss && g.renderer.forceContextLoss(); } begun(); leave();
   if (g.audio) g.audio.close().catch(() => {});
   g.root.remove(); if (g.unwhole) g.unwhole();
   document.body.classList.remove('ocrng-open');
@@ -155,8 +157,7 @@ function ensureCss() {
 }
 function qualityFor() {
   const saved = (() => { try { return localStorage.getItem('ocrng.quality'); } catch (e) { return null; } })();
-  if (saved) return saved;
-  return API().isMobile() ? 'low' : 'medium';
+  return startLevel('ocrng', saved, !!saved, API().isMobile());
 }
 
 // ---------------- the page around the game ----------------
@@ -257,15 +258,16 @@ function setLoading(text, p) {
 const shownAs = () => { const r = G.root; return r.clientWidth && r.clientHeight ? [r.clientWidth, r.clientHeight] : [window.innerWidth, window.innerHeight]; };
 // How many real pixels one page pixel gets at most: [this many; on a phone as many as make this many in all]. (A phone's
 // screen is small and has three real ones for each.)
-const SHARP = { low: [1, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] };
+const SHARP = { lowest: [0, LOWEST], low: [1, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] };
 const onPhone = () => Math.min(...shownAs()) < 600;
-const maxRatio = quality => { const [each, all] = SHARP[quality] || SHARP.medium, [w, h] = shownAs(); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
+const maxRatio = quality => { const [each, all] = SHARP[quality] || SHARP.medium, [w, h] = shownAs(); if (!each) return lowRatio(w, h); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
 const isTouch = () => API().isMobile() || (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
 function setupRenderer(quality) {
   const canvas = $q('.oc-canvas');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low' || isTouch(), powerPreference: 'high-performance' });
+  const renderer = makeGl(canvas, quality, isTouch()), g = G;
+  g.lower = onLost(renderer, 'ocrng', () => quality, { closed: () => g.closed, again: v => { close(); open(); if (v !== quality) API().toast(`Your graphics card stopped. The graphics are on ${LEVEL_NAMES[v]} now.`, 'warn'); }, end: t => { API().toast(t, 'error'); close(); } });
   renderer.setPixelRatio(maxRatio(quality));
-  renderer.shadowMap.enabled = quality !== 'low';
+  renderer.shadowMap.enabled = shadows(renderer, quality);
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -505,7 +507,7 @@ const drawMyTag = () => G.player.avatar.tag.userData.draw(G.me.name, G.save.equi
 function equip(key, silent) {
   const p = G.player;
   if (p.fx) p.fx.dispose();
-  p.fx = new AuraFX(key, G.quality === 'low');
+  p.fx = new AuraFX(key, isLow(G.quality));
   p.avatar.fxHolder.add(p.fx.group);
   G.save.equipped = key;
   xTotemShow();
@@ -908,7 +910,7 @@ function adaptResolution(raw) {
   if (a.t < 2) return;
   const fps = a.n / a.t, r = G.renderer, pr = r.getPixelRatio(), n = now();
   a.t = 0; a.n = 0;
-  const max = maxRatio(G.quality), z = window.uiZoom || 1, low = onPhone() ? Math.min(1.25, max * 0.6) : 0.75 * z;
+  const max = maxRatio(G.quality), z = window.uiZoom || 1, low = G.quality === 'lowest' ? max * 0.7 : onPhone() ? Math.min(1.25, max * 0.6) : 0.75 * z;
   const set = v => { r.setPixelRatio(v); r.setSize(G.w, G.h, false); };
   if (a.tried) { if (fps < a.tried.fps * 1.12) { a.stuck = true; set(a.tried.pr); } a.tried = null; return; }
   if (fps < 40 && !a.stuck && pr > low) { if (++a.low >= 2) { a.low = 0; a.tried = { fps, pr }; a.hold = n + 20000; set(Math.max(low, pr * 0.82)); } return; }
@@ -1429,9 +1431,9 @@ function refreshWorldFlags() {
 // ---------------- things lying on the ground ----------------
 function pickupKind(def) {
   if (def.kind === 'potion') return { model: () => potionModel(POTION[def.id].color, 1), color: POTION[def.id].color };
-  if (def.kind === 'star') return { model: () => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), new THREE.MeshStandardMaterial({ color: '#e3f2ff', emissive: '#9fd0ff', emissiveIntensity: 1 })); return m; }, color: def.color };
-  if (def.kind === 'token') return { model: () => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), new THREE.MeshStandardMaterial({ color: '#ff7a00', emissive: '#ff6d00', emissiveIntensity: 0.4 })); m.scale.y = 0.8; g.add(m); const s = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.3, 6), new THREE.MeshStandardMaterial({ color: '#4e7a2a' })); s.position.y = 0.55; g.add(s); return g; }, color: def.color };
-  return { model: () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.18, 20), new THREE.MeshStandardMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 0.4, metalness: 0.7, roughness: 0.3 })); m.rotation.x = Math.PI / 2; const g = new THREE.Group(); g.add(m); return g; }, color: def.color };
+  if (def.kind === 'star') return { model: () => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), lit({ color: '#e3f2ff', emissive: '#9fd0ff', emissiveIntensity: 1 })); return m; }, color: def.color };
+  if (def.kind === 'token') return { model: () => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), lit({ color: '#ff7a00', emissive: '#ff6d00', emissiveIntensity: 0.4 })); m.scale.y = 0.8; g.add(m); const s = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.3, 6), lit({ color: '#4e7a2a' })); s.position.y = 0.55; g.add(s); return g; }, color: def.color };
+  return { model: () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.18, 20), lit({ color: def.color, emissive: def.color, emissiveIntensity: 0.4, metalness: 0.7, roughness: 0.3 })); m.rotation.x = Math.PI / 2; const g = new THREE.Group(); g.add(m); return g; }, color: def.color };
 }
 const TOKEN = { id: 'token', kind: 'token', w: 22, color: '#ff9800', name: 'Pumpkin Token' };
 function spawnPickup(forceId, near) {
@@ -4070,7 +4072,7 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
   if (tab === 'misc') html = `<div class="oc-set-row"><b>PvP</b><button type="button" class="oc-btn sm ${G.player.pvp ? 'bad' : ''}" data-pvp>${G.player.pvp ? 'On' : 'Off'}</button><small class="oc-dim">With PvP on, your aura's moves hit other players who have it on too, and theirs hit you.</small></div>
     ${check('bubbles', 'Chat bubbles over heads')}
     ${check('serverRolls', 'Server roll messages: rare finds from everyone, in the chat\'s Server tab')}
-    <div class="oc-set-row"><b>Graphics</b>${['low', 'medium', 'high'].map(q => `<button type="button" class="oc-btn sm ${q === G.quality ? 'ok' : ''}" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div>
+    <div class="oc-set-row"><b>Graphics</b>${LEVELS.map(q => `<button type="button" class="oc-btn sm ${q === G.quality ? 'ok' : ''}" data-q="${q}">${LEVEL_NAMES[q]}</button>`).join('')}</div>
     <p class="oc-empty">Graphics changes apply the next time you open the game.</p>
     <div class="oc-set-row"><b>Redeem Code</b><button type="button" class="oc-btn sm" data-code>Open</button></div>
     <div class="oc-code hidden"><input type="text" maxlength="32" placeholder="Enter Code..." spellcheck="false" autocomplete="off"><button type="button" class="oc-btn ok sm" data-redeem>Redeem</button></div><div class="oc-code-got hidden"></div>`;
@@ -4084,7 +4086,7 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
   body.querySelectorAll('[data-v]').forEach(r => r.oninput = () => { s.vol[r.dataset.v] = r.value / 100; r.nextElementSibling.textContent = r.value; if (r.dataset.v === 'sfx') sound('tick', 600); pickMusic(); markDirty(); });
   const sens = body.querySelector('[data-sens]'); if (sens) sens.oninput = () => { s.sens = sens.value / 100; sens.nextElementSibling.textContent = s.sens.toFixed(2) + 'x'; markDirty(); };
   const pvp = body.querySelector('[data-pvp]'); if (pvp) pvp.onclick = () => { togglePvp(); renderSettings(body); };
-  body.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { try { localStorage.setItem('ocrng.quality', b.dataset.q); } catch (e) {} body.querySelectorAll('[data-q]').forEach(x => x.classList.toggle('ok', x === b)); });
+  body.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { try { localStorage.setItem('ocrng.quality', b.dataset.q); } catch (e) {} levelPicked('ocrng'); body.querySelectorAll('[data-q]').forEach(x => x.classList.toggle('ok', x === b)); });
   const ts = body.querySelector('[data-title]'); if (ts) ts.onchange = () => { G.save.title = ts.value; drawMyTag(); if (G.net) G.net.update({ title: ts.value || null }); markDirty(); };
   const codeBtn = body.querySelector('[data-code]');
   if (codeBtn) codeBtn.onclick = () => { const box = body.querySelector('.oc-code'); box.classList.toggle('hidden'); box.querySelector('input').focus(); };

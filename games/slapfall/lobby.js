@@ -5,7 +5,7 @@ import { rng, shade, blend, pick, smooth, noise, U } from '../ocrng/kit.js';
 import { frame, WOOD } from '../ocrng/builds.js';
 import { createLand } from './land.js';
 import { GLOVES, botsOpen } from './rules.js';
-import { buildHand, grainy, height as G, palmTop, onWalk, near, mossAt, edge, LINES, POOL, WATER, FINGERS, THUMB } from './lobby-hand.js';
+import { ready, buildHand, grainy, height as G, palmTop, onWalk, near, mossAt, edge, LINES, POOL, WATER, FINGERS, THUMB } from './lobby-hand.js';
 import { Cloths, canvas, piece, stitch, rect, felt, gloveShape, flat, FONT, INK, CREAM, BRICK, MUSTARD, TEAL } from './cloth.js';
 
 const TAU = Math.PI * 2, { sin, cos, min, max, hypot, atan2, PI } = Math, STONE = ['#d3c4a8', '#c7b799', '#dccfb4', '#bcab8c'], POLE = '#8a6340', ROPE = '#cdb588';
@@ -33,6 +33,7 @@ export function spots(gloves) {
 }
 
 export async function build(kit, o = {}) {
+  await ready(kit.low);
   const land = createLand(80), r = rng(2611), still = !!o.still, low = kit.low, moves = [], place = { land, kill: -70, sky: 'lobby', targets: [], spawns: [] }, gone = [];
   buildHand(kit, land); grainy(kit); const Y = (x, z) => { const h = G(x, z); return h === null || h > 40 ? palmTop(x, z) : h; };   // the stone's height, whatever is on it
   for (let i = 0; i < 10; i++) { const x = -7 + (i % 5) * 3.5, z = 44 + Math.floor(i / 5) * 4; place.spawns.push({ x, y: G(x, z), z, ry: PI + 0.06 }); }
@@ -99,7 +100,7 @@ float f = pow(1.0 - max(dot(e, n), 0.0), 3.0), sp = pow(max(dot(reflect(-e, n), 
     const bw = 5.3 * S, bh = bw * CH / CW, by = H - 0.75, bz = -1.5; f.tube([[-bw / 2 - 0.35, by, bz], [bw / 2 + 0.35, by, bz]], [0.13, 0.13], shade(POLE, 0.85), { n: 6, cap: true }); for (const e of [-1, 1]) { f.geo(new THREE.SphereGeometry(0.22, 8, 6), { x: e * (bw / 2 + 0.42), y: by, z: bz }, MUSTARD, { layer: 'detail' }); f.tube([[0, H + 0.08, -1.5], [e * bw * 0.36, by, bz]], [0.05, 0.05], ROPE, { n: 4, layer: 'detail' }); }
     hang.add({ p: f.p(0, by + 0.12, bz + 0.02), ry: p.ry, w: bw, h: bh, uv: uvOf((i % cols) * CW, Math.floor(i / cols) * CH, CW, CH), sway: still ? 0.12 : 0.42, ph: i * 1.7 });
     kit.solid(p.x, y - 0.5, p.z, 3.5, TOP + 0.5, 3.5, { ry: p.ry, cam: false });
-    const model = o.gloveModel(q.id), top = f.p(0, TOP - 0.38, 0); model.position.set(...top); model.scale.setScalar(0.9); model.userData.still = !!still; if (n > 8) model.userData.lite = true; kit.live(model);   // (its stick stands in the cushion)
+    const model = o.gloveModel(q.id, 0, low || n > 8), top = f.p(0, TOP - 0.38, 0); model.position.set(...top); model.scale.setScalar(0.9); model.userData.still = !!still; kit.live(model);   // (its stick stands in the cushion)
     const lamp = f.p(1.55, 0, 1.9); return { id: q.id, x: p.x, y: y + TOP, z: p.z, r: 5.5, ry: p.ry, model, base: top, at: 1, want: 1, state: '', lamp: [lamp[0], palmTop(lamp[0], lamp[2]), lamp[2]] };
   });
   // the wooden clasp around a locked glove's stick: two halves on hinges. The lantern stands at the glove you wear

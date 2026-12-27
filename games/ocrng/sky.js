@@ -1,8 +1,9 @@
 // Overcontrol RNG: the sky. Sun, moon and stars, drifting clouds, day and night, and how every biome looks: its colours,
 // its particles, and what settles on the ground (snow in SNOWY, sand in SANDSTORM...).
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { isLow } from './card.js';
 import { glowTex } from './avatar.js';
-import { U, rng } from './kit.js';
+import { U, rng, SIGHT } from './kit.js';
 
 // top, bottom: the sky's colours. fog: the haze far away. sun and hemi: how strong the sun (or moon) and the sky's own
 // light are. ground: the light coming back up. top2: what settles on the ground, and how much of it.
@@ -28,7 +29,7 @@ const DARK = ['rain', 'null', 'hell', 'starfall', 'corruption', 'sandstorm', 'gl
 const DULL = ['rain', 'null', 'sandstorm', 'corruption', 'graveyard', 'bloodrain', 'hell', 'glitched'];   // no clear sun
 
 export function createSky(scene, quality) {
-  const r = rng(77), low = quality === 'low', high = quality === 'high';
+  const r = rng(77), low = isLow(quality), far = quality === 'lowest' ? SIGHT : Infinity, high = quality === 'high';
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false,
     uniforms: { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, glow: { value: new THREE.Color() }, disc: { value: 0 } },
@@ -107,7 +108,7 @@ float s = max(dot(d, sunDir), 0.0); c += glow * (0.22 * pow(s, 6.0) + 0.35 * pow
       const st = L.settle; if (st) U.uTop.value.set(st[0]); const target = st ? st[1] : 0; cur.settle = cur.first ? target : cur.settle + Math.max(-dt / 9, Math.min(dt / 14, target - cur.settle)); U.uTopAmt.value = cur.settle * (0.35 + 0.65 * cur.settle);
       cur.wind += ((w === 'windy' ? 2.6 : w === 'sandstorm' ? 3 : w === 'rain' || w === 'bloodrain' ? 1.6 : 1) - cur.wind) * k * 0.6; U.uWind.value = cur.wind;
       U.uLeaf.value.copy(cur.sunColor).multiplyScalar(cur.sun * 0.055 + cur.hemi * 0.05);
-      scene.fog.color.copy(cur.fog).lerp(tmp.set('#ffc79a'), warm * 0.35); scene.fog.near = cur.near; scene.fog.far = cur.far;
+      scene.fog.color.copy(cur.fog).lerp(tmp.set('#ffc79a'), warm * 0.35); scene.fog.near = far < cur.far ? Math.min(cur.near, 90) : cur.near; scene.fog.far = Math.min(cur.far, far);
       hemi.intensity = cur.hemi; hemi.color.copy(cur.skyC); hemi.groundColor.copy(cur.ground);
       sun.intensity = cur.sun; sun.color.copy(cur.sunColor);
       // the sun goes from the east over the south to the west; the moon takes the same way at night

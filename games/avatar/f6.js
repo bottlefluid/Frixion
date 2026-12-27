@@ -2,12 +2,13 @@
 // EVERY 3D game on Frixion uses this file for its players, so a look made on the Customize page is the same everywhere:
 //   const a = createF6({ look, items, shirt }); scene.add(a.body); a.move(dt, speed, airborne, emote, pose);
 // look: users/<name>.avatar, cleaned (items.js). items: Map id -> item for everything in it (script.js's avatarItems()).
+import { lit as litOf } from '../ocrng/card.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { SKIN, PANTS, shirtColorFor, cleanLook, isMove } from './items.js';
 import { STANDARD, JOINTS, emptyPose, sample } from './moves.js';
 import { readGLB } from './glb.js';
 
-const R = Math.PI / 180, lit = o => new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.05, ...o });
+const R = Math.PI / 180, lit = o => litOf({ roughness: 0.65, metalness: 0.05, ...o });
 
 // ---------------- pictures ----------------
 const loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');

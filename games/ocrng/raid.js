@@ -2,6 +2,7 @@
 // closes like roof tiles when it bends. The game keeps its health in the lobby's Realtime Database, so everyone fights
 // the same worm; this file builds it, moves it and lets it fight. Each player's own screen makes it attack that player.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { isLow } from './card.js';
 import { U, fastShadow, rng, rgb, blend, shade } from './kit.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2, { sin, cos, min, max, abs, PI, hypot } = Math;
@@ -275,8 +276,13 @@ function buildCrater(S) {
 // The numbers of every bone: three rows that say where it is, and one with how far its plates are open (x, and y and z
 // for the side that bends out) and how much brighter it glows (w).
 const BONES = `attribute vec4 fx; attribute vec4 bone; uniform highp sampler2D uBones;
-mat3x4 boneAt; vec4 boneEx; vec4 boneV( vec3 p ) { int i = int( bone.x + 0.5 ); boneAt = mat3x4( texelFetch( uBones, ivec2( 0, i ), 0 ), texelFetch( uBones, ivec2( 1, i ), 0 ), texelFetch( uBones, ivec2( 2, i ), 0 ) ); boneEx = texelFetch( uBones, ivec2( 3, i ), 0 );
-  if ( fx.z > 0.0 ) { vec2 o = normalize( p.xy + 1e-5 ); p.xy += o * fx.z * clamp( boneEx.x + dot( o, boneEx.yz ), -0.18, 4.0 ); } return vec4( vec4( p, 1.0 ) * boneAt, 1.0 ); }`;
+#if __VERSION__ < 300
+uniform float uBoneN;
+#define texelFetch( a, b, c ) texture2DLod( a, ( vec2( b ) + 0.5 ) / vec2( 4.0, uBoneN ), 0.0 )
+#endif
+vec4 boneA; vec4 boneB; vec4 boneC; vec4 boneEx; vec3 byBone( vec4 v ) { return vec3( dot( v, boneA ), dot( v, boneB ), dot( v, boneC ) ); }
+vec4 boneV( vec3 p ) { int i = int( bone.x + 0.5 ); boneA = texelFetch( uBones, ivec2( 0, i ), 0 ); boneB = texelFetch( uBones, ivec2( 1, i ), 0 ); boneC = texelFetch( uBones, ivec2( 2, i ), 0 ); boneEx = texelFetch( uBones, ivec2( 3, i ), 0 );
+  if ( fx.z > 0.0 ) { vec2 o = normalize( p.xy + 1e-5 ); p.xy += o * fx.z * clamp( boneEx.x + dot( o, boneEx.yz ), -0.18, 4.0 ); } return vec4( byBone( vec4( p, 1.0 ) ), 1.0 ); }`;
 // Run away from it and it stands between you and the camera. Then it wears the second skin: that one thins out round the line
 // from the camera to you (uMe: where you are, and how far round the line). Throwing pixels away costs time, so only then.
 function skins(u) {
@@ -285,7 +291,7 @@ function skins(u) {
     Object.assign(s.uniforms, u, { uNight: U.uNight, uTop: U.uTop, uTopAmt: U.uTopAmt });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BONES}\nvarying vec4 vFx;`)
       .replace('#include <color_vertex>', 'vColor = vec4( color.rgb * ( color.rgb * ( color.rgb * 0.305306011 + 0.682171111 ) + 0.012522878 ), 1.0 );')
-      .replace('#include <beginnormal_vertex>', `vec3 atBone = boneV( position ).xyz, objectNormal = vec4( normal, 0.0 ) * boneAt; vFx = vec4( fx.x * ( 1.0 + boneEx.w ), fx.y, bone.x < ${B.mound}.0 - 0.5 ? 1.0 - 0.8 * min( 1.0, fx.x ) : 0.0, fx.w );`)
+      .replace('#include <beginnormal_vertex>', `vec3 atBone = boneV( position ).xyz, objectNormal = byBone( vec4( normal, 0.0 ) ); vFx = vec4( fx.x * ( 1.0 + boneEx.w ), fx.y, bone.x < ${B.mound}.0 - 0.5 ? 1.0 - 0.8 * min( 1.0, fx.x ) : 0.0, fx.w );`)
       .replace('#include <begin_vertex>', 'vec3 transformed = atBone;')
       // a shadow is looked up a little way out from the surface, on the side of the sun, or faces the sun only grazes get stripes
       .replace('#include <shadowmap_vertex>', `#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
@@ -306,7 +312,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, uHurt, uHurtAmt * vFx.z * ( 1.0 - 0.5 
 totalEmissiveRadiance += vColor.rgb * vFx.x * uGlow;`);
   };
   m.customProgramCacheKey = () => 'occrawler' + (thin ? 'thin' : ''); return m; };
-  d.onBeforeCompile = s => { s.uniforms.uBones = u.uBones; s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BONES}`).replace('#include <begin_vertex>', 'vec3 transformed = boneV( position ).xyz;'); };
+  d.onBeforeCompile = s => { s.uniforms.uBones = u.uBones; s.uniforms.uBoneN = u.uBoneN; s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BONES}`).replace('#include <begin_vertex>', 'vec3 transformed = boneV( position ).xyz;'); };
   d.customProgramCacheKey = () => 'occrawlershade';
   return [skin(false), d, skin(true)];
 }
@@ -344,10 +350,10 @@ function markShape() {
 // without that one it only stands there.
 export function createCrawler(scene, at, env = {}) {
   let still = calm(), wild = still ? 0.2 : 1;   // wild: how hard it shakes itself
-  const low = env.quality === 'low', S = new Shape(), part = f => { S.i = []; f(S, low); return S.i; }, body = part(buildBody), head = part(buildHead), jaws = part(buildJaws), rest = part(buildFinds).concat(part(buildCrater));
+  const low = isLow(env.quality), S = new Shape(), part = f => { S.i = []; f(S, low); return S.i; }, body = part(buildBody), head = part(buildHead), jaws = part(buildJaws), rest = part(buildFinds).concat(part(buildCrater));
   S.i = jaws.concat(head, body, rest);   // what is mostly in front goes first: whatever it hides then costs nothing to draw
   const D = new Float32Array(bones * 16), tex = new THREE.DataTexture(D, 4, bones, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true;
-  const u = { uBones: { value: tex }, uDust: { value: new THREE.Color('#e2c288') }, uDusty: { value: 1 }, uGlow: { value: 0.6 }, uHurt: { value: new THREE.Color('#ff8a5c') }, uHurtAmt: { value: 0 }, uMe: { value: new THREE.Vector4() } };
+  const u = { uBones: { value: tex }, uBoneN: { value: bones }, uDust: { value: new THREE.Color('#e2c288') }, uDusty: { value: 1 }, uGlow: { value: 0.6 }, uHurt: { value: new THREE.Color('#ff8a5c') }, uHurtAmt: { value: 0 }, uMe: { value: new THREE.Vector4() } };
   const [mat, depth, thin] = skins(u), geo = S.mesh(), mesh = new THREE.Mesh(geo, mat), group = new THREE.Group();
   geo.boundingSphere = new THREE.Sphere(new V3(0, 8, 0), 70); mesh.customDepthMaterial = depth; mesh.castShadow = mesh.receiveShadow = !low; group.position.copy(at); group.add(mesh); scene.add(group);
   const sound = (k, n) => env.sound && env.sound(k, n), shake = k => { if (!still && env.shake) env.shake(k); }, rnd = (a = 1, b = 0) => b + Math.random() * (a - b);
@@ -382,7 +388,7 @@ export function createCrawler(scene, at, env = {}) {
   }
 
   // ---- marks ----
-  const marks = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(markShape(), new THREE.ShaderMaterial({ vertexShader: MARK_V, fragmentShader: MARK_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, uniforms: { k: { value: 0 }, R: { value: 1 }, mode: { value: 0 }, fade: { value: 1 }, T: { value: 0 }, turn: { value: new THREE.Vector4() } } })); m.visible = false; m.frustumCulled = false; m.renderOrder = 1; group.add(m); return { m, u: m.material.uniforms, t: 0, wait: 0, cb: null, on: false }; });
+  const marks = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(markShape(), new THREE.ShaderMaterial({ extensions: { derivatives: true }, vertexShader: MARK_V, fragmentShader: MARK_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, uniforms: { k: { value: 0 }, R: { value: 1 }, mode: { value: 0 }, fade: { value: 1 }, T: { value: 0 }, turn: { value: new THREE.Vector4() } } })); m.visible = false; m.frustumCulled = false; m.renderOrder = 1; group.add(m); return { m, u: m.material.uniforms, t: 0, wait: 0, cb: null, on: false }; });
   function mark(x, z, r, wait, mode = 0, cb = null) {
     const q = marks.find(k => !k.on) || marks.reduce((a, b) => a.t - a.wait > b.t - b.wait ? a : b), p = q.m.geometry.attributes.position, w = q.m.geometry.attributes.uv;
     POLAR.forEach((f, i) => { for (let j = 0; j < SEG; j++) { const a = j / SEG * TAU, dx = sin(a) * r * f, dz = cos(a) * r * f; p.setXYZ(i * SEG + j, x + dx, floor(x + dx, z + dz) + 0.22, z + dz); w.setXY(i * SEG + j, dx, dz); } }); p.needsUpdate = w.needsUpdate = true;

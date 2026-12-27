@@ -4,6 +4,7 @@
 //   - how much sky every corner can see (darker under trees, in corners and in caves);
 //   - the light of every lamp, fire and window, which the shader turns up at night.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { isLow } from './card.js';
 import { glowTex } from './avatar.js';
 import { Solids } from './solids.js';
 
@@ -157,11 +158,12 @@ const FACES = [   // normal, across, up: +y, +x, -x, +z, -z, -y
   [[0, 1, 0], [1, 0, 0], [0, 0, -1], 0, 2, 1], [[1, 0, 0], [0, 0, -1], [0, 1, 0], 2, 1, 0], [[-1, 0, 0], [0, 0, 1], [0, 1, 0], 2, 1, 0],
   [[0, 0, 1], [1, 0, 0], [0, 1, 0], 0, 1, 2], [[0, 0, -1], [-1, 0, 0], [0, 1, 0], 0, 1, 2], [[0, -1, 0], [1, 0, 0], [0, 0, 1], 0, 2, 1]];
 const CHUNK = 80;
+export const SIGHT = 400;   // how far Very low draws the land
 export class Kit {
   // root: where everything goes. away: where the rooms go that aren't on the island, isle(p): is p on the island, and
   // shows(c): is the island there to see from c?
   constructor(root, quality = 'medium', away = root, isle = () => true, shows = isle) {
-    this.root = root; this.away = away; this.isle = isle; this.shows = shows; this.quality = quality; this.low = quality === 'low';
+    this.root = root; this.away = away; this.isle = isle; this.shows = shows; this.quality = quality; this.low = isLow(quality);
     this.bufs = new Map(); this.solids = new Solids(); this.lamps = []; this.anim = []; this.occ = new Occ(); this.r = rng(12345); this.flames = [];
     this.mats = { base: mapMaterial(false), leaf: mapMaterial(true), detail: mapMaterial(false, false, !this.low) };
   }
@@ -440,8 +442,9 @@ export class Kit {
     for (const f of this.flames) { const k = f.always ? 1 : n; f.s.visible = k > 0.02; if (!f.s.visible) continue; const w = f.flicker ? 1 + f.flicker * (Math.sin(t * 11 + f.ph) * 0.5 + Math.sin(t * 17.3 + f.ph * 2) * 0.5) : 1; f.s.material.opacity = f.k * k * w; f.s.scale.setScalar(f.size * (0.9 + 0.1 * w)); }
     const c = env.camPos, here = this.shows(c); if (this.away !== this.root && here !== this.here) { this.here = here; this.root.visible = here; for (const m of this.meshes) if (m.parent === this.away) m.visible = !here; this.cullT = 0; }   // (from the rooms that are nowhere the island isn't there, and the other way round)
     if (!here || (this.cullT = (this.cullT || 0) - dt) > 0) return; this.cullT = 0.1;
-    const far = this.low ? 100 : this.quality === 'high' ? 240 : 170; U.uFar.value = far;
+    const far = this.quality === 'lowest' ? 70 : this.low ? 100 : this.quality === 'high' ? 240 : 170; U.uFar.value = far;
     for (const m of this.meshes) if (m.userData.layer === 'leaf') { const s = m.geometry.boundingSphere, near = Math.hypot(s.center.x + m.position.x - c.x, s.center.y - c.y, s.center.z + m.position.z - c.z) - s.radius < 26; m.material = near ? this.mats.leaf : this.mats.far || (this.mats.far = mapMaterial(true, true)); }
     else if (m.userData.layer === 'detail') { const { min: a, max: b } = m.geometry.boundingBox, x = c.x - m.position.x, z = c.z - m.position.z; m.visible = Math.hypot(Math.max(a.x - x, 0, x - b.x), Math.max(a.y - c.y, 0, c.y - b.y), Math.max(a.z - z, 0, z - b.z)) < far; }   // (as far as its nearest piece could be)
+    if (this.quality === 'lowest') for (const m of this.meshes) if (m.userData.layer !== 'detail' && (this.away === this.root || m.parent !== this.away)) { const s = m.geometry.boundingSphere || (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere); m.visible = Math.hypot(s.center.x + m.position.x - c.x, s.center.z + m.position.z - c.z) - s.radius < SIGHT; }   // (the haze ends there: sky.js)
   }
 }
