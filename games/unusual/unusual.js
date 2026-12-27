@@ -1,18 +1,21 @@
 // ============================================================
 // UNUSUAL EVENTS: an elevator that stops at floor after floor, and every floor is an event. This file is the game itself:
 // opening and closing, keys, mouse and touch, the camera, the ride, health, bottlecaps and the other players.
-//   rules.js   every number and the timetable (the server uses the same)   build.js   plain shapes
-//   cabin.js   the elevator and the lobby      floors-a.js, floors-b.js   the floors      riders.js   the characters
+//   rules.js   every number and the timetable (the server uses the same)   build.js   what every model is made with
+//   things.js  furniture, plants, food, lamps   rooms.js   rooms   items.js   the bottlecap and what the shops sell
+//   cabin.js   the elevator and the lobby       riders.js  the characters
+//   floors.js  the floors, with floors-dark.js, floors-loud.js and floors-calm.js
 //   ui.js      the menus and the screen        sound.js   every sound                     net.js      everyone else
 // Where the elevator is comes from the clock (rules.js, stopAt), so everybody is at the same floor without a word sent.
 // Bottlecaps and items are Frixion's server's to give (functions/_lib/frixion-unusual.js).
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { OPEN, FLOORS, RIDE, HP, HEAL, LATE, ITEM, stop, stopAt, signOf, mix, rng, stockOf, payOf } from './rules.js';
-import { createKit, freeShapes } from './build.js';
+import { createKit, freeShapes, LOOK } from './build.js';
 import { buildCabin, buildLobby, inCabin, SPOTS, CABIN } from './cabin.js';
 import { createRider, ridersAt, linesOf } from './riders.js';
 import { BUILD } from './floors.js';
+import { MODEL, shoe, pictures } from './items.js';
 import { createSound } from './sound.js';
 import { createNet } from './net.js';
 import { createUi } from './ui.js';
@@ -58,7 +61,7 @@ export async function open({ join: friend } = {}) {
     try { g.sfx = createSound(); g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); } catch (e) {}   // (without sound the game still runs)
     const o = { still: g.still, low: g.settings.graphics === 'low' }; g.cabin = buildCabin(o); await sleep(0); g.lobby = buildLobby(o); g.scene.add(g.cabin.k.root, g.lobby.k.root); g.puffs = createPuffs(g.scene, g.still); g.capShape = capMesh();
     g.keeper = createRider(g.scene, 'moe', o); g.keeper.put(g.lobby.keeper[0], g.lobby.keeper[3], g.lobby.keeper[1], g.lobby.keeper[2]);
-    await save; if (gone()) return;
+    g.pics = await pictures(160, () => sleep(0), gone).catch(e => { console.warn(e); return null; }); await save; if (gone()) return;
     g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.run = createRunner(HOOKS); input(); g.ui = createUi(g, UI); chat(); dressMe();
     g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
     enter('lobby'); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
@@ -73,7 +76,7 @@ export function close() {
   const g = G; if (!g || g.closed) return; if (g.claim) g.claim(); g.closed = true; cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect();
   if (g.net) g.net.leave(!!g.taken); if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
-  dropFloor(); g.others.forEach(o => o.p.dispose()); for (const r of g.riders.values()) r.dispose(); if (g.keeper) g.keeper.dispose(); if (g.p) g.p.dispose(); if (g.cabin) g.cabin.k.dispose(); if (g.lobby) g.lobby.k.dispose(); g.sfx.dispose();
+  dropFloor(); g.others.forEach(o => o.p.dispose()); for (const r of g.riders.values()) r.dispose(); if (g.keeper) g.keeper.dispose(); takeOff(); if (g.p) g.p.dispose(); if (g.cabin) { g.cabin.shed(null); g.cabin.k.dispose(); } if (g.lobby) g.lobby.k.dispose(); g.sfx.dispose();
   if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('unusual-open'); G = null;
 }
 function readSettings(api) { let s = {}; try { s = JSON.parse(localStorage.getItem('unusual.settings')) || {}; } catch (e) {} return { sound: 0.7, music: 0.35, shake: true, camera: 1, graphics: api.isMobile() ? 'low' : 'medium', names: true, shiftLock: true, ...s }; }
@@ -91,7 +94,7 @@ const SHARP = { low: [1.25, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] }, on
 const maxRatio = () => { const [each, all] = SHARP[G.settings.graphics] || SHARP.medium, [w, h] = shownAs(); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
 function renderer() {
   const g = G, q = g.settings.graphics, gl = g.gl = new THREE.WebGLRenderer({ canvas: $q('.ue-canvas'), antialias: q !== 'low' || isTouch(), powerPreference: 'high-performance' });
-  gl.setPixelRatio(maxRatio()); gl.shadowMap.enabled = q !== 'low'; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; g.scene = new THREE.Scene(); g.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 900); g.scene.add(g.camera);
+  gl.setPixelRatio(maxRatio()); gl.shadowMap.enabled = q !== 'low'; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; gl.localClippingEnabled = true; g.scene = new THREE.Scene(); g.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 900); g.scene.add(g.camera);
   g.hemi = new THREE.HemisphereLight('#ffffff', '#cbc5ba', 1.5); g.sun = new THREE.DirectionalLight('#ffffff', 1.6); g.sun.castShadow = true; g.sun.shadow.mapSize.setScalar(q === 'high' ? 2048 : 1024); Object.assign(g.sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 190 }); g.sun.shadow.bias = -0.0006; g.sun.shadow.normalBias = 0.05; g.scene.add(g.hemi, g.sun, g.sun.target);
   g.torch = new THREE.SpotLight('#fff2cf', 0, 70, 0.5, 0.55, 1); g.scene.add(g.torch, g.torch.target);
   { const s = new THREE.SphereGeometry(600, 24, 12), c = new Float32Array(s.attributes.position.count * 3); s.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.dome = new THREE.Mesh(s, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); g.dome.renderOrder = -1; g.dome.frustumCulled = false; g.scene.add(g.dome); }
@@ -105,7 +108,7 @@ function adapt(raw) {
   const g = G, a = g.adapt || (g.adapt = { t: 0, n: 0, low: 0, rest: 0 }); if (!g.playing || g.going || document.hidden || raw > 0.5) { a.t = a.n = 0; return; } a.t += raw; a.n++; if (a.t < 2) return; const fps = a.n / a.t, pr = g.gl.getPixelRatio(), n = now(); a.t = a.n = 0;
   const set = v => { g.gl.setPixelRatio(v); g.gl.setSize(g.w, g.h, false); }; if (fps < 45) { if (++a.low >= 2 && pr > g.sharp * 0.66) { a.low = 0; a.rest = n + 90000; set(Math.max(g.sharp * 0.65, pr * 0.82)); } } else { a.low = 0; if (fps > 57 && pr < g.sharp - 0.01 && n > a.rest) { a.rest = n + 60000; set(Math.min(g.sharp, pr * 1.12)); } }
 }
-const SHAFT = { top: '#171a21', bottom: '#171a21', sun: 1.3, hemi: 1.6 }, A = new THREE.Color(), B = new THREE.Color(), CC = new THREE.Color();
+const SHAFT = { top: '#171a21', bottom: '#171a21', sun: 1.1, hemi: 1.3 }, A = new THREE.Color(), B = new THREE.Color(), CC = new THREE.Color();
 // s: { top, bottom, fog: [near, far] or none, sun, sunColor, hemi, dark }
 function sky(s) {
   const g = G; if (g.skyIs === s) return; g.skyIs = s; const c = g.dome.geometry.attributes.color, p = g.dome.geometry.attributes.position; A.set(s.top); B.set(s.bottom); for (let i = 0; i < c.count; i++) { CC.copy(B).lerp(A, clamp(p.getY(i) / 330, 0, 1) ** 0.7); c.setXYZ(i, CC.r, CC.g, CC.b); } c.needsUpdate = true;
@@ -121,7 +124,7 @@ function ask(action, body) {   // one at a time, a moment apart
 }
 const owns = id => { const s = G.save; return !!s && (s.items.includes(id) || s.temp.includes(id)); }, most = () => HP + (owns('sweater') ? 25 : 0);
 const UI = {
-  item: ITEM, owns, most, close: () => close(), stock: () => (G.floor && FLOORS[G.floor.id].shop ? stockOf(G.floor.n) : []),
+  item: ITEM, pic: id => G.pics && G.pics[id], owns, most, close: () => close(), stock: () => (G.floor && FLOORS[G.floor.id].shop ? stockOf(G.floor.n) : []),
   async buy(id) { const g = G, it = ITEM[id]; try { await ask('buy', it.kind === 'ride' ? { id, n: g.floor && g.floor.n } : { id }); } catch (e) { if (G === g) { g.sfx.play('no'); g.ui.say(e.message || 'That did not work. Try again.', 'bad'); } return; } if (G !== g) return; g.sfx.play('buy'); if (id === 'helmet') g.armor = 60; if (id === 'medkit') { heal(999); } if (id === 'sweater') g.hp = Math.min(most(), g.hp + 25); wearItems(); g.ui.show(); },
   // the bar at the bottom: what can be used
   async use(id) {
@@ -140,11 +143,18 @@ const HOOKS = {
 };
 function myLook() { const P = (API().me() || {}).profile || {}, own = new Set(Array.isArray(P.ownedAvatar) ? P.ownedAvatar : []), l = cleanLook(P.avatar); l.wear = l.wear.filter(id => own.has(id)); l.emotes = l.emotes.filter(id => own.has(id) || isFreeEmote(id)); for (const m in l.moves) if (!own.has(l.moves[m])) delete l.moves[m]; return l; }
 function dressMe() { const g = G, look = g.myLook = myLook(); g.look = lookHash(look); dress(g.p, look, API().avatarItems, () => G === g).then(items => { if (G === g) { g.items = items; wearItems(); } }).catch(() => {}); wearItems(); }
-// what of your items you can see on you: the helmet, the balloon, the umbrella
+// what of your items you can see on you: helmet, sneakers, balloon, and in your hand the umbrella or the flashlight
+function takeOff() { const w = G.worn; if (!w) return; G.worn = null; for (const m of w.all) m.removeFromParent(); w.k.dispose(); }
 function wearItems() {
-  const g = G; if (g.worn) g.worn.dispose(); const k = g.worn = createKit({ still: g.still }), on = id => owns(id), top = g.p.a.top(); g.p.root.add(k.root);
-  if (on('helmet') && g.armor > 0) k.ball(0, top - 0.62, 0, 2.1, 1.05, 2.1, '#e8a13a', { dome: true }).box(0, top - 0.66, 0.75, 1.9, 0.14, 1.1, '#e8a13a');
-  if (on('balloon')) k.ball(-1.5, 6.6, 0, 1.9, 2.3, 1.9, '#e0574f').cyl(-1.5, 2.6, 0, 0.03, 4.1, '#ffffff'); if (on('umbrella') && g.umbrella) k.ball(0.2, 6.1, 0, 5, 1.3, 5, '#5b8fd8', { dome: true }).cyl(1.5, 2.4, 0.4, 0.07, 4.3, '#5a3c2a'); k.finish();
+  const g = G; takeOff(); const k = createKit({ still: g.still }), J = g.p.a.joints, w = g.worn = { k, all: [], arm: 0 }, on = (make, parent, x, y, z) => { const m = k.moving(make, { parent }); m.position.set(x, y, z); w.all.push(m); return m; };
+  if (owns('helmet') && g.armor > 0) on(MODEL.helmet, J.head, 0, g.p.a.top() - J.head.position.y - 0.34, 0); if (owns('sneakers')) for (const l of ['legL', 'legR']) on(shoe, J[l], 0, -2, 0);
+  if (owns('balloon')) w.balloon = on(b => MODEL.balloon(b, 2.5), g.p.root, 1.5, 5, 0.1); if (owns('umbrella') && g.umbrella) { w.umbrella = on(MODEL.umbrella, J.armR, 0, -1.7, 0); w.umbrella.rotation.set(0.78, 0, -0.38); }
+  if (owns('torch')) { w.torch = on(MODEL.torch, J.armR, 0, -1.75, 0.1); w.torch.rotation.x = Math.PI / 2; w.torch.scale.setScalar(0.72); w.torch.visible = false; } k.finish();
+}
+// after the arms and legs have moved: the hand that holds something is out in front, and the balloon follows a little behind
+function carry(dt, t) {
+  const g = G, w = g.worn; if (!w) return; const up = w.torch && w.torch.visible ? -1.45 : w.umbrella ? -1.05 : 0; w.arm += (up - w.arm) * (1 - Math.exp(-dt * 12)); if (up && !g.emote) g.p.a.joints.armR.rotation.set(w.arm, 0, 0);
+  if (w.balloon) { const b = w.balloon.rotation, k = 1 - Math.exp(-dt * 3); b.x += (-Math.min(0.42, Math.hypot(g.run.vel.x, g.run.vel.z) * 0.014) - b.x) * k; b.z = g.still ? 0 : Math.sin(t * 1.3) * 0.05; }
 }
 function heal(n) { const g = G; if (g.dead) return; g.hp = Math.min(most(), g.hp + n); g.sfx.play('heal'); g.ui.show(); }
 function effect(id, secs) { G.effects[id] = now() + secs * 1000; if (id === 'tiny') G.sfx.play('drop'); }
@@ -164,7 +174,7 @@ function putInside() { const g = G; g.run.put(-4 + Math.random() * 8, 0.04, 6 + 
 function enter(area) {
   const g = G; g.area = area; const lobby = area === 'lobby'; g.lobby.k.root.visible = lobby; g.keeper.root.visible = lobby; g.cabin.k.root.visible = !lobby; if (g.floor) g.floor.place.k.root.visible = !lobby; for (const r of g.riders.values()) r.root.visible = !lobby;
   g.dead = 0; g.hp = most(); g.effects = {}; g.p.root.visible = true; g.p.root.scale.setScalar(1); g.trip = lobby ? null : { at: now(), n: 0 }; g.colors = () => { const s = g.p.a.skins || {}; return Object.values(s).slice(0, 5).map(m => '#' + m.color.getHexString()); };
-  if (lobby) { const s = g.lobby.spawn; g.run.enter({ walk: g.lobby.k.walk, place: {} }); g.run.put(s.x + (Math.random() - 0.5) * 10, s.y, s.z + Math.random() * 6, s.ry); g.cam.yaw = 0; sky(g.lobby.sky); g.sfx.music('lobby'); } else { dropFloor(); visit(stopAt(now())); g.run.put((Math.random() - 0.5) * 9, 0.04, 8 + Math.random() * 5, Math.PI); g.cam.yaw = 0; }
+  if (lobby) { LOOK.uLamp.value = 1; const s = g.lobby.spawn; g.run.enter({ walk: g.lobby.k.walk, place: {} }); g.run.put(s.x + (Math.random() - 0.5) * 10, s.y, s.z + Math.random() * 6, s.ry); g.cam.yaw = 0; sky(g.lobby.sky); g.sfx.music('lobby'); } else { dropFloor(); visit(stopAt(now())); g.run.put((Math.random() - 0.5) * 9, 0.04, 8 + Math.random() * 5, Math.PI); g.cam.yaw = 0; }
   g.cam.pitch = 0.26; g.cam.dist = g.cam.zoom; g.turn.stop(); wearItems(); g.ui.show();
 }
 // The server has to know that you're in, or it pays nothing. Without an answer it's asked again.
@@ -177,9 +187,10 @@ async function go(area) {
 function dropFloor() { const g = G; if (!g.floor) return; if (g.floor.place.dispose) g.floor.place.dispose(); g.floor.place.k.dispose(); g.floor = null; }
 // The floor of stop s is built (again) in front of the doors.
 function visit(s) {
-  const g = G; if (g.floor && g.floor.n === s.n) return; dropFloor(); const F = FLOORS[s.id], k = createKit({ still: g.still, low: g.settings.graphics === 'low' }), place = BUILD[s.id](k, { r: rng(s.seed), seed: s.seed, secs: F.secs, n: s.n, scene: g.scene, still: g.still }); place.k = k; k.finish(); g.scene.add(k.root); k.root.visible = g.area === 'lift';
+  const g = G; if (g.floor && g.floor.n === s.n) return; dropFloor(); const F = FLOORS[s.id], k = createKit({ still: g.still, low: g.settings.graphics === 'low' }), place = BUILD[s.id](k, { r: rng(s.seed), seed: s.seed, secs: F.secs, n: s.n, scene: g.scene, still: g.still, low: g.settings.graphics === 'low' }); place.k = k; k.finish(); g.scene.add(k.root); k.root.visible = g.area === 'lift';
   // one place to walk in: the elevator's things and the floor's
-  g.cabin.into(k.solids); const caps = (place.loose || []).slice(0, F.loose).map(q => { const m = g.capShape.clone(); m.position.set(...(typeof q === 'function' ? q(0) : q)); k.root.add(m); return { m, q, got: false }; });
+  g.cabin.into(k.solids); if (place.shed) k.solid(0, CABIN.h, -0.35, 27, 30, 0.7, { cam: false });   // outdoors: nobody gets onto the elevator's roof
+  const caps = (place.loose || []).slice(0, F.loose).map(q => { const m = g.capShape.clone(); m.position.set(...(typeof q === 'function' ? q(0) : q)); k.root.add(m); return { m, q, got: false }; });
   g.floor = { n: s.n, id: s.id, place, caps, got: 0, out: 0, was: -99 }; g.run.enter({ walk: k.walk, place }); g.cabin.shed(place.shed || null); g.umbrella = !!place.rain; seat(s, false); if (g.p) wearItems();
 }
 // Who rides along: they get off when the doors open, and the next ones wait outside and come in before they shut.
@@ -208,7 +219,7 @@ function ride(dt, ms) {
   g.floaty = during && ev === 'light'; tickFloor(dt, t); riders(dt, ms / 1000 % 9000, s, t, secs); cabinLook(t, s, during && ev === 'lights' ? (g.still ? 0.15 : 0.12 + 0.1 * Math.random()) : 1); F.was = t; return t;
 }
 function cabinLook(t, s, lit) {
-  const g = G, c = g.cabin, place = g.floor.place, open = c.doors.open > 0.02; sky(open ? place.sky : SHAFT); c.lights(lit, open && place.sky.dark); if (lit < 1 && !open) { g.hemi.intensity = 1.6 * lit; g.sun.intensity = 1.3 * lit; g.skyIs = null; }
+  const g = G, c = g.cabin, place = g.floor.place, open = c.doors.open > 0.02; sky(open ? place.sky : SHAFT); c.lights(lit, open && place.sky.dark); if (lit < 1 && !open) { g.hemi.intensity = SHAFT.hemi * lit; g.sun.intensity = SHAFT.sun * lit; g.skyIs = null; }
   c.sign.draw(String(signOf(t < -RIDE * 0.55 ? s.n - 1 : s.n))); c.press(t < 0 ? (s.n * 3) % 8 : -1); if (g.area === 'lift') { place.k.root.visible = open; for (const r of g.riders.values()) r.root.visible = open || !r.waits; }
 }
 function tickFloor(dt, t) {
@@ -250,7 +261,7 @@ function createPuffs(scene, still) {
     update(dt) { for (let i = L.length - 1; i >= 0; i--) { const q = L[i]; q.t += dt; q.vy -= 42 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; if (q.t > 1.5) L.splice(i, 1); } m.count = L.length; L.forEach((q, i) => { X.position.set(q.x, q.y, q.z); X.rotation.set(q.r + q.t * 5, q.r, q.t * 4); X.scale.setScalar(q.s * Math.min(1, (1.5 - q.t) * 2.5)); X.updateMatrix(); m.setMatrixAt(i, X.matrix); m.setColorAt(i, c.set(q.c)); }); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; },
   };
 }
-function capMesh() { const k = createKit(), m = k.moving(b => { b.cyl(0, 0, 0, 0.85, 0.34, '#d8443a', { rx: Math.PI / 2 }); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; b.box(Math.cos(a) * 0.86, Math.sin(a) * 0.86 - 0.02, 0, 0.2, 0.2, 0.34, '#b8362e', { rz: a }); } b.cyl(0, 0.0, 0, 0.55, 0.38, '#fff3e0', { rx: Math.PI / 2 }); }, { shadow: false }); m.removeFromParent(); return m; }
+function capMesh() { const k = createKit(), m = k.moving(b => b.at(0, 0, 0, { s: 0.92 }, MODEL.cap), { shadow: false }); m.removeFromParent(); return m; }
 
 // ---------------- keys, mouse and touch ----------------
 function input() {
@@ -309,7 +320,7 @@ function loop(at) {   // at: the time this picture is for. The server's clock co
   const q = g.run.pos; g.sun.target.position.set(q.x, 0, q.z); g.sun.position.set(q.x + g.sunAt[0] * 90, g.sunAt[1] * 90, q.z + g.sunAt[2] * 90); g.dome.position.copy(g.camera.position); torch(); g.puffs.update(dt); g.sfx.listen(q); bubbles();
   { const v = g.veil; v.is += clamp(v.to - v.is, -dt * 3, dt * 6); const key = v.is.toFixed(2); if (key !== v.shown) { v.shown = key; const el = $q('.ue-veil'); el.style.opacity = key; el.style.visibility = v.is < 0.01 ? 'hidden' : ''; } } g.gl.render(g.scene, g.camera);
 }
-function torch() { const g = G, on = g.torchOn !== false && owns('torch') && g.area === 'lift' && g.floor && g.floor.place.sky.dark && !g.dead; g.torch.intensity = on ? 160 : 0; if (!on) return; const q = g.run.pos, y = g.run.yaw; g.torch.position.set(q.x + Math.sin(y), q.y + 3.4, q.z + Math.cos(y)); g.torch.target.position.set(q.x + Math.sin(y) * 20, q.y + 1, q.z + Math.cos(y) * 20); }
+function torch() { const g = G, on = g.torchOn !== false && owns('torch') && g.area === 'lift' && g.floor && g.floor.place.sky.dark && !g.dead; g.torch.intensity = on ? 160 : 0; if (g.worn && g.worn.torch) g.worn.torch.visible = !!on; if (!on) return; const q = g.run.pos, y = g.run.yaw; g.torch.position.set(q.x + Math.sin(y) * 2.6 - Math.cos(y) * 1.5, q.y + 3.8, q.z + Math.cos(y) * 2.6 + Math.sin(y) * 1.5); g.torch.target.position.set(q.x + Math.sin(y) * 20, q.y + 1, q.z + Math.cos(y) * 20); }
 function you(dt, t) {
   const g = G, p = g.run, k = g.keys, F = g.area === 'lift' ? g.floor : null, n = now(); if (g.dead) { if (n > g.dead && !g.going) { g.dead = n + 9e6; go('lobby'); } return; }
   let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + g.joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + g.joy.y; if (g.chat && g.chat.typing || g.going) fx = fz = 0; const m = Math.hypot(fx, fz), fast = n < (g.effects.fast || 0), tiny = n < (g.effects.tiny || 0), e = g.effects; for (const id in e) if (n > e[id]) delete e[id];
@@ -322,7 +333,7 @@ function you(dt, t) {
   if (F && p.pos.y < (F.place.kill ?? -24)) { putInside(); hurt(F.place.fall ?? 40); if (F.place.fell) F.place.fell(ME); } if (g.area === 'lobby') { if (g.playing && !g.going && g.lobby.enter(p.pos)) go('lift'); if (p.pos.y < -20) enter('lobby'); }
   if (g.hp < most()) { g.hp = Math.min(most(), g.hp + HEAL * dt * (owns('cocoa') ? 3 : 1)); g.ui.health(); }
   if (p.moving && g.emote) endEmote(); if (g.emote && n > g.emoteEnds) endEmote(); const run = Math.hypot(p.vel.x, p.vel.z), size = tiny ? 0.5 : 1; g.p.root.scale.setScalar(g.p.root.scale.x + (size - g.p.root.scale.x) * (1 - Math.exp(-dt * 8)));
-  g.p.animate(dt, t, { speed: p.moving ? run : 0, act: p.act, emote: g.emote, lean: p.moving ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : 1 }); g.p.place(p.pos, p.yaw, p.lag, g.camera.position); if (g.net && g.playing) g.net.sendPos({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.yaw, a: p.act, hp: g.hp });
+  g.p.animate(dt, t, { speed: p.moving ? run : 0, act: p.act, emote: g.emote, lean: p.moving ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : 1 }); carry(dt, t); g.p.place(p.pos, p.yaw, p.lag, g.camera.position); if (g.net && g.playing) g.net.sendPos({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.yaw, a: p.act, hp: g.hp });
 }
 function under(movers, p) { for (const v of movers) if (Math.abs(p.y - v.y - v.h) < 0.25 && Math.abs(p.x - v.x) < v.w / 2 + 0.7 && Math.abs(p.z - v.z) < v.d / 2 + 0.7) return v; return null; }
 // what you can use: a character near you, or something of the floor

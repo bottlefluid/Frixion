@@ -25,7 +25,8 @@ export function createUi(g, UI) {
   <button type="button" class="ue-prompt hidden"><kbd>E</kbd><span></span></button><div class="ue-bar"></div><section class="ue-win hidden" role="dialog"><header><h2></h2><span class="ue-money">${CAP}<b>0</b></span><button type="button" class="ue-x" data-do="close" aria-label="Close">${svg(D('M11 11l18 18M29 11L11 29', '#f3e7cf', 3.4))}</button></header><div class="ue-body"></div></section>`; g.root.appendChild(box);
   const $ = s => box.querySelector(s), win = $('.ue-win'), body = $('.ue-body'), T = {}; let open = null, buying = '', shownCaps = null, loose = 0;
   const later = (k, f, ms) => { clearTimeout(T[k]); T[k] = setTimeout(f, ms); }, put = (el, v) => { if (el.textContent !== v) el.textContent = v; }, hide = (el, v) => el.classList.toggle('hidden', v);
-  const card = (it, right) => `<article class="ue-item"><div class="ue-pic">${svg(PIC[it.id])}</div><div class="ue-what"><b>${it.name}</b><p>${it.text}</p></div>${right}</article>`;
+  const pic = id => (UI.pic(id) ? `<img src="${UI.pic(id)}" alt="" draggable="false">` : svg(PIC[id]));   // (a drawing, should the pictures of the models be missing)
+  const card = (it, right) => `<article class="ue-item"><div class="ue-pic">${pic(it.id)}</div><div class="ue-what"><b>${it.name}</b><p>${it.text}</p></div>${right}</article>`;
   function sell(it) {
     const s = g.save, have = UI.owns(it.id), n = s.bag[it.id] || 0, full = it.kind === 'use' ? n >= it.most : have; if (full) return card(it, `<span class="ue-own">${it.kind === 'use' ? 'Full' : 'Owned'}</span>`);
     return card(it, `<div class="ue-buy">${n ? `<small>You have ${n}</small>` : ''}<button type="button" data-buy="${it.id}"${s.caps < it.price || buying ? ' disabled' : ''}>${CAP}${some(it.price)}</button></div>`);
@@ -39,7 +40,7 @@ export function createUi(g, UI) {
   };
   function draw() { if (!open || !g.save) return; const [name, make] = PAGES[open]; put($('.ue-win h2'), typeof name === 'function' ? name() : name); const y = body.scrollTop, h = make(); if (body.was !== h) { body.was = h; body.innerHTML = h; body.scrollTop = y; } win.dataset.page = open; }
   function bar() {
-    const s = g.save; if (!s) return; const l = BAR.filter(id => (ITEM[id].kind === 'use' ? s.bag[id] > 0 : UI.owns(id))), h = l.map(id => `<button type="button" data-use="${id}" class="${id === 'torch' && g.torchOn !== false ? 'on' : ''}" aria-label="${ITEM[id].name}">${svg(PIC[id])}<kbd>${BAR.indexOf(id) + 1}</kbd>${ITEM[id].kind === 'use' ? `<b>${s.bag[id]}</b>` : ''}</button>`).join(''), el = $('.ue-bar'); if (el.was !== h) { el.was = h; el.innerHTML = h; }
+    const s = g.save; if (!s) return; const l = BAR.filter(id => (ITEM[id].kind === 'use' ? s.bag[id] > 0 : UI.owns(id))), h = l.map(id => `<button type="button" data-use="${id}" class="${id === 'torch' && g.torchOn !== false ? 'on' : ''}" aria-label="${ITEM[id].name}">${pic(id)}<kbd>${BAR.indexOf(id) + 1}</kbd>${ITEM[id].kind === 'use' ? `<b>${s.bag[id]}</b>` : ''}</button>`).join(''), el = $('.ue-bar'); if (el.was !== h) { el.was = h; el.innerHTML = h; }
     const t = s.temp.filter(id => id !== 'helmet' || g.armor > 0).map(id => `<span title="${ITEM[id].name}">${svg(PIC[id])}</span>`).join(''), e = $('.ue-have'); if (e.was !== t) { e.was = t; e.innerHTML = t; }
   }
   const ui = {

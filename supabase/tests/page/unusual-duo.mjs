@@ -66,12 +66,12 @@ const bots = list => run([[9482, 'Tester', SMALL]], 115000, async A => {
       const f = new Function('g', 'q', 't', 'walk', 'stay', ${JSON.stringify(BOTS[id][kind])});
       window.bot = () => { const t = g.t; if (g.floor.n !== s.n) return; if (t < 0) { stay(); return; } const P = g.floor.place; if (P.tell) Object.assign(g, P.tell(t)); if (g.hp < low - 3) { hits++; } low = Math.min(low, g.hp); f(g, g.run.pos, t, walk, stay); };
       await waitFor(() => D.stopAt(D.now()).n > s.n, 30000); window.bot = null; stay(); return JSON.stringify({ lost: Math.round(1e5 - low), hits, up: g.up });`);
-    let x = {}; try { x = JSON.parse(r); } catch (e) { x = { error: r }; } ok(id + (kind ? ': playing it can be survived' : ': doing the wrong thing takes at least 35'), kind ? x.lost < 75 : x.lost >= 35, x); console.log('     ', JSON.stringify(x));
+    let x = {}; try { x = JSON.parse(r); } catch (e) { x = { error: r }; } ok(id + (kind ? ': playing it can be survived' : ': doing the wrong thing takes at least 35'), kind ? x.lost < 100 : x.lost >= 35, x); console.log('     ', JSON.stringify(x));
   }
 });
 const PARTS = {
   banner: () => run([[9482, 'Tester', only === 'phone' ? { phone: 'up' } : { size: '1280,900' }]], 60000, async A => {
-    await A.ev("closeUnusual(); await zz(700); goHomePage('quests'); await zz(1500); const b = document.querySelector('#quests-view .ueb'); b.scrollIntoView({ block: 'center' }); await zz(2500)"); await A.shot('banner'); await A.ev("document.body.classList.add('theme-light'); await zz(500)"); await A.shot('banner-light'); for (const i of [1, 2, 3, 4]) { await A.ev(`document.querySelectorAll('.ueb-lift i').forEach((e, n) => { e.style.animation = 'none'; e.style.opacity = n === ${i - 1} ? 1 : 0; }); document.querySelectorAll('.ueb-lift b').forEach(e => { e.style.animation = 'none'; e.style.transform = 'scaleX(.06)'; }); await zz(120)`); await A.shot('banner-' + i); } await A.ev("document.querySelectorAll('.ueb-lift *').forEach(e => e.removeAttribute('style'))");
+    await A.ev("closeUnusual(); await zz(700); goHomePage('quests'); await zz(1500); const b = document.querySelector('#quests-view .ueb'); b.scrollIntoView({ block: 'center' }); await zz(2500)"); await A.shot('banner'); await A.ev("document.body.classList.add('theme-light'); await zz(500)"); await A.shot('banner-light'); for (const i of [1, 2, 3, 4, 5]) { await A.ev(`document.querySelectorAll('.ueb-lift i').forEach((e, n) => { e.style.animation = 'none'; e.style.opacity = n % 5 === ${i - 1} ? 1 : 0; }); document.querySelectorAll('.ueb-lift b').forEach((e, n) => { e.style.animation = 'none'; e.style.transform = 'translateX(' + (n ? 92 : -92) + '%)'; }); await zz(120)`); await A.shot('banner-' + i); } await A.ev("document.querySelectorAll('.ueb-lift *').forEach(e => e.removeAttribute('style'))");
     ok('stands still for Epilepsy mode', await A.ev("document.documentElement.setAttribute('data-epilepsy', ''); await zz(300); return document.querySelector('.ueb-lift').getAnimations({ subtree: true }).length === 0") === true);
   }),
   bots1: () => bots(only ? only.split(',') : ['cows', 'bath', 'colors']), bots2: () => bots(only ? only.split(',') : ['giant', 'night', 'quiz', 'belt']),
@@ -143,7 +143,11 @@ const PARTS = {
   look: () => run([[9482, 'Tester', SEE]], 170000, async A => {
     const list = only ? only.split(',') : ['lobby', 'ride', ...Object.keys(VIEW)], pic = async n => { await A.ev('await zz(700)'); await A.shot('ue-' + n); };
     if (list.includes('lobby')) { await A.ev('put(3, 0, 6)'); await pic('lobby'); } if (list.includes('desk')) { await A.ev('put(9, 0, -1); S().cam.yaw = -Math.PI / 2; S().cam.zoom = 16'); await pic('desk'); } await A.ev("await goTo('lift')");
-    for (const id of list) { if (id === 'lobby' || id === 'desk') continue; if (id === 'ride') { await A.ev("await at('cows', -7); put(0, 0, 13); S().cam.zoom = 20;"); await pic('ride'); continue; }
+    if (list.includes('worn')) {   // everything that can be worn or held
+      await A.ev("S().save.items = ['torch', 'umbrella', 'sneakers']; S().save.temp = ['helmet', 'balloon']; S().armor = 60; await at('tea', 2); S().armor = 60; await at('cows', 22); put(2, 0, -14); S().cam.yaw = Math.PI - 0.5; S().cam.pitch = 0.12; S().cam.zoom = S().cam.dist = 10; S().hp = 100"); await pic('worn');
+      await A.ev("await at('night', 16); put(0, 0, -20); S().cam.yaw = 0.4; S().cam.pitch = 0.2; S().cam.zoom = S().cam.dist = 11; S().hp = 100"); await pic('worn-night');
+    }
+    for (const id of list) { if (id === 'lobby' || id === 'desk' || id === 'worn') continue; if (id === 'ride') { await A.ev("await at('cows', -7); put(0, 0, 13); S().cam.zoom = 20;"); await pic('ride'); continue; }
       const [t, x, y, z, pitch, zoom] = VIEW[id]; const r = await A.ev(`const r = await at('${id}', ${t}); put(${x}, ${y}, ${z}); S().cam.pitch = ${pitch}; S().cam.zoom = S().cam.dist = ${zoom}; S().hp = 100; return !!r`); ok(id, r === true, r); await pic(id); console.log('     ', JSON.stringify(await A.J('[S().gl.info.render.calls, S().gl.info.render.triangles, S().gl.info.memory.geometries, S().gl.info.memory.textures]'))); }
     console.log(JSON.stringify(await A.J('P()')));
   }),

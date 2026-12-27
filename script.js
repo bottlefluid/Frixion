@@ -32387,8 +32387,8 @@ function mountGameHubs() {
       '<span class="fgb-copy"><span class="fgf-title">Slapfall</span>' +
       '<span class="fgf-sub">3D multiplayer. Slap people off islands in the sky, unlock gloves and win tournaments.</span>' +
       '<span class="fgb-row"><span class="fgf-play">Play</span><span class="fgb-now"></span></span></span></button>' +
-      // Unusual Events (its picture is only CSS)
-      (ueSeen() ? '<button type="button" class="fg-feature ocb ueb" data-unusual="1"><span class="fgb-art" aria-hidden="true"><span class="ueb-lift"><i></i><i></i><i></i><i></i><b></b><b></b></span></span>' +
+      // Unusual Events (pictures from the game in games/unusual/banner, moved by style.css)
+      (ueSeen() ? '<button type="button" class="fg-feature ocb ueb" data-unusual="1"><span class="fgb-art" aria-hidden="true"><span class="ueb-lift"><span class="ueb-in"><i></i><i></i><i></i><i></i><i></i><b></b><b></b></span><span class="ueb-front"></span><span class="ueb-no"><i>381</i><i>382</i><i>383</i><i>384</i><i>385</i></span></span></span>' +
       '<span class="fgb-copy"><span class="fgf-title">Unusual Events</span>' +
       '<span class="fgf-sub">3D multiplayer. An elevator stops at one floor after the other, and every floor is an event. Survive to earn bottlecaps.</span>' +
       '<span class="fgb-row"><span class="fgf-play">Play</span></span></span></button>' : '') +

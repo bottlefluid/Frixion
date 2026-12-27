@@ -60,7 +60,7 @@ body.unusual-open { overflow: hidden; }
 .ue-ui .ue-prompt { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; padding: 7px 15px 7px 8px; border-radius: 9px; background: var(--plate); font-size: 17px; }
 .ue-ui .ue-prompt.hidden { display: none; }
 .ue-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 7px; }
-.ue-bar button { position: relative; width: 66px; height: 66px; padding: 11px; border: 2px solid transparent; border-radius: 9px; background: var(--plate); }
+.ue-bar button { position: relative; width: 66px; height: 66px; padding: 7px; border: 2px solid transparent; border-radius: 9px; background: var(--plate); }
 .ue-bar button:hover { background: #343b49; } .ue-bar button.on { border-color: var(--gold); }
 .ue-bar kbd { position: absolute; left: 4px; top: 4px; min-width: 17px; height: 17px; padding: 0; font-size: 11px; }
 .ue-bar b { position: absolute; right: 6px; bottom: 3px; font-size: 15px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000; }
@@ -77,7 +77,7 @@ body.unusual-open { overflow: hidden; }
 .ue-hint { padding-bottom: 12px !important; color: var(--soft); }
 .ue-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
 .ue-item { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 9px 12px 9px 10px; border-radius: 10px; background: #2d3340; }
-.ue-pic { flex: none; width: 54px; height: 54px; padding: 7px; border-radius: 9px; background: #3b4352; }
+.ue-pic { flex: none; width: 62px; height: 62px; padding: 5px; border-radius: 9px; background: #3b4352; } .ue-pic img, .ue-bar img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ue-what { flex: 1; min-width: 0; } .ue-what b { font-size: 16px; font-weight: 800; color: #fff; } .ue-what p { font-size: 13.5px; font-weight: 600; line-height: 1.25; color: #cfc8b8; }
 .ue-buy { display: flex; flex-direction: column; align-items: center; gap: 3px; } .ue-buy small { font-size: 12px; color: var(--soft); }
 .ue-buy button { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 13px 0 9px; border-radius: 8px; background: #3f8a4a; color: #fff; font-size: 16px; font-weight: 800; transition: background .15s; } .ue-buy button:hover { background: #4a9d56; }
@@ -108,7 +108,7 @@ body.unusual-open { overflow: hidden; }
 #unusual.ue-touch .oc-chat { top: 52px; left: calc(8px + var(--sl)); width: min(250px, calc(var(--w) * .3)); }
 .ue-touch .ue-top { top: 6px; right: calc(10px + var(--sr)); gap: 5px; } .ue-touch .ue-hp { width: 168px; height: 20px; } .ue-touch .ue-caps { height: 30px; font-size: 16px; } .ue-touch .ue-caps svg { width: 20px; height: 20px; }
 .ue-touch .ue-mid { top: 6px; } .ue-touch .ue-title { top: 44px; } .ue-touch .ue-watch { font-size: 14px; } .ue-touch .ue-next { font-size: 12.5px; }
-.ue-touch .ue-bar { bottom: 8px; } .ue-touch .ue-bar button { width: 52px; height: 52px; padding: 8px; } .ue-touch .ue-bar kbd { display: none; } .ue-touch .ue-says { bottom: 72px; } .ue-touch .ue-paid { top: 27%; padding: 8px 20px; } .ue-touch .ue-paid span { font-size: 25px; }
+.ue-touch .ue-bar { bottom: 8px; } .ue-touch .ue-bar button { width: 52px; height: 52px; padding: 5px; } .ue-touch .ue-bar kbd { display: none; } .ue-touch .ue-says { bottom: 72px; } .ue-touch .ue-paid { top: 27%; padding: 8px 20px; } .ue-touch .ue-paid span { font-size: 25px; }
 .ue-touch .ue-win { z-index: 14; width: min(620px, calc(var(--w) - 24px - 2 * var(--sl))) !important; max-height: calc(var(--h) - 16px); } .ue-touch .ue-win header { height: 46px; } .ue-touch .ue-win h2 { font-size: 19px; } .ue-touch .ue-list { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); } .ue-touch .ue-item { min-height: 62px; padding: 6px 9px 6px 7px; gap: 9px; } .ue-touch .ue-pic { width: 44px; height: 44px; padding: 5px; } .ue-touch .ue-what b { font-size: 14.5px; } .ue-touch .ue-what p { font-size: 12.5px; }
 .ue-touch:has(.ue-ui.is-open) .ue-pad, .ue-touch:has(.ue-ui.is-open) .oc-chat { visibility: hidden; }
 

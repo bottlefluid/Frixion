@@ -1,65 +1,121 @@
 // Unusual Events: the elevator and the lobby. The elevator never moves: its doors shut, the floor in front of them is
 // taken away and the next one is built there. Its doors look to -z, and every floor begins at z = 0.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { createKit } from './build.js';
+import { createKit, LOOK } from './build.js';
+import { onWall, beside, panels, cornice, skirting, handrail, portal, picture, sofa, tableRound, bunch, potPlant, standLamp, tableLamp, chandelier, rug, umbrellas, suitcase, shelfRow, drawOn, shadeOf, BRASS, INK, CREAM } from './things.js';
 
 export const CABIN = { x: 12, z: 23, h: 14, door: 5.5, tall: 9.5 };   // from -x to x, from 0 to z
+const PI = Math.PI, WALNUT = '#7d4c31', OAK = '#a8703f';
 export const inCabin = p => p.z > -0.2 && Math.abs(p.x) < CABIN.x + 1 && p.z < CABIN.z + 1 && p.y < CABIN.h;
 export const SPOTS = [[-9.4, 15], [9.4, 14], [-9.6, 5.6]];        // where characters stand
 const smooth = k => k * k * (3 - 2 * k), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-// Two sliding doors in a wall at z (they're seen from both sides). open: 0 shut to 1. An open wing gets narrower, as if it
-// went into the wall.
+// Two sliding doors in a wall at z, seen from both sides. An open wing is inside the wall: what is past the doorway isn't
+// drawn. Shut, their two halves make one picture, a brass sun.
 function doors(k, z, hard) {
-  const { door: d, tall: h } = CABIN, wing = c => k.moving(b => b.box(0, 0, 0, 1, h, 0.36, c)), L = wing('#cfd4dc'), R = wing('#c3c9d2'); const box = k.solid(0, 0, z, d * 2, h, 0.6); let shut = true, is = -1;
-  return { get open() { return is; }, set(o) { o = clamp(o, 0, 1); if (o === is) return; is = o; const w = Math.max(0.25, d * (1 - smooth(o))); L.scale.x = R.scale.x = w; L.position.set(w / 2 - d, 0, z); R.position.set(d - w / 2, 0, z); const s = o < 0.35; if (s !== shut) { shut = s; hard(box, s); } } };
+  const { door: d, tall: h } = CABIN, cut = k.dye('#ffffff'); cut.clippingPlanes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), d), new THREE.Plane(new THREE.Vector3(-1, 0, 0), d)];
+  const wing = s => { const m = k.moving(b => { const q = { of: 'metal', solid: false, j: 0 }; b.box(0, 0, 0, d, h, 0.3, '#aeb6c2', { ...q, cut: 0.05 });
+    for (const f of [0, PI]) b.at(0, 0, 0, f, w => { const e = f ? -s : s, X = x => e * x; for (const y of [0.5, h - 0.8]) w.box(0, y, 0.16, d - 0.7, 0.3, 0.1, BRASS, q); w.box(X(d / 2 - 0.42), 0.5, 0.16, 0.16, h - 1, 0.1, BRASS, q); w.box(0, 0.95, 0.15, d - 1.3, 1.5, 0.08, '#8b94a2', { ...q, of: 'ribs', size: 0.36 });
+      // half a sun: rays out from the middle of the doors
+      w.at(X(-d / 2), 4.7, 0.16, 0, r => { for (let i = 0; i < 9; i++) { const a = -PI / 2 + i * PI / 8, l = i % 2 ? 2.7 : 3.5; r.at(0, 0, 0, { rz: e > 0 ? a : PI - a }, y => y.plate([[0.95, -0.05], [l, -0.17], [l + 0.18, 0], [l, 0.17], [0.95, 0.05]], 0.1, 0, 0, 0, BRASS, { ...q, cut: 0.03 })); } });
+      for (const [a, z] of [[0.95, 0.18], [0.72, 0.27], [0.36, 0.34]]) w.plate(Array.from({ length: 15 }, (_, i) => [X(-d / 2) + e * a * Math.cos((i / 14 - 0.5) * PI), 4.7 + e * a * Math.sin((i / 14 - 0.5) * PI)]), 0.12, 0, 0, z, BRASS, { ...q, cut: 0.03 }); }); }, { fine: 0.4 }); m.material = cut; return m; }, L = wing(-1), R = wing(1); const box = k.solid(0, 0, z, d * 2, h, 0.6); let shut = true, is = -1;
+  return { get open() { return is; }, set(o) { o = clamp(o, 0, 1); if (o === is) return; is = o; const w = d / 2 + (d - 0.12) * smooth(o); L.position.set(-w, 0, z); R.position.set(w, 0, z); const s = o < 0.35; if (s !== shut) { shut = s; hard(box, s); } } };
+}
+// how an open floor sees the elevator: a small brick house of its own. o: { wall, of, two, trim, roof }
+function house(b, { wall = '#b5563f', of = 'brick', two = '#dccfb8', trim = '#e6dcc8', roof = '#5a6470', base = '#8f8a80' } = {}) {
+  const { x, z, h, door, tall } = CABIN, X = x + 1, Z = z + 1, H = h + 1, f = -0.4, q = { of, two, size: 2.4 }, t = { of: 'stone', solid: false, j: 0.02 };
+  b.sheet([-door, 0, f], [-X, 0, f], [-X, H, f], [-door, H, f], wall, { ...q, from: [door, 0] }); b.sheet([X, 0, f], [door, 0, f], [door, H, f], [X, H, f], wall, { ...q, from: [-X, 0] }); b.sheet([door, tall, f], [-door, tall, f], [-door, H, f], [door, H, f], wall, { ...q, from: [-door, tall] });
+  b.sheet([-X, 0, f], [-X, 0, Z], [-X, H, Z], [-X, H, f], wall, q); b.sheet([X, 0, Z], [X, 0, f], [X, H, f], [X, H, Z], wall, q); b.sheet([X, 0, Z], [X, H, Z], [-X, H, Z], [-X, 0, Z], wall, { ...q, seg: 9 });
+  for (const s of [-1, 1]) { b.box(s * (X + door + 1) / 2, 0, f - 0.1, X - door - 1, 1.1, 0.5, base, t); b.box(s * X, 0, Z / 2, 0.5, 1.1, Z + 1, base, t); for (let i = 0; i < 9; i++) b.box(s * (X - (i % 2 ? 0.5 : 0.75) + 0.12), 1.1 + i * 1.5, f + (i % 2 ? 0.75 : 0.5) - 0.12, i % 2 ? 1 : 1.5, 1.42, i % 2 ? 1.5 : 1, trim, { ...t, cut: 0.09 }); }
+  b.box(0, H - 0.1, Z / 2, X * 2 + 1.6, 0.55, Z + 2, trim, t); b.box(0, H - 0.6, Z / 2, X * 2 + 0.8, 0.5, Z + 1.2, trim, t);
+  // the roof: rows of tiles up to a ridge
+  const top = 6.4, W = X + 1.5, a = Math.atan2(top, W), L = Math.hypot(top, W), n = b.low ? 5 : 9; for (const s of [-1, 1]) for (let i = 0; i < n; i++) { const m = (i + 0.5) / n, y = H + 0.42 + m * top; b.box(s * W * (1 - m), y - 0.1, Z / 2, L / n + 0.24, 0.26, Z + 2.6, i % 2 ? roof : shadeOf(roof, 1.09), { of: 'ribs', size: 1.1, rz: -s * (a - 0.07), solid: false, cut: 0.05 }); }
+  for (const e of [f - 0.2, Z + 0.3]) b.plate([[-W + 0.6, 0], [W - 0.6, 0], [0, top - 0.3]], 0.5, 0, H + 0.4, e, wall, { of, two, size: 2.4 }); b.cyl(0, H + top + 0.12, -0.8, 0.42, Z + 2.8, roof, { rx: PI / 2, solid: false, of: 'stone' });
+  b.lathe(0, H + 2.4, f - 0.5, [[0, 0], [1.25, 0], [1.25, 0.18], [1, 0.26], [0, 0.26]], trim, { rx: -PI / 2, of: 'stone' }); b.lathe(0, H + 2.4, f - 0.72, [[0, 0], [0.92, 0], [0.92, 0.05], [0, 0.05]], '#cfe3e6', { rx: -PI / 2, of: 'gloss' });
+  b.at(0, 0, f, PI, w => portal(w)); for (const s of [-1, 1]) { b.tube([[s * 8.6, 8.2, f], [s * 8.6, 8.5, f - 1], [s * 8.6, 8.1, f - 1.3]], 0.09, INK, { bend: 3 }); b.lathe(s * 8.6, 6.7, f - 1.3, [[0, 0], [0.24, 0.05], [0.4, 1.1], [0.52, 1.14], [0.12, 1.5], [0, 1.5]], INK, { of: 'metal', n: 8 }); b.lathe(s * 8.6, 6.82, f - 1.3, [[0.27, 0], [0.43, 0.96]], '#ffe2a0', { glow: true, n: 8, shade: false }); }
 }
 
 export function buildCabin(o) {
-  const k = createKit(o), { x, z, h, door, tall } = CABIN; let floor = null, gated = true, shed = null, shedIs = '';
+  const k = createKit(o), { x, z, h, door, tall } = CABIN, R = [-x, 0, x, z]; let floor = null, gated = true, hut = null, shedIs = '';
   // the solid things of the elevator are also in the floor in front of it, because you walk in both at once
   const hard = (b, on) => { for (const s of [k.solids, floor]) if (s) { if (on) s.add(b); else s.remove(b); } };
-  k.ground(-x, 0, x, z, 0, '#b5473c', { size: 5, two: '#a83f35' }); k.walls(-x, 0, x, z, 0, h, '#e9dcc3', { skip: 'n' }); k.ground(-door, -1, door, 0, 0.03, '#8d95a3');   // (the last one is the sill)
-  const hole = { holes: [{ side: 'n', from: -door, to: door, h: tall }], skip: 'swe' }, front = k.moving(b => { b.walls(-x, 0, x, z, 0, h, '#e9dcc3', hole); b.box(8, 3.4, 0.15, 1.8, 3.6, 0.3, '#5b6472'); for (const s of [-1, 1]) b.box(s * (door + 0.4), 0, 0.2, 0.8, tall + 0.8, 0.4, '#d8b25a'); b.box(0, tall, 0.2, door * 2 + 1.6, 0.8, 0.4, '#d8b25a'); }, { shadow: false });
-  for (const s of [-1, 1]) { k.solid(s * (x + door) / 2, 0, -0.3, x - door, h, 0.6); k.box(s * (x - 0.3), 4.2, z / 2, 0.5, 0.4, z - 2, '#d8b25a', { solid: false }); }
-  k.solid(0, tall, -0.3, door * 2, h - tall, 0.6); k.strip(-x, 0, x, z, 0, 4, '#8a5a3c', 0.06, 'swe'); k.box(0, 4.2, z - 0.3, x * 2 - 1, 0.4, 0.5, '#d8b25a', { solid: false });
-  const buttons = []; for (let i = 0; i < 8; i++) { const b = k.moving(b => b.cyl(0, -0.1, 0, 0.26, 0.2, '#ffffff', { rx: Math.PI / 2 }), { glow: true, shadow: false }); b.position.set(7.6 + (i % 2) * 0.8, 3.95 + (i >> 1) * 0.75, 0.4); b.material = k.keep(new THREE.MeshBasicMaterial({ color: '#c9ced6' })); front.add(b); buttons.push(b); }
-  const lamp = k.moving(b => b.box(0, 0, 0, 9, 0.3, 5, '#ffffff'), { glow: true, shadow: false }); lamp.position.set(0, h - 0.4, z / 2); lamp.material = k.keep(new THREE.MeshBasicMaterial({ color: '#fff3d0' }));
-  const sign = k.sign('1', 0, h - 1, 0.1, 3.6, 1.4, { back: '#1c2028', color: '#ffb347', parent: front }), light = k.live(new THREE.PointLight('#ffe6b8', 0, 40, 1.2)); light.position.set(0, h - 2.5, z / 2);
-  k.ceil(-x, 0, x, z, h, '#f4ead6'); k.finish(); const D = doors(k, 0, hard), gate = k.solid(0, 0, -1.6, door * 2, tall, 0.8, { cam: false });
+  // the floor: a carpet with a border on wooden boards, and the metal sill of the doors
+  k.ground(-x, 0, x, z, 0, OAK, { of: 'planks', two: '#8f5c35', size: 1.1 }); rugIn(k); k.ground(-door, -1, door, 0, 0.03, '#8d95a3', { of: 'ribs', size: 0.25 });
+  k.lamp(0, h - 1.6, z / 2, { p: 0.95, r: 24, color: '#ffdca8' }); for (const s of [-1, 1]) for (const e of [4, z - 4]) k.lamp(s * (x - 2.6), h - 1.2, e, { p: 0.55, r: 11, color: '#ffd9a0' });
+  k.walls(...R, 0, h, '#e6d8bb', { of: 'bloom', two: '#c9a468', size: 3, skip: 'n' });
+  for (const s of 'swe') onWall(k, R, s, (q, w) => {
+    const n = s === 's' ? 3 : 3, p = w / n; panels(q, -w / 2, w / 2, 4.1, WALNUT, { each: 3.8 }); handrail(q, -w / 2 + 1, w / 2 - 1, 5.1); cornice(q, -w / 2, w / 2, h, WALNUT, 1.1, { of: 'wood' });
+    for (let i = 0; i <= n; i++) { const X = -w / 2 + i * p, e = i === 0 ? 0.45 : i === n ? -0.45 : 0; q.box(X + e, 4.3, 0.17, 0.9, h - 5.6, 0.34, WALNUT, { of: 'wood', solid: false, cut: 0.1 }); q.box(X + e, 4.6, 0.32, 0.4, h - 6.3, 0.14, shadeOf(WALNUT, 1.2), { of: 'wood', solid: false }); q.box(X + e, 4.3, 0.24, 1.1, 0.42, 0.5, BRASS, { of: 'metal', solid: false }); q.box(X + e, h - 1.75, 0.24, 1.1, 0.42, 0.5, BRASS, { of: 'metal', solid: false }); }
+  });
+  onWall(k, R, 's', q => { picture(q, 0, 5.9, 5.6, 5.2, 'moon'); q.at(-7.7, 6.2, 0, 0, b => { b.box(0, 0, 0.14, 4.6, 3, 0.28, BRASS, { of: 'metal', solid: false }); drawOn(b, 0, 1.5, 0.3, 4.2, 2.6, (g, w, h2) => { g.fillStyle = '#2c241f'; g.fillRect(0, 0, w, h2); g.fillStyle = '#f0dcae'; g.textAlign = 'center'; g.font = `700 ${h2 * 0.17}px "Trebuchet MS", sans-serif`; ['Room for', '8 people', 'or 1 cow'].forEach((l, i) => g.fillText(l, w / 2, h2 * (0.32 + i * 0.25))); }, { px: 70 }); });
+    q.at(7.7, 5.9, 0, 0, b => { b.box(0, 0, 0.35, 2.2, 3, 0.7, '#b5473c', { solid: false, cut: 0.14 }); b.box(0, 0.24, 0.72, 1.7, 2.5, 0.1, '#cf5a4c', { solid: false }); b.tube([[-0.5, 1, 0.85], [-0.5, 1.2, 1.05], [-0.5, 2.1, 1.05], [-0.5, 2.3, 0.85]], [0.2, 0.13, 0.13, 0.2], INK, { bend: 4 }); b.tube([[-0.5, 1, 0.9], [-0.2, 0.4, 0.95], [0.3, 0.3, 0.9], [0.5, 0.9, 0.8]], 0.05, INK, { bend: 5 }); for (let i = 0; i < 9; i++) b.cyl(0.18 + (i % 3) * 0.28, 1.2 + Math.floor(i / 3) * 0.3, 0.77, 0.1, 0.08, CREAM, { rx: PI / 2, n: 8, solid: false }); }); });
+  // the front wall with the buttons is a piece of its own
+  const hole = { holes: [{ side: 'n', from: -door, to: door, h: tall }], skip: 'swe', of: 'bloom', two: '#c9a468', size: 3 }, front = k.moving(b => {
+    b.walls(...R, 0, h, '#e6d8bb', hole); for (const [a, c] of beside(x * 2, -door - 1.05, door + 1.05)) panels(b, a, c, 4.1, WALNUT, { each: 5.4 }); cornice(b, -x, x, h, WALNUT, 1.1, { of: 'wood' }); portal(b, { button: false });
+    b.at(8, 3.15, 0, 0, p => { const q = { of: 'metal', solid: false, j: 0 }; p.box(0, 0, 0.22, 2.5, 4.9, 0.44, BRASS, { ...q, cut: 0.14 }); p.box(0, 0.2, 0.42, 2.1, 4.5, 0.1, shadeOf(BRASS, 0.72), q); for (const i of [-1, 1]) for (const y of [0.12, 4.62]) p.cyl(i * 1.08, y, 0.47, 0.08, 0.06, shadeOf(BRASS, 0.6), { ...q, rx: PI / 2, n: 8 });
+      for (let i = 0; i < 8; i++) p.ring((i % 2 ? 0.4 : -0.4), 0.8 + (i >> 1) * 0.75, 0.48, 0.34, BRASS, { of: 'metal', t: 0.05 }); p.box(0, 3.95, 0.48, 1.5, 0.6, 0.06, INK, { solid: false }); for (let i = 0; i < 5; i++) p.box(0, 4.03 + i * 0.1, 0.52, 1.3, 0.04, 0.04, '#6b7280', { solid: false, cut: 0 }); });
+  }, { shadow: false, lamps: true, fine: 0.5 });
+  for (const s of [-1, 1]) k.solid(s * (x + door) / 2, 0, -0.3, x - door, h, 0.6); k.solid(0, tall, -0.3, door * 2, h - tall, 0.6);
+  const buttons = []; for (let i = 0; i < 8; i++) { const b = k.moving(b => b.lathe(0, 0, 0, [[0, 0], [0.24, 0], [0.24, 0.1], [0.17, 0.17], [0, 0.19]], '#ffffff', { rx: PI / 2, n: 14 }), { glow: true, shadow: false }); b.position.set(7.6 + (i % 2) * 0.8, 3.95 + (i >> 1) * 0.75, 0.46); b.material = k.keep(new THREE.MeshBasicMaterial({ color: '#c9ced6' })); front.add(b); buttons.push(b); }
+  // the ceiling: beams with panels between them, and a pane of milk glass in the middle
+  k.solid(0, h - 1.3, z / 2, x * 2, 1.3, z); k.ceil(-x, 0, x, z, h, '#d9c7a4', { of: 'wood' }); const beam = { of: 'wood', solid: false }; for (const s of [-1, 1]) { k.box(s * 5.4, h - 0.7, z / 2, 0.9, 0.7, z, WALNUT, beam); k.box(0, h - 0.7, z / 2 + s * 4, x * 2, 0.7, 0.9, WALNUT, beam); k.box(s * 4.75, h - 0.86, z / 2, 0.4, 0.7, 7.1, BRASS, { of: 'metal', solid: false }); k.box(0, h - 0.86, z / 2 + s * 3.35, 9.9, 0.7, 0.4, BRASS, { of: 'metal', solid: false }); for (const e of [4, z - 4]) { k.ring(s * (x - 2.6), h - 0.1, e, 0.75, BRASS, { of: 'metal', rx: PI / 2, t: 0.14 }); k.lathe(s * (x - 2.6), h - 0.16, e, [[0, 0], [0.56, 0.06], [0.56, 0.1], [0, 0.1]], '#fff3d0', { glow: true }); } } for (const i of [-1, 0, 1]) k.box(i * 2.4, h - 0.62, z / 2, 0.16, 0.3, 6.6, BRASS, { of: 'metal', solid: false });
+  const lamp = k.moving(b => b.box(0, 0, 0, 9.3, 0.2, 6.4, '#ffffff'), { glow: true, shadow: false }); lamp.position.set(0, h - 0.45, z / 2); lamp.material = k.keep(new THREE.MeshBasicMaterial({ color: '#fff3d0' }));
+  k.moving(b => { b.box(0, h - 2.95, 0.3, 4.6, 1.95, 0.5, BRASS, { of: 'metal', cut: 0.16 }); }, { shadow: false, parent: front }); const sign = k.sign('1', 0, h - 1.98, 0.58, 3.7, 1.4, { back: '#1c2028', color: '#ffb347', parent: front }), light = k.live(new THREE.PointLight('#ffe6b8', 0, 40, 1.2)); light.position.set(0, h - 2.5, z / 2);
+  k.finish(); const D = doors(k, 0, hard), gate = k.solid(0, 0, -1.6, door * 2, tall, 0.8, { cam: false });
   return {
     k, doors: D, sign,
     into(solids) { floor = solids; for (const b of k.solids.all) solids.add(b); },
     // on: 0 dark to 1. dark: how dark it is outside, so the light counts there. press: which button is lit
-    lights(on, dark) { lamp.material.color.set('#fff3d0').multiplyScalar(0.18 + 0.82 * on); light.intensity = on * (dark ? 34 : 0); },
+    lights(on, dark) { LOOK.uLamp.value = 0.06 + 0.94 * on; lamp.material.color.set('#fff3d0').multiplyScalar(0.18 + 0.82 * on); light.intensity = on * (dark ? 34 : 0); },
     press(i) { buttons.forEach((b, n) => b.material.color.set(n === i ? '#ffb347' : '#c9ced6')); },
     gate(on) { if (on !== gated) { gated = on; hard(gate, on); } },
-    // What the elevator looks like from an open floor: a small house around it in one color (a room has its own wall there).
-    shed(c) {
-      if ((c || '') === shedIs) return; shedIs = c || ''; if (shed) { shed.removeFromParent(); shed = null; } if (!c) return;
-      const X = x + 0.8, Z = z + 0.8, H = h + 1; shed = k.moving(b => { const f = -0.35; b.quad([-door, 0, f], [-X, 0, f], [-X, H, f], [-door, H, f], c); b.quad([X, 0, f], [door, 0, f], [door, H, f], [X, H, f], c); b.quad([door, tall, f], [-door, tall, f], [-door, H, f], [door, H, f], c);
-        b.quad([-X, 0, f], [-X, 0, Z], [-X, H, Z], [-X, H, f], c); b.quad([X, 0, Z], [X, 0, f], [X, H, f], [X, H, Z], c); b.quad([-X, H, Z], [X, H, Z], [X, H, f], [-X, H, f], c); for (const s of [-1, 1]) b.box(s * (door + 0.4), 0, f, 0.8, tall + 0.8, 0.5, '#d8b25a'); b.box(0, tall, f, door * 2 + 1.6, 0.8, 0.5, '#d8b25a'); });
-    },
+    // the house around it on an open floor (a room has its own wall there). c: see house(), or a color
+    shed(c) { const key = c ? JSON.stringify(c) : ''; if (key === shedIs) return; shedIs = key; if (hut) { hut.dispose(); hut = null; } if (c) { hut = createKit(o); hut.moving(b => house(b, typeof c === 'string' ? { wall: c } : c), { fine: 1 }); hut.finish(); k.root.add(hut.root); } },
   };
 }
+function rugIn(k) { const { x, z } = CABIN; k.at(0, 0, z / 2 + 0.2, 0, q => rug(q, x * 2 - 1.6, z - 1.8, '#8e332c', { two: '#d9b26a', band: 0.7, fringe: false, mid: '#a5423a' })); }
 
-// The lobby: a plain hotel hall. The elevator's doors are in its far wall, open whenever its floor can be entered.
+// The lobby: the hall of an old hotel. The elevator's doors are in its far wall, open whenever its floor can be entered.
 export const LOBBY = { x: 24, z0: -26, z1: 20 };
 export function buildLobby(o) {
-  const k = createKit(o), L = LOBBY, { door, tall } = CABIN, H = 15;
-  k.ground(-L.x, L.z0, L.x, L.z1, 0, '#efe6d4', { size: 4, two: '#d9cbb2' }); k.walls(-L.x, L.z0, L.x, L.z1, 0, H, '#7fa39a', { holes: [{ side: 'n', from: -door, to: door, h: tall }] });
-  k.strip(-L.x, L.z0, L.x, L.z1, 0, 3.4, '#3f5a54', 0.06, 'swe'); k.strip(-L.x, L.z0, -door - 1.2, L.z1, 0, 3.4, '#3f5a54', 0.06, 'n'); k.strip(door + 1.2, L.z0, L.x, L.z1, 0, 3.4, '#3f5a54', 0.06, 'n');
-  for (const s of [-1, 1]) k.box(s * (door + 0.6), 0, L.z0 + 0.3, 1.2, tall + 1.2, 0.8, '#d8b25a', { solid: false }); k.box(0, tall, L.z0 + 0.3, door * 2 + 2.4, 1.2, 0.8, '#d8b25a', { solid: false });
-  k.box(0, 0, L.z0 - 5, door * 2, 0.02, 10, '#b5473c', { solid: false }); k.solid(0, -4, L.z0 - 5, door * 2 + 2, 4, 10); k.quad([-door - 2, 0, L.z0 - 9], [door + 2, 0, L.z0 - 9], [door + 2, tall + 1, L.z0 - 9], [-door - 2, tall + 1, L.z0 - 9], '#e9dcc3');
-  k.ceil(-L.x, L.z0, L.x, L.z1, H, '#f4ead6'); k.ground(-4, L.z0 + 1, 4, L.z1 - 8, 0.03, '#b5473c');   // (the carpet)
-  // the reception: a counter with a shelf behind it. The shop is its menu
-  k.box(16, 0, -4, 3, 4, 14, '#8a5a3c'); k.box(16, 4, -4, 3.8, 0.5, 14.8, '#d8b25a'); k.box(23, 0, -4, 1.6, 9, 12, '#6d4630'); k.box(19.6, 0, -4, 3.4, 2.6, 13, '#6d4630'); for (let i = 0; i < 3; i++) k.box(22.4, 2.4 + i * 2.4, -4, 2, 0.3, 12, '#8a5a3c', { solid: false });
-  const goods = ['#e0574f', '#f2bc49', '#5b8fd8', '#6fb36a', '#e88fb2']; for (let r = 0; r < 3; r++) for (let i = 0; i < 5; i++) k.box(22.3, 2.7 + r * 2.4, -8.4 + i * 2.2, 0.9, 1 + ((i * 7 + r * 3) % 3) * 0.3, 1.1, goods[(i + r * 2) % 5], { solid: false });
-  k.sign('Shop', 23.6, 11.4, -4, 9, 2.6, { ry: -Math.PI / 2, back: '#3f5a54' });
-  // seats and plants
-  for (const z of [-10, 4]) { k.box(-20, 0, z, 4, 1.8, 9, '#c8793f'); k.box(-22, 0, z, 1.4, 4.4, 9, '#b56a35'); }
-  k.cyl(-14.5, 0, -3, 1.8, 1.8, '#8a5a3c'); for (const [x, z] of [[-20.5, -21.5], [20.5, -21.5], [-20.5, 15.5], [20.5, 15.5]]) { k.cyl(x, 0, z, 1.5, 2.4, '#d9cbb2'); k.ball(x, 2, z, 4.6, 6, 4.6, '#5f9a5c'); }
-  const sign = k.sign('Floor 1', 0, tall + 2.7, L.z0 + 0.35, 9, 2.2, { back: '#1c2028', color: '#ffb347' });
-  k.finish(); const D = doors(k, L.z0 - 0.1, (b, on) => (on ? k.solids.add(b) : k.solids.remove(b)));
-  return { k, doors: D, sign, keeper: [19, -4, -Math.PI / 2, 2.6], spawn: { x: 0, y: 0, z: 9, ry: Math.PI }, kill: -30, enter: p => p.z < L.z0 - 2.6, desk: { x: 14, y: 0, z: -4, r: 8 }, sky: { top: '#7fa39a', bottom: '#7fa39a', fog: null, sun: 1.5, hemi: 1.5 } };
+  const k = createKit(o), L = LOBBY, { door, tall } = CABIN, H = 15, R = [-L.x, L.z0, L.x, L.z1], GREEN = '#6f978c', DARK = '#6b432d', metal = { of: 'metal', solid: false }, wood = { of: 'wood', solid: false };
+  // stone tiles, the walls with their panels, the ceiling
+  k.ground(...R, 0, '#eee4d0', { size: 4, two: '#cdbb9d' }); k.walls(...R, 0, H, GREEN, { of: 'bloom', two: '#c3cda9', size: 3.4, holes: [{ side: 'n', from: -door, to: door, h: tall }] }); k.ceil(...R, H, '#efe3cb');
+  for (const s of 'nswe') onWall(k, R, s, (q, w) => { const gap = s === 'n' ? beside(w, -door - 1.05, door + 1.05) : s === 's' ? beside(w, -6.4, 6.4) : [[-w / 2, w / 2]]; for (const [a, b] of gap) panels(q, a, b, 4.2, DARK, { each: 4.2 }); cornice(q, -w / 2, w / 2, H, '#efe3cb', 1.5); for (const e of s === 'n' || s === 's' ? [-L.x + 0.6, -11.5, 11.5, L.x - 0.6] : [-7.6, 7.6]) { q.box(e, 4.4, 0.24, 1.3, H - 6.2, 0.48, '#efe3cb', { of: 'ribs', size: 0.44, solid: false }); q.box(e, 4.3, 0.34, 1.7, 0.5, 0.68, '#efe3cb', { solid: false }); q.box(e, H - 2.5, 0.34, 1.8, 0.6, 0.7, '#efe3cb', { solid: false }); } });
+  for (const x of [-16, 0, 16]) for (const s of [-1, 1]) k.box(x + s * 4.6, H - 0.55, -3, 0.8, 0.55, 46, '#e2d3b4', { solid: false }); for (const z of [-19, -8, 3, 14]) k.box(0, H - 0.5, z, 48, 0.5, 0.8, '#e2d3b4', { solid: false });
+  // the way to the elevator: a carpet, and what is behind the open doors
+  k.at(0, 0, -7, 0, q => rug(q, 9, 35, '#8e332c', { two: '#d9b26a', band: 0.7, fringe: false, mid: '#a5423a' })); k.ground(-door, L.z0 - 10, door, L.z0, 0.02, '#a5423a', { of: 'carpet', solid: false }); k.solid(0, -4, L.z0 - 5, door * 2 + 2, 4, 10); k.sheet([-door - 2, 0, L.z0 - 9], [door + 2, 0, L.z0 - 9], [door + 2, tall + 1, L.z0 - 9], [-door - 2, tall + 1, L.z0 - 9], '#e6d8bb', { of: 'bloom', two: '#c9a468', size: 3 }); for (const s of [-1, 1]) k.sheet(...(s < 0 ? [[-door - 1.5, 0, L.z0], [-door - 1.5, 0, L.z0 - 9], [-door - 1.5, tall + 1, L.z0 - 9], [-door - 1.5, tall + 1, L.z0]] : [[door + 1.5, 0, L.z0 - 9], [door + 1.5, 0, L.z0], [door + 1.5, tall + 1, L.z0], [door + 1.5, tall + 1, L.z0 - 9]]), '#e6d8bb', { of: 'bloom', two: '#c9a468', size: 3 }); k.at(0, 0, L.z0 - 9, 0, q => { panels(q, -door - 1.5, door + 1.5, 4.1, WALNUT); handrail(q, -door - 1, door + 1, 5.1); }); k.lamp(0, 8, L.z0 - 4.5, { r: 14, p: 1.1 });
+  onWall(k, R, 'n', q => { portal(q); q.box(0, tall + 1.5, 0.3, 9.8, 2.6, 0.5, BRASS, { ...metal, cut: 0.2 }); picture(q, -17.6, 5.6, 7, 5.4, 'lake'); picture(q, 17.6, 5.6, 7, 5.4, 'cow'); });
+  const sign = k.sign('Floor 1', 0, tall + 2.8, L.z0 + 0.58, 8.8, 1.9, { back: '#1c2028', color: '#ffb347' });
+  // the way out, shut for the night: two glass doors with the street behind them
+  onWall(k, R, 's', q => { q.box(0, 0, 0.1, 12, 10.4, 0.2, '#23405a', { solid: false, of: 'gloss' }); drawOn(q, 0, 5.2, 0.22, 11.4, 10, (g, w, h) => { const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, '#1d2b44'); s.addColorStop(1, '#4e6379'); g.fillStyle = s; g.fillRect(0, 0, w, h); for (let i = 0; i < 7; i++) { const x = w * i / 7, t = h * (0.24 + ((i * 7) % 5) * 0.08); g.fillStyle = i % 2 ? '#24344a' : '#2b3d55'; g.fillRect(x, t, w / 7 + 1, h); g.fillStyle = '#f2cf86'; for (let j = 0; j < 14; j++) if ((i * 5 + j * 3) % 4 === 0) g.fillRect(x + w * (0.02 + (j % 3) * 0.042), t + h * (0.05 + Math.floor(j / 3) * 0.09), w * 0.022, h * 0.04); } g.fillStyle = '#39434f'; g.fillRect(0, h * 0.86, w, h * 0.14); }, { px: 40, glow: true });
+    for (const e of [-1, 1]) { q.box(e * 6.1, 0, 0.3, 0.8, 11.2, 0.6, DARK, wood); q.box(e * 0.32, 0, 0.36, 0.56, 10.4, 0.36, DARK, wood); q.box(e * 5.5, 0, 0.36, 0.6, 10.4, 0.36, DARK, wood); for (const [y, t] of [[0, 1.4], [5, 0.4], [9.8, 0.6]]) q.box(e * 3, y, 0.36, 5.6, t, 0.34, DARK, wood); q.box(e * 3, 0.2, 0.56, 4.4, 0.9, 0.06, BRASS, metal); q.tube([[e * 0.75, 3.4, 0.5], [e * 0.75, 3.6, 0.95], [e * 0.75, 6.2, 0.95], [e * 0.75, 6.4, 0.5]], 0.13, BRASS, { of: 'metal', bend: 4 }); } q.box(0, 10.4, 0.34, 13, 0.9, 0.7, DARK, wood); picture(q, -17.6, 5.6, 5, 6, 'flowers'); picture(q, 17.6, 5.6, 5, 6, 'pidge', { c: DARK, of: 'wood' }); });
+  // the reception: a counter with a brass top. The shop is its menu
+  k.at(16, 0, -4, -PI / 2, q => { q.solid(0, 0, 0, 14, 4.5, 3); q.box(0, 0, -0.1, 14, 3.9, 2.6, DARK, wood); q.box(0, 0, 0.15, 14.3, 0.7, 2.9, shadeOf(DARK, 0.8), wood); for (let i = 0; i < 5; i++) { q.box(-5.6 + i * 2.8, 1, 1.24, 2.2, 2.5, 0.12, shadeOf(DARK, 1.28), { ...wood, cut: 0.05 }); q.box(-5.6 + i * 2.8, 1.3, 1.32, 1.6, 1.9, 0.14, shadeOf(DARK, 1.1), { ...wood, cut: 0.06 }); } for (let i = 0; i < 6; i++) q.box(-7 + i * 2.8, 0.7, 1.3, 0.4, 3.2, 0.3, shadeOf(DARK, 0.9), wood); q.box(0, 3.85, 0.1, 14.8, 0.3, 3.5, shadeOf(DARK, 1.15), { ...wood, cut: 0.12 }); q.box(0, 4.12, 0.1, 14.9, 0.38, 3.7, BRASS, { ...metal, cut: 0.15 }); q.box(0, 4.44, 0.1, 14.1, 0.08, 2.9, '#3f5a54', { solid: false, of: 'cloth' });
+    // on it: a bell, the guest book with a pen, a lamp, a jar of bottlecaps, a sign
+    q.at(2.2, 4.5, 0.7, 0, b => { b.lathe(0, 0, 0, [[0, 0], [0.5, 0], [0.5, 0.1], [0.42, 0.14], [0, 0.14]], INK); b.lathe(0, 0.16, 0, [[0.45, 0], [0.4, 0.22], [0.24, 0.38], [0.06, 0.44], [0.06, 0.55], [0, 0.56]], BRASS, { of: 'metal' }); }); q.at(-0.6, 4.5, 0.4, 0.12, b => { b.box(0, 0, 0, 2.3, 0.12, 1.5, '#6b2f2a', { solid: false, cut: 0.04 }); for (const e of [-1, 1]) b.soft(e * 0.54, 0.08, 0, 1.04, 0.14, 1.34, 0.06, '#f3ead6', { rz: e * 0.05 }); for (let i = 0; i < 5; i++) for (const e of [-1, 1]) b.box(e * 0.54, 0.22, -0.42 + i * 0.2, 0.74, 0.012, 0.03, '#8d8372', { solid: false, cut: 0, rz: e * 0.05 }); b.tube([[0.5, 0.26, 0.3], [1.1, 0.42, -0.2]], [0.02, 0.05], INK, { n: 6 }); });
+    q.at(-5.6, 4.5, -0.1, 0, b => tableLamp(b, '#4f8a6e', BRASS)); q.at(5.4, 4.5, 0.3, 0, b => { b.lathe(0, 0, 0, [[0, 0], [0.4, 0], [0.44, 0.1], [0.3, 0.2], [0.85, 0.5], [1, 0.8], [0.94, 0.8, 1], [0.7, 0.5], [0, 0.4]], '#5b8fa8', { of: 'gloss' }); for (let i = 0; i < 22; i++) b.cyl(Math.sin(i * 2.4) * 0.17 * Math.sqrt(i), 0.6 + (22 - i) * 0.012, Math.cos(i * 2.4) * 0.17 * Math.sqrt(i), 0.22, 0.09, ['#d8443a', '#e8b83c', '#4f86d9'][i % 3], { rx: i, n: 10, solid: false }); }); });
+  // behind it: shelves with what can be bought, and the board with the room keys
+  k.at(22.8, 0, -4, -PI / 2, q => { q.solid(0, 0, 0, 12, 9, 1.8); q.box(0, 0, -0.85, 12, 11, 0.3, shadeOf(DARK, 0.8), wood); for (const x of [-6, -2, 2, 6]) q.box(x, 0, 0, 0.4, 11, 2, DARK, wood); for (let i = 0; i < 4; i++) q.box(0, 2.2 + i * 2.3, 0, 12, 0.26, 2, shadeOf(DARK, 1.15), wood); q.box(0, 10.8, 0.1, 13, 0.7, 2.6, DARK, { ...wood, cut: 0.2 }); q.box(0, 0, 0.7, 11.8, 2.2, 0.3, shadeOf(DARK, 1.1), wood);
+    for (let r = 0; r < 3; r++) for (const c of [-1, 1]) q.at(c * 4, 2.46 + r * 2.3, 0.45, 0, b => shelfRow(b, 3.5, 0, 0, r * 3 + c + 4, { kinds: ['can', 'jar', 'box', 'bottle', 'tube'] })); for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) { const X = -1.5 + i * 0.6, Y = 3 + r * 1.75 + (r > 0 ? 0.1 : 0); q.box(X, Y + 0.85, -0.55, 0.16, 0.16, 0.3, BRASS, metal); if ((i * 5 + r * 3) % 7) { q.ring(X, Y + 0.72, -0.36, 0.14, BRASS, { of: 'metal', t: 0.03 }); q.box(X, Y + 0.05, -0.36, 0.09, 0.6, 0.05, '#c9ced6', { ...metal, cut: 0 }); q.box(X + 0.08, Y + 0.05, -0.36, 0.16, 0.12, 0.05, '#c9ced6', { ...metal, cut: 0 }); q.plate([[0, 0], [0.2, 0.1], [0.2, 0.42], [-0.2, 0.42], [-0.2, 0.1]], 0.06, X, Y + 0.24, -0.26, '#b5473c', { cut: 0.02 }); } } });
+  k.box(19.6, 0, -4, 3.4, 2.6, 13, shadeOf(DARK, 0.9), { of: 'planks', two: DARK }); k.at(21.8, 0, -4, -PI / 2, q => { q.box(0, 11.45, 0, 9, 2.4, 0.4, BRASS, { ...metal, cut: 0.16 }); }); k.sign('Shop', 21.57, 12.65, -4, 8.2, 1.8, { ry: -PI / 2, back: '#2f4a44', color: '#f3ead6' }); k.lamp(20, 11.5, -4, { r: 15, p: 0.7 });
+  // two groups of seats, plants, a stand with umbrellas, the porter's trolley, a tall clock
+  for (const [z, c, pillow] of [[-10, '#b8672f', '#3f5a54'], [4, '#8a3f3a', '#c8973f']]) k.at(-20.6, 0, z, PI / 2, q => sofa(q, 7.6, c, { pillows: [[-2.8, pillow], [2.7, CREAM, { of: 'check', two: pillow, size: 0.5 }]] }));
+  k.at(-14.6, 0, -3, 0, q => { rug(q, 13, 11, '#35544d', { two: '#d9b26a', mid: '#44685f' }); tableRound(q, 1.9, 2.1, DARK); q.at(-0.3, 2.1, 0.1, 0, b => bunch(b, 1.25)); q.at(0.9, 2.1, 0.7, 0.4, b => { b.box(0, 0, 0, 1.2, 0.12, 0.9, '#b5473c', { solid: false }); b.box(0.05, 0.12, 0, 1.1, 0.1, 0.8, '#e9dcc3', { solid: false, ry: 0.2 }); }); }); k.at(-21.8, 0, -3, 0, q => standLamp(q)); k.at(-14, 0, 5, 2.5, q => sofa(q, 3.3, '#c9b48c', { of: 'stripes', two: '#8a3f3a', size: 0.9 }));
+  for (const [x, z, kind] of [[-20.9, -22.4, 'palm'], [20.9, -22.4, 'ficus'], [-20.9, 16.4, 'ficus'], [20.9, 16.4, 'palm']]) k.at(x, 0, z, x, q => potPlant(q, kind)); k.at(9.4, 0, 18.2, 0, q => umbrellas(q)); k.at(22.7, 0, 8.6, -PI / 2, q => clock(q)); k.at(-15.4, 0, 16.6, 0.2, q => trolley(q));
+  k.at(0, H - 3.2, -4, 0, q => chandelier(q, 4.2, 8, 3.1, { p: 1.1, r: 34 })); for (const x of [-15, 15]) k.lamp(x, 11, 12, { r: 20, p: 0.5 });
+  k.finish(); const D = doors(k, L.z0 - 0.3, (b, on) => (on ? k.solids.add(b) : k.solids.remove(b)));
+  return { k, doors: D, sign, keeper: [19, -4, -Math.PI / 2, 2.6], spawn: { x: 0, y: 0, z: 9, ry: Math.PI }, kill: -30, enter: p => p.z < L.z0 - 2.6, desk: { x: 14, y: 0, z: -4, r: 8 }, sky: { top: '#7fa39a', bottom: '#7fa39a', fog: null, sun: 1.15, hemi: 1.3 } };
+}
+// a grandfather clock. Its pendulum is given back, to swing
+export function clock(k, c = '#6b432d') {
+  const q = { of: 'wood', solid: false }, G = { of: 'metal', solid: false }; k.solid(0, 0, 0, 3.6, 12, 2.2); k.box(0, 0, 0, 3.6, 2.6, 2.2, c, q); k.box(0, 0, 0, 3.9, 0.5, 2.5, shadeOf(c, 0.85), q); k.box(0, 0.8, 1.12, 2.4, 1.4, 0.1, shadeOf(c, 1.25), q); k.box(0, 2.6, 0, 3.8, 0.3, 2.4, shadeOf(c, 1.15), q); for (const s of [-1, 1]) { k.box(s * 1.2, 2.9, 0, 0.5, 5, 1.8, c, q); leg2(k, s * 1.25, 2.9, 0.95, 5, c); leg2(k, s * 1.4, 8.4, 1.05, 2.9, c); } k.box(0, 2.9, -0.7, 2.6, 5, 0.4, shadeOf(c, 0.6), q); k.box(0, 2.9, 0.8, 2.2, 0.4, 0.2, c, q); k.box(0, 7.5, 0.8, 2.2, 0.4, 0.2, c, q);
+  k.box(0, 7.9, 0, 3.8, 0.4, 2.4, shadeOf(c, 1.15), q); k.box(0, 8.3, 0, 3.3, 3.1, 2, c, q); k.box(0, 11.3, 0, 3.9, 0.4, 2.5, shadeOf(c, 1.15), q); const s = [[-1.9, 0], [1.9, 0], [1.9, 0.3], [1.1, 0.7], [0.5, 1.4], [0, 0.95], [-0.5, 1.4], [-1.1, 0.7], [-1.9, 0.3]]; k.plate(s, 0.5, 0, 11.7, 0.7, c, { of: 'wood' }); k.lathe(0, 12.5, 0.7, [[0, 0], [0.2, 0.1], [0.28, 0.35], [0.1, 0.6], [0.05, 1], [0, 1.05]], BRASS, { of: 'metal' });
+  k.lathe(0, 9.85, 1, [[0, 0], [1.32, 0], [1.4, 0.06], [1.32, 0.14], [1.2, 0.1], [1.18, 0.05], [0, 0.05]], BRASS, { rx: PI / 2, of: 'metal' }); k.lathe(0, 9.85, 1.04, [[0, 0], [1.16, 0], [1.16, 0.03], [0, 0.03]], '#f8f1df', { rx: PI / 2 }); for (let i = 0; i < 12; i++) k.box(Math.sin(i * PI / 6) * 0.95, 9.85 + Math.cos(i * PI / 6) * 0.95 - 0.12, 1.1, i % 3 ? 0.05 : 0.1, 0.24, 0.04, INK, { rz: -i * PI / 6, solid: false, cut: 0 }); k.box(0.2, 9.85, 1.13, 0.1, 0.62, 0.04, INK, { rz: -0.6, solid: false, cut: 0 }); k.box(-0.14, 9.8, 1.15, 0.07, 0.95, 0.04, INK, { rz: 0.2, solid: false, cut: 0 }); k.cyl(0, 9.79, 1.13, 0.09, 0.08, BRASS, { rx: PI / 2, n: 10, ...G });
+}
+const leg2 = (k, x, y, z, h, c) => k.lathe(x, y, z, [[0, 0], [0.17, 0], [0.17, 0.2], [0.1, 0.3], [0.15, h * 0.3], [0.09, h * 0.5], [0.15, h * 0.7], [0.1, h - 0.3], [0.17, h - 0.2], [0.17, h], [0, h]], c, { of: 'wood', n: 8, shade: false });
+// the porter's trolley with suitcases
+function trolley(k) {
+  const q = { of: 'metal', bend: 6 }; k.soft(0, 1, 0, 6, 0.5, 3.4, 0.2, '#8e332c', { of: 'carpet' }); k.box(0, 0.86, 0, 6.3, 0.3, 3.7, BRASS, { of: 'metal', solid: false, cut: 0.1 }); for (const z of [-1, 1]) k.tube([[-2.9, 1.1, z * 1.6], [-2.9, 5.2, z * 1.6], [-1.6, 7, z * 0.7], [0, 7.4, 0], [1.6, 7, z * 0.7], [2.9, 5.2, z * 1.6], [2.9, 1.1, z * 1.6]], 0.14, BRASS, q); k.ball(0, 7.2, 0, 0.6, 0.6, 0.6, BRASS, { of: 'metal' }); for (const x of [-1, 1]) for (const z of [-1, 1]) { k.ring(x * 2.4, 0.45, z * 1.35, 0.45, INK, { t: 0.13 }); k.box(x * 2.4, 0.3, z * 1.35, 0.14, 0.6, 0.3, '#8d95a3', { of: 'metal', solid: false }); } k.solid(0, 0, 0, 6, 1.4, 3.6); k.solid(0, 1.4, 0, 5.6, 2.6, 2.6);
+  k.at(-0.4, 1.45, 0.1, 0, b => suitcase(b, 4, 2, 1.7, '#a8703f')); k.at(0.2, 3.6, 0, 0.08, b => suitcase(b, 3, 1.5, 1.4, '#4f7f8c')); k.lathe(1.9, 1.45, 0.5, [[0, 0], [0.75, 0], [0.8, 0.1], [0.8, 1.5], [0.85, 1.55], [0.85, 1.75], [0, 1.8]], '#d9cbb2', { of: 'stripes', two: '#8a3f3a', size: 0.6 });
 }
