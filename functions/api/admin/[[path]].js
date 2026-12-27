@@ -68,6 +68,7 @@ import {
 } from '../../_lib/frixion-delivery.js';
 import { holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday.js';
 import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
+import { unusualRoute, unusualAccountGone } from '../../_lib/frixion-unusual.js';
 import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
@@ -150,6 +151,7 @@ export async function onRequest(context) {
     if (route === 'season' && request.method === 'POST') return json(await seasonRoute(env, await request.json().catch(() => ({})), seasonDeps()));
     if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
+    if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
     if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));
     if (route === 'season-items' && request.method === 'GET') return seasonItems(env, new URL(request.url).searchParams.get('m'));
@@ -4879,6 +4881,7 @@ async function terminateAccount(env, { token, username }) {
   if (USERNAME.test(target)) {
     // Slapfall's save and its place among the most slaps
     try { await slapfallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('slapfall cleanup after deleting', target, e); }
+    try { await unusualAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('unusual cleanup after deleting', target, e); }
     // Overcontrol RNG's counted rolls and its places among the Top Players
     try { await ocrngAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('ocrng cleanup after deleting', target, e); }
     try { await voiceAccountGone(env, target, voiceDeps()); } catch (e) { console.error('voice cleanup after deleting', target, e); }

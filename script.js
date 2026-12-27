@@ -5291,7 +5291,7 @@ function activityCardHTML(a, uid) {   // (uid: whose it is, for the Join button)
     <div class="rpc-text"><div class="rpc-name">${esc(a.name)}</div>${a.details ? `<div class="rpc-line">${esc(a.details)}</div>` : ''}${a.state ? `<div class="rpc-line">${esc(a.state)}</div>` : ''}${clock}</div>${uid ? joinButtonHTML(uid) : ''}</div></div>`;
 }
 // The Join button (v4.92): next to a friend who is in one of the 3D games. One click opens it and brings you to them.
-const JOIN_GAMES = { 'Overcontrol RNG': () => openOcrng, 'Slapfall': () => openSlapfall };
+const JOIN_GAMES = { 'Overcontrol RNG': () => openOcrng, 'Slapfall': () => openSlapfall, 'Unusual Events': () => openUnusual };
 function joinableGame(uid) {
   if (!uid || uid === myUid || !myProfile || !(myProfile.friends || []).includes(uid)) return '';
   const a = activityOf(uid);
@@ -23742,7 +23742,7 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // ---------- Database (v4.93): what the Owner runs and publishes by hand, and whether it's in ----------
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
 // let `rulesVersion/<version>` be read once they are published. Both change here with the files.
-const NEWEST_SQL = { n: 26, file: '026_v493.sql' }, NEWEST_RULES = '493';
+const NEWEST_SQL = { n: 26, file: '026_v493.sql' }, NEWEST_RULES = '496';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
@@ -32387,6 +32387,11 @@ function mountGameHubs() {
       '<span class="fgb-copy"><span class="fgf-title">Slapfall</span>' +
       '<span class="fgf-sub">3D multiplayer. Slap people off islands in the sky, unlock gloves and win tournaments.</span>' +
       '<span class="fgb-row"><span class="fgf-play">Play</span><span class="fgb-now"></span></span></span></button>' +
+      // Unusual Events (its picture is only CSS)
+      (ueSeen() ? '<button type="button" class="fg-feature ocb ueb" data-unusual="1"><span class="fgb-art" aria-hidden="true"><span class="ueb-lift"><i></i><i></i><i></i><i></i><b></b><b></b></span></span>' +
+      '<span class="fgb-copy"><span class="fgf-title">Unusual Events</span>' +
+      '<span class="fgf-sub">3D multiplayer. An elevator stops at one floor after the other, and every floor is an event. Survive to earn bottlecaps.</span>' +
+      '<span class="fgb-row"><span class="fgf-play">Play</span></span></span></button>' : '') +
       // Steal a Character: switched off (SAC_ON) until it's finished; then only the Owner sees it at first
       (sac ? '<button type="button" class="fg-feature sac" data-sac="1"><span class="fgs-run" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
       '<span class="fgf-copy"><span class="fgf-kicker">Owner preview · not public yet</span><span class="fgf-title">Steal a Character</span>' +
@@ -32399,13 +32404,13 @@ function mountGameHubs() {
       if (feature) {
         if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
-        if (feature.dataset.sac) openSac(); else if (feature.dataset.slapfall) openSlapfall(); else openOcrng();
+        if (feature.dataset.sac) openSac(); else if (feature.dataset.slapfall) openSlapfall(); else if (feature.dataset.unusual) openUnusual(); else openOcrng();
         return;
       }
       const tile = e.target.closest('.fg-tile');
       if (tile) openGame(tile.dataset.game);
     };
-    root.querySelectorAll('.ocb').forEach(watchBanner);
+    root.querySelectorAll('.ocb:not(.ueb)').forEach(watchBanner);
   });
   refreshCaps();
 }
@@ -32440,6 +32445,7 @@ function setGameApi() {
     personOf: uid => getProfile(uid).then(p => ({ name: displayNameOf(p) || uid, staff: !!(p && (p.owner || p.coowner)) })),
     ...slapApi,
     ocrngCall: (action, body) => orbsCall('ocrng', { ...body, action }),
+    unusualCall: (action, body) => orbsCall('unusual', { ...body, action }),
     egg: id => eggFind(id),
     // (name): what your friends see you playing; ('') when it's closed. quiet: another window of yours goes on playing it,
     // so what your friends see stays as it is.
@@ -32465,6 +32471,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Overcontrol RNG')) return;
   setGameApi();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();   // (one 3D game at a time)
+  if (uePending || document.getElementById('unusual')) closeUnusual();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
@@ -32486,7 +32493,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
 // ---------- Slapfall (games/slapfall/) ----------
 // Frixion's 3D slapping game. Its server part is functions/_lib/frixion-slapfall.js; the players meet in the Realtime
 // Database under "slapfall".
-const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall'));
+const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall') || document.getElementById('unusual'));
 let slapModule = null, slapGen = 0, slapPending = false;
 function openSlapfall(join) {
   if (!myUid || !myProfile) return;
@@ -32494,6 +32501,7 @@ function openSlapfall(join) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Slapfall')) return;
   setGameApi();
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();   // (one 3D game at a time)
+  if (uePending || document.getElementById('unusual')) closeUnusual();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++slapGen;
   slapPending = true;
@@ -32523,6 +32531,43 @@ function closeOcrng() {
 function close3dGames() {
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();
+  if (uePending || document.getElementById('unusual')) closeUnusual();
+}
+// ---------- Unusual Events (games/unusual/) ----------
+// The third 3D game: an elevator that stops at floor after floor. Its server part is functions/_lib/frixion-unusual.js; the
+// players meet in the Realtime Database under "unusual". Until UE_OPEN is true only the Owner sees it, here and on the
+// server (OPEN in games/unusual/rules.js): both change together.
+const UE_OPEN = false;
+const ueSeen = () => UE_OPEN || realOwner();
+let ueModule = null, ueGen = 0, uePending = false;
+function openUnusual(join) {
+  if (!myUid || !myProfile || !ueSeen()) return;
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('play Unusual Events')) return;
+  setGameApi();
+  if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
+  if (slapPending || document.getElementById('slapfall')) closeSlapfall();
+  if (gameWin && !gameWin.hidden) closeGame();
+  const gen = ++ueGen;
+  uePending = true;
+  if (!ueModule) { ueModule = import('./games/unusual/unusual.js?v=1'); ueModule.catch(() => { ueModule = null; }); }
+  ensureAvatarItems().catch(() => {});   // (the emotes)
+  const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
+  Promise.all([ueModule, claimed]).then(([m]) => {
+    if (gen !== ueGen) return;
+    uePending = false;
+    return m.open(typeof join === 'string' ? { join } : {});
+  }).catch(err => {
+    if (gen !== ueGen) return;
+    uePending = false;
+    ueModule = null;
+    console.error(err);
+    toast('Unusual Events could not load. Check your connection and try again.', 'error');
+  });
+}
+function closeUnusual() {
+  ueGen++; uePending = false;
+  if (ueModule) ueModule.then(m => m.close()).catch(() => {});
 }
 // what only Slapfall gets from Frixion, next to what every 3D game gets
 const slapApi = {
@@ -33421,7 +33466,7 @@ function qoList() {
   const l = myProfile && Array.isArray(myProfile.quickOpen) ? myProfile.quickOpen : [];
   return l.filter(x => x && typeof x.t === 'string' && x.b && typeof x.b.code === 'string').slice(0, QO_MAX);
 }
-function qoGameChoices() { return [{ id: 'ocrng', label: 'Overcontrol RNG' }, { id: 'slapfall', label: 'Slapfall' }, ...GAME_TILES.map(g => ({ id: g.id, label: g.title }))]; }
+function qoGameChoices() { return [{ id: 'ocrng', label: 'Overcontrol RNG' }, { id: 'slapfall', label: 'Slapfall' }, ...(ueSeen() ? [{ id: 'unusual', label: 'Unusual Events' }] : []), ...GAME_TILES.map(g => ({ id: g.id, label: g.title }))]; }
 // What one kind can point at right now (your DMs, groups, servers, or the games).
 function qoTargets(k) {
   if (k === 'dm') return (window.__myDMs || []).map(d => { const o = d.participants.find(p => p !== myUid); return { id: d.id, label: displayNameOf(profileCache[o] || { username: o }) }; });
@@ -33549,6 +33594,7 @@ function qoToggledShut(x) {
   else if (x.t === 'panel' && $('admin-panel-modal') && !$('admin-panel-modal').classList.contains('hidden')) { closeModal('admin-panel-modal'); shut = true; }
   else if (x.t === 'game' && x.id === 'ocrng' && (ocrngPending || document.getElementById('ocrng'))) { closeOcrng(); shut = true; }
   else if (x.t === 'game' && x.id === 'slapfall' && (slapPending || document.getElementById('slapfall'))) { closeSlapfall(); shut = true; }
+  else if (x.t === 'game' && x.id === 'unusual' && (uePending || document.getElementById('unusual'))) { closeUnusual(); shut = true; }
   else if (x.t === 'game' && gameWin && !gameWin.hidden && currentGameId === x.id) { closeGame(); shut = true; }
   if (shut) {   // (an easter egg: five times in ten seconds)
     const now = Date.now();
@@ -33604,6 +33650,7 @@ function qoOpen(x) {
   } else if (x.t === 'game') {
     if (x.id === 'ocrng') openOcrng();
     else if (x.id === 'slapfall') openSlapfall();
+    else if (x.id === 'unusual' && ueSeen()) openUnusual();
     else if (GAME_TILES.some(g => g.id === x.id)) openGame(x.id);
     else gone();
   }

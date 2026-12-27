@@ -1,0 +1,80 @@
+// Unusual Events: every number of the game. The page and the server (functions/_lib/frixion-unusual.js) use the same ones.
+//
+// The timetable needs no server: it comes from the clock. Time is cut into blocks, every block has each floor once in an
+// order of its own and two shop floors, and so everybody is at the same floor at the same moment.
+export const OPEN = false;           // false: only the Owner can see and play it
+export const RIDE = 16;              // seconds between two floors, with the doors shut
+export const HP = 100, HEAL = 1;     // health, and how much of it comes back every second
+export const LATE = 6000;            // ms after the doors opened in which walking in still counts as being there
+export const LOOSE = 3;              // what a bottlecap lying around is worth
+
+// secs: how long the doors stay open. pay: bottlecaps for surviving it. loose: how many are lying around.
+// level: 0 nothing can happen, 1 easy, 2 medium, 3 hard. dark: the Flashlight helps.
+export const FLOORS = {
+  cows:    { name: 'Raining Cows',       secs: 42, pay: 40, loose: 8, level: 2 },
+  bath:    { name: 'Bath Time',          secs: 46, pay: 50, loose: 8, level: 2 },
+  colors:  { name: 'Color Call',         secs: 48, pay: 65, loose: 0, level: 3 },
+  giant:   { name: 'Don\'t Wake Him',    secs: 44, pay: 30, loose: 14, level: 2 },
+  night:   { name: 'Night Shift',        secs: 45, pay: 75, loose: 10, level: 3, dark: true },
+  quiz:    { name: 'Pop Quiz',           secs: 50, pay: 40, loose: 0, level: 2 },
+  belt:    { name: 'Recycling Day',      secs: 40, pay: 60, loose: 6, level: 3 },
+  tea:     { name: 'Tea at Nana\'s',     secs: 30, pay: 10, loose: 6, level: 0 },
+  mirror:  { name: 'The Other Elevator', secs: 30, pay: 15, loose: 4, level: 0 },
+  nothing: { name: 'Nothing',            secs: 20, pay: 5,  loose: 1, level: 0 },
+  corner:  { name: 'Corner Shop',        secs: 28, pay: 0,  loose: 0, level: 0, shop: true },
+  vending: { name: 'Vending Machines',   secs: 28, pay: 0,  loose: 0, level: 0, shop: true },
+};
+export const isFloor = id => Object.hasOwn(FLOORS, id);
+export const EVENTS = Object.keys(FLOORS).filter(id => !FLOORS[id].shop), SHOPS = Object.keys(FLOORS).filter(id => FLOORS[id].shop);
+
+// ---------------- chance that is the same for everyone ----------------
+export function mix(a, b = 0) { let h = (a ^ 0x9E3779B9) + Math.imul(b + 1, 0x85EBCA6B) | 0; h = Math.imul(h ^ h >>> 15, 0x2C1B3C6D); h = Math.imul(h ^ h >>> 12, 0x297A2D39); return (h ^ h >>> 15) >>> 0; }
+export function rng(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export function shuffled(list, r) { const l = [...list]; for (let i = l.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [l[i], l[k]] = [l[k], l[i]]; } return l; }
+
+// ---------------- the timetable ----------------
+const COUNT = EVENTS.length + SHOPS.length, SECS = Object.values(FLOORS).reduce((s, f) => s + f.secs + RIDE, 0), BLOCK = SECS * 1000;
+const HALF = Math.ceil(EVENTS.length / 2);
+function plan(b) {   // the floors of block b, in order: half of the events, a shop, the other half, the other shop
+  const r = rng(mix(b, 77)), e = shuffled(EVENTS, r), s = shuffled(SHOPS, r); return [...e.slice(0, HALF), s[0], ...e.slice(HALF), s[1]];
+}
+let known = { b: -1, list: null };
+const planOf = b => (known.b === b ? known.list : (known = { b, list: plan(b) }).list);
+// One stop: n (its number), id, seed, and when (ms): from the doors shut and the ride starts, open, shut = the next one's from.
+export function stop(n) {
+  const b = Math.floor(n / COUNT), i = n - b * COUNT, l = planOf(b); let from = b * BLOCK; for (let k = 0; k < i; k++) from += (RIDE + FLOORS[l[k]].secs) * 1000;
+  const id = l[i], open = from + RIDE * 1000; return { n, id, seed: mix(n, 5), from, open, shut: open + FLOORS[id].secs * 1000 };
+}
+export function stopAt(ms) { const b = Math.floor(ms / BLOCK); for (let n = b * COUNT; ; n++) { const s = stop(n); if (ms < s.shut) return s; } }
+export const signOf = n => n % 1000 + 1;   // the number the elevator shows
+
+// ---------------- items ----------------
+// kind: 'keep' yours for good, 'use' eaten or drunk, 'ride' from a shop floor, gone when you die or leave
+export const ITEMS = [
+  { id: 'duck',      kind: 'keep', name: 'Rubber Duck',        price: 300,  text: 'Squeaks. You also float better.' },
+  { id: 'torch',     kind: 'keep', name: 'Flashlight',         price: 450,  text: 'Lights up dark floors.' },
+  { id: 'stopwatch', kind: 'keep', name: 'Personal Stopwatch', price: 750,  text: 'Shows when events start and end.' },
+  { id: 'umbrella',  kind: 'keep', name: 'Umbrella',           price: 950,  text: 'Falling things hurt half as much.' },
+  { id: 'radio',     kind: 'keep', name: 'Floor Radio',        price: 1200, text: 'Says which floor is next.' },
+  { id: 'sneakers',  kind: 'keep', name: 'Sneakers',           price: 1500, text: 'You run 12% faster.' },
+  { id: 'magnet',    kind: 'keep', name: 'Cap Magnet',         price: 2000, text: 'Pulls in bottlecaps near you.' },
+  { id: 'sweater',   kind: 'keep', name: 'Thick Sweater',      price: 2500, text: '25 more health.' },
+  { id: 'sandwich',  kind: 'use',  name: 'Sandwich',           price: 60,   text: 'Heals 50.', most: 9 },
+  { id: 'cola',      kind: 'use',  name: 'Cola',               price: 90,   text: 'You run faster for 20 seconds.', most: 9 },
+  { id: 'helmet',    kind: 'ride', name: 'Helmet',             price: 150,  text: 'Takes the next 60 damage.' },
+  { id: 'balloon',   kind: 'ride', name: 'Balloon',            price: 120,  text: 'You jump higher and fall slower.' },
+  { id: 'cocoa',     kind: 'ride', name: 'Hot Cocoa',          price: 140,  text: 'You heal 3 times as fast.' },
+  { id: 'lucky',     kind: 'ride', name: 'Lucky Cap',          price: 260,  text: '50% more bottlecaps.' },
+  { id: 'chance',    kind: 'ride', name: 'Second Chance',      price: 500,  text: 'Saves you once when you would die.' },
+  { id: 'medkit',    kind: 'ride', name: 'Medkit',             price: 100,  text: 'Heals you completely, right away.', now: true },
+];
+export const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
+export const SHOP = ITEMS.filter(i => i.kind !== 'ride');
+export const stockOf = n => { const r = rng(mix(n, 31)); return shuffled(ITEMS.filter(i => i.kind === 'ride'), r).slice(0, 4).sort((a, b) => a.price - b.price); };   // (what a shop floor sells this time)
+
+// ---------------- pay ----------------
+// Every floor in a row after the first is worth 5% more, up to 50%.
+export const bonusOf = streak => Math.min(10, Math.max(0, streak - 1)) * 5;
+export function payOf(id, { got = 0, inside = false, streak = 1, lucky = false } = {}) {
+  const f = FLOORS[id], sum = (inside ? 0 : f.pay) + Math.min(f.loose, Math.max(0, got)) * LOOSE; return Math.round(sum * (100 + bonusOf(streak)) / 100 * (lucky ? 1.5 : 1));
+}

@@ -1,7 +1,7 @@
 {
   "rules": {
     "rulesVersion": {
-      "$v": { ".read": "auth != null && $v === '493'" }
+      "$v": { ".read": "auth != null && $v === '496'" }
     },
     "presence": {
       ".read": "auth != null",
@@ -486,6 +486,81 @@
           "$name": {
             ".write": "auth != null && auth.token.n === $name",
             ".validate": "newData.isNumber() && newData.val() >= 0 && newData.getPriority() === null"
+          }
+        }
+      },
+      "chat": {
+        "$id": {
+          ".write": "auth != null && auth.token.n != null && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 3600000)",
+          ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 'name', 'text', 't']) && newData.getPriority() === null",
+          "uid": {
+            ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
+          },
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
+          },
+          "text": {
+            ".validate": "newData.isString() && newData.val().length <= 150 && newData.getPriority() === null"
+          },
+          "t": {
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "unusual": {
+      ".read": "auth != null",
+      "roster": {
+        "$name": {
+          ".write": "auth != null && auth.token.n === $name",
+          ".validate": "newData.hasChildren(['name', 'm']) && newData.getPriority() === null",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
+          },
+          "m": {
+            ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
+          },
+          "$other": {
+            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+          },
+          "emote": {
+            ".validate": "(newData.hasChildren() || newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null",
+            "$other": {
+              ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+            }
+          }
+        }
+      },
+      "pos": {
+        "$name": {
+          ".write": "auth != null && auth.token.n === $name",
+          ".validate": "newData.hasChildren(['m', 'x', 'y', 'z']) && newData.getPriority() === null",
+          "m": {
+            ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
+          },
+          "x": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000 && newData.getPriority() === null"
+          },
+          "y": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000 && newData.getPriority() === null"
+          },
+          "z": {
+            ".validate": "newData.isNumber() && newData.val() > -5000 && newData.val() < 5000 && newData.getPriority() === null"
+          },
+          "r": {
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
+          },
+          "hp": {
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
+          },
+          "t": {
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
+          },
+          "$other": {
+            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           }
         }
       },

@@ -1,0 +1,371 @@
+// ============================================================
+// UNUSUAL EVENTS: an elevator that stops at floor after floor, and every floor is an event. This file is the game itself:
+// opening and closing, keys, mouse and touch, the camera, the ride, health, bottlecaps and the other players.
+//   rules.js   every number and the timetable (the server uses the same)   build.js   plain shapes
+//   cabin.js   the elevator and the lobby      floors-a.js, floors-b.js   the floors      riders.js   the characters
+//   ui.js      the menus and the screen        sound.js   every sound                     net.js      everyone else
+// Where the elevator is comes from the clock (rules.js, stopAt), so everybody is at the same floor without a word sent.
+// Bottlecaps and items are Frixion's server's to give (functions/_lib/frixion-unusual.js).
+// ============================================================
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { OPEN, FLOORS, RIDE, HP, HEAL, LATE, ITEM, stop, stopAt, signOf, mix, rng, stockOf, payOf } from './rules.js';
+import { createKit, freeShapes } from './build.js';
+import { buildCabin, buildLobby, inCabin, SPOTS, CABIN } from './cabin.js';
+import { createRider, ridersAt, linesOf } from './riders.js';
+import { BUILD } from './floors.js';
+import { createSound } from './sound.js';
+import { createNet } from './net.js';
+import { createUi } from './ui.js';
+import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
+import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
+import { freeShared } from '../avatar/f6.js';
+import { createEmoteRing } from '../avatar/ring.js';
+import { createTurn } from '../ocrng/turn.js';
+import { createChat } from '../ocrng/chat.js';
+import { wholeScreen } from '../ocrng/phone.js';
+
+const API = () => window.FrixionGameAPI, TURN = 0.0315;   // (radians a pixel at camera speed 1, as in the other 3D games)
+let G = null;
+const $q = (s, el) => (el || G.root).querySelector(s), sleep = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const now = () => (G && G.net ? G.net.now() : Date.now());   // the server's clock
+const on = (t, ev, fn, o) => { t.addEventListener(ev, fn, o); G.listeners.push([t, ev, fn, o]); };
+const calm = () => document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isTouch = () => API().isMobile() || (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
+const frames = n => new Promise(r => { const f = () => (--n > 0 ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); setTimeout(r, 400); });
+const QUIET = { play() {}, music() {}, hush() {}, listen() {}, set() {}, resume() {}, dispose() {} };
+
+// ---------------- opening and closing ----------------
+export async function open({ join: friend } = {}) {
+  if (G) return; const api = API(), me = api.me();
+  if (!document.getElementById('ue-css')) { const l = document.createElement('link'); l.id = 'ue-css'; l.rel = 'stylesheet'; l.href = new URL('./unusual.css', import.meta.url).href; document.head.appendChild(l); }
+  const g = G = {
+    me: { uid: me.uid, name: me.name }, root: shell(), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false, settings: readSettings(api), still: calm(), sfx: QUIET, closed: false, bubbles: new Map(),
+    area: '', cam: { yaw: 0, pitch: 0.3, zoom: 17, dist: 17, side: 0, kp: 0, kr: 0, vp: 0, vr: 0 }, turn: createTurn(), save: null, hp: HP, armor: 0, dead: 0, going: false, veil: { is: 1, to: 1 }, effects: {}, riders: new Map(), floor: null, stop: null, trip: null, wave: 0, last: 0,
+  };
+  const gone = () => g.closed || G !== g;
+  document.body.appendChild(g.root); document.body.classList.add('unusual-open'); if (isTouch()) g.unwhole = wholeScreen('#14171d');
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__ueDebug = { state: () => G, ask, owns, go, hurt, die, stop, stopAt, now, FLOORS };   // (for test scripts on your own computer)
+  try {
+    await sleep(30); if (gone()) return;
+    g.net = createNet(api.rtdb, api.firebase, g.me.uid, {
+      ...(api.personOf ? { nameOf: uid => api.personOf(uid).then(p => p && p.name) } : {}),
+      joined: (uid, d) => { add(uid, d); g.chat && g.chat.system(`${d.name || uid} joined the game.`, '#bdbdbd'); }, changed: update, left: uid => { const o = g.others.get(uid); if (o) g.chat.system(`${o.data.name || uid} left the game.`, '#bdbdbd'); remove(uid); },
+      pos: (uid, v) => { const o = g.others.get(uid); if (!o || !v || ![v.x, v.y, v.z, v.r, v.t].every(Number.isFinite) || Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) > 5000) return; if (v.m !== o.m) { o.m = v.m; o.track.clear(); } o.track.add(v, now()); },
+      posGone: uid => { const o = g.others.get(uid); if (o) o.track.clear(); },
+      elsewhere: () => { api.toast('Unusual Events was opened somewhere else, so this window closed.', 'warn'); g.taken = true; close(); }, denied: () => { g.denied = true; },
+    }); g.net.clock();
+    renderer(); const save = ask('state'); save.catch(() => {});
+    try { g.sfx = createSound(); g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); } catch (e) {}   // (without sound the game still runs)
+    const o = { still: g.still, low: g.settings.graphics === 'low' }; g.cabin = buildCabin(o); await sleep(0); g.lobby = buildLobby(o); g.scene.add(g.cabin.k.root, g.lobby.k.root); g.puffs = createPuffs(g.scene, g.still); g.capShape = capMesh();
+    g.keeper = createRider(g.scene, 'moe', o); g.keeper.put(g.lobby.keeper[0], g.lobby.keeper[3], g.lobby.keeper[1], g.lobby.keeper[2]);
+    await save; if (gone()) return;
+    g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.run = createRunner(HOOKS); input(); g.ui = createUi(g, UI); chat(); dressMe();
+    g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
+    enter('lobby'); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
+    g.net.join({ name: g.me.name, m: 'lobby', look: g.look }); g.playing = true; if (OPEN && api.playing) api.playing('Unusual Events');   // (friends don't see a game that isn't open yet)
+    await sleep(500); if (gone()) return; $q('.ue-load').classList.add('gone'); g.veil.to = 0; setTimeout(() => { if (!gone()) $q('.ue-load').remove(); }, 600);
+    if (friend) { for (let i = 0; i < 40 && !gone() && !g.others.has(friend); i++) await sleep(100); const f = !gone() && g.others.get(friend); if (f && f.data.m === 'lift') go('lift'); }
+  } catch (e) {
+    if (gone()) return; console.error(e); api.toast(e && e.said ? e.message : 'Unusual Events could not load. Try again in a moment.', 'error'); close();
+  }
+}
+export function close() {
+  const g = G; if (!g || g.closed) return; if (g.claim) g.claim(); g.closed = true; cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect();
+  if (g.net) g.net.leave(!!g.taken); if (OPEN && g.playing && API().playing) API().playing('', !!g.taken); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
+  g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
+  dropFloor(); g.others.forEach(o => o.p.dispose()); for (const r of g.riders.values()) r.dispose(); if (g.keeper) g.keeper.dispose(); if (g.p) g.p.dispose(); if (g.cabin) g.cabin.k.dispose(); if (g.lobby) g.lobby.k.dispose(); g.sfx.dispose();
+  if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('unusual-open'); G = null;
+}
+function readSettings(api) { let s = {}; try { s = JSON.parse(localStorage.getItem('unusual.settings')) || {}; } catch (e) {} return { sound: 0.7, music: 0.35, shake: true, camera: 1, graphics: api.isMobile() ? 'low' : 'medium', names: true, shiftLock: true, ...s }; }
+function shell() {
+  const r = document.createElement('div'); r.id = 'unusual'; r.innerHTML = `<canvas class="ue-canvas"></canvas><div class="ue-red"></div><div class="ue-bubbles"></div>
+  <div class="ue-pad hidden"><div class="ue-stick"><i></i></div><button type="button" class="ue-b ue-b-use hidden"></button><button type="button" class="ue-b ue-b-jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M13 27L24 15l11 12M24 16v21"/></svg></button></div>
+  <div class="ue-lock hidden"></div><div class="ue-veil"></div><div class="ue-load"><div class="ue-lift"><i></i><i></i></div><b>Unusual Events</b></div>
+  <div class="ue-turn hidden"><b>Turn your phone sideways</b><button type="button" class="ue-out">Leave</button></div>`; return r;
+}
+
+// ---------------- drawing ----------------
+// The page says how big the picture is, not the window (a phone being turned gives the old size for a moment).
+const shownAs = () => { const r = G.root; return r.clientWidth && r.clientHeight ? [r.clientWidth, r.clientHeight] : [window.innerWidth, window.innerHeight]; };
+const SHARP = { low: [1.25, 1.3e6], medium: [1.5, 2.2e6], high: [2, 3.5e6] }, onPhone = () => Math.min(...shownAs()) < 600;
+const maxRatio = () => { const [each, all] = SHARP[G.settings.graphics] || SHARP.medium, [w, h] = shownAs(); return Math.min(window.devicePixelRatio || 1, Math.max(each * (window.uiZoom || 1), onPhone() ? Math.sqrt(all / (w * h)) : 0)); };
+function renderer() {
+  const g = G, q = g.settings.graphics, gl = g.gl = new THREE.WebGLRenderer({ canvas: $q('.ue-canvas'), antialias: q !== 'low' || isTouch(), powerPreference: 'high-performance' });
+  gl.setPixelRatio(maxRatio()); gl.shadowMap.enabled = q !== 'low'; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace; g.scene = new THREE.Scene(); g.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 900); g.scene.add(g.camera);
+  g.hemi = new THREE.HemisphereLight('#ffffff', '#cbc5ba', 1.5); g.sun = new THREE.DirectionalLight('#ffffff', 1.6); g.sun.castShadow = true; g.sun.shadow.mapSize.setScalar(q === 'high' ? 2048 : 1024); Object.assign(g.sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 190 }); g.sun.shadow.bias = -0.0006; g.sun.shadow.normalBias = 0.05; g.scene.add(g.hemi, g.sun, g.sun.target);
+  g.torch = new THREE.SpotLight('#fff2cf', 0, 70, 0.5, 0.55, 1); g.scene.add(g.torch, g.torch.target);
+  { const s = new THREE.SphereGeometry(600, 24, 12), c = new Float32Array(s.attributes.position.count * 3); s.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.dome = new THREE.Mesh(s, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); g.dome.renderOrder = -1; g.dome.frustumCulled = false; g.scene.add(g.dome); }
+  g.fit = () => {
+    const [w, h] = shownAs(); if (w === g.w && h === g.h && g.zoomed === window.uiZoom) return false; g.w = w; g.h = h; g.zoomed = window.uiZoom; g.sharp = maxRatio(); gl.setPixelRatio(g.sharp); gl.setSize(w, h, false); g.camera.aspect = w / h; g.camera.updateProjectionMatrix(); g.sideways = isTouch() && h > w; $q('.ue-turn').classList.toggle('hidden', !g.sideways); return true;
+  };
+  g.fit(); on(window, 'resize', g.fit); if (screen.orientation) on(screen.orientation, 'change', g.fit); g.sizes = new ResizeObserver(() => { if (G === g && g.fit() && g.playing) gl.render(g.scene, g.camera); }); g.sizes.observe(g.root); on($q('.ue-turn'), 'click', e => { if (e.target.closest('.ue-out')) close(); else { g.asked1 = false; full(); } });
+}
+// A slow computer draws fewer pixels, down to two thirds, and goes back up when there is room.
+function adapt(raw) {
+  const g = G, a = g.adapt || (g.adapt = { t: 0, n: 0, low: 0, rest: 0 }); if (!g.playing || g.going || document.hidden || raw > 0.5) { a.t = a.n = 0; return; } a.t += raw; a.n++; if (a.t < 2) return; const fps = a.n / a.t, pr = g.gl.getPixelRatio(), n = now(); a.t = a.n = 0;
+  const set = v => { g.gl.setPixelRatio(v); g.gl.setSize(g.w, g.h, false); }; if (fps < 45) { if (++a.low >= 2 && pr > g.sharp * 0.66) { a.low = 0; a.rest = n + 90000; set(Math.max(g.sharp * 0.65, pr * 0.82)); } } else { a.low = 0; if (fps > 57 && pr < g.sharp - 0.01 && n > a.rest) { a.rest = n + 60000; set(Math.min(g.sharp, pr * 1.12)); } }
+}
+const SHAFT = { top: '#171a21', bottom: '#171a21', sun: 1.3, hemi: 1.6 }, A = new THREE.Color(), B = new THREE.Color(), CC = new THREE.Color();
+// s: { top, bottom, fog: [near, far] or none, sun, sunColor, hemi, dark }
+function sky(s) {
+  const g = G; if (g.skyIs === s) return; g.skyIs = s; const c = g.dome.geometry.attributes.color, p = g.dome.geometry.attributes.position; A.set(s.top); B.set(s.bottom); for (let i = 0; i < c.count; i++) { CC.copy(B).lerp(A, clamp(p.getY(i) / 330, 0, 1) ** 0.7); c.setXYZ(i, CC.r, CC.g, CC.b); } c.needsUpdate = true;
+  g.scene.fog = s.fog ? new THREE.Fog(s.bottom, s.fog[0], s.fog[1]) : null; g.sun.intensity = s.sun ?? 1.6; g.sun.color.set(s.sunColor || '#ffffff'); g.hemi.intensity = s.hemi ?? 1.5; g.sunAt = s.from || [0.45, 1, 0.55];
+}
+
+// ---------------- the server ----------------
+let queue = Promise.resolve();
+const send = (action, body = {}, o) => API().unusualCall(action, body, o);
+function ask(action, body) {   // one at a time, a moment apart
+  const p = queue.then(() => send(action, body)); queue = p.catch(() => {}).then(() => sleep(170));
+  return p.then(a => { const g = G; if (g && a && a.me) { g.save = a.me; if (g.ui) g.ui.show(); } return a; }, e => { e.said = true; throw e; });
+}
+const owns = id => { const s = G.save; return !!s && (s.items.includes(id) || s.temp.includes(id)); }, most = () => HP + (owns('sweater') ? 25 : 0);
+const UI = {
+  item: ITEM, owns, most, close: () => close(), stock: () => (G.floor && FLOORS[G.floor.id].shop ? stockOf(G.floor.n) : []),
+  async buy(id) { const g = G, it = ITEM[id]; try { await ask('buy', it.kind === 'ride' ? { id, n: g.floor && g.floor.n } : { id }); } catch (e) { if (G === g) { g.sfx.play('no'); g.ui.say(e.message || 'That did not work. Try again.', 'bad'); } return; } if (G !== g) return; g.sfx.play('buy'); if (id === 'helmet') g.armor = 60; if (id === 'medkit') { heal(999); } if (id === 'sweater') g.hp = Math.min(most(), g.hp + 25); wearItems(); g.ui.show(); },
+  // the bar at the bottom: what can be used
+  async use(id) {
+    const g = G; if (!g.playing || g.dead) return; if (id === 'torch') { g.torchOn = !g.torchOn; g.sfx.play('click'); g.ui.show(); return; } if (id === 'duck') { if (now() - (g.quacked || 0) < 250) return; g.quacked = now(); g.sfx.play('quack', { at: g.run.pos, pitch: 0.9 + Math.random() * 0.3 }); return; }
+    if (!(g.save.bag[id] > 0) || g.using) return; if (id === 'sandwich' && g.hp >= most()) { g.ui.say('Your health is full.'); return; } g.using = true;
+    try { await ask('use', { id }); if (G !== g) return; if (id === 'sandwich') { heal(50); g.sfx.play('crunch'); } else { effect('fast', 20); g.sfx.play('sip'); } } catch (e) { if (G === g) g.ui.say(e.message || 'That did not work. Try again.', 'bad'); } finally { g.using = false; }
+  },
+  setting(k, v) { const g = G; g.settings[k] = v; try { localStorage.setItem('unusual.settings', JSON.stringify(g.settings)); } catch (e) {} g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); if (k === 'graphics') { g.gl.shadowMap.enabled = v !== 'low'; g.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); g.w = 0; g.fit(); } if (k === 'shiftLock' && !v) setLock(false); },
+  ring: () => toggleRing(), opened: () => { closeRing(); drop(); }, closed: () => grab(), interact: () => interact(),
+};
+
+// ---------------- you ----------------
+const HOOKS = {
+  jump() { const g = G; if (g.effects.jumpy || owns('balloon')) g.run.vel.y *= 1.24; g.sfx.play('jump', { volume: 0.7 }); endEmote(); },
+  land(speed) { const g = G; g.p.squash = Math.min(0.3, speed / 190); g.sfx.play('land', { at: g.run.pos, volume: clamp(speed / 60, 0.25, 1) }); }, wall() {}, step() { G.sfx.play('step', { at: G.run.pos, volume: 0.35, pitch: 0.9 + Math.random() * 0.2 }); },
+};
+function myLook() { const P = (API().me() || {}).profile || {}, own = new Set(Array.isArray(P.ownedAvatar) ? P.ownedAvatar : []), l = cleanLook(P.avatar); l.wear = l.wear.filter(id => own.has(id)); l.emotes = l.emotes.filter(id => own.has(id) || isFreeEmote(id)); for (const m in l.moves) if (!own.has(l.moves[m])) delete l.moves[m]; return l; }
+function dressMe() { const g = G, look = g.myLook = myLook(); g.look = lookHash(look); dress(g.p, look, API().avatarItems, () => G === g).then(items => { if (G === g) { g.items = items; wearItems(); } }).catch(() => {}); wearItems(); }
+// what of your items you can see on you: the helmet, the balloon, the umbrella
+function wearItems() {
+  const g = G; if (g.worn) g.worn.dispose(); const k = g.worn = createKit({ still: g.still }), on = id => owns(id), top = g.p.a.top(); g.p.root.add(k.root);
+  if (on('helmet') && g.armor > 0) k.ball(0, top - 0.62, 0, 2.1, 1.05, 2.1, '#e8a13a', { dome: true }).box(0, top - 0.66, 0.75, 1.9, 0.14, 1.1, '#e8a13a');
+  if (on('balloon')) k.ball(-1.5, 6.6, 0, 1.9, 2.3, 1.9, '#e0574f').cyl(-1.5, 2.6, 0, 0.03, 4.1, '#ffffff'); if (on('umbrella') && g.umbrella) k.ball(0.2, 6.1, 0, 5, 1.3, 5, '#5b8fd8', { dome: true }).cyl(1.5, 2.4, 0.4, 0.07, 4.3, '#5a3c2a'); k.finish();
+}
+function heal(n) { const g = G; if (g.dead) return; g.hp = Math.min(most(), g.hp + n); g.sfx.play('heal'); g.ui.show(); }
+function effect(id, secs) { G.effects[id] = now() + secs * 1000; if (id === 'tiny') G.sfx.play('drop'); }
+// n: how much. o: { x, z, up, out } throws you that way. falling: the Umbrella helps
+function hurt(n, o = {}) {
+  const g = G; if (!g.playing || g.dead || g.going) return; if (o.falling && owns('umbrella')) n /= 2; if (g.armor > 0) { const a = Math.min(g.armor, n); g.armor -= a; n -= a; if (g.armor <= 0) { g.ui.say('Your Helmet broke.'); wearItems(); ask('use', { id: 'helmet' }).catch(() => {}); } }
+  g.hp -= n; g.sfx.play('hurt'); if (n >= 4) { $q('.ue-red').animate([{ opacity: 0.55 }, { opacity: 0 }], { duration: 420 }); kick(0.4 + n / 90); } if (o.up) g.run.launch(o.x || 0, o.z || 0, o.up, o.out || 0); endEmote(); if (g.hp <= 0) die(); else g.ui.show();
+}
+function die() {
+  const g = G; if (g.dead) return; const at = g.run.pos;
+  if (owns('chance') && !g.chanced) { g.chanced = true; ask('use', { id: 'chance' }).catch(() => {}).then(() => { g.chanced = false; }); g.hp = most(); putInside(); g.ui.say('Second Chance saved you.', 'good'); g.sfx.play('heal'); return; }
+  g.hp = 0; g.dead = now() + 2300; g.sfx.play('die'); g.p.root.visible = false; for (const c of g.colors()) g.puffs.burst({ x: at.x, y: at.y + 2.6, z: at.z }, c, 3, 15, 0.95); g.ui.show(); g.ui.fell(); g.armor = 0; g.net.sendPos({ x: at.x, y: at.y, z: at.z, r: g.run.yaw, a: 0, hp: 0 }, true); ask('die').catch(() => {}); if (g.ui.isOpen) g.ui.close();
+}
+function putInside() { const g = G; g.run.put(-4 + Math.random() * 8, 0.04, 6 + Math.random() * 6, Math.PI); g.sfx.play('drop', { volume: 0.5 }); }
+
+// ---------------- going somewhere ----------------
+function enter(area) {
+  const g = G; g.area = area; const lobby = area === 'lobby'; g.lobby.k.root.visible = lobby; g.keeper.root.visible = lobby; g.cabin.k.root.visible = !lobby; if (g.floor) g.floor.place.k.root.visible = !lobby; for (const r of g.riders.values()) r.root.visible = !lobby;
+  g.dead = 0; g.hp = most(); g.effects = {}; g.p.root.visible = true; g.p.root.scale.setScalar(1); g.trip = lobby ? null : { at: now(), n: 0 }; g.colors = () => { const s = g.p.a.skins || {}; return Object.values(s).slice(0, 5).map(m => '#' + m.color.getHexString()); };
+  if (lobby) { const s = g.lobby.spawn; g.run.enter({ walk: g.lobby.k.walk, place: {} }); g.run.put(s.x + (Math.random() - 0.5) * 10, s.y, s.z + Math.random() * 6, s.ry); g.cam.yaw = 0; sky(g.lobby.sky); g.sfx.music('lobby'); } else { dropFloor(); visit(stopAt(now())); g.run.put((Math.random() - 0.5) * 9, 0.04, 8 + Math.random() * 5, Math.PI); g.cam.yaw = 0; }
+  g.cam.pitch = 0.26; g.cam.dist = g.cam.zoom; g.turn.stop(); wearItems(); g.ui.show();
+}
+// The server has to know that you're in, or it pays nothing. Without an answer it's asked again.
+function board(n = 0) { const g = G, trip = g.trip; ask('board').catch(e => { if (G !== g || g.trip !== trip) return; if (!n) g.ui.say(e.message || 'The server can\'t be reached.', 'bad'); if (n < 20 && (e.offline || e.status >= 429)) setTimeout(() => { if (G === g && g.trip === trip) board(n + 1); }, Math.min(30000, 3000 * (n + 1))); }); }
+async function go(area) {
+  const g = G; if (g.going) return; g.going = true; g.veil.to = 1; endEmote(); if (g.ui.isOpen) g.ui.close(); await sleep(230); if (G !== g) return; enter(area); if (area === 'lift') board(); g.net.update({ m: area }); await frames(3); if (G !== g) return; g.going = false; g.veil.to = 0;
+}
+
+// ---------------- the ride ----------------
+function dropFloor() { const g = G; if (!g.floor) return; if (g.floor.place.dispose) g.floor.place.dispose(); g.floor.place.k.dispose(); g.floor = null; }
+// The floor of stop s is built (again) in front of the doors.
+function visit(s) {
+  const g = G; if (g.floor && g.floor.n === s.n) return; dropFloor(); const F = FLOORS[s.id], k = createKit({ still: g.still, low: g.settings.graphics === 'low' }), place = BUILD[s.id](k, { r: rng(s.seed), seed: s.seed, secs: F.secs, n: s.n, scene: g.scene, still: g.still }); place.k = k; k.finish(); g.scene.add(k.root); k.root.visible = g.area === 'lift';
+  // one place to walk in: the elevator's things and the floor's
+  g.cabin.into(k.solids); const caps = (place.loose || []).slice(0, F.loose).map(q => { const m = g.capShape.clone(); m.position.set(...(typeof q === 'function' ? q(0) : q)); k.root.add(m); return { m, q, got: false }; });
+  g.floor = { n: s.n, id: s.id, place, caps, got: 0, out: 0, was: -99 }; g.run.enter({ walk: k.walk, place }); g.cabin.shed(place.shed || null); g.umbrella = !!place.rain; seat(s, false); if (g.p) wearItems();
+}
+// Who rides along: they get off when the doors open, and the next ones wait outside and come in before they shut.
+function seat(s, late) {
+  const g = G, here = ridersAt(s.n), next = ridersAt(s.n + 1), outside = g.floor.place.out || [[-9, -7, 0], [9, -7, 0], [-12, -10, 0]];
+  for (const [id, r] of g.riders) if (!(id in here) && !(id in next)) { r.dispose(); g.riders.delete(id); }
+  for (const id of new Set([...Object.keys(here), ...Object.keys(next)])) {
+    let r = g.riders.get(id); const inside = id in here; if (!r) { r = createRider(g.scene, id, { still: g.still, low: g.settings.graphics === 'low' }); r.root.visible = g.area === 'lift'; r.line = mix(s.n, id.length) % 4; g.riders.set(id, r); r.put(0, -50, 0); }
+    if (inside) { const [x, z] = SPOTS[here[id]]; if (r.pos.y < -1 || !inCabin(r.pos)) r.put(x, 0, z, Math.PI); else r.go(x, z); r.stays = id in next; r.waits = false; } else { const q = outside[next[id] % outside.length]; r.put(q[0], q[3] || 0, q[1], q[2] || 0); r.waits = true; r.stays = true; }
+    r.off = false; r.seat = SPOTS[(id in next ? next : here)[id]]; r.exit = outside[(here[id] || 0) % outside.length]; r.gave = false;
+  }
+}
+const EVENTS = { lights: [-11, -5.5], light: [-12, -3.5], jolt: [-9, -8.4] };   // what can happen during a ride, and when
+const rideEvent = s => { const r = ridersAt(s.n), k = mix(s.n, 41) % 100; return r.nib !== undefined && k < 70 ? (k < 45 ? 'lights' : 'jolt') : k < 16 ? 'lights' : k < 32 ? 'light' : k < 42 ? 'jolt' : null; };
+// while the doors are shut nobody is outside, or in the doorway
+function keepIn(shut) { const g = G, q = g.run.pos; if (shut && !g.dead && !g.going && (q.z < 0.8 || !inCabin(q))) { putInside(); g.run.vel.set(0, 0, 0); g.run.fly = null; } }
+function ride(dt, ms) {
+  const g = G, s = stopAt(ms); let F = g.floor;
+  if (g.stop && s.n !== g.stop.n) left(g.stop, s); g.stop = s; const t = (ms - s.open) / 1000, secs = FLOORS[s.id].secs;
+  // the doors shut on the old floor, then the new one is there
+  if (F.n !== s.n) { if (t > -RIDE + 1.1) { visit(s); F = g.floor; } else { const old = (ms - s.from) / 1000; g.cabin.doors.set(1 - old / 0.85); keepIn(true); tickFloor(dt, FLOORS[F.id].secs + old); cabinLook(-RIDE, s, 0.2); return -RIDE; } }
+  g.cabin.doors.set(t < 0 ? 0 : t < secs ? t / 0.9 : 1); const ev = rideEvent(s), span = EVENTS[ev], during = span && t > span[0] && t < span[1]; if (t < -0.05) g.cabin.gate(true); else g.cabin.gate(false);
+  keepIn(t < 0);
+  if (F.was < 0 && t >= 0) { g.ui.title(FLOORS[s.id].name); g.sfx.play('ding'); g.sfx.play('door', { volume: 0.7 }); g.sfx.music(F.place.music || 'sunny'); if (g.trip && !g.trip.n) g.trip.n = s.n; }
+  if (F.was < -RIDE + 2 && t < 0) g.sfx.music('lift'); for (const w of [3, 2, 1]) if (F.was < secs - w && t >= secs - w) g.sfx.play('tick'); if (span && F.was < span[0] && t >= span[0]) { g.sfx.play(ev === 'jolt' ? 'jolt' : ev === 'lights' ? 'flick' : 'whoosh'); if (ev === 'jolt' && t < span[0] + 1) { kick(1.4); if (g.run.ground) { g.run.vel.y = 26; g.run.ground = false; } } }
+  g.floaty = during && ev === 'light'; tickFloor(dt, t); riders(dt, ms / 1000 % 9000, s, t, secs); cabinLook(t, s, during && ev === 'lights' ? (g.still ? 0.15 : 0.12 + 0.1 * Math.random()) : 1); F.was = t; return t;
+}
+function cabinLook(t, s, lit) {
+  const g = G, c = g.cabin, place = g.floor.place, open = c.doors.open > 0.02; sky(open ? place.sky : SHAFT); c.lights(lit, open && place.sky.dark); if (lit < 1 && !open) { g.hemi.intensity = 1.6 * lit; g.sun.intensity = 1.3 * lit; g.skyIs = null; }
+  c.sign.draw(String(signOf(t < -RIDE * 0.55 ? s.n - 1 : s.n))); c.press(t < 0 ? (s.n * 3) % 8 : -1); if (g.area === 'lift') { place.k.root.visible = open; for (const r of g.riders.values()) r.root.visible = open || !r.waits; }
+}
+function tickFloor(dt, t) {
+  const g = G, F = g.floor, p = F.place, q = g.run.pos; ME.inside = inCabin(q); ME.alive = !g.dead && !g.going; if (p.update) p.update(t, dt, ME);
+  const live = t >= 0 && t < FLOORS[F.id].secs && !g.dead; if (live && q.z < -3) F.out += dt;   // (nothing can happen to you on the doorstep, so it doesn't count)
+  F.caps.forEach((c, i) => {
+    if (c.got) return; const w = typeof c.q === 'function' ? c.q(t) : c.q; if (!c.pull) c.m.position.set(w[0], w[1] + 1.3 + (g.still ? 0 : Math.sin(t * 2.4 + i) * 0.16), w[2]); c.m.rotation.y = g.still ? i : t * 1.6 + i; c.m.visible = t > -1; if (!live) return;
+    const dx = q.x - c.m.position.x, dy = q.y + 2.4 - c.m.position.y, dz = q.z - c.m.position.z, d = Math.hypot(dx, dy, dz); if (owns('magnet') && d < 15) c.pull = true; if (c.pull) { const s = Math.min(1, dt * 34 / Math.max(d, 0.1)); c.m.position.x += dx * s; c.m.position.y += dy * s; c.m.position.z += dz * s; }
+    if (d < 3) { c.got = true; c.m.visible = false; F.got++; g.sfx.play('cap', { pitch: 1 + F.got * 0.03 }); g.puffs.burst(c.m.position, '#f2bc49', 5, 7, 0.22); g.ui.loose(F.got); }
+  });
+}
+// The doors have shut on stop s. Whoever is still up is in the elevator again and gets paid.
+function left(s, next) {
+  const g = G, F = g.floor; if (g.dead) return; const q = g.run.pos, f = FLOORS[s.id]; if (!inCabin(q)) putInside(); g.run.vel.set(0, 0, 0); if (g.run.fly) { g.run.fly = null; } g.sfx.play('door'); if (g.ui.isOpen === 'stock') g.ui.close();
+  if (!g.trip || F.n !== s.n || f.shop) return; const inside = f.level > 0 && F.out < f.secs * 0.5, late = g.trip.at > s.open + LATE, got = F.got; if (late || now() > s.shut + 55000) return;
+  const claim = n => { g.claim = null; ask('floor', { n: s.n, got, inside }).then(a => { if (G !== g || !a.paid) return; if (a.out && g.trip) board(); if (a.paid.caps || !a.out) g.ui.paid(f.name, a.paid.caps, inside); if (a.paid.caps) g.sfx.play('pay'); }, e => { if (G !== g) return; if (n < 4 && (e.offline || e.status >= 429)) { setTimeout(() => claim(n + 1), 5000); return; } if (g.area === 'lift') g.ui.say(e.message || 'The server can\'t be reached.', 'bad'); }); };
+  g.claim = () => claim(0); setTimeout(() => { if (g.claim) g.claim(); }, 700 + Math.random() * 500);   // (not everybody at the same moment. Leaving before that sends it at once)
+}
+function riders(dt, t, s, at, secs) {
+  const g = G, me = g.run.pos; for (const r of g.riders.values()) {
+    if (!r.stays && !r.off && at > 1.1) { r.off = true; r.say = ['This is my floor.', 'Goodbye.', 'Here I am.'][mix(s.n, 3) % 3]; r.path = [[r.pos.x * 0.4, 4], [0, -3], r.exit]; bubble('r:' + r.id, r.say, r); } if (r.waits && at > secs - 6.5) { r.waits = false; r.path = [[0, -3], [0, 4], r.seat]; }
+    if (r.path && !r.walking) { const q = r.path.shift(); if (q) r.go(q[0], q[1], r.path.length ? undefined : q[2]); else r.path = null; } r.update(dt, t, me, false);
+  }
+  if (at < -9.5 && at > -11 && g.said !== s.n) { g.said = s.n; const l = [...g.riders.values()].filter(r => !r.waits); if (l.length) talk(l[mix(s.n, 8) % l.length]); }
+}
+function talk(r) { const l = linesOf(r.id); bubble('r:' + r.id, l[r.line % l.length], r); r.line = (r.line || 0) + 1; r.hop(); G.sfx.play('squeak', { at: r.pos, pitch: 0.5 + (r.id.charCodeAt(1) % 9) / 10 }); }
+// what a floor may do with you
+const ME = {
+  inside: true, alive: true, get pos() { return G.run.pos; }, get vel() { return G.run.vel; }, get ground() { return G.run.ground; }, get uid() { return G.me.uid; }, get still() { return Math.hypot(G.run.vel.x, G.run.vel.z) < 2.5 && G.run.ground; }, get body() { return G.p; }, get yaw() { return G.run.yaw; }, get look() { return G.myLook; }, get name() { return G.me.name; }, get act() { return G.run.act; }, get emote() { return G.emote; }, get speed() { return Math.hypot(G.run.vel.x, G.run.vel.z); }, get dead() { return G.dead; }, get hp() { return G.hp; },
+  hurt, heal, effect, inCabin, sfx: (n, o) => G.sfx.play(n, o), hush: v => G.sfx.hush(v), puff: (...a) => G.puffs.burst(...a), kick: k => kick(k), inside2: () => putInside(), say: (t, k) => G.ui.say(t, k), bubble: (key, text, who, ms) => bubble(key, text, who, ms), talk: r => talk(r), shop: () => G.ui.open('stock'), get camera() { return G.camera; },
+  spot: (x, y, z, ry) => G.run.put(x, y, z, ry), cloneOf: scene => { const p = createPerson(scene, { name: G.me.name, glove: null, still: G.still, low: true, mine: true }); dress(p, G.myLook, API().avatarItems, () => true).catch(() => {}); return p; },
+};
+
+// ---------------- small squares that fly apart, and the bottlecap ----------------
+function createPuffs(scene, still) {
+  const N = 220, m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), N), L = [], X = new THREE.Object3D(), c = new THREE.Color(); m.frustumCulled = false; m.count = 0; scene.add(m); m.setColorAt(0, c);
+  return {
+    burst(at, color, n = 8, speed = 10, size = 0.4) { if (still) n = Math.min(n, 3); c.set(color); for (let i = 0; i < n; i++) { if (L.length >= N) L.shift(); const a = Math.random() * 6.28; L.push({ x: at.x, y: at.y, z: at.z, vx: Math.cos(a) * speed * Math.random(), vy: speed * (0.5 + Math.random() * 0.8), vz: Math.sin(a) * speed * Math.random(), s: size * (0.7 + Math.random() * 0.6), t: 0, r: Math.random() * 6, c: c.getHex() }); } },
+    update(dt) { for (let i = L.length - 1; i >= 0; i--) { const q = L[i]; q.t += dt; q.vy -= 42 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; if (q.t > 1.5) L.splice(i, 1); } m.count = L.length; L.forEach((q, i) => { X.position.set(q.x, q.y, q.z); X.rotation.set(q.r + q.t * 5, q.r, q.t * 4); X.scale.setScalar(q.s * Math.min(1, (1.5 - q.t) * 2.5)); X.updateMatrix(); m.setMatrixAt(i, X.matrix); m.setColorAt(i, c.set(q.c)); }); m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; },
+  };
+}
+function capMesh() { const k = createKit(), m = k.moving(b => { b.cyl(0, 0, 0, 0.85, 0.34, '#d8443a', { rx: Math.PI / 2 }); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; b.box(Math.cos(a) * 0.86, Math.sin(a) * 0.86 - 0.02, 0, 0.2, 0.2, 0.34, '#b8362e', { rz: a }); } b.cyl(0, 0.0, 0, 0.55, 0.38, '#fff3e0', { rx: Math.PI / 2 }); }, { shadow: false }); m.removeFromParent(); return m; }
+
+// ---------------- keys, mouse and touch ----------------
+function input() {
+  const g = G, k = g.keys, cvs = $q('.ue-canvas'); g.touch = isTouch(); if (document.activeElement && document.activeElement.blur && !g.root.contains(document.activeElement)) document.activeElement.blur();
+  const typing = e => e.target instanceof Element && g.root.contains(e.target) && !!e.target.closest('textarea, select, input:not([type=range]):not([type=checkbox]):not([type=button])');
+  const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase());
+  on(window, 'keydown', e => {
+    if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.close(); eat(); } else if (ringOpen()) closeRing(); e.stopImmediatePropagation(); return; } if (!g.playing) return; wake();
+    if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); g.chat.focus(); return; } if (/^[1-6]$/.test(key)) { if (!e.repeat) g.ui.slot(+key - 1); eat(); return; }
+    if (key === 'b' || key === 'i') { if (!e.repeat) g.ui.toggle(key === 'b' ? 'shop' : 'items'); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
+    if (!e.repeat) { if (key === ' ') g.press = true; if (key === 'e') interact(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); } k[key] = true; if (key !== 'shift') grab(); eat();
+  }, true);
+  on(window, 'keyup', e => { k[name(e)] = false; }, true); on(window, 'blur', () => { for (const x in k) k[x] = false; g.turning = false; });
+  on(cvs, 'mousedown', e => { if (!g.playing) return; wake(); g.lockFree = false; if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); if (e.button === 2) g.turning = true; grab(); }); on(window, 'mouseup', e => { if (e.button === 2) g.turning = false; if (!wants()) drop(); });
+  on(window, 'mousemove', e => { g.mouse = { x: e.clientX }; const held = document.pointerLockElement === cvs; if (!g.playing || ringOpen() || over() || !(g.turning || !g.ui.isOpen && (g.lock || held)) || Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return; g.turn.mouse(e, TURN * g.settings.camera); });
+  on(document, 'pointerlockchange', () => { if (document.pointerLockElement === cvs) { g.locked = true; if (!wants()) drop(); return; } if (!g.locked) return; g.locked = false; if (now() - (g.dropped || 0) < 600 || !document.hasFocus() || over()) return; if (g.lock) setLock(false); else g.lockFree = true; });   // (Esc: Shift Lock is off)
+  on(cvs, 'contextmenu', e => e.preventDefault()); on(cvs, 'wheel', e => { g.cam.zoom = clamp(g.cam.zoom + Math.sign(e.deltaY) * 2.5, 7, 36); e.preventDefault(); }, { passive: false }); if (g.touch) touch(cvs);
+}
+// a stick on the left, buttons on the right, a finger anywhere else turns the camera, two zoom
+function touch(cvs) {
+  const g = G; g.root.classList.add('ue-touch'); $q('.ue-pad').classList.remove('hidden'); const st = $q('.ue-stick'), knob = $q('i', st); let sid = null, tid = null, last = null, pinch = null;
+  const push = t => { const r = st.getBoundingClientRect(); let x = (t.clientX - r.left - r.width / 2) / (r.width / 2), y = (t.clientY - r.top - r.height / 2) / (r.height / 2); const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } g.joy = m < 0.12 ? { x: 0, y: 0 } : { x, y }; knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`; };
+  const free = e => [...e.touches].filter(t => t.target === cvs), apart = l => Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY), turns = t => { tid = t.identifier; last = { x: t.clientX, y: t.clientY }; };
+  on(st, 'touchstart', e => { const t = e.changedTouches[0]; sid = t.identifier; push(t); wake(); e.preventDefault(); }, { passive: false });
+  on(window, 'touchmove', e => { for (const t of e.changedTouches) if (t.identifier === sid) push(t); else if (t.identifier === tid && last) { if (!pinch) g.turn.add((t.clientX - last.x) * 0.0062 * g.settings.camera, (t.clientY - last.y) * 0.0053 * g.settings.camera); last = { x: t.clientX, y: t.clientY }; } const l = pinch && free(e); if (l && l.length > 1) g.cam.zoom = clamp(pinch.zoom * pinch.d / Math.max(20, apart(l)), 7, 36); }, { passive: true });
+  on(cvs, 'touchstart', e => { wake(); full(); const l = free(e); if (l.length > 1) pinch = { d: apart(l), zoom: g.cam.zoom }; else turns(e.changedTouches[0]); }, { passive: true });
+  const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; g.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === tid) { tid = null; last = null; } } const l = free(e); if (l.length < 2) pinch = null; if (l.length === 1 && tid === null) turns(l[0]); }; on(window, 'touchend', end); on(window, 'touchcancel', end); on(window, 'touchend', wake);
+  const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); }; key('.ue-b-use', () => interact()); key('.ue-b-jump', () => { g.press = true; g.keys[' '] = true; }, () => { g.keys[' '] = false; });
+}
+function full() { const g = G, el = document.documentElement; if (g.asked1 || !el.requestFullscreen || document.fullscreenElement) return; g.asked1 = true; el.requestFullscreen({ navigationUI: 'hide' }).then(() => { g.wentFull = true; return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(() => {}); }
+const wake = () => G.sfx.resume(), over = () => document.body.classList.contains('ov-open');   // (Frixion's overlay has the keys and the mouse)
+const wants = () => !!(G && G.playing && !G.touch && !G.ui.isOpen && !ringOpen() && !G.lockFree && (G.lock || G.turning) && !over());
+function grab() { const c = $q('.ue-canvas'); if (!wants() || !c.requestPointerLock || document.pointerLockElement === c) return; try { const r = c.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+function drop() { if (document.pointerLockElement) { G.dropped = now(); document.exitPointerLock(); } }
+function setLock(v) { const g = G; g.lock = v; g.lockFree = false; $q('.ue-lock').classList.toggle('hidden', !v); if (v) grab(); else if (!wants()) drop(); }
+function mouseTick(dt) { const g = G, n = now(); if (!wants() || document.pointerLockElement === $q('.ue-canvas')) return; if (n > (g.lockTry || 0) && document.hasFocus()) { g.lockTry = n + 1200; grab(); } if (g.lock && g.mouse) g.cam.yaw += (g.mouse.x <= 3 ? 1 : g.mouse.x >= g.w - 4 ? -1 : 0) * dt * 2.8; }
+
+// ---------------- the camera ----------------
+const D = new THREE.Vector3(), AT = new THREE.Vector3(), W = new THREE.Vector3();
+function camera(dt) {
+  const g = G, c = g.cam, cam = g.camera, p = g.run, walk = g.area === 'lobby' ? g.lobby.k.walk : g.floor.place.k.walk, small = g.p.root.scale.x; c.dist += (c.zoom - c.dist) * (1 - Math.exp(-dt * 16));
+  D.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch)); AT.set(p.pos.x, p.pos.y + 4.4 * small + p.camLag, p.pos.z);
+  W.set(Math.cos(c.yaw), 0, -Math.sin(c.yaw)); const to = g.lock && c.dist > 4 ? clamp((walk.ray(AT, W, 4) - 0.6) * 0.5, 0, 1.75) : 0; c.side += (to - c.side) * (1 - Math.exp(-dt * 14)); if (c.side > 0.001) AT.addScaledVector(W, c.side);
+  const reach = walk.ray(AT, D, c.dist); c.near = c.near === undefined || reach < c.near ? reach : c.near + (reach - c.near) * (1 - Math.exp(-dt * 6)); cam.position.copy(AT).addScaledVector(D, Math.max(1, Math.min(c.near, c.dist) - 0.4)); if (cam.position.y < 0.5 && p.pos.y > -1) cam.position.y = 0.5; cam.lookAt(AT);
+  if (c.kp || c.kr) { for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) { const h = Math.min(left, 0.008); c.vp += (-c.kp * 420 - c.vp * 26) * h; c.vr += (-c.kr * 420 - c.vr * 26) * h; c.kp += c.vp * h; c.kr += c.vr * h; } if (Math.abs(c.kp) + Math.abs(c.kr) + Math.abs(c.vp) + Math.abs(c.vr) < 0.002) c.kp = c.kr = c.vp = c.vr = 0; cam.rotateX(c.kp); cam.rotateZ(c.kr); }
+}
+function kick(k) { const g = G, c = g.cam; if (g.still || !g.settings.shake) return; c.vp -= 0.7 * k; c.vr += (Math.random() - 0.5) * 1.4 * k; c.kp ||= 1e-5; }
+
+// ---------------- the loop ----------------
+const IN = { x: 0, z: 0, jump: false, press: false, face: null };
+function loop(at) {   // at: the time this picture is for. The server's clock comes in whole milliseconds, so it's followed softly
+  const g = G; if (!g) return; g.raf = requestAnimationFrame(loop); const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.25), off = now() - at; g.at = at; g.clock = Math.abs(off - g.clock) < 200 ? g.clock + (off - g.clock) * 0.02 : off; const ms = at + g.clock, t = ms / 1000 % 9000; adapt(raw); g.turn.tick(dt, g.cam, -1.1, 1.35);
+  const s = stopAt(ms); if (g.area === 'lift') g.t = ride(dt, ms); else { g.stop = s; g.t = (ms - s.open) / 1000; g.lobby.sign.draw('Floor ' + signOf(g.t < 0 ? s.n - 1 : s.n)); g.lobby.doors.set(1); g.keeper.update(dt, t, g.run.pos); }
+  if (!g.sideways) you(dt, t); everyone(dt, t, ms); mouseTick(dt); camera(dt); if (g.playing) { prompt(); g.ui.clock(g.area === 'lift' ? g.t : null, g.stop ? FLOORS[g.stop.id].secs : 0); }
+  const q = g.run.pos; g.sun.target.position.set(q.x, 0, q.z); g.sun.position.set(q.x + g.sunAt[0] * 90, g.sunAt[1] * 90, q.z + g.sunAt[2] * 90); g.dome.position.copy(g.camera.position); torch(); g.puffs.update(dt); g.sfx.listen(q); bubbles();
+  { const v = g.veil; v.is += clamp(v.to - v.is, -dt * 3, dt * 6); const key = v.is.toFixed(2); if (key !== v.shown) { v.shown = key; const el = $q('.ue-veil'); el.style.opacity = key; el.style.visibility = v.is < 0.01 ? 'hidden' : ''; } } g.gl.render(g.scene, g.camera);
+}
+function torch() { const g = G, on = g.torchOn !== false && owns('torch') && g.area === 'lift' && g.floor && g.floor.place.sky.dark && !g.dead; g.torch.intensity = on ? 160 : 0; if (!on) return; const q = g.run.pos, y = g.run.yaw; g.torch.position.set(q.x + Math.sin(y), q.y + 3.4, q.z + Math.cos(y)); g.torch.target.position.set(q.x + Math.sin(y) * 20, q.y + 1, q.z + Math.cos(y) * 20); }
+function you(dt, t) {
+  const g = G, p = g.run, k = g.keys, F = g.area === 'lift' ? g.floor : null, n = now(); if (g.dead) { if (n > g.dead && !g.going) { g.dead = n + 9e6; go('lobby'); } return; }
+  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + g.joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + g.joy.y; if (g.chat && g.chat.typing || g.going) fx = fz = 0; const m = Math.hypot(fx, fz), fast = n < (g.effects.fast || 0), tiny = n < (g.effects.tiny || 0), e = g.effects; for (const id in e) if (n > e[id]) delete e[id];
+  const water = F && F.place.water && !inCabin(p.pos) ? F.place.water(g.t) : -99, deep = water - p.pos.y, swim = deep > 2.3; const s = (m > 1 ? 1 / m : 1) * (owns('sneakers') ? 1.12 : 1) * (fast ? 1.3 : 1) * (deep > 1 ? 0.62 : 0.86), y = g.cam.yaw; IN.x = (fx * Math.cos(y) + fz * Math.sin(y)) * s; IN.z = (-fx * Math.sin(y) + fz * Math.cos(y)) * s;
+  IN.jump = !!k[' '] && !g.going; IN.press = g.press; IN.lock = !!g.lock; IN.face = g.lock || (g.turning && m > 0.05) ? y + Math.PI : null; g.press = false;
+  // what you stand on takes you along
+  const on = p.on; if (on && F) { p.pos.x += on.dx; p.pos.y += on.dy; p.pos.z += on.dz; } if (F && F.place.wind && p.pos.z < 0) { const w = F.place.wind(p.pos, g.t); if (w && p.ground && !on) { p.pos.x += w[0] * dt; p.pos.z += w[1] * dt; } }
+  if (swim) { const up = clamp((deep - 2.3) * 7, -6, 12) * (owns('duck') ? 1.4 : 1); p.vel.y += (up - p.vel.y) * (1 - Math.exp(-dt * 9)) + 90 * dt; if (IN.press || (IN.jump && deep < 3)) { p.vel.y = 30; g.sfx.play('splash', { volume: 0.5 }); } }
+  if (g.floaty) p.vel.y += 62 * dt; p.move(dt, IN); if (!p.ground && !p.fly && (owns('balloon') || n < (e.jumpy || 0)) && p.vel.y < -15) p.vel.y = -15; p.on = F && p.ground ? under(F.place.k.movers, p.pos) : null;
+  if (F && p.pos.y < (F.place.kill ?? -24)) { putInside(); hurt(F.place.fall ?? 40); if (F.place.fell) F.place.fell(ME); } if (g.area === 'lobby') { if (g.playing && !g.going && g.lobby.enter(p.pos)) go('lift'); if (p.pos.y < -20) enter('lobby'); }
+  if (g.hp < most()) { g.hp = Math.min(most(), g.hp + HEAL * dt * (owns('cocoa') ? 3 : 1)); g.ui.health(); }
+  if (p.moving && g.emote) endEmote(); if (g.emote && n > g.emoteEnds) endEmote(); const run = Math.hypot(p.vel.x, p.vel.z), size = tiny ? 0.5 : 1; g.p.root.scale.setScalar(g.p.root.scale.x + (size - g.p.root.scale.x) * (1 - Math.exp(-dt * 8)));
+  g.p.animate(dt, t, { speed: p.moving ? run : 0, act: p.act, emote: g.emote, lean: p.moving ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : 1 }); g.p.place(p.pos, p.yaw, p.lag, g.camera.position); if (g.net && g.playing) g.net.sendPos({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.yaw, a: p.act, hp: g.hp });
+}
+function under(movers, p) { for (const v of movers) if (Math.abs(p.y - v.y - v.h) < 0.25 && Math.abs(p.x - v.x) < v.w / 2 + 0.7 && Math.abs(p.z - v.z) < v.d / 2 + 0.7) return v; return null; }
+// what you can use: a character near you, or something of the floor
+function nearest() {
+  const g = G, q = g.run.pos; let best = null, far = 6; if (g.dead || g.going) return null; const look = (x, y, z, r, label, run) => { const d = Math.hypot(q.x - x, q.z - z); if (d < Math.min(far, r) + (r > 6 ? r - 6 : 0) && Math.abs(q.y - y) < 6) { far = Math.min(far, d); best = { label, run }; } };
+  if (g.area === 'lobby') { const d = g.lobby.desk; look(d.x, 0, d.z, d.r, 'Shop', () => { g.ui.open('shop'); g.keeper.hop(); }); return best; }
+  for (const u of g.floor.place.uses || []) if (g.t > 0 && (!u.ok || u.ok())) look(u.x, u.y || 0, u.z, u.r || 5, u.label, () => u.run(ME)); for (const r of g.riders.values()) look(r.pos.x, r.pos.y, r.pos.z, 4.6, r.id === 'nana' && !r.gave ? 'Candy' : 'Talk', () => { if (r.id === 'nana' && !r.gave) { r.gave = true; bubble('r:nana', 'Here you go, dear.', r); r.hop(); heal(20); } else talk(r); }); return best;
+}
+function prompt() { const g = G, u = g.ui.isOpen ? null : nearest(); g.use = u; g.ui.prompt(u && u.label); }
+function interact() { const g = G; if (g.ui.isOpen) { g.ui.close(); return; } const u = nearest(); if (u && now() - (g.used || 0) > 250) { g.used = now(); u.run(); } }
+
+// ---------------- everyone else ----------------
+function add(uid, d) { const g = G; if (g.others.has(uid)) return update(uid, d); g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: null, still: g.still, low: g.settings.graphics === 'low' }), track: createTrack(), m: '', speed: 0 }); update(uid, d); }
+function update(uid, d) { const o = G.others.get(uid); if (!o) return add(uid, d); if (!d) return; if (d.m !== o.data.m) o.track.clear(); o.data = d; dressOther(o); G.ui && G.ui.show(); }
+function remove(uid) { const o = G.others.get(uid); if (!o) return; o.p.dispose(); G.others.delete(uid); const b = G.bubbles.get(uid); if (b) { b.el.remove(); G.bubbles.delete(uid); } G.ui && G.ui.show(); }
+const NOTHING = lookHash(null);
+function dressOther(o) {   // (their look, when the number they send is a new one; the same player again after 5 seconds at the earliest, then 10, 20 and so on)
+  const g = G, hash = o.data.look, n = now(), L = g.looks.get(o.uid); if (!Number.isInteger(hash) || hash === (o.look ?? NOTHING)) return; const put = (x, l) => { x.look = hash; dress(x.p, l, API().avatarItems, () => G === g && x.look === hash && g.others.get(x.uid) === x).catch(() => {}); };
+  if (hash === NOTHING) { put(o, cleanLook(null)); return; } if (L && L.hash === hash) { if (L.look) put(o, L.look); return; } if (!API().avatarOf || (L && n < L.next)) return; const times = L && n < L.next + 600000 ? L.times + 1 : 0, read = { hash, times, next: n + Math.min(600000, 5000 * 2 ** times), look: null }; g.looks.set(o.uid, read);
+  (async () => { const l = cleanLook(await API().avatarOf(o.uid, hash)); if (G !== g || g.looks.get(o.uid) !== read) return; read.look = l; const x = g.others.get(o.uid); if (x) put(x, l); })().catch(() => {});
+}
+function everyone(dt, t, ms) {
+  const g = G, walk = g.area === 'lobby' ? g.lobby.k.walk : g.floor.place.k.walk, floor = (x, y, z) => walk.floor(x, y, z);
+  for (const o of g.others.values()) {
+    const p = o.p, near = o.m === g.area && o.data.m === g.area && o.track.last; if (!near) { p.root.visible = false; continue; } const s = o.track.update(dt, ms, floor); if (!s || !(s.hp > 0)) { if (s && p.root.visible) g.puffs.burst({ x: s.x, y: s.y + 2.6, z: s.z }, '#c9ced6', 12, 14, 0.9); p.root.visible = false; continue; }
+    const sp = Math.min(40, Math.hypot(s.vx, s.vz)); o.speed += (sp - o.speed) * (1 - Math.exp(-dt * 12)); p.root.visible = true; p.tag.visible = g.settings.names; p.tag.draw(o.data.name || o.uid, null, Math.min(HP, s.hp)); p.animate(dt, t, { speed: s.a === 1 ? Math.max(o.speed, 9) : 0, act: s.a, emote: typeof o.data.emote === 'string' ? o.data.emote : null, lean: s.a === 1 ? 0.07 : 0, tilt: 0, ground: 0 }); p.place(s, s.r, 0, g.camera.position);
+  }
+}
+
+// ---------------- chat, bubbles and emotes ----------------
+function chat() {
+  const g = G, api = API(); g.chat = createChat({ host: g.root, rtdb: api.rtdb, uid: g.me.uid, name: g.me.name, path: 'unusual/chat', onMessage: (uid, name, text) => bubble(uid, text), touch: g.touch, onCommand: (cmd, args) => { if (cmd === 'e' || cmd === 'emote') { const plain = s => s.toLowerCase().replace(/\s+/g, ''), l = ringList().filter(Boolean), x = l.find(q => plain(q.name) === plain(args.join(''))); if (x) emote(x.id); else g.chat.system('Emotes: ' + l.map(q => '/e ' + q.name.toLowerCase()).join(', '), '#bdbdbd'); return true; } if (cmd === 'dance' || cmd === 'wave') { emote(cmd); return true; } return false; },
+    welcome: `Welcome to Unusual Events. ${g.touch ? 'Type' : 'Press / to chat, and type'} /help for commands.`, help: `/e and a name, like /e dance: emotes.${g.touch ? '' : ' The Period key shows them all.'} /clear: clear the chat.` });
+}
+function bubble(key, text, who, ms = 4600) { const g = G; let b = g.bubbles.get(key); if (!b) { const el = document.createElement('div'); el.className = 'oc-bubble'; $q('.ue-bubbles').appendChild(el); b = { el }; g.bubbles.set(key, b); } b.el.textContent = text; b.who = who; b.until = now() + (who ? ms : 7000); }
+function bubbles() {
+  const g = G; for (const [key, b] of g.bubbles) {
+    const o = b.who ? null : key === g.me.uid ? g : g.others.get(key), r = b.who ? b.who.root : o && o.p.root; if (b.until < now() || (b.who && !b.who.root.parent)) { b.el.remove(); g.bubbles.delete(key); continue; } if (!r || !r.visible) { b.el.style.display = 'none'; continue; }
+    W.copy(b.who ? b.who.pos : r.position); W.y += b.who ? b.who.top + 0.6 : o === g ? 5.8 : o.p.tag.position.y + 1.6; const d = W.distanceTo(g.camera.position); W.project(g.camera); if (W.z > 1 || d > 90) { b.el.style.display = 'none'; continue; } b.el.style.display = ''; b.el.style.transform = `translate(${((W.x * 0.5 + 0.5) * g.w).toFixed(1)}px, ${((-W.y * 0.5 + 0.5) * g.h).toFixed(1)}px) translate(-50%, -100%)`;
+  }
+}
+const ringOpen = () => !!(G && G.ring && G.ring.isOpen), ringList = () => { const e = API().emotes ? API().emotes() : { all: FREE_EMOTES, ring: FREE_EMOTES.map(x => x.id) }; return e.ring.map(id => e.all.find(x => x.id === id) || null); };
+function toggleRing() { const g = G; if (ringOpen()) { closeRing(); return; } if (g.dead || g.going) return; if (g.ui.isOpen) g.ui.close(); g.ring.open(ringList()); drop(); }
+function closeRing() { if (ringOpen()) { G.ring.close(); grab(); } }
+function emote(id) { const g = G, it = g.items && g.items.get(id); if (g.dead || g.going || (!isFreeEmote(id) && !(it && it.move))) return; const loops = it ? it.move.loop : id === 'dance'; g.emote = id; g.emoteEnds = now() + (loops ? 20 : it ? it.move.len : 6) * 1000; g.net.update({ emote: id }); }
+function endEmote() { const g = G; if (!g.emote) return; g.emote = null; g.net.update({ emote: null }); }

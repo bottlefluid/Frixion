@@ -2,7 +2,7 @@
 // still works, for every rank, with a computer's clock that is minutes off, and over what an older page left there.
 // Needs the database emulator on port 9000 (firebase emulators:start --only database) and a node_modules folder with
 // firebase@10.12.2. It has a database of its own there, so the local copy's isn't touched. About 45 seconds.
-//   NPM_FILES=/.../node_modules node supabase/tests/t-rtdb.mjs [page|refused|left|marker ...]
+//   NPM_FILES=/.../node_modules node supabase/tests/t-rtdb.mjs [page|refused|left|marker|unusual ...]
 // RULES, NET: another rules file or another games/ocrng/net.js, for an older page with these rules, or this one with older rules.
 // OWN=1: the biomes and The Crawler by the computer's own clock, as pages before v4.92 have it.
 import fs from 'node:fs';
@@ -179,7 +179,7 @@ async function refused(rank) {
     ...[['roster/Air', () => ({ name: 'a' })], ['pos/Air', () => ({ x: 1, y: 1, z: 1, r: 1, a: 0, hp: 1, t: right() })], ['fx/a', () => ({ uid: 'Air', kind: 'burst', t: right() })], ['announce/a', () => ({ uid: 'Air', key: 'a', t: right() })], ['chat/a', () => ({ uid: 'Air', name: 'a', text: 'a', t: right() })]]
       .map(([p, v]) => ['A priority: ' + p, {}, d => d.ref('ocrng/' + p).setWithPriority(v(), S(10))]), ['A priority: online', {}, d => d.ref('presence/u_Air').setWithPriority({ rev: 1 }, S(10))], ['A priority: own damage', X, d => d.ref('ocrng/xboss/dmg/Air').setWithPriority(20, S(10))],
     ['Effects: a megabyte', {}, set('fx/a', () => ({ uid: 'Air', kind: 'death', text: S(1e6), t: right() }))], ['Effects: from tomorrow', {}, set('fx/a', () => ({ uid: 'Air', kind: 'burst', t: right() + 9e7 }))], ['Effects: as someone else', {}, set('fx/a', () => ({ uid: 'Nova', kind: 'burst', t: right() }))], ['Announcements: a megabyte', {}, set('announce/a', () => ({ uid: 'Air', key: S(1e6), t: right() }))], ['Chat: other fields', {}, set('chat/a', () => ({ uid: 'Air', name: 'a', text: 'a', t: right(), junk: S(1e5) }))], ['Chat: from next year', {}, set('chat/a', () => ({ uid: 'Air', name: 'a', text: 'a', t: right() + 3e10 }))],
-    ['A gift to yourself', {}, set('gifts/Air/a', { key: 'equinox', n: 1, by: 'x', t: 1 })], ['A wipe', {}, set('wipe/Nova', n0)], ['Clean-ups: a new one', {}, set('sweeps/junk', S(1e5))], ['Clean-ups: the Owner\'s', {}, set('sweeps/equinox1', { at: 1 })], ['The Commander: a megabyte', {}, set('cmd/Air/s', { t: 1, over: S(1e6) })], ['The Commander: other fields', {}, set('cmd/Air/junk', S(1e5))], ['The Commander: another player\'s fight', {}, set('cmd/Nova/s', { t: 1 })], ['The Commander: watching without being staff', { cmd: { Nova: { s: { t: 1 } } } }, set('cmd/Nova/join/Air', { name: 'a', t: 1 })], ['The rules\' own number', {}, d => d.ref('rulesVersion/493').set(1)],
+    ['A gift to yourself', {}, set('gifts/Air/a', { key: 'equinox', n: 1, by: 'x', t: 1 })], ['A wipe', {}, set('wipe/Nova', n0)], ['Clean-ups: a new one', {}, set('sweeps/junk', S(1e5))], ['Clean-ups: the Owner\'s', {}, set('sweeps/equinox1', { at: 1 })], ['The Commander: a megabyte', {}, set('cmd/Air/s', { t: 1, over: S(1e6) })], ['The Commander: other fields', {}, set('cmd/Air/junk', S(1e5))], ['The Commander: another player\'s fight', {}, set('cmd/Nova/s', { t: 1 })], ['The Commander: watching without being staff', { cmd: { Nova: { s: { t: 1 } } } }, set('cmd/Nova/join/Air', { name: 'a', t: 1 })], ['The rules\' own number', {}, d => d.ref('rulesVersion/496').set(1)],
   ]) await tryIt(name, seed, fn);
   A.db.goOffline(); await sleep(50); refusals.length = 0; return taken;
 }
@@ -207,10 +207,23 @@ async function left() {
 }
 
 async function marker() {
-  const A = user('Air', 0), out = app => app.db.ref('rulesVersion/493').get().then(s => s.val(), () => 'refused'); await load(RULES);
+  const A = user('Air', 0), out = app => app.db.ref('rulesVersion/496').get().then(s => s.val(), () => 'refused'); await load(RULES);
   check('signed in, the number of these rules answers (with nothing)', await out(A) === null, await out(A));
-  for (const p of ['rulesVersion/492', 'rulesVersion', 'rulesVersion/4930']) check(p + ' doesn\'t', await A.db.ref(p).get().then(() => false, () => true));
-  const r = await fetch(`${H}/rulesVersion/493.json?ns=${NS}`); check('signed out, nothing does', r.status === 401 || r.status === 403, r.status); A.db.goOffline();
+  for (const p of ['rulesVersion/493', 'rulesVersion', 'rulesVersion/4960']) check(p + ' doesn\'t', await A.db.ref(p).get().then(() => false, () => true));
+  const r = await fetch(`${H}/rulesVersion/496.json?ns=${NS}`); check('signed out, nothing does', r.status === 401 || r.status === 403, r.status); A.db.goOffline();
+}
+
+// Unusual Events: who is there, where they are, and the chat (games/unusual/net.js, games/ocrng/chat.js)
+async function unusual() {
+  const A = user('Air', 0), B = user('Sumi', 0), T = firebase.database.ServerValue.TIMESTAMP; await load(RULES);
+  const can = (u, path, how, v) => { const r = u.db.ref('unusual/' + path); return (how === 'get' ? r.get() : how === 'remove' ? r.remove() : r[how](v)).then(() => true, () => false); };
+  const me = { name: 'Air', m: 'lobby', look: 12, s: 'abc', t: T }, pos = { m: 'lift', x: 1, y: 0, z: -4, r: 1.5, a: 1, hp: 80, t: right() }, says = { uid: 'Air', name: 'Air', text: 'hi', t: right() };
+  check('your own entry, where you are, a message, and reading it all', (await Promise.all([can(A, 'roster/Air', 'set', me), can(A, 'roster/Air', 'update', { m: 'lift' }), can(A, 'roster/Air', 'update', { emote: 'dance' }), can(A, 'pos/Air', 'set', pos), can(A, 'chat/m1', 'set', says), can(B, 'roster', 'get'), can(B, 'pos', 'get'), can(B, 'chat', 'get')])).every(Boolean));
+  const no = { 'somebody else\'s entry': can(B, 'roster/Air', 'set', { name: 'x', m: 'lift' }), 'taking it out': can(B, 'roster/Air', 'remove'), 'moving somebody': can(B, 'pos/Air', 'set', pos), 'a message in another name': can(B, 'chat/m2', 'set', says), 'changing a message': can(B, 'chat/m1', 'set', { ...says, uid: 'Sumi' }), 'taking out a new one': can(B, 'chat/m1', 'remove'),
+    'everything at once': can(B, '', 'remove'), 'a whole list': can(B, 'roster', 'set', { Sumi: { name: 'Sumi', m: 'lift' } }), 'a long name': can(B, 'roster/Sumi', 'set', { name: S(65), m: 'lobby' }), 'a long message': can(B, 'chat/m3', 'set', { uid: 'Sumi', name: 'Sumi', text: S(151), t: right() }), 'more in a message': can(B, 'chat/m4', 'set', { uid: 'Sumi', name: 'Sumi', text: 'x', t: right(), more: 1 }),
+    'a place far away': can(B, 'pos/Sumi', 'set', { ...pos, x: 1e9 }), 'text as a place': can(B, 'pos/Sumi', 'set', { ...pos, y: 'x' }), 'a tree inside': can(B, 'pos/Sumi', 'set', { ...pos, q: { a: { b: 1 } } }), 'another section': can(B, 'saves/Sumi', 'set', 1) };
+  for (const k in no) check('refused: ' + k, !(await no[k])); const r = await fetch(`${H}/unusual.json?ns=${NS}`); check('signed out, nothing can be read', r.status === 401 || r.status === 403, r.status);
+  check('and your own things can go again', (await Promise.all([can(A, 'chat/m1', 'remove'), can(A, 'pos/Air', 'remove'), can(A, 'roster/Air', 'remove')])).every(Boolean)); for (const u of [A, B]) u.db.goOffline();
 }
 
 const only = process.argv.slice(2), on = k => !only.length || only.includes(k), t0 = right();
@@ -222,4 +235,5 @@ if (on('page')) {
 if (on('refused')) { section('2. What it never writes'); for (const r of [0, 1]) await refused(r); }
 if (on('left')) { section('3. What an older page left there'); await left(); }
 if (on('marker')) { section('4. The number of these rules'); await marker(); }
+if (on('unusual')) { section('5. Unusual Events'); await unusual(); }
 await adm('', 'PUT', null); console.log(`\n${pass} passed, ${fail} failed (${Math.round((right() - t0) / 1000)} s)`); process.exit(fail ? 1 : 0);
