@@ -1483,7 +1483,7 @@ label.re-member-addable input[type="checkbox"] { margin-left: auto; }
 .purgeperm-add .fld-input { flex: 1; min-width: 0; }
 .purgeperm-pane .admin-row { cursor: default; justify-content: space-between; gap: 10px; }
 .purgeperm-pane .admin-row.is-perm-on { background: var(--accent-soft); }
-.purgeperm-pane .admin-row .dev-sub { margin-left: 6px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.purgeperm-pane .admin-row .dev-sub { margin-left: 0; color: var(--text-muted); font-size: 12px; font-weight: 400; }
 /* Owner panel > Database: is the newest SQL file run, are the newest rules published? */
 .dbs-line { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; }
 .dbs-dot { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--text-faint); }
@@ -2824,7 +2824,11 @@ body.is-mobile .rail-item { width: 44px; height: 44px; }
   border-radius: 8px;
   box-shadow: 0 0 0 1px rgba(255,255,255,.04), 0 16px 48px rgba(0,0,0,.5);
 }
-.modal-header-row { align-items: center; gap: 12px; margin-bottom: 8px; }
+.modal-header-row { align-items: flex-start; gap: 12px; margin-bottom: 11px; }
+.modal-header-row h2 { margin-bottom: 0; line-height: 32px; }   /* (as high as the X: both are centered on one line, and text under the title starts below them) */
+.modal-header-row > div { min-width: 0; }
+.modal-header-row p.desc { margin: 2px 0 6px; }
+.ico-x { display: block; width: .86em; height: .86em; margin: 0 auto; flex: none; }
 .modal-header-row .x {
   width: 32px; height: 32px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
   border-radius: 4px; font-size: 18px; transition: background .12s ease, color .12s ease;
@@ -2839,12 +2843,12 @@ body.shop-theme-active #confirm-modal > .modal-box, body.shop-theme-active .frx-
 html[data-liquid-glass] body.shop-theme-active #confirm-modal > .modal-box { background: linear-gradient(var(--bg-primary), var(--bg-primary)), var(--bg-floating) !important; }
 #confirm-modal .modal-header-row { padding: 20px 16px 0; margin: 0; }
 #confirm-modal h2 { font-size: 24px; font-weight: 700; margin: 0; }
-#confirm-modal p.desc { padding: 14px 20px 24px; margin: 0; font-size: 17px; line-height: 1.4; color: var(--text-normal); opacity: .85; }
+#confirm-modal p.desc { padding: 14px 16px 24px; margin: 0; font-size: 17px; line-height: 1.4; color: var(--text-normal); opacity: .85; }
 #confirm-modal .modal-actions { margin: 0; padding: 16px; background: var(--bg-secondary); }
 #confirm-modal .btn-secondary { background: transparent; }
 #confirm-modal .btn-secondary:hover { background: transparent; text-decoration: underline; }
 /* its text box sits inside the window's side padding like the text above it (#136: it ran edge to edge) */
-#confirm-modal #confirm-modal-input { display: block; width: calc(100% - 40px); margin: -8px 20px 20px; padding: 10px 12px; border-radius: 8px; font-size: 15px; background: var(--bg-input); color: var(--text-normal); border: 1px solid transparent; outline: none; }
+#confirm-modal #confirm-modal-input { display: block; width: calc(100% - 32px); margin: -8px 16px 20px; padding: 10px 12px; border-radius: 8px; font-size: 15px; background: var(--bg-input); color: var(--text-normal); border: 1px solid transparent; outline: none; }
 #confirm-modal #confirm-modal-input:focus { border-color: var(--accent); }
 
 /* ---- Buttons ---- */
@@ -6010,6 +6014,8 @@ body.is-mobile .blocked-msgs { margin-left: 16px; }
 .ss-sub { color: var(--text-muted); margin: -6px 0 14px; }
 .wh-new { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .wh-new input { flex: 1; min-width: 160px; }
+.wh-new :is(input, select) { height: 38px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--bg-tertiary); color: var(--text-normal); font: inherit; font-size: 14px; outline: none; }   /* (they had the browser's own look) */
+.wh-new :is(input, select):focus { box-shadow: 0 0 0 2px var(--accent); }
 .wh-made { padding: 12px; margin-bottom: 12px; border-radius: 8px; background: var(--bg-secondary); border: 1px solid var(--accent); display: flex; flex-direction: column; gap: 8px; }
 .wh-made.hidden { display: none; }
 .wh-made small { color: var(--text-muted); }
@@ -6331,7 +6337,6 @@ body.theme-light .ss-side-live {
 .bm-search-field input:focus { border-color: var(--accent); }
 .fwd-targets {
   max-height: 270px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
-  padding-right: 2px;
 }
 .fwd-group-lbl {
   font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
@@ -6357,7 +6362,6 @@ body.theme-light .ss-side-live {
 .bm-search-field { margin-bottom: 10px; }
 .bm-list {
   max-height: 410px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
-  padding-right: 2px;
 }
 .bm-item {
   padding: 10px 12px; border-radius: 8px;
@@ -7468,6 +7472,20 @@ body.is-mobile #sapphire-ai-modal { top: 0; }
 .plugin-card-ver { font-size: 11.5px; color: var(--text-muted); font-family: 'Consolas', monospace; }
 .plugin-card-desc { font-size: 13px; color: var(--text-muted); margin-top: 4px; line-height: 1.45; }
 .plugin-card-meta { font-size: 11.5px; color: var(--text-muted); margin-top: 6px; opacity: .85; }
+/* a Transfer on its way (Venion) */
+.venion-tx { margin-top: 10px; padding: 9px 12px; border-radius: 8px; background: var(--bg-tertiary); font-size: 12.5px; color: var(--text-normal); }
+.venion-tx-top, .venion-tx-row, .venion-tx-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.venion-tx-top span:last-child { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.venion-tx span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.venion-tx span:last-child { flex: none; }
+.venion-tx-row { padding: 4px 0; }
+.venion-tx-row span:last-child { color: var(--text-muted); }
+.venion-tx svg { width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; }
+.venion-tx.is-done .venion-tx-top span:first-child, .venion-tx-row.is-done span:last-child { color: #23a55a; font-weight: 600; }
+.venion-tx-bar { height: 4px; margin-top: 7px; border-radius: 2px; background: var(--divider); overflow: hidden; }
+.venion-tx-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .35s ease; }
+.venion-tx-foot { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--divider); color: var(--text-muted); }
+.venion-tx-note { margin-top: 6px; color: var(--text-muted); }
 .plugin-card-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
 .plugin-nl-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--text-muted); transition: opacity 120ms ease; }
 .plugin-nl-row.is-off { opacity: 0.45; }
@@ -9841,3 +9859,80 @@ html[data-epilepsy] body.shop-anim-fireworks::after { animation: none !important
 .bundle-card .bnd-top .bnd-head { padding-right: 0; }
 .bnd-top .bnd-kind { color: rgba(255,255,255,.88); text-shadow: 0 1px 4px rgba(0,0,0,.6); }
 .bnd-top .bnd-name { font-size: 20px; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.6); }
+
+/* ============ PHONES: everything lines up (2026-12-27) ============
+   One side margin per screen, titles and their X on one line, icons on their text's line, fields as wide as what is under them. */
+/* windows from below: 20px on both sides (:where keeps single windows' own padding) */
+:where(body.is-mobile) .modal-box { padding: 22px 20px 24px; }
+body.is-mobile .modal-header-row .x, body.is-mobile .settings-close {
+  width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 15px;
+  color: var(--text-muted); background: color-mix(in srgb, var(--text-normal) 9%, transparent);
+}
+body.is-mobile .modal-header-row p.desc { font-size: 15px; }
+body.is-mobile .bookmarks-modal-box .bm-search-field { margin-bottom: 12px; }
+body.is-mobile .bm-item { border-radius: 14px; padding: 12px 14px; }
+body.is-mobile .bm-btn { min-height: 32px; padding: 0 14px; border-radius: 16px; font-size: 13px; }
+body.is-mobile .bm-actions { gap: 8px; margin-top: 4px; }
+body.is-mobile .pinned-row { padding: 8px 0; align-items: center; }
+body.is-mobile .pinned-row .pr-unpin { align-self: center; padding: 8px; margin-right: -4px; }
+body.is-mobile .pinned-row .pr-unpin .i { display: flex; }
+/* every field starts its text at the same place */
+body.is-mobile :is(input[type="number"], input[type="search"]):not(.mht-search-row input):not(#search-bar input) { padding-left: 16px; padding-right: 16px; }
+body.is-mobile .fwd-group-lbl { padding-left: 0; padding-right: 0; }
+body.is-mobile .fwd-target-row { border-radius: 14px; padding: 8px 12px; }
+body.is-mobile .fwd-send-btn { min-height: 32px; padding: 0 14px; border-radius: 16px; }
+
+/* settings: the X on the title's line, its right edge where the page ends */
+body.is-mobile .settings-close { top: 13px; right: 16px; }
+body.is-mobile #settings-content h2 { line-height: 26px; }
+body.is-mobile .settings-pane > h2:first-of-type { padding-right: 44px; }
+body.is-mobile .settings-pane .color-swatches:not(.pe-pick .color-swatches) { display: grid; grid-template-columns: repeat(auto-fill, 32px); justify-content: space-between; gap: 10px 7px; }
+
+/* server and channel settings: tabs, title and X share the page's side margin */
+body.is-mobile .wh-new { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+body.is-mobile .wh-new :is(input, select) { min-width: 0; height: 40px; font-size: 16px; }
+body.is-mobile .wh-new select { max-width: 40vw; padding: 0 12px; }
+body.is-mobile .wh-new button { grid-column: 1 / -1; }
+
+/* message menu: icon and text on one line, all texts in one column */
+.as-item > .i, .as-item > svg { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
+.as-quick-emoji .i { display: flex; }
+/* plus menu: no text on two lines */
+body.is-mobile .composer-action-menu { width: max-content; min-width: 220px; max-width: calc(100vw / var(--ui-zoom, 1) - 16px); }
+body.is-mobile .composer-action-menu > button, body.is-mobile .cam-sub-wrap > button { white-space: nowrap; border-radius: 14px; }
+
+/* side list */
+#category-add-btn, #channel-add-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 14px; line-height: 1; }
+
+/* profiles: the tabs' text in the middle of their bar, on the same margin as the rest */
+body.is-mobile .pt-tab { padding: 0; }
+
+/* staff panel: the tabs are one row to swipe through, like in Settings (they were up to five ragged lines) */
+body.is-mobile .admin-tabs {
+  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; gap: 8px; border-bottom: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+body.is-mobile .admin-tabs { margin: 4px -20px 8px; padding: 0 20px; }
+body.is-mobile .admin-tabs::-webkit-scrollbar { display: none; }
+body.is-mobile .admin-tab { min-height: 38px; padding: 0 16px; border: 0; border-radius: 19px; font-size: 15px; background: color-mix(in srgb, var(--text-normal) 6%, transparent); }
+body.is-mobile .admin-tab.on { background: var(--accent); color: #fff; }
+body.is-mobile .ab-row:has(> div > input[type="file"]) > div { flex: 1 1 100% !important; width: 100% !important; }
+body.is-mobile .rank-maker #rank-name { flex: 1 1 100%; }
+body.is-mobile .rank-maker #rank-add { margin-left: auto; }
+
+/* shop: search and balance fill their line, the two filters stand side by side */
+body.is-mobile .shop-topbar-right { width: 100%; margin-left: 0; }
+body.is-mobile .shop-search { flex: 1; width: auto; min-width: 0; font-size: 16px; }
+body.is-mobile .shop-filter-count { flex: 1 0 100%; text-align: center; }
+
+/* casino: links as buttons, names and texts start at the same height in every tile */
+body.is-mobile .cz-bar { gap: 8px; justify-content: center; }
+body.is-mobile .cz-bar .cz-link { min-height: 34px; padding: 0 14px; border-radius: 17px; display: inline-flex; align-items: center; gap: 6px; background: var(--bg-tertiary); }
+body.is-mobile .cz-tile { align-content: center; row-gap: 2px; }
+body.is-mobile .cz-tile-name { align-self: end; }
+body.is-mobile .cz-tile-blurb { align-self: start; }
+body.is-mobile :is(.modal-overlay, .pm-add-box) .auth-error:empty { display: none; }   /* an error that isn't there kept 28px free */
+body.is-mobile :is(.modal-box, .ds-settings-layer) :is(textarea, input[type="datetime-local"], input[type="date"], input[type="time"]) { border-radius: 16px; padding-left: 16px; padding-right: 16px; }
+.pm-add-box .bank-sec-title:first-child { margin-top: 0; }
+@media (max-width: 760px) { .profile-side { padding-left: 24px; padding-right: 24px; } }   /* the tabs start where the profile above them does */
+.pvis-head .setting-desc { margin: 4px 0 0; font-weight: 400; font-size: 13px; line-height: 1.4; color: var(--text-muted); }   /* (it was as bold as its heading) */
+body.is-mobile :is(#emoji-picker-panel, #sticker-picker-panel, #gif-picker-panel):not(.ep-anchored) { left: 8px; right: 8px; width: auto; max-width: none; }   /* (8px on one side and 24px on the other) */

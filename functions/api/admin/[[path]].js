@@ -69,6 +69,8 @@ import {
 import { holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday.js';
 import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
 import { unusualRoute, unusualAccountGone } from '../../_lib/frixion-unusual.js';
+import { venionRoute, venionAccountGone } from '../../_lib/frixion-venion.js';
+import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone.js';
 import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
@@ -151,6 +153,7 @@ export async function onRequest(context) {
     if (route === 'season' && request.method === 'POST') return json(await seasonRoute(env, await request.json().catch(() => ({})), seasonDeps()));
     if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
+    if (route === 'venion' && request.method === 'POST') return json(await venionRoute(env, await request.json().catch(() => ({})), venionDeps()));
     if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
     if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));
@@ -189,6 +192,8 @@ const slapfallDeps = () => ({
   walletPath, hackUserPath, gubbyUserPath, cardPath, loadMainCardAndGubby, parseGubbyUnits, formatGubbyUnits, earnCapOf, utcDay, nextUtcDay,
   USERNAME, eggEarned, isOwner: u => isRealOwner(u),     // (the Owner's tools: the real Owner only, not Co-Owners)
 });
+// Venion's Transfer between a person's devices (functions/_lib/frixion-venion.js)
+const venionDeps = () => ({ caller, fsGetMany, fsCommit, fsQueryArrayContains, setDocWrite, docName, encAny, fail, slowDown });
 // Voice calls and screenshares (functions/_lib/frixion-voice.js)
 const voiceDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, docFields, setDocWrite, fail, slowDown, authorityRank, resolveEffectiveUser, assertNotBricked,
@@ -274,9 +279,9 @@ function saKey(sa) {
   }
   return saKeyP;
 }
-async function googleToken(env) {
+async function googleToken(env, scope = 'https://www.googleapis.com/auth/cloud-platform') {
   if (env.FIRESTORE_BEARER) return env.FIRESTORE_BEARER;
-  const scope = 'https://www.googleapis.com/auth/cloud-platform', hit = tokens.get(scope);
+  const hit = tokens.get(scope);
   if (hit && hit.until > Date.now() + 60000) return hit.value;
   const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT), now = Math.floor(Date.now() / 1000);
   const head = b64urlText(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: sa.private_key_id }));
@@ -1419,6 +1424,7 @@ const EGGS = {
   openshut: 'e', coldfeet: 'm', dinnerbell: 'e',                           // v4.94: Slapfall (Daily Rewards opened and closed 5 times, 15 seconds still on the ice, the gong rung 5 times)
   humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
+  memorylane: 'm', dejavu: 'e',                                            // December 2026: Saved Messages (Jump to one that is 30 days old, to the same one 3 times)
   ringring: 'e', micflick: 'm', plusone: 'm',                              // v4.92: voice calls (joining one, the microphone 10 times) and the Join button
   manytitles: 'm', emptypockets: 'e',                                     // v4.89: 3 titles worn in a minute, "nothing" searched in the Inventory
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],
@@ -4792,7 +4798,7 @@ async function terminateAccount(env, { token, username }) {
   if (!target || /[/`\\]/.test(target) || target.includes('..')) fail(400, 'Invalid username.');
   if (target === me.name) fail(400, 'You cannot delete your own account from here.');
 
-  const [myProfDoc, targetProfDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`]);
+  const [myProfDoc, targetProfDoc, mark] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`, goneMarkPath(target)]);
   const myU = await resolveEffectiveUser(env, me.name, mine(myProfDoc, me));
   if (myU.owner !== true && myU.coowner !== true) fail(403, 'Owner or Co-Owner only.');
   const targetU = targetProfDoc && targetProfDoc.data ? await resolveEffectiveUser(env, target, targetProfDoc.data) : null;
@@ -4829,6 +4835,15 @@ async function terminateAccount(env, { token, username }) {
     else authDeleted = false;
   }
 
+  const more = () => ({ ok: false, hasMore: true, target, authDeleted, cleaned, error: `Not everything of ${target} is deleted yet. Delete the account again to go on.` });
+  // Then what it wrote and what others have about it (functions/_lib/frixion-gone.js), in rounds of its own until nothing is left.
+  if (!mark || Date.now() - Number(mark.data.at) > 600000) {
+    const round = await sweepAccount(env, target, { fsCommit, docName, enc, encAny, fail, busyText: OUT_OF_READS, chessGone: (e, name) => chessAccountGone(e, name, chessDeps(e)) });
+    cleaned += round.n;
+    if (!round.left) await commit([setDocWrite(env, goneMarkPath(target), { at: Date.now() })]);
+    return more();
+  }
+
   const has = (coll, field) => all(fsQueryArrayContains(env, coll, field, target, FULL, true));
   const [dms, groups, friendsOf, wantedBy, askedBy, servers, ownServers, devices, codes, cards, refs, lent, owes, [grants, infAi], ...inner] = await Promise.all([
     has('dms', 'participants'), has('groupDMs', 'participants'), has('users', 'friends'), has('users', 'incomingRequests'), has('users', 'outgoingRequests'), has('servers', 'members'),
@@ -4841,6 +4856,7 @@ async function terminateAccount(env, { token, username }) {
   if (dms.length > now.length) left = true;
   const writes = written.flat();
   now.forEach((d, i) => { if (written[i].length >= FULL) left = true; else writes.push(goes(`dms/${d.id}`)); });
+  writes.push(...await dmLeftovers(env, now, target, { fsGetMany, docName, enc, encAny }));
   for (const g of groups) {
     const rest = (Array.isArray(g.data.participants) ? g.data.participants : []).filter(p => p !== target);
     if (!rest.length) { writes.push(goes(`groupDMs/${g.id}`)); continue; }
@@ -4870,18 +4886,28 @@ async function terminateAccount(env, { token, username }) {
   if (infAi && infAi.data.users && infAi.data.users[target]) writes.push(cutKey(AI_INF_TOKENS_PATH, 'users'));
   await commit(writes);
   // (the last step has requests of its own, so after a full round it waits for the next one)
-  if (left || writes.length > 1200 || now.length > 5) return { ok: false, hasMore: true, target, authDeleted, cleaned, error: `Not everything of ${target} is deleted yet. Delete the account again to go on.` };
+  if (left || writes.length > 1200 || now.length > 5) return more();
 
   // Everything kept under the name itself, together with the profile.
   await commit([aiChatsPath(target), aiUsagePath(target), aiPuterPath(target), aiGithubPath(target), `orbDays/${target}`, `eggs/${target}`, `rngSaves/${target}`, `rngSaves/sac_${target}`, `sacSaves/${target}`,
-    walletPath(target), gubbyUserPath(target), hackUserPath(target), `referralCodes/delivery_tx_${target}`, giftCodesPath(target), seasonPath(target), recapPath(target), `users/${target}/meta/places`, `users/${target}`].map(goes));
+    walletPath(target), gubbyUserPath(target), hackUserPath(target), `referralCodes/delivery_tx_${target}`, giftCodesPath(target), seasonPath(target), recapPath(target), `users/${target}/meta/places`, goneMarkPath(target), `users/${target}`].map(goes));
   if ((await fsGetMany(env, [`users/${target}`]))[0]) fail(502, `${target} could not be deleted. Try again.`);
 
   // Once the profile is really gone, what the games keep under the name. Best effort: none of it stops a delete.
   if (USERNAME.test(target)) {
+    // When it was last seen, and gifts waiting in Overcontrol RNG (the Realtime Database)
+    // (a test copy, which has no service account, never asks the real one)
+    const live = env.RTDB_URL || (env.FIRESTORE_BEARER ? '' : 'https://liquidalt-default-rtdb.firebaseio.com/.json?print=silent');
+    if (live) try {
+      const uid = String((targetProfDoc && targetProfDoc.data.authUid) || ''), scope = 'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email';
+      const r = await fetch(live, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env, scope) },
+        body: JSON.stringify({ [`ocrng/gifts/${target}`]: null, ...(/^[A-Za-z0-9_-]{6,128}$/.test(uid) ? { [`presence/${uid}`]: null } : {}) }) });
+      if (!r.ok) console.error('realtime cleanup after deleting', target, r.status, (await r.text().catch(() => '')).slice(0, 200));
+    } catch (e) { console.error('realtime cleanup after deleting', target, e); }
     // Slapfall's save and its place among the most slaps
     try { await slapfallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('slapfall cleanup after deleting', target, e); }
     try { await unusualAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('unusual cleanup after deleting', target, e); }
+    try { await venionAccountGone(env, target, venionDeps()); } catch (e) { console.error('venion cleanup after deleting', target, e); }
     // Overcontrol RNG's counted rolls and its places among the Top Players
     try { await ocrngAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('ocrng cleanup after deleting', target, e); }
     try { await voiceAccountGone(env, target, voiceDeps()); } catch (e) { console.error('voice cleanup after deleting', target, e); }

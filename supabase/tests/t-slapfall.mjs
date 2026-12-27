@@ -4,6 +4,7 @@
 // LAG=60 makes every trip to the database take about that many milliseconds, as on the real site.
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { makeDb, as, uidOf, section, check, summary } from './harness.mjs';
+import { restRead } from './rest-read.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const db = await makeDb();
@@ -12,6 +13,8 @@ let queue = Promise.resolve();
 const serial = fn => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
 globalThis.fetch = async (url, init = {}) => {
   const m = /^http:\/\/supabase\.test\/rest\/v1\/rpc\/(\w+)$/.exec(String(url && url.url ? url.url : url));
+  const read = m ? null : restRead(String(url && url.url ? url.url : url));
+  if (read) { const r = await serial(() => as(db, 'server', read.sql, read.params)); return new Response(JSON.stringify(r.ok ? r.rows : { message: r.error }), { status: r.ok ? 200 : 400 }); }
   if (!m) throw new Error('this test has no network: ' + url);
   if (process.env.LAG) await new Promise(done => setTimeout(done, process.env.LAG * (0.5 + Math.random())));
   const args = JSON.parse(String(init.body || '{}')), keys = Object.keys(args);
@@ -35,6 +38,7 @@ async function send(route, text) {
   return { status: res.status, ...(await res.json().catch(() => ({}))) };
 }
 const call = (route, body) => send(route, JSON.stringify(body));
+const gone = async username => { let r, n = 0; do { r = await call('terminate', { token: T.Root, username }); if (r.hasMore && !r.cleaned) await new Promise(go => setTimeout(go, 1000)); } while (r.hasMore && ++n < 20); return r; };   // (in rounds, like the Admin panel)
 const DAY = 86400000, PRO = { subPlan: 'pro', subUntil: Date.now() + 60 * DAY };
 const PEOPLE = {
   Ann: { friends: ['Bea', 'Cal', 'Dee'] }, Bea: { friends: ['Ann'] }, Cal: { friends: ['Ann'] }, Dee: {}, Pro: PRO, Plus: { ...PRO, subPlan: 'plus' }, Gone: { ...PRO, subUntil: Date.now() - 1000 },
@@ -380,7 +384,7 @@ section('12. Most slaps');
   check('turning slaps into Orbs doesn\'t take you off it', t[0].slaps === 150000);
   await slap('Root', 'owner', { who: 'Con2', what: 'reset' }); check('someone the Owner reset is gone from it at once', !(await slap('P11')).top.some(x => x.name === 'Con2'));
   later(30000); await fresh('Vic', 'P3'); await slap('Vic', 'sync', { got: { P3: 50 } }); check('a slap that counts moves you up', (await slap('Ann')).top[0].name === 'P3', (await slap('Ann')).top.slice(0, 2));
-  r = await call('terminate', { token: T.Root, username: 'P3' });
+  r = await gone('P3');
   check('a deleted account leaves the board, and its save goes', r.ok === true && !(await save('P3')) && !(await slap('Ann')).top.some(x => x.name === 'P3'), r);
 }
 

@@ -21,6 +21,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { makeDb, FIREBASE } from '../tests/harness.mjs';
+import { restRead } from '../tests/rest-read.mjs';
 import { startFakeDiscord, TOKEN as DISCORD_TOKEN } from './fake-discord.mjs';
 
 export const SECRET = 'local-secret-key';             // the stand-in's "secret key" (the server)
@@ -169,6 +170,12 @@ async function supabaseHttp(req, res) {
     res.end(out.r.rows[0].r == null ? 'null' : out.r.rows[0].r);   // (Postgres's own JSON text, as PostgREST sends it)
     if (out.changes.length) { stats.changes += out.changes.length; dispatch(out.changes).catch(e => log('realtime:', e.message)); }
     return;
+  }
+  // a table read by the server (functions/_lib/frixion-gone.js), only with the secret key
+  if (req.method === 'GET' && /^\/rest\/v1\/[a-z_]+$/.test(url.pathname) && url.searchParams.has('select')) {
+    if (bearer(req) !== SECRET) return reply(res, 401, { message: 'secret key needed' });
+    const q = restRead(url.href), out = await locked(() => runAs(whoFrom(SECRET), q.sql, q.params));
+    return out.ok ? reply(res, 200, out.rows) : reply(res, 400, { message: out.error.message });
   }
   // the stand-in's own tools, with the secret key: start over empty, look inside, counts
   if (url.pathname.startsWith('/local/')) {

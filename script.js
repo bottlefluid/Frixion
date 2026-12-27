@@ -216,10 +216,13 @@ function pfpImgAttrs(u) {
 }
 document.addEventListener('error', (e) => {
   const img = e.target;
-  if (!img || img.tagName !== 'IMG' || !img.dataset || !img.dataset.cdnSrc) return;
+  if (!img || img.tagName !== 'IMG' || !img.dataset) return;
   const cdn = img.dataset.cdnSrc;
   delete img.dataset.cdnSrc;
-  if (cdn && img.getAttribute('src') !== cdn) img.src = cdn;
+  if (cdn && img.getAttribute('src') !== cdn) { img.src = cdn; return; }
+  const gone = img.dataset.venionPic;      // a deleted picture whose address is gone too: the copy Venion kept
+  delete img.dataset.venionPic;
+  if (gone && myUid) venionDisk.pic(myUid, gone).then(d => { if (d) img.src = d; }).catch(() => {});
 }, true);
 
 // Shown in place of the color-and-initial avatar for anyone who hasn't uploaded a custom profile picture.
@@ -3399,6 +3402,10 @@ const BATCHES = [
     'Slapfall and Overcontrol RNG load faster, most of all on older computers.',
     'New graphics level "Very low" in both games. Weak graphics cards start on it automatically. You can change it in the game\'s settings.',
     'Slapfall now opens on older graphics cards. If a graphics card stops during a game, the game opens again on a lower level. If a browser has 3D graphics turned off, a message says so.',
+    'Saved Messages: a Jump button opens the chat at that message.',
+    'On phones, titles, buttons, icons and lists are centered and lined up properly in every window.',
+    'Venion saves deleted messages on your device\'s disk for good, without a limit. The computer app, from version 2.5.7, puts them on a hard drive if you have one, otherwise on the SSD.',
+    'Venion has a Transfer button. It copies the saved messages to all your devices through the cloud, deletes them from the cloud and says Done.',
   ] },
   { date: '2026-12-25', notes: [
     'SapphireAI: Sapphire 4 Null runs on a smarter model now. When a model is busy, another large one answers instead of the smallest one. Answers also have more room, so long thinking cuts them off less often.',
@@ -3508,6 +3515,8 @@ const ICONS = {
   forward: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>',
   bookmark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>',
 };
+// the X of windows and pop-ups, drawn: as a letter it sat a little too low or high, depending on the phone's fonts
+const X_ICON = '<svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
 function icon(name, cls) { return `<span class="i ${cls||''}">${ICONS[name] || ''}</span>`; }
 
 // ---------- emoji: reactions + shortcodes + custom (uploaded via Admin Panel) ----------
@@ -6824,6 +6833,7 @@ $('logout-btn').onclick = async () => {
   subCache = { gubbyText: '0', mainLast4: '', plans: null };
   ['subscriptions-pane-body', 'subscriptions-modal-body'].forEach(id => { const h = $(id); if (h) { delete h.dataset.subFetchedAt; h.innerHTML = ''; } });
   shopCreatorRequested.clear(); favPending = [];
+  venionForget();
   if (pingAudioEl) { try { pingAudioEl.pause(); } catch (e) {} }
   if (pingPreviewEl) { try { pingPreviewEl.pause(); } catch (e) {} }
   pingAudioEl = null; pingAudioSrc = ''; pingPreviewEl = null;
@@ -7194,6 +7204,7 @@ function initAppForUser() {
     ggTradeNotice();        // a Grow a Garden trade offer, or an answer to yours (v4.69)
     chessNotice();          // a chess challenge, or an answer to yours (v4.85)
     slapNotice();           // a friend's invite to Slapfall (v4.91)
+    venionNotice();         // Venion's messages from another device of yours, or yours arrived there
     shopGiftNotice();       // someone bought you something off your wish list (v4.85)
     syncBuffsButton();      // the Buffs button's count (v4.85)
     if ([...comingTo(myProfile)].some(k => k.startsWith('avatar:'))) ensureAvatarItems();   // (so its name is known when it gets here)
@@ -7852,7 +7863,7 @@ function renderSiteAnnouncementBanner(ann) {
   el.className = `site-ann-banner is-${style}`;
   const titleHtml = ann.title ? `<div class="site-ann-title">${esc(ann.title)}</div>` : '';
   const metaText = ann.by ? `From ${ann.by}` : '';
-  el.innerHTML = `<div class="site-ann-body">${titleHtml}<div class="site-ann-text">${esc(ann.message)}</div>${metaText ? `<div class="site-ann-meta">${esc(metaText)}</div>` : ''}</div><button type="button" class="site-ann-close" aria-label="Dismiss announcement">✕</button>`;
+  el.innerHTML = `<div class="site-ann-body">${titleHtml}<div class="site-ann-text">${esc(ann.message)}</div>${metaText ? `<div class="site-ann-meta">${esc(metaText)}</div>` : ''}</div><button type="button" class="site-ann-close" aria-label="Dismiss announcement">${X_ICON}</button>`;
   el.querySelector('.site-ann-close').onclick = () => {
     try { localStorage.setItem(ANN_DISMISS_KEY, String(ann.id)); } catch (e) {}
     removeSiteAnnouncementBanner();
@@ -11804,7 +11815,7 @@ function openInfoModal(title, bodyHTML) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay frx-info-modal';
   overlay.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <div class="modal-header-row"><h2>${esc(title)}</h2><span class="x" role="button" tabindex="0" aria-label="Close">✕</span></div>
+    <div class="modal-header-row"><h2>${esc(title)}</h2><span class="x" role="button" tabindex="0" aria-label="Close">${X_ICON}</span></div>
     <div class="frx-info-body">${bodyHTML}</div></div>`;
   const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
@@ -13070,7 +13081,7 @@ function renderChannelPermsPane() {
     const r = roleById(id);
     return `<button type="button" role="option" aria-selected="${id === csTarget}" class="cs-target${id === csTarget ? ' on' : ''}" data-target="${esc(id)}">
       <span class="cs-dot" style="background:${esc(cssColor(r.color, '#99aab5'))}"></span><span class="cs-tname">${esc(r.name)}</span>
-      ${id !== 'everyone' && [...(csOverwrites[id].allow || []), ...(csOverwrites[id].deny || [])].every(p => mine.has(p)) ? `<span class="cs-rm" data-rm="${esc(id)}" title="Remove override" aria-label="Remove ${esc(r.name)} override">✕</span>` : ''}</button>`;
+      ${id !== 'everyone' && [...(csOverwrites[id].allow || []), ...(csOverwrites[id].deny || [])].every(p => mine.has(p)) ? `<span class="cs-rm" data-rm="${esc(id)}" title="Remove override" aria-label="Remove ${esc(r.name)} override">${X_ICON}</span>` : ''}</button>`;
   }).join('');
   $('cs-target-list').querySelectorAll('[data-target]').forEach(b => { b.onclick = (e) => {
     if (e.target.dataset.rm) { delete csOverwrites[e.target.dataset.rm]; if (csTarget === e.target.dataset.rm) csTarget = 'everyone'; }
@@ -13650,9 +13661,13 @@ function renderPinnedList(pinned) {
         <div class="pr-head"><span class="pr-author">${esc(p.username)}</span><span class="pr-time">${m.createdAt ? new Date(timeValue(m.createdAt)).toLocaleString([], clockOpts({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''}</span></div>
         <div class="pr-text">${m.poll ? `Poll: ${esc(m.poll.question)}` : msgTextHTML(m)}</div>
       </div>
+      <button type="button" class="bm-btn pr-jump">Jump</button>
       ${canPin() ? `<span class="pr-unpin" title="Unpin">${icon('trash')}</span>` : ''}
     </div>`;
   }).join('');
+  wrap.querySelectorAll('.pr-jump').forEach(btn => {
+    btn.onclick = () => { closeModal('pinned-modal'); jumpToMessage(btn.closest('.pinned-row').dataset.mid); };
+  });
   wrap.querySelectorAll('.pr-unpin').forEach(btn => {
     btn.onclick = () => togglePin(btn.closest('.pinned-row').dataset.mid, true);
   });
@@ -14606,7 +14621,7 @@ function attachmentHTML(m, canDelete) {
   if (allAtts.length) {
     const gridCls = allAtts.length > 1 ? ' msg-attachment-grid' : '';
     return `<div class="msg-attachment${gridCls}">` + allAtts.map(({ a, liveIdx, delIdx, isDel }) => {
-      const rawUrl = (isDel && a && a.localDataUrl) ? a.localDataUrl : (a && a.url);
+      const rawUrl = a && a.url;
       const url = safeUrl(rawUrl, 'media');
       if (!url) return '';
       const delClass = isDel ? ' is-venion-deleted' : '';
@@ -14619,7 +14634,7 @@ function attachmentHTML(m, canDelete) {
       if (a.type === 'image') {
         const shownUrl = frixionAttachmentUrl(url);
         const fallback = shownUrl !== url ? ` data-cdn-src="${esc(url)}"` : '';
-        return `<div class="msg-att-item${delClass}"><img src="${esc(shownUrl)}"${fallback} alt="${esc(a.name)}" loading="lazy" decoding="async">${delBtn}</div>`;
+        return `<div class="msg-att-item${delClass}"><img src="${esc(shownUrl)}"${fallback}${isDel ? ` data-venion-pic="${esc(rawUrl)}"` : ''} alt="${esc(a.name)}" loading="lazy" decoding="async">${delBtn}</div>`;
       }
       // a voice message (v4.69): a play button, how far along it is, and how long it is
       if (a.voice) return `<div class="msg-att-item is-voice${delClass}">${voiceMsgHTML(url, a.duration)}${delBtn}</div>`;
@@ -14888,12 +14903,63 @@ function buildMessageLineEl(m, canDelete) {
   }
   return line;
 }
-function jumpToMessage(id) {
-  const el = document.querySelector(`.msg-line[data-mid="${CSS.escape(id)}"]`);
-  if (!el) { toast('Original message isn\'t loaded here.'); return; }
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  el.classList.add('flash-highlight');
-  setTimeout(() => el.classList.remove('flash-highlight'), 1200);
+// Goes to a message in the open chat (replies, pins, Saved Messages). One that isn't loaded yet is loaded first, together with
+// everything between it and what's on the screen, so the list keeps no hole.
+const JUMP_LOAD_MAX = 1500;
+const messageLineEl = id => document.querySelector(`#messages .msg-line[data-mid="${CSS.escape(id)}"]`);
+let jumpSeq = 0;
+function showMessageLine(id, far) {
+  if (!messageLineEl(id)) return false;
+  const seq = ++jumpSeq, until = Date.now() + 1500, wrap = $('messages');
+  const flash = el => { if (el.classList.contains('flash-highlight')) return; el.classList.add('flash-highlight'); setTimeout(() => el.classList.remove('flash-highlight'), 1200); };
+  const go = smooth => { const el = messageLineEl(id); if (el) { el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' }); flash(el); } };
+  go(!far && !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (!far) return true;
+  // pictures and names that arrive now push the message away: it stays in the middle until you scroll yourself
+  const stop = () => { if (seq === jumpSeq) jumpSeq++; };
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(ev => wrap.addEventListener(ev, stop, { passive: true, once: true }));
+  const again = () => {
+    if (seq !== jumpSeq) return;
+    const el = messageLineEl(id);
+    if (el) el.scrollIntoView({ block: 'center' });
+    if (Date.now() < until) setTimeout(again, 120);
+  };
+  setTimeout(again, 60);
+  return true;
+}
+async function jumpToMessage(id, far) {
+  if (showMessageLine(id, far)) return true;
+  if (searchActive) $('search-close').click();
+  const m = lastRawMessages.find(x => x.id === id);
+  if (m && isBlocked(m.uid)) { revealedBlocked.add(id); renderMessages(lastRawMessages); }
+  if (showMessageLine(id, true)) return true;
+  const ref = msgRef(id), listen = msgListen, tok = msgListenToken;
+  if (!ref || !listen) return false;
+  try {
+    const d = await ref.get();
+    if (tok !== msgListenToken) return false;
+    if (!d.exists) { toast('That message was deleted.', 'error'); return false; }
+    const at = timeValue(d.data().createdAt);
+    if (currentView === 'channel' && !canHere('readMessageHistory') && at < channelOpenedAt - 2000) { toast('You can\'t read older messages in this channel.', 'error'); return false; }
+    const oldest = oldestLoadedTimestamp(), from = db.Timestamp.fromMillis(at);
+    if (!at || !oldest) return false;
+    const [between, before] = await Promise.all([
+      listen.coll.where('createdAt', '>=', from).where('createdAt', '<', oldest).orderBy('createdAt', 'desc').limit(JUMP_LOAD_MAX).get(),
+      listen.coll.where('createdAt', '<', from).orderBy('createdAt', 'desc').limit(30).get(),
+    ]);
+    if (tok !== msgListenToken) return false;
+    if (between.docs.length >= JUMP_LOAD_MAX) { toast('That message is too far up to jump to.', 'error'); return false; }
+    clearMsgPrefetch();
+    const seen = new Set([...msgOlder, ...msgLive].map(x => x.id));
+    msgOlder = [...before.docs, ...between.docs].filter(x => !seen.has(x.id)).map(x => ({ id: x.id, ...x.data() })).concat(msgOlder);
+    msgHasMore = before.docs.length >= 30;
+    saveChatCache(listen.path);
+    if (isBlocked(d.data().uid)) revealedBlocked.add(id);
+    onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
+    if (showMessageLine(id, true)) return true;
+    toast('That message can\'t be shown here.', 'error');
+  } catch (e) { toast('Could not load that message. Try again.', 'error'); }
+  return false;
 }
 
 // Every render gets a number. A render that had to wait for profiles gives up if a newer one started meanwhile
@@ -16206,7 +16272,7 @@ async function sendMessage() {
     runPurgeCommand(purgeMatch[1]);
     return;
   }
-  // /venpurge (Venion plugin): clears all locally logged deleted messages & images (zero Supabase writes)
+  // /venpurge (Venion plugin): clears the messages and images Venion logged on this device
   if (!rawFlag && !pendingAttachments.length && /^\/venpurge$/i.test(raw)) {
     input.value = '';
     autoResize(input);
@@ -16979,7 +17045,7 @@ function openWordleGame(m) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay wordle-overlay';
   overlay.innerHTML = `<div class="modal-box wordle-box" role="dialog" aria-modal="true" aria-label="Wordle">
-    <div class="modal-header-row"><h2>Wordle</h2><span class="x" role="button" tabindex="0" aria-label="Close">✕</span></div>
+    <div class="modal-header-row"><h2>Wordle</h2><span class="x" role="button" tabindex="0" aria-label="Close">${X_ICON}</span></div>
     <div class="wordle-board" id="wordle-board"></div>
     <div class="wordle-msg" id="wordle-msg" aria-live="polite"></div>
     <div class="wordle-kb" id="wordle-kb"></div>
@@ -17088,7 +17154,7 @@ const SLASH_COMMANDS = [
     { name: 'reason', desc: 'Why they are being kicked', required: false },
   ] },
   { name: 'wordle', desc: 'Start a game of Wordle', appCmd: true, app: 'wordle', options: [] },
-  { name: 'venpurge', desc: 'Delete all locally logged deleted messages', plugin: 'venion', group: 'venion', options: [] },
+  { name: 'venpurge', desc: 'Delete all messages Venion logged on this device', plugin: 'venion', group: 'venion', options: [] },
   { name: 'terminal', desc: 'Open a live interactive terminal in this chat', plugin: 'terminal', group: 'terminal', options: [] },
   { name: 'clanker', desc: 'Clanker +: summarize, write a reply, or run HELLDIVE (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
     { name: 'action', desc: 'summarize, write, or helldive', required: true, choices: ['summarize', 'write', 'helldive'] },
@@ -17315,7 +17381,7 @@ function renderCommandBar() {
       ${slashIconHTML(cmd, 'cmd-ico')}
       <span class="cmd-name">${esc(cmd.name)}</span>
       ${cmd.options.map((o, i) => (hidePrompt && i > 0) ? '' : `<button type="button" class="cmd-chip${i === active ? ' active' : ''}${o.required && !values[i].trim() ? ' need' : ''}" data-i="${i}"><span class="cmd-chip-name">${esc(o.name)}</span><span class="cmd-chip-val">${esc(values[i])}</span></button>`).join('')}
-      <button type="button" class="cmd-close" aria-label="Cancel command">✕</button>
+      <button type="button" class="cmd-close" aria-label="Cancel command">${X_ICON}</button>
     </div>
     <div class="cmd-hint">${opt
       ? `<b>${esc(opt.name)}</b>${opt.required ? '' : ' <i>optional</i>'} · ${esc(opt.desc)}`
@@ -18775,7 +18841,7 @@ const FRIXION_PLUGINS = [
     id: 'venion',
     name: 'Venion',
     version: '1.0',
-    desc: 'Keeps deleted messages and images visible in your browser only (never uses database storage). Adds /venpurge to clear logged messages.',
+    desc: 'Keeps deleted messages and images visible to you. They are saved on this device, not in Frixion\'s database. Transfer copies them to your other devices. Adds /venpurge to clear the log.',
   },
   {
     id: 'terminal',
@@ -19150,10 +19216,6 @@ function applyNightLight() {
   }
 }
 const PLUGIN_PREFS_KEY = 'frixion_plugins_v1';
-const VENION_FB_KEY = 'frixion_venion_fb_v1';
-const VENION_DB_NAME = 'frixion_venion_v1';
-const VENION_STORE = 'deleted';
-const VENION_MAX_RECS = 1000;
 
 let pluginPrefs = (() => {
   try { return JSON.parse(localStorage.getItem(PLUGIN_PREFS_KEY) || '{}') || {}; }
@@ -19167,6 +19229,7 @@ function setPluginEnabled(id, on) {
   pluginPrefs[id] = !!on;
   savePluginPrefs();
   if (id === 'venion' && on && typeof eggFindOnce === 'function') eggFindOnce('venioneye');
+  if (id === 'venion' && on && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // (so the browser doesn't clear it when space gets low)
   if (id === 'nightlight') applyNightLight();
   if (id === 'clankerplus') syncClankerNav();
   if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
@@ -19174,148 +19237,147 @@ function setPluginEnabled(id, on) {
   if (el && !$('pane-plugins').classList.contains('hidden')) renderPluginsPane();
 }
 
-const venionMem = new Map();   // path -> Map(msgId -> record)
-let venionDbPromise = null;
-let venionHydrated = false;
+// ---------- where Venion's log is kept (2026-12-27) ----------
+// On the device's disk, for good, one log per account that uses this device. In a browser that's IndexedDB. Frixion's
+// computer app keeps it as files: on a hard drive if the computer has one, else on its SSD (venionfs.js in the app).
+// Memory only holds the chats that were just open (venionMem). Nothing of it goes to Frixion's database: only the Transfer
+// button copies it to the person's other devices, and that copy is deleted once they have it (venionTransfer()).
+const venionAsk = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const venionBrowserDisk = (() => {
+  let open = null;
+  const db = () => open || (open = new Promise((ok, no) => {
+    const r = indexedDB.open('frixion_venion_v2', 1);
+    r.onupgradeneeded = () => {
+      const log = r.result.createObjectStore('log', { keyPath: 'key' });
+      log.createIndex('chat', ['acc', 'path']); log.createIndex('acc', 'acc');
+      r.result.createObjectStore('pics', { keyPath: 'key' }).createIndex('acc', 'acc');
+    };
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  }).catch(e => { open = null; throw e; }));
+  const keyOf = (acc, path, id) => `${acc}|${path}::${id}`, bare = ({ key, acc, ...r }) => r;
+  // (strict: it counts as saved once it's on the disk itself, not while the browser still holds it)
+  const write = async (store, f) => { const t = (await db()).transaction(store, 'readwrite', { durability: 'strict' }); f(t.objectStore(store)); await new Promise((ok, no) => { t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error || new Error('Not saved.')); }); };
+  const read = async (store, f) => venionAsk(f((await db()).transaction(store, 'readonly').objectStore(store)));
+  const wipe = (store, acc) => write(store, s => { s.index('acc').openKeyCursor(IDBKeyRange.only(acc)).onsuccess = e => { const c = e.target.result; if (c) { s.delete(c.primaryKey); c.continue(); } }; });
+  return {
+    where: async () => null,
+    chat: async (acc, path) => (await read('log', s => s.index('chat').getAll([acc, path]))).map(bare),
+    all: async acc => (await read('log', s => s.index('acc').getAll(acc))).map(bare),
+    count: acc => read('log', s => s.index('acc').count(acc)),
+    put: (acc, recs) => write('log', s => recs.forEach(r => s.put({ ...r, acc, key: keyOf(acc, r.path, r.id) }))),
+    del: (acc, path, id) => write('log', s => s.delete(keyOf(acc, path, id))),
+    pic: async (acc, url) => { const p = await read('pics', s => s.get(`${acc}|${url}`)); return p ? p.data : null; },
+    putPic: (acc, url, data) => write('pics', s => s.put({ key: `${acc}|${url}`, acc, url, data })),
+    pics: async acc => (await read('pics', s => s.index('acc').getAll(acc))).map(p => [p.url, p.data]),
+    purge: async acc => { await wipe('log', acc); await wipe('pics', acc); },
+  };
+})();
+const venionDisk = DESKTOP && DESKTOP.venion ? DESKTOP.venion : venionBrowserDisk;
 
-function venionOpenDb() {
-  if (venionDbPromise) return venionDbPromise;
-  venionDbPromise = new Promise(resolve => {
-    if (typeof indexedDB === 'undefined') { resolve(null); return; }
-    try {
-      const req = indexedDB.open(VENION_DB_NAME, 1);
-      req.onupgradeneeded = ev => {
-        const idb = ev.target.result;
-        if (!idb.objectStoreNames.contains(VENION_STORE)) {
-          const st = idb.createObjectStore(VENION_STORE, { keyPath: 'key' });
-          st.createIndex('by_path', 'path', { unique: false });
-          st.createIndex('by_deletedAt', 'deletedAt', { unique: false });
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch (_) { resolve(null); }
-  });
-  return venionDbPromise;
+const venionMem = new Map();   // path -> Map(msgId -> record), for the last chats that were open
+const venionReading = new Map();
+let venionFor = null, venionStarted = null, venionTotal = 0, venionPlace = null, venionTold = false;
+const venionRedraw = () => { if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages); };
+const venionPaneOpen = () => $('plugins-list') && !$('pane-plugins').classList.contains('hidden') && !$('settings-modal').classList.contains('hidden');
+const venionRedrawPane = () => { if (venionPaneOpen()) renderPluginsPane(); };
+function venionFailed(e) {
+  console.warn('Venion', e);
+  if (!venionTold && isPluginEnabled('venion')) { venionTold = true; toast('Venion can\'t save on this device. Its storage is full or blocked.', 'error'); }
 }
-function venionPutMem(rec) {
-  if (!rec || !rec.path || !rec.id) return;
-  let m = venionMem.get(rec.path);
-  if (!m) { m = new Map(); venionMem.set(rec.path, m); }
-  m.set(rec.id, rec);
-}
-function venionDelMem(path, id) {
-  const m = venionMem.get(path);
-  if (!m) return false;
-  const had = m.delete(id);
-  if (!m.size) venionMem.delete(path);
-  return had;
-}
-function venionCountTotal() {
-  let n = 0;
-  for (const m of venionMem.values()) n += m.size;
-  return n;
-}
-function venionSaveFbFallback() {
-  try {
-    const arr = [];
-    for (const m of venionMem.values()) for (const r of m.values()) {
-      // Avoid blowing 5MB localStorage quota with huge base64 blobs in fallback mode
-      const slimAtts = (r.attachments || []).map(a => ({ url: a.url, name: a.name, type: a.type, size: a.size, voice: a.voice, duration: a.duration }));
-      const slimDelAtts = (r.deletedAttachments || []).map(a => ({ url: a.url, name: a.name, type: a.type, size: a.size, voice: a.voice, duration: a.duration }));
-      arr.push({ ...r, attachments: slimAtts, deletedAttachments: slimDelAtts });
+// Until 2026-12-27 a device had one log for everybody (at most 1,000 messages, pictures inside the records). Whoever signs
+// in first takes it over, except for DMs of other accounts.
+async function venionAdopt(acc) {
+  const mine = r => { const m = r && typeof r.path === 'string' && r.id && /^dms\/([^/]+)/.exec(r.path); return !m || m[1].startsWith(acc + '_') || m[1].endsWith('_' + acc); };
+  const take = async recs => {
+    const pics = [];
+    const clean = recs.map(({ key, ...r }) => {
+      for (const l of ['attachments', 'deletedAttachments']) if (Array.isArray(r[l])) r[l] = r[l].map(({ localDataUrl, ...a }) => { if (localDataUrl) pics.push([a.url, localDataUrl]); return a; });
+      return r;
+    });
+    if (clean.length) await venionDisk.put(acc, clean);
+    for (const [u, d] of pics) await venionDisk.putPic(acc, u, d);
+  };
+  const names = indexedDB.databases ? (await indexedDB.databases()).map(d => d.name) : ['frixion_venion_v1'];
+  if (names.includes('frixion_venion_v1')) {
+    const r = indexedDB.open('frixion_venion_v1');
+    r.onupgradeneeded = () => r.transaction.abort();   // (there was none)
+    const old = await venionAsk(r).catch(() => null);
+    if (old) {
+      if (old.objectStoreNames.contains('deleted')) {
+        const recs = (await venionAsk(old.transaction('deleted').objectStore('deleted').getAll())), own = recs.filter(mine);
+        await take(own);
+        const t = old.transaction('deleted', 'readwrite'), s = t.objectStore('deleted');
+        own.forEach(x => s.delete(x.key));
+        await new Promise(ok => { t.oncomplete = t.onerror = t.onabort = ok; });
+        old.close();
+        if (own.length === recs.length) indexedDB.deleteDatabase('frixion_venion_v1');
+      } else old.close();
     }
-    arr.sort((a, b) => (a.deletedAt || 0) - (b.deletedAt || 0));
-    localStorage.setItem(VENION_FB_KEY, JSON.stringify(arr.slice(-300)));
-  } catch (_) {}
-}
-async function venionHydrate() {
-  if (venionHydrated) return;
-  venionHydrated = true;
-  const idb = await venionOpenDb();
-  if (!idb) {
-    try {
-      const arr = JSON.parse(localStorage.getItem(VENION_FB_KEY) || '[]');
-      if (Array.isArray(arr)) arr.forEach(venionPutMem);
-    } catch (_) {}
-    if (['channel', 'dm', 'groupdm'].includes(currentView) && isPluginEnabled('venion')) renderMessages(lastRawMessages);
-    return;
   }
-  await new Promise(resolve => {
-    try {
-      const tx = idb.transaction(VENION_STORE, 'readonly');
-      const req = tx.objectStore(VENION_STORE).getAll();
-      req.onsuccess = () => {
-        (req.result || []).forEach(venionPutMem);
-        resolve();
-      };
-      req.onerror = () => resolve();
-    } catch (_) { resolve(); }
-  });
-  if (['channel', 'dm', 'groupdm'].includes(currentView) && isPluginEnabled('venion')) renderMessages(lastRawMessages);
-  const pl = $('plugins-list');
-  if (pl && !$('pane-plugins').classList.contains('hidden')) renderPluginsPane();
+  if (venionDisk !== venionBrowserDisk && await venionBrowserDisk.count(acc)) {   // the app keeps files since 2.5.7: what its window held moves there
+    await venionDisk.put(acc, await venionBrowserDisk.all(acc));
+    for (const [u, d] of await venionBrowserDisk.pics(acc)) await venionDisk.putPic(acc, u, d);
+    await venionBrowserDisk.purge(acc);
+  }
 }
-venionHydrate();
-
-async function venionPersistRec(rec) {
-  const idb = await venionOpenDb();
-  if (!idb) { venionSaveFbFallback(); return; }
-  await new Promise(resolve => {
-    try {
-      const tx = idb.transaction(VENION_STORE, 'readwrite');
-      const st = tx.objectStore(VENION_STORE);
-      st.put(rec);
-      const countReq = st.count();
-      countReq.onsuccess = () => {
-        const excess = (countReq.result || 0) - VENION_MAX_RECS;
-        if (excess > 0) {
-          let left = excess;
-          st.index('by_deletedAt').openCursor().onsuccess = ev => {
-            const cur = ev.target.result;
-            if (cur && left-- > 0) {
-              venionDelMem(cur.value.path, cur.value.id);
-              cur.delete();
-              cur.continue();
-            }
-          };
-        }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch (_) { resolve(); }
-  });
+function venionStart() {
+  const acc = myUid;
+  if (!acc) return Promise.resolve();
+  if (venionFor === acc) return venionStarted;
+  venionForget();
+  venionFor = acc;
+  return venionStarted = (async () => {
+    try { await venionAdopt(acc); } catch (e) { console.warn('Venion: the old log', e); }
+    const [n, place] = await Promise.all([venionDisk.count(acc), venionDisk.where()]);
+    if (venionFor !== acc) return;
+    venionTotal = n; venionPlace = place;
+    venionRedrawPane();
+  })().catch(venionFailed);
 }
+function venionForget() { venionMem.clear(); venionReading.clear(); venionFor = null; venionStarted = null; venionTotal = 0; venionTx = null; }
+// a chat's logged messages, from the disk the first time
+function venionLoad(path) {
+  const acc = myUid;
+  if (!acc || !path) return Promise.resolve(null);
+  if (venionFor === acc && venionMem.has(path)) return Promise.resolve(venionMem.get(path));
+  if (venionReading.has(path)) return venionReading.get(path);
+  const p = venionStart().then(() => venionDisk.chat(acc, path)).catch(e => { venionFailed(e); return []; }).then(recs => {
+    venionReading.delete(path);
+    if (myUid !== acc || venionFor !== acc) return null;
+    if (!venionMem.has(path)) venionMem.set(path, new Map(recs.map(r => [r.id, r])));
+    for (const k of venionMem.keys()) { if (venionMem.size <= 6) break; if (k !== path && !(msgListen && msgListen.path === k)) venionMem.delete(k); }
+    return venionMem.get(path);
+  });
+  venionReading.set(path, p);
+  return p;
+}
+// make(what is logged of that message so far) gives the record to keep
+function venionNote(path, id, make) {
+  if (!path || !id) return;
+  const go = m => {
+    const had = m.has(id), rec = make(m.get(id));
+    if (!rec) return;
+    m.set(id, rec);
+    if (!had) venionTotal++;
+    venionDisk.put(myUid, [rec]).catch(venionFailed);
+    venionKeepPictures(rec);
+  };
+  if (venionMem.has(path)) go(venionMem.get(path));
+  else venionLoad(path).then(m => { if (m) { go(m); venionRedraw(); } });
+}
+function venionSave(rec) { return venionDisk.put(myUid, [rec]).catch(venionFailed); }
 async function venionDeleteKey(path, id) {
-  venionDelMem(path, id);
-  const idb = await venionOpenDb();
-  if (!idb) { venionSaveFbFallback(); return; }
-  await new Promise(resolve => {
-    try {
-      const tx = idb.transaction(VENION_STORE, 'readwrite');
-      tx.objectStore(VENION_STORE).delete(`${path}::${id}`);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch (_) { resolve(); }
-  });
+  const m = venionMem.get(path);
+  if (m && m.delete(id)) venionTotal = Math.max(0, venionTotal - 1);
+  try { await venionDisk.del(myUid, path, id); } catch (e) { venionFailed(e); }
 }
 async function venionPurgeAll() {
-  const total = venionCountTotal();
-  venionMem.clear();
-  try { localStorage.removeItem(VENION_FB_KEY); } catch (_) {}
-  const idb = await venionOpenDb();
-  if (idb) {
-    await new Promise(resolve => {
-      try {
-        const tx = idb.transaction(VENION_STORE, 'readwrite');
-        tx.objectStore(VENION_STORE).clear();
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch (_) { resolve(); }
-    });
-  }
-  const pl = $('plugins-list');
-  if (pl && !$('pane-plugins').classList.contains('hidden')) renderPluginsPane();
+  await venionStart();
+  const total = venionTotal;
+  try { await venionDisk.purge(myUid); } catch (e) { venionFailed(e); return 0; }
+  for (const m of venionMem.values()) m.clear();
+  venionTotal = 0;
+  venionRedrawPane();
   return total;
 }
 
@@ -19327,101 +19389,207 @@ function venionSanitizeAtt(a) {
     name: a.name || 'file',
     size: Number(a.size) || 0,
     ...(a.voice ? { voice: true, duration: Number(a.duration) || 0 } : {}),
-    ...(a.localDataUrl ? { localDataUrl: a.localDataUrl } : {}),
   };
 }
-async function venionCacheImagesLocally(rec) {
-  const lists = [rec.attachments || [], rec.deletedAttachments || []];
-  let updated = false;
-  for (const list of lists) {
-    for (const att of list) {
-      if (!att || att.type !== 'image' || att.localDataUrl || !/^https?:\/\//i.test(att.url || '')) continue;
-      try {
-        const resp = await fetch(att.url);
-        if (!resp.ok) continue;
-        const blob = await resp.blob();
-        if (!blob || blob.size > 1500000) continue;
-        const dataUrl = await new Promise(res => {
-          const fr = new FileReader();
-          fr.onload = () => res(typeof fr.result === 'string' ? fr.result : '');
-          fr.onerror = () => res('');
-          fr.readAsDataURL(blob);
-        });
-        if (dataUrl && /^data:image\//i.test(dataUrl)) { att.localDataUrl = dataUrl; updated = true; }
-      } catch (_) {}
-    }
+// A copy of each deleted picture on the disk, shown if its address stops working (the error listener near pfpImgAttrs()).
+async function venionKeepPictures(rec) {
+  const acc = myUid;
+  for (const att of [...(rec.attachments || []), ...(rec.deletedAttachments || [])]) {
+    if (!att || att.type !== 'image' || !/^https?:\/\//i.test(att.url || '')) continue;
+    try {
+      if (await venionDisk.pic(acc, att.url)) continue;
+      const resp = await fetch(att.url), blob = resp.ok ? await resp.blob() : null;
+      if (!blob || blob.size > 8e6 || !/^image\//.test(blob.type)) continue;
+      const data = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(''); fr.readAsDataURL(blob); });
+      if (data && myUid === acc) await venionDisk.putPic(acc, att.url, data);
+    } catch (_) {}
   }
-  if (updated) {
-    const cur = venionMem.get(rec.path) && venionMem.get(rec.path).get(rec.id);
-    if (cur) {
-      venionPutMem(cur);
-      venionPersistRec(cur);
-    }
+}
+
+// ---------- Transfer: the log of this device, copied to the account's other devices ----------
+// It's packed here and handed to Frixion's server (functions/_lib/frixion-venion.js), every other device takes it and says
+// so, and once the last one has it the server deletes its copy. A device that isn't open takes it the next time it is.
+const VENION_PART = 250000, VENION_PARTS = 40, VENION_TX_KEY = 'frixion_venion_tx', VENION_GOT_KEY = 'frixion_venion_got';
+let venionTx = null;           // what the plugin's card shows: { busy, pct, id, devices, done, note, n }
+let venionTaking = false, venionTakeAt = 0, venionChecking = false;
+const venionB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); return btoa(s); };
+const venionThrough = async (u8, s) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(s)).arrayBuffer());
+async function venionPack(recs) {
+  const u8 = new TextEncoder().encode(JSON.stringify(recs));
+  return typeof CompressionStream === 'undefined' ? 'j:' + venionB64(u8) : 'g:' + venionB64(await venionThrough(u8, new CompressionStream('gzip')));
+}
+async function venionUnpack(z) {
+  if (z[0] === 'g' && typeof DecompressionStream === 'undefined') throw new Error('This browser is too old to take over Venion\'s messages.');
+  const u8 = Uint8Array.from(atob(z.slice(2)), c => c.charCodeAt(0));
+  const recs = JSON.parse(new TextDecoder().decode(z[0] === 'g' ? await venionThrough(u8, new DecompressionStream('gzip')) : u8));
+  return (Array.isArray(recs) ? recs : []).filter(r => r && typeof r.path === 'string' && r.path && typeof r.id === 'string' && r.id && (r.kind === 'full' || r.kind === 'partial'));
+}
+async function venionPackAll(recs) {     // parts the server takes, the newest messages first; [part, how many messages]
+  const out = [];
+  const add = async list => {
+    const z = await venionPack(list);
+    if (z.length <= VENION_PART) out.push([z, list.length]);
+    else if (list.length > 1) { const h = list.length >> 1; await add(list.slice(0, h)); await add(list.slice(h)); }
+  };
+  let list = [], size = 0;
+  for (const r of recs) {
+    const s = JSON.stringify(r).length;
+    if (size + s > 700000 && list.length) { await add(list); list = []; size = 0; if (out.length >= VENION_PARTS) break; }
+    list.push(r); size += s;
   }
+  if (list.length && out.length < VENION_PARTS) await add(list);
+  return out.slice(0, VENION_PARTS);
+}
+const venionLs = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} return null; };
+function venionTxShow(patch) { venionTx = patch && { ...(venionTx || {}), ...patch }; venionRedrawPane(); }
+async function venionTransfer() {
+  if (venionTx && venionTx.busy) return;
+  const acc = myUid, stay = () => myUid === acc;
+  venionTx = null; venionTxShow({ busy: true, pct: 0 });
+  try {
+    await venionStart();
+    const recs = (await venionDisk.all(acc)).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+    if (!recs.length) { venionTxShow(null); toast('Venion has no messages on this device yet.'); return; }
+    const parts = await venionPackAll(recs), n = parts.reduce((s, p) => s + p[1], 0);
+    if (!stay()) return;
+    const st = await orbsCall('venion', { action: 'start', device: myDeviceId, n, parts: parts.length });
+    if (st.alone) { venionTxShow(null); toast('This account isn\'t used on another device.'); return; }
+    venionTxShow({ id: st.id, n, note: n < recs.length ? `Only the newest ${n.toLocaleString()} messages fit.` : '' });
+    for (let i = 0; i < parts.length; i++) {
+      if (i === parts.length - 1) venionLs(VENION_TX_KEY, { acc, id: st.id, at: Date.now(), n });
+      for (let t = 0; ; t++) {
+        try { const r = await orbsCall('venion', { action: 'part', device: myDeviceId, id: st.id, i, z: parts[i][0] }); if (r.none) throw new Error('The transfer was stopped.'); break; }
+        catch (e) { if (!e.offline && !(e.status >= 500) || t >= 3) throw e; await new Promise(r => setTimeout(r, 1500 * (t + 1))); }
+      }
+      if (!stay()) return;
+      venionTxShow({ pct: Math.round((i + 1) / parts.length * 100) });
+    }
+    venionTxShow({ busy: false });
+    await venionTxCheck();
+  } catch (e) {
+    if (!stay()) return;
+    venionLs(VENION_TX_KEY, null);
+    venionTxShow(null);
+    toast((e && e.message) || 'The transfer didn\'t work.', 'error');
+  }
+}
+// the sending device: which devices have it by now. Nothing left in the cloud means that all of them do.
+async function venionTxCheck() {
+  const acc = myUid, sent = venionLs(VENION_TX_KEY);
+  if (venionChecking || !sent || sent.acc !== acc || (venionTx && venionTx.busy)) return;
+  venionChecking = true;
+  try {
+    const st = await orbsCall('venion', { action: 'state' });
+    if (myUid !== acc) return;
+    if (!st.none && st.id === sent.id) { venionTxShow({ id: st.id, n: st.n, devices: st.devices }); return; }
+    venionLs(VENION_TX_KEY, null);
+    if (Date.now() - sent.at < 3 * 86400000 - 60000) { venionTxShow({ done: true, id: sent.id, n: sent.n, devices: null }); toast('Venion transfer done.'); }
+    else venionTxShow(null);
+  } catch (_) {} finally { venionChecking = false; }
+}
+async function venionTxStop() {
+  venionLs(VENION_TX_KEY, null); venionTxShow(null);
+  try { await orbsCall('venion', { action: 'stop' }); } catch (e) { toast(e.message, 'error'); }
+}
+// two logs of the same message: nothing that one of them has gets lost
+function venionBoth(a, b) {
+  if (!a) return b;
+  const full = a.kind === 'full' ? a : b.kind === 'full' ? b : null, atts = (x, k) => (Array.isArray(x[k]) ? x[k] : []);
+  const join = (...l) => l.flat().filter((x, i, all) => x && x.url && all.findIndex(y => y && y.url === x.url) === i);
+  if (full) { const o = full === a ? b : a; return { ...full, text: full.text || o.text || o.deletedText || '', attachments: join(atts(full, 'attachments'), atts(o, 'attachments'), atts(o, 'deletedAttachments')) }; }
+  return { ...a, deletedText: a.deletedText || b.deletedText || '', deletedAttachments: join(atts(a, 'deletedAttachments'), atts(b, 'deletedAttachments')) };
+}
+async function venionTakeIn(acc, recs) {
+  const chats = new Map();
+  for (const r of recs) { if (!chats.has(r.path)) chats.set(r.path, []); chats.get(r.path).push(r); }
+  let added = 0;
+  for (const [path, list] of chats) {
+    const have = new Map((await venionDisk.chat(acc, path)).map(r => [r.id, r])), put = [];
+    for (const r of list) { const was = have.get(r.id), now = venionBoth(was, r); if (!was) added++; have.set(r.id, now); if (!was || JSON.stringify(was) !== JSON.stringify(now)) put.push(now); }
+    if (put.length) await venionDisk.put(acc, put);
+    const m = myUid === acc && venionMem.get(path);
+    if (m) put.forEach(r => m.set(r.id, r));
+  }
+  return added;
+}
+// another device of this account pressed Transfer
+async function venionTake(id) {
+  const acc = myUid, tag = `${acc}:${id}`;
+  if (venionTaking || Date.now() < venionTakeAt || !myDeviceId) return;
+  const got = venionLs(VENION_GOT_KEY);
+  if (got && got.tag === tag && got.told) return;
+  venionTaking = true;
+  const run = async () => {      // (one tab at a time)
+    let mine = venionLs(VENION_GOT_KEY);
+    if (mine && mine.tag === tag && mine.told) return;
+    const st = await orbsCall('venion', { action: 'state' });
+    if (st.none || st.id !== id || !st.ready || myUid !== acc) return;
+    if (!(mine && mine.tag === tag)) {
+      await venionStart();
+      const recs = [];
+      for (let i = 0; i < st.parts; i++) { const r = await orbsCall('venion', { action: 'get', id, i }); if (r.none) return; recs.push(...await venionUnpack(r.z)); }
+      if (myUid !== acc) return;
+      const added = await venionTakeIn(acc, recs);
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      venionLs(VENION_GOT_KEY, { tag, told: false });
+      if (myUid === acc) { venionTotal = await venionDisk.count(acc); venionRedraw(); venionRedrawPane(); toast(added ? `Venion: ${added.toLocaleString()} message${added === 1 ? '' : 's'} came over from your other device.` : 'Venion: this device already had every message.'); }
+    }
+    await orbsCall('venion', { action: 'got', device: myDeviceId, id });
+    venionLs(VENION_GOT_KEY, { tag, told: true });
+  };
+  try { await (navigator.locks && navigator.locks.request ? navigator.locks.request('frixion-venion', run) : run()); }
+  catch (e) { venionTakeAt = Date.now() + 60000; console.warn('Venion transfer', e); if (e && !e.offline && !e.status) toast(e.message, 'error'); }
+  finally { venionTaking = false; }
+}
+let venionBell = '';
+function venionNotice() {      // (your own profile changed: users/<name>.vt says that a transfer is there, and when it is gone)
+  const vt = myProfile && myProfile.vt, on = vt && typeof vt.id === 'string' ? vt : null, bell = myUid + JSON.stringify(on || 0);
+  if (on && on.from !== myDeviceId) { venionTake(on.id); return; }
+  if (bell === venionBell) return;
+  venionBell = bell;
+  venionTxCheck();
 }
 
 function venionLogFullMessage(path, m) {
   if (!path || !m || !m.id || m.system || m.ephemeral) return;
   const atts = (m.attachments || (m.attachment ? [m.attachment] : [])).map(venionSanitizeAtt).filter(Boolean);
-  const existing = venionMem.get(path) && venionMem.get(path).get(m.id);
-  const combinedAtts = existing && Array.isArray(existing.deletedAttachments) && existing.deletedAttachments.length
-    ? [...atts, ...existing.deletedAttachments.filter(da => !atts.some(a => a.url === da.url))]
-    : atts;
-  const fullText = (m.text && m.text.trim()) ? m.text : (existing && existing.deletedText) || '';
-  const createdMs = timeValue(m.createdAt) || Date.now();
-  const rec = {
-    key: `${path}::${m.id}`,
+  venionNote(path, m.id, existing => ({
     path,
     id: m.id,
     kind: 'full',
     uid: m.uid || '',
     username: m.username || 'Unknown User',
     ext: m.ext || null,
-    createdAtMs: createdMs,
+    createdAtMs: timeValue(m.createdAt) || Date.now(),
     deletedAt: Date.now(),
-    text: fullText,
+    text: (m.text && m.text.trim()) ? m.text : (existing && existing.deletedText) || '',
     edited: !!m.edited,
     gifUrl: m.gifUrl || '',
     sticker: m.sticker || null,
     forwarded: m.forwarded || null,
     replyTo: m.replyTo || null,
-    attachments: combinedAtts,
+    attachments: [...atts, ...((existing && existing.deletedAttachments) || []).filter(da => !atts.some(a => a.url === da.url))],
     deletedText: '',
     deletedAttachments: [],
-  };
-  venionPutMem(rec);
-  venionPersistRec(rec);
-  venionCacheImagesLocally(rec);
+  }));
 }
+const venionPartial = (path, m) => ({
+  path, id: m.id, kind: 'partial',
+  uid: m.uid || '', username: m.username || 'Unknown User',
+  createdAtMs: timeValue(m.createdAt) || Date.now(), deletedAt: Date.now(),
+  deletedText: '', deletedAttachments: [],
+});
 function venionLogPartialText(path, m) {
   if (!path || !m || !m.id || !m.text || !m.text.trim()) return;
-  const existing = (venionMem.get(path) && venionMem.get(path).get(m.id)) || {
-    key: `${path}::${m.id}`, path, id: m.id, kind: 'partial',
-    uid: m.uid || '', username: m.username || 'Unknown User',
-    createdAtMs: timeValue(m.createdAt) || Date.now(), deletedAt: Date.now(),
-    deletedText: '', deletedAttachments: [],
-  };
-  existing.deletedText = m.text;
-  existing.deletedAt = Date.now();
-  venionPutMem(existing);
-  venionPersistRec(existing);
+  venionNote(path, m.id, existing => ({ ...(existing || venionPartial(path, m)), deletedText: m.text, deletedAt: Date.now() }));
 }
 function venionLogPartialAttachments(path, m, removedAtts) {
   const clean = removedAtts.map(venionSanitizeAtt).filter(Boolean);
   if (!path || !m || !m.id || !clean.length) return;
-  const existing = (venionMem.get(path) && venionMem.get(path).get(m.id)) || {
-    key: `${path}::${m.id}`, path, id: m.id, kind: 'partial',
-    uid: m.uid || '', username: m.username || 'Unknown User',
-    createdAtMs: timeValue(m.createdAt) || Date.now(), deletedAt: Date.now(),
-    deletedText: '', deletedAttachments: [],
-  };
-  const prev = Array.isArray(existing.deletedAttachments) ? existing.deletedAttachments : [];
-  for (const a of clean) if (!prev.some(p => p.url === a.url)) prev.push(a);
-  existing.deletedAttachments = prev;
-  existing.deletedAt = Date.now();
-  venionPutMem(existing);
-  venionPersistRec(existing);
-  venionCacheImagesLocally(existing);
+  venionNote(path, m.id, existing => {
+    const rec = existing || venionPartial(path, m), prev = rec.deletedAttachments || [];
+    return { ...rec, deletedAttachments: [...prev, ...clean.filter(a => !prev.some(p => p.url === a.url))], deletedAt: Date.now() };
+  });
 }
 
 function venionOnLiveSnapshot(path, prevLive, nextLive) {
@@ -19465,7 +19633,10 @@ function venionTimestamp(ms) {
 function venionMergeMessages(path, liveList) {
   if (!isPluginEnabled('venion') || !path) return liveList;
   const map = venionMem.get(path);
-  if (!map || !map.size) return liveList;
+  if (!map) { venionLoad(path).then(m => { if (m && m.size && msgListen && msgListen.path === path) venionRedraw(); }); return liveList; }
+  if (!map.size) return liveList;
+  // While there are older messages to load, the logged ones from before them wait too.
+  const from = msgHasMore ? (liveList.length ? timeValue(liveList[0] && liveList[0].createdAt) || 0 : Infinity) : 0;
   const liveIds = new Set(liveList.map(m => m && m.id).filter(Boolean));
   const out = liveList.map(m => {
     const rec = m && m.id ? map.get(m.id) : null;
@@ -19481,7 +19652,7 @@ function venionMergeMessages(path, liveList) {
     };
   });
   for (const rec of map.values()) {
-    if (rec.kind === 'full' && !liveIds.has(rec.id)) {
+    if (rec.kind === 'full' && rec.createdAtMs >= from && !liveIds.has(rec.id)) {
       out.push({
         id: rec.id,
         uid: rec.uid,
@@ -19521,7 +19692,7 @@ function venionTryRemoveFull(path, id, liveList) {
   if (rec.deletedText && (!isLive || !(liveList.find(m => m && m.id === id)?.text || '').trim())) {
     rec.deletedText = '';
     if (!rec.deletedAttachments || !rec.deletedAttachments.length) venionDeleteKey(path, id);
-    else { venionPutMem(rec); venionPersistRec(rec); }
+    else venionSave(rec);
     if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
     return true;
   }
@@ -19542,8 +19713,7 @@ async function venionDeleteLoggedAttachment(msgId, idx) {
     if (!atts.length && !(rec.text && rec.text.trim()) && !rec.sticker && !rec.forwarded && !rec.gifUrl) {
       await venionDeleteKey(path, msgId);
     } else {
-      venionPutMem(rec);
-      await venionPersistRec(rec);
+      await venionSave(rec);
     }
   } else {
     const dAtts = Array.isArray(rec.deletedAttachments) ? rec.deletedAttachments.slice() : [];
@@ -19551,19 +19721,30 @@ async function venionDeleteLoggedAttachment(msgId, idx) {
     dAtts.splice(idx, 1);
     rec.deletedAttachments = dAtts;
     if (!dAtts.length && !rec.deletedText) await venionDeleteKey(path, msgId);
-    else { venionPutMem(rec); await venionPersistRec(rec); }
+    else await venionSave(rec);
   }
   if (['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages);
 }
 
+function venionTxHTML() {      // a transfer on its way, under Venion's description
+  const t = venionTx;
+  if (!t) return '';
+  const note = t.note ? `<div class="venion-tx-note">${esc(t.note)}</div>` : '';
+  if (t.busy) return `<div class="venion-tx" role="status"><div class="venion-tx-top"><span>${t.id ? 'Transferring' : 'Preparing'}</span><span>${t.id ? t.pct + '%' : ''}</span></div><div class="venion-tx-bar"><i style="width:${t.pct || 0}%"></i></div>${note}</div>`;
+  if (t.done) return `<div class="venion-tx is-done" role="status"><div class="venion-tx-top"><span>${icon('check')}Done</span><span>${(t.n || 0).toLocaleString()} message${t.n === 1 ? '' : 's'}</span></div>${note}</div>`;
+  if (!t.devices) return '';
+  return `<div class="venion-tx" role="status">${t.devices.map(d => `<div class="venion-tx-row${d.done ? ' is-done' : ''}"><span>${esc(d.name)}</span><span>${d.done ? icon('check') + 'Done' : 'Waiting'}</span></div>`).join('')}
+    <div class="venion-tx-foot"><span>Open Frixion on the devices that are waiting.</span><button type="button" class="btn-secondary slim" id="venion-tx-stop">Stop</button></div>${note}</div>`;
+}
 function renderPluginsPane() {
   const wrap = $('plugins-list');
   if (!wrap) return;
-  const loggedCount = venionCountTotal();
+  const loggedCount = venionTotal;
+  venionStart();
   wrap.innerHTML = FRIXION_PLUGINS.map(pl => {
     const on = isPluginEnabled(pl.id);
     const meta = pl.id === 'venion'
-      ? `${on ? 'Enabled' : 'Disabled'} · ${loggedCount} deleted item${loggedCount === 1 ? '' : 's'} saved locally`
+      ? `${on ? 'Enabled' : 'Disabled'} · ${loggedCount.toLocaleString()} deleted message${loggedCount === 1 ? '' : 's'} saved on ${venionPlace && venionPlace.kind === 'hdd' ? `your hard drive (${venionPlace.drive})` : venionPlace && venionPlace.kind === 'ssd' ? `your SSD (${venionPlace.drive})` : 'this device'}`
       : '';
     return `<div class="plugin-card${on ? ' is-on' : ''}">
       <div class="plugin-card-main">
@@ -19574,9 +19755,11 @@ function renderPluginsPane() {
         <div class="plugin-card-desc">${esc(pl.desc)}</div>
         ${pl.id === 'nightlight' ? `<label class="plugin-nl-row${on ? '' : ' is-off'}"><span>Warmth</span><input type="range" id="nightlight-strength" min="10" max="100" step="1" value="${nightLightStrength()}"><span class="plugin-nl-val" id="nightlight-strength-val">${nightLightStrength()}%</span></label>` : ''}
         ${meta ? `<div class="plugin-card-meta">${esc(meta)}</div>` : ''}
+        ${pl.id === 'venion' ? venionTxHTML() : ''}
       </div>
       <div class="plugin-card-side">
         <label class="toggle-switch"><input type="checkbox" data-plugin-toggle="${esc(pl.id)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
+        ${pl.id === 'venion' && loggedCount > 0 && !(venionTx && (venionTx.busy || venionTx.devices)) ? `<button type="button" class="btn-secondary slim" id="venion-transfer-btn">Transfer</button>` : ''}
         ${pl.id === 'venion' && loggedCount > 0 ? `<button type="button" class="btn-secondary slim" id="venion-clear-log-btn">Clear Log</button>` : ''}
         ${pl.id === 'clankerplus' && on ? `<button type="button" class="btn-secondary slim" id="clanker-open-tab-btn">Settings</button>` : ''}
       </div>
@@ -19585,6 +19768,8 @@ function renderPluginsPane() {
   wrap.querySelectorAll('[data-plugin-toggle]').forEach(cb => {
     cb.onchange = () => setPluginEnabled(cb.dataset.pluginToggle, cb.checked);
   });
+  if ($('venion-transfer-btn')) $('venion-transfer-btn').onclick = venionTransfer;
+  if ($('venion-tx-stop')) $('venion-tx-stop').onclick = venionTxStop;
   const clrBtn = $('venion-clear-log-btn');
   if (clrBtn) clrBtn.onclick = async () => {
     const n = await venionPurgeAll();
@@ -22133,7 +22318,7 @@ function renderProfileWishList(p, username, isSelf, isBot) {
     const cap = e.owned || way ? `<span class="pw-price">${says}</span>` : `<span class="${isSelf ? 'pw-price' : 'pw-buy'}">${isSelf ? '' : 'Buy '}${orbIconSVG(12)}${fmtOrbs(price)}</span>`;
     return `<div class="pw-tile${e.owned ? ' is-owned' : way ? ' is-coming' : ''}" data-cat="${e.cat}" data-id="${esc(e.id)}">
       <button type="button" class="pw-hit" title="${esc(name)} (${esc(kind)})" aria-label="${esc(`${name}, ${kind}: ${says}${does}`)}"${does ? '' : ' aria-disabled="true"'}><span class="pw-art">${wishTileArt(e.cat, e.item, p)}</span>${e.owned ? '<span class="pw-have"><svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 13L9 17.5 19.5 7"/></svg></span>' : ''}<span class="pw-cap"><span class="pw-name">${esc(name)}</span>${cap}</span></button>
-      ${isSelf ? `<button type="button" class="pw-off" title="Remove" aria-label="Remove ${esc(name)} from your wishlist">✕</button>` : ''}</div>`;
+      ${isSelf ? `<button type="button" class="pw-off" title="Remove" aria-label="Remove ${esc(name)} from your wishlist">${X_ICON}</button>` : ''}</div>`;
   }).join('')}</div>${list.length > shown.length ? `<button type="button" class="pt-more" id="profile-wish-all">Show all ${list.length}</button>` : ''}`;
   wireFxPreviews(box);
   box.querySelectorAll('.pw-tile').forEach(t => {
@@ -23617,6 +23802,7 @@ function openAdminPanel() {
   document.querySelector(`.admin-tab[data-admin-tab="${defaultTab}"]`).classList.add('on');
   $('admin-pane-' + defaultTab).classList.remove('hidden');
   openModal('admin-panel-modal');
+  try { document.querySelector('.admin-tab.on').scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {}
   adminSelectedUser = null;
   renderAdminList();
 }
@@ -23805,6 +23991,7 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
     tab.classList.add('on');
     document.querySelectorAll('.admin-pane').forEach(p => p.classList.add('hidden'));
     $('admin-pane-' + tab.dataset.adminTab).classList.remove('hidden');
+    try { tab.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) {}   // (a swipeable row on phones)
     if (tab.dataset.adminTab === 'devices') renderDevicesPane();
     if (tab.dataset.adminTab === 'ips') renderIpsPane();
     if (tab.dataset.adminTab === 'purgeperms') renderPurgePerms();
@@ -26981,11 +27168,13 @@ async function adminRemoveItem(username, field, id) {
   });
 }
 
+// The server deletes an account and everything tied to it (terminateAccount in functions/api/admin): its messages, DMs, friends,
+// notes, blocks, games and bank, and what other people have saved about it.
 async function adminDelete(target) {
   if (!isOwner) { toast('Only the owner can delete accounts.', 'error'); return; }
   if (!guardPlatformTarget(target)) return;
   confirmAction({
-    title: 'Delete Account', body: `Immediately delete ${target} and all their data, DMs, groups and friend entries? This cannot be undone.`, confirmLabel: 'Delete Account',
+    title: 'Delete Account', body: `Delete ${target} and everything tied to the account? That includes messages, DMs, friends, notes, games and Orbs. This cannot be undone.`, confirmLabel: 'Delete Account',
     onConfirm: async () => {
       try {
         let r, j, round = 0;
@@ -26997,40 +27186,18 @@ async function adminDelete(target) {
             body: JSON.stringify({ token, username: target }),
           });
           j = await r.json().catch(() => ({}));
+          if (r.ok && j.hasMore && !round) toast(`Deleting ${target}. Keep this page open.`);
+          if (j.hasMore && !j.cleaned) await new Promise(go => setTimeout(go, 1500));   // (it waits for something, like a game that just ended)
         } while (r.ok && j.hasMore && ++round < 200);
         if (!r.ok || !j.ok) throw new Error(j.error || 'Could not delete account.');
         delete profileCache[target];
         if (j.authDeleted === false) { toast(`${target}'s data is deleted, but the sign-in is still there. Delete the account again to remove it.`, 'error'); return; }
-        toast(`${target} was deleted from the database.`);
+        toast(`${target} and everything tied to the account was deleted.`);
       } catch (e) { toast(e.message || 'Could not delete account.', 'error'); return; }
       if (adminSelectedUser === target) adminSelectedUser = null;
       renderAdminList();
     },
   });
-}
-// Deleting an account (v4.64): it leaves everything straight away, so nobody is left in a DM or group with an account
-// that's gone. Its DMs are deleted, it comes out of every group (the group passes to someone else if it owned it), and
-// off friend lists, friend requests and server member lists. The Owner's app does this when sending the skull; the
-// rules let the Owner and Co-Owners make these changes. (The messages inside deleted DMs stay hidden, not read again.)
-async function cleanupDeletedAccount(target) {
-  const out = FieldValue.arrayRemove(target), q = (coll, field) => db.collection(coll).where(field, 'array-contains', target).get();
-  const [dms, groups, friendsOf, wantedBy, askedBy, servers] = await Promise.all([
-    q('dms', 'participants'), q('groupDMs', 'participants'), q('users', 'friends'), q('users', 'incomingRequests'), q('users', 'outgoingRequests'), q('servers', 'members'),
-  ].map(p => p.catch(() => ({ forEach() {} }))));
-  const jobs = [];
-  dms.forEach(d => jobs.push(d.ref.delete()));
-  groups.forEach(g => {
-    const data = g.data(), left = (data.participants || []).filter(p => p !== target), change = { participants: out };
-    if (data.ownerId === target && left.length) change.ownerId = left[0];
-    jobs.push(g.ref.update(change));
-  });
-  friendsOf.forEach(u => jobs.push(u.ref.update({ friends: out })));
-  wantedBy.forEach(u => jobs.push(u.ref.update({ incomingRequests: out })));
-  askedBy.forEach(u => jobs.push(u.ref.update({ outgoingRequests: out })));
-  servers.forEach(s => { if (s.data().ownerId !== target) jobs.push(s.ref.update({ members: out })); });
-  const done = (await Promise.allSettled(jobs)).filter(r => r.status === 'fulfilled').length;
-  if (done) toast(`Removed ${target} from their DMs, groups and friend lists.`);
-  return done;
 }
 // Owner-only rehearsal: identical sequence for the target, but it just signs them out.
 async function adminFakeDelete(target) {
@@ -31421,7 +31588,7 @@ function ensureGameWindow() {
     '<button type="button" class="fg-bot-btn hidden" id="fg-bot-btn" aria-pressed="false" title="Owner: auto-play at top speed and accuracy">' +
     '<span class="fg-bot-dot" aria-hidden="true"></span><span class="fg-bot-label">BOT: OFF</span></button>' +
     '<span class="fg-chip"><span class="orb-ic"></span><b class="fg-orbs">0</b></span>' +
-    '<button class="fg-x" aria-label="Close game">✕</button></header>' +
+    '<button class="fg-x" aria-label="Close game">' + X_ICON + '</button></header>' +
     '<div class="fg-stage" id="game-stage"></div></div>';
   document.body.append(gameWin);
   gameWin.querySelector('.fg-x').onclick = closeGame;
@@ -32857,6 +33024,9 @@ const EGGS = [
   // Block Blast
   { id: 'boardwipe', t: 'h', name: 'Not a Block Left', how: 'Clear the whole board in Block Blast, so that no block is left.', hint: 'Leave nothing behind in Block Blast.' },
   { id: 'indecisive', t: 'e', name: 'Second Thoughts', how: 'Pick up the same piece in Block Blast 10 times without placing it.', hint: 'You don\'t have to place a piece in Block Blast the first time you pick it up.' },
+  // Saved Messages
+  { id: 'memorylane', t: 'm', name: 'Memory Lane', how: 'Press Jump in Saved Messages on a message that is at least 30 days old.', hint: 'Save something old, then go back to it.' },
+  { id: 'dejavu', t: 'e', name: 'Deja Vu', how: 'Press Jump in Saved Messages on the same message 3 times within a minute.', hint: 'Go back to a saved message. And again. And again.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -33251,6 +33421,8 @@ function eggEffect(id, first) {
     case 'ownthrone': eggToast('Heavy Is the Head', 'There is no crown yet.'); return;
     case 'boardwipe': eggToast('Not a Block Left', 'All 64 cells are empty.'); return;
     case 'indecisive': eggToast('Second Thoughts', 'Any place will do.'); return;
+    case 'memorylane': eggToast('Memory Lane', 'Not much has changed here.'); return;
+    case 'dejavu': eggToast('Deja Vu', 'You were just here.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -33401,6 +33573,7 @@ const EGG_GROUPS = [
   ['Slapfall (v4.94)', ['openshut', 'coldfeet', 'dinnerbell']],
   ['Slapfall\'s Castle (v4.95)', ['humancannon', 'ownthrone']],
   ['Block Blast (December 2026)', ['boardwipe', 'indecisive']],
+  ['Saved Messages (December 2026)', ['memorylane', 'dejavu']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -34235,7 +34408,7 @@ async function ovOpenChat(target) {
   chat.el.className = 'ov-chat';
   chat.el.innerHTML =
     '<header class="ov-chat-head" title="Drag to move">' + headHTML +
-      '<button type="button" class="ov-x" aria-label="Close chat">✕</button>' +
+      '<button type="button" class="ov-x" aria-label="Close chat">' + X_ICON + '</button>' +
     '</header>' +
     '<div class="ov-msgs"></div>' +
     '<div class="ov-compose">' +
@@ -35420,6 +35593,7 @@ async function toggleBookmark(msgId) {
         preview: previewForMessage(m),
         attachments: atts,
         savedAt: Date.now(),
+        ...(currentView === 'channel' && currentThreadId ? { tid: currentThreadId } : {}),
       };
       let full = false;
       await changeBookmarks(items => {
@@ -35434,6 +35608,51 @@ async function toggleBookmark(msgId) {
   } catch (e) {
     toast(e.message || 'Could not update Saved Messages.', 'error');
   }
+}
+// Where a saved message is. Its id is the open chat's convKey() and the message's own id; a thread's is saved next to it (tid).
+function savedPlace(b) {
+  const mid = String(b.mid || ''), key = String(b.id || '');
+  const [view, sid, cid, dm, gdm] = key.slice(0, Math.max(0, key.length - mid.length - 1)).split('|');
+  if (view === 'channel' && sid && cid) return { type: 'ch', sid, cid, tid: typeof b.tid === 'string' ? b.tid : null };
+  if (view === 'groupdm' && gdm) return { type: 'gdm', id: gdm };
+  if (view !== 'dm' || !dm) return null;
+  const d = (window.__myDMs || []).find(x => x.id === dm);
+  const other = (d && (d.participants || []).find(u => u !== myUid)) || (dm.startsWith(myUid + '_') ? dm.slice(myUid.length + 1) : dm.endsWith('_' + myUid) ? dm.slice(0, -myUid.length - 1) : '');
+  return other ? { type: 'dm', id: dm, other } : null;
+}
+const savedColl = at => (at.type === 'dm' ? db.collection('dms').doc(at.id) : at.type === 'gdm' ? db.collection('groupDMs').doc(at.id)
+  : db.collection('servers').doc(at.sid).collection(at.tid ? 'threads' : 'channels').doc(at.tid || at.cid)).collection('messages');
+let savedJumping = false;
+let savedJumps = [];
+async function jumpToSaved(b) {
+  const at = savedPlace(b), no = text => { toast(text, 'error'); return false; };
+  if (!at) return no('That chat is gone.');
+  if (at.type === 'ch' && !serverById(at.sid)) return no('You aren\'t in that server anymore.');
+  if (at.type === 'gdm' && !groupById(at.id)) return no('You aren\'t in that group chat anymore.');
+  try {
+    let d = await savedColl(at).doc(b.mid).get();
+    if (!d.exists && at.type === 'ch' && !at.tid) {   // saved before a message remembered its thread
+      const threads = await db.collection('servers').doc(at.sid).collection('threads').where('channelId', '==', at.cid).get();
+      const found = await Promise.all(threads.docs.slice(0, 40).map(t => savedColl({ ...at, tid: t.id }).doc(b.mid).get().catch(() => null)));
+      const i = found.findIndex(x => x && x.exists);
+      if (i >= 0) { d = found[i]; at.tid = threads.docs[i].id; }
+    }
+    if (!d.exists) return no('That message was deleted.');
+    const now = Date.now(), sent = timeValue(d.data().createdAt);   // (two easter eggs)
+    savedJumps = [...savedJumps.filter(x => x.id === b.mid && now - x.t < 60000), { id: b.mid, t: now }];
+    if (savedJumps.length === 3) eggFindOnce('dejavu');
+    if (sent && now - sent > 30 * 86400000) eggFindOnce('memorylane');
+  } catch (e) { return no(e && /denied/.test(String(e.code || e.message)) ? 'You can\'t open that chat anymore.' : 'Could not load that message. Try again.'); }
+  const path = savedColl(at).path;
+  const isOpen = () => ['channel', 'dm', 'groupdm'].includes(currentView) && !!msgCollectionRef() && msgCollectionRef().path === path && !!msgListen && msgListen.path === path;
+  closeModal('bookmarks-modal');
+  if (isOpen()) { setMobileTab('home'); setMobilePane('chat'); return jumpToMessage(b.mid); }
+  openNotifyTarget(at);
+  for (let i = 0; i < 100; i++) {   // (a channel in another server opens once that server's channels are there)
+    await new Promise(r => setTimeout(r, 100));
+    if (isOpen() && msgLive.length) return jumpToMessage(b.mid, true);
+  }
+  return isOpen() ? jumpToMessage(b.mid, true) : false;
 }
 function renderBookmarksModal() {
   const list = $('bookmarks-list');
@@ -35467,6 +35686,7 @@ function renderBookmarksModal() {
       <div class="bm-body">${esc(bodyText)}</div>
       ${attHTML}
       <div class="bm-actions">
+        <button type="button" class="bm-btn" data-bm-jump="${esc(b.id)}">Jump</button>
         ${bodyText ? `<button type="button" class="bm-btn" data-bm-copy="${esc(b.id)}">Copy Text</button>` : ''}
         <button type="button" class="bm-btn bm-btn-del" data-bm-del="${esc(b.id)}">Remove</button>
       </div>
@@ -35474,6 +35694,15 @@ function renderBookmarksModal() {
   }).join('');
   list.querySelectorAll('.msg-fwd-img').forEach(img => {
     img.onclick = () => openImageViewer(img.src, img.alt || 'Image');
+  });
+  list.querySelectorAll('[data-bm-jump]').forEach(btn => {
+    btn.onclick = async () => {
+      const b = myBookmarks.find(x => x.id === btn.dataset.bmJump);
+      if (!b || savedJumping) return;
+      savedJumping = true;
+      btn.disabled = true;
+      try { await jumpToSaved(b); } finally { savedJumping = false; btn.disabled = false; }
+    };
   });
   list.querySelectorAll('[data-bm-copy]').forEach(btn => {
     btn.onclick = () => {

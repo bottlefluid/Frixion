@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { makeDb, as, uidOf, section, check, summary } from './harness.mjs';
+import { restRead } from './rest-read.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const db = await makeDb();
@@ -14,6 +15,8 @@ const serial = fn => { const p = lock.then(fn, fn); lock = p.catch(() => {}); re
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url && url.url ? url.url : url);
   const m = /^http:\/\/supabase\.test\/rest\/v1\/rpc\/(\w+)$/.exec(u);
+  const read = m ? null : restRead(String(u));
+  if (read) { const r = await serial(() => as(db, 'server', read.sql, read.params)); return new Response(JSON.stringify(r.ok ? r.rows : { message: r.error }), { status: r.ok ? 200 : 400 }); }
   if (!m) throw new Error('this test has no network: ' + u);
   const args = JSON.parse(String(init.body || '{}')), keys = Object.keys(args);
   const sql = `select public.${m[1]}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) r`;
@@ -51,6 +54,7 @@ for (const [name, extra] of Object.entries(PEOPLE)) {
   await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf(name), { username: name }]);
   await db.query('insert into public.users (id, data) values ($1, $2)', [name, { username: name, authUid: uidOf(name), orbs: 1000, ...extra }]);
 }
+const gone = async username => { let r, n = 0; do { r = await call('terminate', { token: T.Root, username }); if (r.hasMore && !r.cleaned) await new Promise(go => setTimeout(go, 1000)); } while (r.hasMore && ++n < 20); return r; };   // (in rounds, like the Admin panel)
 const T = Object.fromEntries(Object.keys(PEOPLE).map(n => [n, tokenOf(n)]));
 // (Jon buys things, so they need a card to pay with, like on the site)
 const bank = await call('bank', { token: T.Jon, action: 'summary' });
@@ -480,7 +484,7 @@ section('10. Found in the sweep (2026-12-23)');
   const write = (name, json) => as(db, name, 'select public.fx_commit($1) r', [`[{"path":"users/${name}","update":{"note1":${json}}}]`]);
   await write('Zed', '{"$t":1e300}'); await write('Yan', '['.repeat(3000) + ']'.repeat(3000));
   check('a broken value on a profile stops nobody', (await call('chess', { token: T.Xia, action: 'queue' })).status === 200 && (await season('Yan')).status === 200 && (await season('Zed')).status === 200);
-  let x = await call('terminate', { token: T.Root, username: 'Zed' }); check('...and it can be deleted', x.status === 200 && !(await doc('users/Zed')), x);
+  let x = await gone('Zed'); check('...and it can be deleted', x.status === 200 && !(await doc('users/Zed')), x);
   // a wish list gift paid with the other person's own Main card
   const cardOf = async name => (await call('bank', { token: T[name], action: 'summary' })).cards.find(c => c.isMain), sue = await cardOf('Sue');
   for (const [who, id] of [['Tia', 'gsr_th_0001'], ['Wes', 'gsr_th_0002']]) {
@@ -501,7 +505,7 @@ section('10. Found in the sweep (2026-12-23)');
   const old = await cardOf('Pip');
   await put('orbDays/Pip', { day: '2026-12-28', got: 0, tot: 5000, sk: '2026-12', sx: 7450 }); await put('eggs/Pip', { found: ['a'] }); await put('aiChats/Pip', { chats: [] }); await put('aiUsage/!github_Pip', { connected: true, token: 'x', login: 'pip' });
   await put('users/Pip/meta/bookmarks', { items: [1] }); await put('users/Pip/mentions/m1', { from: 'Ann', at: 1, text: 'hi' });
-  await call('terminate', { token: T.Root, username: 'Pip' }); await add('Pip');
+  await gone('Pip'); await add('Pip');
   const left = []; for (const p of ['orbDays/Pip', 'eggs/Pip', 'aiChats/Pip', 'aiUsage/!github_Pip', 'users/Pip/meta/bookmarks', 'users/Pip/mentions/m1', `referralCodes/bank_card_${old.number}`]) if (await doc(p)) left.push(p);
   check('a deleted player\'s XP, eggs, chats, sign-ins, bookmarks, mentions and Main card are gone', !left.length, left);
   x = await call('loan', { token: T.Tia, action: 'gift', to: 'Sue', amount: 1000, card: { number: old.number, cvv: old.cvv } }); check('...so the old card can\'t spend the new player\'s Orbs', x.status !== 200 && await orbs('Pip') === 1e6, x);

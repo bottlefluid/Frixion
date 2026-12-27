@@ -4,6 +4,7 @@
 // LAG=60 makes every trip to the database take about that many milliseconds, as on the real site.
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { makeDb, as, uidOf, section, check, deny, summary } from './harness.mjs';
+import { restRead } from './rest-read.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const db = await makeDb();
@@ -12,6 +13,8 @@ let queue = Promise.resolve(), trips = 0;
 const serial = fn => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
 globalThis.fetch = async (url, init = {}) => {
   const m = /^http:\/\/supabase\.test\/rest\/v1\/rpc\/(\w+)$/.exec(String(url && url.url ? url.url : url));
+  const read = m ? null : restRead(String(url && url.url ? url.url : url));
+  if (read) { const r = await serial(() => as(db, 'server', read.sql, read.params)); return new Response(JSON.stringify(r.ok ? r.rows : { message: r.error }), { status: r.ok ? 200 : 400 }); }
   if (!m) throw new Error('this test has no network: ' + url);
   trips++;
   if (process.env.LAG) await new Promise(done => setTimeout(done, process.env.LAG * (0.5 + Math.random())));
@@ -36,6 +39,7 @@ async function send(route, text) {
   return { status: res.status, ...(await res.json().catch(() => ({}))) };
 }
 const call = (route, body) => send(route, JSON.stringify(body));
+const gone = async username => { let r, n = 0; do { r = await call('terminate', { token: T.Root, username }); if (r.hasMore && !r.cleaned) await new Promise(go => setTimeout(go, 1000)); } while (r.hasMore && ++n < 20); return r; };   // (in rounds, like the Admin panel)
 const DAY = 86400000, TOP = 'referralCodes/ocrng_top';
 const PEOPLE = {
   Ann: {}, Bob: {}, Cal: {}, Dee: {}, Eve: {}, New: {}, Two: {}, Day: {}, Bad: {}, Skip: {}, Late: {}, Old: {}, Fast: {}, Taken: {}, Spam: {}, top: {}, Ban: { banned: true }, Jay: {}, Bri: { bankBricked: true },
@@ -180,7 +184,7 @@ section('6. The Owner\'s tools');
 section('7. Deleted accounts, and too many requests');
 {
   await ask('Gone', 200); await oc('Root', 'owner', { who: 'Gone', what: 'rolls', n: 8e14 }); check('(first of all)', (await oc('Ann')).top.rolls[0].name === 'Gone');
-  const r = await call('terminate', { token: T.Root, username: 'Gone' }), t = await doc(TOP);
+  const r = await gone('Gone'), t = await doc(TOP);
   check('a deleted account leaves every list, and its numbers go', r.ok === true && !await save('Gone') && ['first', 'rolls', 'rare', 'old'].every(k => !t[k].some(x => x.name === 'Gone')), r);
   const l = await times(40, () => oc('Spam')); check('40 requests in a minute: the last ones have to wait', l.filter(x => x.status === 429).length === 10, codes(l));
 }

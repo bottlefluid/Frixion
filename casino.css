@@ -2,7 +2,7 @@
 #casino-view { overflow-y: auto; }
 .cz { --cz-green: #3ddc97; --cz-red: #e5484d; --cz-gold: #f0b232; --cz-line: var(--divider, rgba(255,255,255,.08));
   max-width: 1180px; margin: 0 auto; padding: 16px 20px 40px; color: var(--text-normal); }
-.cz button { font: inherit; color: inherit; }
+:where(.cz) button { font: inherit; color: inherit; }   /* (:where: otherwise this beats the sizes and colors of single buttons, like How it works) */
 .cz .hidden { display: none !important; }
 
 /* top bar */

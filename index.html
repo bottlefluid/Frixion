@@ -352,7 +352,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
       <input type="text" id="search-input" placeholder="Search messages">
       <span id="search-count"></span>
-      <span class="hdr-icon-btn" id="search-close" title="Close">✕</span>
+      <span class="hdr-icon-btn" id="search-close" title="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
     </div>
 
     <div id="screen-away-bar" class="hidden" role="status" aria-live="polite">
@@ -525,14 +525,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div id="composer-wrap">
         <div id="reply-bar" class="hidden">
           <div class="rb-text">Replying to <b id="reply-bar-username"></b></div>
-          <span class="rb-close" id="reply-bar-close">✕</span>
+          <span class="rb-close" id="reply-bar-close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
         </div>
         <div id="composer-action-menu" class="composer-action-menu hidden">
-          <button type="button" id="attach-file-menu"><span>↥</span>Upload a file</button>
-          <button type="button" id="create-poll-menu"><span>☷</span>Create poll</button>
-          <button type="button" id="use-apps-menu"><span>✦</span>Use apps</button>
+          <button type="button" id="attach-file-menu"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg></span>Upload a file</button>
+          <button type="button" id="create-poll-menu"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg></span>Create poll</button>
+          <button type="button" id="use-apps-menu"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></span>Use apps</button>
           <div class="cam-sub-wrap" id="schedule-msg-wrap">
-            <button type="button" id="schedule-msg-menu"><span>◷</span>Schedule Message<span class="cam-chev">›</span></button>
+            <button type="button" id="schedule-msg-menu"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/></svg></span>Schedule Message<span class="cam-chev"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="m9 6 6 6-6 6"/></svg></span></button>
             <div class="cam-submenu hidden" id="schedule-msg-submenu">
               <button type="button" data-sched-preset="tom9">Tomorrow at 9:00am</button>
               <button type="button" data-sched-preset="tom13">Tomorrow at 1:00pm</button>
@@ -608,7 +608,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: start a thread from a message ============ -->
 <div class="modal-overlay hidden" id="thread-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Create Thread</h2><span class="x" data-close="thread-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Create Thread</h2><span class="x" data-close="thread-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="thread-modal-from"></p>
     <div class="field"><label for="thread-name">Thread name</label><input type="text" id="thread-name" maxlength="80" placeholder="New thread" autocomplete="off"></div>
     <label class="thread-private-row hidden" id="thread-private-row"><input type="checkbox" id="thread-private"> <span><b>Private thread</b><small>Only the people you add (and anyone who can manage threads) can see it. Mention someone in it to add them.</small></span></label>
@@ -623,7 +623,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: a Grow a Garden trade offer (v4.69, request 65) ============ -->
 <div class="modal-overlay hidden" id="gg-trade-modal">
   <div class="modal-box gg-trade-box">
-    <div class="modal-header-row"><h2 id="gg-trade-title">Trade</h2><span class="x" data-close="gg-trade-modal">✕</span></div>
+    <div class="modal-header-row"><h2 id="gg-trade-title">Trade</h2><span class="x" data-close="gg-trade-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Pick how many of each to give and get. What you give is held in the trade until they accept or decline.</p>
     <div class="gg-trade-cols">
       <div><div class="gg-trade-h gg-trade-colh"><span>You give</span><span class="gg-trade-fills"><button type="button" class="gg-trade-fill" data-trade-fill="give:all">Add All</button><button type="button" class="gg-trade-fill" data-trade-fill="give:none">Remove All</button></span></div><div id="gg-trade-give"></div></div>
@@ -640,7 +640,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: a server's events (v4.69, request 50) ============ -->
 <div class="modal-overlay hidden" id="events-modal">
   <div class="modal-box events-box">
-    <div class="modal-header-row"><h2 id="events-title">Events</h2><span class="x" data-close="events-modal">✕</span></div>
+    <div class="modal-header-row"><h2 id="events-title">Events</h2><span class="x" data-close="events-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div id="events-list"></div>
     <div class="ev-actions"><button type="button" class="btn-accent-inline" id="ev-new-btn">Create Event</button></div>
     <div class="ev-form hidden" id="ev-form">
@@ -663,7 +663,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: thread settings (v4.69, request 50) ============ -->
 <div class="modal-overlay hidden" id="thread-settings-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Thread Settings</h2><span class="x" data-close="thread-settings-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Thread Settings</h2><span class="x" data-close="thread-settings-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="ts-desc"></p>
     <div class="field"><label for="ts-name">Name</label><div class="ts-row"><input type="text" id="ts-name" maxlength="80" autocomplete="off"><button type="button" class="btn-accent-inline slim" id="ts-rename">Save</button></div></div>
     <div class="field hidden" id="ts-members-wrap"><label>People in this private thread</label><div class="dev-accts" id="ts-members"></div>
@@ -679,7 +679,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: create/join server chooser ============ -->
 <div class="modal-overlay hidden" id="server-choice-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Add a Server</h2><span class="x" data-close="server-choice-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Add a Server</h2><span class="x" data-close="server-choice-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Create a server to talk with your friends.</p>
     <div class="big-choice-row">
       <div class="big-choice" id="choice-create"><span class="em"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><div><div class="t">Create My Own</div><div class="d">Start a new server</div></div></div>
@@ -692,7 +692,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="create-server-modal">
   <div class="modal-box">
     <span class="back-link" data-back="server-choice-modal">Back</span>
-    <div class="modal-header-row"><h2>Customize your server</h2><span class="x" data-close="create-server-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Customize your server</h2><span class="x" data-close="create-server-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Name your new server. You can change this later.</p>
     <div class="auth-error" id="create-server-error"></div>
     <div class="field"><label>Server Name</label><input type="text" id="new-server-name" maxlength="40" placeholder="My Awesome Server"></div>
@@ -709,7 +709,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="join-server-modal">
   <div class="modal-box">
     <span class="back-link" data-back="server-choice-modal">Back</span>
-    <div class="modal-header-row"><h2>Join a Server</h2><span class="x" data-close="join-server-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Join a Server</h2><span class="x" data-close="join-server-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Enter an invite code below to join an existing server.</p>
     <div class="auth-error" id="join-server-error"></div>
     <div class="field"><label>Invite Code</label><input type="text" id="join-server-code" placeholder="e.g. 8f3ka1 or an invite link"></div>
@@ -724,20 +724,20 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- The whole description of a Shop item (the card clamps it) and the Owner's category editor. Before the confirm window so it can sit on top of them. -->
 <div class="modal-overlay hidden" id="shop-desc-modal">
   <div class="modal-box shop-desc-box" role="dialog" aria-modal="true" aria-labelledby="shop-desc-title">
-    <div class="modal-header-row"><h2 id="shop-desc-title"></h2><span class="x" data-close="shop-desc-modal" aria-label="Close">✕</span></div>
+    <div class="modal-header-row"><h2 id="shop-desc-title"></h2><span class="x" data-close="shop-desc-modal" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div class="shop-desc-text" id="shop-desc-text"></div>
   </div>
 </div>
 <div class="modal-overlay hidden" id="shop-cats-modal">
   <div class="modal-box shop-cats-box" role="dialog" aria-modal="true" aria-labelledby="shop-cats-title">
-    <div class="modal-header-row"><h2 id="shop-cats-title">Categories</h2><span class="x" data-close="shop-cats-modal" aria-label="Close">✕</span></div>
+    <div class="modal-header-row"><h2 id="shop-cats-title">Categories</h2><span class="x" data-close="shop-cats-modal" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div id="shop-cats-body"></div>
     <div class="modal-actions"><span class="spacer"></span><button class="btn-secondary" data-close="shop-cats-modal">Done</button></div>
   </div>
 </div>
 <div class="modal-overlay hidden" id="confirm-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2 id="confirm-modal-title">Are you sure?</h2><span class="x" data-close="confirm-modal">✕</span></div>
+    <div class="modal-header-row"><h2 id="confirm-modal-title">Are you sure?</h2><span class="x" data-close="confirm-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="confirm-modal-body"></p>
     <input type="text" id="confirm-modal-input" class="fld-input hidden" autocomplete="off">
     <div class="modal-actions">
@@ -893,7 +893,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: manage member (roles / kick / ban) ============ -->
 <div class="modal-overlay hidden" id="manage-member-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2 id="manage-member-title">Manage Member</h2><span class="x" data-close="manage-member-modal">✕</span></div>
+    <div class="modal-header-row"><h2 id="manage-member-title">Manage Member</h2><span class="x" data-close="manage-member-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div id="manage-member-body"></div>
   </div>
 </div>
@@ -987,7 +987,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: channel permissions ============ -->
 <div class="modal-overlay hidden" id="channel-perms-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2 id="channel-perms-title">Channel Permissions</h2><span class="x" data-close="channel-perms-modal">✕</span></div>
+    <div class="modal-header-row"><h2 id="channel-perms-title">Channel Permissions</h2><span class="x" data-close="channel-perms-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div id="channel-perms-body"></div>
   </div>
 </div>
@@ -995,7 +995,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: create channel ============ -->
 <div class="modal-overlay hidden" id="create-channel-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Create Channel</h2><span class="x" data-close="create-channel-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Create Channel</h2><span class="x" data-close="create-channel-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div class="field"><label id="new-channel-type-label">Channel Type</label>
       <div class="ch-types" id="new-channel-types" role="radiogroup" aria-labelledby="new-channel-type-label">
         <button type="button" role="radio" data-type="text"><span class="hash">#</span><span><b>Text</b><small>Messages, pictures and polls</small></span></button>
@@ -1014,7 +1014,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: create category ============ -->
 <div class="modal-overlay hidden" id="create-category-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Create Category</h2><span class="x" data-close="create-category-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Create Category</h2><span class="x" data-close="create-category-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div class="field"><label>Category Name</label><input type="text" id="new-category-name" maxlength="24" placeholder="NEW CATEGORY"></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="create-category-modal">Cancel</button>
@@ -1026,7 +1026,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: start DM ============ -->
 <div class="modal-overlay hidden" id="new-dm-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Message a Friend</h2><span class="x" data-close="new-dm-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Message a Friend</h2><span class="x" data-close="new-dm-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Enter their exact username to start a conversation.</p>
     <div class="auth-error" id="new-dm-error"></div>
     <div class="field"><label>Username</label><input type="text" id="new-dm-username" placeholder="username"></div>
@@ -1040,7 +1040,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: new group DM ============ -->
 <div class="modal-overlay hidden" id="schedule-msg-modal">
   <div class="modal-box" style="max-width:440px;">
-    <div class="modal-header-row"><h2>Schedule Message</h2><span class="x" data-close="schedule-msg-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Schedule Message</h2><span class="x" data-close="schedule-msg-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Send a message automatically at a specific date and time.</p>
     <div class="field"><label for="sched-msg-text">Message</label><textarea id="sched-msg-text" rows="3" maxlength="4000" placeholder="Write your message..."></textarea></div>
     <div class="field"><label for="sched-msg-when">Send at</label><input type="datetime-local" id="sched-msg-when"></div>
@@ -1057,7 +1057,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
 <div class="modal-overlay hidden" id="new-group-dm-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Create Group DM</h2><span class="x" data-close="new-group-dm-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Create Group DM</h2><span class="x" data-close="new-group-dm-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Pick friends to add to the group.</p>
     <div id="group-dm-friend-picker" class="friend-picker"></div>
     <div class="field"><label>Group Name (optional)</label><input type="text" id="new-group-dm-name" maxlength="40" placeholder="e.g. Study Group"></div>
@@ -1071,7 +1071,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: edit a group DM's name and picture (v4.62) ============ -->
 <div class="modal-overlay hidden" id="edit-group-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Edit Group</h2><span class="x" data-close="edit-group-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Edit Group</h2><span class="x" data-close="edit-group-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Anyone in the group can change its picture and name.</p>
     <div class="edit-group-pic-row">
       <div id="edit-group-pic"></div>
@@ -1092,7 +1092,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: add member to group DM ============ -->
 <div class="modal-overlay hidden" id="add-to-group-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Add Friend to Group</h2><span class="x" data-close="add-to-group-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Add Friend to Group</h2><span class="x" data-close="add-to-group-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div id="add-to-group-friend-picker" class="friend-picker"></div>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="add-to-group-modal">Cancel</button>
@@ -1104,7 +1104,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: gift Frixion Premium ============ -->
 <div class="modal-overlay hidden" id="gift-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Gift Frixion Premium</h2><span class="x" data-close="gift-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Gift Frixion Premium</h2><span class="x" data-close="gift-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="gift-modal-desc">Send Frixion Premium to this person.</p>
     <div class="orb-balance-row"><span class="orb-chip"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="gift-modal-orb-amt">0</span> Orbs</span></div>
     <div class="modal-actions">
@@ -1117,7 +1117,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: gift Orbs (v4.68, request 68) ============ -->
 <div class="modal-overlay hidden" id="orb-gift-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Gift Orbs</h2><span class="x" data-close="orb-gift-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Gift Orbs</h2><span class="x" data-close="orb-gift-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="orb-gift-desc"></p>
     <div class="field"><label for="orb-gift-amount">How many Orbs</label><input type="number" id="orb-gift-amount" min="1" step="1" placeholder="1000"></div>
     <div class="field"><label for="orb-gift-note">Note (optional)</label><input type="text" id="orb-gift-note" maxlength="120" placeholder="What it's for"></div>
@@ -1132,7 +1132,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: gift GubbyCoin (v4.84) ============ -->
 <div class="modal-overlay hidden" id="gubby-gift-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Gift Gubbys</h2><span class="x" data-close="gubby-gift-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Gift Gubbys</h2><span class="x" data-close="gubby-gift-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="gubby-gift-desc"></p>
     <div class="field"><label for="gubby-gift-amount">Amount (Gubbys)</label><input type="text" id="gubby-gift-amount" inputmode="decimal" placeholder="0.00000153" autocomplete="off"></div>
     <div class="field-hint" id="gubby-gift-usd" style="font-size:12px;color:var(--text-muted);margin:-4px 0 10px;"></div>
@@ -1147,7 +1147,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: ask for a loan (v4.64) ============ -->
 <div class="modal-overlay hidden" id="loan-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Ask for a Loan</h2><span class="x" data-close="loan-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Ask for a Loan</h2><span class="x" data-close="loan-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="loan-desc"></p>
     <div class="field"><label for="loan-amount">How many Orbs</label><input type="number" id="loan-amount" min="10" step="1" placeholder="1000"></div>
     <div class="field"><label for="loan-time">Pay it back within</label>
@@ -1164,7 +1164,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: code reveal ============ -->
 <div class="modal-overlay hidden" id="code-reveal-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Your code</h2><span class="x" data-close="code-reveal-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Your code</h2><span class="x" data-close="code-reveal-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="code-reveal-desc"></p>
     <div class="code-display" id="code-reveal-text"></div>
     <div class="modal-actions">
@@ -1179,7 +1179,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
      tab is one .pt-tab button and one .pt-pane whose id is pt-<name>. The code is under PROFILES in script.js. -->
 <div class="modal-overlay hidden" id="profile-modal">
   <div class="modal-box" id="profile-win">
-    <button type="button" class="x profile-close" data-close="profile-modal" aria-label="Close">✕</button>
+    <button type="button" class="x profile-close" data-close="profile-modal" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
 
     <aside class="profile-edit hidden" id="profile-edit-fields" aria-label="Edit Profile">
       <div class="pe-head">
@@ -1316,7 +1316,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: get the desktop app ============ -->
 <div class="modal-overlay hidden" id="app-prompt-modal" role="dialog" aria-modal="true" aria-labelledby="app-prompt-title">
   <div class="modal-box app-prompt-box">
-    <div class="modal-header-row"><h2 id="app-prompt-title">Get the Frixion app</h2><span class="x" data-close="app-prompt-modal">✕</span></div>
+    <div class="modal-header-row"><h2 id="app-prompt-title">Get the Frixion app</h2><span class="x" data-close="app-prompt-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc">Frixion works best as an app on your computer.</p>
     <ul class="app-perks">
       <li>Your friends see the game you are playing and your Spotify song</li>
@@ -1372,7 +1372,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="nav-item" id="logout-btn" style="color:#f87171;">Log Out</div>
     </div>
     <div id="settings-content">
-      <span class="x settings-close" data-close="settings-modal">✕</span>
+      <span class="x settings-close" data-close="settings-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
 
       <div class="settings-pane" id="pane-account">
         <h2>My Account</h2>
@@ -1754,7 +1754,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: subscriptions quick access ============ -->
 <div class="modal-overlay hidden" id="premium-modal">
   <div class="modal-box wide">
-    <div class="modal-header-row"><h2>Subscriptions</h2><span class="x" data-close="premium-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Subscriptions</h2><span class="x" data-close="premium-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div id="subscriptions-modal-body"></div>
   </div>
 </div>
@@ -1762,7 +1762,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: admin panel ============ -->
 <div class="modal-overlay hidden" id="admin-panel-modal">
   <div class="modal-box wide admin-box">
-    <div class="modal-header-row"><h2 id="admin-panel-title">Admin Panel</h2><span class="x" data-close="admin-panel-modal">✕</span></div>
+    <div class="modal-header-row"><h2 id="admin-panel-title">Admin Panel</h2><span class="x" data-close="admin-panel-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div class="admin-tabs">
       <button class="admin-tab on" data-admin-tab="players" id="admin-tab-players">Players</button>
       <button class="admin-tab" data-admin-tab="emojis">Emojis</button>
@@ -2236,7 +2236,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <small class="hint">0 = unlimited. Each account can redeem a code once.</small>
         </div>
         <div class="ab-row" style="margin-top:8px;">
-          <input class="fld-input" id="gen-code-custom" placeholder="Custom code (optional, leave blank for a random one)" style="text-transform:uppercase;" maxlength="24">
+          <input class="fld-input" id="gen-code-custom" placeholder="Custom code (optional)" style="text-transform:uppercase;" maxlength="24">
           <button class="btn-accent-inline slim" id="gen-code-btn">Generate</button>
         </div>
       </div>
@@ -2478,7 +2478,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box poll-modal-box">
     <div class="modal-header-row">
       <div class="poll-modal-title"><svg class="poll-modal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M12 20V4"/><path d="M20 20v-7"/></svg><h2>Create a Poll</h2></div>
-      <span class="x" data-close="poll-modal">✕</span>
+      <span class="x" data-close="poll-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
     </div>
     <div class="field">
       <label>Question</label>
@@ -2513,7 +2513,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: friend nickname ============ -->
 <div class="modal-overlay hidden" id="nickname-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Edit Friend Nickname</h2><span class="x" data-close="nickname-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Edit Friend Nickname</h2><span class="x" data-close="nickname-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="nickname-modal-desc"></p>
     <div class="field"><label>Nickname</label><input type="text" id="friend-nickname-input" maxlength="32" placeholder="Use their username"></div>
     <div class="modal-actions"><button class="btn-secondary" id="clear-friend-nickname">Reset</button><button class="btn-accent-inline" id="save-friend-nickname">Save</button></div>
@@ -2523,14 +2523,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: server discovery ============ -->
 <div class="modal-overlay hidden" id="explore-servers-modal">
   <div class="modal-box wide explore-modal-box">
-    <div class="modal-header-row"><div><h2>Explore Servers</h2><p class="desc">Every server currently created in Frixion.</p></div><span class="x" data-close="explore-servers-modal">✕</span></div>
+    <div class="modal-header-row"><div><h2>Explore Servers</h2><p class="desc">Every server currently created in Frixion.</p></div><span class="x" data-close="explore-servers-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div id="explore-server-list" class="explore-server-list"></div>
   </div>
 </div>
 
 <div class="modal-overlay hidden" id="image-preview-modal">
   <div class="image-preview-box" id="image-preview-box">
-    <span class="x image-preview-close" data-close="image-preview-modal">✕</span>
+    <span class="x image-preview-close" data-close="image-preview-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
     <div class="image-preview-scroller" id="image-preview-scroller">
       <img id="image-preview-img" src="" alt="Preview" draggable="false">
     </div>
@@ -2543,14 +2543,14 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
 <div class="modal-overlay hidden" id="pinned-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Pinned Messages</h2><span class="x" data-close="pinned-modal">✕</span></div>
+    <div class="modal-header-row"><h2>Pinned Messages</h2><span class="x" data-close="pinned-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div id="pinned-list"></div>
   </div>
 </div>
 
 <div class="modal-overlay hidden" id="forward-modal" role="dialog" aria-modal="true" aria-labelledby="forward-modal-title">
   <div class="modal-box forward-modal-box">
-    <div class="modal-header-row"><h2 id="forward-modal-title">Forward Message</h2><span class="x" data-close="forward-modal" aria-label="Close">✕</span></div>
+    <div class="modal-header-row"><h2 id="forward-modal-title">Forward Message</h2><span class="x" data-close="forward-modal" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div class="fwd-preview" id="forward-preview"></div>
     <div class="field fwd-note-field">
       <label for="forward-note">Add a note (optional)</label>
@@ -2567,7 +2567,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box buffs-modal-box">
     <div class="modal-header-row">
       <div><h2 id="buffs-modal-title">Buffs</h2><p class="desc">Buy items from other people's wishlists to get the Blessing of Giving. When people buy items from yours, you get Respected Status.</p></div>
-      <span class="x" data-close="buffs-modal" aria-label="Close">✕</span>
+      <span class="x" data-close="buffs-modal" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
     </div>
     <div id="buffs-body"></div>
   </div>
@@ -2576,7 +2576,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   <div class="modal-box bookmarks-modal-box">
     <div class="modal-header-row">
       <div><h2 id="bookmarks-modal-title">Saved Messages</h2><p class="desc" id="bookmarks-count-desc">Only visible to you.</p></div>
-      <span class="x" data-close="bookmarks-modal" aria-label="Close">✕</span>
+      <span class="x" data-close="bookmarks-modal" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
     </div>
     <div class="field bm-search-field">
       <input type="search" id="bookmarks-search" placeholder="Search saved messages..." autocomplete="off">
@@ -2614,7 +2614,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="sai-search-box" id="sai-search-box">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input type="text" id="sai-search-input" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search conversations">
-          <button type="button" class="sai-search-clear hidden" id="sai-search-clear" aria-label="Clear search">✕</button>
+          <button type="button" class="sai-search-clear hidden" id="sai-search-clear" aria-label="Clear search"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
         </div>
       </div>
 
@@ -2673,7 +2673,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         </div>
         <div class="sai-top-right">
           <div class="sai-quota" id="sai-quota"></div>
-          <button type="button" class="sai-close" data-close="sapphire-ai-modal" aria-label="Close SapphireAI" title="Back to Frixion">✕</button>
+          <button type="button" class="sai-close" data-close="sapphire-ai-modal" aria-label="Close SapphireAI" title="Back to Frixion"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
         </div>
       </header>
 
@@ -2821,7 +2821,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 
 <div class="modal-overlay hidden" id="card-pay-modal" role="dialog" aria-modal="true" aria-labelledby="cpay-title">
   <div class="modal-box cpay-box">
-    <div class="modal-header-row"><h2 id="cpay-title">Pay with Card</h2><span class="x" data-close="card-pay-modal">✕</span></div>
+    <div class="modal-header-row"><h2 id="cpay-title">Pay with Card</h2><span class="x" data-close="card-pay-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <p class="desc" id="cpay-sub"></p>
     <div id="cpay-quick" class="cpay-quick"></div>
     <div class="field"><label for="cpay-num">16-Digit Card Number</label><input type="text" id="cpay-num" maxlength="19" placeholder="4532 0000 0000 0000" autocomplete="off"></div>
@@ -2838,7 +2838,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <!-- ============ MODAL: edit a shop item (admin/owner) ============ -->
 <div class="modal-overlay hidden" id="shop-edit-modal">
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="shop-edit-title">
-    <div class="modal-header-row"><h2 id="shop-edit-title">Edit Item</h2><span class="x" data-close="shop-edit-modal" aria-label="Close">✕</span></div>
+    <div class="modal-header-row"><h2 id="shop-edit-title">Edit Item</h2><span class="x" data-close="shop-edit-modal" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
     <div class="shop-edit-kind" id="shop-edit-kind"></div>
     <div class="field"><label for="shop-edit-name">Name</label><input type="text" id="shop-edit-name" maxlength="24"></div>
     <div class="field"><label for="shop-edit-desc">Description</label><textarea id="shop-edit-desc" class="shop-desc-field" maxlength="5000" rows="3"></textarea></div>
@@ -2878,7 +2878,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <span class="hd-badge" id="helldive-model-badge">Sapphire 4 Flux</span>
       <span class="hd-cost">8x credits</span>
     </div>
-    <button type="button" class="hd-close" id="helldive-close" aria-label="Close HELLDIVE">✕</button>
+    <button type="button" class="hd-close" id="helldive-close" aria-label="Close HELLDIVE"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
   </div>
   <div class="hd-msgs" id="helldive-msgs"></div>
   <div class="hd-foot">
