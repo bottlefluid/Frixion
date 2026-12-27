@@ -187,6 +187,9 @@ const GIF_API_KEY = 'TAGiarX1tDFDJvipS3zo71rD97RUMgnAm0iKBjLVVfJdds2DaeGxJEkcCu6
 // that's what lets the browser upload directly without a backend or secret key). This is what makes image uploads/paste work.
 const CLOUDINARY_CLOUD_NAME = 'a97nqv9w';
 const CLOUDINARY_UPLOAD_PRESET = 'frixion';
+// (the local copy with ?emulators has a stand-in for Cloudinary, supabase/local/pictures.mjs, so tests never upload anything)
+const PICTURES_HERE = USING_EMULATORS ? 'http://127.0.0.1:8794/' : '';
+const CLOUDINARY_API = PICTURES_HERE ? PICTURES_HERE + 'up/' : `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/`;
 // Pictures sent in chat look like they live on Frixion's own attachment host. The host quietly fetches them from
 // the same Cloudinary account, so copying an image address or opening it in a new tab shows
 // frx-attachments.pages.dev/attachments/<id> instead of a long cloudinary.com link. If that host cannot load a
@@ -206,6 +209,7 @@ function frixionAttachmentUrl(u, path = ATTACHMENT_PATH) {
   if (!match) return s;
   const id = match[2];
   if (!id || id.includes('..') || id.includes('//') || !/^[A-Za-z0-9._\/-]+$/.test(id)) return s;
+  if (PICTURES_HERE) return PICTURES_HERE + 'cloud/' + url.pathname.slice(prefix.length);
   return ATTACHMENT_ORIGIN + path + id.split('/').map(encodeURIComponent).join('/');
 }
 // Profile pictures show from frx-attachments.pages.dev/pfp/<id> the same way, so copying one gives that link instead of a
@@ -3395,6 +3399,10 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-26', notes: [
+    'Every picture, GIF, video and file is checked before it can be used, everywhere on Frixion and for everyone. Nudity, gore, hate symbols, drugs and scams aren\'t allowed. If something is refused, you see why, and your message stays in the text box.',
+    'SVG files and other unusual picture types are turned into a PNG when you send them.',
+  ] },
   { date: '2026-12-25', notes: [
     'SapphireAI: Sapphire 4 Null runs on a smarter model now. When a model is busy, another large one answers instead of the smallest one. Answers also have more room, so long thinking cuts them off less often.',
   ] },
@@ -5231,7 +5239,8 @@ function publishActivity() {
   if (OVERLAY_WINDOW) return;                       // the main window shares your activity
   syncDesktopDetection();
   if (!myUid) return;
-  const act = computeMyActivity();
+  let act = computeMyActivity();
+  if (act && act.image && !activityPicOk(act.image, true)) act = { ...act, image: null };   // (it follows once it was looked at)
   const sig = JSON.stringify(act);
   activityCache[myUid] = act; activityCacheSig[myUid] = sig;
   if (sig === myActivityPublished) return;
@@ -5244,6 +5253,31 @@ function publishActivity() {
   } catch (e) { console.warn('Could not share activity.', e); }
   renderSelfPanel(); renderHomeActivity();
   if (!$('settings-modal').classList.contains('hidden')) renderRpcPreview();
+}
+// The picture next to an activity comes straight from the other person's computer, so it's only shown once the server says it was
+// looked at. Your own is sent to the check when it's new and shared after it; until then, and if it's refused, the normal icon shows.
+const activityPics = new Map();   // address -> true, false, or null while nobody has answered
+let activityAsk = new Map(), activityAskTimer = 0;
+const ownSitePicture = u => { try { const x = new URL(u); return x.origin === location.origin || (/^(frixionbeta|frixionalpha|skymc|airmc|equilibrium-incarnate)\.pages\.dev$/.test(x.hostname) && x.protocol === 'https:'); } catch (e) { return false; } };
+const pictureHash = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+function redrawActivities() { renderCurrentView(); renderDMRows(); renderSelfPanel(); renderHomeActivity(); if (currentView === 'friends') renderFriendsView(); if (profileReady) refreshProfilePresence(profileReady); if (!$('settings-modal').classList.contains('hidden')) renderRpcPreview(); }
+function activityPicOk(url, mine) {
+  if (!url || ownSitePicture(url)) return !!url;
+  if (activityPics.has(url)) return activityPics.get(url) === true;
+  if (!myUid) return false;
+  activityPics.set(url, null);
+  const answer = ok => { activityPics.set(url, ok); if (!ok) return; if (mine) activityRefresh(); redrawActivities(); };
+  if (mine) { checkedPicture(url).then(() => answer(true), e => { if (e.refused || e.unusable) answer(false); else setTimeout(() => activityPics.delete(url), 60000); }); return false; }
+  pictureHash(url).then(id => {
+    activityAsk.set(id, answer);
+    if (activityAskTimer) return;
+    activityAskTimer = setTimeout(() => {
+      const ask = activityAsk; activityAsk = new Map(); activityAskTimer = 0;
+      orbsCall('picture', { action: 'known', ids: [...ask.keys()].slice(0, 50) }).then(r => { for (const [id, tell] of ask) tell(r.locked === false || !!(r.known && r.known[id])); }, () => {});
+      setTimeout(() => { for (const [u, ok] of activityPics) if (ok !== true) activityPics.delete(u); }, 30000);   // (theirs may be looked at right now: ask again later)
+    }, 400);
+  });
+  return false;
 }
 // Someone's current activity, or null. An offline person never has one, so an old record can't linger.
 function activityOf(uid) {
@@ -5278,8 +5312,9 @@ function activityArtHTML(a, cls) {
   // Minecraft -> Icons/minecraft.png, "Rocket League" -> Icons/rocket-league.png). No file means it is quietly ignored.
   const slug = (a.type === 'playing' && a.source !== 'media') ? String(a.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
   const own = slug ? `<img class="rpc-art-file" src="Icons/${esc(slug)}.png" alt="" onerror="this.remove()">` : '';
-  if (a.image && a.image.startsWith('data:')) return `<div class="${cls} rpc-art-icon" style="background-image:${esc(cssUrl(a.image))}">${own}</div>`;
-  if (a.image) return `<div class="${cls}" style="background-image:${esc(cssUrl(a.image))}">${own}</div>`;
+  const seen = a.image && activityPicOk(a.image, a === desktopActivity);
+  if (seen && a.image.startsWith('data:')) return `<div class="${cls} rpc-art-icon" style="background-image:${esc(cssUrl(a.image))}">${own}</div>`;
+  if (seen) return `<div class="${cls}" style="background-image:${esc(cssUrl(a.image))}">${own}</div>`;
   let h = 0; for (const ch of a.name || '') h = (h * 31 + ch.charCodeAt(0)) % 360;
   return `<div class="${cls} rpc-art-glyph" style="background:linear-gradient(135deg,hsl(${h} 55% 44%),hsl(${(h + 50) % 360} 60% 30%))">${actIcon(a)}${own}</div>`;
 }
@@ -8252,7 +8287,7 @@ function openCustomizeAt(want) {
 async function openAvatarMaker(want) {
   if (!isAdmin && !isOwner) return;
   try {
-    if (!avatarMakerMod) avatarMakerMod = import('./games/avatar/maker.js?v=2');
+    if (!avatarMakerMod) avatarMakerMod = import('./games/avatar/maker.js?v=3');
     const m = await avatarMakerMod;
     await ensureAvatarItems(true);
     avatarItemsIn.then(() => { if (avatarItemsState === 'off') toast('Avatar items can\'t be saved yet. The Owner has to run SQL 024 first.', 'error'); });
@@ -10650,14 +10685,67 @@ function cloudinaryPost(endpoint, formData, onProgress, stallMs = UPLOAD_STALL_M
     xhr.send(formData);
   });
 }
-async function uploadImageToCloudinary(file, onProgress) {
+// ---- the picture check (v4.96) ----
+// Frixion's server looks at every picture, GIF, video and file before it can be used (functions/_lib/frixion-pictures.js), and the
+// database refuses an address that has no OK, from anybody. This only asks, and shows the answer.
+const pictureOk = new Map();   // address -> the address to use (or the question, while it's open)
+function checkedPicture(url) {
+  if (!pictureOk.has(url)) {
+    const asked = orbsCall('picture', { action: 'check', url }).then(r => r.url || url, e => {
+      pictureOk.delete(url);
+      if (e.unchecked && !e.locked) return url;   // (nobody could look, and the database doesn't ask for it yet)
+      throw e;
+    });
+    asked.catch(() => {});
+    pictureOk.set(url, asked);
+  }
+  return pictureOk.get(url);
+}
+// A picture in a form the check doesn't take (SVG, a moving PNG, icons) goes as a plain one: what the browser draws of it.
+async function redrawPicture(file) {
+  const src = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((done, no) => { const i = new Image(); i.onload = () => done(i); i.onerror = no; i.src = src; });
+    const w = img.naturalWidth || 512, h = img.naturalHeight || 512, k = Math.min(/svg/.test(file.type) ? Math.max(1, 512 / Math.max(w, h)) : 1, 4096 / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    return blob && new File([blob], (file.name || 'picture').replace(/\.[^.]+$/, '') + '.png', { type: 'image/png' });
+  } catch (e) { return null; }
+  finally { URL.revokeObjectURL(src); }
+}
+// -> { ready }: the upload is done, and `ready` is the address once it has been looked at. (The same file sent again isn't uploaded again.)
+const uploadedFiles = new WeakMap();
+async function startUpload(file, isImage, onProgress) {
+  const send = isImage ? sendPictureToCloudinary : sendFileToCloudinary;
+  let before = uploadedFiles.get(file);
+  if (!before || before.isImage !== isImage) {
+    const plain = isImage && !/^image\/(png|jpe?g|gif|webp|avif|heic|heif|bmp)$/i.test(file.type) ? await redrawPicture(file) : null;
+    before = { isImage, url: await send(plain || file, onProgress) };
+    uploadedFiles.set(file, before);
+  }
+  if (onProgress) onProgress(100, true);
+  const ready = checkedPicture(before.url).catch(async e => {
+    const plain = isImage && e.unusable && !/gif$/i.test(file.type) ? await redrawPicture(file) : null;
+    if (!plain) throw e;
+    const url = await send(plain, onProgress);
+    uploadedFiles.set(file, { isImage, url });
+    return checkedPicture(url);
+  });
+  ready.catch(() => {});
+  return { ready };
+}
+const uploadImageToCloudinary = async (file, onProgress) => (await startUpload(file, true, onProgress)).ready;
+const uploadFileToCloudinary = async (file, onProgress) => (await startUpload(file, false, onProgress)).ready;
+async function sendPictureToCloudinary(file, onProgress) {
   if (!CLOUDINARY_CLOUD_NAME || CLOUDINARY_CLOUD_NAME === 'YOUR_CLOUD_NAME' || !CLOUDINARY_UPLOAD_PRESET || CLOUDINARY_UPLOAD_PRESET === 'YOUR_UPLOAD_PRESET') {
     throw new Error('Image uploads need a Cloudinary cloud name and unsigned upload preset added in script.js.');
   }
   const formData = new FormData();
   formData.append('file', file);
   formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
-  const data = await cloudinaryPost(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, formData, onProgress);
+  const data = await cloudinaryPost(CLOUDINARY_API + 'image/upload', formData, onProgress);
   if (!data.secure_url) throw new Error((data.error && data.error.message) || 'Cloudinary upload failed.');
   return data.secure_url;
 }
@@ -10665,9 +10753,9 @@ async function uploadImageToCloudinary(file, onProgress) {
 // free plan with no Firebase Storage. Audio and video use Cloudinary's "video" upload type, everything else uses "raw".
 // Free plan limits: 10 MB per file, 100 MB for video/audio.
 const MAX_FILE_MB = 10, MAX_MEDIA_MB = 100;
-const MEDIA_FILE_EXT = /\.(mp4|m4v|mov|webm|mkv|avi|mp3|wav|ogg|m4a|aac|flac)$/i;
+const MEDIA_FILE_EXT = /\.(mp4|m4v|mov|webm|mkv|avi|ogv|mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i;
 function isMediaFile(file) { return /^(video|audio)\//.test(file.type || '') || MEDIA_FILE_EXT.test(file.name || ''); }
-async function uploadFileToCloudinary(file, onProgress) {
+async function sendFileToCloudinary(file, onProgress) {
   if (!CLOUDINARY_CLOUD_NAME || CLOUDINARY_CLOUD_NAME === 'YOUR_CLOUD_NAME' || !CLOUDINARY_UPLOAD_PRESET || CLOUDINARY_UPLOAD_PRESET === 'YOUR_UPLOAD_PRESET') {
     throw new Error('File uploads need a Cloudinary cloud name and unsigned upload preset added in script.js.');
   }
@@ -10680,7 +10768,7 @@ async function uploadFileToCloudinary(file, onProgress) {
     formData.append('file', file);
     formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
     if (withId) formData.append('public_id', publicId);
-    return cloudinaryPost(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${kind}/upload`, formData, onProgress);
+    return cloudinaryPost(`${CLOUDINARY_API}${kind}/upload`, formData, onProgress);
   };
   let data = await send(true);
   // If this Cloudinary account refuses our file name, send it again and let Cloudinary pick one.
@@ -11384,12 +11472,17 @@ async function klipySearch(query) {
       const url = urls[parseInt(btn.dataset.i, 10)];
       btn.onclick = async () => {
         $('gif-picker-panel').classList.add('hidden');
+        const tgt = snapshotCurrentTarget(), bar = $('upload-progress');   // (it goes to the chat it was picked in)
+        bar.classList.remove('hidden');
+        bar.innerHTML = '<div class="spinner small"></div><span>Checking the GIF…</span>';
         try {
+          const gifUrl = await checkedPicture(url);
           await sendToCurrentConversation({
             text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
-            gifUrl: url,
-          });
+            gifUrl,
+          }, tgt);
         } catch (e) { toast(e.message || 'Could not send GIF.', 'error'); }
+        finally { bar.classList.add('hidden'); }
       };
     });
   } catch (e) {
@@ -16322,11 +16415,15 @@ async function sendMessage() {
       for (const d of pendingAttachments) {
         n++;
         const label = total > 1 ? `Uploading file ${n} of ${total}` : `Uploading ${d.file.name}`;
-        d.url = d.url || await uploadFileGeneric(d.file, d.type === 'image', pct => { if (barText) barText.textContent = `${label}… ${pct}%`; });   // (kept for a second try)
-        uploaded.push({ url: d.url, type: d.type, name: d.file.name, size: d.file.size });
+        const { ready } = await startUpload(d.file, d.type === 'image', pct => { if (barText) barText.textContent = `${label}… ${pct}%`; });
+        uploaded.push(ready.then(url => ({ url, type: d.type, name: d.file.name, size: d.file.size }), e => {
+          throw total > 1 && (e.refused || e.unusable) ? Object.assign(new Error(`${d.file.name}: ${e.message}`), { refused: e.refused }) : e;
+        }));
+        uploaded[n - 1].catch(() => {});
       }
+      if (barText) barText.textContent = total > 1 ? `Checking ${total} files…` : `Checking ${pendingAttachments[0].file.name}…`;
+      payload.attachments = await Promise.all(uploaded);
       bar.classList.add('hidden');
-      payload.attachments = uploaded;
     }
     const left = targetSlowmodeLeft(tgt);
     if (left > 0) throw new Error(`Slowmode is on. You can send another message in ${left}s.`);   // (another message may have gone out during the upload)
@@ -16415,7 +16512,7 @@ async function sendVoiceMessage(blob, ms, mime, tgt, place) {
   const reply = placeKey() === place ? replyTarget : null;
   if (reply) clearReplyTarget();
   try {
-    const url = await uploadFileGeneric(file, false, pct => { const s = bar.querySelector('span'); if (s) s.textContent = `Sending your voice message... ${pct}%`; });
+    const url = await uploadFileGeneric(file, false, (pct, checking) => { const s = bar.querySelector('span'); if (s) s.textContent = checking ? 'Checking your voice message...' : `Sending your voice message... ${pct}%`; });
     const payload = { text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
       attachments: [{ url, type: 'file', name: file.name, size: file.size, voice: true, duration: Math.round(ms / 100) / 10 }] };
     if (reply) payload.replyTo = { id: reply.id, uid: reply.uid, username: reply.username, text: reply.text };
@@ -23742,7 +23839,7 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // ---------- Database (v4.93): what the Owner runs and publishes by hand, and whether it's in ----------
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
 // let `rulesVersion/<version>` be read once they are published. Both change here with the files.
-const NEWEST_SQL = { n: 26, file: '026_v493.sql' }, NEWEST_RULES = '493';
+const NEWEST_SQL = { n: 27, file: '027_v496.sql' }, NEWEST_RULES = '493';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
@@ -23778,6 +23875,7 @@ async function renderDatabaseTab() {
       : rules ? part('Realtime Database rules (Firebase)', true, 'The newest rules are published.')
       : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet.", link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
     + `<div class="admin-block"><div class="ab-title">SapphireAI</div><div id="dbs-ai">${line(null, 'Checking...')}</div></div>`
+    + `<div class="admin-block"><div class="ab-title">Picture Moderation</div><div id="dbs-pics">${line(null, 'Checking...')}</div></div>`
     + foot;
   $('dbs-again').onclick = renderDatabaseTab;
   // (which AI answers on this site: the server asks every key a tiny question, up to 20 seconds)
@@ -23787,6 +23885,41 @@ async function renderDatabaseTab() {
       : `${x.name}: ${x.ok} of ${x.keys} ${x.keys === 1 ? 'key answers' : 'keys answer'}${x.ok ? `, the fastest in ${(x.ms / 1000).toFixed(1)} seconds` : ''}.${x.why ? `${x.ok ? ' The others:' : ''} ${x.why}` : ''}`)).join(''),
   e => line(null, (e && e.message) || "Couldn't check SapphireAI.")).then(html => { ai.innerHTML = html; });
   if ($('dbs-copy')) $('dbs-copy').onclick = () => copyText(wrong.join('\n'), 'Copied.');
+  drawPictureReport($('dbs-pics'), line);
+}
+// Picture Moderation (v4.96): do the AIs that look at the pictures answer, does the database refuse the rest, and the pictures from before it.
+// There is no way to allow a refused picture here, and no switch.
+let picturesFor = null;   // the box whose old pictures are being looked at
+async function drawPictureReport(box, line) {
+  let r;
+  try { r = await orbsCall('picture', { action: 'report' }); }
+  catch (e) { box.innerHTML = line(null, e.message || "Couldn't check it."); return; }
+  if (!box.isConnected) return;
+  const n = x => Number(x || 0).toLocaleString(), works = r.checkers.some(c => c.ok && c.name !== 'Cloudinary');
+  box.innerHTML = (r.keys ? '' : line(false, 'No key on this site. A new key counts after the next deployment.'))
+    + r.checkers.map(c => line(c.ok, c.ok ? `${c.name}: answers in ${(c.ms / 1000).toFixed(1)} seconds.` : `${c.name}: no answer. ${c.why}`)).join('')
+    + (r.locked ? line(works, works ? 'Every new picture has to be checked, for every rank.' : 'Nobody can send pictures until one of them answers.') : line(false, `The database doesn't refuse unchecked pictures yet. Run ${NEWEST_SQL.file}.`))
+    + (r.locked ? line(true, `${n(r.fine)} allowed, ${n(r.refused)} refused.`) : '')
+    + (r.left ? `${line(false, `${n(r.left)} older ones haven't been checked.`)}<div class="ab-row dbs-links"><button type="button" class="btn-secondary slim" id="dbs-sweep">Check Older Pictures</button></div>` : '')
+    + (r.last && r.last.length ? `<div class="dbs-wrong">${r.last.map(x => esc(`${fmtDeviceTime(new Date(x.at))}  ${x.who || 'Unknown'}: ${x.why}`)).join('\n')}</div>` : '');
+  const go = $('dbs-sweep');
+  if (!go) return;
+  go.onclick = async () => {
+    if (picturesFor) return;
+    picturesFor = box; go.disabled = true;
+    let off = 0, left = r.left;
+    try {
+      while (box.isConnected && left > 0) {
+        go.textContent = `Checking, ${n(left)} left`;
+        const s = await orbsCall('picture', { action: 'sweep' }).catch(e => { if (e.status === 429 || e.offline) return { waiting: true, left }; throw e; });
+        off += (s.refused || 0) + (s.broken || 0); left = s.left;
+        if (s.waiting) await new Promise(done => setTimeout(done, 15000));
+      }
+      if (left <= 0) toast(off ? `Done. ${n(off)} removed.` : 'Done. Nothing had to be removed.');
+    } catch (e) { toast(e.message || "Couldn't check them.", 'error'); }
+    picturesFor = null;
+    if (box.isConnected) drawPictureReport(box, line);
+  };
 }
 $('admin-search').addEventListener('input', searchAdminList);
 if ($('system-hub-search')) $('system-hub-search').addEventListener('input', searchAdminList);
@@ -24324,7 +24457,7 @@ $('admin-sticker-publish').onclick = async () => {
   try {
     const existing = await db.collection('stickers').doc(name).get();
     if (existing.exists) { toast('That sticker name is already taken.'); return; }
-    const dataUrl = await resizeImageToDataURL(file, 160, 160);
+    const dataUrl = await checkedPicture(await resizeImageToDataURL(file, 160, 160));
     await db.collection('stickers').doc(name).set({ name, dataUrl, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
     $('admin-sticker-file').value = '';
     $('admin-sticker-name').value = '';
@@ -24418,7 +24551,7 @@ $('admin-emoji-publish').onclick = async () => {
   if (!name) { toast('Enter a shortcode name (letters, numbers, underscore).'); return; }
   if (hasOwn(customEmojis, name)) { toast('That shortcode is already taken.'); return; }
   try {
-    const dataUrl = await resizeImageToDataURL(file, 48, 48);
+    const dataUrl = await checkedPicture(await resizeImageToDataURL(file, 48, 48));
     await db.collection('customEmojis').doc(name).set({ name, dataUrl, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
     $('admin-emoji-file').value = '';
     $('admin-emoji-name').value = '';
@@ -24713,7 +24846,7 @@ $('deco-publish-btn').onclick = async () => {
   if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
   try {
     const payload = { name, desc, price, createdBy: myUid, createdAt: FieldValue.serverTimestamp() };
-    if (emojis) { payload.emojis = emojis; payload.emoji = emojis[0].e; } else payload.imageUrl = canvas.toDataURL('image/png');
+    if (emojis) { payload.emojis = emojis; payload.emoji = emojis[0].e; } else payload.imageUrl = await checkedPicture(canvas.toDataURL('image/png'));
     if (decoMaskOn()) payload.mask = true;
     const section = cleanSectionName($('deco-section-input').value);   // the Shop section it shows in (v4.62)
     if (section) payload.section = section;
@@ -27251,6 +27384,7 @@ async function orbsCall(route, body, o) {   // (o: more fetch options)
       limits: j.limits,
       configured: j.configured,
       total: j.total,
+      refused: j.refused || '', unusable: !!j.unusable, unchecked: !!j.unchecked, locked: j.locked !== false,   // (the picture check)
     });
     if (typeof bankHandleApiError === 'function') bankHandleApiError(err);
     throw err;
@@ -35598,6 +35732,8 @@ async function sendForwardedMessage(target, fwd, note) {
   let at = '', dated = false;   // (where it went)
   const withDate = () => { dated = true; };
   try {
+    // (an older message's pictures may never have been looked at)
+    await Promise.all([...(fwd.attachments || []).map(a => a.url), fwd.gifUrl, fwd.sticker && fwd.sticker.dataUrl].filter(Boolean).map(checkedPicture));
     if (target.kind === 'dm') {
       const sent = await sendForwardCard(payload, p => addConvMessage(db.collection('dms').doc(target.id), p, { text: previewForMessage(p), username: myProfile.username }), withDate);
       pushOut({ kind: 'dm', id: target.id, mid: sent.id });

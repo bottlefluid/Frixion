@@ -808,7 +808,7 @@ const hook = (tokenPart, body, method = 'POST') => fetch(`${API}/webhooks/pcs01/
   .then(async r => ({ status: r.status, ...(await r.json().catch(() => ({}))) }));
 x = await hook(hookToken, { content: 'Build 42 passed', username: 'CI', avatar_url: 'https://example.com/ci.png' });
 const hm = x.id && await doc(`servers/pcs01/channels/general/messages/${x.id}`);
-check('50: a webhook posts in its channel, as itself', x.ok && hm && hm.uid === 'webhook:wh1' && hm.text === 'Build 42 passed' && hm.ext.src === 'webhook' && hm.ext.name === 'CI' && hm.ext.avatar === 'https://example.com/ci.png', { x, hm });
+check('50: a webhook posts in its channel, as itself', x.ok && hm && hm.uid === 'webhook:wh1' && hm.text === 'Build 42 passed' && hm.ext.src === 'webhook' && hm.ext.name === 'CI' && /^https:\/\/res\.cloudinary\.com\/a97nqv9w\/image\/upload\/v\d+\//.test(hm.ext.avatar), { x, hm });
 check('50: ...and the channel knows its newest message (unread dots)', (await doc('servers/pcs01/channels/general')).lastMessage.mid === x.id);
 x = await hook(hookToken, { content: 'no name given' });
 check('50: without a username it goes by the webhook\'s own name', x.ok && (await doc(`servers/pcs01/channels/general/messages/${x.id}`)).ext.name === 'Builds', x);
@@ -1910,7 +1910,7 @@ const saveImgBrand = await bankCall(sumiTokV482, 'brand_save', {
 check('v4.82: Co-Owner can create custom gradient and HTTPS image card brands with creation + purchase fees',
   saveGradBrand.ok && saveGradBrand.brand.id.startsWith('cb_') && saveGradBrand.brand.feePct === 5
   && saveGradBrand.brand.createFeePct === 2 && saveGradBrand.brand.createFeeFlat === 25
-  && saveImgBrand.ok && saveImgBrand.brand.bgType === 'image' && saveImgBrand.brand.bgImage.includes('cloudinary.com'),
+  && saveImgBrand.ok && saveImgBrand.brand.bgType === 'image' && saveImgBrand.brand.bgImage.includes('res.cloudinary.com/a97nqv9w/'),
   { saveGradBrand, saveImgBrand });
 
 // Override built-in fee & delete custom brand
@@ -2398,7 +2398,7 @@ const eqReset = await bankCall(testerTokV482, 'brand_save', { id: 'equinox', res
 const eqResetDef = (eqReset.brands || []).find(b => b.id === 'equinox');
 check('v4.84: built-in Equinox supports full editing (name, image+color, icon, hackDifficulty=Fortress), tax->difficulty scaling, and Reset to Default',
   eqEdit.ok && eqListed?.name === 'Equinox Ultra' && eqListed?.bgType === 'image' && eqListed?.bgColor === '#123456'
-  && eqListed?.iconUrl === 'https://res.cloudinary.com/demo/image/upload/icon.png' && eqListed?.hackDiffLevel === 5
+  && /a97nqv9w/.test(eqListed?.iconUrl) && eqListed?.hackDiffLevel === 5
   && eqCardNew.ok && eqScanCard && eqScanCard.hackDiffLevel === 5 && eqScanCard.hackDifficulty === 'Fortress'
   && highDiff > lowDiff
   && eqReset.ok && eqResetDef?.name === 'Equinox' && !eqResetDef?.iconUrl && (!eqResetDef?.bgType || eqResetDef?.bgType === 'default'),

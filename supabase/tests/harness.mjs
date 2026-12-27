@@ -44,6 +44,13 @@ export async function makeDb(files) {
     try { await db.exec(fs.readFileSync(`${SQL_DIR}/${f}`, 'utf8')); }
     catch (e) { throw new Error(`${f}: ${e.message}`); }
   }
+  // The suites from before picture moderation (027) write made-up addresses. Here, and only in this database in memory, those count as
+  // looked at. PICTURES=real leaves the lock as it is on the live site (t-pictures.mjs).
+  if (!files && process.env.PICTURES !== 'real' && (await db.query("select to_regclass('public.picture_checks') t")).rows[0].t) {
+    await db.exec(`create function fx.test_pictures() returns trigger language plpgsql security definer set search_path = '' as $$ begin
+      insert into public.picture_checks (id, ok) select distinct fx.pic_id(p.x), true from fx.pics_of(tg_table_name, new.id, new.data) p where not fx.own_file(p.x) on conflict do nothing; return new; end $$;`);
+    for (const r of (await db.query("select tgrelid::regclass::text t from pg_trigger where tgname = 'zz_pictures'")).rows) await db.exec(`create trigger zy_test before insert or update on ${r.t} for each row execute function fx.test_pictures()`);
+  }
   return db;
 }
 

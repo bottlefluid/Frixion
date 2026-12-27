@@ -72,6 +72,7 @@ import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
 import { recapRoute, recapYear, recapPath } from '../../_lib/frixion-recap.js';   // Your 2026
+import { pictureRoute, allowPicture } from '../../_lib/frixion-pictures.js';   // every picture is looked at before Frixion takes it, whoever sends it
 import { LIMITED_ID } from '../../../holiday-data.js';
 import { cardFrozen } from '../../_lib/frixion-fbi.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
@@ -151,6 +152,7 @@ export async function onRequest(context) {
     if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
+    if (route === 'picture' && request.method === 'POST') return json(await pictureRoute(env, await request.json().catch(() => ({})), pictureDeps(env)));
     if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));
     if (route === 'season-items' && request.method === 'GET') return seasonItems(env, new URL(request.url).searchParams.get('m'));
     if (route.startsWith('hook/')) return json(await webhookPost(env, request, route.split('/').slice(1)));   // (from functions/api/webhooks)
@@ -192,6 +194,12 @@ const voiceDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, docFields, setDocWrite, fail, slowDown, authorityRank, resolveEffectiveUser, assertNotBricked,
   jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
   walletPath, hackUserPath, externalFetch: (url, init) => globalThis.fetch(url, init), USERNAME, eggEarned,
+});
+// Picture moderation (functions/_lib/frixion-pictures.js). The keys are Sapphire's. Tests point it at a made-up Cloudinary and AI.
+const pictureDeps = env => ({
+  caller, mine, fsGetMany, fail, slowDown, resolveEffectiveUser, isOwner: u => isRealOwner(u), db: (name, args) => callDb(env, name, args),
+  keys: { nvidia: splitSecretKeys(env, ['NVIDIA', 'NVIDIA_API_KEY']), inferaft: splitSecretKeys(env, ['INFERAFT', 'INFERAFT_API_KEY', 'INFERACT']) },
+  test: '', ...(env.TEST_TOKENS === '1' && env.PICTURE_TEST_URL ? { test: env.PICTURE_TEST_URL, ...(env.PICTURE_TEST_KEYS ? { keys: { nvidia: ['test'], inferaft: ['test'] } } : {}) } : {}),
 });
 // The Seasonal Pass and the events' gifts (functions/_lib/frixion-season.js)
 const seasonDeps = () => ({
@@ -1055,6 +1063,7 @@ async function setBanner(env, { token, url, card, cardId }) {
   const me = await caller(env, token);
   if (typeof url !== 'string' || !BANNER_URL.test(url) || url.includes('..')) fail(400, 'The picture didn\'t upload correctly. Try again.');
   slowDown('banner:' + me.name, 6);
+  await allowPicture(env, pictureDeps(env), url, me.name);   // (before any Orbs are taken)
   for (let i = 0; i < 6; i++) {
     const [prof] = await fsGetMany(env, [`users/${me.name}`]);
     const u = mine(prof, me);
@@ -2817,7 +2826,9 @@ async function webhookPost(env, request, parts) {
   // a webhook has no sender account, so its text and name always go through the word filter
   const text = await censorFor(env, fsGet, null, rawText);
   const name = await censorFor(env, fsGet, null, named || String(hook.name || 'Webhook').slice(0, 80));
-  const avatar = pic || (/^https:\/\//.test(hook.avatarUrl || '') ? hook.avatarUrl : '');
+  // (a picture that isn't allowed is left out, and one from another site is shown as Frixion's own copy)
+  const shown = pic || (/^https:\/\//.test(hook.avatarUrl || '') ? hook.avatarUrl : '');
+  const avatar = shown ? await allowPicture(env, pictureDeps(env), shown, 'webhook:' + wid, { anywhere: true, soft: true }) : '';
   const mid = 'wh' + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(5))].map(x => x.toString(16).padStart(2, '0')).join('');
   const m = { uid: 'webhook:' + wid, username: name, ext: { src: 'webhook', id: wid, name, avatar }, createdAt: new Date(), text };
   const done = await fsCommit(env, [
@@ -3568,6 +3579,9 @@ async function bankRoute(env, b) {
     const feePct = clampPct(b.feePct);
     const createFeePct = clampPct(b.createFeePct);
     const createFeeFlat = clampFlatFee(b.createFeeFlat);
+    // the card's pictures are looked at first (one from another site becomes Frixion's own copy)
+    const pics = b.resetBuiltin === true ? {} : { bgImage: b.bgType === 'image' && b.bgImage ? cleanCardMediaUrl(b.bgImage, 450) : '', iconUrl: b.iconUrl ? cleanCardMediaUrl(b.iconUrl, 450) : '' };
+    for (const k of Object.keys(pics)) if (pics[k]) b[k] = await allowPicture(env, pictureDeps(env), pics[k], me.name, { anywhere: true });
 
     for (let i = 0; i < 5; i++) {
       const bs = await loadBankBrands(env);

@@ -22,6 +22,7 @@ import crypto from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { makeDb, FIREBASE } from '../tests/harness.mjs';
 import { startFakeDiscord, TOKEN as DISCORD_TOKEN } from './fake-discord.mjs';
+import { world as pictureWorld } from './pictures.mjs';
 
 export const SECRET = 'local-secret-key';             // the stand-in's "secret key" (the server)
 export const PUBLISHABLE = 'local-publishable-key';   // and its "publishable key" (what script.js uses here)
@@ -30,6 +31,7 @@ const PORT_SITE = +(process.env.PORT_SITE || 8124), PORT_SUPABASE = +(process.en
 const PORT_DISCORD = +(process.env.PORT_DISCORD || 8789);
 const PORT_AI_MOCK = +(process.env.PORT_AI_MOCK || 8792);
 const PORT_GH_MOCK = +(process.env.PORT_GH_MOCK || 8793);
+const PORT_PICTURES = +(process.env.PORT_PICTURES || 8794);   // a stand-in for Cloudinary and the AIs that look at pictures (the page knows this port too)
 const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a);
 
 // ---------------- the database ----------------
@@ -116,7 +118,7 @@ function whoFrom(token) {
 const bearer = req => { const h = req.headers.authorization || ''; return h.startsWith('Bearer ') ? h.slice(7) : (req.headers.apikey || null); };
 
 // ---------------- PostgREST's part: /rest/v1/rpc/<function> ----------------
-const RPCS = new Set(['fx_commit', 'fx_get', 'fx_query', 'fx_routes', 'fx_get_many', 'fx_load', 'fx_recap', 'fx_status']);
+const RPCS = new Set(['fx_commit', 'fx_get', 'fx_query', 'fx_routes', 'fx_get_many', 'fx_load', 'fx_recap', 'fx_status', 'fx_picture_look', 'fx_picture_save', 'fx_pictures_left', 'fx_pictures_off', 'fx_pictures_report']);
 // Postgres errors as PostgREST sends them (its status for each SQLSTATE)
 function statusFor(code, who) {
   if (code === '42501') return who.role === 'anon' ? 401 : 403;
@@ -450,9 +452,11 @@ const ENVS = {
     VOICE_KEY: crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey,
     AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2',
     PUTER_API_URL: `http://127.0.0.1:${PORT_AI_MOCK}`,
-    GITHUB_API_URL: `http://127.0.0.1:${PORT_GH_MOCK}` },
+    GITHUB_API_URL: `http://127.0.0.1:${PORT_GH_MOCK}`,
+    PICTURE_TEST_URL: `http://127.0.0.1:${PORT_PICTURES}`, PICTURE_TEST_KEYS: '1' },
   push: { ...SB, TEST_TOKENS: '1' },   // (only for /ping's short test cooldown)
-  discord: { ...SB, DISCORD_BOT_TOKEN: DISCORD_TOKEN, DISCORD_API: `http://127.0.0.1:${PORT_DISCORD}/api/v10` },
+  discord: { ...SB, DISCORD_BOT_TOKEN: DISCORD_TOKEN, DISCORD_API: `http://127.0.0.1:${PORT_DISCORD}/api/v10`, TEST_TOKENS: '1',
+    PICTURE_TEST_URL: `http://127.0.0.1:${PORT_PICTURES}`, PICTURE_LOOKER: `http://127.0.0.1:${PORT_API}/api/admin/picture` },
 };
 const BG_WAIT_TASKS = new Set();
 async function api(fns, req, res) {
@@ -789,6 +793,19 @@ http.createServer(async (req, res) => {
     usage: { prompt_tokens: Math.ceil(totalTokens / 2), completion_tokens: Math.floor(totalTokens / 2), total_tokens: totalTokens },
   });
 }).listen(PORT_AI_MOCK, '127.0.0.1', () => log(`mock AI server on http://127.0.0.1:${PORT_AI_MOCK}`));
+
+// Cloudinary, the AIs of the picture check and every other site a picture comes from (pictures.mjs says what a file "shows").
+// /__say?down=nvidia,inferaft (or down=) makes AIs stop answering.
+const pictures = pictureWorld();
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, `http://127.0.0.1:${PORT_PICTURES}`), head = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  if (req.method === 'OPTIONS') { res.writeHead(204, head); return res.end(); }
+  if (u.pathname === '/__say') { pictures.down.clear(); (u.searchParams.get('down') || '').split(',').filter(Boolean).forEach(x => pictures.down.add(x)); res.writeHead(200, head); return res.end(JSON.stringify(pictures.asked.length)); }
+  const chunks = []; for await (const c of req) chunks.push(c);
+  const r = await pictures.answer(new Request(u, { method: req.method, headers: req.headers, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) })).catch(e => new Response(String(e && e.stack), { status: 500 }));
+  res.writeHead(r.status, { ...Object.fromEntries(r.headers), ...head });
+  res.end(Buffer.from(await r.arrayBuffer()));
+}).listen(PORT_PICTURES, '127.0.0.1', () => log(`stand-in for Cloudinary and the picture check's AIs on http://127.0.0.1:${PORT_PICTURES}`));
 
 // Mock GitHub REST API for local Settings > Applications & Sapphire Code Cloud tests
 const MOCK_GH_FILES = {
