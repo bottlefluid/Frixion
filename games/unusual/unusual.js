@@ -189,7 +189,7 @@ function dropFloor() { const g = G; if (!g.floor) return; if (g.floor.place.disp
 function visit(s) {
   const g = G; if (g.floor && g.floor.n === s.n) return; dropFloor(); const F = FLOORS[s.id], k = createKit({ still: g.still, low: g.settings.graphics === 'low' }), place = BUILD[s.id](k, { r: rng(s.seed), seed: s.seed, secs: F.secs, n: s.n, scene: g.scene, still: g.still, low: g.settings.graphics === 'low' }); place.k = k; k.finish(); g.scene.add(k.root); k.root.visible = g.area === 'lift';
   // one place to walk in: the elevator's things and the floor's
-  g.cabin.into(k.solids); if (place.shed) k.solid(0, CABIN.h, -0.35, 27, 30, 0.7, { cam: false });   // outdoors: nobody gets onto the elevator's roof
+  g.cabin.into(k.solids); if (place.shed) { k.solid(0, CABIN.h, -0.35, 27, 30, 0.7, { cam: false }); k.solid(0, CABIN.h, CABIN.z / 2 + 0.5, CABIN.x * 2 + 5, 8, CABIN.z + 3); }   // outdoors: nobody gets onto the elevator's roof, and the camera not into it
   const caps = (place.loose || []).slice(0, F.loose).map(q => { const m = g.capShape.clone(); m.position.set(...(typeof q === 'function' ? q(0) : q)); k.root.add(m); return { m, q, got: false }; });
   g.floor = { n: s.n, id: s.id, place, caps, got: 0, out: 0, was: -99 }; g.run.enter({ walk: k.walk, place }); g.cabin.shed(place.shed || null); g.umbrella = !!place.rain; seat(s, false); if (g.p) wearItems();
 }
