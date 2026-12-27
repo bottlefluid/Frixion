@@ -1,7 +1,7 @@
 // Deleting an account (terminateAccount and functions/_lib/frixion-gone.js) through the real router: "Bob_1" is written into every
 // place that holds a name, then deleted, and afterwards every table is searched for the name. What belongs to others has to stay.
 //   PGLITE=file:///.../pglite/dist/index.js node supabase/tests/t-gone.mjs
-//   REAL=1: against a real Postgres 17 and the real PostgREST (first `_cloud/lab/pg17/pg.sh start` and `pg.sh fresh gone`)
+//   REAL=1: against a real Postgres 17 and the real PostgREST (a database "gone" with all SQL files run)
 import { spawn, execFileSync } from 'node:child_process';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { makeDb, as, uidOf, section, check, summary } from './harness.mjs';
