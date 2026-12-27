@@ -462,7 +462,7 @@ a { color: var(--text-link); text-decoration: none; }
   display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg-input);
   margin: 10px 16px 0; border-radius: 4px; color: var(--text-muted); flex-shrink: 0;
 }
-#search-bar input { flex: 1; background: none; border: none; outline: none; color: var(--text-normal); font-size: 14px; }
+#search-bar input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--text-normal); font-size: 14px; }
 #search-bar input::placeholder { color: var(--text-faint); }
 #search-count { font-size: 12px; color: var(--text-faint); white-space: nowrap; }
 #search-bar .hdr-icon-btn { width: 22px; height: 22px; font-size: 13px; }
@@ -490,9 +490,9 @@ a { color: var(--text-link); text-decoration: none; }
 .msg-meta .author { font-weight: 600; font-size: 15px; cursor: pointer; }
 .msg-meta .author:hover { text-decoration: underline; }
 .msg-meta .author.own { color: var(--accent); }
-.msg-meta .time { font-size: 11px; color: var(--text-faint); }
+.msg-meta .time { font-size: 11px; color: var(--text-faint); flex: none; white-space: nowrap; }
 .msg-text { font-size: 15px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
-.edited-tag { font-size: 10px; color: var(--text-faint); margin-left: 4px; }
+.edited-tag { font-size: 10px; color: var(--text-faint); }
 /* Reply reference — its own block sibling above .msg-row-wrap (not nested
    inside it), so it never shares row-wrap's flex-wrap context or competes
    with the hover toolbar. Everything here — icon included — stays inside
@@ -5390,7 +5390,7 @@ body.is-mobile .mnotif-btn.yes { background: var(--accent, #5865f2); color: #fff
 body.is-mobile .myou-card { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 16px; border-radius: 20px; background: rgba(255,255,255,.06); }
 body.is-mobile .myou-card:active { background: rgba(255,255,255,.1); }
 body.is-mobile .myou-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-body.is-mobile .myou-name { font-size: 20px; font-weight: 800; color: var(--m-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.is-mobile .myou-name { font-size: 20px; line-height: 26px; font-weight: 800; color: var(--m-text); overflow-wrap: anywhere; }
 body.is-mobile .myou-user { font-size: 14px; color: var(--text-normal); }
 body.is-mobile .myou-status { font-size: 13px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.is-mobile .myou-chev { flex: none; color: var(--text-muted); }
@@ -5590,7 +5590,7 @@ body.is-mobile #search-bar .hdr-icon-btn { width: 32px; height: 32px; }
 /* phone Friends list: plain rows with round message and remove buttons, like Discord's app */
 .fr-msg-ico { display: none; }
 body.is-mobile #friends-view .mp-header > span:first-child { display: none; }
-body.is-mobile .friend-row { margin: 0 4px; padding: 10px 8px; gap: 12px; border: 0; border-radius: 12px; background: transparent; }
+body.is-mobile .friend-row { margin: 0; padding: 10px 8px; gap: 12px; border: 0; border-radius: 12px; background: transparent; }
 body.is-mobile .friend-row:active { background: var(--m-row); }
 body.is-mobile .friend-row-name { font-size: 16px; font-weight: 700; color: var(--m-text); }
 body.is-mobile .friend-row-act { font-size: 14px; color: var(--m-muted); }
@@ -9931,8 +9931,33 @@ body.is-mobile .cz-tile { align-content: center; row-gap: 2px; }
 body.is-mobile .cz-tile-name { align-self: end; }
 body.is-mobile .cz-tile-blurb { align-self: start; }
 body.is-mobile :is(.modal-overlay, .pm-add-box) .auth-error:empty { display: none; }   /* an error that isn't there kept 28px free */
-body.is-mobile :is(.modal-box, .ds-settings-layer) :is(textarea, input[type="datetime-local"], input[type="date"], input[type="time"]) { border-radius: 16px; padding-left: 16px; padding-right: 16px; }
+body.is-mobile :is(.modal-box, .ds-settings-layer) :is(textarea:not(.profile-note-input), input[type="datetime-local"], input[type="date"], input[type="time"]) { border-radius: 16px; padding-left: 16px; padding-right: 16px; }
 .pm-add-box .bank-sec-title:first-child { margin-top: 0; }
 @media (max-width: 760px) { .profile-side { padding-left: 24px; padding-right: 24px; } }   /* the tabs start where the profile above them does */
 .pvis-head .setting-desc { margin: 4px 0 0; font-weight: 400; font-size: 13px; line-height: 1.4; color: var(--text-muted); }   /* (it was as bold as its heading) */
 body.is-mobile :is(#emoji-picker-panel, #sticker-picker-panel, #gif-picker-panel):not(.ep-anchored) { left: 8px; right: 8px; width: auto; max-width: none; }   /* (8px on one side and 24px on the other) */
+
+/* a name with tags behind it (nameSpan() in script.js): when the row wraps, every line starts at the name's edge */
+.nm { padding-left: 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+:is(.msg-meta .author, .member-row .mname, .friend-row-name, .myou-name, .profile-username, .admin-sel-head .as-name):has(> .nm) { margin-left: -5px; }
+.nm ~ :is(.premium-star, .op-tag, .owner-tag, .coowner-tag, .ban-tag, .crank-tag, .cracker-tag, .title-chip, .bot-tag, .owner-crown) { margin-left: 5px; }
+:is(.myou-name, .dm-name) > .nm ~ * { line-height: 1.3; }
+.dm-row .dm-name:has(> .nm) { display: flex; flex-wrap: wrap; align-items: center; height: 1.4em; height: 1lh; margin-left: -5px; }   /* (tags that don't fit are left out whole) */
+.dm-name > .nm { display: block; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+
+body:not(.is-mobile) .image-preview-box { margin-top: 12px; }   /* (the X above a tall picture was cut off at the top) */
+/* the picture viewer on phones: the picture in the middle of the screen, the X at the top, copying and opening at the bottom */
+body.is-mobile #image-preview-modal { align-items: center; background: rgba(0,0,0,.92); }
+body.is-mobile .image-preview-box { width: 100%; height: 100%; max-width: none; max-height: none; align-items: center; justify-content: center; pointer-events: none;
+  padding: calc(60px + max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px))) 8px; }
+body.is-mobile .image-preview-box > .image-preview-scroller { flex: none; max-width: 100%; max-height: 100%; pointer-events: auto; }
+body.is-mobile .image-preview-scroller img { max-width: calc(100vw - 16px); max-height: none; }
+body.is-mobile .image-preview-box.zoom-1 > .image-preview-scroller { max-width: 100vw; max-height: 100vh; max-height: 100dvh; border-radius: 0; }   /* (bigger: the whole screen to move it around in) */
+body.is-mobile .image-preview-close, body.is-mobile .image-preview-links > .image-preview-open { background: rgba(44,45,52,.88); color: #fff; opacity: 1; pointer-events: auto; text-decoration: none; }
+body.is-mobile .image-preview-close { top: calc(10px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); z-index: 1; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+body.is-mobile .image-preview-links { position: absolute; z-index: 1; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); justify-content: center; gap: 8px; }
+body.is-mobile .image-preview-links > .image-preview-open { display: inline-flex; align-items: center; min-height: 40px; margin: 0; padding: 0 16px; border-radius: 20px; font-size: 14px; font-weight: 600; }
+@media (orientation: landscape) {   /* sideways there is no room above and below: both sit in the corners on the right */
+  body.is-mobile .image-preview-box { padding: 8px calc(8px + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))); }
+  body.is-mobile .image-preview-links { left: auto; right: calc(12px + env(safe-area-inset-right, 0px)); flex-direction: column; align-items: flex-end; }
+}

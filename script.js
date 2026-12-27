@@ -3404,6 +3404,7 @@ const BATCHES = [
     'Slapfall now opens on older graphics cards. If a graphics card stops during a game, the game opens again on a lower level. If a browser has 3D graphics turned off, a message says so.',
     'Saved Messages: a Jump button opens the chat at that message.',
     'On phones, titles, buttons, icons and lists are centered and lined up properly in every window.',
+    'On phones, pictures open in the middle of the screen, with bigger buttons to close, copy and open them. Tags behind a name line up when they need a second line.',
     'Venion saves deleted messages on your device\'s disk for good, without a limit. The computer app, from version 2.5.7, puts them on a hard drive if you have one, otherwise on the SSD.',
     'Venion has a Transfer button. It copies the saved messages to all your devices through the cloud, deletes them from the cloud and says Done.',
   ] },
@@ -4117,6 +4118,8 @@ function nameText(p, html) {
   const g = nameGradientOf(p);
   return g ? `<span class="grad-name" style="background-image:linear-gradient(90deg,${g.join(',')})">${html}</span>` : html;
 }
+// A name with tags behind it, in a row that may wrap: the name in a span of its own, so its second line and the tags' start at the same edge
+function nameSpan(html) { return `<span class="nm">${html}</span>`; }
 function cssColor(c, fallback = 'transparent') {
   const s = typeof c === 'string' ? c.trim() : '';
   return /^#[0-9a-f]{3,8}$/i.test(s) || /^(rgb|hsl)a?\([\d\s.,%/-]{1,60}\)$/i.test(s) || /^[a-z]{3,20}$/i.test(s) ? s : fallback;
@@ -5411,17 +5414,18 @@ function openModal(id) {
 function closeModal(id) {
   const el = $(id);
   if (id === 'profile-modal' && typeof hideBadgeTip === 'function') { hideBadgeTip(); profileFxStop(); }   // (v4.65: the badge card and a drawn effect go with it)
+  // The image viewer fades and shrinks out instead of vanishing.
+  if (id === 'image-preview-modal' && !el.classList.contains('hidden')) {
+    if (el.classList.contains('closing')) return;
+    el.classList.add('closing');
+    el._closeT = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('closing'); }, 160);
+    return;
+  }
   // On a phone, windows slide away (down, or off to the right for full-screen settings) instead of vanishing.
   if (document.body.classList.contains('is-mobile') && el.classList.contains('modal-overlay') && !el.classList.contains('hidden') && !el.classList.contains('sheet-closing')
       && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     el.classList.add('sheet-closing');
     el._closeT = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('sheet-closing'); }, 230);
-    return;
-  }
-  // The image viewer fades and shrinks out instead of vanishing.
-  if (id === 'image-preview-modal' && !el.classList.contains('hidden') && !el.classList.contains('closing')) {
-    el.classList.add('closing');
-    setTimeout(() => { el.classList.add('hidden'); el.classList.remove('closing'); }, 160);
     return;
   }
   el.classList.add('hidden');
@@ -9440,7 +9444,7 @@ function renderDMRows() {
       row.className = 'dm-row' + (currentDMId === dm.id ? ' active' : '') + (isConversationUnread(dm) ? ' unread' : '') + (nameplate ? ' has-nameplate' : '') + (myPinnedDMs.includes(rk) ? ' pinned' : '');
       row.innerHTML = nameplateBgHTML(nameplate) +
         avatarHTML(32, p.avatarColor, initials(p.username), computeDisplayStatus(otherUid), p.avatarUrl, p.equippedDecoration, otherUid, p.equippedMask, typersIn('dm', dm).includes(otherUid)) +
-        `<div class="dm-copy"><span class="dm-name">${gapUnderscores(esc(displayNameOf(p)))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span><span class="dm-preview">${esc(previewForMessage(dm.lastMessage || conversationPreviewCache.get(`dms:${dm.id}`)))}</span></div>` +
+        `<div class="dm-copy"><span class="dm-name">${nameSpan(gapUnderscores(esc(displayNameOf(p))))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span><span class="dm-preview">${esc(previewForMessage(dm.lastMessage || conversationPreviewCache.get(`dms:${dm.id}`)))}</span></div>` +
         (typeof ssIsRoomLive === 'function' && ssIsRoomLive(rk) ? '<span class="ss-side-live">LIVE</span>' : '') +
         `<span class="dm-time">${esc(shortAgo(timeValue(dm.updatedAt) || timeValue((dm.lastMessage || {}).createdAt)))}</span>` +
         pinBtn(rk) + `<button type="button" class="dm-close-btn" title="Close DM" aria-label="Close DM">&times;</button>`;
@@ -10241,7 +10245,7 @@ function paintProfileEffect(p) {
   return effect;
 }
 function paintProfileText(p, isSelf) {
-  $('profile-username').innerHTML = nameText(p, gapUnderscores(esc(displayNameOf(p)))) + premiumStar(p) + roleTag(p, true) + botTag(p);
+  $('profile-username').innerHTML = nameSpan(nameText(p, gapUnderscores(esc(displayNameOf(p))))) + premiumStar(p) + roleTag(p, true) + botTag(p);
   $('profile-title').innerHTML = titleTag(p);
   $('profile-handle').textContent = p.username || '';
   $('profile-pronouns').textContent = p.pronouns || '';
@@ -10779,7 +10783,12 @@ let imageViewerZoom = 0;
 // Width (px) the picture takes when it is "fitted" to the screen.
 function imageViewerFitWidth(img) {
   const nw = img.naturalWidth || 1, nh = img.naturalHeight || 1;
-  const maxW = window.innerWidth * 0.92, maxH = window.innerHeight * 0.84;
+  let maxW = window.innerWidth * 0.92, maxH = window.innerHeight * 0.84;
+  if (document.body.classList.contains('is-mobile')) {   // (on a phone the box is the whole screen, and its padding is the room for the X and the links)
+    const box = $('image-preview-box'), cs = getComputedStyle(box);
+    maxW = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    maxH = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  }
   return Math.max(40, Math.round(nw * Math.min(maxW / nw, maxH / nh, 1)));
 }
 function imageViewerApplyWidths() {
@@ -10819,6 +10828,7 @@ function openImageViewer(url, name) {
   box.classList.add('no-anim');
   box.classList.remove('zoom-1');
   imageViewerZoom = 0;
+  openModal('image-preview-modal');   // (first, so that the fitted size can be measured)
   img.src = url;
   if (img.complete && img.naturalWidth) img.onload();
   const open = $('image-preview-open');
@@ -10826,7 +10836,6 @@ function openImageViewer(url, name) {
   if (open) open.href = web ? url : '#';
   if (open) open.style.display = web ? '' : 'none';
   $('image-preview-copy').onclick = () => copyImage(url);
-  openModal('image-preview-modal');
   requestAnimationFrame(() => requestAnimationFrame(() => box.classList.remove('no-anim')));
 }
 window.addEventListener('resize', () => {
@@ -11471,7 +11480,7 @@ function friendRowHTML(username, kind) {
   }
   return `<div class="friend-row">
     ${avatarHTML(36, p.avatarColor, initials(p.username), computeDisplayStatus(username), p.avatarUrl, p.equippedDecoration, username, p.equippedMask)}
-    <span class="friend-row-text"><span class="friend-row-name" data-openprofile="${esc(username)}">${esc(displayNameOf(p))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span>${kind === 'friend' && activityOf(username) ? `<span class="friend-row-act">${esc(activityLine(activityOf(username)))}</span>` : ''}</span>
+    <span class="friend-row-text"><span class="friend-row-name" data-openprofile="${esc(username)}">${nameSpan(esc(displayNameOf(p)))}${premiumStar(p)}${roleTag(p)}${botTag(p)}</span>${kind === 'friend' && activityOf(username) ? `<span class="friend-row-act">${esc(activityLine(activityOf(username)))}</span>` : ''}</span>
     <span class="friend-row-actions">${actions}</span>
   </div>`;
 }
@@ -14400,7 +14409,7 @@ async function renderMemberPanel(members, ownerId, server) {
     return `
     <div class="member-row" data-u="${esc(uid)}">
       ${avatarHTML(32, p.avatarColor, initials(p.username), disp, p.avatarUrl, p.equippedDecoration, uid, p.equippedMask)}
-      <span class="mname${disp !== 'offline' ? ' online-name' : ''}"${nameStyle(p, roleColor)}>${nameText(p, gapUnderscores(esc(displayNameOf(p))))}${premiumStar(p)}${roleTag(p, true)}${botTag(p)}${ownerCrown(uid, ownerId)}${vanishedListFor(vanishData).includes(uid) && (uid === myUid || isOwner) ? `<span class="vanish-tag" title="${uid === myUid ? 'Only you and other owners can see you here' : 'Vanished. Only owners and co-owners can see this'}">Vanished</span>` : ''}${titleTag(p)}</span>
+      <span class="mname${disp !== 'offline' ? ' online-name' : ''}"${nameStyle(p, roleColor)}>${nameSpan(nameText(p, gapUnderscores(esc(displayNameOf(p)))))}${premiumStar(p)}${roleTag(p, true)}${botTag(p)}${ownerCrown(uid, ownerId)}${vanishedListFor(vanishData).includes(uid) && (uid === myUid || isOwner) ? `<span class="vanish-tag" title="${uid === myUid ? 'Only you and other owners can see you here' : 'Vanished. Only owners and co-owners can see this'}">Vanished</span>` : ''}${titleTag(p)}</span>
       ${topRole && topRole.color ? roleChipHTML(topRole) : ''}
       ${showGear ? `<span class="member-manage-btn" title="Manage Member" data-manage-uid="${esc(uid)}">${icon('gear')}</span>` : ''}
     </div>`;
@@ -15109,7 +15118,7 @@ async function renderMessages(rawMsgs) {
         if (roleColors.has(m.uid)) roleColor = roleColors.get(m.uid);
         else { roleColor = roleColorFor(currentServerData, m.uid); roleColors.set(m.uid, roleColor); }
       }
-      meta.innerHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p))))}${premiumStar(p)}${roleTag(p, true)}${titleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
+      meta.innerHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameSpan(nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p)))))}${premiumStar(p)}${roleTag(p, true)}${titleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
       groupBody.appendChild(meta);
       groupBody.appendChild(messageLineOrNote(m, canDelete));
       groupEl.innerHTML = avatarHTML(40, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask);
@@ -18727,7 +18736,7 @@ function renderMobileYou() {
   box.innerHTML = `<div class="mpage-title">${MPAGE_BACK}<span>You</span></div><div class="mpage-body">
     <button type="button" class="myou-card" id="myou-card">
       ${avatarHTML(72, p.avatarColor, initials(p.username), computeDisplayStatus(myUid), p.avatarUrl, p.equippedDecoration, myUid, p.equippedMask)}
-      <span class="myou-who"><span class="myou-name">${gapUnderscores(esc(displayNameOf(p)))}${premiumStar(p)}${roleTag(p)}</span><span class="myou-user">${esc(p.username)}</span><span class="myou-status">${esc(sub)}</span></span>
+      <span class="myou-who"><span class="myou-name">${nameSpan(gapUnderscores(esc(displayNameOf(p))))}${premiumStar(p)}${roleTag(p)}</span><span class="myou-user">${esc(p.username)}</span><span class="myou-status">${esc(sub)}</span></span>
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
@@ -26618,14 +26627,14 @@ async function renderAdminActions() {
   if (!snap.exists) { wrap.innerHTML = '<div class="empty">User not found.</div>'; adminSelectedUser = null; return; }
   const u = snap.data();
   if (!canEditPlatformUser(u)) {
-    wrap.innerHTML = `<div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${esc(u.username)}${roleTag(u)}</div></div></div>
+    wrap.innerHTML = `<div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${nameSpan(esc(u.username))}${roleTag(u)}</div></div></div>
       <div class="empty">You can't manage a ${u.owner ? 'Owner' : u.coowner ? 'Co-Owner' : 'higher rank'}: they outrank you.</div>`;
     return;
   }
   const ban = banStatus(u), punish = canManagePlatformUser(u);   // (the same rank: Orbs, Premium, items and badges only)
   queueMicrotask(() => { renderCoOwnerBlock(wrap, u); renderOwnerGrantBlock(wrap, u); });
   wrap.innerHTML = `
-    <div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${esc(u.username)}${roleTag(u)}</div><div class="as-sub">${ban.banned ? ('Banned: ' + esc(ban.reason)) : 'Not banned'}</div></div></div>
+    <div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${nameSpan(esc(u.username))}${roleTag(u)}</div><div class="as-sub">${ban.banned ? ('Banned: ' + esc(ban.reason)) : 'Not banned'}</div></div></div>
     ${punish ? '' : '<div class="ab-note admin-same-rank">Same rank as you. You can change their Orbs, Premium, Shop items and badges. Banning, timing out, ranks and deleting need a higher rank.</div>'}
     <div class="admin-block">
       <div class="ab-title">Orbs · Balance: ${orbsLabel(u)}</div>
