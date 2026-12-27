@@ -2317,7 +2317,8 @@ const UPDATES = [
       'Slapfall and Overcontrol RNG: you can move and jump while a menu is open.',
       'New prices for the slap packs in Slapfall\'s Shop.',
       'Slapfall\'s Lobby: paid and badge gloves are on the left of the walk and slap gloves on the right. The Inventory has the same order.',
-      '2 new easter eggs (159 total).',
+      'Block Blast is a new game: an 8x8 board and three pieces at a time that you drag into place. Full rows and columns clear, clears close together build a combo, and a game you leave is still there when you come back.',
+      '4 new easter eggs (161 total).',
     ] },
   { v: '4.94', date: '2026-12-26', title: 'BOT MODE',
     notes: [
@@ -27096,7 +27097,7 @@ const gameDefaults = () => ({
   cookies: 0, cookiesAllTime: 0, cookiesRun: null, cookieRunSecs: 0, cookieBuildings: {}, cookieUpgrades: [], cookieLastSave: null,
   ggSheckles: 50, ggShecklesAllTime: 0, ggPlots: [], ggUnlocked: 4, ggInventory: [], ggPets: [], ggOwnedSeeds: [], ggOwnedSprinklers: [], ggBackpack: { seeds: {}, sprinklers: {} },
   gamePlay: {}, typingBest: 0, aimBest: 0, dwDate: null, dwRows: [], dwDone: null, dwHints: [],
-  blastBest: 0, suDate: null, suProgress: null, suDone: null, stackBest: 0, memoryBest: 0, crushBest: 0, brickBest: 0, simonBest: 0,
+  blastScore: 0, suDate: null, suProgress: null, suDone: null, stackBest: 0, memoryBest: 0, crushBest: 0, brickBest: 0, simonBest: 0,
 });
 
 function getU() { return myUid; }
@@ -27159,7 +27160,7 @@ async function dbUpdateUser(uid, changes, idle) {   // (idle: only what Cookie C
 // read it at sign-in and would write its own older one back. A stamp is "<last real move>|<this save>": cookies baked
 // while Cookie Clicker is closed keep the first half, so they never replace what someone is playing elsewhere.
 const GAME_SYNC = { cookie: /^cookie/, gg: /^gg[A-Z]/, dw: /^dw/, su: /^su/ };
-const GAME_BESTS = ['geoBest', 'snakeBest', 'mergeBest', 'typingBest', 'aimBest', 'blastBest', 'stackBest', 'crushBest', 'brickBest', 'simonBest', 'mazeBest'];
+const GAME_BESTS = ['geoBest', 'snakeBest', 'mergeBest', 'typingBest', 'aimBest', 'blastScore', 'stackBest', 'crushBest', 'brickBest', 'simonBest', 'mazeBest'];
 const GAME_PAGE = Math.random().toString(36).slice(2, 10) + '-';
 let gameRevs = {}, gameSeen = new Set(), gameSaving = {}, gameRevN = 0;   // gameRevs: the stamps of what UC holds now
 const GAME_REDRAW = {
@@ -27349,9 +27350,14 @@ function loadEarnLeft() {
   if (myUid) earnRoom().catch(() => {});
 }
 // Leaving: what's waiting goes now, and on the way out (pagehide) by beacon, which needs no answer.
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && pendingOrbs()) flushEarn(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden') return;
+  if (bbState && bbState.running) bbBank(bbState, true);   // (Block Blast pays in between, because its game goes on later)
+  if (pendingOrbs()) flushEarn();
+});
 addEventListener('online', () => { if (pendingOrbs()) flushEarn(); });
 addEventListener('pagehide', () => {
+  if (bbState && bbState.running) bbBank(bbState, true);   // (a reload fires this before visibilitychange)
   if (earnFor !== myUid || !lastIdToken || !navigator.sendBeacon) return;
   const send = b => navigator.sendBeacon(`${ADMIN_API}/earn`, JSON.stringify({ token: lastIdToken, n: b.n, id: b.id }));
   if (earnBatch) send(earnBatch);
@@ -29902,89 +29908,532 @@ function dwColorKeys(){
 function dwCleanup(){ if(dwKeyHandler){ document.removeEventListener('keydown', dwKeyHandler); dwKeyHandler=null; } dwState=null; }
 
 // ============================================================
-//  BLOCK BLAST  (falling blocks, clear lines)
+//  BLOCK BLAST  (8x8 board, three pieces at a time)
+//  Drag the three pieces onto the board. A full row or column clears, several at once count more, and clears close
+//  together build a combo. Pieces never turn and nothing falls. The game ends when none of the pieces left fits.
+//  The tray is dealt so that all three pieces can always be placed in some order (bbDeal).
 // ============================================================
-const BB_SHAPES={ I:['XXXX'], O:['XX','XX'], T:['.X.','XXX'], S:['.XX','XX.'], Z:['XX.','.XX'], J:['X..','XXX'], L:['..X','XXX'] };
-const BB_COLORS={ I:'#19c3ff', O:'#edc22e', T:'#b06bff', S:'#2faf4e', Z:'#e34b4b', J:'#3b6fe0', L:'#e0863b' };
-const BB_TYPES=['I','O','T','S','Z','J','L'];
-let bbState=null, bbKeyHandler=null;
-function bbMatrix(type){ return BB_SHAPES[type].map(r=>r.split('').map(ch=>ch==='X')); }
-function bbRotate(m){ const h=m.length, w=m[0].length, out=[]; for(let c=0;c<w;c++){ out.push([]); for(let r=h-1;r>=0;r--) out[c].push(m[r][c]); } return out; }
-function bbCollide(s,m,px,py){ for(let r=0;r<m.length;r++)for(let c=0;c<m[r].length;c++){ if(!m[r][c]) continue; const x=px+c,y=py+r; if(x<0||x>=s.cols||y>=s.rows) return true; if(y>=0&&s.grid[y][x]) return true; } return false; }
+const BB_N=8, BB_SMALL=.46;                 // (BB_SMALL: how big a piece is in the tray, next to its size on the board)
+const BB_COLORS=['','#e5484d','#f0812b','#f2bb2c','#46b356','#35b4e8','#4368e0','#9a55dc'];   // (1 to 7 on the board, 0 is empty)
+// How often each kind of piece comes (of 100), and its shape. Every turn and mirror of it is a piece of its own: 37 in all.
+const BB_KINDS=[[20,'XXXX'],[17,'XXX/X..'],[13,'XX./.XX'],[11,'XXX/.X.'],[10,'XXX/X../X..'],[9,'XXXXX'],[8,'XX/XX'],[6,'XXX/XXX/XXX'],
+  [2,'XXX/XXX'],[2,'XX/X.'],[1,'XXX'],[.6,'XX'],[.4,'X']];
+const BB_SHAPES=BB_KINDS.flatMap(([often,txt])=>{
+  let m=txt.split('/').map(r=>[...r].map(ch=>ch==='X'?1:0));
+  const seen=new Map();
+  for(let flip=0;flip<2;flip++){
+    for(let t=0;t<4;t++){ seen.set(JSON.stringify(m),m); const was=m; m=was[0].map((_,c)=>was.map(r=>r[c]).reverse()); }
+    m=m.map(r=>[...r].reverse());
+  }
+  return [...seen.values()].map(g=>{
+    const cells=[]; g.forEach((r,y)=>r.forEach((v,x)=>{ if(v) cells.push([y,x]); }));
+    return { often:often/seen.size, big:txt==='XXX/XXX/XXX', h:g.length, w:g[0].length, n:cells.length, cells, bits:g.map(r=>r.reduce((a,v,x)=>a|(v<<x),0)) };
+  });
+});
+let bbState=null, bbAudio=null;
+
+// ---- the board as 8 numbers, one bit a cell: quick enough to try thousands of moves ----
+const bbBits=board=>Array.from({length:BB_N},(_,r)=>{ let n=0; for(let c=0;c<BB_N;c++) if(board[r*BB_N+c]) n|=1<<c; return n; });
+function bbFits(b,sh,r,c){
+  if(r<0||c<0||r+sh.h>BB_N||c+sh.w>BB_N) return false;
+  for(let i=0;i<sh.h;i++) if(b[r+i]&(sh.bits[i]<<c)) return false;
+  return true;
+}
+// The board after a piece goes in and the full lines are gone (lines: how many)
+function bbAfter(b,sh,r,c){
+  const n=b.slice(); let cols=255, lines=0;
+  for(let i=0;i<sh.h;i++) n[r+i]|=sh.bits[i]<<c;
+  for(let i=0;i<BB_N;i++) cols&=n[i];
+  for(let i=0;i<BB_N;i++){ if(n[i]===255){ n[i]=0; lines++; } else n[i]&=~cols; }
+  for(let x=cols;x;x&=x-1) lines++;
+  n.lines=lines; return n;
+}
+function bbSpots(b,sh){ const o=[]; for(let r=0;r+sh.h<=BB_N;r++) for(let c=0;c+sh.w<=BB_N;c++) if(bbFits(b,sh,r,c)) o.push([r,c]); return o; }
+function bbFitsAny(b,sh){ for(let r=0;r+sh.h<=BB_N;r++) for(let c=0;c+sh.w<=BB_N;c++) if(bbFits(b,sh,r,c)) return true; return false; }
+const bbCount=b=>{ let n=0; for(let x of b) for(;x;x&=x-1) n++; return n; };
+// A way to place all of these pieces, in some order: [[piece's place in the list, row, column], ...], or null if there is none
+function bbSolve(b,list,dead=new Set()){
+  if(!list.length) return [];
+  const key=b.join()+'|'+list.map(p=>BB_SHAPES.indexOf(p.sh)).sort().join();
+  if(dead.has(key)) return null;
+  for(let i=0;i<list.length;i++){
+    if(list.findIndex(p=>p.sh===list[i].sh)<i) continue;
+    const rest=list.filter((_,j)=>j!==i);
+    for(const [r,c] of bbSpots(b,list[i].sh)){ const more=bbSolve(bbAfter(b,list[i].sh,r,c),rest,dead); if(more) return [[list[i].i,r,c],...more]; }
+  }
+  dead.add(key); return null;
+}
+const bbAsList=shapes=>shapes.map((sh,i)=>({sh,i}));
+function bbPick(pool,often){ let t=0; for(const s of pool) t+=often(s); let x=Math.random()*t; for(const s of pool){ x-=often(s); if(x<0) return s; } return pool[pool.length-1]; }
+function bbShuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+// The most lines these three can clear, each put where it clears the most, in the best order
+function bbMostLines(b,three){
+  let best=0;
+  for(const o of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){
+    let x=b, lines=0;
+    for(const i of o){ let top=null; for(const [r,c] of bbSpots(x,three[i])){ const y=bbAfter(x,three[i],r,c); if(!top||y.lines>top.lines) top=y; } if(!top){ lines=-1; break; } lines+=top.lines; x=top; }
+    if(lines>best) best=lines;
+  }
+  return best;
+}
+// Up to `n` pieces that leave the board empty, if a short look finds some
+function bbEmptying(b,n,left){
+  for(const sh of bbShuffle(BB_SHAPES.slice())) for(const [r,c] of bbSpots(b,sh)){
+    if(left.n--<0) return null;
+    const x=bbAfter(b,sh,r,c);
+    if(!x.some(v=>v)) return [sh];
+    if(n>1&&x.lines){ const more=bbEmptying(x,n-1,left); if(more) return [sh,...more]; }
+  }
+  return null;
+}
+// Three pieces put together one by one on a very full board. (a single block always fits, so there always are three)
+function bbBuild(b,n,often,dead=new Set()){
+  if(!n) return [];
+  const key=n+'|'+b.join(); if(dead.has(key)) return null;
+  const pool=BB_SHAPES.slice();
+  while(pool.length){
+    const sh=bbPick(pool,often); pool.splice(pool.indexOf(sh),1);
+    for(const [r,c] of bbShuffle(bbSpots(b,sh))){ const more=bbBuild(bbAfter(b,sh,r,c),n-1,often,dead); if(more) return [sh,...more]; }
+  }
+  dead.add(key); return null;
+}
+// The next three pieces. They can always all be placed in some order. On a full board large pieces get rarer, and of a few
+// good draws the one that can clear the most lines is taken.
+function bbDeal(b){
+  const full=bbCount(b)/64;
+  const often=s=>s.often*(full<=.4?1:s.n>=5?Math.max(.25,1-(full-.4)*2.2):s.n<=3?1+(full-.4)*4:1);
+  if(full>0&&full<=.4&&Math.random()<.6){
+    const e=bbEmptying(b,3,{n:12000});
+    if(e){ while(e.length<3) e.push(bbPick(BB_SHAPES,often)); if(bbSolve(b,bbAsList(e))) return bbShuffle(e); }
+  }
+  const want=full<.35?1:full<.5?3:6;
+  let out=null, most=-1, got=0;
+  for(let t=0;t<30&&got<want;t++){
+    const three=[0,0,0].map(()=>bbPick(BB_SHAPES,often));
+    if(new Set(three).size<3||three.filter(s=>s.big).length>1||!bbSolve(b,bbAsList(three))) continue;
+    got++;
+    const lines=want>1?bbMostLines(b,three):0;
+    if(lines>most){ most=lines; out=three; }
+  }
+  return bbShuffle(out||bbBuild(b,3,often)||[BB_SHAPES[BB_SHAPES.length-1]]);
+}
+// ---- points: 1 a cell, and for a clear a rate x lines x combo (the combo counts this clear) ----
+const bbPoints=(lines,combo)=>Math.round((combo<7?34:combo<13?50.6:57.75)*combo*lines);
+const bbNum=n=>Math.round(n).toLocaleString('en-US');
+
+// ---- the window ----
+const BB_ICONS={
+  crown:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.5 1.8 7.200l5.7 4.300L12 4l4.5 7.5 5.7-4.300L21 18.500z"/><path d="M3.3 20h17.400v2H3.300z"/></svg>',
+  menu:'<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M4.5 6.500h15M4.5 12h15M4.5 17.500h15"/></svg>',
+};
+// The start picture: an F of red blocks that builds itself, on a ground of other colors
+const BB_ART=['........','.111111.','.11.....','.1111...','.11.....','.11..5..','.11.655.','77146653'].join('');
 function renderBlockBlast(){
-  const stage=document.getElementById('game-stage'); if(!stage||!UC) return;
-  stage.innerHTML=`<div class="bb-wrap">
-    <div class="bb-hud"><span>Lines <b id="bb-lines">0</b></span><span>Score <b id="bb-score">0</b></span><span>Best <b id="bb-best">${UC.blastBest||0}</b></span></div>
-    <div class="bb-stage"><canvas id="bb-canvas" class="bb-canvas"></canvas></div>
-    <div class="bb-controls"><button onclick="bbMove(-1)">◀</button><button onclick="bbRotateMove()">⟳</button><button onclick="bbMove(1)">▶</button><button onclick="bbSoft()">▼</button><button onclick="bbHard()">Drop</button></div>
-    <div class="bb-overlay ts-overlay" id="bb-overlay"><div class="ts-card"><div class="ts-title">Block Blast</div><div class="ts-sub">Stack the falling blocks and clear full rows. Use the arrow keys or the buttons. Up rotates, space hard-drops.</div><button class="ts-btn" onclick="bbStart()">Play</button></div></div>
-  </div>`;
+  const g=document.getElementById('game-stage'); if(!g) return;
+  g.innerHTML=`<div class="bb-wrap"><div class="bb-top">
+    <div class="bb-bestbox" title="Best score">${BB_ICONS.crown}<b id="bb-best">${bbNum(UC.blastScore||0)}</b></div>
+    <div class="bb-score" id="bb-score" aria-live="off">0</div>
+    <button type="button" class="bb-gear" aria-label="Menu">${BB_ICONS.menu}</button></div>
+    <div class="bb-stage"><canvas id="bb-canvas" class="bb-canvas" aria-label="Block Blast board"></canvas></div>
+    <div class="bb-overlay ts-overlay" id="bb-overlay"></div></div>`;
   bbInit();
 }
 function bbInit(){
   const cv=document.getElementById('bb-canvas'); if(!cv) return;
-  const cols=10, rows=18, cell=Math.max(14,Math.min(22,Math.floor(340/rows)));
-  sharpCanvas(cv,cols*cell,rows*cell);
-  bbState={ cv, ctx:cv.getContext('2d'), cols, rows, cell, grid:[], piece:null, next:null, score:0, lines:0, dropC:0, dropI:48, running:false, over:false, raf:0 };
-  for(let r=0;r<rows;r++) bbState.grid.push(new Array(cols).fill(null));
-  if(bbKeyHandler) document.removeEventListener('keydown', bbKeyHandler);
-  bbKeyHandler=function(e){ if(currentGameId!=='blockblast'||!bbState||!bbState.running) return; const k=e.key;
-    if(k==='ArrowLeft'){ e.preventDefault(); bbMove(-1); } else if(k==='ArrowRight'){ e.preventDefault(); bbMove(1); } else if(k==='ArrowDown'){ e.preventDefault(); bbSoft(); } else if(k==='ArrowUp'){ e.preventDefault(); bbRotateMove(); } else if(k===' '){ e.preventDefault(); bbHard(); } };
-  document.addEventListener('keydown', bbKeyHandler);
-  bbDraw();
+  bbCleanup();
+  const s=bbState={ cv, ctx:cv.getContext('2d'), wrap:cv.closest('.bb-wrap'), uid:myUid, board:new Array(64).fill(0), tray:[null,null,null], score:0, shown:0, lines:0, combo:0, miss:0, trays:0,
+    best0:UC.blastScore||0, unpaid:0, running:false, over:false, raf:0, timers:new Set(), drag:null, fly:null, hover:null, land:new Array(64).fill(0), pops:[], bits:[], bars:[], words:[], fill:null, dealtAt:0,
+    held:document.createElement('canvas'), lastPick:null };
+  s.held.className='bb-held'; s.held.hidden=true; gameWin.appendChild(s.held);
+  s.onSize=()=>{
+    const g=document.getElementById('game-stage'), size=g&&[g.clientWidth,g.clientHeight,devicePixelRatio,window.uiZoom].join();
+    if(bbState!==s||!g||size===s.size) return;
+    s.size=size; bbLetGo(false); bbLayout(); bbDraw(performance.now());
+  };
+  addEventListener('resize',s.onSize); s.sizes=new ResizeObserver(s.onSize); s.sizes.observe(document.getElementById('game-stage'));   // (a turned phone gets its height a moment after the resize)
+  cv.onpointerdown=bbDown; cv.onpointermove=bbMove; cv.onpointerup=bbUp; cv.onpointercancel=cv.onlostpointercapture=e=>{ if(bbState===s&&s.drag&&e.pointerId===s.drag.id) bbLetGo(false); };
+  cv.oncontextmenu=e=>e.preventDefault();
+  s.wrap.querySelector('.bb-gear').onclick=bbMenu;
+  const kept=bbKept();
+  if(kept){ Object.assign(s,kept); s.shown=s.score; s.kept=true; }
+  bbLayout(); bbHome(); bbHud();
 }
-function bbSpawn(){ const s=bbState; const type=s.next||BB_TYPES[Math.floor(Math.random()*7)]; s.next=BB_TYPES[Math.floor(Math.random()*7)];
-  const m=bbMatrix(type), px=Math.floor((s.cols-m[0].length)/2);
-  if(bbCollide(s,m,px,0)){ bbOver(); return; }
-  s.piece={type,m,x:px,y:-1}; }
-function bbStart(){
-  if(!bbState) bbInit(); const s=bbState;
-  const ov=document.getElementById('bb-overlay'); if(ov) ov.style.display='none';
-  for(let r=0;r<s.rows;r++)for(let c=0;c<s.cols;c++) s.grid[r][c]=null;
-  s.score=0; s.lines=0; s.dropC=0; s.dropI=48; s.over=false; s.running=true; s.stepAt=0; s.next=null;
-  bbSpawn(); bbUpdateHud(); bbLoop();
+// The biggest board there is room for: the tray under it, or next to it when the window is low (a phone on its side)
+function bbLayout(){
+  const s=bbState; if(!s) return;
+  const stage=document.getElementById('game-stage'), cs=getComputedStyle(stage);
+  const w=stage.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight), h=stage.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+  const dpr=Math.min(3,Math.max(1,window.devicePixelRatio||1));
+  const mobile=document.body.classList.contains('is-mobile'), top=mobile?76:64;   // (what stands around the canvas)
+  const tall=Math.min(72,(w-16)/8.6,(h-top)/11.75), wide=Math.min(72,(h-16)/8.6,(w-150)/11.9);
+  s.wide=tall<46&&wide>tall*1.2;
+  const c=s.cell=Math.max(16*dpr,Math.floor((s.wide?wide:tall)*dpr))/dpr;   // (whole screen pixels, so the blocks stay sharp)
+  const p=s.pad=Math.round(c*.3*dpr)/dpr; s.dpr=dpr;
+  const side=s.side=8*c+2*p;
+  s.trayH=c*3+Math.max(0,Math.min(c*1.3,(h-top-c*11.6)*.4)); s.W=s.wide?side+c*3.2:side; s.H=s.wide?side:side+s.trayH;
+  s.wrap.classList.toggle('bb-wide',s.wide);
+  s.cv.style.width=s.W+'px'; s.cv.style.height=s.H+'px';
+  s.cv.width=Math.round(s.W*dpr); s.cv.height=Math.round(s.H*dpr);
+  s.wrap.style.width=s.wide?'fit-content':s.W+16+'px'; s.wrap.style.minHeight=mobile?Math.floor(h)+'px':'';
+  s.blocks={}; s.ground=null;
+  bbPlaceHome(); bbWake();
 }
-function bbLoop(){
-  const s=bbState; if(!s||!s.running) return;
-  if(currentGameId!=='blockblast'||!document.body.contains(s.cv)){ bbCleanup(); return; }
-  for(let n=gameSteps(s);n>0&&s.running;n--){ s.dropC++; if(s.dropC>=s.dropI){ s.dropC=0; bbGravity(); } }
-  bbDraw(); s.raf=requestAnimationFrame(bbLoop);
+const bbSlot=i=>{ const s=bbState; return s.wide?{x:s.side+s.cell*1.7,y:s.H*(i+.5)/3,w:s.cell*3,h:s.H/3}:{x:s.W*(i+.5)/3,y:s.side+s.trayH*.52,w:s.W/3,h:s.trayH}; };
+// Where the start buttons go: over the empty tray
+function bbPlaceHome(){
+  const s=bbState, el=s&&s.wrap.querySelector('.bb-home'); if(!el) return;
+  const x=s.cv.offsetLeft, y=s.cv.offsetTop;   // (not getBoundingClientRect: the window may still be growing)
+  Object.assign(el.style,s.wide?{left:x+s.side+'px',top:y+'px',width:s.W-s.side+'px',height:s.H+'px'}:{left:x+'px',top:y+s.side+'px',width:s.W+'px',height:s.H-s.side+'px'});
 }
-function bbGravity(){ const s=bbState; if(!s.piece) return; if(!bbCollide(s,s.piece.m,s.piece.x,s.piece.y+1)) s.piece.y++; else bbLock(); }
-function bbLock(){ const s=bbState, p=s.piece; if(!p) return;
-  for(let r=0;r<p.m.length;r++)for(let c=0;c<p.m[r].length;c++){ if(p.m[r][c]){ const y=p.y+r,x=p.x+c; if(y>=0) s.grid[y][x]=BB_COLORS[p.type]; } }
-  let cleared=0;
-  for(let r=s.rows-1;r>=0;r--){ if(s.grid[r].every(v=>v)){ s.grid.splice(r,1); s.grid.unshift(new Array(s.cols).fill(null)); cleared++; r++; } }
-  if(cleared){ s.lines+=cleared; s.score+=[0,100,300,500,800][cleared]||800; s.dropI=Math.max(8,48-Math.floor(s.lines/2)); }
-  bbUpdateHud(); bbSpawn();
+function bbOverlay(html,home){
+  const ov=document.getElementById('bb-overlay'); if(!ov) return null;
+  ov.classList.toggle('bb-start',!!home); ov.innerHTML=html; ov.style.display=html?'flex':'none';
+  if(home) bbPlaceHome();
+  return ov;
 }
-function bbMove(dx){ const s=bbState; if(!s||!s.piece||!s.running) return; if(!bbCollide(s,s.piece.m,s.piece.x+dx,s.piece.y)) s.piece.x+=dx; bbDraw(); }
-function bbRotateMove(){ const s=bbState; if(!s||!s.piece||!s.running) return; const rm=bbRotate(s.piece.m); for(const k of [0,-1,1,-2,2]){ if(!bbCollide(s,rm,s.piece.x+k,s.piece.y)){ s.piece.m=rm; s.piece.x+=k; break; } } bbDraw(); }
-function bbSoft(){ const s=bbState; if(!s||!s.piece||!s.running) return; if(!bbCollide(s,s.piece.m,s.piece.x,s.piece.y+1)){ s.piece.y++; s.dropC=0; } bbDraw(); }
-function bbHard(){ const s=bbState; if(!s||!s.piece||!s.running) return; while(!bbCollide(s,s.piece.m,s.piece.x,s.piece.y+1)) s.piece.y++; bbLock(); bbDraw(); }
-function bbUpdateHud(){ const s=bbState; const set=(id,v)=>{const el=document.getElementById(id); if(el) el.textContent=v;}; set('bb-lines',s.lines); set('bb-score',s.score); }
-function bbDraw(){
-  const s=bbState; if(!s) return; const c=s.ctx, cell=s.cell;
-  c.fillStyle='#0d0f14'; c.fillRect(0,0,s.cv.width,s.cv.height);
-  c.strokeStyle='rgba(255,255,255,.05)'; c.lineWidth=1;
-  for(let x=0;x<=s.cols;x++){ c.beginPath(); c.moveTo(x*cell+.5,0); c.lineTo(x*cell+.5,s.cv.height); c.stroke(); }
-  for(let y=0;y<=s.rows;y++){ c.beginPath(); c.moveTo(0,y*cell+.5); c.lineTo(s.cv.width,y*cell+.5); c.stroke(); }
-  const dc=(x,y,col)=>{ c.fillStyle=col; c.fillRect(x*cell+1,y*cell+1,cell-2,cell-2); c.fillStyle='rgba(255,255,255,.2)'; c.fillRect(x*cell+1,y*cell+1,cell-2,3); };
-  for(let r=0;r<s.rows;r++)for(let cc=0;cc<s.cols;cc++){ if(s.grid[r][cc]) dc(cc,r,s.grid[r][cc]); }
-  if(s.piece){ const p=s.piece; for(let r=0;r<p.m.length;r++)for(let cc=0;cc<p.m[r].length;cc++){ if(p.m[r][cc]&&p.y+r>=0) dc(p.x+cc,p.y+r,BB_COLORS[p.type]); } }
+function bbHome(){
+  const s=bbState;
+  bbOverlay(`<div class="bb-home">${s.kept?'<button type="button" class="ts-btn" onclick="bbResume()">Continue</button><button type="button" class="ts-btn bb-second" onclick="bbStart()">New Game</button>':'<button type="button" class="ts-btn" onclick="bbStart()">Play</button>'}</div>`,true);
+  if(s.kept||s.art) return;
+  const now=performance.now(), still=fxStill();
+  s.art=[...BB_ART].map(Number);   // ('.' is empty)
+  let k=0; for(let i=63;i>=0;i--) if(s.art[i]) s.art[i]={v:s.art[i],at:still?0:now+250+45*k++};
+  bbWake();
 }
-function bbOver(){
-  const s=bbState; s.running=false; s.over=true; if(s.raf) cancelAnimationFrame(s.raf);
-  const caps=s.lines;
-  if(s.lines>(UC.blastBest||0)) UC.blastBest=s.lines;
-  if(caps>0){ UC.coins=(UC.coins||0)+caps; trackQuest('caps',caps); }
-  try{ dbUpdateUser(getU(),{coins:UC.coins, blastBest:UC.blastBest}); }catch(e){}
+function bbSound(kind,n){
+  if(gameBotActive('blockblast')) return;
+  try{ if(localStorage.getItem('frixion_bb_sound')==='0') return; }catch(e){}
+  const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
+  try{
+    if(!bbAudio) bbAudio=new AC();
+    if(bbAudio.state==='suspended') bbAudio.resume().catch(()=>{});
+    const a=bbAudio, t=a.currentTime+.01;
+    const note=(at,from,to,dur,vol,type)=>{ const o=a.createOscillator(), g=a.createGain(); o.type=type||'triangle'; o.frequency.setValueAtTime(from,at); if(to!==from) o.frequency.exponentialRampToValueAtTime(to,at+dur);
+      g.gain.setValueAtTime(.0001,at); g.gain.exponentialRampToValueAtTime(vol,at+.006); g.gain.exponentialRampToValueAtTime(.0001,at+dur); o.connect(g); g.connect(a.destination); o.start(at); o.stop(at+dur+.03); };
+    const five=k=>392*Math.pow(2,[0,2,4,7,9][k%5]/12+Math.floor(k/5));   // (five notes that go together, up and up)
+    if(kind==='pick') note(t,520,640,.05,.035,'sine');
+    else if(kind==='back') note(t,300,220,.09,.05,'sine');
+    else if(kind==='put') note(t,210,95,.1,.16,'sine');
+    else if(kind==='clear'){ const up=Math.min(9,n.combo-1); for(let i=0;i<Math.min(5,n.lines+2);i++) note(t+.03+i*.06,five(up+i),five(up+i),.24,.07); }
+    else if(kind==='empty') for(let i=0;i<8;i++) note(t+.25+i*.07,five(i+2),five(i+2),.3,.07);
+    else if(kind==='over') [392,330,262,196].forEach((f,i)=>note(t+i*.16,f,f*.97,.3,.08));
+  }catch(e){}
+}
+function bbMenu(){
+  const s=bbState; if(!s||s.menu||s.over) return;
+  const game=s.running||s.kept; bbLetGo(false); s.menu=true;
+  let on=true; try{ on=localStorage.getItem('frixion_bb_sound')!=='0'; }catch(e){}
+  const ov=bbOverlay(`<div class="ts-card bb-menu"><label class="bb-row"><span>Sound</span><input type="checkbox" id="bb-sound"${on?' checked':''}></label>
+    <button type="button" class="ts-btn" id="bb-go">${game?'Continue':'Close'}</button>${game?'<button type="button" class="ts-btn bb-second" id="bb-again">New Game</button>':''}</div>`);
+  ov.querySelector('#bb-sound').onchange=e=>{ try{ localStorage.setItem('frixion_bb_sound',e.target.checked?'1':'0'); }catch(x){} if(e.target.checked) bbSound('put'); };
+  ov.querySelector('#bb-go').onclick=()=>{ s.menu=false; if(s.running) bbOverlay(''); else if(s.kept) bbResume(); else bbHome(); };
+  if(game) ov.querySelector('#bb-again').onclick=()=>{ s.menu=false; bbStart(); };
+}
+
+// ---- a game left in the middle is kept on this device ----
+const bbKey=()=>'frixion_bb_'+myUid;
+function bbKeep(){
+  const s=bbState; if(!s) return;
+  try{
+    if(s.over) localStorage.removeItem(bbKey());
+    else localStorage.setItem(bbKey(),JSON.stringify({ v:1, b:s.board.join(''), t:s.tray.map(p=>p?[BB_SHAPES.indexOf(p.sh),p.co]:0), s:s.score, l:s.lines, k:s.combo, m:s.miss, n:s.trays }));
+  }catch(e){}
+}
+function bbKept(){
+  try{
+    const d=JSON.parse(localStorage.getItem(bbKey())||'null'), whole=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
+    if(!d||d.v!==1||!/^[0-7]{64}$/.test(d.b)||!Array.isArray(d.t)||d.t.length!==3||![d.s,d.l,d.k,d.n].every(n=>whole(n,1e9))||!whole(d.m,2)) return null;
+    const tray=d.t.map(p=>Array.isArray(p)&&BB_SHAPES[p[0]]&&whole(p[1],7)&&p[1]?{sh:BB_SHAPES[p[0]],co:p[1]}:null), board=[...d.b].map(Number), b=bbBits(board);
+    if(!tray.some(p=>p&&bbFitsAny(b,p.sh))) return null;
+    return { board, tray, score:d.s, lines:d.l, combo:d.k, miss:d.m, trays:d.n };
+  }catch(e){ return null; }
+}
+// Pays the Orbs for the lines cleared since the last time (1 each), and saves a new best score when the game is over or closed
+function bbBank(s,end){
+  if(!s||!myUid||s.uid!==myUid) return;
+  const ch={};
+  if(s.unpaid>0){ UC.coins=(UC.coins||0)+s.unpaid; s.unpaid=0; ch.coins=UC.coins; }
+  if(end&&s.score>(UC.blastScore||0)){ UC.blastScore=s.score; ch.blastScore=s.score; }
+  if(!Object.keys(ch).length) return;
+  dbUpdateUser(getU(),ch).catch(()=>{});
   refreshCaps();
-  const bb=document.getElementById('bb-best'); if(bb) bb.textContent=UC.blastBest||0;
-  const ov=document.getElementById('bb-overlay'); if(ov){ ov.style.display='flex'; ov.innerHTML=`<div class="ts-card"><div class="ts-title">Game Over</div><div class="ts-sub">You cleared ${s.lines} line${s.lines===1?'':'s'} for ${s.score} points.</div><div class="ts-reward">${caps>0?('<span class="orb-ic"></span> +'+caps+' Orbs'):'Clear some lines to earn Orbs.'}</div><button class="ts-btn" onclick="bbStart()">Play again</button></div>`; }
-  if(caps>0) showToast('Block Blast: +'+caps+' Orbs!');
 }
-function bbCleanup(){ if(bbState){ if(bbState.raf) cancelAnimationFrame(bbState.raf); bbState.running=false; } if(bbKeyHandler){ document.removeEventListener('keydown', bbKeyHandler); bbKeyHandler=null; } bbState=null; }
+function bbLater(ms,fn){ const s=bbState, t=setTimeout(()=>{ s.timers.delete(t); if(bbState===s) fn(); },ms); s.timers.add(t); }
+function bbBegin(){
+  const s=bbState; s.running=true; s.over=false; s.menu=false; s.kept=false; s.fill=null;
+  if(auth.currentUser) auth.currentUser.getIdToken().then(t=>{ lastIdToken=t; }).catch(()=>{});   // (so the Orbs can still be sent while the page closes)
+  const now=performance.now();
+  if(s.art){ if(!fxStill()) s.art.forEach((a,i)=>{ if(a&&a.at<=now) bbPop(i,a.v,now+(7-Math.floor(i/8)+i%8)*22,3.5,3.5); }); s.art=null; }
+  bbOverlay(''); bbHud(); bbWake();
+}
+function bbResume(){ const s=bbState; if(!s||!s.kept) return; s.best0=UC.blastScore||0; s.topped=s.score>0&&s.score>=s.best0; s.dealtAt=performance.now(); bbBegin(); }
+function bbStart(){
+  const s=bbState; if(!s) return;
+  bbLetGo(false); bbBank(s,true);   // (New Game in the middle of one: that one is over)
+  s.timers.forEach(clearTimeout); s.timers.clear();
+  if(!s.art&&!fxStill()) (s.fill?s.fill.co:s.board).forEach((v,i)=>{ if(v) bbPop(i,v,performance.now()+(i>>3)*20,3.5,3.5); });
+  Object.assign(s,{ board:new Array(64).fill(0), tray:[null,null,null], score:0, shown:0, lines:0, combo:0, miss:0, trays:0, best0:UC.blastScore||0, topped:false, plan:null, fly:null, hover:null, lastPick:null, words:[], bars:[] });
+  s.held.hidden=true; s.land.fill(0);
+  bbBegin(); bbNext(performance.now()+(fxStill()?0:240)); bbKeep();
+}
+// Three new pieces, in three different colors
+function bbNext(at){
+  const s=bbState, colors=bbShuffle([1,2,3,4,5,6,7]);
+  s.tray=bbDeal(bbBits(s.board)).map((sh,i)=>({sh,co:colors[i]}));
+  while(s.tray.length<3) s.tray.push(null);
+  s.trays++; s.dealtAt=at;
+}
+
+// ---- dragging ----
+function bbXY(e){ const s=bbState, r=s.cv.getBoundingClientRect(); return [(e.clientX-r.left)*s.W/(r.width||1),(e.clientY-r.top)*s.H/(r.height||1)]; }
+function bbDown(e){
+  const s=bbState; if(!s||!s.running||s.over||s.menu||s.drag||e.button>0||gameBotActive('blockblast')) return;
+  const [x,y]=bbXY(e), i=[0,1,2].find(k=>{ const a=bbSlot(k); return Math.abs(x-a.x)<=a.w/2&&Math.abs(y-a.y)<=a.h/2; });
+  if(i===undefined||!s.tray[i]) return;
+  e.preventDefault(); bbLanded();
+  try{ s.cv.setPointerCapture(e.pointerId); }catch(err){}
+  const p=s.tray[i], a=bbSlot(i), c=s.cell, w=p.sh.w*c, h=p.sh.h*c, k=BB_SMALL;
+  // A mouse holds the piece where it took it. A finger would cover it, so there the piece floats above the finger and
+  // moves a little further than it, so the top of the board is no long way.
+  const mouse=e.pointerType==='mouse';
+  const fx=Math.max(0,Math.min(1,(x-(a.x-w*k/2))/(w*k))), fy=Math.max(0,Math.min(1,(y-(a.y-h*k/2))/(h*k)));
+  s.drag={ i, p, id:e.pointerId, mouse, x0:x, y0:y, x, y, at:performance.now(), fromX:a.x-w*k/2, fromY:a.y-h*k/2,
+    to:mouse?(px,py)=>[px-fx*w,py-fy*h]:(px,py)=>[a.x-w/2+(px-x)*1.3,y-(s.wide?.5:1)*c-h+(py-y)*1.35] };
+  if(s.lastPick&&s.lastPick.p===p) s.lastPick.n++; else s.lastPick={p,n:1};
+  if(s.lastPick.n===10) eggFind('indecisive');   // (an easter egg)
+  bbHold(p); bbSound('pick'); bbMove(e);
+}
+function bbMove(e){
+  const s=bbState, d=s&&s.drag; if(!d||e.pointerId!==d.id) return;
+  [d.x,d.y]=bbXY(e); bbWake();
+  const [x,y]=d.to(d.x,d.y); d.px=x; d.py=y;
+  // the nearest place it fits, less than one cell away (a finger that only taps, or brings the piece back, places nothing)
+  const b=bbBits(s.board), gx=(x-s.pad)/s.cell, gy=(y-s.pad)/s.cell; let best=null, far=.98;
+  if(d.mouse||Math.hypot(d.x-d.x0,d.y-d.y0)>s.cell*.25) for(let r=Math.ceil(gy-1);r<=gy+1;r++) for(let c=Math.ceil(gx-1);c<=gx+1;c++){ const m=Math.hypot(r-gy,c-gx); if(m<far&&bbFits(b,d.p.sh,r,c)){ far=m; best={r,c}; } }
+  const was=s.hover;
+  if(best&&was&&best.r===was.r&&best.c===was.c) return;
+  s.hover=best;
+  if(best){ const f=bbFull(d.p.sh,best.r,best.c); best.co=d.p.co; best.rows=f.rows; best.cols=f.cols; }
+}
+function bbUp(e){ const s=bbState; if(s&&s.drag&&e.pointerId===s.drag.id){ bbMove(e); bbLetGo(true); } }
+// Lets go of the piece in hand: into its place, or back to the tray
+function bbLetGo(put){
+  const s=bbState, d=s&&s.drag; if(!d) return;
+  const hv=put&&s.hover; s.drag=null; s.hover=null;
+  try{ if(s.cv.hasPointerCapture(d.id)) s.cv.releasePointerCapture(d.id); }catch(e){}
+  const now=performance.now(), at=bbHeldAt(d,now);
+  if(hv) bbPut(d.i,hv.r,hv.c,at);
+  else{ s.fly={ p:d.p, i:d.i, x0:at.x, y0:at.y, k0:at.k, x1:d.fromX, y1:d.fromY, k1:BB_SMALL, t0:now, ms:put!==false||at.k>.6?170:0 }; if(put) bbSound('back'); }
+  bbWake();
+}
+// Where the held piece is now: it grows out of the tray in the first moment
+function bbHeldAt(d,now){
+  const t=Math.min(1,(now-d.at)/110), e=1-(1-t)*(1-t), x=d.px===undefined?d.fromX:d.px, y=d.py===undefined?d.fromY:d.py;
+  return { x:d.fromX+(x-d.fromX)*e, y:d.fromY+(y-d.fromY)*e, k:BB_SMALL+(1-BB_SMALL)*e };
+}
+// Draws the piece on its own little canvas, which moves over the whole window
+function bbHold(p){
+  const s=bbState, c=s.cell, d=s.dpr, cv=s.held, x=cv.getContext('2d');
+  cv.width=Math.round(p.sh.w*c*d); cv.height=Math.round(p.sh.h*c*d); cv.style.width=p.sh.w*c+'px'; cv.style.height=p.sh.h*c+'px';
+  for(const [r,q] of p.sh.cells) x.drawImage(bbBlock(p.co),Math.round(q*c*d),Math.round(r*c*d));
+}
+function bbHeldTo(x,y,k){ const s=bbState, r=s.cv.getBoundingClientRect(), z=r.width/s.W||1; s.held.hidden=false; s.held.style.transform=`translate(${r.left+x*z}px,${r.top+y*z}px) scale(${k*z})`; }
+// A piece still on its way is there at once (the next one is picked up, or the window changes)
+function bbLanded(){ const s=bbState; if(!s.fly) return; if(s.fly.put) for(let i=0;i<64;i++) if(s.land[i]>performance.now()) s.land[i]=performance.now(); s.fly=null; s.held.hidden=true; }
+
+// ---- the rules ----
+// The rows and columns that are full once this piece is in
+function bbFull(sh,r,c){
+  const s=bbState, b=bbBits(s.board); for(let i=0;i<sh.h;i++) b[r+i]|=sh.bits[i]<<c;
+  const rows=[], cols=[]; let all=255; for(let i=0;i<8;i++){ all&=b[i]; if(b[i]===255) rows.push(i); }
+  for(let i=0;i<8;i++) if(all>>i&1) cols.push(i);
+  return {rows,cols};
+}
+// Puts piece i of the tray on the board. from: where it comes from (it flies the rest of the way)
+function bbPut(i,r,c,from){
+  const s=bbState, p=s&&s.tray[i]; if(!p||!s.running||s.over||!bbFits(bbBits(s.board),p.sh,r,c)) return false;
+  const sh=p.sh, now=performance.now(), ms=from?Math.min(90,30+Math.hypot(from.x-s.pad-c*s.cell,from.y-s.pad-r*s.cell)):0, land=now+ms, still=fxStill();
+  const full=bbFull(sh,r,c), lines=full.rows.length+full.cols.length, mx=c+(sh.w-1)/2, my=r+(sh.h-1)/2;
+  bbLanded();
+  if(from){ bbHold(p); s.fly={ p, put:true, x0:from.x, y0:from.y, k0:from.k, x1:s.pad+c*s.cell, y1:s.pad+r*s.cell, k1:1, t0:now, ms }; }
+  s.tray[i]=null; s.lastPick=null;
+  for(const [y,x] of sh.cells){ const at=(r+y)*8+c+x; s.board[at]=p.co; s.land[at]=land; }
+  let got=sh.n;
+  bbSound('put');
+  if(lines){
+    s.combo++; s.miss=0; s.lines+=lines; s.unpaid+=lines;
+    got+=bbPoints(lines,s.combo);
+    for(let y=0;y<8;y++) for(let x=0;x<8;x++) if(full.rows.includes(y)||full.cols.includes(x)){
+      const at=y*8+x; s.board[at]=0;
+      bbPop(at,p.co,land+(still?0:40+Math.hypot(x-mx,y-my)*26),mx,my,s.land[at]);
+    }
+    if(!still&&!document.hidden) for(const q of [...full.rows.map(v=>({row:v})),...full.cols.map(v=>({col:v}))]) s.bars.push({...q,t0:land,co:p.co});
+    const empty=!s.board.some(v=>v);
+    if(empty){ got+=300; if(!gameBotActive('blockblast')) eggFind('boardwipe'); }   // (an easter egg)
+    bbWords(lines,got,empty,mx,my,land);
+    if(lines>1&&!still&&shakeAllowed()) s.shake={t0:land,amp:Math.min(8,2*lines)};
+    bbSound('clear',{lines,combo:s.combo}); if(empty) bbSound('empty');
+    if(s.unpaid>=25) bbBank(s);
+  } else if(++s.miss>=3){ s.combo=0; s.miss=0; }   // (a combo lives through two pieces without a clear)
+  s.score+=got;
+  if(!s.topped&&s.best0>0&&s.score>s.best0){ s.topped=true; s.words.push({ t:'New best', x:4, y:.9, size:.62, co:'#ffd34d', t0:land+(lines?650:0), ms:1500, keep:true }); }
+  if(s.tray.every(q=>!q)) bbNext(land+(lines&&!still?180:60));
+  bbHud(); bbKeep(); bbWake();
+  const b=bbBits(s.board);
+  if(!s.tray.some(q=>q&&bbFitsAny(b,q.sh))) bbOver();
+  return true;
+}
+const BB_WORDS=['','Good','Great','Excellent','Amazing','Unbelievable'];
+function bbWords(lines,got,empty,mx,my,land){
+  const s=bbState, x=Math.max(1.6,Math.min(6.4,mx+.5)), y=Math.max(1.8,Math.min(6.9,my+.5));
+  s.words=s.words.filter(w=>w.keep);
+  s.words.push({ t:'+'+bbNum(got), x, y, size:.8, co:'#ffffff', t0:land+60, ms:1000, up:.9 });
+  const big=empty?'All Clear':lines>1?BB_WORDS[Math.min(5,lines)]:s.combo<=15&&s.combo%3===0?BB_WORDS[s.combo/3]:'';   // (one line gets a word at every third step of a combo)
+  const at=y>4.2?2.4:5.9;   // (the other half of the board, so the words don't cover the points)
+  if(big) s.words.push({ t:big, x:4, y:at, size:big.length>9?1:1.25, co:'#ffd34d', t0:land+140, ms:1150, pop:true });
+  if(s.combo>1) s.words.push({ t:s.combo>2?'Combo '+(s.combo-1):'Combo', x:4, y:at+(big?1:0), size:.74, co:'#7fe0ff', t0:land+200, ms:1150, pop:true });
+}
+// A block that breaks: it turns, shrinks and leaves a few small pieces (mx, my: the middle it's pushed away from)
+function bbPop(i,co,at,mx,my,from){
+  if(document.hidden) return;
+  const s=bbState, x=i%8, y=i>>3, a=Math.atan2(y-my,x-mx)+(Math.random()-.5);
+  s.pops.push({ i, co, at, from:from||0, dx:Math.cos(a)*.6, dy:Math.sin(a)*.6, turn:(Math.random()-.5)*2.4 });
+  if(fxStill()) return;
+  for(let k=0;k<3;k++){ const v=a+(Math.random()-.5)*2; s.bits.push({ x:x+.5, y:y+.5, vx:Math.cos(v)*(2+Math.random()*3), vy:Math.sin(v)*(2+Math.random()*3)-2.5, size:.1+Math.random()*.12, co, t0:at+30, ms:420+Math.random()*260, turn:Math.random()*6 }); }
+}
+// No piece left fits: the board fills up with blocks from the bottom, then the result
+function bbOver(){
+  const s=bbState; if(!s||s.over) return;
+  bbLetGo(false);
+  s.running=false; s.over=true; s.plan=null;
+  const best=UC.blastScore||0, top=s.score>best;
+  bbBank(s,true); bbKeep(); bbHud(); bbSound('over');
+  const still=fxStill(), now=performance.now(), wait=still?350:950;
+  s.words=[{ t:'No space left', x:4, y:4, size:.95, co:'#ffffff', t0:now+(still?0:450), ms:still?wait+500:wait+900, keep:true, pop:true }];
+  if(!still) s.fill={ t0:now+wait, co:Array.from({length:64},()=>1+Math.floor(Math.random()*7)) };
+  bbWake();
+  bbLater(wait+(still?250:750),()=>{
+    s.words=[]; bbWake();
+    bbOverlay(`<div class="ts-card bb-end"><div class="bb-endhead">${top?'New Best':'Game Over'}</div><div class="bb-endscore${s.score>=1e7?' long':''}">${bbNum(s.score)}</div>
+      ${top?'':`<div class="bb-endbest">${BB_ICONS.crown}${bbNum(best)}</div>`}
+      <div class="bb-endrow"><span>Lines</span><b>${bbNum(s.lines)}</b></div>${s.lines?`<div class="bb-endrow"><span>Orbs</span><b>+${CAP}${fmtOrbs(s.lines)}</b></div>`:''}
+      <button type="button" class="ts-btn" onclick="bbStart()">Play Again</button></div>`);
+  });
+}
+function bbShow(n){ const el=document.getElementById('bb-score'), t=bbNum(n); if(el){ el.textContent=t; el.classList.toggle('long',t.length>6); el.classList.toggle('longer',t.length>8); } }
+function bbHud(){
+  const s=bbState; if(!s) return;
+  const best=document.getElementById('bb-best'); if(best){ best.textContent=bbNum(Math.max(s.best0,UC.blastScore||0,s.score)); best.parentElement.classList.toggle('top',!!s.topped); }
+  s.countAt=performance.now(); s.countFrom=s.shown;
+  bbShow(s.shown);
+}
+
+// ---- drawing ----
+// One block: a flat face with four slanted edges, lit from the top left
+function bbBlock(co,small){
+  const s=bbState, key=co+(small?'s':''); if(s.blocks[key]) return s.blocks[key];
+  const n=Math.round(s.cell*s.dpr*(small?BB_SMALL:1)), cv=s.blocks[key]=document.createElement('canvas'), x=cv.getContext('2d'), base=BB_COLORS[co], e=Math.max(2,Math.round(n*.15)), g=Math.max(1,Math.round(n*.02));
+  cv.width=cv.height=n;
+  const a=g, z=n-g, side=(color,pts)=>{ x.fillStyle=color; x.beginPath(); pts.forEach(([u,v],i)=>i?x.lineTo(u,v):x.moveTo(u,v)); x.closePath(); x.fill(); };
+  x.fillStyle=darken(base,70); x.fillRect(0,0,n,n);
+  side(lighten(base,74),[[a,a],[z,a],[z-e,a+e],[a+e,a+e]]);
+  side(lighten(base,34),[[a,a],[a+e,a+e],[a+e,z-e],[a,z]]);
+  side(darken(base,30),[[z,a],[z,z],[z-e,z-e],[z-e,a+e]]);
+  side(darken(base,62),[[a,z],[a+e,z-e],[z-e,z-e],[z,z]]);
+  x.fillStyle=base; x.fillRect(a+e,a+e,z-a-2*e,z-a-2*e);
+  x.fillStyle='rgba(255,255,255,.1)'; x.fillRect(a+e,a+e,z-a-2*e,Math.round((z-a-2*e)*.45));
+  return cv;
+}
+// The empty board: drawn once, then copied
+function bbGround(){
+  const s=bbState; if(s.ground) return s.ground;
+  const cv=s.ground=document.createElement('canvas'), x=cv.getContext('2d'), d=s.dpr, c=s.cell*d, p=s.pad*d, n=Math.round(s.side*d), px=Math.max(1,Math.round(d));
+  cv.width=cv.height=n;
+  x.fillStyle='#16193a'; x.beginPath(); if(x.roundRect) x.roundRect(0,0,n,n,p*1.1); else x.rect(0,0,n,n); x.fill();
+  x.fillStyle='#1d2148'; x.fillRect(p,p,c*8,c*8);
+  for(let r=0;r<8;r++) for(let q=0;q<8;q++){ x.fillStyle='#23285a'; x.fillRect(Math.round(p+q*c)+px,Math.round(p+r*c)+px,Math.round(c)-px*2,Math.round(c)-px*2); x.fillStyle='#272d63'; x.fillRect(Math.round(p+q*c)+px*2,Math.round(p+r*c)+px*2,Math.round(c)-px*4,Math.round(c)-px*4); }
+  return cv;
+}
+function bbWake(){ const s=bbState; if(s&&!s.raf) s.raf=requestAnimationFrame(bbFrame); }
+function bbFrame(){
+  const s=bbState; if(!s) return; s.raf=0;
+  if(currentGameId!=='blockblast'||!document.body.contains(s.cv)){ bbCleanup(); return; }
+  if(s.drag&&gameBotActive('blockblast')) bbLetGo(false);
+  if(bbDraw(performance.now())) bbWake();
+}
+// Draws everything. Answers whether something still moves (then there's another picture after this one)
+function bbDraw(now){
+  const s=bbState, x=s.ctx, c=s.cell, p=s.pad, still=fxStill(); let busy=false;
+  const X=q=>p+q*c, big=(co,r,q)=>x.drawImage(bbBlock(co),X(q),X(r),c,c);
+  x.setTransform(s.dpr,0,0,s.dpr,0,0); x.clearRect(0,0,s.W,s.H);
+  if(s.shake){ const t=(now-s.shake.t0)/260; if(t>=1) s.shake=null; else{ busy=true; if(t>0){ const a=s.shake.amp*(1-t); x.translate(Math.sin(t*40)*a,Math.cos(t*33)*a*.6); } } }
+  x.drawImage(bbGround(),0,0,s.side,s.side);
+  // the start picture builds itself, block by block
+  if(s.art) s.art.forEach((a,i)=>{ if(!a) return; const t=(now-a.at)/260; if(t<1) busy=true; if(t<=0) return; const k=Math.min(1,t), e=1-(1-k)*(1-k), drop=(1-e)*.7; x.globalAlpha=e; big(a.v,(i>>3)-drop,i%8); });
+  x.globalAlpha=1;
+  // the board. Lines the held piece would clear show in its color.
+  const hv=s.hover, lit=(r,q)=>hv&&(hv.rows.includes(r)||hv.cols.includes(q)), glow=hv&&(hv.rows.length||hv.cols.length)?(still?.1:.1+.1*Math.sin(now/130)):0;
+  if(glow) busy=busy||!still;
+  if(!s.art) for(let i=0;i<64;i++){
+    const v=s.board[i]; if(!v) continue;
+    const r=i>>3, q=i%8, t=now-s.land[i]; if(t<0){ busy=true; continue; }
+    if(lit(r,q)){ big(hv.co,r,q); x.fillStyle=`rgba(255,255,255,${glow})`; x.fillRect(X(q),X(r),c,c); continue; }
+    big(v,r,q);
+    if(t<170&&!still){ busy=true; x.fillStyle=`rgba(255,255,255,${.38*(1-t/170)})`; x.fillRect(X(q),X(r),c,c); }
+  }
+  // where the held piece would go
+  if(hv&&s.drag){ for(const [y,q] of s.drag.p.sh.cells){ const on=lit(hv.r+y,hv.c+q); x.globalAlpha=on?.8:.4; big(hv.co,hv.r+y,hv.c+q); } x.globalAlpha=1; }
+  // cleared lines: a bright bar that gets thin, and the blocks breaking one after another
+  s.bars=s.bars.filter(b=>{
+    const t=(now-b.t0)/300; if(t>=1) return false; busy=true; if(t<0) return true;
+    const w=c*(1-t)*.9; x.globalAlpha=.75*(1-t); x.fillStyle='#ffffff';
+    if(b.row!==undefined) x.fillRect(p,X(b.row)+(c-w)/2,c*8,w); else x.fillRect(X(b.col)+(c-w)/2,p,w,c*8);
+    x.globalAlpha=1; return true;
+  });
+  s.pops=s.pops.filter(b=>{
+    const t=(now-b.at)/(still?200:320), r=b.i>>3, q=b.i%8; if(t>=1) return false; busy=true;
+    if(t<=0){ if(now>=b.from) big(b.co,r,q); return true; }
+    if(still){ x.globalAlpha=1-t; big(b.co,r,q); x.globalAlpha=1; return true; }
+    const e=t*(2-t), k=1-t*t; x.save(); x.globalAlpha=1-t*t*t; x.translate(X(q)+c/2+b.dx*e*c,X(r)+c/2+(b.dy*e+t*t*.5)*c); x.rotate(b.turn*e); x.drawImage(bbBlock(b.co),-c*k/2,-c*k/2,c*k,c*k); x.restore(); return true;
+  });
+  s.bits=s.bits.filter(b=>{
+    const t=(now-b.t0)/b.ms; if(t>=1) return false; busy=true; if(t<0) return true;
+    const v=t*b.ms/1000, z=b.size*c*(1-t*.6); x.save(); x.globalAlpha=1-t; x.translate(p+(b.x+b.vx*v)*c,p+(b.y+b.vy*v+7*v*v)*c); x.rotate(b.turn+t*4); x.fillStyle=lighten(BB_COLORS[b.co],30); x.fillRect(-z/2,-z/2,z,z); x.restore(); return true;
+  });
+  // the board fills up when the game is over
+  if(s.fill) for(let i=0;i<64;i++){ const t=(now-s.fill.t0-(7-(i>>3))*60-(i%8)*10)/140; if(t<1) busy=true; if(t<=0) continue; const k=Math.min(1,t); x.globalAlpha=k; big(s.fill.co[i],(i>>3)-(1-k)*.4,i%8); x.globalAlpha=1; }
+  // the tray: a piece with no place left is dark
+  const b=bbBits(s.board), sm=Math.round(c*BB_SMALL*s.dpr)/s.dpr;
+  if(!s.kept) s.tray.forEach((q,i)=>{
+    if(!q||(s.drag&&s.drag.i===i)||(s.fly&&s.fly.i===i&&now<s.fly.t0+s.fly.ms)) return;
+    const t=still?1:(now-s.dealtAt-i*70)/240; if(t<1) busy=true; if(t<=0) return;
+    const k=t>=1?1:1+2.7*Math.pow(t-1,3)+1.7*Math.pow(t-1,2), a=bbSlot(i);
+    x.save(); x.translate(a.x,a.y); x.scale(k,k); x.globalAlpha=bbFitsAny(b,q.sh)?1:.3;
+    for(const [r,o] of q.sh.cells) x.drawImage(bbBlock(q.co,true),o*sm-q.sh.w*sm/2,r*sm-q.sh.h*sm/2,sm,sm);
+    x.restore();
+  });
+  // points and words
+  s.words=s.words.filter(w=>{
+    const t=(now-w.t0)/w.ms; if(t>=1) return false; busy=true; if(t<0) return true;
+    const inn=Math.min(1,(now-w.t0)/(still?1:200)), k=w.pop&&!still?1+2.7*Math.pow(inn-1,3)+1.7*Math.pow(inn-1,2):1;
+    x.save(); x.globalAlpha=Math.min(1,inn*1.5)*Math.min(1,(1-t)*4); x.translate(p+w.x*c,p+(w.y-(w.up&&!still?w.up*t*(2-t):0))*c); x.scale(k,k);
+    x.font=`900 ${w.size*c}px ${s.font||(s.font=getComputedStyle(s.wrap).fontFamily)}`; x.textAlign='center'; x.textBaseline='middle'; x.lineJoin='round';
+    x.lineWidth=Math.max(3,w.size*c*.2); x.strokeStyle='#12153a'; x.strokeText(w.t,0,0); x.fillStyle=w.co; x.fillText(w.t,0,0); x.restore(); return true;
+  });
+  // the piece in hand, or on its way
+  if(s.drag){ const a=bbHeldAt(s.drag,now); if(now-s.drag.at<110) busy=true; bbHeldTo(a.x,a.y,a.k); }
+  else if(s.fly){ const f=s.fly, t=f.ms?Math.min(1,(now-f.t0)/f.ms):1, e=1-(1-t)*(1-t); if(t>=1){ s.fly=null; s.held.hidden=true; busy=true; } else{ busy=true; bbHeldTo(f.x0+(f.x1-f.x0)*e,f.y0+(f.y1-f.y0)*e,f.k0+(f.k1-f.k0)*e); } }
+  // the score counts up
+  if(s.shown!==s.score){ const t=still?1:Math.min(1,(now-s.countAt)/420), v=t>=1?s.score:Math.round(s.countFrom+(s.score-s.countFrom)*t*(2-t)); s.shown=v; bbShow(v); busy=true; }
+  return busy;
+}
+function bbCleanup(){
+  const s=bbState; if(!s) return;
+  if(s.raf) cancelAnimationFrame(s.raf);
+  s.timers.forEach(clearTimeout); removeEventListener('resize',s.onSize); s.sizes.disconnect();
+  if(s.running) bbBank(s,true);   // (closed in the middle: the lines so far are paid, the game itself waits on this device)
+  s.running=false; s.held.remove(); bbState=null;
+}
 
 // ============================================================
 //  SUDOKU  (one daily puzzle for everyone)
@@ -30734,7 +31183,13 @@ const GAME_ART = (() => {
     typing: box(0, 0, 160, 90, '#2f3b52') + ['QWERTY', 'ASDFGH'].map((r, y) => [...r].map((k, x) => { const X = 14 + x * 22.500 + y * 5, on = k === 'F'; return box(X, 12 + y * 24, 19, 20, on ? '#5b8cff' : '#e9edf5', 4) + word(X + 9.500, 26.500 + y * 24, 11, on ? '#fff' : '#38445c', k); }).join('')).join('') + box(40, 61, 80, 17, '#e9edf5', 4),
     aim: box(0, 0, 160, 90, '#27313f') + [[52, 48, 30], [118, 27, 17], [126, 68, 12]].map(([x, y, r]) => dot(x, y, r, '#e5483a') + dot(x, y, r * .7, '#fff') + dot(x, y, r * .4, '#e5483a')).join('') + '<path d="M52 30v12M52 54v12M34 48h12M58 48h12" stroke="#101720" stroke-width="3"/>',
     dailyword: box(0, 0, 160, 90, '#121213') + [['PLANT', 'xyxxg'], ['LIGHT', 'ggggg']].map(([w, k], y) => [...w].map((l, x) => { const X = 13 + x * 27, Y = 17 + y * 29; return box(X, Y, 25, 26, { x: '#3a3a3c', y: '#b59f3b', g: '#538d4e' }[k[x]]) + word(X + 12.500, Y + 19.500, 17, '#fff', l); }).join('')).join(''),
-    blockblast: box(0, 0, 160, 90, '#3c4f8f') + grid(['..rr....', 'yyrr..gg', 'yy..bbgg', 'ppppbbo.'], 9, 9, 18, (k, x, y) => k === '.' ? box(x, y, 16.500, 16.500, '#2a3868', 2) : box(x, y, 16.500, 16.500, { r: '#e8504a', y: '#f2b632', g: '#4fbf5b', b: '#4aa8f0', p: '#a765e0', o: '#f0853a' }[k], 2) + `<path d="M${x + 2} ${y + 2}h12.500l-3 3H${x + 5}v7l-3 3z" fill="#fff" opacity=".35"/>`),
+    blockblast: (() => {
+      const co = { r: '#e5484d', o: '#f0812b', y: '#f2bb2c', g: '#46b356', c: '#35b4e8', b: '#4368e0', p: '#9a55dc' };
+      const block = (n, more = '') => (k, x, y) => (co[k] ? `<g transform="translate(${x} ${y}) scale(${n / 10})"${more}><path d="M0 0h10v10H0z" fill="${co[k]}"/><path d="M0 0h10L8.5 1.5h-7z" fill="#fff" opacity=".5"/><path d="M0 0l1.5 1.500v7L0 10z" fill="#fff" opacity=".25"/><path d="M10 0v10L8.5 8.500v-7z" opacity=".22"/><path d="M0 10l1.5-1.500h7L10 10z" opacity=".4"/></g>` : '');
+      const rows = ['.pp.....', '.pp...c.', 'yy...ccc', 'rrr..rrr', 'gbb.oogg'];
+      return box(0, 0, 160, 90, '#16193a') + grid(rows.map(() => 'xxxxxxxx'), 0, -3, 20, (k, x, y) => box(x + .75, y + .75, 18.5, 18.5, '#262c62')) + grid(rows, 0, -3, 20, block(20)) +
+        grid(['rr'], 60, 57, 20, block(20, ' opacity=".4"')) + box(68, 36, 40, 20, '#000', 0, ' opacity=".3"') + grid(['rr'], 65, 31, 20, block(20));
+    })(),
     sudoku: box(0, 0, 160, 90, '#fff') + '<path d="M26.700 0v90M53.300 0v90M106.700 0v90M133.300 0v90M0 30h160" stroke="#bfc7d6" stroke-width="1.500"/><path d="M80 0v90M0 60h160" stroke="#344861" stroke-width="3"/>' + box(107.500, 30.750, 25, 27.750, '#bbdefb') + [[0, 0, 5], [1, 0, 3], [3, 0, 7], [0, 1, 6], [2, 1, 1], [3, 1, 9], [5, 1, 5], [1, 2, 9], [2, 2, 8], [5, 2, 6]].map(([x, y, n]) => word(13.300 + x * 26.700, 22.500 + y * 30, 20, '#344861', n)).join('') + word(120, 52.500, 20, '#325aaf', 4),
     connect4: box(0, 0, 160, 90, '#dfe9f7') + box(5, 4, 150, 86, '#2563d8', 8) + grid(['.......', '...y...', '..ryr..', '.ryyrr.'], 20, 16, 20, (k, x, y) => dot(x, y, 8, { '.': '#dfe9f7', r: '#e23b3b', y: '#f7c62f' }[k])),
     stack: box(0, 0, 160, 90, '#8ecdf0') + slab(44, 76, 36, '#4a6fd8', '#3553ab', '#2a4490') + slab(47, 64, 34, '#4f9be0', '#3a78b3', '#2f6496') + slab(50, 52, 32, '#4fc3c7', '#3a989b', '#2f7f82') + slab(52, 41, 30, '#62c987', '#489e67', '#3b8455') + slab(60, 24, 28, '#f4c04a', '#c99931', '#aa8025'),
@@ -31032,7 +31487,7 @@ const gameBotLocked = () => !!(gameBotOn && gameBotAllowed() && currentGameId &&
 // While BOT is on, the person's own moves don't reach the game: the keys games use, and the mouse, touch and typing on the
 // game itself. Everything around it still works: the bar at the top, a game's menus (BOT_MENUS: levels, fullscreen, play
 // again), scrolling, F11 and the other F keys, Escape, Tab, shortcuts, the chat over the game, and typing anywhere else.
-const BOT_MENUS = '.mz-bar, .mz-menu, .ts-btn, .sn-btn, .gd-btn, .mg-restart, .xm-lvl, .xm-back2, .gg-shoptab';
+const BOT_MENUS = '.mz-bar, .mz-menu, .bb-gear, .bb-menu, .ts-btn, .sn-btn, .gd-btn, .mg-restart, .xm-lvl, .xm-back2, .gg-shoptab';
 const BOT_KEYS = /^(Arrow(Up|Down|Left|Right)|Enter|Backspace|Delete|Spacebar)$/;
 // Is this part of the game itself, where BOT plays?
 function gameBotPlays(node) {
@@ -31572,121 +32027,51 @@ function gameBotMerge() {
   if (best) mergeMove(best);
 }
 
-// ---- Block Blast / Tetris (2-ply lookahead with s.next + Pierre Dellacherie / El-Tetris heuristic) ----
-let bbRotCache = null;
-function bbRotsOf(type) {
-  if (!bbRotCache) {
-    bbRotCache = {};
-    for (const t of BB_TYPES) {
-      const seen = new Set(), out = [];
-      let m = bbMatrix(t);
-      for (let i = 0; i < 4; i++) {
-        const k = m.map(r => r.map(v => v ? '1' : '0').join('')).join('/');
-        if (!seen.has(k)) { seen.add(k); out.push(m); }
-        m = bbRotate(m);
-      }
-      bbRotCache[t] = out;
-    }
+// ---- Block Blast (tries every order and place for the pieces in the tray; what they can always do is fit, see bbDeal) ----
+// How good a board is to go on with: few edges, few blocks, and room for as many pieces as possible
+function bbBotRate(b, deep) {
+  let edges = 0, v = 0;
+  for (let r = 0; r < 8; r++) {
+    let x = b[r] ^ (b[r] >> 1) & 127;
+    for (x &= 127; x; x &= x - 1) edges++;
+    if (r < 7) for (x = b[r] ^ b[r + 1]; x; x &= x - 1) edges++;
   }
-  return bbRotCache[type] || [];
+  v = -edges - bbCount(b) * .5;
+  if (deep) for (const sh of BB_SHAPES) if (bbFitsAny(b, sh)) v += sh.often * .6;
+  return v;
 }
-function bbCollideGrid(grid, cols, rows, m, px, py) {
-  for (let r = 0; r < m.length; r++) for (let c = 0; c < m[r].length; c++) {
-    if (!m[r][c]) continue;
-    const x = px + c, y = py + r;
-    if (x < 0 || x >= cols || y >= rows) return true;
-    if (y >= 0 && grid[y][x]) return true;
-  }
-  return false;
-}
-function bbEvalBoard(g, cols, rows, landingHeight, lines) {
-  let rowTrans = 0, colTrans = 0, holes = 0, wells = 0;
-  for (let r = 0; r < rows; r++) {
-    let prev = 1;
-    for (let c = 0; c < cols; c++) {
-      const cur = g[r][c] ? 1 : 0;
-      if (cur !== prev) rowTrans++;
-      prev = cur;
-    }
-    if (prev === 0) rowTrans++;
-  }
-  for (let c = 0; c < cols; c++) {
-    let prev = 0, seen = false;
-    for (let r = 0; r < rows; r++) {
-      const cur = g[r][c] ? 1 : 0;
-      if (cur !== prev) colTrans++;
-      prev = cur;
-      if (cur) seen = true;
-      else if (seen) holes++;
-    }
-    if (prev === 0) colTrans++;
-  }
-  for (let c = 0; c < cols; c++) {
-    for (let r = 0; r < rows; r++) {
-      if (g[r][c]) continue;
-      if ((c === 0 || !!g[r][c - 1]) && (c === cols - 1 || !!g[r][c + 1])) {
-        let depth = 0;
-        for (let rr = r; rr < rows && !g[rr][c]; rr++) depth++;
-        wells += depth;
+function bbBotPlan(b, list) {
+  let now = [{ b, list, path: [], v: 0 }], last = now;
+  while (now.length) {
+    const next = new Map();
+    for (const st of now) for (const p of st.list) {
+      const rest = st.list.filter(q => q !== p);
+      for (const [r, c] of bbSpots(st.b, p.sh)) {
+        const after = bbAfter(st.b, p.sh, r, c), key = after.join() + '|' + rest.map(q => q.i).join(), v = st.v + after.lines * 4;
+        const old = next.get(key);
+        if (!old || v > old.v) next.set(key, { b: after, list: rest, path: [...st.path, [p.i, r, c]], v });
       }
     }
+    if (!next.size) break;
+    last = [...next.values()].map(s => ({ s, t: s.v + bbBotRate(s.b) })).sort((a, z) => z.t - a.t).slice(0, 40).map(x => x.s);
+    now = last[0].list.length ? last : [];
   }
-  return -4.500158825 * landingHeight + 3.418126810 * lines - 3.217888286 * rowTrans
-       - 9.348695305 * colTrans - 7.899265427 * holes - 3.385597224 * wells;
-}
-function bbPlacements(grid, cols, rows, type) {
-  const rots = bbRotsOf(type), res = [];
-  for (const m of rots) {
-    const w = m[0].length, h = m.length;
-    for (let x = 0; x <= cols - w; x++) {
-      let y = -1;
-      if (bbCollideGrid(grid, cols, rows, m, x, y)) continue;
-      while (!bbCollideGrid(grid, cols, rows, m, x, y + 1)) y++;
-      let topOut = false;
-      const g = new Array(rows);
-      for (let r = 0; r < rows; r++) g[r] = grid[r].slice();
-      for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
-        if (!m[r][c]) continue;
-        if (y + r < 0) { topOut = true; break; }
-        g[y + r][x + c] = 1;
-      }
-      if (topOut) continue;
-      let lines = 0;
-      for (let r = rows - 1; r >= 0; r--) {
-        let full = true;
-        for (let c = 0; c < cols; c++) if (!g[r][c]) { full = false; break; }
-        if (full) { g.splice(r, 1); g.unshift(new Array(cols).fill(null)); lines++; r++; }
-      }
-      const landingHeight = rows - (y + (h - 1) / 2);
-      res.push({ m, x, y, g, sc: bbEvalBoard(g, cols, rows, landingHeight, lines) });
-    }
-  }
-  return res;
+  const done = last.filter(s => !s.list.length);
+  if (!done.length) return bbSolve(b, list) || last[0].path;
+  return done.map(s => ({ s, t: s.v + bbBotRate(s.b, true) })).sort((a, z) => z.t - a.t)[0].s.path;
 }
 function gameBotBlockBlast() {
-  const s = bbState; if (!s) return;
-  if (!s.running) { if (!s.over) bbStart(); return; }
-  if (!s.piece) return;
-  const p1 = bbPlacements(s.grid, s.cols, s.rows, s.piece.type);
-  if (!p1.length) return;
-  p1.sort((a, b) => b.sc - a.sc);
-  let best = p1[0];
-  if (s.next) {
-    const top = p1.slice(0, 6);
-    let bestCombined = -Infinity;
-    for (const c1 of top) {
-      const p2 = bbPlacements(c1.g, s.cols, s.rows, s.next);
-      if (!p2.length) continue;
-      let best2 = -Infinity;
-      for (const c2 of p2) if (c2.sc > best2) best2 = c2.sc;
-      const total = c1.sc * 0.25 + best2;
-      if (total > bestCombined) { bestCombined = total; best = c1; }
-    }
-  }
-  s.piece.m = best.m;
-  s.piece.x = best.x;
-  s.piece.y = Math.min(s.piece.y, best.y);
-  bbHard();
+  const s = bbState; if (!s || s.menu) return;
+  if (!s.running) { if (!s.over) { if (s.kept) bbResume(); else bbStart(); } return; }
+  if (s.drag) bbLetGo(false);
+  if (s.fly && performance.now() < s.fly.t0 + s.fly.ms) return;
+  const key = s.board.join('') + s.tray.map(p => (p ? 1 : 0)).join('');
+  if (!s.plan || !s.plan.moves.length || s.plan.key !== key) s.plan = { moves: bbBotPlan(bbBits(s.board), s.tray.map((p, i) => p && { sh: p.sh, i }).filter(Boolean)) };
+  const m = s.plan.moves.shift(); if (!m) return;
+  const p = s.tray[m[0]], a = bbSlot(m[0]);
+  const plan = s.plan;
+  bbPut(m[0], m[1], m[2], { x: a.x - p.sh.w * s.cell * BB_SMALL / 2, y: a.y - p.sh.h * s.cell * BB_SMALL / 2, k: BB_SMALL });
+  plan.key = s.board.join('') + s.tray.map(q => (q ? 1 : 0)).join('');
 }
 
 // ---- Orb Crush (evaluates every adjacent swap + multi-cascade score) ----
@@ -32404,6 +32789,9 @@ const EGGS = [
   // v4.95 (Slapfall's Castle)
   { id: 'humancannon', t: 'e', name: 'Human Cannonball', how: 'Shoot yourself out of the Castle\'s cannon in Slapfall.', hint: 'Slapfall\'s cannon isn\'t only for cannonballs.' },
   { id: 'ownthrone', t: 'm', name: 'Heavy Is the Head', how: 'Stand still on the throne in Slapfall\'s Castle for 10 seconds.', hint: 'The Castle in Slapfall has an empty seat.' },
+  // Block Blast
+  { id: 'boardwipe', t: 'h', name: 'Not a Block Left', how: 'Clear the whole board in Block Blast, so that no block is left.', hint: 'Leave nothing behind in Block Blast.' },
+  { id: 'indecisive', t: 'e', name: 'Second Thoughts', how: 'Pick up the same piece in Block Blast 10 times without placing it.', hint: 'You don\'t have to place a piece in Block Blast the first time you pick it up.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -32796,6 +33184,8 @@ function eggEffect(id, first) {
     case 'dinnerbell': eggToast('Dinner Bell', 'Nobody is coming to eat.'); return;
     case 'humancannon': eggToast('Human Cannonball', 'Mind the landing.'); return;
     case 'ownthrone': eggToast('Heavy Is the Head', 'There is no crown yet.'); return;
+    case 'boardwipe': eggToast('Not a Block Left', 'All 64 cells are empty.'); return;
+    case 'indecisive': eggToast('Second Thoughts', 'Any place will do.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -32945,6 +33335,7 @@ const EGG_GROUPS = [
   ['Forwarding & hacking (December 2026)', ['oldnews', 'fresheyes']],
   ['Slapfall (v4.94)', ['openshut', 'coldfeet', 'dinnerbell']],
   ['Slapfall\'s Castle (v4.95)', ['humancannon', 'ownthrone']],
+  ['Block Blast (December 2026)', ['boardwipe', 'indecisive']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

@@ -124,7 +124,8 @@ check('v4.78: UPDATES has 4.78, EGGS total is at least 105, every egg is in a gr
   await until(() => !!document.getElementById('bb-overlay') && !!bbState, 4000);
   bbStart();
   bbOver();
-  await wait(100);
+  await until(() => !!document.querySelector('#bb-overlay .bb-end .ts-btn'), 4000);   // (first the board fills up)
+  await wait(400);
   const bbOv = document.getElementById('bb-overlay');
   const bbBtn = bbOv && bbOv.querySelector('.ts-btn');
   const bbZ = parseInt(getComputedStyle(bbOv).zIndex, 10) || 0;

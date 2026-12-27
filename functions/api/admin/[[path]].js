@@ -1416,6 +1416,7 @@ const EGGS = {
   oldnews: 'e', fresheyes: 'e',                                            // v4.93: a forward of something more than 5 days old, all 3 new pictures in one hack
   openshut: 'e', coldfeet: 'm', dinnerbell: 'e',                           // v4.94: Slapfall (Daily Rewards opened and closed 5 times, 15 seconds still on the ice, the gong rung 5 times)
   humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
+  boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
   ringring: 'e', micflick: 'm', plusone: 'm',                              // v4.92: voice calls (joining one, the microphone 10 times) and the Join button
   manytitles: 'm', emptypockets: 'e',                                     // v4.89: 3 titles worn in a minute, "nothing" searched in the Inventory
   xyzzy: ['m', '7d76c6d11ed06a3e671afa826c4f88f4e8227fdef446cbd576a3428967e45af9'],

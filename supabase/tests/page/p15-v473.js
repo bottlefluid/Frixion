@@ -179,10 +179,10 @@ gameBotSet(true);
 check('BOT Blox Merge: plays fast and builds tiles', !!(await until(() => mergeState && mergeState.score >= 120 && mergeState.highest >= 32, 6000)), mergeState && { score: mergeState.score, highest: mergeState.highest });
 closeGame();
 
-// Block Blast (Tetris): 2-ply Dellacherie places pieces & clears lines cleanly without topping out
+// Block Blast: places the three pieces and clears lines without running out of room
 openGame('blockblast');
 gameBotSet(true);
-check('BOT Block Blast: places pieces & clears lines with 0 top-outs', !!(await until(() => bbState && bbState.running && !bbState.over && bbState.lines >= 1, 8000)), bbState && { lines: bbState.lines, score: bbState.score, over: bbState.over });
+check('BOT Block Blast: places its pieces and clears lines, and the game goes on', !!(await until(() => bbState && bbState.running && !bbState.over && bbState.lines >= 1, 8000)), bbState && { lines: bbState.lines, score: bbState.score, over: bbState.over });
 closeGame();
 
 // Stack Tower: 100% pixel-perfect stack (zero width lost)
