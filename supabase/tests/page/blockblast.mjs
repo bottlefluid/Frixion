@@ -1,4 +1,4 @@
-// Block Blast with a real mouse or a real finger: node blockblast.mjs desk|up|phone (in a copy of Frixion, see _cloud/test.md)
+// Block Blast with a real mouse or a real finger: node blockblast.mjs desk|up|phone (against a local copy of Frixion)
 import { launch, sleep } from './browsers.mjs';
 const kind = process.argv[2] || 'desk', touch = kind !== 'desk', skip = process.argv[3] || '';
 const X = await launch(touch ? 9491 : 9492, process.env.WHO || 'Tester', touch ? { phone: kind === 'up' ? 'up' : true } : { size: process.env.SIZE || '1280,800' });
