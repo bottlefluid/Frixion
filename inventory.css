@@ -57,7 +57,7 @@ body.shop-theme-active .inv-me-av { background: linear-gradient(var(--bg-seconda
 .inv-chip span { margin-left: 3px; font-weight: 600; color: var(--text-muted); }
 .inv-chip:hover { background: var(--bg-modifier-hover); }
 .inv-chip.is-none { color: var(--text-muted); }
-.inv-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.inv-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
 .inv-chip[aria-pressed="true"] span { color: inherit; }
 
 .inv-head { display: flex; align-items: baseline; gap: 10px; margin: 8px 0 14px; }

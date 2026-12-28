@@ -139,7 +139,9 @@ export function model(url) {
 // a renderer is thrown away, or it stays in memory. Everything stays usable, a renderer that is still open sends it to the
 // graphics card again.
 const loose = g => g.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const t of [o.material.map, o.material.emissiveMap]) if (t) t.dispose(); o.material.dispose(); });
+const spriteOne = new THREE.Sprite();   // (every sprite of three.js shares this one's square, so it outlives a renderer as well)
 export function freeShared() {
+  spriteOne.geometry.dispose();
   for (const e of textures.values()) e.t.dispose();
   for (const x of [...drawn.values(), ...blocks.values(), ...Object.values(made), ...Object.values(mats)]) x.dispose();
   for (const m of models.values()) m.then(x => loose(x.group), () => {});

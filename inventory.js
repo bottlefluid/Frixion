@@ -18,7 +18,7 @@ let frame = 0, cssReady = null;
 function loadCss() {
   if (!cssReady) cssReady = new Promise((ok, bad) => {
     const l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = 'inventory.css?v=3'; l.onload = ok;
+    l.rel = 'stylesheet'; l.href = 'inventory.css?v=4'; l.onload = ok;
     l.onerror = () => { cssReady = null; l.remove(); bad(new Error('inventory.css did not load')); };
     document.head.appendChild(l);
   });

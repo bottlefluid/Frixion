@@ -3949,10 +3949,11 @@ async function bankRoute(env, b) {
 
   if (action === 'gubby_owner_inspect') {
     const to = String(b.to || '').trim();
+    if (!USERNAME.test(to)) fail(404, 'No account has that username.');
     const [prof, them, guDoc, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, gubbyUserPath(to), GUBBY_GLOBAL_PATH]);
     const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
     if (!isRealOwner(u)) fail(403, 'Owner only.');
-    if (!USERNAME.test(to) || !them) fail(404, 'No account has that username.');
+    if (!them) fail(404, 'No account has that username.');
     const { mainCard, totalUnits } = await loadMainCardAndGubby(env, to, them.data);
     const stats = gubbyStatsPayload(gDoc && gDoc.data, guDoc && guDoc.data, totalUnits);
     return { ok: true, target: to, mainCardLast4: mainCard ? mainCard.number.slice(-4) : '', ...stats };

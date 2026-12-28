@@ -53,7 +53,7 @@
 .vc-join { height: 38px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--online); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .16s ease; }
 .vc-join:hover { background: color-mix(in srgb, var(--online) 82%, #000); }
 .vc-join[data-vc="leave"] { background: var(--bg-modifier-selected); color: var(--text-normal); }
-.vc-hold { height: 42px; padding: 0 18px; border: 0; border-radius: 21px; background: var(--accent); color: #fff; font: inherit; font-size: 14px; font-weight: 600; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.vc-hold { height: 42px; padding: 0 18px; border: 0; border-radius: 21px; background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-size: 14px; font-weight: 600; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .vc-hold:active { background: var(--online); }
 /* next to a shared screen: one row */
 #call-stage.slim { flex-direction: row; justify-content: space-between; gap: 10px; padding: 8px 12px; }

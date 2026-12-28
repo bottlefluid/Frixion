@@ -51,7 +51,7 @@
     if (!err) return fail('unknown', 'Something went wrong.');
     const code = err.code || '', msg = err.message || String(err);
     if (code === '42501' || /permission denied|row-level security/i.test(msg)) return fail('permission-denied', 'Missing or insufficient permissions.');
-    if (code === 'P0002') return fail('not-found', msg);
+    if (code === 'P0002') return fail('not-found', 'That was deleted.');   // (people see this text; msg is "no document at servers/...")
     if (code === '23505') return fail('already-exists', msg);
     if (code === 'FX409') return fail('failed-precondition', msg);
     if (code === 'FX400' || code === '22023' || code === '22P02') return fail('invalid-argument', msg);
@@ -162,7 +162,8 @@
         const was = how === 'previous' ? getPath(this._prev, p) : undefined;
         setPath(out, p, was === undefined ? null : dec(was, this.ref.firestore));
       }
-      return out;
+      const shape = this.ref.firestore && this.ref.firestore._shape;   // (the page's own check of what a document holds)
+      return shape ? shape(this.ref.path, out) : out;
     }
     get(field, o) {
       if (this._raw == null) return undefined;
@@ -499,6 +500,7 @@
 
     let rtAuthP = null, rtAuthAt = 0;
     const db = {
+      _shape: opts.shape || null,
       FieldValue, Timestamp, FieldPath,
       collection: p => new CollectionReference(db, p),
       doc: p => new DocumentReference(db, p),

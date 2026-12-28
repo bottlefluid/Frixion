@@ -273,6 +273,10 @@ function syncJailUiState() {
   document.body.classList.toggle('is-jailed', jailed);
   document.body.classList.toggle('jail-white', forceWhite);
 
+  // (out right when the time is up, not with the next look at the server)
+  clearTimeout(st.jailEndTimer);
+  if (jailed) st.jailEndTimer = setTimeout(() => { syncJailUiState(); refreshHackStatus(); }, Math.min(Number(st.data.jail.until) - Date.now() + 300, 2e9));
+
   if (jailed) {
     if (forceWhite) {
       // Force white theme (solitary confinement)
@@ -1745,6 +1749,7 @@ window.hackResetOnLogout = function () {
   if (st.pollTimer) clearInterval(st.pollTimer);
   if (st.onlineTimer) clearInterval(st.onlineTimer);
   st.pollTimer = st.onlineTimer = null;
+  clearTimeout(st.jailEndTimer);
   st.data = null;
   st.loading = null;
   window.hackDiscoveredBlackMarket = false;

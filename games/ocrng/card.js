@@ -65,7 +65,7 @@ export function makeGl(canvas, level, touch) {
   for (const o of [{ antialias: !bare && c.gl > 1 && (level !== 'low' || touch), powerPreference: 'high-performance' }, { antialias: false, stencil: false, powerPreference: 'default' }]) { try { return new THREE.WebGLRenderer({ canvas, ...o }); } catch (e) { console.warn(e.message); } }
   throw said(NO_3D());
 }
-export const leave = () => { bare = false; };   // (the game was closed)
+export const leave = () => { bare = false; if (unhear) unhear(); unhear = null; };   // (the game was closed)
 export function setLevel(gl, level) { bare = level === 'lowest'; gl.shadowMap.enabled = shadows(gl, level); }
 export const shadows = (gl, level) => (level === 'medium' || level === 'high') && gl.capabilities.isWebGL2;
 // How many real pixels one page pixel gets on Very low: about 1100 x 620 in all, whatever the screen
@@ -91,14 +91,17 @@ export async function warm(gl, scene, camera, { root = scene, step = () => {}, o
 export const gaveUp = gl => !!gl && gl.getContext().isContextLost();
 let last = 0, away = 0; if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) away = Date.now(); });
 // What comes back opens the game again on that level, for a card that can't do the one it was opened with.
+// (three.js remembers every renderer that drew something shared, and this listener would keep the whole closed game with it: leave() takes it away)
+let unhear = null;
 export function onLost(gl, game, levelNow, { closed, again, end }) {
-  gl.domElement.addEventListener('webglcontextlost', () => {
+  const lost = () => {
     if (closed()) return; const go = () => {
       if (closed()) return; known = null; const level = levelNow(), n = Date.now(), twice = level === 'lowest' && n - last < 90000;
       if (document.hidden) { document.addEventListener('visibilitychange', () => setTimeout(go, 300), { once: true }); return; }
       let to = level; if (n - away > 4000) { last = n; trouble(game, to = lower(level)); }
       if (twice || !card().gl) end('The graphics card stopped. Restart the browser, then try again.'); else again(to);
     }; setTimeout(go, 400);
-  });
+  };
+  gl.domElement.addEventListener('webglcontextlost', lost); unhear = () => gl.domElement.removeEventListener('webglcontextlost', lost);
   return to => { trouble(game, to); again(to); };
 }

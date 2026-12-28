@@ -16,7 +16,7 @@ const npmFile = url => { for (const [re, pkg] of FILES) { const m = re.exec(url)
 const PHONE = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
 
 // args: more flags for the browser. init: a script that runs before the page's own. (without a mouse, Linux's headless browser would
-// get the page's touch look)
+// get the page's touch look). PAGE_INIT: the same from outside, for every script that uses this.
 export async function launch(port, who, { size = WIN ? '1280,720' : '960,540', phone = false, graphics = 'low', args = [], init = '' } = {}) {
   fs.mkdirSync(OUT, { recursive: true }); const profile = path.resolve(OUT, 'profile-' + port);
   // (always private: a fresh Edge profile signs itself in through Windows and brings the user's extensions along)
@@ -35,9 +35,10 @@ export async function launch(port, who, { size = WIN ? '1280,720' : '960,540', p
   };
   const ev = async x => { const r = (await send('Runtime.evaluate', { expression: `(async () => { ${x} })()`, awaitPromise: true, returnByValue: true, userGesture: true })).result; return r.exceptionDetails ? 'ERROR ' + String((r.exceptionDetails.exception || {}).description || r.exceptionDetails.text).slice(0, 600) : r.result.value; };
   await send('Runtime.enable'); await send('Page.enable'); if (NPM) await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('frx_push_asked', '1'); if (!localStorage.getItem('slapfall.settings')) localStorage.setItem('slapfall.settings', '{"graphics":"${graphics}"}'); } catch (e) {} ${init}` });
+  if (+process.env.CLOCK_MS) await send('Page.addScriptToEvaluateOnNewDocument', { source: `{ const D = Date, off = ${+process.env.CLOCK_MS}; window.Date = class Date extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }; }` });   // (a page that believes it's another day)
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('frx_push_asked', '1'); if (!localStorage.getItem('slapfall.settings')) localStorage.setItem('slapfall.settings', '{"graphics":"${graphics}"}'); } catch (e) {} ${init} ${process.env.PAGE_INIT || ''}` });
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  if (phone) { const [w, h] = phone === 'up' ? [390, 844] : [844, 390]; await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await send('Emulation.setTouchEmulationEnabled', { enabled: true }); await send('Emulation.setUserAgentOverride', { userAgent: PHONE }); }
+  if (phone) { const [w, h] = process.env.PHONE_SIZE ? process.env.PHONE_SIZE.split(',').map(Number) : phone === 'up' ? [390, 844] : [844, 390]; await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await send('Emulation.setTouchEmulationEnabled', { enabled: true }); await send('Emulation.setUserAgentOverride', { userAgent: PHONE }); }
   await send('Page.navigate', { url: URL0 });
   for (let i = 0; i < 80; i++) { if (await ev("return typeof orbsCall === 'function' && !!document.getElementById('auth-screen')") === true) break; await sleep(300); } await sleep(1000);
   await ev(`window.zz = ms => new Promise(r => setTimeout(r, ms));

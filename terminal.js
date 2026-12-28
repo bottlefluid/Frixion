@@ -185,6 +185,8 @@ async function execTerminalDm(targetRaw, textRaw) {
     const tl = messageTooLong(msgText);
     if (tl) return { err: tl };
   }
+  if (typeof isSiteMuted === 'function' && isSiteMuted()) return { err: siteMuteText() };
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return { err: 'Account bricked. Add a payment method to send DMs.' };
   const snap = await db.collection('users').doc(target).get();
   if (!snap.exists || (snap.data() && snap.data().terminated === true)) {
     return { err: `User "${target}" not found.` };
@@ -203,13 +205,11 @@ async function execTerminalDm(targetRaw, textRaw) {
     }
     db.collection('users').doc(myUid).update({ 'stats.dmsStarted': FieldValue.increment(1) }).catch(() => {});
   }
-  await ref.collection('messages').add({
-    text: typeof applyMessageFilter === 'function' ? applyMessageFilter(msgText) : msgText,   // same word filter as chat
-    uid: myUid,
-    username: myProfile.username,
-    createdAt: FieldValue.serverTimestamp(),
-  });
-  await ref.update({ updatedAt: FieldValue.serverTimestamp() });
+  const text = applyMessageFilter(msgText);   // same word filter as chat
+  // (with the chat list's line, or it stays quiet for the other one)
+  const sent = await addConvMessage(ref, { text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, { text: previewForMessage({ text }), username: myProfile.username });
+  pushOut({ kind: 'dm', id: ref.id, mid: sent.id });
+  db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1), 'stats.messagesSent': FieldValue.increment(1), 'dailyStats.messagesSent': FieldValue.increment(1) }).catch(() => {});
   return { msg: `Sent DM to @${target}.` };
 }
 
@@ -369,7 +369,7 @@ async function runTerminalCommand(raw, ctx) {
       return { done: true };
     }
     const clean = rest.toLowerCase().replace(/^frixion[\s_-]*/, '');
-    const p = plans[clean];
+    const p = Object.prototype.hasOwnProperty.call(plans, clean) && plans[clean];
     if (!p) {
       pushLines(lines, { t: 'err', s: 'Usage: purchase <plan> (frixion-go, frixion-plus, frixion-pro, frixion-ultra, frixion-max)' });
       return { done: true };
@@ -460,7 +460,9 @@ function ensureFullscreenTerminalDOM() {
     renderFullscreenTerminal();
     try {
       const ctx = { lines: fsState.lines, pending: fsState.pending, owner: typeof myUid !== 'undefined' ? myUid : 'user' };
-      const res = await runTerminalCommand(val, ctx);
+      const run = runTerminalCommand(val, ctx);
+      renderFullscreenTerminal();   // (the command itself shows right away, its answer when it's there)
+      const res = await run;
       fsState.pending = ctx.pending;
       renderFullscreenTerminal();
       if (res.exit) closeFullscreenTerminal();
@@ -611,6 +613,7 @@ function wireChatTerminalEl(rowWrap, m) {
       ev.stopPropagation();
       const raw = inp.value;
       if (inp.disabled) return;
+      if (document.activeElement === inp) inp.dataset.sent = '1';   // (the card is drawn again with the answer: the cursor goes back in)
       inp.disabled = true;
       const lines = Array.isArray(m.terminal.lines) ? m.terminal.lines.map(x => ({ ...x })) : [...TERM_HEADER];
       const ctx = {
@@ -638,7 +641,7 @@ function wireChatTerminalEl(rowWrap, m) {
       } catch (err) {
         if (typeof toast === 'function') toast((err && err.message) || 'Terminal update failed.', 'error');
       } finally {
-        if (inp) { inp.value = ''; inp.disabled = false; }
+        if (inp.isConnected) { inp.value = ''; inp.disabled = false; if (inp.dataset.sent) inp.focus(); } delete inp.dataset.sent;
       }
     };
   }

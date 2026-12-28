@@ -167,7 +167,34 @@ const sbFetch = (url, o) => fetch(url, document.visibilityState === 'hidden' && 
 const sbClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { accessToken: supabaseToken, global: { fetch: sbFetch } });
 // (v4.64's copy on this device is fdb's now: it keeps accounts and profiles between visits for logging in when the
 // database is out for the day, and answers get({ source: 'cache' }))
-const db = createFdb(sbClient, { signedIn: () => !!auth.currentUser, uid: () => auth.currentUser && auth.currentUser.uid });
+// What a server, channel, group and so on may hold. Whoever may change one can save anything in it, without this page too, and one
+// name that isn't text used to stop a whole list for everyone in it. So a field of the wrong kind counts as not set, for every reader.
+// s text, n number, b yes/no, t time, l list of texts, o object, S / L object of texts / of lists of texts,
+// R roles, W who may do what in a channel, M the last message, A AutoMod
+const DOC_SHAPES = (() => {
+  const server = { name: 's', iconUrl: 's', description: 's', inviteCode: 's', ownerId: 's', createdAt: 't', memberCount: 'n', members: 'l', vanished: 'l', apps: 'l', bannedUsers: 'l', roles: 'R', memberRoles: 'L', nicknames: 'S', timeouts: 'o', banInfo: 'o', automod: 'A' };
+  const channel = { name: 's', type: 's', topic: 's', categoryId: 's', position: 'n', slowmode: 'n', createdAt: 't', lastMessageAt: 't', visibleToRoles: 'l', overwrites: 'W', lastMessage: 'M', discord: 'o' };
+  const chat = { name: 's', iconUrl: 's', ownerId: 's', participants: 'l', createdAt: 't', updatedAt: 't', lastMessageAt: 't', lastMessage: 'M' };
+  return { servers: server, serverCards: server, dms: chat, groupDMs: chat, channels: channel, categories: { name: 's', position: 'n', createdAt: 't' },
+    threads: { name: 's', channelId: 's', starterId: 's', starterUid: 's', createdBy: 's', createdAt: 't', lastMessageAt: 't', messageCount: 'n', members: 'l', lastMessage: 'M' },
+    mentions: { server: 's', channel: 's', thread: 's', text: 's', at: 't' },
+    events: { name: 's', description: 's', place: 's', channelId: 's', createdBy: 's', createdAt: 't', startAt: 'n', endAt: 'n', interested: 'l' } };
+})();
+const isTime = v => v instanceof createFdb.Timestamp, isObj = v => !!v && typeof v === 'object' && !Array.isArray(v) && !isTime(v), isText = v => typeof v === 'string';
+const shaped = (kinds, v) => { let out = v; for (const k in kinds) if (v[k] !== undefined && v[k] !== null) { const r = SHAPE_OK[kinds[k]](v[k]); if (r === true) continue; if (out === v) out = { ...v }; if (r) out[k] = r.is; else delete out[k]; } return out === v || { is: out }; };
+const eachShaped = (v, ok) => { let same = true; const out = {}; for (const k of Object.keys(v)) { const r = ok(v[k]); if (r !== true) same = false; if (r) out[k] = r === true ? v[k] : r.is; } return same || { is: out }; };
+const SHAPE_OK = {
+  s: isText, n: v => Number.isFinite(v), t: isTime, o: isObj, l: v => Array.isArray(v) && (v.every(isText) || { is: v.filter(isText) }),
+  S: v => isObj(v) && eachShaped(v, isText), L: v => isObj(v) && eachShaped(v, SHAPE_OK.l), W: v => isObj(v) && eachShaped(v, x => isObj(x) && shaped({ allow: 'l', deny: 'l' }, x)),
+  R: v => { if (!Array.isArray(v)) return false; const list = v.filter(r => isObj(r) && isText(r.id)), done = list.map(r => shaped({ name: 's', color: 's', permissions: 'l', position: 'n' }, r)); return (list.length === v.length && done.every(r => r === true)) || { is: list.map((r, i) => (done[i] === true ? r : done[i].is)) }; },
+  M: v => isObj(v) && shaped({ uid: 's', username: 's', text: 's', mid: 's', createdAt: 't' }, v), A: v => isObj(v) && shaped({ words: 'l' }, v),
+};
+function shapeDoc(path, d) {
+  const at = path.split('/'), shape = Object.prototype.hasOwnProperty.call(DOC_SHAPES, at[at.length - 2]) && DOC_SHAPES[at[at.length - 2]];
+  const r = shape ? shaped(shape, d) : true;
+  return r === true ? d : r.is;
+}
+const db = createFdb(sbClient, { signedIn: () => !!auth.currentUser, uid: () => auth.currentUser && auth.currentUser.uid, shape: shapeDoc });
 // Live updates carry the sign-in's token too: supabase-js gets the new one as soon as it changes (signing in or out,
 // Firebase's hourly refresh) instead of at its next heartbeat, 25 seconds later. fdb.js starts and stops them with it.
 auth.onIdTokenChanged(() => { sbTokenCache = null; sbClient.realtime.setAuth().catch(() => {}); db.signInChanged(); });
@@ -1615,7 +1642,7 @@ function applyShopTheme(themeId) {
   body.classList.remove(...SHOP_ANIM_CLASSES);
   if (!t) {
     ['--shop-theme-bg', '--bg-deepest', '--bg-secondary', '--bg-primary', '--bg-tertiary', '--bg-floating',
-     '--bg-input', '--accent', '--accent-hover', '--accent-soft', '--text-link']
+     '--bg-input', '--accent', '--accent-hover', '--accent-soft', '--text-link', '--on-accent']
       .forEach(v => body.style.removeProperty(v));
     body.classList.remove('shop-theme-active', 'shop-dark');
     syncLightText();
@@ -1646,6 +1673,10 @@ function applyShopTheme(themeId) {
   body.style.setProperty('--bg-primary', hexToRgbaStr(c2, 0.62));
   body.style.setProperty('--bg-input', hexToRgbaStr(lightenHex(dimHexTo(c3, 0.07), 12), 0.8));
   body.style.setProperty('--accent', t.accent);
+  // White text can't be read on a very bright accent (white, yellow, neon green): buttons in that color get dark text then.
+  const light = hexToRgbTuple(t.accent).map(v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  if (1.05 / (0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2] + 0.05) < 2.2) body.style.setProperty('--on-accent', '#14161a');
+  else body.style.removeProperty('--on-accent');
   body.style.setProperty('--accent-hover', darkenHex(t.accent, 24));
   body.style.setProperty('--accent-soft', hexToRgbaStr(t.accent, 0.15));
   body.style.setProperty('--text-link', t.accent2 || t.accent);
@@ -3398,6 +3429,16 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-28', notes: [
+    'Reading further up in a chat stays in place when somebody reacts to, edits or deletes a message above. Reactions, pins and edits on old messages show right away.',
+    'Light theme and bright Shop themes: texts and buttons that were hard to read are readable now. Liquid glass is light in the light theme.',
+    '3D games give their memory back when you close them.',
+    'Logging out empties the login page. Frixion\'s other tabs notice it too.',
+    'Friend requests that two people send each other no longer stay in Pending.',
+    'Mini-games: a first round without points is saved.',
+    'Android app: Back closes what\'s on top first, like a game, a menu or the search.',
+    'Small fixes in chats, servers, the Shop, the Bank, Jail and the Terminal.',
+  ] },
   { date: '2026-12-27', notes: [
     'Slapfall and Overcontrol RNG load faster, most of all on older computers.',
     'New graphics level "Very low" in both games. Weak graphics cards start on it automatically. You can change it in the game\'s settings.',
@@ -4161,6 +4202,8 @@ function sanitizeChannelName(s) {
 }
 function dmIdFor(a, b) { return [a, b].sort().join('_'); }
 function toast(msg, type = '') {
+  // (what browsers say themselves when a request can't get out)
+  if (/^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/.test(String(msg))) msg = 'Can\'t reach Frixion. Check your internet connection.';
   const el = document.createElement('div');
   el.className = 'toast' + (type ? ' ' + type : '');
   el.textContent = msg;
@@ -5618,7 +5661,7 @@ async function joinExploreServer(server, alreadyJoined) {
 // SESSION
 // ============================================================
 function getSession() { return localStorage.getItem(SESSION_KEY); }
-function setSession(u) { u ? localStorage.setItem(SESSION_KEY, u) : localStorage.removeItem(SESSION_KEY); }
+function setSession(u) { try { u ? localStorage.setItem(SESSION_KEY, u) : localStorage.removeItem(SESSION_KEY); } catch (e) {} }   // (a full storage doesn't keep anybody from signing in)
 
 function banStatus(profile) {
   if (!profile || !profile.banned) return { banned: false };
@@ -6624,7 +6667,7 @@ function usernameProblem(username) {
   if (username.length < 3) return 'Username must be at least 3 characters.';
   if (username.length > 24) return 'Username can be at most 24 characters.';
   if (!/^[A-Za-z0-9_]+$/.test(username)) return 'Letters, numbers, and underscores only.';
-  if (/^(everyone|here)$/i.test(username)) return 'That username can\'t be used.';   // (@everyone and @here mean something else)
+  if (/^(everyone|here)$/i.test(username) || username in {}) return 'That username can\'t be used.';   // (@everyone and @here mean something else, and constructor or toString are words every list on the page already has)
   return '';
 }
 function authView(id) { ['login-view', 'register-view', 'forgot-view'].forEach(v => $(v).classList.toggle('hidden', v !== id)); }
@@ -6779,6 +6822,8 @@ function renderAccountSignin() {
 
 $('logout-btn').onclick = async () => {
   const leaving = myUid;
+  // (what you logged in with would still be filled in for the next person at this screen)
+  ['login-username', 'login-password', 'reg-username', 'reg-password'].forEach(id => { $(id).value = ''; });
   setMobileTab('home');
   ovReset();
   close3dGames();   // (now, so it can still save as this account)
@@ -7176,6 +7221,8 @@ function initAppForUser() {
   unsub.self = db.collection('users').doc(myUid).onSnapshot(snap => {
     if (!snap.exists) return;
     myProfile = snap.data();
+    // (a request that crossed with the other's yes isn't pending any more once you're friends)
+    for (const k of ['incomingRequests', 'outgoingRequests']) if ((myProfile[k] || []).some(u => (myProfile.friends || []).includes(u))) myProfile[k] = myProfile[k].filter(u => !myProfile.friends.includes(u));
     if (avatarWanted) myProfile.avatar = avatarWanted;   // (a save that's still on its way: saveAvatarLook())
     if (favPending.length) myProfile.favorites = favPending.reduce(favApply, favList());   // (hearts still on their way: toggleFavorites())
     profileCache[myUid] = myProfile;
@@ -7286,6 +7333,7 @@ function initAppForUser() {
       if (cur) {
         const prev = currentServerData;
         currentServerData = cur;
+        if (!$('server-settings-modal').classList.contains('hidden') && !canOpenServerSettings(cur)) closeServerWindows();   // (the role that allowed it is gone)
         $('side-header-title').textContent = cur.name;
         // Role/permission changes (or a rename) should take effect live
         // for anyone currently looking at this server, not just after
@@ -7308,6 +7356,7 @@ function initAppForUser() {
       } else if (servers.length || !snap.metadata.fromCache) {
         // Kicked, banned, or the server was deleted while you had it open.
         if (leavingServerId !== currentServerId) toast('You are no longer a member of that server.');
+        closeServerWindows();
         showHomeView();
       }
     }
@@ -7377,7 +7426,7 @@ function renderSelfPanel() {
   if (!myProfile) return;
   const inner = avatarHTML(32, myProfile.avatarColor, initials(myProfile.username), computeDisplayStatus(myUid), myProfile.avatarUrl, myProfile.equippedDecoration, myUid, myProfile.equippedMask);
   $('self-avatar').outerHTML = inner.replace('class="avatar', 'id="self-avatar" class="avatar');
-  $('self-username').innerHTML = esc(displayNameOf(myProfile)) + premiumStar(myProfile) + roleTag(myProfile);
+  $('self-username').innerHTML = `<span class="uname-t">${esc(displayNameOf(myProfile))}</span>` + premiumStar(myProfile) + roleTag(myProfile);
   const st = STATUSES.find(s => s.key === computeDisplayStatus(myUid));
   const myAct = computeMyActivity();
   $('self-status-label').textContent = myAct ? activityLine(myAct) : (st ? st.label : 'Online') + (st && st.key !== 'offline' ? (isOnMobile(myUid) ? ' · Mobile' : DESKTOP ? ' · App' : '') : '');
@@ -7510,7 +7559,7 @@ async function syncServerCard(s) {
   try {
     const now = await db.collection('serverCards').doc(s.id).get();
     if (!now.exists || cardKey(now.data()) !== key) await db.collection('serverCards').doc(s.id).set(card);
-  } catch (e) { serverCardsKnown.delete(s.id); }
+  } catch (e) { if (e.code !== 'permission-denied') serverCardsKnown.delete(s.id); }   // (refused: the server has a field of the wrong kind, asking again changes nothing)
 }
 
 $('confirm-join-server').onclick = oneAtATime($('confirm-join-server'), async () => {
@@ -7803,8 +7852,13 @@ syncMobileViewport();
 // are current (index.html names them, like script.js?v=153). If they changed, it reloads by itself, unless you're
 // typing or playing something, when a bar offers the reload instead.
 // (the page's own script and stylesheet files that carry a ?v=, read the same way for the running page and the live one)
-const versionsIn = doc => [...doc.querySelectorAll('script[src], link[rel="stylesheet"][href]')].map(el => el.getAttribute('src') || el.getAttribute('href'))
-  .filter(u => /^[\w./-]+\.(?:js|css)\?v=\d+$/.test(u)).sort().join(' ');
+const versionsOf = list => list.filter(u => /^[\w./-]+\.(?:js|css)\?v=\d+$/.test(u)).sort().join(' ');
+const versionsIn = doc => versionsOf([...doc.querySelectorAll('script[src], link[rel="stylesheet"][href]')].map(el => el.getAttribute('src') || el.getAttribute('href')));
+// (the live one is only read as text: building the whole page out of it every time left 7,500 elements in memory, 2026-12-28)
+const versionsInText = html => versionsOf([...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(script|link)\b[^>]*>/gi)].map(([tag, name]) => {
+  const at = k => (new RegExp(`\\s${k}\\s*=\\s*["']?([^"'\\s>]+)`, 'i').exec(tag) || [])[1] || '';
+  return name.toLowerCase() === 'script' ? at('src') : at('rel').toLowerCase() === 'stylesheet' ? at('href') : '';
+}));
 const RUNNING_FILES = versionsIn(document);
 let versionCheckAt = 0, versionBar = null;
 async function checkForNewVersion() {
@@ -7814,7 +7868,7 @@ async function checkForNewVersion() {
   try {
     const r = await fetch('/?fresh=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) return;
-    live = versionsIn(new DOMParser().parseFromString(await r.text(), 'text/html'));
+    live = versionsInText(await r.text());
   } catch (e) { return; }
   if (!live || live === RUNNING_FILES || versionBar) return;
   // (never twice for the same version: if a reload didn't bring it, something else is going on, so leave it be)
@@ -8222,7 +8276,7 @@ function openAvatarHalf(want) {
 }
 function openInventory(el = $('inventory-view')) {   // (or User Settings > Inventory: everything you own)
   if (!inventoryLive) el.innerHTML = czNote('Loading your items...');
-  if (!inventoryMod) inventoryMod = import('./inventory.js?v=3').then(m => (inventoryLive = m));
+  if (!inventoryMod) inventoryMod = import('./inventory.js?v=4').then(m => (inventoryLive = m));
   inventoryMod.then(m => m.open(el)).catch(e => {
     if (!inventoryLive) inventoryMod = null;
     console.error(e);
@@ -8450,9 +8504,15 @@ function subscribeDMList() {
   unsub.groupDms = db.collection('groupDMs').where('participants', 'array-contains', myUid).onSnapshot({ includeMetadataChanges: true }, snap => {
     maybePingForConversationSnapshot(snap, groupDmsFirstSync, 'gdm');
     if (!snap.metadata.fromCache) groupDmsFirstSync = false;
-    const gs = [];
+    const gs = [], had = currentView === 'groupdm' && (window.__myGroupDMs || []).some(g => g.id === currentGroupDMId);
     snap.forEach(d => gs.push({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
     window.__myGroupDMs = gs;
+    // Taken out of the group while you had it open (as with a server)
+    if (had && !snap.metadata.fromCache && !gs.some(g => g.id === currentGroupDMId)) {
+      if (leavingGroupId !== currentGroupDMId) toast('You are no longer in that group.');
+      ['edit-group-modal', 'add-to-group-modal', 'pinned-modal'].forEach(id => { if (!$(id).classList.contains('hidden')) closeModal(id); });
+      showHomeView();
+    }
     saveBootCache(myUid);
     if (typeof ssSyncDmWatches === 'function') ssSyncDmWatches();
     scheduleRenderDMRows();
@@ -8984,12 +9044,13 @@ async function renderChannelDiscordPane() {
     const id = $('cs-dc-id').value.trim(), msg = $('cs-dc-msg'), btn = $('cs-dc-verify');
     if (!isSnowflake(id)) { msg.textContent = 'That doesn\'t look like a channel ID. It\'s a long number, like 1234567890123456789.'; return; }
     btn.disabled = true; msg.textContent = 'Checking Discord...';
+    const sid = currentServerId, ref = channelRef(ch.id);
     try {
-      const r = await bridgeCall('verify', { sid: currentServerId, cid: ch.id, channel: id });
-      await channelRef(ch.id).update({ discord: { channel: r.channel, name: r.name, guild: r.guild, since: r.since, sig: r.sig, by: myUid, at: Date.now() } });
-      bridgeList(currentServerId, ch.id, r.channel);
+      const r = await bridgeCall('verify', { sid, cid: ch.id, channel: id });
+      await ref.update({ discord: { channel: r.channel, name: r.name, guild: r.guild, since: r.since, sig: r.sig, by: myUid, at: Date.now() } });
+      bridgeList(sid, ch.id, r.channel);
       toast(`#${ch.name} is linked with #${r.name} on Discord.`);
-      logAudit(currentServerId, `linked #${ch.name} with #${r.name} on Discord`);
+      logAudit(sid, `linked #${ch.name} with #${r.name} on Discord`);
       setTimeout(renderChannelDiscordPane, 300);
     } catch (e) { msg.textContent = e.message || 'Could not link it.'; }
     finally { btn.disabled = false; }
@@ -9139,7 +9200,7 @@ if (DESKTOP && typeof DESKTOP.onNotifyOpen === 'function') DESKTOP.onNotifyOpen(
   if (!o || typeof o !== 'object') return;
   if (OVERLAY_WINDOW) {          // answering from the overlay over a game: open that chat in the overlay
     if (o.type === 'dm' && o.other) ovLastChat = { kind: 'dm', uid: o.other };
-    else if (o.type === 'ch') ovLastChat = { kind: 'ch', sid: o.sid, cid: o.cid };
+    else if (o.type === 'ch') ovLastChat = { kind: 'channel', sid: o.sid, cid: o.cid };
     return;
   }
   openNotifyTarget(o);
@@ -9150,12 +9211,27 @@ if (DESKTOP && typeof DESKTOP.onNotifyOpen === 'function') DESKTOP.onNotifyOpen(
 // is ready. A Frixion link opened with the app (an invite) opens here without reloading.
 if (ANDROID_APP) {
   window.frixionAndroidBack = () => {
-    const modal = [...document.querySelectorAll('.modal-overlay:not(.hidden):not(.sheet-closing):not(.closing)')].pop();   // (not one already sliding away)
+    const shown = id => { const el = $(id); return !!el && !el.classList.contains('hidden'); };
+    // first what lies over everything else: a small menu, a sheet, the reactions, Your 2026
+    if (imgMenu) { closeImageMenu(); return true; }
+    if (openActionSheet) { closeActionSheet(); return true; }
+    if (openReactPopover) { closeReactPopover(); return true; }
+    const year = document.querySelector('.rc .rc-x');
+    if (year) { year.click(); return true; }
+    const playing = gameWin && !gameWin.hidden, game3d = ['ocrng', 'slapfall', 'unusual'].some(id => document.getElementById(id));
+    const modal = (playing ? gameModalsOnTop() : [...document.querySelectorAll('.modal-overlay:not(.hidden):not(.sheet-closing):not(.closing)')]).pop();   // (not one already sliding away)
     if (modal && modal.id) { closeModal(modal.id); return true; }
     if (modal) { const x = modal.querySelector('.x'); if (x) x.click(); else modal.remove(); return true; }   // (made on the spot, like the audit log)
-    const open = ['emoji-picker-panel', 'sticker-picker-panel', 'gif-picker-panel', 'composer-action-menu'].map(id => $(id)).filter(el => el && !el.classList.contains('hidden'));
+    if (playing) { closeGame(); return true; }
+    if (game3d) {   // (its open menu goes; the game itself is left with its own button, so a wrong press ends nothing)
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      return true;
+    }
+    if (shown('server-menu')) { closeServerMenu(); return true; }
+    const open = ['emoji-picker-panel', 'sticker-picker-panel', 'gif-picker-panel', 'composer-action-menu', 'inbox-popover', 'help-popover'].map(id => $(id)).filter(el => el && !el.classList.contains('hidden'));
     if (open.length) { open.forEach(el => el.classList.add('hidden')); return true; }
     if ($('app').classList.contains('member-list-open')) { closeMemberPanel(true); return true; }
+    if (searchActive && !$('search-bar').classList.contains('hidden') && $('app').classList.contains('mobile-show-chat')) { $('search-close').click(); return true; }
     if (mobileTab !== 'home') { setMobileTab('home'); return true; }
     if ($('app').classList.contains('mobile-show-chat')) { if (!(currentThreadId && goToThreadParent())) setMobilePane('list'); return true; }
     return false;
@@ -9767,6 +9843,7 @@ $('leave-group-toggle').onclick = () => {
         if (!wasVanished) await postSystemMessage(db.collection('groupDMs').doc(id).collection('messages'), { system: 'leave', place: 'group', uid: myUid, username: myProfile.username });
         const upd = { participants: FieldValue.arrayRemove(myUid) };
         if (wasVanished) upd.vanished = FieldValue.arrayRemove(myUid);
+        leavingGroupId = id;
         if (g.ownerId === myUid) {
           const next = (g.participants || []).find(u => u !== myUid);
           if (next) upd.ownerId = next;
@@ -9776,6 +9853,7 @@ $('leave-group-toggle').onclick = () => {
         if (currentGroupDMId === id) showHomeView();
         toast(`You left ${name}.`);
       } catch (e) { toast(e.message || 'Could not leave the group.', 'error'); }
+      finally { leavingGroupId = null; }
     },
   });
 };
@@ -9880,7 +9958,7 @@ $('banner-image-file').onchange = e => {
         if (r.orbs != null) myProfile.orbs = r.orbs;
         toast('Banner picture set.' + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
         if (r && r.fee > 0 && typeof eggFindOnce === 'function') eggFindOnce('taxseason');
-        openProfileModal(myUid);
+        if (profileShows(myUid)) openProfileModal(myUid);
       } catch (err) { if (!err.cancelled) toast(err.message || 'Could not set the picture.', 'error'); }
     },
   });
@@ -10616,7 +10694,7 @@ $('avatar-file-input').addEventListener('change', async (e) => {
     await db.collection('users').doc(myUid).update({ avatarUrl: url });
     myProfile.avatarUrl = url;
     toast('Avatar updated.');
-    openProfileModal(myUid);
+    if (profileShows(myUid)) openProfileModal(myUid);   // (not when it was closed meanwhile)
   } catch (err) { toast(err.message || 'Avatar upload failed.', 'error'); }
 });
 $('remove-avatar-link').onclick = async () => {
@@ -10636,6 +10714,7 @@ $('gift-btn').onclick = () => { if (currentDMOtherUid) openGiftModal(currentDMOt
 // why Storage alone isn't enough anymore)
 // ============================================================
 function humanFileSize(bytes) {
+  bytes = Math.max(0, Number(bytes) || 0);
   if (bytes < 1024) return bytes + ' B';
   const units = ['KB', 'MB', 'GB'];
   let i = -1;
@@ -10711,6 +10790,16 @@ async function uploadFileToCloudinary(file, onProgress) {
   }
   return data.secure_url;
 }
+// The line over the message box while something uploads, one for each message that is on its way. say(text) changes it, done() takes it away.
+function uploadLine(text) {
+  const bar = $('upload-progress'), row = document.createElement('div');
+  row.innerHTML = '<div class="spinner small"></div><span></span>';
+  const say = t => { row.lastChild.textContent = t; };
+  say(text);
+  bar.appendChild(row);
+  bar.classList.remove('hidden');
+  return { say, done: () => { row.remove(); bar.classList.toggle('hidden', !bar.firstChild); } };
+}
 async function uploadFileGeneric(file, isImage, onProgress) {
   return isImage ? uploadImageToCloudinary(file, onProgress) : uploadFileToCloudinary(file, onProgress);
 }
@@ -10750,9 +10839,10 @@ async function shrinkImage(file, maxBytes) {
 }
 async function stageFile(file) {
   if (currentView !== 'channel' && currentView !== 'dm' && currentView !== 'groupdm') { toast('Pick a conversation first.'); return; }
-  const isImage = file.type.startsWith('image/');
+  const isImage = file.type.startsWith('image/'), place = placeKey();
   const maxMb = uploadLimitMb(!isImage && isMediaFile(file));
   if (isImage && file.size > maxMb * 1024 * 1024) file = await shrinkImage(file, maxMb * 1024 * 1024);
+  if (placeKey() !== place) return;   // (another chat was opened meanwhile: it isn't meant for that one)
   if (file.size > maxMb * 1024 * 1024) {
     const more = maxMb === 5 || maxMb === 50 ? ' Frixion Premium doubles it.' : '';   // (the regular limits)
     toast(`${file.name} is over ${maxMb} MB.${more}`, 'error');
@@ -11536,6 +11626,7 @@ $('send-friend-req-btn').onclick = async () => {
   if (!uname) { $('add-friend-error').textContent = 'Enter a username.'; return; }
   if (uname === myUid) { $('add-friend-error').textContent = "That's your own username."; eggFind('selfadd'); return; }
   if (uname.includes('/')) { $('add-friend-error').textContent = 'No user found with that username.'; return; }
+  if (myBlocks.includes(uname)) { $('add-friend-error').textContent = 'You blocked this person. Unblock them first.'; return; }
   try {
     const snap = await db.collection('users').doc(uname).get();
     if (!snap.exists) { $('add-friend-error').textContent = 'No user found with that username.'; return; }
@@ -11561,8 +11652,9 @@ function sendFriendRequest(username) {
 async function respondFriendRequest(username, accept) {
   try {
     await friendBatch(
-      accept ? { incomingRequests: FieldValue.arrayRemove(username), friends: FieldValue.arrayUnion(username) } : { incomingRequests: FieldValue.arrayRemove(username) },
-      accept ? { outgoingRequests: FieldValue.arrayRemove(myUid), friends: FieldValue.arrayUnion(myUid) } : { outgoingRequests: FieldValue.arrayRemove(myUid) },
+      // (accepting takes both requests away, when each of you had sent one)
+      accept ? { incomingRequests: FieldValue.arrayRemove(username), outgoingRequests: FieldValue.arrayRemove(username), friends: FieldValue.arrayUnion(username) } : { incomingRequests: FieldValue.arrayRemove(username) },
+      accept ? { outgoingRequests: FieldValue.arrayRemove(myUid), incomingRequests: FieldValue.arrayRemove(myUid), friends: FieldValue.arrayUnion(myUid) } : { outgoingRequests: FieldValue.arrayRemove(myUid) },
       username);
     if (accept) toast(`You're now friends with ${username}.`);
   } catch (e) { toast('Something went wrong.', 'error'); }
@@ -11574,7 +11666,8 @@ async function removeFriend(username) {
   confirmAction({
     title: 'Remove Friend', body: `Remove ${username} as a friend?`, confirmLabel: 'Remove Friend',
     onConfirm: async () => {
-      try { await friendBatch({ friends: FieldValue.arrayRemove(username) }, { friends: FieldValue.arrayRemove(myUid) }, username); } catch (e) { toast('Something went wrong.', 'error'); }
+      const off = u => ({ friends: FieldValue.arrayRemove(u), incomingRequests: FieldValue.arrayRemove(u), outgoingRequests: FieldValue.arrayRemove(u) });
+      try { await friendBatch(off(username), off(myUid), username); } catch (e) { toast('Something went wrong.', 'error'); }
     },
   });
 }
@@ -11817,7 +11910,7 @@ function runServerMenuAction(action, server) {
   else if (action === 'audit') openAuditLog(server);
   else if (action === 'insights') openServerInsights(server);
 }
-let leavingServerId = null;
+let leavingServerId = null, leavingGroupId = null;
 
 // ---- generic lightweight modal (audit log, insights, nickname) ----
 function openInfoModal(title, bodyHTML) {
@@ -11913,11 +12006,16 @@ $('server-menu').addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
 });
 
+const canOpenServerSettings = server => ['manageServer', 'manageRoles', 'banMembers', 'manageWebhooks'].some(p => hasServerPerm(server, myUid, p));
+// The windows that belong to the open server: they go when you're no longer in it.
+function closeServerWindows() {
+  ['server-settings-modal', 'manage-member-modal', 'channel-settings-modal', 'channel-perms-modal', 'create-channel-modal', 'create-category-modal', 'events-modal', 'thread-modal', 'thread-settings-modal', 'pinned-modal']
+    .forEach(id => { if (!$(id).classList.contains('hidden')) closeModal(id); });
+}
 function openServerSettings(tab) {
   if (!currentServerId || !currentServerData) return;
   const can = (p) => hasServerPerm(currentServerData, myUid, p);
-  const canManage = can('manageServer') || can('manageRoles') || can('banMembers') || can('manageWebhooks');
-  if (!canManage) { toast('You need Manage Server, Manage Roles, Manage Webhooks, or Ban Members permission to open Server Settings.'); return; }
+  if (!canOpenServerSettings(currentServerData)) { toast('You need Manage Server, Manage Roles, Manage Webhooks, or Ban Members permission to open Server Settings.'); return; }
   const tabPerm = { overview: 'manageServer', roles: 'manageRoles', webhooks: 'manageWebhooks', automod: 'manageServer', invites: 'manageServer', bans: 'banMembers' };
   document.querySelectorAll('.ss-tab').forEach(t => t.classList.toggle('hidden', !can(tabPerm[t.dataset.ssTab])));
   document.querySelector('.ss-nav-mod').classList.toggle('hidden', !can('manageServer') && !can('banMembers'));
@@ -12074,23 +12172,22 @@ $('ss-icon-file').onchange = async e => {
   if (!hasServerPerm(currentServerData, myUid, 'manageServer')) { toast('You need Manage Server permission to do that.', 'error'); return; }
   if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) { toast('Pick a PNG, JPG, GIF or WebP picture.', 'error'); return; }
   if (file.size > 8 * 1024 * 1024) { toast('That picture is too big. Pick one under 8 MB.', 'error'); return; }
-  const btn = $('ss-icon-upload');
+  const btn = $('ss-icon-upload'), sid = currentServerId;   // (another server can be open by the time it's uploaded)
   btn.disabled = true; btn.textContent = 'Uploading…';
   try {
     const url = await uploadImageToCloudinary(file);
-    await db.collection('servers').doc(currentServerId).update({ iconUrl: url });
-    currentServerData.iconUrl = url;
-    renderServerIconPreview();
+    await db.collection('servers').doc(sid).update({ iconUrl: url });
+    if (currentServerId === sid && currentServerData) { currentServerData.iconUrl = url; renderServerIconPreview(); }
     toast('Server icon updated.');
   } catch (err) { toast(err.message || 'Could not upload that picture.', 'error'); }
   finally { btn.disabled = false; btn.textContent = 'Upload Image'; }
 };
 $('ss-icon-remove').onclick = async () => {
   if (!currentServerId || !currentServerData || !hasServerPerm(currentServerData, myUid, 'manageServer')) return;
+  const sid = currentServerId;
   try {
-    await db.collection('servers').doc(currentServerId).update({ iconUrl: null });
-    currentServerData.iconUrl = null;
-    renderServerIconPreview();
+    await db.collection('servers').doc(sid).update({ iconUrl: null });
+    if (currentServerId === sid && currentServerData) { currentServerData.iconUrl = null; renderServerIconPreview(); }
     toast('Server icon removed.');
   } catch (err) { toast('Could not remove the icon.', 'error'); }
 };
@@ -12626,8 +12723,10 @@ async function writeMemberRole(sid, server, uid, roleId, add) {
   return memberRoles;
 }
 async function setMemberRole(uid, roleId, add) {
+  const sid = currentServerId;
   try {
-    const memberRoles = await writeMemberRole(currentServerId, currentServerData, uid, roleId, add);
+    const memberRoles = await writeMemberRole(sid, currentServerData, uid, roleId, add);
+    if (currentServerId !== sid) return;
     currentServerData = { ...currentServerData, memberRoles };
     renderRolesPane();
   } catch (e) { toast(e.message || 'Could not update roles.', 'error'); }
@@ -12792,7 +12891,9 @@ function subscribeChannels(serverId) {
       const firstVisible = firstChannelOf(channels, currentServerData);
       if (!currentChannelId && firstVisible && !isMobile()) selectChannel(firstVisible);
       else if (!currentChannelId) showWelcome();
-      else if (!channels.some(c => c.id === currentChannelId)) {
+      else if (!channels.some(c => c.id === currentChannelId && canViewChannel(c, currentServerData, myUid))) {   // (deleted, or hidden from you)
+        if (channels.some(c => c.id === currentChannelId)) toast('You no longer have access to that channel.');
+        if (currentThreadId) { currentThreadId = null; currentThreadData = null; }
         if (unsub.messages) { unsub.messages(); unsub.messages = null; }
         currentChannelId = null;
         currentView = 'none';
@@ -12861,7 +12962,9 @@ function renderChannelRows(channels) {
     return row;
   };
 
-  const uncategorized = visible.filter(c => !c.categoryId);
+  // (a channel can name a category that was deleted while it was being made: without this nobody would ever see it)
+  const catIds = serverCategoriesCache.has(currentServerId) ? new Set(lastCategoriesList.map(k => k.id)) : null;
+  const uncategorized = visible.filter(c => !c.categoryId || (catIds && !catIds.has(c.categoryId)));
   // A channel's active threads sit under it, like Discord.
   const appendChannelRow = (c) => {
     wrap.appendChild(buildChannelRow(c));
@@ -13639,7 +13742,7 @@ function updateMuteIcon() {
 $('mute-toggle').onclick = () => {
   const key = muteKey();
   const wasMuted = localStorage.getItem(key) === '1';
-  if (wasMuted) localStorage.removeItem(key); else localStorage.setItem(key, '1');
+  try { if (wasMuted) localStorage.removeItem(key); else localStorage.setItem(key, '1'); } catch (e) { toast('Could not mute this. Your browser\'s storage for Frixion is full.', 'error'); return; }
   if (pushOn()) db.collection('pushSubs').doc(pushId).update({ muted: mutedChats() }).catch(() => {});   // so push respects it too
   updateMuteIcon();
   toast(wasMuted ? 'Unmuted.' : 'Muted. You can still open it manually.');
@@ -13688,6 +13791,16 @@ function msgRef(msgId) {
   if (currentView === 'groupdm') return db.collection('groupDMs').doc(currentGroupDMId).collection('messages').doc(msgId);
   return null;
 }
+// Only the newest MSG_INITIAL messages come in by themselves. One further up that you changed yourself is read again, so you see it.
+async function readOldMessageAgain(ref) {
+  const path = msgListen && msgListen.path, id = ref.id;
+  if (!path || ref.parent.path !== path || !msgOlder.some(x => x.id === id)) return;
+  const snap = await ref.get().catch(() => null);
+  if (!snap || !msgListen || msgListen.path !== path) return;
+  const at = msgOlder.findIndex(x => x.id === id); if (at < 0) return;
+  msgOlder = msgOlder.slice(); if (snap.exists) msgOlder[at] = { id, ...snap.data() }; else msgOlder.splice(at, 1);
+  saveChatCache(path); onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
+}
 function msgCollectionRef() {
   if (currentView === 'channel' && currentThreadId) return threadRef(currentThreadId).collection('messages');
   if (currentView === 'channel') return db.collection('servers').doc(currentServerId).collection('channels').doc(currentChannelId).collection('messages');
@@ -13727,7 +13840,7 @@ async function togglePin(msgId, forceUnpin) {
   if (msg && !canPin(msg)) { toast(pinsOwnOnly() ? 'Here you can pin and unpin only your own messages.' : 'You need the Pin Messages permission to do that.', 'error'); return; }
   const ref = msgRef(msgId);
   if (!ref) return;
-  try { await ref.update({ pinned: newVal }); } catch (e) { toast('Could not update pin.', 'error'); }
+  try { await ref.update({ pinned: newVal }); readOldMessageAgain(ref); } catch (e) { toast('Could not update pin.', 'error'); }
 }
 
 let searchActive = false;
@@ -14010,8 +14123,7 @@ function prefetchOlderMessages(tok, batchSize) {
       if (!freshOlder.length) {
         msgHasMore = false;
         saveChatCache(path);
-        const bar = $('messages') && $('messages').querySelector('.msg-load-more');
-        if (bar) bar.remove();
+        dropLoadMoreBar();
         return null;
       }
       msgPrefetch = { path, items: freshOlder, hasMoreAfter };
@@ -14034,6 +14146,14 @@ function prefetchOlderMessages(tok, batchSize) {
   });
   return p;
 }
+// The line over the oldest message goes when nothing older is left, and what you read stays where it is.
+function dropLoadMoreBar() {
+  const w = $('messages'), bar = w && w.querySelector('.msg-load-more');
+  if (!bar) return;
+  const below = w.scrollHeight - w.scrollTop;
+  bar.remove();
+  w.scrollTop = w.scrollHeight - below;
+}
 function consumePrefetchedOlder(path, onSnap) {
   if (!msgPrefetch || msgPrefetch.path !== path || !msgPrefetch.items.length) return false;
   const ready = msgPrefetch;
@@ -14047,8 +14167,7 @@ function consumePrefetchedOlder(path, onSnap) {
   if (!freshOlder.length) {
     saveChatCache(path);
     if (!hasOlderMessages()) {
-      const bar = wrap && wrap.querySelector('.msg-load-more');
-      if (bar) bar.remove();
+      dropLoadMoreBar();
       return false;
     }
     scheduleOlderPrefetch(20);
@@ -14091,7 +14210,7 @@ async function loadOlderMessages(batchSize) {
   const bar = wrap && wrap.querySelector('.msg-load-more');
   if (bar) {
     if (hasOlderMessages()) { bar.classList.add('is-hint'); bar.textContent = 'Scroll up to load older messages'; }
-    else bar.remove();
+    else dropLoadMoreBar();
   }
   return false;
 }
@@ -14752,6 +14871,7 @@ async function togglePollVote(msgId, idx) {
       if (mine.length) votes[myUid] = mine; else delete votes[myUid];
       tx.update(ref, { 'poll.votes': votes });
     });
+    readOldMessageAgain(ref);
   } catch (e) { toast('Could not update your vote.', 'error'); }
 }
 
@@ -14893,7 +15013,7 @@ function buildMessageLineEl(m, canDelete) {
   // the message a thread started from links to it, with how many replies it has
   if (m.thread && m.thread.id && currentView === 'channel' && !currentThreadId) {
     const t = lastThreadsList.find(x => x.id === m.thread.id);
-    const count = t ? (t.messageCount || 0) : (m.thread.count || 0);
+    const count = Math.max(0, Math.floor(Number(t ? t.messageCount : m.thread.count)) || 0);   // (always a number: any member can write it)
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'msg-thread-chip';
@@ -15009,8 +15129,21 @@ async function renderMessages(rawMsgs) {
   const prevTop = wrap.scrollTop;
   const wasAtBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80;
   const wasEmpty = !wrap.querySelector('.msg-line');
+  // While you read further up: the messages on screen and where they are, so they stay there when one above them changes or goes away.
+  const held = [];
+  if (!wasAtBottom && !searching && !msgForceBottom) {
+    const { top, bottom } = wrap.getBoundingClientRect();
+    for (const l of wrap.querySelectorAll('.msg-line[data-mid]')) {
+      const b = l.getBoundingClientRect();
+      if (b.top >= bottom) break;
+      if (b.bottom > top) held.push([l.dataset.mid, b.top - top]);
+    }
+    if (held.length > 1 && held[0][1] < 0) held.push(held.shift());   // (one that begins above the edge only counts when no other is left)
+  }
   const editWas = wrap.querySelector('.msg-edit-input');
   const editSel = editWas && (document.activeElement === editWas || (ckField && ckField.el === editWas)) ? [editWas.selectionStart, editWas.selectionEnd] : null;
+  // Terminal cards of yours: what's typed and the cursor (sent: the box starts empty again)
+  const termWas = [...wrap.querySelectorAll('.chat-term-input')].map(i => ({ mid: (i.closest('.chat-term-card') || { dataset: {} }).dataset.mid, text: i.disabled ? '' : i.value, sel: document.activeElement === i || i.dataset.sent ? [i.selectionStart, i.selectionEnd] : null }));
   wrap.innerHTML = '';
   msgMediaUsed = new Set();
 
@@ -15136,6 +15269,13 @@ async function renderMessages(rawMsgs) {
     }
   });
   wrap.appendChild(frag);
+  wrap.querySelectorAll('.chat-term-body').forEach(b => { b.scrollTop = b.scrollHeight; });
+  if (termWas.length) wrap.querySelectorAll('.chat-term-input').forEach(i => {
+    const was = termWas.find(t => t.mid === i.closest('.chat-term-card').dataset.mid);
+    if (!was) return;
+    i.value = was.text;
+    if (was.sel) { i.focus({ preventScroll: true }); if (was.text) i.setSelectionRange(...was.sel); }
+  });
   // the edit box is a new one after a redraw: it gets the cursor back if it had it
   const editNow = wrap.querySelector('.msg-edit-input');
   if (editNow) {
@@ -15148,8 +15288,16 @@ async function renderMessages(rawMsgs) {
   }
 
   purgeMsgMedia();
+  const keepHeld = () => {
+    if (!held.length) return;
+    const at = new Map([...wrap.querySelectorAll('.msg-line[data-mid]')].map(l => [l.dataset.mid, l])), still = held.find(h => at.has(h[0]));
+    if (!still) return;
+    const w = wrap.getBoundingClientRect();   // (its height tells how much bigger the page is drawn in fullscreen)
+    wrap.scrollTop += (at.get(still[0]).getBoundingClientRect().top - w.top - still[1]) / (w.height / wrap.offsetHeight || 1);
+  };
   if (!searching && msgKeepFromBottom && rawMsgs.length > msgKeepFromBottom.count) {
     wrap.scrollTop = wrap.scrollHeight - msgKeepFromBottom.dist;   // older messages arrived above: stay where you were
+    keepHeld();
     msgKeepFromBottom = null;
     msgForceBottom = false;
   } else if (!searching && (msgForceBottom || wasAtBottom || wasEmpty)) {
@@ -15157,6 +15305,7 @@ async function renderMessages(rawMsgs) {
     if (msgs.length) msgForceBottom = false;
   } else if (!searching && prevTop > 0) {
     wrap.scrollTop = prevTop;
+    keepHeld();
   }
   lastMsgScrollTop = wrap.scrollTop;
   if (missingProfiles.length) {
@@ -15250,6 +15399,7 @@ async function toggleReaction(msgId, emoji) {
   try {
     // lastReaction says which reaction this is, so the database can check you only added or took off your own name
     await ref.update({ [`reactions.${emoji}`]: already ? FieldValue.arrayRemove(myUid) : FieldValue.arrayUnion(myUid), lastReaction: { e: emoji, by: myUid } });
+    readOldMessageAgain(ref);
     if (!already) db.collection('users').doc(myUid).update({
       'stats.reactionsGiven': FieldValue.increment(1),
       'dailyStats.reactionsGiven': FieldValue.increment(1),
@@ -15315,6 +15465,7 @@ async function deleteMessage(id) {
         onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
       }
     }
+    readOldMessageAgain(ref);
   } catch (e) { toast('Could not delete message.', 'error'); }
 }
 async function deleteMessageAttachment(id, idx, url) {
@@ -15344,6 +15495,7 @@ async function deleteMessageAttachment(id, idx, url) {
     }
     notePreview(left.length || (data.text && data.text.trim()) ? { ...data, attachments: left, attachment: null } : null);
     if (data.dc && !data.ext) bridgeSync(here, id, data.dc);
+    readOldMessageAgain(ref);
   } catch (e) { toast('Could not delete image.', 'error'); }
 }
 
@@ -15396,8 +15548,8 @@ function buildEditBoxInto(rowWrap, m) {
         if (isTimedOutHere()) { toast(`You are timed out in this server for ${timeoutLeftText(timeoutUntil(currentServerData, myUid))}.`, 'error'); return; }
         const am = currentView === 'channel' && currentServerData ? checkServerAutoMod(currentServerData, newText, false) : null;
         if (am && am.blocked) { toast(am.reason, 'error'); return; }
-        const here = bridgeHere(), noPing = EVERYONE_RE.test(newText) && !canHere('mentionEveryone');
-        try { await msgRef(m.id).update({ text: newText, edited: true, ...(noPing ? { everyoneBlocked: true } : {}) }); }
+        const here = bridgeHere(), noPing = EVERYONE_RE.test(newText) && !canHere('mentionEveryone'), ref = msgRef(m.id);
+        try { await ref.update({ text: newText, edited: true, ...(noPing ? { everyoneBlocked: true } : {}) }); await readOldMessageAgain(ref); }
         catch (e) { toast('Could not save edit.', 'error'); return; }
         bridgeSync(here, m.id);
       }
@@ -15931,10 +16083,11 @@ async function runVanishCommand(want) {
   }
   try {
     const ref = isServer ? db.collection('servers').doc(data.id) : db.collection('groupDMs').doc(data.id);
+    const chat = msgCollectionRef();   // (another chat can be open once it's saved)
     await ref.update({ vanished: goVanish ? FieldValue.arrayUnion(myUid) : FieldValue.arrayRemove(myUid) });
     const cur = vanishedListFor(data);
     data.vanished = goVanish ? [...cur.filter(u => u !== myUid), myUid] : cur.filter(u => u !== myUid);
-    await postSystemMessage(msgCollectionRef(), { system: goVanish ? 'leave' : 'join', place: isServer ? 'server' : 'group', uid: myUid, username: myProfile.username });
+    await postSystemMessage(chat, { system: goVanish ? 'leave' : 'join', place: isServer ? 'server' : 'group', uid: myUid, username: myProfile.username });
     refreshMembersAfterVanish();
     postEphemeral(goVanish
       ? `You are now vanished in **${name}**. Everyone else sees you as having left and you are gone from the member list, but you can still read and type here. Other owners and co-owners can still see you. Send **/vanish** or **/unvanish** to come back.`
@@ -16390,22 +16543,20 @@ async function sendMessage() {
   if (reply) payload.replyTo = { id: reply.id, uid: reply.uid, username: reply.username, text: reply.text };
   const prevPingAt = pingAnywayFlag ? getPingAnywayLastAt() : 0;
   if (pingAnywayFlag) setPingAnywayLastAt(Date.now());
+  let up = null;
   try {
     if (pendingAttachments.length) {
-      const bar = $('upload-progress');
-      bar.classList.remove('hidden');
-      bar.innerHTML = `<div class="spinner small"></div><span>Uploading ${pendingAttachments.length > 1 ? pendingAttachments.length + ' files' : esc(pendingAttachments[0].file.name)}…</span>`;
+      up = uploadLine(`Uploading ${pendingAttachments.length > 1 ? pendingAttachments.length + ' files' : pendingAttachments[0].file.name}…`);
       const uploaded = [];
-      const barText = bar.querySelector('span');
       const total = pendingAttachments.length;
       let n = 0;
       for (const d of pendingAttachments) {
         n++;
         const label = total > 1 ? `Uploading file ${n} of ${total}` : `Uploading ${d.file.name}`;
-        d.url = d.url || await uploadFileGeneric(d.file, d.type === 'image', pct => { if (barText) barText.textContent = `${label}… ${pct}%`; });   // (kept for a second try)
+        d.url = d.url || await uploadFileGeneric(d.file, d.type === 'image', pct => up.say(`${label}… ${pct}%`));   // (kept for a second try)
         uploaded.push({ url: d.url, type: d.type, name: d.file.name, size: d.file.size });
       }
-      bar.classList.add('hidden');
+      up.done();
       payload.attachments = uploaded;
     }
     const left = targetSlowmodeLeft(tgt);
@@ -16415,7 +16566,7 @@ async function sendMessage() {
     pendingAttachments.forEach(d => { if (d.previewUrl) URL.revokeObjectURL(d.previewUrl); });
   } catch (e) {
     if (pingAnywayFlag) setPingAnywayLastAt(prevPingAt);
-    $('upload-progress').classList.add('hidden');
+    if (up) up.done();
     // nothing is lost: what you wrote, picked and replied to comes back, unless you're in another chat or already writing
     if (placeKey() === place) {
       if (!input.value) { input.value = typed; autoResize(input); updateComposerCharCount(); }
@@ -16489,13 +16640,11 @@ async function sendVoiceMessage(blob, ms, mime, tgt, place) {
   if (!canIn(tgt, 'sendVoiceMessages')) { toast('You do not have permission to send voice messages here.', 'error'); return; }
   const type = String(mime || 'audio/webm').split(';')[0], ext = /mp4|m4a|aac/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm';
   const file = new File([blob], `voice-message.${ext}`, { type });
-  const bar = $('upload-progress');
-  bar.classList.remove('hidden');
-  bar.innerHTML = '<div class="spinner small"></div><span>Sending your voice message...</span>';
+  const up = uploadLine('Sending your voice message...');
   const reply = placeKey() === place ? replyTarget : null;
   if (reply) clearReplyTarget();
   try {
-    const url = await uploadFileGeneric(file, false, pct => { const s = bar.querySelector('span'); if (s) s.textContent = `Sending your voice message... ${pct}%`; });
+    const url = await uploadFileGeneric(file, false, pct => up.say(`Sending your voice message... ${pct}%`));
     const payload = { text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
       attachments: [{ url, type: 'file', name: file.name, size: file.size, voice: true, duration: Math.round(ms / 100) / 10 }] };
     if (reply) payload.replyTo = { id: reply.id, uid: reply.uid, username: reply.username, text: reply.text };
@@ -16506,7 +16655,7 @@ async function sendVoiceMessage(blob, ms, mime, tgt, place) {
     if (reply && !replyTarget && placeKey() === place) showReplyTarget(reply);
     toast(e.message || 'Could not send the voice message.', 'error');
   }
-  finally { bar.classList.add('hidden'); }
+  finally { up.done(); }
 }
 $('voice-btn').onclick = () => { if (voiceRec) stopVoiceRecording(true); else startVoiceRecording(); };
 $('voice-btn').addEventListener('mousedown', e => e.preventDefault());   // (keeps a phone's keyboard where it is)
@@ -20373,12 +20522,10 @@ async function giftPremiumTo(recipientUsername) {
       toast(e.message === 'not-enough-orbs' ? `You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.` : e.status ? e.message : 'Something went wrong.', 'error');
       return;
     }
-    await ref.collection('messages').add({
-      text: `Gifted Frixion Premium. Redeem this code in Settings > Frixion App for ${days} days: ${code}`,
-      uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
-    });
+    const text = `Gifted Frixion Premium. Redeem this code in Settings > Frixion App for ${days} days: ${code}`;
+    const sent = await addConvMessage(ref, { text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, { text: 'Gifted Frixion Premium', username: myProfile.username });
     code = null;   // (they have it now)
-    await ref.update({ updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
+    pushOut({ kind: 'dm', id: ref.id, mid: sent.id });
     toast(`Gifted Premium to ${recipientUsername}.`);
     closeModal('gift-modal');
   } catch (e) {
@@ -27303,7 +27450,7 @@ function avatarBox(u, size) {
 // v4.57), what it cost comes off right here, and everything else is stored under `tb`.
 async function dbUpdateUser(uid, changes, idle) {   // (idle: only what Cookie Clicker baked while it's closed, see GAME_SYNC)
   const update = {}, stamps = [];
-  for (const [key, val] of Object.entries(changes)) if (key !== 'coins') update['tb.' + key] = val;
+  for (const [key, val] of Object.entries(changes)) if (key !== 'coins' && val !== undefined) update['tb.' + key] = val;   // (no best yet: nothing to save)
   let spend = 0;
   if (uid === myUid) {
     if ('coins' in changes) {
@@ -34044,6 +34191,8 @@ if (DESKTOP && typeof DESKTOP.onOverlay === 'function') {
 }
 // The overlay window uses whoever is signed in on the main window, so it starts over when that changes.
 if (OVERLAY_WINDOW) window.addEventListener('storage', e => { if (e.key === SESSION_KEY) location.reload(); });
+// The same for a second tab: when you log out or into another account in one, the other would go on showing the old account.
+else window.addEventListener('storage', e => { if (e.key === SESSION_KEY) setTimeout(() => { if (myUid && getSession() !== myUid) location.reload(); }, 1500); });
 function ovReset() { ovClose(); ovLastChat = null; ovQuery = ''; ovTab = 'friends'; ovBrowseSid = null; }
 
 // ---------- movable / resizable windows ----------
@@ -34581,7 +34730,7 @@ async function ovSend(chat, input) {
       }).catch(() => {});
     }
   } catch (err) {
-    input.value = raw;
+    input.value = raw + (input.value ? '\n' + input.value : '');   // (and what was typed meanwhile)
     ovAutosize(input);
     toast(err.message || 'Failed to send message.', 'error');
   }
@@ -35443,12 +35592,12 @@ $('am-save-btn').onclick = async () => {
     antiSpam: $('am-spam').checked,
     action: $('am-action').value === 'cooldown' ? 'cooldown' : 'block',
   };
-  const btn = $('am-save-btn');
+  const btn = $('am-save-btn'), sid = currentServerId;
   btn.disabled = true;
   try {
-    await db.collection('servers').doc(currentServerId).update({ automod });
-    currentServerData.automod = automod;
-    logAudit(currentServerId, automod.enabled ? 'updated AutoMod rules' : 'turned off AutoMod');
+    await db.collection('servers').doc(sid).update({ automod });
+    if (currentServerId === sid && currentServerData) currentServerData.automod = automod;
+    logAudit(sid, automod.enabled ? 'updated AutoMod rules' : 'turned off AutoMod');
     toast('AutoMod settings saved.');
   } catch (e) {
     toast(e.message || 'Could not save AutoMod settings.', 'error');
