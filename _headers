@@ -64,6 +64,18 @@
   Cache-Control: public, max-age=31536000, immutable
 /season-art-5.js
   Cache-Control: public, max-age=31536000, immutable
+/event-5.js
+  Cache-Control: public, max-age=31536000, immutable
+/event-5-view.js
+  Cache-Control: public, max-age=31536000, immutable
+/event-5-games.js
+  Cache-Control: public, max-age=31536000, immutable
+/event-5.css
+  Cache-Control: public, max-age=31536000, immutable
+/games/bunny/bunny.js
+  Cache-Control: public, max-age=31536000, immutable
+/games/bunny/bunny.css
+  Cache-Control: public, max-age=31536000, immutable
 /season-fx-5.js
   Cache-Control: public, max-age=31536000, immutable
 /season-meadow.js

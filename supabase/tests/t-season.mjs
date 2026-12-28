@@ -328,7 +328,7 @@ section('5c. Giving XP: the Owner only');
   for (const [say, n] of [['Inf', 'Inf'], ['a number with 400 digits', '9'.repeat(400)], ['more on top of it', '5']]) { r = await give('Root', 'Vic', n); check(`${say}: the pass is full, and still counts right`, r.status === 200 && r.full === true && r.xp.total === Number.MAX_SAFE_INTEGER && r.xp.level === 50, r); }
   x = await season('Vic'); check('...also with the XP of a quest on top', x.status === 200 && Number.isSafeInteger(x.xp.total) || x.xp.total >= Number.MAX_SAFE_INTEGER, x.xp);
   got = await season('Vic', 'claim_all', { season: '2026-12' }); check('...and it can be claimed', got.status === 200 && got.got.orbs > 9e16 - 1e13 && Number.isFinite(await orbs('Vic')), [got.got, await orbs('Vic')]);
-  at(ET(2027, 4, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
+  at(ET(2027, 5, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
   at(ET(2026, 12, 23, 9));
 }
 
@@ -499,7 +499,56 @@ section('9b. March: Overgrown');
   check('its items never count as new ones from the Shop', S.countersOf({ u: { ownedThemes: ['lim_o_th_deepmoss', 'x'] } }).items === 1);
   at(ET(2027, 3, 27, 22, 59)); check('the last minute of March 27 (summer time): still on', (await season('Kim')).season.id === '2027-03');
   at(ET(2027, 3, 27, 23)); x = await season('Kim');
-  check('April has no pass yet: the page is told so, and what came out stays out', x.status === 200 && x.season === null && x.months.length === 3 && (await earn('Kim', 500)).status === 200 && (await pack('2027-03')).status === 200);
+  check('then April\'s, and what came out stays out', x.status === 200 && x.season.id === '2027-04' && x.months.length === 4 && (await earn('Kim', 500)).status === 200 && (await pack('2027-03')).status === 200, x.season && x.season.id);
+}
+// ---------------------------------------------------------------- 9c
+section('9c. April: Easter Meadow, and the Easter Event');
+{
+  const MD = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-meadow.js').href), EA = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-easter.js').href);
+  const SECRET = /lim_[ahr]_|2027-04|[Mm]eadow|Easter|"easter"|[Bb]unny|Glock/;
+  at(ET(2027, 3, 27, 22, 59));
+  const before = [JSON.stringify(await season('Hal')), JSON.stringify(await call('holiday', { token: T.Hal, action: 'status' })), await (await raw('season-log')).text()];
+  check('not a word about any of it one minute before', !before.some(t => SECRET.test(t)) && (await pack('2027-04')).status === 404, before.map(t => (t.match(SECRET) || [])[0]));
+  for (const [a, more] of [['round_start', { game: 'hop' }], ['gun', { id: 'ak47' }], ['find', { key: 'x' }], ['welcome', {}]]) { const r = await season('Hal', a, more); check(`...${a} is closed`, r.status >= 400 && !SECRET.test(JSON.stringify(r)), r); }
+  at(ET(2027, 3, 27, 23));
+  let x = await season('Oda');
+  check('at midnight: 100 levels, its own look', x.season.id === '2027-04' && x.season.levels.length === 101 && x.season.theme === 'meadow', x.season && [x.season.id, x.season.theme]);
+  const file = s => ROOT + s.replace('./', '').split('?')[0], r = await pack('2027-04'), j = await r.json(), I = MD.MEADOW_PACK.items;
+  check('the files with its look exist', fs.existsSync(file(x.season.look.js)) && fs.existsSync(file(x.season.look.css)) && fs.existsSync(file(j.fx)), x.season.look);
+  check('its items, the event\'s and the event itself are out', r.status === 200 && j.items.length === I.length + EA.EASTER_ITEMS.length && j.event.id === 'easter', j.items.length);
+  const all = [...I, ...EA.EASTER_ITEMS], ids = (s, re) => [...s.matchAll(re)].map(m => m[1]), loose = all.filter(i => i.art && (ids(i.art, / id="([^"]+)"/g).some(v => !v.startsWith(i.id)) || [...ids(i.art, /url\(#([^)]+)\)/g), ...ids(i.art, /href="#([^"]+)"/g)].some(v => !i.art.includes(' id="' + v + '"')))).map(i => i.id);
+  check('every drawing brings its own parts, under its own name', !loose.length, loose);
+  check('plain text: no emoji, no dash, no idea left open', all.every(i => i.name && i.desc && i.desc.endsWith('.') && !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u2013\u2014]|undefined|NaN/u.test(JSON.stringify(i))), all.filter(i => !i.desc || !i.desc.endsWith('.') || /undefined|NaN/.test(JSON.stringify(i))).map(i => i.id));
+  await setXp('Oda', '2027-04', 99999); x = await season('Oda', 'claim_all', { season: '2027-04' });
+  const u = await doc('users/Oda'), have = new Set(Object.values(u).filter(Array.isArray).flat());
+  check('finished: Claim All gives all its items', x.status === 200 && I.every(i => have.has(i.id)) && x.ready === 0, I.filter(i => !have.has(i.id)).map(i => i.id));
+  // the hunt
+  at(ET(2027, 3, 29, 12)); x = await season('Kim'); const eggs = x.box.hunt.today, had = x.box.have;
+  check('five eggs are hidden, each with a hint and a code', eggs.length === 5 && new Set(eggs.map(e => e.key)).size === 5 && eggs.every(e => e.hint && !e.found), eggs);
+  check('someone else has other codes', (await season('Hal')).box.hunt.today.every(e => !eggs.some(k => k.key === e.key)));
+  let f = await season('Kim', 'find', { key: eggs[0].key }); check('finding one gives an egg', f.status === 200 && f.box.have === had + 1 && f.box.hunt.today.filter(e => e.found).length === 1, f.found);
+  check('...once', (await season('Kim', 'find', { key: eggs[0].key })).status === 409);
+  check('...not with someone else\'s code or a made-up one', (await season('Kim', 'find', { key: 'zzz' })).status === 404 && (await season('Hal', 'find', { key: eggs[1].key })).status === 404);
+  for (const e of eggs.slice(1)) f = await season('Kim', 'find', { key: e.key });
+  check('all five: one more on top', f.found.all === true && f.box.have === had + 6, f.box.have);
+  // the games
+  const T0 = ET(2027, 3, 29, 13), round = async (who, game, score, ms, more = {}) => { at(T0); const s = await season(who, 'round_start', { game }); at(T0 + ms); return { s, e: await season(who, 'round_end', { round: s.round, score, ...more }) }; };
+  let g = await round('Kim', 'hop', 25, 40500); check('a good round gives an egg', g.e.status === 200 && g.e.gave === 1, g.e.gave);
+  g = await round('Kim', 'hop', 25, 40500); check('...once a day', g.e.gave === 0);
+  g = await round('Kim', 'roll', 25, 5000); check('...not when it ended far too early', g.e.gave === 0);
+  g = await round('Kim', 'roll', 3, 40500); check('...not with too few points', g.e.gave === 0);
+  at(T0); check('a game that doesn\'t exist', (await season('Kim', 'round_start', { game: 'constructor' })).status === 404);
+  // Bunny Shooter
+  g = await round('Kim', 'shoot', 40, 60500, { carrots: 99999 }); check('carrots: never more than the best gun you own can bring', g.e.carrots === 400 && g.e.box.arms.carrots === 400, [g.e.carrots, g.e.box && g.e.box.arms.carrots]);
+  g = await round('Kim', 'shoot', 2, 60500, { carrots: 140 }); check('...or than the bunnies are worth', g.e.carrots === 120, g.e.carrots);
+  const guns = g.e.box.arms.guns; check('ten guns with their real names, the first one yours', guns.length === 10 && guns[0].owned && guns.slice(1).every(n => !n.owned) && guns.map(n => n.name).join() === 'Glock 17,Desert Eagle,Remington 870,MP5,AK-47,M4A1,Barrett M82,M249,RPG-7,M134 Minigun', guns.map(n => n.name));
+  let b = await season('Kim', 'gun', { id: 'deagle' }); check('buying one takes its carrots', b.status === 200 && b.box.arms.carrots === 440 && b.box.arms.guns[1].owned, b.box && b.box.arms.carrots);
+  check('...not twice, not one that\'s too expensive, not one that doesn\'t exist', (await season('Kim', 'gun', { id: 'deagle' })).status === 409 && (await season('Kim', 'gun', { id: 'minigun' })).status === 402 && (await season('Kim', 'gun', { id: 'glock17' })).status === 404 && (await season('Kim', 'gun', { id: 'nuke' })).status === 404);
+  // the way out
+  at(ET(2027, 5, 16, 22, 59)); check('the last minute: the event is on, the pass is over', (await season('Kim')).event.id === 'easter' && (await season('Kim')).season === null);
+  at(ET(2027, 5, 16, 23)); x = await season('Kim'); check('then it\'s over, and eggs can still be opened for a week', x.event === null && x.box && x.box.kind === 'egg' && !x.box.earning, x.box && x.box.have);
+  const o = await season('Kim', 'open', { kind: 'egg', n: 3 }); check('...and they open', o.status === 200 && o.opened.length === 3, o);
+  at(ET(2027, 5, 24)); check('a week later there\'s nothing left', (await season('Kim', 'open', { kind: 'egg', n: 1 })).status === 409);
 }
 // ---------------------------------------------------------------- 9d
 section('9d. The Update Log: a pass is in it from the day it comes out');
@@ -558,6 +607,56 @@ section('10. Found in the sweep (2026-12-23)');
   check('the day an event ends everyone has the same quests, none for a deal', ids(early) === ids(late) && !/deal1/.test(ids(early)), [ids(early), ids(late)]);
 }
 ENV.SEASON_SHIFT_MS = '';
+// ---------------------------------------------------------------- 11
+section('11. The Owner\'s test: any date, only for them, and nothing real');
+{
+  const clock = Date.now, minute = () => { const by = Date.now() - clock() + 61000; Date.now = () => clock() + by; };   // (60 calls a minute are the most)
+  at(ET(2026, 12, 28, 14)); minute();
+  const t = (name, action, more) => season(name, action, more), keep = async () => JSON.stringify([await doc('users/Root'), await doc(path('Root')), await doc('orbDays/Root'), await doc('referralCodes/recap_Root')]);
+  for (const n of ['Ann', 'Ops', 'Coo', 'Fake']) for (const a of ['test', 'test_go', 'test_stop', 'test_xp', 'test_gifts', 'test_quests', 'test_plus', 'month', 'log']) { const r = await t(n, a, { at: ET(2027, 4, 1), xp: 5, m: '2027-04' }); if (r.status !== 403 || JSON.stringify(r).length > 60) check(`${n} can't use ${a}`, false, r); }
+  check('nobody else can use any part of it, not even another Owner', !(await doc('referralCodes/seasontest_Fake')) && !(await doc('referralCodes/seasontest_Coo')));
+  await season('Root'); const real = await keep();
+  let x = await t('Root', 'test'); check('the list: 5 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 5 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,easter' && x.events.every(e => e.until > e.from), x.events);
+  check('nothing can be tried before a test runs', (await t('Root', 'test_xp', { xp: 5 })).status === 409 && (await t('Root', 'month', { m: '2027-04' })).status === 409);
+  for (const bad of [0, NaN, 'x', ET(2030, 1, 1), ET(2020, 1, 1)]) check(`not a date it takes: ${bad}`, (await t('Root', 'test_go', { at: bad })).status === 400);
+  x = await t('Root', 'test_go', { at: ET(2027, 4, 1, 12) }); check('it starts', x.status === 200 && x.on === true);
+  x = await season('Root'); check('April\'s pass is on for the Owner', x.season.id === '2027-04' && x.event.id === 'easter' && x.test.on === true && Math.abs(x.now - ET(2027, 4, 1, 12)) < 5000 && x.months.length === 4, x.season && x.season.id);
+  const other = await season('Ann'); check('...and for nobody else', other.season.id === '2026-12' && !other.test && (await pack('2027-04')).status === 404 && !/2027/.test(await (await raw('season-log')).text()));
+  let m = await t('Root', 'month', { m: '2027-04' }); check('its hidden items come to the Owner', m.status === 200 && m.items.length > 40 && m.event.id === 'easter' && (await t('Root', 'month', { m: '2027-05' })).status === 404 && (await t('Root', 'month', { m: 'constructor' })).status === 404);
+  m = await t('Root', 'log'); check('and what the Update Log will say', m.status === 200 && m.log[0].id === '2027-04');
+  const lv = x.xp.level; x = await t('Root', 'test_xp', { levels: 10 }); check('10 more levels', x.xp.level === lv + 10, x.xp);
+  x = await t('Root', 'test_xp', { xp: 7 }); check('7 more XP', x.status === 200 && x.xp.level === lv + 10);
+  x = await t('Root', 'test_xp', { levels: 1000 }); check('the whole pass', x.xp.level === 100, x.xp);
+  x = await t('Root', 'test_plus', { on: true }); check('with Seasonal Pass+', x.status === 200 && x.plan.plus === true);
+  x = await t('Root', 'test_plus', { on: false }); check('...and without', x.plan.plus === false);
+  await t('Root', 'test_plus', { on: true });
+  x = await t('Root', 'claim_all', { season: '2027-04' }); check('claiming works', x.status === 200 && x.got.items.length > 20 && x.ready === 0, x.got && x.got.items.length);
+  check('...once', (await t('Root', 'claim_all', { season: '2027-04' })).status === 409);
+  x = await t('Root', 'test_quests'); check('every quest done, with the reward for all of them', x.status === 200 && [...x.daily.quests, ...x.weekly.quests].every(q => q.done) && x.box.quests.every(q => q.done) && x.box.allDone.owned === true, x.box && x.box.allDone);
+  const have = x.box.have; x = await t('Root', 'test_gifts'); check('10 more eggs and carrots', x.box.have === have + 10 && x.box.arms.carrots === 2500, x.box.have);
+  x = await t('Root', 'open', { kind: 'egg', n: 10 }); check('they open', x.status === 200 && x.opened.length === 10);
+  x = await t('Root', 'gun', { id: 'm82' }); check('a gun is bought', x.status === 200 && x.box.arms.carrots === 700);
+  const f = (await season('Root')).box.hunt.today[0]; check('an egg is found', (await t('Root', 'find', { key: f.key })).status === 200);
+  minute();
+  let h = await call('holiday', { token: T.Root, action: 'status' }); check('the Shop has the event\'s items and deals', h.event.id === 'easter' && h.winter.length > 10 && h.daily.length === 3, [h.event, h.winter && h.winter.length]);
+  const it = h.winter.find(i => !i.owned); h = await call('holiday', { token: T.Root, action: 'buy_winter', id: it.id }); check('an item can be bought', h.status === 200 && h.winter.find(i => i.id === it.id).owned === true, h);
+  check('...once', (await call('holiday', { token: T.Root, action: 'buy_winter', id: it.id })).status === 409);
+  h = await call('holiday', { token: T.Root, action: 'upgrade', item: 'more' }); check('more deals', h.status === 200 && h.daily.length === 6, h.error);
+  const d = h.daily.find(q => q.ok); h = await call('holiday', { token: T.Root, action: 'buy_deal', id: d.id }); check('a deal is used', h.status === 200 && h.daily.find(q => q.id === d.id).readyAt > h.now, h.error);
+  check('none of it is real: the profile, the real pass and the Orbs are as before', await keep() === real);
+  await earn('Root', 4000); x = await season('Root'); const day = await doc('orbDays/Root');
+  check('Orbs from real games count in the test too', x.xp.games > 0 && x.box.games.got === 1, [x.xp.games, x.box.games]);
+  const total = x.xp.total; x = await season('Root'); check('...once', x.xp.total === total && day.got >= 4000);
+  x = await t('Root', 'test_go', { at: ET(2027, 1, 5, 12) }); x = await season('Root'); check('another date: January, and what was done stays', x.season.id === '2027-01' && x.event.id === 'newyears' && x.box.kind === 'popper' && x.recap === 2026, [x.season.id, x.recap]);
+  const rec = await call('recap', { token: T.Root }); check('Your 2026 opens for that date, without being kept', rec.status === 200 && rec.over === true && !(await doc('referralCodes/recap_Root')), rec.error);
+  x = await t('Root', 'test_go', { at: ET(2027, 4, 1, 12), fresh: true }); x = await season('Root'); check('starting over: only today\'s first quest, nothing claimed', x.xp.total === 50 && !x.claimed.f.length && x.box.arms.carrots === 0, x.xp);
+  const mine = await t('Root', 'owner_look', { to: 'Root' }); check('giving XP in System Hub stays on the real pass', mine.season.id === '2026-12');
+  x = await t('Root', 'test_stop'); check('it ends, and leaves nothing behind', x.on === false && !(await doc('referralCodes/seasontest_Root')));
+  x = await season('Root'); check('the Owner is back in December', x.season.id === '2026-12' && !x.test && x.event.id === 'balldrop');
+  check('nothing of the test can be used after it', (await t('Root', 'test_xp', { xp: 5 })).status === 409 && (await t('Root', 'claim', { season: '2027-04', row: 'f', level: 1 })).status === 404);
+  check('a page that still shows the test can\'t buy or claim for real', (await call('holiday', { token: T.Root, action: 'buy_deal', id: (await call('holiday', { token: T.Root, action: 'status' })).daily[0].id, tested: true })).status === 409 && (await t('Root', 'claim', { season: '2026-12', row: 'f', level: 1, tested: true })).status === 409 && (await t('Root', 'status', { tested: true })).status === 200);
+  Date.now = clock;
+}
 // ----------------------------------------------------------------
 section('Orbs from games: a page that never got its answer sends the same Orbs again');
 {

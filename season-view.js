@@ -786,7 +786,7 @@ document.addEventListener('click', e => {
   else if (act === 'game-go') { if (over && over.go) over.go(); }
   else if (act === 'retry') F.load();
   else if (act === 'pop') once(b, async () => { const j = await F.call('pop'); const list = [{ t: 'orbs', n: j.popped.orbs }]; if (j.popped.xp) list.push({ t: 'xp', n: j.popped.xp }); showGot(list, 'Pop!'); if (!fxStill()) { const cv = document.createElement('canvas'); cv.className = 'sv-confetti'; over.el.prepend(cv); over.stop = confetti(cv, 110); } });
-  else if (act === 'welcome') once(b, async () => { const j = await F.call('welcome'), w = j.welcomed, list = []; if (w.item) { markOwned([w.item]); list.push({ t: 'item', ...w.item }); } list.push({ t: 'orbs', n: w.orbs }); showGot(list, 'Happy New Year'); say(`${plural(w.gives, 'party popper')} added too.`); if (!fxStill()) { const cv = document.createElement('canvas'); cv.className = 'sv-confetti'; over.el.prepend(cv); over.stop = confetti(cv, 130); } });
+  else if (act === 'welcome') once(b, async () => { const j = await F.call('welcome'), w = j.welcomed, list = []; if (w.item) { markOwned([w.item]); list.push({ t: 'item', ...w.item }); } list.push({ t: 'orbs', n: w.orbs }); const ev = F.viewEvent(); showGot(list, ev ? ev.greeting || ev.name : 'Happy New Year'); say(`${plural(w.gives, F.boxName((F.state().box || {}).kind, 1), F.boxName((F.state().box || {}).kind, 2))} added too.`); if (!fxStill()) { const cv = document.createElement('canvas'); cv.className = 'sv-confetti'; over.el.prepend(cv); over.stop = confetti(cv, 130); } });
 });
 F.onChange(() => { if (passShown()) paintPass(); });
 F.onTick(() => {

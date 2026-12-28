@@ -48,7 +48,7 @@ let bare = false;
 export const plain = () => bare;
 // What people, gloves and small things are made of: on Very low without shine and bumps, which cost most of all
 export function lit(o) {
-  if (!bare) return new THREE.MeshStandardMaterial(o); const { roughness, metalness, bumpMap, bumpScale, ...rest } = o; return sloped(new THREE.MeshLambertMaterial(rest));
+  if (!bare) return new THREE.MeshStandardMaterial(o); const { roughness, metalness, envMapIntensity, bumpMap, bumpScale, ...rest } = o; return sloped(new THREE.MeshLambertMaterial(rest));
 }
 // WebGL 1 (old cards): fwidth and dFdx have to be asked for, and textureLod doesn't exist
 export const sloped = m => { m.extensions = { ...m.extensions, derivatives: true }; return m; };

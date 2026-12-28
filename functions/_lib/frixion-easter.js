@@ -4,7 +4,7 @@
 import { addLimited, addEvent } from '../../holiday-data.js';
 import { EASTER_ITEMS } from './frixion-easter-items.js';
 
-export const READY = false;   // (false: the server knows nothing of the event, only of the pass that starts with it)
+export const READY = true;    // (false: the server knows nothing of the event, only of the pass that starts with it)
 if (READY) addLimited(EASTER_ITEMS);     // (on the server only: the holiday route needs their prices)
 export { EASTER_ITEMS };
 
@@ -13,7 +13,7 @@ const DAY = 86400000, S = 300000000;     // S: GubbyCoin units, as in frixion-ne
 // From Easter Sunday to Pentecost, both days whole. (the clocks go forward in March, so a day begins at 4:00 UTC)
 export const EASTER = {
   id: 'easter', name: 'Easter Event', shop: 'Easter Shop', from: Date.UTC(2027, 2, 28, 4), endsAt: Date.UTC(2027, 4, 17, 4), seed: 'easter', tag: 'e',
-  deals: ['daily', 'weekly'], upgrades: true, kind: 'egg', names: ['painted egg', 'painted eggs'], box: 'Egg Hunt', hello: 'The Easter Event has started.',
+  deals: ['daily', 'weekly'], upgrades: true, kind: 'egg', names: ['painted egg', 'painted eggs'], box: 'Egg Hunt', hello: 'The Easter Event has started.', greeting: 'Happy Easter',
   page: './event-5.js?v=1', view: './event-5-view.js?v=1', css: 'event-5.css?v=1',     // its hidden eggs, how it looks in the Shop's tab, the styles of both
   // the Shop's regular items its deals can pick (built-in ones, at script.js's prices; the server charges the live price)
   regular: [
@@ -86,8 +86,8 @@ export const EGGS = {
   // Carrots and guns are kept here and are only good in that game. top: the most carrots a round can bring with that gun.
   arms: {
     game: 'shoot',
-    guns: [['glock17', 'Glock 17', 0, 140], ['deagle', 'Desert Eagle', 80, 220], ['r870', 'Remington 870', 200, 380], ['mp5', 'MP5', 420, 520], ['ak47', 'AK-47', 800, 700],
-      ['m4a1', 'M4A1', 1200, 820], ['m82', 'Barrett M82', 1800, 1000], ['m249', 'M249', 2700, 1300], ['rpg7', 'RPG-7', 4200, 1900], ['minigun', 'M134 Minigun', 7000, 3200]].map(([id, name, price, top]) => ({ id, name, price, top })),
+    guns: [['glock17', 'Glock 17', 0, 400], ['deagle', 'Desert Eagle', 80, 450], ['r870', 'Remington 870', 200, 700], ['mp5', 'MP5', 420, 800], ['ak47', 'AK-47', 800, 1200],
+      ['m4a1', 'M4A1', 1200, 1700], ['m82', 'Barrett M82', 1800, 1800], ['m249', 'M249', 2700, 2700], ['rpg7', 'RPG-7', 4200, 5000], ['minigun', 'M134 Minigun', 7000, 8000]].map(([id, name, price, top]) => ({ id, name, price, top })),
   },
   every: 12, itemChance: 0.03,
   items: ['lim_h_th_goldenmeadow', 'lim_h_bn_goldenhill', 'lim_h_np_goldeneggs', 'lim_h_pf_goldenshell', 'lim_h_pe_goldeneggs', 'lim_h_dc_goldeneggs', 'lim_h_mk_paintedegg', 'lim_h_bd_goldenegg'],

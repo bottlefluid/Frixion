@@ -9328,7 +9328,7 @@ if (ANDROID_APP) {
     if (closeSmallMenu()) return true;
     const year = document.querySelector('.rc .rc-x');
     if (year) { year.click(); return true; }
-    const playing = gameWin && !gameWin.hidden, game3d = ['ocrng', 'slapfall', 'unusual'].some(id => document.getElementById(id));
+    const playing = gameWin && !gameWin.hidden, game3d = game3dOpen();
     const modal = (playing ? gameModalsOnTop() : [...document.querySelectorAll('.modal-overlay:not(.hidden):not(.sheet-closing):not(.closing)')]).pop();   // (not one already sliding away)
     if (modal && modal.id) { closeModal(modal.id); return true; }
     if (modal) { const x = modal.querySelector('.x'); if (x) x.click(); else modal.remove(); return true; }   // (made on the spot, like the audit log)
@@ -33347,7 +33347,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
 // ---------- Slapfall (games/slapfall/) ----------
 // Frixion's 3D slapping game. Its server part is functions/_lib/frixion-slapfall.js; the players meet in the Realtime
 // Database under "slapfall".
-const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall') || document.getElementById('unusual'));
+const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall') || document.getElementById('unusual') || window.closeEventGame);
 let slapModule = null, slapGen = 0, slapPending = false;
 function openSlapfall(join) {
   if (!myUid || !myProfile) return;
@@ -33387,6 +33387,7 @@ function close3dGames() {
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();
   if (uePending || document.getElementById('unusual')) closeUnusual();
+  if (window.closeEventGame) window.closeEventGame();   // (a game of an event's page)
 }
 // ---------- Unusual Events (games/unusual/) ----------
 // The third 3D game: an elevator that stops at floor after floor. Its server part is functions/_lib/frixion-unusual.js; the

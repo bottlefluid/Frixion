@@ -363,7 +363,7 @@ function viewOf(doc, ctx, news = []) {
       items: box.items.map(id => ({ cat: (limitedItemById(id) || {}).cat, id, owned: owned(id) })), nextItem: box.items.every(owned) ? 0 : box.every - (num(x.o) % box.every),
       games: { per: box.games.per, max: box.games.max, got: num(x.g), daily: box.daily }, ...(box.round ? { round: { game: box.round.game, max: box.round.max, got: num(x.r), daily: box.daily, tiers: box.round.tiers, ms: ROUND_MS } } : {}),
       ...(box.rounds ? { rounds: Object.entries(box.rounds).map(([id, r]) => ({ id, ms: r.ms, max: r.max, got: num(obj(x.gd)[id]), tiers: r.tiers })) } : {}),
-      ...(box.arms ? { arms: { carrots: num(x.ca), guns: box.arms.guns.map((g, i) => ({ id: g.id, name: g.name, price: g.price, owned: !i || (x.gu || []).includes(g.id) })) } } : {}),
+      ...(box.arms ? { arms: { carrots: num(x.ca), guns: box.arms.guns.map((g, i) => ({ id: g.id, name: g.name, price: g.price, top: g.top, owned: !i || (x.gu || []).includes(g.id) })) } } : {}),
       ...(box.hunt ? { hunt: huntView(box.hunt, x, ctx.name, now, owned) } : {}),
       quests: box.quests.map(q => ({ id: q.id, text: q.text, need: q.need, have: x.have ? x.have[q.id] || 0 : 0, gives: q.gives, orbs: q.orbs || 0, done: (x.q || []).includes(q.id) })),
       ...(box.allDone ? { allDone: { cat: (limitedItemById(box.allDone) || {}).cat, id: box.allDone, owned: owned(box.allDone) } } : {}),
@@ -595,7 +595,7 @@ export async function seasonRoute(env, body, deps) {
       if (tier && box.rounds) { x.won = num(x.won) + 1; if (!(x.gk || []).includes(id)) x.gk = [...(x.gk || []), id]; x.games = x.gk.length; }
       // (Bunny Shooter's carrots: never more than a round with the best gun you own can bring)
       if (box.arms && box.arms.game === id) {
-        const top = Math.max(...box.arms.guns.filter((g, i) => !i || (x.gu || []).includes(g.id)).map(g => g.top)), got = Math.max(0, Math.min(top, score * 25, Math.floor(Number(b.carrots)) || 0));
+        const top = Math.max(...box.arms.guns.filter((g, i) => !i || (x.gu || []).includes(g.id)).map(g => g.top)), got = Math.max(0, Math.min(top, score * 60, Math.floor(Number(b.carrots)) || 0));
         x.ca = Math.min(99999, num(x.ca) + got);
         return { gave: gives, score, carrots: got };
       }

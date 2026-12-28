@@ -1,0 +1,75 @@
+// Everything small that flies about in Bunny Shooter: fluff, splinters of chocolate, earth, the carrots you get, the lines of
+// shots, rockets and explosions. No blood: a bunny that is hit goes up in fluff.
+//   const b = new Bits(scene, { level, calm, field }); b.poof(...); b.hit(...); b.line(...); b.boom(...); b.carrots(...); b.update(dt, camera, goal)
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { lit, plain } from '../ocrng/card.js';
+import { Heap, carrot } from './field.js';
+
+const { sin, cos, min, max, random, PI, exp } = Math, r = (a, b) => a + (b - a) * random(), any = a => a[Math.floor(random() * a.length)], GONE = new THREE.Matrix4().makeScale(0, 0, 0);
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1), A = new THREE.Vector3(), C = new THREE.Color();
+const LIGHT = new THREE.Color(), PALE = new THREE.Color('#fff4e4');
+const draw = f => { const c = document.createElement('canvas'); c.width = c.height = 128; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+// a tuft: many fine hairs from one middle; a soft puff; a ball of fire
+const tuft = () => draw(g => { g.lineCap = 'round'; for (let i = 0; i < 260; i++) { const a = r(0, 2 * PI), l = r(18, 60), k = 200 + Math.floor(r(0, 55)); g.strokeStyle = `rgba(${k},${k},${k},.4)`; g.lineWidth = r(.8, 2.2); g.beginPath(); g.moveTo(64 + cos(a) * r(0, 9), 64 + sin(a) * r(0, 9)); g.quadraticCurveTo(64 + cos(a + .2) * l * .6, 64 + sin(a + .2) * l * .6, 64 + cos(a + .1) * l, 64 + sin(a + .1) * l); g.stroke(); } });
+const puff = () => draw(g => { for (let i = 0; i < 30; i++) { const a = r(0, 2 * PI), d = r(0, 34), x = 64 + cos(a) * d, y = 64 + sin(a) * d, R = r(12, 29), q = g.createRadialGradient(x, y, 0, x, y, R); q.addColorStop(0, 'rgba(255,255,255,.2)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 128, 128); } });
+const fire = () => draw(g => { for (let i = 0; i < 26; i++) { const a = r(0, 2 * PI), d = r(0, 36), x = 64 + cos(a) * d, y = 64 + sin(a) * d, R = r(10, 27), q = g.createRadialGradient(x, y, 0, x, y, R), h = 1 - d / 40; q.addColorStop(0, `rgba(255,${Math.floor(130 + 110 * h)},${Math.floor(40 + 120 * h)},.4)`); q.addColorStop(1, 'rgba(255,90,10,0)'); g.fillStyle = q; g.fillRect(0, 0, 128, 128); } });
+
+// A lot of the same thing, each with its own way: all in one picture order
+class Pool {
+  constructor(scene, geo, mat, n, o = {}) { const m = this.m = new THREE.InstancedMesh(geo, mat, n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.frustumCulled = false; m.castShadow = !!o.shadow; m.renderOrder = o.order || 0; scene.add(m); this.all = Array.from({ length: n }, (_, i) => ({ i, t: 9, life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() })); this.next = 0; for (let i = 0; i < n; i++) m.setMatrixAt(i, GONE); }
+  add(p, v, life, o) { const x = this.all[this.next = (this.next + 1) % this.all.length]; x.p.copy(p); x.v.copy(v); x.t = 0; x.life = life; x.grow = 0; x.spin = 0; x.roll = r(0, 6); x.drag = 0; x.g = 0; x.wait = 0; Object.assign(x, o); if (o.color) { C.set(o.color); if (o.shade) C.multiplyScalar(r(1 - o.shade, 1 + o.shade)); this.m.setColorAt(x.i, C); this.m.instanceColor.needsUpdate = true; } return x; }
+  each(dt, f) { let any = false; for (const x of this.all) { if (x.t >= x.life) { if (x.was) { x.was = false; this.m.setMatrixAt(x.i, GONE); any = true; } continue; } any = x.was = true; if (x.wait > 0) { x.wait -= dt; this.m.setMatrixAt(x.i, GONE); continue; } x.t += dt; if (x.t >= x.life) { this.m.setMatrixAt(x.i, GONE); x.was = false; continue; } f(x, x.t / x.life); this.m.setMatrixAt(x.i, M); } if (any) this.m.instanceMatrix.needsUpdate = true; }
+  clear() { for (const x of this.all) { x.t = x.life = 0; x.was = false; this.m.setMatrixAt(x.i, GONE); } this.m.instanceMatrix.needsUpdate = true; }
+  dispose() { this.m.removeFromParent(); this.m.geometry.dispose(); if (this.m.material.map) this.m.material.map.dispose(); this.m.material.dispose(); this.m.dispose(); }
+}
+
+export class Bits {
+  constructor(scene, { level = 'medium', calm = false, field, onCarrot = () => {} } = {}) {
+    const few = { lowest: .3, low: .5, medium: 1, high: 1.3 }[level] || 1, one = () => new THREE.PlaneGeometry(1, 1), soft = (map, o = {}) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, ...o }), n = v => Math.ceil(v * few); Object.assign(this, { scene, calm, field, few, onCarrot, rockets: [] });
+    this.fluff = new Pool(scene, one(), new THREE.MeshBasicMaterial({ map: tuft(), transparent: true, depthWrite: false }), n(260), { order: 2 }); this.puffs = new Pool(scene, one(), soft(puff()), n(110), { order: 3 }); this.fires = new Pool(scene, one(), soft(fire(), { blending: THREE.AdditiveBlending, toneMapped: false }), n(40), { order: 4 });
+    this.lumps = new Pool(scene, new THREE.IcosahedronGeometry(1, 0), lit({ roughness: .55, flatShading: true }), n(170), { shadow: true }); this.lines = new Pool(scene, new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -.5), new THREE.MeshBasicMaterial({ color: '#ffe2a0', transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }), 30, { order: 4 });
+    this.roots = new Pool(scene, carrot(new Heap().at(0, 0, 0)).geo(), lit({ vertexColors: true, roughness: .6 }), 60, { shadow: true }); this.pools = [this.fluff, this.puffs, this.fires, this.lumps, this.lines, this.roots];
+    if (!plain()) { this.light = new THREE.PointLight('#ffb060', 0, 26, 1.4); scene.add(this.light); this.glow = 0; }
+    this.burnt = Array.from({ length: 5 }, () => { const g = new THREE.PlaneGeometry(1, 1, 8, 8).rotateX(-PI / 2), m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: this.puffs.m.material.map, color: '#1b140d', transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.visible = false; scene.add(m); return { m, t: 99 }; });
+  }
+  // a bunny turns into fluff
+  poof(p, color, dir, size = 1) {
+    color = '#' + LIGHT.set(color).lerp(PALE, .5).getHexString();   // (the fine hairs under the fur are lighter)
+    const n = Math.ceil(15 * this.few), push = dir ? A.copy(dir).multiplyScalar(2.1) : A.set(0, 0, 0); push.y = 0;
+    for (let i = 0; i < n; i++) { const a = r(0, 2 * PI), u = r(-.2, 1), k = r(1.1, 3.6), w = Math.sqrt(1 - u * u); this.fluff.add(P.set(p.x + cos(a) * .13, p.y + r(-.1, .16), p.z + sin(a) * .13), S.set(cos(a) * w * k, u * k + 1.1, sin(a) * w * k).add(push), r(.7, 1.5), { color, shade: .14, size: r(.1, .24) * size, drag: 3.1, g: 1.5, spin: r(-3, 3) }); }
+    for (let i = 0; i < Math.ceil(6 * this.few); i++) { const a = r(0, 2 * PI); this.puffs.add(P.set(p.x + cos(a) * .12, p.y + r(-.08, .14), p.z + sin(a) * .12), S.set(cos(a) * r(.3, 1.2), r(.3, 1.1), sin(a) * r(.3, 1.2)).addScaledVector(push, .4), r(.35, .62), { color, shade: .06, size: r(.34, .56) * size, grow: 1.1, drag: 3.4, fade: .85, spin: r(-1, 1) }); }
+  }
+  // chocolate and gold break into pieces
+  shatter(p, color, dir, gold) { for (let i = 0; i < Math.ceil(24 * this.few); i++) { const a = r(0, 2 * PI), k = r(1.2, 4.2); this.lumps.add(P.set(p.x + cos(a) * .14, p.y + r(-.15, .2), p.z + sin(a) * .14), S.set(cos(a) * k + (dir ? dir.x * 2 : 0), r(1, 4.4), sin(a) * k + (dir ? dir.z * 2 : 0)), r(1.1, 2.2), { color: gold ? any(['#f4c23c', '#ffe08a', '#d99a1c', '#c8202c']) : color, shade: .16, size: r(.018, .062) * (gold ? .7 : 1.15), flat: gold ? .22 : .7, g: 10, w: r(4, 17) }); } this.puffs.add(p, S.set(0, .4, 0), .4, { color: gold ? '#ffe9a8' : '#8a5a38', size: .6, grow: 1, fade: .6 }); }
+  // where a shot lands
+  hit(kind, x, y, z, dir, big = 1) {
+    if (kind === 'air') return; const k = { ground: [['#6b4a2e', '#8a6340', '#5f8f3a', '#4f7d32'], '#c4ab8a'], wood: [['#a87a48', '#c79a62', '#7d5733'], '#b99a75'], egg: [['#ffffff', '#ffe27a', '#f59ac0'], '#ffffff'], hay: [['#e4c573', '#c59b45', '#f2dc98'], '#e4cf93'] }[kind]; if (!k) return; P.set(x, y, z);
+    for (let i = 0; i < Math.ceil(6 * this.few * big); i++) { const a = r(0, 2 * PI), v = r(.5, 2.2); this.lumps.add(P, S.set(cos(a) * v - dir.x * 1.4, r(1.1, 3.6), sin(a) * v - dir.z * 1.4), r(.5, 1), { color: any(k[0]), shade: .1, size: r(.008, .026), flat: kind === 'hay' || kind === 'wood' ? .2 : .8, g: 10, w: r(4, 15) }); } this.puffs.add(P, S.set(-dir.x * .6, .9, -dir.z * .6), r(.3, .5), { color: k[1], size: .16 * big, grow: 2, drag: 3, fade: .55 });
+  }
+  line(from, to) { const l = from.distanceTo(to); if (l < 2.5) return; const d = A.copy(to).sub(from).divideScalar(l), x = this.lines.add(P.copy(from).addScaledVector(d, r(.5, 1.5)), S.set(0, 0, 0), .055, { size: .011 }); x.v.copy(d).multiplyScalar(210); x.q.setFromUnitVectors(Z, d.negate()); x.len = min(l * .5, r(2.4, 5)); x.far = l; }
+  // the rocket on its way. shape: the one that was in the tube, land(point): what then happens
+  rocket(shape, from, to, land) { const m = new THREE.Mesh(shape.geometry, shape.material); m.scale.setScalar(.001); m.position.copy(from); const d = new THREE.Vector3().copy(to).sub(from), l = d.length(); d.divideScalar(l); m.quaternion.setFromUnitVectors(P.set(1, 0, 0), d); this.scene.add(m); this.rockets.push({ m, d, left: l, v: 34, land, to: to.clone(), n: 0 }); }
+  boom(p, size = 1) {
+    const n = this.few; if (!this.calm) { for (let i = 0; i < Math.ceil(15 * n); i++) { const a = r(0, 2 * PI), k = r(.6, 6.5) * size; this.fires.add(P.set(p.x, p.y + .3, p.z), S.set(cos(a) * k, r(.4, 6) * size, sin(a) * k), r(.26, .55), { color: '#ffffff', size: r(1.1, 2.4) * size, grow: 1.3, drag: 5, fade: 1, spin: r(-2, 2) }); } if (this.light) { this.light.position.set(p.x, p.y + 1.4, p.z); this.glow = 1; } }
+    for (let i = 0; i < Math.ceil(24 * n); i++) { const a = r(0, 2 * PI), k = r(.3, 5) * size; this.puffs.add(P.set(p.x + cos(a) * .4, p.y + r(.1, .8), p.z + sin(a) * .4), S.set(cos(a) * k, r(.6, 5) * size, sin(a) * k), r(.9, 2.3), { color: any(['#5b544c', '#857a6d', '#3f3a35', '#a3988a']), size: r(.9, 2) * size, grow: 1.7, drag: 3.2, fade: .72, wait: r(0, .1), spin: r(-.6, .6) }); }
+    for (let i = 0; i < Math.ceil(46 * n); i++) { const a = r(0, 2 * PI), k = r(2, 9.5) * size; this.lumps.add(P.set(p.x, p.y + .1, p.z), S.set(cos(a) * k, r(3, 11), sin(a) * k), r(1.2, 2.5), { color: any(['#5a3c25', '#7a5233', '#4c7a31', '#8a6340']), shade: .15, size: r(.02, .085), flat: .8, g: 12, w: r(4, 16) }); }
+    const b = this.burnt.sort((a, c) => c.t - a.t)[0], G = b.m.geometry.attributes.position, w = 4.2 * size; b.t = 0; b.m.visible = true; for (let i = 0; i < G.count; i++) { const x = (i % 9 / 8 - .5) * w, z = (Math.floor(i / 9) / 8 - .5) * w; G.setXYZ(i, x, this.field.height(p.x + x, p.z + z) - p.y + .03, z); } G.needsUpdate = true; b.m.position.set(p.x, p.y, p.z); b.m.geometry.computeBoundingSphere();
+  }
+  // n carrots jump out and fly to the counter
+  carrots(p, n) { for (let i = 0; i < n; i++) { const a = r(0, 2 * PI), k = n > 1 ? r(.5, 1.7) : .25, x = this.roots.add(p, S.set(cos(a) * k, r(3, 4.3), sin(a) * k), 9, { size: n > 5 ? 1.5 : 1.9, wait: i * .018 }); x.fly = -r(.3, .42); x.w.set(r(-9, 9), r(-9, 9), r(-9, 9)); x.from = null; } }
+  update(dt, cam, goal) {
+    const face = (x, s) => { U.setFromAxisAngle(Z, x.roll += x.spin * dt); Q.copy(cam.quaternion).multiply(U); M.compose(x.p, Q, S.setScalar(s)); }, move = x => { if (x.drag) x.v.multiplyScalar(exp(-dt * x.drag)); x.v.y -= x.g * dt; x.p.addScaledVector(x.v, dt); };
+    // (what is see-through gets smaller at its end instead of paler: all of one kind share one material)
+    this.fluff.each(dt, (x, u) => { move(x); const y = this.field.height(x.p.x, x.p.z) + .03; if (x.p.y < y) { x.p.y = y; x.v.multiplyScalar(.6); x.spin = 0; } face(x, x.size * min(1, u * 14) * min(1, (1 - u) * 3)); });
+    this.puffs.each(dt, (x, u) => { move(x); face(x, x.size * (1 + x.grow * u * 1.4) * min(1, u * 10 + .25) * (1 - u * u * u) * (.6 + (x.fade || 1) * .4) * min(1, .1 + x.p.distanceTo(cam.position) / 6)); });   // (smoke right in front of the eyes stays small)
+    this.fires.each(dt, (x, u) => { move(x); face(x, x.size * (1 + x.grow * u) * min(1, u * 9 + .3) * (1 - u * u)); });
+    this.lumps.each(dt, (x, u) => { x.v.y -= x.g * dt; x.p.addScaledVector(x.v, dt); const y = this.field.height(x.p.x, x.p.z) + x.size * .5; if (x.p.y < y) { x.p.y = y; if (x.v.y < -1) { x.v.y *= -.32; x.v.x *= .55; x.v.z *= .55; x.w *= .5; } else { x.v.set(0, 0, 0); x.w = 0; } } x.roll += x.w * dt; Q.setFromAxisAngle(P.set(sin(x.i), cos(x.i * 2.3), sin(x.i * 1.7)).normalize(), x.roll); const s = x.size * min(1, (1 - u) * 5); M.compose(x.p, Q, S.set(s, s * x.flat, s * (.7 + .5 * ((x.i % 5) / 5)))); });
+    this.lines.each(dt, x => { x.p.addScaledVector(x.v, dt * .5); M.compose(x.p, x.q, S.set(x.size, x.size, x.len)); });
+    this.roots.each(dt, x => { x.fly += dt; if (x.fly < 0) { x.v.y -= 9 * dt; x.p.addScaledVector(x.v, dt); } else { if (!x.from) x.from = x.p.clone(); const u = min(1, x.fly / .46), e = u * u * (3 - 2 * u); x.p.lerpVectors(x.from, goal, e); x.p.y += sin(u * PI) * .35; if (u >= 1) { x.life = 0; this.onCarrot(); M.copy(GONE); return; } } const w = x.w.length(); x.q.multiply(U.setFromAxisAngle(P.copy(x.w).divideScalar(w), w * dt)); const u = max(0, x.fly) / .46; M.compose(x.p, x.q, S.setScalar(x.size * min(1, x.t * 9) * mix(1, .2, Math.sqrt(u)))); });
+    for (let i = this.rockets.length; i--;) { const k = this.rockets[i]; k.v = min(70, k.v + dt * 130); const s = k.v * dt; k.left -= s; if (k.left <= 0) { this.scene.remove(k.m); this.rockets.splice(i, 1); k.land(k.to); continue; } k.m.position.addScaledVector(k.d, s); k.m.rotateX(dt * 14); k.n += dt; while (k.n > 0) { k.n -= .012; this.puffs.add(P.copy(k.m.position).addScaledVector(k.d, -r(.3, .9)), S.set(r(-.4, .4), r(0, .5), r(-.4, .4)), r(.5, 1.1), { color: any(['#e8e4dc', '#cfc9bf', '#b9b2a6']), size: r(.16, .3), grow: 2.2, drag: 2, fade: .7 }); if (!this.calm) this.fires.add(P.copy(k.m.position).addScaledVector(k.d, -r(.3, .5)), S.set(0, 0, 0), .09, { color: '#ffffff', size: r(.22, .4), grow: .2, fade: 1 }); } }
+    if (this.light) { this.glow = max(0, this.glow - dt * 3.2); this.light.intensity = this.calm ? 0 : this.glow ** 2 * 320; } for (const b of this.burnt) if (b.m.visible) { b.t += dt; b.m.material.opacity = min(.85, (16 - b.t) * .3); if (b.t > 16) b.m.visible = false; }
+  }
+  clear() { for (const p of this.pools) p.clear(); for (const k of this.rockets) this.scene.remove(k.m); this.rockets.length = 0; for (const b of this.burnt) { b.m.visible = false; b.t = 99; } }
+  dispose() { this.clear(); for (const p of this.pools) p.dispose(); for (const b of this.burnt) { b.m.removeFromParent(); b.m.geometry.dispose(); b.m.material.dispose(); } if (this.light) { this.light.removeFromParent(); this.light.dispose(); } }
+}
+const mix = (a, b, k) => a + (b - a) * k;
