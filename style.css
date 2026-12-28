@@ -10014,3 +10014,7 @@ body.is-mobile .image-preview-links > .image-preview-open { display: inline-flex
   body.is-mobile .image-preview-box { padding: 8px calc(8px + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))); }
   body.is-mobile .image-preview-links { left: auto; right: calc(12px + env(safe-area-inset-right, 0px)); flex-direction: column; align-items: flex-end; }
 }
+
+/* limited items with parts that move (MOVE_CSS in script.js): small pictures in lists move while the mouse is over their row */
+.avatar-decoration.in-row:not(:is(.dm-row, .member-row, .friend-row, .pinned-row, .msg-group, .mnotif-row, .ov-msg, #user-panel, .shop-item-card):hover *) .mv,
+html[data-epilepsy] .mv { animation: none !important; }

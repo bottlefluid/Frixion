@@ -8,8 +8,8 @@ addLimited(OVERGROWN_ITEMS);     // (on the server only)
 const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as in frixion-newyears.js
 export const MARCH = {
   // (the clocks go forward in March, so April 1 begins at 4:00 UTC)
-  id: '2027-03', name: 'Overgrown', month: 'March', theme: 'overgrown', from: Date.UTC(2027, 2, 1, 5), until: Date.UTC(2027, 3, 1, 4),
-  levels: 100, boost: 1, blurb: 'Overgrown items, only available until the end of March.',
+  id: '2027-03', name: 'Overgrown', month: 'March', theme: 'overgrown', from: Date.UTC(2027, 2, 1, 5), until: Date.UTC(2027, 2, 28, 4),
+  levels: 100, boost: 1, blurb: 'Overgrown items, only available until March 27.',
   look: { js: './season-overgrown.js?v=1', css: 'season-overgrown.css?v=1' },
   free: {
     5: 'lim_o_bd_sprout', 10: 'lim_o_dc_vinecrown', 17: 'lim_o_np_ivywall', 25: 'lim_o_bn_forgottengate', 33: 'lim_o_bd_mushrooms',

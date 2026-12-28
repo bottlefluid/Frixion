@@ -15,6 +15,8 @@
 //     owner_give { to, xp }          Owner only: gives them exactly that much XP
 //   GET /api/admin/season-items?m=2027-02   what a month adds (its items, effects and theme backgrounds), only once that
 //                                    month has begun (404 before that). Without m: January's, for pages from before that
+//   GET /api/admin/season-log        the Update Log's entries for the passes that have come out so far, newest first (the
+//                                    user, 2026-12-28: a new pass is in the Update Log on the day it arrives)
 // One document per player holds it all: referralCodes/season_<username>, which only the server can read or write (that
 // table has no access for players at all, so this needed no new SQL):
 //   { s: { <season>: { xp, f: [levels], p: [levels], e } },     XP from quests and gifts, and what's been claimed (e: how
@@ -502,4 +504,20 @@ export function seasonItems(env, month) {
   const id = month || '2027-01', head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
   if (!monthsOut(seasonNow(env)).includes(id)) return new Response('{"error":"Not yet."}', { status: 404, headers: { ...head, 'Cache-Control': 'no-store' } });
   return new Response(JSON.stringify(PACKS[id]), { headers: { ...head, 'Cache-Control': 'public, max-age=86400' } });
+}
+
+// The Update Log's part about the passes. Only the ones that are out, from January 2027 on, and nothing about a later one.
+const day = (ms, opts) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...opts }).format(ms);
+export function seasonLog(env) {
+  const now = seasonNow(env), log = SEASONS.filter(s => s.id >= '2027' && now >= s.from).map(s => {
+    const items = new Set([...Object.values(s.free), ...Object.values(s.plus), s.end].filter(Boolean)).size;
+    return {
+      id: s.id, date: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(s.from), title: `${s.name}`, notes: [
+        `The ${s.month} Seasonal Pass is out: ${s.levels} levels with Orbs, GubbyCoin and ${items} limited items.`,
+        ...(s.log || []),
+        `It's available until ${day(s.until - 1, { month: 'long', day: 'numeric' })}. Seasonal Pass+ needs Frixion Pro or higher.`,
+      ],
+    };
+  }).reverse();
+  return new Response(JSON.stringify({ log }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
 }

@@ -404,8 +404,15 @@ const winterItemOf = (cat, id) => { const i = typeof id === 'string' ? limitedIt
 // Some are drawings (art: a whole svg). Decorations and masks draw it at any size; nameplates and banners get it as a
 // background picture. Each copy gets its own gradient ids, since one in a hidden part of the page would break the rest.
 const svgArtUrl = art => `url(data:image/svg+xml,${encodeURIComponent(art.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')).replace(/[()'*]/g, c => '%' + c.charCodeAt(0).toString(16))})`;
+// Parts of some drawings move: they sit in groups with a class mv, and this sheet moves them. The page has it once, for
+// decorations and masks, and every picture used as a background brings it along. Without the sheet a drawing is a still
+// picture: that's what Epilepsy mode and "reduce motion" get, and long lists until the mouse is over the row.
+const MOVE_CSS = '.mv{transform-box:view-box;animation:var(--t,6s) ease-in-out var(--d,0s) infinite alternate}.mv-sway{animation-name:mvSway}.mv-go{animation-name:mvGo}.mv-glow{animation-name:mvGlow}.mv-tw{animation-name:mvTw}.mv-size{animation-name:mvSize}.mv-fall{animation-name:mvFall;animation-timing-function:linear;animation-direction:normal}.mv-spin{animation-name:mvSpin;animation-timing-function:linear;animation-direction:normal}.mv-pop{animation-name:mvPop;animation-timing-function:ease-out;animation-direction:normal}.mv-lit{animation-name:mvLit;animation-direction:normal}.mv-turn{animation-name:mvTurn;animation-direction:normal}.mv-blink{animation-name:mvBlink;animation-direction:normal}.mv-on{animation-name:mvOn}@keyframes mvSway{from{transform:rotate(calc(var(--k,3deg)*-1))}to{transform:rotate(var(--k,3deg))}}@keyframes mvGo{from{transform:translate(calc(var(--x,0px)*-1),calc(var(--y,0px)*-1))}to{transform:translate(var(--x,0px),var(--y,0px))}}@keyframes mvGlow{to{opacity:var(--k,.55)}}@keyframes mvTw{0%,20%{opacity:1}100%{opacity:var(--k,.1)}}@keyframes mvSize{to{transform:scale(var(--k,1.1))}}@keyframes mvFall{to{transform:translate(var(--x,0px),var(--y,0px))}}@keyframes mvSpin{to{transform:rotate(360deg)}}@keyframes mvPop{0%{transform:scale(.1);opacity:0}6%{opacity:1}38%{transform:none;opacity:1}62%{transform:scale(1.04);opacity:.75}80%,100%{transform:scale(1.08);opacity:0}}@keyframes mvLit{0%,5%{opacity:0}16%,45%{opacity:1}80%,100%{opacity:0}}@keyframes mvTurn{0%,26%,100%{opacity:1}36%,90%{opacity:var(--k,.3)}}@keyframes mvBlink{0%,94%,100%{transform:none}97%{transform:scaleY(.08)}}@keyframes mvOn{from,to{opacity:1}}@media (prefers-reduced-motion:reduce){.mv{animation:none!important}}';
+document.head.appendChild(Object.assign(document.createElement('style'), { textContent: MOVE_CSS }));
+const moveArtUrl = art => svgArtUrl(art.replace('>', '><style>' + MOVE_CSS + '</style>'));
 let limitedArtN = 0;
 const limitedOwnIds = (i, s) => (s.includes(i.id) ? s.split(i.id).join(`${i.id}_${++limitedArtN}`) : s);
+const plainIds = html => html.replace(/(lim_[a-z]_[a-z]+_[a-z0-9]+)_\d+/g, '$1');   // (to compare two of them)
 function addLimitedItems(list) {
   let added = 0;
   (Array.isArray(list) ? list : []).forEach(i => {
@@ -415,7 +422,12 @@ function addLimitedItems(list) {
       it.svg = s => limitedOwnIds(i, String(i.art || '')).replace('<svg ', `<svg width="${s}" height="${s}" `);
       if (i.cat === 'masks') it.mask = true;
     } else if (i.cat === 'badges') Object.defineProperty(it, 'svg', { get: () => limitedOwnIds(i, String(i.svg || '')), enumerable: true });
-    else if (i.art) it.artUrl = svgArtUrl(i.art);
+    else if (i.art) {
+      it.artStill = svgArtUrl(i.art);
+      const move = i.art.includes('class="mv') ? moveArtUrl(i.art) : '';
+      if (move) Object.defineProperty(it, 'artUrl', { get: () => (fxStill() ? it.artStill : move), enumerable: true });
+      else it.artUrl = it.artStill;
+    }
     limitedItems.set(i.id, it); added++;
     if (i.cat === 'fonts') SHOP_FONT_BY_ID.set(i.id, it);
   });
@@ -3435,6 +3447,7 @@ const UPDATES = [
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
   { date: '2026-12-28', notes: [
+    'Many limited banners, nameplates, avatar decorations and masks move now. In lists they move while your mouse is over the row, and Epilepsy mode keeps them still.',
     'Reading further up in a chat stays in place when somebody reacts to, edits or deletes a message above. Reactions, pins and edits on old messages show right away.',
     'Light theme and bright Shop themes: texts and buttons that were hard to read are readable now. Liquid glass is light in the light theme.',
     '3D games give their memory back when you close them.',
@@ -3537,11 +3550,19 @@ function renderBatches() {
       <ul class="ue-notes">${b.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
     </div>`).join('');
 }
-function renderUpdates() {
-  $('updates-list').innerHTML = UPDATES.map((u, i) => `
+// A new Seasonal Pass adds its own entry on the day it comes out. The server only names the ones that are out.
+let seasonLog = [];
+function renderUpdates(fresh) {
+  if (!fresh) fetch(ADMIN_API + '/season-log').then(r => (r.ok ? r.json() : null)).then(j => {
+    if (!j || !Array.isArray(j.log) || JSON.stringify(j.log) === JSON.stringify(seasonLog)) return;
+    seasonLog = j.log; renderUpdates(true);
+  }).catch(() => {});
+  const list = UPDATES.slice();
+  for (const s of seasonLog) { const at = list.findIndex(u => u.date <= s.date); list.splice(at < 0 ? list.length : at, 0, s); }
+  $('updates-list').innerHTML = list.map((u, i) => `
     <div class="update-entry">
       <div class="ue-head">
-        <span class="ue-ver">v${esc(u.v)}</span>
+        <span class="ue-ver">${u.v ? 'v' + esc(u.v) : 'Seasonal Pass'}</span>
         <span class="ue-title">${esc(u.title)}</span>
         ${i === 0 ? '<span class="ue-latest" title="Is it, though?">Latest</span>' : ''}
         <span class="ue-date">${esc(u.date)}</span>
@@ -4295,7 +4316,7 @@ function decorationBoxHTML(deco, size, hole) {
   const inner = layers.length
     ? layers.map(l => `<span class="avatar-decoration-emoji" style="left:${l.x}%;top:${l.y}%;font-size:${(decoSize * l.s / 100).toFixed(1)}px;${emojiRotateStyle(l)}">${esc(l.e)}</span>`).join('')
     : deco.imageUrl ? `<img src="${esc(safeUrl(deco.imageUrl, 'image'))}" alt="" draggable="false">` : typeof deco.svg === 'function' ? deco.svg(decoSize) : '';
-  return `<span class="avatar-decoration${deco.mask ? ' is-mask' : ''}" style="width:${decoSize}px;height:${decoSize}px;left:${-decoOffset}px;top:${-decoOffset}px;${maskStyle}">${inner}</span>`;
+  return `<span class="avatar-decoration${deco.mask ? ' is-mask' : ''}${size < 44 ? ' in-row' : ''}" style="width:${decoSize}px;height:${decoSize}px;left:${-decoOffset}px;top:${-decoOffset}px;${maskStyle}">${inner}</span>`;
 }
 // Discord's mobile presence indicator: a little phone glyph in the status
 // color, shown in place of the round dot when that person is online from a
@@ -15623,7 +15644,7 @@ async function renderMessages(rawMsgs) {
       }
       const metaHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameSpan(nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p)))))}${premiumStar(p)}${roleTag(p, true)}${titleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
       const face = avatarHTML(40, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask);
-      groupEl = keptRow('g' + m.id, null, `${m.uid}|${face}|${metaHTML}`, () => {
+      groupEl = keptRow('g' + m.id, null, `${m.uid}|${plainIds(face)}|${metaHTML}`, () => {
         const el = document.createElement('div');
         el.className = 'msg-group';
         el.dataset.uid = m.uid;
@@ -19330,8 +19351,20 @@ function renderMobileYou() {
 // The background art of a nameplate, as used behind DM rows and the phone's profile bar.
 function nameplateBgHTML(nameplate, cls = 'dm-row-nameplate-bg') {
   if (!nameplate) return '';
-  return `<div class="${cls}${nameplate.cssClass ? ' ' + nameplate.cssClass : ''}${(nameplate.animated && !nameplate.cssClass) ? ' nameplate-shimmer' : ''}" style="${nameplate.colors ? `background:${esc(nameplateGradientCSS(nameplate))};` : ''}"></div>`;
+  const row = cls === 'dm-row-nameplate-bg' && nameplate.artStill;
+  return `<div class="${cls}${nameplate.cssClass ? ' ' + nameplate.cssClass : ''}${(nameplate.animated && !nameplate.cssClass) ? ' nameplate-shimmer' : ''}" style="${nameplate.colors ? `background:${esc(nameplateGradientCSS(nameplate, row))};` : ''}"${row ? ` data-plate="${esc(nameplate.id)}"` : ''}></div>`;
 }
+// In the list of DMs a drawn nameplate moves while the mouse is over its row (many at once are too much for a weak computer)
+let plateRow = null;
+document.addEventListener('mouseover', e => {
+  const row = e.target.closest ? e.target.closest('.dm-row') : null;
+  if (row === plateRow) return;
+  [[plateRow, true], [row, false]].forEach(([r, still]) => {
+    const bg = r && r.querySelector('[data-plate]'), np = bg && nameplateById(bg.dataset.plate);
+    if (np) bg.style.background = nameplateGradientCSS(np, still);
+  });
+  plateRow = row;
+});
 // Keeps the phone's profile bar in step with you: picture, name, what you're doing, your nameplate, and the number on
 // the bell. renderSelfPanel() calls it whenever presence or activity changes; profile changes also refresh the pages.
 function updateMobileTabbar() {
@@ -21041,6 +21074,7 @@ function applyEpilepsySetting() {
 function setEpilepsyMode(on) {
   try { localStorage.setItem(EPI_KEY, on ? '1' : '0'); } catch (e) {}
   applyEpilepsySetting();
+  if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes();   // (moving items stand still, or move again)
   if (myUid) db.collection('users').doc(myUid).update({ a11yEpilepsy: on }).catch(() => {});
 }
 function syncEpilepsyFromProfile(p) {
@@ -25609,10 +25643,11 @@ function colorListSet(id, colors, onChange) {
   if (add) add.onclick = () => { const a = colorListValues(id); a.push(a[a.length - 1] || '#5865f2'); colorListSet(id, a, onChange); if (onChange) onChange(); };
 }
 // a custom nameplate's background: every color it has, left to right
-function nameplateGradientCSS(np) {
+function nameplateGradientCSS(np, still) {
   const cs = (np && Array.isArray(np.colors) ? np.colors : []).map(c => cssColor(c, '#1e1f22'));
   const flat = cs.length >= 2 ? `linear-gradient(135deg, ${cs.join(', ')})` : cs.length ? cs[0] : '';
-  return np && np.artUrl ? `${np.artUrl} right center / cover no-repeat, ${flat || '#1e1f22'}` : flat;   // (a limited one's picture)
+  const art = np && (still && np.artStill || np.artUrl);   // (a limited one's picture)
+  return art ? `${art} right center / cover no-repeat, ${flat || '#1e1f22'}` : flat;
 }
 function updateNameplatePreview() {
   const swatch = $('nameplate-preview-swatch');

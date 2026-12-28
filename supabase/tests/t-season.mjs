@@ -497,9 +497,19 @@ section('9b. March: Overgrown');
   const u = await doc('users/Oda'), have = new Set(Object.values(u).filter(Array.isArray).flat());
   check('finished: Claim All gives all 27 items and the first endless Orbs', x.status === 200 && x.got.endless === 1 && I.every(i => have.has(i.id)) && x.ready === 0, { missing: I.filter(i => !have.has(i.id)).map(i => i.id), got: x.got && x.got.endless });
   check('its items never count as new ones from the Shop', S.countersOf({ u: { ownedThemes: ['lim_o_th_deepmoss', 'x'] } }).items === 1);
-  at(ET(2027, 3, 31, 22, 59)); check('the last minute of March (summer time): still on', (await season('Kim')).season.id === '2027-03');
-  at(ET(2027, 3, 31, 23)); x = await season('Kim');
+  at(ET(2027, 3, 27, 22, 59)); check('the last minute of March 27 (summer time): still on', (await season('Kim')).season.id === '2027-03');
+  at(ET(2027, 3, 27, 23)); x = await season('Kim');
   check('April has no pass yet: the page is told so, and what came out stays out', x.status === 200 && x.season === null && x.months.length === 3 && (await earn('Kim', 500)).status === 200 && (await pack('2027-03')).status === 200);
+}
+// ---------------------------------------------------------------- 9d
+section('9d. The Update Log: a pass is in it from the day it comes out');
+{
+  const log = async () => { const r = await raw('season-log'); return (await r.json()).log; };
+  at(ET(2026, 12, 31, 23, 59)); check('nothing about January before New Year', (await log()).length === 0);
+  at(ET(2027, 1, 1)); let l = await log();
+  check('January is in it at midnight, and nothing else', l.length === 1 && l[0].id === '2027-01' && l[0].date === '2027-01-01' && l[0].title === 'The Long Freeze' && /75 levels/.test(l[0].notes[0]) && /January 31/.test(l[0].notes.join()), l);
+  at(ET(2027, 2, 28, 23, 59)); l = await log(); check('no word about March on the last day of February', l.map(e => e.id).join() === '2027-02,2027-01' && !/March|Overgrown/.test(JSON.stringify(l)), l);
+  at(ET(2027, 3, 1)); l = await log(); check('March is on top on March 1, and it says March 27', l[0].id === '2027-03' && l.length === 3 && /27 limited items/.test(l[0].notes[0]) && /March 27\./.test(l[0].notes.join()), l[0]);
 }
 // ---------------------------------------------------------------- 10
 section('10. Found in the sweep (2026-12-23)');
