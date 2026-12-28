@@ -146,7 +146,7 @@ check('51: Nova\'s Orbs set past the largest number', big.ok && (await doc('user
 x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, side: 'h' });
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
-const EGG_TOTAL = 166;   // every egg the server knows (Freecam's selfie; chat search's haystack, backtopresent; Saved Messages' memorylane, dejavu; Block Blast's boardwipe, indecisive; v4.95 humancannon, ownthrone; v4.94 openshut, coldfeet, dinnerbell; v4.93 oldnews, fresheyes; v4.92 ringring, micflick, plusone; v4.91 highfive, goldencoco; 124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall; December hohoho, resizer; v4.89 manytitles, emptypockets)
+const EGG_TOTAL = 167;   // every egg the server knows (/jail's selfjail; Freecam's selfie; chat search's haystack, backtopresent; Saved Messages' memorylane, dejavu; Block Blast's boardwipe, indecisive; v4.95 humancannon, ownthrone; v4.94 openshut, coldfeet, dinnerbell; v4.93 oldnews, fresheyes; v4.92 ringring, micflick, plusone; v4.91 highfive, goldencoco; 124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall; December hohoho, resizer; v4.89 manytitles, emptypockets)
 // (the Owner's Obtain: without what the server looks at first, and without the pace; those are tested in t-eggs.mjs)
 const testerWas = await doc('users/Tester');
 x = await call('admin', 'egg', { token: tester, ownerGrant: true, egg: 'equilibrium' });
@@ -2257,6 +2257,48 @@ await put('eggs/Nova', { found: [], earned: ['jailbreak', 'vpntrace', 'peekaboo'
 const v483Eggs = await Promise.all(['blackmarket', 'jailbreak', 'peekaboo', 'vpntrace'].map(egg => call('admin', 'egg', { token: nova, egg })));
 check('v4.83: all 4 new Easter Eggs pay their tiers (100, 500, 1000, 250) out of 124 total',
   v483Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v483Eggs.map(r => r.orbs).join() === '100,500,1000,250', v483Eggs);
+
+// 10. /jail (#154): solitary by choice. For everyone, the Owner too; no way to undo it, and no place to hide from the FBI
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Air', updatePaths: [[['jail'], null], [['court'], null], [['wanted'], { stars: 2, bounty: 30000 }], [['jailShop'], { owned: { bailTicket: true, cleanTicket: 1 } }]] },
+] });
+const eggUnproven = await call('admin', 'egg', { token: airTokV482, egg: 'selfjail' });
+const selfIn = await hackCall(airTokV482, 'jail_self');
+const selfAgain = await hackCall(airTokV482, 'jail_self');
+const selfStatus = await hackCall(airTokV482, 'status');   // (a ticket would get them out here)
+const selfBail = await hackCall(testerTokV482, 'jail_pay_bail', { target: 'Air' });
+const selfStaffOut = await hackCall(airTokV482, 'staff_escape');
+const selfEarn = await call('admin', 'earn', { token: airTokV482, n: 10 });
+const selfSeen = await hackCall(nova, 'profile_check', { target: 'Air' });
+const selfEgg = await call('admin', 'egg', { token: airTokV482, egg: 'selfjail' });
+const selfHours = (Number(selfIn.jail?.until) - Date.now()) / 3600000;
+check('#154: /jail is a day in solitary: no bail, no ticket, no second try, and the egg Self-Imprisonment only for doing it',
+  eggUnproven.ok !== true && selfIn.ok && selfIn.egg === 'selfjail' && selfIn.jail?.active === true && selfIn.jail.self === true && selfIn.jail.bailEligible === false
+  && selfHours > 23.9 && selfHours <= 24 && selfAgain.status === 409 && selfStatus.jail?.active === true && !selfStatus.autoBail && selfStatus.jailShop?.cleanTicket === true
+  && selfBail.status === 403 && selfStaffOut.ok !== true && selfEarn.status === 403 && selfEgg.ok && selfEgg.orbs === 250,
+  { eggUnproven, selfIn, selfAgain, selfStatus, selfBail, selfStaffOut, selfEarn, selfEgg });
+const selfSnitch = await hackCall(nova, 'snitch', { target: 'Air' });
+const selfCourt = await hackCall(airTokV482, 'status');
+const selfPlea = await hackCall(airTokV482, 'court_plea', { plea: 'guilty', statement: 'guilty of wire fraud' });
+const selfPleaBail = await hackCall(testerTokV482, 'jail_pay_bail', { target: 'Air' });
+check('#154: a wanted player in there by choice can still be reported, and the court\'s sentence is no way out either',
+  selfSeen.canSnitch === true && !!selfSeen.jailed && selfSnitch.ok && selfCourt.court?.active === true && selfPlea.ok && selfPlea.verdict?.guilty === true && !selfPlea.autoBail && selfPlea.jail?.active === true && selfPlea.jail.self === true && selfPlea.jail.bailEligible === false && selfPlea.jail.until > selfIn.jail.until && selfPleaBail.status === 403,
+  { selfSeen, selfSnitch, selfCourt, selfPlea, selfPleaBail });
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Air', updatePaths: [[['jail'], null], [['jailShop'], null], [['court'], { active: true, createdAt: Date.now(), reason: 'Test', stolenAmount: 10000, evidence: [] }]] },
+] });
+const selfInCourt = await hackCall(airTokV482, 'jail_self');
+const selfOwnerIn = await hackCall(testerTokV482, 'jail_self');
+const selfOwnerStatus = await hackCall(testerTokV482, 'status');
+const selfOwnerEarn = await call('admin', 'earn', { token: testerTokV482, n: 10 });
+const selfOwnerOut = await hackCall(testerTokV482, 'jail_escape');
+check('#154: no way around a court case, and the Owner stays in too',
+  selfInCourt.status === 403 && selfOwnerIn.ok && selfOwnerIn.jail?.active === true && selfOwnerStatus.jail?.active === true && selfOwnerEarn.status === 403 && selfOwnerOut.status === 400,
+  { selfInCourt, selfOwnerIn, selfOwnerStatus, selfOwnerEarn, selfOwnerOut });
+await rpc('fx_commit', { writes: [
+  { path: 'referralCodes/hack_user_Air', updatePaths: [[['jail'], null], [['court'], null], [['wanted'], null]] },
+  { path: 'referralCodes/hack_user_Tester', updatePaths: [[['jail'], null]] },
+] });
 
 section('v4.84: GubbyCoin Main Card Auto-Deposit, Subscriptions, Full Card Editing, /purge, Owner Obtain & Badges');
 

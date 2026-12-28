@@ -3454,6 +3454,7 @@ const UPDATES = [
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
   { date: '2026-12-28', notes: [
+    '/jail: type it in any chat to put yourself in solitary confinement for a day. You can\'t undo it.',
     'Freecam in Overcontrol RNG and Slapfall: press P, the camera button or type /freecam, and the camera flies around freely while your character stays where it is. The same again brings it back.',
     'Many limited banners, nameplates, avatar decorations and masks move now. In lists they move while your mouse is over the row, and Epilepsy mode keeps them still.',
     'Reading further up in a chat stays in place when somebody reacts to, edits or deletes a message above. Reactions, pins and edits on old messages show right away.',
@@ -16745,6 +16746,7 @@ async function sendMessage() {
     closeSlashPopup();
     return;
   }
+  if (cmdMode ? cmdMode.cmd.name === 'jail' : /^\s*\/jail\s*$/i.test(input.value)) { closeSlashPopup(); jailCommand(input); return; }   // (#154)
   if ((currentView === 'dm' || currentView === 'groupdm') && typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return;
   // (jail: no Servers, unless they have the Chatterbox Pass)
   if (currentView === 'channel' && typeof window.jailGuardNav === 'function' && !window.jailGuardNav('chat in Servers')) return;
@@ -17768,6 +17770,11 @@ const SLASH_COMMANDS = [
   { name: 'ping', desc: 'Ping anyway: notifies even through Do Not Disturb (5 min cooldown)', options: [
     { name: 'message', desc: 'What to send', required: true },
   ] },
+  // /jail (#154): warn() is what the bar over the message box says before Enter (jailCommand(), window.hackSelfJail)
+  { name: 'jail', desc: 'Put yourself in solitary confinement for 1 day', warn: () => {
+    const pass = k => typeof window.jailPass === 'function' && window.jailPass(k);   // (the jail shop's passes keep their things open)
+    return ['You can\'t undo this.', `to go to solitary confinement for 1 day: no ${[!pass('chat') && 'servers', !pass('games') && 'games', !pass('shop') && 'Shop', 'Bank'].filter(Boolean).join(', ')} or bail.`];
+  }, options: [] },
   // Staff commands, run by Sapphire. They are listed only for the people who can use them. In sfmode the
   // owner ones disappear, because sfmode turns the effective staff flags off.
   { name: 'vanish', desc: 'Owner: hide yourself here and post a "left" message. Run it again to come back', ownerOnly: true, places: ['channel', 'groupdm'], group: 'sapphire', options: [] },
@@ -17797,6 +17804,7 @@ const SLASH_IMAGES = {
   vanish:    slashTile('#6b7280', '<path d="M19 49V30a13 13 0 0 1 26 0v19l-4.3-3.5L36.4 49 32 45.5 27.6 49l-4.3-3.5z"/><circle cx="27" cy="31" r="1.8" fill="#fff"/><circle cx="37" cy="31" r="1.8" fill="#fff"/>'),
   unvanish:  slashTile('#14b8a6', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/>'),
   sfmode:    slashTile('#5865f2', '<path d="M32 13l16 5.5v12.5c0 9.5-6.5 15.5-16 19.5-9.5-4-16-10-16-19.5V18.5z"/><path d="M24 32h16"/>'),
+  jail:      slashTile('#475569', '<path d="M15 16h34M15 48h34M21 16v32M32 16v32M43 16v32"/>'),
   spoiler:   slashTile('#4e5058', '<path d="M12 32s7-12 20-12 20 12 20 12-7 12-20 12-20-12-20-12z"/><circle cx="32" cy="32" r="5"/><path d="M15 15l34 34"/>'),
   raw:       slashTile('#0ea5a4', '<path d="M24 20l-10 12 10 12M40 20l10 12-10 12"/>'),
   ping:      slashTile('#e11d48', '<path d="M22 40h20M28 46a4 4 0 0 0 8 0M20 40v-9a12 12 0 1 1 24 0v9l3 3H17z"/><path d="M32 15v-3"/>'),
@@ -17829,6 +17837,7 @@ let cmdMode = null;          // { cmd, values: [], active, prevPlaceholder } whi
 
 function slashCommandsForMe() {
   return SLASH_COMMANDS.filter(cmd =>
+    (cmd.name !== 'jail' || !(typeof window.isJailedClient === 'function' && window.isJailedClient())) &&
     (!cmd.admin || isAdmin || isOwner) && (!cmd.ownerOnly || isOwner) && (!cmd.staffAny || platformRank(myProfile) >= 1) && (!cmd.places || cmd.places.includes(currentView)) && (!cmd.sapphire || sapphireModeFor(cmd.name)) && (!cmd.appCmd || canHere('useApplicationCommands')) && (!cmd.needs || canHere(cmd.needs)) && (!cmd.app || appInstalledHere(cmd.app)) && (!cmd.plugin || isPluginEnabled(cmd.plugin)));
 }
 function updateSlashState(el) {
@@ -17915,7 +17924,7 @@ function focusComposerForCommand(el) { if (!(typeof useCustomKeyboard === 'funct
 function enterCommandMode(cmd, firstValue) {
   const input = $('composer-input');
   closeSlashPopup();
-  cmdMode = { cmd, values: cmd.options.map(() => ''), active: 0, prevPlaceholder: input.placeholder };
+  cmdMode = { cmd, values: cmd.options.map(() => ''), active: 0, prevPlaceholder: input.placeholder, at: Date.now() };
   if (cmd.options.length) cmdMode.values[0] = firstValue || '';
   input.value = cmd.options.length ? cmdMode.values[0] : '';
   renderCommandBar();
@@ -17964,6 +17973,7 @@ function renderCommandChoices(bar, opt, curVal) {
     };
   });
 }
+const sendKeyText = () => (isMobile() ? 'Tap Send' : 'Press Enter');   // (on phones Return makes a new line)
 function renderCommandBar() {
   const bar = $('cmd-bar'), { cmd, values, active } = cmdMode, input = $('composer-input');
   const opt = cmd.options[active];
@@ -17977,10 +17987,11 @@ function renderCommandBar() {
     </div>
     <div class="cmd-hint">${opt
       ? `<b>${esc(opt.name)}</b>${opt.required ? '' : ' <i>optional</i>'} · ${esc(opt.desc)}`
-      : `<b>/${esc(cmd.name)}</b> · ${esc(cmd.desc)}. Press Enter to run it.`}</div>`;
+      : cmd.warn ? (([no, what]) => `<b class="cmd-warn">${esc(no)}</b> ${sendKeyText()} ${esc(what)}`)(cmd.warn())
+      : `<b>/${esc(cmd.name)}</b> · ${esc(cmd.desc)}. ${sendKeyText()} to run it.`}</div>`;
   renderCommandChoices(bar, opt, values[active]);
   bar.classList.remove('hidden');
-  input.placeholder = opt ? (opt.required ? `${opt.name}` : `${opt.name} (optional)`) : 'Press Enter to run';
+  input.placeholder = opt ? (opt.required ? `${opt.name}` : `${opt.name} (optional)`) : `${sendKeyText()} to run`;
   bar.querySelectorAll('.cmd-chip').forEach(chip => {
     chip.onmousedown = e => e.preventDefault();
     chip.onclick = () => switchCommandOption(+chip.dataset.i);
@@ -18001,6 +18012,7 @@ function switchCommandOption(i) {
   if (ckField && ckField.el === input) positionCkCursor();
 }
 function commandInputChanged(el) {
+  if (cmdMode && cmdMode.cmd.warn && el.value.trim()) { exitCommandMode(false); return; }   // (writing something else: the warning goes, the text stays)
   if (!cmdMode || !cmdMode.cmd.options.length) return;
   cmdMode.values[cmdMode.active] = el.value;
   const chip = $('cmd-bar').querySelector(`.cmd-chip[data-i="${cmdMode.active}"]`);
@@ -18009,6 +18021,18 @@ function commandInputChanged(el) {
     chip.classList.toggle('need', !!cmdMode.cmd.options[cmdMode.active].required && !el.value.trim());
   }
   renderCommandChoices($('cmd-bar'), cmdMode.cmd.options[cmdMode.active], el.value);
+}
+// /jail (#154), from sendMessage(). The bar over the box is the warning: a "/jail" that was only typed opens it, and Enter
+// on the bar goes. Text in the box was meant for the chat, and a second tap or Enter right away doesn't count.
+function jailCommand(input) {
+  const inJail = typeof window.isJailedClient === 'function' && window.isJailedClient();
+  if (!inJail && !cmdMode) { enterCommandMode(SLASH_COMMANDS.find(c => c.name === 'jail'), ''); clearMyTypingDoc(); return; }
+  if (!inJail && input.value.trim()) { exitCommandMode(false); return; }
+  if (!inJail && Date.now() - cmdMode.at < 700) return;
+  if (cmdMode) exitCommandMode(); else { input.value = ''; autoResize(input); updateComposerCharCount(); }
+  clearMyTypingDoc();
+  if (inJail) toast('You\'re already in solitary confinement.');
+  else if (typeof window.hackSelfJail === 'function') window.hackSelfJail();
 }
 // Backspace on an empty option steps back to the previous one, and past the first one
 // leaves command mode. Returns true when it handled the keypress.
@@ -18082,6 +18106,7 @@ function slashHandleKey(e) {
   }
   if (cmdMode) {
     if (e.key === 'Escape') { exitCommandMode(); return true; }
+    if (e.key === 'Enter' && e.repeat && cmdMode.cmd.warn) return true;   // (Enter still held down from picking it in the list)
     if (e.key === 'Tab' && cmdMode.cmd.options.length) { switchCommandOption((cmdMode.active + (e.shiftKey ? -1 : 1) + cmdMode.cmd.options.length) % cmdMode.cmd.options.length); return true; }
     if (e.key === 'Backspace') return commandBackspaceOnEmpty(e.target);
   }
@@ -33692,6 +33717,7 @@ const EGGS = [
   // v4.95 (Slapfall's Castle)
   { id: 'humancannon', t: 'e', name: 'Human Cannonball', how: 'Shoot yourself out of the Castle\'s cannon in Slapfall.', hint: 'Slapfall\'s cannon isn\'t only for cannonballs.' },
   { id: 'ownthrone', t: 'm', name: 'Heavy Is the Head', how: 'Stand still on the throne in Slapfall\'s Castle for 10 seconds.', hint: 'The Castle in Slapfall has an empty seat.' },
+  { id: 'selfjail', t: 'm', name: 'Self-Imprisonment', how: 'Type /jail in any chat and press Enter on the warning.', hint: 'The FBI isn\'t the only way into solitary.' },
   { id: 'selfie', t: 'e', name: 'Hello, Me', how: 'Start Freecam in Overcontrol RNG or Slapfall, fly in front of your own face, and wave (/e wave).', hint: 'In Freecam you can wave at someone you know.' },
   // Block Blast
   { id: 'boardwipe', t: 'h', name: 'Not a Block Left', how: 'Clear the whole board in Block Blast, so that no block is left.', hint: 'Leave nothing behind in Block Blast.' },
@@ -34094,6 +34120,7 @@ function eggEffect(id, first) {
     case 'dinnerbell': eggToast('Dinner Bell', 'Nobody is coming to eat.'); return;
     case 'humancannon': eggToast('Human Cannonball', 'Mind the landing.'); return;
     case 'ownthrone': eggToast('Heavy Is the Head', 'There is no crown yet.'); return;
+    case 'selfjail': eggToast('Self-Imprisonment', 'See you tomorrow.'); return;
     case 'selfie': eggToast('Hello, Me', 'Your character waved back.'); return;
     case 'boardwipe': eggToast('Not a Block Left', 'All 64 cells are empty.'); return;
     case 'indecisive': eggToast('Second Thoughts', 'Any place will do.'); return;
@@ -34251,6 +34278,7 @@ const EGG_GROUPS = [
   ['Slapfall (v4.94)', ['openshut', 'coldfeet', 'dinnerbell']],
   ['Slapfall\'s Castle (v4.95)', ['humancannon', 'ownthrone']],
   ['Freecam (December 2026)', ['selfie']],
+  ['Solitary by choice (December 2026)', ['selfjail']],
   ['Block Blast (December 2026)', ['boardwipe', 'indecisive']],
   ['Saved Messages (December 2026)', ['memorylane', 'dejavu']],
   ['Chat search (December 2026)', ['haystack', 'backtopresent']],
@@ -35023,7 +35051,7 @@ function ovAttr(s) { return esc(s).replace(/"/g, '&quot;'); }
 function ovSafeUrl(u) { return /^(https?:|data:image\/|blob:)/i.test(u || '') ? ovAttr(u) : ''; }
 function ovAutosize(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 96) + 'px'; }
 function ovKeyOf(t) { return t.kind === 'dm' ? 'dm:' + t.uid : `ch:${t.sid}:${t.cid}`; }
-function ovCommandText(raw) { return /^\/(mute|unmute|ban|unban|kick|purge|venpurge|vanish|unvanish|sfmode|terminal|clanker|helldive|wordle|poll|xyzzy|ping|tts|raw|spoiler)\b/i.test(raw); }
+function ovCommandText(raw) { return /^\/(mute|unmute|ban|unban|kick|purge|venpurge|vanish|unvanish|sfmode|terminal|clanker|helldive|wordle|poll|xyzzy|ping|tts|raw|spoiler|jail)\b/i.test(raw); }
 
 // Why can't I type in this channel right now? '' means I can.
 function ovChannelBlockReason(chat) {

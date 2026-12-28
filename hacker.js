@@ -252,7 +252,7 @@ window.jailGuardNav = function (featureLabel = 'use that') {
   const j = st.data.jail;
   const left = fmtLeft(Number(j.until) - Date.now());
   if (typeof toast === 'function') {
-    toast(`Locked in Solitary (${left} left): cannot ${featureLabel}. Chat in DMs, pay bail, or break the window.`, 'error');
+    toast(`Locked in Solitary (${left} left): cannot ${featureLabel}. Chat in DMs${j.bailEligible ? ', pay bail,' : ''} or break the window.`, 'error');
   }
   return false;
 };
@@ -576,6 +576,37 @@ window.hackJailShopCommand = function (text) {
   return true;
 };
 
+// /jail (#154): script.js shows the warning over the message box and calls this on Enter. The server does the rest.
+window.hackSelfJail = async function () {
+  if (st.selfJailBusy || window.isJailedClient()) return false;
+  st.selfJailBusy = true;
+  try {
+    const res = await hackCall('jail_self');
+    await cellDoor(() => applyHackState(res));
+    eggFrom(res);
+    return true;
+  } catch (err) {
+    if (typeof toast === 'function') toast((err && err.message) || 'Could not do that. Try again.', 'error');
+    refreshHackStatus();
+    return false;
+  } finally {
+    st.selfJailBusy = false;
+  }
+};
+
+// The cell door slides shut over the page, then you're on the inside of it. Stands still = not shown at all.
+function cellDoor(shut) {
+  if (typeof fxStill === 'function' && fxStill()) { shut(); return Promise.resolve(); }
+  const d = document.createElement('div');
+  d.className = 'cell-door';
+  d.setAttribute('aria-hidden', 'true');
+  d.innerHTML = '<div class="cell-door-bars"><i></i><i></i></div>';
+  document.body.appendChild(d);
+  return new Promise(done => setTimeout(() => {
+    try { shut(); } finally { d.classList.add('is-in'); setTimeout(() => d.remove(), 1400); done(); }
+  }, 900));
+}
+
 window.hackRenderChatHooks = function () {
   if (window.isJailedClient()) renderJailWindowInChat();
   else removeJailWindow();
@@ -589,7 +620,7 @@ window.hackBeforeSendDm = async function (view = typeof currentView === 'undefin
   if (window.jailPass('chat')) return true;   // Chatterbox Pass Unlimited: no text limit (#128)
   if (!['dm', 'groupdm', 'gdm'].includes(view)) return no('While in Jail, you can only send DMs.');
   const j = st.data.jail;
-  if ((Number(j.msgsUsed) || 0) >= (Number(j.msgsMax) || 15)) return no('You\'re out of jail DMs. Pay bail or break out.');
+  if ((Number(j.msgsUsed) || 0) >= (Number(j.msgsMax) || 15)) return no(`You're out of jail DMs. ${j.bailEligible ? 'Pay bail or break' : 'Break'} out.`);
   try { applyHackState(await hackCall('jail_consume_msg')); }
   catch (e) { return no((e && e.message) || 'Could not send that. Try again.'); }
   return true;

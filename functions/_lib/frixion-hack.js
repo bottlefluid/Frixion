@@ -296,6 +296,7 @@ export function effectiveCardCvv(card, ownerHackRaw, now = Date.now()) {
 export function isJailed(hackRaw, now = Date.now(), u = null, env = null, name = null, deps = null) {
   const jail = hackRaw && hackRaw.jail;
   if (!jail || !(Number(jail.until) > now)) return false;
+  if (jail.self === true) return true;   // (#154 /jail: they put themselves there, so it counts for the Owner and Co-Owners too)
   const myRank = authorityRankOf(u, env, name, deps);
   if (myRank >= 2) return jail.byHigherRank === true && (Number(jail.enforcerRank) || 0) > myRank;
   return true;
@@ -755,6 +756,7 @@ function publicHackSummary(hk, u, now, env = null, name = null, deps = null) {
     bailCost: Number(hk.jail.bailCost) || 0,
     bailEligible: hk.jail.bailEligible !== false,
     clicks: Number(hk.jail.clicks) || 0,
+    self: hk.jail.self === true,
     staffEscape,
   } : { active: false, staffEscape: false };
   const stars = Math.min(5, Math.max(0, Number(hk.wanted?.stars) || 0));
@@ -1530,6 +1532,7 @@ export async function hackRoute(env, b, deps) {
       if (verdict.guilty) {
         const days = verdict.sentenceDays;
         const { bailCost, bailEligible } = computeBailCost(hk.court.stolenAmount, hk.wanted.stars);
+        const self = hk.jail.self === true && Number(hk.jail.until) > now;   // (#154: a sentence on top of /jail is no way out of it)
         hk.jail = {
           until: now + days * DAY_MS,
           startedAt: now,
@@ -1538,12 +1541,13 @@ export async function hackRoute(env, b, deps) {
           msgsUsed: 0,
           msgsMax: JAIL_MSG_ALLOWANCE,
           bailCost,
-          bailEligible,
+          bailEligible: bailEligible && !self,
+          ...(self ? { self } : {}),
           clicks: 0,
           crimeSeverity: Math.min(5, Math.max(1, Math.ceil(days / 1.5))),
           byHigherRank,
           enforcerRank,
-          sfMode: !!(u && u.sfMode === true),   // (#128: staff Escape only counts /sfmode that was on when the sentence started)
+          sfMode: !!(u && u.sfMode === true) && !self,   // (#128: staff Escape only counts /sfmode that was on when the sentence started)
         };
         hk.court.byHigherRank = false;
         hk.court.enforcerRank = 0;
@@ -1581,6 +1585,26 @@ export async function hackRoute(env, b, deps) {
     fail(409, 'Court busy. Try again.');
   }
 
+  // /jail (#154): anyone can put themselves in solitary for a day, whatever their rank. It can't be undone: no bail, no
+  // tickets (jailAutoBail) and no staff Escape (sfMode: false). The window opens like in any other sentence.
+  if (action === 'jail_self') {
+    for (let i = 0; i < 4; i++) {
+      const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
+      const u = await resU(me.name, mine(prof, me));
+      const hk = loadHk(hkDoc && hkDoc.data);
+      if (isJailed(hk, now, u, env, me.name, deps)) fail(409, 'You\'re already in solitary confinement.');
+      assertNoCourt(hk, u);
+      hk.jail = {
+        ...defaultHackData().jail, until: now + DAY_MS, startedAt: now, days: 1, reason: 'Self-Imprisonment',
+        bailEligible: false, self: true, sfMode: false,
+      };
+      hk.jailShop = tryOr(() => normJailShop(jailOnJailed(hk.jailShop, now)), hk.jailShop);
+      const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }), ...(deps.eggEarned ? deps.eggEarned(env, me.name, 'selfjail') : [])]);
+      if (done) return { ok: true, egg: 'selfjail', ...publicHackSummary(hk, u, now, env, me.name, deps) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
   if (action === 'jail_consume_msg') {
     for (let i = 0; i < 4; i++) {
       const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
@@ -1590,7 +1614,7 @@ export async function hackRoute(env, b, deps) {
       // (#128 Chatterbox Pass Unlimited: no text limit in jail)
       if (tryOr(() => jailPasses(hk.jailShop).chat === true, false)) return { ok: true, unlimited: true, ...publicHackSummary(hk, u, now, env, me.name, deps) };
       if ((Number(hk.jail.msgsUsed) || 0) >= (Number(hk.jail.msgsMax) || JAIL_MSG_ALLOWANCE)) {
-        fail(403, 'You\'re out of jail DMs. Pay bail or break the cell window.');
+        fail(403, `You're out of jail DMs. ${hk.jail.bailEligible === false ? 'Break' : 'Pay bail or break'} the cell window.`);
       }
       hk.jail.msgsUsed = (Number(hk.jail.msgsUsed) || 0) + 1;
       const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false })]);
@@ -1715,7 +1739,8 @@ export async function hackRoute(env, b, deps) {
     const hideWanted = targetAuth >= 2 && !higherRankOverride;
     const stars = hideWanted ? 0 : Math.min(5, Math.max(0, Number(tHk.wanted?.stars) || 0));
     const bounty = hideWanted ? 0 : Math.max(0, Number(tHk.wanted?.bounty) || 0);
-    const canSnitch = target !== me.name && !courtActive && !jailed && ((targetAuth < 2 && stars > 0 && bounty > 0) || higherRankOverride);
+    // (#154: solitary by choice doesn't hide a wanted player from the FBI)
+    const canSnitch = target !== me.name && !courtActive && !(jailed && tHk.jail.self !== true) && ((targetAuth < 2 && stars > 0 && bounty > 0) || higherRankOverride);
     return {
       ok: true,
       allowed: !blocked,
@@ -1761,7 +1786,7 @@ export async function hackRoute(env, b, deps) {
         fail(403, 'Only someone of a higher rank can report the Owner or Co-Owner.');
       }
       const tHk = loadHk(tHkDoc && tHkDoc.data);
-      if (courtEnforcedFor(tHk, tu, env, target, deps) || isJailed(tHk, now, tu, env, target, deps)) {
+      if (courtEnforcedFor(tHk, tu, env, target, deps) || (isJailed(tHk, now, tu, env, target, deps) && tHk.jail.self !== true)) {
         fail(409, 'This user is already in FBI custody.');
       }
       const higherRankOverride = targetAuth >= 2 && myAuth > targetAuth;

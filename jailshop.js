@@ -498,6 +498,7 @@ function cardHtml(it) {
   if (it.id === 'bailTicket' && !s.owned && S.jail && S.jail.active && S.jail.bailEligible === false) {
     notes.push("This sentence has no bail, so it wouldn't help right now.");
   }
+  if (it.id === 'cleanTicket' && S.jail && S.jail.active && S.jail.self) notes.push("You put yourself in here, so it doesn't work this time.");
   let acts = '';
   const buyLabel = `Buy (${fmtExact(s.cost)})`;
   if (it.kind === 'equip') {

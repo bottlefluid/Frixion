@@ -4250,6 +4250,7 @@ body.shop-theme-active .fg-window .fg-chip { background: rgba(0,0,0,.3); }
 .cmd-close:hover { color: var(--text-normal); background: var(--bg-modifier-hover); }
 .cmd-hint { padding: 9px 14px; font-size: 14px; color: var(--text-muted); border-top: 1px solid var(--divider); }
 .cmd-hint b { color: var(--text-normal); }
+.cmd-hint b.cmd-warn { color: var(--danger); }
 @media (max-width: 760px) {
   #slash-popup { left: 8px; right: 8px; }
   .slash-row { flex-wrap: wrap; row-gap: 2px; }
@@ -8129,6 +8130,24 @@ html[data-night-light="1"]::after {
   font-size: 12px;
 }
 .jail-bar-txt b { color: #b91c1c; }
+/* /jail: the cell door slides shut over the page and fades once you're inside */
+.cell-door { position: fixed; inset: 0; z-index: 1300; overflow: hidden; pointer-events: none; }
+.cell-door-bars {
+  position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 48px, #14171c 48px 49px, #3d444e 50px, #8b95a1 54px, #5b646f 57px, #262b32 63px, #14171c 63px 64px);
+  filter: drop-shadow(10px 6px 7px rgba(0, 0, 0, .45));
+  animation: cellShut .9s cubic-bezier(.55, .06, .5, 1) both;
+}
+.cell-door-bars i {
+  position: absolute; left: 0; right: 0; height: 26px;
+  background:
+    radial-gradient(circle at 50% 45%, #a5aeb8 0 2.5px, #4b535d 3px 5px, transparent 5.5px) 23.5px 0 / 64px 26px repeat-x,
+    linear-gradient(#14171c 0 1px, #59626d 2px, #7d8793 7px, #474f59 14px, #22272d 24px, #14171c 25px);
+}
+.cell-door-bars i:first-child { top: 17%; }
+.cell-door-bars i:last-child { bottom: 17%; }
+.cell-door.is-in { opacity: 0; transition: opacity .7s ease .55s; }
+@keyframes cellShut { 0% { transform: translateX(-103%); } 72% { transform: none; } 82% { transform: translateX(-7px); } 92%, 100% { transform: none; } }
 .jail-nobail { font-size: 11px; font-weight: 700; color: #b91c1c; }
 
 #chat-view { position: relative; }

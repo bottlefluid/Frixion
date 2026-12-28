@@ -159,6 +159,7 @@ export function jailClickPower(js, now = Date.now(), opts = {}) {
 export function jailAutoBail(js, jail, rng = Math.random) {
   const s = normJailShop(js);
   if (!isObj(jail) || !(Number(jail.until) > 0)) return null;
+  if (jail.self === true) return null;   // (#154 /jail: it can't be undone, and no ticket is used up for it)
   if (s.owned.bailTicket && jail.bailEligible !== false) return { by: 'bail', lostClean: false, js: s };
   if ((s.owned.cleanTicket || 0) > 0) {
     const r = Number(typeof rng === 'function' ? rng() : Math.random());

@@ -60,7 +60,7 @@ const inRouter = name => [...block(router, `const ${name} = `, '];').matchAll(/'
 for (const [a, b] of [['NAMEPLATES', 'EGG_PLATES'], ['PROFILE_FRAMES', 'EGG_FRAMES'], ['SHOP_BADGES', 'EGG_BADGES']]) check(`${b} has the same ids as ${a} in script.js`, inPage(a).length > 5 && inPage(a).join() === inRouter(b).join(), { page: inPage(a), router: inRouter(b) });
 const NOTED = [...block(router, 'const PROVEN_EGGS = new Set([', ']').matchAll(/'(\w+)'/g)].map(m => m[1]);
 const CHECKED = new Map([...block(router, 'const EGG_CHECKS = {', '\n};').matchAll(/^ {2}(\w+): \{ (.*)$/gm)].map(m => [m[1], { slow: /^slow: true/.test(m[2]), old: /\bat: |clock: true/.test(m[2]) }]));
-check('every egg that is noted or looked at is one of the eggs, and none is both', [...NOTED, ...CHECKED.keys()].every(id => ORBS[id]) && !NOTED.some(id => CHECKED.has(id)) && NOTED.length === 23 && CHECKED.size > 40, { noted: NOTED.length, checked: CHECKED.size });
+check('every egg that is noted or looked at is one of the eggs, and none is both', [...NOTED, ...CHECKED.keys()].every(id => ORBS[id]) && !NOTED.some(id => CHECKED.has(id)) && NOTED.length === 24 && CHECKED.size > 40, { noted: NOTED.length, checked: CHECKED.size });
 check('all the typed answers are here', Object.keys(WORD).length === 8, WORD);
 const PACED = LIST.filter(e => e.id !== 'lastegg' && !NOTED.includes(e.id) && !(CHECKED.has(e.id) && !CHECKED.get(e.id).slow)).map(e => e.id);
 const HAVE = [...CHECKED.keys()].filter(id => !CHECKED.get(id).slow), SLOW = [...CHECKED.keys()].filter(id => CHECKED.get(id).slow);

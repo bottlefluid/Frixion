@@ -1439,6 +1439,7 @@ const EGGS = {
   highfive: 'e', goldencoco: 'm',                                          // v4.91: Slapfall (a wave on the giant hand, a golden coconut)
   oldnews: 'e', fresheyes: 'e',                                            // v4.93: a forward of something more than 5 days old, all 3 new pictures in one hack
   openshut: 'e', coldfeet: 'm', dinnerbell: 'e',                           // v4.94: Slapfall (Daily Rewards opened and closed 5 times, 15 seconds still on the ice, the gong rung 5 times)
+  selfjail: 'm',                                                           // #154: /jail, a day of solitary by choice
   selfie: 'e',                                                             // Freecam in the 3D games: waved at your own face
   humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
@@ -1459,7 +1460,7 @@ const EGG_COUNT = Object.keys(EGGS).length;
 // Eggs for something only this server does (a bet, a tip, a trade, the jail...): the action itself notes them in
 // eggs/<name>.earned, in the same commit, and only a noted one is paid.
 const PROVEN_EGGS = new Set(['tipdriver', 'factorydonor', 'scammed', 'jailshop', 'jailbuy', 'jailall', 'jailbreak', 'vpntrace', 'allin', 'bigbet',
-  'triple', 'tenx', 'zerohero', 'onepointoh', 'ontime', 'sixseven', 'wishgranted', 'firsttrade', 'haggler', 'goldencoco', 'peekaboo', 'watchparty', 'fresheyes']);
+  'triple', 'tenx', 'zerohero', 'onepointoh', 'ontime', 'sixseven', 'wishgranted', 'firsttrade', 'haggler', 'goldencoco', 'peekaboo', 'watchparty', 'fresheyes', 'selfjail']);
 const eggEarned = (env, name, ...ids) => (ids.length ? [{ transform: { document: docName(env, `eggs/${name}`),
   fieldTransforms: [{ fieldPath: 'earned', appendMissingElements: { values: ids.map(enc) } }] } }] : []);
 // Eggs that leave something behind in the database (v4.93): ok(x) looks at it. x = { u: the profile, w: the wallet, d: one more
@@ -4052,7 +4053,8 @@ async function bankRoute(env, b) {
       const u = mine(prof, me);
       const { mainCardDoc, mainCard, guDoc, guData, legacyUnits, totalUnits } = await loadMainCardAndGubby(env, me.name, u);
       const now = Date.now();
-      const jailed = !!(hkDoc && isJailed(hkDoc.data, now, u, env, me.name, JAIL_DEPS));
+      // (#154: a day of /jail doesn't end a subscription that renews by itself)
+      const jailed = !!(hkDoc && isJailed(hkDoc.data, now, u, env, me.name, JAIL_DEPS)) && hkDoc.data.jail.self !== true;
       const userUpdates = {};
       const extraWrites = [];
       let legacyCleared = false;
