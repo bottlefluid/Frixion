@@ -35,6 +35,7 @@ const admin = await import(pathToFileURL(ROOT + 'functions/api/admin/[[path]].js
 const S = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-season.js').href);
 const NY = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-newyears.js').href);
 const LU = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-lunar.js').href);
+const OG = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-overgrown.js').href);
 const H = await import(pathToFileURL(ROOT + 'holiday-data.js').href);
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const tokenOf = name => { const now = Math.floor(Date.now() / 1000); return `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ aud: 'liquidalt', iss: 'https://securetoken.google.com/liquidalt', sub: uidOf(name), n: name, iat: now, exp: now + 3600 })}.x`; };
@@ -86,7 +87,7 @@ section('1. The events and their dates');
 // ---------------------------------------------------------------- 2
 section('2. What\'s in the passes');
 {
-  const all = new Set(H.LIMITED_ITEMS.map(i => i.id)), dec = S.SEASONS[0], jan = S.SEASONS[1], feb = S.SEASONS[2];
+  const all = new Set(H.LIMITED_ITEMS.map(i => i.id)), dec = S.SEASONS[0], jan = S.SEASONS[1], feb = S.SEASONS[2], mar = S.SEASONS[3];
   const items = s => ['f', 'p'].flatMap(r => Array.from({ length: s.levels + 2 }, (_, l) => [r, l, S.rewardOf(s, r, l)])).filter(x => x[2] && x[2].t === 'item');
   for (const [s, from, n] of [[dec, 'pass-2026-12', 16], [jan, 'pass-2027-01', 21], [feb, 'pass-2027-02', 27]]) {
     const got = items(s).map(x => x[2].id), want = H.LIMITED_ITEMS.filter(i => i.from === from).map(i => i.id);
@@ -108,11 +109,11 @@ section('2. What\'s in the passes');
     const need = Array.from({ length: s.levels }, (_, i) => S.xpNeed(i + 1, s)).reduce((a, b) => a + b, 0), can = (days * (300 + 190) + weeks * 400) * s.boost;
     check(`${s.name}: can be finished without an XP boost, with days to spare`, need <= can * 0.8, { need, can, part: Math.round(need / can * 100) + '%' });
   }
-  check('50 levels in December, 75 in January, 100 in February', dec.levels === 50 && jan.levels === 75 && feb.levels === 100);
+  check('50 levels in December, 75 in January, 100 in February and March', dec.levels === 50 && jan.levels === 75 && feb.levels === 100 && mar.levels === 100);
   check('a pass starts the moment the one before it ends', S.SEASONS.every((s, i) => !i || s.from === S.SEASONS[i - 1].until));
   check('XP: 50 each for the first 5, 100 for the next 5, then slowly more', [1, 5, 6, 10, 11, 15, 16, 50].map(l => S.xpNeed(l, dec)).join() === '50,50,100,100,115,115,130,220' && [11, 16, 75].map(l => S.xpNeed(l, jan)).join() === '110,120,230');
   const sum = s => Array.from({ length: s.levels }, (_, i) => S.xpNeed(i + 1, s)).reduce((a, b) => a + b, 0);
-  check('7,450 XP for December, 11,800 for January, 11,000 for February', sum(dec) === 7450 && sum(jan) === 11800 && sum(feb) === 11000, [sum(dec), sum(jan), sum(feb)]);
+  check('7,450 XP for December, 11,800 for January, 11,000 for February and March', sum(dec) === 7450 && sum(jan) === 11800 && sum(feb) === 11000 && sum(mar) === 11000, [sum(dec), sum(jan), sum(feb), sum(mar)]);
   check('February\'s levels get longer the slowest: 125 XP at most', S.xpNeed(11, feb) === 105 && S.xpNeed(100, feb) === 125);
   check('levels from XP', [0, 49, 50, 250, 349, 350, 7449, 7450, 99999].map(x => S.levelOf(x, dec).level).join() === '0,0,1,5,5,6,49,50,50');
   const e = x => { const l = S.levelOf(x, dec); return [l.into, l.need, l.endless].join('/'); };
@@ -150,11 +151,13 @@ section('3. Nothing of New Years or a later pass comes out early');
   // every file a browser can get (server files under functions/ are never served)
   const served = fs.readdirSync(ROOT).filter(f => /\.(js|css|html|json|webmanifest)$/.test(f) && !['eaglecraft.html', 'trip-preview.html'].includes(f));
   const text = Object.fromEntries(served.map(f => [f, fs.readFileSync(ROOT + f, 'utf8')]));
-  const leaks = served.filter(f => /lim_[njl]_(th|np|pf|bn|pe|dc|mk|bd|ft|ti)_/.test(text[f]) || /The Long Freeze|Unfrozen|Dragonheart/.test(text[f]));
+  const leaks = served.filter(f => /lim_[njlo]_(th|np|pf|bn|pe|dc|mk|bd|ft|ti)_/.test(text[f]) || /The Long Freeze|Unfrozen|Dragonheart|Wildheart/.test(text[f]));
   check('no file on the site names one', leaks.length === 0, leaks);
   // (February's look and effects are files of their own, and only the server's answer says where they are)
   const own = ['season-lunar.js', 'season-lunar.css', 'season-fx-3.js'], tells = served.filter(f => !own.includes(f) && /season-lunar|(sp|is)-lunar|Lunar New Year|season-fx-3|shop-anim-lanterns/.test(text[f]));
   check('no page mentions February\'s files or its theme', own.every(f => served.includes(f)) && tells.length === 0, tells);
+  const ownM = ['season-overgrown.js', 'season-overgrown.css', 'season-fx-4.js'], tellsM = served.filter(f => !ownM.includes(f) && /[Oo]vergrown|season-fx-4|shop-anim-(fireflies|leaves)\b/.test(text[f]));
+  check('no page mentions March\'s files or its theme', ownM.every(f => served.includes(f)) && tellsM.length === 0, tellsM);
   at(ET(2027, 1, 1));
   r = await raw('season-items'); const j = await r.json();
   check('at midnight they\'re all there', r.status === 200 && j.items.length === NY.NEWYEAR_ITEMS.length && j.items.length >= 70 && /max-age=86400/.test(r.headers.get('Cache-Control')));
@@ -325,7 +328,7 @@ section('5c. Giving XP: the Owner only');
   for (const [say, n] of [['Inf', 'Inf'], ['a number with 400 digits', '9'.repeat(400)], ['more on top of it', '5']]) { r = await give('Root', 'Vic', n); check(`${say}: the pass is full, and still counts right`, r.status === 200 && r.full === true && r.xp.total === Number.MAX_SAFE_INTEGER && r.xp.level === 50, r); }
   x = await season('Vic'); check('...also with the XP of a quest on top', x.status === 200 && Number.isSafeInteger(x.xp.total) || x.xp.total >= Number.MAX_SAFE_INTEGER, x.xp);
   got = await season('Vic', 'claim_all', { season: '2026-12' }); check('...and it can be claimed', got.status === 200 && got.got.orbs > 9e16 - 1e13 && Number.isFinite(await orbs('Vic')), [got.got, await orbs('Vic')]);
-  at(ET(2027, 3, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
+  at(ET(2027, 4, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
   at(ET(2026, 12, 23, 9));
 }
 
@@ -469,8 +472,34 @@ section('9. February: Lunar New Year');
   const u = await doc('users/Oda'), have = new Set(Object.values(u).filter(Array.isArray).flat());
   check('finished: Claim All gives all 27 items and the first endless Orbs', x.status === 200 && x.got.endless === 1 && LU.LUNAR_PACK.items.every(i => have.has(i.id)) && x.ready === 0, { missing: LU.LUNAR_PACK.items.filter(i => !have.has(i.id)).map(i => i.id), got: x.got && x.got.endless });
   check('its items never count as new ones from the Shop', S.countersOf({ u: { ownedThemes: ['lim_l_th_nightmarket', 'x'] } }).items === 1);
-  at(ET(2027, 3, 2)); x = await season('Kim');
-  check('March has no pass yet: the page is told so, and what came out stays out', x.status === 200 && x.season === null && x.months.length === 2 && (await earn('Kim', 500)).status === 200 && (await pack('2027-02')).status === 200);
+  at(ET(2027, 2, 28, 23, 59));
+  for (const [n, a] of [['the pass', await season('Kim')], ['the Shop', await call('holiday', { token: T.Kim, action: 'status' })]]) check(`the last minute of February: ${n} says nothing about March`, !/lim_o_|2027-03|[Oo]vergrown|Wildheart/.test(JSON.stringify(a)));
+  check('...and its items are still 404', (await pack('2027-03')).status === 404 && (await season('Kim', 'claim', { season: '2027-03', row: 'f', level: 1 })).status === 404);
+}
+
+// ---------------------------------------------------------------- 9b
+section('9b. March: Overgrown');
+{
+  at(ET(2027, 3, 1));
+  let x = await season('Oda');
+  check('at midnight: 100 levels, normal XP, its own look, three months out', x.season.id === '2027-03' && x.season.levels.length === 101 && x.season.boost === 1 && x.season.theme === 'overgrown' && x.months.join() === '2027-01,2027-02,2027-03' && x.season.end.id === 'lim_o_ti_wildheart', x.season && [x.season.id, x.months]);
+  const file = s => ROOT + s.replace('./', '').split('?')[0], r = await pack('2027-03'), j = await r.json(), I = OG.OVERGROWN_PACK.items;
+  check('the files with its look exist', fs.existsSync(file(x.season.look.js)) && fs.existsSync(file(x.season.look.css)), x.season.look);
+  check('its 27 items are out, kept for a day', r.status === 200 && j.items.length === 27 && I.length === 27 && /max-age=86400/.test(r.headers.get('Cache-Control')));
+  const ids = (s, re) => [...s.matchAll(re)].map(m => m[1]), loose = I.filter(i => i.art && (ids(i.art, / id="([^"]+)"/g).some(v => !v.startsWith(i.id)) || [...ids(i.art, /url\(#([^)]+)\)/g), ...ids(i.art, /href="#([^"]+)"/g)].some(v => !i.art.includes(' id="' + v + '"')))).map(i => i.id);
+  check('every drawing brings its own parts, under its own name', !loose.length, loose);
+  check('plain text: no emoji, no dash, no idea left open', I.every(i => i.name && i.desc && i.desc.endsWith('.') && !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u2013\u2014]|undefined|NaN/u.test(JSON.stringify(i))), I.filter(i => /undefined|NaN/.test(JSON.stringify(i))).map(i => i.id));
+  x = await season('Oda', 'claim', { season: '2027-03', row: 'p', level: 0 });
+  check('Pass+: the Mossy Antlers at level 0', x.status === 200 && x.got.items[0].id === 'lim_o_dc_antlers', x.got);
+  check('...not without Frixion Pro', (await season('Ann', 'claim', { season: '2027-03', row: 'p', level: 0 })).status === 403);
+  await setXp('Oda', '2027-03', 11250);
+  x = await season('Oda', 'claim_all', { season: '2027-03' });
+  const u = await doc('users/Oda'), have = new Set(Object.values(u).filter(Array.isArray).flat());
+  check('finished: Claim All gives all 27 items and the first endless Orbs', x.status === 200 && x.got.endless === 1 && I.every(i => have.has(i.id)) && x.ready === 0, { missing: I.filter(i => !have.has(i.id)).map(i => i.id), got: x.got && x.got.endless });
+  check('its items never count as new ones from the Shop', S.countersOf({ u: { ownedThemes: ['lim_o_th_deepmoss', 'x'] } }).items === 1);
+  at(ET(2027, 3, 31, 22, 59)); check('the last minute of March (summer time): still on', (await season('Kim')).season.id === '2027-03');
+  at(ET(2027, 3, 31, 23)); x = await season('Kim');
+  check('April has no pass yet: the page is told so, and what came out stays out', x.status === 200 && x.season === null && x.months.length === 3 && (await earn('Kim', 500)).status === 200 && (await pack('2027-03')).status === 200);
 }
 // ---------------------------------------------------------------- 10
 section('10. Found in the sweep (2026-12-23)');

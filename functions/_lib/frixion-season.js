@@ -29,6 +29,7 @@
 import { eventAt, limitedItemById, CHRISTMAS_AT, CHRISTMAS_DAY_END, NEW_YEAR_AT, EVENTS, hash32, rng } from '../../holiday-data.js';
 import { JANUARY, POPPERS, NEWYEAR_ITEMS } from './frixion-newyears.js';
 import { FEBRUARY, LUNAR_PACK } from './frixion-lunar.js';
+import { MARCH, OVERGROWN_PACK } from './frixion-overgrown.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -57,7 +58,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -112,7 +113,7 @@ const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === i
 // ---------- Counters ----------
 // (every list a Shop item can end up in. An item counts when it's there: one still on its way could be cancelled again)
 export const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts', 'ownedAvatar'];
-const NOT_BOUGHT = /^lim_[dgjcel]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const NOT_BOUGHT = /^lim_[dgjcelo]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
@@ -254,7 +255,7 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), and css with anims (moving theme backgrounds the page doesn't have)
-export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': LUNAR_PACK };
+export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': LUNAR_PACK, '2027-03': OVERGROWN_PACK };
 const monthsOut = now => SEASONS.filter(s => PACKS[s.id] && now >= s.from).map(s => s.id);
 
 // ---------- What the page sees ----------

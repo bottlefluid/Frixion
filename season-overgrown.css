@@ -1,0 +1,140 @@
+/* March's Seasonal Pass (Overgrown): dark green, grey stone and warm gold. The drawings are in season-overgrown.js. The free
+   row is moss green, the Seasonal Pass+ row dark stone. */
+.sp-page.sp-overgrown {
+  --sp-text: #f3efdc; --sp-plus: #ffd977; --sp-line: rgba(163, 180, 128, .24); --sp-fill: #a9cf55; --sp-cell: #22371b; --sp-cell2: #3c6329; --sp-edge: rgba(163, 180, 128, .36);
+  background: #0b110b;
+}
+.sp-overgrown .sp-btn:not(.is-plus):not(.is-quiet) { color: #231803; background: #e9b949; }
+.sp-overgrown .sp-btn.is-plus { background: #3a7029; }
+.sp-overgrown .sp-bar > i { background: #a9cf55; }
+.sp-overgrown .sp-q-xp { color: #ffd977; }
+.sp-overgrown .sp-card, .sp-overgrown .sp-hero, .sp-overgrown .sp-stage, .sp-overgrown .sp-stage-art, .sp-overgrown .sp-stage-need, .sp-overgrown .sp-track-box, .sp-overgrown .sp-track, .sp-overgrown .sp-q, .sp-overgrown .sp-plus, .sp-overgrown .sp-prev, .sp-overgrown .sp-arrow { border-radius: 7px; }
+.sp-overgrown .sp-card { background: #172016; }
+.sp-overgrown .sp-q { background: #0f160f; }
+.sp-overgrown .sp-q.is-done .sp-q-n, .sp-overgrown .sp-stage-need.is-done { color: #a9cf55; }
+.sp-overgrown .sp-mark.is-check { background: #4f8d36; }
+
+/* ---------- the top: the old gate, the stone with your level, the big card ---------- */
+.sp-overgrown .sp-hero { background: #0d1a11; }
+.sp-overgrown .sp-hero::after { background: linear-gradient(90deg, rgba(7,14,9,.9) 0%, rgba(7,14,9,.66) max(30%, 370px), transparent max(46%, 500px)); }   /* (px: the words are as wide on a small window) */
+.sp-overgrown .sp-lvl-b span { padding: 0 0 4px; }
+.sp-overgrown .sp-lvl-b i { color: #fff; opacity: 1; }
+.sp-overgrown .sp-stage { background: #131b13; }
+.sp-overgrown .sp-stage-art { background: #1c2c18; box-shadow: inset 0 0 0 1px rgba(163,180,128,.24); }
+.sp-overgrown .sp-prev { background: #172016; }
+.sp-overgrown .sp-plus { background: #1d2419; border-color: rgba(233,185,73,.45); }
+.sp-overgrown .sp-plus b { color: #ffd977; }
+
+/* the gate grows over: stems draw themselves, leaves and flowers pop out behind them, moss spreads, then the keystone lights up */
+.is-grow .og-s { stroke-dasharray: 1; animation: ogDraw var(--b, 2s) cubic-bezier(.3,.3,.4,1) calc(var(--a, 0s) - var(--og, 0s)) both; }
+.is-grow .og-l { animation: ogPop .6s cubic-bezier(.3,1.5,.5,1) calc(var(--a, 0s) - var(--og, 0s)) both; }
+.is-grow .og-m { animation: ogSpread 2.4s ease-out calc(var(--a, 0s) - var(--og, 0s)) both; }
+.is-grow .og-r, .is-grow .og-g { animation: ogFade 2s ease-out calc(6.4s - var(--og, 0s)) both; }
+@keyframes ogDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ogPop { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes ogSpread { from { opacity: 0; transform: scale(.2, .5); } 30% { opacity: 1; } to { transform: none; } }
+@keyframes ogFade { from { opacity: 0; } to { opacity: 1; } }
+.og-h { animation: ogSway 7s ease-in-out infinite alternate; }
+@keyframes ogSway { from { transform: rotate(-2.4deg); } to { transform: rotate(2.4deg); } }
+/* the owl opens its eyes for a while */
+.og-o { animation: ogOwl 19s linear infinite; }
+@keyframes ogOwl { 0%, 38% { opacity: 0; } 38.4%, 52% { opacity: 1; } 52.4%, 53% { opacity: 0; } 53.4%, 66% { opacity: 1; } 66.4%, 100% { opacity: 0; } }
+
+/* ---------- fireflies over the scene ---------- */
+.sv-flies { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+/* (--x is from the right, like the scene, so they stay around the gate) */
+.sv-flies i { position: absolute; right: var(--x); top: var(--y); width: var(--s); height: var(--s); margin: calc(var(--s) / -2); animation: ogFly var(--t) ease-in-out var(--d) infinite; }
+.sv-flies i::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, #fffbe0 0 7%, rgba(255,221,120,.75) 10%, rgba(240,180,60,.28) 34%, transparent 68%); animation: ogBlink var(--l) ease-in-out var(--d) infinite; }
+.sv-flies i:nth-child(1) { --x: 622px; --y: 40%; --s: 26px; --t: 28s; --l: 4.7s; --d: -23s; }
+.sv-flies i:nth-child(2) { --x: 560px; --y: 64%; --s: 18px; --t: 30s; --l: 5.1s; --d: -8s; }
+.sv-flies i:nth-child(3) { --x: 300px; --y: 30%; --s: 18px; --t: 31s; --l: 4.1s; --d: -12s; }
+.sv-flies i:nth-child(4) { --x: 410px; --y: 16%; --s: 30px; --t: 30s; --l: 4.4s; --d: -18s; }
+.sv-flies i:nth-child(5) { --x: 338px; --y: 72%; --s: 18px; --t: 26s; --l: 4.4s; --d: -24s; }
+.sv-flies i:nth-child(6) { --x: 690px; --y: 56%; --s: 22px; --t: 23s; --l: 4.5s; --d: -30s; }
+.sv-flies i:nth-child(7) { --x: 744px; --y: 26%; --s: 30px; --t: 19s; --l: 6.0s; --d: -3s; }
+.sv-flies i:nth-child(8) { --x: 470px; --y: 84%; --s: 22px; --t: 26s; --l: 5.6s; --d: -5s; }
+.sv-flies i:nth-child(9) { --x: 236px; --y: 58%; --s: 22px; --t: 17s; --l: 6.7s; --d: -1s; }
+.sv-flies i:nth-child(10) { --x: 520px; --y: 34%; --s: 22px; --t: 29s; --l: 4.3s; --d: -6s; }
+.sv-flies i:nth-child(11) { --x: 384px; --y: 50%; --s: 22px; --t: 21s; --l: 4.6s; --d: -7s; }
+.sv-flies i:nth-child(12) { --x: 650px; --y: 80%; --s: 22px; --t: 19s; --l: 6.6s; --d: -23s; }
+@keyframes ogFly { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(26px, -22px); } 45% { transform: translate(-14px, -40px); } 70% { transform: translate(-34px, 6px); } 85% { transform: translate(-8px, 18px); } }
+@keyframes ogBlink { 0%, 100% { opacity: .1; } 45%, 60% { opacity: 1; } }
+
+/* ---------- the track: a vine with stones on it ---------- */
+.sp-overgrown .sp-track-box { background: #0c130c; }
+.sp-overgrown .sp-rows { background: linear-gradient(90deg, #0c130c 90px, transparent); border-radius: 7px 0 0 7px; }
+.sp-overgrown .sp-arrow { background: rgba(12,20,12,.92); }
+.sp-overgrown .sp-arrow:hover:not(:disabled) { background: #33552a; }
+.sp-overgrown .sp-step::before { height: 7px; margin-top: -3.5px; background: repeating-linear-gradient(115deg, rgba(20,44,14,.42) 0 2px, transparent 2px 8px), linear-gradient(90deg, var(--sp-fill) var(--l), #34402b var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, var(--sp-fill) var(--r), #34402b var(--r)) right / 50% 100% no-repeat; }
+.sp-overgrown .sp-col:first-child .sp-step::before { background: repeating-linear-gradient(115deg, rgba(20,44,14,.42) 0 2px, transparent 2px 8px), linear-gradient(90deg, var(--sp-fill) var(--r), #34402b var(--r)); }
+.sp-overgrown .sp-col.is-last .sp-step::before { background: repeating-linear-gradient(115deg, rgba(20,44,14,.42) 0 2px, transparent 2px 8px), linear-gradient(90deg, var(--sp-fill) var(--l), #34402b var(--l)); }
+.sp-overgrown .sp-step b { min-width: 38px; height: 28px; padding: 0 8px; border: 0; border-radius: 14px 11px 15px 10px / 12px 15px 11px 14px; color: #d9dcc8; background: #3c4338; box-shadow: inset 0 2px 0 rgba(255,255,255,.16), inset 0 -3px 0 rgba(0,0,0,.28), 0 0 0 1.5px #10170f; }
+.sp-overgrown .sp-col.is-reached .sp-step b { color: #fff; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 11' preserveAspectRatio='none'%3E%3Cpath d='M0 0H40V7C38 11 35 9 33 6 31 4 29 5 27 8 25 10 23 8 21 5 19 4 17 5 15 7 13 10 10 10 8 7 6 5 4 6 3 9 2 11 0 10 0 8z' fill='%234b8233'/%3E%3Cpath d='M0 0H40V3C37 5 34 4 31 2.5 28 2 26 4 23 4 20 3 18 2 15 3.5 12 5 9 5 7 3.5 4 2.5 2 4 0 4.5z' fill='%239ccc58'/%3E%3C/svg%3E") center top / 100% 11px no-repeat, #5f6757; box-shadow: inset 0 -3px 0 #3f463b, 0 0 0 1.5px #10170f; text-shadow: 0 1px 1px rgba(0,0,0,.55); }
+.sp-overgrown .sp-col.is-ms .sp-step b { min-width: 52px; height: 34px; border-radius: 20px 16px 22px 15px / 16px 19px 15px 18px; }
+
+/* ---------- squares: stone with a thin edge; a limited item's has leaves in two corners ---------- */
+.sp-overgrown .sp-cell-in { border-radius: 9px 7px 10px 6px; box-shadow: inset 0 0 0 1px rgba(170,196,120,.36), inset 0 2px 0 rgba(255,255,255,.07); }
+.sp-overgrown .sp-slot.is-plus .sp-cell-in { background: #1c211b; box-shadow: inset 0 0 0 1px rgba(233,185,73,.4), inset 0 2px 0 rgba(255,255,255,.06); }
+.sp-overgrown .sp-cell.is-item .sp-cell-in { background: var(--og-c) left 3px top 3px / 26px no-repeat, var(--og-d) right 3px bottom 3px / 26px no-repeat, #35591f; box-shadow: inset 0 0 0 1.5px #b4d56a; }
+.sp-overgrown .sp-slot.is-plus .sp-cell.is-item .sp-cell-in { background: var(--og-c) left 3px top 3px / 26px no-repeat, var(--og-d) right 3px bottom 3px / 26px no-repeat, #2a3126; box-shadow: inset 0 0 0 1.5px #e9b949; }
+.sp-overgrown { --og-c: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cpath d='M2 25C1 12 9 2 25 2' fill='none' stroke='%236d8f3c' stroke-width='1.5'/%3E%3Cpath d='M3 14C8 14 11 11 11 6 6 6 3 9 3 14zM12 5C16 8 20 7 23 3 19 0 14 1 12 5zM2 23C6 23 8 20 8 17 4 17 2 19 2 23z' fill='%238dc449'/%3E%3Ccircle cx='5' cy='5' r='2.6' fill='%23fff6e0'/%3E%3Ccircle cx='5' cy='5' r='1.1' fill='%23e9b949'/%3E%3C/svg%3E"); --og-d: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cg transform='rotate(180 13 13)'%3E%3Cpath d='M2 25C1 12 9 2 25 2' fill='none' stroke='%236d8f3c' stroke-width='1.5'/%3E%3Cpath d='M3 14C8 14 11 11 11 6 6 6 3 9 3 14zM12 5C16 8 20 7 23 3 19 0 14 1 12 5zM2 23C6 23 8 20 8 17 4 17 2 19 2 23z' fill='%235f9a3a'/%3E%3Ccircle cx='5' cy='5' r='2.6' fill='%23fff6e0'/%3E%3Ccircle cx='5' cy='5' r='1.1' fill='%23e9b949'/%3E%3C/g%3E%3C/svg%3E"); }
+.sp-overgrown .sp-cell-kind { opacity: .85; }
+.sp-overgrown .sp-cell.is-sel::after { border-radius: 11px; border-color: #fff3d0; }
+.sp-overgrown .sp-go { bottom: -4px; color: #231803; background: #e9b949; box-shadow: 0 0 0 2px #0c130c; }
+.sp-overgrown .sp-slot.is-plus .sp-go { bottom: -10px; }
+.sp-overgrown .sp-slot.is-free .sp-cell.is-ready:not(.is-ms) .sp-cell-in { padding-bottom: 18px; }
+.sp-overgrown .sp-slot.is-plus .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-in { padding-bottom: 14px; }
+.sp-overgrown .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-art { height: 46px; }
+.sp-overgrown .sp-cell.is-none { border-radius: 8px; border-color: rgba(163,180,128,.4); opacity: 1; }
+/* claimed: dark, with the picture faded and the words still easy to read */
+.sp-overgrown .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { opacity: 1; background: #18221a; box-shadow: inset 0 0 0 1px rgba(163,180,128,.2); }
+.sp-overgrown .sp-slot.is-plus .sp-cell.is-claimed:not(.is-ms) .sp-cell-in { background: #121712; }
+.sp-overgrown .sp-cell.is-claimed .sp-cell-art { opacity: .5; }
+.sp-overgrown .sp-cell.is-claimed .sp-cell-txt { opacity: .8; }
+
+/* ---------- milestones: mossy slabs with a flowering sprig on top ---------- */
+.sp-overgrown .sp-cell.is-ms { filter: drop-shadow(0 5px 9px rgba(0,0,0,.55)); }
+.sp-overgrown .sp-cell.is-ms .sp-cell-in { gap: 4px; padding: 15px 14px 12px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%23a3aa94'/%3E%3Cstop offset='1' stop-color='%23565d50'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 3L60 1 98 3 143 1 153 10 151 52 153 90 151 122 143 131 100 129 52 131 11 130 1 121 3 80 1 44 2 11z' fill='url(%23r)' stroke='%2310170f' stroke-width='2'/%3E%3Cpath d='M12 5L60 3.5 98 5.5 141 3.5M4.5 44L5 13' fill='none' stroke='%23fff' stroke-opacity='.28' stroke-width='1.5'/%3E%3Cpath d='M118 2l-4 7 5 5M2 96l7 3 2 6M152 66l-7 3' fill='none' stroke='%231c231b' stroke-width='1.4'/%3E%3Cpath d='M15 11H139L143 15V117L139 121H15L11 117V15z' fill='%2328451f' stroke='%2310170f' stroke-width='1.5'/%3E%3Cellipse cx='77' cy='55' rx='54' ry='42' fill='%233a6129'/%3E%3Cpath d='M19 15.5H135L138.5 19V113L135 116.5H19L15.5 113V19z' fill='none' stroke='%23e9b949' stroke-width='1.2'/%3E%3Cg transform=''%3E%3Cpath d='M4 30C3 16 12 5 30 4' fill='none' stroke='%233d7030' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M4 31h0M4 23h0M7 16h0M12 10h0M19 6h0M27 4h0' stroke='%233d7030' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M3 27h0M6 18h0M14 8h0M23 4h0' stroke='%2386b84c' stroke-width='4.5' stroke-linecap='round'/%3E%3C/g%3E%3Cg transform='matrix(-1 0 0 -1 154 132)'%3E%3Cpath d='M4 30C3 16 12 5 30 4' fill='none' stroke='%233d7030' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M4 31h0M4 23h0M7 16h0M12 10h0M19 6h0M27 4h0' stroke='%233d7030' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M3 27h0M6 18h0M14 8h0M23 4h0' stroke='%2386b84c' stroke-width='4.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-overgrown .sp-slot.is-plus .sp-cell.is-ms .sp-cell-in { box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%237d8474'/%3E%3Cstop offset='1' stop-color='%233f463b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 3L60 1 98 3 143 1 153 10 151 52 153 90 151 122 143 131 100 129 52 131 11 130 1 121 3 80 1 44 2 11z' fill='url(%23r)' stroke='%2310170f' stroke-width='2'/%3E%3Cpath d='M12 5L60 3.5 98 5.5 141 3.5M4.5 44L5 13' fill='none' stroke='%23fff' stroke-opacity='.28' stroke-width='1.5'/%3E%3Cpath d='M118 2l-4 7 5 5M2 96l7 3 2 6M152 66l-7 3' fill='none' stroke='%231c231b' stroke-width='1.4'/%3E%3Cpath d='M15 11H139L143 15V117L139 121H15L11 117V15z' fill='%23171d16' stroke='%2310170f' stroke-width='1.5'/%3E%3Cellipse cx='77' cy='55' rx='54' ry='42' fill='%232a3327'/%3E%3Cpath d='M19 15.5H135L138.5 19V113L135 116.5H19L15.5 113V19z' fill='none' stroke='%23e9b949' stroke-width='1.2'/%3E%3Cg transform=''%3E%3Cpath d='M4 30C3 16 12 5 30 4' fill='none' stroke='%233d7030' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M4 31h0M4 23h0M7 16h0M12 10h0M19 6h0M27 4h0' stroke='%233d7030' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M3 27h0M6 18h0M14 8h0M23 4h0' stroke='%2386b84c' stroke-width='4.5' stroke-linecap='round'/%3E%3C/g%3E%3Cg transform='matrix(-1 0 0 -1 154 132)'%3E%3Cpath d='M4 30C3 16 12 5 30 4' fill='none' stroke='%233d7030' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M4 31h0M4 23h0M7 16h0M12 10h0M19 6h0M27 4h0' stroke='%233d7030' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M3 27h0M6 18h0M14 8h0M23 4h0' stroke='%2386b84c' stroke-width='4.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-overgrown .sp-cell.is-ms .sp-cell-art { height: 56px; }
+.sp-overgrown .sp-slot .sp-cell.is-ms.is-ready .sp-cell-in { gap: 2px; padding-bottom: 22px; }
+.sp-overgrown .sp-slot .sp-cell.is-ms.is-ready .sp-cell-art { height: 50px; }
+.sp-overgrown .sp-cell.is-ms.is-ready .sp-cell-art .bnd-art { transform: scale(1.1); }
+.sp-overgrown .sp-slot.is-plus .sp-cell.is-ms { margin-top: 16px; }
+.sp-overgrown .sp-cell.is-ms .sp-bow { top: -17px; }
+.sp-overgrown .sp-cell.is-ms .sp-mark { top: 17px; right: 16px; }
+.sp-overgrown .sp-cell.is-ms.is-claimed .sp-cell-in { opacity: 1; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%236d7466'/%3E%3Cstop offset='1' stop-color='%233c4238'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 3L60 1 98 3 143 1 153 10 151 52 153 90 151 122 143 131 100 129 52 131 11 130 1 121 3 80 1 44 2 11z' fill='url(%23r)' stroke='%2310170f' stroke-width='2'/%3E%3Cpath d='M12 5L60 3.5 98 5.5 141 3.5M4.5 44L5 13' fill='none' stroke='%23fff' stroke-opacity='.28' stroke-width='1.5'/%3E%3Cpath d='M118 2l-4 7 5 5M2 96l7 3 2 6M152 66l-7 3' fill='none' stroke='%231c231b' stroke-width='1.4'/%3E%3Cpath d='M15 11H139L143 15V117L139 121H15L11 117V15z' fill='%23182414' stroke='%2310170f' stroke-width='1.5'/%3E%3Cellipse cx='77' cy='55' rx='54' ry='42' fill='%23213019'/%3E%3Cpath d='M19 15.5H135L138.5 19V113L135 116.5H19L15.5 113V19z' fill='none' stroke='%237f6a34' stroke-width='1.2'/%3E%3Cg transform=''%3E%3Cpath d='M4 30C3 16 12 5 30 4' fill='none' stroke='%232a4a20' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M4 31h0M4 23h0M7 16h0M12 10h0M19 6h0M27 4h0' stroke='%232a4a20' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M3 27h0M6 18h0M14 8h0M23 4h0' stroke='%234f7a30' stroke-width='4.5' stroke-linecap='round'/%3E%3C/g%3E%3Cg transform='matrix(-1 0 0 -1 154 132)'%3E%3Cpath d='M4 30C3 16 12 5 30 4' fill='none' stroke='%232a4a20' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M4 31h0M4 23h0M7 16h0M12 10h0M19 6h0M27 4h0' stroke='%232a4a20' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M3 27h0M6 18h0M14 8h0M23 4h0' stroke='%234f7a30' stroke-width='4.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-overgrown .sp-slot.is-plus .sp-cell.is-ms.is-claimed .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%23565c50'/%3E%3Cstop offset='1' stop-color='%2330362d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M9 3L60 1 98 3 143 1 153 10 151 52 153 90 151 122 143 131 100 129 52 131 11 130 1 121 3 80 1 44 2 11z' fill='url(%23r)' stroke='%2310170f' stroke-width='2'/%3E%3Cpath d='M12 5L60 3.5 98 5.5 141 3.5M4.5 44L5 13' fill='none' stroke='%23fff' stroke-opacity='.28' stroke-width='1.5'/%3E%3Cpath d='M118 2l-4 7 5 5M2 96l7 3 2 6M152 66l-7 3' fill='none' stroke='%231c231b' stroke-width='1.4'/%3E%3Cpath d='M15 11H139L143 15V117L139 121H15L11 117V15z' fill='%2310150f' stroke='%2310170f' stroke-width='1.5'/%3E%3Cellipse cx='77' cy='55' rx='54' ry='42' fill='%231a2018'/%3E%3Cpath d='M19 15.5H135L138.5 19V113L135 116.5H19L15.5 113V19z' fill='none' stroke='%237f6a34' stroke-width='1.2'/%3E%3Cg transform=''%3E%3Cpath d='M4 30C3 16 12 5 30 4' fill='none' stroke='%232a4a20' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M4 31h0M4 23h0M7 16h0M12 10h0M19 6h0M27 4h0' stroke='%232a4a20' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M3 27h0M6 18h0M14 8h0M23 4h0' stroke='%234f7a30' stroke-width='4.5' stroke-linecap='round'/%3E%3C/g%3E%3Cg transform='matrix(-1 0 0 -1 154 132)'%3E%3Cpath d='M4 30C3 16 12 5 30 4' fill='none' stroke='%232a4a20' stroke-width='7' stroke-linecap='round'/%3E%3Cpath d='M4 31h0M4 23h0M7 16h0M12 10h0M19 6h0M27 4h0' stroke='%232a4a20' stroke-width='9' stroke-linecap='round'/%3E%3Cpath d='M3 27h0M6 18h0M14 8h0M23 4h0' stroke='%234f7a30' stroke-width='4.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-overgrown .sp-cell.is-ms.is-claimed .sp-bow { filter: brightness(.62) saturate(.8); }
+
+/* ---------- after the last level: a stone tablet with the title, and the Orbs that never end ---------- */
+.sp-overgrown .sp-col.is-end .sp-cell-in { color: #1c2a14; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 236' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%23d6d9c2'/%3E%3Cstop offset='1' stop-color='%23a3a98f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M10 3L62 1 104 4 153 1 163 12 160 80 163 150 160 224 152 235 100 232 50 235 9 233 1 222 4 150 1 82 2 12z' fill='url(%23r)' stroke='%2310170f' stroke-width='2.5'/%3E%3Cpath d='M12 5.5L62 4 104 6.5 152 4M5 90L4.5 14' fill='none' stroke='%23fff' stroke-opacity='.6' stroke-width='2'/%3E%3Cpath d='M20 13H144L151 20V216L144 223H20L13 216V20z' fill='none' stroke='%236b725f' stroke-width='2'/%3E%3Cpath d='M20 16H144L148 20V216' fill='none' stroke='%23fff' stroke-opacity='.35' stroke-width='1'/%3E%3Cpath d='M82 24l11 16-11 16-11-16z' fill='%23e9b949' stroke='%235c4a1c' stroke-width='2'/%3E%3Cpath d='M82 30l6.5 10-6.5 10-6.5-10z' fill='%23fff0bd'/%3E%3Cpath d='M60 40H28M104 40h32M66 186h32M82 180v12' stroke='%236b725f' stroke-width='2'/%3E%3Cpath d='M160 98l-9 4 2 9M4 160l9 4 1 7M112 3l-5 8 6 5' fill='none' stroke='%235c6353' stroke-width='1.8'/%3E%3Cpath d='M7 236C18 200-2 170 12 140S4 90 12 62' fill='none' stroke='%233a5a24' stroke-width='3'/%3E%3Cpath d='M157 236C146 208 164 184 152 160' fill='none' stroke='%233a5a24' stroke-width='3'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(12 218)rotate(60)scale(1.3)' fill='%235f9a3a' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(10 200)rotate(-50)scale(1.2)' fill='%238dc449' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(5 184)rotate(60)scale(1.2)' fill='%234b8233' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(6 166)rotate(-40)scale(1.1)' fill='%235f9a3a' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(10 146)rotate(70)scale(1.2)' fill='%238dc449' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(10 126)rotate(-60)scale(1.1)' fill='%234b8233' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(8 106)rotate(55)scale(1.1)' fill='%235f9a3a' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(8 86)rotate(-45)scale(1)' fill='%238dc449' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(12 64)rotate(10)scale(1.1)' fill='%235f9a3a' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(152 220)rotate(-60)scale(1.3)' fill='%238dc449' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(154 204)rotate(50)scale(1.2)' fill='%234b8233' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(158 188)rotate(-65)scale(1.1)' fill='%235f9a3a' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(154 172)rotate(40)scale(1)' fill='%238dc449' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z' transform='translate(152 160)rotate(-15)scale(1)' fill='%235f9a3a' stroke='%2310170f' stroke-width='.7'/%3E%3Cpath d='M24 234h0M38 235h0M120 235h0M134 234h0M146 234h0' stroke='%233d7030' stroke-width='13' stroke-linecap='round'/%3E%3Cpath d='M20 230h0M33 231h0M126 231h0M140 230h0' stroke='%2386b84c' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-overgrown .sp-cell.is-inf .sp-cell-in { --sp-inf: #35591f; border-radius: 60px 60px 12px 12px; box-shadow: inset 0 0 0 3px #e9b949, inset 0 0 0 9px #2a4719; padding: 34px 22px 18px; }
+.sp-overgrown .sp-end-t .title-chip { max-width: 100%; margin: 0; padding: 5px 9px; font-size: 14.5px; }
+.sp-overgrown .sp-inf-h { border-radius: 5px; color: #231803; }
+.sp-overgrown .sp-cell.is-inf.is-sel::after { border-radius: 64px 64px 15px 15px; }
+.sp-overgrown .sp-cell.is-tall.is-claimed .sp-cell-in { opacity: .72; }
+
+/* ---------- what you got ---------- */
+.sv-over.is-overgrown { background: rgba(9,17,10,.97); }
+.is-overgrown .sv-card { border-radius: 9px; background: #1f321a; }
+.is-overgrown .sv-card.is-item { background: #2c4a20; box-shadow: inset 0 0 0 2px #e9b949; }
+.is-overgrown .sv-card-art { border-radius: 6px; }
+.sp-overgrown .stp-name, .is-overgrown .stp-name { color: #fff; }   /* (a title's preview; dark in the light theme otherwise) */
+.is-overgrown .sv-over-foot .sp-btn:not(.is-quiet) { color: #231803; background: #e9b949; }
+
+@media (max-width: 860px) {
+  .sp-overgrown .sp-hero::after { background: linear-gradient(180deg, rgba(7,14,9,.42), rgba(7,14,9,.82) 300px); }
+  .sp-overgrown .sv-scene { inset: 0 -203px auto auto; width: 1506px; height: 320px; }
+  .sv-flies { height: 320px; }
+  .sv-flies i { right: calc((var(--x) - 216px) * .93); }
+}
+@media (max-width: 640px) {
+  .sp-overgrown .sp-rows { background: linear-gradient(90deg, #0c130c 62px, transparent); }
+  .sp-overgrown .sp-step b { min-width: 36px; }
+}
+
+/* Epilepsy mode and less motion: the gate is grown over already, and nothing moves */
+html[data-epilepsy] .sp-overgrown .sv-scene *, html[data-epilepsy] .sv-flies i, html[data-epilepsy] .sv-flies i::before { animation: none !important; }
+html[data-epilepsy] .sp-overgrown .og-s { stroke-dasharray: none; }
+@media (prefers-reduced-motion: reduce) { .sp-overgrown .sv-scene *, .sv-flies i, .sv-flies i::before { animation: none !important; } .sp-overgrown .og-s { stroke-dasharray: none; } }
