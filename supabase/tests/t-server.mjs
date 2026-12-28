@@ -2267,7 +2267,6 @@ const selfIn = await hackCall(airTokV482, 'jail_self');
 const selfAgain = await hackCall(airTokV482, 'jail_self');
 const selfStatus = await hackCall(airTokV482, 'status');   // (a ticket would get them out here)
 const selfBail = await hackCall(testerTokV482, 'jail_pay_bail', { target: 'Air' });
-const selfStaffOut = await hackCall(airTokV482, 'staff_escape');
 const selfEarn = await call('admin', 'earn', { token: airTokV482, n: 10 });
 const selfSeen = await hackCall(nova, 'profile_check', { target: 'Air' });
 const selfEgg = await call('admin', 'egg', { token: airTokV482, egg: 'selfjail' });
@@ -2275,8 +2274,8 @@ const selfHours = (Number(selfIn.jail?.until) - Date.now()) / 3600000;
 check('#154: /jail is a day in solitary: no bail, no ticket, no second try, and the egg Self-Imprisonment only for doing it',
   eggUnproven.ok !== true && selfIn.ok && selfIn.egg === 'selfjail' && selfIn.jail?.active === true && selfIn.jail.self === true && selfIn.jail.bailEligible === false
   && selfHours > 23.9 && selfHours <= 24 && selfAgain.status === 409 && selfStatus.jail?.active === true && !selfStatus.autoBail && selfStatus.jailShop?.cleanTicket === true
-  && selfBail.status === 403 && selfStaffOut.ok !== true && selfEarn.status === 403 && selfEgg.ok && selfEgg.orbs === 250,
-  { eggUnproven, selfIn, selfAgain, selfStatus, selfBail, selfStaffOut, selfEarn, selfEgg });
+  && selfBail.status === 403 && selfEarn.status === 403 && selfEgg.ok && selfEgg.orbs === 250,
+  { eggUnproven, selfIn, selfAgain, selfStatus, selfBail, selfEarn, selfEgg });
 const selfSnitch = await hackCall(nova, 'snitch', { target: 'Air' });
 const selfCourt = await hackCall(airTokV482, 'status');
 const selfPlea = await hackCall(airTokV482, 'court_plea', { plea: 'guilty', statement: 'guilty of wire fraud' });
@@ -2284,6 +2283,8 @@ const selfPleaBail = await hackCall(testerTokV482, 'jail_pay_bail', { target: 'A
 check('#154: a wanted player in there by choice can still be reported, and the court\'s sentence is no way out either',
   selfSeen.canSnitch === true && !!selfSeen.jailed && selfSnitch.ok && selfCourt.court?.active === true && selfPlea.ok && selfPlea.verdict?.guilty === true && !selfPlea.autoBail && selfPlea.jail?.active === true && selfPlea.jail.self === true && selfPlea.jail.bailEligible === false && selfPlea.jail.until > selfIn.jail.until && selfPleaBail.status === 403,
   { selfSeen, selfSnitch, selfCourt, selfPlea, selfPleaBail });
+const selfStaffOut = await hackCall(airTokV482, 'staff_escape');   // (Air is staff here)
+check('#154: staff leave with Escape all the same (2026-12-28)', selfStaffOut.ok && selfStaffOut.escaped === true && !selfStaffOut.jail?.active, selfStaffOut);
 await rpc('fx_commit', { writes: [
   { path: 'referralCodes/hack_user_Air', updatePaths: [[['jail'], null], [['jailShop'], null], [['court'], { active: true, createdAt: Date.now(), reason: 'Test', stolenAmount: 10000, evidence: [] }]] },
 ] });
@@ -2469,11 +2470,12 @@ check('v4.84: POST /api/admin/purge requires purgePerm/owner (403) and deletes c
 await put('eggs/Sumi', { found: [] });
 await put('eggs/Tester', { found: [] });
 await put('eggs/Air', { found: [] });
-const nonOwnerGrantDeny = await call('admin', 'egg', { token: sumiTokV482, egg: 'riddle1', ownerGrant: true });
+const nonOwnerGrantDeny = await call('admin', 'egg', { token: nova, egg: 'riddle1', ownerGrant: true });
+const coOwnerGrant = await call('admin', 'egg', { token: sumiTokV482, egg: 'riddle1', ownerGrant: true });   // (Co-Owners too since 2026-12-28)
 const ownerGrantSkip = await call('admin', 'egg', { token: testerTokV482, egg: 'riddle2', ownerGrant: true });
 const v484Eggs = await Promise.all(['rootaccess', 'gubbygift', 'speeddemon'].map(egg => call('admin', 'egg', { token: testerTokV482, ownerGrant: true, egg })));
 check('v4.84: Owner OBTAIN direct grant works (403 for non-Owner) and 3 new eggs pay 100, 250, 250 out of 124',
-  nonOwnerGrantDeny.status === 403
+  nonOwnerGrantDeny.status === 403 && coOwnerGrant.ok && coOwnerGrant.found?.includes('riddle1')
   && ownerGrantSkip.ok && ownerGrantSkip.found?.includes('riddle2')
   && v484Eggs.every(r => r.ok && r.total === EGG_TOTAL) && v484Eggs.map(r => r.orbs).join() === '100,250,250',
   { nonOwnerGrantDeny, ownerGrantSkip, v484Eggs });

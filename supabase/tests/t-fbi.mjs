@@ -176,12 +176,7 @@ section('9. Staff rank and the Escape button');
 const ar = (env, name, u) => (!u || u.sfMode === true ? 0 : u.owner === true ? 3 : u.coowner === true ? 2 : u.op === true ? 1 : 0);
 check('Real rank ignores /sfmode', F.staffRealRank({ op: true, sfMode: true }, null, 'x', { authorityRank: ar }) === 1
   && F.staffRealRank({ owner: true, sfMode: true }, null, 'x', null) === 3 && F.staffRealRank({}, null, 'x', null) === 0);
-check('Escape: Admin, /sfmode, jailed', F.canStaffEscape(hkWith(), 1, true, true));
-check('...not without /sfmode, not a player, not out of jail', !F.canStaffEscape(hkWith(), 1, false, true) && !F.canStaffEscape(hkWith(), 0, true, true) && !F.canStaffEscape(hkWith(), 2, true, false));
-check('...not when someone ranked higher jailed them', !F.canStaffEscape(hkWith({}, { jail: { byHigherRank: true, enforcerRank: 3 } }), 2, true, true)
-  && F.canStaffEscape(hkWith({}, { jail: { byHigherRank: true, enforcerRank: 2 } }), 2, true, true));
-check('...not when the sentence started outside /sfmode (jail.sfMode false)', !F.canStaffEscape(hkWith({}, { jail: { sfMode: false } }), 1, true, true)
-  && F.canStaffEscape(hkWith({}, { jail: { sfMode: true } }), 1, true, true));
+check('Escape: every Admin, Co-Owner and Owner in jail, nobody else', [1, 2, 3, 4].every(r => F.canStaffEscape(r, true)) && !F.canStaffEscape(0, true) && !F.canStaffEscape(undefined, true) && !F.canStaffEscape(2, false));
 
 // ---- fbiAction against an in-memory database ----
 class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -374,16 +369,16 @@ section('14. staff_escape');
   check('Not in jail any more: 400', await rejects(W.run('Sf', 'staff_escape'), 400));
   W.user('Ad', { op: true });
   W.hack('Ad', { jail });
-  check('Admin without /sfmode: 403', await rejects(W.run('Ad', 'staff_escape'), 403));
+  check('Admin without /sfmode too', (await W.run('Ad', 'staff_escape')).escaped === true);
   W.user('Pl', { sfMode: true });
   W.hack('Pl', { jail });
   check('A player (even with sfMode set): 403', await rejects(W.run('Pl', 'staff_escape'), 403));
   W.user('Co', { coowner: true, sfMode: true });
   W.hack('Co', { jail: { ...jail, byHigherRank: true, enforcerRank: 3 } });
-  check('Jailed by someone ranked higher: 403', await rejects(W.run('Co', 'staff_escape'), 403));
+  check('Jailed by someone ranked higher: still out', (await W.run('Co', 'staff_escape')).escaped === true);
   W.user('Ad2', { op: true, sfMode: true });
-  W.hack('Ad2', { jail: { ...jail, sfMode: false } });
-  check('Jailed before turning /sfmode on (jail.sfMode false): 403', await rejects(W.run('Ad2', 'staff_escape'), 403));
+  W.hack('Ad2', { jail: { ...jail, self: true, sfMode: false } });
+  check('Put there by themselves with /jail: out as well', (await W.run('Ad2', 'staff_escape')).escaped === true);
 }
 
 section('15. card_freeze');

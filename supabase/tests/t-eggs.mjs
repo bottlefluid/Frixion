@@ -221,7 +221,9 @@ x = await claim('Dan', 'lastegg'); check('...and once', x.already === true && !x
 // ---------------------------------------------------------------- 6
 section('6. The Owner');
 await person('Root', { owner: true }); await person('Coo', { coowner: true });
-x = await claim('Coo', 'pi', { ownerGrant: true }); check('Obtain is for the Owner only', x.status === 403, x);
+await person('Adm', { op: true });
+x = await claim('Adm', 'pi', { ownerGrant: true }); check('Obtain is for the Owner and Co-Owners only', x.status === 403, x);
+x = await claim('Coo', 'pi', { ownerGrant: true }); check('...a Co-Owner may', x.ok === true && x.found.includes('pi'), x);
 l = []; for (const id of ['merge2048', 'simon67', 'voidcrop', 'peekaboo', 'riddle3', 'threeam', 'jailall']) l.push(await claim('Root', id, { ownerGrant: true }));
 check('Obtain pays any of them at once, without its word, its place or its hour', l.every(r => r.status === 200 && r.orbs > 0 && !r.later), l.map(r => [r.status, r.orbs]));
 l = []; for (const id of ['oldcode', 'gravity', 'greencode', 'pi', 'typingclick', 'hiddendot', 'credits', 'snake67', 'mazehalf']) l.push(await claim('Root', id));

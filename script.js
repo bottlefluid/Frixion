@@ -3456,6 +3456,7 @@ const BATCHES = [
   { date: '2026-12-28', notes: [
     'Emoji picker: it opens with the ones you used last, custom emojis all have the same size, and the tabs show where you are. The same picker is used for reactions and polls.',
     '/jail: type it in any chat to put yourself in solitary confinement for a day. You can\'t undo it.',
+    'HELLDIVE has a new look and opens pages, games and DMs at once, without credits. Clanker + and HELLDIVE keep trying while Sapphire is busy.',
     'Freecam in Overcontrol RNG and Slapfall: press P, the camera button or type /freecam, and the camera flies around freely while your character stays where it is. The same again brings it back.',
     'Many limited banners, nameplates, avatar decorations and masks move now. In lists they move while your mouse is over the row, and Epilepsy mode keeps them still.',
     'Reading further up in a chat stays in place when somebody reacts to, edits or deletes a message above. Reactions, pins and edits on old messages show right away.',
@@ -4118,6 +4119,7 @@ function applyAdminVisibility() {
   if (adminEl) adminEl.classList.toggle('hidden', !isAdmin || isOwner);
   if (ownerEl) { ownerEl.classList.toggle('hidden', !isOwner); ownerEl.textContent = ownerPanelName(); }
   if ($('announcements-nav')) $('announcements-nav').classList.toggle('hidden', !realOwner());
+  if (adminDocked && !isAdmin && !isOwner) leaveDockedPanel();
   for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai', 'admin-tab-database']) {
     if ($(tid)) $(tid).classList.toggle('hidden', !realOwner());
   }
@@ -5519,7 +5521,9 @@ function openModal(id) {
   el.classList.remove('hidden');
 }
 function closeModal(id) {
+  if (id === 'admin-panel-modal' && adminDocked) id = 'settings-modal';   // (on a computer the staff panel is a page of the settings)
   const el = $(id);
+  if (id === 'settings-modal' && adminDocked) leaveDockedPanel();
   if (id === 'profile-modal' && typeof hideBadgeTip === 'function') { hideBadgeTip(); profileFxStop(); }   // (v4.65: the badge card and a drawn effect go with it)
   // The image viewer fades and shrinks out instead of vanishing.
   if (id === 'image-preview-modal' && !el.classList.contains('hidden')) {
@@ -5661,7 +5665,7 @@ document.querySelectorAll('[data-back]').forEach(el => {
 let overlayPress = null;
 document.addEventListener('pointerdown', e => { overlayPress = e.target; }, true);
 document.querySelectorAll('.modal-overlay').forEach(ov => {
-  ov.addEventListener('click', (e) => { if (e.target === ov && overlayPress === ov && !ov.classList.contains('sheet-closing') && !ov.classList.contains('closing')) closeModal(ov.id); });
+  ov.addEventListener('click', (e) => { if (e.target === ov && overlayPress === ov && ov.classList.contains('modal-overlay') && !ov.classList.contains('sheet-closing') && !ov.classList.contains('closing')) closeModal(ov.id); });
 });
 
 // ============================================================
@@ -7150,6 +7154,7 @@ async function startTermination(info) {
 
   // Nothing else should be clickable or typeable while this plays.
   document.querySelectorAll('.modal-overlay').forEach(el => el.classList.add('hidden'));
+  leaveDockedPanel();
   try { stopGameEngines(); } catch (e) {}
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   const blockKeys = e => { e.preventDefault(); e.stopImmediatePropagation(); };
@@ -7762,6 +7767,7 @@ function syncDeviceClasses() {
 }
 syncDeviceClasses();
 window.addEventListener('resize', syncDeviceClasses);
+window.addEventListener('resize', () => { if (adminDocked && isMobile()) closeModal('settings-modal'); });   // (the staff panel in the settings is for computers)
 window.addEventListener('orientationchange', syncDeviceClasses);
 // Touch device of ANY size — phone or tablet (iPad included). Used only
 // for the on-screen-keyboard docking fix below, which a tablet needs just
@@ -17746,7 +17752,7 @@ const SLASH_COMMANDS = [
   // /jail (#154): warn() is what the bar over the message box says before Enter (jailCommand(), window.hackSelfJail)
   { name: 'jail', desc: 'Put yourself in solitary confinement for 1 day', warn: () => {
     const pass = k => typeof window.jailPass === 'function' && window.jailPass(k);   // (the jail shop's passes keep their things open)
-    return ['You can\'t undo this.', `to go to solitary confinement for 1 day: no ${[!pass('chat') && 'servers', !pass('games') && 'games', !pass('shop') && 'Shop', 'Bank'].filter(Boolean).join(', ')} or bail.`];
+    return [(myProfile && (myProfile.op || myProfile.coowner || myProfile.owner)) ? 'You can leave with Escape.' : 'You can\'t undo this.', `to go to solitary confinement for 1 day: no ${[!pass('chat') && 'servers', !pass('games') && 'games', !pass('shop') && 'Shop', 'Bank'].filter(Boolean).join(', ')} or bail.`];
   }, options: [] },
   // Staff commands, run by Sapphire. They are listed only for the people who can use them. In sfmode the
   // owner ones disappear, because sfmode turns the effective staff flags off.
@@ -19347,7 +19353,7 @@ function renderMobileYou() {
   const sub = myAct ? activityLine(myAct) : (st ? st.label : 'Online');
   const row = (pane, label, icon) => `<button type="button" class="myou-row" data-ypane="${pane}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
   const staff = [];
-  if (realOwner()) staff.push(row('pane-eggguide', 'Easter Eggs', 'egg'));
+  if (isOwner) staff.push(row('pane-eggguide', 'Easter Eggs', 'egg'));
   if (!$('open-owner-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="owner"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">${ownerPanelName()}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
   else if (!$('open-admin-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="admin"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">Admin Panel</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
   // Friends, the Shop, Games and the Seasonal Pass sit here on a phone, the way Discord keeps its extras out of the Messages screen.
@@ -19444,7 +19450,7 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
   item.onclick = () => {
     if (item.dataset.pane === 'pane-themes') { openShopThemes(); return; }   // themes live in the Shop now (v4.62)
     if (item.dataset.pane === 'pane-casino') { closeModal('settings-modal'); goHomePage('casino'); return; }
-    document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(i => i.classList.remove('active'));
+    document.querySelectorAll('#settings-nav .nav-item').forEach(i => i.classList.remove('active'));
     item.classList.add('active');
     document.querySelectorAll('.settings-pane').forEach(p => p.classList.add('hidden'));
     $(item.dataset.pane).classList.remove('hidden');
@@ -19468,8 +19474,8 @@ document.querySelectorAll('#settings-nav .nav-item[data-pane]').forEach(item => 
   };
 });
 
-$('open-admin-panel').onclick = () => { closeModal('settings-modal'); openAdminEntry(); };
-$('open-owner-panel').onclick = () => { closeModal('settings-modal'); openAdminPanel(); };
+$('open-admin-panel').onclick = () => { if (isMobile()) closeModal('settings-modal'); openAdminEntry(); };
+$('open-owner-panel').onclick = () => { if (isMobile()) closeModal('settings-modal'); openAdminPanel(); };
 if ($('open-terminal-btn')) $('open-terminal-btn').onclick = () => {
   closeModal('settings-modal');
   if (typeof window.openFullscreenTerminal === 'function') window.openFullscreenTerminal();
@@ -19527,26 +19533,34 @@ function syncClankerNav() {
   const nav = $('clanker-nav');
   if (nav) nav.classList.toggle('hidden', !isPluginEnabled('clankerplus'));
   const badge = $('helldive-model-badge');
-  if (badge) badge.textContent = clankerModelName(clankerModelId());
+  if (badge) badge.textContent = `${clankerModelName(clankerModelId())}, 8x credits`;
   if (!isPluginEnabled('clankerplus') && $('helldive-win')) $('helldive-win').classList.add('hidden');
 }
 let helldiveHistory = [];
 let helldiveBusy = false;
+const HD_ICONS = {
+  ok: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+};
+const HD_TRIES = ['Open the Shop', 'Summarize this chat', 'Turn on Do Not Disturb', 'Open Slapfall'];
 function renderHelldiveMsgs() {
   const box = $('helldive-msgs');
   if (!box) return;
   if (!helldiveHistory.length) {
-    box.innerHTML = `<div class="hd-empty">Type a command below and <b>${esc(clankerModelName(clankerModelId()))}</b> will reply and run actions inside Frixion.<br>Uses your SapphireAI credits at <b>8x</b>.</div>`;
+    box.innerHTML = `<div class="hd-empty"><img src="${SAPPHIRE_AVATAR_URL}" alt="" width="56" height="56"><div class="hd-tries">${HD_TRIES.map(t => `<button type="button" class="hd-try">${esc(t)}</button>`).join('')}</div></div>`;
+    box.querySelectorAll('.hd-try').forEach(b => { b.onclick = () => sendHelldivePrompt(b.textContent); });
     return;
   }
   box.innerHTML = helldiveHistory.map((m, i) => {
-    const cls = m.role === 'user' ? 'is-user' : 'is-bot';
-    const meta = m.meta ? `<div class="hd-msg-meta">${esc(m.meta)}</div>` : '';
+    if (m.role === 'user') return `<div class="hd-msg is-user">${esc(m.text)}</div>`;
     const quote = m.quote ? `<div class="hd-ask-text">${esc(m.quote)}</div>` : '';
-    const ask = m.answer ? `<div class="hd-ask-row"><button type="button" class="btn-primary slim" data-hd-ask="${i}" data-yes="1">${esc(m.yes)}</button><button type="button" class="btn-secondary slim" data-hd-ask="${i}">Cancel</button></div>` : '';
-    return `<div class="hd-msg ${cls}">${esc(m.text)}${quote}${ask}${meta}</div>`;
+    const ask = m.answer ? `<div class="hd-ask-row"><button type="button" class="btn-accent-inline slim" data-hd-ask="${i}" data-yes="1">${esc(m.yes)}</button><button type="button" class="btn-secondary slim" data-hd-ask="${i}">Cancel</button></div>` : '';
+    const did = (m.done || []).map(d => `<div class="hd-did">${HD_ICONS.ok}<span>${esc(d)}</span></div>`).join('');
+    const again = m.again ? `<div class="hd-ask-row"><button type="button" class="btn-secondary slim" data-hd-again="${i}">Try Again</button></div>` : '';
+    const body = m.wait ? '<span class="sai-dots" role="status" aria-label="Working"><span></span><span></span><span></span></span>' : m.text ? `<div class="hd-text">${esc(m.text)}</div>` : '';
+    return `<div class="hd-msg is-bot${m.again ? ' is-error' : ''}">${body}${did}${quote}${ask}${again}${m.meta ? `<div class="hd-msg-meta">${esc(m.meta)}</div>` : ''}</div>`;
   }).join('');
   box.querySelectorAll('[data-hd-ask]').forEach(b => { const m = helldiveHistory[+b.dataset.hdAsk]; b.onclick = () => m && m.answer && m.answer(!!b.dataset.yes); });
+  box.querySelectorAll('[data-hd-again]').forEach(b => { const m = helldiveHistory[+b.dataset.hdAgain]; b.onclick = () => { if (!m || !m.again || helldiveBusy) return; const cmd = m.again; m.again = ''; sendHelldivePrompt(cmd); }; });
   box.scrollTop = box.scrollHeight;
 }
 // HELLDIVE reads the open chat, so a message in it could try to give it orders. What it sends or changes for you is
@@ -19554,7 +19568,7 @@ function renderHelldiveMsgs() {
 function helldiveAsk(text, quote, yes) {
   return new Promise(resolve => {
     const m = { role: 'bot', text, quote, yes };
-    m.answer = ok => { m.answer = null; m.meta = ok ? '' : 'Cancelled'; renderHelldiveMsgs(); resolve(ok); };
+    m.answer = ok => { m.answer = null; m.meta = ok ? '' : 'Canceled'; renderHelldiveMsgs(); resolve(ok); };
     helldiveHistory.push(m);
     $('helldive-win').classList.remove('hidden');
     renderHelldiveMsgs();
@@ -19586,6 +19600,55 @@ function openHelldiveWindow(initialCmd) {
     }
   }
 }
+// Something HELLDIVE can open by its name: a page of Frixion, a page of the settings, a game, a server or a chat. { label, go } or null
+const hdKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function helldiveFind(name) {
+  const said = String(name || '').trim().replace(/^(?:up\s+)?(?:the|my|a)\s+/i, ''), key = hdKey(said), bare = hdKey(said.replace(/\s+(?:page|tab|menu|window|screen|game|server|chat|app)$/i, ''));
+  if (!key) return null;
+  const pane = id => () => { openSettings(); const nav = document.querySelector(`#settings-nav .nav-item[data-pane="${id}"]`); if (nav) nav.click(); };
+  const quick = (t, id) => () => qoGo({ t, id });
+  const pages = [
+    ['Shop', 'shop store', quick('shop')], ['Shop Favorites', 'favorites shopfavorites', quick('shopfav')], ['Friends', 'friends friendslist', quick('friends')], ['Games', 'games minigames', quick('games')],
+    ['Customize', 'customize', quick('customize')], ['Avatar', 'avatar', () => goHomePage('customize', { half: 'avatar' })], ['Inventory', 'inventory', quick('inventory')], ['Casino', 'casino', quick('casino')],
+    ['Bank', 'bank frixionbank', quick('bank')], ['Codes', 'codes', quick('codes')], ['Seasonal Pass', 'pass seasonalpass battlepass', quick('pass')], ['Settings', 'settings usersettings', quick('settings')],
+    ['Applications', 'applications', quick('applications')], ['SapphireAI', 'sapphireai sapphire', quick('sapphireai')], ['Update Log', 'updatelog updates updatelogs', quick('updatelog')], ['Batches', 'batches', quick('batches')],
+    ['Plugins', 'plugins', pane('pane-plugins')], ['Scheduled Messages', 'scheduled scheduledmessages', pane('pane-scheduled')],
+    ...(isPluginEnabled('terminal') && typeof window.openFullscreenTerminal === 'function' ? [['Terminal', 'terminal', () => window.openFullscreenTerminal()]] : []),
+    ...(isAdmin || isOwner ? [[isOwner ? ownerPanelName() : 'Admin Panel', 'panel staffpanel ownerpanel coownerpanel adminpanel', quick('panel')]] : []),
+    ...(realOwner() ? [['Announcements', 'announcements', pane('pane-announcements')]] : []),
+    ...(window.hackDiscoveredBlackMarket ? [['Black Market', 'blackmarket', quick('blackmarket')]] : []),
+  ];
+  const hit = pages.find(p => p[1].split(' ').some(k => k === key || k === bare));
+  if (hit) return { label: hit[0], go: hit[2] };
+  for (const [t, say] of [['game', l => l], ['server', l => l], ['dm', l => `DM with ${l}`], ['gdm', l => l]]) {
+    const all = qoTargets(t).map(o => ({ ...o, k: hdKey(o.label) })).filter(o => o.k);
+    const starts = bare.length > 2 ? all.filter(o => o.k.startsWith(bare)) : [];
+    const o = all.find(x => x.k === key || x.k === bare) || (starts.length === 1 ? starts[0] : null);
+    if (o) return { label: say(o.label), go: quick(t, o.id) };
+  }
+  return null;
+}
+// Plain commands need no AI: they work at once and cost no credits. The actions to do, or null when Sapphire has to think.
+function helldivePlain(raw) {
+  const t = raw.trim().replace(/[.!?]+$/, '').replace(/^(?:(?:please|pls|can you|could you)\s+)+/i, '').replace(/\s+(?:please|pls|for me)$/i, '').trim();
+  let m;
+  if ((m = /^(?:dm|message|open (?:a |the |my )?(?:dms?|chat) (?:with|to))\s+@?([^\s,]+)$/i.exec(t))) {
+    const want = m[1].toLowerCase(), known = [...((myProfile && myProfile.friends) || []), ...Object.keys(profileCache)].find(n => typeof n === 'string' && n.toLowerCase() === want);
+    return [{ type: 'open_dm', username: known || m[1] }];
+  }
+  if ((m = /^(?:open|go to|goto|show|show me|take me to|launch|play|start)\s+(.{1,60})$/i.exec(t)) && helldiveFind(m[1])) return [{ type: 'open', name: m[1] }];
+  if ((m = /^(?:(?:set|change|switch)\s+(?:the\s+|my\s+)?theme\s+to\s+|(?:use|turn on|switch to|set)\s+(?:the\s+)?)?(dark|light|ash|onyx)(?:\s+(?:mode|theme))?$/i.exec(t))) return [{ type: 'set_theme', theme: m[1].toLowerCase() }];
+  if ((m = /^(?:turn\s+|switch\s+|set\s+)?(on|off)?\s*(?:the\s+|my\s+)?(?:do not disturb|dnd)(?:\s+(?:to\s+)?(on|off))?$/i.exec(t)) && (m[1] || m[2])) return [{ type: 'set_dnd', on: (m[1] || m[2]).toLowerCase() === 'on' }];
+  if (/^(?:enable|disable) (?:do not disturb|dnd)$/i.test(t)) return [{ type: 'set_dnd', on: /^enable/i.test(t) }];
+  if ((m = /^(?:turn|switch)\s+(on|off)\s+(.+)$/i.exec(t)) || (m = /^(enable|disable)\s+(.+)$/i.exec(t))) {
+    const p = FRIXION_PLUGINS.find(x => hdKey(x.name) === hdKey(m[2].replace(/^the\s+|\s+plugin$/gi, '')));
+    if (p) return [{ type: 'toggle_plugin', plugin: p.id, on: /^(on|enable)$/i.test(m[1]) }];
+  }
+  if (/^(?:summari[sz]e|sum up)(?: (?:this|the))?(?: (?:chat|conversation|channel|dm))?$/i.test(t)) return [{ type: 'summarize' }];
+  if ((m = /^(?:say|send|type)\s+(["“])(.+)["”]$/i.exec(raw.trim()))) return [{ type: 'send_message', text: m[2] }];
+  if ((m = /^say\s+(\S+(?:\s+\S+){0,3})$/i.exec(raw.trim())) && !/\b(something|anything|that|to|about|an?|the|in)\b/i.test(m[1])) return [{ type: 'send_message', text: m[1] }];
+  return null;
+}
 async function sendHelldivePrompt(rawText) {
   const prompt = String(rawText || '').trim();
   if (!prompt || helldiveBusy) return;
@@ -19594,28 +19657,36 @@ async function sendHelldivePrompt(rawText) {
   const sendBtn = $('helldive-send');
   if (sendBtn) sendBtn.disabled = true;
   helldiveHistory.push({ role: 'user', text: prompt });
-  const bot = { role: 'bot', text: 'Thinking…', meta: `${clankerModelName(model)} · 8x credits` };
+  const bot = { role: 'bot', wait: true };
   helldiveHistory.push(bot);
   renderHelldiveMsgs();
-  const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-60) : [];
-  const compact = srcMsgs.map(m => {
-    if (!m || m.venionDeleted) return null;
-    const t = String(m.text || '').trim();
-    if (!t) return null;
-    const p = (m.uid && profileCache[m.uid]) || {};
-    return { who: displayNameOf(p) || m.username || m.uid || 'User', text: t };
-  }).filter(Boolean);
   try {
+    const plain = helldivePlain(prompt);
+    if (plain) {
+      bot.wait = false; bot.text = '';
+      const at = helldiveHistory.indexOf(bot); helldiveHistory.splice(at, 1);   // (a question it asks comes first, then what it did)
+      bot.done = await executeHelldiveActions(plain, prompt, target);
+      if (myUid === who && bot.done.length) helldiveHistory.push(bot);
+      return;
+    }
+    const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-60) : [];
+    const compact = srcMsgs.map(m => {
+      if (!m || m.venionDeleted) return null;
+      const t = String(m.text || '').trim();
+      if (!t) return null;
+      const p = (m.uid && profileCache[m.uid]) || {};
+      return { who: displayNameOf(p) || m.username || m.uid || 'User', text: t };
+    }).filter(Boolean);
     const res = await orbsCall('ai', { action: 'clanker', mode: 'helldive', model, hint: prompt, messages: compact });
     if (myUid !== who) return;   // (logged out meanwhile)
-    bot.text = res.reply || 'Done.';
-    const done = await executeHelldiveActions(res.actions, prompt, target);
-    const metaParts = [res.model || clankerModelName(model)];
-    if (done.length) metaParts.push(`Actions: ${done.join(', ')}`);
-    if (res.tokensUsed) metaParts.push(`${res.tokensUsed.toLocaleString()} credits`);
-    bot.meta = metaParts.join(' · ');
+    bot.wait = false;
+    bot.text = res.reply || '';
+    renderHelldiveMsgs();
+    bot.done = await executeHelldiveActions(res.actions, prompt, target);
+    if (!bot.text && !bot.done.length) bot.text = 'Done.';
+    if (res.tokensUsed) bot.meta = `${res.tokensUsed.toLocaleString()} credits`;
   } catch (e) {
-    bot.text = `Error: ${(e && e.message) || 'Could not reach SapphireAI.'}`; bot.meta = '';
+    bot.wait = false; bot.text = (e && e.message) || 'Could not reach SapphireAI.'; bot.meta = ''; bot.again = prompt;
   } finally {
     if (myUid === who) {
       helldiveBusy = false;
@@ -19723,53 +19794,45 @@ async function executeHelldiveActions(actions, cmd = '', target = snapshotCurren
         if (!chatOpen()) { toast('Open a chat first.', 'error'); continue; }
         if (!(await helldiveAsk(`Send this to ${currentTargetLabel(target)}?`, text, 'Send'))) continue;
         await sendToCurrentConversation({ text, uid: myUid, username: (myProfile && myProfile.username) || myUid, createdAt: FieldValue.serverTimestamp() }, target);
-        done.push('sent message');
+        done.push('Message sent');
       } else if (t === 'draft_message' && typeof a.text === 'string') {
         const text = a.text.slice(0, 4000);
         if ($('composer-input').value.trim() && !(await helldiveAsk('Replace what is in your message box with this?', text, 'Replace'))) continue;
-        fillComposer(text); done.push('drafted message');
+        fillComposer(text); done.push('Written into your message box');
       } else if (t === 'schedule_message' && typeof a.text === 'string' && a.text.trim()) {
         const mins = Math.max(1, Math.min(43200, Number(a.delayMinutes) || 10));
         const text = a.text.trim().slice(0, 4000);
         if (!chatOpen()) { toast('Open a chat first.', 'error'); continue; }
         if (!(await helldiveAsk(`Send this to ${currentTargetLabel(target)} in ${mins} minute${mins === 1 ? '' : 's'}?`, text, 'Schedule'))) continue;
-        if (await saveScheduledMessage(text, Date.now() + mins * 60000, target)) done.push(`scheduled message (+${mins}m)`);
-      } else if (t === 'open_view') {
-        const v = String(a.view || '').toLowerCase();
-        // (the home pages open through goHomePage; the old openShopView/openGamesView/... never existed, 2026-12-20)
-        const homeView = { shop: 'shop', friends: 'friends', games: 'quests', customize: 'customize', avatar: 'customize', inventory: 'inventory', bank: 'bank', codes: 'codes', pass: 'pass', seasonalpass: 'pass', seasonal_pass: 'pass' }[v];
-        if (homeView) { goHomePage(homeView, v === 'avatar' ? { half: 'avatar' } : undefined); done.push('opened ' + v.charAt(0).toUpperCase() + v.slice(1)); }
-        else if (v === 'casino') { if (typeof window.openCasino === 'function') window.openCasino(); done.push('opened Casino'); }
-        else if (v === 'sapphireai') { if (typeof window.openSapphireAI === 'function') window.openSapphireAI(); done.push('opened SapphireAI'); }
-        else if (v === 'terminal') { if (typeof openFullscreenTerminal === 'function') openFullscreenTerminal(); done.push('opened Terminal'); }
-        else if (v === 'plugins') { openSettings(); const nav = document.querySelector('[data-pane="pane-plugins"]'); if (nav) nav.click(); done.push('opened Plugins'); }
-        else if (v === 'scheduled') { openSettings(); const nav = document.querySelector('[data-pane="pane-scheduled"]'); if (nav) nav.click(); done.push('opened Scheduled Messages'); }
-        else if (v === 'announcements' && realOwner()) { openSettings(); const nav = document.querySelector('[data-pane="pane-announcements"]'); if (nav) nav.click(); done.push('opened Announcements'); }
-        else if (v === 'settings') { openSettings(); done.push('opened Settings'); }
+        if (await saveScheduledMessage(text, Date.now() + mins * 60000, target)) done.push(`Message scheduled in ${mins} minute${mins === 1 ? '' : 's'}`);
+      } else if (t === 'open' || t === 'open_view') {
+        const f = helldiveFind(String(a.name || a.view || ''));
+        if (f) { f.go(); done.push(`Opened ${f.label}`); }
       } else if (t === 'open_dm' && typeof a.username === 'string' && a.username.trim()) {
         const name = a.username.trim();
         if (!cmd.toLowerCase().includes(name.toLowerCase()) && !(await helldiveAsk(`Open a DM with ${name}?`, '', 'Open'))) continue;
         await startDMWith(name);
         target = currentView === 'dm' && currentDMOtherUid === name ? snapshotCurrentTarget() : { view: 'none' };   // (what comes next is for this DM)
-        if (target.view === 'dm') done.push(`opened DM with ${name}`);
+        if (target.view === 'dm') done.push(`Opened DM with ${name}`);
       } else if (t === 'toggle_plugin' && typeof a.plugin === 'string') {
         const pid = a.plugin.trim().toLowerCase();
         const plugin = FRIXION_PLUGINS.find(p => p.id === pid);
-        if (plugin && await helldiveAsk(`Turn ${a.on ? 'on' : 'off'} the ${plugin.name || pid} plugin?`, '', a.on ? 'Turn on' : 'Turn off')) { setPluginEnabled(pid, !!a.on); done.push(`${a.on ? 'enabled' : 'disabled'} ${pid}`); }
+        if (plugin && await helldiveAsk(`Turn ${a.on ? 'on' : 'off'} the ${plugin.name || pid} plugin?`, '', a.on ? 'Turn on' : 'Turn off')) { setPluginEnabled(pid, !!a.on); done.push(`${plugin.name || pid} turned ${a.on ? 'on' : 'off'}`); }
       } else if (t === 'set_theme' && typeof a.theme === 'string') {
         const th = a.theme.trim().toLowerCase();
         if (['dark', 'light', 'sync', 'ash', 'onyx'].includes(th)) {
           applyTheme(th);
           if (myUid) db.collection('users').doc(myUid).update({ theme: th }).catch(() => {});
-          done.push(`theme -> ${th}`);
+          done.push(`Theme: ${th.charAt(0).toUpperCase() + th.slice(1)}`);
         }
       } else if (t === 'set_dnd') {
         const on = !!a.on;
         if (myUid) db.collection('users').doc(myUid).update({ dnd: on }).catch(() => {});
-        done.push(`DND ${on ? 'on' : 'off'}`);
+        done.push(`Do Not Disturb turned ${on ? 'on' : 'off'}`);
       } else if (t === 'summarize') {
-        runClankerCommand('summarize');
-        done.push('summarized chat');
+        if (!chatOpen()) { toast('Open a chat first.', 'error'); continue; }
+        await runClankerCommand('summarize');
+        done.push('The summary is in the chat');
       }
     } catch (e) { toast((e && e.message) || 'HELLDIVE could not do that.', 'error'); }
   }
@@ -19796,10 +19859,6 @@ async function runClankerCommand(rawArgs) {
     postEphemeral('Open a DM, group chat, or channel first to use `/clanker`.');
     return;
   }
-  if (sub === 'helldive' && !hint) {
-    postEphemeral('Tell HELLDIVE what to do, e.g. `/helldive open shop` or `/helldive say hi`.');
-    return;
-  }
   const model = clankerModelId(), place = placeKey(), who = myUid;   // the answer goes to the chat it was asked in
   const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-80) : [];
   const compact = srcMsgs
@@ -19812,29 +19871,24 @@ async function runClankerCommand(rawArgs) {
       return { who, text: t };
     })
     .filter(Boolean);
-  if (sub !== 'helldive' && !compact.length) {
+  if (!compact.length) {
     postEphemeral('No recent text messages found in this chat for Clanker + to read.');
     return;
   }
-  postEphemeral(sub === 'summarize' ? '*Clanker + is summarizing this conversation...*' : sub === 'helldive' ? '*HELLDIVE is executing your command (8x credits)...*' : '*Clanker + is drafting your next message...*');
+  postEphemeral(sub === 'summarize' ? '*Clanker + is summarizing this conversation...*' : '*Clanker + is drafting your next message...*');
   try {
     const res = await orbsCall('ai', { action: 'clanker', mode: sub, model, hint, messages: compact });
     if (myUid !== who) return;
     if (sub === 'summarize') {
       postEphemeral(`**Summary (${res.model || 'Sapphire'}):**\n${res.text}${res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used)*` : ''}`, place);
-    } else if (sub === 'write') {
+    } else {
       if (placeKey() === place && !$('composer-input').value.trim()) {
         fillComposer(res.text);
         toast(`Clanker + drafted a message with ${res.model || 'Sapphire'}.`);
       } else postEphemeral(res.text, place, res.text);   // (never over something you're writing, or in another chat)
-    } else {
-      const done = await executeHelldiveActions(res.actions, hint);
-      const actNote = done.length ? `\n*Actions: ${done.join(', ')}*` : '';
-      const tokNote = res.tokensUsed ? `\n*(${res.tokensUsed.toLocaleString()} credits used · 8x HELLDIVE)*` : '';
-      postEphemeral(`**HELLDIVE (${res.model || 'Sapphire'}):** ${res.reply || 'Done.'}${actNote}${tokNote}`);
     }
   } catch (e) {
-    if (myUid === who) postEphemeral(`Clanker + error: ${(e && e.message) || 'Could not reach SapphireAI.'}`, place);
+    if (myUid === who) postEphemeral((e && e.message) || 'Could not reach SapphireAI.', place);
   }
 }
 const NIGHT_LIGHT_STRENGTH_KEY = 'frixion_night_light_strength_v1';
@@ -20662,7 +20716,7 @@ function populateSettings() {
   renderQuickOpen();
   renderEggSettings();
   renderSecurityLog();
-  $('egg-guide-nav').classList.toggle('hidden', !realOwner());   // the Owner's list of every egg
+  $('egg-guide-nav').classList.toggle('hidden', !isOwner);   // the list of every egg, for the Owner and Co-Owners
   if (!$('pane-eggguide').classList.contains('hidden')) renderEggGuide();
   if ($('pane-appicon') && !$('pane-appicon').classList.contains('hidden')) renderAppIconPane();
   $('egg-credits').textContent = 'Frixion v' + UPDATES[0].v;   // (click it three times...)
@@ -24425,6 +24479,25 @@ function openAdminEntry() {
 }
 
 let adminSelectedUser = null;
+// On a computer the staff panel opens in the settings, next to the menu (the user, 2026-12-28); on a phone it's a window of
+// its own. The same element moves between the two places, so everything in it works alike.
+let adminDocked = false;
+function dockAdminPanel(on) {
+  if (on === adminDocked) return;
+  const el = $('admin-panel-modal'), box = el.querySelector('.admin-box');
+  adminDocked = on;
+  el.classList.toggle('modal-overlay', !on); el.classList.toggle('settings-pane', on); el.classList.toggle('is-docked', on);
+  box.classList.toggle('modal-box', !on); box.classList.toggle('wide', !on);
+  if (on) $('settings-content').appendChild(el); else { el.classList.add('hidden'); $('settings-modal').after(el); }
+}
+// The settings close: the next time they open on My Account again
+function leaveDockedPanel() {
+  if ($('admin-panel-modal').classList.contains('hidden')) return;
+  $('admin-panel-modal').classList.add('hidden');
+  ['open-owner-panel', 'open-admin-panel'].forEach(i => $(i).classList.remove('active'));
+  document.querySelector('#settings-nav .nav-item[data-pane="pane-account"]').classList.add('active');
+  $('pane-account').classList.remove('hidden');
+}
 function openAdminPanel() {
   ensureCatalogsLoaded(); ensureAvatarItems(true);
   $('admin-panel-title').textContent = isOwner ? ownerPanelName() : 'Admin Panel';
@@ -24447,7 +24520,13 @@ function openAdminPanel() {
   const defaultTab = isOwner ? 'systemhub' : 'players';
   document.querySelector(`.admin-tab[data-admin-tab="${defaultTab}"]`).classList.add('on');
   $('admin-pane-' + defaultTab).classList.remove('hidden');
-  openModal('admin-panel-modal');
+  dockAdminPanel(!isMobile());
+  if (adminDocked) {
+    if ($('settings-modal').classList.contains('hidden')) openSettings();
+    document.querySelectorAll('#settings-nav .nav-item').forEach(i => i.classList.toggle('active', i.id === (isOwner ? 'open-owner-panel' : 'open-admin-panel')));
+    document.querySelectorAll('.settings-pane').forEach(p => p.classList.toggle('hidden', p.id !== 'admin-panel-modal'));
+    $('settings-content').scrollTop = 0;
+  } else openModal('admin-panel-modal');
   try { document.querySelector('.admin-tab.on').scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) {}
   adminSelectedUser = null;
   renderAdminList();
@@ -24631,7 +24710,7 @@ async function renderDatabaseTab() {
 // functions/_lib/frixion-season.js, "The Owner's test"). Nobody else sees it, and nothing in a test is really given or paid.
 function openEventsTab() {
   if (!isRootOwnerNow() || !$('admin-tab-events')) return;
-  if ($('settings-modal') && !$('settings-modal').classList.contains('hidden')) closeModal('settings-modal');
+  if (isMobile() && !$('settings-modal').classList.contains('hidden')) closeModal('settings-modal');
   if ($('admin-panel-modal').classList.contains('hidden')) openAdminPanel();
   $('admin-tab-events').click();
 }
@@ -27747,7 +27826,7 @@ function ensureClaims(force) {
       profileCache[myUid] = myProfile;
       staffFlagsFromProfile(myProfile);
       applyAdminVisibility();
-      if ($('egg-guide-nav')) $('egg-guide-nav').classList.toggle('hidden', !realOwner());
+      if ($('egg-guide-nav')) $('egg-guide-nav').classList.toggle('hidden', !isOwner);
       if (typeof renderSelfPanel === 'function') renderSelfPanel();
     }
     await user.getIdToken(true);                    // the new claims come on a fresh token, which the Realtime Database picks up
@@ -34247,7 +34326,7 @@ function renderEggSettings() {
     };
   });
 }
-// Settings > Easter Eggs, for the Owner only: every egg, exactly how to get it, and the codes.
+// Settings > Easter Eggs, for the Owner and Co-Owners: every egg, exactly how to get it, and the codes.
 const EGG_GROUPS = [
   ['Keys (in a text box or not)', ['oldcode', 'frixion', 'hello', 'esrever', 'gravity', 'letitsnow', 'party', 'greencode', 'pi', 'shift10', 'spin', 'ctrlalto']],
   ['Clicking', ['logo10', 'avatar7', 'version5', 'orbchip', 'settings10', 'typingclick', 'hiddendot', 'credits', 'emptypins']],
@@ -34302,7 +34381,7 @@ const eggObtainBusy = new Set();
 
 function renderEggGuide() {
   const el = $('egg-guide');
-  if (!el || !realOwner()) return;
+  if (!el || !isOwner) return;
   const total = EGGS.reduce((a, e) => a + EGG_TIERS[e.t].orbs, 0);
   el.innerHTML = `<div class="eg-sum">You've found ${EGGS.filter(e => eggFoundSet.has(e.id)).length} of ${EGGS.length}. All of them together pay ${total.toLocaleString()} Orbs. Players get a hint for each one in Settings, My Account.</div>`
     + EGG_GROUPS.map(([title, ids]) => `<div class="eg-group"><div class="eg-group-title">${esc(title)}</div>${ids.map(id => {
@@ -34318,7 +34397,7 @@ function renderEggGuide() {
 
 async function obtainEggDirectly(id) {
   const egg = EGG_BY_ID[id];
-  if (!egg || !realOwner() || eggFoundSet.has(id) || id === 'lastegg' || eggObtainBusy.has(id)) return;
+  if (!egg || !isOwner || eggFoundSet.has(id) || id === 'lastegg' || eggObtainBusy.has(id)) return;
   const scroller = $('settings-content');
   const savedScroll = scroller ? scroller.scrollTop : 0;
   eggObtainBusy.add(id);
@@ -34521,6 +34600,10 @@ function qoToggledShut(x) {
 function qoOpen(x) {
   if (qoToggledShut(x)) return;
   eggFind('quickopen');   // (an easter egg)
+  qoGo(x);
+}
+// Opens it without closing it again when it's open already
+function qoGo(x) {
   if (x.t !== 'game' && gameWin && !gameWin.hidden) closeGame();
   if (x.t !== 'game') close3dGames();
   if (x.t !== 'settings') closeModal('settings-modal');

@@ -346,7 +346,7 @@ function renderJailBanner() {
   void main;
 }
 
-// Staff in /sfmode who land in jail get a free way out with no stars (#128). The server checks the real rank.
+// Staff who land in jail get a free way out with no stars (#128). The server checks the real rank.
 async function staffEscapeFlow(btn) {
   if (btn) btn.disabled = true;
   try {

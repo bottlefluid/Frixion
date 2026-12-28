@@ -737,15 +737,9 @@ function publicHackSummary(hk, u, now, env = null, name = null, deps = null) {
   const immune = isStaffImmune(u, env, name, deps);
   const jailedNow = isJailed(hk, now, u, env, name, deps);
   const courtNow = courtEnforcedFor(hk, u, env, name, deps);
-  // #128: an Admin or higher in /sfmode who's in jail gets an Escape button (free, no stars), unless someone ranked above
-  // them put them there or they weren't in /sfmode when the sentence started (jail.sfMode === false). The same rule as
-  // frixion-fbi.js's staff_escape (its canStaffEscape when it has one).
+  // #128: staff in jail get an Escape button (free, no stars). The rule is frixion-fbi.js's canStaffEscape
   const realRank = Number(realRankOf(u, env, name, deps)) || 0;
-  const sfNow = !!u && u.sfMode === true;
-  const staffEscape = typeof fbiExtras.canStaffEscape === 'function'
-    ? tryOr(() => fbiExtras.canStaffEscape(hk, realRank, sfNow, jailedNow) === true, false)
-    : jailedNow && sfNow && realRank >= 1 && hk.jail.sfMode !== false
-      && !(hk.jail.byHigherRank === true && (Number(hk.jail.enforcerRank) || 0) > realRank);
+  const staffEscape = tryOr(() => fbiExtras.canStaffEscape(realRank, jailedNow) === true, false);
   const jailView = jailedNow ? {
     active: true,
     until: hk.jail.until,
@@ -1547,7 +1541,6 @@ export async function hackRoute(env, b, deps) {
           crimeSeverity: Math.min(5, Math.max(1, Math.ceil(days / 1.5))),
           byHigherRank,
           enforcerRank,
-          sfMode: !!(u && u.sfMode === true) && !self,   // (#128: staff Escape only counts /sfmode that was on when the sentence started)
         };
         hk.court.byHigherRank = false;
         hk.court.enforcerRank = 0;
@@ -1585,8 +1578,8 @@ export async function hackRoute(env, b, deps) {
     fail(409, 'Court busy. Try again.');
   }
 
-  // /jail (#154): anyone can put themselves in solitary for a day, whatever their rank. It can't be undone: no bail, no
-  // tickets (jailAutoBail) and no staff Escape (sfMode: false). The window opens like in any other sentence.
+  // /jail (#154): anyone can put themselves in solitary for a day, whatever their rank: no bail and no
+  // tickets (jailAutoBail). The window opens like in any other sentence, and staff have their Escape button.
   if (action === 'jail_self') {
     for (let i = 0; i < 4; i++) {
       const [prof, hkDoc] = await fsGetMany(env, [`users/${me.name}`, hackUserPath(me.name)]);
@@ -1596,7 +1589,7 @@ export async function hackRoute(env, b, deps) {
       assertNoCourt(hk, u);
       hk.jail = {
         ...defaultHackData().jail, until: now + DAY_MS, startedAt: now, days: 1, reason: 'Self-Imprisonment',
-        bailEligible: false, self: true, sfMode: false,
+        bailEligible: false, self: true,
       };
       hk.jailShop = tryOr(() => normJailShop(jailOnJailed(hk.jailShop, now)), hk.jailShop);
       const done = await fsCommit(env, [setDocWrite(env, hackUserPath(me.name), hk, hkDoc ? { updateTime: hkDoc.updateTime } : { exists: false }), ...(deps.eggEarned ? deps.eggEarned(env, me.name, 'selfjail') : [])]);

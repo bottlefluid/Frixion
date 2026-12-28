@@ -22,6 +22,7 @@ globalThis.fetch = async (input, init = {}) => {
   asks.push(a);
   const what = act(a);
   if (what === 'silent') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason), { once: true }));
+  if (what === 'spent') return J({ error: { message: 'You have reached the free token limit per day.' } }, 429);
   if (typeof what === 'number') return J({ error: { message: what === 402 ? 'Daily quota exceeded' : what === 401 ? `Invalid API key ${a.key}` : 'No' } }, what);
   if (!b.stream) return J({ choices: [{ message: { content: 'OK' } }], usage: { total_tokens: 30 } });
   if (what === 'thought') return sse([{ choices: [{ delta: { reasoning: 'Hmm.' } }] }, { choices: [{ delta: {}, finish_reason: 'length' }] }, 'end']);
@@ -101,11 +102,18 @@ check('no answer in time: the next one is asked', x.text === 'Hello from nvidia'
 await fresh({ NVIDIA_1: 'nv-a', NVIDIA_2: 'nv-b' }, a => (a.model.includes('ultra') ? 500 : 'ok')); await chat('sapphire-4-core');
 check('a broken model is asked once, not with every key', tried() === `${ULTRA} nvidia:minimax-m3.1-flash`, tried());
 await fresh(BOTH, () => 429); x = await chat('sapphire-4-null');
-check('all busy: a clear message, and never the smallest model', /busy/i.test(x.text + JSON.stringify(x.r)) && !tried().includes('bolt') && asks.length === 9 && asks[8].model === 'deepseek-v4.1-flash', { tried: tried(), x });
+check('all busy: a clear message, and never the smallest model', /busy/i.test(x.text + JSON.stringify(x.r)) && !tried().includes('bolt') && asks.length === 14 && asks.slice(11).every(a => a.model === 'deepseek-v4.1-flash'), { tried: tried(), x });
+let turns = 0;
+await fresh(BOTH, broke(a => (a.from === 'nvidia' || ++turns < 4 ? 429 : 'ok'))); x = await chat('sapphire-4-bolt');
+check('all busy for a moment: it waits and the free one answers in the end', x.text === 'Hello from inferaft' && turns === 4, { tried: tried(), x });
+await fresh(BOTH, broke(a => (a.from === 'nvidia' ? 429 : 'spent'))); x = await chat('sapphire-4-flux'); const spentSay = x.text + JSON.stringify(x.r);
+await fresh({ INFERAFT_1: 'inf-a' }, broke(() => 'spent')); x = await chat('sapphire-4-flux');
+check("the day's free tokens are used up: it says so, and doesn't ask again and again", /used up its free answers for today\. It answers again in \d+ (minutes?|hours)\./.test(x.text + JSON.stringify(x.r)) && asks.length === 2, { tried: tried(), x });
+check('...but while NVIDIA is only busy, it says busy', /busy/i.test(spentSay), spentSay);
 check('no names in it', !/inferaft|nvidia|deepseek|nemotron|minimax|kimi|qwen|ergo|gemma/i.test(JSON.stringify(x)), x);
 let first = true;
 await fresh(BOTH, broke(a => (a.from === 'nvidia' ? 'silent' : first ? ((first = false), 429) : 'ok'))); x = await chat('sapphire-4-flux');
-check('the free one busy and NVIDIA hanging: the free one is asked once more', x.text === 'Hello from inferaft' && asks.map(a => a.from).join(' ') === 'inferaft inferaft nvidia nvidia inferaft' && asks[4].model === 'deepseek-v4.1-flash', tried());
+check('the free one busy and NVIDIA hanging: the free one is asked once more', x.text === 'Hello from inferaft' && asks.map(a => a.from).join(' ') === 'inferaft inferaft nvidia nvidia nvidia inferaft' && asks[5].model === 'deepseek-v4.1-flash', tried());
 await fresh(BOTH, a => (a.from === 'inferaft' ? 401 : 500)); x = await chat('sapphire-4-flux');
 check('a refused key is not asked again, for no model', asks.filter(a => a.from === 'inferaft').length === 1, tried());
 await fresh(BOTH, () => 'thought'); x = await chat('sapphire-4-null');
@@ -120,6 +128,9 @@ for (const [m, want] of [['sapphire-4-bolt', FREE], ['sapphire-4-core', FREE], [
 }
 await fresh(BOTH, a => (a.from === 'inferaft' ? 'silent' : 'ok')); x = await post('Cleo', { action: 'clanker', mode: 'summarize', messages: [{ who: 'Ann', text: 'Hello' }], model: 'sapphire-4-bolt' });
 check('Clanker with Inferaft hanging: NVIDIA answers', x.status === 200 && asks.map(a => a.from).join(' ') === 'inferaft nvidia', { x, tried: tried() });
+turns = 0;
+await fresh(BOTH, a => (a.from === 'nvidia' || ++turns < 3 ? 429 : 'ok')); x = await post('Cleo', { action: 'clanker', mode: 'helldive', hint: 'open shop', messages: [], model: 'sapphire-4-bolt' });
+check('HELLDIVE with everything busy for a moment: it still gets its answer', x.status === 200 && x.reply === 'Hello from inferaft' && turns === 3, { x, tried: tried() });
 
 section('Keys');
 await fresh({ NVIDIA_1: 'nv-a', NVIDIA_2: 'nv-b', NVIDIA_3: 'nv-c', NVIDIA_4: 'nv-d' }); for (let i = 0; i < 8; i++) await chat('sapphire-4-core');

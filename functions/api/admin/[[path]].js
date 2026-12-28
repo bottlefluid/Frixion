@@ -1569,7 +1569,7 @@ async function findEgg(env, { token, egg: id, answer, ownerGrant, at, off }) {
     const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
     assertNotBricked(u, wDoc && wDoc.data);
     const directGrant = ownerGrant === true;
-    if (directGrant && u.owner !== true) fail(403, 'Only the Owner can directly obtain eggs.');
+    if (directGrant && !(authorityRank(env, me.name, u) >= 2)) fail(403, 'Only the Owner and Co-Owners can directly obtain eggs.');
     if (!directGrant && def && def[1] && await eggHash(answer) !== def[1]) fail(403, 'That isn\'t it.');
     const has = rec ? rec.data : {}, now = seasonNow(env), known = v => eggList(v).filter(x => typeof x === 'string' && own(EGGS, x));
     const found = known(has.found), later = known(has.later).filter(x => !found.includes(x)), all = [...found, ...later];
@@ -5072,21 +5072,30 @@ const AI_MINIMAX = { from: 'nvidia', model: 'minimaxai/minimax-m3.1-flash', name
 const AI_GLM = { from: 'nvidia', model: 'z-ai/glm-5.3-flash', name: 'GLM 5.3 Flash' };
 const AI_SMALLEST = { from: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b', name: 'Nemotron 3.5 Bolt' };
 const SAPPHIRE_MODEL_CHAINS = {
-  'sapphire-4-null': [AI_SPEED, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
-  'sapphire-4-core': [AI_KIMI, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
-  'sapphire-4-flux': [AI_QWEN, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],
-  'sapphire-4-bolt': [AI_ERGO, AI_DEEPSEEK, AI_SMALLEST, AI_ULTRA],
-  'sapphire-3.8-spark': [AI_GEMMA, AI_DEEPSEEK, AI_GLM, AI_ULTRA],
+  'sapphire-4-null': [AI_SPEED, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX, AI_GLM],
+  'sapphire-4-core': [AI_KIMI, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX, AI_GLM],
+  'sapphire-4-flux': [AI_QWEN, AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX, AI_GLM],
+  'sapphire-4-bolt': [AI_ERGO, AI_DEEPSEEK, AI_SMALLEST, AI_ULTRA, AI_MINIMAX],
+  'sapphire-3.8-spark': [AI_GEMMA, AI_DEEPSEEK, AI_GLM, AI_ULTRA, AI_MINIMAX],
+  'court-judge': [AI_DEEPSEEK, AI_ULTRA, AI_MINIMAX],   // (the FBI's court, frixion-hack.js)
 };
 // Thinking counts as part of the answer for the provider. This many tokens come on top for it, so it doesn't eat the answer.
 const AI_THINK_ROOM = { low: 1024, medium: 2048, high: 4096, extra: 6144, max: 8192 };
 const AI_THINK_EFFORTS = ['high', 'extra', 'max'];   // (Null always thinks first, the others from High on)
 const AI_ALWAYS_ROOM = 8192;      // the least for a model that thinks before every answer: with less, no answer may come at all
 // How long a model may take to begin, while there's another one to ask. (NVIDIA's either begin within a few seconds or hang for
-// minutes: 2026-12-25, when none of them answered within 20 seconds.) Whole: the same where the answer comes in one piece.
-const AI_FIRST_WAIT_MS = { inferaft: 20000, nvidia: 5000 }, AI_WHOLE_WAIT_MS = { inferaft: 25000, nvidia: 10000 };
+// minutes: 2026-12-25, when none of them answered within 20 seconds.)
+const AI_FIRST_WAIT_MS = { inferaft: 20000, nvidia: 5000 };
 const aiWaitMs = (env, table, c) => (env && env.TEST_TOKENS === '1' && Number(env.AI_FIRST_WAIT_MS)) || table[c.provider] || Infinity;   // (tests don't wait that long)
 const AI_KEYS_EACH = 3;           // keys tried per model, while there's another one to ask
+// Everything was busy: the free model is asked again after these waits, in milliseconds. (Inferaft answers a free account
+// only 2 at a time, and that's all of Frixion together.)
+const AI_BUSY_WAITS = [2000, 4000, 7000];
+const aiBusyWait = (env, n) => (env && env.TEST_TOKENS === '1' && Number(env.AI_FIRST_WAIT_MS) ? 20 : AI_BUSY_WAITS[n - 1] || 0);
+// "Too many requests" that no waiting helps against: the day's free tokens are used up (Inferaft: until midnight UTC)
+const aiDaySpent = (r, text) => /\b(daily|per day|a day|today|tpd|rpd)\b/i.test(text) || Number(r.headers.get('retry-after')) > 300;
+const aiSpentText = () => { const min = Math.max(1, Math.ceil((86400000 - (Date.now() % 86400000)) / 60000)), h = Math.round(min / 60);
+  return `Sapphire has used up its free answers for today. It answers again in ${min < 90 ? `${min} minute${min === 1 ? '' : 's'}` : `${h} hours`}.`; };
 const AI_CODE_TOKENS = 4096;      // the least Sapphire Code may write per step: whole files have to fit
 const aiUsagePath = name => `aiUsage/${name}`;
 const aiChatsPath = name => `aiChats/${name}`;
@@ -5629,9 +5638,9 @@ function aiCandidates(groups, modelCfg, effortCfg, room, short) {
   if (out.some(c => !c.tooBig)) out = out.filter(c => !c.tooBig);
   const now = Date.now(), waits = c => (aiPaused.get(aiModelId(c)) || 0) > now || (aiPaused.get(c.keyId) || 0) > now;
   const list = [...out.filter(c => !waits(c)), ...out.filter(waits)];
-  // When everything was busy or slow, Inferaft's free model is asked once more at the end, with all the time it needs (it lets questions wait in line)
-  const again = several && (out.find(c => c.provider === 'inferaft' && c.model === AI_DEEPSEEK.model) || out.find(c => c.provider === 'inferaft'));
-  return again ? [...list, { ...again, again: true }] : list;
+  // When everything was busy or slow, Inferaft's free model is asked again at the end, with all the time it needs (it lets questions wait in line)
+  const again = out.find(c => c.provider === 'inferaft' && c.model === AI_DEEPSEEK.model) || (several ? out[0] : null);
+  return again ? [...list, ...AI_BUSY_WAITS.map((_, i) => ({ ...again, again: i + 1 }))] : list;
 }
 // (none when the day's tokens are nearly used up: the caller asked for less than the effort allows then)
 const aiShort = (opts, effortCfg, maxTokens) => Number.isFinite(opts.room) || maxTokens < effortCfg.maxTokens;
@@ -5703,10 +5712,11 @@ async function clearExpiredPuterDoc(env, name) {
   await fsCommit(env, [setDocWrite(env, pPath, nextData, { updateTime: pDoc.updateTime })]).catch(() => {});
 }
 
-function throwClassifiedSapphireFailure({ puter, actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, lastStatus, rejectedTokens, storedPuterToken }) {
+function throwClassifiedSapphireFailure({ puter, actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, daySpent, lastStatus, rejectedTokens, storedPuterToken }) {
   // (Frixion's own keys: nothing the player can do about them, so they aren't told to go to Puter)
   if (!puter) {
-    console.error('SapphireAI upstream failed', { lastStatus, quota: sawPuterQuota, auth: sawPuterAuth, forbidden: forbiddenErr && forbiddenErr.message, action: actionErr && actionErr.message });
+    console.error('SapphireAI upstream failed', { lastStatus, quota: sawPuterQuota, auth: sawPuterAuth, daySpent, forbidden: forbiddenErr && forbiddenErr.message, action: actionErr && actionErr.message });
+    if (daySpent && !sawRateLimit) fail(503, aiSpentText(), { configured: true });
     if (sawRateLimit || lastStatus === 429) fail(503, 'Sapphire is busy right now. Try again in a minute.', { configured: true });
     fail(502, 'Sapphire isn\'t available right now. Try again later.', { configured: true });
   }
@@ -5736,144 +5746,6 @@ function throwClassifiedSapphireFailure({ puter, actionErr, sawPuterQuota, sawPu
     fail(503, 'Puter is temporarily rate-limiting requests. Try again in a few seconds.', { configured: true });
   }
   fail(502, 'Could not reach an AI model right now. Try again shortly.', { configured: true });
-}
-
-async function callSapphireUpstream(env, historyMsgs, maxTokens, opts = {}) {
-  const rawGroups = aiProviderGroups(env, opts);
-  if (!rawGroups.length) {
-    fail(503, 'SapphireAI isn\'t set up on this site yet.', {
-      code: 'AI_NOT_CONFIGURED', configured: false,
-    });
-  }
-
-  const modelCfg = opts.modelCfg || resolveSapphireModel('sapphire-4-flux');
-  const effortCfg = opts.effortCfg || resolveSapphireEffort('medium');
-  const systemPrompt = opts.systemPrompt || buildSapphireSystemPrompt(modelCfg, effortCfg, false);
-  const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
-  const groups = orderAiGroupsForModel(rawGroups, modelCfg.id);
-
-  const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens), aiShort(opts, effortCfg, maxTokens));
-
-  const badKeys = new Set();
-  const rejectedTokens = new Set();
-  const badProviderModels = new Set();
-  const inputChars = historyMsgs.reduce((s, m) => s + String(m.text || '').length, 0);
-  const sysPromptTokensEst = Math.floor(systemPrompt.length / 4);
-  const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
-  const startedAt = Date.now();
-  const maxAttempts = Number(opts.maxAttempts) > 0 ? Number(opts.maxAttempts) : AI_MAX_ATTEMPTS;
-  let attempts = 0;
-  let lastStatus = 502;
-  let sawRateLimit = false;
-  let sawPuterAuth = false;
-  let sawPuterQuota = false;
-  let actionErr = null;
-  let forbiddenErr = null;
-  const hasDriver = candidates.some(c => c.kind === 'puter_driver');
-  const driverReserve = hasDriver ? Math.min(8, Math.max(1, Math.floor(maxAttempts / 2))) : 0;
-  const limitFor = c => c.kind === 'puter_driver' ? maxAttempts : maxAttempts - driverReserve;
-
-  for (const [at, c] of candidates.entries()) {
-    if (badKeys.has(c.keyId) || rejectedTokens.has(c.key)) continue;
-    if (badProviderModels.has(aiModelId(c)) && !c.again) continue;
-    if (attempts >= maxAttempts) break;
-    if (attempts >= limitFor(c)) {
-      if (c.kind !== 'puter_driver' && hasDriver) continue;
-      break;
-    }
-
-    // A model that is broken or too slow isn't asked again with the next key while there's another one
-    const another = candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId) && !rejectedTokens.has(x.key));
-    const failed = minutes => { pauseAi(aiModelId(c), minutes); if (another) badProviderModels.add(aiModelId(c)); };
-    if (c.again && sawRateLimit) await sleepAbortable(2000, null);
-    let dropTemp = false;
-    let retried429 = false;
-    for (let subTry = 0; subTry < 3 && attempts < limitFor(c) && requestsLeft(env) > AI_CALL_KEEP + 2; subTry++) {
-      attempts++;
-      countRequest(env);
-      try {
-        const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: false, omitTemperature: dropTemp });
-        const r = await fetch(c.url, {
-          method: 'POST',
-          headers: buildPuterReqHeaders(c),
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(Math.min(Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : (/opus/i.test(c.model) ? 120000 : 90000), another ? aiWaitMs(env, AI_WHOLE_WAIT_MS, c) : Infinity)),
-        });
-
-        if (!r.ok) {
-          const errTxt = await r.text().catch(() => '');
-          const cls = classifyPuterError(r.status, errTxt);
-          if (cls.kind === 'rate_limit') {
-            if ((c.provider === 'puter' || c.provider === 'puter_driver') && c.kLen === 1 && !retried429) {
-              retried429 = true;
-              await sleepAbortable(1000, null);
-              continue;
-            }
-            sawRateLimit = true; lastStatus = 429; break;
-          }
-          if (cls.kind === 'quota') {
-            badKeys.add(c.keyId);
-            pauseAi(c.keyId, 10);
-            sawPuterQuota = true; lastStatus = 402; break;
-          }
-          if (cls.kind === 'action') {
-            badKeys.add(c.keyId);
-            if (!actionErr) actionErr = cls;
-            lastStatus = 403; break;
-          }
-          if (cls.kind === 'auth') {
-            rejectedTokens.add(c.key);
-            badKeys.add(c.keyId);
-            sawPuterAuth = true; lastStatus = 401; break;
-          }
-          if (cls.kind === 'forbidden') {
-            badKeys.add(c.keyId);
-            if (c.provider === 'inferaft') pauseAi(c.keyId, 10);
-            if (!forbiddenErr) forbiddenErr = cls;
-            lastStatus = 403; break;
-          }
-          if (cls.kind === 'model') {
-            if (r.status === 400 && !dropTemp) { dropTemp = true; continue; }
-            badProviderModels.add(aiModelId(c));
-            if (r.status === 404) pauseAi(aiModelId(c), 10);
-            lastStatus = r.status; break;
-          }
-          failed(2);
-          lastStatus = r.status || 502; break;
-        }
-
-        const j = await r.json().catch(() => null);
-        if (c.kind === 'puter_driver' && j && (j.success === false || j.error)) {
-          const cls = classifyPuterError((j.error && j.error.status) || 502, JSON.stringify(j));
-          if (cls.kind === 'quota') { badKeys.add(c.keyId); sawPuterQuota = true; lastStatus = 402; break; }
-          if (cls.kind === 'action') { badKeys.add(c.keyId); if (!actionErr) actionErr = cls; lastStatus = 403; break; }
-          if (cls.kind === 'auth') { rejectedTokens.add(c.key); badKeys.add(c.keyId); sawPuterAuth = true; lastStatus = 401; break; }
-          if (cls.kind === 'forbidden') { badKeys.add(c.keyId); if (!forbiddenErr) forbiddenErr = cls; lastStatus = 403; break; }
-          if (cls.kind === 'model') { badProviderModels.add(aiModelId(c)); lastStatus = cls.status || 400; break; }
-          lastStatus = cls.status || 502; break;
-        }
-
-        const parsed = c.kind === 'puter_driver' ? extractPuterDriverReply(j) : extractOpenAiReply(j);
-        if (!parsed.text) { lastStatus = 502; break; }
-
-        const elapsedMs = Date.now() - startedAt;
-        const estTokens = Math.max(1, Math.ceil((inputChars + parsed.text.length) / 4));
-        const reportedTokens = parsed.totalTokens ? (env && env.TEST_TOKENS === '1' ? parsed.totalTokens : Math.max(estTokens, parsed.totalTokens - sysPromptTokensEst)) : 0;
-        return {
-          reply: parsed.text.slice(0, AI_MAX_REPLY_CHARS),
-          tokensUsed: reportedTokens || estTokens,
-          elapsedMs,
-          slow: elapsedMs >= slowThresholdMs,
-        };
-      } catch (_) {
-        failed(c.provider === 'nvidia' ? 10 : 2);
-        lastStatus = 504;
-        break;
-      }
-    }
-  }
-
-  throwClassifiedSapphireFailure({ puter: groups.some(g => /^puter/.test(g.provider)), actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, lastStatus, rejectedTokens, storedPuterToken: opts.storedPuterToken });
 }
 
 function linkedAbort(externalSignal, timeoutMs, firstMs = timeoutMs) {
@@ -6036,6 +5908,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   let attempts = 0;
   let lastStatus = 502;
   let sawRateLimit = false;
+  let daySpent = false;
   let sawPuterAuth = false;
   let sawPuterQuota = false;
   let actionErr = null;
@@ -6058,9 +5931,10 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
       ? Number(opts.timeoutMs)
       : (/opus/i.test(c.model) ? 120000 : 90000);
     // A model that is broken or too slow isn't asked again with the next key while there's another one
-    const another = candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId) && !rejectedTokens.has(x.key));
+    const another = !c.again && candidates.slice(at + 1).some(x => (x.again || (aiModelId(x) !== aiModelId(c) && !badProviderModels.has(aiModelId(x)))) && !badKeys.has(x.keyId) && !rejectedTokens.has(x.key));
     const failed = minutes => { pauseAi(aiModelId(c), minutes); if (another) badProviderModels.add(aiModelId(c)); };
-    if (c.again && sawRateLimit) await sleepAbortable(2000, externalSignal);
+    if (c.again > 1 && lastStatus !== 429) break;   // (it wasn't busy: waiting longer changes nothing)
+    if (c.again && sawRateLimit) await sleepAbortable(aiBusyWait(env, c.again), externalSignal);
     let dropTemp = false;
     let retried429 = false;
     for (let subTry = 0; subTry < 3 && attempts < limitFor(c) && requestsLeft(env) > AI_CALL_KEEP; subTry++) {
@@ -6087,6 +5961,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
               await sleepAbortable(1000, externalSignal);
               continue;
             }
+            if (!hasDriver && aiDaySpent(r, errTxt)) { badKeys.add(c.keyId); pauseAi(c.keyId, 10); daySpent = true; lastStatus = 429; break; }
             sawRateLimit = true; lastStatus = 429; break;
           }
           if (cls.kind === 'quota') { badKeys.add(c.keyId); pauseAi(c.keyId, 10); sawPuterQuota = true; lastStatus = 402; break; }
@@ -6134,7 +6009,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
 
   if (externalSignal && externalSignal.aborted) fail(499, 'Stopped generating.');
   if (requestsLeft(env) <= AI_CALL_KEEP) fail(503, 'Sapphire is busy right now. Try again in a minute.', { configured: true, callFull: true });
-  throwClassifiedSapphireFailure({ puter: groups.some(g => /^puter/.test(g.provider)), actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, lastStatus, rejectedTokens, storedPuterToken: opts.storedPuterToken });
+  throwClassifiedSapphireFailure({ puter: groups.some(g => /^puter/.test(g.provider)), actionErr, sawPuterQuota, sawPuterAuth, forbiddenErr, sawRateLimit, daySpent, lastStatus, rejectedTokens, storedPuterToken: opts.storedPuterToken });
 }
 
 function sanitizeStepList(raw) {
@@ -7114,7 +6989,7 @@ async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts =
       }
     }
     let cleanReply = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '').trim().slice(0, AI_MAX_REPLY_CHARS);
-    if (!cleanReply && reasoningText.trim()) cleanReply = reasoningText.trim().slice(-AI_MAX_REPLY_CHARS);
+    if (!cleanReply && !opts.textOnly && reasoningText.trim()) cleanReply = reasoningText.trim().slice(-AI_MAX_REPLY_CHARS);
     const estTokens = Math.max(1, Math.ceil((opened.inputChars + cleanReply.length) / 4));
     const reportedTokens = upstreamTokens ? (env && env.TEST_TOKENS === '1' ? upstreamTokens : Math.max(estTokens, upstreamTokens - (opened.sysPromptTokensEst || 0))) : 0;
     const elapsedMs = Date.now() - opened.startedAt;
@@ -7275,7 +7150,7 @@ async function aiRoute(env, b, ctx = null) {
         '- {"type":"send_message","text":"..."} (sends a message to the currently open chat)',
         '- {"type":"draft_message","text":"..."} (puts a draft into the message box without sending)',
         '- {"type":"schedule_message","text":"...","delayMinutes":10} (schedules a message in the open chat)',
-        '- {"type":"open_view","view":"friends|games|customize|avatar|casino|codes|shop|bank|settings|plugins|scheduled|sapphireai|terminal|announcements"}',
+        '- {"type":"open","name":"..."} (opens a page, a game, a server or a chat by its name: friends, games, customize, avatar, inventory, casino, codes, shop, bank, seasonal pass, settings, update log, plugins, scheduled messages, SapphireAI, terminal, Slapfall, Overcontrol RNG, chess and so on)',
         '- {"type":"open_dm","username":"..."} (opens a DM with that username)',
         '- {"type":"toggle_plugin","plugin":"venion|terminal|nightlight|clankerplus","on":true}',
         '- {"type":"set_theme","theme":"dark|light|sync|ash|onyx"}',
@@ -7295,13 +7170,14 @@ async function aiRoute(env, b, ctx = null) {
     if (!held) fail(409, 'Frixion is busy. Try again.');
     if (held.added <= 0) fail(429, aiLimitText(qInfo), { code: 'AI_LIMIT', quota: buildAiQuota(qInfo, held.used) });
     const giveBack = () => commitAiUsageOnly(env, me.name, today, -held.added, qInfo.tier).catch(() => {});
-    const out = await callSapphireUpstream(env, [{ role: 'user', text: userPrompt }], maxTok, {
+    // (as a stream, like the chat: a model only has to begin in time, however long the whole answer takes)
+    const out = await callSapphireUpstreamWithAbort(env, [{ role: 'user', text: userPrompt }], maxTok, {
       systemPrompt: sys,
       modelCfg,
       temperature: temp,
-      maxAttempts: 6,
-      timeoutMs: 30000,
+      timeoutMs: 45000,
       room: AI_THINK_ROOM.low,
+      textOnly: true,
     }).catch(async e => { await giveBack(); throw e; });
     const rawText = String((out && (out.reply || out.text)) || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
     if (!rawText) { await giveBack(); fail(502, 'Clanker + got an empty reply. Try again.'); }

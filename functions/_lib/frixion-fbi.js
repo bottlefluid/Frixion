@@ -263,15 +263,9 @@ export function staffRealRank(u, env = null, name = null, deps = null) {
   if (deps && typeof deps.authorityRank === 'function') return Number(deps.authorityRank(env, name, plain)) || 0;
   return plain.owner === true ? 3 : plain.coowner === true ? 2 : plain.op === true ? 1 : 0;
 }
-// The Escape button: an Admin or higher, in /sfmode, in jail, and not put there by someone ranked above them. If the
-// jail record says they weren't in /sfmode when the sentence started (jail.sfMode === false), turning it on later
-// doesn't count. (A record without jail.sfMode is taken as fine.)
-export function canStaffEscape(hk, realRank, sfMode, jailed) {
-  if (!(num(realRank) >= 1) || sfMode !== true || !jailed) return false;
-  const j = obj(hk && hk.jail);
-  if (j.sfMode === false) return false;
-  return !(j.byHigherRank === true && num(j.enforcerRank) > num(realRank));
-}
+// The Escape button: every Admin, Co-Owner and Owner in jail, whoever put them there, /jail included (the user, 2026-12-28:
+// "make escape work always").
+export function canStaffEscape(realRank, jailed) { return num(realRank) >= 1 && !!jailed; }
 
 const eggsFound = (eggDoc, EGGS) => {
   const list = eggDoc && eggDoc.data && Array.isArray(eggDoc.data.found) ? eggDoc.data.found : [];
@@ -403,7 +397,7 @@ export async function fbiAction(action, ctx) {
       const { hkDoc, u, hk } = await load();
       const jailed = jailedNow(hk, u);
       if (!jailed) fail(400, "You're not in jail.");
-      if (!canStaffEscape(hk, staffRealRank(u, env, me.name, deps), !!(u && u.sfMode === true), jailed)) fail(403, "You can't do that.");
+      if (!canStaffEscape(staffRealRank(u, env, me.name, deps), jailed)) fail(403, "You can't do that.");
       const freeJail = typeof ctx.defaultHackData === 'function' ? ctx.defaultHackData().jail : { until: 0, clicks: 0 };
       const next = { ...hk, jail: freeJail, ...(hk.jailShop ? { jailShop: jailOnRelease(hk.jailShop, now) } : {}) };
       if (await fsCommit(env, [hkWrite(next, hkDoc)])) return answer(next, u, { escaped: true, staffEscape: true });
