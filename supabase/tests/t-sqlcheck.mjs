@@ -19,10 +19,11 @@ section('each kind of damage is named, and running the file again repairs it');
 for (const [sql, named, stays] of [
   ['alter table public.users disable trigger rules', 'different: trigger public.users.rules'],
   ['drop trigger rules on public.dms', 'missing: trigger public.dms.rules'],
+  ['alter table public.channel_messages disable trigger rules_thread', 'different: trigger public.channel_messages.rules_thread', 'own'],
   ["create or replace function fx.is_staff(m fx.person) returns boolean language sql immutable as 'select true'", 'different: function fx.is_staff(m fx.person)', true],   // (only one file has it: see below)
   [text('021_v485.sql'), 'different: function fx.self_edit('],   // (an older file run again)
-  ['alter policy users_read on public.users using (true)', 'different: rule public.users.users_read', 'own'],   // (own: the file's own lines set it again, so it isn't named)
-  ['drop policy users_read on public.users', 'missing: rule public.users.users_read', 'own'],
+  ['alter policy users_read on public.users using (true)', 'different: rule public.users.users_read'],   // ('own' after it: the file's own lines set it again, so it isn't named)
+  ['drop policy users_read on public.users', 'missing: rule public.users.users_read'],
   ['drop policy dms_read on public.dms', 'missing: rule public.dms.dms_read'],
   ['drop index public.channel_messages_chan_created_idx; create index channel_messages_chan_created_idx on public.channel_messages (id)', 'different: index public.channel_messages_chan_created_idx'],
   ['create policy extra on public.users for select to anon using (true)', 'not ours: rule public.users.extra', true],
@@ -31,8 +32,8 @@ for (const [sql, named, stays] of [
   ['grant execute on function public.fx_get_many(jsonb) to authenticated', 'different: function public.fx_get_many(paths jsonb)'],
   ['revoke usage on schema fx from authenticated', 'different: schema fx'],
   ['alter publication supabase_realtime drop table public.dms', 'missing: live table public.dms'],
-  ['alter publication supabase_realtime add table public.loans', 'not ours: live table public.loans', 'own'],
-  ["alter publication supabase_realtime set (publish = 'insert, update, delete')", 'different: live settings supabase_realtime', 'own'],
+  ['alter publication supabase_realtime add table public.loans', 'not ours: live table public.loans'],
+  ["alter publication supabase_realtime set (publish = 'insert, update, delete')", 'different: live settings supabase_realtime'],
   ['alter table public.dms replica identity full', 'different: delete events public.dms'],
   ["update fx.routes set cols = '{id}' where tbl = 'dm_messages'", 'different: path dms/*/messages/*'],
   ["delete from fx.routes where tbl = 'dms'", 'missing: path dms/*'],
@@ -56,6 +57,8 @@ for (const [sql, step] of [
   ['alter policy servers_read on public.servers using (true)', 'the server, as a stranger'],
   ['revoke select on public.channels from authenticated', 'its channels, as a member'],
   ['revoke usage on schema fx from authenticated', 'someone signs up'],
+  ['alter table public.channel_messages disable trigger rules_thread', '...it says what the thread says'],
+  ['alter table public.users disable trigger rules_db', 'signing up with a name JavaScript uses itself'],
 ]) {
   await db.exec('begin; ' + sql);
   const r = (await db.query('select unnest(fx.try_out()) as l')).rows.map(x => x.l);

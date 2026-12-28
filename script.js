@@ -3439,6 +3439,7 @@ const BATCHES = [
     'Android app: Back closes what\'s on top first, like a game, a menu or the search.',
     'An invite link shows the invite first, not the window for the app.',
     'Polls count down in an open chat and show their final results by themselves.',
+    'Threads: a new name shows for everyone right away.',
     'Frixion also starts in browsers that block cookies.',
     'Small fixes in chats, servers, the Shop, the Bank, Jail and the Terminal.',
   ] },
@@ -6673,7 +6674,7 @@ function usernameProblem(username) {
   if (username.length < 3) return 'Username must be at least 3 characters.';
   if (username.length > 24) return 'Username can be at most 24 characters.';
   if (!/^[A-Za-z0-9_]+$/.test(username)) return 'Letters, numbers, and underscores only.';
-  if (/^(everyone|here)$/i.test(username) || username in {}) return 'That username can\'t be used.';   // (@everyone and @here mean something else, and constructor or toString are words every list on the page already has)
+  if (/^(everyone|here)$/i.test(username) || Object.getOwnPropertyNames(Object.prototype).some(w => w.toLowerCase() === username.toLowerCase())) return 'That username can\'t be used.';   // (@everyone and @here mean something else, and constructor or toString are words every list on the page already has)
   return '';
 }
 function authView(id) { ['login-view', 'register-view', 'forgot-view'].forEach(v => $(v).classList.toggle('hidden', v !== id)); }
@@ -13445,8 +13446,10 @@ function subscribeThreads(serverId) {
   unsub.threads = db.collection('servers').doc(serverId).collection('threads').orderBy('lastMessageAt', 'desc').limit(50).onSnapshot(snap => {
     lastThreadsList = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
     const open = currentThreadId && lastThreadsList.find(t => t.id === currentThreadId);
-    if (open) currentThreadData = open;
-    else if (currentThreadId && snap.docChanges().some(c => c.type === 'removed' && c.doc.id === currentThreadId)) {
+    if (open) {
+      currentThreadData = open;
+      if (currentView === 'channel' && open.name) $('chat-header-title').textContent = open.name;   // (someone else renamed it)
+    } else if (currentThreadId && snap.docChanges().some(c => c.type === 'removed' && c.doc.id === currentThreadId)) {
       // The open thread left the list: deleted, you were taken out of it, or only older than the newest 50
       const tid = currentThreadId;
       threadRef(tid, serverId).get().then(d => d.exists, e => e.code !== 'permission-denied').then(there => {
@@ -13455,7 +13458,19 @@ function subscribeThreads(serverId) {
     }
     if (open && open.private && Array.isArray(open.members) && open.members.length >= 5 && open.members.includes(myUid)) eggFindOnce('secretclub', { at: `servers/${serverId}/threads/${open.id}` });   // (an easter egg)
     renderChannelRows(lastChannelsList);
+    // the buttons on the messages that are shown: a new name or number
+    document.querySelectorAll('.msg-thread-chip').forEach(c => {
+      if (!lastThreadsList.some(t => t.id === c.dataset.tid)) return;
+      const says = threadChipSays({ id: c.dataset.tid });
+      c.querySelector('.mtc-name').textContent = says.name; c.querySelector('.mtc-count').textContent = says.count;
+    });
   }, () => {});
+}
+// What the button on a thread's first message says: from the thread, if it's one of the newest 50, else what the message itself has
+// (always a number: any member can write it there)
+function threadChipSays(th) {
+  const t = lastThreadsList.find(x => x.id === th.id), n = Math.max(0, Math.floor(Number(t ? t.messageCount : th.count)) || 0);
+  return { name: String((t && t.name) || th.name || 'Thread'), count: n === 1 ? '1 message' : `${n} messages` };
 }
 function selectThread(t) {
   const parent = lastChannelsList.find(c => c.id === t.channelId);
@@ -15039,12 +15054,12 @@ function buildMessageLineEl(m, canDelete) {
   line.appendChild(rowWrap);
   // the message a thread started from links to it, with how many replies it has
   if (m.thread && m.thread.id && currentView === 'channel' && !currentThreadId) {
-    const t = lastThreadsList.find(x => x.id === m.thread.id);
-    const count = Math.max(0, Math.floor(Number(t ? t.messageCount : m.thread.count)) || 0);   // (always a number: any member can write it)
+    const says = threadChipSays(m.thread);
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'msg-thread-chip';
-    chip.innerHTML = `${THREAD_ICON}<span class="mtc-name">${esc((t && t.name) || m.thread.name || 'Thread')}</span><span class="mtc-count">${count === 1 ? '1 message' : `${count} messages`}</span><svg class="mtc-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
+    chip.dataset.tid = m.thread.id;
+    chip.innerHTML = `${THREAD_ICON}<span class="mtc-name">${esc(says.name)}</span><span class="mtc-count">${says.count}</span><svg class="mtc-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
     chip.onclick = () => openThreadById(m.thread.id);
     line.appendChild(chip);
   }
@@ -24117,8 +24132,9 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 
 // ---------- Database (v4.93): what the Owner runs and publishes by hand, and whether it's in ----------
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
-// let `rulesVersion/<version>` be read once they are published. Both change here with the files.
-const NEWEST_SQL = { n: 26, file: '026_v493.sql' }, NEWEST_RULES = '496';
+// let a place be read that the ones before them didn't. Both change here with the files. (Unusual Events' part came without a new
+// `rulesVersion`, so its own list is that place. The next change to database.rules.json: raise rulesVersion there, and write 'rulesVersion/<it>' here)
+const NEWEST_SQL = { n: 28, file: '028_threads.sql' }, NEWEST_RULES = 'unusual/roster/-';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
@@ -24134,7 +24150,7 @@ async function renderDatabaseTab() {
   const soon = p => Promise.race([p, new Promise(done => setTimeout(() => done(null), 10000))]);
   const [sql, rules] = await Promise.all([
     soon(sbClient.rpc('fx_status').then(r => r.error ? (/^(PGRST202|42883)$/.test(r.error.code) ? { sql: 0 } : null) : r.data, () => null)),
-    rtdb ? soon(rtdb.ref('rulesVersion/' + NEWEST_RULES).once('value').then(() => true, e => /permission/i.test(String(e && (e.code || e.message))) ? false : null)) : null,
+    rtdb ? soon(rtdb.ref(NEWEST_RULES).once('value').then(() => true, e => /permission/i.test(String(e && (e.code || e.message))) ? false : null)) : null,
   ]);
   if (!realOwner()) return;
   const line = (ok, text) => `<div class="dbs-line"><i class="dbs-dot ${ok === true ? 'ok' : ok === false ? 'bad' : ''}"></i><span>${esc(text)}</span></div>`;

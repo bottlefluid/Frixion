@@ -5,6 +5,7 @@
 //   NPM_FILES=/.../node_modules node supabase/tests/t-rtdb.mjs [page|refused|left|marker|unusual ...]
 // RULES, NET: another rules file or another games/ocrng/net.js, for an older page with these rules, or this one with older rules.
 // OWN=1: the biomes and The Crawler by the computer's own clock, as pages before v4.92 have it.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -210,7 +211,14 @@ async function marker() {
   const A = user('Air', 0), out = app => app.db.ref('rulesVersion/496').get().then(s => s.val(), () => 'refused'); await load(RULES);
   check('signed in, the number of these rules answers (with nothing)', await out(A) === null, await out(A));
   for (const p of ['rulesVersion/493', 'rulesVersion', 'rulesVersion/4960']) check(p + ' doesn\'t', await A.db.ref(p).get().then(() => false, () => true));
-  const r = await fetch(`${H}/rulesVersion/496.json?ns=${NS}`); check('signed out, nothing does', r.status === 401 || r.status === 403, r.status); A.db.goOffline();
+  const r = await fetch(`${H}/rulesVersion/496.json?ns=${NS}`); check('signed out, nothing does', r.status === 401 || r.status === 403, r.status);
+  // The Owner Panel's Database tab reads this place: it answers with these rules, and is refused with the ones before them
+  const page = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'), place = /NEWEST_RULES = '([^']+)'/.exec(page)[1], ask = () => A.db.ref(place).get().then(s => s.val(), () => 'refused');
+  check(`the Database tab's place (${place}) answers with these rules`, await ask() === null, await ask());
+  const older = JSON.parse(RULES.replace(/^\s*\/\/.*$/gm, '')); delete older.rules[place.split('/')[0]];
+  await load(JSON.stringify(older)); check('... and not with the ones before them', await ask() === 'refused', await ask()); await load(RULES); A.db.goOffline();
+  // (if this one fails, the rules have changed: raise rulesVersion in them, write it into NEWEST_RULES in script.js, then put the new sum here)
+  const sum = crypto.createHash('md5').update(RULES).digest('hex'); if (!process.env.RULES) check('the rules are the ones that place was chosen for', sum === '93c30322960498903101ae5604ef2ba8', sum);
 }
 
 // Unusual Events: who is there, where they are, and the chat (games/unusual/net.js, games/ocrng/chat.js)
