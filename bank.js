@@ -655,13 +655,13 @@ function cardPanelHTML(c) {
       </div>
     </div>
     ${frozen ? `<div class="bci-frozen-line${trip ? ' is-trip' : ''}"><b>${e(frozenText(c))}</b><span>${trip
-      ? 'Frozen by Auto-Freeze Tripwire after a large theft. Issue a new card to replace it.'
+      ? `Frozen by Auto-Freeze Tripwire after a large theft.${c.isMain ? '' : ' Issue a new card to replace it.'}`
       : "It can't pay, be hacked or be robbed until you unfreeze it in Security."}</span></div>` : ''}
     <div class="bci-actions">
       <button type="button" class="btn-secondary slim" data-bc-flip="${e(c.id)}">${flip ? 'Front' : 'Flip'}</button>
       <button type="button" class="btn-secondary slim" data-bc-rev="${e(c.id)}">${rev ? 'Hide' : 'Reveal'}</button>
       <button type="button" class="btn-secondary slim" data-bc-copy="${e(c.id)}">Copy Info</button>
-      ${(c.type === 'debit' || c.type === 'credit') ? `<button type="button" class="${trip ? 'btn-accent-inline' : 'btn-secondary'} slim" data-bc-replace="${e(c.id)}">${trip ? 'Replace Frozen Card' : 'Replace Card'}</button>` : ''}
+      ${!c.isMain && (c.type === 'debit' || c.type === 'credit') ? `<button type="button" class="${trip ? 'btn-accent-inline' : 'btn-secondary'} slim" data-bc-replace="${e(c.id)}">${trip ? 'Replace Frozen Card' : 'Replace Card'}</button>` : ''}
       ${isDefault ? '' : `<button type="button" class="btn-secondary slim" data-bc-def="${e(c.id)}">Set Payment Method</button>`}
       ${!c.isMain && c.type === 'debit' ? `<button type="button" class="btn-secondary slim" data-bc-mode="topup" data-bc-id="${e(c.id)}">Load Orbs</button>` : ''}
       ${!c.isMain && c.type === 'debit' && c.balance > 0 ? `<button type="button" class="btn-secondary slim" data-bc-mode="withdraw" data-bc-id="${e(c.id)}">To Main</button>` : ''}

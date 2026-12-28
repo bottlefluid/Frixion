@@ -3437,6 +3437,9 @@ const BATCHES = [
     'Friend requests that two people send each other no longer stay in Pending.',
     'Mini-games: a first round without points is saved.',
     'Android app: Back closes what\'s on top first, like a game, a menu or the search.',
+    'An invite link shows the invite first, not the window for the app.',
+    'Polls count down in an open chat and show their final results by themselves.',
+    'Frixion also starts in browsers that block cookies.',
     'Small fixes in chats, servers, the Shop, the Bank, Jail and the Terminal.',
   ] },
   { date: '2026-12-27', notes: [
@@ -3830,6 +3833,8 @@ document.addEventListener('click', e => {
   e.preventDefault(); e.stopPropagation();
   s.classList.add('revealed');
 }, true);
+// Enter while a word is still being picked (Japanese, Chinese or Korean keyboards) belongs to the keyboard: no box sends or saves yet.
+window.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.stopImmediatePropagation(); }, true);
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('md-spoiler')) { e.preventDefault(); e.target.classList.add('revealed'); }
 });
@@ -7590,6 +7595,7 @@ async function openInvitePreview(code) {
     $('invite-desc').textContent = data.description || '';
     const n = data.memberCount || 0;
     $('invite-meta').textContent = `${n} ${n === 1 ? 'Member' : 'Members'}`;
+    closeModal('app-prompt-modal');
     openModal('invite-preview-modal');
   } catch (e) { toast(e.message || 'Could not load that invite.', 'error'); }
 }
@@ -11363,7 +11369,7 @@ if ($('schedule-msg-wrap') && $('schedule-msg-submenu')) {
   });
 }
 if ($('sched-msg-save-btn')) {
-  $('sched-msg-save-btn').onclick = async () => {
+  $('sched-msg-save-btn').onclick = oneAtATime($('sched-msg-save-btn'), async () => {
     const text = $('sched-msg-text') ? $('sched-msg-text').value : '';
     const rawWhen = $('sched-msg-when') ? $('sched-msg-when').value : '';
     const when = rawWhen ? new Date(rawWhen).getTime() : NaN;
@@ -11374,7 +11380,7 @@ if ($('sched-msg-save-btn')) {
       if ($('sched-msg-text')) $('sched-msg-text').value = '';
       closeModal('schedule-msg-modal');
     }
-  };
+  });
 }
 document.addEventListener('click', (e) => {
   const menu = $('composer-action-menu');
@@ -12734,18 +12740,21 @@ async function setMemberRole(uid, roleId, add) {
 
 // New roles are created at the bottom of the list (just above @everyone),
 // named "new role", and opened straight into the editor — same as Discord.
+let roleIsBeingMade = false;
 async function createServerRole() {
-  if (!currentServerData) return;
+  if (!currentServerData || roleIsBeingMade) return;
   if (!canEditRoles()) { toast('Only the server owner and Administrators can make roles.'); return; }
   if (roleFormIsDirty(roleEditorPending, roleEditorSnapshot)) { flashUnsavedBar(); return; }
   const newRole = {
     id: 'role_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     name: 'new role', color: null, hoist: false, permissions: [], position: 1,
   };
+  roleIsBeingMade = true;
   try {
     await editServerRoles(currentServerId, srv => ({ roles: [...serverRoles(srv).map(r => (r.id === 'everyone' ? r : { ...r, position: (r.position || 0) + 1 })), newRole] }));
     openRoleEditor(newRole.id);
   } catch (e) { toast(e.message || 'Could not create role.', 'error'); }
+  finally { roleIsBeingMade = false; }
 }
 
 // ============================================================
@@ -13503,6 +13512,7 @@ function openCreateThread(msgId) {
 }
 async function createThreadFromModal() {
   const m = threadDraftMsg;
+  if ($('thread-create-btn').disabled) return;   // (Enter pressed twice)
   const name = applyMessageFilter($('thread-name').value.replace(/\s+/g, ' ').trim().slice(0, 80));
   if (!m || currentView !== 'channel') { closeModal('thread-modal'); return; }
   if (!name) { $('thread-error').textContent = 'Give the thread a name.'; return; }
@@ -13541,6 +13551,7 @@ $('thread-create-btn').onclick = createThreadFromModal;
 // counts the ones still to come or going on now; one with no end is over 2 hours after it starts.
 // ============================================================
 let serverEvents = [], editingEventId = null;
+let eventsTimer = null;
 function subscribeEvents(serverId) {
   if (unsub.events) unsub.events();
   serverEvents = [];
@@ -13548,7 +13559,7 @@ function subscribeEvents(serverId) {
   unsub.events = db.collection('servers').doc(serverId).collection('events').orderBy('startAt', 'desc').limit(50).onSnapshot(snap => {
     serverEvents = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderEventsCount();
-    if (!$('events-modal').classList.contains('hidden') && $('ev-form').classList.contains('hidden')) renderEventsList();
+    refreshEventsList();
   }, () => {});
 }
 const eventEnd = e => Number(e.endAt) || (Number(e.startAt) + 2 * 3600000);
@@ -13561,7 +13572,12 @@ function renderEventsCount() {
   $('server-events-count').textContent = live ? 'Now' : String(n);
   $('server-events-count').classList.toggle('hidden', !n);
   $('server-events-count').classList.toggle('live', live);
+  // the next event that starts or ends changes the mark and the list by itself
+  clearTimeout(eventsTimer);
+  const next = Math.min(...serverEvents.flatMap(e => [Number(e.startAt), eventEnd(e)]).filter(t => t > Date.now()));
+  if (next < Infinity) eventsTimer = setTimeout(() => { renderEventsCount(); refreshEventsList(); }, Math.min(2147483000, next - Date.now() + 300));
 }
+const refreshEventsList = () => { if (!$('events-modal').classList.contains('hidden') && $('ev-form').classList.contains('hidden')) renderEventsList(); };
 function eventWhen(e) {
   // (an end on another day says which)
   const s = new Date(Number(e.startAt)), sameDay = new Date().toDateString() === s.toDateString(), end = new Date(Number(e.endAt));
@@ -14842,13 +14858,22 @@ function pollHTML(m) {
     </button>`;
   }).join('');
 
-  const footerLeft = `${totalVoters} vote${totalVoters === 1 ? '' : 's'} • ${pollTimeLeft(expiresAtMs)}`;
+  const footerLeft = `${totalVoters} vote${totalVoters === 1 ? '' : 's'} • <span class="poll-left">${pollTimeLeft(expiresAtMs)}</span>`;
   return `<div class="poll-card" data-mid="${esc(m.id)}">
     <div class="poll-card-question">${icon('poll')}<span>${esc(poll.question)}</span></div>
     <div class="poll-options">${rows}</div>
     <div class="poll-card-footer"><span>${footerLeft}</span>${poll.allowMultiple ? '<span class="poll-multi-tag">Pick one or more</span>' : ''}</div>
   </div>`;
 }
+// The time left counts down while the chat is open, and a poll that ends there shows its final results by itself.
+setInterval(() => {
+  if (pageHidden()) return;
+  document.querySelectorAll('.poll-card').forEach(card => {
+    const m = card.pollOf, ends = m && pollExpiresAtMs(m.poll);
+    if (!m || card.querySelector('.poll-option.locked')) return;
+    if (Date.now() >= ends) card.outerHTML = pollHTML(m); else card.querySelector('.poll-left').textContent = pollTimeLeft(ends);
+  });
+}, 5000);
 async function togglePollVote(msgId, idx) {
   if (currentView !== 'channel' && currentView !== 'dm' && currentView !== 'groupdm') return;
   const ref = msgRef(msgId);
@@ -15000,6 +15025,7 @@ function buildMessageLineEl(m, canDelete) {
     rowWrap.querySelectorAll('.poll-option').forEach(btn => {
       btn.onclick = () => togglePollVote(m.id, parseInt(btn.dataset.idx, 10));
     });
+    const card = rowWrap.querySelector('.poll-card'); if (card) card.pollOf = m;
   }
   if (m.wordle) {
     const playBtn = rowWrap.querySelector('.wc-play');
@@ -18744,8 +18770,9 @@ function maybeShowAppPrompt() {
   if (appPromptDone) return;
   appPromptDone = true;
   if (DESKTOP || ANDROID_APP || !appOS || appPromptOff()) return;
-  setTimeout(async () => {
+  const show = async () => {
     if (!myUid || appPromptOff() || ($('sapphire-ai-modal') && !$('sapphire-ai-modal').classList.contains('hidden'))) return;
+    if (document.querySelector('.modal-overlay:not(.hidden)')) { setTimeout(show, 4000); return; }   // (it covered the invite somebody came with)
     if (appOS === 'android') {
       const rel = await getAppRelease();
       if (!rel || !rel.android) return;
@@ -18759,7 +18786,8 @@ function maybeShowAppPrompt() {
     }
     renderAppDownloads($('app-prompt-dl'));
     openModal('app-prompt-modal');
-  }, 2500);
+  };
+  setTimeout(show, 2500);
 }
 $('app-prompt-later').onclick = () => closeModal('app-prompt-modal');
 $('app-prompt-never').onclick = () => { closeModal('app-prompt-modal'); setAppPromptOff(true); toast("You can still get the app in Settings, under Frixion App."); };

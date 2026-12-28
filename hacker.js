@@ -1259,7 +1259,7 @@ function renderCaptchaStage(area, s) {
 
 function renderLaunderBody(body) {
   const d = st.data || {};
-  const cdMs = Number(d.transferCdLeftMs) || 0;
+  const cdMs = Math.max(0, (st.cdUntil || 0) - Date.now());
   body.innerHTML = `
     <div class="hc-stash-head">
       <div><div class="hc-lbl">UNLAUNDERED CONSOLE STASH</div><div class="hc-big">${fmt(d.hotOrbs || 0)} Orbs</div></div>
@@ -1267,7 +1267,7 @@ function renderLaunderBody(body) {
     </div>
     ${heatModsHtml(d)}
     <p class="hcs-sub">Split between up to <b>5 accounts</b> to lower FBI trace risk. Leaving Orbs in your console builds heat quickly.</p>
-    ${cdMs > 0 ? `<div class="hc-protected">Tier 1 Cooldown: Wait ${e(fmtLeft(cdMs))} before transferring (Tier 2 &amp; 3 have no cooldown).</div>` : ''}
+    ${cdMs > 0 ? `<div class="hc-protected">Tier 1 Cooldown: Wait <span id="hc-cd">${e(fmtLeft(cdMs))}</span> before transferring (Tier 2 &amp; 3 have no cooldown).</div>` : ''}
     <div id="hc-splits-wrap"></div>
     <div class="hc-splits-btns">
       <button type="button" class="btn-secondary slim" id="hc-add-split">+ Add Account (max 5)</button>
@@ -1288,6 +1288,14 @@ function renderLaunderBody(body) {
     wrap.querySelectorAll('[data-sp-del]').forEach(b => { b.onclick = () => { splits.splice(Number(b.dataset.spDel), 1); drawSplits(); }; });
   };
   drawSplits();
+  // the wait counts down, and the button is back when it's over
+  clearInterval(st.cdTimer);
+  if (cdMs > 0) st.cdTimer = setInterval(() => {
+    const el = $('hc-cd'), left = st.cdUntil - Date.now();
+    if (el && left > 0) { el.textContent = fmtLeft(left); return; }
+    clearInterval(st.cdTimer);
+    if (el) { el.closest('.hc-protected').remove(); $('hc-cashout-btn').disabled = !(d.hotOrbs > 0); }
+  }, 1000);
 
   $('hc-add-split').onclick = () => {
     if (splits.length >= 5) return;
@@ -1407,6 +1415,7 @@ window.renderBankSecurityTab = function (body) {
   const pr = d.protections || {};
   const alerts = d.hackAlerts || [];
 
+  const main = ((window.bankGetCards && window.bankGetCards()) || []).find(x => x.isMain);   // (the server never replaces that one)
   const alertsHtml = alerts.length ? alerts.map(a => `
     <div class="bsec-alert">
       <div class="bsec-a-main">
@@ -1417,7 +1426,7 @@ window.renderBankSecurityTab = function (body) {
       <div class="bsec-a-acts">
         ${!a.refundClaimed && (a.cardType === 'debit' || a.cardType === 'credit') && a.amount > 0
           ? `<button type="button" class="btn-accent-inline slim" data-claim-ref="${e(a.id)}">Claim Refund (max ${fmt(a.refundCap)})</button>` : ''}
-        ${a.cardType !== 'honeypot' && a.cardId
+        ${a.cardType !== 'honeypot' && a.cardId && !(main && main.id === a.cardId)
           ? `<button type="button" class="btn-secondary slim" data-rep-card="${e(a.cardId)}">Issue New Card${pr.insuranceActive ? ' (Free)' : ' (2.5k)'}</button>` : ''}
         ${a.cardType !== 'honeypot' && pr.vpnPings > 0 && !a.vpnUsed
           ? `<button type="button" class="btn-secondary slim" data-vpn-ping="${e(a.id)}">Run VPN Ping (${pr.vpnPings} left)</button>` : ''}
@@ -1673,6 +1682,7 @@ function applyHackState(res) {
   const keys = ['tiers', 'discovered', 'staffImmune', 'untraceableLocked', 'settings', 'caps', 'hotOrbs', 'hotAt', 'hotHeat', 'transferCdLeftMs', 'court', 'jail', 'wanted', 'profileVis', 'protections', 'hackAlerts',
     'identityErased', 'darkestShades', 'heatMods', 'jailShop'];   // (the last four: #128)
   keys.forEach(k => { if (res[k] !== undefined) st.data[k] = res[k]; });
+  if (res.transferCdLeftMs !== undefined) st.cdUntil = Date.now() + (Number(res.transferCdLeftMs) || 0);
   window.hackDiscoveredBlackMarket = !!(st.data.discovered || (st.data.tiers && st.data.tiers.length));
   // #128: the summary goes out to the other add-ons (jailshop.js first, so the jail window shows its click power)
   window.fxHackSummary = st.data;

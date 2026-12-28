@@ -2,6 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<script>
+  // A browser that keeps nothing for this page (cookies blocked) refuses even to be asked: what Frixion saves lasts until the page is closed, then.
+  ['localStorage', 'sessionStorage'].forEach(name => {
+    try { window[name].getItem('x'); } catch (e) {
+      const kept = Object.create({
+        getItem(k) { return Object.hasOwn(kept, k) ? kept[k] : null; }, setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; },
+        clear() { Object.keys(kept).forEach(k => delete kept[k]); }, key(i) { return Object.keys(kept)[i] ?? null; }, get length() { return Object.keys(kept).length; },
+      });
+      Object.defineProperty(window, name, { configurable: true, value: kept });
+    }
+  });
+</script>
 <script src="ui-scale.js?v=3"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
 <title>Frixion</title>
