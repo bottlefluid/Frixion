@@ -3834,7 +3834,8 @@ document.addEventListener('click', e => {
   s.classList.add('revealed');
 }, true);
 // Enter while a word is still being picked (Japanese, Chinese or Korean keyboards) belongs to the keyboard: no box sends or saves yet.
-window.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.stopImmediatePropagation(); }, true);
+// (Android keyboards call every word that isn't finished "composing", there only the number 229 says it.)
+window.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.keyCode === 229 || (e.isComposing && !/Android/i.test(navigator.userAgent)))) e.stopImmediatePropagation(); }, true);
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('md-spoiler')) { e.preventDefault(); e.target.classList.add('revealed'); }
 });
