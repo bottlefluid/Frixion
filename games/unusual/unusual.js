@@ -25,6 +25,7 @@ import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
+import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
 import { createChat } from '../ocrng/chat.js';
 import { wholeScreen } from '../ocrng/phone.js';
 
@@ -44,7 +45,7 @@ export async function open({ join: friend } = {}) {
   if (!document.getElementById('ue-css')) { const l = document.createElement('link'); l.id = 'ue-css'; l.rel = 'stylesheet'; l.href = new URL('./unusual.css', import.meta.url).href; document.head.appendChild(l); }
   const g = G = {
     me: { uid: me.uid, name: me.name }, root: shell(), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false, settings: readSettings(api), still: calm(), sfx: QUIET, closed: false, bubbles: new Map(),
-    area: '', cam: { yaw: 0, pitch: 0.3, zoom: 17, dist: 17, side: 0, kp: 0, kr: 0, vp: 0, vr: 0 }, turn: createTurn(), save: null, hp: HP, armor: 0, dead: 0, going: false, veil: { is: 1, to: 1 }, effects: {}, riders: new Map(), floor: null, stop: null, trip: null, wave: 0, last: 0,
+    area: '', cam: { yaw: 0, pitch: 0.3, zoom: 17, dist: 17, side: 0, kp: 0, kr: 0, vp: 0, vr: 0 }, turn: createTurn(), free: createFreecam({ far: 110, speed: 30, still: () => !!(G && G.still), changed: freeChanged }), save: null, hp: HP, armor: 0, dead: 0, going: false, veil: { is: 1, to: 1 }, effects: {}, riders: new Map(), floor: null, stop: null, trip: null, wave: 0, last: 0,
   };
   const gone = () => g.closed || G !== g;
   document.body.appendChild(g.root); document.body.classList.add('unusual-open'); if (isTouch()) g.unwhole = wholeScreen('#14171d');
@@ -83,7 +84,7 @@ export function close() {
 function readSettings(api) { let s = {}; try { s = JSON.parse(localStorage.getItem('unusual.settings')) || {}; } catch (e) {} return { sound: 0.7, music: 0.35, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, graphics: startLevel('unusual', s.graphics, s.picked, api.isMobile()) }; }
 function shell() {
   const r = document.createElement('div'); r.id = 'unusual'; r.innerHTML = `<canvas class="ue-canvas"></canvas><div class="ue-red"></div><div class="ue-bubbles"></div>
-  <div class="ue-pad hidden"><div class="ue-stick"><i></i></div><button type="button" class="ue-b ue-b-use hidden"></button><button type="button" class="ue-b ue-b-jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M13 27L24 15l11 12M24 16v21"/></svg></button></div>
+  <div class="ue-pad hidden"><div class="ue-stick"><i></i></div><button type="button" class="ue-b ue-b-use hidden"></button><button type="button" class="ue-b ue-b-jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M13 27L24 15l11 12M24 16v21"/></svg></button><button type="button" class="ue-b ue-b-down" aria-label="Down"><svg viewBox="0 0 48 48"><path d="M13 21l11 12 11-12M24 32V11"/></svg></button></div>
   <div class="ue-lock hidden"></div><div class="ue-veil"></div><div class="ue-load"><div class="ue-lift"><i></i><i></i></div><b>Unusual Events</b></div>
   <div class="ue-turn hidden"><b>Turn your phone sideways</b><button type="button" class="ue-out">Leave</button></div>`; return r;
 }
@@ -126,7 +127,7 @@ function ask(action, body) {   // one at a time, a moment apart
 }
 const owns = id => { const s = G.save; return !!s && (s.items.includes(id) || s.temp.includes(id)); }, most = () => HP + (owns('sweater') ? 25 : 0);
 const UI = {
-  item: ITEM, pic: id => G.pics && G.pics[id], owns, most, close: () => close(), stock: () => (G.floor && FLOORS[G.floor.id].shop ? stockOf(G.floor.n) : []),
+  freecam: () => freecam(), item: ITEM, pic: id => G.pics && G.pics[id], owns, most, close: () => close(), stock: () => (G.floor && FLOORS[G.floor.id].shop ? stockOf(G.floor.n) : []),
   async buy(id) { const g = G, it = ITEM[id]; try { await ask('buy', it.kind === 'ride' ? { id, n: g.floor && g.floor.n } : { id }); } catch (e) { if (G === g) { g.sfx.play('no'); g.ui.say(e.message || 'That did not work. Try again.', 'bad'); } return; } if (G !== g) return; g.sfx.play('buy'); if (id === 'helmet') g.armor = 60; if (id === 'medkit') { heal(999); } if (id === 'sweater') g.hp = Math.min(most(), g.hp + 25); wearItems(); g.ui.show(); },
   // the bar at the bottom: what can be used
   async use(id) {
@@ -174,7 +175,7 @@ function putInside() { const g = G; g.run.put(-4 + Math.random() * 8, 0.04, 6 + 
 
 // ---------------- going somewhere ----------------
 function enter(area) {
-  const g = G; g.area = area; const lobby = area === 'lobby'; g.lobby.k.root.visible = lobby; g.keeper.root.visible = lobby; g.cabin.k.root.visible = !lobby; if (g.floor) g.floor.place.k.root.visible = !lobby; for (const r of g.riders.values()) r.root.visible = !lobby;
+  const g = G; g.free.stop(true); g.area = area; const lobby = area === 'lobby'; g.lobby.k.root.visible = lobby; g.keeper.root.visible = lobby; g.cabin.k.root.visible = !lobby; if (g.floor) g.floor.place.k.root.visible = !lobby; for (const r of g.riders.values()) r.root.visible = !lobby;
   g.dead = 0; g.hp = most(); g.effects = {}; g.p.root.visible = true; g.p.root.scale.setScalar(1); g.trip = lobby ? null : { at: now(), n: 0 }; g.colors = () => { const s = g.p.a.skins || {}; return Object.values(s).slice(0, 5).map(m => '#' + m.color.getHexString()); };
   if (lobby) { LOOK.uLamp.value = 1; const s = g.lobby.spawn; g.run.enter({ walk: g.lobby.k.walk, place: {} }); g.run.put(s.x + (Math.random() - 0.5) * 10, s.y, s.z + Math.random() * 6, s.ry); g.cam.yaw = 0; sky(g.lobby.sky); g.sfx.music('lobby'); } else { dropFloor(); visit(stopAt(now())); g.run.put((Math.random() - 0.5) * 9, 0.04, 8 + Math.random() * 5, Math.PI); g.cam.yaw = 0; }
   g.cam.pitch = 0.26; g.cam.dist = g.cam.zoom; g.turn.stop(); wearItems(); g.ui.show();
@@ -208,7 +209,7 @@ function seat(s, late) {
 const EVENTS = { lights: [-11, -5.5], light: [-12, -3.5], jolt: [-9, -8.4] };   // what can happen during a ride, and when
 const rideEvent = s => { const r = ridersAt(s.n), k = mix(s.n, 41) % 100; return r.nib !== undefined && k < 70 ? (k < 45 ? 'lights' : 'jolt') : k < 16 ? 'lights' : k < 32 ? 'light' : k < 42 ? 'jolt' : null; };
 // while the doors are shut nobody is outside, or in the doorway
-function keepIn(shut) { const g = G, q = g.run.pos; if (shut && !g.dead && !g.going && (q.z < 0.8 || !inCabin(q))) { putInside(); g.run.vel.set(0, 0, 0); g.run.fly = null; } }
+function keepIn(shut) { const g = G, q = g.run.pos; if (shut && g.free.on && !inCabin(g.free.pos)) g.free.stop(true); if (shut && !g.dead && !g.going && (q.z < 0.8 || !inCabin(q))) { putInside(); g.run.vel.set(0, 0, 0); g.run.fly = null; } }
 function ride(dt, ms) {
   const g = G, s = stopAt(ms); let F = g.floor;
   if (g.stop && s.n !== g.stop.n) left(g.stop, s); g.stop = s; const t = (ms - s.open) / 1000, secs = FLOORS[s.id].secs;
@@ -274,14 +275,14 @@ function input() {
     if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.close(); eat(); } else if (ringOpen()) closeRing(); e.stopImmediatePropagation(); return; } if (!g.playing) return; wake();
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); g.chat.focus(); return; } if (/^[1-6]$/.test(key)) { if (!e.repeat) g.ui.slot(+key - 1); eat(); return; }
-    if (key === 'b' || key === 'i') { if (!e.repeat) g.ui.toggle(key === 'b' ? 'shop' : 'items'); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
-    if (!e.repeat) { if (key === ' ') g.press = true; if (key === 'e') interact(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); } k[key] = true; if (key !== 'shift') grab(); eat();
+    if (key === 'b' || key === 'i') { if (!e.repeat) g.ui.toggle(key === 'b' ? 'shop' : 'items'); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key) && !(key === 'q' && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
+    if (!e.repeat && !g.free.on) { if (key === ' ') g.press = true; if (key === 'e') interact(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); } k[key] = true; if (key !== 'shift') grab(); eat();
   }, true);
   on(window, 'keyup', e => { k[name(e)] = false; }, true); on(window, 'blur', () => { for (const x in k) k[x] = false; g.turning = false; });
   on(cvs, 'mousedown', e => { if (!g.playing) return; wake(); g.lockFree = false; if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); if (e.button === 2) g.turning = true; grab(); }); on(window, 'mouseup', e => { if (e.button === 2) g.turning = false; if (!wants()) drop(); });
   on(window, 'mousemove', e => { g.mouse = { x: e.clientX }; const held = document.pointerLockElement === cvs; if (!g.playing || ringOpen() || over() || !(g.turning || !g.ui.isOpen && (g.lock || held)) || Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return; g.turn.mouse(e, TURN * g.settings.camera); });
-  on(document, 'pointerlockchange', () => { if (document.pointerLockElement === cvs) { g.locked = true; if (!wants()) drop(); return; } if (!g.locked) return; g.locked = false; if (now() - (g.dropped || 0) < 600 || !document.hasFocus() || over()) return; if (g.lock) setLock(false); else g.lockFree = true; });   // (Esc: Shift Lock is off)
-  on(cvs, 'contextmenu', e => e.preventDefault()); on(cvs, 'wheel', e => { g.cam.zoom = clamp(g.cam.zoom + Math.sign(e.deltaY) * 2.5, 7, 36); e.preventDefault(); }, { passive: false }); if (g.touch) touch(cvs);
+  on(document, 'pointerlockchange', () => { if (document.pointerLockElement === cvs) { g.locked = true; if (!wants()) drop(); return; } if (!g.locked) return; g.locked = false; if (now() - (g.dropped || 0) < 600 || !document.hasFocus() || over()) return; if (g.lock && !g.free.on) setLock(false); else g.lockFree = true; });   // (Esc: Shift Lock is off)
+  on(cvs, 'contextmenu', e => e.preventDefault()); on(cvs, 'wheel', e => { if (g.free.on) g.free.wheel(Math.sign(e.deltaY)); else g.cam.zoom = clamp(g.cam.zoom + Math.sign(e.deltaY) * 2.5, 7, 36); e.preventDefault(); }, { passive: false }); if (g.touch) touch(cvs);
 }
 // a stick on the left, buttons on the right, a finger anywhere else turns the camera, two zoom
 function touch(cvs) {
@@ -289,14 +290,14 @@ function touch(cvs) {
   const push = t => { const r = st.getBoundingClientRect(); let x = (t.clientX - r.left - r.width / 2) / (r.width / 2), y = (t.clientY - r.top - r.height / 2) / (r.height / 2); const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } g.joy = m < 0.12 ? { x: 0, y: 0 } : { x, y }; knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`; };
   const free = e => [...e.touches].filter(t => t.target === cvs), apart = l => Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY), turns = t => { tid = t.identifier; last = { x: t.clientX, y: t.clientY }; };
   on(st, 'touchstart', e => { const t = e.changedTouches[0]; sid = t.identifier; push(t); wake(); e.preventDefault(); }, { passive: false });
-  on(window, 'touchmove', e => { for (const t of e.changedTouches) if (t.identifier === sid) push(t); else if (t.identifier === tid && last) { if (!pinch) g.turn.add((t.clientX - last.x) * 0.0062 * g.settings.camera, (t.clientY - last.y) * 0.0053 * g.settings.camera); last = { x: t.clientX, y: t.clientY }; } const l = pinch && free(e); if (l && l.length > 1) g.cam.zoom = clamp(pinch.zoom * pinch.d / Math.max(20, apart(l)), 7, 36); }, { passive: true });
+  on(window, 'touchmove', e => { for (const t of e.changedTouches) if (t.identifier === sid) push(t); else if (t.identifier === tid && last) { if (!pinch) g.turn.add((t.clientX - last.x) * 0.0062 * g.settings.camera, (t.clientY - last.y) * 0.0053 * g.settings.camera); last = { x: t.clientX, y: t.clientY }; } const l = pinch && !g.free.on && free(e); if (l && l.length > 1) g.cam.zoom = clamp(pinch.zoom * pinch.d / Math.max(20, apart(l)), 7, 36); }, { passive: true });
   on(cvs, 'touchstart', e => { wake(); full(); const l = free(e); if (l.length > 1) pinch = { d: apart(l), zoom: g.cam.zoom }; else turns(e.changedTouches[0]); }, { passive: true });
   const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; g.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === tid) { tid = null; last = null; } } const l = free(e); if (l.length < 2) pinch = null; if (l.length === 1 && tid === null) turns(l[0]); }; on(window, 'touchend', end); on(window, 'touchcancel', end); on(window, 'touchend', wake);
-  const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); }; key('.ue-b-use', () => interact()); key('.ue-b-jump', () => { g.press = true; g.keys[' '] = true; }, () => { g.keys[' '] = false; });
+  const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); }; key('.ue-b-use', () => interact()); key('.ue-b-jump', () => { g.press = !g.free.on; g.keys[' '] = true; }, () => { g.keys[' '] = false; }); key('.ue-b-down', () => { g.keys.q = true; }, () => { g.keys.q = false; });
 }
 function full() { const g = G, el = document.documentElement; if (g.asked1 || !el.requestFullscreen || document.fullscreenElement) return; g.asked1 = true; el.requestFullscreen({ navigationUI: 'hide' }).then(() => { g.wentFull = true; return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(() => {}); }
 const wake = () => G.sfx.resume(), over = () => document.body.classList.contains('ov-open');   // (Frixion's overlay has the keys and the mouse)
-const wants = () => !!(G && G.playing && !G.touch && !G.ui.isOpen && !ringOpen() && !G.lockFree && (G.lock || G.turning) && !over());
+const wants = () => !!(G && G.playing && !G.touch && !G.ui.isOpen && !ringOpen() && !G.lockFree && (G.lock || G.turning || G.free.on) && !over());
 function grab() { const c = $q('.ue-canvas'); if (!wants() || !c.requestPointerLock || document.pointerLockElement === c) return; try { const r = c.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
 function drop() { if (document.pointerLockElement) { G.dropped = now(); document.exitPointerLock(); } }
 function setLock(v) { const g = G; g.lock = v; g.lockFree = false; $q('.ue-lock').classList.toggle('hidden', !v); if (v) grab(); else if (!wants()) drop(); }
@@ -316,16 +317,16 @@ function kick(k) { const g = G, c = g.cam; if (g.still || !g.settings.shake) ret
 // ---------------- the loop ----------------
 const IN = { x: 0, z: 0, jump: false, press: false, face: null };
 function loop(at) {   // at: the time this picture is for. The server's clock comes in whole milliseconds, so it's followed softly
-  const g = G; if (!g) return; g.raf = requestAnimationFrame(loop); const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.25), off = now() - at; g.at = at; g.clock = Math.abs(off - g.clock) < 200 ? g.clock + (off - g.clock) * 0.02 : off; const ms = at + g.clock, t = ms / 1000 % 9000; adapt(raw); g.turn.tick(dt, g.cam, -1.1, 1.35);
+  const g = G; if (!g) return; g.raf = requestAnimationFrame(loop); const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.25), off = now() - at; g.at = at; g.clock = Math.abs(off - g.clock) < 200 ? g.clock + (off - g.clock) * 0.02 : off; const ms = at + g.clock, t = ms / 1000 % 9000; adapt(raw); if (g.free.on && g.dead) g.free.stop(); if (g.free.on) { g.turn.tick(dt, g.free, FLOOR, ROOF); g.free.move(dt, g.keys, g.joy, !!(g.chat && g.chat.typing) || over()); } else g.turn.tick(dt, g.cam, -1.1, 1.35);
   const s = stopAt(ms); if (g.area === 'lift') g.t = ride(dt, ms); else { g.stop = s; g.t = (ms - s.open) / 1000; g.lobby.sign.draw('Floor ' + signOf(g.t < 0 ? s.n - 1 : s.n)); g.lobby.doors.set(1); g.keeper.update(dt, t, g.run.pos); }
-  if (!g.sideways) you(dt, t); everyone(dt, t, ms); mouseTick(dt); camera(dt); if (g.playing) { prompt(); g.ui.clock(g.area === 'lift' ? g.t : null, g.stop ? FLOORS[g.stop.id].secs : 0); }
-  const q = g.run.pos; g.sun.target.position.set(q.x, 0, q.z); g.sun.position.set(q.x + g.sunAt[0] * 90, g.sunAt[1] * 90, q.z + g.sunAt[2] * 90); g.dome.position.copy(g.camera.position); torch(); g.puffs.update(dt); g.sfx.listen(q); bubbles();
+  if (!g.sideways) you(dt, t); everyone(dt, t, ms); mouseTick(dt); camera(dt); g.free.view(dt, g.camera, g.run.pos); if (g.playing) { prompt(); g.ui.clock(g.area === 'lift' ? g.t : null, g.stop ? FLOORS[g.stop.id].secs : 0); }
+  const q = g.free.focus(g.run.pos); g.sun.target.position.set(q.x, 0, q.z); g.sun.position.set(q.x + g.sunAt[0] * 90, g.sunAt[1] * 90, q.z + g.sunAt[2] * 90); g.dome.position.copy(g.camera.position); torch(); g.puffs.update(dt); g.sfx.listen(g.run.pos); bubbles();
   { const v = g.veil; v.is += clamp(v.to - v.is, -dt * 3, dt * 6); const key = v.is.toFixed(2); if (key !== v.shown) { v.shown = key; const el = $q('.ue-veil'); el.style.opacity = key; el.style.visibility = v.is < 0.01 ? 'hidden' : ''; } } g.gl.render(g.scene, g.camera);
 }
 function torch() { const g = G, on = g.torchOn !== false && owns('torch') && g.area === 'lift' && g.floor && g.floor.place.sky.dark && !g.dead; g.torch.intensity = on ? 160 : 0; if (g.worn && g.worn.torch) g.worn.torch.visible = !!on; if (!on) return; const q = g.run.pos, y = g.run.yaw; g.torch.position.set(q.x + Math.sin(y) * 2.6 - Math.cos(y) * 1.5, q.y + 3.8, q.z + Math.cos(y) * 2.6 + Math.sin(y) * 1.5); g.torch.target.position.set(q.x + Math.sin(y) * 20, q.y + 1, q.z + Math.cos(y) * 20); }
 function you(dt, t) {
-  const g = G, p = g.run, k = g.keys, F = g.area === 'lift' ? g.floor : null, n = now(); if (g.dead) { if (n > g.dead && !g.going) { g.dead = n + 9e6; go('lobby'); } return; }
-  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + g.joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + g.joy.y; if (g.chat && g.chat.typing || g.going) fx = fz = 0; const m = Math.hypot(fx, fz), fast = n < (g.effects.fast || 0), tiny = n < (g.effects.tiny || 0), e = g.effects; for (const id in e) if (n > e[id]) delete e[id];
+  const g = G, p = g.run, { keys: k, joy } = g.free.on ? REST : g, F = g.area === 'lift' ? g.floor : null, n = now(); if (g.free.on) g.press = false; if (g.dead) { if (n > g.dead && !g.going) { g.dead = n + 9e6; go('lobby'); } return; }
+  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing || g.going) fx = fz = 0; const m = Math.hypot(fx, fz), fast = n < (g.effects.fast || 0), tiny = n < (g.effects.tiny || 0), e = g.effects; for (const id in e) if (n > e[id]) delete e[id];
   const water = F && F.place.water && !inCabin(p.pos) ? F.place.water(g.t) : -99, deep = water - p.pos.y, swim = deep > 2.3; const s = (m > 1 ? 1 / m : 1) * (owns('sneakers') ? 1.12 : 1) * (fast ? 1.3 : 1) * (deep > 1 ? 0.62 : 0.86), y = g.cam.yaw; IN.x = (fx * Math.cos(y) + fz * Math.sin(y)) * s; IN.z = (-fx * Math.sin(y) + fz * Math.cos(y)) * s;
   IN.jump = !!k[' '] && !g.going; IN.press = g.press; IN.lock = !!g.lock; IN.face = g.lock || (g.turning && m > 0.05) ? y + Math.PI : null; g.press = false;
   // what you stand on takes you along
@@ -344,8 +345,16 @@ function nearest() {
   if (g.area === 'lobby') { const d = g.lobby.desk; look(d.x, 0, d.z, d.r, 'Shop', () => { g.ui.open('shop'); g.keeper.hop(); }); return best; }
   for (const u of g.floor.place.uses || []) if (g.t > 0 && (!u.ok || u.ok())) look(u.x, u.y || 0, u.z, u.r || 5, u.label, () => u.run(ME)); for (const r of g.riders.values()) look(r.pos.x, r.pos.y, r.pos.z, 4.6, r.id === 'nana' && !r.gave ? 'Candy' : 'Talk', () => { if (r.id === 'nana' && !r.gave) { r.gave = true; bubble('r:nana', 'Here you go, dear.', r); r.hop(); heal(20); } else talk(r); }); return best;
 }
-function prompt() { const g = G, u = g.ui.isOpen ? null : nearest(); g.use = u; g.ui.prompt(u && u.label); }
-function interact() { const g = G; if (g.ui.isOpen) { g.ui.close(); return; } const u = nearest(); if (u && now() - (g.used || 0) > 250) { g.used = now(); u.run(); } }
+function prompt() { const g = G; if (g.free.on) { g.use = null; g.ui.prompt(g.touch ? 'Leave' : 'Leave Freecam', 'P'); return; } const u = g.ui.isOpen ? null : nearest(); g.use = u; g.ui.prompt(u && u.label); }
+function interact() { const g = G; if (g.free.on) { freecam(false); return; } if (g.ui.isOpen) { g.ui.close(); return; } const u = nearest(); if (u && now() - (g.used || 0) > 250) { g.used = now(); u.run(); } }
+
+// ---------------- freecam: P, the button or /freecam (ocrng/freecam.js) ----------------
+// While the doors are shut there is nothing outside the elevator, so the camera is back inside by then (keepIn).
+function freecam(want = !G.free.on) {
+  const g = G; if (!g.playing || want === g.free.on) return; if (!want) { g.free.stop(); return; }
+  if (g.going || g.dead || g.sideways) return; if (g.ui.isOpen) g.ui.close(); g.press = false; g.free.start(g.camera, g.run.pos);
+}
+function freeChanged(on) { const g = G; if (!g) return; if (g.chat && g.chat.typing) document.activeElement.blur(); g.turn.stop(); g.lockFree = false; g.root.classList.toggle('ue-free', on); const b = $q('.ue-menu [data-do=freecam]'); if (b) b.setAttribute('aria-pressed', String(on)); g.sfx.play('click'); if (wants()) grab(); else drop(); }
 
 // ---------------- everyone else ----------------
 function add(uid, d) { const g = G; if (g.others.has(uid)) return update(uid, d); g.others.set(uid, { uid, data: d, p: createPerson(g.scene, { name: d.name || uid, glove: null, still: g.still, low: isLow(g.settings.graphics) }), track: createTrack(), m: '', speed: 0 }); update(uid, d); }
@@ -367,8 +376,8 @@ function everyone(dt, t, ms) {
 
 // ---------------- chat, bubbles and emotes ----------------
 function chat() {
-  const g = G, api = API(); g.chat = createChat({ host: g.root, rtdb: api.rtdb, uid: g.me.uid, name: g.me.name, path: 'unusual/chat', onMessage: (uid, name, text) => bubble(uid, text), touch: g.touch, onCommand: (cmd, args) => { if (cmd === 'e' || cmd === 'emote') { const plain = s => s.toLowerCase().replace(/\s+/g, ''), l = ringList().filter(Boolean), x = l.find(q => plain(q.name) === plain(args.join(''))); if (x) emote(x.id); else g.chat.system('Emotes: ' + l.map(q => '/e ' + q.name.toLowerCase()).join(', '), '#bdbdbd'); return true; } if (cmd === 'dance' || cmd === 'wave') { emote(cmd); return true; } return false; },
-    welcome: `Welcome to Unusual Events. ${g.touch ? 'Type' : 'Press / to chat, and type'} /help for commands.`, help: `/e and a name, like /e dance: emotes.${g.touch ? '' : ' The Period key shows them all.'} /clear: clear the chat.` });
+  const g = G, api = API(); g.chat = createChat({ host: g.root, rtdb: api.rtdb, uid: g.me.uid, name: g.me.name, path: 'unusual/chat', onMessage: (uid, name, text) => bubble(uid, text), touch: g.touch, onCommand: (cmd, args) => { if (cmd === 'e' || cmd === 'emote') { const plain = s => s.toLowerCase().replace(/\s+/g, ''), l = ringList().filter(Boolean), x = l.find(q => plain(q.name) === plain(args.join(''))); if (x) emote(x.id); else g.chat.system('Emotes: ' + l.map(q => '/e ' + q.name.toLowerCase()).join(', '), '#bdbdbd'); return true; } if (cmd === 'dance' || cmd === 'wave') { emote(cmd); return true; } if (cmd === 'freecam' || cmd === 'unfreecam') { freecam(cmd === 'freecam' && !g.free.on); return true; } return false; },
+    welcome: `Welcome to Unusual Events. ${g.touch ? 'Type' : 'Press / to chat, and type'} /help for commands.`, help: `/e and a name, like /e dance: emotes.${g.touch ? '' : ' The Period key shows them all.'} /freecam: fly around with the camera${g.touch ? '' : ' (WASD, Space, Q)'}, and again to go back. /clear: clear the chat.` });
 }
 function bubble(key, text, who, ms = 4600) { const g = G; let b = g.bubbles.get(key); if (!b) { const el = document.createElement('div'); el.className = 'oc-bubble'; $q('.ue-bubbles').appendChild(el); b = { el }; g.bubbles.set(key, b); } b.el.textContent = text; b.who = who; b.until = now() + (who ? ms : 7000); }
 function bubbles() {

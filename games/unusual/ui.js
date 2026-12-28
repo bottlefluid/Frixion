@@ -1,6 +1,7 @@
 // Unusual Events: everything on the screen: health, bottlecaps, the bar with what can be used, the windows. The game
 // (unusual.js) calls these; what a button does is in its UI object. Plain words, plain shapes.
 import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
+import { FREE_ICON } from '../ocrng/freecam.js';
 import { ITEMS, ITEM, SHOP, FLOORS, bonusOf, stop, signOf } from './rules.js';
 
 const svg = (d, box = 40) => `<svg viewBox="0 0 ${box} ${box}" aria-hidden="true">${d}</svg>`, R = (x, y, w, h, c, r = 0) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}"/>`, O = (x, y, r, c, q = r) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${q}" fill="${c}"/>`, D = (d, c, s = 0, l = '') => `<path d="${d}" fill="${s ? 'none' : c}"${s ? ` stroke="${c}" stroke-width="${s}" stroke-linecap="round" stroke-linejoin="round"` : ''} ${l}/>`;
@@ -14,13 +15,13 @@ const PIC = {
   helmet: D('M6 26C6 13 13 7 20 7s14 6 14 19z', '#e8a13a') + R(3, 25, 34, 5, '#d18a25', 2) + R(17.5, 5, 5, 20, '#d18a25', 2), balloon: O(20, 15, 11, '#e0574f', 13) + D('M20 28l-3 4h6z', '#c8452f') + D('M20 32c3 2-3 4 0 7', '#8d95a3', 1.6), cocoa: R(7, 14, 21, 21, '#fbf5e8', 4) + D('M28 19c9-1 9 11 0 10', '#fbf5e8', 3.4) + O(17.5, 15, 9.5, '#7a4a2c', 3) + D('M13 9c2-2-2-3 0-6M21 9c2-2-2-3 0-6', '#c9ced6', 1.8),
   lucky: CAP.replace(/<\/?svg[^>]*>/g, '').replaceAll('#d8443a', '#4f9a4c').replaceAll('#b8362e', '#3d7a3b'), chance: D('M20 35C6 25 4 17 7 11c3-5 10-5 13 1 3-6 10-6 13-1 3 6 1 14-13 24z', '#e0574f') + D('M9 20h6l3-6 4 11 3-5h6', '#fbf5e8', 2.4), medkit: R(14, 5, 12, 6, '#8d95a3', 2) + R(4, 10, 32, 24, '#fbf5e8', 3) + R(17, 14, 6, 16, '#d8443a') + R(12, 19, 16, 6, '#d8443a'),
 };
-const MENU = [['shop', 'Shop', D('M8 14h24l-2 21H10z', '#f3e7cf') + D('M14 17V11a6 6 0 0 1 12 0v6', '#f3e7cf', 2.6)], ['items', 'Items', R(6, 13, 28, 21, '#f3e7cf', 3) + D('M14 12V9a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3', '#f3e7cf', 2.6) + R(17, 20, 6, 6, '#2a2f3a', 1)], ['settings', 'Settings', D('M7 12h26M7 20h26M7 28h26', '#f3e7cf', 2.8) + O(14, 12, 4, '#f3e7cf') + O(26, 20, 4, '#f3e7cf') + O(17, 28, 4, '#f3e7cf')], ['emotes', 'Emotes', O(20, 9, 5, '#f3e7cf') + D('M20 15v11M20 18l-9-5M20 18l9-5M20 26l-6 9M20 26l6 9', '#f3e7cf', 3)], ['leave', 'Leave', D('M17 7H8v26h9', '#f3e7cf', 2.8) + D('M16 20h17M27 13l7 7-7 7', '#f3e7cf', 2.8)]];
+const MENU = [['shop', 'Shop', D('M8 14h24l-2 21H10z', '#f3e7cf') + D('M14 17V11a6 6 0 0 1 12 0v6', '#f3e7cf', 2.6)], ['items', 'Items', R(6, 13, 28, 21, '#f3e7cf', 3) + D('M14 12V9a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3', '#f3e7cf', 2.6) + R(17, 20, 6, 6, '#2a2f3a', 1)], ['settings', 'Settings', D('M7 12h26M7 20h26M7 28h26', '#f3e7cf', 2.8) + O(14, 12, 4, '#f3e7cf') + O(26, 20, 4, '#f3e7cf') + O(17, 28, 4, '#f3e7cf')], ['emotes', 'Emotes', O(20, 9, 5, '#f3e7cf') + D('M20 15v11M20 18l-9-5M20 18l9-5M20 26l-6 9M20 26l6 9', '#f3e7cf', 3)], ['freecam', 'Freecam', FREE_ICON, 24], ['leave', 'Leave', D('M17 7H8v26h9', '#f3e7cf', 2.8) + D('M16 20h17M27 13l7 7-7 7', '#f3e7cf', 2.8)]];
 const BAR = ['torch', 'duck', 'sandwich', 'cola'], some = n => Math.floor(n).toLocaleString('en-US');
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export function createUi(g, UI) {
   const box = document.createElement('div'); box.className = 'ue-ui';
-  box.innerHTML = `<nav class="ue-menu">${MENU.map(([id, name, d]) => `<button type="button" data-do="${id}" aria-label="${name}">${svg(d)}<span>${name}</span></button>`).join('')}</nav>
+  box.innerHTML = `<nav class="ue-menu">${MENU.map(([id, name, d, size]) => `<button type="button" data-do="${id}" aria-label="${name}"${id === 'freecam' ? ` aria-pressed="false"${g.touch ? '' : ' title="Freecam (P)"'}` : ''}>${svg(d, size)}<span>${name}</span></button>`).join('')}</nav>
   <div class="ue-top"><div class="ue-hp" role="meter" aria-label="Health"><i></i><b></b></div><div class="ue-caps">${CAP}<b>0</b></div><div class="ue-have"></div></div>
   <div class="ue-mid"><b class="ue-title"></b><div class="ue-watch hidden"></div><div class="ue-next hidden"></div></div><div class="ue-paid"></div><div class="ue-dead hidden">You died</div><div class="ue-says" aria-live="polite"></div>
   <button type="button" class="ue-prompt hidden"><kbd>E</kbd><span></span></button><div class="ue-bar"></div><section class="ue-win hidden" role="dialog"><header><h2></h2><span class="ue-money">${CAP}<b>0</b></span><button type="button" class="ue-x" data-do="close" aria-label="Close">${svg(D('M11 11l18 18M29 11L11 29', '#f3e7cf', 3.4))}</button></header><div class="ue-body"></div></section>`; g.root.appendChild(box);
@@ -54,7 +55,7 @@ export function createUi(g, UI) {
     loose(n) { loose = n; },
     paid(name, caps, inside) { const p = $('.ue-paid'), k = bonusOf(g.save.streak); p.innerHTML = `<b>${name}</b><span>${CAP}+${some(caps)}</span>${inside ? '<small>You stayed in the elevator</small>' : k ? `<small>${g.save.streak} floors in a row: ${k}% more</small>` : ''}`; p.classList.add('on'); later('paid', () => p.classList.remove('on'), 3800); },
     fell() { hide($('.ue-dead'), false); $('.ue-paid').classList.remove('on'); $('.ue-title').classList.remove('on'); later('dead', () => hide($('.ue-dead'), true), 2400); },
-    prompt(label) { const p = $('.ue-prompt'), use = g.root.querySelector('.ue-b-use'); if (label === p.is) return; p.is = label; hide(p, !label || g.touch); if (label) put($('.ue-prompt span'), label); if (g.touch) { hide(use, !label); use.textContent = label || ''; } },
+    prompt(label, key = 'E') { const p = $('.ue-prompt'), use = g.root.querySelector('.ue-b-use'); if (label === p.is) return; p.is = label; hide(p, !label || g.touch); if (label) { put($('.ue-prompt span'), label); put($('.ue-prompt kbd'), key); } if (g.touch) { hide(use, !label); use.textContent = label || ''; } },
     // t: seconds since the doors opened (minus: until they do), or null in the lobby
     clock(t, secs) { const w = $('.ue-watch'), n = $('.ue-next'), a = t === null || !UI.owns('stopwatch'), b = t === null || !UI.owns('radio'); hide(w, a); hide(n, b); if (!a) put(w, t < 0 ? `Starts in ${mmss(Math.ceil(-t))}` : `Ends in ${mmss(Math.ceil(Math.max(0, secs - t)))}`); if (!b && g.stop) { const s = t < 0 ? g.stop : stop(g.stop.n + 1); put(n, `Next: ${FLOORS[s.id].name}`); } },
     slot(i) { if (box.querySelector(`.ue-bar [data-use="${BAR[i]}"]`)) UI.use(BAR[i]); },
@@ -62,7 +63,7 @@ export function createUi(g, UI) {
   };
   box.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (!g.touch && !open) b.blur();
-    if (b.classList.contains('ue-prompt')) UI.interact(); else if (d.do === 'close') ui.close(); else if (d.do === 'leave') UI.close(); else if (d.do === 'emotes') UI.ring(); else if (d.do) ui.toggle(d.do); else if (d.use) UI.use(d.use);
+    if (b.classList.contains('ue-prompt')) UI.interact(); else if (d.do === 'close') ui.close(); else if (d.do === 'leave') UI.close(); else if (d.do === 'emotes') UI.ring(); else if (d.do === 'freecam') UI.freecam(); else if (d.do) ui.toggle(d.do); else if (d.use) UI.use(d.use);
     else if (d.buy && !buying) { buying = d.buy; draw(); try { await UI.buy(d.buy); } finally { buying = ''; draw(); } } else if (d.flip) { UI.setting(d.flip, !g.settings[d.flip]); b.setAttribute('aria-checked', String(g.settings[d.flip])); g.sfx.play('click'); } else if (d.gfx) { UI.setting('graphics', d.gfx); body.was = null; draw(); g.sfx.play('click'); }
   });
   box.addEventListener('input', e => { const k = e.target.dataset.set; if (k) UI.setting(k, +e.target.value); }); ui.show(); return ui;

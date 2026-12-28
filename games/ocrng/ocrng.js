@@ -16,6 +16,7 @@ import {
 import { createCrawler } from './raid.js';
 import { createXFight } from './xfight.js';
 import { createTurn } from './turn.js';
+import { createFreecam, FREE_ICON, FLOOR, ROOF, REST } from './freecam.js';
 import { createCmdFight, ARENA as CMD_ARENA, rocketSparks } from './cmdfight.js';
 import { makeItem, makeShield, makeElytra, makeChestplate, FX as MCFX } from './xboss.js';
 import { buildAvatar, AuraFX, shirtColorFor } from './avatar.js';
@@ -69,7 +70,7 @@ export async function open({ join } = {}) {
     me: { uid: me.uid, name: me.name, rank, owner: rank >= 3, staff: rank >= 2 },
     root: buildShell(), listeners: [], others: new Map(), looks: new Map(), input: { keys: {}, joy: { x: 0, y: 0 } },
     env: { time: 'day', weather: 'clear', jester: false, progress: 0 }, worldState: {}, effects: [], queued: [], rollBuffs: [],
-    rolling: false, nextRollAt: 0, cam: { yaw: 0, pitch: 0.32, dist: 18, zoom: 18 }, turn: createTurn(), panel: null, closed: false, shiftLock: false,
+    rolling: false, nextRollAt: 0, cam: { yaw: 0, pitch: 0.32, dist: 18, zoom: 18 }, turn: createTurn(), free: createFreecam({ far: 260, speed: 40, still: calmly, changed: freeChanged }), panel: null, closed: false, shiftLock: false,
     fxObjects: [], pickups: [], bubbles: new Map(), moveCd: {}, moves: [], konami: [],
   };
   const gone = () => !g || g.closed || G !== g;
@@ -147,7 +148,7 @@ function ensureCss() {
     f.id = 'ocrng-font'; f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap';
     document.head.appendChild(f);
   }
-  const href = new URL('./ocrng.css?v=' + VERSION + '.5', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
+  const href = new URL('./ocrng.css?v=' + VERSION + '.6', import.meta.url).href;   // (.2: vh and vw follow the UI size. .3: the emote menu. .4: phones, to the edge of the screen. .5: short numbers, the chat has its own file)
   const old = document.getElementById('ocrng-css');
   if (old && old.href === href) return;
   if (old) old.remove();
@@ -182,7 +183,7 @@ function buildShell() {
     <div class="oc-title-foot"><span class="oc-online"></span><span>v${VERSION}</span></div>
   </div>
   <div class="oc-hud hidden">
-    <div class="oc-topleft"><button type="button" class="oc-sq oc-exit" title="Back to Frixion">${IC.close}</button><button type="button" class="oc-sq oc-chat-btn" title="Chat (/)">${IC.chat}</button><button type="button" class="oc-sq oc-emote-btn" title="Emotes (.)">${EMOTE_ICON}</button><button type="button" class="oc-sq oc-admin-btn hidden" data-open="admin" title="Admin Panel">${IC.admin}</button></div>
+    <div class="oc-topleft"><button type="button" class="oc-sq oc-exit" title="Back to Frixion">${IC.close}</button><button type="button" class="oc-sq oc-chat-btn" title="Chat (/)">${IC.chat}</button><button type="button" class="oc-sq oc-emote-btn" title="Emotes (.)">${EMOTE_ICON}</button><button type="button" class="oc-sq oc-free-btn" title="Freecam (P)" aria-label="Freecam" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${FREE_ICON}</svg></button><button type="button" class="oc-sq oc-admin-btn hidden" data-open="admin" title="Admin Panel">${IC.admin}</button></div>
     <div class="oc-menu">
       <button type="button" class="oc-sq" data-open="storage" title="Aura Storage" data-label="Auras">${IC.storage}</button>
       <button type="button" class="oc-sq" data-open="collection" title="Collection" data-label="Index">${IC.collection}</button>
@@ -539,14 +540,15 @@ function setupInput() {
     G.konami.push(key); if (G.konami.length > 10) G.konami.shift();
     if (G.konami.join() === KONAMI.join()) { G.konami = []; findEgg('konami'); }
     if (key === '/' && G.chat) { e.preventDefault(); e.stopImmediatePropagation(); G.chat.focus(); return; }
+    if (key === 'p') { if (!e.repeat) freecam(); e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (key === 'i' || key === 'o') { zoomBy(key === 'i' ? -1 : 1); e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (key === 'tab') { e.preventDefault(); $q('.oc-players').classList.toggle('closed'); return; }
     if (e.repeat && ['e', 'r', 'f', 'z', 'x', 'c', 'v', 'shift'].includes(key)) return;
     k[key] = true;
-    if (key === 'e') { if (G.panel && G.near) closePanel(); interact(); }
+    if (key === 'e' && !G.free.on) { if (G.panel && G.near) closePanel(); interact(); }
     if (key === 'r' && !G.panel) rollOnce();
     if (['z', 'x', 'c', 'v', 'f'].includes(key) && !G.panel) useMove(key);
-    if (key === 'shift' && !G.player.fly && !G.touch) setShiftLock(!G.shiftLock); else grabMouse();
+    if (key === 'shift' && !G.player.fly && !G.touch && !G.free.on) setShiftLock(!G.shiftLock); else grabMouse();
     if ([' ', 'w', 'a', 's', 'd', 'e', 'r', 'f', 'q', 'z', 'x', 'c', 'v', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(key)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
   on(window, 'keyup', e => { if (!G) return; const kk = e.key.toLowerCase(); k[kk] = false; if (kk === 'z' && G.holdPtr == null) { eqBeamRelease(); zRelease(); } }, true);
@@ -560,9 +562,9 @@ function setupInput() {
     if (!G.playing) return;
     G.lockFree = false;
     // ____X____'s aura: the right button also raises the shield, like Minecraft (the camera still turns while you hold it)
-    if (e.button === 2) { dragging = true; G.turning = true; if (xMoveOf('shield') && !G.panel) setBlock(true); }
+    if (e.button === 2) { dragging = true; G.turning = true; if (xMoveOf('shield') && !G.panel && !G.free.on) setBlock(true); }
     grabMouse();
-    if (e.button === 0) { if ((G.moves || []).some(m => m.key === 'm1') && !G.panel) { useMove('m1'); return; } dragging = true; }
+    if (e.button === 0) { if ((G.moves || []).some(m => m.key === 'm1') && !G.panel && !G.free.on) { useMove('m1'); return; } dragging = true; }
   });
   on(window, 'mouseup', e => { dragging = false; G.turning = false; if (e.button === 2 && G.shieldPtr == null && G.player && G.player.blocking) setBlock(false); if (!wantsMouse()) dropMouse(); });
   on(window, 'mousemove', e => {
@@ -579,7 +581,7 @@ function setupInput() {
     if (!G) return;
     if (document.pointerLockElement === cvs) { if (!wantsMouse()) dropMouse(); return; }   // (it came after the button was let go)
     if (now() - (G.lockDrop || 0) < 600 || !document.hasFocus() || over()) return;
-    if (G.shiftLock) setShiftLock(false); else G.lockFree = true;
+    if (G.shiftLock && !G.free.on) setShiftLock(false); else G.lockFree = true;
   });
   on(cvs, 'contextmenu', e => e.preventDefault());
   on(cvs, 'wheel', e => { zoomBy(Math.sign(e.deltaY)); e.preventDefault(); }, { passive: false });
@@ -600,7 +602,7 @@ function setupInput() {
         if (t.identifier === joyId) push(t);
         else if (t.identifier === turnId && last) { const s = 0.022 * (G.save.settings.sens || 1); if (!pinch) G.turn.add((t.clientX - last.x) * s, (t.clientY - last.y) * s * 0.8); last = { x: t.clientX, y: t.clientY }; }
       }
-      const l = pinch && free(e); if (l && l.length > 1) { const z = Math.max(pinch.zoom, 3) * pinch.d / Math.max(20, apart(l)); G.cam.zoom = z < 3.5 ? 0 : Math.min(48, z); }
+      const l = pinch && !G.free.on && free(e); if (l && l.length > 1) { const z = Math.max(pinch.zoom, 3) * pinch.d / Math.max(20, apart(l)); G.cam.zoom = z < 3.5 ? 0 : Math.min(48, z); }
     }, { passive: true });
     on(cvs, 'touchstart', e => { const l = free(e); if (l.length > 1) pinch = { d: apart(l), zoom: G.cam.zoom }; else turns(e.changedTouches[0]); }, { passive: true });
     // (touchcancel: the phone took the fingers away, for a call or a swipe from the edge)
@@ -630,6 +632,7 @@ function setupInput() {
   on($q('.oc-quick'), 'click', toggleQuick);
   on($q('.oc-chat-btn'), 'click', () => G.chat && G.chat.focus());
   on($q('.oc-emote-btn'), 'click', toggleEmotes);
+  on($q('.oc-free-btn'), 'click', e => { e.currentTarget.blur(); freecam(); });
   G.ring = createEmoteRing({ host: $q('.oc-hud'), corner: 3, touch: () => G.touch, onPick: e => { startEmote(e.id); grabMouse(); }, onClose: () => G.root.classList.remove('oc-ringed') });
   on(window, 'pointerdown', e => { if (G && ringOpen() && !(G.ring.has(e.target) || (e.target instanceof Element && e.target.closest('.oc-emote-btn')))) closeEmotes(); }, true);
   on($q('.oc-panel-x'), 'click', closePanel);
@@ -659,7 +662,7 @@ function setupInput() {
 // turns the camera. Browsers only allow it soon after a click or a key, and Shift alone doesn't count, so when one says
 // no, the next key or click asks again (and the loop does, now and then).
 const over = () => document.body.classList.contains('ov-open');   // (Frixion's overlay is open: it has the keys and the mouse)
-const wantsMouse = () => !!(G && G.playing && !G.touch && !G.panel && !ringOpen() && !G.cutting && !G.cine && !G.lockFree && (G.shiftLock || firstPerson() || G.turning) && !over());
+const wantsMouse = () => !!(G && G.playing && !G.touch && !G.panel && !ringOpen() && !G.cutting && !G.cine && !G.lockFree && (G.shiftLock || firstPerson() || G.turning || G.free.on) && !over());
 function grabMouse() {
   if (!wantsMouse()) return;
   const cvs = $q('.oc-canvas');
@@ -711,7 +714,7 @@ function play() {
   const api = API();
   G.chat = createChat({ host: $q('.oc-hud'), rtdb: api.rtdb, uid: G.me.uid, name: G.me.name, onMessage: (uid, name, text) => showBubble(uid, text), onCommand: chatCommand, touch: G.touch,
     welcome: `Welcome to Overcontrol RNG. ${G.touch ? 'Type' : 'Press / to chat, and type'} /help for commands.`,
-    help: `/e and a name, like /e dance: emotes.${G.touch ? '' : ' The Period key shows them all.'} /title: your titles. /clear: clear the chat.${G.touch ? '' : ' Press Tab for the player list.'}` });
+    help: `/e and a name, like /e dance: emotes.${G.touch ? '' : ' The Period key shows them all.'} /freecam: fly around with the camera. /title: your titles. /clear: clear the chat.${G.touch ? '' : ' Press Tab for the player list.'}` });
   G.net = createNet(api.rtdb, api.firebase, G.me.uid, {
     // (people who were already here when you came in aren't announced: net.js says so with `already`)
     joined: (uid, d, already) => { named(uid, d); addOther(uid, d); if (!already) person(uid).then(x => G && G.chat && G.chat.system(`${x.name} joined the game.`, '#bdbdbd')); },
@@ -869,10 +872,10 @@ function loop(at) {   // at: the time this picture is for. (A clock read in here
     if (time !== env.time) G.chat && G.chat.system(time === 'night' ? '[Server]: Night has fallen.' : '[Server]: The sun has risen.', time === 'night' ? '#9fb4ff' : '#ffe082');
   }
   env.time = time; env.weather = weather; env.jester = jester; env.progress = dayProgress(sn);
-  G.turn.tick(dt, G.cam, -1.2, 1.35);
+  if (G.free.on) { G.turn.tick(dt, G.free, FLOOR, ROOF); G.free.move(dt, G.input.keys, G.input.joy, !!(G.cine || (G.chat && G.chat.typing) || over())); } else G.turn.tick(dt, G.cam, -1.2, 1.35);
   if (G.playing && !G.portraitBlock) { movePlayer(dt); zTick(); updateOthers(dt, t); checkPlaces(); checkEggs(); updatePickups(dt, t); }
   mouseTick(dt, n);
-  updateCamera(dt, t); G.camera.updateMatrixWorld();   // (now, so chat bubbles are placed with this picture's camera)
+  updateCamera(dt, t); if (!G.cine && !G.titleCam) freeView(dt); G.camera.updateMatrixWorld();   // (now, so chat bubbles are placed with this picture's camera)
   const p = G.player;
   p.avatar.root.position.copy(p.pos); p.avatar.root.position.y += p.lag;
   p.avatar.root.rotation.y = p.yaw;
@@ -881,7 +884,7 @@ function loop(at) {   // at: the time this picture is for. (A clock read in here
   if (tk < 1) { const e = 1 - tk; p.avatar.root.scale.set(p.scale * (1 - 0.75 * e), p.scale * (1 + 1.4 * e), p.scale * (1 - 0.75 * e)); }
   p.fx && p.fx.update(dt, t); wings(p.avatar, dt);
   if (G.playing && !G.portraitBlock) eqTick(dt);   // (after the body and its suns are in place, or the beam starts where they were)
-  G.world.update(dt, t, { ...env, weather: G.cmdColliders ? 'hell' : G.world.mood(p.pos) || env.weather, camPos: G.camera.position, player: p.pos });
+  G.world.update(dt, t, { ...env, weather: G.cmdColliders ? 'hell' : G.world.mood(p.pos) || env.weather, camPos: G.camera.position, player: G.free.focus(p.pos) });
   G.fxObjects = G.fxObjects.filter(f => guard(() => f.update(dt)));
   if (G.cine) G.cine.update(Math.min(0.25, raw));   // real time, so slow devices see it at the same pace as the music
   if (G.fishing) fishingTick(dt);
@@ -948,7 +951,7 @@ function slowTick() {
 }
 
 function movePlayer(dt) {
-  const p = G.player, k = G.input.keys, j = G.input.joy, n = now(), from = WAS.copy(p.pos);
+  const p = G.player, { keys: k, joy: j } = G.free.on ? REST : G.input, n = now(), from = WAS.copy(p.pos);
   { const e = Math.exp(-dt * 18), c = Math.exp(-dt * 14); p.lag *= e; p.camLag *= c; }
   const jumpPress = !!k[' '] && !p.jumpWas; p.jumpWas = !!k[' '];
   if (p.emote && (n > p.emoteUntil || k[' '] || p.xdive || p.joust || p.emace || p.glide)) endEmote();
@@ -970,7 +973,7 @@ function movePlayer(dt) {
   const yaw = G.cam.yaw;
   const dirX = fx * Math.cos(yaw) + fz * Math.sin(yaw), dirZ = -fx * Math.sin(yaw) + fz * Math.cos(yaw);
   const flying = !!(p.fly || p.flyUntil > n || p.flyToggle);
-  if (G.touch && flying !== !!G.downShown) { G.downShown = flying; $q('.oc-down').classList.toggle('hidden', !flying); k.q = false; }
+  if (G.touch && (flying || G.free.on) !== !!G.downShown) { G.downShown = flying || G.free.on; $q('.oc-down').classList.toggle('hidden', !G.downShown); G.input.keys.q = false; }
   wetTick(p, n, flying);
   const speed = WALK * (flying ? 2.2 : p.swim ? 0.62 : p.wade ? 0.75 : 1) * (p.blocking ? 0.35 : 1) * (p.eating ? 0.45 : 1) * (G.eqBeam ? 0.45 : 1);
   if (m > 0.05) { const len = Math.hypot(dirX, dirZ) || 1; p.vel.x = dirX / len * speed * m; p.vel.z = dirZ / len * speed * m; }
@@ -1111,6 +1114,7 @@ function collide(p, from, air) {   // air: flying, so the ground only stops you 
 // Zoom in steps like Roblox (wheel, or I and O). All the way in is first person.
 const firstPerson = () => !!(G && G.cam && G.cam.zoom < 0.5 && !G.cine);
 function zoomBy(step) {
+  if (G.free.on) { G.free.wheel(step); return; }
   const c = G.cam;
   if (step < 0) c.zoom = c.zoom <= 4 ? 0 : Math.max(4, c.zoom - 3);
   else c.zoom = c.zoom < 0.5 ? 4 : Math.min(48, c.zoom + 3);
@@ -1225,9 +1229,30 @@ function chatCommand(cmd, args) {
     return true;
   }
   if (cmd === 'dance' || cmd === 'wave') { startEmote(cmd); return true; }
+  if (cmd === 'freecam' || cmd === 'unfreecam') { freecam(cmd === 'freecam' && !G.free.on); return true; }
   if (cmd === 'sol') { G.chat.system('[???]: The sun remembers every roll.', '#ffca28'); findEgg('solchat'); return true; }
   if (cmd === 'title') { G.chat.system(G.save.titles.length ? 'Your titles: ' + G.save.titles.join(', ') + '. Pick one in Settings, Miscellaneous.' : 'No titles yet. Achievements give them.', '#bdbdbd'); return true; }
   return false;
+}
+
+// ---------------- freecam: P, the button or /freecam (freecam.js) ----------------
+const calmly = () => document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+function freecam(want = !G.free.on) {
+  const g = G; if (!g.playing || want === g.free.on) return;
+  if (!want) { g.free.stop(); return; }
+  if (g.cine || g.portraitBlock || g.lockOn) return;
+  if (g.fishing) stopFishing(); if (g.player.blocking) setBlock(false); eqBeamRelease(); zRelease();
+  g.free.start(g.camera, g.player.pos, firstPerson() ? 9 : 0);
+}
+function freeChanged(on) {
+  const g = G; if (!g) return; if (g.chat && g.chat.typing) document.activeElement.blur(); g.turn.stop(); g.lockFree = false; g.root.classList.toggle('oc-free', on); $q('.oc-free-btn').setAttribute('aria-pressed', String(on)); $q('.oc-jump').textContent = on ? 'Up' : 'Jump';
+  sound('click'); if (wantsMouse()) grabMouse(); else dropMouse();
+}
+const overWater = q => { const w = waterLevel(q.x, q.y, q.z); return w === null ? -1e9 : w + 0.5; };
+function freeView(dt) {
+  const g = G, p = g.player; if (!g.free.view(dt, g.camera, p.pos, overWater)) return;
+  p.avatar.root.visible = true; $q('.oc-crosshair').classList.add('hidden');
+  if (p.emote === 'wave' && !g.selfie && g.free.faces(dt, p.pos, p.yaw) && API().egg) { g.selfie = true; API().egg('selfie'); }
 }
 
 // ---------------- emotes: /e in the chat, or the ring (the . key, and a button on phones) ----------------
@@ -1273,17 +1298,19 @@ function checkPlaces() {
     }
     near = id; break;
   }
+  if (G.free.on) near = 'freecam';
   if (near !== G.near) {
     G.near = near;
     const el = $q('.oc-prompt');
     el.classList.toggle('hidden', !near);
-    if (near) el.innerHTML = `<kbd>E</kbd><span>${esc(G.world.places[near].label)}</span>`;
+    if (near) el.innerHTML = G.free.on ? '<kbd>P</kbd><span>Leave Freecam</span>' : `<kbd>E</kbd><span>${esc(G.world.places[near].label)}</span>`;
     $q('.oc-act').classList.toggle('ready', !!near);
-    if (!near && G.fishing) stopFishing();
+    if ((!near || G.free.on) && G.fishing) stopFishing();
   }
 }
 function interact() {
-  if (!G.near || G.portraitBlock) return;
+  if (G.free.on) { freecam(false); return; }
+  if (!G.near || G.near === 'freecam' || G.portraitBlock) return;
   const id = G.near, pl = G.world.places[id];
   if (pl.spot) { if (G.fishing) reelPress(); else startFishing(pl.spot); return; }
   if (id === 'bell') return ringBell();
@@ -2362,7 +2389,7 @@ function updateAbilityCds() {
   }
 }
 function useMove(key) {
-  if (!G || !G.playing || G.portraitBlock) return;
+  if (!G || !G.playing || G.portraitBlock || G.free.on) return;
   const m = shownMoves().find(x => x.key === key);
   if (!m) return;
   const n = now();
@@ -2903,9 +2930,9 @@ function flyTick(dt, jumpPress) {
 }
 // Minecraft's elytra, tick for tick (its numbers are in blocks a tick, 20 ticks a second)
 function glideTick(dt) {
-  const p = G.player, Gl = p.glide, T = dt * 20, B = BLOCK * 20, c = G.cam, kk = G.input.keys;
+  const p = G.player, Gl = p.glide, T = dt * 20, B = BLOCK * 20, c = G.cam, { keys: kk, joy } = G.free.on ? REST : G.input;
   // A and D (or the joystick) turn you too, for phones and anyone not turning the camera
-  const turn = ((kk.a || kk.arrowleft ? 1 : 0) - (kk.d || kk.arrowright ? 1 : 0)) - G.input.joy.x;
+  const turn = ((kk.a || kk.arrowleft ? 1 : 0) - (kk.d || kk.arrowright ? 1 : 0)) - joy.x;
   if (turn) c.yaw += turn * 1.7 * dt;
   const cp = c.pitch, cy = c.yaw, lx = -Math.sin(cy) * Math.cos(cp), ly = -Math.sin(cp), lz = -Math.cos(cy) * Math.cos(cp);
   let vx = p.vel.x / B, vy = p.vel.y / B, vz = p.vel.z / B;
@@ -4068,7 +4095,7 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
     <div class="oc-set-row"><b>Cutscenes</b>${[['all', 'Eldritch and up'], ['rare', 'Cataclysmic and up'], ['off', 'Off']].map(([v, l]) => `<button type="button" class="oc-btn sm ${s.cutscenes === v ? 'ok' : ''}" data-cut="${v}">${l}</button>`).join('')}</div>`;
   if (tab === 'sound') html = `${slider('music', 'Background Music')}${slider('mine', 'My Aura BGM')}${slider('others', 'Others\' Aura BGM')}${slider('sfx', 'Sound Effects')}`;
   if (tab === 'controls') html = `<label class="oc-slider"><span>Camera Sensitivity</span><input type="range" min="25" max="800" step="5" value="${Math.round((s.sens || 1) * 100)}" data-sens><b>${(s.sens || 1).toFixed(2)}x</b></label>
-    ${G.touch ? '<div class="oc-keys"><b>Controls</b><span>Left circle: move. A finger anywhere else: turn the camera. Two fingers: zoom.</span><span>To talk, fish or use something, tap its name on the screen.</span></div>' : `<div class="oc-keys"><b>Keys</b><span>WASD: move. Space: jump. Hold right mouse: turn the camera. Wheel: zoom. Shift: Shift Lock.</span><span>R: roll. E: talk, fish, use. Z X C V: aura moves. F: mobility move. /: chat. Period: emotes. Tab: player list.</span></div>`}`;
+    ${G.touch ? '<div class="oc-keys"><b>Controls</b><span>Left circle: move. A finger anywhere else: turn the camera. Two fingers: zoom.</span><span>The camera at the top: Freecam. Up, Down and the left circle fly it.</span><span>To talk, fish or use something, tap its name on the screen.</span></div>' : `<div class="oc-keys"><b>Keys</b><span>WASD: move. Space: jump. Hold right mouse: turn the camera. Wheel: zoom. Shift: Shift Lock.</span><span>R: roll. E: talk, fish, use. Z X C V: aura moves. F: mobility move. /: chat. Period: emotes. Tab: player list.</span><span>P: Freecam. In it, WASD, Space and Q fly the camera, Shift is faster, the wheel sets the speed.</span></div>`}`;
   if (tab === 'misc') html = `<div class="oc-set-row"><b>PvP</b><button type="button" class="oc-btn sm ${G.player.pvp ? 'bad' : ''}" data-pvp>${G.player.pvp ? 'On' : 'Off'}</button><small class="oc-dim">With PvP on, your aura's moves hit other players who have it on too, and theirs hit you.</small></div>
     ${check('bubbles', 'Chat bubbles over heads')}
     ${check('serverRolls', 'Server roll messages: rare finds from everyone, in the chat\'s Server tab')}

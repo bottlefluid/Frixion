@@ -24,6 +24,7 @@ import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, LOWEST, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
+import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
 import { createChat } from '../ocrng/chat.js';
 import { wholeScreen } from '../ocrng/phone.js';
 
@@ -49,7 +50,7 @@ export async function open({ join: friend } = {}) {   // friend: whose Join butt
   const api = API(), me = api.me();
   const g = G = {
     me: { uid: me.uid, name: me.name }, root: shell(), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false,
-    settings: readSettings(api), still: calm(), sfx: QUIET, closed: false, area: '', inAt: 0, cam: { yaw: 0, pitch: 0.3, zoom: 17, dist: 17, see: 17, off: new THREE.Vector3(), was: new THREE.Vector3(), fov: 70, kp: 0, kr: 0, vp: 0, vr: 0 }, turn: createTurn(),
+    settings: readSettings(api), still: calm(), sfx: QUIET, closed: false, area: '', inAt: 0, cam: { yaw: 0, pitch: 0.3, zoom: 17, dist: 17, see: 17, off: new THREE.Vector3(), was: new THREE.Vector3(), fov: 70, kp: 0, kr: 0, vp: 0, vr: 0 }, turn: createTurn(), free: createFreecam({ far: 180, speed: 34, still: () => !!(G && G.still), changed: freeChanged }),
     save: null, top: [], orbs: { left: 0, cap: 0, resetsAt: 0 }, gubby: '0', owner: false, pending: [], got: {}, synced: 0, pause: 0, wait: 0, trip: 0, slapped: new Map(), lastHitBy: new Map(), strikes: [], nextSlap: 0, hold: 0, hp: HP, ghost: false, frozen: 0, outUntil: 0, cools: {}, get cool() { return g.cools[held()] || null; }, owns: Object.create(null), bots: Object.create(null), crew: [], room: '', telling: false, crewTold: 0, beaten: 0, asks: new Map(), colds: new Set(), toldCold: new Set(), doused: new Map(),
     joined: 0, tour: null, palms: Array.from({ length: PALMS.n }, () => ({ t: 0, golden: false })), bubbles: new Map(), veil: { is: 1, to: 1 },
   };
@@ -126,6 +127,7 @@ function shell() {
   <div class="sf-pad hidden"><div class="sf-stick"><i></i></div>
     <button type="button" class="sf-b sf-b-act" aria-label="Ability"><svg viewBox="0 0 48 48"><path d="M8 30c9-2 12-16 23-18M10 39c8-1 14-10 26-13M31 6l6 6-7 5M35 20l6 5-7 5"/></svg><svg class="alt" viewBox="0 0 48 48"><path d="M7 41C10 22 20 11 33 11M27 5l7 6-6 7M35 26a4 4 0 1 0 .1 0M35 34v5M29 43l6-4 6 4"/></svg></button>
     <button type="button" class="sf-b sf-b-jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M13 23L24 11l11 12M24 12v17M12 38h24"/></svg><svg class="alt" viewBox="0 0 48 48"><path d="M20 8H9v32h11M20 24h20M32 16l8 8-8 8"/></svg></button>
+    <button type="button" class="sf-b sf-b-down" aria-label="Down"><svg viewBox="0 0 48 48"><path d="M13 25l11 12 11-12M24 36V19M12 10h24"/></svg></button>
     <button type="button" class="sf-b sf-b-slap" aria-label="Slap"><svg viewBox="0 0 48 48"><path d="M15 27V13a3 3 0 0 1 6 0v9V9a3 3 0 0 1 6 0v13V12a3 3 0 0 1 6 0v16c0 8-4 13-11 13-6 0-8-3-11-9l-4-7c-1-3 3-5 5-2l3 4M17 41h13"/></svg><svg class="alt" viewBox="0 0 48 48"><circle cx="24" cy="24" r="8"/><path d="M24 5v8M24 35v8M5 24h8M35 24h8"/></svg></button></div>
   <div class="sf-lock hidden"><svg viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/></svg></div>
   <div class="sf-veil"><span class="hidden">Loading</span></div>
@@ -299,7 +301,7 @@ function wire(id) {   // what the game tells a place, after it was built
   if (id === 'normal' || id === 'bots') G.palms.forEach(q => { q.shown = ''; });
 }
 function enter(id, spot, room = '') {   // room: whose BOT MODE
-  const g = G; if (g.area !== id || g.room !== room) { dismiss(g.crew.filter(inMode)); g.beaten = 0; g.last = null; g.telling = false; } const w = g.world.use(id), s = spot || spawnAt(w.place); g.area = id; g.room = room; g.root.classList.toggle('sf-inlobby', id === 'lobby'); g.p.gold(false); thaw(true); if (!Object.keys(g.got).length) g.gotIn = id; wire(id);
+  const g = G; if (g.area !== id || g.room !== room) { dismiss(g.crew.filter(inMode)); g.beaten = 0; g.last = null; g.telling = false; } g.free.stop(true); const w = g.world.use(id), s = spot || spawnAt(w.place); g.area = id; g.room = room; g.root.classList.toggle('sf-inlobby', id === 'lobby'); g.p.gold(false); thaw(true); if (!Object.keys(g.got).length) g.gotIn = id; wire(id);
   g.geyser = []; offGun(); g.gun.clear(); g.run.enter(g.world); g.run.put(s.x, s.y, s.z, s.ry || 0); g.cam.yaw = (s.ry || 0) + Math.PI; g.cam.pitch = 0.26; g.cam.off.set(0, 0, 0); g.cam.was.copy(g.run.pos); g.cam.see = g.cam.dist = g.cam.zoom;
   g.turn.stop(); Object.assign(g.cam, { base: null, out: [0, 0], pop: [0, 0], lift: 0, side: 0, tow: 0, rush: 3, flew: false });
   g.sky.use(w.place.sky || id, true); g.inAt = now(); g.hp = HP; g.dead = 0; g.hold = 0; g.strikes.length = 0; g.p.hand.set(inHand(id, g.wants)); g.p.spirit(spectating()); stopTrail(g); for (const o of [...g.others.values()]) if (!o.bot) botsFrom(o.uid, o.data); show(true);
@@ -348,7 +350,7 @@ function fell() {
 // In the lobby a glove is only put on: nobody slaps there, and no ability works.
 const able = () => G.playing && !G.going && !G.dead && !G.frozen && !G.run.fly && !G.run.down && !G.sideways && !(G.tour && !G.tour.on);
 function slap() {
-  const g = G; if (g.gun.on) { shoot(false); return; } if (g.area === 'lobby') g.again = false; if (g.area === 'lobby' || !able() || spectating()) return; const t = performance.now();
+  const g = G; if (g.free.on) return; if (g.gun.on) { shoot(false); return; } if (g.area === 'lobby') g.again = false; if (g.area === 'lobby' || !able() || spectating()) return; const t = performance.now();
   if (t < g.nextSlap) { g.again = g.nextSlap - t < 140; return; }   // (a click just before you can counts for when you can)
   g.again = false; g.nextSlap = t + waitOf(held()); endEmote();
   // someone right next to you, but a little to the side: you turn to them
@@ -558,7 +560,7 @@ function stopTrail(o) { if (o.trail) { o.trail(); o.trail = null; } }
 // ---------------- abilities ----------------
 const waiting = () => (G.cool && G.cool.id === held() ? Math.max(0, G.cool.until - now()) : 0);
 function ability() {
-  const g = G, id = held(); if (g.gun.on) { shoot(true); return; } if (g.near && !g.near.done) { g.near.go(); return; }
+  const g = G, id = held(); if (g.free.on) return; if (g.gun.on) { shoot(true); return; } if (g.near && !g.near.done) { g.near.go(); return; }
   if (g.area === 'lobby' || !able()) return; if (id === 'spectator') { fly(); return; } if (GLOVE[id].passive || doused()) return;
   if (waiting()) { g.sfx.play('no', { volume: 0.5 }); return; }
   if (id === 'phantom') { if (g.ghost) ghostOff(); else ghostOn(); return; }
@@ -630,6 +632,7 @@ function nearby() {
   }
   if (!near && P.gong && !g.dead && Math.hypot(P.gong.x - q.x, P.gong.z - q.z) < 8 && Math.abs(P.gong.y - q.y) < 9) near = { key: 'E', text: 'Ring the gong', go: gong };
   if (!near && P.cannon && able() && !spectating() && Math.hypot(P.cannon.x - q.x, P.cannon.z - q.z) < GUN.near && Math.abs(P.cannon.y - q.y) < 5) { const who = gunner(); near = who ? { key: '', text: `${who.data.name || who.uid} is aiming`, done: true } : { key: 'E', text: 'Aim the cannon', go: aimGun }; }
+  if (g.free.on) near = { key: 'P', text: 'Leave Freecam', done: true };
   g.near = near; const key = near ? near.key + near.text : ''; if (key !== g.asked) { g.asked = key; g.ui.prompt(near ? { key: near.key, text: near.text } : null); if (g.touch) $q('.sf-b-act').classList.toggle('on', !!(near && near.key)); }
   if (P.portals && !g.going && !g.dead) for (const p of P.portals) if ((p.to !== 'bots' || botsOpen(now())) && Math.hypot(p.x - q.x, p.z - q.z) < p.r && Math.abs(p.y - q.y) < 9) { g.fx.portal(chest(q)); go(p.to, { sound: 'portal' }); break; }
 }
@@ -733,8 +736,9 @@ function input() {
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; }
     if (key === '/') { eat(); g.chat.focus(); return; }
     if (/^[1-8]$/.test(key)) { if (!e.repeat) panel(PANELS[key - 1]); eat(); return; }
-    if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key)) return;
-    if (!e.repeat) { if (key === ' ') g.press = true; if (key === 'e') ability(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); }
+    if (key === 'p') { if (!e.repeat) freecam(); eat(); return; }
+    if (!['w', 'a', 's', 'd', ' ', 'e', 'shift'].includes(key) && !(key === 'q' && g.free.on)) return;
+    if (!e.repeat && !g.free.on) { if (key === ' ') g.press = true; if (key === 'e') ability(); if (key === 'shift' && !g.touch && g.settings.shiftLock) setLock(!g.lock); }
     k[key] = true; if (key !== 'shift') grab(); eat();
   }, true);
   on(window, 'keyup', e => { k[name(e)] = false; }, true);
@@ -751,10 +755,10 @@ function input() {
   });
   // Lost the mouse without letting go of it ourselves: that was Esc, so Shift Lock is off. Switching to another window
   // leaves it on, and the next click or key takes the mouse back.
-  on(document, 'pointerlockchange', () => { if (document.pointerLockElement === cvs) { g.locked = true; if (!wants()) drop(); return; } if (!g.locked) return; g.locked = false; if (now() - (g.dropped || 0) < 600 || !document.hasFocus() || over()) return; if (g.gun.on) offGun(); else if (g.lock) setLock(false); else g.lockFree = true; });
+  on(document, 'pointerlockchange', () => { if (document.pointerLockElement === cvs) { g.locked = true; if (!wants()) drop(); return; } if (!g.locked) return; g.locked = false; if (now() - (g.dropped || 0) < 600 || !document.hasFocus() || over()) return; if (g.gun.on) offGun(); else if (g.lock && !g.free.on) setLock(false); else g.lockFree = true; });
   on(document, 'visibilitychange', () => { if (g.net && g.area === 'bots') g.net.update({ nap: document.hidden || null }); });   // (somebody else runs the bots until you're back: hostOf)
   on(cvs, 'contextmenu', e => e.preventDefault());
-  on(cvs, 'wheel', e => { g.cam.zoom = clamp(g.cam.zoom + Math.sign(e.deltaY) * 2.5, 7, 42); e.preventDefault(); }, { passive: false });
+  on(cvs, 'wheel', e => { if (g.free.on) g.free.wheel(Math.sign(e.deltaY)); else g.cam.zoom = clamp(g.cam.zoom + Math.sign(e.deltaY) * 2.5, 7, 42); e.preventDefault(); }, { passive: false });
   if (g.touch) touch(cvs);
 }
 const look = (x, y, s) => { if (G.gun.on) s *= 0.5; G.turn.add(x * s * G.settings.camera, y * s * G.settings.camera); };   // (a finger)
@@ -766,7 +770,7 @@ function touch(cvs) {
   on(st, 'touchstart', e => { const t = e.changedTouches[0]; sid = t.identifier; push(t); wake(); e.preventDefault(); }, { passive: false });
   on(window, 'touchmove', e => {
     for (const t of e.changedTouches) if (t.identifier === sid) push(t); else if (t.identifier === tid && last) { if (!pinch) look(t.clientX - last.x, (t.clientY - last.y) * 0.85, 0.0062); last = { x: t.clientX, y: t.clientY }; }
-    const l = pinch && free(e); if (l && l.length > 1) g.cam.zoom = clamp(pinch.zoom * pinch.d / Math.max(20, apart(l)), 7, 42);
+    const l = pinch && !g.free.on && free(e); if (l && l.length > 1) g.cam.zoom = clamp(pinch.zoom * pinch.d / Math.max(20, apart(l)), 7, 42);
   }, { passive: true });
   on(cvs, 'touchstart', e => {
     wake(); full(); const l = free(e); if (l.length > 1) pinch = { d: apart(l), zoom: g.cam.zoom }; else turns(e.changedTouches[0]);
@@ -774,14 +778,14 @@ function touch(cvs) {
   const end = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; g.joy = { x: 0, y: 0 }; knob.style.transform = ''; } if (t.identifier === tid) { tid = null; last = null; } } const l = free(e); if (l.length < 2) pinch = null; if (l.length === 1 && tid === null) turns(l[0]); };   // (the finger left over after a pinch turns the camera)
   on(window, 'touchend', end); on(window, 'touchcancel', end); on(window, 'touchend', wake);   // (only when a finger lifts does a phone let the sound start, or go on after a call)
   const key = (s, down, up) => { const b = $q(s); on(b, 'touchstart', e => { e.preventDefault(); wake(); b.classList.add('down'); if (g.playing) down(); }, { passive: false }); const off = () => { b.classList.remove('down'); if (up) up(); }; on(b, 'touchend', off); on(b, 'touchcancel', off); };
-  key('.sf-b-slap', slap); key('.sf-b-act', ability); key('.sf-b-jump', () => { g.press = true; g.keys[' '] = true; }, () => { g.keys[' '] = false; });
+  key('.sf-b-slap', slap); key('.sf-b-act', ability); key('.sf-b-jump', () => { g.press = !g.free.on; g.keys[' '] = true; }, () => { g.keys[' '] = false; }); key('.sf-b-down', () => { g.keys.q = true; }, () => { g.keys.q = false; });
 }
 function full() { const g = G, el = document.documentElement; if (g.asked1 || !el.requestFullscreen || document.fullscreenElement) return; g.asked1 = true; el.requestFullscreen({ navigationUI: 'hide' }).then(() => { g.wentFull = true; return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); }).catch(() => {}); }
 const wake = () => { G.sfx.resume(); G.lastInput = now(); };
 // The mouse is held in the middle of the screen in Shift Lock and while the right button turns the camera. Browsers only
 // allow it soon after a click or a key, and Shift alone doesn't count, so the next one asks again (and the loop, now and then).
 const over = () => document.body.classList.contains('ov-open');   // (Frixion's overlay is open: it has the keys and the mouse)
-const wants = () => !!(G && G.playing && !G.touch && !G.ui.isOpen && !ringOpen() && !G.lockFree && (G.lock || G.turning || G.gun.on) && !over());
+const wants = () => !!(G && G.playing && !G.touch && !G.ui.isOpen && !ringOpen() && !G.lockFree && (G.lock || G.turning || G.gun.on || G.free.on) && !over());
 function grab() { const c = $q('.sf-canvas'); if (!wants() || !c.requestPointerLock || document.pointerLockElement === c) return; try { const r = c.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
 function drop() { if (document.pointerLockElement) { G.dropped = now(); document.exitPointerLock(); } }
 function setLock(v) { const g = G; g.lock = v; g.lockFree = false; $q('.sf-lock').classList.toggle('hidden', !v); if (v) grab(); else if (!wants()) drop(); }
@@ -800,7 +804,7 @@ const ease = (S, w, dt) => { const e = Math.exp(-w * dt), u = (S[1] + w * S[0]) 
 function camera(dt) {
   const g = G, c = g.cam, cam = g.camera, p = g.run, flying = !!p.fly || g.dead > 0;
   c.dist += (c.zoom - c.dist) * (1 - Math.exp(-dt * 16)); c.bend = (c.bend || 0) + ((p.fly ? 1 : p.dash ? 0.5 : 0) - (c.bend || 0)) * (1 - Math.exp(-dt * 5));
-  c.rush += (clamp(Math.hypot(p.vel.x, p.vel.y * 0.6, p.vel.z) / 7, 3, 13) - c.rush) * (1 - Math.exp(-dt * 8)); const fov = 70 + (g.still ? 0 : c.bend * c.rush); if (Math.abs(fov - cam.fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+  c.rush += (clamp(Math.hypot(p.vel.x, p.vel.y * 0.6, p.vel.z) / 7, 3, 13) - c.rush) * (1 - Math.exp(-dt * 8)); const fov = 70 + (g.still || g.free.on ? 0 : c.bend * c.rush); if (Math.abs(fov - cam.fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
   D.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch));
   if (g.tour && !g.tour.on) { if (!g.still) c.yaw += dt * 0.05; D.set(Math.sin(c.yaw) * 0.75, 0.66, Math.cos(c.yaw) * 0.75); cam.position.copy(D).multiplyScalar(118); cam.lookAt(0, -6, 0); return; }
   W.copy(p.pos).sub(c.was); c.was.copy(p.pos); c.tow = flying ? 1 : c.tow * Math.exp(-dt * 6); if (!flying && !c.flew) W.y = 0; c.flew = flying; if (c.tow > 0.01 && W.length() < 20) c.off.addScaledVector(W, -c.tow); c.off.multiplyScalar(Math.exp(-dt * (10 - 3 * c.tow))); if (c.off.length() > 14) c.off.setLength(14);
@@ -826,19 +830,19 @@ const ENV = { camPos: null, focus: null, now: 0 }, IN = { x: 0, z: 0, jump: fals
 function loop(at) {   // at: the time this picture is for. (A clock read in here says when the computer got to it.) The server's clock comes in whole milliseconds, so it's followed softly.
   const g = G; if (!g) return; g.raf = requestAnimationFrame(loop);
   const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.25), off = now() - at; g.at = at; g.clock = Math.abs(off - g.clock) < 200 ? g.clock + (off - g.clock) * 0.02 : off; const ms = at + g.clock, t = placeTime(ms); if (!g.world.place) { veil(dt); return; }   // (everything is being built again)
-  adapt(raw); if (g.gun.on) g.turn.tick(dt, g.gun.cam, 0.27, 1.02); else g.turn.tick(dt, g.cam, -1.15, 1.35);
+  adapt(raw); if (g.free.on && g.dead) g.free.stop(); if (g.free.on) { g.turn.tick(dt, g.free, FLOOR, ROOF); g.free.move(dt, g.keys, g.joy, !!(g.chat && g.chat.typing) || over()); } else if (g.gun.on) g.turn.tick(dt, g.gun.cam, 0.27, 1.02); else g.turn.tick(dt, g.cam, -1.15, 1.35);
   g.world.tick(t, g.run.on, g.run.pos);
   if (g.playing) botsTick(dt, t, ms); if (!g.sideways) you(dt, t);
-  everyone(dt, t, ms); g.gun.tick(dt, ms); mouseTick(dt); camera(dt); g.gun.view(dt, g.camera);
-  ENV.camPos = g.camera.position; ENV.focus = g.tour && !g.tour.on ? W.set(0, 0, 0) : g.run.pos; ENV.now = ms;
+  everyone(dt, t, ms); g.gun.tick(dt, ms); mouseTick(dt); camera(dt); g.gun.view(dt, g.camera); freeView(dt);
+  ENV.camPos = g.camera.position; ENV.focus = g.tour && !g.tour.on ? W.set(0, 0, 0) : g.free.focus(g.run.pos); ENV.now = ms;
   g.world.update(dt, t, ENV); g.sky.update(dt, t, ENV); g.fx.update(dt, t, g.camera);
   g.camera.getWorldDirection(D); g.sfx.listen(g.camera.position, D); bubbles();
   veil(dt); g.gl.render(g.scene, g.camera);
 }
 function you(dt, t) {
-  const g = G, p = g.run, k = g.keys, f = Math.min(g.hold, dt), md = dt - f; g.hold -= f;
+  const g = G, p = g.run, { keys: k, joy } = g.free.on ? REST : g, f = Math.min(g.hold, dt), md = dt - f; g.hold -= f; if (g.free.on) g.press = false;
   if (g.frozen && now() > g.frozen) thaw(); const stiff = g.frozen > 0;
-  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + g.joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + g.joy.y; if (g.chat && g.chat.typing || (g.tour && !g.tour.on) || g.dead || stiff) fx = fz = 0;
+  let fx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, fz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing || (g.tour && !g.tour.on) || g.dead || stiff) fx = fz = 0;
   const m = Math.hypot(fx, fz), s = m > 1 ? 1 / m : 1, y = g.cam.yaw; IN.x = (fx * Math.cos(y) + fz * Math.sin(y)) * s; IN.z = (-fx * Math.sin(y) + fz * Math.cos(y)) * s;
   if (g.aim && (g.aim.t -= dt) <= 0) g.aim = null;
   IN.jump = !!k[' '] && !stiff; IN.press = g.press && !stiff; IN.lock = !!g.lock; IN.face = stiff ? null : g.lock || g.turning && m > 0.05 ? y + Math.PI : g.aim ? g.aim.a : null; if (md > 0) g.press = false;
@@ -888,7 +892,7 @@ function join() {
     denied: () => { if (!g.denied) { g.denied = true; g.ui.say('Nobody else can be shown right now. You can still look around.', 'bad'); } },
   });
   g.chat = createChat({ host: g.root, rtdb: api.rtdb, uid: g.me.uid, name: g.me.name, path: 'slapfall/chat', onMessage: bubble, onCommand: chatCommand, touch: g.touch,
-    welcome: `Welcome to Slapfall. ${g.touch ? 'Type' : 'Press / to chat, and type'} /help for commands.`, help: `/e and a name, like /e dance: emotes.${g.touch ? '' : ' The Period key shows them all.'} /clear: clear the chat.` });
+    welcome: `Welcome to Slapfall. ${g.touch ? 'Type' : 'Press / to chat, and type'} /help for commands.`, help: `/e and a name, like /e dance: emotes.${g.touch ? '' : ' The Period key shows them all.'} /freecam: fly around with the camera${g.touch ? '' : ' (WASD, Space, Q)'}, and again to go back. /clear: clear the chat.` });
   g.net.join({ name: g.me.name, glove: g.wants, slaps: g.save.total, m: g.area, look: g.look, ...(g.save.effect ? { fx: g.save.effect } : {}) }); g.told = g.save.total; g.inAt = now();
 }
 // Somebody says your slap counted, and you didn't slap them: that's the Owner's game, which changed something of yours.
@@ -990,7 +994,23 @@ function bubbles() {
 function chatCommand(cmd, args) {
   if (cmd === 'e' || cmd === 'emote') { const plain = s => s.toLowerCase().replace(/\s+/g, ''), l = ringList().filter(Boolean), e = l.find(x => plain(x.name) === plain(args.join(''))); if (e) emote(e.id); else G.chat.system('Emotes: ' + l.map(x => '/e ' + x.name.toLowerCase()).join(', '), '#bdbdbd'); return true; }
   if (cmd === 'dance' || cmd === 'wave') { emote(cmd); return true; }
+  if (cmd === 'freecam' || cmd === 'unfreecam') { freecam(cmd === 'freecam' && !G.free.on); return true; }
   return false;
+}
+// ---------------- freecam: P, the button or /freecam (ocrng/freecam.js) ----------------
+const MIDDLE = new THREE.Vector3();
+function freecam(want = !G.free.on) {
+  const g = G; if (!g.playing || want === g.free.on) return; if (!want) { g.free.stop(); return; }
+  if (g.going || g.dead || g.sideways) return; if (g.ui.isOpen) g.ui.close(); offGun(); g.again = false; g.aim = null; g.press = false; g.free.start(g.camera, stand());
+}
+const stand = () => (G.tour && !G.tour.on ? MIDDLE : G.run.pos);   // (out of a tournament you have no body: around the middle of the stage)
+function freeChanged(on) {
+  const g = G; if (!g) return; if (g.chat && g.chat.typing) document.activeElement.blur(); g.turn.stop(); g.lockFree = false; g.root.classList.toggle('sf-free', on); const b = $q('.sfu-cam'); if (b) b.setAttribute('aria-pressed', String(on));
+  g.asked = null; g.near = null; if (g.ui) g.ui.prompt(null); g.sfx.play('click'); if (wants()) grab(); else drop();
+}
+function freeView(dt) {
+  const g = G; if (!g.free.view(dt, g.camera, stand())) return;
+  if (g.emote === 'wave' && !g.selfie && g.free.faces(dt, g.run.pos, g.run.yaw) && API().egg) { g.selfie = true; API().egg('selfie'); }
 }
 const ringOpen = () => !!(G && G.ring && G.ring.isOpen);
 const ringList = () => { const e = API().emotes ? API().emotes() : { all: FREE_EMOTES, ring: FREE_EMOTES.map(x => x.id) }; return e.ring.map(id => e.all.find(x => x.id === id) || null); };
@@ -1007,13 +1027,13 @@ function menus() {
   const act = {
     wear, effect: async id => { const a = await set('effect', { id }); g.net.update({ fx: id || null }); return a; }, buy: id => set('buy', { id }), crate: () => set('crate'), daily: () => set('daily'), convert: n => set('convert', { n }),
     friends: () => api.friends(), invite: to => set('invite', { to }), emotes: () => api.emotes(), buyEmote: id => api.buyEmote(id), saveRing: ids => api.saveRing(ids), emoteRing: toggleRing, setting,
-    lobby: () => { if (g.tour) leaveTour(); else go('lobby'); }, follow, egg: id => { if (API().egg) API().egg(id); }, leave: () => close(), joinTour, chat: () => { if (g.chat) g.chat.focus(); },
+    lobby: () => { if (g.tour) leaveTour(); else go('lobby'); }, follow, egg: id => { if (API().egg) API().egg(id); }, leave: () => close(), joinTour, chat: () => { if (g.chat) g.chat.focus(); }, freecam: () => freecam(),
     owner: { find: async who => (await set('owner', { who, what: 'find' })).who, do: async (who, what, v) => { const them = (await set('owner', { who, what, ...(what === 'giveGlove' || what === 'takeGlove' ? { glove: v } : { n: v }) })).who; if (G === g && g.net && them && them.name !== g.me.name && g.net.roster[them.name]) g.net.ok(them.name); return them; }, summon, unsummon },   // (their game looks again: lookAgain)
   };
   g.ui = createUi({ root: g.root, act, still: g.still, touch: g.touch, now, sound: n => g.sfx.play(n) });
   const beside = e => e.target.classList && e.target.classList.contains('sfu-veil'); on(g.ui.el, 'mousedown', e => { if (e.button === 2 && beside(e)) g.turning = true; }); on(g.ui.el, 'contextmenu', e => { if (beside(e)) e.preventDefault(); });   // (beside an open menu the right button turns the camera too)
   g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } });
-  on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true); show(true);
+  on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true); on(g.root, 'click', e => { if (g.free.on && e.target instanceof Element && e.target.closest('.sfu-prompt')) freecam(false); }, true); show(true);
 }
 function setting(key, v) {
   const g = G, s = g.settings; if (!(key in s) || s[key] === v) return; s[key] = v; if (key === 'graphics') { s.picked = true; levelPicked('slapfall'); }

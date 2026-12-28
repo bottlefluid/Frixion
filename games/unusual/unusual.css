@@ -33,6 +33,7 @@ body.unusual-open { overflow: hidden; }
 .ue-menu button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 66px; height: 62px; border-radius: 8px; background: var(--plate); font-size: 12.5px; transition: background .15s; }
 .ue-menu button:hover { background: #343b49; }
 .ue-menu svg { width: 28px; height: 28px; }
+.ue-menu [data-do=freecam] { color: var(--cream); } .ue-menu [aria-pressed=true] { background: var(--cream) !important; color: var(--ink) !important; } .ue-menu [aria-pressed=true] span { color: inherit; }
 .ue-top { position: absolute; right: calc(14px + var(--sr)); top: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .ue-hp { position: relative; width: 230px; height: 24px; border-radius: 12px; background: var(--plate); overflow: hidden; }
 .ue-hp i { position: absolute; left: 3px; top: 3px; bottom: 3px; max-width: calc(100% - 6px); min-width: 0; border-radius: 9px; background: #57c25a; transition: width .18s linear, background .2s; }
@@ -101,6 +102,8 @@ body.unusual-open { overflow: hidden; }
 #unusual .ue-b { position: absolute; right: calc(28px + var(--sr)); border: 2px solid rgba(243, 231, 207, .35); border-radius: 50%; background: rgba(28, 32, 40, .55); color: var(--cream); font: inherit; font-weight: 800; pointer-events: auto; touch-action: none; }
 #unusual .ue-b.down { background: rgba(80, 90, 110, .8); }
 #unusual .ue-b-jump { bottom: 34px; width: 84px; height: 84px; padding: 16px; } #unusual .ue-b-jump path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+#unusual .ue-b-down { display: none; bottom: 34px; width: 66px; height: 66px; padding: 13px; } #unusual .ue-b-down path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+#unusual.ue-free .ue-b-down { display: block; } #unusual.ue-free .ue-b-jump { bottom: 110px; width: 66px; height: 66px; padding: 13px; } #unusual.ue-free .ue-b-use { bottom: 110px; right: calc(108px + var(--sr)); } #unusual.ue-free .ue-lock { display: none; }
 #unusual .ue-b-use { bottom: 132px; width: 66px; height: 66px; font-size: 14px; } #unusual .ue-b-use.hidden { display: none; }
 .ue-touch .ue-ui { font-size: 14px; }
 .ue-touch .ue-menu { left: calc(8px + var(--sl)); top: 6px; bottom: auto; transform: none; flex-direction: row; gap: 5px; }

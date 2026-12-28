@@ -443,7 +443,7 @@ body.ocrng-open { overflow: hidden; }
   .oc-menu .oc-sq { width: 36px; height: 36px; }
   .oc-more { left: 44px; top: 0; bottom: auto; min-width: 150px; }
   .oc-more button { height: 34px; font-size: 12px; }
-  #ocrng .oc-chat { top: 6px; left: 92px; width: min(300px, calc(36vw / var(--ui-zoom, 1))); }
+  #ocrng .oc-chat { top: 6px; left: 132px; width: min(300px, calc(36vw / var(--ui-zoom, 1) - 40px)); }
   .oc-bl { left: auto; right: 10px; bottom: auto; top: 6px; align-items: flex-end; gap: 1px; }
   .oc-bl .oc-pvp-btn { pointer-events: auto; margin-top: 4px; padding: 3px 10px !important; font-size: 11px; }
   .oc-biome { font-size: 15px; }
@@ -657,7 +657,7 @@ body.ocrng-open { overflow: hidden; }
   #ocrng.oc-touch .oc-br .oc-buffs { width: 300px; max-width: none; }
   #ocrng.oc-touch .oc-buff { width: 36px; }
   #ocrng.oc-touch .oc-buff b { font-size: 9px; white-space: nowrap; }
-  #ocrng:has(.oc-admin-btn:not(.hidden)) .oc-chat { left: 132px; }
+  #ocrng:has(.oc-admin-btn:not(.hidden)) .oc-chat { left: 172px; }
   .oc-bossbar { left: auto; right: 168px; transform: none; width: 240px; }
   .oc-hearts { left: auto; right: 218px; transform: none; top: 52px; }
 }
@@ -909,8 +909,8 @@ body.ocrng-open { overflow: hidden; }
   #ocrng.oc-ringed .oc-toasts { bottom: auto; top: 6px; }
   #ocrng.oc-touch.oc-ringed .oc-chat { visibility: hidden; }
   /* one more button beside the chat: it starts 40px further in, and ends where it did */
-  #ocrng.oc-touch .oc-chat { left: 132px; width: min(300px, calc(36vw / var(--ui-zoom, 1) - 40px)); }
-  #ocrng.oc-touch:has(.oc-admin-btn:not(.hidden)) .oc-chat { left: 172px; }
+  #ocrng.oc-touch .oc-chat { left: 172px; width: min(300px, calc(36vw / var(--ui-zoom, 1) - 70px)); }
+  #ocrng.oc-touch:has(.oc-admin-btn:not(.hidden)) .oc-chat { left: 212px; }
 }
 
 /* ---------- 2.8.4: phones ---------- */
@@ -970,3 +970,11 @@ body.ocrng-open { overflow: hidden; }
   #ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) { padding: 8px calc(94px + var(--sr)) 8px calc(138px + var(--sl)); align-items: center; }
   #ocrng.oc-touch .oc-panel:is([data-panel="settings"], [data-panel="quests"], [data-panel="jukebox"]) .oc-panel-box { height: 100%; padding: 0; border: 1.5px solid var(--line); }
 }
+
+/* ---------- freecam (P, the button, /freecam): nothing that acts from where the camera is ---------- */
+.oc-free-btn .ic { width: 24px; height: 24px; }
+#ocrng .oc-free-btn[aria-pressed="true"] { background: rgba(255, 255, 255, .88) !important; color: #0c0c10 !important; }
+#ocrng.oc-touch.oc-free .oc-prompt kbd { display: none; }
+.oc-free-btn[aria-pressed="true"] .ic { filter: none; }
+#ocrng.oc-free :is(.oc-abilities, .oc-lockmark, .oc-crosshair) { visibility: hidden; }
+#ocrng.oc-free .oc-abilities * { visibility: hidden; }

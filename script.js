@@ -3454,6 +3454,7 @@ const UPDATES = [
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
   { date: '2026-12-28', notes: [
+    'Freecam in Overcontrol RNG and Slapfall: press P, the camera button or type /freecam, and the camera flies around freely while your character stays where it is. The same again brings it back.',
     'Many limited banners, nameplates, avatar decorations and masks move now. In lists they move while your mouse is over the row, and Epilepsy mode keeps them still.',
     'Reading further up in a chat stays in place when somebody reacts to, edits or deletes a message above. Reactions, pins and edits on old messages show right away.',
     'Light theme and bright Shop themes: texts and buttons that were hard to read are readable now. Liquid glass is light in the light theme.',
@@ -33308,9 +33309,9 @@ let ocrngOpenGen = 0, ocrngPending = false;
 // What the 3D games are made of (under games/, without .js). Asked for all at once: otherwise the browser only finds out
 // about the next file when it has read the one before.
 const GAME_FILES = {
-  slapfall: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/kit ocrng/lately ocrng/phone ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
-  ocrng: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/phone ocrng/places ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
-  unusual: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/kit ocrng/lately ocrng/phone ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-calm unusual/floors-dark unusual/floors-loud unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
+  slapfall: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
+  ocrng: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/phone ocrng/places ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
+  unusual: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-calm unusual/floors-dark unusual/floors-loud unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
 };
 const gameAsked = {};
 function askForGame(id) {
@@ -33691,6 +33692,7 @@ const EGGS = [
   // v4.95 (Slapfall's Castle)
   { id: 'humancannon', t: 'e', name: 'Human Cannonball', how: 'Shoot yourself out of the Castle\'s cannon in Slapfall.', hint: 'Slapfall\'s cannon isn\'t only for cannonballs.' },
   { id: 'ownthrone', t: 'm', name: 'Heavy Is the Head', how: 'Stand still on the throne in Slapfall\'s Castle for 10 seconds.', hint: 'The Castle in Slapfall has an empty seat.' },
+  { id: 'selfie', t: 'e', name: 'Hello, Me', how: 'Start Freecam in Overcontrol RNG or Slapfall, fly in front of your own face, and wave (/e wave).', hint: 'In Freecam you can wave at someone you know.' },
   // Block Blast
   { id: 'boardwipe', t: 'h', name: 'Not a Block Left', how: 'Clear the whole board in Block Blast, so that no block is left.', hint: 'Leave nothing behind in Block Blast.' },
   { id: 'indecisive', t: 'e', name: 'Second Thoughts', how: 'Pick up the same piece in Block Blast 10 times without placing it.', hint: 'You don\'t have to place a piece in Block Blast the first time you pick it up.' },
@@ -34092,6 +34094,7 @@ function eggEffect(id, first) {
     case 'dinnerbell': eggToast('Dinner Bell', 'Nobody is coming to eat.'); return;
     case 'humancannon': eggToast('Human Cannonball', 'Mind the landing.'); return;
     case 'ownthrone': eggToast('Heavy Is the Head', 'There is no crown yet.'); return;
+    case 'selfie': eggToast('Hello, Me', 'Your character waved back.'); return;
     case 'boardwipe': eggToast('Not a Block Left', 'All 64 cells are empty.'); return;
     case 'indecisive': eggToast('Second Thoughts', 'Any place will do.'); return;
     case 'memorylane': eggToast('Memory Lane', 'Not much has changed here.'); return;
@@ -34247,6 +34250,7 @@ const EGG_GROUPS = [
   ['Forwarding & hacking (December 2026)', ['oldnews', 'fresheyes']],
   ['Slapfall (v4.94)', ['openshut', 'coldfeet', 'dinnerbell']],
   ['Slapfall\'s Castle (v4.95)', ['humancannon', 'ownthrone']],
+  ['Freecam (December 2026)', ['selfie']],
   ['Block Blast (December 2026)', ['boardwipe', 'indecisive']],
   ['Saved Messages (December 2026)', ['memorylane', 'dejavu']],
   ['Chat search (December 2026)', ['haystack', 'backtopresent']],

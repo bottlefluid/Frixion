@@ -58,6 +58,11 @@ body.slapfall-open { overflow: hidden; }
 #slapfall .sf-b-jump { right: calc(128px + var(--sr)); bottom: 66px; width: 66px; height: 66px; }
 #slapfall .sf-b-act { right: calc(106px + var(--sr)); bottom: 142px; width: 60px; height: 60px; background: radial-gradient(circle at 42% 30%, #46a79c, #1f665f); }
 #slapfall .sf-b-act.on { background: radial-gradient(circle at 42% 30%, #f0bd4c, #b07b0e); color: var(--navy); }
+/* freecam: the camera flies, so there's a button down and none that slaps */
+#slapfall .sf-b-down { display: none; right: calc(42px + var(--sr)); bottom: 74px; width: 66px; height: 66px; }
+#slapfall.sf-free .sf-b-down { display: grid; } #slapfall.sf-free .sf-b-jump { right: calc(42px + var(--sr)); bottom: 156px; }
+#slapfall.sf-free :is(.sf-b-slap, .sf-b-act), .sf-free :is(.sf-lock, .sfu-ability) { display: none !important; }
+#slapfall.sf-free .sfu-prompt { pointer-events: auto; cursor: pointer; }
 #slapfall .sf-b.down { transform: scale(.93); opacity: 1; }
 /* the menus that leave room beside them: the stick and jump stay in reach while they're open */
 #slapfall.sf-touch:has(.sfu.is-open :is(.is-settings, .is-convert, .is-invite)) .sf-pad { z-index: 31; } #slapfall.sf-touch:has(.sfu.is-open) :is(.sf-b-slap, .sf-b-act) { display: none; } #slapfall.sf-touch:has(.sfu.is-open) .sf-b-jump { right: calc(22px + var(--sr)); bottom: 40px; }
@@ -69,10 +74,10 @@ body.slapfall-open { overflow: hidden; }
 #slapfall .sf-out:active { background: #8F2D1D; }
 
 /* ---------- chat: Overcontrol RNG's (../ocrng/chat.js, chat.css), beside the Menu and chat buttons ---------- */
-#slapfall .oc-chat { top: 10px; left: calc(168px + var(--sl)); width: max(250px, min(330px, calc(var(--w) * .25))); }
+#slapfall .oc-chat { top: 10px; left: calc(216px + var(--sl)); width: max(250px, min(330px, calc(var(--w) * .25))); }
 @media (max-width: 1180px) { #slapfall .oc-chat { font-size: 13px; } }
-#slapfall.sf-touch .oc-chat { top: 5px; left: calc(102px + var(--sl)); width: min(250px, calc(var(--w) * .28)); }
-#slapfall.sf-touch:has(.sfu:not(.is-folded)) .oc-chat { left: calc(172px + var(--sl)); width: calc(min(250px, calc(var(--w) * .28)) - 70px); }   /* (the menus are out: beside them) */
+#slapfall.sf-touch .oc-chat { top: 5px; left: calc(148px + var(--sl)); width: min(250px, calc(var(--w) * .28)); }
+#slapfall.sf-touch:has(.sfu:not(.is-folded)) .oc-chat { left: calc(172px + var(--sl)); width: calc(min(250px, calc(var(--w) * .28)) - 24px); }   /* (the menus are out: beside them) */
 .sf-bubbles { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
 html[data-epilepsy] #slapfall .sf-hang { animation: none; } html[data-epilepsy] .sf-dark { transition: none; }
 @media (prefers-reduced-motion: reduce) { #slapfall .sf-hang { animation: none; } .sf-dark { transition: none; } }

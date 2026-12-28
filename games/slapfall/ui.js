@@ -14,6 +14,7 @@
 //   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'lowest' | 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
 // While a menu is open it keeps Esc, Tab, and 1 to 8 for the other menus. You can still walk and jump (slapfall.js).
 import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
+import { FREE_ICON } from '../ocrng/freecam.js';
 import { GLOVES, GLOVE, KINDS, BADGES, BADGE, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, BOTS, FROZEN, slapsPerHit, gloveIn } from './rules.js';
 import { createEmoteRing, RING_PLACES } from '../avatar/ring.js';
 
@@ -156,7 +157,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
       <filter id="sfu-fuzz" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".55" numOctaves="3" seed="2"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.5 0 0 0 -.62"/></filter>
       <pattern id="sfu-felt" width="64" height="64" patternUnits="userSpaceOnUse"><rect width="64" height="64" filter="url(#sfu-fuzz)"/></pattern></defs></svg>
     <div class="sfu-hud">
-      <div class="sfu-corner"><button type="button" class="sfu-menubtn" data-do="corner" aria-expanded="false" aria-haspopup="true" aria-label="Menu"><i></i><span>Menu</span></button><button type="button" class="sfu-menubtn sfu-talk" data-do="talk" aria-label="Chat"${val(touch) ? '' : ' title="Chat (/)"'}>${svg(24, 24, '<path d="M4 5.500h16v10H10l-4.500 3.500v-3.500H4z"/>')}</button><div class="sfu-drop" hidden>${btn('Back to the Lobby', 'lobby', { cls: 'plain' })}${btn('Leave Slapfall', 'leave', { cls: 'brick' })}</div></div>
+      <div class="sfu-corner"><button type="button" class="sfu-menubtn" data-do="corner" aria-expanded="false" aria-haspopup="true" aria-label="Menu"><i></i><span>Menu</span></button><button type="button" class="sfu-menubtn sfu-talk" data-do="talk" aria-label="Chat"${val(touch) ? '' : ' title="Chat (/)"'}>${svg(24, 24, '<path d="M4 5.500h16v10H10l-4.500 3.500v-3.500H4z"/>')}</button><button type="button" class="sfu-menubtn sfu-talk sfu-cam" data-do="freecam" aria-label="Freecam" aria-pressed="false"${val(touch) ? '' : ' title="Freecam (P)"'}>${svg(24, 24, FREE_ICON)}</button><div class="sfu-drop" hidden>${btn('Back to the Lobby', 'lobby', { cls: 'plain' })}${btn('Leave Slapfall', 'leave', { cls: 'brick' })}</div></div>
       <nav class="sfu-side" aria-label="Menus"><button type="button" class="sfu-fold" data-do="fold" aria-label="Menus"><i></i></button><div class="sfu-patches">${MENUS.map(([id, name, short], i) => `<button type="button" data-do="open" data-v="${id}" aria-label="${name}" class="sfu-one is-${id}" style="--i:${i}">${patch(id, i + 1)}${id === 'daily' ? '<b class="sfu-pin" hidden></b>' : ''}<span>${short || name}</span></button>`).join('')}</div></nav>
       <div class="sfu-tour" hidden></div><ol class="sfu-list" aria-label="Players here"></ol>
       <div class="sfu-low"><div class="sfu-prompt" hidden></div><div class="sfu-hp" role="img" hidden><i></i></div><div class="sfu-ability" hidden></div></div>
@@ -355,7 +356,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     open(v) { toggle(v); }, shut(v, at) { const b = at && document.elementsFromPoint(at.clientX, at.clientY).map(x => x.closest('.sfu-hud [data-do=open]')).find(Boolean); if (b) toggle(b.dataset.v); else close(); },   // (small screens: the buttons lie under the dark layer, and still work)
     back() { V.look = null; if (stopFx) stopFx(); draw(); }, corner() { corner(q('.sfu-drop').hidden); },
     fold() { folded = !folded; try { localStorage.setItem('slapfall.side', folded ? '1' : '0'); } catch (e) {} sound('click'); hud(); },
-    talk() { corner(false); if (act.chat) act.chat(); },
+    talk() { corner(false); if (act.chat) act.chat(); }, freecam() { corner(false); if (act.freecam) act.freecam(); },
     lobby() { corner(false); Promise.resolve().then(() => act.lobby()).catch(bad); }, leave() { corner(false); Promise.resolve().then(() => act.leave()).catch(bad); },
     tourOn() { Promise.resolve().then(() => act.joinTour(true)).catch(bad); }, tourOff() { Promise.resolve().then(() => act.joinTour(false)).catch(bad); },
     tab(v) { V.tab = v; V.look = null; V.find = ''; const f = room.querySelector('.sfu-find input'); if (f) f.value = ''; draw(); }, look(v) { V.look = { tab: V.tab || 'gloves', id: v }; draw(); room.querySelector('.sfu-hang').focus({ preventScroll: true }); },
