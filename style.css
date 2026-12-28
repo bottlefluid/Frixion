@@ -606,7 +606,7 @@ body.is-mobile #far-btn { min-height: 40px; padding: 0 18px; border-radius: 20px
 .reaction-pill:hover { border-color: var(--text-faint); }
 .reaction-pill.mine { background: var(--accent-soft); border-color: var(--accent); }
 .reaction-pill span { font-size: 11px; color: var(--text-muted); font-weight: 600; }
-.reaction-emoji-img { width: 16px; height: 16px; object-fit: contain; }
+.reaction-emoji-img { width: 16px; height: 16px; object-fit: cover; border-radius: 4px; }
 
 .react-popover {
   position: fixed; z-index: 200; background: var(--bg-floating); border-radius: 8px;
@@ -618,7 +618,7 @@ body.is-mobile #far-btn { min-height: 40px; padding: 0 18px; border-radius: 20px
   flex-direction: column; gap: 0; padding: 10px 10px 0; overflow: hidden;
 }
 .full-react-popover .ep-search input { margin-bottom: 8px; }
-.full-react-popover .ep-scroll { max-height: none; flex: 1; overflow-y: auto; padding-bottom: 10px; }
+.full-react-popover .ep-scroll { height: auto; min-height: 0; flex: 1; }
 
 /* ---- mobile long-press message action sheet ---- */
 .action-sheet-backdrop {
@@ -752,7 +752,7 @@ body.action-sheet-open { overflow: hidden; }
    keyboard and popping the separate floating emoji-picker-panel open) */
 .ck-emoji-scroll { max-height: 148px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
 .ck-emoji-key { font-size: 20px; }
-.ck-emoji-key img { width: 22px; height: 22px; object-fit: contain; display: block; }
+.ck-emoji-key img { width: 24px; height: 24px; object-fit: cover; border-radius: 6px; display: block; }
 /* the popover the keyboard's own "Quick Text" tool-row button opens */
 .ck-quicktext-popover {
   position: fixed; z-index: 250; background: var(--bg-floating); border-radius: 8px; padding: 6px;
@@ -860,10 +860,11 @@ html:not([data-liquid-glass]) .mht-menu {
 /* Anchored to the right, matching where the emoji/GIF/sticker buttons
    actually sit in the composer, instead of popping up over on the left. */
 #emoji-picker-panel {
-  position: absolute; bottom: 74px; right: 16px; width: 340px; max-width: calc(100% - 32px);
+  position: absolute; bottom: 74px; right: 16px; width: 384px; max-width: calc(100% - 32px);
   background: var(--bg-floating); border-radius: 8px; padding: 12px 12px 0; box-shadow: 0 8px 30px var(--shadow-color); z-index: 50;
   display: flex; flex-direction: column;
 }
+html:not([data-liquid-glass]) :is(#emoji-picker-panel, #sticker-picker-panel, #gif-picker-panel, .full-react-popover) { border: 1px solid color-mix(in srgb, var(--text-normal) 15%, transparent); }   /* (in dark Shop themes the panel had no edge) */
 /* Reused for picking a poll answer's emoji — floats near the answer row's
    emoji button, above the poll modal, instead of its usual composer spot. */
 #emoji-picker-panel.ep-anchored { position: fixed; bottom: auto; right: auto; z-index: 220; }
@@ -877,15 +878,17 @@ html:not([data-liquid-glass]) .mht-menu {
   width: 100%; padding: 8px 10px; border-radius: 4px; border: none; background: var(--bg-input);
   color: var(--text-normal); font-size: 14px; outline: none; margin-bottom: 10px;
 }
-.ep-cats { display: flex; gap: 2px; border-bottom: 1px solid var(--divider); padding-bottom: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-.ep-cat-btn { font-size: 16px; padding: 4px 6px; border-radius: 6px; line-height: 1; }
-.ep-cat-btn:hover { background: var(--bg-modifier-hover); }
-.ep-scroll { max-height: 240px; overflow-y: auto; padding-bottom: 10px; }
-.ep-section-label { font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-muted); margin: 8px 0 6px; }
+.ep-cats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; border-bottom: 1px solid color-mix(in srgb, var(--text-normal) 12%, transparent); padding-bottom: 8px; flex-shrink: 0; }
+.ep-cat-btn { display: flex; align-items: center; justify-content: center; height: 32px; padding: 0; border-radius: 6px; color: var(--text-muted); transition: color .12s, background .12s; }
+.ep-cat-btn:hover { background: var(--bg-modifier-hover); color: var(--text-normal); }
+.ep-cat-btn.on { background: color-mix(in srgb, var(--text-normal) 14%, transparent); color: var(--text-normal); }
+.ep-scroll { height: min(290px, 40vh); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0 22px; -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent); mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
+.ep-section-label { font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-muted); margin: 10px 4px 4px; }
 .ep-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
-.ep-grid button { display: flex; align-items: center; justify-content: center; font-size: 20px; height: 32px; padding: 0; border-radius: 6px; text-align: center; line-height: 1; }
+.ep-grid button { display: flex; align-items: center; justify-content: center; font-size: 25px; height: 40px; min-width: 0; padding: 0; border-radius: 8px; text-align: center; line-height: 1; }
 .ep-grid button:hover { background: var(--bg-modifier-hover); }
-.ep-grid img { width: 22px; height: 22px; object-fit: contain; }
+.ep-grid img { width: 28px; height: 28px; object-fit: cover; border-radius: 7px; }
+.ep-grid img.whole { object-fit: contain; border-radius: 0; }
 .ep-empty { grid-column: 1 / -1; font-size: 12px; color: var(--text-faint); padding: 6px 2px; }
 
 /* ---- member sidebar (3rd/4th col) ---- */
@@ -5184,6 +5187,7 @@ html[data-liquid-glass] .modal-box, html[data-liquid-glass] .server-menu, html[d
 /* light theme: white glass, because its writing is dark */
 html[data-liquid-glass] body.theme-light { --glass-tint: rgba(248, 249, 252, calc(.62 + var(--glass-a, .34) * .38)); }
 html[data-liquid-glass] body.theme-light :is(.modal-box, .server-menu, .action-sheet, .toast) { color: var(--text-normal); }
+html[data-liquid-glass] body:not(.theme-light) .ep-search input::placeholder { color: rgba(255,255,255,.62); }
 html[data-liquid-glass] body.theme-light :is(.modal-box :is(.fld-input, input[type="text"], input[type="password"], textarea), .ep-search input) { background: rgba(0,0,0,.05) !important; border-color: rgba(0,0,0,.16); color: var(--text-normal); }
 html[data-liquid-glass] body.theme-light .server-menu-item:is(:hover, :focus-visible):not(.danger) { background: rgba(0,0,0,.09); color: var(--text-normal); }
 /* phone: the floating pills turn to glass as well */
@@ -10024,6 +10028,10 @@ body.is-mobile :is(.modal-box, .ds-settings-layer) :is(textarea:not(.profile-not
 .pm-add-box .bank-sec-title:first-child { margin-top: 0; }
 @media (max-width: 760px) { .profile-side { padding-left: 24px; padding-right: 24px; } }   /* the tabs start where the profile above them does */
 .pvis-head .setting-desc { margin: 4px 0 0; font-weight: 400; font-size: 13px; line-height: 1.4; color: var(--text-muted); }   /* (it was as bold as its heading) */
+body.is-mobile .ep-cat-btn { height: 38px; } body.is-mobile .ep-cat-btn svg { width: 22px; height: 22px; }
+body.is-mobile .ep-scroll .ep-grid button { height: 44px; font-size: 29px; } body.is-mobile .ep-scroll .ep-grid button:hover { background: none; } body.is-mobile .ep-scroll .ep-grid button:active { background: var(--bg-modifier-hover); }
+body.is-mobile .ep-scroll .ep-grid img { width: 31px; height: 31px; border-radius: 8px; } body.is-mobile .ep-scroll .ep-grid img.whole { border-radius: 0; }
+body.is-mobile #main-col:has(:is(#emoji-picker-panel, #sticker-picker-panel, #gif-picker-panel):not(.hidden, .ep-anchored)) .typing-indicator { visibility: hidden; }   /* (its letters stuck out below the panel) */
 body.is-mobile :is(#emoji-picker-panel, #sticker-picker-panel, #gif-picker-panel):not(.ep-anchored) { left: 8px; right: 8px; width: auto; max-width: none; }   /* (8px on one side and 24px on the other) */
 
 /* a name with tags behind it (nameSpan() in script.js): when the row wraps, every line starts at the name's edge */

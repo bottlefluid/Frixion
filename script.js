@@ -3454,6 +3454,7 @@ const UPDATES = [
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
   { date: '2026-12-28', notes: [
+    'Emoji picker: it opens with the ones you used last, custom emojis all have the same size, and the tabs show where you are. The same picker is used for reactions and polls.',
     '/jail: type it in any chat to put yourself in solitary confinement for a day. You can\'t undo it.',
     'Freecam in Overcontrol RNG and Slapfall: press P, the camera button or type /freecam, and the camera flies around freely while your character stays where it is. The same again brings it back.',
     'Many limited banners, nameplates, avatar decorations and masks move now. In lists they move while your mouse is over the row, and Epilepsy mode keeps them still.',
@@ -11583,7 +11584,7 @@ $('sticker-btn').onclick = (e) => {
   $('custom-keyboard').classList.add('hidden');
   $('composer-action-menu').classList.add('hidden');
   $('sticker-picker-panel').classList.toggle('hidden');
-  renderStickerGrid();
+  renderStickerGrid(); placePicker('sticker-picker-panel');
 };
 
 // ============================================================
@@ -11669,7 +11670,7 @@ $('gif-btn').onclick = (e) => {
   $('composer-action-menu').classList.add('hidden');
   const willOpen = $('gif-picker-panel').classList.contains('hidden');
   $('gif-picker-panel').classList.toggle('hidden');
-  if (willOpen) { $('gif-search').value = ''; klipySearch(''); }
+  if (willOpen) { $('gif-search').value = ''; klipySearch(''); placePicker('gif-picker-panel'); }
 };
 document.addEventListener('click', (e) => {
   if (!$('sticker-picker-panel').contains(e.target) && !e.target.closest('#sticker-btn')) $('sticker-picker-panel').classList.add('hidden');
@@ -15745,49 +15746,21 @@ function toggleReactPopover(anchorEl, msgId) {
   pop.innerHTML = `
     <div class="ep-search"><input type="text" class="rp-search" placeholder="Search emoji"></div>
     <div class="ep-cats rp-cats"></div>
-    <div class="ep-scroll">
-      <div class="ep-section-label">Custom</div>
-      <div class="ep-grid rp-custom-grid"></div>
-      <div class="rp-standard-sections"></div>
-    </div>`;
+    <div class="ep-scroll"></div>`;
   document.body.appendChild(pop);
 
   const r = anchorEl.getBoundingClientRect();
-  const pw = 320, ph = Math.min(360, window.innerHeight - 16);
+  const pw = Math.min(384, window.innerWidth - 16), ph = Math.min(400, window.innerHeight - 16);
   pop.style.width = pw + 'px';
-  pop.style.maxHeight = ph + 'px';
+  pop.style.height = ph + 'px';
   pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pw - 8)) + 'px';
   pop.style.top = Math.max(8, Math.min(r.top - ph - 8, window.innerHeight - ph - 8)) + 'px';
 
-  const doReact = (emojiKey) => { toggleReaction(msgId, emojiKey); closeReactPopover(); };
-
-  function renderGrids(q) {
-    q = (q || '').toLowerCase();
-    const customNames = Object.keys(customEmojis).filter(n => !q || n.includes(q)).sort();
-    const customWrap = pop.querySelector('.rp-custom-grid');
-    customWrap.innerHTML = customNames.length
-      ? customNames.map(n => `<button type="button" title=":${esc(n)}:"><img src="${esc(customEmojis[n].dataUrl)}" alt=":${esc(n)}:"></button>`).join('')
-      : `<div class="ep-empty">${q ? 'No matches' : 'No custom emoji yet'}</div>`;
-    customWrap.querySelectorAll('button').forEach((btn, i) => { btn.onclick = () => doReact(`:${customNames[i]}:`); });
-
-    const sectionsWrap = pop.querySelector('.rp-standard-sections');
-    sectionsWrap.innerHTML = EMOJI_CATEGORIES.map(cat => {
-      const names = Object.keys(cat.items).filter(n => !q || n.includes(q));
-      if (!names.length) return '';
-      return `<div class="ep-section-label" id="rp-sec-${cat.key}">${esc(cat.label)}</div>
-        <div class="ep-grid">${names.map(n => `<button type="button" title=":${esc(n)}:">${cat.items[n]}</button>`).join('')}</div>`;
-    }).join('') || '<div class="ep-empty">No emoji match "' + esc(q) + '"</div>';
-    sectionsWrap.querySelectorAll('button').forEach(btn => { btn.onclick = () => doReact(btn.textContent); });
-  }
-
-  pop.querySelector('.rp-cats').innerHTML = EMOJI_CATEGORIES.map(cat => `<button type="button" class="ep-cat-btn" data-cat="${cat.key}" title="${esc(cat.label)}">${cat.icon}</button>`).join('');
-  pop.querySelectorAll('.rp-cats .ep-cat-btn').forEach(btn => {
-    btn.onclick = () => { const t = pop.querySelector('#rp-sec-' + btn.dataset.cat); if (t) t.scrollIntoView({ block: 'start' }); };
-  });
   const searchInput = pop.querySelector('.rp-search');
-  searchInput.addEventListener('input', () => renderGrids(searchInput.value));
-  renderGrids('');
-  setTimeout(() => searchInput.focus(), 0);
+  const fill = () => fillEmojiPicker(pop.querySelector('.rp-cats'), pop.querySelector('.ep-scroll'), searchInput, e => { toggleReaction(msgId, e); closeReactPopover(); });
+  searchInput.addEventListener('input', fill);
+  fill();
+  if (!isMobile()) setTimeout(() => searchInput.focus(), 0);
 
   openReactPopover = pop;
   setTimeout(() => document.addEventListener('click', outsideReactClose), 0);
@@ -16119,17 +16092,17 @@ function openPollEmojiPicker(row, btn) {
   $('gif-picker-panel').classList.add('hidden');
   $('composer-action-menu').classList.add('hidden');
   panel.classList.add('ep-anchored');
-  const r = btn.getBoundingClientRect();
-  const popW = 340, popH = 320;
+  panel.classList.remove('hidden');
+  panel.style.bottom = '';
+  $('emoji-search').value = '';
+  renderEmojiPickerGrids();
+  const r = btn.getBoundingClientRect(), box = panel.getBoundingClientRect(), popW = box.width, popH = box.height;
   let left = Math.min(r.left, window.innerWidth - popW - 8);
   left = Math.max(8, left);
   let top = r.bottom + 6;
   if (top + popH > window.innerHeight - 8) top = Math.max(8, r.top - popH - 6);
   panel.style.left = `${left}px`;
   panel.style.top = `${top}px`;
-  panel.classList.remove('hidden');
-  $('emoji-search').value = '';
-  renderEmojiPickerGrids();
 }
 function closePollEmojiPicker() { closeEmojiPickerPanel(); }
 
@@ -19007,6 +18980,71 @@ if (isMobile()) {
   });
 }
 
+// ---- the inside of the emoji picker: the same for the message box, poll answers and reactions ----
+// Every emoji is a button with data-e: the emoji itself, or :name: for a custom one. pick(e) gets that.
+const EMOJI_TAB_ICONS = {
+  recent: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.200V12l3.200 2"/>',
+  custom: '<path d="M12 3.700l2.600 5.200 5.700.8-4.100 4 1 5.700-5.200-2.700-5.200 2.700 1-5.700-4.100-4 5.700-.8z"/>',
+  smileys: '<circle cx="12" cy="12" r="8.500"/><path d="M8.300 14c.8 1.300 2.100 2 3.700 2s2.900-.7 3.700-2"/><path d="M9 9.700v.6M15 9.700v.6"/>',
+  people: '<circle cx="12" cy="8" r="3.700"/><path d="M4.700 19.800c.9-3.800 3.700-5.700 7.300-5.700s6.400 1.900 7.300 5.700"/>',
+  animals: '<path d="M12 12.600c-2.500 0-4.800 2.200-4.800 4.500 0 1.500 1.100 2.400 2.500 2.400.9 0 1.500-.4 2.300-.4s1.400.4 2.300.4c1.400 0 2.500-.9 2.500-2.400 0-2.300-2.300-4.500-4.800-4.500z"/><path d="M5.200 10.300v.9M9.300 6v1.200M14.700 6v1.200M18.800 10.300v.9" stroke-width="2.800"/>',
+  food: '<path d="M3.600 7.600c5.300-3.400 11.500-3.400 16.800 0L12 20.500z"/><path d="M5.800 11c4-2.300 8.400-2.300 12.400 0"/><path d="M10.200 13.200v.1M13.600 14.400v.1" stroke-width="2.600"/>',
+  activities: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500v17M6.100 6c2.400 3.600 2.400 8.400 0 12M17.900 6c-2.400 3.600-2.400 8.400 0 12"/>',
+  travel: '<path d="M4 12l1.700-4.700A2 2 0 0 1 7.600 6h8.800a2 2 0 0 1 1.900 1.300L20 12v6.500h-2.800V17H6.800v1.500H4zM4 12h16"/><path d="M7.600 14.500v.1M16.400 14.500v.1" stroke-width="2.600"/>',
+  objects: '<path d="M9.300 17.500c0-1.500-.4-2.200-1.300-3.100a5.900 5.900 0 1 1 8 0c-.9.9-1.300 1.600-1.300 3.100zM10 20.500h4"/>',
+  symbols: '<path d="M12 19.800S4.200 15.300 4.200 9.600A4.200 4.200 0 0 1 12 7.400a4.200 4.200 0 0 1 7.800 2.200c0 5.700-7.800 10.200-7.800 10.200z"/>',
+};
+const EMOJI_NAMES = new Map(EMOJI_CATEGORIES.flatMap(cat => Object.entries(cat.items).map(([n, e]) => [e, n])));
+const recentEmojiKey = () => 'frixion_recent_emoji_' + myUid;
+function recentEmojis() {
+  let list = []; try { list = JSON.parse(localStorage.getItem(recentEmojiKey())); } catch (e) {}
+  return (Array.isArray(list) ? list : []).filter(e => typeof e === 'string' && (EMOJI_NAMES.has(e) || (/^:.+:$/.test(e) && customEmojis[e.slice(1, -1)]))).slice(0, 16);
+}
+function noteRecentEmoji(e) {
+  const list = [e, ...recentEmojis().filter(x => x !== e)].slice(0, 16);
+  try { localStorage.setItem(recentEmojiKey(), JSON.stringify(list)); } catch (err) {}
+  if (list.length === 16) eggFindOnce('fullhouse');
+}
+// A picture that isn't square fills its place, so that all are the same size. One with see-through corners (a logo) stays whole.
+function fitEmojiPicture(img) {
+  const w = img.naturalWidth, h = img.naturalHeight; if (!w || !h || Math.abs(w / h - 1) < .06) return;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 12; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 12, 12);
+    const d = g.getImageData(0, 0, 12, 12).data; if ([3, 47, 531, 575].filter(i => d[i] < 40).length > 1) img.classList.add('whole');
+  } catch (e) {}
+}
+function fillEmojiPicker(tabs, scroll, search, pick) {
+  const q = (search.value || '').trim().toLowerCase().replace(/\s+/g, '_'), hit = n => !q || n.includes(q);
+  const custom = n => ({ e: `:${n}:`, n, html: `<img src="${esc(customEmojis[n].dataUrl)}" alt=":${esc(n)}:" draggable="false">` }), plain = (e, n) => ({ e, n, html: e });
+  const parts = [
+    { key: 'recent', label: 'Recent', list: q ? [] : recentEmojis().map(e => (EMOJI_NAMES.has(e) ? plain(e, EMOJI_NAMES.get(e)) : custom(e.slice(1, -1)))) },
+    { key: 'custom', label: 'Custom', list: Object.keys(customEmojis).filter(hit).sort().map(custom) },
+    ...EMOJI_CATEGORIES.map(cat => ({ key: cat.key, label: cat.label, list: Object.keys(cat.items).filter(hit).map(n => plain(cat.items[n], n)) })),
+  ].filter(p => p.list.length);
+  scroll.innerHTML = parts.map(p => `<div class="ep-section-label" data-sec="${p.key}">${p.label}</div><div class="ep-grid" data-grid="${p.key}">${p.list.map(x => `<button type="button" title=":${esc(x.n)}:" data-e="${esc(x.e)}">${x.html}</button>`).join('')}</div>`).join('')
+    || `<div class="ep-empty">No emoji match "${esc(search.value.trim())}"</div>`;
+  scroll.scrollTop = 0;
+  if (!q) tabs.innerHTML = parts.map(p => `<button type="button" class="ep-cat-btn" data-cat="${p.key}" title="${p.label}" aria-label="${p.label}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round">${EMOJI_TAB_ICONS[p.key]}</svg></button>`).join('');
+  const labels = () => [...scroll.querySelectorAll('.ep-section-label')], at = l => l.offsetTop - scroll.offsetTop;
+  const mark = () => {
+    const all = labels(), end = scroll.scrollTop > 0 && scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2, on = !all.length || search.value.trim() ? null : end ? all[all.length - 1] : [...all].reverse().find(l => at(l) <= scroll.scrollTop + 12) || all[0];
+    tabs.querySelectorAll('.ep-cat-btn').forEach(b => b.classList.toggle('on', !!on && b.dataset.cat === on.dataset.sec));
+  };
+  scroll.onscroll = mark; mark();
+  scroll.querySelectorAll('img').forEach(img => { if (img.complete) fitEmojiPicture(img); else img.onload = () => fitEmojiPicture(img); });
+  scroll.onclick = ev => { const b = ev.target.closest('button[data-e]'); if (b) { noteRecentEmoji(b.dataset.e); pick(b.dataset.e); } };
+  tabs.onclick = ev => {
+    const b = ev.target.closest('.ep-cat-btn'); if (!b) return; ev.stopPropagation(); const key = b.dataset.cat;
+    if (search.value) { search.value = ''; fillEmojiPicker(tabs, scroll, search, pick); }
+    const l = labels().find(x => x.dataset.sec === key); if (l) { scroll.scrollTop = at(l) - 4; mark(); }
+  };
+}
+// The pickers stand right above the message box, whatever is around it (a reply bar, the edge of a phone).
+function placePicker(id) {
+  const panel = $(id), wrap = panel.offsetParent; if (!wrap || panel.classList.contains('ep-anchored')) return;
+  panel.style.bottom = Math.round(wrap.clientHeight - $('composer').offsetTop + 8) + 'px';
+}
+
 // ---- emoji picker (composer, and reused for poll-answer emojis) ----
 // emojiPickerTarget is null when the panel is feeding the composer (its
 // normal job); it's set to {type:'poll', row, btn} while it's anchored
@@ -19023,13 +19061,13 @@ function applyEmojiPick(pick) {
   const el = (ckField && ckField.el) || $('composer-input');
   if (pick.custom) insertAtCursor(el, `:${pick.custom}:`);
   else insertAtCursor(el, pick.native);
+  placePicker('emoji-picker-panel');   // (the box may have grown by a line)
 }
 function closeEmojiPickerPanel() {
   const panel = $('emoji-picker-panel');
   panel.classList.add('hidden');
   panel.classList.remove('ep-anchored');
-  panel.style.left = '';
-  panel.style.top = '';
+  panel.style.left = panel.style.top = panel.style.bottom = '';
   emojiPickerTarget = null;
 }
 function emojiPickerOutsideClick(e) {
@@ -19039,35 +19077,8 @@ function emojiPickerOutsideClick(e) {
   }
 }
 function renderEmojiPickerGrids() {
-  const q = ($('emoji-search').value || '').toLowerCase();
-  const clearSlot = $('ep-poll-clear');
-  clearSlot.classList.toggle('hidden', !(emojiPickerTarget && emojiPickerTarget.type === 'poll' && emojiPickerTarget.row.dataset.emoji));
-
-  const customWrap = $('ep-custom-grid');
-  const customNames = Object.keys(customEmojis).filter(n => !q || n.includes(q)).sort();
-  customWrap.innerHTML = customNames.length
-    ? customNames.map(n => `<button type="button" title=":${esc(n)}:"><img src="${esc(customEmojis[n].dataUrl)}" alt=":${esc(n)}:"></button>`).join('')
-    : `<div class="ep-empty">${q ? 'No matches' : 'No custom emoji yet'}</div>`;
-  customWrap.querySelectorAll('button').forEach((btn, i) => { btn.onclick = () => applyEmojiPick({ custom: customNames[i] }); });
-
-  const sectionsWrap = $('ep-standard-sections');
-  sectionsWrap.innerHTML = EMOJI_CATEGORIES.map(cat => {
-    const names = Object.keys(cat.items).filter(n => !q || n.includes(q));
-    if (!names.length) return '';
-    return `<div class="ep-section-label" id="ep-sec-${cat.key}">${esc(cat.label)}</div>
-      <div class="ep-grid">${names.map(n => `<button type="button" title=":${esc(n)}:">${cat.items[n]}</button>`).join('')}</div>`;
-  }).join('') || '<div class="ep-empty">No emoji match "' + esc(q) + '"</div>';
-  sectionsWrap.querySelectorAll('button').forEach(btn => {
-    btn.onclick = () => applyEmojiPick({ native: btn.textContent });
-  });
-
-  $('ep-cats').innerHTML = EMOJI_CATEGORIES.map(cat => `<button type="button" class="ep-cat-btn" data-cat="${cat.key}" title="${esc(cat.label)}">${cat.icon}</button>`).join('');
-  $('ep-cats').querySelectorAll('.ep-cat-btn').forEach(btn => {
-    btn.onclick = () => {
-      const target = $('ep-sec-' + btn.dataset.cat);
-      if (target) target.scrollIntoView({ block: 'start' });
-    };
-  });
+  $('ep-poll-clear').classList.toggle('hidden', !(emojiPickerTarget && emojiPickerTarget.type === 'poll' && emojiPickerTarget.row.dataset.emoji));
+  fillEmojiPicker($('ep-cats'), $('ep-scroll'), $('emoji-search'), e => applyEmojiPick(EMOJI_NAMES.has(e) ? { native: e } : { custom: e.slice(1, -1) }));
 }
 $('ep-poll-clear-btn').onclick = () => {
   if (!emojiPickerTarget || emojiPickerTarget.type !== 'poll') return;
@@ -19090,7 +19101,7 @@ $('emoji-picker-btn').onclick = (e) => {
   const willOpen = panel.classList.contains('hidden');
   panel.classList.toggle('hidden');
   if (isMobile() && useCustomKeyboard()) $('custom-keyboard').classList.toggle('hidden', willOpen);
-  if (willOpen) { $('emoji-search').value = ''; renderEmojiPickerGrids(); if (!isMobile() || !useCustomKeyboard()) $('emoji-search').focus(); }
+  if (willOpen) { $('emoji-search').value = ''; renderEmojiPickerGrids(); placePicker('emoji-picker-panel'); if (!isMobile()) $('emoji-search').focus(); }   // (on a phone that would open the keyboard)
 };
 $('emoji-search').addEventListener('input', renderEmojiPickerGrids);
 document.addEventListener('click', emojiPickerOutsideClick);
@@ -33717,6 +33728,7 @@ const EGGS = [
   // v4.95 (Slapfall's Castle)
   { id: 'humancannon', t: 'e', name: 'Human Cannonball', how: 'Shoot yourself out of the Castle\'s cannon in Slapfall.', hint: 'Slapfall\'s cannon isn\'t only for cannonballs.' },
   { id: 'ownthrone', t: 'm', name: 'Heavy Is the Head', how: 'Stand still on the throne in Slapfall\'s Castle for 10 seconds.', hint: 'The Castle in Slapfall has an empty seat.' },
+  { id: 'fullhouse', t: 'm', name: 'Full House', how: 'Use 16 different emojis from the emoji picker, so that Recent is full.', hint: 'The emoji picker remembers what you like. How much fits in there?' },
   { id: 'selfjail', t: 'm', name: 'Self-Imprisonment', how: 'Type /jail in any chat and press Enter on the warning.', hint: 'The FBI isn\'t the only way into solitary.' },
   { id: 'selfie', t: 'e', name: 'Hello, Me', how: 'Start Freecam in Overcontrol RNG or Slapfall, fly in front of your own face, and wave (/e wave).', hint: 'In Freecam you can wave at someone you know.' },
   // Block Blast
@@ -34120,6 +34132,7 @@ function eggEffect(id, first) {
     case 'dinnerbell': eggToast('Dinner Bell', 'Nobody is coming to eat.'); return;
     case 'humancannon': eggToast('Human Cannonball', 'Mind the landing.'); return;
     case 'ownthrone': eggToast('Heavy Is the Head', 'There is no crown yet.'); return;
+    case 'fullhouse': eggToast('Full House', '16 different ones.'); return;
     case 'selfjail': eggToast('Self-Imprisonment', 'See you tomorrow.'); return;
     case 'selfie': eggToast('Hello, Me', 'Your character waved back.'); return;
     case 'boardwipe': eggToast('Not a Block Left', 'All 64 cells are empty.'); return;
@@ -34279,6 +34292,7 @@ const EGG_GROUPS = [
   ['Slapfall\'s Castle (v4.95)', ['humancannon', 'ownthrone']],
   ['Freecam (December 2026)', ['selfie']],
   ['Solitary by choice (December 2026)', ['selfjail']],
+  ['Emoji picker (December 2026)', ['fullhouse']],
   ['Block Blast (December 2026)', ['boardwipe', 'indecisive']],
   ['Saved Messages (December 2026)', ['memorylane', 'dejavu']],
   ['Chat search (December 2026)', ['haystack', 'backtopresent']],

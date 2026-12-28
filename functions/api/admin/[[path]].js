@@ -1439,6 +1439,7 @@ const EGGS = {
   highfive: 'e', goldencoco: 'm',                                          // v4.91: Slapfall (a wave on the giant hand, a golden coconut)
   oldnews: 'e', fresheyes: 'e',                                            // v4.93: a forward of something more than 5 days old, all 3 new pictures in one hack
   openshut: 'e', coldfeet: 'm', dinnerbell: 'e',                           // v4.94: Slapfall (Daily Rewards opened and closed 5 times, 15 seconds still on the ice, the gong rung 5 times)
+  fullhouse: 'm',                                                          // December 2026: the emoji picker's Recent is full (16 different ones)
   selfjail: 'm',                                                           // #154: /jail, a day of solitary by choice
   selfie: 'e',                                                             // Freecam in the 3D games: waved at your own face
   humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
