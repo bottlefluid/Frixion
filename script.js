@@ -237,9 +237,14 @@ function frixionAttachmentUrl(u, path = ATTACHMENT_PATH) {
 }
 // Profile pictures show from frx-attachments.pages.dev/pfp/<id> the same way, so copying one gives that link instead of a
 // cloudinary.com one; if the host can't load it, it swaps back to Cloudinary like an attachment does.
+const pfpAttrs = new Map();   // (the last few hundred: a chat asks for the same faces over and over)
 function pfpImgAttrs(u) {
+  if (pfpAttrs.has(u)) return pfpAttrs.get(u);
   const raw = safeUrl(u, 'image') || DEFAULT_AVATAR_URL, shown = frixionAttachmentUrl(raw, PFP_PATH);
-  return `src="${esc(shown)}"${shown !== raw ? ` data-cdn-src="${esc(raw)}"` : ''}`;
+  const attrs = `src="${esc(shown)}"${shown !== raw ? ` data-cdn-src="${esc(raw)}"` : ''}`;
+  if (pfpAttrs.size > 400) pfpAttrs.clear();
+  pfpAttrs.set(u, attrs);
+  return attrs;
 }
 document.addEventListener('error', (e) => {
   const img = e.target;
@@ -3442,6 +3447,15 @@ const BATCHES = [
     'Threads: a new name shows for everyone right away.',
     'Frixion also starts in browsers that block cookies.',
     'Small fixes in chats, servers, the Shop, the Bank, Jail and the Terminal.',
+    'Search goes through the whole chat, not only the messages that are loaded. Jump on a result opens the chat at that message.',
+    'Scrolling far up in a chat stays fast. Jump to Present goes back to the newest message.',
+    'Every chat keeps its own draft when you switch to another one.',
+    'Drop files anywhere in a chat to add them to your message.',
+    'A voice message that failed to send can be sent again.',
+    'Escape closes the window on top.',
+    'Logging in works with your username in any capitals.',
+    'Dark theme: times and "(edited)" are easier to read.',
+    'Bank: an incomplete card number no longer counts as a declined payment.',
   ] },
   { date: '2026-12-27', notes: [
     'Slapfall and Overcontrol RNG load faster, most of all on older computers.',
@@ -3723,7 +3737,11 @@ function subscribeCustomDecorations() {
 function subscribeCustomThemes() {
   catalogUnsubs.push(db.collection('shopThemes').onSnapshot(snap => {
     const items = [];
-    snap.forEach(d => items.push(cleanCatalogItem({ id: d.id, ...d.data() })));
+    snap.forEach(d => {   // (a theme always has 3 background colors here, also one that was saved by hand without them)
+      const it = cleanCatalogItem({ id: d.id, bg: [], ...d.data() });
+      while (it.bg.length < 3) it.bg.push(it.bg[it.bg.length - 1] || '#1e1f22');
+      items.push(it);
+    });
     customThemes = items;
     customThemesLoaded = true;
     // The profile snapshot usually lands before this catalog does, so an
@@ -4834,15 +4852,22 @@ function deviceClock24() {
 const CLOCK_24 = deviceClock24();
 // The options for any time Frixion writes: clockOpts({ hour: 'numeric', minute: '2-digit' }).
 function clockOpts(o = {}) { return CLOCK_24 === null ? o : { ...o, ...(CLOCK_24 ? { hourCycle: 'h23' } : { hour12: true }) }; }
+// (toLocaleString makes its writer anew every time, which is slow in a chat with a thousand messages: these are kept, one per
+// offset from UTC, so a computer that travels still gets its own time)
+const dateWriters = new Map();
+function writeDate(d, kind, opts) {
+  if (isNaN(d)) return 'Invalid Date';
+  const key = kind + d.getTimezoneOffset();
+  if (!dateWriters.has(key)) dateWriters.set(key, new Intl.DateTimeFormat([], opts));
+  return dateWriters.get(key).format(d);
+}
 function timeStr(ts) {
   if (!ts) return '';
-  const d = ts.toDate ? ts.toDate() : new Date(ts);
-  return d.toLocaleTimeString([], clockOpts({ hour: 'numeric', minute: '2-digit' }));
+  return writeDate(ts.toDate ? ts.toDate() : new Date(ts), 'time', clockOpts({ hour: 'numeric', minute: '2-digit' }));
 }
 function dayStr(ts) {
   if (!ts) return '';
-  const d = ts.toDate ? ts.toDate() : new Date(ts);
-  return d.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' });
+  return writeDate(ts.toDate ? ts.toDate() : new Date(ts), 'day', { month: 'long', day: 'numeric', year: 'numeric' });
 }
 const profileInFlight = new Map();
 function refreshProfileBg(uid) {
@@ -5555,6 +5580,44 @@ function renderSecurityLog() {
     ${list.slice().reverse().map(x => `<div class="seclog-row">${esc(securityLogLine(x))}</div>`).join('')}` : '';
 }
 document.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => closeModal(el.dataset.close)));
+// Escape closes the window on top, like a click on its X. A window with a rule of its own (unsaved changes, an answer that is
+// awaited) keeps it: every other listener has its turn first, and what one of them closed or held back (preventDefault) is left
+// alone. A window without an X stays. With no window open it puts away the small menus and pickers.
+const windowOnTop = () => {
+  for (const el of document.elementsFromPoint(innerWidth / 2, innerHeight / 2)) {
+    const w = el.closest('.modal-overlay');
+    if (w) return w.matches('.hidden, .sheet-closing, .closing') ? null : w;
+    let top = el;
+    while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
+    const r = top.getBoundingClientRect();
+    if (r.width >= innerWidth - 2 && r.height >= innerHeight - 2) return null;   // (the app or a game; not a toast or a tip)
+  }
+  return null;
+};
+function closeSmallMenu() {
+  if (imgMenu) { closeImageMenu(); return true; }
+  if (openActionSheet) { closeActionSheet(); return true; }
+  if (openReactPopover) { closeReactPopover(); return true; }
+  return false;
+}
+const PICKERS = ['emoji-picker-panel', 'sticker-picker-panel', 'gif-picker-panel', 'composer-action-menu', 'inbox-popover', 'help-popover'];
+function closePickers() {
+  const open = PICKERS.map(id => $(id)).filter(el => el && !el.classList.contains('hidden'));
+  open.forEach(el => el.classList.add('hidden'));
+  return open.length > 0;
+}
+let escFor = null;
+window.addEventListener('keydown', e => { escFor = e.key === 'Escape' && !e.isComposing ? { menu: !!(imgMenu || openActionSheet || openReactPopover), win: windowOnTop(), all: document.querySelectorAll('.modal-overlay:not(.hidden)').length } : null; }, true);
+window.addEventListener('keydown', e => {
+  const at = escFor;
+  escFor = null;
+  if (!at || e.defaultPrevented) return;
+  if (at.menu) { closeSmallMenu(); return; }
+  if (!at.win) { closePickers(); return; }
+  if (windowOnTop() !== at.win || document.querySelectorAll('.modal-overlay:not(.hidden)').length < at.all) return;
+  const x = at.win.querySelector('.x[data-close], .x, [data-close]');
+  if (x) x.click();
+});
 document.querySelectorAll('[data-back]').forEach(el => {
   el.addEventListener('click', () => {
     const overlay = el.closest('.modal-overlay');
@@ -6693,6 +6756,13 @@ async function redeemLoginCode(username, typed) {
   if (!r || !r.ok || !j.token) return null;
   return auth.signInWithCustomToken(j.token);
 }
+// The account names that are the typed one in other capitals (the password decides, so this only helps with the typing).
+async function loginNames(username) {
+  if (!/^[A-Za-z0-9_]{1,40}$/.test(username)) return [];
+  const r = await fetch(`${ADMIN_API}/login-names`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ username }) }).catch(() => null);
+  const j = r && r.ok ? await r.json().catch(() => ({})) : {};
+  return Array.isArray(j.names) ? j.names.filter(n => typeof n === 'string' && n !== username && n.toLowerCase() === username.toLowerCase()).slice(0, 3) : [];
+}
 // Forgot password? (v4.55): the Owner makes one-time passwords; this just says so.
 $('show-forgot').onclick = () => authView('forgot-view');
 $('show-forgot-google').onclick = () => authView('forgot-view');
@@ -6717,7 +6787,11 @@ $('login-btn').onclick = async () => {
   $('login-btn').disabled = true; $('login-btn').textContent = 'Checking...';
   try {
     let cred = await auth.signInWithEmailAndPassword(authEmail(username), authPass(pass)).catch(e => (WRONG_LOGIN.has(e.code) ? null : Promise.reject(e)));
-    if (!cred) cred = await redeemLoginCode(username, pass);   // a one-time password from the Owner
+    if (!cred) for (const name of [username, ...await loginNames(username)]) {   // (newbie1 gets into Newbie1 too)
+      if (name !== username) cred = await auth.signInWithEmailAndPassword(authEmail(name), authPass(pass)).catch(e => (WRONG_LOGIN.has(e.code) ? null : Promise.reject(e)));
+      if (!cred) cred = await redeemLoginCode(name, pass);   // a one-time password from the Owner
+      if (cred) break;
+    }
     if (!cred) cred = await moveOver(username, pass);
     if (!cred) err.textContent = 'Incorrect username or password.';
     else if ((await enterAs(cred.user, err)) === false) { await auth.signOut(); err.textContent = 'Incorrect username or password.'; }
@@ -6844,6 +6918,7 @@ $('logout-btn').onclick = async () => {
   exitCommandMode();
   clearReplyTarget();   // (and the attached files)
   $('composer-input').value = ''; autoResize($('composer-input'));
+  forgetDrafts(); forgetVoiceFails();
   ggTradeLiveStop();
   ggRaccoonSeen = null;
   teardownPresence();
@@ -9221,9 +9296,7 @@ if (ANDROID_APP) {
   window.frixionAndroidBack = () => {
     const shown = id => { const el = $(id); return !!el && !el.classList.contains('hidden'); };
     // first what lies over everything else: a small menu, a sheet, the reactions, Your 2026
-    if (imgMenu) { closeImageMenu(); return true; }
-    if (openActionSheet) { closeActionSheet(); return true; }
-    if (openReactPopover) { closeReactPopover(); return true; }
+    if (closeSmallMenu()) return true;
     const year = document.querySelector('.rc .rc-x');
     if (year) { year.click(); return true; }
     const playing = gameWin && !gameWin.hidden, game3d = ['ocrng', 'slapfall', 'unusual'].some(id => document.getElementById(id));
@@ -9236,10 +9309,9 @@ if (ANDROID_APP) {
       return true;
     }
     if (shown('server-menu')) { closeServerMenu(); return true; }
-    const open = ['emoji-picker-panel', 'sticker-picker-panel', 'gif-picker-panel', 'composer-action-menu', 'inbox-popover', 'help-popover'].map(id => $(id)).filter(el => el && !el.classList.contains('hidden'));
-    if (open.length) { open.forEach(el => el.classList.add('hidden')); return true; }
+    if (closePickers()) return true;
     if ($('app').classList.contains('member-list-open')) { closeMemberPanel(true); return true; }
-    if (searchActive && !$('search-bar').classList.contains('hidden') && $('app').classList.contains('mobile-show-chat')) { $('search-close').click(); return true; }
+    if (searchActive && !$('search-bar').classList.contains('hidden') && $('app').classList.contains('mobile-show-chat')) { closeSearch(); return true; }
     if (mobileTab !== 'home') { setMobileTab('home'); return true; }
     if ($('app').classList.contains('mobile-show-chat')) { if (!(currentThreadId && goToThreadParent())) setMobilePane('list'); return true; }
     return false;
@@ -9674,7 +9746,7 @@ function openConversationSheet(kind) {
 
 async function selectDM(id, otherUid) {
   reopenDM(id);
-  clearReplyTarget(); clearDraftAttachments(); voiceStop();
+  voiceStop();
   clearMyTypingDoc();
   currentServerId = null; currentServerData = null; currentChannelId = null; currentGroupDMId = null; currentThreadId = null; currentThreadData = null;
   exitCommandMode();
@@ -9720,7 +9792,7 @@ async function selectDM(id, otherUid) {
 }
 
 async function selectGroupDM(id) {
-  clearReplyTarget(); clearDraftAttachments(); voiceStop();
+  voiceStop();
   clearMyTypingDoc();
   currentServerId = null; currentServerData = null; currentChannelId = null; currentThreadId = null; currentThreadData = null;
   currentDMId = null; currentDMOtherUid = null;
@@ -11055,7 +11127,7 @@ function textMenuItems(target) {
   const items = [];
   if (selText.trim()) items.push({ label: 'Copy', act: 'copysel', text: selText });
   const line = target.closest('.msg-line[data-mid]');
-  const m = line && lastRawMessages.find(x => x.id === line.dataset.mid);
+  const m = line && rawMsgById(line.dataset.mid);
   if (m && m.text) items.push({ label: 'Copy Text', act: 'copytext', text: m.text });
   const a = target.closest('a[href]');
   const href = a && /^https?:\/\//i.test(a.href) ? a.href : '';
@@ -11407,6 +11479,38 @@ $('composer-input').addEventListener('paste', (e) => {
     }
   }
   if (handled) e.preventDefault();
+});
+
+// Files dropped anywhere on Frixion go to the open chat, like picked ones. The browser never opens them in Frixion's place.
+let dropDepth = 0, dragFromHere = false;
+const dropHasFiles = e => !dragFromHere && !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files') && !(e.target && e.target.closest && e.target.closest('input[type="file"]'));
+function dropWelcome() {   // a chat is open, nothing covers it, and you may send files there
+  return !!myUid && ['channel', 'dm', 'groupdm'].includes(currentView) && !!$('composer').offsetParent && !$('composer-input').disabled
+    && !document.querySelector('.modal-overlay:not(.hidden)') && !(typeof game3dOpen === 'function' && game3dOpen()) && canHere('attachFiles');
+}
+function dropShow(on) {
+  const box = $('drop-files');
+  if (!on) { dropDepth = 0; box.classList.add('hidden'); return; }
+  if (!box.classList.contains('hidden')) return;
+  $('drop-files-to').textContent = `Upload to ${currentView === 'channel' ? (currentThreadId && currentThreadData ? currentThreadData.name : channelLabel(currentChannelObj())) : (currentView === 'dm' ? '@' : '') + $('chat-header-title').textContent}`;
+  box.classList.remove('hidden');
+}
+window.addEventListener('dragstart', () => { dragFromHere = true; }, true);   // (a picture or a link pulled out of Frixion itself)
+window.addEventListener('dragend', () => { dragFromHere = false; }, true);
+window.addEventListener('dragenter', e => { if (!dropHasFiles(e)) return; e.preventDefault(); dropDepth++; if (dropWelcome()) dropShow(true); });
+window.addEventListener('dragover', e => { if (!dropHasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = dropWelcome() ? 'copy' : 'none'; });
+window.addEventListener('dragleave', e => { if (!dropHasFiles(e)) return; if (--dropDepth <= 0 || !e.relatedTarget) dropShow(false); });
+window.addEventListener('drop', e => {
+  if (!dropHasFiles(e)) return;
+  e.preventDefault();
+  const ok = dropWelcome(), items = [...(e.dataTransfer.items || [])].filter(i => i.kind === 'file');
+  dropShow(false);
+  if (!ok) return;
+  const folders = items.filter(i => typeof i.webkitGetAsEntry === 'function' && (i.webkitGetAsEntry() || {}).isDirectory).length;
+  const files = items.length ? items.filter(i => !(typeof i.webkitGetAsEntry === 'function' && (i.webkitGetAsEntry() || {}).isDirectory)).map(i => i.getAsFile()).filter(Boolean) : [...(e.dataTransfer.files || [])];
+  if (folders) toast('Folders can\'t be sent. Drop the files inside.', 'error');
+  files.forEach(stageFile);
+  if (files.length && !isMobile()) $('composer-input').focus();
 });
 
 // ============================================================
@@ -12211,7 +12315,7 @@ document.addEventListener('keydown', (e) => {
   if (!$('shop-cats-modal').classList.contains('hidden')) { closeModal('shop-cats-modal'); return; }
   if (!$('channel-settings-modal').classList.contains('hidden')) { closeModal('channel-settings-modal'); return; }
   if (!$('server-settings-modal').classList.contains('hidden')) {
-    if (roleFormIsDirty(roleEditorPending, roleEditorSnapshot)) { flashUnsavedBar(); return; }
+    if (roleFormIsDirty(roleEditorPending, roleEditorSnapshot)) { e.preventDefault(); flashUnsavedBar(); return; }
     closeModal('server-settings-modal');
   }
 });
@@ -13086,9 +13190,60 @@ function renderSlowmodeIndicator() {
   tick();
   slowmodeTimer = setInterval(tick, 1000);
 }
+// ---------- a draft for each chat ----------
+// What you typed, picked and replied to in a chat stays with it: opening another chat puts it away and brings that one's
+// back. The text is also kept on this device, so it's still there after a reload; files and replies only until then.
+const draftsAway = new Map();   // chat -> { text, files, reply }
+let draftOf = null;             // the chat whose draft is in the message box right now
+const DRAFTS_KEY = 'frixion_drafts', DRAFTS_MAX = 60;
+const draftKey = () => (currentView === 'dm' ? 'd:' + currentDMId : currentView === 'groupdm' ? 'g:' + currentGroupDMId
+  : currentView === 'channel' && currentChannelId ? `c:${currentServerId}/${currentChannelId}${currentThreadId ? '/' + currentThreadId : ''}` : null);
+function savedDrafts() {
+  try { const d = JSON.parse(localStorage.getItem(DRAFTS_KEY) || 'null'); if (d && d.u === myUid && d.t && typeof d.t === 'object' && !Array.isArray(d.t)) return d.t; } catch (e) {}
+  return {};
+}
+function saveDraftText(key, text) {
+  if (!key || !myUid) return;
+  const all = savedDrafts(), had = hasOwn(all, key);
+  if (!text.trim()) { if (!had) return; delete all[key]; }
+  else { if (had && all[key] === text) return; delete all[key]; all[key] = text.slice(0, 20000); }
+  const keys = Object.keys(all);
+  keys.slice(0, Math.max(0, keys.length - DRAFTS_MAX)).forEach(k => delete all[k]);   // (the oldest go)
+  try { if (Object.keys(all).length) localStorage.setItem(DRAFTS_KEY, JSON.stringify({ u: myUid, t: all })); else localStorage.removeItem(DRAFTS_KEY); } catch (e) {}
+}
+function putDraftAway(key, d) {
+  if (d.text.trim() || d.files.length || d.reply) draftsAway.set(key, d); else draftsAway.delete(key);
+  saveDraftText(key, d.text);
+}
+function swapDraft() {
+  const key = draftKey(), input = $('composer-input');
+  if (!key || key === draftOf) return;
+  if (draftOf) putDraftAway(draftOf, { text: cmdMode ? '' : input.value, files: draftAttachments, reply: replyTarget });
+  else draftAttachments.forEach(d => { if (d.previewUrl) URL.revokeObjectURL(d.previewUrl); });
+  draftOf = key;
+  const d = draftsAway.get(key), kept = savedDrafts();
+  draftsAway.delete(key);
+  input.value = d ? d.text : hasOwn(kept, key) && typeof kept[key] === 'string' ? kept[key] : '';
+  draftAttachments = d ? d.files : [];
+  if (d && d.reply) showReplyTarget(d.reply); else clearReplyTarget();
+  autoResize(input);
+  updateComposerCharCount();
+  renderAttachmentDraft();
+}
+function forgetDrafts() {
+  draftsAway.forEach(d => d.files.forEach(f => { if (f.previewUrl) URL.revokeObjectURL(f.previewUrl); }));
+  draftsAway.clear();
+  draftOf = null;
+  try { localStorage.removeItem(DRAFTS_KEY); } catch (e) {}
+}
+const saveOpenDraft = () => { if (draftOf && !cmdMode) saveDraftText(draftOf, $('composer-input').value); };
+window.addEventListener('pagehide', saveOpenDraft);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveOpenDraft(); });
+
 let composerTimer = null;   // when a timeout or mute runs out, the message box comes back by itself
 function refreshChannelComposerState() {
   const input = $('composer-input');
+  swapDraft();
   clearTimeout(composerTimer);
   const ends = [isTimedOutHere() ? timeoutUntil(currentServerData, myUid) : 0, (myProfile && Number(myProfile.mutedUntil)) || 0].filter(t => t > Date.now());
   if (ends.length) composerTimer = setTimeout(refreshChannelComposerState, Math.min(2147483000, Math.min(...ends) - Date.now() + 300));
@@ -13377,7 +13532,7 @@ $('new-category-name').addEventListener('keydown', e => { if (e.key === 'Enter')
 
 function selectChannel(channel) {
   if (!canViewChannel(channel, currentServerData, myUid)) { toast("You don't have access to that channel."); return; }
-  clearReplyTarget(); clearDraftAttachments(); voiceStop();
+  voiceStop();
   clearMyTypingDoc();
   exitCommandMode();
   currentChannelId = channel.id;
@@ -13475,7 +13630,7 @@ function threadChipSays(th) {
 function selectThread(t) {
   const parent = lastChannelsList.find(c => c.id === t.channelId);
   if (!parent || !canViewChannel(parent, currentServerData, myUid)) { toast("You don't have access to that thread."); return; }
-  clearReplyTarget(); clearDraftAttachments(); voiceStop();
+  voiceStop();
   clearMyTypingDoc();
   exitCommandMode();
   currentChannelId = parent.id;
@@ -13508,7 +13663,7 @@ let threadDraftMsg = null;
 const THREAD_LOCK_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const canStartThread = () => canHere('createPublicThreads') || canHere('createPrivateThreads');
 function openCreateThread(msgId) {
-  const m = lastRawMessages.find(x => x.id === msgId);
+  const m = rawMsgById(msgId);
   if (!m || currentView !== 'channel' || currentThreadId) return;
   if (m.thread && m.thread.id) { openThreadById(m.thread.id); return; }
   if (!canStartThread()) { toast('You do not have permission to create threads here.', 'error'); return; }
@@ -13823,15 +13978,44 @@ function msgRef(msgId) {
   if (currentView === 'groupdm') return db.collection('groupDMs').doc(currentGroupDMId).collection('messages').doc(msgId);
   return null;
 }
-// Only the newest MSG_INITIAL messages come in by themselves. One further up that you changed yourself is read again, so you see it.
+// Only the newest MSG_INITIAL messages are followed. What anyone changes or deletes further up arrives as well, and counts for
+// the older ones that are loaded here.
+function olderMessagesChanged(path, changes) {
+  if (!msgListen || msgListen.path !== path) return;
+  let shown = false;
+  const change = (list, seen) => {
+    for (const { id, data } of changes) {
+      const at = list.findIndex(x => x.id === id);
+      if (at < 0) continue;
+      const was = list[at], now = data && { id, ...data };
+      if (now && JSON.stringify(now) === JSON.stringify(was)) continue;
+      list = list.slice(); list.splice(at, 1, ...(now ? [now] : []));
+      if (seen) { shown = true; gone.push([was, now]); }
+    }
+    return list;
+  };
+  const gone = [];
+  msgOlder = change(msgOlder, true);
+  if (msgFar) msgFar.items = change(msgFar.items, true);
+  if (searchFound && searchFound.path === path) searchFound.items = change(searchFound.items, true);
+  if (msgPrefetch && msgPrefetch.path === path) msgPrefetch.items = change(msgPrefetch.items, false);
+  saveChatCache(path);
+  if (!shown) return;
+  gone.forEach(([was, now]) => venionOnLiveSnapshot(path, [was], now ? [now] : []));
+  onMessagesUpdate(chatMsgs());
+}
+// One further up that you changed yourself is read again, so you see it right away.
 async function readOldMessageAgain(ref) {
   const path = msgListen && msgListen.path, id = ref.id;
-  if (!path || ref.parent.path !== path || !msgOlder.some(x => x.id === id)) return;
+  const lists = () => [msgOlder, msgFar && msgFar.items, searchFound && searchFound.path === path && searchFound.items];
+  if (!path || ref.parent.path !== path || !lists().some(l => l && l.some(x => x.id === id))) return;
   const snap = await ref.get().catch(() => null);
   if (!snap || !msgListen || msgListen.path !== path) return;
-  const at = msgOlder.findIndex(x => x.id === id); if (at < 0) return;
-  msgOlder = msgOlder.slice(); if (snap.exists) msgOlder[at] = { id, ...snap.data() }; else msgOlder.splice(at, 1);
-  saveChatCache(path); onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
+  const [older, far, found] = lists().map(l => l && l.flatMap(x => (x.id !== id ? [x] : snap.exists ? [{ id, ...snap.data() }] : [])));
+  msgOlder = older;
+  if (far) msgFar.items = far;
+  if (found) searchFound.items = found;
+  saveChatCache(path); onMessagesUpdate(chatMsgs());
 }
 function msgCollectionRef() {
   if (currentView === 'channel' && currentThreadId) return threadRef(currentThreadId).collection('messages');
@@ -13867,7 +14051,7 @@ function sweepOldMessages(ref) {
   }, 15000);
 }
 async function togglePin(msgId, forceUnpin) {
-  const msg = lastRawMessages.find(m => m.id === msgId);
+  const msg = rawMsgById(msgId);
   const newVal = forceUnpin ? false : !(msg && msg.pinned);
   if (msg && !canPin(msg)) { toast(pinsOwnOnly() ? 'Here you can pin and unpin only your own messages.' : 'You need the Pin Messages permission to do that.', 'error'); return; }
   const ref = msgRef(msgId);
@@ -13876,23 +14060,80 @@ async function togglePin(msgId, forceUnpin) {
 }
 
 let searchActive = false;
-$('search-toggle').onclick = () => {
-  searchActive = !searchActive;
-  $('search-toggle').classList.toggle('on', searchActive);
-  $('search-bar').classList.toggle('hidden', !searchActive);
-  if (searchActive) { $('search-input').value = ''; $('search-input').focus(); }
-  // Search looks through more history without tearing down the active live listener.
-  if (searchActive && hasOlderMessages() && lastRawMessages.length < 300) loadOlderMessages(150);
-  renderMessages(lastRawMessages);
-};
-$('search-close').onclick = () => {
+// ---------- searching a chat ----------
+// What's loaded is searched while you type. The rest of the chat is asked of the database once you stop: the newest SEARCH_PAGE
+// that match, and more as you scroll up. Opening the search again in the same chat shows the last one.
+const SEARCH_PAGE = 50;
+let searchFound = null;   // { path, q, items, before, more, busy }: what was found further up
+let searchTimer = null, searchDrawn = '', searchFromBottom = 0, searchLast = { path: '', q: '' };
+const searchWords = () => ($('search-input').value || '').trim().toLowerCase();
+const searchTextOf = m => `${m.text || ''} ${m.forwarded ? (m.forwarded.text || '') + ' ' + (m.forwarded.from || '') : ''} ${m.poll ? m.poll.question : ''}`.toLowerCase();
+const searchHere = q => (searchFound && msgListen && searchFound.path === msgListen.path && searchFound.q === q ? searchFound : null);
+function openSearch() {
+  const wrap = $('messages'), input = $('search-input');
+  searchActive = true; searchDrawn = '';
+  searchFromBottom = wrap.scrollHeight - wrap.scrollTop;
+  $('search-toggle').classList.add('on');
+  $('search-bar').classList.remove('hidden');
+  input.value = msgListen && searchLast.path === msgListen.path ? searchLast.q : '';
+  input.focus(); input.select();
+  searchChanged();
+}
+function closeSearch() {
+  if (!searchActive) return;
   searchActive = false;
+  clearTimeout(searchTimer);
   $('search-toggle').classList.remove('on');
   $('search-bar').classList.add('hidden');
+  msgKeepFromBottom = { dist: searchFromBottom, count: -1, only: true };   // (back to where you were)
   renderMessages(lastRawMessages);
-};
-$('search-input').addEventListener('input', () => renderMessages(lastRawMessages));
-$('search-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('search-close').click(); });
+}
+function searchChanged() {
+  const q = searchWords(), path = msgListen && msgListen.path;
+  clearTimeout(searchTimer);
+  if (path) searchLast = { path, q: $('search-input').value };
+  if (path && q === 'needle') eggFindOnce('haystack');
+  if (!searchHere(q)) {
+    searchFound = null;
+    if (path && q.length > 1 && msgHasMore && (currentView !== 'channel' || canHere('readMessageHistory'))) {
+      searchFound = { path, q, items: [], before: oldestLoadedTimestamp(), more: false, busy: true };
+      searchTimer = setTimeout(() => searchFurther(true), 300);
+    }
+  }
+  renderMessages(lastRawMessages);
+}
+async function searchFurther(first) {
+  const f = searchFound, listen = msgListen, live = () => searchFound === f && msgListen === listen;
+  if (!f || !listen || !f.before || (!first && (f.busy || !f.more))) return;
+  f.busy = true;
+  try {
+    const got = await listen.coll.search(f.q, ['text', 'forwarded.text', 'forwarded.from', 'poll.question'], { before: f.before, limit: SEARCH_PAGE });
+    if (!live()) return;
+    f.more = got.length >= SEARCH_PAGE;
+    if (got.length) {
+      const last = timeValue(got[got.length - 1].createdAt);
+      if (last) f.before = db.Timestamp.fromMillis(last); else f.more = false;
+      f.items = mergeChatMsgs(f.items, got);
+    }
+  } catch (e) {
+    if (!live()) return;
+    console.warn('Search:', e && e.message);
+    f.more = false;
+    if (first) loadOlderMessages(150);   // (at least a bit more than what's loaded)
+  }
+  f.busy = false;
+  if (searchActive) renderMessages(lastRawMessages);
+}
+$('search-toggle').onclick = () => (searchActive ? closeSearch() : openSearch());
+$('search-close').onclick = closeSearch;
+$('search-input').addEventListener('input', searchChanged);
+$('search-input').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSearch(); });
+$('messages').addEventListener('click', e => {
+  const btn = e.target.closest('.msg-jump'), line = btn && btn.closest('.msg-line');
+  if (!line) return;
+  closeSearch();
+  jumpToMessage(line.dataset.mid, true);
+});
 
 function showHeaderActions() {
   $('screenshare-toggle').classList.toggle('hidden', typeof ssCanShare !== 'function' || !ssCanShare());
@@ -13904,7 +14145,7 @@ function showHeaderActions() {
   $('edit-group-toggle').classList.toggle('hidden', currentView !== 'groupdm');
   $('leave-group-toggle').classList.toggle('hidden', currentView !== 'groupdm');
   updateMuteIcon();
-  searchActive = false;
+  searchActive = false; clearTimeout(searchTimer);
   $('search-toggle').classList.remove('on');
   $('search-bar').classList.add('hidden');
   if (typeof ssSyncRoom === 'function') ssSyncRoom();
@@ -13946,6 +14187,7 @@ function onMessagesUpdate(msgs) {
 // and silently prefetches MSG_LOAD_MORE older messages in the background so scrolling up prepends a full scrollback in 0ms.
 const MSG_INITIAL = 40;
 const MSG_LOAD_MORE = 120;
+const MSG_STEP = 60;
 const MSG_SCROLL_TRIGGER_PX = 1400;
 const CHAT_CACHE_MAX = 40;
 const chatMsgCache = new Map();
@@ -13970,6 +14212,12 @@ function clearMsgPrefetch() {
   msgPrefetch = null;
   msgPrefetchPromise = null;
 }
+const msgOfDoc = new WeakMap();   // (what the database handed over -> the message made from it)
+let rawById = null, rawByIdOf = null;
+function rawMsgById(id) {
+  if (rawByIdOf !== lastRawMessages) { rawByIdOf = lastRawMessages; rawById = new Map(lastRawMessages.map(m => [m.id, m])); }
+  return rawById.get(id) || (searchActive || msgFar ? [...(searchFound ? searchFound.items : []), ...msgOlder, ...msgLive].find(m => m && m.id === id) : undefined);
+}
 function mergeChatMsgs(older, live) {
   const byId = new Map();
   for (const m of older) if (m && m.id) byId.set(m.id, m);
@@ -13981,6 +14229,75 @@ function mergeChatMsgs(older, live) {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
 }
+// A message too far up to load everything in between: the chat shows what's around it and loads more in both directions as you
+// scroll, until it meets what is loaded at the end. "Jump to Present" goes back there.
+const FAR_STEP = 60;
+let msgFar = null;      // { items, older, busy }
+let msgStay = false;    // the next drawing keeps its place, also at the very end
+const chatMsgs = () => (msgFar ? msgFar.items : mergeChatMsgs(msgOlder, msgLive));
+const docMsgs = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
+// More of what comes after it: is that the end of the chat, or loaded already? Then it's one list again.
+function farMeets(got) {
+  const live = new Set(msgLive.map(x => x.id)), loaded = new Set([...live, ...msgOlder.map(x => x.id)]);
+  if (got.length >= FAR_STEP && !got.some(m => loaded.has(m.id))) { msgFar.items = msgFar.items.concat(got); return; }
+  msgOlder = mergeChatMsgs([...msgFar.items, ...got], msgOlder).filter(m => !live.has(m.id));
+  msgHasMore = msgFar.older;
+  msgFar = null;
+  clearMsgPrefetch();
+  saveChatCache(msgListen.path);
+  scheduleOlderPrefetch(900);
+}
+async function loadFar(newer) {
+  const far = msgFar, listen = msgListen, tok = msgListenToken, edge = far && far.items[newer ? far.items.length - 1 : 0];
+  if (!far || far.busy || !listen || !(newer || far.older)) return false;
+  if (!edge) { leaveFar(); return false; }
+  far.busy = true;
+  try {
+    const at = db.Timestamp.fromMillis(timeValue(edge.createdAt));
+    const got = docMsgs(await listen.coll.where('createdAt', newer ? '>' : '<', at).orderBy('createdAt', newer ? 'asc' : 'desc').limit(FAR_STEP).get());
+    if (tok !== msgListenToken || msgFar !== far) return false;
+    if (newer) farMeets(got);
+    else {
+      const wrap = $('messages');
+      far.older = got.length >= FAR_STEP;
+      far.items = got.reverse().concat(far.items);
+      if (!searchActive) msgKeepFromBottom = { dist: wrap.scrollHeight - wrap.scrollTop, count: -1 };
+    }
+    far.busy = false;
+    msgStay = true;
+    onMessagesUpdate(chatMsgs());
+    return true;
+  } catch (e) { return false; }
+  finally { far.busy = false; }
+}
+function leaveFar() {
+  if (!msgFar) return;
+  msgFar = null; msgForceBottom = true;
+  onMessagesUpdate(chatMsgs());
+  scheduleOlderPrefetch(300);
+}
+// Both directions, when what's drawn leaves too little to scroll.
+function farEdges() {
+  const w = $('messages');
+  if (!msgFar || searchActive || msgFar.busy) return;
+  if (w.scrollHeight - w.scrollTop - w.clientHeight < MSG_SCROLL_TRIGGER_PX) loadFar(true).then(ok => { if (ok) farEdges(); });
+  else if (w.scrollTop < MSG_SCROLL_TRIGGER_PX / 2) loadFar(false);
+}
+let farBarOn = false;
+function farBar() {
+  const w = $('messages'), on = !searchActive && ['channel', 'dm', 'groupdm'].includes(currentView) && !!w.querySelector('.msg-line') && (!!msgFar || w.scrollHeight - w.scrollTop - w.clientHeight > Math.max(2400, w.clientHeight * 3));
+  if (on !== farBarOn) { farBarOn = on; $('far-bar').classList.toggle('on', on); $('far-btn').tabIndex = on ? 0 : -1; }
+}
+$('far-bar').classList.remove('hidden');
+let farDays = 0;
+$('far-btn').onclick = () => {
+  const w = $('messages'), top = w.getBoundingClientRect().bottom, line = [...w.querySelectorAll('.msg-line')].filter(e => e.getBoundingClientRect().top < top).at(-1);
+  const m = line && rawMsgById(line.dataset.mid), at = m && timeValue(m.createdAt);
+  farDays = at ? Math.floor((Date.now() - at) / 86400000) : 0;
+  if (farDays >= 30) eggFindOnce('backtopresent');
+  if (msgFar) leaveFar(); else w.scrollTop = w.scrollHeight;
+  farBar();
+};
 function saveChatCache(path) {
   if (!path) return;
   if (chatMsgCache.has(path)) chatMsgCache.delete(path);
@@ -14010,7 +14327,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
   clearMsgPrefetch();
   msgKeepFromBottom = null;
   msgLoadingOlder = false;
-  if (!samePath) { msgForceBottom = true; lastMsgScrollTop = 0; }
+  if (!samePath) { msgForceBottom = true; lastMsgScrollTop = 0; msgFar = null; searchFound = null; }
   msgListen = { coll, onSnap, path: coll.path };
 
   const cached = chatMsgCache.get(coll.path);
@@ -14023,7 +14340,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
       msgPrefetch = { path: coll.path, items: cached.prefetched.items.slice(), hasMoreAfter: !!cached.prefetched.hasMoreAfter };
     }
     cancelMsgLoading();
-    onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
+    onMessagesUpdate(chatMsgs());
   } else {
     msgLive = [];
     msgOlder = [];
@@ -14038,7 +14355,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
     const wasFirst = first;
     first = false;
     const nextLive = [];
-    snap.forEach(d => nextLive.push({ id: d.id, ...d.data() }));
+    snap.forEach(d => { if (!msgOfDoc.has(d)) msgOfDoc.set(d, { id: d.id, ...d.data() }); nextLive.push(msgOfDoc.get(d)); });
     if (!wasFirst && msgLive.length && typeof venionOnLiveSnapshot === 'function') {
       venionOnLiveSnapshot(coll.path, msgLive, nextLive);
     }
@@ -14071,7 +14388,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
     msgLive = nextLive;
     if (wasFirst && msgOlder.length === 0 && nextLive.length < MSG_INITIAL) msgHasMore = false;
     saveChatCache(coll.path);
-    onSnap(snap, wasFirst, mergeChatMsgs(msgOlder, msgLive));
+    onSnap(snap, wasFirst, chatMsgs());
     if (typingDraw) typingDraw();
     if ((wasFirst || gap) && hasOlderMessages() && !(msgPrefetch && msgPrefetch.path === coll.path)) scheduleOlderPrefetch(900);
   }, err => {
@@ -14084,7 +14401,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
       return;
     }
     if (!msgLive.length && !msgOlder.length) renderMsgErrorRetry(coll, onSnap);
-  });
+  }, changes => { if (tok === msgListenToken) olderMessagesChanged(coll.path, changes); });
 
   if (!cached) {
     msgWatchdog = setTimeout(async () => {
@@ -14104,7 +14421,7 @@ function listenToMessages(coll, onSnap, retriedOnTimeout) {
     }, 7000);
   }
 }
-function hasOlderMessages() { return !!msgListen && !!unsub.messages && msgHasMore && (msgLive.length + msgOlder.length) > 0; }
+function hasOlderMessages() { return !!msgListen && !!unsub.messages && (msgFar ? msgFar.older : msgHasMore && (msgLive.length + msgOlder.length) > 0); }
 function oldestLoadedTimestamp() {
   const current = mergeChatMsgs(msgOlder, msgLive);
   for (const m of current) {
@@ -14125,7 +14442,7 @@ function warmProfilesForMsgs(list) {
 }
 function scheduleOlderPrefetch(delayMs = 150) {
   if (msgPrefetchTimer) { clearTimeout(msgPrefetchTimer); msgPrefetchTimer = null; }
-  if (!hasOlderMessages() || !msgListen) return;
+  if (msgFar || !hasOlderMessages() || !msgListen) return;
   if (msgPrefetch && msgPrefetch.path === msgListen.path) return;
   if (msgPrefetchPromise && msgPrefetchPromise.path === msgListen.path) return;
   const tok = msgListenToken;
@@ -14135,7 +14452,7 @@ function scheduleOlderPrefetch(delayMs = 150) {
   }, delayMs);
 }
 function prefetchOlderMessages(tok, batchSize) {
-  if (tok !== msgListenToken || !hasOlderMessages() || !msgListen) return Promise.resolve(null);
+  if (msgFar || tok !== msgListenToken || !hasOlderMessages() || !msgListen) return Promise.resolve(null);
   const path = msgListen.path;
   if (msgPrefetch && msgPrefetch.path === path && msgPrefetch.items.length) return Promise.resolve(msgPrefetch);
   if (msgPrefetchPromise && msgPrefetchPromise.path === path) return msgPrefetchPromise.promise;
@@ -14171,7 +14488,7 @@ function prefetchOlderMessages(tok, batchSize) {
   msgPrefetchPromise = { path, promise: p };
   p.then(ready => {
     const w = $('messages');
-    if (ready && tok === msgListenToken && !searchActive && !msgLoadingOlder && w) {
+    if (ready && tok === msgListenToken && !msgFar && !searchActive && !msgLoadingOlder && w) {
       const atBottom = (w.scrollHeight - w.scrollTop - w.clientHeight) < 80;
       if (!atBottom && w.scrollTop < 300) loadOlderMessages();
     }
@@ -14188,8 +14505,9 @@ function dropLoadMoreBar() {
 }
 function consumePrefetchedOlder(path, onSnap) {
   if (!msgPrefetch || msgPrefetch.path !== path || !msgPrefetch.items.length) return false;
-  const ready = msgPrefetch;
-  msgPrefetch = null;
+  // (half of what was fetched at a time: a slow phone stands still while it draws)
+  const all = msgPrefetch, step = searchActive ? all.items.length : MSG_STEP, rest = all.items.slice(0, -step), ready = { items: all.items.slice(-step), hasMoreAfter: rest.length ? true : all.hasMoreAfter };
+  msgPrefetch = rest.length ? { path, items: rest, hasMoreAfter: all.hasMoreAfter } : null;
   const wrap = $('messages');
   const prevDist = wrap ? (wrap.scrollHeight - wrap.scrollTop) : 0;
   const prevCount = lastRawMessages.length;
@@ -14215,6 +14533,7 @@ function consumePrefetchedOlder(path, onSnap) {
   return true;
 }
 async function loadOlderMessages(batchSize) {
+  if (msgFar) return loadFar(false);
   if (!hasOlderMessages() || msgLoadingOlder) return false;
   const tok = msgListenToken;
   const path = msgListen.path;
@@ -14236,6 +14555,7 @@ async function loadOlderMessages(batchSize) {
   await pending;
   if (tok !== msgListenToken) return false;
   msgLoadingOlder = false;
+  if (msgFar) return false;
   if (msgPrefetch && msgPrefetch.path === path && msgPrefetch.items.length) {
     return consumePrefetchedOlder(path, onSnap);
   }
@@ -14251,7 +14571,10 @@ $('messages').addEventListener('scroll', () => {
   const st = w.scrollTop;
   const scrollingUp = st < lastMsgScrollTop - 2;
   lastMsgScrollTop = st;
-  if (searchActive || !scrollingUp) return;
+  farBar();
+  if (searchActive) { if (scrollingUp && st < 600) searchFurther(); return; }
+  if (msgFar && !scrollingUp && w.scrollHeight - st - w.clientHeight < MSG_SCROLL_TRIGGER_PX) loadFar(true);
+  if (!scrollingUp) return;
   const atBottom = (w.scrollHeight - st - w.clientHeight) < 40;
   if (atBottom && st > 120) return;
   const threshold = Math.min(MSG_SCROLL_TRIGGER_PX, Math.max(240, Math.round((w.scrollHeight - w.clientHeight) * 0.45)));
@@ -14291,7 +14614,7 @@ function closeActionSheet() {
   document.body.classList.remove('action-sheet-open');
 }
 function findRenderedOrVenionMsg(msgId) {
-  const m = lastRawMessages.find(x => x && x.id === msgId);
+  const m = rawMsgById(msgId);
   if (m) return m;
   const path = msgListen && msgListen.path;
   const map = path && isPluginEnabled('venion') ? venionMem.get(path) : null;
@@ -14409,7 +14732,7 @@ function openMessageActionSheet(msgId, heldImg) {
 function handleMessageDoubleActivate(line) {
   const mid = line && line.dataset.mid;
   if (!mid || !['channel', 'dm', 'groupdm'].includes(currentView)) return;
-  const m = lastRawMessages.find(x => x.id === mid);
+  const m = rawMsgById(mid);
   if (!m || m.system) return;
   try { window.getSelection().removeAllRanges(); } catch (e) {}
   if (m.uid === myUid && m.text && !m.sticker && !m.poll) startEditMessage(mid);
@@ -14485,7 +14808,7 @@ $('messages').addEventListener('click', (e) => {
 // message, Esc cancels a reply.
 $('composer-input').addEventListener('keydown', (e) => {
   if (mentionState || e.isComposing || e.keyCode === 229) return;
-  if (e.key === 'ArrowUp' && !e.target.value && ['channel', 'dm', 'groupdm'].includes(currentView)) {
+  if (e.key === 'ArrowUp' && !msgFar && !e.target.value && ['channel', 'dm', 'groupdm'].includes(currentView)) {
     const mine = [...lastRawMessages].reverse().find(m => m.uid === myUid && m.text && !m.sticker && !m.poll);
     if (mine) { e.preventDefault(); startEditMessage(mine.id); }
   } else if (e.key === 'Escape' && replyTarget) {
@@ -14923,7 +15246,7 @@ function purgeResultHTML(m) {
 
 // A message that can't be drawn says so in its own line instead of leaving the whole chat empty.
 function messageLineOrNote(m, canDelete) {
-  try { return buildMessageLineEl(m, canDelete); }
+  try { return m.ephemeral ? buildMessageLineEl(m, canDelete) : keptRow('m' + m.id, m, messageLineHTML(m, canDelete), html => buildMessageLineEl(m, canDelete, html)); }
   catch (e) {
     console.warn('Could not show a message.', e);
     const line = document.createElement('div');
@@ -14932,53 +15255,41 @@ function messageLineOrNote(m, canDelete) {
     return line;
   }
 }
-function buildMessageLineEl(m, canDelete) {
-  if (m.ephemeral) {
-    const el = document.createElement('div');
-    el.className = 'msg-line is-ephemeral';
-    el.dataset.mid = m.id;
-    el.innerHTML = `<div class="msg-row-wrap"><span class="msg-text">${renderMessageText(m.text)}</span></div>` +
-      `<div class="eph-foot"><span class="eph-eye">${icon('eye')}</span>Only you can see this <span class="eph-dot">•</span> ${m.insert ? '<a href="#" class="eph-dismiss" data-insert="1">Put it in the message box</a> <span class="eph-dot">•</span> ' : ''}<a href="#" class="eph-dismiss" data-dismiss="1">Dismiss message</a></div>`;
-    el.querySelector('[data-dismiss]').onclick = (e) => { e.preventDefault(); dismissEphemeral(m.id); };
-    const ins = el.querySelector('[data-insert]');
-    if (ins) ins.onclick = (e) => { e.preventDefault(); fillComposer(m.insert); dismissEphemeral(m.id); };
-    return el;
-  }
+// The rows on the page: key -> { el, html, m }. Each time the chat is drawn, every row's look is worked out as text, and one that
+// looks the same as before stays where it is, so a long chat only pays for the rows that are new or changed.
+let msgRows = new Map(), msgRowsNext = new Map();
+const deadMedia = el => (el.mediaKeys || []).some(k => { const x = msgMediaCache.get(k); return x ? !el.contains(x) : !msgMediaFailed.has(k); });   // (its player was put away meanwhile)
+const LIVE_ROW = m => !!(m.poll || m.wordle || m.terminal);   // (these change on the page by themselves, so they are always drawn again)
+function keptRow(key, m, html, build) {
+  const was = msgRows.get(key);
+  let el = was && !msgRowsNext.has(key) && was.html === html && !(m && LIVE_ROW(m)) && (was.m === m || JSON.stringify(was.m) === JSON.stringify(m)) ? was.el : null;
+  if (el && m && (deadMedia(el) || !!el.querySelector('.msg-edit-box') !== (m.id === editingMessageId))) el = null;
+  if (el) (el.mediaKeys || []).forEach(k => msgMediaUsed.add(k)); else el = build(html);
+  msgRowsNext.set(key, { el, html, m });
+  return el;
+}
+// Puts these rows into a box, in this order, and leaves alone what is there already.
+function putRows(box, rows) {
+  const want = new Set(rows);
+  for (const c of [...box.childNodes]) if (!want.has(c)) c.remove();
+  let at = box.firstChild;
+  for (const el of rows) { if (el === at) at = at.nextSibling; else box.insertBefore(el, at); }
+}
+function messageLineHTML(m, canDelete) {
   const pinnable = canPin() && !m.venionDeleted;
   const canEditThis = m.uid === myUid && !m.sticker && !m.poll && !m.purgeResult && !m.wordle && !m.terminal && !m.venionDeleted;
   const canThread = currentView === 'channel' && !currentThreadId && !m.thread && !m.system && !m.venionDeleted && canStartThread();
-  const line = document.createElement('div');
-  line.className = 'msg-line' + (m.pinned ? ' is-pinned' : '') + (m.venionDeleted ? ' is-venion-deleted' : '');
-  line.dataset.mid = m.id;
-
-  // The reply reference is built as its own sibling block, appended before
-  // .msg-row-wrap. Earlier attempts positioned the corner connector with a
-  // *negative* left offset to reach back into the avatar column — but
-  // #messages scrolls vertically (overflow-y: auto) with no overflow-x set,
-  // and per the CSS spec that silently forces overflow-x to "auto" too,
-  // which was clipping anything positioned left of the row's own edge
-  // clean off-screen. That's why it never showed up right. Fixed by
-  // keeping the whole reply row — icon included — inside its own normal
-  // bounds instead of reaching outside them.
+  let html = '';
   if (m.replyTo) {
     // the quote shows the real message while it's loaded here, not what the reply says it was
-    const orig = lastRawMessages.find(x => x.id === m.replyTo.id);
+    const orig = rawMsgById(m.replyTo.id);
     const rp = profileCache[orig ? orig.uid : m.replyTo.uid];
     const avatarUrl = (rp && rp.avatarUrl) || DEFAULT_AVATAR_URL;
-    const replyEl = document.createElement('div');
-    replyEl.className = 'msg-reply-ref';
-    replyEl.innerHTML =
-      `<span class="reply-corner-icon"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M5 3 V8 a3 3 0 0 0 3 3 H13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` +
+    html += `<div class="msg-reply-ref"><span class="reply-corner-icon"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M5 3 V8 a3 3 0 0 0 3 3 H13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` +
       `<img class="reply-avatar" ${pfpImgAttrs(avatarUrl)} alt="">` +
       `<span class="mrr-user">${esc((rp && displayNameOf(rp)) || (orig ? orig.username : m.replyTo.username))}</span>` +
-      `<span class="mrr-text">${esc(orig ? replyPreview(orig) : m.replyTo.text || '')}</span>`;
-    replyEl.onclick = () => jumpToMessage(m.replyTo.id);
-    line.appendChild(replyEl);
+      `<span class="mrr-text">${esc(orig ? replyPreview(orig) : m.replyTo.text || '')}</span></div>`;
   }
-
-  const rowWrap = document.createElement('div');
-  rowWrap.className = 'msg-row-wrap' + (m.sticker ? ' is-sticker' : '');
-
   const bodyHTML = (m.sticker
     ? `<img class="msg-sticker" src="${esc(m.sticker.dataUrl)}" alt="${esc(m.sticker.name)}" title="${esc(m.sticker.name)}">`
     : m.terminal
@@ -14996,7 +15307,7 @@ function buildMessageLineEl(m, canDelete) {
 
   const bookmarked = !m.ephemeral && !m.venionDeleted && isMessageBookmarked(m.id);
   const effectiveCanDel = canDelete || !!m.venionDeleted;
-  rowWrap.innerHTML = bodyHTML +
+  html += `<div class="msg-row-wrap${m.sticker ? ' is-sticker' : ''}">` + bodyHTML +
     `<span class="msg-hover-actions">` +
     (!m.venionDeleted ? `<span class="hover-icon-btn react-btn" title="Add Reaction">${icon('smiley')}</span>` : '') +
     (!m.venionDeleted ? `<span class="hover-icon-btn reply-msg" title="Reply">${icon('reply')}</span>` : '') +
@@ -15007,7 +15318,37 @@ function buildMessageLineEl(m, canDelete) {
     (canEditThis ? `<span class="hover-icon-btn edit-msg" title="Edit">${icon('edit')}</span>` : '') +
     (pinnable && canPin(m) ? `<span class="hover-icon-btn pin-msg${m.pinned ? ' on' : ''}" title="${m.pinned ? 'Unpin' : 'Pin Message'}">${icon('pin')}</span>` : '') +
     (effectiveCanDel ? `<span class="hover-icon-btn del-msg" title="${m.venionDeleted ? 'Delete from Venion log' : 'Delete'}">${icon('trash')}</span>` : '') +
-    `</span>`;
+    `</span></div>`;
+  // the message a thread started from links to it, with how many replies it has
+  if (m.thread && m.thread.id && currentView === 'channel' && !currentThreadId) {
+    const says = threadChipSays(m.thread);
+    html += `<button type="button" class="msg-thread-chip" data-tid="${esc(m.thread.id)}">${THREAD_ICON}<span class="mtc-name">${esc(says.name)}</span><span class="mtc-count">${says.count}</span><svg class="mtc-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`;
+  }
+  return html + reactionsHTML(m.reactions) + (searchActive && searchWords() && !m.ephemeral ? '<button type="button" class="bm-btn msg-jump">Jump</button>' : '');
+}
+function buildMessageLineEl(m, canDelete, html) {
+  if (m.ephemeral) {
+    const el = document.createElement('div');
+    el.className = 'msg-line is-ephemeral';
+    el.dataset.mid = m.id;
+    el.innerHTML = `<div class="msg-row-wrap"><span class="msg-text">${renderMessageText(m.text)}</span></div>` +
+      `<div class="eph-foot"><span class="eph-eye">${icon('eye')}</span>Only you can see this <span class="eph-dot">•</span> ${m.insert ? '<a href="#" class="eph-dismiss" data-insert="1">Put it in the message box</a> <span class="eph-dot">•</span> ' : ''}<a href="#" class="eph-dismiss" data-dismiss="1">Dismiss message</a></div>`;
+    el.querySelector('[data-dismiss]').onclick = (e) => { e.preventDefault(); dismissEphemeral(m.id); };
+    const ins = el.querySelector('[data-insert]');
+    if (ins) ins.onclick = (e) => { e.preventDefault(); fillComposer(m.insert); dismissEphemeral(m.id); };
+    return el;
+  }
+  const pinnable = canPin() && !m.venionDeleted;
+  const canEditThis = m.uid === myUid && !m.sticker && !m.poll && !m.purgeResult && !m.wordle && !m.terminal && !m.venionDeleted;
+  const canThread = currentView === 'channel' && !currentThreadId && !m.thread && !m.system && !m.venionDeleted && canStartThread();
+  const effectiveCanDel = canDelete || !!m.venionDeleted;
+  const line = document.createElement('div');
+  line.className = 'msg-line' + (m.pinned ? ' is-pinned' : '') + (m.venionDeleted ? ' is-venion-deleted' : '');
+  line.dataset.mid = m.id;
+  // (the reply's quote stands in its own row over the message: #messages scrolls, so nothing may reach out of its left edge)
+  line.innerHTML = html;
+  const rowWrap = line.querySelector('.msg-row-wrap');
+  if (m.replyTo) line.querySelector('.msg-reply-ref').onclick = () => jumpToMessage(m.replyTo.id);
   if (!m.venionDeleted) {
     rowWrap.querySelector('.react-btn').onclick = (e) => { e.stopPropagation(); toggleReactPopover(e.currentTarget, m.id); };
     rowWrap.querySelector('.reply-msg').onclick = () => setReplyTarget(m.id);
@@ -15025,7 +15366,7 @@ function buildMessageLineEl(m, canDelete) {
     img.onclick = (e) => { e.stopPropagation(); openImageViewer(img.src, img.alt || 'Image'); };
   });
   // (Anyone who can see a file can download it: the download button on a file card is a plain link, see attachmentDownloadUrl.)
-  rowWrap.querySelectorAll('.msg-media-slot').forEach(slot => slot.replaceWith(getMsgMediaEl(slot.dataset.mkey, slot.dataset.kind, slot.dataset.url)));
+  rowWrap.querySelectorAll('.msg-media-slot').forEach(slot => { (line.mediaKeys = line.mediaKeys || []).push(slot.dataset.mkey); slot.replaceWith(getMsgMediaEl(slot.dataset.mkey, slot.dataset.kind, slot.dataset.url)); });
   rowWrap.querySelectorAll('.msg-att-del').forEach(btn => {
     btn.onclick = (e) => {
       e.stopPropagation();
@@ -15051,32 +15392,13 @@ function buildMessageLineEl(m, canDelete) {
     window.wireChatTerminalEl(rowWrap, m);
   }
   if (m.id === editingMessageId) buildEditBoxInto(rowWrap, m);
-  line.appendChild(rowWrap);
-  // the message a thread started from links to it, with how many replies it has
-  if (m.thread && m.thread.id && currentView === 'channel' && !currentThreadId) {
-    const says = threadChipSays(m.thread);
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'msg-thread-chip';
-    chip.dataset.tid = m.thread.id;
-    chip.innerHTML = `${THREAD_ICON}<span class="mtc-name">${esc(says.name)}</span><span class="mtc-count">${says.count}</span><svg class="mtc-chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
-    chip.onclick = () => openThreadById(m.thread.id);
-    line.appendChild(chip);
-  }
-
-  const rx = reactionsHTML(m.reactions);
-  if (rx) {
-    const tmp = document.createElement('div');
-    tmp.innerHTML = rx;
-    const rxEl = tmp.firstElementChild;
-    rxEl.querySelectorAll('.reaction-pill').forEach(btn => { btn.onclick = () => toggleReaction(m.id, btn.dataset.e); });
-    line.appendChild(rxEl);
-  }
+  const chip = line.querySelector('.msg-thread-chip');
+  if (chip) chip.onclick = () => openThreadById(m.thread.id);
+  line.querySelectorAll('.reaction-pill').forEach(btn => { btn.onclick = () => toggleReaction(m.id, btn.dataset.e); });
   return line;
 }
-// Goes to a message in the open chat (replies, pins, Saved Messages). One that isn't loaded yet is loaded first, together with
-// everything between it and what's on the screen, so the list keeps no hole.
-const JUMP_LOAD_MAX = 1500;
+// Goes to a message in the open chat (replies, pins, search, Saved Messages). One that isn't loaded yet is loaded first, together
+// with what's around it (msgFar).
 const messageLineEl = id => document.querySelector(`#messages .msg-line[data-mid="${CSS.escape(id)}"]`);
 let jumpSeq = 0;
 function showMessageLine(id, far) {
@@ -15100,7 +15422,8 @@ function showMessageLine(id, far) {
 }
 async function jumpToMessage(id, far) {
   if (showMessageLine(id, far)) return true;
-  if (searchActive) $('search-close').click();
+  closeSearch();
+  if (msgFar && !msgFar.items.some(x => x.id === id) && [...msgOlder, ...msgLive].some(x => x.id === id)) { msgFar = null; onMessagesUpdate(chatMsgs()); }
   const m = lastRawMessages.find(x => x.id === id);
   if (m && isBlocked(m.uid)) { revealedBlocked.add(id); renderMessages(lastRawMessages); }
   if (showMessageLine(id, true)) return true;
@@ -15114,19 +15437,18 @@ async function jumpToMessage(id, far) {
     if (currentView === 'channel' && !canHere('readMessageHistory') && at < channelOpenedAt - 2000) { toast('You can\'t read older messages in this channel.', 'error'); return false; }
     const oldest = oldestLoadedTimestamp(), from = db.Timestamp.fromMillis(at);
     if (!at || !oldest) return false;
-    const [between, before] = await Promise.all([
-      listen.coll.where('createdAt', '>=', from).where('createdAt', '<', oldest).orderBy('createdAt', 'desc').limit(JUMP_LOAD_MAX).get(),
+    const [after, before] = await Promise.all([
+      listen.coll.where('createdAt', '>=', from).orderBy('createdAt', 'asc').limit(FAR_STEP).get(),
       listen.coll.where('createdAt', '<', from).orderBy('createdAt', 'desc').limit(30).get(),
     ]);
     if (tok !== msgListenToken) return false;
-    if (between.docs.length >= JUMP_LOAD_MAX) { toast('That message is too far up to jump to.', 'error'); return false; }
-    clearMsgPrefetch();
-    const seen = new Set([...msgOlder, ...msgLive].map(x => x.id));
-    msgOlder = [...before.docs, ...between.docs].filter(x => !seen.has(x.id)).map(x => ({ id: x.id, ...x.data() })).concat(msgOlder);
-    msgHasMore = before.docs.length >= 30;
-    saveChatCache(listen.path);
+    msgFar = { items: docMsgs(before).reverse(), older: before.docs.length >= 30, busy: false };
+    farMeets(docMsgs(after));
     if (isBlocked(d.data().uid)) revealedBlocked.add(id);
-    onMessagesUpdate(mergeChatMsgs(msgOlder, msgLive));
+    msgStay = true; msgForceBottom = false; msgKeepFromBottom = null;
+    onMessagesUpdate(chatMsgs());
+    farBar();
+    setTimeout(farEdges, 400);
     if (showMessageLine(id, true)) return true;
     toast('That message can\'t be shown here.', 'error');
   } catch (e) { toast('Could not load that message. Try again.', 'error'); }
@@ -15147,17 +15469,18 @@ function unshownMessageEl(m, canDelete) {
 async function renderMessages(rawMsgs) {
   const seq = ++messagesRenderSeq;
   const searching = searchActive;
-  const q = searching ? ($('search-input').value || '').trim().toLowerCase() : '';
-  let msgs = q ? rawMsgs.filter(m => `${m.text || ''} ${m.forwarded ? (m.forwarded.text || '') + ' ' + (m.forwarded.from || '') : ''} ${m.poll ? m.poll.question : ''}`.toLowerCase().includes(q)) : rawMsgs;
+  const q = searching ? searchWords() : '', found = q ? searchHere(q) : null;
+  if (found || (q && msgFar)) rawMsgs = mergeChatMsgs([...(found ? found.items : []), ...msgOlder, ...rawMsgs], msgLive);
+  let msgs = q ? rawMsgs.filter(m => searchTextOf(m).includes(q)) : rawMsgs;
   if (!searching && msgListen && msgListen.path && typeof venionMergeMessages === 'function') {
     msgs = venionMergeMessages(msgListen.path, msgs);
   }
-  if (!searching) {
+  if (!searching && !msgFar) {
     // "Only you can see this" messages sit in the list by time but are never stored anywhere.
     const eph = ephemeralsHere();
     if (eph.length) msgs = [...msgs, ...eph].sort((a, b) => ((a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : Date.now()) - (b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : Date.now())));
   }
-  if (searching) $('search-count').textContent = q ? `${msgs.length} result${msgs.length === 1 ? '' : 's'}` : '';
+  if (searching) $('search-count').textContent = !q ? '' : found && found.busy && !found.items.length ? 'Searching...' : `${msgs.length}${found && found.more ? '+' : ''} result${msgs.length === 1 && !(found && found.more) ? '' : 's'}`;
 
   // a message from Discord brings its author's name and picture with it
   // (only for the server's own discord:/webhook: authors, so an older message can't pass a real member off as someone else)
@@ -15169,7 +15492,9 @@ async function renderMessages(rawMsgs) {
   const missingProfiles = msgMissingProfiles(msgs);
   const wrap = $('messages');
   const prevTop = wrap.scrollTop;
-  const wasAtBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80;
+  const wasAtBottom = !msgStay && !msgFar && wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80, wasDist = wrap.scrollHeight - wrap.scrollTop;
+  msgStay = false;
+  wrap.classList.toggle('is-searching', !!q);
   const wasEmpty = !wrap.querySelector('.msg-line');
   // While you read further up: the messages on screen and where they are, so they stay there when one above them changes or goes away.
   const held = [];
@@ -15186,11 +15511,12 @@ async function renderMessages(rawMsgs) {
   const editSel = editWas && (document.activeElement === editWas || (ckField && ckField.el === editWas)) ? [editWas.selectionStart, editWas.selectionEnd] : null;
   // Terminal cards of yours: what's typed and the cursor (sent: the box starts empty again)
   const termWas = [...wrap.querySelectorAll('.chat-term-input')].map(i => ({ mid: (i.closest('.chat-term-card') || { dataset: {} }).dataset.mid, text: i.disabled ? '' : i.value, sel: document.activeElement === i || i.dataset.sent ? [i.selectionStart, i.selectionEnd] : null }));
-  wrap.innerHTML = '';
   msgMediaUsed = new Set();
+  msgRowsNext = new Map();
 
   if (searching && q && !msgs.length) {
-    wrap.innerHTML = '<div class="empty" style="padding:20px 16px;">No messages match your search.</div>';
+    searchDrawn = '';
+    wrap.innerHTML = `<div class="empty" style="padding:20px 16px;">${found && found.busy ? 'Searching...' : 'No messages match your search.'}</div>`;
     purgeMsgMedia();
     return;
   }
@@ -15214,19 +15540,26 @@ async function renderMessages(rawMsgs) {
   const inChannel = currentView === 'channel' && !!currentServerData;
   const canManageChannelMsgs = inChannel && keepsHere('manageMessages');
   const roleColors = new Map();
-  const frag = document.createDocumentFragment();
+  const rows = [], groups = [];   // (what stands in the list, and the lines of each group in it)
+  if (q && found && found.more) {
+    const topBar = document.createElement('div');
+    topBar.className = 'msg-load-more is-hint';
+    topBar.textContent = 'Scroll up for more results';
+    topBar.onclick = () => searchFurther();
+    rows.push(topBar);
+  }
   if (!searching && msgs.length) {
     if (msgLoadingOlder) {
       const topBar = document.createElement('div');
       topBar.className = 'msg-load-more';
       topBar.textContent = 'Loading older messages...';
-      frag.appendChild(topBar);
+      rows.push(topBar);
     } else if (hasOlderMessages()) {
       const topBar = document.createElement('div');
       topBar.className = 'msg-load-more is-hint';
       topBar.textContent = 'Scroll up to load older messages';
       topBar.onclick = () => loadOlderMessages();
-      frag.appendChild(topBar);
+      rows.push(topBar);
     }
   }
 
@@ -15240,10 +15573,12 @@ async function renderMessages(rawMsgs) {
     // matches the divider your other messages from today are already under.
     const day = dayStr(m.createdAt) || dayStr(new Date(millis));
     if (day !== lastDay) {
-      const div = document.createElement('div');
-      div.className = 'day-divider';
-      div.textContent = day;
-      frag.appendChild(div);
+      rows.push(keptRow('d' + day, null, day, () => {
+        const div = document.createElement('div');
+        div.className = 'day-divider';
+        div.textContent = day;
+        return div;
+      }));
       lastDay = day; lastUid = null; blockedRun = null;
     }
     // Blocked (v4.61): someone you blocked writes messages that fold, in a row, into one bar you can open
@@ -15251,7 +15586,7 @@ async function renderMessages(rawMsgs) {
       if (!blockedRun) {
         blockedRun = { ids: [], el: document.createElement('div') };
         blockedRun.el.className = 'blocked-msgs';
-        frag.appendChild(blockedRun.el);
+        rows.push(blockedRun.el);
       }
       blockedRun.ids.push(m.id);
       const ids = blockedRun.ids.slice(), n = ids.length;
@@ -15262,7 +15597,7 @@ async function renderMessages(rawMsgs) {
     }
     blockedRun = null;
     if (m.system) {
-      frag.appendChild(buildSystemMessageEl(m));
+      rows.push(keptRow('m' + m.id, m, systemTextHTML(m) + '|' + timeStr(m.createdAt), () => buildSystemMessageEl(m)));
       lastUid = null; groupEl = null; groupBody = null;
       return;
     }
@@ -15279,26 +15614,25 @@ async function renderMessages(rawMsgs) {
     const canDelete = m.uid === myUid || !!m.venionDeleted || canManageChannelMsgs;
 
     if (sameGroup && groupBody) {
-      groupBody.appendChild(messageLineOrNote(m, canDelete));
+      groupBody.lines.push(messageLineOrNote(m, canDelete));
     } else {
-      groupEl = document.createElement('div');
-      groupEl.className = 'msg-group';
-      groupEl.dataset.uid = m.uid;
-      groupBody = document.createElement('div');
-      groupBody.className = 'msg-body';
-      const meta = document.createElement('div');
-      meta.className = 'msg-meta';
       let roleColor = null;
       if (inChannel) {
         if (roleColors.has(m.uid)) roleColor = roleColors.get(m.uid);
         else { roleColor = roleColorFor(currentServerData, m.uid); roleColors.set(m.uid, roleColor); }
       }
-      meta.innerHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameSpan(nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p)))))}${premiumStar(p)}${roleTag(p, true)}${titleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
-      groupBody.appendChild(meta);
-      groupBody.appendChild(messageLineOrNote(m, canDelete));
-      groupEl.innerHTML = avatarHTML(40, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask);
-      groupEl.appendChild(groupBody);
-      frag.appendChild(groupEl);
+      const metaHTML = `<span class="author${m.uid === myUid ? ' own' : ''}"${nameStyle(p, roleColor)}>${nameSpan(nameText(p, gapUnderscores(esc((currentView === 'channel' && serverNickFor(m.uid)) || displayNameOf(p)))))}${premiumStar(p)}${roleTag(p, true)}${titleTag(p)}${botTag(p)}</span><span class="time">${timeStr(m.createdAt)}</span>`;
+      const face = avatarHTML(40, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, undefined, p.equippedMask);
+      groupEl = keptRow('g' + m.id, null, `${m.uid}|${face}|${metaHTML}`, () => {
+        const el = document.createElement('div');
+        el.className = 'msg-group';
+        el.dataset.uid = m.uid;
+        el.innerHTML = `${face}<div class="msg-body"><div class="msg-meta">${metaHTML}</div></div>`;
+        return el;
+      });
+      const body = groupEl.lastElementChild;
+      groupBody = { body, lines: [body.firstElementChild, messageLineOrNote(m, canDelete)] };
+      groups.push(groupBody); rows.push(groupEl);
     }
     lastUid = m.uid; lastMillis = millis;
   };
@@ -15306,11 +15640,13 @@ async function renderMessages(rawMsgs) {
     // one message the page can't draw never takes the rest of the chat with it
     try { drawMsg(m); } catch (e) {
       console.warn('This message could not be drawn:', m.id, e);
-      frag.appendChild(unshownMessageEl(m, m.uid === myUid || canManageChannelMsgs));
+      rows.push(unshownMessageEl(m, m.uid === myUid || canManageChannelMsgs));
       lastUid = null; groupEl = null; groupBody = null; blockedRun = null;
     }
   });
-  wrap.appendChild(frag);
+  groups.forEach(g => putRows(g.body, g.lines));
+  putRows(wrap, rows);
+  msgRows = msgRowsNext;
   wrap.querySelectorAll('.chat-term-body').forEach(b => { b.scrollTop = b.scrollHeight; });
   if (termWas.length) wrap.querySelectorAll('.chat-term-input').forEach(i => {
     const was = termWas.find(t => t.mid === i.closest('.chat-term-card').dataset.mid);
@@ -15339,7 +15675,7 @@ async function renderMessages(rawMsgs) {
   };
   if (!searching && msgKeepFromBottom && rawMsgs.length > msgKeepFromBottom.count) {
     wrap.scrollTop = wrap.scrollHeight - msgKeepFromBottom.dist;   // older messages arrived above: stay where you were
-    keepHeld();
+    if (!msgKeepFromBottom.only) keepHeld();
     msgKeepFromBottom = null;
     msgForceBottom = false;
   } else if (!searching && (msgForceBottom || wasAtBottom || wasEmpty)) {
@@ -15348,8 +15684,12 @@ async function renderMessages(rawMsgs) {
   } else if (!searching && prevTop > 0) {
     wrap.scrollTop = prevTop;
     keepHeld();
+  } else if (searching) {   // a new search starts at its newest result; more of them come in above
+    wrap.scrollTop = wrap.scrollHeight - (q === searchDrawn ? wasDist : 0);
+    searchDrawn = q;
   }
   lastMsgScrollTop = wrap.scrollTop;
+  farBar();
   if (missingProfiles.length) {
     const again = () => { if (seq === messagesRenderSeq && ['channel', 'dm', 'groupdm'].includes(currentView)) renderMessages(lastRawMessages); };
     // drawn again only when one really came in: without a connection, or for a name that can't load, it waits before it tries again
@@ -15429,7 +15769,7 @@ function closeReactPopover() {
 async function toggleReaction(msgId, emoji) {
   if (currentView !== 'channel' && currentView !== 'dm' && currentView !== 'groupdm') return;
   const ref = msgRef(msgId);
-  const msg = lastRawMessages.find(m => m.id === msgId);
+  const msg = rawMsgById(msgId);
   const already = !!(msg && msg.reactions && (msg.reactions[emoji] || []).includes(myUid));
   if (!already) {
     if (isSiteMuted()) { toast(siteMuteText(), 'error'); return; }
@@ -15639,7 +15979,7 @@ function buildEditBoxInto(rowWrap, m) {
   box.querySelector('.med-cancel').onclick = () => finish(false);
 }
 function startEditMessage(msgId) {
-  const m = lastRawMessages.find(x => x.id === msgId);
+  const m = rawMsgById(msgId);
   if (!m || m.uid !== myUid) return; // only your own messages, ever
   if (editingMessageId && editingMessageId !== msgId) { editingMessageId = null; renderMessages(lastRawMessages); }   // one at a time
   const line = document.querySelector(`.msg-line[data-mid="${CSS.escape(msgId)}"]`);
@@ -15670,7 +16010,7 @@ function replyPreview(m) {
   return preview.slice(0, 150);
 }
 function setReplyTarget(msgId) {
-  const m = lastRawMessages.find(x => x.id === msgId);
+  const m = rawMsgById(msgId);
   if (!m) return;
   closeActionSheet();
   const uname = (profileCache[m.uid] && displayNameOf(profileCache[m.uid])) || m.username || 'Unknown User';
@@ -15925,6 +16265,7 @@ async function sendToCurrentConversation(payload, targetOverride = null, checked
     if (EVERYONE_RE.test(payload.text || '') && !canIn(tgt, 'mentionEveryone')) payload.everyoneBlocked = true;
   }
   if (!checked) await guardSend(tgt, payload);
+  if (msgListen && tgt.coll && tgt.coll.path === msgListen.path) { closeSearch(); if (msgFar) leaveFar(); else msgForceBottom = true; }   // (yours shows at the end)
   // a message that was deleted while you wrote your reply can't be quoted anymore: yours goes out without the quote
   if (payload.replyTo && tgt.coll && !lastRawMessages.some(x => x.id === payload.replyTo.id)) {
     const o = await tgt.coll.doc(payload.replyTo.id).get().catch(() => null);
@@ -16235,10 +16576,12 @@ async function runPurgeCommand(rawCountText) {
         msgOlder = [];
         msgLive = [];
         lastRawMessages = [];
+        msgFar = null; searchFound = null;
         msgHasMore = false;   // (these were msgPrefetchedOlder/msgHasMoreOlder, which don't exist, so scrolling up brought deleted messages back)
       } else {
         msgOlder = msgOlder.filter(m => m && !deletedIds.has(m.id));
         msgLive = msgLive.filter(m => m && !deletedIds.has(m.id));
+        msgFar = null; searchFound = null;
         lastRawMessages = lastRawMessages.filter(m => m && !deletedIds.has(m.id));
       }
       renderMessages(msgLive);
@@ -16561,7 +16904,7 @@ async function sendMessage() {
     }
   }
   // where it goes is settled now: the jail check and the uploads take a while, and another chat may be open by then
-  const tgt = snapshotCurrentTarget(), place = placeKey(), reply = replyTarget, typed = input.value;
+  const tgt = snapshotCurrentTarget(), place = placeKey(), draft = draftKey(), reply = replyTarget, typed = input.value;
   if ((currentView === 'dm' || currentView === 'groupdm') && typeof window.isJailedClient === 'function' && window.isJailedClient() && typeof window.hackBeforeSendDm === 'function') {
     if (jailDmWaiting) return;   // (Enter twice sends once)
     jailDmWaiting = true;
@@ -16570,6 +16913,7 @@ async function sendMessage() {
     finally { jailDmWaiting = false; }
   }
   input.value = '';
+  saveDraftText(draft, '');
   autoResize(input);
   updateComposerCharCount();
   clearMyTypingDoc();
@@ -16609,12 +16953,13 @@ async function sendMessage() {
   } catch (e) {
     if (pingAnywayFlag) setPingAnywayLastAt(prevPingAt);
     if (up) up.done();
-    // nothing is lost: what you wrote, picked and replied to comes back, unless you're in another chat or already writing
+    // nothing is lost: what you wrote, picked and replied to comes back (in its own chat), unless you're already writing something new there
     if (placeKey() === place) {
       if (!input.value) { input.value = typed; autoResize(input); updateComposerCharCount(); }
       if (!draftAttachments.length && pendingAttachments.length) { draftAttachments = pendingAttachments; renderAttachmentDraft(); updateComposerSendBtn(); }
       if (reply && !replyTarget) showReplyTarget(reply);
-    } else pendingAttachments.forEach(d => { if (d.previewUrl) URL.revokeObjectURL(d.previewUrl); });
+    } else if (draft && myUid === payload.uid && !draftsAway.has(draft)) putDraftAway(draft, { text: typed, files: pendingAttachments, reply });
+    else pendingAttachments.forEach(d => { if (d.previewUrl) URL.revokeObjectURL(d.previewUrl); });
     // a DM the database refuses: usually the other person blocked you (Discord doesn't say so either)
     if (tgt.view === 'dm' && /permission/i.test(String(e.code || e.message))) toast('Your message could not be delivered.', 'error');
     else toast(e.message || 'Failed to send message.', 'error');
@@ -16676,17 +17021,35 @@ function stopVoiceRecording(send) {
   };
   try { v.rec.stop(); } catch (e) { v.stream.getTracks().forEach(t => t.stop()); }
 }
-async function sendVoiceMessage(blob, ms, mime, tgt, place) {
+// One that couldn't be sent stays above the message box, with a second try, until it's sent or deleted.
+function forgetVoiceFails() {
+  document.querySelectorAll('#upload-progress .voice-fail').forEach(r => r.remove());
+  const bar = $('upload-progress'); bar.classList.toggle('hidden', !bar.firstChild);
+}
+function voiceFail(v, why) {
+  const bar = $('upload-progress'), row = document.createElement('div');
+  row.className = 'voice-fail';
+  row.innerHTML = '<span></span><button type="button" data-again>Try again</button><button type="button" class="danger" data-drop>Delete</button>';
+  row.firstChild.textContent = `Voice message (${voiceClock(v.ms / 1000)}) not sent. ${why}`;
+  const gone = () => { row.remove(); bar.classList.toggle('hidden', !bar.firstChild); };
+  row.querySelector('[data-again]').onclick = () => { gone(); sendVoiceMessage(v.blob, v.ms, v.mime, v.tgt, v.place, v); };
+  row.querySelector('[data-drop]').onclick = gone;
+  bar.appendChild(row);
+  bar.classList.remove('hidden');
+}
+async function sendVoiceMessage(blob, ms, mime, tgt, place, again = null) {
   if (!['channel', 'dm', 'groupdm'].includes(tgt.view)) return;
-  { const left = targetSlowmodeLeft(tgt); if (left > 0) { toast(`Slowmode is on. You can send another message in ${left}s.`); return; } }
+  const who = myUid, v = again || { blob, ms, mime, tgt, place, url: null, reply: null };
+  { const left = targetSlowmodeLeft(tgt); if (left > 0) { voiceFail(v, `Slowmode is on for ${left} more seconds.`); return; } }
   if (!canIn(tgt, 'sendVoiceMessages')) { toast('You do not have permission to send voice messages here.', 'error'); return; }
   const type = String(mime || 'audio/webm').split(';')[0], ext = /mp4|m4a|aac/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm';
   const file = new File([blob], `voice-message.${ext}`, { type });
   const up = uploadLine('Sending your voice message...');
-  const reply = placeKey() === place ? replyTarget : null;
-  if (reply) clearReplyTarget();
+  const reply = v.reply || (!again && placeKey() === place ? replyTarget : null);
+  if (reply && reply === replyTarget) clearReplyTarget();
+  v.reply = reply;
   try {
-    const url = await uploadFileGeneric(file, false, pct => up.say(`Sending your voice message... ${pct}%`));
+    const url = v.url = v.url || await uploadFileGeneric(file, false, pct => up.say(`Sending your voice message... ${pct}%`));   // (kept for a second try)
     const payload = { text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
       attachments: [{ url, type: 'file', name: file.name, size: file.size, voice: true, duration: Math.round(ms / 100) / 10 }] };
     if (reply) payload.replyTo = { id: reply.id, uid: reply.uid, username: reply.username, text: reply.text };
@@ -16694,8 +17057,7 @@ async function sendVoiceMessage(blob, ms, mime, tgt, place) {
     if (placeKey() !== place) toast('Voice message sent to the chat you recorded it in.');
     if (ms >= VOICE_MAX_MS - 1000) eggFind('longwinded', null, { at: sent.path });   // talked until the recorder stopped (an easter egg)
   } catch (e) {
-    if (reply && !replyTarget && placeKey() === place) showReplyTarget(reply);
-    toast(e.message || 'Could not send the voice message.', 'error');
+    if (myUid === who) voiceFail(v, /permission/i.test(String(e.code || e.message)) ? 'It could not be delivered.' : e.message || '');
   }
   finally { up.done(); }
 }
@@ -19838,7 +20200,8 @@ function venionMergeMessages(path, liveList) {
   if (!map) { venionLoad(path).then(m => { if (m && m.size && msgListen && msgListen.path === path) venionRedraw(); }); return liveList; }
   if (!map.size) return liveList;
   // While there are older messages to load, the logged ones from before them wait too.
-  const from = msgHasMore ? (liveList.length ? timeValue(liveList[0] && liveList[0].createdAt) || 0 : Infinity) : 0;
+  const from = (msgFar ? msgFar.older : msgHasMore) ? (liveList.length ? timeValue(liveList[0] && liveList[0].createdAt) || 0 : Infinity) : 0;
+  const to = msgFar && liveList.length ? timeValue(liveList[liveList.length - 1].createdAt) || Infinity : Infinity;
   const liveIds = new Set(liveList.map(m => m && m.id).filter(Boolean));
   const out = liveList.map(m => {
     const rec = m && m.id ? map.get(m.id) : null;
@@ -19854,7 +20217,7 @@ function venionMergeMessages(path, liveList) {
     };
   });
   for (const rec of map.values()) {
-    if (rec.kind === 'full' && rec.createdAtMs >= from && !liveIds.has(rec.id)) {
+    if (rec.kind === 'full' && rec.createdAtMs >= from && rec.createdAtMs <= to && !liveIds.has(rec.id)) {
       out.push({
         id: rec.id,
         uid: rec.uid,
@@ -33228,6 +33591,9 @@ const EGGS = [
   // Saved Messages
   { id: 'memorylane', t: 'm', name: 'Memory Lane', how: 'Press Jump in Saved Messages on a message that is at least 30 days old.', hint: 'Save something old, then go back to it.' },
   { id: 'dejavu', t: 'e', name: 'Deja Vu', how: 'Press Jump in Saved Messages on the same message 3 times within a minute.', hint: 'Go back to a saved message. And again. And again.' },
+  // Chat search
+  { id: 'haystack', t: 'e', name: 'Needle in a Haystack', how: 'Search a chat for "needle".', hint: 'It is small, sharp and hard to find. Search a chat for it.' },
+  { id: 'backtopresent', t: 'm', name: 'Back to the Present', how: 'Press Jump to Present while the messages on the screen are at least 30 days old.', hint: 'Read something very old in a chat, then come back.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -33623,6 +33989,8 @@ function eggEffect(id, first) {
     case 'boardwipe': eggToast('Not a Block Left', 'All 64 cells are empty.'); return;
     case 'indecisive': eggToast('Second Thoughts', 'Any place will do.'); return;
     case 'memorylane': eggToast('Memory Lane', 'Not much has changed here.'); return;
+    case 'haystack': eggToast('Needle in a Haystack', 'Found it.'); return;
+    case 'backtopresent': eggToast('Back to the Present', `You were ${farDays.toLocaleString('en-US')} days back.`); return;
     case 'dejavu': eggToast('Deja Vu', 'You were just here.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
@@ -33775,6 +34143,7 @@ const EGG_GROUPS = [
   ['Slapfall\'s Castle (v4.95)', ['humancannon', 'ownthrone']],
   ['Block Blast (December 2026)', ['boardwipe', 'indecisive']],
   ['Saved Messages (December 2026)', ['memorylane', 'dejavu']],
+  ['Chat search (December 2026)', ['haystack', 'backtopresent']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -35774,7 +36143,7 @@ async function changeBookmarks(change) {
 }
 async function toggleBookmark(msgId) {
   if (!myUid || !msgId) return;
-  const m = lastRawMessages.find(x => x.id === msgId);
+  const m = rawMsgById(msgId);
   if (!m || m.system || m.ephemeral) return;
   const key = bookmarkKeyFor(msgId);
   const exists = myBookmarks.some(b => b.id === key || b.mid === msgId);
@@ -36141,7 +36510,7 @@ async function sendForwardedMessage(target, fwd, note) {
   }
 }
 async function openForwardModal(msgId) {
-  const m = lastRawMessages.find(x => x.id === msgId);
+  const m = rawMsgById(msgId);
   if (!m || m.system || !canForward(m)) return;
   const src = forwardSource = { ...buildForwardSnapshot(m), src: msgRef(m.id).path };
   forwardTargetsCache = null;

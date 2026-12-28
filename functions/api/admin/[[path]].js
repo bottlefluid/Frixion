@@ -100,6 +100,7 @@ export async function onRequest(context) {
     // (bodies come as text/plain, so other sites can call these without a preflight)
     if (route === 'one-time-password' && request.method === 'POST') return json(await oneTimePassword(env, await request.json().catch(() => ({}))));
     if (route === 'redeem' && request.method === 'POST') return json(await redeem(env, request, await request.json().catch(() => ({}))));
+    if (route === 'login-names' && request.method === 'POST') return json(await loginNames(env, request, await request.json().catch(() => ({}))));
     if (route === 'guest' && request.method === 'POST') return json(await guestLogin(env, request));
     if (route === 'set-owner' && request.method === 'POST') return json(await setOwnerRole(env, await request.json().catch(() => ({}))));
     if (route === 'ip' && request.method === 'GET') return json(await ipCheck(env, request));
@@ -477,6 +478,21 @@ async function redeem(env, request, { username, code }) {
   await fetch(`${fsBase(env)}:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env) },
     body: JSON.stringify({ writes: [{ update: { name: docName(env, `users/${username}`), fields: { securityLog: encAny(log) } }, updateMask: { fieldPaths: ['securityLog'] }, currentDocument: { exists: true } }] }) }).catch(() => {});
   return { token: await customToken(env, target.authUid) };
+}
+// Logging in with your username in other capitals: the names that are the typed one apart from its capitals. Making an
+// account already says whether a name is taken, so this tells nobody more; the password still decides. 20 a minute per address.
+const nameAsks = new Map();
+async function loginNames(env, request, { username }) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'local', t = nameAsks.get(ip), fresh = t && Date.now() - t.at < 60000;
+  if (fresh && t.n >= 20) fail(429, 'Too many tries. Wait a minute.');
+  nameAsks.set(ip, fresh ? { at: t.at, n: t.n + 1 } : { at: Date.now(), n: 1 });
+  if (nameAsks.size > 5000) nameAsks.clear();
+  if (typeof username !== 'string' || !USERNAME.test(username) || !env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return { names: [] };
+  const key = env.SUPABASE_SECRET_KEY;
+  const r = await globalThis.fetch(`${String(env.SUPABASE_URL).replace(/\/+$/, '')}/rest/v1/users?select=id&or=${encodeURIComponent(`(id.ilike."${username.replace(/_/g, '\\\\_')}")`)}&limit=4`,
+    { headers: { apikey: key, Authorization: 'Bearer ' + key } }).catch(() => null);
+  const rows = r && r.ok ? await r.json().catch(() => null) : null;
+  return { names: (Array.isArray(rows) ? rows : []).map(x => x && x.id).filter(id => typeof id === 'string' && id !== username && id.toLowerCase() === username.toLowerCase()) };
 }
 // A Firebase custom token: signed with the service account's key, it lets a page sign in as that account once.
 // (The Auth emulator takes unsigned ones, for tests.)
@@ -1424,6 +1440,7 @@ const EGGS = {
   openshut: 'e', coldfeet: 'm', dinnerbell: 'e',                           // v4.94: Slapfall (Daily Rewards opened and closed 5 times, 15 seconds still on the ice, the gong rung 5 times)
   humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
+  haystack: 'e', backtopresent: 'm',                                       // December 2026: chat search ("needle", Jump to Present from 30 days back)
   memorylane: 'm', dejavu: 'e',                                            // December 2026: Saved Messages (Jump to one that is 30 days old, to the same one 3 times)
   ringring: 'e', micflick: 'm', plusone: 'm',                              // v4.92: voice calls (joining one, the microphone 10 times) and the Join button
   manytitles: 'm', emptypockets: 'e',                                     // v4.89: 3 titles worn in a minute, "nothing" searched in the Inventory
@@ -3336,7 +3353,7 @@ async function prepareCardCharge(env, me, prof, u, amount, opts = {}) {
   let cDoc = null, brandsState = null;
   if (rawCard && typeof rawCard === 'object') {
     const num = panDigits(rawCard.number), cvv = cvvDigits(rawCard.cvv);
-    if (!/^\d{16}$/.test(num)) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14, INVALID CARD NUMBER): Enter a valid 16-digit Frixion card number.', httpStatus);
+    if (!/^\d{16}$/.test(num)) fail(400, 'Enter the 16-digit card number.');   // (nothing was tried yet, so it isn't a declined payment)
     const [got, bDoc] = await fsGetMany(env, [cardPath(num), CUSTOM_BRANDS_PATH]);
     brandsState = mergeBankBrandsDoc(bDoc);
     if (!got) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14, INVALID CARD NUMBER): No Frixion card matches that number.', httpStatus);
@@ -4558,7 +4575,7 @@ async function bankRoute(env, b) {
         [cDoc] = await fsGetMany(env, [cardPath(reqCardId)]);
         if (!cDoc) fail(404, 'Card not found.');
       } else {
-        if (!/^\d{16}$/.test(num)) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14, INVALID CARD NUMBER): Enter a valid 16-digit card number.', 402);
+        if (!/^\d{16}$/.test(num)) fail(400, 'Enter the 16-digit card number.');   // (nothing was tried yet, so it isn't a declined payment)
         [cDoc] = await fsGetMany(env, [cardPath(num)]);
         if (!cDoc) await recordDecline(env, me, prof, u, walletDoc, wallet, '14', 'CARD DECLINED (CODE 14, INVALID CARD NUMBER): No card matches that number.', 402);
         const [cardOwnerHkDoc] = await fsGetMany(env, [hackUserPath(cDoc.data.owner)]);

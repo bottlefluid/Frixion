@@ -142,6 +142,8 @@
     get parent() { const segs = this.path.split('/'); return segs.length > 1 ? new DocumentReference(this.firestore, segs.slice(0, -1).join('/')) : null; }
     doc(id) { return new DocumentReference(this.firestore, this.path + '/' + (id === undefined ? autoId() : id)); }
     add(data) { const ref = this.doc(); return this.firestore._commit([this.firestore._setWrite(ref, data, null, true)]).then(() => ref); }
+    // The newest documents that hold these words in one of the fields ('text', 'poll.question'), from before a time: [{ id, ...data }].
+    search(words, fields, o) { return this.firestore._search(this.path, words, fields, o); }
   }
   const META = Object.freeze({ fromCache: false, hasPendingWrites: false });
   const SAVING = Object.freeze({ fromCache: false, hasPendingWrites: true });   // (this page's own write, on its way)
@@ -529,6 +531,20 @@
         const docs = rows.map(r => new DocumentSnapshot(new DocumentReference(db, query._path + '/' + r.id), r.data, r.updatedAt));
         return new QuerySnapshot(query, docs, docs.map((d, i) => ({ type: 'added', doc: d, oldIndex: -1, newIndex: i })));
       },
+      // Asks the table itself, which answers under the same read rules as everything else and sends only what matches.
+      async _search(path, words, fields, { before, limit = 50 }) {
+        const r = await routeFor(path);
+        const like = '%' + String(words).replace(/[\\%_]/g, '\\$&').replace(/\*/g, '_') + '%';   // (a * would count as "anything")
+        const says = '"' + like.replace(/[\\"]/g, '\\$&') + '"';
+        const at = f => { const p = f.split('.'); return ['data', ...p.slice(0, -1)].join('->') + '->>' + p[p.length - 1]; };
+        let q = sb.from(r.tbl).select('id,data');
+        r.ids.forEach((id, i) => { q = q.eq(r.cols[i], id); });
+        let res;
+        try { res = await q.or(fields.map(f => `${at(f)}.ilike.${says}`).join(',')).lt('data->createdAt', JSON.stringify(enc(before))).order('data->createdAt', { ascending: false }).limit(limit); }
+        catch (e) { throw mapError(e, 0); }
+        if (res.error) throw mapError(res.error, res.status);
+        return res.data.map(x => ({ id: x.id, ...new DocumentSnapshot(new DocumentReference(db, path + '/' + x.id), x.data).data() }));
+      },
       _setWrite(ref, data, o, create) {
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw fail('invalid-argument', 'A document is a map.');
         const transforms = [], body = split(data, [], transforms);
@@ -673,6 +689,10 @@
     if (args[0] && typeof args[0] === 'object' && typeof args[0].next !== 'function' && args.length > 1) { withMeta = !!args[0].includeMetadataChanges; args = args.slice(1); }
     if (args[0] && typeof args[0] === 'object' && typeof args[0].next === 'function') { next = args[0].next.bind(args[0]); error = args[0].error && args[0].error.bind(args[0]); }
     else { next = args[0]; error = args[1]; }
+    // beyond([{ id, data (null: deleted) }]): changes in the same collection that aren't in this list. They arrive anyway, so a chat
+    // can keep the older messages it has loaded up to date without reading anything.
+    const beyond = typeof args[2] === 'function' ? args[2] : null;
+    const tellBeyond = ch => { if (!beyond || !emitted) return; const mine = new Set(list.map(s => s.id)); ch = ch.filter(c => !mine.has(c.id)); if (ch.length) beyond(ch); };
     const isDoc = target instanceof DocumentReference;
     const collPath = isDoc ? target.parent.path : target._path;
     const q = isDoc ? null : target._q;
@@ -806,12 +826,14 @@
       if (!del && row.data === undefined) { scheduleRefill(); return; }   // (a change too big to be sent: read it instead)
       const when = del ? tsNum(payload.commit_timestamp) : -Infinity;
       if (take(del ? { id, raw: null, deletedAt: when > -Infinity ? when : null } : { id, raw: row.data, updatedAt: row.updated_at || null, live: true })) emit(false);
+      tellBeyond([{ id, data: del ? null : new DocumentSnapshot(refOf(id), row.data, row.updated_at || null).data() }]);
     }
     function left(payload) {   // what was deleted here, all at once: a new row of `gone`
       const ids = (payload.new && payload.new.ids) || [], when = tsNum(payload.commit_timestamp);
       let news = false;
       for (const id of ids) if (!isDoc || id === target.id) news = take({ id, raw: null, deletedAt: when > -Infinity ? when : null }) || news;
       if (news) emit(false);
+      tellBeyond(ids.map(id => ({ id, data: null })));
     }
     // this page's own writes: on their way (results null), or the database's answers ({ path, data, updatedAt, gone, lost })
     const unwatch = db._watch((paths, results) => {

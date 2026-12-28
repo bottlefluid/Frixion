@@ -17,6 +17,7 @@ const fmt = n => (Number(n) === Infinity ? '∞' : typeof fmtOrbs === 'function'
 const fmtExact = n => (Number(n) === Infinity ? '∞ Orbs' : `${Math.floor(Number(n) || 0).toLocaleString()} Orbs`);
 const cleanDigits = s => String(s || '').replace(/\D+/g, '').slice(0, 16);
 const cleanCvv = s => String(s || '').replace(/\D+/g, '').slice(0, 3);
+const cardProblem = (number, cvv) => (number.length !== 16 ? 'Enter the 16-digit card number.' : cvv.length !== 3 ? 'Enter the 3-digit CVV.' : '');   // (an unfinished card isn't sent: it would count as a declined payment)
 const formatPanInput = v => cleanDigits(v).replace(/(\d{4})(?=\d)/g, '$1 ');
 const maskPan = pan => {
   const d = cleanDigits(pan);
@@ -394,15 +395,16 @@ function bankResetOnLogout() {
   syncBrickedBanner();
 }
 
-// A redraw keeps what's typed in the Bank's own boxes, and the cursor where it was. `drawer`: the boxes under a card
+// A redraw keeps what's typed in the Bank's own boxes and what stands under them, and the cursor where it was. `drawer`: the boxes under a card
 // only when the same one is still open.
 function keepTyped(root, draw) {
   const own = el => /^(bc|bp-|ps-)/.test(el.id), drawer = JSON.stringify(state.openDrawer), act = document.activeElement;
   const typed = [...root.querySelectorAll('input[id]')].filter(el => own(el) && (el.value !== el.defaultValue || el === act))
     .map(el => ({ id: el.id, v: el.value, same: el.value === el.defaultValue, on: el === act, at: el.type === 'text' ? el.selectionStart : null }));
-  const was = root.dataset.drawer;
+  const was = root.dataset.drawer, said = [...root.querySelectorAll('[id$="-err"]')].filter(el => own(el) && el.textContent).map(el => [el.id, el.textContent]);
   draw();
   root.dataset.drawer = drawer;
+  said.forEach(([id, text]) => { const el = $(id); if (el && root.contains(el) && !el.textContent && (!id.startsWith('bcd-') || was === drawer)) el.textContent = text; });   // (why a card was declined stays too)
   typed.forEach(x => {
     const el = $(x.id);
     if (!el || !root.contains(el) || (x.id.startsWith('bcd-') && was !== drawer)) return;
@@ -960,7 +962,8 @@ function wirePaymentsShared(root, idPrefix) {
   if (addBtn) {
     addBtn.onclick = async () => {
       const number = cleanDigits(numEl.value), cvv = cleanCvv($(`${idPrefix}-cvv`).value), errEl = $(`${idPrefix}-err`);
-      errEl.textContent = '';
+      errEl.textContent = cardProblem(number, cvv);
+      if (errEl.textContent) return;
       addBtn.disabled = true;
       try {
         const res = await bankCall('add_method', { number, cvv, setDefault: true });
@@ -975,7 +978,7 @@ function wirePaymentsShared(root, idPrefix) {
         }
         await loadBankSummary(true);
       } catch (err) {
-        errEl.textContent = err.message || 'Card declined.';
+        ($(`${idPrefix}-err`) || errEl).textContent = err.message || 'Card declined.';
       } finally { addBtn.disabled = false; }
     };
   }
@@ -1349,6 +1352,8 @@ function openCardCheckoutModal(label, amount, callFn, opts = {}) {
     if (cancelBtn) cancelBtn.onclick = cancel;
     submitBtn.onclick = () => {
       const number = cleanDigits(numEl.value), cvv = cleanCvv($('cpay-cvv').value), save = $('cpay-save').checked;
+      $('cpay-err').textContent = cardProblem(number, cvv);
+      if ($('cpay-err').textContent) return;
       pay({ card: { number, cvv } }, () => {
         if (save && /^\d{16}$/.test(number) && /^\d{3}$/.test(cvv)) {
           bankCall('add_method', { number, cvv, setDefault: true }).then(() => loadBankSummary(true)).catch(() => {});

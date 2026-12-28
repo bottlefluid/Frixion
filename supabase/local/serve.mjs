@@ -171,10 +171,12 @@ async function supabaseHttp(req, res) {
     if (out.changes.length) { stats.changes += out.changes.length; dispatch(out.changes).catch(e => log('realtime:', e.message)); }
     return;
   }
-  // a table read by the server (functions/_lib/frixion-gone.js), only with the secret key
+  // a table read by the server (functions/_lib/frixion-gone.js) with the secret key, or by a page searching a chat (fdb.js), as the
+  // one who is signed in
   if (req.method === 'GET' && /^\/rest\/v1\/[a-z_]+$/.test(url.pathname) && url.searchParams.has('select')) {
-    if (bearer(req) !== SECRET) return reply(res, 401, { message: 'secret key needed' });
-    const q = restRead(url.href), out = await locked(() => runAs(whoFrom(SECRET), q.sql, q.params));
+    let who;
+    try { who = whoFrom(bearer(req)); } catch (e) { return reply(res, e.status, { code: e.code, message: e.message }); }
+    const q = restRead('http://x' + req.url), out = await locked(() => runAs(who, q.sql, q.params));
     return out.ok ? reply(res, 200, out.rows) : reply(res, 400, { message: out.error.message });
   }
   // the stand-in's own tools, with the secret key: start over empty, look inside, counts
