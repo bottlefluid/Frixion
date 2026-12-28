@@ -309,7 +309,7 @@
   function navHTML() {
     if (!st.data) return '';
     const ev = eventOf(), p = phase(), secs = sectionsNow();
-    const names = { box: p === 'newyears' ? 'Party poppers' : p.startsWith('christmas') ? 'Gifts' : 'Today\'s popper', daily: 'Daily Deals', weekly: 'Weekly Deals', winter: (ev && ev.shop) || 'Limited Shop', upgrades: 'Deal Upgrades' };
+    const now = season() && season().eventNow(), names = { box: now && now.box ? now.box : p === 'newyears' ? 'Party poppers' : p.startsWith('christmas') ? 'Gifts' : 'Today\'s popper', daily: 'Daily Deals', weekly: 'Weekly Deals', winter: (ev && ev.shop) || 'Limited Shop', upgrades: 'Deal Upgrades' };
     return secs.length < 3 ? '' : `<div class="hol-nav">${secs.map(k => `<button type="button" data-hol-act="jump" data-id="${k}">${h(names[k])}</button>`).join('')}</div>`;
   }
 
@@ -538,7 +538,7 @@
   function loadData() {
     if (!st.hd && W.FxHolidayData && typeof W.FxHolidayData === 'object') st.hd = W.FxHolidayData;   // (when the page loaded it already)
     if (st.hd) return Promise.resolve(st.hd);
-    if (!st.hdLoad) st.hdLoad = import('./holiday-data.js?v=2').then(m => (st.hd = m), () => { st.hdLoad = null; return null; });
+    if (!st.hdLoad) st.hdLoad = import('./holiday-data.js?v=3').then(m => (st.hd = m), () => { st.hdLoad = null; return null; });
     return st.hdLoad;
   }
   function take(r) {
@@ -699,7 +699,7 @@
   if (season()) {
     season().onChange(why => {
       if (!paneVisible()) return;
-      if (why === 'phase') { draw(); load(true); } else if (st.data) drawSection('box');
+      if (why === 'phase') { draw(); load(true); } else if (why === 'view') draw(); else if (st.data) drawSection('box');
     });
   }
 

@@ -443,7 +443,7 @@ function openOver(cls, label, html) {
   document.addEventListener('keydown', overKey, true);
   return el;
 }
-const themeNow = () => { const s = F.state(), p = F.phase(); return p === 'newyears' || p === 'balldrop' ? 'party' : s && s.season ? lookName(s.season) : 'christmas'; };
+const themeNow = () => { const s = F.state(), p = F.phase(), e = F.viewEvent(); return e ? e.id : p === 'newyears' || p === 'balldrop' ? 'party' : s && s.season ? lookName(s.season) : 'christmas'; };
 function rewardCard(r, i) {
   const it = itemOf(r), item = r.t === 'item';
   return `<div class="sv-card${item ? ' is-item' : ''}" style="--i:${i}"><div class="sv-card-art${item ? ` is-${esc(r.cat)}` : ''}">${it ? shopItemPreviewHTML(r.cat, it) : item ? LOCK : rewardArt(r, 72)}</div><b>${r.t === 'xp' ? `${num(r.n).toLocaleString()} XP` : esc(rewardName(r))}</b><span>${item ? `Limited ${esc(kindOf(r.cat))}` : r.t === 'xp' ? 'Seasonal Pass' : r.t === 'orbs' ? 'Orbs' : 'Added to your wallet'}</span>${item && it ? `<button type="button" class="sp-btn is-quiet" data-sv="wear" data-cat="${esc(r.cat)}" data-id="${esc(r.id)}">Equip</button>` : ''}</div>`;
@@ -456,10 +456,11 @@ function showGot(list, title) {
 const GIFT_ART = `<svg viewBox="0 0 200 190" aria-hidden="true"><ellipse cx="100" cy="178" rx="78" ry="9" fill="#000" opacity=".3"/><g class="sv-box"><rect x="34" y="84" width="132" height="92" rx="7" fill="#c62f45"/><path d="M118 84h41a7 7 0 0 1 7 7v78a7 7 0 0 1-7 7h-41z" fill="#96202f"/><rect x="88" y="84" width="24" height="92" fill="#f6cf6b"/><path d="M104 84h8v92h-8z" fill="#d9a93c"/></g><g class="sv-lid"><rect x="24" y="58" width="152" height="32" rx="7" fill="#d83a52"/><path d="M122 58h47a7 7 0 0 1 7 7v18a7 7 0 0 1-7 7h-47z" fill="#a82638"/><rect x="86" y="58" width="28" height="32" fill="#ffdf8a"/><path d="M100 58C70 14 34 22 40 44s40 20 60 14z" fill="#ffd970"/><path d="M100 58c30-44 66-36 60-14s-40 20-60 14z" fill="#f0b93a"/><path d="M54 42q18-8 40 12M146 42q-18-8-40 12" stroke="#b27c1c" stroke-width="3" fill="none"/><rect x="88" y="42" width="24" height="22" rx="6" fill="#ffe9a3"/></g></svg>`;
 const POPPER_ART = `<svg viewBox="0 0 200 190" aria-hidden="true"><g class="sv-box"><path d="M38 172L92 62l58 58z" fill="#7c3aed"/><path d="M38 172l72-92 40 40z" fill="#5b21b6"/><path d="M58 131l35 24-16 9-27-17zM76 95l58 37-17 9-51-29z" fill="#f6cf6b"/><path d="M92 62c8-8 26-2 42 15s22 35 16 43-26 2-42-15-22-35-16-43z" fill="#2e1065"/></g><g class="sv-lid"><path d="M96 66c8-6 22 0 36 14s20 28 15 35-24 0-37-14-20-28-14-35z" fill="#f9d976"/><path d="M121 90q14-30 6-52M128 98q30-14 48-6M114 82q-8-24 6-44" stroke="#ff7ab6" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="160" cy="56" r="6" fill="#6fd3ff"/><circle cx="142" cy="30" r="5" fill="#ffd166"/><circle cx="178" cy="112" r="5" fill="#7ee787"/><path d="M160 28l9 4-7 8zM184 74l6 9-10 2z" fill="#ff5d6c"/></g></svg>`;
 // Opens n of what you have: a shake, the lid goes, then what was inside
+const kindView = kind => { const e = F.viewEvent(), v = e && e.kind === kind ? F.eventView() : null; return v ? { cls: e.id, boxArt: v.boxArt } : null; };
 async function openBoxes(kind, n) {
   if (over && over.locked) return;
-  const popper = kind === 'popper', word = F.boxName(kind, n);
-  const el = openOver(`is-open is-${popper ? 'party' : 'christmas'}`, `Opening ${word}`, `<div class="sv-rays" aria-hidden="true"></div><canvas class="sv-confetti" aria-hidden="true"></canvas><div class="sv-over-in"><div class="sv-unbox is-shake">${popper ? POPPER_ART : GIFT_ART}</div><div class="sv-cards"></div><div class="sv-over-foot"></div></div>`);
+  const popper = kind === 'popper', word = F.boxName(kind, n), own = kindView(kind);   // (own: another event's file has its picture)
+  const el = openOver(`is-open is-${own ? own.cls : popper ? 'party' : 'christmas'}`, `Opening ${word}`, `<div class="sv-rays" aria-hidden="true"></div><canvas class="sv-confetti" aria-hidden="true"></canvas><div class="sv-over-in"><div class="sv-unbox is-shake">${own ? own.boxArt() : popper ? POPPER_ART : GIFT_ART}</div><div class="sv-cards"></div><div class="sv-over-foot"></div></div>`);
   over.locked = true;
   const began = Date.now(), still = fxStill();
   // (a dead connection can take minutes to give up: after 8 seconds this can be closed)
@@ -630,6 +631,7 @@ const digits = (until, words) => `<div class="ev-digits" data-fx-count="${until}
 // The big picture at the top, with the countdowns
 export function heroHTML(phase, note) {
   const d = D(), ev = F.eventNow(), n = d ? d.limitedShop(F.now()).length : 0;
+  if (ev && ev.view) { const v = F.eventView(); return v ? v.hero(KIT, ev, n, note || '') : `<div class="ev-hero is-${esc(ev.id)}"><div class="ev-main"><h2>${esc(ev.name)}</h2><p>Please wait...</p></div></div>`; }
   if (!ev) return `<div class="ev-hero is-none">${villageScene()}<div class="ev-main"><h2>No event right now</h2><p>The next event will appear here. You keep everything you got.</p>${note || ''}</div></div>`;
   let cls = 'is-christmas', art = villageScene(), title, sub, label, until, more = '';
   if (phase === 'balldrop') {
@@ -670,6 +672,8 @@ export function boxHTML(phase) {
   }
   if (!s) return `<section class="ev-box is-wait"><div class="hol-loading">${F.error() && !F.loading() ? `${esc(F.error())} <button type="button" class="btn-accent-inline slim" data-sv="retry">Try again</button>` : '<span class="hol-spin" aria-hidden="true"></span>Loading...'}</div></section>`;
   let out = '';
+  const own = s.box && F.viewEvent();
+  if (own && own.kind === s.box.kind) { const v = F.eventView(); return v ? v.box(KIT, s) : '<section class="ev-box is-wait"><div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading...</div></section>'; }
   if (s.popper) {
     out += `<section class="ev-box is-party is-small"><div class="ev-box-l"><div class="ev-pile is-popper">${POPPER_ART}</div></div><div class="ev-box-r"><h3>Today's party popper</h3><p>One a day until the ball drops. Gives Orbs and Seasonal Pass XP.</p>${s.popper.ready ? '<button type="button" class="sp-btn" data-sv="pop">Pop it</button>' : `<div class="ev-wait">${CHECK} Popped. The next one is ready in <b data-fx-until="${s.popper.nextAt}">${F.left(s.popper.nextAt - F.now())}</b></div>`}</div></section>`;
   }
@@ -746,12 +750,17 @@ export function mounted(el) {
   const cv = el.querySelector('.ev-fireworks');
   if (cv) runSky(cv); else if (sky) { sky.stop(); sky = null; }
   moveBall(el);
+  const v = F.eventView();
+  if (v && v.mounted) v.mounted(el);
   el.querySelectorAll('.ev-box').forEach(b => wireFxPreviews(b));
 }
 
 // ============================================================
 // CLICKS, AND KEEPING UP
 // ============================================================
+// What an event's own file gets to work with (event-5-view.js)
+const KIT = { F, esc, num, plural, digits, lastDay, barHTML, tileArt, itemOf, kindOf, onlyTiles, boxQuests, CHECK, LOCK, openOver, closeOver, showGot, markOwned, confetti, once: (b, f) => once(b, f), over: () => over, behind };
+
 let working = false;
 async function once(btn, run) {
   if (working) return;

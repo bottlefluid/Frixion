@@ -6,7 +6,7 @@
 // counted again until the year is over, and the first look after that is the last count, so January stays out of it.
 // Messages are counted by their date (public.fx_recap, supabase/sql/025), so those can also be counted later. Without that
 // function everything else still works.
-import { seasonNow, seasonPath, passLevelOf, OWNED } from './frixion-season.js';
+import { seasonNow, seasonPath, testOf, passLevelOf, OWNED } from './frixion-season.js';
 import { slapfallPath } from './frixion-slapfall.js';
 
 const DAY = 86400000, FRESH = 5 * 60000;
@@ -24,20 +24,21 @@ const slots = (o, n, from = 0) => Array.from({ length: n }, (_, i) => num(obj(o)
 
 export async function recapRoute(env, body, deps) {
   const { caller, mine, fsGetMany, fsCommit, setDocWrite, fail, slowDown, isOwner, resolveEffectiveUser, dbCall, eggTiers } = deps;
-  const b = obj(body), now = seasonNow(env), me = await caller(env, b.token);
+  const b = obj(body), me = await caller(env, b.token);
   slowDown('recap:' + me.name, 20);
+  const test = await testOf(env, me.name, deps), now = test ? test.now : seasonNow(env);   // (the Owner's test date: counted, but never kept)
   const tz = /^[A-Za-z0-9_+\-/]{1,60}$/.test(String(b.tz || '')) ? String(b.tz) : 'America/New_York';
   const path = recapPath(me.name);
   const [prof, kept, eggDoc, slapDoc, rngDoc, passDoc, dayDoc] = await fsGetMany(env, [`users/${me.name}`, path, `eggs/${me.name}`, slapfallPath(me.name), `rngSaves/${me.name}`, seasonPath(me.name), `orbDays/${me.name}`]);
   const u = await resolveEffectiveUser(env, me.name, mine(prof, me));
   if (!recapYear(now, isOwner(u))) fail(404, 'Not yet.');
-  const over = now >= RECAP.end, old = kept && kept.data.auth === me.uid && kept.data.year === RECAP.year ? kept.data : null;   // (a name can be someone else's by now)
+  const over = now >= RECAP.end, old = !test && kept && kept.data.auth === me.uid && kept.data.year === RECAP.year ? kept.data : null;   // (a name can be someone else's by now)
   const c = old || {}, sameZone = c.tz === tz;
   let n = obj(c.n), talk = c.talk || null;
   const countNow = !old || (!c.final && (over || now - num(c.at) > FRESH)), talkNow = !talk || !sameZone || (!c.talkFinal && (over || now - num(c.at) > FRESH));
   if (countNow) n = countOf();
   if (talkNow) talk = (await talkOf()) || (sameZone ? talk : null);
-  if (countNow || talkNow) {
+  if (!test && (countNow || talkNow)) {
     const doc = { auth: me.uid, year: RECAP.year, at: now, tz, final: over, talkFinal: over && !!talk, n, talk };
     await fsCommit(env, [setDocWrite(env, path, doc, kept ? { updateTime: kept.updateTime } : { exists: false })]).catch(() => false);   // (someone looking twice at once: either one is right)
   }

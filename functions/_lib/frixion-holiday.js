@@ -23,7 +23,7 @@ import {
   EVENTS, HOLIDAY_UPGRADES, DEAL_ID, eventAt, holidayEventOn, normHoliday, periodKey, periodEnd, dealsFor,
   findDeal, dealKindOf, dealCooldownMs, dealQuote, limitedItemById, limitedShop, limitedPrice,
 } from '../../holiday-data.js';
-import { seasonNow } from './frixion-season.js';
+import { seasonNow, testOf, testUser, saveTest } from './frixion-season.js';
 import { shopDiscountPct, discounted } from './frixion-buffs.js';
 import {
   applyFactory, factoryPct, isInstant, deliveryMsFor, makeDeliveryEntries, deliveryAppendWrite, deliveryPaidFrom,
@@ -128,7 +128,7 @@ export function holidayStatus(u, builtin, now, deps) {
   });
   return {
     ok: true, now,
-    event: ev ? { id: ev.id, name: ev.name, shop: ev.shop, endsAt: ev.endsAt, deals: ev.deals, upgrades: ev.upgrades, on } : { id: '', name: '', shop: '', endsAt: EVENTS[EVENTS.length - 1].endsAt, deals: [], upgrades: false, on },
+    event: ev ? { id: ev.id, name: ev.name, shop: ev.shop, endsAt: ev.endsAt, deals: ev.deals, upgrades: ev.upgrades, on } : { id: '', name: '', shop: '', endsAt: (EVENTS.filter(e => now >= e.from).pop() || EVENTS[0]).endsAt, deals: [], upgrades: false, on },
     daily: deals('daily'), weekly: deals('weekly'),
     periods: { daily: { key: periodKey('daily', now), endsAt: periodEnd('daily', now) }, weekly: { key: periodKey('weekly', now), endsAt: periodEnd('weekly', now) } },
     cooldowns: { daily: dealCooldownMs('daily', up), weekly: dealCooldownMs('weekly', up) },
@@ -213,12 +213,21 @@ export async function holidayRoute(env, body, deps) {
     const [prof, builtin, edits] = await fsGetMany(env, [`users/${me.name}`, 'shopPrices/builtin', 'config/shopOverrides']);
     return [prof, staffPrices(builtin, edits)];
   };
-  const card = b.card, cardId = b.cardId, clock = () => seasonNow(env);   // (what date the events go by; deliveries use the real clock)
+  // (in the Owner's test nothing is paid or given: the test only remembers what they'd have now)
+  let test = await testOf(env, me.name, deps);
+  if (b.tested === true && !test && b.action !== 'status') fail(409, 'The test has ended. Reload Frixion.');
+  const userOf = prof => (test ? testUser(mine(prof, me), test) : mine(prof, me));
+  const tried = async (u, { items, final, cashback = 0, holiday }) => {
+    const done = await saveTest(env, me.name, test, { items: [...(test.data.items || []), ...items.map(i => i.id)], ...(holiday ? { hol: holiday } : {}) }, deps);
+    if (!done) { test = await testOf(env, me.name, deps); if (!test) fail(409, 'The test is over.'); return null; }
+    return { done, chg: { fee: 0, feePct: 0, totalCharged: final, selfMainDelta: 0, paidWith: null }, entries: [], instant: true, payout: cashback };
+  };
+  const card = b.card, cardId = b.cardId, clock = () => (test ? test.now : seasonNow(env));   // (what date the events go by; deliveries use the real clock)
 
   if (action === 'status') {
     slowDown('holiday:' + me.name, 30);
     const now = clock(), [prof, builtin] = await read();
-    return holidayStatus(mine(prof, me), builtin, now, deps);
+    return holidayStatus(userOf(prof), builtin, now, deps);
   }
 
   if (action === 'buy_deal') {
@@ -229,7 +238,7 @@ export async function holidayRoute(env, body, deps) {
       const now = clock();
       if (!holidayEventOn(now)) fail(410, 'The event is over.');
       const [prof, builtin] = await read();
-      const u = mine(prof, me), h = normHoliday(u.holiday), kind = dealKindOf(id);
+      const u = userOf(prof), h = normHoliday(u.holiday), kind = dealKindOf(id);
       const deal = findDeal(id, now, h.upgrades);
       if (!deal) fail(404, 'That deal is no longer available. Check the new ones.');
       const last = Number(h.uses[id]) || 0, readyAt = last ? last + dealCooldownMs(kind, h.upgrades) : 0;
@@ -238,7 +247,7 @@ export async function holidayRoute(env, body, deps) {
       if (!q.ok) fail(409, q.note || 'You can\'t use that deal right now.');
       const items = q.buy.map(i => ({ cat: i.cat, id: i.id, name: i.name, share: i.price }));
       const holiday = { upgrades: h.upgrades, uses: { ...pruneUses(h.uses, now), [id]: now } };
-      const r = await commitPurchase(env, deps, me, prof, u, { items, final: q.final, cashback: q.cashback, label: 'Shop Event Deal', card, cardId, holiday, deal: id, now: Date.now() });
+      const r = test ? await tried(u, { items, final: q.final, cashback: q.cashback, holiday }) : await commitPurchase(env, deps, me, prof, u, { items, final: q.final, cashback: q.cashback, label: 'Shop Event Deal', card, cardId, holiday, deal: id, now: Date.now() });
       if (!r) continue;
       return { ...holidayStatus(afterBuy(u, deps, { items, entries: r.entries, instant: r.instant, holiday }), builtin, now, deps), ...boughtAnswer(deps, u, r, items, q.final), deal: id };
     }
@@ -253,11 +262,11 @@ export async function holidayRoute(env, body, deps) {
       const now = clock(), price = limitedPrice(it, now);
       if (price == null) fail(410, 'That isn\'t for sale right now.');
       const [prof, builtin] = await read();
-      const u = mine(prof, me);
+      const u = userOf(prof);
       if (listOf(u, ownedFieldOf(deps, it.cat)).includes(it.id)) fail(409, 'You already own this.');
       if (pendingOf(u, deps)(it)) fail(409, 'That one\'s already on its way.');
       const final = adjustOf(u)(price), items = [{ cat: it.cat, id: it.id, name: it.name, share: price }];
-      const r = await commitPurchase(env, deps, me, prof, u, { items, final, label: 'Shop Limited Item', card, cardId, now: Date.now() });
+      const r = test ? await tried(u, { items, final }) : await commitPurchase(env, deps, me, prof, u, { items, final, label: 'Shop Limited Item', card, cardId, now: Date.now() });
       if (!r) continue;
       return { ...holidayStatus(afterBuy(u, deps, { items, entries: r.entries, instant: r.instant }), builtin, now, deps), ...boughtAnswer(deps, u, r, items, final) };
     }
@@ -273,8 +282,13 @@ export async function holidayRoute(env, body, deps) {
       const now = clock(), ev = eventAt(now);
       if (!ev || !ev.upgrades) fail(410, 'There aren\'t enough deals to upgrade right now.');   // (no paying for nothing)
       const [prof, builtin] = await read();
-      const u = mine(prof, me), h = normHoliday(u.holiday);
+      const u = userOf(prof), h = normHoliday(u.holiday);
       if (h.upgrades[item]) fail(409, 'You already have that upgrade.');
+      if (test) {
+        const holiday = { upgrades: { ...h.upgrades, [item]: true }, uses: pruneUses(h.uses, now) };
+        if (!await tried(u, { items: [], final: cost, holiday })) continue;
+        return { ...holidayStatus({ ...u, holiday }, builtin, now, deps), upgraded: item, price: cost, fee: 0, feePct: 0, totalCharged: cost, orbs: Number(u.orbs) || 0, paidWith: null };
+      }
       const chg = await prepareCardCharge(env, me, prof, u, cost, { card, cardId, label: 'Shop Deal Upgrade', applyFee: true });
       const holiday = { upgrades: { ...h.upgrades, [item]: true }, uses: pruneUses(h.uses, now) };
       const write = userWrite(docName(env, `users/${me.name}`), { holiday: encAny(holiday) },

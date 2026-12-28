@@ -6,9 +6,10 @@
 // Loaded deferred after script.js, before shop-plus.js and shop-holiday.js, which use window.FxSeason.
 (() => {
   'use strict';
-  const VIEW = './season-view.js?v=6', CSS = 'season.css?v=3';
+  const VIEW = './season-view.js?v=7', CSS = 'season.css?v=3';
   const RECAP = './recap.js?v=3', RECAP_CSS = 'recap.css?v=1';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
+  const T = { el: null, told: false };                   // the Owner's test: its bar at the top
   const S = { uid: '', st: null, at: 0, skew: 0, busy: null, err: '', phase: null, due: 0, view: null, css: null, tries: 0 };
   const subs = new Set(), ticks = new Set();
   const uid = () => (typeof myUid !== 'undefined' && myUid ? String(myUid) : '');
@@ -37,7 +38,7 @@
   }
 
   // ---------- The event tab's name ----------
-  // 'christmas', 'christmas-day', 'balldrop', 'newyears' or 'none'
+  // 'christmas', 'christmas-day', 'balldrop', 'newyears', another event's id or 'none'
   function phaseNow() {
     const h = events(), e = eventNow();
     return !h ? null : !e ? 'none' : e.id + (h.isChristmasDay(now()) ? '-day' : '');
@@ -57,6 +58,7 @@
     // it changed while Frixion was open: say so, and ask the server again (not everybody in the same second)
     if (p === 'christmas-day') say('Merry Christmas! Gifts are open in the Christmas Event.');
     if (p === 'newyears') say('Happy New Year! The New Years Event just started.');
+    if ((eventNow() || {}).hello) say(eventNow().hello);
     S.due = Date.now() + 400 + Math.random() * 4000;
     changed('phase');
     if (window.FxHoliday && typeof FxHoliday.refresh === 'function') setTimeout(() => { try { FxHoliday.refresh(); } catch (e) {} }, 500 + Math.random() * 3000);
@@ -76,7 +78,8 @@
     const before = S.st;
     S.st = j; S.at = Date.now(); S.err = '';
     clock(j.now);
-    if (Array.isArray(j.months) && typeof loadSeasonMonths === 'function') loadSeasonMonths(j.months);   // (what this month and the ones before it added)
+    testBar();
+    if (Array.isArray(j.months) && typeof loadSeasonMonths === 'function') loadSeasonMonths(j.months, testing());   // (what this month and the ones before it added)
     tell(j, before);
     badge(); recapRow();
     changed('status');
@@ -102,7 +105,7 @@
   function earned(xp) { if (Number(xp) > 0 && S.st) S.due = S.due || Math.max(Date.now() + 3000, S.at + 45 * SEC); }
 
   // ---------- Messages ----------
-  const boxName = (kind, n) => (kind === 'popper' ? (n === 1 ? 'party popper' : 'party poppers') : (n === 1 ? 'gift' : 'gifts'));
+  const boxName = (kind, n) => (kindEvent(kind) ? kindEvent(kind).names[n === 1 ? 0 : 1] : kind === 'popper' ? (n === 1 ? 'party popper' : 'party poppers') : (n === 1 ? 'gift' : 'gifts'));
   const xpText = n => `${Math.floor(n).toLocaleString()} XP`;
   function tell(j, before) {
     const news = Array.isArray(j.news) ? j.news : [];
@@ -142,6 +145,26 @@
     }
     return S.view;
   }
+  // An event with files of its own (the server hands it over with its month's items): page is loaded as soon as the event
+  // is on, for what it has all over Frixion, and view with the Shop's tab (that one also while you still have something
+  // from it to open). Both get FxSeason; season-view.js asks for the view with eventView().
+  const kindEvent = kind => { const h = events(); return (kind && h && h.EVENTS.find(e => e.kind === kind)) || null; };
+  const E = new Map();     // file -> { mod, busy, tries, at }
+  function eventFile(file, css) {
+    if (!file) return null;
+    if (!E.has(file)) E.set(file, { mod: null, busy: false, tries: 0, at: 0 });
+    const x = E.get(file);
+    if (x.mod || x.busy || Date.now() < x.at) return x.mod;
+    x.busy = true;
+    const look = E.get(css) || sheet(css);
+    E.set(css, look);
+    Promise.all([import(file + (x.tries ? '&try=' + x.tries : '')), look]).then(([m]) => { x.mod = m; if (m.start) m.start(window.FxSeason); changed('view'); }, e => { console.warn('Event:', e); x.tries++; x.at = Date.now() + 20 * SEC; if (E.get(css) === look) E.delete(css); }).then(() => { x.busy = false; });
+    return null;
+  }
+  const eventPage = () => { const e = eventNow(); if (e && e.page && uid() && !isOverlay()) eventFile(e.page, e.css); };
+  const viewEvent = () => [eventNow(), kindEvent(S.st && S.st.box && S.st.box.kind)].find(e => e && e.view) || null;
+  const eventView = () => { const e = viewEvent(); return e ? eventFile(e.view, e.css) : null; };
+
   function openPass(el) {
     if (!el.firstChild) el.innerHTML = '<div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading the Seasonal Pass...</div>';
     view().then(m => m.openPass(el)).catch(e => { console.warn('Seasonal Pass:', e); el.innerHTML = '<div class="shop-empty-state"><b>The Seasonal Pass didn\'t load</b><span>Check your connection, then open it again.</span></div>'; });
@@ -164,8 +187,34 @@
     if (y !== R.year) { R.year = y; if (typeof updateMobileTabbar === 'function') updateMobileTabbar(); }
     if (!y || isOverlay() || now() < Date.UTC(y, 11, 31, 5)) return;
     const key = `frx_recap_${y}_${uid()}`;
-    try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
+    if (testing()) { if (T.told) return; T.told = true; }   // (the real message still comes on its day)
+    else try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
     if (typeof goToast === 'function') goToast(`Your ${y} is ready. ${window.matchMedia('(hover: none)').matches ? 'Tap' : 'Click'} to open.`, openRecap);
+  }
+
+  // ---------- The Owner's test ----------
+  // The Owner Panel's Events tab shows them any date (frixion-season.js has how). While a test runs every answer says so,
+  // now() is its date, and this bar says which one.
+  const testing = () => !!(S.st && S.st.test);
+  const testDate = ms => new Date(ms).toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  function testBar() {
+    if (!testing()) { if (T.el) { T.el.remove(); T.el = null; } return; }
+    if (!T.el) {
+      T.el = document.createElement('div');
+      T.el.className = 'fx-test'; T.el.setAttribute('role', 'status');
+      T.el.innerHTML = '<button type="button" class="fx-test-when"></button><button type="button" class="btn-secondary slim">End Test</button>';
+      T.el.firstChild.onclick = () => { if (typeof openEventsTab === 'function') openEventsTab(); };
+      T.el.lastChild.onclick = e => endTest(e.currentTarget);
+      document.body.appendChild(T.el);
+    }
+    const s = testDate(now());
+    if (T.el.firstChild.textContent !== s) T.el.firstChild.textContent = s;
+  }
+  // (loaded again afterwards, so that nothing from a date that hasn't come stays on the page)
+  async function endTest(btn) {
+    if (btn) btn.disabled = true;
+    try { await orbsCall('season', { action: 'test_stop' }); location.reload(); }
+    catch (e) { if (btn) btn.disabled = false; say((e && e.message) || 'Could not end the test.', 'error'); }
   }
 
   function changed(why) { subs.forEach(f => { try { f(why); } catch (e) { console.warn('Season page:', e); } }); }
@@ -174,7 +223,9 @@
   function syncUser() {
     const id = uid();
     if (id === S.uid) return;
+    if (testing()) S.skew = 0;
     S.uid = id; S.st = null; S.at = 0; S.err = '';
+    testBar();
     S.due = id ? Date.now() + 7000 : 0;   // (after everything else has loaded: this also counts "Open Frixion")
     badge(); recapRow(); changed('user');
   }
@@ -185,7 +236,9 @@
     const id = uid();
     checkPhase();
     if (document.hidden) return;
+    eventPage();
     paintClocks();
+    testBar();
     ticks.forEach(f => { try { f(); } catch (e) {} });
     if (!id || isOverlay()) return;
     if (S.due && Date.now() >= S.due) { S.due = 0; load(); }
@@ -199,7 +252,7 @@
   if (recapNav) { recapNav.onclick = openRecap; recapNav.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRecap(); } }; }
 
   window.FxSeason = {
-    now, left, clock, call, load, fresh, earned, ready, view, openPass, recap, openRecap, eventNow, phase: phaseNow, tabName, paintClocks, boxName,
+    now, left, clock, call, load, fresh, earned, ready, view, openPass, recap, openRecap, eventNow, testing, testDate, endTest, take, phase: phaseNow, tabName, paintClocks, boxName, viewEvent, eventView,
     state: () => S.st, error: () => S.err, loading: () => !!S.busy,
     itemsCame: () => changed('items'),
     onChange: f => { subs.add(f); return () => subs.delete(f); },

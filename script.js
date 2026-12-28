@@ -407,7 +407,7 @@ const svgArtUrl = art => `url(data:image/svg+xml,${encodeURIComponent(art.replac
 // Parts of some drawings move: they sit in groups with a class mv, and this sheet moves them. The page has it once, for
 // decorations and masks, and every picture used as a background brings it along. Without the sheet a drawing is a still
 // picture: that's what Epilepsy mode and "reduce motion" get, and long lists until the mouse is over the row.
-const MOVE_CSS = '.mv{transform-box:view-box;animation:var(--t,6s) ease-in-out var(--d,0s) infinite alternate}.mv-sway{animation-name:mvSway}.mv-go{animation-name:mvGo}.mv-glow{animation-name:mvGlow}.mv-tw{animation-name:mvTw}.mv-size{animation-name:mvSize}.mv-fall{animation-name:mvFall;animation-timing-function:linear;animation-direction:normal}.mv-spin{animation-name:mvSpin;animation-timing-function:linear;animation-direction:normal}.mv-pop{animation-name:mvPop;animation-timing-function:ease-out;animation-direction:normal}.mv-lit{animation-name:mvLit;animation-direction:normal}.mv-turn{animation-name:mvTurn;animation-direction:normal}.mv-blink{animation-name:mvBlink;animation-direction:normal}.mv-on{animation-name:mvOn}@keyframes mvSway{from{transform:rotate(calc(var(--k,3deg)*-1))}to{transform:rotate(var(--k,3deg))}}@keyframes mvGo{from{transform:translate(calc(var(--x,0px)*-1),calc(var(--y,0px)*-1))}to{transform:translate(var(--x,0px),var(--y,0px))}}@keyframes mvGlow{to{opacity:var(--k,.55)}}@keyframes mvTw{0%,20%{opacity:1}100%{opacity:var(--k,.1)}}@keyframes mvSize{to{transform:scale(var(--k,1.1))}}@keyframes mvFall{to{transform:translate(var(--x,0px),var(--y,0px))}}@keyframes mvSpin{to{transform:rotate(360deg)}}@keyframes mvPop{0%{transform:scale(.1);opacity:0}6%{opacity:1}38%{transform:none;opacity:1}62%{transform:scale(1.04);opacity:.75}80%,100%{transform:scale(1.08);opacity:0}}@keyframes mvLit{0%,5%{opacity:0}16%,45%{opacity:1}80%,100%{opacity:0}}@keyframes mvTurn{0%,26%,100%{opacity:1}36%,90%{opacity:var(--k,.3)}}@keyframes mvBlink{0%,94%,100%{transform:none}97%{transform:scaleY(.08)}}@keyframes mvOn{from,to{opacity:1}}@media (prefers-reduced-motion:reduce){.mv{animation:none!important}}';
+const MOVE_CSS = '.mv{transform-box:view-box;animation:var(--t,6s) ease-in-out var(--d,0s) infinite alternate}.mv-sway{animation-name:mvSway}.mv-go{animation-name:mvGo}.mv-glow{animation-name:mvGlow}.mv-tw{animation-name:mvTw}.mv-size{animation-name:mvSize}.mv-fall{animation-name:mvFall;animation-timing-function:linear;animation-direction:normal}.mv-spin{animation-name:mvSpin;animation-timing-function:linear;animation-direction:normal}.mv-pop{animation-name:mvPop;animation-timing-function:ease-out;animation-direction:normal}.mv-lit{animation-name:mvLit;animation-direction:normal}.mv-turn{animation-name:mvTurn;animation-direction:normal}.mv-blink{animation-name:mvBlink;animation-direction:normal}.mv-on{animation-name:mvOn}.mv-flap{animation-name:mvFlap}.mv-hop{animation-name:mvHop;animation-direction:normal}@keyframes mvSway{from{transform:rotate(calc(var(--k,3deg)*-1))}to{transform:rotate(var(--k,3deg))}}@keyframes mvGo{from{transform:translate(calc(var(--x,0px)*-1),calc(var(--y,0px)*-1))}to{transform:translate(var(--x,0px),var(--y,0px))}}@keyframes mvGlow{to{opacity:var(--k,.55)}}@keyframes mvTw{0%,20%{opacity:1}100%{opacity:var(--k,.1)}}@keyframes mvSize{to{transform:scale(var(--k,1.1))}}@keyframes mvFall{to{transform:translate(var(--x,0px),var(--y,0px))}}@keyframes mvSpin{to{transform:rotate(360deg)}}@keyframes mvPop{0%{transform:scale(.1);opacity:0}6%{opacity:1}38%{transform:none;opacity:1}62%{transform:scale(1.04);opacity:.75}80%,100%{transform:scale(1.08);opacity:0}}@keyframes mvLit{0%,5%{opacity:0}16%,45%{opacity:1}80%,100%{opacity:0}}@keyframes mvTurn{0%,26%,100%{opacity:1}36%,90%{opacity:var(--k,.3)}}@keyframes mvBlink{0%,94%,100%{transform:none}97%{transform:scaleY(.08)}}@keyframes mvOn{from,to{opacity:1}}@keyframes mvFlap{to{transform:scaleX(var(--k,.35))}}@keyframes mvHop{0%,30%,100%{transform:none}65%{transform:translate(var(--x,0px),var(--y,-8px))}}@media (prefers-reduced-motion:reduce){.mv{animation:none!important}}';
 document.head.appendChild(Object.assign(document.createElement('style'), { textContent: MOVE_CSS }));
 const moveArtUrl = art => svgArtUrl(art.replace('>', '><style>' + MOVE_CSS + '</style>'));
 let limitedArtN = 0;
@@ -441,7 +441,7 @@ function seasonItemsCame() { if (window.FxSeason) FxSeason.itemsCame(); }
 const seasonClock = () => (window.FxSeason ? FxSeason.now() : Date.now());
 // Whether you can buy it right now (the others come from the Seasonal Pass, gifts and party poppers)
 const limitedOnSale = item => !!(window.FxHolidayData && FxHolidayData.limitedPrice(item, seasonClock()) != null);
-import('./holiday-data.js?v=2').then(m => {
+import('./holiday-data.js?v=3').then(m => {
   addLimitedItems(m.LIMITED_ITEMS);
   loadSeasonMonths();
   // their drawn profile effects, once the page isn't busy
@@ -468,22 +468,29 @@ function loadSeasonFx(file) {
 }
 function loadSeasonMonth(id) {
   if (!seasonMonths.has(id)) seasonMonths.set(id, (async () => {
-    const r = await fetch(`${ADMIN_API}/season-items?m=${id}`);
-    if (!r.ok) throw new Error('not out yet');
-    const j = await r.json(), m = await import('./holiday-data.js?v=2');
+    let j;
+    if (window.FxSeason && FxSeason.testing()) j = await orbsCall('season', { action: 'month', m: id });   // (the Owner tests a date that hasn't come)
+    else {
+      const r = await fetch(`${ADMIN_API}/season-items?m=${id}`);
+      if (!r.ok) throw new Error('not out yet');
+      j = await r.json();
+    }
+    const m = await import('./holiday-data.js?v=3');
     if (j.css) { const s = document.createElement('style'); s.textContent = j.css; document.head.appendChild(s); }
     seasonAnims.push(...(j.anims || []));
     m.addLimited(j.items);
+    if (j.event) m.addEvent(j.event);
     addLimitedItems(j.items);
     if (j.fx) loadSeasonFx(j.fx);
     return true;
   })().catch(() => { seasonMonths.delete(id); return false; }));
   return seasonMonths.get(id);
 }
-function loadSeasonMonths(list) {
+function loadSeasonMonths(list, testing) {   // (testing: the Owner's test, whose months aren't kept)
   const key = 'frixion_season_months';
   try {
-    if (list) { const s = JSON.stringify(list); if (localStorage.getItem(key) !== s) localStorage.setItem(key, s); }
+    if (list && testing) { /* only for now */ }
+    else if (list) { const s = JSON.stringify(list); if (localStorage.getItem(key) !== s) localStorage.setItem(key, s); }
     else list = JSON.parse(localStorage.getItem(key));
   } catch (e) {}
   if (Array.isArray(list)) list.forEach(id => { if (/^\d{4}-\d\d$/.test(id)) loadSeasonMonth(id); });
@@ -3553,7 +3560,7 @@ function renderBatches() {
 // A new Seasonal Pass adds its own entry on the day it comes out. The server only names the ones that are out.
 let seasonLog = [];
 function renderUpdates(fresh) {
-  if (!fresh) fetch(ADMIN_API + '/season-log').then(r => (r.ok ? r.json() : null)).then(j => {
+  if (!fresh) (window.FxSeason && FxSeason.testing() ? orbsCall('season', { action: 'log' }) : fetch(ADMIN_API + '/season-log').then(r => (r.ok ? r.json() : null))).then(j => {
     if (!j || !Array.isArray(j.log) || JSON.stringify(j.log) === JSON.stringify(seasonLog)) return;
     seasonLog = j.log; renderUpdates(true);
   }).catch(() => {});
@@ -4111,6 +4118,7 @@ function applyAdminVisibility() {
   for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai', 'admin-tab-database']) {
     if ($(tid)) $(tid).classList.toggle('hidden', !realOwner());
   }
+  if ($('admin-tab-events')) $('admin-tab-events').classList.toggle('hidden', !isRootOwnerNow());
   for (const tid of ['shop-mgr-pings-tab', 'shop-mgr-bankcards-tab']) {
     const tEl = $(tid);
     if (tEl) {
@@ -23908,6 +23916,8 @@ async function equipShopItem(key, id, unequipFlag = false) {
     if (await saved) toast(unequipFlag ? 'Unequipped.' : 'Equipped.');
     return;
   }
+  // (while the Owner tests a date, what they put on is only on this page: nothing from a test is saved)
+  const testing = !!window.FxSeason && FxSeason.testing(), save = change => (testing ? Promise.resolve() : db.collection('users').doc(myUid).update(change));
   if (key === 'badges') {
     const cur = equippedBadgesOf(myProfile);
     const removing = unequipFlag || !id;
@@ -23916,7 +23926,7 @@ async function equipShopItem(key, id, unequipFlag = false) {
     myProfile.equippedBadges = next;   // (at once, so two switches pressed quickly both count)
     repaintMyProfile();
     try {
-      await db.collection('users').doc(myUid).update({ equippedBadges: next });
+      await save({ equippedBadges: next });
       toast(removing ? 'Badge unequipped.' : 'Badge equipped.');
       refreshOpenShopPanes();
     } catch (e) { myProfile.equippedBadges = before; repaintMyProfile(); toast('Could not update badge.', 'error'); }
@@ -23927,7 +23937,8 @@ async function equipShopItem(key, id, unequipFlag = false) {
   // A bought theme paints dark colors over the page, so it goes with the Dark look underneath, not Light (v4.62).
   if (key === 'themes' && nextVal && ['light', 'sync'].includes(myProfile.theme)) change.theme = 'dark';
   try {
-    await db.collection('users').doc(myUid).update(change);
+    await save(change);
+    if (testing && key === 'themes') { myProfile.equippedTheme = nextVal; applyShopTheme(nextVal); }
     if (key === 'pings' && myProfile) {
       myProfile.equippedPing = nextVal;
       syncPingSoundFromProfile(myProfile);
@@ -23936,7 +23947,7 @@ async function equipShopItem(key, id, unequipFlag = false) {
     if (['nameplates', 'decorations', 'masks', 'banners', 'profile_effects', 'profile_frames', 'titles'].includes(key) && myProfile) { myProfile[def.equipField] = nextVal; repaintMyProfile({ [def.equipField]: nextVal }); }
     toast(nextVal ? (key === 'themes' && whiteThemeForced() ? 'Equipped. It appears when the white theme ends.' : 'Equipped.') : (key === 'pings' ? 'Switched back to Default Ping.' : 'Unequipped.'));
     refreshOpenShopPanes();
-    if (nextVal) shopEquipEggs(key, nextVal);   // (easter eggs)
+    if (nextVal && !testing) shopEquipEggs(key, nextVal);   // (easter eggs)
   } catch (e) { toast('Could not update.', 'error'); }
 }
 // Easter eggs for putting things on (v4.71): one of Frixion's own nameplates, 3 different bought themes within 2
@@ -24392,6 +24403,7 @@ function openAdminPanel() {
   $('admin-tab-purgeperms').classList.toggle('hidden', !realOwner());
   if ($('admin-tab-infai')) $('admin-tab-infai').classList.toggle('hidden', !realOwner());
   if ($('admin-tab-database')) $('admin-tab-database').classList.toggle('hidden', !realOwner());
+  if ($('admin-tab-events')) $('admin-tab-events').classList.toggle('hidden', !isRootOwnerNow());
   adminSelectedDevice = null; adminSelectedIp = null;
   document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('on'));
   document.querySelectorAll('.admin-pane').forEach(p => p.classList.add('hidden'));
@@ -24577,6 +24589,61 @@ async function renderDatabaseTab() {
   e => line(null, (e && e.message) || "Couldn't check SapphireAI.")).then(html => { ai.innerHTML = html; });
   if ($('dbs-copy')) $('dbs-copy').onclick = () => copyText(wrong.join('\n'), 'Copied.');
 }
+// ---------- Events (2026-12-28, the user: "I need a way to test these events and battlepasses") ----------
+// The Owner picks a date and Frixion's events, passes and Your 2026 show them that date (the server's half is in
+// functions/_lib/frixion-season.js, "The Owner's test"). Nobody else sees it, and nothing in a test is really given or paid.
+function openEventsTab() {
+  if (!isRootOwnerNow() || !$('admin-tab-events')) return;
+  if ($('settings-modal') && !$('settings-modal').classList.contains('hidden')) closeModal('settings-modal');
+  if ($('admin-panel-modal').classList.contains('hidden')) openAdminPanel();
+  $('admin-tab-events').click();
+}
+async function renderEventsTab(said) {
+  const box = $('events-test');
+  if (!box || !isRootOwnerNow() || !window.FxSeason) return;
+  let r = said;
+  if (!r) {
+    if (!box.firstChild) box.innerHTML = '<div class="empty">Loading...</div>';
+    try { r = await orbsCall('season', { action: 'test' }); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message || 'Could not load it.')}</div>`; return; }
+  }
+  const F = FxSeason, on = r.on === true, MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR, now = () => (on ? F.now() : Date.now());
+  if (on && (!F.testing() || !F.fresh(5 * MIN))) await F.load();   // (it was started on another device)
+  const s = F.state() || {}, pass = on && s.season, gifts = on && s.box && s.box.earning ? s.box : null;
+  const day = ms => new Date(ms).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const local = ms => new Date(ms - new Date(ms).getTimezoneOffset() * MIN).toISOString().slice(0, 16);
+  const btn = (act, label, more = '') => `<button type="button" class="btn-secondary slim" data-ev="${act}"${more}>${label}</button>`;
+  const row = x => `<div class="evt-row${on && now() >= x.from && now() < x.until ? ' on' : ''}"><div class="evt-what"><b>${esc(x.name)}</b><span>${day(x.from)} to ${day(x.until - 1)}</span></div>${btn('go', 'First Day', ` data-at="${x.from + MIN}"`)}${btn('go', 'Last Day', ` data-at="${x.until - 12 * HOUR}"`)}</div>`;
+  const block = (title, html) => `<div class="admin-block"><div class="ab-title">${title}</div>${html}</div>`;
+  box.innerHTML = block(on ? 'Test Date' : 'Test a Date', `<div class="ab-row evt-wrap"><input type="datetime-local" class="fld-input evt-date" aria-label="Date and time" value="${local(now())}">${btn('date', on ? 'Go to This Date' : 'Start Test')}</div>${on ? `<div class="ab-row evt-wrap">${btn('move', 'Back 1 Day', ` data-by="${-DAY}"`)}${btn('move', 'Forward 1 Hour', ` data-by="${HOUR}"`)}${btn('move', 'Forward 1 Day', ` data-by="${DAY}"`)}${btn('fresh', 'Start Over')}<button type="button" class="btn-danger slim" data-ev="stop">End Test</button></div>` : ''}`)
+    + (pass ? block(esc(pass.name), `<div class="evt-line">Level ${s.xp.level} of ${pass.levels.length - 1}, ${Number(s.xp.total).toLocaleString()} XP</div><div class="ab-row evt-wrap">${btn('levels', '1 Level', ' data-n="1"')}${btn('levels', '10 Levels', ' data-n="10"')}${btn('levels', 'Finish the Pass', ' data-n="1000"')}<input class="fld-input evt-xp" inputmode="numeric" placeholder="XP" aria-label="XP" maxlength="12">${btn('xp', 'Give XP')}</div><label class="evt-switch"><span>Seasonal Pass+</span><span class="toggle-switch"><input type="checkbox" data-ev="plus"${s.test && s.test.plus ? ' checked' : ''}><span class="toggle-slider"></span></span></label><div class="ab-row evt-wrap">${btn('open-pass', 'Open the Seasonal Pass')}</div>`) : '')
+    + (on ? block(esc(s.event ? s.event.name : 'Events'), `<div class="ab-row evt-wrap">${btn('quests', 'Finish Every Quest')}${gifts ? btn('gifts', `10 ${esc(F.boxName(gifts.kind, 10).replace(/\b[a-z]/g, c => c.toUpperCase()))}`) : ''}${btn('open-event', 'Open the Event')}</div>`) : '')
+    + block('Seasonal Passes', r.passes.map(row).join('')) + block('Events', r.events.map(row).join(''));
+  const send = async (action, more, done) => {
+    if (box.dataset.busy) return;
+    box.dataset.busy = '1'; box.classList.add('evt-busy');
+    let next = null;
+    try {
+      const a = await orbsCall('season', { action, ...(more || {}) });
+      if (action === 'test_go') { await F.load(); if (window.FxHoliday && FxHoliday.refresh) FxHoliday.refresh(); next = a; } else { F.take(a); next = { ...r, now: a.now }; }
+      if (done) toast(done);
+    } catch (e) { toast(e.message || 'Could not do that.', 'error'); }
+    delete box.dataset.busy; box.classList.remove('evt-busy');
+    if (next) renderEventsTab(next); else { const p = box.querySelector('[data-ev="plus"]'); if (p) p.checked = !!(s.test && s.test.plus); }
+  };
+  box.querySelectorAll('[data-ev]').forEach(b => {
+    const d = b.dataset, go = at => send('test_go', { at });
+    b.onclick = {
+      go: () => go(Number(d.at)), move: () => go(F.now() + Number(d.by)), stop: () => F.endTest(b),
+      date: () => { const at = new Date(box.querySelector('.evt-date').value).getTime(); if (at > 0) go(at); else toast('Pick a date.', 'error'); },
+      fresh: () => send('test_go', { at: F.now(), fresh: true }, 'The test starts over.'),
+      levels: () => send('test_xp', { levels: Number(d.n) }), quests: () => send('test_quests'), gifts: () => send('test_gifts'),
+      xp: () => { const n = Number(box.querySelector('.evt-xp').value.replace(/[,\s]/g, '')); if (Number.isInteger(n) && n > 0) send('test_xp', { xp: n }); else toast('Enter a whole number.', 'error'); },
+      'open-pass': () => { closeModal('admin-panel-modal'); goHomePage('pass'); },
+      'open-event': () => { closeModal('admin-panel-modal'); goHomePage('shop'); switchShopTab('holiday', document.querySelector('.shop-tab[data-shop-tab="holiday"]')); },
+    }[d.ev] || null;
+    if (d.ev === 'plus') b.onchange = () => send('test_plus', { on: b.checked });
+  });
+}
 $('admin-search').addEventListener('input', searchAdminList);
 if ($('system-hub-search')) $('system-hub-search').addEventListener('input', searchAdminList);
 if ($('devices-search')) $('devices-search').addEventListener('input', () => renderDevicesPane('search'));
@@ -24595,6 +24662,7 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
     if (tab.dataset.adminTab === 'purgeperms') renderPurgePerms();
     if (tab.dataset.adminTab === 'infai') renderInfAiTokens();
     if (tab.dataset.adminTab === 'database') renderDatabaseTab();
+    if (tab.dataset.adminTab === 'events') renderEventsTab();
     if (tab.dataset.adminTab === 'ranks') { rankMakerPreview(); renderRanksPane(); }
     if (tab.dataset.adminTab === 'emojis') renderAdminEmojiList();
     if (tab.dataset.adminTab === 'stickers') renderAdminStickerList();
@@ -28004,6 +28072,8 @@ let earnQueued = 0, earnFor = null, earnTimer = 0, earnTries = 0, earnChain = Pr
 async function orbsCall(route, body, o) {   // (o: more fetch options)
   if (!auth.currentUser) throw new Error('Sign in again, then try once more.');
   const token = lastIdToken = await auth.currentUser.getIdToken();
+  // (a test ended on another device: the server then refuses what this page still means as a test, instead of taking it for real)
+  if ((route === 'season' || route === 'holiday') && window.FxSeason && FxSeason.testing()) body = { ...body, tested: true };
   let r;
   try { r = await fetch(`${ADMIN_API}/${route}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token, ...body }), ...(o || {}) }); }
   catch (e) { throw Object.assign(new Error('Could not reach Frixion. Check your connection and try again.'), { offline: true }); }

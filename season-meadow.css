@@ -1,0 +1,147 @@
+/* April's Seasonal Pass (Easter Meadow): sky blue, fresh green and soft yellow. The drawings are in season-meadow.js. The
+   free row is green, the Seasonal Pass+ row sky blue. */
+.sp-page.sp-meadow {
+  --sp-text: #f5fbf2; --sp-plus: #a9e2ff; --sp-line: rgba(170, 225, 250, .26); --sp-fill: #ffdc63; --sp-cell: #1f5a2c; --sp-cell2: #28703a; --sp-edge: rgba(190, 232, 250, .4);
+  background: #0c2b3b;
+}
+.sp-meadow .sp-btn:not(.is-plus):not(.is-quiet) { color: #2b2503; background: #ffdc63; }
+.sp-meadow .sp-btn.is-plus { background: #1f6f9f; }
+.sp-meadow .sp-q-xp { color: #ffdc63; }
+.sp-meadow .sp-card { background: #143d50; }
+.sp-meadow .sp-q { background: #0d2f40; }
+.sp-meadow .sp-q.is-done .sp-q-n, .sp-meadow .sp-stage-need.is-done { color: #a6e07c; }
+.sp-meadow .sp-mark.is-check { background: #3d8f35; }
+.sp-meadow .sp-prev { background: #143d50; }
+.sp-meadow .sp-plus { background: #17506e; border-color: rgba(169,226,255,.4); }
+.sp-meadow .sp-plus b { color: #ffe88f; }
+
+/* ---------- the top: a meadow in the morning, the egg with your level, the big card ---------- */
+.sp-meadow .sp-hero { background: #7cc6ec; }
+.sp-meadow .sp-hero::after { background: linear-gradient(90deg, rgba(5,40,58,.93) 0%, rgba(5,40,58,.78) max(26%, 340px), transparent max(47%, 520px)); }   /* (px: the words are as wide on a small window) */
+.sp-meadow .sp-lvl-b { width: 86px; height: 92px; }
+.sp-meadow .sp-lvl-b span { padding: 5px 0 0; }
+.sp-meadow .sp-lvl-b i { color: #fff; opacity: 1; }
+.sp-meadow .sp-stage { background: #0f3447; }
+.sp-meadow .sp-stage-art { background: #1a4b61; box-shadow: inset 0 0 0 1px rgba(190,232,250,.22); }
+
+/* the brush paints the egg row by row, the pattern comes up behind it, tulips grow and open */
+.is-grow .md-s { stroke-dasharray: 1; animation: mdDraw var(--b, 1s) linear calc(var(--a, 0s) - var(--og, 0s)) both; }
+.is-grow .md-p { animation: mdPop .55s cubic-bezier(.3,1.6,.5,1) calc(var(--a, 0s) - var(--og, 0s)) both; }
+.is-grow .md-t { animation: mdGrow 1.9s cubic-bezier(.25,1.15,.5,1) calc(var(--a, 0s) - var(--og, 0s)) both; }
+.md-brush { opacity: 0; }
+.is-grow .md-brush { animation: mdBrush 7.6s linear calc(0s - var(--og, 0s)) both; }
+@keyframes mdDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes mdPop { from { transform: scale(0); } to { transform: none; } }
+@keyframes mdGrow { from { transform: scale(.35, 0); } to { transform: none; } }
+@keyframes mdBrush { 0% { opacity: 0; transform: translate(-150px, -150px) rotate(20deg); } 6.6% { opacity: 1; transform: translate(-75.7px, -93.6px) rotate(28deg); } 9.8% { opacity: 1; transform: translate(-37.8px, -83.8px) rotate(28deg); } 12.9% { opacity: 1; transform: translate(0px, -80.6px) rotate(28deg); } 16.1% { opacity: 1; transform: translate(37.8px, -83.8px) rotate(28deg); } 19.3% { opacity: 1; transform: translate(75.7px, -93.6px) rotate(28deg); } 20.4% { opacity: 1; transform: translate(95.7px, -54.6px) rotate(44deg); } 23.6% { opacity: 1; transform: translate(47.8px, -44.8px) rotate(44deg); } 26.8% { opacity: 1; transform: translate(0px, -41.6px) rotate(44deg); } 29.9% { opacity: 1; transform: translate(-47.8px, -44.8px) rotate(44deg); } 33.1% { opacity: 1; transform: translate(-95.7px, -54.6px) rotate(44deg); } 34.2% { opacity: 1; transform: translate(-105.6px, -13px) rotate(28deg); } 37.4% { opacity: 1; transform: translate(-52.8px, -3.2px) rotate(28deg); } 40.6% { opacity: 1; transform: translate(0px, 0px) rotate(28deg); } 43.7% { opacity: 1; transform: translate(52.8px, -3.2px) rotate(28deg); } 46.9% { opacity: 1; transform: translate(105.6px, -13px) rotate(28deg); } 48% { opacity: 1; transform: translate(107.5px, 35.1px) rotate(44deg); } 51.2% { opacity: 1; transform: translate(53.8px, 44.9px) rotate(44deg); } 54.4% { opacity: 1; transform: translate(0px, 48.1px) rotate(44deg); } 57.6% { opacity: 1; transform: translate(-53.8px, 44.9px) rotate(44deg); } 60.7% { opacity: 1; transform: translate(-107.5px, 35.1px) rotate(44deg); } 61.8% { opacity: 1; transform: translate(-100.3px, 67.6px) rotate(28deg); } 65% { opacity: 1; transform: translate(-50.1px, 77.4px) rotate(28deg); } 68.2% { opacity: 1; transform: translate(0px, 80.6px) rotate(28deg); } 71.4% { opacity: 1; transform: translate(50.1px, 77.4px) rotate(28deg); } 74.6% { opacity: 1; transform: translate(100.3px, 67.6px) rotate(28deg); } 75.7% { opacity: 1; transform: translate(71.4px, 109.2px) rotate(44deg); } 78.8% { opacity: 1; transform: translate(35.7px, 119px) rotate(44deg); } 82% { opacity: 1; transform: translate(0px, 122.2px) rotate(44deg); } 85.2% { opacity: 1; transform: translate(-35.7px, 119px) rotate(44deg); } 88.4% { opacity: 1; transform: translate(-71.4px, 109.2px) rotate(44deg); } 100% { opacity: 0; transform: translate(150px, 40px) rotate(70deg); } }
+.md-w { animation: mdSway 6.5s ease-in-out infinite alternate; }
+@keyframes mdSway { from { transform: rotate(-1.8deg); } to { transform: rotate(2.2deg); } }
+.md-shine { transform: translateX(-170px); animation: mdShine 11s ease-in-out 8s infinite; }
+@keyframes mdShine { 0% { transform: translateX(-170px); } 16%, 100% { transform: translateX(170px); } }
+.md-mill { animation: mdTurn 34s linear infinite; }
+@keyframes mdTurn { to { transform: rotate(360deg); } }
+.md-ear { transform-box: fill-box; transform-origin: 60% 100%; animation: mdEar 7s ease-in-out infinite; }
+@keyframes mdEar { 0%, 78%, 100% { transform: none; } 82%, 90% { transform: rotate(13deg); } 86%, 94% { transform: rotate(-3deg); } }
+.md-c { animation: mdCloud 70s ease-in-out infinite alternate; }
+.md-c.is-b { animation-duration: 90s; animation-direction: alternate-reverse; }
+.md-c.is-c { animation-duration: 110s; }
+@keyframes mdCloud { from { transform: translateX(-34px); } to { transform: translateX(46px); } }
+/* a rabbit jumps past in front of the hill now and then */
+.md-run { transform: translate(1680px, 300px); animation: mdRun 24s linear 5s infinite; }
+@keyframes mdRun { 0% { transform: translate(780px, 306px) rotate(-12deg); } 1.6% { transform: translate(820px, 276px) rotate(-6deg); } 2.6% { transform: translate(844px, 277px) rotate(7deg); } 4% { transform: translate(880px, 306px) rotate(-12deg); } 5.6% { transform: translate(920px, 276px) rotate(-6deg); } 6.6% { transform: translate(944px, 277px) rotate(7deg); } 8% { transform: translate(980px, 306px) rotate(-12deg); } 9.6% { transform: translate(1020px, 276px) rotate(-6deg); } 10.6% { transform: translate(1044px, 277px) rotate(7deg); } 12% { transform: translate(1080px, 306px) rotate(-12deg); } 13.6% { transform: translate(1120px, 276px) rotate(-6deg); } 14.6% { transform: translate(1144px, 277px) rotate(7deg); } 16% { transform: translate(1180px, 306px) rotate(-12deg); } 17.6% { transform: translate(1220px, 276px) rotate(-6deg); } 18.6% { transform: translate(1244px, 277px) rotate(7deg); } 20% { transform: translate(1280px, 306px) rotate(-12deg); } 21.6% { transform: translate(1320px, 276px) rotate(-6deg); } 22.6% { transform: translate(1344px, 277px) rotate(7deg); } 24% { transform: translate(1380px, 306px) rotate(-12deg); } 25.6% { transform: translate(1420px, 276px) rotate(-6deg); } 26.6% { transform: translate(1444px, 277px) rotate(7deg); } 28% { transform: translate(1480px, 306px) rotate(-12deg); } 29.6% { transform: translate(1520px, 276px) rotate(-6deg); } 30.6% { transform: translate(1544px, 277px) rotate(7deg); } 32% { transform: translate(1580px, 306px) rotate(-12deg); } 33.6% { transform: translate(1620px, 276px) rotate(-6deg); } 34.6% { transform: translate(1644px, 277px) rotate(7deg); } 36% { transform: translate(1680px, 306px) rotate(-12deg); } 36.1%, 100% { transform: translate(1700px, 306px); } }
+
+/* ---------- butterflies over the scene ---------- */
+.sv-wings { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+/* (--x is from the right, like the scene) */
+.sv-wings i { position: absolute; right: var(--x); top: var(--y); width: var(--s); height: var(--s); animation: mdFly var(--t) ease-in-out var(--d) infinite; }
+.sv-wings svg { display: block; width: 100%; height: 100%; }
+.md-flap { animation: mdFlap .62s ease-in-out infinite alternate; }
+.sv-wings i:nth-child(2n) .md-flap { animation-duration: .5s; }
+.sv-wings i:nth-child(1) { --x: 640px; --y: 26%; --s: 40px; --t: 27s; --d: -4s; }
+.sv-wings i:nth-child(2) { --x: 560px; --y: 58%; --s: 30px; --t: 23s; --d: -11s; }
+.sv-wings i:nth-child(3) { --x: 300px; --y: 24%; --s: 34px; --t: 31s; --d: -17s; }
+.sv-wings i:nth-child(4) { --x: 708px; --y: 48%; --s: 28px; --t: 21s; --d: -2s; }
+.sv-wings i:nth-child(5) { --x: 252px; --y: 62%; --s: 36px; --t: 26s; --d: -8s; }
+.sv-wings i:nth-child(6) { --x: 470px; --y: 10%; --s: 26px; --t: 29s; --d: -20s; }
+.sv-wings i:nth-child(7) { --x: 120px; --y: 40%; --s: 32px; --t: 24s; --d: -13s; }
+@keyframes mdFly { 0%, 100% { transform: translate(0, 0) rotate(-14deg); } 18% { transform: translate(46px, -26px) rotate(22deg); } 38% { transform: translate(18px, 24px) rotate(-8deg); } 60% { transform: translate(-52px, -8px) rotate(-30deg); } 80% { transform: translate(-30px, 30px) rotate(12deg); } }
+@keyframes mdFlap { from { transform: scaleX(1); } to { transform: scaleX(.42); } }
+
+/* ---------- the track: a garden path with eggs on it ---------- */
+.sp-meadow .sp-track-box { background: #0a2533; }
+.sp-meadow .sp-rows { background: linear-gradient(90deg, #0a2533 90px, transparent); }
+.sp-meadow .sp-arrow { background: rgba(10,37,51,.93); }
+.sp-meadow .sp-arrow:hover:not(:disabled) { background: #1f6f9f; }
+.sp-meadow .sp-step::before { background: linear-gradient(90deg, var(--sp-fill) var(--l), #2a566b var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, var(--sp-fill) var(--r), #2a566b var(--r)) right / 50% 100% no-repeat; }
+.sp-meadow .sp-col:first-child .sp-step::before { background: linear-gradient(90deg, var(--sp-fill) var(--r), #2a566b var(--r)); }
+.sp-meadow .sp-col.is-last .sp-step::before { background: linear-gradient(90deg, var(--sp-fill) var(--l), #2a566b var(--l)); }
+.sp-meadow .sp-step b { min-width: 40px; height: 36px; padding: 3px 7px 0; border: 0; border-radius: 0; color: #dcecf2; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 34' preserveAspectRatio='none'%3E%3Cpath d='M20 1C30 1 38 12 38 21S30 33 20 33 2 30 2 21 10 1 20 1z' fill='%233b6a80'/%3E%3Cpath d='M5 11Q20 17 35 11L36.5 14.5Q20 21 3.5 14.5z' fill='%2356889f' opacity='0'/%3E%3Cpath d='M4 27Q20 32 36 27 31 33 20 33T4 27z' fill='%2356889f'/%3E%3Cpath d='M9.5 6.5Q20 10 30.5 6.5 26 1 20 1T9.5 6.5z' fill='%2356889f'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-meadow .sp-col.is-reached .sp-step b { color: #2b2503; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 34' preserveAspectRatio='none'%3E%3Cpath d='M20 1C30 1 38 12 38 21S30 33 20 33 2 30 2 21 10 1 20 1z' fill='%23ffdc63'/%3E%3Cpath d='M5 11Q20 17 35 11L36.5 14.5Q20 21 3.5 14.5z' fill='%23ff9fbe' opacity='0'/%3E%3Cpath d='M4 27Q20 32 36 27 31 33 20 33T4 27z' fill='%23ff9fbe'/%3E%3Cpath d='M9.5 6.5Q20 10 30.5 6.5 26 1 20 1T9.5 6.5z' fill='%23ff9fbe'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-meadow .sp-col.is-ms .sp-step b { min-width: 54px; height: 44px; padding-top: 4px; }
+
+/* ---------- squares: green and sky blue; a limited item's has a flower in two corners ---------- */
+.sp-meadow .sp-cell-in { border-radius: 12px; box-shadow: inset 0 0 0 1px rgba(190,240,170,.34), inset 0 2px 0 rgba(255,255,255,.1); }
+.sp-meadow .sp-slot.is-plus .sp-cell-in { background: #1b567a; box-shadow: inset 0 0 0 1px rgba(170,226,255,.38), inset 0 2px 0 rgba(255,255,255,.1); }
+.sp-meadow .sp-cell.is-item .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cg transform=''%3E%3Cpath d='M3 25C2 15 6 8 13 6M8 12C11 15 15 15 18 13M5 17C9 21 13 21 15 20' fill='none' stroke='%238dcf57' stroke-width='1.7' stroke-linecap='round'/%3E%3Cg transform='translate(9 8)scale(0.8)'%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(0)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(72)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(144)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(216)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(288)'/%3E%3Ccircle r='2.6' fill='%23ffc93d'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") left 3px top 3px / 26px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cg transform='rotate(180 13 13)'%3E%3Cpath d='M3 25C2 15 6 8 13 6M8 12C11 15 15 15 18 13M5 17C9 21 13 21 15 20' fill='none' stroke='%238dcf57' stroke-width='1.7' stroke-linecap='round'/%3E%3Cg transform='translate(9 8)scale(0.8)'%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(0)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(72)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(144)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(216)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(288)'/%3E%3Ccircle r='2.6' fill='%23fff0b8'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") right 3px bottom 3px / 26px no-repeat, #2f7d3f; box-shadow: inset 0 0 0 1.5px #ffdc63; }
+.sp-meadow .sp-slot.is-plus .sp-cell.is-item .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cg transform=''%3E%3Cpath d='M3 25C2 15 6 8 13 6M8 12C11 15 15 15 18 13M5 17C9 21 13 21 15 20' fill='none' stroke='%23a9e2ff' stroke-width='1.7' stroke-linecap='round'/%3E%3Cg transform='translate(9 8)scale(0.8)'%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(0)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(72)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(144)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(216)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(288)'/%3E%3Ccircle r='2.6' fill='%23ffc93d'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") left 3px top 3px / 26px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cg transform='rotate(180 13 13)'%3E%3Cpath d='M3 25C2 15 6 8 13 6M8 12C11 15 15 15 18 13M5 17C9 21 13 21 15 20' fill='none' stroke='%23a9e2ff' stroke-width='1.7' stroke-linecap='round'/%3E%3Cg transform='translate(9 8)scale(0.8)'%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(0)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(72)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(144)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(216)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ffb7cd' transform='rotate(288)'/%3E%3Ccircle r='2.6' fill='%23fff0b8'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") right 3px bottom 3px / 26px no-repeat, #22709c; box-shadow: inset 0 0 0 1.5px #ffdc63; }
+.sp-meadow .sp-cell-kind { opacity: .88; }
+.sp-meadow .sp-cell.is-sel::after { border-radius: 15px; border-color: #fffbe6; }
+.sp-meadow .sp-go { bottom: -4px; color: #2b2503; background: #ffdc63; box-shadow: 0 0 0 2px #0a2533; }
+.sp-meadow .sp-slot.is-plus .sp-go { bottom: -10px; }
+.sp-meadow .sp-slot.is-free .sp-cell.is-ready:not(.is-ms) .sp-cell-in { padding-bottom: 18px; }
+.sp-meadow .sp-slot.is-plus .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-in { padding-bottom: 14px; }
+.sp-meadow .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-art { height: 46px; }
+.sp-meadow .sp-cell.is-none { border-radius: 12px; border-color: rgba(170,226,255,.4); opacity: 1; }
+/* claimed: dark, with the picture faded and the words still easy to read */
+.sp-meadow .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { opacity: 1; background: #153a2c; box-shadow: inset 0 0 0 1px rgba(190,240,170,.2); }
+.sp-meadow .sp-slot.is-plus .sp-cell.is-claimed:not(.is-ms) .sp-cell-in { background: #0f3347; }
+.sp-meadow .sp-cell.is-claimed .sp-cell-art { opacity: .5; }
+.sp-meadow .sp-cell.is-claimed .sp-cell-txt { opacity: .82; }
+
+/* ---------- milestones: painted like an egg, with tulips on top ---------- */
+.sp-meadow .sp-cell.is-ms { filter: drop-shadow(0 5px 9px rgba(0,0,0,.4)); }
+.sp-meadow .sp-cell.is-ms .sp-cell-in { gap: 3px; padding: 22px 14px 19px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z' fill='%232f7d3f'/%3E%3CclipPath id='c'%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z'/%3E%3C/clipPath%3E%3Cg clip-path='url(%23c)'%3E%3Cpath d='M0 0H154V12Q77 24 0 12z' fill='%23ffd95e'/%3E%3Cpath d='M0 12Q77 24 154 12V16Q77 28 0 16z' fill='%23fff'/%3E%3Cpath d='M0 114Q77 126 154 114V132H0z' fill='%23ff8fb1'/%3E%3Cpath d='M0 110Q77 122 154 110V114Q77 126 0 114z' fill='%23fff'/%3E%3Ccircle cx='14' cy='8' r='2.7' fill='%23fff'/%3E%3Ccircle cx='35' cy='11' r='2.7' fill='%23fff'/%3E%3Ccircle cx='119' cy='11' r='2.7' fill='%23fff'/%3E%3Ccircle cx='140' cy='8' r='2.7' fill='%23fff'/%3E%3Cpath d='M118 0H154V132H96C128 104 134 50 118 0z' fill='%230f3a1c' opacity='.22'/%3E%3C/g%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z' fill='none' stroke='%23ffdc63' stroke-width='2.5'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-meadow .sp-slot.is-plus .sp-cell.is-ms .sp-cell-in { box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z' fill='%2322709c'/%3E%3CclipPath id='c'%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z'/%3E%3C/clipPath%3E%3Cg clip-path='url(%23c)'%3E%3Cpath d='M0 0H154V12Q77 24 0 12z' fill='%23ff8fb1'/%3E%3Cpath d='M0 12Q77 24 154 12V16Q77 28 0 16z' fill='%23fff'/%3E%3Cpath d='M0 114Q77 126 154 114V132H0z' fill='%238fce5a'/%3E%3Cpath d='M0 110Q77 122 154 110V114Q77 126 0 114z' fill='%23fff'/%3E%3Ccircle cx='14' cy='8' r='2.7' fill='%23fff'/%3E%3Ccircle cx='35' cy='11' r='2.7' fill='%23fff'/%3E%3Ccircle cx='119' cy='11' r='2.7' fill='%23fff'/%3E%3Ccircle cx='140' cy='8' r='2.7' fill='%23fff'/%3E%3Cpath d='M118 0H154V132H96C128 104 134 50 118 0z' fill='%230b3048' opacity='.22'/%3E%3C/g%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z' fill='none' stroke='%23ffdc63' stroke-width='2.5'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-meadow .sp-cell.is-ms .sp-cell-art { height: 48px; }
+.sp-meadow .sp-cell.is-ms .sp-cell-art .bnd-art { transform: scale(1.02); }
+.sp-meadow .sp-cell.is-ms .sp-cell-kind { margin-top: -3px; }
+.sp-meadow .sp-slot .sp-cell.is-ms.is-ready .sp-cell-in { gap: 1px; padding-bottom: 24px; }
+.sp-meadow .sp-slot .sp-cell.is-ms.is-ready .sp-cell-art { height: 44px; }
+.sp-meadow .sp-slot.is-plus .sp-cell.is-ms { margin-top: 20px; }
+.sp-meadow .sp-cell.is-ms .sp-bow { top: -22px; }
+.sp-meadow .sp-cell.is-ms.is-sel::after { inset: -4px; border-radius: 34px; }
+.sp-meadow .sp-cell.is-ms .sp-mark { top: 21px; right: 11px; }
+.sp-meadow .sp-cell.is-ms.is-claimed .sp-cell-in { opacity: 1; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z' fill='%231b4a31'/%3E%3CclipPath id='c'%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z'/%3E%3C/clipPath%3E%3Cg clip-path='url(%23c)'%3E%3Cpath d='M0 0H154V12Q77 24 0 12z' fill='%239d8b45'/%3E%3Cpath d='M0 12Q77 24 154 12V16Q77 28 0 16z' fill='%23fff'/%3E%3Cpath d='M0 114Q77 126 154 114V132H0z' fill='%2394566b'/%3E%3Cpath d='M0 110Q77 122 154 110V114Q77 126 0 114z' fill='%23fff'/%3E%3Ccircle cx='14' cy='8' r='2.7' fill='%23c9d6c9'/%3E%3Ccircle cx='35' cy='11' r='2.7' fill='%23c9d6c9'/%3E%3Ccircle cx='119' cy='11' r='2.7' fill='%23c9d6c9'/%3E%3Ccircle cx='140' cy='8' r='2.7' fill='%23c9d6c9'/%3E%3Cpath d='M118 0H154V132H96C128 104 134 50 118 0z' fill='%230a2616' opacity='.22'/%3E%3C/g%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z' fill='none' stroke='%236f8f5c' stroke-width='2.5'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-meadow .sp-slot.is-plus .sp-cell.is-ms.is-claimed .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z' fill='%2317455f'/%3E%3CclipPath id='c'%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z'/%3E%3C/clipPath%3E%3Cg clip-path='url(%23c)'%3E%3Cpath d='M0 0H154V12Q77 24 0 12z' fill='%2394566b'/%3E%3Cpath d='M0 12Q77 24 154 12V16Q77 28 0 16z' fill='%23fff'/%3E%3Cpath d='M0 114Q77 126 154 114V132H0z' fill='%235d8040'/%3E%3Cpath d='M0 110Q77 122 154 110V114Q77 126 0 114z' fill='%23fff'/%3E%3Ccircle cx='14' cy='8' r='2.7' fill='%23c3d5de'/%3E%3Ccircle cx='35' cy='11' r='2.7' fill='%23c3d5de'/%3E%3Ccircle cx='119' cy='11' r='2.7' fill='%23c3d5de'/%3E%3Ccircle cx='140' cy='8' r='2.7' fill='%23c3d5de'/%3E%3Cpath d='M118 0H154V132H96C128 104 134 50 118 0z' fill='%230a2636' opacity='.22'/%3E%3C/g%3E%3Cpath d='M30 3H124C140 3 150 13 150 30V102C150 119 140 129 124 129H30C14 129 4 119 4 102V30C4 13 14 3 30 3z' fill='none' stroke='%236f97a8' stroke-width='2.5'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-meadow .sp-cell.is-ms.is-claimed .sp-bow { filter: brightness(.7) saturate(.8); }
+
+/* ---------- after the last level: a yellow card with the title, and the Orbs that never end ---------- */
+.sp-meadow .sp-col.is-end .sp-cell-in { color: #3a3008; border-radius: 18px; box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 6px #ff9fbe; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cg transform=''%3E%3Cpath d='M3 25C2 15 6 8 13 6M8 12C11 15 15 15 18 13M5 17C9 21 13 21 15 20' fill='none' stroke='%2358a63c' stroke-width='1.7' stroke-linecap='round'/%3E%3Cg transform='translate(9 8)scale(0.8)'%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(0)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(72)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(144)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(216)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23fff' transform='rotate(288)'/%3E%3Ccircle r='2.6' fill='%23ffa92e'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") left 12px top 12px / 40px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cg transform='rotate(180 13 13)'%3E%3Cpath d='M3 25C2 15 6 8 13 6M8 12C11 15 15 15 18 13M5 17C9 21 13 21 15 20' fill='none' stroke='%2358a63c' stroke-width='1.7' stroke-linecap='round'/%3E%3Cg transform='translate(9 8)scale(0.8)'%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ff8fb1' transform='rotate(0)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ff8fb1' transform='rotate(72)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ff8fb1' transform='rotate(144)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ff8fb1' transform='rotate(216)'/%3E%3Cpath d='M0 0C-5-3-5-9 0-10 5-9 5-3 0 0z' fill='%23ff8fb1' transform='rotate(288)'/%3E%3Ccircle r='2.6' fill='%23fff0b8'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") right 12px bottom 12px / 40px no-repeat, #ffe27a; }
+.sp-meadow .sp-cell.is-inf .sp-cell-in { --sp-inf: #2f7d3f; border-radius: 76px 76px 60px 60px / 120px 120px 80px 80px; box-shadow: inset 0 0 0 3px #ffdc63, inset 0 0 0 9px #256634; padding: 40px 22px 26px; }
+.sp-meadow .sp-end-t .title-chip { max-width: 100%; margin: 0; padding: 5px 9px; font-size: 14.5px; }
+.sp-meadow .sp-inf-h { border-radius: 8px; color: #2b2503; }
+.sp-meadow .sp-cell.is-inf.is-sel::after { border-radius: 80px 80px 64px 64px / 124px 124px 84px 84px; }
+.sp-meadow .sp-cell.is-tall.is-claimed .sp-cell-in { opacity: .72; }
+
+/* ---------- what you got ---------- */
+.sv-over.is-meadow { background: rgba(8,38,54,.97); }
+.is-meadow .sv-card { border-radius: 12px; background: #1b567a; }
+.is-meadow .sv-card.is-item { background: #2f7d3f; box-shadow: inset 0 0 0 2px #ffdc63; }
+.is-meadow .sv-card-art { border-radius: 8px; }
+.sp-meadow .stp-name, .is-meadow .stp-name { color: #fff; }   /* (a title's preview; dark in the light theme otherwise) */
+.is-meadow .sv-over-foot .sp-btn:not(.is-quiet) { color: #2b2503; background: #ffdc63; }
+
+@media (max-width: 860px) {
+  .sp-meadow .sp-hero::after { background: linear-gradient(180deg, rgba(5,40,58,.5), rgba(5,40,58,.86) 290px); }
+  .sp-meadow .sv-scene { inset: 0 -203px auto auto; width: 1506px; height: 320px; }
+  .sv-wings { height: 320px; }
+  .sv-wings i { right: calc((var(--x) - 216px) * .93); }
+}
+@media (max-width: 640px) {
+  .sp-meadow .sp-rows { background: linear-gradient(90deg, #0a2533 62px, transparent); }
+}
+
+/* Epilepsy mode and less motion: the egg is painted already, and nothing moves */
+html[data-epilepsy] .sp-meadow .sv-scene *, html[data-epilepsy] .sv-wings i, html[data-epilepsy] .md-flap { animation: none !important; }
+html[data-epilepsy] .sp-meadow .md-s { stroke-dasharray: none; }
+@media (prefers-reduced-motion: reduce) { .sp-meadow .sv-scene *, .sv-wings i, .sv-wings .md-flap { animation: none !important; } .sp-meadow .md-s { stroke-dasharray: none; } }

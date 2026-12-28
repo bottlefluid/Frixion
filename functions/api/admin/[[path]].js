@@ -183,7 +183,7 @@ function holidayDeps(env) {
   let who = '';
   return {
     caller: async (e, token) => { const me = await caller(e, token); who = me.name; return me; },
-    mine, fsGetMany, fsCommit, docName, enc, encAny, fail, slowDown, prepareCardCharge, orbsAfter, infinite, SHOP,
+    mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, prepareCardCharge, orbsAfter, infinite, SHOP, isRoot: isRootOwner,
     rankOf: u => authorityRank(env, who, u),
   };
 }
@@ -208,11 +208,11 @@ const seasonDeps = () => ({
   assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
   walletPath, hackUserPath, gubbyUserPath, gubbyCreditWrites, eggCount: () => EGG_COUNT,
   USERNAME, isOwner: u => isRealOwner(u),     // (giving someone XP: the real Owner only, not Co-Owners)
-  recapYear: (now, u) => recapYear(now, isRealOwner(u)),
+  recapYear: (now, u) => recapYear(now, isRealOwner(u)), isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)
 });
 // Your 2026 (functions/_lib/frixion-recap.js)
 const recapDeps = env => ({
-  caller, mine, fsGetMany, fsCommit, setDocWrite, fail, slowDown, resolveEffectiveUser, isOwner: u => isRealOwner(u), eggTiers: EGGS, dbCall: (name, args) => callDb(env, name, args),
+  caller, mine, fsGetMany, fsCommit, setDocWrite, fail, slowDown, resolveEffectiveUser, isOwner: u => isRealOwner(u), eggTiers: EGGS, isRoot: isRootOwner, dbCall: (name, args) => callDb(env, name, args),
 });
 // The writes for a Shop purchase that comes by delivery, on `to`'s list (the buyer's, or who a gift is for): the list
 // (checked against the read `toProf`) with the buyer's Orbs change riding along when it's their own list, the charge's

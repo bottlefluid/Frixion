@@ -62,6 +62,14 @@
   Cache-Control: public, max-age=31536000, immutable
 /season-overgrown.css
   Cache-Control: public, max-age=31536000, immutable
+/season-art-5.js
+  Cache-Control: public, max-age=31536000, immutable
+/season-fx-5.js
+  Cache-Control: public, max-age=31536000, immutable
+/season-meadow.js
+  Cache-Control: public, max-age=31536000, immutable
+/season-meadow.css
+  Cache-Control: public, max-age=31536000, immutable
 /season-lunar.js
   Cache-Control: public, max-age=31536000, immutable
 /season-lunar.css

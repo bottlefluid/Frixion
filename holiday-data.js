@@ -1,6 +1,6 @@
 // The Shop's event tab (request #128, v4.86; Christmas, Ball Drop and New Years asked 2026-12-21). One file for both
 // sides: the server (functions/_lib/frixion-holiday.js) imports it to decide every price and purchase, and the page
-// imports it (import('./holiday-data.js?v=2')) to draw the tab and the limited items. The deals are made from a fixed seed for each
+// imports it (import('./holiday-data.js?v=3')) to draw the tab and the limited items. The deals are made from a fixed seed for each
 // period, so the server and the page make the very same ones and nothing about them is stored: only each player's
 // uses and upgrades (users/{name}.holiday, written only by the server). Change this file and bump the ?v= the page
 // imports it with.
@@ -34,6 +34,10 @@ export const EVENTS = [
   { id: 'balldrop', name: 'Frixion Ball Drop', shop: '', from: eastern(2026, 12, 27), endsAt: NEW_YEAR_AT, seed: 'balldrop', tag: 'b', deals: ['daily'], upgrades: false },
   { id: 'newyears', name: 'New Years Event', shop: 'New Years Shop', from: NEW_YEAR_AT, endsAt: eastern(2027, 1, 15), seed: 'newyears', tag: 'n', deals: ['daily', 'weekly'], upgrades: true },
 ];
+// Another event, which isn't written down here: the server adds it, and the page once the server has handed it over
+export function addEvent(e) {
+  if (e && typeof e.id === 'string' && Number(e.from) < Number(e.endsAt) && !EVENTS.some(x => x.id === e.id)) EVENTS.push(e);
+}
 export const eventAt = (now = Date.now()) => EVENTS.find(e => Number(now) >= e.from && Number(now) < e.endsAt) || null;
 export const holidayEventOn = (now = Date.now()) => !!eventAt(now);
 export const isChristmasDay = (now = Date.now()) => Number(now) >= CHRISTMAS_AT && Number(now) < CHRISTMAS_DAY_END;
@@ -122,7 +126,7 @@ export function dealCatalog(kind, now = Date.now()) {
   const e = eventAt(now);
   if (!e || !e.shop) return DEAL_SHOP_ITEMS;
   if (e.id === 'christmas' && naturalStart(kind, now) < MORE_CHRISTMAS_FROM) return DEAL_CATALOG;
-  return [...limitedShop(now).map(({ cat, id, name, price }) => ({ cat, id, name, price, winter: true })), ...DEAL_SHOP_ITEMS];
+  return [...limitedShop(now).map(({ cat, id, name, price }) => ({ cat, id, name, price, winter: true })), ...(e.regular || DEAL_SHOP_ITEMS)];   // (regular: an event's own pick of them)
 }
 
 // ---------- Upgrades (one-time, permanent, bought with Orbs or a card) ----------
@@ -136,7 +140,7 @@ export const normHolidayUpgrades = raw => {
   return { more: r.more === true, better: r.better === true, quicker: r.quicker === true };
 };
 // users/{name}.holiday as the server keeps it: { upgrades: { more, better, quicker }, uses: { <dealId>: lastUseAt } }
-export const DEAL_ID = /^[dw]\d{8}[bn]?-\d{1,2}$/;
+export const DEAL_ID = /^[dw]\d{8}[a-z]?-\d{1,2}$/;
 export function normHoliday(raw) {
   const r = raw && typeof raw === 'object' ? raw : {}, uses = {};
   if (r.uses && typeof r.uses === 'object') {
@@ -350,7 +354,7 @@ export function dealQuote(deal, { priceOf = i => i.price, owns = () => false, ad
 // For script.js, which can't import: the same exports on window once a page has loaded this (plus an event).
 if (typeof window !== 'undefined' && window && !window.FxHolidayData) {
   window.FxHolidayData = { EVENTS, eventAt, holidayEventOn, isChristmasDay, CHRISTMAS_AT, CHRISTMAS_DAY_END, NEW_YEAR_AT, WINTER_ITEMS, LIMITED_ITEMS,
-    LIMITED_ID, addLimited, limitedItemById, limitedShop, limitedPrice, DEAL_SHOP_ITEMS, DEAL_CATALOG, dealCatalog,
+    LIMITED_ID, addLimited, addEvent, limitedItemById, limitedShop, limitedPrice, DEAL_SHOP_ITEMS, DEAL_CATALOG, dealCatalog,
     HOLIDAY_UPGRADES, normHoliday, normHolidayUpgrades, periodKey, periodStart, periodEnd, dealCount, dealCooldownMs, dealsFor, findDeal,
     dealQuote, pctOff, dealKindOf, fmtOrbs, DEAL_ID };
   try { window.dispatchEvent(new Event('fx-holiday-data')); } catch (_) {}
