@@ -121,3 +121,33 @@
 /* Epilepsy mode and less motion: the lanterns hang still */
 html[data-epilepsy] .sv-lanterns i, html[data-epilepsy] .sv-lanterns i::before { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .sv-lanterns i, .sv-lanterns i::before { animation: none !important; } }
+
+/* ---------- Lanterns for Everyone, under the track ---------- */
+.sp-lunar .sp-own { border-radius: 6px; background: radial-gradient(90% 120% at 50% 0, #3b0d14 0, #1d070b 70%); }
+.ln-row { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.ln-cord { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 30px; }
+.ln { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: var(--y); min-width: 0; }
+.ln-pic { position: relative; width: 92px; transform-origin: 50% 0; animation: lnSway 7s ease-in-out calc(var(--i) * -1.3s) infinite alternate; }
+.ln-pic svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ln-pic b { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 20px; font-weight: 800; color: #c79a86; }
+.ln.is-lit .ln-pic b { color: #6b0f12; }
+.ln.is-lit .ln-pic::before { content: ''; position: absolute; left: -34%; right: -34%; top: -8%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(255,150,60,.42), transparent 68%); animation: lnLight 5s ease-in-out calc(var(--i) * -1.7s) infinite alternate; }
+.ln-tassel { transform-box: view-box; transform-origin: 50px 112px; animation: lnTassel 5.5s ease-in-out calc(var(--i) * -.9s) infinite alternate; }
+.ln-got { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-size: 12px; font-weight: 700; color: #7fdcb8; }
+.ln-got.is-wait { color: inherit; opacity: .7; }
+.ln:not(.is-lit) .sp-own-r { opacity: .8; }
+.ln-to { position: relative; display: flex; align-items: center; gap: 12px; font-size: 12.5px; font-weight: 600; }
+.ln-to .sp-bar { flex: 1; height: 10px; }
+.ln-to span { flex: none; }
+@keyframes lnSway { from { transform: rotate(-2.4deg); } to { transform: rotate(2.4deg); } }
+@keyframes lnTassel { from { transform: rotate(5deg); } to { transform: rotate(-5deg); } }
+@keyframes lnLight { from { opacity: .7; } to { opacity: 1; } }
+@media (max-width: 640px) {
+  .ln-row { grid-template-columns: repeat(3, 1fr); row-gap: 18px; }
+  .ln { padding-top: 0; }
+  .ln-cord { display: none; }
+  .ln-pic { width: 78px; } .ln-pic b { font-size: 17px; }
+  .ln-to { flex-direction: column; align-items: stretch; gap: 6px; } .ln-to .sp-bar { flex: none; }
+}
+html[data-epilepsy] .ln-pic, html[data-epilepsy] .ln-pic::before, html[data-epilepsy] .ln-tassel { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .ln-pic, .ln-pic::before, .ln-tassel { animation: none !important; } }

@@ -190,6 +190,7 @@ function rewardName(r) {
   if (!r) return '';
   if (r.t === 'orbs') return `${fmtOrbs(r.n)} Orbs`;
   if (r.t === 'gubby') return `${r.n} GubbyCoin`;
+  if (r.t === 'pick') return '1 of 3 limited items';
   const it = itemOf(r);
   return it ? it.name : 'Limited item';
 }
@@ -203,12 +204,17 @@ function markOwned(list) {
 // ============================================================
 // THE SEASONAL PASS
 // ============================================================
-const P = { el: null, sel: null, run: null, busy: '', season: '' };
+const P = { el: null, sel: null, look: 0, run: null, busy: '', season: '', own: {} };     // (look: which of three you're looking at. own: a month's own part keeps its state there)
 const passShown = () => !!P.el && P.el.isConnected && !P.el.classList.contains('hidden');
 const levelsOf = s => s.season.levels, lastOf = s => levelsOf(s).length - 1;
 // Rows: 'f' (free), 'p' (Seasonal Pass+) and 'e' (the endless Orbs after everything). The title for finishing the pass is
 // on the free row, one past the last level.
 const rewardAt = (s, row, lv) => (row === 'e' ? { t: 'orbs', n: s.season.endless.orbs } : row === 'f' && lv === lastOf(s) + 1 ? s.season.end : (levelsOf(s)[lv] || {})[row]) || null;
+// Choose 1 of 3 (May): what you took at a level, and the pair you left there, which comes back with an endless reward
+const isPick = r => !!r && r.t === 'pick', isItem = r => !!r && (r.t === 'item' || r.t === 'pick');
+const pickLevels = s => levelsOf(s).map((l, lv) => lv).filter(lv => isPick(levelsOf(s)[lv].f));
+const tookAt = (s, lv) => { const r = rewardAt(s, 'f', lv), id = s.claimed.m[lv]; return isPick(r) && id ? r.of.find(x => x.id === id) || null : null; };
+const leftWith = (s, k) => { const lv = pickLevels(s)[k - 1], took = lv && tookAt(s, lv); return took ? { lv, of: rewardAt(s, 'f', lv).of.filter(x => x !== took) } : null; };
 const endlessLeft = s => Math.max(0, num(s.xp.endless) - num(s.claimed.e));
 // 'claimed', 'ready', 'plus' (needs Frixion Pro) or 'locked' (a higher level)
 function stateOf(s, row, lv) {
@@ -223,26 +229,31 @@ function pickReward(s) {
   const add = (row, lv) => { const r = rewardAt(s, row, lv); if (r) all.push({ row, lv, r, st: stateOf(s, row, lv) }); };
   levelsOf(s).forEach((l, lv) => { add('f', lv); add('p', lv); });
   add('f', lastOf(s) + 1); add('e', 0);
-  const hit = all.find(x => x.st === 'ready' && x.r.t === 'item') || all.find(x => x.st === 'ready')
-    || all.find(x => x.r.t === 'item' && x.st === 'locked') || all[all.length - 1];
+  const hit = all.find(x => x.st === 'ready' && isItem(x.r)) || all.find(x => x.st === 'ready')
+    || all.find(x => isItem(x.r) && x.st === 'locked') || all[all.length - 1];
   return { row: hit.row, lv: hit.lv };
 }
 function stageHTML(s) {
-  const { row, lv } = P.sel, r = rewardAt(s, row, lv), it = itemOf(r), st = stateOf(s, row, lv), item = r && r.t === 'item', last = lastOf(s), more = row === 'e', en = s.season.endless;
+  const { row, lv } = P.sel, whole = rewardAt(s, row, lv), three = isPick(whole), took = three ? tookAt(s, lv) : null, r = three ? whole.of[P.look] || whole.of[0] : whole;
+  const it = itemOf(r), st = stateOf(s, row, lv), item = r && r.t === 'item', last = lastOf(s), more = row === 'e', en = s.season.endless, back = more ? leftWith(s, num(s.claimed.e) + 1) : null;
+  const at = three ? pickLevels(s).indexOf(lv) + 1 : 0, later = took && r !== took && num(s.claimed.e) < at;     // (one you left, not back yet)
   let xpLeft = more ? en.xp : 0;
   for (let i = s.xp.level + 1; i <= Math.min(more ? last : lv, last); i++) xpLeft += levelsOf(s)[i].need;
   xpLeft = Math.max(0, xpLeft - s.xp.into);
   let btn;
   if (P.busy) btn = '<button type="button" class="sp-btn" disabled>Please wait...</button>';
+  else if (st === 'ready' && three) btn = `<button type="button" class="sp-btn" data-sv="claim" data-pick="${esc(r.id)}"${it ? '' : ' disabled'}>Choose ${esc(rewardName(r))}</button>`;
+  else if (later) btn = `<div class="sp-stage-need">${LOCK} Comes back after level ${last}, Infinity ${at}</div>`;
   else if (st === 'ready') btn = `<button type="button" class="sp-btn" data-sv="claim">${more ? `Claim ${fmtOrbs(endlessLeft(s) * en.orbs)} Orbs` : 'Claim'}</button>`;
   else if (st === 'plus') btn = '<button type="button" class="sp-btn is-plus" data-sv="plans">Get it with Frixion Pro</button>';
   else if (st === 'locked') btn = `<div class="sp-stage-need">${LOCK} ${xpLeft.toLocaleString()} XP to go</div>`;
   else if (item && it) { const on = wearing(r); btn = `<button type="button" class="sp-btn is-quiet" data-sv="wear" data-cat="${esc(r.cat)}" data-id="${esc(r.id)}" data-off="${on ? 1 : ''}">${on ? 'Unequip' : 'Equip'}</button>`; }
   else btn = `<div class="sp-stage-need is-done">${CHECK} Claimed</div>`;
+  const tabs = !three ? '' : `<div class="sp-three" role="group" aria-label="Choose 1 of 3">${whole.of.map((x, i) => `<button type="button" class="sp-three-i${x === r ? ' is-on' : ''}${x === took ? ' is-took' : ''}" data-sv="three" data-i="${i}" aria-pressed="${x === r}" aria-label="${esc(rewardName(x))}">${tileArt(x)}${x === took ? `<span class="sp-mark is-check">${CHECK}</span>` : ''}</button>`).join('')}</div>`;
   return `<div class="sp-stage-top"><span>${more ? 'Infinity' : lv > last ? `After level ${last}` : lv ? `Level ${lv}` : 'Instant'}</span><span class="sp-stage-row${row === 'p' ? ' is-plus' : ''}">${row === 'p' ? 'Seasonal Pass+' : 'Free'}</span></div>
     <div class="sp-stage-art${item ? ` is-${esc(r.cat)}` : ''}">${it ? shopItemPreviewHTML(r.cat, it) : rewardArt(r, 84)}</div>
-    <div class="sp-stage-name">${esc(rewardName(r))}</div>
-    <div class="sp-stage-desc">${item ? `<b>Limited ${esc(kindOf(r.cat))}.</b> ${esc(it ? it.desc : '')}` : more ? `After level ${last}, every ${en.xp} XP gives ${fmtOrbs(en.orbs)} more Orbs. There is no limit.` : r.t === 'orbs' ? 'Orbs for the Shop, games and the Bank.' : 'GubbyCoin added to your wallet.'}</div>${btn}`;
+    ${tabs}<div class="sp-stage-name">${esc(rewardName(r))}</div>
+    <div class="sp-stage-desc">${item ? `<b>Limited ${esc(kindOf(r.cat))}.</b> ${esc(it ? it.desc : '')}` : more ? `After level ${last}, every ${en.xp} XP gives ${fmtOrbs(en.orbs)} more Orbs${back ? ` and the 2 items you left at level ${back.lv}` : ''}. There is no limit.` : r.t === 'orbs' ? 'Orbs for the Shop, games and the Bank.' : 'GubbyCoin added to your wallet.'}</div>${btn}`;
 }
 const BOW = '<svg class="sp-bow" viewBox="0 0 60 30" width="58" height="29" aria-hidden="true"><path d="M30 20C18 2 4 2 5 13s16 11 25 7z" fill="#ffd970"/><path d="M30 20C42 2 56 2 55 13s-16 11-25 7z" fill="#f0b93a"/><path d="M12 13q6-5 14 5M48 13q-6-5-14 5" stroke="#a8741a" stroke-width="1.600" fill="none"/><rect x="24.500" y="13" width="11" height="11" rx="3" fill="#ffe9a3"/><path d="M27 23l-7 7h7l3-5 3 5h7l-7-7z" fill="#e0a52c"/></svg>';
 const SHARDS = '<svg class="sp-bow" viewBox="0 0 90 34" width="88" height="33" aria-hidden="true"><path d="M8 34L16 14l10 20zM64 34l12-22 8 22z" fill="#5fb8e6"/><path d="M22 34L34 6l12 28zM48 34l12-24 8 24z" fill="#a8e4ff"/><path d="M34 6l12 28H34zM60 10l8 24h-9z" fill="#4c9fd0"/><path d="M36 34L46 0l12 34z" fill="#e6f9ff"/><path d="M46 0l12 34H45z" fill="#8fd4f5"/></svg>';
@@ -277,14 +288,17 @@ function lookReady(se) {
   return false;
 }
 function cellHTML(s, row, lv, look) {
-  const r = rewardAt(s, row, lv), ms = s.season.milestones.includes(lv);
+  const r = rewardAt(s, row, lv), three = isPick(r), ms = three || s.season.milestones.includes(lv), took = three ? tookAt(s, lv) : null;
   if (!r) return '<div class="sp-cell is-none"><span>Start</span></div>';
-  const st = stateOf(s, row, lv), item = r.t === 'item', sel = P.sel && P.sel.row === row && P.sel.lv === lv;
-  const label = item ? esc(rewardName(r)) : r.t === 'orbs' ? fmtOrbs(r.n) : 'GubbyCoin';
-  return `<button type="button" class="sp-cell is-${st}${item ? ' is-item' : ''}${ms ? ' is-ms' : ''}${sel ? ' is-sel' : ''}" data-sv="cell" data-row="${row}" data-lv="${lv}" aria-label="Level ${lv}, ${row === 'p' ? 'Seasonal Pass+' : 'free'}: ${esc(rewardName(r))}${st === 'claimed' ? ', claimed' : st === 'ready' ? ', ready to claim' : ''}">`
-    + `${ms ? look.ms : ''}<span class="sp-cell-in"><span class="sp-cell-art">${item ? tileArt(r) : rewardArt(r, ms ? 50 : 40)}</span><span class="sp-cell-txt">${label}</span>${item ? `<span class="sp-cell-kind">${esc(kindOf(r.cat))}</span>` : ''}</span>`
+  const st = stateOf(s, row, lv), item = r.t === 'item' || !!took, one = took || r, sel = P.sel && P.sel.row === row && P.sel.lv === lv;
+  if (three && !took) return pickCell(s, r, lv, st, sel, look);
+  const label = item ? esc(rewardName(one)) : r.t === 'orbs' ? fmtOrbs(r.n) : 'GubbyCoin';
+  return `<button type="button" class="sp-cell is-${st}${item ? ' is-item' : ''}${ms ? ' is-ms' : ''}${sel ? ' is-sel' : ''}${three ? ' is-took' : ''}" data-sv="cell" data-row="${row}" data-lv="${lv}" aria-label="Level ${lv}, ${row === 'p' ? 'Seasonal Pass+' : 'free'}: ${esc(rewardName(one))}${st === 'claimed' ? ', claimed' : st === 'ready' ? ', ready to claim' : ''}">`
+    + `${ms ? look.ms : ''}<span class="sp-cell-in"><span class="sp-cell-art">${item ? tileArt(one) : rewardArt(r, ms ? 50 : 40)}</span><span class="sp-cell-txt">${label}</span>${item ? `<span class="sp-cell-kind">${esc(kindOf(one.cat))}</span>` : ''}</span>`
     + `${st === 'claimed' ? `<span class="sp-mark is-check">${CHECK}</span>` : st === 'plus' ? `<span class="sp-mark">${LOCK}</span>` : st === 'ready' ? '<span class="sp-go" data-sv="claim-here">Claim</span>' : ''}</button>`;
 }
+// A level where you choose: its three items side by side, until one is taken
+const pickCell = (s, r, lv, st, sel, look) => `<button type="button" class="sp-cell is-${st} is-item is-ms is-pick${sel ? ' is-sel' : ''}" data-sv="cell" data-row="f" data-lv="${lv}" aria-label="Level ${lv}, free: choose 1 of 3, ${esc(r.of.map(rewardName).join(', '))}${st === 'ready' ? ', ready to choose' : ''}">${look.pick || look.ms}<span class="sp-cell-in"><span class="sp-pick">${r.of.map(x => `<span>${tileArt(x).replace('>The ', '>')}</span>`).join('')}</span><span class="sp-cell-txt">Choose 1 of 3</span><span class="sp-cell-kind">${esc(kindOf(r.of[0].cat))}</span></span>${st === 'ready' ? '<span class="sp-go" data-sv="choose">Choose</span>' : ''}</button>`;
 // After the last level: the pass's title, then the endless Orbs. Everyone who finishes gets both.
 function endHTML(s) {
   const last = lastOf(s), done = s.xp.level >= last, en = s.season.endless, cell = (row, lv, cls, label, inner) => {
@@ -301,7 +315,7 @@ function trackHTML(s) {
   const pct = v => Math.round(Math.max(0, Math.min(1, v)) * 100) + '%';
   const cols = levelsOf(s).map((l, lv) => {
     const fillL = lv <= at ? 1 : lv === at + 1 ? part * 2 - 1 : 0, fillR = lv < at ? 1 : lv === at ? part * 2 : 0;
-    return `<div class="sp-col${s.season.milestones.includes(lv) ? ' is-ms' : ''}${lv <= at ? ' is-reached' : ''}${lv === last ? ' is-last' : ''}" data-col="${lv}"><div class="sp-slot is-free">${cellHTML(s, 'f', lv, look)}</div><div class="sp-step" style="--l:${pct(fillL)};--r:${pct(fillR)}"><b>${lv}</b></div><div class="sp-slot is-plus">${cellHTML(s, 'p', lv, look)}</div></div>`;
+    return `<div class="sp-col${s.season.milestones.includes(lv) || isPick(l.f) ? ' is-ms' : ''}${lv <= at ? ' is-reached' : ''}${lv === last ? ' is-last' : ''}" data-col="${lv}"><div class="sp-slot is-free">${cellHTML(s, 'f', lv, look)}</div><div class="sp-step" style="--l:${pct(fillL)};--r:${pct(fillR)}"><b>${lv}</b></div><div class="sp-slot is-plus">${cellHTML(s, 'p', lv, look)}</div></div>`;
   }).join('') + endHTML(s);
   return `<section class="sp-track-box" aria-label="Rewards">
     <button type="button" class="sp-arrow is-l" data-sv="left" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -321,26 +335,28 @@ function passHTML(s) {
   if (se.boost > 1) chips.push(`<span class="sp-chip is-boost" title="${esc(se.boostWhy)}"><b>${se.boost}x XP</b> for everyone</span>`);
   if (plan.mult > 1) chips.push(`<span class="sp-chip is-boost"><b>${plan.mult}x XP</b> with ${esc(plan.name)}</span>`);
   if (plan.plus) chips.push(`<span class="sp-chip is-plus">${CHECK} Seasonal Pass+</span>`);
-  const last = lastOf(s), next = x.level < last, en = se.endless;
+  const last = lastOf(s), next = x.level < last, en = se.endless, choose = num(s.choose), all = num(s.ready) - choose, gold = s.golden;
+  if (gold && gold.on) chips.push(`<span class="sp-chip is-boost is-gold"><b>2x XP</b> for <b data-fx-until="${gold.until}">${F.left(gold.until - F.now())}</b></span>`);
   return `<div class="sp-page sp-${lookName(se)}">
-    <header class="sp-hero">${look.scene()}${look.air}
+    <header class="sp-hero">${look.scene(s)}${look.air}
       <div class="sp-hero-l">
         <h2 class="sp-title">${esc(se.name)}</h2><p class="sp-blurb">${esc(se.month)} Seasonal Pass. ${esc(se.blurb)}</p><div class="sp-chips">${chips.join('')}</div>
         <div class="sp-lvl"><div class="sp-lvl-b">${look.badge}<span><i>Level</i><b>${x.level}</b></span></div>
           <div class="sp-lvl-t"><div class="sp-lvl-n">${next ? `<b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to level ${x.level + 1}` : `Pass finished. <b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to ${fmtOrbs(en.orbs)} more Orbs`}</div>${barHTML(x.into, x.need)}
-          ${s.ready ? `<button type="button" class="sp-btn" data-sv="claim-all"${P.busy ? ' disabled' : ''}>${s.ready === 1 ? 'Claim 1 reward' : `Claim all ${num(s.ready).toLocaleString()} rewards`}</button>` : ''}</div></div>
+          ${s.ready ? `<div class="sp-lvl-go">${all ? `<button type="button" class="sp-btn" data-sv="claim-all"${P.busy ? ' disabled' : ''}>${all === 1 ? 'Claim 1 reward' : `Claim all ${all.toLocaleString()} rewards`}</button>` : ''}${choose ? `<button type="button" class="sp-btn${all ? ' is-quiet' : ''}" data-sv="choose">${choose === 1 ? 'Choose 1 reward' : `Choose ${choose} rewards`}</button>` : ''}</div>` : ''}</div></div>
       </div>
       <aside class="sp-stage" aria-live="polite">${stageHTML(s)}</aside>
     </header>
     ${prevHTML(s)}
     ${trackHTML(s)}
+    ${look.extra ? look.extra(s, OWN) : ''}
     ${plan.plus ? '' : `<section class="sp-plus"><div><b>Seasonal Pass+</b><span>A second row of rewards, with ${esc(rewardName(rewardAt(s, 'p', 0)))} unlocked instantly. Included with Frixion Pro, Ultra and Max. Get it later and you still get everything up to your level.</span></div><button type="button" class="sp-btn is-plus" data-sv="plans">See the plans</button></section>`}
     <div class="sp-cards">${questsHTML('Today', s.daily, 'New ones in')}${questsHTML('This week', s.weekly, 'New ones in')}
       <section class="sp-card"><div class="sp-card-h"><h3>How to get XP</h3></div>
         <div class="sp-how"><b>Play games.</b> Every 1,000 Orbs you earn from games gives ${Math.round(1000 / x.perOrbs)} XP. Today: ${Math.floor(x.games).toLocaleString()} of ${Math.floor(x.gamesMax).toLocaleString()} XP.</div>${barHTML(x.games, x.gamesMax)}
         <div class="sp-how"><b>Do quests.</b> They're tracked automatically, and the XP is added when one is done.</div>
         <div class="sp-how"><b>Have Frixion Ultra or Max.</b> Ultra gets 1.5x XP and Max gets 2x.</div>
-        <div class="sp-how"><b>Keep going after level ${last}.</b> Every ${en.xp} XP after that gives ${fmtOrbs(en.orbs)} Orbs, with no limit.</div>
+        <div class="sp-how"><b>Keep going after level ${last}.</b> Every ${en.xp} XP after that gives ${fmtOrbs(en.orbs)} Orbs, with no limit.${pickLevels(s).length ? ` The first ${pickLevels(s).length} also bring back the 2 items you left at each choice.` : ''}</div>
         ${se.boost > 1 ? `<div class="sp-how">${esc(se.boostWhy)}</div>` : ''}
         <div class="sp-how is-faint">You keep limited items permanently. Rewards you reached can still be claimed for a week after the pass ends.</div></section></div>
   </div>`;
@@ -366,8 +382,8 @@ function paintPass() {
   }
   if (!s.season) { P.el.innerHTML = `<div class="sp-page">${prevHTML(s)}<div class="shop-empty-state"><b>No Seasonal Pass right now</b><span>Check back later for the next one.</span></div></div>`; P.season = ''; return; }
   if (!lookReady(s.season)) { P.el.innerHTML = LOADING; return; }
-  if (P.season !== s.season.id) { P.season = s.season.id; P.sel = null; }
-  if (!P.sel) P.sel = pickReward(s);
+  if (P.season !== s.season.id) { P.season = s.season.id; P.sel = null; P.own = {}; }
+  if (!P.sel) { P.sel = pickReward(s); P.look = 0; }
   P.el.innerHTML = passHTML(s);
   P.el.scrollTop = top;
   const track = P.el.querySelector('.sp-track');
@@ -375,6 +391,9 @@ function paintPass() {
   wireTrack(track);
   wireFxPreviews(P.el.querySelector('.sp-cols'));
   runStage();
+  const own = P.el.querySelector('.sp-own'), look = LOOKS[lookName(s.season)];
+  if (own) wireFxPreviews(own);
+  if (own && look.wire) look.wire(own, s, OWN);
 }
 function toLevel(lv, smooth = true) {
   const track = P.el.querySelector('.sp-track'), col = track && track.querySelector(`[data-col="${lv}"]`);
@@ -397,8 +416,10 @@ function wireTrack(track) {
   const end = () => { if (from && from.moved) { track.__dragged = Date.now(); track.classList.remove('is-drag'); } from = null; };
   track.addEventListener('pointerup', end); track.addEventListener('pointercancel', end);
 }
-function pick(row, lv) {
-  P.sel = { row, lv };
+function pick(row, lv, i = 0) {
+  P.sel = { row, lv }; P.look = i;
+  const took = row === 'f' ? tookAt(F.state(), lv) : null;
+  if (took && !i) P.look = rewardAt(F.state(), 'f', lv).of.indexOf(took);
   P.el.querySelectorAll('.sp-cell.is-sel').forEach(c => c.classList.remove('is-sel'));
   const c = P.el.querySelector(`.sp-cell[data-row="${row}"][data-lv="${lv}"]`), st = P.el.querySelector('.sp-stage');
   if (c) c.classList.add('is-sel');
@@ -424,7 +445,20 @@ async function claim(body) {
   paintPass();
 }
 const listWords = a => (a.length < 2 ? a[0] || '' : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
-export function openPass(el) { lookLoads.forEach((v, k) => { if (v === 'failed') lookLoads.delete(k); }); P.el = el; P.el.classList.add('sp-view'); P.sel = null; P.season = ''; paintPass(); }
+// The next level where something is waiting to be chosen, up on the big card
+function chooseNext(lv) {
+  const s = F.state(), at = lv === undefined ? pickLevels(s).find(l => stateOf(s, 'f', l) === 'ready') : lv;
+  if (at === undefined) return;
+  pick('f', at); toLevel(at);
+  P.el.querySelector('.sp-stage').scrollIntoView({ block: 'nearest', behavior: fxStill() ? 'auto' : 'smooth' });
+}
+// What a month's own part (LOOK.extra and LOOK.wire in its file) works with: the element is .sp-own, own() its memory
+const OWN = {
+  F, num, plural, say, once: (b, f) => once(b, f), esc: v => esc(v), orbs: n => fmtOrbs(n), rewardArt, rewardName, tileArt, itemOf, kindOf, CHECK, LOCK, still: () => fxStill(), own: () => P.own, busy: () => !!P.busy, paint: () => paintPass(), pickLevels, tookAt, stateOf, rewardAt,
+  claim, call: async (action, body) => { const j = await F.call(action, body); if (j.got) markOwned(j.got.items); return j; }, behind,
+  got: (g, title) => { const list = g.items.map(i => ({ t: 'item', ...i })); if (g.orbs) list.push({ t: 'orbs', n: g.orbs }); if (g.gubby) list.push({ t: 'gubby', n: g.gubby }); showGot(list, title); },
+};
+export function openPass(el) { lookLoads.forEach((v, k) => { if (v === 'failed') lookLoads.delete(k); }); P.el = el; P.el.classList.add('sp-view'); P.sel = null; P.season = ''; P.own = {}; paintPass(); }
 
 // ============================================================
 // REWARDS ON SCREEN: what you just claimed, and opening gifts and poppers
@@ -773,13 +807,16 @@ document.addEventListener('click', e => {
   const act = b.dataset.sv, track = b.closest('.sp-track');
   if (track && Date.now() - (track.__dragged || 0) < 250) return;   // (that was a drag)
   if (act === 'cell') pick(b.dataset.row, num(b.dataset.lv));
+  else if (act === 'three') { P.look = num(b.dataset.i); P.el.querySelector('.sp-stage').innerHTML = stageHTML(F.state()); runStage(); const on = P.el.querySelector('.sp-three-i.is-on'); if (on) on.focus({ preventScroll: true }); }
+  else if (act === 'choose') { const c = b.closest('[data-lv]'); chooseNext(c ? num(c.dataset.lv) : undefined); }
+  else if (act === 'goal') claim({ action: 'claim', season: P.season, row: 'g', level: num(b.dataset.n) });
   else if (act === 'claim-here') { const c = b.closest('.sp-cell'); P.sel = { row: c.dataset.row, lv: num(c.dataset.lv) }; claim({ action: 'claim', season: P.season, row: c.dataset.row, level: num(c.dataset.lv) }); }
-  else if (act === 'claim') claim({ action: 'claim', season: P.season, row: P.sel.row, level: P.sel.lv });
+  else if (act === 'claim') claim({ action: 'claim', season: P.season, row: P.sel.row, level: P.sel.lv, ...(b.dataset.pick ? { pick: b.dataset.pick } : {}) });
   else if (act === 'claim-all') claim({ action: 'claim_all', season: P.season });
   else if (act === 'claim-prev') claim({ action: 'claim_all', season: F.state().prev.id });
   else if (act === 'plans') openPremiumModal();
   else if (act === 'left' || act === 'right') { const t = P.el.querySelector('.sp-track'); t.scrollBy({ left: (act === 'left' ? -1 : 1) * t.clientWidth * .75, behavior: fxStill() ? 'auto' : 'smooth' }); }
-  else if (act === 'wear') once(b, async () => { await equipShopItem(b.dataset.cat, b.dataset.id, !!b.dataset.off); if (over && over.el.contains(b)) { if (wearing({ cat: b.dataset.cat, id: b.dataset.id })) { b.textContent = 'Equipped'; b.dataset.sv = ''; } } else if (passShown() && P.sel) pick(P.sel.row, P.sel.lv); });
+  else if (act === 'wear') once(b, async () => { await equipShopItem(b.dataset.cat, b.dataset.id, !!b.dataset.off); if (over && over.el.contains(b)) { if (wearing({ cat: b.dataset.cat, id: b.dataset.id })) { b.textContent = 'Equipped'; b.dataset.sv = ''; } } else if (passShown() && P.sel) pick(P.sel.row, P.sel.lv, P.look); });
   else if (act === 'close') closeOver();
   else if (act === 'open') openBoxes(b.dataset.kind, num(b.dataset.n) || 1);
   else if (act === 'play') playGame();

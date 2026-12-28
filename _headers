@@ -82,6 +82,14 @@
   Cache-Control: public, max-age=31536000, immutable
 /season-meadow.css
   Cache-Control: public, max-age=31536000, immutable
+/season-art-6.js
+  Cache-Control: public, max-age=31536000, immutable
+/season-fx-6.js
+  Cache-Control: public, max-age=31536000, immutable
+/season-heist.js
+  Cache-Control: public, max-age=31536000, immutable
+/season-heist.css
+  Cache-Control: public, max-age=31536000, immutable
 /season-lunar.js
   Cache-Control: public, max-age=31536000, immutable
 /season-lunar.css

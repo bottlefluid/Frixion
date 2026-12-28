@@ -10,7 +10,14 @@ export const MARCH = {
   // (the clocks go forward in March, so April 1 begins at 4:00 UTC)
   id: '2027-03', name: 'Overgrown', month: 'March', theme: 'overgrown', from: Date.UTC(2027, 2, 1, 5), until: Date.UTC(2027, 2, 28, 4),
   levels: 100, boost: 1, blurb: 'Overgrown items, only available until March 27.',
-  look: { js: './season-overgrown.js?v=1', css: 'season-overgrown.css?v=1' },
+  look: { js: './season-overgrown.js?v=2', css: 'season-overgrown.css?v=2' },
+  // Its own part: a hidden path beside the levels. Step n opens at level n * 10 with a puzzle (kind, size, how much it's mixed;
+  // frixion-season-extra.js).
+  path: { steps: [
+    { kind: 'runes', n: 3, mix: 3, orbs: 1000 }, { kind: 'vines', n: 4, orbs: 1500 }, { kind: 'slide', n: 3, mix: 14, orbs: 2000 }, { kind: 'runes', n: 4, mix: 4, orbs: 2500 }, { kind: 'vines', n: 5, item: 'lim_o_np_hiddenpath' },
+    { kind: 'slide', n: 3, mix: 40, orbs: 3000 }, { kind: 'runes', n: 4, mix: 6, orbs: 3500 }, { kind: 'vines', n: 6, orbs: 4000 }, { kind: 'slide', n: 3, mix: 120, orbs: 5000 }, { kind: 'vines', n: 7, item: 'lim_o_dc_stoneowl' },
+  ] },
+  log: ['Hidden Path: 10 more rewards beside the levels. A step opens at every 10th level, once you solve its puzzle.'],
   free: {
     5: 'lim_o_bd_sprout', 10: 'lim_o_dc_vinecrown', 17: 'lim_o_np_ivywall', 25: 'lim_o_bn_forgottengate', 33: 'lim_o_bd_mushrooms',
     42: 'lim_o_np_ferns', 50: 'lim_o_th_deepmoss', 58: 'lim_o_pf_mossystone', 66: 'lim_o_bd_oldkey', 75: 'lim_o_pe_mushroomring',

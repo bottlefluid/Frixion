@@ -6,7 +6,7 @@
 // Loaded deferred after script.js, before shop-plus.js and shop-holiday.js, which use window.FxSeason.
 (() => {
   'use strict';
-  const VIEW = './season-view.js?v=8', CSS = 'season.css?v=3';
+  const VIEW = './season-view.js?v=9', CSS = 'season.css?v=4';
   const RECAP = './recap.js?v=3', RECAP_CSS = 'recap.css?v=1';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const T = { el: null, told: false };                   // the Owner's test: its bar at the top
@@ -230,6 +230,14 @@
     badge(); recapRow(); changed('user');
   }
 
+  // The Golden Hour of April's pass: said once when it begins, also to someone who opens Frixion during it
+  function golden() {
+    const g = S.st && S.st.golden, t = now();
+    if (!g) return;
+    if (t >= g.from && t < g.until && S.gold !== g.from) { S.gold = g.from; say('It\'s the Golden Hour. All Seasonal Pass XP counts double until it ends.'); }
+    if ((g.on ? t >= g.until : t >= g.from) && !S.due && !S.busy && Date.now() - S.at > 5 * SEC) S.due = Date.now() + Math.random() * 6000;
+  }
+
   // ---------- Every second ----------
   function tick() {
     syncUser();
@@ -241,6 +249,7 @@
     testBar();
     ticks.forEach(f => { try { f(); } catch (e) {} });
     if (!id || isOverlay()) return;
+    golden();
     if (S.due && Date.now() >= S.due) { S.due = 0; load(); }
     // a new day (new quests, "Open Frixion" again) or a new month's pass (at midnight Eastern) while it's open
     else if (S.st && !S.busy && [S.st.daily, S.st.season].some(x => x && now() >= x.endsAt) && Date.now() - S.at > MIN) S.due = Date.now() + Math.random() * 15000;

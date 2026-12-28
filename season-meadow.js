@@ -71,4 +71,33 @@ const badge = `<svg viewBox="0 0 100 100" aria-hidden="true"><clipPath id="svm-b
 const ms = `<svg class="sp-bow" viewBox="0 0 104 32" aria-hidden="true">${tuft(27, 32, 12)}${tuft(78, 32, 12)}${tuft(45, 32, 11)}${tuft(60, 32, 11)}${tulip(38, 32, 14, TULIP[1], -5, .5, .46)}${tulip(66, 32, 14, TULIP[3], 5, .5, .46)}${tulip(52, 32, 17, TULIP[0], 0, .6, .52)}${daisy(26, 27, 4.6)}${daisy(78, 27, 4.6)}</svg>`;
 
 const FLIES = [0, 1, 2, 4, 3, 0, 1];
-export const LOOK = { scene: meadowScene, badge, ms, air: `<div class="sv-wings" aria-hidden="true">${FLIES.map(c => `<i><svg viewBox="-22 -20 44 40"><g class="md-flap">${butterfly(0, 0, 1, WINGS[c])}</g></svg></i>`).join('')}</div>` };
+// ---------- The Golden Hour: one hour a day in which all XP counts double ----------
+// A stone sundial with 24 hours in your own time: the gold part is today's hour, the hand is now.
+const onDial = (h, r) => { const a = h / 24 * Math.PI * 2 + Math.PI; return [50 + Math.sin(a) * r, 50 - Math.cos(a) * r]; };     // (noon is at the top)
+const hourOf = ms => { const d = new Date(ms); return d.getHours() + d.getMinutes() / 60; };
+const clockOf = ms => new Date(ms).toLocaleTimeString([], clockOpts({ hour: 'numeric', minute: '2-digit' }));
+function dial(g, now) {
+  const f = v => Math.round(v * 100) / 100, arc = (a, b, r0, r1) => { const p = [onDial(a, r1), onDial(b, r1), onDial(b, r0), onDial(a, r0)].map(q => q.map(f).join(' ')), big = b - a > 12 ? 1 : 0; return `M${p[0]}A${r1} ${r1} 0 ${big} 1 ${p[1]}L${p[2]}A${r0} ${r0} 0 ${big} 0 ${p[3]}z`; };
+  const at = hourOf(g.from), h = hourOf(now), [hx, hy] = onDial(h, 27), [sx, sy] = onDial(at + .5, 36);
+  let ticks = '', nums = '';
+  for (let i = 0; i < 24; i++) { const a = onDial(i, 42.5), b = onDial(i, i % 6 ? 40 : 37.5); ticks += `M${f(a[0])} ${f(a[1])}L${f(b[0])} ${f(b[1])}`; }
+  for (const [i, t] of [[0, '0'], [6, '6'], [12, '12'], [18, '18']]) { const [x, y] = onDial(i, 31.5); nums += `<text x="${f(x)}" y="${f(y + 2.2)}">${t}</text>`; }
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="svm-ds" x2=".5" y2="1"><stop stop-color="#e9e2cf"/><stop offset="1" stop-color="#9c937c"/></linearGradient><linearGradient id="svm-dh" x2="1" y2="1"><stop stop-color="#fff3b8"/><stop offset="1" stop-color="#e0902a"/></linearGradient></defs>
+    <ellipse cx="50" cy="53" rx="48" ry="46" fill="#0b2a12" opacity=".45"/><circle cx="50" cy="50" r="47" fill="url(#svm-ds)" stroke="#5e573f" stroke-width="1.500"/><circle cx="50" cy="50" r="43.500" fill="#f4eeda" stroke="#a39a80" stroke-width=".8"/><path d="${arc(18, 30, 26, 43)}" fill="#cfd6e6" opacity=".75"/>
+    <path d="${arc(at, at + 1, 26, 46.5)}" fill="url(#svm-dh)" stroke="#a86c18" stroke-width=".8"/><path d="${ticks}" stroke="#6b6046" stroke-width="1.100" stroke-linecap="round"/><g font-size="6.500" font-weight="800" text-anchor="middle" fill="#5e573f">${nums}</g>
+    <g class="gh-sun" style="transform-origin:${f(sx)}px ${f(sy)}px">${Array.from({ length: 8 }, (_, i) => `<path d="M${f(sx)} ${f(sy - 7.4)}l1.500 3h-3z" fill="#e0902a" transform="rotate(${i * 45} ${f(sx)} ${f(sy)})"/>`).join('')}<circle cx="${f(sx)}" cy="${f(sy)}" r="3.900" fill="#ffd95e" stroke="#c9781c" stroke-width=".7"/></g>
+    <circle cx="50" cy="50" r="22" fill="#e4dcc4" stroke="#a39a80" stroke-width=".8"/><path d="M50 50L${f(hx)} ${f(hy)}" stroke="#3b3420" stroke-width="2.600" stroke-linecap="round" opacity=".25" transform="translate(1 1.500)"/><path d="M50 50L${f(hx)} ${f(hy)}" stroke="#7a5a1c" stroke-width="2.600" stroke-linecap="round"/><path d="M50 50L${f(hx)} ${f(hy)}" stroke="#f2c14e" stroke-width="1.100" stroke-linecap="round"/><circle cx="50" cy="50" r="4" fill="#c9912e" stroke="#7a5a1c" stroke-width="1"/><circle cx="49" cy="49" r="1.300" fill="#fff3c9"/></svg>`;
+}
+const SUN = `<svg viewBox="0 0 40 40" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<path class="gh-ray" d="M20 1.500l3 7.500h-6z" transform="rotate(${i * 36} 20 20)"/>`).join('')}<circle class="gh-c" cx="20" cy="20" r="10.500"/><path d="M13.500 17a7.500 7.500 0 0 1 6-4.600" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".7"/></svg>`;
+function goldenHTML(s, K) {
+  const g = s.golden, now = K.F.now(), goal = s.goal, today = g && new Date(g.from).toDateString() === new Date(now).toDateString();
+  return `<section class="sp-own sp-gold${g && g.on ? ' is-on' : ''}" aria-label="Golden Hour"><div class="gh">${g ? `<div class="gh-dial">${dial(g, now)}</div>` : ''}
+    <div class="gh-r"><div class="sp-own-h"><div><h3>Golden Hour</h3><p>For one hour a day, all Seasonal Pass XP counts double: from games and from quests.</p></div></div>
+      ${g ? `<div class="gh-when"><b>${g.on ? 'On now' : `${today ? 'Today' : 'Tomorrow'}, ${clockOf(g.from)} to ${clockOf(g.until)}`}</b><span>${g.on ? 'Ends in' : 'Starts in'} <b data-fx-until="${g.on ? g.until : g.from}">${K.F.left((g.on ? g.until : g.from) - now)}</b></span></div>` : '<div class="gh-when"><b>The last one of this pass is over.</b></div>'}
+      ${goal ? `<div class="gh-goals"><div class="gh-n">Golden Hours you were there for: <b>${goal.total}</b></div><div class="gh-row">${goal.steps.map((x, i) => {
+        const lit = goal.total >= x.at, got = goal.got.includes(i + 1);
+        return `<div class="gh-g${lit ? ' is-lit' : ''}"><div class="gh-i">${SUN}<b>${x.at}</b></div><div class="sp-own-r">${x.r.t === 'item' ? K.tileArt(x.r) : K.rewardArt(x.r, 34)}<span>${K.esc(K.rewardName(x.r))}</span></div>${lit && !got ? `<button type="button" class="sp-btn is-mini" data-sv="goal" data-n="${i + 1}"${K.busy() ? ' disabled' : ''}>Claim</button>` : got ? `<span class="gh-got">${K.CHECK} Claimed</span>` : ''}</div>`;
+      }).join('')}</div></div>` : ''}</div></div></section>`;
+}
+
+export const LOOK = { scene: meadowScene, badge, ms, air: `<div class="sv-wings" aria-hidden="true">${FLIES.map(c => `<i><svg viewBox="-22 -20 44 40"><g class="md-flap">${butterfly(0, 0, 1, WINGS[c])}</g></svg></i>`).join('')}</div>`, extra: (s, K) => (s.golden || (s.goal && s.goal.of === 'golden') ? goldenHTML(s, K) : '') };

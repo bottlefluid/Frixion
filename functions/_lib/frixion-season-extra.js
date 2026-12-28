@@ -1,0 +1,143 @@
+// What makes a month's Seasonal Pass different from every other one (the user, 2026-12-28: "I want to make every pass
+// unique somehow"). A season names its part, and frixion-season.js calls the functions here:
+//   goals   steps with a reward each. of: 'all' (February: the levels of all players together, counted in one document,
+//           referralCodes/seasonall_<season>) or 'golden' (April: how many Golden Hours you were there for)
+//   path    March: steps beside the normal levels. Step n opens at level n * 10, once its puzzle is solved. The puzzle is made
+//           from the player's name, so nothing about it is saved, and a solution is played through here before it counts
+//   golden  April: one hour a day in which all XP counts double. The hour is picked from the date, the same for everyone
+//   choose  May: { level: [three items] } on the free row. You take one, and the two you left come back after the last level,
+//           one pair with each endless reward
+// Server-only, like the months themselves: the page learns about all of it from the status answer.
+import { hash32, rng } from '../../holiday-data.js';
+
+const DAY = 86400000, HOUR = 3600000;
+const num = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+
+// ---------- Rewards of goals and of the path ----------
+const listOf = (season, row) => (row === 'g' ? season.goals : row === 'h' ? season.path : null);
+export function extraReward(season, row, n) {
+  const l = listOf(season, row), x = l && l.steps[n - 1];
+  return !x ? null : x.item ? { t: 'item', id: x.item } : x.units ? { t: 'gubby', units: x.units } : { t: 'orbs', n: x.orbs };
+}
+// Every limited item a season has beside its two rows and its title
+export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean))];
+
+// ---------- What a player's document keeps of it ----------
+// c: the level already added to everyone's total. g: goals claimed. h: steps of the path opened. m: what was chosen, by level.
+// gh / gk: Golden Hours you were there for, and the last one's day
+export function keptExtras(v) {
+  const o = {};
+  if (Array.isArray(v.g)) o.g = v.g.filter(n => Number.isInteger(n) && n > 0);
+  for (const k of ['c', 'h', 'gh', 'gk']) if (v[k] !== undefined) o[k] = Math.floor(num(v[k]));
+  if (v.m && typeof v.m === 'object' && !Array.isArray(v.m)) o.m = Object.fromEntries(Object.entries(v.m).filter(([k, id]) => /^\d+$/.test(k) && typeof id === 'string'));
+  return o;
+}
+
+// ---------- Goals ----------
+export const allPath = id => `referralCodes/seasonall_${id}`;
+export const goalTotal = (season, st, all) => (!season.goals ? 0 : season.goals.of === 'golden' ? num(st.gh) : num(all));
+// The goals that can be claimed. (Everyone's goals are for those who played along: from level 1)
+export const goalsReady = (season, st, level, all) => (!season.goals || (season.goals.of === 'all' && level < 1) ? []
+  : season.goals.steps.map((x, i) => i + 1).filter(n => season.goals.steps[n - 1].at <= goalTotal(season, st, all) && !(st.g || []).includes(n)));
+
+// ---------- The Golden Hour ----------
+// On weekdays it begins at one of the hours from 3 PM to 8 PM (Eastern time), on weekends from noon on.
+export function goldenAt(season, now) {
+  if (!season || !season.golden || now >= season.until) return null;
+  const start = i => {
+    const day = season.from + i * DAY, free = [0, 6].includes(new Date(day + 12 * HOUR).getUTCDay()), first = free ? 12 : 15;
+    return day + (first + Math.floor(rng(hash32(`golden|${season.id}|${i}`))() * (21 - first))) * HOUR;
+  };
+  let i = Math.max(0, Math.floor((now - season.from) / DAY)), from = start(i);
+  if (now >= from + HOUR) from = start(++i);
+  return from >= season.until ? null : { i, from, until: from + HOUR, on: now >= from };
+}
+export const goldenMult = (season, now) => { const g = goldenAt(season, now); return g && g.on ? 2 : 1; };
+
+// ---------- Choose 1 of 3 ----------
+export const chooseLevels = season => Object.keys(season.choose || {}).map(Number).sort((a, b) => a - b);
+// The two items left at one level come back with an endless reward: the first pair with the first one, and so on
+export function leftAt(season, st, k) {
+  const lv = chooseLevels(season)[k - 1], took = lv && (st.m || {})[lv];
+  return took ? season.choose[lv].filter(id => id !== took) : [];
+}
+
+// ---------- The puzzles of the hidden path ----------
+// Each kind: make(n, how much it is mixed, R) -> what the page gets, and key: one way to solve it (only for the tests).
+const near = (n, i) => [i, ...(i >= n ? [i - n] : []), ...(i < n * n - n ? [i + n] : []), ...(i % n ? [i - 1] : []), ...(i % n < n - 1 ? [i + 1] : [])];
+const turn = (m, k) => { let v = m; for (let i = 0; i < k; i++) v = ((v << 1) & 15) | (v >> 3); return v; };     // (1 up, 2 right, 4 down, 8 left)
+const SIDES = [[1, 4, 0, -1], [2, 8, 1, 0], [4, 1, 0, 1], [8, 2, -1, 0]];
+const flow = (n, tiles, src) => {     // how many tiles the water reaches
+  const seen = new Set([src]), todo = [src];
+  while (todo.length) {
+    const i = todo.pop(), x = i % n, y = (i - x) / n;
+    for (const [out, into, dx, dy] of SIDES) {
+      const nx = x + dx, ny = y + dy, j = ny * n + nx;
+      if (nx < 0 || ny < 0 || nx >= n || ny >= n || seen.has(j) || !(tiles[i] & out) || !(tiles[j] & into)) continue;
+      seen.add(j); todo.push(j);
+    }
+  }
+  return seen.size;
+};
+const KINDS = {
+  // Stones with a rune: pressing one lights or darkens it and the ones next to it. All have to glow.
+  runes: {
+    make(n, mix, R) {
+      const t = Array(n * n).fill(1), key = [], left = t.map((_, i) => i);
+      while (key.length < mix || t.every(v => v)) { const i = left.splice(Math.floor(R() * left.length), 1)[0]; key.push(i); near(n, i).forEach(j => { t[j] ^= 1; }); }
+      return { t, key };
+    },
+    done(p, a) { const t = p.t.slice(); for (const i of a) { if (!(i >= 0 && i < t.length)) return false; near(p.n, i).forEach(j => { t[j] ^= 1; }); } return t.every(v => v); },
+  },
+  // Vines on turning stones: water has to get from the spring to every stone
+  vines: {
+    make(n, mix, R) {
+      const t = Array(n * n).fill(0), src = (n - 1) * n + Math.floor(n / 2), inside = [src], seen = new Set(inside);
+      while (inside.length) {
+        const at = R() < .7 ? inside.length - 1 : Math.floor(R() * inside.length), i = inside[at], x = i % n, y = (i - x) / n;
+        const free = SIDES.filter(([, , dx, dy]) => x + dx >= 0 && y + dy >= 0 && x + dx < n && y + dy < n && !seen.has((y + dy) * n + x + dx));
+        if (!free.length) { inside.splice(at, 1); continue; }
+        const [out, into, dx, dy] = free[Math.floor(R() * free.length)], j = (y + dy) * n + x + dx;
+        t[i] |= out; t[j] |= into; seen.add(j); inside.push(j);
+      }
+      const key = t.map(() => Math.floor(R() * 4)), mixed = t.map((m, i) => turn(m, (4 - key[i]) % 4));
+      return { t: mixed, src, key };
+    },
+    done(p, a) { return a.length === p.t.length && a.every(k => k >= 0 && k < 4) && flow(p.n, p.t.map((m, i) => turn(m, a[i])), p.src) === p.t.length; },
+  },
+  // A picture cut in stones, one is missing: slide them back. t: which piece lies where, 0 for the gap (its home is the last place)
+  slide: {
+    make(n, mix, R) {
+      const t = Array.from({ length: n * n }, (_, i) => (i + 1) % (n * n)), way = [n * n - 1];
+      for (let k = 0; k < mix || t.every((v, i) => v === (i + 1) % (n * n)); k++) {
+        const gap = way[way.length - 1], next = near(n, gap).slice(1).filter(i => i !== way[way.length - 2]), i = next[Math.floor(R() * next.length)];
+        t[gap] = t[i]; t[i] = 0; way.push(i);
+      }
+      return { t, key: way.slice(0, -1).reverse() };
+    },
+    done(p, a) {
+      const t = p.t.slice();
+      for (const i of a) { const gap = t.indexOf(0); if (!near(p.n, gap).slice(1).includes(i)) return false; t[gap] = t[i]; t[i] = 0; }
+      return t.every((v, i) => v === (i + 1) % t.length);
+    },
+  },
+};
+export const pathLevel = n => n * 10;
+export function puzzleOf(name, season, n) {
+  const s = season.path && season.path.steps[n - 1];
+  return s ? { kind: s.kind, n: s.n, ...KINDS[s.kind].make(s.n, s.mix || 0, rng(hash32(`path|${name}|${season.id}|${n}`))) } : null;
+}
+export const solves = (p, answer) => Array.isArray(answer) && answer.length <= 3000 && answer.every(Number.isInteger) && KINDS[p.kind].done(p, answer);
+
+// ---------- What the page sees ----------
+// show: how a reward is written for the page (frixion-season.js)
+export function extraView(season, st, { name, level, all, now }, show) {
+  const out = {};
+  if (season.goals) out.goal = { of: season.goals.of, total: goalTotal(season, st, all), got: st.g || [], steps: season.goals.steps.map((x, i) => ({ at: x.at, r: show(extraReward(season, 'g', i + 1)) })) };
+  if (season.golden) out.golden = goldenAt(season, now);
+  if (season.path) {
+    const done = num(st.h), open = done < season.path.steps.length && level >= pathLevel(done + 1), p = open ? puzzleOf(name, season, done + 1) : null;
+    out.path = { done, steps: season.path.steps.map((x, i) => ({ level: pathLevel(i + 1), r: show(extraReward(season, 'h', i + 1)) })), puzzle: p && { kind: p.kind, n: p.n, t: p.t, ...(p.src !== undefined ? { src: p.src } : {}) } };
+  }
+  return out;
+}

@@ -11,7 +11,10 @@ export const APRIL = {
   // (the clocks go forward in March, so a day begins at 4:00 UTC)
   id: '2027-04', name: 'Easter Meadow', month: 'Easter', theme: 'meadow', from: Date.UTC(2027, 2, 28, 4), until: Date.UTC(2027, 4, 1, 4),
   levels: 100, boost: 1, blurb: 'Easter items, only available until the end of April.',
-  look: { js: './season-meadow.js?v=1', css: 'season-meadow.css?v=1' },
+  look: { js: './season-meadow.js?v=2', css: 'season-meadow.css?v=2' },
+  // Its own part: the Golden Hour. For one hour a day all XP counts double, and being there often gives rewards (frixion-season-extra.js).
+  golden: true, goals: { of: 'golden', steps: [{ at: 1, orbs: 1000 }, { at: 3, orbs: 2500 }, { at: 6, item: 'lim_a_bd_sundial' }, { at: 10, orbs: 6000 }, { at: 15, orbs: 10000 }] },
+  log: ['Golden Hour: for one hour a day, all Seasonal Pass XP counts double. The page shows when it starts.'],
   free: {
     5: 'lim_a_bd_tulip', 10: 'lim_a_dc_flowercrown', 17: 'lim_a_np_picketfence', 25: 'lim_a_bn_eggballoons', 33: 'lim_a_bd_chick',
     42: 'lim_a_np_tulipfield', 50: 'lim_a_th_meadow', 58: 'lim_a_pf_wovenbasket', 66: 'lim_a_bd_butterfly', 75: 'lim_a_pe_tulipgarden',

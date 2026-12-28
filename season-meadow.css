@@ -145,3 +145,32 @@
 html[data-epilepsy] .sp-meadow .sv-scene *, html[data-epilepsy] .sv-wings i, html[data-epilepsy] .md-flap { animation: none !important; }
 html[data-epilepsy] .sp-meadow .md-s { stroke-dasharray: none; }
 @media (prefers-reduced-motion: reduce) { .sp-meadow .sv-scene *, .sv-wings i, .sv-wings .md-flap { animation: none !important; } .sp-meadow .md-s { stroke-dasharray: none; } }
+
+/* ---------- the Golden Hour, under the track ---------- */
+.gh { display: flex; align-items: center; gap: 22px; }
+.gh-dial { flex: none; width: 208px; }
+.gh-dial svg { display: block; width: 100%; height: auto; overflow: visible; }
+.gh-sun { transform-box: view-box; animation: ghTurn 40s linear infinite; }
+.gh-r { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.gh-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 14px; font-weight: 600; }
+.gh-when > b { font-size: 21px; font-weight: 800; }
+.gh-when span b { font-variant-numeric: tabular-nums; }
+.gh-goals { display: flex; flex-direction: column; gap: 8px; }
+.gh-n { font-size: 13px; font-weight: 600; }
+.gh-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.gh-g { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; } .gh-g .sp-own-r { flex: 1; }
+.gh-i { position: relative; width: 52px; height: 52px; }
+.gh-i svg { width: 100%; height: 100%; } .gh-i .gh-ray { fill: rgba(255,255,255,.22); } .gh-i .gh-c { fill: rgba(255,255,255,.2); }
+.gh-i svg > path:last-child { opacity: .25; }
+.gh-i b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; }
+.gh-g.is-lit .gh-ray { fill: #f0b232; } .gh-g.is-lit .gh-c { fill: #ffd95e; } .gh-g.is-lit .gh-i b { color: #5a3a05; }
+.gh-g:not(.is-lit) .sp-own-r { opacity: .8; }
+.gh-got { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-size: 12px; font-weight: 700; }
+.sp-gold.is-on { box-shadow: inset 0 0 0 3px #ffd95e; }
+/* while it's on, the light over the meadow turns gold */
+.sp-page.sp-meadow:has(.sp-gold.is-on) .sp-hero::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(70% 120% at 74% 0, rgba(255,214,92,.62), rgba(255,170,60,.26) 55%, transparent); animation: ghLight 6s ease-in-out infinite alternate; }
+@keyframes ghTurn { to { transform: rotate(360deg); } }
+@keyframes ghLight { from { opacity: .72; } to { opacity: 1; } }
+@media (max-width: 640px) { .gh { flex-direction: column; align-items: stretch; gap: 14px; } .gh-dial { width: 190px; align-self: center; } .gh-i { width: 44px; height: 44px; } }
+html[data-epilepsy] .gh-sun, html[data-epilepsy] .sp-meadow .sp-hero::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .gh-sun, .sp-meadow .sp-hero::before { animation: none !important; } }

@@ -155,4 +155,27 @@ const LUNAR_BADGE = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 
 // sky lanterns rising in front of the scene; page.css draws and moves them
 const LUNAR_AIR = `<div class="sv-lanterns" aria-hidden="true">${'<i></i>'.repeat(7)}</div>`;
 
-export const LOOK = { scene: lunarScene, air: LUNAR_AIR, badge: LUNAR_BADGE, ms: LUNAR_MS };
+// ---------- Lanterns for Everyone: all players' levels are added up, and every goal lights a lantern ----------
+const RIBS = [-34, -22.5, -11, 0, 11, 22.5, 34].map(x => `M50 34C${50 + x * 1.3} 40 ${50 + x * 1.3} 96 50 102`).join('');
+function bigLantern(i, lit) {
+  const id = 'svl-b' + i, body = 'M33 34C13 42 8 56 8 68S13 94 33 102H67C87 94 92 80 92 68S87 42 67 34z';
+  return `<svg viewBox="0 0 100 150" aria-hidden="true"><defs><radialGradient id="${id}" cy=".52" r=".62">${lit ? '<stop stop-color="#fff3b8"/><stop offset=".3" stop-color="#ffb43d"/><stop offset=".68" stop-color="#ee3a2a"/><stop offset="1" stop-color="#a3101d"/>' : '<stop stop-color="#7a2026"/><stop offset=".7" stop-color="#561218"/><stop offset="1" stop-color="#360a10"/>'}</radialGradient></defs>`
+    + `<path d="M50 0V22" stroke="#9a6a2a" stroke-width="2"/><path d="${body}" fill="url(#${id})"/><path d="${RIBS}" fill="none" stroke="${lit ? '#ffd27a' : '#8a3a34'}" stroke-width="1.3" opacity="${lit ? .55 : .5}"/><path d="M24 40C15 48 13 58 13 68S15 88 24 96" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="${lit ? .35 : .1}"/>`
+    + `<rect x="31" y="21" width="38" height="14" rx="3" fill="${lit ? '#f2c14e' : '#8a682c'}"/><path d="M31 30h38v2a3 3 0 0 1-3 3H34a3 3 0 0 1-3-3z" fill="#7a4d12" opacity=".6"/><path d="M36 21V17a4 4 0 0 1 4-4H60a4 4 0 0 1 4 4V21z" fill="none" stroke="${lit ? '#f2c14e' : '#8a682c'}" stroke-width="3"/>`
+    + `<rect x="33" y="101" width="34" height="11" rx="3" fill="${lit ? '#f2c14e' : '#8a682c'}"/><path d="M33 108h34v1a3 3 0 0 1-3 3H36a3 3 0 0 1-3-3z" fill="#7a4d12" opacity=".6"/>`
+    + `<g class="ln-tassel"><path d="M50 112V121" stroke="#c98f2c" stroke-width="2.500"/><circle cx="50" cy="122" r="4.500" fill="${lit ? '#f2c14e' : '#8a682c'}"/><path d="M45 125C44 134 42 141 41 148M48 126C47.500 135 47 142 46.500 149M52 126C52.500 135 53 142 53.500 149M55 125C56 134 58 141 59 148" fill="none" stroke="${lit ? '#e23a34' : '#6b1c20'}" stroke-width="2.800" stroke-linecap="round"/></g></svg>`;
+}
+function goalHTML(s, K) {
+  const g = s.goal, next = g.steps.find(x => x.at > g.total), before = next ? (g.steps[g.steps.indexOf(next) - 1] || { at: 0 }).at : 0, mine = s.xp.level;
+  return `<section class="sp-own sp-lamps" aria-label="Lanterns for Everyone"><div class="sp-own-h"><div><h3>Lanterns for Everyone</h3><p>The levels of all players are added up. When a lantern lights up, everyone gets its reward.</p></div>
+      <div class="sp-own-n"><b>${K.num(g.total).toLocaleString()}</b><span>levels by everyone, ${mine} by you</span></div></div>
+    <div class="ln-row"><svg class="ln-cord" viewBox="0 0 600 30" preserveAspectRatio="none" aria-hidden="true"><path d="M0 4Q300 34 600 4" fill="none" stroke="#9a6a2a" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>${g.steps.map((x, i) => {
+      const lit = g.total >= x.at, got = g.got.includes(i + 1), ready = lit && !got && mine > 0;
+      return `<div class="ln${lit ? ' is-lit' : x === next ? ' is-next' : ''}" style="--i:${i};--y:${Math.round(Math.sin((i + .5) / g.steps.length * Math.PI) * 15)}px"><div class="ln-pic">${bigLantern(i, lit)}<b>${x.at.toLocaleString()}</b></div>
+        <div class="sp-own-r">${x.r.t === 'item' ? K.tileArt(x.r) : K.rewardArt(x.r, 40)}<span>${K.esc(K.rewardName(x.r))}</span></div>
+        ${ready ? `<button type="button" class="sp-btn is-mini" data-sv="goal" data-n="${i + 1}"${K.busy() ? ' disabled' : ''}>Claim</button>` : got ? `<span class="ln-got">${K.CHECK} Claimed</span>` : lit ? '<span class="ln-got is-wait">Reach level 1</span>' : ''}</div>`;
+    }).join('')}</div>
+    ${next ? `<div class="ln-to"><div class="sp-bar"><i style="width:${Math.round((g.total - before) / (next.at - before) * 100)}%"></i></div><span>${(next.at - g.total).toLocaleString()} more ${next.at - g.total === 1 ? 'level' : 'levels'} until the next lantern</span></div>` : '<div class="ln-to"><span>Every lantern is lit.</span></div>'}</section>`;
+}
+
+export const LOOK = { scene: lunarScene, air: LUNAR_AIR, badge: LUNAR_BADGE, ms: LUNAR_MS, extra: (s, K) => (s.goal ? goalHTML(s, K) : '') };

@@ -36,6 +36,7 @@ const S = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-season.js').
 const NY = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-newyears.js').href);
 const LU = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-lunar.js').href);
 const OG = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-overgrown.js').href);
+const X = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-season-extra.js').href);
 const H = await import(pathToFileURL(ROOT + 'holiday-data.js').href);
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const tokenOf = name => { const now = Math.floor(Date.now() / 1000); return `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ aud: 'liquidalt', iss: 'https://securetoken.google.com/liquidalt', sub: uidOf(name), n: name, iat: now, exp: now + 3600 })}.x`; };
@@ -50,7 +51,7 @@ const HOUR = 3600000, DAY = 86400000;
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
 const PEOPLE = { Ann: {}, Bea: {}, Cal: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Dee: { subPlan: 'max', subUntil: Date.now() + 60 * DAY }, Eli: { subPlan: 'ultra', subUntil: Date.now() + 60 * DAY },
-  Fay: { subPlan: 'plus', subUntil: Date.now() + 60 * DAY }, Root: {}, Coo: { coowner: true }, Ops: { op: true }, Fake: { owner: true }, Ned: {}, Oda: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Pam: {}, Una: {}, Vic: {}, Gus: {}, Hal: {}, Ivy: {}, Jon: { orbs: 900000 }, Kim: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Lou: {}, Max: {} };
+  Fay: { subPlan: 'plus', subUntil: Date.now() + 60 * DAY }, Root: {}, Coo: { coowner: true }, Ops: { op: true }, Fake: { owner: true }, Ned: {}, Oda: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Pam: {}, Una: {}, Vic: {}, Gus: {}, Hal: {}, Ivy: {}, Jon: { orbs: 900000 }, Kim: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Lou: {}, Max: {}, Lia: {}, Moe: {} };
 for (const [name, extra] of Object.entries(PEOPLE)) {
   await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf(name), { username: name }]);
   await db.query('insert into public.users (id, data) values ($1, $2)', [name, { username: name, authUid: uidOf(name), orbs: 1000, ...extra }]);
@@ -90,7 +91,7 @@ section('2. What\'s in the passes');
   const all = new Set(H.LIMITED_ITEMS.map(i => i.id)), dec = S.SEASONS[0], jan = S.SEASONS[1], feb = S.SEASONS[2], mar = S.SEASONS[3];
   const items = s => ['f', 'p'].flatMap(r => Array.from({ length: s.levels + 2 }, (_, l) => [r, l, S.rewardOf(s, r, l)])).filter(x => x[2] && x[2].t === 'item');
   for (const [s, from, n] of [[dec, 'pass-2026-12', 16], [jan, 'pass-2027-01', 21], [feb, 'pass-2027-02', 27]]) {
-    const got = items(s).map(x => x[2].id), want = H.LIMITED_ITEMS.filter(i => i.from === from).map(i => i.id);
+    const got = items(s).map(x => x[2].id), own = X.extraItems(s), want = H.LIMITED_ITEMS.filter(i => i.from === from).map(i => i.id).filter(i => !own.includes(i));
     check(`${s.name}: all ${n} of its items are in it, once each`, got.length === n && new Set(got).size === n && want.length === n && want.every(i => got.includes(i)), { got: got.length, missing: want.filter(i => !got.includes(i)), odd: got.filter(i => !all.has(i)) });
     check(`${s.name}: every level has something on both rows, level 0 only on the plus row`, Array.from({ length: s.levels }, (_, l) => l + 1).every(l => S.rewardOf(s, 'f', l) && S.rewardOf(s, 'p', l)) && !S.rewardOf(s, 'f', 0) && S.rewardOf(s, 'p', 0).t === 'item');
     check(`${s.name}: milestones have a limited item on both rows`, S.MILESTONES.filter(m => m <= s.levels).every(m => S.rewardOf(s, 'f', m).t === 'item' && S.rewardOf(s, 'p', m).t === 'item'));
@@ -110,6 +111,7 @@ section('2. What\'s in the passes');
     check(`${s.name}: can be finished without an XP boost, with days to spare`, need <= can * 0.8, { need, can, part: Math.round(need / can * 100) + '%' });
   }
   check('50 levels in December, 75 in January, 100 in February and March', dec.levels === 50 && jan.levels === 75 && feb.levels === 100 && mar.levels === 100);
+  const may = S.SEASONS[5]; check('105 levels in May: 11,250 XP', may.levels === 105 && Array.from({ length: 105 }, (_, i) => S.xpNeed(i + 1, may)).reduce((a, b) => a + b, 0) === 11250);
   check('a pass starts the moment the one before it ends', S.SEASONS.every((s, i) => !i || s.from === S.SEASONS[i - 1].until));
   check('XP: 50 each for the first 5, 100 for the next 5, then slowly more', [1, 5, 6, 10, 11, 15, 16, 50].map(l => S.xpNeed(l, dec)).join() === '50,50,100,100,115,115,130,220' && [11, 16, 75].map(l => S.xpNeed(l, jan)).join() === '110,120,230');
   const sum = s => Array.from({ length: s.levels }, (_, i) => S.xpNeed(i + 1, s)).reduce((a, b) => a + b, 0);
@@ -158,6 +160,8 @@ section('3. Nothing of New Years or a later pass comes out early');
   check('no page mentions February\'s files or its theme', own.every(f => served.includes(f)) && tells.length === 0, tells);
   const ownM = ['season-overgrown.js', 'season-overgrown.css', 'season-fx-4.js'], tellsM = served.filter(f => !ownM.includes(f) && /[Oo]vergrown|season-fx-4|shop-anim-(fireflies|leaves)\b/.test(text[f]));
   check('no page mentions March\'s files or its theme', ownM.every(f => served.includes(f)) && tellsM.length === 0, tellsM);
+  const ownV = ['season-heist.js', 'season-heist.css', 'season-fx-6.js', 'season-art-6.js'], tellsV = served.filter(f => !ownV.includes(f) && /[Hh]eist|season-(fx|art)-6|lim_v_|shop-anim-(laserbeams|planlines|golddust)/.test(text[f]));
+  check('no page mentions May\'s files or its theme', ownV.every(f => served.includes(f)) && tellsV.length === 0, tellsV);
   at(ET(2027, 1, 1));
   r = await raw('season-items'); const j = await r.json();
   check('at midnight they\'re all there', r.status === 200 && j.items.length === NY.NEWYEAR_ITEMS.length && j.items.length >= 70 && /max-age=86400/.test(r.headers.get('Cache-Control')));
@@ -328,7 +332,7 @@ section('5c. Giving XP: the Owner only');
   for (const [say, n] of [['Inf', 'Inf'], ['a number with 400 digits', '9'.repeat(400)], ['more on top of it', '5']]) { r = await give('Root', 'Vic', n); check(`${say}: the pass is full, and still counts right`, r.status === 200 && r.full === true && r.xp.total === Number.MAX_SAFE_INTEGER && r.xp.level === 50, r); }
   x = await season('Vic'); check('...also with the XP of a quest on top', x.status === 200 && Number.isSafeInteger(x.xp.total) || x.xp.total >= Number.MAX_SAFE_INTEGER, x.xp);
   got = await season('Vic', 'claim_all', { season: '2026-12' }); check('...and it can be claimed', got.status === 200 && got.got.orbs > 9e16 - 1e13 && Number.isFinite(await orbs('Vic')), [got.got, await orbs('Vic')]);
-  at(ET(2027, 5, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
+  at(ET(2027, 7, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
   at(ET(2026, 12, 23, 9));
 }
 
@@ -455,7 +459,7 @@ section('9. February: Lunar New Year');
   const file = s => ROOT + s.replace('./', '').split('?')[0], page = fs.readFileSync(ROOT + 'script.js', 'utf8');
   check('the files with its look exist', fs.existsSync(file(x.season.look.js)) && fs.existsSync(file(x.season.look.css)), x.season.look);
   const r = await pack('2027-02'), j = await r.json();
-  check('its 27 items are out, kept for a day', r.status === 200 && j.items.length === 27 && j.items.length === LU.LUNAR_PACK.items.length && /max-age=86400/.test(r.headers.get('Cache-Control')));
+  check('its 28 items are out, kept for a day', r.status === 200 && j.items.length === 28 && j.items.length === LU.LUNAR_PACK.items.length && /max-age=86400/.test(r.headers.get('Cache-Control')));
   for (const [m, p] of Object.entries(S.PACKS)) {
     const fx = (await import(pathToFileURL(file(p.fx)).href)).FX, odd = p.items.filter(i => i.fx && !fx[i.fx]).map(i => i.id);
     check(m + ': every drawn effect is in its file', !odd.length, odd);
@@ -470,7 +474,7 @@ section('9. February: Lunar New Year');
   await setXp('Oda', '2027-02', 11250);
   x = await season('Oda', 'claim_all', { season: '2027-02' });
   const u = await doc('users/Oda'), have = new Set(Object.values(u).filter(Array.isArray).flat());
-  check('finished: Claim All gives all 27 items and the first endless Orbs', x.status === 200 && x.got.endless === 1 && LU.LUNAR_PACK.items.every(i => have.has(i.id)) && x.ready === 0, { missing: LU.LUNAR_PACK.items.filter(i => !have.has(i.id)).map(i => i.id), got: x.got && x.got.endless });
+  check('finished: Claim All gives all 27 items and the first endless Orbs', x.status === 200 && x.got.endless === 1 && LU.LUNAR_PACK.items.every(i => have.has(i.id) || i.id === 'lim_l_bd_wishlantern') && x.ready === 0, { missing: LU.LUNAR_PACK.items.filter(i => !have.has(i.id)).map(i => i.id), got: x.got && x.got.endless });
   check('its items never count as new ones from the Shop', S.countersOf({ u: { ownedThemes: ['lim_l_th_nightmarket', 'x'] } }).items === 1);
   at(ET(2027, 2, 28, 23, 59));
   for (const [n, a] of [['the pass', await season('Kim')], ['the Shop', await call('holiday', { token: T.Kim, action: 'status' })]]) check(`the last minute of February: ${n} says nothing about March`, !/lim_o_|2027-03|[Oo]vergrown|Wildheart/.test(JSON.stringify(a)));
@@ -485,7 +489,7 @@ section('9b. March: Overgrown');
   check('at midnight: 100 levels, normal XP, its own look, three months out', x.season.id === '2027-03' && x.season.levels.length === 101 && x.season.boost === 1 && x.season.theme === 'overgrown' && x.months.join() === '2027-01,2027-02,2027-03' && x.season.end.id === 'lim_o_ti_wildheart', x.season && [x.season.id, x.months]);
   const file = s => ROOT + s.replace('./', '').split('?')[0], r = await pack('2027-03'), j = await r.json(), I = OG.OVERGROWN_PACK.items;
   check('the files with its look exist', fs.existsSync(file(x.season.look.js)) && fs.existsSync(file(x.season.look.css)), x.season.look);
-  check('its 27 items are out, kept for a day', r.status === 200 && j.items.length === 27 && I.length === 27 && /max-age=86400/.test(r.headers.get('Cache-Control')));
+  check('its 29 items are out, kept for a day', r.status === 200 && j.items.length === 29 && I.length === 29 && /max-age=86400/.test(r.headers.get('Cache-Control')));
   const ids = (s, re) => [...s.matchAll(re)].map(m => m[1]), loose = I.filter(i => i.art && (ids(i.art, / id="([^"]+)"/g).some(v => !v.startsWith(i.id)) || [...ids(i.art, /url\(#([^)]+)\)/g), ...ids(i.art, /href="#([^"]+)"/g)].some(v => !i.art.includes(' id="' + v + '"')))).map(i => i.id);
   check('every drawing brings its own parts, under its own name', !loose.length, loose);
   check('plain text: no emoji, no dash, no idea left open', I.every(i => i.name && i.desc && i.desc.endsWith('.') && !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u2013\u2014]|undefined|NaN/u.test(JSON.stringify(i))), I.filter(i => /undefined|NaN/.test(JSON.stringify(i))).map(i => i.id));
@@ -495,7 +499,7 @@ section('9b. March: Overgrown');
   await setXp('Oda', '2027-03', 11250);
   x = await season('Oda', 'claim_all', { season: '2027-03' });
   const u = await doc('users/Oda'), have = new Set(Object.values(u).filter(Array.isArray).flat());
-  check('finished: Claim All gives all 27 items and the first endless Orbs', x.status === 200 && x.got.endless === 1 && I.every(i => have.has(i.id)) && x.ready === 0, { missing: I.filter(i => !have.has(i.id)).map(i => i.id), got: x.got && x.got.endless });
+  check('finished: Claim All gives all 27 items and the first endless Orbs, not those of the hidden path', x.status === 200 && x.got.endless === 1 && I.every(i => have.has(i.id) !== ['lim_o_np_hiddenpath', 'lim_o_dc_stoneowl'].includes(i.id)) && x.ready === 0, { missing: I.filter(i => !have.has(i.id)).map(i => i.id), got: x.got && x.got.endless });
   check('its items never count as new ones from the Shop', S.countersOf({ u: { ownedThemes: ['lim_o_th_deepmoss', 'x'] } }).items === 1);
   at(ET(2027, 3, 27, 22, 59)); check('the last minute of March 27 (summer time): still on', (await season('Kim')).season.id === '2027-03');
   at(ET(2027, 3, 27, 23)); x = await season('Kim');
@@ -521,7 +525,7 @@ section('9c. April: Easter Meadow, and the Easter Event');
   check('plain text: no emoji, no dash, no idea left open', all.every(i => i.name && i.desc && i.desc.endsWith('.') && !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u2013\u2014]|undefined|NaN/u.test(JSON.stringify(i))), all.filter(i => !i.desc || !i.desc.endsWith('.') || /undefined|NaN/.test(JSON.stringify(i))).map(i => i.id));
   await setXp('Oda', '2027-04', 99999); x = await season('Oda', 'claim_all', { season: '2027-04' });
   const u = await doc('users/Oda'), have = new Set(Object.values(u).filter(Array.isArray).flat());
-  check('finished: Claim All gives all its items', x.status === 200 && I.every(i => have.has(i.id)) && x.ready === 0, I.filter(i => !have.has(i.id)).map(i => i.id));
+  check('finished: Claim All gives all its items but the one for Golden Hours', x.status === 200 && I.every(i => have.has(i.id) !== (i.id === 'lim_a_bd_sundial')) && x.ready === 0, I.filter(i => !have.has(i.id)).map(i => i.id));
   // the hunt
   at(ET(2027, 3, 29, 12)); x = await season('Kim'); const eggs = x.box.hunt.today, had = x.box.have;
   check('five eggs are hidden, each with a hint and a code', eggs.length === 5 && new Set(eggs.map(e => e.key)).size === 5 && eggs.every(e => e.hint && !e.found), eggs);
@@ -545,7 +549,7 @@ section('9c. April: Easter Meadow, and the Easter Event');
   let b = await season('Kim', 'gun', { id: 'deagle' }); check('buying one takes its carrots', b.status === 200 && b.box.arms.carrots === 440 && b.box.arms.guns[1].owned, b.box && b.box.arms.carrots);
   check('...not twice, not one that\'s too expensive, not one that doesn\'t exist', (await season('Kim', 'gun', { id: 'deagle' })).status === 409 && (await season('Kim', 'gun', { id: 'minigun' })).status === 402 && (await season('Kim', 'gun', { id: 'glock17' })).status === 404 && (await season('Kim', 'gun', { id: 'nuke' })).status === 404);
   // the way out
-  at(ET(2027, 5, 16, 22, 59)); check('the last minute: the event is on, the pass is over', (await season('Kim')).event.id === 'easter' && (await season('Kim')).season === null);
+  at(ET(2027, 5, 16, 22, 59)); check('the last minute: the event is on, next to May\'s pass', (await season('Kim')).event.id === 'easter' && (await season('Kim')).season.id === '2027-05');
   at(ET(2027, 5, 16, 23)); x = await season('Kim'); check('then it\'s over, and eggs can still be opened for a week', x.event === null && x.box && x.box.kind === 'egg' && !x.box.earning, x.box && x.box.have);
   const o = await season('Kim', 'open', { kind: 'egg', n: 3 }); check('...and they open', o.status === 200 && o.opened.length === 3, o);
   at(ET(2027, 5, 24)); check('a week later there\'s nothing left', (await season('Kim', 'open', { kind: 'egg', n: 1 })).status === 409);
@@ -558,7 +562,99 @@ section('9d. The Update Log: a pass is in it from the day it comes out');
   at(ET(2027, 1, 1)); let l = await log();
   check('January is in it at midnight, and nothing else', l.length === 1 && l[0].id === '2027-01' && l[0].date === '2027-01-01' && l[0].title === 'The Long Freeze' && /75 levels/.test(l[0].notes[0]) && /January 31/.test(l[0].notes.join()), l);
   at(ET(2027, 2, 28, 23, 59)); l = await log(); check('no word about March on the last day of February', l.map(e => e.id).join() === '2027-02,2027-01' && !/March|Overgrown/.test(JSON.stringify(l)), l);
-  at(ET(2027, 3, 1)); l = await log(); check('March is on top on March 1, and it says March 27', l[0].id === '2027-03' && l.length === 3 && /27 limited items/.test(l[0].notes[0]) && /March 27\./.test(l[0].notes.join()), l[0]);
+  at(ET(2027, 3, 1)); l = await log(); check('March is on top on March 1, and it says March 27', l[0].id === '2027-03' && l.length === 3 && /29 limited items/.test(l[0].notes[0]) && /Hidden Path/.test(l[0].notes[1]) && /March 27\./.test(l[0].notes.join()), l[0]);
+}
+// ---------------------------------------------------------------- 9e
+section('9e. A month\'s own part: lanterns for everyone, the hidden path, the Golden Hour');
+{
+  const all = async id => { const d = await doc(X.allPath(id)); return d ? d.n : 0; }, claimG = (who, n, id = '2027-02') => season(who, 'claim', { season: id, row: 'g', level: n });
+  // February: everyone's levels, counted once each
+  at(ET(2027, 2, 10, 12)); const start = await all('2027-02');
+  await season('Lia'); await setXp('Lia', '2027-02', 250); let x = await season('Lia'), n1 = await all('2027-02');
+  check('5 new levels count for everyone', x.xp.level === 5 && n1 === start + 5 && x.goal.total === n1, [start, n1, x.goal && x.goal.total]);
+  await season('Lia'); await season('Lia'); check('...once, however often the page is opened', await all('2027-02') === n1);
+  await Promise.all(Array.from({ length: 6 }, () => season('Moe'))); await setXp('Moe', '2027-02', 350); await Promise.all(Array.from({ length: 6 }, () => season('Moe')));
+  check('...also when several pages open at the same moment', await all('2027-02') === n1 + 6, [n1, await all('2027-02')]);
+  await put(X.allPath('2027-02'), { n: 49 }); check('one level short: no reward yet', (await claimG('Lia', 1)).status === 403 && (await season('Lia')).goal.got.length === 0);
+  await put(X.allPath('2027-02'), { n: 260 }); let was = await orbs('Lia'); x = await claimG('Lia', 1);
+  check('50 levels together: 1,500 Orbs', x.status === 200 && x.got.orbs === 1500 && await orbs('Lia') === was + 1500 && x.goal.got.join() === '1', x.error || x.got);
+  check('...once', (await claimG('Lia', 1)).status === 409 && await orbs('Lia') === was + 1500);
+  x = await claimG('Lia', 3); check('250: the Wishing Lantern', x.status === 200 && x.got.items[0].id === 'lim_l_bd_wishlantern' && (await doc('users/Lia')).ownedBadges.includes('lim_l_bd_wishlantern'));
+  for (const bad of [0, 7, -1, 1.5, 'x', null, '__proto__']) check(`not a goal: ${bad}`, (await claimG('Lia', bad)).status >= 400);
+  at(ET(2027, 3, 3)); x = await claimG('Lia', 2); check('it can still be claimed in the week after', x.status === 200 && x.got.orbs === 2500, x.error);
+  // March: the path
+  at(ET(2027, 3, 12, 12)); await season('Lia'); await setXp('Lia', '2027-03', 0); const solve = (who, step, answer) => season(who, 'solve', { step, answer });
+  x = await season('Lia'); const mar = S.seasonAt(ET(2027, 3, 12, 12)), P = n => X.puzzleOf('Lia', mar, n), lvXp = lv => Array.from({ length: lv }, (_, i) => S.xpNeed(i + 1, mar)).reduce((a, b) => a + b, 0);
+  check('below level 10 there\'s no puzzle, and its answer opens nothing', x.path.done === 0 && !x.path.puzzle && (await solve('Lia', 1, P(1).key)).status === 403, x.path && x.path.done);
+  await setXp('Lia', '2027-03', lvXp(20)); x = await season('Lia');
+  check('level 20: the first puzzle, without its answer', x.path.puzzle && x.path.puzzle.kind === 'runes' && !('key' in x.path.puzzle) && !JSON.stringify(x.path).includes('key'), x.path.puzzle);
+  for (const bad of [[], [0], null, 'x', { length: 3 }, [99], [-1], ['constructor'], Array(5000).fill(0)]) if (JSON.stringify(bad) !== JSON.stringify(P(1).key)) check(`a wrong answer opens nothing: ${String(JSON.stringify(bad)).slice(0, 20)}`, (await solve('Lia', 1, bad)).status === 400);
+  check('no step can be skipped', (await solve('Lia', 2, P(2).key)).status >= 400);
+  was = await orbs('Lia'); x = await solve('Lia', 1, P(1).key); check('solved: 1,000 Orbs, and the next puzzle', x.status === 200 && x.got.orbs === 1000 && await orbs('Lia') === was + 1000 && x.path.done === 1 && x.path.puzzle.kind === 'vines', x.error || x.got);
+  check('...once', (await solve('Lia', 1, P(1).key)).status >= 400 && await orbs('Lia') === was + 1000);
+  const two = await Promise.all([1, 2, 3, 4].map(() => solve('Lia', 2, P(2).key))); check('the same answer from four pages: one reward', two.filter(r => r.status === 200).length === 1 && await orbs('Lia') === was + 2500, two.map(r => r.status));
+  check('step 3 waits for level 30', (await solve('Lia', 3, P(3).key)).status === 403);
+  await setXp('Lia', '2027-03', lvXp(100)); for (let i = 3; i <= 10; i++) x = await solve('Lia', i, P(i).key);
+  const lia = await doc('users/Lia'); check('all ten steps: both items', x.status === 200 && x.path.done === 10 && !x.path.puzzle && lia.ownedNameplates.includes('lim_o_np_hiddenpath') && lia.ownedDecorations.includes('lim_o_dc_stoneowl'), x.error || x.path.done);
+  check('someone else has another puzzle', JSON.stringify(X.puzzleOf('Moe', mar, 2).t) !== JSON.stringify(P(2).t));
+  check('nothing to solve in another month', (at(ET(2027, 2, 12)), (await solve('Moe', 1, [1])).status >= 400));
+  // April: the hour
+  at(ET(2027, 4, 10, 1)); const apr = S.seasonAt(ET(2027, 4, 10, 1)), g = X.goldenAt(apr, ET(2027, 4, 10, 1)); x = await season('Moe');
+  check('today\'s hour is known in advance', g.until - g.from === HOUR && x.golden.from === g.from && !x.golden.on && x.goal.total === 0, x.golden);
+  const plain = (await earn('Moe', 500)).xp;
+  await season('Vic'); at(g.from - 60000); await season('Vic'); check('a minute before it: nothing yet', (await season('Vic')).goal.total === 0);
+  at(g.from + 60000); const gold = (await earn('Vic', 500)).xp; x = await season('Vic'); check('in it: games give twice the XP', x.golden.on === true && gold === plain * 2 && plain > 0, [plain, gold]);
+  check('...and it counts as been there, once', x.goal.total === 1 && (await season('Vic')).goal.total === 1, x.goal);
+  x = await claimG('Vic', 1, '2027-04'); check('1,000 Orbs for the first one', x.status === 200 && x.got.orbs === 1000 && (await claimG('Vic', 1, '2027-04')).status === 409 && (await claimG('Vic', 2, '2027-04')).status === 403, x.error);
+  at(g.until + 1000); x = await season('Vic'); check('after it: the next one is named, XP is normal again', !x.golden.on && x.golden.from > g.until, x.golden);
+  const hours = Array.from({ length: 34 }, (_, i) => X.goldenAt(apr, ET(2027, 3, 29, 1) + i * DAY)).filter(Boolean).map(v => (new Date(v.from).getUTCHours() + 20) % 24);
+  check('it moves around, between noon and 9 PM Eastern', new Set(hours).size >= 4 && hours.every(h => h >= 12 && h <= 20), hours.join());
+}
+// ---------------------------------------------------------------- 9f
+section('9f. May: The Heist, choose 1 of 3');
+{
+  const HE = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-heist.js').href), I = HE.HEIST_PACK.items, MIDNIGHT = ET(2027, 4, 30, 23), id = '2027-05';     // (summer time)
+  const SECRET = /lim_v_|2027-05|[Hh]eist|[Vv]ault/;
+  at(MIDNIGHT - 60000);
+  const before = [JSON.stringify(await season('Hal')), JSON.stringify(await call('holiday', { token: T.Hal, action: 'status' })), await (await raw('season-log')).text()];
+  check('not a word about any of it one minute before', !before.some(t => SECRET.test(t)) && (await pack(id)).status === 404 && (await season('Hal', 'claim', { season: id, row: 'f', level: 10, pick: 'lim_v_bd_hook' })).status === 404, before.map(t => (t.match(SECRET) || [])[0]));
+  at(MIDNIGHT); let x = await season('Hal');
+  check('at midnight: 105 levels, its own look, the Easter Event goes on', x.season.id === id && x.season.levels.length === 106 && x.season.theme === 'heist' && x.event.id === 'easter', x.season && [x.season.id, x.season.theme]);
+  const file = s => ROOT + s.replace('./', '').split('?')[0], j = await (await pack(id)).json();
+  check('the files with its look exist, and 46 items are out', [x.season.look.js, x.season.look.css, j.fx].every(f => fs.existsSync(file(f))) && j.items.filter(i => /^lim_v_/.test(i.id)).length === 46, x.season.look);
+  const ids = (s, re) => [...s.matchAll(re)].map(m => m[1]), loose = I.filter(i => i.art && (ids(i.art, / id="([^"]+)"/g).some(v => !v.startsWith(i.id)) || [...ids(i.art, /url\(#([^)]+)\)/g), ...ids(i.art, /href="#([^"]+)"/g)].some(v => !i.art.includes(' id="' + v + '"')))).map(i => i.id);
+  check('every drawing brings its own parts, under its own name', !loose.length, loose);
+  check('plain text: no emoji, no dash, no idea left open', I.every(i => i.name && i.desc && i.desc.endsWith('.') && !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u2013\u2014]|undefined|NaN/u.test(JSON.stringify(i))));
+  check('every effect has its drawing', I.filter(i => i.cat === 'effects').every(i => new RegExp(`'${i.fx}': \\{`).test(fs.readFileSync(file(j.fx), 'utf8'))), I.filter(i => i.cat === 'effects').map(i => i.fx));
+  // choosing
+  at(ET(2027, 5, 10, 12)); const may = S.seasonAt(ET(2027, 5, 10, 12)), C = may.choose, LV = Object.keys(C).map(Number), lvXp = lv => Array.from({ length: lv }, (_, i) => S.xpNeed(i + 1, may)).reduce((a, b) => a + b, 0);
+  const choose = (who, level, pick) => season(who, 'claim', { season: id, row: 'f', level, pick }), has = async who => new Set(Object.values(await doc('users/' + who)).filter(Array.isArray).flat().filter(v => /^lim_v_/.test(v)));
+  check('three different items at every 10th level, all of one kind', LV.length === 10 && LV.every((l, i) => l === (i + 1) * 10 && new Set(C[l]).size === 3 && new Set(C[l].map(v => H.limitedItemById(v) ? H.limitedItemById(v).cat : I.find(q => q.id === v).cat)).size === 1));
+  await season('Hal'); await setXp('Hal', id, lvXp(9));
+  check('level 9: nothing to choose yet', (await choose('Hal', 10, C[10][0])).status === 403);
+  await setXp('Hal', id, lvXp(25)); let o = await orbs('Hal');
+  for (const bad of [undefined, null, '', 'lim_v_np_blueprint', 'lim_v_dc_vaultdoor', '__proto__', 0, [C[10][0], C[10][1]], { 0: C[10][0] }]) { const r = await choose('Hal', 10, bad); if (r.status !== 400) check(`not one of the three: ${JSON.stringify(bad)}`, false, r); }
+  check('something else than one of the three gives nothing', (await has('Hal')).size === 0 && !(await season('Hal')).claimed.f.includes(10));
+  const race = await Promise.all(C[10].map(v => choose('Hal', 10, v))), won = race.filter(r => r.status === 200);
+  check('all three at the same moment: one of them', won.length === 1 && (await has('Hal')).size === 1 && won[0].got.items.length === 1 && (await has('Hal')).has(won[0].got.items[0].id), race.map(r => r.status));
+  check('...and no second one later', (await Promise.all(C[10].map(v => choose('Hal', 10, v)))).every(r => r.status === 409) && (await has('Hal')).size === 1);
+  x = await season('Hal', 'claim_all', { season: id }); check('Claim All leaves what has to be chosen', x.status === 200 && !x.claimed.f.includes(20) && x.claimed.f.includes(21) && x.ready === 1 && (await has('Hal')).size === 1 && await orbs('Hal') > o, x.claimed && x.claimed.f.length);
+  x = await choose('Hal', 20, C[20][2]); check('level 20: the third one', x.status === 200 && x.got.items[0].id === C[20][2] && x.ready === 0, x.error);
+  // the end: the two left come with the endless rewards
+  await setXp('Hal', id, lvXp(105)); for (const l of LV.slice(2, 9)) await choose('Hal', l, C[l][1]);
+  x = await season('Hal', 'claim_all', { season: id }); let h = await has('Hal'), first = won[0].got.items[0].id;
+  check('level 105: the Gold Stack and the title, still one item per choice', x.status === 200 && h.has('lim_v_dc_goldstack') && h.has('lim_v_ti_mastermind') && LV.slice(0, 9).every(l => C[l].filter(v => h.has(v)).length === 1) && h.size === 11, [...h].length);
+  await setXp('Hal', id, lvXp(105) + 249); check('one XP short of the first endless reward', (await season('Hal', 'claim', { season: id, row: 'e' })).status === 409);
+  await setXp('Hal', id, lvXp(105) + 250); o = await orbs('Hal'); x = await season('Hal', 'claim', { season: id, row: 'e' }); h = await has('Hal');
+  check('the first one: 2,500 Orbs and the two left at level 10', x.status === 200 && await orbs('Hal') === o + 2500 && C[10].every(v => h.has(v)) && x.got.items.map(i => i.id).sort().join() === C[10].filter(v => v !== first).sort().join() && h.size === 13, x.got);
+  await setXp('Hal', id, lvXp(105) + 2500); x = await season('Hal', 'claim_all', { season: id }); h = await has('Hal');
+  check('ten of them: everything but level 100, where nothing was chosen', x.status === 200 && LV.slice(0, 9).every(l => C[l].every(v => h.has(v))) && !C[100].some(v => h.has(v)), [...h].length);
+  x = await choose('Hal', 100, C[100][1]); h = await has('Hal'); check('chosen after that: all three at once', x.status === 200 && C[100].every(v => h.has(v)) && x.got.items.length === 3 && h.size === 32, x.got || x.error);
+  await setXp('Hal', id, lvXp(105) + 2750); x = await season('Hal', 'claim', { season: id, row: 'e' }); check('the eleventh is only Orbs', x.status === 200 && x.got.items.length === 0 && x.got.orbs === 2500, x.got);
+  // over: what was never chosen isn't lost
+  await season('Ned'); await setXp('Ned', id, lvXp(12)); at(ET(2027, 6, 3)); x = await season('Ned', 'claim_all', { season: id });
+  check('in the week after, Claim All takes the first of the three', x.status === 200 && (await has('Ned')).has(C[10][0]) && (await has('Ned')).size === 1, x.error);
+  check('after that week it\'s closed', (at(ET(2027, 6, 9)), (await choose('Hal', 30, C[30][0])).status === 410));
 }
 // ---------------------------------------------------------------- 10
 section('10. Found in the sweep (2026-12-23)');
@@ -616,14 +712,15 @@ section('11. The Owner\'s test: any date, only for them, and nothing real');
   for (const n of ['Ann', 'Ops', 'Coo', 'Fake']) for (const a of ['test', 'test_go', 'test_stop', 'test_xp', 'test_gifts', 'test_quests', 'test_plus', 'month', 'log']) { const r = await t(n, a, { at: ET(2027, 4, 1), xp: 5, m: '2027-04' }); if (r.status !== 403 || JSON.stringify(r).length > 60) check(`${n} can't use ${a}`, false, r); }
   check('nobody else can use any part of it, not even another Owner', !(await doc('referralCodes/seasontest_Fake')) && !(await doc('referralCodes/seasontest_Coo')));
   await season('Root'); const real = await keep();
-  let x = await t('Root', 'test'); check('the list: 5 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 5 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,easter' && x.events.every(e => e.until > e.from), x.events);
+  let x = await t('Root', 'test'); check('the list: 6 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 6 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,easter' && x.events.every(e => e.until > e.from), x.events);
   check('nothing can be tried before a test runs', (await t('Root', 'test_xp', { xp: 5 })).status === 409 && (await t('Root', 'month', { m: '2027-04' })).status === 409);
   for (const bad of [0, NaN, 'x', ET(2030, 1, 1), ET(2020, 1, 1)]) check(`not a date it takes: ${bad}`, (await t('Root', 'test_go', { at: bad })).status === 400);
   x = await t('Root', 'test_go', { at: ET(2027, 4, 1, 12) }); check('it starts', x.status === 200 && x.on === true);
   x = await season('Root'); check('April\'s pass is on for the Owner', x.season.id === '2027-04' && x.event.id === 'easter' && x.test.on === true && Math.abs(x.now - ET(2027, 4, 1, 12)) < 5000 && x.months.length === 4, x.season && x.season.id);
   const other = await season('Ann'); check('...and for nobody else', other.season.id === '2026-12' && !other.test && (await pack('2027-04')).status === 404 && !/2027/.test(await (await raw('season-log')).text()));
-  let m = await t('Root', 'month', { m: '2027-04' }); check('its hidden items come to the Owner', m.status === 200 && m.items.length > 40 && m.event.id === 'easter' && (await t('Root', 'month', { m: '2027-05' })).status === 404 && (await t('Root', 'month', { m: 'constructor' })).status === 404);
+  let m = await t('Root', 'month', { m: '2027-04' }); check('its hidden items come to the Owner', m.status === 200 && m.items.length > 40 && m.event.id === 'easter' && (await t('Root', 'month', { m: '2027-05' })).status === 404 && (await t('Root', 'month', { m: '2027-06' })).status === 404 && (await t('Root', 'month', { m: 'constructor' })).status === 404);
   m = await t('Root', 'log'); check('and what the Update Log will say', m.status === 200 && m.log[0].id === '2027-04');
+  await t('Root', 'test_go', { at: ET(2027, 5, 9, 12) }); m = await t('Root', 'month', { m: '2027-05' }); check('May\'s items too, once the date is there', m.status === 200 && m.items.filter(i => /^lim_v_/.test(i.id)).length === 46 && (await pack('2027-05')).status === 404); await t('Root', 'test_go', { at: ET(2027, 4, 1, 12) }); x = await season('Root');
   const lv = x.xp.level; x = await t('Root', 'test_xp', { levels: 10 }); check('10 more levels', x.xp.level === lv + 10, x.xp);
   x = await t('Root', 'test_xp', { xp: 7 }); check('7 more XP', x.status === 200 && x.xp.level === lv + 10);
   x = await t('Root', 'test_xp', { levels: 1000 }); check('the whole pass', x.xp.level === 100, x.xp);

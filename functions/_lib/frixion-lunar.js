@@ -9,7 +9,10 @@ const S = 300000000, M = 600000000, L = 1200000000;     // GubbyCoin units, as i
 export const FEBRUARY = {
   id: '2027-02', name: 'Lunar New Year', month: 'February', theme: 'lunar', from: Date.UTC(2027, 1, 1, 5), until: Date.UTC(2027, 2, 1, 5),
   levels: 100, boost: 1, blurb: 'Lunar New Year items, only available until the end of February.',
-  look: { js: './season-lunar.js?v=1', css: 'season-lunar.css?v=1' },
+  look: { js: './season-lunar.js?v=2', css: 'season-lunar.css?v=2' },
+  // Its own part: a goal for everyone. All players' levels are added up, and each goal lights a lantern (frixion-season-extra.js).
+  goals: { of: 'all', steps: [{ at: 50, orbs: 1500 }, { at: 120, orbs: 2500 }, { at: 250, item: 'lim_l_bd_wishlantern' }, { at: 450, orbs: 5000 }, { at: 700, units: L }, { at: 1000, orbs: 15000 }] },
+  log: ['Lanterns for Everyone: the levels of all players are added up. Every goal reached together gives everyone a reward.'],
   free: {
     5: 'lim_l_bd_envelope', 10: 'lim_l_dc_paperfan', 17: 'lim_l_np_plumblossom', 25: 'lim_l_bn_lanternriver', 33: 'lim_l_bd_tangerines',
     42: 'lim_l_np_lanterns', 50: 'lim_l_th_nightmarket', 58: 'lim_l_pf_lacquer', 66: 'lim_l_bd_knot', 75: 'lim_l_pe_firecrackers',

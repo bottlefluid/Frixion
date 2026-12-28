@@ -128,4 +128,93 @@ const badge = (() => {
 // a sprig with a flower in its middle
 const ms = `<svg class="sp-bow" viewBox="0 0 104 32" aria-hidden="true">${[1, -1].map(s => `<g transform="translate(52 18)scale(${s * .88} .95)"><path d="M0 2C12-6 28-8 46 3" fill="none" stroke="#141b13" stroke-width="4" stroke-linecap="round"/><path d="M0 2C12-6 28-8 46 3" fill="none" stroke="#5f7a34" stroke-width="2" stroke-linecap="round"/>${[[9, -3, 20, 1], [17, -5, 150, .9], [23, -6, 38, 1], [31, -5, 160, .85], [37, -3, 60, .95], [46, 3, 108, .9]].map(([x, y, a, z], i) => `<g transform="translate(${x} ${y})rotate(${a})scale(${z})"><path d="M0 0C-5-2.6-5.4-8.6 0-14 5.4-8.6 5-2.6 0 0z" fill="${i % 2 ? '#4b8233' : '#8dc449'}" stroke="#141b13" stroke-width="1"/><path d="M0 0V-14C5.4-8.6 5-2.6 0 0z" fill="#12240f" opacity=".3"/></g>`).join('')}</g>`).join('')}<g transform="translate(52 16)scale(1.65)">${[0, 1, 2, 3, 4].map(i => `<g transform="rotate(${i * 72})"><path d="${PETAL}" fill="#fff6e0" stroke="#3a2a12" stroke-width=".9"/><path d="M0 0C-1.5-1.2-1.5-3.9 0-3.7 1.5-3.9 1.5-1.2 0 0z" fill="#f3b7c0"/></g>`).join('')}<circle r="2.1" fill="#e9b949"/><circle cx="-.6" cy="-.6" r=".8" fill="#ffe39a"/></g></svg>`;
 
-export const LOOK = { scene: gateScene, air: `<div class="sv-flies" aria-hidden="true">${'<i></i>'.repeat(12)}</div>`, badge, ms };
+// ---------- The hidden path: ten steps beside the levels, each closed by a puzzle ----------
+// The puzzle comes from the server, which also plays the solution through (functions/_lib/frixion-season-extra.js). What's here
+// is only the board: K.own().p = { step, kind, n, t: how it lies now, a: what has been done, k: how far each stone is turned }.
+const RUNES = ['M12 3V21M12 7L18 4M12 12L18 9', 'M7 3V21M7 4L17 10 7 14 17 21', 'M12 3V21M6 8L12 3 18 8', 'M7 21V3L17 12V3M17 12V21', 'M12 3L19 12 12 21 5 12zM12 9V15', 'M6 4L18 20M18 4L6 20M12 3V21', 'M8 3V21M8 5H16L12 11 17 16V21', 'M12 3V21M5 9L12 14 19 9', 'M6 21V8L12 3 18 8V21M6 14H18', 'M12 2V22M4 7L20 17M20 7L4 17'];
+const SLABS = ['M10 22L30 9 62 7 84 18 88 44 74 62 38 66 12 56 5 38z', 'M8 30L22 11 56 6 82 14 90 36 80 58 50 66 20 62 6 48z', 'M12 16L40 6 74 10 89 30 84 54 60 66 26 64 7 50 5 32z'];
+const leafAt = (x, y, a, z, dark) => `<use href="#svo-tl${dark ? 'd' : ''}" transform="translate(${pt(x, y)})rotate(${a})scale(${z})"/>`;
+function slab(i, st) {     // st: done, open or shut
+  const R = rnd(i * 71 + 5), d = SLABS[i % 3], done = st === 'done', shut = st === 'shut';
+  let cover = '';
+  if (shut) for (let k = 0; k < 15; k++) cover += leafAt(12 + R() * 70, 16 + R() * 46, Math.round(R() * 360), r1(.75 + R() * .5), R() < .55);
+  else if (!done) for (const [x, y, a] of [[12, 26, 200], [9, 44, 170], [83, 22, 130], [86, 46, 80], [30, 63, 10]]) cover += leafAt(x, y, a, .8, a > 150);
+  return `<svg viewBox="0 0 95 76" aria-hidden="true"><path d="${d}" transform="translate(0 7)" fill="#141b13"/><path d="${d}" transform="translate(0 4)" fill="${shut ? '#2d332a' : '#565c50'}"/><path d="${d}" fill="${shut ? '#3a4236' : done ? '#8a917c' : '#a4a996'}"/><path d="${d}" fill="url(#svo-ts)" opacity=".5"/>`
+    + `<path d="${['M62 8L56 22 64 30M12 52L26 48', 'M20 60L26 48 20 40M80 16L70 24', 'M84 52L72 46 70 36M30 9L34 20'][i % 3]}" fill="none" stroke="#22271f" stroke-width="1.600" stroke-linecap="round" opacity=".6"/>`
+    + `<g transform="translate(47 36)scale(1.500)translate(-12 -12)" fill="none" stroke-linecap="round" stroke-linejoin="round">${shut ? '' : `<path d="${RUNES[i]}" transform="translate(0 1)" stroke="#fff" stroke-width="2.400" opacity=".25"/><path class="tr-rune" d="${RUNES[i]}" stroke="${done ? '#ffd970' : '#2d342b'}" stroke-width="2.400"/>`}</g>${cover}</svg>`;
+}
+const DEFS = `<svg class="tr-defs" width="0" height="0" aria-hidden="true"><defs><linearGradient id="svo-ts" x2=".3" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#0c130c" stop-opacity=".7"/></linearGradient>${[['svo-tl', '#8dc449', '#5f9a3a'], ['svo-tld', '#4b8233', '#2f5a26']].map(([id, a, b]) => `<g id="${id}"><path d="M0 0C-6-3-6.500-10 0-16 6.500-10 6-3 0 0z" fill="${a}"/><path d="M0 0V-16C6.500-10 6-3 0 0z" fill="${b}"/><path d="M0 1V-12" stroke="#1f3a1c" stroke-width=".8"/></g>`).join('')}
+  <symbol id="svo-owl" viewBox="0 0 300 300"><rect width="300" height="300" fill="#16261a"/><circle cx="222" cy="74" r="44" fill="#ffe9ad"/><circle cx="222" cy="74" r="60" fill="#ffe9ad" opacity=".14"/><circle cx="236" cy="62" r="8" fill="#e5c777" opacity=".7"/><circle cx="212" cy="88" r="11" fill="#e5c777" opacity=".6"/><path d="M0 0H300V26C250 44 210 18 160 34S60 60 0 30z" fill="#0c170e"/>
+    <path d="M0 232C60 214 200 214 300 238V300H0z" fill="#3b2a1a"/><path d="M0 232C60 214 200 214 300 238" fill="none" stroke="#6b5636" stroke-width="7"/><path d="M20 254C90 240 180 244 280 262M60 280C130 268 200 272 260 286" fill="none" stroke="#241a10" stroke-width="4" stroke-linecap="round"/>
+    <path d="M88 96C74 68 78 48 84 36 98 50 112 58 128 60H168C184 58 198 50 212 36 220 48 224 70 208 98 222 130 220 186 196 220 178 238 120 238 102 220 76 186 74 130 88 96z" fill="#8a917c"/><path d="M148 60H168C184 58 198 50 212 36 220 48 224 70 208 98 222 130 220 186 196 220 184 232 166 234 148 234z" fill="#5d6453"/>
+    <path d="M108 138C116 128 128 128 134 138 142 128 156 128 162 138 168 128 182 128 188 138M104 162C112 152 126 152 132 162 140 152 156 152 164 162 170 152 184 152 192 162M112 186C120 176 132 176 138 186 144 176 154 176 160 186 166 176 178 176 184 186M124 208C130 200 140 200 146 208 152 200 164 200 170 208" fill="none" stroke="#2d342b" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="118" cy="98" r="29" fill="#c3c8b4"/><circle cx="178" cy="98" r="29" fill="#a4a996"/><circle cx="118" cy="98" r="20" fill="#e9b949"/><circle cx="178" cy="98" r="20" fill="#e9b949"/><circle cx="118" cy="98" r="10" fill="#141b13"/><circle cx="178" cy="98" r="10" fill="#141b13"/><circle cx="113" cy="92" r="4" fill="#fff"/><circle cx="173" cy="92" r="4" fill="#fff"/><path d="M148 104L136 116 148 134 160 116z" fill="#e9b949"/><path d="M148 104L160 116 148 134z" fill="#9a6a1c"/>
+    <path d="M122 228V244M134 230V246M162 230V246M174 228V244" stroke="#e9b949" stroke-width="8" stroke-linecap="round"/>
+    <path d="M0 60C30 70 40 100 28 130S44 180 30 214" fill="none" stroke="#5f7a34" stroke-width="6" stroke-linecap="round"/>${[[28, 78, 60], [40, 104, 110], [28, 128, 250], [38, 156, 70], [36, 184, 280], [14, 64, 20]].map(([x, y, a]) => `<use href="#svo-tl" transform="translate(${x} ${y})rotate(${a})scale(2.100)"/>`).join('')}
+    ${[[250, 268, -50], [258, 264, -20], [268, 262, 10], [278, 266, 40], [246, 276, -80], [286, 274, 70]].map(([x, y, a]) => `<use href="#svo-tld" transform="translate(${x} ${y})rotate(${a})scale(2.600)"/>`).join('')}${[[56, 262], [80, 270], [206, 252]].map(([x, y]) => `<path d="M${x} ${y}v16" stroke="#fff0d2" stroke-width="7" stroke-linecap="round"/><path d="M${x - 14} ${y}C${x - 12} ${y - 16} ${x + 12} ${y - 16} ${x + 14} ${y}z" fill="#d98b2c"/>`).join('')}</symbol></defs></svg>`;
+const HOW = { runes: 'Press a stone to change it and the ones next to it. Make all of them glow.', vines: 'Turn the stones until water from the spring reaches every vine.', slide: 'Slide the stones until the picture is whole.' };
+const near = (n, i) => [...(i >= n ? [i - n] : []), ...(i < n * n - n ? [i + n] : []), ...(i % n ? [i - 1] : []), ...(i % n < n - 1 ? [i + 1] : [])];
+const turn = (m, k) => { let v = m; for (let i = 0; i < k % 4; i++) v = ((v << 1) & 15) | (v >> 3); return v; };
+function wet(p) {     // the stones the water reaches
+  const seen = new Set([p.src]), todo = [p.src], t = p.t.map((m, i) => turn(m, p.k[i]));
+  while (todo.length) { const i = todo.pop(); for (const [out, into, d, ok] of [[1, 4, -p.n, i >= p.n], [2, 8, 1, i % p.n < p.n - 1], [4, 1, p.n, i < p.n * (p.n - 1)], [8, 2, -1, i % p.n > 0]]) if (ok && !seen.has(i + d) && t[i] & out && t[i + d] & into) { seen.add(i + d); todo.push(i + d); } }
+  return seen;
+}
+const won = p => (p.kind === 'runes' ? p.t.every(v => v) : p.kind === 'slide' ? p.t.every((v, i) => v === (i + 1) % p.t.length) : wet(p).size === p.t.length);
+const ARM = 'M30 30C26 22 34 12 30-1', armLeaf = '<use href="#svo-tl" transform="translate(29 16)rotate(68)scale(.62)"/>';
+function vineStone(m, src) {
+  const arms = [1, 2, 4, 8].map((b, k) => (m & b ? k : -1)).filter(k => k >= 0), end = arms.length === 1;
+  return `<svg viewBox="0 0 60 60" aria-hidden="true">${arms.map(k => `<g transform="rotate(${k * 90} 30 30)"><path class="vn-b" d="${ARM}"/><path class="vn-a" d="${ARM}"/>${armLeaf}</g>`).join('')}${src ? '<circle cx="30" cy="30" r="15" fill="#565c50" stroke="#141b13" stroke-width="2"/><circle cx="30" cy="30" r="10.500" fill="#2f8fb8"/><path d="M23 29q3.500-3 7 0t7 0" fill="none" stroke="#bfeaff" stroke-width="1.800" stroke-linecap="round"/>' : end ? `<g class="vn-f">${[0, 1, 2, 3, 4].map(i => `<ellipse cx="30" cy="21" rx="5.400" ry="8" transform="rotate(${i * 72} 30 30)"/>`).join('')}<circle cx="30" cy="30" r="4.600"/></g>` : '<circle class="vn-k" cx="30" cy="30" r="5.500"/>'}</svg>`;
+}
+function boardHTML(p) {
+  const cell = (i, inner, cls, label) => `<button type="button" class="pz-c ${cls}" data-i="${i}" aria-label="${label}">${inner}</button>`, at = i => `row ${Math.floor(i / p.n) + 1}, column ${i % p.n + 1}`;
+  if (p.kind === 'runes') return p.t.map((v, i) => cell(i, `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${RUNES[(i * 3 + p.step) % 10]}"/></svg>`, v ? 'is-on' : '', `${at(i)}, ${v ? 'glows' : 'dark'}`)).join('');
+  if (p.kind === 'slide') return p.t.map((v, i) => (v ? cell(i, `<svg viewBox="${(v - 1) % p.n * 300 / p.n} ${Math.floor((v - 1) / p.n) * 300 / p.n} ${300 / p.n} ${300 / p.n}" aria-hidden="true"><use href="#svo-owl" width="300" height="300"/></svg>`, '', `piece ${v}, ${at(i)}`) : '<span class="pz-gap"></span>')).join('');
+  const w = wet(p);
+  return p.t.map((m, i) => cell(i, `<span style="transform:rotate(${p.k[i] * 90}deg)">${vineStone(m, i === p.src)}</span>`, w.has(i) ? 'is-wet' : '', `${at(i)}, ${w.has(i) ? 'has water' : 'dry'}`)).join('');
+}
+const fresh = (step, z) => ({ step, kind: z.kind, n: z.n, src: z.src, from: z.t, t: z.t.slice(), a: [], k: z.t.map(() => 0) });
+function pathHTML(s, K) {
+  const w = s.path, own = K.own(), next = w.done + 1, z = w.puzzle;
+  if (own.p && (!z || own.p.step !== next)) own.p = null;
+  const p = own.p, r = w.steps[next - 1] && w.steps[next - 1].r;
+  return `<section class="sp-own sp-trail" aria-label="Hidden Path">${DEFS}<div class="sp-own-h"><div><h3>Hidden Path</h3><p>${w.done >= w.steps.length ? 'Every step of the path is open.' : `One more step can be opened at every 10th level. Solve its puzzle to get what's on it.`}</p></div><div class="sp-own-n"><b>${w.done} / ${w.steps.length}</b><span>steps open</span></div></div>
+    <div class="tr-row">${w.steps.map((x, i) => {
+      const n = i + 1, st = n <= w.done ? 'done' : n === next && z ? 'open' : 'shut';
+      return `<div class="tr is-${st}" style="--i:${i}">${st === 'open' ? `<button type="button" class="tr-s" data-tr="open" aria-label="Step ${n}: open the puzzle">${slab(i, st)}</button>` : `<div class="tr-s">${slab(i, st)}</div>`}<b>${st === 'done' ? K.CHECK : st === 'open' ? 'Open' : `Level ${x.level}`}</b><div class="sp-own-r">${x.r.t === 'item' ? K.tileArt(x.r) : K.rewardArt(x.r, 34)}<span>${K.esc(K.rewardName(x.r))}</span></div></div>`;
+    }).join('')}</div>
+    ${p ? `<div class="pz"><div class="pz-top"><b>Step ${next}</b><span>${HOW[p.kind]}</span></div><div class="pz-b is-${p.kind}" style="--n:${p.n}">${boardHTML(p)}</div><div class="pz-foot"><button type="button" class="sp-btn is-quiet is-mini" data-tr="again">Start Over</button><button type="button" class="sp-btn is-quiet is-mini" data-tr="close">Close</button></div></div>`
+      : z ? `<div class="pz-go"><button type="button" class="sp-btn" data-tr="open">Open the Puzzle</button><span>Step ${next}: ${K.esc(K.rewardName(r))}</span></div>` : ''}</section>`;
+}
+function wirePath(el, s, K) {
+  const own = K.own(), box = () => el.querySelector('.pz-b');
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-tr], .pz-c');
+    if (!b || own.busy) return;
+    const act = b.dataset.tr, p = own.p;
+    if (act === 'open') { own.p = own.p || fresh(s.path.done + 1, s.path.puzzle); K.paint(); const pz = document.querySelector('.sp-trail .pz'); if (pz) pz.scrollIntoView({ block: 'nearest', behavior: K.still() ? 'auto' : 'smooth' }); return; }
+    if (act === 'close') { own.p = null; K.paint(); return; }
+    if (act === 'again') { own.p = fresh(p.step, { ...p, t: p.from }); box().innerHTML = boardHTML(own.p); return; }
+    const i = Number(b.dataset.i);
+    if (p.kind === 'runes') { [i, ...near(p.n, i)].forEach(j => { p.t[j] ^= 1; }); const at = p.a.indexOf(i); if (at < 0) p.a.push(i); else p.a.splice(at, 1); }
+    else if (p.kind === 'vines') p.k[i]++;
+    else {
+      const gap = p.t.indexOf(0);
+      if (!near(p.n, gap).includes(i)) return;
+      p.t[gap] = p.t[i]; p.t[i] = 0;
+      if (p.a.length && p.last === i) { p.a.pop(); p.last = p.gaps.pop(); } else { p.a.push(i); (p.gaps = p.gaps || []).push(p.last); p.last = gap; }     // (going straight back takes the last move away)
+    }
+    const cells = [...box().children], w = p.kind === 'vines' ? wet(p) : null;
+    if (p.kind === 'slide') { box().innerHTML = boardHTML(p); const g = box().children[p.t.indexOf(0)], c = near(p.n, p.t.indexOf(0)).map(j => box().children[j]).find(x => x && x !== g); if (e.detail === 0 && c) c.focus({ preventScroll: true }); }
+    else cells.forEach((c, j) => { if (w) { c.classList.toggle('is-wet', w.has(j)); if (j === i) c.firstChild.style.transform = `rotate(${p.k[j] * 90}deg)`; } else c.classList.toggle('is-on', !!p.t[j]); });
+    if (!won(p)) return;
+    own.busy = true;
+    box().classList.add('is-won');
+    if (!K.still()) await new Promise(ok => setTimeout(ok, 1100));
+    try { const j = await K.call('solve', { step: p.step, answer: p.kind === 'vines' ? p.k.map(k => k % 4) : p.a }); own.p = null; K.got(j.got, `Step ${p.step} is open`); }
+    catch (x) { K.say(x.message, 'error'); K.behind(x); }
+    own.busy = false; K.paint();
+  });
+}
+
+export const LOOK = { scene: gateScene, air: `<div class="sv-flies" aria-hidden="true">${'<i></i>'.repeat(12)}</div>`, badge, ms, extra: (s, K) => (s.path ? pathHTML(s, K) : ''), wire: wirePath };

@@ -26,6 +26,7 @@
 //     c, ca,                                                    your counters at the last call, and when that was
 //     x / y / h: { b, n, o, q, g, r, ... },                     Christmas Day / New Years / Easter: n earned, o opened
 //     p }                                                       the last day the Ball Drop's popper was popped
+//   What a month's own part keeps (everyone's goal, hidden path, Golden Hour, choose 1 of 3): frixion-season-extra.js
 // XP from games is counted by the Orbs route itself (earn in [[path]].js, gameXpFields here) on orbDays/<username>, in a
 // write it already makes. Quests only use numbers the server or the database keep honest: never messages sent or
 // anything else a player's own page can write, and nothing from the Casino.
@@ -34,7 +35,9 @@ import { JANUARY, POPPERS, NEWYEAR_ITEMS } from './frixion-newyears.js';
 import { FEBRUARY, LUNAR_PACK } from './frixion-lunar.js';
 import { MARCH, OVERGROWN_PACK } from './frixion-overgrown.js';
 import { APRIL, MEADOW_PACK } from './frixion-meadow.js';
+import { MAY, HEIST_PACK } from './frixion-heist.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
+import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -66,7 +69,7 @@ export const saveTest = (env, name, T, change, deps) => deps.fsCommit(env, [deps
 // to the test's pass. t: { k: the test's day, n: the Orbs from games before it, x: the XP already added }
 function testDay(T, day, now) {
   const tot = num(day && day.tot), k = dayKey(now), old = obj(T.data.t), t = old.k === k && num(old.n) <= tot ? { ...old } : { k, n: tot, x: 0 };
-  const got = tot - num(t.n), more = gameXpBase(got) - num(t.x);
+  const got = tot - num(t.n), more = gameXpBase(got) - num(t.x);     // (what a Golden Hour adds comes with addXp)
   t.x = gameXpBase(got);
   return { t, more: Math.max(0, more), day: { day: k, got, tot } };
 }
@@ -93,7 +96,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -117,11 +120,13 @@ export function levelOf(xp, season) {
 // How far up the free row someone can claim: the title at the end is one past the last level
 const reachOf = (season, level) => (season.end && level >= season.levels ? season.levels + 1 : level);
 const to50 = n => Math.round(n / 50) * 50;
-// What a level gives on a row: { t: 'item', id } | { t: 'gubby', units } | { t: 'orbs', n }, or null (level 0, free row)
+// What a level gives on a row: { t: 'item', id } | { t: 'pick', ids } (one of them) | { t: 'gubby', units } | { t: 'orbs', n }, or null (level 0, free row)
 export function rewardOf(season, row, level) {
+  if (row === 'g' || row === 'h') return extraReward(season, row, level);
   const items = row === 'p' ? season.plus : season.free, gubby = row === 'p' ? season.gubbyPlus : season.gubbyFree;
   if (row !== 'p' && season.end && level === season.levels + 1) return { t: 'item', id: season.end };
   if (!Number.isInteger(level) || level < 0 || level > season.levels) return null;
+  if (row !== 'p' && season.choose && season.choose[level]) return { t: 'pick', ids: season.choose[level] };
   if (items[level]) return { t: 'item', id: items[level] };
   if (level === 0) return null;
   if (gubby[level]) return { t: 'gubby', units: gubby[level] };
@@ -138,7 +143,7 @@ export function gameXpFields(prev, { got, add, plan, now }) {
   if (p.sk) { out.sk = p.sk; out.sx = num(p.sx); }
   if (p.pk) { out.pk = p.pk; out.px = num(p.px); }
   if (!s) return { fields: out, xp: 0 };
-  const xp = (gameXpBase(got + add) - gameXpBase(got)) * s.boost * planMult(plan);
+  const xp = (gameXpBase(got + add) - gameXpBase(got)) * s.boost * planMult(plan) * goldenMult(s, now);
   if (out.sk !== s.id) { if (out.sk) { out.pk = out.sk; out.px = out.sx; } out.sk = s.id; out.sx = 0; }
   out.sx += xp;
   return { fields: out, xp };
@@ -148,7 +153,7 @@ const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === i
 // ---------- Counters ----------
 // (every list a Shop item can end up in. An item counts when it's there: one still on its way could be cancelled again)
 export const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts', 'ownedAvatar'];
-const NOT_BOUGHT = /^lim_[dgjceloahr]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const NOT_BOUGHT = /^lim_[dgjceloahrv]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
@@ -238,7 +243,7 @@ const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const ints = v => (Array.isArray(v) ? v.filter(n => Number.isInteger(n) && n >= 0) : []);
 function normDoc(raw) {
   const r = obj(raw), s = {};
-  for (const [k, v] of Object.entries(obj(r.s))) s[k] = { xp: num(obj(v).xp), f: ints(obj(v).f), p: ints(obj(v).p), e: Math.floor(num(obj(v).e)) };
+  for (const [k, v] of Object.entries(obj(r.s))) s[k] = { xp: num(obj(v).xp), f: ints(obj(v).f), p: ints(obj(v).p), e: Math.floor(num(obj(v).e)), ...keptExtras(obj(v)) };
   return { ...r, s, d: obj(r.d), w: obj(r.w) };
 }
 const seasonState = (doc, id) => doc.s[id] || (doc.s[id] = { xp: 0, f: [], p: [], e: 0 });
@@ -251,7 +256,8 @@ const totalXp = (doc, id, day) => num(doc.s[id] && doc.s[id].xp) + gameXpOf(day,
 export function advance(raw, ctx) {
   const { now, u, day, plan } = ctx, doc = normDoc(raw), cur = countersOf(ctx), news = [], season = seasonAt(now), out = { doc, news, orbs: 0, items: [] };
   const today = dayKey(now), got = day && day.day === today ? num(day.got) : 0;
-  const mult = (season ? season.boost : 1) * planMult(plan);
+  const mult = (season ? season.boost : 1) * planMult(plan) * goldenMult(season, now), golden = goldenAt(season, now);
+  if (golden && golden.on) { const st = seasonState(doc, season.id); if (!st.gh || st.gk !== golden.i) { st.gh = num(st.gh) + 1; st.gk = golden.i; } }     // (you were there for it)
   const addXp = base => { if (!season) return 0; const x = base * mult, st = seasonState(doc, season.id); st.xp = Math.min(XP_MOST, st.xp + x); return x; };
   out.addXp = addXp;
   // (what you did since the last call still counts for the new day, unless that was long ago)
@@ -307,7 +313,7 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK };
+export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({
@@ -319,9 +325,9 @@ const monthsOut = now => SEASONS.filter(s => PACKS[s.id] && now >= s.from).map(s
 
 // ---------- What the page sees ----------
 const gubbyText = units => (units / 1e16).toFixed(8).replace(/0+$/, '');
-const shown = r => (!r ? null : r.t === 'gubby' ? { t: 'gubby', n: gubbyText(r.units) } : r.t === 'item' ? { t: 'item', cat: (limitedItemById(r.id) || {}).cat, id: r.id } : r);
-function readyLevels(season, st, level, plus) {
-  const out = [];
+const shown = r => (!r ? null : r.t === 'gubby' ? { t: 'gubby', n: gubbyText(r.units) } : r.t === 'item' ? { t: 'item', cat: (limitedItemById(r.id) || {}).cat, id: r.id } : r.t === 'pick' ? { t: 'pick', of: r.ids.map(id => shown({ t: 'item', id })) } : r);
+function readyLevels(season, st, level, plus, all) {
+  const out = goalsReady(season, st, level, all).map(n => ['g', n]);
   for (let lv = 0; lv <= reachOf(season, level); lv++) {
     if (lv && !st.f.includes(lv)) out.push(['f', lv]);
     if (plus && !st.p.includes(lv) && rewardOf(season, 'p', lv)) out.push(['p', lv]);
@@ -332,7 +338,7 @@ const endlessReady = (st, at) => Math.max(0, at.endless - st.e);
 function viewOf(doc, ctx, news = []) {
   const { now, u, day, plan } = ctx, season = seasonAt(now), plus = !!plan && plan.rank >= PLUS_RANK, mult = planMult(plan), ev = eventAt(now);
   const today = dayKey(now), got = day && day.day === today ? num(day.got) : 0;
-  const quests = (set, defs) => set.q.filter(id => defs[id]).map(id => ({ id, text: defs[id].text, have: set.have ? set.have[id] || 0 : 0, need: defs[id].need, xp: defs[id].xp * (season ? season.boost : 1) * mult, done: set.done.includes(id) }));
+  const quests = (set, defs) => set.q.filter(id => defs[id]).map(id => ({ id, text: defs[id].text, have: set.have ? set.have[id] || 0 : 0, need: defs[id].need, xp: defs[id].xp * (season ? season.boost : 1) * mult * goldenMult(season, now), done: set.done.includes(id) }));
   const res = {
     ok: true, now, months: monthsOut(now), event: ev && { id: ev.id, name: ev.name, endsAt: ev.endsAt }, news,
     plan: { id: plan ? plan.id : null, name: plan ? plan.name : '', plus, mult }, season: null, prev: null, box: null, leftover: null, popper: null,
@@ -341,14 +347,17 @@ function viewOf(doc, ctx, news = []) {
   if (season) {
     const st = seasonState(doc, season.id), xp = totalXp(doc, season.id, day), at = levelOf(xp, season), levels = [];
     for (let lv = 0; lv <= season.levels; lv++) levels.push({ need: lv ? xpNeed(lv, season) : 0, f: shown(rewardOf(season, 'f', lv)), p: shown(rewardOf(season, 'p', lv)) });
-    res.season = { id: season.id, name: season.name, month: season.month, theme: season.theme, look: season.look || null, blurb: season.blurb, endsAt: season.until, boost: season.boost, boostWhy: season.boostWhy || '', levels, end: season.end ? shown(rewardOf(season, 'f', season.levels + 1)) : null, milestones: MILESTONES.filter(m => m <= season.levels), endless: ENDLESS };
-    res.xp = { total: Math.floor(xp), ...at, games: gameXpBase(got) * season.boost * mult, gamesMax: GAME_XP_DAY * season.boost * mult, perOrbs: XP_PER_ORBS / (season.boost * mult) };
-    res.claimed = { f: st.f, p: st.p, e: st.e };
-    res.ready = readyLevels(season, st, at.level, plus).length + endlessReady(st, at);
+    const quick = goldenMult(season, now), ready = readyLevels(season, st, at.level, plus, ctx.all);
+    res.season = { id: season.id, name: season.name, month: season.month, theme: season.theme, look: season.look || null, blurb: season.blurb, endsAt: season.until, boost: season.boost, boostWhy: season.boostWhy || '', levels, end: season.end ? shown(rewardOf(season, 'f', season.levels + 1)) : null, milestones: season.milestones || MILESTONES.filter(m => m <= season.levels), endless: ENDLESS };
+    res.xp = { total: Math.floor(xp), ...at, games: gameXpBase(got) * season.boost * mult, gamesMax: GAME_XP_DAY * season.boost * mult, perOrbs: XP_PER_ORBS / (season.boost * mult * quick) };
+    res.claimed = { f: st.f, p: st.p, e: st.e, m: st.m || {} };
+    res.ready = ready.length + endlessReady(st, at);
+    res.choose = ready.filter(([r, lv]) => r === 'f' && (season.choose || {})[lv]).length;     // (of those, the ones with something to choose)
+    Object.assign(res, extraView(season, st, { name: ctx.name, level: at.level, all: ctx.all, now }, shown));
   }
   const last = SEASONS.find(s => now >= s.until && now < s.until + CLAIM_AFTER);
   if (last && doc.s[last.id] || last && gameXpOf(day, last.id)) {
-    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus).length + endlessReady(st, at);
+    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus, ctx.all).length + endlessReady(st, at);
     if (n) res.prev = { id: last.id, name: last.name, month: last.month, ready: n, until: last.until + CLAIM_AFTER };
   }
   const waiting = b => (now >= b.earnFrom && now < b.openUntil && doc[b.id] ? Math.max(0, num(doc[b.id].n) - num(doc[b.id].o)) : 0);
@@ -409,9 +418,10 @@ export async function seasonRoute(env, body, deps) {
 
   // One go at it: reads everything, brings the document up to now, lets `act` change it, and saves it all together.
   // act(c) may set c.orbs, c.units and c.items (what to give) and returns what to add to the answer.
+  const allOf = SEASONS.find(s => s.goals && s.goals.of === 'all' && now >= s.from && now < s.until + CLAIM_AFTER) || null;
   async function go(act, giving) {
     for (let t = 0; t < 6; t++) {
-      const [prof, kept, dayDoc, guDoc, eggDoc, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, path, `orbDays/${me.name}`, gubbyUserPath(me.name), `eggs/${me.name}`, walletPath(me.name), hackUserPath(me.name)]);
+      const [prof, kept, dayDoc, guDoc, eggDoc, wDoc, hkDoc, allDoc] = await fsGetMany(env, [`users/${me.name}`, path, `orbDays/${me.name}`, gubbyUserPath(me.name), `eggs/${me.name}`, walletPath(me.name), hackUserPath(me.name), ...(allOf ? [allPath(allOf.id)] : [])]);
       const T = test && testIn(kept), sDoc = T ? { data: T.data.doc } : kept, D = T && testDay(T, dayDoc && dayDoc.data, now);
       if (test && !T) fail(409, 'The test is over.');
       const real = await resolveEffectiveUser(env, me.name, mine(prof, me)), u = T ? testUser(real, T) : real;
@@ -422,8 +432,16 @@ export async function seasonRoute(env, body, deps) {
       const ctx = { now, name: me.name, u, day: D ? D.day : dayDoc && dayDoc.data, gu: guDoc && guDoc.data, eggs: eggDoc && eggDoc.data, eggTotal: deps.eggCount(), plan: T && T.data.plus === true ? TEST_PLAN : T && T.data.plus === false ? null : activeSubPlanOf(u, Date.now()) };
       const before = gist(normDoc(sDoc && sDoc.data)), a = advance(sDoc && sDoc.data, ctx), c = { ...ctx, doc: a.doc, news: a.news, addXp: a.addXp, orbs: a.orbs, units: 0, items: a.items };
       if (D && D.more) c.addXp(D.more);
+      // The levels you got since the last call go to everyone's total (a test only pretends to have one)
+      let up = 0;
+      const count = () => {
+        const lv = allOf && now < allOf.until ? levelOf(totalXp(a.doc, allOf.id, ctx.day), allOf).level : 0, st = lv && seasonState(a.doc, allOf.id);
+        if (st && lv > num(st.c)) { up += lv - num(st.c); st.c = lv; }
+        c.all = ctx.all = !allOf ? 0 : T ? num(T.data.all) + num((a.doc.s[allOf.id] || {}).c) : num(allDoc && allDoc.data.n) + up;
+      };
+      count();
       const extra = act ? await act(c) : null;
-      if (act) boxQuests(c, now);
+      if (act) { boxQuests(c, now); count(); }
       const answer = () => ({ recap: deps.recapYear ? deps.recapYear(now, u) : 0, ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items) : u }, a.news), ...(T ? { test: { on: true, plus: !!ctx.plan && ctx.plan.rank >= PLUS_RANK } } : {}), ...(extra || {}) });
       if (T) { if (await saveTest(env, me.name, T, { doc: a.doc, t: D.t, items: [...new Set([...(T.data.items || []), ...c.items])] }, deps)) return answer(); continue; }
       if (gist(a.doc) === before && !c.orbs && !c.units && !c.items.length) return answer();
@@ -433,6 +451,7 @@ export async function seasonRoute(env, body, deps) {
       for (const id of c.items) { const f = fieldOf(id); if (f && !ownsItem(u, id)) (byField[f] = byField[f] || []).push(id); }
       for (const [f, ids] of Object.entries(byField)) tf.push({ fieldPath: f, appendMissingElements: { values: ids.map(x => enc(x)) } });
       if (byField.ownedBadges && !Array.isArray(u.equippedBadges)) fields.equippedBadges = encAny(listOf(u, 'ownedBadges'));   // (as the Shop's buy does)
+      if (up) writes.push({ transform: { document: docName(env, allPath(allOf.id)), fieldTransforms: [{ fieldPath: 'n', increment: enc(up) }] } });
       const name = docName(env, `users/${me.name}`);
       if (Object.keys(fields).length) writes.unshift({ update: { name, fields }, updateMask: { fieldPaths: Object.keys(fields) }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } });
       else if (tf.length) writes.unshift({ transform: { document: name, fieldTransforms: tf }, currentDocument: { exists: true } });
@@ -449,7 +468,7 @@ export async function seasonRoute(env, body, deps) {
     const season = seasonById(String(b.season || ''));
     if (!season || now < season.from) fail(404, 'That pass isn\'t out.');
     if (now >= season.until + CLAIM_AFTER) fail(410, 'That pass is over.');
-    const row = b.row === 'p' || b.row === 'e' ? b.row : 'f', level = Number(b.level);
+    const row = ['p', 'e', 'g'].includes(b.row) ? b.row : 'f', level = Number(b.level);
     if (action === 'claim' && row !== 'e' && !rewardOf(season, row, level)) fail(404, 'There\'s no reward there.');
     return go(c => {
       const st = seasonState(c.doc, season.id), xp = levelOf(totalXp(c.doc, season.id, c.day), season), at = xp.level, plus = !!c.plan && c.plan.rank >= PLUS_RANK;
@@ -457,23 +476,35 @@ export async function seasonRoute(env, body, deps) {
       if (row === 'e' && action === 'claim') {
         endless = endlessReady(st, xp);
         if (!endless) fail(409, at < season.levels ? 'Finish the whole pass first.' : 'Nothing to claim right now.');
+      } else if (action === 'claim' && row === 'g') {
+        if ((st.g || []).includes(level)) fail(409, 'You already claimed that reward.');
+        if (!goalsReady(season, st, at, c.all).includes(level)) fail(403, goalTotal(season, st, c.all) >= season.goals.steps[level - 1].at ? 'Reach level 1 first.' : 'That goal isn\'t reached yet.');
+        list = [[row, level]];
       } else if (action === 'claim') {
         if (row === 'p' && !plus) fail(403, 'Seasonal Pass+ comes with Frixion Pro, Ultra and Max.');
         if (level > reachOf(season, at)) fail(403, level > season.levels ? 'Finish the whole pass to get its title.' : `You need level ${level} for that reward.`);
         if (st[row].includes(level)) fail(409, 'You already claimed that reward.');
         list = [[row, level]];
       } else {
-        list = readyLevels(season, st, at, plus);
+        // (what has to be chosen is left out, except once the pass is over: then it's the first one you don't have)
+        list = readyLevels(season, st, at, plus, c.all).filter(([r, lv]) => now >= season.until || r !== 'f' || !(season.choose || {})[lv]);
         endless = endlessReady(st, xp);
         if (!list.length && !endless) fail(409, 'Nothing to claim right now.');
       }
       const got = { orbs: endless * ENDLESS.orbs, units: 0, items: [] }, n = list.length + endless;
-      st.e += endless;
       for (const [r, lv] of list) {
         const w = rewardOf(season, r, lv);
-        st[r] = [...st[r], lv].sort((x, y) => x - y);
-        if (w.t === 'orbs') got.orbs += w.n; else if (w.t === 'gubby') got.units += w.units; else got.items.push(w.id);
+        if (w.t === 'pick') {
+          const id = w.ids.includes(b.pick) ? b.pick : action === 'claim_all' ? w.ids.find(x => !ownsItem(c.u, x)) || w.ids[0] : fail(400, 'Choose one of the three first.');
+          st.m = { ...st.m, [lv]: id }; got.items.push(id);
+          const k = chooseLevels(season).indexOf(lv) + 1;
+          if (st.e >= k) got.items.push(...leftAt(season, st, k));     // (chosen after that endless reward was claimed)
+        }
+        st[r] = [...(st[r] || []), lv].sort((x, y) => x - y);
+        if (w.t === 'orbs') got.orbs += w.n; else if (w.t === 'gubby') got.units += w.units; else if (w.t === 'item') got.items.push(w.id);
       }
+      chooseLevels(season).forEach((lv, i) => { if (i >= st.e && i < st.e + endless) got.items.push(...leftAt(season, st, i + 1)); });     // (the pairs you left)
+      st.e += endless;
       const box = boxAt(now), x = box && c.doc[box.id];
       if (x && (!box.pass || box.pass === season.id)) x.claims = num(x.claims) + n;
       c.orbs += got.orbs; c.units += got.units; c.items.push(...got.items);
@@ -503,6 +534,11 @@ export async function seasonRoute(env, body, deps) {
     if (action === 'test') return testList(await testOf(env, me.name, deps));
     if (action === 'test_plus') {
       if (!await saveTest(env, me.name, test, { plus: b.on === true }, deps)) fail(409, 'Frixion is busy. Try again.');
+      return go();
+    }
+    // February's goal for everyone: more levels by all the others
+    if (action === 'test_all') {
+      if (!await saveTest(env, me.name, test, { all: Math.min(99999, num(test.data.all) + Math.floor(num(b.n))) }, deps)) fail(409, 'Frixion is busy. Try again.');
       return go();
     }
     // XP: some (xp), or as much as the next levels take (levels; more than there are finishes the pass)
@@ -548,6 +584,21 @@ export async function seasonRoute(env, body, deps) {
       if (!giving || !xp || await fsCommit(env, [setDocWrite(env, seasonPath(to), doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })])) return answer;
     }
     fail(409, 'Frixion is busy. Try again.');
+  }
+
+  // A step of March's hidden path: the solution is played through here
+  if (action === 'solve') {
+    const season = seasonAt(now), n = Math.floor(Number(b.step));
+    if (!season || !season.path) fail(410, 'The hidden path isn\'t open right now.');
+    return go(c => {
+      const st = seasonState(c.doc, season.id), w = rewardOf(season, 'h', n);
+      if (!w || n !== num(st.h) + 1) fail(409, 'That step is already open.');
+      if (levelOf(totalXp(c.doc, season.id, c.day), season).level < pathLevel(n)) fail(403, `You need level ${pathLevel(n)} for that step.`);
+      if (!solves(puzzleOf(me.name, season, n), b.answer)) fail(400, 'That isn\'t solved yet.');
+      st.h = n;
+      if (w.t === 'orbs') c.orbs += w.n; else if (w.t === 'gubby') c.units += w.units; else c.items.push(w.id);
+      return { got: { n: 1, endless: 0, orbs: w.t === 'orbs' ? w.n : 0, gubby: w.t === 'gubby' ? gubbyText(w.units) : '', items: w.t === 'item' ? [{ cat: limitedItemById(w.id).cat, id: w.id }] : [] } };
+    }, 'open that');
   }
 
   if (action === 'open') {
@@ -672,7 +723,7 @@ export function seasonItems(env, month) {
 const day = (ms, opts) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...opts }).format(ms);
 const logAt = now => {
   return SEASONS.filter(s => s.id >= '2027' && now >= s.from).map(s => {
-    const items = new Set([...Object.values(s.free), ...Object.values(s.plus), s.end].filter(Boolean)).size;
+    const items = new Set([...Object.values(s.free), ...Object.values(s.plus), ...extraItems(s), s.end].filter(Boolean)).size;
     return {
       id: s.id, date: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(s.from), title: `${s.name}`, notes: [
         `The ${s.month} Seasonal Pass is out: ${s.levels} levels with Orbs, GubbyCoin and ${items} limited items.`,

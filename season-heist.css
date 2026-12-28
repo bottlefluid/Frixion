@@ -1,0 +1,167 @@
+/* May's Seasonal Pass (The Heist): black, money green and gold. The drawings are in season-heist.js. The free row is a green
+   steel door, the Seasonal Pass+ row black with gold. */
+.sp-page.sp-heist {
+  --sp-text: #eef6f0; --sp-plus: #ffd977; --sp-line: rgba(150, 190, 168, .22); --sp-fill: #f0b93a; --sp-cell: #16301f; --sp-cell2: #1c4a2f; --sp-edge: rgba(150, 190, 168, .34);
+  background: #0a0f0c;
+}
+.sp-heist .sp-btn:not(.is-plus):not(.is-quiet) { color: #241802; background: #f0b93a; }
+.sp-heist .sp-btn.is-plus { background: #1f8a4c; }
+.sp-heist .sp-bar > i { background: #3ecf7a; }
+.sp-heist .sp-q-xp { color: #ffd977; }
+.sp-heist :is(.sp-card, .sp-hero, .sp-stage, .sp-stage-art, .sp-stage-need, .sp-track-box, .sp-track, .sp-q, .sp-plus, .sp-prev, .sp-arrow) { border-radius: 6px; }
+.sp-heist .sp-card { background: #141c18; }
+.sp-heist .sp-q { background: #0c1310; }
+.sp-heist .sp-q.is-done .sp-q-n, .sp-heist .sp-stage-need.is-done { color: #6fe39d; }
+.sp-heist .sp-mark.is-check { background: #1f8a4c; }
+
+/* ---------- the top: the bank cut open, the dial with your level, the big card ---------- */
+.sp-heist .sp-hero { background: #0c1c1c; }
+.sp-heist .sp-hero::after { background: linear-gradient(90deg, rgba(5,10,9,.92) 0%, rgba(5,10,9,.72) max(28%, 360px), transparent max(47%, 530px)); }   /* (px: the words are as wide on a small window) */
+.sp-heist .sp-lvl-b { width: 88px; height: 88px; }
+.sp-heist .sp-lvl-b span { padding: 0 0 2px; }
+.sp-heist .sp-lvl-b i { color: #fff; opacity: 1; font-size: 9px; }
+.sp-heist .sp-lvl-b b { font-size: 27px; }
+.sp-heist .sp-stage { background: #111814; }
+.sp-heist .sp-stage-art { background: #1a2a21; box-shadow: inset 0 0 0 1px rgba(150,190,168,.24); }
+.sp-heist .sp-three-i { border-radius: 5px; }
+.sp-heist .sp-three-i .bnd-art:has(.bnd-title) { width: 96px; }
+.sp-heist .sp-pick .bnd-art:has(.bnd-title) { width: 69px; }
+.hp-i .bnd-title .title-chip, .sp-heist .sp-pick .bnd-title .title-chip { padding: 0 3px; }
+.hp-i .bnd-art:has(.bnd-title) { width: 70px; }
+.sp-heist .sp-prev { background: #141c18; }
+.sp-heist .sp-plus { background: #1d1a10; border-color: rgba(240,185,58,.45); }
+.sp-heist .sp-plus b { color: #ffd977; }
+
+/* the climber: down to the level, then a slow sway */
+.hs-down { transform: translate(1080px, var(--y)); }
+@keyframes hsDown { from { transform: translate(1080px, var(--y0)); } to { transform: translate(1080px, var(--y)); } }
+.hs-hang { transform-origin: 0 -300px; animation: hsHang 5.5s ease-in-out infinite alternate; }
+@keyframes hsHang { from { transform: rotate(-.9deg); } to { transform: rotate(.9deg); } }
+.hs-beam { animation: hsBeam 6.4s ease-in-out calc(var(--i) * -1.1s) infinite; }
+@keyframes hsBeam { 0%, 58%, 100% { opacity: 1; } 68%, 88% { opacity: .1; } }
+.hs-look { animation: hsLook 9s ease-in-out infinite; }
+@keyframes hsLook { 0%, 14% { transform: rotate(-16deg); } 46%, 64% { transform: rotate(20deg); } 96%, 100% { transform: rotate(-16deg); } }
+.hs-flick { animation: hsFlick calc(2.6s + var(--i) * .37s) ease-in-out calc(var(--i) * -.8s) infinite; }
+@keyframes hsFlick { 0%, 60%, 100% { opacity: .04; } 72% { opacity: .22; } 80% { opacity: .08; } 88% { opacity: .18; } }
+.hs-z { opacity: 0; transform-box: fill-box; transform-origin: 50% 100%; animation: hsZ 4.8s linear calc(var(--i) * -1.6s) infinite; }
+@keyframes hsZ { 0% { opacity: 0; transform: translate(-3px, 14px) scale(.45); } 18% { opacity: .9; } 70% { opacity: .8; } 100% { opacity: 0; transform: translate(12px, -10px) scale(1.05); } }
+.hs-steam { animation: hsSteam 3.4s ease-in-out infinite; }
+@keyframes hsSteam { 0% { opacity: 0; transform: translateY(3px); } 45% { opacity: 1; } 100% { opacity: 0; transform: translateY(-5px); } }
+.hs-wheel { animation: hsWheel 16s cubic-bezier(.5,0,.4,1) infinite; }
+@keyframes hsWheel { 0%, 12% { transform: none; } 34%, 46% { transform: rotate(144deg); } 62%, 72% { transform: rotate(72deg); } 92%, 100% { transform: rotate(360deg); } }
+.hs-shine { transform-box: fill-box; transform-origin: 50% 50%; animation: hsShine 4s ease-in-out infinite alternate; }
+@keyframes hsShine { from { opacity: .7; transform: scale(.94); } to { opacity: 1; transform: scale(1.06); } }
+
+/* ---------- the track: a rope with steel plates on it ---------- */
+.sp-heist .sp-track-box { background: #0b110e; }
+.sp-heist .sp-rows { background: linear-gradient(90deg, #0b110e 90px, transparent); border-radius: 6px 0 0 6px; }
+.sp-heist .sp-arrow { background: rgba(10,16,13,.93); }
+.sp-heist .sp-arrow:hover:not(:disabled) { background: #1d4a30; }
+.sp-heist .sp-step::before { height: 7px; margin-top: -3.5px; background: repeating-linear-gradient(115deg, rgba(0,0,0,.36) 0 2px, transparent 2px 7px), linear-gradient(90deg, var(--sp-fill) var(--l), #4a5553 var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, var(--sp-fill) var(--r), #4a5553 var(--r)) right / 50% 100% no-repeat; }
+.sp-heist .sp-col:first-child .sp-step::before { background: repeating-linear-gradient(115deg, rgba(0,0,0,.36) 0 2px, transparent 2px 7px), linear-gradient(90deg, var(--sp-fill) var(--r), #4a5553 var(--r)); }
+.sp-heist .sp-col.is-last .sp-step::before { background: repeating-linear-gradient(115deg, rgba(0,0,0,.36) 0 2px, transparent 2px 7px), linear-gradient(90deg, var(--sp-fill) var(--l), #4a5553 var(--l)); }
+.sp-heist .sp-step b { min-width: 38px; height: 28px; padding: 0 9px; border: 0; border-radius: 5px; color: #d5ddd8; background: radial-gradient(circle at 5px 50%, #0b110e 0 1.6px, transparent 2px), radial-gradient(circle at calc(100% - 5px) 50%, #0b110e 0 1.6px, transparent 2px), linear-gradient(#4d5954, #36413c); box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 0 0 2px #0b110e; }
+.sp-heist .sp-col.is-reached .sp-step b { color: #2b1c02; background: radial-gradient(circle at 5px 50%, #7a4f0e 0 1.6px, transparent 2px), radial-gradient(circle at calc(100% - 5px) 50%, #7a4f0e 0 1.6px, transparent 2px), linear-gradient(#ffe08a, #e3a82c); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 0 0 2px #0b110e; }
+.sp-heist .sp-col.is-ms .sp-step b { min-width: 54px; height: 34px; border-radius: 6px; }
+
+/* ---------- squares: steel plates; a limited item's has bolts in its corners ---------- */
+.sp-heist .sp-cell-in { border-radius: 6px; background: linear-gradient(160deg, #235a3a, #17402a); box-shadow: inset 0 0 0 1px rgba(150,220,180,.3), inset 0 2px 0 rgba(255,255,255,.08); }
+.sp-heist .sp-slot.is-plus .sp-cell-in { background: linear-gradient(160deg, #222a26, #151b18); box-shadow: inset 0 0 0 1px rgba(240,185,58,.36), inset 0 2px 0 rgba(255,255,255,.06); }
+.sp-page.sp-heist { --hs-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='4.6' fill='%230c2a19'/%3E%3Ccircle cx='6' cy='6' r='3.6' fill='%23d6e4dc'/%3E%3Cpath d='M4 7.8L8 4.2' stroke='%230c2a19' stroke-width='1.2'/%3E%3C/svg%3E"); --hs-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='4.6' fill='%232b1c02'/%3E%3Ccircle cx='6' cy='6' r='3.6' fill='%23f0c65a'/%3E%3Cpath d='M4 7.8L8 4.2' stroke='%232b1c02' stroke-width='1.2'/%3E%3C/svg%3E"); }
+.sp-heist .sp-cell.is-item .sp-cell-in { background: var(--hs-a) left 4px top 4px / 9px no-repeat, var(--hs-a) right 4px top 4px / 9px no-repeat, var(--hs-a) left 4px bottom 4px / 9px no-repeat, var(--hs-a) right 4px bottom 4px / 9px no-repeat, linear-gradient(160deg, #2b7a4b, #1a5434); box-shadow: inset 0 0 0 1.5px #6fe39d; }
+.sp-heist .sp-slot.is-plus .sp-cell.is-item .sp-cell-in { background: var(--hs-b) left 4px top 4px / 9px no-repeat, var(--hs-b) right 4px top 4px / 9px no-repeat, var(--hs-b) left 4px bottom 4px / 9px no-repeat, var(--hs-b) right 4px bottom 4px / 9px no-repeat, linear-gradient(160deg, #39372a, #211f16); box-shadow: inset 0 0 0 1.5px #f0b93a; }
+.sp-heist .sp-cell-kind { opacity: .85; }
+.sp-heist .sp-cell.is-sel::after { border-radius: 9px; border-color: #fff3d0; }
+.sp-heist .sp-go { bottom: -4px; color: #241802; background: #f0b93a; box-shadow: 0 0 0 2px #0b110e; }
+.sp-heist .sp-slot.is-plus .sp-go { bottom: -10px; }
+.sp-heist .sp-slot.is-free .sp-cell.is-ready:not(.is-ms) .sp-cell-in { padding-bottom: 18px; }
+.sp-heist .sp-slot.is-plus .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-in { padding-bottom: 14px; }
+.sp-heist .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-art { height: 46px; }
+.sp-heist .sp-cell.is-none { border-radius: 6px; border-color: rgba(150,190,168,.4); opacity: 1; }
+/* claimed: dark, with the picture faded and the words still easy to read */
+.sp-heist .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { opacity: 1; background: #13211a; box-shadow: inset 0 0 0 1px rgba(150,190,168,.2); }
+.sp-heist .sp-slot.is-plus .sp-cell.is-claimed:not(.is-ms) .sp-cell-in { background: #111512; }
+.sp-heist .sp-cell.is-claimed .sp-cell-art { opacity: .5; }
+.sp-heist .sp-cell.is-claimed .sp-cell-txt { opacity: .8; }
+
+/* ---------- milestones: safe doors, with a padlock where you choose ---------- */
+.sp-heist .sp-cell.is-ms { filter: drop-shadow(0 5px 9px rgba(0,0,0,.55)); }
+.sp-heist .sp-cell.is-ms .sp-cell-in { gap: 4px; padding: 17px 14px 12px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%23b9c5bf'/%3E%3Cstop offset='1' stop-color='%235f6d67'/%3E%3C/linearGradient%3E%3ClinearGradient id='m' x2='.2' y2='1'%3E%3Cstop stop-color='%2323603d'/%3E%3Cstop offset='1' stop-color='%23123622'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M2 34h7v18H2zM2 82h7v18H2z' fill='%23c98a1e'/%3E%3Crect x='5' y='3' width='146' height='126' rx='11' fill='%23070b09'/%3E%3Crect x='6.5' y='4.5' width='143' height='123' rx='10' fill='url(%23r)'/%3E%3Cpath d='M8 26V14.5A8.5 8.5 0 0 1 16.5 6H137.5' stroke='%23fff' stroke-width='1.5' opacity='.4' fill='none' stroke-linecap='round'/%3E%3Crect x='17' y='15' width='122' height='102' rx='5' fill='%23070b09'/%3E%3Crect x='18.5' y='16.5' width='119' height='99' rx='4' fill='url(%23m)'/%3E%3Crect x='21' y='19' width='114' height='94' rx='3' fill='none' stroke='%23c98a1e' stroke-width='1.2' opacity='.75'/%3E%3Ccircle cx='11.5' cy='24' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='24' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='11.5' cy='66' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='66' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='11.5' cy='108' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='108' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='144.5' cy='24' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='24' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='144.5' cy='66' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='66' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='144.5' cy='108' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='108' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='40' cy='10.2' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='40' cy='10.2' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='114' cy='10.2' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='114' cy='10.2' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='40' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='40' cy='122' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='77' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='77' cy='122' r='2.2' fill='%23e8eeeb'/%3E%3Ccircle cx='114' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='114' cy='122' r='2.2' fill='%23e8eeeb'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-heist .sp-slot.is-plus .sp-cell.is-ms .sp-cell-in { box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%23f0c65a'/%3E%3Cstop offset='1' stop-color='%23a06a16'/%3E%3C/linearGradient%3E%3ClinearGradient id='m' x2='.2' y2='1'%3E%3Cstop stop-color='%232f2d22'/%3E%3Cstop offset='1' stop-color='%2315140e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M2 34h7v18H2zM2 82h7v18H2z' fill='%23f0b93a'/%3E%3Crect x='5' y='3' width='146' height='126' rx='11' fill='%23070b09'/%3E%3Crect x='6.5' y='4.5' width='143' height='123' rx='10' fill='url(%23r)'/%3E%3Cpath d='M8 26V14.5A8.5 8.5 0 0 1 16.5 6H137.5' stroke='%23fff' stroke-width='1.5' opacity='.4' fill='none' stroke-linecap='round'/%3E%3Crect x='17' y='15' width='122' height='102' rx='5' fill='%23070b09'/%3E%3Crect x='18.5' y='16.5' width='119' height='99' rx='4' fill='url(%23m)'/%3E%3Crect x='21' y='19' width='114' height='94' rx='3' fill='none' stroke='%23f0b93a' stroke-width='1.2' opacity='.75'/%3E%3Ccircle cx='11.5' cy='24' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='24' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='11.5' cy='66' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='66' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='11.5' cy='108' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='108' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='144.5' cy='24' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='24' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='144.5' cy='66' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='66' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='144.5' cy='108' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='108' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='40' cy='10.2' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='40' cy='10.2' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='114' cy='10.2' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='114' cy='10.2' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='40' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='40' cy='122' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='77' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='77' cy='122' r='2.2' fill='%23fff0bd'/%3E%3Ccircle cx='114' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='114' cy='122' r='2.2' fill='%23fff0bd'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-heist .sp-cell.is-ms .sp-cell-art { height: 56px; }
+.sp-heist .sp-cell.is-pick .sp-pick { gap: 0; height: 48px; margin-top: 3px; }
+.sp-heist .sp-cell.is-pick .sp-pick > span { width: 38px; }
+.sp-heist .sp-cell.is-pick .sp-pick .bnd-art { transform: scale(.62); }
+.sp-heist .sp-slot .sp-cell.is-ms.is-ready .sp-cell-in { gap: 2px; padding-bottom: 22px; }
+.sp-heist .sp-slot .sp-cell.is-ms.is-ready .sp-cell-art { height: 48px; }
+.sp-heist .sp-cell.is-ms.is-ready .sp-cell-art .bnd-art { transform: scale(1.05); }
+.sp-heist .sp-slot.is-plus .sp-cell.is-ms { margin-top: 16px; }
+.sp-heist .sp-cell.is-ms .sp-bow { top: -17px; }
+.sp-heist .sp-cell.is-ms .sp-mark { top: 19px; right: 19px; }
+.sp-heist .sp-cell.is-ms.is-claimed .sp-cell-in { opacity: 1; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%236c7872'/%3E%3Cstop offset='1' stop-color='%233a4540'/%3E%3C/linearGradient%3E%3ClinearGradient id='m' x2='.2' y2='1'%3E%3Cstop stop-color='%23183526'/%3E%3Cstop offset='1' stop-color='%230e2117'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M2 34h7v18H2zM2 82h7v18H2z' fill='%237a5a1c'/%3E%3Crect x='5' y='3' width='146' height='126' rx='11' fill='%23070b09'/%3E%3Crect x='6.5' y='4.5' width='143' height='123' rx='10' fill='url(%23r)'/%3E%3Cpath d='M8 26V14.5A8.5 8.5 0 0 1 16.5 6H137.5' stroke='%23fff' stroke-width='1.5' opacity='.4' fill='none' stroke-linecap='round'/%3E%3Crect x='17' y='15' width='122' height='102' rx='5' fill='%23070b09'/%3E%3Crect x='18.5' y='16.5' width='119' height='99' rx='4' fill='url(%23m)'/%3E%3Crect x='21' y='19' width='114' height='94' rx='3' fill='none' stroke='%237a5a1c' stroke-width='1.2' opacity='.75'/%3E%3Ccircle cx='11.5' cy='24' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='24' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='11.5' cy='66' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='66' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='11.5' cy='108' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='108' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='144.5' cy='24' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='24' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='144.5' cy='66' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='66' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='144.5' cy='108' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='108' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='40' cy='10.2' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='40' cy='10.2' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='114' cy='10.2' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='114' cy='10.2' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='40' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='40' cy='122' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='77' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='77' cy='122' r='2.2' fill='%239aa6a0'/%3E%3Ccircle cx='114' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='114' cy='122' r='2.2' fill='%239aa6a0'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-heist .sp-slot.is-plus .sp-cell.is-ms.is-claimed .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='r' x2='.3' y2='1'%3E%3Cstop stop-color='%238a6d2c'/%3E%3Cstop offset='1' stop-color='%235a3f12'/%3E%3C/linearGradient%3E%3ClinearGradient id='m' x2='.2' y2='1'%3E%3Cstop stop-color='%23201f18'/%3E%3Cstop offset='1' stop-color='%2312110c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M2 34h7v18H2zM2 82h7v18H2z' fill='%238a6d2c'/%3E%3Crect x='5' y='3' width='146' height='126' rx='11' fill='%23070b09'/%3E%3Crect x='6.5' y='4.5' width='143' height='123' rx='10' fill='url(%23r)'/%3E%3Cpath d='M8 26V14.5A8.5 8.5 0 0 1 16.5 6H137.5' stroke='%23fff' stroke-width='1.5' opacity='.4' fill='none' stroke-linecap='round'/%3E%3Crect x='17' y='15' width='122' height='102' rx='5' fill='%23070b09'/%3E%3Crect x='18.5' y='16.5' width='119' height='99' rx='4' fill='url(%23m)'/%3E%3Crect x='21' y='19' width='114' height='94' rx='3' fill='none' stroke='%238a6d2c' stroke-width='1.2' opacity='.75'/%3E%3Ccircle cx='11.5' cy='24' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='24' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='11.5' cy='66' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='66' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='11.5' cy='108' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='11.5' cy='108' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='144.5' cy='24' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='24' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='144.5' cy='66' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='66' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='144.5' cy='108' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='144.5' cy='108' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='40' cy='10.2' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='40' cy='10.2' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='114' cy='10.2' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='114' cy='10.2' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='40' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='40' cy='122' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='77' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='77' cy='122' r='2.2' fill='%23b9a468'/%3E%3Ccircle cx='114' cy='122' r='2.9' fill='%23070b09' opacity='.6'/%3E%3Ccircle cx='114' cy='122' r='2.2' fill='%23b9a468'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-heist .sp-cell.is-ms.is-claimed .sp-bow { filter: brightness(.62) saturate(.8); }
+
+/* ---------- after the last level: a blueprint with the title, and the round vault that never empties ---------- */
+.sp-heist .sp-col.is-end .sp-cell-in { color: #eafff4; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 236' preserveAspectRatio='none'%3E%3Cpath d='M4 4H146L160 18V232H4z' fill='%230f4a3a'/%3E%3Cpath d='M10 4V232M20 4V232M30 4V232M40 4V232M50 4V232M60 4V232M70 4V232M80 4V232M90 4V232M100 4V232M110 4V232M120 4V232M130 4V232M140 4V232M150 4V232M4 10H160M4 20H160M4 30H160M4 40H160M4 50H160M4 60H160M4 70H160M4 80H160M4 90H160M4 100H160M4 110H160M4 120H160M4 130H160M4 140H160M4 150H160M4 160H160M4 170H160M4 180H160M4 190H160M4 200H160M4 210H160M4 220H160M4 230H160' stroke='%237fe0b5' stroke-width='.6' opacity='.26'/%3E%3Cpath d='M146 4V18H160z' fill='%23c9ffe6'/%3E%3Cpath d='M146 4V18H160L146 4' stroke='%237fe0b5' fill='none'/%3E%3Crect x='11' y='24' width='142' height='201' fill='none' stroke='%23c9ffe6' stroke-width='1.6'/%3E%3Cpath d='M11 60H60M104 60H153M11 178H50M110 178H153M50 178V225M110 178V225' stroke='%23c9ffe6' stroke-width='1.6' opacity='.6'/%3E%3Cpath d='M104 60a22 22 0 0 1-22 22' stroke='%23c9ffe6' opacity='.45' fill='none'/%3E%3Cpath d='M19 35l10 10M29 35l-10 10' stroke='%23f0b93a' stroke-width='2'/%3E%3Cpath d='M135 35l10 10M145 35l-10 10' stroke='%23f0b93a' stroke-width='2'/%3E%3Cpath d='M24 210q22-22 56-12t58-6' stroke='%23f0b93a' stroke-width='2' stroke-dasharray='5 5' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-heist .sp-cell.is-inf .sp-cell-in { --sp-inf: radial-gradient(circle at 50% 42%, #2b7a4b, #123c25 72%); border-radius: 79px / 100px; box-shadow: inset 0 0 0 3px #f0b93a, inset 0 0 0 10px #7d8a84, inset 0 0 0 12px #0b110e; padding: 34px 24px 24px; }
+.sp-heist .sp-end-t .title-chip { max-width: 100%; margin: 0; padding: 5px 9px; font-size: 14.5px; }
+.sp-heist .sp-inf-h { border-radius: 4px; color: #241802; }
+.sp-heist .sp-cell.is-inf.is-sel::after { border-radius: 83px / 104px; }
+.sp-heist .sp-cell.is-tall.is-claimed .sp-cell-in { opacity: .72; }
+
+/* ---------- what you got ---------- */
+.sv-over.is-heist { background: rgba(7,13,10,.97); }
+.is-heist .sv-card { border-radius: 6px; background: #17301f; }
+.is-heist .sv-card.is-item { background: #1d4a2f; box-shadow: inset 0 0 0 2px #f0b93a; }
+.is-heist .sv-card-art { border-radius: 4px; }
+.sp-heist .stp-name, .is-heist .stp-name { color: #fff; }   /* (a title's preview; dark in the light theme otherwise) */
+.is-heist .sv-over-foot .sp-btn:not(.is-quiet) { color: #241802; background: #f0b93a; }
+
+/* ---------- Choose Your Reward, under the track: a floor plan with ten rooms ---------- */
+.sp-heist .sp-own { border-radius: 6px; background: linear-gradient(rgba(159,240,207,.07) 1px, transparent 1px) 0 -1px / 16px 16px, linear-gradient(90deg, rgba(159,240,207,.07) 1px, transparent 1px) -1px 0 / 16px 16px, #0b2f26; border-color: rgba(159,240,207,.3); }
+.hp-row { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 2px solid #a9ecd0; }
+.hp { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 11px 8px 10px; border-right: 2px solid #a9ecd0; }
+.hp:nth-child(5n) { border-right: 0; }
+.hp:nth-child(-n + 5) { border-bottom: 2px solid #a9ecd0; }
+/* the doors: a gap in the wall, and the door standing open */
+.hp:not(:nth-child(5n))::after { content: ''; position: absolute; z-index: 1; right: -4px; top: 50%; width: 6px; height: 28px; margin-top: -14px; background: #0b2f26; }
+.hp:not(:nth-child(5n))::before { content: ''; position: absolute; right: -2px; top: calc(50% - 14px); width: 26px; height: 26px; border: solid #a9ecd0; border-width: 1.5px 0 0; border-top-left-radius: 0; opacity: .7; background: radial-gradient(circle at 100% 0, transparent 24px, rgba(169,236,208,.8) 24.6px 25.6px, transparent 26.2px); }
+.hp-h { display: flex; align-items: center; justify-content: center; gap: 7px; max-width: 100%; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.hp-h b { flex: none; min-width: 26px; padding: 2px 5px; border-radius: 4px; text-align: center; font-size: 12.5px; font-weight: 800; color: #d5f7e6; background: #15503e; box-shadow: inset 0 0 0 1px rgba(169,236,208,.55); }
+.hp.is-past .hp-h b { color: #2b1c02; background: #f0b93a; box-shadow: none; }
+.hp-r { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.hp-i { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 5px; background: rgba(4,20,15,.5); }
+.hp-i .bnd-art { flex: none; display: flex; align-items: center; justify-content: center; width: 60px; height: 52px; background: none; border: 0; padding: 0; transform: scale(.66); }
+.hp-i.is-mine { background: #1c6a41; box-shadow: inset 0 0 0 1.5px #f0b93a; }
+.hp-i.is-left .bnd-art { opacity: .38; }
+.hp-i i { position: absolute; right: -4px; top: -4px; display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; background: #1f8a4c; box-shadow: 0 0 0 1.5px #0b2f26; }
+.hp-i i svg { width: 10px; height: 10px; }
+.hp-f { display: flex; align-items: center; justify-content: center; min-height: 28px; max-width: 100%; font-size: 12px; font-weight: 700; line-height: 1.2; text-align: center; }
+.hp:not(.is-past) .hp-f { font-weight: 600; opacity: .75; }
+.hp.is-open { background: rgba(240,185,58,.13); }
+.hp.is-open .hp-i { animation: hpOpen 2.6s ease-in-out infinite; }
+@keyframes hpOpen { 0%, 100% { transform: none; } 50% { transform: translateY(-3px); } }
+@media (max-width: 1080px) { .hp-i { width: 38px; } .hp-i .bnd-art { transform: scale(.56); } .hp-r { gap: 3px; } }
+@media (max-width: 900px) {
+  .hp-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hp, .hp:nth-child(5n), .hp:nth-child(-n + 5) { border-right: 2px solid #a9ecd0; border-bottom: 2px solid #a9ecd0; }
+  .hp:nth-child(2n) { border-right: 0; } .hp:nth-child(n + 9) { border-bottom: 0; }
+  .hp:nth-child(2n)::after, .hp:nth-child(2n)::before { display: none; }
+  .hp-i { width: 42px; } .hp-i .bnd-art { transform: scale(.62); }
+}
+@media (max-width: 400px) { .hp { padding: 10px 4px 9px; } .hp-r { gap: 2px; } }
+
+@media (max-width: 860px) {
+  .sp-heist .sp-hero::after { background: linear-gradient(180deg, rgba(5,10,9,.34), rgba(5,10,9,.84) 300px); }
+  .sp-heist .sv-scene { inset: 0 -290px auto auto; width: 1506px; height: 320px; }
+}
+@media (max-width: 640px) {
+  .sp-heist .sp-rows { background: linear-gradient(90deg, #0b110e 62px, transparent); }
+  .sp-heist .sp-step b { min-width: 36px; }
+}
+
+/* Epilepsy mode and less motion: everything stands still */
+html[data-epilepsy] .sp-heist .sv-scene *, html[data-epilepsy] .hp-i { animation: none !important; }
+html[data-epilepsy] .hs-z, html[data-epilepsy] .hs-steam { opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .sp-heist .sv-scene *, .hp-i { animation: none !important; } .hs-z, .hs-steam { opacity: .7; } }
