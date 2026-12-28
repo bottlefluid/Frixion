@@ -6,7 +6,7 @@
 // Loaded deferred after script.js, before shop-plus.js and shop-holiday.js, which use window.FxSeason.
 (() => {
   'use strict';
-  const VIEW = './season-view.js?v=7', CSS = 'season.css?v=3';
+  const VIEW = './season-view.js?v=8', CSS = 'season.css?v=3';
   const RECAP = './recap.js?v=3', RECAP_CSS = 'recap.css?v=1';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const T = { el: null, told: false };                   // the Owner's test: its bar at the top
