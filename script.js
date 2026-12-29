@@ -2425,6 +2425,19 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.96', date: '2026-12-29', title: 'Jobs',
+    notes: [
+      'Jobs, a new page under Bank. Everyone starts unemployed.',
+      'Find a Job: 22 jobs in 7 fields, from Kitchen Helper to Lead Engineer. Better jobs need a certificate and good shifts before.',
+      'Interviews: the boss asks 3 questions, reads your answers and decides. Good answers can also bring a higher pay. You can have 6 interviews a day.',
+      'Shifts take up to 4 minutes, 3 a day: fill trays, give change, sort parcels, find the shortest route, check books, find the wrong word, check badges or read code. You are paid for the tasks you get right.',
+      'Every 5 good shifts bring a raise of 3%, up to 30%. When less than 70% of a shift is right, you get no pay and a warning. The third warning ends the job.',
+      'Education: 6 courses with short lessons and a test after each. The High School Diploma is free.',
+      'Stocks: 12 companies and the Frixion 500, which is all of them together. Prices change every few minutes. Buying and selling costs 0.5%.',
+      'Long-Term: put Orbs away for 30, 45 or 60 days. The Venture Fund shows its real chances before you invest.',
+      'Business: buy a Food Truck, a Print Shop, an Arcade or a Film Studio. Collect its Orbs every day, decide what happens in it and upgrade it 4 times.',
+      '4 new easter eggs.',
+    ] },
   { v: '4.95', date: '2026-12-26', title: 'The Castle',
     notes: [
       'Slapfall: the Castle, a new island high above the Normal Arena. Only the hot air balloon goes there.',
@@ -4221,7 +4234,7 @@ let currentDMId = null;
 let currentDMOtherUid = null;
 let currentGroupDMId = null;
 let currentThreadId = null, currentThreadData = null;   // threads (not switched on yet)
-let currentView = 'none';    // 'none' | 'channel' | 'dm' | 'groupdm' | 'friends' | 'quests' | 'pass' | 'shop' | 'customize' | 'casino' | 'bank'
+let currentView = 'none';    // 'none' | 'channel' | 'dm' | 'groupdm' | 'friends' | 'quests' | 'pass' | 'shop' | 'customize' | 'casino' | 'bank' | 'jobs'
 let lastRawMessages = [];
 let lastChannelsList = [];
 // Member list panel: open by default in channels/group DMs (except on mobile,
@@ -8338,6 +8351,8 @@ function hideMainPageViews() {
   $('casino-view').classList.add('hidden');
   if (typeof casinoLeave === 'function') casinoLeave();   // the Casino (casino.js) stops its timers
   $('bank-view').classList.add('hidden');
+  $('jobs-view').classList.add('hidden');
+  if (jobsLive) jobsLive.leave();
 }
 
 function showHomeView() {
@@ -8395,8 +8410,14 @@ function openCodes() {
 // Jail: may this page be opened? (Says why if not. Asked before the sidebar marks it.)
 function homePageAllowed(which) {
   if (which === 'friends' || which === 'codes' || typeof window.jailGuardNav !== 'function') return true;   // (openCodes() asks for itself)
-  const labels = { quests: 'play Games', customize: 'open Customize in the Shop', inventory: 'open Customize in the Shop', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank' };
+  const labels = { quests: 'play Games', customize: 'open Customize in the Shop', inventory: 'open Customize in the Shop', pass: 'open the Seasonal Pass', shop: 'open Shop', casino: 'open Casino', bank: 'open Bank', jobs: 'open Jobs' };
   return window.jailGuardNav(labels[which] || 'open that');
+}
+// Jobs (jobs/jobs.js, 2026-12-29): loaded the first time it's opened
+let jobsLive = null;
+function openJobs() {
+  const el = $('jobs-root'); if (!jobsLive) el.innerHTML = '<div class="mp-body"><div class="empty">Loading...</div></div>';
+  import('./jobs/jobs.js').then(m => { jobsLive = m; if (currentView === 'jobs') return m.open(el); }).catch(e => { console.error(e); el.innerHTML = '<div class="mp-body"><div class="empty">Jobs could not load. Check your connection and open this page again.</div></div>'; });
 }
 function openHomeMainView(which, want) {   // (want: what Customize opens at, see openCustomizeAt())
   if (which === 'codes') { openCodes(); return; }
@@ -8425,6 +8446,7 @@ function openHomeMainView(which, want) {   // (want: what Customize opens at, se
   else if (which === 'shop') { currentView = 'shop'; $('chat-header-title').textContent = 'Shop'; $('shop-view').classList.remove('hidden'); showCustomizeBtn('shop'); if (shopBack) { ensureCatalogsLoaded(); ensureAvatarItems(); refreshOpenShopPanes(); } else openShop(); }
   else if (which === 'casino') { currentView = 'casino'; $('chat-header-title').textContent = 'Casino'; $('casino-view').classList.remove('hidden'); if (typeof openCasino === 'function') openCasino(); }
   else if (which === 'bank') { currentView = 'bank'; $('chat-header-title').textContent = 'Bank'; $('bank-view').classList.remove('hidden'); if (typeof openBank === 'function') openBank(); }
+  else if (which === 'jobs') { currentView = 'jobs'; $('chat-header-title').textContent = 'Jobs'; $('jobs-view').classList.remove('hidden'); openJobs(); }
   if (which === 'quests') railGamesOn(true); else $('rail-home').classList.add('active');
   setMobilePane('chat');
   if (typeof ssSyncServerWatch === 'function') ssSyncServerWatch(null);
@@ -19459,6 +19481,7 @@ const YOU_ICONS = {
   codes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.500 5.500l-3 13"/></svg>',
   privacy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z"/></svg>',
   casino: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Zm1.500 4a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM8.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Z"/></svg>',
+  jobs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M8.500 7.500V6A1.500 1.500 0 0 1 10 4.500h4A1.500 1.500 0 0 1 15.500 6v1.500M3 12.500c5 2 13 2 18 0M12 13v2"/></svg>',
   bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/></svg>',
   egg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5C8.5 2.5 5 9.2 5 14.2a7 7 0 0 0 14 0C19 9.2 15.5 2.5 12 2.5Z"/></svg>',
   voice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
@@ -19490,7 +19513,7 @@ function renderMobileYou() {
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}<button type="button" class="myou-row" id="myou-saved"><span class="myou-ico">${YOU_ICONS.saved}</span><span class="myou-label">Saved Messages</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('jobs', 'Jobs', 'jobs')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}<button type="button" class="myou-row" id="myou-saved"><span class="myou-ico">${YOU_ICONS.saved}</span><span class="myou-label">Saved Messages</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-inventory', 'Inventory', 'inventory')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-voice', 'Voice', 'voice')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
@@ -19738,7 +19761,7 @@ function helldiveFind(name) {
   const pages = [
     ['Shop', 'shop store', quick('shop')], ['Shop Favorites', 'favorites shopfavorites', quick('shopfav')], ['Friends', 'friends friendslist', quick('friends')], ['Games', 'games minigames', quick('games')],
     ['Customize', 'customize', quick('customize')], ['Avatar', 'avatar', () => goHomePage('customize', { half: 'avatar' })], ['Inventory', 'inventory', quick('inventory')], ['Casino', 'casino', quick('casino')],
-    ['Bank', 'bank frixionbank', quick('bank')], ['Codes', 'codes', quick('codes')], ['Seasonal Pass', 'pass seasonalpass battlepass', quick('pass')], ['Settings', 'settings usersettings', quick('settings')],
+    ['Bank', 'bank frixionbank', quick('bank')], ['Jobs', 'jobs work stocks education business', quick('jobs')], ['Codes', 'codes', quick('codes')], ['Seasonal Pass', 'pass seasonalpass battlepass', quick('pass')], ['Settings', 'settings usersettings', quick('settings')],
     ['Applications', 'applications', quick('applications')], ['SapphireAI', 'sapphireai sapphire', quick('sapphireai')], ['Update Log', 'updatelog updates updatelogs', quick('updatelog')], ['Batches', 'batches', quick('batches')],
     ['Plugins', 'plugins', pane('pane-plugins')], ['Scheduled Messages', 'scheduled scheduledmessages', pane('pane-scheduled')],
     ...(isPluginEnabled('terminal') && typeof window.openFullscreenTerminal === 'function' ? [['Terminal', 'terminal', () => window.openFullscreenTerminal()]] : []),
@@ -34406,6 +34429,11 @@ const EGGS = [
   // The Shop's bar and a fork
   { id: 'colormatch', t: 'm', name: 'Color Match', how: 'Open the Shop in 3 different themes within 5 minutes.', hint: 'The bar in the Shop changes its color with yours. See a few of them.' },
   { id: 'silverware', t: 'e', name: 'Table for One', how: 'Type "silverware" anywhere.', hint: 'Knife, spoon and one more. Type what all of them are called.' },
+  // Jobs
+  { id: 'pigeon', t: 'e', name: 'Shoo', how: 'Tap the pigeon next to the bench in Jobs 5 times while you have no job.', hint: 'Without a job you have time to bother a bird.' },
+  { id: 'honestanswer', t: 'm', name: 'Honest Answer', how: 'Answer a question in a job interview with only the word "money".', hint: 'Why do you want this job? One word is enough.' },
+  { id: 'youarefired', t: 'm', name: 'Fired', how: 'Get 3 warnings in a job.', hint: 'Three bad shifts have an end.' },
+  { id: 'wholemarket', t: 'h', name: 'The Whole Market', how: 'Own stocks of all 12 companies at the same time.', hint: 'A dozen companies. Don\'t pick one.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -34823,6 +34851,10 @@ function eggEffect(id, first) {
     case 'handful': eggToast('A Handful', '5 buffs at once.'); return;
     case 'colormatch': eggToast('Color Match', '3 themes, 3 bars.'); return;
     case 'silverware': return eggFork();
+    case 'pigeon': eggToast('It will be back.'); return;
+    case 'honestanswer': eggToast('At least it\'s the truth.'); return;
+    case 'youarefired': return eggCutscene(['Pack your things.', 'The bench is still free.'], { title: 'FIRED', cls: 'egg-cut-red' });
+    case 'wholemarket': eggParticles('confetti', 5000); eggToast('One of each.'); return;
     case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
@@ -34981,6 +35013,7 @@ const EGG_GROUPS = [
   ['Chat search (December 2026)', ['haystack', 'backtopresent']],
   ['Buffs (December 2026)', ['handful', 'downtozero']],
   ['The Shop\'s bar and a fork (December 2026)', ['colormatch', 'silverware']],
+  ['Jobs (December 2026)', ['pigeon', 'honestanswer', 'youarefired', 'wholemarket']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -35051,7 +35084,7 @@ async function obtainEggDirectly(id) {
 // ============================================================
 const QO_MAX = 30;
 const QO_KINDS = [
-  { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'customize', label: 'Customize' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'pass', label: 'Seasonal Pass' }, { k: 'codes', label: 'Codes' },
+  { k: 'friends', label: 'Friends' }, { k: 'shop', label: 'Shop' }, { k: 'customize', label: 'Customize' }, { k: 'shopfav', label: 'Shop Favorites' }, { k: 'casino', label: 'Casino' }, { k: 'bank', label: 'Bank' }, { k: 'jobs', label: 'Jobs' }, { k: 'pass', label: 'Seasonal Pass' }, { k: 'codes', label: 'Codes' },
   { k: 'games', label: 'Games' }, { k: 'settings', label: 'Settings' }, { k: 'applications', label: 'Applications' }, { k: 'sapphireai', label: 'SapphireAI' },
   { k: 'updatelog', label: 'Update Log' }, { k: 'batches', label: 'Batches' },   // (#143: Settings > App, opened straight to that page)
   { k: 'dm', label: 'A DM', pick: true }, { k: 'gdm', label: 'A group chat', pick: true },
@@ -35232,7 +35265,7 @@ function qoGo(x) {
   if (x.t === 'blackmarket') { if (typeof window.openBlackMarketWindow === 'function') window.openBlackMarketWindow(); else gone(); return; }
   if (x.t === 'panel') { if (isAdmin || isOwner) openAdminEntry(); else gone(); return; }
   if (x.t === 'codes') { openCodes(); return; }
-  if (['friends', 'customize', 'inventory', 'shop', 'casino', 'bank', 'pass', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
+  if (['friends', 'customize', 'inventory', 'shop', 'casino', 'bank', 'jobs', 'pass', 'games'].includes(x.t)) { goHomePage(x.t === 'games' ? 'quests' : x.t); return; }
   if (x.t === 'shopfav') {   // (#141)
     goHomePage('shop');
     const tab = document.querySelector('.shop-tab[data-shop-tab="favorites"]');

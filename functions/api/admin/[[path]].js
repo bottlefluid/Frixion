@@ -69,6 +69,7 @@ import {
 import { holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday.js';
 import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
 import { unusualRoute, unusualAccountGone } from '../../_lib/frixion-unusual.js';
+import { jobsRoute, jobsAccountGone } from '../../_lib/frixion-jobs.js';
 import { hallRoute, hallAccountGone, hallLoanCheck, hallPath, lateHalf } from '../../_lib/frixion-hall.js';
 import { venionRoute, venionAccountGone } from '../../_lib/frixion-venion.js';
 import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone.js';
@@ -159,6 +160,7 @@ export async function onRequest(context) {
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'venion' && request.method === 'POST') return json(await venionRoute(env, await request.json().catch(() => ({})), venionDeps()));
     if (route === 'hall' && request.method === 'POST') return json(await hallRoute(env, await request.json().catch(() => ({})), hallDeps()));
+    if (route === 'jobs' && request.method === 'POST') return json(await jobsRoute(env, await request.json().catch(() => ({})), jobsDeps()));
     if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
     if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));
@@ -206,6 +208,8 @@ const hallDeps = () => ({
   deliveryPending: (u, cat, id) => deliveryPending(u, cat, id, SHOP), ownedField: cat => SHOP[cat][0],
   async itemPrice(env, cat, id) { const extra = SHOP[cat][2] ? `${SHOP[cat][2]}/${id}` : configDocFor(cat), [prices, edits, custom = null] = await fsGetMany(env, [...PRICE_DOCS, ...(extra ? [extra] : [])]); return priceOf(cat, id, staffPrices(prices, edits), custom); },
 });
+// Jobs (functions/_lib/frixion-jobs.js): what the Hall gets, and the AI that interviews
+const jobsDeps = () => ({ ...hallDeps(), askJudge });
 // Venion's Transfer between a person's devices (functions/_lib/frixion-venion.js)
 const venionDeps = () => ({ caller, fsGetMany, fsCommit, fsQueryArrayContains, setDocWrite, docName, encAny, fail, slowDown });
 // Voice calls and screenshares (functions/_lib/frixion-voice.js)
@@ -1511,6 +1515,7 @@ const EGGS = {
   humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
   haystack: 'e', backtopresent: 'm',                                       // December 2026: chat search ("needle", Jump to Present from 30 days back)
+  pigeon: 'e', honestanswer: 'm', youarefired: 'm', wholemarket: 'h',       // December 2026: Jobs
   colormatch: 'm', silverware: 'e',                                        // December 2026: the Shop's bar in 3 themes, a fork
   handful: 'm', downtozero: 'e',                                           // December 2026: buffs (5 at once, one seen running out)
   memorylane: 'm', dejavu: 'e',                                            // December 2026: Saved Messages (Jump to one that is 30 days old, to the same one 3 times)
@@ -1588,6 +1593,10 @@ const EGG_CHECKS = {
   sapphirechats: { doc: n => aiChatsPath(n), ok: x => eggList(x.d.chats).length >= 3 },
   ringring: { doc: n => `referralCodes/voice_at_${n}`, ok: x => Number(x.d.at) > 0 },
   micflick: { slow: true, doc: n => `referralCodes/voice_at_${n}`, ok: x => x.now - Number(x.d.at) < 86400000 },
+  // Jobs
+  honestanswer: { slow: true, doc: n => `referralCodes/job_user_${n}`, ok: x => !!x.d.day },
+  youarefired: { doc: n => `referralCodes/job_user_${n}`, ok: x => eggList(x.d.slips).some(s => s && s.fired === true) },
+  wholemarket: { doc: n => `referralCodes/job_user_${n}`, ok: x => Object.keys(x.d.own || {}).filter(k => k !== 'f500').length >= 12 },
   highfive: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
   openshut: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
   coldfeet: { slow: true, doc: n => `referralCodes/slapfall_user_${n}`, ok: x => Number(x.d.seen) > 0 },
@@ -5035,6 +5044,7 @@ async function terminateAccount(env, { token, username }) {
     // Slapfall's save and its place among the most slaps
     try { await slapfallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('slapfall cleanup after deleting', target, e); }
     try { await hallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('hall cleanup after deleting', target, e); }
+    try { await jobsAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('jobs cleanup after deleting', target, e); }
     try { await unusualAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('unusual cleanup after deleting', target, e); }
     try { await venionAccountGone(env, target, venionDeps()); } catch (e) { console.error('venion cleanup after deleting', target, e); }
     // Overcontrol RNG's counted rolls and its places among the Top Players
