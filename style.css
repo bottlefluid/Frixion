@@ -2259,6 +2259,8 @@ body.theme-light .tt-uncommon { --tt-ink: #176b42; }
 body.theme-light .tt-rare { --tt-ink: #1c57ad; }
 body.theme-light .tt-epic { --tt-ink: #6a2fb8; }
 /* in a member list it's on its own line under the name */
+.member-row .mname { min-width: 0; overflow-wrap: anywhere; }
+.member-row .mact { display: block; padding-left: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 16px; font-weight: 400; color: var(--text-muted); }
 .member-row .title-chip { display: block; width: max-content; max-width: 100%; margin: 1px 0 0; }
 /* on a profile it's under the username; on a nameplate (they're dark) the tinted ones get a solid dark back */
 .profile-title:empty { display: none; }
@@ -5387,6 +5389,9 @@ body.is-mobile .sys-ico { flex-basis: 32px; }
 .rpc-art-icon { background-color: rgba(0,0,0,.32); background-size: 44px 44px; background-position: center; background-repeat: no-repeat; }
 .rpc-art-glyph { display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.92); }
 .rpc-art-glyph svg { width: 44%; height: 44%; }
+.rpc-art-glyph.rpc-art-casino { background: #1b2430; color: #f2c14e; }
+.rpc-art-casino svg { width: 56%; height: 56%; }
+.rpc-art-game > svg { display: block; width: 100%; height: 100%; font-family: inherit; }
 .rpc-img, .rpch-art { position: relative; overflow: hidden; }
 .rpc-art-file { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; background: #1e1f22; }
 .rpc-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }

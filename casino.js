@@ -319,6 +319,7 @@ function lobby() {
   view = 'lobby'; live++; held = 0;
   const page = el('cz-page');
   if (!page) return;
+  shows('Casino', 'Choosing a game');
   const mega = casinoRec().mega;
   page.innerHTML = GROUPS.map(([grp, sub]) => `<section class="cz-group"><div class="cz-group-head"><h3>${grp}</h3><span>${sub}</span></div><div class="cz-tiles">
     ${GAMES.filter(g => g.group === grp).map(g => `<button type="button" class="cz-tile cz-t-${g.id}" data-cz-game="${g.id}">
@@ -334,6 +335,7 @@ function lobby() {
 function frame(id, sideHTML, stageHTML) {
   view = id; live++; held = 0;
   const g = GAME_BY_ID[id], page = el('cz-page');
+  shows(g.name, 'in the Casino');
   page.innerHTML = `<div class="cz-game cz-g-${id}">
     <div class="cz-game-head"><button type="button" class="cz-back" id="cz-back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>All games</button>
       <h2>${e(g.name)}</h2><span class="cz-game-blurb">${e(g.blurb)}</span>
@@ -1763,8 +1765,13 @@ window.openCasino = function () {
   if (!shell()) return;
   if (view !== 'lobby' && OPENERS[view]) openGame(view); else lobby();
 };
+// your activity status (script.js), and the picture of a game for it
+function shows(name, details) { if (typeof setPagePlay === 'function') setPagePlay('casino', name, details); }
+const CHIP = '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.500"/><path d="M12 3.500v4M12 16.500v4M3.500 12h4M16.500 12h4M6 6l2.800 2.800M15.200 15.200 18 18M18 6l-2.800 2.800M8.800 15.200 6 18"/>';
+window.casinoArt = name => { const g = GAMES.find(x => x.name === name), d = g ? ICONS[g.id] : name === 'Casino' ? CHIP : ''; return d ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>` : ''; };
 window.casinoLeave = function () {
   live++;
+  shows('');
   clearInterval(megaTimer);
 };
 window.casinoProfileChanged = function () {

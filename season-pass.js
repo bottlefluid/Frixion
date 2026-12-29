@@ -72,6 +72,7 @@
     const j = await orbsCall('season', { action, ...(body || {}) });
     if (uid() !== id) throw new Error('You signed out.');
     take(j);
+    if (action === 'round_start' && !testing() && typeof eventPlaying === 'function') eventPlaying();   // (your activity status; the Owner's tests don't show)
     return j;
   }
   function take(j) {

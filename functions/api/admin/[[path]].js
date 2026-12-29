@@ -1517,6 +1517,7 @@ const EGGS = {
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
   haystack: 'e', backtopresent: 'm',                                       // December 2026: chat search ("needle", Jump to Present from 30 days back)
   pigeon: 'e', honestanswer: 'm', youarefired: 'm', wholemarket: 'h',       // December 2026: Jobs
+  sametable: 'h',                                                           // December 2026: Activity Status
   allthegifs: 'm',                                                          // December 2026: the GIF picker without an end
   colormatch: 'm', silverware: 'e',                                        // December 2026: the Shop's bar in 3 themes, a fork
   handful: 'm', downtozero: 'e',                                           // December 2026: buffs (5 at once, one seen running out)

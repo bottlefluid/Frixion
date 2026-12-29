@@ -231,6 +231,11 @@ function frixionAttachmentUrl(u, path = ATTACHMENT_PATH) {
   if (!id || id.includes('..') || id.includes('//') || !/^[A-Za-z0-9._\/-]+$/.test(id)) return s;
   return ATTACHMENT_ORIGIN + path + id.split('/').map(encodeURIComponent).join('/');
 }
+// GIFs load straight from KLIPY, but opened or copied as a link they are frx-attachments.pages.dev/gifs/<the same path> (a .gif goes without its ending).
+function originalUrl(u) {
+  const m = /^https:\/\/static\d*\.klipy\.com\/ii\/((?:[\w-]+\/){1,6}[\w-]+)\.(gif|webp|jpe?g|png)(?:[?#]|$)/.exec(String(u || ''));
+  return m ? `${ATTACHMENT_ORIGIN}/gifs/${m[1]}${m[2] === 'gif' ? '' : '.' + m[2]}` : u;
+}
 // Profile pictures show from frx-attachments.pages.dev/pfp/<id> the same way, so copying one gives that link instead of a
 // cloudinary.com one; if the host can't load it, it swaps back to Cloudinary like an attachment does.
 const pfpAttrs = new Map();   // (the last few hundred: a chat asks for the same faces over and over)
@@ -3546,6 +3551,8 @@ const BATCHES = [
     'Orbs have their own icon everywhere.',
     'GIFs: the picker shows all of them now, more load while you scroll. It opens faster, and searches you just made show again at once.',
     'Cashing out in Grow a Garden and Cookie Clicker counts for Orb Magnet right away, also with infinite Orbs.',
+    'Everyone can see more of what you\'re doing, also without the computer app: Casino games and shifts in Jobs. It shows on your profile, in the Friends list, in member lists and in the overlay. Settings > Activity Status turns it off.',
+    'Open original on a GIF opens it on frx-attachments, like other pictures.',
     'The Black Hole profile effect stays in your banner and no longer covers your name. With the Black Hole banner, the stars go round the black hole that is already there.',
   ] },
   { date: '2026-12-28', notes: [
@@ -5235,7 +5242,7 @@ function teardownPresence() {
   } catch (e) {}
   clearTypingTo(); stopTypingToMe();
   clearPresenceListeners();
-  myActivityPublished = null; rpcMedia = null;
+  myActivityPublished = null; rpcMedia = null; pagePlay = null;
 }
 // Stops listening to everyone's presence and forgets it. Logging out does this again at the very end: screens drawn
 // while signing out start new listeners (for the old account's friends), and one of those, cut off once signed out,
@@ -5285,12 +5292,19 @@ function subscribePresence(uid) {
       const act = cleanActivity(val && val.activity);
       const actSig = JSON.stringify(act);
       const apply = () => {
-        if (presenceCache[uid] === online && idleCache[uid] === idle && mobileCache[uid] === mobile && appCache[uid] === onApp && activityCacheSig[uid] === actSig) return;
+        const same = presenceCache[uid] === online && idleCache[uid] === idle && mobileCache[uid] === mobile && appCache[uid] === onApp;
+        if (same && activityCacheSig[uid] === actSig) return;
         presenceCache[uid] = online;
         idleCache[uid] = idle;
         mobileCache[uid] = mobile;
         appCache[uid] = onApp;
         activityCache[uid] = act; activityCacheSig[uid] = actSig;
+        if (same) {   // only what they're doing changed: the chat doesn't have to be drawn again for that
+          paintMemberActivity(uid); renderHomeActivity(); refreshProfilePresence(uid); sameTableEgg();
+          if (uid === myUid) renderSelfPanel();
+          if (currentView === 'friends') renderFriendsView();
+          return;
+        }
         renderCurrentView();
         renderDMRows();
         if (uid === currentDMOtherUid) renderChatHeaderAvatar();
@@ -5364,13 +5378,15 @@ setInterval(() => { if (!pageHidden()) recheckPresence(); }, 60000);
 // An activity is { type, name, details, state, image, startedAt, source }. It lives in the Realtime Database at
 // presence/{uid}/activity, right beside the online/idle info, and is removed automatically when that person disconnects.
 // It is worked out from what the person is actually doing inside Frixion, most specific first:
-//   1. a game from the Games hub is open          -> "Playing <game>"
-//   2. an audio/video file in the chat is playing -> "Listening to / Watching <file name>"
-//   3. a Shop song is equipped and playing        -> "Listening to <song>"
+//   1. a game the computer app found              -> "Playing <game>"
+//   2. a game from the Games hub or a 3D game     -> "Playing <game>"
+//   3. the Casino, a shift in Jobs, an event game -> "Playing <game>" / "Working as <job>" (setPagePlay)
+//   4. an audio/video file in the chat is playing -> "Listening to / Watching <file name>"
+//   5. Spotify, or a Shop song that's equipped    -> "Listening to <song>"
 // One switch in Settings > Activity Status turns all of it off. A website can't see other programs on someone's computer,
 // so games and apps outside Frixion can't be detected from here.
 // ============================================================
-const ACTIVITY_TYPES = { playing: 'Playing', listening: 'Listening to', watching: 'Watching', competing: 'Competing in' };
+const ACTIVITY_TYPES = { playing: 'Playing', listening: 'Listening to', watching: 'Watching', competing: 'Competing in', working: 'Working as' };
 // The Frixion desktop app (see frixion-desktop) puts window.frixionDesktop on the page. In a normal browser this is undefined and nothing below runs.
 const DESKTOP = (window.frixionDesktop && window.frixionDesktop.isDesktop) ? window.frixionDesktop : null;
 if (DESKTOP) document.documentElement.classList.add('is-electron');
@@ -5386,6 +5402,20 @@ if (OVERLAY_WINDOW) document.documentElement.classList.add('ov-window');
 let desktopActivity = null, desktopDetectSent = null;   // desktopActivity: the game / Spotify song the app found on this computer
 let myActivityPublished = null, activityDebounce = 0, musicStartedAt = 0, rpcGameStartedAt = 0, rpcMedia = null;   // rpcMedia: { el, type, name, startedAt } for a chat file that is playing
 let playing3d = '';   // the 3D game that's open (it says so itself: playing() in setGameApi)
+// What someone plays on a page of Frixion (2026-12-29). from: 'casino' (casino.js), 'job' (jobs/jobs.js) or 'event' (the Shop's event games).
+// An empty name ends it, but only for the page that started it. The same thing again keeps its clock.
+let pagePlay = null;
+function setPagePlay(from, name, details = '', type = 'playing') {
+  if (name ? pagePlay && pagePlay.from === from && pagePlay.name === name : !pagePlay || pagePlay.from !== from) return;
+  pagePlay = name ? { from, type, name, details, at: Date.now(), win: null } : null;
+  activityRefresh();
+}
+// A round of an event game started: the game's window has its name on it, and the status goes when the window does.
+function eventPlaying() {
+  const w = document.querySelector('.sv-over.is-game, .sv-over.is-eg, #bunny'), name = w && w.getAttribute('aria-label');
+  if (!name) return;
+  setPagePlay('event', name, 'in the Shop\'s event'); pagePlay.win = w;
+}
 const rpcStr = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '');
 function cleanActivity(a) {
   if (!a || typeof a !== 'object') return null;
@@ -5394,7 +5424,7 @@ function cleanActivity(a) {
   // Web pictures may only use ordinary URL characters (no quotes, brackets or spaces), since this ends up inside CSS.
   const image = typeof a.image === 'string' && (/^https:\/\/[\w\-.~:\/?#@!$&*+,;=%]{1,300}$/i.test(a.image) || /^data:image\/png;base64,[A-Za-z0-9+\/=]{20,24000}$/.test(a.image)) ? a.image : null;
   const startedAt = Number(a.startedAt) > 0 && Number(a.startedAt) < Date.now() + 86400000 ? Number(a.startedAt) : null;
-  return { type: ACTIVITY_TYPES[a.type] ? a.type : 'playing', name, details: rpcStr(a.details, 60), state: rpcStr(a.state, 60), image, startedAt, source: ['music', 'game', 'media', 'desktop'].includes(a.source) ? a.source : 'music' };
+  return { type: ACTIVITY_TYPES[a.type] ? a.type : 'playing', name, details: rpcStr(a.details, 60), state: rpcStr(a.state, 60), image, startedAt, source: ['music', 'game', 'casino', 'job', 'event', 'media', 'desktop'].includes(a.source) ? a.source : 'music' };
 }
 // One switch. (An older version also had a separate "share my song" switch; turning that off still counts as off.)
 function rpcEnabled() {
@@ -5405,12 +5435,15 @@ function rpcEnabled() {
 function detectEnabled() { return rpcEnabled() && !(myProfile && myProfile.rpc && myProfile.rpc.detectGames === false); }
 function computeMyActivity() {
   if (!rpcEnabled()) return null;
-  if (DESKTOP && desktopActivity && detectEnabled()) return desktopActivity;
+  const found = DESKTOP && detectEnabled() ? desktopActivity : null;
+  if (found && found.type !== 'listening') return found;   // (Spotify waits behind what you play in Frixion)
   if (typeof currentGameId !== 'undefined' && currentGameId) {
     const g = GAME_TILES.find(x => x.id === currentGameId);
     if (g) return cleanActivity({ type: 'playing', name: g.title, details: 'on Frixion', startedAt: rpcGameStartedAt || null, source: 'game' });
   }
   if (playing3d) return cleanActivity({ type: 'playing', name: playing3d, details: 'on Frixion', startedAt: rpcGameStartedAt || null, source: 'game' });
+  if (pagePlay) return cleanActivity({ type: pagePlay.type, name: pagePlay.name, details: pagePlay.details, startedAt: pagePlay.at, source: pagePlay.from });
+  if (found) return found;
   if (rpcMedia) return cleanActivity({ type: rpcMedia.type, name: rpcMedia.name, details: 'in a Frixion chat', startedAt: rpcMedia.startedAt, source: 'media' });
   if (musicTrack) {
     // Built-in songs keep their banner (or dedicated rpcImage, e.g. Equinox) on this site. Friends need the full address.
@@ -5474,8 +5507,14 @@ function publishActivity() {
       if (act) { ref.onDisconnect().remove(); ref.set(act); } else ref.remove();
     }
   } catch (e) { console.warn('Could not share activity.', e); }
-  renderSelfPanel(); renderHomeActivity();
+  renderSelfPanel(); renderHomeActivity(); paintMemberActivity(myUid); sameTableEgg();
   if (!$('settings-modal').classList.contains('hidden')) renderRpcPreview();
+}
+// (easter egg) the same Casino game as a friend, at the same time
+function sameTableEgg() {
+  const a = pagePlay && pagePlay.from === 'casino' && pagePlay.name !== 'Casino' ? computeMyActivity() : null;
+  if (!a || a.source !== 'casino' || !myProfile) return;
+  if ((myProfile.friends || []).some(u => { const b = u !== myUid && activityOf(u); return b && b.source === 'casino' && b.name === a.name; })) eggFindOnce('sametable');
 }
 // Someone's current activity, or null. An offline person never has one, so an old record can't linger.
 function activityOf(uid) {
@@ -5500,12 +5539,18 @@ const ACT_ICONS = {
   playing: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 6C4.5 6 3 8.4 2.4 11.7l-.9 5c-.3 1.8.9 3.3 2.7 3.3 1.1 0 1.9-.6 2.6-1.5L8 16.5h8l1.2 2c.7.9 1.5 1.5 2.6 1.5 1.8 0 3-1.5 2.7-3.3l-.9-5C21 8.4 19.500 6 16.500 6h-9ZM8 9v1.500H6.500V12H8v1.500h1.500V12H11v-1.500H9.500V9H8Zm7.500.500a1 1 0 1 1 0 2 1 1 0 0 1 0-2Zm2.500 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"/></svg>',
   listening: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h1.500a1.500 1.500 0 0 0 1.500-1.500v-5a1.500 1.500 0 0 0-1.500-1.500H5v-1a7 7 0 0 1 14 0v1h-2.500a1.500 1.500 0 0 0-1.500 1.500v5a1.500 1.500 0 0 0 1.500 1.500H18a3 3 0 0 0 3-3v-6a9 9 0 0 0-9-9Z"/></svg>',
   watching: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 4h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm5 4.500v7l6-3.500-6-3.500Z"/></svg>',
+  working: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9.500 3h5A2.500 2.500 0 0 1 17 5.500V7h2.500A2.500 2.500 0 0 1 22 9.500V12l-8 2.200V13h-4v1.200L2 12V9.500A2.500 2.500 0 0 1 4.500 7H7V5.500A2.500 2.500 0 0 1 9.500 3ZM9 7h6V5.500a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0-.5.5V7Zm-7 7 8 2.200V17h4v-.8l8-2.200v4.500a2.500 2.500 0 0 1-2.500 2.500h-15A2.500 2.500 0 0 1 2 18.500V14Z"/></svg>',
   competing: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.900V17h3v2H8v-2h3v-2.100A5 5 0 0 1 8.300 12H8a4 4 0 0 1-4-4V5h3V3Zm-1 4v1a2 2 0 0 0 1.100 1.800A7 7 0 0 1 7 8V7H6Zm12 0h-1v1c0 .6-.1 1.200-.1 1.800A2 2 0 0 0 18 8V7Z"/></svg>',
 };
 const actIcon = a => ACT_ICONS[a && a.type] || ACT_ICONS.playing;
 // The big square next to an activity: real artwork if there is some, otherwise a coloured tile with the icon.
 // A program icon from the desktop app (a data: PNG) is small, so it sits on a dark tile instead of being stretched.
 function activityArtHTML(a, cls) {
+  // Frixion's own games: the picture from the Games page, or the Casino's drawing of the game
+  const tile = a.source === 'game' ? GAME_TILES.find(g => g.title === a.name) : null;
+  if (tile) return `<div class="${cls} rpc-art-game">${GAME_ART[tile.id]}</div>`;
+  const drawn = a.source === 'casino' && typeof casinoArt === 'function' ? casinoArt(a.name) : '';
+  if (drawn) return `<div class="${cls} rpc-art-glyph rpc-art-casino">${drawn}</div>`;
   // Your own picture for a game wins if you added one: put Icons/<game name>.png in the site (Roblox -> Icons/roblox.png,
   // Minecraft -> Icons/minecraft.png, "Rocket League" -> Icons/rocket-league.png). No file means it is quietly ignored.
   const slug = (a.type === 'playing' && a.source !== 'media') ? String(a.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
@@ -5545,6 +5590,7 @@ document.addEventListener('click', e => {
 // Keeps every visible clock ticking (one timer for all of them, and it only does work while there is one on screen).
 setInterval(() => {
   if (pageHidden()) return;
+  if (pagePlay && pagePlay.win && !pagePlay.win.isConnected) setPagePlay('event', '');   // (an event game's window was closed)
   document.querySelectorAll('.rpc-clock-val[data-start]').forEach(el => { el.textContent = fmtClock(Date.now() - Number(el.dataset.start)); });
 }, 1000);
 // The row of friend activity cards at the top of the phone home screen.
@@ -5568,7 +5614,7 @@ function renderRpcPreview() {
   const box = $('rpc-preview');
   if (!box) return;
   const a = computeMyActivity();
-  box.innerHTML = a ? activityCardHTML(a) : `<div class="rpc-none">${rpcEnabled() ? 'No activity. Equip a Shop song, play a game, or play a file in chat to show it here.' : 'Activity sharing is off.'}</div>`;
+  box.innerHTML = a ? activityCardHTML(a) : `<div class="rpc-none">${rpcEnabled() ? 'No activity. Play a game or something in the Casino, start a shift in Jobs, equip a Shop song or play a file in chat to show it here.' : 'Activity sharing is off.'}</div>`;
 }
 function populateRpc() {
   if (!$('rpc-share-toggle') || !myProfile) return;
@@ -11175,7 +11221,7 @@ function openImageViewer(url, name) {
   if (img.complete && img.naturalWidth) img.onload();
   const open = $('image-preview-open');
   const web = /^https?:\/\//i.test(url || '');      // only real web addresses get an "Open original" link
-  if (open) open.href = web ? url : '#';
+  if (open) open.href = web ? originalUrl(url) : '#';
   if (open) open.style.display = web ? '' : 'none';
   $('image-preview-copy').onclick = () => copyImage(url);
   requestAnimationFrame(() => requestAnimationFrame(() => box.classList.remove('no-anim')));
@@ -11263,8 +11309,8 @@ function showImageMenu(x, y, url) {
     if (!a) return;
     closeImageMenu();
     if (a === 'copy') copyImage(url);
-    else if (a === 'link') copyImageLink(url);
-    else if (a === 'open') window.open(url, '_blank', 'noopener');
+    else if (a === 'link') copyImageLink(originalUrl(url));
+    else if (a === 'open') window.open(originalUrl(url), '_blank', 'noopener');
   };
 }
 document.addEventListener('contextmenu', e => {
@@ -15071,6 +15117,14 @@ $('member-panel-back').onclick = () => closeMemberPanel(true);
 })();
 
 let memberPanelSeq = 0;
+// What someone is doing, under their name in a member list
+const memberActHTML = uid => { const a = computeDisplayStatus(uid) !== 'offline' && activityOf(uid); return a ? `<span class="mact">${esc(activityLine(a))}</span>` : ''; };
+function paintMemberActivity(uid) {
+  const row = [...$('member-panel-body').querySelectorAll('.member-row')].find(r => r.dataset.u === uid), name = row && row.querySelector('.mname');
+  if (!name) return;
+  const old = name.querySelector('.mact'); if (old) old.remove();
+  name.insertAdjacentHTML('beforeend', memberActHTML(uid));
+}
 async function renderMemberPanel(members, ownerId, server) {
   const seq = ++memberPanelSeq;
   const vanishData = server || (currentView === 'groupdm' ? groupById(currentGroupDMId) : null);
@@ -15096,7 +15150,7 @@ async function renderMemberPanel(members, ownerId, server) {
     return `
     <div class="member-row" data-u="${esc(uid)}">
       ${avatarHTML(32, p.avatarColor, initials(p.username), disp, p.avatarUrl, p.equippedDecoration, uid, p.equippedMask)}
-      <span class="mname${disp !== 'offline' ? ' online-name' : ''}"${nameStyle(p, roleColor)}>${nameSpan(nameText(p, gapUnderscores(esc(displayNameOf(p)))))}${premiumStar(p)}${roleTag(p, true)}${botTag(p)}${ownerCrown(uid, ownerId)}${vanishedListFor(vanishData).includes(uid) && (uid === myUid || isOwner) ? `<span class="vanish-tag" title="${uid === myUid ? 'Only you and other owners can see you here' : 'Vanished. Only owners and co-owners can see this'}">Vanished</span>` : ''}${titleTag(p)}</span>
+      <span class="mname${disp !== 'offline' ? ' online-name' : ''}"${nameStyle(p, roleColor)}>${nameSpan(nameText(p, gapUnderscores(esc(displayNameOf(p)))))}${premiumStar(p)}${roleTag(p, true)}${botTag(p)}${ownerCrown(uid, ownerId)}${vanishedListFor(vanishData).includes(uid) && (uid === myUid || isOwner) ? `<span class="vanish-tag" title="${uid === myUid ? 'Only you and other owners can see you here' : 'Vanished. Only owners and co-owners can see this'}">Vanished</span>` : ''}${titleTag(p)}${memberActHTML(uid)}</span>
       ${topRole && topRole.color ? roleChipHTML(topRole) : ''}
       ${showGear ? `<span class="member-manage-btn" title="Manage Member" data-manage-uid="${esc(uid)}">${icon('gear')}</span>` : ''}
     </div>`;
@@ -34481,6 +34535,7 @@ const EGGS = [
   { id: 'honestanswer', t: 'm', name: 'Honest Answer', how: 'Answer a question in a job interview with only the word "money".', hint: 'Why do you want this job? One word is enough.' },
   { id: 'youarefired', t: 'm', name: 'Fired', how: 'Get 3 warnings in a job.', hint: 'Three bad shifts have an end.' },
   { id: 'wholemarket', t: 'h', name: 'The Whole Market', how: 'Own stocks of all 12 companies at the same time.', hint: 'A dozen companies. Don\'t pick one.' },
+  { id: 'sametable', t: 'h', name: 'Same Table', how: 'Play the same Casino game as a friend at the same time.', hint: 'You can see what your friends are playing in the Casino now.' },
   { id: 'allthegifs', t: 'm', name: 'Scrolled Too Far', how: 'Scroll through 300 GIFs of one search in the GIF picker.', hint: 'The GIFs don\'t stop at the first page any more.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
@@ -34903,6 +34958,7 @@ function eggEffect(id, first) {
     case 'honestanswer': eggToast('At least it\'s the truth.'); return;
     case 'youarefired': return eggCutscene(['Pack your things.', 'The bench is still free.'], { title: 'FIRED', cls: 'egg-cut-red' });
     case 'wholemarket': eggParticles('confetti', 5000); eggToast('One of each.'); return;
+    case 'sametable': eggToast('Same Table', 'Your friend is playing this too.'); return;
     case 'allthegifs': eggToast('300 GIFs, and you still didn\'t pick one.'); return;
     case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
@@ -35064,6 +35120,7 @@ const EGG_GROUPS = [
   ['The Shop\'s bar and a fork (December 2026)', ['colormatch', 'silverware']],
   ['Jobs (December 2026)', ['pigeon', 'honestanswer', 'youarefired', 'wholemarket']],
   ['GIFs (December 2026)', ['allthegifs']],
+  ['Activity Status (December 2026)', ['sametable']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -35782,6 +35839,8 @@ function ovServersListHTML() {
 }
 
 // ---------- friends / messages list ----------
+// (uid: what they're doing goes before Online)
+const ovDoing = uid => (computeDisplayStatus(uid) !== 'offline' && activityLine(activityOf(uid))) || ovStatusText(computeDisplayStatus(uid));
 function ovStatusText(st) { return ({ online: 'Online', idle: 'Idle', dnd: 'Do not disturb' })[st] || 'Offline'; }
 function ovRowHTML(uid, sub) {
   const p = profileCache[uid] || { username: uid, avatarColor: '#5865f2' };
@@ -35814,7 +35873,7 @@ async function ovRenderLists() {
     const rank = u => ({ online: 0, idle: 1 })[computeDisplayStatus(u)] ?? 2;
     const list = friends.filter(match).sort((a, b) => rank(a) - rank(b) || nameOf(a).localeCompare(nameOf(b)));
     const on = list.filter(u => rank(u) < 2), off = list.filter(u => rank(u) === 2);
-    if (on.length) html += `<div class="ov-section">Online (${on.length})</div>` + on.map(u => ovRowHTML(u, ovStatusText(computeDisplayStatus(u)))).join('');
+    if (on.length) html += `<div class="ov-section">Online (${on.length})</div>` + on.map(u => ovRowHTML(u, ovDoing(u))).join('');
     if (off.length) html += `<div class="ov-section">Offline (${off.length})</div>` + off.map(u => ovRowHTML(u, 'Offline')).join('');
     if (!list.length) html = `<div class="ov-empty">${friends.length ? `No friends match “${esc(ovQuery.trim())}”.` : 'No friends yet. Add some from the Friends page.'}</div>`;
   } else {
@@ -35830,7 +35889,7 @@ async function ovRenderLists() {
   ovChats.forEach(c => {
     if (c.kind !== 'dm') return;
     const s = c.el.querySelector('.ov-chat-status');
-    if (s) s.textContent = ovStatusText(computeDisplayStatus(c.uid));
+    if (s) s.textContent = ovDoing(c.uid);
   });
 }
 
@@ -35885,7 +35944,7 @@ async function ovOpenChat(target) {
     } catch (err) { toast('Could not open that chat.', 'error'); return; }
     headHTML = avatarHTML(30, p.avatarColor, initials(p.username), null, p.avatarUrl, p.equippedDecoration, target.uid, p.equippedMask) +
       `<div class="ov-chat-who"><div class="ov-chat-name">${esc(displayNameOf(p))}</div>` +
-      `<div class="ov-chat-status">${ovStatusText(computeDisplayStatus(target.uid))}</div></div>`;
+      `<div class="ov-chat-status">${esc(ovDoing(target.uid))}</div></div>`;
     placeholder = `Message @${esc(p.username)}`;
     label = `Message ${esc(displayNameOf(p))}`;
   } else {

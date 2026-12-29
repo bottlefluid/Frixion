@@ -27,7 +27,9 @@ export async function open(el) {
   const at = S; await loadCss(); if (S.me) draw();
   try { await act('state'); if (S === at) draw(); } catch (e) { if (S === at && !S.me) el.innerHTML = `<div class="mp-body"><div class="empty">${esc(e.message)}<br><br>${btn('again', 'Try Again', '', 'plain')}</div></div>`; }
 }
-export function leave() { stopTimers(); }
+export function leave() { stopTimers(); shows(); }
+// your activity status (script.js): the job, while a shift runs
+function shows(job) { if (typeof setPagePlay === 'function') setPagePlay('job', job ? job.title : '', job ? co(job).name : '', 'working'); }
 function startTimers() { stopTimers(); tick = setInterval(beat, 1000); document.addEventListener('keydown', key); }
 function stopTimers() { clearInterval(tick); tick = 0; document.removeEventListener('keydown', key); }
 
@@ -54,7 +56,7 @@ function beat() {
 // ---------------- drawing the page ----------------
 function draw() {
   if (!S || !S.me) return; const a = document.activeElement, k = a && S.el.contains(a) && a.dataset.k, sel = k && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null, body = S.el.querySelector('.jb-scroll'), top = body ? body.scrollTop : 0, same = S.was === S.tab + (S.view ? S.view.type : '') + !!S.me.shift + !!S.slip; S.was = S.tab + (S.view ? S.view.type : '') + !!S.me.shift + !!S.slip;
-  const working = S.tab === 'work' && S.me.shift && S.task, me = S.me;
+  const working = S.tab === 'work' && S.me.shift && S.task, me = S.me; shows(working && !S.slip && shown() ? byId(JOBS, S.me.shift.job) : null);
   S.el.innerHTML = `<div class="jb-scroll${same ? '' : ' is-new'}"><div class="jb-page">${working ? '' : `<div class="bank-tabs jb-tabs" role="tablist">${TABS.map(([id, name]) => `<button type="button" role="tab" aria-selected="${S.tab === id}" class="bank-tab${S.tab === id ? ' on' : ''}" data-a="tab" data-v="${id}">${name}${id === 'work' && me.shift ? '<i class="jb-dot"></i>' : ''}</button>`).join('')}</div>`}<div class="jb-body">${VIEWS[S.tab]()}</div></div></div>`;
   const l = S.el.querySelector('.jb-tabs'), on = l && l.querySelector('.on'); if (on && l.scrollWidth > l.clientWidth) l.scrollLeft = on.offsetLeft - l.offsetLeft - (l.clientWidth - on.offsetWidth) / 2;
   const n = S.el.querySelector('.jb-scroll'); if (same) n.scrollTop = top; if (S.tab === 'stocks') drawChart();
