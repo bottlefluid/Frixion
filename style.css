@@ -1517,6 +1517,7 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 .dbs-dot.bad { background: var(--danger); }
 .dbs-links { flex-wrap: wrap; margin-top: 12px; }
 .dbs-links a { text-decoration: none; }
+.dbs-links .btn-primary.slim { width: auto; min-height: 32px; margin: 0; padding: 6px 12px; font-size: 13px; }
 /* Owner panel > Events: the Owner looks at any date, and the bar that says which one while they do */
 .evt-wrap { flex-wrap: wrap; }
 .evt-wrap + .evt-wrap, .evt-line + .evt-wrap, .evt-switch + .evt-wrap { margin-top: 10px; }

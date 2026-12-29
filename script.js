@@ -25033,7 +25033,8 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // ---------- Database (v4.93): what the Owner runs and publishes by hand, and whether it's in ----------
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
 // let a place be read that the ones before them didn't. Both change here with the files. (Unusual Events' part came without a new
-// `rulesVersion`, so its own list is that place. The next change to database.rules.json: raise rulesVersion there, and write 'rulesVersion/<it>' here)
+// `rulesVersion`, so its own list is that place. The next change to database.rules.json: raise rulesVersion there, and write 'rulesVersion/<it>' here.
+// The Publish Rules button puts the file online, and never one with a lower rulesVersion than the live one)
 const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'hall/roster/-';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
@@ -25048,9 +25049,13 @@ async function renderDatabaseTab() {
   $('dbs-again').disabled = true;
   // (null: no answer. Without a connection the Realtime Database never gives one, so nothing waits longer than 10 seconds)
   const soon = p => Promise.race([p, new Promise(done => setTimeout(() => done(null), 10000))]);
+  // The rules: for the root Owner the server compares them with the file (functions/_lib/frixion-rules.js). Everybody else, and a
+  // server that can't, asks for the place only the newest rules let anyone read.
+  const place = () => (rtdb ? soon(rtdb.ref(NEWEST_RULES).once('value').then(() => true, e => /permission/i.test(String(e && (e.code || e.message))) ? false : null)) : null);
+  const root = isRootOwnerNow();
   const [sql, rules] = await Promise.all([
     soon(sbClient.rpc('fx_status').then(r => r.error ? (/^(PGRST202|42883)$/.test(r.error.code) ? { sql: 0 } : null) : r.data, () => null)),
-    rtdb ? soon(rtdb.ref(NEWEST_RULES).once('value').then(() => true, e => /permission/i.test(String(e && (e.code || e.message))) ? false : null)) : null,
+    root ? soon(orbsCall('rules', { action: 'check' }).then(r => r.state !== 'old')).catch(() => null).then(v => (v === null ? place() : v)) : place(),
   ]);
   if (!realOwner()) return;
   const line = (ok, text) => `<div class="dbs-line"><i class="dbs-dot ${ok === true ? 'ok' : ok === false ? 'bad' : ''}"></i><span>${esc(text)}</span></div>`;
@@ -25068,10 +25073,18 @@ async function renderDatabaseTab() {
       : part('SQL (Supabase)', true, `Everything is in place. ${Number(sql.parts || 0).toLocaleString()} parts checked.`))
     + (rules === null ? part('Realtime Database rules (Firebase)', null, "Couldn't check the rules.")
       : rules ? part('Realtime Database rules (Firebase)', true, 'The newest rules are published.')
-      : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet.", link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
+      : part('Realtime Database rules (Firebase)', false, "The newest rules aren't published yet.", (root ? '<button type="button" class="btn-primary slim" id="dbs-publish">Publish Rules</button>' : '')
+          + link(DB_RAW + 'database.rules.json', 'Open the File') + link(DB_RULES_PAGE, 'Open the Rules Page')))
     + `<div class="admin-block"><div class="ab-title">SapphireAI</div><div id="dbs-ai">${line(null, 'Checking...')}</div></div>`
     + foot;
   $('dbs-again').onclick = renderDatabaseTab;
+  // (what stops it stays readable in the block, with the two links to do it by hand)
+  if ($('dbs-publish')) $('dbs-publish').onclick = async e => {
+    const b = e.currentTarget, says = b.closest('.admin-block').querySelector('.dbs-line span');
+    b.disabled = true; b.textContent = 'Publishing...';
+    try { await orbsCall('rules', { action: 'publish' }); toast('Rules published.'); if (box.contains(b)) renderDatabaseTab(); }
+    catch (err) { says.textContent = err.message || "Couldn't publish the rules."; b.disabled = false; b.textContent = 'Publish Rules'; }
+  };
   // (which AI answers on this site: the server asks every key a tiny question, up to 20 seconds)
   const ai = $('dbs-ai');
   orbsCall('ai', { action: 'sources' }).then(r => (r.sources || []).map(x => line(x.keys > 0 && x.ok === x.keys,

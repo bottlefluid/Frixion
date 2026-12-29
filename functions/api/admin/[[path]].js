@@ -77,6 +77,7 @@ import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonLog, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
 import { recapRoute, yearOver, recapPath } from '../../_lib/frixion-recap.js';   // the plugin Yearly Overviews
+import { rulesRoute } from '../../_lib/frixion-rules.js';   // Publish Rules in the Owner Panel's Database tab
 import { LIMITED_ID } from '../../../holiday-data.js';
 import { GOODS as HALL_GOODS } from '../../../games/hall/rules.js';
 import { cardFrozen } from '../../_lib/frixion-fbi.js';
@@ -161,6 +162,7 @@ export async function onRequest(context) {
     if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'venion' && request.method === 'POST') return json(await venionRoute(env, await request.json().catch(() => ({})), venionDeps()));
+    if (route === 'rules' && request.method === 'POST') return json(await rulesRoute(env, request, await request.json().catch(() => ({})), rulesDeps()));
     if (route === 'hall' && request.method === 'POST') return json(await hallRoute(env, await request.json().catch(() => ({})), hallDeps()));
     if (route === 'jobs' && request.method === 'POST') return json(await jobsRoute(env, await request.json().catch(() => ({})), jobsDeps()));
     if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
@@ -228,6 +230,8 @@ const seasonDeps = () => ({
   USERNAME, isOwner: u => isRealOwner(u),     // (giving someone XP: the real Owner only, not Co-Owners)
   yearOver, isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)
 });
+// The Realtime Database's rules (functions/_lib/frixion-rules.js): the root Owner's Publish Rules button
+const rulesDeps = () => ({ caller, mine, fsGetMany, resolveEffectiveUser, isRoot: isRootOwner, fail, slowDown, googleToken });
 // Yearly Overviews (functions/_lib/frixion-recap.js)
 const recapDeps = env => ({
   caller, mine, fsGetMany, fsCommit, setDocWrite, fail, slowDown, resolveEffectiveUser, isOwner: u => isRealOwner(u), eggTiers: EGGS, isRoot: isRootOwner, dbCall: (name, args) => callDb(env, name, args),
