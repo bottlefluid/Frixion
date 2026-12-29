@@ -7,6 +7,9 @@
 //   golden  April: one hour a day in which all XP counts double. The hour is picked from the date, the same for everyone
 //   choose  May: { level: [three items] } on the free row. You take one, and the two you left come back after the last level,
 //           one pair with each endless reward
+//   dig     June: a field with as many squares as the pass has levels. Every level is one dig, and you pick the square. Where
+//           everything lies is rolled once for each player and kept in their document, so the page only ever learns what's
+//           under a square after it was dug up. Whoever finishes the pass has dug up all of it
 // Server-only, like the months themselves: the page learns about all of it from the status answer.
 import { hash32, rng } from '../../holiday-data.js';
 
@@ -20,16 +23,19 @@ export function extraReward(season, row, n) {
   return !x ? null : x.item ? { t: 'item', id: x.item } : x.units ? { t: 'gubby', units: x.units } : { t: 'orbs', n: x.orbs };
 }
 // Every limited item a season has beside its two rows and its title
-export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean))];
+export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : [])];
 
 // ---------- What a player's document keeps of it ----------
 // c: the level already added to everyone's total. g: goals claimed. h: steps of the path opened. m: what was chosen, by level.
-// gh / gk: Golden Hours you were there for, and the last one's day
+// gh / gk: Golden Hours you were there for, and the last one's day. dg: the squares dug up, in that order. df: what lies where
+// (at: the first square of each find, o: what the other squares hold, a letter each)
 export function keptExtras(v) {
   const o = {};
   if (Array.isArray(v.g)) o.g = v.g.filter(n => Number.isInteger(n) && n > 0);
   for (const k of ['c', 'h', 'gh', 'gk']) if (v[k] !== undefined) o[k] = Math.floor(num(v[k]));
   if (v.m && typeof v.m === 'object' && !Array.isArray(v.m)) o.m = Object.fromEntries(Object.entries(v.m).filter(([k, id]) => /^\d+$/.test(k) && typeof id === 'string'));
+  if (Array.isArray(v.dg)) o.dg = [...new Set(v.dg.filter(n => Number.isInteger(n) && n >= 0))];
+  if (v.df && Array.isArray(v.df.at) && v.df.at.every(n => Number.isInteger(n) && n >= 0) && typeof v.df.o === 'string') o.df = { at: v.df.at, o: v.df.o };
   return o;
 }
 
@@ -61,6 +67,48 @@ export function leftAt(season, st, k) {
   const lv = chooseLevels(season)[k - 1], took = lv && (st.m || {})[lv];
   return took ? season.choose[lv].filter(id => id !== took) : [];
 }
+
+// ---------- Treasure Dig ----------
+// season.dig: { w, h, finds: [{ id, name, w, h, item }], ones: [{ n: how many squares, orbs | units | item }] }. A find covers
+// several squares, and you get its item once all of them are dug up.
+export const digsLeft = (season, st, level) => (season.dig ? Math.max(0, Math.min(level, season.dig.w * season.dig.h) - (st.dg || []).length) : 0);
+const overAll = ({ w }, find, at) => Array.from({ length: find.w * find.h }, (_, j) => at + Math.floor(j / find.w) * w + j % find.w);
+// A new field: the biggest find first, each one anywhere it still fits. roll: true luck, 0 to 1
+export function newField(dig, roll) {
+  const { w, h, finds, ones } = dig, any = n => Math.floor(roll() * n), order = finds.map((_, k) => k).sort((a, b) => finds[b].w * finds[b].h - finds[a].w * finds[a].h);
+  for (;;) {
+    const at = [], full = new Set();
+    for (const k of order) {
+      const f = finds[k], free = Array.from({ length: w * h }, (_, i) => i).filter(i => i % w + f.w <= w && Math.floor(i / w) + f.h <= h && !overAll(dig, f, i).some(j => full.has(j)));
+      if (!free.length) break;
+      at[k] = free[any(free.length)]; overAll(dig, f, at[k]).forEach(j => full.add(j));
+    }
+    if (full.size !== finds.reduce((a, f) => a + f.w * f.h, 0)) continue;     // (one didn't fit: once more from the start)
+    const left = ones.flatMap((x, k) => Array(x.n).fill(k.toString(36)));
+    for (let i = left.length - 1; i > 0; i--) { const j = any(i + 1); [left[i], left[j]] = [left[j], left[i]]; }
+    return { at, o: left.join('') };
+  }
+}
+// What's under each square: { k, x, y } (a piece of find k) or { one: a small reward }
+export function squaresOf(dig, df) {
+  const all = Array(dig.w * dig.h).fill(null); let n = 0;
+  dig.finds.forEach((f, k) => overAll(dig, f, df.at[k]).forEach((i, j) => { all[i] = { k, x: j % f.w, y: Math.floor(j / f.w) }; }));
+  return all.map(s => s || { one: dig.ones[parseInt(df.o[n++], 36)] });
+}
+const oneReward = x => (x.item ? { t: 'item', id: x.item } : x.units ? { t: 'gubby', units: x.units } : { t: 'orbs', n: x.orbs });
+const wholeFind = (dig, st, k) => overAll(dig, dig.finds[k], st.df.at[k]).every(i => st.dg.includes(i));
+// Digs these squares up (none of them was yet) -> the rewards that gives
+export function digUp(season, st, list, roll) {
+  if (!st.df) st.df = newField(season.dig, roll);
+  const all = squaresOf(season.dig, st.df), out = [];
+  for (const i of list) {
+    st.dg = [...(st.dg || []), i];
+    const s = all[i];
+    if (s.one) out.push(oneReward(s.one)); else if (wholeFind(season.dig, st, s.k)) out.push({ t: 'item', id: season.dig.finds[s.k].item });
+  }
+  return out;
+}
+export const closedSquares = (season, st) => Array.from({ length: season.dig.w * season.dig.h }, (_, i) => i).filter(i => !(st.dg || []).includes(i));
 
 // ---------- The puzzles of the hidden path ----------
 // Each kind: make(n, how much it is mixed, R) -> what the page gets, and key: one way to solve it (only for the tests).
@@ -138,6 +186,15 @@ export function extraView(season, st, { name, level, all, now }, show) {
   if (season.path) {
     const done = num(st.h), open = done < season.path.steps.length && level >= pathLevel(done + 1), p = open ? puzzleOf(name, season, done + 1) : null;
     out.path = { done, steps: season.path.steps.map((x, i) => ({ level: pathLevel(i + 1), r: show(extraReward(season, 'h', i + 1)) })), puzzle: p && { kind: p.kind, n: p.n, t: p.t, ...(p.src !== undefined ? { src: p.src } : {}) } };
+  }
+  if (season.dig) {
+    const { w, h, finds } = season.dig, dug = st.dg || [], all = st.df ? squaresOf(season.dig, st.df) : [];
+    out.dig = {
+      w, h, left: digsLeft(season, st, level),
+      dug: dug.map(i => (all[i].one ? { i, r: show(oneReward(all[i].one)) } : { i, k: all[i].k, x: all[i].x, y: all[i].y })),
+      finds: finds.map((f, k) => ({ id: f.id, name: f.name, w: f.w, h: f.h, have: dug.filter(i => all[i].k === k).length, r: show({ t: 'item', id: f.item }) })),
+    };
+    out.own = out.dig.left;     // (what waits in the month's own part: the number at the Seasonal Pass's button counts it)
   }
   return out;
 }

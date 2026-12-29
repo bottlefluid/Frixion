@@ -36,8 +36,9 @@ import { FEBRUARY, LUNAR_PACK } from './frixion-lunar.js';
 import { MARCH, OVERGROWN_PACK } from './frixion-overgrown.js';
 import { APRIL, MEADOW_PACK } from './frixion-meadow.js';
 import { MAY, HEIST_PACK } from './frixion-heist.js';
+import { JUNE, SAND_PACK } from './frixion-sandcastle.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
-import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves } from './frixion-season-extra.js';
+import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -96,7 +97,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -153,7 +154,7 @@ const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === i
 // ---------- Counters ----------
 // (every list a Shop item can end up in. An item counts when it's there: one still on its way could be cancelled again)
 export const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts', 'ownedAvatar'];
-const NOT_BOUGHT = /^lim_[dgjceloahrv]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const NOT_BOUGHT = /^lim_[dgjceloahrvb]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
@@ -313,7 +314,7 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK };
+export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({
@@ -357,7 +358,7 @@ function viewOf(doc, ctx, news = []) {
   }
   const last = SEASONS.find(s => now >= s.until && now < s.until + CLAIM_AFTER);
   if (last && doc.s[last.id] || last && gameXpOf(day, last.id)) {
-    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus, ctx.all).length + endlessReady(st, at);
+    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus, ctx.all).length + endlessReady(st, at) + digsLeft(last, st, at.level);
     if (n) res.prev = { id: last.id, name: last.name, month: last.month, ready: n, until: last.until + CLAIM_AFTER };
   }
   const waiting = b => (now >= b.earnFrom && now < b.openUntil && doc[b.id] ? Math.max(0, num(doc[b.id].n) - num(doc[b.id].o)) : 0);
@@ -472,7 +473,7 @@ export async function seasonRoute(env, body, deps) {
     if (action === 'claim' && row !== 'e' && !rewardOf(season, row, level)) fail(404, 'There\'s no reward there.');
     return go(c => {
       const st = seasonState(c.doc, season.id), xp = levelOf(totalXp(c.doc, season.id, c.day), season), at = xp.level, plus = !!c.plan && c.plan.rank >= PLUS_RANK;
-      let list = [], endless = 0;
+      let list = [], endless = 0, digs = 0;
       if (row === 'e' && action === 'claim') {
         endless = endlessReady(st, xp);
         if (!endless) fail(409, at < season.levels ? 'Finish the whole pass first.' : 'Nothing to claim right now.');
@@ -489,9 +490,11 @@ export async function seasonRoute(env, body, deps) {
         // (what has to be chosen is left out, except once the pass is over: then it's the first one you don't have)
         list = readyLevels(season, st, at, plus, c.all).filter(([r, lv]) => now >= season.until || r !== 'f' || !(season.choose || {})[lv]);
         endless = endlessReady(st, xp);
-        if (!list.length && !endless) fail(409, 'Nothing to claim right now.');
+        digs = now >= season.until ? digsLeft(season, st, at) : 0;     // (the field is closed then: what you could still dig up comes along)
+        if (!list.length && !endless && !digs) fail(409, 'Nothing to claim right now.');
       }
-      const got = { orbs: endless * ENDLESS.orbs, units: 0, items: [] }, n = list.length + endless;
+      const got = { orbs: endless * ENDLESS.orbs, units: 0, items: [] }, n = list.length + endless + digs;
+      if (digs) for (const w of digUp(season, st, closedSquares(season, st).slice(0, digs), roll)) { if (w.t === 'orbs') got.orbs += w.n; else if (w.t === 'gubby') got.units += w.units; else got.items.push(w.id); }
       for (const [r, lv] of list) {
         const w = rewardOf(season, r, lv);
         if (w.t === 'pick') {
@@ -599,6 +602,22 @@ export async function seasonRoute(env, body, deps) {
       if (w.t === 'orbs') c.orbs += w.n; else if (w.t === 'gubby') c.units += w.units; else c.items.push(w.id);
       return { got: { n: 1, endless: 0, orbs: w.t === 'orbs' ? w.n : 0, gubby: w.t === 'gubby' ? gubbyText(w.units) : '', items: w.t === 'item' ? [{ cat: limitedItemById(w.id).cat, id: w.id }] : [] } };
     }, 'open that');
+  }
+
+  // June's Treasure Dig: the squares you picked, up to 10 in one go
+  if (action === 'dig') {
+    const season = seasonAt(now), list = Array.isArray(b.at) ? b.at : [];
+    if (!season || !season.dig) fail(410, 'There\'s nothing to dig up right now.');
+    if (!list.length || list.length > 10 || new Set(list).size !== list.length || !list.every(i => Number.isInteger(i) && i >= 0 && i < season.dig.w * season.dig.h)) fail(400, 'Pick a square first.');
+    return go(c => {
+      const st = seasonState(c.doc, season.id), left = digsLeft(season, st, levelOf(totalXp(c.doc, season.id, c.day), season).level);
+      if (list.some(i => (st.dg || []).includes(i))) fail(409, 'That square is already dug up.');
+      if (left < list.length) fail(403, left ? 'You don\'t have that many digs left.' : 'You get your next dig with your next level.');
+      const got = { orbs: 0, units: 0, items: [] };
+      for (const w of digUp(season, st, list, roll)) { if (w.t === 'orbs') got.orbs += w.n; else if (w.t === 'gubby') got.units += w.units; else got.items.push(w.id); }
+      c.orbs += got.orbs; c.units += got.units; c.items.push(...got.items); c.title = 'Dug up in the Seasonal Pass';
+      return { got: { n: list.length, endless: 0, orbs: got.orbs, gubby: got.units ? gubbyText(got.units) : '', items: got.items.map(id => ({ cat: limitedItemById(id).cat, id })) } };
+    }, 'dig that up');
   }
 
   if (action === 'open') {

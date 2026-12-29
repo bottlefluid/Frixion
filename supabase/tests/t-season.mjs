@@ -160,8 +160,10 @@ section('3. Nothing of New Years or a later pass comes out early');
   check('no page mentions February\'s files or its theme', own.every(f => served.includes(f)) && tells.length === 0, tells);
   const ownM = ['season-overgrown.js', 'season-overgrown.css', 'season-fx-4.js'], tellsM = served.filter(f => !ownM.includes(f) && /[Oo]vergrown|season-fx-4|shop-anim-(fireflies|leaves)\b/.test(text[f]));
   check('no page mentions March\'s files or its theme', ownM.every(f => served.includes(f)) && tellsM.length === 0, tellsM);
-  const ownV = ['season-heist.js', 'season-heist.css', 'season-fx-6.js', 'season-art-6.js'], tellsV = served.filter(f => !ownV.includes(f) && /[Hh]eist|season-(fx|art)-6|lim_v_|shop-anim-(laserbeams|planlines|golddust)/.test(text[f]));
+  const ownV = ['season-heist.js', 'season-heist.css', 'season-fx-6.js', 'season-art-6.js'], tellsV = served.filter(f => ![...ownV, 'season-art-7.js'].includes(f) && /[Hh]eist|season-(fx|art)-6|lim_v_|shop-anim-(laserbeams|planlines|golddust)/.test(text[f]));
   check('no page mentions May\'s files or its theme', ownV.every(f => served.includes(f)) && tellsV.length === 0, tellsV);
+  const ownB = ['season-sandcastle.js', 'season-sandcastle.css', 'season-fx-7.js', 'season-art-7.js'], tellsB = served.filter(f => !ownB.includes(f) && /season-sandcastle|sp-sandcastle|Treasure Dig|season-(fx|art)-7|lim_b_|shop-anim-(lagoonlight|eveningswell|glowtide)/.test(text[f]));
+  check('no page mentions June\'s files or its part', ownB.every(f => served.includes(f)) && tellsB.length === 0, tellsB);
   at(ET(2027, 1, 1));
   r = await raw('season-items'); const j = await r.json();
   check('at midnight they\'re all there', r.status === 200 && j.items.length === NY.NEWYEAR_ITEMS.length && j.items.length >= 70 && /max-age=86400/.test(r.headers.get('Cache-Control')));
@@ -657,6 +659,55 @@ section('9f. May: The Heist, choose 1 of 3');
   check('in the week after, Claim All takes the first of the three', x.status === 200 && (await has('Ned')).has(C[10][0]) && (await has('Ned')).size === 1, x.error);
   check('after that week it\'s closed', (at(ET(2027, 6, 9)), (await choose('Hal', 30, C[30][0])).status === 410));
 }
+// ---------------------------------------------------------------- 9g
+section('9g. June: Sandcastle, Treasure Dig');
+{
+  const SA = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-sandcastle.js').href), I = SA.SAND_PACK.items, D = SA.JUNE.dig, MIDNIGHT = ET(2027, 5, 31, 23), id = '2027-06', ALL = D.w * D.h;     // (summer time)
+  const SECRET = /lim_b_|2027-06|[Ss]andcastle|Treasure Dig/;
+  at(MIDNIGHT - 60000);
+  const before = [JSON.stringify(await season('Kim')), JSON.stringify(await call('holiday', { token: T.Kim, action: 'status' })), await (await raw('season-log')).text()];
+  check('not a word about any of it one minute before', !before.some(t => SECRET.test(t)) && (await pack(id)).status === 404 && (await season('Kim', 'dig', { at: [0] })).status === 410, before.map(t => (t.match(SECRET) || [])[0]));
+  at(MIDNIGHT); let x = await season('Kim');
+  check('at midnight: 115 levels, its own look, a closed field', x.season.id === id && x.season.levels.length === 116 && x.season.theme === 'sandcastle' && x.dig.w * x.dig.h === 115 && x.dig.dug.length === 0 && x.dig.finds.every(f => f.have === 0), x.season && [x.season.id, x.season.theme]);
+  check('...and the Update Log has it', /Sandcastle/.test(await (await raw('season-log')).text()));
+  const file = s => ROOT + s.replace('./', '').split('?')[0], j = await (await pack(id)).json();
+  check('the files with its look exist, and 48 items are out', [x.season.look.js, x.season.look.css, j.fx].every(f => fs.existsSync(file(f))) && j.items.filter(i => /^lim_b_/.test(i.id)).length === 48, x.season.look);
+  const ids = (s, re) => [...s.matchAll(re)].map(m => m[1]), loose = I.filter(i => i.art && (ids(i.art, / id="([^"]+)"/g).some(v => !v.startsWith(i.id)) || [...ids(i.art, /url\(#([^)]+)\)/g), ...ids(i.art, /href="#([^"]+)"/g)].some(v => !i.art.includes(' id="' + v + '"')))).map(i => i.id);
+  check('every drawing brings its own parts, under its own name', !loose.length, loose);
+  check('plain text: no emoji, no dash, no idea left open', I.every(i => i.name && i.desc && i.desc.endsWith('.') && !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u2013\u2014]|undefined|NaN/u.test(JSON.stringify(i))));
+  check('every effect has its drawing', I.filter(i => i.cat === 'profile_effects').length === 5 && I.filter(i => i.cat === 'profile_effects').every(i => fs.readFileSync(file(j.fx), 'utf8').includes(`'${i.fx}': {`)));
+  check('the finds and the small rewards fill the field exactly', D.finds.reduce((a, f) => a + f.w * f.h, 0) + D.ones.reduce((a, o) => a + o.n, 0) === ALL && ALL === SA.JUNE.levels);
+  // digging
+  at(ET(2027, 6, 10, 12)); const june = S.seasonAt(ET(2027, 6, 10, 12)), lvXp = lv => Array.from({ length: lv }, (_, i) => S.xpNeed(i + 1, june)).reduce((a, b) => a + b, 0);
+  const dig = (who, list) => season(who, 'dig', { at: list }), has = async who => Object.values(await doc('users/' + who)).filter(Array.isArray).flat().filter(v => /^lim_b_/.test(v)), kept = async who => (await doc('referralCodes/season_' + who)).s[id];
+  const clock = Date.now, minute = () => { const by = Date.now() - clock() + 61000; Date.now = () => clock() + by; };   // (60 calls a minute are the most)
+  await setXp('Oda', id, 0); x = await season('Oda'); const lv0 = x.xp.level; for (let i = 0; i < lv0; i++) await dig('Oda', [i]); check('one dig for each level, no more', lv0 < 3 && (await kept('Oda')).dg.length === lv0 && (await dig('Oda', [50])).status === 403, lv0);
+  await setXp('Kim', id, lvXp(12)); x = await season('Kim'); check('level 12: 12 digs, and the number at the button counts them', x.dig.left === 12 && x.own === 12);
+  const bad = []; for (const l of [undefined, null, [], 5, 'x', [-1], [115], [1.5], ['3'], [2, 2], [null], [[1]], { 0: 1, length: 1 }, [NaN], Array.from({ length: 11 }, (_, i) => i)]) { const r = await dig('Kim', l); if (r.status !== 400) bad.push([JSON.stringify(l), r.status]); }
+  check('no square, one outside, half a one, twice the same, text, eleven: refused', !bad.length && !(await kept('Kim')).df, bad);
+  let o = await orbs('Kim'); x = await dig('Kim', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  check('ten squares at once', x.status === 200 && x.dig.left === 2 && x.dig.dug.length === 10 && await orbs('Kim') === o + x.got.orbs, x.error);
+  check('a page only learns about squares that are open', x.dig.dug.every(d => d.i < 10 && (d.r || d.k !== undefined)) && !/"(df|dg|at|o)":/.test(JSON.stringify(x.dig)), x.dig);
+  check('the same square twice: refused', (await dig('Kim', [4])).status === 409 && (await dig('Kim', [20, 4])).status === 409 && (await season('Kim')).dig.left === 2);
+  check('more than there are digs: refused, and none is used up', (await dig('Kim', [20, 21, 22])).status === 403 && (await season('Kim')).dig.left === 2);
+  minute(); let race = await Promise.all(Array.from({ length: 6 }, () => dig('Kim', [30]))); check('one square, six tabs at once: once', race.filter(r => r.status === 200).length === 1 && (await season('Kim')).dig.left === 1, race.map(r => r.status));
+  race = await Promise.all([40, 41, 42, 43].map(i => dig('Kim', [i]))); check('one dig left, four squares at once: one', race.filter(r => r.status === 200).length === 1 && (await season('Kim')).dig.left === 0, race.map(r => r.status));
+  // the whole field: everything is found exactly once
+  await setXp('Kim', id, lvXp(115)); o = await orbs('Kim'); let sum = 0, units = 0; const items = [], open = new Set((await season('Kim')).dig.dug.map(d => d.i)), gu = async () => Number((await doc('gubby_users/Kim') || {}).units || 0);
+  const rest = Array.from({ length: ALL }, (_, i) => i).filter(i => !open.has(i)); while (rest.length) { x = await dig('Kim', rest.splice(0, 10)); if (x.status !== 200) break; sum += x.got.orbs; items.push(...x.got.items.map(i => i.id)); }
+  const want = [...D.finds, ...D.ones].map(f => f.item).filter(Boolean).sort(), mine = await has('Kim');
+  check('level 115: the whole field is open, every find is there', x.status === 200 && x.dig.left === 0 && x.dig.dug.length === ALL && x.dig.finds.every(f => f.have === f.w * f.h), x.error);
+  check('all 10 items once, and the Orbs are what the field holds', mine.slice().sort().join() === want.join() && new Set(items).size === items.length && x.dig.dug.reduce((a, d) => a + (d.r && d.r.t === 'orbs' ? d.r.n : 0), 0) === D.ones.reduce((a, q) => a + (q.orbs || 0) * q.n, 0) && await orbs('Kim') === o + sum, [mine, sum]);
+  check('and nothing is left to dig', (await dig('Kim', [0])).status === 409);
+  x = await season('Kim', 'claim_all', { season: id }); const h = new Set(await has('Kim')); check('Claim All: the free row and the title', x.status === 200 && h.has('lim_b_dc_shells') && h.has('lim_b_ti_builder') && h.has('lim_b_dc_castle') === x.plan.plus, [x.error, x.plan, [...h].length]);
+  // two players, two fields; and it never changes
+  minute();   await setXp('Ned', id, lvXp(30)); await setXp('Hal', id, lvXp(30)); await dig('Ned', [0]); await dig('Hal', [0]); const a = await kept('Ned'), b = await kept('Hal');
+  check('every player has another field', JSON.stringify(a.df) !== JSON.stringify(b.df)); await dig('Ned', [1, 2, 3]); check('...which stays as it is', JSON.stringify((await kept('Ned')).df) === JSON.stringify(a.df) && (await kept('Ned')).dg.length === 4);
+  // over: digs that are left come along with Claim All
+  o = await orbs('Ned'); at(ET(2027, 7, 3)); check('in July the field is closed', (await dig('Ned', [50])).status === 410);
+  x = await season('Ned', 'claim_all', { season: id }); check('in the week after, Claim All digs up the 26 that were left', x.status === 200 && (await kept('Ned')).dg.length === 30 && await orbs('Ned') > o, x.error);
+  check('after that week it\'s closed', (at(ET(2027, 7, 9)), (await season('Hal', 'claim_all', { season: id })).status === 410)); Date.now = clock;
+}
 // ---------------------------------------------------------------- 10
 section('10. Found in the sweep (2026-12-23)');
 {
@@ -713,7 +764,7 @@ section('11. The Owner\'s test: any date, only for them, and nothing real');
   for (const n of ['Ann', 'Ops', 'Coo', 'Fake']) for (const a of ['test', 'test_go', 'test_stop', 'test_xp', 'test_gifts', 'test_quests', 'test_plus', 'month', 'log']) { const r = await t(n, a, { at: ET(2027, 4, 1), xp: 5, m: '2027-04' }); if (r.status !== 403 || JSON.stringify(r).length > 60) check(`${n} can't use ${a}`, false, r); }
   check('nobody else can use any part of it, not even another Owner', !(await doc('referralCodes/seasontest_Fake')) && !(await doc('referralCodes/seasontest_Coo')));
   await season('Root'); const real = await keep();
-  let x = await t('Root', 'test'); check('the list: 6 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 6 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,easter' && x.events.every(e => e.until > e.from), x.events);
+  let x = await t('Root', 'test'); check('the list: 7 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 7 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,easter' && x.events.every(e => e.until > e.from), x.events);
   check('nothing can be tried before a test runs', (await t('Root', 'test_xp', { xp: 5 })).status === 409 && (await t('Root', 'month', { m: '2027-04' })).status === 409);
   for (const bad of [0, NaN, 'x', ET(2030, 1, 1), ET(2020, 1, 1)]) check(`not a date it takes: ${bad}`, (await t('Root', 'test_go', { at: bad })).status === 400);
   x = await t('Root', 'test_go', { at: ET(2027, 4, 1, 12) }); check('it starts', x.status === 200 && x.on === true);

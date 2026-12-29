@@ -335,7 +335,7 @@ function passHTML(s) {
   if (se.boost > 1) chips.push(`<span class="sp-chip is-boost" title="${esc(se.boostWhy)}"><b>${se.boost}x XP</b> for everyone</span>`);
   if (plan.mult > 1) chips.push(`<span class="sp-chip is-boost"><b>${plan.mult}x XP</b> with ${esc(plan.name)}</span>`);
   if (plan.plus) chips.push(`<span class="sp-chip is-plus">${CHECK} Seasonal Pass+</span>`);
-  const last = lastOf(s), next = x.level < last, en = se.endless, choose = num(s.choose), all = num(s.ready) - choose, gold = s.golden;
+  const last = lastOf(s), next = x.level < last, en = se.endless, choose = num(s.choose), all = num(s.ready) - choose, gold = s.golden, more = look.more ? look.more(s) : null;
   if (gold && gold.on) chips.push(`<span class="sp-chip is-boost is-gold"><b>2x XP</b> for <b data-fx-until="${gold.until}">${F.left(gold.until - F.now())}</b></span>`);
   return `<div class="sp-page sp-${lookName(se)}">
     <header class="sp-hero">${look.scene(s)}${look.air}
@@ -343,7 +343,7 @@ function passHTML(s) {
         <h2 class="sp-title">${esc(se.name)}</h2><p class="sp-blurb">${esc(se.month)} Seasonal Pass. ${esc(se.blurb)}</p><div class="sp-chips">${chips.join('')}</div>
         <div class="sp-lvl"><div class="sp-lvl-b">${look.badge}<span><i>Level</i><b>${x.level}</b></span></div>
           <div class="sp-lvl-t"><div class="sp-lvl-n">${next ? `<b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to level ${x.level + 1}` : `Pass finished. <b>${x.into.toLocaleString()}</b> / ${x.need.toLocaleString()} XP to ${fmtOrbs(en.orbs)} more Orbs`}</div>${barHTML(x.into, x.need)}
-          ${s.ready ? `<div class="sp-lvl-go">${all ? `<button type="button" class="sp-btn" data-sv="claim-all"${P.busy ? ' disabled' : ''}>${all === 1 ? 'Claim 1 reward' : `Claim all ${all.toLocaleString()} rewards`}</button>` : ''}${choose ? `<button type="button" class="sp-btn${all ? ' is-quiet' : ''}" data-sv="choose">${choose === 1 ? 'Choose 1 reward' : `Choose ${choose} rewards`}</button>` : ''}</div>` : ''}</div></div>
+          ${s.ready || more ? `<div class="sp-lvl-go">${all ? `<button type="button" class="sp-btn" data-sv="claim-all"${P.busy ? ' disabled' : ''}>${all === 1 ? 'Claim 1 reward' : `Claim all ${all.toLocaleString()} rewards`}</button>` : ''}${choose ? `<button type="button" class="sp-btn${all ? ' is-quiet' : ''}" data-sv="choose">${choose === 1 ? 'Choose 1 reward' : `Choose ${choose} rewards`}</button>` : ''}${more ? `<button type="button" class="sp-btn${all || choose ? ' is-quiet' : ''}" data-sv="to" data-to="${more.to}">${esc(more.text)}</button>` : ''}</div>` : ''}</div></div>
       </div>
       <aside class="sp-stage" aria-live="polite">${stageHTML(s)}</aside>
     </header>
@@ -454,7 +454,7 @@ function chooseNext(lv) {
 }
 // What a month's own part (LOOK.extra and LOOK.wire in its file) works with: the element is .sp-own, own() its memory
 const OWN = {
-  F, num, plural, say, once: (b, f) => once(b, f), esc: v => esc(v), orbs: n => fmtOrbs(n), rewardArt, rewardName, tileArt, itemOf, kindOf, CHECK, LOCK, still: () => fxStill(), own: () => P.own, busy: () => !!P.busy, paint: () => paintPass(), pickLevels, tookAt, stateOf, rewardAt,
+  F, num, plural, say, once: (b, f) => once(b, f), esc: v => esc(v), orbs: n => fmtOrbs(n), rewardArt, rewardName, tileArt, itemOf, kindOf, CHECK, LOCK, still: () => fxStill(), stills: el => wireFxPreviews(el), own: () => P.own, busy: () => !!P.busy, paint: () => paintPass(), pickLevels, tookAt, stateOf, rewardAt,
   claim, call: async (action, body) => { const j = await F.call(action, body); if (j.got) markOwned(j.got.items); return j; }, behind,
   got: (g, title) => { const list = g.items.map(i => ({ t: 'item', ...i })); if (g.orbs) list.push({ t: 'orbs', n: g.orbs }); if (g.gubby) list.push({ t: 'gubby', n: g.gubby }); showGot(list, title); },
 };
@@ -812,6 +812,7 @@ document.addEventListener('click', e => {
   else if (act === 'goal') claim({ action: 'claim', season: P.season, row: 'g', level: num(b.dataset.n) });
   else if (act === 'claim-here') { const c = b.closest('.sp-cell'); P.sel = { row: c.dataset.row, lv: num(c.dataset.lv) }; claim({ action: 'claim', season: P.season, row: c.dataset.row, level: num(c.dataset.lv) }); }
   else if (act === 'claim') claim({ action: 'claim', season: P.season, row: P.sel.row, level: P.sel.lv, ...(b.dataset.pick ? { pick: b.dataset.pick } : {}) });
+  else if (act === 'to') { const to = P.el.querySelector(b.dataset.to); if (to) to.scrollIntoView({ behavior: fxStill() ? 'auto' : 'smooth', block: to.offsetHeight > P.el.clientHeight ? 'start' : 'center' }); }
   else if (act === 'claim-all') claim({ action: 'claim_all', season: P.season });
   else if (act === 'claim-prev') claim({ action: 'claim_all', season: F.state().prev.id });
   else if (act === 'plans') openPremiumModal();

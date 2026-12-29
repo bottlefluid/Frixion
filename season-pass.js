@@ -6,7 +6,7 @@
 // Loaded deferred after script.js, before shop-plus.js and shop-holiday.js, which use window.FxSeason.
 (() => {
   'use strict';
-  const VIEW = './season-view.js?v=9', CSS = 'season.css?v=4';
+  const VIEW = './season-view.js?v=10', CSS = 'season.css?v=4';
   const RECAP = './recap.js?v=4', RECAP_CSS = 'recap.css?v=2';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
   const T = { el: null };                                // the Owner's test: its bar at the top
@@ -124,7 +124,7 @@
       say(`${fmtOrbs((j.xp.endless - (before.xp.endless || 0)) * j.season.endless.orbs)} more Orbs are ready to claim in the Seasonal Pass.`);
     }
   }
-  const ready = () => (S.st ? (S.st.ready || 0) + (S.st.prev ? S.st.prev.ready : 0) : 0);
+  const ready = () => (S.st ? (S.st.ready || 0) + (S.st.own || 0) + (S.st.prev ? S.st.prev.ready : 0) : 0);
   function badge() {
     const b = document.getElementById('pass-ready-badge'), n = ready();
     if (b) { b.classList.toggle('hidden', !n); b.textContent = n > 99 ? '99+' : n; }
