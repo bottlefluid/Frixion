@@ -304,7 +304,7 @@ check('...and -1 in it takes a built-in item off sale', x.status === 404, x);
 await put('shopPrices/builtin', { v: '9.9.9', p: { themes: { plain: 200 }, nameplates: { wave: 100 } } });
 
 section('Buy All, cards, discounts and gifts');
-const fin = await person('Fin', { buffs: { given: 10000, got: 0, gifts: 3, gotGifts: 0 } });   // (the Blessing of Giving II: 4% off)
+const fin = await person('Fin', { buffs: { given: 10000, got: 0, gifts: 3, gotGifts: 0, giving: { t: 2, until: Date.now() + 1e6 } } });   // (the Blessing of Giving II: 4% off)
 x = await call('buyall', { token: fin, cat: 'avatar', ids: [FACE, 'hat1', 'glb1', 'nope'] }); p = await doc('users/Fin');
 check('Buy All: the two that are for sale, 4% off each (7,200 + 288)', x.ok && x.total === 7488 && same(x.bought, [FACE, 'hat1']) && same(p.ownedAvatar, [FACE, 'hat1']) && p.orbs === 50000 - 7488 - fee(7488), x);
 x = await call('buyall', { token: fin, cat: 'avatar', ids: [FACE, 'hat1'] });

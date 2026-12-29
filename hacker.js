@@ -365,19 +365,22 @@ function removeJailWindow() {
   if (w) w.remove();
 }
 
+const JAIL_HITS = 1000000;   // (#155; as in functions/_lib/frixion-jail.js)
 function cellWindowSvg(clicks, open = false) {
-  if (open) clicks = 1000;
+  if (open) clicks = JAIL_HITS;
   clicks = Math.floor(clicks);
-  const brokenAll = clicks >= 1000;
-  const s3 = clicks >= 750;
-  const s2 = clicks >= 500;
-  const s1 = clicks >= 250;
+  const brokenAll = clicks >= JAIL_HITS;
+  const s3 = clicks >= JAIL_HITS * .75;
+  const s2 = clicks >= JAIL_HITS * .5;
+  const s1 = clicks >= JAIL_HITS * .25;
   const stageLabel = open
     ? "The window is open. Click to escape."
     : brokenAll
     ? 'All bars broken. Click once more to escape.'
-    : `Barred Cell Window (${clicks}/1,000 hits${s3 ? ' · Nearly broken' : s2 ? ' · Heavy damage' : s1 ? ' · Cracked' : ''})`;
-  const crackSvg = s1 ? '<path d="M18 14l9 14-6 18M92 18l-10 16 8 15" stroke="#dc2626" stroke-width="1.6" fill="none" opacity=".75"/>' : '';
+    : `Barred Cell Window (${clicks.toLocaleString()}/${JAIL_HITS.toLocaleString()} hits${s3 ? ' · Nearly broken' : s2 ? ' · Heavy damage' : s1 ? ' · Cracked' : ''})`;
+  // fine cracks that grow with every hit, long before the first bar gives way
+  const grown = Math.round(100 * Math.min(1, clicks / (JAIL_HITS * .75)) ** .3), hair = brokenAll ? '' : ['M9 60l9 4 5 11 10 3 7 9', 'M115 30l-8 5-3 10-9 4-3 9', 'M52 9l3 8-6 7 4 9'].map(d => `<path d="${d}" pathLength="100" stroke-dasharray="${grown} 200" stroke="#94a3b8" stroke-width="1.1" fill="none" stroke-linejoin="round"/>`).join('');
+  const crackSvg = hair + (s1 ? '<path d="M18 14l9 14-6 18M92 18l-10 16 8 15" stroke="#dc2626" stroke-width="1.6" fill="none" opacity=".75"/>' : '');
   const bars = [26, 44, 62, 80, 98].map((x, idx) => {
     if (brokenAll) {
       return `<rect x="${x - 2}" y="8" width="4" height="9" fill="#64748b" rx="1"/><rect x="${x - 2}" y="79" width="4" height="9" fill="#64748b" rx="1"/>`;
@@ -438,7 +441,7 @@ const fmtPow = p => String(Math.round(p * 10) / 10);
 // The count shown: the server's last word plus what was clicked since (by the click power shown).
 function jailClicksShown() {
   const srv = Number(st.data && st.data.jail && st.data.jail.clicks) || 0;
-  return Math.min(1000, srv + st.clickQueueEst + st.clickInflightEst);
+  return Math.min(JAIL_HITS, srv + st.clickQueueEst + st.clickInflightEst);
 }
 
 function paintJailWindow() {
@@ -476,14 +479,14 @@ function renderJailWindowInChat() {
       st.jwTookOver = false;
       const f = fxJail();
       if (!f || typeof f.handlePointerDown !== 'function' || !window.isJailedClient() || st.escapeBusy) return;
-      if (jailWindowOpenNow() || jailClicksShown() >= 1000) return;   // that click is the escape
+      if (jailWindowOpenNow() || jailClicksShown() >= JAIL_HITS) return;   // that click is the escape
       try { st.jwTookOver = f.handlePointerDown(ev, box, sendJailClicks) === true; } catch (_) { st.jwTookOver = false; }
     });
     box.addEventListener('click', ev => {
       if (st.jwTookOver && ev.detail !== 0) { st.jwTookOver = false; return; }   // (a keyboard press has detail 0)
       st.jwTookOver = false;
       if (!window.isJailedClient() || st.escapeBusy) return;
-      if (jailWindowOpenNow() || jailClicksShown() >= 1000) { jailEscapeFlow(); return; }
+      if (jailWindowOpenNow() || jailClicksShown() >= JAIL_HITS) { jailEscapeFlow(); return; }
       queueJailClicks(1, fxJailOd());
     });
   }
@@ -500,17 +503,17 @@ function sendJailClicks(delta, od) {
 
 function queueJailClicks(n, od) {
   if (!st.data || !st.data.jail) return;
-  if (jailClicksShown() >= 1000) return;   // all bars down: the next click is the escape
+  if (jailClicksShown() >= JAIL_HITS) return;   // all bars down: the next click is the escape
   od = !!od;
   if (st.clickQueue > 0 && st.clickQueueOd !== od) flushJailClicks();   // one batch, one Overdrive flag
   st.clickQueue += n;
   st.clickQueueOd = od;
   st.clickQueueEst += n * jailPowerNow();
   paintJailWindow();
-  if (st.clickQueue >= 20 || jailClicksShown() >= 1000) {
+  if (st.clickQueue >= 60 || jailClicksShown() >= JAIL_HITS) {
     flushJailClicks();
   } else if (!st.clickFlushTimer) {
-    st.clickFlushTimer = setTimeout(flushJailClicks, 1000);
+    st.clickFlushTimer = setTimeout(flushJailClicks, 2500);
   }
 }
 
@@ -539,7 +542,7 @@ function flushJailClicks() {
   return st.clickChain;
 }
 
-// Breaks out through the window: all 1,000 hits in (C4 puts them all in), or Smooth Criminal's open window.
+// Breaks out through the window: all the hits in (C4 puts them all in), or Smooth Criminal's open window.
 async function jailEscapeFlow() {
   if (!window.isJailedClient() || st.escapeBusy) return null;
   st.escapeBusy = true;
@@ -627,6 +630,8 @@ window.hackBeforeSendDm = async function (view = typeof currentView === 'undefin
 };
 
 // ---------- FBI COURT MODAL ----------
+// The judge's gavel: it lifts and comes down on its block, again and again while the judge reads, once for the verdict
+const GAVEL_SVG = `<svg class="gavel" viewBox="0 0 48 40" width="42" height="35" aria-hidden="true"><path d="M25 34.500h20a2 2 0 0 0 0-4H25a2 2 0 0 0 0 4z" fill="#7a4a21"/><path d="M28 30.500h14l-1.500-3h-11z" fill="#9a6230"/><g class="gavel-arm"><path d="M4 21.500 30.500 13.200l.9 2.900L4.900 24.400a1.500 1.500 0 0 1-.9-2.900z" fill="#a86c35"/><path d="M29.200 5.400h9.600v19.200h-9.600z" transform="rotate(-17.400 34 15)" fill="#8a5527"/><path d="M28.200 4.200h11.600v3.400H28.200zM28.200 22.400h11.600v3.400H28.200z" transform="rotate(-17.400 34 15)" fill="#b87a3e"/><path d="M30.700 7.600h1.700v14.800h-1.700z" transform="rotate(-17.400 34 15)" fill="#a86c35"/></g></svg>`;
 function openCourtModal() {
   let modal = $('fbi-court-modal');
   if (!modal) {
@@ -684,7 +689,8 @@ function renderCourtBody() {
       <textarea id="court-stmt" class="fld-input" rows="3" maxlength="450" placeholder="Explain your defense..."></textarea>
     </div>
     <button type="button" class="btn-accent-inline" id="court-submit-btn" style="margin-top:8px;">Face the AI Judge</button>
-    <div id="court-verdict-box" class="hidden"></div>
+    <div id="court-wait" class="court-wait hidden" role="status">${GAVEL_SVG}<span>The AI Judge is reading your case...</span></div>
+    <div id="court-verdict-box" class="hidden" aria-live="polite"></div>
   `;
   let plea = 'not_guilty';
   box.querySelectorAll('[data-plea]').forEach(btn => {
@@ -695,8 +701,8 @@ function renderCourtBody() {
   });
   $('court-submit-btn').onclick = async () => {
     const btn = $('court-submit-btn');
-    btn.disabled = true;
-    btn.textContent = 'AI Judge Deliberating…';
+    const wait = $('court-wait'), locked = on => { btn.disabled = on; $('court-stmt').disabled = on; box.querySelectorAll('[data-plea]').forEach(b => { b.disabled = on; }); btn.classList.toggle('hidden', on); wait.classList.toggle('hidden', !on); };
+    locked(true);
     try {
       const statement = ($('court-stmt').value || '').trim();
       const res = await hackCall('court_plea', { plea, statement });
@@ -706,20 +712,20 @@ function renderCourtBody() {
       if (bailNote) res.autoBailShown = true;
       vb.classList.remove('hidden');
       vb.innerHTML = `<div class="court-verdict ${v.guilty ? 'is-guilty' : 'is-free'}">
-        <div class="cv-title">${v.guilty ? `GUILTY: ${v.sentenceDays} Real Day${v.sentenceDays === 1 ? '' : 's'} in Jail` : 'NOT GUILTY: Charges Dismissed'}</div>
+        <div class="cv-title">${GAVEL_SVG}${v.guilty ? `GUILTY: ${v.sentenceDays} Real Day${v.sentenceDays === 1 ? '' : 's'} in Jail` : 'NOT GUILTY: Charges Dismissed'}</div>
         <div class="cv-speech">${e(v.speech || '')}</div>
         ${bailNote ? `<div class="court-autobail">${e(bailNote)}</div>` : ''}
         <button type="button" class="btn-secondary slim" id="court-ack-btn">Acknowledge Ruling</button>
       </div>`;
-      $('court-submit-btn').classList.add('hidden');
+      wait.classList.add('hidden');
+      vb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       $('court-ack-btn').onclick = () => {
         applyHackState(res);
         closeCourtModal();
       };
     } catch (err) {
       if (typeof toast === 'function') toast(err.message || 'Court error.', 'error');
-      btn.disabled = false;
-      btn.textContent = 'Face the AI Judge';
+      locked(false);
     }
   };
 }
@@ -1176,6 +1182,7 @@ async function sendStage(area, s, action, body, again) {
     return;
   }
   if (res.cracked) {
+    applyHackState({ buffs: res.buffs });   // (Gear Enhancement)
     s.crackedCard = res.card;
     s.maxSteal = res.maxSteal;
     if (res.flashbang) noteFlashbang(res.flashbang);   // (#128: that card's owner had a Flashbang Trigger)
@@ -1711,7 +1718,7 @@ function applyHackState(res) {
   if (!res || typeof res !== 'object') return;
   if (!st.data) st.data = {};
   const keys = ['tiers', 'discovered', 'staffImmune', 'untraceableLocked', 'settings', 'caps', 'hotOrbs', 'hotAt', 'hotHeat', 'transferCdLeftMs', 'court', 'jail', 'wanted', 'profileVis', 'protections', 'hackAlerts',
-    'identityErased', 'darkestShades', 'heatMods', 'jailShop'];   // (the last four: #128)
+    'identityErased', 'darkestShades', 'heatMods', 'jailShop', 'buffs'];   // (#128; buffs: #157)
   keys.forEach(k => { if (res[k] !== undefined) st.data[k] = res[k]; });
   if (res.transferCdLeftMs !== undefined) st.cdUntil = Date.now() + (Number(res.transferCdLeftMs) || 0);
   window.hackDiscoveredBlackMarket = !!(st.data.discovered || (st.data.tiers && st.data.tiers.length));

@@ -168,6 +168,7 @@ x = await call('bank', { token: T.Ann, action: 'create', type: 'debit', brand: '
 const debit = x.card;
 check('Ann opens a debit card with 5,000 on it', x.ok && debit && /^\d{16}$/.test(debit.id) && debit.balance === 5000, x);
 await call('bank', { token: T.Ann, action: 'add_method', cardId: debit.id });
+await upd('users/Ann', { buffs: {} });   // (without the Blessing of Giving)
 x = await call('buy', { token: T.Ann, cat: 'themes', id: 'eve_test', cardId: debit.id });
 const eveCharge = Number(x.totalCharged) || 0;
 check('she buys with it (475 + tax), by delivery', x.ok && x.price === 475 && eveCharge > 475 && x.deliveries.length === 1, x);

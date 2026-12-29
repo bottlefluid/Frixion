@@ -226,6 +226,7 @@ section('7. Slaps into Orbs');
   const bad = await times(9, i => slap('Con', 'convert', { n: [-5, 0, 1.5, '5', null, 1e300, [5], true, 11][i] }));
   check('negative, zero, half, text, nothing, huge, a list, true, more than you have: refused', codes(bad) === '400,400,400,400,400,400,400,400,402' && await orbs('Con') === 790 && (await save('Con')).slaps === 10, codes(bad));
   const nan = await send('slapfall', `{"token":"${T.Con}","action":"convert","n":1e999}`); check('infinity: refused', nan.status === 400);
+  await upd('orbDays/Con', { at: 0 });   // (without Orb Magnet)
   await call('earn', { token: T.Con, n: 19000 }); await give('Con', { slaps: 5000 });
   const xp = await doc('orbDays/Con'), was = await orbs('Con'), room = 20000 - xp.got;
   check('Orbs from games and slaps share one limit', xp.got === 19690 && room === 310);

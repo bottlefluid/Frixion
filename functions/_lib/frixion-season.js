@@ -247,7 +247,7 @@ function normDoc(raw) {
   return { ...r, s, d: obj(r.d), w: obj(r.w) };
 }
 const seasonState = (doc, id) => doc.s[id] || (doc.s[id] = { xp: 0, f: [], p: [], e: 0 });
-// (Your 2026 shows the December pass: frixion-recap.js)
+// (Yearly Overviews show the December pass: frixion-recap.js)
 export const passLevelOf = (raw, day, id) => { const s = seasonById(id); return s ? levelOf(totalXp(normDoc(raw), id, day), s).level : 0; };
 const totalXp = (doc, id, day) => num(doc.s[id] && doc.s[id].xp) + gameXpOf(day, id);
 
@@ -442,7 +442,7 @@ export async function seasonRoute(env, body, deps) {
       count();
       const extra = act ? await act(c) : null;
       if (act) { boxQuests(c, now); count(); }
-      const answer = () => ({ recap: deps.recapYear ? deps.recapYear(now, u) : 0, ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items) : u }, a.news), ...(T ? { test: { on: true, plus: !!ctx.plan && ctx.plan.rank >= PLUS_RANK } } : {}), ...(extra || {}) });
+      const answer = () => ({ recap: deps.yearOver ? deps.yearOver(now) : 0, ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items) : u }, a.news), ...(T ? { test: { on: true, plus: !!ctx.plan && ctx.plan.rank >= PLUS_RANK } } : {}), ...(extra || {}) });
       if (T) { if (await saveTest(env, me.name, T, { doc: a.doc, t: D.t, items: [...new Set([...(T.data.items || []), ...c.items])] }, deps)) return answer(); continue; }
       if (gist(a.doc) === before && !c.orbs && !c.units && !c.items.length) return answer();
       const writes = [setDocWrite(env, path, a.doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })];

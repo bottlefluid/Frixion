@@ -76,17 +76,20 @@ hideModals();
   check('gifts that came while you were away are all named', !!(await heard(new RegExp(`2 items from your wishlist: ${a.name} from Nova, ${b.name} from Sumi`))), said);
 }
 
-// ---------- buffs ----------
-await until(() => localStorage.getItem('frixion_buffs_seen_Air') === '0.0', 4000);
+// ---------- buffs (requests 153 and 157) ----------
+await until(() => buffSaid && buffSaid.t && !Object.keys(buffSaid.t).length, 4000);
 said.length = 0;
-await patch('users/Air', { buffs: { given: 1000, got: 5000, gifts: 1, gotGifts: 1 }, delivery: { donated: 50000 } });
-check('a new buff says so', !!(await heard(/New buff: The Blessing of Giving I\. .*2% off/)) && !!(await heard(/New buff: Respected Status I\. .*10%/)), said);
+{ const end = Date.now() + 90000; await patch('users/Air', { buffs: { given: 1000, got: 5000, gifts: 1, gotGifts: 1, giving: { t: 1, until: end, last: 100 }, respect: { t: 1, until: end, last: 100 } }, delivery: { donated: 50000 } }); }
+check('new buffs say so', !!(await heard(/New buffs: The Blessing of Giving I, Respected Status I for 1 minute\./)), said);
 el('rail-buffs').click(); await wait(200);
 {
-  const names = [...document.querySelectorAll('#buffs-body .bf-pill b')].map(x => x.textContent), all = el('buffs-body').textContent;
+  const names = [...document.querySelectorAll('#buffs-body .bf-pill > b')].map(x => x.textContent), all = el('buffs-body').textContent;
   check('the Buffs window has the Factory\'s discount too, and the button counts all three', names.join() === 'The Blessing of Giving I,Respected Status I,Factory Discount' && /5% off every Shop item/.test(all) && el('rail-buffs-count').textContent === '3', names);
-  check('...and nothing about the Black Market before you\'ve found it', !!window.hackDiscoveredBlackMarket || !/Black Market/.test(all));
+  check('...with the time that\'s left', /^1:\d\d$/.test(document.querySelector('#buffs-body .bf-pill .bf-left').textContent), all.slice(0, 200));
+  check('...and nothing about the Black Market before you\'ve found it', !!window.hackDiscoveredBlackMarket || !/Black Market|Mischievous/.test(all));
 }
+{ const end = Date.now() + 1500; await patch('users/Air', { 'buffs.giving.until': end, 'buffs.respect.until': end }); await wait(2600); }
+check('they run out by themselves', el('rail-buffs-count').textContent === '1' && myBuffs().discount === 0, el('buffs-body').textContent.slice(0, 200));
 hideModals();
 await patch('users/Air', { buffs: {}, delivery: {}, shopGiftIn: null, favorites: [] });
 watch.disconnect();

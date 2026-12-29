@@ -8,7 +8,7 @@
 //   users/{name}.delivery   = { chosenMs, upgrades: { trucks, payRaise, aiDrivers, instant }, donated, skip, freezerAt }
 //   users/{name}.deliveries = [entry], what's on its way to them (at most 100):
 //     { id, order, cat, item, name, price, paid: [portion], at, readyAt, ms, tipped,
-//       from?, base?     (a wish list gift: who bought it and its full price, for the buffs when it arrives)
+//       from?, base?     (a wish list gift: who bought it and its full price, for both people's totals when it arrives)
 //       grant?, count?   (a bundle, like Buy Entire Shop: { cat: [ids] } and how many) }
 //     portion = { src: 'orbs' (the list owner's own Orbs) | 'card', amount, owner?, main?, ct?, last4? }
 //     A card's number never goes on a profile (anyone can read those): a portion only says whose card it was and its
@@ -355,7 +355,7 @@ export function giftNotice(prev, gifts, now = Date.now()) {
 
 // Grants what's due on `name`'s list, given the list as it is now (`list`, maybe changed by the caller): the items go
 // into the owned lists exactly like the Shop's buy does it (badges also start equippedBadges the first time), gifts add
-// to both people's buffs (the Blessing of Giving and Respected Status, #141) and leave the shopGiftIn notice, and the
+// to both people's totals (users.buffs: given and got, for the titles) and leave the shopGiftIn notice, and the
 // index records go. Sets deliveries when anything changed (or `changed`). Returns { pending, granted }.
 async function settleList(env, deps, ws, name, prof, list, now, changed = false) {
   // (a kind this server doesn't know, from a site that has a newer version, stays on the list until it does)
@@ -397,7 +397,7 @@ async function settleList(env, deps, ws, name, prof, list, now, changed = false)
   return { pending, granted };
 }
 // Gifts `me` sent that are due but still on the other person's list, since they haven't opened Frixion: hands those over
-// now, so the sender's Blessing of Giving doesn't wait for them to come back. Whose lists to look at comes from the
+// now, so what the sender gave counts without waiting for them to come back. Whose lists to look at comes from the
 // index, plus `asked` (the names the sender's page kept: a gift that cost them nothing has no index record). Only what
 // `me` sent and is due moves; everything else on those lists stays as it is.
 const SENT_MAX = 10;
@@ -748,6 +748,8 @@ async function freezeOnce(env, b, deps, me, now, ctx) {
     const h = isObj(p.data.holiday) ? p.data.holiday : {}, uses = isObj(h.uses) ? h.uses : {}, back = new Set(gone.map(e => e.deal).filter(id => typeof id === 'string' && has(uses, id)));
     if (back.size) ws.set(name, p, 'holiday', { ...h, uses: Object.fromEntries(Object.entries(uses).filter(([id]) => !back.has(id))) });
   }
+  // (a wishlist gift of theirs that's cancelled ends the three buffs it started or raised; frixion-buffs.js)
+  if (cancels.some(({ doc, e }) => e.from === me.name && doc !== me.name) && isObj(prof.data.buffs)) ws.set(me.name, prof, 'buffs', { ...prof.data.buffs, giving: null, respect: null, income: null });
   for (const k of drop) ws.txDel(me.name, k);
   const refunds = await planRefunds(env, deps, ws, cancels, known, now, panOf);
   if (cancels.length) ws.set(me.name, prof, 'delivery', { ...d, freezerAt: now });

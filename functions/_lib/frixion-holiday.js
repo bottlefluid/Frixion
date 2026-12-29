@@ -266,6 +266,7 @@ export async function holidayRoute(env, body, deps) {
       if (listOf(u, ownedFieldOf(deps, it.cat)).includes(it.id)) fail(409, 'You already own this.');
       if (pendingOf(u, deps)(it)) fail(409, 'That one\'s already on its way.');
       const final = adjustOf(u)(price), items = [{ cat: it.cat, id: it.id, name: it.name, share: price }];
+      if (Number.isFinite(b.seen) && final > b.seen) fail(409, `The price changed. It costs ${final.toLocaleString('en-US')} Orbs now.`);   // (their discount ran out on the way)
       const r = test ? await tried(u, { items, final }) : await commitPurchase(env, deps, me, prof, u, { items, final, label: 'Shop Limited Item', card, cardId, now: Date.now() });
       if (!r) continue;
       return { ...holidayStatus(afterBuy(u, deps, { items, entries: r.entries, instant: r.instant }), builtin, now, deps), ...boughtAnswer(deps, u, r, items, final) };

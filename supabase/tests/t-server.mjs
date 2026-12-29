@@ -146,7 +146,7 @@ check('51: Nova\'s Orbs set past the largest number', big.ok && (await doc('user
 x = await call('admin', 'casino', { token: nova, game: 'coinflip', bet: 100, side: 'h' });
 check('51: the infinity sign can bet (it said "not enough Orbs" after the move)', x.status === 200 && (x.result === 'h' || x.result === 't'), x);
 check('...and stays infinite, win or lose', (await doc('users/Nova')).orbs === Infinity, await doc('users/Nova'));
-const EGG_TOTAL = 168;   // every egg the server knows (the emoji picker's fullhouse; /jail's selfjail; Freecam's selfie; chat search's haystack, backtopresent; Saved Messages' memorylane, dejavu; Block Blast's boardwipe, indecisive; v4.95 humancannon, ownthrone; v4.94 openshut, coldfeet, dinnerbell; v4.93 oldnews, fresheyes; v4.92 ringring, micflick, plusone; v4.91 highfive, goldencoco; 124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall; December hohoho, resizer; v4.89 manytitles, emptypockets)
+const EGG_TOTAL = 170;   // every egg the server knows (the buffs' handful, downtozero; the emoji picker's fullhouse; /jail's selfjail; Freecam's selfie; chat search's haystack, backtopresent; Saved Messages' memorylane, dejavu; Block Blast's boardwipe, indecisive; v4.95 humancannon, ownthrone; v4.94 openshut, coldfeet, dinnerbell; v4.93 oldnews, fresheyes; v4.92 ringring, micflick, plusone; v4.91 highfive, goldencoco; 124 in v4.84; v4.85 added toprow, haggler, dj, newface, heartfelt, wishgranted, holyhell, checkmatesapphire, grandmaster; v4.86 allin; v4.88 tabhopper, bigdreams, makeover; #128 tipdriver, factorydonor, scammed, jailshop, jailbuy, jailall; December hohoho, resizer; v4.89 manytitles, emptypockets)
 // (the Owner's Obtain: without what the server looks at first, and without the pace; those are tested in t-eggs.mjs)
 const testerWas = await doc('users/Tester');
 x = await call('admin', 'egg', { token: tester, ownerGrant: true, egg: 'equilibrium' });
@@ -225,7 +225,7 @@ check('v4.85 giftshop: not off your own wish list (400)', x.status === 400, x);
 x = await call('admin', 'giftshop', { token: nova, to: 'Nobody_here', cat: 'fonts', id: 'lobster' });
 check('v4.85 giftshop: not for an account that isn\'t there (404)', x.status === 404, x);
 x = await call('admin', 'buy', { token: nova, cat: 'fonts', id: 'lobster' });
-check('v4.85: the Blessing of Giving II (10,000 given) takes 4% off Nova\'s Shop prices', x.ok && x.price === 9600, x);
+check('v4.85, #153: the Blessing of Giving I takes 2% off Nova\'s Shop prices', x.ok && x.price === 9800, x);
 
 // v4.85 (#126): online chess (route 'chess', functions/_lib/frixion-chess.js): challenges, every move checked by the
 // server, how games end, ratings, clocks and the public queue. v4.87: every game 5 minutes, Orb bets chosen once paired,
@@ -662,8 +662,8 @@ x = await call('admin', 'referral', { token: vee, action: 'join', code: 'NOVA1' 
 check('...once', x.status === 409, x);
 const earned0 = ((await doc('users/Nova')).referral || {}).earned || 0, wag0 = ((await doc('users/Air')).casino || {}).wagered || 0;
 x = await call('admin', 'casino', { token: vee, game: 'coinflip', bet: 10000, side: 'h' });
-// (the two shares never pass what the house keeps of the bets: 2.7%, the rest waits for later bets)
-const expect = Math.min(270, Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, x.payout - 10000) * 0.05)) + (wag0 < 10000 ? 10000 : 0);
+// (the two shares never pass what the house keeps of the bets: 2.4%, since some goes to the Mega Ticket's pot; the rest waits for later bets)
+const expect = Math.min(240, Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, x.payout - 10000) * 0.05)) + (wag0 < 10000 ? 10000 : 0);
 check('56: Nova earns from Air\'s bet: 10% of the house edge, 5% of a win, and 10,000 at 10,000 bet', ((await doc('users/Nova')).referral.earned - earned0) === expect, { expect, earned: (await doc('users/Nova')).referral, payout: x.payout, wag0 });
 await call('admin', 'referral', { token: sumi, action: 'make', code: 'SUMI1' });
 await rpc('fx_commit', { writes: [{ path: 'users/Tester', updatePaths: [[['createdAt'], { $t: Date.now() }], [['casino'], {}]] }] });
@@ -677,7 +677,7 @@ x = await call('admin', 'earn', { token: nova, n: 100 });
 check('67: without Premium, games still stop at 20,000 a day', x.added === 10 && x.cap === 20000 && x.left === 0, x);
 await rpc('fx_commit', { writes: [{ path: 'users/Nova', updatePaths: [[['premiumUntil'], Date.now() + 86400000]] }] });
 x = await call('admin', 'earn', { token: nova, n: 100 });
-check('67: with Premium the limit is 100,000', x.added === 100 && x.cap === 100000 && x.left === 100000 - 20100, x);
+check('67: with Premium the limit is 100,000 (and Orb Magnet IV adds 80%, #157)', x.added === 100 && x.bonus === 80 && x.cap === 100000 && x.left === 100000 - 20180, x);
 await put('redeemCodes/ONCE68', { code: 'ONCE68', type: 'orbs', value: 5, maxUses: 1, createdBy: 'Tester', createdAt: now() });
 await put('redeemCodes/TWICE68', { code: 'TWICE68', type: 'orbs', value: 5, maxUses: 2, createdBy: 'Tester', createdAt: now() });
 x = await call('admin', 'code', { token: sumi, code: 'ONCE68' });
@@ -1836,8 +1836,8 @@ const airMainForBet = (await bankCall(airTok, 'summary')).cards.find(c => c.isMa
 const novaMainPre = (await doc('users/Nova')).orbs;
 const novaRefPreEarned = ((await doc('users/Nova')).referral || {}).earned || 0;
 const refBetRes = await call('admin', 'casino', { token: airTok, game: 'coinflip', bet: 10000, side: 'h', cardId: airMainForBet.id });
-// (both shares together stop at 2.7% of the bet, what the house keeps; the rest waits)
-const expectedRefCut = Math.min(270, Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, refBetRes.payout - 10000) * 0.05)) + 10000;
+// (both shares together stop at 2.4% of the bet, what the house keeps without the pot's part; the rest waits)
+const expectedRefCut = Math.min(240, Math.floor(10000 * 0.03 * 0.1) + Math.floor(Math.max(0, refBetRes.payout - 10000) * 0.05)) + 10000;
 const novaPostDoc = await doc('users/Nova');
 const novaRefCardPost = await doc('referralCodes/bank_card_' + novaRefCard.id);
 check('Payment routing (Casino referral earnings): referral cut lands in referrer default Debit card while Main Debit stays untouched',
@@ -2231,6 +2231,7 @@ let clickTooFast = null;   // (150 more without a pause: only what was saved up 
 for (let i = 0; i < 3; i++) clickTooFast = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
 const earlyEscapeDeny = await hackCall(airTokV482, 'jail_escape', {});
 let click500b = null;
+await rpc('fx_commit', { writes: [{ path: 'referralCodes/hack_user_Air', updatePaths: [[['jail', 'clicks'], 999500]] }] });   // (#155: a million)
 for (let i = 0; i < 10; i++) await rested(), click500b = await hackCall(airTokV482, 'jail_window_click', { delta: 50 });
 const escapeRes = await hackCall(airTokV482, 'jail_escape', {});
 
@@ -2240,14 +2241,14 @@ await rpc('fx_commit', { writes: [
 ] });
 const peerBailRes = await hackCall(testerTokV482, 'jail_pay_bail', { target: 'Air' });
 const airAfterBail = await hackCall(airTokV482, 'status');
-check('v4.83: Whitelist visibility, Snitch -> AI Court -> Solitary Jail (blocks Bank/Earn), DM quota, 1000+1 Barred Window escape & Peer Bail',
+check('v4.83: Whitelist visibility, Snitch -> AI Court -> Solitary Jail (blocks Bank/Earn), DM quota, 1,000,000+1 Barred Window escape & Peer Bail',
   visSave.ok && visAllowSumi.allowed === true && visBlockAir.allowed === false
   && snitchRes.ok && snitchRes.reward > 0
   && courtVerdict.ok && courtVerdict.verdict?.guilty === true && (courtVerdict.jail?.days >= 1)
   && jailBankBlock.status === 403 && jailEarnBlock.status === 403
   && jailDmTick.ok && jailDmTick.jail?.msgsUsed === 1
   && click500a.clicks === 500 && clickTooFast.clicks >= 550 && clickTooFast.clicks < 600 && earlyEscapeDeny.status === 400
-  && click500b.clicks === 1000 && click500b.readyToBreak === true
+  && click500b.clicks === 1000000 && click500b.readyToBreak === true
   && escapeRes.ok && escapeRes.egg === 'jailbreak' && (escapeRes.wanted?.stars >= 1)
   && peerBailRes.ok && airAfterBail.jail?.active !== true,
   { visAllowSumi, visBlockAir, snitchRes, courtVerdict, jailBankBlock, jailEarnBlock, jailDmTick, click500a, clickTooFast, earlyEscapeDeny, click500b, escapeRes, peerBailRes, airAfterBail });

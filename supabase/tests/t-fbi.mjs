@@ -26,7 +26,8 @@ check('Expired stacks don\'t count', near(F.heatGainMultiplier(hkWith({ removals
 check('A stack ends right at its time', F.heatGainMultiplier(hkWith({ removals: [T0 + 60000] }), T0 + 60000) === 1);
 check('Disguise and 5 stacks multiply: x0.675', near(F.heatGainMultiplier(hkWith({ stars: 3, disguise: true, removals: [1, 2, 3, 4, 5].map(k => T0 + k) }), T0), 0.675));
 check('Junk in removals is ignored', near(F.heatGainMultiplier(hkWith({ removals: ['x', null, T0 + 9] }), T0), 0.95));
-const respected = { buffs: { got: 50000 } };   // Respected Status II: 20% less
+const running = t => ({ buffs: { respect: { t, until: Date.now() + 1e9 } } });
+const respected = running(2);   // Respected Status II: 20% less
 check('With Respected Status II: x0.8 x0.9 = 0.72', near(F.totalHeatMultiplier(hkWith({ stars: 1, disguise: true }), respected, T0), 0.72));
 
 section('2. Laundering with Identity Erasing');
@@ -37,7 +38,7 @@ check('No doc: the real count', F.launderHeatCount(null, 3) === 3);
 section('3. The heat reducers list');
 check('Nobody has any', F.heatMods(hkWith(), {}, T0).length === 0);
 {
-  const mods = F.heatMods(hkWith({ stars: 2, disguise: true, removals: [T0 + 10000, T0 + 50000, T0 - 5] }, { identityErased: true }), { buffs: { got: 250000 } }, T0);
+  const mods = F.heatMods(hkWith({ stars: 2, disguise: true, removals: [T0 + 10000, T0 + 50000, T0 - 5] }, { identityErased: true }), running(3), T0);
   const by = Object.fromEntries(mods.map(m => [m.id, m]));
   check('Respected Status III: 30%', by.respect && by.respect.pct === 30 && by.respect.name === 'Respected Status III', by.respect);
   check('Identity Erasing listed (works on laundering)', by.identityErase && by.identityErase.pct === 0 && by.identityErase.launder === true);

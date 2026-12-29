@@ -28,6 +28,7 @@ let view = 'lobby';     // the lobby, or the id of the game on screen
 let live = 0;           // goes up whenever the page changes, so animations from before stop
 let held = 0;           // won Orbs that aren't shown yet: the wheel, reels or ball are still moving
 let asking = 0;         // one-click bets on their way to the server
+let lastBuff = null;    // what buffs added to the bet that just ended: { n, by }. result() shows it
 const recent = {};      // game id -> last results, newest first
 const casinoRec = () => (typeof myProfile !== 'undefined' && myProfile && myProfile.casino && typeof myProfile.casino === 'object' ? myProfile.casino : {});
 const gamesLeft = () => { const c = casinoRec(); return DAY_GAMES - (c.day === utcDay() ? Math.max(0, Number(c.n) || 0) : 0); };
@@ -45,7 +46,9 @@ async function call(game, action, body, quiet) {
   const send = pay => orbsCall('casino', Object.assign({ game, action }, body || {}, pay || {}));
   const apply = j => {
     if (j.orbs != null && typeof myProfile !== 'undefined' && myProfile) myProfile.orbs = j.orbs;
-    if (quick && at === live && j.payout > 0 && j.paidWith && j.paidWith.isMain && j.paidWith.owner === myUid) held += j.payout;   // (result() shows it)
+    if (j.buff && at === live) lastBuff = j.buff;
+    const won = (j.payout || 0) + (j.buff ? j.buff.n : 0);
+    if (quick && at === live && won > 0 && j.paidWith && j.paidWith.isMain && j.paidWith.owner === myUid) held += won;   // (result() shows it)
     if (j.paidWith && !j.paidWith.isMain && typeof bankSyncOnLogin === 'function') bankSyncOnLogin();
     if (j.fair && game !== 'fair') rememberBet(game, body, j);
     if (body && Number(body.bet) >= 1e6 && typeof eggFind === 'function') eggFind('bigbet');   // (an easter egg: a million on one game)
@@ -157,7 +160,7 @@ const GAMES = [
   { id: 'slots', name: 'Slots', group: 'Luck', blurb: 'Line up three of a kind.' },
   { id: 'keno', name: 'Keno', group: 'Luck', blurb: 'Pick up to 10 numbers. 10 get drawn.' },
   { id: 'cases', name: 'Cases', group: 'Luck', blurb: 'Open a case of Orbs.' },
-  { id: 'mega', name: 'Mega Ticket', group: 'Luck', blurb: 'Drawn 24 hours after you buy it. 1 in 100 wins.' },
+  { id: 'mega', name: 'Mega Ticket', group: 'Luck', blurb: 'Drawn 24 hours after you buy it. 1 in 100 wins the pot.' },
 ];
 const GAME_BY_ID = Object.fromEntries(GAMES.map(g => [g.id, g]));
 const GROUPS = [['Climb', 'Cash out before you lose'], ['Cards', 'Table games'], ['Quick', 'Instant results'], ['Luck', 'Pure luck']];
@@ -195,8 +198,9 @@ function shell() {
       <button type="button" class="cz-link cz-fair-link" id="cz-fair-btn"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Provably Fair</button>
       <button type="button" class="cz-link" id="cz-ref-btn">Referrals</button>
     </div>
+    <div class="cz-buffs" id="cz-buffs"></div>
     <div class="cz-how hidden" id="cz-how-box">
-      <p>Frixion's server picks every result from seeds you can check afterwards (Provably Fair). The odds are the same for everyone and can't be changed, even by staff.</p>
+      <p>Frixion's server picks every result from seeds you can check afterwards (Provably Fair). The odds are the same for everyone and can't be changed, even by staff. Buffs pay on top of a result and never change it.</p>
       <p>Most games pay back 97% of what's bet over time, a 3% house edge (Roulette 97.3%, Blackjack about 99% if you play well). Over many games you'll lose slightly more than you win, so only bet what you can afford to lose.</p>
       <p>Bets start at 10 Orbs and can go up to all the Orbs you have. Wins have no limit. You can play 200 games a day. Casino wins don't count toward the 20,000 Orbs a day from other games. High rollers get noticed.</p>
       <p class="cz-egg">The Casino has a few easter eggs.</p>
@@ -299,6 +303,7 @@ function showTop() {
   el('cz-bal').textContent = infinite() ? 'Inf' : fmt(Math.max(0, balance() - held));
   const n = gamesLeft();
   el('cz-left').textContent = n > 0 ? `${n} game${n === 1 ? '' : 's'} left today` : 'No games left today. Resets at midnight UTC.';
+  showBuffs();
   showOpenNote();
 }
 // a game left going (another tab, or a reload): a way back to it
@@ -318,10 +323,12 @@ function lobby() {
   page.innerHTML = GROUPS.map(([grp, sub]) => `<section class="cz-group"><div class="cz-group-head"><h3>${grp}</h3><span>${sub}</span></div><div class="cz-tiles">
     ${GAMES.filter(g => g.group === grp).map(g => `<button type="button" class="cz-tile cz-t-${g.id}" data-cz-game="${g.id}">
       <span class="cz-tile-ico">${icon(g.id, 26)}</span><span class="cz-tile-name">${e(g.name)}</span><span class="cz-tile-blurb">${e(g.blurb)}</span>
+      ${g.id === 'mega' ? `<span class="cz-tile-pot${pot ? '' : ' hidden'}" id="cz-pot-tag">${pot.toLocaleString()} Orbs</span>` : ''}
       ${g.id === 'mega' && mega ? `<span class="cz-tile-tag">${Date.now() >= mega.at + 86400000 ? 'Ready to draw' : 'Ticket bought'}</span>` : ''}
     </button>`).join('')}</div></section>`).join('');
   page.querySelectorAll('[data-cz-game]').forEach(b => { b.onclick = () => openGame(b.dataset.czGame); });
   showTop();
+  loadPot();
 }
 // the frame every game sits in: settings on one side, the game on the other, recent results under it
 function frame(id, sideHTML, stageHTML) {
@@ -330,7 +337,7 @@ function frame(id, sideHTML, stageHTML) {
   page.innerHTML = `<div class="cz-game cz-g-${id}">
     <div class="cz-game-head"><button type="button" class="cz-back" id="cz-back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>All games</button>
       <h2>${e(g.name)}</h2><span class="cz-game-blurb">${e(g.blurb)}</span>
-      <span class="cz-edge">House edge ${EDGE[id] || '3%'}<button type="button" class="cz-link cz-fair-link" data-cz-fair>Provably Fair</button></span></div>
+      <span class="cz-edge">${id === 'mega' ? '' : `House edge ${EDGE[id] || '3%'}`}<button type="button" class="cz-link cz-fair-link" data-cz-fair>Provably Fair</button></span></div>
     <div class="cz-game-main"><div class="cz-side">${sideHTML}<div class="cz-result" id="cz-result"></div></div><div class="cz-stage" id="cz-stage">${stageHTML}</div></div>
     <div class="cz-recent" id="cz-recent"></div>
   </div>`;
@@ -370,8 +377,11 @@ function readBet(id, need) {
   store.set('bet_' + id, v);
   return v;
 }
+const BUFF_NAMES = { jackpot: 'Jackpot', streak: 'Orb Streaker', grace: 'Welcoming Grace' };
 function result(stake, payout, extra) {
-  if (held) { held = Math.max(0, held - payout); showTop(); }
+  const bf = lastBuff;
+  lastBuff = null;
+  if (held) { held = Math.max(0, held - payout - (bf ? bf.n : 0)); showTop(); }
   const box = el('cz-result');
   if (!box) return;
   const won = payout > stake, push = payout === stake && payout > 0;
@@ -381,6 +391,19 @@ function result(stake, payout, extra) {
     : push ? `<b>Got your ${fmt(payout)} Orbs back</b>${extra ? `<span>${extra}</span>` : ''}`
     : payout > 0 ? `<b>Got ${fmt(payout)} of ${fmt(stake)} back</b><span>${fmtX(payout / stake)}${extra ? ' &middot; ' + extra : ''}</span>`
     : `<b>Lost ${fmt(stake)} Orbs</b>${extra ? `<span>${extra}</span>` : ''}`;
+  if (bf) box.innerHTML += `<span class="cz-buffed">${bf.by.map(b => BUFF_NAMES[b] || '').filter(Boolean).join(' and ')}: ${fmt(bf.n)} Orbs more</span>`;
+}
+// The Casino's buffs that are running (script.js), each with its time left, under the bar at the top
+let buffTick = 0;
+function showBuffs() {
+  clearTimeout(buffTick);
+  const box = el('cz-buffs'), v = el('casino-view');
+  if (!box) return;
+  const list = typeof window.fxBuffsRunning === 'function' ? window.fxBuffsRunning('gambling') : [];
+  const html = list.map(b => `<span class="cz-buff" title="${e(b.what)}">${e(b.name)}<b></b></span>`).join('');
+  if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
+  [...box.children].forEach((c, i) => { c.lastChild.textContent = window.fxBuffClock(list[i].until); });
+  if (list.length && v && !v.classList.contains('hidden')) buffTick = setTimeout(showBuffs, 1000);
 }
 function clearResult() { const box = el('cz-result'); if (box) { box.className = 'cz-result'; box.innerHTML = ''; } }
 function addRecent(id, label, good) {
@@ -1639,13 +1662,32 @@ function drawCrash(r, m, state) {
   }
 }
 
-// ---------- Mega Ticket: 1,000 Orbs, drawn 24 hours later, 1 in 100 wins 97,000 ----------
+// ---------- Mega Ticket: 1,000 Orbs, drawn 24 hours later, 1 in 100 wins the pot ----------
+// The pot (request 156) starts at 1,000 Orbs, grows with every Orb bet in the Casino, and stops at 10 million. Asked for when
+// the Casino opens and every 20 seconds on the ticket's page.
+let pot = 0, potAt = 0;
+async function loadPot(fresh) {
+  if (Date.now() - potAt < (fresh ? 1500 : 20000)) return;
+  potAt = Date.now();
+  try { const j = await orbsCall('casino', { game: 'mega', action: 'pot' }); if (j.pot > 0) showPot(j.pot); } catch (x) {}
+}
+function showPot(n) {
+  const was = pot || n, box = el('cz-pot'), tag = el('cz-pot-tag');
+  pot = n;
+  if (tag) { tag.textContent = `${n.toLocaleString()} Orbs`; tag.classList.remove('hidden'); }
+  if (box) runNumber(box, box.dataset.shown ? was : n * 0.9, n, 900, v => `${Math.floor(v).toLocaleString()} Orbs`);
+  if (box) box.dataset.shown = '1';
+  if (el('cz-pot-fill')) el('cz-pot-fill').style.width = `${Math.max(0.5, Math.min(100, n / 1e5))}%`;
+}
 let megaTimer = 0, megaShown = 0;   // megaShown: until when a drawn ticket's result stays up
 function mega() {
-  frame('mega', `<div class="cz-stats"><span>Ticket<b>1,000 Orbs</b></span><span>Prize<b>97,000 Orbs</b></span><span>Chance<b>1 in 100</b></span></div>
-    <button type="button" class="cz-go" id="cz-go">Buy a ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it. Come back then to see the result.</div>`,
+  frame('mega', `<div class="cz-stats"><span>Ticket<b>1,000 Orbs</b></span><span>Chance<b>1 in 100</b></span></div>
+    <div class="cz-pot"><span>Pot</span><b id="cz-pot">${pot ? pot.toLocaleString() + ' Orbs' : ''}</b><i class="cz-pot-bar"><i id="cz-pot-fill"></i></i></div>
+    <button type="button" class="cz-go" id="cz-go">Buy a ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it. Come back then to see the result. The pot grows with every bet in the Casino, up to 10,000,000 Orbs.</div>`,
   `<div class="cz-mega" id="cz-mega"></div>`);
   const mine = live;
+  loadPot(true);
+  const potTimer = setInterval(() => { if (mine !== live || !el('cz-pot')) clearInterval(potTimer); else if (!document.hidden) loadPot(); }, 21000);
   const paint = () => {
     clearInterval(megaTimer);
     if (mine !== live || !el('cz-mega')) return;
@@ -1666,7 +1708,8 @@ function mega() {
             if (myProfile) myProfile.casino = Object.assign({}, casinoRec(), { mega: null });
             if (mine !== live) return;
             megaShown = Date.now() + 2500;
-            box.innerHTML = `<div class="cz-ticket ${j.won ? 'won' : ''}">${icon('mega', 54)}<span>${j.won ? 'It won 97,000 Orbs.' : 'It didn\'t win.'}</span></div>`;
+            if (j.won) { potAt = 0; loadPot(true); }
+            box.innerHTML = `<div class="cz-ticket ${j.won ? 'won' : ''}">${icon('mega', 54)}<span>${j.won ? `It won ${fmt(j.payout)} Orbs.` : 'It didn\'t win.'}</span></div>`;
             result(1000, j.payout || 0);
             addRecent('mega', j.won ? 'Won' : 'No', j.won);
             setTimeout(() => { if (mine === live) paint(); }, 2500);
@@ -1689,6 +1732,7 @@ function mega() {
       if (mine !== live) return;
       if (typeof myProfile !== 'undefined' && myProfile) myProfile.casino = Object.assign({}, casinoRec(), { mega: j.mega });
       paint();
+      potAt = 0; loadPot(true);   // (the ticket's Orbs are in it now)
     } catch (x) {} finally { busyNow = false; }
   };
   paint();

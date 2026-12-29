@@ -9,11 +9,12 @@ export const JAIL_SHOT_MS = 30000;          // a Strength Shot lasts 30 s (each 
 export const JAIL_SHOT_STEP = 1.5;          // each shot adds 1.5x: 1.5, 3, 4.5, 6, 7.5 (added, not multiplied)
 export const JAIL_SHOT_MAX_STACKS = 5;      // so 7.5x at most
 export const JAIL_LASER_HPS = 10;           // Laser Cutter: 10 hits a second while held (the page sends them)
+export const JAIL_HITS = 1000000;           // what the barred window takes before it breaks (#155; 1,000 until 2026-12-28)
 export const JAIL_OD_HOLD_MS = 5000;        // hold the window 5 s straight for Overdrive...
 export const JAIL_OD_ON_MS = 5000;          // ...which lasts 5 s...
 export const JAIL_OD_COOLDOWN_MS = 5000;    // ...and then can't start again for 5 s
 export const JAIL_OD_MULT = 5;
-export const JAIL_OD_SLACK_MS = 1500;       // (the page's clicks reach the server in batches about a second late)
+export const JAIL_OD_SLACK_MS = 1500;       // (the page's clicks reach the server in batches)
 export const JAIL_HOLD_GAP_MS = 4000;       // a longer gap between click batches ends a hold
 export const CLEAN_TICKET_LOSS = 0.1;       // the Clean Ticket's chance to break each time it's used
 
@@ -106,7 +107,7 @@ export function jailPasses(js) {
   return { shop: !!o.shopPass, games: !!o.gamesPass, chat: !!o.chatPass };
 }
 
-// Smooth Criminal: the window is always open, so jail_escape doesn't need the 1,000 hits.
+// Smooth Criminal: the window is always open, so jail_escape doesn't need the JAIL_HITS.
 export function jailFreeEscape(js) { return !!normJailShop(js).owned.smooth; }
 
 // Which pass lets a jailed player past an assertNotJailed() label ('shop' | 'games' | 'chat' | ''), the server's side of
@@ -237,7 +238,7 @@ export function jailPublic(js, now = Date.now()) {
 //   jailshop_status                       -> the shop (egg 'jailshop' the first time it's opened in jail)
 //   jailshop_buy { item, card, cardId }   -> buy one (jailed only; clean Orbs only); egg 'jailbuy', 'jailall'
 //   jailshop_equip { item | null }        -> equip a Metal Spoon, Crowbar or Laser Cutter you own (null: take it off)
-//   jailshop_use { item: 'shot' | 'c4' }  -> a Strength Shot stacks 1.5x for 30 s; C4 puts all 1,000 hits in (the page
+//   jailshop_use { item: 'shot' | 'c4' }  -> a Strength Shot stacks 1.5x for 30 s; C4 puts all the hits in (the page
 //                                            then calls jail_escape)
 // ctx = { env, b, deps, me, now, resU, normHackData, isJailed, publicHackSummary, defaultHackData, hackUserPath,
 // setDocWrite }; deps are the hack route's (fsGetMany, fsCommit, docName, enc, fail, mine, prepareCardCharge, infinite,
@@ -395,9 +396,9 @@ export async function jailShopAction(action, ctx) {
       js.shotUntil = now + JAIL_SHOT_MS;
     } else {
       if (js.owned.smooth) fail(400, 'Your window is already open. You don\'t need C4.');
-      if ((Number(st.hk.jail.clicks) || 0) >= 1000) fail(400, 'The window is already broken. Climb out.');
-      st.hk.jail.clicks = 1000;
-      extra.clicks = 1000;
+      if ((Number(st.hk.jail.clicks) || 0) >= JAIL_HITS) fail(400, 'The window is already broken. Climb out.');
+      st.hk.jail.clicks = JAIL_HITS;
+      extra.clicks = JAIL_HITS;
       extra.readyToBreak = true;
     }
     js.owned[id] = countOf(js, id) - 1;

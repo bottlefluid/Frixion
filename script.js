@@ -3454,8 +3454,12 @@ const UPDATES = [
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
   { date: '2026-12-28', notes: [
+    'Buffs run out now, except the Factory Discount. Buying something from someone\'s wishlist starts The Blessing of Giving, Respected Status and the new Passive Income. Buy again before they run out and they go up a tier.',
+    'New buffs for the Casino (Jackpot, Welcoming Grace, Orb Streaker) and for games (Orb Magnet). The Buffs window shows how to get each one, what it does and how long it lasts.',
+    'Mega Ticket: every bet in the Casino goes into its pot, up to 10,000,000 Orbs. 1 in 100 tickets wins it.',
     'Emoji picker: it opens with the ones you used last, custom emojis all have the same size, and the tabs show where you are. The same picker is used for reactions and polls.',
     '/jail: type it in any chat to put yourself in solitary confinement for a day. You can\'t undo it.',
+    'New plugin Yearly Overviews: type /overview 2026 to see your year on Frixion. It opens on December 31, and every year stays there.',
     'HELLDIVE has a new look and opens pages, games and DMs at once, without credits. Clanker + and HELLDIVE keep trying while Sapphire is busy.',
     'Freecam in Overcontrol RNG and Slapfall: press P, the camera button or type /freecam, and the camera flies around freely while your character stays where it is. The same again brings it back.',
     'Many limited banners, nameplates, avatar decorations and masks move now. In lists they move while your mouse is over the row, and Epilepsy mode keeps them still.',
@@ -9333,7 +9337,7 @@ if (DESKTOP && typeof DESKTOP.onNotifyOpen === 'function') DESKTOP.onNotifyOpen(
 if (ANDROID_APP) {
   window.frixionAndroidBack = () => {
     const shown = id => { const el = $(id); return !!el && !el.classList.contains('hidden'); };
-    // first what lies over everything else: a small menu, a sheet, the reactions, Your 2026
+    // first what lies over everything else: a small menu, a sheet, the reactions, an overview
     if (closeSmallMenu()) return true;
     const year = document.querySelector('.rc .rc-x');
     if (year) { year.click(); return true; }
@@ -16846,6 +16850,18 @@ async function sendMessage() {
     postEphemeral(`Purged **${purged}** locally logged deleted message${purged === 1 ? '' : 's'}.`);
     return;
   }
+  // /overview <year> (Yearly Overviews plugin): opens your cards of that year, only for you
+  const overview = !rawFlag && !pendingAttachments.length ? /^\/overview(?:\s+(\d{4}))?$/i.exec(raw) : null;
+  if (overview) {
+    input.value = '';
+    autoResize(input);
+    updateComposerCharCount();
+    clearMyTypingDoc();
+    closeMentionPopup();
+    if (!isPluginEnabled('overviews')) { toast('Turn on Yearly Overviews under Settings > App > Plugins first.', 'error'); return; }
+    if (window.FxSeason) FxSeason.openRecap(overview[1]);
+    return;
+  }
   // /terminal (Terminal plugin): opens an inline live terminal visible to everyone in the chat
   if (!rawFlag && !pendingAttachments.length && /^\/terminal$/i.test(raw)) {
     input.value = '';
@@ -17736,6 +17752,10 @@ const SLASH_COMMANDS = [
   { name: 'helldive', desc: 'Clanker + HELLDIVE: command Sapphire to act in Frixion (8x credits)', plugin: 'clankerplus', group: 'clanker', options: [
     { name: 'command', desc: 'What you want Sapphire to do or answer', required: true },
   ] },
+  // /overview (Yearly Overviews, 2026-12-28): opens a year's cards for you, nothing is sent (season-pass.js, recap.js)
+  { name: 'overview', desc: 'Your year on Frixion', plugin: 'overviews', group: 'overviews', options: [
+    { name: 'year', desc: 'The year, like 2026', required: true },
+  ] },
   { name: 'tts', desc: 'Send a text-to-speech message', needs: 'sendTTS', options: [
     { name: 'message', desc: 'What to read out loud', required: true },
   ] },
@@ -17791,6 +17811,7 @@ const SLASH_IMAGES = {
   venpurge:  slashTile('#ed4245', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/><path d="M14 50L50 14"/>'),
   terminal:  slashTile('#18181b', '<path d="M16 22l12 10-12 10M30 42h18"/>'),
   clanker:   slashTile('#4f46e5', '<path d="M32 14v8M20 28h24a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V32a4 4 0 0 1 4-4z"/><circle cx="26" cy="38" r="2.5" fill="#fff"/><circle cx="38" cy="38" r="2.5" fill="#fff"/>'),
+  overview:  slashTile('#2f6f8f', '<path d="M12 49h40M17 49V34l9-8 9 8v15M35 34V17h13v32"/><path d="M41.5 25v.1M41.5 33v.1M41.5 41v.1"/>'),
   helldive:  slashTile('#b91c1c', '<path d="M32 14v28M20 30l12 12 12-12M18 48h28"/>'),
 };
 // Sapphire's commands all show Sapphire's own picture, like a bot's commands do in Discord.
@@ -17801,6 +17822,7 @@ const SLASH_GROUPS = [
   { id: 'wordle', name: 'Wordle', img: typeof WORDLE_AVATAR_URL === 'string' ? WORDLE_AVATAR_URL : '' },
   { id: 'venion', name: 'Venion', img: slashTile('#ed4245', '<path d="M10 32s8-14 22-14 22 14 22 14-8 14-22 14-22-14-22-14z"/><circle cx="32" cy="32" r="6"/>') },
   { id: 'terminal', name: 'Terminal', img: slashTile('#18181b', '<path d="M16 22l12 10-12 10M30 42h18"/>') },
+  { id: 'overviews', name: 'Yearly Overviews', img: SLASH_IMAGES.overview },
   { id: 'clanker', name: 'Clanker +', img: slashTile('#4f46e5', '<path d="M32 14v8M20 28h24a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V32a4 4 0 0 1 4-4z"/><circle cx="26" cy="38" r="2.5" fill="#fff"/><circle cx="38" cy="38" r="2.5" fill="#fff"/>') },
 ];
 function slashGroupOf(cmd) { return SLASH_GROUPS.find(g => g.id === cmd.group) || SLASH_GROUPS[0]; }
@@ -18064,6 +18086,9 @@ function finishCommandMode() {
     const act = vals[0].toLowerCase();
     if (!['summarize', 'write', 'helldive'].includes(act)) { switchCommandOption(0); toast('Use summarize, write, or helldive.', 'error'); return null; }
     text = (act !== 'summarize' && vals[1]) ? `/clanker ${act} ${vals[1]}` : `/clanker ${act}`;
+  } else if (cmd.name === 'overview') {
+    if (!/^\d{4}$/.test(vals[0])) { switchCommandOption(0); toast('Enter a year, like 2026.', 'error'); return null; }
+    text = `/overview ${vals[0]}`;
   } else if (cmd.name === 'helldive') text = `/helldive ${vals[0]}`;
   else if (cmd.name === 'spoiler') text = spoilerText(vals[0]);
   else if (cmd.name === 'raw') text = `/raw ${cmdMode.values[0].replace(/^\s+|\s+$/g, '')}`;
@@ -19336,7 +19361,6 @@ const YOU_ICONS = {
   privacy: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h1Zm2 0h6V8a3 3 0 0 0-6 0v2Z"/></svg>',
   casino: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Zm1.500 4a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3ZM8.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Zm7 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3Z"/></svg>',
   bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 14.5h4"/></svg>',
-  town: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 20.500h19M4.500 20.500v-8L8.500 9l4 3.500v8M12.500 11V4.500h7v16M16 8.500h.01M16 12.500h.01M16 16.500h.01M8.500 20.500v-4"/></svg>',
   egg: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5C8.5 2.5 5 9.2 5 14.2a7 7 0 0 0 14 0C19 9.2 15.5 2.5 12 2.5Z"/></svg>',
   voice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   saved: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>',
@@ -19367,7 +19391,7 @@ function renderMobileYou() {
       <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${window.FxSeason && FxSeason.recap() ? `<button type="button" class="myou-row" id="myou-recap"><span class="myou-ico">${YOU_ICONS.town}</span><span class="myou-label">Your ${FxSeason.recap()}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>` : ''}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}<button type="button" class="myou-row" id="myou-saved"><span class="myou-ico">${YOU_ICONS.saved}</span><span class="myou-label">Saved Messages</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}<button type="button" class="myou-row" id="myou-saved"><span class="myou-ico">${YOU_ICONS.saved}</span><span class="myou-label">Saved Messages</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-inventory', 'Inventory', 'inventory')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-voice', 'Voice', 'voice')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
@@ -19383,7 +19407,6 @@ function renderMobileYou() {
     if (nav) nav.click();
   });
   box.querySelectorAll('[data-ystaff]').forEach(b => b.onclick = () => $(b.dataset.ystaff === 'owner' ? 'open-owner-panel' : 'open-admin-panel').click());
-  if ($('myou-recap')) $('myou-recap').onclick = () => FxSeason.openRecap();
   $('myou-saved').onclick = () => openBookmarksModal();
   if ($('myou-terminal')) $('myou-terminal').onclick = () => { if (typeof window.openFullscreenTerminal === 'function') window.openFullscreenTerminal(); };
   if ($('myou-sapphire-ai')) $('myou-sapphire-ai').onclick = () => { if (typeof openSapphireAI === 'function') openSapphireAI(); };
@@ -19508,6 +19531,12 @@ const FRIXION_PLUGINS = [
     name: 'Clanker +',
     version: '1.0',
     desc: 'Pick a Sapphire model to summarize chats (/clanker summarize), draft replies (/clanker write), or run HELLDIVE (/clanker helldive <command>, 8x SapphireAI credits).',
+  },
+  {
+    id: 'overviews',
+    name: 'Yearly Overviews',
+    version: '1.0',
+    desc: 'Adds /overview, which shows your year on Frixion, like /overview 2026. A year opens on December 31.',
   },
 ];
 const CLANKER_MODEL_KEY = 'frixion_clanker_model_v1';
@@ -22819,16 +22848,53 @@ function ownedItemsOf(cat, p = myProfile) {
   return cat === 'titles' ? [...EARNED_TITLES.filter(t => titleEarned(t, p)), ...mine] : mine;
 }
 const itemWorn = (cat, id, p = myProfile) => (cat === 'badges' ? equippedBadgesOf(p).includes(id) : cat === 'avatar' ? avatarWears(id, p) : !!id && p[SHOP_CATEGORY_DEFS[cat].equipField] === id);
-const BUFF_GIVING = [1000, 10000, 50000, 250000, 1000000];   // Orbs given: 2, 4, 6, 8, 10% off the Shop
-const BUFF_RESPECT = [5000, 50000, 250000];                  // Orbs received: 10, 20, 30% more credit score, less FBI heat
-const BUFF_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
-const buffNum = v => Math.max(0, Number(v) || 0);
-const buffTier = (list, v) => list.filter(t => buffNum(v) >= t).length;
-function myBuffs() {
-  const b = myProfile && myProfile.buffs && typeof myProfile.buffs === 'object' ? myProfile.buffs : {};
-  const given = buffNum(b.given), got = buffNum(b.got), giving = buffTier(BUFF_GIVING, given), respect = buffTier(BUFF_RESPECT, got);
-  return { given, got, gifts: buffNum(b.gifts), gotGifts: buffNum(b.gotGifts), giving, respect, discount: giving * 2, respectPct: respect * 10 };
+// ---------- Buffs (#141; requests 153 and 157) ----------
+// Every buff there is, by category, with the numbers functions/_lib/frixion-buffs.js works with (the server decides what they
+// are worth; change both together). what(t): what tier t does. need: how many of today's games or Orbs a tier takes.
+// All of them run out, except the Factory's discount.
+const BUFF_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'], BUFF_SECONDS = [60, 120, 240, 480, 1000], INCOME_DAY = 20000;
+const BUFF_CATS = [
+  ['giving', 'Giving'], ['gambling', 'Gambling', () => goHomePage('casino')], ['gaming', 'Gaming', () => goHomePage('quests')],
+  ['mischief', 'Mischievous', () => { if (typeof window.openBlackMarketWindow === 'function') window.openBlackMarketWindow(); }], ['permanent', 'Permanent', () => openShopAt('delivery')],
+];
+const BUFFS = [
+  { id: 'giving', cat: 'giving', name: 'The Blessing of Giving', max: 5, what: t => `${t * 2}% off every Shop item` },
+  { id: 'respect', cat: 'giving', name: 'Respected Status', max: 3, what: t => `${t * 10}% more credit score, ${t * 10}% less FBI heat` },
+  { id: 'income', cat: 'giving', name: 'Passive Income', max: 5, what: t => `0.000${t * 2}% of the Orbs on your main card every second`.replace('0.00010', '0.001'), how: `Up to ${INCOME_DAY.toLocaleString()} Orbs a day.` },
+  { id: 'jackpot', cat: 'gambling', name: 'Jackpot', max: 5, need: [10, 30, 60, 100, 150], unit: 'games', what: t => `Wins pay 0.${t}% more`, how: 'Play Casino games. The more you play today, the higher it goes. It runs out when you stop.' },
+  { id: 'grace', cat: 'gambling', name: 'Welcoming Grace', max: 2, what: t => `${t === 1 ? '0.6' : '1.25'}% chance to get a lost bet back`, how: 'Invite people to Frixion. Everyone who joins with your code starts or raises it once, with your next Casino game.' },
+  { id: 'streak', cat: 'gambling', name: 'Orb Streaker', max: 5, what: t => `${['0.15', '0.3', '0.45', '0.6', '0.75'][t - 1]}% chance that a win pays double`, how: 'Win Casino games. Each win raises it.' },
+  { id: 'magnet', cat: 'gaming', name: 'Orb Magnet', max: 4, need: [500, 2000, 5000, 10000], unit: 'Orbs', what: t => `${t * 20}% more Orbs from games`, how: 'Earn Orbs from Frixion\'s games. It stays within your daily limit and runs out when you stop.' },
+  { id: 'ghost', cat: 'mischief', name: 'Ghost Cloner', max: 5, what: t => `${t * 4}% chance of ghost Orbs every 5 seconds`, how: 'Launder Orbs to accounts. Laundering the same amount or more raises it. Ghost Orbs are 1% of your unlaundered stash (at most 500 at once and 10,000 a day), and each time adds 1% FBI heat.' },
+  { id: 'gear', cat: 'mischief', name: 'Gear Enhancement', max: 5, what: t => `2FA target ${t * 10}% wider and ${t * 5}% slower${t > 2 ? ', one byte less to sort' : ''}`, how: 'Hack cards with your consoles. Each card you crack raises it.' },
+  { id: 'cloak', cat: 'mischief', name: 'Invisibility Cloak', max: 1, what: () => 'Only a card freeze still stops your hacks', how: 'Break out of jail by hitting the window open, without bail, tickets or another way out.' },
+];
+const buffObj = v => (v && typeof v === 'object' ? v : {});
+const buffMs = v => (v == null ? 0 : typeof v === 'number' ? v : typeof v.toMillis === 'function' ? v.toMillis() : v instanceof Date ? v.getTime() : Number(v.seconds) > 0 ? v.seconds * 1000 : Date.parse(v) || 0);
+let magnetSeen = null;   // { day, got, at }: Orbs from games today and when the last came, as the server said
+// A buff right now: { t: its tier (0: it isn't running), until, have: today's games or Orbs }
+function buffNow(id, now = serverNow()) {
+  const p = myProfile || {}, b = buffObj(p.buffs), c = buffObj(p.casino), h = buffObj(buffObj(window.fxHackSummary).buffs), day = new Date(now).toISOString().slice(0, 10);
+  const def = BUFFS.find(x => x.id === id), run = x => { const t = Math.min(def.max, Math.floor(Number(buffObj(x).t) || 0)), until = Number(buffObj(x).until) || 0; return t > 0 && until > now ? { t, until } : { t: 0, until: 0 }; };
+  const today = (on, have, at) => { const n = on === day ? Math.max(0, Number(have) || 0) : 0, t = def.need.filter(x => n >= x).length, until = t ? buffMs(at) + BUFF_SECONDS[t - 1] * 1000 : 0; return { have: n, ...(until > now ? { t, until } : { t: 0, until: 0 }) }; };
+  if (id === 'jackpot') return today(c.day, c.n, c.at);
+  if (id === 'magnet') return magnetSeen ? today(magnetSeen.day, magnetSeen.got, magnetSeen.at) : { t: 0, until: 0, have: 0 };
+  if (id === 'cloak') return run({ t: 1, until: h.cloakUntil });
+  return run(def.cat === 'mischief' ? h[id] : def.cat === 'gambling' ? c[id] : b[id]);
 }
+const buffsRunning = cat => BUFFS.filter(d => (!cat || d.cat === cat) && (d.cat !== 'mischief' || window.hackDiscoveredBlackMarket)).map(d => ({ ...buffNow(d.id), id: d.id, name: d.max > 1 ? `${d.name} ` : d.name, def: d }))
+  .filter(b => b.t > 0).map(b => ({ ...b, name: b.name + (b.def.max > 1 ? BUFF_ROMAN[b.t] : ''), what: b.def.what(b.t) }));
+window.fxBuffsRunning = buffsRunning;   // (casino.js shows its three)
+const buffClock = until => { const s = Math.max(0, Math.ceil((until - serverNow()) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+window.fxBuffClock = buffClock;
+const buffLasts = t => `${Math.floor(BUFF_SECONDS[t - 1] / 60)}:${String(BUFF_SECONDS[t - 1] % 60).padStart(2, '0')}`;
+const buffNum = v => Math.max(0, Number(v) || 0);
+function myBuffs() {
+  const giving = buffNow('giving').t, respect = buffNow('respect').t;
+  return { giving, respect, discount: giving * 2, respectPct: respect * 10 };
+}
+// Sent with a purchase while the Blessing of Giving is on: if it runs out on the way, nothing is bought for more than was shown.
+const buffSeen = price => (myBuffs().discount > 0 ? { seen: price } : {});
 // What a Shop item costs you after the Blessing of Giving and then the Factory's discount (#128, shop-plus.js): whole
 // Orbs, the same math as the server.
 function shopPriceOf(item) {
@@ -22852,7 +22918,7 @@ function shopDeliveryAnswer(r, label) {
   if (r.orbs != null) myProfile.orbs = r.orbs;
   if (window.FxShopPlus && typeof FxShopPlus.afterBuy === 'function') FxShopPlus.afterBuy(r);
   else toast(`${label} is on its way.`);
-  if (r.fee > 0) { toast(`Card tax: ${fmtOrbs(r.fee)} Orbs.`); if (typeof eggFindOnce === 'function') eggFindOnce('taxseason'); }
+  if (r.fee > 0) { toast(`Card tax: ${fmtOrbs(r.fee)} ${r.fee === 1 ? 'Orb' : 'Orbs'}.`); if (typeof eggFindOnce === 'function') eggFindOnce('taxseason'); }
   refreshOpenShopPanes();
   return true;
 }
@@ -23039,19 +23105,21 @@ async function giftWishItem(username, cat, id) {
       try {
         await flushEarn();
         const r = typeof bankWithPayment === 'function'
-          ? await bankWithPayment(`Buy ${item.name} for ${who}`, price, pay => orbsCall('giftshop', { to: username, cat, id, ...pay }))
-          : await orbsCall('giftshop', { to: username, cat, id });
-        // (#128: by delivery, it's theirs, and the buff yours, once it gets there; the server does both then)
+          ? await bankWithPayment(`Buy ${item.name} for ${who}`, price, pay => orbsCall('giftshop', { to: username, cat, id, ...buffSeen(price), ...pay }))
+          : await orbsCall('giftshop', { to: username, cat, id, ...buffSeen(price) });
+        const b = buffObj(myProfile.buffs);
+        if (r && r.buffs) myProfile.buffs = { ...b, ...r.buffs };   // (the three buffs of Giving, right away)
+        // (#128: by delivery, it's theirs once it gets there; the buffs run from now on)
         if (shopDeliveryAnswer({ ...r, to: username }, item.name)) {
           wishCopies(username).forEach(x => { x.deliveries = [...(Array.isArray(x.deliveries) ? x.deliveries : []), ...r.deliveries]; });
           redrawProfileWish();
+          syncBuffsButton();
           eggFindOnce('wishgranted');
           return;
         }
         if (r && r.orbs != null) myProfile.orbs = r.orbs;
         wishCopies(username).forEach(x => { x[def.ownedField] = [...new Set([...(x[def.ownedField] || []), id])]; });
-        const b = myProfile.buffs && typeof myProfile.buffs === 'object' ? myProfile.buffs : {};
-        myProfile.buffs = { ...b, given: buffNum(b.given) + (Number(item.price) || 0), gifts: buffNum(b.gifts) + 1 };
+        myProfile.buffs = { ...buffObj(myProfile.buffs), given: buffNum(b.given) + (Number(item.price) || 0), gifts: buffNum(b.gifts) + 1 };
         toast(`You bought ${item.name} for ${who}.` + (r && r.fee > 0 ? ` (+${fmtOrbs(r.fee)} tax)` : ''));
         eggFindOnce('wishgranted');
         syncBuffsButton();
@@ -23087,70 +23155,132 @@ function shopGiftNotice() {
   say();
   refreshOpenShopPanes();
 }
-// The Buffs button in the bottom left corner, and its window: the buffs you have, and every buff there is. Besides the
-// two from wish lists there's the Factory's discount (Shop > Delivery) and, once someone has found the Black Market,
-// what's cutting their FBI heat (hacker.js; the numbers are functions/_lib/frixion-fbi.js's).
+// The Buffs button in the bottom left corner, and its window: what's running, and every buff there is by category. The
+// Mischievous ones only show once someone has found the Black Market (hacker.js has what's cutting their FBI heat; the numbers
+// are functions/_lib/frixion-fbi.js's).
 const FACTORY_FULL_ORBS = 100000;
+let buffTab = 'giving', buffSaid = null, buffTimer = 0, buffClockTimer = 0, buffOff = 0, buffHtml = '', incomeAsked = 0;
 function activeBuffs() {
-  const b = myBuffs(), out = [], factory = window.FxShopPlus && typeof FxShopPlus.factoryPct === 'function' ? Math.round(FxShopPlus.factoryPct() * 1000) / 10 : 0;
-  if (b.giving) out.push([`The Blessing of Giving ${BUFF_ROMAN[b.giving]}`, `${b.discount}% off every Shop item`]);
-  if (b.respect) out.push([`Respected Status ${BUFF_ROMAN[b.respect]}`, `${b.respectPct}% more credit score for paying back loans, and ${b.respectPct}% less FBI heat`]);
-  if (factory > 0) out.push(['Factory Discount', `${factory}% off every Shop item`]);
-  if (window.hackDiscoveredBlackMarket && typeof window.hackHeatRows === 'function') window.hackHeatRows().forEach(m => out.push([m.name, m.pct > 0 ? `${m.pct}% less FBI heat. ${m.note}` : m.note, m.id]));
+  const out = buffsRunning().map(b => [b.name, b.what, b.id, b.until]), factory = window.FxShopPlus && typeof FxShopPlus.factoryPct === 'function' ? Math.round(FxShopPlus.factoryPct() * 1000) / 10 : 0;
+  if (factory > 0) out.push(['Factory Discount', `${factory}% off every Shop item`, 'factory', 0]);
+  if (window.hackDiscoveredBlackMarket && typeof window.hackHeatRows === 'function') window.hackHeatRows().forEach(m => out.push([m.name, m.pct > 0 ? `${m.pct}% less FBI heat. ${m.note}` : m.note, m.id, 0]));
   return out;
 }
-// Says so when a wish list buff went up since this device last looked.
-function buffNews(b) {
+// Passive Income since the server last paid it, worked out like the server does
+function incomeWaiting(now = serverNow()) {
+  const b = buffObj(myProfile && myProfile.buffs), x = buffObj(b.income), d = buffObj(b.incomeDay), from = Number(x.from) || 0;
+  if (!(from > 0) || from >= Number(x.until) || !myProfile || hasInfiniteOrbs(myProfile)) return null;
+  const today = d.d === new Date(now).toISOString().slice(0, 10) ? buffNum(d.n) : 0;
+  const n = Math.min(buffNum(x.base), buffNum(myProfile.orbs)) * 0.000002 * Math.min(5, buffNum(x.t)) * Math.max(0, Math.min(now, x.until) - from) / 1000 + Math.min(1, buffNum(x.rest));
+  return { n: Math.max(0, Math.min(Math.floor(n), INCOME_DAY - today)), today, until: Number(x.until) };
+}
+async function collectIncome() {
+  const who = myUid;
+  incomeAsked = Date.now();
+  try {
+    const r = await orbsCall('buffs', {});
+    if (who !== myUid || !myProfile) return;
+    if (r.orbs != null) myProfile.orbs = r.orbs;
+    if (r.over && r.today > 0) toast(`Passive Income is over. You got ${fmtOrbs(r.today)} Orbs from it today.`);
+  } catch (e) {}   // (it isn't lost: the server adds it up the next time)
+}
+// What went up since the last look, said once: not what was running already when Frixion opened, and not the Casino's, which
+// shows its own.
+function buffNews(list) {
   if (!myProfile || !myUid || OVERLAY_WINDOW) return;
-  const key = 'frixion_buffs_seen_' + myUid, now = `${b.giving}.${b.respect}`;
-  let was = null; try { was = localStorage.getItem(key); if (was !== now) localStorage.setItem(key, now); } catch (e) {}
-  if (!was || was === now) return;
-  const [giving, respect] = was.split('.').map(Number);
-  if (b.giving > giving) toast(`New buff: The Blessing of Giving ${BUFF_ROMAN[b.giving]}. Every Shop item is ${b.discount}% off for you.`);
-  if (b.respect > respect) toast(`New buff: Respected Status ${BUFF_ROMAN[b.respect]}. You get ${b.respectPct}% more credit score and ${b.respectPct}% less FBI heat.`);
+  const was = buffSaid && buffSaid.who === myUid ? buffSaid.t : null, t = Object.fromEntries(list.map(b => [b.id, b.t]));
+  buffSaid = { who: myUid, t };
+  if (!was) return;
+  const up = list.filter(b => b.def.cat !== 'gambling' && b.t > (was[b.id] || 0)), secs = up.length && up.every(b => b.t === up[0].t) ? BUFF_SECONDS[up[0].t - 1] : 0;
+  if (up.length) toast(`New buff${up.length > 1 ? 's' : ''}: ${up.map(b => b.name).join(', ')}${secs ? ` for ${secs === 1000 ? '16 minutes and 40 seconds' : secs === 60 ? '1 minute' : `${secs / 60} minutes`}` : ''}.`);
 }
 function syncBuffsButton() {
   const btn = $('rail-buffs'), count = $('rail-buffs-count');
   if (!btn || !count) return;
-  const n = activeBuffs().length;
-  buffNews(myBuffs());
+  const run = buffsRunning(), n = activeBuffs().length, off = myBuffs().discount, seen = !$('buffs-modal').classList.contains('hidden') && !document.hidden;
+  if (run.length >= 5) eggFindOnce('handful');
+  if (seen && buffSaid && buffSaid.who === myUid && Object.keys(buffSaid.t).some(id => !run.some(b => b.id === id))) eggFindOnce('downtozero');   // (one ran out while they were looking)
+  buffNews(run);
   count.textContent = String(n); count.classList.toggle('hidden', !n);
   btn.classList.toggle('has-buffs', n > 0);
   btn.title = n ? `Buffs (${n} active)` : 'Buffs';
   if (!$('buffs-modal').classList.contains('hidden')) renderBuffs();
+  if (off !== buffOff) { buffOff = off; if (!$('shop-view').classList.contains('hidden')) refreshOpenShopPanes(); }   // (the Shop's prices)
+  if (OVERLAY_WINDOW) return;
+  // the next look: when one runs out, and once a minute while there's Passive Income to collect
+  clearTimeout(buffTimer);
+  const inc = incomeWaiting(), now = serverNow(), next = run.map(b => b.until - now + 300);
+  const pay = inc ? Date.now() + Math.max(500, incomeAsked + 15000 - Date.now(), Math.min(inc.until - now + 500, incomeAsked + 60000 - Date.now())) : 0;
+  if (inc) next.push(pay - Date.now());
+  if (next.length) buffTimer = setTimeout(async () => { if (pay && Date.now() >= pay - 50 && incomeWaiting()) await collectIncome(); syncBuffsButton(); }, Math.max(300, Math.min(...next)));
 }
 function renderBuffs() {
   const box = $('buffs-body');
   if (!box) return;
-  const b = myBuffs(), active = activeBuffs(), donated = buffNum(myProfile && myProfile.delivery && myProfile.delivery.donated);
+  const active = activeBuffs(), donated = buffNum(myProfile && myProfile.delivery && myProfile.delivery.donated), left = until => `<span class="bf-left" data-bf-until="${until}"></span>`;
+  const cats = BUFF_CATS.filter(([id]) => id !== 'mischief' || window.hackDiscoveredBlackMarket);
+  if (!cats.some(([id]) => id === buffTab)) buffTab = 'giving';
   // one that isn't in tiers: its rows are [have it, what it does, what it takes]
   const plain = (name, right, how, pct, rows) => `<div class="bf-buff"><div class="bf-buff-head"><b>${name}</b><span>${right}</span></div><div class="bf-how">${how}</div>${pct == null ? '' : `<div class="bf-bar"><i style="width:${pct}%"></i></div>`}`
     + rows.map(([on, what, need]) => `<div class="bf-tier is-plain${on ? ' on' : ''}"><span class="bf-tier-what">${what}</span><span class="bf-tier-need">${need}</span></div>`).join('') + '</div>';
   const heat = id => active.some(a => a[2] === id);
-  const ladder = (name, list, have, tier, what, unit, how) => {
-    const next = list[tier], pct = next ? Math.min(100, Math.floor(have / next * 100)) : 100;
-    return `<div class="bf-buff"><div class="bf-buff-head"><b>${name}</b><span>${next ? `${have.toLocaleString()} / ${next.toLocaleString()} Orbs ${unit}` : 'All tiers unlocked'}</span></div>`
-      + `<div class="bf-how">${how}</div><div class="bf-bar"><i style="width:${pct}%"></i></div>`
-      + list.map((t, i) => `<div class="bf-tier${tier > i ? ' on' : ''}"><b>${BUFF_ROMAN[i + 1]}</b><span class="bf-tier-what">${what(i + 1)}</span><span class="bf-tier-need">${t.toLocaleString()} Orbs</span></div>`).join('') + '</div>';
+  const card = d => {
+    const s = buffNow(d.id), next = d.need && (d.need.find(x => x > s.have) || 0);
+    const wait = d.id === 'grace' ? Math.max(0, buffNum(buffObj(myProfile && myProfile.referral).friends) - buffNum(buffObj(buffObj(myProfile && myProfile.casino).grace).used)) : 0;
+    const right = d.need ? `${Math.floor(s.have).toLocaleString()}${next ? ` / ${next.toLocaleString()}` : ''} ${d.unit} today` : d.id === 'grace' && wait ? `${wait} waiting` : '';
+    return `<div class="bf-buff"><div class="bf-buff-head"><b>${d.name}</b><span>${right}</span></div>${d.how ? `<div class="bf-how">${d.how}</div>` : ''}`
+      + (d.need ? `<div class="bf-bar"><i style="width:${next ? Math.min(100, Math.floor(s.have / next * 100)) : 100}%"></i></div>` : '')
+      + Array.from({ length: d.max }, (_, i) => `<div class="bf-tier${s.t === i + 1 ? ' on' : ''}"><b>${BUFF_ROMAN[i + 1]}</b><span class="bf-tier-what">${d.what(i + 1)}</span><span class="bf-tier-need">${d.need ? `${d.need[i].toLocaleString()} ${d.unit}` : ''}</span>${s.t === i + 1 ? left(s.until) : `<span class="bf-left">${buffLasts(i + 1)}</span>`}</div>`).join('')
+      + (d.id === 'grace' ? '<button type="button" class="bf-go" data-bf-ref>Get your code</button>' : '') + '</div>';
   };
-  box.innerHTML = `<div class="bf-label">Active</div>`
-    + (active.length ? `<div class="bf-active">${active.map(([n, w]) => `<div class="bf-pill"><b>${esc(n)}</b><span>${esc(w)}</span></div>`).join('')}</div>` : '<div class="bf-none">No buffs yet.</div>')
-    + '<div class="bf-label">All Buffs</div>'
-    + ladder('The Blessing of Giving', BUFF_GIVING, b.given, b.giving, t => `${t * 2}% off every Shop item`, 'given', 'Buy items from other people\'s wishlists. Each one counts its full Shop price once it\'s delivered.')
-    + ladder('Respected Status', BUFF_RESPECT, b.got, b.respect, t => `${t * 10}% more credit score, ${t * 10}% less FBI heat`, 'received', 'Have people buy you items from your wishlist.')
-    + plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop > Delivery. Permanent.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
-      [[donated > 0, '1% off every Shop item for every 10,000 Orbs, up to 10%', `${FACTORY_FULL_ORBS.toLocaleString()} Orbs`]])
-    + (!window.hackDiscoveredBlackMarket ? '' : plain('Less FBI Heat', 'Black Market', 'These stack with each other and with Respected Status.', null, [
+  const extra = {
+    giving: ['<ol class="bf-steps"><li>Open someone\'s profile and go to their Wishlist.</li><li>Buy them something. All three buffs start at I.</li><li>Buy something for at least as much before they run out. They go up a tier, with its full time.</li></ol><div class="bf-how">Something cheaper gives part of the time back. At the highest tier nothing changes until it runs out. Cancelling a gift ends all three.</div>', ''],
+    gambling: ['', '<div class="bf-how">These pay on top of a result and never change it. In Blackjack they work at a fifth.</div>'],
+    permanent: ['', plain('Factory Discount', donated >= FACTORY_FULL_ORBS ? 'Maxed out' : `${Math.floor(donated).toLocaleString()} / ${FACTORY_FULL_ORBS.toLocaleString()} Orbs donated`, 'Donate Orbs to the factory in Shop > Delivery.', Math.min(100, Math.floor(donated / FACTORY_FULL_ORBS * 100)),
+      [[donated > 0, '1% off every Shop item for every 10,000 Orbs, up to 10%', `${FACTORY_FULL_ORBS.toLocaleString()} Orbs`]])],
+    mischief: ['', plain('Less FBI Heat', '', 'These stack with each other and with Respected Status.', null, [
       [heat('wantedRemoval'), '<b>Wanted Removal</b>: 5% less heat for 60 seconds each time, up to 25%', '50,000 Orbs'],
       [heat('disguise'), '<b>New display name</b>: 10% less heat until you\'re back to 0 stars', 'Change it while wanted'],
       [heat('identityErase'), '<b>Identity Erasing</b>: laundering always gets the lowest heat', '1,000,000 Orbs'],
-    ]));
+    ])],
+  }[buffTab] || ['', ''];
+  const go = cats.find(([id]) => id === buffTab)[2];
+  const html = '<div class="bf-label">Active</div>'
+    + (active.length ? `<div class="bf-active">${active.map(([n, w, id, until]) => `<div class="bf-pill"><b>${esc(n)}</b>${until ? left(until) : ''}<span>${esc(w)}${id === 'income' ? '. <span data-bf-income></span>' : ''}</span></div>`).join('')}</div>` : '<div class="bf-none">No buffs yet.</div>')
+    + `<div class="bf-tabs" role="tablist">${cats.map(([id, label]) => `<button type="button" role="tab" class="bf-tab${id === buffTab ? ' active' : ''}" aria-selected="${id === buffTab}" data-bf-tab="${id}">${label}</button>`).join('')}</div>`
+    + extra[0] + BUFFS.filter(d => d.cat === buffTab).map(card).join('') + extra[1]
+;
+  if (html !== buffHtml || !box.firstChild) {
+    buffHtml = html; box.innerHTML = html;
+    box.querySelectorAll('[data-bf-tab]').forEach(b => { b.onclick = () => { buffTab = b.dataset.bfTab; renderBuffs(); box.scrollTop = Math.min(box.scrollTop, box.querySelector('.bf-tabs').offsetTop - box.offsetTop); const n = box.querySelector('.bf-tab.active'); if (n) n.focus({ preventScroll: true }); }; });
+    const leave = run => () => { closeModal('buffs-modal'); if (gameWin && !gameWin.hidden) closeGame(); run(); };
+    $('buffs-foot').innerHTML = go ? '<button type="button" class="btn-accent-inline" data-bf-go>Take me there</button>' : '';
+    if (go) $('buffs-foot').firstChild.onclick = leave(go);
+    const on = box.querySelector('.bf-tab.active'), row = on && on.parentNode;
+    if (row && row.scrollWidth > row.clientWidth) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;   // (a narrow phone)
+    const ref = box.querySelector('[data-bf-ref]');
+    if (ref) ref.onclick = leave(() => { goHomePage('casino'); const b = $('cz-ref-btn'); if (b && $('cz-ref-box').classList.contains('hidden')) b.click(); });
+  }
+  tickBuffs();
+}
+// the countdowns, once a second while the window is open
+function tickBuffs() {
+  clearTimeout(buffClockTimer);
+  const box = $('buffs-body');
+  if (!box || $('buffs-modal').classList.contains('hidden')) return;
+  box.querySelectorAll('[data-bf-until]').forEach(x => { x.textContent = buffClock(Number(x.dataset.bfUntil)); });
+  const inc = box.querySelector('[data-bf-income]'), w = inc && incomeWaiting();
+  if (inc) inc.textContent = w ? `${(w.today + w.n).toLocaleString()} Orbs today` : '';
+  if (box.querySelector('[data-bf-until]')) buffClockTimer = setTimeout(tickBuffs, 1000);
 }
 document.addEventListener('fx-hack-summary', () => syncBuffsButton());
 (() => {
   const btn = $('rail-buffs');
   if (!btn) return;
-  const open = () => { syncBuffsButton(); renderBuffs(); openModal('buffs-modal'); };
+  const open = () => {
+    if (!magnetSeen && myUid) earnRoom().then(syncBuffsButton).catch(() => {});   // (Orb Magnet, after a reload)
+    openModal('buffs-modal'); syncBuffsButton();
+  };
   btn.onclick = open;
   btn.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
 })();
@@ -23906,8 +24036,8 @@ async function buyAllShopItems(key, ids) {
     await flushEarn();
     const total = ids.reduce((s, id) => s + shopPriceOf(def.catalog.find(i => i.id === id) || {}), 0);
     const r = typeof bankWithPayment === 'function'
-      ? await bankWithPayment(`Buy All ${def.label}`, total, pay => orbsCall('buyall', { cat: key, ids, ...pay }))
-      : await orbsCall('buyall', { cat: key, ids });
+      ? await bankWithPayment(`Buy All ${def.label}`, total, pay => orbsCall('buyall', { cat: key, ids, ...buffSeen(total), ...pay }))
+      : await orbsCall('buyall', { cat: key, ids, ...buffSeen(total) });
     if (shopDeliveryAnswer(r, `${(r.bought || ids).length} items`)) return;   // (#128)
     myProfile[def.ownedField] = [...new Set([...(myProfile[def.ownedField] || []), ...(r.bought || [])])];
     if (r.orbs != null) myProfile.orbs = r.orbs;
@@ -23954,7 +24084,7 @@ async function buyShopItem(key, id) {
     const showCut = cuts.length && !epilepsyMode();   // Epilepsy mode: not played automatically (it can be replayed from the Shop)
     // The server (functions/api/admin/buy) charges the selected card or Auto-Pay card and adds it to owned* without auto-equipping.
     // (A limited item, from the Favorites tab, is sold by the holiday route.)
-    const send = pay => (item.winter ? orbsCall('holiday', { action: 'buy_winter', id, ...pay }) : orbsCall('buy', { cat: key, id, ...pay }));
+    const seen = buffSeen(shopPriceOf(item)), send = pay => (item.winter ? orbsCall('holiday', { action: 'buy_winter', id, ...seen, ...pay }) : orbsCall('buy', { cat: key, id, ...seen, ...pay }));
     const r = typeof bankWithPayment === 'function' ? await bankWithPayment(`Buy ${item.name}`, shopPriceOf(item), send) : await send({});
     if (shopDeliveryAnswer(r, item.name)) return;   // (#128: by delivery; its cutscene can be replayed once it's here)
     if (showCut) cutsceneActive = true;
@@ -24706,7 +24836,7 @@ async function renderDatabaseTab() {
   if ($('dbs-copy')) $('dbs-copy').onclick = () => copyText(wrong.join('\n'), 'Copied.');
 }
 // ---------- Events (2026-12-28, the user: "I need a way to test these events and battlepasses") ----------
-// The Owner picks a date and Frixion's events, passes and Your 2026 show them that date (the server's half is in
+// The Owner picks a date and Frixion's events, passes and Yearly Overviews show them that date (the server's half is in
 // functions/_lib/frixion-season.js, "The Owner's test"). Nobody else sees it, and nothing in a test is really given or paid.
 function openEventsTab() {
   if (!isRootOwnerNow() || !$('admin-tab-events')) return;
@@ -28252,6 +28382,8 @@ async function sendEarn() {
     if (mine()) { earnBatch = null; more = earnQueued > 0; }
     earnTries = 0;
     if (Number.isFinite(res.cap) && Number.isFinite(res.left)) earnGotKnown = { day: new Date().toISOString().slice(0, 10), got: Math.max(0, res.cap - res.left), at: Date.now() };
+    if (earnGotKnown && myUid === who) { magnetSeen = { day: earnGotKnown.day, got: earnGotKnown.got, at: serverNow() }; syncBuffsButton(); }
+    if (res.bonus > 0) toast(`Orb Magnet: ${fmtOrbs(res.bonus)} more Orbs.`);
     if (res.added < b.n) earnCapped();
     if (window.FxSeason) FxSeason.earned(res.xp);   // (Orbs from games are Seasonal Pass XP too)
   } catch (e) {
@@ -28284,6 +28416,7 @@ async function earnRoom() {
     const day = new Date().toISOString().slice(0, 10), d = (await db.collection('orbDays').doc(myUid).get()).data();
     if (d && d.day === day) got = Math.max(0, Number(d.got) || 0);
     earnGotKnown = { day, got, at: Date.now() };
+    magnetSeen = { day, got, at: d ? d.at : 0 };
   } catch (e) {}
   updateEarnLeft();
   return Math.max(0, earnCap() - got - pendingOrbs());
@@ -33757,7 +33890,7 @@ const EGGS = [
   { id: 'taxseason', t: 'm', name: 'Tax Season', how: 'Buy a Shop item or banner with a card that charges purchase tax.', hint: 'Cards charge tax on Shop purchases now.' },
   // v4.83 (Hacker Consoles, FBI Court & Jail, Bank Security)
   { id: 'blackmarket', t: 'e', name: 'Under the Counter', how: 'Find the hidden ? button in Settings > Privacy to open the Black Market.', hint: 'Check the quiet corner of Settings > Privacy.' },
-  { id: 'jailbreak', t: 'h', name: 'Shawshank Redemption', how: 'Break the barred cell window in Solitary Confinement (1,000 clicks + 1) to escape.', hint: 'If the FBI puts you in solitary, inspect the barred window in any DM.' },
+  { id: 'jailbreak', t: 'h', name: 'Shawshank Redemption', how: 'Break the barred cell window in Solitary Confinement (1,000,000 hits, then one more) to escape.', hint: 'If the FBI puts you in solitary, inspect the barred window in any DM.' },
   { id: 'peekaboo', t: 'v', name: 'Peekaboo!', how: 'Hit the 1% bypass chance when opening a profile that blacklisted you.', hint: 'A blacklisted profile isn\'t completely closed.' },
   { id: 'vpntrace', t: 'm', name: 'Digital Breadcrumbs', how: 'Activate a VPN Masking Ping in Bank > Security after being hacked.', hint: 'Trace an attacker trail in Frixion Bank > Security.' },
   // v4.84 (Terminal, Gubby Gifting, Scrub Player)
@@ -33819,6 +33952,9 @@ const EGGS = [
   // Chat search
   { id: 'haystack', t: 'e', name: 'Needle in a Haystack', how: 'Search a chat for "needle".', hint: 'It is small, sharp and hard to find. Search a chat for it.' },
   { id: 'backtopresent', t: 'm', name: 'Back to the Present', how: 'Press Jump to Present while the messages on the screen are at least 30 days old.', hint: 'Read something very old in a chat, then come back.' },
+  // Buffs
+  { id: 'handful', t: 'm', name: 'A Handful', how: 'Have 5 buffs running at the same time.', hint: 'One buff is good. Count them on one hand.' },
+  { id: 'downtozero', t: 'e', name: 'Down to Zero', how: 'Keep the Buffs window open until a buff runs out.', hint: 'Buffs don\'t last. Watch one go.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -34220,6 +34356,8 @@ function eggEffect(id, first) {
     case 'haystack': eggToast('Needle in a Haystack', 'Found it.'); return;
     case 'backtopresent': eggToast('Back to the Present', `You were ${farDays.toLocaleString('en-US')} days back.`); return;
     case 'dejavu': eggToast('Deja Vu', 'You were just here.'); return;
+    case 'handful': eggToast('A Handful', '5 buffs at once.'); return;
+    case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
@@ -34375,6 +34513,7 @@ const EGG_GROUPS = [
   ['Block Blast (December 2026)', ['boardwipe', 'indecisive']],
   ['Saved Messages (December 2026)', ['memorylane', 'dejavu']],
   ['Chat search (December 2026)', ['haystack', 'backtopresent']],
+  ['Buffs (December 2026)', ['handful', 'downtozero']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

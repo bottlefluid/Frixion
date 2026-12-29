@@ -3,7 +3,8 @@
 // No database or server needed: run it with plain node.
 import { readFileSync } from 'node:fs';
 import { inflateSync, crc32 } from 'node:zlib';
-import { hackRoute, needleAt, pinHit } from '../../functions/_lib/frixion-hack.js';
+import { hackRoute, needleAt, pinHit, normHackData } from '../../functions/_lib/frixion-hack.js';
+import { afterLaunder, normHackBuffs, hackBuffsView, GHOST_DAY } from '../../functions/_lib/frixion-buffs.js';
 import { textPicture, newSeed } from '../../functions/_lib/frixion-picture.js';
 
 let pass = 0, fail = 0;
@@ -98,6 +99,7 @@ async function toCaptcha(who, r) {
   return r;
 }
 
+const PIN = r => ({ width: r.width, speed: r.speed });
 section('1. The pictures');
 {
   const open = url => {
@@ -171,7 +173,7 @@ section('4. The way through');
   check('...every byte is there, the order isn\'t in the answer', [...r.bytes].sort().join() === [...s.order].sort().join() && !('order' in r) && !JSON.stringify({ ...r, bytes: 0 }).includes(s.order.join(' ')));
   r = await bytes('Hal', r);
   const s2 = sessOf('Hal', r), rest = JSON.stringify({ ...r, picture: '', sessionId: '' });
-  check('The right order: the captcha, without its numbers', r.stage === 'captcha' && /^[A-Z]{3,4}-\w+$/.test(r.tag) && !rest.includes(s2.sum) && !rest.includes(s2.captchaAnswer) && !s2.sum.split(' + ').some(x => new RegExp(`\\b${x}\\b`).test(rest.replace(/"(n|newPictures)":\d+/g, ''))), rest);
+  check('The right order: the captcha, without its numbers', r.stage === 'captcha' && /^[A-Z]{3,4}-\w+$/.test(r.tag) && !rest.includes(s2.sum) && !rest.includes(s2.captchaAnswer) && !s2.sum.split(' + ').some(x => new RegExp(`\\b${x}\\b`).test(rest.replace(/"(n|newPictures)":\d+|"tag":"[^"]*"/g, ''))), rest);
   check('...the sum fits the answer', (([a, b]) => `${r.tag}-${+a + +b}` === s2.captchaAnswer && +a >= 10 && +a <= 89 && +b >= 3 && +b <= 19)(s2.sum.split(' + ')), s2.sum);
   const card = await submit('Hal', r, s2.captchaAnswer.toLowerCase() + ' ');
   check('The right sum: the card', card.ok && card.cracked && card.card.number === CARDS.standard && card.card.cvv === '123' && card.maxSteal === 100000, card);
@@ -349,6 +351,75 @@ section('12. Hacks the server before this one started');
   check('Their answers: reload, no card, no try lost', r.every(x => x.status === 409 && x.error === 'Reload Frixion to hack cards.') && JSON.stringify(doc(HK('Hal'))) === before, r);
   const d = await call('Hal', 'hack_drain', { sessionId: 'hs_won', amount: 500, cvv: '123' });
   check('A card that was cracked already can still be drained', d.ok && d.stolen === 500, d);
+}
+
+section('13. The buffs of the Black Market (request 157)');
+check('Someone who never opened the Black Market has none of them, and no error', JSON.stringify(hackBuffsView(normHackData(null), Date.now())) === '{"ghost":{"t":0,"until":0,"today":0},"gear":{"t":0,"until":0},"cloakUntil":0}');
+{
+  world();
+  let r = await toCaptcha('Hal', await start('Hal', 1, 'easy'));
+  const plainSpeed = PIN(await start('Hal', 1, 'very_easy'));
+  r = await submit('Hal', r, sessOf('Hal', r).captchaAnswer);
+  let b = doc(HK('Hal')).buffs;
+  check('Cracking a card starts Gear Enhancement I for 60 seconds', r.ok && b.gear.t === 1 && b.gear.until === T + 60000 && r.buffs.gear.t === 1, [r.error, b]);
+  const with5 = async (brand, tier = 1) => { put(HK('Hal'), { tiers: [1, 2, 3], buffs: { gear: { t: 5, until: T + 1e6 } } }); return start('Hal', tier, brand); };
+  const g5 = PIN(await with5('very_easy'));
+  check('V: the target is half again as wide and a quarter slower', g5.width === Math.round(plainSpeed.width * 1.5) && Math.abs(g5.speed - plainSpeed.speed * 0.75) < 0.01, [plainSpeed, g5]);
+  put(HK('Hal'), { tiers: [1, 2, 3] });
+  const n0 = sessOf('Hal', await start('Hal', 1, 'standard')).crackSteps, n5 = sessOf('Hal', await with5('standard')).crackSteps;
+  check('...and one byte less to sort', n5 === Math.max(2, n0 - 1), [n0, n5]);
+  r = await toCaptcha('Hal', await with5('easy'));
+  r = await submit('Hal', r, sessOf('Hal', r).captchaAnswer);
+  check('Such a hack can be finished', r.ok && r.passed !== false && doc(HK('Hal')).buffs.gear.t === 5, r);
+
+  // Invisibility Cloak
+  world();
+  put(HK('Key'), { protections: { hw2fa: true, honeypots: 1, tripwireActive: true, tripwireUntil: T + 1e8, flashbang: true, cvvRotator: true } });
+  put(deps.walletPath('Key'), { cardIds: ['4532000000000009'] });
+  const scan = () => call('Hal', 'scan_target', { target: 'Key', tier: 1 });
+  r = await scan();
+  check('Without the cloak: a security key and a decoy', r.cards.length === 2 && r.cards.some(c => c.hasHw2fa), r);
+  put(HK('Hal'), { tiers: [1, 2, 3], buffs: { cloakUntil: T + 60000 } });
+  r = await scan();
+  check('With it: neither', r.cards.length === 1 && !r.cards[0].hasHw2fa, r);
+  r = await start('Hal', 1, 'easy', { target: 'Key', cardId: '4532000000000009' });
+  T += 1; r = await toCaptcha('Hal', r);
+  r = await submit('Hal', r, sessOf('Hal', r).captchaAnswer);
+  const sid = Object.keys(doc(HK('Hal')).sessions)[0];
+  T += 90000;   // (a hack that began under the cloak ends under it)
+  r = await call('Hal', 'hack_drain', { sessionId: sid, amount: 5000, cvv: '321' });
+  check('The rotating CVV, the tripwire and the flashbang do nothing', r.ok && r.stolen === 5000 && !r.flashbang && !(doc(deps.cardPath('4532000000000009')).frozenUntil > 0), r);
+  put(deps.cardPath('4532000000000009'), { ...doc(deps.cardPath('4532000000000009')), frozenUntil: -1 });
+  put(HK('Hal'), { tiers: [1, 2, 3], buffs: { cloakUntil: T + 60000 } });
+  r = await start('Hal', 1, 'easy', { target: 'Key', cardId: '4532000000000009' });
+  check('A frozen card stays frozen', !r.ok && /froz/i.test(r.error), r);
+  // only breaking out by hand gives it
+  const jailed = more => ({ tiers: [1], jail: { until: T + 1e7, startedAt: T, days: 1, reason: 'x', bailEligible: true, crimeSeverity: 1, clicks: 1000000, ...more } });
+  put(HK('Hal'), jailed()); r = await call('Hal', 'jail_escape');
+  check('A million hits on the window give the cloak for 60 seconds', r.escaped && r.buffs.cloakUntil === T + 60000, r);
+  put(HK('Hal'), jailed({ self: true })); r = await call('Hal', 'jail_escape');
+  check('...not after putting yourself in jail', r.escaped && r.buffs.cloakUntil === 0, r);
+  T += 60001;
+  check('...and it ends', (await call('Hal', 'status')).buffs.cloakUntil === 0);
+
+  // Ghost Cloner
+  world();
+  const hk = { hotOrbs: 0, buffs: normHackBuffs(null) };
+  for (const n of [1000, 2000, 500]) afterLaunder(hk, n, T);
+  check('Laundering more raises the Ghost Cloner, less only fills it up', hk.buffs.ghost.t === 2 && hk.buffs.ghost.until === T + 120000, hk.buffs.ghost);
+  put(HK('Hal'), { tiers: [1, 2], hotOrbs: 40000, hotAt: T, buffs: { ghost: { t: 5, until: T + 1e6, last: 1, from: T } } });
+  T += 200000;
+  r = await call('Hal', 'status');
+  const made = r.ghostOrbs;
+  check('Ghost Orbs come in: about 8 times in 200 seconds, 1% of the stash each', made > 400 && made < 8500 && r.hotOrbs === 40000 + made && r.hotHeat > 0, [made, r.hotOrbs, r.hotHeat]);
+  check('...and are counted for the day', r.buffs.ghost.today === made && doc(HK('Hal')).buffs.ghost.from === T);
+  check('Asking again right away gives no more', !(await call('Hal', 'status')).ghostOrbs);
+  put(HK('Hal'), { ...doc(HK('Hal')), tiers: [1, 2, 3], hotAt: T, buffs: { ghost: { t: 5, until: T + 1e6, last: 1, from: T, day: new Date(T + 1000).toISOString().slice(0, 10), n: GHOST_DAY - 100 } } });
+  T += 900000;
+  r = await call('Hal', 'status');
+  check('...at most 10,000 a day', r.ghostOrbs === 100 && r.buffs.ghost.today === GHOST_DAY, r.ghostOrbs);
+  put(HK('Hal'), { tiers: [1, 2, 3], hotOrbs: 0, buffs: { ghost: { t: 5, until: T + 1e6, last: 1, from: T - 500000 } } });
+  check('Nothing without Orbs in the stash', !(await call('Hal', 'status')).ghostOrbs);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

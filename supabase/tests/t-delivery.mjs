@@ -61,7 +61,7 @@ check('999 at 5% off: 950 (rounded the Shop\'s way)', D.applyFactory(999, withD(
 check('100 at 2.9% off: 98 (no float slip)', D.applyFactory(100, withD({ donated: 29000 })) === 98, D.applyFactory(100, withD({ donated: 29000 })));
 check('no donation: price unchanged', D.applyFactory(12345, {}) === 12345);
 check('free stays free', D.applyFactory(0, withD({ donated: 100000 })) === 0);
-const both = { buffs: { given: 1000000 }, delivery: { donated: 100000 } };   // Blessing of Giving V (10%) + factory 10%
+const both = { buffs: { giving: { t: 5, until: Date.now() + 1e6 } }, delivery: { donated: 100000 } };   // Blessing of Giving V (10%) + factory 10%
 check('with the Blessing of Giving it multiplies: 10,000 -> 9,000 -> 8,100', D.applyFactory(discounted(10000, shopDiscountPct(both)), both) === 8100);
 
 section('5. Tip Your Driver');

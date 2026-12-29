@@ -73,7 +73,7 @@ export function heatGainMultiplier(hk, now = Date.now()) {
 }
 // Everything together, Respected Status included (what a gain of 1 heat really adds).
 export function totalHeatMultiplier(hk, u, now = Date.now()) {
-  return ((100 - respectPct(u)) / 100) * heatGainMultiplier(hk, now);
+  return ((100 - respectPct(u, now)) / 100) * heatGainMultiplier(hk, now);
 }
 
 // The account count to work laundering heat out with: with Identity Erasing every count (1 to 5) gets the lowest heat.
@@ -86,9 +86,9 @@ export function launderHeatCount(hk, n) {
 export function heatMods(hk, u, now = Date.now()) {
   const out = [];
   const w = wantedOf(hk);
-  const rt = respectTier(u);
+  const rt = respectTier(u, now);
   if (rt > 0) {
-    const pct = respectPct(u);
+    const pct = respectPct(u, now);
     out.push({ id: 'respect', name: `Respected Status ${ROMAN[rt - 1] || rt}`, pct, text: `${pct}% less heat` });
   }
   if (hk && hk.identityErased === true) {

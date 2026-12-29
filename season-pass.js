@@ -7,9 +7,9 @@
 (() => {
   'use strict';
   const VIEW = './season-view.js?v=9', CSS = 'season.css?v=4';
-  const RECAP = './recap.js?v=3', RECAP_CSS = 'recap.css?v=1';
+  const RECAP = './recap.js?v=4', RECAP_CSS = 'recap.css?v=2';
   const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
-  const T = { el: null, told: false };                   // the Owner's test: its bar at the top
+  const T = { el: null };                                // the Owner's test: its bar at the top
   const S = { uid: '', st: null, at: 0, skew: 0, busy: null, err: '', phase: null, due: 0, view: null, css: null, tries: 0 };
   const subs = new Set(), ticks = new Set();
   const uid = () => (typeof myUid !== 'undefined' && myUid ? String(myUid) : '');
@@ -81,7 +81,7 @@
     testBar();
     if (Array.isArray(j.months) && typeof loadSeasonMonths === 'function') loadSeasonMonths(j.months, testing());   // (what this month and the ones before it added)
     tell(j, before);
-    badge(); recapRow();
+    badge(); keepYear();
     changed('status');
   }
   // Asks again (what a game just paid is sent first, so its XP counts). One at a time.
@@ -170,26 +170,32 @@
     view().then(m => m.openPass(el)).catch(e => { console.warn('Seasonal Pass:', e); el.innerHTML = '<div class="shop-empty-state"><b>The Seasonal Pass didn\'t load</b><span>Check your connection, then open it again.</span></div>'; });
     if (!fresh(15 * SEC)) load();
   }
-  // Your 2026 (recap.js, loaded when it's opened): a row in the sidebar from New Year's Eve on, and one message about it
-  const R = { mod: null, css: null, tries: 0, year: 0 };
-  const recap = () => (S.st && S.st.recap) || 0;
-  function openRecap() {
+  // Yearly Overviews (recap.js, loaded when it's opened): the plugin's /overview <year>. A year opens on its December 31
+  // (the real Owner sees the running one before that). The server decides, this only answers right away.
+  const R = { mod: null, css: null, tries: 0, first: 2026, asked: '' };
+  function openRecap(year) {
+    const t = now(), y0 = new Date(t - 5 * HOUR).getUTCFullYear(), y = Number(year) || (t >= Date.UTC(y0, 11, 31, 5) || y0 === R.first ? y0 : y0 - 1);   // (midnight Eastern)
+    if (y < R.first) return say(`Frixion started in ${R.first}.`, 'error');
+    if (t < Date.UTC(y, 11, 31, 5) && !(y === y0 && typeof isRootOwnerNow === 'function' && isRootOwnerNow())) return say(`Your ${y} overview opens on December 31${y === y0 ? '' : `, ${y}`}.`);
     if (!R.mod) {
       R.css = R.css || sheet(RECAP_CSS).catch(e => { R.css = null; throw e; });
       const js = import(RECAP + (R.tries ? '&try=' + R.tries : '')).catch(e => { R.tries++; throw e; });
       R.mod = Promise.all([js, R.css]).then(([m]) => m).catch(e => { R.mod = null; throw e; });
     }
-    R.mod.then(m => m.open()).catch(e => { console.warn('Your year:', e); say('It didn\'t load. Check your connection, then try again.', 'error'); });
+    R.mod.then(m => m.open(y)).catch(e => { console.warn('Yearly Overviews:', e); say('It didn\'t load. Check your connection, then try again.', 'error'); });
   }
-  function recapRow() {
-    const y = recap(), row = document.getElementById('home-recap');
-    if (row) row.classList.toggle('hidden', !y);
-    if (y !== R.year) { R.year = y; if (typeof updateMobileTabbar === 'function') updateMobileTabbar(); }
-    if (!y || isOverlay() || now() < Date.UTC(y, 11, 31, 5)) return;
-    const key = `frx_recap_${y}_${uid()}`;
-    if (testing()) { if (T.told) return; T.told = true; }   // (the real message still comes on its day)
-    else try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
-    if (typeof goToast === 'function') goToast(`Your ${y} is ready. ${window.matchMedia('(hover: none)').matches ? 'Tap' : 'Click'} to open.`, openRecap);
+  // When a year is over, the server counts it once for this person, so what they do after that stays out of it.
+  function keepYear() {
+    const y = (S.st && S.st.recap) || 0, key = `frx_year_${y}_${uid()}`;
+    if (!y || !uid() || isOverlay() || testing() || R.asked === key) return;
+    try { if (localStorage.getItem(key)) return; } catch (e) {}
+    R.asked = key;
+    setTimeout(() => {
+      if (key !== `frx_year_${y}_${uid()}`) return;
+      orbsCall('recap', { year: y, keep: true }).then(() => { try { localStorage.setItem(key, '1'); } catch (e) {} }, e => {
+        if (e && e.status === 404) { try { localStorage.setItem(key, '1'); } catch (x) {} } else setTimeout(() => { if (R.asked === key) R.asked = ''; }, 10 * MIN);   // (404: they joined after it)
+      });
+    }, 1000 + Math.random() * 9000);
   }
 
   // ---------- The Owner's test ----------
@@ -227,7 +233,7 @@
     S.uid = id; S.st = null; S.at = 0; S.err = '';
     testBar();
     S.due = id ? Date.now() + 7000 : 0;   // (after everything else has loaded: this also counts "Open Frixion")
-    badge(); recapRow(); changed('user');
+    badge(); changed('user');
   }
 
   // The Golden Hour of April's pass: said once when it begins, also to someone who opens Frixion during it
@@ -257,11 +263,9 @@
   setInterval(tick, SEC);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   setTimeout(syncNames, 0);
-  const recapNav = document.getElementById('home-recap');
-  if (recapNav) { recapNav.onclick = openRecap; recapNav.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRecap(); } }; }
 
   window.FxSeason = {
-    now, left, clock, call, load, fresh, earned, ready, view, openPass, recap, openRecap, eventNow, testing, testDate, endTest, take, phase: phaseNow, tabName, paintClocks, boxName, viewEvent, eventView,
+    now, left, clock, call, load, fresh, earned, ready, view, openPass, openRecap, eventNow, testing, testDate, endTest, take, phase: phaseNow, tabName, paintClocks, boxName, viewEvent, eventView,
     state: () => S.st, error: () => S.err, loading: () => !!S.busy,
     itemsCame: () => changed('items'),
     onChange: f => { subs.add(f); return () => subs.delete(f); },

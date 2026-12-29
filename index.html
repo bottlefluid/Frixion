@@ -263,10 +263,6 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
           <span>Seasonal Pass</span>
           <span class="hn-badge hidden" id="pass-ready-badge">0</span>
         </div>
-        <div class="home-nav-item hidden" id="home-recap" role="button" tabindex="0">
-          <span class="hn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 20.500h19"/><path d="M4.500 20.500v-8L8.500 9l4 3.500v8"/><path d="M12.500 11V4.500h7v16"/><path d="M16 8.500h.01M16 12.500h.01M16 16.500h.01M8.500 20.500v-4"/></svg></span>
-          <span>Your 2026</span>
-        </div>
         <div class="home-nav-item" data-home-view="shop">
           <span class="hn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg></span>
           <span>Shop</span>
@@ -2584,10 +2580,11 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
 <div class="modal-overlay hidden" id="buffs-modal" role="dialog" aria-modal="true" aria-labelledby="buffs-modal-title">
   <div class="modal-box buffs-modal-box">
     <div class="modal-header-row">
-      <div><h2 id="buffs-modal-title">Buffs</h2><p class="desc">Buy items from other people's wishlists to get the Blessing of Giving. When people buy items from yours, you get Respected Status.</p></div>
+      <div><h2 id="buffs-modal-title">Buffs</h2><p class="desc">Boosts for the Shop, the Casino and games. Most run out after a while.</p></div>
       <span class="x" data-close="buffs-modal" aria-label="Close"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span>
     </div>
     <div id="buffs-body"></div>
+    <div id="buffs-foot"></div>
   </div>
 </div>
 <div class="modal-overlay hidden" id="bookmarks-modal" role="dialog" aria-modal="true" aria-labelledby="bookmarks-modal-title">

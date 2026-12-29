@@ -513,7 +513,7 @@ function cardHtml(it) {
         acts = btn('use', it.id, maxed ? 'Use (back to 30s)' : 'Use', 'btn-accent-inline', false, maxed ? `The maximum boost is x${fmtMult(shotMax())}.` : '');
       } else {
         const open = isWindowOpen();
-        const broken = !open && (Number(S.jail && S.jail.clicks) || 0) >= 1000;
+        const broken = !open && (Number(S.jail && S.jail.clicks) || 0) >= 1000000;
         const armed = S.c4Arm > now;
         acts = btn('use', it.id, open ? "Window's open" : broken ? 'Already broken' : armed ? 'Confirm C4' : 'Use',
           armed ? 'btn-accent-inline fxj-arm' : 'btn-accent-inline', open || broken);
@@ -665,7 +665,7 @@ async function act(kind, id) {
         const left = shotLeft();
         say(left > 0 ? `Strength Shot used: x${fmtMult(shotMultRaw())} boost for ${fmtSecs(left)}.` : 'Strength Shot used.', 'success');
       } else if (id === 'c4') {
-        // The window's gone (the server put all 1,000 hits in): walk out through it.
+        // The window's gone (the server put all the hits in): walk out through it.
         if (typeof window.hackJailEscape === 'function') {
           await window.hackJailEscape();
         } else {

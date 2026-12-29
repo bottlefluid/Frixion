@@ -57,7 +57,7 @@ const FIRESTORE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/datab
 // stays as it is. ENV is the site's settings, the same for every request.
 import { firestoreFetch, callDb } from '../../_lib/firestore-on-supabase.js';
 import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty } from '../../_lib/frixion-hack.js';
-import { shopDiscountPct, discounted, respectPct } from '../../_lib/frixion-buffs.js';
+import { shopDiscountPct, discounted, respectPct, afterGift, incomeDue, casinoBonus, graceStart, streakTier, raised, magnetTier, magnetPct, lasts } from '../../_lib/frixion-buffs.js';
 import { censorFor } from '../../_lib/frixion-filter.js';   // the word filter, for text other people read (request 147)
 import { BUNDLE_ID, findBundle, bundleItemKey, bundleQuote } from '../../_lib/frixion-bundles.js';
 import { chessRoute, chessAccountGone } from '../../_lib/frixion-chess.js';
@@ -74,7 +74,7 @@ import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone
 import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonLog, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
-import { recapRoute, recapYear, recapPath } from '../../_lib/frixion-recap.js';   // Your 2026
+import { recapRoute, yearOver, recapPath } from '../../_lib/frixion-recap.js';   // the plugin Yearly Overviews
 import { LIMITED_ID } from '../../../holiday-data.js';
 import { cardFrozen } from '../../_lib/frixion-fbi.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
@@ -124,6 +124,7 @@ export async function onRequest(context) {
     if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
     if (route === 'purge' && request.method === 'POST') return json(await purgeMessages(env, await request.json().catch(() => ({}))));
     if (route === 'terminate' && request.method === 'POST') return json(await terminateAccount(env, await request.json().catch(() => ({}))));
+    if (route === 'buffs' && request.method === 'POST') return json(await buffsRoute(env, await request.json().catch(() => ({}))));
     if (route === 'casino' && request.method === 'POST') return json(await casino(env, await request.json().catch(() => ({}))));
     if (route === 'bank' && request.method === 'POST') return json(await bankRoute(env, await request.json().catch(() => ({}))));
     if (route === 'hack' && request.method === 'POST') {
@@ -132,7 +133,7 @@ export async function onRequest(context) {
         caller, mine, fsGetMany, fsCommit, setDocWrite, docName, enc, fail, slowDown,
         prepareCardCharge, prepareRecipientDeposit, ensureBankWallet, loadBankBrands, brandDefOf, eggEarned,
         cardPath, walletPath, luhnPan: genCardNumber, randCvv: genCvv, BANK_BRANDS, EGGS, infinite, orbsAfter,
-        externalFetch: globalThis.fetch,
+        askJudge: (system, text, ms) => askJudge(env, system, text, ms),
         isRootOwner, rootOwnerNames, resolveEffectiveUser, authorityRank, accrueCardInterest, fsQueryArrayContains,
       }));
     }
@@ -208,9 +209,9 @@ const seasonDeps = () => ({
   assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
   walletPath, hackUserPath, gubbyUserPath, gubbyCreditWrites, eggCount: () => EGG_COUNT,
   USERNAME, isOwner: u => isRealOwner(u),     // (giving someone XP: the real Owner only, not Co-Owners)
-  recapYear: (now, u) => recapYear(now, isRealOwner(u)), isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)
+  yearOver, isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)
 });
-// Your 2026 (functions/_lib/frixion-recap.js)
+// Yearly Overviews (functions/_lib/frixion-recap.js)
 const recapDeps = env => ({
   caller, mine, fsGetMany, fsCommit, setDocWrite, fail, slowDown, resolveEffectiveUser, isOwner: u => isRealOwner(u), eggTiers: EGGS, isRoot: isRootOwner, dbCall: (name, args) => callDb(env, name, args),
 });
@@ -929,13 +930,16 @@ async function earn(env, { token, n, id }) {
     if (lot && ids.includes(lot)) return { added: want, left: Math.max(0, cap - got), cap, resetsAt: nextUtcDay() };
     const add = Math.min(want, cap - got);
     if (add <= 0) return { added: 0, left: 0, cap, resetsAt: nextUtcDay() };
-    const pass = gameXpFields(day && day.data, { got, add, plan: activeSubPlanOf(u), now });
+    // (#157 Orb Magnet: more for the same games, within the day's limit. They count for the Seasonal Pass like the others, whose XP has its own limit a day)
+    const bonus = Math.min(cap - got - add, Math.floor(add * magnetPct(magnetTier(day && day.data, now)) / 100)), sum = add + bonus;
+    const pass = gameXpFields(day && day.data, { got, add: sum, plan: activeSubPlanOf(u), now });
     const done = await fsCommit(env, [
-      { update: { name: docName(env, `orbDays/${me.name}`), fields: { day: enc(today), got: enc(got + add), at: enc(new Date()), ids: enc((lot ? [...ids, lot] : ids).slice(-10)), ...Object.fromEntries(Object.entries(pass.fields).map(([k, v]) => [k, encAny(v)])) } },
+      { update: { name: docName(env, `orbDays/${me.name}`), fields: { day: enc(today), got: enc(got + sum), at: enc(new Date(now)), ids: enc((lot ? [...ids, lot] : ids).slice(-10)), ...Object.fromEntries(Object.entries(pass.fields).map(([k, v]) => [k, encAny(v)])) } },
         currentDocument: day ? { updateTime: day.updateTime } : { exists: false } },
-      { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(add) }] }, currentDocument: { exists: true } },
+      { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(sum) }] }, currentDocument: { exists: true } },
     ]);
-    if (done) return { added: add, left: cap - got - add, cap, resetsAt: nextUtcDay(), orbs: orbsAfter(done, 1), ...(pass.xp ? { xp: pass.xp } : {}) };
+    const mag = magnetTier({ day: today, got: got + sum, at: now }, now);
+    if (done) return { added: add, ...(bonus ? { bonus } : {}), magnet: { t: mag, until: now + lasts(mag) }, left: cap - got - sum, cap, resetsAt: nextUtcDay(), orbs: orbsAfter(done, 1), ...(pass.xp ? { xp: pass.xp } : {}) };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -1013,7 +1017,9 @@ function priceOf(cat, id, builtin, custom) {
   if (!coll && !(typeof item.src === 'string' && /^https:\/\//i.test(item.src) && item.name)) return null;
   return wholePrice(Number(item.price));
 }
-async function buy(env, { token, cat, id, card, cardId }) {
+// A discount that runs out between the page and here: nothing is bought for more than the page showed (seen; old pages send none).
+const priceSeen = (price, seen) => { if (Number.isFinite(seen) && price > seen) fail(409, `The price changed. It costs ${price.toLocaleString('en-US')} Orbs now.`); return price; };
+async function buy(env, { token, cat, id, card, cardId, seen }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || typeof id !== 'string' || !ITEM_ID.test(id)) fail(404, 'That item isn\'t in the Shop.');
   slowDown('buy:' + me.name, 60);
@@ -1025,7 +1031,7 @@ async function buy(env, { token, cat, id, card, cardId }) {
     const base = priceOf(cat, id, staffPrices(prices, edits), custom);
     if (base == null) fail(404, 'That item isn\'t for sale right now.');
     // (the Blessing of Giving, #141, then the Factory's discount from Delivery donations, #128)
-    const price = applyFactory(discounted(base, shopDiscountPct(u)), u);
+    const price = priceSeen(applyFactory(discounted(base, shopDiscountPct(u)), u), seen);
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
     if (deliveryPending(u, cat, id, SHOP)) fail(409, 'That\'s already on its way.');
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase', applyFee: true });
@@ -1097,7 +1103,7 @@ async function setBanner(env, { token, url, card, cardId }) {
 }
 // Buy All (v4.64): every item in the list the buyer doesn't own yet, in one commit (one read of each item's price, one
 // write). Items that aren't for sale are skipped; nothing is equipped.
-async function buyAll(env, { token, cat, ids, card, cardId }) {
+async function buyAll(env, { token, cat, ids, card, cardId, seen }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || !Array.isArray(ids) || !ids.length || ids.length > 60 || ids.some(id => typeof id !== 'string' || !ITEM_ID.test(id))) fail(400, 'Nothing to buy.');
   slowDown('buy:' + me.name, 60);
@@ -1118,6 +1124,7 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
     });
     if (!bought.length && notForSale) fail(404, 'Those items aren\'t for sale right now.');
     if (!bought.length) fail(409, coming.size ? 'You already have all of those, or they\'re on their way.' : 'You already own all of those.');
+    priceSeen(total, seen);
     const chg = await prepareCardCharge(env, me, prof, u, total, { card, cardId, label: 'Shop Bundle Purchase', applyFee: true });
     if (!isInstant(u, authorityRank(env, me.name, u))) {   // #128: by delivery, one truck for all of them
       const now = Date.now();
@@ -1154,7 +1161,36 @@ async function buyAll(env, { token, cat, ids, card, cardId }) {
 // that they don't own yet. The buyer pays (their own Blessing of Giving discount counts), the item is added to the
 // other person's owned items, and both build toward their buffs: the buyer's buffs.given and the other person's buffs.got
 // go up by the item's full price. shopGiftIn on their profile tells them who it was from.
-async function giftShop(env, { token, to, cat, id, card, cardId }) {
+async function giftShop(env, b) {
+  const { base, me, ...r } = await giftBuy(env, b);
+  return { ...r, ...(await giftBuffs(env, me, base)) };
+}
+// The three buffs of Giving (request 153) start or rise the moment it's bought, by what the item costs in the Shop. The answer
+// has the buffs as they are now (none if the profile was busy all along: the gift went through either way).
+async function giftBuffs(env, me, base) {
+  for (let i = 0; i < 5; i++) {
+    const { prof, u } = await readProfile(env, me), { gain, set } = afterGift(u, base, Date.now()), keys = Object.keys(set);
+    const done = await fsCommit(env, [{ update: { name: docName(env, `users/${me.name}`), fields: { buffs: { mapValue: { fields: Object.fromEntries(keys.map(k => [k, encAny(set[k])])) } } } },
+      updateMask: { fieldPaths: keys.map(k => 'buffs.' + k) }, updateTransforms: gain ? [{ fieldPath: 'orbs', increment: enc(gain) }] : [], currentDocument: { updateTime: prof.updateTime } }]).catch(() => null);
+    if (done) return { buffs: set, ...(gain ? { orbs: orbsAfter(done, 0) } : {}) };
+  }
+  return {};
+}
+// POST /api/admin/buffs { token }: Passive Income so far, onto the main card. The page asks once a minute while it runs, when it
+// ends, and after a reload.
+async function buffsRoute(env, b) {
+  const me = await caller(env, b.token);
+  slowDown('buffs:' + me.name, 12);
+  for (let i = 0; i < 5; i++) {
+    const { prof, u } = await readProfile(env, me), due = infinite(u) ? null : incomeDue(u, Date.now());
+    if (!due) return { ok: true, gain: 0, over: true };
+    const done = await fsCommit(env, [{ update: { name: docName(env, `users/${me.name}`), fields: { buffs: { mapValue: { fields: { income: encAny(due.income), incomeDay: encAny(due.incomeDay) } } } } },
+      updateMask: { fieldPaths: ['buffs.income', 'buffs.incomeDay'] }, updateTransforms: due.gain ? [{ fieldPath: 'orbs', increment: enc(due.gain) }] : [], currentDocument: { updateTime: prof.updateTime } }]);
+    if (done) return { ok: true, gain: due.gain, over: due.over, today: due.incomeDay.n, ...(due.gain ? { orbs: orbsAfter(done, 0) } : {}) };
+  }
+  fail(409, BUSY);
+}
+async function giftBuy(env, { token, to, cat, id, card, cardId, seen }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || typeof id !== 'string' || !ITEM_ID.test(id)) fail(404, 'That item isn\'t in the Shop.');
   if (typeof to !== 'string' || !USERNAME.test(to)) fail(400, 'Pick whose wishlist to buy from.');
@@ -1175,7 +1211,7 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
     // (an event's limited items have their own prices, and only while that event is on)
     const base = LIMITED_ID.test(id) ? livePrice({ cat, id }, builtin, seasonNow(env)) : priceOf(cat, id, builtin, custom);
     if (base == null) fail(404, 'That item isn\'t for sale right now.');
-    const price = applyFactory(discounted(base, shopDiscountPct(u)), u);   // (the buyer's discounts)
+    const price = priceSeen(applyFactory(discounted(base, shopDiscountPct(u)), u), seen);   // (the buyer's discounts)
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Wish List Gift', applyFee: true });
     // (paid with their own Main card: the charge goes into the one write to their profile, since a second one in the same
     // commit could never pass its check)
@@ -1188,7 +1224,7 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
       const entries = makeDeliveryEntries({ items: [{ cat, item: id, name: '', price, base }], paid: deliveryPaidFrom(chg, to), now, ms: deliveryMsFor(u), from: me.name });
       const done = await fsCommit(env, [...deliveryBuyWrites(env, me, prof, to, them, chg, entries, toTf), ...eggEarned(env, me.name, 'wishgranted')]);
       if (done) {
-        return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith,
+        return { me, base, ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith,
           deliveries: deliveryShown(entries), to, now };
       }
       continue;
@@ -1216,7 +1252,7 @@ async function giftShop(env, { token, to, cat, id, card, cardId }) {
       ...chg.extraWrites,
       ...eggEarned(env, me.name, 'wishgranted'),
     ]);
-    if (done) return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
+    if (done) return { me, base, ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -1445,6 +1481,7 @@ const EGGS = {
   humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
   haystack: 'e', backtopresent: 'm',                                       // December 2026: chat search ("needle", Jump to Present from 30 days back)
+  handful: 'm', downtozero: 'e',                                           // December 2026: buffs (5 at once, one seen running out)
   memorylane: 'm', dejavu: 'e',                                            // December 2026: Saved Messages (Jump to one that is 30 days old, to the same one 3 times)
   ringring: 'e', micflick: 'm', plusone: 'm',                              // v4.92: voice calls (joining one, the microphone 10 times) and the Join button
   manytitles: 'm', emptypockets: 'e',                                     // v4.89: 3 titles worn in a minute, "nothing" searched in the Inventory
@@ -1728,7 +1765,11 @@ async function giftCode(env, { token }) {
 // a bet times any multiplier here still fits in a number.)
 const CASINO_RTP = 0.97, BET_MIN = 10, BET_MAX = 1e300, WIN_MAX = Infinity, CASINO_DAY = 200;
 const CRASH_RATE = 0.17, CRASH_MAX = 1000, CRASH_LEAD = 1200;   // e^(0.17 s): 2x at 4 s, 10x at 13.5 s, 1000x at 40.6 s
-const MEGA_PRICE = 1000, MEGA_PRIZE = 97000, MEGA_CHANCE = 0.01, MEGA_WAIT = 86400000;
+const MEGA_PRICE = 1000, MEGA_PRIZE = 97000, MEGA_CHANCE = 0.01, MEGA_WAIT = 86400000;   // (97,000: what tickets from before the pot pay)
+// The Mega Ticket's pot (request 156): it starts at 1,000 Orbs, grows with every bet (POT_* below) and stops at 10 million. One
+// document for everyone, server-only like the other referralCodes ones; `fed` is what the bets have put in since the last win.
+const MEGA_POT = 'referralCodes/mega_pot', POT_START = 1000, POT_TOP = 10000000;
+const potOf = d => Math.min(POT_TOP, POT_START + Math.floor(Math.max(0, Number(d && d.data && d.data.fed) || 0)));
 
 let casinoKeyP = null;
 function casinoKey(env) {
@@ -1778,7 +1819,12 @@ async function unseal(env, s) {
 // The two shares together never pass what the house keeps of this player's bets (casino.refRoom is what's left of it;
 // casino.refDue is the part of the shares that waits until there's room): at high multipliers 5% of the wins is more than
 // the house keeps, so two accounts of one person made Orbs out of nothing.
-const REF_ROOM = 0.027, REF_ROOM_BJ = 0.01;
+const REF_ROOM = 0.024, REF_ROOM_BJ = 0.008;
+// What goes into the Mega Ticket's pot of every Orb bet, out of what the house keeps (3 of 100, about 1 in Blackjack), less what
+// buffs paid on the bet: together with the shares above and every buff there is, nobody gets more back than they bet. Bets
+// on credit and with infinite Orbs put nothing in, since that pot would pay real Orbs. A ticket puts 950 of its 1,000 in.
+// It's gathered on the profile (casino.potDue) and written to the pot 50 Orbs at a time.
+const POT_SHARE = 0.02, POT_SHARE_BJ = 0.005, POT_SHARE_REF = 0.002, POT_TICKET = 950, POT_STEP = 50;
 // The profile's casino map: day and n (games that day), open (the game going on), mega (a Mega ticket), and totals.
 const casinoOf = u => (u && u.casino && typeof u.casino === 'object' ? u.casino : {});
 const creditPaid = chg => !!(chg && chg.card && chg.card.type === 'credit');   // (a bet paid by credit card: see casinoCommit)
@@ -1791,7 +1837,8 @@ const encAny = v => (v && typeof v === 'object' && !Array.isArray(v) && !(v inst
 // house edge on each bet, 5% of each win (the part over the bet), and 10,000 Orbs once this player has bet 10,000 Orbs
 // in all (casino.refPaid marks that it's been paid). Nothing from infinite Orbs, and nothing for an account that's gone.
 const REF_EDGE_CUT = 0.1, REF_WIN_CUT = 0.05, REF_BONUS = 10000, REF_BONUS_AT = 10000;
-async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0, paid = 0, win = 0, game = false, extraWrites = [], credit = false, eggs = [] }) {
+// bonus: what buffs added to this bet (frixion-buffs.js; it's in paid and delta already)
+async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0, paid = 0, win = 0, bonus = 0, game = false, extraWrites = [], credit = false, eggs = [] }) {
   const fields = { at: enc(new Date()) }, paths = ['casino.at'];
   for (const [k, v] of Object.entries(set)) { paths.push('casino.' + k); if (v !== null) fields[k] = encAny(v); }
   const tf = [], writes = [];
@@ -1801,15 +1848,25 @@ async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0
   const refStake = credit ? 0 : stake, refWin = credit ? 0 : win;
   const refName = !infinite(u) && typeof u.referredBy === 'string' && USERNAME.test(u.referredBy) && u.referredBy !== name ? u.referredBy : null;
   let restWrites = [...extraWrites];
+  // (Blackjack: its start, a hand that's over right away (open: null), and doubling, the one stake that isn't a new game)
+  const c = casinoOf(u), bj = !game || set.open === null || (set.open && set.open.g === 'blackjack'), now = Date.now();
+  const put = (k, v) => { fields[k] = encAny(v); paths.push('casino.' + k); };
+  // (buffs, request 157: a win raises the Orb Streaker, and friends who joined with your code start Welcoming Grace)
+  if (win > 0) { const s = raised(c.streak, 5, now); if (s !== c.streak) put('streak', s); }
+  if (game) { const g = graceStart(c, u.referral && u.referral.friends, now); if (g) put('grace', g); }
+  if (!infinite(u) && !credit && (stake || (bonus && !refName))) {
+    const due = Math.min(POT_TOP, (Number(c.potDue) || 0) + (set.mega ? POT_TICKET : stake * (refName ? (bj ? 0 : POT_SHARE_REF) : bj ? POT_SHARE_BJ : POT_SHARE)) - (refName ? 0 : bonus));
+    const now50 = due >= POT_STEP ? Math.floor(due) : 0;
+    if (due !== (Number(c.potDue) || 0)) put('potDue', due - now50);
+    if (now50) restWrites.push({ transform: { document: docName(env, MEGA_POT), fieldTransforms: [{ fieldPath: 'fed', increment: enc(now50) }] } });
+  }
   if (refName) {
-    const c = casinoOf(u), before = Number(c.refWagered ?? c.wagered) || 0;
+    const before = Number(c.refWagered ?? c.wagered) || 0;
     if (refStake || c.refWagered === undefined) { fields.refWagered = enc(before + refStake); paths.push('casino.refWagered'); }
-    // (Blackjack: its start, a hand that's over right away (open: null), and doubling, the one stake that isn't a new game)
-    const bj = !game || set.open === null || (set.open && set.open.g === 'blackjack');
-    const room = (Number(c.refRoom) || 0) + refStake * (bj ? REF_ROOM_BJ : REF_ROOM);
+    const room = (Number(c.refRoom) || 0) + refStake * (bj ? REF_ROOM_BJ : REF_ROOM) - (credit ? 0 : bonus);
     const due = (Number(c.refDue) || 0) + Math.floor(refStake * (1 - CASINO_RTP) * REF_EDGE_CUT) + Math.floor(Math.max(0, refWin) * REF_WIN_CUT);
-    let cut = Math.min(Math.floor(room), due);
-    if (refStake || refWin > 0) { fields.refRoom = enc(room - cut); fields.refDue = enc(due - cut); paths.push('casino.refRoom', 'casino.refDue'); }
+    let cut = Math.max(0, Math.min(Math.floor(room), due));
+    if (refStake || refWin > 0 || (bonus && !credit)) { fields.refRoom = enc(room - cut); fields.refDue = enc(due - cut); paths.push('casino.refRoom', 'casino.refDue'); }
     if (c.refPaid !== true && before < REF_BONUS_AT && before + refStake >= REF_BONUS_AT) { cut += REF_BONUS; fields.refPaid = enc(true); paths.push('casino.refPaid'); }
     if (cut > 0 && Number.isFinite(cut)) {
       const [refProf] = await fsGetMany(env, [`users/${refName}`]);
@@ -1842,7 +1899,7 @@ async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0
   const done = await fsCommit(env, [{ update: { name: docName(env, `users/${name}`), fields: { casino: { mapValue: { fields } } } },
     updateMask: { fieldPaths: paths }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } }, ...writes, ...restWrites,
     // (the Casino's easter eggs: a million on one game, and ten times the bet back)
-    ...eggEarned(env, name, ...eggs, ...(stake >= 1e6 ? ['bigbet'] : []), ...(win > 0 && paid >= (paid - win) * 10 ? ['tenx'] : []))]);
+    ...eggEarned(env, name, ...eggs, ...(stake >= 1e6 ? ['bigbet'] : []), ...(win > 0 && paid - bonus >= (paid - bonus - win) * 10 ? ['tenx'] : []))]);
   if (!done) return null;
   const tr = done.writeResults && done.writeResults[0] && done.writeResults[0].transformResults;
   return { orbs: delta ? (tr && tr[0] ? dec(tr[0]) : null) : Number(u.orbs) || 0 };
@@ -1854,6 +1911,14 @@ function dayCount(c) {
   return { day: today, n: n + 1 };
 }
 const gamesLeft = c => CASINO_DAY - (c.day === utcDay() ? Math.max(0, Number(c.n) || 0) : 0);
+// What someone's buffs add to a bet that's over: { n, by } or null. Its two random numbers come from the casino's key and the
+// bet's own id, so asking twice gives the same answer.
+async function betBuff(env, name, id, u, stake, payout, blackjack = false) {
+  if (infinite(u)) return null;
+  const h = new DataView((await hmacBytes(env, `buff:${name}:${id}`)).buffer);
+  return casinoBonus(casinoOf(u), stake, payout, h.getUint32(0) / 4294967296, h.getUint32(4) / 4294967296, blackjack, Date.now());
+}
+const buffN = b => (b ? b.n : 0), buffShown = b => (b ? { buff: b } : {});
 async function readProfile(env, me) { const [prof] = await fsGetMany(env, [`users/${me.name}`]); return { prof, u: mine(prof, me) }; }
 const BUSY = 'Frixion is busy. Try again.';
 
@@ -1989,12 +2054,13 @@ async function instantGame(env, me, game, b) {
   for (let i = 0; i < 5; i++) {
     const { prof, u } = await readProfile(env, me);
     const f = fairFor(me.name, u), r = INSTANT[game](b, await fairR(env, f));   // this bet's numbers (Provably Fair)
-    const chg = await prepareCardCharge(env, me, prof, u, r.stake, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, payout: r.payout });
+    const bf = await betBuff(env, me.name, `${f.e}:${f.c}:${f.n}`, u, r.stake, r.payout);
+    const chg = await prepareCardCharge(env, me, prof, u, r.stake, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: ' + game, payout: r.payout + buffN(bf) });
     const c = casinoOf(u), count = dayCount(c);
     const eggs = game === 'slots' && r.reels[0] === r.reels[1] && r.reels[1] === r.reels[2] ? ['triple']
       : game === 'roulette' && r.result === 0 && b.bets.some(x => x.t === 'n' && Number(x.n) === 0) ? ['zerohero'] : [];
-    const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, fair: fairNext(f) }, stake: r.stake, paid: r.payout, win: r.payout - r.stake, game: true, extraWrites: chg.extraWrites, credit: creditPaid(chg), eggs });
-    if (done) { const { stake, payout, ...shown } = r; return { ok: true, game, stake, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, f), ...shown }; }
+    const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, fair: fairNext(f) }, stake: r.stake, paid: r.payout + buffN(bf), win: r.payout - r.stake, bonus: buffN(bf), game: true, extraWrites: chg.extraWrites, credit: creditPaid(chg), eggs });
+    if (done) { const { stake, payout, ...shown } = r; return { ok: true, game, stake, payout, ...buffShown(bf), orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, f), ...shown }; }
   }
   fail(409, BUSY);
 }
@@ -2124,15 +2190,17 @@ async function closeStep(env, me, t, payout, res) {
       return { ok: true, over: true, gone: true, lost: res.lost, payout: 0, ...stepShown(t.g, res, true) };
     }
     // A loss ends the game at once, whatever else changed on the profile meanwhile: nothing is paid, so this write needs no
-    // updateTime. Waiting for a quiet moment would leave time to cash out the moves before the lost one.
-    if (!payout) {
+    // updateTime. Waiting for a quiet moment would leave time to cash out the moves before the lost one. (Only a bet that
+    // Welcoming Grace gives back is paid like a win.)
+    const bf = await betBuff(env, me.name, t.id, u, t.b, payout);
+    if (!payout && (!bf || i > 3)) {
       await fsCommit(env, [{ update: { name: docName(env, `users/${me.name}`), fields: { casino: { mapValue: { fields: { at: enc(new Date()) } } } } },
         updateMask: { fieldPaths: ['casino.open', 'casino.at'] } }]);
       return over({ orbs: Number(u.orbs) || 0 });
     }
-    const pay = await prepareCardPayout(env, me, prof, u, payout, open.cardId || null, !!open.cr);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - t.b, extraWrites: pay.extraWrites, credit: !!open.cr });
-    if (done) return over({ orbs: done.orbs });
+    const pay = await prepareCardPayout(env, me, prof, u, payout + buffN(bf), open.cardId || null, !!open.cr);
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout + buffN(bf), win: payout - t.b, bonus: buffN(bf), extraWrites: pay.extraWrites, credit: !!open.cr });
+    if (done) return over({ orbs: done.orbs, ...buffShown(bf) });
   }
   fail(409, BUSY);
 }
@@ -2167,23 +2235,26 @@ async function forfeit(env, me, ticket) {
   fail(409, BUSY);
 }
 
-// ----- Mega ticket (from LiquidType): 1,000 Orbs, one at a time, drawn 24 hours later; 1 in 100 wins 97,000 -----
+// ----- Mega ticket (from LiquidType): 1,000 Orbs, one at a time, drawn 24 hours later; 1 in 100 wins the pot (request 156) -----
 async function megaTicket(env, me, action, b = {}) {
+  if (action === 'pot') return { ok: true, pot: potOf((await fsGetMany(env, [MEGA_POT]))[0]) };
   for (let i = 0; i < 5; i++) {
     const { prof, u } = await readProfile(env, me);
     const c = casinoOf(u), mega = c.mega && typeof c.mega === 'object' ? c.mega : null;
     if (action === 'buy') {
       if (mega) fail(409, 'You already have a Mega ticket.');
       const chg = await prepareCardCharge(env, me, prof, u, MEGA_PRICE, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Mega Ticket' });
-      const count = dayCount(c), f = fairFor(me.name, u), ticket = { id: newGameId(), at: Date.now(), cardId: chg.card ? chg.card.id : null, f, ...(creditPaid(chg) ? { cr: true } : {}) };
+      const count = dayCount(c), f = fairFor(me.name, u), ticket = { id: newGameId(), at: Date.now(), cardId: chg.card ? chg.card.id : null, f, pot: true, ...(creditPaid(chg) ? { cr: true } : {}) };
       const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta, set: { ...count, mega: ticket, fair: fairNext(f) }, stake: MEGA_PRICE, game: true, extraWrites: chg.extraWrites, credit: !!ticket.cr });
       if (done) return { ok: true, mega: ticket, drawAt: ticket.at + MEGA_WAIT, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n };
     } else if (action === 'claim') {
       if (!mega) fail(404, 'You don\'t have a Mega ticket.');
       if (Date.now() < mega.at + MEGA_WAIT) fail(409, 'It hasn\'t been drawn yet.');
-      const won = mega.f ? DRAW.mega(await fairR(env, mega.f), { chance: MEGA_CHANCE }) : (await gameStream(env, mega.id))() < MEGA_CHANCE, payout = won ? MEGA_PRIZE : 0;
+      const won = mega.f ? DRAW.mega(await fairR(env, mega.f), { chance: MEGA_CHANCE }) : (await gameStream(env, mega.id))() < MEGA_CHANCE, potDoc = won && mega.pot ? (await fsGetMany(env, [MEGA_POT]))[0] : null, payout = !won ? 0 : mega.pot ? potOf(potDoc) : MEGA_PRIZE;
+      // (the pot starts over, in the same write that pays it out: two winners at once can't both get it)
+      const over = won && mega.pot && !infinite(u) ? [{ ...setDocWrite(env, MEGA_POT, { fed: 0, wonAt: Date.now(), won: payout }), currentDocument: potDoc ? { updateTime: potDoc.updateTime } : { exists: false } }] : [];
       const pay = await prepareCardPayout(env, me, prof, u, payout, mega.cardId || null, !!mega.cr);
-      const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { mega: null }, paid: payout, win: payout - MEGA_PRICE, extraWrites: pay.extraWrites, credit: !!mega.cr });
+      const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { mega: null }, paid: payout, win: payout - MEGA_PRICE, extraWrites: [...pay.extraWrites, ...over], credit: !!mega.cr });
       if (done) return { ok: true, won, payout, orbs: done.orbs, fair: await fairShown(env, mega.f) };
     } else fail(400, 'That isn\'t a move.');
   }
@@ -2229,11 +2300,12 @@ async function blackjack(env, me, action, b) {
       const h = await bjDeal(env, openBase), pt = bjTotal(h.p), dt = bjTotal(h.d);
       if (pt === 21 || dt === 21) {            // a blackjack on either side ends it now
         const payout = pt === 21 && dt === 21 ? bet : pt === 21 ? Math.floor(bet * 2.5) : 0;
-        const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', payout, staleCardId, stalePayout: extra });
+        const bf = await betBuff(env, me.name, openBase.id, u, bet, payout, true);
+        const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', payout: payout + buffN(bf), staleCardId, stalePayout: extra });
         const stalePay = extra > 0 && !chg.staleHandled ? await prepareCardPayout(env, me, prof, u, extra, staleCardId, stale.cr) : { selfMainDelta: 0, extraWrites: [] };
         const count = dayCount(c);
         const done = await casinoCommit(env, me.name, prof, u, { delta: chg.selfMainDelta + stalePay.selfMainDelta, set: { ...count, open: null, fair: fairNext(openBase.f), ...(stale ? { last: stale.last } : {}) }, stake: bet, paid: payout + extra, win: payout - bet, game: true, extraWrites: [...chg.extraWrites, ...stalePay.extraWrites], credit: creditPaid(chg) });
-        if (done) return { ok: true, over: true, p: h.p, d: h.d, total: pt, dealer: dt, payout, orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, openBase.f) };
+        if (done) return { ok: true, over: true, p: h.p, d: h.d, total: pt, dealer: dt, payout, ...buffShown(bf), orbs: done.orbs, paidWith: chg.paidWith, left: CASINO_DAY - count.n, fair: await fairShown(env, openBase.f) };
         continue;
       }
       const chg = await prepareCardCharge(env, me, prof, u, bet, { card: b.card, cardId: b.cardId, httpStatus: 400, label: 'Casino: Blackjack', staleCardId, stalePayout: extra });
@@ -2256,19 +2328,19 @@ async function blackjack(env, me, action, b) {
       continue;
     }
     const stake = action === 'double' ? open.b * 2 : open.b, end = bjFinish(h), payout = Math.floor(stake * end.mult);
-    const origCardId = open.cardId || null;
+    const origCardId = open.cardId || null, bf = await betBuff(env, me.name, open.id, u, stake, payout, true);
     if (action === 'double') {
       // Always the card the hand was opened with (one that was typed in too): with another card allowed, hands opened on
       // credit could be doubled with real Orbs only when the first two cards are good, and the credit's debt never matters.
       const dblChg = await prepareCardCharge(env, me, prof, u, open.b, { ...(origCardId ? { cardId: origCardId, trusted: { id: origCardId, at: open.at } } : { card: b.card, cardId: b.cardId }), httpStatus: 400, label: 'Casino: Blackjack Double', payout })
         .catch(e => { if (origCardId && e instanceof Fail && e.extra && e.extra.needCard) fail(409, 'You can\'t double: the card you bet with can\'t pay any more. Hit or stand.'); throw e; });
-      const done = await casinoCommit(env, me.name, prof, u, { delta: dblChg.selfMainDelta, set: { open: null }, stake: open.b, paid: payout, win: payout - stake, extraWrites: dblChg.extraWrites, credit: !!open.cr || creditPaid(dblChg) });
-      if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
+      const done = await casinoCommit(env, me.name, prof, u, { delta: dblChg.selfMainDelta, set: { open: null }, stake: open.b, paid: payout + buffN(bf), win: payout - stake, bonus: buffN(bf), extraWrites: dblChg.extraWrites, credit: !!open.cr || creditPaid(dblChg) });
+      if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, ...buffShown(bf), orbs: done.orbs, fair: await fairShown(env, open.f) };
       continue;
     }
-    const pay = await prepareCardPayout(env, me, prof, u, payout, origCardId, !!open.cr);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout, win: payout - stake, extraWrites: pay.extraWrites, credit: !!open.cr });
-    if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
+    const pay = await prepareCardPayout(env, me, prof, u, payout + buffN(bf), origCardId, !!open.cr);
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null }, paid: payout + buffN(bf), win: payout - stake, bonus: buffN(bf), extraWrites: pay.extraWrites, credit: !!open.cr });
+    if (done) return { ok: true, over: true, p: h.p, d: end.d, total: pt, dealer: bjTotal(end.d), payout, ...buffShown(bf), orbs: done.orbs, fair: await fairShown(env, open.f) };
   }
   fail(409, BUSY);
 }
@@ -2292,7 +2364,7 @@ async function staleCrash(env, open) {
 // how a round ended, kept as casino.last for a page that asks after it was settled
 const crashLast = (open, end, at, payout) => ({ id: open.id, point: end.point, payout, ...(at ? { at } : {}) });
 // how a round that's already settled ended (only point: null if that's not the last one)
-const lastCrash = (u, id) => { const l = casinoOf(u).last; return l && l.id === id ? { point: l.point, at: l.at, payout: l.payout } : { point: null }; };
+const lastCrash = (u, id) => { const l = casinoOf(u).last; return l && l.id === id ? { point: l.point, at: l.at, payout: l.payout, ...buffShown(l.buff) } : { point: null }; };
 async function crashGame(env, me, action, b) {
   if (action === 'start') {
     const bet = betOf(b.bet), auto = b.auto ? Math.round(Number(b.auto) * 100) / 100 : 0;
@@ -2342,20 +2414,21 @@ async function settleCrash(env, me, id, t) {
       at = crashMultAt(Number.isFinite(t) && t <= now && t >= now - 800 ? t : now);
       payout = payOf(open.b, at);
     }
-    const pay = await prepareCardPayout(env, me, prof, u, payout, open.cardId || null, !!open.cr);
-    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null, last: crashLast(open, end, at, payout) }, paid: payout, win: payout - open.b, extraWrites: pay.extraWrites, credit: !!open.cr, eggs: !payout && end.point <= 1 ? ['onepointoh'] : [] });
-    if (done) return { ok: true, over: true, point: end.point, at, payout, orbs: done.orbs, fair: await fairShown(env, open.f) };
+    const bf = await betBuff(env, me.name, open.id, u, open.b, payout);
+    const pay = await prepareCardPayout(env, me, prof, u, payout + buffN(bf), open.cardId || null, !!open.cr);
+    const done = await casinoCommit(env, me.name, prof, u, { delta: pay.selfMainDelta, set: { open: null, last: { ...crashLast(open, end, at, payout), ...buffShown(bf) } }, paid: payout + buffN(bf), win: payout - open.b, bonus: buffN(bf), extraWrites: pay.extraWrites, credit: !!open.cr, eggs: !payout && end.point <= 1 ? ['onepointoh'] : [] });
+    if (done) return { ok: true, over: true, point: end.point, at, payout, ...buffShown(bf), orbs: done.orbs, fair: await fairShown(env, open.f) };
   }
   fail(409, BUSY);
 }
 
 // ----- what the page needs when the Casino opens: games left today, the open game (with a ticket) and the Mega ticket.
 async function casinoInfo(env, me) {
-  const { u } = await readProfile(env, me);
+  const [prof, pot] = await fsGetMany(env, [`users/${me.name}`, MEGA_POT]), u = mine(prof, me);
   const r = await resumeOpen(env, me, '', u);
   const c = casinoOf(u), mega = c.mega && typeof c.mega === 'object' ? { at: c.mega.at, drawAt: c.mega.at + MEGA_WAIT } : null;
   const f = fairFor(me.name, u), fair = { ...(await fairShown(env, f)), n: f.n };
-  return { ok: true, left: gamesLeft(c), open: r.open, mega, fair, stats: { games: c.games || 0, wagered: c.wagered || 0, won: c.won || 0, best: c.best || 0 } };
+  return { ok: true, left: gamesLeft(c), open: r.open, mega, pot: potOf(pot), fair, stats: { games: c.games || 0, wagered: c.wagered || 0, won: c.won || 0, best: c.best || 0 } };
 }
 // Provably Fair (v4.67): game 'fair'. info: this seed's fingerprint, your client seed and the next nonce. rotate: show the
 // server seed you've been using (so your bets on it can be checked) and start a new one, with a client seed you choose
@@ -5941,7 +6014,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
       if (externalSignal && externalSignal.aborted) break;
       attempts++;
       countRequest(env);
-      const abortLink = linkedAbort(externalSignal, reqTimeoutMs, another ? Math.min(reqTimeoutMs, aiWaitMs(env, AI_FIRST_WAIT_MS, c)) : reqTimeoutMs);
+      const abortLink = linkedAbort(externalSignal, reqTimeoutMs, another ? Math.min(reqTimeoutMs, Number(opts.firstWaitMs) || Infinity, aiWaitMs(env, AI_FIRST_WAIT_MS, c)) : reqTimeoutMs);
       try {
         const payload = buildPuterChatPayload(c, systemPrompt, historyMsgs, maxTokens, temperature, { stream: true, omitTemperature: dropTemp });
         const r = await fetch(c.url, {
@@ -7002,6 +7075,18 @@ async function callSapphireUpstreamWithAbort(env, historyMsgs, maxTokens, opts =
   } finally {
     opened.abortLink.cleanup();
   }
+}
+
+// The AI Judge (functions/_lib/frixion-judge.js) asks here: one short answer, with a time limit over all tries. It costs nobody
+// credits, and a case can only be judged once.
+async function askJudge(env, system, text, ms) {
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const out = await callSapphireUpstreamWithAbort(env, [{ role: 'user', text }], 400, {
+      systemPrompt: system, modelCfg: { id: 'court-judge', name: 'AI Judge' }, temperature: 0.5, timeoutMs: ms, firstWaitMs: 9000, maxAttempts: 8, room: AI_THINK_ROOM.low, textOnly: true,
+    }, ctrl.signal);
+    return out.reply;
+  } finally { clearTimeout(t); }
 }
 
 function buildUltracodeRoster(modelCfg) {

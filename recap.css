@@ -1,4 +1,4 @@
-/* Your 2026 (recap.js, asked 2026-12-23). Loaded the first time it's opened. It keeps its own colors on every Frixion
+/* Yearly Overviews (recap.js; until 2026-12-28 Your 2026, asked 2026-12-23). Loaded the first time it's opened. It keeps its own colors on every Frixion
    theme: the sky is the background, from morning to midnight. Without .is-live nothing here moves (Epilepsy mode, reduced
    motion), and every drawing stands there finished. */
 .rc { position: fixed; inset: 0; z-index: 8600; display: flex; align-items: center; justify-content: center; background: rgba(6, 10, 20, .8); }

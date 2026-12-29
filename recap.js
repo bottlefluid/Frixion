@@ -1,4 +1,5 @@
-// Your 2026 (asked 2026-12-23): one card for each thing you did on Frixion this year. Every card is a building that puts
+// The plugin Yearly Overviews (/overview 2026; until 2026-12-28 this was Your 2026, asked 2026-12-23): one card for each
+// thing you did on Frixion in a year. Every card is a building that puts
 // itself together while the day goes by, and the last card is the whole town at midnight. season-pass.js loads this file
 // and recap.css the first time it's opened. The numbers are the server's: functions/_lib/frixion-recap.js.
 // script.js's functions and consts are reached by name.
@@ -323,6 +324,7 @@ function duck(x, y, s) {   // (with a party hat)
 }
 const BURST = [[62, 64, 32, '#ff7a86'], [318, 56, 38, '#ffd166'], [196, 44, 29, '#6fd3ff'], [122, 38, 22, '#7ee787'], [264, 92, 24, '#ffb27a']];
 const burst = (x, y, r, c, i) => `<g class="burst" style="--k:${i};transform-origin:${x}px ${y}px">${Array.from({ length: 14 }, (_, k) => { const a = k / 14 * Math.PI * 2, [u, v] = deg(a, r, x, y), [p, q] = deg(a, r * .5, x, y); return `<circle cx="${r1(u)}" cy="${r1(v)}" r="1.9" fill="${c}"/><circle cx="${r1(p)}" cy="${r1(q)}" r="1.2" fill="${c}" opacity=".75"/>`; }).join('')}</g>`;
+let townYear = 2026;   // the number on the town's year house
 function town(P) {
   const was = whole, up = (x, y, s, one, i) => { whole = true; const q = one(); whole = false; return `<g class="up" style="--i:${i}">${place(x, y, s, q.out)}</g>`; };
   const hill = (y, a, s, c) => shape(ridge(y, a, 170, s), c), has = k => P.some(p => p.k === k), of = k => P.find(p => p.k === k).draw;
@@ -330,7 +332,7 @@ function town(P) {
   const spot = (k, x, y, s, i) => (has(k) ? up(x, y, s, of(k), i) : part('up', pine(x - 12, y + 2, 300 * s * .62) + pine(x + 16, y + 4, 300 * s * .48), i));
   let R = rnd(41), far = '';
   for (let x = X0; x < X1; x += 34 + R() * 60) if (x < 6 || x > 330) far += pine(x, 196 + Math.sin(x / 170 + 1) * 6 + 4, 24 + R() * 22);
-  let out = `<g class="bursts">${BURST.map((b, i) => burst(...b, i)).join('')}</g>` + hill(196, 6, 1, '#bcd2e4') + far + spot('messages', 63, 206, .39, 3) + spot('time', 149, 202, .42, 4) + up(243, 204, .42, () => yearHouse(2026), 5);
+  let out = `<g class="bursts">${BURST.map((b, i) => burst(...b, i)).join('')}</g>` + hill(196, 6, 1, '#bcd2e4') + far + spot('messages', 63, 206, .39, 3) + spot('time', 149, 202, .42, 4) + up(243, 204, .42, () => yearHouse(townYear), 5);
   if (has('slap')) out += up(354, 196, .34, of('slap'), 10);
   out += hill(276, 4, 2.4, '#d3e2ee') + spot('eggs', 74, 286, .31, 6) + spot('games', 172, 286, .34, 7) + spot('rng', 254, 286, .34, 8);
   R = rnd(9); let near = '';
@@ -364,7 +366,7 @@ const shortNum = n => (n < 10000 ? say(n) : n < 1e6 ? `${r1(n / 1e3)}k` : n < 1e
 async function cardsOf(d) {
   const me = typeof myProfile !== 'undefined' && myProfile ? myProfile : {}, mine = okColor(me.avatarColor, '#5b8fd6'), t = d.talk, out = [];
   const add = (k, draw, big, unit, rows, short) => out.push({ k, draw, big, unit, rows: rows.filter(r => r && r[1]), short });
-  add('year', () => yearHouse(d.year), 0, '', [['On Frixion since', d.since ? new Date(d.since).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''], ['Days', d.days ? say(d.days) : '']]);
+  add('year', () => yearHouse(d.year), 0, '', [['On Frixion since', d.since ? new Date(d.since).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''], [`Days in ${d.year}`, d.days ? say(d.days) : '']]);
   if (d.messages) {
     const m = t && t.total ? t.months.map(num) : [], first = m.findIndex(v => v), last = m.length ? new Date(Math.min(d.now, Date.UTC(d.year, 11, 31, 12))).getMonth() : -1, best = m.indexOf(Math.max(0, ...m));
     const floors = first >= 0 ? m.slice(first, Math.max(last, first) + 1).map((n, i) => ({ n, name: monthName(first + i, 'short') })) : Array.from({ length: 5 }, () => ({ n: 0, name: '' }));
@@ -394,9 +396,10 @@ async function cardsOf(d) {
   }
   if (d.minutes >= 60 || d.chess) {
     const h = Math.floor(d.minutes / 60), c = d.chess;
-    add('games', () => arcade({ chess: !!c }), h || (c ? c.games : 0), h ? `${h === 1 ? 'hour' : 'hours'} in games since December 14` : c.games === 1 ? 'chess game' : 'chess games', [['Chess games', h && c ? say(c.games) : ''], ['Chess wins', c ? say(c.wins) : ''], ['Chess rating', c ? say(c.elo) : '']], h ? 'hours in games' : 'chess games');
+    add('games', () => arcade({ chess: !!c }), h || (c ? c.games : 0), h ? `${h === 1 ? 'hour' : 'hours'} in games${d.year === 2026 ? ' since December 14' : ''}` : c.games === 1 ? 'chess game' : 'chess games', [['Chess games', h && c ? say(c.games) : ''], ['Chess wins', c ? say(c.wins) : ''], ['Chess rating', c ? say(c.elo) : '']], h ? 'hours in games' : 'chess games');
   }
   if (d.items) add('shop', () => shopFront({ items: d.items, gifts: d.gifts }), d.items, d.items === 1 ? 'item from the Shop' : 'items from the Shop', [['Gifts given', d.gifts ? say(d.gifts) : ''], ['December Seasonal Pass', d.pass ? `Level ${say(d.pass)}` : '']], 'items');
+  townYear = d.year;
   const parts = [...out, { k: 'time', draw: () => clockTower({ now: new Date() }) }].filter((p, i, a) => p.k !== 'time' || i === a.length - 1);   // (the town's clock shows the time it is)
   out.push({ k: 'town', draw: () => town(parts), title: `${displayNameOf(me)}'s town`, big: 0, unit: '', rows: [], grid: out.filter(c => c.short).map(c => [c.k === 'eggs' ? say(d.eggs.n) : shortNum(c.big), c.big === 1 ? c.short.replace(/s$/, '').replace(/^hours/, 'hour') : c.short]) });
   out[0].title = 'Your year on Frixion';
@@ -410,24 +413,25 @@ const X = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="c
 let W = null;   // { box, cards, at, still, ... } while it's open
 const still = () => typeof fxStill === 'function' && fxStill();
 
-export async function open() {
+export async function open(year) {
   close();
   const root = el('div', 'rc'), box = el('div', 'rc-box');
-  root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Your 2026');
+  root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', `Your ${year}`);
   root.appendChild(box); document.body.appendChild(root);
-  const w = W = { root, box, cards: [], at: -1, back: document.activeElement, gone: false };
+  const w = W = { root, box, year, cards: [], at: -1, back: document.activeElement, gone: false };
   root.addEventListener('pointerdown', e => { if (e.target === root) close(); });
   document.addEventListener('keydown', keys, true);
   await load(w);
 }
 async function load(w) {
-  w.box.innerHTML = `<button type="button" class="rc-x" aria-label="Close">${X}</button><div class="rc-wait"><span class="hol-spin" aria-hidden="true"></span>Loading your 2026...</div>`;
+  w.box.innerHTML = `<button type="button" class="rc-x" aria-label="Close">${X}</button><div class="rc-wait"><span class="hol-spin" aria-hidden="true"></span>Loading your ${w.year}...</div>`;
   w.box.querySelector('.rc-x').onclick = close;
   let zone = ''; try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
-  try { start(w, await orbsCall('recap', { tz: zone })); } catch (e) {
+  try { start(w, await orbsCall('recap', { tz: zone, year: w.year })); } catch (e) {
     if (w.gone) return;
-    console.warn('Your 2026:', e);
-    w.box.querySelector('.rc-wait').innerHTML = `<b>Your 2026 didn't load</b><span>${esc((e && e.message) || 'Check your connection, then try again.')}</span><button type="button" class="rc-btn">Try Again</button>`;
+    if (e && e.status === 404) { close(); toast(e.message, 'error'); return; }   // (they weren't here that year, or it isn't out)
+    console.warn('Yearly Overviews:', e);
+    w.box.querySelector('.rc-wait').innerHTML = `<b>Your ${w.year} didn't load</b><span>${esc((e && e.message) || 'Check your connection, then try again.')}</span><button type="button" class="rc-btn">Try Again</button>`;
     w.box.querySelector('.rc-wait .rc-btn').onclick = () => load(w);
   }
 }
@@ -512,7 +516,7 @@ function go(i) {
   const b = w.foot.querySelector('.rc-btn:last-child'); if (b) b.focus({ preventScroll: true });
   count(w, c);
   clearInterval(w.clock);
-  if (last) { w.clock = setInterval(() => { const g = w.svg.querySelector('[data-clock]'); if (g) { dusk = duskAt(1); lit = true; whole = true; const m2 = /<g data-clock="1">(.*?)<\/g>/.exec(clockTower({ now: new Date() }).out); whole = false; if (m2) g.innerHTML = m2[1]; } }, 15000); w.pic = w.pic || picture(w).catch(e => { console.warn('Your 2026:', e); return null; }); }
+  if (last) { w.clock = setInterval(() => { const g = w.svg.querySelector('[data-clock]'); if (g) { dusk = duskAt(1); lit = true; whole = true; const m2 = /<g data-clock="1">(.*?)<\/g>/.exec(clockTower({ now: new Date() }).out); whole = false; if (m2) g.innerHTML = m2[1]; } }, 15000); w.pic = w.pic || picture(w).catch(e => { console.warn('Yearly Overviews:', e); return null; }); }
 }
 // the number counts up while the building goes up
 function count(w, c) {

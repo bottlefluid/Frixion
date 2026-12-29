@@ -415,6 +415,7 @@ section('8. New Years');
   x = await season('Lou', 'welcome'); check('from January 2 it has no badge', x.status === 200 && x.welcomed.item === null && !((await doc('users/Lou')).ownedBadges || []).includes('lim_e_bd_firstday'), x.welcomed);
   x = await call('holiday', { token: T.Jon, action: 'status' });
   check('its Shop has its 45 items', x.event.id === 'newyears' && x.winter.length === 45 && x.winter.every(i => i.id.startsWith('lim_n_') && i.price > 0 && !('art' in i)), x.winter && x.winter.length);
+  await upd('users/Jon', { buffs: {} });   // (the gift to Bea a moment ago started the Blessing of Giving)
   x = await call('holiday', { token: T.Jon, action: 'buy_winter', id: 'lim_n_th_glitters' }); check('and sells them', x.status === 200 && x.price === 2400, x.error);
   // keeping every resolution
   const base = await doc('users/Jon');
@@ -745,7 +746,7 @@ section('11. The Owner\'s test: any date, only for them, and nothing real');
   check('Orbs from real games count in the test too', x.xp.games > 0 && x.box.games.got === 1, [x.xp.games, x.box.games]);
   const total = x.xp.total; x = await season('Root'); check('...once', x.xp.total === total && day.got >= 4000);
   x = await t('Root', 'test_go', { at: ET(2027, 1, 5, 12) }); x = await season('Root'); check('another date: January, and what was done stays', x.season.id === '2027-01' && x.event.id === 'newyears' && x.box.kind === 'popper' && x.recap === 2026, [x.season.id, x.recap]);
-  const rec = await call('recap', { token: T.Root }); check('Your 2026 opens for that date, without being kept', rec.status === 200 && rec.over === true && !(await doc('referralCodes/recap_Root')), rec.error);
+  const rec = await call('recap', { token: T.Root, year: 2026 }); check('the overview of 2026 opens for that date, without being kept', rec.status === 200 && rec.over === true && rec.year === 2026 && !(await doc('referralCodes/recap_Root')), rec.error);
   x = await t('Root', 'test_go', { at: ET(2027, 4, 1, 12), fresh: true }); x = await season('Root'); check('starting over: only today\'s first quest, nothing claimed', x.xp.total === 50 && !x.claimed.f.length && x.box.arms.carrots === 0, x.xp);
   const mine = await t('Root', 'owner_look', { to: 'Root' }); check('giving XP in System Hub stays on the real pass', mine.season.id === '2026-12');
   x = await t('Root', 'test_stop'); check('it ends, and leaves nothing behind', x.on === false && !(await doc('referralCodes/seasontest_Root')));
@@ -753,6 +754,31 @@ section('11. The Owner\'s test: any date, only for them, and nothing real');
   check('nothing of the test can be used after it', (await t('Root', 'test_xp', { xp: 5 })).status === 409 && (await t('Root', 'claim', { season: '2027-04', row: 'f', level: 1 })).status === 404);
   check('a page that still shows the test can\'t buy or claim for real', (await call('holiday', { token: T.Root, action: 'buy_deal', id: (await call('holiday', { token: T.Root, action: 'status' })).daily[0].id, tested: true })).status === 409 && (await t('Root', 'claim', { season: '2026-12', row: 'f', level: 1, tested: true })).status === 409 && (await t('Root', 'status', { tested: true })).status === 200);
   Date.now = clock;
+}
+// ----------------------------------------------------------------
+section('Yearly Overviews: a year opens on its December 31, is counted when it is over and stays');
+{
+  const name = 'Ava', path = 'referralCodes/recap_Ava', since = ET(2026, 11, 20), stats = (messagesSent, gameMinutes, more = {}) => upd('users/Ava', { stats: { messagesSent, gameMinutes, reactionsGiven: 5 }, ...more });
+  await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf(name), { username: name }]);
+  await db.query('insert into public.users (id, data) values ($1, $2)', [name, { username: name, authUid: uidOf(name), orbs: 0, createdAt: since, stats: { messagesSent: 100, gameMinutes: 300 }, friends: ['Ann'], chess: { games: 4, wins: 1, pts: 10 } }]);
+  await db.query('insert into public.users (id, data) values ($1, $2)', ['Newt', { username: 'Newt', authUid: uidOf('Newt'), orbs: 0, createdAt: ET(2027, 3, 1) }]); await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf('Newt'), { username: 'Newt' }]);
+  const token = tokenOf(name), look = (year, more = {}) => call('recap', { token, year, ...more }); let r;
+  at(ET(2026, 12, 30, 12)); r = await look(2026); check('not before December 31', r.status === 404 && r.error === 'Your 2026 overview opens on December 31.', r); r = await look(2027); check('...and a later year says which one', /December 31, 2027/.test(r.error || ''), r);
+  r = await look(2025); check('no year before Frixion', r.status === 404 && /started in 2026/.test(r.error), r); for (const y of ['x', -1, 1e300, {}, [2026, 1], true]) { r = await look(y); check('a year that is none: ' + JSON.stringify(y), r.status === 404, r); }
+  check('nothing kept so far, and the pass does not ask for it', !(await doc(path)) && (await season('Ann')).recap === 0);
+  at(ET(2026, 12, 31, 9)); r = await look(2026); check('open on December 31', r.status === 200 && r.year === 2026 && r.messages === 100 && r.minutes === 300 && r.chess.games === 4 && !r.over && !r.early && r.days === 42 && !('sum' in r), r);
+  await stats(130, 400); at(ET(2027, 1, 2, 9)); check('the page is told that 2026 is over', (await season('Ann')).recap === 2026);
+  r = await look(2026, { keep: true }); let d = await doc(path); check('counted once for good, without a word about the numbers', r.ok && !('messages' in r) && d.years['2026'].final === true && d.years['2026'].n.messages === 130, [r, d]);
+  await stats(500, 1000, { chess: { games: 9, wins: 3, pts: 10 } }); r = await look(2026); check('what comes after it stays out', r.messages === 130 && r.minutes === 400 && r.chess.games === 4 && r.over, r);
+  r = await look(2027); check('the running year is not out', r.status === 404, r); const nw = await call('recap', { token: tokenOf('Newt'), year: 2026 }); check('nobody who joined later has one', nw.status === 404 && /weren't on Frixion in 2026/.test(nw.error), nw);
+  at(ET(2027, 12, 31, 9)); r = await look(2027); check('2027 is only what 2027 added', r.year === 2027 && r.minutes === 600 && r.chess.games === 5 && r.chess.wins === 2 && r.reactions === 0 && r.days === 365, r);
+  at(ET(2028, 1, 1, 1)); await look(2027, { keep: true }); await stats(900, 2000); r = await look(2027); const o = await look(2026); check('both years stay open, each with its own numbers', r.minutes === 600 && o.minutes === 400 && o.messages === 130 && Object.keys((await doc(path)).years).join() === '2026,2027', [r, o]);
+  r = await look(undefined); check('without a year: the newest one that is out', r.year === 2027, r);
+  at(ET(2030, 2, 1)); r = await look(2028); check('a year nobody counted in time has no made-up numbers', r.status === 200 && r.year === 2028 && !r.minutes && !r.chess && r.days === 366, r);
+  // what was kept before there was more than one year
+  await put(path, { auth: uidOf(name), year: 2026, at: ET(2027, 1, 1, 3), tz: 'America/New_York', final: true, talkFinal: true, n: { messages: 77, minutes: 60, since, days: 42 }, talk: { total: 5, months: [], hours: [] } });
+  r = await look(2026); check('an older kept one still opens', r.messages === 77 && r.minutes === 60, r); r = await call('recap', { token: 'nobody', year: 2026 }); check('not without signing in', r.status === 401 || r.status === 403, r);
+  at(ET(2026, 12, 21, 12));
 }
 // ----------------------------------------------------------------
 section('Orbs from games: a page that never got its answer sends the same Orbs again');

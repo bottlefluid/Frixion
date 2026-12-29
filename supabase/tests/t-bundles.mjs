@@ -246,7 +246,7 @@ x = await call('buy', { token: dee, bundle: 'blackhole', price: SHOWN });
 p = await doc('users/Dee');
 check('not enough Orbs: declined, and nothing changes', x.status === 402 && /INSUFFICIENT FUNDS/.test(x.error) && p.orbs === 100 && !p.ownedThemes, x);
 
-const eve = await person('Eve', { buffs: { given: 10000, got: 0, gifts: 3, gotGifts: 0 } });
+const eve = await person('Eve', { buffs: { given: 10000, got: 0, gifts: 3, gotGifts: 0, giving: { t: 2, until: Date.now() + 1e6 } } });
 x = await call('buy', { token: eve, bundle: 'blackhole', price: SHOWN });
 check('the Blessing of Giving II (4% off) counts on bundles too: 12,555 -> 12,053', x.ok && x.price === 12555 - Math.floor(12555 * 4 / 100) && x.price === 12053, x);
 x = await call('buy', { token: eve, cat: 'themes', id: 'plain' });

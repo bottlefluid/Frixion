@@ -326,8 +326,8 @@ function makeWorld({ orbs = 100000000, jailed = true, eggs = null, infOrbs = fal
 
   await w.call('jailshop_buy', { item: 'c4' });
   const boom = await w.call('jailshop_use', { item: 'c4' });
-  check('C4: all 1,000 hits in, the C4 is gone', boom.used === 'c4' && boom.clicks === 1000 && boom.readyToBreak === true && w.hk().jail.clicks === 1000 && !w.shop().owned.c4);
-  check('...the answer\'s jail shows it', boom.jail.clicks === 1000);
+  check('C4: all the hits in, the C4 is gone', boom.used === 'c4' && boom.clicks === 1000000 && boom.readyToBreak === true && w.hk().jail.clicks === 1000000 && !w.shop().owned.c4);
+  check('...the answer\'s jail shows it', boom.jail.clicks === 1000000);
   await w.call('jailshop_buy', { item: 'c4' });
   await rejects('a second C4 on a broken window: refused (kept)', w.call('jailshop_use', { item: 'c4' }), 400, /already broken/);
   check('...still holding it', w.shop().owned.c4 === 1);

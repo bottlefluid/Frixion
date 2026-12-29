@@ -344,7 +344,7 @@ if (!existsSync(fileURLToPath(deliveryFile))) {
     ok('...a regular player\'s skip switch does nothing', !(U('Reg').ownedThemes || []).includes(W.id) && U('Reg').deliveries.some(e => e.item === W.id));
 
     // the winter Shop with the Blessing of Giving and the Factory's discount
-    user('Gus', { buffs: { given: 1000000 }, delivery: { donated: 100000 } });
+    user('Gus', { buffs: { giving: { t: 5, until: Date.now() + 1e9 } }, delivery: { donated: 100000 } });
     const r3 = await call('Gus', { action: 'buy_winter', id: 'wtr_th_winternight' });
     ok('winter item: 2,500, 10% Blessing, 10% Factory = 2,025', r3.price === 2025 && U('Gus').orbs === 5000000 - 2025, String(r3.price));
     ok('...the status shows both discounts', r3.discounts.giving === 10 && r3.discounts.factory === 10);
