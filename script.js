@@ -400,7 +400,15 @@ const PREMIUM_COST_ORBS = 1400;
 // every Seasonal Pass from January 2027 on are only on the server until their month begins (loadSeasonMonths).
 const LIMITED_ITEM_ID = /^(wtr|lim)_/;
 const limitedItems = new Map();   // id -> the item, ready to draw
-const winterItemOf = (cat, id) => { const i = typeof id === 'string' ? limitedItems.get(id) : null; return i && i.cat === cat ? i : null; };
+const winterItemOf = (cat, id) => {
+  const i = typeof id === 'string' ? limitedItems.get(id) : null;
+  if (!i && typeof id === 'string' && id.startsWith('lim_m_')) loadHallGoods().catch(() => {});   // (the Main Hall's own goods come when somebody has one)
+  return i && i.cat === cat ? i : null;
+};
+// What only the Main Hall sells (games/hall/goods.js); drawn like every limited item
+function loadHallGoods() {
+  return loadHallGoods.is || (loadHallGoods.is = import('./games/hall/goods.js?v=1').then(m => { addLimitedItems(m.HALL_GOODS); return m.HALL_GOODS; }, e => { loadHallGoods.is = null; throw e; }));
+}
 // Some are drawings (art: a whole svg). Decorations and masks draw it at any size; nameplates and banners get it as a
 // background picture. Each copy gets its own gradient ids, since one in a hidden part of the page would break the rest.
 const svgArtUrl = art => `url(data:image/svg+xml,${encodeURIComponent(art.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')).replace(/[()'*]/g, c => '%' + c.charCodeAt(0).toString(16))})`;
@@ -5483,7 +5491,7 @@ function activityCardHTML(a, uid) {   // (uid: whose it is, for the Join button)
     <div class="rpc-text"><div class="rpc-name">${esc(a.name)}</div>${a.details ? `<div class="rpc-line">${esc(a.details)}</div>` : ''}${a.state ? `<div class="rpc-line">${esc(a.state)}</div>` : ''}${clock}</div>${uid ? joinButtonHTML(uid) : ''}</div></div>`;
 }
 // The Join button (v4.92): next to a friend who is in one of the 3D games. One click opens it and brings you to them.
-const JOIN_GAMES = { 'Overcontrol RNG': () => openOcrng, 'Slapfall': () => openSlapfall, 'Unusual Events': () => openUnusual };
+const JOIN_GAMES = { 'Overcontrol RNG': () => openOcrng, 'Slapfall': () => openSlapfall, 'Unusual Events': () => openUnusual, 'The Main Hall': () => openHall };
 function joinableGame(uid) {
   if (!uid || uid === myUid || !myProfile || !(myProfile.friends || []).includes(uid)) return '';
   const a = activityOf(uid);
@@ -7441,6 +7449,7 @@ function initAppForUser() {
     ggTradeNotice();        // a Grow a Garden trade offer, or an answer to yours (v4.69)
     chessNotice();          // a chess challenge, or an answer to yours (v4.85)
     slapNotice();           // a friend's invite to Slapfall (v4.91)
+    setTimeout(hallCashBack, 9000);   // cash from a visit to the Main Hall that ended by itself
     venionNotice();         // Venion's messages from another device of yours, or yours arrived there
     shopGiftNotice();       // someone bought you something off your wish list (v4.85)
     syncBuffsButton();      // the Buffs button's count (v4.85)
@@ -23393,6 +23402,7 @@ function isShopRushItem(item) {
   return !!(item && (item.gsr === true || (typeof item.id === 'string' && item.id.startsWith('gsr_'))));
 }
 function shopItemInSection(item, mode = shopSectionMode) {
+  if (item.hall) return false;   // (sold in the Main Hall only)
   if (mode === 'all') return true;
   return mode === 'rush' ? isShopRushItem(item) : !isShopRushItem(item);
 }
@@ -24885,7 +24895,7 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
 // let a place be read that the ones before them didn't. Both change here with the files. (Unusual Events' part came without a new
 // `rulesVersion`, so its own list is that place. The next change to database.rules.json: raise rulesVersion there, and write 'rulesVersion/<it>' here)
-const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'unusual/roster/-';
+const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'hall/roster/-';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
@@ -27270,7 +27280,7 @@ function renderBundleSearch() {
   [false, true].forEach(rush => Object.entries(SHOP_CATEGORY_DEFS).forEach(([cat, def]) => {
     if (hits.length >= 40) return;
     def.catalog.forEach(item => {
-      if (hits.length >= 40 || !item || item.disabled || isShopRushItem(item) !== rush || !BUNDLE_ITEM_ID.test(String(item.id))) return;
+      if (hits.length >= 40 || !item || item.disabled || item.hall || isShopRushItem(item) !== rush || !BUNDLE_ITEM_ID.test(String(item.id))) return;
       if (picked.has(BUNDLE_OWNED[cat] + ':' + item.id)) return;
       if (String(item.name || '').toLowerCase().includes(q) || String(item.id).toLowerCase().includes(q)) hits.push([cat, item]);
     });
@@ -33792,6 +33802,11 @@ function mountGameHubs() {
       '<span class="fgb-copy"><span class="fgf-title">Unusual Events</span>' +
       '<span class="fgf-sub">3D multiplayer. An elevator stops at one floor after the other, and every floor is an event. Survive to earn bottlecaps.</span>' +
       '<span class="fgb-row"><span class="fgf-play">Play</span></span></span></button>' : '') +
+      // The Main Hall (a picture from the game; the hands of its clock are drawn over it and show the time)
+      (hallSeen() ? '<button type="button" class="fg-feature ocb mhb" data-hall="1"><span class="fgb-art" aria-hidden="true"><span class="mhb-hall"><span class="mhb-clock">' + (d => [[d.getHours() % 12 * 3600 + d.getMinutes() * 60 + d.getSeconds(), 43200], [d.getMinutes() * 60 + d.getSeconds(), 3600], [d.getSeconds(), 60]].map(([s, all]) => `<i style="animation-delay:-${s}s;transform:rotate(${(s / all * 360).toFixed(1)}deg)"></i>`).join(''))(new Date()) + '</span></span></span>' +
+      '<span class="fgb-copy"><span class="fgf-title">The Main Hall</span>' +
+      '<span class="fgf-sub">3D multiplayer. A shopping hall with 15 shops, a bank and goods that are sold nowhere else.</span>' +
+      '<span class="fgb-row"><span class="fgf-play">Play</span></span></span></button>' : '') +
       // Steal a Character: switched off (SAC_ON) until it's finished; then only the Owner sees it at first
       (sac ? '<button type="button" class="fg-feature sac" data-sac="1"><span class="fgs-run" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
       '<span class="fgf-copy"><span class="fgf-kicker">Owner preview · not public yet</span><span class="fgf-title">Steal a Character</span>' +
@@ -33804,13 +33819,13 @@ function mountGameHubs() {
       if (feature) {
         if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
-        if (feature.dataset.sac) openSac(); else if (feature.dataset.slapfall) openSlapfall(); else if (feature.dataset.unusual) openUnusual(); else openOcrng();
+        if (feature.dataset.sac) openSac(); else if (feature.dataset.slapfall) openSlapfall(); else if (feature.dataset.unusual) openUnusual(); else if (feature.dataset.hall) openHall(); else openOcrng();
         return;
       }
       const tile = e.target.closest('.fg-tile');
       if (tile) openGame(tile.dataset.game);
     };
-    root.querySelectorAll('.ocb:not(.ueb)').forEach(watchBanner);
+    root.querySelectorAll('.ocb:not(.ueb, .mhb)').forEach(watchBanner);
   });
   refreshCaps();
 }
@@ -33846,6 +33861,7 @@ function setGameApi() {
     ...slapApi,
     ocrngCall: (action, body) => orbsCall('ocrng', { ...body, action }),
     unusualCall: (action, body) => orbsCall('unusual', { ...body, action }),
+    hall: hallApi,
     egg: id => eggFind(id),
     // (name): what your friends see you playing; ('') when it's closed. quiet: another window of yours goes on playing it,
     // so what your friends see stays as it is.
@@ -33867,9 +33883,10 @@ let ocrngOpenGen = 0, ocrngPending = false;
 // What the 3D games are made of (under games/, without .js). Asked for all at once: otherwise the browser only finds out
 // about the next file when it has read the one before.
 const GAME_FILES = {
-  slapfall: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
-  ocrng: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/phone ocrng/places ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
-  unusual: 'avatar/f6 avatar/glb avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-calm unusual/floors-dark unusual/floors-loud unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
+  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
+  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/phone ocrng/places ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
+  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
+  unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-calm unusual/floors-dark unusual/floors-loud unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
 };
 const gameAsked = {};
 function askForGame(id) {
@@ -33884,6 +33901,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
   setGameApi();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();   // (one 3D game at a time)
   if (uePending || document.getElementById('unusual')) closeUnusual();
+  if (hallPending || document.getElementById('mainhall')) closeHall();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
@@ -33906,7 +33924,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
 // ---------- Slapfall (games/slapfall/) ----------
 // Frixion's 3D slapping game. Its server part is functions/_lib/frixion-slapfall.js; the players meet in the Realtime
 // Database under "slapfall".
-const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall') || document.getElementById('unusual') || window.closeEventGame);
+const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall') || document.getElementById('unusual') || document.getElementById('mainhall') || window.closeEventGame);
 let slapModule = null, slapGen = 0, slapPending = false;
 function openSlapfall(join) {
   if (!myUid || !myProfile) return;
@@ -33915,6 +33933,7 @@ function openSlapfall(join) {
   setGameApi();
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();   // (one 3D game at a time)
   if (uePending || document.getElementById('unusual')) closeUnusual();
+  if (hallPending || document.getElementById('mainhall')) closeHall();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++slapGen;
   slapPending = true;
@@ -33946,8 +33965,126 @@ function close3dGames() {
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();
   if (uePending || document.getElementById('unusual')) closeUnusual();
+  if (hallPending || document.getElementById('mainhall')) closeHall();
   if (window.closeEventGame) window.closeEventGame();   // (a game of an event's page)
 }
+// ---------- The Main Hall (games/hall/) ----------
+// A shopping hall in 3D. Its server part is functions/_lib/frixion-hall.js; people meet in the Realtime Database under "hall".
+// Until HALL_OPEN is true only the Owner sees it, here and on the server (OPEN in games/hall/rules.js): both change together.
+const HALL_OPEN = false;
+const hallSeen = () => HALL_OPEN || realOwner();
+let hallModule = null, hallGen = 0, hallPending = false, hallPlaying = null;
+function openHall(join) {
+  if (!myUid || !myProfile || !hallSeen()) return;
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('visit the Main Hall')) return;
+  setGameApi();
+  if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
+  if (slapPending || document.getElementById('slapfall')) closeSlapfall();
+  if (uePending || document.getElementById('unusual')) closeUnusual();
+  if (gameWin && !gameWin.hidden) closeGame();
+  const gen = ++hallGen;
+  hallPending = true;
+  askForGame('hall');
+  if (!hallModule) { hallModule = import('./games/hall/hall.js?v=1'); hallModule.catch(() => { hallModule = null; }); }
+  const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
+  Promise.all([hallModule, claimed]).then(([m]) => {
+    if (gen !== hallGen) return;
+    hallPending = false;
+    return m.open(typeof join === 'string' ? { join } : {});
+  }).catch(err => {
+    if (gen !== hallGen) return;
+    hallPending = false;
+    hallModule = null;
+    console.error(err);
+    toast('The Main Hall could not load. Check your connection and try again.', 'error');
+  });
+}
+function closeHall() {
+  hallGen++; hallPending = false;
+  if (hallModule) hallModule.then(m => m.close()).catch(() => {});
+}
+// Closed without saying goodbye (the computer went off): the cash of that visit goes back to its cards now.
+function hallCashBack() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem('hall.visit')); } catch (e) {}
+  if (!v || v.uid !== myUid || !v.sid || Date.now() - v.at < 60000 || document.getElementById('mainhall')) return;   // (a minute: it may be open in another window)
+  orbsCall('hall', { action: 'leave', sid: v.sid }).then(() => { try { localStorage.removeItem('hall.visit'); } catch (e) {} if (window.bankRefresh) bankRefresh(); }).catch(() => {});
+}
+// What the Hall gets from Frixion: your cards, what its shops sell, and your chats
+const hallItem = (cat, i) => {
+  const def = SHOP_CATEGORY_DEFS[cat], owned = (myProfile[def.ownedField] || []).includes(i.id);
+  return { cat, id: i.id, name: i.name || '', desc: i.desc || '', price: shopPriceOf(i), full: Number(i.price) || 0, owned, coming: !owned && !!(window.FxShopPlus && FxShopPlus.isPending(cat, i.id)), worn: owned && itemWorn(cat, i.id), sound: cat === 'music' || cat === 'pings', only: i.from === 'hall' || i.hall === true, group: cat === 'avatar' && avatarKit && avatarKit.GROUPS[i.group] ? avatarKit.GROUPS[i.group].one : SHOP_KIND_LABELS[cat] || '' };
+};
+const hallApi = {
+  call: (action, body, o) => orbsCall('hall', { ...(body || {}), action }, o),
+  load: () => Promise.all([loadHallGoods(), ensureAvatarItems().catch(() => {}), ensureCatalogsLoaded(), typeof window.bankEnsureLoaded === 'function' ? bankEnsureLoaded() : null]),
+  fmt: fmtOrbs,
+  when: t => new Date(t).toLocaleString([], clockOpts({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })),
+  clock: () => new Date().toLocaleTimeString([], clockOpts({ hour: 'numeric', minute: '2-digit' })),
+  // (the Bank asks its server again, so cards show what is on them now)
+  refresh: async () => { if (typeof window.bankRefresh === 'function') bankRefresh(); },
+  cards: () => (typeof window.bankGetCards === 'function' ? bankGetCards() : []).map(c => ({ id: c.id, ...bankCardLook(c), last4: String(c.number || '').slice(-4), main: !!c.isMain, credit: c.type === 'credit', have: c.unlimited ? Infinity : Math.max(0, Number(c.avail) || 0), frozen: bankCardFrozen(c) })),
+  cardHTML: id => { const c = bankGetCards().find(x => x.id === id); return c ? bankCardVisualHTML(c, { compact: true }) : ''; },
+  item: (cat, id) => { const i = shopItemOf(cat, id); return i ? hallItem(cat, i) : null; },
+  preview: (cat, id) => { const i = shopItemOf(cat, id); return i ? shopItemPreviewHTML(cat, i) : ''; },
+  wire: el => wireFxPreviews(el),
+  // what you own that only the Hall sells
+  mine: () => [...[...limitedItems.values()].filter(i => i.from === 'hall').map(i => [i.cat, i]), ...avatarCatalog().filter(i => i.hall).map(i => ['avatar', i])].filter(([cat, i]) => (myProfile[SHOP_CATEGORY_DEFS[cat].ownedField] || []).includes(i.id)).map(([cat, i]) => ({ cat, id: i.id, name: i.name })),
+  // what a shop sells: its own goods, or what the Shop has of that kind. n: how many at most
+  stock: (shop, { own, q, n }) => {
+    const hit = i => !q || String(i.name || '').toLowerCase().includes(q), out = [];
+    if (own) (shop.mine || []).forEach(([id]) => { const cat = id.startsWith('av_') ? 'avatar' : shop.cat, i = shopItemOf(cat, id); if (i && hit(i)) out.push([cat, i]); });
+    else for (const cat of [shop.cat, shop.also].filter(Boolean)) for (const i of SHOP_CATEGORY_DEFS[cat].catalog) if (!i.disabled && !i.hall && !i.earned && Number(i.price) >= 0 && (!shop.groups || shop.groups.includes(i.group)) && hit(i)) out.push([cat, i]);
+    if (!own) out.sort((a, b) => (b[1].featured ? 1 : 0) - (a[1].featured ? 1 : 0) || (isShopRushItem(a[1]) ? 1 : 0) - (isShopRushItem(b[1]) ? 1 : 0));
+    return { all: out.length, items: out.slice(0, n).map(([cat, i]) => hallItem(cat, i)) };
+  },
+  seen: price => buffSeen(price),
+  // bought: it's yours at once (your profile says so a moment later)
+  bought: (cat, id) => { const f = SHOP_CATEGORY_DEFS[cat].ownedField; myProfile[f] = [...new Set([...(myProfile[f] || []), id])]; if (cat === 'badges') checkAllBadges(); refreshOpenShopPanes(); },
+  wear: (cat, id, off) => equipShopItem(cat, id, off),
+  lookWith: (look, id) => { const i = avatarItemOf(id); return avatarKit && i ? avatarKit.putOn(look, i, avatarItemOf) : look; },
+  // a ping, or a track, to listen to before buying it
+  listen(cat, id, end) {
+    hallApi.quiet(); const i = shopItemOf(cat, id), src = i && i.src; if (!src || (cat === 'pings' && !isPlayablePingUrl(src))) return false;
+    const a = hallPlaying = new Audio(src); a.volume = 0.7; a.onended = a.onerror = () => { if (hallPlaying === a) hallPlaying = null; end(); }; a.play().catch(() => a.onerror()); return true;
+  },
+  quiet() { const a = hallPlaying; hallPlaying = null; if (a) { a.onended = a.onerror = null; a.pause(); } },
+  // the phone: your DMs, newest first, then friends you haven't written with
+  chats: () => {
+    const l = (window.__myDMs || []).filter(c => !isDMClosed(c)).map(c => ({ uid: (c.participants || []).find(u => u !== myUid), c })).filter(x => x.uid && !isBlocked(x.uid)), has = new Set(l.map(x => x.uid));
+    return [...l.sort((a, b) => timeValue(b.c.updatedAt) - timeValue(a.c.updatedAt)).slice(0, 40).map(({ uid, c }) => { const lm = c.lastMessage || {}; return { uid, unread: isConversationUnread(c), at: c.updatedAt ? timeStr(c.updatedAt) : '', sub: lm.text ? (lm.username && myProfile && lm.username === myProfile.username ? 'You: ' : '') + lm.text : 'No messages yet.' }; }),
+      ...((myProfile && myProfile.friends) || []).filter(u => !has.has(u) && !isBlocked(u)).slice(0, 60).map(uid => ({ uid, unread: false, at: '', sub: ovStatusText(computeDisplayStatus(uid)) }))].map(x => { const p = profileCache[x.uid]; if (!p) getProfile(x.uid).catch(() => {}); return { ...x, name: displayNameOf(p || { username: x.uid }), face: avatarHTML(38, (p || {}).avatarColor || '#5865f2', initials(x.uid), computeDisplayStatus(x.uid), (p || {}).avatarUrl) }; });
+  },
+  // one DM. paint(html): what is in it, every time something changes. Resolves { name, send(text), close() }
+  async chat(uid, paint) {
+    const p = await getProfile(uid), { id, ref, snap } = await dmWith(uid);
+    if (!snap.exists) { await ref.set({ participants: [myUid, uid], autoDelete: true, createdAt: FieldValue.serverTimestamp() }); db.collection('users').doc(myUid).update({ 'stats.dmsStarted': FieldValue.increment(1) }).catch(() => {}); }
+    const off = ref.collection('messages').orderBy('createdAt', 'desc').limit(40).onSnapshot(s => {
+      const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); l.reverse();
+      markConversationRead(id, l.length ? timeValue(l[l.length - 1].createdAt) : 0); refreshUnread();
+      paint(l.filter(m => !isBlocked(m.uid)).map(m => { let body; try { body = m.system ? `<div class="ov-text ov-note">${esc(m.text || '')}</div>` : ovMsgBody(m); } catch (e) { body = '<div class="ov-text ov-note">This message can\'t be shown.</div>'; } return `<div class="mh-msg${m.uid === myUid ? ' me' : ''}">${body}<time>${esc(timeStr(m.createdAt))}</time></div>`; }).join(''));
+    }, () => paint(null));
+    return {
+      name: displayNameOf(p), close: off,
+      // the same checks as Frixion's own message box. Resolves true when it's sent
+      async send(raw) {
+        if (ovCommandText(raw) || (typeof window.hackJailShopCommand === 'function' && raw.startsWith('/'))) { toast('Use that command in the main window.', 'error'); return false; }
+        if (isSiteMuted()) { toast(siteMuteText(), 'error'); return false; }
+        if (typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return false;
+        const tooLong = messageTooLong(raw); if (tooLong) { toast(tooLong, 'error'); return false; }
+        if (typeof window.isJailedClient === 'function' && window.isJailedClient() && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm('dm'))) return false;
+        const text = applyMessageFilter(raw);
+        try {
+          const sent = await addConvMessage(ref, { text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, { text: previewForMessage({ text }), username: myProfile.username });
+          pushOut({ kind: 'dm', id, mid: sent.id });
+          db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1), 'stats.messagesSent': FieldValue.increment(1), 'dailyStats.messagesSent': FieldValue.increment(1) }).catch(() => {});
+          return true;
+        } catch (e) { toast(e && e.code === 'permission-denied' ? 'You can\'t message them.' : 'Could not send. Try again.', 'error'); return false; }
+      },
+    };
+  },
+};
 // ---------- Unusual Events (games/unusual/) ----------
 // The third 3D game: an elevator that stops at floor after floor. Its server part is functions/_lib/frixion-unusual.js; the
 // players meet in the Realtime Database under "unusual". Until UE_OPEN is true only the Owner sees it, here and on the
@@ -33962,6 +34099,7 @@ function openUnusual(join) {
   setGameApi();
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();
+  if (hallPending || document.getElementById('mainhall')) closeHall();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ueGen;
   uePending = true;
@@ -34928,7 +35066,7 @@ function qoList() {
   const l = myProfile && Array.isArray(myProfile.quickOpen) ? myProfile.quickOpen : [];
   return l.filter(x => x && typeof x.t === 'string' && x.b && typeof x.b.code === 'string').slice(0, QO_MAX);
 }
-function qoGameChoices() { return [{ id: 'ocrng', label: 'Overcontrol RNG' }, { id: 'slapfall', label: 'Slapfall' }, ...(ueSeen() ? [{ id: 'unusual', label: 'Unusual Events' }] : []), ...GAME_TILES.map(g => ({ id: g.id, label: g.title }))]; }
+function qoGameChoices() { return [{ id: 'ocrng', label: 'Overcontrol RNG' }, { id: 'slapfall', label: 'Slapfall' }, ...(ueSeen() ? [{ id: 'unusual', label: 'Unusual Events' }] : []), ...(hallSeen() ? [{ id: 'hall', label: 'The Main Hall' }] : []), ...GAME_TILES.map(g => ({ id: g.id, label: g.title }))]; }
 // What one kind can point at right now (your DMs, groups, servers, or the games).
 function qoTargets(k) {
   if (k === 'dm') return (window.__myDMs || []).map(d => { const o = d.participants.find(p => p !== myUid); return { id: d.id, label: displayNameOf(profileCache[o] || { username: o }) }; });
@@ -35057,6 +35195,7 @@ function qoToggledShut(x) {
   else if (x.t === 'game' && x.id === 'ocrng' && (ocrngPending || document.getElementById('ocrng'))) { closeOcrng(); shut = true; }
   else if (x.t === 'game' && x.id === 'slapfall' && (slapPending || document.getElementById('slapfall'))) { closeSlapfall(); shut = true; }
   else if (x.t === 'game' && x.id === 'unusual' && (uePending || document.getElementById('unusual'))) { closeUnusual(); shut = true; }
+  else if (x.t === 'game' && x.id === 'hall' && (hallPending || document.getElementById('mainhall'))) { closeHall(); shut = true; }
   else if (x.t === 'game' && gameWin && !gameWin.hidden && currentGameId === x.id) { closeGame(); shut = true; }
   if (shut) {   // (an easter egg: five times in ten seconds)
     const now = Date.now();
@@ -35117,6 +35256,7 @@ function qoGo(x) {
     if (x.id === 'ocrng') openOcrng();
     else if (x.id === 'slapfall') openSlapfall();
     else if (x.id === 'unusual' && ueSeen()) openUnusual();
+    else if (x.id === 'hall' && hallSeen()) openHall();
     else if (GAME_TILES.some(g => g.id === x.id)) openGame(x.id);
     else gone();
   }

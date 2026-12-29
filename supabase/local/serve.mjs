@@ -455,7 +455,7 @@ const ENVS = {
   admin: { ...SB, FIRESTORE_URL: 'http://127.0.0.1:8080/v1/projects/liquidalt/databases/(default)/documents', FIRESTORE_BEARER: 'owner',
     AUTH_URL: 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/liquidalt', TEST_TOKENS: '1',
     OWNER_USERNAME: process.env.OWNER_USERNAME || 'Tester',
-    UNUSUAL_SHIFT_MS: process.env.UNUSUAL_SHIFT_MS || '0', UNUSUAL_OPEN: process.env.UNUSUAL_OPEN || '',
+    UNUSUAL_SHIFT_MS: process.env.UNUSUAL_SHIFT_MS || '0', UNUSUAL_OPEN: process.env.UNUSUAL_OPEN || '', HALL_OPEN: process.env.HALL_OPEN || '',
     // (voice calls are signed with the service account's key online; here with one made for this run)
     VOICE_KEY: crypto.generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey,
     AI_TEST_URL: `http://127.0.0.1:${PORT_AI_MOCK}/v1/chat/completions`, AI_TEST_KEYS: 'mock-key-1,mock-key-2',

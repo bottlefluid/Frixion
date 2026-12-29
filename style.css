@@ -5902,17 +5902,28 @@ html[data-epilepsy] .fgb-beam, html[data-epilepsy] .fgb-tag b { animation: none 
 html[data-epilepsy] .ueb-lift :is(i, b) { animation: none; } html[data-epilepsy] .ueb-lift i:nth-of-type(1) { opacity: 1; } html[data-epilepsy] .ueb-in b { transform: translateX(-92%); } html[data-epilepsy] .ueb-in b + b { transform: translateX(92%); }
 @media (prefers-reduced-motion: reduce) { .ueb-lift :is(i, b) { animation: none; } .ueb-lift i:nth-of-type(1) { opacity: 1; } .ueb-in b { transform: translateX(-92%); } .ueb-in b + b { transform: translateX(92%); } }
 @media (max-width: 700px) { .ueb .fgb-art::after { display: none; } .ueb-lift { right: auto; left: 50%; top: 50%; height: auto; width: max(100%, 428px); transform: translate(-50%, -50%); } }
+.fg-feature.mhb { --fgb-ink: 24, 43, 37; }   /* The Main Hall */
+.mhb .fgb-art { background: #182b25; }
+.mhb .fgb-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(24, 43, 37) 0%, rgb(24, 43, 37) 36%, rgba(24, 43, 37, .8) 43%, rgba(24, 43, 37, .3) 54%, rgba(24, 43, 37, 0) 64%); }
+.mhb-hall { position: absolute; right: 0; top: 50%; width: max(66%, 480px); aspect-ratio: 2.4; background: url('games/hall/banner/hall.webp') center / 100% 100% no-repeat; transform: translateY(-50%); transform-origin: 50% 39%; animation: mhbNear 40s ease-in-out infinite alternate; }
+.mhb-clock { position: absolute; left: 50%; top: 39.45%; width: 0; height: 12.54%; margin-top: -2.6125%; }
+.mhb-clock i { position: absolute; left: -1px; bottom: 50%; width: 2px; height: 28%; border-radius: 1px; background: #22352f; transform-origin: 50% 100%; animation: mhbHand 43200s linear infinite; }
+.mhb-clock i + i { height: 41%; animation-duration: 3600s; } .mhb-clock i + i + i { left: -.5px; width: 1px; height: 43%; background: #a63f36; animation-duration: 60s; animation-timing-function: steps(60); }
+@keyframes mhbNear { from { transform: translateY(-50%); } to { transform: translateY(-50%) scale(1.1); } }
+@keyframes mhbHand { from { transform: none; } to { transform: rotate(360deg); } }
+html[data-epilepsy] :is(.mhb-hall, .mhb-clock i) { animation: none; } @media (prefers-reduced-motion: reduce) { .mhb-hall, .mhb-clock i { animation: none; } }
+@media (max-width: 700px) { .mhb .fgb-art::after { display: none; } .mhb-hall { right: auto; left: 50%; width: max(100%, 428px); margin-left: calc(max(100%, 428px) / -2); } }
 
 /* Slapfall is over the whole page (2000): paying with a card, being asked, and short messages still have to show above it */
-body:is(.slapfall-open, .unusual-open) :is(#card-pay-modal, #confirm-modal, #toast-stack) { z-index: 2100; }
+body:is(.slapfall-open, .unusual-open, .hall-open) :is(#card-pay-modal, #confirm-modal, #toast-stack) { z-index: 2100; }
 /* In both 3D games clicks and taps go through a message, unless it's one to click. In Slapfall it's above your slaps; on a phone it's at the top, clear of the buttons */
-body:is(.slapfall-open, .ocrng-open, .unusual-open) #toast-stack { pointer-events: none; align-items: flex-end; max-width: 400px; }
-body:is(.slapfall-open, .ocrng-open, .unusual-open) .toast[role=button] { pointer-events: auto; }
-body:is(.slapfall-open, .unusual-open) #toast-stack { bottom: 124px; }
-@media (orientation: landscape) { body.is-touch:is(.slapfall-open, .ocrng-open, .unusual-open) #toast-stack { top: 58px; bottom: auto; left: calc(150px + env(safe-area-inset-left, 0px)); right: calc(204px + env(safe-area-inset-right, 0px)); max-width: none; } }
+body:is(.slapfall-open, .ocrng-open, .unusual-open, .hall-open) #toast-stack { pointer-events: none; align-items: flex-end; max-width: 400px; }
+body:is(.slapfall-open, .ocrng-open, .unusual-open, .hall-open) .toast[role=button] { pointer-events: auto; }
+body:is(.slapfall-open, .unusual-open, .hall-open) #toast-stack { bottom: 124px; }
+@media (orientation: landscape) { body.is-touch:is(.slapfall-open, .ocrng-open, .unusual-open, .hall-open) #toast-stack { top: 58px; bottom: auto; left: calc(150px + env(safe-area-inset-left, 0px)); right: calc(204px + env(safe-area-inset-right, 0px)); max-width: none; } }
 body.ocrng-open #toast-stack { z-index: 2100; }   /* (an invitation to Slapfall shows over Overcontrol RNG too) */
 /* the overlay (Shift + `) opens over both 3D games, without the blur: that would be worked out again for every frame of the game */
-body:is(.slapfall-open, .ocrng-open, .unusual-open) #ov-root { z-index: 2050; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body:is(.slapfall-open, .ocrng-open, .unusual-open, .hall-open) #ov-root { z-index: 2050; -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* Games page: the Steal a Character banner, with characters walking down a runway along its bottom edge */
 .fg-feature.sac { padding-bottom: 50px; background: radial-gradient(120% 140% at 85% 15%, #ff5fa2 0%, #7c3aed 50%, #1b0b3a 100%); }

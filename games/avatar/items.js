@@ -10,6 +10,8 @@
 //   head:  { shape, s: [w, h, d], c, fade: [top, bottom, from, to], face: 'own' | '' }
 //   move:  { len, loop, keys: [{ t, pose }] }     animations and emotes (moves.js)
 //   pic:   its picture for the Shop              featured, disabled: shown in Featured, not for sale
+//   hall:  only sold in the Main Hall (hall-items.js); draw: clothes and faces drawn in code
+import { HALL_ITEMS } from './hall-items.js';
 
 // The groups, in the order the Customize page shows them. one: the word for a single item. max: how many you can wear at once.
 export const GROUPS = {
@@ -60,6 +62,7 @@ export const ITEMS = [
     id: 'av_shadowedface', name: 'Shadowed Face', group: 'head', price: 7500, pic: picOf('av_shadowedface'), desc: 'A round head in shadow. Only the smile shows.',
     head: { shape: 'round', s: [1.2, 1.42, 1.2], face: 'own', rough: 0.62, shine: 0.2, paint: shadowedFace },
   },
+  ...HALL_ITEMS,
 ];
 // Painted all the way around the head: the front is the middle of the picture. Dark on top, pale below, one smile and no eyes.
 function shadowedFace(g, w, h) {

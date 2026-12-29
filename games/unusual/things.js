@@ -1,6 +1,7 @@
 // Unusual Events: things. Every piece of furniture, plant, lamp and grocery that stands on a floor, made with the kit (build.js).
 // They stand at (0, 0, 0) and look to +z: k.at(x, y, z, ry, k => armchair(k, ...)). On a wall: onWall(k, room, side, fn), then x runs
 // along the wall from its middle, y goes up and z comes into the room.
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 export const BRASS = '#d8b25a', INK = '#20242c', CREAM = '#efe6d4';
 const { sin, cos, PI, min, max, floor, round } = Math;
 
@@ -31,7 +32,7 @@ export function picture(k, x, y, w, h, art, { c = BRASS, of = 'metal', t = 0.5, 
   const [pw, ph] = [w - t * 2.4, h - t * 2.4]; drawOn(k, x, y + h / 2, 0.18, pw, ph, art);
 }
 // a flat drawing where the kit is building right now
-export function drawOn(k, x, y, z, w, h, draw, o = {}) { const a = k.where(x, y, z), f = typeof draw === 'function' ? draw : ART[draw]; return k.drawn(w, h, o.px || max(24, min(60, 300 / max(w, h))), f, a.x, a.y, a.z, { ry: a.ry + (o.ry || 0), rx: o.rx, glow: o.glow, clear: o.clear, parent: o.parent }); }
+export function drawOn(k, x, y, z, w, h, draw, o = {}) { const a = k.where(x, y, z), f = typeof draw === 'function' ? draw : ART[draw]; const m = k.drawn(w, h, o.px || max(24, min(60, 300 / max(w, h))), f, a.x, a.y, a.z, { ry: o.ry, rx: o.rx, glow: o.glow, clear: o.clear, parent: o.parent }); if (a.top) m.quaternion.premultiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(a.top))); return m; }
 const hill = (g, w, h, y, a, c, n = 2, p = 0) => { g.fillStyle = c; g.beginPath(); g.moveTo(0, h); for (let i = 0; i <= 40; i++) g.lineTo(w * i / 40, h * (y + a * sin(i / 40 * PI * n + p))); g.lineTo(w, h); g.fill(); }, blob = (g, x, y, a, b, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, a, b, 0, 0, 7); g.fill(); };
 export const ART = {
   lake(g, w, h) { const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, '#7fb1c4'); s.addColorStop(0.6, '#f0d9b0'); g.fillStyle = s; g.fillRect(0, 0, w, h); blob(g, w * 0.7, h * 0.3, h * 0.08, h * 0.08, '#fff3cf'); hill(g, w, h, 0.5, 0.1, '#7f97a0', 3, 1); hill(g, w, h, 0.6, 0.05, '#5e7f78', 4, 2); g.fillStyle = '#8fb8bd'; g.fillRect(0, h * 0.68, w, h * 0.2); g.fillStyle = 'rgba(255,255,255,.35)'; for (let i = 0; i < 9; i++) g.fillRect(w * ((i * 37 % 90) / 100), h * (0.7 + (i % 5) * 0.035), w * 0.14, h * 0.008); hill(g, w, h, 0.88, 0.03, '#4f7a4a', 2, 0.6); for (let i = 0; i < 6; i++) { const x = w * (0.06 + (i * 0.31 % 0.3) + (i > 2 ? 0.62 : 0)); g.fillStyle = '#355a3c'; g.beginPath(); g.moveTo(x, h * 0.5); g.lineTo(x + h * 0.08, h * 0.9); g.lineTo(x - h * 0.08, h * 0.9); g.fill(); } },

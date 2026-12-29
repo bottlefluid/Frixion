@@ -5,8 +5,9 @@
 //   chat            games/ocrng/chat.js
 // What happens on a floor is never sent: it comes from the clock, so everyone sees the same. While you're the only one in
 // the game nothing of yours is sent either, apart from the one entry that lets others find you.
-export function createNet(rtdb, firebase, uid, on) {
-  const ref = p => rtdb.ref('unusual/' + p), offs = [], roster = {}, names = new Map(), sid = Math.random().toString(36).slice(2, 10);
+// (at: the section of the database. The Main Hall uses the same code with its own, "hall")
+export function createNet(rtdb, firebase, uid, on, at = 'unusual') {
+  const ref = p => rtdb.ref(at + '/' + p), offs = [], roster = {}, names = new Map(), sid = Math.random().toString(36).slice(2, 10);
   const mine = { roster: ref('roster/' + uid), pos: ref('pos/' + uid) }; let info = null, posOff = null, last = 0, lastKey = '', offset = 0, closed = false, kept = false;
   const now = () => Date.now() + offset, quiet = p => p.catch(() => {}), listen = (r, ev, fn) => { r.on(ev, fn, () => {}); offs.push(() => r.off(ev, fn)); };
   const others = () => Object.keys(roster).filter(k => k !== uid), alone = () => !others().length;

@@ -74,7 +74,7 @@ export async function slapfallAccountGone(env, name, { fsGetMany, fsCommit, setD
 export async function slapfallRoute(env, body, deps) {
   const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, bannedNow, activeSubPlanOf, resolveEffectiveUser,
     assertNotBricked, jailCheck, walletPath, hackUserPath, gubbyUserPath, cardPath, loadMainCardAndGubby, parseGubbyUnits, formatGubbyUnits,
-    earnCapOf, utcDay, nextUtcDay, isOwner, USERNAME, eggEarned } = deps;
+    earnCapOf, utcDay, nextUtcDay, isOwner, USERNAME, eggEarned, lateHalf, hallPath } = deps;
   const b = body && typeof body === 'object' ? body : {}, action = String(b.action || 'state');
   const me = await caller(env, b.token), path = slapfallPath(me.name);
   slowDown('slapfall:' + me.name, 150);
@@ -253,17 +253,17 @@ export async function slapfallRoute(env, body, deps) {
     const n = whole(b.n, 1, MOST);
     if (!n) fail(400, 'Enter a whole number of slaps.');
     return go(c => {
-      const { u, s } = c, day = c.docs[0], { used, left, cap, resetsAt } = orbsLeft(u, day);
+      const { u, s } = c, [day, hall] = c.docs, { used, left, cap, resetsAt } = orbsLeft(u, day);
       if (infinite(u)) fail(409, 'You already have infinite Orbs.');
       if (n > s.slaps) fail(402, `You have ${fmt(s.slaps)} slaps.`);
       if (n > left) fail(409, left ? `You can turn ${fmt(left)} more slaps into Orbs today.` : 'You reached today\'s limit of Orbs from games. It starts over at midnight UTC.');
       s.slaps -= n; c.changed = true;
-      const pass = gameXpFields(day && day.data, { got: used, add: n, plan: activeSubPlanOf(u), now: seasonNow(env) }), more = Object.entries(pass.fields);
+      const pass = gameXpFields(day && day.data, { got: used, add: n, plan: activeSubPlanOf(u), now: seasonNow(env) }), more = Object.entries(pass.fields), late = lateHalf(env, hall, me, u, n);   // (a loan from the Main Hall's Bank that is late: half goes to the Bank)
       c.writes.push(
         { update: { name: docName(env, `orbDays/${me.name}`), fields: { day: enc(utcDay(seasonNow(env))), got: enc(used + n), at: enc(new Date()), ...Object.fromEntries(more.map(([k, v]) => [k, encAny(v)])) } }, updateMask: { fieldPaths: ['day', 'got', 'at', ...more.map(([k]) => k)] }, currentDocument: pre(day) },
-        { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(n) }] }, currentDocument: { exists: true } });
-      return { added: n, orbs: { left: left - n, cap, resetsAt }, ...(pass.xp ? { xp: pass.xp } : {}) };
-    }, [`orbDays/${me.name}`]);
+        { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(n - late.take) }, ...(late.credit ? [{ fieldPath: 'credit', increment: enc(late.credit) }] : [])] }, currentDocument: { exists: true } }, ...late.writes);
+      return { added: n, ...(late.take ? { bank: late.take } : {}), orbs: { left: left - n, cap, resetsAt }, ...(pass.xp ? { xp: pass.xp } : {}) };
+    }, [`orbDays/${me.name}`, hallPath(me.name)]);
   }
 
   if (action === 'nut') {

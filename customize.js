@@ -447,7 +447,7 @@ function inView() {
   const t = tabNow(), groups = S.tab === 'all' ? null : S.group === 'all' || S.group === 'skin' ? t.groups : [S.group], has = own(), inIt = g => !groups || groups.includes(g);
   const all = avatarCatalog().filter(i => inIt(i.group) && hit(i.name)), by = new Map(all.map(i => [i.id, i]));
   const free = [...K.MOVES.filter(inIt).map(m => ({ key: 'm:' + m, move: m, name: 'Standard ' + K.GROUPS[m].name })), ...(inIt('emote') ? K.FREE_EMOTES.map(e => ({ key: 'e:' + e.id, emote: e.id, name: e.name })) : [])].filter(f => hit(f.name));
-  return { yours: sorted([...has].reverse().map(id => by.get(id)).filter(Boolean)), shop: sorted([...all.filter(i => i.custom), ...all.filter(i => !i.custom)].filter(i => !has.has(i.id) && !i.disabled)), free };
+  return { yours: sorted([...has].reverse().map(id => by.get(id)).filter(Boolean)), shop: sorted([...all.filter(i => i.custom), ...all.filter(i => !i.custom)].filter(i => !has.has(i.id) && !i.disabled && !i.hall)), free };
 }
 
 const onWord = g => (g === 'emote' ? 'Equipped' : 'Wearing');

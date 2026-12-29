@@ -1412,6 +1412,12 @@ window.bankGuardAction = bankGuardAction;
 // the freeze helpers, and a way to show a freeze the server just made before the next summary comes in.
 window.bankGetCards = () => state.cards.slice();
 window.bankIsLoaded = () => state.loaded;
+// The Main Hall holds your cards in 3D: a card's name and its two colors there
+const HELD_COLORS = { frixion_bank: ['#172554', '#5865f2'], vanilla_gift: ['#ece0c8', '#a1803c'], master_bait: ['#24293d', '#8d95b8'], equinox: ['#0a0a0a', '#f4f4f5'], bank_of_goonity: ['#64152c', '#f0c75e'], orb_express: ['#0d584b', '#99f6e4'] };
+window.bankCardLook = c => {
+  const b = getBrand(c.brand), hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : d), own = b.builtin && (!b.bgType || b.bgType === 'default') ? HELD_COLORS[b.id] : null;
+  return { name: b.name || 'Card', fee: Number(c.feePct != null ? c.feePct : b.feePct) || 0, colors: own || [hex(b.bgColor, '#18181b'), hex(b.bgType === 'gradient' ? b.bgColor2 : b.textColor, '#e5e7eb')] };
+};
 window.bankEnsureLoaded = () => (state.loaded || state.loading || !myUid ? Promise.resolve(state.loaded) : loadBankSummary(true).then(r => !!r));
 window.bankCardFrozen = isCardFrozen;
 window.bankFrozenText = frozenText;

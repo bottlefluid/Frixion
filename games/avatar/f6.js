@@ -100,6 +100,14 @@ const MAKE = {
 };
 const made = {};
 export const shapeOf = k => made[k] || (made[k] = MAKE[k]());
+// shapes of their own that only built-in items have (hall-items.js): turned on a lathe, a bent tube, a cut-out plate
+const OWN = {
+  lathe: ({ q }) => { const w = 28, P = []; for (let i = 0; i < q.length - 1; i++) { const g = new THREE.LatheGeometry([q[i], q[i + 1]].map(p => new THREE.Vector2(...p)), w); P.push(g); } return join(P); },   // (each ring by itself keeps its edges)
+  tube: ({ q, w }) => { const pts = q.map(p => new THREE.Vector3(...p)), c = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5), n = Math.max(8, q.length * 5), l = Array.isArray(w) ? w : [w], g = new THREE.TubeGeometry(c, n, 1, 9), P = g.attributes.position, v = new THREE.Vector3(), o = new THREE.Vector3(); for (let i = 0; i <= n; i++) { c.getPointAt(i / n, o); const t = i / n * (l.length - 1), a = Math.floor(t), r = l[a] + ((l[a + 1] ?? l[a]) - l[a]) * (t - a); for (let j = 0; j <= 9; j++) { const k = i * 10 + j; v.fromBufferAttribute(P, k).sub(o).multiplyScalar(r).add(o); P.setXYZ(k, v.x, v.y, v.z); } } return join([g, ...[0, 1].map(e => { const b = new THREE.SphereGeometry(e ? l[l.length - 1] : l[0], 9, 6); b.translate(...pts[e ? pts.length - 1 : 0].toArray()); return b; })]); },
+  sheet: ({ q }) => { const w = q[0].length, g = new THREE.BufferGeometry(), I = []; g.setAttribute('position', new THREE.Float32BufferAttribute(q.flat(2), 3)); for (let r = 0; r < q.length - 1; r++) for (let i = 0; i < w - 1; i++) { const a = r * w + i, b = a + 1, c = a + w, d = c + 1; I.push(a, b, c, b, d, c); } g.setIndex(I); g.computeVertexNormals(); return g; },   // (seen from the side its rows run left to right on)
+  plate: ({ q }) => flat(s => q.forEach(([x, y], i) => s[i ? 'lineTo' : 'moveTo'](x, y))),
+};
+const partShape = p => (p.q && OWN[p.k] ? OWN[p.k](p) : shapeOf(p.k));
 // several geometries as one, with a color for each (list: geometries, or { g, m: Matrix4, c: Color })
 function join(list) {
   const P = [], N = [], C = [], v = new THREE.Vector3(), nm = new THREE.Matrix3();
@@ -125,7 +133,7 @@ export const partMatrix = p => new THREE.Matrix4().compose(new THREE.Vector3(...
 // All the shapes of an item: one mesh for each material in it, so a detailed hat costs no more to draw than a plain one.
 export function buildParts(parts) {
   const by = {}, grp = new THREE.Group();
-  for (const p of parts || []) (by[p.m] = by[p.m] || []).push({ g: shapeOf(p.k), m: partMatrix(p), c: new THREE.Color(p.c) });
+  for (const p of parts || []) (by[p.m] = by[p.m] || []).push({ g: partShape(p), m: p.at ? partMatrix(p).premultiply(p.at) : partMatrix(p), c: new THREE.Color(p.c) });
   for (const [m, list] of Object.entries(by)) { const x = new THREE.Mesh(join(list), partMaterial(m)); x.castShadow = m !== 'glass' && m !== 'glow'; x.receiveShadow = true; x.userData.own = true; if (m === 'glass') x.renderOrder = 2; grp.add(x); }
   return grp;
 }
@@ -170,18 +178,18 @@ export function createF6({ look = null, items = null, shirt = '', name = '' } = 
   function wearHead(it) {
     const h = (it && it.head) || { shape: 'cube', s: CUBE, face: '' }, s = h.s, top = HEAD_Y - 0.625;
     noHead();
-    const own = h.paint && drawTex(it.id, 1024, 512, h.paint), worn = h.face !== 'own' && now.wear.map(id => known.get(id)).find(i => i && i.group === 'face' && i.tex);
+    const own = h.paint && drawTex(it.id, 1024, 512, h.paint), worn = h.face !== 'own' && now.wear.map(id => known.get(id)).find(i => i && i.group === 'face' && (i.tex || i.draw));
     const printed = h.shape === 'cube' && h.face !== 'own' && !worn && !own && !h.fade ? smileSkin() : null; if (skins.head.map !== printed) { skins.head.map = printed; skins.head.needsUpdate = true; }
     const m = own ? lit({ map: own, roughness: h.rough || 0.6, ...(h.shine ? { emissive: '#ffffff', emissiveMap: own, emissiveIntensity: h.shine } : {}) }) : h.fade ? lit({ map: drawTex(`fade${h.fade}`, 8, 256, (g, w, y) => { const f = g.createLinearGradient(0, 0, 0, y); f.addColorStop(0, h.fade[0]); f.addColorStop(h.fade[2], h.fade[0]); f.addColorStop(Math.max(h.fade[2], h.fade[3]), h.fade[1]); f.addColorStop(1, h.fade[1]); g.fillStyle = f; g.fillRect(0, 0, w, y); }), roughness: 0.6 }) : h.c ? lit({ color: h.c, map: printed }) : skins.head;
     skull = mesh(h.fade && h.shape === 'cube' ? fadeBlock(s) : headShape(h.shape, s), m, head); skull.position.y = s[1] / 2 - 0.625; skull.userData.own = h.shape !== 'cube';   // (every head stands on the neck, whatever its size)
-    const pic = h.face === 'own' ? it.tex : worn && worn.tex; if ((h.face !== 'own' || pic) && !printed) { face = new THREE.Mesh(facePatch(h.shape, s), lit({ map: pic ? picture(pic, waits) : smile(), transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1 })); face.position.y = skull.position.y; face.receiveShadow = true; face.userData.own = true; head.add(face); }
+    const pic = h.face === 'own' ? it.tex : worn && (worn.tex || worn.draw); if ((h.face !== 'own' || pic) && !printed) { face = new THREE.Mesh(facePatch(h.shape, s), lit({ map: typeof pic === 'function' ? drawTex(worn.id, 128, 128, pic) : pic ? picture(pic, waits) : smile(), transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1 })); face.position.y = skull.position.y; face.receiveShadow = true; face.userData.own = true; head.add(face); }
     return { up: s[1] - 1.25, out: s[2] / 2 - 0.625, top };
   }
   function wrap(it, where, big) {   // clothes: a skin a hair bigger than the body, with the picture (or one color) on it
-    const m = it.tex ? lit({ map: picture(it.tex, waits), transparent: true, alphaTest: 0.02, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1 }) : lit({ color: it.c || '#ffffff', roughness: 0.8 }), len = it.tex || it.len == null ? 1 : it.len;
+    const pic = it.tex || it.draw, m = pic ? lit({ map: it.draw ? drawTex(it.id, TW * 2, TH * 2, it.draw) : picture(it.tex, waits), transparent: true, alphaTest: 0.02, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1 }) : lit({ color: it.c || '#ffffff', roughness: 0.8 }), len = pic || it.len == null ? 1 : it.len;
     for (const k of where) {
       const t = k === 'torso', to = t ? torso : J[k], l = t ? 1 : len; if (l < 0.03) continue;
-      const x = mesh(block((t ? 2 : 1) + big, 2 * l + big, 1 + big, 0.07 + big / 2, it.tex ? WRAP[t ? 'torso' : LIMB[k][2]] : null, it.tex ? (t ? 't' : LIMB[k][2]) : ''), m, to); x.userData.ownMat = true; if (!t) x.position.y = -l; cloth.push(x);
+      const x = mesh(block((t ? 2 : 1) + big, 2 * l + big, 1 + big, 0.07 + big / 2, pic ? WRAP[t ? 'torso' : LIMB[k][2]] : null, pic ? (t ? 't' : LIMB[k][2]) : ''), m, to); x.userData.ownMat = true; if (!t) x.position.y = -l; cloth.push(x);
     }
   }
   // Puts a look on. Pictures and models that still have to load appear when they are there.
@@ -192,7 +200,7 @@ export function createF6({ look = null, items = null, shirt = '', name = '' } = 
     for (const x of cloth.splice(0)) drop(x); for (const x of extra.splice(0)) drop(x);
     const worn = now.wear.map(id => known.get(id)).filter(Boolean), one = g => worn.find(i => i.group === g), at = wearHead(one('head'));
     const pants = one('pants'), top = one('shirt'), print = one('tshirt');
-    if (pants) wrap(pants, pants.tex ? ['torso', 'legL', 'legR'] : ['legL', 'legR'], 0.02);
+    if (pants) wrap(pants, pants.tex || pants.draw ? ['torso', 'legL', 'legR'] : ['legL', 'legR'], 0.02);
     if (top) wrap(top, ['torso', 'armL', 'armR'], 0.036);
     if (print && print.tex) { const g = new THREE.PlaneGeometry(1.9, 1.9), m = new THREE.Mesh(g, lit({ map: picture(print.tex, waits), transparent: true, alphaTest: 0.02, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 })); m.position.z = 0.524; m.receiveShadow = true; m.userData.own = m.userData.ownMat = true; torso.add(m); cloth.push(m); }
     for (const it of worn) {

@@ -12,7 +12,7 @@ import { createLand } from '../slapfall/land.js';
 
 const { sin, cos, min, max, abs, floor, ceil, hypot, PI } = Math, TAU = PI * 2, clamp = (v, a, b) => max(a, min(b, v));
 // The surfaces. st (where on the surface a point is) counts studs, or whole pieces for the ones with a size (stripes, bricks ...)
-const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23 }, SIZE = { stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3 };
+const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23, marble: 24 }, SIZE = { marble: 6, stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3 };
 
 // ---------------- the material ----------------
 export const LOOK = { uAir: { value: new THREE.Color('#fff6e6') }, uDeep: { value: new THREE.Color('#5d564e') }, uSunAt: { value: new THREE.Vector3(0.4, 0.8, 0.45).normalize() }, uLamp: { value: 1 } };   // what shiny things mirror, and how much the lamps give (0 to 1)
@@ -33,7 +33,7 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
   else if ( k == 12 ) c = mix( c, d, ( step( 0.5, f.x ) + step( 0.5, f.y ) ) * 0.5 ); else if ( k == 13 ) c = mix( d, c, step( 0.24, length( f - 0.5 ) ) );
   else if ( k == 17 ) c = mix( h21( floor( s ) + 9.1 ) < 0.5 ? c : d, vec3( 0.96, 0.93, 0.86 ), step( min( e.x, e.y ), 0.04 ) * 0.6 ); else if ( k == 18 ) c = mix( c, d, clamp( vn( s * 0.4 ) * 2.0 - 0.5, 0.0, 1.0 ) );
   else if ( k == 19 || k == 22 ) { if ( k == 19 ) c = mix( c, d, h21( vec2( floor( s.y ), floor( s.x / 5.2 + h21( vec2( floor( s.y ), 7.7 ) ) ) ) ) * 0.9 ); c *= 1.0 - 0.6 * step( e.y, 0.03 ); }
-  else if ( k == 20 ) c *= 0.72 + 0.42 * smoothstep( 0.1, 0.75, abs( f.x - 0.5 ) * 2.0 ); else if ( k == 23 ) c = mix( c, d, step( 0.5, fract( s.x + s.y ) ) );
+  else if ( k == 20 ) c *= 0.72 + 0.42 * smoothstep( 0.1, 0.75, abs( f.x - 0.5 ) * 2.0 ); else if ( k == 23 ) c = mix( c, d, step( 0.5, fract( s.x + s.y ) ) ); else if ( k == 24 && mod( floor( s.x ) + floor( s.y ), 2.0 ) > 0.5 ) c = d;
   return;
 #endif
 #ifdef LITE
@@ -62,6 +62,7 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
   if ( k == 20 ) { float f = abs( fract( s.x ) - 0.5 ) * 2.0; c *= 0.72 + 0.42 * smoothstep( 0.1, 0.75, f ); gloss = 0.25; return; }
   if ( k == 21 ) { gloss = 1.0; return; }
   if ( k == 22 ) { float f = fract( s.y ), id = floor( s.y ); c = wood( c * ( 0.9 + 0.2 * h21( vec2( id, 3.3 ) ) ), vec2( s.x, s.y ) + id * 7.0 ); c *= 1.0 - 0.6 * ( 1.0 - edge( 0.05, min( f, 1.0 - f ) ) ); gloss = 0.16; return; }
+  if ( k == 24 ) { vec2 id = floor( s ), f = fract( s ), e = min( f, 1.0 - f ); float h = h21( id + 4.1 ); if ( mod( id.x + id.y, 2.0 ) > 0.5 ) c = d; vec2 q = f * 2.6 + h * 37.0; float n = vn( q ) + vn( q * 2.7 + 3.1 ) * 0.5, v = abs( fract( n * 1.7 + f.x * 0.9 + h ) - 0.5 ), w = abs( fract( n * 2.3 - f.y * 1.3 + h * 3.0 ) - 0.5 ); c *= 0.95 + 0.08 * h + ( vn( q * 0.7 + 9.0 ) - 0.5 ) * 0.12; c = mix( c, c * 0.72, ( 1.0 - smoothstep( 0.0, 0.05, v ) ) * 0.55 ); c = mix( c, mix( c, vec3( 1.0 ), 0.5 ), ( 1.0 - smoothstep( 0.0, 0.035, w ) ) * 0.4 ); float g = 1.0 - edge( 0.006, min( e.x, e.y ) ); c = mix( c, c * 0.6, g ); gloss = 0.55 * ( 1.0 - g ); return; }
   if ( k == 23 ) { c = mix( c, d, edge( 0.5, fract( s.x + s.y ) ) ); c *= 1.0 + ( vn( s * 6.0 ) - 0.5 ) * 0.1; gloss = 0.2; return; }
 }`;
 function makeMaterial(lite, bare = plain()) {   // (bare: on Very low only flat colours and simple patterns)
@@ -135,8 +136,8 @@ const AXES = [[2, 1], [0, 2], [0, 1]], EDGES = [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
 let halo = null;
 function haloTex() { if (halo) return halo; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,.8)'); r.addColorStop(0.3, 'rgba(255,255,255,.25)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return (halo = new THREE.CanvasTexture(c)); }
 
-export function createKit({ still = false, low = false } = {}) {
-  const root = new THREE.Group(), solids = new Solids(), land = createLand(4), flat = new Bag(), shell = new Bag(), junk = [], movers = [], lamps = [], stack = []; let into = flat, top = null, ry0 = 0, s0 = 1, seed = 7;
+export function createKit({ still = false, low = false, solids = new Solids() } = {}) {   // (solids: several kits of one place share what one bumps into)
+  const root = new THREE.Group(), land = createLand(4), flat = new Bag(), shell = new Bag(), junk = [], movers = [], lamps = [], stack = []; let into = flat, top = null, ry0 = 0, s0 = 1, seed = 7;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, bare = () => (into === flat ? shell : into);   // (walls, ceilings and floors throw no shadow)
   // ---- what the next shape looks like and where it goes ----
   let c1 = null, c2 = null, kind = 0, emit = 0, os = 0, ot = 0, size = 1, bag = flat, m = null, n = null;
@@ -180,7 +181,7 @@ export function createKit({ still = false, low = false } = {}) {
       if (typeof o === 'function') { fn = o; o = {}; } else if (typeof o === 'number') o = { ry: o }; const T = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), new THREE.Vector3().setScalar(o.s || 1));
       stack.push([top, ry0, s0]); if (top) T.premultiply(top); top = T; ry0 += o.ry || 0; s0 *= o.s || 1; fn(K); [top, ry0, s0] = stack.pop(); return K;
     },
-    where(x, y, z) { V.set(x, y, z); if (top) V.applyMatrix4(top); return { x: V.x, y: V.y, z: V.z, ry: ry0 }; },
+    where(x, y, z) { V.set(x, y, z); if (top) V.applyMatrix4(top); return { x: V.x, y: V.y, z: V.z, ry: ry0, top }; },   // top: all turns up to here (drawOn needs it on tilted things)
     fine(fn) { if (!low) fn(K); return K; },   // small things a slow device leaves out
     // something you bump into but don't see. cam false: the camera looks through it
     solid(x, y, z, w, h, d, o = {}) {
@@ -311,8 +312,8 @@ export function createKit({ still = false, low = false } = {}) {
     },
     // a picture of your own on a plane: draw(g, w, h)
     drawn(w, h, px, draw, x, y, z, o = {}) { const c = document.createElement('canvas'); c.width = round(w * px); c.height = round(h * px); draw(c.getContext('2d'), c.width, c.height); const map = K.keep(new THREE.CanvasTexture(c)); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; const m = new THREE.Mesh(K.keep(new THREE.PlaneGeometry(w, h)), K.keep(o.glow ? new THREE.MeshBasicMaterial({ map, transparent: !!o.clear }) : new THREE.MeshLambertMaterial({ map, transparent: !!o.clear }))); m.position.set(x, y, z); m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ'); m.receiveShadow = !o.glow; (o.parent || root).add(m); return m; },
-    finish() {
-      shell.shapes = flat.shapes; for (const b of [flat, shell]) { b.bake(1, lamps, low, [-64, -30, -112, 64, 48, 32]); if (b.ni) { const x = b.mesh(low); x.castShadow = b === flat; x.receiveShadow = true; root.add(x); junk.push(x.geometry); } b.p = b.shapes = null; } return K;
+    finish(lim = [-64, -30, -112, 64, 48, 32]) {   // (lim: how far the light is worked out)
+      shell.shapes = flat.shapes; for (const b of [flat, shell]) { b.bake(1, lamps, low, lim); if (b.ni) { const x = b.mesh(low); x.castShadow = b === flat; x.receiveShadow = true; root.add(x); junk.push(x.geometry); } b.p = b.shapes = null; } return K;
     },
     dispose() { root.removeFromParent(); for (const j of junk) j.dispose(); junk.length = 0; },
   };

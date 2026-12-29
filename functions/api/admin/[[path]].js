@@ -69,6 +69,7 @@ import {
 import { holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday.js';
 import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
 import { unusualRoute, unusualAccountGone } from '../../_lib/frixion-unusual.js';
+import { hallRoute, hallAccountGone, hallLoanCheck, hallPath, lateHalf } from '../../_lib/frixion-hall.js';
 import { venionRoute, venionAccountGone } from '../../_lib/frixion-venion.js';
 import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone.js';
 import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
@@ -157,6 +158,7 @@ export async function onRequest(context) {
     if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'venion' && request.method === 'POST') return json(await venionRoute(env, await request.json().catch(() => ({})), venionDeps()));
+    if (route === 'hall' && request.method === 'POST') return json(await hallRoute(env, await request.json().catch(() => ({})), hallDeps()));
     if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
     if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));
@@ -194,7 +196,15 @@ const slapfallDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, bannedNow, activeSubPlanOf, resolveEffectiveUser,
   assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
   walletPath, hackUserPath, gubbyUserPath, cardPath, loadMainCardAndGubby, parseGubbyUnits, formatGubbyUnits, earnCapOf, utcDay, nextUtcDay,
+  lateHalf: (env, doc, me, u, n) => lateHalf(env, doc, me, u, n, Date.now(), lateDeps()), hallPath,
   USERNAME, eggEarned, isOwner: u => isRealOwner(u),     // (the Owner's tools: the real Owner only, not Co-Owners)
+});
+// The Main Hall (functions/_lib/frixion-hall.js): what the games' routes get, plus cards, the Shop's prices and loans
+const lateDeps = () => ({ setDocWrite, loanWeight, respectPct });
+const hallDeps = () => ({
+  ...slapfallDeps(), ...lateDeps(), profileTransform, prepareCardCharge, prepareCardPayout, prepareRecipientDeposit, assertNotBlocked, ownWrite, withDiscounts, priceSeen,
+  deliveryPending: (u, cat, id) => deliveryPending(u, cat, id, SHOP), ownedField: cat => SHOP[cat][0],
+  async itemPrice(env, cat, id) { const extra = SHOP[cat][2] ? `${SHOP[cat][2]}/${id}` : configDocFor(cat), [prices, edits, custom = null] = await fsGetMany(env, [...PRICE_DOCS, ...(extra ? [extra] : [])]); return priceOf(cat, id, staffPrices(prices, edits), custom); },
 });
 // Venion's Transfer between a person's devices (functions/_lib/frixion-venion.js)
 const venionDeps = () => ({ caller, fsGetMany, fsCommit, fsQueryArrayContains, setDocWrite, docName, encAny, fail, slowDown });
@@ -921,7 +931,7 @@ async function earn(env, { token, n, id }) {
   const lot = typeof id === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(id) ? id : '';
   slowDown('earn:' + me.name, 40);
   for (let i = 0; i < 6; i++) {
-    const [prof, day, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `orbDays/${me.name}`, walletPath(me.name), hackUserPath(me.name)]);
+    const [prof, day, wDoc, hkDoc, hall] = await fsGetMany(env, [`users/${me.name}`, `orbDays/${me.name}`, walletPath(me.name), hackUserPath(me.name), hallPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
     assertNotJailed(hkDoc && hkDoc.data, fail, 'earn Orbs from games', Date.now(), u, env, me.name, JAIL_DEPS);
@@ -934,13 +944,15 @@ async function earn(env, { token, n, id }) {
     // (#157 Orb Magnet: more for the same games, within the day's limit. They count for the Seasonal Pass like the others, whose XP has its own limit a day)
     const bonus = Math.min(cap - got - add, Math.floor(add * magnetPct(magnetTier(day && day.data, now)) / 100)), sum = add + bonus;
     const pass = gameXpFields(day && day.data, { got, add: sum, plan: activeSubPlanOf(u), now });
+    const late = lateHalf(env, hall, me, u, sum, Date.now(), lateDeps());   // (a loan from the Main Hall's Bank that is late: half goes to the Bank)
     const done = await fsCommit(env, [
       { update: { name: docName(env, `orbDays/${me.name}`), fields: { day: enc(today), got: enc(got + sum), at: enc(new Date(now)), ids: enc((lot ? [...ids, lot] : ids).slice(-10)), ...Object.fromEntries(Object.entries(pass.fields).map(([k, v]) => [k, encAny(v)])) } },
         currentDocument: day ? { updateTime: day.updateTime } : { exists: false } },
-      { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(sum) }] }, currentDocument: { exists: true } },
+      { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(sum - late.take) }, ...(late.credit ? [{ fieldPath: 'credit', increment: enc(late.credit) }] : [])] }, currentDocument: { exists: true } },
+      ...late.writes,
     ]);
     const mag = magnetTier({ day: today, got: got + sum, at: now }, now);
-    if (done) return { added: add, ...(bonus ? { bonus } : {}), magnet: { t: mag, until: now + lasts(mag) }, left: cap - got - sum, cap, resetsAt: nextUtcDay(), orbs: orbsAfter(done, 1), ...(pass.xp ? { xp: pass.xp } : {}) };
+    if (done) return { added: add, ...(late.take ? { bank: late.take } : {}), ...(bonus ? { bonus } : {}), magnet: { t: mag, until: now + lasts(mag) }, left: cap - got - sum, cap, resetsAt: nextUtcDay(), orbs: orbsAfter(done, 1), ...(pass.xp ? { xp: pass.xp } : {}) };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -1025,6 +1037,15 @@ function priceOf(cat, id, builtin, custom) {
 }
 // A discount that runs out between the page and here: nothing is bought for more than the page showed (seen; old pages send none).
 const priceSeen = (price, seen) => { if (Number.isFinite(seen) && price > seen) fail(409, `The price changed. It costs ${price.toLocaleString('en-US')} Orbs now.`); return price; };
+// (the Blessing of Giving, #141, then the Factory's discount from Delivery donations, #128)
+const withDiscounts = (u, base) => applyFactory(discounted(base, shopDiscountPct(u)), u);
+// The one write that puts something into someone's things, with their Orbs and whatever else changes on their profile.
+// (someone's first badge also starts the list of the ones they show)
+function ownWrite(env, name, prof, u, cat, id, delta, more = []) {
+  const tf = [...(delta ? [{ fieldPath: 'orbs', increment: enc(delta) }] : []), ...more, { fieldPath: SHOP[cat][0], appendMissingElements: { values: [enc(id)] } }];
+  if (cat !== 'badges' || Array.isArray(u.equippedBadges)) return { transform: { document: docName(env, `users/${name}`), fieldTransforms: tf }, currentDocument: { updateTime: prof.updateTime } };
+  return { update: { name: docName(env, `users/${name}`), fields: { equippedBadges: enc(Array.isArray(u.ownedBadges) ? u.ownedBadges : []) } }, updateMask: { fieldPaths: ['equippedBadges'] }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } };
+}
 async function buy(env, { token, cat, id, card, cardId, seen }) {
   const me = await caller(env, token);
   if (!own(SHOP, cat) || typeof id !== 'string' || !ITEM_ID.test(id)) fail(404, 'That item isn\'t in the Shop.');
@@ -1036,8 +1057,7 @@ async function buy(env, { token, cat, id, card, cardId, seen }) {
     const u = mine(prof, me);
     const base = priceOf(cat, id, staffPrices(prices, edits), custom);
     if (base == null) fail(404, 'That item isn\'t for sale right now.');
-    // (the Blessing of Giving, #141, then the Factory's discount from Delivery donations, #128)
-    const price = priceSeen(applyFactory(discounted(base, shopDiscountPct(u)), u), seen);
+    const price = priceSeen(withDiscounts(u, base), seen);
     if ((Array.isArray(u[owned]) ? u[owned] : []).includes(id)) fail(409, 'You already own this.');
     if (deliveryPending(u, cat, id, SHOP)) fail(409, 'That\'s already on its way.');
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Shop Purchase', applyFee: true });
@@ -1053,27 +1073,7 @@ async function buy(env, { token, cat, id, card, cardId, seen }) {
       }
       continue;
     }
-    const needBadgeInit = cat === 'badges' && !Array.isArray(u.equippedBadges);
-    const userWrite = needBadgeInit
-      ? {
-          update: { name: docName(env, `users/${me.name}`), fields: { equippedBadges: enc(Array.isArray(u.ownedBadges) ? u.ownedBadges : []) } },
-          updateMask: { fieldPaths: ['equippedBadges'] },
-          updateTransforms: [
-            ...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []),
-            { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },
-          ],
-          currentDocument: { updateTime: prof.updateTime },
-        }
-      : {
-          transform: {
-            document: docName(env, `users/${me.name}`),
-            fieldTransforms: [
-              ...(chg.selfMainDelta ? [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] : []),
-              { fieldPath: owned, appendMissingElements: { values: [enc(id)] } },
-            ],
-          },
-          currentDocument: { updateTime: prof.updateTime },
-        };
+    const userWrite = ownWrite(env, me.name, prof, u, cat, id, chg.selfMainDelta);
     const done = await fsCommit(env, [
       userWrite,
       ...chg.extraWrites,
@@ -2802,6 +2802,7 @@ async function loanCheck(env, me, { with: other }) {
     }
     if (d.status === 'active' && now <= (d.dueAt || 0) && (next === null || d.dueAt < next)) next = d.dueAt;
   }
+  const bank = await hallLoanCheck(env, me, hallDeps()); if (bank && (next === null || bank < next)) next = bank;   // (the Main Hall's Bank)
   // the soonest due date still to come, so the app knows when to ask again
   const want = next === null ? null : next;
   if ((prof.data.loanNext || null) !== want) {
@@ -5033,6 +5034,7 @@ async function terminateAccount(env, { token, username }) {
     } catch (e) { console.error('realtime cleanup after deleting', target, e); }
     // Slapfall's save and its place among the most slaps
     try { await slapfallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('slapfall cleanup after deleting', target, e); }
+    try { await hallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('hall cleanup after deleting', target, e); }
     try { await unusualAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('unusual cleanup after deleting', target, e); }
     try { await venionAccountGone(env, target, venionDeps()); } catch (e) { console.error('venion cleanup after deleting', target, e); }
     // Overcontrol RNG's counted rolls and its places among the Top Players
