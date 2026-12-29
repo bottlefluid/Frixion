@@ -408,7 +408,9 @@ const winterItemOf = (cat, id) => {
   if (!i && typeof id === 'string' && id.startsWith('lim_m_')) loadHallGoods().catch(() => {});   // (the Main Hall's own goods come when somebody has one)
   return i && i.cat === cat ? i : null;
 };
-// What only the Main Hall sells (games/hall/goods.js); drawn like every limited item
+// What the shops of the Main Hall have of their own (games/hall/goods.js), drawn like a limited item but always for sale: there, and in
+// the Shop's section Main Hall. hall: true says so, as on its avatar items (games/avatar/hall-items.js).
+const hallGoods = {};   // kind -> them
 function loadHallGoods() {
   return loadHallGoods.is || (loadHallGoods.is = import('./games/hall/goods.js?v=1').then(m => { addLimitedItems(m.HALL_GOODS); return m.HALL_GOODS; }, e => { loadHallGoods.is = null; throw e; }));
 }
@@ -428,7 +430,8 @@ function addLimitedItems(list) {
   let added = 0;
   (Array.isArray(list) ? list : []).forEach(i => {
     if (!i || typeof i.id !== 'string' || limitedItems.has(i.id)) return;
-    const it = { ...i, winter: true };
+    const it = { ...i, ...(i.from === 'hall' ? { hall: true, section: 'Main Hall' } : { winter: true }) };
+    if (it.hall) (hallGoods[i.cat] = hallGoods[i.cat] || []).push(it);
     if (i.cat === 'decorations' || i.cat === 'masks') {
       it.svg = s => limitedOwnIds(i, String(i.art || '')).replace('<svg ', `<svg width="${s}" height="${s}" `);
       if (i.cat === 'masks') it.mask = true;
@@ -1986,7 +1989,7 @@ function earnedTitleCardHTML(t) {
 }
 function earnedTitlesHTML(q, owned) {
   const month = 'pass-' + new Date(seasonClock() - 5 * 3600000).toISOString().slice(0, 7), mine = new Set(myProfile.ownedBadges || []);
-  const list = [...earnedTitles(), ...[...limitedItems.values()].filter(i => i.cat === 'titles' && (i.from === month || mine.has(i.id)))]
+  const list = [...earnedTitles(), ...[...limitedItems.values()].filter(i => i.cat === 'titles' && !i.hall && (i.from === month || mine.has(i.id)))]
     .filter(t => (!q || t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q) || 'earned'.includes(q))
       && (owned === 'all' || (owned === 'owned') === (t.winter ? mine.has(t.id) : titleEarned(t, myProfile))));
   return list.length ? `<div class="shop-section-label">Earned</div><div class="shop-grid">${list.map(earnedTitleCardHTML).join('')}</div>` : '';
@@ -2362,22 +2365,22 @@ const GSR_MAP = new Proxy({}, {
 // profile fields it reads/writes — lets the shop's render/buy/equip code
 // stay generic instead of four near-identical copies of the same logic.
 const SHOP_CATEGORY_DEFS = {
-  decorations: { label: 'Avatar Decorations', get catalog() { return [...AVATAR_DECORATIONS, ...customDecorations.filter(d => !d.mask), ...GSR.decorations]; }, ownedField: 'ownedDecorations', equipField: 'equippedDecoration' },
+  decorations: { label: 'Avatar Decorations', get catalog() { return [...AVATAR_DECORATIONS, ...customDecorations.filter(d => !d.mask), ...(hallGoods.decorations || []), ...GSR.decorations]; }, ownedField: 'ownedDecorations', equipField: 'equippedDecoration' },
   // Full avatar masks are decorations flagged `mask` in the admin editor. They have their own
   // equip slot (equippedMask), so a mask and a decoration can be worn at the same time.
   masks: { label: 'Avatar Masks', get catalog() { return customDecorations.filter(d => d.mask); }, ownedField: 'ownedDecorations', equipField: 'equippedMask' },
-  nameplates: { label: 'Nameplates', get catalog() { return [...NAMEPLATES, ...customNameplates, ...GSR.nameplates]; }, ownedField: 'ownedNameplates', equipField: 'equippedNameplate' },
+  nameplates: { label: 'Nameplates', get catalog() { return [...NAMEPLATES, ...customNameplates, ...(hallGoods.nameplates || []), ...GSR.nameplates]; }, ownedField: 'ownedNameplates', equipField: 'equippedNameplate' },
   profile_effects: { label: 'Profile Effects', get catalog() { return [...PROFILE_EFFECTS, ...customProfileEffects, ...GSR.profile_effects]; }, ownedField: 'ownedProfileEffects', equipField: 'equippedProfileEffect' },
   profile_frames: { label: 'Profile Frames', get catalog() { return [...PROFILE_FRAMES, ...customProfileFrames, ...GSR.profile_frames]; }, ownedField: 'ownedProfileFrames', equipField: 'equippedProfileFrame' },
   // Badges (v4.65): every one you own shows on your profile, next to the ones you earn, so there's nothing to equip
-  badges: { label: 'Badges', get catalog() { return [...SHOP_BADGES, ...staffBadges, ...(APRIL_FOOLS_BADGES_ON ? GSR.badges : [])]; }, ownedField: 'ownedBadges', equipField: 'equippedBadges' },
+  badges: { label: 'Badges', get catalog() { return [...SHOP_BADGES, ...staffBadges, ...(hallGoods.badges || []), ...(APRIL_FOOLS_BADGES_ON ? GSR.badges : [])]; }, ownedField: 'ownedBadges', equipField: 'equippedBadges' },
   // (no "Animated" tag on themes since v4.62: the three with a moving background barely showed it, so the Owner had it removed)
   themes: { label: 'Themes', get catalog() { return [...SHOP_THEMES, ...customThemes, ...GSR.themes]; }, ownedField: 'ownedThemes', equipField: 'equippedTheme' },
-  banners: { label: 'Banners', get catalog() { return [...SHOP_BANNERS, ...customBanners, ...GSR.banners]; }, ownedField: 'ownedBanners', equipField: 'equippedBanner' },
+  banners: { label: 'Banners', get catalog() { return [...SHOP_BANNERS, ...customBanners, ...(hallGoods.banners || []), ...GSR.banners]; }, ownedField: 'ownedBanners', equipField: 'equippedBanner' },
   music: { label: 'Music', get catalog() { return allMusicTracks(); }, ownedField: 'ownedMusic', equipField: 'equippedMusic' },
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
   fonts: { label: 'Fonts', get catalog() { return SHOP_FONTS; }, ownedField: 'ownedFonts', equipField: 'equippedFont' },   // (#129)
-  titles: { label: 'Titles', get catalog() { return [...SHOP_TITLES, ...staffTitles]; }, ownedField: 'ownedBadges', equipField: 'equippedTitle' },   // (the earned ones aren't in here: earnedTitles())
+  titles: { label: 'Titles', get catalog() { return [...SHOP_TITLES, ...staffTitles, ...(hallGoods.titles || [])]; }, ownedField: 'ownedBadges', equipField: 'equippedTitle' },   // (the earned ones aren't in here: earnedTitles())
   // What your body in the 3D games wears. It's saved in users.avatar (saveAvatarLook()). avatarWorn doesn't exist on
   // purpose, so nothing that sets a kind's equipField can write over it.
   avatar: { label: 'Avatar Items', get catalog() { return avatarCatalog(); }, ownedField: 'ownedAvatar', equipField: 'avatarWorn' },
@@ -2441,6 +2444,18 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
 // ============================================================
 const UPDATES = [
+  { v: '4.97', date: '2026-12-29', title: 'The Main Hall',
+    notes: [
+      'The Main Hall, a 3D shopping hall on the Games page. It has 15 shops on two floors, a bank and ATMs. You walk around as your avatar.',
+      '42 new items: 24 avatar items (hats, clothes, bags, glasses and faces), titles, badges, avatar decorations, banners and nameplates. The Shop has them too, under Main Hall next to Original Shop and Shop Rush, and Buy Entire Shop includes them.',
+      'The shops also sell what the Shop has, at the same price. You can try avatar items on before you buy them.',
+      'ATMs: take out up to 1,000,000 Orbs in cash. Nobody can take it from you, and what is left goes back to your cards when you leave.',
+      'Frixion Bank: borrow 1,000 to 25,000 Orbs, depending on your credit, and pay them back within 1 to 14 days. If you are late, your credit goes down and half of what you earn goes to the Bank until the loan is paid.',
+      'Give Orbs to someone next to you, in cash or with Frixion Cash on your phone.',
+      'The phone has your DMs and a map. Pick a shop on the map and a sign shows you the way.',
+      'Friends can press Join next to your name to come to you.',
+      '3 new easter eggs.',
+    ] },
   { v: '4.96', date: '2026-12-29', title: 'Jobs',
     notes: [
       'Jobs, a new page under Bank. Everyone starts unemployed.',
@@ -4629,7 +4644,7 @@ function badgesFor(p, self) {
   if (hasCracker(p)) out.push({ key: 'cracker', color: '#ff4d4f', title: 'Easter Eggs', tier: 'CRACKER', text: 'Found every easter egg' });
   const eqBadges = equippedBadgesOf(p);
   [...SHOP_BADGES, ...staffBadges].forEach(b => { if (eqBadges.includes(b.id)) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Shop Badge', tier: b.name.toUpperCase(), text: b.desc }); });
-  eqBadges.forEach(id => { const b = winterItemOf('badges', id); if (b) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Limited Badge', tier: b.name.toUpperCase(), text: b.desc }); });
+  eqBadges.forEach(id => { const b = winterItemOf('badges', id); if (b) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: b.hall ? 'Shop Badge' : 'Limited Badge', tier: b.name.toUpperCase(), text: b.desc }); });
   if (APRIL_FOOLS_BADGES_ON && typeof GSR_MAP !== 'undefined' && GSR_MAP.badges) {
     eqBadges.forEach(id => {
       const b = GSR_MAP.badges.get(id);
@@ -8551,7 +8566,7 @@ function showCustomizeHalf(half, want) {
 function openAvatarHalf(want) {
   const el = $('cz-avatar'), at = want && (want.item || want.tab || want.group) ? want : null;
   if (!customizeLive) el.innerHTML = czNote('Loading your avatar...');
-  if (!customizeMod) customizeMod = import('./customize.js?v=3').then(m => (customizeLive = m));
+  if (!customizeMod) customizeMod = import('./customize.js?v=4').then(m => (customizeLive = m));
   customizeMod.then(m => (czHalf === 'avatar' ? m.open(el, at) : null)).catch(e => {
     if (!customizeLive) customizeMod = null;
     console.error(e);
@@ -10568,7 +10583,7 @@ function openShopAt(tabKey, item) {
   goHomePage('shop');
   if ($('shop-view').classList.contains('hidden')) return;   // (the Shop is closed to you right now)
   if (item && item.winter) { tabKey = 'holiday'; item = null; }
-  shopSectionMode = item && !shopItemInSection(item, 'classic') ? 'rush' : 'classic';
+  shopSectionMode = item ? Object.keys(SHOP_SECTIONS).find(m => shopItemInSection(item, m)) : 'classic';
   syncShopSectionBar();
   $('shop-search').value = item ? item.name : '';
   switchShopTab(tabKey, document.querySelector(`.shop-tab[data-shop-tab="${tabKey}"]`) || $('shop-browse-toggle'));
@@ -10684,7 +10699,7 @@ function renderProfileBadgeTab(p, isSelf, isBot) {
   const box = $('profile-badge-list');
   if (isBot) { box.innerHTML = ''; return; }
   const worn = equippedBadgesOf(p), have = isSelf ? (Array.isArray(p.ownedBadges) ? p.ownedBadges : []) : worn;
-  const shop = [...SHOP_CATEGORY_DEFS.badges.catalog.filter(b => have.includes(b.id)), ...have.map(id => winterItemOf('badges', id)).filter(Boolean)], rest = badgesFor(p, isSelf).filter(b => !b.key.startsWith('shop:'));
+  const shop = [...SHOP_CATEGORY_DEFS.badges.catalog.filter(b => have.includes(b.id)), ...have.map(id => winterItemOf('badges', id)).filter(b => b && !b.hall)], rest = badgesFor(p, isSelf).filter(b => !b.key.startsWith('shop:'));
   const row = (svg, name, tier, color, text, more = '', off = false, i = -1) => `<div class="pb-row${off ? ' is-off' : ''}"${i >= 0 ? ` data-b="${i}"` : ''}><span class="pb-ico">${svg}</span><div class="pb-text"><div class="pb-name">${esc(name)}${tier ? `<span class="pb-tier" style="color:${color}">${esc(tier)}</span>` : ''}</div><div class="pb-desc">${esc(text)}</div></div>${more}</div>`;
   const total = shop.length + rest.length;
   $('profile-badge-count').textContent = `${total} Badge${total === 1 ? '' : 's'}`;
@@ -23513,16 +23528,21 @@ const SHOP_COLLECTIONS = [
 ];
 const SHOP_PAGE_SIZE = 48;
 let shopActiveTab = 'featured';
-let shopSectionMode = 'classic'; // 'classic' = Original Shop (handcrafted / pre-Rush), 'rush' = Great Shop Rush (gsr_*)
+// The Shop's sections: handcrafted and staff-made items, the Great Shop Rush (gsr_*), and the Main Hall's own goods
+const SHOP_SECTIONS = { classic: 'Original Shop', rush: 'Shop Rush', hall: 'Main Hall' };
+let shopSectionMode = 'classic';
 const shopLimits = {};
 const shopFilters = {};
 function isShopRushItem(item) {
   return !!(item && (item.gsr === true || (typeof item.id === 'string' && item.id.startsWith('gsr_'))));
 }
 function shopItemInSection(item, mode = shopSectionMode) {
-  if (item.hall) return false;   // (sold in the Main Hall only)
   if (mode === 'all') return true;
-  return mode === 'rush' ? isShopRushItem(item) : !isShopRushItem(item);
+  return mode === (item.hall ? 'hall' : isShopRushItem(item) ? 'rush' : 'classic');
+}
+// What a search found in the other sections (n: how many in each), with a button that goes there. any: there were hits here too
+function shopCrossHints(n, any) {
+  return Object.keys(SHOP_SECTIONS).filter(m => m !== shopSectionMode && n[m] > 0).map((m, i) => `<div class="shop-cross-hint"><span>${any || i ? `Also found ${n[m].toLocaleString()} in ${SHOP_SECTIONS[m]}.` : `No matches in ${SHOP_SECTIONS[shopSectionMode]}, but ${n[m].toLocaleString()} matched in ${SHOP_SECTIONS[m]}.`}</span><button type="button" class="shop-rush-switch-btn" data-switch-section="${m}">View in ${SHOP_SECTIONS[m]} (${n[m].toLocaleString()})</button></div>`).join('');
 }
 function shopGridClass(key) {
   return 'shop-grid' + ((key === 'music' || key === 'pings') ? ' music-shop-grid' : (key === 'themes' || key === 'banners') ? ' theme-shop-grid' : '');
@@ -23789,7 +23809,7 @@ function shopCatalogCounts(mode = 'all') {
   let total = 0;
   const counts = {};
   Object.entries(SHOP_CATEGORY_DEFS).forEach(([k, def]) => {
-    const n = def.catalog.filter(i => !i.disabled && shopItemInSection(i, mode)).length + (k === 'pings' && mode !== 'rush' ? 1 : 0);
+    const n = def.catalog.filter(i => !i.disabled && shopItemInSection(i, mode)).length + (k === 'pings' && (mode === 'classic' || mode === 'all') ? 1 : 0);
     counts[k] = n; total += n;
   });
   return { total, counts };
@@ -23797,14 +23817,13 @@ function shopCatalogCounts(mode = 'all') {
 function syncShopSectionBar() {
   // (Favorites, Bundles, Delivery and the Holiday tab show the same thing either way, so the switch isn't there)
   $('shop-section-bar').classList.toggle('hidden', shopActiveTab !== 'featured' && !SHOP_CATEGORY_DEFS[shopActiveTab]);
-  const classicCounts = shopCatalogCounts('classic');
-  const rushCounts = shopCatalogCounts('rush');
-  if ($('shop-sec-classic-cnt')) $('shop-sec-classic-cnt').textContent = classicCounts.total.toLocaleString();
-  if ($('shop-sec-rush-cnt')) $('shop-sec-rush-cnt').textContent = rushCounts.total.toLocaleString();
-  const cBtn = $('shop-sec-classic'), rBtn = $('shop-sec-rush');
-  if (cBtn) { cBtn.classList.toggle('on', shopSectionMode === 'classic'); cBtn.setAttribute('aria-selected', String(shopSectionMode === 'classic')); }
-  if (rBtn) { rBtn.classList.toggle('on', shopSectionMode === 'rush'); rBtn.setAttribute('aria-selected', String(shopSectionMode === 'rush')); }
-  const activeCounts = shopSectionMode === 'rush' ? rushCounts.counts : classicCounts.counts;
+  let activeCounts = {};
+  Object.keys(SHOP_SECTIONS).forEach(m => {
+    const c = shopCatalogCounts(m), on = shopSectionMode === m, btn = $('shop-sec-' + m), n = $(`shop-sec-${m}-cnt`);
+    if (on) activeCounts = c.counts;
+    if (n) n.textContent = c.total.toLocaleString();
+    if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-selected', String(on)); }
+  });
   document.querySelectorAll('.shop-browse-opt[data-shop-tab]').forEach(opt => {
     if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent.trim();
     const cnt = Number(activeCounts[opt.dataset.shopTab]) || 0;
@@ -23813,7 +23832,8 @@ function syncShopSectionBar() {
   });
 }
 function switchShopSection(mode) {
-  shopSectionMode = mode === 'rush' ? 'rush' : 'classic';
+  shopSectionMode = SHOP_SECTIONS[mode] ? mode : 'classic';
+  if (shopSectionMode === 'hall') loadHallGoods().catch(() => toast('Some items could not load. Check your connection and try again.', 'error'));
   Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
   Object.values(shopFilters).forEach(f => { if (f) { f.sec = 'all'; f.cats = []; } });
   syncShopSectionBar();
@@ -23859,7 +23879,7 @@ function updateBuyEntireShopBtn() {
 }
 async function promptBuyEntireShop() {
   if (!myProfile || shopBuying) return;
-  await ensureAvatarItems().then(() => Promise.race([avatarItemsIn, new Promise(r => setTimeout(r, 5000))])).catch(() => {});   // (so the price has them in it)
+  await Promise.all([loadHallGoods().catch(() => {}), ensureAvatarItems().then(() => Promise.race([avatarItemsIn, new Promise(r => setTimeout(r, 5000))])).catch(() => {})]);   // (so the price has them in it)
   if (typeof bankGuardAction === 'function' && !bankGuardAction('buy shop items')) return;
   const { count, total } = shopUnownedSummary();
   if (!count) { toast(shopPendingKeys().size ? 'Everything you don\'t own is already on its way.' : 'You already own the entire Shop.'); return; }
@@ -23899,50 +23919,42 @@ function renderShopFeatured() {
   const wrap = $('shop-pane-featured');
   const keys = SHOP_FEATURED_ORDER.concat(Object.keys(SHOP_CATEGORY_DEFS).filter(k => !SHOP_FEATURED_ORDER.includes(k)));
   const q = ($('shop-search').value || '').trim().toLowerCase();
-  const sectionLabel = shopSectionMode === 'rush' ? 'Shop Rush' : 'Original Shop';
-  const otherMode = shopSectionMode === 'rush' ? 'classic' : 'rush';
-  const otherLabel = otherMode === 'rush' ? 'Shop Rush' : 'Original Shop';
+  const sectionLabel = SHOP_SECTIONS[shopSectionMode];
   if (q) {
-    // Search within the active section across all categories, while surfacing any hits in the other section
-    const hits = [];
-    let otherHits = 0;
+    // Search within the active section across all categories, while surfacing any hits in the other sections
+    const hits = [], otherHits = { classic: 0, rush: 0, hall: 0 };
     keys.forEach(key => {
       const def = SHOP_CATEGORY_DEFS[key];
       if (!def) return;
       def.catalog.forEach(item => {
         if (item.disabled || !shopItemMatchesQuery(item, q)) return;
         if (shopItemInSection(item, shopSectionMode)) hits.push({ key, item });
-        else otherHits++;
+        else otherHits[item.hall ? 'hall' : isShopRushItem(item) ? 'rush' : 'classic']++;
       });
     });
     const lim = shopLimits.featured || SHOP_PAGE_SIZE;
     const shown = hits.slice(0, lim);
-    const crossHint = otherHits > 0
-      ? `<div class="shop-cross-hint"><span>${hits.length ? `Also found ${otherHits.toLocaleString()} in ${otherLabel}.` : `No matches in ${sectionLabel}, but ${otherHits.toLocaleString()} matched in ${otherLabel}.`}</span><button type="button" class="shop-rush-switch-btn" data-switch-section="${otherMode}">View in ${otherLabel} (${otherHits.toLocaleString()})</button></div>`
-      : '';
     wrap.innerHTML = (hits.length
       ? `<div class="shop-section-label">Search results in ${sectionLabel} (${hits.length.toLocaleString()} found)</div>`
         + `<div class="shop-grid">${shown.map(h => shopItemCardHTML(h.key, h.item, true)).join('')}</div>`
         + (hits.length > shown.length ? `<div class="shop-load-more-wrap"><button type="button" class="shop-load-more-btn" data-shop-more="featured">Load ${Math.min(SHOP_PAGE_SIZE, hits.length - shown.length)} more</button><div class="shop-load-more-sub">Showing ${shown.length.toLocaleString()} of ${hits.length.toLocaleString()} results</div></div>` : '')
-      : `<div class="shop-empty-state"><b>Nothing found in ${sectionLabel}</b><span>Try a different search or check ${otherLabel}.</span></div>`)
-      + crossHint;
+      : `<div class="shop-empty-state"><b>Nothing found in ${sectionLabel}</b><span>Try a different search${Object.values(otherHits).some(n => n > 0) ? '' : ' or another section'}.</span></div>`)
+      + shopCrossHints(otherHits, hits.length > 0);
     wireShopCardButtons(wrap);
     wireShopSectionSwitches(wrap);
     const more = wrap.querySelector('[data-shop-more]');
     if (more) more.onclick = () => { shopLimits.featured = (shopLimits.featured || SHOP_PAGE_SIZE) + SHOP_PAGE_SIZE; renderShopFeatured(); };
     return;
   }
-  const classicCounts = shopCatalogCounts('classic');
-  const rushCounts = shopCatalogCounts('rush');
-  const activeCounts = shopSectionMode === 'rush' ? rushCounts : classicCounts;
+  const activeCounts = shopCatalogCounts(shopSectionMode);
   const rem = shopUnownedSummary();
   const pillOrder = ['avatar', 'themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'masks', 'profile_effects', 'badges', 'titles', 'pings', 'music', 'fonts'];
   const buyEntireHeroBtn = `<button type="button" class="shop-buy-entire-btn${rem.count ? '' : ' is-done'}" id="shop-buy-entire-hero"${rem.count ? '' : ' disabled'}>${rem.count ? `Buy Entire Shop (${rem.count.toLocaleString()}) ${orbIconSVG(12)}<span>${fmtOrbs(rem.total)}</span>` : shopPendingKeys().size ? 'The Rest Is On Its Way' : 'Entire Shop Owned'}</button>`;
   const heroBanner = `<div class="shop-rush-banner">
-        <span class="shop-rush-title">${shopSectionMode === 'rush' ? 'The Great Shop Rush' : 'Original Shop'}</span>
-        <div class="shop-rush-sub">${shopSectionMode === 'rush' ? 'Generated variations of themes, nameplates, profile frames, banners, avatar decorations and profile effects.' : 'Handcrafted items from before The Great Shop Rush, plus staff-made releases.'}</div>
+        <span class="shop-rush-title">${{ classic: 'Original Shop', rush: 'The Great Shop Rush', hall: 'The Main Hall' }[shopSectionMode]}</span>
+        <div class="shop-rush-sub">${{ classic: 'Handcrafted items from before The Great Shop Rush, plus staff-made releases.', rush: 'Generated variations of themes, nameplates, profile frames, banners, avatar decorations and profile effects.', hall: 'The items made for the shops of the Main Hall, at the same price as there.' }[shopSectionMode]}</div>
         <div class="shop-rush-pills">${pillOrder.filter(k => activeCounts.counts[k] > 0).map(k => `<button type="button" class="shop-rush-pill" data-jump-tab="${k}">${esc(SHOP_CATEGORY_DEFS[k].label)} <span>${activeCounts.counts[k].toLocaleString()}</span></button>`).join('')}</div>
-        ${buyEntireHeroBtn}
+        ${buyEntireHeroBtn}${shopSectionMode === 'hall' && hallSeen() ? '<button type="button" class="shop-rush-switch-btn" data-open-hall="1">Go to the Main Hall</button>' : ''}
       </div>`;
   const sections = [heroBanner];
   if (shopSectionMode === 'classic') {
@@ -23959,8 +23971,14 @@ function renderShopFeatured() {
       // (avatar items: the ones that come with Frixion and the staff-made ones switched to show here. Customize has the rest.)
       const items = def.catalog.filter(item => (item.featured || (key === 'avatar' && !item.custom)) && !item.disabled && !item.collection && shopItemInSection(item, 'classic'));
       if (!items.length) return;
-      const all = key === 'avatar' ? classicCounts.counts.avatar : 0;
+      const all = key === 'avatar' ? activeCounts.counts.avatar : 0;
       sections.push(`<div class="shop-section-label">${esc(def.label)}${all > items.length ? `<button type="button" class="shop-sec-more-link" data-jump-tab="avatar">See all ${all.toLocaleString()}</button>` : ''}</div><div class="${shopGridClass(key)}">${items.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
+    });
+  } else if (shopSectionMode === 'hall') {
+    // (all of them, it's a small section: the buttons at the top go down to their kind)
+    pillOrder.forEach(key => {
+      const items = SHOP_CATEGORY_DEFS[key].catalog.filter(item => !item.disabled && shopItemInSection(item, 'hall'));
+      if (items.length) sections.push(`<div class="shop-section-label" data-kind="${key}">${esc(SHOP_CATEGORY_DEFS[key].label)}${buyAllBtn(key, items)}</div><div class="${shopGridClass(key)}">${items.map(item => shopItemCardHTML(key, item)).join('')}</div>`);
     });
   } else {
     ['themes', 'nameplates', 'profile_frames', 'banners', 'decorations', 'profile_effects', 'badges'].forEach(key => {
@@ -23977,13 +23995,17 @@ function renderShopFeatured() {
   if (heroBuyAll) heroBuyAll.onclick = promptBuyEntireShop;
   wrap.querySelectorAll('[data-jump-tab]').forEach(b => {
     b.onclick = () => {
-      const k = b.dataset.jumpTab;
+      const k = b.dataset.jumpTab, here = shopSectionMode === 'hall' && wrap.querySelector(`[data-kind="${k}"]`);
+      if (here) { here.scrollIntoView({ block: 'start', behavior: fxStill() ? 'auto' : 'smooth' }); return; }
       const topTab = document.querySelector(`.shop-tab[data-shop-tab="${k}"]`) || $('shop-browse-toggle');
       switchShopTab(k, topTab);
     };
   });
+  const toHall = wrap.querySelector('[data-open-hall]');
+  if (toHall) toHall.onclick = () => openHall();
   wireShopSectionSwitches(wrap);
   wireShopCardButtons(wrap);
+  wireBuyAll(wrap);
 }
 
 function renderShopCategoryPane(key) {
@@ -23994,18 +24016,18 @@ function renderShopCategoryPane(key) {
   const f = shopFilterOf(key);
   const haveSet = new Set(myProfile[def.ownedField] || []);
   const gridCls = shopGridClass(key);
-  const otherMode = shopSectionMode === 'rush' ? 'classic' : 'rush';
-  const sectionLabel = shopSectionMode === 'rush' ? 'Shop Rush' : 'Original Shop';
-  const otherLabel = otherMode === 'rush' ? 'Shop Rush' : 'Original Shop';
-  const allEnabled = def.catalog.filter(i => !i.disabled && shopItemInSection(i, shopSectionMode));
-  const otherEnabled = def.catalog.filter(i => !i.disabled && shopItemInSection(i, otherMode));
+  const sectionLabel = SHOP_SECTIONS[shopSectionMode], enabled = def.catalog.filter(i => !i.disabled);
+  const allEnabled = enabled.filter(i => shopItemInSection(i, shopSectionMode));
+  // (the first other section that has some)
+  const otherMode = Object.keys(SHOP_SECTIONS).find(m => m !== shopSectionMode && enabled.some(i => shopItemInSection(i, m)));
+  const otherLabel = SHOP_SECTIONS[otherMode], otherEnabled = otherMode ? enabled.filter(i => shopItemInSection(i, otherMode)) : [];
   const catBar = shopCatBarHTML(key, allEnabled);   // (also drops picked categories that are empty here, so run it before filtering)
   const catQ = q ? { key, table: shopCatTable(key) } : null;
   const rerender = () => renderShopCategoryPane(key);
 
   if (key === 'music') {
-    if (shopSectionMode === 'rush') {
-      wrap.innerHTML = `<div class="shop-empty-state"><b>No Shop Rush items in Music</b><span>All music tracks are handcrafted in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
+    if (shopSectionMode !== 'classic') {
+      wrap.innerHTML = `<div class="shop-empty-state"><b>No Music in ${sectionLabel}</b><span>All music tracks are handcrafted in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
       wireShopSectionSwitches(wrap);
       return;
     }
@@ -24092,16 +24114,16 @@ function renderShopCategoryPane(key) {
     return;
   }
   if (key === 'fonts') {
-    if (shopSectionMode === 'rush') {
-      wrap.innerHTML = `<div class="shop-empty-state"><b>No Shop Rush items in Fonts</b><span>All fonts are in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
+    if (shopSectionMode !== 'classic') {
+      wrap.innerHTML = `<div class="shop-empty-state"><b>No Fonts in ${sectionLabel}</b><span>All fonts are in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
       wireShopSectionSwitches(wrap);
       return;
     }
     loadShopFonts(SHOP_FONTS.map(f => f.id));   // (one request for the whole tab)
   }
   if (key === 'pings') {
-    if (shopSectionMode === 'rush') {
-      wrap.innerHTML = `<div class="shop-empty-state"><b>No Shop Rush items in Pings</b><span>All ping sounds are in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
+    if (shopSectionMode !== 'classic') {
+      wrap.innerHTML = `<div class="shop-empty-state"><b>No Pings in ${sectionLabel}</b><span>All ping sounds are in the Original Shop.</span><button type="button" class="btn-accent-inline" data-switch-section="classic" style="margin-top:8px">Switch to Original Shop</button></div>`;
       wireShopSectionSwitches(wrap);
       return;
     }
@@ -24174,8 +24196,8 @@ function renderShopCategoryPane(key) {
   if (key === 'badges') {
     html += '<div class="shop-note">Equip or unequip any Shop badge you own to show or hide it on your profile. Hover over a badge on a profile to read it.</div>';
   }
-  if (key === 'titles') html += '<div class="shop-note">A title shows next to your name in chat, in member lists and on your profile. You can wear one at a time. The ones you earn are at the bottom.</div>';
-  const earnedHTML = key === 'titles' && f.sec === 'all' && !f.cats.length ? earnedTitlesHTML(q, f.owned) : '';
+  if (key === 'titles') html += `<div class="shop-note">A title shows next to your name in chat, in member lists and on your profile. You can wear one at a time.${shopSectionMode === 'hall' ? '' : ' The ones you earn are at the bottom.'}</div>`;
+  const earnedHTML = key === 'titles' && shopSectionMode !== 'hall' && f.sec === 'all' && !f.cats.length ? earnedTitlesHTML(q, f.owned) : '';
   const hasFree = !!earnedHTML || key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length
     && THEMES.some(t => !q || t.name.toLowerCase().includes(q));
   if (key === 'themes' && shopSectionMode === 'classic' && f.owned !== 'owned' && f.sec === 'all' && !f.cats.length) {
@@ -24203,10 +24225,9 @@ function renderShopCategoryPane(key) {
   }
   html += moreHTML + earnedHTML;
 
-  const otherMatches = q ? otherEnabled.filter(i => shopItemMatchesQuery(i, q, catQ)).length : 0;
-  if (otherMatches > 0) {
-    html += `<div class="shop-cross-hint"><span>${shown.length || hasFree ? `Also found ${otherMatches.toLocaleString()} in ${otherLabel}.` : `No matches in ${sectionLabel}, but ${otherMatches.toLocaleString()} matched in ${otherLabel}.`}</span><button type="button" class="shop-rush-switch-btn" data-switch-section="${otherMode}">View in ${otherLabel} (${otherMatches.toLocaleString()})</button></div>`;
-  }
+  const otherMatches = {};
+  if (q) Object.keys(SHOP_SECTIONS).forEach(m => { if (m !== shopSectionMode) otherMatches[m] = enabled.filter(i => shopItemInSection(i, m) && shopItemMatchesQuery(i, q, catQ)).length; });
+  html += shopCrossHints(otherMatches, shown.length > 0 || hasFree);
 
   wrap.innerHTML = html;
   wrap.querySelectorAll('[data-sf]').forEach(sel => {
@@ -24431,7 +24452,7 @@ function openShop() {
     shopThemesSeen = shopThemesSeen.filter(x => now - x.at < 300000 && x.id !== id).concat({ id, at: now });
     if (shopThemesSeen.length >= 3) eggFindOnce('colormatch');
   }
-  ensureCatalogsLoaded(); ensureAvatarItems(true);
+  ensureCatalogsLoaded(); ensureAvatarItems(true); loadHallGoods().catch(() => {});
   shopActiveTab = 'featured';
   shopSectionMode = 'classic';
   Object.keys(shopLimits).forEach(k => delete shopLimits[k]);
@@ -28480,7 +28501,7 @@ function ownedShopRows(u) {
     (u[field] || []).forEach(id => {
       const limited = limitedItems.get(id), def = limited ? SHOP_CATEGORY_DEFS[limited.cat] : defs.find(d => d.catalog.some(i => i.id === id));
       const item = limited || (def && def.catalog.find(i => i.id === id));
-      rows.push({ field, id, name: item ? item.name : id, label: def ? def.label + (limited ? ' (limited)' : '') : 'Removed item', equipped: def === SHOP_CATEGORY_DEFS.badges ? equippedBadgesOf(u).includes(id) : field === 'ownedAvatar' ? avatarWears(id, u) : defs.some(d => u[d.equipField] === id) });
+      rows.push({ field, id, name: item ? item.name : id, label: def ? def.label + (limited && !limited.hall ? ' (limited)' : '') : 'Removed item', equipped: def === SHOP_CATEGORY_DEFS.badges ? equippedBadgesOf(u).includes(id) : field === 'ownedAvatar' ? avatarWears(id, u) : defs.some(d => u[d.equipField] === id) });
     });
   });
   return rows;
@@ -33929,7 +33950,7 @@ function mountGameHubs() {
       // The Main Hall (a picture from the game; the hands of its clock are drawn over it and show the time)
       (hallSeen() ? '<button type="button" class="fg-feature ocb mhb" data-hall="1"><span class="fgb-art" aria-hidden="true"><span class="mhb-hall"><span class="mhb-clock">' + (d => [[d.getHours() % 12 * 3600 + d.getMinutes() * 60 + d.getSeconds(), 43200], [d.getMinutes() * 60 + d.getSeconds(), 3600], [d.getSeconds(), 60]].map(([s, all]) => `<i style="animation-delay:-${s}s;transform:rotate(${(s / all * 360).toFixed(1)}deg)"></i>`).join(''))(new Date()) + '</span></span></span>' +
       '<span class="fgb-copy"><span class="fgf-title">The Main Hall</span>' +
-      '<span class="fgf-sub">3D multiplayer. A shopping hall with 15 shops, a bank and goods that are sold nowhere else.</span>' +
+      '<span class="fgf-sub">3D multiplayer. A shopping hall with 15 shops, a bank and 42 items of its own.</span>' +
       '<span class="fgb-row"><span class="fgf-play">Play</span></span></span></button>' : '') +
       // Steal a Character: switched off (SAC_ON) until it's finished; then only the Owner sees it at first
       (sac ? '<button type="button" class="fg-feature sac" data-sac="1"><span class="fgs-run" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
@@ -34094,8 +34115,8 @@ function close3dGames() {
 }
 // ---------- The Main Hall (games/hall/) ----------
 // A shopping hall in 3D. Its server part is functions/_lib/frixion-hall.js; people meet in the Realtime Database under "hall".
-// Until HALL_OPEN is true only the Owner sees it, here and on the server (OPEN in games/hall/rules.js): both change together.
-const HALL_OPEN = false;
+// Open for everyone since v4.97. With HALL_OPEN off only the Owner sees it, here and on the server (OPEN in games/hall/rules.js): both change together.
+const HALL_OPEN = true;
 const hallSeen = () => HALL_OPEN || realOwner();
 let hallModule = null, hallGen = 0, hallPending = false, hallPlaying = null;
 function openHall(join) {
@@ -34153,7 +34174,7 @@ const hallApi = {
   item: (cat, id) => { const i = shopItemOf(cat, id); return i ? hallItem(cat, i) : null; },
   preview: (cat, id) => { const i = shopItemOf(cat, id); return i ? shopItemPreviewHTML(cat, i) : ''; },
   wire: el => wireFxPreviews(el),
-  // what you own that only the Hall sells
+  // what you own of the Hall's own goods
   mine: () => [...[...limitedItems.values()].filter(i => i.from === 'hall').map(i => [i.cat, i]), ...avatarCatalog().filter(i => i.hall).map(i => ['avatar', i])].filter(([cat, i]) => (myProfile[SHOP_CATEGORY_DEFS[cat].ownedField] || []).includes(i.id)).map(([cat, i]) => ({ cat, id: i.id, name: i.name })),
   // what a shop sells: its own goods, or what the Shop has of that kind. n: how many at most
   stock: (shop, { own, q, n }) => {
@@ -34535,6 +34556,10 @@ const EGGS = [
   { id: 'honestanswer', t: 'm', name: 'Honest Answer', how: 'Answer a question in a job interview with only the word "money".', hint: 'Why do you want this job? One word is enough.' },
   { id: 'youarefired', t: 'm', name: 'Fired', how: 'Get 3 warnings in a job.', hint: 'Three bad shifts have an end.' },
   { id: 'wholemarket', t: 'h', name: 'The Whole Market', how: 'Own stocks of all 12 companies at the same time.', hint: 'A dozen companies. Don\'t pick one.' },
+  // The Main Hall
+  { id: 'threecoins', t: 'e', name: 'Three Coins', how: 'Throw 3 coins into the fountain in the Main Hall, with nothing in your hand.', hint: 'The Main Hall has a fountain. One coin isn\'t enough.' },
+  { id: 'onthedot', t: 'm', name: 'On the Dot', how: 'Be in the Main Hall when its clock strikes a full hour.', hint: 'The clock in the Main Hall shows the real time. Hear it strike.' },
+  { id: 'justlooking', t: 'm', name: 'Just Looking', how: 'Walk into all 15 shops of the Main Hall in one visit without buying anything.', hint: 'Fifteen shops, one visit, no bag.' },
   { id: 'sametable', t: 'h', name: 'Same Table', how: 'Play the same Casino game as a friend at the same time.', hint: 'You can see what your friends are playing in the Casino now.' },
   { id: 'allthegifs', t: 'm', name: 'Scrolled Too Far', how: 'Scroll through 300 GIFs of one search in the GIF picker.', hint: 'The GIFs don\'t stop at the first page any more.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
@@ -34958,6 +34983,9 @@ function eggEffect(id, first) {
     case 'honestanswer': eggToast('At least it\'s the truth.'); return;
     case 'youarefired': return eggCutscene(['Pack your things.', 'The bench is still free.'], { title: 'FIRED', cls: 'egg-cut-red' });
     case 'wholemarket': eggParticles('confetti', 5000); eggToast('One of each.'); return;
+    case 'threecoins': eggToast('Three Coins', 'Now make a wish.'); return;
+    case 'onthedot': eggToast('On the Dot', 'The clock is never late.'); return;
+    case 'justlooking': eggToast('Just Looking', '15 shops and no bag.'); return;
     case 'sametable': eggToast('Same Table', 'Your friend is playing this too.'); return;
     case 'allthegifs': eggToast('300 GIFs, and you still didn\'t pick one.'); return;
     case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
@@ -35121,6 +35149,7 @@ const EGG_GROUPS = [
   ['Jobs (December 2026)', ['pigeon', 'honestanswer', 'youarefired', 'wholemarket']],
   ['GIFs (December 2026)', ['allthegifs']],
   ['Activity Status (December 2026)', ['sametable']],
+  ['The Main Hall (v4.97)', ['threecoins', 'onthedot', 'justlooking']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

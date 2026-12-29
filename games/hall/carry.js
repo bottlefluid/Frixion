@@ -1,6 +1,6 @@
 // The Main Hall: what people hold in their hand. An item is short text, so that others can be told what it is (net.js):
 //   'wallet'  'phone'  'cash:1200'  'card:#1d4ed8,#0b1020'  'bag:hats' (a shopping bag from that shop, or 'bag:' for any)
-// createCarry(person, { still }) -> { set(item), item, arm(dt), tap(), dispose() }
+// createCarry(person, { still }) -> { set(item), item, arm(dt), tap(), toss(), dispose() }
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { createKit } from '../unusual/build.js';
 import { LOOKS } from './shops.js';
@@ -51,7 +51,7 @@ const FACE = [PI / 2, PI, 0], MODELS = {
 };
 
 export function createCarry(person, { still = false, low = false } = {}) {
-  let k = null, list = [], item = null, is = 0, to = 0, tap = 0, texts = [];
+  let k = null, list = [], item = null, is = 0, to = 0, tap = 0, toss = 0, texts = [];
   const J = person.a.joints, hand = new THREE.Group(); hand.position.set(0, -1.7, 0);
   function clear() { for (const m of list) m.removeFromParent(); list = []; for (const t of texts) t.dispose(); texts = []; if (k) k.dispose(); k = null; }
   const C = {
@@ -62,9 +62,9 @@ export function createCarry(person, { still = false, low = false } = {}) {
       const K = { screen(m, w, h, x, y, z, draw, px, lit) { const t = new THREE.CanvasTexture(canvas(Math.round(w * px), Math.round(h * px), draw)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const g = new THREE.PlaneGeometry(w, h), q = new THREE.Mesh(g, lit ? new THREE.MeshLambertMaterial({ map: t, transparent: draw.length > 0 }) : new THREE.MeshBasicMaterial({ map: t })); q.position.set(x, y, z); m.add(q); texts.push(t, g, q.material); return q; } };
       MODELS[kind](K, on, more);
     },
-    tap() { tap = 1; },
+    tap() { tap = 1; }, toss() { toss = 1; },   // (toss: the empty hand throws something)
     // after the body was moved for this frame (an emote has the arms for itself)
-    arm(dt, busy) { const goal = item ? to : 0; is += (goal - is) * (1 - Math.exp(-dt * 12)); if (tap > 0) tap = Math.max(0, tap - dt * 1.1); const a = is - (still ? 0 : sin(tap * PI) * 0.35 * (tap > 0 ? 1 : 0)); if (!busy && Math.abs(is) > 0.02) J.armR.rotation.set(a, 0, 0); hand.visible = !!item; },
+    arm(dt, busy) { const goal = item ? to : 0; is += (goal - is) * (1 - Math.exp(-dt * 12)); if (tap > 0) tap = Math.max(0, tap - dt * 1.1); const a = is - (still ? 0 : sin(tap * PI) * 0.35 * (tap > 0 ? 1 : 0)); if (toss > 0) { toss = Math.max(0, toss - dt * 1.7); const k = 1 - toss; if (!busy && !item && !still) J.armR.rotation.set(k < 0.3 ? k * 2 : 0.6 - 2.7 * sin(min(1, (k - 0.3) / 0.7) * PI), 0, 0); } if (!busy && Math.abs(is) > 0.02) J.armR.rotation.set(a, 0, 0); hand.visible = !!item; },
     dispose() { clear(); hand.removeFromParent(); },
   };
   return C;

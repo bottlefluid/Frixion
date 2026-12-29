@@ -358,6 +358,7 @@ x = await call('delivery', { token: ivy, action: 'freeze', cards: 'all' }); p = 
 check('the Transactions Freezer cancels one on its way and pays it back', x.ok && x.cancelled === 1 && !(p.deliveries || []).length && !p.ownedAvatar && p.orbs > ivyOrbs && p.orbs - ivyOrbs === x.refunded, { x, before: ivyOrbs, after: p.orbs });
 
 section('Bundles and Buy Entire Shop');
+const { GOODS } = await import('../../games/hall/rules.js'), HALL = Object.keys(GOODS).filter(i => GOODS[i].cat === 'avatar');   // (the Main Hall's own are in the Shop too)
 const jo = await person('Jo');
 x = await call('buy', { token: jo, bundle: 'looks', price: 7199 });
 check('a bundle with avatar items isn\'t sold for less than it costs', x.status === 409 && x.error === 'This bundle has changed. Reload Frixion to see its new price. Nothing was charged.', x);
@@ -372,9 +373,9 @@ check('Buy Entire Shop never charges more than the page showed: it says the real
 x = await call('buyshop', { token: rich, price: real - 1 }); check('...not even 1 more', x.status === 409 && x.total === real, x);
 const tab = await person('Tab', { orbs: 100000000000 }), all4 = (await call('buyshop', { token: tab, price: 1 })).total;
 x = await call('buyshop', { token: tab }); p = await doc('users/Tab');
-check('...and an old page, which sends no price, gets everything but the avatar items', x.ok && !p.ownedAvatar && p.ownedThemes.includes('plain') && x.total === all4 - 7500 - 300 - 1000000000, { total: x.total, all4, avatar: p.ownedAvatar });
+check('...and an old page, which sends no price, gets everything but the avatar items', x.ok && !p.ownedAvatar && p.ownedThemes.includes('plain') && x.total === all4 - 7500 - 300 - 1000000000 - HALL.reduce((n, i) => n + GOODS[i].price, 0), { total: x.total, all4, avatar: p.ownedAvatar });
 x = await call('buyshop', { token: rich, price: real }); p = await doc('users/Rich');
-check('Buy Entire Shop has the avatar items that are for sale, the built-in ones too', x.ok && same([...p.ownedAvatar].sort(), [FACE, 'hat1', 'hat2', 'walk1'].sort()) && p.ownedThemes.includes('plain'), { status: x.status, error: x.error, avatar: p.ownedAvatar });
+check('Buy Entire Shop has the avatar items that are for sale, the built-in ones too', x.ok && same([...p.ownedAvatar].sort(), [FACE, 'hat1', 'hat2', 'walk1', ...HALL].sort()) && p.ownedThemes.includes('plain'), { status: x.status, error: x.error, avatar: p.ownedAvatar });
 x = await call('buyshop', { token: rich });
 check('...and once', x.status === 409 && x.error === 'You already own the entire Shop.', x);
 const max = await person('Max', { orbs: 100000000000, delivery: {} });
@@ -382,7 +383,7 @@ x = await call('buyshop', { token: max, price: 1e12 }); p = await doc('users/Max
 const onTheWay = x.ok && x.deliveries.length === 1 && !p.ownedAvatar;
 await arrive('Max');
 await call('delivery', { token: max, action: 'claim' }); p = await doc('users/Max');
-check('...by delivery it\'s one truck, with the avatar items on it', onTheWay && same([...(p.ownedAvatar || [])].sort(), [FACE, 'hat1', 'hat2', 'walk1'].sort()) && p.ownedThemes.includes('plain'), { x: { ...x, added: 0 }, avatar: p.ownedAvatar });
+check('...by delivery it\'s one truck, with the avatar items on it', onTheWay && same([...(p.ownedAvatar || [])].sort(), [FACE, 'hat1', 'hat2', 'walk1', ...HALL].sort()) && p.ownedThemes.includes('plain'), { x: { ...x, added: 0 }, avatar: p.ownedAvatar });
 check('the Holiday tab\'s deals are the same as before, with no avatar items', same(await dealsOf(amy), dealsBefore) && dealsBefore.flat().length > 0 && !dealsBefore.flat().some(k => k.startsWith('avatar:')), dealsBefore);
 
 // ---------------- deleting an item, and running the SQL again ----------------

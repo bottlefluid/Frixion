@@ -117,7 +117,8 @@ x = await call('giftshop', { token: ann, to: 'Bea', cat: 'titles', id: 'ttl_rook
 check('a title on someone\'s wishlist can be bought for them', x.ok && p.ownedBadges.join() === 'ttl_rookie' && (await doc('users/Ann')).buffs.given === 250, x);
 const rich = await person('Rich', { orbs: 100000000 });
 x = await call('buyshop', { token: rich }); p = await doc('users/Rich');
-check('Buy Entire Shop buys the titles that are for sale, and no earned ones', x.ok && SHOP_TITLES.every(t => p.ownedBadges.includes(t.id)) && !p.ownedBadges.some(id => /^(ttl_e_|lim_)/.test(id)), x.error || x.count);
+check('Buy Entire Shop buys the titles that are for sale, and no earned ones', x.ok && SHOP_TITLES.every(t => p.ownedBadges.includes(t.id)) && !p.ownedBadges.some(id => /^(ttl_e_|lim_(?!m_))/.test(id))   // (lim_m_: the Main Hall's, always for sale)
+ , x.error || x.count);
 
 section('What players can write themselves');
 const mine = (name, patch) => as(db, name, `update public.users set data = data || $1::jsonb where id = $2`, [JSON.stringify(patch), name]);

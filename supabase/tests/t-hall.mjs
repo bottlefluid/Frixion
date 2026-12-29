@@ -33,10 +33,9 @@ const main = {}; for (const n of ['Ann', 'Bob', 'Cay', 'Dot']) { main[n] = (awai
 
 section('1. Who gets in');
 {
-  check('it isn\'t open yet', R.OPEN === false);
-  check('a player doesn\'t get in', (await hall('Ann', 'state', { sid: 'a' })).status === 403 && !(await save('Ann')));
+  check('it is open for everyone', R.OPEN === true);
+  check('a player gets in', (await hall('Ann', 'state', { sid: 'a' })).status === 200);
   const r = await hall('Root', 'state', { sid: 'r' }); check('the Owner does', r.status === 200 && r.me.cash === 0 && r.me.loan === null, r);
-  ENV.HALL_OPEN = '1';
   check('banned and without a sign-in: no', (await hall('Ban', 'state', { sid: 'a' })).status === 403 && [400, 401, 403].includes((await call('hall', { action: 'state', sid: 'a' })).status));
   check('actions that don\'t exist', codes(await Promise.all(['nope', 'constructor', '__proto__'].map(a => hall('Ann', a)))) === '400,400,400');
 }
@@ -61,12 +60,25 @@ section('3. Shops');
   let r = await hall('Ann', 'buy', { id: 'av_hall_beret' }), u = await doc('users/Ann'); check('a beret, paid by card, there at once', r.status === 200 && r.price === 4000 && r.fee === 40 && u.orbs === 45960 && u.ownedAvatar.includes('av_hall_beret'), r);
   check('not twice, not five at once', (await hall('Ann', 'buy', { id: 'av_hall_beret' })).status === 409 && codes(await times(4, () => hall('Ann', 'buy', { id: 'lim_m_bd_parcel' }))) === '200,409,409,409');
   u = await doc('users/Ann'); check('the badge shows by itself', u.orbs === 45960 - 2525 && u.ownedBadges.includes('lim_m_bd_parcel') && Array.isArray(u.equippedBadges));
-  check('things of the Hall aren\'t sold by the normal Shop', [404, 403].includes((await call('buy', { token: tokenOf('Ann'), cat: 'avatar', id: 'av_hall_bowler' })).status) && (await call('buy', { token: tokenOf('Ann'), cat: 'banners', id: 'lim_m_bn_marble' })).status === 404);
+  // the Shop sells the Hall's own goods too (its section Main Hall), at the same price, one by one, as a list, as a present and all at once
+  {
+    const shop = (name, route, more) => call(route, { token: tokenOf(name), ...more }), G = R.GOODS, ids = Object.keys(G), rich = async (name, n) => upd('users/' + name, { orbs: n });
+    await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf('Eve'), { username: 'Eve' }]); await db.query('insert into public.users (id, data) values ($1, $2)', ['Eve', { username: 'Eve', authUid: uidOf('Eve'), orbs: 0, delivery: { upgrades: { instant: true } } }]); await rich('Eve', 100000); await bank('Eve', 'set_default_method', { cardId: (await bank('Eve', 'summary')).cards.find(c => c.isMain).id });
+    let s = await shop('Eve', 'buy', { cat: 'banners', id: 'lim_m_bn_marble' }), e = await doc('users/Eve'); check('the Shop sells them at the same price', s.status === 200 && s.price === G.lim_m_bn_marble.price && e.ownedBanners.includes('lim_m_bn_marble') && e.orbs === 100000 - s.price - s.fee, s);
+    check('not twice, not as something else, not for less than it costs', codes([await shop('Eve', 'buy', { cat: 'banners', id: 'lim_m_bn_marble' }), await shop('Eve', 'buy', { cat: 'badges', id: 'lim_m_bn_awnings' }), await shop('Eve', 'buy', { cat: 'avatar', id: 'lim_m_bd_key' }), await shop('Eve', 'buy', { cat: 'badges', id: 'lim_m_bd_key', seen: 1 })]) === '404,404,409,409');
+    s = await shop('Eve', 'buyall', { cat: 'titles', ids: ids.filter(i => G[i].cat === 'titles') }); check('all titles at once', s.status === 200 && s.bought.length === 4 && s.total === ids.filter(i => G[i].cat === 'titles').reduce((n, i) => n + G[i].price, 0), s);
+    await upd('users/Dot', { favorites: ['decorations:lim_m_dc_laurel'] }); s = await shop('Eve', 'giftshop', { to: 'Dot', cat: 'decorations', id: 'lim_m_dc_laurel' }); check('a present off a wishlist', s.status === 200 && s.price === G.lim_m_dc_laurel.price && (await doc('users/Dot')).ownedDecorations.includes('lim_m_dc_laurel'), s);
+    await rich('Eve', 1e11); s = await shop('Eve', 'buyshop', { price: 1 }); check('Buy Entire Shop asks again when the page showed less', s.status === 409 && s.total > 1, s);
+    const left = ids.filter(i => i !== 'lim_m_bn_marble' && G[i].cat !== 'titles').reduce((n, i) => n + G[i].price, 0); s = await shop('Eve', 'buyshop', { price: s.total }); e = await doc('users/Eve'); const has = new Set(['ownedAvatar', 'ownedBadges', 'ownedDecorations', 'ownedBanners', 'ownedNameplates'].flatMap(f => e[f] || []));
+    check('Buy Entire Shop has all 42 of them', s.status === 200 && ids.length === 42 && ids.every(i => has.has(i)) && s.total >= left, { s: s.error, no: ids.filter(i => !has.has(i)) });
+    check('and nobody owns one twice', new Set(e.ownedBadges).size === e.ownedBadges.length && new Set(e.ownedBanners).size === e.ownedBanners.length && (await shop('Eve', 'buyshop', { price: 1e12 })).status === 409);
+  }
   check('wrong category, made up, prototype names', codes([await hall('Ann', 'buy', { cat: 'avatar', id: 'nope' }), await hall('Ann', 'buy', { cat: 'constructor', id: 'x' }), await hall('Ann', 'buy', { cat: 'banners', id: '__proto__' }), await hall('Ann', 'buy', { cat: 'users', id: 'Bob' })]) === '404,404,404,404');
   check('no cash, no buying with it', (await hall('Ann', 'buy', { id: 'lim_m_np_brass', from: 'cash' })).status === 402);
   await hall('Ann', 'withdraw', { n: 6000 }); const o = await orbs('Ann'); r = await hall('Ann', 'buy', { id: 'lim_m_np_brass', from: 'cash' }); check('with cash', r.status === 200 && r.me.cash === 500 && await orbs('Ann') === o && (await doc('users/Ann')).ownedNameplates.includes('lim_m_np_brass'), r);
   check('the page showed less', (await hall('Ann', 'buy', { id: 'lim_m_tt_regular', seen: 1 })).status === 409);
   r = await hall('Ann', 'buy', { cat: 'avatar', id: 'av_shadowedface' }); check('things from the Shop at the Shop\'s price', r.status === 200 && r.price === 7500 && (await doc('users/Ann')).ownedAvatar.includes('av_shadowedface'), r);
+  const { HALL_ITEMS } = await import('../../games/avatar/hall-items.js'); check('the avatar items cost the same in both lists', HALL_ITEMS.length === 24 && HALL_ITEMS.every(i => R.GOODS[i.id] && R.GOODS[i.id].cat === 'avatar' && R.GOODS[i.id].price === i.price));
   check('every price is the shop\'s', Object.values(R.GOODS).every(g => Number.isInteger(g.price) && g.price > 0 && g.cat));
 }
 section('4. The Bank\'s loan');

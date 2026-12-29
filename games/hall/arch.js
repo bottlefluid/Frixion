@@ -77,11 +77,24 @@ function fountain(o, z) {
     b.lathe(0, 0.3, 0, [[2.2, 0], [2.2, 0.7], [1.7, 1], [1.2, 1.5], [0.95, 2.6], [1.15, 3.2], [1.6, 3.6], [3.2, 4.1], [4.1, 4.7], [4.2, 4.95], [4, 5.05], [3.6, 4.8], [0.9, 4.4], [0.7, 5.2], [0.55, 6.2], [0.75, 6.7], [1.5, 7.05], [2.05, 7.5], [2.1, 7.7], [1.95, 7.75], [1.6, 7.5], [0.5, 7.3], [0.36, 8]], C, { of: 'stone', n: b.low ? 14 : 28 }); b.solid(0, 0, 0, 4, 9, 4, { cam: false });
     b.at(0, 8.1, 0, 0, q => { q.lathe(0, 0, 0, [[0, 0], [0.7, 0], [0.5, 0.3], [0.36, 0.7], [0.5, 1], [0.95, 1.5], [1.05, 2.1], [0.8, 2.8], [0.36, 3.3], [0.16, 3.8], [0, 4.1]], BRASS, { of: 'metal' }); for (let i = 0; i < 6; i++) q.leaf(sin(i) * 0.4, 0.6, cos(i) * 0.4, 1.7, 0.7, BRASS, { ry: i * PI / 3, up: 1.1, droop: 1.9, fold: 0.2, of: 'metal' }); });
   });
-  const water = (r, y) => { const f = k.fluid(1, 1, '#4f97a5', '#cfeef0', { opacity: 0.74, size: 2.4 }); f.geometry = k.keep(new THREE.CircleGeometry(r, 32)); f.position.set(0, y, z); return f; }, pools = [water(7.45, 1.75), water(3.75, 5.12), water(1.8, 7.95)];
+  const water = (r, y, opacity = 0.74) => { const f = k.fluid(1, 1, '#4f97a5', '#cfeef0', { opacity, size: 2.4 }); f.geometry = k.keep(new THREE.CircleGeometry(r, 32)); f.position.set(0, y, z); return f; }, pools = [water(7.45, 1.75, 0.56), water(3.75, 5.12), water(1.8, 7.95)];
   // drops that leave the bowls and the top in arcs
   const N = o.low ? 60 : 150, g = k.keep(new THREE.SphereGeometry(0.11, 6, 5)), m = k.keep(new THREE.MeshBasicMaterial({ color: '#dff4f6', transparent: true, opacity: 0.75, depthWrite: false })), drops = new THREE.InstancedMesh(g, m, N), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(); drops.frustumCulled = false; k.root.add(drops);
   const put = t => { for (let i = 0; i < N; i++) { const kind = i % 3, ray = floor(i / 3), n2 = kind === 0 ? 8 : kind === 1 ? 6 : 5, a = (ray % n2) * PI * 2 / n2 + kind * 0.3, [r0, y0, v, up, y1] = kind === 0 ? [4.1, 5.05, 2.6, 0.6, 1.75] : kind === 1 ? [2.05, 7.75, 2, 0.5, 5.1] : [0.1, 11.9, 1.5, 5.2, 7.95], q = (up + Math.sqrt(up * up + 2 * 14 * (y0 - y1))) / 14, u = ((t * 0.9 + (floor(ray / n2) + (ray % n2) * 0.37) / Math.ceil(N / 3 / n2)) % 1) * q, y = y0 + up * u - 7 * u * u, r = r0 + v * u; P.set(sin(a) * r, y, cos(a) * r + z); S.setScalar(0.8 + (i * 7 % 5) * 0.12); S.y *= 1.6; M.compose(P, Q, S); drops.setMatrixAt(i, M); } drops.instanceMatrix.needsUpdate = true; };
-  put(0.3); k.finish(); return { k, at(t) { if (o.still) return; for (const p of pools) p.at(t); put(t); } };
+  // coins on the ground of the basin: some were always there, the thrown ones lie on top (the oldest of them make room)
+  const HAS = 18, MOST = 54, coin = k.keep(new THREE.CylinderGeometry(0.27, 0.27, 0.06, 14)), coins = new THREE.InstancedMesh(coin, k.keep(new THREE.MeshLambertMaterial({ color: '#ffcf5a', emissive: '#b37a14' })), MOST), rings = k.keep(new THREE.RingGeometry(0.86, 1, 28)), E = new THREE.Euler(), ONE = new THREE.Vector3(1, 1, 1), air = new Set(); let next = 0, clock = 0;
+  const lay = (i, x, y, zz, rx, rz) => { M.compose(P.set(x, y, zz), Q.setFromEuler(E.set(rx, 0, rz)), ONE); coins.setMatrixAt(i, M); coins.instanceMatrix.needsUpdate = true; }; coins.frustumCulled = false; coins.count = HAS; for (let i = 0; i < HAS; i++) { const a = i * 2.4, r = 3.4 + (i * 0.618 % 1) * 3.4; lay(i, sin(a) * r, 0.34, cos(a) * r + z, sin(i * 5) * 0.12, cos(i * 3) * 0.12); } k.root.add(coins);
+  // from x, y, z in an arc into the water; wet() when it gets there
+  function toss(x, y, zz, wet) { if (air.size > 11) return; const i = HAS + next++ % (MOST - HAS), a = Math.atan2(x, zz - z) + (Math.random() - 0.5) * 0.5, r = 4.9 + Math.random() * 1.9; coins.count = Math.max(coins.count, i + 1); air.add({ i, from: [x, y, zz], to: [sin(a) * r, 1.75, cos(a) * r + z], at: clock, wet, ring: null }); }
+  function fly(t) {
+    clock = t; for (const c of air) {
+      const s = o.still ? 9 : t < c.at ? 9 : t - c.at, u = min(1, s / 0.8); if (u < 1) { lay(c.i, c.from[0] + (c.to[0] - c.from[0]) * u, c.from[1] + (c.to[1] - c.from[1]) * u + 10 * u * (1 - u), c.from[2] + (c.to[2] - c.from[2]) * u, s * 17, 0.4); continue; }
+      if (c.wet) { c.wet(); c.wet = null; if (!o.still) { c.ring = new THREE.Mesh(rings, new THREE.MeshBasicMaterial({ color: '#f1ffff', transparent: true, opacity: 0.8, depthWrite: false })); c.ring.rotation.x = -PI / 2; c.ring.position.set(c.to[0], 1.79, c.to[2]); c.ring.renderOrder = 4; k.root.add(c.ring); } }
+      const d = min(1, (s - 0.8) / 1.1); lay(c.i, c.to[0] + sin(d * 9) * 0.12 * (1 - d), 1.7 - 1.36 * d, c.to[2], sin(d * 7) * 0.7 * (1 - d) + sin(c.i * 5) * 0.12, cos(c.i * 3) * 0.12); if (c.ring) { c.ring.scale.setScalar(0.25 + d * 1.7); c.ring.material.opacity = 0.8 * (1 - d); }
+      if (d >= 1) { if (c.ring) { c.ring.removeFromParent(); c.ring.material.dispose(); } air.delete(c); }
+    }
+  }
+  put(0.3); k.finish(); return { k, toss, at(t) { fly(t); if (o.still) return; for (const p of pools) p.at(t); put(t); } };
 }
 
 // ---------------- the building ----------------
@@ -138,5 +151,5 @@ export function buildHall({ still = false, low = false, solids } = {}) {
   e.finish(lim); const w = fountain(o, 12); add(w.k);
   // the glass over everything, one thin sheet, and the sky behind the windows
   const N = 32, pos = [], idx = []; for (let i = 0; i <= N; i++) { const [x, y] = roof(i / N * PI); pos.push(x, y + 0.25, -L, x, y + 0.25, L); if (i) { const a = i * 2; idx.push(a - 2, a - 1, a, a, a - 1, a + 1); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const glass = new THREE.Mesh(f.keep(g), f.keep(new THREE.MeshBasicMaterial({ color: '#dcefee', transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }))); glass.renderOrder = 2; root.add(glass);
-  return { root, kits, update(t) { run(still); w.at(t); }, dispose() { for (const k of kits) k.dispose(); root.removeFromParent(); } };
+  return { root, kits, toss: w.toss, update(t) { run(still); w.at(t); }, dispose() { for (const k of kits) k.dispose(); root.removeFromParent(); } };
 }

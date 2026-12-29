@@ -10,7 +10,7 @@
 //   head:  { shape, s: [w, h, d], c, fade: [top, bottom, from, to], face: 'own' | '' }
 //   move:  { len, loop, keys: [{ t, pose }] }     animations and emotes (moves.js)
 //   pic:   its picture for the Shop              featured, disabled: shown in Featured, not for sale
-//   hall:  only sold in the Main Hall (hall-items.js); draw: clothes and faces drawn in code
+//   hall:  one of the Main Hall's own (hall-items.js); draw: clothes and faces drawn in code
 import { HALL_ITEMS } from './hall-items.js';
 
 // The groups, in the order the Customize page shows them. one: the word for a single item. max: how many you can wear at once.

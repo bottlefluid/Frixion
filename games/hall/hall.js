@@ -26,7 +26,7 @@ import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
 import { createChat } from '../ocrng/chat.js';
 import { wholeScreen } from '../ocrng/phone.js';
 
-const API = () => window.FrixionGameAPI, TURN = 0.0315, DOOR = { x: 0, z: 60 }, VISIT = 'hall.visit';
+const API = () => window.FrixionGameAPI, TURN = 0.0315, DOOR = { x: 0, z: 60 }, WELL = { x: 0, z: 12 }, STORES = SHOPS.filter(s => s.cat).length, VISIT = 'hall.visit';
 let G = null;
 const $q = (s, el) => (el || G.root).querySelector(s), sleep = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const now = () => (G && G.net ? G.net.now() : Date.now());   // the server's clock
@@ -44,7 +44,7 @@ export async function open({ join: friend } = {}) {
   const g = G = {
     me: { uid: me.uid, name: me.name }, root: shell(), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false, settings: readSettings(api), still: calm(), sfx: QUIET, closed: false, bubbles: new Map(),
     cam: { yaw: 0, pitch: 0.2, zoom: 16, dist: 16, side: 0, shift: 0 }, turn: createTurn(), free: createFreecam({ far: 120, speed: 30, still: () => !!(G && G.still), changed: freeChanged }), veil: { is: 1, to: 1 },
-    sid: 'v' + Math.random().toString(36).slice(2, 12), money: null, held: null, bar: stored('hall.bar.' + me.uid, []), bought: [], offer: null, asks: new Map(), inShop: null, trying: null, goal: null, stream: 0,
+    sid: 'v' + Math.random().toString(36).slice(2, 12), money: null, held: null, bar: stored('hall.bar.' + me.uid, []), bought: [], offer: null, asks: new Map(), seen: new Set(), coins: 0, inShop: null, trying: null, goal: null, stream: 0,
   };
   const gone = () => g.closed || G !== g;
   document.body.appendChild(g.root); document.body.classList.add('hall-open'); if (isTouch()) g.unwhole = wholeScreen('#17201c');
@@ -67,7 +67,7 @@ export async function open({ join: friend } = {}) {
     g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.carry = createCarry(g.p, o); g.run = createRunner(HOOKS); input(); g.ui = createUi(g, UI); chat(); dressMe();
     g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
     place('wallet', 0); place('phone', 1); g.run.enter({ walk: g.walk, place: {} }); goTo(0, 52, Math.PI); sky(byHour()); const bad = await warm(g.gl, g.scene, g.camera, { over: gone }); part(1); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } begun(); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
-    g.net.join({ name: g.me.name, m: 'hall', look: g.look }); g.playing = true; g.sfx.music('hall'); if (OPEN && api.playing) api.playing('The Main Hall');   // (friends don't see a place that isn't open yet)
+    g.net.join({ name: g.me.name, m: 'hall', look: g.look }); g.playing = true; g.sfx.music('hall'); if (OPEN && api.playing) api.playing('The Main Hall');
     g.beat = setInterval(visit, 20000); on(window, 'pagehide', () => { if (G === g && !g.taken) goodbye(true); });
     await sleep(400); if (gone()) return; $q('.mh-load').classList.add('gone'); g.veil.to = 0; setTimeout(() => { if (!gone()) $q('.mh-load').remove(); }, 600);
     if (friend) { for (let i = 0; i < 40 && !gone() && !(g.others.get(friend) || {}).track; i++) await sleep(100); await sleep(600); const f = !gone() && g.others.get(friend), q = f && f.track.last; if (q) { g.run.put(q.x + 2.5, q.y + 0.1, q.z + 2.5, Math.PI); } }
@@ -259,7 +259,7 @@ function loop(at) {   // at: the time this picture is for. The server's clock co
   const g = G; if (!g) return; g.raf = requestAnimationFrame(loop); const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.25), off = now() - at; g.at = at; g.clock = Math.abs(off - g.clock) < 200 ? g.clock + (off - g.clock) * 0.02 : off; const ms = at + g.clock, t = ms / 1000 % 9000; adapt(raw);
   if (g.free.on) { g.turn.tick(dt, g.free, FLOOR, ROOF); g.free.move(dt, g.keys, g.joy, !!(g.chat && g.chat.typing) || over3()); } else g.turn.tick(dt, g.cam, -1.1, 1.35);
   if (!g.sideways) you(dt, t); everyone(dt, t, ms); mouseTick(dt); camera(dt); g.free.view(dt, g.camera, g.run.pos); const q = g.free.focus(g.run.pos); g.hall.update(t); g.shops.update(t, dt, q); if (g.playing) { prompt(); goalTick(); g.ui.tick(ms); }
-  g.sun.target.position.set(q.x, 0, q.z); g.sun.position.set(q.x + g.sunAt[0] * 90, g.sunAt[1] * 90, q.z + g.sunAt[2] * 90); g.dome.position.copy(g.camera.position); g.sfx.listen(g.run.pos); if (t > g.stream || t < g.stream - 5) { g.stream = t + 1.1; g.sfx.play('stream', { at: { x: 0, y: 2, z: 12 } }); if (g.minute !== new Date().getMinutes()) { g.minute = new Date().getMinutes(); sky(byHour()); } } bubbles();
+  g.sun.target.position.set(q.x, 0, q.z); g.sun.position.set(q.x + g.sunAt[0] * 90, g.sunAt[1] * 90, q.z + g.sunAt[2] * 90); g.dome.position.copy(g.camera.position); g.sfx.listen(g.run.pos); if (t > g.stream || t < g.stream - 5) { g.stream = t + 1.1; g.sfx.play('stream', { at: { x: 0, y: 2, z: 12 } }); const d = new Date(), m = d.getMinutes(); if (g.minute !== m) { if (m === 0 && g.minute !== undefined && g.playing) strike(d.getHours() % 12 || 12); g.minute = m; sky(byHour()); } } bubbles();
   { const v = g.veil; v.is += clamp(v.to - v.is, -dt * 3, dt * 6); const key = v.is.toFixed(2); if (key !== v.shown) { v.shown = key; const el = $q('.mh-veil'); el.style.opacity = key; el.style.visibility = v.is < 0.01 ? 'hidden' : ''; } } g.gl.render(g.scene, g.camera);
 }
 function you(dt, t) {
@@ -269,13 +269,13 @@ function you(dt, t) {
   g.p.animate(dt, t, { speed: p.moving ? run : 0, act: p.act, emote: g.emote, lean: p.moving ? run / 24 * 0.07 : 0, tilt: clamp(-p.turn * 0.012, -0.12, 0.12) * (p.moving ? 1 : 0), ground: p.ground ? 0 : 1 }); g.carry.arm(dt, !!g.emote); g.p.place(p.pos, p.yaw, p.lag, g.camera.position); if (g.net && g.playing) g.net.sendPos({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.yaw, a: p.act, hp: 100 });
   // which shop you're in: its bell rings, whoever sells there waves, and what you tried on stays there
   const q = p.pos, w = g.places.find(a => { const dx = q.x - a.x, dz = q.z - a.z, lx = dx * Math.cos(a.ry) - dz * Math.sin(a.ry), lz = dx * Math.sin(a.ry) + dz * Math.cos(a.ry); return Math.abs(lx) < 13 && lz < (g.inShop === a ? 0.6 : -1.2) && lz > -22 && Math.abs(q.y - a.y) < 9; }) || null;
-  if (w !== g.inShop) { g.inShop = w; if (w) { g.ui.title(w.s.name); g.sfx.play('bell', { volume: 0.8 }); w.t.keeper.wave = 1.5; if (g.goal === w) g.goal = null; } else { if (g.trying) tryOn(null); g.ui.left(); } }
+  if (w !== g.inShop) { g.inShop = w; if (w) { g.ui.title(w.s.name); g.sfx.play('bell', { volume: 0.8 }); w.t.keeper.wave = 1.5; if (g.goal === w) g.goal = null; if (w.s.cat && !g.bought.length && g.seen.size < g.seen.add(w.s.id).size && g.seen.size === STORES) egg('justlooking'); } else { if (g.trying) tryOn(null); g.ui.left(); } }
 }
 // what you can use from where you stand
 function nearest() {
   const g = G, q = g.run.pos; let best = null, far = 99; const look = (x, y, z, r, label, run, more = 0) => { const d = Math.hypot(q.x - x, q.z - z) - more; if (d < r && d < far && Math.abs(q.y - y) < 5) { far = d; best = { label, run }; } };
   for (const s of g.spots) { const n = s.shop.name; look(s.x, s.y, s.z, s.r, s.kind === 'atm' ? 'Use ATM' : s.shop.id === 'bank' ? 'Ask for a Loan' : `Shop at ${n}`, () => { const t = g.shops.list.find(x => x.s === s.shop); if (s.kind === 'counter') t.keeper.wave = 1.2; g.ui.open(s.kind === 'atm' ? 'atm' : s.shop.id === 'bank' ? 'atm' : 'shop', { shop: s.shop.id, tab: s.shop.id === 'bank' && s.kind !== 'atm' ? 'loan' : undefined }); }); }
-  look(DOOR.x, 0, DOOR.z, 3.4, 'Leave the Main Hall', () => close()); const ready = g.held === 'phone' || g.held === 'cash';
+  look(DOOR.x, 0, DOOR.z, 3.4, 'Leave the Main Hall', () => close()); if (!g.held) look(WELL.x, 0, WELL.z, 11.4, 'Throw a Coin', toss); const ready = g.held === 'phone' || g.held === 'cash';
   for (const o of g.others.values()) if (o.p.root.visible) { const r = o.p.root.position, name = o.data.name || o.uid; look(r.x, r.y, r.z, 6, g.held === 'phone' ? `Frixion Cash with ${name}` : g.held === 'cash' ? `Give Cash to ${name}` : name, () => g.ui.open(g.held === 'phone' ? 'pay' : g.held === 'cash' ? 'pay' : 'person', { uid: o.uid, kind: g.held === 'cash' ? 'cash' : 'app' }), ready ? 6 : 0); }
   return best;
 }
@@ -285,6 +285,13 @@ function prompt() {
   const t = g.held && (g.touch || now() - g.heldAt < 3500) ? thing(g.held) : null; g.ui.prompt(t ? HAND[t.kind] : null);
 }
 function interact() { const g = G; if (g.free.on) { freecam(false); return; } if (g.ui.isOpen) { g.ui.close(); return; } if (now() - (g.used || 0) < 250) return; g.used = now(); const u = nearest(); if (u) u.run(); else if (g.held) use(g.held); }
+// ---------------- the fountain and the big clock ----------------
+const egg = id => { if (API().egg) API().egg(id); };
+// A coin for the water, from nobody's money. The others see it too (coin: when, in your entry of net.js). (an easter egg: the third one)
+function toss() { const g = G, n = now(), q = g.run.pos; if (n - (g.tossed || 0) < 700) return; g.tossed = n; if (g.emote) endEmote(); g.run.yaw = Math.atan2(WELL.x - q.x, WELL.z - q.z); g.net.update({ coin: Math.round(n) }); throwCoin(g.carry, q, () => { if (++g.coins === 3) egg('threecoins'); }); }
+function throwCoin(carry, q, done) { const g = G, at = { x: q.x, y: 2, z: q.z }; carry.toss(); g.sfx.play('whoosh', { at, volume: 0.25 }); g.hall.toss(q.x, q.y + 4, q.z, () => { if (G !== g) return; g.sfx.play('plop', { at }); if (done) done(); }); }
+// A full hour: as many strokes as the clock shows. (an easter egg: being there)
+function strike(n) { const g = G; for (let i = 0; i < n; i++) setTimeout(() => { if (G === g) g.sfx.play('toll', { volume: 0.8 }); }, i * 2200); egg('onthedot'); }
 // the sign that shows where the shop from the map is
 function goalTick() {
   const g = G, el = $q('.mh-goal'), p = g.goal; if (!p || g.free.on) { if (!g.goalOff) { g.goalOff = true; el.classList.add('hidden'); } return; } if (g.goalOff !== false) { g.goalOff = false; el.classList.remove('hidden'); } const up = p.s.up && g.run.pos.y < 9, down = !p.s.up && g.run.pos.y > 9;
@@ -298,7 +305,7 @@ function freeChanged(on) { const g = G; if (!g) return; if (g.chat && g.chat.typ
 
 // ---------------- everyone else ----------------
 function add(uid, d) { const g = G; if (g.others.has(uid)) return update(uid, d); const p = createPerson(g.scene, { name: d.name || uid, glove: null, still: g.still, low: isLow(g.settings.graphics) }); g.others.set(uid, { uid, data: d, p, carry: createCarry(p, { still: g.still, low: isLow(g.settings.graphics) }), track: createTrack(), speed: 0 }); update(uid, d); }
-function update(uid, d) { const g = G, o = g.others.get(uid); if (!o) return add(uid, d); if (!d) return; o.data = d; dressOther(o); o.carry.set(isHeld(d.hold) ? d.hold : null); if (g.ui) { offered(uid, d); g.ui.show(); } }
+function update(uid, d) { const g = G, o = g.others.get(uid); if (!o) return add(uid, d); if (!d) return; o.data = d; dressOther(o); if (Number.isFinite(d.coin) && d.coin !== o.coin) { o.coin = d.coin; const n = now(); if (g.playing && o.p.root.visible && Math.abs(n - d.coin) < 5000 && n - (o.tossed || 0) > 500) { o.tossed = n; throwCoin(o.carry, o.p.root.position); } } o.carry.set(isHeld(d.hold) ? d.hold : null); if (g.ui) { offered(uid, d); g.ui.show(); } }
 function remove(uid) { const g = G, o = g.others.get(uid); if (!o) return; o.carry.dispose(); o.p.dispose(); g.others.delete(uid); g.asks.delete(uid); const b = g.bubbles.get(uid); if (b) { b.el.remove(); g.bubbles.delete(uid); } if (g.offer && g.offer.to === uid) over(); g.ui && g.ui.show(); }
 const NOTHING = lookHash(null);
 function dressOther(o) {   // (their look, when the number they send is a new one; the same player again after 5 seconds at the earliest, then 10, 20 and so on)

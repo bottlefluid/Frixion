@@ -78,6 +78,7 @@ import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   //
 import { seasonRoute, seasonItems, seasonLog, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
 import { recapRoute, yearOver, recapPath } from '../../_lib/frixion-recap.js';   // the plugin Yearly Overviews
 import { LIMITED_ID } from '../../../holiday-data.js';
+import { GOODS as HALL_GOODS } from '../../../games/hall/rules.js';
 import { cardFrozen } from '../../_lib/frixion-fbi.js';
 // the Casino's results (v4.67): the same file the Casino page checks bets with
 import { DRAW, fairStream, hiloCard, sha256Hex as fairHash, hex as hexOf, stream, SLOT_SYMS } from '../../../casino-fair.js';
@@ -1024,9 +1025,10 @@ const AVATAR_ITEMS = { av_shadowedface: 7500 };
 // The two documents the built-in prices come from; staffPrices() puts staff's edits on top.
 const PRICE_DOCS = ['shopPrices/builtin', 'config/shopOverrides'];
 // What an item costs, or null when it isn't for sale: the built-in price (`builtin`, from staffPrices()), else the Great Shop Rush
-// generated catalog, else a bundle title's or a built-in avatar item's, else the staff-made item's own, while it isn't
+// generated catalog, else a bundle title's, a built-in avatar item's or one of the Main Hall's own goods', else the staff-made item's own, while it isn't
 // switched off.
 function priceOf(cat, id, builtin, custom) {
+  if (own(HALL_GOODS, id)) return HALL_GOODS[id].cat === cat ? HALL_GOODS[id].price : null;   // (the Main Hall's own goods, in the Shop too, always at the Hall's price)
   const list = builtin && builtin.data.p && builtin.data.p[cat];
   if (own(list, id)) return wholePrice(Number(list[id]));
   const gsr = gsrPriceOf(cat, id);
@@ -1244,7 +1246,7 @@ async function giftBuy(env, { token, to, cat, id, card, cardId, seen }) {
     if ((Array.isArray(t[owned]) ? t[owned] : []).includes(id)) fail(409, 'They already have it.');
     if (deliveryPending(t, cat, id, SHOP)) fail(409, 'That\'s already on its way to them.');
     // (an event's limited items have their own prices, and only while that event is on)
-    const base = LIMITED_ID.test(id) ? livePrice({ cat, id }, builtin, seasonNow(env)) : priceOf(cat, id, builtin, custom);
+    const base = LIMITED_ID.test(id) && !own(HALL_GOODS, id) ? livePrice({ cat, id }, builtin, seasonNow(env)) : priceOf(cat, id, builtin, custom);
     if (base == null) fail(404, 'That item isn\'t for sale right now.');
     const price = priceSeen(applyFactory(discounted(base, shopDiscountPct(u)), u), seen);   // (the buyer's discounts)
     const chg = await prepareCardCharge(env, me, prof, u, price, { card, cardId, label: 'Wish List Gift', applyFee: true });
@@ -1410,6 +1412,7 @@ async function buyShop(env, { token, price: shown, card, cardId }) {
       const bCat = builtin && builtin.data.p && builtin.data.p[cat];
       if (bCat && typeof bCat === 'object') for (const id of Object.keys(bCat)) candidates.add(id);
       if (cat === 'avatar') for (const id of Object.keys(AVATAR_ITEMS)) candidates.add(id);
+      for (const id of Object.keys(HALL_GOODS)) if (HALL_GOODS[id].cat === cat) candidates.add(id);
       const gsr = own(GSR_CATS, cat) ? GSR_CATS[cat] : null;
       if (gsr) {
         const [code, max] = gsr;
@@ -1517,6 +1520,7 @@ const EGGS = {
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
   haystack: 'e', backtopresent: 'm',                                       // December 2026: chat search ("needle", Jump to Present from 30 days back)
   pigeon: 'e', honestanswer: 'm', youarefired: 'm', wholemarket: 'h',       // December 2026: Jobs
+  threecoins: 'e', onthedot: 'm', justlooking: 'm',                        // v4.97: the Main Hall (3 coins in the fountain, the clock at a full hour, all 15 shops without buying)
   sametable: 'h',                                                           // December 2026: Activity Status
   allthegifs: 'm',                                                          // December 2026: the GIF picker without an end
   colormatch: 'm', silverware: 'e',                                        // December 2026: the Shop's bar in 3 themes, a fork
@@ -5273,7 +5277,7 @@ const FRIXION_KNOWLEDGE = [
   '- Customize (the button next to the word Shop at the top of the Shop): one half is your F6 avatar (a color for each body part, avatar items with a try-on before buying, animations, up to 20 saved avatars, and a ring of up to 10 emotes with Dance and Wave free), the other half is your profile with everything you own (titles, nameplates, decorations, badges, themes and more). The avatar is who you play as in the 3D games; it is not shown on profiles. In Overcontrol RNG press . for the emote ring, or type /e and the name of an emote.',
   '- Subscriptions (paid monthly with GubbyCoin from the Main Card, in Settings > Subscriptions; there is no "Frixion Premium" any more): Frixion Go (50k game Orbs/day, 2,000-char messages), Plus (100k, 4,000), Pro (200k, 6,000), Ultra (500k, 8,000) and Max (1M, 10,000). From Plus on also: star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), Overcontrol RNG 1.25x luck + auto-roll + pass, Sapphire 4 Null, Sapphire 4 Core & legacy models. From Pro on also Seasonal Pass+. Anyone can gift a month of any of them: the gift button in a DM, or Gift Subscription on a profile; the other person gets a code to redeem.',
   '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
-  '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG) and Slapfall (3D: slap players off islands in the sky, 8 gloves incl. UNDERKILL for 1,000 slaps, The Flex for 100,000 slaps and OVERKILL & SPECTATOR for Gubbycoin, two arenas, BOT MODE with bots until January 14, 2027 that friends can join, a tournament every 10 minutes, Shards for crates with slap effects, 1 slap converts to 1 Orb); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
+  '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG) and Slapfall (3D: slap players off islands in the sky, 8 gloves incl. UNDERKILL for 1,000 slaps, The Flex for 100,000 slaps and OVERKILL & SPECTATOR for Gubbycoin, two arenas, BOT MODE with bots until January 14, 2027 that friends can join, a tournament every 10 minutes, Shards for crates with slap effects, 1 slap converts to 1 Orb) and the Main Hall (3D shopping hall: 15 shops on two floors, 42 items of its own that the Shop has too under Main Hall, ATMs with cash Orbs, a bank with small loans, Frixion Cash and DMs on a phone); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
   '- Settings > Applications: Connect your GitHub account (All repositories or Only selected repositories so Sapphire Code can read, edit, and commit directly to GitHub).',
   '- Settings > App: SapphireAI (Chat + Code modes, midnight ET daily reset; Sapphire 4 Null, Sapphire 4 Core, Sapphire 4 Flux default, Sapphire 4 Bolt, plus Sapphire 3.8 Spark under More models; Effort Low–Max; Manual/Auto/Turbo permission modes; ULTRACODE same-model parallel swarm; Local PC folder via browser or FrxDesktop & Cloud GitHub environments; instant chat creation & 24/7 background Chat/Cloud execution), Archive (Frixion Firebase), and Quick Open shortcuts.',
 ].join('\n');
@@ -7321,7 +7325,7 @@ async function aiRoute(env, b, ctx = null) {
         '- {"type":"send_message","text":"..."} (sends a message to the currently open chat)',
         '- {"type":"draft_message","text":"..."} (puts a draft into the message box without sending)',
         '- {"type":"schedule_message","text":"...","delayMinutes":10} (schedules a message in the open chat)',
-        '- {"type":"open","name":"..."} (opens a page, a game, a server or a chat by its name: friends, games, customize, avatar, inventory, casino, codes, shop, bank, seasonal pass, settings, update log, plugins, scheduled messages, SapphireAI, terminal, Slapfall, Overcontrol RNG, chess and so on)',
+        '- {"type":"open","name":"..."} (opens a page, a game, a server or a chat by its name: friends, games, customize, avatar, inventory, casino, codes, shop, bank, seasonal pass, settings, update log, plugins, scheduled messages, SapphireAI, terminal, Slapfall, Overcontrol RNG, the Main Hall, chess and so on)',
         '- {"type":"open_dm","username":"..."} (opens a DM with that username)',
         '- {"type":"toggle_plugin","plugin":"venion|terminal|nightlight|clankerplus","on":true}',
         '- {"type":"set_theme","theme":"dark|light|sync|ash|onyx"}',

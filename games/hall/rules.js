@@ -1,6 +1,6 @@
 // The Main Hall: what page and server both need to know. No 3D and no page in here (the server imports it too).
 // The shops: side -1 is on your left when you come in, up is the floor, at the place along the hall (0 at the stairs, 3 at the
-// doors). cat: which of the Shop's categories it sells. mine: its own goods, sold nowhere else ([id, price]).
+// doors). cat: which of the Shop's categories it sells. mine: its own goods ([id, price]), in the Shop under Main Hall too.
 export const SHOPS = [
   { id: 'bank', name: 'Frixion Bank', keeper: 'Ledger', side: -1, up: 0, at: 3 },
   { id: 'hats', name: 'Halloway Hats', keeper: 'Halloway', side: -1, up: 0, at: 2, cat: 'avatar', groups: ['hat', 'hair', 'head'], mine: [['av_hall_beret', 4000], ['av_hall_flatcap', 4500], ['av_hall_boater', 5000], ['av_hall_bowler', 6500], ['av_hall_porter', 7500], ['av_hall_tophat', 9000]] },
@@ -20,7 +20,7 @@ export const SHOPS = [
   { id: 'pings', name: 'Bell Workshop', keeper: 'Clapper', side: 1, up: 1, at: 0, cat: 'pings' },
 ];
 export const CAT_OF = id => (id.startsWith('av_hall_') ? 'avatar' : { tt: 'titles', bd: 'badges', dc: 'decorations', bn: 'banners', np: 'nameplates' }[id.split('_')[2]] || '');
-// id -> { price, cat } of everything that is only sold here
+// id -> { price, cat } of its own goods: the Shop's server sells them at these prices too
 export const GOODS = Object.fromEntries(SHOPS.flatMap(s => (s.mine || []).map(([id, price]) => [id, { price, cat: CAT_OF(id), shop: s.id }])));
 
 // ---- money ----
@@ -29,5 +29,5 @@ export const CASH_MAX = 1000000, CASH_STEPS = [100, 500, 1000, 5000, 25000];   /
 export const LOAN_MIN = 1000, LOAN_MAX = 25000, LOAN_TIMES = [['1d', 'One day', 86400000], ['3d', 'Three days', 259200000], ['7d', 'One week', 604800000], ['14d', 'Two weeks', 1209600000]];
 export const loanLimit = credit => Math.max(LOAN_MIN, Math.min(LOAN_MAX, Math.round((LOAN_MIN + (LOAN_MAX - LOAN_MIN) * Math.max(0, Math.min(1, (credit + 20) / 120))) / 500) * 500));
 export const OFFER_MS = 60000;
-// only the Owner sees it until it opens
-export const OPEN = false;
+// open for everyone since 2026-12-29 (false: only the Owner gets in)
+export const OPEN = true;

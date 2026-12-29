@@ -1,4 +1,4 @@
-// The Main Hall: the drawn goods only its shops sell (titles, badges, decorations, banners, nameplates), in the form script.js's
+// The Main Hall: the drawn goods made for its shops (titles, badges, decorations, banners, nameplates), in the form script.js's
 // addLimitedItems() takes. Prices are in rules.js, the avatar's things in games/avatar/hall-items.js. Parts in a group "mv" move.
 import { GOODS } from './rules.js';
 const { sin, cos, PI, round } = Math, n = v => +v.toFixed(1), rows = (k, f) => Array.from({ length: k }, (_, i) => f(i)).join(''), GOLD = '#e2b65a';

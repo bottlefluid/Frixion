@@ -1,4 +1,4 @@
-// What the shops of the Main Hall sell for the avatar, and nobody else (hall: true keeps it out of the normal Shop). Same data
+// What the shops of the Main Hall have for the avatar (hall: true: the Shop shows it under Main Hall). Same data
 // as the other items (items.js), with three more shapes only built-in items can use, because a hat needs more than balls and boxes:
 //   sheet: q = rows of points, a cloth from top to bottom
 //   lathe: q = [[radius, height], …] turned around   tube: q = [[x, y, z], …], w = how thick   plate: q = [[x, y], …] cut out, s[2] thick
