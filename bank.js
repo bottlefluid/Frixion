@@ -1224,7 +1224,7 @@ function drawBankView(root) {
         <h2>Frixion Bank</h2>
       </div>
       <div class="bank-hero-right">
-        <span class="orb-chip bank-orb-chip"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="bank-main-bal">${fmt(bal)}</span></span>
+        <span class="orb-chip bank-orb-chip"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" fill-rule="evenodd" d="M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z"/></svg><span id="bank-main-bal">${fmt(bal)}</span></span>
       </div>
     </div>
     <div class="bank-tabs">
@@ -1397,6 +1397,7 @@ window.bankFmtGubby = fmtGubby;
 window.bankFmtGubbyUsd = fmtGubbyUsd;
 window.bankLoadGubbySummary = loadGubbySummary;
 window.bankGetMainGubby = () => state.gubby.balanceUnits;
+window.bankGubbyReady = () => state.gubby.loaded;
 window.bankApplyGubbyPayload = applyGubbyPayload;
 window.renderPaymentSettings = renderPaymentSettings;
 window.bankWithPayment = bankWithPayment;

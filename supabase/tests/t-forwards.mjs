@@ -1,5 +1,5 @@
 // v4.93: forwarded messages (the database writes the card from the message itself) and the Shop's built-in items (what an Admin can
-// change), both SQL 026, and gifted Premium from players with infinite Orbs (giftCode in functions/api/admin). In memory, like
+// change), both SQL 026, and gifted subscriptions (sub_gift and code in functions/api/admin). In memory, like
 // t-bundles.mjs: no ports, no emulators. SQL_UPTO=25 checks what the page meets until 026 has been run.
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { makeDb, as, uidOf, section, check, allow, deny, summary } from './harness.mjs';
@@ -197,48 +197,83 @@ async function person(name, extra = {}) {
   const t = Math.floor(Date.now() / 1000);
   return `${b64u({ alg: 'none', typ: 'JWT' })}.${b64u({ aud: 'liquidalt', iss: 'https://securetoken.google.com/liquidalt', sub: uidOf(name), n: name, iat: t, exp: t + 3600 })}.x`;
 }
-const codes = async () => (await as(db, 'server', 'select id, data from public.redeem_codes order by id')).rows;
-const COUNT = 'referralCodes/premium_gifts_Ivy';
+const DAY = 864e5, near = (a, b) => Math.abs(a - b) < 60000, CODE = /^FRX-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/;
+const cardOf = async name => (await as(db, 'server', "select id, data from public.referral_codes where data->>'owner' = $1 and data->>'isMain' = 'true'", [name])).rows[0];
+const rich = async (name, units, extra) => { const t = await person(name, extra); await call('bank', { token: t, action: 'summary' }); const c = await cardOf(name); await put('referralCodes/' + c.id, { ...c.data, gubbyUnits: String(units) }); return t; };
+const units = async name => (await cardOf(name)).data.gubbyUnits, gift = (token, to, plan) => call('bank', { token, action: 'sub_gift', to, plan });
+const PRICE = { go: 3800000000n, plus: 15300000000n, pro: 38300000000n, ultra: 76500000000n, max: 153100000000n };
 
-section('Gifted Premium with infinite Orbs');
-const ivy = await person('Ivy', { infOrbs: true }), max = await person('Max');
-let x = await call('code', { token: ivy, gift: true });
-const all = await codes(), first = (all[0] && all[0].data) || {};
-check('a code is made', x.status === 200 && x.ok && /^FRX-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(x.code) && x.days === 30 && x.left === 9, x);
-check('...for 30 days, to use once, like the ones people buy', all.length === 1 && all[0].id === x.code && first.code === x.code && first.type === 'premium' && first.value === 30 && first.maxUses === 1 && first.uses === 0
-  && first.createdBy === 'Ivy' && first.bought === true && first.gifted === true && Array.isArray(first.usedBy) && !first.usedBy.length && first.redeemedBy === null && first.redeemedAt === null && first.createdAt.$t > 0, all);
-const u = await doc('users/Ivy');
-check('...and nothing changes on the profile', u.orbs === 5000 && !u.stats, u);
-await deny('nobody can read the count', as(db, 'Ivy', 'select * from public.referral_codes'));
-await deny('...or set it back', as(db, 'Ivy', 'select public.fx_commit($1::jsonb) r', [JSON.stringify([{ path: COUNT, set: { n: 0 } }])]));
-let r = await call('code', { token: max, code: x.code });
-check('someone else redeems it: Premium for 30 days', r.ok && r.type === 'premium' && Math.abs(r.premiumUntil - Date.now() - 30 * 864e5) < 60000 && (await doc('users/Max')).subPlan === 'plus', r);
-r = await call('code', { token: await person('Kim'), code: x.code });
-check('...and nobody after that', r.status === 404 || r.status === 409, r);
+section('Gifting a subscription');
+const HAVE = 10n ** 12n, ivy = await rich('Ivy', HAVE), max = await person('Max');
+let left = HAVE, x;
+for (const [plan, price] of Object.entries(PRICE)) {
+  const name = 'To' + plan, t = await person(name);
+  x = await gift(ivy, name, plan); left -= price;
+  check(`${plan}: a code, and exactly its price is taken`, x.status === 200 && x.ok && CODE.test(x.code) && x.plan === plan && await units('Ivy') === String(left) && x.balanceUnits === String(left), x);
+  const g = await doc('referralCodes/subgift_' + x.code);
+  check('...only the server knows what it is for', g && g.plan === plan && g.days === 30 && !(await doc('redeemCodes/' + x.code)), g);
+  const r = await call('code', { token: t, code: ` ${x.code.toLowerCase()} ` }), u = await doc('users/' + name);
+  check('...redeemed: a month of it, without renewing by itself', r.ok && r.type === 'sub' && r.subPlan === plan && u.subPlan === plan && near(u.subUntil, Date.now() + 30 * DAY) && u.subAutoRenew === false && (plan === 'go' ? u.premiumUntil === null : u.premiumUntil === u.subUntil), [r, u]);
+  check('...once', (await call('code', { token: t, code: x.code })).status === 404 && (await call('code', { token: max, code: x.code })).status === 404 && !(await doc('referralCodes/subgift_' + x.code)));
+}
+check('five gifts count for the badge, no Orbs are taken', (await doc('users/Ivy')).stats.giftsGiven === 5 && (await doc('users/Ivy')).orbs === 5000);
+const h = (await doc('referralCodes/gubby_user_Ivy')).history;
+check('the Bank lists them', h.length === 5 && h[0].kind === 'sub_gift' && h[0].title === 'Gifted Frixion Max to Tomax (1 month)' && h[0].amount === '-0.00001531', h[0]);
+await deny('nobody can read what a code is for', as(db, 'Ivy', 'select * from public.referral_codes'));
+await deny('...or make one', as(db, 'Ivy', 'select public.fx_commit($1::jsonb) r', [JSON.stringify([{ path: 'referralCodes/subgift_FRX-AAAA-AAAA', set: { plan: 'max', days: 9999 } }])]));
 
-section('...10 a day');
-const two = await Promise.all([call('code', { token: ivy, gift: true }), call('code', { token: ivy, gift: true })]);
-check('two at the same moment: two codes, both counted', two.every(y => y.ok) && two[0].code !== two[1].code && (await doc(COUNT)).n === 3, two);
-for (let i = 0; i < 7; i++) x = await call('code', { token: ivy, gift: true });
-check('the tenth', x.ok && x.left === 0, x);
-const before = (await codes()).length;
+section('...on top of a plan');
+const withPlan = async (name, plan, days, renew) => person(name, { subPlan: plan, subUntil: Date.now() + days * DAY, premiumUntil: Date.now() + days * DAY, subAutoRenew: renew, subMigrated: true });
+const take = async (t, plan) => call('code', { token: t, code: (await gift(ivy, 'Max', plan)).code });
+await put('referralCodes/' + (await cardOf('Ivy')).id, { ...(await cardOf('Ivy')).data, gubbyUnits: String(HAVE) });
+let u; const ratio = (a, b) => Number(PRICE[a]) / Number(PRICE[b]);
+await take(await withPlan('Same', 'pro', 10, true), 'pro'); u = await doc('users/Same');
+check('the same plan: 30 days more, it still renews', u.subPlan === 'pro' && near(u.subUntil, Date.now() + 40 * DAY) && u.subAutoRenew === true, u);
+x = await take(await withPlan('Higher', 'max', 10, true), 'plus'); u = await doc('users/Higher');
+check('a higher one stays and gets the gift\'s worth', u.subPlan === 'max' && near(u.subUntil, Date.now() + (10 + 30 * ratio('plus', 'max')) * DAY) && u.subAutoRenew === true && x.gift === 'Frixion Plus' && x.plan === 'Frixion Max' && near(x.addedMs, 30 * ratio('plus', 'max') * DAY), [u, x]);
+await take(await withPlan('Lower', 'go', 10, true), 'ultra'); u = await doc('users/Lower');
+check('a lower one turns into time of the gift, and stops renewing', u.subPlan === 'ultra' && near(u.subUntil, Date.now() + (30 + 10 * ratio('go', 'ultra')) * DAY) && u.subAutoRenew === false, u);
+await take(await withPlan('Over', 'max', -3, true), 'go'); u = await doc('users/Over');
+check('one that has run out counts as none', u.subPlan === 'go' && near(u.subUntil, Date.now() + 30 * DAY) && u.premiumUntil === null, u);
+
+section('...refused, and nothing taken');
+const before = await units('Ivy'), poor = await rich('Poor', PRICE.go - 1n);
+const no = async (what, status, p) => { const r = await p; check(what, r.status === status && !r.code && await units('Ivy') === before, r); };
+await no('to yourself', 400, gift(ivy, 'Ivy', 'go')); await no('to nobody', 404, gift(ivy, 'Nobody1', 'go')); await no('a path as a name', 400, gift(ivy, 'Max/meta/x', 'go'));
+await no('a plan that doesn\'t exist', 400, gift(ivy, 'Max', 'premium')); await no('...or a word every object has', 400, gift(ivy, 'Max', 'constructor'));
+await no('one unit short', 402, gift(poor, 'Max', 'go')); check('...the balance is as before', await units('Poor') === String(PRICE.go - 1n));
+await person('Jailed', { banned: true, bannedUntil: null }); await no('a banned account', 403, gift(ivy, 'Jailed', 'go'));
+await person('Gone', { terminated: true }); await no('a deleted account', 404, gift(ivy, 'Gone', 'go'));
+await person('Blocks'); await put('users/Blocks/meta/blocks', { list: ['Ivy'] }); await no('somebody who blocked you', 403, gift(ivy, 'Blocks', 'go'));
+await no('banned', 403, gift(await person('Bad', { banned: true }), 'Max', 'go'));
+await no('a bricked account', 402, gift(await rich('Brick', HAVE, { bankBricked: true }), 'Max', 'go'));
+await no('without a sign-in', (await gift('nonsense', 'Max', 'go')).status, gift('nonsense', 'Max', 'go'));
 x = await call('code', { token: ivy, gift: true });
-check('not an eleventh', x.status === 429 && x.error === 'You\'ve gifted Premium 10 times today. Resets at midnight UTC.' && (await codes()).length === before, x);
-await put(COUNT, { ...(await doc(COUNT)), day: '2026-01-01' });
-x = await call('code', { token: ivy, gift: true });
-check('the next day it starts again', x.ok && x.left === 9, x);
+check('a page from before today is told to reload', x.status === 409 && x.error === 'Reload Frixion to gift a subscription.', x);
 
-section('...and everybody else');
-const made = (await codes()).length;
-x = await call('code', { token: max, gift: true });
-check('without infinite Orbs: refused, nothing made, nothing taken', x.status === 403 && (await codes()).length === made && (await doc('users/Max')).orbs === 5000, x);
-x = await call('code', { token: await person('Bad', { infOrbs: true, banned: true }), gift: true });
-check('banned: refused', x.status === 403, x);
-x = await call('code', { token: await person('Brick', { infOrbs: true, bankBricked: true }), gift: true });
-check('a bricked account: refused, like redeeming', x.status === 402 && x.bricked === true, x);
-x = await call('code', { token: ivy, gift: 'yes', code: 'nope' });
-check('anything but gift: true redeems a code, as before', x.status === 404 && x.error === 'That code is invalid.', x);
-x = await call('code', { token: 'nonsense', gift: true });
-check('without a sign-in: refused', x.status === 401 || x.status === 403, x);
-check('no more codes than allowed', (await codes()).length === made);
+section('...when an answer got lost');
+const lost = await rich('Lost', PRICE.go * 3n), word = 'a1b2c3d4e5f6a7b8', ask = (once, plan = 'go', to = 'Max') => call('bank', { token: lost, action: 'sub_gift', to, plan, once });
+const l1 = await ask(word), l2 = await ask(word);
+check('the same word again: the same code, paid once', l1.ok && l2.ok && l1.code === l2.code && await units('Lost') === String(PRICE.go * 2n) && l2.balanceUnits === String(PRICE.go * 2n), [l1, l2]);
+const l3 = await Promise.all([ask('b' + word), ask('b' + word)]);
+check('...also at the same moment', l3[0].code === l3[1].code && l3[0].code !== l1.code && await units('Lost') === String(PRICE.go), l3);
+await ask(word, 'go', 'Uno0'); const l4 = await ask(word, 'go', 'Togo');
+check('...another word or another person is another gift', l4.ok && l4.code !== l1.code && await units('Lost') === '0', l4);
+check('...somebody else with the word gets nothing', (await call('bank', { token: poor, action: 'sub_gift', to: 'Max', plan: 'go', once: word })).status === 402);
+
+section('...at the same moment');
+const once = await rich('Once', PRICE.max), two = await Promise.all([gift(once, 'Max', 'max'), gift(once, 'Max', 'max')]);
+check('two gifts with money for one: one', two.filter(y => y.ok).length === 1 && await units('Once') === '0', two);
+const c2 = two.find(y => y.ok).code, both = await Promise.all([call('code', { token: await person('Uno'), code: c2 }), call('code', { token: await person('Duo'), code: c2 })]);
+check('two people with one code: one', both.filter(y => y.ok).length === 1, both);
+
+section('Codes from staff, as before');
+await put('redeemCodes/PLUSWEEK', { code: 'PLUSWEEK', type: 'premium', value: 7, maxUses: 2, uses: 0, usedBy: [], redeemedBy: null, plan: 'max', days: 900 });
+x = await call('code', { token: max, code: 'PLUSWEEK' }); u = await doc('users/Max');
+check('7 days of Plus, whatever else stands in it', x.ok && x.type === 'premium' && u.subPlan === 'plus' && near(u.subUntil, Date.now() + 7 * DAY), [x, u]);
+check('...once for each account', (await call('code', { token: max, code: 'PLUSWEEK' })).status === 409);
+await put('redeemCodes/FRX-ABCD-EFGH', { code: 'FRX-ABCD-EFGH', type: 'premium', value: 30, maxUses: 1, uses: 0, usedBy: [], redeemedBy: null, bought: true, gifted: true });
+x = await call('code', { token: max, code: 'FRX-ABCD-EFGH' });
+check('a Premium gift from before still works: 30 days of Plus', x.ok && near((await doc('users/Max')).subUntil, Date.now() + 37 * DAY), x);
+x = await call('code', { token: max, code: 'nope' }); check('an unknown code', x.status === 404 && x.error === 'That code is invalid.', x);
 process.exit(summary() ? 1 : 0);

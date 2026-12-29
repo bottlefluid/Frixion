@@ -9,13 +9,14 @@ check('Tester logs in', await T.login('Tester'));
 
 // ---------- 38: the profile window ----------
 await openProfileModal('Sumi');
-await until(() => shown('profile-modal') && $('profile-gift-btn'));
+(await until(() => shown('profile-modal') && $('profile-gifts-btn'))).click();   // (the gifts have a menu of their own)
+await until(() => $('profile-gift-btn'));
 const pw = $('profile-modal-box').offsetWidth;   // (not its on-screen size: the pop-in scales it for a moment)
 check('38: the profile window is bigger (600px, or the screen\'s width on a small one)', pw === 600 || pw >= innerWidth * 0.9, pw);
 $('profile-gift-btn').click();
 await until(() => shown('gift-modal'));
 const gb = $('gift-modal').querySelector('.modal-box').getBoundingClientRect();
-check('38: Gift Premium closes the profile', !shown('profile-modal'));
+check('38: Gift Subscription closes the profile', !shown('profile-modal'));
 check('38: ...and sits in the middle of the screen', Math.abs((gb.left + gb.right) / 2 - innerWidth / 2) < 30, { left: gb.left, right: gb.right, w: innerWidth });
 closeModal('gift-modal');
 await openProfileModal('Sumi');

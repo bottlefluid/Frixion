@@ -65,6 +65,7 @@ await patch('users/Tester', { orbs: 5000 });
 await until(() => myProfile.orbs === 5000);
 const sumiBefore = (await doc('users/Sumi')).orbs;
 await openProfileModal('Sumi');
+(await until(() => $('profile-gifts-btn'), 6000)).click();
 await until(() => $('profile-orbgift-btn'), 6000);
 $('profile-orbgift-btn').click();
 await until(() => !$('orb-gift-modal').classList.contains('hidden'));

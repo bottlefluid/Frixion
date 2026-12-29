@@ -64,7 +64,7 @@
   const fmt = n => { const f = fn('fmtOrbs'); return f ? f(num(n)) : Math.floor(num(n)).toLocaleString(); };
   const orb = size => {
     const f = fn('orbIconSVG');
-    return f ? f(size) : `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg>`;
+    return f ? f(size) : `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><path fill="currentColor" fill-rule="evenodd" d="M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z"/></svg>`;
   };
   const say = (msg, type) => { const f = fn('toast'); if (f) f(msg, type); };
   const cleanColor = c => String(c == null ? '' : c).replace(/[^#a-z0-9(),.% ]/gi, '').slice(0, 64);

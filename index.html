@@ -467,7 +467,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="shop-topbar-right">
           <button type="button" id="shop-buy-entire-btn" class="shop-buy-entire-top" title="Buy every unowned item across all Shop categories"></button>
           <input type="text" id="shop-search" class="shop-search" placeholder="Search the Shop" autocomplete="off">
-          <span class="orb-chip shop-orb-chip" title="Your Orbs. Counting them won't make more."><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="shop-orb-amt">0</span></span>
+          <span class="orb-chip shop-orb-chip" title="Your Orbs. Counting them won't make more."><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" fill-rule="evenodd" d="M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z"/></svg><span id="shop-orb-amt">0</span></span>
         </div>
       </div>
       <div class="shop-section-bar" id="shop-section-bar" role="tablist" aria-label="Shop section">
@@ -588,7 +588,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div id="composer">
           <button class="composer-icon-btn" id="attach-btn" title="Add attachment or more"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>
           <!-- On a computer the gift button sits with the icons on the right (CSS order); on a phone it's a round button beside +, like Discord's app. -->
-          <button class="composer-icon-btn" id="gift-btn" title="Gift Frixion Premium"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4"/><rect x="5" y="12" width="14" height="9"/><path d="M12 8v13"/><path d="M12 8c-1.2-2.5-3-3.5-4.2-3-1.2.5-1.3 2 .2 3zM12 8c1.2-2.5 3-3.5 4.2-3 1.2.5 1.3 2-.2 3z"/></svg></button>
+          <button class="composer-icon-btn" id="gift-btn" title="Gift a Subscription"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4"/><rect x="5" y="12" width="14" height="9"/><path d="M12 8v13"/><path d="M12 8c-1.2-2.5-3-3.5-4.2-3-1.2.5-1.3 2 .2 3zM12 8c1.2-2.5 3-3.5 4.2-3 1.2.5 1.3 2-.2 3z"/></svg></button>
           <div class="composer-field">
             <textarea id="composer-input" rows="1" placeholder="Message" autocomplete="off" autocapitalize="sentences" inputmode="text"></textarea>
             <span id="composer-char-count" class="composer-char-count hidden">0</span>
@@ -1132,15 +1132,17 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
-<!-- ============ MODAL: gift Frixion Premium ============ -->
+<!-- ============ MODAL: gift a subscription ============ -->
 <div class="modal-overlay hidden" id="gift-modal">
   <div class="modal-box">
-    <div class="modal-header-row"><h2>Gift Frixion Premium</h2><span class="x" data-close="gift-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
-    <p class="desc" id="gift-modal-desc">Send Frixion Premium to this person.</p>
-    <div class="orb-balance-row"><span class="orb-chip"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="gift-modal-orb-amt">0</span> Orbs</span></div>
+    <div class="modal-header-row"><h2>Gift a Subscription</h2><span class="x" data-close="gift-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
+    <p class="desc" id="gift-modal-desc"></p>
+    <div class="gift-plans" id="gift-plans" role="radiogroup" aria-label="Subscription"></div>
+    <div class="gift-pay"><span>Main Card</span><b id="gift-bal"></b><button type="button" class="btn-secondary slim" id="gift-mine">Mine Gubbys</button></div>
+    <span id="gift-modal-orb-amt" class="hidden"></span>
     <div class="modal-actions">
       <button class="btn-secondary" data-close="gift-modal">Cancel</button>
-      <button class="btn-accent-inline" id="confirm-gift-premium">Gift: 1400 Orbs</button>
+      <button class="btn-accent-inline" id="confirm-gift-premium">Gift</button>
     </div>
   </div>
 </div>
@@ -1680,7 +1682,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <h2>Frixion App</h2>
         <section class="codes-card">
           <h3>Codes</h3>
-          <p class="desc">Enter a code for Orbs or Frixion Premium.</p>
+          <p class="desc">Enter a code for Orbs or a subscription.</p>
           <div class="codes-row"><input type="text" id="redeem-code-input" class="fld-input" placeholder="FRX-XXXX-XXXX" aria-label="Code" autocomplete="off" spellcheck="false"><button type="button" class="btn-accent-inline" id="redeem-code-btn">Redeem</button></div>
           <div class="auth-error" id="redeem-code-error"></div>
           <div class="egg-tip">Not every code comes from the Shop. Some are just remembered.</div>
@@ -2326,7 +2328,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="ab-row">
           <select class="fld-input" id="gen-code-type">
             <option value="orbs">Orbs</option>
-            <option value="premium">Premium (days)</option>
+            <option value="premium">Frixion Plus (days)</option>
           </select>
           <input class="fld-input" id="gen-code-value" type="number" min="1" placeholder="Amount">
         </div>

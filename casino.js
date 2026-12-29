@@ -192,7 +192,7 @@ function shell() {
   r.dataset.ready = '1';
   r.innerHTML = `<div class="cz">
     <div class="cz-bar">
-      <span class="cz-bal" title="Your Orbs"><svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg><span id="cz-bal">0</span></span>
+      <span class="cz-bal" title="Your Orbs"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" fill-rule="evenodd" d="M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z"/></svg><span id="cz-bal">0</span></span>
       <span class="cz-left" id="cz-left"></span>
       <button type="button" class="cz-link" id="cz-how">How it works</button>
       <button type="button" class="cz-link cz-fair-link" id="cz-fair-btn"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Provably Fair</button>
@@ -673,7 +673,7 @@ const SLOT_ART = {
   bell: '<path d="M24 8c-8 0-12 7-12 15v8l-4 5h32l-4-5v-8c0-8-4-15-12-15z" fill="#f0b232"/><circle cx="24" cy="39" r="4" fill="#c78a12"/>',
   star: '<path d="M24 6l5.5 11.5 12.5 1.7-9.1 8.7 2.3 12.4L24 34.3l-11.2 6 2.3-12.4-9.1-8.7 12.5-1.7z" fill="#f5c542"/>',
   seven: '<path d="M12 10h24l-12 30" fill="none" stroke="#e03c3c" stroke-width="7" stroke-linejoin="round"/>',
-  orb: '<circle cx="24" cy="24" r="15" fill="#5865f2"/><circle cx="18.5" cy="18.5" r="4.5" fill="#fff" opacity=".55"/>',
+  orb: '<g transform="translate(4.8 4.8) scale(1.6)" color="#5865f2"><path fill="currentColor" fill-rule="evenodd" d="M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z"/></g>',
 };
 const slotSvg = (s, size = 54) => `<svg viewBox="0 0 48 48" width="${size}" height="${size}">${SLOT_ART[s]}</svg>`;
 function slots() {

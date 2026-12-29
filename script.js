@@ -61,13 +61,9 @@
    down for good in mid-2026). Get a free key at
    https://klipy.com/developers and set GIF_API_KEY below —
    without one, the GIF button explains that it isn't configured
-   yet rather than failing silently. KLIPY's exact response shape
-   for image URLs isn't fully nailed down here (their docs site is
-   a JS app that wouldn't render for me to read directly), so the
-   URL-extraction code tries a few plausible shapes and logs the
-   raw response to the browser console if none of them match —
-   check there and tell me what the real field names are if GIFs
-   still don't show up, and I'll fix it precisely.
+   yet rather than failing silently. A test key may make 100 calls a
+   minute for everybody together; KLIPY lifts that on request in
+   its dashboard ("production" key).
 
    REQUIRED Firestore security rules (Firebase Console >
    Firestore > Rules). Everything is open, because there's no
@@ -389,9 +385,11 @@ const STATUSES = [
 // (functions/api/push skips you too), and everyone sees a red Do Not Disturb icon instead of online or idle.
 function dndOn() { return !!(myProfile && myProfile.dnd === true); }
 
+// The Orb: a ball between two turning blades, 24 x 24, in the color of the text around it. Every Orb icon is this one: orbIconSVG(size), .orb-ic
+// in style.css, and written out in index.html, bank.js, casino.js, shop-holiday.js, season-view.js and Slapfall's ui.js (2026-12-29).
+const ORB_MARK = '<path fill="currentColor" fill-rule="evenodd" d="M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z"/>';
 // ---------- Frixion Premium economy ----------
 const STARTING_ORBS = 50;
-const PREMIUM_COST_ORBS = 1400;
 
 // ---------- Limited items (#128; the events and the Seasonal Pass, 2026-12-21) ----------
 // Items that are only sold or given out for a while (ids wtr_ and lim_): holiday-data.js and season-items.js, shared
@@ -712,7 +710,8 @@ function fxRun(canvas, kind, opts) {
   const run = { w: 0, h: 0, stopped: false, raf: 0, t0: 0, last: 0, front: false };
   const still = !!opts.still || fxStill(), stillAt = def.still || def.intro + 6000;   // (still: a moment worth showing)
   const st = def.make(fxRand(opts.seed || 1));
-  if (typeof opts.horizon === 'function') st.horizon = opts.horizon;   // (where the card's banner ends, for Neon Grid)
+  if (typeof opts.horizon === 'function') st.horizon = opts.horizon;   // (where the card's banner ends, for Neon Grid and Black Hole)
+  if (typeof opts.hole === 'function') st.hole = opts.hole;
   const fit = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h || (w === run.w && h === run.h)) return false;
@@ -1088,9 +1087,13 @@ const FX_DRAW = {
     }),
     draw(c, st, t, w, h) {
       const k = fxEase(t / 2600), sec = t / 1000, S = Math.min(w, h), TAU = 6.2832;
-      const cx = w * .72, cy = Math.min(h * .22, 112), hole = S * .065 * (.15 + .85 * k), inner = S * .09, outer = S * .34, tilt = .3;
+      // It stays in the banner, away from the name. If the banner is the Black Hole one, that black hole is used: the stars and the disk go
+      // round it, and no second one is drawn (2026-12-29).
+      const own = st.hole ? st.hole() : null, bottom = st.horizon ? st.horizon() : 0, inBanner = !own && bottom > 20 && bottom < h * .7, fit = inBanner ? Math.min(1, bottom / (S * .3)) : 1;
+      const cx = own ? own.x : w * .72, cy = own ? own.y : inBanner ? bottom * .5 : Math.min(h * .22, 112), hole = own ? own.r : S * .065 * fit * (.15 + .85 * k), inner = own ? own.r * 1.2 : S * .09 * fit, outer = own ? own.r * 3.4 : S * .34 * fit, tilt = own ? .17 : .3;
+      const turn = own ? -.227 : 0, tc = Math.cos(turn), ts = Math.sin(turn), at = (a, r) => { const u = Math.cos(a) * r, v = Math.sin(a) * r * tilt; return [cx + u * tc - v * ts, cy + u * ts + v * tc]; };
       // a dark patch of sky around it, and the stars behind, pulled in toward it as it opens
-      c.globalAlpha = .6 * k; c.drawImage(fxBlob([6, 2, 14], 128), cx - outer * 1.7, cy - outer * 1.7, outer * 3.4, outer * 3.4);
+      if (!own) { c.globalAlpha = .6 * k; c.drawImage(fxBlob([6, 2, 14], 128), cx - outer * 1.7, cy - outer * 1.7, outer * 3.4, outer * 3.4); }
       c.fillStyle = '#e6ecff';
       st.stars.forEach(s => {
         let x = s.x * w, y = s.y * h;
@@ -1104,22 +1107,24 @@ const FX_DRAW = {
       const disk = near => st.disk.forEach(p => {
         const r = inner + p.d * (outer - inner), a = p.a + sec * p.v * Math.pow(inner / r, 1.1) * 2.2;
         if ((Math.sin(a) >= 0) !== near) return;
-        const gx = cx + Math.cos(a) * r, gy = cy + Math.sin(a) * r * tilt;
-        const x = p.sx * w + (gx - p.sx * w) * k, y = p.sy * h + (gy - p.sy * h) * k;
+        const [gx, gy] = at(a, r), x = p.sx * w + (gx - p.sx * w) * k, y = p.sy * h + (gy - p.sy * h) * k;
+        if (own && !near && (x - cx) ** 2 + (y - cy) ** 2 < hole * hole) return;   // (behind it)
         c.globalAlpha = (1 - p.d * .7) * (.35 + .65 * k);
         c.fillStyle = p.d < .3 ? '#fff3dc' : p.d < .62 ? '#ffaa50' : '#c45aa0';
         c.fillRect(x - p.s / 2, y - p.s / 2, p.s, p.s);
       });
       c.globalCompositeOperation = 'lighter';
-      c.globalAlpha = .45 * k; c.drawImage(fxBlob([255, 130, 40], 128), cx - outer * 1.1, cy - outer * .5, outer * 2.2, outer);
+      if (!own) { c.globalAlpha = .45 * k; c.drawImage(fxBlob([255, 130, 40], 128), cx - outer * 1.1, cy - outer * .5, outer * 2.2, outer); }
       disk(false);
       c.globalCompositeOperation = 'source-over';
       // the hole, a thin ring of bent light round it, and the far side of the disk bending up over the top
-      c.globalAlpha = 1; c.fillStyle = '#000'; c.beginPath(); c.arc(cx, cy, hole, 0, TAU); c.fill();
+      if (!own) {
+        c.globalAlpha = 1; c.fillStyle = '#000'; c.beginPath(); c.arc(cx, cy, hole, 0, TAU); c.fill(); c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = .85 * k; c.strokeStyle = '#ffe4be'; c.lineWidth = 1.3; c.beginPath(); c.arc(cx, cy, hole * 1.07, 0, TAU); c.stroke();
+        c.globalAlpha = .5 * k; c.strokeStyle = '#ffaa50'; c.lineWidth = 2.5;
+        c.beginPath(); c.ellipse(cx, cy - hole * .1, hole * 1.55, hole * 1.3, 0, Math.PI * 1.06, Math.PI * 1.94); c.stroke();
+      }
       c.globalCompositeOperation = 'lighter';
-      c.globalAlpha = .85 * k; c.strokeStyle = '#ffe4be'; c.lineWidth = 1.3; c.beginPath(); c.arc(cx, cy, hole * 1.07, 0, TAU); c.stroke();
-      c.globalAlpha = .5 * k; c.strokeStyle = '#ffaa50'; c.lineWidth = 2.5;
-      c.beginPath(); c.ellipse(cx, cy - hole * .1, hole * 1.55, hole * 1.3, 0, Math.PI * 1.06, Math.PI * 1.94); c.stroke();
       disk(true);
       // now and then a star spirals in, with a short tail
       const slot = Math.floor(t / 4200), age = t - slot * 4200;
@@ -1129,7 +1134,7 @@ const FX_DRAW = {
         for (let i = 0; i < 5; i++) {
           const u = Math.max(0, q - i * .03), r = outer * 1.5 * (1 - u) + hole * u, a = a0 + u * 7;
           c.globalAlpha = (1 - i * .2) * Math.sin(Math.min(1, q * 1.15) * Math.PI) * .9;
-          c.fillRect(cx + Math.cos(a) * r - 1, cy + Math.sin(a) * r * tilt - 1, 2, 2);
+          const [x, y] = at(a, r); c.fillRect(x - 1, y - 1, 2, 2);
         }
       }
       c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
@@ -1428,11 +1433,18 @@ function profileBannerBottom() {
   if (!cv || !b || !b.offsetHeight) return 0;
   return b.getBoundingClientRect().bottom - cv.getBoundingClientRect().top;
 }
+// where the Black Hole banner has its black hole on the card (null with any other banner): 425,96 in a 600 x 200 picture that fills the banner
+function profileBannerHole() {
+  const cv = $('profile-fx-canvas'), b = $('profile-banner');
+  if (!cv || !b || !b.offsetHeight || b.dataset.banner !== 'blackhole') return null;
+  const r = b.getBoundingClientRect(), c = cv.getBoundingClientRect(), k = Math.max(r.width / 600, r.height / 200);
+  return { x: r.left - c.left + r.width / 2 + 125 * k, y: r.top - c.top + r.height / 2 - 4 * k, r: 47 * k };
+}
 function profileFxStart(effect) {
   profileFxStop();
   if (!effect || !effect.fx || !FX_DRAW[effect.fx]) return;
   $('profile-modal-box').classList.add('fx-on');
-  profileFx = fxRun($('profile-fx-canvas'), effect.fx, { seed: Math.floor(Math.random() * 1e9), horizon: profileBannerBottom });
+  profileFx = fxRun($('profile-fx-canvas'), effect.fx, { seed: Math.floor(Math.random() * 1e9), horizon: profileBannerBottom, hole: profileBannerHole });
   fxWatchT = setTimeout(() => { if (profileFx && !$('profile-modal').classList.contains('hidden')) eggFindOnce('fxwatch'); }, 120000);
 }
 function wireFxPreviews(wrap) {
@@ -2365,7 +2377,6 @@ const SHOP_CATEGORY_DEFS = {
   // purpose, so nothing that sets a kind's equipField can write over it.
   avatar: { label: 'Avatar Items', get catalog() { return avatarCatalog(); }, ownedField: 'ownedAvatar', equipField: 'avatarWorn' },
 };
-const PREMIUM_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const FRIXION_SUB_PLANS = {
   go: { id: 'go', name: 'Frixion Go', rank: 1, units: 3800000000n, priceStr: '0.00000038', earnCap: 50000, aiDailyTokens: 50000, aiMaxChats: 10, aiMaxPrompt: 7500, msgMaxChars: 2000, maxMusicSpeed: 2, premiumModels: false, gradientName: false, rngPerks: false },
   plus: { id: 'plus', name: 'Frixion Plus', rank: 2, units: 15300000000n, priceStr: '0.00000153', earnCap: 100000, aiDailyTokens: 100000, aiMaxChats: 25, aiMaxPrompt: 10000, msgMaxChars: 4000, maxMusicSpeed: 4, premiumModels: true, gradientName: true, rngPerks: true },
@@ -3529,6 +3540,14 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-29', notes: [
+    'Gift any subscription for a month: Frixion Go, Plus, Pro, Ultra or Max, paid with GubbyCoin from your Main Card. Use the gift button in a DM or Gift Subscription on a profile. They get it as a card with a Redeem button. It replaces gifting Frixion Premium.',
+    'A gift on top of a higher plan makes that plan longer. A gift that is higher than the plan you have starts at once, and what was left of yours is added to it.',
+    'Orbs have their own icon everywhere.',
+    'GIFs: the picker shows all of them now, more load while you scroll. It opens faster, and searches you just made show again at once.',
+    'Cashing out in Grow a Garden and Cookie Clicker counts for Orb Magnet right away, also with infinite Orbs.',
+    'The Black Hole profile effect stays in your banner and no longer covers your name. With the Black Hole banner, the stars go round the black hole that is already there.',
+  ] },
   { date: '2026-12-28', notes: [
     'The Shop\'s bar at the top has the colors of your theme.',
     'Buffs run out now, except the Factory Discount. Buying something from someone\'s wishlist starts The Blessing of Giving, Respected Status and the new Passive Income. Buy again before they run out and they go up a tier.',
@@ -3674,7 +3693,7 @@ const ICONS = {
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.6-3 8.3-7 9.5-4-1.2-7-4.9-7-9.5V6z"/></svg>',
   smiley: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8.5 14c.8 1.2 2 2 3.5 2s2.7-.8 3.5-2" stroke-linecap="round"/><circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2 2-5 5-4 1 7 7 1-4 5-5 2 2"/><path d="M9 15l-5 5"/></svg>',
-  orb: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg>',
+  orb: `<svg viewBox="0 0 24 24">${ORB_MARK}</svg>`,
   file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
   reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
@@ -4597,7 +4616,7 @@ function badgesFor(p, self) {
   const st = p.stats || {}, hours = Math.floor((Number(st.gameMinutes) || 0) / 60), gt = tierOf(BADGE_GAME_TIERS, hours);
   if (gt) out.push({ key: 'game', color: gt[2], title: 'Game Time', tier: gt[1], text: `${hours.toLocaleString()} hour${hours === 1 ? '' : 's'} of games played` });
   const gifts = Number(st.giftsGiven) || 0, gf = tierOf(BADGE_GIFT_TIERS, gifts);
-  if (gf) out.push({ key: 'gift', color: gf[2], title: 'Gifting', tier: gf[1], text: `Gifted Premium ${gifts} time${gifts === 1 ? '' : 's'}` });
+  if (gf) out.push({ key: 'gift', color: gf[2], title: 'Gifting', tier: gf[1], text: `Gifted ${gifts} subscription${gifts === 1 ? '' : 's'}` });
   const bet = Number(p.casino && p.casino.wagered) || 0, ct = tierOf(BADGE_CASINO_TIERS, bet);
   if (ct && (self || p.hideOrbs !== true)) out.push({ key: 'casino', color: ct[2], title: 'Casino', tier: ct[1], text: `${fmtOrbs(bet)} Orbs bet in the Casino` });
   if (hasCracker(p)) out.push({ key: 'cracker', color: '#ff4d4f', title: 'Easter Eggs', tier: 'CRACKER', text: 'Found every easter egg' });
@@ -10415,7 +10434,7 @@ function renderNameGradientPicker() {
   const premium = isPremium(myProfile), saved = Array.isArray(myProfile.nameGradient) ? myProfile.nameGradient.filter(c => HEX6.test(c)).slice(0, NAME_GRAD_MAX) : [];
   const g = saved.length >= 2 ? saved : null;
   row.dataset.on = g ? '1' : '0';
-  $('name-grad-label').textContent = premium ? `Gradient (2 to ${NAME_GRAD_MAX} colors)` : 'Gradient (Frixion Premium)';
+  $('name-grad-label').textContent = premium ? `Gradient (2 to ${NAME_GRAD_MAX} colors)` : 'Gradient (Frixion Plus)';
   prev.textContent = displayNameOf(myProfile);
   const draw = () => {
     const cols = nameGradColors();
@@ -10437,14 +10456,30 @@ function renderNameGradientPicker() {
   draw();
 }
 
-// Infinite Orbs pay nothing, so the server makes their gift codes, up to 10 a day (giftCode in functions/api/admin). Staff make codes themselves.
-const PREMIUM_GIFTS_A_DAY = 10;
-const giftsByServer = p => hasInfiniteOrbs(p) && platformRank(p) < 1;
+// A month of any subscription for somebody else (2026-12-29; before, only "Frixion Premium" for Orbs). It's paid from your Main Card, the
+// server makes the code (sub_gift in functions/api/admin), and they get it as a DM that draws itself as a card with a Redeem button.
+let giftPlan = 'plus';
 function openGiftModal(username) {
-  $('gift-modal-desc').textContent = `Send Frixion Premium to ${username}.${giftsByServer(myProfile) ? ` With infinite Orbs you can gift it ${PREMIUM_GIFTS_A_DAY} times a day.` : ''}`;
-  $('gift-modal-orb-amt').textContent = orbsLabel(myProfile);
-  $('confirm-gift-premium').onclick = () => giftPremiumTo(username);
-  openModal('gift-modal');
+  $('gift-modal-desc').textContent = `1 month for ${displayNameOf(profileCache[username] || { username })}. It starts when they redeem it.`;
+  const units = () => (window.bankGubbyReady && window.bankGubbyReady() ? BigInt(window.bankGetMainGubby()) : null);   // (null: not loaded yet)
+  const draw = () => {
+    const have = units();
+    $('gift-plans').innerHTML = FRIXION_SUB_LIST.map(p => `<button type="button" class="gift-plan" role="radio" aria-checked="${p.id === giftPlan}" data-gift-plan="${p.id}">
+      <i aria-hidden="true"></i><span class="gift-plan-text"><b>${esc(p.name)}</b><small>${fmtOrbs(p.earnCap)} Orbs a day, ${p.msgMaxChars.toLocaleString()} characters${p.rank >= 3 ? ', Seasonal Pass+' : ''}</small></span><span class="gift-plan-price">${esc(p.priceStr)}<small>Gubbys</small></span></button>`).join('');
+    $('gift-bal').textContent = have == null ? '...' : `${window.bankFmtGubby(have)} Gubbys`;
+    $('confirm-gift-premium').textContent = `Gift ${FRIXION_SUB_PLANS[giftPlan].name}`;
+    $('confirm-gift-premium').disabled = subGiftBusy || (have != null && have < FRIXION_SUB_PLANS[giftPlan].units);
+  };
+  $('gift-plans').onclick = e => { const b = e.target.closest('[data-gift-plan]'); if (!b) return; giftPlan = b.dataset.giftPlan; draw(); $('gift-plans').querySelector('[aria-checked="true"]').focus({ preventScroll: true }); };
+  $('gift-plans').onkeydown = e => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!step) return;
+    e.preventDefault(); const at = FRIXION_SUB_LIST.findIndex(p => p.id === giftPlan), n = FRIXION_SUB_LIST.length;
+    giftPlan = FRIXION_SUB_LIST[(at + step + n) % n].id; draw(); $('gift-plans').querySelector('[aria-checked="true"]').focus();
+  };
+  $('gift-mine').onclick = () => { closeModal('gift-modal'); goHomePage('bank', 'gubby'); };
+  $('confirm-gift-premium').onclick = () => giftSubTo(username, giftPlan, draw);
+  draw(); openModal('gift-modal');
+  if (typeof window.bankLoadGubbySummary === 'function') window.bankLoadGubbySummary(true).then(draw).catch(() => {});
 }
 
 // ============================================================
@@ -10453,7 +10488,7 @@ function openGiftModal(username) {
 // and Edit Profile opens the bar over the window. A new tab is a .pt-tab button and a .pt-pane (pt-<name>) in index.html.
 // ============================================================
 const PA_ICON = {
-  orb: '<svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="8.5" fill="currentColor"/><circle cx="9.2" cy="9.2" r="2.4" fill="var(--bg-floating, #111)" opacity=".55"/></svg>',
+  orb: `<svg viewBox="0 0 24 24" width="15" height="15">${ORB_MARK}</svg>`,
   leaf: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19l7-7"/></svg>',
   msg: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.4A8 8 0 1 1 21 12z"/></svg>',
   check: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -10517,6 +10552,7 @@ function paintProfileLook(p, username) {
   const banner = $('profile-banner');
   banner.style.background = pic ? `center / cover no-repeat url("${pic}"), ${color}` : shopBanner ? bannerGradientCSS(shopBanner) : color;
   banner.classList.toggle('banner-anim', !pic && !!(shopBanner && shopBanner.animated));
+  banner.dataset.banner = !pic && shopBanner ? shopBanner.id : '';   // (profileBannerHole)
   paintProfileAvatar(p, username);
   const plate = nameplateById(p.equippedNameplate), plateBg = $('profile-nameplate-bg');
   plateBg.className = 'profile-nameplate-bg' + (plate && plate.cssClass ? ' ' + plate.cssClass : '') + (plate && plate.animated && !plate.cssClass ? ' nameplate-shimmer' : '');
@@ -10582,7 +10618,7 @@ function renderProfileActions(p, username, isSelf, isBot) {
   $('profile-gifts-btn').onclick = e => showButtonMenu(e.currentTarget, [
     { id: 'profile-orbgift-btn', label: 'Gift Orbs', run: away(() => openOrbGiftModal(username)) },
     { id: 'profile-gubbygift-btn', label: 'Gift Gubbys', run: away(() => openGubbyGiftModal(username)) },
-    { id: 'profile-gift-btn', label: 'Gift Premium', run: away(() => openGiftModal(username)) },
+    { id: 'profile-gift-btn', label: 'Gift Subscription', run: away(() => openGiftModal(username)) },
   ]);
   const garden = p.hideGarden !== true && p.tb && ((Number(p.tb.ggUnlocked) || 0) > 0 || (Array.isArray(p.tb.ggPlots) && p.tb.ggPlots.some(Boolean)));
   // Chess (v4.85): not with someone you blocked, an app account or an account that's gone
@@ -11060,7 +11096,7 @@ async function stageFile(file) {
   if (isImage && file.size > maxMb * 1024 * 1024) file = await shrinkImage(file, maxMb * 1024 * 1024);
   if (placeKey() !== place) return;   // (another chat was opened meanwhile: it isn't meant for that one)
   if (file.size > maxMb * 1024 * 1024) {
-    const more = maxMb === 5 || maxMb === 50 ? ' Frixion Premium doubles it.' : '';   // (the regular limits)
+    const more = maxMb === 5 || maxMb === 50 ? ' Frixion Plus doubles it.' : '';   // (the regular limits)
     toast(`${file.name} is over ${maxMb} MB.${more}`, 'error');
     return;
   }
@@ -11692,80 +11728,95 @@ $('sticker-btn').onclick = (e) => {
 };
 
 // ============================================================
-// GIFS (Tenor)
+// GIFS (KLIPY)
 // ============================================================
-// KLIPY's real API puts the key in the URL path and needs a customer_id
-// (their term for "your app's own user id" — Frixion's username works fine).
-// Their exact field names for the actual GIF URL inside each result aren't
-// fully confirmed here, so this tries a few likely shapes and logs the raw
-// item to the console if none of them match — check there if GIFs still
-// don't show up, and the real field name can be wired in precisely.
-function extractKlipyUrl(item) {
-  const f = item.file || item.files || {};
-  return (
-    (f.md && f.md.gif && f.md.gif.url) ||
-    (f.sm && f.sm.gif && f.sm.gif.url) ||
-    (f.hd && f.hd.gif && f.hd.gif.url) ||
-    (f.tiny && f.tiny.gif && f.tiny.gif.url) ||
-    (f.gif && f.gif.url) ||
-    (typeof f.gif === 'string' ? f.gif : null) ||
-    item.url ||
-    null
-  );
+// One page of 30 at a time; the next one loads while you scroll, until KLIPY has no more (before 2026-12-29 it stopped at 24, and every tile
+// loaded the full GIF). The tiles are KLIPY's small WebP previews on a tiny blurred picture, in boxes that already have the right shape, so
+// nothing jumps. What was loaded stays for 10 minutes. Sending uses the full GIF.
+// An answer: { result, data: { data: [{ slug, title, type, blur_preview, file: { hd|md|sm|xs: { gif|webp|jpg: { url, width, height, size } } } }], has_next } }
+const GIF_PAGE = 30, GIF_KEEP_MS = 600000, gifLists = new Map();   // search -> { items, seen, page, done, at }
+let gifList = null, gifLoad = null;
+const gifFile = (item, sizes, kinds) => { const f = item.file || {}; for (const s of sizes) for (const k of kinds) { const x = f[s] && f[s][k]; if (x && /^https:\/\//.test(x.url || '')) return x; } return null; };
+function gifItem(item) {
+  if (!item || item.type === 'ad') return null;
+  const md = gifFile(item, ['md'], ['gif']), full = (md && Number(md.size) < 6e6 && md) || gifFile(item, ['sm'], ['gif']) || md || gifFile(item, ['hd', 'xs'], ['gif']);
+  if (!full) return null;
+  const small = gifFile(item, ['sm', 'xs', 'md'], fxStill() ? ['jpg', 'webp', 'gif'] : ['webp', 'gif']) || full, w = Number(small.width) || Number(full.width) || 1, h = Number(small.height) || Number(full.height) || 1;
+  const blur = String(item.blur_preview || '');
+  return { url: full.url, small: small.url, ratio: Math.min(3, Math.max(.4, w / h)), title: String(item.title || 'GIF').slice(0, 120), blur: /^data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+$/.test(blur) ? blur : '' };
 }
-let gifSeq = 0;   // (a slow answer to an earlier search doesn't replace the newer one)
-async function klipySearch(query) {
-  const grid = $('gif-grid'), seq = ++gifSeq;
-  if (!GIF_API_KEY) {
-    grid.innerHTML = '<div class="ep-empty">GIF search needs a free KLIPY API key added in script.js (GIF_API_KEY).</div>';
-    return;
-  }
-  grid.innerHTML = '<div class="ep-empty">Searching…</div>';
+async function gifFetch(query, page, signal) {
+  const ask = async more => {
+    const q = new URLSearchParams({ ...(query ? { q: query } : {}), customer_id: myUid || 'frixion-guest', page, per_page: GIF_PAGE, ...more });
+    const res = await fetch(`https://api.klipy.com/api/v1/${GIF_API_KEY}/gifs/${query ? 'search' : 'trending'}?${q}`, { signal });
+    if (res.status === 429) throw Object.assign(new Error('busy'), { busy: true });
+    const d = await res.json().catch(() => null);
+    return res.ok && d && d.result !== false && d.data && Array.isArray(d.data.data) ? d.data : null;
+  };
+  const d = await ask({ format_filter: 'gif,webp,jpg' }) || await ask({});   // (a third of the size with the filter)
+  if (!d) throw new Error('failed');
+  return d;
+}
+function gifShow(query) {
+  query = query.toLowerCase();
+  let l = gifLists.get(query);
+  if (!l || Date.now() - l.at > GIF_KEEP_MS) { l = { query, items: [], seen: new Set(), page: 0, done: false, at: Date.now() }; }
+  gifLists.delete(query); gifLists.set(query, l);
+  if (gifLists.size > 12) gifLists.delete(gifLists.keys().next().value);
+  if (gifLoad) { gifLoad.stop.abort(); gifLoad = null; }
+  gifList = l;
+  const grid = $('gif-grid');
+  grid.innerHTML = '<div class="gif-cols"><div></div><div></div></div><div class="gif-more"></div>';
+  grid.scrollTop = 0;
+  gifDraw(l.items);
+  if (l.items.length) requestAnimationFrame(gifNear); else gifMore();
+}
+function gifDraw(items) {
+  const cols = [...$('gif-grid').querySelectorAll('.gif-cols > div')];
+  items.forEach(g => {
+    const b = document.createElement('button'), img = document.createElement('img'), c = (Number(cols[0].dataset.h) || 0) <= (Number(cols[1].dataset.h) || 0) ? cols[0] : cols[1];
+    b.type = 'button'; b.className = 'gif-thumb'; b.dataset.url = g.url; b.title = g.title; b.style.aspectRatio = g.ratio.toFixed(3);
+    if (g.blur) b.style.backgroundImage = `url("${g.blur}")`;
+    img.alt = g.title; img.loading = 'lazy'; img.decoding = 'async'; img.onload = () => b.classList.add('in'); img.src = g.small;
+    b.append(img); c.append(b); c.dataset.h = (Number(c.dataset.h) || 0) + 1 / g.ratio + .03;
+  });
+}
+async function gifMore(again) {
+  const l = gifList, more = $('gif-grid').querySelector('.gif-more');
+  if (!l || l.done || gifLoad || !more || (!again && more.querySelector('[data-gif-again]'))) return;   // (after a failure only the button asks again)
+  if (!GIF_API_KEY) { more.innerHTML = '<div class="ep-empty">GIF search needs a KLIPY API key in script.js (GIF_API_KEY).</div>'; return; }
+  const run = gifLoad = { list: l, stop: new AbortController() };
+  more.innerHTML = l.items.length ? '<i class="gif-wait"></i>' : `<div class="gif-ghosts">${[1.3, .9, 1, 1.5, 1.2, .8].map(r => `<i style="aspect-ratio:${r}"></i>`).join('')}</div>`;
+  let bad = null;
   try {
-    const customerId = encodeURIComponent(myUid || 'frixion-guest');
-    const endpoint = query
-      ? `https://api.klipy.com/api/v1/${GIF_API_KEY}/gifs/search?q=${encodeURIComponent(query)}&customer_id=${customerId}&per_page=24`
-      : `https://api.klipy.com/api/v1/${GIF_API_KEY}/gifs/trending?customer_id=${customerId}&per_page=24`;
-    const res = await fetch(endpoint);
-    const data = await res.json();
-    if (seq !== gifSeq) return;
-    if (data.result === false) {
-      console.warn('KLIPY error response:', data);
-      grid.innerHTML = '<div class="ep-empty">GIF search failed. See the browser console for details.</div>';
-      return;
-    }
-    const results = (data.data && data.data.data) || data.results || [];
-    if (results.length) console.log('KLIPY sample result (for wiring up the exact URL field if needed):', results[0]);
-    const urls = results.map(extractKlipyUrl);
-    grid.innerHTML = results.length
-      ? results.map((r, i) => urls[i] ? `<button type="button" class="gif-thumb" data-i="${i}"><img src="${esc(urls[i])}" alt=""></button>` : '').join('')
-      : '<div class="ep-empty">No GIFs found.</div>';
-    if (results.length && !urls.some(Boolean)) {
-      grid.innerHTML = '<div class="ep-empty">Found results but couldn\'t read their URLs. The sample result in the browser console shows the real field names.</div>';
-    }
-    grid.querySelectorAll('.gif-thumb').forEach((btn) => {
-      const url = urls[parseInt(btn.dataset.i, 10)];
-      btn.onclick = async () => {
-        $('gif-picker-panel').classList.add('hidden');
-        try {
-          await sendToCurrentConversation({
-            text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(),
-            gifUrl: url,
-          });
-        } catch (e) { toast(e.message || 'Could not send GIF.', 'error'); }
-      };
-    });
-  } catch (e) {
-    if (seq !== gifSeq) return;
-    console.warn('KLIPY search error:', e);
-    grid.innerHTML = '<div class="ep-empty">GIF search failed. See the browser console for details.</div>';
-  }
+    const d = await gifFetch(l.query, l.page + 1, run.stop.signal);
+    const fresh = d.data.map(gifItem).filter(g => g && !l.seen.has(g.url) && l.seen.add(g.url));
+    l.page++; l.items.push(...fresh); l.done = d.has_next !== true || !d.data.length;
+    if (gifList === l) gifDraw(fresh);
+  } catch (e) { if (e.name === 'AbortError') return; bad = e; }
+  if (gifLoad === run) gifLoad = null;
+  if (gifList !== l || !more.isConnected) return;
+  more.innerHTML = bad ? `<div class="ep-empty">${bad.busy ? 'Too many searches. Try again in a minute.' : 'GIFs could not be loaded.'}<button type="button" class="btn-secondary slim" data-gif-again>Try Again</button></div>` : l.items.length ? '' : '<div class="ep-empty">No GIFs found.</div>';
+  if (!bad) { if (l.items.length >= 300) eggFindOnce('allthegifs'); gifNear(); }
 }
+// (one and a half screens before the end)
+function gifNear() { const g = $('gif-grid'); if (g.offsetHeight && g.scrollTop + g.clientHeight * 2.5 > g.scrollHeight) gifMore(); }
+$('gif-grid').addEventListener('scroll', gifNear, { passive: true });
+$('gif-grid').addEventListener('click', async e => {
+  if (e.target.closest('[data-gif-again]')) { e.stopPropagation(); gifMore(true); return; }   // (the button goes away with the click, which would count as one outside the window)
+  const b = e.target.closest('.gif-thumb'); if (!b) return;
+  $('gif-picker-panel').classList.add('hidden');
+  try {
+    await sendToCurrentConversation({ text: '', uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp(), gifUrl: b.dataset.url });
+  } catch (x) { toast(x.message || 'Could not send GIF.', 'error'); }
+});
 let gifSearchDebounce = null;
 $('gif-search').addEventListener('input', () => {
   clearTimeout(gifSearchDebounce);
-  gifSearchDebounce = setTimeout(() => klipySearch($('gif-search').value.trim()), 350);
+  gifSearchDebounce = setTimeout(() => gifShow($('gif-search').value.trim()), 250);
 });
+// Trending GIFs start loading when the pointer reaches the button, so they're mostly there when it opens
+$('gif-btn').addEventListener('pointerenter', () => { if ($('gif-picker-panel').classList.contains('hidden')) { const l = gifLists.get(''); if (!l || Date.now() - l.at > GIF_KEEP_MS) gifShow(''); } });
 $('gif-btn').onclick = (e) => {
   e.stopPropagation();
   $('emoji-picker-panel').classList.add('hidden');
@@ -11774,7 +11825,7 @@ $('gif-btn').onclick = (e) => {
   $('composer-action-menu').classList.add('hidden');
   const willOpen = $('gif-picker-panel').classList.contains('hidden');
   $('gif-picker-panel').classList.toggle('hidden');
-  if (willOpen) { $('gif-search').value = ''; klipySearch(''); placePicker('gif-picker-panel'); }
+  if (willOpen) { $('gif-search').value = ''; if (!gifList || gifList.query || !gifLoad) gifShow(''); placePicker('gif-picker-panel'); }
 };
 document.addEventListener('click', (e) => {
   if (!$('sticker-picker-panel').contains(e.target) && !e.target.closest('#sticker-btn')) $('sticker-picker-panel').classList.add('hidden');
@@ -15462,6 +15513,8 @@ function messageLineHTML(m, canDelete) {
     ? purgeResultHTML(m)
     : m.wordle
     ? wordleCardHTML(m)
+    : subGiftCardHTML(m)
+    ? subGiftCardHTML(m)
     : (m.text ? `<span class="msg-text">${msgTextHTML(m)}</span>${m.edited ? `<span class="edited-tag">(edited)</span>` : ''}` : '') +
       (m.venionDeletedText ? `<span class="msg-text is-venion-deleted">${msgTextHTML({ ...m, text: m.venionDeletedText })}</span>` : '') +
       (m.forwarded ? forwardedCardHTML(m.forwarded) : '') +
@@ -19665,9 +19718,9 @@ const CLANKER_MODEL_KEY = 'frixion_clanker_model_v1';
 const CLANKER_MODELS = [
   { id: 'sapphire-4-flux', name: 'Sapphire 4 Flux' },
   { id: 'sapphire-4-bolt', name: 'Sapphire 4 Bolt' },
-  { id: 'sapphire-4-null', name: 'Sapphire 4 Null (Premium)' },
-  { id: 'sapphire-4-core', name: 'Sapphire 4 Core (Premium)' },
-  { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark (Premium)' },
+  { id: 'sapphire-4-null', name: 'Sapphire 4 Null (Plus)' },
+  { id: 'sapphire-4-core', name: 'Sapphire 4 Core (Plus)' },
+  { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark (Plus)' },
 ];
 function clankerModelId() {
   try {
@@ -21153,82 +21206,71 @@ $('code-reveal-copy').onclick = () => {
   navigator.clipboard.writeText($('code-reveal-text').textContent).then(() => toast('Code copied.')).catch(() => {});
 };
 
-// Pays for a Premium code and creates it in one transaction: the Orbs are checked and taken at the same moment the code is
-// made, so clicking twice (or two open tabs) can't spend the same Orbs twice or push the balance below zero.
-// byServer: see giftsByServer.
-let premiumPurchaseBusy = false;
-async function buyPremiumCode(days, gift, byServer) {
-  if (premiumPurchaseBusy) throw new Error('busy');
-  premiumPurchaseBusy = true;
-  try {
-    if (byServer) return (await orbsCall('code', { gift: true })).code;
-    await flushEarn();   // Orbs a game just paid count too
-    const userRef = db.collection('users').doc(myUid);
-    let code = null;
-    for (let tries = 0; tries < 5 && !code; tries++) {
-      const candidate = genRedeemCode();
-      const codeRef = db.collection('redeemCodes').doc(candidate);
-      code = await db.runTransaction(async tx => {
-        const [me, existing] = await Promise.all([tx.get(userRef), tx.get(codeRef)]);
-        if (existing.exists) return null;                  // that random code is taken: try another
-        const inf = hasInfiniteOrbs(me.data());    // infinite Orbs (v4.64) pay nothing
-        if (!inf && ((me.data() || {}).orbs || 0) < PREMIUM_COST_ORBS) throw new Error('not-enough-orbs');
-        // a gift also counts toward the Gifting badge (v4.65), in the same write that pays for it, which is the only way
-        // the rules let that count go up (infinite Orbs pay nothing, so they don't count)
-        if (!inf) tx.update(userRef, { orbs: FieldValue.increment(-PREMIUM_COST_ORBS), ...(gift ? { 'stats.giftsGiven': FieldValue.increment(1) } : {}) });
-        tx.set(codeRef, { code: candidate, type: 'premium', value: days, createdBy: myUid, bought: true, gifted: !!gift, maxUses: 1, uses: 0, usedBy: [], redeemedBy: null, createdAt: FieldValue.serverTimestamp(), redeemedAt: null });
-        return candidate;
-      });
-    }
-    if (!code) throw new Error('Could not make a code. Try again.');
-    return code;
-  } finally { premiumPurchaseBusy = false; }
-}
-// Code redemption and Premium gifting (Subscriptions tab handles plans with GubbyCoin)
-
-async function giftPremiumTo(recipientUsername) {
-  if (typeof bankGuardAction === 'function' && !bankGuardAction('gift Frixion Premium')) return;
-  await flushEarn();
-  const fresh = (await db.collection('users').doc(myUid).get()).data();
-  if (!hasInfiniteOrbs(fresh) && (fresh.orbs || 0) < PREMIUM_COST_ORBS) { toast(`You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.`); return; }
-  const days = Math.round(PREMIUM_DURATION_MS / 86400000);
-  closeModal('gift-modal');
-  confirmAction({
-    title: 'Gift Frixion Premium', body: `Gift Frixion Premium to ${recipientUsername} for ${PREMIUM_COST_ORBS} Orbs?`,
-    confirmLabel: 'Gift Premium', danger: false,
-    onConfirm: async () => {
+let subGiftBusy = false;
+let subGiftOnce = null;
+async function giftSubTo(to, planId, redraw) {
+  if (subGiftBusy || (typeof bankGuardAction === 'function' && !bankGuardAction('gift a subscription'))) return;
+  const plan = FRIXION_SUB_PLANS[planId], who = displayNameOf(profileCache[to] || { username: to });
+  subGiftBusy = true; redraw();
   let code = null;
   try {
     // the DM first: someone who blocked you can't get the code, so nothing is paid
     let ref;
     try {
-      const dm = await dmWith(recipientUsername), dsnap = dm.snap;
+      const dm = await dmWith(to), dsnap = dm.snap;
       ref = dm.ref;
-      if (!dsnap.exists) await ref.set({ participants: [myUid, recipientUsername], autoDelete: true, createdAt: FieldValue.serverTimestamp() });
-      else if (!realOwner() && (dsnap.data().blockedBy || []).includes(recipientUsername)) throw Object.assign(new Error('blocked'), { code: 'permission-denied' });
-    } catch (e) { toast(e.code === 'permission-denied' ? `You can't message ${recipientUsername}, so you can't gift them Premium. Nothing was charged.` : 'Something went wrong. Nothing was charged.', 'error'); return; }
-    try { code = await buyPremiumCode(days, true, giftsByServer(fresh)); } catch (e) {
-      if (e.message === 'busy') return;
-      toast(e.message === 'not-enough-orbs' ? `You need ${PREMIUM_COST_ORBS} Orbs to gift Premium.` : e.status ? e.message : 'Something went wrong.', 'error');
-      return;
-    }
-    const text = `Gifted Frixion Premium. Redeem this code in Settings > Frixion App for ${days} days: ${code}`;
-    const sent = await addConvMessage(ref, { text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, { text: 'Gifted Frixion Premium', username: myProfile.username });
+      if (!dsnap.exists) await ref.set({ participants: [myUid, to], autoDelete: true, createdAt: FieldValue.serverTimestamp() });
+      else if (!realOwner() && (dsnap.data().blockedBy || []).includes(to)) throw Object.assign(new Error('blocked'), { code: 'permission-denied' });
+    } catch (e) { toast(e.code === 'permission-denied' ? `You can't message ${who}, so you can't gift them a subscription. Nothing was charged.` : 'Something went wrong. Nothing was charged.', 'error'); return; }
+    // (one word for each gift: when the answer gets lost, asking again gives the same code and costs nothing more)
+    if (!subGiftOnce || subGiftOnce.to !== to || subGiftOnce.plan !== planId) subGiftOnce = { to, plan: planId, once: [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('') };
+    const ask = () => orbsCall('bank', { action: 'sub_gift', ...subGiftOnce });
+    const r = await ask().catch(e => { if (e.status && e.status < 500) throw e; return new Promise(go => setTimeout(go, 1500)).then(ask); });
+    code = r.code; subGiftOnce = null;
+    if (typeof window.bankApplyGubbyPayload === 'function') window.bankApplyGubbyPayload(r);
+    if (typeof bankRefresh === 'function') bankRefresh();
+    closeModal('gift-modal');
+    const text = subGiftText(r.planName, code);
+    const sent = await addConvMessage(ref, { text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, { text: `Gifted ${r.planName}`, username: myProfile.username });
     code = null;   // (they have it now)
     pushOut({ kind: 'dm', id: ref.id, mid: sent.id });
-    toast(`Gifted Premium to ${recipientUsername}.`);
-    closeModal('gift-modal');
+    toast(`Gifted ${r.planName} to ${who}.`);
   } catch (e) {
-    if (code) showCodeModal(code, `The message to ${recipientUsername} could not be sent. Give them this code yourself.`);   // (it's paid for)
-    else toast('Something went wrong.', 'error');
-  }
-    },
-  });
+    if (code) showCodeModal(code, `The message to ${who} could not be sent. Give them this code for 1 month of ${plan.name} yourself.`);   // (it's paid for)
+    else toast(e.message || 'Something went wrong.', 'error');
+  } finally { subGiftBusy = false; redraw(); }
 }
+// The DM is plain text, so notifications and old pages can read it too. Here it's a card.
+const subGiftText = (planName, code) => `Gifted you ${planName} for 1 month. Code: ${code}`;
+const SUB_GIFT_RE = /^Gifted you Frixion (Go|Plus|Pro|Ultra|Max) for 1 month\. Code: (FRX-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4})$/;
+const usedGiftCodes = () => { try { const l = JSON.parse(localStorage.getItem('frixion_gift_codes')); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
+function subGiftCardHTML(m) {
+  const g = m.edited ? null : SUB_GIFT_RE.exec(m.text || ''); if (!g) return '';
+  const gone = usedGiftCodes().includes('!' + g[2]), used = gone || usedGiftCodes().includes(g[2]), mine = m.uid === myUid;
+  return `<div class="sub-gift is-${g[1].toLowerCase()}"><svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke-linejoin="round" aria-hidden="true"><path class="sg-box" d="M8 22h32v19a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2z"/><path class="sg-lid" d="M5 15h38v8H5z"/><path class="sg-tie" d="M20.500 15h7v28h-7zM24 15c-3-8-13-11-14-5-.6 4 7 5 14 5zm0 0c3-8 13-11 14-5 .6 4-7 5-14 5z"/></svg>
+    <div class="sg-text"><b>Frixion ${g[1]}</b><span>1 month</span><code>${g[2]}</code></div>${mine ? '' : `<button type="button" class="btn-accent-inline slim" data-gift-code="${g[2]}"${used ? ' disabled' : ''}>${gone ? 'Unavailable' : used ? 'Redeemed' : 'Redeem'}</button>`}</div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest && e.target.closest('[data-gift-code]');
+  if (!b || b.disabled || (typeof bankGuardAction === 'function' && !bankGuardAction('redeem codes'))) return;
+  const code = b.dataset.giftCode; let used = false, gone = false;
+  b.disabled = true;
+  try { await redeemWith(code); used = true; } catch (x) { used = gone = x.status === 404; toast(x.message || 'Something went wrong.', 'error'); }
+  if (used) try { localStorage.setItem('frixion_gift_codes', JSON.stringify([...usedGiftCodes().filter(c => c !== code), (gone ? '!' : '') + code].slice(-60))); } catch (x) {}
+  document.querySelectorAll(`[data-gift-code="${code}"]`).forEach(x => { x.disabled = used; if (used) x.textContent = gone ? 'Unavailable' : 'Redeemed'; });
+});
 
 // The server (functions/api/admin/code) checks the code, marks it used and gives the reward in one go, so a code can only
 // ever pay out once, even if the button is pressed twice or two people try the same code at the same moment (v4.57: a
-// page can't add Orbs or Premium time to itself).
+// page can't add Orbs or subscription time to itself).
+async function redeemWith(code) {
+  const r = await orbsCall('code', { code });
+  if (r.type === 'orbs') { toast(`+${r.value} Orbs redeemed.`); return; }
+  if (r.subPlan) Object.assign(myProfile, { subPlan: r.subPlan, subUntil: r.subUntil, premiumUntil: r.premiumUntil, subAutoRenew: r.subAutoRenew, subMigrated: true });
+  toast(r.gift && r.gift !== r.plan ? `${r.gift} redeemed. Your ${r.plan} got ${fmtSubRemaining(r.addedMs)} longer.` : r.subUntil ? `${r.plan} is active until ${premiumUntilText(r.subUntil, { month: 'short', day: 'numeric', year: 'numeric' })}.` : `Frixion Plus extended by ${r.value} days.`);
+  renderSelfPanel(); updateEarnLeft(); renderSubscriptionsIfOpen();
+  if (window.FxSeason) FxSeason.load();   // (Seasonal Pass+ and more XP come with it)
+}
 async function redeemCode() {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('redeem codes')) return;
   const code = ($('redeem-code-input').value || '').trim().toUpperCase();
@@ -21241,8 +21283,7 @@ async function redeemCode() {
   try {
     // some codes are easter eggs (v4.62): those go to the egg check instead
     if (await eggCodeCheck(code)) { $('redeem-code-input').value = ''; return; }
-    const result = await orbsCall('code', { code });
-    toast(result.type === 'orbs' ? `+${result.value} Orbs redeemed.` : `Frixion Premium extended by ${result.value} days.`);
+    await redeemWith(code);
     $('redeem-code-input').value = '';
     renderCodesView();
   } catch (e) { $('redeem-code-error').textContent = e.message || 'Something went wrong.'; }
@@ -22760,7 +22801,7 @@ function fxTextHTML(text, fx) {
 // SHOP — Featured, Avatar Decorations, Nameplates, Profile Effects, and
 // Profile Frames are all functional.
 // ============================================================
-function orbIconSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="9" cy="9" r="2.6" fill="#fff" opacity=".55"/></svg>`; }
+function orbIconSVG(size) { return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ORB_MARK}</svg>`; }
 
 // An avatar item's picture. One without (its picture couldn't be made) gets the F6 body, drawn flat.
 const AVATAR_FIGURE = `<svg viewBox="-1 -1 42 54.5" class="av-figure" aria-hidden="true">${[[13.75, 0, 12.5, 12.5], [10, 12.5, 20, 20], [0, 12.5, 10, 20], [30, 12.5, 10, 20], [10, 32.5, 10, 20], [20, 32.5, 10, 20]].map(([x, y, w, h]) => `<rect x="${x + 0.4}" y="${y + 0.4}" width="${w - 0.8}" height="${h - 0.8}" rx="1.5"/>`).join('')}</svg>`;
@@ -22986,7 +23027,7 @@ const BUFFS = [
   { id: 'jackpot', cat: 'gambling', name: 'Jackpot', max: 5, need: [10, 30, 60, 100, 150], unit: 'games', what: t => `Wins pay 0.${t}% more`, how: 'Play Casino games. The more you play today, the higher it goes. It runs out when you stop.' },
   { id: 'grace', cat: 'gambling', name: 'Welcoming Grace', max: 2, what: t => `${t === 1 ? '0.6' : '1.25'}% chance to get a lost bet back`, how: 'Invite people to Frixion. Everyone who joins with your code starts or raises it once, with your next Casino game.' },
   { id: 'streak', cat: 'gambling', name: 'Orb Streaker', max: 5, what: t => `${['0.15', '0.3', '0.45', '0.6', '0.75'][t - 1]}% chance that a win pays double`, how: 'Win Casino games. Each win raises it.' },
-  { id: 'magnet', cat: 'gaming', name: 'Orb Magnet', max: 4, need: [500, 2000, 5000, 10000], unit: 'Orbs', what: t => `${t * 20}% more Orbs from games`, how: 'Earn Orbs from Frixion\'s games. It stays within your daily limit and runs out when you stop.' },
+  { id: 'magnet', cat: 'gaming', name: 'Orb Magnet', max: 4, need: [500, 2000, 5000, 10000], unit: 'Orbs', what: t => `${t * 20}% more Orbs from games`, how: 'Earn Orbs from Frixion\'s games. Cashing out in Grow a Garden and Cookie Clicker counts. It stays within your daily limit and runs out when you stop.' },
   { id: 'ghost', cat: 'mischief', name: 'Ghost Cloner', max: 5, what: t => `${t * 4}% chance of ghost Orbs every 5 seconds`, how: 'Launder Orbs to accounts. Laundering the same amount or more raises it. Ghost Orbs are 1% of your unlaundered stash (at most 500 at once and 10,000 a day), and each time adds 1% FBI heat.' },
   { id: 'gear', cat: 'mischief', name: 'Gear Enhancement', max: 5, what: t => `2FA target ${t * 10}% wider and ${t * 5}% slower${t > 2 ? ', one byte less to sort' : ''}`, how: 'Hack cards with your consoles. Each card you crack raises it.' },
   { id: 'cloak', cat: 'mischief', name: 'Invisibility Cloak', max: 1, what: () => 'Only a card freeze still stops your hacks', how: 'Break out of jail by hitting the window open, without bail, tickets or another way out.' },
@@ -25612,11 +25653,11 @@ async function renderAdminCodesList() {
       if (u.maxUses === 1) return u.uses ? 'Used by ' + esc(u.usedBy[0] || r.redeemedBy || '?') : 'Unused';
       return u.maxUses === 0 ? `${u.uses} used · unlimited` : `${u.uses}/${u.maxUses} used`;
     };
-    const giftNote = hiddenGifts ? `<div class="ab-note" style="padding:6px 4px;opacity:.75;">${hiddenGifts} gifted Premium ${hiddenGifts === 1 ? 'code' : 'codes'} hidden.</div>` : '';
+    const giftNote = hiddenGifts ? `<div class="ab-note" style="padding:6px 4px;opacity:.75;">${hiddenGifts} gifted ${hiddenGifts === 1 ? 'code' : 'codes'} hidden.</div>` : '';
     wrap.innerHTML = (rows.length ? rows.map(r => `
       <div class="admin-row" style="cursor:default;"${codeUsage(r).usedBy.length > 1 ? ` title="${esc('Redeemed by ' + codeUsage(r).usedBy.join(', '))}"` : ''}>
         <span class="ar-name" style="font-family:monospace;">${esc(r.code)}</span>
-        <span class="ab-note">${r.type === 'premium' ? esc(r.value) + 'd Premium' : esc(r.value) + ' Orbs'}</span>
+        <span class="ab-note">${r.type === 'premium' ? esc(r.value) + 'd Plus' : esc(r.value) + ' Orbs'}</span>
         <span class="${codeUsage(r).usedUp ? 'ban-tag' : 'op-tag'}">${usageLabel(r)}</span>
       </div>`).join('') : '<div class="empty">No codes generated yet.</div>') + giftNote;
   } catch (e) { wrap.innerHTML = '<div class="empty">Could not load codes.</div>'; }
@@ -27882,7 +27923,7 @@ async function renderAdminActions() {
   queueMicrotask(() => { renderCoOwnerBlock(wrap, u); renderOwnerGrantBlock(wrap, u); });
   wrap.innerHTML = `
     <div class="admin-sel-head">${avatarHTML(44, u.avatarColor, initials(u.username), null, u.avatarUrl)}<div><div class="as-name">${nameSpan(esc(u.username))}${roleTag(u)}</div><div class="as-sub">${ban.banned ? ('Banned: ' + esc(ban.reason)) : 'Not banned'}</div></div></div>
-    ${punish ? '' : '<div class="ab-note admin-same-rank">Same rank as you. You can change their Orbs, Premium, Shop items and badges. Banning, timing out, ranks and deleting need a higher rank.</div>'}
+    ${punish ? '' : '<div class="ab-note admin-same-rank">Same rank as you. You can change their Orbs, subscription, Shop items and badges. Banning, timing out, ranks and deleting need a higher rank.</div>'}
     <div class="admin-block">
       <div class="ab-title">Orbs · Balance: ${orbsLabel(u)}</div>
       <div class="ab-row">
@@ -27918,7 +27959,7 @@ async function renderAdminActions() {
       <div class="ab-note" id="admin-xp-note" style="margin-top:6px;">Any whole number. Inf gives the most a pass can hold. XP boosts don't change it. Only the Owner can give XP.</div>
     </div>` : ''}
     <div class="admin-block">
-      <div class="ab-title">Frixion Premium · ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}</div>
+      <div class="ab-title">${activeSubPlan(u) ? esc(activeSubPlan(u).name) : 'Subscription'} · ${isPremium(u) ? (premiumUntilText(u.premiumUntil) ? 'Active until ' + premiumUntilText(u.premiumUntil) : 'Active forever') : 'Not active'}</div>
       <div class="ab-row">
         <input id="admin-premium-days" type="number" min="1" placeholder="Days" class="fld-input">
         <button class="btn-accent-inline slim" id="admin-premium-grant">Grant</button>
@@ -28105,15 +28146,15 @@ async function adminAdjustPremium(username, sign) {
         await db.collection('users').doc(username).update({ subUntil: until, premiumUntil: until });
       }
     } else if (sign > 0) {
-      toast('Only a Co-Owner or the Owner can give Premium time.', 'error'); return;
+      toast('Only a Co-Owner or the Owner can give subscription time.', 'error'); return;
     } else {
       const base = isPremium(u) ? u.premiumUntil : Date.now();
       const newUntil = Math.max(Date.now() - 1, base - days * 86400000);
       await db.collection('users').doc(username).update({ premiumUntil: newUntil });
     }
-    toast(`${sign > 0 ? 'Granted' : 'Removed'} ${days} days of Premium ${sign > 0 ? 'to' : 'from'} ${username}.`);
+    toast(`${sign > 0 ? 'Granted' : 'Removed'} ${days} days of subscription time ${sign > 0 ? 'to' : 'from'} ${username}.`);
     renderAdminActions();
-  } catch (e) { toast('Could not update Premium.', 'error'); }
+  } catch (e) { toast('Could not update the subscription.', 'error'); }
 }
 
 // Set To (v4.66, request 41): the balance becomes exactly that number (0 and below too). The Equilibrium Button (request
@@ -28519,6 +28560,10 @@ const CAP = '<span class="orb-ic"></span>';
 let UC = {};
 let currentGameId = null;
 let settledOrbs = 0;      // the Orb balance as of the last write this layer made
+// What games count with. In a balance past this (or an infinite one) single Orbs get lost in the number, so what a game paid was
+// never sent and didn't count for Orb Magnet (2026-12-29). Games count on from here instead; refreshCaps() still shows the real one.
+const COINS_TOP = 2 ** 52;
+const gameCoins = p => Math.min(COINS_TOP, (p && p.orbs) || 0) + pendingOrbs();
 let gameStateOwner = null;
 
 const gameDefaults = () => ({
@@ -28630,7 +28675,7 @@ function syncGameState(profile) {
     for (const g in GAME_SYNC) if (UC[g + 'Rev']) { gameRevs[g] = String(UC[g + 'Rev']); gameSeen.add(gameRevs[g]); }
     startCookieEngine();
   } else syncGames(profile.tb);
-  UC.coins = settledOrbs = (profile.orbs || 0) + pendingOrbs();
+  UC.coins = settledOrbs = gameCoins(profile);
   refreshCaps();
 }
 
@@ -28641,7 +28686,7 @@ function stopGameEngines() {
 }
 
 function refreshCaps() {
-  document.querySelectorAll('.fg-orbs').forEach(e => { e.textContent = fmtOrbs(UC.coins); });
+  document.querySelectorAll('.fg-orbs').forEach(e => { e.textContent = UC.coins >= COINS_TOP ? orbsLabel(myProfile) : fmtOrbs(UC.coins); });
   updateEarnLeft();
 }
 
@@ -28693,7 +28738,7 @@ function pendingOrbs() { return earnFor === myUid ? earnQueued + (earnBatch ? ea
 function hasOrbsFor(n) { return !!(myProfile && (hasInfiniteOrbs(myProfile) || (myProfile.orbs || 0) + pendingOrbs() >= n)); }
 function settleOrbs() {
   if (!myProfile || gameStateOwner !== myUid) return;
-  UC.coins = settledOrbs = (myProfile.orbs || 0) + pendingOrbs();
+  UC.coins = settledOrbs = gameCoins(myProfile);
   refreshCaps();
 }
 // What games pay is gathered for a moment and sent together, so a game that pays often makes one request.
@@ -29256,6 +29301,7 @@ function cashOutCookies(){
       refreshCaps();
       if(currentGameId==='cookie'){ renderCookieShop(); updateCookieView(); }
       showToast('Cashed out '+fmtOrbs(paid)+' Orbs. New run started.');
+      flushEarn();   // (right away: it counts for Orb Magnet)
     }
   });
   });
@@ -30392,6 +30438,7 @@ async function ggCashOut(){
     await p;
     refreshCaps(); updateGGBank(); renderGGShop();
     showToast('Cashed out '+fmtOrbs(caps)+' Orb'+(caps>1?'s':'')+'!');
+    await flushEarn();   // (right away: it counts for Orb Magnet)
   } finally { ggCashing=false; }
 }
 function ggFloat(i, text, mut){
@@ -34292,7 +34339,7 @@ const EGGS = [
   { id: 'equilibrium', t: 'm', name: 'Equilibrium', how: 'Land on exactly 0 Orbs: spend or bet down to nothing, or have staff press the Equilibrium Button on you.', hint: 'Nothing left, nothing owed.' },
   { id: 'mazeflawless', t: 'h', name: 'Flawless Run', how: 'Clear 10 Mouse Maze levels in a row without touching anything, in one go.', hint: 'Ten mazes, not one touch.' },
   { id: 'quickflip', t: 'e', name: 'Make Up Your Mind', how: 'Open and close something with its Quick Open shortcut 5 times within 10 seconds (Settings, for one).', hint: 'Open it, close it, open it...' },
-  { id: 'rainbowname', t: 'm', name: 'Full Spectrum', how: 'Save a name gradient with all 8 colors (Premium: Edit Profile).', hint: 'A name can hold eight colors.' },
+  { id: 'rainbowname', t: 'm', name: 'Full Spectrum', how: 'Save a name gradient with all 8 colors (Frixion Plus: Edit Profile).', hint: 'A name can hold eight colors.' },
   // v4.67
   { id: 'seedcheck', t: 'm', name: 'Trust, But Verify', how: 'In the Casino, open Provably Fair, change seeds, then Check a bet and see it match.', hint: 'Checking is free.' },
   { id: 'bigbet', t: 'h', name: 'High Roller', how: 'Bet 1,000,000 Orbs or more on one Casino game.', hint: 'High rollers get noticed.' },
@@ -34301,7 +34348,7 @@ const EGGS = [
   // v4.68
   { id: 'sixseven', t: 'e', name: 'Six Seven', how: 'Gift someone exactly 67 Orbs (Gift Orbs on their profile).', hint: 'Some numbers make people laugh.' },
   { id: 'gardentour', t: 'm', name: 'Garden Tour', how: 'Visit 3 different people\'s gardens in Grow a Garden (Visit a Garden, or Visit Garden on a profile).', hint: 'The neighbors grow things too.' },
-  { id: 'maxedout', t: 'h', name: 'Maxed Out', how: 'Get every Orb games can give you in one day (20,000, or 100,000 with Premium).', hint: 'There\'s a limit. Reach it.' },
+  { id: 'maxedout', t: 'h', name: 'Maxed Out', how: 'Get every Orb games can give you in one day (20,000, or more with a subscription).', hint: 'There\'s a limit. Reach it.' },
   // v4.69
   { id: 'longwinded', t: 'h', name: 'Long-Winded', how: 'Record a voice message until the recorder stops you (3 minutes).', hint: 'Keep talking. The recorder will tell you when to stop.' },
   { id: 'midnightevent', t: 'm', name: 'Midnight Meetup', how: 'Make a server event that starts at exactly midnight.', hint: 'Start an event at 12:00 sharp. The other 12:00.' },
@@ -34310,7 +34357,7 @@ const EGGS = [
   // v4.70
   { id: 'keepout', t: 'e', name: 'Keep Out', how: 'Turn off "Let people visit my garden" in Settings, Privacy.', hint: 'Some gardens have a fence.' },
   { id: 'glassphone', t: 'm', name: 'Glass Phone', how: 'Turn on Liquid glass on a phone.', hint: 'Glass looks better in your hand.' },
-  { id: 'forever', t: 'm', name: 'To Infinity', how: 'Open the profile of someone whose Premium never ends.', hint: 'Some Premium never runs out.' },
+  { id: 'forever', t: 'm', name: 'To Infinity', how: 'Open the profile of someone whose subscription never ends.', hint: 'Some subscriptions never run out.' },
   // v4.71
   { id: 'smoothplate', t: 'e', name: 'Smooth Edges', how: 'Equip one of Frixion\'s own nameplates (not a staff-made one) in the Shop.', hint: 'Round corners suit everyone.' },
   { id: 'freshpaint', t: 'm', name: 'Fresh Paint', how: 'Equip 3 different bought themes within 2 minutes.', hint: 'Try a few coats before the paint dries.' },
@@ -34434,6 +34481,7 @@ const EGGS = [
   { id: 'honestanswer', t: 'm', name: 'Honest Answer', how: 'Answer a question in a job interview with only the word "money".', hint: 'Why do you want this job? One word is enough.' },
   { id: 'youarefired', t: 'm', name: 'Fired', how: 'Get 3 warnings in a job.', hint: 'Three bad shifts have an end.' },
   { id: 'wholemarket', t: 'h', name: 'The Whole Market', how: 'Own stocks of all 12 companies at the same time.', hint: 'A dozen companies. Don\'t pick one.' },
+  { id: 'allthegifs', t: 'm', name: 'Scrolled Too Far', how: 'Scroll through 300 GIFs of one search in the GIF picker.', hint: 'The GIFs don\'t stop at the first page any more.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -34855,6 +34903,7 @@ function eggEffect(id, first) {
     case 'honestanswer': eggToast('At least it\'s the truth.'); return;
     case 'youarefired': return eggCutscene(['Pack your things.', 'The bench is still free.'], { title: 'FIRED', cls: 'egg-cut-red' });
     case 'wholemarket': eggParticles('confetti', 5000); eggToast('One of each.'); return;
+    case 'allthegifs': eggToast('300 GIFs, and you still didn\'t pick one.'); return;
     case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
@@ -35014,6 +35063,7 @@ const EGG_GROUPS = [
   ['Buffs (December 2026)', ['handful', 'downtozero']],
   ['The Shop\'s bar and a fork (December 2026)', ['colormatch', 'silverware']],
   ['Jobs (December 2026)', ['pigeon', 'honestanswer', 'youarefired', 'wholemarket']],
+  ['GIFs (December 2026)', ['allthegifs']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

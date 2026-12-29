@@ -170,7 +170,7 @@ function iceScene() {
 }
 
 // ---------- Small art: Orbs, GubbyCoin, XP ----------
-const orbBall = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#f0b232"/><path d="M${r1(x - r * .92)} ${r1(y + r * .38)}a${r} ${r} 0 0 0 ${r1(r * 1.84)} 0a${r1(r * 1.15)} ${r1(r * 1.15)} 0 0 1 ${r1(-r * 1.84)} 0z" fill="#b97708"/><circle cx="${r1(x - r * .32)}" cy="${r1(y - r * .34)}" r="${r1(r * .27)}" fill="#fff" opacity=".8"/>`;
+const orbBall = (x, y, r) => `<g transform="translate(${r1(x - r * 1.132)} ${r1(y - r * 1.132)}) scale(${(r / 10.6).toFixed(3)})" color="#f0b232"><path fill="currentColor" fill-rule="evenodd" d="M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z"/></g>`;
 function rewardArt(r, size) {
   const svg = inner => `<svg class="sv-art" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true">${inner}</svg>`;
   if (!r) return '';

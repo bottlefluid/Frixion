@@ -1,4 +1,4 @@
-// v4.93 in the page: forwarded messages (the database writes the card), gifted Premium with infinite Orbs, and what an Admin's Reset
+// v4.93 in the page: forwarded messages (the database writes the card), gifted subscriptions, and what an Admin's Reset
 // puts back on a built-in Shop item. Also runs with the SQL up to 025 (SQL_UPTO=25), where a forward goes the way it did before.
 const { check, until, doc, put, patch, sql } = T;
 const hideModals = () => document.querySelectorAll('.modal-overlay:not(.hidden)').forEach(m => m.classList.add('hidden'));
@@ -68,38 +68,34 @@ if (NEW_SQL) {
   check('a page from before v4.93 is told to reload', old === 'Reload Frixion to forward messages.', old);
 }
 
-// ---------- 2. Gifted Premium with infinite Orbs ----------
-const TEN = 'With infinite Orbs you can gift it 10 times a day.';
-openGiftModal('Nova');
-check('staff see nothing about a limit', $('gift-modal-desc').textContent === 'Send Frixion Premium to Nova.', $('gift-modal-desc').textContent);
-hideModals();
-await patch('users/Sumi', { infOrbs: true, op: false, coowner: false });
+// ---------- 2. Gifting a subscription ----------
+await patch('users/Sumi', { op: false, coowner: false });
 check('Sumi logs in', await T.login('Sumi'));
-await until(() => myProfile && myProfile.infOrbs === true && platformRank(myProfile) === 0, 6000);
 hideModals();
-const orbs = (await doc('users/Sumi')).orbs, gift = async () => { const go = $('confirm-gift-premium').onclick(); await go; await T.confirm(); };
+const mainCard = (await orbsCall('bank', { action: 'summary' })).cards.find(c => c.isMain).id, inCard = async () => (await doc('referralCodes/bank_card_' + mainCard)).gubbyUnits;
+await orbsCall('bank', { action: 'set_default_method', cardId: mainCard });
+await patch('referralCodes/bank_card_' + mainCard, { gubbyUnits: '15300000000' });   // (one month of Plus, exactly)
+const orbs = (await doc('users/Sumi')).orbs, pick = p => $('gift-plans').querySelector(`[data-gift-plan="${p}"]`).click(), go = $('confirm-gift-premium');
 await openProfileModal('Nova');
 (await until(() => $('profile-gifts-btn'), 6000)).click();
 (await until(() => document.getElementById('profile-gift-btn'), 4000)).click();
-check('Gift Premium on a profile: the window says how often', !!(await until(() => !$('gift-modal').classList.contains('hidden'), 4000)) && $('gift-modal-desc').textContent === 'Send Frixion Premium to Nova. ' + TEN, $('gift-modal-desc').textContent);
-await gift();
-const dm = await until(async () => (await sql("select data->>'text' as t from public.dm_messages where data->>'uid' = 'Sumi' and data->>'text' like 'Gifted Frixion Premium.%'"))[0], 8000);
-const code = dm && (/FRX-[A-Z2-9]{4}-[A-Z2-9]{4}$/.exec(dm.t) || [])[0], made = code && await doc('redeemCodes/' + code);
-check('the code is made and goes to them in the DM', !!made && made.value === 30 && made.createdBy === 'Sumi' && made.maxUses === 1, { dm, made });
-check('...it is one of the gifted ones the codes list leaves out', isGiftedPremiumCode(made), made);
-check('...and the Orbs are as before', (await doc('users/Sumi')).orbs === orbs && $('gift-modal').classList.contains('hidden'));
-await patch('referralCodes/premium_gifts_Sumi', { n: 10 });
+check('Gift Subscription on a profile: the five plans', !!(await until(() => !$('gift-modal').classList.contains('hidden') && $('gift-plans').children.length === 5, 4000)) && /Nova/.test($('gift-modal-desc').textContent), $('gift-modal-desc').textContent);
+await until(() => /\d/.test($('gift-bal').textContent), 8000);   // (the balance is there)
+pick('pro'); const tooMuch = go.disabled; pick('plus');
+check('what the card can\'t pay can\'t be gifted', tooMuch && !go.disabled && go.textContent === 'Gift Frixion Plus', [tooMuch, go.textContent, go.disabled]);
+go.click();
+const dm = await until(async () => (await sql("select data->>'text' as t from public.dm_messages where data->>'uid' = 'Sumi' and data->>'text' like '%FRX-%'"))[0], 8000);
+const code = dm && (/FRX-[A-Z2-9]{4}-[A-Z2-9]{4}/.exec(dm.t) || [])[0], made = code && await doc('referralCodes/subgift_' + code);
+check('the code is made and goes to them in the DM', !!made && made.plan === 'plus' && made.days === 30, { dm, made });
+check('...paid from the card, not with Orbs', await inCard() === '0' && (await doc('users/Sumi')).orbs === orbs && $('gift-modal').classList.contains('hidden'));
 await selectDM('Sumi_Tester', 'Tester');
 await until(() => currentDMOtherUid === 'Tester', 6000);
 $('gift-btn').click();   // (the button over a DM)
-check('the button over a DM opens the same window', !$('gift-modal').classList.contains('hidden') && $('gift-modal-desc').textContent === 'Send Frixion Premium to Tester. ' + TEN);
-T.errorToasts.splice(0);
-await gift();
-check('after ten in a day it says so', !!(await until(() => T.errorToasts.includes('You\'ve gifted Premium 10 times today. Resets at midnight UTC.'), 6000)), T.errorToasts);
-T.errorToasts.splice(0);
+check('the button over a DM opens the same window, and an empty card can\'t gift', !!(await until(() => !$('gift-modal').classList.contains('hidden') && go.disabled, 4000)) && /Tester/.test($('gift-modal-desc').textContent));
+hideModals(); T.errorToasts.splice(0);
 
 // ---------- 3. Built-in Shop items as an Admin ----------
-await patch('users/Sumi', { infOrbs: false, op: true });
+await patch('users/Sumi', { op: true });
 await until(() => myProfile && myProfile.op === true && isAdmin && !isOwner, 6000);
 hideModals();
 const FILES = { src: CDN + 'video/upload/v1/x.mp3', banner: CDN + 'image/upload/v1/x.png' };

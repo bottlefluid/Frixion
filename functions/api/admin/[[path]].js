@@ -120,9 +120,10 @@ export async function onRequest(context) {
     if (route === 'banner' && request.method === 'POST') return json(await setBanner(env, await request.json().catch(() => ({}))));
     if (route === 'loan' && request.method === 'POST') return json(await loanRoute(env, await request.json().catch(() => ({}))));
     if (route === 'referral' && request.method === 'POST') return json(await referralRoute(env, await request.json().catch(() => ({}))));
-    if (route === 'code' && request.method === 'POST') {   // ({ gift: true } makes one, { code } redeems one)
+    if (route === 'code' && request.method === 'POST') {
       const b = await request.json().catch(() => ({}));
-      return json(await (b && b.gift === true ? giftCode(env, b) : redeemCode(env, b)));
+      if (b && b.gift === true) fail(409, 'Reload Frixion to gift a subscription.');   // (Premium gifts for infinite Orbs, until 2026-12-29)
+      return json(await redeemCode(env, b));
     }
     if (route === 'egg' && request.method === 'POST') return json(await findEgg(env, await request.json().catch(() => ({}))));
     if (route === 'purge' && request.method === 'POST') return json(await purgeMessages(env, await request.json().catch(() => ({}))));
@@ -1516,6 +1517,7 @@ const EGGS = {
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
   haystack: 'e', backtopresent: 'm',                                       // December 2026: chat search ("needle", Jump to Present from 30 days back)
   pigeon: 'e', honestanswer: 'm', youarefired: 'm', wholemarket: 'h',       // December 2026: Jobs
+  allthegifs: 'm',                                                          // December 2026: the GIF picker without an end
   colormatch: 'm', silverware: 'e',                                        // December 2026: the Shop's bar in 3 themes, a fork
   handful: 'm', downtozero: 'e',                                           // December 2026: buffs (5 at once, one seen running out)
   memorylane: 'm', dejavu: 'e',                                            // December 2026: Saved Messages (Jump to one that is 30 days old, to the same one 3 times)
@@ -1719,12 +1721,13 @@ async function redeemCode(env, { token, code }) {
   slowDown('code:' + me.name, 10);
   const id = codeId(code);
   if (!id) fail(404, 'That code is invalid.');
+  if (GIFT_CODE.test(id)) { const got = await redeemSubGift(env, me, id); if (got) return got; }
   for (let i = 0; i < 6; i++) {
     const [prof, c, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, `redeemCodes/${id}`, walletPath(me.name), hackUserPath(me.name)]);
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
     assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes', Date.now(), u, env, me.name, JAIL_DEPS);
-    if (!c) fail(404, 'That code is invalid.');
+    if (!c) fail(404, GIFT_CODE.test(id) ? 'That code is invalid or was already redeemed.' : 'That code is invalid.');
     const usage = codeUsage(c.data), type = c.data.type;
     if (usage.usedBy.includes(me.name)) fail(409, 'You have already redeemed this code.');
     if (usage.usedUp) fail(409, usage.maxUses === 1 ? 'That code has already been redeemed.' : 'That code has been used up.');
@@ -1740,48 +1743,49 @@ async function redeemCode(env, { token, code }) {
     if (type === 'orbs') {
       writes.push({ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(value) }] }, currentDocument: { exists: true } });
     } else {
-      // A code gives days of Plus. On top of Plus that's still running, or from now. A plan above Plus (Pro, Ultra,
-      // Max) stays, and gets the same worth of its own time (Plus days x Plus price / its price), like a downgrade's
-      // conversion; Go's time left turns into Plus time the same way. (Before 2026-12-20 a code dropped every plan to Plus.)
-      const now = Date.now(), cur = activeSubPlanOf(u, now);
-      const curUntil = cur ? Math.max(now, Number(u.subUntil || u.premiumUntil) || 0) : now;
-      const addMs = value * 86400000, plusUnits = Number(SUB_PLANS.plus.units);
-      let plan = 'plus';
-      if (cur && cur.rank > SUB_PLANS.plus.rank) { plan = cur.id; until = curUntil + Math.floor(addMs * plusUnits / Number(cur.units)); }
-      else if (cur && cur.id === 'go') until = now + Math.floor((curUntil - now) * Number(SUB_PLANS.go.units) / plusUnits) + addMs;
-      else until = curUntil + addMs;
-      writes.push({
-        update: { name: docName(env, `users/${me.name}`), fields: { premiumUntil: enc(until), subPlan: enc(plan), subUntil: enc(until), subMigrated: enc(true) } },
-        updateMask: { fieldPaths: ['premiumUntil', 'subPlan', 'subUntil', 'subMigrated'] }, currentDocument: { updateTime: prof.updateTime },
-      });
+      const add = addPlanTime(u, 'plus', value);   // (a staff code gives days of Plus)
+      until = add.until;
+      writes.push(planTimeWrite(env, me.name, prof, add));
     }
     const done = await fsCommit(env, writes);
     if (done) return { ok: true, type, value, ...(until ? { premiumUntil: until } : { orbs: orbsAfter(done, 1) }) };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
-// Gifted Premium from someone with infinite Orbs (v4.93). Everybody else's page pays for the code and makes it in one write, and the
-// database checks that the Orbs went (buyPremiumCode in script.js). Nothing is taken from infinite Orbs, so theirs is made here,
-// GIFT_CODES a day at most. The day's count is kept where only the server reads and writes.
-const GIFT_CODES = 10, GIFT_CODE_DAYS = 30;   // (PREMIUM_DURATION_MS in script.js)
-const giftCodesPath = name => `referralCodes/premium_gifts_${name}`;
-async function giftCode(env, { token }) {
-  const me = await caller(env, token), path = giftCodesPath(me.name);
-  slowDown('giftcode:' + me.name, 20);
+// Days of a plan from a code or a gift, for somebody who may have one already. The same plan gets longer. A higher plan stays and gets
+// the gift's worth of its own time (days x the gift's price / its price), like a downgrade's conversion. What's left of a lower one turns
+// into time of the new one the same way. It renews by itself afterwards only if that plan already did: a gift never starts a payment.
+function addPlanTime(u, planId, days, now = Date.now()) {
+  const gift = SUB_PLANS[planId], cur = activeSubPlanOf(u, now), ms = days * 86400000;
+  const curUntil = cur ? Math.max(now, Number(u.subUntil || u.premiumUntil) || 0) : now, worth = (time, from, to) => Math.floor(time * Number(from.units) / Number(to.units));
+  const stays = !!cur && cur.rank >= gift.rank, plan = stays ? cur : gift;
+  const until = stays ? curUntil + worth(ms, gift, cur) : now + (cur ? worth(curUntil - now, cur, gift) : 0) + ms;
+  return { plan, until, added: stays ? worth(ms, gift, cur) : until - now, renews: stays && u.subAutoRenew === true };
+}
+const planTimeWrite = (env, name, prof, a) => {
+  const f = { premiumUntil: a.plan.rank >= 2 ? a.until : null, subPlan: a.plan.id, subUntil: a.until, subAutoRenew: a.renews, subMigrated: true };
+  return { update: { name: docName(env, `users/${name}`), fields: docFields(f) }, updateMask: { fieldPaths: Object.keys(f) }, currentDocument: { updateTime: prof.updateTime } };
+};
+// Gifted subscriptions (2026-12-29): sub_gift in the bank route takes the plan's price from the sender's Main Card and makes a code. Which
+// plan a code is for stands in referralCodes/subgift_<code>, which only the server can read or write: in redeemCodes a page could name a better one.
+const GIFT_CODE = /^FRX-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/, GIFT_DAYS = 30;
+const subGiftPath = code => `referralCodes/subgift_${code}`;
+const newGiftCode = () => { const s = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => OTP_CHARS[b % OTP_CHARS.length]).join(''); return `FRX-${s.slice(0, 4)}-${s.slice(4)}`; };
+async function redeemSubGift(env, me, code) {   // null: it isn't a gifted subscription's code
   for (let i = 0; i < 6; i++) {
-    const [prof, made, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, path, walletPath(me.name), hackUserPath(me.name)]);
+    const [g, prof, wDoc, hkDoc] = await fsGetMany(env, [subGiftPath(code), `users/${me.name}`, walletPath(me.name), hackUserPath(me.name)]);
+    if (!g) return null;
     const u = mine(prof, me);
     assertNotBricked(u, wDoc && wDoc.data);
-    assertNotJailed(hkDoc && hkDoc.data, fail, 'gift Frixion Premium', Date.now(), u, env, me.name, JAIL_DEPS);
-    if (!infinite(u)) fail(403, 'You don\'t have infinite Orbs.');
-    const day = utcDay(), n = made && made.data.day === day ? Math.max(0, Number(made.data.n) || 0) : 0;
-    if (n >= GIFT_CODES) fail(429, `You've gifted Premium ${GIFT_CODES} times today. Resets at midnight UTC.`);
-    const s = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => OTP_CHARS[b % OTP_CHARS.length]).join(''), code = `FRX-${s.slice(0, 4)}-${s.slice(4)}`;
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'redeem codes', Date.now(), u, env, me.name, JAIL_DEPS);
+    const plan = own(SUB_PLANS, g.data.plan) ? SUB_PLANS[g.data.plan] : null, days = Math.floor(Number(g.data.days) || 0);
+    if (!plan || !(days > 0)) fail(404, 'That code is invalid.');
+    const a = addPlanTime(u, plan.id, days);
     const done = await fsCommit(env, [
-      setDocWrite(env, `redeemCodes/${code}`, { code, type: 'premium', value: GIFT_CODE_DAYS, createdBy: me.name, bought: true, gifted: true, maxUses: 1, uses: 0, usedBy: [], redeemedBy: null, createdAt: new Date(), redeemedAt: null }, { exists: false }),
-      setDocWrite(env, path, { day, n: n + 1 }, made ? { updateTime: made.updateTime } : { exists: false }),
+      { delete: docName(env, subGiftPath(code)), currentDocument: { updateTime: g.updateTime } },
+      planTimeWrite(env, me.name, prof, a),
     ]);
-    if (done) return { ok: true, code, days: GIFT_CODE_DAYS, left: GIFT_CODES - n - 1 };
+    if (done) return { ok: true, type: 'sub', value: days, gift: plan.name, plan: a.plan.name, addedMs: a.added, subPlan: a.plan.id, subUntil: a.until, premiumUntil: a.plan.rank >= 2 ? a.until : null, subAutoRenew: a.renews };
   }
   fail(409, 'Frixion is busy. Try again.');
 }
@@ -4344,6 +4348,44 @@ async function bankRoute(env, b) {
     fail(409, 'Frixion is busy. Try again.');
   }
 
+  // A month of any subscription for somebody else, at the plan's price from your Main Card. They get a code, so it starts when they want it.
+  if (action === 'sub_gift') {
+    const planId = resolveSubPlanId(b.plan), to = String(b.to || '').trim();
+    if (!planId) fail(400, 'Choose a subscription.');
+    if (!USERNAME.test(to) || to === me.name) fail(400, 'You can\'t gift that account a subscription.');
+    const plan = SUB_PLANS[planId], once = /^[a-z0-9]{12,40}$/.test(b.once) ? b.once : null;   // (the page sends the same word again when an answer got lost: it's the same gift, paid once)
+    slowDown('subgift:' + me.name, 20);
+    for (let i = 0; i < 5; i++) {
+      const [prof, them, blocks, gDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${to}`, `users/${to}/meta/blocks`, GUBBY_GLOBAL_PATH]);
+      const u = mine(prof, me);
+      if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+      if (bannedNow(them.data)) fail(403, 'That account is banned.');
+      assertNotBlocked(blocks, me, u, them.data, 'You can\'t gift them a subscription.');
+      const { wallet, mainCardDoc, mainCard, guDoc, guData, totalUnits } = await loadMainCardAndGubby(env, me.name, u);
+      assertNotBricked(u, wallet);
+      if (!mainCardDoc || !mainCard) fail(409, 'Main card unavailable.');
+      const before = once && (Array.isArray(guData.history) ? guData.history : []).find(x => x && x.once === once && x.to === to && x.plan === plan.id && GIFT_CODE.test(x.code));
+      if (before) return { ok: true, code: before.code, plan: plan.id, planName: plan.name, days: GIFT_DAYS, mainCardLast4: mainCard.number.slice(-4), ...gubbyStatsPayload(gDoc && gDoc.data, guData, totalUnits) };
+      if (totalUnits < plan.units) fail(402, `Insufficient GubbyCoin on your Main Card (need ${plan.priceStr} Gubbys, have ${formatGubbyUnits(totalUnits)} Gubbys).`);
+      const now = Date.now(), code = newGiftCode(), left = totalUnits - plan.units;
+      mainCard.gubbyUnits = left.toString();
+      const nextGu = {
+        ...guData,
+        balanceUnits: '0',
+        history: [{ id: 'sgi_' + now.toString(36) + bankRandInt(10, 99), at: now, kind: 'sub_gift', title: `Gifted ${plan.name} to ${to} (1 month)`, amountUnits: plan.units.toString(), amount: '-' + plan.priceStr, ok: true, to, plan: plan.id, code, ...(once ? { once } : {}) },
+          ...(Array.isArray(guData.history) ? guData.history : [])].slice(0, 30),
+      };
+      const done = await fsCommit(env, [
+        setDocWrite(env, cardPath(mainCard.id), mainCard, { updateTime: mainCardDoc.updateTime }),
+        setDocWrite(env, gubbyUserPath(me.name), nextGu, guDoc ? { updateTime: guDoc.updateTime } : { exists: false }),
+        setDocWrite(env, subGiftPath(code), { plan: plan.id, days: GIFT_DAYS, at: now }, { exists: false }),
+        profileTransform(env, me.name, [{ fieldPath: 'stats.giftsGiven', increment: enc(1) }]),   // (the Gifting badge and titles)
+      ]);
+      if (done) return { ok: true, code, plan: plan.id, planName: plan.name, days: GIFT_DAYS, mainCardLast4: mainCard.number.slice(-4), ...gubbyStatsPayload(gDoc && gDoc.data, nextGu, left) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
   if (action === 'sub_auto_renew' || action === 'sub_cancel') {
     const enabled = action === 'sub_cancel' ? false : !!b.enabled;
     for (let i = 0; i < 4; i++) {
@@ -5027,7 +5069,7 @@ async function terminateAccount(env, { token, username }) {
 
   // Everything kept under the name itself, together with the profile.
   await commit([aiChatsPath(target), aiUsagePath(target), aiPuterPath(target), aiGithubPath(target), `orbDays/${target}`, `eggs/${target}`, `rngSaves/${target}`, `rngSaves/sac_${target}`, `sacSaves/${target}`,
-    walletPath(target), gubbyUserPath(target), hackUserPath(target), `referralCodes/delivery_tx_${target}`, giftCodesPath(target), seasonPath(target), recapPath(target), `users/${target}/meta/places`, goneMarkPath(target), `users/${target}`].map(goes));
+    walletPath(target), gubbyUserPath(target), hackUserPath(target), `referralCodes/delivery_tx_${target}`, `referralCodes/premium_gifts_${target}`, seasonPath(target), recapPath(target), `users/${target}/meta/places`, goneMarkPath(target), `users/${target}`].map(goes));
   if ((await fsGetMany(env, [`users/${target}`]))[0]) fail(502, `${target} could not be deleted. Try again.`);
 
   // Once the profile is really gone, what the games keep under the name. Best effort: none of it stops a delete.
@@ -5124,7 +5166,7 @@ const SAPPHIRE_MODELS = [
     id: 'sapphire-4-null',
     name: 'Sapphire 4 Null',
     desc: 'Best for hard problems and coding · Highest token usage',
-    badge: 'Premium',
+    badge: 'Plus',
     premiumOnly: true,
     tokenMultiplier: 5,
   },
@@ -5132,7 +5174,7 @@ const SAPPHIRE_MODELS = [
     id: 'sapphire-4-core',
     name: 'Sapphire 4 Core',
     desc: 'Coding and complex work · High token usage',
-    badge: 'Premium',
+    badge: 'Plus',
     premiumOnly: true,
     tokenMultiplier: 3,
   },
@@ -5153,7 +5195,7 @@ const SAPPHIRE_MODELS = [
     id: 'sapphire-3.8-spark',
     name: 'Sapphire 3.8 Spark',
     desc: 'Older Spark model · Fast',
-    badge: 'Premium',
+    badge: 'Plus',
     premiumOnly: true,
     legacy: true,
     tokenMultiplier: 1.5,
@@ -5226,9 +5268,9 @@ const FRIXION_KNOWLEDGE = [
   'Frixion facts (help users navigate Frixion accurately without inventing fake UI):',
   '- App & platforms: Discord-style real-time chat website at frixionbeta.pages.dev, desktop app FrxDesktop, Android APK, and iPhone Add-to-Home-Screen web app.',
   '- Chat & Voice/Video: Servers with categories, text channels, roles, threads, AutoMod (blocked words, external links w/ Frixion allowlist, anti-spam), Discord bridge, and webhooks; Friends, DMs (closable via ×), Group DMs, Message Forwarding, Bookmarks (up to 100), WebRTC Screenshare with LIVE sidebar badges, Do Not Disturb, /ping <message> (bypasses DND on 5-min cooldown), Sapphire moderation bot (/purge), and Wordle bot.',
-  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (100,000/day with Frixion Premium), redeem Codes, and find ' + EGG_COUNT + ' Easter Eggs. Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
+  '- Orbs & Shop: Earn up to 20,000 Orbs/day in Games (more with a subscription), redeem Codes, and find ' + EGG_COUNT + ' Easter Eggs. Shop has 4,180+ items (Themes incl. Blood Moon & animated space themes, Nameplates, Gradient Profile Frames, Banners, Avatar Decorations & Masks, Profile Effects, Badges, Music, and Pings; supports Buy Entire Shop; buying never overwrites what you currently wear until you click Equip).',
   '- Customize (the button next to the word Shop at the top of the Shop): one half is your F6 avatar (a color for each body part, avatar items with a try-on before buying, animations, up to 20 saved avatars, and a ring of up to 10 emotes with Dance and Wave free), the other half is your profile with everything you own (titles, nameplates, decorations, badges, themes and more). The avatar is who you play as in the 3D games; it is not shown on profiles. In Overcontrol RNG press . for the emote ring, or type /e and the name of an emote.',
-  '- Frixion Premium (1,400 Orbs/month): Star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), 4,000-char chat messages (1,000 free), 100k game Orbs/day, Overcontrol RNG 1.25x luck + auto-roll + pass, Top-Speed Messages, and SapphireAI 100,000 tokens/day (20k free), 10,000-char prompts (5k free), 25 saved chats (5 free), Sapphire 4 Null, Sapphire 4 Core & legacy models under More models.',
+  '- Subscriptions (paid monthly with GubbyCoin from the Main Card, in Settings > Subscriptions; there is no "Frixion Premium" any more): Frixion Go (50k game Orbs/day, 2,000-char messages), Plus (100k, 4,000), Pro (200k, 6,000), Ultra (500k, 8,000) and Max (1M, 10,000). From Plus on also: star badge, 2–8 color gradient name, custom gradient banners, 10 MB/100 MB uploads (5 MB/50 MB free), Overcontrol RNG 1.25x luck + auto-roll + pass, Sapphire 4 Null, Sapphire 4 Core & legacy models. From Pro on also Seasonal Pass+. Anyone can gift a month of any of them: the gift button in a DM, or Gift Subscription on a profile; the other person gets a code to redeem.',
   '- Frixion Bank (Home > Bank) & Settings > Payment Methods: Main Debit Card shows your Orbs balance; create flippable 3D Debit, Credit (+5% daily compound interest), and Gift Cards across 6 brands (Frixion Bank, Vanilla Gift, Master Bait, Equinox, Bank of Goonity, Orb Express). Transfer non-main cards, spend via card number + 3-digit CVV, toggle opt-in Auto-Pay; 30–40+ declined charges brick an account until a funded payment method drains 70%–90%.',
   '- Games & Casino: 19+ mini-games in Games (Snake, Block Blast, Brick Breaker, 125-level Mouse Maze w/ mobile gamepad, 7-mode Liquid Dash w/ Wave trail, Aim Trainer, Minesweeper, Simon Says 67 rounds, Blox Merge, Grow a Garden / GAG w/ Sheckles & player trades, Cookie, Overcontrol RNG) and Slapfall (3D: slap players off islands in the sky, 8 gloves incl. UNDERKILL for 1,000 slaps, The Flex for 100,000 slaps and OVERKILL & SPECTATOR for Gubbycoin, two arenas, BOT MODE with bots until January 14, 2027 that friends can join, a tournament every 10 minutes, Shards for crates with slap effects, 1 slap converts to 1 Orb); Casino lives in Settings right below Games with 17 Provably Fair games & referral codes.',
   '- Settings > Applications: Connect your GitHub account (All repositories or Only selected repositories so Sapphire Code can read, edit, and commit directly to GitHub).',
@@ -7238,7 +7280,7 @@ async function aiRoute(env, b, ctx = null) {
     const qInfo = aiLimitsOf(u, infOn);
     const canPremium = !!qInfo.canPremiumModels;
     if (modelCfg.premiumOnly && !canPremium) {
-      fail(403, `${modelCfg.name} requires Frixion Plus/Premium. Pick Sapphire 4 Flux or Sapphire 4 Bolt in Clanker +.`);
+      fail(403, `${modelCfg.name} requires Frixion Plus. Pick Sapphire 4 Flux or Sapphire 4 Bolt in Clanker +.`);
     }
     const usageData = (usageDoc && usageDoc.data) || {};
     const usedBefore = usageData.day === today ? Math.max(0, Number(usageData.used) || 0) : 0;   // (usage docs keep `used`; `tokens` never existed, so the cap never fired: fixed 2026-12-20)

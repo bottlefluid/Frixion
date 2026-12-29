@@ -8,7 +8,7 @@
 /* top bar */
 .cz-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
 .cz-bal { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: var(--bg-tertiary); color: var(--accent); font-weight: 700; }
-.cz-bal span { color: var(--text-normal); }
+.cz-bal svg { color: #f0b232; } .cz-bal span { color: var(--text-normal); }
 .cz-left { color: var(--text-muted); font-size: 13px; }
 .cz-link { background: none; border: 0; padding: 0; color: var(--text-link); cursor: pointer; font-size: 13px; }
 .cz-link:hover { text-decoration: underline; }

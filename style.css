@@ -1700,7 +1700,7 @@ body.shop-theme-active .profile-avatar { background: linear-gradient(var(--bg-se
 #profile-bio-view.empty { font-style: italic; color: var(--text-muted); }
 #profile-win.is-self :is(.profile-name-block, #profile-bio-view) { cursor: pointer; }
 .profile-orbs { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.profile-orbs svg { color: var(--accent); }
+.profile-orbs svg { color: #f0b232; }
 .profile-orbs-note { font-size: 11.5px; font-weight: 500; color: var(--text-faint); margin-left: 4px; }
 .profile-note-input { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; min-height: 48px; background: none; border: 1px solid transparent; border-radius: 6px;
   color: var(--text-normal); font: inherit; font-size: 14px; line-height: 1.4; resize: none; outline: none; }
@@ -2612,16 +2612,43 @@ button.image-preview-open { background: none; border: 0; padding: 0; font: inher
 .sticker-grid img { width: 100%; height: 80px; object-fit: contain; }
 .admin-sticker-list { display: flex; flex-wrap: wrap; gap: 10px; max-height: 260px; overflow-y: auto; }
 
-/* ============ GIF PICKER (Tenor) ============ */
+/* ============ GIFTING A SUBSCRIPTION (2026-12-29) ============ */
+.gift-plans { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.gift-plan { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; border-radius: 8px; background: var(--bg-secondary); border: 1px solid var(--divider); color: var(--text-normal); transition: border-color .18s ease, background .18s ease; }
+.gift-plan:hover { border-color: var(--text-faint); }
+.gift-plan i { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text-faint); display: grid; place-items: center; transition: border-color .18s ease; }
+.gift-plan i::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform .22s cubic-bezier(.3, 1.5, .6, 1); }
+.gift-plan[aria-checked="true"] { border-color: var(--accent); background: var(--bg-modifier-hover, var(--bg-secondary)); }
+.gift-plan[aria-checked="true"] i { border-color: var(--accent); } .gift-plan[aria-checked="true"] i::after { transform: none; }
+.gift-plan-text { flex: 1; min-width: 0; } .gift-plan-text b { display: block; font-size: 14.5px; font-weight: 700; } .gift-plan-text small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.35; color: var(--text-muted); }
+.gift-plan-price { flex: none; text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; } .gift-plan-price small { display: block; font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.gift-pay { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 13px; color: var(--text-muted); } .gift-pay b { flex: 1; color: var(--text-normal); font-variant-numeric: tabular-nums; }
+/* the gift in the chat: the lid lifts once when you point at it */
+.sub-gift { --sg: #8b93a5; display: inline-flex; align-items: center; gap: 14px; margin-top: 4px; padding: 12px 14px; max-width: 100%; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--divider); }
+.sub-gift.is-plus { --sg: #3f7fd6; } .sub-gift.is-pro { --sg: #1f9d72; } .sub-gift.is-ultra { --sg: #d0573f; } .sub-gift.is-max { --sg: #c9932a; }
+.sub-gift svg { flex: none; overflow: visible; } .sg-box { fill: var(--sg); } .sg-lid { fill: var(--sg); filter: brightness(1.18); } .sg-tie { fill: #f3efe4; }
+.sub-gift .sg-lid { transform-origin: 43px 23px; transition: transform .6s cubic-bezier(.3, 1.3, .5, 1); } .sub-gift:hover .sg-lid { transform: rotate(5deg) translateY(-2px); }
+.sg-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; } .sg-text b { font-size: 15px; } .sg-text span { font-size: 12.5px; color: var(--text-muted); } .sg-text code { font-size: 12px; color: var(--text-faint); user-select: all; white-space: nowrap; }
+.sub-gift button { margin-left: 8px; }
+html[data-epilepsy] .sub-gift .sg-lid, html[data-epilepsy] .gift-plan i::after { transition: none; } @media (prefers-reduced-motion: reduce) { .sub-gift .sg-lid, .gift-plan i::after { transition: none; } }
+
+/* ============ GIF PICKER (KLIPY) ============ */
 #gif-picker-panel {
-  position: absolute; bottom: 74px; right: 16px; width: 340px; max-width: calc(100% - 32px);
+  position: absolute; bottom: 74px; right: 16px; width: 400px; max-width: calc(100% - 32px);
   background: var(--bg-floating); border-radius: 8px; padding: 12px; box-shadow: 0 8px 30px var(--shadow-color); z-index: 50;
 }
-.gif-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; max-height: 300px; overflow-y: auto; }
-.gif-thumb { border-radius: 6px; overflow: hidden; padding: 0; }
-.gif-thumb img { width: 100%; display: block; border-radius: 6px; }
-.gif-thumb:hover img { opacity: .85; }
-.gif-attribution { font-size: 10px; color: var(--text-faint); text-align: right; margin-top: 6px; }
+.gif-grid { height: min(420px, 52vh); overflow-y: auto; overscroll-behavior: contain; }
+.gif-cols { display: flex; gap: 6px; align-items: flex-start; } .gif-cols > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.gif-thumb { display: block; width: 100%; padding: 0; border-radius: 6px; overflow: hidden; background: var(--bg-secondary) center / cover no-repeat; contain: content; }
+.gif-thumb img { width: 100%; height: 100%; display: block; object-fit: cover; opacity: 0; transition: opacity .25s ease; } .gif-thumb.in img { opacity: 1; }
+.gif-thumb:hover, .gif-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .gif-thumb.in:hover img { opacity: .88; }
+.gif-ghosts { columns: 2; column-gap: 6px; } .gif-ghosts i { display: block; margin-bottom: 6px; border-radius: 6px; background: var(--bg-secondary); break-inside: avoid; animation: gifGhost 1.6s ease-in-out infinite alternate; } .gif-ghosts i:nth-child(even) { animation-delay: -.8s; }
+@keyframes gifGhost { to { opacity: .45; } }
+.gif-more { min-height: 1px; } .gif-more .ep-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.gif-wait { display: block; width: 22px; height: 22px; margin: 14px auto; border-radius: 50%; border: 3px solid var(--divider); border-top-color: var(--accent); animation: gifWait .9s linear infinite; }
+@keyframes gifWait { to { transform: rotate(1turn); } }
+html[data-epilepsy] .gif-ghosts i, html[data-epilepsy] .gif-wait { animation: none; } @media (prefers-reduced-motion: reduce) { .gif-ghosts i, .gif-wait { animation: none; } }
+.gif-attribution { font-size: 10px; color: var(--text-faint); text-align: right; margin: 0 0 6px; }
 
 /* ============================================================
    PHONE LAYOUT (not tablets — iPad's narrowest width is 768px,
@@ -3706,8 +3733,8 @@ body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: 
   --shadow: 0 2px 10px rgba(0,0,0,.4); --shadow-lg: 0 14px 34px rgba(0,0,0,.5);
   --font-display: inherit;
 }
-.orb-ic { display: inline-block; width: .85em; height: .85em; margin-right: .2em; vertical-align: -.1em; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ffe08a, #f0b232 60%, #b97a12); box-shadow: 0 0 6px rgba(240,178,50,.45); }
+.orb-ic { display: inline-block; width: 1em; height: 1em; margin-right: .2em; vertical-align: -.14em; background: linear-gradient(145deg, #ffd766, #f0b232 45%, #cf8a16);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='1 1 22 22'%3E%3Cpath fill-rule='evenodd' d='M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='1 1 22 22'%3E%3Cpath fill-rule='evenodd' d='M2.82 17.3A10.6 10.6 0 0 1 19.88 4.91A11.81 11.81 0 0 0 2.82 17.3zM21.18 6.7A10.6 10.6 0 0 1 4.12 19.09A11.81 11.81 0 0 0 21.18 6.7zM6.1 12a5.9 5.9 0 1 0 11.8 0a5.9 5.9 0 1 0-11.8 0zM8.49 12.49A3.54 3.54 0 0 1 12.49 8.49A6.2 6.2 0 0 0 8.49 12.49z'/%3E%3C/svg%3E") center / contain no-repeat; }
 .fg-window .empty { padding: 24px; text-align: center; color: var(--text-muted); }
 
 .fg-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 22px; }

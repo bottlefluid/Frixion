@@ -22,11 +22,11 @@
   const STEP_FAIL_SVG = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3"/><path d="M5.7 5.7 10.3 10.3M10.3 5.7 5.7 10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 
   const DEFAULT_MODELS = [
-    { id: 'sapphire-4-null', name: 'Sapphire 4 Null', desc: 'Best for hard problems and coding · Highest token usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 5 },
-    { id: 'sapphire-4-core', name: 'Sapphire 4 Core', desc: 'Coding and complex work · High token usage', badge: 'Premium', premiumOnly: true, tokenMultiplier: 3 },
+    { id: 'sapphire-4-null', name: 'Sapphire 4 Null', desc: 'Best for hard problems and coding · Highest token usage', badge: 'Plus', premiumOnly: true, tokenMultiplier: 5 },
+    { id: 'sapphire-4-core', name: 'Sapphire 4 Core', desc: 'Coding and complex work · High token usage', badge: 'Plus', premiumOnly: true, tokenMultiplier: 3 },
     { id: 'sapphire-4-flux', name: 'Sapphire 4 Flux', desc: 'Fast answers for everyday tasks', default: true, tokenMultiplier: 1 },
     { id: 'sapphire-4-bolt', name: 'Sapphire 4 Bolt', desc: 'Lowest token usage · Fastest replies', tokenMultiplier: 0.4 },
-    { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark', desc: 'Older Spark model · Fast', badge: 'Premium', premiumOnly: true, legacy: true, tokenMultiplier: 1.5 },
+    { id: 'sapphire-3.8-spark', name: 'Sapphire 3.8 Spark', desc: 'Older Spark model · Fast', badge: 'Plus', premiumOnly: true, legacy: true, tokenMultiplier: 1.5 },
   ];
 
   const DEFAULT_EFFORTS = [
@@ -163,7 +163,7 @@
     const avEl = el('sai-user-avatar');
     const displayName = String(p.displayName || p.username || 'Frixion User').trim();
     if (nameEl) nameEl.textContent = displayName || 'Frixion User';
-    if (tierEl) tierEl.textContent = Number(p.premiumUntil) > Date.now() ? 'Premium' : 'Free';
+    if (tierEl) { const plan = typeof activeSubPlan === 'function' ? activeSubPlan(p) : null; tierEl.textContent = plan ? plan.name : 'Free'; }
     if (avEl) {
       if (p.avatarUrl) {
         avEl.innerHTML = `<img src="${escHtml(p.avatarUrl)}" alt="">`;
@@ -314,7 +314,7 @@
     }
     if (state.quota && !state.quota.unlimited && state.quota.remaining <= 0) {
       b.className = 'sai-banner is-warn';
-      const upBtn = state.quota.tier === 'standard' ? '<button type="button" class="btn-primary" id="sai-upgrade-btn">Get 5x Premium</button>' : '';
+      const upBtn = state.quota.tier === 'standard' ? '<button type="button" class="btn-primary" id="sai-upgrade-btn">Get a Subscription</button>' : '';
       b.innerHTML = `<span>You've reached your daily SapphireAI token limit. Resets at midnight ET.</span>${upBtn}`;
       const btn = el('sai-upgrade-btn');
       if (btn) btn.onclick = openPremiumUpgrade;
@@ -586,7 +586,7 @@
         e.stopPropagation();
         const m = modelById(btn.dataset.model);
         if ((m.premiumOnly || m.legacy) && !hasPremiumAccess()) {
-          toast(`${m.name} requires Frixion Premium.`, 'info');
+          toast(`${m.name} requires Frixion Plus.`, 'info');
           openPremiumUpgrade();
           return;
         }
@@ -1552,7 +1552,7 @@
     }
     const mCfg = modelById(state.selectedModel);
     if ((mCfg.premiumOnly || mCfg.legacy) && !hasPremiumAccess()) {
-      toast(`${mCfg.name} requires Frixion Premium.`, 'err');
+      toast(`${mCfg.name} requires Frixion Plus.`, 'err');
       openPremiumUpgrade();
       return;
     }
