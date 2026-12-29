@@ -572,7 +572,7 @@ let customNameplates = [];
 // Gradient Banners — admin/owner-published profile banners sold in the Shop.
 // When equipped, they replace the solid/gradient banner picked in Profile
 // settings. Stored in the shopBanners Firestore collection.
-let customBanners = [];
+let customBanners = [], waitingBanners = [];   // (waiting: an Admin's picture nobody has approved yet, #159)
 // The banners that come with the sets in Bundles (2026-12-21): drawings, 600x200, with the left kept calm because your
 // picture sits there. The colors show where a drawing can't.
 const SHOP_BANNERS = [
@@ -587,7 +587,7 @@ function bannerById(id) { return id ? customBanners.find(b => b.id === id) || SH
 function bannerGradientCSS(b) {
   const colors = (b && b.colors && b.colors.length ? b.colors : ['#5865f2', '#eb459e']).map(c => String(c).replace(/[^#a-z0-9(),.% ]/gi, ''));
   const angle = Number.isFinite(Number(b && b.angle)) ? Number(b.angle) : 135;
-  return `${b && b.artUrl ? b.artUrl + ' center bottom / cover no-repeat, ' : ''}linear-gradient(${angle}deg, ${colors.join(', ')})`;
+  return `${b && b.artUrl ? `${b.artUrl} center ${b.imageUrl ? 'center' : 'bottom'} / cover no-repeat, ` : ''}linear-gradient(${angle}deg, ${colors.join(', ')})`;
 }
 function nameplateById(id) { return NAMEPLATES.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.nameplates.get(id)) || customNameplates.find(d => d.id === id) || winterItemOf('nameplates', id) || null; }
 
@@ -1636,7 +1636,8 @@ function scheduleForcedThemeEnd() {
 // Dark text goes with the Light setting, but not under a dark Shop theme (v4.88: that was black on black, everywhere).
 function syncLightText() {
   const b = document.body, key = b.dataset.theme;
-  const light = (key === 'light' || (key === 'sync' && !!window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)) && !b.classList.contains('shop-dark');
+  // A white Shop theme gets dark text too, whatever the setting is (#160: it was white on white).
+  const light = b.classList.contains('shop-bright') || ((key === 'light' || (key === 'sync' && !!window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)) && !b.classList.contains('shop-dark'));
   b.classList.toggle('theme-light', light);
   document.documentElement.style.colorScheme = light ? 'light' : 'dark';
 }
@@ -1668,7 +1669,7 @@ function applyShopTheme(themeId) {
     ['--shop-theme-bg', '--bg-deepest', '--bg-secondary', '--bg-primary', '--bg-tertiary', '--bg-floating',
      '--bg-input', '--accent', '--accent-hover', '--accent-soft', '--text-link', '--on-accent']
       .forEach(v => body.style.removeProperty(v));
-    body.classList.remove('shop-theme-active', 'shop-dark');
+    body.classList.remove('shop-theme-active', 'shop-dark', 'shop-bright');
     syncLightText();
     return;
   }
@@ -1676,6 +1677,7 @@ function applyShopTheme(themeId) {
   const [c1, c2, c3] = t.bg;
   const bright = hex => { const [r, g, b] = hexToRgbTuple(hex); return 0.299 * r + 0.587 * g + 0.114 * b; };
   body.classList.toggle('shop-dark', bright(c1) + bright(c2) < 256);
+  body.classList.toggle('shop-bright', bright(c1) + bright(c2) > 330);
   syncLightText();
   body.style.setProperty('--shop-theme-bg', `linear-gradient(135deg, ${c1} 0%, ${c2} 55%, ${c3} 100%)`);
   // Panels normally paint a fully opaque color edge-to-edge with no gaps,
@@ -1695,15 +1697,18 @@ function applyShopTheme(themeId) {
   body.style.setProperty('--bg-tertiary', hexToRgbaStr(c1, 0.62));
   body.style.setProperty('--bg-floating', hexToRgbaStr(c1, 0.97));
   body.style.setProperty('--bg-primary', hexToRgbaStr(c2, 0.62));
-  body.style.setProperty('--bg-input', hexToRgbaStr(lightenHex(dimHexTo(c3, 0.07), 12), 0.8));
-  body.style.setProperty('--accent', t.accent);
+  body.style.setProperty('--bg-input', body.classList.contains('shop-bright') ? hexToRgbaStr(darkenHex(c1, 20), 0.8) : hexToRgbaStr(lightenHex(dimHexTo(c3, 0.07), 12), 0.8));
+  // On a white theme an almost white accent can't be told from the background: it gets darker until it can (#160).
+  const lumOf = hex => { const l = hexToRgbTuple(hex).map(v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]; };
+  const seen = (hex, min) => { for (let i = 0; i < 24 && body.classList.contains('shop-bright') && (lumOf(c1) + 0.05) / (lumOf(hex) + 0.05) < min; i++) hex = darkenHex(hex, 10); return hex; };
+  const accent = seen(t.accent, 1.9);
+  body.style.setProperty('--accent', accent);
   // White text can't be read on a very bright accent (white, yellow, neon green): buttons in that color get dark text then.
-  const light = hexToRgbTuple(t.accent).map(v => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  if (1.05 / (0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2] + 0.05) < 2.2) body.style.setProperty('--on-accent', '#14161a');
+  if (1.05 / (lumOf(accent) + 0.05) < 2.2) body.style.setProperty('--on-accent', '#14161a');
   else body.style.removeProperty('--on-accent');
-  body.style.setProperty('--accent-hover', darkenHex(t.accent, 24));
-  body.style.setProperty('--accent-soft', hexToRgbaStr(t.accent, 0.15));
-  body.style.setProperty('--text-link', t.accent2 || t.accent);
+  body.style.setProperty('--accent-hover', darkenHex(accent, 24));
+  body.style.setProperty('--accent-soft', hexToRgbaStr(accent, 0.15));
+  body.style.setProperty('--text-link', seen(t.accent2 || t.accent, 3));
   if (t.anim && SHOP_ANIM_CLASSES.includes('shop-anim-' + t.anim)) body.classList.add('shop-anim-' + t.anim);
   if (typeof syncAppIconOnThemeChange === 'function') syncAppIconOnThemeChange();
 }
@@ -1858,19 +1863,69 @@ const EARNED_TITLES = [
     desc: 'Find every easter egg. When new ones are added, you lose this title until you find those too.' },
 ];
 const SHOP_TITLE_BY_ID = new Map(SHOP_TITLES.map(t => [t.id, t])), EARNED_TITLE_BY_ID = new Map(EARNED_TITLES.map(t => [t.id, t]));
+// ---------- Badges, titles and rarities made by staff (#159) ----------
+// All of them are in shopBadges (029_v497.sql): a title has kind 'title', a rarity kind 'rarity', a badge neither. A title
+// with a goal is earned instead of bought. A picture an Admin uploads waits (waiting: true, set by the database) until the
+// Owner or a Co-Owner approves it, and shows nowhere but in the panel before that.
+const TITLE_TIERS = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
+const TITLE_GOALS = {   // what an earned title can ask for (fx.title_goal has the ones about Orbs too)
+  hours: { label: 'Hours of games played', unit: 'hours', have: titleHours, desc: n => `Play games on Frixion for ${n} ${n === '1' ? 'hour' : 'hours'}.` },
+  chess: { label: 'Online chess games won', unit: 'wins', have: p => titleNum(p.chess && p.chess.wins), desc: n => `Win ${n} online chess ${n === '1' ? 'game' : 'games'}.` },
+  bet: { label: 'Orbs bet in the Casino', unit: 'Orbs', have: p => titleNum(p.casino && p.casino.wagered), desc: n => `Bet ${n} Orbs in the Casino in total.` },
+  given: { label: 'Orbs spent on other people\'s wishlists', unit: 'Orbs', have: p => titleNum(p.buffs && p.buffs.given), desc: n => `Buy ${n} Orbs worth of items for other people from their wishlists.` },
+  gifts: { label: 'Subscriptions gifted', unit: 'gifts', have: p => titleNum(p.stats && p.stats.giftsGiven), desc: n => `Gift ${n} ${n === '1' ? 'subscription' : 'subscriptions'}.` },
+  days: { label: 'Days on Frixion', unit: 'days', have: p => (p.createdAt && p.createdAt.toDate ? Math.max(0, Math.floor((Date.now() - p.createdAt.toDate()) / 86400000)) : 0), desc: n => `Be on Frixion for ${n} ${n === '1' ? 'day' : 'days'}.` },
+};
+const shopPicUrl = u => (typeof u === 'string' && BANNER_PIC_URL.test(u) && !u.includes('..') ? u : null);
+let staffShop = [], staffShopIn = false, staffBadges = [], staffTitles = [], staffEarned = [], staffRarities = [], staffTitleById = new Map();
+const titleLook = d => ({ colors: d.colors, ink: d.ink || '#ffffff', animated: d.animated === true });
+function staffTitle(d) {
+  const own = staffRarities.find(x => x.id === d.rarity), tier = TITLE_TIERS.includes(d.rarity) ? d.rarity : 'common', g = d.goal, goal = g && hasOwn(TITLE_GOALS, g.type) && TITLE_GOALS[g.type];
+  const t = { id: d.id, name: d.name, desc: d.desc, price: d.price, tier, featured: !!d.featured, font: d.font, disabled: d.disabled, createdBy: d.createdBy,
+    section: own ? own.name : tier[0].toUpperCase() + tier.slice(1), grad: (d.colors || []).length >= 2 ? titleLook(d) : own ? titleLook(own) : null };
+  t.animated = t.grad ? t.grad.animated : tier === 'mythic';
+  return goal ? { ...t, goal: Math.max(1, Math.floor(Number(g.n)) || 1), unit: goal.unit, have: goal.have } : g ? null : t;
+}
+function subscribeStaffShop() {
+  catalogUnsubs.push(db.collection('shopBadges').onSnapshot(snap => {
+    staffShop = [];
+    snap.forEach(d => {
+      const it = cleanCatalogItem({ id: d.id, ...d.data() });
+      if (!/^[A-Za-z0-9]{20}$/.test(it.id) || typeof it.name !== 'string' || !it.name) return;
+      it.name = it.name.slice(0, 30); it.desc = String(it.desc || '');
+      it.imageUrl = shopPicUrl(it.imageUrl);
+      if (it.imageUrl) it.svg = `<image href="${esc(it.imageUrl)}" width="24" height="24"/>`;
+      staffShop.push(it);
+    });
+    staffRarities = staffShop.filter(d => d.kind === 'rarity' && (d.colors || []).length >= 2);
+    staffBadges = staffShop.filter(d => !d.kind && d.svg && d.waiting !== true);
+    const titles = staffShop.filter(d => d.kind === 'title').map(staffTitle).filter(Boolean);
+    staffTitles = titles.filter(t => !t.goal); staffEarned = titles.filter(t => t.goal);
+    staffTitleById = new Map(titles.map(t => [t.id, t]));
+    const first = !staffShopIn;
+    staffShopIn = true;
+    noteEarnedTitles();
+    refreshOpenShopPanes(['badges', 'titles']);
+    if (!first || titles.length) renderMessages(lastRawMessages);   // (the titles next to the names)
+    paintShopWaiting();
+    if (!$('admin-panel-modal').classList.contains('hidden')) { renderAdminBadgeList(); renderAdminTitleList(); renderAdminRarityList(); }
+  }, () => { staffShopIn = true; }));
+}
+const earnedTitles = () => [...EARNED_TITLES, ...staffEarned];
 const titleEarned = (t, p) => !!p && t.have(p) >= t.goal;
 // The title someone is wearing, if it's really theirs
 function wornTitle(p) {
   const id = p && !p.bot && p.equippedTitle;
   if (!id || typeof id !== 'string') return null;
-  const earned = EARNED_TITLE_BY_ID.get(id);
+  const staff = staffTitleById.get(id), earned = EARNED_TITLE_BY_ID.get(id) || (staff && staff.goal ? staff : null);
   if (earned) return titleEarned(earned, p) ? earned : null;
-  return Array.isArray(p.ownedBadges) && p.ownedBadges.includes(id) ? SHOP_TITLE_BY_ID.get(id) || winterItemOf('titles', id) : null;
+  return Array.isArray(p.ownedBadges) && p.ownedBadges.includes(id) ? SHOP_TITLE_BY_ID.get(id) || winterItemOf('titles', id) || staff || null : null;
 }
 // The tag itself. A pass's title and Cracker have two colors of their own (background, text), a Mythic one three. A bundle's
 // has its own look, with a small picture after the name (.tt-art).
 function titleChipHTML(t) {
   if (!t) return '';
+  if (t.grad) return `<span class="title-chip tt-grad${t.grad.animated ? ' tt-flow' : ''}" style="--tt-g:linear-gradient(90deg,${t.grad.colors.map(esc).join(',')});--tt-ink:${esc(t.grad.ink)}" title="${esc(t.desc || 'Title')}">${esc(t.name)}</span>`;   // (#159)
   const c = Array.isArray(t.colors) ? t.colors.map(esc) : null;
   const look = !c ? '' : c.length > 2 ? ` style="--tt-a:${c[0]};--tt-b:${c[1]};--tt-ink:${c[2]}"` : ` style="--tt-a:${c[0]};--tt-ink:${c[1]}"`;
   const cls = t.look ? 'tt-set tt-' + esc(t.look) : c ? (c.length > 2 ? 'tt-mythic' : 'tt-own') : 'tt-' + esc(t.tier || 'common');
@@ -1880,15 +1935,15 @@ const titleTag = p => titleChipHTML(wornTitle(p));
 // Says so when you earn one. What you had last time is kept on this device, per account; the first time only writes it down.
 let titlesNoted = '';
 function noteEarnedTitles() {
-  if (!myProfile || !myUid) return;
-  const done = EARNED_TITLES.filter(t => titleEarned(t, myProfile)).map(t => t.id), sig = myUid + ':' + done.join();
+  if (!myProfile || !myUid || !staffShopIn) return;
+  const done = earnedTitles().filter(t => titleEarned(t, myProfile)).map(t => t.id), sig = myUid + ':' + done.join();
   if (sig === titlesNoted) return;
   titlesNoted = sig;
   const KEY = 'frixion_titles_' + myUid;
   let had = null;
   try { had = JSON.parse(localStorage.getItem(KEY)); localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) { return; }
   if (!Array.isArray(had)) return;
-  const fresh = done.filter(id => !had.includes(id) && id !== 'ttl_e_cracker').map(id => EARNED_TITLE_BY_ID.get(id).name);   // (the last egg says it itself)
+  const fresh = done.filter(id => !had.includes(id) && id !== 'ttl_e_cracker').map(id => shopItemOf('titles', id).name);   // (the last egg says it itself)
   if (fresh.length) toast(`You earned ${fresh.length === 1 ? 'the title' : 'the titles'} ${fresh.join(' and ')}. Equip ${fresh.length === 1 ? 'it' : 'one'} in Customize.`);
 }
 // The last part of the Shop's Titles tab: the ones you earn, with how far you are, and the current pass's
@@ -1906,7 +1961,7 @@ function earnedTitleCardHTML(t) {
 }
 function earnedTitlesHTML(q, owned) {
   const month = 'pass-' + new Date(seasonClock() - 5 * 3600000).toISOString().slice(0, 7), mine = new Set(myProfile.ownedBadges || []);
-  const list = [...EARNED_TITLES, ...[...limitedItems.values()].filter(i => i.cat === 'titles' && (i.from === month || mine.has(i.id)))]
+  const list = [...earnedTitles(), ...[...limitedItems.values()].filter(i => i.cat === 'titles' && (i.from === month || mine.has(i.id)))]
     .filter(t => (!q || t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q) || 'earned'.includes(q))
       && (owned === 'all' || (owned === 'owned') === (t.winter ? mine.has(t.id) : titleEarned(t, myProfile))));
   return list.length ? `<div class="shop-section-label">Earned</div><div class="shop-grid">${list.map(earnedTitleCardHTML).join('')}</div>` : '';
@@ -2290,14 +2345,14 @@ const SHOP_CATEGORY_DEFS = {
   profile_effects: { label: 'Profile Effects', get catalog() { return [...PROFILE_EFFECTS, ...customProfileEffects, ...GSR.profile_effects]; }, ownedField: 'ownedProfileEffects', equipField: 'equippedProfileEffect' },
   profile_frames: { label: 'Profile Frames', get catalog() { return [...PROFILE_FRAMES, ...customProfileFrames, ...GSR.profile_frames]; }, ownedField: 'ownedProfileFrames', equipField: 'equippedProfileFrame' },
   // Badges (v4.65): every one you own shows on your profile, next to the ones you earn, so there's nothing to equip
-  badges: { label: 'Badges', get catalog() { return APRIL_FOOLS_BADGES_ON ? [...SHOP_BADGES, ...GSR.badges] : SHOP_BADGES; }, ownedField: 'ownedBadges', equipField: 'equippedBadges' },
+  badges: { label: 'Badges', get catalog() { return [...SHOP_BADGES, ...staffBadges, ...(APRIL_FOOLS_BADGES_ON ? GSR.badges : [])]; }, ownedField: 'ownedBadges', equipField: 'equippedBadges' },
   // (no "Animated" tag on themes since v4.62: the three with a moving background barely showed it, so the Owner had it removed)
   themes: { label: 'Themes', get catalog() { return [...SHOP_THEMES, ...customThemes, ...GSR.themes]; }, ownedField: 'ownedThemes', equipField: 'equippedTheme' },
   banners: { label: 'Banners', get catalog() { return [...SHOP_BANNERS, ...customBanners, ...GSR.banners]; }, ownedField: 'ownedBanners', equipField: 'equippedBanner' },
   music: { label: 'Music', get catalog() { return allMusicTracks(); }, ownedField: 'ownedMusic', equipField: 'equippedMusic' },
   pings: { label: 'Pings', get catalog() { return allPingSounds(); }, ownedField: 'ownedPings', equipField: 'equippedPing' },
   fonts: { label: 'Fonts', get catalog() { return SHOP_FONTS; }, ownedField: 'ownedFonts', equipField: 'equippedFont' },   // (#129)
-  titles: { label: 'Titles', get catalog() { return SHOP_TITLES; }, ownedField: 'ownedBadges', equipField: 'equippedTitle' },   // (the earned ones aren't in here: EARNED_TITLES)
+  titles: { label: 'Titles', get catalog() { return [...SHOP_TITLES, ...staffTitles]; }, ownedField: 'ownedBadges', equipField: 'equippedTitle' },   // (the earned ones aren't in here: earnedTitles())
   // What your body in the 3D games wears. It's saved in users.avatar (saveAvatarLook()). avatarWorn doesn't exist on
   // purpose, so nothing that sets a kind's equipField can write over it.
   avatar: { label: 'Avatar Items', get catalog() { return avatarCatalog(); }, ownedField: 'ownedAvatar', equipField: 'avatarWorn' },
@@ -3454,6 +3509,7 @@ const UPDATES = [
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
   { date: '2026-12-28', notes: [
+    'The Shop\'s bar at the top has the colors of your theme.',
     'Buffs run out now, except the Factory Discount. Buying something from someone\'s wishlist starts The Blessing of Giving, Respected Status and the new Passive Income. Buy again before they run out and they go up a tier.',
     'New buffs for the Casino (Jackpot, Welcoming Grace, Orb Streaker) and for games (Orb Magnet). The Buffs window shows how to get each one, what it does and how long it lasts.',
     'Mega Ticket: every bet in the Casino goes into its pot, up to 10,000,000 Orbs. 1 in 100 tickets wins it.',
@@ -3733,8 +3789,8 @@ const SHORTCODE_MAP = Object.assign(Object.create(null), ...EMOJI_CATEGORIES.map
 const SHOP_DESC_MAX = 5000;   // the longest a Shop item's description can be (#152; it was 80 characters)
 function cleanCatalogItem(raw) {
   const it = { ...raw };
-  delete it.svg;                                         // only built-in items carry drawing code
-  ['color', 'accent', 'accent2'].forEach(k => { if (k in it) it[k] = cssColor(it[k], '#5865f2'); });
+  ['svg', 'artUrl', 'artStill', 'look', 'winter'].forEach(k => { delete it[k]; });   // only built-in items carry drawings
+  ['color', 'accent', 'accent2', 'ink'].forEach(k => { if (k in it) it[k] = cssColor(it[k], '#5865f2'); });
   ['bg', 'colors'].forEach(k => { if (k in it) it[k] = (Array.isArray(it[k]) ? it[k] : []).slice(0, k === 'colors' ? 8 : 4).map(c => cssColor(c, '#1e1f22')); });   // up to 8 colors (v4.64)
   ['imageUrl', 'banner', 'dataUrl'].forEach(k => { if (it[k] != null) it[k] = safeUrl(it[k], 'image') || null; });
   if (it.src != null) it.src = safeUrl(it.src, 'media') || null;
@@ -3801,8 +3857,14 @@ function subscribeCustomNameplates() {
 function subscribeCustomBanners() {
   catalogUnsubs.push(db.collection('shopBanners').onSnapshot(snap => {
     const items = [];
-    snap.forEach(d => items.push(cleanCatalogItem({ id: d.id, ...d.data() })));
-    customBanners = items;
+    snap.forEach(d => {
+      const it = cleanCatalogItem({ id: d.id, ...d.data() });
+      it.imageUrl = shopPicUrl(it.imageUrl);
+      if (it.imageUrl) { it.artUrl = `url("${it.imageUrl}")`; it.animated = false; }   // (only a gradient flows)
+      items.push(it);
+    });
+    customBanners = items.filter(b => b.waiting !== true); waitingBanners = items.filter(b => b.waiting === true);
+    paintShopWaiting();
     refreshOpenShopPanes('banners');
     if (!$('admin-panel-modal').classList.contains('hidden')) renderAdminBannerList();
   }, (err) => console.warn('shopBanners listener failed — add a Firestore rule for /shopBanners/{id}.', err)));
@@ -4121,7 +4183,7 @@ function applyAdminVisibility() {
   const ownerEl = $('open-owner-panel');
   // The owner sees only "Owner Panel" (it's a strict superset), never both. A Co-Owner's says Co-Owner Panel (v4.63).
   if (adminEl) adminEl.classList.toggle('hidden', !isAdmin || isOwner);
-  if (ownerEl) { ownerEl.classList.toggle('hidden', !isOwner); ownerEl.textContent = ownerPanelName(); }
+  if (ownerEl) { ownerEl.classList.toggle('hidden', !isOwner); ownerEl.innerHTML = esc(ownerPanelName()) + '<span class="shop-tab-count hidden" data-shop-waiting></span>'; paintShopWaiting(); }
   if ($('announcements-nav')) $('announcements-nav').classList.toggle('hidden', !realOwner());
   if (adminDocked && !isAdmin && !isOwner) leaveDockedPanel();
   for (const tid of ['admin-tab-devices', 'admin-tab-ips', 'admin-tab-purgeperms', 'admin-tab-infai', 'admin-tab-database']) {
@@ -4519,7 +4581,7 @@ function badgesFor(p, self) {
   if (ct && (self || p.hideOrbs !== true)) out.push({ key: 'casino', color: ct[2], title: 'Casino', tier: ct[1], text: `${fmtOrbs(bet)} Orbs bet in the Casino` });
   if (hasCracker(p)) out.push({ key: 'cracker', color: '#ff4d4f', title: 'Easter Eggs', tier: 'CRACKER', text: 'Found every easter egg' });
   const eqBadges = equippedBadgesOf(p);
-  SHOP_BADGES.forEach(b => { if (eqBadges.includes(b.id)) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Shop Badge', tier: b.name.toUpperCase(), text: b.desc }); });
+  [...SHOP_BADGES, ...staffBadges].forEach(b => { if (eqBadges.includes(b.id)) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Shop Badge', tier: b.name.toUpperCase(), text: b.desc }); });
   eqBadges.forEach(id => { const b = winterItemOf('badges', id); if (b) out.push({ key: 'shop:' + b.id, svg: b.svg, color: b.color, title: 'Limited Badge', tier: b.name.toUpperCase(), text: b.desc }); });
   if (APRIL_FOOLS_BADGES_ON && typeof GSR_MAP !== 'undefined' && GSR_MAP.badges) {
     eqBadges.forEach(id => {
@@ -7311,6 +7373,7 @@ function ensureCatalogsLoaded() {
   startCatalog('filter', subscribeMessageFilter);
   startCatalog('ranks', subscribeCustomRanks);
   startCatalog('themes', subscribeCustomThemes);
+  startCatalog('staffshop', subscribeStaffShop);
   startCatalog('emojis', subscribeCustomEmojis);
   startCatalog('decos', subscribeCustomDecorations);
   startCatalog('plates', subscribeCustomNameplates);
@@ -7509,7 +7572,7 @@ function initAppForUser() {
     setTimeout(() => { if (myUid === bootUid) subscribeBookmarks(); }, 1200);
   }
   const catalogSteps = [
-    () => { startCatalog('themes', subscribeCustomThemes); startCatalog('emojis', subscribeCustomEmojis); },
+    () => { startCatalog('themes', subscribeCustomThemes); startCatalog('staffshop', subscribeStaffShop); startCatalog('emojis', subscribeCustomEmojis); },
     () => { startCatalog('stickers', subscribeStickers); startCatalog('decos', subscribeCustomDecorations); },
     () => { startCatalog('plates', subscribeCustomNameplates); startCatalog('banners', subscribeCustomBanners); },
     () => { startCatalog('effects', subscribeCustomProfileEffects); startCatalog('frames', subscribeCustomProfileFrames); },
@@ -9770,7 +9833,7 @@ function renderChatHeaderAvatar() {
 function openConversationSheet(kind) {
   closeActionSheet();
   const rows = [['members-toggle', 'Members'], ['edit-group-toggle', 'Edit Group'], ['add-member-toggle', 'Add Friends'], ['pins-toggle', 'Pinned Messages'],
-    ['bookmarks-toggle', 'Saved Messages'], ['mute-toggle', isMuted() ? 'Unmute' : 'Mute'], ['search-toggle', 'Search'], ['leave-group-toggle', 'Leave Group']]
+    ['bookmarks-toggle', 'Saved Messages'], ['mute-toggle', isMuted() ? 'Unmute' : 'Mute'], ['search-toggle', 'Search'], ['fork-toggle', 'Fork Conversation'], ['leave-group-toggle', 'Leave Group']]
     .filter(([id]) => !$(id).classList.contains('hidden'));
   const title = (kind === 'channel' && !isVoiceChannel(currentChannelObj()) ? '#' : '') + $('chat-header-title').textContent;
   const backdrop = document.createElement('div');
@@ -14186,12 +14249,37 @@ function showHeaderActions() {
   $('add-member-toggle').classList.toggle('hidden', currentView !== 'groupdm');
   $('edit-group-toggle').classList.toggle('hidden', currentView !== 'groupdm');
   $('leave-group-toggle').classList.toggle('hidden', currentView !== 'groupdm');
+  $('fork-toggle').classList.toggle('hidden', !isOwner || !(currentView === 'groupdm' || (currentView === 'dm' && !BOT_PROFILES[currentDMOtherUid])));
   updateMuteIcon();
   searchActive = false; clearTimeout(searchTimer);
   $('search-toggle').classList.remove('on');
   $('search-bar').classList.add('hidden');
   if (typeof ssSyncRoom === 'function') ssSyncRoom();
 }
+// ---------- Forking a conversation (#161), for the Owner and Co-Owners ----------
+// Makes a new group chat with everyone in this one and everything that was said here. The server copies it (fork in
+// functions/api/admin and fx_fork in 029_v497.sql) and checks again who asks. The old conversation stays as it is.
+$('fork-toggle').onclick = () => {
+  if (!isOwner || !['dm', 'groupdm'].includes(currentView)) return;
+  $('fork-name').value = '';
+  $('fork-name').placeholder = $('chat-header-title').textContent.slice(0, 40);
+  $('fork-modal').dataset.kind = currentView === 'dm' ? 'dm' : 'gdm';
+  $('fork-modal').dataset.id = currentView === 'dm' ? currentDMId : currentGroupDMId;
+  openModal('fork-modal');
+  if (!isMobile()) $('fork-name').focus();
+};
+$('fork-name').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('fork-go').click(); };
+$('fork-go').onclick = async () => {
+  const btn = $('fork-go'), { kind, id } = $('fork-modal').dataset, name = $('fork-name').value.trim();
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = 'Forking...';
+  try {
+    const r = await orbsCall('fork', { kind, id, name });
+    closeModal('fork-modal');
+    toast(`Forked with ${r.messages.toLocaleString()} ${r.messages === 1 ? 'message' : 'messages'}.`);
+    await selectGroupDM(r.id);
+  } catch (e) { toast(e.message || 'Could not fork this conversation.', 'error'); } finally { btn.disabled = false; btn.textContent = 'Fork'; }
+};
 function hideHeaderActions() {
   $('screenshare-toggle').classList.add('hidden');
   $('mute-toggle').classList.add('hidden');
@@ -14201,6 +14289,7 @@ function hideHeaderActions() {
   $('add-member-toggle').classList.add('hidden');
   $('edit-group-toggle').classList.add('hidden');
   $('leave-group-toggle').classList.add('hidden');
+  $('fork-toggle').classList.add('hidden');
   $('gift-btn').classList.add('hidden');
   $('search-bar').classList.add('hidden');
   if (typeof ssSyncRoom === 'function') ssSyncRoom();
@@ -16421,6 +16510,7 @@ function systemTextHTML(m, plain) {
   if (m.system === 'call') return window.FxVoice ? FxVoice.messageHTML(m, who, plain) : `${who} started a call.`;
   const place = m.place === 'server' ? 'server' : 'group';
   if (m.system === 'leave') return `${who} left the ${place}.`;
+  if (m.system === 'fork') return `${who} forked this conversation.`;
   if (m.system === 'add') {
     const names = (Array.isArray(m.targets) ? m.targets : []).map(sysNameHTML);
     const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : (names[0] || 'someone');
@@ -16437,7 +16527,7 @@ function buildSystemMessageEl(m) {
   const el = document.createElement('div');
   el.className = 'sys-msg sys-' + (m.system === 'leave' ? 'leave' : m.system === 'call' ? 'call' : 'join');
   el.dataset.mid = m.id;
-  const arrow = m.system === 'call' && window.FxVoice ? FxVoice.svg(FxVoice.icon.phone, 17) : m.system === 'leave'
+  const arrow = m.system === 'call' && window.FxVoice ? FxVoice.svg(FxVoice.icon.phone, 17) : m.system === 'fork' ? $('fork-toggle').innerHTML : m.system === 'leave'
     ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H9"/></svg>'
     : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h10M11 8l4 4-4 4M15 4h4v16h-4"/></svg>';
   el.innerHTML = `<span class="sys-ico">${arrow}</span><span class="sys-text">${systemTextHTML(m)}</span><span class="sys-time">${esc(timeStr(m.createdAt) || timeStr(new Date()))}</span>`;
@@ -19375,28 +19465,28 @@ function renderMobileYou() {
   const st = STATUSES.find(x => x.key === computeDisplayStatus(myUid));
   const myAct = computeMyActivity();
   const sub = myAct ? activityLine(myAct) : (st ? st.label : 'Online');
-  const row = (pane, label, icon) => `<button type="button" class="myou-row" data-ypane="${pane}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
+  const row = (pane, label, icon) => `<button type="button" class="myou-row" data-ypane="${pane}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
   const staff = [];
   if (isOwner) staff.push(row('pane-eggguide', 'Easter Eggs', 'egg'));
-  if (!$('open-owner-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="owner"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">${ownerPanelName()}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
-  else if (!$('open-admin-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="admin"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">Admin Panel</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
+  if (!$('open-owner-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="owner"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">${ownerPanelName()}</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
+  else if (!$('open-admin-panel').classList.contains('hidden')) staff.push(`<button type="button" class="myou-row" data-ystaff="admin"><span class="myou-ico">${YOU_ICONS.shield}</span><span class="myou-label">Admin Panel</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`);
   // Friends, the Shop, Games and the Seasonal Pass sit here on a phone, the way Discord keeps its extras out of the Messages screen.
   const reqs = (p.incomingRequests || []).length;
-  const page = (view, label, icon, badge) => `<button type="button" class="myou-row" data-yview="${view}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span>${badge ? `<span class="myou-badge">${badge > 9 ? '9+' : badge}</span>` : ''}<svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
+  const page = (view, label, icon, badge) => `<button type="button" class="myou-row" data-yview="${view}"><span class="myou-ico">${YOU_ICONS[icon]}</span><span class="myou-label">${label}</span>${badge ? `<span class="myou-badge">${badge > 9 ? '9+' : badge}</span>` : ''}<svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>`;
   const oldBody = box.querySelector('.mpage-body'), scrolled = oldBody ? oldBody.scrollTop : 0;   // (it redraws while you're on it)
   box.innerHTML = `<div class="mpage-title">${MPAGE_BACK}<span>You</span></div><div class="mpage-body">
     <button type="button" class="myou-card" id="myou-card">
       ${avatarHTML(72, p.avatarColor, initials(p.username), computeDisplayStatus(myUid), p.avatarUrl, p.equippedDecoration, myUid, p.equippedMask)}
       <span class="myou-who"><span class="myou-name">${nameSpan(gapUnderscores(esc(displayNameOf(p))))}${premiumStar(p)}${roleTag(p)}</span><span class="myou-user">${esc(p.username)}</span><span class="myou-status">${esc(sub)}</span></span>
-      <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+      <svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
     </button>
     <div class="mpage-label">Frixion</div>
-    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}<button type="button" class="myou-row" id="myou-saved"><span class="myou-ico">${YOU_ICONS.saved}</span><span class="myou-label">Saved Messages</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="myou-group">${page('friends', 'Friends', 'friends', reqs)}${page('pass', 'Seasonal Pass', 'pass', window.FxSeason ? FxSeason.ready() : 0)}${page('shop', 'Shop', 'shop')}${page('bank', 'Bank', 'bank')}${page('quests', 'Games', 'activity')}<button type="button" class="myou-row" id="myou-saved"><span class="myou-ico">${YOU_ICONS.saved}</span><span class="myou-label">Saved Messages</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     ${staff.length ? `<div class="mpage-label">Staff</div><div class="myou-group">${staff.join('')}</div>` : ''}
     <div class="mpage-label">Settings</div>
     <div class="myou-group">${row('pane-account', 'My Account', 'account')}${row('pane-inventory', 'Inventory', 'inventory')}${row('pane-activity', 'Activity Status', 'activity')}${row('pane-privacy', 'Privacy', 'privacy')}${row('pane-premium', 'Subscriptions', 'premium')}${row('pane-payments', 'Payment Methods', 'bank')}${row('pane-casino', 'Casino', 'casino')}${row('pane-themes', 'Themes', 'themes')}${row('pane-appicon', 'App Icon', 'app')}${row('pane-accessibility', 'Accessibility', 'access')}${row('pane-notifications', 'Notifications', 'notify')}${row('pane-voice', 'Voice', 'voice')}${row('pane-applications', 'Applications', 'apps')}${row('pane-keyboard', 'Keyboard', 'keyboard')}</div>
     <div class="mpage-label">App</div>
-    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-batches', 'Batches', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}<button type="button" class="myou-row" id="myou-terminal"><span class="myou-ico">${YOU_ICONS.apps}</span><span class="myou-label">Terminal</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    <div class="myou-group">${row('pane-app', 'Frixion App', 'app')}${row('pane-updates', 'Update Log', 'updates')}${row('pane-batches', 'Batches', 'updates')}${row('pane-plugins', 'Plugins', 'apps')}<button type="button" class="myou-row" id="myou-terminal"><span class="myou-ico">${YOU_ICONS.apps}</span><span class="myou-label">Terminal</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>${row('pane-archive', 'Archive', 'archive')}<button type="button" class="myou-row" id="myou-sapphire-ai"><span class="myou-ico">${YOU_ICONS.ai}</span><span class="myou-label">SapphireAI</span><svg class="myou-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button></div>
     <div class="mpage-group myou-out"><button type="button" class="myou-row danger" id="myou-logout"><span class="myou-ico">${YOU_ICONS.logout}</span><span class="myou-label">Log Out</span></button></div>
   </div>`;
   box.querySelector('.mpage-body').scrollTop = scrolled;
@@ -22837,7 +22927,7 @@ const FREE_THEME_FAV = 'freethemes', DEFAULT_PING_FAV = 'pings:__default__';
 // A Shop item by its kind and id, the Holiday tab's winter items included
 function shopItemOf(cat, id) {
   const def = SHOP_CATEGORY_DEFS[cat];
-  return (def && def.catalog.find(i => i.id === id)) || winterItemOf(cat, id) || (cat === 'titles' && EARNED_TITLE_BY_ID.get(id)) || null;
+  return (def && def.catalog.find(i => i.id === id)) || winterItemOf(cat, id) || (cat === 'titles' && (EARNED_TITLE_BY_ID.get(id) || staffTitleById.get(id))) || null;
 }
 // What you own of one kind, newest first, and whether you're wearing it: Customize and the profile's editing bar
 function ownedItemsOf(cat, p = myProfile) {
@@ -22845,7 +22935,7 @@ function ownedItemsOf(cat, p = myProfile) {
   if (!def || !p) return [];
   const all = new Map(def.catalog.map(i => [i.id, i]));
   const mine = [...new Set(p[def.ownedField] || [])].reverse().map(id => all.get(id) || winterItemOf(cat, id)).filter(Boolean);
-  return cat === 'titles' ? [...EARNED_TITLES.filter(t => titleEarned(t, p)), ...mine] : mine;
+  return cat === 'titles' ? [...earnedTitles().filter(t => titleEarned(t, p)), ...mine] : mine;
 }
 const itemWorn = (cat, id, p = myProfile) => (cat === 'badges' ? equippedBadgesOf(p).includes(id) : cat === 'avatar' ? avatarWears(id, p) : !!id && p[SHOP_CATEGORY_DEFS[cat].equipField] === id);
 // ---------- Buffs (#141; requests 153 and 157) ----------
@@ -24206,7 +24296,13 @@ function shopEquipEggs(key, id) {
   if (key === 'fonts') eggFindOnce('newface');
 }
 
+let shopThemesSeen = [];
 function openShop() {
+  if (myProfile && !eggFoundSet.has('colormatch')) {   // (3 different themes within 5 minutes)
+    const now = Date.now(), id = myProfile.equippedTheme || document.body.dataset.theme || 'dark';
+    shopThemesSeen = shopThemesSeen.filter(x => now - x.at < 300000 && x.id !== id).concat({ id, at: now });
+    if (shopThemesSeen.length >= 3) eggFindOnce('colormatch');
+  }
   ensureCatalogsLoaded(); ensureAvatarItems(true);
   shopActiveTab = 'featured';
   shopSectionMode = 'classic';
@@ -24789,7 +24885,7 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
 // let a place be read that the ones before them didn't. Both change here with the files. (Unusual Events' part came without a new
 // `rulesVersion`, so its own list is that place. The next change to database.rules.json: raise rulesVersion there, and write 'rulesVersion/<it>' here)
-const NEWEST_SQL = { n: 28, file: '028_threads.sql' }, NEWEST_RULES = 'unusual/roster/-';
+const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'unusual/roster/-';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
@@ -24925,6 +25021,7 @@ document.querySelectorAll('.admin-tab').forEach(tab => {
       renderAdminBannerList(); initBannerEditor();
       renderAdminMusicList(); renderAdminAvatarList();
       if (isOwner) { renderAdminPingList(); initBankCardManager(); }
+      renderAdminBadgeList(); initBadgeMaker(); renderAdminTitleList(); renderAdminRarityList(); initTitleMaker();
     }
     if (tab.dataset.adminTab === 'quests') { initGagAdmin(); initCcAdmin(); }
     if (tab.dataset.adminTab === 'systemhub') { adminSelectedUser = null; renderAdminList(); }
@@ -26014,9 +26111,11 @@ function currentBannerDraft() {
   return {
     colors: colorListValues('banner-colors'),
     angle: parseInt($('banner-angle-input').value, 10) || 0,
-    animated: $('banner-animated-input').checked,
+    animated: $('banner-animated-input').checked && !bannerPic.url,
+    ...(bannerPic.url ? { imageUrl: bannerPic.url, artUrl: `url("${bannerPic.url}")` } : {}),
   };
 }
+const bannerPic = shopPicField('banner-pic-input', () => updateBannerPreview());
 function updateBannerPreview() {
   const draft = currentBannerDraft();
   const swatch = $('banner-preview-swatch');
@@ -26046,28 +26145,32 @@ $('banner-publish-btn').onclick = async () => {
   if (!name) { toast('Enter a name.'); return; }
   if (!desc) { toast('Enter a description.'); return; }
   if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
-  const draft = currentBannerDraft();
+  const draft = currentBannerDraft(), btn = $('banner-publish-btn');
+  btn.disabled = true;
   try {
+    const imageUrl = await bannerPic.upload(1200, 400, true);
     await db.collection('shopBanners').add({
-      name, desc, price, colors: draft.colors, angle: draft.angle, animated: draft.animated,
+      name, desc, price, colors: draft.colors, angle: draft.angle, animated: draft.animated, ...(imageUrl ? { imageUrl } : {}),
       createdBy: myUid, createdAt: FieldValue.serverTimestamp(),
     });
+    bannerPic.clear();
     $('banner-name-input').value = '';
     $('banner-desc-input').value = '';
     $('banner-price-input').value = '';
-    toast(`Published "${name}" to the Shop.`);
-  } catch (e) { toast(e.message || 'Failed to publish. Check your Firestore rules for shopBanners.', 'error'); }
+    toast(shopPublished(name, imageUrl));
+  } catch (e) { toast(e.message || 'Could not publish it.', 'error'); } finally { btn.disabled = false; }
 };
 function renderAdminBannerList() {
   const wrap = $('admin-banner-list');
   if (!wrap) return;
-  wrap.innerHTML = customBanners.length
-    ? customBanners.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}"><span class="admin-theme-chip-swatch" style="background:${esc(bannerGradientCSS(b))};"></span><span>${esc(b.name)}</span><span class="admin-chip-price">${esc(String(b.price))}</span><span class="rm" title="Delete" data-own-confirm="1">${icon('trash')}</span></div>`).join('')
+  const list = [...waitingBanners, ...customBanners];
+  wrap.innerHTML = list.length
+    ? list.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}"><span class="admin-theme-chip-swatch" style="background:${esc(bannerGradientCSS(b))};"></span><span>${esc(b.name)}</span>${waitTag(b)}<span class="admin-chip-price">${esc(String(b.price))}</span><span class="rm" title="Delete" data-own-confirm="1">${icon('trash')}</span></div>`).join('')
     : '<div class="empty">No banners published yet.</div>';
   wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(btn => {
     btn.onclick = () => {
       const id = btn.closest('.admin-emoji-chip').dataset.id;
-      const b = bannerById(id);
+      const b = list.find(x => x.id === id);
       confirmAction({
         title: 'Delete Banner', body: `Remove "${b ? b.name : 'this banner'}" from the shop? People who bought it will lose it.`, confirmLabel: 'Delete',
         onConfirm: async () => { try { await db.collection('shopBanners').doc(id).delete(); } catch (e) { toast(e.message || 'Could not delete.', 'error'); } },
@@ -26076,6 +26179,185 @@ function renderAdminBannerList() {
   });
   finishAdminShopList(wrap, 'banners');
 }
+
+// ---------- Pictures for the Shop, badges, titles, rarities and what waits for an OK (#159) ----------
+// A picture from a file: cut to the shape it's shown in and made as small, so nothing big is uploaded.
+async function shopPictureFile(file, w, h, cover) {
+  if (!file.type.startsWith('image/')) throw new Error('Choose a picture.');
+  if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`The picture has to be under ${MAX_FILE_MB}MB.`);
+  const url = URL.createObjectURL(file), img = new Image();
+  try {
+    img.src = url;
+    await img.decode().catch(() => { throw new Error('Could not read that image.'); });
+    const iw = img.naturalWidth || w, ih = img.naturalHeight || h, fit = (cover ? Math.max : Math.min)(w / iw, h / ih), k = cover ? Math.min(1, 1 / fit) : 1;
+    const c = document.createElement('canvas'), dw = iw * fit * k, dh = ih * fit * k;
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+    const blob = await new Promise(done => c.toBlob(done, cover ? 'image/webp' : 'image/png', .92));
+    if (!blob) throw new Error('Could not read that image.');
+    return new File([blob], 'shop.' + blob.type.split('/')[1], { type: blob.type });
+  } finally { URL.revokeObjectURL(url); }
+}
+// A file field with a picture: .url shows what was picked, .upload() sends it and gives its address (null without one)
+function shopPicField(id, onChange) {
+  const input = $(id), f = { url: null, file: () => input.files[0] || null };
+  const pick = () => { if (f.url) URL.revokeObjectURL(f.url); const x = f.file(); f.url = x && x.type.startsWith('image/') ? URL.createObjectURL(x) : null; onChange(); };
+  input.addEventListener('change', pick);
+  f.clear = () => { input.value = ''; pick(); };
+  f.upload = async (w, h, cover) => (f.file() ? uploadImageToCloudinary(await shopPictureFile(f.file(), w, h, cover)) : null);
+  return f;
+}
+const shopPublished = (name, pic) => (pic && !isOwner ? `"${name}" is waiting for the Owner or a Co-Owner to approve it.` : `Published "${name}" to the Shop.`);
+const waitTag = i => (i.waiting === true ? '<span class="admin-chip-tag">Waiting</span>' : '');
+// What waits, on top of the Shop tab, for those who can approve it, with its number on the way there
+function paintShopWaiting() {
+  const list = [...staffShop.filter(d => !d.kind && d.waiting === true && d.svg).map(i => ['shopBadges', i]), ...waitingBanners.map(i => ['shopBanners', i])], n = isOwner ? list.length : 0;
+  document.querySelectorAll('[data-shop-waiting]').forEach(el => { el.textContent = n; el.classList.toggle('hidden', !n); });
+  const box = $('shop-waiting');
+  if (!box) return;
+  box.classList.toggle('hidden', !n);
+  $('shop-waiting-list').innerHTML = !n ? '' : list.map(([coll, i]) => `<div class="shop-wait-row" data-coll="${coll}" data-id="${esc(i.id)}">
+      ${coll === 'shopBadges' ? `<span class="shop-wait-badge">${badgeSvg(i.svg, i.color || '#ffffff', 48)}</span>` : `<span class="shop-wait-banner" style="background:${esc(bannerGradientCSS(i))}"></span>`}
+      <div class="shop-wait-text"><b>${esc(i.name)}</b><span>${coll === 'shopBadges' ? 'Badge' : 'Banner'} by ${esc(shopCreatorName(shopItemCreator(i) || 'staff'))}, ${esc(fmtOrbs(i.price))} Orbs</span></div>
+      <button type="button" class="btn-accent-inline slim" data-ok="1">Approve</button><button type="button" class="btn-secondary slim" data-no="1">Delete</button></div>`).join('');
+  $('shop-waiting-list').querySelectorAll('.shop-wait-row').forEach(row => {
+    const { coll, id } = row.dataset;
+    row.querySelector('[data-ok]').onclick = async e => {
+      e.currentTarget.disabled = true;
+      try { await db.collection(coll).doc(id).update({ waiting: FieldValue.delete() }); toast('It\'s in the Shop now.'); } catch (x) { paintShopWaiting(); toast(x.message || 'Could not approve it.', 'error'); }
+    };
+    row.querySelector('[data-no]').onclick = () => staffDelete(coll, id);
+  });
+}
+const askStaffDelete = (id, title, body) => confirmAction({ title, body, confirmLabel: 'Delete', onConfirm: () => staffDelete('shopBadges', id) });
+function wireStaffChips(wrap, list, what, body) {
+  wrap.querySelectorAll('.admin-emoji-chip .rm').forEach(b => {
+    b.onclick = () => { const id = b.closest('.admin-emoji-chip').dataset.id, it = list.find(x => x.id === id); askStaffDelete(id, 'Delete ' + what, body(it ? it.name : 'this')); };
+  });
+}
+const chipRm = () => `<span class="rm" title="Delete">${BUNDLE_X_SVG}</span>`;
+function renderAdminBadgeList() {
+  const wrap = $('admin-badge-list'), list = SHOP_EDIT_TYPES.badges.custom();
+  if (!wrap) return;
+  wrap.innerHTML = list.map(b => `<div class="admin-emoji-chip editable" data-id="${esc(b.id)}">${badgeSvg(b.svg || '', b.color || '#ffffff', 22)}<span>${esc(b.name)}</span>${waitTag(b)}<span class="admin-chip-price">${esc(fmtOrbs(b.price))}</span>${chipRm()}</div>`).join('') || '<div class="empty">No badges published yet.</div>';
+  wireStaffChips(wrap, list, 'Badge', n => `Remove "${n}" from the Shop? People who bought it will lose it.`);
+  finishAdminShopList(wrap, 'badges');
+}
+function renderAdminTitleList() {
+  const wrap = $('admin-title-list'), list = SHOP_EDIT_TYPES.titles.custom();
+  if (!wrap) return;
+  wrap.innerHTML = list.map(t => `<div class="admin-emoji-chip editable" data-id="${esc(t.id)}">${titleChipHTML(staffTitleById.get(t.id) || t)}<span class="admin-chip-price">${t.goal ? 'Earned' : esc(fmtOrbs(t.price))}</span>${chipRm()}</div>`).join('') || '<div class="empty">No titles published yet.</div>';
+  wireStaffChips(wrap, list, 'Title', n => `Remove "${n}"? People who have it will lose it.`);
+  finishAdminShopList(wrap, 'titles');
+}
+function renderAdminRarityList() {
+  const wrap = $('admin-rarity-list');
+  if (!wrap) return;
+  wrap.innerHTML = staffRarities.map(x => `<div class="admin-emoji-chip${canEditShopItem(x) ? ' editable' : ' locked'}" data-id="${esc(x.id)}">${titleChipHTML({ name: x.name, grad: titleLook(x), desc: x.name })}${canEditShopItem(x) ? chipRm() : ''}</div>`).join('') || '<div class="empty">No rarities of your own yet.</div>';
+  wireStaffChips(wrap, staffRarities, 'Rarity', n => `Delete the rarity "${n}"? Its titles become Common.`);
+  wrap.querySelectorAll('.editable').forEach(c => { c.onclick = e => { if (!e.target.closest('.rm')) openRarity(staffRarities.find(x => x.id === c.dataset.id)); }; });
+  const pick = $('title-rarity-input'), was = pick.value;
+  pick.innerHTML = titleRarityOptions().map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  pick.value = titleRarityOptions().some(([v]) => v === was) ? was : 'common';
+  if (titleMakerReady) updateTitlePreview();
+}
+const shopMakerText = (pre, price = true) => {   // name, description and price of a maker, or null after saying what's missing
+  const name = $(pre + '-name-input').value.trim(), desc = $(pre + '-desc-input').value.trim(), p = Number($(pre + '-price-input').value);
+  if (!name) toast('Enter a name.'); else if (!desc && price) toast('Enter a description.'); else if (price && (!$(pre + '-price-input').value || !Number.isInteger(p) || p < 0)) toast('Enter a valid price.'); else return { name, desc, price: price ? p : 0 };
+  return null;
+};
+let badgePic = null;
+function initBadgeMaker() {
+  if (badgePic) return;
+  const show = () => {
+    const name = $('badge-name-input').value.trim() || 'Your badge', color = $('badge-color-input').value;
+    $('badge-preview').innerHTML = `<div class="shop-badge-mock">${badgePic.url ? `<img src="${esc(badgePic.url)}" alt="">` : ''}</div><div class="shop-badge-small">${badgePic.url ? `<img src="${esc(badgePic.url)}" alt="">` : ''}<b style="color:${esc(color)}">${esc(name.toUpperCase())}</b></div>`;
+  };
+  badgePic = shopPicField('badge-pic-input', show);
+  ['badge-name-input', 'badge-color-input'].forEach(i => $(i).addEventListener('input', show));
+  show();
+}
+$('badge-publish-btn').onclick = async () => {
+  if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
+  if (!badgePic || !badgePic.file()) { toast('Choose a picture.'); return; }
+  const t = shopMakerText('badge'), btn = $('badge-publish-btn');
+  if (!t) return;
+  btn.disabled = true;
+  try {
+    const imageUrl = await badgePic.upload(128, 128, false);
+    await db.collection('shopBadges').add({ ...t, imageUrl, color: $('badge-color-input').value, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
+    ['badge-name-input', 'badge-desc-input', 'badge-price-input'].forEach(i => { $(i).value = ''; });
+    badgePic.clear();
+    toast(shopPublished(t.name, imageUrl));
+  } catch (e) { toast(e.message || 'Could not publish it.', 'error'); } finally { btn.disabled = false; }
+};
+let titleMakerReady = false, rarityEditId = null;
+const titleDraft = () => {
+  const earn = $('title-get-input').value === 'earn', own = $('title-own-input').checked;
+  return { kind: 'title', rarity: $('title-rarity-input').value || 'common', animated: own && $('title-animated-input').checked, ...(own ? { colors: colorListValues('title-colors'), ink: $('title-ink-input').value } : {}),
+    ...(earn ? { goal: { type: $('title-goal-input').value, n: Math.floor(Number($('title-goal-n').value)) || 0 } } : {}) };
+};
+function updateTitlePreview() {
+  const d = titleDraft(), g = d.goal && TITLE_GOALS[d.goal.type];
+  $('title-preview').innerHTML = `${avatarHTML(38, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl)}<span class="stp-name">${esc(displayNameOf(myProfile))}</span>${titleChipHTML(staffTitle({ ...d, id: '', price: 0, name: $('title-name-input').value.trim() || 'Your title', goal: undefined }))}`;
+  $('title-own-wrap').classList.toggle('hidden', !d.colors);
+  $('title-goal-wrap').classList.toggle('hidden', !g);
+  $('title-price-wrap').classList.toggle('hidden', !!g);
+  $('title-desc-input').placeholder = g ? g.desc((d.goal.n || 100).toLocaleString()) : 'e.g. For those who are up late';
+}
+function updateRarityPreview() {
+  $('rarity-preview').innerHTML = titleChipHTML({ name: $('rarity-name-input').value.trim() || 'Your rarity', desc: 'Rarity', grad: { colors: colorListValues('rarity-colors'), ink: $('rarity-ink-input').value, animated: $('rarity-animated-input').checked } });
+}
+function openRarity(x) {   // (without one: an empty maker again)
+  rarityEditId = x ? x.id : null;
+  $('rarity-name-input').value = x ? x.name : '';
+  colorListSet('rarity-colors', x ? x.colors : ['#0f766e', '#a3e635'], updateRarityPreview);
+  $('rarity-ink-input').value = x && HEX6.test(x.ink || '') ? x.ink : '#ffffff';
+  $('rarity-animated-input').checked = !!(x && x.animated);
+  $('rarity-publish-btn').textContent = x ? 'Save Rarity' : 'Create Rarity';
+  $('rarity-cancel-btn').classList.toggle('hidden', !x);
+  updateRarityPreview();
+}
+function initTitleMaker() {
+  if (titleMakerReady) { updateTitlePreview(); return; }
+  titleMakerReady = true;
+  $('title-goal-input').innerHTML = Object.entries(TITLE_GOALS).map(([k, g]) => `<option value="${k}">${esc(g.label)}</option>`).join('');
+  colorListSet('title-colors', colorListValues('title-colors'), updateTitlePreview);
+  ['title-name-input', 'title-get-input', 'title-goal-input', 'title-goal-n', 'title-rarity-input', 'title-own-input', 'title-ink-input', 'title-animated-input'].forEach(i => $(i).addEventListener('input', updateTitlePreview));
+  ['rarity-name-input', 'rarity-ink-input', 'rarity-animated-input'].forEach(i => $(i).addEventListener('input', updateRarityPreview));
+  updateTitlePreview(); openRarity(null);
+}
+$('title-publish-btn').onclick = async () => {
+  if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
+  const d = titleDraft(), t = shopMakerText('title', !d.goal), btn = $('title-publish-btn');
+  if (!t) return;
+  if (d.goal && d.goal.n < 1) { toast('Enter how many it takes.'); return; }
+  if (d.goal && !t.desc) t.desc = TITLE_GOALS[d.goal.type].desc(d.goal.n.toLocaleString());
+  btn.disabled = true;
+  try {
+    await db.collection('shopBadges').add({ ...t, ...d, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
+    ['title-name-input', 'title-desc-input', 'title-price-input', 'title-goal-n'].forEach(i => { $(i).value = ''; });
+    updateTitlePreview();
+    toast(`Published "${t.name}" to the Shop.`);
+  } catch (e) { toast(e.message || 'Could not publish it.', 'error'); } finally { btn.disabled = false; }
+};
+$('rarity-publish-btn').onclick = async () => {
+  if (!isAdmin && !isOwner) { toast('Admins only.', 'error'); return; }
+  const name = cleanSectionName($('rarity-name-input').value), btn = $('rarity-publish-btn');
+  if (!name) { toast('Enter a name.'); return; }
+  if (titleRarityOptions().some(([id, l]) => id !== rarityEditId && l.toLowerCase() === name.toLowerCase())) { toast('There is a rarity with that name.'); return; }
+  const d = { name, colors: colorListValues('rarity-colors'), ink: $('rarity-ink-input').value, animated: $('rarity-animated-input').checked };
+  btn.disabled = true;
+  try {
+    if (rarityEditId) await db.collection('shopBadges').doc(rarityEditId).update(d);
+    else await db.collection('shopBadges').add({ kind: 'rarity', desc: '', price: 0, ...d, createdBy: myUid, createdAt: FieldValue.serverTimestamp() });
+    openRarity(null);
+    toast(`Saved the rarity "${name}".`);
+  } catch (e) { toast(e.message || 'Could not save it.', 'error'); } finally { btn.disabled = false; }
+};
+$('rarity-cancel-btn').onclick = () => openRarity(null);
 
 // ---------- Profile Effect creator (admin/owner only) ----------
 let effectEditorInitialized = false;
@@ -26411,10 +26693,13 @@ const SHOP_EDIT_TYPES = {
   decorations: { label: 'Avatar Decoration', collection: 'shopDecorations', builtins: AVATAR_DECORATIONS, custom: () => customDecorations.filter(d => !d.mask), render: () => renderAdminDecorationList() },
   masks: { label: 'Avatar Mask', collection: 'shopDecorations', builtins: [], custom: () => customDecorations.filter(d => d.mask), render: () => renderAdminMaskList() },
   themes: { label: 'Theme', collection: 'shopThemes', builtins: SHOP_THEMES, custom: () => customThemes, render: () => renderAdminThemeList() },
-  banners: { label: 'Banner', collection: 'shopBanners', builtins: SHOP_BANNERS, custom: () => customBanners, render: () => renderAdminBannerList() },
+  banners: { label: 'Banner', collection: 'shopBanners', builtins: SHOP_BANNERS, custom: () => [...waitingBanners, ...customBanners], render: () => renderAdminBannerList() },
   nameplates: { label: 'Nameplate', collection: 'shopNameplates', builtins: NAMEPLATES, custom: () => customNameplates, render: () => renderAdminNameplateList() },
   profile_effects: { label: 'Profile Effect', collection: 'shopProfileEffects', builtins: PROFILE_EFFECTS, custom: () => customProfileEffects, render: () => renderAdminProfileEffectList() },
   profile_frames: { label: 'Profile Frame', collection: 'shopProfileFrames', builtins: PROFILE_FRAMES, custom: () => customProfileFrames, render: () => renderAdminProfileFrameList() },
+  // (#159: the built-in badges and titles aren't in here)
+  badges: { label: 'Badge', collection: 'shopBadges', builtins: [], custom: () => staffShop.filter(d => !d.kind), render: () => renderAdminBadgeList() },
+  titles: { label: 'Title', collection: 'shopBadges', builtins: [], custom: () => staffShop.filter(d => d.kind === 'title').map(d => ({ ...d, own: (d.colors || []).length >= 2, goalType: d.goal && d.goal.type, goalN: d.goal && d.goal.n })), render: () => renderAdminTitleList() },
   // Any staff can change a song's name, description, price and Featured, and disable one they added. Only the Owner and Co-Owners
   // (isOwner) can change a song's files (audio, banner, animations) or delete a staff-made song. Built-in songs keep their files in code,
   // so file changes to those are stored as overrides in config/shopOverrides. Staff-made songs live in config/customMusic.
@@ -26442,6 +26727,9 @@ function renderAdminPingList() {
   if (customPingSounds.length) finishAdminShopList(wrap, 'pings');
 }
 const colorField = (path, label) => ({ path, label, type: 'color' });
+// Only the Owner and Co-Owners change the picture of something that's in the Shop already (the database checks it too)
+const pictureField = item => (isOwner || item.waiting === true ? [{ path: 'imageUrl', label: 'New picture', type: 'picture', full: true }] : []);
+const titleRarityOptions = () => [...TITLE_TIERS.map(t => [t, t[0].toUpperCase() + t.slice(1)]), ...staffRarities.map(x => [x.id, x.name])];
 const SHOP_EDIT_EXTRA_FIELDS = {
   music: () => [],
   pings: () => [],
@@ -26455,7 +26743,11 @@ const SHOP_EDIT_EXTRA_FIELDS = {
   ],
   themes: () => [colorField('bg.0', 'Color 1'), colorField('bg.1', 'Color 2'), colorField('bg.2', 'Color 3'), colorField('accent', 'Accent'), colorField('accent2', 'Accent 2')],
   // every color the item has, 2 to 8, like the makers (v4.68, request 61: this showed only the first 3, or 2)
-  banners: () => [{ path: 'colors', label: 'Colors (2 to 8)', type: 'color-list', full: true }, { path: 'angle', label: 'Angle', type: 'number' }, { path: 'animated', label: 'Animated', type: 'checkbox' }],
+  banners: item => [...pictureField(item), { path: 'colors', label: 'Colors (2 to 8)', type: 'color-list', full: true }, { path: 'angle', label: 'Angle', type: 'number' }, { path: 'animated', label: 'Animated', type: 'checkbox' }],
+  badges: item => [...pictureField(item), colorField('color', 'Color of its name')],
+  titles: item => [{ path: 'rarity', label: 'Rarity', type: 'select', options: titleRarityOptions() }, { path: 'own', label: 'Its own colors instead of the rarity\'s', type: 'checkbox' },
+    { path: 'colors', label: 'Colors (2 to 8)', type: 'color-list', full: true }, colorField('ink', 'Text Color'), { path: 'animated', label: 'Animated', type: 'checkbox' },
+    ...(item.goal ? [{ path: 'goalType', label: 'Goal', type: 'select', options: Object.entries(TITLE_GOALS).map(([k, g]) => [k, g.label]) }, { path: 'goalN', label: 'How many', type: 'number', max: 1e15 }] : [])],
   nameplates: () => [{ path: 'colors', label: 'Colors (2 to 8)', type: 'color-list', full: true }, { path: 'animated', label: 'Shimmer', type: 'checkbox' }],
   profile_effects: () => [colorField('color', 'Particle Color'), { path: 'style', label: 'Movement', type: 'select', options: ['falling', 'rising', 'floating', 'twinkling'] }],
   profile_frames: item => (Array.isArray(item && item.colors) && item.colors.length >= 2)
@@ -26571,7 +26863,8 @@ function finishAdminShopList(wrap, type) {
 }
 
 const getByPath = (obj, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
-let shopEditTarget = null;
+let shopEditTarget = null, shopEditPic = null;
+const editSectioned = type => SHOP_SECTIONED.includes(type) && type !== 'titles';   // (a title's section is its rarity)
 let shopEditBannerUrl = null;
 
 async function openShopItemEditor(type, id) {
@@ -26608,7 +26901,8 @@ async function openShopItemEditor(type, id) {
   $('shop-edit-font').innerHTML = '<option value="">Default</option>' + SHOP_FONTS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('');
   $('shop-edit-font').value = shopFontById(item.font) ? item.font : '';   // (#129: the font of this item's title on its Shop card)
   $('shop-edit-featured').checked = !!item.featured;
-  const sectioned = SHOP_SECTIONED.includes(type);   // decorations, masks and themes sit in Shop sections (v4.62)
+  $('shop-edit-price').closest('.field').classList.toggle('hidden', !!item.goal);   // (a title you earn isn't sold)
+  const sectioned = editSectioned(type);   // decorations, masks and themes sit in Shop sections (v4.62)
   $('shop-edit-section-wrap').classList.toggle('hidden', !sectioned);
   if (sectioned) { $('shop-edit-section').value = shopSectionOf(type, item); fillSectionList('shop-section-list', type); }
   $('shop-edit-cats-wrap').classList.toggle('hidden', !isOwner);   // categories: Owner and Co-Owners (#150)
@@ -26619,11 +26913,17 @@ async function openShopItemEditor(type, id) {
     const inputId = `shop-edit-x${i}`;
     if (f.type === 'emoji-layout') return `<div class="field full"><label>${esc(f.label)}</label><div id="${inputId}" class="eml-host" data-path="${f.path}" data-type="emoji-layout"></div></div>`;
     if (f.type === 'color-list') return `<div class="field full"><label>${esc(f.label)}</label><div class="color-list" id="${inputId}" data-path="${f.path}" data-type="color-list"></div></div>`;
+    if (f.type === 'picture') return `<div class="field full"><label for="shop-edit-pic">${esc(f.label)}</label><input type="file" id="shop-edit-pic" accept="image/*" class="fld-input"><div id="shop-edit-pic-view" class="shop-edit-pic"></div></div>`;
     if (f.type === 'checkbox') return `<label class="shop-edit-check field full"><input type="checkbox" id="${inputId}" data-path="${f.path}" data-type="checkbox"${val ? ' checked' : ''}> ${esc(f.label)}</label>`;
-    if (f.type === 'select') return `<div class="field full"><label for="${inputId}">${esc(f.label)}</label><select id="${inputId}" data-path="${f.path}" data-type="select">${f.options.map(o => `<option value="${o}"${o === val ? ' selected' : ''}>${o[0].toUpperCase() + o.slice(1)}</option>`).join('')}</select></div>`;
+    if (f.type === 'select') return `<div class="field full"><label for="${inputId}">${esc(f.label)}</label><select id="${inputId}" data-path="${f.path}" data-type="select">${f.options.map(o => (Array.isArray(o) ? o : [o, o[0].toUpperCase() + o.slice(1)])).map(([v, label]) => `<option value="${esc(v)}"${v === val ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></div>`;
     const safeVal = f.type === 'color' ? (/^#[0-9a-f]{6}$/i.test(val || '') ? val : '#ffffff') : (val ?? '');
-    return `<div class="field${f.full ? ' full' : ''}"><label for="${inputId}">${esc(f.label)}</label><input type="${f.type}" id="${inputId}" data-path="${f.path}" data-type="${f.type}" value="${esc(String(safeVal))}"${f.type === 'number' ? ' min="0" max="360"' : ''}></div>`;
+    return `<div class="field${f.full ? ' full' : ''}"><label for="${inputId}">${esc(f.label)}</label><input type="${f.type}" id="${inputId}" data-path="${f.path}" data-type="${f.type}" value="${esc(String(safeVal))}"${f.type === 'number' ? ` min="0" max="${f.max || 360}"` : ''}></div>`;
   }).join('');
+  shopEditPic = null;
+  if ($('shop-edit-pic')) {
+    const view = () => { const u = shopEditPic.url || item.imageUrl; $('shop-edit-pic-view').innerHTML = u ? `<img src="${esc(u)}" alt="">` : ''; };
+    shopEditPic = shopPicField('shop-edit-pic', view); view();
+  }
   $('shop-edit-extra').querySelectorAll('[data-type="color-list"]').forEach(box => {
     const cs = (Array.isArray(item[box.dataset.path]) ? item[box.dataset.path] : []).filter(c => HEX6.test(c)).slice(0, 8);
     while (cs.length < 2) cs.push(cs[0] || '#5865f2');
@@ -26733,13 +27033,13 @@ $('shop-edit-save-btn').onclick = async () => {
   if (!desc) { toast('Enter a description.'); return; }
   if (!Number.isFinite(price) || price < 0) { toast('Enter a valid price.'); return; }
   const update = { name, desc, price, featured: $('shop-edit-featured').checked, font: shopFontById($('shop-edit-font').value) ? $('shop-edit-font').value : null };
-  if (SHOP_SECTIONED.includes(type)) update.section = cleanSectionName($('shop-edit-section').value);
+  if (editSectioned(type)) update.section = cleanSectionName($('shop-edit-section').value);
   // read before anything uploads: another item can be open in this window by the time that's done
   const disabled = !!($('shop-edit-disabled') && $('shop-edit-disabled').checked), cats = [new Set(shopEditCatSel), new Map(shopEditCatNew)];
   const extras = !isCustom ? [] : [...$('shop-edit-extra').querySelectorAll('[data-path]')].map(input => {
     const kind = input.dataset.type;
     let val = kind === 'checkbox' ? input.checked : kind === 'emoji-layout' ? input._editor.getLayers() : kind === 'color-list' ? colorListValues(input.id) : input.value;
-    if (kind === 'number') val = Math.max(0, Math.min(360, parseInt(val, 10) || 0));
+    if (kind === 'number') val = Math.max(0, Math.min(Number(input.max) || 360, parseInt(val, 10) || 0));
     return [input.dataset.path, val];
   });
   try {
@@ -26785,6 +27085,11 @@ $('shop-edit-save-btn').onclick = async () => {
         if (audio) { toast('Uploading ping audio…'); update.src = await uploadFileToCloudinary(audio, () => {}); }
       } finally { $('shop-edit-save-btn').disabled = false; }
     }
+    const pic = shopEditPic, picFile = pic && (type === 'badges' || type === 'banners') && pic.file();
+    if (picFile) {
+      $('shop-edit-save-btn').disabled = true;
+      try { update.imageUrl = await pic.upload(...(type === 'badges' ? [128, 128, false] : [1200, 400, true])); } finally { $('shop-edit-save-btn').disabled = false; }
+    }
     if (isCustom) {
       const item = def.custom().find(x => x.id === id) || {};
       extras.forEach(([path, val]) => {
@@ -26802,6 +27107,11 @@ $('shop-edit-save-btn').onclick = async () => {
         if (!update.emojis.length) { toast('Add at least one emoji.'); return; }
         update.emoji = update.emojis[0].e;
       }
+      if (type === 'titles') {
+        if (!update.own) { update.colors = FieldValue.delete(); update.ink = FieldValue.delete(); update.animated = false; }
+        if (item.goal) { update.goal = { type: update.goalType, n: Math.max(1, update.goalN || 1) }; update.price = 0; }
+        ['own', 'goalType', 'goalN'].forEach(k => { delete update[k]; });
+      }
       if (type === 'music') { update.disabled = disabled; await db.collection('config').doc('customMusic').set({ [id]: update }, { merge: true }); }
       else if (type === 'pings') { update.disabled = disabled; await db.collection('config').doc('customPings').set({ [id]: update }, { merge: true }); }
       else await db.collection(def.collection).doc(id).update(update);
@@ -26810,7 +27120,7 @@ $('shop-edit-save-btn').onclick = async () => {
     }
     if (isOwner && SHOP_CATEGORY_DEFS[type]) {
       const cur = SHOP_CATEGORY_DEFS[type].catalog.find(x => x.id === id) || {};
-      await saveShopEditCats(type, id, SHOP_SECTIONED.includes(type) ? { ...cur, section: update.section } : cur, cats);
+      await saveShopEditCats(type, id, editSectioned(type) ? { ...cur, section: update.section } : cur, cats);
     }
     if (shopEditTarget === target) closeModal('shop-edit-modal');
     toast(`Saved "${name}".`);
@@ -32264,10 +32574,10 @@ const GAME_ART = (() => {
   const sprout = (x, s) => `<g transform="translate(${x} 62) scale(${s})"><path d="M0 2V-18" stroke="#3b8a31" stroke-width="4" stroke-linecap="round"/><path d="M0-10q-16 1-18-14 17-1 18 14zM0-15q1-15 18-16 1 16-18 16z" fill="#55b548"/></g>`;
   const slab = (x, y, w, c, d, e) => `<path d="M${x} ${y}l${w} ${w / 2}v9l-${w}-${w / 2}z" fill="${d}"/><path d="M${x + w} ${y + w / 2}l${w}-${w / 2}v9l-${w} ${w / 2}z" fill="${e}"/><path d="M${x} ${y}l${w}-${w / 2} ${w} ${w / 2}-${w} ${w / 2}z" fill="${c}"/>`;
   const art = {
-    growgarden: box(0, 0, 160, 90, '#a5ddf2') + '<path d="M0 46q40-14 80-4t80-4v52H0z" fill="#63b04a"/>' + box(16, 58, 128, 26, '#6d4428', 5) + '<path d="M20 67h120M20 76h120" stroke="#573419" stroke-width="2.500"/>' + sprout(42, .8) + sprout(80, 1.15) + sprout(118, .8),
+    growgarden: box(0, 0, 160, 90, '#a5ddf2') + '<path d="M0 46q40-14 80-4t80-4v52H0z" fill="#63b04a"/>' + box(16, 58, 128, 26, '#6d4428', 5) + '<path d="M20 67h120M20 76h120" stroke="#573419" stroke-width="2.5"/>' + sprout(42, .8) + sprout(80, 1.15) + sprout(118, .8),
     cookie: box(0, 0, 160, 90, '#7a4a24') + dot(80, 47, 37, '#a9682c') + dot(80, 44, 37, '#dc9d50') + [[66, 28, 5], [88, 24, 4], [101, 40, 6], [78, 45, 5.5], [57, 48, 5], [92, 60, 5], [69, 65, 5.5], [104, 57, 3.5], [54, 35, 3]].map(([x, y, r]) => dot(x, y, r, '#5b3216')).join(''),
-    geodash: box(0, 0, 160, 90, '#1b86d6') + box(108, 22, 24, 24, '#1674bd') + box(12, 14, 34, 16, '#1674bd') + box(0, 66, 160, 24, '#0c4d85') + '<path d="M0 66h160" stroke="#bfeaff" stroke-width="2.500"/><path d="M92 66l9-20 9 20zM110 66l9-20 9 20z" fill="#eaf7ff"/><g transform="rotate(18 56 36)"><path d="M43 23h26v26H43z" fill="#56e0ff" stroke="#0a2f52" stroke-width="3"/><path d="M49 30h5v5h-5zM58 30h5v5h-5zM49 40h14v4H49z" fill="#0a2f52"/></g><path d="M10 62h20M16 54h12" stroke="#8fd6ff" stroke-width="3"/>',
-    snake: box(0, 0, 160, 90, '#a9d751') + checks(15, '#a2d049') + '<path d="M22 68h45q8 0 8-8V38q0-8 8-8h28" fill="none" stroke="#4673e8" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>' + dot(112, 26.5, 2.4, '#fff') + dot(112, 33.5, 2.4, '#fff') + dot(113, 26.5, 1.2, '#1d2f66') + dot(113, 33.5, 1.2, '#1d2f66') + dot(138, 31, 7.5, '#e7471d') + '<path d="M138 24q0-5 5-6" stroke="#4c7a1b" stroke-width="2.500" fill="none"/>',
+    geodash: box(0, 0, 160, 90, '#1b86d6') + box(108, 22, 24, 24, '#1674bd') + box(12, 14, 34, 16, '#1674bd') + box(0, 66, 160, 24, '#0c4d85') + '<path d="M0 66h160" stroke="#bfeaff" stroke-width="2.5"/><path d="M92 66l9-20 9 20zM110 66l9-20 9 20z" fill="#eaf7ff"/><g transform="rotate(18 56 36)"><path d="M43 23h26v26H43z" fill="#56e0ff" stroke="#0a2f52" stroke-width="3"/><path d="M49 30h5v5h-5zM58 30h5v5h-5zM49 40h14v4H49z" fill="#0a2f52"/></g><path d="M10 62h20M16 54h12" stroke="#8fd6ff" stroke-width="3"/>',
+    snake: box(0, 0, 160, 90, '#a9d751') + checks(15, '#a2d049') + '<path d="M22 68h45q8 0 8-8V38q0-8 8-8h28" fill="none" stroke="#4673e8" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>' + dot(112, 26.5, 2.4, '#fff') + dot(112, 33.5, 2.4, '#fff') + dot(113, 26.5, 1.2, '#1d2f66') + dot(113, 33.5, 1.2, '#1d2f66') + dot(138, 31, 7.5, '#e7471d') + '<path d="M138 24q0-5 5-6" stroke="#4c7a1b" stroke-width="2.5" fill="none"/>',
     merge: box(0, 0, 160, 90, '#bbada0') + [[2, '#eee4da', '#776e65'], [4, '#ede0c8', '#776e65'], [8, '#f2b179', '#fff'], [16, '#f59563', '#fff'], [32, '#f67c5f', '#fff'], [64, '#f65e3b', '#fff'], [128, '#edcf72', '#fff'], [256, '#edcc61', '#fff']].map(([n, c, t], i) => { const x = 8 + i % 4 * 37, y = 7 + (i >> 2) * 40; return box(x, y, 33, 36, c, 4) + word(x + 16.5, y + 24, n > 99 ? 14 : 18, t, n); }).join(''),
     xtramath: box(0, 0, 160, 90, '#24744a') + box(0, 80, 160, 10, '#9a6b3c') + word(80, 48, 36, '#f4fbf6', '7 × 8') + box(56, 58, 48, 16, '#1b5a39', 3) + word(80, 71, 13, '#ffe07a', '56'),
     typing: box(0, 0, 160, 90, '#2f3b52') + ['QWERTY', 'ASDFGH'].map((r, y) => [...r].map((k, x) => { const X = 14 + x * 22.500 + y * 5, on = k === 'F'; return box(X, 12 + y * 24, 19, 20, on ? '#5b8cff' : '#e9edf5', 4) + word(X + 9.500, 26.500 + y * 24, 11, on ? '#fff' : '#38445c', k); }).join('')).join('') + box(40, 61, 80, 17, '#e9edf5', 4),
@@ -33955,6 +34265,9 @@ const EGGS = [
   // Buffs
   { id: 'handful', t: 'm', name: 'A Handful', how: 'Have 5 buffs running at the same time.', hint: 'One buff is good. Count them on one hand.' },
   { id: 'downtozero', t: 'e', name: 'Down to Zero', how: 'Keep the Buffs window open until a buff runs out.', hint: 'Buffs don\'t last. Watch one go.' },
+  // The Shop's bar and a fork
+  { id: 'colormatch', t: 'm', name: 'Color Match', how: 'Open the Shop in 3 different themes within 5 minutes.', hint: 'The bar in the Shop changes its color with yours. See a few of them.' },
+  { id: 'silverware', t: 'e', name: 'Table for One', how: 'Type "silverware" anywhere.', hint: 'Knife, spoon and one more. Type what all of them are called.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -34079,6 +34392,19 @@ function eggFindOnce(id, where) {
   eggFind(id, null, where).then(() => { if (!eggFoundSet.has(id)) setTimeout(() => eggOnce.delete(id), 60000); });
 }
 // ---- the surprises ----
+// ("silverware": a fork drops from the top, sticks in the edge of the window, sways until it stands still, and leaves)
+function eggFork() {
+  const el = document.createElement('div'), calm = fxStill() || !shakeAllowed();
+  el.className = 'egg-fork';
+  el.innerHTML = '<svg viewBox="0 0 60 260" width="60" height="260"><path d="M14 246V180M25 246V180M36 246V180M47 246V180" stroke="#aeb4bd" stroke-width="6" stroke-linecap="round"/><path d="M11 184c0-24 10-30 13-46h13c3 16 13 22 13 46z" fill="#c4c9d1"/><path d="M25 142 23 34c-1-14 4-26 7.5-26S39 20 38 34l-2 108z" fill="#c4c9d1"/><path d="M29 138 28 40c0-10 1-20 3-26" stroke="#eef0f3" stroke-width="2.5" fill="none" stroke-linecap="round"/><path d="M17 182c1-18 9-24 11-36" stroke="#e4e7ec" stroke-width="2.5" fill="none" stroke-linecap="round"/><ellipse cx="30.5" cy="22" rx="2.4" ry="4" fill="#8d939d"/></svg>';
+  document.body.appendChild(el);
+  const drop = el.animate(calm ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'translateY(-110vh)' }, { transform: 'none' }], { duration: calm ? 500 : 420, easing: calm ? 'ease' : 'cubic-bezier(.5,0,.9,.6)' });
+  drop.onfinish = () => {
+    if (!calm) el.firstChild.animate([9, -7, 5, -3.5, 2, -1, 0].map(d => ({ transform: `rotate(${d}deg)`, easing: 'ease-in-out' })), { duration: 1500 });
+    setTimeout(() => { el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, fill: 'forwards' }).onfinish = () => el.remove(); }, 3200);
+  };
+  eggToast('Table for One', 'The knife and the spoon are missing.');
+}
 function eggToast(title, sub) {
   const el = document.createElement('div');
   el.className = 'egg-toast';
@@ -34357,12 +34683,14 @@ function eggEffect(id, first) {
     case 'backtopresent': eggToast('Back to the Present', `You were ${farDays.toLocaleString('en-US')} days back.`); return;
     case 'dejavu': eggToast('Deja Vu', 'You were just here.'); return;
     case 'handful': eggToast('A Handful', '5 buffs at once.'); return;
+    case 'colormatch': eggToast('Color Match', '3 themes, 3 bars.'); return;
+    case 'silverware': return eggFork();
     case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
   }
 }
 // ---- the triggers that live here (the rest are in the code they belong to: search for eggFind) ----
-const EGG_WORDS = { frixion: 'frixion', hello: 'hello', esrever: 'esrever', gravity: 'gravity', letitsnow: 'letitsnow', party: 'party', greencode: 'greencode', pi: '314159', jackpot: 'jackpot', hawking: 'hawking', autopilot: 'autopilot', beepboop: 'beepboop', gdwave: 'ninecircles', screensaver: 'screenshare', golive: 'golive', supernovae: 'supernova', coownerbot: 'coowner', centurion: 'century', shoprush: 'shoprush', lightspeed: 'lightspeed', hohoho: 'hohoho' };
+const EGG_WORDS = { frixion: 'frixion', hello: 'hello', esrever: 'esrever', gravity: 'gravity', letitsnow: 'letitsnow', party: 'party', greencode: 'greencode', pi: '314159', jackpot: 'jackpot', hawking: 'hawking', autopilot: 'autopilot', beepboop: 'beepboop', gdwave: 'ninecircles', screensaver: 'screenshare', golive: 'golive', supernovae: 'supernova', coownerbot: 'coowner', centurion: 'century', shoprush: 'shoprush', lightspeed: 'lightspeed', hohoho: 'hohoho', silverware: 'silverware' };
 const EGG_SEQS = {
   oldcode: ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'KeyB', 'KeyA'],
   spin: ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'],
@@ -34514,6 +34842,7 @@ const EGG_GROUPS = [
   ['Saved Messages (December 2026)', ['memorylane', 'dejavu']],
   ['Chat search (December 2026)', ['haystack', 'backtopresent']],
   ['Buffs (December 2026)', ['handful', 'downtozero']],
+  ['The Shop\'s bar and a fork (December 2026)', ['colormatch', 'silverware']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

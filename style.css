@@ -1181,18 +1181,18 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 /* ============ SHOP ============ */
 .shop-topbar {
   display: flex; align-items: center; gap: 18px; padding: 14px 20px;
-  background: linear-gradient(180deg, #2b1418, #1a0d10);
-  border-bottom: 1px solid rgba(255,255,255,.06); flex-shrink: 0; flex-wrap: wrap;
-  box-shadow: 0 4px 16px rgba(0,0,0,.35); position: relative; z-index: 2;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-floating));   /* (#160: the theme's own colors) */
+  border-bottom: 1px solid var(--divider); flex-shrink: 0; flex-wrap: wrap;
+  box-shadow: 0 4px 16px var(--shadow-color); position: relative; z-index: 2;
 }
-.shop-home-icon { color: #fff; opacity: .9; flex-shrink: 0; display: inline-flex; }
+.shop-home-icon { color: var(--text-normal); opacity: .9; flex-shrink: 0; display: inline-flex; }
 .shop-tabs { display: flex; align-items: center; gap: 4px; flex-shrink: 0; position: relative; }
 .shop-tab {
-  background: none; border: none; color: rgba(255,255,255,.6); font-size: 15px; font-weight: 600;
+  background: none; border: none; color: color-mix(in srgb, var(--text-normal) 68%, transparent); font-size: 15px; font-weight: 600;
   padding: 8px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
 }
-.shop-tab:hover { color: #fff; background: rgba(255,255,255,.06); }
-.shop-tab.on { color: #fff; background: rgba(255,255,255,.1); box-shadow: inset 0 -2px 0 var(--accent); }
+.shop-tab:hover { color: var(--text-normal); background: color-mix(in srgb, var(--text-normal) 7%, transparent); }
+.shop-tab.on { color: var(--text-normal); background: color-mix(in srgb, var(--text-normal) 11%, transparent); box-shadow: inset 0 -2px 0 var(--accent); }
 .shop-tab .caret { font-size: 11px; }
 .shop-browse-wrap { position: relative; }
 .shop-browse-menu {
@@ -1206,17 +1206,17 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 .shop-browse-opt.is-empty { opacity: .55; }
 .shop-topbar-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .shop-search {
-  background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.08); color: #fff;
+  background: color-mix(in srgb, var(--bg-deepest) 60%, transparent); border: 1px solid color-mix(in srgb, var(--text-normal) 11%, transparent); color: var(--text-normal);
   font-size: 13px; padding: 7px 12px; border-radius: 20px; width: 180px; outline: none;
 }
-.shop-search::placeholder { color: rgba(255,255,255,.4); }
+.shop-search::placeholder { color: color-mix(in srgb, var(--text-normal) 55%, transparent); }
 .shop-search:focus { border-color: var(--accent); }
 .shop-icon-btn {
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
-  border-radius: 50%; background: rgba(0,0,0,.35); color: rgba(255,255,255,.75); cursor: pointer; flex-shrink: 0;
+  border-radius: 50%; background: color-mix(in srgb, var(--bg-deepest) 60%, transparent); color: color-mix(in srgb, var(--text-normal) 78%, transparent); cursor: pointer; flex-shrink: 0;
 }
-.shop-icon-btn:hover { color: #fff; background: rgba(0,0,0,.5); }
-.shop-orb-chip { background: rgba(0,0,0,.35); color: #fff; flex-shrink: 0; }
+.shop-icon-btn:hover { color: var(--text-normal); background: var(--bg-deepest); }
+.shop-orb-chip { background: color-mix(in srgb, var(--bg-deepest) 60%, transparent); color: var(--text-normal); flex-shrink: 0; }
 .shop-body { flex: 1; overflow-y: auto; padding: 20px 24px 28px; }
 .shop-section-label {
   font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
@@ -2171,6 +2171,12 @@ body.theme-light .pe-pick .swatch.selected { border-color: #1e1f22; }
 @keyframes ttShift { from { background-color: var(--tt-a); } to { background-color: var(--tt-b); } }
 html[data-epilepsy] .tt-mythic { animation: none; }
 @media (prefers-reduced-motion: reduce) { .tt-mythic { animation: none; } }
+/* Titles and rarities made by staff (#159): a gradient that can flow slowly back and forth */
+.tt-grad { background: var(--tt-g); }
+.tt-flow { background-size: 240% 100%; animation: ttFlow 9s ease-in-out infinite alternate; }
+@keyframes ttFlow { from { background-position: 0 0; } to { background-position: 100% 0; } }
+html[data-epilepsy] .tt-flow { animation: none; }
+@media (prefers-reduced-motion: reduce) { .tt-flow { animation: none; } }
 /* The titles in the Shop's bundles, each a small piece of its set. .tt-art is the picture after the name: it only makes the
    room, and what's in it is drawn over the edges, so the tag stays as tall as any other. Sizes are in em because tags come
    in several sizes. */
@@ -2347,6 +2353,8 @@ body.theme-light .profile-name-block.has-nameplate .tt-epic { --tt-ink: #c79bff;
 .egg-dot { position: absolute; right: 6px; bottom: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); opacity: .14; cursor: default; }
 .egg-dot:hover { opacity: .3; }
 .egg-credits { margin-top: 28px; font-size: 11.5px; color: var(--text-faint, var(--text-muted)); opacity: .55; text-align: center; }
+.egg-fork { position: fixed; left: 62%; bottom: -34px; z-index: 100000; pointer-events: none; filter: drop-shadow(0 6px 8px rgba(0,0,0,.35)); }
+.egg-fork svg { display: block; transform-origin: 50% 88%; }
 .egg-toast { pointer-events: none; position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 100001; min-width: 240px; max-width: calc(92vw / var(--ui-zoom, 1)); padding: 12px 18px;
   border-radius: 10px; background: #160406; color: #fff; text-align: center; box-shadow: 0 0 0 1px rgba(237,66,69,.6), 0 12px 32px rgba(0,0,0,.5);
   animation: eggIn .35s cubic-bezier(.2,.9,.3,1.15); transition: opacity .5s ease, transform .5s ease; }
@@ -3198,6 +3206,25 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .banner-mock-lines span { height: 10px; width: 55%; border-radius: 5px; background: var(--bg-input); }
 .banner-mock-lines span + span { width: 35%; }
 .banner-range { width: 100%; accent-color: var(--accent); }
+/* the badge and title makers, and the pictures that wait for an OK (#159) */
+.shop-badge-mock, .shop-title-mock { display: flex; align-items: center; min-height: 96px; padding: 14px; box-sizing: border-box; border-radius: 8px; background: var(--bg-floating); border: 1px solid var(--divider); }
+.shop-badge-mock { justify-content: center; }
+.shop-badge-mock img { width: 84px; height: 84px; object-fit: contain; }
+.shop-badge-small { display: flex; align-items: center; gap: 7px; min-height: 22px; margin-top: 8px; font-size: 12px; }
+.shop-badge-small img { width: 20px; height: 20px; object-fit: contain; }
+.shop-title-mock { gap: 8px; }
+.shop-title-mock .title-chip { margin-left: 0; }
+#rarity-preview { min-height: 56px; }
+.shop-edit-pic img { display: block; max-width: 220px; max-height: 90px; margin-top: 8px; border-radius: 6px; object-fit: contain; }
+.shop-wait-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 10px 0; border-top: 1px solid var(--divider); }
+.shop-wait-row:first-child { border-top: 0; padding-top: 0; }
+.shop-wait-row:last-child { padding-bottom: 0; }
+.shop-wait-badge { display: flex; justify-content: center; width: 144px; }
+.shop-wait-banner { width: 144px; height: 48px; border-radius: 6px; }
+.shop-wait-text { display: flex; flex-direction: column; flex: 1; min-width: 130px; gap: 2px; font-size: 14px; color: var(--text-normal); }
+.shop-wait-text span { font-size: 12.5px; color: var(--text-muted); }
+.nav-item .shop-tab-count { display: inline-block; margin-left: 8px; }
+.nav-item .shop-tab-count.hidden { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .banner-anim, .modal-overlay, .modal-box, .ds-unsaved, .toast { animation: none !important; }
@@ -5650,7 +5677,7 @@ body.is-mobile #attach-btn svg path { transform: scale(1.75); transform-origin: 
 /* phone: a channel or group keeps only search and members up top; tapping its name opens the rest in a sheet */
 body.is-mobile #chat-header:is([data-kind="channel"], [data-kind="group"]) :is(#mute-toggle, #pins-toggle, #bookmarks-toggle, #add-member-toggle, #leave-group-toggle) { display: none; }
 /* (a DM's name keeps its room next to the call button: Saved Messages is on the You page) */
-body.is-mobile #chat-header[data-kind="dm"] #bookmarks-toggle { display: none; }
+body.is-mobile #chat-header[data-kind="dm"] #bookmarks-toggle, body.is-mobile #fork-toggle { display: none; }
 .as-title { padding: 2px 14px 10px; font-size: 18px; font-weight: 800; color: var(--text-normal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-item > svg { flex: none; width: 20px; height: 20px; }
 /* Discord's selected server has no glow */

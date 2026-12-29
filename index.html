@@ -343,6 +343,9 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <span class="hdr-icon-btn hidden" id="add-member-toggle" title="Add Friend to Group">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M2 20c0-3.3 2.7-6 7-6s7 2.7 7 6"/><path d="M17 8h5M19.5 5.5v5"/></svg>
         </span>
+        <span class="hdr-icon-btn hidden" id="fork-toggle" title="Fork Conversation" role="button" tabindex="0">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.4"/><circle cx="18" cy="5" r="2.4"/><circle cx="12" cy="19" r="2.4"/><path d="M6 7.4v1.8a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7.4M12 12.2v4.4"/></svg>
+        </span>
         <span class="hdr-icon-btn hidden" id="leave-group-toggle" title="Leave Group">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H9"/></svg>
         </span>
@@ -1078,6 +1081,19 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
   </div>
 </div>
 
+<!-- ============ MODAL: fork a conversation (#161, the Owner and Co-Owners) ============ -->
+<div class="modal-overlay hidden" id="fork-modal">
+  <div class="modal-box">
+    <div class="modal-header-row"><h2>Fork Conversation</h2><span class="x" data-close="fork-modal"><svg class="ico-x" style="pointer-events:none" viewBox="4 4 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div>
+    <p class="desc">Makes a new group chat with the same people and all messages.</p>
+    <div class="field"><label for="fork-name">Group Name (optional)</label><input type="text" id="fork-name" maxlength="40"></div>
+    <div class="modal-actions">
+      <button class="btn-secondary" data-close="fork-modal">Cancel</button>
+      <button class="btn-accent-inline" id="fork-go">Fork</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ MODAL: edit a group DM's name and picture (v4.62) ============ -->
 <div class="modal-overlay hidden" id="edit-group-modal">
   <div class="modal-box">
@@ -1780,7 +1796,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <button class="admin-tab" data-admin-tab="filter">Filter</button>
       <button class="admin-tab" data-admin-tab="codes">Codes</button>
       <button class="admin-tab" data-admin-tab="conversations">Conversations</button>
-      <button class="admin-tab" data-admin-tab="shopmanage">Shop</button>
+      <button class="admin-tab" data-admin-tab="shopmanage">Shop<span class="shop-tab-count hidden" data-shop-waiting></span></button>
       <button class="admin-tab" data-admin-tab="quests">Games</button>
       <button class="admin-tab hidden" data-admin-tab="systemhub" id="admin-tab-systemhub">System Hub</button>
       <button class="admin-tab hidden" data-admin-tab="ranks" id="admin-tab-ranks">Ranks</button>
@@ -1819,12 +1835,18 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
     </div>
 
     <div class="admin-pane hidden" id="admin-pane-shopmanage">
+      <div class="admin-block hidden" id="shop-waiting">
+        <div class="ab-title">Waiting for Approval</div>
+        <div id="shop-waiting-list"></div>
+      </div>
       <div class="shop-mgr-tabs">
         <button type="button" class="shop-mgr-tab on" data-shop-section="decorations">Decorations</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="masks">Avatar Masks</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="avatar">Avatar Items</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="themes">Themes</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="banners">Banners</button>
+        <button type="button" class="shop-mgr-tab" data-shop-section="badges">Badges</button>
+        <button type="button" class="shop-mgr-tab" data-shop-section="titles">Titles</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="nameplates">Nameplates</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="effects">Profile Effects</button>
         <button type="button" class="shop-mgr-tab" data-shop-section="frames">Profile Frames</button>
@@ -2167,7 +2189,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
         <div class="admin-emoji-list" id="admin-bankcards-list"></div>
       </div>
       <div class="admin-block shop-mgr-section hidden" data-shop-section="banners">
-        <div class="ab-title">Create a Gradient Banner</div>
+        <div class="ab-title">Create a Banner</div>
         <div class="banner-editor">
           <div class="banner-editor-preview">
             <label class="fld-label">Preview</label>
@@ -2178,6 +2200,7 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
             </div>
           </div>
           <div class="theme-editor-tools">
+            <div class="field"><label class="fld-label" for="banner-pic-input">Picture (optional)</label><input type="file" id="banner-pic-input" accept="image/*" class="fld-input"></div>
             <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="banner-colors" data-colors="#ff0033,#7a0019,#1a0006"></div></div>
             <div class="field">
               <label class="fld-label" for="banner-angle-input">Angle: <span id="banner-angle-label">135°</span></label>
@@ -2195,6 +2218,67 @@ setTimeout(function () { var b = document.getElementById('boot-screen'), s = doc
       <div class="admin-block shop-mgr-section hidden" data-shop-section="banners">
         <div class="ab-title">Published Banners</div>
         <div class="admin-emoji-list" id="admin-banner-list"></div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="badges">
+        <div class="ab-title">Create a Badge</div>
+        <div class="banner-editor">
+          <div class="banner-editor-preview"><label class="fld-label">Preview</label><div id="badge-preview"></div></div>
+          <div class="theme-editor-tools">
+            <div class="field"><label class="fld-label" for="badge-pic-input">Picture</label><input type="file" id="badge-pic-input" accept="image/*" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="badge-color-input">Color of its name</label><input type="color" id="badge-color-input" value="#ff4d6d" class="deco-color-input"></div>
+            <div class="field"><label class="fld-label" for="badge-name-input">Name</label><input type="text" id="badge-name-input" maxlength="24" placeholder="e.g. Lighthouse" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="badge-desc-input">Description</label><textarea id="badge-desc-input" maxlength="5000" rows="2" placeholder="e.g. Lighthouse at night" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field"><label class="fld-label" for="badge-price-input">Price (Orbs)</label><input type="number" id="badge-price-input" min="0" placeholder="2500" class="fld-input"></div>
+            <button class="btn-accent-inline" id="badge-publish-btn">Publish to Shop</button>
+          </div>
+        </div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="badges">
+        <div class="ab-title">Published Badges</div>
+        <div class="admin-emoji-list" id="admin-badge-list"></div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="titles">
+        <div class="ab-title">Create a Title</div>
+        <div class="banner-editor">
+          <div class="banner-editor-preview"><label class="fld-label">Preview</label><div class="shop-title-mock" id="title-preview"></div></div>
+          <div class="theme-editor-tools">
+            <div class="field"><label class="fld-label" for="title-name-input">Name</label><input type="text" id="title-name-input" maxlength="24" placeholder="e.g. Night Shift" class="fld-input"></div>
+            <div class="field"><label class="fld-label" for="title-rarity-input">Rarity</label><select id="title-rarity-input" class="fld-input"></select></div>
+            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Its own colors</div></div><label class="toggle-switch"><input type="checkbox" id="title-own-input"><span class="toggle-slider"></span></label></div>
+            <div id="title-own-wrap" class="hidden">
+              <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="title-colors" data-colors="#7a0019,#ff4d4d"></div></div>
+              <div class="field"><label class="fld-label" for="title-ink-input">Text color</label><input type="color" id="title-ink-input" value="#ffffff" class="deco-color-input"></div>
+              <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated</div></div><label class="toggle-switch"><input type="checkbox" id="title-animated-input"><span class="toggle-slider"></span></label></div>
+            </div>
+            <div class="field"><label class="fld-label" for="title-get-input">How to get it</label><select id="title-get-input" class="fld-input"><option value="buy">Buy it</option><option value="earn">Earn it</option></select></div>
+            <div id="title-goal-wrap" class="hidden">
+              <div class="field"><label class="fld-label" for="title-goal-input">Goal</label><select id="title-goal-input" class="fld-input"></select></div>
+              <div class="field"><label class="fld-label" for="title-goal-n">How many</label><input type="number" id="title-goal-n" min="1" placeholder="100" class="fld-input"></div>
+            </div>
+            <div class="field"><label class="fld-label" for="title-desc-input">Description</label><textarea id="title-desc-input" maxlength="5000" rows="2" class="fld-input shop-desc-field"></textarea></div>
+            <div class="field" id="title-price-wrap"><label class="fld-label" for="title-price-input">Price (Orbs)</label><input type="number" id="title-price-input" min="0" placeholder="5000" class="fld-input"></div>
+            <button class="btn-accent-inline" id="title-publish-btn">Publish to Shop</button>
+          </div>
+        </div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="titles">
+        <div class="ab-title">Rarities</div>
+        <div class="banner-editor">
+          <div class="banner-editor-preview"><label class="fld-label">Preview</label><div class="shop-title-mock" id="rarity-preview"></div></div>
+          <div class="theme-editor-tools">
+            <div class="field"><label class="fld-label" for="rarity-name-input">Name</label><input type="text" id="rarity-name-input" maxlength="24" placeholder="e.g. Ancient" class="fld-input"></div>
+            <div class="field"><label class="fld-label">Colors (2 to 8)</label><div class="color-list" id="rarity-colors" data-colors="#0f766e,#a3e635"></div></div>
+            <div class="field"><label class="fld-label" for="rarity-ink-input">Text color</label><input type="color" id="rarity-ink-input" value="#ffffff" class="deco-color-input"></div>
+            <div class="setting-row compact"><div class="setting-row-text"><div class="setting-row-title">Animated</div></div><label class="toggle-switch"><input type="checkbox" id="rarity-animated-input"><span class="toggle-slider"></span></label></div>
+            <button class="btn-accent-inline" id="rarity-publish-btn">Create Rarity</button>
+            <button type="button" class="btn-secondary slim hidden" id="rarity-cancel-btn">Cancel</button>
+          </div>
+        </div>
+        <div class="admin-emoji-list" id="admin-rarity-list" style="margin-top:14px;"></div>
+      </div>
+      <div class="admin-block shop-mgr-section hidden" data-shop-section="titles">
+        <div class="ab-title">Published Titles</div>
+        <div class="admin-emoji-list" id="admin-title-list"></div>
       </div>
     </div>
 

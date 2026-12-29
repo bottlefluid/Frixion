@@ -16,7 +16,7 @@ const npmFile = url => { for (const [re, pkg] of FILES) { const m = re.exec(url)
 const PHONE = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
 
 // args: more flags for the browser. init: a script that runs before the page's own. (without a mouse, Linux's headless browser would
-// get the page's touch look). PAGE_INIT: the same from outside, for every script that uses this.
+// get the page's touch look). PICS=<folder>: what Cloudinary's pictures are taken from, by file name. PAGE_INIT: the same from outside, for every script that uses this.
 export async function launch(port, who, { size = WIN ? '1280,720' : '960,540', phone = false, graphics = 'low', args = [], init = '' } = {}) {
   fs.mkdirSync(OUT, { recursive: true }); const profile = path.resolve(OUT, 'profile-' + port);
   // (always private: a fresh Edge profile signs itself in through Windows and brings the user's extensions along)
@@ -29,7 +29,7 @@ export async function launch(port, who, { size = WIN ? '1280,720' : '960,540', p
   let id = 0; const waits = new Map(), errs = [], send = (method, params = {}) => new Promise(r => { const i = ++id; waits.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   ws.onmessage = e => {
     const m = JSON.parse(e.data); if (m.id && waits.has(m.id)) { waits.get(m.id)(m); waits.delete(m.id); return; }
-    if (m.method === 'Fetch.requestPaused') { const requestId = m.params.requestId, body = npmFile(m.params.request.url); if (body) send('Fetch.fulfillRequest', { requestId, responseCode: 200, body, responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'text/javascript; charset=utf-8' }] }); else send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }); return; }
+    if (m.method === 'Fetch.requestPaused') { const requestId = m.params.requestId, url = m.params.request.url, pic = process.env.PICS && url.startsWith('https://res.cloudinary.com/') && path.join(process.env.PICS, path.basename(url)), body = npmFile(url); if (pic && fs.existsSync(pic)) send('Fetch.fulfillRequest', { requestId, responseCode: 200, body: fs.readFileSync(pic).toString('base64'), responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'image/' + pic.split('.').pop() }] }); else if (body) send('Fetch.fulfillRequest', { requestId, responseCode: 200, body, responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Content-Type', value: 'text/javascript; charset=utf-8' }] }); else send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }); return; }
     if (m.method === 'Runtime.exceptionThrown') errs.push(String((m.params.exceptionDetails.exception || {}).description || m.params.exceptionDetails.text).slice(0, 500));
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errs.push('console: ' + m.params.args.map(a => a.value || a.description || '').join(' ').slice(0, 300));
   };

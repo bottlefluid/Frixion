@@ -19,7 +19,8 @@ section('each kind of damage is named, and running the file again repairs it');
 for (const [sql, named, stays] of [
   ['alter table public.users disable trigger rules', 'different: trigger public.users.rules'],
   ['drop trigger rules on public.dms', 'missing: trigger public.dms.rules'],
-  ['alter table public.channel_messages disable trigger rules_thread', 'different: trigger public.channel_messages.rules_thread', 'own'],
+  ['alter table public.channel_messages disable trigger rules_thread', 'different: trigger public.channel_messages.rules_thread'],
+  ['alter table public.shop_badges disable trigger rules_pic', 'different: trigger public.shop_badges.rules_pic', 'own'],
   ["create or replace function fx.is_staff(m fx.person) returns boolean language sql immutable as 'select true'", 'different: function fx.is_staff(m fx.person)', true],   // (only one file has it: see below)
   [text('021_v485.sql'), 'different: function fx.self_edit('],   // (an older file run again)
   ['alter policy users_read on public.users using (true)', 'different: rule public.users.users_read'],   // ('own' after it: the file's own lines set it again, so it isn't named)

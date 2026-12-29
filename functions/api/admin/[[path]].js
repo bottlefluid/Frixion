@@ -113,6 +113,7 @@ export async function onRequest(context) {
     }
     if (route === 'buyall' && request.method === 'POST') return json(await buyAll(env, await request.json().catch(() => ({}))));
     if (route === 'giftshop' && request.method === 'POST') return json(await giftShop(env, await request.json().catch(() => ({}))));
+    if (route === 'fork' && request.method === 'POST') return json(await forkChat(env, await request.json().catch(() => ({}))));
     if (route === 'buyshop' && request.method === 'POST') return json(await buyShop(env, await request.json().catch(() => ({}))));
     if (route === 'banner' && request.method === 'POST') return json(await setBanner(env, await request.json().catch(() => ({}))));
     if (route === 'loan' && request.method === 'POST') return json(await loanRoute(env, await request.json().catch(() => ({}))));
@@ -958,12 +959,17 @@ const SHOP = {
   music: ['ownedMusic', 'equippedMusic', null],
   pings: ['ownedPings', 'equippedPing', null],
   fonts: ['ownedFonts', 'equippedFont', null],   // (#129, v4.85: built-in only, priced from shopPrices/builtin)
-  titles: ['ownedBadges', 'equippedTitle', null],   // (2026-12-21: built-in only too; ids ttl_, kept with the badges, whose list only the server can add to)
+  titles: ['ownedBadges', 'equippedTitle', 'shopBadges'],   // (kept with the badges, whose list only the server can add to; staff-made ones are in shopBadges with kind 'title', 029_v497.sql)
   avatar: ['ownedAvatar', null, 'shopAvatar'],   // (2026-12-22: no equipped field; what someone wears is their `avatar`, which the database checks)
 };
 // Staff-made songs and pings live in one config document each; fonts have none.
 const SHOP_CONFIG_DOC = { music: 'config/customMusic', pings: 'config/customPings' };
 const configDocFor = cat => SHOP_CONFIG_DOC[cat] || null;
+// Is this staff-made item one of this tab's, and for sale? Two tabs can share a collection: masks are decorations with
+// `mask`, titles and their rarities are badges with a `kind`. A title with a goal is earned, and an Admin's picture waits
+// for the Owner's or a Co-Owner's OK.
+const fitsTab = (cat, d) => d.waiting !== true && (cat === 'decorations' || cat === 'masks' ? (d.mask === true) === (cat === 'masks')
+  : cat === 'badges' ? !d.kind : cat === 'titles' ? d.kind === 'title' && !d.goal : true);
 const ITEM_ID = /^(?!__)[A-Za-z0-9_-]{1,100}$/;
 const wholePrice = p => (Number.isInteger(p) && p >= 0 ? p : null);
 // Great Shop Rush (v4.78): deterministic price table for the 4,200 generated Shop items (gsr_<code_2>_<4-digit-index>),
@@ -1013,7 +1019,7 @@ function priceOf(cat, id, builtin, custom) {
   if (!SHOP[cat][2] && !configDocFor(cat)) return null;   // (fonts: only the built-in list)
   const coll = SHOP[cat][2], item = custom && (coll ? custom.data : (own(custom.data, id) ? custom.data[id] : null));
   if (!item || typeof item !== 'object' || item.disabled === true) return null;
-  if (coll === 'shopDecorations' && (item.mask === true) !== (cat === 'masks')) return null;
+  if (coll && !fitsTab(cat, item)) return null;
   if (!coll && !(typeof item.src === 'string' && /^https:\/\//i.test(item.src) && item.name)) return null;
   return wholePrice(Number(item.price));
 }
@@ -1075,6 +1081,30 @@ async function buy(env, { token, cat, id, card, cardId, seen }) {
     if (done) return { ok: true, price, fee: chg.fee || 0, feePct: chg.feePct || 0, totalCharged: chg.totalCharged || price, orbs: chg.selfMainDelta ? orbsAfter(done, 0) : (Number(u.orbs) || 0), paidWith: chg.paidWith };
   }
   fail(409, 'Frixion is busy. Try again.');
+}
+// #161: a new group chat with everyone from a DM or a group chat and everything that was said in it (fx_fork in 029_v497.sql,
+// which also checks that the person is in it). Owners and Co-Owners only. The newest FORK_MOST messages, 1,000 at a time.
+const FORK_MOST = 10000;
+async function forkChat(env, { token, kind, id, name }) {
+  const me = await caller(env, token);
+  if (!['dm', 'gdm'].includes(kind) || typeof id !== 'string' || !/^[\w-]{1,120}$/.test(id)) fail(404, 'That conversation isn\'t there.');
+  const [prof] = await fsGetMany(env, [`users/${me.name}`]), u = mine(prof, me);
+  if (authorityRank(env, me.name, u) < 2) fail(403, 'Only Owners and Co-Owners can fork a conversation.');
+  slowDown('fork:' + me.name, 4);
+  const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', fid = Array.from(crypto.getRandomValues(new Uint8Array(20)), b => abc[b % 62]).join('');
+  let n = 0, next = null;
+  do {
+    let r;
+    try { r = await callDb(env, 'fx_fork', { who: me.name, kind, src: id, fid, title: typeof name === 'string' ? name.slice(0, 60) : null, from_at: next && next.at, from_id: next && next.id, most: 1000 }); }
+    catch (e) {
+      if (n) break;   // (the group is there with the newest messages)
+      if (/could not find the function/i.test(String(e && e.message))) fail(503, 'Forking needs the newest SQL. The Database tab of the Owner Panel shows what is missing.');
+      if (e && e.status === 404) fail(404, 'That conversation isn\'t there.');
+      throw e;
+    }
+    n += r.n; next = r.next;
+  } while (next && n < FORK_MOST);
+  return { ok: true, id: fid, messages: n };
 }
 // Banner pictures (v4.64): 5,000 Orbs every upload (the Owner's price). The picture is uploaded to Frixion's Cloudinary
 // first; this checks it's from there, takes the Orbs and puts it on the profile in one commit. Nothing else may set
@@ -1363,7 +1393,7 @@ async function buyShop(env, { token, price: shown, card, cardId }) {
       if (coll) {
         for (const d of (listed[coll] || [])) {
           if (!d || !d.id || !ITEM_ID.test(d.id)) continue;
-          if (coll === 'shopDecorations' && (d.data.mask === true) !== (cat === 'masks')) continue;
+          if (!fitsTab(cat, d.data)) continue;
           customMap.set(d.id, d.data);
         }
       } else if (cfgDoc && cfgDoc.data) {
@@ -1481,6 +1511,7 @@ const EGGS = {
   humancannon: 'e', ownthrone: 'm',                                        // v4.95: Slapfall's Castle (shot out of the cannon, 10 seconds on the throne)
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
   haystack: 'e', backtopresent: 'm',                                       // December 2026: chat search ("needle", Jump to Present from 30 days back)
+  colormatch: 'm', silverware: 'e',                                        // December 2026: the Shop's bar in 3 themes, a fork
   handful: 'm', downtozero: 'e',                                           // December 2026: buffs (5 at once, one seen running out)
   memorylane: 'm', dejavu: 'e',                                            // December 2026: Saved Messages (Jump to one that is 30 days old, to the same one 3 times)
   ringring: 'e', micflick: 'm', plusone: 'm',                              // v4.92: voice calls (joining one, the microphone 10 times) and the Join button
