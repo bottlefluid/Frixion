@@ -849,4 +849,4 @@ section('Orbs from games: a page that never got its answer sends the same Orbs a
   check('a garden trade over the limit says what the limit is', over.status === 400 && /999/.test(over.error || ''), over);
 }
 
-summary();
+process.exit(summary() ? 1 : 0);
