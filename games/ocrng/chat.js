@@ -90,17 +90,20 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
   form.addEventListener('submit', e => {
     e.preventDefault();
     let text = input.value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 150);
-    input.value = '';
-    if (!text) { input.blur(); return; }
+    // Every message closes the line, like Roblox's chat (the user, 2026-12-29): the keys play again, and / opens it for the next one
+    const done = () => { input.value = ''; input.blur(); };
+    if (!text) { done(); return; }
     // a command if it is one; anything else that starts with / is just said, slash and all
     if (text.startsWith('/')) {
       const [cmd, ...args] = text.slice(1).split(' '), what = cmd.toLowerCase();
+      done();
       if (what === 'help' && help) { api.system(help, '#bdbdbd'); return; }
       if (what === 'clear') { log.innerHTML = ''; return; }
       if (cmd && onCommand && onCommand(what, args)) return;
     }
     if (Date.now() - lastSent < 900) { api.system('You are sending messages too fast.', '#ff8a80'); return; }
     lastSent = Date.now();
+    done();
     // same word filter as the main chat (script.js; Owner and Co-Owner are exempt)
     if (typeof window.applyMessageFilter === 'function') text = window.applyMessageFilter(text).slice(0, 150);
     if (!ref) { line(`<b style="color:${nameColor(name)}">[${esc(name)}]:</b> <span>${esc(text)}</span>`); if (onMessage) onMessage(uid, name, text); return; }

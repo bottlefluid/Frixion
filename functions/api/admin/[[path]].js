@@ -1524,7 +1524,7 @@ const EGGS = {
   boardwipe: 'h', indecisive: 'e',                                         // December 2026: Block Blast (an empty board, one piece picked up 10 times)
   haystack: 'e', backtopresent: 'm',                                       // December 2026: chat search ("needle", Jump to Present from 30 days back)
   pigeon: 'e', honestanswer: 'm', youarefired: 'm', wholemarket: 'h',       // December 2026: Jobs
-  threecoins: 'e', onthedot: 'm', justlooking: 'm',                        // v4.97: the Main Hall (3 coins in the fountain, the clock at a full hour, all 15 shops without buying)
+  threecoins: 'e', onthedot: 'm', justlooking: 'm', hallinhall: 'e',       // v4.97: the Main Hall (3 coins in the fountain, the clock at a full hour, all 15 shops without buying, the Hall on its own phone)
   sametable: 'h',                                                           // December 2026: Activity Status
   allthegifs: 'm',                                                          // December 2026: the GIF picker without an end
   colormatch: 'm', silverware: 'e',                                        // December 2026: the Shop's bar in 3 themes, a fork

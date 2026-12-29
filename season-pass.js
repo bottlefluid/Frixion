@@ -188,7 +188,7 @@
   // When a year is over, the server counts it once for this person, so what they do after that stays out of it.
   function keepYear() {
     const y = (S.st && S.st.recap) || 0, key = `frx_year_${y}_${uid()}`;
-    if (!y || !uid() || isOverlay() || testing() || R.asked === key) return;
+    if (!y || !uid() || isOverlay() || window.frxPhone || testing() || R.asked === key) return;
     try { if (localStorage.getItem(key)) return; } catch (e) {}
     R.asked = key;
     setTimeout(() => {

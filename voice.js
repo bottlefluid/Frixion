@@ -826,7 +826,7 @@ window.FxVoice = window.FxRooms && navigator.mediaDevices && navigator.mediaDevi
   }
   function checkRing() {
     let next = null;
-    if (myUid && R.ok() && !joining) {
+    if (myUid && R.ok() && !joining && !PHONE_FRAME) {   // (the Main Hall's phone: the page around it rings)
       const all = [...(window.__myDMs || []).map(d => ['dm', d]), ...(window.__myGroupDMs || []).map(d => ['gdm', d])];
       for (const [kind, d] of all) {
         const c = d.call, room = kind + ':' + d.id, has = l => Array.isArray(l) && l.includes(myUid);

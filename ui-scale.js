@@ -12,10 +12,15 @@
   const native = k => { const d = Object.getOwnPropertyDescriptor(window, k); return d && d.get ? () => d.get.call(window) : () => window[k]; };
   const realW = native('innerWidth'), realH = native('innerHeight'), realMatch = window.matchMedia.bind(window);
 
+  // The phone in the Main Hall shows this site in a frame of its own (games/hall/ui.js), always in the phone layout, also on
+  // a computer. touch: is it a real phone around it? Only Frixion itself can be the page around (another site's is null here).
+  const framed = (() => { try { const f = window.parent !== window && window.frameElement; return !!f && f.classList.contains('mh-frixion'); } catch (e) { return false; } })();
+  window.frxPhone = framed ? { touch: realMatch('(hover: none) and (pointer: coarse)').matches } : null;
+
   // Phones and small touch screens keep their own layout, and so does the app's see-through overlay window.
   const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
     || (realMatch('(hover: none) and (pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
-  const off = phone || new URLSearchParams(location.search).get('overlay') === '1';
+  const off = phone || framed || new URLSearchParams(location.search).get('overlay') === '1';
 
   const MIN = 50, MAX = 200;       // (percent)
   const picked = () => { try { const n = Number(localStorage.getItem(KEY)); return n >= MIN && n <= MAX ? n / 100 : 0; } catch (e) { return 0; } };
@@ -66,19 +71,22 @@
   }
 
   // ---------- (max-width: ...) rules count page pixels too ----------
-  const media = q => String(q).replace(/((?:min|max)-(?:width|height)\s*:\s*)([\d.]+)px/g, (m, a, n) => a + +(n * uiZoom).toFixed(3) + 'px');
+  // (and in the Hall's phone, the rules for a touch screen count)
+  const asPhone = q => (framed ? q.replace(/\(\s*(?:any-)?(?:hover|pointer)\s*:\s*(\w+)\s*\)/g, (m, v) => (v === 'none' || v === 'coarse' ? '(min-width: 0px)' : '(max-width: 0px)')) : q);
+  if (framed) window.matchMedia = q => realMatch(asPhone(String(q)));
+  const media = q => asPhone(String(q)).replace(/((?:min|max)-(?:width|height)\s*:\s*)([\d.]+)px/g, (m, a, n) => a + +(n * uiZoom).toFixed(3) + 'px');
   const mediaWas = new Map();
   function mediaRules(list) {
     for (const r of list) {
       if (r.media && r.cssRules) {
         const was = mediaWas.get(r) || r.media.mediaText;
-        if (/(width|height)\s*:/.test(was)) { mediaWas.set(r, was); const now = media(was); if (r.media.mediaText !== now) r.media.mediaText = now; }
+        if (/(width|height)\s*:/.test(was) || (framed && /(hover|pointer)\s*:/.test(was))) { mediaWas.set(r, was); const now = media(was); if (r.media.mediaText !== now) r.media.mediaText = now; }
       }
       if (r.cssRules && r.cssRules.length) mediaRules(r.cssRules);
     }
   }
   function mediaAll() {
-    if (uiZoom === 1 && !mediaWas.size) return;
+    if (uiZoom === 1 && !mediaWas.size && !framed) return;
     for (const s of document.styleSheets) { try { mediaRules(s.cssRules); } catch (e) {} }   // (another site's sheet can't be read)
   }
 
@@ -106,7 +114,7 @@
   window.addEventListener('resize', apply, true);
   document.addEventListener('fullscreenchange', applyNow);
   window.addEventListener('storage', e => { if (e.key === KEY) applyNow(); });
-  document.addEventListener('load', e => { if (e.target.nodeName === 'LINK' && uiZoom !== 1) mediaAll(); }, true);
+  document.addEventListener('load', e => { if (e.target.nodeName === 'LINK' && (uiZoom !== 1 || framed)) mediaAll(); }, true);
 
   // ---------- the 2D games ----------
   // Sizes a game's canvas to w x h page pixels, with as many real pixels behind it as the bigger UI shows, so it stays

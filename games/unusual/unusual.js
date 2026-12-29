@@ -37,7 +37,7 @@ const on = (t, ev, fn, o) => { t.addEventListener(ev, fn, o); G.listeners.push([
 const calm = () => document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isTouch = () => API().isMobile() || (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
 const frames = n => new Promise(r => { const f = () => (--n > 0 ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); setTimeout(r, 400); });
-const QUIET = { play() {}, music() {}, hush() {}, listen() {}, set() {}, resume() {}, dispose() {} };
+const QUIET = { play() {}, listen() {}, set() {}, resume() {}, dispose() {} };
 
 // ---------------- opening and closing ----------------
 export async function open({ join: friend } = {}) {
@@ -60,7 +60,7 @@ export async function open({ join: friend } = {}) {
       elsewhere: () => { api.toast('Unusual Events was opened somewhere else, so this window closed.', 'warn'); g.taken = true; close(); }, denied: () => { g.denied = true; },
     }); g.net.clock();
     begin('unusual', g.settings.graphics); renderer(); const save = ask('state'); save.catch(() => {});
-    try { g.sfx = createSound(); g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); } catch (e) {}   // (without sound the game still runs)
+    try { g.sfx = createSound(); g.sfx.set({ sound: g.settings.sound }); } catch (e) {}   // (without sound the game still runs)
     const o = { still: g.still, low: isLow(g.settings.graphics) }; g.cabin = buildCabin(o); await sleep(0); g.lobby = buildLobby(o); g.scene.add(g.cabin.k.root, g.lobby.k.root); g.puffs = createPuffs(g.scene, g.still); g.capShape = capMesh();
     g.keeper = createRider(g.scene, 'moe', o); g.keeper.put(g.lobby.keeper[0], g.lobby.keeper[3], g.lobby.keeper[1], g.lobby.keeper[2]);
     g.pics = await pictures(160, () => sleep(0), gone).catch(e => { console.warn(e); return null; }); await save; if (gone()) return;
@@ -81,7 +81,7 @@ export function close() {
   dropFloor(); g.others.forEach(o => o.p.dispose()); for (const r of g.riders.values()) r.dispose(); if (g.keeper) g.keeper.dispose(); takeOff(); if (g.p) g.p.dispose(); if (g.cabin) { g.cabin.shed(null); g.cabin.k.dispose(); } if (g.lobby) g.lobby.k.dispose(); g.sfx.dispose();
   if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('unusual-open'); G = null;
 }
-function readSettings(api) { let s = {}; try { s = JSON.parse(localStorage.getItem('unusual.settings')) || {}; } catch (e) {} return { sound: 0.7, music: 0.35, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, graphics: startLevel('unusual', s.graphics, s.picked, api.isMobile()) }; }
+function readSettings(api) { let s = {}; try { s = JSON.parse(localStorage.getItem('unusual.settings')) || {}; } catch (e) {} return { sound: 0.7, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, graphics: startLevel('unusual', s.graphics, s.picked, api.isMobile()) }; }
 function shell() {
   const r = document.createElement('div'); r.id = 'unusual'; r.innerHTML = `<canvas class="ue-canvas"></canvas><div class="ue-red"></div><div class="ue-bubbles"></div>
   <div class="ue-pad hidden"><div class="ue-stick"><i></i></div><button type="button" class="ue-b ue-b-use hidden"></button><button type="button" class="ue-b ue-b-jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M13 27L24 15l11 12M24 16v21"/></svg></button><button type="button" class="ue-b ue-b-down" aria-label="Down"><svg viewBox="0 0 48 48"><path d="M13 21l11 12 11-12M24 32V11"/></svg></button></div>
@@ -135,7 +135,7 @@ const UI = {
     if (!(g.save.bag[id] > 0) || g.using) return; if (id === 'sandwich' && g.hp >= most()) { g.ui.say('Your health is full.'); return; } g.using = true;
     try { await ask('use', { id }); if (G !== g) return; if (id === 'sandwich') { heal(50); g.sfx.play('crunch'); } else { effect('fast', 20); g.sfx.play('sip'); } } catch (e) { if (G === g) g.ui.say(e.message || 'That did not work. Try again.', 'bad'); } finally { g.using = false; }
   },
-  setting(k, v) { const g = G; g.settings[k] = v; if (k === 'graphics') { g.settings.picked = true; levelPicked('unusual'); } try { localStorage.setItem('unusual.settings', JSON.stringify({ ...g.settings, graphics: g.settings.picked ? g.settings.graphics : undefined })); } catch (e) {} g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); if (k === 'graphics') { setLevel(g.gl, v); g.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); g.w = 0; g.fit(); } if (k === 'shiftLock' && !v) setLock(false); },
+  setting(k, v) { const g = G; g.settings[k] = v; if (k === 'graphics') { g.settings.picked = true; levelPicked('unusual'); } try { localStorage.setItem('unusual.settings', JSON.stringify({ ...g.settings, graphics: g.settings.picked ? g.settings.graphics : undefined })); } catch (e) {} g.sfx.set({ sound: g.settings.sound }); if (k === 'graphics') { setLevel(g.gl, v); g.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); g.w = 0; g.fit(); } if (k === 'shiftLock' && !v) setLock(false); },
   ring: () => toggleRing(), opened: () => { closeRing(); drop(); }, closed: () => grab(), interact: () => interact(),
 };
 
@@ -177,7 +177,7 @@ function putInside() { const g = G; g.run.put(-4 + Math.random() * 8, 0.04, 6 + 
 function enter(area) {
   const g = G; g.free.stop(true); g.area = area; const lobby = area === 'lobby'; g.lobby.k.root.visible = lobby; g.keeper.root.visible = lobby; g.cabin.k.root.visible = !lobby; if (g.floor) g.floor.place.k.root.visible = !lobby; for (const r of g.riders.values()) r.root.visible = !lobby;
   g.dead = 0; g.hp = most(); g.effects = {}; g.p.root.visible = true; g.p.root.scale.setScalar(1); g.trip = lobby ? null : { at: now(), n: 0 }; g.colors = () => { const s = g.p.a.skins || {}; return Object.values(s).slice(0, 5).map(m => '#' + m.color.getHexString()); };
-  if (lobby) { LOOK.uLamp.value = 1; const s = g.lobby.spawn; g.run.enter({ walk: g.lobby.k.walk, place: {} }); g.run.put(s.x + (Math.random() - 0.5) * 10, s.y, s.z + Math.random() * 6, s.ry); g.cam.yaw = 0; sky(g.lobby.sky); g.sfx.music('lobby'); } else { dropFloor(); visit(stopAt(now())); g.run.put((Math.random() - 0.5) * 9, 0.04, 8 + Math.random() * 5, Math.PI); g.cam.yaw = 0; }
+  if (lobby) { LOOK.uLamp.value = 1; const s = g.lobby.spawn; g.run.enter({ walk: g.lobby.k.walk, place: {} }); g.run.put(s.x + (Math.random() - 0.5) * 10, s.y, s.z + Math.random() * 6, s.ry); g.cam.yaw = 0; sky(g.lobby.sky); } else { dropFloor(); visit(stopAt(now())); g.run.put((Math.random() - 0.5) * 9, 0.04, 8 + Math.random() * 5, Math.PI); g.cam.yaw = 0; }
   g.cam.pitch = 0.26; g.cam.dist = g.cam.zoom; g.turn.stop(); wearItems(); g.ui.show();
 }
 // The server has to know that you're in, or it pays nothing. Without an answer it's asked again.
@@ -217,8 +217,8 @@ function ride(dt, ms) {
   if (F.n !== s.n) { if (t > -RIDE + 1.1) { visit(s); F = g.floor; } else { const old = (ms - s.from) / 1000; g.cabin.doors.set(1 - old / 0.85); keepIn(true); tickFloor(dt, FLOORS[F.id].secs + old); cabinLook(-RIDE, s, 0.2); return -RIDE; } }
   g.cabin.doors.set(t < 0 ? 0 : t < secs ? t / 0.9 : 1); const ev = rideEvent(s), span = EVENTS[ev], during = span && t > span[0] && t < span[1]; if (t < -0.05) g.cabin.gate(true); else g.cabin.gate(false);
   keepIn(t < 0);
-  if (F.was < 0 && t >= 0) { g.ui.title(FLOORS[s.id].name); g.sfx.play('ding'); g.sfx.play('door', { volume: 0.7 }); g.sfx.music(F.place.music || 'sunny'); if (g.trip && !g.trip.n) g.trip.n = s.n; }
-  if (F.was < -RIDE + 2 && t < 0) g.sfx.music('lift'); for (const w of [3, 2, 1]) if (F.was < secs - w && t >= secs - w) g.sfx.play('tick'); if (span && F.was < span[0] && t >= span[0]) { g.sfx.play(ev === 'jolt' ? 'jolt' : ev === 'lights' ? 'flick' : 'whoosh'); if (ev === 'jolt' && t < span[0] + 1) { kick(1.4); if (g.run.ground) { g.run.vel.y = 26; g.run.ground = false; } } }
+  if (F.was < 0 && t >= 0) { g.ui.title(FLOORS[s.id].name); g.sfx.play('ding'); g.sfx.play('door', { volume: 0.7 }); if (g.trip && !g.trip.n) g.trip.n = s.n; }
+  for (const w of [3, 2, 1]) if (F.was < secs - w && t >= secs - w) g.sfx.play('tick'); if (span && F.was < span[0] && t >= span[0]) { g.sfx.play(ev === 'jolt' ? 'jolt' : ev === 'lights' ? 'flick' : 'whoosh'); if (ev === 'jolt' && t < span[0] + 1) { kick(1.4); if (g.run.ground) { g.run.vel.y = 26; g.run.ground = false; } } }
   g.floaty = during && ev === 'light'; tickFloor(dt, t); riders(dt, ms / 1000 % 9000, s, t, secs); cabinLook(t, s, during && ev === 'lights' ? (g.still ? 0.15 : 0.12 + 0.1 * Math.random()) : 1); F.was = t; return t;
 }
 function cabinLook(t, s, lit) {
@@ -252,7 +252,7 @@ function talk(r) { const l = linesOf(r.id); bubble('r:' + r.id, l[r.line % l.len
 // what a floor may do with you
 const ME = {
   inside: true, alive: true, get pos() { return G.run.pos; }, get vel() { return G.run.vel; }, get ground() { return G.run.ground; }, get uid() { return G.me.uid; }, get still() { return Math.hypot(G.run.vel.x, G.run.vel.z) < 2.5 && G.run.ground; }, get body() { return G.p; }, get yaw() { return G.run.yaw; }, get look() { return G.myLook; }, get name() { return G.me.name; }, get act() { return G.run.act; }, get emote() { return G.emote; }, get speed() { return Math.hypot(G.run.vel.x, G.run.vel.z); }, get dead() { return G.dead; }, get hp() { return G.hp; },
-  hurt, heal, effect, inCabin, sfx: (n, o) => G.sfx.play(n, o), hush: v => G.sfx.hush(v), puff: (...a) => G.puffs.burst(...a), kick: k => kick(k), inside2: () => putInside(), say: (t, k) => G.ui.say(t, k), bubble: (key, text, who, ms) => bubble(key, text, who, ms), talk: r => talk(r), shop: () => G.ui.open('stock'), get camera() { return G.camera; },
+  hurt, heal, effect, inCabin, sfx: (n, o) => G.sfx.play(n, o), puff: (...a) => G.puffs.burst(...a), kick: k => kick(k), inside2: () => putInside(), say: (t, k) => G.ui.say(t, k), bubble: (key, text, who, ms) => bubble(key, text, who, ms), talk: r => talk(r), shop: () => G.ui.open('stock'), get camera() { return G.camera; },
   spot: (x, y, z, ry) => G.run.put(x, y, z, ry), cloneOf: scene => { const p = createPerson(scene, { name: G.me.name, glove: null, still: G.still, low: true, mine: true }); dress(p, G.myLook, API().avatarItems, () => true).catch(() => {}); return p; },
 };
 

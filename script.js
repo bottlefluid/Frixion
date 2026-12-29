@@ -331,7 +331,7 @@ function previewPingAudio(src) {
   } catch (e) {}
 }
 function playPingSound(force) {
-  if (!force && dndOn()) return;   // Do Not Disturb (bypassed by /ping)
+  if (!force && (dndOn() || PHONE_FRAME)) return;   // Do Not Disturb (bypassed by /ping)
   const src = activePingSoundUrl();
   try {
     if (!pingAudioEl || pingAudioSrc !== src) {
@@ -3569,6 +3569,11 @@ const BATCHES = [
     'Everyone can see more of what you\'re doing, also without the computer app: Casino games and shifts in Jobs. It shows on your profile, in the Friends list, in member lists and in the overlay. Settings > Activity Status turns it off.',
     'Open original on a GIF opens it on frx-attachments, like other pictures.',
     'The Black Hole profile effect stays in your banner and no longer covers your name. With the Black Hole banner, the stars go round the black hole that is already there.',
+    'Chat in the 3D games: sending a message closes the chat line, so you can move again right away. Press / for the next message.',
+    'The phone in the Main Hall: its Frixion app is the real Frixion now, in the phone layout, with your chats, your servers, the Shop and everything else.',
+    'Frixion Music, a new app on that phone, plays the songs you own one after the other, with shuffle and repeat. The music goes on when you put the phone away.',
+    'The Main Hall has no background music any more.',
+    '1 new easter egg.',
   ] },
   { date: '2026-12-28', notes: [
     'The Shop\'s bar at the top has the colors of your theme.',
@@ -5215,7 +5220,7 @@ function presenceKeyOf(uid) {
   return p && typeof p.authUid === 'string' && p.authUid ? p.authUid : null;
 }
 function initPresence() {
-  if (!rtdb || !myUid || OVERLAY_WINDOW || !myPresenceKey()) return;   // the app's main window is the one that says you're online
+  if (!rtdb || !myUid || SIDE_WINDOW || !myPresenceKey()) return;   // the app's main window is the one that says you're online
   try {
     const myRef = rtdb.ref('presence/' + myPresenceKey());
     if (presenceConnectedCb) rtdb.ref('.info/connected').off('value', presenceConnectedCb);
@@ -5414,6 +5419,10 @@ if (ANDROID_APP) document.documentElement.classList.add('is-android-app');
 // main window, and leaves presence, activity, music and the games to the main window.
 const OVERLAY_WINDOW = !!DESKTOP && new URLSearchParams(location.search).get('overlay') === '1';
 if (OVERLAY_WINDOW) document.documentElement.classList.add('ov-window');
+// The phone in the Main Hall shows this page in a frame, in its phone layout (window.frxPhone comes from ui-scale.js; see
+// FRIXION ON THE HALL'S PHONE). SIDE_WINDOW: another Frixion window is the main one, and that one says you're online,
+// shares your activity, pings, notifies and shows announcements.
+const PHONE_FRAME = !!window.frxPhone, SIDE_WINDOW = OVERLAY_WINDOW || PHONE_FRAME;
 let desktopActivity = null, desktopDetectSent = null;   // desktopActivity: the game / Spotify song the app found on this computer
 let myActivityPublished = null, activityDebounce = 0, musicStartedAt = 0, rpcGameStartedAt = 0, rpcMedia = null;   // rpcMedia: { el, type, name, startedAt } for a chat file that is playing
 let playing3d = '';   // the 3D game that's open (it says so itself: playing() in setGameApi)
@@ -5508,7 +5517,7 @@ if (DESKTOP) {
   try { if (typeof DESKTOP.onWindowVisibility === 'function') DESKTOP.onWindowVisibility(visible => { desktopWindowHidden = !visible; resumeMusicLoop(); if (visible) recheckPresence(); }); } catch (e) {}
 }
 function publishActivity() {
-  if (OVERLAY_WINDOW) return;                       // the main window shares your activity
+  if (SIDE_WINDOW) return;                       // the main window shares your activity
   syncDesktopDetection();
   if (!myUid) return;
   const act = computeMyActivity();
@@ -5750,7 +5759,7 @@ let referralTried = false;
 function maybeJoinReferral() {
   let code = null;
   try { code = localStorage.getItem('frixion_ref'); } catch (e) {}
-  if (!code || referralTried || !myProfile || myProfile.referredBy || OVERLAY_WINDOW) return;
+  if (!code || referralTried || !myProfile || myProfile.referredBy || SIDE_WINDOW) return;
   referralTried = true;
   orbsCall('referral', { action: 'join', code }).then(r => toast(`You joined with ${r.referredBy}'s referral code.`)).catch(() => {})
     .finally(() => { try { localStorage.removeItem('frixion_ref'); } catch (e) {} });
@@ -5759,7 +5768,7 @@ function securityLogOf(p) { return (p && Array.isArray(p.securityLog) ? p.securi
 function securityLogLine(x) { return `${new Date(Number(x.at)).toLocaleString([], clockOpts())}: signed in with a one-time password${x.by ? ` made by ${x.by}` : ''}`; }
 function showSecurityNotice() {
   const list = securityLogOf(myProfile);
-  if (!list.length || OVERLAY_WINDOW || !myUid) return;
+  if (!list.length || SIDE_WINDOW || !myUid) return;
   const key = 'frixion_seclog_seen_' + myUid, newest = Math.max(...list.map(x => Number(x.at)));
   let seen = 0;
   try { seen = Number(localStorage.getItem(key)) || 0; } catch (e) {}
@@ -5811,6 +5820,9 @@ function closePickers() {
 }
 let escFor = null;
 window.addEventListener('keydown', e => { escFor = e.key === 'Escape' && !e.isComposing ? { menu: !!(imgMenu || openActionSheet || openReactPopover), win: windowOnTop(), all: document.querySelectorAll('.modal-overlay:not(.hidden)').length } : null; }, true);
+// (the Main Hall's phone: does something on the phone want this key? If not, it goes on to the game)
+let phoneHeld = false;
+if (PHONE_FRAME) window.addEventListener('keydown', () => { phoneHeld = !!(currentGameId || imgMenu || openActionSheet || openReactPopover || windowOnTop() || PICKERS.some(id => $(id) && !$(id).classList.contains('hidden'))); }, true);
 window.addEventListener('keydown', e => {
   const at = escFor;
   escFor = null;
@@ -6000,7 +6012,7 @@ function banLeftText(ms) {
 // a blocked redirect, coming back with Back) still finds the ban screen here. Testing on this computer only notes it.
 const BAN_REDIRECT_URL = 'https://www.nitrotype.com/';
 function banRedirect() {
-  if (OVERLAY_WINDOW) return;
+  if (SIDE_WINDOW) return;
   if (USING_EMULATORS) { window.__banRedirect = BAN_REDIRECT_URL; return; }
   try { location.replace(BAN_REDIRECT_URL); } catch (e) {}
 }
@@ -6746,7 +6758,7 @@ function enterApp() {
   const bootUid = myUid;
   setTimeout(() => {
     if (myUid !== bootUid) return;
-    if (!OVERLAY_WINDOW) { registerDevice(bootUid); recordIp(); }
+    if (!SIDE_WINDOW) { registerDevice(bootUid); recordIp(); }
     syncShopPrices();
   }, 1500);
   // (a leftover from the first one-time passwords, which made people pick a new password: nothing asks for that now)
@@ -7441,7 +7453,7 @@ function loadBootCache(uid) {
   } catch (e) { return null; }
 }
 function saveBootCache(uid) {
-  if (!uid || OVERLAY_WINDOW) return;
+  if (!uid || SIDE_WINDOW) return;
   clearTimeout(bootCacheSaveT);
   bootCacheSaveT = setTimeout(() => {
     if (myUid !== uid) return;
@@ -7495,8 +7507,7 @@ function initAppForUser() {
   initPresence();
   subscribeBlocks();
   if (!OVERLAY_WINDOW) {
-    subscribeSiteBroadcast();
-    startScheduledMsgs();
+    if (!PHONE_FRAME) { subscribeSiteBroadcast(); startScheduledMsgs(); }
     const cached = loadBootCache(myUid);
     if (cached) {
       if (Array.isArray(cached.servers)) { window.__myServers = cached.servers; renderServerRail(cached.servers); }
@@ -7924,6 +7935,7 @@ document.addEventListener('click', (e) => {
 // side of the screen (whichever axis rotation makes narrow) under 600px,
 // scoped to touch devices so it doesn't also catch a small desktop window.
 function isMobile() {
+  if (PHONE_FRAME) return true;
   const narrow = Math.min(window.innerWidth, window.innerHeight) <= 600;
   const touchMedia = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
   return narrow && (touchMedia || isMobileDevice());
@@ -7944,6 +7956,7 @@ window.addEventListener('orientationchange', syncDeviceClasses);
 // an iPad should still get the roomy desktop-style layout (grid columns,
 // title bar, etc.), just with the keyboard handled correctly.
 function isTouchDevice() {
+  if (PHONE_FRAME) return window.frxPhone.touch;
   return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 }
 function setMobilePane(pane) {
@@ -8152,7 +8165,7 @@ const versionsInText = html => versionsOf([...html.replace(/<!--[\s\S]*?-->/g, '
 const RUNNING_FILES = versionsIn(document);
 let versionCheckAt = 0, versionBar = null;
 async function checkForNewVersion() {
-  if (!RUNNING_FILES || OVERLAY_WINDOW || !/^https?:$/.test(location.protocol) || Date.now() - versionCheckAt < 60000) return;
+  if (!RUNNING_FILES || SIDE_WINDOW || !/^https?:$/.test(location.protocol) || Date.now() - versionCheckAt < 60000) return;
   versionCheckAt = Date.now();
   let live;
   try {
@@ -8942,6 +8955,7 @@ const conversationTime = id => { const c = (window.__myDMs || []).concat(window.
 // Each device writes what it has read to users/{name}/meta/read at most every 8 seconds (and straight away when you
 // leave the tab), and listens to that doc for what your other devices read: the newest time for each conversation
 // wins. readSynced is what the doc already says, so nothing is written twice.
+let phoneAway = false;               // the Main Hall's phone is put away: a chat that's open on it isn't being read
 let readSynced = {}, readPending = null, readTimer = 0;
 const readDocRef = () => db.collection('users').doc(myUid).collection('meta').doc('read');
 function queueReadSync(id, t) {
@@ -8976,7 +8990,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', flushReadSync);
 function isConversationUnread(conv) {
   if (!myUid || !conv) return false;
-  if (conv.id === currentDMId || conv.id === currentGroupDMId) { markConversationRead(conv.id, timeValue(conv.updatedAt)); return false; }   // open right now
+  if (!phoneAway && (conv.id === currentDMId || conv.id === currentGroupDMId)) { markConversationRead(conv.id, timeValue(conv.updatedAt)); return false; }   // open right now
   const read = loadLastRead();
   const from = conv.lastMessage && conv.lastMessage.username;
   return !!from && from !== (myProfile && myProfile.username) && timeValue(conv.updatedAt) > (read[conv.id] || read._since || 0);
@@ -8993,7 +9007,7 @@ let myMentions = [];
 const BASE_TITLE = document.title;
 const chReadKey = (sid, cid) => `ch:${sid}/${cid}`;
 const serverById = sid => (window.__myServers || []).find(s => s.id === sid) || null;
-const lookingAtChannel = (sid, cid) => currentView === 'channel' && currentServerId === sid && currentChannelId === cid && !currentThreadId;
+const lookingAtChannel = (sid, cid) => !phoneAway && currentView === 'channel' && currentServerId === sid && currentChannelId === cid && !currentThreadId;
 function isChannelUnread(sid, c) {
   if (!myUid || !c || !c.lastMessage || !c.lastMessageAt || c.lastMessage.uid === myUid || isConversationMuted('ch', c.id)) return false;
   const server = serverById(sid);
@@ -9303,7 +9317,7 @@ function bridgeList(sid, cid, channel) {
 }
 setTimeout(function bridgeNudge() {
   setTimeout(bridgeNudge, 120000 + Math.random() * 30000);
-  if (!myUid || OVERLAY_WINDOW || document.visibilityState !== 'visible') return;
+  if (!myUid || SIDE_WINDOW || document.visibilityState !== 'visible') return;
   let any = false;
   for (const [sid, chs] of Object.entries(serverChannels)) for (const c of Object.values(chs || {})) if (bridgeLinked(c)) { any = true; bridgeList(sid, c.id, c.discord.channel); }
   if (any) bridgeCall('tick', {}).catch(() => {});
@@ -9368,7 +9382,7 @@ const appNotifies = () => desktopNotifies() || !!ANDROID_APP;
 const lookingAtFrixion = () => document.visibilityState === 'visible' && document.hasFocus();
 const notifiedKeys = new Set();       // a message mentioning you and @everyone notifies once
 function notifyMessage(n, force) {
-  if (OVERLAY_WINDOW || !n || (!force && (!notifyOn() || (!n.pingAnyway && dndOn()) || lookingAtFrixion()))) return;
+  if (SIDE_WINDOW || !n || (!force && (!notifyOn() || (!n.pingAnyway && dndOn()) || lookingAtFrixion()))) return;
   if (!force && n.pushed && pushOn()) return;   // this device gets it as a push notification instead (see PUSH NOTIFICATIONS)
   if (n.key) { if (notifiedKeys.has(n.key)) return; notifiedKeys.add(n.key); }
   const body = String(n.body || '').slice(0, 180), title = String(n.title || 'Frixion').slice(0, 100);
@@ -9631,13 +9645,13 @@ async function turnOffPush() {
 // After signing in: a device that already allowed notifications gets (or keeps) them, for whoever is signed in now
 let pushFor = null;   // the account this device was last registered for
 async function refreshPushSub() {
-  if (!pushSupported() || Notification.permission !== 'granted' || !notifyOn()) return;
+  if (PHONE_FRAME || !pushSupported() || Notification.permission !== 'granted' || !notifyOn()) return;
   const uid = pushFor = myUid;
   if (await turnOnPush() === 'failed' && pushFor === uid) setTimeout(() => { if (pushFor === uid && myUid === uid) pushFor = null; }, 60000);   // (tried again with the next change)
 }
 // Asks once in a while (after "Not now", a week later), when nothing else is open
 function maybeAskPush() {
-  if (!pushSupported() || Notification.permission !== 'default' || !notifyOn()) return;
+  if (PHONE_FRAME || !pushSupported() || Notification.permission !== 'default' || !notifyOn()) return;
   try { if (Date.now() - Number(localStorage.getItem('frixion_push_asked') || 0) < 7 * 86400000) return; } catch (e) {}
   setTimeout(() => {
     if (!myUid || Notification.permission !== 'default' || document.querySelector('.modal-overlay:not(.hidden)')) return;
@@ -17395,7 +17409,7 @@ $('composer-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) return;   // a phone keyboard finishing a word, not a send
   // Phones (v4.64): Return makes a new line and the send button sends, like Discord's app, so a stray Return or a
   // keyboard suggestion never sends half a message.
-  if (e.key === 'Enter' && !e.shiftKey && !isMobile()) { e.preventDefault(); ckWordBoundaryCheck(e.target); sendMessage(); }
+  if (e.key === 'Enter' && !e.shiftKey && (!isMobile() || (PHONE_FRAME && !window.frxPhone.touch))) { e.preventDefault(); ckWordBoundaryCheck(e.target); sendMessage(); }
 });
 // (the phone keyboard's Return key says "return", not "send")
 if (isMobile()) $('composer-input').setAttribute('enterkeyhint', 'enter');
@@ -19487,7 +19501,7 @@ let appPromptDone = false;
 function maybeShowAppPrompt() {
   if (appPromptDone) return;
   appPromptDone = true;
-  if (DESKTOP || ANDROID_APP || !appOS || appPromptOff()) return;
+  if (DESKTOP || ANDROID_APP || PHONE_FRAME || !appOS || appPromptOff()) return;
   const show = async () => {
     if (!myUid || appPromptOff() || ($('sapphire-ai-modal') && !$('sapphire-ai-modal').classList.contains('hidden'))) return;
     if (document.querySelector('.modal-overlay:not(.hidden)')) { setTimeout(show, 4000); return; }   // (it covered the invite somebody came with)
@@ -22356,6 +22370,32 @@ const MUSIC_SHAKE_ENVELOPES = {
 let musicAudio = null, musicTrack = null, musicEnv = null, musicShakeRaf = 0, musicGestureFn = null, cutsceneActive = false;
 let musicBarsEl = null, musicBarsH = 0, musicBarsLast = 0;
 let musicPaused = false, musicScrubDragging = false, musicPendingSeek = null;
+// Frixion Music, the app on the Main Hall's phone, uses this same player. A song started there is queued: the next one you own
+// follows when it ends. Started anywhere else, a song repeats. musicPast: the songs before, for the Previous button.
+let musicQueued = false, musicPast = [];
+const MUSIC_APP_KEY = 'frixion_music_app';
+const musicPrefs = () => { try { const p = JSON.parse(localStorage.getItem(MUSIC_APP_KEY)) || {}; return { shuffle: !!p.shuffle, repeat: !!p.repeat }; } catch (e) { return { shuffle: false, repeat: false }; } };
+const ownedSongs = () => allMusicTracks().filter(t => ((myProfile && myProfile.ownedMusic) || []).includes(t.id));
+const musicLoops = () => !musicQueued || musicPrefs().repeat || ownedSongs().length < 2;
+function musicFlip(k) {
+  const p = musicPrefs(); p[k] = !p[k]; musicQueued = true;
+  try { localStorage.setItem(MUSIC_APP_KEY, JSON.stringify(p)); } catch (e) {}
+  if (musicAudio) musicAudio.loop = musicLoops();
+}
+function musicStep(by) {
+  const l = ownedSongs(), n = l.length, i = l.findIndex(t => musicTrack && t.id === musicTrack.id), was = musicTrack && musicTrack.id;
+  if (!n) return;
+  if (n === 1 || (by < 0 && musicAudio && musicAudio.currentTime > 3)) { if (musicAudio) { musicSeekTo(0); if (musicPaused) musicPauseToggle(); } else musicSync(l[0].id, 0, true); return; }
+  if (by < 0) { let id = ''; while (musicPast.length && !l.some(t => t.id === id && id !== was)) id = musicPast.pop(); musicSync(l.some(t => t.id === id && id !== was) ? id : l[(Math.max(i, 0) + n - 1) % n].id, 0, true); return; }
+  let j = (i + 1) % n;
+  if (musicPrefs().shuffle && n > 2) { do j = Math.floor(Math.random() * n); while (j === i); }
+  if (was) { musicPast.push(was); if (musicPast.length > 50) musicPast.shift(); }
+  musicSync(l[j].id, 0, true);
+}
+// One song at a time: the phone in the Main Hall is a page of its own, with a Shop that plays music too.
+function musicHushOther() {
+  try { const f = document.querySelector('.mh-frixion'), w = PHONE_FRAME ? window.parent : f && f.contentWindow; if (w && w.musicStop) w.musicStop(); } catch (e) {}
+}
 function maxMusicSpeed() { return isPremium(myProfile) ? 4 : 2; }
 function musicSpeed() {
   let s = NaN; try { s = parseFloat(localStorage.getItem('frixion_music_speed')); } catch (e) {}
@@ -22563,7 +22603,7 @@ function musicKeys() {
   return out;
 }
 function musicKeysActive() {
-  return currentView === 'shop' && shopActiveTab === 'music' && !musicKeyCapturing && !OVERLAY_WINDOW
+  return currentView === 'shop' && shopActiveTab === 'music' && !musicKeyCapturing && !SIDE_WINDOW
     && !(gameWin && !gameWin.hidden) && !game3dOpen() && !document.querySelector('.modal-overlay:not(.hidden)');
 }
 function musicKeyAct(id) {
@@ -22644,10 +22684,11 @@ function musicKeyCapture(id, btn) {
 // before the first click, and then musicSync's own gesture handler starts it on the first click or key.
 const musicResumeKey = () => 'frixion_music_resume_' + myUid;
 function musicResumeSave(playing) {
+  if (PHONE_FRAME) return;
   if (!myUid || !musicAudio || !musicTrack) return;
   try {
     if (!playing) localStorage.removeItem(musicResumeKey());
-    else localStorage.setItem(musicResumeKey(), JSON.stringify({ id: musicTrack.id, t: Math.floor((Number(musicAudio.currentTime) || 0) * 10) / 10 }));
+    else localStorage.setItem(musicResumeKey(), JSON.stringify({ id: musicTrack.id, t: Math.floor((Number(musicAudio.currentTime) || 0) * 10) / 10, q: musicQueued ? 1 : 0 }));
   } catch (e) {}
 }
 let musicResumeLast = 0;
@@ -22659,18 +22700,20 @@ function musicResumeTick() {
 }
 window.addEventListener('pagehide', () => { if (musicAudio && !musicPaused && !musicAudio.paused) musicResumeSave(true); });
 function musicResumeTry(tries) {
-  if (OVERLAY_WINDOW || musicAudio || !myUid) return;
+  if (SIDE_WINDOW || musicAudio || !myUid) return;
   let st = null; try { st = JSON.parse(localStorage.getItem(musicResumeKey()) || 'null'); } catch (e) {}
   if (!st || typeof st.id !== 'string') return;
   const uid = myUid;
-  if (allMusicTracks().some(t => t.id === st.id)) { musicSync(st.id, Math.max(0, Number(st.t) || 0)); return; }
+  if (allMusicTracks().some(t => t.id === st.id)) { musicSync(st.id, Math.max(0, Number(st.t) || 0), !!st.q); return; }
   // (a staff-added song arrives a moment after sign-in)
   if (tries < 8) setTimeout(() => { if (myUid === uid) musicResumeTry(tries + 1); }, 1000);
 }
-function musicSync(id, startAt) {
+// queued: started in Frixion Music, so the next song follows
+function musicSync(id, startAt, queued) {
   if (cutsceneActive) return;
   if (!id) { if (musicAudio) musicStop(); return; }
   if (musicTrack && musicTrack.id === id && musicAudio) {
+    musicQueued = !!queued; musicAudio.loop = musicLoops();
     if (musicPaused || musicAudio.paused) {
       musicPaused = false;
       musicAudio.playbackRate = musicSpeed();
@@ -22682,10 +22725,13 @@ function musicSync(id, startAt) {
   const track = allMusicTracks().find(t => t.id === id);
   musicStop();
   if (!track) return;
+  musicHushOther();
+  musicQueued = !!queued;
   musicTrack = track; musicStartedAt = Date.now(); musicPaused = false;
   activityRefresh();
   const a = new Audio(track.src);
-  a.loop = true; a.preload = 'auto'; a.volume = musicVolume(); a.playbackRate = musicSpeed();
+  a.loop = musicLoops(); a.preload = 'auto'; a.volume = musicVolume(); a.playbackRate = musicSpeed();
+  a.addEventListener('ended', () => { if (musicAudio === a) { if (musicQueued) musicStep(1); else musicStop(); } });   // (a queued song doesn't repeat)
   const onEvent = () => { if (musicAudio === a) syncMusicPlayerUI(); };
   a.addEventListener('timeupdate', () => { onEvent(); if (musicAudio === a) musicResumeTick(); });
   a.addEventListener('seeked', () => { if (musicAudio === a) { musicPendingSeek = null; syncMusicPlayerUI(); } });
@@ -23419,7 +23465,7 @@ async function collectIncome() {
 // What went up since the last look, said once: not what was running already when Frixion opened, and not the Casino's, which
 // shows its own.
 function buffNews(list) {
-  if (!myProfile || !myUid || OVERLAY_WINDOW) return;
+  if (!myProfile || !myUid || SIDE_WINDOW) return;
   const was = buffSaid && buffSaid.who === myUid ? buffSaid.t : null, t = Object.fromEntries(list.map(b => [b.id, b.t]));
   buffSaid = { who: myUid, t };
   if (!was) return;
@@ -23438,7 +23484,7 @@ function syncBuffsButton() {
   btn.title = n ? `Buffs (${n} active)` : 'Buffs';
   if (!$('buffs-modal').classList.contains('hidden')) renderBuffs();
   if (off !== buffOff) { buffOff = off; if (!$('shop-view').classList.contains('hidden')) refreshOpenShopPanes(); }   // (the Shop's prices)
-  if (OVERLAY_WINDOW) return;
+  if (SIDE_WINDOW) return;
   // the next look: when one runs out, and once a minute while there's Passive Income to collect
   clearTimeout(buffTimer);
   const inc = incomeWaiting(), now = serverNow(), next = run.map(b => b.until - now + 300);
@@ -34052,6 +34098,7 @@ function askForGame(id) {
   for (const f of ['https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js', ...GAME_FILES[id].split(' ').map(n => `./games/${n}.js`)]) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f; document.head.appendChild(l); }
 }
 function openOcrng(join) {   // join: a friend's name, to start next to them
+  if (phoneNo3d()) return;
   if (!myUid || !myProfile) return;
   // (here, not only on the Games page: Quick Open came straight here and skipped Jail, 2026-12-20)
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
@@ -34085,6 +34132,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
 const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall') || document.getElementById('unusual') || document.getElementById('mainhall') || window.closeEventGame);
 let slapModule = null, slapGen = 0, slapPending = false;
 function openSlapfall(join) {
+  if (phoneNo3d()) return;
   if (!myUid || !myProfile) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Slapfall')) return;
@@ -34131,8 +34179,9 @@ function close3dGames() {
 // Open for everyone since v4.97. With HALL_OPEN off only the Owner sees it, here and on the server (OPEN in games/hall/rules.js): both change together.
 const HALL_OPEN = true;
 const hallSeen = () => HALL_OPEN || realOwner();
-let hallModule = null, hallGen = 0, hallPending = false, hallPlaying = null;
+let hallModule = null, hallGen = 0, hallPending = false, hallPlaying = null, hallMuted = null;
 function openHall(join) {
+  if (PHONE_FRAME) { if (eggFoundSet.has('hallinhall')) toast('You are already in the Main Hall.'); else eggFindOnce('hallinhall'); return; }
   if (!myUid || !myProfile || !hallSeen()) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('visit the Main Hall')) return;
@@ -34164,6 +34213,7 @@ function closeHall() {
 }
 // Closed without saying goodbye (the computer went off): the cash of that visit goes back to its cards now.
 function hallCashBack() {
+  if (PHONE_FRAME) return;   // (the visit it would end is the one around it)
   let v = null;
   try { v = JSON.parse(localStorage.getItem('hall.visit')); } catch (e) {}
   if (!v || v.uid !== myUid || !v.sid || Date.now() - v.at < 60000 || document.getElementById('mainhall')) return;   // (a minute: it may be open in another window)
@@ -34205,44 +34255,60 @@ const hallApi = {
   // a ping, or a track, to listen to before buying it
   listen(cat, id, end) {
     hallApi.quiet(); const i = shopItemOf(cat, id), src = i && i.src; if (!src || (cat === 'pings' && !isPlayablePingUrl(src))) return false;
-    const a = hallPlaying = new Audio(src); a.volume = 0.7; a.onended = a.onerror = () => { if (hallPlaying === a) hallPlaying = null; end(); }; a.play().catch(() => a.onerror()); return true;
+    const a = hallPlaying = new Audio(src); a.volume = 0.7; musicHushOther(); if (musicAudio && !musicPaused) { musicPauseToggle(); hallMuted = musicAudio; } a.onended = a.onerror = () => { if (hallPlaying === a) hallApi.quiet(); end(); }; a.play().catch(() => a.onerror()); return true;
   },
-  quiet() { const a = hallPlaying; hallPlaying = null; if (a) { a.onended = a.onerror = null; a.pause(); } },
-  // the phone: your DMs, newest first, then friends you haven't written with
-  chats: () => {
-    const l = (window.__myDMs || []).filter(c => !isDMClosed(c)).map(c => ({ uid: (c.participants || []).find(u => u !== myUid), c })).filter(x => x.uid && !isBlocked(x.uid)), has = new Set(l.map(x => x.uid));
-    return [...l.sort((a, b) => timeValue(b.c.updatedAt) - timeValue(a.c.updatedAt)).slice(0, 40).map(({ uid, c }) => { const lm = c.lastMessage || {}; return { uid, unread: isConversationUnread(c), at: c.updatedAt ? timeStr(c.updatedAt) : '', sub: lm.text ? (lm.username && myProfile && lm.username === myProfile.username ? 'You: ' : '') + lm.text : 'No messages yet.' }; }),
-      ...((myProfile && myProfile.friends) || []).filter(u => !has.has(u) && !isBlocked(u)).slice(0, 60).map(uid => ({ uid, unread: false, at: '', sub: ovStatusText(computeDisplayStatus(uid)) }))].map(x => { const p = profileCache[x.uid]; if (!p) getProfile(x.uid).catch(() => {}); return { ...x, name: displayNameOf(p || { username: x.uid }), face: avatarHTML(38, (p || {}).avatarColor || '#5865f2', initials(x.uid), computeDisplayStatus(x.uid), (p || {}).avatarUrl) }; });
-  },
-  // one DM. paint(html): what is in it, every time something changes. Resolves { name, send(text), close() }
-  async chat(uid, paint) {
-    const p = await getProfile(uid), { id, ref, snap } = await dmWith(uid);
-    if (!snap.exists) { await ref.set({ participants: [myUid, uid], autoDelete: true, createdAt: FieldValue.serverTimestamp() }); db.collection('users').doc(myUid).update({ 'stats.dmsStarted': FieldValue.increment(1) }).catch(() => {}); }
-    const off = ref.collection('messages').orderBy('createdAt', 'desc').limit(40).onSnapshot(s => {
-      const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); l.reverse();
-      markConversationRead(id, l.length ? timeValue(l[l.length - 1].createdAt) : 0); refreshUnread();
-      paint(l.filter(m => !isBlocked(m.uid)).map(m => { let body; try { body = m.system ? `<div class="ov-text ov-note">${esc(m.text || '')}</div>` : ovMsgBody(m); } catch (e) { body = '<div class="ov-text ov-note">This message can\'t be shown.</div>'; } return `<div class="mh-msg${m.uid === myUid ? ' me' : ''}">${body}<time>${esc(timeStr(m.createdAt))}</time></div>`; }).join(''));
-    }, () => paint(null));
-    return {
-      name: displayNameOf(p), close: off,
-      // the same checks as Frixion's own message box. Resolves true when it's sent
-      async send(raw) {
-        if (ovCommandText(raw) || (typeof window.hackJailShopCommand === 'function' && raw.startsWith('/'))) { toast('Use that command in the main window.', 'error'); return false; }
-        if (isSiteMuted()) { toast(siteMuteText(), 'error'); return false; }
-        if (typeof bankGuardAction === 'function' && !bankGuardAction('send DMs')) return false;
-        const tooLong = messageTooLong(raw); if (tooLong) { toast(tooLong, 'error'); return false; }
-        if (typeof window.isJailedClient === 'function' && window.isJailedClient() && typeof window.hackBeforeSendDm === 'function' && !(await window.hackBeforeSendDm('dm'))) return false;
-        const text = applyMessageFilter(raw);
-        try {
-          const sent = await addConvMessage(ref, { text, uid: myUid, username: myProfile.username, createdAt: FieldValue.serverTimestamp() }, { text: previewForMessage({ text }), username: myProfile.username });
-          pushOut({ kind: 'dm', id, mid: sent.id });
-          db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1), 'stats.messagesSent': FieldValue.increment(1), 'dailyStats.messagesSent': FieldValue.increment(1) }).catch(() => {});
-          return true;
-        } catch (e) { toast(e && e.code === 'permission-denied' ? 'You can\'t message them.' : 'Could not send. Try again.', 'error'); return false; }
-      },
-    };
+  quiet() { const a = hallPlaying; hallPlaying = null; if (a) { a.onended = a.onerror = null; a.pause(); } if (hallMuted && hallMuted === musicAudio && musicPaused) musicPauseToggle(); hallMuted = null; },   // (your own song waits meanwhile)
+  // the phone. site: the address of the Frixion app's frame. unread: the number on its icon
+  site: () => location.pathname + (USING_EMULATORS ? '?emulators' : ''),
+  unread: () => [...(window.__myDMs || []).filter(c => !isDMClosed(c) && !(c.participants || []).some(u => u !== myUid && isBlocked(u))).map(c => ['dm', c]), ...(window.__myGroupDMs || []).map(c => ['gdm', c])].filter(([kind, c]) => !isConversationMuted(kind, c.id) && isConversationUnread(c)).length,
+  // Frixion Music: the songs you own, played by Frixion's own player
+  music: {
+    songs: () => ownedSongs().map(musicLook),
+    now: () => (musicAudio && musicTrack ? { ...musicLook(musicTrack), paused: musicPaused || musicAudio.paused, at: musicAudio.seeking && musicPendingSeek != null ? musicPendingSeek : Number(musicAudio.currentTime) || 0, long: Number.isFinite(musicAudio.duration) ? musicAudio.duration : 0 } : null),
+    play: id => { if (musicTrack && musicTrack.id !== id) musicPast.push(musicTrack.id); musicSync(id, 0, true); }, toggle: musicPauseToggle, step: musicStep, seek: musicSeekRatio,
+    volume: v => (v === undefined ? musicVolume() : setMusicVolume(v)), prefs: musicPrefs, flip: musicFlip, time: fmtMusicTime,
   },
 };
+const musicLook = t => ({ id: t.id, name: t.name || '', cover: t.rpcImage || t.banner || '', pos: t.rpcImage ? '' : t.bannerPos || '' });
+// ---------- FRIXION ON THE HALL'S PHONE ----------
+// The phone's Frixion app is this same site in a frame (.mh-frixion in games/hall/ui.js), always in the phone layout, on a
+// computer too. The page around it is the main window (SIDE_WINDOW). A 3D game can't run in it, and the keys that nothing on
+// the phone uses go on to the game, so you can walk while the phone is open. frxPhoneApp is what the Hall calls.
+function phoneNo3d() {
+  if (PHONE_FRAME) toast('Leave the Main Hall to play this.');
+  return PHONE_FRAME;
+}
+if (PHONE_FRAME) {
+  const main = window.parent, inside = () => !!myUid && !$('app').classList.contains('hidden');
+  window.frxPhoneApp = {
+    // on: the app is on the screen. Put away, nothing counts as read
+    seen(on) { if (phoneAway === !on) return; phoneAway = !on; if (!myUid) return; if (on) { refreshUnread(); scheduleRenderDMRows(); } else flushReadSync(); },
+    // the DM with somebody, as soon as Frixion is in
+    dm(uid, n = 0) { if (inside() && window.__myDMs) startDMWith(uid).catch(() => {}); else if (n < 60) setTimeout(() => frxPhoneApp.dm(uid, n + 1), 250); },
+    // the color at the very top, for the phone's clock above it
+    top() {
+      for (let el = document.elementFromPoint(window.innerWidth / 2, 3); el; el = el.parentElement) {
+        const c = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+        if (c && (c.length < 4 || Number(c[3]) > 0.95)) return c.slice(0, 3).map(Number);
+      }
+      return null;
+    },
+  };
+  const box = t => !!(t && t.closest && t.closest('input:not([type=range]):not([type=checkbox]):not([type=button]), textarea, select, [contenteditable="true"]'));
+  const on = e => { const k = new main.KeyboardEvent(e.type, { key: e.key, code: e.code, shiftKey: e.shiftKey, repeat: e.repeat, bubbles: true, cancelable: true }); main.dispatchEvent(k); return k.defaultPrevented; };
+  window.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || phoneHeld) return;
+    if (box(e.target)) { if (e.key === 'Escape') e.target.blur(); return; }
+    if (on(e)) e.preventDefault();
+  });
+  window.addEventListener('keyup', e => { on(e); }, true);
+  // with a mouse, the right button opens a message's menu (a finger holds the message down)
+  $('messages').addEventListener('contextmenu', e => {
+    const line = e.target.closest('.msg-line'), img = e.target.closest('.msg-attachment img');
+    if (window.frxPhone.touch || !line || !line.dataset.mid || String(window.getSelection() || '').trim()) return;
+    e.preventDefault(); openMessageActionSheet(line.dataset.mid, img && !img.classList.contains('custom-emoji') ? img.currentSrc || img.src : null);
+  });
+}
 // ---------- Unusual Events (games/unusual/) ----------
 // The third 3D game: an elevator that stops at floor after floor. Its server part is functions/_lib/frixion-unusual.js; the
 // players meet in the Realtime Database under "unusual". Until UE_OPEN is true only the Owner sees it, here and on the
@@ -34251,6 +34317,7 @@ const UE_OPEN = false;
 const ueSeen = () => UE_OPEN || realOwner();
 let ueModule = null, ueGen = 0, uePending = false;
 function openUnusual(join) {
+  if (phoneNo3d()) return;
   if (!myUid || !myProfile || !ueSeen()) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play Unusual Events')) return;
@@ -34575,6 +34642,7 @@ const EGGS = [
   { id: 'justlooking', t: 'm', name: 'Just Looking', how: 'Walk into all 15 shops of the Main Hall in one visit without buying anything.', hint: 'Fifteen shops, one visit, no bag.' },
   { id: 'sametable', t: 'h', name: 'Same Table', how: 'Play the same Casino game as a friend at the same time.', hint: 'You can see what your friends are playing in the Casino now.' },
   { id: 'allthegifs', t: 'm', name: 'Scrolled Too Far', how: 'Scroll through 300 GIFs of one search in the GIF picker.', hint: 'The GIFs don\'t stop at the first page any more.' },
+  { id: 'hallinhall', t: 'e', name: 'A Hall in the Hall', how: 'Try to open the Main Hall on the phone you carry in the Main Hall.', hint: 'The phone in the Main Hall has all of Frixion on it.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -35000,6 +35068,7 @@ function eggEffect(id, first) {
     case 'onthedot': eggToast('On the Dot', 'The clock is never late.'); return;
     case 'justlooking': eggToast('Just Looking', '15 shops and no bag.'); return;
     case 'sametable': eggToast('Same Table', 'Your friend is playing this too.'); return;
+    case 'hallinhall': eggToast('A Hall in the Hall', 'You are already here.'); return;
     case 'allthegifs': eggToast('300 GIFs, and you still didn\'t pick one.'); return;
     case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
@@ -35082,7 +35151,7 @@ try { console.log('%cFrixion', 'font: 700 16px sans-serif; color: #5865f2', '\nP
 let eggLastInput = Date.now();
 ['mousemove', 'keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(t => window.addEventListener(t, () => { eggLastInput = Date.now(); }, { capture: true, passive: true }));
 setInterval(() => {
-  if (!myUid || !myProfile || document.hidden || OVERLAY_WINDOW) return;
+  if (!myUid || !myProfile || document.hidden || SIDE_WINDOW) return;
   const d = new Date(), h = d.getHours(), m = d.getMinutes(), off = -d.getTimezoneOffset();
   if (h === 3 && m < 15) eggFindOnce('threeam', { off });
   if ((h === 11 || h === 23) && m === 11) eggFindOnce('eleveneleven', { off });
@@ -35162,7 +35231,7 @@ const EGG_GROUPS = [
   ['Jobs (December 2026)', ['pigeon', 'honestanswer', 'youarefired', 'wholemarket']],
   ['GIFs (December 2026)', ['allthegifs']],
   ['Activity Status (December 2026)', ['sametable']],
-  ['The Main Hall (v4.97)', ['threecoins', 'onthedot', 'justlooking']],
+  ['The Main Hall (v4.97)', ['threecoins', 'onthedot', 'justlooking', 'hallinhall']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();
@@ -35445,7 +35514,7 @@ function qoGo(x) {
 }
 // Capture phase on window (like the overlay's shortcut), so it works inside games and text boxes too.
 window.addEventListener('keydown', e => {
-  if (!myUid || !myProfile || qoCapturing || ovCapturing || musicKeyCapturing || e.repeat || OVERLAY_WINDOW) return;
+  if (!myUid || !myProfile || qoCapturing || ovCapturing || musicKeyCapturing || e.repeat || SIDE_WINDOW) return;
   const hit = qoList().find(x => ovMatches(e, x.b));
   if (!hit) return;
   e.preventDefault(); e.stopImmediatePropagation();
@@ -35557,7 +35626,7 @@ $('overlay-bind-reset').addEventListener('click', async () => {
 // Capture phase on window so it still works while a game is eating keys, and so
 // Esc closes the overlay before the game window's own Esc handler sees it.
 window.addEventListener('keydown', (e) => {
-  if (ovCapturing || !myUid || e.repeat) return;
+  if (ovCapturing || !myUid || e.repeat || PHONE_FRAME) return;
   if (ovOpen && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); ovClose(); return; }
   const b = ovGetBind();
   if (!ovMatches(e, b)) return;

@@ -67,7 +67,7 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   const open = (e.notification.data || {}).open || null;
   e.waitUntil((async () => {
-    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const wins = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(w => w.frameType !== 'nested');   // (nested: Frixion on the Main Hall's phone)
     if (wins.length) {
       const w = wins.find(x => x.focused) || wins[0];
       try { await w.focus(); } catch (err) {}

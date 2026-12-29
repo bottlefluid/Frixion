@@ -34,7 +34,7 @@ const on = (t, ev, fn, o) => { t.addEventListener(ev, fn, o); G.listeners.push([
 const calm = () => document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isTouch = () => API().isMobile() || (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
 const frames = n => new Promise(r => { const f = () => (--n > 0 ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); setTimeout(r, 400); });
-const QUIET = { play() {}, music() {}, hush() {}, listen() {}, set() {}, resume() {}, dispose() {} };
+const QUIET = { play() {}, listen() {}, set() {}, resume() {}, dispose() {} };
 const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, store = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
 // ---------------- opening and closing ----------------
@@ -59,7 +59,7 @@ export async function open({ join: friend } = {}) {
       elsewhere: () => { api.toast('The Main Hall was opened somewhere else, so this window closed.', 'warn'); g.taken = true; close(); }, denied: () => { g.denied = true; },
     }, 'hall'); g.net.clock();
     begin('hall', g.settings.graphics); renderer(); const came = Promise.all([ask('state', { sid: g.sid }).then(() => visit()), api.hall.load()]); came.catch(() => {});
-    try { g.sfx = createSound(); g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); } catch (e) {}   // (without sound it still works)
+    try { g.sfx = createSound(); g.sfx.set({ sound: g.settings.sound }); } catch (e) {}   // (without sound it still works)
     const o = { still: g.still, low: isLow(g.settings.graphics), solids: g.solids = new Solids() }, part = v => { $q('.mh-load i').style.width = Math.round(v * 100) + '%'; };
     g.hall = buildHall(o); g.scene.add(g.hall.root); g.walk = g.hall.kits[0].walk; part(0.25); await sleep(0); if (gone()) return;
     g.shops = buildShops(o); g.scene.add(g.shops.root); for (const all = g.shops.left(); g.shops.left();) { g.shops.step(); part(0.25 + 0.65 * (1 - g.shops.left() / all)); await sleep(0); if (gone()) return; } g.spots = g.shops.spots(); g.places = g.shops.list.map(t => ({ ...placeOf(t.s), s: t.s, t }));
@@ -67,7 +67,7 @@ export async function open({ join: friend } = {}) {
     g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: o.low, mine: true }); g.carry = createCarry(g.p, o); g.run = createRunner(HOOKS); input(); g.ui = createUi(g, UI); chat(); dressMe();
     g.ring = createEmoteRing({ host: g.root, corner: 14, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
     place('wallet', 0); place('phone', 1); g.run.enter({ walk: g.walk, place: {} }); goTo(0, 52, Math.PI); sky(byHour()); const bad = await warm(g.gl, g.scene, g.camera, { over: gone }); part(1); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } begun(); g.at = performance.now(); g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return;
-    g.net.join({ name: g.me.name, m: 'hall', look: g.look }); g.playing = true; g.sfx.music('hall'); if (OPEN && api.playing) api.playing('The Main Hall');
+    g.net.join({ name: g.me.name, m: 'hall', look: g.look }); g.playing = true; if (OPEN && api.playing) api.playing('The Main Hall');
     g.beat = setInterval(visit, 20000); on(window, 'pagehide', () => { if (G === g && !g.taken) goodbye(true); });
     await sleep(400); if (gone()) return; $q('.mh-load').classList.add('gone'); g.veil.to = 0; setTimeout(() => { if (!gone()) $q('.mh-load').remove(); }, 600);
     if (friend) { for (let i = 0; i < 40 && !gone() && !(g.others.get(friend) || {}).track; i++) await sleep(100); await sleep(600); const f = !gone() && g.others.get(friend), q = f && f.track.last; if (q) { g.run.put(q.x + 2.5, q.y + 0.1, q.z + 2.5, Math.PI); } }
@@ -85,7 +85,7 @@ export function close() {
   g.others.forEach(o => { o.carry.dispose(); o.p.dispose(); }); if (g.carry) g.carry.dispose(); if (g.p) g.p.dispose(); if (g.shops) g.shops.dispose(); if (g.hall) g.hall.dispose(); g.sfx.dispose();
   if (g.gl) { freeShared(); freeShapes(); g.gl.dispose(); g.gl.forceContextLoss(); } leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('hall-open'); G = null;
 }
-function readSettings(api) { const s = stored('hall.settings', {}); return { sound: 0.7, music: 0.35, camera: 1, names: true, shiftLock: true, picked: false, ...s, graphics: startLevel('hall', s.graphics, s.picked, api.isMobile()) }; }
+function readSettings(api) { const s = stored('hall.settings', {}); return { sound: 0.7, camera: 1, names: true, shiftLock: true, picked: false, ...s, graphics: startLevel('hall', s.graphics, s.picked, api.isMobile()) }; }
 function shell() {
   const r = document.createElement('div'); r.id = 'mainhall'; r.innerHTML = `<canvas class="mh-canvas"></canvas><div class="mh-bubbles"></div><div class="mh-goal hidden"><i></i><b></b></div>
   <div class="mh-pad hidden"><div class="mh-stick"><i></i></div><button type="button" class="mh-b mh-b-use hidden"></button><button type="button" class="mh-b mh-b-jump" aria-label="Jump"><svg viewBox="0 0 48 48"><path d="M13 27L24 15l11 12M24 16v21"/></svg></button><button type="button" class="mh-b mh-b-down" aria-label="Down"><svg viewBox="0 0 48 48"><path d="M13 21l11 12 11-12M24 32V11"/></svg></button></div>
@@ -155,7 +155,7 @@ const UI = {
   put(key, i) { const g = G, b = g.bar, was = b.indexOf(key), there = b[i] || null; if (was >= 0) b[was] = there; b[i] = key; for (let k = 0; k < 10; k++) b[k] ||= null; store('hall.bar.' + g.me.uid, b); g.ui.show(); }, clear(i) { G.bar[i] = null; store('hall.bar.' + G.me.uid, G.bar); G.ui.show(); },
   use: key => use(key),
   goal(id) { const g = G; g.goal = id ? g.places.find(p => p.s.id === id) : null; }, where: () => ({ x: G.run.pos.x, y: G.run.pos.y, z: G.run.pos.z, r: G.run.yaw }), going: () => (G.goal ? G.goal.s.id : null),
-  setting(k, v) { const g = G; g.settings[k] = v; if (k === 'graphics') { g.settings.picked = true; levelPicked('hall'); } store('hall.settings', { ...g.settings, graphics: g.settings.picked ? g.settings.graphics : undefined }); g.sfx.set({ sound: g.settings.sound, music: g.settings.music }); if (k === 'graphics') { setLevel(g.gl, v); g.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); g.w = 0; g.fit(); } if (k === 'shiftLock' && !v) setLock(false); },
+  setting(k, v) { const g = G; g.settings[k] = v; if (k === 'graphics') { g.settings.picked = true; levelPicked('hall'); } store('hall.settings', { ...g.settings, graphics: g.settings.picked ? g.settings.graphics : undefined }); g.sfx.set({ sound: g.settings.sound }); if (k === 'graphics') { setLevel(g.gl, v); g.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); g.w = 0; g.fit(); } if (k === 'shiftLock' && !v) setLock(false); },
   // bought: it's in a paper bag in your hand
   got(item, shop) { const g = G; g.bought.unshift(item); const key = `bag:${item.cat}:${item.id}`; place(key, 3); hold(key); g.sfx.play('till'); const t = g.shops.list.find(q => q.s.id === shop); if (t) t.keeper.wave = 1.6; if (g.trying) tryOn(null); },
   tryOn: id => tryOn(id), trying: () => G.trying, dress: () => dressMe(),
@@ -208,7 +208,7 @@ function input() {
   const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase());
   on(window, 'keydown', e => {
     if (over3() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)')) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-    if (typing(e)) { if (key === 'escape') { e.target.blur(); eat(); } return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (typing(e)) { if (key === 'escape') { if (g.chat && g.chat.typing) e.target.value = ''; e.target.blur(); eat(); } return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.back(); eat(); } else if (ringOpen()) closeRing(); e.stopImmediatePropagation(); return; } if (!g.playing) return; wake();
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); g.chat.focus(); return; } if (/^[0-9]$/.test(key)) { if (!e.repeat) UI.slot((+key + 9) % 10); eat(); return; }
     if ((key === 'y' || key === 'n') && g.asks.size) { if (!e.repeat) answer([...g.asks.keys()][0], key === 'y'); eat(); return; } if (key === 'e' && !g.free.on) { if (!e.repeat) g.ui.toggle('backpack'); eat(); return; } if (key === 'm') { if (!e.repeat) g.ui.toggle('map'); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; } if (!['w', 'a', 's', 'd', ' ', 'f', 'shift'].includes(key) && !(['q', 'e'].includes(key) && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
