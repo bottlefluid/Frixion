@@ -293,7 +293,7 @@ export class Kit {
     const s = Array.isArray(at.s) ? at.s : [at.s || 1, at.s || 1, at.s || 1], M = new THREE.Matrix4().compose(new THREE.Vector3(at.x || 0, at.y || 0, at.z || 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(at.rx || 0, at.ry || 0, at.rz || 0, 'YXZ')), new THREE.Vector3(...s));
     const Nm = new THREE.Matrix3().getNormalMatrix(M), v = new THREE.Vector3(), n = new THREE.Vector3(), b = this.buf(o.layer || 'base', at.x || 0, at.z || 0), c = rgb(color || '#ffffff'), P = g.attributes.position, N = g.attributes.normal, f = b.nv, k = 1 + (this.r() - 0.5) * 2 * (o.j ?? 0);
     for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(M); n.fromBufferAttribute(N, i).applyMatrix3(Nm).normalize(); b.vert(v.x, v.y, v.z, n.x, n.y, n.z, 0, 0, o.colorAt ? rgb(o.colorAt(P.getX(i), P.getY(i), P.getZ(i), i)) : c, k, o.sway || 0, o.emit || 0, o.night || 0); }
-    for (let i = 0; i < P.count; i += 3) b.tri(f + i, f + i + 1, f + i + 2);
+    const m = M.determinant() < 0 ? 1 : 0; for (let i = 0; i < P.count; i += 3) b.tri(f + i, f + i + 1 + m, f + i + 2 - m);   // a mirrored shape is wound the other way
     if (g !== geometry) g.dispose(); geometry.dispose();
     return this;
   }
