@@ -3,7 +3,7 @@
 //   sky { top, bottom, fog, sun, hemi, dark }   loose: where bottlecaps lie, [x, y, z] or a function of t
 //   update(t, dt, me): t is the time since the doors opened, before that it's below 0   uses: what you can use with E
 //   tell(t): what is asked right now, for the test scripts
-//   shed: the elevator's house on an open floor (cabin.js, house)   out: where characters go   water(t)   wind(pos, t)   kill, fall
+//   shed: the elevator's house on an open floor (cabin.js, house)   out: where characters go   water(t)   wind(pos, t)   light: one weighs little there   kill, fall
 // Everything that happens comes from o.r (chance that is the same for everyone) and t, so all players see the same.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { shuffled } from './rules.js';
@@ -11,6 +11,12 @@ import { room, spots, lattice, between, clamp, smooth, DAY, INDOOR } from './roo
 import { tree, shrub, tuft, rock, cloud, fence, flower, onWall, picture, crate, shadeOf, curtain, drawOn, BRASS, INK } from './things.js';
 import { giant, night } from './floors-dark.js';
 import { quiz, belt } from './floors-loud.js';
+import { gates, dam } from './floors-big.js';
+import { cistern, dolls } from './floors-fear.js';
+import { golf, moon, bridge } from './floors-far.js';
+import { corn, fog } from './floors-dread.js';
+import { station, archive, clock, fair } from './floors-odd.js';
+import { aqua, premiere } from './floors-night.js';
 import { tea, mirror, nothing, corner, vending } from './floors-calm.js';
 const PI = Math.PI, { sin, cos, max, min, floor, hypot } = Math;
 
@@ -98,7 +104,7 @@ function bath(k, { secs, still }) {
 // ---------------- Color Call: tiles high above the clouds ----------------
 const HUES = [['Red', '#dc4f45'], ['Blue', '#3f7ad1'], ['Yellow', '#f0c23a'], ['Green', '#4fae5e']], ROUND = 7.3, FIRST = 2.4, WAIT = [3.7, 3.3, 3, 2.7, 2.4, 2.1], MANY = [9, 8, 6, 5, 4, 3];
 const EVENING = { top: '#4a5f9c', bottom: '#f3b98c', fog: [150, 520], sun: 1.75, sunColor: '#ffdcae', hemi: 1.4, from: [-0.7, 0.75, 0.55] };
-function balloon(k, c, two, s = 1) { k.at(0, 0, 0, { s }, b => { b.lathe(0, 9, 0, [[1.5, 0], [2, 0.5], [5, 5], [7.4, 9.5], [8, 13], [7.2, 16.6], [4.8, 19.4], [1.8, 20.8], [0, 21]], c, { of: 'stripes', two, size: 6.28 * 8 / 8, n: 32 }); b.lathe(0, 13.4, 0, [[5.65, 0], [5.8, 0.1], [6.7, 1.7], [6.6, 1.8]], '#f3ead6', { of: 'dots', two: c, size: 1.6, n: 32, shade: false }); for (let i = 0; i < 8; i++) { const a = i * PI / 4; b.tube([[sin(a) * 1.4, 3, cos(a) * 1.4], [sin(a) * 1.6, 9.2, cos(a) * 1.6]], 0.05, '#6d4630', { n: 5 }); } b.soft(0, 0, 0, 3.4, 2.8, 3.4, 0.4, '#b98350', { of: 'check', two: '#9a6a3c', size: 0.6 }); for (const y of [0.3, 2.6]) b.soft(0, y, 0, 3.7, 0.4, 3.7, 0.18, '#6d4630', { of: 'cloth' }); for (const [x, z] of [[-1.8, 0], [1.8, 0], [0, 1.8]]) b.soft(x, 1, z, 0.7, 1, 0.7, 0.28, '#d9cbb2', { of: 'cloth' }); }); }
+function balloon(k, c, two, s = 1) { k.at(0, 0, 0, { s }, b => { b.lathe(0, 9, 0, [[1.5, 0], [2, 0.5], [5, 5], [7.4, 9.5], [8, 13], [7.2, 16.6], [4.8, 19.4], [1.8, 20.8], [0, 21]], c, { of: 'stripes', two, size: 6.28 * 8 / 8, n: 32 }); b.lathe(0, 13.4, 0, [[4.5, 0], [4.76, 0.1], [5.76, 1.7], [5.4, 1.8]], '#f3ead6', { of: 'dots', two: c, size: 1.6, n: 32, shade: false }); for (let i = 0; i < 8; i++) { const a = i * PI / 4; b.tube([[sin(a) * 1.4, 3, cos(a) * 1.4], [sin(a) * 1.6, 9.2, cos(a) * 1.6]], 0.05, '#6d4630', { n: 5 }); } b.soft(0, 0, 0, 3.4, 2.8, 3.4, 0.4, '#b98350', { of: 'check', two: '#9a6a3c', size: 0.6 }); for (const y of [0.3, 2.6]) b.soft(0, y, 0, 3.7, 0.4, 3.7, 0.18, '#6d4630', { of: 'cloth' }); for (const [x, z] of [[-1.8, 0], [1.8, 0], [0, 1.8]]) b.soft(x, 1, z, 0.7, 1, 0.7, 0.28, '#d9cbb2', { of: 'cloth' }); }); }
 function colors(k, { r, still }) {
   const X = 25, Z = -51, wood = '#a8703f'; k.ground(-5.5, -1, 5.5, 0, 0, '#8d95a3', { of: 'ribs', size: 0.4 });
   // the frame the tiles hang in: posts and a rope, so nobody walks off the edge
@@ -124,4 +130,4 @@ function colors(k, { r, still }) {
       tiles.forEach((p, i) => { const ok = q.c[i] === q.hue; p.m.mesh.material = drop < 2.3 ? mats[q.c[i]] : plain; const back = clamp((drop - 2.3) / 0.35, 0, 1); p.m.mesh.visible = !(drop > 0.9 && drop < 2.3 && !ok); p.m.to(p.x, -1.2 - (ok ? 0 : down ? min(40, 60 * drop * drop) : drop >= 2.3 ? 9 * (1 - back) : 0), p.z); });
     } };
 }
-export const BUILD = { cows, bath, colors, giant, night, quiz, belt, tea, mirror, nothing, corner, vending };
+export const BUILD = { cows, bath, colors, giant, night, quiz, belt, gates, dam, cistern, dolls, golf, moon, bridge, corn, fog, station, archive, clock, fair, aqua, premiere, tea, mirror, nothing, corner, vending };

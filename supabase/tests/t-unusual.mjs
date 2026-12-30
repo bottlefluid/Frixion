@@ -78,7 +78,7 @@ section('3. A whole hour in a row');
 {
   await ue('state'); const c0 = (await save()).caps; let st = stopAt(clock()); st = stop(st.n + 1); goTo(st.open - 3000); await ue('board'); const end = clock() + 3600000; let n = 0;
   while (clock() < end) { goTo(st.shut + 100); if (!FLOORS[st.id].shop) { await ue('floor', { n: st.n, got: 99 }); n++; } st = stop(st.n + 1); }
-  const s = await save(), got = s.caps - c0; check(`an hour with every bottlecap and no death: ${n} floors, ${got} bottlecaps`, got > 3000 && got < 7000 && s.streak === n && s.best >= n, s);
+  const s = await save(), got = s.caps - c0; check(`an hour with every bottlecap and no death: ${n} floors, ${got} bottlecaps`, got > 3000 && got < 7500 && s.streak === n && s.best >= n, s);
   const r = await ue('die'); check('dying ends the row, the best one stays, the bottlecaps too', r.me.streak === 0 && r.me.best === s.best && r.me.caps === s.caps, r); const a = next(x => x.id === 'tea'); goTo(a.shut + 200); check('...and nothing is paid until you walk in again', (await ue('floor', { n: a.n })).paid.caps === 0);
 }
 section('4. The Shop');

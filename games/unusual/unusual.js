@@ -234,7 +234,7 @@ async function go(area) {
 function dropFloor() { const g = G; if (!g.floor) return; if (g.spare) g.spare.intensity = 0; if (g.floor.show) free(g.floor.show, 0); if (g.floor.place.dispose) g.floor.place.dispose(); g.floor.place.k.dispose(); g.floor = null; }
 // The floor of stop s is built (again) in front of the doors.
 function visit(s) {
-  const g = G; if (g.floor && g.floor.n === s.n) return; dropFloor(); const F = FLOORS[s.id], k = createKit({ still: g.still, low: isLow(g.settings.graphics), work: g.work }), place = BUILD[s.id](k, { r: rng(s.seed), seed: s.seed, secs: F.secs, n: s.n, scene: g.scene, spare: g.spare, still: g.still, low: isLow(g.settings.graphics) }); place.k = k; k.finish(); g.scene.add(k.root); k.root.visible = g.area === 'lift';
+  const g = G; if (g.floor && g.floor.n === s.n) return; dropFloor(); const F = FLOORS[s.id], k = createKit({ still: g.still, low: isLow(g.settings.graphics), work: g.work }), place = BUILD[s.id](k, { r: rng(s.seed), seed: s.seed, secs: F.secs, n: s.n, scene: g.scene, spare: g.spare, still: g.still, low: isLow(g.settings.graphics) }); place.k = k; k.finish(place.lim, place.cell); g.scene.add(k.root); k.root.visible = g.area === 'lift';
   // one place to walk in: the elevator's things and the floor's
   g.cabin.into(k.solids); if (place.shed) { k.solid(0, CABIN.h, -0.35, 27, 30, 0.7, { cam: false }); k.solid(0, CABIN.h, CABIN.z / 2 + 0.5, CABIN.x * 2 + 5, 8, CABIN.z + 3); }   // outdoors: nobody gets onto the elevator's roof, and the camera not into it
   const caps = (place.loose || []).slice(0, F.loose).map(q => { const m = g.capShape.clone(); m.position.set(...(typeof q === 'function' ? q(0) : q)); k.root.add(m); return { m, q, got: false }; });
@@ -282,12 +282,12 @@ function ride(dt, ms) {
   g.floaty = during && ev === 'light'; prepare(dt, t); tickFloor(dt, t); riders(dt, ms / 1000 % 9000, s, t, secs); cabinLook(t, s, during && ev === 'lights' ? (g.still ? 0.15 : 0.12 + 0.1 * Math.random()) : 1); F.was = t; return t;
 }
 function cabinLook(t, s, lit) {
-  const g = G, c = g.cabin, place = g.floor.place, open = c.doors.open > 0.02; sky(open ? place.sky : SHAFT); lit *= g.lamps; c.lights(lit, open && place.sky.dark); if (!open && (lit < 1 || g.dim)) { g.dim = lit < 1; g.hemi.intensity = SHAFT.hemi * lit; g.sun.intensity = SHAFT.sun * lit; }
+  const g = G, c = g.cabin, place = g.floor.place, open = c.doors.open > 0.02, own = open ? place.lit ?? 1 : 1; sky(open ? place.sky : SHAFT); lit *= g.lamps * own; if (own !== (g.own1 ?? 1)) { g.own1 = own; if (open) { g.hemi.intensity = (place.sky.hemi ?? 1.5) * g.lamps * own; g.sun.intensity = (place.sky.sun ?? 1.6) * g.lamps * own; LOOK.uGlow.value = (g.lamps < 1 ? 0.12 : 1) * (0.25 + 0.75 * own); } else g.skyIs = null; } c.lights(lit, open && place.sky.dark); if (!open && (lit < 1 || g.dim)) { g.dim = lit < 1; g.hemi.intensity = SHAFT.hemi * lit; g.sun.intensity = SHAFT.sun * lit; }
   c.sign.draw(String(signOf(t < -RIDE * 0.55 ? s.n - 1 : s.n))); c.press(t < 0 ? (s.n * 3) % 8 : -1); if (g.area === 'lift') { place.k.root.visible = open; for (const r of g.riders.values()) r.root.visible = open || !r.waits; }
 }
 function tickFloor(dt, t) {
   const g = G, F = g.floor, p = F.place, q = g.run.pos; ME.inside = inCabin(q); ME.alive = !g.dead && !g.going; if (p.update) p.update(t, dt, ME);
-  const live = t >= 0 && t < FLOORS[F.id].secs && !g.dead; if (live && q.z < -3) F.out += dt;   // (nothing can happen to you on the doorstep, so it doesn't count)
+  const live = t >= 0 && t < FLOORS[F.id].secs && !g.dead; if (live && (p.away ? p.away(q) : q.z < -3)) F.out += dt;   // (nothing can happen to you on the doorstep, so it doesn't count)
   F.caps.forEach((c, i) => {
     if (c.got) return; const w = typeof c.q === 'function' ? c.q(t) : c.q; if (!c.pull) c.m.position.set(w[0], w[1] + 1.3 + (g.still ? 0 : Math.sin(t * 2.4 + i) * 0.16), w[2]); c.m.rotation.y = g.still ? i : t * 1.6 + i; c.m.visible = t > -1; if (!live) return;
     const dx = q.x - c.m.position.x, dy = q.y + 2.4 - c.m.position.y, dz = q.z - c.m.position.z, d = Math.hypot(dx, dy, dz); if (holds('magnet') && d < (now() < (g.pull || 0) ? 48 : 15)) c.pull = true; if (c.pull) { const s = Math.min(1, dt * (34 + d) / Math.max(d, 0.1)); c.m.position.x += dx * s; c.m.position.y += dy * s; c.m.position.z += dz * s; }
@@ -297,7 +297,7 @@ function tickFloor(dt, t) {
 // The doors have shut on stop s. Whoever is still up is in the elevator again and gets paid.
 function left(s, next) {
   const g = G, F = g.floor; if (g.dead) return; const q = g.run.pos, f = FLOORS[s.id], never = F.was < 0; if (!inCabin(q)) putInside(); g.run.vel.set(0, 0, 0); if (g.run.fly) { g.run.fly = null; } g.sfx.play('door'); if (g.ui.isOpen === 'stock') g.ui.close();
-  if (!g.trip || F.n !== s.n || f.shop || never) return; const inside = f.level > 0 && F.out < f.secs * 0.5, late = g.trip.at > s.open + LATE, got = F.got; if (late || now() > s.shut + 55000) return;
+  if (!g.trip || F.n !== s.n || f.shop || never) return; const inside = f.level > 0 && F.out < f.secs * (F.place.part || 0.5), late = g.trip.at > s.open + LATE, got = F.got; if (late || now() > s.shut + 55000) return;
   const claim = n => { g.claim = null; ask('floor', { n: s.n, got, inside }).then(a => { if (G !== g || !a.paid) return; if (a.out && g.trip) board(); if (a.paid.caps || !a.out) g.ui.paid(f.name, a.paid.caps, inside); if (a.paid.caps) g.sfx.play('pay'); }, e => { if (G !== g) return; if (n < 4 && (e.offline || e.status >= 429)) { setTimeout(() => claim(n + 1), 5000); return; } if (g.area === 'lift') g.ui.say(e.message || 'The server can\'t be reached.', 'bad'); }); };
   g.claim = () => claim(0); setTimeout(() => { if (g.claim) g.claim(); }, 700 + Math.random() * 500);   // (not everybody at the same moment. Leaving before that sends it at once)
 }
@@ -312,7 +312,7 @@ function talk(r) { const l = linesOf(r.id); bubble('r:' + r.id, l[r.line % l.len
 // what a floor may do with you
 const ME = {
   inside: true, alive: true, get pos() { return G.run.pos; }, get vel() { return G.run.vel; }, get ground() { return G.run.ground; }, get uid() { return G.me.uid; }, get still() { return Math.hypot(G.run.vel.x, G.run.vel.z) < 2.5 && G.run.ground; }, get body() { return G.p; }, get yaw() { return G.run.yaw; }, get look() { return G.myLook; }, get name() { return G.me.name; }, get act() { return G.run.act; }, get emote() { return G.emote; }, get speed() { return Math.hypot(G.run.vel.x, G.run.vel.z); }, get dead() { return G.dead; }, get hp() { return G.hp; },
-  get hold() { return G.held; }, get holdOn() { return !G.off[G.held]; }, get uses() { return G.used2 || 0; }, hurt, heal, effect, inCabin, sfx: (n, o) => G.sfx.play(n, o), puff: (...a) => G.puffs.burst(...a), kick: k => kick(k), inside2: () => putInside(), say: (t, k) => G.ui.say(t, k), bubble: (key, text, who, ms) => bubble(key, text, who, ms), talk: r => talk(r), shop: () => G.ui.open('stock'), get camera() { return G.camera; },
+  get hold() { return G.held; }, get holdOn() { return !G.off[G.held]; }, get uses() { return G.used2 || 0; }, hurt, heal, effect, inCabin, sfx: (n, o) => G.sfx.play(n, o), puff: (...a) => G.puffs.burst(...a), kick: k => kick(k), inside2: () => putInside(), say: (t, k) => G.ui.say(t, k), bubble: (key, text, who, ms) => bubble(key, text, who, ms), talk: r => talk(r), shop: () => G.ui.open('stock'), get camera() { return G.camera; }, get free() { return G.free.on; },
   spot: (x, y, z, ry) => G.run.put(x, y, z, ry), cloneOf: scene => { const p = createPerson(scene, { name: G.me.name, glove: null, still: G.still, low: true, mine: true }); p.hand2 = createHand(G.closet, p, { still: G.still }); dress(p, G.myLook, API().avatarItems, () => true).catch(() => {}); return p; },
 };
 
@@ -389,14 +389,14 @@ function torch() { const g = G, on = holds('torch') && !g.off.torch, dark = fx('
 function you(dt, t) {
   const g = G, p = g.run, { keys: k, joy } = g.free.on ? REST : g, F = g.area === 'lift' ? g.floor : null, n = now(); if (g.free.on) g.press = false; if (g.dead) { if (n > g.dead && !g.going) { g.dead = n + 9e6; go('lobby'); } return; }
   let dx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, dz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing || g.going || n < g.effects.ice) dx = dz = 0; const m = Math.hypot(dx, dz), fast = n < (g.effects.fast || 0), tiny = n < (g.effects.tiny || 0), e = g.effects; for (const id in e) if (n > e[id]) delete e[id];
-  const water = F && F.place.water && !inCabin(p.pos) ? F.place.water(g.t) : -99, deep = water - p.pos.y, swim = deep > 2.3; const s = (m > 1 ? 1 / m : 1) * (owns('sneakers') ? 1.12 : 1) * (fast ? 1.3 : 1) * (deep > 1 ? 0.62 : 0.86) * g.own.speed * (fx('fast') ? 1.8 : 1), y = g.cam.yaw; IN.x = (dx * Math.cos(y) + dz * Math.sin(y)) * s; IN.z = (-dx * Math.sin(y) + dz * Math.cos(y)) * s; const ice = n < (e.ice || 0); g.p.ice(ice); if (ice !== !!g.iced) { g.iced = ice; g.net.update({ ice }); }
+  const water = F && F.place.water && !inCabin(p.pos) ? F.place.water(g.t, p.pos) : -99, deep = water - p.pos.y, swim = deep > 2.3; const s = (m > 1 ? 1 / m : 1) * (owns('sneakers') ? 1.12 : 1) * (fast ? 1.3 : 1) * (deep > 1 ? 0.62 : 0.86) * g.own.speed * (fx('fast') ? 1.8 : 1), y = g.cam.yaw; IN.x = (dx * Math.cos(y) + dz * Math.sin(y)) * s; IN.z = (-dx * Math.sin(y) + dz * Math.cos(y)) * s; const ice = n < (e.ice || 0); g.p.ice(ice); if (ice !== !!g.iced) { g.iced = ice; g.net.update({ ice }); }
   IN.jump = !!k[' '] && !g.going && !ice; IN.press = g.press && !ice; IN.lock = !!g.lock; IN.face = g.lock || (g.turning && m > 0.05) ? y + Math.PI : null; g.press = false;
   // what you stand on takes you along
   const on = p.on; if (on && F) { p.pos.x += on.dx; p.pos.y += on.dy; p.pos.z += on.dz; } if (F && F.place.wind && p.pos.z < 0) { const w = F.place.wind(p.pos, g.t); if (w && p.ground && !on) { p.pos.x += w[0] * dt; p.pos.z += w[1] * dt; } }
   if (swim) { const up = clamp((deep - 2.3) * 7, -6, 12) * (holds('duck') ? 1.4 : 1); p.vel.y += (up - p.vel.y) * (1 - Math.exp(-dt * 9)) + 90 * dt; if (IN.press || (IN.jump && deep < 3)) { p.vel.y = 30; g.sfx.play('splash', { volume: 0.5 }); } }
   // the Owner flies: forward goes where the camera looks, Space (or Jump) up
   { const fly = g.own.fly && !g.going; if (fly !== !!p.free) { p.float(fly, { x: 0, z: 0, r: 500, low: -20, high: 220 }); if (!fly) p.airT = 1; } IN.y = fly ? (IN.jump ? 1 : 0) + dz * Math.sin(g.cam.pitch) * s : 0; if (fly) { const c = 1 - Math.abs(dz) * (1 - Math.cos(g.cam.pitch)); IN.x *= c; IN.z *= c; } }
-  if (g.floaty || (fx('light') && !p.free)) p.vel.y += 62 * dt; p.move(dt, IN); if (!p.ground && !p.fly && (holds('balloon') || n < (e.jumpy || 0)) && p.vel.y < -15) p.vel.y = -15; p.on = F && p.ground ? under(F.place.k.movers, p.pos) : null;
+  if (g.floaty || (F && F.place.light && !inCabin(p.pos)) || (fx('light') && !p.free)) p.vel.y += 62 * dt; p.move(dt, IN); if (!p.ground && !p.fly && (holds('balloon') || n < (e.jumpy || 0)) && p.vel.y < -15) p.vel.y = -15; p.on = F && p.ground ? under(F.place.k.movers, p.pos) : null;
   if (F && p.pos.y < (F.place.kill ?? -24)) { putInside(); hurt(F.place.fall ?? 40); if (F.place.fell) F.place.fell(ME); } if (g.area === 'lobby') { if (g.playing && !g.going && g.lobby.enter(p.pos)) go('lift'); if (p.pos.y < -20) enter('lobby'); }
   if (p.ground) g.hopped = false;
   // health comes back slowly, but only up to 50
