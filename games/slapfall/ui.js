@@ -13,6 +13,7 @@
 //   room: { of, beaten } | null (in BOT MODE: whose, and how many bots you slapped),
 //   settings: { sound: 0..1, music: 0..1, shake, camera: 0.2..3, graphics: 'lowest' | 'low' | 'medium' | 'high', names, shiftLock } }      (times in ms)
 // While a menu is open it keeps Esc, Tab, and 1 to 8 for the other menus. You can still walk and jump (slapfall.js).
+import { goOut } from '../ocrng/pops.js';
 import { LEVELS, LEVEL_NAMES } from '../ocrng/card.js';
 import { FREE_ICON } from '../ocrng/freecam.js';
 import { GLOVES, GLOVE, KINDS, BADGES, BADGE, SHOP, ITEM, EFFECTS, EFFECT, CRATE, DAILY, HP, TOUR, AREAS, BOTS, FROZEN, slapsPerHit, gloveIn } from './rules.js';
@@ -144,6 +145,14 @@ function morph(a, b) {
   x.slice(y.length).forEach(n => n.remove());
 }
 
+// how things come and go (../ocrng/pops.js). A menu's own way in is in slapfall.css, its way out in close()
+export const POPS = [
+  { s: '.sfu-veil', in: false, out: false },
+  { s: '.sfu-hang', in: false, out: false, page: e => { const t = e.querySelector('[role=tab][aria-selected=true]'); return t ? t.dataset.v : ''; }, body: '.sfu-board' }, { s: '.sfu-over', on: '.sfu-ticket', move: 'small', out: false },
+  { s: '.sfu-drop', move: 'down' }, { s: '.sfu-tour', move: 'down' }, { s: '.sfu-prompt', move: 'small' }, { s: '.sfu-ability', move: 'up' }, { s: '.sfu-say', in: false, out: false }, { s: '.sfu-award', in: false, out: false },
+  { s: '.sfu-corner', move: 'left', hud: true }, { s: '.sfu-side', move: 'left', hud: true }, { s: '.sfu-list', move: 'right', hud: true }, { s: '.sfu-count', move: 'right', hud: true }, { s: '.oc-chat', move: 'left', hud: true },
+];
+
 export function createUi({ root, act, still = false, touch = false, now = Date.now, sound = () => {} }) {
   if (!document.querySelector('link[href*="slapfall/slapfall.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('./slapfall.css', import.meta.url).href; document.head.append(l); }
   if (typeof window.loadShopFonts === 'function') try { window.loadShopFonts(['nunito']); } catch (e) {}   // (Frixion's own; without it: Inter)
@@ -259,7 +268,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
       const s = { sound: .8, music: .5, shake: true, camera: 1, graphics: 'medium', names: true, shiftLock: true, ...S.settings }, row = (name, c) => `<div class="sfu-row"><span>${name}</span>${c}</div>`, pct = v => `<output>${Math.round(v * 100)}%</output>`;
       return { body: `<div class="sfu-rows">${row('Sound', slide('set:sound', 0, 1, .05, s.sound, 'Sound') + pct(s.sound))}${row('Music', slide('set:music', 0, 1, .05, s.music, 'Music') + pct(s.music))}${row('Camera Speed', slide('set:camera', .2, 3, .1, s.camera, 'Camera Speed') + pct(s.camera))}
         ${row('Graphics', `<div class="sfu-pick" role="radiogroup" aria-label="Graphics">${LEVELS.map(v => `<button type="button" role="radio" aria-checked="${s.graphics === v}" data-do="graphics" data-v="${v}">${LEVEL_NAMES[v]}</button>`).join('')}</div>`)}
-        ${row('Screen Shake', flip(s.shake, 'set', 'Screen Shake', 'shake'))}${row('Show Names', flip(s.names, 'set', 'Show Names', 'names'))}${row('Shift Lock', flip(s.shiftLock, 'set', 'Shift Lock', 'shiftLock'))}</div>` };
+        ${row('Screen Shake', flip(s.shake, 'set', 'Screen Shake', 'shake'))}${row('Show Names', flip(s.names, 'set', 'Show Names', 'names'))}${row('Shift Lock', flip(s.shiftLock, 'set', 'Shift Lock', 'shiftLock'))}${row('Menu Animations', flip(s.pops, 'set', 'Menu Animations', 'pops'))}</div>` };
     },
     daily() {
       const d = S.daily || { day: 0, ready: false, nextAt: 0 }, done = d.ready || d.day || !S.daily ? d.day : DAILY.length, C = [['#C8452F', '#7F2618'], ['#2F8F86', '#195650'], ['#D9A02B', '#8D6110'], ['#6E8B45', '#435828'], ['#33446E', '#17213A']];
@@ -373,7 +382,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
     ring(v) { const m = V.emotes; if (!m) return; if (m.ring.includes(v)) { V.at = undefined; saveRing(m.ring.filter(x => x !== v)); } else if (V.at !== undefined) { const r = [...m.ring]; r[V.at] = v; V.at = undefined; saveRing(r); } else if (m.ring.length >= RING_PLACES) bad(new Error('The ring is full. Remove an emote first.')); else saveRing([...m.ring, v]); },
     unring() { const r = [...V.emotes.ring]; r.splice(V.at, 1); V.at = undefined; saveRing(r); }, playRing() { close(); act.emoteRing(); },
     buyEmote(v) { run('emote', () => act.buyEmote(v), async ok => { if (!ok) return; const e = V.emotes.all.find(x => x.id === v); if (ok === 'coming') { if (e) e.coming = true; sound('buy'); return; } if (e) e.owned = true; sound('buy'); if (V.emotes.ring.length < RING_PLACES) saveRing([...V.emotes.ring, v]); }); },
-    graphics(v) { setting('graphics', v); }, set(v) { setting(v, !({ shake: true, names: true, shiftLock: true, ...S.settings })[v]); },
+    graphics(v) { setting('graphics', v); }, set(v) { setting(v, !({ shake: true, names: true, shiftLock: true, pops: true, ...S.settings })[v]); },
     who(v) { lookUp(v); }, own(v) { const n = Math.floor(Number(V.amount) || 0); own(v, v === 'reset' ? undefined : n, () => { V.amount = ''; V.reset = undefined; }); }, ownGlove(v) { own((V.who.gloves || []).includes(v) ? 'takeGlove' : 'giveGlove', v); }, askReset() { V.reset = ''; draw(); }, noReset() { V.reset = undefined; draw(); },
     botGlove(v) { V.bot = v; sound('click'); draw(); }, botN(v) { V.bots = Number(v); sound('click'); draw(); }, botOff(v) { run('bot', () => act.owner.unsummon(Number(v))); }, botsOff() { run('bot', () => act.owner.unsummon()); },
     botOn() { run('bot', () => act.owner.summon(V.bot || 'default', V.bots || 1), () => { const b = (S.bots || []).at(-1); if (!b) return; if (b.area === S.area) close(); else say(`${S.bots.length === 1 ? 'The bot is' : 'The bots are'} in the ${AREAS[b.area]}.`, 'good'); }); },   // (you see them come)
@@ -387,7 +396,7 @@ export function createUi({ root, act, still = false, touch = false, now = Date.n
   }
   function close() {
     if (!menu) return; sendRing(); if (V.crate && V.crate.t) V.crate.t.forEach(clearTimeout); if (stopFx) stopFx(); if (ring) { ring.dispose(); ring = null; ringOf = ''; }
-    menu = null; V = {}; last = ''; room.replaceChildren(); room.hidden = true; el.classList.remove('is-open'); sound('close');
+    menu = null; V = {}; last = ''; { const old = document.createElement('div'), at = [...room.querySelectorAll('*')].filter(e => e.scrollTop).map(e => [e, e.scrollTop]); old.className = 'sfu-room sfu-old'; old.append(...room.childNodes); room.after(old); at.forEach(([e, y]) => { e.scrollTop = y; }); goOut(old, { on: '.sfu-hang', move: 'hang' }); } room.hidden = true; el.classList.remove('is-open'); sound('close');
     if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur(); if (before && before.isConnected && !el.contains(before) && before !== document.body) before.focus({ preventScroll: true }); before = null;
   }
 

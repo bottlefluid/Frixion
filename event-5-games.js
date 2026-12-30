@@ -3,7 +3,7 @@
 // { how, start, tick(dt, k), paint(t), down, move, up, key }. The server starts and ends the round and decides what it's worth;
 // Bunny Shooter is a 3D game of its own in games/bunny/.
 import { rnd, pt, egg, shell, DESIGNS, TULIP, FUR, tulip, daisy, blossom, grass, rabbit, hopper, chick, butterfly, WINGS, cloud, fence, blossomTree, basket, carrot, windmill, onCanvas, stamps } from './season-art-5.js?v=1';
-import { gameName, POT } from './event-5-view.js?v=1';
+import { gameName, POT } from './event-5-view.js?v=2';
 
 const PI2 = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, any = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -37,7 +37,7 @@ const SOUND = {
 export async function play(K, id) {
   const { F } = K, view = () => ((F.state() || {}).box || {}), info = () => (view().rounds || []).find(r => r.id === id);
   if (!info() || !view().earning) return;
-  if (id === 'shoot') { const m = await import('./games/bunny/bunny.js?v=1'); return m.open(K); }
+  if (id === 'shoot') { const m = await import('./games/bunny/bunny.js?v=2'); return m.open(K); }
   const make = GAMES[id], name = gameName(id), goal = info().tiers[0][0];
   const el = K.openOver('is-eg is-easter', name, `<div class="eg"><div class="eg-top"><b>${name}</b><span class="eg-num"><b>0</b> / ${goal}</span><span class="eg-time">${info().ms / 1000}</span><button type="button" class="eg-x" data-eg="sound" aria-label="Sound" aria-pressed="${loud}">${SOUND_ICON(loud)}</button><button type="button" class="eg-x" data-sv="close" aria-label="Close">${X_ICON}</button></div>
     <div class="eg-bar"><i></i></div><div class="eg-stage"><canvas tabindex="0"></canvas><div class="eg-msg"></div></div></div>`);

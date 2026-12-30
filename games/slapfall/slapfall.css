@@ -150,7 +150,7 @@
 .sfu-room { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 34px calc(22px + var(--sr, 0px)) 20px calc(22px + var(--sl, 0px)); grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .sfu-veil { position: absolute; inset: 0; background: rgba(16, 21, 38, .46); animation: sfu-in .2s; }
 @keyframes sfu-in { from { opacity: 0; } }
-.sfu-hang { position: relative; display: flex; flex-direction: column; width: min(var(--w, 1000px), 100%); max-height: 100%; min-height: 0; padding-top: 24px; outline: none; transform-origin: 50% -200px; animation: sfu-hang .46s cubic-bezier(.2, .75, .3, 1.12); }
+.sfu-old * { animation: none !important; } .sfu-hang { position: relative; display: flex; flex-direction: column; width: min(var(--w, 1000px), 100%); max-height: 100%; min-height: 0; padding-top: 24px; outline: none; transform-origin: 50% -200px; animation: sfu-hang .46s cubic-bezier(.2, .75, .3, 1.12); }
 @keyframes sfu-hang { from { transform: translateY(-46px) rotate(-.9deg); opacity: 0; } 45% { opacity: 1; } 72% { transform: translateY(2px) rotate(.25deg); } to { transform: none; } }
 .is-shop { --w: 1060px; } .is-inventory { --w: 1010px; } .is-settings { --w: 580px; } .is-daily { --w: 930px; } .is-convert { --w: 540px; } .is-invite { --w: 540px; } .is-emotes { --w: 960px; } .is-owner { --w: 760px; }
 .sfu-cord { position: absolute; left: 4%; bottom: calc(100% - 12px); width: 5px; height: 60vh; background: repeating-linear-gradient(-32deg, #C9AE7C 0 3px, #8A6B3C 3px 4.500px); box-shadow: 2px 1px 3px rgba(0, 0, 0, .35); } .sfu-cord.is-r { left: auto; right: 4%; }

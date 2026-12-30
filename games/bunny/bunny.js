@@ -10,6 +10,7 @@
 // ============================================================
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { LEVEL_NAMES, why, LOWEST, startLevel, levelPicked, begin, begun, makeGl, lowRatio, warm, onLost, gaveUp, leave, plain } from '../ocrng/card.js';
+import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { createTurn } from '../ocrng/turn.js';
 import { wholeScreen } from '../ocrng/phone.js';
 import { createWorld, SUN } from './scene.js';
@@ -40,7 +41,7 @@ const X = I('<path d="M6 6l12 12M18 6L6 18"/>'), GEAR = I('<circle cx="12" cy="1
 // ---------------- opening and closing ----------------
 export async function open(K) {
   if (G) return; if (!api() && typeof window.setGameApi === 'function') window.setGameApi(); if (typeof window.close3dGames === 'function') window.close3dGames();
-  if (!document.getElementById('bn-css')) { const l = document.createElement('link'); l.id = 'bn-css'; l.rel = 'stylesheet'; l.href = new URL('./bunny.css?v=1', import.meta.url).href; const there = new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 6000); }); document.head.appendChild(l); await there; if (G) return; }
+  if (!document.getElementById('bn-css')) { const l = document.createElement('link'); l.id = 'bn-css'; l.rel = 'stylesheet'; l.href = new URL('./bunny.css?v=2', import.meta.url).href; const there = new Promise(r => { l.onload = l.onerror = r; setTimeout(r, 6000); }); document.head.appendChild(l); await there; if (G) return; }
   const g = G = { K, root: shell(), listeners: [], settings: readSettings(), still: still(), calm: epilepsy(), touch: isTouch(), sfx: QUIET, closed: false, mode: 'load', keys: {}, joy: { x: 0, y: 0 }, turn: createTurn(), cam: { yaw: 0, pitch: 0 }, guns: new Map(), pick: 'glock17', first: 'glock17', show: { a: -.5, b: .12, va: 0, held: false, k: 1 },
     p: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, air: false, step: 0 }, kick: { p: 0, r: 0, vp: 0, vr: 0, up: 0, side: 0 }, score: 0, carrots: 0, streak: 0, hold: 0, aim: 0, bloom: 0, cool: 0, press: 0, spawn: 0, fly: 1, herd: 0 };
   const gone = () => g.closed || G !== g;
@@ -53,12 +54,12 @@ export async function open(K) {
     g.bits = new Bits(g.world.scene, { level, calm: g.calm, field: g.field, onCarrot: () => { bump('.bn-carrots'); if (performance.now() - (g.ping || 0) > 55) { g.ping = performance.now(); g.sfx.play('carrot', { volume: .4, pitch: .94 + random() * .14 }); } } });
     front(); arms(); g.first = g.pick = best(); await gun(g.pick); if (gone()) return; input(); menu(); g.fit(); graze(); look(0, 0); g.world.camera.updateMatrixWorld(); g.world.follow(g.world.camera);
     const bad = await warm(g.gl, g.world.scene, g.world.camera, { over: gone }) || !gone() && await warm(g.gl, g.near.scene, g.near.camera, { over: gone }); if (gone() || gaveUp(g.gl)) return; if (bad && level !== 'lowest') { g.lower('lowest'); return; }
-    begun(); g.mode = 'menu'; g.at = performance.now(); g.raf = requestAnimationFrame(loop); $q('.bn-menu').classList.remove('hidden'); seen(); $q('.bn-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.bn-load').remove(); }, 500);
+    begun(); g.pops = createPops(g.root, POPS); g.mode = 'menu'; g.at = performance.now(); g.raf = requestAnimationFrame(loop); $q('.bn-menu').classList.remove('hidden'); seen(); $q('.bn-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.bn-load').remove(); }, 500);
     g.sfx.ready(['pick', 'click', 'carrot', 'poof', ...mine()]); g.sfx.far(.5); others();
   } catch (e) { if (gone() || gaveUp(g.gl)) return; console.error(e); api().toast(e && e.said ? e.message : `Bunny Shooter could not load. Try again in a moment.${why(e)}`, 'error'); close(); }
 }
 export function close() {
-  const g = G; if (!g || g.closed) return; g.closed = true; begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect(); g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
+  const g = G; if (!g || g.closed) return; g.closed = true; if (g.pops) g.pops.stop(); begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect(); g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
   if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); g.sfx.dispose();
   if (g.gl) { try { if (g.bits) g.bits.dispose(); if (g.rabbits) g.rabbits.dispose(); if (g.field) g.field.dispose(); if (g.near) { g.near.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); }); g.near.sun.shadow.dispose(); } if (g.world) g.world.dispose(); } catch (e) { console.warn(e); } forgetMaterial(); g.gl.dispose(); g.gl.forceContextLoss(); }
   leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('bunny-open'); if (window.closeEventGame === close) window.closeEventGame = null; G = null;
@@ -145,17 +146,19 @@ async function choose(id) { const g = G; if (g.pick === id && g.shown && g.shown
 function equip(id) { const g = G; if (!mine().includes(id)) return; g.first = id; g.sfx.play('magin', { volume: .7 }); list(); card(); }
 async function buy(id) { const g = G; if (g.busy) return; g.busy = true; try { await g.K.F.call('gun', { id }); if (G !== g) return; arms(); g.first = id; g.sfx.play('buy'); list(); card(); bump('.bn-have'); g.show.va = g.still ? 0 : 9; } catch (e) { if (G === g) { g.sfx.play('no'); api().toast(e.message, 'error'); } } finally { g.busy = false; } }
 const LEVELS = ['lowest', 'low', 'medium', 'high'];
+// how things come and go (../ocrng/pops.js)
+const POPS = [{ s: '.bn-menu', move: 'fade' }, { s: '.bn-box', on: '.bn-sheet', move: 'window' }, { s: '.bn-got', move: 'up' }, { s: '.bn-hud', move: 'fade' }, { s: '.bn-carrots', move: 'left' }, { s: '.bn-top', move: 'top' }, { s: '.bn-list', move: 'left' }, { s: '.bn-foot', move: 'bottom' }];
 // settings, and in a round also the way out of it
 function panel(kind) {
   const g = G, s = g.settings, el = $q('.bn-box'), round = kind === 'pause'; g.box = kind; el.classList.remove('hidden');
   el.innerHTML = `<div class="bn-sheet" role="dialog" aria-label="${round ? 'Pause menu' : 'Settings'}"><div class="bn-sheet-top"><h3>${round ? 'The round goes on' : 'Settings'}</h3>${round ? '' : `<button type="button" class="bn-x" data-bn="box-close" aria-label="Close">${X}</button>`}</div>${round ? '<div class="bn-two"><button type="button" class="bn-play" data-bn="on">Keep playing</button><button type="button" class="bn-do" data-bn="quit">End round</button></div>' : ''}
   <label class="bn-set"><span>Sound</span><input type="range" min="0" max="100" value="${floor(s.sound * 100)}" data-set="sound"></label><label class="bn-set"><span>Camera speed</span><input type="range" min="30" max="200" value="${floor(s.camera * 100)}" data-set="camera"></label>
-  <div class="bn-set"><span>Screen shake</span><button type="button" class="bn-switch" role="switch" aria-checked="${s.shake}" aria-label="Screen shake" data-bn="shake"><i></i></button></div>${round ? '' : `<div class="bn-set is-wide"><span>Graphics</span><div class="bn-seg">${LEVELS.map(l => `<button type="button" data-level="${l}" aria-pressed="${s.graphics === l}">${LEVEL_NAMES[l]}</button>`).join('')}</div></div>`}</div>`;
+  <div class="bn-set"><span>Screen shake</span><button type="button" class="bn-switch" role="switch" aria-checked="${s.shake}" aria-label="Screen shake" data-bn="shake"><i></i></button></div><div class="bn-set"><span>Menu animations</span><button type="button" class="bn-switch" role="switch" aria-checked="${popsWanted()}" aria-label="Menu animations" data-bn="pops"><i></i></button></div>${round ? '' : `<div class="bn-set is-wide"><span>Graphics</span><div class="bn-seg">${LEVELS.map(l => `<button type="button" data-level="${l}" aria-pressed="${s.graphics === l}">${LEVEL_NAMES[l]}</button>`).join('')}</div></div>`}</div>`;
 }
 function unpanel() { const g = G; g.box = null; $q('.bn-box').classList.add('hidden'); if (g.mode === 'round') grab(); }
 function clicks(e) {
   const g = G, t = e.target.closest('[data-bn], [data-gun], [data-level]'); if (!t || !g.root.contains(t) || t.disabled) return; g.sfx.resume(); if (t.dataset.gun) { choose(t.dataset.gun); return; } if (t.dataset.level) { if (t.dataset.level !== g.settings.graphics) setting('graphics', t.dataset.level); return; }
-  const b = t.dataset.bn; if (b === 'play') start(); if (b === 'close') close(); if (b === 'equip') equip(g.pick); if (b === 'buy') buy(g.pick); if (b === 'settings') { g.sfx.play('click'); panel('settings'); } if (b === 'box-close' || b === 'on') unpanel(); if (b === 'quit') { unpanel(); finish(true); } if (b === 'shake') { setting('shake', !g.settings.shake); t.setAttribute('aria-checked', g.settings.shake); g.sfx.play('click'); }
+  const b = t.dataset.bn; if (b === 'play') start(); if (b === 'close') close(); if (b === 'equip') equip(g.pick); if (b === 'buy') buy(g.pick); if (b === 'settings') { g.sfx.play('click'); panel('settings'); } if (b === 'box-close' || b === 'on') unpanel(); if (b === 'quit') { unpanel(); finish(true); } if (b === 'pops') { setPops(!popsWanted()); t.setAttribute('aria-checked', popsWanted()); g.sfx.play('click'); } if (b === 'shake') { setting('shake', !g.settings.shake); t.setAttribute('aria-checked', g.settings.shake); g.sfx.play('click'); }
 }
 
 // ---------------- a round ----------------

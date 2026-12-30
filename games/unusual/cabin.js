@@ -60,17 +60,17 @@ export function buildCabin(o) {
   // the ceiling: beams with panels between them, and a pane of milk glass in the middle
   k.solid(0, h - 1.3, z / 2, x * 2, 1.3, z); k.ceil(-x, 0, x, z, h, '#d9c7a4', { of: 'wood' }); const beam = { of: 'wood', solid: false }; for (const s of [-1, 1]) { k.box(s * 5.4, h - 0.7, z / 2, 0.9, 0.7, z, WALNUT, beam); k.box(0, h - 0.7, z / 2 + s * 4, x * 2, 0.7, 0.9, WALNUT, beam); k.box(s * 4.75, h - 0.86, z / 2, 0.4, 0.7, 7.1, BRASS, { of: 'metal', solid: false }); k.box(0, h - 0.86, z / 2 + s * 3.35, 9.9, 0.7, 0.4, BRASS, { of: 'metal', solid: false }); for (const e of [4, z - 4]) { k.ring(s * (x - 2.6), h - 0.1, e, 0.75, BRASS, { of: 'metal', rx: PI / 2, t: 0.14 }); k.lathe(s * (x - 2.6), h - 0.16, e, [[0, 0], [0.56, 0.06], [0.56, 0.1], [0, 0.1]], '#fff3d0', { glow: true }); } } for (const i of [-1, 0, 1]) k.box(i * 2.4, h - 0.62, z / 2, 0.16, 0.3, 6.6, BRASS, { of: 'metal', solid: false });
   const lamp = k.moving(b => b.box(0, 0, 0, 9.3, 0.2, 6.4, '#ffffff'), { glow: true, shadow: false }); lamp.position.set(0, h - 0.45, z / 2); lamp.material = k.keep(new THREE.MeshBasicMaterial({ color: '#fff3d0' }));
-  k.moving(b => { b.box(0, h - 2.95, 0.3, 4.6, 1.95, 0.5, BRASS, { of: 'metal', cut: 0.16 }); }, { shadow: false, parent: front }); const sign = k.sign('1', 0, h - 1.98, 0.58, 3.7, 1.4, { back: '#1c2028', color: '#ffb347', parent: front }), light = k.live(new THREE.PointLight('#ffe6b8', 0, 40, 1.2)); light.position.set(0, h - 2.5, z / 2);
+  k.moving(b => { b.box(0, h - 2.95, 0.3, 4.6, 1.95, 0.5, BRASS, { of: 'metal', cut: 0.16 }); }, { shadow: false, parent: front }); const sign = k.sign('1', 0, h - 1.98, 0.58, 3.7, 1.4, { back: '#1c2028', color: '#ffb347', parent: front }), light = new THREE.PointLight('#ffe6b8', 0, 40, 1.2); light.position.set(0, h - 2.5, z / 2);   // (the game keeps it in the scene: with another number of lights the card needs new programs)
   k.finish(); const D = doors(k, 0, hard), gate = k.solid(0, 0, -1.6, door * 2, tall, 0.8, { cam: false });
   return {
-    k, doors: D, sign,
+    k, doors: D, sign, light,
     into(solids) { floor = solids; for (const b of k.solids.all) solids.add(b); },
     // on: 0 dark to 1. dark: how dark it is outside, so the light counts there. press: which button is lit
     lights(on, dark) { LOOK.uLamp.value = 0.06 + 0.94 * on; lamp.material.color.set('#fff3d0').multiplyScalar(0.18 + 0.82 * on); light.intensity = on * (dark ? 34 : 0); },
     press(i) { buttons.forEach((b, n) => b.material.color.set(n === i ? '#ffb347' : '#c9ced6')); },
     gate(on) { if (on !== gated) { gated = on; hard(gate, on); } },
     // the house around it on an open floor (a room has its own wall there). c: see house(), or a color
-    shed(c) { const key = c ? JSON.stringify(c) : ''; if (key === shedIs) return; shedIs = key; if (hut) { hut.dispose(); hut = null; } if (c) { hut = createKit(o); hut.moving(b => house(b, typeof c === 'string' ? { wall: c } : c), { fine: 1 }); hut.finish(); k.root.add(hut.root); } },
+    shed(c, work) { const key = c ? JSON.stringify(c) : ''; if (key === shedIs) return; shedIs = key; if (hut) { hut.dispose(); hut = null; } if (c) { hut = createKit({ ...o, work }); hut.moving(b => house(b, typeof c === 'string' ? { wall: c } : c), { fine: 1 }); hut.finish(); k.root.add(hut.root); } },
   };
 }
 function rugIn(k) { const { x, z } = CABIN; k.at(0, 0, z / 2 + 0.2, 0, q => rug(q, x * 2 - 1.6, z - 1.8, '#8e332c', { two: '#d9b26a', band: 0.7, fringe: false, mid: '#a5423a' })); }

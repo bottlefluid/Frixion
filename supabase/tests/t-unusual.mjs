@@ -94,19 +94,36 @@ section('4. The Shop');
 }
 section('5. Shop floors');
 {
-  await give({ caps: 5000, temp: [] }); let st = next(s => FLOORS[s.id].shop); const on = stockOf(st.n).filter(x => !x.now), off = ITEMS.find(i => i.kind === 'ride' && !stockOf(st.n).includes(i)); goTo(st.open - 5000);
+  await give({ caps: 5000, temp: [] }); let st = next(s => FLOORS[s.id].shop); const on = stockOf(st.n), off = ITEMS.find(i => i.kind === 'ride' && !stockOf(st.n).includes(i)); goTo(st.open - 5000);
   await ue('board'); check('before the doors open it\'s closed', (await ue('buy', { id: on[0].id, n: st.n })).status === 409); goTo(st.open + 3000);
   let r = await ue('buy', { id: on[0].id, n: st.n }); check('open: bought', r.status === 200 && r.me.temp.join() === on[0].id && r.me.caps === 5000 - on[0].price, r);
   check('what this shop doesn\'t have', (await ue('buy', { id: off.id, n: st.n })).status === 409); check('another stop\'s number, or none', codes(await Promise.all([ue('buy', { id: on[1].id, n: st.n + 1 }), ue('buy', { id: on[1].id })])) === '409,409');
   await ue('die'); check('dying takes it away', !(await save()).temp.length); check('from the lobby nothing can be bought there', (await ue('buy', { id: on[1].id, n: st.n })).status === 409);
   await ue('board'); r = await ue('buy', { id: on[1].id, n: st.n }); check('walking in again and buying works', r.me.temp.join() === on[1].id, r); check('used up by hand (a broken helmet)', !(await ue('use', { id: on[1].id })).me.temp.length);
   await ue('buy', { id: on[1].id, n: st.n }); check('opening the game again starts with nothing of the ride', !(await ue('state')).me.temp.length);
-  st = next(s => FLOORS[s.id].shop && stockOf(s.n).some(x => x.id === 'medkit')); goTo(st.open + 1000); await ue('board'); const c = (await save()).caps; r = await ue('buy', { id: 'medkit', n: st.n }); check('a Medkit is used right away', r.me.caps === c - ITEM.medkit.price && !r.me.temp.length, r);
+  st = next(s => FLOORS[s.id].shop && stockOf(s.n).some(x => x.id === 'medkit')); goTo(st.open + 1000); await ue('board'); const c = (await save()).caps; r = await ue('buy', { id: 'medkit', n: st.n }); check('a Medkit is kept until it\'s used', r.me.caps === c - ITEM.medkit.price && r.me.temp.includes('medkit'), r); const l = await times(4, () => ue('use', { id: 'medkit' })); check('and used once', l.filter(x => x.status === 200).length === 1 && !(await save()).temp.includes('medkit'), codes(l));
 }
 section('6. The save');
 {
   await give({ caps: 5, items: ['torch', 'torch', 'gold', 'helmet', 7], temp: ['torch', 'helmet'], bag: { sandwich: 99, cola: -4, x: 5 }, total: 'x' }); const r = await ue('use', { id: 'sandwich' });
   check('a broken save is put right', r.me.items.join() === 'torch' && r.me.temp.join() === 'helmet' && r.me.bag.sandwich === 8 && r.me.bag.cola === 0 && r.me.total === 0, r);
   const read = await as(db, uidOf('Ann'), 'select * from public.docs where id like $1', ['%unusual%']).catch(e => ({ ok: false, error: String(e) })); check('no player can read it in the database', !read.ok || !read.rows.length, read);
+}
+section('7. The Owner\'s panel');
+{
+  const own = (what, more = {}, name = 'Root') => ue('owner', { what, ...more }, name), ann = () => doc(unusualPath('Ann')), world = () => doc('referralCodes/unusual_now');
+  const no = await Promise.all(['Ann', 'Coo', 'Fake', 'Ban'].flatMap(n => [own('caps', { who: n, n: 1e6, how: 'give' }, n), own('fx', { id: 'gold', secs: 60 }, n), own('go', {}, n), own('reset', { who: 'Root' }, n)])); check('only the real Owner: 16 tries of four others change nothing', no.every(r => r.status === 403) && !(await ann()) && !(await world()), codes(no));
+  let r = await own('find', { who: 'Ann' }); check('Ann hasn\'t played', r.status === 200 && r.who.played === false && r.who.caps === 0 && r.owner === true, r); check('nobody has this name', (await own('find', { who: 'Nobody' })).status === 404 && (await own('find', { who: 'a/b' })).status === 400);
+  await times(5, () => own('caps', { who: 'Ann', n: 100, how: 'give' })); check('five gifts of 100 at once are 500', (await ann()).caps === 500 && (await ann()).total === 0, await ann()); await own('caps', { who: 'Ann', n: 900, how: 'take' }); check('taking more than there is leaves 0', (await ann()).caps === 0); r = await own('caps', { who: 'Ann', n: 70, how: 'set' }); check('set', r.who.caps === 70 && r.me.caps === (await save()).caps, r);
+  check('no half or negative numbers', codes(await Promise.all([-5, 1.5, 'x', null].map(n => own('caps', { who: 'Ann', n, how: 'give' })))) === '400,400,400,400');
+  await own('item', { who: 'Ann', id: 'duck', n: 1 }); await own('item', { who: 'Ann', id: 'duck', n: 1 }); await own('item', { who: 'Ann', id: 'soup', n: 50 }); r = await own('item', { who: 'Ann', id: 'chance', n: 1 }); check('items: once, food up to what fits, and those of shop floors', r.who.items.join() === 'duck' && r.who.bag.soup === ITEM.soup.most && r.who.temp.join() === 'chance', r); r = await own('item', { who: 'Ann', id: 'duck', n: 0 }); check('and taken away', !r.who.items.length); check('no made up item', (await own('item', { who: 'Ann', id: 'constructor', n: 1 })).status === 400);
+  await upd(unusualPath('Ann'), { last: 777, floors: 9 }); r = await own('reset', { who: 'Ann' }); check('reset: nothing left, but a paid stop stays paid', r.who.caps === 0 && r.who.floors === 0 && !r.who.temp.length && r.who.bag.soup === 0 && (await ann()).last === 777, r);
+  r = await own('fx', { id: 'gold', secs: 60 }); check('an effect for everyone, for a minute', r.fx.on.gold > clock() + 59000 && r.fx.on.gold <= clock() + 60000, r); const st = next(s => FLOORS[s.id].level > 0 && !FLOORS[s.id].shop); await ride(st); goTo(st.shut + 200);
+  await own('fx', { id: 'gold', secs: 60 }); r = await ue('floor', { n: st.n, got: 0 }); check('double bottlecaps are paid', r.paid.caps === 2 * payOf(st.id, { got: 0, inside: false, streak: r.me.streak, lucky: false }), r); await own('fx', { id: 'gold', secs: 0 }); check('and turned off', !(await ue('news')).fx.on.gold);
+  await own('fx', { id: 'giant', secs: 30 }); r = await own('fx', { id: 'tiny', secs: 30 }); check('not giant and tiny at once', r.fx.on.tiny && !r.fx.on.giant); check('no made up effect or time', codes(await Promise.all([own('fx', { id: 'x', secs: 30 }), own('fx', { id: 'safe', secs: 1e9 }), own('do', { who: 'Ann', id: 'ban' })])) === '400,400,400');
+  await own('do', { who: 'Root', id: 'launch' }); await own('do', { who: 'Ann', id: 'kill' }); r = await ue('news'); check('what\'s done to a player only they are told', r.fx.one.length === 1 && r.fx.one[0].id === 'launch', r); goTo(clock() + 21000); check('and only for 20 seconds', !(await ue('news')).fx.one.length);
+  const cur = next(s => !FLOORS[s.id].shop); goTo(cur.open + 3000 - (await world()).shift); await ue('board'); const goal = Object.keys(FLOORS).find(f => f !== cur.id && f !== stop(cur.n + 1).id); r = await own('go', { id: goal }); let c = stopAt(r.now); check('a floor picked: its ride begins', c.id === goal && Math.abs(r.now - c.from) < 1500 && r.fx.shift > 0, [r, c]);
+  check('it\'s next already', (await own('go', { id: goal })).status === 409 && (await own('go', {})).status === 409); goTo(clock() + RIDE * 1000 + FLOORS[goal].secs * 1000 + 300); r = await ue('floor', { n: c.n, got: 0 }); check('and it pays', FLOORS[goal].shop || r.status === 200 && r.paid.caps > 0, r);
+  const was = (await world()).shift, now = (await ue('news')).now, here = stopAt(now); goTo(clock() + here.open + 2000 - now); r = await own('go', {}); c = stopAt(r.now); check('end this floor: the next one', c.n === here.n + 1 && r.fx.shift > was, [here, c]);
 }
 summary();

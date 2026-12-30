@@ -26,6 +26,7 @@ import { freeShared } from '../avatar/f6.js';
 import { createWorld, potionModel, EDGE } from './world.js';
 import { createNet } from './net.js';
 import { createChat } from './chat.js';
+import { createPops, popsWanted, setPops } from './pops.js';
 import { wholeScreen } from './phone.js';
 import { createMusic } from './music.js';
 import { castFx, hitTest } from './moves.js';
@@ -120,7 +121,7 @@ export async function open({ join } = {}) {
 export function close() {
   if (!G || G.closed) return;
   const g = G;
-  g.closed = true;
+  g.closed = true; if (g.pops) g.pops.stop();
   try { saveNow(); } catch (e) {}
   try { const a = API(); if (a.playing) a.playing(''); } catch (e) {}
   try { if (g.cmd) g.cmd.finish('left'); } catch (e) {}
@@ -709,6 +710,7 @@ function play() {
   $q('.oc-title').classList.add('gone');
   setTimeout(() => G && $q('.oc-title').classList.add('hidden'), 500);
   $q('.oc-hud').classList.remove('hidden');
+  G.pops = createPops(G.root, POPS); setTimeout(() => { if (G && G.pops) G.pops.enter(); });   // (the chat comes in with the rest)
   if (G.me.owner) $q('.oc-admin-btn').classList.remove('hidden');   // events and codes are the Frixion Owner's alone, not Co-Owners'
   G.cam.yaw = G.player.yaw + Math.PI;
   const api = API();
@@ -3561,6 +3563,14 @@ function playLunge(v = 1) {
   src.connect(g); g.connect(G.audio.destination); src.start();
 }
 
+// ---------------- how things come and go (pops.js) ----------------
+const POPS = [
+  { s: '.oc-panel', on: '.oc-panel-box', move: 'window', page: e => { const t = e.querySelector('.oc-tabs .on'); return e.dataset.panel + (t ? t.dataset.tab : ''); }, body: '.oc-panel-body', items: '.oc-grid > *' },
+  { s: '.oc-confirm', on: '.oc-confirm-card', move: 'small' }, { s: '.oc-lockon', on: '.oc-lockon-card', move: 'small' }, { s: '.oc-more', move: 'down' }, { s: '.oc-prompt', move: 'small' }, { s: '.oc-tip', move: 'small' }, { s: '.oc-batch', move: 'up' },
+  { s: '.oc-fishbar', move: 'up' }, { s: '.oc-raidbar', move: 'down' }, { s: '.oc-bossbar', move: 'down' }, { s: '.oc-hearts', move: 'up' }, { s: '.oc-rt-actions', move: 'up' }, { s: '.oc-apick-pop', move: 'small' }, { s: '.oc-cmd-leave', move: 'down' }, { s: '.oc-opfun', move: 'left' }, { s: '.oc-toast', in: false, out: false },
+  { s: '.oc-topleft', move: 'left', hud: true }, { s: '.oc-menu', move: 'left', hud: true }, { s: '.oc-players', move: 'right', hud: true }, { s: '.oc-rollbar', move: 'bottom', hud: true }, { s: '.oc-bl', move: 'bottom', hud: true }, { s: '.oc-br', move: 'bottom', hud: true }, { s: '.oc-chat', move: 'left', hud: true },
+];
+
 // ---------------- panels ----------------
 const TITLES = { storage: 'Aura Storage', collection: 'Collection', inventory: 'Inventory', quests: 'Quests', stats: 'Stats', settings: 'Settings', admin: 'Admin',
   mari: 'Mari', jester: 'The Jester', finn: 'Old Finn', marlin: 'Marlin\'s Fish Market', nova: 'Nova\'s Daily Shop', stella: 'Stella', ghost: 'The Ghost', devpc: 'Terminal',
@@ -4098,6 +4108,7 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
     ${G.touch ? '<div class="oc-keys"><b>Controls</b><span>Left circle: move. A finger anywhere else: turn the camera. Two fingers: zoom.</span><span>The camera at the top: Freecam. Up, Down and the left circle fly it.</span><span>To talk, fish or use something, tap its name on the screen.</span></div>' : `<div class="oc-keys"><b>Keys</b><span>WASD: move. Space: jump. Hold right mouse: turn the camera. Wheel: zoom. Shift: Shift Lock.</span><span>R: roll. E: talk, fish, use. Z X C V: aura moves. F: mobility move. /: chat. Period: emotes. Tab: player list.</span><span>P: Freecam. In it, WASD, Space and Q fly the camera, Shift is faster, the wheel sets the speed.</span></div>`}`;
   if (tab === 'misc') html = `<div class="oc-set-row"><b>PvP</b><button type="button" class="oc-btn sm ${G.player.pvp ? 'bad' : ''}" data-pvp>${G.player.pvp ? 'On' : 'Off'}</button><small class="oc-dim">With PvP on, your aura's moves hit other players who have it on too, and theirs hit you.</small></div>
     ${check('bubbles', 'Chat bubbles over heads')}
+    <label class="oc-check"><input type="checkbox" data-pops ${popsWanted() ? 'checked' : ''}><span></span>Menu animations</label>
     ${check('serverRolls', 'Server roll messages: rare finds from everyone, in the chat\'s Server tab')}
     <div class="oc-set-row"><b>Graphics</b>${LEVELS.map(q => `<button type="button" class="oc-btn sm ${q === G.quality ? 'ok' : ''}" data-q="${q}">${LEVEL_NAMES[q]}</button>`).join('')}</div>
     <p class="oc-empty">Graphics changes apply the next time you open the game.</p>
@@ -4109,6 +4120,7 @@ function renderSettings(body, tab = G.setTab || 'rolling') {
   body.querySelectorAll('[data-ttl]').forEach(b => b.onclick = () => { G.save.title = b.dataset.ttl; if (G.net) G.net.update({ title: b.dataset.ttl || null }); markDirty(); renderPlayers(); renderSettings(body); });
   body.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => renderSettings(body, b.dataset.tab));
   body.querySelectorAll('[data-s]').forEach(c => c.onchange = () => { s[c.dataset.s] = c.checked; markDirty(); });
+  const an = body.querySelector('[data-pops]'); if (an) an.onchange = () => setPops(an.checked);
   body.querySelectorAll('[data-cut]').forEach(b => b.onclick = () => { s.cutscenes = b.dataset.cut; markDirty(); renderSettings(body); });
   body.querySelectorAll('[data-v]').forEach(r => r.oninput = () => { s.vol[r.dataset.v] = r.value / 100; r.nextElementSibling.textContent = r.value; if (r.dataset.v === 'sfx') sound('tick', 600); pickMusic(); markDirty(); });
   const sens = body.querySelector('[data-sens]'); if (sens) sens.oninput = () => { s.sens = sens.value / 100; sens.nextElementSibling.textContent = s.sens.toFixed(2) + 'x'; markDirty(); };

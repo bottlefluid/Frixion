@@ -4,7 +4,7 @@
 // order of its own and two shop floors, and so everybody is at the same floor at the same moment.
 export const OPEN = false;           // false: only the Owner can see and play it
 export const RIDE = 16;              // seconds between two floors, with the doors shut
-export const HP = 100, HEAL = 1;     // health, and how much of it comes back every second
+export const HP = 100, HEAL = 1, SELF = 50;   // health, how much of it comes back every second, and up to where. The rest takes food or a Medkit
 export const LATE = 6000;            // ms after the doors opened in which walking in still counts as being there
 export const LOOSE = 3;              // what a bottlecap lying around is worth
 
@@ -49,24 +49,28 @@ export function stopAt(ms) { const b = Math.floor(ms / BLOCK); for (let n = b * 
 export const signOf = n => n % 1000 + 1;   // the number the elevator shows
 
 // ---------------- items ----------------
-// kind: 'keep' yours for good, 'use' eaten or drunk, 'ride' from a shop floor, gone when you die or leave
+// kind: 'keep' yours for good, 'use' eaten or used up, 'ride' from a shop floor, gone when you die or leave
+// hand: it goes in the bar at the bottom. It works while you hold it, and a click uses it. The others are always on.
+// heal: how much health it gives, over: in how many seconds, wait: seconds until it can be used again
 export const ITEMS = [
-  { id: 'duck',      kind: 'keep', name: 'Rubber Duck',        price: 300,  text: 'Squeaks. You also float better.' },
-  { id: 'torch',     kind: 'keep', name: 'Flashlight',         price: 450,  text: 'Lights up dark floors.' },
-  { id: 'stopwatch', kind: 'keep', name: 'Personal Stopwatch', price: 750,  text: 'Shows when events start and end.' },
-  { id: 'umbrella',  kind: 'keep', name: 'Umbrella',           price: 950,  text: 'Falling things hurt half as much.' },
-  { id: 'radio',     kind: 'keep', name: 'Floor Radio',        price: 1200, text: 'Says which floor is next.' },
+  { id: 'duck',      kind: 'keep', hand: true, name: 'Rubber Duck',        price: 300,  text: 'Squeaks. You float better while you hold it.' },
+  { id: 'torch',     kind: 'keep', hand: true, name: 'Flashlight',         price: 450,  text: 'Lights up dark floors.' },
+  { id: 'stopwatch', kind: 'keep', hand: true, name: 'Personal Stopwatch', price: 750,  text: 'Shows when events start and end. Use it to keep the time on the screen.' },
+  { id: 'umbrella',  kind: 'keep', hand: true, name: 'Umbrella',           price: 950,  text: 'Falling things hurt half as much while it is open.' },
+  { id: 'radio',     kind: 'keep', hand: true, name: 'Floor Radio',        price: 1200, text: 'Says which floor is next. Use it to keep that on the screen.' },
   { id: 'sneakers',  kind: 'keep', name: 'Sneakers',           price: 1500, text: 'You run 12% faster.' },
-  { id: 'magnet',    kind: 'keep', name: 'Cap Magnet',         price: 2000, text: 'Pulls in bottlecaps near you.' },
+  { id: 'magnet',    kind: 'keep', hand: true, name: 'Cap Magnet',         price: 2000, text: 'Pulls in bottlecaps near you. Use it to pull from far away.', wait: 8 },
   { id: 'sweater',   kind: 'keep', name: 'Thick Sweater',      price: 2500, text: '25 more health.' },
-  { id: 'sandwich',  kind: 'use',  name: 'Sandwich',           price: 60,   text: 'Heals 50.', most: 9 },
-  { id: 'cola',      kind: 'use',  name: 'Cola',               price: 90,   text: 'You run faster for 20 seconds.', most: 9 },
+  { id: 'bandage',   kind: 'use',  hand: true, name: 'Bandage',            price: 35,   text: 'Heals 25.', most: 9, heal: 25 },
+  { id: 'sandwich',  kind: 'use',  hand: true, name: 'Sandwich',           price: 60,   text: 'Heals 50.', most: 9, heal: 50 },
+  { id: 'soup',      kind: 'use',  hand: true, name: 'Noodle Soup',        price: 85,   text: 'Heals 80 over 10 seconds.', most: 9, heal: 80, over: 10 },
+  { id: 'cola',      kind: 'use',  hand: true, name: 'Cola',               price: 90,   text: 'You run faster for 20 seconds.', most: 9 },
   { id: 'helmet',    kind: 'ride', name: 'Helmet',             price: 150,  text: 'Takes the next 60 damage.' },
-  { id: 'balloon',   kind: 'ride', name: 'Balloon',            price: 120,  text: 'You jump higher and fall slower.' },
-  { id: 'cocoa',     kind: 'ride', name: 'Hot Cocoa',          price: 140,  text: 'You heal 3 times as fast.' },
+  { id: 'balloon',   kind: 'ride', hand: true, name: 'Balloon',            price: 120,  text: 'You jump higher and fall slower while you hold it. Use it in the air to jump again.' },
+  { id: 'cocoa',     kind: 'ride', hand: true, name: 'Hot Cocoa',          price: 140,  text: 'Every sip heals 10. The cup never gets empty.', heal: 10, wait: 5 },
   { id: 'lucky',     kind: 'ride', name: 'Lucky Cap',          price: 260,  text: '50% more bottlecaps.' },
   { id: 'chance',    kind: 'ride', name: 'Second Chance',      price: 500,  text: 'Saves you once when you would die.' },
-  { id: 'medkit',    kind: 'ride', name: 'Medkit',             price: 100,  text: 'Heals you completely, right away.', now: true },
+  { id: 'medkit',    kind: 'ride', hand: true, name: 'Medkit',             price: 100,  text: 'Heals you completely, once.', heal: 999 },
 ];
 export const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 export const SHOP = ITEMS.filter(i => i.kind !== 'ride');
@@ -78,3 +82,11 @@ export const bonusOf = streak => Math.min(10, Math.max(0, streak - 1)) * 5;
 export function payOf(id, { got = 0, inside = false, streak = 1, lucky = false } = {}) {
   const f = FLOORS[id], sum = (inside ? 0 : f.pay) + Math.min(f.loose, Math.max(0, got)) * LOOSE; return Math.round(sum * (100 + bonusOf(streak)) / 100 * (lucky ? 1.5 : 1));
 }
+
+// ---------------- the Owner's panel ----------------
+// What the Owner can turn on for everyone for a while, and do to one player. The server keeps both (referralCodes/unusual_now).
+export const FX = { gold: 'Double bottlecaps', safe: 'No damage', light: 'Low gravity', jump: 'High jumps', fast: 'Super speed', giant: 'Giants', tiny: 'Tiny', dark: 'Lights out', quake: 'Earthquake' };
+export const DO = { heal: 'Heal', launch: 'Launch', freeze: 'Freeze', kill: 'Kill', lobby: 'To the lobby' };
+export const FOR = [30, 60, 300, 900];   // seconds an effect can last
+// The next stop with this floor after the moment ms, or simply the next one
+export function nextStop(ms, id = null) { const c = stopAt(ms); for (let n = c.n + 1; ; n++) { const s = stop(n); if (!id || s.id === id) return s; } }

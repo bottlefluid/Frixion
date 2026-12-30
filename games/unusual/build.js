@@ -15,7 +15,7 @@ const { sin, cos, min, max, abs, floor, ceil, hypot, PI } = Math, TAU = PI * 2, 
 const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23, marble: 24 }, SIZE = { marble: 6, stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3 };
 
 // ---------------- the material ----------------
-export const LOOK = { uAir: { value: new THREE.Color('#fff6e6') }, uDeep: { value: new THREE.Color('#5d564e') }, uSunAt: { value: new THREE.Vector3(0.4, 0.8, 0.45).normalize() }, uLamp: { value: 1 } };   // what shiny things mirror, and how much the lamps give (0 to 1)
+export const LOOK = { uAir: { value: new THREE.Color('#fff6e6') }, uDeep: { value: new THREE.Color('#5d564e') }, uSunAt: { value: new THREE.Vector3(0.4, 0.8, 0.45).normalize() }, uLamp: { value: 1 }, uGlow: { value: 1 } };   // what shiny things mirror, and how much the lamps give (0 to 1)
 const SURFACE = `
 float h21( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); }
 float vn( vec2 p ) { vec2 i = floor( p ), f = p - i; f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( h21( i ), h21( i + vec2( 1.0, 0.0 ) ), f.x ), mix( h21( i + vec2( 0.0, 1.0 ) ), h21( i + 1.0 ), f.x ), f.y ); }
@@ -75,7 +75,7 @@ vec3 lin( vec3 c ) { return c * ( c * ( c * 0.305306011 + 0.682171111 ) + 0.0125
       .replace('#include <color_vertex>', 'vColor = vec4( lin( color.rgb ), 1.0 ); vTwo = lin( two.rgb ); vKind = floor( two.a * 255.0 + 0.5 ); vFx = fx; vLamp = lit.rgb; vSt = st; vAt = position;');
     fastShadow(s);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-${OLD_F}varying vec3 vTwo; varying vec4 vFx; varying vec3 vLamp; varying vec2 vSt; varying vec3 vAt; flat varying float vKind; uniform vec3 uAir; uniform vec3 uDeep; uniform vec3 uSunAt; uniform float uLamp; float gloss = 0.0; float metal = 0.0;
+${OLD_F}varying vec3 vTwo; varying vec4 vFx; varying vec3 vLamp; varying vec2 vSt; varying vec3 vAt; flat varying float vKind; uniform vec3 uAir; uniform vec3 uDeep; uniform vec3 uSunAt; uniform float uLamp; uniform float uGlow; float gloss = 0.0; float metal = 0.0;
 ${SURFACE}`)
       .replace('#include <color_fragment>', `vec3 own = vColor.rgb; surface( int( vKind + 0.5 ), vSt, vAt, own, vTwo, gloss, metal ); diffuseColor.rgb *= own;
 vec3 lamp = diffuseColor.rgb * vLamp * 2.4 * uLamp; lamp /= 1.0 + 1.1 * max( 0.0, max( lamp.r, max( lamp.g, lamp.b ) ) - 0.4 );`)
@@ -83,11 +83,11 @@ vec3 lamp = diffuseColor.rgb * vLamp * 2.4 * uLamp; lamp /= 1.0 + 1.1 * max( 0.0
       .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;', `vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;
 #ifndef BARE
 if ( gloss + metal > 0.0 ) { vec3 eye = normalize( vViewPosition ), r = inverseTransformDirection( reflect( - eye, normal ), viewMatrix ); float rim = pow( 1.0 - max( dot( eye, normal ), 0.0 ), 4.0 ), spark = pow( max( dot( r, uSunAt ), 0.0 ), 46.0 );
-  vec3 round = mix( uDeep, uAir, smoothstep( -0.3, 0.7, r.y + 0.16 * sin( r.x * 5.0 + r.z * 3.0 ) ) );
+  vec3 round = uGlow * mix( uDeep, uAir, smoothstep( -0.3, 0.7, r.y + 0.16 * sin( r.x * 5.0 + r.z * 3.0 ) ) ); spark *= uGlow;
   outgoingLight = mix( outgoingLight, diffuseColor.rgb * ( round * 1.15 + spark * 1.6 * uAir ) * mix( 0.45, 1.0, vFx.x ) + outgoingLight * 0.35, metal * 0.8 );
   outgoingLight += ( round * ( 0.05 + 0.5 * rim ) + spark * 0.5 * uAir ) * gloss * vFx.x * 0.6; }
 #endif
-outgoingLight = mix( outgoingLight, diffuseColor.rgb, vFx.y );`);
+outgoingLight = mix( outgoingLight, diffuseColor.rgb * uGlow, vFx.y );`);
   };
   m.customProgramCacheKey = () => 'unusual' + (lite ? bare ? 2 : 1 : 0); return m;
 }
@@ -105,24 +105,30 @@ class Bag {
     this.c[b] = c[0]; this.c[b + 1] = c[1]; this.c[b + 2] = c[2]; this.c[b + 3] = 255; this.d[b] = d[0]; this.d[b + 1] = d[1]; this.d[b + 2] = d[2]; this.d[b + 3] = kind; this.f[b] = 255; this.f[b + 1] = emit * 255; return v;
   }
   tri(a, b, c) { if (this.ni + 3 > this.icap) { this.icap *= 2; const w = new Uint32Array(this.icap); w.set(this.i); this.i = w; } this.i[this.ni++] = a; this.i[this.ni++] = b; this.i[this.ni++] = c; }
-  mesh(lite) {
-    const g = new THREE.BufferGeometry(), n = this.nv, A = (a, m, norm) => new THREE.BufferAttribute(a.slice(0, n * m), m, norm);
+  mesh(lite) { return new THREE.Mesh(this.fill(new THREE.BufferGeometry()), material(lite)); }
+  // corners v0 to v1 (and the triangles i0 to i1 between them) as a geometry of their own
+  fill(g, v0 = 0, v1 = this.nv, i0 = 0, i1 = this.ni) {
+    const n = v1 - v0, A = (a, m, norm) => new THREE.BufferAttribute(a.slice(v0 * m, v1 * m), m, norm), I = n < 65536 ? new Uint16Array(i1 - i0) : new Uint32Array(i1 - i0); for (let i = 0; i < I.length; i++) I[i] = this.i[i0 + i] - v0;
     g.setAttribute('position', A(this.p, 3)); g.setAttribute('normal', A(this.n, 4, true)); g.setAttribute('color', A(this.c, 4, true)); g.setAttribute('two', A(this.d, 4, true)); g.setAttribute('fx', A(this.f, 4, true)); g.setAttribute('lit', A(this.l, 4, true)); g.setAttribute('st', A(this.t, 2));
-    g.setIndex(new THREE.BufferAttribute(n < 65536 ? new Uint16Array(this.i.subarray(0, this.ni)) : this.i.slice(0, this.ni), 1)); g.computeBoundingSphere(); return new THREE.Mesh(g, material(lite));
+    g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere(); return g;
   }
-  // How much light reaches every corner: looks nine ways for what is in front of it. cell: how fine, lamps: what they add
-  bake(cell, lamps, low, lim) {
-    if (!this.nv) return; let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; const H = this.shapes;
+  // where something is, in cells. (Both this and bake stop at every yield, so that a floor can be made while the game runs: see createWork)
+  *cells(cell, lim) {
+    let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; const H = this.shapes;
     for (const h of H) { x0 = min(x0, h.x - h.ex); x1 = max(x1, h.x + h.ex); y0 = min(y0, h.y - h.ey); y1 = max(y1, h.y + h.ey); z0 = min(z0, h.z - h.ez); z1 = max(z1, h.z + h.ez); }
     if (lim) { x0 = max(x0, lim[0]); y0 = max(y0, lim[1]); z0 = max(z0, lim[2]); x1 = min(x1, lim[3]); y1 = min(y1, lim[4]); z1 = min(z1, lim[5]); }
-    const nx = max(1, ceil((x1 - x0) / cell)), ny = max(1, ceil((y1 - y0) / cell)), nz = max(1, ceil((z1 - z0) / cell)), a = new Uint8Array(nx * ny * nz), lo = (v, o) => max(0, floor((v - o) / cell)), hi = (v, o, n) => min(n - 1, floor((v - o) / cell)), e = cell * 0.18;
-    for (const h of H) { const k0 = lo(h.z - h.ez, z0), k1 = hi(h.z + h.ez, z0, nz), i0 = lo(h.x - h.ex, x0), i1 = hi(h.x + h.ex, x0, nx), j0 = lo(h.y - h.ey, y0), j1 = hi(h.y + h.ey, y0, ny), m = h.m;
+    const nx = max(1, ceil((x1 - x0) / cell)), ny = max(1, ceil((y1 - y0) / cell)), nz = max(1, ceil((z1 - z0) / cell)), a = new Uint8Array(nx * ny * nz), lo = (v, o) => max(0, floor((v - o) / cell)), hi = (v, o, n) => min(n - 1, floor((v - o) / cell)), e = cell * 0.18; let done = 0;
+    for (const h of H) { if ((done += 40 + h.ex * h.ey * h.ez * 8 / (cell * cell * cell)) > 30000) { done = 0; yield; } const k0 = lo(h.z - h.ez, z0), k1 = hi(h.z + h.ez, z0, nz), i0 = lo(h.x - h.ex, x0), i1 = hi(h.x + h.ex, x0, nx), j0 = lo(h.y - h.ey, y0), j1 = hi(h.y + h.ey, y0, ny), m = h.m;
       for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const dx = x0 + (i + 0.5) * cell - h.x, dy = y0 + (j + 0.5) * cell - h.y, dz = z0 + (k + 0.5) * cell - h.z, u = abs(m[0] * dx + m[1] * dy + m[2] * dz), v = abs(m[3] * dx + m[4] * dy + m[5] * dz), w = abs(m[6] * dx + m[7] * dy + m[8] * dz), q = h.kind;
         if (q === 0 ? u <= h.hx + e && v <= h.hy + e && w <= h.hz + e : q === 1 ? (u / (h.hx + e)) ** 2 + (v / (h.hy + e)) ** 2 + (w / (h.hz + e)) ** 2 <= 1 : v <= h.hy + e && (u / (h.hx + e)) ** 2 + (w / (h.hz + e)) ** 2 <= 1) a[(k * nx + i) * ny + j] = 1; } }
-    const hit = (x, y, z) => { const i = floor((x - x0) / cell), j = floor((y - y0) / cell), k = floor((z - z0) / cell); return i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && a[(k * nx + i) * ny + j]; };
+    return { a, x0, y0, z0, nx, ny, nz };
+  }
+  // How much light reaches every corner: looks nine ways for what is in front of it. cell: how fine, lamps: what they add
+  *bake(cell, lamps, low, lim, grid) {
+    if (!this.nv) return; const { a, x0, y0, z0, nx, ny, nz } = grid || (yield* this.cells(cell, lim)), hit = (x, y, z) => { const i = floor((x - x0) / cell), j = floor((y - y0) / cell), k = floor((z - z0) / cell); return i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && a[(k * nx + i) * ny + j]; };
     const D = [[1, 0, 0], [0.7, 0.7, 0], [0.7, -0.7, 0], [0.7, 0, 0.7], [0.7, 0, -0.7], ...(low ? [] : [[0.35, 0.66, 0.66], [0.35, -0.66, 0.66], [0.35, 0.66, -0.66], [0.35, -0.66, -0.66]])], F = [0.55, 1.6, 3.4, 6.2], W = [1, 0.75, 0.5, 0.26], c = cell * 0.75, { p, n, f, l } = this;
     for (let v = 0; v < this.nv; v++) {
-      const b = v * 4; if (f[b + 1] > 200) continue; const ax = n[b] / 127, ay = n[b + 1] / 127, az = n[b + 2] / 127, px = p[v * 3], py = p[v * 3 + 1], pz = p[v * 3 + 2], x = px + ax * c, y = py + ay * c, z = pz + az * c; let tx, tz, bx, by, bz, o = 0;
+      if (v % 400 === 399) yield; const b = v * 4; if (f[b + 1] > 200) continue; const ax = n[b] / 127, ay = n[b + 1] / 127, az = n[b + 2] / 127, px = p[v * 3], py = p[v * 3 + 1], pz = p[v * 3 + 2], x = px + ax * c, y = py + ay * c, z = pz + az * c; let tx, tz, bx, by, bz, o = 0;
       if (abs(ay) > 0.95) { tx = 1; tz = 0; bx = 0; by = 0; bz = 1; } else { const h = hypot(ax, az) || 1; tx = az / h; tz = -ax / h; bx = ay * tz; by = az * tx - ax * tz; bz = -ay * tx; }
       for (const q of D) { const dx = ax * q[0] + tx * q[1] + bx * q[2], dy = ay * q[0] + by * q[2], dz = az * q[0] + tz * q[1] + bz * q[2]; for (let s = 0; s < 4; s++) { const r = F[s] * cell; if (hit(x + dx * r, y + dy * r, z + dz * r)) { o += W[s]; break; } } }
       f[b] = 255 * max(0.2, 1 - o / D.length * 0.82); if (!lamps || !lamps.length) continue; let R = 0, G = 0, B = 0;
@@ -131,17 +137,32 @@ class Bag {
     }
   }
 }
+const all = it => { while (!it.next().done); };
+// A list of things to do, a few milliseconds at a time. A kit that gets one (work) only writes down what it should build, and step() does it:
+// a whole floor at once would stop the picture for a third of a second.
+export function createWork() {
+  let list = [], at = 0, now = null;
+  const W = {
+    on: false, get done() { return !now && at >= list.length; }, add(fn) { list.push(fn); },   // (fn may be a generator)
+    step(ms = 3) {
+      const t0 = performance.now(); W.on = true;
+      try { do { if (now) { if (now.next().done) now = null; } else if (at < list.length) { const f = list[at]; list[at++] = null; const x = f(); if (x && x.next) now = x; } else { list = []; at = 0; break; } } while (performance.now() - t0 < ms); } finally { W.on = false; } return W.done;
+    },
+  }; return W;
+}
+const PART = 24000;   // (corners a standing mesh has at most when it's built bit by bit: the card gets them one after another)
 const FONT = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
 const AXES = [[2, 1], [0, 2], [0, 1]], EDGES = [[0, 1, 2], [1, 2, 0], [2, 0, 1]], SEG = 3.2;   // (of a face that looks along x, y or z: which way is across and which is up)
 let halo = null;
 function haloTex() { if (halo) return halo; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,.8)'); r.addColorStop(0.3, 'rgba(255,255,255,.25)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return (halo = new THREE.CanvasTexture(c)); }
 
-export function createKit({ still = false, low = false, solids = new Solids() } = {}) {   // (solids: several kits of one place share what one bumps into)
-  const root = new THREE.Group(), land = createLand(4), flat = new Bag(), shell = new Bag(), junk = [], movers = [], lamps = [], stack = []; let into = flat, top = null, ry0 = 0, s0 = 1, seed = 7;
+// solids: several kits of one place share what one bumps into. work: build it bit by bit (createWork)
+export function createKit({ still = false, low = false, solids = new Solids(), work = null } = {}) {
+  const root = new THREE.Group(), land = createLand(4), flat = new Bag(), shell = new Bag(), junk = [], movers = [], lamps = [], stack = [], twins = new Map(); let into = flat, top = null, ry0 = 0, s0 = 1, seed = 7, dead = false;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, bare = () => (into === flat ? shell : into);   // (walls, ceilings and floors throw no shadow)
   // ---- what the next shape looks like and where it goes ----
   let c1 = null, c2 = null, kind = 0, emit = 0, os = 0, ot = 0, size = 1, bag = flat, m = null, n = null;
-  function begin(color, o, b = into) { bag = b; c1 = rgb(color); kind = OF[o.of] || 0; c2 = rgb(o.two || color); emit = o.glow ? (o.glow === true ? 1 : o.glow) : bag.glow || 0; size = SIZE[o.of] ? o.size || SIZE[o.of] : 1; const loose = !SIZE[o.of]; os = loose ? rnd() * 60 : 0; ot = loose ? rnd() * 60 : 0; if (o.j !== 0 && !o.glow) c1 = shade(c1, 1 + (rnd() - 0.5) * 2 * (o.j ?? 0.03)); }
+  function begin(color, o, b = into) { bag = b; if (work && (b === flat || b === shell) && b.nv - (b.cuts ||= [[0, 0]]).at(-1)[0] > PART) b.cuts.push([b.nv, b.ni]); c1 = rgb(color); kind = OF[o.of] || 0; c2 = rgb(o.two || color); emit = o.glow ? (o.glow === true ? 1 : o.glow) : bag.glow || 0; size = SIZE[o.of] ? o.size || SIZE[o.of] : 1; const loose = !SIZE[o.of]; os = loose ? rnd() * 60 : 0; ot = loose ? rnd() * 60 : 0; if (o.j !== 0 && !o.glow) c1 = shade(c1, 1 + (rnd() - 0.5) * 2 * (o.j ?? 0.03)); }
   function place(x, y, z, o) { M.compose(P.set(x, y, z), Q.setFromEuler(E.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), ONE); if (top) M.premultiply(top); N.getNormalMatrix(M); m = M.elements; n = N.elements; }
   function v(x, y, z, nx, ny, nz, s, t, c = c1) {
     const a = n[0] * nx + n[3] * ny + n[6] * nz, b = n[1] * nx + n[4] * ny + n[7] * nz, d = n[2] * nx + n[5] * ny + n[8] * nz, l = hypot(a, b, d) || 1;
@@ -175,7 +196,7 @@ export function createKit({ still = false, low = false, solids = new Solids() } 
   }
   const sidesOf = (r, o) => o.n || (low ? 10 : clamp(round(10 + r * 7), 10, 34)), round = Math.round;
   const K = {
-    root, solids, movers, still, low, walk: createWalk(land, solids), rnd,
+    root, solids, movers, still, low, work, walk: createWalk(land, solids), rnd,
     // everything fn builds is around (x, y, z), turned and s times as big
     at(x, y, z, o, fn) {
       if (typeof o === 'function') { fn = o; o = {}; } else if (typeof o === 'number') o = { ry: o }; const T = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ')), new THREE.Vector3().setScalar(o.s || 1));
@@ -276,11 +297,13 @@ export function createKit({ still = false, low = false, solids = new Solids() } 
     halo(x, y, z, s, color = '#ffd9a0', k = 0.5, parent = root) { const m = K.keep(new THREE.SpriteMaterial({ map: haloTex(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: k })), q = new THREE.Sprite(m); q.scale.setScalar(s); q.position.set(x, y, z); parent.add(q); return q; },
     // Something that moves: make(k) builds it around (0, 0, 0). w, h, d: what you bump into and stand on (without: nothing)
     moving(make, o = {}) {
-      const was = [into, top, ry0, s0]; into = new Bag(); into.glow = o.glow ? 1 : 0; top = null; ry0 = 0; s0 = 1; make(K); const b = into; [into, top, ry0, s0] = was; let big = 0.5; for (const h of b.shapes) big = max(big, h.ex, h.ey, h.ez); if (!o.glow) b.bake(o.fine || clamp(big / 9, 0.14, 1), o.lamps ? lamps : null, low);
-      const x = b.mesh(low); x.castShadow = o.shadow !== false && !o.glow; x.receiveShadow = !o.glow; (o.parent || root).add(x); junk.push(x.geometry); return x;
+      const was = [into, top, ry0, s0]; into = new Bag(); into.glow = o.glow ? 1 : 0; top = null; ry0 = 0; s0 = 1; make(K); const b = into; [into, top, ry0, s0] = was; 
+      function* light() { let big = 0.5; for (const h of b.shapes) big = max(big, h.ex, h.ey, h.ez); if (!o.glow) yield* b.bake(o.fine || clamp(big / 9, 0.14, 1), o.lamps ? lamps : null, low); }
+      let x; if (work) { x = new THREE.Mesh(new THREE.BufferGeometry(), material(low)); x.layers.mask = 0; const same = [x]; twins.set(x, same); later(function* () { yield* light(); b.fill(x.geometry); b.p = b.shapes = null; for (const q of same) q.layers.mask = 1; }); } else { all(light()); x = b.mesh(low); }
+      x.castShadow = o.shadow !== false && !o.glow; x.receiveShadow = !o.glow; (o.parent || root).add(x); junk.push(x.geometry); return x;
     },
     // the same thing many times: built once, each one a mesh of its own
-    copies(n, make, w, h, d, o) { const first = K.moving(make, o), l = [K.mover(first, w, h, d, o)]; while (l.length < n) { const c = first.clone(); (o && o.parent || root).add(c); l.push(K.mover(c, w, h, d, o)); } return l; },
+    copies(n, make, w, h, d, o) { const first = K.moving(make, o), l = [K.mover(first, w, h, d, o)]; while (l.length < n) { const c = first.clone(); if (twins.has(first)) twins.get(first).push(c); (o && o.parent || root).add(c); l.push(K.mover(c, w, h, d, o)); } return l; },
     mover(make, w, h, d, o = {}) {
       const mesh = make.isMesh ? make : K.moving(make, o), box = solids.add({ x: 0, z: 0, hx: w / 2, hz: d / 2, ry: 1e-6, y0: -500, y1: -500 + h }), q = { mesh, box, w, h, d, x: 0, y: -500, z: 0, dx: 0, dy: 0, dz: 0, fresh: true }; mesh.position.y = -500; if (o.cam === false) box.cam = false;
       q.to = (x, y, z, ry = 0) => { q.dx = q.fresh ? 0 : x - q.x; q.dy = q.fresh ? 0 : y - q.y; q.dz = q.fresh ? 0 : z - q.z; q.fresh = false; if (q.dx || q.dy || q.dz || ry !== q.ry) { solids.move(box, x, y, z, ry); q.x = x; q.y = y; q.z = z; q.ry = ry; mesh.position.set(x, y, z); mesh.rotation.y = ry; } };
@@ -313,10 +336,19 @@ export function createKit({ still = false, low = false, solids = new Solids() } 
     // a picture of your own on a plane: draw(g, w, h)
     drawn(w, h, px, draw, x, y, z, o = {}) { const c = document.createElement('canvas'); c.width = round(w * px); c.height = round(h * px); draw(c.getContext('2d'), c.width, c.height); const map = K.keep(new THREE.CanvasTexture(c)); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; const m = new THREE.Mesh(K.keep(new THREE.PlaneGeometry(w, h)), K.keep(o.glow ? new THREE.MeshBasicMaterial({ map, transparent: !!o.clear }) : new THREE.MeshLambertMaterial({ map, transparent: !!o.clear }))); m.position.set(x, y, z); m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0, 'YXZ'); m.receiveShadow = !o.glow; (o.parent || root).add(m); return m; },
     finish(lim = [-64, -30, -112, 64, 48, 32]) {   // (lim: how far the light is worked out)
-      shell.shapes = flat.shapes; for (const b of [flat, shell]) { b.bake(1, lamps, low, lim); if (b.ni) { const x = b.mesh(low); x.castShadow = b === flat; x.receiveShadow = true; root.add(x); junk.push(x.geometry); } b.p = b.shapes = null; } return K;
+      function* end() {
+        shell.shapes = flat.shapes; const grid = flat.shapes.length ? yield* flat.cells(1, lim) : null;
+        for (const b of [flat, shell]) { yield* b.bake(1, lamps, low, lim, grid); const cuts = [...b.cuts || [[0, 0]], [b.nv, b.ni]]; for (let i = 0; i + 1 < cuts.length && !dead; i++) { const [v0, i0] = cuts[i], [v1, i1] = cuts[i + 1]; if (i1 === i0) continue; const x = new THREE.Mesh(b.fill(new THREE.BufferGeometry(), v0, v1, i0, i1), material(low)); x.castShadow = b === flat; x.receiveShadow = true; root.add(x); junk.push(x.geometry); yield; } b.p = b.shapes = null; }
+      }
+      if (work) later(end); else all(end()); return K;
     },
-    dispose() { root.removeFromParent(); for (const j of junk) j.dispose(); junk.length = 0; },
+    dispose() { dead = true; root.removeFromParent(); for (const j of junk) j.dispose(); junk.length = 0; },
   };
+  // built bit by bit: what draws is written down with where it goes, and done in the same order later
+  function later(fn) { work.add(() => (dead ? null : fn())); }
+  if (work) for (const name of ['box', 'soft', 'cyl', 'lathe', 'ball', 'ring', 'tube', 'plate', 'leaf', 'geo', 'quad', 'sheet', 'ground', 'ceil', 'walls', 'lamp']) {
+    const make = K[name]; K[name] = (...a) => { if (work.on) return make(...a); const at = [into, top, ry0, s0]; later(() => { const was = [into, top, ry0, s0]; [into, top, ry0, s0] = at; make(...a); [into, top, ry0, s0] = was; }); return K; };
+  }
   return K;
 }
 const S3 = s => new THREE.Vector3(...s), slab = (x0, y0, z0, x1, y1, z1) => ({ kind: 0, x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hy: (y1 - y0) / 2, hz: (z1 - z0) / 2, m: [1, 0, 0, 0, 1, 0, 0, 0, 1], ex: (x1 - x0) / 2, ey: (y1 - y0) / 2, ez: (z1 - z0) / 2 });

@@ -84,7 +84,7 @@ check('asked again at once: nothing more', x.status === 200 && x.already === tru
 let hours = 0, paid = sum(d.found);
 const steps = [];
 while ((await eggs('Lou')).later.length && hours < 20) { later(HOUR); hours++; await claim('Lou', 'later'); const p = sum((await eggs('Lou')).found); steps.push(p - paid); paid = p; }
-check('after that at most 3,000 Orbs an hour', steps.every(n => n <= 3999) && steps.slice(0, -1).reduce((a, b) => a + b, 0) <= 3000 * (steps.length - 1) + 1000 && hours >= 6 && hours <= 9, { hours, steps });
+check('after that at most 3,000 Orbs an hour', steps.every(n => n <= 3999) && steps.slice(0, -1).reduce((a, b) => a + b, 0) <= 3000 * (steps.length - 1) + 1000 && hours >= 6 && hours <= 10, { hours, steps });
 d = await eggs('Lou');
 check('...until all of them are paid, each one once', d.later.length === 0 && new Set(d.found).size === d.found.length && await orbs('Lou') === 1000 + sum(d.found), { n: d.found.length, orbs: await orbs('Lou') });
 check('no Cracker tag', !(await doc('users/Lou')).cracker);

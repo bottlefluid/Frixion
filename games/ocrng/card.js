@@ -73,8 +73,8 @@ export const LOWEST = 0.7e6, lowRatio = (w, h) => Math.min(window.devicePixelRat
 
 // Gets everything in root ready to be drawn in scene: its pictures and its graphics programs, a piece at a time, so the page goes
 // on running. (True: this card can't make some of them.) Where the browser can, the programs are made next to each other in the background. step(0 to 1). over(): the game was closed.
-export async function warm(gl, scene, camera, { root = scene, step = () => {}, over: closed = () => false } = {}) {
-  const over = () => closed() || gaveUp(gl); let since = performance.now(); const rest = async () => { if (performance.now() - since > 10) { await new Promise(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 120); }); since = performance.now(); } return over(); };
+export async function warm(gl, scene, camera, { root = scene, step = () => {}, over: closed = () => false, piece = 10 } = {}) {   // piece: ms of work in one picture
+  const over = () => closed() || gaveUp(gl); let since = performance.now(); const rest = async () => { if (performance.now() - since > piece) { await new Promise(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 120); }); since = performance.now(); } return over(); };
   const had = new Set(gl.info.programs), pics = new Set(), see = v => { if (v && v.isTexture && !v.isRenderTargetTexture && v.image) pics.add(v); };
   root.traverse(o => { for (const m of [].concat(o.material || [])) { for (const k of ['map', 'alphaMap', 'emissiveMap', 'normalMap', 'bumpMap', 'roughnessMap']) see(m[k]); for (const u of Object.values(m.uniforms || {})) see(u && u.value); } });
   try { gl.compile(root, camera, root === scene ? null : scene); } catch (e) { console.warn(e); return; }

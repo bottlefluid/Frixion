@@ -18,7 +18,8 @@ import { createSky } from './sky.js';
 import { createFx } from './fx.js';
 import { createCannon } from './cannon.js';
 import { gloveModel } from './gloves.js';
-import { createUi } from './ui.js';
+import { createUi, POPS } from './ui.js';
+import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
 import { LEVEL_NAMES, why, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, LOWEST, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
@@ -68,14 +69,14 @@ export async function open({ join: friend } = {}) {   // friend: whose Join butt
     g.world = createWorld(g.scene, { quality: g.settings.graphics, still: g.still, gloveModel });
     await g.world.load('lobby', k => { if (!gone()) loading(0.08 + k * 0.42); }); if (gone()) return;
     await save; if (gone() || gaveUp(g.gl)) return;
-    body(); input(); menus(); dressMe(); enter('lobby');
+    body(); input(); menus(); g.pops = createPops(g.root, POPS); dressMe(); enter('lobby');
     const bad = await warm(g.gl, g.scene, g.camera, { step: k => loading(0.52 + k * 0.4), over: gone }); if (gone()) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
     g.at = performance.now(); g.raf = requestAnimationFrame(loop);
     await frames(3); if (gone()) return;
     begun(); loading(1); join(); g.playing = true; if (api.playing) api.playing('Slapfall');   // (your friends see it)
     g.slow = setInterval(slow, 250);
     if (friend) { await follow(friend); if (gone()) return; } else await sleep(260); if (gone()) return;   // (you come out of the loading screen next to them)
-    $q('.sf-load').classList.add('gone'); g.veil.to = 0; g.sfx.play('spawn'); g.fx.spawn(g.run.pos);
+    $q('.sf-load').classList.add('gone'); g.pops.enter(); g.veil.to = 0; g.sfx.play('spawn'); g.fx.spawn(g.run.pos);
     setTimeout(() => { if (!gone()) $q('.sf-load').remove(); }, 700);
     fill(g);
   } catch (e) {
@@ -86,7 +87,7 @@ export async function open({ join: friend } = {}) {   // friend: whose Join butt
 export function close() {
   const g = G; if (!g || g.closed) return;
   if (g.save) { const slot = g.tour ? g.tour.on && !g.tour.over && g.tour.slot : g.joined; if (slot) send('tour', { out: slot, up: standing(slot) }).catch(() => {}); sync(true); }
-  g.closed = true; begun(); cancelAnimationFrame(g.raf); clearInterval(g.slow); if (g.sizes) g.sizes.disconnect();
+  g.closed = true; begun(); if (g.pops) g.pops.stop(); cancelAnimationFrame(g.raf); clearInterval(g.slow); if (g.sizes) g.sizes.disconnect();
   if (g.net) g.net.leave(!!g.taken); if (g.playing && API().playing) API().playing('', !!g.taken);   // (taken: another window of yours goes on playing)
   for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
@@ -109,7 +110,7 @@ function css() {
 }
 function readSettings(api) {
   let s = {}; try { s = JSON.parse(localStorage.getItem('slapfall.settings')) || {}; } catch (e) {}
-  return { sound: 0.7, music: 0.35, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, graphics: startLevel('slapfall', s.graphics, s.picked, api.isMobile()) };
+  return { sound: 0.7, music: 0.35, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, pops: popsWanted(), graphics: startLevel('slapfall', s.graphics, s.picked, api.isMobile()) };
 }
 
 // ---------------- the page around the game ----------------
@@ -1036,7 +1037,7 @@ function menus() {
   on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true); on(g.root, 'click', e => { if (g.free.on && e.target instanceof Element && e.target.closest('.sfu-prompt')) freecam(false); }, true); show(true);
 }
 function setting(key, v) {
-  const g = G, s = g.settings; if (!(key in s) || s[key] === v) return; s[key] = v; if (key === 'graphics') { s.picked = true; levelPicked('slapfall'); }
+  const g = G, s = g.settings; if (!(key in s) || s[key] === v) return; s[key] = v; if (key === 'pops') { setPops(v); show(true); return; } if (key === 'graphics') { s.picked = true; levelPicked('slapfall'); }
   try { localStorage.setItem('slapfall.settings', JSON.stringify({ ...s, graphics: s.picked ? s.graphics : undefined })); } catch (e) {}
   if (key === 'sound' || key === 'music') g.sfx.set({ [key]: v }); if (key === 'graphics') rebuild(); if (key === 'shiftLock' && !v && g.lock) setLock(false); show(true);
 }

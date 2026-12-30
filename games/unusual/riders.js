@@ -79,8 +79,8 @@ const MAKE = {
 };
 export const WHO = Object.keys(MAKE), nameOf = id => MAKE[id].name, linesOf = id => MAKE[id].lines;
 
-export function createRider(scene, id, { still, low } = {}) {
-  const m = MAKE[id], k = createKit({ still, low }), body = k.moving(m.body), legs = [-1, 1].map(s => { const l = k.moving(b => m.leg(b, s, m.hip)); l.position.set(s * m.apart, m.hip, 0); return l; }), on = (make, at, parent) => { const p = k.moving(make, { parent }); p.position.set(...at); return p; };
+export function createRider(scene, id, { still, low, work } = {}) {
+  const m = MAKE[id], k = createKit({ still, low, work }), body = k.moving(m.body), legs = [-1, 1].map(s => { const l = k.moving(b => m.leg(b, s, m.hip)); l.position.set(s * m.apart, m.hip, 0); return l; }), on = (make, at, parent) => { const p = k.moving(make, { parent }); p.position.set(...at); return p; };
   const head = m.head ? on(m.skull, m.head, body) : body, eyes = m.look ? on(m.look, m.eyes, head) : null, arms = m.arm ? [-1, 1].map(s => on(b => m.arm(b, s), [s * m.arms[0], m.arms[1], m.arms[2]], body)) : null; if (eyes) eyes.castShadow = false; if (m.more) m.more(k, body, head);
   scene.add(k.root); const p = k.root.position, seed = mix(id.length * 31 + id.charCodeAt(0), 9) % 100; let walk = 0, step = 0, yaw = 0, to = null, hop = 0, nod = 0;
   const R = {
@@ -107,8 +107,8 @@ const clamp1 = (v, a) => Math.max(-a, Math.min(a, v));
 
 // Who rides along at stop n: everyone comes for five stops now and then, three at most, each in a place of their own.
 // (Nana isn't in the elevator when it stops at her home.)
-const RIDE = ['pidge', 'kevin', 'nana', 'watts', 'nib'];
+export const CREW = ['pidge', 'kevin', 'nana', 'watts', 'nib'];
 export function ridersAt(n) {
-  const home = stop(n).id === 'tea', l = RIDE.filter((id, i) => !(home && id === 'nana') && mix(Math.floor((n + i * 2) / 5), 100 + i) % 100 < 46).slice(0, 3), taken = [], out = {};
-  for (const id of l) { let s = RIDE.indexOf(id) % 3; while (taken.includes(s)) s = (s + 1) % 3; taken.push(s); out[id] = s; } return out;
+  const home = stop(n).id === 'tea', l = CREW.filter((id, i) => !(home && id === 'nana') && mix(Math.floor((n + i * 2) / 5), 100 + i) % 100 < 46).slice(0, 3), taken = [], out = {};
+  for (const id of l) { let s = CREW.indexOf(id) % 3; while (taken.includes(s)) s = (s + 1) % 3; taken.push(s); out[id] = s; } return out;
 }

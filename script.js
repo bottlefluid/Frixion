@@ -3561,6 +3561,7 @@ const UPDATES = [
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
   { date: '2026-12-29', notes: [
+    'Menus, windows and messages in the 3D games open and close with an animation: Overcontrol RNG, Slapfall and the Main Hall. The switch Menu animations in each game\'s settings turns it off. Epilepsy mode and reduced motion turn it off too.',
     'Gift any subscription for a month: Frixion Go, Plus, Pro, Ultra or Max, paid with GubbyCoin from your Main Card. Use the gift button in a DM or Gift Subscription on a profile. They get it as a card with a Redeem button. It replaces gifting Frixion Premium.',
     'A gift on top of a higher plan makes that plan longer. A gift that is higher than the plan you have starts at once, and what was left of yours is added to it.',
     'Orbs have their own icon everywhere.',
@@ -3576,7 +3577,7 @@ const BATCHES = [
     'Fullscreen: everything gets bigger on big screens every time now. Before, it sometimes stayed small, most often in the computer app. A UI size you pick in a small window no longer counts in fullscreen.',
     'Inventory: Shop Rush items have their own side, next to everything else.',
     'The Shop, bundles, events and the Main Hall show the price of items you already own.',
-    '1 new easter egg.',
+    '3 new easter eggs.',
   ] },
   { date: '2026-12-28', notes: [
     'The Shop\'s bar at the top has the colors of your theme.',
@@ -34098,10 +34099,10 @@ let ocrngOpenGen = 0, ocrngPending = false;
 // What the 3D games are made of (under games/, without .js). Asked for all at once: otherwise the browser only finds out
 // about the next file when it has read the one before.
 const GAME_FILES = {
-  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
-  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/phone ocrng/places ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
-  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
-  unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-calm unusual/floors-dark unusual/floors-loud unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
+  slapfall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/props ocrng/solids ocrng/trees ocrng/turn ocrng/walk slapfall/aura slapfall/cannon slapfall/cloth slapfall/fx slapfall/gloves slapfall/land slapfall/lobby slapfall/lobby-hand slapfall/net slapfall/player slapfall/rules slapfall/sfx slapfall/sky slapfall/ui slapfall/world',
+  ocrng: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/builds ocrng/card ocrng/chat ocrng/cinematics ocrng/cmdfight ocrng/data ocrng/freecam ocrng/icons ocrng/kit ocrng/land ocrng/lately ocrng/mountain ocrng/moves ocrng/music ocrng/net ocrng/phone ocrng/places ocrng/pops ocrng/props ocrng/raid ocrng/sky ocrng/solids ocrng/tent ocrng/town ocrng/trees ocrng/turn ocrng/walk ocrng/world ocrng/xboss ocrng/xfight',
+  unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-calm unusual/floors-dark unusual/floors-loud unusual/hand unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
+  hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
 };
 const gameAsked = {};
 function askForGame(id) {
@@ -34653,6 +34654,8 @@ const EGGS = [
   { id: 'justlooking', t: 'm', name: 'Just Looking', how: 'Walk into all 15 shops of the Main Hall in one visit without buying anything.', hint: 'Fifteen shops, one visit, no bag.' },
   { id: 'sametable', t: 'h', name: 'Same Table', how: 'Play the same Casino game as a friend at the same time.', hint: 'You can see what your friends are playing in the Casino now.' },
   { id: 'allthegifs', t: 'm', name: 'Scrolled Too Far', how: 'Scroll through 300 GIFs of one search in the GIF picker.', hint: 'The GIFs don\'t stop at the first page any more.' },
+  { id: 'slowmotion', t: 'e', name: 'Slow Motion', how: 'Hold Alt and click a menu button in a 3D game, with Menu animations on (Shift Lock off, so the mouse is free).', hint: 'Menus in 3D games can open much slower. One key on your keyboard does it, together with a click.' },
+  { id: 'onoffon', t: 'e', name: 'On, Off, On', how: 'In the settings of a 3D game, use the switch Menu animations 10 times in 10 seconds.', hint: 'The settings of the 3D games have a new switch. Use it 10 times, fast.' },
   { id: 'hallinhall', t: 'e', name: 'A Hall in the Hall', how: 'Try to open the Main Hall on the phone you carry in the Main Hall.', hint: 'The phone in the Main Hall has all of Frixion on it.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
@@ -35079,6 +35082,8 @@ function eggEffect(id, first) {
     case 'onthedot': eggToast('On the Dot', 'The clock is never late.'); return;
     case 'justlooking': eggToast('Just Looking', '15 shops and no bag.'); return;
     case 'sametable': eggToast('Same Table', 'Your friend is playing this too.'); return;
+    case 'slowmotion': eggToast('Slow Motion', 'No hurry.'); return;
+    case 'onoffon': eggToast('On, Off, On', 'It still works.'); return;
     case 'hallinhall': eggToast('A Hall in the Hall', 'You are already here.'); return;
     case 'allthegifs': eggToast('300 GIFs, and you still didn\'t pick one.'); return;
     case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
@@ -35243,6 +35248,7 @@ const EGG_GROUPS = [
   ['GIFs (December 2026)', ['allthegifs']],
   ['Activity Status (December 2026)', ['sametable']],
   ['The Main Hall (v4.97)', ['threecoins', 'onthedot', 'justlooking', 'hallinhall']],
+  ['Menu animations (December 2026)', ['slowmotion', 'onoffon']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

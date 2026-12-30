@@ -26,6 +26,13 @@ const MIX = svg(D('M7 13h5c7 0 9 14 16 14h4M7 27h5c2.600 0 4.500-1.900 6-4.300M2
 const some = n => (n === Infinity ? 'Inf' : H().fmt(n)), whole = v => { const n = Math.floor(+String(v).replace(/[^\d]/g, '')); return Number.isSafeInteger(n) ? n : 0; };
 const SIDE = new Set(['shop', 'atm', 'wallet', 'phone', 'cash', 'bag', 'person']), FAR = new Set(['atm', 'person']);
 
+// how things come and go (../ocrng/pops.js). The windows' own way in is in hall.css
+export const POPS = [
+  { s: '.mh-win', move: 'window', in: false, page: e => e.dataset.page, body: '.mh-body' }, { s: '.mh-phone', move: 'rise', in: false }, { s: '.mh-app', move: 'fade', in: false, out: false, page: e => e.dataset.app }, { s: '.mh-pack', move: 'sheet', in: false },
+  { s: '.mh-ask', move: 'down', in: false }, { s: '.mh-prompt', move: 'small' }, { s: '.mh-b-use', move: 'pop' }, { s: '.mh-says p', move: 'up', out: false }, { s: '.mh-money', move: 'down' },
+  { s: '.mh-menu', move: 'left', hud: true }, { s: '.mh-top', move: 'right', hud: true }, { s: '.mh-bar', move: 'bottom', hud: true }, { s: '.oc-chat', move: 'left', hud: true },
+];
+
 export function createUi(g, UI) {
   const box = document.createElement('div'); box.className = 'mh-ui';
   box.innerHTML = `<nav class="mh-menu">${MENU.map(([id, name, d, size]) => `<button type="button" data-do="${id}" aria-label="${name}"${id === 'freecam' ? ' aria-pressed="false"' : ''}${g.touch ? '' : ` title="${name}${{ backpack: ' (E)', map: ' (M)', freecam: ' (P)', emotes: ' (.)' }[id] || ''}"`}>${svg(d, size)}<span>${name}</span></button>`).join('')}</nav>
@@ -88,7 +95,7 @@ export function createUi(g, UI) {
   function bagPage() { const t = UI.thing(S.key); if (!t || !t.item) return '<p class="mh-none">The bag is empty.</p>'; const i = H().item(t.item.cat, t.item.id); if (!i) return ''; return `<div class="mh-one"><span class="mh-see big" data-cat="${i.cat}">${view(i.cat, i.id)}</span><h3>${esc(i.name)}</h3><small>${esc(i.group)}</small>${i.desc ? `<p>${esc(i.desc)}</p>` : ''}</div>${i.owned ? `<div class="mh-acts">${go(i.worn ? 'off' : 'wear', i.worn ? 'Unequip' : 'Equip', false, i.worn ? ' plain' : '')}</div>` : ''}`; }
   const personPage = () => `<div class="mh-list"><button type="button" class="mh-row" data-act="message"><span><b>Message</b></span></button><button type="button" class="mh-row" data-act="paythem"><span><b>Frixion Cash</b></span></button>${g.money && g.money.cash ? '<button type="button" class="mh-row" data-act="givethem"><span><b>Give Cash</b></span></button>' : ''}</div>`;
   const slider = (k, name, a, b, step) => `<label class="mh-set"><span>${name}</span><input type="range" class="mh-range" data-set="${k}" min="${a}" max="${b}" step="${step}" value="${g.settings[k]}"></label>`, flip = (k, name) => `<div class="mh-set"><span>${name}</span><button type="button" class="mh-switch" role="switch" aria-label="${name}" aria-checked="${!!g.settings[k]}" data-flip="${k}"><i></i></button></div>`;
-  const settingsPage = () => `${slider('sound', 'Sounds', 0, 1, 0.05)}${slider('camera', 'Camera speed', 0.2, 3, 0.1)}<div class="mh-set"><span>Graphics</span>${seg('gfx', LEVELS.map(v => [v, LEVEL_NAMES[v]]), g.settings.graphics)}</div>${flip('names', 'Names over players')}${g.touch ? '' : flip('shiftLock', 'Shift Lock')}`;
+  const settingsPage = () => `${slider('sound', 'Sounds', 0, 1, 0.05)}${slider('camera', 'Camera speed', 0.2, 3, 0.1)}<div class="mh-set"><span>Graphics</span>${seg('gfx', LEVELS.map(v => [v, LEVEL_NAMES[v]]), g.settings.graphics)}</div>${flip('names', 'Names over players')}${flip('pops', 'Menu animations')}${g.touch ? '' : flip('shiftLock', 'Shift Lock')}`;
   const PAGES = { shop: [() => S.shop.name, shopPage], atm: [() => (S.counter ? 'Frixion Bank' : 'ATM'), atmPage], wallet: [() => 'Wallet', walletPage], cash: [() => 'Cash', cashPage], bag: [() => 'Bag', bagPage], person: [() => UI.nameOf(S.uid), personPage], settings: [() => 'Settings', settingsPage] };
 
   // ---------------- the phone ----------------
