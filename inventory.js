@@ -6,6 +6,8 @@
 const PAGE = 60, GAP = 14, CARD_MIN = 140;   // (the Shop's grid)
 const SORTS = [['new', 'Newest first'], ['name', 'Name'], ['price', 'Price']];
 // With nothing of these on, you have the free one
+const SIDES = { own: 'Everything else', rush: 'Shop Rush' };   // (request 163: the thousands of Shop Rush items don't bury the rest)
+let side = 'own';                   // (stays until Frixion is opened again)
 const BUILT_IN = { themes: () => '<span class="bnd-swatch inv-plain"></span>', pings: () => `<span class="bnd-icon">${BUNDLE_BELL_SVG}</span>`, fonts: () => '<span class="bnd-font">Aa</span>' };
 const PLAY_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12.2-7.4a1 1 0 0 0 0-1.72L8.500 3.740A1 1 0 0 0 7 4.600z"/></svg>';
 const CARET = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.500l6 6 6-6"/></svg>';
@@ -18,7 +20,7 @@ let frame = 0, cssReady = null;
 function loadCss() {
   if (!cssReady) cssReady = new Promise((ok, bad) => {
     const l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = 'inventory.css?v=4'; l.onload = ok;
+    l.rel = 'stylesheet'; l.href = 'inventory.css?v=5'; l.onload = ok;
     l.onerror = () => { cssReady = null; l.remove(); bad(new Error('inventory.css did not load')); };
     document.head.appendChild(l);
   });
@@ -60,6 +62,7 @@ function start(el) {
   el.innerHTML = `<div class="inv-body">
     <section class="inv-top"${all ? ' hidden' : ''} aria-labelledby="inv-h-on"><h2 id="inv-h-on">Equipped</h2>
       <div class="inv-wear"><div class="inv-me" aria-hidden="true"></div><div class="inv-slots"></div></div></section>
+    <div class="inv-sides shop-sec-tabs" role="group" aria-label="Which items" hidden></div>
     <div class="inv-chips" role="group" aria-label="Filter your items"></div>
     <div class="inv-head"><h2 class="inv-title"></h2><span class="inv-count" role="status"></span>
       <div class="inv-tools"><input type="text" class="inv-find" maxlength="60" placeholder="Search your items" aria-label="Search your items" autocomplete="off" spellcheck="false">
@@ -68,7 +71,7 @@ function start(el) {
   </div>`;
   const at = c => el.querySelector('.inv-' + c);
   S = { el, all, games: [], uid: myUid, filter: 'all', find: '', sort: 'new', max: PAGE, busy: new Set(), first: wornNow(), at: Date.now(), kinds: null, me: '', cols: 0, late: 0,
-    body: at('body'), meBox: at('me'), slots: at('slots'), chips: at('chips'), title: at('title'), count: at('count'), findBox: at('find'), sortBtn: at('sort'), list: at('list') };
+    body: at('body'), meBox: at('me'), slots: at('slots'), chips: at('chips'), sides: at('sides'), title: at('title'), count: at('count'), findBox: at('find'), sortBtn: at('sort'), list: at('list') };
   S.body.addEventListener('click', onClick);
   S.scroll = all ? $('settings-content') : S.body;
   const top = at('top');
@@ -144,7 +147,7 @@ async function loadGames(s) {
 function gather() {
   const out = [];
   for (const [cat, def] of kindsHere()) {
-    const items = ownedItemsOf(cat).map(item => ({ key: keyOf(cat, item.id), cat, item, name: String(item.name || kindName(cat)), look: lookOf(item), on: cat !== 'music' && itemWorn(cat, item.id) }));
+    const items = ownedItemsOf(cat).map(item => ({ key: keyOf(cat, item.id), cat, item, name: String(item.name || kindName(cat)), look: lookOf(item), rush: isShopRushItem(item), on: cat !== 'music' && itemWorn(cat, item.id) }));
     if (!hasCatalog.has(cat) && (items.length || def.catalog.length)) hasCatalog.add(cat);
     if (hasCatalog.has(cat)) out.push({ cat, label: def.label, items });
   }
@@ -203,16 +206,26 @@ function draw(force) {
   if (!force && me === S.me && sameKinds(kinds, S.kinds)) return;
   S.kinds = kinds; S.me = me; S.cols = colsNow();
   S.list.style.setProperty('--inv-cols', S.cols);
-  const all = kinds.flatMap(k => k.items), limited = all.filter(x => x.item.winter);
-  if (S.filter !== 'all' && !(S.filter === 'limited' ? limited.length : kinds.some(k => k.cat === S.filter))) S.filter = 'all';
+  const all = kinds.flatMap(k => k.items), rush = all.filter(x => x.rush).length;
+  if (!rush) side = 'own'; else if (rush === all.length) side = 'rush';
+  const here = sideOf(kinds, side).filter(k => side === 'own' || k.items.length), mine = here.flatMap(k => k.items), limited = mine.filter(x => x.item.winter);
+  if (S.filter !== 'all' && !(S.filter === 'limited' ? limited.length : here.some(k => k.cat === S.filter))) S.filter = 'all';
   S.body.classList.toggle('is-empty', !all.length);
   if (!all.length) { drawNothing(); return; }
   // (a title makes the card at the top taller: the items you're looking at stay where they are)
   const at = S.all ? 0 : S.body.scrollTop, y = at && S.list.offsetTop;
   if (!S.all) { drawMe(kinds); drawSlots(kinds); }
   if (y && S.list.offsetTop !== y) S.body.scrollTop = at + S.list.offsetTop - y;
-  drawChips(kinds, all.length, limited.length);
-  drawList(kinds, limited);
+  drawSides(kinds, rush > 0);
+  drawChips(here, mine.length, limited.length);
+  drawList(here, limited, kinds);
+}
+const sideOf = (kinds, s) => kinds.map(k => ({ ...k, items: k.items.filter(x => !!x.rush === (s === 'rush')) }));
+// The two sides, there once you own something from the Shop Rush. While you search, they say how many match.
+function drawSides(kinds, both) {
+  S.sides.hidden = !both;
+  if (both) patch(S.sides, Object.entries(SIDES).map(([id, label]) => { const n = sideOf(kinds, id).reduce((t, k) => t + found(k.items).length, 0), on = side === id; return { key: id, sig: [n, on].join(), html: () =>
+    `<button type="button" class="shop-sec-btn${on ? ' on' : ''}" data-do="side" data-side="${id}" data-f="side:${id}" aria-pressed="${on}">${label} <span class="shop-sec-count">${n.toLocaleString()}</span></button>` }; }));
 }
 
 function drawNothing() {
@@ -269,7 +282,7 @@ function drawChips(kinds, total, limited) {
 }
 
 const countText = n => `${n.toLocaleString()} ${n === 1 ? 'item' : 'items'}`;
-function drawList(kinds, limited) {
+function drawList(kinds, limited, whole) {
   const one = S.filter === 'all' ? (S.find ? { cat: 'all', label: 'All items', items: kinds.flatMap(k => k.items) } : null) : S.filter === 'limited' ? { cat: 'limited', label: 'Limited', items: limited } : kinds.find(k => k.cat === S.filter);
   const groups = (one ? [one] : kinds).map(k => ({ ...k, items: found(k.items) })).filter(k => k.items.length);
   const n = groups.reduce((s, k) => s + k.items.length, 0);
@@ -278,7 +291,10 @@ function drawList(kinds, limited) {
   const sort = SORTS.find(x => x[0] === S.sort)[1];
   if (S.sortBtn.dataset.on !== S.sort) { S.sortBtn.dataset.on = S.sort; S.sortBtn.innerHTML = `${esc(sort)}${CARET}`; S.sortBtn.setAttribute('aria-label', `Sort: ${sort}`); }
   if (!groups.length) {
-    patch(S.list, [S.find
+    const other = side === 'own' ? 'rush' : 'own', there = S.find ? sideOf(whole, other).reduce((t, k) => t + found(k.items).length, 0) : 0;
+    patch(S.list, [there
+      ? { key: 'none', sig: 'there' + S.find + there, html: () => noneHTML(`No match for "${S.findBox.value.trim()}" in ${SIDES[side]}`, '', `<button type="button" class="btn-secondary" data-do="side" data-side="${other}" data-f="there">Show ${there.toLocaleString()} in ${SIDES[other]}</button>`) }
+      : S.find
       ? { key: 'none', sig: 'find' + S.find, html: () => noneHTML(`No items match "${S.findBox.value.trim()}"`, '', '<button type="button" class="btn-secondary" data-do="clear" data-f="clear">Clear search</button>') }
       : { key: 'none', sig: one.cat, html: () => noneHTML(`You have no ${one.label.toLowerCase()}`, '', `<button type="button" class="btn-accent-inline" data-do="shop" data-cat="${esc(one.cat)}" data-f="shop">Open Shop</button>`) }]);
     return;
@@ -367,7 +383,12 @@ function onClick(e) {
   if (!b || !S || !S.body.contains(b)) return;
   const box = b.closest('.inv-card'), x = box && S.kinds.flatMap(k => k.items).find(i => i.key === box.dataset.key), what = b.dataset.do;
   if (what === 'filter') setFilter(b.dataset.cat, b.classList.contains('inv-all') ? 'all' : 'chip');
-  else if (what === 'slot') setFilter(b.dataset.cat, 'slot');
+  else if (what === 'slot') {   // (goes to the side where what you wear is)
+    const k = S.kinds.find(x => x.cat === b.dataset.cat), l = k ? k.items : [], on = l.find(x => x.on) || l.find(x => !!x.rush === (side === 'rush')) || l[0];
+    side = on && on.rush ? 'rush' : 'own';
+    setFilter(b.dataset.cat, 'slot');
+  }
+  else if (what === 'side') { side = b.dataset.side; if (b.dataset.f === 'there') S.filter = 'all'; newView(); }
   else if (what === 'more') showMore();
   else if (what === 'clear') clearFind();
   else if (what === 'shop') { if (S.all) closeModal('settings-modal'); openShopAt(b.dataset.cat); }

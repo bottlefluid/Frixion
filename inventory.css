@@ -50,6 +50,12 @@ body.shop-theme-active .inv-me-av { background: linear-gradient(var(--bg-seconda
 .inv-slot.no-art .inv-slot-art { background: none; border: 1px dashed color-mix(in srgb, var(--text-normal) 22%, transparent); }
 .inv-plain { background: var(--bg-primary); }
 
+/* ---- the Shop Rush and everything else (the switch is the Shop's own) ---- */
+.inv-sides { width: fit-content; max-width: 100%; margin-top: 20px; }
+.inv-sides[hidden] { display: none; }
+#inventory-pane .inv-sides { margin: 0 0 14px; }
+body.is-mobile .inv-sides .shop-sec-btn { white-space: nowrap; }
+
 /* ---- the filters: they stay in view while the items scroll ---- */
 .inv-chips { position: sticky; top: -20px; z-index: 6; display: flex; flex-wrap: wrap; gap: 8px; margin: 14px -24px 0; padding: 10px 24px; }
 .is-stuck .inv-chips { background: var(--inv-bg); }

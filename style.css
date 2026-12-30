@@ -1255,6 +1255,16 @@ body.is-mobile .modal-actions { flex-wrap: wrap; }   /* (Manage Member has up to
 .sic-btn.is-equipped:hover { background: rgba(237,66,69,.2); color: #ed4245; }
 .sic-btn svg { color: #f0b232; width: 13px; height: 13px; }
 .sic-btn.is-owned svg, .sic-btn.is-equipped svg { color: inherit; }
+/* The price of something you own: left of its button, or over it (songs, pings, on its way, and where both don't fit) */
+.sic-own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; margin-top: auto; }
+.sic-own > * { margin-top: 0; }
+.sic-own > .sic-btn { flex: 1 0 auto; width: auto; padding-inline: 4px; }
+.sic-own.is-tall { flex-direction: column; gap: 7px; }
+.sic-own.is-tall > .sic-btn { flex: none; width: 100%; }
+.sic-price { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 13px; font-weight: 700; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.sic-price svg { flex: none; color: #f0b232; }
+.sic-own > .sic-price { margin-inline: auto; }   /* (alone in its line: in the middle) */
+.bnd-owned .sic-price { margin-left: auto; font-size: 14px; }
 .premium-hero {
   border-radius: 8px; padding: 28px; text-align: center; margin-bottom: 20px;
   background: var(--premium-grad); color: #fff;

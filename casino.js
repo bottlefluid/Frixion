@@ -1685,7 +1685,7 @@ let megaTimer = 0, megaShown = 0;   // megaShown: until when a drawn ticket's re
 function mega() {
   frame('mega', `<div class="cz-stats"><span>Ticket<b>1,000 Orbs</b></span><span>Chance<b>1 in 100</b></span></div>
     <div class="cz-pot"><span>Pot</span><b id="cz-pot">${pot ? pot.toLocaleString() + ' Orbs' : ''}</b><i class="cz-pot-bar"><i id="cz-pot-fill"></i></i></div>
-    <button type="button" class="cz-go" id="cz-go">Buy a ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it. Come back then to see the result. The pot grows with every bet in the Casino, up to 10,000,000 Orbs.</div>`,
+    <button type="button" class="cz-go" id="cz-go">Buy a ticket</button><div class="cz-hint">One ticket at a time. It's drawn 24 hours after you buy it. Come back then to see the result. Up to 2% of every bet in the Casino goes into the pot, nothing on credit. It stops at 10,000,000 Orbs.</div>`,
   `<div class="cz-mega" id="cz-mega"></div>`);
   const mine = live;
   loadPot(true);

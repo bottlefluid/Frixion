@@ -3573,6 +3573,9 @@ const BATCHES = [
     'The phone in the Main Hall: its Frixion app is the real Frixion now, in the phone layout, with your chats, your servers, the Shop and everything else.',
     'Frixion Music, a new app on that phone, plays the songs you own one after the other, with shuffle and repeat. The music goes on when you put the phone away.',
     'The Main Hall has no background music any more.',
+    'Fullscreen: everything gets bigger on big screens every time now. Before, it sometimes stayed small, most often in the computer app. A UI size you pick in a small window no longer counts in fullscreen.',
+    'Inventory: Shop Rush items have their own side, next to everything else.',
+    'The Shop, bundles, events and the Main Hall show the price of items you already own.',
     '1 new easter egg.',
   ] },
   { date: '2026-12-28', notes: [
@@ -8579,7 +8582,7 @@ function showCustomizeHalf(half, want) {
 function openAvatarHalf(want) {
   const el = $('cz-avatar'), at = want && (want.item || want.tab || want.group) ? want : null;
   if (!customizeLive) el.innerHTML = czNote('Loading your avatar...');
-  if (!customizeMod) customizeMod = import('./customize.js?v=4').then(m => (customizeLive = m));
+  if (!customizeMod) customizeMod = import('./customize.js?v=5').then(m => (customizeLive = m));
   customizeMod.then(m => (czHalf === 'avatar' ? m.open(el, at) : null)).catch(e => {
     if (!customizeLive) customizeMod = null;
     console.error(e);
@@ -8588,7 +8591,7 @@ function openAvatarHalf(want) {
 }
 function openInventory(el = $('inventory-view')) {   // (or User Settings > Inventory: everything you own)
   if (!inventoryLive) el.innerHTML = czNote('Loading your items...');
-  if (!inventoryMod) inventoryMod = import('./inventory.js?v=4').then(m => (inventoryLive = m));
+  if (!inventoryMod) inventoryMod = import('./inventory.js?v=5').then(m => (inventoryLive = m));
   inventoryMod.then(m => m.open(el)).catch(e => {
     if (!inventoryLive) inventoryMod = null;
     console.error(e);
@@ -10790,7 +10793,7 @@ function renderProfilePicks() {
     box.classList.toggle('hidden', !on);
     if (!grid) return;
     if (!on) { grid.innerHTML = ''; return; }
-    const mine = cats.flatMap(c => ownedItemsOf(c).map(item => ({ c, item, on: peWorn(c) === item.id }))).sort((a, b) => b.on - a.on);
+    const mine = cats.flatMap(c => ownedItemsOf(c).map(item => ({ c, item, on: peWorn(c) === item.id, rush: isShopRushItem(item) }))).sort((a, b) => b.on - a.on || a.rush - b.rush);   // (the Shop Rush's come last)
     const hits = peFind ? mine.filter(x => String(x.item.name || '').toLowerCase().includes(peFind.toLowerCase())) : mine, shown = hits.slice(0, peMax);
     const typing = document.activeElement && document.activeElement.classList.contains('pe-find');
     grid.innerHTML = (mine.length > 30 ? `<input type="text" class="pe-find" placeholder="Search yours" aria-label="Search what you own" value="${esc(peFind)}">` : '')
@@ -23014,6 +23017,12 @@ function defaultPingCardHTML() {
     <div class="sic-ping-actions"><button type="button" class="sic-ping-test" data-test-default-ping="1" aria-label="Test Default Ping">Test</button><button class="sic-btn${active ? ' is-equipped' : ' is-owned'}" data-action="${active ? 'none' : 'default'}"${active ? ' disabled' : ''}>${active ? 'Equipped' : 'Equip'}</button></div>
   </div>`;
 }
+// What you own keeps its price (#164): beside its button, or in the line over it where the buttons need the whole width
+function sicOwnHTML(item, controls, tall) {
+  if (!Number.isFinite(Number(item.price)) || item.price == null) return controls;
+  const price = shopPriceOf(item);
+  return `<div class="sic-own${tall ? ' is-tall' : ''}"><span class="sic-price" title="${esc(price.toLocaleString())} Orbs">${orbIconSVG(13)}<span>${fmtOrbs(price)}</span></span>${controls}</div>`;
+}
 function shopItemCardHTML(key, item, showKind) {
   const def = SHOP_CATEGORY_DEFS[key];
   const owned = (myProfile[def.ownedField] || []).includes(item.id);
@@ -23039,6 +23048,7 @@ function shopItemCardHTML(key, item, showKind) {
       : key === 'avatar' && action === 'buy' && !onWay ? `<div class="sic-ping-actions sic-try"><button type="button" class="sic-ping-test" data-try-on="${esc(item.id)}" aria-label="Try on ${esc(item.name)}">Try on</button>${actionBtn}</div>`
       : actionBtn;
   }
+  if (owned || onWay) controls = sicOwnHTML(item, controls, key === 'music' || key === 'pings' || !owned);
   return `<div class="shop-item-card${key === 'themes' ? ' is-theme-card' : ''}${(key === 'music' || key === 'pings') ? ' is-music-card' : ''}${key === 'pings' ? ' is-ping-card' : ''}${item.hero ? ' is-hero' : ''}" data-item="${esc(item.id)}" data-cat="${key}">
     ${shopFavBtnHTML(key, item)}
     <div class="sic-preview">${shopItemPreviewHTML(key, item)}</div>
@@ -24689,10 +24699,10 @@ const bundleOwns = (cat, id) => !!(myProfile && SHOP_CATEGORY_DEFS[cat] && (myPr
 const bundleOnSale = id => { const b = findBundle(id, staffBundles); return !!b && !b.disabled; };
 // What a bundle costs you (bundleQuote above), from the prices the Shop shows, after your Blessing of Giving and then
 // the Factory's discount (#128), as on the server. Items on their way to you count as had (q.coming), not owned.
-function bundleQuoteForMe(b, find) {
+function bundleQuoteForMe(b, find, whole) {   // (whole: as if you had none of it)
   const priceFor = (cat, id) => { const it = find(cat, id), p = it ? Number(it.price) : NaN; return Number.isSafeInteger(p) && p >= 0 ? p : null; };
   const pend = shopPendingKeys(), onWay = (cat, id) => !bundleOwns(cat, id) && pend.has(`${cat}:${id}`);
-  const q = bundleQuote(b, priceFor, (cat, id) => bundleOwns(cat, id) || onWay(cat, id), myBuffs().discount);
+  const q = bundleQuote(b, priceFor, (cat, id) => !whole && (bundleOwns(cat, id) || onWay(cat, id)), myBuffs().discount);
   if (!q) return q;
   q.coming = b.items.filter(k => onWay(...bundleItemKey(k))).length;
   q.owned -= q.coming;
@@ -24781,7 +24791,8 @@ function bundleCardHTML(b, find) {
   else if (!q.buy.length && q.coming) foot = '<button type="button" class="sic-btn is-owned sic-on-way" disabled>On its way</button>';   // (#128)
   else if (!q.buy.length) {
     const plan = bundleWearPlan(b), wearing = plan.length > 0 && plan.every(([cat, id]) => bundleWearing(cat, id));
-    foot = `<div class="bnd-owned"><span class="bnd-owned-tag">Owned</span><span class="bnd-owned-sub">You have all ${n}.</span></div>`
+    const whole = bundleQuoteForMe(b, find, true);   // (#164: what the whole bundle costs)
+    foot = `<div class="bnd-owned"><span class="bnd-owned-tag">Owned</span><span class="bnd-owned-sub">You have all ${n}.</span>${whole ? `<span class="sic-price" title="${esc(whole.price.toLocaleString())} Orbs">${orbIconSVG(13)}<span>${fmtOrbs(whole.price)}</span></span>` : ''}</div>`
       + (plan.length ? `<button type="button" class="sic-btn ${wearing ? 'is-equipped' : 'is-owned'}" data-bundle-act="wear"${wearing ? ' disabled' : ''}>${wearing ? 'Wearing all' : 'Wear all'}</button>` : '');
   } else {
     const sep = q.buy.reduce((s, k) => s + shopPriceOf(find(...bundleItemKey(k))), 0), save = bundleSavePct(b, q.full);

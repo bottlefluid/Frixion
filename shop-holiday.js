@@ -327,10 +327,11 @@
     const rows = items.map(it => {
       const iid = idOf(it), src = Object.assign({}, look(it.cat, iid) || winterItem(iid) || {}, it);
       const own = isOwned(it), pend = own ? null : pendingOf(it), dealTag = tags.get(keyOf(it.cat, iid));
-      const side = own ? '<span class="hol-item-tag is-owned">Owned</span>'
-        : pend ? '<span class="hol-item-tag">On its way</span>'
+      const cost = num(it.price) > 0 ? `<span class="hol-item-price">${h(fmt(it.price))}</span>` : '';   // (also of what you own, #164)
+      const side = own ? cost + '<span class="hol-item-tag is-owned">Owned</span>'
+        : pend ? cost + '<span class="hol-item-tag">On its way</span>'
         : dealTag ? `<span class="hol-item-tag is-deal">${h(dealTag)}</span>`
-        : num(it.price) > 0 ? `<span class="hol-item-price">${h(fmt(it.price))}</span>` : '';
+        : cost;
       return `<div class="hol-item${own ? ' is-owned' : ''}">${miniHTML(it.cat, src)}<span class="hol-item-txt"><span class="hol-item-name">${h(src.name || iid)}</span><span class="hol-item-kind">${h(kindLabels()[it.cat] || '')}</span></span>${side}${heart(it.cat, iid, src.name || iid)}</div>`;
     }).join('');
     const priceRow = !usable ? '' : `<div class="hol-price">${savePct > 0 ? `<s class="hol-was">${h(fmt(before))}</s>` : ''}`
@@ -366,10 +367,12 @@
     return `<div class="shop-section-label">${weekly ? 'Weekly Deals' : 'Daily Deals'}${resetHTML}</div>${list.length ? `<div class="shop-note">${h(note)}</div>` : ''}${body}`;
   }
 
+  // What you own keeps its price, beside its button (script.js, sicOwnHTML) or over it (tall)
+  const priced = (price, btn, tall) => (num(price) > 0 ? `<div class="sic-own${tall ? ' is-tall' : ''}"><span class="sic-price" title="${h(fmt(price))} Orbs">${orb(13)}<span>${h(fmt(price))}</span></span>${btn}</div>` : btn);
   function upgradesSecHTML() {
     const ended = eventEnded();
     const cards = upgradesList().map(u => {
-      const btn = u.owned ? '<button type="button" class="sic-btn is-equipped" disabled>Owned</button>'
+      const btn = u.owned ? priced(u.cost, '<button type="button" class="sic-btn is-equipped" disabled>Owned</button>')
         : ended ? '<button type="button" class="sic-btn is-owned" disabled>Event over</button>'
         : st.busy === 'upgrade:' + u.id ? '<button type="button" class="sic-btn" disabled>Buying...</button>'
         : `<button type="button" class="sic-btn" data-hol-act="upgrade" data-id="${h(u.id)}">${orb(13)}<span>${h(fmt(u.cost))}</span></button>`;
@@ -407,6 +410,7 @@
       const tip = base > price ? ` title="${h(fmt(base))} Orbs before your discounts"` : '';
       btn = `<button type="button" class="sic-btn" data-hol-act="winter" data-id="${h(id)}"${tip}>${price > 0 ? `${orb(13)}<span>${h(fmt(price))}</span>` : 'Free'}</button>`;
     }
+    if (owned || pend) btn = priced(price, btn, !owned);
     const kind = kindLabels()[cat] || '';
     return `<div class="shop-item-card hol-wcard${cat === 'themes' ? ' is-theme-card' : ''}${cat === 'music' || cat === 'pings' ? ' is-music-card' : ''}" data-cat="${h(cat)}" data-hol-item="${h(id)}">
       <span class="hol-limited">Limited</span>

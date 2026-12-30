@@ -89,8 +89,11 @@ const cr = (await bo.to('bank', { action: 'create', type: 'credit', brand: 'frix
 r = await bo.casino({ game: 'coinflip', bet: 40000, side: 'h', cardId: cr });
 check('a bet on credit puts nothing in the pot', r.ok && (await doc(POT)).fed === fed0, [r, fed0, await doc(POT)]);
 await upd('users/Bo', { infOrbs: true });
-r = await bo.casino({ game: 'coinflip', bet: 40000, side: 'h' });
-check('...nor does one with infinite Orbs', r.ok && (await doc(POT)).fed === fed0, [r, await doc(POT)]);
+r = await bo.casino({ game: 'coinflip', bet: 10000, side: 'h' });
+const due1 = (await bo.doc()).casino.potDue || 0, fed1 = (await doc(POT)).fed;
+check('a bet of 10,000 with infinite Orbs puts 200 in, like everyone\'s', r.ok && fed1 + due1 - fed0 >= 200 && fed1 + due1 - fed0 < 250, [r, fed0, fed1, due1]);
+r = await bo.casino({ game: 'coinflip', bet: 1e15, side: 'h' });
+check('...a giant one 20,000 and no more', r.ok && (await doc(POT)).fed + ((await bo.doc()).casino.potDue || 0) === fed1 + due1 + 20000, [r, await doc(POT)]);
 
 console.log('\n2. Gambling');
 const c = more => ({ day: today, n: 0, at: Date.now(), ...more }), now = Date.now();

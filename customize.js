@@ -23,7 +23,7 @@ let cssReady = null;
 function loadCss() {
   if (!cssReady) cssReady = new Promise((ok, bad) => {
     const l = document.createElement('link');
-    l.rel = 'stylesheet'; l.href = 'customize.css?v=1'; l.onload = ok;
+    l.rel = 'stylesheet'; l.href = 'customize.css?v=2'; l.onload = ok;
     l.onerror = () => { cssReady = null; l.remove(); bad(new Error('customize.css did not load')); };
     document.head.appendChild(l);
   });
@@ -453,11 +453,12 @@ function inView() {
 const onWord = g => (g === 'emote' ? 'Equipped' : 'Wearing');
 function itemCard(it, yours) {
   const on = isOn(it.id), coming = !yours && pending(it.id), group = K.GROUPS[it.group], wide = !K.GROUPS[S.group], price = shopPriceOf(it), edit = it.custom && staff() && canEditShopItem(it);
-  const line = yours ? (on ? `<b>${onWord(it.group)}</b>` : wide ? esc(group.one) : '') : coming ? 'On its way' : priceHTML(it);
-  const says = yours ? (on ? onWord(it.group).toLowerCase() : 'yours') : coming ? 'on its way' : `${price.toLocaleString()} Orbs${on ? ', trying on' : ''}`;
+  const sold = Number(it.price) > 0;   // (what you own keeps its price, #164)
+  const line = yours ? (on || sold ? `${on ? `<b>${onWord(it.group)}</b>` : ''}${sold ? priceHTML(it) : ''}` : wide ? esc(group.one) : '') : coming ? 'On its way' : priceHTML(it);
+  const says = yours ? `${on ? onWord(it.group).toLowerCase() : 'yours'}${sold ? `, ${price.toLocaleString()} Orbs` : ''}` : coming ? 'on its way' : `${price.toLocaleString()} Orbs${on ? ', trying on' : ''}`;
   return { key: 'i:' + it.id, enters: true, sig: [it.name, it.desc, it.pic, madeOf(it), on, yours, coming, price, wide, edit, lost.has(it.pic)].join('|'), html: () => `<div class="cza-card${on ? ' is-on' : ''}">
     <button type="button" class="cza-pick" data-do="pick" data-id="${esc(it.id)}" data-f="i:${esc(it.id)}" aria-pressed="${on}"${it.desc ? ` title="${esc(it.desc)}"` : ''} aria-label="${esc(it.name)}, ${esc(group.one)}, ${says}">
-      <span class="cza-pic">${itemArt(it)}</span><span class="cza-name">${esc(it.name)}</span><span class="cza-line">${line}</span></button>
+      <span class="cza-pic">${itemArt(it)}</span><span class="cza-name">${esc(it.name)}</span><span class="cza-line${yours && on && sold ? ' is-both' : ''}">${line}</span></button>
     ${favHeartHTML(['avatar:' + it.id], it.name)}${edit ? `<button type="button" class="cza-edit" data-do="edit" data-id="${esc(it.id)}" data-f="edit:${esc(it.id)}" title="Edit" aria-label="Edit ${esc(it.name)}">${PA_ICON.pencil}</button>` : ''}</div>` };
 }
 function freeCard(f) {

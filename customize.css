@@ -91,6 +91,8 @@ body.is-mobile #cz-avatar { --cza-page: var(--m-chat); --cza-panel: var(--m-card
 .cza-line { min-height: 19px; font-size: 13px; line-height: 19px; color: var(--text-muted); }
 .cza-line b { font-weight: 600; color: var(--text-normal); }
 .cza-line .cza-price { vertical-align: top; }
+.cza-line.is-both { display: flex; justify-content: space-between; gap: 6px; }   /* worn, and what it costs */
+.cza-line.is-both b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cza-edit { position: absolute; top: 8px; left: 8px; z-index: 4; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; }
 .cza-edit.is-menu { left: auto; right: 8px; }
 .cza-edit:hover { background: var(--accent); }

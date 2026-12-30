@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   window.uiZoom = 1;
-  const KEY = 'frixion_ui_size', root = document.documentElement;
+  const KEY = 'frixion_ui_size', BIG = KEY + '_big', root = document.documentElement;
   const native = k => { const d = Object.getOwnPropertyDescriptor(window, k); return d && d.get ? () => d.get.call(window) : () => window[k]; };
   const realW = native('innerWidth'), realH = native('innerHeight'), realMatch = window.matchMedia.bind(window);
 
@@ -23,11 +23,14 @@
   const off = phone || framed || new URLSearchParams(location.search).get('overlay') === '1';
 
   const MIN = 50, MAX = 200;       // (percent)
-  const picked = () => { try { const n = Number(localStorage.getItem(KEY)); return n >= MIN && n <= MAX ? n / 100 : 0; } catch (e) { return 0; } };
   const steps = n => Math.floor(n * 20 + 1e-6) / 20;
   // Auto grows with the window. (outerWidth doesn't change with the browser's own zoom: someone who zoomed out keeps the
   // smaller page they asked for)
   const auto = () => { const w = realW(); return Math.max(1, Math.min(2.75, steps(Math.min(w, window.outerWidth || w) / 1760), steps(realH() / 990))); };
+  // A picked size counts for windows like the one it was picked in, big ones (fullscreen on a big screen) or normal ones: 100%
+  // in a small window doesn't make fullscreen tiny. (Before 2026-12-29 there was one for both: 100% or less stays with the normal ones.)
+  const big = () => auto() >= 1.2;
+  const picked = () => { try { const own = big() && localStorage.getItem(BIG), n = Number(own || localStorage.getItem(KEY)); return n >= MIN && n <= MAX && !(big() && !own && n <= 100) ? n / 100 : 0; } catch (e) { return 0; } };
   // The biggest size this window has room for: it always leaves about 940x540 (the app's smallest window) to work with.
   const room = () => Math.max(1, Math.min(MAX / 100, Math.floor(Math.min(realW() / 940, realH() / 540) * 10 + 1e-6) / 10));
   function wanted() {
@@ -110,10 +113,16 @@
   }
   const applyNow = () => { if (apply()) window.dispatchEvent(new Event('resize')); };
   apply();
+  // When a window starts to fill the screen, outerWidth can still be the old one while `resize` runs (in the computer app about
+  // every second time): the page stayed at 100%, tiny. So it looks again a few times.
+  let again = [];
+  const settle = () => { again.forEach(clearTimeout); again = [0, 40, 150, 500, 1500].map(ms => setTimeout(applyNow, ms)); };
   // (first in line for resize, so everyone else's resize code already sees the new size)
-  window.addEventListener('resize', apply, true);
+  window.addEventListener('resize', e => { apply(); if (e.isTrusted) settle(); }, true);
+  window.addEventListener('focus', settle); document.addEventListener('visibilitychange', settle);
+  settle();
   document.addEventListener('fullscreenchange', applyNow);
-  window.addEventListener('storage', e => { if (e.key === KEY) applyNow(); });
+  window.addEventListener('storage', e => { if (e.key === KEY || e.key === BIG) applyNow(); });
   document.addEventListener('load', e => { if (e.target.nodeName === 'LINK' && (uiZoom !== 1 || framed)) mediaAll(); }, true);
 
   // ---------- the 2D games ----------
@@ -131,7 +140,7 @@
 
   // ---------- Ctrl + and Ctrl - (10% at a time), Ctrl 0 (100%) ----------
   const percent = () => Math.round(uiZoom * 100), MOD = /^Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
-  const save = v => { try { if (v) localStorage.setItem(KEY, String(v)); else localStorage.removeItem(KEY); } catch (e) {} applyNow(); };
+  const save = v => { try { const k = big() ? BIG : KEY; if (v) localStorage.setItem(k, String(v)); else if (k === BIG && localStorage.getItem(KEY)) localStorage.setItem(k, 'auto'); else localStorage.removeItem(k); } catch (e) {} applyNow(); };
   // by: 1 bigger, -1 smaller, 0 back to 100%, 'auto' lets the window decide again
   function change(by) {
     const now = percent(), most = Math.round(room() * 100);
@@ -186,7 +195,7 @@
       sel.insertBefore(o, after || null);
     }
     sel.value = p ? String(p) : 'auto';
-    desc.textContent = `Size of everything on this device. Auto makes it bigger in big windows. ${MOD} + and ${MOD} - change it by 10%, and ${MOD} 0 resets it to 100%. `
+    desc.textContent = `Size of everything on this device. Auto makes it bigger in big windows. A size you pick is kept for ${big() ? 'big windows' : 'normal windows'} like this one. ${MOD} + and ${MOD} - change it by 10%, and ${MOD} 0 resets it to 100%. `
       + (p > percent() ? `This window only has room for ${now}.` : `Currently ${now}.`);
   }
   document.addEventListener('DOMContentLoaded', () => {

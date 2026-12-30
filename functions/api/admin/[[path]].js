@@ -1876,9 +1876,11 @@ async function unseal(env, s) {
 const REF_ROOM = 0.024, REF_ROOM_BJ = 0.008;
 // What goes into the Mega Ticket's pot of every Orb bet, out of what the house keeps (3 of 100, about 1 in Blackjack), less what
 // buffs paid on the bet: together with the shares above and every buff there is, nobody gets more back than they bet. Bets
-// on credit and with infinite Orbs put nothing in, since that pot would pay real Orbs. A ticket puts 950 of its 1,000 in.
+// on credit put nothing in, since that pot would pay real Orbs. With infinite Orbs a bet counts like everyone's, up to
+// POT_INF_TOP (the Owner's wish, 2026-12-29: only the Owner and Co-Owners have them, and can give Orbs away anyway; the top is
+// there so that one bet doesn't fill the whole pot). A ticket puts 950 of its 1,000 in.
 // It's gathered on the profile (casino.potDue) and written to the pot 50 Orbs at a time.
-const POT_SHARE = 0.02, POT_SHARE_BJ = 0.005, POT_SHARE_REF = 0.002, POT_TICKET = 950, POT_STEP = 50;
+const POT_SHARE = 0.02, POT_SHARE_BJ = 0.005, POT_SHARE_REF = 0.002, POT_TICKET = 950, POT_STEP = 50, POT_INF_TOP = 1000000;
 // The profile's casino map: day and n (games that day), open (the game going on), mega (a Mega ticket), and totals.
 const casinoOf = u => (u && u.casino && typeof u.casino === 'object' ? u.casino : {});
 const creditPaid = chg => !!(chg && chg.card && chg.card.type === 'credit');   // (a bet paid by credit card: see casinoCommit)
@@ -1908,8 +1910,9 @@ async function casinoCommit(env, name, prof, u, { delta = 0, set = {}, stake = 0
   // (buffs, request 157: a win raises the Orb Streaker, and friends who joined with your code start Welcoming Grace)
   if (win > 0) { const s = raised(c.streak, 5, now); if (s !== c.streak) put('streak', s); }
   if (game) { const g = graceStart(c, u.referral && u.referral.friends, now); if (g) put('grace', g); }
-  if (!infinite(u) && !credit && (stake || (bonus && !refName))) {
-    const due = Math.min(POT_TOP, (Number(c.potDue) || 0) + (set.mega ? POT_TICKET : stake * (refName ? (bj ? 0 : POT_SHARE_REF) : bj ? POT_SHARE_BJ : POT_SHARE)) - (refName ? 0 : bonus));
+  const inf = infinite(u);
+  if (!credit && (stake || (bonus && !refName && !inf))) {
+    const due = Math.min(POT_TOP, (Number(c.potDue) || 0) + (set.mega ? POT_TICKET : (inf ? Math.min(stake, POT_INF_TOP) : stake) * (refName ? (bj ? 0 : POT_SHARE_REF) : bj ? POT_SHARE_BJ : POT_SHARE)) - (refName || inf ? 0 : bonus));
     const now50 = due >= POT_STEP ? Math.floor(due) : 0;
     if (due !== (Number(c.potDue) || 0)) put('potDue', due - now50);
     if (now50) restWrites.push({ transform: { document: docName(env, MEGA_POT), fieldTransforms: [{ fieldPath: 'fed', increment: enc(now50) }] } });
