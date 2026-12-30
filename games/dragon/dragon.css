@@ -1,0 +1,82 @@
+/* Dragon Dance: everything on the screen (dragon.js). Dark lacquer plates, cream words, a golden button. */
+#dragon { --plate: rgba(38, 17, 24, .88); --solid: #2c141c; --line: #5a2a31; --cream: #fbf0dc; --soft: #d8bfa8; --gold: #f6bd3d; --ink: #2e1604; --red: #c9302a; --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
+  position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: #1a1022; color: var(--cream); font-family: "Nunito", "Inter", "Trebuchet MS", system-ui, sans-serif; font-size: 15px; font-weight: 700; line-height: 1.3; letter-spacing: 0; text-align: left; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+body.dragon-open { overflow: hidden; }
+body.dragon-open #toast-stack { z-index: 2100; pointer-events: none; }   /* (Frixion's messages lie over the game) */
+body.dragon-open #ov-root { z-index: 2050; -webkit-backdrop-filter: none; backdrop-filter: none; }
+#dragon *, #dragon *::before, #dragon *::after { box-sizing: border-box; }
+#dragon .hidden { display: none; }
+#dragon .dd-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+#dragon :is(h2, h3, h4, p, dl, dt, dd) { margin: 0; padding: 0; font-weight: inherit; }
+#dragon button { font: inherit; color: inherit; border: 0; margin: 0; padding: 0; background: none; cursor: pointer; letter-spacing: inherit; touch-action: manipulation; }
+#dragon :is(button, input):focus { outline: none; }
+#dragon :is(button, input):focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+#dragon svg { display: block; }
+
+/* ---------- opening, and a phone held upright ---------- */
+#dragon .dd-load, #dragon .dd-turn { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #1a1022; font-size: 32px; font-weight: 800; transition: opacity .4s; }
+#dragon .dd-load.gone { opacity: 0; pointer-events: none; }
+.dd-hop { width: 76px; animation: ddHop 1.5s ease-in-out infinite alternate; }
+@keyframes ddHop { from { transform: translateY(6px); } to { transform: translateY(-10px); } }
+#dragon .dd-turn { z-index: 40; font-size: 20px; }
+#dragon .dd-turn.hidden { display: none; }
+#dragon .dd-turn button { padding: 10px 22px; border-radius: 8px; background: var(--gold); color: var(--ink); font-size: 16px; }
+
+/* ---------- the menu ---------- */
+.dd-menu { position: absolute; inset: 0; z-index: 12; }
+.dd-top { position: absolute; right: calc(20px + var(--sr)); top: calc(16px + var(--st)); display: flex; gap: 10px; }
+#dragon .dd-x { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 9px; background: var(--plate); }
+#dragon .dd-x:hover { background: var(--line); }
+#dragon .dd-x svg { width: 22px; height: 22px; }
+.dd-card { position: absolute; left: calc(48px + var(--sl)); top: 50%; width: 340px; max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: none; translate: 0 -50%; display: flex; flex-direction: column; gap: 12px; padding: 26px 26px 20px; border-radius: 14px; background: var(--plate); border-left: 4px solid var(--red); }
+#dragon .dd-card h2 { font-size: 36px; font-weight: 800; line-height: 1.05; color: #fff; }
+.dd-card dl { display: flex; flex-direction: column; gap: 7px; margin: 0; font-size: 16px; }
+.dd-card dl div { display: flex; justify-content: space-between; gap: 14px; }
+.dd-card dt { color: var(--soft); } .dd-card dd { text-align: right; }
+#dragon .dd-play { height: 58px; padding: 0 28px; border-radius: 11px; background: var(--gold); color: var(--ink); font-size: 23px; font-weight: 800; transition: background .12s, transform .08s; }
+#dragon .dd-play:hover { background: #ffd36b; } #dragon .dd-play:active { transform: translateY(1px); } #dragon .dd-play:disabled { opacity: .6; cursor: default; }
+#dragon .dd-do { min-height: 42px; padding: 6px 14px; border-radius: 9px; background: var(--line); font-size: 15px; }
+#dragon .dd-do:hover:not(:disabled) { background: #74373f; } #dragon .dd-do:disabled { opacity: .45; cursor: default; }
+.dd-keys { font-size: 14px; color: var(--soft); text-align: center; }
+.dd-keys kbd { display: inline-block; min-width: 24px; margin-right: 4px; padding: 1px 7px; border-radius: 5px; background: var(--line); color: var(--cream); font: inherit; font-size: 13px; text-align: center; } .dd-keys kbd:nth-of-type(3) { margin-left: 10px; }
+.dd-got { display: flex; align-items: center; gap: 13px; padding: 11px 14px; border-radius: 10px; background: rgba(0, 0, 0, .28); } .dd-got svg { flex: none; width: 38px; height: 38px; } .dd-got b { font-size: 21px; font-weight: 800; } .dd-got p { font-size: 14.5px; color: var(--soft); } .dd-got p:empty { display: none; }
+
+/* ---------- windows ---------- */
+.dd-box { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(16, 7, 14, .55); }
+.dd-sheet { width: min(420px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow-y: auto; padding: 18px 20px 20px; border-radius: 13px; background: var(--solid); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.dd-sheet.is-owner { width: min(640px, calc(100% - 32px)); }
+.dd-sheet-top { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-bottom: 8px; }
+#dragon .dd-sheet h3 { font-size: 22px; font-weight: 800; color: #fff; } #dragon .dd-sheet h4 { margin: 16px 0 8px; font-size: 15px; color: var(--soft); }
+.dd-two { display: flex; gap: 10px; margin-bottom: 14px; } #dragon .dd-two .dd-play { flex: 1.4; height: 50px; padding: 0 10px; font-size: 18px; } #dragon .dd-two .dd-do { flex: 1; height: 50px; }
+.dd-set { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 46px; font-size: 15.5px; } .dd-set.is-wide { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 10px; } .dd-sheet > .dd-do { width: 100%; margin-top: 8px; }
+#dragon .dd-set input { -webkit-appearance: none; appearance: none; width: 190px; height: 26px; margin: 0; background: none; cursor: pointer; }
+#dragon .dd-set input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); } #dragon .dd-set input::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+#dragon .dd-set input::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border: 0; border-radius: 50%; background: var(--gold); } #dragon .dd-set input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--gold); }
+#dragon .dd-switch { position: relative; flex: none; width: 48px; height: 27px; border-radius: 14px; background: var(--line); transition: background .15s; } .dd-switch i { position: absolute; left: 3px; top: 3px; width: 21px; height: 21px; border-radius: 50%; background: #fff; transition: transform .15s; } #dragon .dd-switch[aria-checked="true"] { background: var(--gold); } .dd-switch[aria-checked="true"] i { transform: translateX(21px); }
+.dd-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } #dragon .dd-seg button { height: 38px; border-radius: 8px; background: #47222a; font-size: 14px; } #dragon .dd-seg button:hover { background: var(--line); } #dragon .dd-seg button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
+.dd-flips { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; margin-bottom: 12px; } .dd-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .dd-who { display: flex; flex-wrap: wrap; gap: 8px; } #dragon .dd-who input { flex: 1 1 100%; height: 42px; padding: 0 13px; border: 0; border-radius: 9px; background: #1c0c12; color: var(--cream); font: inherit; user-select: text; -webkit-user-select: text; } #dragon .dd-who input::placeholder { color: #a98c7c; } .dd-who .dd-do { flex: 1; }
+
+/* ---------- while dancing ---------- */
+.dd-hud { position: absolute; inset: 0; z-index: 8; pointer-events: none; } .dd-hud > * { position: absolute; }
+.dd-lives { left: calc(20px + var(--sl)); top: calc(14px + var(--st)); display: flex; gap: 4px; } .dd-lives svg { width: 42px; height: 42px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+.dd-cap { fill: var(--gold); stroke: var(--gold); } .dd-ball { fill: #ee3f30; stroke: #ffcf6a; stroke-width: 1; transition: fill .3s; } .dd-lives .is-out .dd-ball { fill: rgba(30, 16, 24, .7); stroke: #7a5a50; } .dd-lives .is-out .dd-cap { fill: #7a5a50; stroke: #7a5a50; }
+.dd-mid { left: 50%; top: calc(14px + var(--st)); translate: -50% 0; display: flex; align-items: center; gap: 10px; padding: 7px 18px 7px 12px; border-radius: 12px; background: var(--plate); } .dd-mid svg { width: 36px; height: 36px; } .dd-mid > b { min-width: 30px; font-size: 31px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.dd-goal { min-width: 158px; } .dd-goal i, .dd-run i { display: block; height: 8px; border-radius: 4px; background: rgba(0, 0, 0, .4); overflow: hidden; } .dd-goal em, .dd-run em { display: block; width: 0; height: 100%; border-radius: 4px; background: var(--gold); } .dd-goal em { transition: width .25s; } .dd-goal span { display: block; margin-top: 4px; font-size: 13px; color: var(--soft); white-space: nowrap; } .dd-goal span:empty { display: none; }
+.dd-run { left: 50%; bottom: calc(24px + var(--sb)); translate: -50% 0; width: 220px; text-align: center; font-size: 14px; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); } .dd-run i { height: 10px; margin-bottom: 5px; background: rgba(20, 9, 15, .8); } .dd-run.is-tired em { background: #a4665a; }
+.dd-fly { left: 50%; bottom: calc(78px + var(--sb)); translate: -50% 0; padding: 6px 18px; border-radius: 9px; background: rgba(18, 84, 64, .9); font-size: 17px; }
+.dd-say { left: 50%; top: 24%; transform: translate(-50%, 0); font-size: 44px; font-weight: 800; color: #fff; white-space: nowrap; opacity: 0; text-shadow: 0 2px 6px rgba(20, 6, 16, .85); }
+.dd-point { left: 50%; top: 50%; width: 0; height: 0; } .dd-point svg { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; padding: 8px; border-radius: 50%; color: var(--ink); background: var(--gold); } .dd-point b { position: absolute; top: 25px; left: -40px; width: 80px; text-align: center; font-size: 13px; text-shadow: 0 1px 2px #000; }
+.dd-pops { inset: 0; } .dd-pops b { position: absolute; font-size: 30px; font-weight: 800; color: #fff; text-shadow: 0 2px 4px rgba(20, 6, 16, .9); animation: ddPop .9s ease-out both; } .dd-pops .is-gold { color: #ffd75e; } .dd-pops .is-jade { color: #8ff5cf; }
+@keyframes ddPop { from { transform: translate(-50%, 0) scale(.7); } 20% { transform: translate(-50%, -14px) scale(1.1); } to { transform: translate(-50%, -46px) scale(1); opacity: 0; } }
+.dd-test { left: 50%; top: calc(82px + var(--st)); translate: -50% 0; padding: 5px 14px; border-radius: 8px; background: rgba(120, 28, 24, .9); font-size: 14px; white-space: nowrap; }
+
+/* ---------- phones ---------- */
+.dd-pad { position: absolute; inset: 0; z-index: 9; pointer-events: none; } #dragon .dd-pad > button { position: absolute; pointer-events: auto; }
+.dd-stick { position: absolute; width: 124px; height: 62px; margin: -31px 0 0 -62px; border-radius: 31px; background: rgba(255, 245, 225, .16); border: 2px solid rgba(255, 245, 225, .4); } .dd-stick i { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255, 245, 225, .85); }
+#dragon .dd-b.is-run { right: calc(34px + var(--sr)); bottom: calc(34px + var(--sb)); width: 96px; height: 96px; border-radius: 50%; background: rgba(246, 189, 61, .9); color: var(--ink); font-size: 20px; font-weight: 800; } #dragon .dd-b.is-run.down { transform: scale(.93); }
+#dragon .dd-b.is-stop { right: calc(16px + var(--sr)); top: calc(12px + var(--st)); display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--plate); } .is-stop svg { width: 24px; height: 24px; }
+.is-touch .dd-run { bottom: calc(14px + var(--sb)); width: 170px; } .is-touch .dd-run span { display: none; } .is-touch .dd-fly { bottom: calc(34px + var(--sb)); } .is-touch .dd-say { font-size: 32px; } .is-touch .dd-lives svg { width: 34px; height: 34px; } .is-touch .dd-mid { padding: 4px 14px 4px 9px; top: calc(8px + var(--st)); } .is-touch .dd-mid svg { width: 29px; height: 29px; } .is-touch .dd-mid > b { font-size: 25px; } .is-touch .dd-test { top: calc(62px + var(--st)); }
+@media (max-height: 480px) { .dd-card { left: calc(20px + var(--sl)); width: 300px; gap: 8px; padding: 14px 20px 12px; } #dragon .dd-card h2 { font-size: 27px; } #dragon .dd-play { height: 46px; font-size: 20px; } .dd-card dl { gap: 3px; font-size: 14.5px; } .dd-got { padding: 7px 11px; } .dd-got svg { width: 30px; height: 30px; } #dragon .dd-do { min-height: 36px; } .dd-set { min-height: 40px; } .dd-sheet { padding: 10px 16px 14px; } }
+@media (max-width: 620px) { .dd-flips { grid-template-columns: 1fr; } .dd-acts { grid-template-columns: 1fr 1fr; } }
+html[data-epilepsy] :is(.dd-hop, .dd-pops b) { animation-name: none; }
+@media (prefers-reduced-motion: reduce) { .dd-hop { animation: none; } .dd-goal em { transition: none; } }

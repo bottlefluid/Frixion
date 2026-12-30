@@ -3,7 +3,7 @@
 // { how, start, tick(dt, k), paint(t), down, move, up, key }. The server starts and ends the round and decides what it's worth;
 // Bunny Shooter is a 3D game of its own in games/bunny/.
 import { rnd, pt, egg, shell, DESIGNS, TULIP, FUR, tulip, daisy, blossom, grass, rabbit, hopper, chick, butterfly, WINGS, cloud, fence, blossomTree, basket, carrot, windmill, onCanvas, stamps } from './season-art-5.js?v=1';
-import { gameName, POT } from './event-5-view.js?v=2';
+import { gameName, POT } from './event-5-view.js?v=3';
 
 const PI2 = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, any = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -14,7 +14,7 @@ const SOUND_ICON = on => `<svg viewBox="0 0 24 24" width="18" height="18" stroke
 
 // ---------- sounds, made here ----------
 let ac = null, loud = true; try { loud = localStorage.getItem('frixion_easter_sound') !== '0'; } catch (e) {}
-function note(f, at = 0, len = .12, type = 'sine', vol = .12, to = f) {
+export function note(f, at = 0, len = .12, type = 'sine', vol = .12, to = f) {
   if (!loud) return;
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
@@ -35,11 +35,16 @@ const SOUND = {
 // THE FRAME: the window, the clock, the points, the server's part
 // ============================================================
 export async function play(K, id) {
+  if (id === 'shoot') { const r = ((K.F.state() || {}).box || {}); if (!r.earning) return; const m = await import('./games/bunny/bunny.js?v=3'); return m.open(K); }
+  return frame(K, id, { make: GAMES[id], name: gameName(id), cls: 'is-easter', one: 'painted egg', many: 'painted eggs', short: 'egg', pic: () => `<svg viewBox="-33 -43 66 86" aria-hidden="true">${egg('egw', 0, 0, 41, any(DESIGNS))}</svg>` });
+}
+// o: make(x) the game, its name, the event's class, what a round gives (one, many, short, pic); free: no clock is shown;
+// more(x): what else the server gets at the end; end(j, x): other words at the end; again: the button's text then
+export async function frame(K, id, o) {
   const { F } = K, view = () => ((F.state() || {}).box || {}), info = () => (view().rounds || []).find(r => r.id === id);
   if (!info() || !view().earning) return;
-  if (id === 'shoot') { const m = await import('./games/bunny/bunny.js?v=2'); return m.open(K); }
-  const make = GAMES[id], name = gameName(id), goal = info().tiers[0][0];
-  const el = K.openOver('is-eg is-easter', name, `<div class="eg"><div class="eg-top"><b>${name}</b><span class="eg-num"><b>0</b> / ${goal}</span><span class="eg-time">${info().ms / 1000}</span><button type="button" class="eg-x" data-eg="sound" aria-label="Sound" aria-pressed="${loud}">${SOUND_ICON(loud)}</button><button type="button" class="eg-x" data-sv="close" aria-label="Close">${X_ICON}</button></div>
+  const { make, name } = o, goal = info().tiers[0][0];
+  const el = K.openOver('is-eg ' + o.cls, name, `<div class="eg${o.free ? ' is-free' : ''}"><div class="eg-top"><b>${name}</b><span class="eg-num"><b>0</b> / ${goal}</span><span class="eg-time">${info().ms / 1000}</span><button type="button" class="eg-x" data-eg="sound" aria-label="Sound" aria-pressed="${loud}">${SOUND_ICON(loud)}</button><button type="button" class="eg-x" data-sv="close" aria-label="Close">${X_ICON}</button></div>
     <div class="eg-bar"><i></i></div><div class="eg-stage"><canvas tabindex="0"></canvas><div class="eg-msg"></div></div></div>`);
   const q = s => el.querySelector(s), stage = q('.eg-stage'), cv = q('canvas'), c = cv.getContext('2d'), msg = q('.eg-msg'), over = K.over();
   const W = stage.clientWidth, H = stage.clientHeight, D = clamp((window.devicePixelRatio || 1) * (window.uiZoom || 1), 1, 2);
@@ -119,12 +124,14 @@ export async function play(K, id) {
     const score = x.score, hit = score >= goal; (hit ? SOUND.win : SOUND.end)();
     let head = `You scored ${score}`, text = '', pic = '';
     try {
-      const j = await F.call('round_end', { round, score }), r = ((j.box || {}).rounds || []).find(q => q.id === id) || info() || { got: 0, max: 1 };
-      if (j.gave) { head = `You got ${K.plural(j.gave, 'painted egg', 'painted eggs')}`; text = `You scored ${score}. That was today's egg from this game, but you can keep playing.`; pic = `<div class="eg-msg-art"><svg viewBox="-33 -43 66 86" aria-hidden="true">${egg('egw', 0, 0, 41, any(DESIGNS))}</svg></div>`; }
-      else text = j.late ? 'That round took too long, so it doesn\'t count.' : r.got >= r.max ? 'You already have today\'s egg from this game.' : `${g.aim || `Score ${goal}`} for a painted egg.`;
+      const j = await F.call('round_end', { round, score, ...(o.more ? o.more(x) : {}) }), r = ((j.box || {}).rounds || []).find(q => q.id === id) || info() || { got: 0, max: 1 };
+      if (j.gave) { head = `You got ${K.plural(j.gave, o.one, o.many)}`; text = `You scored ${score}. That was today's ${o.short} from this game, but you can keep playing.`; pic = `<div class="eg-msg-art">${o.pic()}</div>`; }
+      else text = j.late ? 'That round took too long, so it doesn\'t count.' : r.got >= r.max ? `You already have today's ${o.short} from this game.` : `${g.aim || `Score ${goal}`} for a ${o.one}.`;
+      if (j.best) head = `New best: ${score}`;
+      const w = o.end && o.end(j, x); if (w) { head = w[0]; text = w[1]; }
     } catch (e) { text = K.esc(e.message); }
     if (!el.isConnected) return;
-    say(`${pic}<h3>${head}</h3><p>${text}</p><div class="eg-btns"><button type="button" class="sp-btn" data-sv="game-go">Play again</button><button type="button" class="sp-btn is-quiet" data-sv="close">Done</button></div>`);
+    say(`${pic}<h3>${head}</h3><p>${text}</p><div class="eg-btns"><button type="button" class="sp-btn" data-sv="game-go">${o.again ? o.again(x) : 'Play again'}</button><button type="button" class="sp-btn is-quiet" data-sv="close">Done</button></div>`);
   }
 }
 

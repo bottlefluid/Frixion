@@ -78,6 +78,7 @@
   function take(j) {
     const before = S.st;
     S.st = j; S.at = Date.now(); S.err = '';
+    if (j.note) say(j.note);     // (what the server has to tell you, once)
     clock(j.now);
     testBar();
     if (Array.isArray(j.months) && typeof loadSeasonMonths === 'function') loadSeasonMonths(j.months, testing());   // (what this month and the ones before it added)

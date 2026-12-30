@@ -455,7 +455,7 @@ function seasonItemsCame() { if (window.FxSeason) FxSeason.itemsCame(); }
 const seasonClock = () => (window.FxSeason ? FxSeason.now() : Date.now());
 // Whether you can buy it right now (the others come from the Seasonal Pass, gifts and party poppers)
 const limitedOnSale = item => !!(window.FxHolidayData && FxHolidayData.limitedPrice(item, seasonClock()) != null);
-import('./holiday-data.js?v=3').then(m => {
+import('./holiday-data.js?v=4').then(m => {
   addLimitedItems(m.LIMITED_ITEMS);
   loadSeasonMonths();
   // their drawn profile effects, once the page isn't busy
@@ -489,7 +489,7 @@ function loadSeasonMonth(id) {
       if (!r.ok) throw new Error('not out yet');
       j = await r.json();
     }
-    const m = await import('./holiday-data.js?v=3');
+    const m = await import('./holiday-data.js?v=4');
     if (j.css) { const s = document.createElement('style'); s.textContent = j.css; document.head.appendChild(s); }
     seasonAnims.push(...(j.anims || []));
     m.addLimited(j.items);
@@ -5440,7 +5440,7 @@ function setPagePlay(from, name, details = '', type = 'playing') {
 }
 // A round of an event game started: the game's window has its name on it, and the status goes when the window does.
 function eventPlaying() {
-  const w = document.querySelector('.sv-over.is-game, .sv-over.is-eg, #bunny'), name = w && w.getAttribute('aria-label');
+  const w = document.querySelector('.sv-over.is-game, .sv-over.is-eg, #bunny, #dragon'), name = w && w.getAttribute('aria-label');
   if (!name) return;
   setPagePlay('event', name, 'in the Shop\'s event'); pagePlay.win = w;
 }
@@ -15602,6 +15602,8 @@ function messageLineHTML(m, canDelete) {
     ? wordleCardHTML(m)
     : subGiftCardHTML(m)
     ? subGiftCardHTML(m)
+    : window.eventCardHTML && window.eventCardHTML(m)     // (an event's own cards: its file sets this)
+    ? window.eventCardHTML(m)
     : (m.text ? `<span class="msg-text">${msgTextHTML(m)}</span>${m.edited ? `<span class="edited-tag">(edited)</span>` : ''}` : '') +
       (m.venionDeletedText ? `<span class="msg-text is-venion-deleted">${msgTextHTML({ ...m, text: m.venionDeletedText })}</span>` : '') +
       (m.forwarded ? forwardedCardHTML(m.forwarded) : '') +

@@ -74,6 +74,7 @@ import { hallRoute, hallAccountGone, hallLoanCheck, hallPath, lateHalf } from '.
 import { venionRoute, venionAccountGone } from '../../_lib/frixion-venion.js';
 import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone.js';
 import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
+import { envelopeRoute, envelopesBack, envelopePathsOf } from '../../_lib/frixion-envelopes.js';   // Red Envelopes in chat (Lunar New Year)
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
 import { seasonRoute, seasonItems, seasonLog, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
 import { recapRoute, yearOver, recapPath } from '../../_lib/frixion-recap.js';   // the plugin Yearly Overviews
@@ -159,6 +160,7 @@ export async function onRequest(context) {
     if (route === 'delivery' && request.method === 'POST') return json(await deliveryRoute(env, await request.json().catch(() => ({})), deliveryDeps()));
     if (route === 'holiday' && request.method === 'POST') return json(await holidayRoute(env, await request.json().catch(() => ({})), holidayDeps(env)));
     if (route === 'season' && request.method === 'POST') return json(await seasonRoute(env, await request.json().catch(() => ({})), seasonDeps()));
+    if (route === 'envelope' && request.method === 'POST') return json(await envelopeRoute(env, await request.json().catch(() => ({})), envelopeDeps()));
     if (route === 'recap' && request.method === 'POST') return json(await recapRoute(env, await request.json().catch(() => ({})), recapDeps(env)));
     if (route === 'slapfall' && request.method === 'POST') return json(await slapfallRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'venion' && request.method === 'POST') return json(await venionRoute(env, await request.json().catch(() => ({})), venionDeps()));
@@ -222,12 +224,18 @@ const voiceDeps = () => ({
   jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
   walletPath, hackUserPath, externalFetch: (url, init) => globalThis.fetch(url, init), USERNAME, eggEarned,
 });
+// Red Envelopes in chat (functions/_lib/frixion-envelopes.js)
+const envelopeDeps = () => ({
+  caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, authorityRank, resolveEffectiveUser, assertNotBricked, assertNotBlocked,
+  walletPath, prepareCardCharge, prepareRecipientDeposit, profileTransform,
+});
 // The Seasonal Pass and the events' gifts (functions/_lib/frixion-season.js)
 const seasonDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, activeSubPlanOf, resolveEffectiveUser,
   assertNotBricked, jailCheck: (hk, u, env, name, what) => assertNotJailed(hk && hk.data, fail, what, Date.now(), u, env, name, JAIL_DEPS),
   walletPath, hackUserPath, gubbyUserPath, gubbyCreditWrites, eggCount: () => EGG_COUNT,
   USERNAME, isOwner: u => isRealOwner(u),     // (giving someone XP: the real Owner only, not Co-Owners)
+  envelopesBack: (env, name, now) => envelopesBack(env, name, now, envelopeDeps()),
   yearOver, isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)
 });
 // The Realtime Database's rules (functions/_lib/frixion-rules.js): the root Owner's Publish Rules button
@@ -5083,7 +5091,7 @@ async function terminateAccount(env, { token, username }) {
 
   // Everything kept under the name itself, together with the profile.
   await commit([aiChatsPath(target), aiUsagePath(target), aiPuterPath(target), aiGithubPath(target), `orbDays/${target}`, `eggs/${target}`, `rngSaves/${target}`, `rngSaves/sac_${target}`, `sacSaves/${target}`,
-    walletPath(target), gubbyUserPath(target), hackUserPath(target), `referralCodes/delivery_tx_${target}`, `referralCodes/premium_gifts_${target}`, seasonPath(target), recapPath(target), `users/${target}/meta/places`, goneMarkPath(target), `users/${target}`].map(goes));
+    walletPath(target), gubbyUserPath(target), hackUserPath(target), `referralCodes/delivery_tx_${target}`, `referralCodes/premium_gifts_${target}`, ...await envelopePathsOf(env, target, fsGetMany), seasonPath(target), recapPath(target), `users/${target}/meta/places`, goneMarkPath(target), `users/${target}`].map(goes));
   if ((await fsGetMany(env, [`users/${target}`]))[0]) fail(502, `${target} could not be deleted. Try again.`);
 
   // Once the profile is really gone, what the games keep under the name. Best effort: none of it stops a delete.

@@ -457,6 +457,7 @@
     const f = fn('wireFxPreviews');
     if (el && f) { try { f(el); } catch (_) {} }
   }
+  const WITH_FX = ['winter', 'daily', 'weekly'];     // (where profile effects have a picture)
   function draw() {
     const pane = st.pane;
     if (!pane || !pane.isConnected) return;
@@ -467,7 +468,7 @@
     else if (!st.data) body = '<div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading the deals...</div>';
     else body = sectionsNow().map(s => `<section class="hol-sec" data-hol-sec="${s}">${SECTIONS[s]()}</section>`).join('');
     pane.innerHTML = `<div class="hol-wrap"><div data-hol-sec="hero">${heroHTML()}</div>${body}</div>`;
-    wireFx(pane.querySelector('[data-hol-sec="winter"]'));
+    for (const x of WITH_FX) wireFx(pane.querySelector(`[data-hol-sec="${x}"]`));
     if (st.view) st.view.mounted(pane);
     st.ownSig = ownSig();
     startTick();
@@ -478,7 +479,7 @@
     const el = pane.querySelector(`[data-hol-sec="${sec}"]`), f = SECTIONS[sec];
     if (!el || !f || (!st.data && sec !== 'hero')) { draw(); return; }
     el.innerHTML = f();
-    if (sec === 'winter') wireFx(el);
+    if (WITH_FX.includes(sec)) wireFx(el);
     if ((sec === 'hero' || sec === 'box') && st.view) st.view.mounted(pane);
   }
   // Changes when something here is bought, arrives, or is put on or taken off: those redraw the cards.
@@ -542,7 +543,7 @@
   function loadData() {
     if (!st.hd && W.FxHolidayData && typeof W.FxHolidayData === 'object') st.hd = W.FxHolidayData;   // (when the page loaded it already)
     if (st.hd) return Promise.resolve(st.hd);
-    if (!st.hdLoad) st.hdLoad = import('./holiday-data.js?v=3').then(m => (st.hd = m), () => { st.hdLoad = null; return null; });
+    if (!st.hdLoad) st.hdLoad = import('./holiday-data.js?v=4').then(m => (st.hd = m), () => { st.hdLoad = null; return null; });
     return st.hdLoad;
   }
   function take(r) {

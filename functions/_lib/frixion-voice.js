@@ -79,14 +79,14 @@ async function iceOf(env, get) {
 }
 
 // ---------- rooms ----------
-function roomOf(v) {
+export function roomOf(v) {
   const p = typeof v === 'string' ? v.split(':') : [], kind = p[0];
   if (!Object.hasOwn(PARTS, kind) || p.length !== PARTS[kind] || !p.slice(1).every(x => ID.test(x))) return null;
   return { kind, room: v, id: p[1], cid: p[2], tid: p[3], talk: kind === 'dm' || kind === 'gdm' };
 }
-const mainPath = R => (R.kind === 'dm' ? 'dms/' : R.kind === 'gdm' ? 'groupDMs/' : 'servers/') + R.id;
+export const mainPath = R => (R.kind === 'dm' ? 'dms/' : R.kind === 'gdm' ? 'groupDMs/' : 'servers/') + R.id;
 const chPath = R => `servers/${R.id}/channels/${R.cid}`, thPath = R => `servers/${R.id}/threads/${R.tid}`;
-const pathsOf = R => [mainPath(R), ...(R.cid ? [chPath(R)] : []), ...(R.tid ? [thPath(R)] : [])];
+export const pathsOf = R => [mainPath(R), ...(R.cid ? [chPath(R)] : []), ...(R.tid ? [thPath(R)] : [])];
 
 // Channel permissions, as channelPermissionsFor() in script.js works them out: the server's roles, then the channel's
 // @everyone override, then the overrides of the member's roles (denies, then allows).
@@ -107,7 +107,7 @@ function permsOf(s, ch, name, rank) {
   return p;
 }
 // What someone may do in a room, or null when they may not even see it. docs: path -> the document
-function mayIn(R, docs, name, rank) {
+export function mayIn(R, docs, name, rank) {
   const d = docs.get(mainPath(R));
   if (!d) return null;
   if (R.talk) return list(d.participants).includes(name) ? ALL : null;

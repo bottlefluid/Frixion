@@ -34,6 +34,7 @@ const ENV = { SUPABASE_URL: SB, SUPABASE_SECRET_KEY: 'test-secret', FIRESTORE_BE
 const admin = await import(pathToFileURL(ROOT + 'functions/api/admin/[[path]].js').href);
 const S = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-season.js').href);
 const NY = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-newyears.js').href);
+const LF = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-lunarfest.js').href);
 const LU = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-lunar.js').href);
 const OG = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-overgrown.js').href);
 const X = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-season-extra.js').href);
@@ -51,7 +52,7 @@ const HOUR = 3600000, DAY = 86400000;
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
 const PEOPLE = { Ann: {}, Bea: {}, Cal: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Dee: { subPlan: 'max', subUntil: Date.now() + 60 * DAY }, Eli: { subPlan: 'ultra', subUntil: Date.now() + 60 * DAY },
-  Fay: { subPlan: 'plus', subUntil: Date.now() + 60 * DAY }, Root: {}, Coo: { coowner: true }, Ops: { op: true }, Fake: { owner: true }, Ned: {}, Oda: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Pam: {}, Una: {}, Vic: {}, Gus: {}, Hal: {}, Ivy: {}, Jon: { orbs: 900000 }, Kim: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Lou: {}, Max: {}, Lia: {}, Moe: {} };
+  Fay: { subPlan: 'plus', subUntil: Date.now() + 60 * DAY }, Root: {}, Coo: { coowner: true }, Ops: { op: true }, Fake: { owner: true }, Ned: {}, Oda: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Pam: {}, Xan: {}, Una: {}, Vic: {}, Gus: {}, Hal: {}, Ivy: {}, Jon: { orbs: 900000 }, Kim: { subPlan: 'pro', subUntil: Date.now() + 60 * DAY }, Lou: {}, Max: {}, Lia: {}, Moe: {} };
 for (const [name, extra] of Object.entries(PEOPLE)) {
   await db.query('insert into public.accounts (id, data) values ($1, $2)', [uidOf(name), { username: name }]);
   await db.query('insert into public.users (id, data) values ($1, $2)', [name, { username: name, authUid: uidOf(name), orbs: 1000, ...extra }]);
@@ -74,7 +75,7 @@ section('1. The events and their dates');
   check('Christmas Event through the end of December 26', id(ET(2026, 12, 21)) === 'christmas' && id(ET(2026, 12, 26, 23, 59)) === 'christmas');
   check('then the Ball Drop until midnight on New Year\'s', id(ET(2026, 12, 27)) === 'balldrop' && id(ET(2026, 12, 31, 23, 59)) === 'balldrop');
   check('then New Years for two weeks', id(ET(2027, 1, 1)) === 'newyears' && id(ET(2027, 1, 14, 23, 59)) === 'newyears' && id(ET(2027, 1, 15)) === null);
-  check('nothing after that', !H.holidayEventOn(ET(2027, 2, 1)) && !H.limitedShop(ET(2027, 2, 1)).length);
+  check('nothing after that, until February', [ET(2027, 1, 15), ET(2027, 1, 31, 23, 59)].every(t => !H.holidayEventOn(t) && !H.limitedShop(t).length));
   const kinds = ms => ['daily', 'weekly'].map(k => H.dealsFor(k, ms).length).join();
   check('deals: 3 and 3, only daily ones in the Ball Drop, 3 and 3, then none', kinds(ET(2026, 12, 24)) === '3,3' && kinds(ET(2026, 12, 29)) === '3,0' && kinds(ET(2027, 1, 5)) === '3,3' && kinds(ET(2027, 1, 20)) === '0,0');
   check('the Ball Drop\'s deals never have a limited item', [0, 1, 2, 3, 4].every(d => H.dealsFor('daily', ET(2026, 12, 27, 12) + d * DAY, { more: true, better: true }).every(x => x.items.every(i => !H.LIMITED_ID.test(i.id)))));
@@ -156,7 +157,7 @@ section('3. Nothing of New Years or a later pass comes out early');
   const leaks = served.filter(f => /lim_[njlo]_(th|np|pf|bn|pe|dc|mk|bd|ft|ti)_/.test(text[f]) || /The Long Freeze|Unfrozen|Dragonheart|Wildheart/.test(text[f]));
   check('no file on the site names one', leaks.length === 0, leaks);
   // (February's look and effects are files of their own, and only the server's answer says where they are)
-  const own = ['season-lunar.js', 'season-lunar.css', 'season-fx-3.js'], tells = served.filter(f => !own.includes(f) && /season-lunar|(sp|is)-lunar|Lunar New Year|season-fx-3|shop-anim-lanterns/.test(text[f]));
+  const own = ['season-lunar.js', 'season-lunar.css', 'season-fx-3.js', 'season-fx-8.js', 'season-art-8.js', 'event-6.js', 'event-6.css', 'event-6-view.js', 'event-6-games.js', 'event-6-tans.js'], tells = served.filter(f => !own.includes(f) && /season-lunar|(sp|is)-lunar|Lunar New Year|season-fx-3|shop-anim-lanterns/.test(text[f]));
   check('no page mentions February\'s files or its theme', own.every(f => served.includes(f)) && tells.length === 0, tells);
   const ownM = ['season-overgrown.js', 'season-overgrown.css', 'season-fx-4.js'], tellsM = served.filter(f => !ownM.includes(f) && /[Oo]vergrown|season-fx-4|shop-anim-(fireflies|leaves)\b/.test(text[f]));
   check('no page mentions March\'s files or its theme', ownM.every(f => served.includes(f)) && tellsM.length === 0, tellsM);
@@ -462,7 +463,7 @@ section('9. February: Lunar New Year');
   const file = s => ROOT + s.replace('./', '').split('?')[0], page = fs.readFileSync(ROOT + 'script.js', 'utf8');
   check('the files with its look exist', fs.existsSync(file(x.season.look.js)) && fs.existsSync(file(x.season.look.css)), x.season.look);
   const r = await pack('2027-02'), j = await r.json();
-  check('its 28 items are out, kept for a day', r.status === 200 && j.items.length === 28 && j.items.length === LU.LUNAR_PACK.items.length && /max-age=86400/.test(r.headers.get('Cache-Control')));
+  check('its 28 items are out, and the event\'s 32, kept for a day', r.status === 200 && LU.LUNAR_PACK.items.length === 28 && LF.LUNARFEST_ITEMS.length === 32 && j.items.length === 60 && j.event.id === 'lunarfest' && /max-age=86400/.test(r.headers.get('Cache-Control')));
   for (const [m, p] of Object.entries(S.PACKS)) {
     const fx = (await import(pathToFileURL(file(p.fx)).href)).FX, odd = p.items.filter(i => i.fx && !fx[i.fx]).map(i => i.id);
     check(m + ': every drawn effect is in its file', !odd.length, odd);
@@ -482,6 +483,61 @@ section('9. February: Lunar New Year');
   at(ET(2027, 2, 28, 23, 59));
   for (const [n, a] of [['the pass', await season('Kim')], ['the Shop', await call('holiday', { token: T.Kim, action: 'status' })]]) check(`the last minute of February: ${n} says nothing about March`, !/lim_o_|2027-03|[Oo]vergrown|Wildheart/.test(JSON.stringify(a)));
   check('...and its items are still 404', (await pack('2027-03')).status === 404 && (await season('Kim', 'claim', { season: '2027-03', row: 'f', level: 1 })).status === 404);
+}
+
+// ---------------------------------------------------------------- 9a
+section('9a. February: the Lunar New Year Event');
+{
+  let x; const day = (d, h = 12, m = 0) => ET(2027, 2, d, h, m), have = async who => (await season(who)).box.have;
+  at(ET(2027, 1, 31, 23, 59)); const before = [JSON.stringify(await season('Xan')), JSON.stringify(await call('holiday', { token: T.Xan, action: 'status' }))];
+  check('not a word about it one minute before', !before.some(t => /lim_[qt]_|lunarfest|Night Market|lucky envelope|Dragon Dance/.test(t)), before.map(t => (t.match(/lim_[qt]_|lunarfest|Night Market|lucky envelope|Dragon Dance/) || [])[0]));
+  at(day(1, 0)); x = await season('Xan'); check('at midnight on February 1 it is on, until the end of the month', x.event && x.event.id === 'lunarfest' && x.event.endsAt === ET(2027, 3, 1) && x.box.kind === 'envelope' && x.box.riddles.today.length === 0 && x.box.animals.open === 1 && !x.box.newyear, x.event);
+  x = await season('Xan', 'welcome'); check('the welcome gift, once', x.status === 200 && x.box.have === 3 && (await season('Xan', 'welcome')).status === 409, x.box && x.box.have);
+  // deals: the last week's are the first one's again, as deals of their own
+  const deals = (k, ms) => H.dealsFor(k, ms), sig = l => l.map(d => JSON.stringify([d.kind, d.items.map(i => i.id)])).join('|');
+  for (const k of ['daily', 'weekly']) { const d1 = deals(k, day(1)), d21 = deals(k, day(k === 'daily' ? 21 : 22)), d12 = deals(k, day(12)); check('the Last Nights bring February 1\'s ' + k + ' deals back', d1.length === 3 && sig(d1) === sig(d21) && sig(d1) !== sig(d12) && d1.every(d => !d21.some(e => e.id === d.id)), [sig(d1), sig(d21)]); }
+  // the stalls
+  const round = async (who, game, score, ms, from, more = {}) => { at(from); const s = await season(who, 'round_start', { game }); at(from + ms); return { s, e: s.round ? await season(who, 'round_end', { round: s.round, score, ...more }) : {} }; };
+  let g = await round('Xan', 'tiles', 24, 90000, day(2)); check('a stall is shut before its day', g.s.status === 403 && !g.s.round, g.s);
+  g = await round('Xan', 'dumpling', 9, 45500, day(2)); check('nine dumplings: a lucky envelope and a best score', g.e.status === 200 && g.e.gave === 1 && !g.e.best && g.e.box.rounds.find(r => r.id === 'dumpling').best === 9, g.e.gave);
+  g = await round('Xan', 'dumpling', 11, 45500, day(2, 13)); check('...once a day, but a new best counts', g.e.gave === 0 && g.e.best === true);
+  g = await round('Xan', 'dumpling', 999, 45500, day(2, 14)); check('...and never more than a hand can fold', g.e.box.rounds.find(r => r.id === 'dumpling').best <= 80, g.e.box && g.e.box.rounds.find(r => r.id === 'dumpling').best);
+  g = await round('Xan', 'lion', 95, 45500, day(6)); check('the lion dances from the 5th', g.e.gave === 1, g.e.gave);
+  g = await round('Xan', 'tiles', 24, 3000, day(6, 13)); check('a table can\'t be cleared in 3 seconds', g.e.gave === 0, g.e.gave);
+  g = await round('Xan', 'dragon', 25, 60000, day(6, 14)); check('25 pearls with the dragon', g.e.gave === 1 && g.e.box.quests.some(q => q.have === 25), g.e.gave);
+  // tangram: an animal every second day, each counts once
+  g = await round('Xan', 'tangram', 1, 30000, day(3), { at: 1 }); check('the ox, from the 3rd', g.e.gave === 1 && g.e.box.animals.solved.join() === '1', g.e.box && g.e.box.animals);
+  g = await round('Xan', 'tangram', 1, 30000, day(3, 13), { at: 1 }); check('...the second time it gives nothing', g.e.gave === 0 && g.e.again === true);
+  g = await round('Xan', 'tangram', 1, 30000, day(3, 14), { at: 2 }); check('...and the tiger isn\'t there yet', !g.e.gave && (!g.e.box || g.e.box.animals.solved.length === 1), g.e.status);
+  for (const i of [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) g = await round('Xan', 'tangram', 1, 30000, day(24, i + 1), { at: i });
+  check('all twelve: the title', g.e.gave === 1 && g.e.box.animals.solved.length === 12 && g.e.box.animals.title.owned && (await doc('users/Xan')).ownedBadges.includes('lim_t_ti_zodiac'), g.e.box && g.e.box.animals);
+  // riddles
+  at(day(12)); check('no riddles before the 13th', (await season('Xan', 'riddle', { i: 0, pick: 0 })).status >= 400);
+  at(day(13)); x = await season('Xan'); const today = x.box.riddles.today, n0 = x.box.have, right = today.map(q => LF.RIDDLES.find(r => r[0] === q.text)[1]);
+  check('three riddles, and the page isn\'t told the answers', today.length === 3 && today.every(q => q.answers.length === 4 && q.right === undefined && q.picked === undefined), today);
+  x = await season('Xan', 'riddle', { i: 0, pick: today[0].answers.indexOf(right[0]) }); check('a right answer is an envelope', x.riddle.right === true && x.box.have === n0 + 1 && x.box.riddles.solved === 1, x.riddle);
+  x = await season('Xan', 'riddle', { i: 1, pick: (today[1].answers.indexOf(right[1]) + 1) % 4 }); check('a wrong one isn\'t, and shows the right one', x.riddle.right === false && x.box.have === n0 + 1 && x.box.riddles.today[1].right === today[1].answers.indexOf(right[1]), x.riddle);
+  check('one try each', (await season('Xan', 'riddle', { i: 1, pick: today[1].answers.indexOf(right[1]) })).status === 409 && (await season('Xan', 'riddle', { i: 0, pick: 0 })).status === 409 && (await season('Xan', 'riddle', { i: 7, pick: 0 })).status >= 400 && (await season('Xan', 'riddle', { i: 2, pick: 9 })).status >= 400);
+  at(day(14)); x = await season('Xan'); check('new ones the next day', x.box.riddles.today.length === 3 && !x.box.riddles.today.some(q => today.some(o => o.text === q.text)));
+  check('48 different riddles, each with 4 different answers', LF.RIDDLES.length === 48 && new Set(LF.RIDDLES.map(r => r[0])).size === 48 && LF.RIDDLES.every(r => r.length === 5 && new Set(r).size === 5));
+  // New Year's Day
+  at(day(5)); check('no New Year\'s gift the day before', (await season('Bea', 'newyear')).status >= 400); at(day(6, 8)); const o0 = await orbs('Bea'), h0 = await have('Bea'); x = await season('Bea', 'newyear');
+  check('New Year\'s Day: Orbs, two envelopes, the badge', x.status === 200 && (await orbs('Bea')) === o0 + 8888 && x.box.have === h0 + 2 && (await doc('users/Bea')).ownedBadges.includes('lim_t_bd_newyearsday') && x.box.newyear.taken, x.welcomed);
+  check('...once, and only that day', (await season('Bea', 'newyear')).status === 409 && (at(day(7, 0)), (await season('Hal', 'newyear')).status >= 400));
+  // envelopes: opened up to a week after the end
+  at(ET(2027, 3, 3)); const left = await have('Xan'); x = await season('Xan', 'open', { n: 5 }); check('after the end: no more of them, but they can still be opened', left > 5 && x.status === 200 && x.box.have === left - 5 && x.box.earning === false, [left, x.status, x.message]);
+  const buy = id => call('giftshop', { token: T.Jon, to: 'Bea', cat: 'badges', id }); g = [await buy('lim_t_bd_ingot'), await buy('lim_q_bd_kite')]; check('what is in envelopes can\'t be bought, and the Shop\'s items are gone in March', g.every(q => q.status >= 400), g);
+  // Dragon Dance's Owner panel: only the real Owner, never a Co-Owner or a player
+  {
+    let m = 0; await round('Pam', 'dragon', 25, 60000, day(27, 10)); await round('Pam', 'dumpling', 9, 45500, day(27, 11)); const own = (who, more) => season(who, 'fest_owner', more), boxOf = async n => { at(day(27, 12 + ++m * .05)); return (await season(n)).box; }, had = (await boxOf('Pam')).have;
+    for (const n of ['Coo', 'Ops', 'Pam', 'Fake']) { const r = await own(n, { username: 'Pam', what: 'give', n: 5 }); check(`${n} can't give lucky envelopes`, r.status === 403, r); }
+    check('...and nothing came', (await boxOf('Pam')).have === had);
+    let r = await own('Root', { username: 'Pam', what: 'give', n: 10 }), b = await boxOf('Pam'); check('the Owner gives Pam 10', r.status === 200 && /10 lucky envelopes/.test(r.done) && b.have === had + 10, [r, had, b.have]);
+    r = await own('Root', { username: 'Pam', what: 'reset' }); b = await boxOf('Pam'); check('...and resets the record, nothing else', r.status === 200 && !b.rounds.find(q => q.id === 'dragon').best && b.rounds.find(q => q.id === 'dumpling').best > 0 && b.have === had + 10, r);
+    r = await own('Root', { username: 'Root', what: 'give', n: 1 }); check('...and gives themselves one', r.status === 200 && /^You got a lucky envelope/.test(r.done), r);
+    for (const more of [{ username: 'Pam', what: 'give', n: 0 }, { username: 'Pam', what: 'give', n: 1001 }, { username: 'Pam', what: 'give', n: 'x' }, { username: '../x', what: 'give', n: 1 }, { username: 'Pam' }]) { r = await own('Root', more); check('not ' + JSON.stringify(more), r.status === 400, r); }
+    r = await own('Root', { username: 'Nobody_here', what: 'give', n: 1 }); check('nobody with that name', r.status === 404, r);
+  }
 }
 
 // ---------------------------------------------------------------- 9b
@@ -764,7 +820,7 @@ section('11. The Owner\'s test: any date, only for them, and nothing real');
   for (const n of ['Ann', 'Ops', 'Coo', 'Fake']) for (const a of ['test', 'test_go', 'test_stop', 'test_xp', 'test_gifts', 'test_quests', 'test_plus', 'month', 'log']) { const r = await t(n, a, { at: ET(2027, 4, 1), xp: 5, m: '2027-04' }); if (r.status !== 403 || JSON.stringify(r).length > 60) check(`${n} can't use ${a}`, false, r); }
   check('nobody else can use any part of it, not even another Owner', !(await doc('referralCodes/seasontest_Fake')) && !(await doc('referralCodes/seasontest_Coo')));
   await season('Root'); const real = await keep();
-  let x = await t('Root', 'test'); check('the list: 7 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 7 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,easter' && x.events.every(e => e.until > e.from), x.events);
+  let x = await t('Root', 'test'); check('the list: 7 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 7 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,lunarfest,easter' && x.events.every(e => e.until > e.from), x.events);
   check('nothing can be tried before a test runs', (await t('Root', 'test_xp', { xp: 5 })).status === 409 && (await t('Root', 'month', { m: '2027-04' })).status === 409);
   for (const bad of [0, NaN, 'x', ET(2030, 1, 1), ET(2020, 1, 1)]) check(`not a date it takes: ${bad}`, (await t('Root', 'test_go', { at: bad })).status === 400);
   x = await t('Root', 'test_go', { at: ET(2027, 4, 1, 12) }); check('it starts', x.status === 200 && x.on === true);

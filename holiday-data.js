@@ -1,6 +1,6 @@
 // The Shop's event tab (request #128, v4.86; Christmas, Ball Drop and New Years asked 2026-12-21). One file for both
 // sides: the server (functions/_lib/frixion-holiday.js) imports it to decide every price and purchase, and the page
-// imports it (import('./holiday-data.js?v=3')) to draw the tab and the limited items. The deals are made from a fixed seed for each
+// imports it (import('./holiday-data.js?v=4')) to draw the tab and the limited items. The deals are made from a fixed seed for each
 // period, so the server and the page make the very same ones and nothing about them is stored: only each player's
 // uses and upgrades (users/{name}.holiday, written only by the server). Change this file and bump the ?v= the page
 // imports it with.
@@ -236,8 +236,8 @@ const pickType = (kind, t) => {
   return w[w.length - 1][0];
 };
 
-function makeDeal(seed, kind, key, slot, better, catalog, used) {
-  const R = rng(hash32(`${seed}|${kind}|${key}|${slot}`));
+function makeDeal(seed, kind, key, slot, better, catalog, used, like = key) {
+  const R = rng(hash32(`${seed}|${kind}|${like}|${slot}`));
   const tRoll = R(), sRoll = R(), fRoll = R();   // (always drawn first and in this order, whatever the upgrades)
   const pool = catalog.filter(i => i && Number.isInteger(i.price) && i.price > 0 && !used.has(keyOf(i)));
   if (!pool.length) return null;
@@ -291,9 +291,11 @@ function makeDeal(seed, kind, key, slot, better, catalog, used) {
 export function dealsFor(kind, now = Date.now(), upgrades = {}, catalog = dealCatalog(kind, now)) {
   const k = kind === 'weekly' ? 'weekly' : 'daily', up = normHolidayUpgrades(upgrades), key = periodKey(k, now), ev = eventAt(now);
   if (!ev || !ev.deals.includes(k)) return [];
+  // (again: an event's last deals are those of an earlier day or week once more)
+  const start = naturalStart(k, now), back = ev.again && start >= ev.again.from ? 'dw'[k === 'weekly' ? 1 : 0] + ymd(start - ev.again[k] * DAY_MS) + (ev.tag || '') : key;
   const used = new Set(), out = [];
   for (let slot = 0; slot < dealCount(k, up); slot++) {
-    const d = makeDeal(ev.seed, k, key, slot, up.better, catalog, used);
+    const d = makeDeal(ev.seed, k, key, slot, up.better, catalog, used, back);
     if (!d) continue;
     d.items.forEach(i => used.add(keyOf(i)));
     out.push(d);

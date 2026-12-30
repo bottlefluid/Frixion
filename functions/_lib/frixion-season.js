@@ -13,6 +13,8 @@
 //     welcome                        New Years: the welcome gift, once
 //     owner_look { to }              Owner only: how far someone is in the pass that's on
 //     owner_give { to, xp }          Owner only: gives them exactly that much XP
+//     fest_owner { username, what, n }  the real Owner only (Dragon Dance's Owner panel): gives lucky envelopes, or resets
+//                                    someone's record there
 //     test, test_go, test_plus, test_xp, test_gifts, test_quests, test_stop, month, log     the Owner's test (see below)
 //   GET /api/admin/season-items?m=2027-02   what a month adds (its items, effects and theme backgrounds), only once that
 //                                    month has begun (404 before that). Without m: January's, for pages from before that
@@ -38,6 +40,7 @@ import { APRIL, MEADOW_PACK } from './frixion-meadow.js';
 import { MAY, HEIST_PACK } from './frixion-heist.js';
 import { JUNE, SAND_PACK } from './frixion-sandcastle.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
+import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
 import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
@@ -154,7 +157,7 @@ const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === i
 // ---------- Counters ----------
 // (every list a Shop item can end up in. An item counts when it's there: one still on its way could be cancelled again)
 export const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts', 'ownedAvatar'];
-const NOT_BOUGHT = /^lim_[dgjceloahrvb]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const NOT_BOUGHT = /^lim_[dgjceloahrvbt]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
@@ -219,7 +222,7 @@ const GIFTS = {
     { id: 'pass', text: 'Claim a Seasonal Pass reward', need: 1, own: 'claims', gives: 1 },
   ],
 };
-const BOXES = [GIFTS, POPPERS, ...(READY ? [EGGS] : [])];
+const BOXES = [GIFTS, POPPERS, ...(OPEN ? [LUCKY] : []), ...(READY ? [EGGS] : [])];
 const boxAt = now => BOXES.find(b => now >= b.earnFrom && now < b.earnUntil) || null;
 const ROUND_MS = 30000;          // one round of the catching game
 // The game a round is played in: an event has one (round), or several, each with its own time and daily limit (rounds)
@@ -283,7 +286,7 @@ export function advance(raw, ctx) {
   const box = boxAt(now);
   if (box) {
     const x = doc[box.id] = { n: 0, o: 0, q: [], g: 0, r: 0, days: 0, claims: 0, b: cur, ...obj(doc[box.id]) };
-    if (x.dk !== today) { if (box.daily || !x.dk) x.days++; x.dk = today; if (box.daily) { x.g = 0; x.r = 0; x.gd = {}; if (box.hunt) { x.fd = []; x.tk = dayKinds(box.hunt, x.kd || []); } x.n += box.free; if (box.free) news.push({ text: 'Today\'s party popper', gives: box.free, kind: box.kind }); } }
+    if (x.dk !== today) { if (box.daily || !x.dk) x.days++; x.dk = today; if (box.daily) { x.g = 0; x.r = 0; x.gd = {}; if (box.stalls) x.rd = {}; if (box.hunt) { x.fd = []; x.tk = dayKinds(box.hunt, x.kd || []); } x.n += box.free; if (box.free) news.push({ text: 'Today\'s party popper', gives: box.free, kind: box.kind }); } }
     const fromGames = Math.min(box.games.max, Math.floor((box.daily ? got : since(x.b, 'tot')) / box.games.per));
     if (fromGames > x.g) { news.push({ text: 'Orbs from games', gives: fromGames - x.g, kind: box.kind }); x.n += fromGames - x.g; x.g = fromGames; }
   }
@@ -309,12 +312,12 @@ function boxQuests(out, now) {
   if (box.allDone && x.q.length >= box.quests.length && !x.all) { x.all = true; out.items.push(box.allDone); out.news.push({ text: box.allText || 'Every resolution kept', item: box.allDone }); }
 }
 // what in the document is worth a write (the counters alone are, once they've changed)
-const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && d.w && [d.w.k, d.w.done], d && d.x, d && d.y, d && d.h, d && d.c, d && d.p]);
+const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && d.w && [d.w.k, d.w.done], d && d.x, d && d.y, d && d.h, d && d.n, d && d.c, d && d.p]);
 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK };
+export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS], event: LUNARFEST } : LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({
@@ -372,7 +375,8 @@ function viewOf(doc, ctx, news = []) {
       kind: box.kind, have: Math.max(0, num(x.n) - num(x.o)), earned: num(x.n), opened: num(x.o), earning, earnUntil: box.earnUntil, openUntil: box.openUntil,
       items: box.items.map(id => ({ cat: (limitedItemById(id) || {}).cat, id, owned: owned(id) })), nextItem: box.items.every(owned) ? 0 : box.every - (num(x.o) % box.every),
       games: { per: box.games.per, max: box.games.max, got: num(x.g), daily: box.daily }, ...(box.round ? { round: { game: box.round.game, max: box.round.max, got: num(x.r), daily: box.daily, tiers: box.round.tiers, ms: ROUND_MS } } : {}),
-      ...(box.rounds ? { rounds: Object.entries(box.rounds).map(([id, r]) => ({ id, ms: r.ms, max: r.max, got: num(obj(x.gd)[id]), tiers: r.tiers })) } : {}),
+      ...(box.rounds ? { rounds: Object.entries(box.rounds).map(([id, r]) => ({ id, ms: r.ms, max: r.max, got: num(obj(x.gd)[id]), tiers: r.tiers, ...(box.best ? { best: num(obj(x.bs)[id]) } : {}), ...(box.stalls ? { from: box.stalls[id] } : {}) })) } : {}),
+      ...(box.stalls ? stallsView(box, x, ctx.name, now, owned) : {}),
       ...(box.arms ? { arms: { carrots: num(x.ca), guns: box.arms.guns.map((g, i) => ({ id: g.id, name: g.name, price: g.price, top: g.top, owned: !i || (x.gu || []).includes(g.id) })) } } : {}),
       ...(box.hunt ? { hunt: huntView(box.hunt, x, ctx.name, now, owned) } : {}),
       quests: box.quests.map(q => ({ id: q.id, text: q.text, need: q.need, have: x.have ? x.have[q.id] || 0 : 0, gives: q.gives, orbs: q.orbs || 0, done: (x.q || []).includes(q.id) })),
@@ -383,6 +387,13 @@ function viewOf(doc, ctx, news = []) {
   if (ev && ev.id === 'balldrop') res.popper = { ready: doc.p !== today, nextAt: dayStart(now) + DAY };
   return res;
 }
+// The night market: today's riddles (with your answer and, only then, the right one), the zodiac animals and New Year's Day
+const dayRiddles = (name, now) => { const d = riddleDay(now); return d < 0 ? null : riddlesOf(d, rng(hash32(`riddle|${name}|${d}`))); };
+const stallsView = (box, x, name, now, owned) => ({
+  riddles: { from: box.stalls.riddles, endsAt: dayStart(now) + DAY, solved: num(x.rl), today: (dayRiddles(name, now) || []).map((q, i) => { const p = obj(x.rd)[i]; return { text: q.text, answers: q.answers, ...(Number.isInteger(p) ? { picked: p, right: q.right } : {}) }; }) },
+  animals: { names: box.animals, open: animalsOut(now), next: animalsOut(now) < box.animals.length ? box.earnFrom + animalsOut(now) * 2 * DAY : 0, solved: x.tg || [], title: { cat: 'titles', id: box.zodiac, owned: owned(box.zodiac) } },
+  ...(now >= box.newyear.from && now < box.newyear.until ? { newyear: { taken: !!x.ny, orbs: box.newyear.orbs, gives: box.newyear.gives, item: box.newyear.item } } : {}),
+});
 const huntView = (hunt, x, name, now, owned) => ({
   endsAt: dayStart(now) + DAY, all: hunt.all, total: num(x.ft),
   today: spotsOf(hunt, name, now).map((s, i) => ({ key: s.key, hint: s.hint, kind: num((x.tk || [])[i]), found: (x.fd || []).includes(s.id) })),
@@ -420,11 +431,13 @@ export async function seasonRoute(env, body, deps) {
   // One go at it: reads everything, brings the document up to now, lets `act` change it, and saves it all together.
   // act(c) may set c.orbs, c.units and c.items (what to give) and returns what to add to the answer.
   const allOf = SEASONS.find(s => s.goals && s.goals.of === 'all' && now >= s.from && now < s.until + CLAIM_AFTER) || null;
+  let envBack = 0;     // (Orbs of your Red Envelopes that nobody took: they come back with the first status after their day)
   async function go(act, giving) {
     for (let t = 0; t < 6; t++) {
       const [prof, kept, dayDoc, guDoc, eggDoc, wDoc, hkDoc, allDoc] = await fsGetMany(env, [`users/${me.name}`, path, `orbDays/${me.name}`, gubbyUserPath(me.name), `eggs/${me.name}`, walletPath(me.name), hackUserPath(me.name), ...(allOf ? [allPath(allOf.id)] : [])]);
       const T = test && testIn(kept), sDoc = T ? { data: T.data.doc } : kept, D = T && testDay(T, dayDoc && dayDoc.data, now);
       if (test && !T) fail(409, 'The test is over.');
+      if (!T && !act && !envBack && deps.envelopesBack && Object.values(obj(kept && kept.data.re)).some(x => now >= x)) { envBack = await deps.envelopesBack(env, me.name, now) || -1; continue; }
       const real = await resolveEffectiveUser(env, me.name, mine(prof, me)), u = T ? testUser(real, T) : real;
       if (giving) {
         assertNotBricked(u, wDoc && wDoc.data);
@@ -443,7 +456,7 @@ export async function seasonRoute(env, body, deps) {
       count();
       const extra = act ? await act(c) : null;
       if (act) { boxQuests(c, now); count(); }
-      const answer = () => ({ recap: deps.yearOver ? deps.yearOver(now) : 0, ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items) : u }, a.news), ...(T ? { test: { on: true, plus: !!ctx.plan && ctx.plan.rank >= PLUS_RANK } } : {}), ...(extra || {}) });
+      const answer = () => ({ recap: deps.yearOver ? deps.yearOver(now) : 0, ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items) : u }, a.news), ...(T ? { test: { on: true, plus: !!ctx.plan && ctx.plan.rank >= PLUS_RANK } } : {}), ...(envBack > 0 ? { envelopesBack: envBack, note: `${envBack.toLocaleString('en-US')} Orbs from your Red Envelopes weren't opened. You have them back.` } : {}), ...(extra || {}) });
       if (T) { if (await saveTest(env, me.name, T, { doc: a.doc, t: D.t, items: [...new Set([...(T.data.items || []), ...c.items])] }, deps)) return answer(); continue; }
       if (gist(a.doc) === before && !c.orbs && !c.units && !c.items.length) return answer();
       const writes = [setDocWrite(env, path, a.doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })];
@@ -589,6 +602,25 @@ export async function seasonRoute(env, body, deps) {
     fail(409, 'Frixion is busy. Try again.');
   }
 
+  // Dragon Dance's Owner panel: lucky envelopes for a player, or their record back to nothing. Only the real Owner.
+  if (action === 'fest_owner') {
+    if (!deps.isRoot(env, me.name)) fail(403, 'Owner only.');
+    const to = String(b.username || '').trim(), reset = b.what === 'reset', n = Math.floor(Number(b.n)), box = boxAt(now);
+    if (!deps.USERNAME.test(to)) fail(400, 'Enter a username.');
+    if (!box || !box.stalls) fail(410, 'The event isn\'t open right now.');
+    if (!reset && !(b.what === 'give' && n >= 1 && n <= 1000)) fail(400, 'Enter a number from 1 to 1,000.');
+    const change = x => { if (reset) { const bs = { ...obj(x.bs) }; delete bs.dragon; x.bs = bs; } else x.n = Math.min(999999, num(x.n) + n); return x; };
+    const said = who => (reset ? `${who === me.name ? 'Your' : who + '\'s'} record is reset.` : `${who === me.name ? 'You' : who} got ${n === 1 ? 'a lucky envelope' : n.toLocaleString('en-US') + ' lucky envelopes'}.`);
+    if (to.toLowerCase() === me.name.toLowerCase()) return go(c => { change(c.doc[box.id]); return { done: said(me.name) }; });
+    for (let t = 0; t < 6; t++) {
+      const [them, sDoc] = await fsGetMany(env, [`users/${to}`, seasonPath(to)]);
+      if (!them || them.data.terminated === true) fail(404, 'No account has that username.');
+      const doc = normDoc(sDoc && sDoc.data); doc[box.id] = change({ ...obj(doc[box.id]) });
+      if (await fsCommit(env, [setDocWrite(env, seasonPath(to), doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })])) return { done: said(to) };
+    }
+    fail(409, 'Frixion is busy. Try again.');
+  }
+
   // A step of March's hidden path: the solution is played through here
   if (action === 'solve') {
     const season = seasonAt(now), n = Math.floor(Number(b.step));
@@ -647,12 +679,13 @@ export async function seasonRoute(env, body, deps) {
       if (!x) fail(410, 'That game isn\'t open right now.');
       const game = gameOf(box, String(b.game || ''));
       if (!game) fail(404, 'There\'s no such game.');
+      if (box.stalls && now < box.stalls[String(b.game)]) fail(403, 'That stall isn\'t open yet.');
       x.rs = { id, at: now, ...(box.rounds ? { g: String(b.game) } : {}) };
       return { round: id, ms: game.ms };
     });
   }
   if (action === 'round_end') {
-    const score = Math.max(0, Math.min(999, Math.floor(Number(b.score)) || 0));
+    let score = Math.max(0, Math.min(999, Math.floor(Number(b.score)) || 0));
     return go(c => {
       const box = boxAt(now), x = box && c.doc[box.id];
       if (!x || !x.rs || x.rs.id !== String(b.round || '')) fail(409, 'That round doesn\'t count. Start a new one.');
@@ -660,6 +693,19 @@ export async function seasonRoute(env, body, deps) {
       x.rs = null;
       if (!game) fail(409, 'That round doesn\'t count. Start a new one.');
       if (took < (game.min || game.ms - 2000) || took > game.ms + 90000) return { gave: 0, score, late: took > game.ms };
+      if (game.rate) score = Math.min(score, Math.floor(took / 1000 * game.rate));
+      // (the zodiac animals: each one counts once, and only those that are out)
+      if (box.animals && id === 'tangram') {
+        const at = Math.floor(Number(b.at)), had = x.tg || [];
+        if (!score || !(at >= 0) || at >= animalsOut(now)) return { gave: 0, score: 0 };
+        x.won = num(x.won) + 1; if (!(x.gk || []).includes(id)) x.gk = [...(x.gk || []), id]; x.games = x.gk.length;
+        if (had.includes(at)) return { gave: 0, score: 1, again: true };
+        x.tg = [...had, at].sort((p, q) => p - q); x.tn = x.tg.length; x.n++;
+        if (x.tn === box.animals.length) { c.items.push(box.zodiac); c.news.push({ text: 'All 12 zodiac animals', item: box.zodiac }); }
+        return { gave: 1, score: 1 };
+      }
+      let best = false;
+      if (box.best) { if (score > num(obj(x.bs)[id])) { best = num(obj(x.bs)[id]) > 0; x.bs = { ...obj(x.bs), [id]: score }; } if (id === 'dragon') x.pl = num(x.pl) + score; }
       const tier = game.tiers.filter(([s]) => score >= s).pop(), had = box.rounds ? num(obj(x.gd)[id]) : x.r, gives = tier && had < game.max ? tier[1] : 0;
       if (gives) { if (box.rounds) x.gd = { ...obj(x.gd), [id]: had + 1 }; else x.r++; x.n += gives; }
       if (tier && box.rounds) { x.won = num(x.won) + 1; if (!(x.gk || []).includes(id)) x.gk = [...(x.gk || []), id]; x.games = x.gk.length; }
@@ -669,7 +715,7 @@ export async function seasonRoute(env, body, deps) {
         x.ca = Math.min(99999, num(x.ca) + got);
         return { gave: gives, score, carrots: got };
       }
-      return { gave: gives, score };
+      return { gave: gives, score, ...(best ? { best: true } : {}) };
     });
   }
 
@@ -702,6 +748,32 @@ export async function seasonRoute(env, body, deps) {
       if (done) { c.items.push(hunt.done); c.news.push({ text: `All ${hunt.kinds.length} painted eggs found`, item: hunt.done }); }
       return { found: { kind, name: hunt.kinds[kind], fresh, have: (x.kd || []).length, today: x.fd.length, all } };
     }, 'pick that up');
+  }
+
+  // One of today's three lantern riddles: one try each
+  if (action === 'riddle') {
+    const i = Number(b.i), pick = Number(b.pick);
+    return go(c => {
+      const box = boxAt(now), x = box && box.stalls && c.doc[box.id], today = x && dayRiddles(me.name, now);
+      if (!today) fail(410, 'There are no riddles right now.');
+      if (!today[i] || !Number.isInteger(pick) || pick < 0 || pick > 3) fail(400, 'Pick an answer.');
+      if (Number.isInteger(obj(x.rd)[i])) fail(409, 'You already answered that one.');
+      const right = today[i].right === pick;
+      x.rd = { ...obj(x.rd), [i]: pick };
+      if (right) { x.rl = num(x.rl) + 1; x.n++; }
+      return { riddle: { right, answer: today[i].right, gave: right ? 1 : 0 } };
+    }, 'answer that');
+  }
+
+  if (action === 'newyear') {
+    const box = boxAt(now), w = box && box.newyear;
+    if (!w || now < w.from || now >= w.until) fail(410, 'That\'s only here on New Year\'s Day.');
+    return go(c => {
+      const x = c.doc[box.id];
+      if (x.ny) fail(409, 'You already opened it.');
+      x.ny = true; x.n += w.gives; c.orbs += w.orbs; c.items.push(w.item);
+      return { welcomed: { orbs: w.orbs, gives: w.gives, item: { cat: limitedItemById(w.item).cat, id: w.item } } };
+    }, 'open that');
   }
 
   if (action === 'pop') {

@@ -1,7 +1,7 @@
 // The Easter Event all over Frixion: five painted eggs are hidden each day. season-pass.js loads this file (and event-5.css)
 // once the server says the event is on. The server picks the five places and gives each a code (frixion-season.js, spotKey);
 // here is where on the page such a place is. An egg looks out from behind a card or a row, a click collects it.
-import { hash32, rng } from './holiday-data.js?v=3';
+import { hash32, rng } from './holiday-data.js?v=4';
 import { egg, DESIGNS } from './season-art-5.js?v=1';
 
 // place -> [the list it hides in, a part that has to be there as well]. In a list whose parts don't lie under each other
