@@ -39,9 +39,10 @@ import { MARCH, OVERGROWN_PACK } from './frixion-overgrown.js';
 import { APRIL, MEADOW_PACK } from './frixion-meadow.js';
 import { MAY, HEIST_PACK } from './frixion-heist.js';
 import { JUNE, SAND_PACK } from './frixion-sandcastle.js';
+import { JULY, HORIZON_PACK } from './frixion-horizon.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
 import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
-import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares } from './frixion-season-extra.js';
+import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -100,7 +101,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -112,8 +113,9 @@ const XP_MULT = { ultra: 1.5, max: 2 };
 // every ENDLESS.xp more is ENDLESS.orbs again, the same for everyone.
 export const ENDLESS = { xp: 250, orbs: 2500 };
 
-// XP for one level: 50 each for the first five, 100 for the next five, then a little more every few levels (grow)
-export const xpNeed = (lv, season) => (lv <= 5 ? 50 : lv <= 10 ? 100 : 100 + season.grow[0] * Math.ceil((lv - 10) / season.grow[1]));
+// XP for one level: 50 each for the first five, 100 for the next five, then a little more every few levels (grow: how much
+// more, after how many levels, and what stands in for the 100 when a pass has very many levels)
+export const xpNeed = (lv, season) => { const [more, every, base = 100] = season.grow; return lv <= 5 ? 50 : lv <= 10 ? base : base + more * Math.ceil((lv - 10) / every); };
 export function levelOf(xp, season) {
   const max = season.levels, need = lv => xpNeed(lv, season);
   let level = 0, into = Math.floor(Math.max(0, Number(xp) || 0) + 1e-6);
@@ -157,7 +159,7 @@ const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === i
 // ---------- Counters ----------
 // (every list a Shop item can end up in. An item counts when it's there: one still on its way could be cancelled again)
 export const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts', 'ownedAvatar'];
-const NOT_BOUGHT = /^lim_[dgjceloahrvbt]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const NOT_BOUGHT = /^lim_[dgjceloahrvbtw]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
@@ -317,7 +319,7 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS], event: LUNARFEST } : LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK };
+export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS], event: LUNARFEST } : LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK, '2027-07': HORIZON_PACK };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({
@@ -454,27 +456,41 @@ export async function seasonRoute(env, body, deps) {
         c.all = ctx.all = !allOf ? 0 : T ? num(T.data.all) + num((a.doc.s[allOf.id] || {}).c) : num(allDoc && allDoc.data.n) + up;
       };
       count();
+      // July's growing items follow the level (also when the pass ended before you came back)
+      const grown = [], older = new Set(), grow = () => {
+        for (const x of SEASONS) {
+          const g = x.grows && now >= x.from && (a.doc.s[x.id] || gameXpOf(ctx.day, x.id)) && growTo(x, seasonState(a.doc, x.id), levelOf(totalXp(a.doc, x.id, ctx.day), x).level);
+          if (!g) continue;
+          for (const id of Object.values(g.off).flat()) older.add(id);
+          c.items = [...c.items.filter(id => !older.has(id)), ...g.on]; c.news.push({ note: g.text }); grown.push(g);
+        }
+      };
+      grow();
       const extra = act ? await act(c) : null;
-      if (act) { boxQuests(c, now); count(); }
-      const answer = () => ({ recap: deps.yearOver ? deps.yearOver(now) : 0, ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items) : u }, a.news), ...(T ? { test: { on: true, plus: !!ctx.plan && ctx.plan.rank >= PLUS_RANK } } : {}), ...(envBack > 0 ? { envelopesBack: envBack, note: `${envBack.toLocaleString('en-US')} Orbs from your Red Envelopes weren't opened. You have them back.` } : {}), ...(extra || {}) });
-      if (T) { if (await saveTest(env, me.name, T, { doc: a.doc, t: D.t, items: [...new Set([...(T.data.items || []), ...c.items])] }, deps)) return answer(); continue; }
+      if (act) { boxQuests(c, now); count(); grow(); }
+      const answer = () => ({ recap: deps.yearOver ? deps.yearOver(now) : 0, ...viewOf(a.doc, { ...ctx, u: c.items.length ? withItems(u, c.items, older) : u }, a.news), ...(T ? { test: { on: true, plus: !!ctx.plan && ctx.plan.rank >= PLUS_RANK } } : {}), ...(envBack > 0 ? { envelopesBack: envBack, note: `${envBack.toLocaleString('en-US')} Orbs from your Red Envelopes weren't opened. You have them back.` } : {}), ...(extra || {}) });
+      if (T) { if (await saveTest(env, me.name, T, { doc: a.doc, t: D.t, items: [...new Set([...(T.data.items || []), ...c.items])].filter(id => !older.has(id)) }, deps)) return answer(); continue; }
       if (gist(a.doc) === before && !c.orbs && !c.units && !c.items.length) return answer();
       const writes = [setDocWrite(env, path, a.doc, sDoc ? { updateTime: sDoc.updateTime } : { exists: false })];
       const tf = [], byField = {}, fields = {};
       if (c.orbs > 0 && !infinite(u)) tf.push({ fieldPath: 'orbs', increment: enc(c.orbs) });
       for (const id of c.items) { const f = fieldOf(id); if (f && !ownsItem(u, id)) (byField[f] = byField[f] || []).push(id); }
+      for (const g of grown) {
+        for (const [f, ids] of Object.entries(g.off)) { const gone = ids.filter(id => listOf(u, f).includes(id)); if (gone.length) tf.push({ fieldPath: f, removeAllFromArray: { values: gone.map(x => enc(x)) } }); }
+        for (const w of g.wear) if (w.from.includes(u[w.field])) fields[w.field] = enc(w.to);     // (whoever wears it goes on wearing it)
+      }
       for (const [f, ids] of Object.entries(byField)) tf.push({ fieldPath: f, appendMissingElements: { values: ids.map(x => enc(x)) } });
       if (byField.ownedBadges && !Array.isArray(u.equippedBadges)) fields.equippedBadges = encAny(listOf(u, 'ownedBadges'));   // (as the Shop's buy does)
       if (up) writes.push({ transform: { document: docName(env, allPath(allOf.id)), fieldTransforms: [{ fieldPath: 'n', increment: enc(up) }] } });
       const name = docName(env, `users/${me.name}`);
       if (Object.keys(fields).length) writes.unshift({ update: { name, fields }, updateMask: { fieldPaths: Object.keys(fields) }, updateTransforms: tf, currentDocument: { updateTime: prof.updateTime } });
-      else if (tf.length) writes.unshift({ transform: { document: name, fieldTransforms: tf }, currentDocument: { exists: true } });
+      else if (tf.length) writes.unshift({ transform: { document: name, fieldTransforms: tf }, currentDocument: older.size ? { updateTime: prof.updateTime } : { exists: true } });
       if (c.units > 0) writes.push(...await gubbyCreditWrites(env, me.name, u, BigInt(c.units), c.title || 'Seasonal Pass reward'));
       if (await fsCommit(env, writes)) return answer();
     }
     return fail(409, 'Frixion is busy. Try again.');
   }
-  const withItems = (u, ids) => { const n = { ...u }; for (const id of ids) { const f = fieldOf(id); if (f && !listOf(n, f).includes(id)) n[f] = [...listOf(n, f), id]; } return n; };
+  const withItems = (u, ids, off) => { const n = { ...u }; if (off.size) for (const f of OWNED) if (Array.isArray(n[f])) n[f] = n[f].filter(id => !off.has(id)); for (const id of ids) { const f = fieldOf(id); if (f && !listOf(n, f).includes(id)) n[f] = [...listOf(n, f), id]; } return n; };
 
   if (action === 'status') return go();
 

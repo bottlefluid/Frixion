@@ -110,7 +110,8 @@
   const boxName = (kind, n) => (kindEvent(kind) ? kindEvent(kind).names[n === 1 ? 0 : 1] : kind === 'popper' ? (n === 1 ? 'party popper' : 'party poppers') : (n === 1 ? 'gift' : 'gifts'));
   const xpText = n => `${Math.floor(n).toLocaleString()} XP`;
   function tell(j, before) {
-    const news = Array.isArray(j.news) ? j.news : [];
+    const all = Array.isArray(j.news) ? j.news : [], news = all.filter(n => !n.note);
+    all.forEach(n => { if (n.note) say(n.note); });
     if (news.length && news.length <= 2) {
       news.forEach(n => {
         const got = [n.gives ? `+${n.gives} ${boxName(n.kind, n.gives)}` : '', n.orbs ? `+${fmtOrbs(n.orbs)} Orbs` : '', n.xp ? `+${xpText(n.xp)}` : ''].filter(Boolean).join(', ');

@@ -454,7 +454,7 @@ function chooseNext(lv) {
 }
 // What a month's own part (LOOK.extra and LOOK.wire in its file) works with: the element is .sp-own, own() its memory
 const OWN = {
-  F, num, plural, say, once: (b, f) => once(b, f), esc: v => esc(v), orbs: n => fmtOrbs(n), rewardArt, rewardName, tileArt, itemOf, kindOf, CHECK, LOCK, still: () => fxStill(), stills: el => wireFxPreviews(el), own: () => P.own, busy: () => !!P.busy, paint: () => paintPass(), pickLevels, tookAt, stateOf, rewardAt,
+  F, num, plural, say, once: (b, f) => once(b, f), esc: v => esc(v), orbs: n => fmtOrbs(n), rewardArt, rewardName, tileArt, itemOf, kindOf, CHECK, LOCK, still: () => fxStill(), stills: el => wireFxPreviews(el), own: () => P.own, wearing, me: () => displayNameOf(myProfile), face: (size, deco) => avatarHTML(size, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, deco), busy: () => !!P.busy, paint: () => paintPass(), pickLevels, tookAt, stateOf, rewardAt,
   claim, call: async (action, body) => { const j = await F.call(action, body); if (j.got) markOwned(j.got.items); return j; }, behind,
   got: (g, title) => { const list = g.items.map(i => ({ t: 'item', ...i })); if (g.orbs) list.push({ t: 'orbs', n: g.orbs }); if (g.gubby) list.push({ t: 'gubby', n: g.gubby }); showGot(list, title); },
 };
@@ -817,7 +817,7 @@ document.addEventListener('click', e => {
   else if (act === 'claim-prev') claim({ action: 'claim_all', season: F.state().prev.id });
   else if (act === 'plans') openPremiumModal();
   else if (act === 'left' || act === 'right') { const t = P.el.querySelector('.sp-track'); t.scrollBy({ left: (act === 'left' ? -1 : 1) * t.clientWidth * .75, behavior: fxStill() ? 'auto' : 'smooth' }); }
-  else if (act === 'wear') once(b, async () => { await equipShopItem(b.dataset.cat, b.dataset.id, !!b.dataset.off); if (over && over.el.contains(b)) { if (wearing({ cat: b.dataset.cat, id: b.dataset.id })) { b.textContent = 'Equipped'; b.dataset.sv = ''; } } else if (passShown() && P.sel) pick(P.sel.row, P.sel.lv, P.look); });
+  else if (act === 'wear') once(b, async () => { await equipShopItem(b.dataset.cat, b.dataset.id, !!b.dataset.off); if (over && over.el.contains(b)) { if (wearing({ cat: b.dataset.cat, id: b.dataset.id })) { b.textContent = 'Equipped'; b.dataset.sv = ''; } } else if (passShown() && b.closest('.sp-own')) paintPass(); else if (passShown() && P.sel) pick(P.sel.row, P.sel.lv, P.look); });
   else if (act === 'close') closeOver();
   else if (act === 'open') openBoxes(b.dataset.kind, num(b.dataset.n) || 1);
   else if (act === 'play') playGame();

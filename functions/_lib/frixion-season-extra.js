@@ -10,6 +10,8 @@
 //   dig     June: a field with as many squares as the pass has levels. Every level is one dig, and you pick the square. Where
 //           everything lies is rolled once for each player and kept in their document, so the page only ever learns what's
 //           under a square after it was dug up. Whoever finishes the pass has dug up all of it
+//   grow    July: items everyone gets at level 1 that change their look at the levels in `at`. Each look is a limited item of its
+//           own, and you only ever have the newest one: the server swaps it, also where you wear it
 // Server-only, like the months themselves: the page learns about all of it from the status answer.
 import { hash32, rng } from '../../holiday-data.js';
 
@@ -23,16 +25,16 @@ export function extraReward(season, row, n) {
   return !x ? null : x.item ? { t: 'item', id: x.item } : x.units ? { t: 'gubby', units: x.units } : { t: 'orbs', n: x.orbs };
 }
 // Every limited item a season has beside its two rows and its title
-export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : [])];
+export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : []), ...(season.grows ? season.grows.items.flatMap(x => x.looks) : [])];
 
 // ---------- What a player's document keeps of it ----------
 // c: the level already added to everyone's total. g: goals claimed. h: steps of the path opened. m: what was chosen, by level.
 // gh / gk: Golden Hours you were there for, and the last one's day. dg: the squares dug up, in that order. df: what lies where
-// (at: the first square of each find, o: what the other squares hold, a letter each)
+// (at: the first square of each find, o: what the other squares hold, a letter each). v: the look of the growing items you have
 export function keptExtras(v) {
   const o = {};
   if (Array.isArray(v.g)) o.g = v.g.filter(n => Number.isInteger(n) && n > 0);
-  for (const k of ['c', 'h', 'gh', 'gk']) if (v[k] !== undefined) o[k] = Math.floor(num(v[k]));
+  for (const k of ['c', 'h', 'gh', 'gk', 'v']) if (v[k] !== undefined) o[k] = Math.floor(num(v[k]));
   if (v.m && typeof v.m === 'object' && !Array.isArray(v.m)) o.m = Object.fromEntries(Object.entries(v.m).filter(([k, id]) => /^\d+$/.test(k) && typeof id === 'string'));
   if (Array.isArray(v.dg)) o.dg = [...new Set(v.dg.filter(n => Number.isInteger(n) && n >= 0))];
   if (v.df && Array.isArray(v.df.at) && v.df.at.every(n => Number.isInteger(n) && n >= 0) && typeof v.df.o === 'string') o.df = { at: v.df.at, o: v.df.o };
@@ -109,6 +111,24 @@ export function digUp(season, st, list, roll) {
   return out;
 }
 export const closedSquares = (season, st) => Array.from({ length: season.dig.w * season.dig.h }, (_, i) => i).filter(i => !(st.dg || []).includes(i));
+
+// ---------- Growing Items ----------
+// season.grows: { at: the level each look begins at, places: what each one shows, items: [{ name, field, wear, looks: [ids] }] }
+// (field: the list on your profile they are in, wear: what you have equipped of that kind)
+export const lookAt = (season, level) => (season.grows ? season.grows.at.filter(lv => level >= lv).length : 0);
+// Brings the growing items of one season up to a level. -> null, or { off: { field: [older looks] }, on: [new ones], wear: { from, to }, text }.
+// Only ever forward, and each look is given once: whoever deletes theirs gets the next look, but not the same one again
+export function growTo(season, st, level) {
+  const to = lookAt(season, level), had = Math.floor(num(st.v));
+  if (to <= had) return null;
+  st.v = to;
+  const { items, places, at } = season.grows;
+  return {
+    off: Object.fromEntries(items.map(x => [x.field, x.looks.slice(0, to - 1)])), on: items.map(x => x.looks[to - 1]),
+    wear: items.map(x => ({ field: x.wear, from: x.looks.slice(0, to - 1), to: x.looks[to - 1] })),
+    text: `Level ${at[to - 1]}. ${had ? `Your Growing Items now show ${places[to - 1]}.` : `You got ${items.map(x => `the ${x.name}`).join(' and ')}.`}`,
+  };
+}
 
 // ---------- The puzzles of the hidden path ----------
 // Each kind: make(n, how much it is mixed, R) -> what the page gets, and key: one way to solve it (only for the tests).
@@ -196,5 +216,6 @@ export function extraView(season, st, { name, level, all, now }, show) {
     };
     out.own = out.dig.left;     // (what waits in the month's own part: the number at the Seasonal Pass's button counts it)
   }
+  if (season.grows) { const { at, places, items } = season.grows; out.grow = { at, places, look: lookAt(season, level), items: items.map(x => ({ name: x.name, looks: x.looks.map(id => show({ t: 'item', id })) })) }; }
   return out;
 }

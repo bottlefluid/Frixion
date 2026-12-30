@@ -161,10 +161,12 @@ section('3. Nothing of New Years or a later pass comes out early');
   check('no page mentions February\'s files or its theme', own.every(f => served.includes(f)) && tells.length === 0, tells);
   const ownM = ['season-overgrown.js', 'season-overgrown.css', 'season-fx-4.js'], tellsM = served.filter(f => !ownM.includes(f) && /[Oo]vergrown|season-fx-4|shop-anim-(fireflies|leaves)\b/.test(text[f]));
   check('no page mentions March\'s files or its theme', ownM.every(f => served.includes(f)) && tellsM.length === 0, tellsM);
-  const ownV = ['season-heist.js', 'season-heist.css', 'season-fx-6.js', 'season-art-6.js'], tellsV = served.filter(f => ![...ownV, 'season-art-7.js'].includes(f) && /[Hh]eist|season-(fx|art)-6|lim_v_|shop-anim-(laserbeams|planlines|golddust)/.test(text[f]));
+  const ownV = ['season-heist.js', 'season-heist.css', 'season-fx-6.js', 'season-art-6.js'], tellsV = served.filter(f => ![...ownV, 'season-art-7.js', 'season-art-9.js'].includes(f) && /[Hh]eist|season-(fx|art)-6|lim_v_|shop-anim-(laserbeams|planlines|golddust)/.test(text[f]));
   check('no page mentions May\'s files or its theme', ownV.every(f => served.includes(f)) && tellsV.length === 0, tellsV);
   const ownB = ['season-sandcastle.js', 'season-sandcastle.css', 'season-fx-7.js', 'season-art-7.js'], tellsB = served.filter(f => !ownB.includes(f) && /season-sandcastle|sp-sandcastle|Treasure Dig|season-(fx|art)-7|lim_b_|shop-anim-(lagoonlight|eveningswell|glowtide)/.test(text[f]));
   check('no page mentions June\'s files or its part', ownB.every(f => served.includes(f)) && tellsB.length === 0, tellsB);
+  const ownW = ['season-horizon.js', 'season-horizon.css', 'season-fx-9.js', 'season-art-9.js'], tellsW = served.filter(f => !ownW.includes(f) && /season-horizon|sp-horizon|Growing Items|season-(fx|art)-9|lim_w_|shop-anim-(slowstars|reddust|gasrings)/.test(text[f]));
+  check('no page mentions July\'s files or its part', ownW.every(f => served.includes(f)) && tellsW.length === 0, tellsW);
   at(ET(2027, 1, 1));
   r = await raw('season-items'); const j = await r.json();
   check('at midnight they\'re all there', r.status === 200 && j.items.length === NY.NEWYEAR_ITEMS.length && j.items.length >= 70 && /max-age=86400/.test(r.headers.get('Cache-Control')));
@@ -335,7 +337,7 @@ section('5c. Giving XP: the Owner only');
   for (const [say, n] of [['Inf', 'Inf'], ['a number with 400 digits', '9'.repeat(400)], ['more on top of it', '5']]) { r = await give('Root', 'Vic', n); check(`${say}: the pass is full, and still counts right`, r.status === 200 && r.full === true && r.xp.total === Number.MAX_SAFE_INTEGER && r.xp.level === 50, r); }
   x = await season('Vic'); check('...also with the XP of a quest on top', x.status === 200 && Number.isSafeInteger(x.xp.total) || x.xp.total >= Number.MAX_SAFE_INTEGER, x.xp);
   got = await season('Vic', 'claim_all', { season: '2026-12' }); check('...and it can be claimed', got.status === 200 && got.got.orbs > 9e16 - 1e13 && Number.isFinite(await orbs('Vic')), [got.got, await orbs('Vic')]);
-  at(ET(2027, 7, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
+  at(ET(2027, 8, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
   at(ET(2026, 12, 23, 9));
 }
 
@@ -464,6 +466,7 @@ section('9. February: Lunar New Year');
   check('the files with its look exist', fs.existsSync(file(x.season.look.js)) && fs.existsSync(file(x.season.look.css)), x.season.look);
   const r = await pack('2027-02'), j = await r.json();
   check('its 28 items are out, and the event\'s 32, kept for a day', r.status === 200 && LU.LUNAR_PACK.items.length === 28 && LF.LUNARFEST_ITEMS.length === 32 && j.items.length === 60 && j.event.id === 'lunarfest' && /max-age=86400/.test(r.headers.get('Cache-Control')));
+  globalThis.Image = globalThis.Image || class { decode() { return Promise.resolve(); } };     // (July's effects make their pictures while the file loads)
   for (const [m, p] of Object.entries(S.PACKS)) {
     const fx = (await import(pathToFileURL(file(p.fx)).href)).FX, odd = p.items.filter(i => i.fx && !fx[i.fx]).map(i => i.id);
     check(m + ': every drawn effect is in its file', !odd.length, odd);
@@ -764,6 +767,55 @@ section('9g. June: Sandcastle, Treasure Dig');
   x = await season('Ned', 'claim_all', { season: id }); check('in the week after, Claim All digs up the 26 that were left', x.status === 200 && (await kept('Ned')).dg.length === 30 && await orbs('Ned') > o, x.error);
   check('after that week it\'s closed', (at(ET(2027, 7, 9)), (await season('Hal', 'claim_all', { season: id })).status === 410)); Date.now = clock;
 }
+// ---------------------------------------------------------------- 9h
+section('9h. July: Event Horizon, Growing Items');
+{
+  const HO = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-horizon.js').href), I = HO.HORIZON_PACK.items, J = HO.JULY, G = J.grows, MIDNIGHT = ET(2027, 6, 30, 23), id = '2027-07', bn = n => 'lim_w_bn_voyage' + n, dc = n => 'lim_w_dc_voyage' + n;
+  const SECRET = /lim_w_|2027-07|season-horizon|Event Horizon|Growing Items/;
+  at(MIDNIGHT - 60000);
+  const before = [JSON.stringify(await season('Kim')), JSON.stringify(await call('holiday', { token: T.Kim, action: 'status' })), await (await raw('season-log')).text()];
+  check('not a word about any of it one minute before', !before.some(t => SECRET.test(t)) && (await pack(id)).status === 404, before.map(t => (t.match(SECRET) || [])[0]));
+  const july = S.seasonAt(MIDNIGHT), lvXp = lv => Array.from({ length: lv }, (_, i) => S.xpNeed(i + 1, july)).reduce((a, b) => a + b, 0), up = async (who, lv) => { await setXp(who, id, lvXp(lv)); return season(who); };
+  const prof = who => doc('users/' + who), looks = async who => { const p = await prof(who), w = l => (l || []).filter(i => /voyage/.test(i)).join(); return [w(p.ownedBanners), w(p.ownedDecorations), p.equippedBanner || '', p.equippedDecoration || '']; }, same = (a, ...b) => a.join('|') === b.join('|');
+  at(MIDNIGHT); let x = await season('Kim');
+  check('at midnight: 145 levels, its own look, no growing item yet', x.season.id === id && x.season.levels.length === 146 && x.season.theme === 'horizon' && x.grow.look === 0 && x.grow.items.length === 2 && x.grow.items.every(i => i.looks.length === 9), x.season && [x.season.id, x.season.theme, x.grow && x.grow.look]);
+  check('...and the Update Log has it', /Event Horizon/.test(await (await raw('season-log')).text()));
+  const file = s => ROOT + s.replace('./', '').split('?')[0], j = await (await pack(id)).json();
+  check('the files with its look exist, and 64 items are out', [x.season.look.js, x.season.look.css, j.fx].every(f => fs.existsSync(file(f))) && j.items.filter(i => /^lim_w_/.test(i.id)).length === 64, x.season.look);
+  const ids = (s, re) => [...s.matchAll(re)].map(m => m[1]), loose = I.filter(i => i.art && (ids(i.art, / id="([^"]+)"/g).some(v => !v.startsWith(i.id)) || [...ids(i.art, /url\(#([^)]+)\)/g), ...ids(i.art, /href="#([^"]+)"/g)].some(v => !i.art.includes(' id="' + v + '"')))).map(i => i.id);
+  check('every drawing brings its own parts, under its own name', !loose.length, loose);
+  check('plain text: no emoji, no dash, no idea left open', I.every(i => i.name && i.desc && i.desc.endsWith('.') && !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u2013\u2014]|undefined|NaN/u.test(JSON.stringify(i))));
+  check('every effect has its drawing', I.filter(i => i.cat === 'profile_effects').length === 5 && I.filter(i => i.cat === 'profile_effects').every(i => fs.readFileSync(file(j.fx), 'utf8').includes(`'${i.fx}': {`)));
+  check('12,575 XP for all of it', lvXp(145) === 12575 && J.levels === 145, lvXp(145));
+  // the growing items
+  const pic = G.items.flatMap(q => q.looks), names = new Map(I.map(i => [i.id, i]));
+  check('nine looks each, the first at level 1 and the last at 145, all different pictures', G.at.length === 9 && G.at[0] === 1 && G.at[8] === 145 && G.at.every((v, i) => !i || v > G.at[i - 1]) && new Set(pic.map(q => names.get(q).art)).size === 18);
+  const row = JSON.stringify([J.free, J.plus, J.choose || 0]); check('none of them is a reward of its own, for sale or a gift', !/voyage/.test(row) && pic.every(q => !names.get(q).shop && !names.get(q).price));
+  at(ET(2027, 7, 10, 12));
+  await upd('users/Oda', { ownedBanners: ['bnr_plain'], equippedBanner: 'bnr_plain', equippedDecoration: '' }); await setXp('Oda', id, 0); x = await season('Oda');
+  if (x.xp.level < 1) x = await up('Oda', 1);
+  check('level 1: both are there, and nothing is put on by itself', x.grow.look === 1 && x.news.some(n => /Level 1\. You got the Voyage banner and the Course decoration\./.test(n.note || '')) && same(await looks('Oda'), bn(1), dc(1), 'bnr_plain', ''), [await looks('Oda'), x.news]);
+  x = await season('Oda'); check('looking again gives nothing more', !x.news.some(n => n.note) && same(await looks('Oda'), bn(1), dc(1), 'bnr_plain', ''));
+  await upd('users/Oda', { equippedBanner: bn(1) }); x = await up('Oda', 20);
+  check('level 20: the Moon, worn if it was worn before; the old look is gone, other items stay', x.grow.look === 2 && x.news.some(n => n.note === 'Level 20. Your Growing Items now show the Moon.') && same(await looks('Oda'), bn(2), dc(2), bn(2), '') && (await prof('Oda')).ownedBanners.includes('bnr_plain'), [await looks('Oda'), x.news]);
+  x = await up('Oda', 39); check('level 39: still the Moon', x.grow.look === 2 && same(await looks('Oda'), bn(2), dc(2), bn(2), ''));
+  await upd('users/Oda', { equippedDecoration: dc(2) }); x = await up('Oda', 101);
+  check('three looks at once: only the newest one', x.grow.look === 6 && same(await looks('Oda'), bn(6), dc(6), bn(6), dc(6)), await looks('Oda'));
+  await upd('users/Oda', { ownedBanners: ['bnr_plain'], equippedBanner: 'bnr_plain' }); x = await season('Oda');
+  check('thrown away: it doesn\'t come back by itself', same(await looks('Oda'), '', dc(6), 'bnr_plain', dc(6)));
+  x = await up('Oda', 120); check('...but the next look does', x.grow.look === 7 && same(await looks('Oda'), bn(7), dc(7), 'bnr_plain', dc(7)), await looks('Oda'));
+  x = await up('Oda', 5); check('never backwards', same(await looks('Oda'), bn(7), dc(7), 'bnr_plain', dc(7)));
+  await setXp('Oda', id, lvXp(140)); const race = await Promise.all(Array.from({ length: 6 }, () => season('Oda')));
+  check('six tabs at once: one look, told once', race.every(r => r.status === 200 || r.status === 409) && race.filter(r => (r.news || []).some(n => n.note)).length === 1 && same(await looks('Oda'), bn(8), dc(8), 'bnr_plain', dc(8)), [race.map(r => r.status), await looks('Oda')]);
+  x = await up('Oda', 145); check('level 145: the other side', x.grow.look === 9 && x.news.some(n => /the other side/.test(n.note || '')) && same(await looks('Oda'), bn(9), dc(9), 'bnr_plain', dc(9)), await looks('Oda'));
+  x = await season('Oda', 'claim_all', { season: id }); const mine = Object.values(await prof('Oda')).filter(Array.isArray).flat().filter(v => /^lim_w_/.test(v));
+  check('Claim All: the free row and the title, still one look of each', x.status === 200 && mine.includes('lim_w_ti_beyond') && mine.filter(v => /voyage/.test(v)).length === 2 && new Set(mine).size === mine.length, [x.error, mine.length]);
+  check('a look can\'t be claimed or asked for', (await season('Oda', 'claim', { season: id, row: 'f', level: 146.5 })).status >= 400 && !/"v":/.test(JSON.stringify(x.grow)));
+  // the last level came right before the end: the look is there when they come back
+  await setXp('Ned', id, lvXp(60)); at(ET(2027, 7, 31, 12)); await season('Ned'); await setXp('Ned', id, lvXp(81)); at(ET(2027, 8, 20, 12)); x = await season('Ned');
+  check('back after the end: the last look they reached', same((await looks('Ned')).slice(0, 2), bn(5), dc(5)), await looks('Ned'));
+  x = await season('Hal'); check('and nobody gets one who wasn\'t there in July', !(await looks('Hal'))[0], await looks('Hal'));
+}
 // ---------------------------------------------------------------- 10
 section('10. Found in the sweep (2026-12-23)');
 {
@@ -820,7 +872,7 @@ section('11. The Owner\'s test: any date, only for them, and nothing real');
   for (const n of ['Ann', 'Ops', 'Coo', 'Fake']) for (const a of ['test', 'test_go', 'test_stop', 'test_xp', 'test_gifts', 'test_quests', 'test_plus', 'month', 'log']) { const r = await t(n, a, { at: ET(2027, 4, 1), xp: 5, m: '2027-04' }); if (r.status !== 403 || JSON.stringify(r).length > 60) check(`${n} can't use ${a}`, false, r); }
   check('nobody else can use any part of it, not even another Owner', !(await doc('referralCodes/seasontest_Fake')) && !(await doc('referralCodes/seasontest_Coo')));
   await season('Root'); const real = await keep();
-  let x = await t('Root', 'test'); check('the list: 7 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 7 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,lunarfest,easter' && x.events.every(e => e.until > e.from), x.events);
+  let x = await t('Root', 'test'); check('the list: 8 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 8 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,lunarfest,easter' && x.events.every(e => e.until > e.from), x.events);
   check('nothing can be tried before a test runs', (await t('Root', 'test_xp', { xp: 5 })).status === 409 && (await t('Root', 'month', { m: '2027-04' })).status === 409);
   for (const bad of [0, NaN, 'x', ET(2030, 1, 1), ET(2020, 1, 1)]) check(`not a date it takes: ${bad}`, (await t('Root', 'test_go', { at: bad })).status === 400);
   x = await t('Root', 'test_go', { at: ET(2027, 4, 1, 12) }); check('it starts', x.status === 200 && x.on === true);
@@ -848,6 +900,9 @@ section('11. The Owner\'s test: any date, only for them, and nothing real');
   check('...once', (await call('holiday', { token: T.Root, action: 'buy_winter', id: it.id })).status === 409);
   h = await call('holiday', { token: T.Root, action: 'upgrade', item: 'more' }); check('more deals', h.status === 200 && h.daily.length === 6, h.error);
   const d = h.daily.find(q => q.ok); h = await call('holiday', { token: T.Root, action: 'buy_deal', id: d.id }); check('a deal is used', h.status === 200 && h.daily.find(q => q.id === d.id).readyAt > h.now, h.error);
+  minute(); await t('Root', 'test_go', { at: ET(2027, 7, 10, 12) }); await season('Root'); await t('Root', 'test_xp', { levels: 25 }); x = await t('Root', 'test_xp', { levels: 60 });
+  const grew = ((await doc('referralCodes/seasontest_Root')).items || []).filter(i => /voyage/.test(i)); check('July\'s growing items grow in the test too, one look of each', x.grow.look === 5 && grew.sort().join() === 'lim_w_bn_voyage5,lim_w_dc_voyage5', [x.grow && x.grow.look, grew]);
+  await t('Root', 'test_go', { at: ET(2027, 4, 1, 12) }); await season('Root');
   check('none of it is real: the profile, the real pass and the Orbs are as before', await keep() === real);
   await earn('Root', 4000); x = await season('Root'); const day = await doc('orbDays/Root');
   check('Orbs from real games count in the test too', x.xp.games > 0 && x.box.games.got === 1, [x.xp.games, x.box.games]);
