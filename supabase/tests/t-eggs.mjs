@@ -231,6 +231,15 @@ l = []; for (const id of ['merge2048', 'simon67', 'voidcrop', 'peekaboo', 'riddl
 check('Obtain pays any of them at once, without its word, its place or its hour', l.every(r => r.status === 200 && r.orbs > 0 && !r.later), l.map(r => [r.status, r.orbs]));
 l = []; for (const id of ['oldcode', 'gravity', 'greencode', 'pi', 'typingclick', 'hiddendot', 'credits', 'snake67', 'mazehalf']) l.push(await claim('Root', id));
 check('...and what the Owner finds never waits', l.every(r => r.orbs > 0 && !r.later), l.map(r => [r.status, r.orbs, r.later]));
+await person('Coa', { coowner: true }); await put('eggs/Coa', { found: ['pi', 'party'], later: ['merge2048'], pace: Date.now() + shift + 5 * HOUR });
+const had = await orbs('Coa');
+for (const [who, body] of [['Adm', { ownerGrant: true }], ['Nob', { ownerGrant: true }], ['Coa', {}], ['Coa', { ownerGrant: 'true' }]]) { if (who === 'Nob') await person('Nob'); x = await claim(who, 'all', body); check(`Obtain all: not for ${who} with ${JSON.stringify(body)}`, x.status === (who === 'Coa' ? 404 : 403) && !x.found, x); }
+check('...and none of these gave anything', (await orbs('Adm')) === (await orbs('Nob')) && (await orbs('Coa')) === had, had);
+x = await claim('Coa', 'all', { ownerGrant: true });
+check('Obtain all gives a Co-Owner every missing one, the waiting one too', x.ok === true && x.count === N - 2 && x.found.length === N && new Set(x.found).size === N && !x.later && x.cracker === true, { ...x, found: x.found && x.found.length });
+{ const paid = (await orbs('Coa')) - had, d = await doc('eggs/Coa'), due = LIST.filter(e => !['pi', 'party'].includes(e.id)).reduce((n, e) => n + e.orbs, 0); check('...with the Orbs of each, once, and the Cracker tag', paid === x.orbs && paid === due && d.found.length === N && !(d.later || []).length && (await doc('users/Coa')).cracker === N, [paid, x.orbs, due, d.later]); }
+x = await claim('Coa', 'all', { ownerGrant: true }); check('...a second time pays nothing', x.already === true && !x.cracker && (await orbs('Coa')) - had === LIST.filter(e => !['pi', 'party'].includes(e.id)).reduce((n, e) => n + e.orbs, 0), x);
+await person('Coz', { coowner: true }); l = await Promise.all([1, 2, 3].map(() => claim('Coz', 'all', { ownerGrant: true }))); check('three presses at once pay once', l.filter(r => r.cracker).length === 1 && l.every(r => r.status === 200), l.map(r => [r.status, r.orbs, r.already]));
 
 // ---------------------------------------------------------------- 7
 section('7. The time of day');

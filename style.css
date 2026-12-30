@@ -2337,7 +2337,8 @@ body.theme-light .profile-name-block.has-nameplate .tt-epic { --tt-ink: #c79bff;
 .fg-window .egg-tip { color: inherit; }
 .help-row.egg-tip-row { opacity: .55; font-size: 12px; }
 /* Settings > Easter Eggs, the Owner's list */
-.eg-sum { font-size: 13px; color: var(--text-muted); margin-bottom: 14px; line-height: 1.45; }
+.eg-sum { display: flex; align-items: center; gap: 14px; font-size: 13px; color: var(--text-muted); margin-bottom: 14px; line-height: 1.45; }
+.eg-sum .eg-obtain-btn { flex: none; padding: 7px 14px; font-size: 12px; }
 .eg-group { margin-bottom: 16px; }
 .eg-group-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; color: var(--text-muted); margin-bottom: 6px; }
 .eg-row { padding: 9px 12px; border-radius: 8px; background: var(--bg-secondary); margin-bottom: 6px; }

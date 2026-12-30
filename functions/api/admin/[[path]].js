@@ -1645,8 +1645,9 @@ async function eggHash(answer) {
 async function findEgg(env, { token, egg: id, answer, ownerGrant, at, off }) {
   const me = await caller(env, token);
   const ask = id === 'later';   // (not an egg: the page asks for the ones that had to wait)
+  const whole = id === 'all' && ownerGrant === true;   // (Obtain all in Settings > Easter Eggs: every egg that's missing, in one go)
   const def = typeof id === 'string' && own(EGGS, id) ? [].concat(EGGS[id]) : null;
-  if (!def && !ask) fail(404, 'That isn\'t an egg.');
+  if (!def && !ask && !whole) fail(404, 'That isn\'t an egg.');
   slowDown('egg:' + me.name, 40);
   const C = def && own(EGG_CHECKS, id) ? EGG_CHECKS[id] : null;
   const bare = !!C && !C.newer && ((!!C.at && at === undefined) || (!!C.clock && off === undefined));   // (a page from before v4.93, which doesn't have the newer eggs)
@@ -1661,7 +1662,7 @@ async function findEgg(env, { token, egg: id, answer, ownerGrant, at, off }) {
     if (!directGrant && def && def[1] && await eggHash(answer) !== def[1]) fail(403, 'That isn\'t it.');
     const has = rec ? rec.data : {}, now = seasonNow(env), known = v => eggList(v).filter(x => typeof x === 'string' && own(EGGS, x));
     const found = known(has.found), later = known(has.later).filter(x => !found.includes(x)), all = [...found, ...later];
-    if (found.includes(id)) {
+    if (found.includes(id) || (whole && found.length >= EGG_COUNT)) {
       // (someone who has them all but not the tag: it was earned back when it was only `true`)
       if (found.length >= EGG_COUNT && !(Number(u.cracker) >= EGG_COUNT)) {
         await fsCommit(env, [{ update: { name: docName(env, `users/${me.name}`), fields: { cracker: enc(EGG_COUNT) } }, updateMask: { fieldPaths: ['cracker'] }, currentDocument: { exists: true } }]);
@@ -1684,8 +1685,8 @@ async function findEgg(env, { token, egg: id, answer, ownerGrant, at, off }) {
     if (isNew && id === 'lastegg' && all.length < EGG_COUNT - 1) fail(403, 'Not yet.');
     // Paid now: this one if it doesn't have to wait its turn, and the first ones in the line as far as the pace allows. The Owner
     // can take any egg, so theirs never wait; the last egg waits only for the ones before it.
-    const line = [...later], paid = [], cost = e => (u.owner === true || e === 'lastegg' ? 0 : eggOrbs(e) * EGG_PACE);
-    if (isNew) (id === 'lastegg' || (!directGrant && !PROVEN_EGGS.has(id) && (!C || C.slow || bare)) ? line : paid).push(id);
+    const line = whole ? [] : [...later], paid = whole ? Object.keys(EGGS).filter(e => !found.includes(e)) : [], cost = e => (u.owner === true || e === 'lastegg' ? 0 : eggOrbs(e) * EGG_PACE);
+    if (isNew && !whole) (id === 'lastegg' || (!directGrant && !PROVEN_EGGS.has(id) && (!C || C.slow || bare)) ? line : paid).push(id);
     const was = Math.max(now, Number(has.pace) || 0);
     let pace = was;
     while (line.length && pace + cost(line[0]) <= now + EGG_BURST) { pace += cost(line[0]); paid.push(line.shift()); }
@@ -1695,7 +1696,7 @@ async function findEgg(env, { token, egg: id, answer, ownerGrant, at, off }) {
     if (!isNew && !paid.length) return { ok: true, already: true, ...says };
     const fields = { found: got, at: new Date(), ...(line.length || later.length ? { later: line } : {}), ...(pace > was ? { pace } : {}),
       ...(isNew && !directGrant && x.off === off && !(now - Number(has.offAt) < EGG_OFF_KEEP) ? { off, offAt: now } : {}) };
-    const orbs = paid.reduce((n, e) => n + eggOrbs(e), 0), also = paid.filter(e => e !== id);
+    const orbs = paid.reduce((n, e) => n + eggOrbs(e), 0), also = whole ? [] : paid.filter(e => e !== id);
     // paid once: only if the list is still what was read (or still missing)
     const done = await fsCommit(env, [
       { update: { name: docName(env, `eggs/${me.name}`), fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, enc(v)])) }, updateMask: { fieldPaths: Object.keys(fields) },
@@ -1706,7 +1707,7 @@ async function findEgg(env, { token, egg: id, answer, ownerGrant, at, off }) {
         : { transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(orbs) }] }, currentDocument: { exists: true } }]),
     ]);
     // (also: others of theirs that were paid with it; wait: this one's Orbs come later, in that many milliseconds)
-    if (done) return { ok: true, ...(paid.includes(id) ? { orbs: eggOrbs(id) } : { already: true, ...(isNew ? { wait: due(line) } : {}) }), ...(also.length ? { also } : {}),
+    if (done) return { ok: true, ...(whole ? { orbs, count: paid.length } : paid.includes(id) ? { orbs: eggOrbs(id) } : { already: true, ...(isNew ? { wait: due(line) } : {}) }), ...(also.length ? { also } : {}),
       ...says, cracker: every, balance: paid.length ? orbsAfter(done, 1) : null };
   }
   fail(503, 'Frixion is busy. Try again.');   // (the page sends it again by itself)

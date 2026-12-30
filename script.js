@@ -35239,22 +35239,39 @@ const eggObtainBusy = new Set();
 function renderEggGuide() {
   const el = $('egg-guide');
   if (!el || !isOwner) return;
-  const total = EGGS.reduce((a, e) => a + EGG_TIERS[e.t].orbs, 0);
-  el.innerHTML = `<div class="eg-sum">You've found ${EGGS.filter(e => eggFoundSet.has(e.id)).length} of ${EGGS.length}. All of them together pay ${total.toLocaleString()} Orbs. Players get a hint for each one in Settings, My Account.</div>`
+  const total = EGGS.reduce((a, e) => a + EGG_TIERS[e.t].orbs, 0), missing = EGGS.filter(e => !eggFoundSet.has(e.id)).length;
+  el.innerHTML = `<div class="eg-sum"><span>You've found ${EGGS.length - missing} of ${EGGS.length}. All of them together pay ${total.toLocaleString()} Orbs. Players get a hint for each one in Settings, My Account.</span>${missing ? `<button type="button" class="eg-obtain-btn" id="eg-obtain-all"${eggObtainBusy.size ? ' disabled' : ''}>${eggObtainBusy.has('all') ? 'Granting…' : 'OBTAIN ALL'}</button>` : ''}</div>`
     + EGG_GROUPS.map(([title, ids]) => `<div class="eg-group"><div class="eg-group-title">${esc(title)}</div>${ids.map(id => {
       const e = EGG_BY_ID[id], tier = EGG_TIERS[e.t], found = eggFoundSet.has(id);
-      const canObtain = !found && id !== 'lastegg';
+      const canObtain = !found && id !== 'lastegg' && !eggObtainBusy.has('all');
       return `<div class="eg-row${found ? ' found' : ''}" data-egg-row="${esc(id)}"><div class="eg-top"><span class="eg-name">${esc(e.name)}</span><span class="eg-tier t-${e.t}">${tier.name}, ${tier.orbs} Orbs</span>${found ? '<span class="eg-found">Found</span>' : ''}${canObtain ? `<button type="button" class="eg-obtain-btn" data-obtain-egg="${esc(id)}"${eggObtainBusy.has(id) ? ' disabled' : ''}>${eggObtainBusy.has(id) ? 'Granting…' : 'OBTAIN'}</button>` : ''}</div>`
         + `<div class="eg-how">${esc(e.how)}</div>${e.code ? `<div class="eg-code">Code: <code>${esc(e.code)}</code></div>` : ''}</div>`;
     }).join('')}</div>`).join('');
   el.querySelectorAll('[data-obtain-egg]').forEach(btn => {
     btn.onclick = () => obtainEggDirectly(btn.dataset.obtainEgg);
   });
+  if ($('eg-obtain-all')) $('eg-obtain-all').onclick = () => {
+    const l = EGGS.filter(e => !eggFoundSet.has(e.id));
+    confirmAction({ title: 'Obtain all easter eggs?', body: `You get the ${l.length === 1 ? 'one that is' : l.length + ' that are'} still missing and their Orbs. They can't be taken back.`, confirmLabel: 'Obtain all', danger: false, onConfirm: obtainAllEggs });
+  };
+}
+// Every egg that's still missing, in one request.
+async function obtainAllEggs() {
+  if (!isOwner || eggObtainBusy.size) return;
+  const uid = myUid, shown = () => { if (!$('settings-modal').classList.contains('hidden')) { const sc = $('settings-content'), y = sc ? sc.scrollTop : 0; renderEggGuide(); renderEggSettings(); if (sc) sc.scrollTop = y; } };
+  eggObtainBusy.add('all'); shown();
+  try {
+    const r = await orbsCall('egg', { egg: 'all', ownerGrant: true });
+    if (myUid !== uid) return;
+    eggUnsent.clear(); eggSync(r);
+    if (r.count) eggToast(r.count === 1 ? '1 easter egg obtained' : `${r.count} easter eggs obtained`, `+${fmtOrbs(r.orbs)} Orbs · ${eggFoundSet.size} of ${EGGS.length} found`);
+    if (r.cracker) setTimeout(() => eggCutscene([`You found all ${EGGS.length} eggs.`, 'Check next to your name.'], { title: 'CRACKER', cls: 'egg-cut-red' }), 1200);
+  } catch (e) { toast(e.message || 'Could not obtain them.', 'error'); } finally { eggObtainBusy.delete('all'); shown(); }
 }
 
 async function obtainEggDirectly(id) {
   const egg = EGG_BY_ID[id];
-  if (!egg || !isOwner || eggFoundSet.has(id) || id === 'lastegg' || eggObtainBusy.has(id)) return;
+  if (!egg || !isOwner || eggFoundSet.has(id) || id === 'lastegg' || eggObtainBusy.has(id) || eggObtainBusy.has('all')) return;
   const scroller = $('settings-content');
   const savedScroll = scroller ? scroller.scrollTop : 0;
   eggObtainBusy.add(id);
