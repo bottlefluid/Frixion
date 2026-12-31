@@ -1,0 +1,8 @@
+// Lost City: its sounds. How a line is read stands in ../sound.js, where the files come from in ../sfx/README.txt.
+export const fx = {
+  leaf: 'leaves-1/leaves-3 v.5 r.12', cloth: 'cloth1/cloth2/cloth3/cloth4 v.6 + whoosh-2/whoosh-5 v.25', clank: 'impactMetal_medium#5 v.6 p1.1', chip: 'impactMining#5 v.7 r.08', stone: 'impactMining#5 v.3 p.5 + gate-2 v.4 p.5 t.7 l900', stomp: 'footstep_concrete#5 v.7 p.7 + impactSoft_heavy#5 v.5 p.8', crumble: 'impactMining#5 v.8 p.7 + impactMining#5 v.7 p.6 d.12 + explosionCrunch_001 v.5 p.7 + impactMining#5 v.4 p.9 d.3',
+  rumble: 'explosionCrunch_004 v.6 p.4 t2.4 l700 + thunder-1 v.7 p.6 t2.6 a.2', burn: 'matchstick-2 v.6 p.7 + campfire-2 v.8 t.9 a.05', frog: 'frog-3 v.5 p1.2 + chime-4 v.35 d.18', page: 'page_turn-1/page_turn-2/page_turn-3/page_turn-4 v.6', ring: 'ding-2 v.4 p1.3', find: 'chime-1 v.5 + chime-3 v.4 p1.2 d.2', gong: 'bell-4 v.8 p.5 + impactBell_heavy#5 v.8 p.45 + ding-4 v.5 p.4',
+  plate: 'impactMining#5 v.4 p.5 + impactPlate_heavy#5 v.5 p.6', lever: 'creak3 v.6 p.8 + impactWood_heavy#5 v.7 p.8 d.12', dart: 'arrow-1/arrow-2 v.6 r.1', drag: 'gate-2 v.55 p.45 t.6 l800 + impactMining#5 v.2 p.5', snap: 'twig_snap-1/twig_snap-2 v.8 p.9 + impactPlank_medium#5 v.5', hum: 'magic-4 v.35 p.8', spike: 'drawKnife1/drawKnife2/drawKnife3 v.6 + impactMetal_medium#5 v.45 p1.2',
+  bat: 'wing_flap-2 v.35 p1.5 r.15', bird1: 'bird-1/bird-2 v.4 r.1', bird2: 'bird-3/bird-4 v.4 r.1', bird3: 'bird-5 v.4 r.1', croak: 'frog-1/frog-2/frog-4 v.4 r.1', howl: 'monkey-1 v.35 r.1',
+};
+export const loops = { cicada: 'crickets-2 v1.2', river: 'water_flow-2 v1', beam: 'spaceEngineLow_002 v1.4 p2.2 l1800', sand: 'pour-1 v1 p.8', wind: 'wind-4 v1 w.3', fire: 'campfire-1 v1' };

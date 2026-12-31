@@ -1,0 +1,8 @@
+// The Jade Empress: its sounds. How a line is read stands in ../sound.js, where the files come from in ../sfx/README.txt.
+export const fx = {
+  roar: 'roar-2/roar-3 v1 p.72 r.06 + roar-1 v.55 p.55 + thunder-1 v.35 p.7 t2.4', cannon: 'gunshot-1 v.7 p.55 t.9 l3200 + explosionCrunch_002 v.8 p.8 + lowFrequency_explosion_001 v.7', firework: 'firework-1/firework-2/firework-3/firework-4 v.9 r.1', thunder: 'thunder-1 v1 r.12',
+  crash: 'impactPlank_medium#5 v.9 p.6 + car_crash-2 v.7 p.6 + lowFrequency_explosion_000 v.8 + impactWood_heavy#5 v.8 p.7 d.12', wave: 'ocean_wave-2/ocean_wave-3/ocean_wave-4 v1 p.8', groan: 'gate-2 v.45 p.45 t3 a.4 l1400 + creak2 v.6 p.5 d.6', gong: 'bell-4 v.8 p.5 + impactBell_heavy#5 v.8 p.45 + ding-4 v.5 p.4', horn: 'steam_whistle-1 v.8 p.32 l1500 + steam_whistle-2 v.6 p.42 l1500',
+  hammer: 'hammer-#5 v.8 r.08', coin: 'handleCoins v.7 p1.1', eat: 'eat-#5 v.7', shovel: 'dig-1 v.8 r.08 + impactPlate_light#5 v.25 p.8 d.3', roarfire: 'matchstick-2 v.6 p.6 + whoosh-3 v.4 p.6 + campfire-2 v.7 t1', reel: 'chain-2 v.4 p1.3 + tick_001 v.3 d.1 + tick_001 v.3 d.18', purr: 'cat-1/cat-2/cat-3 v.55', bell: 'bell-3 v.6 p.9',
+  power: 'lever-2 v.8 p.6 + lowDown v.6 d.05 + electric-1 v.4 t.35', spark: 'electric-1 v.6 t.5 r.2 + impactMetal_light#5 v.3', pop: 'firework-2 v.5 p1.4 t.6 + pop-2/pop-4 v.5 d.05', chop: 'wood_chop-#5 v.8 r.08', paper: 'paper-1/paper-2/paper-4/paper-5 v.5', dive: 'splash-4/splash-5 v1 p.7 + bubbles-2 v.6 d.35',
+};
+export const loops = { sea: 'ocean_wave-4 v.9 w.3 p.8', rain: 'rain-1 v1', leak: 'water_flow-1 v.9', roast: 'campfire-3 v1', spray: 'water_flow-3 v.9 p1.3', wind: 'wind-4 v.95 w.3', fire: 'campfire-1 v1.1', engine: 'generator-1 v.9 p.6 l900' };

@@ -40,7 +40,7 @@ const MID = {
 };
 
 const PAL = { main: '#5f7466', second: '#7d8a78', office: '#6a5a48', trim: '#33251b', carpet: '#5a3432', way: '#a9a28c', rug: '#2c5a46', out: '#7a6a58', outOf: 'stone', roof: '#3a3f3c', trimOut: '#cfc4a6' };
-const NIGHT = { top: '#0d1a20', mid: '#1c3036', low: '#4a5a50', fog: ['#22322f', 60, 260], hemi: ['#9fb8b4', '#3a4038', 0.62], sun: ['#a9c4cc', 0.5], dir: [0.4, 0.8, 0.5], moon: 1, stars: 0.8 };
+const NIGHT = { top: '#0d1a20', mid: '#1c3036', low: '#4a5a50', fog: ['#22322f', 60, 260], hemi: ['#b4c8d0', '#55584c', 0.98], sun: ['#b8d0dc', 0.95], dir: [0.4, 0.8, 0.5], moon: 1, stars: 0.8 };
 
 export function buildPlace(B, { still = false, low = false, night = 0, tw = [], noroof = false } = {}) {
   const k = createKit({ still, low, coarse: 16 }), P = makePlan(B), rand = rng(B.id.length * 977 + B.size[0] * 31 + 7 + (B.seed || 0) * 7919), pal = { ...PAL, ...B.pal }, col = c => pal[c] || c, X = P.X, Z = P.Z, uses = [], doors = new Map(), things = {}, W = { B, P, k, uses, doors, things, root: k.root, solids: k.solids, H, LH, pal, sky: { ...NIGHT, ...B.sky }, night, tw, still, low, ticks: [] };

@@ -1,0 +1,7 @@
+// Egg Roll: its sounds. How a line is read stands in ../sound.js, where the files come from in ../sfx/README.txt.
+export const fx = {
+  crack: 'porcelain-1 v.7 p1.5 r.1 + twig_snap-1 v.35 p1.5', splat: 'porcelain-3 v.6 p1.4 t.3 + squish-1/squish-3 v.9 + squish-5 v.5 p.8 d.12', thud: 'impactSoft_medium#5 v.6', knock: 'impactWood_medium#5 v.5 p1.1', soft: 'footstep_grass#5 v.45', hop: 'cloth1/cloth2/cloth3 v.35 p1.3 + whoosh-2/whoosh-5 v.2 p1.3', boing: 'spring-1/spring-5 v.6 + impactSoft_medium#5 v.4',
+  chick: 'bird-2 v.35 p1.5 t.4 r.12', peep: 'bird-5 v.25 p1.6 t.18 r.12', cluck: 'chicken-1/chicken-2/chicken-3/chicken-4 v.5 r.08', pot: 'porcelain-5 v.5 p1.2 + chime-4 v.4 d.08', nest: 'footstep_grass#5 v.5 + ding-2 v.35 p1.2', won: 'applause-1 v.4 t3 + bell-3 v.5 + chime-1 v.5 d.25', goal: 'ding-2 v.35 p1.4 r.05', fall: 'whoosh-4 v.5 p.7 + whoosh-3 v.4 p.6 d.2', splash: 'splash-#5 v.8',
+  sizzle: 'frying_sizzle-1/frying_sizzle-2 v.4 t.5', open: 'creak2 v.6 + gate-1 v.3 t.7 + impactWood_heavy#5 v.6 d.55', page: 'page_turn-1/page_turn-2/page_turn-3 v.5', brush: 'cloth4 v.4 p1.3 + pencil-2 v.3 t.3', bang: 'explosionCrunch_001 v.7 + impactWood_heavy#5 v.6', tick: 'tick_002 v.35', bell: 'bell-4 v.6 p.8', bird1: 'bird-1/bird-3 v.3 r.1', bird2: 'bird-4 v.3 r.1', sheep: 'sheep-1/sheep-2/sheep-3 v.45 r.06', drip: 'drip-1/drip-2/drip-3/drip-4 v.5',
+};
+export const loops = { roll: 'traffic-3 v1.4 l420', rush: 'wind-2 v1 p1.1', wind: 'wind-4 v1 w.3', stream: 'water_flow-2 v1' };

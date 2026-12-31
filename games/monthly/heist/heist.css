@@ -1,5 +1,5 @@
 /* Ten Vaults: its own bits on top of monthly.css */
-.mg-ui:not(.hs-job) .mg-bars, .mg-ui:not(.hs-job) .mg-goals { display: none; }
+.mg-ui:not(.hs-job) .mg-bars { display: none; }
 .hs-job .mg-menu [data-do=jobs], .hs-job .mg-menu [data-do=gear], .hs-job .mg-menu [data-do=home] { display: none; }
 .hs-job .mg-big { top: 25%; }
 .mg-top .hs-top { display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--text); text-align: center; } .hs-top b { font: 700 19px/1.1 var(--display); text-shadow: 0 1px 4px rgba(0, 0, 0, .7); } .hs-top span { font-size: 14px; font-weight: 600; color: var(--soft); text-shadow: 0 1px 3px rgba(0, 0, 0, .7); }

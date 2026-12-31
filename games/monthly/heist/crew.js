@@ -23,6 +23,15 @@ export function somebody(k, scene, id, { still, low, bare, name } = {}) {
   const L = LOOKS[id] || LOOKS.corner, q = createPerson(scene, { name: name || L.name, glove: null, still, low }), [s, a, b, c] = L.c; dress(q, cleanLook({ colors: { head: s, torso: a, armL: b, armR: b, legL: c, legR: c }, wear: [] }), async () => null, () => true).catch(() => {});
   const put = (fn, to) => { const m = k.moving(fn, { fine: low ? 0.8 : 0.4 }); m.removeFromParent(); to.add(m); return m; }; put(L.head, q.a.joints.head); put(L.body, q.a.torso); q.tag.visible = !bare; return { p: q, root: q.root, name: L.name, id, x: 0, y: 0, z: 0, ry: 0, sp: 0, put };
 }
+// a guard's flashlight: the fist is around its grip, the head looks out in front. ARM: how far the arm is lifted for it
+export const ARM = -1.24;
+export function torch(k) {
+  const L = k.moving(b => b.at(0, 0, 0, { rx: PI }, q => {   // (its own +y points along the arm, away from the body)
+    q.lathe(0, -0.5, 0, [[0, 0], [0.2, 0], [0.22, 0.05], [0.22, 0.22], [0.18, 0.28], [0.18, 1], [0.21, 1.06], [0.21, 1.24], [0.25, 1.32], [0.4, 1.62], [0.42, 1.68], [0.42, 1.9], [0.38, 1.94], [0.35, 1.94], [0.33, 1.84]], '#1b1f22', { ...M, n: 18 });
+    q.cyl(0, 1.3, 0, 0.35, 0.05, '#fff2c4', { glow: 1, n: 18 }); q.ball(0, 1.33, 0, 0.13, 0.08, 0.13, '#ffffff', { glow: 1, n: 8 }); for (let i = 0; i < 4; i++) q.ring(0, 0.62 + i * 0.05, 0, 0.215, '#3a4146', { ...M, t: 0.018, rx: PI / 2 }); q.fine(v => { for (let i = 0; i < 8; i++) { const a = i / 8 * PI * 2; v.box(Math.cos(a) * 0.415, 1.2, Math.sin(a) * 0.415, 0.06, 0.18, 0.06, '#3a4146', { ...M, ...N, cut: 0.01, ry: -a }); } });
+    q.box(0, 0.62, 0.2, 0.12, 0.2, 0.08, '#c8322a', { ...G, ...N, cut: 0.02 });
+  }), { fine: 0.3 }); L.removeFromParent(); L.position.set(0, -1.78, 0); L.rotation.x = -0.2; return L;
+}
 // low: how somebody walks who doesn't want to be heard
 export function creep(p, k = 1) { const J = p.a.joints, B = p.a.body; B.rotation.x += 0.44 * k; B.position.y = -0.62 * k; J.legL.rotation.x = J.legL.rotation.x * 0.7 - 0.86 * k; J.legR.rotation.x = J.legR.rotation.x * 0.7 - 0.62 * k; J.head.rotation.x = -0.34 * k; J.armL.rotation.x = J.armL.rotation.x * 0.5 - 0.5 * k; }
 export function creepEnd(p) { p.a.body.position.y = 0; p.a.joints.head.rotation.x = 0; }

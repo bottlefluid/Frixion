@@ -1,6 +1,6 @@
 // Egg Roll, April's game: you balance on a big Easter egg and roll it through forty tracks without breaking it.
 // The files: rules.js (eggs, goals, the server's part), course.js (the ways), roll.js (the physics), movers.js, tracks.js, long.js (the Long Roll),
-// scene.js, way.js, nature.js, props.js, shell.js (how it all looks), farm.js (the farm in between), windows.js, sounds.js.
+// scene.js, way.js, nature.js, props.js, shell.js (how it all looks), farm.js (the farm in between), windows.js, sfx.js.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { play as open, stop as close, isOpen } from '../engine.js';
 import { createKit } from '../../unusual/build.js';
@@ -16,7 +16,7 @@ import { createFarm, PLACE } from './farm.js';
 import { buildTrack, light, WORLD } from './scene.js';
 import { WORLDS, TRACKS } from './tracks.js';
 import { stage } from './long.js';
-import { fx, loops } from './sounds.js';
+import { fx, loops } from './sfx.js';
 import { pages, link, SIGN, clock } from './windows.js';
 const { PI, sin, cos, min, max, abs, floor, round, hypot, atan2, random } = Math, TAU = PI * 2, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = a => atan2(sin(a), cos(a)), A = new THREE.Vector3(), B1 = new THREE.Vector3(), C1 = new THREE.Vector3(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion();
 let g, k, farm, sky, splat, w = null, me = R.fresh(), T = null, pics = null, going = false, trailers = [], chickM = null, outside = [], rain = [];
@@ -158,7 +158,7 @@ function tick(g1, dt, t) {
   rainTick(dt); const W = T ? T.def.w : 0; g.sfx.loop('wind', [0.03, 0.05, 0.02, 0, 0.09][W]); if ((chirp -= dt) < 0) { chirp = 2 + random() * 6; if (W === 2) g.sfx.play('drip', { volume: 0.5, pitch: 0.7 + random() * 0.7 }); else if (W !== 3) { const a = random() * TAU, p = g.run.pos; g.sfx.play(random() < 0.16 && W < 2 ? 'sheep' : random() < 0.5 ? 'bird1' : 'bird2', { at: { x: p.x + cos(a) * 40, y: p.y + 14, z: p.z + sin(a) * 40 }, volume: 0.6, pitch: 0.8 + random() * 0.5 }); } }
   if ((tick2 -= dt) < 0) { tick2 = 0.5; marks(); if (w.q.length && !sending && random() < 0.08) send(); }
 }
-function marks() { if (T) { g.ui.marks([]); g.ui.goals([]); return; } const l = [], n = R.done(me), x = next1(), at = x < 0 ? null : PLACE.gates[R.worldOf(x)]; if (at) l.push({ k: 'go', x: at.x, y: farm.land.ground(at.x, at.z) + 16, z: at.z, icon: SIGN.whole, text: TRACKS[x].name }); g.ui.marks(n < 1 ? l : []); const G = [{ k: 'n', t: n < 40 ? 'Tracks finished' : 'All tracks finished', n, of: 40 }, { k: 'c', t: 'Chicks brought home', n: R.chicks(me), of: R.CHICKS }]; const e = R.EGGS.find(q => q.at > R.goals(me)); if (e) G.push({ k: 'e', t: `Goals for the ${e.name}`, n: R.goals(me), of: e.at }); g.ui.goals(G); }
+function marks() { if (T) { g.ui.marks([]); g.ui.goals([]); return; } const l = [], n = R.done(me), x = next1(), at = x < 0 ? null : PLACE.gates[R.worldOf(x)]; if (at) l.push({ k: 'go', x: at.x, y: farm.land.ground(at.x, at.z) + 16, z: at.z, icon: SIGN.whole, text: TRACKS[x].name }); g.ui.marks(n < 1 ? l : []); const G = [...(n < 1 ? [{ k: 'go', t: 'Go through the gate with the egg above it' }] : []), { k: 'n', t: n < 40 ? 'Finish the tracks' : 'All tracks finished', n, of: 40, done: n >= 40 }, { k: 'c', t: 'Bring the chicks home', n: R.chicks(me), of: R.CHICKS }]; const e = R.EGGS.find(q => q.at > R.goals(me)); if (e) G.push({ k: 'e', t: `Goals for the ${e.name}`, n: R.goals(me), of: e.at }); g.ui.goals(G); }
 const next1 = () => { for (let i = 0; i < 40; i++) if (!(R.at(me.g, i) & 1) && R.opened(me, R.worldOf(i))) return i; return -1; };
 function draw(g1, dt) { sky.follow(g.camera); void dt; }
 
@@ -203,7 +203,7 @@ const spec = {
   title, tick, draw, near, camera,
   start(g1, data) { if (hud.parentNode !== g.ui.el) g.ui.el.appendChild(hud); w = data && data.v === 1 ? { ...freshW(), ...data } : freshW(); w.q = w.q || []; me = { ...R.fresh(), ...((g.save1 && g.save1.me) || {}) }; if (!hasEgg(w.egg)) w.egg = 'hen'; g.demo = false; lowG = immune = dusk = false; going = false; g.rooted = false; toFarm(); if (w.q.length) send(); if (!w.seen.farm) { w.seen.farm = 1; setTimeout(() => { if (g && w && g.mode === 'play') g.ui.big('The farm', 'The gate with the egg above it leads to the first tracks.'); }, 900); } },
   pack() { return w; }, sum: () => (w ? sumOf() : ''), sumOf: () => sumOf(), slots: () => (T ? [] : []), pick() {}, use() {}, unuse() {},
-  counts: () => (w && !T ? [{ id: 'goals', icon: SIGN.medal, t: `${R.goals(me)} / ${R.MOST}` }, { id: 'chicks', icon: SIGN.chick, t: `${R.chicks(me)} / ${R.CHICKS}` }, { id: 'paint', icon: SIGN.brush, t: `${R.pots(me)} / 40` }] : []),
+  counts: () => (w && !T ? [{ id: 'goals', calm: true, icon: SIGN.medal, t: `${R.goals(me)} / ${R.MOST}` }, { id: 'chicks', calm: true, icon: SIGN.chick, t: `${R.chicks(me)} / ${R.CHICKS}` }, { id: 'paint', calm: true, icon: SIGN.brush, t: `${R.pots(me)} / 40` }] : []),
   step() { g.sfx.play('step', { at: g.run.pos, volume: 0.3, pitch: 0.85 + random() * 0.2 }); }, esc: () => false, leave() { leaveTrack(); for (const r of rain) { r.s.mesh.removeFromParent(); r.s.dispose(); } rain = []; g.veil.to = 0; }, idle() { w = null; g.demo = false; g.focus = null; g.ui.goals([]); g.ui.marks([]); light(g, sky, WORLD[0]); }, stop() {},
 };
 const sumOf = () => { const v = { ...R.fresh(), ...((g.save1 && g.save1.me) || {}) }; return `${R.done(v)} of 40 tracks, ${R.goals(v)} goals, ${R.chicks(v)} chicks`; };

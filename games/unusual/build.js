@@ -126,9 +126,10 @@ vec3 lamp = diffuseColor.rgb * vLamp * 2.4 * uLamp; lamp /= 1.0 + 1.1 * max( 0.0
 float rough = 1.0;
 #if ! defined( BARE ) && ! defined( LITE )
 { int kind = int( vKind + 0.5 ); vec3 px = dFdx( - vViewPosition ), py = dFdy( - vViewPosition ), flatN = normal; float size = length( px ) + length( py );
-  if ( kind > 0 && kind != 6 && kind != 21 ) { float hi = relief( kind, vSt, vAt ), dx = dFdx( hi ), dy = dFdy( hi ), most = size * 1.1; dx = clamp( dx, - most, most ); dy = clamp( dy, - most, most );
+  if ( kind > 0 && kind != 6 && kind != 21 ) { float hi = relief( kind, vSt, vAt ), dx = dFdx( hi ), dy = dFdy( hi ), most = size * 1.1, under = mix( 0.3, 1.0, smoothstep( -0.75, -0.2, dot( flatN, ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) ) ); dx = under * clamp( dx, - most, most ); dy = under * clamp( dy, - most, most );   // (a ceiling's seams catch no light from the sky)
+
     vec3 r1 = cross( py, normal ), r2 = cross( normal, px ); float det = dot( px, r1 ); vec3 grad = sign( det ) * ( dx * r1 + dy * r2 ); normal = normalize( abs( det ) * normal - grad );
-    vec3 over = normalize( ( viewMatrix * vec4( 0.35, 1.0, 0.3, 0.0 ) ).xyz ); rough = clamp( 1.0 + 1.15 * ( dot( normal, over ) - dot( flatN, over ) ) + 0.5 * ( dot( normal, flatN ) - 1.0 ), 0.45, 1.6 ); }
+    vec3 over = normalize( ( viewMatrix * vec4( 0.35, 1.0, 0.3, 0.0 ) ).xyz ); rough = clamp( 1.0 + 1.15 * ( dot( normal, over ) - dot( flatN, over ) ) + 0.5 * ( dot( normal, flatN ) - 1.0 ), 0.45, mix( 1.0, 1.6, smoothstep( -0.5, 0.1, dot( flatN, over ) ) ) ); }
   // edges are worn: paint and varnish are lighter where a thing bends sharply, dirt sits where little light comes
   float bend = length( fwidth( vNormal ) ) / max( size * 0.5, 1e-5 ), worn = smoothstep( 4.0, 13.0, bend ) * ( 1.0 - smoothstep( 0.05, 0.16, size ) ) * smoothstep( 0.3, 0.62, vn( vAt.xy * 2.1 + vAt.z * 1.7 ) + 0.12 );
   if ( kind == 5 || kind == 6 || kind == 27 || kind == 23 || kind == 1 || kind == 19 || kind == 0 ) diffuseColor.rgb += ( vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.55, 0.15 ) ) ) * 0.55 + 0.1 ) * worn * ( kind == 0 ? 0.35 : 0.8 );
@@ -137,7 +138,7 @@ float rough = 1.0;
       .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;', `vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;
 #ifndef BARE
 if ( gloss + metal > 0.0 ) { vec3 eye = normalize( vViewPosition ), r = inverseTransformDirection( reflect( - eye, normal ), viewMatrix ); float rim = pow( 1.0 - max( dot( eye, normal ), 0.0 ), 4.0 ), spark = pow( max( dot( r, uSunAt ), 0.0 ), 46.0 );
-  vec3 round = uGlow * mix( uDeep, uAir, smoothstep( -0.3, 0.7, r.y + 0.16 * sin( r.x * 5.0 + r.z * 3.0 ) ) ); spark *= uGlow;
+  vec3 round = uGlow * mix( uDeep, uAir, smoothstep( -0.3, 0.7, r.y + 0.16 * sin( r.x * 5.0 + r.z * 3.0 ) ) ); spark *= uGlow * smoothstep( 0.0, 0.22, dot( inverseTransformDirection( normalize( vNormal ), viewMatrix ), uSunAt ) );
   outgoingLight = mix( outgoingLight, diffuseColor.rgb * ( round * 1.15 + spark * 1.6 * uAir ) * mix( 0.45, 1.0, vFx.x ) + outgoingLight * 0.35, metal * 0.8 );
   outgoingLight += ( round * ( 0.05 + 0.5 * rim ) + spark * 0.5 * uAir ) * gloss * vFx.x * 0.6; }
 #endif
@@ -248,7 +249,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
     L.forEach((q, j) => { if (!q[5]) return; for (let i = 0; i < sides; i++) { const a = first + j * (sides + 1) + i, b = a + sides + 1; if (q[0] > 1e-5) bag.tri(a, a + 1, b + 1); if (L[j + 1][0] > 1e-5) bag.tri(a, b + 1, b); } });
     return [wide, high];
   }
-  const sidesOf = (r, o) => o.n || (coarse ? clamp(round(7 + r * 2.4), 7, 22) : low ? 10 : clamp(round(10 + r * 7), 10, 34)), round = Math.round;
+  const sidesOf = (r, o) => o.n || (coarse ? (low ? clamp(round(7 + r * 2.4), 7, 22) : clamp(round(9 + r * 3.4), 9, 26)) : low ? 10 : clamp(round(10 + r * 7), 10, 34)), round = Math.round;
   const K = {
     root, solids, movers, still, low, work, walk: createWalk(land, solids), rnd,
     // everything fn builds is around (x, y, z), turned and s times as big
@@ -295,7 +296,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
     },
     // a ring, standing up. t: how thick
     ring(x, y, z, r, color, o = {}) {
-      begin(color, o); place(x, y, z, o); const t = o.t || r * 0.16, R = r - t, U = coarse ? clamp(round(10 + r * 2), 12, 30) : low ? 14 : clamp(round(14 + r * 8), 16, 40), W = coarse ? 5 : 8, first = bag.nv, arc = o.arc || TAU; for (let i = 0; i <= U; i++) for (let j = 0; j <= W; j++) { const a = i / U * arc, b = j / W * TAU, q = R + cos(b) * t; v(cos(a) * q, sin(a) * q, sin(b) * t, cos(a) * cos(b), sin(a) * cos(b), sin(b), a * R, b * t); }
+      begin(color, o); place(x, y, z, o); const t = o.t || r * 0.16, R = r - t, U = low ? min(o.n || 14, coarse ? clamp(round(10 + r * 2), 12, 30) : 14) : o.n || (coarse ? clamp(round(14 + r * 4), 16, 36) : clamp(round(14 + r * 8), 16, 40)), W = coarse ? 6 : 8, first = bag.nv, arc = o.arc || TAU; for (let i = 0; i <= U; i++) for (let j = 0; j <= W; j++) { const a = i / U * arc, b = j / W * TAU, q = R + cos(b) * t; v(cos(a) * q, sin(a) * q, sin(b) * t, cos(a) * cos(b), sin(a) * cos(b), sin(b), a * R, b * t); }
       for (let i = 0; i < U; i++) for (let j = 0; j < W; j++) { const q = first + i * (W + 1) + j, r = q + W + 1; bag.tri(q, r, r + 1); bag.tri(q, r + 1, q + 1); } return K;
     },
     // a pipe through the points L, as thick as r (or as r[i] at each). bend: rounds its corners off

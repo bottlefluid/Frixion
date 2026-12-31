@@ -10,7 +10,7 @@ export function scallop(b, x, y, z, w, c, o = {}) {
   });
 }
 const blendOf = c => { const n = parseInt(c.slice(1), 16), f = v => min(255, Math.round(v * 0.93 + 6)); return '#' + [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => f(v).toString(16).padStart(2, '0')).join(''); };
-export const pebble = (b, x, y, z, s, i = 0, o = {}) => b.ball(x, y, z, s * 1.15, s * 0.72, s * 0.95, STONE[i % 4], { of: 'stone', two: STONE[(i + 1) % 4], n: b.low ? 6 : 8, lump: 0.05, ry: i * 1.7, ...o });
+export const pebble = (b, x, y, z, s, i = 0, o = {}) => b.ball(x, y, z, s * 1.15, s * 0.72, s * 0.95, STONE[i % 4], { of: 'stone', two: STONE[(i + 1) % 4], n: b.low ? 7 : 13, lump: 0.07, ry: i * 1.7, ...o });
 export function spiral(b, x, y, z, h, c, o = {}) { b.at(x, y, z, { ry: o.ry || 0, rx: o.rx || 0, rz: o.rz || 0 }, q => { const n = 6; for (let i = 0; i < n; i++) { const r = h * 0.3 * (1 - i / n) ** 1.05 + h * 0.03, y0 = h * (1 - (1 - i / n) ** 1.2) * 0.96; q.lathe(sin(i * 2.4) * r * 0.12, y0, cos(i * 2.4) * r * 0.12, [[0, 0], [r * 0.72, 0], [r, h * 0.075], [r * 0.86, h * 0.17], [r * 0.5, h * 0.21], [0, h * 0.23]], i % 2 ? c : blendOf(c), { n: q.low ? 8 : 14 }); } }); }
 // sand from a round bucket: rings, a rim and battlements. r at the foot, h high. Its top is flat, `head` leaves the battlements away
 export function turret(b, x, y, z, r, h, l = 0, o = {}) {
