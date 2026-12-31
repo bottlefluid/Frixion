@@ -22,6 +22,13 @@ export const MONTHLY_ITEMS = {
       svg: '<path d="M12 .8l1.700 4.200 3.900-2.300-.6 4.500 4.500-.4-2.400 3.800 4.100 1.400-4.100 1.700 2.400 3.800-4.500-.4.6 4.500-3.900-2.300L12 23.300l-1.700-4-3.900 2.300.6-4.500-4.500.4 2.400-3.800L.8 12l4.100-1.400-2.400-3.800 4.500.4-.6-4.500 3.900 2.300z" fill="#e8a83a"/><path d="M12 .8l1.700 4.200 3.900-2.300-.6 4.500 4.500-.4-2.400 3.800 4.100 1.400H12z" fill="#f7cf6d"/><circle cx="12" cy="12" r="6.500" fill="#23594f"/><circle cx="12" cy="12" r="6.500" fill="none" stroke="#8d5a14" stroke-width=".9"/><path d="M12 16.300c-2.600-1.800-4-3.200-4-4.900 0-1.300 1-2.200 2.100-2.200.8 0 1.500.4 1.900 1.100.4-.7 1.100-1.100 1.900-1.100 1.100 0 2.100.9 2.100 2.200 0 1.700-1.400 3.100-4 4.900z" fill="#ffcf5a"/><path d="M12 16.300c-2.600-1.800-4-3.200-4-4.900 0-1.300 1-2.200 2.100-2.200.8 0 1.500.4 1.900 1.100z" fill="#ffe7a3"/>' },
     { cat: 'titles', id: 'lim_x_ti_pathfinder', name: 'Pathfinder', desc: 'Woke the heart of the city in Lost City.', from: 'monthly', colors: ['#f4d98a', '#23594f'] },
   ],
+  '2027-04': [
+    { cat: 'badges', id: 'lim_x_bd_eggroll', name: 'Egg Roll', desc: 'Finished 8 tracks in Egg Roll.', from: 'monthly', color: '#e2574c',
+      svg: '<path d="M1 20.600c3.500-3.400 7-4.400 11-4.400s7.500 1 11 4.400c-1.500 1.800-5.500 2.700-11 2.700S2.500 22.400 1 20.600z" fill="#5d9a3e"/><path d="M1 20.600c3.500-3.400 7-4.400 11-4.400s7.500 1 11 4.400c-3.500-1.900-7-2.600-11-2.600s-7.500.7-11 2.600z" fill="#7fbf55"/><g transform="rotate(24 12 10)"><path d="M12 1.600c-3.300 0-6 5-6 9 0 3.500 2.600 6 6 6s6-2.500 6-6c0-4-2.700-9-6-9z" fill="#fbf3e4"/><path d="M7.100 6.600l1.600 1.300 1.650-1.300L12 7.900l1.650-1.300 1.650 1.300 1.600-1.300c.5 1 .85 2.100 1 3.100l-2.600 1.900-1.650-1.300L12 11.600l-1.650-1.300-1.650 1.300-2.600-1.900c.15-1 .5-2.100 1-3.100z" fill="#e2574c"/><path d="M6.500 13c.9 2.200 3 3.600 5.500 3.600s4.600-1.400 5.500-3.600z" fill="#f2c23a"/><path d="M9.200 4.400c.6-.9 1.300-1.500 2-1.700" stroke="#fff" stroke-width=".9" stroke-linecap="round" fill="none"/></g><path d="M2.200 8.200h2.600M1.200 11.300h3M2.600 14.200h2.200" stroke="#f2c23a" stroke-width="1.200" stroke-linecap="round"/>' },
+    { cat: 'badges', id: 'lim_x_bd_goldennest', name: 'Golden Nest', desc: 'Finished all 40 tracks in Egg Roll.', from: 'monthly', color: '#e8b02e',
+      svg: '<path d="M12 .8c-3.500 0-6.500 5.600-6.500 10.200 0 3.700 2.800 6.400 6.500 6.400s6.500-2.700 6.500-6.400C18.500 6.400 15.500.8 12 .8z" fill="#e8a81f"/><path d="M12 .8c-3.500 0-6.500 5.600-6.500 10.200 0 2.100.9 3.900 2.300 5C7.200 9.600 9 4.300 13.600 1.400 13.100 1 12.500.8 12 .8z" fill="#f7cf5c"/><path d="M8.300 7.400c.5-1.700 1.300-3 2.300-3.900" stroke="#fff3c4" stroke-width="1.100" stroke-linecap="round" fill="none"/><path d="M1.200 13.400c3 1.300 6.600 2 10.800 2s7.800-.7 10.800-2c.3 5.700-4.100 9.800-10.800 9.800S.9 19.100 1.200 13.400z" fill="#8a5a2c"/><path d="M1.200 13.400c3 1.300 6.600 2 10.800 2s7.800-.7 10.800-2c0 .9 0 1.700-.2 2.400-3 1.400-6.500 2.100-10.600 2.100s-7.600-.7-10.600-2.100c-.2-.7-.2-1.500-.2-2.400z" fill="#b98345"/><path d="M3 18.600l5.400 1.600M8.600 21.800l6-2.300M13.600 21.600l6.500-3M2.600 13.200L.9 11.700M21.400 13.200l1.800-1.700M6.600 15.700l-1.200 2.500M16.800 17.200l2.900 1.200" stroke="#5f3c1a" stroke-width="1" stroke-linecap="round" fill="none"/>' },
+    { cat: 'titles', id: 'lim_x_ti_eggroller', name: 'Egg Roller', desc: 'Finished all 40 tracks in Egg Roll.', from: 'monthly', colors: ['#ffe08a', '#e2574c'] },
+  ],
 };
 export const MONTHLY_ITEM = Object.fromEntries(Object.values(MONTHLY_ITEMS).flat().map(i => [i.id, i]));
 // The Update Log's part, like the one of a Seasonal Pass: there from the day the game opens
@@ -45,5 +52,12 @@ export const MONTHLY_LOG = [
     'There are 60 Golden Frogs, 20 treasures, 12 diary pages, 8 Sun Flowers and 8 runs against the clock to find, and a museum that fills up with what you bring back.',
     'Your progress is saved. Finds pay up to 54,000 Orbs in total, there are two badges and a title to earn, and a leaderboard.',
     "It's available until March 27 and comes back in December.",
+  ] },
+  { id: 'mg-egg', from: Date.UTC(2027, 2, 28, 4), title: 'New game: Egg Roll', notes: [
+    'You run on top of an Easter egg and roll it down 40 tracks through five worlds: a meadow, a canal full of windmills, a burrow, a kitchen table and the clouds. Hard hits crack the shell.',
+    'Every track has four goals: reach the end, bring home three chicks, keep the shell whole and beat the gold time.',
+    'There are 10 eggs that all roll differently, and 40 hidden pots of paint for their shells. The Long Roll is a track without an end that is new every day.',
+    'Your progress is saved. Goals pay up to 54,000 Orbs in total, there are two badges and a title to earn, and a leaderboard.',
+    "It's available until April 30 and comes back in December.",
   ] },
 ];

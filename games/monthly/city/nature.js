@@ -19,8 +19,9 @@ export function mossy(mesh, { moss = 1 } = {}) {
   });
 }
 // leaves: seen from both sides, the light shines through them a little, the tree sways and they flutter
-export function leafy(mesh, { sway = 1, flutter = 0.6 } = {}) {
-  const G = { uSway: { value: sway }, uFlut: { value: flutter } }; return clothe(mesh, `|leaf${sway},${flutter}`, THREE.DoubleSide, s => {
+// clear: how near to the camera they dissolve
+export function leafy(mesh, { sway = 1, flutter = 0.6, clear = 0 } = {}) {
+  const G = { uSway: { value: sway }, uFlut: { value: flutter } }; return clothe(mesh, `|leaf${sway},${flutter}${clear ? ',' + clear : ''}`, THREE.DoubleSide, s => {
     Object.assign(s.uniforms, G); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uWind, uSway, uFlut;').replace('#include <begin_vertex>', `#include <begin_vertex>
       { vec3 wp = ( modelMatrix * vec4( position, 1.0 ) ).xyz;
       #ifdef USE_INSTANCING
@@ -28,6 +29,8 @@ export function leafy(mesh, { sway = 1, flutter = 0.6 } = {}) {
       #endif
       float hh = max( position.y, 0.0 ) / 40.0, k = uSway * hh * hh * uWind * 0.7, ph = uTime * 0.7 + wp.x * 0.03 + wp.z * 0.025; transformed.x += k * ( sin( ph ) + 0.4 * sin( ph * 2.3 + 1.0 ) ); transformed.z += k * 0.6 * cos( ph * 0.8 );
       transformed += uFlut * uWind * 0.1 * color.g * vec3( sin( uTime * 2.1 + position.x * 1.3 + wp.x ), sin( uTime * 2.6 + position.z * 1.4 + wp.z ), cos( uTime * 1.9 + position.y ) ); }`);
+    if (clear) s.fragmentShader = s.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      { float d = length( vViewPosition ) / ${clear.toFixed(1)}; if ( d < 1.0 && fract( sin( dot( floor( gl_FragCoord.xy ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) > d * d * d ) discard; }`);
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec3 normal = normalize( vNormal ), nonPerturbedNormal = normal; float faceDirection = 1.0;`).replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * 0.07;\n#include <opaque_fragment>');
   });
 }
@@ -35,13 +38,13 @@ export function freeCity() { for (const m of made.values()) m.dispose(); made.cl
 
 // ---------------- leaves ----------------
 // one leaf: from (x, y, z) towards ry, going up by up (radians) and bending down by droop. fold: how much its halves are folded up
-function blade(b, x, y, z, len, wide, c, { ry = 0, up = 0, droop = 0, fold = 0.2, tip = 0.4 } = {}) {
+export function blade(b, x, y, z, len, wide, c, { ry = 0, up = 0, droop = 0, fold = 0.2, tip = 0.4 } = {}) {
   const P = [], N = [], I = [], cy = cos(ry), sy = sin(ry), n = b.low ? 2 : 4; let px = 0, py = 0, a = up; for (let i = 0; i <= n; i++) { const t = i / n, w = wide / 2 * (t < tip ? 0.3 + 0.7 * sin(t / tip * PI / 2) : cos((t - tip) / (1 - tip) * PI / 2)); for (const e of [-1, 0, 1]) { const u = abs(e) * w * fold * 2, lx = px - sin(a) * u, ly = py + cos(a) * u; P.push(sy * lx + cy * e * w, ly, cy * lx - sy * e * w); const nx = -sin(a) * 0.8, ny = cos(a) + 0.35, q = -e * 0.35; const X = sy * nx + cy * q, Z = cy * nx - sy * q, L = hypot(X, ny, Z) || 1; N.push(X / L, abs(ny) / L, Z / L); } if (i < n) for (const e of [0, 1]) { const k = i * 3 + e; I.push(k, k + 1, k + 4, k, k + 4, k + 3); } px += cos(a) * len / n; py += sin(a) * len / n; a -= droop / n; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I); b.geo(g, x, y, z, c, { j: 0.1, shade: false });
 }
 const lighter = c => '#' + new THREE.Color(c).lerp(new THREE.Color('#a9c94e'), 0.3).getHexString();
 // a crown: n folded leaves around a ball that is dark inside. Their light comes from where they sit on the ball, so it looks soft and full
-function crown(b, x, y, z, w, h, d, n, size, c, seed, o = {}) {
+export function crown(b, x, y, z, w, h, d, n, size, c, seed, o = {}) {
   if (!b.low && !o.far && n > 40) { n = floor(n * 1.7); size *= 0.78; }
   const r = mixRng(seed), S = [{ P: [], N: [], I: [] }, { P: [], N: [], I: [] }], X = new THREE.Vector3(), U = new THREE.Vector3(), W = new THREE.Vector3(), A = new THREE.Vector3(); for (let i = 0; i < n; i++) {
     const v = 1 - (i + 0.5) / n * (o.under ? 2 : 1.62), a = i * 2.39996 + r() * 0.5, q = sqrt(max(0, 1 - v * v)), k = 0.86 + r() * 0.2; X.set(cos(a) * q, v, sin(a) * q); A.set(X.x * w / 2 * k, X.y * h / 2 * k, X.z * d / 2 * k); U.set(-sin(a), 0, cos(a)); W.crossVectors(X, U).normalize().multiplyScalar(-1); const { P, N, I } = S[v > 0.3 + (r() - 0.5) * 0.7 ? 1 : 0], t = r() * TAU, s = size * (0.8 + r() * 0.55), ux = U.clone().multiplyScalar(cos(t)).addScaledVector(W, sin(t)), uy = U.clone().multiplyScalar(-sin(t)).addScaledVector(W, cos(t)), f = P.length / 3;

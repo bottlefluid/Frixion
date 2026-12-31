@@ -47,12 +47,13 @@ export function createTerrain({ size, M = 6, height, paint, cells = 3, low = fal
   }
   return { root: group, S, X0, Z0: X0, NX, NZ: NX, H, VOID: -999, ground, slope, dispose() { group.removeFromParent(); for (const j of junk) j.dispose(); } };
 }
-function landMaterial(low, sparkle) {
+// more: { key, vs, vs2, fs, color } adds something of its own to it (a way that lies in the grass)
+export function landMaterial(low, sparkle, more) {
   const m = sloped(new THREE.MeshLambertMaterial({ vertexColors: true })); if (low) m.defines = plain() ? { LITE: 1, BARE: 1 } : { LITE: 1 };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, AIR, { uSpark: { value: sparkle } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${OLD_V}attribute vec4 w; varying vec4 vW; varying vec3 vP; varying vec3 vN2;`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = w; vP = position; vN2 = normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${OLD_F}varying vec4 vW; varying vec3 vP; varying vec3 vN2; uniform float uTime; uniform float uSpark; ${NOISE}`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${OLD_V}attribute vec4 w; varying vec4 vW; varying vec3 vP; varying vec3 vN2;${more ? more.vs : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvW = w; vP = position; vN2 = normal; ${more ? more.vs2 : ''}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${OLD_F}varying vec4 vW; varying vec3 vP; varying vec3 vN2; uniform float uTime; uniform float uSpark; ${NOISE}${more ? more.fs : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 g = vP.xz; float spark = 0.0;
       #ifndef BARE
@@ -70,14 +71,15 @@ function landMaterial(low, sparkle) {
         if ( vW.z > 0.01 ) { vec2 q = g * 0.09; q += ( vec2( qn( q * 2.0 ), qn( q * 2.0 + 9.0 ) ) - 0.5 ) * 0.7; float k1 = abs( qn( q * 1.3 ) - 0.5 ), k2 = abs( qn( q * 3.7 + 4.0 ) - 0.5 ), cr = ( 1.0 - smoothstep( 0.0, 0.012, k1 ) ) * 0.8 + ( 1.0 - smoothstep( 0.0, 0.016, k2 ) ) * 0.35, bub = smoothstep( 0.72, 0.9, qn( g * 1.7 + 30.0 ) ) * 0.12; vec3 i = c * ( 0.86 + 0.26 * a ) + vec3( 0.5, 0.62, 0.7 ) * ( cr * 0.42 + bub ); c = mix( c, i, vW.z ); }
         #endif
         diffuseColor.rgb = c; }
-      #endif`)
+      #endif
+      ${more ? more.color : ''}`)
       .replace('#include <opaque_fragment>', `outgoingLight += spark * 0.55 * ( reflectedLight.directDiffuse + 0.12 );
       #ifndef BARE
       if ( vW.z > 0.01 ) { vec3 eye = normalize( vViewPosition ); float rim = pow( 1.0 - max( dot( eye, normalize( vNormal ) ), 0.0 ), 3.0 ); outgoingLight += vW.z * rim * reflectedLight.indirectDiffuse * 0.75; }
       #endif
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'mland' + (low ? plain() ? 2 : 1 : 0); return m;
+  m.customProgramCacheKey = () => 'mland' + (low ? plain() ? 2 : 1 : 0) + (more ? more.key : ''); return m;
 }
 
 // ---------------- the kit's models with snow on top, or swaying in the wind ----------------
