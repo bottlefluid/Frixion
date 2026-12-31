@@ -77,7 +77,32 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
     c = mix( c, d, h * 0.85 ) * ( 0.92 + 0.14 * h21( id + 8.8 ) ); c *= 1.0 + ( vn( s * 1.1 ) - 0.5 ) * 0.2 + ( vn( s * 4.3 + h * 20.0 ) - 0.5 ) * 0.14 + ( vn( s * 24.0 ) - 0.5 ) * 0.14 * fine( s * 24.0 ); c *= 1.0 + smoothstep( 0.8, 0.93, f.y ) * 0.13 * ( 1.0 - g ) - ( 1.0 - smoothstep( 0.05, 0.2, f.y ) ) * 0.15;
     c *= 1.0 - 0.2 * smoothstep( 0.55, 0.85, vn( vec2( s.x * 2.7, s.y * 0.35 ) ) ); c *= 1.0 - 0.52 * g; return; }
   if ( k == 23 ) { c = mix( c, d, edge( 0.5, fract( s.x + s.y ) ) ); c *= 1.0 + ( vn( s * 6.0 ) - 0.5 ) * 0.1; gloss = 0.2; return; }
-}`;
+}
+// How high a surface stands out at a point, in studs: joints, rivets, grain, threads. The light falls on it as if it was really there (medium and high only)
+#if ! defined( BARE ) && ! defined( LITE )
+float bumpy( vec2 q ) { return vn( q ) * 0.6 + vn( q * 2.3 + 7.0 ) * 0.28 + vn( q * 5.1 + 3.0 ) * 0.12; }
+float relief( int k, vec2 s, vec3 o ) {
+  if ( k == 1 ) return ( vn( vec2( s.x * 0.9, s.y * 15.0 ) ) * 0.011 + vn( vec2( s.x * 0.35, s.y * 5.0 ) ) * 0.02 ) * fine( s * 9.0 );
+  if ( k == 2 ) { vec2 q = s * 7.0; return ( sin( q.x * 6.283 ) * sin( q.y * 6.283 ) * 0.008 ) * fine( q * 2.0 ) + vn( s * 1.7 ) * 0.03; }
+  if ( k == 3 ) return ( vn( s * 11.0 ) * 0.045 + vn( s * 23.0 ) * 0.03 ) * fine( s * 11.0 );
+  if ( k == 4 ) return ( vn( s * 7.0 ) * 0.012 + vn( s * 2.2 ) * 0.02 ) * fine( s * 5.0 );
+  if ( k == 5 ) return vn( vec2( s.x * 1.4, s.y * 34.0 ) ) * 0.0022 * fine( vec2( s.x, s.y * 34.0 ) );
+  if ( k == 9 ) { vec2 q = vec2( s.x, s.y * 2.6 ); float row = floor( q.y ); q.x += mod( row, 2.0 ) * 0.5; vec2 id = vec2( floor( q.x ), row ), f = fract( q ); float e = min( min( f.x, 1.0 - f.x ) * 2.4, min( f.y, 1.0 - f.y ) * 0.92 ); return smoothstep( 0.03, 0.12, e ) * ( 0.05 + 0.03 * h21( id + 4.4 ) ) + bumpy( s * 5.0 ) * 0.035 * fine( s * 6.0 ); }
+  if ( k == 10 || k == 24 ) { vec2 f = fract( s ), id = floor( s ); float z = k == 10 ? 4.0 : 6.0, e = min( min( f.x, 1.0 - f.x ), min( f.y, 1.0 - f.y ) ) * z; return smoothstep( 0.03, 0.1, e ) * 0.035 + ( h21( id + 2.7 ) - 0.5 ) * ( f.x - 0.5 ) * 0.03 + ( h21( id + 8.1 ) - 0.5 ) * ( f.y - 0.5 ) * 0.03; }
+  if ( k == 14 ) return vn( vec2( s.x * 3.0 + vn( s ) * 2.0, s.y * 16.0 ) ) * 0.05 * fine( s * 12.0 );
+  if ( k == 15 ) return bumpy( s * 1.9 ) * 0.2 * fine( s * 2.0 ) + vn( s * 13.0 ) * 0.016 * fine( s * 13.0 );
+  if ( k == 16 ) return sin( s.y * 26.0 ) * 0.004 * fine( s * 5.0 );
+  if ( k == 17 ) { vec2 f = abs( fract( s ) - 0.5 ) * 2.0; return ( 1.0 - f.x * f.x ) * ( 1.0 - f.y * f.y ) * 0.16; }
+  if ( k == 18 ) return ( vn( s * 6.0 ) * 0.09 + vn( s * 15.0 ) * 0.05 ) * fine( s * 9.0 );
+  if ( k == 19 || k == 22 ) { float y = fract( s.y ), row = floor( s.y ), l = s.x / 5.2 + h21( vec2( row, 7.7 ) ), e = min( min( y, 1.0 - y ) * 1.7, k == 19 ? min( fract( l ), 1.0 - fract( l ) ) * 8.8 : 9.0 ); return smoothstep( 0.01, 0.07, e ) * 0.04 + ( h21( vec2( row, floor( l ) ) ) - 0.5 ) * ( y - 0.5 ) * 0.05 + vn( vec2( s.x * 1.0, s.y * 17.0 ) ) * 0.014 * fine( s * 9.0 ); }
+  if ( k == 20 ) return smoothstep( 0.12, 0.7, abs( fract( s.x ) - 0.5 ) * 2.0 ) * 0.1;
+  if ( k == 25 ) { vec2 q = vec2( s.x, s.y * 1.9 ); float row = floor( q.y ); q.x += h21( vec2( row, 5.1 ) ) * 7.0; vec2 id = vec2( floor( q.x ), row ), f = fract( q ); float e = min( min( f.x, 1.0 - f.x ) * 4.6, min( f.y, 1.0 - f.y ) * 2.42 ) + ( vn( s * 5.0 ) - 0.5 ) * 0.09; return smoothstep( 0.02, 0.2, e ) * ( 0.1 + 0.07 * h21( id + 3.1 ) ) + bumpy( s * 7.0 ) * 0.1 * fine( s * 7.0 ); }
+  if ( k == 26 ) return bumpy( s * 2.6 ) * 0.08 + vn( s * 17.0 ) * 0.03 * fine( s * 17.0 );
+  if ( k == 27 ) { float row = floor( s.y ), w = 0.5 + 0.9 * h21( vec2( row, 3.3 ) ); vec2 q = vec2( s.x * w + h21( vec2( row, 8.8 ) ) * 9.0, s.y ), id = vec2( floor( q.x ), row ), f = fract( q ), e = vec2( min( f.x, 1.0 - f.x ) / w, min( f.y, 1.0 - f.y ) ) * 7.0; float m = min( e.x, e.y ); vec2 rv = vec2( abs( fract( ( e.x < e.y ? f.y : f.x / w ) * 9.0 ) - 0.5 ) * 7.0 / 9.0, m - 0.315 ); return smoothstep( 0.05, 0.13, m ) * ( 0.035 + 0.03 * h21( id + 5.2 ) ) + ( 1.0 - smoothstep( 0.035, 0.1, length( rv ) ) ) * 0.045 * fine( s * 9.0 ) + vn( s * 3.4 ) * 0.018; }
+  if ( k == 28 ) { float l = abs( fract( s.y * 2.0 + vn( s * 1.3 ) * 0.7 + s.x * 0.12 ) - 0.5 ) * 2.0; return smoothstep( 0.0, 0.6, l ) * 0.12 + vn( s * 7.0 ) * 0.05 * fine( s * 7.0 ); }
+  return 0.0;
+}
+#endif`;
 function makeMaterial(lite, bare = plain()) {   // (bare: on Very low only flat colours and simple patterns)
   const m = sloped(new THREE.MeshLambertMaterial({ vertexColors: true })); if (lite) m.defines = bare ? { BARE: 1 } : { LITE: 1 };
   m.onBeforeCompile = s => {
@@ -92,7 +117,19 @@ ${OLD_F}varying vec3 vTwo; varying vec4 vFx; varying vec3 vLamp; varying vec2 vS
 ${SURFACE}`)
       .replace('#include <color_fragment>', `vec3 own = vColor.rgb; surface( int( vKind + 0.5 ), vSt, vAt, own, vTwo, gloss, metal ); diffuseColor.rgb *= own;
 vec3 lamp = diffuseColor.rgb * vLamp * 2.4 * uLamp; lamp /= 1.0 + 1.1 * max( 0.0, max( lamp.r, max( lamp.g, lamp.b ) ) - 0.4 );`)
-      .replace('#include <aomap_fragment>', `float ao = vFx.x * vFx.x; reflectedLight.indirectDiffuse *= ao; reflectedLight.directDiffuse *= mix( 0.4, 1.0, vFx.x ); totalEmissiveRadiance += lamp;`)
+      .replace('#include <aomap_fragment>', `float ao = vFx.x * vFx.x; reflectedLight.indirectDiffuse *= ao * rough; reflectedLight.directDiffuse *= mix( 0.4, 1.0, vFx.x ); totalEmissiveRadiance += lamp * rough;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+float rough = 1.0;
+#if ! defined( BARE ) && ! defined( LITE )
+{ int kind = int( vKind + 0.5 ); vec3 px = dFdx( - vViewPosition ), py = dFdy( - vViewPosition ), flatN = normal; float size = length( px ) + length( py );
+  if ( kind > 0 && kind != 6 && kind != 21 ) { float hi = relief( kind, vSt, vAt ), dx = dFdx( hi ), dy = dFdy( hi ), most = size * 1.1; dx = clamp( dx, - most, most ); dy = clamp( dy, - most, most );
+    vec3 r1 = cross( py, normal ), r2 = cross( normal, px ); float det = dot( px, r1 ); vec3 grad = sign( det ) * ( dx * r1 + dy * r2 ); normal = normalize( abs( det ) * normal - grad );
+    vec3 over = normalize( ( viewMatrix * vec4( 0.35, 1.0, 0.3, 0.0 ) ).xyz ); rough = clamp( 1.0 + 1.15 * ( dot( normal, over ) - dot( flatN, over ) ) + 0.5 * ( dot( normal, flatN ) - 1.0 ), 0.45, 1.6 ); }
+  // edges are worn: paint and varnish are lighter where a thing bends sharply, dirt sits where little light comes
+  float bend = length( fwidth( vNormal ) ) / max( size * 0.5, 1e-5 ), worn = smoothstep( 4.0, 13.0, bend ) * ( 1.0 - smoothstep( 0.05, 0.16, size ) ) * smoothstep( 0.3, 0.62, vn( vAt.xy * 2.1 + vAt.z * 1.7 ) + 0.12 );
+  if ( kind == 5 || kind == 6 || kind == 27 || kind == 23 || kind == 1 || kind == 19 || kind == 0 ) diffuseColor.rgb += ( vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.55, 0.15 ) ) ) * 0.55 + 0.1 ) * worn * ( kind == 0 ? 0.35 : 0.8 );
+  if ( kind == 27 || kind == 5 || kind == 4 || kind == 9 || kind == 19 ) diffuseColor.rgb *= 1.0 - 0.3 * smoothstep( 0.72, 0.25, vFx.x + ( vn( vSt * 3.0 ) - 0.5 ) * 0.3 ); }
+#endif`)
       .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;', `vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;
 #ifndef BARE
 if ( gloss + metal > 0.0 ) { vec3 eye = normalize( vViewPosition ), r = inverseTransformDirection( reflect( - eye, normal ), viewMatrix ); float rim = pow( 1.0 - max( dot( eye, normal ), 0.0 ), 4.0 ), spark = pow( max( dot( r, uSunAt ), 0.0 ), 46.0 );

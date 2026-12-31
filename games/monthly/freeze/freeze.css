@@ -16,3 +16,5 @@
 .fz-boss { width: min(440px, 46vw); padding: 7px 12px 10px; border-radius: var(--round); background: var(--plate); text-align: center; } .fz-boss b { font: 700 21px/1.1 var(--display); } .fz-boss i { display: block; height: 11px; margin-top: 6px; overflow: hidden; border-radius: 6px; background: rgba(0, 0, 0, .5); } .fz-boss u { display: block; height: 100%; background: var(--hot); transition: width .25s; }
 html[data-epilepsy] .fz-feed .in { animation: none; }
 @media (prefers-reduced-motion: reduce) { .fz-feed .in { animation: none; } }
+/* warmth only shows when it gets low. The frost at the edge of the screen says the rest */
+#monthly[data-game=freeze] .mg-ui:not(.fz-cold) .mg-gauge[data-b=warm] { display: none; }

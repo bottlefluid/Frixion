@@ -85,8 +85,15 @@ export function landMaterial(low, sparkle, more) {
 // ---------------- the kit's models with snow on top, or swaying in the wind ----------------
 // snow: how white what faces up gets (times AIR.uSnow), sway: how far the top moves (studs at 40 high), leaf: leaves and flowers flutter
 const outside = new Map();
-export function weathered(mesh, { snow = 1, sway = 0, flutter = 0, side } = {}) {
-  const base = mesh.material, key = [base.customProgramCacheKey(), snow, sway, flutter, side || 0].join('|'); let m = outside.get(key); if (m) { mesh.material = m; return mesh; }
+// open: only what has the sky above it gets snow, so none lies on a floor under a roof
+function openSky(g, cell = 0.9) {
+  const P = g.attributes.position, I = g.index, n = I ? I.count : P.count, at = i => (I ? I.getX(i) : i); g.computeBoundingBox(); const b = g.boundingBox, X = b.min.x, Z = b.min.z, W = Math.ceil((b.max.x - X) / cell) + 1, D = Math.ceil((b.max.z - Z) / cell) + 1, top = new Float32Array(W * D).fill(-1e9);
+  for (let t = 0; t < n; t += 3) { const a = at(t), c = at(t + 1), d = at(t + 2), x0 = P.getX(a), y0 = P.getY(a), z0 = P.getZ(a), x1 = P.getX(c), y1 = P.getY(c), z1 = P.getZ(c), x2 = P.getX(d), y2 = P.getY(d), z2 = P.getZ(d), q = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2); if (abs(q) < 1e-5) continue; const i1 = floor((max(x0, x1, x2) - X) / cell), j1 = floor((max(z0, z1, z2) - Z) / cell);
+    for (let j = Math.ceil((min(z0, z1, z2) - Z) / cell); j <= j1; j++) for (let i = Math.ceil((min(x0, x1, x2) - X) / cell); i <= i1; i++) { const x = X + i * cell, z = Z + j * cell, u = ((z1 - z2) * (x - x2) + (x2 - x1) * (z - z2)) / q, v = ((z2 - z0) * (x - x2) + (x0 - x2) * (z - z2)) / q, w = 1 - u - v; if (u < -0.01 || v < -0.01 || w < -0.01) continue; const y = u * y0 + v * y1 + w * y2, k = j * W + i; if (y > top[k]) top[k] = y; } }
+  const o = new Float32Array(P.count); for (let i = 0; i < P.count; i++) { const x = (P.getX(i) - X) / cell, z = (P.getZ(i) - Z) / cell, y = P.getY(i), a = floor(x), b2 = floor(z); let m = 1e9; for (let j = 0; j < 2; j++) for (let l = 0; l < 2; l++) { const k = min(D - 1, b2 + j) * W + min(W - 1, a + l); m = min(m, top[k]); } o[i] = y > m - 0.7 ? 1 : 0; } g.setAttribute('open', new THREE.BufferAttribute(o, 1));
+}
+export function weathered(mesh, { snow = 1, sway = 0, flutter = 0, side, open, patch = 0.4 } = {}) {
+  if (open) openSky(mesh.geometry); const base = mesh.material, key = [base.customProgramCacheKey(), snow, sway, flutter, side || 0, open ? 1 : 0, patch].join('|'); let m = outside.get(key); if (m) { mesh.material = m; return mesh; }
   m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.extensions = base.extensions; m.defines = { ...base.defines }; if (side) m.side = side;
   const G = { uSnowK: { value: snow }, uSway: { value: sway }, uFlut: { value: flutter } };
   m.onBeforeCompile = s => {
@@ -98,8 +105,9 @@ export function weathered(mesh, { snow = 1, sway = 0, flutter = 0, side } = {}) 
       #endif
       float hh = max( position.y, 0.0 ) / 40.0, k = uSway * hh * hh * uWind; float ph = uTime * 0.9 + wp.x * 0.035 + wp.z * 0.028; transformed.x += k * ( sin( ph ) + 0.4 * sin( ph * 2.3 + 1.0 ) ); transformed.z += k * 0.6 * cos( ph * 0.8 );
       transformed += uFlut * uWind * 0.12 * vec3( sin( uTime * 3.1 + position.x * 2.0 + wp.x ), sin( uTime * 3.7 + position.z * 2.3 + wp.z ), cos( uTime * 2.9 + position.y * 1.7 ) ); }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow, uSnowK; uniform vec3 uSnowC;').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      if ( uSnow * uSnowK > 0.0 ) { float up = inverseTransformDirection( normal, viewMatrix ).y, sn = smoothstep( 0.44, 0.66, up + ( vn( vAt.xz * 1.6 + vAt.y ) - 0.5 ) * 0.4 ) * uSnow * uSnowK; diffuseColor.rgb = mix( diffuseColor.rgb, uSnowC * ( 0.94 + 0.08 * vn( vAt.xz * 3.0 ) ), sn ); }`);
+    if (open) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float open; varying float vOpen;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOpen = open;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${open ? 'varying float vOpen;' : ''}uniform float uSnow, uSnowK; uniform vec3 uSnowC;`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if ( uSnow * uSnowK > 0.0 ) { float up = inverseTransformDirection( normal, viewMatrix ).y, sn = smoothstep( 0.44, 0.66, up + ( vn( vAt.xz * ${patch > 0.5 ? '0.9' : '1.6'} + vAt.y ) - 0.5 ) * ${patch.toFixed(2)} ) * uSnow * uSnowK${open ? ' * smoothstep( 0.35, 0.65, vOpen )' : ''}; diffuseColor.rgb = mix( diffuseColor.rgb, uSnowC * ( 0.94 + 0.08 * vn( vAt.xz * 3.0 ) ), sn ); }`);
   };
   m.customProgramCacheKey = () => key; outside.set(key, m); mesh.material = m; return mesh;
 }

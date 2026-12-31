@@ -1,0 +1,9 @@
+// The Long Freeze: its sounds. How a line is read stands in ../sound.js, where the files come from in ../sfx/README.txt.
+export const fx = {
+  chop: 'wood_chop-#5 v.9', treefall: 'twig_snap-1/twig_snap-2 v.7 p.7 + creak2 v.9 p.55 d.1 + leaves-2/leaves-4 v.8 p.7 d.35', crunch: 'footstep_snow#5 v.55 r.08', step: 'footstep_wood#5 v.5', land: 'footstep_snow#5 v.8 p.8', crackle: 'ice-#4 v.8', stuck: 'impactWood_light#5 v.7',
+  scoop: 'cloth1/cloth2/cloth3/cloth4 v.8 p.9 + dropLeather v.35 p1.2', out: 'cloth2/cloth3 v.6 + impactSoft_medium#5 v.35 d.08', stow: 'impactWood_medium#5 v.45 r.12', take: 'handleSmallLeather/handleSmallLeather2 v.7', put: 'dropLeather v.7 + impactWood_light#5 v.3', toss: 'whoosh-1/whoosh-4 v.3 p1.2',
+  bow: 'arrow-1/arrow-2 v.8', flare: 'firework-2/firework-3 v.7 t1.4', fuel: 'impactWood_medium#5 v.55 p.9 + campfire-2 v.5 t1.1 d.05', hiss: 'hiss-1/hiss-3 v.7 p.8', horn: 'impactBell_heavy_001 v.7 p.55 r0 + impactBell_heavy_001 v.55 p.55 d1.1 r0', bell: 'impactBell_heavy_002 v.45 p.9 r0',
+  howl: 'wolf_howl-1/wolf_howl-2 v.7', growl: 'dog-3/dog-5 v.7 p.62', roar: 'roar-#5 v.9 p.85', frost: 'zombie-#5 v.7 p.75 + ice-2 v.3 d.1', scream: 'roar-2/roar-4 v.7 p1.5 h500 + wind-1 v.5 p1.7 t1.6', whisper: 'breath-1/breath-2 v.6 p.6 + wind-2 v.4 p.6 t2.4 a.3',
+  hammer: 'hammer-#5 v.7', craft: 'hammer-#5 v.6 + hammer-#5 v.65 d.24 + hammer-#5 v.7 d.48 + metalLatch v.7 d.78', break: 'impactWood_heavy#5 v.9 + impactPlank_medium#5 v.7 d.07 + impactWood_light#5 v.5 d.22', eat: 'eat-#5 v.7', paper: 'page_turn-#5 v.7', chest: 'creak1/creak3 v.7 + doorOpen_2 v.6 d.08',
+  ember: 'chime-1/chime-3 v.45', reel: 'metalClick v.6 + metalClick v.5 d.09 + metalClick v.5 d.18', thud: 'impactSoft_heavy#5 v.9 p.8', wing: 'wing_flap-1/wing_flap-2 v.5',
+}, loops = { wind: 'wind-4 v.95 w.3', fire: 'campfire-1 v1.1', engine: 'generator-2 v.6 p1.1' };

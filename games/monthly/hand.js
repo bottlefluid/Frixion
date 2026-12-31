@@ -28,7 +28,7 @@ export function createHand(closet, person, { still = false } = {}) {
   const J = person.a.joints, hand = new THREE.Group(); hand.position.set(0, -1.7, 0); J.armR.add(hand); let id = null, thing = null, H = null, arm = 0, t = 1, grown = 1, raise = 0; const kept = new Map();
   return {
     get id() { return id; }, get busy() { return t < 1; }, get thing() { return thing; }, group: hand, raise(v) { raise = v; },   // raise: how far up or down the arm points on top of that (bows and guns)
-    set(v) { v = closet.has(v) ? v : null; if (v === id) return; if (thing) thing.visible = false; id = v; t = 1; if (!v) { thing = H = null; return; } H = closet.hold[v]; thing = kept.get(v); if (!thing) { kept.set(v, thing = closet.copy(v)); hand.add(thing); } thing.visible = true; grown = still ? 1 : 0; },
+    set(v) { v = closet.has(v) ? v : null; if (v === id) return; const kin = v && H && H.kin && closet.hold[v].kin === H.kin; if (thing) thing.visible = false; id = v; if (!kin) t = 1; if (!v) { thing = H = null; return; } H = closet.hold[v]; thing = kept.get(v); if (!thing) { kept.set(v, thing = closet.copy(v)); hand.add(thing); } thing.visible = true; grown = still || kin ? 1 : 0; },   // (kin: the same thing in another state, like a Sack that gets fuller)
     play() { if (id) t = 0; },
     tick(dt, busy = false) {
       const soft = q => 1 - exp(-dt * q); arm += ((id ? H.arm + (H.aim ? raise : 0) : 0) - arm) * soft(16); hand.visible = !!id && !busy; if (busy) return; const r = J.armR.rotation, l = J.armL.rotation; if (!id) { if (arm < -0.03) r.x = min(r.x, arm); return; }
