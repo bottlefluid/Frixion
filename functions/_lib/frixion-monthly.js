@@ -18,11 +18,13 @@
 import { seasonNow, gameXpFields } from './frixion-season.js';
 import { MONTHLY_ITEM } from './frixion-monthly-items.js';
 import * as freeze from '../../games/monthly/freeze/rules.js';
+import * as cruise from '../../games/monthly/cruise/rules.js';
 
 const at = (month, day = 1, summer = month > 2 && month < 11) => Date.UTC(month > 12 ? 2028 : 2027, (month - 1) % 12, day, summer && !(month === 3 && day < 14) ? 4 : 5);   // midnight in New York
 export const GAMES = [
   { id: 'freeze', month: 1, friends: 5, name: 'The Long Freeze', text: 'Survive 99 nights at a campfire in a frozen valley, alone or with up to 5 friends.', open: at(1), close: at(2), rules: freeze, files: ['freeze.js?v=1', 'windows.js', 'rules.js', 'map.js', 'sim.js', 'view.js', 'beasts.js', 'things.js', 'places.js', 'nature.js'] },
-  { id: 'cruise', month: 2, name: 'The cruise ship', open: at(2), close: at(3) }, { id: 'city', month: 3, name: 'Lost City', open: at(3), close: at(3, 28) }, { id: 'egg', month: 4, name: 'Egg Roll', open: at(3, 28), close: at(5) }, { id: 'heist', month: 5, name: 'The break-ins', open: at(5), close: at(6) },
+  { id: 'cruise', month: 2, friends: 5, name: 'The Jade Empress', text: 'Live on a huge cruise ship with a cabin of your own while a dragon attacks it day and night, alone or with up to 5 friends.', open: at(2), close: at(3), rules: cruise, files: ['cruise.js?v=1', 'windows.js', 'rules.js', 'ship.js', 'sim.js', 'view.js', 'dragon.js', 'folk.js', 'things.js', 'sea.js', 'harbour.js'] },
+  { id: 'city', month: 3, name: 'Lost City', open: at(3), close: at(3, 28) }, { id: 'egg', month: 4, name: 'Egg Roll', open: at(3, 28), close: at(5) }, { id: 'heist', month: 5, name: 'The break-ins', open: at(5), close: at(6) },
   { id: 'sand', month: 6, name: 'Sand Kingdom', open: at(6), close: at(7) }, { id: 'space', month: 7, name: 'The spaceship', open: at(7), close: at(8) }, { id: 'og', month: 8, name: 'OG Frixion', open: at(8), close: at(9) },
 ];
 const DECEMBER = at(12), END = at(13), GRACE = 3600000, MOST = 60000, TOP = 100, MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August'];
