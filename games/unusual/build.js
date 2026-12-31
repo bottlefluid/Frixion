@@ -12,7 +12,7 @@ import { createLand } from '../slapfall/land.js';
 
 const { sin, cos, min, max, abs, floor, ceil, hypot, PI } = Math, TAU = PI * 2, clamp = (v, a, b) => max(a, min(b, v));
 // The surfaces. st (where on the surface a point is) counts studs, or whole pieces for the ones with a size (stripes, bricks ...)
-const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23, marble: 24, blocks: 25 }, SIZE = { marble: 6, blocks: 4.6, stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3 };
+const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23, marble: 24, blocks: 25, sand: 26 }, SIZE = { marble: 6, blocks: 4.6, stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3 };
 
 // ---------------- the material ----------------
 export const LOOK = { uAir: { value: new THREE.Color('#fff6e6') }, uDeep: { value: new THREE.Color('#5d564e') }, uSunAt: { value: new THREE.Vector3(0.4, 0.8, 0.45).normalize() }, uLamp: { value: 1 }, uGlow: { value: 1 } };   // what shiny things mirror, and how much the lamps give (0 to 1)
@@ -38,9 +38,11 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
   return;
 #endif
 #ifdef LITE
-  if ( k < 6 || ( k > 13 && k < 17 ) || k == 18 ) { float a = vn( k == 1 ? vec2( s.x * 0.4, s.y * 5.0 ) : s * 0.8 ); if ( k == 18 ) c = mix( c, d, clamp( a * 2.0 - 0.5, 0.0, 1.0 ) ); else c *= 0.9 + 0.2 * a; if ( k == 5 ) metal = 1.0; return; }
+  if ( k < 6 || ( k > 13 && k < 17 ) || k == 18 || k == 26 ) { float a = vn( k == 1 ? vec2( s.x * 0.4, s.y * 5.0 ) : s * 0.8 ); if ( k == 18 ) c = mix( c, d, clamp( a * 2.0 - 0.5, 0.0, 1.0 ) ); else c *= 0.9 + 0.2 * a; if ( k == 5 ) metal = 1.0; return; }
 #endif
   if ( k == 1 ) { c = wood( c, s ); gloss = 0.16; return; }
+  // pressed sand: layers from the bucket, grains, dry spots (two) and a dark crumb here and there
+  if ( k == 26 ) { float y = o.y * 1.7 + ( vn( vec2( s.x * 0.35, s.y * 0.2 ) ) - 0.5 ) * 1.6; c = mix( c, d, smoothstep( 0.4, 0.8, vn( s * 0.55 ) ) * 0.6 ); c *= 1.0 + ( vn( vec2( y, 3.7 ) ) - 0.5 ) * 0.13 + ( vn( s * 2.6 ) - 0.5 ) * 0.12 + ( vn( s * 17.0 ) - 0.5 ) * 0.34 * fine( s * 17.0 ); c *= 1.0 - 0.3 * smoothstep( 0.86, 0.95, vn( s * 11.0 + 4.0 ) ) * fine( s * 11.0 ); return; }
   if ( k == 2 ) { vec2 q = s * 7.0; c *= 1.0 + ( sin( q.x * 6.283 ) * sin( q.y * 6.283 ) * 0.09 * fine( q * 2.0 ) ) + ( vn( s * 2.4 ) - 0.5 ) * 0.12; return; }
   if ( k == 3 ) { c *= 1.0 + ( vn( s * 11.0 ) - 0.5 ) * 0.34 * fine( s * 11.0 ) + ( vn( s * 0.7 ) - 0.5 ) * 0.13; return; }
   if ( k == 4 ) { c *= 1.0 + ( vn( s * 0.55 ) - 0.5 ) * 0.075 + ( vn( s * 7.0 ) - 0.5 ) * 0.06 * fine( s * 7.0 ); return; }

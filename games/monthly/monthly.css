@@ -38,7 +38,7 @@ body.monthly-open { overflow: hidden; }
 .mg-menu button:hover { background: var(--over); }
 .mg-menu svg { width: 24px; height: min(24px, calc(var(--bh) - 20px)); }
 .mg-menu [aria-pressed=true] { background: var(--text) !important; color: var(--back) !important; }
-.mg-top { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.mg-top { z-index: 3; position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .mg-right { position: absolute; right: calc(14px + var(--sr)); top: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 9px; width: 250px; }
 .mg-bars { display: flex; flex-direction: column; gap: 5px; width: 100%; }
 .mg-gauge { position: relative; display: grid; grid-template-columns: 26px 1fr; align-items: center; gap: 7px; height: 24px; }
@@ -53,6 +53,7 @@ body.monthly-open { overflow: hidden; }
 .mg-goals { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-top: 4px; }
 .mg-goal { display: flex; align-items: baseline; gap: 10px; max-width: 250px; padding: 5px 11px; border-right: 3px solid var(--main); background: var(--plate); font-size: 14.5px; font-weight: 600; line-height: 1.25; } .mg-goal b { font-weight: 700; color: var(--main); white-space: nowrap; font-variant-numeric: tabular-nums; } .mg-goal.done { border-color: var(--good); color: var(--soft); }
 .mg-says { position: absolute; left: 50%; bottom: 156px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; width: max-content; max-width: calc(var(--w) - 40px); z-index: 16; }
+.mg-says:has(~ .mg-win:not(.hidden)) { bottom: auto; top: 8px; }
 .mg-says p { padding: 6px 14px; border-radius: var(--round); background: var(--plate); font-weight: 600; text-align: center; } .mg-says p.bad { background: var(--hot); color: #fff; } .mg-says p.good { background: var(--good); color: #fff; }
 .mg-ui .mg-prompt { position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 7px 16px 7px 9px; border-radius: var(--round); background: var(--plate); font-size: 17px; font-weight: 600; overflow: hidden; } .mg-ui .mg-prompt.hidden { display: none; }
 .mg-prompt > * { position: relative; z-index: 1; } .mg-prompt small { display: block; margin-top: -1px; font-size: 13px; color: var(--soft); } .mg-prompt > i { position: absolute; z-index: 0; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--main); transform: scaleX(0); transform-origin: left; }
