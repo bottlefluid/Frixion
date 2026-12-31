@@ -161,12 +161,15 @@ section('3. Nothing of New Years or a later pass comes out early');
   check('no page mentions February\'s files or its theme', own.every(f => served.includes(f)) && tells.length === 0, tells);
   const ownM = ['season-overgrown.js', 'season-overgrown.css', 'season-fx-4.js'], tellsM = served.filter(f => !ownM.includes(f) && /[Oo]vergrown|season-fx-4|shop-anim-(fireflies|leaves)\b/.test(text[f]));
   check('no page mentions March\'s files or its theme', ownM.every(f => served.includes(f)) && tellsM.length === 0, tellsM);
-  const ownV = ['season-heist.js', 'season-heist.css', 'season-fx-6.js', 'season-art-6.js'], tellsV = served.filter(f => ![...ownV, 'season-art-7.js', 'season-art-9.js'].includes(f) && /[Hh]eist|season-(fx|art)-6|lim_v_|shop-anim-(laserbeams|planlines|golddust)/.test(text[f]));
+  const ownY = ['season-anniversary.js', 'season-anniversary.css', 'season-fx-10.js', 'season-art-10.js', 'event-7.js', 'event-7.css', 'event-7-view.js', 'event-7-street.js'];     // (August's)
+  const ownV = ['season-heist.js', 'season-heist.css', 'season-fx-6.js', 'season-art-6.js'], tellsV = served.filter(f => ![...ownV, ...ownY, 'season-art-7.js', 'season-art-9.js'].includes(f) && /[Hh]eist|season-(fx|art)-6|lim_v_|shop-anim-(laserbeams|planlines|golddust)/.test(text[f]));
   check('no page mentions May\'s files or its theme', ownV.every(f => served.includes(f)) && tellsV.length === 0, tellsV);
-  const ownB = ['season-sandcastle.js', 'season-sandcastle.css', 'season-fx-7.js', 'season-art-7.js'], tellsB = served.filter(f => !ownB.includes(f) && /season-sandcastle|sp-sandcastle|Treasure Dig|season-(fx|art)-7|lim_b_|shop-anim-(lagoonlight|eveningswell|glowtide)/.test(text[f]));
+  const ownB = ['season-sandcastle.js', 'season-sandcastle.css', 'season-fx-7.js', 'season-art-7.js'], tellsB = served.filter(f => ![...ownB, ...ownY].includes(f) && /season-sandcastle|sp-sandcastle|Treasure Dig|season-(fx|art)-7|lim_b_|shop-anim-(lagoonlight|eveningswell|glowtide)/.test(text[f]));
   check('no page mentions June\'s files or its part', ownB.every(f => served.includes(f)) && tellsB.length === 0, tellsB);
-  const ownW = ['season-horizon.js', 'season-horizon.css', 'season-fx-9.js', 'season-art-9.js'], tellsW = served.filter(f => !ownW.includes(f) && /season-horizon|sp-horizon|Growing Items|season-(fx|art)-9|lim_w_|shop-anim-(slowstars|reddust|gasrings)/.test(text[f]));
+  const ownW = ['season-horizon.js', 'season-horizon.css', 'season-fx-9.js', 'season-art-9.js'], tellsW = served.filter(f => ![...ownW, ...ownY].includes(f) && /season-horizon|sp-horizon|Growing Items|season-(fx|art)-9|lim_w_|shop-anim-(slowstars|reddust|gasrings)/.test(text[f]));
   check('no page mentions July\'s files or its part', ownW.every(f => served.includes(f)) && tellsW.length === 0, tellsW);
+  const anims = (S.PACKS['2027-08'].anims || []).join('|'), tellsY = served.filter(f => !ownY.includes(f) && new RegExp(`season-anniversary|sp-anniversary|1st (Anniversary|Birthday)|Prize Counter|event-7|season-(fx|art)-10|lim_y_|shop-anim-(${anims})\\b`).test(text[f]));
+  check('no page mentions August\'s files, its part or the birthday', anims.length > 8 && ownY.every(f => served.includes(f)) && tellsY.length === 0, [anims, tellsY]);
   at(ET(2027, 1, 1));
   r = await raw('season-items'); const j = await r.json();
   check('at midnight they\'re all there', r.status === 200 && j.items.length === NY.NEWYEAR_ITEMS.length && j.items.length >= 70 && /max-age=86400/.test(r.headers.get('Cache-Control')));
@@ -337,7 +340,7 @@ section('5c. Giving XP: the Owner only');
   for (const [say, n] of [['Inf', 'Inf'], ['a number with 400 digits', '9'.repeat(400)], ['more on top of it', '5']]) { r = await give('Root', 'Vic', n); check(`${say}: the pass is full, and still counts right`, r.status === 200 && r.full === true && r.xp.total === Number.MAX_SAFE_INTEGER && r.xp.level === 50, r); }
   x = await season('Vic'); check('...also with the XP of a quest on top', x.status === 200 && Number.isSafeInteger(x.xp.total) || x.xp.total >= Number.MAX_SAFE_INTEGER, x.xp);
   got = await season('Vic', 'claim_all', { season: '2026-12' }); check('...and it can be claimed', got.status === 200 && got.got.orbs > 9e16 - 1e13 && Number.isFinite(await orbs('Vic')), [got.got, await orbs('Vic')]);
-  at(ET(2027, 8, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
+  at(ET(2027, 9, 2)); r = await give('Root', 'Pam', 50); check('no pass, no XP', r.status === 409 && (await look('Root', 'Pam')).season === null, r);
   at(ET(2026, 12, 23, 9));
 }
 
@@ -468,6 +471,7 @@ section('9. February: Lunar New Year');
   check('its 28 items are out, and the event\'s 32, kept for a day', r.status === 200 && LU.LUNAR_PACK.items.length === 28 && LF.LUNARFEST_ITEMS.length === 32 && j.items.length === 60 && j.event.id === 'lunarfest' && /max-age=86400/.test(r.headers.get('Cache-Control')));
   globalThis.Image = globalThis.Image || class { decode() { return Promise.resolve(); } };     // (July's effects make their pictures while the file loads)
   for (const [m, p] of Object.entries(S.PACKS)) {
+    if (!p.fx) { check(m + ': no effect and no moving theme in it', !p.items.some(i => i.fx || i.anim)); continue; }
     const fx = (await import(pathToFileURL(file(p.fx)).href)).FX, odd = p.items.filter(i => i.fx && !fx[i.fx]).map(i => i.id);
     check(m + ': every drawn effect is in its file', !odd.length, odd);
     const still = p.items.filter(i => i.anim && !page.includes("'shop-anim-" + i.anim + "'") && !((p.anims || []).includes(i.anim) && p.css.includes('shop-anim-' + i.anim) && p.css.includes('data-epilepsy'))).map(i => i.id);
@@ -816,6 +820,86 @@ section('9h. July: Event Horizon, Growing Items');
   check('back after the end: the last look they reached', same((await looks('Ned')).slice(0, 2), bn(5), dc(5)), await looks('Ned'));
   x = await season('Hal'); check('and nobody gets one who wasn\'t there in July', !(await looks('Hal'))[0], await looks('Hal'));
 }
+// ---------------------------------------------------------------- 9i
+section('9i. August: Frixion\'s 1st Anniversary, the Prize Counter and the birthday');
+{
+  const AN = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-anniversary.js').href), BD = await import(pathToFileURL(ROOT + 'functions/_lib/frixion-birthday.js').href), clock = Date.now;
+  const I = AN.ANNIVERSARY_PACK.items, A = AN.AUGUST, C = A.counter, MIDNIGHT = ET(2027, 7, 31, 23), BIRTHDAY = ET(2027, 8, 21, 23), END = ET(2027, 8, 31, 23), id = '2027-08', late = '2027-08-22';
+  const minute = ms => { const by = Date.now() - clock() + 61000; Date.now = () => clock() + by; at(ms); };   // (60 calls a minute are the most)
+  const all = async who => [JSON.stringify(await season(who)), JSON.stringify(await call('holiday', { token: T[who], action: 'status' })), await (await raw('season-log')).text(), JSON.stringify(await (await pack()).json().catch(() => 0))];
+  const SECRET = /lim_y_|2027-08|season-anniversary|1st Anniversary|Prize Counter|event-7/, PARTY = /1st Birthday|First Year|lim_y_(bd_oneyear|ti_birthday|np_firstyear|dc_months|bn_street)|event-7|2027-08-22|"birthday"/;
+  at(MIDNIGHT - 60000); let t = await all('Bea');
+  check('not a word about any of it one minute before', !t.some(v => SECRET.test(v)) && (await pack(id)).status === 404 && (await pack(late)).status === 404, t.map(v => (v.match(SECRET) || [])[0]));
+  check('...and no prize', (await season('Bea', 'prize', { id: C.prizes[0].item })).status === 410);
+  const lvXp = lv => Array.from({ length: lv }, (_, i) => S.xpNeed(i + 1, A)).reduce((a, b) => a + b, 0), up = async (who, lv) => { await setXp(who, id, lvXp(lv)); return season(who); };
+  const owns = async who => Object.values(await doc('users/' + who)).filter(Array.isArray).flat().filter(v => /^lim_y_/.test(v));
+  minute(MIDNIGHT + 1000); t = await all('Bea'); let x = JSON.parse(t[0]); const j = await (await pack(id)).json(), file = s => ROOT + s.replace('./', '').split('?')[0];
+  check('at midnight: 135 levels, its own look, the counter with all its prizes', x.season.id === id && x.season.levels.length === 136 && x.season.theme === 'anniversary' && x.counter.prizes.length === 16 && x.counter.prizes.every(q => !q.got), x.season && [x.season.id, x.season.levels.length, x.season.theme]);
+  check('...and the Update Log has it', /1st Anniversary/.test(t[2]));
+  check('nothing about the birthday yet, not even in the items', !t.some(v => PARTY.test(v)) && !PARTY.test(JSON.stringify(j)) && (await pack(late)).status === 404 && !x.birthday, [...t, JSON.stringify(j)].map(v => (v.match(PARTY) || [])[0]));
+  check('...and neither the present nor the questions', (await season('Bea', 'present')).status === 410 && (await season('Bea', 'quiz', { i: 0, pick: 0 })).status === 410);
+  check('the files with its look exist, and all its items are out', [x.season.look.js, x.season.look.css, j.fx].every(f => fs.existsSync(file(f))) && j.items.filter(i => /^lim_y_/.test(i.id)).length === I.length && I.length === 58 && BD.BIRTHDAY_ITEMS.length === 5, [I.length, j.items.length]);
+  const both = [...I, ...BD.BIRTHDAY_ITEMS], ids = (s, re) => [...s.matchAll(re)].map(m => m[1]), loose = both.filter(i => i.art && (ids(i.art, / id="([^"]+)"/g).some(v => !v.startsWith(i.id)) || [...ids(i.art, /url\(#([^)]+)\)/g), ...ids(i.art, /href="#([^"]+)"/g)].some(v => !i.art.includes(' id="' + v + '"')))).map(i => i.id);
+  check('every drawing brings its own parts, under its own name', !loose.length, loose);
+  check('plain text: no emoji, no dash, no idea left open', both.every(i => i.name && i.desc && i.desc.endsWith('.') && !/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u2013\u2014]|undefined|NaN/u.test(JSON.stringify(i))));
+  const fxs = I.filter(i => i.cat === 'profile_effects'); check('every effect has its drawing', fxs.length > 3 && fxs.every(i => fs.readFileSync(file(j.fx), 'utf8').includes(`'${i.fx}': {`)), fxs.map(i => i.fx));
+  // the counter
+  const names = new Set(I.map(i => i.id)), row = JSON.stringify([A.free, A.plus]), sum = C.prizes.reduce((a, q) => a + q.cost, 0);
+  check('the prizes are its own items, none of them a reward as well', C.prizes.every(q => names.has(q.item) && !row.includes(q.item)) && new Set(C.prizes.map(q => q.item)).size === 16);
+  at(ET(2027, 8, 10, 12));
+  const n = {}; for (const lv of [9, 26, 27, 134, 135]) n[lv] = (await up('Bea', lv)).counter.tickets;
+  check('tickets: 10 a level, 30 more at a milestone, and the last level brings exactly what all prizes cost', n[9] === 90 && n[26] === 260 && n[27] === 300 && n[135] === sum && n[134] < sum, [n, sum]);
+  const cheap = C.prizes.reduce((a, q) => (q.cost < a.cost ? q : a)), dear = C.prizes.reduce((a, q) => (q.cost > a.cost ? q : a)), buy = (who, item) => season(who, 'prize', { id: item });
+  minute(ET(2027, 8, 10, 12)); await up('Eli', 13); let o = await orbs('Eli'), r = await buy('Eli', dear.item);
+  check('too dear: nothing happens, and it says how many are missing', r.status === 402 && r.error.includes(String(dear.cost - 130)) && !(await owns('Eli')).length && (await season('Eli')).counter.tickets === 130, r);
+  for (const bad of ['', 'nope', 'constructor', null, { a: 1 }, I.find(i => row.includes(i.id)).id, 'lim_y_bd_oneyear', 'lim_w_bn_voyage9']) { const q = await buy('Eli', bad); if (q.status !== 404) check('not a prize: ' + JSON.stringify(bad), false, q); }
+  r = await buy('Eli', cheap.item); check('a prize for its tickets, and only for them', r.status === 200 && r.got.items[0].id === cheap.item && r.counter.tickets === 130 - cheap.cost && (await owns('Eli')).join() === cheap.item && await orbs('Eli') === o, [r.error, r.counter && r.counter.tickets]);
+  check('not twice', (await buy('Eli', cheap.item)).status === 409 && (await season('Eli')).counter.tickets === 130 - cheap.cost);
+  await up('Fay', 13); const race = await Promise.all(Array.from({ length: 6 }, () => buy('Fay', cheap.item))); x = await season('Fay');
+  check('six clicks at once: one prize, paid once', race.filter(q => q.status === 200).length === 1 && x.counter.tickets === 130 - cheap.cost && (await owns('Fay')).length === 1, race.map(q => q.status));
+  const two = C.prizes.filter(q => q.cost > 65 && q.cost <= 130 - cheap.cost).slice(0, 2); if (two.length === 2) { const q = await Promise.all(two.map(p => buy('Fay', p.item))); x = await season('Fay'); check('two prizes at once, tickets for one: one', q.filter(v => v.status === 200).length === 1 && x.counter.tickets >= 0 && (await owns('Fay')).length === 2, q.map(v => v.status)); }
+  minute(ET(2027, 8, 12, 12)); x = await up('Bea', 135); let good = 0; for (const q of [...C.prizes].reverse()) if ((await buy('Bea', q.item)).status === 200) good++;
+  x = await season('Bea'); check('level 135: every prize in any order, no ticket left', good === 16 && x.counter.tickets === 0 && x.counter.prizes.every(q => q.got) && (await owns('Bea')).length === 16, [good, x.counter.tickets]);
+  x = await season('Bea', 'claim_all', { season: id }); let mine = await owns('Bea'); check('Claim All adds the free row and the title, nothing twice', x.status === 200 && mine.length > 17 && new Set(mine).size === mine.length && mine.includes(S.rewardOf(A, 'f', 136).id), [x.error, mine.length]);
+  // the birthday
+  at(BIRTHDAY - 60000); t = await all('Ann'); check('August 21, one minute before: still not a word about the birthday', !t.some(v => PARTY.test(v)) && (await pack(late)).status === 404, t.map(v => (v.match(PARTY) || [])[0]));
+  minute(BIRTHDAY + 1000); x = await season('Ann'); const p = await (await pack(late)).json();
+  check('August 22: the event, its five items, and the present is there', x.event && x.event.id === 'birthday' && x.birthday.present.yours && !x.birthday.present.opened && x.birthday.present.today && p.items.length === 5 && p.event.id === 'birthday' && x.months.includes(late), [x.event && x.event.id, x.birthday && x.birthday.present, p.items && p.items.length]);
+  check('its files exist', [p.event.page, p.event.view, p.event.css].every(f => fs.existsSync(file(f))));
+  check('13 months with 3 questions each, and no answer in what the page gets', x.birthday.stops.length === 13 && x.birthday.stops.every(q => q.q.length === 3 && q.q.every(v => v.answers.length === 4 && new Set(v.answers).size === 4)) && !/"right":[0-3][,}]/.test(JSON.stringify(x.birthday.stops)));
+  o = await orbs('Ann'); const open = await Promise.all(Array.from({ length: 6 }, () => season('Ann', 'present')));
+  check('six clicks on the present: opened once', open.filter(q => q.status === 200).length === 1 && await orbs('Ann') === o + 8222 && ['lim_y_bd_oneyear', 'lim_y_ti_birthday'].every(v => p.items.some(i => i.id === v)) && (await owns('Ann')).join() === 'lim_y_bd_oneyear,lim_y_ti_birthday', [open.map(q => q.status), await orbs('Ann') - o, await owns('Ann')]);
+  check('...and never again', (await season('Ann', 'present')).status === 409 && (await season('Ann')).birthday.present.opened);
+  await season('Cal'); at(BIRTHDAY + DAY - 60000); await season('Dee');
+  minute(BIRTHDAY + DAY + 1000); x = await season('Ops'); check('August 23: whoever wasn\'t here has none', !x.birthday.present.yours && !x.birthday.present.today && (await season('Ops', 'present')).status === 403 && !(await owns('Ops')).length, x.birthday.present);
+  o = await orbs('Dee'); check('...and one of the last minute still opens', (await season('Dee')).birthday.present.yours && (await season('Dee', 'present')).status === 200 && await orbs('Dee') === o + 8222);
+  // the questions
+  const QS = BD.STOPS.flatMap(q => q[2]), view = async who => (await season(who)).birthday.stops.flatMap(q => q.q), rightOf = q => q.answers.indexOf(QS[q.i][1]), ask = (who, i, pick) => season(who, 'quiz', { i, pick });
+  let v = await view('Ann'); const other = await view('Ops');
+  check('the answers stand in another order for each player', v.filter((q, i) => rightOf(q) !== rightOf(other[i])).length > 15 && [0, 1, 2, 3].every(k => v.filter(q => rightOf(q) === k).length > 2), [0, 1, 2, 3].map(k => v.filter(q => rightOf(q) === k).length));
+  for (const [i, k] of [[-1, 0], [39, 0], [1.5, 0], ['x', 0], [0, 4], [0, -1], [0, 'x'], [0, null === 0], [undefined, undefined]]) { const q = await ask('Ann', i, k); if (q.status !== 400 && !(k === false && q.status === 200)) check(`not an answer: ${i}, ${k}`, false, q); }
+  await put(path('Ann'), { ...(await doc(path('Ann'))), bd: { on: 1, op: 1, r: [], w: {} } }); minute(BIRTHDAY + 2 * DAY); o = await orbs('Ann');
+  const wrong = (rightOf(v[0]) + 1) % 4; r = await ask('Ann', 0, wrong);
+  check('wrong: no Orbs, an hour to wait, and it doesn\'t tell the right one', r.status === 200 && r.quiz.right === false && Math.abs(r.quiz.wait - (BIRTHDAY + 2 * DAY + HOUR)) < 9000 && await orbs('Ann') === o && !/"right":[0-3]/.test(JSON.stringify(r.birthday.stops[0])), r.quiz);
+  check('the right one right after it: wait', (await ask('Ann', 0, rightOf(v[0]))).status === 429 && await orbs('Ann') === o);
+  const four = await Promise.all([0, 1, 2, 3].map(k => ask('Ann', 1, k))); check('all four answers at once: one counts', four.filter(q => q.status === 200).length === 1 && await orbs('Ann') - o <= 500, four.map(q => q.status));
+  await put(path('Ann'), { ...(await doc(path('Ann'))), bd: { on: 1, op: 1, r: [], w: (await doc(path('Ann'))).bd.w } }); at(BIRTHDAY + 2 * DAY + HOUR + 60000); o = await orbs('Ann');
+  const six = await Promise.all(Array.from({ length: 6 }, () => ask('Ann', 0, rightOf(v[0])))); check('an hour later: right, 500 Orbs, once', six.filter(q => q.status === 200 && q.quiz.right).length === 1 && await orbs('Ann') === o + 500 && (await ask('Ann', 0, rightOf(v[0]))).status === 409, [six.map(q => q.status), await orbs('Ann') - o]);
+  const won = []; minute(BIRTHDAY + 3 * DAY);
+  for (let i = 1; i < 39; i++) { if (i === 20) minute(BIRTHDAY + 3 * DAY); const q = await ask('Ann', i, rightOf(v[i])); if (q.status !== 200 || !q.quiz.right) check('question ' + i, false, q); if (q.quiz && q.quiz.item) won.push(q.birthday.done + ':' + q.quiz.item.id); }
+  x = await season('Ann'); check('all 39: 19,500 Orbs, and an item at 4, 8 and 13 places', x.birthday.done === 13 && await orbs('Ann') === o + 19500 && won.join() === BD.WALK_REWARDS.map(([a, b]) => a + ':' + b).join() && (await owns('Ann')).length === 5 && x.birthday.rewards.every(q => q.got && q.owned), [x.birthday.done, await orbs('Ann') - o, won]);
+  // after the end
+  o = await orbs('Cal'); minute(END + HOUR); r = await season('Cal');
+  check('the present left unopened opens by itself at the end', await orbs('Cal') === o + 8222 && (await owns('Cal')).join() === 'lim_y_bd_oneyear,lim_y_ti_birthday' && r.news.some(q => /Your birthday present from August 22/.test(q.note || '')) && !r.birthday, [await orbs('Cal') - o, r.news]);
+  await season('Cal'); check('...once', await orbs('Cal') === o + 8222);
+  o = await orbs('Ann'); await season('Ann'); await season('Ops'); check('...and nobody else gets one', await orbs('Ann') === o && !(await owns('Ops')).length);
+  check('the birthday and the counter are closed', (await season('Ann', 'present')).status === 410 && (await ask('Ann', 0, 0)).status === 410 && (await buy('Eli', dear.item)).status === 410);
+  // Eli had 130 tickets (level 13) less one prize: the rest comes with Claim All
+  o = await orbs('Eli'); const had = (await owns('Eli')).length; r = await season('Eli', 'claim_all', { season: id }); mine = await owns('Eli'); const st = (await doc(path('Eli'))).s[id];
+  check('Claim All after the end spends the tickets that are left', r.status === 200 && mine.length > had && new Set(mine).size === mine.length && (st.pz || []).length > 1 && (st.pz || []).reduce((a, q) => a + C.prizes.find(w => w.item === q).cost, 0) <= 130 && await orbs('Eli') > o, [r.error, st.pz, await orbs('Eli') - o]);
+  check('...once', (await season('Eli', 'claim_all', { season: id })).status === 409 && (await owns('Eli')).length === mine.length);
+  Date.now = clock;
+}
 // ---------------------------------------------------------------- 10
 section('10. Found in the sweep (2026-12-23)');
 {
@@ -872,7 +956,7 @@ section('11. The Owner\'s test: any date, only for them, and nothing real');
   for (const n of ['Ann', 'Ops', 'Coo', 'Fake']) for (const a of ['test', 'test_go', 'test_stop', 'test_xp', 'test_gifts', 'test_quests', 'test_plus', 'month', 'log']) { const r = await t(n, a, { at: ET(2027, 4, 1), xp: 5, m: '2027-04' }); if (r.status !== 403 || JSON.stringify(r).length > 60) check(`${n} can't use ${a}`, false, r); }
   check('nobody else can use any part of it, not even another Owner', !(await doc('referralCodes/seasontest_Fake')) && !(await doc('referralCodes/seasontest_Coo')));
   await season('Root'); const real = await keep();
-  let x = await t('Root', 'test'); check('the list: 8 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 8 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,lunarfest,easter' && x.events.every(e => e.until > e.from), x.events);
+  let x = await t('Root', 'test'); check('the list: 9 passes and every event, with dates', x.status === 200 && x.on === false && x.passes.length === 9 && x.events.map(e => e.id).join() === 'christmas,gifts,balldrop,newyears,lunarfest,easter,birthday' && x.events.every(e => e.until > e.from), x.events);
   check('nothing can be tried before a test runs', (await t('Root', 'test_xp', { xp: 5 })).status === 409 && (await t('Root', 'month', { m: '2027-04' })).status === 409);
   for (const bad of [0, NaN, 'x', ET(2030, 1, 1), ET(2020, 1, 1)]) check(`not a date it takes: ${bad}`, (await t('Root', 'test_go', { at: bad })).status === 400);
   x = await t('Root', 'test_go', { at: ET(2027, 4, 1, 12) }); check('it starts', x.status === 200 && x.on === true);

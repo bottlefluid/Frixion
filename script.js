@@ -507,7 +507,7 @@ function loadSeasonMonths(list, testing) {   // (testing: the Owner's test, whos
     else if (list) { const s = JSON.stringify(list); if (localStorage.getItem(key) !== s) localStorage.setItem(key, s); }
     else list = JSON.parse(localStorage.getItem(key));
   } catch (e) {}
-  if (Array.isArray(list)) list.forEach(id => { if (/^\d{4}-\d\d$/.test(id)) loadSeasonMonth(id); });
+  if (Array.isArray(list)) list.forEach(id => { if (/^\d{4}-\d\d(-\d\d)?$/.test(id)) loadSeasonMonth(id); });
   seasonFx.forEach((s, file) => loadSeasonFx(file));
 }
 

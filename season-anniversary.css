@@ -1,0 +1,186 @@
+/* August's Seasonal Pass (Frixion's 1st Anniversary): a party room in plum, with cream, berry and Frixion's blue. The drawings
+   are in season-anniversary.js. The free row is made of iced cards, the Seasonal Pass+ row of blue presents, every level is a
+   ticket, and the striped candle between the rows is how far you are. Made from _cloud/season/anniversary-page.css. */
+.sp-page.sp-anniversary {
+  --sp-text: #fff4ea; --sp-plus: #a9b7ff; --sp-line: rgba(255, 214, 200, .18); --sp-fill: #ff7d8e; --sp-cell: #fff1df; --sp-cell2: #4a5fe6; --sp-edge: rgba(255, 220, 206, .32);
+  background: #24101f;
+}
+.sp-anniversary .sp-btn:not(.is-plus):not(.is-quiet) { color: #3d0813; background: #ff7d8e; }
+.sp-anniversary .sp-btn.is-plus { color: #fff; background: #4a5fe6; }
+.sp-anniversary .sp-bar > i { background: repeating-linear-gradient(115deg, #ff6478 0 9px, #fff1df 9px 15px); }
+.sp-anniversary .sp-q-xp { color: #ffd98a; }
+.sp-anniversary :is(.sp-card, .sp-hero, .sp-stage, .sp-stage-art, .sp-track-box, .sp-track, .sp-plus, .sp-prev, .sp-own) { border-radius: 14px; }
+.sp-anniversary .sp-card, .sp-anniversary .sp-prev, .sp-anniversary .sp-own { background: #3a1a30; }
+.sp-anniversary .sp-q { background: #2a1224; }
+.sp-anniversary .sp-q.is-done .sp-q-n, .sp-anniversary .sp-stage-need.is-done { color: #7fe3c4; }
+.sp-anniversary .sp-mark.is-check { background: #2a9478; }
+.sp-anniversary .sp-plus { background: #2c2f63; border-color: rgba(169, 183, 255, .45); }
+.sp-anniversary .sp-plus b { color: #c3cdff; }
+
+/* ---------- the top: the party room with the cake, a balloon with your level, the big card ---------- */
+.sp-anniversary .sp-hero { background: #7a2f4c; }
+.sp-anniversary .sp-hero::after { background: linear-gradient(90deg, rgba(36,12,28,.95) 0%, rgba(36,12,28,.84) max(27%, 350px), transparent max(47%, 530px)); }   /* (px: the words are as wide on a small window) */
+.sp-anniversary .sp-lvl-b { width: 88px; height: 98px; }
+.sp-anniversary .sp-lvl-b svg { transform-origin: 50% 100%; animation: anSway 4.6s ease-in-out infinite alternate; }
+.sp-anniversary .sp-lvl-b span { padding: 0 0 18px; }
+.sp-anniversary .sp-lvl-b i { color: #fff; opacity: 1; }
+.sp-anniversary .sp-lvl-b b { font-size: 28px; }
+.sp-anniversary .sp-stage { background: #2e1326; }
+.sp-anniversary .sp-stage-art { background: #45203a; box-shadow: inset 0 0 0 1px rgba(255,220,206,.14); }
+@keyframes anSway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+
+/* the cake is put together: --a is when a storey lands, --nw when the newest piece comes, --og how long ago the page opened */
+.an-t, .an-n, .an-p { transform-box: fill-box; transform-origin: 50% 100%; }
+.is-grow .an-t { animation: anLand .7s cubic-bezier(.3,.9,.4,1) calc(var(--a, 0s) - var(--og, 0s)) both; }
+.is-grow .an-n { animation: anPiece .8s cubic-bezier(.3,1.3,.5,1) calc(var(--nw, 0s) - var(--og, 0s)) both; }
+.is-grow .an-p { animation: anLand .6s cubic-bezier(.3,.9,.4,1) calc(var(--a, 0s) - var(--og, 0s)) both; }
+@keyframes anLand { 0% { opacity: 0; transform: translateY(-90px); } 40% { opacity: 1; } 60% { transform: translateY(0) scale(1.05, .88); } 80% { transform: translateY(0) scale(.98, 1.04); } 100% { transform: none; } }
+@keyframes anPiece { 0% { opacity: 0; transform: translateY(-34px) scale(.6); } 60% { opacity: 1; } 100% { transform: none; } }
+.an-f { transform-origin: 0 0; animation: anFlame .55s ease-in-out infinite alternate; }
+@keyframes anFlame { from { transform: scale(1, 1) skewX(-3deg); } to { transform: scale(.86, 1.12) skewX(5deg); } }
+.an-l { animation: anLight 7s ease-in-out infinite alternate; }
+@keyframes anLight { from { opacity: .7; } to { opacity: 1; } }
+.an-i { animation: anLight 2.4s ease-in-out infinite alternate; }
+.an-i:nth-child(3n) { animation-duration: 3.3s; } .an-i:nth-child(3n + 1) { animation-duration: 2.9s; animation-delay: -1.2s; }
+.an-s { transform-origin: 1060px 0; animation: anSag 6s ease-in-out infinite alternate; }
+.an-s.is-b { animation-duration: 7.5s; animation-delay: -3s; }
+@keyframes anSag { from { transform: translateY(-1.5px); } to { transform: translateY(2.5px); } }
+.an-b { animation: anSway 4.4s ease-in-out infinite alternate; }
+.an-h { animation: anHop 1.1s ease-in-out infinite alternate; }
+@keyframes anHop { from { transform: none; } to { transform: translateY(-3.5px); } }
+.is-done .an-h { animation-duration: .5s; }
+.an-w { animation: anWork 1.7s ease-in-out infinite alternate; }
+@keyframes anWork { from { transform: none; } to { transform: translate(1px, 2px); } }
+.an-c { animation: anFall 9s linear infinite; }
+@keyframes anFall { from { transform: none; } to { transform: translateY(340px); } }
+
+/* ---------- the track: striped wallpaper above, a tablecloth below, a striped candle between them ---------- */
+.sp-page.sp-anniversary { --an-up: repeating-linear-gradient(90deg, #6a2a48 0 26px, #612642 26px 52px); --an-dn: repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 22px, transparent 22px 44px), repeating-linear-gradient(180deg, rgba(255,255,255,.05) 0 22px, transparent 22px 44px), #272b62; }
+.sp-anniversary .sp-track-box { background: linear-gradient(180deg, transparent 175px, #272b62 175px), var(--an-up); overflow: hidden; }
+.sp-anniversary .sp-track { background: linear-gradient(180deg, transparent 178px, #272b62 178px); border-radius: 0; }
+.sp-anniversary .sp-rows { -webkit-mask-image: linear-gradient(90deg, #000 88px, transparent); mask-image: linear-gradient(90deg, #000 88px, transparent); background: linear-gradient(180deg, #612642 175px, #272b62 175px); border-radius: 0; }
+.sp-anniversary .sp-rows span:first-child { color: #ffe6d2; }
+.sp-anniversary .sp-arrow { border-radius: 12px; background: rgba(36,12,28,.94); }
+.sp-anniversary .sp-arrow:hover:not(:disabled) { background: #4a5fe6; }
+.sp-anniversary .sp-step::before { height: 14px; margin-top: -7px; background: linear-gradient(180deg, rgba(255,255,255,.3) 0 3px, transparent 3px 10px, rgba(0,0,0,.2) 10px), linear-gradient(90deg, transparent var(--l), #44243f var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, transparent var(--r), #44243f var(--r)) right / 50% 100% no-repeat, repeating-linear-gradient(115deg, #ff6478 0 10px, #fff1df 10px 18px); }
+.sp-anniversary .sp-col:first-child .sp-step::before { left: 50%; background: linear-gradient(180deg, rgba(255,255,255,.3) 0 3px, transparent 3px 10px, rgba(0,0,0,.2) 10px), linear-gradient(90deg, transparent var(--r), #44243f var(--r)), repeating-linear-gradient(115deg, #ff6478 0 10px, #fff1df 10px 18px); }
+.sp-anniversary .sp-col.is-last .sp-step::before { right: 50%; background: linear-gradient(180deg, rgba(255,255,255,.3) 0 3px, transparent 3px 10px, rgba(0,0,0,.2) 10px), linear-gradient(90deg, transparent var(--l), #44243f var(--l)), repeating-linear-gradient(115deg, #ff6478 0 10px, #fff1df 10px 18px); }
+.sp-anniversary .sp-step b { min-width: 50px; height: 32px; padding: 0 7px; border: 0; border-radius: 0; color: #f3dbe2; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 32' preserveAspectRatio='none'%3E%3Cpath d='M3 3H47V11A5.5 5.5 0 0 0 47 22V30H3V22A5.5 5.5 0 0 0 3 11z' fill='%231d0b18'/%3E%3Cpath d='M3 1H47V10A5.5 5.5 0 0 0 47 20V28H3V20A5.5 5.5 0 0 0 3 10z' fill='%236b4560'/%3E%3Cpath d='M8 5H42V24H8z' fill='none' stroke='%239a7590' stroke-width='1' stroke-dasharray='2.5 2'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-anniversary .sp-col.is-reached .sp-step b { color: #4a2c04; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 32' preserveAspectRatio='none'%3E%3Cpath d='M3 3H47V11A5.5 5.5 0 0 0 47 22V30H3V22A5.5 5.5 0 0 0 3 11z' fill='%239b6210'/%3E%3Cpath d='M3 1H47V10A5.5 5.5 0 0 0 47 20V28H3V20A5.5 5.5 0 0 0 3 10z' fill='%23ffcf4d'/%3E%3Cpath d='M8 5H42V24H8z' fill='none' stroke='%239b6210' stroke-width='1' stroke-dasharray='2.5 2'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-anniversary .sp-col.is-ms .sp-step b { min-width: 66px; height: 40px; }
+
+/* ---------- squares: iced cards above, blue presents below; a limited item's has a coloured edge ---------- */
+.sp-anniversary .sp-cell-in { border-radius: 9px; }
+.sp-anniversary .sp-slot.is-free .sp-cell-in { color: #4a1c2c; padding-top: 19px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 22' preserveAspectRatio='none'%3E%3Cpath d='M0 0H100V11C97 19 92 18 90 12 88 8 85 8 83 13 80 21 74 21 72 12 70 8 67 8 65 12 62 17 57 17 55 12 53 8 50 8 48 13 45 22 38 22 36 12 34 8 31 8 29 12 26 18 21 18 19 12 17 8 14 8 12 13 9 20 2 19 0 11z' fill='%23d93a52'/%3E%3Cpath d='M0 0H100V8.5C97 16 92 15 90 9.5 88 6 85 6 83 10.5 80 18 74 18 72 9.5 70 6 67 6 65 9.5 62 14 57 14 55 9.5 53 6 50 6 48 10.5 45 19 38 19 36 9.5 34 6 31 6 29 9.5 26 15 21 15 19 9.5 17 6 14 6 12 10.5 9 17 2 16 0 8.5z' fill='%23ff6478'/%3E%3Cpath d='M5 2.5H40M47 2.5H56' stroke='%23ffc6cc' stroke-width='1.6'/%3E%3C/svg%3E") 0 0 / 100% 20px no-repeat, linear-gradient(180deg, #fff6ea, #f7dfc6); box-shadow: inset 0 -3px 0 #dcb894; }
+.sp-anniversary .sp-slot.is-plus .sp-cell-in { color: #fff; padding-top: 17px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 17' preserveAspectRatio='none'%3E%3Cpath d='M0 0H100V13H0z' fill='%237088ff'/%3E%3Cpath d='M0 13H100V17H0z' fill='%232b3aa8' opacity='.55'/%3E%3Cpath d='M42 0H58V13H42z' fill='%23ffcf4d'/%3E%3Cpath d='M54 0H58V13H54z' fill='%23e39d1d'/%3E%3C/svg%3E") 0 0 / 100% 14px no-repeat, linear-gradient(180deg, #4a5fe6, #3547c4); box-shadow: inset 0 -3px 0 #2937a0; }
+.sp-anniversary .sp-slot.is-free .sp-cell.is-item .sp-cell-in { box-shadow: inset 0 0 0 2.5px #d93a52; }
+.sp-anniversary .sp-slot.is-plus .sp-cell.is-item .sp-cell-in { box-shadow: inset 0 0 0 2.5px #ffcf4d; }
+.sp-anniversary .sp-cell-kind { opacity: .85; }
+.sp-anniversary .sp-cell.is-sel::after { inset: -5px; border-radius: 13px; border-color: #fff; }
+.sp-anniversary .sp-go { color: #3d0813; background: #ffcf4d; box-shadow: 0 0 0 2px #24101f; }
+.sp-anniversary .sp-cell.is-ready:not(.is-ms) .sp-cell-in { padding-bottom: 15px; }
+.sp-anniversary .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-art { height: 44px; }
+.sp-anniversary .sp-cell.is-none { border-radius: 10px; border-color: rgba(169,183,255,.5); opacity: 1; }
+.sp-anniversary .sp-cell.is-locked .sp-cell-art { opacity: .92; }
+/* claimed: the plate is empty and the present open, with the picture faded and the words still easy to read */
+.sp-anniversary .sp-slot.is-free .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { opacity: 1; color: #ffe6d8; background: linear-gradient(180deg, #7c4358, #693548); box-shadow: inset 0 0 0 1px rgba(255,220,206,.22); }
+.sp-anniversary .sp-slot.is-plus .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { opacity: 1; background: #232859; box-shadow: inset 0 0 0 1px rgba(169,183,255,.28); }
+.sp-anniversary .sp-cell.is-claimed .sp-cell-art { opacity: .5; }
+.sp-anniversary .sp-cell.is-claimed .sp-cell-txt { opacity: .88; }
+
+/* ---------- milestones: a storey of cake with candles, and a big present with a bow ---------- */
+.sp-anniversary .sp-cell.is-ms { filter: drop-shadow(0 5px 7px rgba(0,0,0,.34)); }
+.sp-anniversary .sp-cell.is-ms .sp-cell-in { gap: 3px; padding: 24px 14px 15px; border-radius: 0; box-shadow: none; }
+.sp-anniversary .sp-slot.is-free .sp-cell.is-ms .sp-cell-in { color: #4a1c2c; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cpath d='M3 14V122Q77 138 151 122V14z' fill='%23fff4e1'/%3E%3Cpath d='M118 14H151V122Q136 126 118 128.5z' fill='%23f1d9b5'/%3E%3Cpath d='M3 14C3 2 151 2 151 14V25C148 36 139 35 136 25 133 20 128 20 125 26 121 38 111 38 108 27 105 22 100 22 97 27 93 35 85 35 82 27 79 22 74 22 71 28 67 41 56 41 53 28 50 22 45 22 42 27 38 36 30 35 27 26 24 20 19 20 16 25 12 35 5 35 3 25z' fill='%23d93a52'/%3E%3Cpath d='M3 13C3 1 151 1 151 13V21C148 32 139 31 136 21 133 16 128 16 125 22 121 34 111 34 108 23 105 18 100 18 97 23 93 31 85 31 82 23 79 18 74 18 71 24 67 37 56 37 53 24 50 18 45 18 42 23 38 32 30 31 27 22 24 16 19 16 16 21 12 31 5 31 3 21z' fill='%23ff6478'/%3E%3Cellipse cx='77' cy='12' rx='70' ry='7' fill='%23ff95a4'/%3E%3Cpath d='M8 119.4h.1M21.8 121.6h.1M35.6 123.3h.1M49.4 124.5h.1M63.2 125.3h.1M77 125.5h.1M90.8 125.3h.1M104.6 124.5h.1M118.4 123.3h.1M132.2 121.6h.1M146 119.4h.1' stroke='%23ff95a4' stroke-width='11' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-anniversary .sp-slot.is-plus .sp-cell.is-ms .sp-cell-in { color: #fff; padding: 30px 18px 12px; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 140' preserveAspectRatio='none'%3E%3Cpath d='M10 40H144V138H10z' fill='%234a5fe6'/%3E%3Cpath d='M108 40H144V138H108z' fill='%233547c4'/%3E%3Cpath d='M10 40H144V46H10z' fill='%231f2b80' opacity='.5'/%3E%3Cpath d='M4 22H150V41H4z' fill='%237088ff'/%3E%3Cpath d='M112 22H150V41H112z' fill='%235a70ee'/%3E%3Cpath d='M66 22H88V41H66z' fill='%23ffcf4d'/%3E%3Cpath d='M81 22H88V41H81z' fill='%23e39d1d'/%3E%3Cpath d='M77 22C60-4 28 0 36 13 42 22 64 23 77 22zM77 22C94-4 126 0 118 13 112 22 90 23 77 22z' fill='%23ffcf4d'/%3E%3Cpath d='M70 18C58 4 42 5 45 11M84 18C96 4 112 5 109 11' fill='none' stroke='%23e39d1d' stroke-width='3.5'/%3E%3Cellipse cx='77' cy='20' rx='8' ry='7' fill='%23e39d1d'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-anniversary .sp-cell.is-ms .sp-cell-art { height: 48px; }
+.sp-anniversary .sp-cell.is-ms .sp-cell-art .bnd-art { transform: scale(.88); }
+.sp-anniversary .sp-slot .sp-cell.is-ms.is-ready .sp-cell-in { gap: 1px; padding-bottom: 24px; }
+.sp-anniversary .sp-slot .sp-cell.is-ms.is-ready .sp-cell-art { height: 42px; }
+.sp-anniversary .sp-slot .sp-cell.is-ms.is-ready .sp-cell-art .bnd-art { transform: scale(.76); }
+.sp-anniversary .sp-slot.is-free .sp-cell.is-ms .sp-cell-in { padding-top: 31px; }
+.sp-anniversary .sp-slot.is-plus .sp-cell.is-ms { margin-top: 14px; }
+.sp-anniversary .sp-cell.is-ms .sp-bow { top: -14px; }
+.sp-anniversary .sp-slot.is-plus .sp-cell.is-ms .sp-bow { display: none; }
+.sp-anniversary .sp-cell.is-ms.is-sel::after { inset: -5px; border-radius: 12px; }
+.sp-anniversary .sp-cell.is-ms .sp-mark { top: 30px; right: 13px; }
+.sp-anniversary .sp-cell.is-ms.is-claimed .sp-cell-in { opacity: 1; }
+.sp-anniversary .sp-slot.is-free .sp-cell.is-ms.is-claimed .sp-cell-in { color: #ffe6d8; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cpath d='M3 14C3 2 151 2 151 14V122Q77 138 3 122z' fill='%237c4358'/%3E%3Cpath d='M118 7C138 8 151 10 151 14V122Q136 126 118 128.5z' fill='%23693548'/%3E%3Cellipse cx='77' cy='12' rx='70' ry='7' fill='%2396566c'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-anniversary .sp-slot.is-plus .sp-cell.is-ms.is-claimed .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 140' preserveAspectRatio='none'%3E%3Cpath d='M10 40H144V138H10z' fill='%232c326c'/%3E%3Cpath d='M108 40H144V138H108z' fill='%23232859'/%3E%3Cpath d='M4 22H150V41H4z' fill='%233b4388'/%3E%3Cpath d='M66 22H88V41H66z' fill='%238d7a46'/%3E%3Cpath d='M77 22C60-4 28 0 36 13 42 22 64 23 77 22zM77 22C94-4 126 0 118 13 112 22 90 23 77 22z' fill='%238d7a46'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-anniversary .sp-cell.is-ms.is-claimed .sp-bow { opacity: .55; }
+
+/* ---------- after the last level: a cake stand with the title, and a peppermint full of Orbs that never ends ---------- */
+.sp-anniversary .sp-col.is-end .sp-cell-in { color: #4a1c2c; padding-top: 34px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 236' preserveAspectRatio='none'%3E%3Cpath d='M6 22C6 6 158 6 158 22V200Q82 214 6 200z' fill='%23fff4e1'/%3E%3Cpath d='M126 26H158V200Q144 204 126 206z' fill='%23f1d9b5'/%3E%3Cpath d='M6 22C6 6 158 6 158 22V32C154 45 144 44 141 32 138 26 132 26 129 33 125 48 114 48 110 34 107 27 102 27 98 33 94 43 86 43 82 34 79 27 73 27 70 34 66 50 54 50 50 35 47 27 42 27 38 33 34 44 26 43 23 32 20 26 15 26 13 32 11 38 7 38 6 32z' fill='%235d76ff'/%3E%3Cellipse cx='82' cy='20' rx='72' ry='8' fill='%238fa2ff'/%3E%3Cpath d='M2 202Q82 218 162 202V212Q82 228 2 212z' fill='%23fff'/%3E%3Cpath d='M66 219H98L108 235H56z' fill='%23e9dfe6'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-anniversary .sp-col.is-end .sp-end-t .title-chip { max-width: 100%; margin: 0; padding: 5px 9px; font-size: 14.5px; }
+.sp-anniversary .sp-cell.is-inf .sp-cell-in { color: #fff4ea; border-radius: 79px / 96px; border: 14px solid transparent; padding: 24px 12px 14px; box-shadow: none; background: radial-gradient(circle at 50% 36%, #7a2f4c, #45203a 74%) padding-box, repeating-conic-gradient(from 8deg, #ff6478 0 18deg, #fff4e1 18deg 36deg) border-box; }
+.sp-anniversary .sp-inf-h { border-radius: 7px; color: #3d0813; }
+.sp-anniversary .sp-cell.is-tall.is-sel::after { inset: -5px; }
+.sp-anniversary .sp-cell.is-inf.is-sel::after { border-radius: 84px / 101px; }
+.sp-anniversary .sp-cell.is-tall.is-claimed .sp-cell-in { opacity: .74; }
+
+/* ---------- what you got ---------- */
+.sv-over.is-anniversary { background: #240c1c; }
+.is-anniversary .sv-card { border-radius: 14px; background: #5a2844; }
+.is-anniversary .sv-card.is-item { background: #45203a; box-shadow: inset 0 0 0 2px #ff7d8e; }
+.is-anniversary .sv-card-art { border-radius: 10px; }
+.sp-anniversary .stp-name, .is-anniversary .stp-name { color: #fff; }   /* (a title's preview; dark in the light theme otherwise) */
+.is-anniversary .sv-over-foot .sp-btn:not(.is-quiet) { color: #3d0813; background: #ff7d8e; }
+
+/* ---------- the Prize Counter: shelves under an awning, the counter with its clerk, and the prize you picked ---------- */
+.pz-h b { display: flex; align-items: center; justify-content: flex-end; gap: 7px; color: #ffcf4d; }
+.pz-h b svg { width: 40px; height: 23px; flex: none; }
+.pz-b { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 14px; align-items: stretch; }
+.pz-w { position: relative; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: #1d1650; }
+.pz-aw { display: block; flex: none; width: 100%; height: 38px; position: relative; z-index: 2; filter: drop-shadow(0 3px 0 rgba(0,0,0,.28)); }
+.pz-s { flex: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 16px 0; padding: 6px 14px 14px; background: linear-gradient(90deg, #120c36 0 8px, transparent 8px calc(100% - 8px), #120c36 calc(100% - 8px)), radial-gradient(60% 80% at 50% 0, rgba(255,214,140,.22), transparent), #2a2068; }
+.pz-i { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-width: 0; padding: 8px 4px 10px; border: 0; background: none; color: #f2efff; font: inherit; text-align: center; cursor: pointer; }
+.pz-i::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: linear-gradient(180deg, #c98f4d 0 4px, #7d4f22 4px); }   /* (the shelf) */
+.pz-t { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 60px; transition: transform .18s ease; }
+.pz-t .bnd-art { width: 78px; max-width: 100%; height: 56px; display: flex; align-items: center; justify-content: center; background: none; border: 0; padding: 0; }
+.pz-n { font-size: 12px; font-weight: 700; line-height: 1.15; min-height: 28px; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere; }
+.pz-p { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; margin-bottom: 2px; padding: 2px 8px 2px 6px; border-radius: 5px; background: #fff1df; color: #4a1c2c; font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pz-p svg { width: 21px; height: 12px; }
+.pz-i.is-far .pz-p { background: #54498f; color: #ded8ff; }
+.pz-i.is-far .pz-p svg { opacity: .7; }
+.pz-i.is-got .pz-p { background: #1f7f66; color: #fff; }
+.pz-i.is-got .pz-p svg { width: 12px; height: 12px; }
+.pz-i.is-got .pz-t { opacity: .5; }
+.pz-i.is-sel { background: linear-gradient(180deg, rgba(255,220,150,.05), rgba(255,220,150,.26)); border-radius: 8px 8px 0 0; }
+.pz-i:hover .pz-t { transform: translateY(-4px); }
+.pz-i:focus-visible { outline: 3px solid #fff; outline-offset: -3px; border-radius: 8px; }
+.pz-i.is-new .pz-p { animation: pzPop .6s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes pzPop { from { transform: scale(.2) rotate(-14deg); } to { transform: none; } }
+.pz-dk { display: block; flex: none; width: 100%; height: 128px; margin-top: -14px; position: relative; pointer-events: none; }
+.pz-ck { animation: pzClerk 2.4s ease-in-out infinite alternate; }
+@keyframes pzClerk { from { transform: none; } to { transform: translateY(1.8px); } }
+.is-sold .pz-ck { animation: pzJump .42s ease-out 4 alternate; }
+@keyframes pzJump { from { transform: none; } to { transform: translateY(-9px); } }
+.is-sold .pz-rl { animation: pzRoll .9s ease-in both; }
+@keyframes pzRoll { 0% { transform: none; } 45% { transform: translate(18px, -6px); opacity: 1; } 60% { transform: translate(34px, -12px); opacity: 0; } 61% { transform: translate(34px, -12px); } 100% { transform: none; opacity: 1; } }
+.pz-d { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border-radius: 12px; background: #2a1224; }
+.pz-d .sp-stage-desc { min-height: 0; }
+.pz-d .sp-btn { width: 100%; }
+.pz-f { margin: 0; font-size: 12.5px; opacity: .85; }
+
+@media (max-width: 1080px) { .pz-s { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 860px) {
+  /* (the cake stands above the words here, in the middle) */
+  .sp-anniversary .sp-hero { background: #331428; padding-top: 226px; }
+  .sp-anniversary .sp-hero::after { background: linear-gradient(180deg, transparent 206px, #331428 227px); }
+  .sp-anniversary .sv-scene { inset: 0 auto auto calc(50% - 761px); width: calc(50% + 761px); min-width: 1072px; height: 228px; }
+  .pz-b { grid-template-columns: minmax(0, 1fr); }
+  .pz-s { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .sp-anniversary .sp-rows { -webkit-mask-image: linear-gradient(90deg, #000 60px, transparent); mask-image: linear-gradient(90deg, #000 60px, transparent); }
+  .pz-h b { justify-content: flex-start; }
+  .pz-s { padding: 4px 10px 12px; gap: 12px 0; }
+  .pz-i { padding: 6px 2px 10px; }
+  .pz-n { font-size: 11.5px; }
+  .pz-p { font-size: 12px; padding: 2px 6px 2px 5px; }
+  .pz-dk { height: 112px; }
+}
+
+/* Epilepsy mode and less motion: the cake stands already, and nothing moves */
+html[data-epilepsy] .sp-anniversary .sv-scene *, html[data-epilepsy] .sp-anniversary .sp-lvl-b svg, html[data-epilepsy] .pz * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .sp-anniversary .sv-scene *, .sp-anniversary .sp-lvl-b svg, .pz * { animation: none !important; } }

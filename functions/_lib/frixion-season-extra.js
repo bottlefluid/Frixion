@@ -12,6 +12,8 @@
 //           under a square after it was dug up. Whoever finishes the pass has dug up all of it
 //   grow    July: items everyone gets at level 1 that change their look at the levels in `at`. Each look is a limited item of its
 //           own, and you only ever have the newest one: the server swaps it, also where you wear it
+//   counter August: every level pays tickets, and they buy prizes in any order. A finished pass has paid for all of them. What
+//           someone didn't spend buys the cheapest ones left once the pass is over, and the rest becomes Orbs
 // Server-only, like the months themselves: the page learns about all of it from the status answer.
 import { hash32, rng } from '../../holiday-data.js';
 
@@ -25,17 +27,19 @@ export function extraReward(season, row, n) {
   return !x ? null : x.item ? { t: 'item', id: x.item } : x.units ? { t: 'gubby', units: x.units } : { t: 'orbs', n: x.orbs };
 }
 // Every limited item a season has beside its two rows and its title
-export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : []), ...(season.grows ? season.grows.items.flatMap(x => x.looks) : [])];
+export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : []), ...(season.grows ? season.grows.items.flatMap(x => x.looks) : []), ...(season.counter ? season.counter.prizes.map(x => x.item) : [])];
 
 // ---------- What a player's document keeps of it ----------
 // c: the level already added to everyone's total. g: goals claimed. h: steps of the path opened. m: what was chosen, by level.
 // gh / gk: Golden Hours you were there for, and the last one's day. dg: the squares dug up, in that order. df: what lies where
-// (at: the first square of each find, o: what the other squares hold, a letter each). v: the look of the growing items you have
+// (at: the first square of each find, o: what the other squares hold, a letter each). v: the look of the growing items you have.
+// pz: the prizes you got at the counter, tx: tickets that became Orbs
 export function keptExtras(v) {
   const o = {};
   if (Array.isArray(v.g)) o.g = v.g.filter(n => Number.isInteger(n) && n > 0);
-  for (const k of ['c', 'h', 'gh', 'gk', 'v']) if (v[k] !== undefined) o[k] = Math.floor(num(v[k]));
+  for (const k of ['c', 'h', 'gh', 'gk', 'v', 'tx']) if (v[k] !== undefined) o[k] = Math.floor(num(v[k]));
   if (v.m && typeof v.m === 'object' && !Array.isArray(v.m)) o.m = Object.fromEntries(Object.entries(v.m).filter(([k, id]) => /^\d+$/.test(k) && typeof id === 'string'));
+  if (Array.isArray(v.pz)) o.pz = [...new Set(v.pz.filter(id => typeof id === 'string'))];
   if (Array.isArray(v.dg)) o.dg = [...new Set(v.dg.filter(n => Number.isInteger(n) && n >= 0))];
   if (v.df && Array.isArray(v.df.at) && v.df.at.every(n => Number.isInteger(n) && n >= 0) && typeof v.df.o === 'string') o.df = { at: v.df.at, o: v.df.o };
   return o;
@@ -130,6 +134,20 @@ export function growTo(season, st, level) {
   };
 }
 
+// ---------- The Prize Counter ----------
+export const ticketsAt = (season, level) => (season.counter ? level * season.counter.per + season.milestones.filter(m => level >= m).length * season.counter.more : 0);
+const costOf = (season, id) => (season.counter.prizes.find(p => p.item === id) || { cost: 0 }).cost;
+export const ticketsLeft = (season, st, level) => (season.counter ? Math.max(0, ticketsAt(season, level) - num(st.tx) - (st.pz || []).reduce((a, id) => a + costOf(season, id), 0)) : 0);
+export const prizesLeft = (season, st) => (season.counter ? season.counter.prizes.filter(p => !(st.pz || []).includes(p.item)) : []);
+// Once the pass is over: the cheapest prizes still left, as many as the tickets buy, then Orbs for the rest. -> { items, orbs, n }
+export function closeCounter(season, st, level, dry) {
+  let left = ticketsLeft(season, st, level); const items = [];
+  for (const p of prizesLeft(season, st).sort((a, b) => a.cost - b.cost)) if (p.cost <= left) { left -= p.cost; items.push(p.item); }
+  if (!dry && items.length) st.pz = [...(st.pz || []), ...items];
+  if (!dry && left) st.tx = num(st.tx) + left;
+  return { items, orbs: left * (season.counter ? season.counter.spare : 0), n: items.length + (left ? 1 : 0) };
+}
+
 // ---------- The puzzles of the hidden path ----------
 // Each kind: make(n, how much it is mixed, R) -> what the page gets, and key: one way to solve it (only for the tests).
 const near = (n, i) => [i, ...(i >= n ? [i - n] : []), ...(i < n * n - n ? [i + n] : []), ...(i % n ? [i - 1] : []), ...(i % n < n - 1 ? [i + 1] : [])];
@@ -215,6 +233,11 @@ export function extraView(season, st, { name, level, all, now }, show) {
       finds: finds.map((f, k) => ({ id: f.id, name: f.name, w: f.w, h: f.h, have: dug.filter(i => all[i].k === k).length, r: show({ t: 'item', id: f.item }) })),
     };
     out.own = out.dig.left;     // (what waits in the month's own part: the number at the Seasonal Pass's button counts it)
+  }
+  if (season.counter) {
+    const { per, more, prizes } = season.counter, rest = prizesLeft(season, st).length;
+    out.counter = { tickets: ticketsLeft(season, st, level), per, more, prizes: prizes.map(p => ({ cost: p.cost, r: show({ t: 'item', id: p.item }), got: (st.pz || []).includes(p.item) })) };
+    if (level >= season.levels) out.own = rest;     // (before that you may be saving up: then the button doesn't count it)
   }
   if (season.grows) { const { at, places, items } = season.grows; out.grow = { at, places, look: lookAt(season, level), items: items.map(x => ({ name: x.name, looks: x.looks.map(id => show({ t: 'item', id })) })) }; }
   return out;

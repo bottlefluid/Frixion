@@ -706,8 +706,9 @@ export function boxHTML(phase) {
   }
   if (!s) return `<section class="ev-box is-wait"><div class="hol-loading">${F.error() && !F.loading() ? `${esc(F.error())} <button type="button" class="btn-accent-inline slim" data-sv="retry">Try again</button>` : '<span class="hol-spin" aria-hidden="true"></span>Loading...'}</div></section>`;
   let out = '';
-  const own = s.box && F.viewEvent();
-  if (own && own.kind === s.box.kind) { const v = F.eventView(); return v ? v.box(KIT, s) : '<section class="ev-box is-wait"><div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading...</div></section>'; }
+  // (an event with its own page: with boxes to open, or with a state of its own, like Frixion's birthday)
+  const own = (s.box || s.birthday) && F.viewEvent();
+  if (own && own.kind === (s.box ? s.box.kind : 'birthday')) { const v = F.eventView(); return v ? v.box(KIT, s) : '<section class="ev-box is-wait"><div class="hol-loading"><span class="hol-spin" aria-hidden="true"></span>Loading...</div></section>'; }
   if (s.popper) {
     out += `<section class="ev-box is-party is-small"><div class="ev-box-l"><div class="ev-pile is-popper">${POPPER_ART}</div></div><div class="ev-box-r"><h3>Today's party popper</h3><p>One a day until the ball drops. Gives Orbs and Seasonal Pass XP.</p>${s.popper.ready ? '<button type="button" class="sp-btn" data-sv="pop">Pop it</button>' : `<div class="ev-wait">${CHECK} Popped. The next one is ready in <b data-fx-until="${s.popper.nextAt}">${F.left(s.popper.nextAt - F.now())}</b></div>`}</div></section>`;
   }
@@ -793,7 +794,7 @@ export function mounted(el) {
 // CLICKS, AND KEEPING UP
 // ============================================================
 // What an event's own file gets to work with (event-5-view.js)
-const KIT = { F, esc, num, plural, digits, lastDay, barHTML, tileArt, itemOf, kindOf, onlyTiles, boxQuests, CHECK, LOCK, openOver, closeOver, showGot, markOwned, confetti, once: (b, f) => once(b, f), over: () => over, behind };
+export const KIT = { F, esc, num, rewardArt, rewardName, wearing, plural, digits, lastDay, barHTML, tileArt, itemOf, kindOf, onlyTiles, boxQuests, CHECK, LOCK, openOver, closeOver, showGot, markOwned, confetti, once: (b, f) => once(b, f), over: () => over, behind };
 
 let working = false;
 async function once(btn, run) {

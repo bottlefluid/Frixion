@@ -11,6 +11,9 @@
 //     round_end { round, score }     finishes it; good rounds give a gift or popper, a few times
 //     pop                            the Ball Drop's one little popper a day
 //     welcome                        New Years: the welcome gift, once
+//     prize { id }                   August's Prize Counter: buys one prize with your tickets
+//     present                        Frixion's birthday: opens the present of August 22
+//     quiz { i, pick }               the walk through the first year: answers one question
 //     owner_look { to }              Owner only: how far someone is in the pass that's on
 //     owner_give { to, xp }          Owner only: gives them exactly that much XP
 //     fest_owner { username, what, n }  the real Owner only (Dragon Dance's Owner panel): gives lucky envelopes, or resets
@@ -27,7 +30,8 @@
 //     d / w: { k, b, q: [ids], done: [ids] },                   today's and this week's quests: b is where you started
 //     c, ca,                                                    your counters at the last call, and when that was
 //     x / y / h: { b, n, o, q, g, r, ... },                     Christmas Day / New Years / Easter: n earned, o opened
-//     p }                                                       the last day the Ball Drop's popper was popped
+//     p,                                                        the last day the Ball Drop's popper was popped
+//     bd }                                                      Frixion's birthday (frixion-birthday.js)
 //   What a month's own part keeps (everyone's goal, hidden path, Golden Hour, choose 1 of 3): frixion-season-extra.js
 // XP from games is counted by the Orbs route itself (earn in [[path]].js, gameXpFields here) on orbDays/<username>, in a
 // write it already makes. Quests only use numbers the server or the database keep honest: never messages sent or
@@ -40,9 +44,11 @@ import { APRIL, MEADOW_PACK } from './frixion-meadow.js';
 import { MAY, HEIST_PACK } from './frixion-heist.js';
 import { JUNE, SAND_PACK } from './frixion-sandcastle.js';
 import { JULY, HORIZON_PACK } from './frixion-horizon.js';
+import { AUGUST, ANNIVERSARY_PACK } from './frixion-anniversary.js';
+import { BIRTHDAY, BIRTHDAY_ITEMS, PRESENT, STOPS, QUESTIONS, QUIZ_ORBS, QUIZ_WAIT, WALK_REWARDS, isPresentDay, birthdayOn, birthdayDoc, questionFor, stopDone, stopsDone, waitFor } from './frixion-birthday.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
 import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
-import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo } from './frixion-season-extra.js';
+import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo, ticketsLeft, prizesLeft, closeCounter } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -101,7 +107,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -159,7 +165,7 @@ const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === i
 // ---------- Counters ----------
 // (every list a Shop item can end up in. An item counts when it's there: one still on its way could be cancelled again)
 export const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts', 'ownedAvatar'];
-const NOT_BOUGHT = /^lim_[dgjceloahrvbtw]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const NOT_BOUGHT = /^lim_[dgjceloahrvbtwy]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
@@ -292,6 +298,9 @@ export function advance(raw, ctx) {
     const fromGames = Math.min(box.games.max, Math.floor((box.daily ? got : since(x.b, 'tot')) / box.games.per));
     if (fromGames > x.g) { news.push({ text: 'Orbs from games', gives: fromGames - x.g, kind: box.kind }); x.n += fromGames - x.g; x.g = fromGames; }
   }
+  // Frixion's birthday: whoever is here on August 22 has the present. Left unopened, it opens by itself when the event ends
+  if (isPresentDay(now) && !birthdayDoc(doc.bd).on) doc.bd = { ...birthdayDoc(doc.bd), on: 1 };
+  if (now >= BIRTHDAY.endsAt && obj(doc.bd).on && !doc.bd.op) { doc.bd = { ...birthdayDoc(doc.bd), op: 1 }; out.orbs += PRESENT.orbs; out.items.push(...PRESENT.items); news.push({ note: `Your birthday present from August 22: a badge, a title and ${PRESENT.orbs.toLocaleString('en-US')} Orbs.` }); }
   doc.c = cur; doc.ca = now;
   boxQuests(out, now);
   return out;
@@ -314,12 +323,12 @@ function boxQuests(out, now) {
   if (box.allDone && x.q.length >= box.quests.length && !x.all) { x.all = true; out.items.push(box.allDone); out.news.push({ text: box.allText || 'Every resolution kept', item: box.allDone }); }
 }
 // what in the document is worth a write (the counters alone are, once they've changed)
-const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && d.w && [d.w.k, d.w.done], d && d.x, d && d.y, d && d.h, d && d.n, d && d.c, d && d.p]);
+const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && d.w && [d.w.k, d.w.done], d && d.x, d && d.y, d && d.h, d && d.n, d && d.c, d && d.p, d && d.bd]);
 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS], event: LUNARFEST } : LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK, '2027-07': HORIZON_PACK };
+export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS], event: LUNARFEST } : LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK, '2027-07': HORIZON_PACK, '2027-08': ANNIVERSARY_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({
@@ -327,7 +336,9 @@ const testList = T => ({
   passes: SEASONS.map(s => ({ id: s.id, name: s.name, month: s.month, levels: s.levels, from: s.from, until: s.until })),
   events: [...EVENTS.map(e => ({ id: e.id, name: e.name, from: Math.max(e.from, TEST_FROM), until: e.endsAt })), { id: 'gifts', name: 'Christmas Day', from: CHRISTMAS_AT, until: CHRISTMAS_DAY_END }].sort((a, b) => a.from - b.from),
 });
-const monthsOut = now => SEASONS.filter(s => PACKS[s.id] && now >= s.from).map(s => s.id);
+// (LATE: a pack that comes later than its month's pass, so that nothing of it shows before its own day)
+const LATE = { '2027-08-22': BIRTHDAY.from };
+const monthsOut = now => [...SEASONS.filter(s => PACKS[s.id] && now >= s.from).map(s => s.id), ...Object.keys(LATE).filter(id => now >= LATE[id])];
 
 // ---------- What the page sees ----------
 const gubbyText = units => (units / 1e16).toFixed(8).replace(/0+$/, '');
@@ -363,7 +374,7 @@ function viewOf(doc, ctx, news = []) {
   }
   const last = SEASONS.find(s => now >= s.until && now < s.until + CLAIM_AFTER);
   if (last && doc.s[last.id] || last && gameXpOf(day, last.id)) {
-    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus, ctx.all).length + endlessReady(st, at) + digsLeft(last, st, at.level);
+    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus, ctx.all).length + endlessReady(st, at) + digsLeft(last, st, at.level) + closeCounter(last, st, at.level, true).n;
     if (n) res.prev = { id: last.id, name: last.name, month: last.month, ready: n, until: last.until + CLAIM_AFTER };
   }
   const waiting = b => (now >= b.earnFrom && now < b.openUntil && doc[b.id] ? Math.max(0, num(doc[b.id].n) - num(doc[b.id].o)) : 0);
@@ -386,9 +397,18 @@ function viewOf(doc, ctx, news = []) {
       ...(box.welcome ? { welcome: { taken: !!x.wel, orbs: box.welcome.orbs, gives: box.welcome.gives, item: now < box.welcome.itemUntil ? box.welcome.item : null } } : {}),
     };
   }
+  if (birthdayOn(now)) res.birthday = birthdayView(birthdayDoc(doc.bd), ctx.name, now, u);
   if (ev && ev.id === 'balldrop') res.popper = { ready: doc.p !== today, nextAt: dayStart(now) + DAY };
   return res;
 }
+// Frixion's birthday: the present, and the walk with its questions (the right answer only once it was picked)
+const quizFor = (name, i) => questionFor(i, rng(hash32(`firstyear|${name}|${i}`)));
+const birthdayView = (bd, name, now, u) => ({
+  present: { yours: !!bd.on, opened: !!bd.op, today: isPresentDay(now), orbs: PRESENT.orbs, items: PRESENT.items.map(id => ({ cat: (limitedItemById(id) || {}).cat, id })) },
+  orbs: QUIZ_ORBS, done: stopsDone(bd), right: bd.r.length,
+  stops: STOPS.map(([month, title, qs], k) => ({ month, title, done: stopDone(bd, k), q: qs.map((_, j) => { const i = k * 3 + j, q = quizFor(name, i), wait = waitFor(bd, i, now); return { i, text: q.text, answers: q.answers, ...(bd.r.includes(i) ? { right: q.right } : wait ? { wrong: bd.w[i][0], wait } : {}) }; }) })),
+  rewards: WALK_REWARDS.map(([at, id]) => ({ at, r: shown({ t: 'item', id }), got: stopsDone(bd) >= at, owned: ownsItem(u, id) })),
+});
 // The night market: today's riddles (with your answer and, only then, the right one), the zodiac animals and New Year's Day
 const dayRiddles = (name, now) => { const d = riddleDay(now); return d < 0 ? null : riddlesOf(d, rng(hash32(`riddle|${name}|${d}`))); };
 const stallsView = (box, x, name, now, owned) => ({
@@ -502,7 +522,7 @@ export async function seasonRoute(env, body, deps) {
     if (action === 'claim' && row !== 'e' && !rewardOf(season, row, level)) fail(404, 'There\'s no reward there.');
     return go(c => {
       const st = seasonState(c.doc, season.id), xp = levelOf(totalXp(c.doc, season.id, c.day), season), at = xp.level, plus = !!c.plan && c.plan.rank >= PLUS_RANK;
-      let list = [], endless = 0, digs = 0;
+      let list = [], endless = 0, digs = 0, prizes = 0;
       if (row === 'e' && action === 'claim') {
         endless = endlessReady(st, xp);
         if (!endless) fail(409, at < season.levels ? 'Finish the whole pass first.' : 'Nothing to claim right now.');
@@ -520,10 +540,12 @@ export async function seasonRoute(env, body, deps) {
         list = readyLevels(season, st, at, plus, c.all).filter(([r, lv]) => now >= season.until || r !== 'f' || !(season.choose || {})[lv]);
         endless = endlessReady(st, xp);
         digs = now >= season.until ? digsLeft(season, st, at) : 0;     // (the field is closed then: what you could still dig up comes along)
-        if (!list.length && !endless && !digs) fail(409, 'Nothing to claim right now.');
+        prizes = now >= season.until ? closeCounter(season, st, at, true).n : 0;     // (the counter is closed then too)
+        if (!list.length && !endless && !digs && !prizes) fail(409, 'Nothing to claim right now.');
       }
-      const got = { orbs: endless * ENDLESS.orbs, units: 0, items: [] }, n = list.length + endless + digs;
+      const got = { orbs: endless * ENDLESS.orbs, units: 0, items: [] }, n = list.length + endless + digs + prizes;
       if (digs) for (const w of digUp(season, st, closedSquares(season, st).slice(0, digs), roll)) { if (w.t === 'orbs') got.orbs += w.n; else if (w.t === 'gubby') got.units += w.units; else got.items.push(w.id); }
+      if (prizes) { const w = closeCounter(season, st, at); got.orbs += w.orbs; got.items.push(...w.items); }
       for (const [r, lv] of list) {
         const w = rewardOf(season, r, lv);
         if (w.t === 'pick') {
@@ -666,6 +688,48 @@ export async function seasonRoute(env, body, deps) {
       c.orbs += got.orbs; c.units += got.units; c.items.push(...got.items); c.title = 'Dug up in the Seasonal Pass';
       return { got: { n: list.length, endless: 0, orbs: got.orbs, gubby: got.units ? gubbyText(got.units) : '', items: got.items.map(id => ({ cat: limitedItemById(id).cat, id })) } };
     }, 'dig that up');
+  }
+
+  // August's Prize Counter
+  if (action === 'prize') {
+    const season = seasonAt(now), id = String(b.id || '');
+    if (!season || !season.counter) fail(410, 'The Prize Counter is closed.');
+    return go(c => {
+      const st = seasonState(c.doc, season.id), p = season.counter.prizes.find(x => x.item === id), left = ticketsLeft(season, st, levelOf(totalXp(c.doc, season.id, c.day), season).level);
+      if (!p) fail(404, 'That prize isn\'t here.');
+      if (!prizesLeft(season, st).includes(p)) fail(409, 'You already have that prize.');
+      if (left < p.cost) fail(402, `You need ${p.cost - left} more tickets for that.`);
+      st.pz = [...(st.pz || []), id]; c.items.push(id);
+      return { got: { n: 1, endless: 0, orbs: 0, gubby: '', items: [{ cat: limitedItemById(id).cat, id }] } };
+    }, 'get that');
+  }
+
+  // Frixion's birthday: the present of August 22, and a question of the walk through the first year
+  if (action === 'present') {
+    if (!birthdayOn(now)) fail(410, 'The birthday is over.');
+    return go(c => {
+      const bd = c.doc.bd = birthdayDoc(c.doc.bd);
+      if (!bd.on) fail(403, 'The present was for everyone who opened Frixion on August 22.');
+      if (bd.op) fail(409, 'You already opened your present.');
+      bd.op = 1; c.orbs += PRESENT.orbs; c.items.push(...PRESENT.items);
+      return { present: { orbs: PRESENT.orbs, items: PRESENT.items.map(id => ({ cat: limitedItemById(id).cat, id })) } };
+    }, 'open your present');
+  }
+  if (action === 'quiz') {
+    const i = Number(b.i), pick = Number(b.pick);
+    if (!birthdayOn(now)) fail(410, 'The birthday is over.');
+    if (!Number.isInteger(i) || i < 0 || i >= QUESTIONS || !Number.isInteger(pick) || pick < 0 || pick > 3) fail(400, 'Pick an answer.');
+    return go(c => {
+      const bd = c.doc.bd = birthdayDoc(c.doc.bd), had = stopsDone(bd);
+      if (bd.r.includes(i)) fail(409, 'You already answered that one.');
+      if (waitFor(bd, i, now)) fail(429, 'You can answer that one again later.');
+      if (quizFor(me.name, i).right !== pick) { bd.w = { ...bd.w, [i]: [pick, now] }; return { quiz: { i, right: false, wait: now + QUIZ_WAIT } }; }
+      bd.w = { ...bd.w }; delete bd.w[i];
+      bd.r = [...bd.r, i].sort((x, y) => x - y); c.orbs += QUIZ_ORBS;
+      const done = stopsDone(bd), won = done > had && WALK_REWARDS.find(([at]) => at === done);
+      if (won) c.items.push(won[1]);
+      return { quiz: { i, right: true, orbs: QUIZ_ORBS, stop: done > had, item: won ? { cat: limitedItemById(won[1]).cat, id: won[1] } : null } };
+    }, 'answer that');
   }
 
   if (action === 'open') {
