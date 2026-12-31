@@ -4,7 +4,7 @@
 //   stand.js: what the old page talks to in there   old/: the versions themselves   seed.js: what lies in its database at the start
 //   tasks.js: how a task is seen   chat.js: the channels everybody shares   panels.js: the windows of this game   kit.js: icons, sounds, windows
 import { K, $, esc, wait, clamp, num, el, line, LOGO, sfx, sound, quiet, win, shut, shown, btn, toast, burst } from './kit.js';
-import { VERSIONS, ALL, has, ready, count, fresh } from './rules.js';
+import { VERSIONS, ALL, SKIP, has, ready, count, fresh, ended } from './rules.js';
 import { openPage, ahead } from './page.js';
 import { start, num as vnum, CHANNELS, COLORS } from './seed.js';
 import { createTasks, PROBE } from './tasks.js';
@@ -35,7 +35,7 @@ const tasksNew = () => { const g = G; g.tasks = createTasks({ S: g.S, me: g.name
 export function touch() { if (G) G.dirty = true; }
 // the documents that fit: the account first, then the servers and what is in them, messages (new ones first) as long as there is room
 function slim() {
-  const g = G, w = p => (p === ME() ? 0 : /\/messages\//.test(p) ? 4 : /^servers\/[^/]+$|^(rngSaves|eggs|meta)\//.test(p) ? 1 : /^servers\//.test(p) ? 2 : 3), l = Object.entries(g.S.docs).map(([p, d]) => [p, d, JSON.stringify(d).length, w(p)]).sort((a, b) => a[3] - b[3] || (a[3] === 4 ? (b[0].split('/').pop() < a[0].split('/').pop() ? -1 : 1) : 0)); let left = 50000; const o = {};
+  const g = G, w = p => (p === ME() ? 0 : /\/messages\//.test(p) ? 4 : /^servers\/[^/]+$|^(rngSaves|eggs|meta|loans|orbDays)\/|^referralCodes\/[a-z]+_(user|tx)_/.test(p) ? 1 : /^servers\//.test(p) ? 2 : 3), l = Object.entries(g.S.docs).map(([p, d]) => [p, d, JSON.stringify(d).length, w(p)]).sort((a, b) => a[3] - b[3] || (a[3] === 4 ? (b[0].split('/').pop() < a[0].split('/').pop() ? -1 : 1) : 0)); let left = 50000; const o = {};
   for (let [p, d, n, k] of l) { if (k === 0 && n > 30000) { d = { ...d, avatarUrl: null }; n = JSON.stringify(d).length; } if (n > left || k && n > 12000) continue; left -= n + p.length + 6; if (left < 0) break; o[p] = d; } const st = {}; let q = 5000; for (const [k, v] of Object.entries(g.S.store)) if (v.length < 1500 && (q -= k.length + v.length) > 0) st[k] = v; return { ...g.S, docs: o, store: st };
 }
 function save(now) { const g = G; if (!g || g.busy && !now || !g.dirty && !now || g.saving && !now) return; const blob = JSON.stringify({ v: 1, t: Date.now() + g.skew, o: g.wiped || 0, w: slim() }), sum = `Version ${V(g.v.c)}`; g.dirty = false; g.savedAt = Date.now(); try { localStorage.setItem(store(), blob); } catch (e) {} const body = { blob, sum, since: g.wiped }; if (now) { API().monthlyCall('save', { ...body, game: 'og', early: g.early || undefined }, blob.length < 60000 ? { keepalive: true } : undefined).catch(() => {}); return; } g.saving = true; ask('save', body).then(a => { if (G === g) { g.saving = false; if (a.gone) { g.wiped = a.wiped; wiped(); } } }, () => { if (G === g) { g.saving = false; g.dirty = true; } }); }
@@ -52,7 +52,7 @@ const chatDocs = () => { const o = {}; for (const [c, l] of G.msgs) for (const [
 const alive = n => ({ online: true, lastChanged: Date.now(), connections: { a: { idle: false, mobile: false, at: Date.now(), seen: Date.now() } }, ...(n ? {} : {}) });
 export async function open(i, quietly) {
   const g = G; if (!g || g.opening) return; g.opening = true; g.up = false; const gen = g.gen = (g.gen || 0) + 1; shut(true); const b = boot(quietly || 'Opening', i); if (g.page) { g.page.close(); g.page = null; } g.view = i; K.c = i; bar(); const v = V(i);
-  const IN = start({ v, name: g.name, color: g.color, docs: { ...g.S.docs, ...chatDocs() }, store: g.S.store, people: folk(), here: [...g.here.keys()] }); g.S.docs[ME()] = IN.docs[ME()]; IN.at = g.S.at || ['og']; IN.phone = innerWidth < 620 || g.phone;
+  const IN = start({ v, name: g.name, color: g.color, docs: { ...g.S.docs, ...chatDocs() }, store: g.S.store, people: folk(), here: [...g.here.keys()] }); g.S.docs[ME()] = IN.docs[ME()]; IN.at = g.S.at || ['og']; { const t = g.S.on || (g.S.on = {}), d = x => new Date(x).setHours(0, 0, 0, 0); t[v] = t[v] || Date.now(); IN.days = Math.round((d(Date.now()) - d(t[v])) / 864e5); } IN.phone = innerWidth < 620 || g.phone;
   try { const up = new Promise(r => { g.upped = r; }); const pg = await openPage($('.og-hold'), v, IN, (k, d) => { if (G === g && g.gen === gen) hear(k, d); }); if (G !== g || g.gen !== gen) { pg.close(); return; } g.page = pg; await Promise.race([up, wait(20000)]); }
   catch (e) { if (G !== g) return; g.opening = false; console.error(e); b.querySelector('small').textContent = 'This version could not be loaded.'; b.querySelector('.og-prog').replaceWith(el(`<div class="og-line">${btn('Try again', 'again', 'main')}${btn('Leave', 'leave')}</div>`)); return; }
   if (g.page) { put(chatDocs()); }   // (what others wrote while it was opening)
@@ -62,21 +62,33 @@ export async function open(i, quietly) {
 }
 // up to 2.2 there was no layout for phones: on a narrow screen the page is laid out wider and made smaller
 export function fit() {
-  const g = G, h = $('.og-hold'), f = h && h.querySelector('iframe'); if (!g || !f) return; const w = h.clientWidth, W = 640; g.fitted = w < W && w > 0 && vnum(V(g.view)) < 203;
+  const g = G, h = $('.og-hold'), f = h && h.querySelector('iframe'); if (!g || !f) return; const w = h.clientWidth, W = 640; g.fitted = w < W && w > 0 && vnum(V(g.view)) < 107;
   f.style.cssText = g.fitted ? `width:${W}px;height:${Math.ceil(h.clientHeight * W / w)}px;transform:scale(${w / W});transform-origin:0 0` : '';
 }
 function hear(k, d) {
   const g = G; if (!g) return;
   if (k === 'up') g.upped && g.upped(); else if (k === 'did') { const r = g.did.get(d.id); if (r) { g.did.delete(d.id); r(d.r); } } else if (k === 'db') fromPage(Array.isArray(d.list) ? d.list : []); else if (k === 'store') { g.S.store = Object.fromEntries(Object.entries(d.v || {}).filter(([a, b]) => typeof b === 'string' && a.length < 80).slice(0, 200)); g.tasks.store(g.S.store); touch(); }
-  else if (k === 'tap') { g.tasks.tap(Array.isArray(d.l) ? d.l.map(String) : []); if (shown()) shut(); } else if (k === 'out') { toast('You stay signed in here. Leave is at the top.'); open(g.view); } else if (k === 'again') open(g.view); else if (k === 'err' && K.debug) console.warn('old page:', d.m, d.at, d.s || '');
+  else if (k === 'srv') g.tasks.srv(d); else if (k === 'tap') { g.tasks.tap(Array.isArray(d.l) ? d.l.map(String) : []); if (shown()) shut(); } else if (k === 'out') { toast('You stay signed in here. Leave is at the top.'); open(g.view); } else if (k === 'again') open(g.view); else if (k === 'err' && K.debug) console.warn('old page:', d.m, d.at, d.s || '');
 }
 // what the old page wrote into its database: the shared channels go to everybody, the rest is the player's own
-const KEEP = p => p === ME() || p.startsWith(ME() + '/meta/') || /^(servers|dms|groupDMs|customEmojis|stickers|redeemCodes)\//.test(p) || p === 'meta/earn' || p === 'eggs/' + G.name || p === 'rngSaves/' + G.name || p === 'gagSaves/' + G.name;
+const OLD = /^(referralCodes|loans|orbDays|chessGames)\//;   // (what the old servers keep: cards, the job, what is on its way)
+const KEEP = p => p === ME() || p.startsWith(ME() + '/meta/') || /^(servers|dms|groupDMs|customEmojis|stickers|redeemCodes)\//.test(p) || p === 'meta/earn' || p === 'eggs/' + G.name || p === 'rngSaves/' + G.name || p === 'gagSaves/' + G.name || OLD.test(p);
 function fromPage(l) {
-  const g = G, own = []; for (const w of l) { if (typeof w.p !== 'string' || w.p.length > 300) continue; const p = w.p.split('/'); if (p[0] === 'servers' && p[1] === 'og') { if (p[2] === 'channels' && p[4] === 'messages' && p.length === 6 && g.msgs.has(p[3]) && !shared(p[3], p[5], w)) continue; own.push(w); continue; } if (/^(dms|groupDMs)$/.test(p[0]) && p[2] === 'messages' && w.n) once('dm', 'Direct messages stay on your own screen. The channels of the server Frixion reach everybody.'); own.push(w); if (!KEEP(w.p)) continue; if (w.v === null) delete g.S.docs[w.p]; else { g.S.docs[w.p] = w.v; if (w.p === ME() && String(w.v.avatarUrl || '').length > 9000) small(w.v.avatarUrl); } touch(); }
+  const g = G, own = []; for (const w of l) { if (typeof w.p !== 'string' || w.p.length > 300) continue; const p = w.p.split('/'); if (p[0] === 'servers' && p[1] === 'og') { if (p[2] === 'channels' && p[4] === 'messages' && p.length === 6 && g.msgs.has(p[3]) && !shared(p[3], p[5], w)) continue; own.push(w); continue; } if (/^(dms|groupDMs)$/.test(p[0]) && p[2] === 'messages' && w.n) once('dm', 'Direct messages stay on your own screen. The channels of the server Frixion reach everybody.'); own.push(w); if (!KEEP(w.p)) continue; if (w.v === null) delete g.S.docs[w.p]; else { g.S.docs[w.p] = w.v; lean(w.p); } touch(); }
   g.tasks.db(own);
 }
-function small(url) { const g = G; if (g.smalling || !/^data:image\//.test(url)) return; g.smalling = true; const i = new Image(); i.onload = () => { g.smalling = false; if (G !== g) return; const c = document.createElement('canvas'), s = Math.min(i.width, i.height); c.width = c.height = 128; c.getContext('2d').drawImage(i, (i.width - s) / 2, (i.height - s) / 2, s, s, 0, 0, 128, 128); let u = c.toDataURL('image/webp', 0.8); if (u.length > 9000) u = c.toDataURL('image/webp', 0.4); const d = g.S.docs[ME()]; if (d && d.avatarUrl === url) { d.avatarUrl = u.length < 9000 ? u : null; put({ [ME()]: d }); touch(); } }; i.onerror = () => { g.smalling = false; }; i.src = url; }
+// Pictures are up to 70 KB in the old pages. What is kept of them is small, so that a server with a picture fits into the save
+const tiny = new Map(), waits = new Map();   // (picture -> its small one; who waits for one that is being made)
+const deep = (v, f) => (typeof v === 'string' ? (v.length > 9000 && v.startsWith('data:') ? f(v) : v) : Array.isArray(v) ? v.map(x => deep(x, f)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, f)])) : v);
+function lean(p) {
+  const g = G, d = g.S.docs[p]; if (!d) return; let later = false, hit = false; const n = deep(d, u => { hit = true; if (!/^data:image\//.test(u)) return 'data:,'; const t = tiny.get(u); if (t) return t; later = true; if (waits.has(u)) waits.get(u).add(p); else small(u, p); return u; });
+  if (!hit) return; g.S.docs[p] = n; if (!later) { if (p === ME()) put({ [p]: n }); touch(); }
+}
+function small(url, p) {
+  const g = G; waits.set(url, new Set([p])); const end = u => { const l = waits.get(url); waits.delete(url); tiny.set(url, u); if (tiny.size > 60) tiny.delete(tiny.keys().next().value); if (G === g) for (const q of l) lean(q); }, i = new Image(); i.onerror = () => end('data:,');
+  i.onload = () => { const c = document.createElement('canvas'), k = Math.min(1, 160 / Math.max(i.width, i.height, 1)); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); let u = c.toDataURL('image/webp', 0.8); if (u.length > 6000) u = c.toDataURL('image/webp', 0.4); if (u.length > 9000) u = c.toDataURL('image/jpeg', 0.3); end(u.length < 9000 ? u : 'data:,'); };
+  i.src = url;
+}
 export const put = d => { if (G.page) G.page.send('put', d); };
 export function earn(n) { const g = G, d = g.S.docs[ME()]; if (!d || !n) return; d.orbs = Math.max(0, Math.floor((+d.orbs || 0) + n)); put({ [ME()]: d }); touch(); }
 export function gifts() { const g = G, n = (g.v.gift || 0) - (g.S.gift || 0); if (n > 0 && g.S.docs[ME()]) { g.S.gift = g.v.gift; earn(n); toast(`${num(n)} Orbs of OG Frixion`, 'good'); } }
@@ -114,22 +126,24 @@ export function check() {
   const g = G; if (!g || !g.tasks) return; let n = 0; for (let i = 0; i <= g.v.c; i++) VERSIONS[i].tasks.forEach((t, k) => { const id = i + '.' + k; if (has(g.v, i, k) || g.done.has(id) || got(t.k) < t.n) return; g.done.add(id); g.todo.push([i, k]); n++; toast(i === g.v.c ? t.text : `${V(i)}: ${t.text}`, 'good'); }); if (n) { sfx('good'); earn(n * PAY); send(); } bar(); PANELS.redraw();
 }
 async function send() { const g = G; if (g.sending) return; g.sending = true; while (G === g && g.todo.length) { const [i, k] = g.todo[0]; try { await ask('task', { c: i, k }); g.todo.shift(); } catch (e) { if (G !== g) return; if (e && e.status && e.status !== 409 && e.status !== 429 && e.status < 500) g.todo.shift(); await wait(e && e.status === 409 ? 1500 : 4000); } if (G === g) { bar(); PANELS.redraw(); if (!g.todo.length) here(); } } g.sending = false; }
-export async function update() {
-  const g = G; if (g.busy || g.opening || g.v.end) return; if (!all(g.v.c)) { PANELS.tasks(); return; } if (g.todo.some(([i, k]) => i === g.v.c && !VERSIONS[i].tasks[k].x)) { toast('One moment, your last task is being saved.'); return; } g.busy = true; const from = g.v.c, fin = from === ALL - 1; shut(true); bar();
-  const b = boot(fin ? 'Checking for updates' : 'Downloading', fin ? from : from + 1); let err = null, r = null; for (let i = 0; i < 6 && !r; i++) { try { r = await ask('next', { c: from }); } catch (e) { err = e; if (e && e.status === 409 && G === g && g.v.c > from) r = {}; else await wait(1400); } if (G !== g) return; }
+// somebody who can't or doesn't want to do a task can go on after 5 minutes in a version (the server checks it, too)
+export const canSkip = () => { const g = G; return !ended(g.v) && g.v.c < ALL - 1 && !all(g.v.c) && g.v.at > 0 && Date.now() + g.skew - g.v.at > SKIP + 2000; };
+export async function update(skip) {
+  const g = G; if (g.busy || g.opening || ended(g.v)) return; if (!skip && !all(g.v.c)) { PANELS.tasks(); return; } if (g.todo.some(([i, k]) => i === g.v.c && !VERSIONS[i].tasks[k].x)) { toast('One moment, your last task is being saved.'); return; } g.busy = true; const from = g.v.c, fin = from === ALL - 1; shut(true); bar();
+  const b = boot(fin ? 'Checking for updates' : 'Downloading', fin ? from : from + 1); let err = null, r = null; for (let i = 0; i < 6 && !r; i++) { try { r = await ask('next', { c: from, ...(skip ? { skip: true } : {}) }); } catch (e) { err = e; if (e && e.status === 409 && G === g && g.v.c > from) r = {}; else await wait(1400); } if (G !== g) return; }
   g.busy = false; if (!r) { b.remove(); bar(); toast(err && err.message ? err.message : 'The update could not be installed. Try again.'); return; } touch(); if (fin) { b.remove(); bar(); PANELS.end(); return; }
   sfx('up'); await open(g.v.c, 'Installing'); if (G !== g) return; save(); if (g.chat && !g.lost) g.chat.send('updates', { v: chap(), k: 'up', x: V(g.v.c) }).catch(() => {}); PANELS.news(g.v.c); check();
 }
 // ---------- the bar over the old page ----------
 export function bar() {
   const g = G, h = $('.og-bar'); if (!g || !h) return; const c = VERSIONS[g.v.c], look = g.view !== g.v.c, t = c.tasks.map((x, k) => ({ ...x, i: k })).find(x => !x.x && !isDone(g.v.c, x.i)), wait1 = g.todo.some(([i, k]) => i === g.v.c && !c.tasks[k].x), n = t ? Math.min(t.n, got(t.k)) : 0;
-  const mid = look ? `<span class="og-now"><b>Frixion ${V(g.view)}</b></span>${btn(`Back to ${V(g.v.c)}`, 'view:' + g.v.c, 'main')}` : g.v.end ? '<span class="og-now"><b>This is today\'s Frixion</b></span>' : t ? `<button type="button" class="og-now" data-og="tasks"><b>${esc(t.text)}</b>${t.n > 1 ? `<span class="og-prog"><i style="width:${n / t.n * 100}%"></i></span><small>${num(n)} of ${num(t.n)}</small>` : ''}</button>` : `<span class="og-now"><b>${c.tasks.some(x => !x.x) ? 'All tasks done' : 'The next update is ready'}</b></span>${btn(g.v.c === ALL - 1 ? 'Finish' : wait1 ? 'Saving' : `Install ${V(g.v.c + 1)}`, 'update', 'main' + (wait1 || g.busy ? ' off' : ' go'))}`;
+  const mid = look ? `<span class="og-now"><b>Frixion ${V(g.view)}</b></span>${btn(`Back to ${V(g.v.c)}`, 'view:' + g.v.c, 'main')}` : ended(g.v) ? '<span class="og-now"><b>This is today\'s Frixion</b></span>' : t ? `<button type="button" class="og-now" data-og="tasks"><b>${esc(t.text)}</b>${t.n > 1 ? `<span class="og-prog"><i style="width:${n / t.n * 100}%"></i></span><small>${num(n)} of ${num(t.n)}</small>` : ''}</button>` : `<span class="og-now"><b>${c.tasks.some(x => !x.x) ? 'All tasks done' : 'The next update is ready'}</b></span>${btn(g.v.c === ALL - 1 ? 'Finish' : wait1 ? 'Saving' : `Install ${V(g.v.c + 1)}`, 'update', 'main' + (wait1 || g.busy ? ' off' : ' go'))}`;
   const html = `<button type="button" class="og-ver" data-og="versions" title="All versions"><span class="og-logo">${LOGO}</span><b>${V(g.view)}</b></button><div class="og-mid">${mid}</div><nav><button type="button" class="og-ib" data-og="tasks" title="Tasks" aria-label="Tasks">${line('check', 19)}</button><button type="button" class="og-ib og-wide${g.phone ? ' on' : ''}" data-og="phone" title="Phone view" aria-label="Phone view">${PHONE}</button>${g.owner ? `<button type="button" class="og-ib" data-og="owner" title="Owner Panel" aria-label="Owner Panel">${line('shield', 19)}</button>` : ''}<button type="button" class="og-ib" data-og="leave" title="Leave OG Frixion" aria-label="Leave OG Frixion">${line('x', 20)}</button></nav>`; if (g.barWas !== html) { g.barWas = html; h.innerHTML = html; } K.root.classList.toggle('framed', !!g.phone);
 }
 const PHONE = '<svg class="og-i" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3zM11 18h2"/></svg>';
 function click(e) {
   const b = e.target.closest('[data-og]'); if (!b || b.disabled) return; const [k, ...r] = b.dataset.og.split(':'), v = r.join(':'), g = G; if (g.busy && k !== 'leave') return; e.preventDefault(); sfx('click');
-  const A = { shut: () => shut(), leave: () => stop(), again: () => open(g.view), update, view: () => { const i = +v; if (i >= 0 && i <= g.v.c) { shut(true); if (i !== g.view) open(i); } }, phone: () => { if (g.opening) return; g.phone = !g.phone; bar(); open(g.view, g.phone ? 'Phone view' : 'Opening'); } }; if (A[k]) A[k](); else if (PANELS[k]) { if (shown() && shown().is === k) shut(); else PANELS[k](v, b); } else panelAct(k, v, b);
+  const A = { shut: () => shut(), leave: () => stop(), again: () => open(g.view), update: () => update(), view: () => { const i = +v; if (i >= 0 && i <= g.v.c) { shut(true); if (i !== g.view) open(i); } }, phone: () => { if (g.opening) return; g.phone = !g.phone; bar(); open(g.view, g.phone ? 'Phone view' : 'Opening'); } }; if (A[k]) A[k](); else if (PANELS[k]) { if (shown() && shown().is === k) shut(); else PANELS[k](v, b); } else panelAct(k, v, b);
 }
 // the Owner's effects, for everybody who is in
 export function fx(d) {

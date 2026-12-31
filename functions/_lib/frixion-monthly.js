@@ -1,3 +1,5 @@
+// A NEW FRIXION VERSION (an entry in UPDATES, script.js) also goes into OG Frixion, the game of every version there was: a line at the end
+// of VERSIONS in games/monthly/og/rules.js and its files in games/monthly/og/old/. How: the top of that rules.js.
 // The limited games of 2027: a new one every month from January to August, all of them together in December. The page knows
 // nothing about a later one: which games are open, their names, pictures and files come from here, by the clock.
 //   POST /api/admin/monthly { token, action, ... }

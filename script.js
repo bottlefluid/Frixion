@@ -2447,6 +2447,8 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //   4. Any screen shake, tilt, rumble or violent-motion effect you add MUST
 //      obey the "Reduce screen shake" accessibility setting. See the
 //      ACCESSIBILITY — SCREEN SHAKE comment (shakeAllowed()) further down.
+//   5. A new entry here has one more place to go: see the top of
+//      functions/_lib/frixion-monthly.js.
 // ============================================================
 const UPDATES = [
   { v: '4.97', date: '2026-12-29', title: 'The Main Hall',
@@ -3565,6 +3567,9 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-31', notes: [
+    'HELLDIVE finds people however you write their name: "open my dm with random person" opens the DM with Random_person. When it can\'t do something, it says so.',
+  ] },
   { date: '2026-12-30', notes: [
     'Banners in the Shop can be moving GIFs now. Epilepsy mode and reduced motion show them as a still picture, also a GIF you uploaded as your own banner.',
   ] },
@@ -19930,13 +19935,24 @@ function helldiveFind(name) {
   }
   return null;
 }
+// Whose DM is meant: by the username or the shown name, however it's written ("Random person" is Random_person). null when it isn't clear
+function helldiveWho(name) {
+  const key = hdKey(String(name || '').replace(/^@/, '')); if (!key) return null;
+  const known = [...new Set([...((myProfile && myProfile.friends) || []), ...(window.__myDMs || []).flatMap(d => d.participants || []), ...Object.keys(profileCache)])].filter(n => typeof n === 'string' && n && n !== myUid);
+  const names = n => [hdKey(n), hdKey(displayNameOf(profileCache[n] || { username: n }))], same = known.find(n => hdKey(n) === key) || known.find(n => names(n)[1] === key);
+  if (same) return same;
+  const starts = key.length > 2 ? known.filter(n => names(n).some(k => k.startsWith(key))) : [];
+  return starts.length === 1 ? starts[0] : null;
+}
 // Plain commands need no AI: they work at once and cost no credits. The actions to do, or null when Sapphire has to think.
 function helldivePlain(raw) {
   const t = raw.trim().replace(/[.!?]+$/, '').replace(/^(?:(?:please|pls|can you|could you)\s+)+/i, '').replace(/\s+(?:please|pls|for me)$/i, '').trim();
   let m;
-  if ((m = /^(?:dm|message|open (?:a |the |my )?(?:dms?|chat) (?:with|to))\s+@?([^\s,]+)$/i.exec(t))) {
-    const want = m[1].toLowerCase(), known = [...((myProfile && myProfile.friends) || []), ...Object.keys(profileCache)].find(n => typeof n === 'string' && n.toLowerCase() === want);
-    return [{ type: 'open_dm', username: known || m[1] }];
+  const dm = /^(?:dm|message|(?:(?:open|go to|goto|show|show me|take me to|start)\s+)?(?:up\s+)?(?:a |the |my )?(?:dms?|direct messages?|chat|conversation) (?:with|to|of))\s+@?(.{1,40})$/i.exec(t) || /^(?:open|go to|goto|show|show me|take me to)\s+@?(.{1,40}?)(?:'s|s')?\s+(?:dms?|direct messages?)$/i.exec(t);
+  if (dm) {
+    const who = helldiveWho(dm[1]);
+    if (who) return [{ type: 'open_dm', username: who }];
+    if (/\b(?:with|to|of)\s+\S+$|^(?:dm|message)\s+\S+$/i.test(t) && /^[^\s,]+$/.test(dm[1]) && !/^(?:everyone|all|him|her|them|it)$/i.test(dm[1])) return [{ type: 'open_dm', username: dm[1] }];
   }
   if ((m = /^(?:open|go to|goto|show|show me|take me to|launch|play|start)\s+(.{1,60})$/i.exec(t)) && helldiveFind(m[1])) return [{ type: 'open', name: m[1] }];
   if ((m = /^(?:(?:set|change|switch)\s+(?:the\s+|my\s+)?theme\s+to\s+|(?:use|turn on|switch to|set)\s+(?:the\s+)?)?(dark|light|ash|onyx)(?:\s+(?:mode|theme))?$/i.exec(t))) return [{ type: 'set_theme', theme: m[1].toLowerCase() }];
@@ -19968,7 +19984,8 @@ async function sendHelldivePrompt(rawText) {
       bot.wait = false; bot.text = '';
       const at = helldiveHistory.indexOf(bot); helldiveHistory.splice(at, 1);   // (a question it asks comes first, then what it did)
       bot.done = await executeHelldiveActions(plain, prompt, target);
-      if (myUid === who && bot.done.length) helldiveHistory.push(bot);
+      if (!bot.done.length && bot.done.miss) bot.text = bot.done.miss;
+      if (myUid === who && (bot.done.length || bot.text)) helldiveHistory.push(bot);
       return;
     }
     const srcMsgs = Array.isArray(lastRawMessages) ? lastRawMessages.slice(-60) : [];
@@ -19985,6 +20002,9 @@ async function sendHelldivePrompt(rawText) {
     bot.text = res.reply || '';
     renderHelldiveMsgs();
     bot.done = await executeHelldiveActions(res.actions, prompt, target);
+    // (it may only say that it did something when it did)
+    if (!bot.done.length && bot.done.miss) bot.text = bot.done.miss;
+    else if (!bot.done.length && !(res.actions || []).length && /^(?:opening|opened|sending|sent|turning|turned|switching|switched|scheduling|scheduled)\b/i.test(bot.text)) bot.text = "I couldn't do that. Try it in other words, for example: open my DM with a username.";
     if (!bot.text && !bot.done.length) bot.text = 'Done.';
     if (res.tokensUsed) bot.meta = `${res.tokensUsed.toLocaleString()} credits`;
   } catch (e) {
@@ -20109,13 +20129,13 @@ async function executeHelldiveActions(actions, cmd = '', target = snapshotCurren
         if (await saveScheduledMessage(text, Date.now() + mins * 60000, target)) done.push(`Message scheduled in ${mins} minute${mins === 1 ? '' : 's'}`);
       } else if (t === 'open' || t === 'open_view') {
         const f = helldiveFind(String(a.name || a.view || ''));
-        if (f) { f.go(); done.push(`Opened ${f.label}`); }
+        if (f) { f.go(); done.push(`Opened ${f.label}`); } else done.miss = `I can't find "${String(a.name || a.view || '').trim().slice(0, 60)}".`;
       } else if (t === 'open_dm' && typeof a.username === 'string' && a.username.trim()) {
-        const name = a.username.trim();
-        if (!cmd.toLowerCase().includes(name.toLowerCase()) && !(await helldiveAsk(`Open a DM with ${name}?`, '', 'Open'))) continue;
+        const name = helldiveWho(a.username) || a.username.trim();
+        if (!hdKey(cmd).includes(hdKey(a.username)) && !(await helldiveAsk(`Open a DM with ${name}?`, '', 'Open'))) continue;
         await startDMWith(name);
         target = currentView === 'dm' && currentDMOtherUid === name ? snapshotCurrentTarget() : { view: 'none' };   // (what comes next is for this DM)
-        if (target.view === 'dm') done.push(`Opened DM with ${name}`);
+        if (target.view === 'dm') done.push(`Opened DM with ${name}`); else done.miss = `I can't open a DM with ${name}. Check the username.`;
       } else if (t === 'toggle_plugin' && typeof a.plugin === 'string') {
         const pid = a.plugin.trim().toLowerCase();
         const plugin = FRIXION_PLUGINS.find(p => p.id === pid);
