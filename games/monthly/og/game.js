@@ -43,7 +43,7 @@ export function wiped() { const g = G; try { localStorage.removeItem(store()); }
 const leftText = () => { const s = Math.max(0, G.ends - Date.now() - G.skew) / 1000; return s > 172800 ? `${Math.floor(s / 86400)} days left` : s > 7200 ? `${Math.floor(s / 3600)} hours left` : `${Math.ceil(s / 60)} minutes left`; }; export const left = () => (G.ends && !G.early ? leftText() : '');
 function tick() {
   const g = G; if (!g) return; if (g.dirty && Date.now() - g.savedAt > 15000) save(); if (g.ends && Date.now() + g.skew > g.ends + 60000 && !g.early) { g.ends = 0; toast('OG Frixion has ended. It comes back in December.'); }
-  if (g.page && g.up && document.visibilityState === 'visible') run(PROBE).then(p => { if (G === g && p) { g.tasks.look(p); if (p.s && p.c) g.S.at = [p.s, p.c]; } });
+  if (g.page && g.up && document.visibilityState === 'visible') run(PROBE).then(p => { if (G === g && p) { if (g.phone || Math.min(innerWidth, innerHeight) < 620) p.w = Math.min(p.w, 390); g.tasks.look(p); if (p.s && p.c) g.S.at = [p.s, p.c]; } });
 }
 // ---------- an old version on the screen ----------
 export const run = (x, d) => { const g = G, id = 'a' + (g.runs = (g.runs || 0) + 1); if (!g.page) return Promise.resolve(null); return new Promise(r => { g.did.set(id, r); g.page.send('do', { x, d, id }); setTimeout(() => { if (g.did.delete(id)) r(null); }, 4000); }); };
