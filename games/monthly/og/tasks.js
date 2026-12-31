@@ -1,0 +1,40 @@
+// OG Frixion: how the game sees that a task is done. Everybody works in the real old pages; here it is read off what such a page writes
+// into its database (db), what gets clicked in it (tap), and a look into it every second (PROBE).
+//   n: { key: number }, sets: { key: [things that count once] }, both in the save
+export const PREMIUM5 = ['midnight', 'crimson', 'emerald', 'amethyst', 'sunset'];
+export const PROBE = `(() => { const q = i => document.getElementById(i), h = q('search-input'), u = typeof UC === 'undefined' ? null : UC, a = {}; if (u) for (const k of ['cookiesAllTime', 'cookies', 'ggShecklesAllTime', 'snakeBest', 'stackBest', 'mergeBest', 'typingBest', 'simonBest', 'aimBest', 'brickBest', 'blastBest', 'crushBest', 'geoBest', 'memoryBest', 'mazeClr']) if (u[k]) a[k] = u[k]; return { s: typeof currentServerId === 'string' ? currentServerId : '', c: typeof currentChannelId === 'string' ? currentChannelId : '', a: typeof isAdmin !== 'undefined' && !!isAdmin, f: h && h.offsetParent ? h.value : '', u: a, o: !!document.querySelector('#ocrng, .ocrng, .oc-root'), w: innerWidth }; })()`;
+export const GAME = { snake: u => u.snakeBest, stack: u => u.stackBest, cookie: u => Math.max(u.cookiesAllTime || 0, u.cookies || 0), typing: u => u.typingBest, gg: u => u.ggShecklesAllTime, merge: u => u.mergeBest, simon: u => u.simonBest, aim: u => u.aimBest, brick: u => u.brickBest, blast: u => u.blastBest, crush: u => u.crushBest, geo: u => u.geoBest, memory: u => (u.memoryBest ? 1 : 0), maze: u => String(u.mazeClr || '').replace(/[^1]/g, '').length };
+const t = x => (x && typeof x === 'object' && x.$t) || 0, list = x => (Array.isArray(x) ? x : []);
+// S: the save, me: the player's name, up: called when something counted. ver: the version on the screen as a number (1.5 is 105)
+export function createTasks({ S, me, up, ver }) {
+  const N = S.n, set = (k, v) => { if (!(v > (N[k] || 0))) return; N[k] = v; up(k); }, add = (k, n = 1) => set(k, (N[k] || 0) + n), mark = (k, x) => { const l = S.sets[k] || (S.sets[k] = []); x = String(x).slice(0, 40); if (l.includes(x) || l.length > 60) return; l.push(x); set(k, l.length); };
+  const mine = new Map();   // message: what I reacted with, to tell a new one from an old one
+  const owned = u => Object.entries(u).filter(([k, v]) => /^owned[A-Z]/.test(k) && Array.isArray(v)).flatMap(([k, v]) => v.map(x => k + x));
+  const message = (w, og) => {
+    const v = w.v, by = v.uid === me, id = w.p.split('/').pop(), text = String(v.text || ''), my = Object.entries(v.reactions || {}).filter(([, l]) => list(l).includes(me)).map(([e]) => e), was = mine.get(w.p) || []; mine.set(w.p, my);
+    for (const e of my) if (!was.includes(e)) { mark('react', id); mark('emojis', e); }
+    if (v.poll && JSON.stringify(v.poll.votes || {}).includes(JSON.stringify(me))) mark('vote', id); if (v.pinned) add1('pin'); if (!by) return; if (v.edited && w.op === 'update') add1('edit'); if (!w.n) return;
+    if (text.trim()) { add('say'); if (og && ver() === 497 && text.trim().length >= 20) add1('last'); if (/\*\*[^*]+\*\*/.test(text)) mark('format', 'bold'); if (/(^|[^*])\*[^*\s][^*]*\*(?!\*)/.test(text) || /(^|\s)_[^_]+_/.test(text)) mark('format', 'italic'); if (/^\s*([-*]|\d+\.) \S/m.test(text)) mark('format', 'list'); if (/\|\|[\s\S]+\|\|/.test(text)) add1('spoiler'); }
+    if (v.replyTo) add1('reply'); if (v.poll) add1('poll'); if (v.sticker || v.stickers) add1('sticker'); if (v.forwarded) add1('forward'); if (v.attachment || list(v.attachments).length) add1('file');
+  };
+  const add1 = k => { if (!N[k]) set(k, 1); };
+  const person = u => {
+    if (u.premium === true && ver() < 105) add1('prem'); if (t(u.premiumUntil) > Date.now() || +u.premiumUntil > Date.now()) add1('prem2'); if (PREMIUM5.includes(u.theme)) mark('themes', u.theme); if (['ash', 'onyx'].includes(u.theme)) add1('ash');
+    if (S.c0 === undefined) S.c0 = u.avatarColor || ''; else if (u.avatarColor && u.avatarColor !== S.c0) add1('color'); if (u.status && u.status !== 'online' && u.status !== 'offline') add1('status'); if (u.status === 'dnd' || u.dnd === true) add1('dnd'); if (String(u.bio || '').trim()) add1('bio'); if (/gradient/.test(String(u.bannerColor || '') + String(u.bannerGradient || ''))) add1('grad'); if (/^data:|^https/.test(u.avatarUrl || '') && u.avatarUrl !== S.p0) add1('pic');
+    set('quest', list(u.claimedQuests).length); mark1(u); const l = owned(u); set('own', l.length); if (l.length) add1('buy'); if (list(u.ownedMusic).length) add1('song'); set('rush', l.filter(x => /gsr_/.test(x)).length); if (list(u.ownedFonts).length) add1('font'); if (u.equippedTitle) add1('title');
+  };
+  const mark1 = u => { const d = u.claimedQuestsToday; if (d && typeof d === 'object') for (const x of Array.isArray(d) ? d : list(d.ids)) mark('questday', new Date().toISOString().slice(0, 10) + x); const n = (list(u.claimedQuests).length) + (N.questday || 0); set('quest', n); };
+  return {
+    db(l) {
+      for (const w of l) { const p = w.p.split('/'), v = w.v; if (!v) continue;
+        if (p[0] === 'users' && p[1] === me) { if (p.length === 2) person(v); else if (p[3] === 'bookmarks' && list(v.items).length) add1('book'); }
+        else if (p[0] === 'servers') { const og = p[1] === 'og'; if (p[p.length - 2] === 'messages') message(w, og); else if (p.length === 2) { if (!og && v.ownerId === me) { if (w.n) add1('server'); if (list(v.roles).some(r => r && r.id !== 'everyone')) add1('role'); } } else if (w.n && p[2] === 'channels' && !og) mark('newchan', p[3]); else if (w.n && p[2] === 'categories') add1('cat'); else if (w.n && p[2] === 'threads') add1('thread'); else if (w.n && p[2] === 'events') add1('event'); }
+        else if ((p[0] === 'dms' || p[0] === 'groupDMs') && p[2] === 'messages') message(w, false);
+        else if (p[0] === 'customEmojis' && w.n) add1('emoji'); else if (p[0] === 'redeemCodes' && v.redeemedBy === me) add1('code'); else if (p[0] === 'rngSaves') set('ocroll', +v.rolls || 0); else if (p[0] === 'eggs') set('eggs', list(v.found).length); }
+    },
+    store(o) { if (Object.entries(o).some(([k, v]) => /mute/i.test(k) && v && v !== '0' && v !== '[]' && v !== '{}')) add1('mute'); },
+    tap(l) { const s = l.join(' '); if (/pane-updates/.test(s)) add1('log'); if (/#rail-explore/.test(s)) add1('explore'); if (/data-ocrng/.test(s)) S.oc0 = ver(); },
+    look(p) { if (!p) return; if (p.s === 'og' && p.c) mark('chan', p.c); if (p.a) add1('admin'); if (String(p.f || '').trim().length > 1) add1('search'); for (const [k, f] of Object.entries(GAME)) { const n = Math.floor(f(p.u) || 0); if (n) set('g:' + k, n); } if (p.o) mark('oc', ver() < 437 ? '1' : ver() < 446 ? '2' : '2.7'); if (p.w < 620) add1('phone'); },
+    add, set, mark,
+  };
+}

@@ -1,48 +1,64 @@
-// OG Frixion's rules, shared by the page and the server (functions/_lib/frixion-monthly.js): the old versions one after another, what
-// has to be done in each of them, and what it pays. Everything else (its own Orbs, items, bests) is only for looking at and lies in the save.
-// A task: [key, text, how often, least seconds since the last one]. The last task of every version is the extra one: it isn't needed for
-// the update. A key with w: opens a window (play1.js, play2.js), with g: a mini-game of today's Frixion with progress of its own.
-const V = (v, title, ...tasks) => ({ v, title, tasks: tasks.map(([k, text, n = 1, s = 3], i) => ({ k, text, n, s, x: i === tasks.length - 1 })) });
+// OG Frixion's rules, shared by the page and the server (functions/_lib/frixion-monthly.js): every version of Frixion one after another,
+// what has to be done in them, and what it pays. The versions themselves are the real ones (old/, page.js). Everything else (its own Orbs,
+// items, bests) is only for looking at and lies in the save.
+// A task: [key, text, how often, least seconds since the last one, extra?]. An extra one isn't needed for the update. Versions without a
+// task are there to look at: the next update is ready at once. The keys: tasks.js knows how each one is seen.
+const X = 1, V = (v, ...tasks) => ({ v, tasks: tasks.map(([k, text, n = 1, s = 3, x = 0]) => ({ k, text, n, s, x: !!x })) });
 export const VERSIONS = [
-  V('1.0', 'Frixion launches', ['say', 'Send 3 messages', 3, 6], ['channels', 'Open all 3 channels of the server Frixion', 3], ['server', 'Create a server of your own', 1, 4], ['premium', 'Unlock Frixion Premium and pick one of its themes'], ['themes', 'Try all 5 Premium themes', 5, 4]),
-  V('1.1', 'Simpler sign-ups and an Admin Panel', ['w:lock', 'Find the password of the Admin Panel', 1, 8], ['w:pairs', 'Replace every emoji icon with a line icon', 1, 12], ['w:lock:fast', 'Find a password within 5 tries', 1, 6]),
-  V('1.2', 'Reactions and custom emoji', ['react', 'React to 5 messages', 5, 6], ['shorts', 'Find :rocket:, :pizza: and :ghost: in the emoji picker', 3, 5], ['w:maker', 'Publish an emoji for the server', 1, 4], ['reacts', 'React with 12 different emoji', 12, 8]),
-  V('1.3', 'Visual overhaul and Update Log', ['log', 'Open the Update Log', 1, 2], ['w:bugs:1', 'Find the 10 things that are out of line', 1, 15], ['w:bugs:1:fast', 'Find all 10 in under 90 seconds', 1, 10]),
-  V('1.4', 'Title bar, pins, and search', ['find', 'Answer 3 questions about #archive. The search helps', 3, 15], ['pin', 'Pin the oldest message in #archive', 1, 4], ['mute', 'Mute #noise', 1, 2], ['find:all', 'Answer all 8 questions', 8, 15]),
-  V('1.5', 'Orbs, Quests, and Premium subscriptions', ['quests', 'Finish 3 Quests', 3, 15], ['w:filter:1', 'Teach the message filter: get through one shift', 1, 25], ['onyx', 'Buy 30 days of Premium and switch to Onyx', 1, 3], ['w:filter:1:clean', 'Finish a shift without a mistake', 1, 25]),
-  V('1.6', 'Friends, profiles, group DMs, and gifting', ['profile', 'Give your profile a banner color and a bio', 1, 5], ['w:sort', 'Put 12 channels into their categories', 1, 12], ['codes', 'Redeem 3 codes. They are hidden all over this Frixion', 3, 8], ['codes:all', 'Redeem all 6 codes', 6, 8]),
-  V('1.7', 'Mobile support and gradient banners', ['swap', 'Open 4 conversations in the phone layout', 4, 6], ['w:bugs:2', 'Find 8 mistakes in the phone layout', 1, 12], ['gradient', 'Give your profile a gradient banner', 1, 2], ['w:bugs:2:fast', 'Find all 8 in under 60 seconds', 1, 8]),
-  V('1.8', 'Online status, uploads, GIFs, and stickers', ['w:pipes:1', 'Connect the uploads: 4 boards', 4, 20], ['stickers', 'Send 3 different stickers', 3, 5], ['status', 'Give yourself a status', 1, 2], ['w:pipes:1:all', 'Finish board 6', 6, 15]),
-  V('2.0', 'Custom avatars and swipe gestures', ['w:slide', 'Put your profile picture back together', 1, 12], ['swipe', 'Swipe through 6 conversations', 6, 6], ['w:slide:big', 'Put the big picture back together', 1, 30]),
-  V('2.3', 'Editing, replies, and full emoji reactions', ['reply', 'Reply to 2 messages', 2, 5], ['edit', 'Edit one of your messages', 1, 3], ['w:typos', 'Correct 8 messages', 1, 25], ['w:typos:clean', 'Correct 8 messages in under 75 seconds', 1, 20]),
-  V('2.8', 'Polls and server discovery', ['poll', 'Make a poll', 1, 5], ['vote', 'Vote in 2 polls', 2, 3], ['lost', 'Find the lost server. Every public server hides one word of its invite', 1, 20], ['servers', 'Say hello in all 6 public servers', 6, 12]),
-  V('2.12', 'The Sapphire bot', ['w:purge', 'Clean 5 channels with /purge', 1, 20], ['slash', 'Use 4 different slash commands', 4, 6], ['w:quiz:1', 'Answer 8 of Sapphire\'s 10 questions', 1, 15], ['w:purge:clean', 'Clean 5 channels without a mistake', 1, 18]),
-  V('2.13', 'Shop themes with real gradients', ['w:mix', 'Mix 5 gradients', 1, 20], ['shop', 'Buy a theme, a decoration and a nameplate', 3, 5], ['w:mix:clean', 'Mix 5 gradients, each at least 97% right', 1, 25]),
-  V('3.0', 'Server Roles', ['w:roles', 'Hand out the roles: 4 servers', 4, 35], ['role', 'Make yourself a role with a color', 1, 4], ['w:roles:all', 'Finish server 7', 7, 30]),
-  V('3.1', 'Games, Orbs and bigger menus', ['g:snake:15', 'Snake: reach 15', 15, 10], ['g:cookie:50000', 'Cookie Clicker: bake 50,000 cookies', 50000, 25], ['g:stack:12', 'Stack Tower: reach 12', 12, 10], ['g:connect4:1', 'Connect Four: win a game', 1, 10], ['g:snake:35', 'Snake: reach 35', 35, 20]),
-  V('3.4', 'Invites, mutes and bans', ['w:filter:2', 'Work through 2 shifts as a moderator', 2, 50], ['g:sweeper:1', 'Orb Sweeper: clear a board', 1, 15], ['w:filter:2:clean', 'Finish a moderator\'s shift without a mistake', 1, 30]),
-  V('3.8', 'Apps and Wordle', ['w:word', 'Solve 3 words', 3, 20], ['g:typing:30', 'Typing Sprint: clear 30 words', 30, 15], ['w:word:fast', 'Solve a word within 3 guesses', 1, 5]),
-  V('4.0', 'Grow a Garden, and Null rarity', ['g:growgarden:1500', 'Grow a Garden: own 1,500 Sheckles', 1500, 40], ['g:merge:512', 'Blox Merge: make a 512', 512, 40], ['g:cookie:1000000', 'Cookie Clicker: bake 1,000,000 cookies', 1e6, 40]),
-  V('4.1', 'Account Terminated', ['w:appeal', 'Get your account back', 1, 40], ['g:simon:8', 'Color Simon: reach round 8', 8, 25], ['g:simon:14', 'Color Simon: reach round 14', 14, 40]),
-  V('4.5', 'Music in the Shop', ['w:rhythm:1', 'Play the first song to its end', 1, 30], ['w:rhythm:2', 'Play the second song to its end', 1, 30], ['w:rhythm:90', 'Hit 90% of any song', 90, 30]),
-  V('4.13', 'Liquid glass', ['w:bugs:3', 'Find the 12 cracks in the glass', 1, 20], ['w:pipes:2', 'Connect the glass: boards 7 to 9', 9, 40], ['w:bugs:3:fast', 'Find all 12 in under 2 minutes', 1, 15]),
-  V('4.32', 'Text formatting, threads and spoilers', ['w:format', 'Write 8 messages the way they look', 8, 40], ['spoiler', 'Send a message with a spoiler', 1, 4], ['thread', 'Open a thread and write in it', 1, 4], ['w:format:all', 'Write all 14', 14, 30]),
-  V('4.35', 'Overcontrol RNG', ['w:roller:1000', 'Roll an aura of 1 in 1,000 or rarer', 1000, 40], ['gear', 'Craft 3 gears', 3, 20], ['w:roller:10000', 'Roll an aura of 1 in 10,000 or rarer', 10000, 40]),
-  V('4.45', 'Link a channel with Discord', ['w:pipes:3', 'Build the bridge: boards 10 to 12', 12, 60], ['w:roller:25000', 'Roll an aura of 1 in 25,000 or rarer', 25000, 60], ['w:roller:250000', 'Roll an aura of 1 in 250,000 or rarer', 250000, 60]),
-  V('4.55', 'Network bans and one-time passwords', ['w:hack:1', 'Close 5 security holes', 5, 60], ['w:lock:5', 'Work out a one-time password with 5 digits', 1, 15], ['w:hack:1:all', 'Close hole 8', 8, 40]),
-  V('4.62', 'Easter eggs', ['eggs', 'Find 10 easter eggs in this Frixion', 10, 40], ['eggs:all', 'Find all 14', 14, 20]),
-  V('4.63', 'The Casino', ['w:cards', 'Win 5,000 Orbs in one sitting at the Casino', 5000, 60], ['loan', 'Take a loan and pay it back', 1, 10], ['w:cards:25k', 'Win 25,000 Orbs in one sitting', 25000, 60]),
-  V('4.74', 'Harder Liquid Dash and Mouse Maze', ['g:maze:6', 'Mouse Maze: clear 6 levels', 6, 60], ['g:geodash:200', 'Liquid Dash: score 200', 200, 15], ['g:maze:12', 'Mouse Maze: clear 12 levels', 12, 60]),
-  V('4.78', 'The Great Shop Rush', ['w:rush', 'Find 12 items in one round of the Shop Rush', 12, 30], ['shop:6', 'Own 6 things from the Shop', 6, 5], ['w:rush:25', 'Find 25 items in one round', 25, 50]),
-  V('4.80', 'Frixion Bank', ['w:bank', 'Bring your credit score to 740', 740, 90], ['g:crush:900', 'Orb Crush: score 900', 900, 30], ['w:bank:800', 'Bring your credit score to 800', 800, 60]),
-  V('4.83', 'Hacker consoles and the FBI', ['w:hack:2', 'Get through consoles 9 to 12', 12, 90], ['w:filter:3', 'Judge the cases of the FBI: one long shift', 1, 45], ['w:filter:3:clean', 'Judge them without a mistake', 1, 45]),
-  V('4.86', 'Chess, the Font Shop and Wish Lists', ['w:mate', 'Win 6 positions', 6, 60], ['font', 'Buy a font and write with it', 1, 4], ['w:mate:all', 'Win all 10 positions', 10, 40]),
-  V('4.92', 'Voice calls', ['w:wave', 'Tune in to 6 voices', 6, 45], ['call', 'Stay in the voice channel for a minute', 1, 45], ['w:wave:all', 'Tune in to 10 voices', 10, 30]),
-  V('4.97', 'The Main Hall', ['w:quiz:2', 'Answer 12 of 15 questions about Frixion\'s first year', 1, 45], ['say:last', 'Tell everybody how it was', 1, 5], ['w:quiz:2:clean', 'Answer all 15', 1, 40]),
+  V('1.0', ['say', 'Send 3 messages', 3, 6], ['chan', 'Open 3 channels of the server Frixion', 3], ['server', 'Create a server of your own', 1, 4], ['prem', 'Unlock Frixion Premium', 1, 2], ['themes', 'Try all 5 Premium themes', 5, 4, X]),
+  V('1.1', ['admin', 'Open the Admin Panel. The password is the name of this website, in small letters', 1, 5], ['color', 'Pick another color for your picture', 1, 2], ['say', 'Send 10 messages', 10, 15, X]),
+  V('1.2', ['react', 'React to 5 messages', 5, 6], ['emoji', 'Publish an emoji of your own in the Admin Panel', 1, 6], ['emojis', 'React with 10 different emoji', 10, 10, X]),
+  V('1.3', ['log', 'Read the Update Log in User Settings', 1, 2], ['newchan', 'Give your server 3 more channels', 3, 8]),
+  V('1.4', ['pin', 'Pin a message', 1, 2], ['search', 'Search for a word in a channel', 1, 3], ['mute', 'Mute a channel', 1, 2]),
+  V('1.5', ['quest', 'Finish a Quest and take its Orbs', 1, 5], ['quest', 'Finish 3 Quests', 3, 20, X], ['prem2', 'Buy 30 days of Premium with Orbs', 1, 5, X], ['ash', 'Switch to the theme Ash or Onyx', 1, 2, X]),
+  V('1.6', ['bio', 'Write something about yourself on your profile', 1, 4], ['cat', 'Make a channel category in your server', 1, 3], ['code', 'Redeem a code', 1, 4, X]),
+  V('1.7', ['phone', 'Look at Frixion the way phones see it', 1, 2], ['grad', 'Give your profile a gradient banner', 1, 3, X]),
+  V('1.9', ['sticker', 'Publish a sticker in the Admin Panel and send it', 1, 6], ['status', 'Change your status', 1, 2]),
+  V('2.0'), V('2.1', ['pic', 'Upload a profile picture', 1, 3]), V('2.2'),
+  V('2.3', ['reply', 'Reply to a message', 1, 3], ['edit', 'Edit one of your messages', 1, 3]),
+  V('2.5'), V('2.6'), V('2.7'),
+  V('2.8', ['poll', 'Make a poll', 1, 5], ['vote', 'Vote in a poll', 1, 2], ['explore', 'Open Explore Servers', 1, 2]),
+  V('2.9'),
+  V('3.0', ['role', 'Create a role in your server', 1, 4], ['buy', 'Buy something in the Shop', 1, 4], ['own', 'Own 4 Shop items', 4, 10, X]),
+  V('3.5', ['g:snake', 'Snake: reach 12', 12, 10], ['g:stack', 'Stack Tower: reach 10', 10, 10], ['g:cookie', 'Cookie Clicker: bake 5,000 cookies', 5000, 20], ['g:snake', 'Snake: reach 30', 30, 20, X], ['g:typing', 'Typing Sprint: reach 30', 30, 15, X]),
+  V('4.0', ['g:gg', 'Grow a Garden: earn 500 Sheckles', 500, 30], ['g:merge', 'Blox Merge: make a 256', 256, 30], ['g:gg', 'Grow a Garden: earn 20,000 Sheckles', 20000, 60, X], ['g:merge', 'Blox Merge: make a 1,024', 1024, 60, X]),
+  V('4.2', ['g:simon', 'Color Simon: reach round 6', 6, 20], ['g:aim', 'Aim Trainer: hit 20', 20, 15], ['g:brick', 'Brick Breaker: score 300', 300, 20, X]),
+  V('4.8', ['g:blast', 'Block Blast: clear 5 lines in one game', 5, 20], ['g:crush', 'Orb Crush: score 500', 500, 30], ['g:blast', 'Block Blast: clear 15 lines in one game', 15, 40, X]),
+  V('4.21', ['own', 'Own 8 Shop items', 8, 5], ['own', 'Own 12 Shop items', 12, 10, X]),
+  V('4.22', ['file', 'Send a file', 1, 3]), V('4.23'), V('4.24'), V('4.25'), V('4.26'),
+  V('4.28'), V('4.29'),
+  V('4.30', ['phone', 'Look at the new phone layout', 1, 2]), V('4.31'),
+  V('4.32', ['format', 'Send messages in bold, in italics and as a list', 3, 6], ['g:cookie', 'Cookie Clicker: bake 1,000,000 cookies', 1e6, 60, X]),
+  V('4.33', ['thread', 'Start a thread', 1, 4], ['spoiler', 'Send a spoiler', 1, 3]),
+  V('4.34'),
+  V('4.35', ['oc', 'Enter the first Overcontrol RNG', 1, 4], ['ocroll', 'Roll 20 times in it', 20, 15], ['ocroll', 'Roll 100 times in it', 100, 60, X]),
+  V('4.36'),
+  V('4.37', ['oc', 'Enter Overcontrol RNG 2.0', 1, 4]), V('4.38'), V('4.39'), V('4.40'), V('4.41'), V('4.42'), V('4.43'), V('4.44'), V('4.45'),
+  V('4.46', ['oc', 'Enter Overcontrol RNG 2.7', 1, 4], ['ocroll', 'Roll 50 times in it', 50, 30, X]),
+  V('4.47'), V('4.48'),
+  V('4.49', ['g:geo', 'Liquid Dash: score 60', 60, 20], ['g:geo', 'Liquid Dash: score 150', 150, 40, X]),
+  V('4.50'), V('4.51'), V('4.52'), V('4.53'), V('4.54'), V('4.55'),
+  V('4.56', ['g:memory', 'Memory Match: finish a board', 1, 10], ['g:simon', 'Color Simon: reach round 12', 12, 30, X]),
+  V('4.57'), V('4.58'), V('4.59'),
+  V('4.60', ['dnd', 'Switch to Do Not Disturb', 1, 2]), V('4.61'),
+  V('4.62', ['eggs', 'Find 5 of the 50 easter eggs', 5, 15], ['eggs', 'Find 12 easter eggs', 12, 60, X], ['eggs', 'Find 25 easter eggs', 25, 90, X]),
+  V('4.63'),
+  V('4.64', ['g:maze', 'Mouse Maze: clear 3 levels', 3, 20], ['g:maze', 'Mouse Maze: clear 10 levels', 10, 60, X]),
+  V('4.65', ['own', 'Own 14 Shop items', 14, 5]), V('4.66'), V('4.67'), V('4.68'),
+  V('4.69', ['event', 'Plan an event in your server', 1, 4]), V('4.70'), V('4.71'),
+  V('4.72', ['own', 'Own 18 Shop items', 18, 5]), V('4.73'),
+  V('4.74', ['g:geo', 'Liquid Dash: score 100', 100, 30], ['g:snake', 'Snake: reach 50', 50, 40, X]), V('4.75'), V('4.76'),
+  V('4.77', ['book', 'Bookmark a message', 1, 2], ['forward', 'Forward a message', 1, 3]),
+  V('4.78', ['rush', 'Buy 5 items of the Shop Rush', 5, 10], ['rush', 'Buy 20 items of the Shop Rush', 20, 30, X]),
+  V('4.79'), V('4.80'), V('4.81'), V('4.82'), V('4.83'),
+  V('4.84'), V('4.85'),
+  V('4.86', ['font', 'Buy a font', 1, 3], ['chess', 'Beat Sapphire at chess', 1, 60, X]),
+  V('4.87'), V('4.88'),
+  V('4.89', ['title', 'Wear a title', 1, 3]), V('4.90'), V('4.91'),
+  V('4.92'), V('4.94'), V('4.95'), V('4.96'),
+  V('4.97', ['own', 'Own 40 Shop items', 40, 10], ['last', 'Tell the others how it was', 1, 5], ['eggs', 'Find 40 easter eggs', 40, 60, X]),
 ];
 export const ALL = VERSIONS.length, MOST = VERSIONS.reduce((n, c) => n + c.tasks.length, 0);
-// Several tasks can ask for the same thing (board 4 and board 6): the name of the number they look at
-export const keyOf = k => k.replace(/^(w:(?:pipes|hack|roles|format|mate|wave|rush|bank|cards|roller)|g:\w+|find|codes|eggs|shop)(:.*)?$/, '$1');
 // g: one character for each version (0-9, a-v): which of its tasks are done. c: the version somebody is on, at: when they came to it,
 // t: when their last task was done, got: the goals that are paid
 export const fresh = () => ({ g: '0'.repeat(ALL), c: 0, at: 0, t: 0, end: 0, got: [] });
@@ -50,9 +66,9 @@ export const bits = (v, i) => parseInt(String(v.g || '')[i] || '0', 32) || 0, ha
 export const ready = (v, i) => VERSIONS[i].tasks.every((t, k) => t.x || has(v, i, k));
 export const count = v => VERSIONS.reduce((n, c, i) => n + c.tasks.filter((t, k) => has(v, i, k)).length, 0);
 export const score = v => count(v) * 100 + (v.c || 0) + (v.end ? 1 : 0), readScore = n => ({ tasks: Math.floor(n / 100), c: Math.min(ALL - 1, n % 100), end: n % 100 >= ALL });
-export const GOALS = [{ at: 12, orbs: 1000 }, { at: 30, orbs: 3000 }, { at: 52, orbs: 6000 }, { at: 78, orbs: 10000 }, { at: 100, orbs: 14000 }, { at: MOST, orbs: 20000 }];
+export const GOALS = [{ at: 12, orbs: 1000 }, { at: 30, orbs: 3000 }, { at: 48, orbs: 6000 }, { at: 65, orbs: 10000 }, { at: 80, orbs: 14000 }, { at: MOST, orbs: 20000 }];
 const pay = v => { const n = count(v), l = GOALS.filter(g => n >= g.at && !v.got.includes(g.at)); for (const g of l) v.got.push(g.at); return l.reduce((a, g) => a + g.orbs, 0); };
-const items = v => [...(v.c > 9 ? ['lim_x_bd_twozero'] : []), ...(v.end ? ['lim_x_bd_today'] : []), ...(count(v) >= 90 ? ['lim_x_ti_sinceone'] : [])];
+const items = v => [...(v.c >= 9 ? ['lim_x_bd_twozero'] : []), ...(v.end ? ['lim_x_bd_today'] : []), ...(count(v) >= 80 ? ['lim_x_ti_sinceone'] : [])];
 export const act = {
   // one task is done: of the version somebody is on, or of one before
   task(v, q, now, fail) {

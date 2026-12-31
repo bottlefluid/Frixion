@@ -1,4 +1,4 @@
-// OG Frixion's picture on the Games page: Frixion's own windows from 1.0 to today, one behind the other. Every few seconds the one in
+// OG Frixion's picture on the Games page: pictures of the real old pages from 1.0 to today, one behind the other. Every few seconds the one in
 // front sinks out of the picture and the next version comes forward. banner.webp is this very scene standing still, panes.webp holds the eight
 // windows. The page asks for this file when the banner is on screen (script.js, monthly games). It rests in Epilepsy mode, with reduced
 // motion, in a hidden window and off screen.
@@ -17,7 +17,7 @@ export function scene(src) {
 }
 export function start(btn) {
   const art = btn.querySelector('.fgb-art'); if (!art || art.childElementCount) return;
-  const still = () => document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches, src = btn.dataset.art, panes = new URL('./panes.webp?v=1', import.meta.url).href;
+  const still = () => document.documentElement.hasAttribute('data-epilepsy') || matchMedia('(prefers-reduced-motion: reduce)').matches, src = btn.dataset.art, panes = new URL('./panes.webp?v=2', import.meta.url).href;
   const cam = document.createElement('span'), shade = document.createElement('span'); shade.className = 'mgb-shade'; cam.style.cssText = `position:absolute;inset:0;background:url("${src}") ${AT[0] * 100}% ${AT[1] * 100}% / cover no-repeat`; art.append(cam, shade);
   let s = null, on = false, id = 0, last = 0, t = 0;
   function size() { const w = art.clientWidth, h = art.clientHeight; if (!s || !w) return; const k = Math.max(w / W, h / H); s.stage.style.transform = `translate(${((w - W * k) * AT[0]).toFixed(1)}px,${((h - H * k) * AT[1]).toFixed(1)}px) scale(${k.toFixed(4)})`; }
