@@ -33,5 +33,6 @@ html[data-epilepsy] .lo-next, html[data-epilepsy] .lo-warn em, html[data-epileps
 .mg-ui:not(.lo-fight):not(.lo-dock) .mg-menu [data-do=off] { display: none; }
 .lo-out .mg-prompt { left: calc(50% + 205px); bottom: 22px; transform: none; min-height: 36px; font-size: 15px; } .lo-out .mg-prompt:not(.hidden) ~ .mg-name { opacity: 0; }
 .mg-ui.lo-out .mg-says { top: 84px; bottom: auto; } .mg-ui.lo-out .mg-big { top: max(23%, 126px); }
-.mg-top .lo-top { padding: 6px 16px 7px; border-radius: 0 0 var(--round) var(--round); background: var(--plate); min-width: 150px; }
+.lo-fight .mg-goals, .lo-dock .mg-goals { order: -1; }
+.lo-top span { color: #e8ecea; }
 .lo-paint .lo-pic { overflow: hidden; } .lo-paint .lo-pic img { transform: scale(1.75); }
