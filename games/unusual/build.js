@@ -12,7 +12,7 @@ import { createLand } from '../slapfall/land.js';
 
 const { sin, cos, min, max, abs, floor, ceil, hypot, PI } = Math, TAU = PI * 2, clamp = (v, a, b) => max(a, min(b, v));
 // The surfaces. st (where on the surface a point is) counts studs, or whole pieces for the ones with a size (stripes, bricks ...)
-const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23, marble: 24 }, SIZE = { marble: 6, stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3 };
+const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23, marble: 24, blocks: 25 }, SIZE = { marble: 6, blocks: 4.6, stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3 };
 
 // ---------------- the material ----------------
 export const LOOK = { uAir: { value: new THREE.Color('#fff6e6') }, uDeep: { value: new THREE.Color('#5d564e') }, uSunAt: { value: new THREE.Vector3(0.4, 0.8, 0.45).normalize() }, uLamp: { value: 1 }, uGlow: { value: 1 } };   // what shiny things mirror, and how much the lamps give (0 to 1)
@@ -34,6 +34,7 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
   else if ( k == 17 ) c = mix( h21( floor( s ) + 9.1 ) < 0.5 ? c : d, vec3( 0.96, 0.93, 0.86 ), step( min( e.x, e.y ), 0.04 ) * 0.6 ); else if ( k == 18 ) c = mix( c, d, clamp( vn( s * 0.4 ) * 2.0 - 0.5, 0.0, 1.0 ) );
   else if ( k == 19 || k == 22 ) { if ( k == 19 ) c = mix( c, d, h21( vec2( floor( s.y ), floor( s.x / 5.2 + h21( vec2( floor( s.y ), 7.7 ) ) ) ) ) * 0.9 ); c *= 1.0 - 0.6 * step( e.y, 0.03 ); }
   else if ( k == 20 ) c *= 0.72 + 0.42 * smoothstep( 0.1, 0.75, abs( f.x - 0.5 ) * 2.0 ); else if ( k == 23 ) c = mix( c, d, step( 0.5, fract( s.x + s.y ) ) ); else if ( k == 24 && mod( floor( s.x ) + floor( s.y ), 2.0 ) > 0.5 ) c = d;
+  else if ( k == 25 ) { vec2 q = vec2( s.x, s.y * 1.9 ); float row = floor( q.y ); q.x += h21( vec2( row, 5.1 ) ) * 7.0; vec2 id = vec2( floor( q.x ), row ); q = fract( q ); c = mix( c, d, h21( id + 1.7 ) ) * ( 1.0 - 0.42 * step( min( min( q.x, 1.0 - q.x ) * 1.9, min( q.y, 1.0 - q.y ) ), 0.06 ) ); }
   return;
 #endif
 #ifdef LITE
@@ -63,6 +64,10 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
   if ( k == 21 ) { gloss = 1.0; return; }
   if ( k == 22 ) { float f = fract( s.y ), id = floor( s.y ); c = wood( c * ( 0.9 + 0.2 * h21( vec2( id, 3.3 ) ) ), vec2( s.x, s.y ) + id * 7.0 ); c *= 1.0 - 0.6 * ( 1.0 - edge( 0.05, min( f, 1.0 - f ) ) ); gloss = 0.16; return; }
   if ( k == 24 ) { vec2 id = floor( s ), f = fract( s ), e = min( f, 1.0 - f ); float h = h21( id + 4.1 ); if ( mod( id.x + id.y, 2.0 ) > 0.5 ) c = d; vec2 q = f * 2.6 + h * 37.0; float n = vn( q ) + vn( q * 2.7 + 3.1 ) * 0.5, v = abs( fract( n * 1.7 + f.x * 0.9 + h ) - 0.5 ), w = abs( fract( n * 2.3 - f.y * 1.3 + h * 3.0 ) - 0.5 ); c *= 0.95 + 0.08 * h + ( vn( q * 0.7 + 9.0 ) - 0.5 ) * 0.12; c = mix( c, c * 0.72, ( 1.0 - smoothstep( 0.0, 0.05, v ) ) * 0.55 ); c = mix( c, mix( c, vec3( 1.0 ), 0.5 ), ( 1.0 - smoothstep( 0.0, 0.035, w ) ) * 0.4 ); float g = 1.0 - edge( 0.006, min( e.x, e.y ) ); c = mix( c, c * 0.6, g ); gloss = 0.55 * ( 1.0 - g ); return; }
+  // big cut stones, no two rows alike: worn edges, light on their upper edge, stains that run down (two: the other shade)
+  if ( k == 25 ) { vec2 q = vec2( s.x, s.y * 1.9 ); float row = floor( q.y ), w = 0.72 + 0.62 * h21( vec2( row, 2.3 ) ); q.x = q.x * w + h21( vec2( row, 5.1 ) ) * 7.0; vec2 id = vec2( floor( q.x ), row ), f = fract( q ); float wob = ( vn( s * 5.0 ) - 0.5 ) * 0.05, x = min( f.x, 1.0 - f.x ) * 1.9 / w, y = min( f.y, 1.0 - f.y ), m = min( x, y ) + wob, h = h21( id + 1.7 ), g = 1.0 - edge( 0.055, m );
+    c = mix( c, d, h * 0.85 ) * ( 0.92 + 0.14 * h21( id + 8.8 ) ); c *= 1.0 + ( vn( s * 1.1 ) - 0.5 ) * 0.2 + ( vn( s * 4.3 + h * 20.0 ) - 0.5 ) * 0.14 + ( vn( s * 24.0 ) - 0.5 ) * 0.14 * fine( s * 24.0 ); c *= 1.0 + smoothstep( 0.8, 0.93, f.y ) * 0.13 * ( 1.0 - g ) - ( 1.0 - smoothstep( 0.05, 0.2, f.y ) ) * 0.15;
+    c *= 1.0 - 0.2 * smoothstep( 0.55, 0.85, vn( vec2( s.x * 2.7, s.y * 0.35 ) ) ); c *= 1.0 - 0.52 * g; return; }
   if ( k == 23 ) { c = mix( c, d, edge( 0.5, fract( s.x + s.y ) ) ); c *= 1.0 + ( vn( s * 6.0 ) - 0.5 ) * 0.1; gloss = 0.2; return; }
 }`;
 function makeMaterial(lite, bare = plain()) {   // (bare: on Very low only flat colours and simple patterns)
@@ -157,7 +162,7 @@ let halo = null;
 function haloTex() { if (halo) return halo; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,.8)'); r.addColorStop(0.3, 'rgba(255,255,255,.25)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return (halo = new THREE.CanvasTexture(c)); }
 
 // solids: several kits of one place share what one bumps into. work: build it bit by bit (createWork)
-export function createKit({ still = false, low = false, solids = new Solids(), work = null } = {}) {
+export function createKit({ still = false, low = false, solids = new Solids(), work = null, coarse = 0 } = {}) {   // coarse: for whole cities. How big the pieces of a face are, and soft blocks are simply cut
   const root = new THREE.Group(), land = createLand(4), flat = new Bag(), shell = new Bag(), junk = [], movers = [], lamps = [], stack = []; let into = flat, top = null, ry0 = 0, s0 = 1, seed = 7, dead = false;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, bare = () => (into === flat ? shell : into);   // (walls, ceilings and floors throw no shadow)
   // ---- what the next shape looks like and where it goes ----
@@ -170,7 +175,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
   }
   function note(kind, hx, hy, hz, e = m) { const s = hypot(e[0], e[1], e[2]) || 1, a = [0, 1, 2, 4, 5, 6, 8, 9, 10].map(i => e[i] / s), H = [hx * s, hy * s, hz * s], x = i => abs(a[i]) * H[0] + abs(a[3 + i]) * H[1] + abs(a[6 + i]) * H[2]; bag.shapes.push({ kind, x: e[12], y: e[13], z: e[14], hx: H[0], hy: H[1], hz: H[2], m: a, ex: x(0), ey: x(1), ez: x(2) }); }
   const quadI = (a, b, c, d, turn) => { if (turn) { bag.tri(a, c, b); bag.tri(a, d, c); } else { bag.tri(a, b, c); bag.tri(a, c, d); } };
-  function block(w, h, d, r, up, skip = '', seg = low ? 6 : SEG) {
+  function block(w, h, d, r, up, skip = '', seg = coarse || (low ? 6 : SEG)) {
     const H = [w / 2, h / 2, d / 2], I = H.map(q => q - r), long = w >= h && w >= d ? 0 : h >= d ? 1 : 2, cuts = I.map(q => max(1, ceil(q * 2 / seg))), p = [0, 0, 0], grain = kind === 1 || kind === 5 || kind === 22, hair = kind === 14, one = up ? rgb(up) : null;
     const st = axis => { const [a, b] = AXES[axis]; let s = p[a], t = p[b]; if ((grain && b === long) || (hair && axis !== 1)) [s, t] = [t, s]; return [s, t]; }, at = (axis, sg, c) => { const [s, t] = st(axis); return v(p[0], p[1], p[2], axis === 0 ? sg : 0, axis === 1 ? sg : 0, axis === 2 ? sg : 0, s, t, c); };
     for (let ax = 0; ax < 3; ax++) for (const sg of [1, -1]) {
@@ -194,7 +199,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
     L.forEach((q, j) => { if (!q[5]) return; for (let i = 0; i < sides; i++) { const a = first + j * (sides + 1) + i, b = a + sides + 1; if (q[0] > 1e-5) bag.tri(a, a + 1, b + 1); if (L[j + 1][0] > 1e-5) bag.tri(a, b + 1, b); } });
     return [wide, high];
   }
-  const sidesOf = (r, o) => o.n || (low ? 10 : clamp(round(10 + r * 7), 10, 34)), round = Math.round;
+  const sidesOf = (r, o) => o.n || (coarse ? clamp(round(7 + r * 2.4), 7, 22) : low ? 10 : clamp(round(10 + r * 7), 10, 34)), round = Math.round;
   const K = {
     root, solids, movers, still, low, work, walk: createWalk(land, solids), rnd,
     // everything fn builds is around (x, y, z), turned and s times as big
@@ -213,6 +218,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
     box(x, y, z, w, h, d, color, o = {}) { begin(color, o); place(x, y + h / 2, z, o); block(w, h, d, min(o.cut ?? 0.1, min(w, h, d) * 0.3), o.top, o.skip, o.seg); if (o.solid !== false) K.solid(x, y, z, w, h, d, o); return K; },
     // a block with really round edges (r), and puffed up like a cushion (puff)
     soft(x, y, z, w, h, d, r, color, o = {}) {
+      if (coarse && !o.puff && !o.colorAt) return K.box(x, y, z, w, h, d, color, { ...o, cut: r * 1.15, solid: !!o.solid });
       begin(color, o); place(x, y + h / 2, z, o); const H = [w / 2, h / 2, d / 2]; r = min(r, H[0], H[1], H[2]); const q = low ? 2 : r > 0.5 ? 4 : 3, puff = o.puff || 0, list = i => { const f = H[i] - r, k = max(1, ceil(f * 2 / (puff ? max(0.5, f / 3) : SEG))), l = []; for (let j = q; j > 0; j--) l.push(-f - r * Math.tan(j / q * PI / 4)); for (let j = 0; j <= k; j++) l.push(f ? (j / k * 2 - 1) * f : 0); for (let j = 1; j <= q; j++) l.push(f + r * Math.tan(j / q * PI / 4)); return l; }, L = [0, 1, 2].map(list), p = [0, 0, 0], u = [0, 0, 0], tall = kind === 14;
       for (let ax = 0; ax < 3; ax++) for (const sg of [1, -1]) {
         const [a, b] = AXES[ax], A = L[a], B = L[b], first = bag.nv, turn = (ax === 2) === (sg < 0);
@@ -240,7 +246,7 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
     },
     // a ring, standing up. t: how thick
     ring(x, y, z, r, color, o = {}) {
-      begin(color, o); place(x, y, z, o); const t = o.t || r * 0.16, R = r - t, U = low ? 14 : clamp(round(14 + r * 8), 16, 40), W = 8, first = bag.nv, arc = o.arc || TAU; for (let i = 0; i <= U; i++) for (let j = 0; j <= W; j++) { const a = i / U * arc, b = j / W * TAU, q = R + cos(b) * t; v(cos(a) * q, sin(a) * q, sin(b) * t, cos(a) * cos(b), sin(a) * cos(b), sin(b), a * R, b * t); }
+      begin(color, o); place(x, y, z, o); const t = o.t || r * 0.16, R = r - t, U = coarse ? clamp(round(10 + r * 2), 12, 30) : low ? 14 : clamp(round(14 + r * 8), 16, 40), W = coarse ? 5 : 8, first = bag.nv, arc = o.arc || TAU; for (let i = 0; i <= U; i++) for (let j = 0; j <= W; j++) { const a = i / U * arc, b = j / W * TAU, q = R + cos(b) * t; v(cos(a) * q, sin(a) * q, sin(b) * t, cos(a) * cos(b), sin(a) * cos(b), sin(b), a * R, b * t); }
       for (let i = 0; i < U; i++) for (let j = 0; j < W; j++) { const q = first + i * (W + 1) + j, r = q + W + 1; bag.tri(q, r, r + 1); bag.tri(q, r + 1, q + 1); } return K;
     },
     // a pipe through the points L, as thick as r (or as r[i] at each). bend: rounds its corners off

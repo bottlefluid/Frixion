@@ -147,6 +147,24 @@ export function createSky(scene) {
   const g = new THREE.SphereGeometry(1500, 32, 20), mesh = new THREE.Mesh(g, m); mesh.renderOrder = -10; mesh.frustumCulled = false; scene.add(mesh); const NAME = { sunColor: 'sunC', sunSize: 'sunS', aurora: 'aur', clouds: 'cl', cloudColor: 'clC' };
   return { mesh, u, set(o) { for (const k in o) { const q = u[NAME[k] || k]; if (!q) continue; if (q.value.isColor) q.value.set(o[k]); else if (q.value.isVector3) q.value.set(...o[k]).normalize(); else q.value = o[k]; } }, follow(cam) { mesh.position.copy(cam.position); }, dispose() { mesh.removeFromParent(); g.dispose(); m.dispose(); } };
 }
+// ---------------- water ----------------
+// A sheet of water at height y from (x0, z0) to (x1, z1). ground(x, z): the land under it, so that it gets clear and foams at its edge.
+// tick(scene, sun, skyColor): the color of the air and where the light comes from
+export function createWater(parent, { x0, z0, x1, z1, y, ground, deep = '#1f5a58', shallow = '#5fae98', foam = '#eaf6ee', M = 7, wave = 1, flow = [0.3, 0.12], clear = 5, opacity = 0.93 }) {
+  const nx = Math.max(1, Math.round((x1 - x0) / M)), nz = Math.max(1, Math.round((z1 - z0) / M)), P = [], D = [], I = []; for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) { const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz; P.push(x, y, z); D.push(ground ? y - ground(x, z) : 9); if (i < nx && j < nz) { const a = j * (nx + 1) + i, b = a + nx + 1; I.push(a, b, a + 1, a + 1, b, b + 1); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aD', new THREE.Float32BufferAttribute(D, 1)); g.setIndex(I); g.computeBoundingSphere();
+  const u = { uTime: AIR.uTime, deep: { value: color(deep) }, shal: { value: color(shallow) }, foam: { value: color(foam) }, sky: { value: color('#bfe0ee') }, sun: { value: new THREE.Vector3(0.3, 0.8, 0.4) }, sunC: { value: color('#fff0d0') }, fogC: { value: color('#cfe0d8') }, fogN: { value: 80 }, fogF: { value: 900 }, wave: { value: wave }, flow: { value: new THREE.Vector2(...flow) }, clearD: { value: clear }, op: { value: opacity }, lit: { value: 1 } };
+  const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, vertexShader: 'attribute float aD; varying float vD; varying vec3 p; void main() { vD = aD; p = ( modelMatrix * vec4( position, 1.0 ) ).xyz; gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 ); }',
+    fragmentShader: `varying float vD; varying vec3 p; uniform float uTime, fogN, fogF, wave, clearD, op, lit; uniform vec3 deep, shal, foam, sky, sun, sunC, fogC; uniform vec2 flow;
+      float h( vec2 q ) { q = fract( q * vec2( 123.34, 456.21 ) ); q += dot( q, q + 45.32 ); return fract( q.x * q.y ); } float n( vec2 q ) { vec2 i = floor( q ), f = q - i; f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( h( i ), h( i + vec2( 1.0, 0.0 ) ), f.x ), mix( h( i + vec2( 0.0, 1.0 ) ), h( i + 1.0 ), f.x ), f.y ); }
+      float w( vec2 q ) { return n( q * 0.16 + flow * uTime ) * 0.6 + n( q * 0.42 - flow.yx * uTime * 1.7 + 7.0 ) * 0.3 + n( q * 1.1 + vec2( uTime * 0.5, -uTime * 0.36 ) ) * 0.12; }
+      void main() { vec2 q = p.xz; float e = 0.35, a = w( q ), far = distance( p, cameraPosition ), k = wave * 2.1 * smoothstep( 420.0, 20.0, far ); vec3 N = normalize( vec3( ( a - w( q + vec2( e, 0.0 ) ) ) * k, e, ( a - w( q + vec2( 0.0, e ) ) ) * k ) ), V = normalize( cameraPosition - p ); float f = 0.03 + 0.72 * pow( 1.0 - max( dot( N, V ), 0.0 ), 4.0 ), dd = clamp( vD / clearD, 0.0, 1.0 );
+        vec3 c = mix( shal, deep, smoothstep( 0.0, 1.0, dd ) * ( 0.8 + 0.3 * a ) ) * lit; c = mix( c, sky, f ); vec3 H = normalize( sun + V ); c += sunC * pow( max( dot( N, H ), 0.0 ), 190.0 ) * 0.7; float line = n( q * 0.7 + uTime * 0.12 ), edge = smoothstep( 1.5 + line * 1.1, 0.5, vD ) * smoothstep( 0.42, 0.62, line + 0.22 * sin( vD * 5.0 - uTime * 1.4 ) ), top = smoothstep( 0.8, 0.93, a + 0.12 * n( q * 1.9 ) ); c = mix( c, foam * lit, clamp( edge * 0.7 + top * 0.35, 0.0, 1.0 ) );
+        float al = clamp( vD * 1.6, 0.0, 1.0 ) * mix( op - 0.25, op, dd ); c = mix( c, fogC, smoothstep( fogN, fogF, far ) ); gl_FragColor = vec4( c, max( al, edge * 0.7 * step( 0.02, vD ) ) );
+        #include <colorspace_fragment>
+      }` });
+  const mesh = new THREE.Mesh(g, m); mesh.renderOrder = 3; parent.add(mesh); return { mesh, u, tick(scene, sun, sky, sunC, lit = 1) { u.fogC.value.copy(scene.fog.color); u.fogN.value = scene.fog.near; u.fogF.value = scene.fog.far; if (sun) u.sun.value.copy(sun); if (sky) u.sky.value.copy(sky); if (sunC) u.sunC.value.copy(sunC); u.lit.value = lit; }, dispose() { mesh.removeFromParent(); g.dispose(); m.dispose(); } };
+}
 // Colors between several moments: stops [[time 0..1, { name: '#...', other: 0.3 }], ...] into out
 const CA = new THREE.Color(), CB = new THREE.Color();
 export function between(stops, t, out = {}) {

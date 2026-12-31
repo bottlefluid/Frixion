@@ -15,6 +15,13 @@ export const MONTHLY_ITEMS = {
       svg: '<path d="M12 2.300c-5.400 0-9.700 4.200-9.700 9.500 0 5.200 4.200 9.600 9.500 9.700 2.300.1 4.500-.7 6.200-2.100" fill="none" stroke="#1d8f7a" stroke-width="3.200" stroke-linecap="round"/><path d="M12 2.300c-5.400 0-9.700 4.200-9.700 9.500 0 5.200 4.200 9.600 9.500 9.700 2.300.1 4.500-.7 6.200-2.100" fill="none" stroke="#efc766" stroke-width="1" stroke-linecap="round" stroke-dasharray=".1 2.200" transform="translate(1.100 .3) scale(.94)"/><path d="M4.600 5.500L2.100 4.200l1 2.900zM2.600 9.500L.4 9.300l1.500 1.900zM2.500 14.300l-1.900 1 2.400.9zM5 18.500l-1 1.900 2.500-.7zM9 20.900l.1 2.100 1.700-1.700z" fill="#d8472e"/><path d="M11.600 1.100c2.800-.5 5.700.2 7.600 1.800l3 .9c.7.200.9.900.5 1.400l-1.200 1.300c-.5.500-1.300.6-1.900.2l-1.800-1c-2.100.5-4.400.4-6.200-.3z" fill="#1d8f7a"/><path d="M13 1.500c.2-1 1.200-1.500 2.400-1.300-.8.500-1 1-.9 1.700z" fill="#f1e6c8"/><circle cx="17.700" cy="3.500" r=".8" fill="#ffd23c"/><circle cx="12.900" cy="12.900" r="5.300" fill="#f3efe4"/><path d="M8 11.100a5.300 5.300 0 0 0 9.500 4.400c-3.900.7-7.700-.9-9.500-4.400z" fill="#cfd9d6"/><ellipse cx="11.300" cy="10.700" rx="1.600" ry="1.100" fill="#fff" transform="rotate(-32 11.300 10.700)"/>' },
     { cat: 'titles', id: 'lim_x_ti_dragongate', name: 'Dragon Gate', desc: 'Brought The Jade Empress through all 28 days.', from: 'monthly', colors: ['#f3d27a', '#0f5d50'] },
   ],
+  '2027-03': [
+    { cat: 'badges', id: 'lim_x_bd_golden_frog', name: 'Golden Frog', desc: 'Opened the first temple in Lost City.', from: 'monthly', color: '#e2a52f',
+      svg: '<path d="M3 17.600h18l-1.600 3.700H4.600z" fill="#5f6a5a"/><path d="M3 17.600h18l-.6 1.300H3.600z" fill="#869180"/><path d="M4.600 17.800c-1.800-3 .4-6.200 3-6.300M19.400 17.800c1.800-3-.4-6.200-3-6.300" fill="none" stroke="#b97c1a" stroke-width="2.600" stroke-linecap="round"/><path d="M6.300 17.900c0-5.300 2.200-8.900 5.700-8.900s5.700 3.600 5.700 8.900z" fill="#e2a52f"/><path d="M8.600 17.900c.2-3 1.400-4.900 3.400-4.900s3.200 1.900 3.400 4.900z" fill="#f6d27a"/><path d="M5.200 9.300C5.200 6.700 8 5.400 12 5.400s6.800 1.300 6.800 3.900c0 2.300-3 3.900-6.800 3.900s-6.800-1.600-6.800-3.900z" fill="#eeb340"/><circle cx="7.700" cy="5.500" r="2.300" fill="#eeb340"/><circle cx="16.300" cy="5.500" r="2.300" fill="#eeb340"/><circle cx="7.700" cy="5.300" r="1.300" fill="#1c6e5c"/><circle cx="16.300" cy="5.300" r="1.300" fill="#1c6e5c"/><circle cx="8.100" cy="4.900" r=".4" fill="#dff5e6"/><circle cx="16.700" cy="4.900" r=".4" fill="#dff5e6"/><path d="M7.600 9.700c1.200 1 2.700 1.500 4.400 1.500s3.200-.5 4.400-1.500" fill="none" stroke="#8d5a0f" stroke-width=".9" stroke-linecap="round"/><path d="M7 7.200c1.200-.7 2.800-1 5-1" fill="none" stroke="#fbe3a0" stroke-width=".7" stroke-linecap="round"/>' },
+    { cat: 'badges', id: 'lim_x_bd_solmira', name: 'Heart of Solmira', desc: 'Woke the heart of the city in Lost City.', from: 'monthly', color: '#e8a83a',
+      svg: '<path d="M12 .8l1.700 4.200 3.900-2.300-.6 4.500 4.500-.4-2.400 3.800 4.100 1.400-4.100 1.700 2.400 3.800-4.500-.4.6 4.500-3.900-2.300L12 23.300l-1.700-4-3.900 2.300.6-4.500-4.500.4 2.400-3.800L.8 12l4.100-1.400-2.400-3.800 4.500.4-.6-4.500 3.900 2.300z" fill="#e8a83a"/><path d="M12 .8l1.700 4.200 3.900-2.300-.6 4.500 4.500-.4-2.400 3.800 4.100 1.400H12z" fill="#f7cf6d"/><circle cx="12" cy="12" r="6.500" fill="#23594f"/><circle cx="12" cy="12" r="6.500" fill="none" stroke="#8d5a14" stroke-width=".9"/><path d="M12 16.300c-2.600-1.800-4-3.200-4-4.900 0-1.300 1-2.200 2.100-2.200.8 0 1.500.4 1.900 1.100.4-.7 1.100-1.100 1.900-1.100 1.100 0 2.100.9 2.100 2.200 0 1.700-1.400 3.100-4 4.900z" fill="#ffcf5a"/><path d="M12 16.300c-2.600-1.800-4-3.200-4-4.900 0-1.300 1-2.200 2.100-2.200.8 0 1.500.4 1.900 1.100z" fill="#ffe7a3"/>' },
+    { cat: 'titles', id: 'lim_x_ti_pathfinder', name: 'Pathfinder', desc: 'Woke the heart of the city in Lost City.', from: 'monthly', colors: ['#f4d98a', '#23594f'] },
+  ],
 };
 export const MONTHLY_ITEM = Object.fromEntries(Object.values(MONTHLY_ITEMS).flat().map(i => [i.id, i]));
 // The Update Log's part, like the one of a Seasonal Pass: there from the day the game opens
@@ -31,5 +38,12 @@ export const MONTHLY_LOG = [
     'There are harbours, passengers with wishes, a crew to hire, fishing, and 51 pieces of furniture. It takes 28 days to get to the end.',
     'Your progress is saved. Days pay up to 53,000 Orbs in total, and there are two badges and a title to earn.',
     "It's available until February 28 and comes back in December.",
+  ] },
+  { id: 'mg-city', from: Date.UTC(2027, 2, 1, 5), title: 'New game: Lost City', notes: [
+    'The jungle has kept the city of Solmira for four hundred years. You explore it on your own, in any order and at your own pace.',
+    'Five temples are full of puzzles and traps. Each one holds a tool that opens new ways: a torch, a grappling hook, a glider and a mirror.',
+    'There are 60 Golden Frogs, 20 treasures, 12 diary pages, 8 Sun Flowers and 8 runs against the clock to find, and a museum that fills up with what you bring back.',
+    'Your progress is saved. Finds pay up to 54,000 Orbs in total, there are two badges and a title to earn, and a leaderboard.',
+    "It's available until March 27 and comes back in December.",
   ] },
 ];
