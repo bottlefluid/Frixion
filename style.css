@@ -148,6 +148,8 @@ a { color: var(--text-link); text-decoration: none; }
   background: var(--bg-deepest); border-bottom: 1px solid var(--divider);
   padding: 0 8px 0 12px; -webkit-app-region: drag; user-select: none; position: relative; z-index: 60;
 }
+/* In the computer app the title bar moves the window, also where a game or a window of Frixion lies over it: what can be clicked up there is left out */
+#title-bar ~ :not(#page-body) :is(button, a, input, select, textarea, label, [role=button]) { -webkit-app-region: no-drag; }
 .tb-left { display: flex; align-items: center; gap: 6px; }
 .tb-brand-mark { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .tb-brand-word { font-size: 12px; font-weight: 700; color: var(--text-muted); letter-spacing: .2px; }

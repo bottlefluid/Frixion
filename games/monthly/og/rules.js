@@ -74,7 +74,8 @@ export const GOALS = [{ at: 12, orbs: 1000 }, { at: 30, orbs: 3000 }, { at: 55, 
 // (each goal is paid once, by its place in the list, also when its number changes with new versions)
 const pay = v => { const n = count(v), l = GOALS.filter((g, i) => n >= g.at && i >= v.got.length); for (const g of l) v.got.push(g.at); return l.reduce((a, g) => a + g.orbs, 0); };
 const items = v => [...(v.c >= 9 ? ['lim_x_bd_twozero'] : []), ...(ended(v) ? ['lim_x_bd_today'] : []), ...(count(v) >= 80 ? ['lim_x_ti_sinceone'] : [])];
-// nobody gets stuck: after this long in a version the next one can be installed without its tasks. They stay open and count when they are done
+// nobody gets stuck: after this long in a version the next one can be installed without its tasks. They stay open and count when they are done.
+// (without asking for skip, too: a page that was open since before an update of this file doesn't know the new tasks)
 export const SKIP = 300e3;
 export const act = {
   // one task is done: of the version somebody is on, or of one before
@@ -84,7 +85,7 @@ export const act = {
     v.g = String(v.g || '').padEnd(ALL, '0'); v.g = v.g.slice(0, i) + (bits(v, i) | 1 << k).toString(32) + v.g.slice(i + 1); v.t = now; return { orbs: pay(v), items: items(v), fresh: 1 };
   },
   next(v, q, now, fail) {
-    if (q.c !== v.c || ended(v)) fail(409, 'That is not your version any more.'); if (!ready(v, v.c) && !(q.skip && v.c < ALL - 1 && now - v.at >= SKIP)) fail(409, q.skip ? 'You can skip a version after 5 minutes in it.' : 'Something is still missing for this update.');
+    if (q.c !== v.c || ended(v)) fail(409, 'That is not your version any more.'); if (!ready(v, v.c) && !(v.c < ALL - 1 && now - v.at >= SKIP)) fail(409, q.skip ? 'You can skip a version after 5 minutes in it.' : 'This version has a new task. Reload the page to see it.');
     if (v.c < ALL - 1) { v.c++; v.at = now; v.end = 0; } else v.end = now; return { orbs: 0, items: items(v) };
   },
 };

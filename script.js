@@ -3569,6 +3569,7 @@ const UPDATES = [
 const BATCHES = [
   { date: '2026-12-31', notes: [
     'HELLDIVE finds people however you write their name: "open my dm with random person" opens the DM with Random_person. When it can\'t do something, it says so.',
+    'Computer app: buttons at the very top of a game react to clicks everywhere, not only at their lower edge.',
   ] },
   { date: '2026-12-30', notes: [
     'Banners in the Shop can be moving GIFs now. Epilepsy mode and reduced motion show them as a still picture, also a GIF you uploaded as your own banner.',
