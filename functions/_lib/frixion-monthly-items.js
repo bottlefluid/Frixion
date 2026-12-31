@@ -29,6 +29,13 @@ export const MONTHLY_ITEMS = {
       svg: '<path d="M12 .8c-3.500 0-6.500 5.600-6.500 10.200 0 3.700 2.800 6.400 6.500 6.400s6.500-2.700 6.500-6.400C18.500 6.400 15.500.8 12 .8z" fill="#e8a81f"/><path d="M12 .8c-3.500 0-6.500 5.600-6.500 10.200 0 2.100.9 3.900 2.300 5C7.200 9.600 9 4.300 13.600 1.400 13.100 1 12.500.8 12 .8z" fill="#f7cf5c"/><path d="M8.300 7.400c.5-1.700 1.300-3 2.300-3.900" stroke="#fff3c4" stroke-width="1.100" stroke-linecap="round" fill="none"/><path d="M1.200 13.400c3 1.300 6.600 2 10.800 2s7.800-.7 10.800-2c.3 5.700-4.100 9.800-10.800 9.800S.9 19.100 1.200 13.400z" fill="#8a5a2c"/><path d="M1.200 13.400c3 1.300 6.600 2 10.800 2s7.800-.7 10.800-2c0 .9 0 1.700-.2 2.400-3 1.400-6.500 2.100-10.600 2.100s-7.600-.7-10.600-2.100c-.2-.7-.2-1.500-.2-2.400z" fill="#b98345"/><path d="M3 18.600l5.400 1.600M8.600 21.800l6-2.300M13.600 21.600l6.500-3M2.600 13.200L.9 11.700M21.400 13.200l1.800-1.700M6.600 15.700l-1.200 2.500M16.800 17.200l2.900 1.200" stroke="#5f3c1a" stroke-width="1" stroke-linecap="round" fill="none"/>' },
     { cat: 'titles', id: 'lim_x_ti_eggroller', name: 'Egg Roller', desc: 'Finished all 40 tracks in Egg Roll.', from: 'monthly', colors: ['#ffe08a', '#e2574c'] },
   ],
+  '2027-05': [
+    { cat: 'badges', id: 'lim_x_bd_tenvaults', name: 'Ten Vaults', desc: 'Broke into all ten places in Ten Vaults.', from: 'monthly', color: '#d8a83a',
+      svg: '<circle cx="12" cy="12" r="11.200" fill="#5d6b70"/><circle cx="12" cy="12" r="11.200" fill="none" stroke="#3a464b" stroke-width="1"/><circle cx="12" cy="12" r="9" fill="#93a3a8"/><path d="M12 3a9 9 0 0 0-8.400 12.200C5.600 8.600 10.500 5 18.300 5.600A8.950 8.950 0 0 0 12 3z" fill="#b9c6ca"/><g fill="#e2b84a"><circle cx="12" cy="1.900" r="1.050"/><circle cx="19.150" cy="4.850" r="1.050"/><circle cx="22.100" cy="12" r="1.050"/><circle cx="19.150" cy="19.150" r="1.050"/><circle cx="12" cy="22.100" r="1.050"/><circle cx="4.850" cy="19.150" r="1.050"/><circle cx="1.900" cy="12" r="1.050"/><circle cx="4.850" cy="4.850" r="1.050"/></g><path d="M12 5.400v13.200M6.300 8.700l11.400 6.600M6.300 15.300l11.400-6.600" stroke="#e2b84a" stroke-width="1.700" stroke-linecap="round"/><g fill="#f6d778"><circle cx="12" cy="5.400" r="1.250"/><circle cx="12" cy="18.600" r="1.250"/><circle cx="6.300" cy="8.700" r="1.250"/><circle cx="17.700" cy="15.300" r="1.250"/><circle cx="6.300" cy="15.300" r="1.250"/><circle cx="17.700" cy="8.700" r="1.250"/></g><circle cx="12" cy="12" r="3.100" fill="#2c3a3e"/><circle cx="12" cy="12" r="1.900" fill="#e2b84a"/>' },
+    { cat: 'badges', id: 'lim_x_bd_softshoes', name: 'Soft Shoes', desc: 'Got away 15 times without an alarm in Ten Vaults.', from: 'monthly', color: '#2f8a68',
+      svg: '<path d="M2.200 20.800c-.6-2.700-.5-6.900.4-10.400.3-1.200 1.300-1.900 2.500-1.700 1.900.4 3.600.3 5.200-.4.8-.3 1.500 0 1.900.7 1.300 2.500 3.300 4.200 6.300 5.200 2.700.9 4.200 2.700 4.300 5.300 0 .8-.5 1.300-1.300 1.300z" fill="#2f8a68"/><path d="M2.600 10.400c.3-1.200 1.300-1.900 2.500-1.700 1.900.4 3.600.3 5.200-.4.8-.3 1.500 0 1.900.7l.7 1.200c-3.200 1.900-6.700 2.200-10.700 1.700.1-.5.200-1 .4-1.500z" fill="#45ab84"/><path d="M2 18.200h20.300c.3.6.5 1.300.5 2 0 1.300-.6 1.900-1.700 1.900H3.500c-1 0-1.500-.6-1.500-1.600z" fill="#e9e2cf"/><path d="M2 18.200h20.300l.3.900H2z" fill="#c9bfa4"/><path d="M12.300 13.600l2-1.300M14.200 15.300l1.900-1.500" stroke="#e9e2cf" stroke-width="1.100" stroke-linecap="round"/><path d="M15.800 3.200c1.500-1.700 3.700-1.700 5.200 0M17 5.600c.9-.9 1.900-.9 2.800 0" stroke="#7fd6b0" stroke-width="1.300" stroke-linecap="round" fill="none"/><path d="M14.300 7.800l8.200-6.400" stroke="#e2b84a" stroke-width="1.500" stroke-linecap="round"/>' },
+    { cat: 'titles', id: 'lim_x_ti_vaultbreaker', name: 'Vaultbreaker', desc: 'Reached 60 goals in Ten Vaults.', from: 'monthly', colors: ['#f2cf74', '#1f5a45'] },
+  ],
 };
 export const MONTHLY_ITEM = Object.fromEntries(Object.values(MONTHLY_ITEMS).flat().map(i => [i.id, i]));
 // The Update Log's part, like the one of a Seasonal Pass: there from the day the game opens
@@ -59,5 +66,12 @@ export const MONTHLY_LOG = [
     'There are 10 eggs that all roll differently, and 40 hidden pots of paint for their shells. The Long Roll is a track without an end that is new every day.',
     'Your progress is saved. Goals pay up to 54,000 Orbs in total, there are two badges and a title to earn, and a leaderboard.',
     "It's available until April 30 and comes back in December.",
+  ] },
+  { id: 'mg-heist', from: Date.UTC(2027, 4, 1, 4), title: 'New game: Ten Vaults', notes: [
+    'You break into ten places, from a small bank on the corner to the Central Reserve, with a casino, a gallery, a moving train and a vault in a glacier in between. Alone or with up to 5 friends.',
+    'Guards look and listen, cameras turn, and light beams cross the vaults. Locks, dials, keypads and glass are opened by hand.',
+    'Every place has three nights and four goals. The money buys tools and furniture for the hideout, and ten treasures belong on its pedestals. The job of the day pays double.',
+    'Your progress is saved. Goals pay 20,420 Orbs in total, there are two badges and a title to earn, and a leaderboard.',
+    "It's available until May 31 and comes back in December.",
   ] },
 ];
