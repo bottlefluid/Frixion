@@ -5104,7 +5104,7 @@ async function terminateAccount(env, { token, username }) {
     if (live) try {
       const uid = String((targetProfDoc && targetProfDoc.data.authUid) || ''), scope = 'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email';
       const r = await fetch(live, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await googleToken(env, scope) },
-        body: JSON.stringify({ [`ocrng/gifts/${target}`]: null, ...(/^[A-Za-z0-9_-]{6,128}$/.test(uid) ? { [`presence/${uid}`]: null } : {}) }) });
+        body: JSON.stringify({ [`ocrng/gifts/${target}`]: null, ...Object.fromEntries(['here', 'last', 'emo'].map(k => [`monthly/og/all/${k}/${target}`, null])), ...(/^[A-Za-z0-9_-]{6,128}$/.test(uid) ? { [`presence/${uid}`]: null } : {}) }) });
       if (!r.ok) console.error('realtime cleanup after deleting', target, r.status, (await r.text().catch(() => '')).slice(0, 200));
     } catch (e) { console.error('realtime cleanup after deleting', target, e); }
     // Slapfall's save and its place among the most slaps

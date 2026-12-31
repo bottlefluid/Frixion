@@ -1,7 +1,7 @@
 {
   "rules": {
     "rulesVersion": {
-      "$v": { ".read": "auth != null && $v === '500'" }
+      "$v": { ".read": "auth != null && $v === '501'" }
     },
     "presence": {
       ".read": "auth != null",
@@ -691,6 +691,104 @@
           "$other": {
             ".validate": false
           }
+        }
+      },
+      "og": {
+        "$room": {
+          ".read": "auth != null && ($room === 'all' || ($room === 'early' && auth.token.rootOwner === true))",
+          "chat": {
+            "$ch": {
+              ".indexOn": ["t"],
+              "$id": {
+                ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((!newData.exists() && (data.child('u').val() === auth.token.n || auth.token.r >= 2 || data.child('t').val() < now - 604800000)) || (newData.exists() && data.exists() && data.child('u').val() === auth.token.n && !data.child('k').exists()) || (newData.exists() && !data.exists() && newData.parent().parent().parent().child('last/' + auth.token.n + '/i').val() === $ch + '/' + $id && (!root.child('monthly/og/' + $room + '/last/' + auth.token.n + '/t').exists() || root.child('monthly/og/' + $room + '/last/' + auth.token.n + '/t').val() < now - 900)))",
+                ".validate": "$ch.matches(/^(updates|general|off-topic|introductions|rolls|t[A-Za-z0-9]{1,20})$/) && $id.length <= 24 && newData.hasChildren(['u', 't', 'v', 'x']) && (newData.child('k').val() === 'up') === ($ch === 'updates') && (newData.child('k').val() === 'roll') === ($ch === 'rolls') && ($ch !== 'updates' || newData.child('x').val().matches(/^[0-9.]{3,6}$/)) && ($ch !== 'rolls' || newData.child('x').val().length <= 60) && newData.getPriority() === null",
+                "u": { ".validate": "newData.val() === auth.token.n && newData.getPriority() === null" },
+                "t": { ".validate": "(data.exists() ? newData.val() === data.val() : newData.val() === now) && newData.getPriority() === null" },
+                "v": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 40 && newData.getPriority() === null" },
+                "x": { ".validate": "newData.isString() && newData.val().length <= 500 && newData.getPriority() === null" },
+                "k": { ".validate": "newData.isString() && newData.val().matches(/^(up|st|poll|th|roll)$/) && (!data.parent().exists() || newData.val() === data.val()) && newData.getPriority() === null" },
+                "r": { ".validate": "newData.isString() && newData.val().length <= 24 && newData.getPriority() === null" },
+                "e": { ".validate": "newData.val() === true && newData.getPriority() === null" },
+                "d": {
+                  ".validate": "(newData.hasChildren() || (newData.isString() && newData.val().length <= 12)) && newData.getPriority() === null",
+                  "o": {
+                    "$n": { ".validate": "$n.matches(/^[0-3]$/) && newData.isString() && newData.val().length <= 40 && newData.getPriority() === null" }
+                  },
+                  "i": { ".validate": "newData.isString() && newData.val().matches(/^t[A-Za-z0-9]{1,20}$/) && newData.getPriority() === null" },
+                  "n": { ".validate": "newData.isString() && newData.val().length <= 40 && newData.getPriority() === null" },
+                  "$other": { ".validate": false }
+                },
+                "$other": { ".validate": false }
+              }
+            }
+          },
+          "like": {
+            "$ch": {
+              "$id": {
+                ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && !newData.exists() && !root.child('monthly/og/' + $room + '/chat/' + $ch + '/' + $id).exists()",
+                "$emo": {
+                  "$name": {
+                    ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.n === $name && (!newData.exists() || root.child('monthly/og/' + $room + '/chat/' + $ch + '/' + $id).exists())",
+                    ".validate": "newData.val() === true && $emo.matches(/^[a-z0-9_-]{1,24}$/) && newData.getPriority() === null"
+                  }
+                }
+              }
+            }
+          },
+          "vote": {
+            "$ch": {
+              "$id": {
+                ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && !newData.exists() && !root.child('monthly/og/' + $room + '/chat/' + $ch + '/' + $id).exists()",
+                "$name": {
+                  ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.n === $name && (!newData.exists() || root.child('monthly/og/' + $room + '/chat/' + $ch + '/' + $id).child('k').val() === 'poll')",
+                  ".validate": "newData.isNumber() && (newData.val() === 0 || newData.val() === 1 || newData.val() === 2 || newData.val() === 3) && newData.getPriority() === null"
+                }
+              }
+            }
+          },
+          "last": {
+            "$name": {
+              ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.n === $name && newData.exists()",
+              ".validate": "newData.hasChildren(['t', 'i']) && newData.getPriority() === null",
+              "t": { ".validate": "newData.val() === now && newData.getPriority() === null" },
+              "i": { ".validate": "newData.isString() && newData.val().length <= 50 && newData.getPriority() === null" },
+              "$other": { ".validate": false }
+            }
+          },
+          "here": {
+            "$name": {
+              ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.n === $name",
+              ".validate": "newData.hasChildren(['v', 'n', 's', 'c', 't']) && newData.getPriority() === null",
+              "v": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 40 && newData.getPriority() === null" },
+              "n": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 200 && newData.getPriority() === null" },
+              "t": { ".validate": "newData.val() === now && newData.getPriority() === null" },
+              "s": { ".validate": "newData.isString() && newData.val().length <= 60 && newData.getPriority() === null" },
+              "c": { ".validate": "newData.isString() && newData.val().length <= 20 && newData.getPriority() === null" },
+              "p": { ".validate": "newData.isString() && newData.val().matches(/^#[0-9a-fA-F]{6}$/) && newData.getPriority() === null" },
+              "r": { ".validate": "newData.isString() && newData.val().length <= 20 && newData.getPriority() === null" },
+              "rc": { ".validate": "newData.isString() && newData.val().matches(/^#[0-9a-fA-F]{6}$/) && newData.getPriority() === null" },
+              "$other": { ".validate": false }
+            }
+          },
+          "emo": {
+            "$name": {
+              ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.n === $name",
+              ".validate": "newData.hasChildren(['n', 'd']) && newData.getPriority() === null",
+              "n": { ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_-]{2,24}$/) && newData.getPriority() === null" },
+              "d": { ".validate": "newData.isString() && newData.val().matches(/^[0-9]{5}$/) && newData.getPriority() === null" },
+              "$other": { ".validate": false }
+            }
+          },
+          "fx": {
+            ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.rootOwner === true",
+            ".validate": "newData.hasChildren(['w', 't']) && newData.getPriority() === null",
+            "w": { ".validate": "newData.isString() && newData.val().length <= 10 && newData.getPriority() === null" },
+            "t": { ".validate": "newData.val() === now && newData.getPriority() === null" },
+            "x": { ".validate": "newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" },
+            "n": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && newData.getPriority() === null" },
+            "$other": { ".validate": false }
+          },
+          "$other": { ".validate": false }
         }
       },
       "$other": {

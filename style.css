@@ -3702,6 +3702,7 @@ body.quick-delete-armed #messages .msg-line:hover .msg-hover-actions { display: 
 .fg-sub { margin: 0; color: var(--text-muted); font-size: 15px; }
 .fg-grid { display: grid; gap: 16px; }
 .fg-overlay { position: fixed; inset: 0; z-index: 200; display: flex; background: var(--bg-deepest, #000); }
+.fg-arcade .gg-visit-btn, .fg-arcade .gg-shoptab[data-tab="trades"] { display: none; }   /* (a game played inside another one: no visits, no trades) */
 .fg-overlay[hidden] { display: none; }
 .fg-window {
   display: flex; flex-direction: column; overflow: hidden; width: 100%; height: var(--mobile-viewport-height, 100%);

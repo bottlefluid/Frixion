@@ -25104,7 +25104,7 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // let a place be read that the ones before them didn't. Both change here with the files. (After a change to database.rules.json:
 // raise rulesVersion there, and write 'rulesVersion/<it>' here.
 // The Publish Rules button puts the file online, and never one with a lower rulesVersion than the live one)
-const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/500';
+const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/501';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
@@ -28780,6 +28780,7 @@ function avatarBox(u, size) {
 // Games write Toblox-shaped changes. `coins` is the Orb balance: what a game paid out goes to the server (queueEarn(),
 // v4.57), what it cost comes off right here, and everything else is stored under `tb`.
 async function dbUpdateUser(uid, changes, idle) {   // (idle: only what Cookie Clicker baked while it's closed, see GAME_SYNC)
+  if (arcade) { if (uid === myUid) { const paid = 'coins' in changes ? Math.round(changes.coins - settledOrbs) : 0; Object.assign(UC, changes); settledOrbs = UC.coins; arcade.tell({ ...UC }, paid); } return; }
   const update = {}, stamps = [];
   for (const [key, val] of Object.entries(changes)) if (key !== 'coins' && val !== undefined) update['tb.' + key] = val;   // (no best yet: nothing to save)
   let spend = 0;
@@ -28829,7 +28830,7 @@ const GAME_REDRAW = {
   su: () => { if (currentGameId !== 'sudoku') return; const sel = suState ? suState.sel : -1; renderSudoku(); if (suState) { suState.sel = sel; suDraw(); } },
 };
 function syncGames(tb) {
-  if (!tb) return;
+  if (!tb || arcade) return;
   for (const k of GAME_BESTS) if (Number(tb[k]) > (Number(UC[k]) || 0)) UC[k] = tb[k];
   if (tb.memoryBest > 0 && !(UC.memoryBest <= tb.memoryBest && UC.memoryBest > 0)) UC.memoryBest = tb.memoryBest;   // (fewer moves is better)
   if (typeof tb.mazeClr === 'string' && tb.mazeClr !== UC.mazeClr) {   // (one character a level: cleared on either counts)
@@ -28853,6 +28854,7 @@ function syncGames(tb) {
 // Called from the profile snapshot: load saved game state once per login, then
 // keep the Orb balance in step with the profile (Premium purchases, gifts, etc.).
 function syncGameState(profile) {
+  if (arcade && gameStateOwner === myUid) return;   // (arcadeEnd does it)
   if (gameStateOwner !== myUid) {
     gameStateOwner = myUid;
     Object.keys(UC).forEach(k => delete UC[k]);
@@ -28872,7 +28874,7 @@ function stopGameEngines() {
 }
 
 function refreshCaps() {
-  document.querySelectorAll('.fg-orbs').forEach(e => { e.textContent = UC.coins >= COINS_TOP ? orbsLabel(myProfile) : fmtOrbs(UC.coins); });
+  document.querySelectorAll('.fg-orbs').forEach(e => { e.textContent = UC.coins >= COINS_TOP && !arcade ? orbsLabel(myProfile) : fmtOrbs(UC.coins); });
   updateEarnLeft();
 }
 
@@ -28921,9 +28923,9 @@ async function orbsCall(route, body, o) {   // (o: more fetch options)
 // Orbs still on their way to the server count in the balance games show.
 function pendingOrbs() { return earnFor === myUid ? earnQueued + (earnBatch ? earnBatch.n : 0) : 0; }
 // Enough Orbs for something that costs n? (Infinite Orbs from the Owner panel always are, v4.64.)
-function hasOrbsFor(n) { return !!(myProfile && (hasInfiniteOrbs(myProfile) || (myProfile.orbs || 0) + pendingOrbs() >= n)); }
+function hasOrbsFor(n) { return arcade ? UC.coins >= n : !!(myProfile && (hasInfiniteOrbs(myProfile) || (myProfile.orbs || 0) + pendingOrbs() >= n)); }
 function settleOrbs() {
-  if (!myProfile || gameStateOwner !== myUid) return;
+  if (!myProfile || gameStateOwner !== myUid || arcade) return;
   UC.coins = settledOrbs = gameCoins(myProfile);
   refreshCaps();
 }
@@ -28999,6 +29001,7 @@ async function earnRoom() {
 // orbDays/<you> when the page opens (at most once a minute) and keeps up from the server's answers after that.
 function updateEarnLeft() {
   const els = document.querySelectorAll('.fg-left-text');
+  if (arcade) { els.forEach(e => { e.textContent = 'These Orbs stay in the game you came from.'; }); return; }
   if (!els.length || !myProfile) return;
   const day = new Date().toISOString().slice(0, 10), cap = earnCap();
   const got = earnGotKnown && earnGotKnown.day === day ? earnGotKnown.got : 0, left = Math.max(0, cap - got - pendingOrbs());
@@ -29995,6 +29998,7 @@ let ggPressUntil=0;
 let ggVisit=null, ggVisitTimer=0;   // { name, display, data } while you're looking at someone's garden
 const ggVisitedNames=new Set();
 function ggVisitAsk(){
+  if(arcade) return;
   confirmAction({ title:'Visit a Garden', body:'Enter the username of the garden\'s owner.', danger:false, confirmLabel:'Visit',
     input:{ placeholder:'Username', maxLength:40 }, onConfirm: typed=>ggVisitGarden(String(typed||'').trim()) });
 }
@@ -30120,6 +30124,7 @@ const GG_TRADE_KINDS_MOST=20, GG_TRADE_MOST=999;   // the most a side can hold: 
 let ggTradeSel={side:null,keys:new Set()};   // (#144) the items picked by clicking them; one side at a time
 const GG_TRADE_DESC='Pick how many of each to give and get. What you give is held in the trade until they accept or decline.';
 async function ggOpenTrade(name,counterOf){
+  if(arcade) return;
   name=String(name||'').trim().replace(/^@/,'');
   if(!name||!UC) return;
   if(name===myUid){ showToast('You can\'t trade with yourself.'); return; }
@@ -31797,7 +31802,7 @@ function bbMenu(){
 }
 
 // ---- a game left in the middle is kept on this device ----
-const bbKey=()=>'frixion_bb_'+myUid;
+const bbKey=()=>'frixion_bb_'+(arcade?'in_':'')+myUid;
 function bbKeep(){
   const s=bbState; if(!s) return;
   try{
@@ -33111,6 +33116,7 @@ function openGame(id) {
   if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
   if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
   close3dGames();   // (it would start behind it)
+  if (arcade) closeGame();
   ensureGameWindow();
   gameBotSet(false);
   GAME_CLEANUPS().forEach(fn => fn());
@@ -33135,6 +33141,31 @@ function closeGame() {
   if (pendingOrbs()) flushEarn();
   activityRefresh();
   if (gameWin) { gameWin.hidden = true; gameWin.querySelector('#game-stage').innerHTML = ''; }
+  if (arcade) arcadeEnd();
+}
+
+// ---------- The mini-games inside another game (a limited game can have them) ----------
+// Until the window closes, a game plays with a state of its own instead of the account's, and what it
+// saves or pays goes to tell(state, Orbs), never to the account. baked: seconds Cookie Clicker went on by itself in the meantime.
+let arcade = null;
+function arcadeOpen(id, state, tell, baked) {
+  const game = GAME_TILES.find(g => g.id === id);
+  if (!game || id === 'chess' || !myUid || !myProfile || gameStateOwner !== myUid || arcade) return false;
+  ensureGameWindow(); saveCookies(); stopCookieEngine();
+  arcade = { uc: UC, settled: settledOrbs, tell };
+  UC = { ...gameDefaults(), ...JSON.parse(JSON.stringify(state || {})) }; UC.coins = settledOrbs = Math.max(0, Math.floor(UC.coins || 0));
+  gameWin.classList.add('fg-arcade');
+  if (baked > 0) { const add = cookieCPS() * cookieMult() * baked; UC.cookies = (UC.cookies || 0) + add; UC.cookiesAllTime = (UC.cookiesAllTime || 0) + add; UC.cookiesRun = cookieBaked() + add; }
+  startCookieEngine();
+  const stage = gameWin.querySelector('#game-stage'); stage.innerHTML = ''; stage.scrollTop = 0;
+  gameWin.querySelector('.fg-title').textContent = game.title; gameWin.hidden = false; currentGameId = id; rpcGameStartedAt = Date.now();
+  gameBotSyncUI(); refreshCaps(); game.open(stage);
+  return true;
+}
+function arcadeEnd() {
+  const a = arcade; stopCookieEngine(); a.tell({ ...UC }, 0, true); arcade = null;
+  UC = a.uc; settledOrbs = a.settled; if (gameWin) gameWin.classList.remove('fg-arcade');
+  if (gameStateOwner === myUid && myProfile) { startCookieEngine(); syncGameState(myProfile); }
 }
 
 // ============================================================
@@ -34154,8 +34185,8 @@ async function openMonthly(id, join, early) {   // join: a friend's name, to sta
   closeMonthly();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++mgGen; mgPending = true;
-  if (!gameAsked[id]) GAME_FILES[id] = MONTHLY_FILES + ' ' + g.files.filter(f => !f.includes('?')).map(f => f.replace(/^games\/|\.js$/g, '')).join(' ');
-  askForGame(id);
+  if (!gameAsked[id]) GAME_FILES[id] = (g.flat ? '' : MONTHLY_FILES + ' ') + g.files.filter(f => !f.includes('?')).map(f => f.replace(/^games\/|\.js$/g, '')).join(' ');
+  askForGame(id, g.flat);
   if (!monthlyMods[id]) { monthlyMods[id] = import(g.file); monthlyMods[id].catch(() => { delete monthlyMods[id]; }); }
   mgNow = monthlyMods[id];
   ensureAvatarItems().catch(() => {});   // (the emotes)
@@ -34172,6 +34203,7 @@ async function openMonthly(id, join, early) {   // join: a friend's name, to sta
   });
 }
 function closeMonthly() {
+  if (arcade) closeGame();
   mgGen++; mgPending = false;
   if (mgNow) mgNow.then(m => m.stop()).catch(() => {});
   mgNow = null;
@@ -34204,10 +34236,13 @@ function setGameApi() {
     avatarOf: avatarLookOf,        // (uid, hash): a promise for what someone's avatar wears, only things they own
     avatarItems: avatarItemsFor,   // (ids): a promise for a Map of id to item
     // (uid): a promise for the name on someone's account (staff: the word filter leaves the Owner and Co-Owners alone)
-    personOf: uid => getProfile(uid).then(p => ({ name: displayNameOf(p) || uid, staff: !!(p && (p.owner || p.coowner)) })),
+    personOf: uid => getProfile(uid).then(p => ({ name: displayNameOf(p) || uid, staff: !!(p && (p.owner || p.coowner)), pic: (p && p.avatarUrl) || '', color: (p && p.avatarColor) || '' })),
+    filterText: x => applyMessageFilter(x),
+    updates: () => UPDATES.map(u => ({ v: u.v, date: u.date, title: u.title, notes: u.notes })),
     ...slapApi,
     ocrngCall: (action, body) => orbsCall('ocrng', { ...body, action }),
     unusualCall: (action, body) => orbsCall('unusual', { ...body, action }),
+    arcade: { games: () => GAME_TILES.filter(g => g.id !== 'chess').map(g => ({ id: g.id, title: g.title, art: GAME_ART[g.id] || '' })), open: arcadeOpen, close: () => { if (arcade) closeGame(); } },   // (the mini-games, played with a state of their own)
     monthlyCall: (action, body, o) => orbsCall('monthly', { ...body, action }, o),   // (o: fetch options, keepalive for the last save when the page closes)
     hall: hallApi,
     egg: id => eggFind(id),
@@ -34239,9 +34274,9 @@ const GAME_FILES = {
 // (the limited games' shared part; each game's own files come from the server with its name)
 const MONTHLY_FILES = 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/engine monthly/hand monthly/icons monthly/room monthly/sound monthly/ui monthly/world ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build';
 const gameAsked = {};
-function askForGame(id) {
+function askForGame(id, flat) {
   if (gameAsked[id]) return; gameAsked[id] = true;
-  for (const f of ['https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js', ...GAME_FILES[id].split(' ').map(n => `./games/${n}.js`)]) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f; document.head.appendChild(l); }
+  for (const f of [...(flat ? [] : ['https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js']), ...GAME_FILES[id].split(' ').map(n => `./games/${n}.js`)]) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f; document.head.appendChild(l); }
 }
 function openOcrng(join) {   // join: a friend's name, to start next to them
   if (phoneNo3d()) return;
@@ -34855,7 +34890,7 @@ async function eggHash(answer) {
 // where: what the server looks at, for some of them: { at: the document's path } or { off: minutes ahead of UTC }.
 async function eggFind(id, answer, where) {
   const egg = EGG_BY_ID[id];
-  if (!egg || !myUid || !myProfile || OVERLAY_WINDOW) return;
+  if (!egg || !myUid || !myProfile || OVERLAY_WINDOW || arcade) return;
   const before = { riddle2: 'riddle1', riddle3: 'riddle2' }[id];
   if (before && !eggFoundSet.has(before)) { toast(before === 'riddle1' ? 'Right answer, wrong order. Solve the first riddle first.' : 'Right answer, wrong order. Solve the second riddle first.'); return; }
   const first = !eggFoundSet.has(id);
