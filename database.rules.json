@@ -1,7 +1,7 @@
 {
   "rules": {
     "rulesVersion": {
-      "$v": { ".read": "auth != null && $v === '501'" }
+      "$v": { ".read": "auth != null && $v === '502'" }
     },
     "presence": {
       ".read": "auth != null",
@@ -691,6 +691,151 @@
           "$other": {
             ".validate": false
           }
+        }
+      },
+      "ogp": {
+        "$room": {
+          "last": {
+            "$name": {
+              ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.n === $name && newData.exists()",
+              ".validate": "newData.hasChildren(['t', 'i']) && newData.getPriority() === null",
+              "t": { ".validate": "newData.val() === now && newData.getPriority() === null" },
+              "i": { ".validate": "newData.isString() && newData.val().length <= 400 && newData.getPriority() === null" },
+              "$other": { ".validate": false }
+            }
+          },
+          "box": {
+            "$name": {
+              ".read": "auth != null && auth.token.n != null && ($room === 'all' || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.n === $name",
+              "$pid": {
+                ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((auth.token.n === $name && ($pid === '_' || !newData.exists() || newData.parent().parent().parent().child('pl/' + $pid).exists())) || (newData.exists() && newData.parent().parent().parent().child('pl/' + $pid).exists() && ($pid === 'd~' + auth.token.n + '~' + $name || $pid === 'd~' + $name + '~' + auth.token.n || ($pid.beginsWith('g~') && newData.parent().parent().parent().child('pl/' + $pid + '/m/' + auth.token.n).exists() && newData.parent().parent().parent().child('pl/' + $pid + '/m/' + $name).exists()))))",
+                ".validate": "$pid.length <= 90 && newData.val() === now && newData.getPriority() === null"
+              }
+            }
+          },
+          "fr": {
+            "$to": {
+              ".read": "auth != null && auth.token.n != null && ($room === 'all' || ($room === 'early' && auth.token.rootOwner === true)) && auth.token.n === $to",
+              "$from": {
+                ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((auth.token.n === $from && (!newData.exists() || (newData.val() === 'y' && newData.parent().parent().parent().child('last/' + auth.token.n + '/t').val() === now && (!root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').exists() || root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').val() < now - 900)) || (newData.val() === 'n' && root.child('monthly/ogp/' + $room).child('fr/' + auth.token.n + '/' + $to).exists()))) || (auth.token.n === $to && !newData.exists()))",
+                ".validate": "newData.isString() && newData.val().matches(/^[yn]$/) && $from !== $to && $to.matches(/^[-A-Za-z0-9_]{1,40}$/) && newData.getPriority() === null"
+              }
+            }
+          },
+          "card": {
+            ".read": "auth != null && auth.token.n != null && ($room === 'all' || ($room === 'early' && auth.token.rootOwner === true))",
+            ".indexOn": ["t"],
+            "$pid": {
+              ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((newData.exists() && ((root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (!root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists() && newData.parent().parent().child('pl/' + $pid + '/o').val() === auth.token.n))) || (!newData.exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || !root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists())))",
+              ".validate": "$pid.beginsWith('s~') && newData.hasChildren(['n', 'c', 'k', 't', 'o']) && newData.getPriority() === null",
+              "n": { ".validate": "newData.isString() && newData.val().length <= 100 && newData.getPriority() === null" },
+              "c": { ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null" },
+              "o": { ".validate": "newData.val() === newData.parent().parent().parent().child('pl/' + $pid + '/o').val() && newData.getPriority() === null" },
+              "k": {
+                ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && data.exists() && newData.exists() && ((($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) || newData.parent().parent().parent().child('pl/' + $pid + '/m/' + auth.token.n).exists())",
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && newData.getPriority() === null"
+              },
+              "t": { ".validate": "newData.isNumber() && newData.val() <= now && newData.getPriority() === null" },
+              "i": { ".validate": "newData.isString() && newData.val().length <= 3000 && newData.getPriority() === null" },
+              "d": { ".validate": "newData.isString() && newData.val().length <= 300 && newData.getPriority() === null" },
+              "$other": { ".validate": false }
+            }
+          },
+          "inv": {
+            "$code": {
+              ".read": "auth != null && auth.token.n != null && ($room === 'all' || ($room === 'early' && auth.token.rootOwner === true))",
+              ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((newData.exists() && newData.parent().parent().child('pl/' + newData.val() + '/o').val() === auth.token.n && (!data.exists() || data.val() === newData.val() || !root.child('monthly/ogp/' + $room).child('pl/' + data.val()).exists()) && newData.parent().parent().child('card/' + newData.val() + '/c').val() === $code && newData.parent().parent().child('last/' + auth.token.n + '/t').val() === now && (!root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').exists() || root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').val() < now - 900)) || (!newData.exists() && data.exists() && (root.child('monthly/ogp/' + $room).child('pl/' + data.val()).child('o').val() === auth.token.n || !root.child('monthly/ogp/' + $room).child('pl/' + data.val()).exists())))",
+              ".validate": "$code.matches(/^[a-z0-9]{3,12}$/) && newData.isString() && newData.val().beginsWith('s~') && newData.val().length <= 50 && newData.getPriority() === null"
+            }
+          },
+          "pl": {
+            "$pid": {
+              ".read": "auth != null && auth.token.n != null && ($room === 'all' || ($room === 'early' && auth.token.rootOwner === true)) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))",
+              ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && !newData.exists() && root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n",
+              ".validate": "$pid.matches(/^(d~[^~]{1,40}~[^~]{1,40}|[gs]~[-A-Za-z0-9_]{1,40})$/) && newData.getPriority() === null",
+              "o": {
+                ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && newData.exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (!root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists() && newData.val() === auth.token.n && newData.parent().parent().parent().child('last/' + auth.token.n + '/t').val() === now && (!root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').exists() || root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').val() < now - 900) && newData.parent().parent().parent().child('last/' + auth.token.n + '/i').val().contains('|' + $pid + '/')))",
+                ".validate": "!$pid.beginsWith('d~') && newData.isString() && newData.parent().child('m/' + newData.val()).exists() && newData.getPriority() === null"
+              },
+              "m": {
+                "$name": {
+                  ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((!newData.exists() && (auth.token.n === $name || ((root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) && root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() !== $name))) || (newData.exists() && (($pid.beginsWith('g~') && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() || (!root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists() && newData.parent().parent().parent().parent().child('pl/' + $pid + '/o').val() === auth.token.n))) || ($pid.beginsWith('s~') && auth.token.n === $name && ((!root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists() && newData.parent().parent().parent().parent().child('pl/' + $pid + '/o').val() === auth.token.n) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() || !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists())))))))",
+                  ".validate": "$name.matches(/^[-A-Za-z0-9_]{1,40}$/) && (newData.val() === now || newData.val() === data.val()) && newData.getPriority() === null"
+                }
+              },
+              "a": {
+                "$name": {
+                  ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (!root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists() && newData.parent().parent().parent().parent().child('pl/' + $pid + '/o').val() === auth.token.n) || (!newData.exists() && (auth.token.n === $name || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))))))",
+                  ".validate": "newData.val() === true && $name.matches(/^[-A-Za-z0-9_]{1,40}$/) && newData.getPriority() === null"
+                }
+              },
+              "b": {
+                "$name": {
+                  ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) && root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() !== $name",
+                  ".validate": "newData.val() === true && $name.matches(/^[-A-Za-z0-9_]{1,40}$/) && newData.getPriority() === null"
+                }
+              },
+              "d": {
+                "$key": {
+                  ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((!newData.exists() && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (newData.parent().parent().parent().parent().child('last/' + auth.token.n + '/t').val() === now && (!root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').exists() || root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').val() < now - 900) && newData.parent().parent().parent().parent().child('last/' + auth.token.n + '/i').val().contains('|' + $pid + '/' + $key + '|'))) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || ($pid.beginsWith('g~') && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (!root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists() && newData.parent().parent().parent().parent().child('pl/' + $pid + '/o').val() === auth.token.n) || ((($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) && $key.matches(/^[te]_/)))",
+                  ".validate": "$key.matches(/^(_|[ckte]_[-A-Za-z0-9_]{4,40})$/) && newData.isString() && newData.val().length <= 30000 && newData.getPriority() === null"
+                }
+              },
+              "at": {
+                "$ch": {
+                  ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) && ((newData.child('t').val() === now && newData.child('u').val() === auth.token.n) || (!newData.exists() && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || $pid.beginsWith('g~') || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))))))",
+                  ".validate": "$ch.matches(/^(_|[ct]_[-A-Za-z0-9_]{4,40})$/) && newData.hasChildren(['t', 'u']) && newData.getPriority() === null",
+                  "t": { ".validate": "newData.val() === now && newData.getPriority() === null" },
+                  "u": { ".validate": "newData.val() === auth.token.n && newData.getPriority() === null" },
+                  "x": { ".validate": "newData.isString() && newData.val().length <= 120 && newData.getPriority() === null" },
+                  "i": { ".validate": "newData.isString() && newData.val().length <= 40 && newData.val().matches(/^[-A-Za-z0-9_]*$/) && newData.getPriority() === null" },
+                  "$other": { ".validate": false }
+                }
+              },
+              "msg": {
+                "$ch": {
+                  "$id": {
+                    ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) && ((!newData.exists() && (data.child('u').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || data.child('t').val() < now - 604800000)) || (newData.exists() && data.exists() && data.child('u').val() === auth.token.n) || (newData.exists() && !data.exists() && newData.parent().parent().parent().parent().parent().child('last/' + auth.token.n + '/i').val() === $pid + '/' + $ch + '/' + $id && newData.parent().parent().parent().parent().parent().child('last/' + auth.token.n + '/t').val() === now && (!root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').exists() || root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').val() < now - 900)))",
+                    ".validate": "$ch.matches(/^(_|[ct]_[-A-Za-z0-9_]{4,40})$/) && $id.matches(/^[-A-Za-z0-9_]{1,40}$/) && newData.hasChildren(['u', 't', 'x']) && newData.getPriority() === null",
+                    "u": { ".validate": "newData.val() === auth.token.n && newData.getPriority() === null" },
+                    "t": { ".validate": "(data.exists() ? newData.val() === data.val() : newData.val() === now) && newData.getPriority() === null" },
+                    "x": { ".validate": "newData.isString() && newData.val().length <= 4000 && newData.getPriority() === null" },
+                    "j": { ".validate": "newData.isString() && newData.val().length <= 30000 && newData.getPriority() === null" },
+                    "e": { ".validate": "newData.val() === true && newData.getPriority() === null" },
+                    "$other": { ".validate": false }
+                  }
+                }
+              },
+              "x": {
+                "$ch": {
+                  "$id": {
+                    ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) && !newData.exists() && !newData.parent().parent().parent().child('msg/' + $ch + '/' + $id).exists()",
+                    "l": {
+                      "$emo": {
+                        "$name": {
+                          ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) && auth.token.n === $name && (!newData.exists() || root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('msg/' + $ch + '/' + $id).exists())",
+                          ".validate": "newData.val() === true && $emo.matches(/^[a-z0-9_-]{1,40}$/) && newData.getPriority() === null"
+                        }
+                      }
+                    },
+                    "v": {
+                      "$name": {
+                        ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) && auth.token.n === $name && (!newData.exists() || root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('msg/' + $ch + '/' + $id).exists())",
+                        ".validate": "newData.isString() && newData.val().matches(/^[0-9,]{1,40}$/) && newData.getPriority() === null"
+                      }
+                    },
+                    "p": {
+                      ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || ($pid.beginsWith('g~') && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())))) && (!newData.exists() || root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('msg/' + $ch + '/' + $id).exists())",
+                      ".validate": "newData.val() === true && newData.getPriority() === null"
+                    },
+                    "$other": { ".validate": false }
+                  }
+                }
+              },
+              "$other": { ".validate": false }
+            }
+          },
+          "$other": { ".validate": false }
         }
       },
       "og": {

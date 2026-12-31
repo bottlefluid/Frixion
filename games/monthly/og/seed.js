@@ -11,7 +11,7 @@ export function start({ v, name, color, pic, docs = {}, store = {}, people = [],
   if (num(v) < 105) d[me].theme = ['default', 'midnight', 'crimson', 'emerald', 'amethyst', 'sunset'].includes(d[me].theme) ? d[me].theme : 'default'; else if (d[me].theme === 'default' || !d[me].theme) d[me].theme = 'dark';
   Object.assign(d[me], { status: d[me].status === 'offline' ? 'online' : d[me].status || 'online', authUid: uid, banned: false, op: num(v) < 450 ? !!d[me].op : false, hideAppPrompt: true }); d['accounts/' + uid] = { username: name };
   for (const [n, c, , p] of people) { d['users/' + n] = { ...person(n, c, p) }; d['accounts/u_' + n] = { username: n }; }
-  const all = [name, ...people.map(p => p[0])]; d['servers/og'] = { name: 'Frixion', ownerId: '-', members: all, memberCount: all.length, inviteCode: 'frixion', createdAt: at(0), ...(d['servers/og'] ? { apps: d['servers/og'].apps || [] } : {}) };
+  const all = [name, ...people.filter(p => !p[4]).map(p => p[0])]; d['servers/og'] = { name: 'Frixion', ownerId: '-', members: all, memberCount: all.length, inviteCode: 'frixion', createdAt: at(0), ...(d['servers/og'] ? { apps: d['servers/og'].apps || [] } : {}) };
   CHANNELS.forEach((c, i) => { d['servers/og/channels/' + c] = { name: c, categoryId: null, autoDelete: false, position: i, createdAt: at(2 + i) }; });
   const on = { online: true, lastChanged: Date.now(), connections: { a: { idle: false, mobile: false, at: Date.now(), seen: Date.now() } } }, pres = {}; for (const [n] of people) { pres[n] = on; pres['u_' + n] = on; }
   return { name, uid, docs: d, live: { presence: pres, ...live }, store: { ...store, frixion_user: name, frixion_app_prompt_off: '1' }, claims: { role: 'authenticated', username: name, n: name, ...(claims || {}) } };
