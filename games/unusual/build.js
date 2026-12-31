@@ -12,7 +12,7 @@ import { createLand } from '../slapfall/land.js';
 
 const { sin, cos, min, max, abs, floor, ceil, hypot, PI } = Math, TAU = PI * 2, clamp = (v, a, b) => max(a, min(b, v));
 // The surfaces. st (where on the surface a point is) counts studs, or whole pieces for the ones with a size (stripes, bricks ...)
-const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23, marble: 24, blocks: 25, sand: 26 }, SIZE = { marble: 6, blocks: 4.6, stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3 };
+const OF = { paint: 0, wood: 1, cloth: 2, carpet: 3, plaster: 4, metal: 5, gloss: 6, stripes: 7, bloom: 8, brick: 9, tile: 10, cow: 11, check: 12, dots: 13, fur: 14, stone: 15, card: 16, quilt: 17, grass: 18, planks: 19, ribs: 20, glass: 21, slats: 22, hazard: 23, marble: 24, blocks: 25, sand: 26, hull: 27, chitin: 28 }, SIZE = { marble: 6, blocks: 4.6, stripes: 2.4, bloom: 3.4, brick: 2.4, tile: 4, check: 1.2, dots: 1.6, quilt: 5, planks: 1.7, ribs: 0.8, slats: 1, hazard: 3, hull: 7, chitin: 6 };
 
 // ---------------- the material ----------------
 export const LOOK = { uAir: { value: new THREE.Color('#fff6e6') }, uDeep: { value: new THREE.Color('#5d564e') }, uSunAt: { value: new THREE.Vector3(0.4, 0.8, 0.45).normalize() }, uLamp: { value: 1 }, uGlow: { value: 1 } };   // what shiny things mirror, and how much the lamps give (0 to 1)
@@ -35,6 +35,8 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
   else if ( k == 19 || k == 22 ) { if ( k == 19 ) c = mix( c, d, h21( vec2( floor( s.y ), floor( s.x / 5.2 + h21( vec2( floor( s.y ), 7.7 ) ) ) ) ) * 0.9 ); c *= 1.0 - 0.6 * step( e.y, 0.03 ); }
   else if ( k == 20 ) c *= 0.72 + 0.42 * smoothstep( 0.1, 0.75, abs( f.x - 0.5 ) * 2.0 ); else if ( k == 23 ) c = mix( c, d, step( 0.5, fract( s.x + s.y ) ) ); else if ( k == 24 && mod( floor( s.x ) + floor( s.y ), 2.0 ) > 0.5 ) c = d;
   else if ( k == 25 ) { vec2 q = vec2( s.x, s.y * 1.9 ); float row = floor( q.y ); q.x += h21( vec2( row, 5.1 ) ) * 7.0; vec2 id = vec2( floor( q.x ), row ); q = fract( q ); c = mix( c, d, h21( id + 1.7 ) ) * ( 1.0 - 0.42 * step( min( min( q.x, 1.0 - q.x ) * 1.9, min( q.y, 1.0 - q.y ) ), 0.06 ) ); }
+  else if ( k == 27 ) { float row = floor( s.y ), w = 0.5 + 0.9 * h21( vec2( row, 3.3 ) ); vec2 q = vec2( s.x * w + h21( vec2( row, 8.8 ) ) * 9.0, s.y ), id = vec2( floor( q.x ), row ); q = fract( q ); c = mix( c, d, step( 0.92, h21( id + 6.1 ) ) ) * ( 0.9 + 0.2 * h21( id + 2.2 ) ) * ( 1.0 - 0.34 * step( min( min( q.x, 1.0 - q.x ) / w, min( q.y, 1.0 - q.y ) ), 0.018 ) ); }
+  else if ( k == 28 ) { float l = abs( fract( s.y * 2.0 + vn( s * 1.3 ) * 0.7 ) - 0.5 ) * 2.0; c *= 0.62 + 0.42 * smoothstep( 0.0, 0.5, l ); }
   return;
 #endif
 #ifdef LITE
@@ -43,6 +45,10 @@ void surface( int k, vec2 s, vec3 o, inout vec3 c, vec3 d, inout float gloss, in
   if ( k == 1 ) { c = wood( c, s ); gloss = 0.16; return; }
   // pressed sand: layers from the bucket, grains, dry spots (two) and a dark crumb here and there
   if ( k == 26 ) { float y = o.y * 1.7 + ( vn( vec2( s.x * 0.35, s.y * 0.2 ) ) - 0.5 ) * 1.6; c = mix( c, d, smoothstep( 0.4, 0.8, vn( s * 0.55 ) ) * 0.6 ); c *= 1.0 + ( vn( vec2( y, 3.7 ) ) - 0.5 ) * 0.13 + ( vn( s * 2.6 ) - 0.5 ) * 0.12 + ( vn( s * 17.0 ) - 0.5 ) * 0.34 * fine( s * 17.0 ); c *= 1.0 - 0.3 * smoothstep( 0.86, 0.95, vn( s * 11.0 + 4.0 ) ) * fine( s * 11.0 ); return; }
+  // plates of a ship: every row cut differently, some of another color (two), seams, rivets and streaks
+  if ( k == 27 ) { float row = floor( s.y ), w = 0.5 + 0.9 * h21( vec2( row, 3.3 ) ); vec2 q = vec2( s.x * w + h21( vec2( row, 8.8 ) ) * 9.0, s.y ), id = vec2( floor( q.x ), row ), f = fract( q ), e = vec2( min( f.x, 1.0 - f.x ) / w, min( f.y, 1.0 - f.y ) ); float m = min( e.x, e.y ), h = h21( id + 6.1 ); c = mix( c, d, step( 0.92, h ) ); c *= 0.91 + 0.18 * h21( id + 2.2 ); c *= 1.0 + ( vn( vec2( s.x * 7.0, s.y * 0.9 + h * 9.0 ) ) - 0.5 ) * 0.16 * fine( vec2( s.x * 7.0, s.y ) ) + ( vn( s * 1.6 ) - 0.5 ) * 0.08; float g = 1.0 - edge( 0.013, m ); vec2 rv = vec2( abs( fract( ( e.x < e.y ? f.y : f.x / w ) * 9.0 ) - 0.5 ) / 9.0, m - 0.045 ); c *= 1.0 - 0.3 * ( 1.0 - edge( 0.011, length( rv ) ) ) * fine( s * 9.0 ); c *= 1.0 + 0.1 * ( 1.0 - smoothstep( 0.013, 0.035, m ) ); c = mix( c, c * 0.42, g ); gloss = 0.34 * ( 1.0 - g ); return; }
+  // the shell of something alive: ridges, a wet shine, pale specks (two)
+  if ( k == 28 ) { float n = vn( s * 1.3 ), l = abs( fract( s.y * 2.0 + n * 0.7 + s.x * 0.12 ) - 0.5 ) * 2.0; c *= 0.55 + 0.5 * smoothstep( 0.0, 0.42, l ); c = mix( c, d, smoothstep( 0.66, 0.9, vn( s * 3.1 + 5.0 ) ) * 0.42 * fine( s * 3.1 ) ); c *= 1.0 + ( vn( s * vec2( 5.0, 13.0 ) ) - 0.5 ) * 0.28 * fine( s * 13.0 ); gloss = 0.5 * smoothstep( 0.15, 0.6, l ); return; }
   if ( k == 2 ) { vec2 q = s * 7.0; c *= 1.0 + ( sin( q.x * 6.283 ) * sin( q.y * 6.283 ) * 0.09 * fine( q * 2.0 ) ) + ( vn( s * 2.4 ) - 0.5 ) * 0.12; return; }
   if ( k == 3 ) { c *= 1.0 + ( vn( s * 11.0 ) - 0.5 ) * 0.34 * fine( s * 11.0 ) + ( vn( s * 0.7 ) - 0.5 ) * 0.13; return; }
   if ( k == 4 ) { c *= 1.0 + ( vn( s * 0.55 ) - 0.5 ) * 0.075 + ( vn( s * 7.0 ) - 0.5 ) * 0.06 * fine( s * 7.0 ); return; }
@@ -272,8 +278,8 @@ export function createKit({ still = false, low = false, solids = new Solids(), w
         for (let i = 0; i < I; i++) for (let j = 0; j < 2; j++) { const q = first + i * 3 + j; quadI(q, q + 3, q + 4, q + 1, side < 0); } } return K;
     },
     geo(g, x, y, z, color, o = {}) {
-      if (g.index) { const h = g.toNonIndexed(); g.dispose(); g = h; } begin(color, o); place(x, y, z, o); const p = g.attributes.position, q = g.attributes.normal, first = bag.nv, S = Array.isArray(o.s) ? o.s : [o.s || 1, o.s || 1, o.s || 1];
-      for (let i = 0; i < p.count; i++) { const a = p.getX(i) * S[0], b = p.getY(i) * S[1], c = p.getZ(i) * S[2], nx = q.getX(i) / S[0], ny = q.getY(i) / S[1], nz = q.getZ(i) / S[2], [s, t] = abs(nz) >= abs(nx) && abs(nz) >= abs(ny) ? [a, b] : abs(ny) > abs(nx) ? [a, c] : [c, b]; v(a, b, c, nx, ny, nz, s, t); } for (let i = 0; i < p.count; i += 3) bag.tri(first + i, first + i + 1, first + i + 2);
+      if (g.index) { const h = g.toNonIndexed(); g.dispose(); g = h; } begin(color, o); place(x, y, z, o); const p = g.attributes.position, q = g.attributes.normal, uv = o.uv && g.attributes.uv, first = bag.nv, S = Array.isArray(o.s) ? o.s : [o.s || 1, o.s || 1, o.s || 1];
+      for (let i = 0; i < p.count; i++) { const a = p.getX(i) * S[0], b = p.getY(i) * S[1], c = p.getZ(i) * S[2], nx = q.getX(i) / S[0], ny = q.getY(i) / S[1], nz = q.getZ(i) / S[2], [s, t] = uv ? [uv.getX(i), uv.getY(i)] : abs(nz) >= abs(nx) && abs(nz) >= abs(ny) ? [a, b] : abs(ny) > abs(nx) ? [a, c] : [c, b]; v(a, b, c, nx, ny, nz, s, t); } for (let i = 0; i < p.count; i += 3) bag.tri(first + i, first + i + 1, first + i + 2);
       g.computeBoundingBox(); const b = g.boundingBox; b.getCenter(V).multiply(S3(S)).applyMatrix4(M); const e = [...m]; e[12] = V.x; e[13] = V.y; e[14] = V.z; b.getSize(V); if (o.shade !== false) note(0, V.x * S[0] / 2, V.y * S[1] / 2, V.z * S[2] / 2, e); g.dispose(); return K;
     },
     // counter-clockwise from the side it's seen from

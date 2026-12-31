@@ -23,6 +23,7 @@ import * as city from '../../games/monthly/city/rules.js';
 import * as egg from '../../games/monthly/egg/rules.js';
 import * as heist from '../../games/monthly/heist/rules.js';
 import * as sand from '../../games/monthly/sand/rules.js';
+import * as space from '../../games/monthly/space/rules.js';
 
 const at = (month, day = 1, summer = month > 2 && month < 11) => Date.UTC(month > 12 ? 2028 : 2027, (month - 1) % 12, day, summer && !(month === 3 && day < 14) ? 4 : 5);   // midnight in New York
 export const GAMES = [
@@ -32,7 +33,7 @@ export const GAMES = [
   { id: 'egg', month: 4, name: 'Egg Roll', text: 'Roll an Easter egg down 40 tracks without breaking it, bring the chicks home and paint its shell.', open: at(3, 28), close: at(5), rules: egg, files: ['egg.js?v=1', 'windows.js', 'rules.js', 'tracks.js', 'course.js', 'roll.js', 'movers.js', 'way.js', 'shell.js', 'nature.js', 'props.js', 'scene.js', 'farm.js', 'long.js', 'sounds.js', 'egg.css?v=1'] },
   { id: 'heist', month: 5, friends: 5, name: 'Ten Vaults', text: 'Break into ten places at night, from a small bank to the Central Reserve, and fill your hideout, alone or with up to 5 friends.', open: at(5), close: at(6), rules: heist, files: ['heist.js?v=1', 'windows.js', 'rules.js', 'plan.js', 'banks.js', 'outs.js', 'build.js', 'things.js', 'fit.js', 'crew.js', 'sim.js', 'view.js', 'locks.js', 'hideout.js', 'gear.js', 'sounds.js', 'heist.css?v=1'] },
   { id: 'sand', month: 6, name: 'Sand Kingdom', text: 'Build a sandcastle on a real beach, as big as a toy yourself, and hold it every evening when the crabs come with the tide.', open: at(6), close: at(7), rules: sand, files: ['sand.js?v=1', 'windows.js', 'rules.js', 'beach.js', 'castle.js', 'machines.js', 'foes.js', 'props.js', 'finds.js', 'shore.js', 'pool.js', 'sim.js', 'view.js', 'gear.js', 'sounds.js', 'sand.css?v=1'] },
-  { id: 'space', month: 7, name: 'The spaceship', open: at(7), close: at(8) }, { id: 'og', month: 8, name: 'OG Frixion', open: at(8), close: at(9) },
+  { id: 'space', month: 7, friends: 5, name: 'Last Orbit', text: 'Fly your own ship through eight rings around a black hole, shoot down the aliens in your way and board the stations they took, alone or with up to 5 friends.', open: at(7), close: at(8), rules: space, files: ['space.js?v=1', 'rules.js', 'fight.js', 'foot.js', 'decks.js', 'places.js', 'view.js', 'sky.js', 'craft.js', 'bosses.js', 'walkers.js', 'seats.js', 'inside.js', 'windows.js', 'sounds.js', 'space.css?v=1'] }, { id: 'og', month: 8, name: 'OG Frixion', open: at(8), close: at(9) },
 ];
 const DECEMBER = at(12), END = at(13), GRACE = 3600000, MOST = 60000, TOP = 100, MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August'];
 const endOf = (g, now) => (now >= DECEMBER ? END : g.close), openAt = (g, now) => !!g.rules && ((now >= g.open && now < g.close) || (now >= DECEMBER && now < END));
