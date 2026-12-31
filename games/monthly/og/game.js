@@ -9,7 +9,7 @@ import { openPage, ahead } from './page.js';
 import { start, person as personDoc, num as vnum, CHANNELS, COLORS } from './seed.js';
 import { createTasks, PROBE } from './tasks.js';
 import { createChat } from './chat.js';
-import { createPlaces, hexOf, emoOf, text } from './places.js';
+import { createPlaces, hexOf, emoOf, text, older, newer } from './places.js';
 import { PANELS, panelAct } from './panels.js';
 let G = null; const API = () => window.FrixionGameAPI, PAY = 250;   // (this game's own Orbs for a task)
 const newS = () => ({ lines: 1, n: {}, sets: {}, docs: {}, store: {}, gift: 0, sound: true }), store = () => `monthly.og2${G.early ? '.e' : ''}.${G.name}`, ME = () => 'users/' + G.name;
@@ -49,7 +49,7 @@ function tick() {
 // ---------- an old version on the screen ----------
 export const run = (x, d) => { const g = G, id = 'a' + (g.runs = (g.runs || 0) + 1); if (!g.page) return Promise.resolve(null); return new Promise(r => { g.did.set(id, r); g.page.send('do', { x, d, id }); setTimeout(() => { if (g.did.delete(id)) r(null); }, 4000); }); };
 function boot(text, i) { const o = $('.og-boot'); if (o) o.remove(); const b = el(`<div class="og-boot"><span class="og-logo">${LOGO}</span><b>Frixion${i === undefined ? '' : ' ' + V(i)}</b><small>${esc(text)}</small><span class="og-prog"><i></i></span></div>`); $('.og-page').append(b); return b; }
-const chatDocs = () => { const o = {}; for (const [c, l] of G.msgs) for (const [id, m] of l) o[`servers/og/channels/${c}/messages/${id}`] = m; return o; }, folk = () => [...G.people].filter(([n]) => n !== G.name).map(([n, p]) => [n, p.color, n, p.pic, p.out]), placeDocs = () => (G.places && G.places.live ? G.places.docs() : {});
+const ver = () => vnum(V(G.view)), chatDocs = () => { const o = {}; for (const [c, l] of G.msgs) for (const [id, m] of l) o[`servers/og/channels/${c}/messages/${id}`] = older(ver(), m); return o; }, folk = () => [...G.people].filter(([n]) => n !== G.name).map(([n, p]) => [n, p.color, n, p.pic, p.out]), placeDocs = () => (G.places && G.places.live ? G.places.docs() : {});
 const alive = n => ({ online: true, lastChanged: Date.now(), connections: { a: { idle: false, mobile: false, at: Date.now(), seen: Date.now() } }, ...(n ? {} : {}) });
 export async function open(i, quietly) {
   const g = G; if (!g || g.opening) return; g.opening = true; g.up = false; const gen = g.gen = (g.gen || 0) + 1; shut(true); const b = boot(quietly || 'Opening', i); if (g.page) { g.page.close(); g.page = null; } g.view = i; K.c = i; bar(); const v = V(i);
@@ -100,14 +100,14 @@ export function gifts() { const g = G, n = (g.v.gift || 0) - (g.S.gift || 0); if
 const raw = x => String(x || '').trim().slice(0, 500), clean = x => text(x || '', 500), chap = () => Math.min(40, Math.floor(G.v.c * 40 / (ALL - 1))), at = (c, id) => `servers/og/channels/${c}/messages/${id}`, once = (k, t) => { if (!G.said[k]) { G.said[k] = 1; toast(t); } };
 // a message of a shared channel changed in the old page. Returns whether it counts for the tasks
 function shared(c, id, w) {
-  const g = G, l = g.msgs.get(c), was = l.get(id), back = () => put({ [at(c, id)]: was || null }), live = g.chat && !g.lost;
+  const g = G, l = g.msgs.get(c), was = l.get(id), back = () => put({ [at(c, id)]: older(ver(), was) || null }), live = g.chat && !g.lost;
   if (w.v === null) { if (!was) return false; if (was.uid !== g.name && !g.staff) { back(); once('del', 'Only your own messages can be deleted in the shared channels.'); return false; } l.delete(id); if (live) g.chat.remove(c, id).catch(() => { l.set(id, was); back(); }); return false; }
   if (!was) {
     if (w.v.uid !== g.name) return true; const x = raw(w.v.text); l.set(id, w.v); g.sent.add(id);
     if (!x) { once('pic', 'Pictures, stickers and polls stay on your own screen. The others see text.'); return true; } if (w.v.poll) once('pic', 'Polls stay on your own screen. The others see text.'); if (!live) { once('lost', 'The others can\'t be reached right now. Your messages stay on your own screen.'); return true; }
     const r = w.v.replyTo && String(w.v.replyTo.id || ''); g.chat.send(c, { v: chap(), x: api1(x), ...(r && r.length <= 24 ? { r } : {}) }, id).catch(() => { if (G !== g) return; l.delete(id); put({ [at(c, id)]: null }); sfx('bad'); toast('That was too fast. Wait a second and send it again.'); }); return true;
   }
-  if (w.v.uid === g.name && w.v.text !== was.text) { const x = raw(w.v.text); if (x && live) g.chat.edit(c, id, api1(x)).catch(() => {}); } else if (w.v.uid !== g.name && w.v.text !== was.text) { back(); return false; }
+  w = { ...w, v: newer(ver(), was, w.v) }; if (w.v.uid === g.name && w.v.text !== was.text) { const x = raw(w.v.text); if (x && live) g.chat.edit(c, id, api1(x)).catch(() => {}); } else if (w.v.uid !== g.name && w.v.text !== was.text) { back(); return false; }
   const my = d => Object.entries((d && d.reactions) || {}).filter(([, a]) => Array.isArray(a) && a.includes(g.name)).map(([e]) => e), a = my(was), b = my(w.v); if (live) for (const e of new Set([...a, ...b])) { const y = b.includes(e), k = hexOf(e); if (y !== a.includes(e) && k.length <= 24 && !/^:/.test(e)) g.chat.like(c, id, k, y).catch(() => {}); } l.set(id, w.v); return true;
 }
 const api1 = x => { try { return String(API().filterText(x) || x); } catch (e) { return x; } };
@@ -117,15 +117,15 @@ function person(n, out) { const g = G; if (!n || n === g.name) return; const was
 function crowd() { const g = G; clearTimeout(g.crowdT); g.crowdT = setTimeout(() => { if (G !== g || !g.page) return; const d = start({ v: V(g.view), name: g.name, color: g.color, docs: {}, people: folk() }).docs, o = { 'servers/og': d['servers/og'] }, p = {}; for (const [n] of g.people) { o['users/' + n] = d['users/' + n]; o['accounts/u_' + n] = d['accounts/u_' + n]; const v = g.here.has(n) ? alive() : null; p['presence/' + n] = v; p['presence/u_' + n] = v; } put(o); g.page.send('live', p); }, 400); }
 function connect() {
   const g = G, { rtdb, firebase } = API(); if (!rtdb || !firebase) return; const doc = (c, id, m) => { const l = g.msgs.get(c), r = m.r && l.get(m.r), old = l.get(id); return { text: c === 'updates' ? `Installed Frixion ${/^[0-9.]+$/.test(m.x) ? m.x : ''}` : api1(clean(m.x)), uid: m.u, username: m.u, createdAt: { $t: m.t }, reactions: (old && old.reactions) || {}, ...(m.e ? { edited: true } : {}), ...(r ? { replyTo: { id: m.r, uid: r.uid, username: r.username, text: String(r.text).slice(0, 120) } } : {}) }; };
-  const show = (c, id, m, news) => { if (!m || typeof m.u !== 'string' || !g.msgs.has(c) || g.blocked && g.blocked.has(m.u)) return; const l = g.msgs.get(c); if (news && g.sent.has(id) && l.has(id)) return; person(m.u); const d = doc(c, id, m); l.set(id, l.has(id) && m.u === g.name ? { ...l.get(id), ...d } : d); if (l.size > 80) { const k = l.keys().next().value; l.delete(k); } put({ [at(c, id)]: l.get(id) }); };
+  const show = (c, id, m, news) => { if (!m || typeof m.u !== 'string' || !g.msgs.has(c) || g.blocked && g.blocked.has(m.u)) return; const l = g.msgs.get(c); if (news && g.sent.has(id) && l.has(id)) return; person(m.u); const d = doc(c, id, m); l.set(id, l.has(id) && m.u === g.name ? { ...l.get(id), ...d } : d); if (l.size > 80) { const k = l.keys().next().value; l.delete(k); } put({ [at(c, id)]: older(ver(), l.get(id)) }); };
   g.chat = createChat({ rtdb, firebase, room: g.room, name: g.name, on: {
     add: (c, id, m) => show(c, id, m, true), change: (c, id, m) => show(c, id, m), gone: (c, id) => { const l = g.msgs.get(c); if (l && l.delete(id)) put({ [at(c, id)]: null }); },
-    likes: (c, id, o) => { const l = g.msgs.get(c), m = l && l.get(id); if (!m) { (g.early1 || (g.early1 = new Map())).set(c + id, o); return; } const r = {}; for (const [k, v] of Object.entries(o || {})) { const e = emoOf(k), n = Object.keys(v || {}); if (e && n.length) r[e] = n; } const own = Object.fromEntries(Object.entries(m.reactions || {}).filter(([e]) => /^:/.test(e))); m.reactions = { ...own, ...r }; put({ [at(c, id)]: m }); },
+    likes: (c, id, o) => { const l = g.msgs.get(c), m = l && l.get(id); if (!m) { (g.early1 || (g.early1 = new Map())).set(c + id, o); return; } const r = {}; for (const [k, v] of Object.entries(o || {})) { const e = emoOf(k), n = Object.keys(v || {}); if (e && n.length) r[e] = n; } const own = Object.fromEntries(Object.entries(m.reactions || {}).filter(([e]) => /^:/.test(e))); m.reactions = { ...own, ...r }; put({ [at(c, id)]: older(ver(), m) }); },
     here: all => { g.here = new Map(all); g.here.delete(g.name); for (const n of g.here.keys()) person(n); crowd(); }, fx: d => fx(d), lost: () => { g.lost = true; }, line: y => { if (y) { g.lost = false; here(); } },
   } }); g.chat.show(CHANNELS); here();
   const under = id => Object.keys(g.S.docs).filter(p => p === 'servers/' + id || p.startsWith(`servers/${id}/`)), KIND = { channels: 'c_', categories: 'k_' };
   g.places = createPlaces({ rtdb, firebase, room: g.room, name: g.name, wiped: g.wiped || 0, on: {
-    put, person: (n, out) => person(n, out), filter: api1, doc: p => g.S.docs[p] || null, say: (t, bad) => { if (G !== g) return; if (bad) sfx('bad'); toast(t); }, keep: (p, v) => { g.S.docs[p] = v; touch(); }, forget: id => { for (const p of under(id)) delete g.S.docs[p]; touch(); },
+    ver, put, person: (n, out) => person(n, out), filter: api1, doc: p => g.S.docs[p] || null, say: (t, bad) => { if (G !== g) return; if (bad) sfx('bad'); toast(t); }, keep: (p, v) => { g.S.docs[p] = v; touch(); }, forget: id => { for (const p of under(id)) delete g.S.docs[p]; touch(); },
     me: f => { const d = g.S.docs[ME()]; if (!d) return; Object.assign(d, f); put({ [ME()]: d }); touch(); },
     own: () => Object.entries(g.S.docs).filter(([p, d]) => /^servers\/[^/]+$/.test(p) && p !== 'servers/og' && d.ownerId === g.name).map(([p, d]) => [p.slice(8), d, under(p.slice(8)).map(q => q.split('/')).filter(q => q.length === 4 && KIND[q[2]]).map(q => [KIND[q[2]] + q[3], g.S.docs[q.join('/')]])]),
     blocked: async () => { const db = API().db; if (!db) return []; const s = await db.collection('users').doc(g.name).collection('meta').doc('blocks').get(), l = (s.exists && s.data().list) || []; g.blocked = new Set(l); return l; },
