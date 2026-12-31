@@ -2,7 +2,7 @@
 // still works, for every rank, with a computer's clock that is minutes off, and over what an older page left there.
 // Needs the database emulator on port 9000 (firebase emulators:start --only database) and a node_modules folder with
 // firebase@10.12.2. It has a database of its own there, so the local copy's isn't touched. About 45 seconds.
-//   NPM_FILES=/.../node_modules node supabase/tests/t-rtdb.mjs [page|refused|left|marker|unusual ...]
+//   NPM_FILES=/.../node_modules node supabase/tests/t-rtdb.mjs [page|refused|left|marker|unusual|monthly ...]
 // RULES, NET: another rules file or another games/ocrng/net.js, for an older page with these rules, or this one with older rules.
 // OWN=1: the biomes and The Crawler by the computer's own clock, as pages before v4.92 have it.
 import crypto from 'node:crypto';
@@ -180,7 +180,7 @@ async function refused(rank) {
     ...[['roster/Air', () => ({ name: 'a' })], ['pos/Air', () => ({ x: 1, y: 1, z: 1, r: 1, a: 0, hp: 1, t: right() })], ['fx/a', () => ({ uid: 'Air', kind: 'burst', t: right() })], ['announce/a', () => ({ uid: 'Air', key: 'a', t: right() })], ['chat/a', () => ({ uid: 'Air', name: 'a', text: 'a', t: right() })]]
       .map(([p, v]) => ['A priority: ' + p, {}, d => d.ref('ocrng/' + p).setWithPriority(v(), S(10))]), ['A priority: online', {}, d => d.ref('presence/u_Air').setWithPriority({ rev: 1 }, S(10))], ['A priority: own damage', X, d => d.ref('ocrng/xboss/dmg/Air').setWithPriority(20, S(10))],
     ['Effects: a megabyte', {}, set('fx/a', () => ({ uid: 'Air', kind: 'death', text: S(1e6), t: right() }))], ['Effects: from tomorrow', {}, set('fx/a', () => ({ uid: 'Air', kind: 'burst', t: right() + 9e7 }))], ['Effects: as someone else', {}, set('fx/a', () => ({ uid: 'Nova', kind: 'burst', t: right() }))], ['Announcements: a megabyte', {}, set('announce/a', () => ({ uid: 'Air', key: S(1e6), t: right() }))], ['Chat: other fields', {}, set('chat/a', () => ({ uid: 'Air', name: 'a', text: 'a', t: right(), junk: S(1e5) }))], ['Chat: from next year', {}, set('chat/a', () => ({ uid: 'Air', name: 'a', text: 'a', t: right() + 3e10 }))],
-    ['A gift to yourself', {}, set('gifts/Air/a', { key: 'equinox', n: 1, by: 'x', t: 1 })], ['A wipe', {}, set('wipe/Nova', n0)], ['Clean-ups: a new one', {}, set('sweeps/junk', S(1e5))], ['Clean-ups: the Owner\'s', {}, set('sweeps/equinox1', { at: 1 })], ['The Commander: a megabyte', {}, set('cmd/Air/s', { t: 1, over: S(1e6) })], ['The Commander: other fields', {}, set('cmd/Air/junk', S(1e5))], ['The Commander: another player\'s fight', {}, set('cmd/Nova/s', { t: 1 })], ['The Commander: watching without being staff', { cmd: { Nova: { s: { t: 1 } } } }, set('cmd/Nova/join/Air', { name: 'a', t: 1 })], ['The rules\' own number', {}, d => d.ref('rulesVersion/496').set(1)],
+    ['A gift to yourself', {}, set('gifts/Air/a', { key: 'equinox', n: 1, by: 'x', t: 1 })], ['A wipe', {}, set('wipe/Nova', n0)], ['Clean-ups: a new one', {}, set('sweeps/junk', S(1e5))], ['Clean-ups: the Owner\'s', {}, set('sweeps/equinox1', { at: 1 })], ['The Commander: a megabyte', {}, set('cmd/Air/s', { t: 1, over: S(1e6) })], ['The Commander: other fields', {}, set('cmd/Air/junk', S(1e5))], ['The Commander: another player\'s fight', {}, set('cmd/Nova/s', { t: 1 })], ['The Commander: watching without being staff', { cmd: { Nova: { s: { t: 1 } } } }, set('cmd/Nova/join/Air', { name: 'a', t: 1 })], ['The rules\' own number', {}, d => d.ref('rulesVersion/500').set(1)],
   ]) await tryIt(name, seed, fn);
   A.db.goOffline(); await sleep(50); refusals.length = 0; return taken;
 }
@@ -208,17 +208,17 @@ async function left() {
 }
 
 async function marker() {
-  const A = user('Air', 0), out = app => app.db.ref('rulesVersion/496').get().then(s => s.val(), () => 'refused'); await load(RULES);
+  const A = user('Air', 0), out = app => app.db.ref('rulesVersion/500').get().then(s => s.val(), () => 'refused'); await load(RULES);
   check('signed in, the number of these rules answers (with nothing)', await out(A) === null, await out(A));
-  for (const p of ['rulesVersion/493', 'rulesVersion', 'rulesVersion/4960']) check(p + ' doesn\'t', await A.db.ref(p).get().then(() => false, () => true));
-  const r = await fetch(`${H}/rulesVersion/496.json?ns=${NS}`); check('signed out, nothing does', r.status === 401 || r.status === 403, r.status);
+  for (const p of ['rulesVersion/496', 'rulesVersion', 'rulesVersion/5000']) check(p + ' doesn\'t', await A.db.ref(p).get().then(() => false, () => true));
+  const r = await fetch(`${H}/rulesVersion/500.json?ns=${NS}`); check('signed out, nothing does', r.status === 401 || r.status === 403, r.status);
   // The Owner Panel's Database tab reads this place: it answers with these rules, and is refused with the ones before them
   const page = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'), place = /NEWEST_RULES = '([^']+)'/.exec(page)[1], ask = () => A.db.ref(place).get().then(s => s.val(), () => 'refused');
   check(`the Database tab's place (${place}) answers with these rules`, await ask() === null, await ask());
   const older = JSON.parse(RULES.replace(/^\s*\/\/.*$/gm, '')); delete older.rules[place.split('/')[0]];
   await load(JSON.stringify(older)); check('... and not with the ones before them', await ask() === 'refused', await ask()); await load(RULES); A.db.goOffline();
   // (if this one fails, the rules have changed: raise rulesVersion in them, write it into NEWEST_RULES in script.js, then put the new sum here)
-  const sum = crypto.createHash('md5').update(RULES).digest('hex'); if (!process.env.RULES) check('the rules are the ones that place was chosen for', sum === '93c30322960498903101ae5604ef2ba8', sum);
+  const sum = crypto.createHash('md5').update(RULES).digest('hex'); if (!process.env.RULES) check('the rules are the ones that place was chosen for', sum === '7253099c6ba293b1c73be368cb6e15a7', sum);
 }
 
 // Unusual Events: who is there, where they are, and the chat (games/unusual/net.js, games/ocrng/chat.js)
@@ -243,5 +243,20 @@ if (on('page')) {
 if (on('refused')) { section('2. What it never writes'); for (const r of [0, 1]) await refused(r); }
 if (on('left')) { section('3. What an older page left there'); await left(); }
 if (on('marker')) { section('4. The number of these rules'); await marker(); }
+// The limited games' rooms (games/monthly/room.js): a host, a friend, and somebody who tries things
+async function monthly() {
+  const { createRoom, MOST } = await import('../../games/monthly/room.js'), A = user('Air', 0), B = user('Nova', 0), C = user('Sumi', 0), got = { a: [], b: [] }; const on = l => ({ joined: n => l.push('joined ' + n), left: n => l.push('left ' + n), changed: n => l.push('changed ' + n), pos: (n, t) => l.push('pos ' + n + ' ' + t.split(',').slice(1, 3).join()), event: (n, t, d) => l.push('event ' + n + ' ' + t + ' ' + JSON.stringify(d)), state: (k, v) => l.push('state ' + k + ' ' + JSON.stringify(v)), over: w => l.push('over ' + w), roster() {} });
+  await load(RULES); await adm('monthly', 'DELETE'); const a = createRoom(A.db, firebase, 'Air', 'freeze', on(got.a)), b = createRoom(B.db, firebase, 'Nova', 'freeze', on(got.b)); const has = (l, t) => l.some(x => x.startsWith(t));
+  await a.open({ name: 'Air', look: 5 }, { name: 'Air', all: false }); const list = await b.list(); check('an open game is in the list', list.length === 1 && list[0].host === 'Air' && list[0].n === 1, list); await b.join('Air', { name: 'Nova', look: 7 }); await sleep(500); check('both see each other', has(got.a, 'joined Nova') && has(got.b, 'joined Air'), got);
+  a.state('a', { n: 3, blob: 'y'.repeat(20000) }); a.send('m', [['fell', { i: 1 }]]); b.send('x', [['chop', { i: 1 }]]); a.pos('1,2,3'); b.pos('4,5,6'); b.update({ hold: 'axe1' }); await sleep(700); check('what the host says, what the friend asks, where they are', has(got.b, 'state a {"n":3') && has(got.b, 'event Air m') && has(got.a, 'event Nova x') && has(got.a, 'pos Nova 4,5') && has(got.b, 'pos Air 1,2') && has(got.a, 'changed Nova'), got);
+  const at = 'monthly/rooms/Air/', T = right(), can = (u, p, how, v) => { const r = u.db.ref(p); return (how === 'get' ? r.get() : how === 'remove' ? r.remove() : r[how](v)).then(() => true, () => false); }, text = { uid: 'Nova', name: 'Nova', text: 'hi', t: T };
+  check('the chat, for whoever is in', await can(B, at + 'chat/a1', 'set', text)); const no = {
+    'the chat from outside': () => can(C, at + 'chat/a2', 'set', { ...text, uid: 'Sumi' }), 'the chat as somebody else': () => can(B, at + 'chat/a3', 'set', { ...text, uid: 'Air' }), 'a novel': () => can(B, at + 'chat/a4', 'set', { ...text, text: S(151) }), 'the world by a friend': () => can(B, at + 'st/a', 'set', '{}'), 'the world by a stranger': () => can(C, at + 'st/a', 'set', '{}'), 'a world of a megabyte': () => can(A, at + 'st/b', 'set', S(1e6)),
+    'events from outside': () => can(C, at + 'ev/Sumi/1', 'set', '1|1||x|1'), 'events as somebody else': () => can(B, at + 'ev/Air/1', 'set', '1|1||m|1'), 'events of a megabyte': () => can(B, at + 'ev/Nova/1', 'set', S(1e6)), 'a hundred events more': () => can(B, at + 'ev/Nova/100', 'set', '1'), 'a place from outside': () => can(C, at + 'pos/Sumi', 'set', '1,1'), 'somebody else\'s place': () => can(B, at + 'pos/Air', 'set', '1,1'),
+    'somebody else into the room': () => can(B, at + 'roster/Sumi', 'set', { name: 'Sumi', s: 'x' }), 'throwing somebody out': () => can(B, at + 'roster/Air', 'remove'), 'the whole room': () => can(B, 'monthly/rooms/Air', 'remove'), 'every room': () => can(A, 'monthly/rooms', 'remove'), 'everything': () => can(A, 'monthly', 'remove'), 'a room for somebody else': () => can(B, 'monthly/rooms/Sumi/info', 'set', { g: 'freeze', name: 'x', t: T }), 'somebody else\'s sign': () => can(B, 'monthly/open/Air', 'remove'), 'a room that isn\'t there': () => can(B, 'monthly/rooms/Sumi/roster/Nova', 'set', { name: 'Nova', s: 'x' }), 'something beside it': () => can(A, 'monthly/other', 'set', 1), 'something inside it': () => can(A, at + 'other', 'set', 1) };
+  for (const k in no) check('refused: ' + k, !(await no[k]())); check('the host may throw somebody out', await can(A, at + 'roster/Nova', 'remove')); await sleep(400); check('...who is told', has(got.b, 'over'), got.b.slice(-3)); await b.leave?.(); await b.join('Air', { name: 'Nova', look: 7 }); await sleep(300); await a.leave(); await sleep(500); check('the host leaves: over for the friend, and nothing stays', got.b.filter(x => x.startsWith('over')).length >= 2 && !((await adm('monthly')) || {}).open, [got.b.slice(-3), await adm('monthly')]);
+  const r = await fetch(`${H}/monthly.json?ns=${NS}`); check('signed out, nothing can be read', r.status === 401 || r.status === 403, r.status);
+}
 if (on('unusual')) { section('5. Unusual Events'); await unusual(); }
+if (on('monthly')) { section('6. The limited games\' rooms'); await monthly(); }
 await adm('', 'PUT', null); console.log(`\n${pass} passed, ${fail} failed (${Math.round((right() - t0) / 1000)} s)`); process.exit(fail ? 1 : 0);

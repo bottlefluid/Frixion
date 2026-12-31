@@ -36,6 +36,7 @@
 // XP from games is counted by the Orbs route itself (earn in [[path]].js, gameXpFields here) on orbDays/<username>, in a
 // write it already makes. Quests only use numbers the server or the database keep honest: never messages sent or
 // anything else a player's own page can write, and nothing from the Casino.
+import { MONTHLY_ITEMS, MONTHLY_LOG } from './frixion-monthly-items.js';
 import { eventAt, limitedItemById, CHRISTMAS_AT, CHRISTMAS_DAY_END, NEW_YEAR_AT, EVENTS, hash32, rng } from '../../holiday-data.js';
 import { JANUARY, POPPERS, NEWYEAR_ITEMS } from './frixion-newyears.js';
 import { FEBRUARY, LUNAR_PACK } from './frixion-lunar.js';
@@ -165,7 +166,7 @@ const gameXpOf = (day, id) => (day ? (day.sk === id ? num(day.sx) : day.pk === i
 // ---------- Counters ----------
 // (every list a Shop item can end up in. An item counts when it's there: one still on its way could be cancelled again)
 export const OWNED = ['ownedDecorations', 'ownedNameplates', 'ownedProfileEffects', 'ownedProfileFrames', 'ownedBadges', 'ownedThemes', 'ownedBanners', 'ownedMusic', 'ownedPings', 'ownedFonts', 'ownedAvatar'];
-const NOT_BOUGHT = /^lim_[dgjceloahrvbtwy]_/;      // (pass, gift and popper items don't count as something new from the Shop)
+const NOT_BOUGHT = /^lim_[dgjceloahrvbtwyx]_/;      // (pass, gift and popper items don't count as something new from the Shop)
 const MINED_PER_MINUTE = 306113 * 60;
 const listOf = (u, f) => (u && Array.isArray(u[f]) ? u[f] : []);
 export function countersOf({ u, day, gu, eggs }) {
@@ -328,7 +329,7 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: NEWYEAR_ITEMS, fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS], event: LUNARFEST } : LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK, '2027-07': HORIZON_PACK, '2027-08': ANNIVERSARY_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
+export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS], event: LUNARFEST } : LUNAR_PACK, '2027-03': OVERGROWN_PACK, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS], event: EASTER } : MEADOW_PACK, '2027-05': HEIST_PACK, '2027-06': SAND_PACK, '2027-07': HORIZON_PACK, '2027-08': ANNIVERSARY_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({
@@ -893,16 +894,18 @@ export function seasonItems(env, month) {
 // The Update Log's part about the passes. Only the ones that are out, from January 2027 on, and nothing about a later one.
 const day = (ms, opts) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...opts }).format(ms);
 const logAt = now => {
-  return SEASONS.filter(s => s.id >= '2027' && now >= s.from).map(s => {
+  const passes = SEASONS.filter(s => s.id >= '2027' && now >= s.from).map(s => {
     const items = new Set([...Object.values(s.free), ...Object.values(s.plus), ...extraItems(s), s.end].filter(Boolean)).size;
     return {
-      id: s.id, date: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(s.from), title: `${s.name}`, notes: [
+      id: s.id, from: s.from, date: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(s.from), title: `${s.name}`, notes: [
         `The ${s.month} Seasonal Pass is out: ${s.levels} levels with Orbs, GubbyCoin and ${items} limited items.`,
         ...(s.log || []),
         `It's available until ${day(s.until - 1, { month: 'long', day: 'numeric' })}. Seasonal Pass+ needs Frixion Pro or higher.`,
       ],
     };
-  }).reverse();
+  });
+  const games = MONTHLY_LOG.filter(g => now >= g.from).map(g => ({ ...g, date: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(g.from) }));
+  return [...passes, ...games].sort((a, b) => b.from - a.from);
 };
 export function seasonLog(env) {
   return new Response(JSON.stringify({ log: logAt(seasonNow(env)) }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });

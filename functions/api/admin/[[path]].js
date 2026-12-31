@@ -70,6 +70,7 @@ import { holidayRoute, livePrice, staffPrices } from '../../_lib/frixion-holiday
 import { slapfallRoute, slapfallAccountGone } from '../../_lib/frixion-slapfall.js';
 import { unusualRoute, unusualAccountGone } from '../../_lib/frixion-unusual.js';
 import { jobsRoute, jobsAccountGone } from '../../_lib/frixion-jobs.js';
+import { monthlyRoute, monthlyAccountGone } from '../../_lib/frixion-monthly.js';
 import { hallRoute, hallAccountGone, hallLoanCheck, hallPath, lateHalf } from '../../_lib/frixion-hall.js';
 import { venionRoute, venionAccountGone } from '../../_lib/frixion-venion.js';
 import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone.js';
@@ -167,6 +168,7 @@ export async function onRequest(context) {
     if (route === 'rules' && request.method === 'POST') return json(await rulesRoute(env, request, await request.json().catch(() => ({})), rulesDeps()));
     if (route === 'hall' && request.method === 'POST') return json(await hallRoute(env, await request.json().catch(() => ({})), hallDeps()));
     if (route === 'jobs' && request.method === 'POST') return json(await jobsRoute(env, await request.json().catch(() => ({})), jobsDeps()));
+    if (route === 'monthly' && request.method === 'POST') return json(await monthlyRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'unusual' && request.method === 'POST') return json(await unusualRoute(env, await request.json().catch(() => ({})), slapfallDeps()));
     if (route === 'ocrng' && request.method === 'POST') return json(await ocrngRoute(env, await request.json().catch(() => ({})), { ...slapfallDeps(), dbCall: (name, args) => callDb(env, name, args) }));
     if (route === 'voice' && request.method === 'POST') return json(await voiceRoute(env, await request.json().catch(() => ({})), voiceDeps()));
@@ -5110,6 +5112,7 @@ async function terminateAccount(env, { token, username }) {
     try { await hallAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('hall cleanup after deleting', target, e); }
     try { await jobsAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('jobs cleanup after deleting', target, e); }
     try { await unusualAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('unusual cleanup after deleting', target, e); }
+    try { await monthlyAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('monthly cleanup after deleting', target, e); }
     try { await venionAccountGone(env, target, venionDeps()); } catch (e) { console.error('venion cleanup after deleting', target, e); }
     // Overcontrol RNG's counted rolls and its places among the Top Players
     try { await ocrngAccountGone(env, target, slapfallDeps()); } catch (e) { console.error('ocrng cleanup after deleting', target, e); }

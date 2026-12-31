@@ -5607,15 +5607,16 @@ function activityCardHTML(a, uid) {   // (uid: whose it is, for the Join button)
 const JOIN_GAMES = { 'Overcontrol RNG': () => openOcrng, 'Slapfall': () => openSlapfall, 'Unusual Events': () => openUnusual, 'The Main Hall': () => openHall };
 function joinableGame(uid) {
   if (!uid || uid === myUid || !myProfile || !(myProfile.friends || []).includes(uid)) return '';
-  const a = activityOf(uid);
-  return a && a.source === 'game' && Object.hasOwn(JOIN_GAMES, a.name) ? a.name : '';
+  const a = activityOf(uid); if (!a || a.source !== 'game') return '';
+  if (Object.hasOwn(JOIN_GAMES, a.name)) return a.name;
+  if (!monthly.at) loadMonthly(); const g = monthly.games.find(x => x.name === a.name && x.friends); return g ? g.name : '';
 }
 const joinButtonHTML = uid => { const g = joinableGame(uid); return g ? `<button type="button" class="join-btn" data-joinfriend="${esc(uid)}" title="Join ${esc(displayNameOf(profileCache[uid] || { username: uid }))} in ${esc(g)}">Join</button>` : ''; };
 function joinFriend(uid) {
   const g = joinableGame(uid);
   if (!g) { toast(`${displayNameOf(profileCache[uid] || { username: uid })} isn't in a 3D game right now.`); return; }
   ['profile-modal', 'quick-open-modal'].forEach(id => { if ($(id) && !$(id).classList.contains('hidden')) closeModal(id); });
-  JOIN_GAMES[g]()(uid);
+  const m = monthly.games.find(x => x.name === g); if (m) openMonthly(m.id, uid); else JOIN_GAMES[g]()(uid);
 }
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-joinfriend]');
@@ -25100,10 +25101,10 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 
 // ---------- Database (v4.93): what the Owner runs and publishes by hand, and whether it's in ----------
 // public.fx_status (the newest file in supabase/sql) compares every part of the database with how it was tested; the rules
-// let a place be read that the ones before them didn't. Both change here with the files. (Unusual Events' part came without a new
-// `rulesVersion`, so its own list is that place. The next change to database.rules.json: raise rulesVersion there, and write 'rulesVersion/<it>' here.
+// let a place be read that the ones before them didn't. Both change here with the files. (After a change to database.rules.json:
+// raise rulesVersion there, and write 'rulesVersion/<it>' here.
 // The Publish Rules button puts the file online, and never one with a lower rulesVersion than the live one)
-const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'hall/roster/-';
+const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/500';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';
@@ -34041,7 +34042,9 @@ function mountGameHubs() {
       '<div class="fg-head"><p class="fg-sub">Games pay Orbs when a run ends. Spend them in the Shop.</p>' +
       '<span class="fg-chip"><span class="orb-ic"></span><b class="fg-orbs">0</b></span></div>' +
       '<div class="fg-left"><span class="orb-ic"></span><span class="fg-left-text"></span></div>' +   // (v4.68, request 63)
-      '<div class="fg-grid">' +
+      '<div class="dr-tabs mge-tabs hidden"><button type="button" class="dr-tab on" data-mgtab="games">Games</button><button type="button" class="dr-tab" data-mgtab="early">Early Access</button></div>' +
+      '<div class="mge hidden"></div>' +
+      '<div class="fg-grid"><div class="fg-monthly"></div>' +
       // Overcontrol RNG: the big multiplayer game gets a banner as wide as a row (its scene: games/ocrng/banner.js)
       '<button type="button" class="fg-feature ocb" data-ocrng="1"><span class="fgb-art" aria-hidden="true"></span>' +
       '<span class="fgb-copy"><span class="fgf-title">Overcontrol RNG</span>' +
@@ -34070,6 +34073,10 @@ function mountGameHubs() {
       GAME_TILES.map(g =>
         `<button class="fg-tile" data-game="${g.id}"><span class="fg-thumb">${GAME_ART[g.id]}</span><span class="fg-name">${g.title}</span></button>`).join('') + '</div>';
     root.onclick = e => {
+      const tab = e.target.closest('[data-mgtab]');
+      if (tab) { monthlyTab = tab.dataset.mgtab; fillMonthly(); return; }
+      const month = e.target.closest('[data-monthly]');
+      if (month) { openMonthly(month.dataset.monthly, null, !!month.dataset.early); return; }
       const feature = e.target.closest('.fg-feature');
       if (feature) {
         if (typeof bankGuardAction === 'function' && !bankGuardAction('play games')) return;
@@ -34081,8 +34088,93 @@ function mountGameHubs() {
       if (tile) openGame(tile.dataset.game);
     };
     root.querySelectorAll('.ocb:not(.ueb, .mhb)').forEach(watchBanner);
+    (monthlyWatch ||= new IntersectionObserver(list => { if (list.some(x => x.isIntersecting)) loadMonthly(); })).observe(root);
   });
+  fillMonthly();
   refreshCaps();
+}
+// ---------- The limited games (games/monthly/, functions/_lib/frixion-monthly.js) ----------
+// One new game a month in 2027, above all the others, and all of them together in December. The server says which ones are open:
+// their names, texts, pictures and files come from there, so nothing here gives a later one away. The Owner has a tab Early Access
+// with every game (the server checks who asks), with a save of its own.
+let monthly = { games: [], early: null, next: 0, off: 0, owner: null, at: 0 }, monthlyAsk = null, monthlyTab = 'games', monthlyWatch = null, monthlyTick = 0;
+const monthlyNow = () => Date.now() + monthly.off;
+function loadMonthly() {
+  if (!myUid || !myProfile) return Promise.resolve(monthly);
+  const owner = realOwner();
+  if (monthly.at && monthly.owner === owner && !(monthly.next && monthlyNow() >= monthly.next) && Date.now() - monthly.at < 6 * 3600000) return Promise.resolve(monthly);
+  return monthlyAsk ||= orbsCall('monthly', { action: 'list', owner }).then(r => {
+    monthly = { games: r.games || [], early: r.early || null, next: r.next || 0, off: (r.now || Date.now()) - Date.now(), owner, at: Date.now() };
+    fillMonthly(); return monthly;
+  }).catch(() => monthly).finally(() => { monthlyAsk = null; });
+}
+const monthlyLeft = until => { const m = Math.max(1, Math.ceil((until - monthlyNow()) / 60000)), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, n = (v, w) => `${v} ${w}${v === 1 ? '' : 's'}`; return d ? `${n(d, 'day')}${h ? ' ' + n(h, 'hour') : ''} left` : h ? `${n(h, 'hour')}${m % 60 ? ' ' + n(m % 60, 'minute') : ''} left` : `${n(m, 'minute')} left`; };
+const monthlyDay = ms => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric' });
+function fillMonthly() {
+  const early = realOwner() && monthly.early; if (!early) monthlyTab = 'games';
+  const list = monthly.games.filter(g => g.until > monthlyNow()), key = list.map(g => g.id + g.until).join();
+  document.querySelectorAll('.fg-mount').forEach(root => {
+    const box = root.querySelector('.fg-monthly'), tabs = root.querySelector('.mge-tabs'), page = root.querySelector('.mge'), on = monthlyTab === 'early'; if (!box) return;
+    if (box._key !== key) {
+      box._key = key;
+      box.innerHTML = list.map(g => `<button type="button" class="fg-feature ocb mgb" data-monthly="${esc(g.id)}" data-art="${esc(g.art)}" data-banner="${esc(g.banner)}"><span class="fgb-art" aria-hidden="true"></span>
+        <span class="fgb-copy"><span class="fgf-title">${esc(g.name)}</span><span class="fgf-sub">${esc(g.text)}</span>
+        <span class="fgb-row"><span class="fgf-play">Play</span><span class="mgb-tag">Limited</span><span class="mgb-left" data-until="${g.until}"></span></span></span></button>`).join('');
+      box.querySelectorAll('.mgb').forEach(watchBanner);
+    }
+    tabs.classList.toggle('hidden', !early); tabs.querySelectorAll('.dr-tab').forEach(b => b.classList.toggle('on', b.dataset.mgtab === monthlyTab));
+    root.querySelector('.fg-grid').classList.toggle('hidden', on); page.classList.toggle('hidden', !on);
+    if (early && page._for !== monthly.at) {
+      page._for = monthly.at;
+      page.innerHTML = '<p class="mge-text">Only you see this tab. What you do here has its own save and counts on no leaderboard.</p><div class="mge-list">' + early.map(g => {
+        const copy = `<span class="mge-copy"><b>${esc(g.name)}</b><span>${esc(monthlyDay(g.open))} to ${esc(monthlyDay(g.until - 1))}</span></span>`;
+        return g.ready ? `<button type="button" class="mge-game" data-monthly="${esc(g.id)}" data-early="1"><span class="mge-art" style="background-image:url('${esc(g.art)}')"></span>${copy}<span class="mge-play">Play</span></button>`
+          : `<div class="mge-game off"><span class="mge-art"><i>${esc(g.month)}</i></span>${copy}<span class="mge-no">Not built yet</span></div>`;
+      }).join('') + '</div>';
+    }
+  });
+  const time = () => { let gone = false; document.querySelectorAll('.mgb-left').forEach(x => { const u = +x.dataset.until; if (u <= monthlyNow()) gone = true; x.textContent = monthlyLeft(u); }); if (gone || (monthly.next && monthlyNow() >= monthly.next)) { if (gone) fillMonthly(); if ([...document.querySelectorAll('.fg-mount')].some(x => x.offsetParent)) loadMonthly(); } };
+  if (list.length) document.querySelectorAll('.mgb-left').forEach(x => { x.textContent = monthlyLeft(+x.dataset.until); });
+  if (!monthlyTick && monthly.at) monthlyTick = setInterval(time, 15000);
+}
+const monthlyMods = {};
+let mgGen = 0, mgPending = false, mgNow = null;   // (mgNow: the game that is open, for closing it)
+async function openMonthly(id, join, early) {   // join: a friend's name, to start in their game
+  if (phoneNo3d()) return;
+  if (!myUid || !myProfile) return;
+  if (typeof window.jailGuardNav === 'function' && !window.jailGuardNav('play Games')) return;
+  if (typeof bankGuardAction === 'function' && !bankGuardAction('play this game')) return;
+  await loadMonthly(); const g = ((early && realOwner() ? monthly.early : monthly.games) || []).find(x => x.id === id && x.file && (early || x.until > monthlyNow()));
+  if (!g) { toast('This game is not open right now.'); return; }
+  setGameApi();
+  if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
+  if (slapPending || document.getElementById('slapfall')) closeSlapfall();
+  if (uePending || document.getElementById('unusual')) closeUnusual();
+  if (hallPending || document.getElementById('mainhall')) closeHall();
+  closeMonthly();
+  if (gameWin && !gameWin.hidden) closeGame();
+  const gen = ++mgGen; mgPending = true;
+  if (!gameAsked[id]) GAME_FILES[id] = MONTHLY_FILES + ' ' + g.files.filter(f => !f.includes('?')).map(f => f.replace(/^games\/|\.js$/g, '')).join(' ');
+  askForGame(id);
+  if (!monthlyMods[id]) { monthlyMods[id] = import(g.file); monthlyMods[id].catch(() => { delete monthlyMods[id]; }); }
+  mgNow = monthlyMods[id];
+  ensureAvatarItems().catch(() => {});   // (the emotes)
+  const claimed = Promise.race([ensureClaims(), new Promise(r => setTimeout(r, 6000))]);
+  Promise.all([monthlyMods[id], claimed]).then(([m]) => {
+    if (gen !== mgGen) return;
+    mgPending = false;
+    return m.play({ early: !!early, join: join || null });
+  }).catch(err => {
+    if (gen !== mgGen) return;
+    mgPending = false; delete monthlyMods[id];
+    console.error(err);
+    toast(err && err.said ? err.message : `${g.name} could not load. Check your connection and try again.`, 'error');
+  });
+}
+function closeMonthly() {
+  mgGen++; mgPending = false;
+  if (mgNow) mgNow.then(m => m.stop()).catch(() => {});
+  mgNow = null;
 }
 // The banner's scene loads the first time the banner is on screen. Without it the button still works.
 let bannerWatch = null;
@@ -34090,7 +34182,7 @@ function watchBanner(btn) {
   if (!bannerWatch) bannerWatch = new IntersectionObserver(list => list.forEach(e => {
     if (!e.isIntersecting) return;
     bannerWatch.unobserve(e.target);
-    (e.target.dataset.slapfall ? import('./games/slapfall/banner.js?v=2') : import('./games/ocrng/banner.js?v=1')).then(m => m.start(e.target)).catch(() => {});
+    (e.target.dataset.banner ? import(e.target.dataset.banner) : e.target.dataset.slapfall ? import('./games/slapfall/banner.js?v=2') : import('./games/ocrng/banner.js?v=1')).then(m => m.start(e.target)).catch(() => {});
   }));
   bannerWatch.observe(btn);
 }
@@ -34116,6 +34208,7 @@ function setGameApi() {
     ...slapApi,
     ocrngCall: (action, body) => orbsCall('ocrng', { ...body, action }),
     unusualCall: (action, body) => orbsCall('unusual', { ...body, action }),
+    monthlyCall: (action, body, o) => orbsCall('monthly', { ...body, action }, o),   // (o: fetch options, keepalive for the last save when the page closes)
     hall: hallApi,
     egg: id => eggFind(id),
     // (name): what your friends see you playing; ('') when it's closed. quiet: another window of yours goes on playing it,
@@ -34143,6 +34236,8 @@ const GAME_FILES = {
   unusual: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/cabin unusual/floors unusual/floors-big unusual/floors-calm unusual/floors-dark unusual/floors-dread unusual/floors-far unusual/floors-fear unusual/floors-loud unusual/floors-night unusual/floors-odd unusual/hand unusual/items unusual/net unusual/riders unusual/rooms unusual/rules unusual/sound unusual/things unusual/ui',
   hall: 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring hall/arch hall/carry hall/goods hall/rooms hall/rules hall/shops hall/ui ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build unusual/net unusual/sound unusual/things',
 };
+// (the limited games' shared part; each game's own files come from the server with its name)
+const MONTHLY_FILES = 'avatar/f6 avatar/glb avatar/hall-items avatar/items avatar/moves avatar/ring monthly/engine monthly/hand monthly/icons monthly/room monthly/sound monthly/ui monthly/world ocrng/avatar ocrng/card ocrng/chat ocrng/data ocrng/freecam ocrng/kit ocrng/lately ocrng/phone ocrng/pops ocrng/solids ocrng/turn ocrng/walk slapfall/aura slapfall/gloves slapfall/land slapfall/player slapfall/rules unusual/build';
 const gameAsked = {};
 function askForGame(id) {
   if (gameAsked[id]) return; gameAsked[id] = true;
@@ -34158,6 +34253,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();   // (one 3D game at a time)
   if (uePending || document.getElementById('unusual')) closeUnusual();
   if (hallPending || document.getElementById('mainhall')) closeHall();
+  if (mgPending || document.getElementById('monthly')) closeMonthly();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ocrngOpenGen;
   ocrngPending = true;
@@ -34180,7 +34276,7 @@ function openOcrng(join) {   // join: a friend's name, to start next to them
 // ---------- Slapfall (games/slapfall/) ----------
 // Frixion's 3D slapping game. Its server part is functions/_lib/frixion-slapfall.js; the players meet in the Realtime
 // Database under "slapfall".
-const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall') || document.getElementById('unusual') || document.getElementById('mainhall') || window.closeEventGame);
+const game3dOpen = () => !!(document.getElementById('ocrng') || document.getElementById('slapfall') || document.getElementById('unusual') || document.getElementById('mainhall') || document.getElementById('monthly') || window.closeEventGame);
 let slapModule = null, slapGen = 0, slapPending = false;
 function openSlapfall(join) {
   if (phoneNo3d()) return;
@@ -34191,6 +34287,7 @@ function openSlapfall(join) {
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();   // (one 3D game at a time)
   if (uePending || document.getElementById('unusual')) closeUnusual();
   if (hallPending || document.getElementById('mainhall')) closeHall();
+  if (mgPending || document.getElementById('monthly')) closeMonthly();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++slapGen;
   slapPending = true;
@@ -34223,6 +34320,7 @@ function close3dGames() {
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();
   if (uePending || document.getElementById('unusual')) closeUnusual();
   if (hallPending || document.getElementById('mainhall')) closeHall();
+  if (mgPending || document.getElementById('monthly')) closeMonthly();
   if (window.closeEventGame) window.closeEventGame();   // (a game of an event's page)
 }
 // ---------- The Main Hall (games/hall/) ----------
@@ -34240,6 +34338,7 @@ function openHall(join) {
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();
   if (uePending || document.getElementById('unusual')) closeUnusual();
+  if (mgPending || document.getElementById('monthly')) closeMonthly();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++hallGen;
   hallPending = true;
@@ -34376,6 +34475,7 @@ function openUnusual(join) {
   if (ocrngPending || document.getElementById('ocrng')) closeOcrng();
   if (slapPending || document.getElementById('slapfall')) closeSlapfall();
   if (hallPending || document.getElementById('mainhall')) closeHall();
+  if (mgPending || document.getElementById('monthly')) closeMonthly();
   if (gameWin && !gameWin.hidden) closeGame();
   const gen = ++ueGen;
   uePending = true;
@@ -35390,7 +35490,7 @@ function qoList() {
   const l = myProfile && Array.isArray(myProfile.quickOpen) ? myProfile.quickOpen : [];
   return l.filter(x => x && typeof x.t === 'string' && x.b && typeof x.b.code === 'string').slice(0, QO_MAX);
 }
-function qoGameChoices() { return [{ id: 'ocrng', label: 'Overcontrol RNG' }, { id: 'slapfall', label: 'Slapfall' }, ...(ueSeen() ? [{ id: 'unusual', label: 'Unusual Events' }] : []), ...(hallSeen() ? [{ id: 'hall', label: 'The Main Hall' }] : []), ...GAME_TILES.map(g => ({ id: g.id, label: g.title }))]; }
+function qoGameChoices() { if (!monthly.at) loadMonthly(); return [...monthly.games.map(g => ({ id: 'mg_' + g.id, label: g.name })), { id: 'ocrng', label: 'Overcontrol RNG' }, { id: 'slapfall', label: 'Slapfall' }, ...(ueSeen() ? [{ id: 'unusual', label: 'Unusual Events' }] : []), ...(hallSeen() ? [{ id: 'hall', label: 'The Main Hall' }] : []), ...GAME_TILES.map(g => ({ id: g.id, label: g.title }))]; }
 // What one kind can point at right now (your DMs, groups, servers, or the games).
 function qoTargets(k) {
   if (k === 'dm') return (window.__myDMs || []).map(d => { const o = d.participants.find(p => p !== myUid); return { id: d.id, label: displayNameOf(profileCache[o] || { username: o }) }; });
@@ -35519,6 +35619,7 @@ function qoToggledShut(x) {
   else if (x.t === 'game' && x.id === 'ocrng' && (ocrngPending || document.getElementById('ocrng'))) { closeOcrng(); shut = true; }
   else if (x.t === 'game' && x.id === 'slapfall' && (slapPending || document.getElementById('slapfall'))) { closeSlapfall(); shut = true; }
   else if (x.t === 'game' && x.id === 'unusual' && (uePending || document.getElementById('unusual'))) { closeUnusual(); shut = true; }
+  else if (x.t === 'game' && x.id.startsWith('mg_') && (mgPending || document.getElementById('monthly'))) { closeMonthly(); shut = true; }
   else if (x.t === 'game' && x.id === 'hall' && (hallPending || document.getElementById('mainhall'))) { closeHall(); shut = true; }
   else if (x.t === 'game' && gameWin && !gameWin.hidden && currentGameId === x.id) { closeGame(); shut = true; }
   if (shut) {   // (an easter egg: five times in ten seconds)
@@ -35581,6 +35682,7 @@ function qoGo(x) {
     else if (x.id === 'slapfall') openSlapfall();
     else if (x.id === 'unusual' && ueSeen()) openUnusual();
     else if (x.id === 'hall' && hallSeen()) openHall();
+    else if (x.id.startsWith('mg_')) openMonthly(x.id.slice(3));
     else if (GAME_TILES.some(g => g.id === x.id)) openGame(x.id);
     else gone();
   }

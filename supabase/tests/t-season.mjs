@@ -172,7 +172,7 @@ section('3. Nothing of New Years or a later pass comes out early');
   check('no page mentions August\'s files, its part or the birthday', anims.length > 8 && ownY.every(f => served.includes(f)) && tellsY.length === 0, [anims, tellsY]);
   at(ET(2027, 1, 1));
   r = await raw('season-items'); const j = await r.json();
-  check('at midnight they\'re all there', r.status === 200 && j.items.length === NY.NEWYEAR_ITEMS.length && j.items.length >= 70 && /max-age=86400/.test(r.headers.get('Cache-Control')));
+  check('at midnight they\'re all there', r.status === 200 && j.items.length === NY.NEWYEAR_ITEMS.length + 3 && j.items.length >= 70 && j.items.some(i => i.id === 'lim_x_ti_99nights') && /max-age=86400/.test(r.headers.get('Cache-Control')));
   const k = await (await pack('2027-01')).json();
   check('the same by month, with the file of their effects', JSON.stringify(k) === JSON.stringify(j) && k.fx === './season-fx-2.js?v=1');
   at(ET(2027, 1, 31, 23, 59));
@@ -626,9 +626,9 @@ section('9d. The Update Log: a pass is in it from the day it comes out');
   const log = async () => { const r = await raw('season-log'); return (await r.json()).log; };
   at(ET(2026, 12, 31, 23, 59)); check('nothing about January before New Year', (await log()).length === 0);
   at(ET(2027, 1, 1)); let l = await log();
-  check('January is in it at midnight, and nothing else', l.length === 1 && l[0].id === '2027-01' && l[0].date === '2027-01-01' && l[0].title === 'The Long Freeze' && /75 levels/.test(l[0].notes[0]) && /January 31/.test(l[0].notes.join()), l);
-  at(ET(2027, 2, 28, 23, 59)); l = await log(); check('no word about March on the last day of February', l.map(e => e.id).join() === '2027-02,2027-01' && !/March|Overgrown/.test(JSON.stringify(l)), l);
-  at(ET(2027, 3, 1)); l = await log(); check('March is on top on March 1, and it says March 27', l[0].id === '2027-03' && l.length === 3 && /29 limited items/.test(l[0].notes[0]) && /Hidden Path/.test(l[0].notes[1]) && /March 27\./.test(l[0].notes.join()), l[0]);
+  check('January is in it at midnight with its game, and nothing else', l.length === 2 && l[1].id === 'mg-freeze' && l[1].date === '2027-01-01' && l[0].id === '2027-01' && l[0].date === '2027-01-01' && l[0].title === 'The Long Freeze' && /75 levels/.test(l[0].notes[0]) && /January 31/.test(l[0].notes.join()), l);
+  at(ET(2027, 2, 28, 23, 59)); l = await log(); check('no word about March on the last day of February', l.map(e => e.id).join() === '2027-02,2027-01,mg-freeze' && !/March|Overgrown/.test(JSON.stringify(l)), l);
+  at(ET(2027, 3, 1)); l = await log(); check('March is on top on March 1, and it says March 27', l[0].id === '2027-03' && l.length === 4 && /29 limited items/.test(l[0].notes[0]) && /Hidden Path/.test(l[0].notes[1]) && /March 27\./.test(l[0].notes.join()), l[0]);
 }
 // ---------------------------------------------------------------- 9e
 section('9e. A month\'s own part: lanterns for everyone, the hidden path, the Golden Hour');

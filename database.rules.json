@@ -1,7 +1,7 @@
 {
   "rules": {
     "rulesVersion": {
-      "$v": { ".read": "auth != null && $v === '496'" }
+      "$v": { ".read": "auth != null && $v === '500'" }
     },
     "presence": {
       ".read": "auth != null",
@@ -584,6 +584,117 @@
             ".validate": false
           }
         }
+      }
+    },
+    "monthly": {
+      "open": {
+        ".read": "auth != null",
+        "$host": {
+          ".write": "auth != null && auth.token.n === $host",
+          ".validate": "newData.hasChildren(['g', 'name', 't']) && newData.getPriority() === null",
+          "g": {
+            ".validate": "newData.isString() && newData.val().length <= 20 && newData.getPriority() === null"
+          },
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
+          },
+          "n": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 6 && newData.getPriority() === null"
+          },
+          "t": {
+            ".validate": "newData.isNumber() && newData.getPriority() === null"
+          },
+          "all": {
+            ".validate": "newData.isBoolean() && newData.getPriority() === null"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "rooms": {
+        "$host": {
+          ".read": "auth != null",
+          ".write": "auth != null && auth.token.n === $host && !newData.exists()",
+          "info": {
+            ".write": "auth != null && auth.token.n === $host",
+            ".validate": "newData.hasChildren(['g', 'name', 't']) && newData.getPriority() === null",
+            "g": {
+              ".validate": "newData.isString() && newData.val().length <= 20 && newData.getPriority() === null"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
+            },
+            "t": {
+              ".validate": "newData.isNumber() && newData.getPriority() === null"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "roster": {
+            "$name": {
+              ".write": "auth != null && ((auth.token.n === $name && (!newData.exists() || root.child('monthly/rooms/' + $host + '/info').exists())) || (auth.token.n === $host && !newData.exists()))",
+              ".validate": "newData.hasChildren(['name', 's']) && newData.getPriority() === null",
+              "name": {
+                ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
+              },
+              "s": {
+                ".validate": "newData.isString() && newData.val().length <= 20 && newData.getPriority() === null"
+              },
+              "$other": {
+                ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+              }
+            }
+          },
+          "pos": {
+            "$name": {
+              ".write": "auth != null && auth.token.n === $name && (!newData.exists() || root.child('monthly/rooms/' + $host + '/roster/' + $name).exists())",
+              ".validate": "newData.isString() && newData.val().length <= 200 && newData.getPriority() === null"
+            }
+          },
+          "ev": {
+            "$name": {
+              ".write": "auth != null && auth.token.n === $name && (!newData.exists() || root.child('monthly/rooms/' + $host + '/roster/' + $name).exists())",
+              "$n": {
+                ".validate": "$n.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length <= 12000 && newData.getPriority() === null"
+              }
+            }
+          },
+          "st": {
+            ".write": "auth != null && auth.token.n === $host",
+            "$key": {
+              ".validate": "$key.length <= 12 && newData.isString() && newData.val().length <= 60000 && newData.getPriority() === null"
+            }
+          },
+          "chat": {
+            "$id": {
+              ".write": "auth != null && auth.token.n != null && root.child('monthly/rooms/' + $host + '/roster/' + auth.token.n).exists() && (data.exists() ? !newData.exists() && (data.child('uid').val() === auth.token.n || data.child('t').val() < now - 60000) : newData.child('uid').val() === auth.token.n && newData.child('t').isNumber() && newData.child('t').val() <= now + 3600000)",
+              ".validate": "$id.length <= 40 && newData.hasChildren(['uid', 'name', 'text', 't']) && newData.getPriority() === null",
+              "uid": {
+                ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
+              },
+              "name": {
+                ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
+              },
+              "text": {
+                ".validate": "newData.isString() && newData.val().length <= 150 && newData.getPriority() === null"
+              },
+              "t": {
+                ".validate": "newData.isNumber() && newData.getPriority() === null"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "$other": {
+        ".validate": false
       }
     },
     "hall": {
