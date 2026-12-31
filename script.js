@@ -8600,7 +8600,7 @@ function openAvatarHalf(want) {
 }
 function openInventory(el = $('inventory-view')) {   // (or User Settings > Inventory: everything you own)
   if (!inventoryLive) el.innerHTML = czNote('Loading your items...');
-  if (!inventoryMod) inventoryMod = import('./inventory.js?v=5').then(m => (inventoryLive = m));
+  if (!inventoryMod) inventoryMod = import('./inventory.js?v=6').then(m => (inventoryLive = m));
   inventoryMod.then(m => m.open(el)).catch(e => {
     if (!inventoryLive) inventoryMod = null;
     console.error(e);
