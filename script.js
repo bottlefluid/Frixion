@@ -601,8 +601,13 @@ function bannerById(id) { return id ? customBanners.find(b => b.id === id) || SH
 function bannerGradientCSS(b) {
   const colors = (b && b.colors && b.colors.length ? b.colors : ['#5865f2', '#eb459e']).map(c => String(c).replace(/[^#a-z0-9(),.% ]/gi, ''));
   const angle = Number.isFinite(Number(b && b.angle)) ? Number(b.angle) : 135;
-  return `${b && b.artUrl ? `${b.artUrl} center ${b.imageUrl ? 'center' : 'bottom'} / cover no-repeat, ` : ''}linear-gradient(${angle}deg, ${colors.join(', ')})`;
+  const art = b && (b.imageUrl && b.animated ? `url("${stillPic(b.imageUrl)}")` : b.artUrl);
+  return `${art ? `${art} center ${b.imageUrl ? 'center' : 'bottom'} / cover no-repeat, ` : ''}linear-gradient(${angle}deg, ${colors.join(', ')})`;
 }
+// A GIF or WebP stands still in Epilepsy mode and with reduced motion: Cloudinary gives the first frame of the same picture under
+// the other ending (.png keeps what is see-through; a WebP can be a big photo, far smaller as a .jpg)
+const stillPic = url => (fxStill() ? url.replace(/\.gif$/i, '.png').replace(/\.webp$/i, '.jpg') : url);
+const bannerFlows = b => !!(b && b.animated && !b.imageUrl);   // (colors flow, a picture moves by itself)
 function nameplateById(id) { return NAMEPLATES.find(d => d.id === id) || (typeof GSR_MAP !== 'undefined' && GSR_MAP.nameplates.get(id)) || customNameplates.find(d => d.id === id) || winterItemOf('nameplates', id) || null; }
 
 // Profile Effects — an animated overlay across the whole profile card
@@ -3560,6 +3565,9 @@ const UPDATES = [
 ];
 // BATCHES (#140): small updates, newest first (see rule 3 above). { date, notes }
 const BATCHES = [
+  { date: '2026-12-30', notes: [
+    'Banners in the Shop can be moving GIFs now. Epilepsy mode and reduced motion show them as a still picture, also a GIF you uploaded as your own banner.',
+  ] },
   { date: '2026-12-29', notes: [
     'Menus, windows and messages in the 3D games open and close with an animation: Overcontrol RNG, Slapfall and the Main Hall. The switch Menu animations in each game\'s settings turns it off. Epilepsy mode and reduced motion turn it off too.',
     'Gift any subscription for a month: Frixion Go, Plus, Pro, Ultra or Max, paid with GubbyCoin from your Main Card. Use the gift button in a DM or Gift Subscription on a profile. They get it as a card with a Redeem button. It replaces gifting Frixion Premium.',
@@ -3931,7 +3939,7 @@ function subscribeCustomBanners() {
     snap.forEach(d => {
       const it = cleanCatalogItem({ id: d.id, ...d.data() });
       it.imageUrl = shopPicUrl(it.imageUrl);
-      if (it.imageUrl) { it.artUrl = `url("${it.imageUrl}")`; it.animated = false; }   // (only a gradient flows)
+      if (it.imageUrl) { it.artUrl = `url("${it.imageUrl}")`; it.animated = it.moving === true; }   // (moving: a GIF)
       items.push(it);
     });
     customBanners = items.filter(b => b.waiting !== true); waitingBanners = items.filter(b => b.waiting === true);
@@ -10629,8 +10637,8 @@ function refreshProfilePresence(uid) {
 function paintProfileLook(p, username) {
   const shopBanner = bannerById(p.equippedBanner), pic = bannerImageUrl(p), color = plainBannerColor(p.bannerColor) || p.avatarColor || '#5865f2';   // (v4.64: an old gradient banner shows as its first color)
   const banner = $('profile-banner');
-  banner.style.background = pic ? `center / cover no-repeat url("${pic}"), ${color}` : shopBanner ? bannerGradientCSS(shopBanner) : color;
-  banner.classList.toggle('banner-anim', !pic && !!(shopBanner && shopBanner.animated));
+  banner.style.background = pic ? `center / cover no-repeat url("${stillPic(pic)}"), ${color}` : shopBanner ? bannerGradientCSS(shopBanner) : color;
+  banner.classList.toggle('banner-anim', !pic && bannerFlows(shopBanner));
   banner.dataset.banner = !pic && shopBanner ? shopBanner.id : '';   // (profileBannerHole)
   paintProfileAvatar(p, username);
   const plate = nameplateById(p.equippedNameplate), plateBg = $('profile-nameplate-bg');
@@ -22947,7 +22955,7 @@ function shopItemPreviewHTML(key, item, p = myProfile) {   // (p: who wears it, 
     return `<div class="sic-font-preview"><div class="sfp-text" style="font-family:${esc(shopFontStack(item))}"><span class="sfp-big">${esc(item.sample || 'Frixion')}</span><span class="sfp-small">The quick brown fox</span></div>${shopFontMissing(item) ? '<span class="sfp-note">This device doesn\'t have it, so it looks normal here.</span>' : ''}</div>`;
   }
   if (key === 'banners') return `<div class="sic-banner-preview">
-    <div class="sic-banner-strip${item.animated ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))};"></div>
+    <div class="sic-banner-strip${bannerFlows(item) ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))};"></div>
     <div class="sic-banner-avatar">${avatarHTML(44, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl)}</div>
     <div class="sic-banner-lines"><span></span><span></span></div>
   </div>`;
@@ -23338,7 +23346,7 @@ function wishTileArt(cat, item, p) {
   if (cat === 'masks') return worn(null, item.id);
   if (cat === 'badges') return badgeSvg(item.svg, item.color, 64);
   if (cat === 'titles') return `<span class="pw-title">${worn()}${titleChipHTML(item)}</span>`;
-  if (cat === 'banners') return `<span class="pw-fill${item.animated ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))}"></span>`;
+  if (cat === 'banners') return `<span class="pw-fill${bannerFlows(item) ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))}"></span>`;
   if (cat === 'nameplates') return `<span class="pw-rows"><i></i><i></i><span class="pw-plate">${nameplateBgHTML(item, 'pw-plate-art')}</span><i></i><i></i></span>`;
   return shopItemPreviewHTML(cat, item, p);
 }
@@ -24763,7 +24771,7 @@ function bundleTileArt(cat, item) {
     const style = grad ? `--ring-bg:${esc(grad)};${glow ? `--custom-frame-color:${esc(glow)};` : ''}` : solid ? `border:3px solid ${esc(solid)};--custom-frame-color:${esc(solid)};` : '';
     return `<span class="${cls}" style="${style}">${av(26)}</span>`;
   }
-  if (cat === 'banners') return `<span class="bnd-banner${item.animated ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))}"></span>`;
+  if (cat === 'banners') return `<span class="bnd-banner${bannerFlows(item) ? ' banner-anim' : ''}" style="background:${esc(bannerGradientCSS(item))}"></span>`;
   if (cat === 'fonts') { loadShopFonts([item.id]); return `<span class="bnd-font" style="font-family:${esc(shopFontStack(item))}">Aa</span>`; }
   return `<span class="bnd-icon">${cat === 'pings' ? BUNDLE_BELL_SVG : BUNDLE_NOTE_SVG}</span>`;
 }
@@ -26370,9 +26378,10 @@ $('banner-publish-btn').onclick = async () => {
   const draft = currentBannerDraft(), btn = $('banner-publish-btn');
   btn.disabled = true;
   try {
+    if (bannerPic.file()) toast('Uploading the banner…');
     const imageUrl = await bannerPic.upload(1200, 400, true);
     await db.collection('shopBanners').add({
-      name, desc, price, colors: draft.colors, angle: draft.angle, animated: draft.animated, ...(imageUrl ? { imageUrl } : {}),
+      name, desc, price, colors: draft.colors, angle: draft.angle, animated: draft.animated, ...(imageUrl ? { imageUrl, moving: bannerPic.moving } : {}),
       createdBy: myUid, createdAt: FieldValue.serverTimestamp(),
     });
     bannerPic.clear();
@@ -26403,10 +26412,21 @@ function renderAdminBannerList() {
 }
 
 // ---------- Pictures for the Shop, badges, titles, rarities and what waits for an OK (#159) ----------
-// A picture from a file: cut to the shape it's shown in and made as small, so nothing big is uploaded.
-async function shopPictureFile(file, w, h, cover) {
+// Whether a picture moves: a GIF with more than one frame (each has the bytes 21 F9 04 in front) or an animated WebP, which many
+// sites hand out as a GIF. Its bytes decide, not its name.
+async function pictureMoves(file) {
+  const b = new Uint8Array(await file.arrayBuffer()), at = (i, n) => String.fromCharCode(...b.subarray(i, i + n));
+  if (at(0, 4) === 'RIFF' && at(8, 8) === 'WEBPVP8X') return (b[20] & 2) > 0;
+  let n = 0;
+  if (at(0, 4) === 'GIF8') for (let i = 10; i < b.length - 8 && n < 2; i++) if (b[i] === 0x21 && b[i + 1] === 0xF9 && b[i + 2] === 4 && b[i + 7] === 0) n++;
+  return n > 1;
+}
+// A picture from a file: cut to the shape it's shown in and made as small, so nothing big is uploaded. A banner that moves goes up as
+// it is, because a canvas only keeps one frame (still: that one frame).
+async function shopPictureFile(file, w, h, cover, still) {
   if (!file.type.startsWith('image/')) throw new Error('Choose a picture.');
   if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`The picture has to be under ${MAX_FILE_MB}MB.`);
+  if (cover && !still && await pictureMoves(file)) return file;
   const url = URL.createObjectURL(file), img = new Image();
   try {
     img.src = url;
@@ -26422,13 +26442,25 @@ async function shopPictureFile(file, w, h, cover) {
     return new File([blob], 'shop.' + blob.type.split('/')[1], { type: blob.type });
   } finally { URL.revokeObjectURL(url); }
 }
-// A file field with a picture: .url shows what was picked, .upload() sends it and gives its address (null without one)
+// A file field with a picture: .url shows what was picked, .upload() sends it and gives its address (null without one), .moving says
+// whether what was sent moves
 function shopPicField(id, onChange) {
-  const input = $(id), f = { url: null, file: () => input.files[0] || null };
-  const pick = () => { if (f.url) URL.revokeObjectURL(f.url); const x = f.file(); f.url = x && x.type.startsWith('image/') ? URL.createObjectURL(x) : null; onChange(); };
+  const input = $(id), f = { url: null, moving: false, file: () => input.files[0] || null };
+  const show = x => { if (f.url) URL.revokeObjectURL(f.url); f.url = x && x.type.startsWith('image/') ? URL.createObjectURL(x) : null; onChange(); };
+  const pick = () => {
+    const x = f.file();
+    if (!x || !fxStill() || !/^image\/(gif|webp)$/.test(x.type)) { show(x); return; }
+    show(null); shopPictureFile(x, 1200, 400, true, true).then(s => { if (f.file() === x) show(s); }).catch(() => {});   // (Epilepsy mode: no moving preview)
+  };
   input.addEventListener('change', pick);
   f.clear = () => { input.value = ''; pick(); };
-  f.upload = async (w, h, cover) => (f.file() ? uploadImageToCloudinary(await shopPictureFile(f.file(), w, h, cover)) : null);
+  f.upload = async (w, h, cover) => {
+    const x = f.file();
+    if (!x) return null;
+    const pic = await shopPictureFile(x, w, h, cover), url = await uploadImageToCloudinary(pic);
+    f.moving = pic === x && /\.(gif|webp)$/i.test(url);
+    return url;
+  };
   return f;
 }
 const shopPublished = (name, pic) => (pic && !isOwner ? `"${name}" is waiting for the Owner or a Co-Owner to approve it.` : `Published "${name}" to the Shop.`);
@@ -26950,7 +26982,7 @@ function renderAdminPingList() {
 }
 const colorField = (path, label) => ({ path, label, type: 'color' });
 // Only the Owner and Co-Owners change the picture of something that's in the Shop already (the database checks it too)
-const pictureField = item => (isOwner || item.waiting === true ? [{ path: 'imageUrl', label: 'New picture', type: 'picture', full: true }] : []);
+const pictureField = (item, label = 'New picture') => (isOwner || item.waiting === true ? [{ path: 'imageUrl', label, type: 'picture', full: true }] : []);
 const titleRarityOptions = () => [...TITLE_TIERS.map(t => [t, t[0].toUpperCase() + t.slice(1)]), ...staffRarities.map(x => [x.id, x.name])];
 const SHOP_EDIT_EXTRA_FIELDS = {
   music: () => [],
@@ -26965,7 +26997,8 @@ const SHOP_EDIT_EXTRA_FIELDS = {
   ],
   themes: () => [colorField('bg.0', 'Color 1'), colorField('bg.1', 'Color 2'), colorField('bg.2', 'Color 3'), colorField('accent', 'Accent'), colorField('accent2', 'Accent 2')],
   // every color the item has, 2 to 8, like the makers (v4.68, request 61: this showed only the first 3, or 2)
-  banners: item => [...pictureField(item), { path: 'colors', label: 'Colors (2 to 8)', type: 'color-list', full: true }, { path: 'angle', label: 'Angle', type: 'number' }, { path: 'animated', label: 'Animated', type: 'checkbox' }],
+  banners: item => [...pictureField(item, 'New picture or GIF'), { path: 'colors', label: 'Colors (2 to 8)', type: 'color-list', full: true }, { path: 'angle', label: 'Angle', type: 'number' },
+    ...(item.imageUrl ? [] : [{ path: 'animated', label: 'Animated', type: 'checkbox' }])],
   badges: item => [...pictureField(item), colorField('color', 'Color of its name')],
   titles: item => [{ path: 'rarity', label: 'Rarity', type: 'select', options: titleRarityOptions() }, { path: 'own', label: 'Its own colors instead of the rarity\'s', type: 'checkbox' },
     { path: 'colors', label: 'Colors (2 to 8)', type: 'color-list', full: true }, colorField('ink', 'Text Color'), { path: 'animated', label: 'Animated', type: 'checkbox' },
@@ -27143,7 +27176,7 @@ async function openShopItemEditor(type, id) {
   }).join('');
   shopEditPic = null;
   if ($('shop-edit-pic')) {
-    const view = () => { const u = shopEditPic.url || item.imageUrl; $('shop-edit-pic-view').innerHTML = u ? `<img src="${esc(u)}" alt="">` : ''; };
+    const view = () => { const u = shopEditPic.url || (item.imageUrl && stillPic(item.imageUrl)); $('shop-edit-pic-view').innerHTML = u ? `<img src="${esc(u)}" alt="">` : ''; };
     shopEditPic = shopPicField('shop-edit-pic', view); view();
   }
   $('shop-edit-extra').querySelectorAll('[data-type="color-list"]').forEach(box => {
@@ -27310,7 +27343,11 @@ $('shop-edit-save-btn').onclick = async () => {
     const pic = shopEditPic, picFile = pic && (type === 'badges' || type === 'banners') && pic.file();
     if (picFile) {
       $('shop-edit-save-btn').disabled = true;
-      try { update.imageUrl = await pic.upload(...(type === 'badges' ? [128, 128, false] : [1200, 400, true])); } finally { $('shop-edit-save-btn').disabled = false; }
+      try {
+        toast('Uploading the picture…');
+        update.imageUrl = await pic.upload(...(type === 'badges' ? [128, 128, false] : [1200, 400, true]));
+        if (type === 'banners') update.moving = pic.moving;
+      } finally { $('shop-edit-save-btn').disabled = false; }
     }
     if (isCustom) {
       const item = def.custom().find(x => x.id === id) || {};

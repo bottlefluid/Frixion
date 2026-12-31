@@ -156,7 +156,7 @@ function gather() {
 const sameItems = (a, b) => a.length === b.length && a.every((x, i) => { const y = b[i]; return x.item === y.item && x.look === y.look && x.on === y.on; });
 const sameKinds = (a, b) => !!b && a.length === b.length && a.every((k, i) => k.cat === b[i].cat && k.label === b[i].label && sameItems(k.items, b[i].items));
 // What of you is in the pictures
-const meSig = p => JSON.stringify([displayNameOf(p), p.username, p.avatarUrl, p.avatarColor, p.bannerColor, bannerImageUrl(p), shopPriceOf({ price: 1e6 })]);
+const meSig = p => JSON.stringify([displayNameOf(p), p.username, p.avatarUrl, p.avatarColor, p.bannerColor, bannerImageUrl(p), shopPriceOf({ price: 1e6 }), calm()]);
 
 // The order of a view is set when it opens (what you wear first): a card doesn't move away when its button is pressed.
 function inOrder(items) {
@@ -248,8 +248,8 @@ function drawMe(kinds) {
   S.meBox.replaceWith(box);
   S.meBox = box; box.invSig = sig;
   const pic = bannerImageUrl(p), color = plainBannerColor(p.bannerColor) || p.avatarColor || '#5865f2';
-  const bannerCss = pic ? `center / cover no-repeat url("${pic}"), ${color}` : banner ? safe(() => bannerGradientCSS(banner), color) : color;
-  S.meBox.innerHTML = `<div class="inv-me-banner${!pic && banner && banner.animated ? ' banner-anim' : ''}" style="background:${esc(bannerCss)}"></div>
+  const bannerCss = pic ? `center / cover no-repeat url("${safe(() => stillPic(pic), pic)}"), ${color}` : banner ? safe(() => bannerGradientCSS(banner), color) : color;
+  S.meBox.innerHTML = `<div class="inv-me-banner${!pic && banner && banner.animated && !banner.imageUrl ? ' banner-anim' : ''}" style="background:${esc(bannerCss)}"></div>
     <div class="inv-me-av">${avatarHTML(72, p.avatarColor, initials(p.username), null, p.avatarUrl, deco && deco.id, undefined, mask && mask.id)}</div>
     <div class="inv-me-badges">${badges.slice(0, few).map(b => badgeSvg(b.svg, b.color, 20)).join('')}${badges.length > few ? `<span>+${badges.length - few}</span>` : ''}</div>
     <div class="inv-me-name${plate ? ' has-plate' : ''}">${safe(() => nameplateBgHTML(plate, 'inv-me-plate'))}<span>${esc(displayNameOf(p))}</span></div>

@@ -31,6 +31,9 @@ for (const coll of ['shopBadges', 'shopBanners']) {
   check('...but change its price', await set('Addy', coll, id('a'), { price: 5 }) === 'ok' && !('waiting' in await get(a)));
   check('...and the Owner can swap it', await set('Boss', coll, id('a'), { imageUrl: PIC('four') }) === 'ok' && !('waiting' in await get(a)));
   check('the Owner\'s own is there at once', await put('Boss', coll, id('d'), { imageUrl: PIC('five') }) === 'ok' && !('waiting' in await get(`${coll}/${id('d')}`)));
+  const gif = PIC('wave').replace('.png', '.gif');
+  check('a GIF waits like any picture', await put('Addy', coll, id('h'), { imageUrl: gif, moving: true }) === 'ok' && (await get(`${coll}/${id('h')}`)).waiting === true && (await get(`${coll}/${id('h')}`)).moving === true);
+  check('...an Admin can\'t swap one in the Shop for a GIF', await set('Addy', coll, id('a'), { imageUrl: gif, moving: true }) !== 'ok');
   for (const [what, url] of [['from elsewhere', 'https://example.com/x.png'], ['no address', 'javascript:alert(1)'], ['another account\'s', 'https://res.cloudinary.com/other/image/upload/v1/x.png'], ['a way out', PIC('a/../../b')], ['a list', ['x']], ['with a quote', PIC('a\'b')]])
     check('a picture ' + what + ' is refused', await put('Boss', coll, id('e'), { imageUrl: url }) !== 'ok');
   check('one without a picture is there at once', await put('Addy', coll, id('f'), { colors: ['#ffffff', '#000000'] }) === 'ok' && !('waiting' in await get(`${coll}/${id('f')}`)));
