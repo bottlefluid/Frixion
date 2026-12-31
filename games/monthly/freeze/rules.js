@@ -6,13 +6,13 @@ export const HASTE = 5;
 // need: how much has to be burnt in all for the level. clear: how far around the storm stays away. most: how long it can burn on (seconds)
 export const FIRE = [{ need: 0, clear: 118, most: 260 }, { need: 14, clear: 178, most: 340 }, { need: 50, clear: 246, most: 430 }, { need: 120, clear: 316, most: 520 }, { need: 240, clear: 388, most: 620 }, { need: 420, clear: 462, most: 760 }];
 export const fireLevel = burnt => { let l = 0; while (l < FIRE.length - 1 && burnt >= FIRE[l + 1].need) l++; return l; };
-export const FUEL = { wood: 26, coal: 90, oil: 200 }, WARM = { r: 34, more: 5 };   // seconds of burning for one, and how far its warmth goes (more: a level)
+export const FUEL = { wood: 26, coal: 90, oil: 200, boot: 40 }, WARM = { r: 34, more: 5 };   // seconds of burning for one, and how far its warmth goes (more: a level)
 
 // ---------------- things ----------------
 // bag: takes one place in the bag. hold: something for the bar. eat: { food, hp }
 const I = (id, name, o = {}) => ({ id, name, ...o });
 export const ITEMS = [
-  I('wood', 'Wood'), I('scrap', 'Scrap'), I('cloth', 'Cloth'), I('pelt', 'Pelt'), I('coal', 'Coal'), I('oil', 'Oil'), I('shard', 'Frost Shard'), I('bearpelt', 'Bear Pelt'), I('arrow', 'Arrows', { light: 5 }), I('flare', 'Flares', { light: 2 }), I('battery', 'Battery'),
+  I('wood', 'Wood'), I('scrap', 'Scrap'), I('cloth', 'Cloth'), I('pelt', 'Pelt'), I('coal', 'Coal'), I('oil', 'Oil'), I('shard', 'Frost Shard'), I('bearpelt', 'Bear Pelt'), I('arrow', 'Arrows', { light: 5 }), I('flare', 'Flares', { light: 2 }), I('battery', 'Battery'), I('boot', 'Old Boot'),
   I('meat', 'Raw Meat', { eat: { food: 8, hp: -6 }, cook: 'steak' }), I('fish', 'Fish', { eat: { food: 6, hp: -4 }, cook: 'cooked' }), I('steak', 'Steak', { eat: { food: 38 } }), I('cooked', 'Grilled Fish', { eat: { food: 30 } }), I('berries', 'Berries', { eat: { food: 9 } }), I('can', 'Canned Beans', { eat: { food: 26 } }), I('carrot', 'Carrot', { eat: { food: 14 } }), I('stew', 'Stew', { eat: { food: 85, warm: 40 } }), I('tea', 'Hot Tea', { eat: { food: 6, warm: 60 } }), I('bandage', 'Bandage', { heal: 45 }), I('medkit', 'Medkit', { heal: 100 }),
 ];
 export const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i])), FOODS = ITEMS.filter(i => i.eat).map(i => i.id), COOK = 7;   // (seconds over the fire)
@@ -94,7 +94,15 @@ export const GOALS = [{ at: 10, orbs: 1000 }, { at: 25, orbs: 2500 }, { at: 50, 
 
 // ---------------- the server's part: v is what stays for one player ----------------
 export const LEAST = 145;   // a morning can only come this many seconds after the one before (a cycle is never shorter)
-export const fresh = () => ({ total: 0, best: 0, embers: 0, roles: ['none'], role: 'none', wins: 0, run: 0, at: 0, got: [] });
+export const fresh = () => ({ total: 0, best: 0, embers: 0, roles: ['none'], role: 'none', wins: 0, run: 0, at: 0, got: [], eggs: [] });
+// Easter eggs: only in this game's Journal, not in Frixion's own hunt, because the game is gone after January. What to do for each stands in secrets.js.
+export const EGGS = [
+  { id: 'nose', name: 'Cold Nose', orbs: 250, how: 'You gave the snowman at the Lookout Camp a new nose.', hint: 'Somebody built a snowman at one of the camps. Something is missing from his face.' },
+  { id: 'boot', name: 'Catch of the Day', orbs: 100, how: 'You pulled an old boot out of the lake.', hint: 'Not everything in the lake is a fish.' },
+  { id: 'dance', name: 'Night Dance', orbs: 250, how: 'You danced under the northern lights, and they danced with you.', hint: 'On some nights the sky moves. Move with it.' },
+  { id: 'rap', name: 'Knock, Knock', orbs: 250, how: 'You knocked on the ice in the Coal Mine. Something knocked back.', hint: 'There is light behind the ice at the end of the mine. Be polite.' },
+  { id: 'stare', name: 'Eye to Eye', orbs: 500, how: 'You looked at the Rime until it looked away.', hint: 'The Rime is afraid of light. Stand in yours when it comes, and do not look away.' },
+], EGG = Object.fromEntries(EGGS.map(e => [e.id, e]));
 export const score = v => v.total;
 export const act = {
   // n: the night that is over
@@ -102,6 +110,8 @@ export const act = {
     const n = Math.floor(+b.n); if (!(n >= 1 && n <= NIGHTS + 400)) fail(400, 'That night does not exist.'); if (now - (v.at || 0) < LEAST * 1000) fail(409, 'That was too fast.'); v.at = now; v.total++; v.best = Math.max(v.best, Math.min(n, v.total)); const won = n === NIGHTS && v.total >= NIGHTS * (v.wins + 1), e = ember(v.total) + (won ? 30 : 0); v.embers += e; if (won) v.wins++;
     const orbs = GOALS.filter(g => v.total >= g.at && !v.got.includes(g.at)); for (const g of orbs) v.got.push(g.at); return { embers: e, orbs: orbs.reduce((s, g) => s + g.orbs, 0), won, items: [...(v.total >= 10 ? ['lim_x_bd_campfire'] : []), ...(v.wins ? ['lim_x_bd_rime', 'lim_x_ti_99nights'] : [])] };   // (what somebody has already isn't given twice)
   },
+  // an easter egg: each pays once
+  egg(v, b, now, fail) { const e = Object.hasOwn(EGG, String(b.id)) && EGG[b.id]; if (!e) fail(400, 'That easter egg does not exist.'); if (!v.at) fail(409, 'Start a game first.'); v.eggs ||= []; if (v.eggs.includes(e.id)) return { egg: null }; v.eggs.push(e.id); return { egg: e.id, orbs: e.orbs }; },
   role(v, b, now, fail) { const r = Object.hasOwn(ROLE, String(b.id)) && ROLE[b.id]; if (!r) fail(400, 'That role does not exist.'); if (!v.roles.includes(r.id)) { if (v.embers < r.cost) fail(409, 'You do not have enough Embers.'); v.embers -= r.cost; v.roles.push(r.id); } v.role = r.id; return {}; },
 };
 export const begin = (v, now) => { v.at ||= now - LEAST * 1000 / 2; };   // (the first morning ever can't come at once. Later the time since the last one counts, so nobody loses a night by closing the game)
