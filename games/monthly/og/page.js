@@ -18,7 +18,7 @@ function clock(v, more) { const d = FIRST[v] || LIST.days[v]; if (!d) return 0; 
 const SHARED = /^servers\/og\/channels\/[^/]+\/messages\//, PLACES = /^(dms|groupDMs|serverCards|servers\/(?!og(\/|$)))/, turn = (v, off) => (Array.isArray(v) ? v.map(x => turn(x, off)) : v && typeof v === 'object' ? ('$t' in v ? { $t: v.$t + off } : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, turn(x, off)]))) : v), moved = (o, off) => (!off ? o : Object.fromEntries(Object.entries(o).map(([p, v]) => [p, v && PLACES.test(p) ? turn(v, off) : v && SHARED.test(p) && v.createdAt && v.createdAt.$t ? { ...v, createdAt: { $t: v.createdAt.$t + off } } : v])));
 const movedLive = (v, off) => (typeof v === 'number' ? (v > 1.6e12 && v < 2.5e12 ? v + off : v) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, movedLive(x, off)])) : v);
 // files of the site itself an old page may ask for: pictures and sounds of its games
-const ASSET = /^games\/(ocrng|slapfall|hall|avatar|chess|maze)\/[\w./-]+\.(mp3|ogg|wav|webp|png|jpg|svg|bin|glb)$/;
+const ASSET = /^games\/(ocrng|slapfall|unusual|hall|avatar|chess|maze)\/[\w./-]+\.(mp3|ogg|wav|webp|png|jpg|svg|bin|glb)$/;
 // (one slip of the old versions is put right on the way: Aim Trainer's last screen asked for a name that doesn't exist, 3.5 to 4.72)
 const js = s => s.replace('${Orbs>0?(', '${caps>0?(').replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--'), json = o => js(JSON.stringify(o)).replace(/[\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16));
 // the phone view on a computer: the old page and its styles believe that they are on a phone (stand.js does the same for the scripts)

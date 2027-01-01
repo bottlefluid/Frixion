@@ -59,6 +59,7 @@ export const VERSIONS = [
   V('4.89', ['title', 'Wear a title', 1, 3]), V('4.90', ['avatar', 'Give your avatar other colors', 1, 3], ['avitem', 'Buy an item for your avatar', 1, 3, X]), V('4.91', ['slapfall', 'Enter Slapfall', 1, 5]),
   V('4.92', ['vchan', 'Create a voice channel in your server', 1, 4]), V('4.94', ['bots', 'Slap 10 bots in Slapfall\'s BOT MODE', 10, 15]), V('4.95', ['bots', 'Slap 25 bots without leaving BOT MODE', 25, 25], ['bots', 'Slap 60 bots without leaving BOT MODE', 60, 60, X]), V('4.96', ['job', 'Get a job', 1, 5], ['shift', 'Finish a shift', 1, 20]),
   V('4.97', ['hall', 'Walk into the Main Hall', 1, 5], ['own', 'Own 40 Shop items', 40, 10], ['last', 'Tell the others how it was', 1, 5], ['hallbuy', 'Buy something in the Main Hall', 1, 5, X], ['eggs', 'Find 40 easter eggs', 40, 60, X]),
+  V('4.98', ['ride', 'Ride the elevator in Unusual Events', 1, 5], ['floors', 'Get through 5 floors of Unusual Events', 5, 20], ['ridebuy', 'Buy something with bottlecaps', 1, 15, X]),
 ];
 export const ALL = VERSIONS.length, MOST = VERSIONS.reduce((n, c) => n + c.tasks.length, 0);
 // g: one character for each version (0-9, a-v): which of its tasks are done. c: the version somebody is on, at: when they came to it,

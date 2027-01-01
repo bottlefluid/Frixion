@@ -43,6 +43,7 @@ export function createTasks({ S, me, up, ver }) {
       else if (d.n === 'bank') { if (b.action === 'create') add1('card'); if (b.action === 'add_method' || b.action === 'set_default') add1('paycard'); }
       else if (d.n === 'hack') { if (r.discovered) add1('market'); } else if (d.n === 'buy') { if (ver() >= 487) add1('order'); if (b.bundle) add1('bundle'); }
       else if (d.n === 'jobs') { if (b.action === 'take') add1('job'); if (r.over) add1('shift'); } else if (d.n === 'hall') { add1('hall'); if (b.action === 'buy') add1('hallbuy'); }
+      else if (d.n === 'unusual') { if (b.action === 'board') add1('ride'); if (b.action === 'floor' && !b.inside && r.paid && r.paid.caps) add('floors'); if (b.action === 'buy') add1('ridebuy'); }
     },
     store(o) { if (Object.entries(o).some(([k, v]) => /plugin/i.test(k) && /true|:1/.test(v))) add1('plugin'); if (Object.entries(o).some(([k, v]) => /mute/i.test(k) && v && v !== '0' && v !== '[]' && v !== '{}')) add1('mute'); },
     tap(l) { const s = l.join(' '); if (/pane-updates/.test(s)) add1('log'); if (/#rail-explore/.test(s)) add1('explore'); if (/pane-app\b(?!l)/.test(s)) add1('apptab'); if (/data-ocrng/.test(s)) S.oc0 = ver(); },
