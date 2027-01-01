@@ -102,7 +102,7 @@ function shell(spec) {
 
 // ---------------- the server ----------------
 let queue = Promise.resolve();
-function ask(action, body = {}, o) { const g = G, p = queue.then(() => API().monthlyCall(action, { ...body, game: g.spec.id, early: g.early || undefined }, o)); queue = p.catch(() => {}).then(() => sleep(170)); return p.then(a => { if (G === g && a && a.me) { g.save1 = { ...(g.save1 || {}), me: a.me }; if (g.ui) g.ui.show(); } return a; }, e => { e.said = true; throw e; }); }
+function ask(action, body = {}, o) { const g = G, p = queue.then(() => API().monthlyCall(action, { ...body, game: g.spec.id, early: g.early || undefined }, o)); queue = p.catch(() => {}).then(() => sleep(170)); return p.then(a => { if (G === g && a && a.me && action !== 'board') { g.save1 = { ...(g.save1 || {}), me: a.me }; if (g.ui) g.ui.show(); } return a; }, e => { e.said = true; throw e; }); }
 // The world is written down every two minutes when something has changed, and when you go. A copy stays in this browser, in case the server can't be reached.
 const kept = () => `monthly.${G.spec.id}${G.early ? '.e' : ''}.${G.me.uid}`;
 function save(now1) {
