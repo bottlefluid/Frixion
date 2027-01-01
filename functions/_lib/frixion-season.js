@@ -237,27 +237,25 @@ const dayStart = now => Math.floor(now / DAY) * DAY;
 const weekStart = now => dayStart(now) - ((new Date(now).getUTCDay() + 6) % 7) * DAY;
 // ---------- Only quests this player can do ----------
 // (the user, 2027-01-01: "Make it so theres a feature where all the quests are doable. example: if you have all the easter
-// eggs you would not get an easter egg quest. or if you own all the shop items"). can: what's left for them, made in go():
-//   orbs (what they have), earn and cap (Orbs games can still pay today, and on a whole day), items (the cheapest in the
-//   Shop they don't own), gifts (wishlist items of other people; null: not known) and deals: each { prices, coming: on
-//   their way }, eggs { left, all, coming } (left: without the very hard ones), job, shifts (left today)
+// eggs you would not get an easter egg quest. or if you own all the shop items"). It's only looked at when they are handed
+// out: after that a quest stays what it is ("If a qust becomes impossible later it should not get swapped [...] thats on the
+// user"). can: what's left for them, made in go(): orbs (what they have), earn and cap (Orbs games can still pay today, and
+// on a whole day), the prices, the cheapest first, of items (in the Shop, not theirs yet), gifts (on other people's
+// wishlists; null: not known) and deals, eggs (without the very hard ones), job, shifts (left today)
 // roomFor: how much more of something they can still get. days: whole days left after today
 function roomFor(c, can, days) {
-  if (c === 'items' || c === 'gifts' || c === 'deals') return can[c] ? can[c].prices.length + can[c].coming : Infinity;
-  if (c === 'eggs') return can.eggs.all + can.eggs.coming;
+  if (c === 'items' || c === 'gifts' || c === 'deals') return can[c] ? can[c].length : Infinity;
+  if (c === 'eggs') return can.eggs;
   if (c === 'shifts') return (can.job || days > 0 ? can.shifts : 0) + SHIFTS_A_DAY * days;
   if (c === 'tot') return can.earn + can.cap * days;
   return Infinity;
 }
-const counterOf = q => (q.deals ? 'deals' : q.today ? '' : q.c);
-const stillPossible = (q, have, can, days) => !can || have + roomFor(counterOf(q), can, days) >= q.need;
-// Handed out only with a little room: what has to be bought costs no more than they have and the Orbs quest next to it
-// brings, one shift may go wrong, and no egg is a very hard one
+// With a little room: what has to be bought costs no more than they have and the Orbs quest next to it brings, and one
+// shift may go wrong
 function canGive(q, can, days, brings) {
-  const c = counterOf(q);
+  const c = q.deals ? 'deals' : q.c;
   if (!can) return true;
-  if (c === 'items' || c === 'gifts' || c === 'deals') return !!can[c] && can[c].prices.length >= q.need && can[c].prices.slice(0, q.need).reduce((t, n) => t + n, 0) <= can.orbs + brings;
-  if (c === 'eggs') return can.eggs.left >= q.need;
+  if (c === 'items' || c === 'gifts' || c === 'deals') return !!can[c] && can[c].length >= q.need && can[c].slice(0, q.need).reduce((t, n) => t + n, 0) <= can.orbs + brings;
   return roomFor(c, can, days) >= q.need + (c === 'shifts' ? 1 : 0);
 }
 // Everyone gets the same quests, in an order made from the date. Whoever can't do one gets the next in that order
@@ -275,10 +273,9 @@ const questSet = {
     pool: () => ['chess5', 'win3', 'item10', 'gift5', 'mine120', 'shift6', 'roll2500', 'egg2'] },
 };
 const monthQuest = now => { const g = monthGame(now); return g && seasonAt(weekStart(now) + 7 * DAY - 1) === seasonAt(now) ? [g[0]] : []; };
-const spareQuests = (k, now, can, has = []) => { const s = questSet[k]; return shuffled(s.seed(now), s.pool(now)).filter(id => !has.includes(id) && canGive(s.defs[id], can, s.days(now), s.brings)); };
-const newQuests = (k, now, can) => [...questSet[k].fixed(now), ...spareQuests(k, now, can).slice(0, questSet[k].n(now))];
-// An event's quests are the same for everybody, so one that can't be done any more (everything owned, nobody wishes for
-// anything, too few days left) turns into the first of these that can. Its reward stays
+const newQuests = (k, now, can) => { const s = questSet[k]; return [...s.fixed(now), ...shuffled(s.seed(now), s.pool(now)).filter(id => canGive(s.defs[id], can, s.days(now), s.brings)).slice(0, s.n(now))]; };
+// An event's quests are the same for everybody. When somebody first comes to it, each one they can't do (everything owned,
+// nobody wishes for anything, too few days left) turns into the first of these that they can. Its reward stays
 const STAND_INS = {
   roll: { text: 'Roll 1,000 times in Overcontrol RNG', need: 1000, c: 'rolls' },
   wins: { text: 'Win 3 online chess games', need: 3, c: 'wins' },
@@ -293,7 +290,7 @@ function boxPossible(box, q, x, have, can, now) {
   if (q.own === 'ft') return have + box.hunt.perDay * (days + 1) - (x.fd || []).length >= q.need;
   if (q.own === 'rl') return have + riddlesLeft(now, x.rd) >= q.need;
   if (q.per) return have + Math.max(0, num(x.n) - num(x.o)) + q.per * (days + 1) >= q.need;
-  return !q.c || stillPossible(q, have, can, days);
+  return have + roomFor(q.c, can, days) >= q.need;
 }
 // (3 lantern riddles a day, each with one answer)
 const riddlesLeft = (now, answered) => { const d = riddleDay(now), all = now < LUNARFEST.stalls.riddles ? RIDDLE_DAYS : d < 0 ? 0 : RIDDLE_DAYS - d; return Math.max(0, all * 3 - (d < 0 ? 0 : Object.keys(obj(answered)).length)); };
@@ -375,15 +372,7 @@ export function advance(raw, ctx) {
   const dealUses = () => Object.entries(obj(obj(u.holiday).uses)).filter(([id, at]) => Number(at) >= dayStart(now) && !coming.has(id)).length;
   const since = (b, c) => Math.max(0, cur[c] - num(obj(b)[c]));
   const value = (q, b) => (q.today ? got : q.deals ? dealUses() : q.c ? since(b, q.c) : 1);
-  for (const [k, set, defs] of [['d', doc.d, DAILY], ['w', doc.w, WEEKLY]]) {
-    // (one that can't be done any more, for instance because they bought everything since: another one. What they did since
-    // the day or week began counts for it)
-    set.q = set.q.slice();
-    set.q.forEach((id, i) => {
-      if (set.done.includes(id) || stillPossible(defs[id], value(defs[id], set.b), can, questSet[k].days(now))) return;
-      const [next] = spareQuests(k, now, can, set.q);
-      if (next) set.q[i] = next;
-    });
+  for (const [set, defs] of [[doc.d, DAILY], [doc.w, WEEKLY]]) {
     set.have = {};
     for (const id of set.q) {
       const q = defs[id];
@@ -420,7 +409,7 @@ function boxQuests(out, now, can) {
   for (const def of box.quests) {
     // (not on Christmas Day: a stand-in is too much for one day)
     let q = boxQuest(def, x);
-    if (can && box !== GIFTS && !x.q.includes(q.id) && !boxPossible(box, q, x, value(q), can, now)) {
+    if (can && (x.ck == null || x.ck === 0 && q.c === 'gifts') && box !== GIFTS && !x.q.includes(q.id) && !boxPossible(box, q, x, value(q), can, now)) {
       const days = Math.max(0, Math.round((dayStart(box.earnUntil - 1) - dayStart(now)) / DAY)), taken = Object.values(obj(x.alt));
       const next = Object.keys(STAND_INS).find(id => !taken.includes(id) && canGive(STAND_INS[id], can, days, 0));
       if (next) { x.alt = { ...obj(x.alt), [q.id]: next }; q = boxQuest(def, x); }
@@ -433,6 +422,7 @@ function boxQuests(out, now, can) {
     out.orbs += orbs;
     out.news.push({ text: q.text, gives: q.gives, kind: box.kind, ...(orbs ? { orbs } : {}), ...(box.questXp ? { xp: out.addXp(box.questXp) } : {}) });
   }
+  if (can && !x.ck) x.ck = can.gifts ? 1 : 0;     // (looked at once. 0: the wishlists couldn't be read, so the gift quest is looked at again the next time)
   if (box.allDone && x.q.length >= box.quests.length && !x.all) { x.all = true; out.items.push(box.allDone); out.news.push({ text: box.allText || 'Every resolution kept', item: box.allDone }); }
 }
 // what in the document is worth a write (the counters alone are, once they've changed)
@@ -570,17 +560,15 @@ export async function seasonRoute(env, body, deps) {
   const allOf = SEASONS.find(s => s.goals && s.goals.of === 'all' && now >= s.from && now < s.until + CLAIM_AFTER) || null;
   const mg = monthGame(now), mgPath = monthGamePath(now, me.name), own = d => (d && d.data && d.data.auth === me.uid ? d.data : null);     // (a save belongs to one sign-in)
   let envBack = 0;     // (Orbs of your Red Envelopes that nobody took: they come back with the first status after their day)
-  // What's left for this player, so that no quest asks for something they can't do (see `can` at roomFor). Other people's
-  // wishlists are only looked at while a gift quest is open or a new set is made
+  // What's left for this player when quests are handed out (see `can` at roomFor). Other people's wishlists are only looked
+  // at then
   async function whatsLeft({ u, day, eggs, job }, raw) {
-    const doc = obj(raw), d = obj(doc.d), w = obj(doc.w), box = boxAt(now), x = box && obj(doc[box.id]), today = dayKey(now), jobDay = obj(obj(job).day);
-    const open = (set, k) => set.k !== k || (set.q || []).some(id => (DAILY[id] || WEEKLY[id] || {}).c === 'gifts' && !(set.done || []).includes(id));
-    const asks = open(d, today) || open(w, dayKey(weekStart(now))) || !!box && box.quests.some(q => boxQuest(q, x).c === 'gifts' && !(x.q || []).includes(q.id));
-    const cap = deps.earnCapOf(u);
+    const doc = obj(raw), box = boxAt(now), today = dayKey(now), jobDay = obj(obj(job).day), cap = deps.earnCapOf(u);
+    const handsOut = obj(doc.d).k !== today || obj(doc.w).k !== dayKey(weekStart(now)) || !!box && !obj(doc[box.id]).ck;
     return {
       orbs: infinite(u) ? Infinity : num(u.orbs), cap, earn: Math.max(0, cap - (day && day.day === today ? num(day.got) : 0)),
-      items: deps.shopLeft(u), eggs: deps.eggsLeft(eggs), deals: deps.dealsOpen(u, now), gifts: asks ? await deps.wishesLeft(env, me.name, now, u) : null,
-      job: !!obj(obj(job).job).id, shifts: Math.max(0, SHIFTS_A_DAY - (jobDay.d === today ? num(jobDay.shifts) : 0)) + (obj(obj(job).shift).id ? 1 : 0),
+      items: deps.shopLeft(u), eggs: deps.eggsLeft(eggs), deals: deps.dealsOpen(u, now), gifts: handsOut ? await deps.wishesLeft(env, me.name, now, u) : null,
+      job: !!obj(obj(job).job).id, shifts: Math.max(0, SHIFTS_A_DAY - (jobDay.d === today ? num(jobDay.shifts) : 0)),
     };
   }
   async function go(act, giving) {
