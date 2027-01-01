@@ -16,6 +16,8 @@ export const ITEMS = [
   I('meat', 'Raw Meat', { eat: { food: 8, hp: -6 }, cook: 'steak' }), I('fish', 'Fish', { eat: { food: 6, hp: -4 }, cook: 'cooked' }), I('steak', 'Steak', { eat: { food: 38 } }), I('cooked', 'Grilled Fish', { eat: { food: 30 } }), I('berries', 'Berries', { eat: { food: 9 } }), I('can', 'Canned Beans', { eat: { food: 26 } }), I('carrot', 'Carrot', { eat: { food: 14 } }), I('stew', 'Stew', { eat: { food: 85, warm: 40 } }), I('tea', 'Hot Tea', { eat: { food: 6, warm: 60 } }), I('bandage', 'Bandage', { heal: 45 }), I('medkit', 'Medkit', { heal: 100 }),
 ];
 export const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i])), FOODS = ITEMS.filter(i => i.eat).map(i => i.id), COOK = 7;   // (seconds over the fire)
+// What a pot over a fire takes: 2 of MEATS and 2 of GREENS make 2 stews
+export const MEATS = ['meat', 'fish'], GREENS = ['carrot', 'berries'], potTakes = (b, k) => { const l = MEATS.includes(k) ? MEATS : GREENS.includes(k) ? GREENS : null; return !!l && l.reduce((n, q) => n + ((b.in || {})[q] || 0), 0) < 2; };
 // Nothing is picked up by itself: you hold the Sack and put things into it
 export const SACKS = ['Old Sack', 'Good Sack', 'Big Sack', 'Giant Sack'], BAGS = [14, 24, 40, 70], COATS = [{ name: 'Thin jacket', cold: 1 }, { name: 'Warm Coat', cold: 0.7 }, { name: 'Fur Coat', cold: 0.46 }, { name: 'Expedition Suit', cold: 0.26, armor: 0.25 }];
 // chop: how much a blow takes from a tree. hit: from an animal. wait: seconds between two. reach in studs. two: hold back
