@@ -5553,6 +5553,30 @@ function saveGameMinutes() {
 setInterval(() => { if (playingSomething()) { gameMinutesWaiting++; if (gameMinutesWaiting >= 10) saveGameMinutes(); } }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGameMinutes(); });
 window.addEventListener('pagehide', saveGameMinutes);
+// How many messages and reactions you've sent (stats.messagesSent, stats.reactionsGiven, for /overview). Saving a profile
+// is the most work the database has, above all when somebody owns much, and everyone who has that profile open gets it
+// again. So these are counted here and go out together: after 5 minutes, or when you leave the page.
+let countsWaiting = {}, countsOf = null, countsTimer = 0;
+function countStat(name) {
+  if (!myUid) return;
+  if (countsOf !== myUid) { countsWaiting = {}; countsOf = myUid; }   // (signed in as somebody else since)
+  countsWaiting[name] = (countsWaiting[name] || 0) + 1;
+  if (!countsTimer) countsTimer = setTimeout(saveCounts, 5 * 60000);
+}
+function saveCounts() {
+  clearTimeout(countsTimer); countsTimer = 0;
+  const all = countsWaiting, uid = countsOf;
+  countsWaiting = {};
+  if (!uid || uid !== myUid || !Object.keys(all).length) return;
+  const change = {};
+  for (const k in all) change['stats.' + k] = FieldValue.increment(all[k]);
+  db.collection('users').doc(uid).update(change).catch(() => {
+    if (countsOf !== uid) return;
+    for (const k in all) countsWaiting[k] = (countsWaiting[k] || 0) + all[k];   // (with the next one)
+  });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveCounts(); });
+window.addEventListener('pagehide', saveCounts);
 function syncDesktopDetection() {
   if (!DESKTOP) return;
   const on = !!myUid && detectEnabled();
@@ -7192,6 +7216,7 @@ $('logout-btn').onclick = async () => {
   ggRaccoonSeen = null;
   teardownPresence();
   saveGameMinutes();
+  saveCounts();
   try { if (myUid) await db.collection('users').doc(myUid).update({ status: 'offline' }); } catch (e) {}
   // this device stops getting their notifications (waited for: once signed out, the database won't let it)
   pushFor = myUid;   // (and nothing registers it again while signing out)
@@ -16120,10 +16145,7 @@ async function toggleReaction(msgId, emoji) {
     // lastReaction says which reaction this is, so the database can check you only added or took off your own name
     await ref.update({ [`reactions.${emoji}`]: already ? FieldValue.arrayRemove(myUid) : FieldValue.arrayUnion(myUid), lastReaction: { e: emoji, by: myUid } });
     readOldMessageAgain(ref);
-    if (!already) db.collection('users').doc(myUid).update({
-      'stats.reactionsGiven': FieldValue.increment(1),
-      'dailyStats.reactionsGiven': FieldValue.increment(1),
-    }).catch(() => {});
+    if (!already) countStat('reactionsGiven');
   } catch (e) { toast('Could not react.', 'error'); }
 }
 
@@ -16626,31 +16648,24 @@ async function sendToCurrentConversation(payload, targetOverride = null, checked
     if (starter) db.collection('servers').doc(sid).collection('channels').doc(cid).collection('messages').doc(starter).update({ 'thread.count': FieldValue.increment(1) }).catch(() => {});
     noteChannelMessage(sid, cid, payload, ref, tid);
     if (mayNotify(payload)) pushOut({ kind: 'ch', sid, cid, tid, mid: ref.id });
-    db.collection('users').doc(myUid).update({ 'dailyStats.channelsMessaged': FieldValue.increment(1) }).catch(() => {});
   } else if (view === 'channel') {
     if (!sid || !cid) throw new Error('No conversation selected.');
     ref = await addChannelMessage(sid, cid, chObj, payload);
     noteChannelMessage(sid, cid, payload, ref, null);
     if (mayNotify(payload)) pushOut({ kind: 'ch', sid, cid, mid: ref.id });
     bridgeOut(sid, cid, ref, chObj);
-    db.collection('users').doc(myUid).update({ 'dailyStats.channelsMessaged': FieldValue.increment(1) }).catch(() => {});
   } else if (view === 'dm') {
     if (!dmId) throw new Error('No conversation selected.');
     ref = await addConvMessage(db.collection('dms').doc(dmId), payload, { text: previewForMessage(payload), username: myProfile.username, ...(payload.pingAnyway ? { pingAnyway: true } : {}) });
     pushOut({ kind: 'dm', id: dmId, mid: ref.id });
-    db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1) }).catch(() => {});
   } else if (view === 'groupdm') {
     if (!gdmId) throw new Error('No conversation selected.');
     ref = await addConvMessage(db.collection('groupDMs').doc(gdmId), payload, { text: previewForMessage(payload), username: myProfile.username, ...(payload.pingAnyway ? { pingAnyway: true } : {}) });
     pushOut({ kind: 'gdm', id: gdmId, mid: ref.id });
-    db.collection('users').doc(myUid).update({ 'dailyStats.dmsMessaged': FieldValue.increment(1) }).catch(() => {});
   } else {
     throw new Error('No conversation selected.');
   }
-  db.collection('users').doc(myUid).update({
-    'stats.messagesSent': FieldValue.increment(1),
-    'dailyStats.messagesSent': FieldValue.increment(1),
-  }).catch(() => {});
+  countStat('messagesSent');
   return ref;
 }
 
@@ -36493,22 +36508,14 @@ async function ovSend(chat, input) {
     if (chat.kind === 'dm') {
       const sent = await addConvMessage(db.collection('dms').doc(chat.id), payload, { text: previewForMessage({ text }), username: myProfile.username });
       pushOut({ kind: 'dm', id: chat.id, mid: sent.id });
-      db.collection('users').doc(myUid).update({
-        'dailyStats.dmsMessaged': FieldValue.increment(1),
-        'stats.messagesSent': FieldValue.increment(1),
-        'dailyStats.messagesSent': FieldValue.increment(1),
-      }).catch(() => {});
+      countStat('messagesSent');
     } else {
       if (/(^|[\s(>])@(everyone|here)\b/i.test(text) && !hasChannelPerm(ch, server, myUid, 'mentionEveryone')) payload.everyoneBlocked = true;
       const sent = await addChannelMessage(chat.sid, chat.cid, ch, payload);
       noteChannelMessage(chat.sid, chat.cid, payload, sent, null, chat.channel && chat.channel.name);
       if (mayNotify(payload)) pushOut({ kind: 'ch', sid: chat.sid, cid: chat.cid, mid: sent.id });
       bridgeOut(chat.sid, chat.cid, sent, ch);
-      db.collection('users').doc(myUid).update({
-        'dailyStats.channelsMessaged': FieldValue.increment(1),
-        'stats.messagesSent': FieldValue.increment(1),
-        'dailyStats.messagesSent': FieldValue.increment(1),
-      }).catch(() => {});
+      countStat('messagesSent');
     }
   } catch (err) {
     input.value = raw + (input.value ? '\n' + input.value : '');   // (and what was typed meanwhile)
@@ -37863,10 +37870,7 @@ async function sendForwardedMessage(target, fwd, note) {
       if (mayNotify(payload)) pushOut({ kind: 'ch', sid: target.sid, cid: target.cid, mid: sent.id });
       bridgeOut(target.sid, target.cid, sent, ch);
     }
-    db.collection('users').doc(myUid).update({
-      'stats.messagesSent': FieldValue.increment(1),
-      'dailyStats.messagesSent': FieldValue.increment(1),
-    }).catch(() => {});
+    countStat('messagesSent');
     toast(`Forwarded to ${target.name}.`);
     eggFindOnce('passiton', { at });
     if (dated && Date.now() - timeValue(fwd.at) > 5 * 86400000) eggFindOnce('oldnews', { at });
