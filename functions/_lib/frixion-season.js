@@ -14,6 +14,8 @@
 //     prize { id }                   August's Prize Counter: buys one prize with your tickets
 //     raid_start { n }               September's Air Raids: raid n begins; { plan }
 //     raid_end { n, won, hits, rockets, down }   it's over; the first win gives its item
+//     haggle { n, how, ask }         November's bargain n: how 'ask' (for so many Orbs), 'leave' (go to the door) or 'take'
+//                                    (his offer); { deal }
 //     present                        Frixion's birthday: opens the present of August 22
 //     quiz { i, pick }               the walk through the first year: answers one question
 //     owner_look { to }              Owner only: how far someone is in the pass that's on
@@ -50,10 +52,11 @@ import { JULY, HORIZON_PACK } from './frixion-horizon.js';
 import { AUGUST, ANNIVERSARY_PACK } from './frixion-anniversary.js';
 import { SEPTEMBER, HQ_PACK } from './frixion-hq.js';
 import { OCTOBER, MANOR_PACK } from './frixion-manor.js';
+import { NOVEMBER, NOOB_PACK } from './frixion-noob.js';
 import { BIRTHDAY, BIRTHDAY_ITEMS, PRESENT, STOPS, QUESTIONS, QUIZ_ORBS, QUIZ_WAIT, WALK_REWARDS, isPresentDay, birthdayOn, birthdayDoc, questionFor, stopDone, stopsDone, waitFor } from './frixion-birthday.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
 import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
-import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo, ticketsLeft, prizesLeft, closeCounter, raidPlan, raidCount, raidFair } from './frixion-season-extra.js';
+import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo, ticketsLeft, prizesLeft, closeCounter, raidPlan, raidCount, raidFair, MOST, dealsOpen, bargain, closeDeals } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -112,7 +115,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -333,7 +336,7 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS, ...MONTHLY_ITEMS['2027-02']], event: LUNARFEST } : LUNAR_PACK, '2027-03': { ...OVERGROWN_PACK, items: [...OVERGROWN_PACK.items, ...MONTHLY_ITEMS['2027-03']] }, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS, ...MONTHLY_ITEMS['2027-04']], event: EASTER } : MEADOW_PACK, '2027-05': { ...HEIST_PACK, items: [...HEIST_PACK.items, ...MONTHLY_ITEMS['2027-05']] }, '2027-06': { ...SAND_PACK, items: [...SAND_PACK.items, ...MONTHLY_ITEMS['2027-06']] }, '2027-07': { ...HORIZON_PACK, items: [...HORIZON_PACK.items, ...MONTHLY_ITEMS['2027-07']] }, '2027-08': { ...ANNIVERSARY_PACK, items: [...ANNIVERSARY_PACK.items, ...MONTHLY_ITEMS['2027-08']] }, '2027-09': HQ_PACK, '2027-10': MANOR_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
+export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS, ...MONTHLY_ITEMS['2027-02']], event: LUNARFEST } : LUNAR_PACK, '2027-03': { ...OVERGROWN_PACK, items: [...OVERGROWN_PACK.items, ...MONTHLY_ITEMS['2027-03']] }, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS, ...MONTHLY_ITEMS['2027-04']], event: EASTER } : MEADOW_PACK, '2027-05': { ...HEIST_PACK, items: [...HEIST_PACK.items, ...MONTHLY_ITEMS['2027-05']] }, '2027-06': { ...SAND_PACK, items: [...SAND_PACK.items, ...MONTHLY_ITEMS['2027-06']] }, '2027-07': { ...HORIZON_PACK, items: [...HORIZON_PACK.items, ...MONTHLY_ITEMS['2027-07']] }, '2027-08': { ...ANNIVERSARY_PACK, items: [...ANNIVERSARY_PACK.items, ...MONTHLY_ITEMS['2027-08']] }, '2027-09': HQ_PACK, '2027-10': MANOR_PACK, '2027-11': NOOB_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({
@@ -379,7 +382,7 @@ function viewOf(doc, ctx, news = []) {
   }
   const last = SEASONS.find(s => now >= s.until && now < s.until + CLAIM_AFTER);
   if (last && doc.s[last.id] || last && gameXpOf(day, last.id)) {
-    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus, ctx.all).length + endlessReady(st, at) + digsLeft(last, st, at.level) + closeCounter(last, st, at.level, true).n;
+    const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus, ctx.all).length + endlessReady(st, at) + digsLeft(last, st, at.level) + closeCounter(last, st, at.level, true).n + closeDeals(last, st, at.level, true).n;
     if (n) res.prev = { id: last.id, name: last.name, month: last.month, ready: n, until: last.until + CLAIM_AFTER };
   }
   const waiting = b => (now >= b.earnFrom && now < b.openUntil && doc[b.id] ? Math.max(0, num(doc[b.id].n) - num(doc[b.id].o)) : 0);
@@ -527,7 +530,7 @@ export async function seasonRoute(env, body, deps) {
     if (action === 'claim' && row !== 'e' && !rewardOf(season, row, level)) fail(404, 'There\'s no reward there.');
     return go(c => {
       const st = seasonState(c.doc, season.id), xp = levelOf(totalXp(c.doc, season.id, c.day), season), at = xp.level, plus = !!c.plan && c.plan.rank >= PLUS_RANK;
-      let list = [], endless = 0, digs = 0, prizes = 0;
+      let list = [], endless = 0, digs = 0, prizes = 0, deals = 0;
       if (row === 'e' && action === 'claim') {
         endless = endlessReady(st, xp);
         if (!endless) fail(409, at < season.levels ? 'Finish the whole pass first.' : 'Nothing to claim right now.');
@@ -546,10 +549,12 @@ export async function seasonRoute(env, body, deps) {
         endless = endlessReady(st, xp);
         digs = now >= season.until ? digsLeft(season, st, at) : 0;     // (the field is closed then: what you could still dig up comes along)
         prizes = now >= season.until ? closeCounter(season, st, at, true).n : 0;     // (the counter is closed then too)
-        if (!list.length && !endless && !digs && !prizes) fail(409, 'Nothing to claim right now.');
+        deals = now >= season.until ? closeDeals(season, st, at, true).n : 0;     // (and he sells nothing any more)
+        if (!list.length && !endless && !digs && !prizes && !deals) fail(409, 'Nothing to claim right now.');
       }
-      const got = { orbs: endless * ENDLESS.orbs, units: 0, items: [] }, n = list.length + endless + digs + prizes;
+      const got = { orbs: endless * ENDLESS.orbs, units: 0, items: [] }, n = list.length + endless + digs + prizes + deals;
       if (digs) for (const w of digUp(season, st, closedSquares(season, st).slice(0, digs), roll)) { if (w.t === 'orbs') got.orbs += w.n; else if (w.t === 'gubby') got.units += w.units; else got.items.push(w.id); }
+      if (deals) { const w = closeDeals(season, st, at); got.orbs += w.orbs; got.items.push(...w.items); }
       if (prizes) { const w = closeCounter(season, st, at); got.orbs += w.orbs; got.items.push(...w.items); }
       for (const [r, lv] of list) {
         const w = rewardOf(season, r, lv);
@@ -707,6 +712,25 @@ export async function seasonRoute(env, body, deps) {
       st.pz = [...(st.pz || []), id]; c.items.push(id);
       return { got: { n: 1, endless: 0, orbs: 0, gubby: '', items: [{ cat: limitedItemById(id).cat, id }] } };
     }, 'get that');
+  }
+
+  // November's Haggling: one move in the bargain of a level. His real limit never leaves the server before the bargain is closed
+  if (action === 'haggle') {
+    const season = seasonAt(now), n = Number(b.n), how = ['ask', 'leave', 'take'].includes(b.how) ? b.how : fail(400, 'Ask for more, go to the door or take it.'), ask = Number(b.ask);
+    if (!season || !season.haggle) fail(410, 'Haggling is over.');
+    const d = season.haggle[n - 1];
+    if (!d) fail(404, 'There\'s no bargain there.');
+    return go(c => {
+      const st = seasonState(c.doc, season.id), level = levelOf(totalXp(c.doc, season.id, c.day), season).level, on = (st.hg || {})[n];
+      if (level < d.level) fail(403, `You need level ${d.level} for that.`);
+      if (!dealsOpen(season, st, level).includes(n)) fail(409, 'That bargain is closed.');
+      if (how === 'leave' && on && on.w) fail(409, 'You already went to the door.');
+      if (how === 'ask' && !(Number.isInteger(ask) && ask % 10 === 0 && ask > (on ? on.o : d.first) && ask <= d.first * MOST)) fail(400, 'Ask for more than his offer.');
+      const w = bargain(season, st, n, how, ask, roll);
+      if (w.done === undefined) return { deal: { n, m: w.m } };
+      c.orbs += w.done; c.items.push(d.item); c.title = 'Haggling in the Seasonal Pass';
+      return { deal: { n, m: w.m, done: w.done }, got: { n: 1, endless: 0, orbs: w.done, gubby: '', items: [{ cat: limitedItemById(d.item).cat, id: d.item }] } };
+    }, 'do that');
   }
 
   // September's Air Raids. One that is won already can be flown again, without anything being kept

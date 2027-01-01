@@ -16,6 +16,9 @@
 //           someone didn't spend buys the cheapest ones left once the pass is over, and the rest becomes Orbs
 //   raids   September: air raids on the tower of Frixion HQ, played in 3D on the page (games/hq). The server says what comes, keeps
 //           which ones are won, and only believes a win that can have happened in that time. After every loss a raid gets easier
+//   haggle  November: a bargain at every 10th level. Its item is yours either way, and you talk about how many Orbs come with it.
+//           How high he really goes is rolled once for each player and bargain and kept in their document. The page learns it
+//           only once the bargain is closed, so nobody can look it up first
 // Server-only, like the months themselves: the page learns about all of it from the status answer.
 import { hash32, rng } from '../../holiday-data.js';
 
@@ -29,13 +32,15 @@ export function extraReward(season, row, n) {
   return !x ? null : x.item ? { t: 'item', id: x.item } : x.units ? { t: 'gubby', units: x.units } : { t: 'orbs', n: x.orbs };
 }
 // Every limited item a season has beside its two rows and its title
-export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : []), ...(season.grows ? season.grows.items.flatMap(x => x.looks) : []), ...(season.counter ? season.counter.prizes.map(x => x.item) : []), ...(season.raids ? season.raids.list.map(x => x.item) : [])];
+export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : []), ...(season.grows ? season.grows.items.flatMap(x => x.looks) : []), ...(season.counter ? season.counter.prizes.map(x => x.item) : []), ...(season.raids ? season.raids.list.map(x => x.item) : []), ...(season.haggle ? season.haggle.map(x => x.item) : [])];
 
 // ---------- What a player's document keeps of it ----------
 // c: the level already added to everyone's total. g: goals claimed. h: steps of the path opened. m: what was chosen, by level.
 // gh / gk: Golden Hours you were there for, and the last one's day. dg: the squares dug up, in that order. df: what lies where
 // (at: the first square of each find, o: what the other squares hold, a letter each). v: the look of the growing items you have.
 // pz: the prizes you got at the counter, tx: tickets that became Orbs
+// hg: bargains that are on (o: his offer, t: how high he goes, p: his patience, w: you went to the door, m: how he took it),
+// hx: bargains that are closed, by number: the Orbs, and how high he would have gone
 // rw: raids won, rf: how often each one was lost, rk: jets shot down, rn: the raid that is on (n, at)
 export function keptExtras(v) {
   const o = {};
@@ -46,6 +51,9 @@ export function keptExtras(v) {
   if (v.rk !== undefined) o.rk = Math.floor(num(v.rk));
   if (v.rf && typeof v.rf === 'object' && !Array.isArray(v.rf)) o.rf = Object.fromEntries(Object.entries(v.rf).filter(([k]) => /^\d+$/.test(k)).map(([k, n]) => [k, Math.floor(num(n))]));
   if (v.rn && Number.isInteger(v.rn.n)) o.rn = { n: v.rn.n, at: num(v.rn.at) };
+  const byNo = (m, f) => Object.fromEntries(Object.entries(m && typeof m === 'object' && !Array.isArray(m) ? m : {}).filter(([k, x]) => /^\d+$/.test(k) && x && typeof x === 'object').map(([k, x]) => [k, f(x)]));
+  if (v.hg) o.hg = byNo(v.hg, x => ({ o: num(x.o), t: num(x.t), p: num(x.p), w: x.w ? 1 : 0, m: String(x.m || '') }));
+  if (v.hx) o.hx = byNo(v.hx, x => ({ o: num(x.o), t: num(x.t) }));
   if (Array.isArray(v.pz)) o.pz = [...new Set(v.pz.filter(id => typeof id === 'string'))];
   if (Array.isArray(v.dg)) o.dg = [...new Set(v.dg.filter(n => Number.isInteger(n) && n >= 0))];
   if (v.df && Array.isArray(v.df.at) && v.df.at.every(n => Number.isInteger(n) && n >= 0) && typeof v.df.o === 'string') o.df = { at: v.df.at, o: v.df.o };
@@ -241,6 +249,37 @@ export function puzzleOf(name, season, n) {
 }
 export const solves = (p, answer) => Array.isArray(answer) && answer.length <= 3000 && answer.every(Number.isInteger) && KINDS[p.kind].done(p, answer);
 
+// ---------- November: Haggling ----------
+const tens = v => Math.round(v / 10) * 10, closed = (st, n) => !!(st.hx || {})[n];
+export const MOST = 8;     // (nobody has to ask for more than this times his first offer)
+export const dealsOpen = (season, st, level) => (season.haggle || []).map((d, i) => i + 1).filter(n => level >= season.haggle[n - 1].level && !closed(st, n));
+// One move in bargain n. how: 'ask' (for so many Orbs), 'leave' (go to the door) or 'take' (his offer). roll: true luck, 0 to 1
+// Gives { m: how he took it, done: the Orbs once it's closed }
+//   deal  you asked for no more than he has in mind: it's yours      near / no / angry  how far over it you were. He goes up a bit,
+//   and loses patience (two at once when angry). Without patience left it ends at his last offer.       back  he calls you back from
+//   the door, because a lot more was in it. bye  he doesn't, and it ends at his last offer
+export function bargain(season, st, n, how, ask, roll) {
+  const d = season.haggle[n - 1], all = st.hg || (st.hg = {}), b = all[n] || (all[n] = { o: d.first, t: tens(d.top[0] + roll() * (d.top[1] - d.top[0])), p: d.patience, w: 0, m: '' });
+  const up = share => { b.o = Math.min(b.t, Math.max(b.o + 10, tens(b.o + (b.t - b.o) * share))); }, more = () => d.give[0] + roll() * (d.give[1] - d.give[0]);
+  const close = orbs => { (st.hx || (st.hx = {}))[n] = { o: orbs, t: b.t }; delete all[n]; return orbs; };
+  if (how === 'take') return { m: 'deal', done: close(b.o) };
+  if (how === 'leave') {
+    if (b.o < b.t * .75) { b.w = 1; up(more()); b.m = 'back'; return { m: b.m }; }
+    return { m: 'bye', done: close(b.o) };
+  }
+  if (ask <= b.t) return { m: 'deal', done: close(ask) };
+  const over = ask / b.t; b.m = over <= 1.12 ? 'near' : over <= 1.5 ? 'no' : 'angry';
+  b.p -= b.m === 'angry' ? 2 : 1;
+  if (b.p <= 0) return { m: 'end', done: close(b.o) };
+  up(b.m === 'angry' ? more() / 3 : more());
+  return { m: b.m };
+}
+// Once the pass is over, the bargains you never closed: his offer, and the item. dry: only how many
+export function closeDeals(season, st, level, dry) {
+  const list = dealsOpen(season, st, level), got = { n: list.length, orbs: 0, items: [] };
+  if (!dry) for (const n of list) { got.orbs += bargain(season, st, n, 'take', 0, () => 0).done; got.items.push(season.haggle[n - 1].item); }
+  return got;
+}
 // ---------- What the page sees ----------
 // show: how a reward is written for the page (frixion-season.js)
 export function extraView(season, st, { name, level, all, now }, show) {
@@ -266,6 +305,13 @@ export function extraView(season, st, { name, level, all, now }, show) {
     if (level >= season.levels) out.own = rest;     // (before that you may be saving up: then the button doesn't count it)
   }
   if (season.raids) out.raids = { down: num(st.rk), list: season.raids.list.map((r, i) => { const p = raidPlan(season, i + 1); return { n: i + 1, level: r.level, name: r.name, sky: r.sky, boss: r.boss.map(b => b[0]), jets: raidCount(p), waves: r.waves.length + 1, r: show({ t: 'item', id: r.item }), won: (st.rw || []).includes(i + 1), open: level >= r.level, lost: num((st.rf || {})[i + 1]) }; }) };
+  if (season.haggle) {
+    out.haggle = { deals: season.haggle.map((d, i) => {
+      const n = i + 1, x = (st.hx || {})[n], b = (st.hg || {})[n];
+      return { n, level: d.level, r: show({ t: 'item', id: d.item }), mood: d.mood, patience: d.patience, max: d.first * MOST, ...(x ? { done: x.o, top: x.t } : { offer: b ? b.o : d.first, left: b ? b.p : d.patience, went: !!(b && b.w), last: b ? b.m : '' }) };
+    }) };
+    out.own = dealsOpen(season, st, level).length;
+  }
   if (season.grows) { const { at, places, items } = season.grows; out.grow = { at, places, look: lookAt(season, level), items: items.map(x => ({ name: x.name, looks: x.looks.map(id => show({ t: 'item', id })) })) }; }
   return out;
 }
