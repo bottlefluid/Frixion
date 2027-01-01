@@ -58,7 +58,7 @@ export function mirror(k, { n, still, low }) {
   return { sky: { ...INDOOR, top: '#23272f', bottom: '#23272f', hemi: 1.25 }, loose: [[-5, 0, -11], [5, 0, -11], [-7, 0, -4], [7, 0, -4]], out: [[-8, -4, 0.4], [8, -4, -0.4], [-8, -8, 0.6]], dispose: () => { if (you) { you.hand2.dispose(); you.dispose(); } other.k.dispose(); },
     update(t, dt, me) {
       if (!you) { you = me.cloneOf(k.root); you.root.visible = false; } if (t < -1) return; const p = me.pos, C = me.camera; let act = 0, speed = 0, emote = null;
-      if (t < STOP || (t > OVER + 3)) { at.x = p.x; at.y = p.y; at.z = 2 * G - p.z; yaw = PI - me.yaw; act = me.act > 2 ? 0 : me.act; speed = me.speed; emote = me.emote; } else { const o = t >= OVER, dx = p.x - at.x, dz = p.z - at.z; if (o && said < 2) { said = 2; me.sfx('scare', { volume: 0.45 }); at.x = p.x > 0 ? p.x - 5 : p.x + 5; at.z = min(-2, p.z); } const w = Math.atan2(dx, dz); yaw += Math.atan2(sin(w - yaw), cos(w - yaw)) * (1 - Math.exp(-dt * 4)); at.y = 0; if (t > STOP + 2.5 && t < STOP + 6.5) emote = 'wave'; if (!said) { said = 1; } }
+      if (t < STOP || (t > OVER + 3)) { at.x = p.x; at.y = p.y; at.z = 2 * G - p.z; yaw = PI - me.yaw; act = me.act > 2 ? 0 : me.act; speed = me.speed; emote = me.emote; } else { const o = t >= OVER, dx = p.x - at.x, dz = p.z - at.z; if (o && said < 2) { said = 2; me.sfx('scare', { volume: 0.45 }); at.x = p.x > 0 ? p.x - 5 : p.x + 5; at.z = min(-2, p.z); } const w = Math.atan2(dx, dz); yaw += Math.atan2(sin(w - yaw), cos(w - yaw)) * (1 - Math.exp(-dt * 4)); at.y = 0; if (t > STOP + 2.5 && t < STOP + 6.5) { emote = 'wave'; if (me.emote === 'wave') me.egg('waveback'); } if (!said) { said = 1; } }
       you.root.visible = !me.dead && !(t > OVER + 1.3 && t < OVER + 3.2); you.tag.visible = false; if (t > OVER + 1.3 && said === 2) { said = 3; me.sfx('flick'); } you.animate(dt, t, { speed, act, emote, lean: 0, tilt: 0, ground: 0 }); { const h = you.hand2; h.set(me.hold, me.holdOn); if (you.uses !== undefined && you.uses !== me.uses) h.play(); you.uses = me.uses; h.tick(dt, !!emote); } you.place(at, yaw, 0, C.position);
     } };
 }
@@ -67,11 +67,11 @@ export function mirror(k, { n, still, low }) {
 // White as far as you can see, and a chair. The chair comes closer whenever you don't look at it.
 export function nothing(k) {
   const X = 45, Z = -80; k.ground(-240, -300, 240, 0, 0, '#f3f3f1', { solid: false, j: 0 }); k.ground(-240, 0, 240, 180, -0.05, '#f3f3f1', { solid: false, j: 0 }); k.solid(0, -1, Z / 2, X * 2 + 4, 1, -Z + 4); for (const s of [-1, 1]) { k.solid(s * (X + 0.5), 0, Z / 2, 1, 40, -Z, { cam: false }); k.solid(s * (X + 10.8) / 2, 0, 0.6, X - 10.8, 40, 1, { cam: false }); } k.solid(0, 0, Z - 0.5, X * 2, 40, 1, { cam: false });
-  const it = k.mover(b => chair(b, '#c8793f'), 3, 2.4, 3), V = new THREE.Vector3(), at = { x: 0, z: -42, ry: 0 }; let hid = 0;
+  const it = k.mover(b => chair(b, '#c8793f'), 3, 2.4, 3), V = new THREE.Vector3(), at = { x: 0, z: -42, ry: 0 }; let hid = 0, hops = 0;
   return { sky: { top: '#ffffff', bottom: '#ffffff', fog: [40, 130], sun: 1.1, hemi: 2 }, shed: { wall: '#f4f3ef', of: 'plaster', trim: '#ffffff', roof: '#e4e4e0', base: '#e9e9e5' }, loose: [[-18, 0, -40]], out: [[-9, -6, 0.5], [9, -6, -0.5], [13, -7, -0.5]],
     update(t, dt, me) {
       V.set(at.x, 2, at.z).project(me.camera); const seen = V.z < 1 && abs(V.x) < 1.15 && abs(V.y) < 1.3, dx = me.pos.x - at.x, dz = me.pos.z - at.z, d = Math.hypot(dx, dz); hid = seen ? 0 : hid + dt;
-      if (!seen && hid > 0.35 && d > 6.5 && t > 1 && !me.inside) { hid = 0; const s = min(6, d - 5.5); at.x += dx / d * s; at.z += dz / d * s; at.ry = Math.atan2(dx, dz); me.sfx('squeak', { at: { x: at.x, y: 0, z: at.z }, pitch: 0.4 }); it.jump(at.x, 0, at.z, at.ry); } else it.to(at.x, 0, at.z, at.ry);
+      if (!seen && hid > 0.35 && d > 6.5 && t > 1 && !me.inside) { hid = 0; const s = min(6, d - 5.5); at.x += dx / d * s; at.z += dz / d * s; at.ry = Math.atan2(dx, dz); me.sfx('squeak', { at: { x: at.x, y: 0, z: at.z }, pitch: 0.4 }); it.jump(at.x, 0, at.z, at.ry); if (++hops > 2 && d - s < 6.5) me.egg('takeaseat'); } else it.to(at.x, 0, at.z, at.ry);
     } };
 }
 

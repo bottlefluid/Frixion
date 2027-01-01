@@ -52,7 +52,7 @@ export async function open({ join: friend } = {}) {
   };
   const gone = () => g.closed || G !== g;
   document.body.appendChild(g.root); document.body.classList.add('unusual-open'); if (isTouch()) g.unwhole = wholeScreen('#14171d');
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__ueDebug = { state: () => G, ask, owns, go, hurt, die, hold, useHeld, stop, stopAt, now, FLOORS };   // (for test scripts on your own computer)
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__ueDebug = { state: () => G, ask, owns, go, hurt, die, hold, useHeld, emote, stop, stopAt, now, FLOORS };   // (for test scripts on your own computer)
   try {
     await sleep(30); if (gone()) return;
     g.net = createNet(api.rtdb, api.firebase, g.me.uid, {
@@ -174,7 +174,7 @@ function hold(id) {
 // the others see it too. Clicking fast tells them at most twice a second
 function tellHand(used) { const g = G; if (used) g.used2 = (g.used2 || 0) % 999 + 1; if (!g.net) return; clearTimeout(g.tell); g.tell = setTimeout(() => { if (G === g && !g.closed) g.net.update({ hold: g.held ? g.held + (g.off[g.held] ? ':0' : '') : null, use: g.used2 || 0 }); }, Math.max(0, 500 - (now() - (g.told || 0)))); g.told = now(); }
 const CLICK = {
-  duck() { const g = G; if (now() - (g.quacked || 0) < 250) return false; g.quacked = now(); g.sfx.play('quack', { at: g.run.pos, pitch: 0.9 + Math.random() * 0.3 }); },
+  duck() { const g = G; if (now() - (g.quacked || 0) < 250) return false; g.quacked = now(); g.sfx.play('quack', { at: g.run.pos, pitch: 0.9 + Math.random() * 0.3 }); if (g.swims) egg('bathtoy'); },
   torch: () => flip('torch', 'click'), umbrella: () => flip('umbrella', 'flap'), stopwatch: () => pin('stopwatch', 'tick'), radio: () => pin('radio', 'tune'),
   magnet() { G.pull = now() + 900; G.sfx.play('hum'); },
   balloon() { const g = G; if (g.run.ground || g.run.fly || g.hopped) return false; g.hopped = true; g.run.vel.y = Math.max(g.run.vel.y, 0) + 44; g.sfx.play('jump', { pitch: 1.3 }); },
@@ -310,10 +310,11 @@ function riders(dt, t, s, at, secs) {
   if (at < -9.5 && at > -11 && g.said !== s.n) { g.said = s.n; const l = [...g.riders.values()].filter(r => !r.waits); if (l.length) talk(l[mix(s.n, 8) % l.length]); }
 }
 function talk(r) { const l = linesOf(r.id); bubble('r:' + r.id, l[r.line % l.length], r); r.line = (r.line || 0) + 1; r.hop(); G.sfx.play('squeak', { at: r.pos, pitch: 0.5 + (r.id.charCodeAt(1) % 9) / 10 }); }
+const egg = id => { const g = G, l = g.eggs || (g.eggs = new Set()); if (l.has(id)) return; l.add(id); if (API().egg) API().egg(id); };   // an easter egg (script.js, EGGS), once per visit
 // what a floor may do with you
 const ME = {
   inside: true, alive: true, get pos() { return G.run.pos; }, get vel() { return G.run.vel; }, get ground() { return G.run.ground; }, get uid() { return G.me.uid; }, get still() { return Math.hypot(G.run.vel.x, G.run.vel.z) < 2.5 && G.run.ground; }, get body() { return G.p; }, get yaw() { return G.run.yaw; }, get look() { return G.myLook; }, get name() { return G.me.name; }, get act() { return G.run.act; }, get emote() { return G.emote; }, get speed() { return Math.hypot(G.run.vel.x, G.run.vel.z); }, get dead() { return G.dead; }, get hp() { return G.hp; },
-  get hold() { return G.held; }, get holdOn() { return !G.off[G.held]; }, get uses() { return G.used2 || 0; }, hurt, heal, effect, inCabin, sfx: (n, o) => G.sfx.play(n, o), puff: (...a) => G.puffs.burst(...a), kick: k => kick(k), inside2: () => putInside(), say: (t, k) => G.ui.say(t, k), bubble: (key, text, who, ms) => bubble(key, text, who, ms), talk: r => talk(r), shop: () => G.ui.open('stock'), get camera() { return G.camera; }, get free() { return G.free.on; },
+  get hold() { return G.held; }, get holdOn() { return !G.off[G.held]; }, get uses() { return G.used2 || 0; }, hurt, heal, effect, inCabin, sfx: (n, o) => G.sfx.play(n, o), puff: (...a) => G.puffs.burst(...a), kick: k => kick(k), inside2: () => putInside(), say: (t, k) => G.ui.say(t, k), bubble: (key, text, who, ms) => bubble(key, text, who, ms), talk: r => talk(r), shop: () => G.ui.open('stock'), get camera() { return G.camera; }, get free() { return G.free.on; }, egg: id => egg(id),
   spot: (x, y, z, ry) => G.run.put(x, y, z, ry), cloneOf: scene => { const p = createPerson(scene, { name: G.me.name, glove: null, still: G.still, low: true, mine: true }); p.hand2 = createHand(G.closet, p, { still: G.still }); dress(p, G.myLook, API().avatarItems, () => true).catch(() => {}); return p; },
 };
 
@@ -390,7 +391,7 @@ function torch() { const g = G, on = holds('torch') && !g.off.torch, dark = fx('
 function you(dt, t) {
   const g = G, p = g.run, { keys: k, joy } = g.free.on ? REST : g, F = g.area === 'lift' ? g.floor : null, n = now(); if (g.free.on) g.press = false; if (g.dead) { if (n > g.dead && !g.going) { g.dead = n + 9e6; go('lobby'); } return; }
   let dx = (k.d ? 1 : 0) - (k.a ? 1 : 0) + joy.x, dz = (k.s ? 1 : 0) - (k.w ? 1 : 0) + joy.y; if (g.chat && g.chat.typing || g.going || n < g.effects.ice) dx = dz = 0; const m = Math.hypot(dx, dz), fast = n < (g.effects.fast || 0), tiny = n < (g.effects.tiny || 0), e = g.effects; for (const id in e) if (n > e[id]) delete e[id];
-  const water = F && F.place.water && !inCabin(p.pos) ? F.place.water(g.t, p.pos) : -99, deep = water - p.pos.y, swim = deep > 2.3; const s = (m > 1 ? 1 / m : 1) * (owns('sneakers') ? 1.12 : 1) * (fast ? 1.3 : 1) * (deep > 1 ? 0.62 : 0.86) * g.own.speed * (fx('fast') ? 1.8 : 1), y = g.cam.yaw; IN.x = (dx * Math.cos(y) + dz * Math.sin(y)) * s; IN.z = (-dx * Math.sin(y) + dz * Math.cos(y)) * s; const ice = n < (e.ice || 0); g.p.ice(ice); if (ice !== !!g.iced) { g.iced = ice; g.net.update({ ice }); }
+  const water = F && F.place.water && !inCabin(p.pos) ? F.place.water(g.t, p.pos) : -99, deep = water - p.pos.y, swim = g.swims = deep > 2.3; const s = (m > 1 ? 1 / m : 1) * (owns('sneakers') ? 1.12 : 1) * (fast ? 1.3 : 1) * (deep > 1 ? 0.62 : 0.86) * g.own.speed * (fx('fast') ? 1.8 : 1), y = g.cam.yaw; IN.x = (dx * Math.cos(y) + dz * Math.sin(y)) * s; IN.z = (-dx * Math.sin(y) + dz * Math.cos(y)) * s; const ice = n < (e.ice || 0); g.p.ice(ice); if (ice !== !!g.iced) { g.iced = ice; g.net.update({ ice }); }
   IN.jump = !!k[' '] && !g.going && !ice; IN.press = g.press && !ice; IN.lock = !!g.lock; IN.face = g.lock || (g.turning && m > 0.05) ? y + Math.PI : null; g.press = false;
   // what you stand on takes you along
   const on = p.on; if (on && F) { p.pos.x += on.dx; p.pos.y += on.dy; p.pos.z += on.dz; } if (F && F.place.wind && p.pos.z < 0) { const w = F.place.wind(p.pos, g.t); if (w && p.ground && !on) { p.pos.x += w[0] * dt; p.pos.z += w[1] * dt; } }

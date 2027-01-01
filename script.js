@@ -2473,6 +2473,18 @@ function todayStr() { const d = new Date(); return `${d.getFullYear()}-${String(
 //      functions/_lib/frixion-monthly.js.
 // ============================================================
 const UPDATES = [
+  { v: '4.98', date: '2027-01-01', title: 'Unusual Events',
+    notes: [
+      'Unusual Events, a 3D game on the Games page. An elevator stops at one floor after the other, and every floor is an event.',
+      '25 event floors: raining cows, a bridge that breaks, a dark cistern, solar flares on the moon and more. Some are calm, some are horror, some are very big.',
+      'Everybody is at the same floor at the same time. When you die you are back in the lobby. Walk into the elevator again to play on.',
+      'Surviving a floor pays bottlecaps. Every floor in a row pays 5% more, up to 50%.',
+      'The Shop in the lobby has 12 items for bottlecaps, like the Flashlight, the Umbrella and the Personal Stopwatch.',
+      '2 shop floors sell items that you have until you die or leave.',
+      'Hold an item and click to use it. Health comes back slowly up to 50. Food, bandages and the Medkit heal more.',
+      'Friends can press Join next to your name to come to you.',
+      '3 new easter eggs.',
+    ] },
   { v: '4.97', date: '2026-12-29', title: 'The Main Hall',
     notes: [
       'The Main Hall, a 3D shopping hall on the Games page. It has 15 shops on two floors, a bank and ATMs. You walk around as your avatar.',
@@ -34537,9 +34549,9 @@ if (PHONE_FRAME) {
 }
 // ---------- Unusual Events (games/unusual/) ----------
 // The third 3D game: an elevator that stops at floor after floor. Its server part is functions/_lib/frixion-unusual.js; the
-// players meet in the Realtime Database under "unusual". Until UE_OPEN is true only the Owner sees it, here and on the
-// server (OPEN in games/unusual/rules.js): both change together.
-const UE_OPEN = false;
+// players meet in the Realtime Database under "unusual". Open for everyone since v4.98. With UE_OPEN off only the Owner sees
+// it, here and on the server (OPEN in games/unusual/rules.js): both change together.
+const UE_OPEN = true;
 const ueSeen = () => UE_OPEN || realOwner();
 let ueModule = null, ueGen = 0, uePending = false;
 function openUnusual(join) {
@@ -34872,6 +34884,10 @@ const EGGS = [
   { id: 'slowmotion', t: 'e', name: 'Slow Motion', how: 'Hold Alt and click a menu button in a 3D game, with Menu animations on (Shift Lock off, so the mouse is free).', hint: 'Menus in 3D games can open much slower. One key on your keyboard does it, together with a click.' },
   { id: 'onoffon', t: 'e', name: 'On, Off, On', how: 'In the settings of a 3D game, use the switch Menu animations 10 times in 10 seconds.', hint: 'The settings of the 3D games have a new switch. Use it 10 times, fast.' },
   { id: 'hallinhall', t: 'e', name: 'A Hall in the Hall', how: 'Try to open the Main Hall on the phone you carry in the Main Hall.', hint: 'The phone in the Main Hall has all of Frixion on it.' },
+  // Unusual Events
+  { id: 'takeaseat', t: 'e', name: 'Take a Seat', how: 'On the floor Nothing in Unusual Events, walk out and look away from the chair until it stands next to you.', hint: 'One floor in Unusual Events has only a chair. Don\'t look at it.' },
+  { id: 'waveback', t: 'e', name: 'Wave Back', how: 'On the floor The Other Elevator in Unusual Events, use the emote Wave while your reflection waves at you.', hint: 'Somebody in Unusual Events looks just like you. Be polite.' },
+  { id: 'bathtoy', t: 'm', name: 'Bath Toy', how: 'In Unusual Events, hold the Rubber Duck and click while you swim.', hint: 'The Shop in Unusual Events sells something that belongs in the water.' },
   { id: 'lastegg', t: 'l', name: 'The Last Egg', how: 'Unlocks automatically once you\'ve found all the others. Gives the Cracker tag and the Cracker title.', hint: 'Find all the others.' },
 ];
 const EGG_BY_ID = Object.fromEntries(EGGS.map(e => [e.id, e]));
@@ -35300,6 +35316,9 @@ function eggEffect(id, first) {
     case 'slowmotion': eggToast('Slow Motion', 'No hurry.'); return;
     case 'onoffon': eggToast('On, Off, On', 'It still works.'); return;
     case 'hallinhall': eggToast('A Hall in the Hall', 'You are already here.'); return;
+    case 'takeaseat': eggToast('Take a Seat', 'It only wanted some company.'); return;
+    case 'waveback': eggToast('Wave Back', 'Nice to meet you.'); return;
+    case 'bathtoy': eggToast('Bath Toy', 'It floats.'); return;
     case 'allthegifs': eggToast('300 GIFs, and you still didn\'t pick one.'); return;
     case 'downtozero': eggToast('Down to Zero', 'It was good while it lasted.'); return;
     case 'lastegg': return eggCutscene(['That\'s every egg.', 'The Cracker tag and title are yours.'], { title: 'LAST EGG', cls: 'egg-cut-red' });
@@ -35464,6 +35483,7 @@ const EGG_GROUPS = [
   ['Activity Status (December 2026)', ['sametable']],
   ['The Main Hall (v4.97)', ['threecoins', 'onthedot', 'justlooking', 'hallinhall']],
   ['Menu animations (December 2026)', ['slowmotion', 'onoffon']],
+  ['Unusual Events (v4.98)', ['takeaseat', 'waveback', 'bathtoy']],
   ['Last', ['lastegg']],
 ];
 const eggObtainBusy = new Set();

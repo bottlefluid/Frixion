@@ -2,7 +2,7 @@
 //
 // The timetable needs no server: it comes from the clock. Time is cut into blocks, every block has each floor once in an
 // order of its own and two shop floors, and so everybody is at the same floor at the same moment.
-export const OPEN = false;           // false: only the Owner can see and play it
+export const OPEN = true;            // open for everyone since 2027-01-01 (false: only the Owner can see and play it)
 export const RIDE = 16;              // seconds between two floors, with the doors shut
 export const HP = 100, HEAL = 1, SELF = 50;   // health, how much of it comes back every second, and up to where. The rest takes food or a Medkit
 export const LATE = 6000;            // ms after the doors opened in which walking in still counts as being there
