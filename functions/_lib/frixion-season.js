@@ -16,6 +16,8 @@
 //     raid_end { n, won, hits, rockets, down }   it's over; the first win gives its item
 //     haggle { n, how, ask }         November's bargain n: how 'ask' (for so many Orbs), 'leave' (go to the door) or 'take'
 //                                    (his offer); { deal }
+//     globe { t, k, b, w, on }       December's Your Globe: puts these things into it ({ open: true }: only what you have for it)
+//     shake { of }                   shakes somebody's globe on their profile; { shaken: how often it was }
 //     present                        Frixion's birthday: opens the present of August 22
 //     quiz { i, pick }               the walk through the first year: answers one question
 //     owner_look { to }              Owner only: how far someone is in the pass that's on
@@ -53,10 +55,11 @@ import { AUGUST, ANNIVERSARY_PACK } from './frixion-anniversary.js';
 import { SEPTEMBER, HQ_PACK } from './frixion-hq.js';
 import { OCTOBER, MANOR_PACK } from './frixion-manor.js';
 import { NOVEMBER, NOOB_PACK } from './frixion-noob.js';
+import { DECEMBER27, GLOBE_PACK } from './frixion-globe.js';
 import { BIRTHDAY, BIRTHDAY_ITEMS, PRESENT, STOPS, QUESTIONS, QUIZ_ORBS, QUIZ_WAIT, WALK_REWARDS, isPresentDay, birthdayOn, birthdayDoc, questionFor, stopDone, stopsDone, waitFor } from './frixion-birthday.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
 import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
-import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo, ticketsLeft, prizesLeft, closeCounter, raidPlan, raidCount, raidFair, MOST, dealsOpen, bargain, closeDeals } from './frixion-season-extra.js';
+import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo, ticketsLeft, prizesLeft, closeCounter, raidPlan, raidCount, raidFair, MOST, dealsOpen, bargain, closeDeals, globeFrom, shakeGlobe, globeLook, globeView } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -115,7 +118,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER, DECEMBER27];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -267,6 +270,11 @@ function normDoc(raw) {
   return { ...r, s, d: obj(r.d), w: obj(r.w) };
 }
 const seasonState = (doc, id) => doc.s[id] || (doc.s[id] = { xp: 0, f: [], p: [], e: 0 });
+// What a pass leaves on a profile for good: December 2027's globe. It comes with the server's answer when somebody opens that
+// profile (profile_check in frixion-hack.js, which reads the document at keepPath along with the rest), yours with every status
+const KEEPS = () => SEASONS.find(s => s.globe);
+export const keepPath = (env, name) => (seasonNow(env) >= KEEPS().from ? seasonPath(name) : null);
+export const keepOf = (raw, own) => { const s = KEEPS(), gl = (normDoc(raw).s[s.id] || {}).gl; return gl && (own || gl.on) ? globeLook(s, gl) : null; };
 // (Yearly Overviews show the December pass: frixion-recap.js)
 export const passLevelOf = (raw, day, id) => { const s = seasonById(id); return s ? levelOf(totalXp(normDoc(raw), id, day), s).level : 0; };
 const totalXp = (doc, id, day) => num(doc.s[id] && doc.s[id].xp) + gameXpOf(day, id);
@@ -336,9 +344,9 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS, ...MONTHLY_ITEMS['2027-02']], event: LUNARFEST } : LUNAR_PACK, '2027-03': { ...OVERGROWN_PACK, items: [...OVERGROWN_PACK.items, ...MONTHLY_ITEMS['2027-03']] }, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS, ...MONTHLY_ITEMS['2027-04']], event: EASTER } : MEADOW_PACK, '2027-05': { ...HEIST_PACK, items: [...HEIST_PACK.items, ...MONTHLY_ITEMS['2027-05']] }, '2027-06': { ...SAND_PACK, items: [...SAND_PACK.items, ...MONTHLY_ITEMS['2027-06']] }, '2027-07': { ...HORIZON_PACK, items: [...HORIZON_PACK.items, ...MONTHLY_ITEMS['2027-07']] }, '2027-08': { ...ANNIVERSARY_PACK, items: [...ANNIVERSARY_PACK.items, ...MONTHLY_ITEMS['2027-08']] }, '2027-09': HQ_PACK, '2027-10': MANOR_PACK, '2027-11': NOOB_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
+export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS, ...MONTHLY_ITEMS['2027-02']], event: LUNARFEST } : LUNAR_PACK, '2027-03': { ...OVERGROWN_PACK, items: [...OVERGROWN_PACK.items, ...MONTHLY_ITEMS['2027-03']] }, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS, ...MONTHLY_ITEMS['2027-04']], event: EASTER } : MEADOW_PACK, '2027-05': { ...HEIST_PACK, items: [...HEIST_PACK.items, ...MONTHLY_ITEMS['2027-05']] }, '2027-06': { ...SAND_PACK, items: [...SAND_PACK.items, ...MONTHLY_ITEMS['2027-06']] }, '2027-07': { ...HORIZON_PACK, items: [...HORIZON_PACK.items, ...MONTHLY_ITEMS['2027-07']] }, '2027-08': { ...ANNIVERSARY_PACK, items: [...ANNIVERSARY_PACK.items, ...MONTHLY_ITEMS['2027-08']] }, '2027-09': HQ_PACK, '2027-10': MANOR_PACK, '2027-11': NOOB_PACK, '2027-12': GLOBE_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
 // What the Owner can test: every pass and event there is, with its dates
-const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
+const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2028, 0, 1, 5);
 const testList = T => ({
   ok: true, on: !!T, now: T ? T.now : 0,
   passes: SEASONS.map(s => ({ id: s.id, name: s.name, month: s.month, levels: s.levels, from: s.from, until: s.until })),
@@ -380,6 +388,8 @@ function viewOf(doc, ctx, news = []) {
     res.choose = ready.filter(([r, lv]) => r === 'f' && (season.choose || {})[lv]).length;     // (of those, the ones with something to choose)
     Object.assign(res, extraView(season, st, { name: ctx.name, level: at.level, all: ctx.all, now }, shown));
   }
+  const keep = now >= KEEPS().from && keepOf(doc, true);
+  if (keep) res.keep = keep;
   const last = SEASONS.find(s => now >= s.until && now < s.until + CLAIM_AFTER);
   if (last && doc.s[last.id] || last && gameXpOf(day, last.id)) {
     const st = seasonState(doc, last.id), at = levelOf(totalXp(doc, last.id, day), last), n = readyLevels(last, st, at.level, plus, ctx.all).length + endlessReady(st, at) + digsLeft(last, st, at.level) + closeCounter(last, st, at.level, true).n + closeDeals(last, st, at.level, true).n;
@@ -731,6 +741,32 @@ export async function seasonRoute(env, body, deps) {
       c.orbs += w.done; c.items.push(d.item); c.title = 'Haggling in the Seasonal Pass';
       return { deal: { n, m: w.m, done: w.done }, got: { n: 1, endless: 0, orbs: w.done, gubby: '', items: [{ cat: limitedItemById(d.item).cat, id: d.item }] } };
     }, 'do that');
+  }
+
+  // December's Your Globe: what you put into it, with what your levels brought. It can be changed after the pass is over too
+  if (action === 'globe') {
+    const season = KEEPS();
+    if (now < season.from) fail(410, 'There\'s no globe here.');
+    return go(c => {
+      const mine = c.doc.s[season.id], level = levelOf(totalXp(c.doc, season.id, c.day), season).level;
+      if (now >= season.until && !(mine && mine.gl)) fail(410, 'Your Globe was part of December\'s Seasonal Pass.');
+      if (b.open !== true) globeFrom(season, seasonState(c.doc, season.id), level, b, fail);
+      return { globe: globeView(season, level) };
+    });
+  }
+  // Somebody shakes a globe. Once a day it counts for each person, everything after that only moves on their own screen
+  if (action === 'shake') {
+    const season = KEEPS(), to = String(b.of || '');
+    if (now < season.from) fail(410, 'There\'s no globe here.');
+    if (!deps.USERNAME.test(to)) fail(400, 'Enter a username.');
+    if (to !== me.name && await deps.hidden(env, me.name, to)) fail(404, 'There\'s no globe here.');
+    for (let t = 0; t < 6; t++) {
+      const [them] = await fsGetMany(env, [to === me.name && test ? testPath(to) : seasonPath(to)]), doc = normDoc(them && (to === me.name && test ? them.data.doc : them.data)), gl = (doc.s[season.id] || {}).gl;
+      if (!gl || !gl.on && to !== me.name) fail(404, 'There\'s no globe here.');
+      if (test || to === me.name || !shakeGlobe(gl, me.name, dayKey(now))) return { shaken: num(gl.n) };     // (your own, or in a test: nothing is counted)
+      if (await fsCommit(env, [setDocWrite(env, seasonPath(to), doc, { updateTime: them.updateTime })])) return { shaken: gl.n };
+    }
+    fail(409, 'Frixion is busy. Try again.');
   }
 
   // September's Air Raids. One that is won already can be flown again, without anything being kept

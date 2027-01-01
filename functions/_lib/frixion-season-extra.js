@@ -19,6 +19,8 @@
 //   haggle  November: a bargain at every 10th level. Its item is yours either way, and you talk about how many Orbs come with it.
 //           How high he really goes is rolled once for each player and bargain and kept in their document. The page learns it
 //           only once the bargain is closed, so nobody can look it up first
+//   globe   December: a snow globe everyone fills themselves, with what the levels bring. It stays for good, also once the pass is
+//           over: others see it on the profile and can shake it. What's in it is checked here and kept in the player's document
 // Server-only, like the months themselves: the page learns about all of it from the status answer.
 import { hash32, rng } from '../../holiday-data.js';
 
@@ -41,6 +43,8 @@ export const extraItems = season => [...Object.values(season.choose || {}).flat(
 // pz: the prizes you got at the counter, tx: tickets that became Orbs
 // hg: bargains that are on (o: his offer, t: how high he goes, p: his patience, w: you went to the door, m: how he took it),
 // hx: bargains that are closed, by number: the Orbs, and how high he would have gone
+// gl: your globe (t: its things, 'key,x,y,size,flipped' each, k: its sky, b: its stand, w: its snow, on: it's on your profile,
+//     n: how often it was shaken, sd and sb: who has shaken it today, so that everybody counts once a day)
 // rw: raids won, rf: how often each one was lost, rk: jets shot down, rn: the raid that is on (n, at)
 export function keptExtras(v) {
   const o = {};
@@ -54,6 +58,7 @@ export function keptExtras(v) {
   const byNo = (m, f) => Object.fromEntries(Object.entries(m && typeof m === 'object' && !Array.isArray(m) ? m : {}).filter(([k, x]) => /^\d+$/.test(k) && x && typeof x === 'object').map(([k, x]) => [k, f(x)]));
   if (v.hg) o.hg = byNo(v.hg, x => ({ o: num(x.o), t: num(x.t), p: num(x.p), w: x.w ? 1 : 0, m: String(x.m || '') }));
   if (v.hx) o.hx = byNo(v.hx, x => ({ o: num(x.o), t: num(x.t) }));
+  if (v.gl && Array.isArray(v.gl.t)) o.gl = { t: v.gl.t.filter(x => typeof x === 'string').slice(0, 16), k: String(v.gl.k), b: String(v.gl.b), w: String(v.gl.w), on: v.gl.on ? 1 : 0, n: Math.floor(num(v.gl.n)), ...(Array.isArray(v.gl.sb) && v.gl.sb.length ? { sd: String(v.gl.sd), sb: v.gl.sb.filter(Number.isInteger).slice(-SHAKERS) } : {}) };
   if (Array.isArray(v.pz)) o.pz = [...new Set(v.pz.filter(id => typeof id === 'string'))];
   if (Array.isArray(v.dg)) o.dg = [...new Set(v.dg.filter(n => Number.isInteger(n) && n >= 0))];
   if (v.df && Array.isArray(v.df.at) && v.df.at.every(n => Number.isInteger(n) && n >= 0) && typeof v.df.o === 'string') o.df = { at: v.df.at, o: v.df.o };
@@ -280,6 +285,35 @@ export function closeDeals(season, st, level, dry) {
   if (!dry) for (const n of list) { got.orbs += bargain(season, st, n, 'take', 0, () => 0).done; got.items.push(season.haggle[n - 1].item); }
   return got;
 }
+// ---------- Your Globe ----------
+// season.globe: { most: things in it, same: of one kind, open: [[level, kind, key]] }. A thing stands at x from the middle and y down
+// from the horizon (0 to 60, in front), or hangs above it (below 0), in the numbers of season-art-14.js. No text anywhere
+const SHAKERS = 400, THING = /^([a-z]{2,12}),(-?\d{1,3}),(-?\d{1,3}),([012]),([01])$/;
+export function globeFrom(season, st, level, b, fail) {
+  const { most, same, open } = season.globe, got = (kinds, key) => open.find(([lv, k, x]) => x === key && kinds.includes(k) && lv <= level), count = {};
+  if (!Array.isArray(b.t) || b.t.length > most) fail(400, `A globe holds up to ${most} things.`);
+  const t = b.t.map(v => {
+    const m = typeof v === 'string' && THING.exec(v), x = m && Number(m[2]), y = m && Number(m[3]);
+    if (!m) fail(400, 'That can\'t stand there.');
+    const o = got('ts', m[1]) || fail(403, 'You don\'t have that for your globe yet.');
+    if (Math.abs(x) > 112 || (o[1] === 's' ? y < -150 || y > 0 : y < 0 || y > 60)) fail(400, 'That can\'t stand there.');
+    if ((count[m[1]] = (count[m[1]] || 0) + 1) > same) fail(400, `A globe holds up to ${same} of the same thing.`);
+    return [m[1], x, y, m[4], m[5]].join();
+  });
+  for (const k of ['k', 'b', 'w']) if (!got(k, b[k])) fail(403, 'You don\'t have that for your globe yet.');
+  st.gl = { ...(st.gl || { n: 0 }), t, k: b.k, b: b.b, w: b.w, on: b.on === false ? 0 : 1 };
+}
+// One shake by somebody else: it counts once a day for each person. Gives whether it did
+export function shakeGlobe(gl, who, day) {
+  const by = gl.sd === day ? gl.sb || [] : [], h = hash32('shake|' + who);
+  if (by.includes(h)) return false;
+  gl.sd = day; gl.sb = [...by, h].slice(-SHAKERS); gl.n = num(gl.n) + 1;
+  return true;
+}
+// What a globe looks like to the page. file: what draws it
+export const globeLook = (season, gl) => ({ js: season.globe.file, t: gl.t, k: gl.k, b: gl.b, w: gl.w, on: !!gl.on, n: num(gl.n) });
+export const globeView = (season, level) => { const { most, same, open } = season.globe; return { most, same, level, open }; };
+
 // ---------- What the page sees ----------
 // show: how a reward is written for the page (frixion-season.js)
 export function extraView(season, st, { name, level, all, now }, show) {
@@ -312,6 +346,7 @@ export function extraView(season, st, { name, level, all, now }, show) {
     }) };
     out.own = dealsOpen(season, st, level).length;
   }
+  if (season.globe) out.globe = globeView(season, level);     // (what's in yours comes as keep, in every month: keepOf in frixion-season.js)
   if (season.grows) { const { at, places, items } = season.grows; out.grow = { at, places, look: lookAt(season, level), items: items.map(x => ({ name: x.name, looks: x.looks.map(id => show({ t: 'item', id })) })) }; }
   return out;
 }

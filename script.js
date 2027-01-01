@@ -10888,6 +10888,7 @@ function showProfileWaiting(username) {
   $('profile-bio-view').textContent = $('profile-member-since').textContent = '';
   $('profile-loans').dataset.of = '';
   $('profile-loans-num').classList.add('hidden');
+  paintProfileKeep(username, false, null);
   $('profile-banner').style.background = ''; $('profile-banner').classList.remove('banner-anim');
   $('profile-nameplate-bg').className = 'profile-nameplate-bg'; $('profile-nameplate-bg').style.background = '';
   $('profile-name-block').classList.remove('has-nameplate');
@@ -10940,6 +10941,16 @@ async function openProfileModal(username) {
   finally { clearTimeout(slow); }
 }
 // The whole window, once there's a profile to show. again: it's already open, so its tab and what's typed stay.
+// What a Seasonal Pass left on a profile for good. The server says what it is and which file draws it (keepOf in
+// functions/_lib/frixion-season.js), so the page knows nothing about it before its day
+function paintProfileKeep(username, own, keep) {
+  const box = $('profile-keep'), on = !!keep && /^\.\/season-[\w-]+\.js\?v=\d+$/.test(keep.js);
+  if (!box) return;
+  box.classList.toggle('hidden', !on);
+  box.dataset.who = on ? username : '';
+  if (!on) { box.innerHTML = ''; delete box.dataset.gv; return; }
+  import(keep.js).then(m => { if (box.dataset.who === username) return m.mount(box, keep, { own, name: username }); }).catch(e => { console.warn('Profile:', e); box.classList.add('hidden'); });
+}
 function drawProfile(p, username, again, hackProfInfo) {
   const isSelf = username === myUid, isBot = !!BOT_PROFILES[username], waited = $('profile-win').classList.contains('is-loading') && !isSelf && !isBot;
   profileReady = username;
@@ -10981,6 +10992,7 @@ function drawProfile(p, username, again, hackProfInfo) {
   renderProfileBadgeTab(p, isSelf, isBot);
   renderProfileActions(p, username, isSelf, isBot);
   loadProfileNote(isSelf || isBot ? '' : username);
+  paintProfileKeep(username, isSelf, isSelf ? window.FxSeason && FxSeason.state() && FxSeason.state().keep : isBot ? null : hackProfInfo && hackProfInfo.keep);
   if (typeof window.hackDecorateProfileModal === 'function') {
     const hs = isSelf && typeof window.hackState === 'function' ? window.hackState() : null;
     // (#128: staff can reset their own stars; the server checks the rank, and /sfmode hides it)

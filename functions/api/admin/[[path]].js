@@ -56,7 +56,7 @@ const FIRESTORE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/datab
 // Supabase instead and is answered in Firestore's shapes (functions/_lib/firestore-on-supabase.js), so the code below
 // stays as it is. ENV is the site's settings, the same for every request.
 import { firestoreFetch, callDb } from '../../_lib/firestore-on-supabase.js';
-import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty } from '../../_lib/frixion-hack.js';
+import { hackRoute, profileHidden, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty } from '../../_lib/frixion-hack.js';
 import { shopDiscountPct, discounted, respectPct, afterGift, incomeDue, incomeLess, casinoBonus, graceStart, streakTier, raised, magnetTier, magnetPct, lasts } from '../../_lib/frixion-buffs.js';
 import { censorFor } from '../../_lib/frixion-filter.js';   // the word filter, for text other people read (request 147)
 import { BUNDLE_ID, findBundle, bundleItemKey, bundleQuote } from '../../_lib/frixion-bundles.js';
@@ -77,7 +77,7 @@ import { sweepAccount, dmLeftovers, goneMarkPath } from '../../_lib/frixion-gone
 import { ocrngRoute, ocrngAccountGone } from '../../_lib/frixion-ocrng.js';
 import { envelopeRoute, envelopesBack, envelopePathsOf } from '../../_lib/frixion-envelopes.js';   // Red Envelopes in chat (Lunar New Year)
 import { voiceRoute, voiceAccountGone } from '../../_lib/frixion-voice.js';   // voice calls and screenshares: who may be in which room
-import { seasonRoute, seasonItems, seasonLog, seasonNow, seasonPath, gameXpFields } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
+import { seasonRoute, seasonItems, seasonLog, seasonNow, seasonPath, gameXpFields, keepPath, keepOf } from '../../_lib/frixion-season.js';   // the Seasonal Pass, Christmas Day, New Years
 import { recapRoute, yearOver, recapPath } from '../../_lib/frixion-recap.js';   // the plugin Yearly Overviews
 import { rulesRoute, rulesAuto } from '../../_lib/frixion-rules.js';   // Publish Rules in the Owner Panel's Database tab
 import { LIMITED_ID } from '../../../holiday-data.js';
@@ -146,6 +146,7 @@ export async function onRequest(context) {
         cardPath, walletPath, luhnPan: genCardNumber, randCvv: genCvv, BANK_BRANDS, EGGS, infinite, orbsAfter,
         askJudge: (system, text, ms) => askJudge(env, system, text, ms),
         isRootOwner, rootOwnerNames, resolveEffectiveUser, authorityRank, accrueCardInterest, fsQueryArrayContains,
+        keepPath: name => keepPath(env, name), keepOf,     // (what a Seasonal Pass left on a profile)
       }));
     }
     if (route === 'ai' && request.method === 'POST') {
@@ -243,6 +244,7 @@ const seasonDeps = () => ({
   USERNAME, isOwner: u => isRealOwner(u),     // (giving someone XP: the real Owner only, not Co-Owners)
   envelopesBack: (env, name, now) => envelopesBack(env, name, now, envelopeDeps()),
   yearOver, isRoot: isRootOwner,     // (testing a date: only OWNER_USERNAME)
+  hidden: (env, name, target) => profileHidden(env, { fsGetMany, resolveEffectiveUser, fsQueryArrayContains, isRootOwner, rootOwnerNames, authorityRank }, name, target),
 });
 // The Realtime Database's rules (functions/_lib/frixion-rules.js): the root Owner's Publish Rules button
 const rulesDeps = () => ({ caller, mine, fsGetMany, resolveEffectiveUser, isRoot: isRootOwner, fail, slowDown, googleToken, fsGet, fsPatch });

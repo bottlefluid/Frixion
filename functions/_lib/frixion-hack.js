@@ -732,6 +732,22 @@ function publicHackSummary(hk, u, now, env = null, name = null, deps = null) {
   };
 }
 
+// Whether somebody's profile is hidden from you (worked out here: what the page says about it doesn't count)
+async function hiddenFrom(env, deps, name, u, target, tProf, vis) {
+  if (target === name || isRealOwnerEffective(u, env, name, deps) || vis.mode === 'open') return false;
+  const p = vis.presets || {}, has = (l, n) => Array.isArray(l) && l.includes(n);
+  const matched = !!p.all || (vis.users || []).includes(name)
+    || (!!p.friends && has(tProf && tProf.data.friends, name))
+    || (!!p.dms && (await deps.fsGetMany(env, ['_', '-'].map(c => `dms/${[name, target].sort().join(c)}`))).some(d => d && [name, target].every(n => has(d.data.participants, n))))
+    || (!!p.servers && (await deps.fsQueryArrayContains(env, 'servers', 'members', name, 500)).some(s => has(s.data.members, target)));
+  return vis.mode === 'whitelist' ? !matched : matched;
+}
+// (the same for other files: a globe on a profile that is hidden from you can't be shaken)
+export async function profileHidden(env, deps, name, target) {
+  const [prof, tProf, hk] = await deps.fsGetMany(env, [`users/${name}`, `users/${target}`, hackUserPath(target)]);
+  return !prof || !tProf || hiddenFrom(env, deps, name, await deps.resolveEffectiveUser(env, name, prof.data), target, tProf, normHackData(hk && hk.data).profileVis);
+}
+
 export async function hackRoute(env, b, deps) {
   const {
     caller, mine, fsGetMany, fsCommit, setDocWrite, docName, enc, fail, slowDown,
@@ -1632,22 +1648,13 @@ export async function hackRoute(env, b, deps) {
   if (action === 'profile_check') {
     const target = String(b.target || '').trim();
     if (!target) fail(400, 'Missing username.');
-    const [prof, tProf, tHkDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`, hackUserPath(target)]);
+    const keep = deps.keepPath && deps.keepPath(target), [prof, tProf, tHkDoc, keepDoc] = await fsGetMany(env, [`users/${me.name}`, `users/${target}`, hackUserPath(target), ...(keep ? [keep] : [])]);
     const u = await resU(me.name, mine(prof, me));
     const tu = tProf ? await resU(target, tProf.data) : null;
     const tHk = loadHk(tHkDoc && tHkDoc.data);
     if (tHk.jail?.until && Number(tHk.jail.until) <= now) tHk.jail = defaultHackData().jail;
     const vis = tHk.profileVis;
-    let blocked = false;
-    if (target !== me.name && !isRealOwnerEffective(u, env, me.name, deps) && vis.mode !== 'open') {
-      // (worked out here: what the page says about it doesn't count)
-      const p = vis.presets || {}, has = (l, n) => Array.isArray(l) && l.includes(n);
-      const matched = !!p.all || (vis.users || []).includes(me.name)
-        || (!!p.friends && has(tProf && tProf.data.friends, me.name))
-        || (!!p.dms && (await fsGetMany(env, ['_', '-'].map(c => `dms/${[me.name, target].sort().join(c)}`))).some(d => d && [me.name, target].every(n => has(d.data.participants, n))))
-        || (!!p.servers && (await deps.fsQueryArrayContains(env, 'servers', 'members', me.name, 500)).some(s => has(s.data.members, target)));
-      blocked = vis.mode === 'whitelist' ? !matched : matched;
-    }
+    let blocked = await hiddenFrom(env, deps, me.name, u, target, tProf, vis);
     let bypassEgg = false;
     if (blocked) {
       const luck = (b.forceBypass === true && env && env.TEST_TOKENS === '1') ? 0 : Math.random();   // (the test hook works only on a test stack)
@@ -1675,6 +1682,7 @@ export async function hackRoute(env, b, deps) {
       canSnitch,
       higherRankSnitch: higherRankOverride && canSnitch && !(stars > 0 && bounty > 0),
       jailed: jailed ? { until: tHk.jail.until, bailCost: tHk.jail.bailCost, bailEligible: tHk.jail.bailEligible !== false } : null,
+      ...(keep && keepDoc && !blocked ? { keep: deps.keepOf(keepDoc.data) } : {}),     // (what a Seasonal Pass left on their profile)
     };
   }
 

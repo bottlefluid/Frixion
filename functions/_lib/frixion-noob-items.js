@@ -62,8 +62,8 @@ export const NOOB_ITEMS = [
   { cat: 'profile_effects', id: 'lim_q_pe_boxes', name: 'Stuffed', desc: 'Boxes and bears fall in until your profile is half full.', from: 'pass-2027-11', fx: 'qa-boxes', animated: true },
   { cat: 'profile_effects', id: 'lim_q_pe_thief', name: 'Caught', desc: 'The noob runs across your profile with a sack and loses coins.', from: 'pass-2027-11', fx: 'qa-thief', animated: true },
   { cat: 'profile_effects', id: 'lim_q_pe_vault', name: 'Open the Safe', desc: 'The door of a safe turns and opens, and gold shines out.', from: 'pass-2027-11', fx: 'qa-vault', animated: true },
-  { cat: 'titles', id: 'lim_q_ti_collector', name: 'Collector', desc: 'For someone who keeps everything.', from: 'pass-2027-11', colors: ['#f0dcb4', '#9a7141'] },
-  { cat: 'titles', id: 'lim_q_ti_guard', name: 'Garden Guard', desc: 'For the one who looks after the flamingos.', from: 'pass-2027-11', colors: ['#ffc2d4', '#c45f83'] },
-  { cat: 'titles', id: 'lim_q_ti_haggler', name: 'Haggler', desc: 'From the last bargain with the noob.', from: 'pass-2027-11', colors: ['#aad968', '#578526'] },
-  { cat: 'titles', id: 'lim_q_ti_richer', name: 'Richer Than the Noob', desc: 'For finishing the whole November pass.', from: 'pass-2027-11', colors: ['#fff1a8', '#d98f0e'] },
+  { cat: 'titles', id: 'lim_q_ti_collector', name: 'Collector', desc: 'For someone who keeps everything.', from: 'pass-2027-11', colors: ['#f0dcb4', '#6f4c22'] },
+  { cat: 'titles', id: 'lim_q_ti_guard', name: 'Garden Guard', desc: 'For the one who looks after the flamingos.', from: 'pass-2027-11', colors: ['#ffc2d4', '#8f2c52'] },
+  { cat: 'titles', id: 'lim_q_ti_haggler', name: 'Haggler', desc: 'From the last bargain with the noob.', from: 'pass-2027-11', colors: ['#aad968', '#2f5410'] },
+  { cat: 'titles', id: 'lim_q_ti_richer', name: 'Richer Than the Noob', desc: 'For finishing the whole November pass.', from: 'pass-2027-11', colors: ['#fff1a8', '#8a5205'] },
 ];

@@ -1,0 +1,110 @@
+/* Your Globe: how a snow globe looks on a profile, in the editor and on the pass's page. Used by season-globe-view.js. */
+.gv-g { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; aspect-ratio: 300 / 352; }
+.gv-g > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.gv-g > canvas { position: absolute; left: 6.667%; top: 2.273%; width: 86.667%; height: 73.864%; border-radius: 50%; pointer-events: none; }
+.gv-g.is-shake { transform-origin: 50% 96%; animation: gvShake .95s ease-in-out both; }
+@keyframes gvShake { 0%, 100% { transform: none; } 14% { transform: rotate(-7deg); } 32% { transform: rotate(7deg); } 50% { transform: rotate(-5deg); } 68% { transform: rotate(4deg); } 84% { transform: rotate(-2deg); } }
+
+/* what lives in a globe: slow, and never all at once */
+.gv-f { transform: translateY(var(--y, 0)); animation: gvFall var(--t, 12s) linear var(--d, 0s) infinite; }
+@keyframes gvFall { 0% { transform: translate(0, -18px); } 50% { transform: translate(var(--w, 9px), 110px); } 100% { transform: translate(0, 238px); } }
+:is(.gl-flag, .gl-fire, .gl-spin, .gl-bob, .gl-puff, .gl-skate, .gl-back) { transform-box: fill-box; }
+.gl-flag { transform-origin: 0 50%; animation: glFlag 3.2s ease-in-out infinite alternate; }
+@keyframes glFlag { from { transform: skewY(-5deg) scaleX(1); } to { transform: skewY(6deg) scaleX(.9); } }
+.gl-fire { transform-origin: 50% 100%; animation: glFire 1.700s ease-in-out infinite alternate; }
+@keyframes glFire { 0% { transform: scale(1, .92) skewX(-2deg); } 50% { transform: scale(.94, 1.08) skewX(3deg); } 100% { transform: scale(1.04, .97) skewX(-1deg); } }
+.gl-spin { transform-origin: 50% 50%; animation: glSpin 18s linear infinite; }
+@keyframes glSpin { to { transform: rotate(360deg); } }
+.gl-bob { animation: glBob 7s ease-in-out infinite alternate; }
+@keyframes glBob { from { transform: translateY(-2px); } to { transform: translateY(3px); } }
+.gl-puff, .gl-smoke, .gl-steam { animation: glPuff 5s ease-in-out infinite; }
+@keyframes glPuff { 0% { opacity: 0; transform: translateY(3px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-7px); } }
+.gl-skate { animation: glSkate 9s ease-in-out infinite alternate; }
+.gl-back .gl-skate { animation-duration: 12s; animation-direction: alternate-reverse; }
+@keyframes glSkate { from { transform: translateX(-9px); } to { transform: translateX(9px); } }
+.gl-cloud { animation: glCloud 40s ease-in-out infinite alternate; }
+@keyframes glCloud { from { transform: translateX(-16px); } to { transform: translateX(18px); } }
+.gl-aur { animation: glAur 14s ease-in-out infinite alternate; }
+.gl-aur.is-b { animation-duration: 19s; animation-direction: alternate-reverse; }
+@keyframes glAur { from { opacity: .5; transform: translateX(-12px); } to { opacity: 1; transform: translateX(12px); } }
+.gl-star { animation: glStar 6s ease-in-out infinite alternate; }
+.gl-star:nth-child(3n) { animation-delay: -2s; } .gl-star:nth-child(3n + 1) { animation-delay: -4s; }
+@keyframes glStar { from { opacity: .45; } to { opacity: 1; } }
+
+/* ---------- on a profile ---------- */
+.gv-p { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.gv-p .gv-g { width: 216px; cursor: pointer; }
+.gv-p .gv-g:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 12px; }
+.gv-pr { display: flex; align-items: center; gap: 8px; align-self: stretch; }
+.gv-n { margin-left: auto; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- the editor: the globe on the left, what goes into it on the right ---------- */
+.gv-ed { --gv-in: rgba(5, 16, 28, .5); --gv-line: rgba(200, 225, 245, .2); --gv-main: #f2c265; display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 20px; align-items: start; color: #eef6fd; }
+.gv-l { display: flex; flex-direction: column; gap: 12px; }
+.gv-l .gv-g { max-width: 340px; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+.gv-l .gv-g > svg * { pointer-events: none; }
+.gv-l .gv-g > svg .gv-t > rect { pointer-events: all; cursor: grab; }
+.gv-l .gv-g .gv-t:is(:focus, :focus-visible) { outline: none !important; box-shadow: none !important; }   /* (the dashed line around it shows which one is chosen) */
+.gv-l .gv-g.is-drag, .gv-l .gv-g.is-drag > svg .gv-t > rect { cursor: grabbing; }
+.gv-t.is-new .gv-d { transform-box: fill-box; transform-origin: 50% 100%; animation: gvPop .5s cubic-bezier(.3, 1.4, .5, 1) both; }
+@keyframes gvPop { from { transform: translateY(-26px) scale(.6); opacity: 0; } 40% { opacity: 1; } to { transform: none; } }
+.gv-sel rect { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
+.gv-bar { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 66px; text-align: center; }
+.gv-bar b { font-size: 15px; line-height: 1.3; }
+.gv-bar > div { display: flex; gap: 6px; }
+.gv-b { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 7px; background: rgba(210, 232, 250, .14); color: inherit; font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.gv-b:hover:not(:disabled) { background: rgba(210, 232, 250, .24); }
+.gv-b:disabled { opacity: .45; cursor: default; }
+.gv-b svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.800; stroke-linecap: round; stroke-linejoin: round; }
+.gv-b.is-main { min-width: 92px; background: var(--gv-main); color: #2c1b06; }
+.gv-b.is-main:hover:not(:disabled) { background: #ffd684; }
+.gv-bar .gv-b { padding: 0 9px; gap: 4px; }
+.gv-r { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.gv-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 9px; background: var(--gv-in); }
+.gv-tabs button { flex: 1; height: 34px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; opacity: .8; cursor: pointer; }
+.gv-tabs button:hover { opacity: 1; }
+.gv-tabs button[aria-selected="true"] { background: rgba(210, 232, 250, .2); opacity: 1; }
+.gv-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start; height: 352px; padding: 2px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--gv-line) transparent; }
+.gv-i { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 9px 6px 8px; border: 0; border-radius: 8px; background: rgba(150, 195, 225, .15); color: inherit; font: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.25; cursor: pointer; }
+.gv-i:hover:not(:disabled) { background: rgba(150, 195, 225, .27); }
+.gv-i > svg { width: 72px; height: 56px; }
+.gv-i span { display: flex; align-items: center; min-height: 32px; text-wrap: balance; }
+.gv-i i { position: absolute; top: 6px; right: 6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--gv-main); color: #2c1b06; font-size: 12px; font-style: normal; font-weight: 700; line-height: 19px; }
+.gv-i.is-on { box-shadow: 0 0 0 2px var(--gv-main); }
+.gv-i:disabled { cursor: default; }
+.gv-i:disabled:not(.is-shut) > svg { opacity: .55; }
+.gv-i.is-shut { background: rgba(5, 16, 28, .26); }
+.gv-i.is-shut > svg { opacity: .36; }
+.gv-i.is-shut span { opacity: .8; font-weight: 500; }
+.gv-list *, .gv-list *::before { animation: none !important; }
+.gv-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
+.gv-on { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.gv-save { display: flex; gap: 8px; }
+.gv-ed :is(button, input):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* in a window, over the profile */
+.gv-over { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(4, 10, 18, .8); animation: gvIn .16s ease both; }
+@keyframes gvIn { from { opacity: 0; } }
+.gv-win { width: 900px; max-width: 100%; max-height: 100%; overflow-y: auto; padding: 18px 22px 22px; border-radius: 12px; background: #17344a; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }
+.gv-wh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; color: #eef6fd; }
+.gv-wh h3 { margin: 0; font-size: 19px; }
+.gv-x { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 7px; background: none; color: inherit; cursor: pointer; }
+.gv-x:hover { background: rgba(210, 232, 250, .16); }
+.gv-x svg { width: 20px; height: 20px; }
+
+/* narrow: the globe above, the pictures in a strip to swipe through */
+@media (max-width: 760px) {
+  .gv-ed { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .gv-l .gv-g { max-width: 244px; }
+  .gv-list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 92px; height: auto; overflow: auto hidden; }
+  .gv-list.is-t { grid-template-rows: repeat(2, auto); }
+  .gv-foot { flex-wrap: wrap; }
+  .gv-save { margin-left: auto; }
+  .gv-over { padding: 0; align-items: stretch; }
+  .gv-win { border-radius: 0; padding: calc(12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)); }
+}
+/* a phone held sideways */
+@media (max-height: 520px) and (min-width: 761px) { .gv-ed { grid-template-columns: 220px minmax(0, 1fr); } .gv-list { height: 190px; } .gv-over { padding: 0; } .gv-win { max-width: none; width: 100%; height: 100%; border-radius: 0; } .gv-l { gap: 6px; } .gv-l .gv-bar > div { flex-wrap: wrap; justify-content: center; } }
+
+html[data-epilepsy] :is(.gv-g, .gv-g *, .gv-over) { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { :is(.gv-g, .gv-g *, .gv-over) { animation: none !important; } }
