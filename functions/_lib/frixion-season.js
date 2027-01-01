@@ -12,6 +12,8 @@
 //     pop                            the Ball Drop's one little popper a day
 //     welcome                        New Years: the welcome gift, once
 //     prize { id }                   August's Prize Counter: buys one prize with your tickets
+//     raid_start { n }               September's Air Raids: raid n begins; { plan }
+//     raid_end { n, won, hits, rockets, down }   it's over; the first win gives its item
 //     present                        Frixion's birthday: opens the present of August 22
 //     quiz { i, pick }               the walk through the first year: answers one question
 //     owner_look { to }              Owner only: how far someone is in the pass that's on
@@ -46,10 +48,11 @@ import { MAY, HEIST_PACK } from './frixion-heist.js';
 import { JUNE, SAND_PACK } from './frixion-sandcastle.js';
 import { JULY, HORIZON_PACK } from './frixion-horizon.js';
 import { AUGUST, ANNIVERSARY_PACK } from './frixion-anniversary.js';
+import { SEPTEMBER, HQ_PACK } from './frixion-hq.js';
 import { BIRTHDAY, BIRTHDAY_ITEMS, PRESENT, STOPS, QUESTIONS, QUIZ_ORBS, QUIZ_WAIT, WALK_REWARDS, isPresentDay, birthdayOn, birthdayDoc, questionFor, stopDone, stopsDone, waitFor } from './frixion-birthday.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
 import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
-import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo, ticketsLeft, prizesLeft, closeCounter } from './frixion-season-extra.js';
+import { extraReward, extraItems, keptExtras, extraView, allPath, goalTotal, goalsReady, goldenAt, goldenMult, chooseLevels, leftAt, pathLevel, puzzleOf, solves, digsLeft, digUp, closedSquares, growTo, ticketsLeft, prizesLeft, closeCounter, raidPlan, raidCount, raidFair } from './frixion-season-extra.js';
 
 const DAY = 86400000, HOUR = 3600000;
 // The season clock. SEASON_SHIFT_MS only exists on the local test server (to see January in December).
@@ -108,7 +111,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -329,7 +332,7 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS, ...MONTHLY_ITEMS['2027-02']], event: LUNARFEST } : LUNAR_PACK, '2027-03': { ...OVERGROWN_PACK, items: [...OVERGROWN_PACK.items, ...MONTHLY_ITEMS['2027-03']] }, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS, ...MONTHLY_ITEMS['2027-04']], event: EASTER } : MEADOW_PACK, '2027-05': { ...HEIST_PACK, items: [...HEIST_PACK.items, ...MONTHLY_ITEMS['2027-05']] }, '2027-06': { ...SAND_PACK, items: [...SAND_PACK.items, ...MONTHLY_ITEMS['2027-06']] }, '2027-07': { ...HORIZON_PACK, items: [...HORIZON_PACK.items, ...MONTHLY_ITEMS['2027-07']] }, '2027-08': { ...ANNIVERSARY_PACK, items: [...ANNIVERSARY_PACK.items, ...MONTHLY_ITEMS['2027-08']] }, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
+export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS, ...MONTHLY_ITEMS['2027-02']], event: LUNARFEST } : LUNAR_PACK, '2027-03': { ...OVERGROWN_PACK, items: [...OVERGROWN_PACK.items, ...MONTHLY_ITEMS['2027-03']] }, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS, ...MONTHLY_ITEMS['2027-04']], event: EASTER } : MEADOW_PACK, '2027-05': { ...HEIST_PACK, items: [...HEIST_PACK.items, ...MONTHLY_ITEMS['2027-05']] }, '2027-06': { ...SAND_PACK, items: [...SAND_PACK.items, ...MONTHLY_ITEMS['2027-06']] }, '2027-07': { ...HORIZON_PACK, items: [...HORIZON_PACK.items, ...MONTHLY_ITEMS['2027-07']] }, '2027-08': { ...ANNIVERSARY_PACK, items: [...ANNIVERSARY_PACK.items, ...MONTHLY_ITEMS['2027-08']] }, '2027-09': HQ_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({
@@ -703,6 +706,39 @@ export async function seasonRoute(env, body, deps) {
       st.pz = [...(st.pz || []), id]; c.items.push(id);
       return { got: { n: 1, endless: 0, orbs: 0, gubby: '', items: [{ cat: limitedItemById(id).cat, id }] } };
     }, 'get that');
+  }
+
+  // September's Air Raids. One that is won already can be flown again, without anything being kept
+  if (action === 'raid_start') {
+    const season = seasonAt(now), n = Number(b.n);
+    if (!season || !season.raids) fail(410, 'The air raids are over.');
+    if (!season.raids.list[n - 1]) fail(404, 'That raid isn\'t here.');
+    return go(c => {
+      const st = seasonState(c.doc, season.id);
+      if (levelOf(totalXp(c.doc, season.id, c.day), season).level < season.raids.list[n - 1].level) fail(403, `This raid begins at level ${season.raids.list[n - 1].level}.`);
+      if ((st.rw || []).includes(n)) return { plan: { ...raidPlan(season, n), again: true } };
+      st.rn = { n, at: now };
+      return { plan: raidPlan(season, n, num((st.rf || {})[n])) };
+    }, 'start that raid');
+  }
+  if (action === 'raid_end') {
+    const season = seasonAt(now), n = Number(b.n), whole = v => Math.min(1e6, Math.floor(num(v)));
+    if (!season || !season.raids) fail(410, 'The air raids are over.');
+    return go(c => {
+      const st = seasonState(c.doc, season.id), on = st.rn, lost = num((st.rf || {})[n]);
+      if (!on || on.n !== n || (st.rw || []).includes(n)) fail(409, 'That raid is already over.');
+      const plan = raidPlan(season, n, lost), down = Math.min(raidCount(plan), whole(b.down));
+      if (b.won !== true) {
+        // (it only counts, and makes the raid easier, once somebody has really been in it for a while)
+        const real = now - on.at > 20000; delete st.rn;
+        if (real) { st.rf = { ...obj(st.rf), [n]: Math.min(99, lost + 1) }; st.rk = num(st.rk) + (now - on.at > down * 1000 ? down : 0); }
+        return { lost: num((st.rf || {})[n]) };
+      }
+      if (!raidFair(plan, now - on.at, { hits: whole(b.hits), rockets: whole(b.rockets), down: whole(b.down) })) fail(409, 'This raid can\'t be counted. Try it again.');
+      const id = season.raids.list[n - 1].item;
+      st.rw = [...(st.rw || []), n]; st.rk = num(st.rk) + down; delete st.rn; c.items.push(id);
+      return { got: { n: 1, endless: 0, orbs: 0, gubby: '', items: [{ cat: limitedItemById(id).cat, id }] } };
+    }, 'finish that raid');
   }
 
   // Frixion's birthday: the present of August 22, and a question of the walk through the first year

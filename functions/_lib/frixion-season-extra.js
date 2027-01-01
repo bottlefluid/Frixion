@@ -14,6 +14,8 @@
 //           own, and you only ever have the newest one: the server swaps it, also where you wear it
 //   counter August: every level pays tickets, and they buy prizes in any order. A finished pass has paid for all of them. What
 //           someone didn't spend buys the cheapest ones left once the pass is over, and the rest becomes Orbs
+//   raids   September: air raids on the tower of Frixion HQ, played in 3D on the page (games/hq). The server says what comes, keeps
+//           which ones are won, and only believes a win that can have happened in that time. After every loss a raid gets easier
 // Server-only, like the months themselves: the page learns about all of it from the status answer.
 import { hash32, rng } from '../../holiday-data.js';
 
@@ -27,18 +29,23 @@ export function extraReward(season, row, n) {
   return !x ? null : x.item ? { t: 'item', id: x.item } : x.units ? { t: 'gubby', units: x.units } : { t: 'orbs', n: x.orbs };
 }
 // Every limited item a season has beside its two rows and its title
-export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : []), ...(season.grows ? season.grows.items.flatMap(x => x.looks) : []), ...(season.counter ? season.counter.prizes.map(x => x.item) : [])];
+export const extraItems = season => [...Object.values(season.choose || {}).flat(), ...['g', 'h'].flatMap(r => (listOf(season, r) || { steps: [] }).steps.map(x => x.item).filter(Boolean)), ...(season.dig ? [...season.dig.finds, ...season.dig.ones].map(x => x.item).filter(Boolean) : []), ...(season.grows ? season.grows.items.flatMap(x => x.looks) : []), ...(season.counter ? season.counter.prizes.map(x => x.item) : []), ...(season.raids ? season.raids.list.map(x => x.item) : [])];
 
 // ---------- What a player's document keeps of it ----------
 // c: the level already added to everyone's total. g: goals claimed. h: steps of the path opened. m: what was chosen, by level.
 // gh / gk: Golden Hours you were there for, and the last one's day. dg: the squares dug up, in that order. df: what lies where
 // (at: the first square of each find, o: what the other squares hold, a letter each). v: the look of the growing items you have.
 // pz: the prizes you got at the counter, tx: tickets that became Orbs
+// rw: raids won, rf: how often each one was lost, rk: jets shot down, rn: the raid that is on (n, at)
 export function keptExtras(v) {
   const o = {};
   if (Array.isArray(v.g)) o.g = v.g.filter(n => Number.isInteger(n) && n > 0);
   for (const k of ['c', 'h', 'gh', 'gk', 'v', 'tx']) if (v[k] !== undefined) o[k] = Math.floor(num(v[k]));
   if (v.m && typeof v.m === 'object' && !Array.isArray(v.m)) o.m = Object.fromEntries(Object.entries(v.m).filter(([k, id]) => /^\d+$/.test(k) && typeof id === 'string'));
+  if (Array.isArray(v.rw)) o.rw = [...new Set(v.rw.filter(n => Number.isInteger(n) && n > 0))];
+  if (v.rk !== undefined) o.rk = Math.floor(num(v.rk));
+  if (v.rf && typeof v.rf === 'object' && !Array.isArray(v.rf)) o.rf = Object.fromEntries(Object.entries(v.rf).filter(([k]) => /^\d+$/.test(k)).map(([k, n]) => [k, Math.floor(num(n))]));
+  if (v.rn && Number.isInteger(v.rn.n)) o.rn = { n: v.rn.n, at: num(v.rn.at) };
   if (Array.isArray(v.pz)) o.pz = [...new Set(v.pz.filter(id => typeof id === 'string'))];
   if (Array.isArray(v.dg)) o.dg = [...new Set(v.dg.filter(n => Number.isInteger(n) && n >= 0))];
   if (v.df && Array.isArray(v.df.at) && v.df.at.every(n => Number.isInteger(n) && n >= 0) && typeof v.df.o === 'string') o.df = { at: v.df.at, o: v.df.o };
@@ -51,6 +58,25 @@ export const goalTotal = (season, st, all) => (!season.goals ? 0 : season.goals.
 // The goals that can be claimed. (Everyone's goals are for those who played along: from level 1)
 export const goalsReady = (season, st, level, all) => (!season.goals || (season.goals.of === 'all' && level < 1) ? []
   : season.goals.steps.map((x, i) => i + 1).filter(n => season.goals.steps[n - 1].at <= goalTotal(season, st, all) && !(st.g || []).includes(n)));
+
+// ---------- Air Raids ----------
+// What comes in raid n: jets with their health, wave by wave, and the boss. Lost before: easier each time, down to half
+export function raidPlan(season, n, lost = 0) {
+  const R = season.raids, r = R && R.list[n - 1];
+  if (!r) return null;
+  const ease = Math.max(.5, .88 ** num(lost)), more = 1 + .045 * (n - 1);
+  return {
+    n, name: r.name, sky: r.sky, harm: Math.round(R.harm * (1 + .04 * (n - 1)) * ease * 10) / 10, tasks: r.tasks,
+    waves: r.waves.map(w => w.map(([k, c]) => [k, c, Math.round(R.hp[k] * more * ease)])), boss: r.boss.map(([k, hp]) => [k, Math.round(hp * ease)]),
+  };
+}
+const raidJets = p => [...p.waves.flat(), ...p.boss.map(([k, hp]) => [k, 1, hp])];
+export const raidCount = p => raidJets(p).reduce((a, [, c]) => a + c, 0);
+// Can this raid have been won like that? ms: since it began. hits: shells that hit, rockets: guided missiles that hit
+export function raidFair(p, ms, { hits, rockets, down }) {
+  const hp = raidJets(p).reduce((a, [, c, h]) => a + c * h, 0);
+  return down === raidCount(p) && ms >= (p.waves.length + 1) * 4000 + hp / .42 && ms < 3600000 && hits <= ms / 1000 * 26 && rockets <= 4 + ms / 8000 && hits * 24 + rockets * 170 >= hp * .97;
+}
 
 // ---------- The Golden Hour ----------
 // On weekdays it begins at one of the hours from 3 PM to 8 PM (Eastern time), on weekends from noon on.
@@ -239,6 +265,7 @@ export function extraView(season, st, { name, level, all, now }, show) {
     out.counter = { tickets: ticketsLeft(season, st, level), per, more, prizes: prizes.map(p => ({ cost: p.cost, r: show({ t: 'item', id: p.item }), got: (st.pz || []).includes(p.item) })) };
     if (level >= season.levels) out.own = rest;     // (before that you may be saving up: then the button doesn't count it)
   }
+  if (season.raids) out.raids = { down: num(st.rk), list: season.raids.list.map((r, i) => { const p = raidPlan(season, i + 1); return { n: i + 1, level: r.level, name: r.name, sky: r.sky, boss: r.boss.map(b => b[0]), jets: raidCount(p), waves: r.waves.length + 1, r: show({ t: 'item', id: r.item }), won: (st.rw || []).includes(i + 1), open: level >= r.level, lost: num((st.rf || {})[i + 1]) }; }) };
   if (season.grows) { const { at, places, items } = season.grows; out.grow = { at, places, look: lookAt(season, level), items: items.map(x => ({ name: x.name, looks: x.looks.map(id => show({ t: 'item', id })) })) }; }
   return out;
 }

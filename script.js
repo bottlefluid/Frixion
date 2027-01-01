@@ -5454,9 +5454,9 @@ function setPagePlay(from, name, details = '', type = 'playing') {
 }
 // A round of an event game started: the game's window has its name on it, and the status goes when the window does.
 function eventPlaying() {
-  const w = document.querySelector('.sv-over.is-game, .sv-over.is-eg, #bunny, #dragon'), name = w && w.getAttribute('aria-label');
+  const w = document.querySelector('.sv-over.is-game, .sv-over.is-eg, #bunny, #dragon, #raid'), name = w && w.getAttribute('aria-label');
   if (!name) return;
-  setPagePlay('event', name, 'in the Shop\'s event'); pagePlay.win = w;
+  setPagePlay('event', name, w.id === 'raid' ? 'in the Seasonal Pass' : 'in the Shop\'s event'); pagePlay.win = w;
 }
 const rpcStr = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '');
 function cleanActivity(a) {
