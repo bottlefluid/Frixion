@@ -66,14 +66,14 @@ export async function play(spec, { early = false, join: friend = null, base } = 
     begin(spec.id, g.settings.graphics); renderer(); LOOK.uGlow.value = 1; LOOK.uLamp.value = 1; const state = ask('state'); state.catch(() => {}); step(0.08);
     try { g.sfx = createSound(spec.sounds); g.sfx.set({ sound: g.settings.sound }); } catch (e) {}
     g.puffs = createPuffs(g.scene, g.still, g.low); g.world = await spec.build(g, v => { step(0.08 + v * 0.6); return sleep(0); }); if (gone()) return;
-    g.closet = createCloset(spec.models || {}, spec.hold || {}, spec.uses || {}, { still: g.still, low: g.low }); g.pics = {}; if (spec.pics) { g.pics = await pictures(spec.pics, spec.picTurn, { size: g.touch ? 120 : 150, wait: () => sleep(0), gone }).catch(e => { console.warn(e); return {}; }); } step(0.8); if (gone()) return;
+    g.closet = createCloset(spec.models || {}, spec.hold || {}, spec.uses || {}, { still: g.still, low: g.low }); g.pics = {}; step(0.7);
     let S = null; try { S = await state; } catch (e) { if (e && e.status === 403) throw e; g.offline = true; } if (gone()) return; if (S) { g.save1 = S; g.owner = !!S.owner; g.skew = (+S.now || Date.now()) - Date.now(); }
     g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: g.low, mine: true }); g.hand = createHand(g.closet, g.p, { still: g.still }); g.p.root.visible = false; g.run = createRunner(HOOKS); g.touch = isTouch(); g.ui = createUi(g, UI); input(); g.pops = createPops(g.root, [...POPS, ...(spec.pops || [])]); if (!spec.own) dressMe();
     if (g.world.walk) { g.run.enter({ walk: g.world.walk, place: g.world }); g.run.put(0, g.ground(0, 0) + 0.1, 0, 0); }
     g.ring = createEmoteRing({ host: g.root, corner: 12, touch: () => g.touch, still: () => g.still, onPick: e => { emote(e.id); grab(); } }); on(window, 'pointerdown', e => { if (ringOpen() && !g.ring.has(e.target)) closeRing(); }, true);
-    spec.title(g, 0, 0); const bad = await warm(g.gl, g.scene, g.camera, { over: gone, step: v => step(0.8 + v * 0.2) }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
+    spec.title(g, 0, 0); const bad = await warm(g.gl, g.scene, g.camera, { over: gone, step: v => step(0.7 + v * 0.3) }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; }
     begun(); g.at = performance.now(); g.mode = 'title'; g.raf = requestAnimationFrame(loop); await frames(3); if (gone()) return; step(1); on(document, 'visibilitychange', () => { if (document.hidden) save(true); }); on(window, 'pagehide', () => save(true));
-    if (!early && api.playing) api.playing(spec.name); await sleep(280); if (gone()) return; $q('.mg-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.mg-load').remove(); }, 700); g.ui.title(true); g.pops.enter();
+    if (!early && api.playing) api.playing(spec.name); await sleep(60); if (gone()) return; $q('.mg-load').classList.add('gone'); setTimeout(() => { if (!gone()) $q('.mg-load').remove(); }, 700); g.ui.title(true); g.pops.enter(); if (spec.pics) drawPics(g, gone);
     if (friend && spec.friends) playAs({ room: friend }).catch(e => g.ui.say(e.message, 'bad'));
   } catch (e) {
     if (gone() || gaveUp(g.gl)) return; console.error(e); api.toast(e && e.said ? e.message : `${spec.name} could not load. Try again in a moment.${why(e)}`, 'error'); stop();
@@ -116,6 +116,11 @@ function lastSave() { const g = G, l = []; for (const b of [g.save1 && g.save1.b
 
 // ---------------- from the title screen into the game and back ----------------
 const friends = { list: new Set(), at: 0 }, friendly = uid => friends.list.has(uid);
+// The items' pictures are drawn while the title is up already, a few in a frame, so nobody waits for them. What is on the screen comes first.
+function drawPics(g, gone) {
+  const want = new Set(); g.pics = new Proxy({}, { get(o, k) { if (!(k in o) && typeof k === 'string') want.add(k); return o[k]; } }); let n = 0, since = performance.now(), long = 16;
+  pictures(g.spec.pics, g.spec.picTurn, { size: isTouch() ? 120 : 150, into: g.pics, want, gone, wait: async () => { const t = performance.now(); if (++n % 8 === 0 && !gone()) g.ui.draw(); if (t - since < Math.max(9, long * 0.5)) return; await frames(1); since = performance.now(); long = Math.min(80, since - t); } }).then(() => { if (!gone()) g.ui.draw(); }).catch(e => console.warn(e));
+}
 async function playAs({ fresh = false, room = null } = {}) {
   const g = G; if (g.mode === 'going') return; const was = g.mode; g.mode = 'going'; g.sfx.resume(); g.veil.to = 1; g.ui.close(); await sleep(g.still ? 60 : 380); if (G !== g || g.closed) return;
   try {
