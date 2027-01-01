@@ -49,6 +49,7 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
     }
     return people.get(id);
   }
+  const isStaff = () => { const g = window.FrixionGameAPI; return !!(g && g.rank && g.rank() >= 1); };   // (staff may write as fast as they like: the user, 2027-01-01)
   const again = {};   // the last line of each kind of news that can repeat (the mountain bell)
 
   function wake() {
@@ -101,7 +102,7 @@ export function createChat({ host, rtdb, uid, name, onMessage, onCommand, path =
       if (what === 'clear') { log.innerHTML = ''; return; }
       if (cmd && onCommand && onCommand(what, args)) return;
     }
-    if (Date.now() - lastSent < 900) { api.system('You are sending messages too fast.', '#ff8a80'); return; }
+    if (Date.now() - lastSent < 900 && !isStaff()) { api.system('You are sending messages too fast.', '#ff8a80'); return; }
     lastSent = Date.now();
     done();
     // same word filter as the main chat (script.js; Owner and Co-Owner are exempt)
