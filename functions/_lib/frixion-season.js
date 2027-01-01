@@ -49,6 +49,7 @@ import { JUNE, SAND_PACK } from './frixion-sandcastle.js';
 import { JULY, HORIZON_PACK } from './frixion-horizon.js';
 import { AUGUST, ANNIVERSARY_PACK } from './frixion-anniversary.js';
 import { SEPTEMBER, HQ_PACK } from './frixion-hq.js';
+import { OCTOBER, MANOR_PACK } from './frixion-manor.js';
 import { BIRTHDAY, BIRTHDAY_ITEMS, PRESENT, STOPS, QUESTIONS, QUIZ_ORBS, QUIZ_WAIT, WALK_REWARDS, isPresentDay, birthdayOn, birthdayDoc, questionFor, stopDone, stopsDone, waitFor } from './frixion-birthday.js';
 import { EASTER, EASTER_ITEMS, EGGS, READY } from './frixion-easter.js';
 import { LUNARFEST, LUNARFEST_ITEMS, LUCKY, OPEN, animalsOut, riddleDay, riddlesOf } from './frixion-lunarfest.js';
@@ -111,7 +112,7 @@ const DECEMBER = {
   gubbyPlus: { 5: S, 13: S, 21: S, 28: M, 34: M, 40: M, 47: L },
 };
 // (look: the files with how the page looks that month, when season-view.js doesn't have it itself)
-export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER];
+export const SEASONS = [DECEMBER, JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER];
 export const seasonAt = now => SEASONS.find(s => now >= s.from && now < s.until) || null;
 const seasonById = id => SEASONS.find(s => s.id === id) || null;
 const CLAIM_AFTER = 7 * DAY;     // rewards you reached can still be claimed for a week after a pass ends
@@ -332,7 +333,7 @@ const gist = d => JSON.stringify([d && d.s, d && d.d && [d.d.k, d.d.done], d && 
 // ---------- What only the server has until its month begins ----------
 // items, fx (a file with their drawn effects), css with anims (moving theme backgrounds the page doesn't have), and event
 // (an event that begins with that month's pass)
-export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS, ...MONTHLY_ITEMS['2027-02']], event: LUNARFEST } : LUNAR_PACK, '2027-03': { ...OVERGROWN_PACK, items: [...OVERGROWN_PACK.items, ...MONTHLY_ITEMS['2027-03']] }, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS, ...MONTHLY_ITEMS['2027-04']], event: EASTER } : MEADOW_PACK, '2027-05': { ...HEIST_PACK, items: [...HEIST_PACK.items, ...MONTHLY_ITEMS['2027-05']] }, '2027-06': { ...SAND_PACK, items: [...SAND_PACK.items, ...MONTHLY_ITEMS['2027-06']] }, '2027-07': { ...HORIZON_PACK, items: [...HORIZON_PACK.items, ...MONTHLY_ITEMS['2027-07']] }, '2027-08': { ...ANNIVERSARY_PACK, items: [...ANNIVERSARY_PACK.items, ...MONTHLY_ITEMS['2027-08']] }, '2027-09': HQ_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
+export const PACKS = { '2027-01': { items: [...NEWYEAR_ITEMS, ...MONTHLY_ITEMS['2027-01']], fx: './season-fx-2.js?v=1' }, '2027-02': OPEN ? { ...LUNAR_PACK, fx: './season-fx-8.js?v=1', items: [...LUNAR_PACK.items, ...LUNARFEST_ITEMS, ...MONTHLY_ITEMS['2027-02']], event: LUNARFEST } : LUNAR_PACK, '2027-03': { ...OVERGROWN_PACK, items: [...OVERGROWN_PACK.items, ...MONTHLY_ITEMS['2027-03']] }, '2027-04': READY ? { ...MEADOW_PACK, items: [...MEADOW_PACK.items, ...EASTER_ITEMS, ...MONTHLY_ITEMS['2027-04']], event: EASTER } : MEADOW_PACK, '2027-05': { ...HEIST_PACK, items: [...HEIST_PACK.items, ...MONTHLY_ITEMS['2027-05']] }, '2027-06': { ...SAND_PACK, items: [...SAND_PACK.items, ...MONTHLY_ITEMS['2027-06']] }, '2027-07': { ...HORIZON_PACK, items: [...HORIZON_PACK.items, ...MONTHLY_ITEMS['2027-07']] }, '2027-08': { ...ANNIVERSARY_PACK, items: [...ANNIVERSARY_PACK.items, ...MONTHLY_ITEMS['2027-08']] }, '2027-09': HQ_PACK, '2027-10': MANOR_PACK, '2027-08-22': { items: BIRTHDAY_ITEMS, event: BIRTHDAY } };
 // What the Owner can test: every pass and event there is, with its dates
 const TEST_PLAN = { id: 'pro', name: 'Frixion Pro', rank: PLUS_RANK }, TEST_FROM = DECEMBER.from, TEST_TO = Date.UTC(2027, 11, 1, 5);
 const testList = T => ({

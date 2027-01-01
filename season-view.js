@@ -337,7 +337,7 @@ function passHTML(s) {
   if (plan.plus) chips.push(`<span class="sp-chip is-plus">${CHECK} Seasonal Pass+</span>`);
   const last = lastOf(s), next = x.level < last, en = se.endless, choose = num(s.choose), all = num(s.ready) - choose, gold = s.golden, more = look.more ? look.more(s) : null;
   if (gold && gold.on) chips.push(`<span class="sp-chip is-boost is-gold"><b>2x XP</b> for <b data-fx-until="${gold.until}">${F.left(gold.until - F.now())}</b></span>`);
-  return `<div class="sp-page sp-${lookName(se)}">
+  return `<div class="sp-page sp-${lookName(se)}${look.dark && nightNow() ? ' is-dark' : ''}">
     <header class="sp-hero">${look.scene(s)}${look.air}
       <div class="sp-hero-l">
         <h2 class="sp-title">${esc(se.name)}</h2><p class="sp-blurb">${esc(se.month)} Seasonal Pass. ${esc(se.blurb)}</p><div class="sp-chips">${chips.join('')}</div>
@@ -361,6 +361,8 @@ function passHTML(s) {
         <div class="sp-how is-faint">You keep limited items permanently. Rewards you reached can still be claimed for a week after the pass ends.</div></section></div>
   </div>`;
 }
+// A look with a page for after dark (LOOK.dark) says which one is drawn: true, false, or null for the clock of whoever looks
+const inLight = (s, f) => { const look = s && s.season && LOOKS[lookName(s.season)], v = look && look.dark ? look.dark(P.own) : null; return typeof nightView === 'function' ? nightView(v, f) : f(); };
 const prevHTML = s => (s.prev ? `<section class="sp-prev"><span>You still have ${plural(s.prev.ready, 'reward')} from ${esc(s.prev.month)}'s pass. You can claim ${s.prev.ready === 1 ? 'it' : 'them'} until ${lastDay(s.prev.until)}.</span><button type="button" class="sp-btn" data-sv="claim-prev">Claim ${s.prev.ready === 1 ? 'it' : 'them'}</button></section>` : '');
 
 function stopRun() { if (P.run) { P.run.stop(); P.run = null; } }
@@ -384,7 +386,7 @@ function paintPass() {
   if (!lookReady(s.season)) { P.el.innerHTML = LOADING; return; }
   if (P.season !== s.season.id) { P.season = s.season.id; P.sel = null; P.own = {}; }
   if (!P.sel) { P.sel = pickReward(s); P.look = 0; }
-  P.el.innerHTML = passHTML(s);
+  P.el.innerHTML = inLight(s, () => passHTML(s));
   P.el.scrollTop = top;
   const track = P.el.querySelector('.sp-track');
   if (keep != null) track.scrollLeft = keep; else toLevel(P.sel.row === 'e' ? 'inf' : Math.max(P.sel.lv && stateOf(s, P.sel.row, P.sel.lv) === 'ready' ? P.sel.lv : 0, s.xp.level), false);
@@ -423,7 +425,7 @@ function pick(row, lv, i = 0) {
   P.el.querySelectorAll('.sp-cell.is-sel').forEach(c => c.classList.remove('is-sel'));
   const c = P.el.querySelector(`.sp-cell[data-row="${row}"][data-lv="${lv}"]`), st = P.el.querySelector('.sp-stage');
   if (c) c.classList.add('is-sel');
-  st.innerHTML = stageHTML(F.state());
+  st.innerHTML = inLight(F.state(), () => stageHTML(F.state()));
   runStage();
 }
 // The server said no: it may have been claimed or opened on another device, so ask what's true now
@@ -454,7 +456,7 @@ function chooseNext(lv) {
 }
 // What a month's own part (LOOK.extra and LOOK.wire in its file) works with: the element is .sp-own, own() its memory
 const OWN = {
-  F, num, plural, say, once: (b, f) => once(b, f), esc: v => esc(v), orbs: n => fmtOrbs(n), rewardArt, rewardName, tileArt, itemOf, kindOf, CHECK, LOCK, still: () => fxStill(), stills: el => wireFxPreviews(el), own: () => P.own, wearing, me: () => displayNameOf(myProfile), face: (size, deco) => avatarHTML(size, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, deco), busy: () => !!P.busy, paint: () => paintPass(), pickLevels, tookAt, stateOf, rewardAt,
+  F, num, plural, say, once: (b, f) => once(b, f), esc: v => esc(v), orbs: n => fmtOrbs(n), rewardArt, rewardName, tileArt, itemOf, kindOf, CHECK, LOCK, still: () => fxStill(), stills: el => wireFxPreviews(el), own: () => P.own, wearing, big: r => { const it = itemOf(r); return it ? shopItemPreviewHTML(r.cat, it) : LOCK; }, light: (v, f) => nightView(v, f), dark: () => nightNow(), fx: (cv, seed = 7) => fxRun(cv, cv.dataset.fx, { seed }), me: () => displayNameOf(myProfile), face: (size, deco) => avatarHTML(size, myProfile.avatarColor, initials(myProfile.username), null, myProfile.avatarUrl, deco), busy: () => !!P.busy, paint: () => paintPass(), pickLevels, tookAt, stateOf, rewardAt,
   claim, call: async (action, body) => { const j = await F.call(action, body); if (j.got) markOwned(j.got.items); return j; }, behind,
   got: (g, title) => { const list = g.items.map(i => ({ t: 'item', ...i })); if (g.orbs) list.push({ t: 'orbs', n: g.orbs }); if (g.gubby) list.push({ t: 'gubby', n: g.gubby }); showGot(list, title); },
 };

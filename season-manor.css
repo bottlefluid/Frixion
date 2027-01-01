@@ -1,0 +1,231 @@
+/* October's Seasonal Pass (Hollow Manor). The evening: burgundy wallpaper, parchment, brass and candle light. After dark (.is-dark):
+   blue moonlight, pale paper and the green of ghosts. The free row hangs on the wallpaper as old letters, the Seasonal Pass+ row is
+   velvet on the dark panels below, every level is a brass plate, and the rail between the rows fills up with light. The drawings are
+   in season-manor.js. Made from _cloud/season/manor-page.css. */
+.sp-page.sp-manor {
+  --sp-text: #f8eddd; --sp-plus: #ffb3ab; --sp-line: rgba(230, 190, 150, .2); --sp-fill: #ffb347; --sp-cell: #ead9b6; --sp-cell2: #8c2733; --sp-edge: rgba(240, 205, 160, .32);
+  --mn-card: #2c1d22; --mn-in: #1e1318; --mn-ink: #3a2414; --mn-on: #331a05; --mn-rail: #140b0e;
+  --mn-wall: #4a262c; --mn-wall2: #432127; --mn-wood: #2d1a13; --mn-wood2: #26150f;
+  --mn-a: #f5e8cb; --mn-b: #e6d3ab; --mn-c: #b99a66; --mn-v1: #9c2f3c; --mn-v2: #7d2330; --mn-v3: #571520; --mn-ve: #e6b566;
+  background: #190f13;
+}
+.sp-page.sp-manor.is-dark {
+  --sp-text: #e9f1f8; --sp-plus: #a5f7cb; --sp-line: rgba(150, 185, 230, .2); --sp-fill: #6ff0ad; --sp-cell: #c5d2e2; --sp-cell2: #17604a; --sp-edge: rgba(170, 205, 240, .3);
+  --mn-card: #141d33; --mn-in: #0d1424; --mn-ink: #16243a; --mn-on: #04301d; --mn-rail: #060a14;
+  --mn-wall: #1f2c4e; --mn-wall2: #1b2745; --mn-wood: #10192c; --mn-wood2: #0d1525;
+  --mn-a: #dbe5f1; --mn-b: #bccbde; --mn-c: #7f93b0; --mn-v1: #1b6c53; --mn-v2: #134f3e; --mn-v3: #0a3227; --mn-ve: #7df0b6;
+  background: #090e1a;
+}
+.sp-manor .sp-btn:not(.is-plus):not(.is-quiet) { color: var(--mn-on); background: var(--sp-fill); }
+.sp-manor .sp-btn.is-plus { color: #fff; background: #a8323f; }
+.sp-manor.is-dark .sp-btn.is-plus { background: #1b7d5d; }
+.sp-manor .sp-bar > i { background: linear-gradient(180deg, rgba(255,255,255,.38), transparent 46%), var(--sp-fill); }
+.sp-manor .sp-q-xp { color: var(--sp-fill); }
+.sp-manor :is(.sp-card, .sp-hero, .sp-stage, .sp-stage-art, .sp-track-box, .sp-track, .sp-plus, .sp-prev, .sp-own) { border-radius: 6px; }
+.sp-manor .sp-card, .sp-manor .sp-prev, .sp-manor .sp-own { background: var(--mn-card); }
+.sp-manor .sp-q { background: var(--mn-in); }
+.sp-manor .sp-q.is-done .sp-q-n, .sp-manor .sp-stage-need.is-done { color: #9be08a; }
+.sp-manor .sp-mark.is-check { background: #3f8a3c; }
+.sp-manor .sp-plus { background: #4a1a22; border-color: rgba(255, 179, 171, .4); }
+.sp-manor .sp-plus b { color: #ffcbc4; }
+.sp-manor.is-dark .sp-plus { background: #0f3a2d; border-color: rgba(125, 240, 182, .4); }
+.sp-manor.is-dark .sp-plus b { color: #b9ffda; }
+
+/* ---------- the top: the house, a window with your level, the big card ---------- */
+.sp-manor .sp-hero { background: #4f3046; }
+.sp-manor.is-dark .sp-hero { background: #131a36; }
+.sp-manor .sv-scene { inset: 0 0 0 auto; width: auto; height: 100%; max-width: none; aspect-ratio: 1600 / 340; }   /* (always the whole height, so that the moon and the towers are never cut off) */
+.sp-manor .sp-hero::after { background: linear-gradient(90deg, rgba(26,13,20,.95) 0%, rgba(26,13,20,.82) max(19%, 250px), rgba(26,13,20,.5) max(30%, 380px), transparent max(44%, 480px)); }
+.sp-manor.is-dark .sp-hero::after { background: linear-gradient(90deg, rgba(6,10,24,.95) 0%, rgba(6,10,24,.82) max(19%, 250px), rgba(6,10,24,.5) max(30%, 380px), transparent max(44%, 480px)); }
+.sp-manor .sp-blurb { max-width: 360px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.sp-manor .sp-lvl-b { width: 88px; height: 98px; }
+.sp-manor .sp-lvl-b span { padding: 14px 0 6px; }
+.sp-manor .sp-lvl-b i { color: #ffe3a3; opacity: 1; }
+.sp-manor .sp-lvl-b b { font-size: 27px; }
+.mn-lg { fill: #5e1d28; }
+.is-dark .mn-lg { fill: #14402f; }
+.sp-manor .sp-stage { background: var(--mn-in); }
+.sp-manor .sp-stage-art { background: var(--mn-wall2); box-shadow: inset 0 0 0 1px rgba(240, 205, 160, .16); }
+
+/* what is new lands, and the new windows light up one after another: --a is when, --og how long ago the page opened */
+.mn-n { transform-box: fill-box; transform-origin: 50% 100%; }
+.is-grow .mn-n { animation: mnLand .7s cubic-bezier(.3,.9,.4,1) calc(var(--a, 0s) - var(--og, 0s)) both; }
+@keyframes mnLand { 0% { opacity: 0; transform: translateY(-46px); } 35% { opacity: 1; } 60% { transform: translateY(0) scale(1.06, .86); } 80% { transform: translateY(0) scale(.98, 1.05); } 100% { transform: none; } }
+.mn-on { opacity: 0; transform-box: fill-box; transform-origin: 50% 50%; animation: mnOn .9s ease-out calc(var(--a, 0s) - var(--og, 0s)) both; }
+@keyframes mnOn { 0% { opacity: 0; transform: scale(.3); } 30% { opacity: .95; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); } }
+.mn-l0, .mn-l1, .mn-l2 { animation: mnFlick 7s ease-in-out infinite; }
+.mn-l1 { animation-duration: 9s; animation-delay: -3s; } .mn-l2 { animation-duration: 11s; animation-delay: -6s; }
+@keyframes mnFlick { 0%, 40%, 48%, 100% { opacity: 1; } 44% { opacity: .74; } 72% { opacity: .9; } 76% { opacity: 1; } }
+.mn-c { animation: mnDrift 46s ease-in-out infinite alternate; }
+.mn-c.is-b { animation-duration: 62s; animation-direction: alternate-reverse; }
+@keyframes mnDrift { from { transform: translateX(-40px); } to { transform: translateX(40px); } }
+.mn-v { transform-box: fill-box; transform-origin: 50% 50%; animation: mnVane 9s ease-in-out infinite; }
+@keyframes mnVane { 0%, 100% { transform: scaleX(1); } 40% { transform: scaleX(.5); } 60% { transform: scaleX(.86); } 78% { transform: scaleX(.36); } }
+.mn-s { animation: mnStars 6s ease-in-out infinite alternate; }
+@keyframes mnStars { from { opacity: 1; } to { opacity: .6; } }
+.mn-b { animation: mnFly calc(var(--d) * 4s) ease-in-out infinite alternate; }
+.mn-b { animation-duration: 13s; animation-delay: calc(var(--d) * -2); }
+@keyframes mnFly { 0% { transform: translate(-60px, 12px); } 30% { transform: translate(-8px, -12px); } 62% { transform: translate(38px, 9px); } 100% { transform: translate(92px, -14px); } }
+.mn-w { transform-origin: 0 0; animation: mnWing .34s ease-in-out infinite alternate; }
+@keyframes mnWing { from { transform: none; } to { transform: scale(.72, .55); } }
+.mn-g { animation: mnGhost 12s ease-in-out var(--d, 0s) infinite; }
+@keyframes mnGhost { 0% { opacity: 0; transform: translate(-26px, 22px); } 18% { opacity: 1; } 50% { transform: translate(10px, -12px); } 78% { opacity: 1; } 100% { opacity: 0; transform: translate(44px, -40px); } }
+.mn-m { animation: mnDrift 30s ease-in-out infinite alternate; }
+.mn-m.is-b { animation-duration: 41s; animation-direction: alternate-reverse; }
+.mn-e { transform-box: fill-box; transform-origin: 50% 50%; animation: mnBlink 6.5s linear infinite; }
+@keyframes mnBlink { 0%, 90%, 97%, 100% { transform: none; } 93.500% { transform: scaleY(0); } }
+.mn-f { transform-origin: 0 0; animation: mnWax 1.3s ease-in-out infinite alternate; }
+@keyframes mnWax { from { transform: none; } to { transform: scale(.9, 1.12); } }
+.mn-a { animation: mnFall 15s linear var(--d, 0s) infinite; }
+@keyframes mnFall { 0% { opacity: 0; transform: translate(var(--x), 70px); } 8%, 86% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--x) - 150px), 330px); } }
+.mn-a > g { animation: mnTurn 3.6s ease-in-out infinite alternate; }
+@keyframes mnTurn { from { transform: translateX(-9px) rotate(-50deg); } to { transform: translateX(12px) rotate(70deg); } }
+
+/* the switch was used: evening and night change places slowly */
+.sp-manor.is-turn :is(.sp-hero, .sp-track-box, .sp-own) { animation: mnDusk .7s ease-out both; }
+@keyframes mnDusk { from { filter: brightness(.25); } to { filter: none; } }
+
+/* ---------- the track: wallpaper above, wooden panels below, a rail between them ---------- */
+.sp-page.sp-manor { --mn-dn: repeating-linear-gradient(90deg, rgba(0,0,0,.34) 0 2px, rgba(255,255,255,.05) 2px 3px, transparent 3px 116px), linear-gradient(180deg, var(--mn-wood), var(--mn-wood2)); --mn-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 90'%3E%3Cpath d='M15 10C21 16 21 24 15 30 9 24 9 16 15 10zM15 32C22 34 25 40 22 46 17 44 15 39 15 32zM15 32C8 34 5 40 8 46 13 44 15 39 15 32zM15 44V54M45 55C51 61 51 69 45 75 39 69 39 61 45 55zM45 77C52 79 55 85 52 90 47 88 45 84 45 77zM45 77C38 79 35 85 38 90 43 88 45 84 45 77zM52 0C52 1 47-1 45-6M45-1V9' fill='%23fff' stroke='%23fff' stroke-width='.8' opacity='.055'/%3E%3Cpath d='M30 0V90' stroke='%23000' stroke-width='1.2' opacity='.16'/%3E%3C/svg%3E") 0 0 / 60px 90px, linear-gradient(180deg, var(--mn-wall), var(--mn-wall2)); }
+.sp-manor .sp-track-box { position: relative; background: var(--mn-up); overflow: hidden; }
+.sp-manor .sp-track-box::before { content: ''; position: absolute; inset: 177px 0 0; background: var(--mn-dn); border-top: 3px solid var(--mn-wood2); }
+.sp-manor .sp-track { position: relative; background: none; border-radius: 0; }
+.sp-manor .sp-rows { -webkit-mask-image: linear-gradient(90deg, #000 88px, transparent); mask-image: linear-gradient(90deg, #000 88px, transparent); background: linear-gradient(180deg, var(--mn-wall2) 175px, var(--mn-wood2) 175px); border-radius: 0; }
+.sp-manor .sp-rows span:first-child { color: var(--sp-text); }
+.sp-manor .sp-arrow { border-radius: 5px; background: var(--mn-rail); }
+.sp-manor .sp-arrow:hover:not(:disabled) { background: var(--mn-v1); }
+.sp-manor .sp-step::before { --bar: linear-gradient(180deg, rgba(255,255,255,.42) 0 2px, transparent 2px 8px, rgba(0,0,0,.28) 8px); height: 11px; margin-top: -5.5px; background: var(--bar), linear-gradient(90deg, transparent var(--l), var(--mn-rail) var(--l)) left / 50% 100% no-repeat, linear-gradient(90deg, transparent var(--r), var(--mn-rail) var(--r)) right / 50% 100% no-repeat, var(--sp-fill); }
+.sp-manor .sp-col:first-child .sp-step::before { left: 50%; background: var(--bar), linear-gradient(90deg, transparent var(--r), var(--mn-rail) var(--r)), var(--sp-fill); }
+.sp-manor .sp-col.is-last .sp-step::before { right: 50%; background: var(--bar), linear-gradient(90deg, transparent var(--l), var(--mn-rail) var(--l)), var(--sp-fill); }
+.sp-manor .sp-step b { min-width: 48px; height: 30px; padding: 0 8px; border: 0; border-radius: 0; color: #d9c6a8; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 30' preserveAspectRatio='none'%3E%3Cpath d='M7 1H41A6 6 0 0 0 47 7V23A6 6 0 0 0 41 29H7A6 6 0 0 0 1 23V7A6 6 0 0 0 7 1z' fill='%23150c0c'/%3E%3Cpath d='M8 3H40A6 6 0 0 0 45 8V22A6 6 0 0 0 40 27H8A6 6 0 0 0 3 22V8A6 6 0 0 0 8 3z' fill='%237d5f3a'/%3E%3Cpath d='M10 5H38A6 6 0 0 0 43 10V20A6 6 0 0 0 38 25H10A6 6 0 0 0 5 20V10A6 6 0 0 0 10 5z' fill='%2341291c'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor.is-dark .sp-step b { color: #b9c9de; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 30' preserveAspectRatio='none'%3E%3Cpath d='M7 1H41A6 6 0 0 0 47 7V23A6 6 0 0 0 41 29H7A6 6 0 0 0 1 23V7A6 6 0 0 0 7 1z' fill='%23060a14'/%3E%3Cpath d='M8 3H40A6 6 0 0 0 45 8V22A6 6 0 0 0 40 27H8A6 6 0 0 0 3 22V8A6 6 0 0 0 8 3z' fill='%23526685'/%3E%3Cpath d='M10 5H38A6 6 0 0 0 43 10V20A6 6 0 0 0 38 25H10A6 6 0 0 0 5 20V10A6 6 0 0 0 10 5z' fill='%231b2740'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor .sp-col.is-reached .sp-step b { color: #3a2103; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 30' preserveAspectRatio='none'%3E%3Cpath d='M7 1H41A6 6 0 0 0 47 7V23A6 6 0 0 0 41 29H7A6 6 0 0 0 1 23V7A6 6 0 0 0 7 1z' fill='%234a2c0c'/%3E%3Cpath d='M8 3H40A6 6 0 0 0 45 8V22A6 6 0 0 0 40 27H8A6 6 0 0 0 3 22V8A6 6 0 0 0 8 3z' fill='%23ffe7ae'/%3E%3Cpath d='M10 5H38A6 6 0 0 0 43 10V20A6 6 0 0 0 38 25H10A6 6 0 0 0 5 20V10A6 6 0 0 0 10 5z' fill='%23e9ae4d'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor.is-dark .sp-col.is-reached .sp-step b { color: #05301e; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 30' preserveAspectRatio='none'%3E%3Cpath d='M7 1H41A6 6 0 0 0 47 7V23A6 6 0 0 0 41 29H7A6 6 0 0 0 1 23V7A6 6 0 0 0 7 1z' fill='%230a3a29'/%3E%3Cpath d='M8 3H40A6 6 0 0 0 45 8V22A6 6 0 0 0 40 27H8A6 6 0 0 0 3 22V8A6 6 0 0 0 8 3z' fill='%23d8ffe9'/%3E%3Cpath d='M10 5H38A6 6 0 0 0 43 10V20A6 6 0 0 0 38 25H10A6 6 0 0 0 5 20V10A6 6 0 0 0 10 5z' fill='%2362d99c'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor .sp-col.is-ms .sp-step b { min-width: 62px; height: 38px; }
+
+/* ---------- squares: old letters above, velvet below; a limited item's has a double line around it ---------- */
+.sp-manor .sp-cell-in { border-radius: 3px; }
+.sp-manor .sp-slot.is-free .sp-cell-in { color: var(--mn-ink); background: linear-gradient(135deg, transparent calc(100% - 15px), var(--mn-c) calc(100% - 15px)), radial-gradient(ellipse at 30% 20%, rgba(255,255,255,.5), transparent 60%), linear-gradient(170deg, var(--mn-a), var(--mn-b)); box-shadow: inset 0 0 0 1px var(--mn-c), 0 3px 0 rgba(0,0,0,.28); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
+.sp-manor .sp-slot.is-plus .sp-cell-in { color: #fff; background: radial-gradient(ellipse at 50% 0, rgba(255,255,255,.2), transparent 62%), linear-gradient(180deg, var(--mn-v1), var(--mn-v2)); box-shadow: inset 0 -3px 0 var(--mn-v3), inset 0 0 0 1px rgba(0,0,0,.25), inset 0 2px 0 rgba(255,255,255,.14); }
+.sp-manor .sp-slot.is-free .sp-cell.is-item:not(.is-ms):not(.is-tall) .sp-cell-in { box-shadow: inset 0 0 0 2px var(--mn-v1), inset 0 0 0 4px var(--mn-a), inset 0 0 0 5px var(--mn-v1); }
+.sp-manor .sp-slot.is-plus .sp-cell.is-item:not(.is-ms):not(.is-tall) .sp-cell-in { box-shadow: inset 0 0 0 2px var(--mn-ve), inset 0 0 0 4px var(--mn-v3), inset 0 0 0 5px var(--mn-ve); }
+.sp-manor .sp-cell-kind { opacity: .85; }
+.sp-manor .sp-cell.is-sel::after { inset: -5px; border-radius: 7px; border-color: #fff; }
+.sp-manor .sp-go { color: var(--mn-on); background: var(--sp-fill); box-shadow: 0 0 0 2px var(--mn-rail); }
+.sp-manor .sp-cell.is-ready:not(.is-ms) .sp-cell-in { padding-bottom: 15px; }
+.sp-manor .sp-cell.is-ready.is-item:not(.is-ms) .sp-cell-art { height: 44px; }
+.sp-manor .sp-cell.is-none { border-radius: 4px; border-color: rgba(230, 190, 150, .3); opacity: 1; }
+.sp-manor.is-dark .sp-cell.is-none { border-color: rgba(150, 185, 230, .32); }
+.sp-manor .sp-cell.is-locked .sp-cell-art { opacity: .92; }
+/* claimed: opened and laid away, the picture faded and the words still easy to read */
+.sp-manor .sp-slot.is-free .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { opacity: 1; color: #ecdcc2; background: #6a4238; box-shadow: inset 0 0 0 1px rgba(240, 205, 160, .26); }
+.sp-manor.is-dark .sp-slot.is-free .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { color: #dbe6f2; background: #34456b; box-shadow: inset 0 0 0 1px rgba(170, 205, 240, .26); }
+.sp-manor .sp-slot.is-plus .sp-cell.is-claimed:not(.is-ms):not(.is-tall) .sp-cell-in { opacity: 1; background: var(--mn-v3); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
+.sp-manor .sp-cell.is-claimed .sp-cell-art { opacity: .5; }
+.sp-manor .sp-cell.is-claimed .sp-cell-txt { opacity: .9; }
+
+/* ---------- milestones: a door of the house, and a window with curtains, a bat over both ---------- */
+.sp-manor .sp-cell.is-ms { filter: drop-shadow(0 5px 7px rgba(0,0,0,.4)); }
+.sp-manor .sp-cell.is-ms .sp-cell-in { gap: 3px; padding: 26px 16px 14px; border-radius: 0; box-shadow: none; clip-path: none; }
+.sp-manor .sp-slot.is-free .sp-cell.is-ms .sp-cell-in { color: #fff; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cpath d='M3 130V34C20 12 48 3 77 3S134 12 151 34V130z' fill='%2323130c'/%3E%3Cpath d='M6 128V36C22 15 50 6 77 6S132 15 148 36V128z' fill='%23c9975a'/%3E%3Cpath d='M12 128V40C26 21 52 12 77 12S128 21 142 40V128z' fill='%2323130c'/%3E%3Cpath d='M14 128V41C28 23 53 14 77 14S126 23 140 41V128z' fill='%237a4a2c'/%3E%3Cpath d='M77 14C101 14 126 23 140 41V128H77z' fill='%236b3f25'/%3E%3Cpath d='M22 120V46C34 31 54 24 73 23V120zM81 120V23C100 24 120 31 132 46V120z' fill='%235b3520'/%3E%3Cpath d='M22 120V46C34 31 54 24 73 23' stroke='%233c2113' stroke-width='2' fill='none'/%3E%3Cpath d='M81 120V23C100 24 120 31 132 46' stroke='%233c2113' stroke-width='2' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor.is-dark .sp-slot.is-free .sp-cell.is-ms .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 132' preserveAspectRatio='none'%3E%3Cpath d='M3 130V34C20 12 48 3 77 3S134 12 151 34V130z' fill='%23070b16'/%3E%3Cpath d='M6 128V36C22 15 50 6 77 6S132 15 148 36V128z' fill='%238ba0c0'/%3E%3Cpath d='M12 128V40C26 21 52 12 77 12S128 21 142 40V128z' fill='%23070b16'/%3E%3Cpath d='M14 128V41C28 23 53 14 77 14S126 23 140 41V128z' fill='%233b4d73'/%3E%3Cpath d='M77 14C101 14 126 23 140 41V128H77z' fill='%23334366'/%3E%3Cpath d='M22 120V46C34 31 54 24 73 23V120zM81 120V23C100 24 120 31 132 46V120z' fill='%23293756'/%3E%3Cpath d='M22 120V46C34 31 54 24 73 23' stroke='%23172036' stroke-width='2' fill='none'/%3E%3Cpath d='M81 120V23C100 24 120 31 132 46' stroke='%23172036' stroke-width='2' fill='none'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor .sp-slot.is-plus .sp-cell.is-ms .sp-cell-in { color: #fff; padding: 27px 20px 18px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 140' preserveAspectRatio='none'%3E%3Cpath d='M4 128V40C22 24 52 14 77 2 102 14 132 24 150 40V128z' fill='%233a0d15'/%3E%3Cpath d='M7 128V42C24 27 53 17 77 6 101 17 130 27 147 42V128z' fill='%23e6b566'/%3E%3Cpath d='M14 128V46C30 33 56 23 77 14 98 23 124 33 140 46V128z' fill='%23a8323f'/%3E%3Cpath d='M77 14C98 23 124 33 140 46V128H77z' fill='%23962a37'/%3E%3Cpath d='M14 46C26 62 30 92 22 128H14zM140 46C128 62 124 92 132 128H140z' fill='%236d1a26'/%3E%3Cpath d='M0 126H154V138H0z' fill='%23d8cbb0'/%3E%3Cpath d='M0 133H154V138H0z' fill='%23a4946f'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor.is-dark .sp-slot.is-plus .sp-cell.is-ms .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 154 140' preserveAspectRatio='none'%3E%3Cpath d='M4 128V40C22 24 52 14 77 2 102 14 132 24 150 40V128z' fill='%2305231a'/%3E%3Cpath d='M7 128V42C24 27 53 17 77 6 101 17 130 27 147 42V128z' fill='%237df0b6'/%3E%3Cpath d='M14 128V46C30 33 56 23 77 14 98 23 124 33 140 46V128z' fill='%231f7a5d'/%3E%3Cpath d='M77 14C98 23 124 33 140 46V128H77z' fill='%231a6c52'/%3E%3Cpath d='M14 46C26 62 30 92 22 128H14zM140 46C128 62 124 92 132 128H140z' fill='%230d4333'/%3E%3Cpath d='M0 126H154V138H0z' fill='%239fb2cb'/%3E%3Cpath d='M0 133H154V138H0z' fill='%236b7f9c'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor .sp-cell.is-ms .sp-cell-art { height: 48px; }
+.sp-manor .sp-cell.is-ms .sp-cell-art .bnd-art { transform: scale(.88); }
+.sp-manor .sp-slot .sp-cell.is-ms.is-ready .sp-cell-in { gap: 1px; padding-bottom: 22px; }
+.sp-manor .sp-slot .sp-cell.is-ms.is-ready .sp-cell-art { height: 42px; }
+.sp-manor .sp-slot .sp-cell.is-ms.is-ready .sp-cell-art .bnd-art { transform: scale(.76); }
+.sp-manor .sp-slot.is-plus .sp-cell.is-ms { margin-top: 14px; }
+.sp-manor .sp-cell.is-ms .sp-bow { top: -15px; }
+.sp-manor .sp-cell.is-ms.is-sel::after { inset: -5px; border-radius: 8px; }
+.sp-manor .sp-cell.is-ms .sp-mark { top: 30px; right: 15px; }
+.sp-manor .sp-cell.is-ms.is-claimed .sp-cell-in { opacity: 1; }
+.sp-manor .sp-cell.is-ms.is-claimed { filter: brightness(.72) drop-shadow(0 5px 7px rgba(0,0,0,.4)); }
+
+/* ---------- after the last level: a portrait with the title in it, and a moon full of Orbs that never ends ---------- */
+.sp-manor .sp-slot .sp-cell.is-tall .sp-cell-in { clip-path: none; }
+.sp-manor .sp-col.is-end .sp-cell-in { color: #f8eddd; padding: 34px 20px 24px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 236' preserveAspectRatio='none'%3E%3Cpath d='M2 2H162V234H2z' fill='%234a2c0c'/%3E%3Cpath d='M4 4H160V232H4z' fill='%23d9a441'/%3E%3Cpath d='M4 4H160L150 14H14zM4 4L14 14V222L4 232z' fill='%23ffe3a3'/%3E%3Cpath d='M14 14H150V222H14z' fill='%238f5f1c'/%3E%3Cpath d='M18 18H146V218H18z' fill='%233d1a20'/%3E%3Cpath d='M18 18H146V130C110 110 60 160 18 120z' fill='%234d222a'/%3E%3Cpath d='M9 9h.1M155 9h.1M9 227h.1M155 227h.1' stroke='%23ffe3a3' stroke-width='9' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor.is-dark .sp-col.is-end .sp-cell-in { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 236' preserveAspectRatio='none'%3E%3Cpath d='M2 2H162V234H2z' fill='%231a2338'/%3E%3Cpath d='M4 4H160V232H4z' fill='%238da3c4'/%3E%3Cpath d='M4 4H160L150 14H14zM4 4L14 14V222L4 232z' fill='%23dce7f5'/%3E%3Cpath d='M14 14H150V222H14z' fill='%234d6184'/%3E%3Cpath d='M18 18H146V218H18z' fill='%230e2a26'/%3E%3Cpath d='M18 18H146V130C110 110 60 160 18 120z' fill='%23143a33'/%3E%3Cpath d='M9 9h.1M155 9h.1M9 227h.1M155 227h.1' stroke='%23dce7f5' stroke-width='9' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
+.sp-manor .sp-col.is-end .sp-end-t .title-chip { max-width: 100%; margin: 0; padding: 5px 6px; font-size: 12px; }
+.sp-manor .sp-cell.is-inf .sp-cell-in { color: #3a2414; border-radius: 79px / 96px; border: 0; padding: 32px 18px 22px; box-shadow: 0 0 0 5px rgba(255, 233, 192, .16); background: radial-gradient(circle at 28% 30%, #e0b887 0 11%, transparent 12%), radial-gradient(circle at 76% 24%, #ebc797 0 8%, transparent 9%), radial-gradient(circle at 74% 76%, #e0b887 0 12%, transparent 13%), radial-gradient(circle at 24% 78%, #ebc797 0 7%, transparent 8%), linear-gradient(110deg, #ffebc6 48%, #f3cd98); }
+.sp-manor.is-dark .sp-cell.is-inf .sp-cell-in { color: #16243a; box-shadow: 0 0 0 5px rgba(240, 240, 200, .18); background: radial-gradient(circle at 28% 30%, #cfc796 0 11%, transparent 12%), radial-gradient(circle at 76% 24%, #dad3a6 0 8%, transparent 9%), radial-gradient(circle at 74% 76%, #cfc796 0 12%, transparent 13%), radial-gradient(circle at 24% 78%, #dad3a6 0 7%, transparent 8%), linear-gradient(110deg, #fbf6d8 48%, #e4dcae); }
+.sp-manor .sp-inf-n { color: #8a4d08; }
+.sp-manor.is-dark .sp-inf-n { color: #14694c; }
+.sp-manor .sp-inf-h { border-radius: 4px; color: var(--mn-on); }
+.sp-manor .sp-cell.is-tall.is-sel::after { inset: -5px; }
+.sp-manor .sp-cell.is-inf.is-sel::after { border-radius: 84px / 101px; }
+.sp-manor .sp-cell.is-tall.is-claimed .sp-cell-in { opacity: .74; }
+
+/* ---------- what you got ---------- */
+.sv-over.is-manor { background: #150c10; }
+.is-manor .sv-card { border-radius: 6px; background: #3d222a; }
+.is-manor .sv-card.is-item { background: #2c1a20; box-shadow: inset 0 0 0 2px #e6b566; }
+.is-manor .sv-card-art { border-radius: 4px; }
+.sp-manor .stp-name, .is-manor .stp-name { color: #fff; }   /* (a title's preview; dark in the light theme otherwise) */
+.is-manor .sv-over-foot .sp-btn:not(.is-quiet) { color: #331a05; background: #ffb347; }
+
+/* ---------- Night Items: by day and after dark side by side, and a shelf with all of them ---------- */
+.ni .sp-own-h { align-items: center; }
+.ni-s { flex: none; display: flex; align-items: center; gap: 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.ni-s .toggle-switch { pointer-events: none; }
+.ni-s input:checked + .toggle-slider { background: var(--sp-fill); }
+.ni-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ni-c { margin: 0; display: flex; flex-direction: column; min-width: 0; border-radius: 6px; overflow: hidden; }
+.ni-c.is-day { background: #6a3b41; color: #fff2dd; }
+.ni-c.is-night { background: #17223f; color: #e3eefb; }
+.ni-p { position: relative; height: 190px; display: flex; align-items: center; justify-content: center; padding: 14px; overflow: hidden; }
+.ni-c.is-day .ni-p { background: linear-gradient(180deg, #8f4f55, #c47a58); }
+.ni-c.is-night .ni-p { background: linear-gradient(180deg, #0b1228, #24345f); }
+.ni-c:is(.is-badges, .is-masks, .is-decorations) .ni-p > div { transform: scale(1.55); }
+.ni-c.is-titles .ni-p > div { transform: scale(1.3); }
+.ni-c.is-banners .ni-p > div { width: min(100%, 360px); }
+.ni-c.is-banners .sic-banner-strip { height: 108px; }
+.ni-c.is-nameplates .ni-p > div { width: min(100%, 400px); }
+.ni-c.is-themes .ni-p > div { width: min(100%, 460px); height: 140px; }
+.ni-c.is-profile_frames .ni-p > div { width: 210px; height: 134px; }
+.sp-manor :is(.sp-stage-art, .ni-p) .sic-effect-preview { border-radius: 4px !important; }
+.ni-c.is-profile_effects .ni-p > div { width: min(100%, 300px); height: 100%; }
+.ni-c figcaption { display: flex; align-items: center; gap: 10px; padding: 10px 14px 11px; }
+.ni-c figcaption svg { flex: none; }
+.ni-c.is-day figcaption svg { color: #ffc56b; }
+.ni-c.is-night figcaption svg { color: #f5eec2; }
+.ni-c figcaption span { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.ni-c figcaption b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ni-c figcaption i { font-style: normal; font-size: 12px; opacity: .8; }
+.ni-w { margin: 10px 2px 0; opacity: .85; font-size: 13px; line-height: 1.4; }
+.ni-l { display: flex; gap: 8px; overflow-x: auto; padding: 3px 3px 9px; margin: 0 -3px; scrollbar-width: thin; scrollbar-color: var(--sp-line) transparent; }
+.ni-i { flex: none; width: 74px; height: 62px; padding: 5px; border: 0; border-radius: 5px; background: var(--mn-in); display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; transition: background .15s ease; }
+.ni-i:hover { background: var(--mn-wall); }
+.ni-i.is-on { background: var(--mn-wall); box-shadow: 0 0 0 2px var(--sp-fill); }
+.ni-i:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ni-i .bnd-art { width: 64px; height: 50px; display: flex; align-items: center; justify-content: center; background: none; border: 0; padding: 0; }
+@media (min-width: 1900px) { .ni-p { height: 230px; } }
+/* on a phone the house stands over the words instead of next to them */
+@media (max-width: 860px) {
+  .sp-page.sp-manor .sp-hero { padding-top: 198px; background: #20131a; }
+  .sp-page.sp-manor.is-dark .sp-hero { background: #0b1122; }
+  .sp-manor .sv-scene { inset: 0 0 auto auto; height: 210px; }
+  .sp-page.sp-manor .sp-hero::after { background: linear-gradient(180deg, transparent 140px, #20131a 209px); }
+  .sp-page.sp-manor.is-dark .sp-hero::after { background: linear-gradient(180deg, transparent 140px, #0b1122 209px); }
+  .ni .sp-own-h { align-items: flex-start; }
+  .ni-p { height: 160px; }
+}
+@media (max-width: 640px) {
+  .sp-manor .sv-scene { right: auto; left: calc(50% - 683px); }
+  .sp-manor .sp-rows { -webkit-mask-image: linear-gradient(90deg, #000 60px, transparent); mask-image: linear-gradient(90deg, #000 60px, transparent); }
+  .ni-two { gap: 8px; }
+  .ni-p { height: 138px; padding: 8px; }
+  .ni-c:is(.is-badges, .is-masks, .is-decorations) .ni-p > div { transform: scale(1.3); }
+  .ni-c.is-titles .ni-p > div { transform: none; }
+  .ni-c.is-banners .sic-banner-strip { height: 74px; }
+  .ni-c.is-themes .ni-p > div { height: 100px; }
+  .ni-c figcaption { padding: 9px 10px; gap: 8px; }
+  .ni-c figcaption b { font-size: 13px; white-space: normal; }
+  .ni-s { width: 100%; justify-content: space-between; }
+}
+
+/* Epilepsy mode and less motion: everything stands already, and nothing moves */
+html[data-epilepsy] .sp-manor :is(.sv-scene *, .sp-hero, .sp-track-box, .sp-own) { animation: none !important; }
+html[data-epilepsy] .sp-manor .mn-a:nth-child(odd) { transform: translate(var(--x), 150px); } html[data-epilepsy] .sp-manor .mn-a { transform: translate(var(--x), 220px); }
+@media (prefers-reduced-motion: reduce) { .sp-manor :is(.sv-scene *, .sp-hero, .sp-track-box, .sp-own) { animation: none !important; } .sp-manor .mn-a { transform: translate(var(--x), 220px); } }

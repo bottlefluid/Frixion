@@ -423,6 +423,17 @@ const svgArtUrl = art => `url(data:image/svg+xml,${encodeURIComponent(art.replac
 const MOVE_CSS = '.mv{transform-box:view-box;animation:var(--t,6s) ease-in-out var(--d,0s) infinite alternate}.mv-sway{animation-name:mvSway}.mv-go{animation-name:mvGo}.mv-glow{animation-name:mvGlow}.mv-tw{animation-name:mvTw}.mv-size{animation-name:mvSize}.mv-fall{animation-name:mvFall;animation-timing-function:linear;animation-direction:normal}.mv-spin{animation-name:mvSpin;animation-timing-function:linear;animation-direction:normal}.mv-pop{animation-name:mvPop;animation-timing-function:ease-out;animation-direction:normal}.mv-lit{animation-name:mvLit;animation-direction:normal}.mv-turn{animation-name:mvTurn;animation-direction:normal}.mv-blink{animation-name:mvBlink;animation-direction:normal}.mv-on{animation-name:mvOn}.mv-flap{animation-name:mvFlap}.mv-hop{animation-name:mvHop;animation-direction:normal}@keyframes mvSway{from{transform:rotate(calc(var(--k,3deg)*-1))}to{transform:rotate(var(--k,3deg))}}@keyframes mvGo{from{transform:translate(calc(var(--x,0px)*-1),calc(var(--y,0px)*-1))}to{transform:translate(var(--x,0px),var(--y,0px))}}@keyframes mvGlow{to{opacity:var(--k,.55)}}@keyframes mvTw{0%,20%{opacity:1}100%{opacity:var(--k,.1)}}@keyframes mvSize{to{transform:scale(var(--k,1.1))}}@keyframes mvFall{to{transform:translate(var(--x,0px),var(--y,0px))}}@keyframes mvSpin{to{transform:rotate(360deg)}}@keyframes mvPop{0%{transform:scale(.1);opacity:0}6%{opacity:1}38%{transform:none;opacity:1}62%{transform:scale(1.04);opacity:.75}80%,100%{transform:scale(1.08);opacity:0}}@keyframes mvLit{0%,5%{opacity:0}16%,45%{opacity:1}80%,100%{opacity:0}}@keyframes mvTurn{0%,26%,100%{opacity:1}36%,90%{opacity:var(--k,.3)}}@keyframes mvBlink{0%,94%,100%{transform:none}97%{transform:scaleY(.08)}}@keyframes mvOn{from,to{opacity:1}}@keyframes mvFlap{to{transform:scaleX(var(--k,.35))}}@keyframes mvHop{0%,30%,100%{transform:none}65%{transform:translate(var(--x,0px),var(--y,-8px))}}@media (prefers-reduced-motion:reduce){.mv{animation:none!important}}';
 document.head.appendChild(Object.assign(document.createElement('style'), { textContent: MOVE_CSS }));
 const moveArtUrl = art => svgArtUrl(art.replace('>', '><style>' + MOVE_CSS + '</style>'));
+// Some have a second look for after dark (night: what is different then), from 7 PM to 6 AM on the clock of whoever looks at them.
+const isDark = (at = new Date()) => at.getHours() >= 19 || at.getHours() < 6;
+let nightLook = null;             // true or false: what nightView draws, whatever the clock says
+const nightView = (v, f) => { const was = nightLook; nightLook = v; try { return f(); } finally { nightLook = was; } };
+const nightNow = () => (nightLook === null ? isDark() : nightLook);
+let nightWas = null;              // (null until there is such an item: then the clock is looked at twice a minute)
+function nightCheck() {
+  if (nightWas === isDark()) return;
+  nightWas = isDark();
+  limitedItemsShown();
+}
 let limitedArtN = 0;
 const limitedOwnIds = (i, s) => (s.includes(i.id) ? s.split(i.id).join(`${i.id}_${++limitedArtN}`) : s);
 const plainIds = html => html.replace(/(lim_[a-z]_[a-z]+_[a-z0-9]+)_\d+/g, '$1');   // (to compare two of them)
@@ -430,13 +441,21 @@ function addLimitedItems(list) {
   let added = 0;
   (Array.isArray(list) ? list : []).forEach(i => {
     if (!i || typeof i.id !== 'string' || limitedItems.has(i.id)) return;
-    const it = { ...i, ...(i.from === 'hall' ? { hall: true, section: 'Main Hall' } : { winter: true }) };
+    const it = { ...i, ...(i.from === 'hall' ? { hall: true, section: 'Main Hall' } : { winter: true }) }, now = i.night ? () => (nightNow() ? i.night : i) : () => i;
+    if (i.night) {
+      Object.keys(i.night).forEach(k => { if (k !== 'svg' && k !== 'art') Object.defineProperty(it, k, { get: () => now()[k], enumerable: true }); });
+      if (nightWas === null) { nightWas = isDark(); setInterval(nightCheck, 30000); document.addEventListener('visibilitychange', nightCheck); }
+    }
     if (it.hall) (hallGoods[i.cat] = hallGoods[i.cat] || []).push(it);
     if (i.cat === 'decorations' || i.cat === 'masks') {
-      it.svg = s => limitedOwnIds(i, String(i.art || '')).replace('<svg ', `<svg width="${s}" height="${s}" `);
+      it.svg = s => limitedOwnIds(i, String(now().art || '')).replace('<svg ', `<svg width="${s}" height="${s}" `);
       if (i.cat === 'masks') it.mask = true;
-    } else if (i.cat === 'badges') Object.defineProperty(it, 'svg', { get: () => limitedOwnIds(i, String(i.svg || '')), enumerable: true });
-    else if (i.art) {
+    } else if (i.cat === 'badges') Object.defineProperty(it, 'svg', { get: () => limitedOwnIds(i, String(now().svg || '')), enumerable: true });
+    else if (i.art && i.night) {
+      const pics = new Map(), pic = (art, make) => { const k = (make === moveArtUrl ? 2 : 0) + (art === i.art ? 0 : 1); if (!pics.has(k)) pics.set(k, make(art)); return pics.get(k); };
+      Object.defineProperty(it, 'artStill', { get: () => pic(now().art, svgArtUrl), enumerable: true });
+      Object.defineProperty(it, 'artUrl', { get: () => pic(now().art, fxStill() || !now().art.includes('class="mv') ? svgArtUrl : moveArtUrl), enumerable: true });
+    } else if (i.art) {
       it.artStill = svgArtUrl(i.art);
       const move = i.art.includes('class="mv') ? moveArtUrl(i.art) : '';
       if (move) Object.defineProperty(it, 'artUrl', { get: () => (fxStill() ? it.artStill : move), enumerable: true });
@@ -445,7 +464,10 @@ function addLimitedItems(list) {
     limitedItems.set(i.id, it); added++;
     if (i.cat === 'fonts') SHOP_FONT_BY_ID.set(i.id, it);
   });
-  if (!added) return;
+  if (added) limitedItemsShown();
+}
+// Everything on screen that shows such items gets drawn again
+function limitedItemsShown() {
   if (typeof myProfile !== 'undefined' && myProfile) { applyShopTheme(myProfile.equippedTheme); renderCurrentView(); }   // (also puts the worn font back on; names and pictures already on screen get theirs)
   if (typeof refreshOpenShopPanes === 'function') refreshOpenShopPanes();
   seasonItemsCame();
