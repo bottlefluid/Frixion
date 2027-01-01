@@ -5474,12 +5474,13 @@ function hasInfTokens(infDoc, name) {
   return !!(infDoc && infDoc.data && infDoc.data.users && infDoc.data.users[name] === true);   // (the Owner too: only Claude is without a limit for them, claudeWho)
 }
 
-const CLAUDE_TAB_NOTE = `People switched on below use the Claude models in Sapphire and HELLDIVE. Everyone else uses the free ones. Claude counts ${TIMES} times as much against their daily tokens. Co-Owners are on from the start, with $${STAFF / 1e6} a day instead. You always have them, without a limit.`;
-// Who may use Claude, and what for a day (functions/_lib/frixion-claude.js says more). free: it doesn't count against their tokens
+const CLAUDE_TAB_NOTE = `People switched on below use the Claude models in Sapphire and HELLDIVE. Everyone else uses the free ones. Claude counts ${TIMES} times as much against their daily tokens. Co-Owners are on from the start, with $${STAFF / 1e6} a day instead, and get ${HAIKU.name.replace('Claude ', '')} and ${SONNET.name.replace('Claude ', '')} only. You always have them, without a limit.`;
+// Who may use Claude, and what for a day (functions/_lib/frixion-claude.js says more). free: it doesn't count against their tokens.
+// top: the strongest one they get (the Owner, 2027-01-01: "make it so that co owner ONLY gets access to haiku 5.5 and sonnet 5.6")
 function claudeWho(env, name, u, doc) {
   if (isRootOwner(env, name)) return { name, cap: Infinity, shared: false, times: 1, free: true };
   const users = (doc && doc.data && doc.data.users) || {}, said = Object.prototype.hasOwnProperty.call(users, name) ? users[name] : null;
-  if (isRealOwner(u) || (u && u.coowner === true)) return said === false ? null : { name, cap: STAFF, shared: false, times: 1, free: true };
+  if (isRealOwner(u) || (u && u.coowner === true)) return said === false ? null : { name, cap: STAFF, shared: false, times: 1, free: true, top: SONNET };
   if (said !== true) return null;
   const sp = activeSubPlanOf(u);
   return { name, cap: (sp && PERSON[sp.id]) || PERSON.plus, shared: true, times: TIMES, free: false };
@@ -5951,9 +5952,9 @@ function parseSapphireTitleAndReply(rawReply, prompt) {
 }
 
 // The model's chain as groups of one model each, only with providers this site has keys for
-function orderAiGroupsForModel(groups, cfg) {
-  const own = cfg.pick, links = SAPPHIRE_MODEL_CHAINS[cfg.id] || (own && own.from === 'claude' ? SAPPHIRE_MODEL_CHAINS['sapphire-4-null'].filter(c => c !== OPUS) : SAPPHIRE_MODEL_CHAINS['sapphire-4-flux'].filter(c => c !== HAIKU).concat(HAIKU));
-  const chain = own ? [own, ...links] : SAPPHIRE_MODEL_CHAINS[cfg.id] || SAPPHIRE_MODEL_CHAINS['sapphire-4-flux'];
+function orderAiGroupsForModel(groups, cfg, who = null) {
+  const top = (who && who.top) || null, own = cfg.pick, links = SAPPHIRE_MODEL_CHAINS[cfg.id] || (own && own.from === 'claude' ? SAPPHIRE_MODEL_CHAINS['sapphire-4-null'].filter(c => c !== OPUS) : SAPPHIRE_MODEL_CHAINS['sapphire-4-flux'].filter(c => c !== HAIKU).concat(HAIKU));
+  const chain = (own ? [own, ...links] : SAPPHIRE_MODEL_CHAINS[cfg.id] || SAPPHIRE_MODEL_CHAINS['sapphire-4-flux']).map(c => (top && c.from === 'claude' && c.price.out > top.price.out ? top : c));
   const out = groups.filter(g => g.provider === 'mock').map(g => (g.customModel ? g : { ...g, models: [chain[0].model], about: chain[0] }));
   for (const c of chain) {
     const g = groups.find(x => x.provider === c.from);
@@ -6244,7 +6245,7 @@ async function openSapphireUpstreamStream(env, historyMsgs, maxTokens, opts = {}
   const effortCfg = opts.effortCfg || resolveSapphireEffort('medium');
   const systemPrompt = opts.systemPrompt || buildSapphireSystemPrompt(modelCfg, effortCfg, false);
   const temperature = Number.isFinite(opts.temperature) ? opts.temperature : effortCfg.temp;
-  const groups = orderAiGroupsForModel(rawGroups, modelCfg);
+  const groups = orderAiGroupsForModel(rawGroups, modelCfg, spender);
   const slowThresholdMs = (env && env.TEST_TOKENS === '1' && Number(env.AI_SLOW_THRESHOLD_MS) > 0) ? Number(env.AI_SLOW_THRESHOLD_MS) : AI_SLOW_THRESHOLD_MS;
 
   const candidates = aiCandidates(groups, modelCfg, effortCfg, aiRoomFor(opts, effortCfg, maxTokens), aiShort(opts, effortCfg, maxTokens));
@@ -7810,7 +7811,7 @@ async function aiRoute(env, b, ctx = null) {
       needsSql,
       quota: buildAiQuota(qInfo, used),
       limits: buildAiLimits(qInfo),
-      strongLeft: claudeOn(qInfo) ? (aiSpender(qInfo, used).left < leastOf(OPUS) ? 0 : claudeLeft(moneyNow(moneyDoc && moneyDoc.data, aiLocalDay()), qInfo.claude)) : null,   // (what Null and Core have left today, in percent)
+      strongLeft: claudeOn(qInfo) ? (aiSpender(qInfo, used).left < leastOf(qInfo.claude.top || OPUS) ? 0 : claudeLeft(moneyNow(moneyDoc && moneyDoc.data, aiLocalDay()), qInfo.claude)) : null,   // (what Null and Core have left today, in percent)
       allModels: qInfo.canPremiumModels,
       ...(action === 'status' ? { ...publicSapphireCatalog(), ...(isRootOwner(env, me.name) && cfg.configured ? { models: await realCatalog(env) } : {}) } : {}),
       chat: reqCid ? (chats.find(c => c.id === reqCid) || null) : null,
