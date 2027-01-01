@@ -5273,6 +5273,7 @@ function presenceKeyOf(uid) {
   return p && typeof p.authUid === 'string' && p.authUid ? p.authUid : null;
 }
 function initPresence() {
+  if (PHONE_FRAME && myUid) startTypingToMe();   // (who's typing shows in the chats on the Hall's phone too)
   if (!rtdb || !myUid || SIDE_WINDOW || !myPresenceKey()) return;   // the app's main window is the one that says you're online
   try {
     const myRef = rtdb.ref('presence/' + myPresenceKey());
@@ -17589,11 +17590,11 @@ let typingIdleTimer = null;
 let lastTypingWriteAt = 0;
 var typingDraw = null;   // draws the line again for the open chat (var: a chat can open before this line has run)
 
+// Only channels and threads keep who's typing in the database. DMs and groups get by with the Realtime Database (typingTo,
+// below): everyone who types writes a new sign every 4 seconds, and for the database that was as much work as the messages.
 function typingCollectionRef() {
   if (currentView === 'channel' && currentThreadId && currentServerId && currentChannelId) return threadRef(currentThreadId).collection('typing');
   if (currentView === 'channel' && currentServerId && currentChannelId) return db.collection('servers').doc(currentServerId).collection('channels').doc(currentChannelId).collection('typing');
-  if (currentView === 'dm' && currentDMId) return db.collection('dms').doc(currentDMId).collection('typing');
-  if (currentView === 'groupdm' && currentGroupDMId) return db.collection('groupDMs').doc(currentGroupDMId).collection('typing');
   return null;
 }
 
@@ -17607,30 +17608,30 @@ function clearMyTypingDoc() {
 function noteComposerTyping() {
   if (!myUid) return;
   const coll = typingCollectionRef();
-  if (!coll) return;
+  if (!coll && !typingConvKey()) return;
   const hasText = $('composer-input').value.trim().length > 0;
   if (!hasText) { clearMyTypingDoc(); return; }
-  const ref = coll.doc(myUid);
+  const ref = coll && coll.doc(myUid);
   typingDocRef = ref;
   const now = Date.now();
   if (now - lastTypingWriteAt > TYPING_WRITE_INTERVAL_MS) {
     lastTypingWriteAt = now;
-    ref.set({ username: myProfile.username, updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
-    sendTypingTo();
+    if (ref) ref.set({ username: myProfile.username, updatedAt: FieldValue.serverTimestamp() }).catch(() => {});
+    else sendTypingTo();
   }
   if (typingIdleTimer) clearTimeout(typingIdleTimer);
   typingIdleTimer = setTimeout(() => { if (typingDocRef) { const r = typingDocRef; typingDocRef = null; r.delete().catch(() => {}); } clearTypingTo(); }, TYPING_IDLE_MS);
 }
 
-// ---------- typing dots in the DM list (v4.62) ----------
+// ---------- who's typing in DMs and groups (v4.62) ----------
 // Like Discord: while someone types in a DM or group you're in, their picture (or the group's) in your DM list shows
-// three bouncing dots instead of their status dot. This uses the Realtime Database, so it costs none of Firestore's daily
-// reads and writes: a page that's typing in a DM or group writes typingTo/<each other member's sign-in>/<its own sign-in>
+// three bouncing dots instead of their status dot, and the line under the open chat says it. This uses the Realtime
+// Database, so it costs the other one nothing: a page that's typing in a DM or group writes typingTo/<each other member's sign-in>/<its own sign-in>
 // = { c: "dm:<id>" or "gdm:<id>", n: its username, at: server time } every few seconds, and removes it when it stops,
 // leaves or disconnects. Each page listens only to its own typingTo/<its sign-in>; nobody else can read that, and only
 // the sign-in it names can write its own entry (database.rules.json, which also checks n against the sign-in's username
 // claim). An entry only shows if the conversation it names is one of yours with that person in it.
-var typingToMe = {};   // their sign-in -> { c, n, seen } (var: the DM list can be drawn before this line has run)
+var typingToMe = {};   // their sign-in -> { c, n, at, seen } (var: the DM list can be drawn before this line has run)
 let typingToRef = null, typingToSent = new Set(), typingToTimer = null, typingDotsSig = '';
 function typingConvKey() {
   if (currentView === 'dm' && currentDMId) return 'dm:' + currentDMId;
@@ -17649,6 +17650,7 @@ function sendTypingTo() {
   const upd = {};
   typingRecipients().forEach(u => {
     const k = presenceKeyOf(u);
+    if (!k && !profileCache[u]) getProfile(u);   // (a big group: somebody this page hasn't loaded yet gets the next sign)
     if (!k || k === me) return;
     const path = `typingTo/${k}/${me}`;
     upd[path] = val;
@@ -17671,11 +17673,12 @@ function startTypingToMe() {
     typingToRef = rtdb.ref('typingTo/' + me);
     const put = snap => {
       const v = snap.val();
-      if (v && typeof v.c === 'string' && typeof v.n === 'string') typingToMe[snap.key] = { c: v.c, n: v.n, seen: Date.now() };
+      if (v && typeof v.c === 'string' && typeof v.n === 'string') typingToMe[snap.key] = { c: v.c, n: v.n, at: Number(v.at) || 0, seen: Date.now() };
       else delete typingToMe[snap.key];
       typingDotsChanged();
+      if (typingDraw) typingDraw();
     };
-    const drop = snap => { delete typingToMe[snap.key]; typingDotsChanged(); };
+    const drop = snap => { delete typingToMe[snap.key]; typingDotsChanged(); if (typingDraw) typingDraw(); };
     typingToRef.on('child_added', put, () => {});
     typingToRef.on('child_changed', put, () => {});
     typingToRef.on('child_removed', drop, () => {});
@@ -17720,19 +17723,24 @@ function renderTypingIndicator(names) {
 
 function subscribeTyping() {
   if (unsub.typing) { unsub.typing(); unsub.typing = null; }
-  const coll = typingCollectionRef();
-  if (!coll) { renderTypingIndicator([]); return; }
+  const coll = typingCollectionRef(), kind = currentView, id = kind === 'dm' ? currentDMId : currentGroupDMId, other = currentDMOtherUid;
+  if (!coll && !typingConvKey()) { renderTypingIndicator([]); return; }
   // who is typing, and when their last sign came in; a quiet page writes nothing, so a timer drops it. Their message ends it at once
   // (the sign can be saved a moment after it).
   let seen = {}, first = true, timer = null, sig = '';
   const draw = () => {
+    if (!coll) {   // (a DM or group: what came in over typingTo)
+      const now = typersIn(kind === 'dm' ? 'dm' : 'gdm', kind === 'dm' ? { id, participants: [other] } : groupById(id)), was = seen;
+      seen = {};
+      for (const t of Object.values(typingToMe)) if (now.includes(t.n)) seen[t.n] = { name: t.n, ts: t.at, at: was[t.n] && was[t.n].ts === t.at ? was[t.n].at : t.seen };
+    }
     for (const [k, t] of Object.entries(seen)) if (msgLive.some(m => m.uid === k && timeValue(m.createdAt) + 150 >= t.ts)) t.at = 0;
     const now = Date.now(), names = Object.values(seen).filter(t => now - t.at <= TYPING_STALE_MS).map(t => t.name);
     if (names.length && !timer) timer = setInterval(draw, 2000);
     if (!names.length && timer) { clearInterval(timer); timer = null; }
     if (names.join('\n') !== sig || !names.length) { sig = names.join('\n'); renderTypingIndicator(names); }
   };
-  const off = coll.onSnapshot(snap => {
+  const off = !coll ? () => {} : coll.onSnapshot(snap => {
     const next = {};
     snap.forEach(d => {
       if (d.id === myUid || isBlocked(d.id)) return;   // someone you blocked (v4.61)
@@ -17744,6 +17752,7 @@ function subscribeTyping() {
     draw();
   });
   typingDraw = draw;
+  if (!coll) draw();
   unsub.typing = () => { clearInterval(timer); timer = null; typingDraw = null; off(); };
 }
 $('composer-input').addEventListener('input', (e) => { autoResize(e.target); commandInputChanged(e.target); updateSlashState(e.target); updateMentionState(e.target); updateComposerCharCount(); noteComposerTyping(); });
