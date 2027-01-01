@@ -2,6 +2,7 @@
 //   rules.js   every number            map.js, places.js, nature.js   the valley        sim.js    the world (on the host's page)
 //   beasts.js  animals and monsters    things.js   tools, things, buildings              view.js   what you see of it
 //   windows.js bag, crate, workbench, map, journal, roles         this file: you, your tools and how it all hangs together
+import { washed } from '../wash.js';
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { play as open, stop as close, isOpen, clamp, swing } from '../engine.js';
 import { ICON } from '../icons.js';
@@ -256,7 +257,7 @@ const spec = {
   title, start, tick, draw, use, near, more, slots, pick, pack() { return sim.pack(); }, sum: () => (w ? `Night ${w.n + 1}, ${w.n} survived` : ''), sumOf: s => `Night ${s.n + 1}, ${s.n} survived`, tell: () => [me && me.torch > 0 ? 1 : 0], esc: () => { if (ghost) { unghost(); return true; } return false; },
   step(g1) { const p = g.run.pos; side = -side; const snow = view.step(p, g.run.yaw, side); g.sfx.play(snow ? 'crunch' : 'step', { at: p, volume: snow ? 0.42 : 0.35, pitch: 0.9 + Math.random() * 0.2 }); }, land(g1, v) { if (v > 62 && !g.own.safe) hurt((v - 62) * 1.1, null); },
   rides(g1, o, dt, s) { if (!w || w.sled.by !== o.uid) return null; tip(view.mobile, s.x, g.ground(s.x, s.z), s.z, s.r); return { sit: sits, at: s, yaw: s.r }; }, joined() { if (isHost()) V.push('*'); }, opened() { V.push('*'); }, left(g1, uid) { if (isHost()) sim.left(uid); },
-  event(g1, from, type, data) { if (type === 'news') { g.ask('news').then(a => { for (const f of (a && a.fx) || []) { if (f.what === 'fx') owner.run(g, f.id); else if (f.what === 'give') owner.gift(g, f.to, f.id, f.n); } }).catch(() => {}); return; } if (!Array.isArray(data)) return; if (type === 'x' && isHost()) { for (const [t, d] of data) sim.ask(from, t, d); } else if (type === 'm' && from === g.room.host) for (const [t, d] of data) if (mine[t]) mine[t](d); },
+  event(g1, from, type, data) { if (type === 'news') { g.ask('news').then(a => { for (const f of (a && a.fx) || []) { if (f.what === 'fx') owner.run(g, f.id); else if (f.what === 'give') owner.gift(g, f.to, f.id, f.n); } }).catch(() => {}); return; } if (!Array.isArray(data)) return; if (type === 'x' && isHost()) { washed(data, (t, d) => sim.ask(from, t, d)); } else if (type === 'm' && from === g.room.host) for (const [t, d] of data) if (mine[t]) mine[t](d); },
   state(g1, key, d) { if (isHost() || !w || !d) return; if (key === 'z') { for (const b of d.l) { const o = view.beast(b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], true); o.at = g.t; } for (const f of d.f) view.someone(f[0], f[1], f[2], f[3], f[4], f[5]); return; } Object.assign(w, d); view.set(key, w, null); g.ui && g.ui.show(); },
   leave() { if (g.ride) dismount(); if (me && me.sleep) wake(); if (ghost) unghost(); flushAll(); sim.stop(); g.veil.to = 0; }, idle() { me = V.me = null; topNow = dayPart = ''; g.ui.top(''); g.ui.goals([]); g.ui.marks([]); g.ui.edge(0); demo(); }, stop() { feed.remove(); nums.remove(); pops.length = 0; lines.clear(); }, own1: null,
 };

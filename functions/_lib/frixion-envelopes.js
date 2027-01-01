@@ -21,7 +21,7 @@ export function sharesOf(total, people) {
 const seen = (id, d, me) => ({ id, from: d.from, amount: d.amount, people: d.n, until: d.until, opened: Object.entries(map(d.opened)).map(([name, x]) => ({ name, n: num(x.n), at: num(x.at) })).sort((a, b) => a.at - b.at), mine: num(map(map(d.opened)[me]).n) });
 
 export async function envelopeRoute(env, body, deps) {
-  const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, authorityRank, resolveEffectiveUser, assertNotBricked, assertNotBlocked, walletPath, prepareCardCharge, prepareRecipientDeposit, profileTransform } = deps;
+  const { caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, authorityRank, resolveEffectiveUser, assertNotBricked, assertNotBlocked, walletPath, prepareCardCharge, prepareRecipientDeposit, profileTransform, incomeLess } = deps;
   const b = map(body), action = String(b.action || ''), me = await caller(env, b.token), now = seasonNow(env);
   slowDown('envelope:' + me.name, 40);
   // the documents of a room, with me in them
@@ -48,7 +48,7 @@ export async function envelopeRoute(env, body, deps) {
       const done = await fsCommit(env, [
         setDocWrite(env, envPath(id), { from: me.name, room: R.room, amount: n, n: people, shares: sharesOf(n, people), opened: {}, at: now, until, ...(paid ? {} : { free: true }) }, { exists: false }),
         { update: { name: docName(env, seasonPath(me.name)), fields: { re: encAny({ ...open, [id]: until }) } }, updateMask: { fieldPaths: ['re'] }, currentDocument: sea ? { updateTime: sea.updateTime } : { exists: false } },
-        ...(chg.selfMainDelta ? [profileTransform(env, me.name, [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }], prof.updateTime)] : []),
+        ...(chg.selfMainDelta ? [profileTransform(env, me.name, [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }, ...incomeLess(u, chg.selfMainDelta, enc)], prof.updateTime)] : []),
         ...chg.extraWrites,
       ]);
       if (done) return { ok: true, id, until, paidWith: chg.paidWith };

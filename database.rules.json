@@ -1,7 +1,7 @@
 {
   "rules": {
     "rulesVersion": {
-      "$v": { ".read": "auth != null && $v === '502'" }
+      "$v": { ".read": "auth != null && $v === '503'" }
     },
     "presence": {
       ".read": "auth != null",
@@ -351,12 +351,12 @@
             ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
           },
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+            ".validate": "$other.matches(/^(glove|slaps|look|fx|emote|s|t|out|ghost|won|ice|gun|shot|room|nap|bot|bm|bg|bo|b[0-9]{1,2})$/) && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           },
           "emote": {
-            ".validate": "(newData.hasChildren() || newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null",
+            ".validate": "(newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null",
             "$other": {
-              ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+              ".validate": false
             }
           }
         }
@@ -387,7 +387,7 @@
             ".validate": "newData.isNumber() && newData.getPriority() === null"
           },
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+            ".validate": "$other.matches(/^(a|hp|b[0-9]{1,2})$/) && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           }
         }
       },
@@ -524,12 +524,12 @@
             ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
           },
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+            ".validate": "$other.matches(/^(look|emote|s|t|hold|use|size|ice|tell)$/) && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           },
           "emote": {
-            ".validate": "(newData.hasChildren() || newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null",
+            ".validate": "(newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null",
             "$other": {
-              ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+              ".validate": false
             }
           }
         }
@@ -560,7 +560,7 @@
             ".validate": "newData.isNumber() && newData.getPriority() === null"
           },
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+            ".validate": "$other.matches(/^(a)$/) && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           }
         }
       },
@@ -614,7 +614,7 @@
       },
       "rooms": {
         "$host": {
-          ".read": "auth != null",
+          ".read": "auth != null && auth.token.n != null && (auth.token.n === $host || data.child('roster/' + auth.token.n).exists() || (root.child('monthly/open/' + $host + '/all').val() === true || root.child('monthly/rooms/' + $host + '/ok/' + auth.token.n).exists()))",
           ".write": "auth != null && auth.token.n === $host && !newData.exists()",
           "info": {
             ".write": "auth != null && auth.token.n === $host",
@@ -632,9 +632,16 @@
               ".validate": false
             }
           },
+          "ok": {
+            ".write": "auth != null && auth.token.n === $host",
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
+            "$name": {
+              ".validate": "$name.length <= 64 && newData.val() === true && newData.getPriority() === null"
+            }
+          },
           "roster": {
             "$name": {
-              ".write": "auth != null && ((auth.token.n === $name && (!newData.exists() || root.child('monthly/rooms/' + $host + '/info').exists())) || (auth.token.n === $host && !newData.exists()))",
+              ".write": "auth != null && ((auth.token.n === $name && (!newData.exists() || (root.child('monthly/rooms/' + $host + '/info').exists() && (data.exists() || auth.token.n === $host || (root.child('monthly/open/' + $host + '/all').val() === true || root.child('monthly/rooms/' + $host + '/ok/' + auth.token.n).exists()))))) || (auth.token.n === $host && !newData.exists()))",
               ".validate": "newData.hasChildren(['name', 's']) && newData.getPriority() === null",
               "name": {
                 ".validate": "newData.isString() && newData.val().length <= 64 && newData.getPriority() === null"
@@ -643,7 +650,7 @@
                 ".validate": "newData.isString() && newData.val().length <= 20 && newData.getPriority() === null"
               },
               "$other": {
-                ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+                ".validate": "$other.matches(/^(look|emote|t|hold|size|d)$/) && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
               }
             }
           },
@@ -656,6 +663,7 @@
           "ev": {
             "$name": {
               ".write": "auth != null && auth.token.n === $name && (!newData.exists() || root.child('monthly/rooms/' + $host + '/roster/' + $name).exists())",
+              ".validate": "newData.hasChildren() && newData.getPriority() === null",
               "$n": {
                 ".validate": "$n.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length <= 12000 && newData.getPriority() === null"
               }
@@ -663,6 +671,7 @@
           },
           "st": {
             ".write": "auth != null && auth.token.n === $host",
+            ".validate": "newData.hasChildren() && newData.getPriority() === null",
             "$key": {
               ".validate": "$key.length <= 12 && newData.isString() && newData.val().length <= 60000 && newData.getPriority() === null"
             }
@@ -777,7 +786,7 @@
               },
               "d": {
                 "$key": {
-                  ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((!newData.exists() && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (newData.parent().parent().parent().parent().child('last/' + auth.token.n + '/t').val() === now && (!root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').exists() || root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').val() < now - 900) && newData.parent().parent().parent().parent().child('last/' + auth.token.n + '/i').val().contains('|' + $pid + '/' + $key + '|'))) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || ($pid.beginsWith('g~') && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (!root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists() && newData.parent().parent().parent().parent().child('pl/' + $pid + '/o').val() === auth.token.n) || ((($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) && $key.matches(/^[te]_/)))",
+                  ".write": "auth != null && auth.token.n != null && (($room === 'all' && now > 1817092800000) || ($room === 'early' && auth.token.rootOwner === true)) && ((!newData.exists() && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (newData.parent().parent().parent().parent().child('last/' + auth.token.n + '/t').val() === now && (!root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').exists() || root.child('monthly/ogp/' + $room).child('last/' + auth.token.n + '/t').val() < now - 900) && newData.parent().parent().parent().parent().child('last/' + auth.token.n + '/i').val().contains('|' + $pid + '/' + $key + '|'))) && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || ($pid.beginsWith('g~') && (($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('o').val() === auth.token.n || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('a/' + auth.token.n).exists() && (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists()))) || (!root.child('monthly/ogp/' + $room + '/pl/' + $pid).exists() && newData.parent().parent().parent().parent().child('pl/' + $pid + '/o').val() === auth.token.n) || ((($pid.beginsWith('d~' + auth.token.n + '~') || ($pid.beginsWith('d~') && $pid.endsWith('~' + auth.token.n))) || (root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('m/' + auth.token.n).exists() && !root.child('monthly/ogp/' + $room + '/pl/' + $pid).child('b/' + auth.token.n).exists())) && (($key.matches(/^[te]_/) && (!data.exists() || data.val().contains('\"createdBy\":\"' + auth.token.n + '\"'))) || ($key.matches(/^e_/) && newData.exists()))))",
                   ".validate": "$key.matches(/^(_|[ckte]_[-A-Za-z0-9_]{4,40})$/) && newData.isString() && newData.val().length <= 30000 && newData.getPriority() === null"
                 }
               },
@@ -856,7 +865,7 @@
                 "e": { ".validate": "newData.val() === true && newData.getPriority() === null" },
                 "d": {
                   ".validate": "(newData.hasChildren() || (newData.isString() && newData.val().length <= 12)) && newData.getPriority() === null",
-                  "o": {
+                  "o": { ".validate": "newData.hasChildren() && newData.getPriority() === null",
                     "$n": { ".validate": "$n.matches(/^[0-3]$/) && newData.isString() && newData.val().length <= 40 && newData.getPriority() === null" }
                   },
                   "i": { ".validate": "newData.isString() && newData.val().matches(/^t[A-Za-z0-9]{1,20}$/) && newData.getPriority() === null" },
@@ -953,12 +962,12 @@
             ".validate": "newData.isString() && newData.val().length <= 12 && newData.getPriority() === null"
           },
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+            ".validate": "$other.matches(/^(look|emote|s|t|hold|coin|oTo|oId|oN|oK|aTo|aId|aOk)$/) && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           },
           "emote": {
-            ".validate": "(newData.hasChildren() || newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null",
+            ".validate": "(newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null",
             "$other": {
-              ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+              ".validate": false
             }
           }
         }
@@ -989,7 +998,7 @@
             ".validate": "newData.isNumber() && newData.getPriority() === null"
           },
           "$other": {
-            ".validate": "$other.length <= 12 && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
+            ".validate": "$other.matches(/^(a)$/) && (newData.isNumber() || newData.isBoolean() || (newData.isString() && newData.val().length <= 64)) && newData.getPriority() === null"
           }
         }
       },

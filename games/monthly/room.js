@@ -2,6 +2,7 @@
 // name. Their browser runs the world, the others get what it looks like and say what they do. Realtime Database, section "monthly":
 //   open/{host}                 g (which game), name, n (how many), t, all (everybody may join, not only friends)
 //   rooms/{host}/info           g, name, t. Gone when the host leaves, and then the room is over
+//   rooms/{host}/ok/{name}      the host's friends: with everybody let in nobody has to be in this list, otherwise only they can see the room
 //   rooms/{host}/roster/{name}  who is in it: name, look, s (which window), t, d (what the game says about them)
 //   rooms/{host}/pos/{name}     one line of text, eight times a second, only while somebody else is in the room
 //   rooms/{host}/st/{key}       the world, written by the host only
@@ -10,9 +11,9 @@
 export const MOST = 6;
 export function createRoom(rtdb, firebase, uid, game, on) {
   const root = rtdb.ref('monthly'), stamp = firebase.database.ServerValue.TIMESTAMP, quiet = p => p.catch(() => {}), sid = Math.random().toString(36).slice(2, 10);
-  let offs = [], evs = new Map(), host = null, at = null, info = null, offset = 0, joined = 0, last = 0, lastKey = '', evN = 0, names = new Map(), pub = null; const roster = {}, kept = {};
-  const now = () => Date.now() + offset, listen = (r, ev, fn, list = offs) => { r.on(ev, fn, () => {}); list.push(() => r.off(ev, fn)); };
-  listen(rtdb.ref('.info/serverTimeOffset'), 'value', s => { offset = s.val() || 0; }, []);
+  const clock = []; let offs = [], evs = new Map(), host = null, at = null, info = null, offset = 0, joined = 0, last = 0, lastKey = '', evN = 0, names = new Map(), pub = null, let1 = new Set(); const roster = {}, kept = {};
+  const now = () => Date.now() + offset, listen = (r, ev, fn, list = offs, end = () => {}) => { r.on(ev, fn, end); list.push(() => r.off(ev, fn)); };
+  listen(rtdb.ref('.info/serverTimeOffset'), 'value', s => { offset = s.val() || 0; }, clock);
   function named(k, v) { if (!v || k === uid || !on.nameOf) return v; if (names.has(k)) v.name = names.get(k); else { v.name = k; on.nameOf(k).then(n => { if (!n) return; names.set(k, n); if (roster[k]) { roster[k].name = n; on.changed(k, roster[k]); } }).catch(() => {}); } return v; }
   const alone = () => !Object.keys(roster).some(k => k !== uid);
   function hear(k) {
@@ -24,17 +25,20 @@ export function createRoom(rtdb, firebase, uid, game, on) {
     const rr = at.child('roster'); listen(rr, 'child_added', s => { const mine = s.key === uid; roster[s.key] = named(s.key, s.val()); if (!mine) { hear(s.key); on.joined(s.key, roster[s.key]); lastKey = ''; } count(); }); listen(rr, 'child_changed', s => { const v = roster[s.key] = named(s.key, s.val()); if (s.key !== uid) on.changed(s.key, v); else if (v.s !== sid) on.over('elsewhere'); });
     listen(rr, 'child_removed', s => { if (s.key === uid) { if (host) on.over('out'); return; } delete roster[s.key]; for (const f of evs.get(s.key) || []) f(); evs.delete(s.key); on.left(s.key); count(); });
     const pp = at.child('pos'), p = s => { if (s.key !== uid) on.pos(s.key, String(s.val() || '')); }; listen(pp, 'child_added', p); listen(pp, 'child_changed', p);
-    if (host !== uid) { const st = at.child('st'), g = s => { try { on.state(s.key, JSON.parse(s.val())); } catch (e) {} }; listen(st, 'child_added', g); listen(st, 'child_changed', g); listen(at.child('info'), 'value', s => { if (!s.val() && host) on.over('host'); }); }
+    if (host !== uid) { const st = at.child('st'), g = s => { try { on.state(s.key, JSON.parse(s.val())); } catch (e) {} }; listen(st, 'child_added', g); listen(st, 'child_changed', g); const over = () => { if (host === id) on.over('host'); }; listen(at.child('info'), 'value', s => { if (!s.val()) over(); }, offs, over); }   // (gone, or not to be seen anymore)
   }
   const count = () => { if (host === uid && pub) quiet(root.child('open/' + uid).update({ n: Object.keys(roster).length })); };
   const R = {
     roster, now, get on() { return !!host; }, get host() { return host; }, get isHost() { return !host || host === uid; }, get alone() { return alone(); }, get size() { return Math.max(1, Object.keys(roster).length); }, chatPath: () => `monthly/rooms/${host}/chat`,
     // name: the host's name on their account. all: everybody may join, not only friends
-    async open(data, { name, all }) {
-      const r = root.child('rooms/' + uid), o = root.child('open/' + uid); await r.remove(); quiet(r.onDisconnect().remove()); quiet(o.onDisconnect().remove()); await r.child('info').set({ g: game, name, t: stamp }); pub = { all: !!all }; await o.set({ g: game, name, n: 1, t: stamp, all: !!all }); await enter(uid, data);
+    // ok: the host's friends (rules older than 503 don't know that list: the game opens all the same)
+    async open(data, { name, all, ok = [] }) {
+      const r = root.child('rooms/' + uid), o = root.child('open/' + uid); await r.remove(); quiet(r.onDisconnect().remove()); quiet(o.onDisconnect().remove()); await r.child('info').set({ g: game, name, t: stamp }); let1 = new Set(ok.filter(k => k && !/[.#$/[\]]/.test(k)).slice(0, 1000)); if (let1.size) await r.child('ok').set(Object.fromEntries([...let1].map(k => [k, true]))).catch(() => {}); pub = { all: !!all }; await o.set({ g: game, name, n: 1, t: stamp, all: !!all }); await enter(uid, data);
     },
+    // somebody became a friend while the game is open (only what changed is written)
+    allow(list) { if (host !== uid || !pub || pub.all) return; const now1 = new Set(list.filter(k => k && !/[.#$/[\]]/.test(k)).slice(0, 1000)), up = {}; for (const k of now1) if (!let1.has(k)) up[k] = true; for (const k of let1) if (!now1.has(k)) up[k] = null; let1 = now1; if (Object.keys(up).length) quiet(root.child(`rooms/${uid}/ok`).update(up)); },
     async join(id, data) {
-      const [i, r] = await Promise.all([root.child(`rooms/${id}/info`).once('value'), root.child(`rooms/${id}/roster`).once('value')]), v = i.val(); if (!v || v.g !== game) throw Object.assign(new Error('This game is over.'), { said: true }); if (Object.keys(r.val() || {}).filter(k => k !== uid).length >= MOST) throw Object.assign(new Error(`This game is full. ${MOST} people can play together.`), { said: true }); await enter(id, data);
+      const [i, r] = await Promise.all([root.child(`rooms/${id}/info`).once('value'), root.child(`rooms/${id}/roster`).once('value')]).catch(async e => { if (!/denied/i.test(`${e && e.code} ${e && e.message}`)) throw e; const o = (await root.child('open/' + id).once('value').catch(() => null) || { val() {} }).val(); throw Object.assign(new Error(o && o.g === game ? 'Only friends can join this game.' : 'This game is over.'), { said: true }); }), v = i.val(); if (!v || v.g !== game) throw Object.assign(new Error('This game is over.'), { said: true }); if (Object.keys(r.val() || {}).filter(k => k !== uid).length >= MOST) throw Object.assign(new Error(`This game is full. ${MOST} people can play together.`), { said: true }); await enter(id, data);
     },
     // the rooms one can see: { host, name, n, all, t }
     list: async () => { const v = (await root.child('open').once('value')).val() || {}; return Object.entries(v).filter(([k, q]) => q && q.g === game && k !== uid && now() - q.t < 16 * 3600000).map(([k, q]) => ({ host: k, name: q.name, n: q.n || 1, all: !!q.all, t: q.t })); },
@@ -46,6 +50,8 @@ export function createRoom(rtdb, firebase, uid, game, on) {
     // to: one person, or nobody in particular (everybody)
     send(type, data, to = '') { if (!host || alone()) return; evN++; quiet(at.child(`ev/${uid}/${evN % 24}`).set(`${Math.round(now())}|${evN}|${to}|${type}|${JSON.stringify(data ?? null)}`)); },
     kick(name) { if (host === uid) quiet(at.child('roster/' + name).remove()); },
+    // (the game is closed: nothing listens anymore)
+    end() { R.leave(); for (const f of clock) f(); clock.length = 0; },
     leave() {
       if (!host) return; const was = host, r = at; host = null; for (const f of offs) f(); offs = []; for (const l of evs.values()) for (const f of l) f(); evs = new Map(); for (const k in roster) delete roster[k]; R.forget(); lastKey = ''; info = null; at = null;
       if (was === uid) { pub = null; quiet(r.onDisconnect().cancel()); quiet(root.child('open/' + uid).remove()); quiet(r.remove()); } else for (const k of ['roster', 'pos', 'ev']) { quiet(r.child(`${k}/${uid}`).onDisconnect().cancel()); quiet(r.child(`${k}/${uid}`).remove()); }

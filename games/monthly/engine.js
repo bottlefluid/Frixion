@@ -81,7 +81,7 @@ export async function play(spec, { early = false, join: friend = null, base } = 
 }
 export function stop() {
   const g = G; if (!g || g.closed) return; if (g.mode === 'play') save(true); g.closed = true; begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect();
-  if (g.room) g.room.leave(); if (!g.early && API().playing) API().playing(''); if (g.pops) g.pops.stop(); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
+  if (g.room) g.room.end(); if (!g.early && API().playing) API().playing(''); if (g.pops) g.pops.stop(); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
   g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
   try { if (g.world) g.spec.stop(g); } catch (e) { console.warn(e); } g.others.forEach(o => { o.hand.dispose(); o.p.dispose(); }); if (g.hand) g.hand.dispose(); if (g.p) g.p.dispose(); if (g.closet) g.closet.dispose(); if (g.world && g.world.dispose) g.world.dispose(); if (g.puffs) g.puffs.dispose(); g.sfx.dispose();
   if (g.gl) { freeShared(); freeShapes(); freeWeather(); g.gl.dispose(); g.gl.forceContextLoss(); } leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('monthly-open'); G = null;
@@ -128,7 +128,7 @@ async function playAs({ fresh = false, room = null } = {}) {
 }
 function end() { const g = G; g.spec.leave && g.spec.leave(g); g.free.stop(true); for (const uid of [...g.others.keys()]) remove(uid); if (g.chat) { g.chat.destroy(); g.chat = null; } g.room.leave(); hold(null); endEmote(); setLock(false); g.p.root.visible = false; }
 function toTitle(saves = true) { const g = G; if (g.mode !== 'play') return; if (saves) save(); g.ui.close(); end(); g.mode = 'title'; if (g.spec.idle) g.spec.idle(g); g.ui.title(true); }
-async function openRoom(all) { const g = G; if (g.room.on || g.early) return; const l = API().friends ? await API().friends().catch(() => []) : []; friends.list = new Set(l.map(f => f.uid)); g.joinedAt = now(); await g.room.open({ name: g.me.name, look: g.look || 0 }, { name: g.me.name, all }); chat(g.room.chatPath()); if (g.spec.opened) g.spec.opened(g); }
+async function openRoom(all) { const g = G; if (g.room.on || g.early) return; const l = API().friends ? await API().friends().catch(() => []) : []; friends.list = new Set(l.map(f => f.uid)); g.joinedAt = now(); await g.room.open({ name: g.me.name, look: g.look || 0 }, { name: g.me.name, all, ok: [...friends.list] }); chat(g.room.chatPath()); if (g.spec.opened) g.spec.opened(g); }
 const tellAll = t => { if (G.chat) G.chat.system(t, '#bdbdbd'); else G.ui.say(t); };
 
 const UI = {
@@ -195,7 +195,8 @@ function loop(at) {
   const g = G; if (!g) return; g.raf = requestAnimationFrame(loop); const raw = Math.max(0, at - g.at) / 1000, dt = Math.min(raw, 0.1), S = g.spec; g.at = at; g.t += dt; const t = g.t; adapt(raw); tickAir(t, g.still);
   if (g.mode === 'play') {
     if (g.free.on) { g.turn.tick(dt, g.free, FLOOR, ROOF); g.free.move(dt, g.keys, g.joy, !!(g.chat && g.chat.typing) || over()); } else g.turn.tick(dt, g.cam, S.low ?? -1.1, S.high ?? 1.35);
-    S.tick(g, dt, t); if (!S.own && !g.sideways) you(dt, t); if (S.after) S.after(g, dt, t); everyone(dt, t); mouseTick(dt); if (g.pressing && !g.free.on && !g.ui.isOpen && S.use) S.use(g, false); camera(dt); g.free.view(dt, g.camera, g.run.pos); prompt(dt);
+    if (g.room.on && g.room.isHost && !g.room.isAll && API().friends && at - friends.at > 30000) { friends.at = at; API().friends().then(l => { if (G !== g) return; friends.list = new Set(l.map(f => f.uid)); g.room.allow([...friends.list]); }).catch(() => {}); }
+    try { S.tick(g, dt, t); } catch (e) { if ((g.slips = (g.slips || 0) + 1) < 6) console.error(e); } if (!S.own && !g.sideways) you(dt, t); if (S.after) S.after(g, dt, t); everyone(dt, t); mouseTick(dt); if (g.pressing && !g.free.on && !g.ui.isOpen && S.use) S.use(g, false); camera(dt); g.free.view(dt, g.camera, g.run.pos); prompt(dt);
     if (g.dirty && performance.now() - g.savedAt > 120000) save();
   } else if (g.mode !== 'load') S.title(g, dt, t);
   if (G !== g) return; const q = g.free.on ? g.free.focus(g.run.pos) : g.focus || g.run.pos; g.sun.target.position.set(q.x, q.y || 0, q.z); g.sun.position.copy(g.sun.target.position).addScaledVector(g.sunAt, 130); if (S.draw) S.draw(g, dt, t); g.puffs.update(dt, g.camera, g.h * g.gl.getPixelRatio()); g.sfx.listen(g.mode === 'play' ? g.run.pos : g.camera.position, g.cam.yaw); bubbles(); g.ui.tick(dt, t);

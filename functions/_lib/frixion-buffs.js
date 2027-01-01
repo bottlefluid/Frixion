@@ -47,6 +47,9 @@ export function incomeDue(u, now) {
   const gain = Number.isFinite(sum) ? Math.max(0, Math.min(Math.floor(sum), INCOME_DAY - got)) : 0;
   return { gain, over: to >= num(inc.until), income: { ...inc, from: to, base: num(u.orbs) + gain, rest: Number.isFinite(sum) ? sum - Math.floor(sum) : 0 }, incomeDay: { d: day(now), n: got + gain } };
 }
+// Orbs that go to somebody else, to another card or into cash don't earn here anymore, also not when as many are back by the
+// time it's collected (one pile of Orbs would earn on many accounts). Goes along with the charge, in the giver's transforms.
+export const incomeLess = (u, delta, enc, now = Date.now()) => (delta < 0 && tierNow(u && u.buffs && u.buffs.income, INCOME_MAX, now) ? [{ fieldPath: 'buffs.income.base', minimum: enc(Math.max(0, num(u.orbs) + delta)) }] : []);
 // What buying something from a wishlist does to the buyer's three buffs: { gain (Passive Income so far), fields of users.buffs }
 export function afterGift(u, amount, now) {
   const b = isObj(u && u.buffs) ? u.buffs : {}, due = incomeDue(u, now), gain = due ? due.gain : 0;

@@ -156,6 +156,7 @@ export async function jobsRoute(env, body, deps) {
     },
   };
   if (!Object.hasOwn(ACTS, action)) fail(400, 'Unknown action.');
+  if (action === 'apply' || action === 'talk') slowDown('jobsai:' + me.name, 12);   // (each one may ask the AI, before the day's count is saved)
   const ai = {}, ask = (sys, text, ms) => askJudge(env, sys, text, ms);
   for (let i = 0; i < 6; i++) {
     if (i) await new Promise(done => setTimeout(done, Math.random() * 60 * i));

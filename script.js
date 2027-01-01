@@ -25125,7 +25125,7 @@ if ($('infai-search')) $('infai-search').addEventListener('input', drawInfAiRows
 // let a place be read that the ones before them didn't. Both change here with the files. (After a change to database.rules.json:
 // raise rulesVersion there, and write 'rulesVersion/<it>' here.
 // The Publish Rules button puts the file online, and never one with a lower rulesVersion than the live one)
-const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/502';
+const NEWEST_SQL = { n: 29, file: '029_v497.sql' }, NEWEST_RULES = 'rulesVersion/503';
 const DB_RAW = 'https://raw.githubusercontent.com/bottlefluid/Frixion/main/';
 const DB_SQL_EDITOR = 'https://supabase.com/dashboard/project/qhiedomoxvmhamjflysa/sql/new';
 const DB_RULES_PAGE = 'https://console.firebase.google.com/project/liquidalt/database/liquidalt-default-rtdb/rules';

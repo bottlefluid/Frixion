@@ -82,6 +82,27 @@ export function createMarks(scene) {
   };
 }
 
+// ---------------- powder from an extinguisher, water that shoots in through a hole ----------------
+// A stream of soft clouds that leave the nozzle, slow down, grow and thin out. set(from, to, on, dt). o: { rate, size, grow, life, alpha, fall, wide, light, dark }
+export function createStream(scene, { low = false, rate = 120, size = 0.32, grow = 1.9, life = 0.75, alpha = 0.36, fall = 1.5, wide = 0.13, light = '#ffffff', dark = '#b9c4ca' } = {}) {
+  const N = Math.ceil(rate * (low ? 0.6 : 1) * life * 1.5) + 4, L = [], P = new Float32Array(N * 3), Z = new Float32Array(N * 3), geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('z', new THREE.BufferAttribute(Z, 3)); geo.setDrawRange(0, 0);
+  const u = { px: { value: 600 }, lv: { value: 1 }, c0: { value: new THREE.Color(light) }, c1: { value: new THREE.Color(dark) } }, mat = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    vertexShader: 'uniform float px; attribute vec3 z; varying float a, s; void main() { a = z.y; s = z.z; vec4 v = viewMatrix * vec4( position, 1.0 ); gl_Position = projectionMatrix * v; gl_PointSize = min( 300.0, z.x * px / max( -v.z, 0.5 ) ); }',
+    fragmentShader: `uniform float lv; uniform vec3 c0, c1; varying float a, s; float h( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); } float n( vec2 p ) { vec2 i = floor( p ), g = p - i; g = g * g * ( 3.0 - 2.0 * g ); return mix( mix( h( i ), h( i + vec2( 1.0, 0.0 ) ), g.x ), mix( h( i + vec2( 0.0, 1.0 ) ), h( i + 1.0 ), g.x ), g.y ); }
+      void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float w = n( q * 2.3 + s * 31.0 ) * 0.62 + n( q * 5.1 + s * 57.0 ) * 0.38, r = length( q ) + ( w - 0.5 ) * 0.75, e = a * smoothstep( 1.0, 0.25, r ) * ( 1.0 - smoothstep( 0.8, 1.0, length( q ) ) ); if ( e < 0.004 ) discard; float up = clamp( 0.62 - q.y * 0.42 + ( w - 0.5 ) * 0.9 + ( fract( s * 7.0 ) - 0.5 ) * 0.35, 0.0, 1.0 ); gl_FragColor = vec4( mix( c1, c0, up ) * lv, e );
+      #include <colorspace_fragment>
+      gl_FragColor.rgb *= gl_FragColor.a; }` }), pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.renderOrder = 6; pts.visible = false; scene.add(pts);
+  let due = 0; const from = new V3(), old = new V3(), d = new V3(), x = new V3(), y = new V3(), R = () => Math.random() - 0.5; let was = false;
+  return { mesh: pts, light(v) { u.lv.value = v; }, view(cam, height) { u.px.value = height / (2 * Math.tan(cam.fov * Math.PI / 360)); },
+    set(a, b, on, dt) {
+      dt = Math.min(dt, 0.06); if (on) { from.copy(a); if (!was) { old.copy(a); due = 0; } d.copy(b).sub(a); const far = Math.max(1, d.length()); d.divideScalar(far); x.set(d.z, 0, -d.x); if (x.lengthSq() < 1e-4) x.set(1, 0, 0); x.normalize(); y.crossVectors(d, x); due += dt * rate * (low ? 0.6 : 1); const n = Math.floor(due); due -= n; const v0 = far / life * 2.1;
+        for (let i = 0; i < n && L.length < N; i++) { const k = (i + Math.random()) / Math.max(1, n), v = v0 * (0.8 + Math.random() * 0.35), p = R() * 2 * wide, q = R() * 2 * wide, t = k * dt; L.push({ x: old.x + (from.x - old.x) * (1 - k) + d.x * v * t, y: old.y + (from.y - old.y) * (1 - k) + d.y * v * t, z: old.z + (from.z - old.z) * (1 - k) + d.z * v * t, vx: (d.x + x.x * p + y.x * q) * v, vy: (d.y + x.y * p + y.y * q) * v + fall * life * 0.5, vz: (d.z + x.z * p + y.z * q) * v, t, life: life * (0.75 + Math.random() * 0.5), s: Math.random(), k: 0.75 + Math.random() * 0.6 }); } old.copy(from); } was = on;
+      const slow = Math.exp(-dt * 1.9 / life); let m = 0; for (let i = L.length - 1; i >= 0; i--) { const o = L[i]; o.t += dt; if (o.t >= o.life) { L.splice(i, 1); continue; } o.vx *= slow; o.vz *= slow; o.vy = o.vy * slow - fall * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt; }
+      for (const o of L) { const k = o.t / o.life; P[m * 3] = o.x; P[m * 3 + 1] = o.y; P[m * 3 + 2] = o.z; Z[m * 3] = (size + grow * Math.pow(k, 0.75)) * o.k; Z[m * 3 + 1] = alpha * Math.min(1, k * 32) * Math.pow(1 - k, 1.25); Z[m * 3 + 2] = o.s; m++; }
+      pts.visible = m > 0; geo.setDrawRange(0, m); if (m) { geo.attributes.position.needsUpdate = true; geo.attributes.z.needsUpdate = true; } },
+    dispose() { pts.removeFromParent(); geo.dispose(); mat.dispose(); } };
+}
+
 // water that has come into the ship: a flat plane with foam and what drifts on it
 export function createFlood(scene, x, z, z0) {
   const u = { t: AIR.uTime, map: { value: ripples(64) }, a: { value: new THREE.Color('#123c46') }, b: { value: new THREE.Color('#3f8d92') }, k: { value: 0.8 } }, m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, vertexShader: 'varying vec3 w; void main() { vec4 p = modelMatrix * vec4( position, 1.0 ); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }', fragmentShader: `uniform float t, k; uniform vec3 a, b; uniform sampler2D map; varying vec3 w; void main() { vec3 p = texture2D( map, w.xz / 17.0 + vec2( t * 0.03, t * 0.02 ) ).xyz, q = texture2D( map, w.zx / 9.0 - vec2( t * 0.04, t * 0.03 ) ).xyz; float n = p.x * 0.6 + q.x * 0.4; vec3 v = normalize( cameraPosition - w ); float f = pow( 1.0 - max( v.y, 0.0 ), 3.0 ); vec3 c = mix( a, b, 0.25 + f * 0.6 + ( n - 0.5 ) * 0.7 ) * k; c = mix( c, vec3( 0.9, 0.95, 0.95 ) * k, smoothstep( 0.74, 0.86, n ) * 0.6 ); gl_FragColor = vec4( c, 0.84 );

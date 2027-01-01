@@ -57,7 +57,7 @@ const FIRESTORE = `https://firestore.googleapis.com/v1/projects/${PROJECT}/datab
 // stays as it is. ENV is the site's settings, the same for every request.
 import { firestoreFetch, callDb } from '../../_lib/firestore-on-supabase.js';
 import { hackRoute, hackUserPath, effectiveCardCvv, assertNotJailed, isJailed, cardHackDifficulty } from '../../_lib/frixion-hack.js';
-import { shopDiscountPct, discounted, respectPct, afterGift, incomeDue, casinoBonus, graceStart, streakTier, raised, magnetTier, magnetPct, lasts } from '../../_lib/frixion-buffs.js';
+import { shopDiscountPct, discounted, respectPct, afterGift, incomeDue, incomeLess, casinoBonus, graceStart, streakTier, raised, magnetTier, magnetPct, lasts } from '../../_lib/frixion-buffs.js';
 import { censorFor } from '../../_lib/frixion-filter.js';   // the word filter, for text other people read (request 147)
 import { BUNDLE_ID, findBundle, bundleItemKey, bundleQuote } from '../../_lib/frixion-bundles.js';
 import { chessRoute, chessAccountGone } from '../../_lib/frixion-chess.js';
@@ -212,7 +212,7 @@ const slapfallDeps = () => ({
 // The Main Hall (functions/_lib/frixion-hall.js): what the games' routes get, plus cards, the Shop's prices and loans
 const lateDeps = () => ({ setDocWrite, loanWeight, respectPct });
 const hallDeps = () => ({
-  ...slapfallDeps(), ...lateDeps(), profileTransform, prepareCardCharge, prepareCardPayout, prepareRecipientDeposit, assertNotBlocked, ownWrite, withDiscounts, priceSeen,
+  ...slapfallDeps(), ...lateDeps(), profileTransform, incomeLess, prepareCardCharge, prepareCardPayout, prepareRecipientDeposit, assertNotBlocked, ownWrite, withDiscounts, priceSeen,
   deliveryPending: (u, cat, id) => deliveryPending(u, cat, id, SHOP), ownedField: cat => SHOP[cat][0],
   async itemPrice(env, cat, id) { const extra = SHOP[cat][2] ? `${SHOP[cat][2]}/${id}` : configDocFor(cat), [prices, edits, custom = null] = await fsGetMany(env, [...PRICE_DOCS, ...(extra ? [extra] : [])]); return priceOf(cat, id, staffPrices(prices, edits), custom); },
 });
@@ -229,7 +229,7 @@ const voiceDeps = () => ({
 // Red Envelopes in chat (functions/_lib/frixion-envelopes.js)
 const envelopeDeps = () => ({
   caller, mine, fsGetMany, fsCommit, docName, enc, encAny, setDocWrite, fail, slowDown, infinite, authorityRank, resolveEffectiveUser, assertNotBricked, assertNotBlocked,
-  walletPath, prepareCardCharge, prepareRecipientDeposit, profileTransform,
+  walletPath, prepareCardCharge, prepareRecipientDeposit, profileTransform, incomeLess,
 });
 // The Seasonal Pass and the events' gifts (functions/_lib/frixion-season.js)
 const seasonDeps = () => ({
@@ -1233,8 +1233,10 @@ async function buffsRoute(env, b) {
   const me = await caller(env, b.token);
   slowDown('buffs:' + me.name, 12);
   for (let i = 0; i < 5; i++) {
-    const { prof, u } = await readProfile(env, me), due = infinite(u) ? null : incomeDue(u, Date.now());
+    const [prof, wDoc, hkDoc] = await fsGetMany(env, [`users/${me.name}`, walletPath(me.name), hackUserPath(me.name)]), u = mine(prof, me), due = infinite(u) ? null : incomeDue(u, Date.now());
     if (!due) return { ok: true, gain: 0, over: true };
+    assertNotBricked(u, wDoc && wDoc.data);
+    assertNotJailed(hkDoc && hkDoc.data, fail, 'get Passive Income', Date.now(), u, env, me.name, JAIL_DEPS);
     const done = await fsCommit(env, [{ update: { name: docName(env, `users/${me.name}`), fields: { buffs: { mapValue: { fields: { income: encAny(due.income), incomeDay: encAny(due.incomeDay) } } } } },
       updateMask: { fieldPaths: ['buffs.income', 'buffs.incomeDay'] }, updateTransforms: due.gain ? [{ fieldPath: 'orbs', increment: enc(due.gain) }] : [], currentDocument: { updateTime: prof.updateTime } }]);
     if (done) return { ok: true, gain: due.gain, over: due.over, today: due.incomeDay.n, ...(due.gain ? { orbs: orbsAfter(done, 0) } : {}) };
@@ -2516,6 +2518,7 @@ async function fairRoute(env, me, action, b) {
     }
     if (action !== 'rotate') fail(400, 'That isn\'t a move.');
     if (casinoOf(u).open) fail(409, 'Finish your game first.');
+    if (casinoOf(u).mega) fail(409, 'You have a Mega Ticket. Change seeds after you have claimed it.');   // (the seed would tell whether it wins, and a winner could wait for a big pot)
     if (b.client != null && !CLIENT_SEED.test(String(b.client))) fail(400, 'A client seed is 1 to 32 letters, digits, - or _.');
     const next = { e: f.e + 1, c: b.client != null ? String(b.client) : randomClientSeed(), n: 0, k: f.k };
     const done = await casinoCommit(env, me.name, prof, u, { set: { fair: next } });
@@ -2678,7 +2681,7 @@ async function orbGift(env, me, { to, amount, note, card, cardId }) {
     };
     const done = await fsCommit(env, [
       { update: { name: docName(env, `loans/${id}`), fields: Object.fromEntries(Object.entries(gift).map(([k, v]) => [k, encAny(v)])) }, currentDocument: { exists: false } },
-      profileTransform(env, me.name, [...(senderDelta ? [{ fieldPath: 'orbs', increment: enc(senderDelta) }] : []), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(to)] } }], prof.updateTime),
+      profileTransform(env, me.name, [...(senderDelta ? [{ fieldPath: 'orbs', increment: enc(senderDelta) }] : []), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(to)] } }, ...incomeLess(u, senderDelta, enc)], prof.updateTime),
       // (giftIn: the newest gift they got, so their app can say so once)
       { update: { name: docName(env, `users/${to}`), fields: { giftIn: encAny(giftInObj) } }, updateMask: { fieldPaths: ['giftIn'] },
         updateTransforms: [...(dep.recipientMainDelta ? [{ fieldPath: 'orbs', increment: enc(dep.recipientMainDelta) }] : []), { fieldPath: 'loanWith', appendMissingElements: { values: [enc(me.name)] } }], currentDocument: { exists: true } },
@@ -2743,7 +2746,7 @@ async function loanAnswer(env, me, { id, yes, time }) {
     const senderDelta = (inf ? 0 : -amount) + (dep.senderMainDelta || 0);
     const done = await fsCommit(env, [
       loanUpdate(env, id, { status: 'active', time: t, dueIn, dueAt, decidedAt: Date.now() }, l.updateTime),
-      profileTransform(env, me.name, [...(senderDelta ? [{ fieldPath: 'orbs', increment: enc(senderDelta) }] : []), { fieldPath: 'loanNext', minimum: enc(dueAt) }], lender.updateTime),
+      profileTransform(env, me.name, [...(senderDelta ? [{ fieldPath: 'orbs', increment: enc(senderDelta) }] : []), { fieldPath: 'loanNext', minimum: enc(dueAt) }, ...incomeLess(u, senderDelta, enc)], lender.updateTime),
       profileTransform(env, l.data.to, [...(dep.recipientMainDelta ? [{ fieldPath: 'orbs', increment: enc(dep.recipientMainDelta) }] : []), { fieldPath: 'loanNext', minimum: enc(dueAt) }]),
       ...dep.extraWrites,
     ]);
@@ -4572,7 +4575,7 @@ async function bankRoute(env, b) {
       t.balance = (Number(t.balance) || 0) + amount;
       const entry = { id: 'top_' + now.toString(36), at: now, kind: 'topup', title: `Loaded ${tName} •••• ${t.number.slice(-4)}`, amount, ok: true, brand: t.brand, last4: t.number.slice(-4) };
       const writes = [
-        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }] }, currentDocument: { updateTime: prof.updateTime } }] : []),
+        ...(chg.selfMainDelta ? [{ transform: { document: docName(env, `users/${me.name}`), fieldTransforms: [{ fieldPath: 'orbs', increment: enc(chg.selfMainDelta) }, ...incomeLess(u, chg.selfMainDelta, enc)] }, currentDocument: { updateTime: prof.updateTime } }] : []),
         ...chg.extraWrites,
         setDocWrite(env, cardPath(t.id), t, { updateTime: tDoc.updateTime }),
         setDocWrite(env, walletPath(me.name), { ...wallet, history: withHistory(wallet, entry) }, { updateTime: walletDoc.updateTime }),

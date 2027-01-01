@@ -60,7 +60,7 @@ export async function hallLoanCheck(env, me, deps) {
 export async function hallAccountGone(env, name, { fsCommit, docName }) { await fsCommit(env, [{ delete: docName(env, hallPath(name)) }]); }
 
 export async function hallRoute(env, body, deps) {
-  const { caller, mine, fsGetMany, fsCommit, setDocWrite, fail, slowDown, resolveEffectiveUser, assertNotBricked, jailCheck, walletPath, hackUserPath, isOwner, bannedNow, USERNAME, enc, profileTransform,
+  const { caller, mine, fsGetMany, fsCommit, setDocWrite, fail, slowDown, resolveEffectiveUser, assertNotBricked, jailCheck, walletPath, hackUserPath, isOwner, bannedNow, USERNAME, enc, profileTransform, incomeLess,
     prepareCardCharge, prepareCardPayout, prepareRecipientDeposit, assertNotBlocked, ownWrite, itemPrice, withDiscounts, priceSeen, deliveryPending, ownedField, loanWeight, respectPct } = deps;
   const b = body && typeof body === 'object' ? body : {}, action = String(b.action || 'state'), me = await caller(env, b.token), path = hallPath(me.name); slowDown('hall:' + me.name, 70);
   const n = whole(b.n), sid = str(b.sid), other = typeof b.from === 'string' && USERNAME.test(b.from) ? b.from : typeof b.to === 'string' && USERNAME.test(b.to) ? b.to : '';
@@ -133,7 +133,7 @@ export async function hallRoute(env, body, deps) {
     const c = { s: saveOf(doc, me.uid), u, prof, wallet, now, docs, delta: 0, tf: [], credit: 0, own: null, writes: [] }; c.credit += markLate(c.s, now, loanWeight); const had = c.credit;
     const { same, quiet, ...extra } = (await ACTS[action](c)) || {}, credit = (Number(u.credit) || 0) + c.credit, answer = () => ({ ok: true, now, me: { cash: cashOf(c.s), loan: c.s.loan, credit, limit: mostFor(u, credit, now), offer: c.s.offer ? c.s.offer.id : null }, ...extra });
     if (same && !had) return answer();
-    const tf = [...(c.credit ? [{ fieldPath: 'credit', increment: enc(c.credit) }] : []), ...c.tf], writes = [...(quiet && !had ? [] : [setDocWrite(env, path, c.s, doc ? { updateTime: doc.updateTime } : { exists: false })])];
+    const tf = [...(c.credit ? [{ fieldPath: 'credit', increment: enc(c.credit) }] : []), ...c.tf, ...(c.own ? [] : incomeLess(u, c.delta, enc))], writes = [...(quiet && !had ? [] : [setDocWrite(env, path, c.s, doc ? { updateTime: doc.updateTime } : { exists: false })])];
     if (c.own) writes.push(ownWrite(env, me.name, prof, u, c.own.cat, c.own.id, c.delta, tf)); else if (c.delta || tf.length) writes.push(profileTransform(env, me.name, [...(c.delta ? [{ fieldPath: 'orbs', increment: enc(c.delta) }] : []), ...tf], prof.updateTime));
     writes.push(...c.writes); if (!writes.length || await fsCommit(env, writes)) return answer();
   }

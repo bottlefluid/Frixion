@@ -6,7 +6,7 @@
 //   referralCodes/venionindex           { list: { <name>: { at, parts } } }    (what lies here, to limit it and to clear up)
 //   users/<name>.vt                     { id, from, k }    (tells the account's open pages that something changed)
 // Only the server reads and writes these (the page has no access to referralCodes), and an account only ever gets its own.
-export const VENION = { keep: 3 * 86400000, seen: 14 * 86400000, part: 260000, parts: 40, all: 300, devices: 12 };   // (all: parts of everybody together, about 75 MB)
+export const VENION = { keep: 3 * 86400000, seen: 14 * 86400000, part: 260000, parts: 40, all: 300, devices: 12, idle: 3600000 };   // (all: parts of everybody together, about 75 MB)
 export const venionPath = name => `referralCodes/venion_${name}`;
 const partPath = (name, i) => `referralCodes/venionpart_${i}_${name}`, INDEX = 'referralCodes/venionindex';
 const DEVICE = /^dev_[a-f0-9]{32}$/, ID = /^[a-f0-9]{24}$/;
@@ -64,7 +64,7 @@ export async function venionRoute(env, body, deps) {
     const [old] = await fsGetMany(env, [path]);
     if (old) await fsCommit(env, drops(env, docName, me.name, VENION.parts));
     let full = false; const late = [];
-    const kept = await index(env, deps, l => {
+    const take = () => index(env, deps, l => {
       full = false; late.length = 0;
       for (const [who, x] of Object.entries(l)) if (now - x.at >= VENION.keep) { if (who !== me.name) late.push([who, x.parts]); delete l[who]; }
       delete l[me.name];
@@ -72,6 +72,12 @@ export async function venionRoute(env, body, deps) {
       l[me.name] = { at: now, parts };
       return l;
     });
+    let kept = await take();
+    if (full && kept) {   // (room somebody took an hour ago and never filled is given back, else a few accounts could keep everybody out)
+      const [ix] = await fsGetMany(env, [INDEX]), old = Object.entries((ix && ix.data.list) || {}).filter(([who, x]) => who !== me.name && now - x.at > VENION.idle).slice(0, 30);
+      const docs = old.length ? await fsGetMany(env, old.map(([who]) => venionPath(who))) : [], dead = old.filter((o, i) => !docs[i] || docs[i].data.ready !== true);
+      for (const [who, x] of dead) await clear(env, deps, who, x.parts); if (dead.length) kept = await take();
+    }
     for (const [who, k] of late.slice(0, 10)) {
       const [o] = await fsGetMany(env, [venionPath(who)]);
       if (o && now - o.data.at < VENION.keep) continue;   // (they started a new one meanwhile)
