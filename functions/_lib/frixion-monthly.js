@@ -1,6 +1,6 @@
 // A NEW FRIXION VERSION (an entry in UPDATES, script.js) also goes into OG Frixion, the game of every version there was: a line at the end
 // of VERSIONS in games/monthly/og/rules.js and its files in games/monthly/og/old/. How: the top of that rules.js.
-// The limited games of 2027: a new one every month from January to August, all of them together in December. The page knows
+// The limited games of 2027: a new one every month from January to September, all of them together in December. The page knows
 // nothing about a later one: which games are open, their names, pictures and files come from here, by the clock.
 //   POST /api/admin/monthly { token, action, ... }
 //     list { owner }        the games that are open now, and when that changes. owner: true also gives the Owner's own list
@@ -27,6 +27,7 @@ import * as heist from '../../games/monthly/heist/rules.js';
 import * as sand from '../../games/monthly/sand/rules.js';
 import * as space from '../../games/monthly/space/rules.js';
 import * as og from '../../games/monthly/og/rules.js';
+import * as air from '../../games/monthly/air/rules.js';
 
 const at = (month, day = 1, summer = month > 2 && month < 11) => Date.UTC(month > 12 ? 2028 : 2027, (month - 1) % 12, day, summer && !(month === 3 && day < 14) ? 4 : 5);   // midnight in New York
 export const GAMES = [
@@ -38,8 +39,9 @@ export const GAMES = [
   { id: 'sand', month: 6, name: 'Sand Kingdom', text: 'Build a sandcastle on a real beach, as big as a toy yourself, and hold it every evening when the crabs come with the tide.', open: at(6), close: at(7), rules: sand, files: ['sand.js?v=1', 'windows.js', 'rules.js', 'beach.js', 'castle.js', 'machines.js', 'foes.js', 'props.js', 'finds.js', 'shore.js', 'pool.js', 'sim.js', 'view.js', 'gear.js', 'sounds.js', 'sand.css?v=1'] },
   { id: 'space', month: 7, friends: 5, name: 'Last Orbit', text: 'Fly your own ship through eight rings around a black hole, shoot down the aliens in your way and board the stations they took, alone or with up to 5 friends.', open: at(7), close: at(8), rules: space, files: ['space.js?v=1', 'rules.js', 'fight.js', 'foot.js', 'decks.js', 'places.js', 'view.js', 'sky.js', 'craft.js', 'bosses.js', 'walkers.js', 'seats.js', 'inside.js', 'windows.js', 'sounds.js', 'space.css?v=1'] },
   { id: 'og', month: 8, name: 'OG Frixion', text: 'Frixion starts over at version 1.0. These are the real old versions. Chat with everybody else in there, try what every update brought and install the next one, up to today.', open: at(8), close: at(9), rules: og, flat: true, pic: 2, files: ['og.js?v=1', 'game.js', 'rules.js', 'chat.js', 'kit.js', 'panels.js', 'tasks.js', 'page.js', 'seed.js', 'early.js', 'og.css?v=2'] },
+  { id: 'air', month: 9, friends: 5, name: 'Squadron', text: 'Take off from an island base in an F-22 and fly 40 missions over sea and mountains, against enemy jets and the leaders they follow. 14 more planes wait in the hangar, and up to 5 friends can fly along.', open: at(9), close: at(10), rules: air, files: ['air.js?v=1', 'rules.js', 'map.js', 'fly.js', 'land.js', 'skyline.js', 'base.js', 'things.js', 'view.js', 'fight.js', 'mission.js', 'flight.js', 'hud.js', 'planes.js', 'windows.js', 'sfx.js', 'air.css?v=1', 'pics/f34.webp', 'pics/top.webp', 'pics/chart.webp'] },
 ];
-const DECEMBER = at(12), END = at(13), GRACE = 3600000, MOST = 60000, TOP = 100, MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August'];
+const DECEMBER = at(12), END = at(13), GRACE = 3600000, MOST = 60000, TOP = 100, MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September'];
 const endOf = (g, now) => (now >= DECEMBER ? END : g.close), openAt = (g, now) => !!g.rules && ((now >= g.open && now < g.close) || (now >= DECEMBER && now < END));
 const count = v => (Number.isFinite(v) && v > 0 ? v : 0), str = (v, n) => String(v == null ? '' : v).slice(0, n), pre = d => (d ? { updateTime: d.updateTime } : { exists: false }), wait = t => new Promise(done => setTimeout(done, Math.random() * 50 * t));
 const statPath = (g, name, early) => `referralCodes/mg${early ? 'e' : ''}_${g.id}_${name}`, savePath = (g, name, early) => `referralCodes/mg${early ? 'e' : ''}s_${g.id}_${name}`, boardPath = g => `referralCodes/mg_board_${g.id}`, newsPath = g => `referralCodes/mg_news_${g.id}`;
