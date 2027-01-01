@@ -40,8 +40,17 @@ function trouble(game, level) { const bad = read('frx3d.trouble', {}); bad[game]
 export function levelPicked(game) { const bad = read('frx3d.trouble', {}); delete bad[game]; write('frx3d.trouble', Object.keys(bad).length ? bad : null); }
 // A start that never ends (see above): begun, and over in any way the page still notices
 const forget = () => write('frx3d.start', null);
-export function begin(game, level) { write('frx3d.start', { game, level, at: Date.now() }); window.addEventListener('pagehide', forget, { once: true }); }
+export function begin(game, level) { tidied(); write('frx3d.start', { game, level, at: Date.now() }); window.addEventListener('pagehide', forget, { once: true }); }
 export function begun() { forget(); window.removeEventListener('pagehide', forget); }
+
+// Closing a game. Frixion has to be back at once and whatever happens: each step is tried on its own, so one that fails can't
+// leave the dead game on top of Frixion (2027-01-01: it did). What only frees memory comes afterwards in small pieces, a few
+// milliseconds at a time. A game that opens before that is over gets it done first (many pieces belong to the files, not to one game).
+const rest = []; let clearing = 0;
+export function each(steps) { for (const f of steps) try { f(); } catch (e) { console.warn(e); } }
+export function tidy(steps) { rest.push(...steps); if (!clearing && rest.length) clearing = setTimeout(piece, 120); }
+function piece() { const t = performance.now(); do each([rest.shift()]); while (rest.length && performance.now() - t < 4); clearing = rest.length ? setTimeout(piece, 24) : 0; }
+export function tidied() { clearTimeout(clearing); clearing = 0; each(rest.splice(0)); }
 
 // Without shadows, bumps and fine grain: what the materials of a game ask while they are made
 let bare = false;

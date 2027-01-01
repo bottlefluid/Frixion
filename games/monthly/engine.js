@@ -27,7 +27,7 @@ import { createPops, popsWanted, setPops } from '../ocrng/pops.js';
 import { createPerson, createRunner, createTrack, dress, cleanLook } from '../slapfall/player.js';
 import { FREE_EMOTES, isFreeEmote, lookHash } from '../avatar/items.js';
 import { freeShared } from '../avatar/f6.js';
-import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
+import { LEVEL_NAMES, why, LOWEST, isLow, startLevel, levelPicked, begin, begun, each, tidy, tidied, makeGl, setLevel, shadows, lowRatio, warm, onLost, gaveUp, leave } from '../ocrng/card.js';
 import { createEmoteRing } from '../avatar/ring.js';
 import { createTurn } from '../ocrng/turn.js';
 import { createFreecam, FLOOR, ROOF, REST } from '../ocrng/freecam.js';
@@ -48,7 +48,7 @@ const css = (id, href) => { if (document.getElementById(id)) return null; const 
 // ---------------- opening and closing ----------------
 // early: the Owner's Early Access, with a save of its own. join: a friend's name, straight into their game
 export async function play(spec, { early = false, join: friend = null, base } = {}) {
-  if (G) return; const api = API(), me = api.me(), styles = [css('mg-css', new URL('./monthly.css', import.meta.url).href), spec.css && css('mg-css-' + spec.id, new URL(spec.css, base).href), spec.font && css('mg-font-' + spec.id, spec.font)];
+  if (G) return; tidied(); const api = API(), me = api.me(), styles = [css('mg-css', new URL('./monthly.css', import.meta.url).href), spec.css && css('mg-css-' + spec.id, new URL(spec.css, base).href), spec.font && css('mg-font-' + spec.id, spec.font)];
   const g = G = {
     spec, early, base, me: { uid: me.uid, name: me.name }, root: shell(spec), listeners: [], others: new Map(), looks: new Map(), keys: {}, joy: { x: 0, y: 0 }, press: false, still: calm(), sfx: QUIET, closed: false, bubbles: new Map(), mode: 'load', dirty: false, savedAt: 0, clock: 0, at: 0, t: 0,
     cam: { yaw: 0, pitch: 0.3, zoom: 19, dist: 19, side: 0, kp: 0, kr: 0, vp: 0, vr: 0, up: 4.4 }, turn: createTurn(), free: createFreecam({ far: spec.far || 160, speed: 34, still: () => !!(G && G.still), changed: freeChanged }), veil: { is: 0, to: 0 }, own: { safe: false, fly: false, speed: 1, jump: 1, size: 1 }, owner: false, held: null, pace: 1, rooted: false, size: 1, used: 0,
@@ -68,7 +68,7 @@ export async function play(spec, { early = false, join: friend = null, base } = 
     }; g.rooms = { game: createRoom(api.rtdb, api.firebase, g.me.uid, spec.id, hooks) }; if (L) { g.rooms.lobby = createRoom(api.rtdb, api.firebase, g.me.uid, spec.id + '-lobby', hooks); g.game = spec; g.spec = L; g.lobby = true; g.places = {}; } g.room = g.rooms.lobby || g.rooms.game;
     begin(spec.id, g.settings.graphics); renderer(); LOOK.uGlow.value = 1; LOOK.uLamp.value = 1; const state = ask('state'); state.catch(() => {}); step(0.08);
     try { g.sfx = createSound(spec.sounds); g.sfx.set({ sound: g.settings.sound }); } catch (e) {}
-    g.puffs = createPuffs(g.scene, g.still, g.low); g.world = await g.spec.build(g, v => { step(0.08 + v * 0.6); return sleep(0); }); if (gone()) return; if (L) g.places.lobby = g.world;
+    g.puffs = createPuffs(g.scene, g.still, g.low); g.world = await g.spec.build(g, v => { if (gone()) throw new Error('left'); step(0.08 + v * 0.6); return sleep(0); }); if (gone()) return; if (L) g.places.lobby = g.world;
     g.closet = createCloset(spec.models || {}, spec.hold || {}, spec.uses || {}, { still: g.still, low: g.low }); g.pics = {}; step(0.7);
     let S = null; try { S = await state; } catch (e) { if (e && e.status === 403) throw e; g.offline = true; } if (gone()) return; if (S) { g.save1 = S; g.owner = !!S.owner; g.skew = (+S.now || Date.now()) - Date.now(); }
     g.p = createPerson(g.scene, { name: g.me.name, glove: null, still: g.still, low: g.low, mine: true }); g.hand = createHand(g.closet, g.p, { still: g.still }); g.p.root.visible = false; g.run = createRunner(HOOKS); g.touch = isTouch(); g.ui = createUi(g, UI); input(); g.pops = createPops(g.root, [...POPS, ...(spec.pops || [])]); if (!spec.own) dressMe();
@@ -83,11 +83,14 @@ export async function play(spec, { early = false, join: friend = null, base } = 
   }
 }
 export function stop() {
-  const g = G; if (!g || g.closed) return; if (g.mode === 'play') save(true); g.closed = true; begun(); cancelAnimationFrame(g.raf); if (g.sizes) g.sizes.disconnect();
-  for (const k in g.rooms || {}) g.rooms[k].end(); if (!g.early && API().playing) API().playing(''); if (g.pops) g.pops.stop(); for (const k of ['chat', 'ui', 'ring']) if (g[k]) (g[k].destroy || g[k].dispose)();
-  g.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o)); if (document.pointerLockElement) document.exitPointerLock(); if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {});
-  try { if (g.world) g.spec.stop(g); if (g.lobby) g.game.stop(g); else if (g.game) g.game.lobby.stop(g); } catch (e) { console.warn(e); } g.others.forEach(o => { o.hand.dispose(); o.p.dispose(); }); if (g.hand) g.hand.dispose(); if (g.p) g.p.dispose(); if (g.closet) g.closet.dispose(); for (const w of g.places ? Object.values(g.places) : [g.world]) if (w && w.dispose) w.dispose(); if (g.puffs) g.puffs.dispose(); g.sfx.dispose();
-  if (g.gl) { freeShared(); freeShapes(); freeWeather(); g.gl.dispose(); g.gl.forceContextLoss(); } leave(); g.root.remove(); if (g.unwhole) g.unwhole(); document.body.classList.remove('monthly-open'); G = null;
+  const g = G; if (!g || g.closed) return; each([() => { if (g.mode === 'play') save(true); }]); g.closed = true; cancelAnimationFrame(g.raf);
+  each([begun, () => { if (g.sizes) g.sizes.disconnect(); }, ...Object.values(g.rooms || {}).map(r => () => r.end()), () => { if (!g.early && API().playing) API().playing(''); }, () => { if (g.pops) g.pops.stop(); }, ...['chat', 'ui', 'ring'].map(k => () => { if (g[k]) (g[k].destroy || g[k].dispose)(); }),
+    ...g.listeners.map(([t, ev, fn, o]) => () => t.removeEventListener(ev, fn, o)), () => { if (document.pointerLockElement) document.exitPointerLock(); }, () => { if (document.fullscreenElement && g.wentFull) document.exitFullscreen().catch(() => {}); },
+    () => { if (g.world) g.spec.stop(g); }, () => { if (g.lobby) g.game.stop(g); else if (g.game) g.game.lobby.stop(g); }, () => g.sfx.dispose(), leave, () => g.root.remove(), () => { if (g.unwhole) g.unwhole(); }]);
+  document.body.classList.remove('monthly-open'); G = null;
+  // (Frixion is back. The graphics card lets go of everything at once, so the rest is only this page's own memory)
+  const places = (g.places ? Object.values(g.places) : [g.world]).filter(w => w && w.dispose);
+  tidy([() => { if (g.gl) { freeShared(); freeShapes(); freeWeather(); g.gl.dispose(); g.gl.forceContextLoss(); } }, ...[...g.others.values()].flatMap(o => [() => o.hand.dispose(), () => o.p.dispose()]), ...['hand', 'p', 'closet'].map(k => () => { if (g[k]) g[k].dispose(); }), ...places.flatMap(w => w.parts ? w.parts() : [() => w.dispose()]), () => { if (g.puffs) g.puffs.dispose(); }]);
 }
 export const isOpen = () => !!G;
 function readSettings(spec, api) { let s = {}; try { s = JSON.parse(localStorage.getItem('monthly.settings')) || {}; } catch (e) {} return { sound: 0.7, shake: true, camera: 1, names: true, shiftLock: true, picked: false, ...s, pops: popsWanted(), graphics: startLevel(spec.id, s.graphics, s.picked, api.isMobile()) }; }
@@ -128,7 +131,7 @@ function drawPics(g, gone) {
 // ---------------- a lobby in place of the title screen ----------------
 // The game's own place is built while you walk around in the lobby already, a little in every picture
 async function later(g, gone) {
-  const spec = g.game; let W; try { W = await spec.build(g, v => { g.done = v * 0.7; return frames(1); }); if (gone()) { try { W.dispose(); } catch (e) {} return; } W.root.visible = false; g.places.game = W; } catch (e) { console.error(e); throw Object.assign(new Error(`${spec.name} could not load. Close it and try again.`), { said: true }); }
+  const spec = g.game; let W; try { W = await spec.build(g, v => { if (gone()) throw new Error('left'); g.done = v * 0.7; return frames(1); }); if (gone()) { try { W.dispose(); } catch (e) {} return; } W.root.visible = false; g.places.game = W; } catch (e) { if (gone()) return; console.error(e); throw Object.assign(new Error(`${spec.name} could not load. Close it and try again.`), { said: true }); }
   const bad = await warm(g.gl, g.scene, g.camera, { root: W.root, over: gone, piece: 7, step: v => { g.done = 0.7 + v * 0.3; } }); if (gone() || gaveUp(g.gl)) return; if (bad && g.settings.graphics !== 'lowest') { g.lower('lowest'); return; } g.done = 1;
 }
 async function waitReady() { const g = G, el = $q('.mg-wait'); if (g.done !== 1) { const t = setInterval(() => { if (G !== g) { clearInterval(t); return; } el.classList.remove('hidden'); el.firstChild.style.width = Math.round((g.done || 0) * 100) + '%'; }, 200); try { await g.ready; } finally { clearInterval(t); el.classList.add('hidden'); } } else await g.ready; }
@@ -244,7 +247,7 @@ function input() {
   const typing = e => e.target instanceof Element && g.root.contains(e.target) && !!e.target.closest('textarea, select, input:not([type=range]):not([type=checkbox]):not([type=button])');
   const NAME = { ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift', Space: ' ' }, name = e => (e.code && e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : NAME[e.code] || (e.key || '').toLowerCase()), MOVE = new Set(['w', 'a', 's', 'd', ' ', 'e', 'shift', ...(g.spec.held || [])]);
   on(window, 'keydown', e => {
-    if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (over() || document.querySelector('#card-pay-modal:not(.hidden), #confirm-modal:not(.hidden)') || typing(e) || e.ctrlKey || e.metaKey || e.altKey || e.target.type === 'range' && /^Arrow/.test(e.code)) return; const key = name(e), eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     if (key === 'escape') { if (g.ui && g.ui.isOpen) { g.ui.close(); eat(); } else if (ringOpen()) closeRing(); else if (g.spec.esc && g.mode === 'play' && g.spec.esc(g)) eat(); else if (g.mode === 'play' && !e.repeat) { if (g.free.on) freecam(false); else g.ui.open('menu'); eat(); } e.stopImmediatePropagation(); return; } if (g.mode !== 'play') { if (key === 'tab' || key === 'enter' || key === ' ') return; e.stopImmediatePropagation(); return; } wake();
     if (key === '.' || (ringOpen() && g.ring.key(e))) { if (key === '.' && !e.repeat) toggleRing(); eat(); return; } if (key === '/') { eat(); if (g.chat) g.chat.focus(); else g.ui.say('Chat is there when somebody plays with you.'); return; } if (/^[0-9]$/.test(key)) { if (!e.repeat) UI.slot((+key + 9) % 10); eat(); return; } if (key === 'p') { if (!e.repeat) freecam(); eat(); return; }
     if (key === 'f' && g.more) { second(); eat(); return; } const page = g.spec.keys && g.spec.keys[key]; if (page) { if (!e.repeat) { if (typeof page === 'function') page(g); else g.ui.toggle(page); } eat(); return; } if (!MOVE.has(key) && !(key === 'q' && g.free.on)) return; if (g.ui.isOpen && key === ' ' && g.root.contains(document.activeElement) && document.activeElement !== document.body) return;
